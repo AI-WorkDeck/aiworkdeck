@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ref } from 'vue'
 import { normalizeBaseUrl } from './settings.js'
-import { t } from './i18n.js'
+import { t, getLangTag } from './i18n.js'
 
 /**
  * 跨设备文件传输（dev-board#251）：A 侧（插件）发起，云后端 /api/mobile/transfer 转达
@@ -105,11 +105,24 @@ function requireBase(serverUrl) {
   return base
 }
 
-/** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents} */
+/**
+ * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字；没有价、不是数或超出 0、1e-10 到 1e11 分给 null。
+ * 与桌面端 frontend/src/utils/paidTranscribeConfirm.js 的 exactCentsToCreditsText 同一算法，两处一起改。
+ */
+export function creditsText(cents, locale = getLangTag()) {
+  if (typeof cents !== 'number' || !(cents === 0 || (cents >= 1e-10 && cents <= 1e11))) return null
+  const credits = cents / 100
+  const digits = cents === 0 ? 2 : Math.max(2, 1 - Math.floor(Math.log10(credits)))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
+}
+
+/** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, creditsText}；credits 是分，显示用 creditsText */
 export async function fetchQuote({ serverUrl, token }, bytes) {
   const base = requireBase(serverUrl)
   const data = await getJson(base, `/api/mobile/transfer/quote?bytes=${encodeURIComponent(bytes)}`, token)
-  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null }
+  const text = creditsText(data.exactCents != null ? data.exactCents : data.credits)
+  if (text === null) throw new Error(t('transferBadResponse'))
+  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null, creditsText: text }
 }
 
 /** POST /api/mobile/transfer/list {deviceId, projectKey, requestId} → id */

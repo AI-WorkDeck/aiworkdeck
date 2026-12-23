@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Cloudtranscriptie indienen",
   "paidConfirmBody": "AI WorkDeck transcribeert dit voor u en schrijft op basis van de audioduur Credits af van uw accountsaldo. Het bedrag wordt direct bij het indienen gereserveerd en ook wanneer er geen spraak wordt gedetecteerd, kan verwerkingstijd in rekening worden gebracht.",
   "paidConfirmDuration": "Audioduur: {duration}",
-  "paidConfirmEstimate": "Geschatte kosten: ongeveer {credits} Credits (naar boven afgerond op hele minuten; het uiteindelijke bedrag kan afwijken)",
+  "paidConfirmEstimate": "Geschatte kosten: ongeveer {credits} Credits (het uiteindelijke bedrag kan afwijken)",
   "paidConfirmPerMinute": "Tarief: ongeveer {credits} Credits per minuut (het uiteindelijke bedrag kan afwijken)",
   "paidConfirmInsufficient": "Onvoldoende saldo: de geschatte kosten zijn hoger dan uw accountsaldo, waardoor de transcriptie mogelijk niet wordt voltooid.",
   "paidConfirmLocalHint": "Wilt u de audio op dit apparaat houden en geen Credits uitgeven? Annuleer dan en schakel onder Spraak > Vergaderopname de optie \"Opnamen op dit apparaat houden\" in om lokaal te transcriberen.",

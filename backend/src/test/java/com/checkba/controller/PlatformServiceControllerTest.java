@@ -192,13 +192,39 @@ class PlatformServiceControllerTest {
         when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
                 {"pricing":[
                   {"service":"asr","op":"*","unit":"minute","creditsPerUnit":20,"enabled":true},
-                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":12,"enabled":true},
+                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":12,"exactCentsPerUnit":0.178944,"enabled":true},
                   {"service":"asr","op":"*","unit":"minute","creditsPerUnit":30,"enabled":true}
                 ]}"""));
 
         Map<String, Object> price = (Map<String, Object>) data(f.controller().remote(null)).get("asrPrice");
 
         assertEquals(12, ((Number) price.get("creditsPerUnit")).intValue());
+        assertEquals(0.178944, ((Number) price.get("exactCentsPerUnit")).doubleValue(), 1e-12);
+    }
+
+    @Test
+    @DisplayName("asr 精确单价：0（免费）照样带上，没给或为 null 就不带这个字段")
+    @SuppressWarnings("unchecked")
+    void asrExactPriceZeroIsNotMissing() throws Exception {
+        for (String[] c : new String[][]{{",\"exactCentsPerUnit\":0", "0"}, {",\"exactCentsPerUnit\":null", null}, {"", null}}) {
+            Fixture f = fixture(true, true);
+            when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree(
+                    "{\"pricing\":[{\"service\":\"asr\",\"op\":\"*\",\"unit\":\"minute\",\"creditsPerUnit\":1,\"enabled\":true" + c[0] + "}]}"));
+            Object exact = ((Map<String, Object>) data(f.controller().remote(null)).get("asrPrice")).get("exactCentsPerUnit");
+            assertEquals(c[1], exact == null ? null : exact.toString());
+        }
+        // 免费行（新旧两种写法）都要压过付费的通配行
+        for (String exact : new String[]{"", ",\"exactCentsPerUnit\":0"}) {
+            Fixture free = fixture(true, true);
+            when(free.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                    {"pricing":[
+                      {"service":"asr","op":"*","unit":"minute","creditsPerUnit":3,"enabled":true},
+                      {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":0,"enabled":true%s}
+                    ]}""".formatted(exact)));
+            Map<String, Object> price = (Map<String, Object>) data(free.controller().remote(null)).get("asrPrice");
+            assertEquals(0, price.get("creditsPerUnit"));
+            assertEquals(exact.isEmpty() ? null : 0, price.get("exactCentsPerUnit"));
+        }
     }
 
     @Test
