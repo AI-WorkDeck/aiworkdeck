@@ -101,7 +101,7 @@ cd /root/aiworkdeck/deploy/self-host
 
 登录后打开 `https://www.example.test/web/`，应该能看到示例合同并可以编辑；向 AI 提问会得到一句固定的模拟回答。
 
-后台口令用这条命令查看：
+后台口令用这条命令查看。初始管理员口令只在第一次启动的日志里出现，请马上登录改掉：
 
 ```bash
 ./awd-host.sh admin
@@ -133,15 +133,22 @@ cd /root/aiworkdeck/deploy/self-host
 
 微信支付、OCR、企查查等其他服务的变量写进 `/etc/aiworkdeck/website-extra.env`，变量名见官网仓 `DEPLOY.md` 第 7 节。
 
-**5. 重新构建和安装**（域名会写进页面，所以要重新构建）
+**5. 清空演练数据**。演练账号的密码是公开的，不清空不能上线，脚本会拦住：
+
+```bash
+./awd-host.sh start-over
+```
+
+**6. 重新构建和安装**（域名会写进页面，所以要重新构建）
 
 ```bash
 ./awd-host.sh build
 ./awd-host.sh install
+./awd-host.sh seed
 ./awd-host.sh check
 ```
 
-**6. 用真手机号走一遍**：收短信、注册、向 AI 提问、在 Word 里装加载项并登录。脚本查不了这几件事。
+**7. 用真手机号走一遍**：收短信、注册、向 AI 提问、在 Word 里装加载项并登录。脚本查不了这几件事。
 
 加载项的安装文件是 `https://<CLOUD_HOST>/office-addin/manifest.xml`，WPS 的安装页是 `https://<CLOUD_HOST>/wps-addin/install.html`。
 

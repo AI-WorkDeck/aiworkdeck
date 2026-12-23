@@ -31,7 +31,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - name: init
         run: |
           sudo ./awd-host.sh init
@@ -60,8 +60,14 @@ jobs:
         run: sudo ./awd-host.sh upgrade "$TO" && sudo ./awd-host.sh try
       - name: rollback
         run: sudo ./awd-host.sh rollback && sudo ./awd-host.sh try && sudo ./awd-host.sh check
+      - name: Go live refuses rehearsal data, then starts empty
+        run: |
+          sudo sed -i 's/^REHEARSAL=.*/REHEARSAL=0/' /etc/aiworkdeck/host.env
+          ! sudo ./awd-host.sh install
+          sudo ./awd-host.sh start-over --yes
+          sudo ./awd-host.sh install && sudo ./awd-host.sh seed && sudo ./awd-host.sh check
       - name: Logs
         if: failure()
         run: |
           for u in website cloud case app; do echo "=== $u"; sudo journalctl -u aiworkdeck-$u -n 60 -o cat --no-pager | cut -c1-300; done
-          tail -n 30 /tmp/awd-*.log || true
+          sudo sh -c 'tail -n 30 /var/log/aiworkdeck/*.log' || true

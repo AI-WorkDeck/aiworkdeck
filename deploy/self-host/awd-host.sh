@@ -7,7 +7,7 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-ETC=/etc/aiworkdeck; OPT=/opt/aiworkdeck; SRC=$OPT/src; VAR=/var/lib/aiworkdeck; CASE_DATA=/data/aiworkdeck-case
+ETC=/etc/aiworkdeck; OPT=/opt/aiworkdeck; SRC=$OPT/src; VAR=/var/lib/aiworkdeck; CASE_DATA=/data/aiworkdeck-case; LOGS=/var/log/aiworkdeck
 SITE=$OPT/website/app
 NODE_VERSION=22.23.2
 REPO_MAIN=${REPO_MAIN:-https://github.com/AI-WorkDeck/aiworkdeck.git}
@@ -30,6 +30,7 @@ usage() {
   outgoing [秒]        监听一段时间，列出服务器连过的外部域名（默认 60 秒）
   backup               立即备份一次（每天 03:00 也会自动备份）
   restore <备份目录>   从备份恢复；现有数据改名保留
+  start-over           演练结束后清空全部账号和数据（旧数据改名保留）
   upgrade <版本标签>   备份、构建、安装新版本
   rollback             换回上一个版本的程序（数据不动）
 X
@@ -65,7 +66,7 @@ cmd_init() {
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq git curl ca-certificates xz-utils unzip zip rsync build-essential python3 brotli openssl jq sudo \
-    tcpdump openjdk-21-jdk-headless maven nginx postgresql postgresql-16-pgvector > /tmp/awd-apt.log 2>&1 || { tail -20 /tmp/awd-apt.log; die "软件安装失败"; }
+    tcpdump openjdk-21-jdk-headless maven nginx postgresql postgresql-16-pgvector > $LOGS/apt.log 2>&1 || { tail -20 $LOGS/apt.log; die "软件安装失败"; }
   systemctl enable -q --now postgresql@16-main nginx
   if [ "$(node -v 2>/dev/null || true)" != "v$NODE_VERSION" ]; then
     local f=node-v$NODE_VERSION-linux-x64.tar.xz
@@ -178,17 +179,17 @@ cmd_build() {
   [ -n "$BRAND_DIR" ] && want="$want $(cd "$BRAND_DIR" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
   if [ "$(cat "$done_mark" 2>/dev/null)" = "$want" ]; then say "后端、加载项、客户门户已经构建过，跳过"; else
     say "构建后端 $RELEASE（约 5–10 分钟）"
-    (cd "$w" && $b mvn -B -q -DskipTests -f backend/plugin-api/pom.xml install && $b mvn -B -q -DskipTests -Djavacpp.platform=linux-x86_64 -f backend/pom.xml clean package) > /tmp/awd-backend.log 2>&1 || { grep -m8 -E 'ERROR|BUILD' /tmp/awd-backend.log; die "后端构建失败，完整日志 /tmp/awd-backend.log"; }
+    (cd "$w" && $b mvn -B -q -DskipTests -f backend/plugin-api/pom.xml install && $b mvn -B -q -DskipTests -Djavacpp.platform=linux-x86_64 -f backend/pom.xml clean package) > $LOGS/backend.log 2>&1 || { grep -m8 -E 'ERROR|BUILD' $LOGS/backend.log; die "后端构建失败，完整日志 $LOGS/backend.log"; }
     say "构建 Office / WPS 加载项"
     (cd "$w/office-addin" && $b npm ci --no-audit --no-fund && $b VITE_ADDIN_SERVER_URL=https://$CLOUD_HOST npm run -s build \
-      && $b npm run -s build:deploy -- --url https://$CLOUD_HOST/office-addin --brand-url https://$WWW_HOST && $b npm run -s build:wps -- --url https://$CLOUD_HOST/wps-addin) > /tmp/awd-addin.log 2>&1 || { tail -20 /tmp/awd-addin.log; die "加载项构建失败"; }
+      && $b npm run -s build:deploy -- --url https://$CLOUD_HOST/office-addin --brand-url https://$WWW_HOST && $b npm run -s build:wps -- --url https://$CLOUD_HOST/wps-addin) > $LOGS/addin.log 2>&1 || { tail -20 $LOGS/addin.log; die "加载项构建失败"; }
     say "构建客户门户$([ "$ENABLE_APP" = 1 ] && echo 和浏览器版工作台)"
-    (cd "$w/frontend" && $b npm ci --no-audit --no-fund && $b npm run -s build:client-portal) > /tmp/awd-portal.log 2>&1 || { tail -20 /tmp/awd-portal.log; die "客户门户构建失败"; }
+    (cd "$w/frontend" && $b npm ci --no-audit --no-fund && $b npm run -s build:client-portal) > $LOGS/portal.log 2>&1 || { tail -20 $LOGS/portal.log; die "客户门户构建失败"; }
     if [ "$ENABLE_APP" = 1 ]; then
       # 引擎版本以桌面端发版流程里写的为准
       local engine; engine=$(sed -n 's/.*LOWA_BASE_URL: *\(https[^ ]*\).*/\1/p' "$w/.github/workflows/desktop-build.yml" | head -1)
-      (cd "$w/frontend" && $b npm run -s build:h5 && $b npm run -s build:zetaoffice) > /tmp/awd-app.log 2>&1 || { tail -20 /tmp/awd-app.log; die "工作台构建失败"; }
-      local i; for i in 1 2 3; do $b LOWA_BASE_URL="${LOWA_BASE_URL:-$engine}" node "$w/desktop/scripts/fetch-lowa-assets.js" > /tmp/awd-lowa.log 2>&1 && break; [ $i = 3 ] && { tail -5 /tmp/awd-lowa.log; die "编辑器引擎或字体下载失败，重新运行 build 会从断点继续"; }; done
+      (cd "$w/frontend" && $b npm run -s build:h5 && $b npm run -s build:zetaoffice) > $LOGS/app.log 2>&1 || { tail -20 $LOGS/app.log; die "工作台构建失败"; }
+      local i; for i in 1 2 3; do $b LOWA_BASE_URL="${LOWA_BASE_URL:-$engine}" node "$w/desktop/scripts/fetch-lowa-assets.js" > $LOGS/lowa.log 2>&1 && break; [ $i = 3 ] && { tail -5 $LOGS/lowa.log; die "编辑器引擎或字体下载失败，重新运行 build 会从断点继续"; }; done
     fi
     echo "$want" | sudo -u awdbuild tee "$done_mark" >/dev/null
   fi
@@ -198,15 +199,15 @@ cmd_build() {
   echo "官网提交：$ref"
   web git checkout -q -f --detach "$ref"; write_website_env
   local wb=(env); [ -n "$BRAND_DIR" ] && wb+=("AWD_BRAND_DIR=$BRAND_DIR")
-  { web npm ci --no-audit --no-fund && web npm ci --prefix web-workbench --no-audit --no-fund; } > /tmp/awd-web.log 2>&1 || { tail -20 /tmp/awd-web.log; die "官网依赖安装失败"; }
+  { web npm ci --no-audit --no-fund && web npm ci --prefix web-workbench --no-audit --no-fund; } > $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "官网依赖安装失败"; }
   local i
-  for i in 1 2 3; do web npm run -s prepare:assets --prefix web-workbench >> /tmp/awd-web.log 2>&1 && break; [ $i = 3 ] && { tail -5 /tmp/awd-web.log; die "网页版编辑器的引擎或字体下载失败"; }; done
-  { web "${wb[@]}" npm run -s build:web && web node scripts/web-artifact.mjs pack && web node scripts/web-artifact.mjs verify public/web "$(web git rev-parse HEAD)"; } >> /tmp/awd-web.log 2>&1 || { tail -20 /tmp/awd-web.log; die "网页版编辑器构建失败"; }
+  for i in 1 2 3; do web npm run -s prepare:assets --prefix web-workbench >> $LOGS/web.log 2>&1 && break; [ $i = 3 ] && { tail -5 $LOGS/web.log; die "网页版编辑器的引擎或字体下载失败"; }; done
+  { web "${wb[@]}" npm run -s build:web && web node scripts/web-artifact.mjs pack && web node scripts/web-artifact.mjs verify public/web "$(web git rev-parse HEAD)"; } >> $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "网页版编辑器构建失败"; }
   # 构建时要从 Google 下载几百个字体文件，断一个就失败，所以重试
   for i in 1 2 3 4 5; do
-    web "${wb[@]}" bash scripts/deploy-build-swap.sh > /tmp/awd-next.log 2>&1 && break
-    echo "第 $i 次构建失败：$(grep -m1 -E "Can't resolve|Failed to|rror:" /tmp/awd-next.log | cut -c1-160)"
-    [ $i = 5 ] && { tail -20 /tmp/awd-next.log; die "官网构建失败。若提示 internal/font/google，说明这台机器连不上 fonts.googleapis.com 和 fonts.gstatic.com"; }
+    web "${wb[@]}" bash scripts/deploy-build-swap.sh > $LOGS/next.log 2>&1 && break
+    echo "第 $i 次构建失败：$(grep -m1 -E "Can't resolve|Failed to|rror:" $LOGS/next.log | cut -c1-160)"
+    [ $i = 5 ] && { tail -20 $LOGS/next.log; die "官网构建失败。若提示 internal/font/google，说明这台机器连不上 fonts.googleapis.com 和 fonts.gstatic.com"; }
   done
   systemctl is-active -q aiworkdeck-website && systemctl restart aiworkdeck-website
   echo "$RELEASE" > $VAR/built
@@ -371,6 +372,9 @@ wait_ready() {
 cmd_install() {
   load; ensure_test_cert
   [ "$(cat $VAR/built 2>/dev/null)" = "$RELEASE" ] || die "$RELEASE 还没有构建，先运行 build"
+  if [ "$REHEARSAL" != 1 ] && [ -d $VAR/rehearsal ]; then
+    die "这台机器上还有演练数据，里面的账号密码是公开的。先运行 start-over 清空，再 install 和 seed"
+  fi
   local w=$SRC/build-${RELEASE//\//-} jar i; jar=$(jar_of "$w"); [ -f "$jar" ] || die "找不到后端程序"
   if [ "$REHEARSAL" != 1 ]; then
     [ -n "$SMS_ACCESS_KEY_ID" ] && [ -n "$SMS_SIGN_NAME" ] && [ -n "$DASHSCOPE_API_KEY" ] || echo "提醒：短信或模型没有填全，对应功能不可用"
@@ -573,6 +577,24 @@ cmd_restore() {
   echo "已恢复到 $s（当时版本 $(cat "$s/RELEASE")）。原有数据保留在 *.before-$t 和数据库 *_before_$t，确认无误后自行删除"
 }
 
+# 演练结束、正式上线之前用：全部账号和数据清零。旧数据只改名，不删除
+cmd_start_over() {
+  load; local t i; t=$(date +%Y%m%d-%H%M%S)
+  if [ "${1:-}" != --yes ]; then
+    [ -t 0 ] || die "会清空全部账号和数据。确定的话运行 start-over --yes"
+    read -r -p "会清空全部账号和数据（旧数据改名保留）。确定请输入 yes：" i; [ "$i" = yes ] || die "已取消"
+  fi
+  systemctl stop $UNITS aiworkdeck-rehearsal 2>/dev/null || true
+  for i in cloud case app; do
+    if pg psql -qAtc "select 1 from pg_database where datname='aiworkdeck_$i'" | grep -q 1; then pg psql -qc "ALTER DATABASE aiworkdeck_$i RENAME TO \"aiworkdeck_${i}_before_$t\""; fi
+  done
+  for i in $OPT/cloud/data $OPT/cloud/home $OPT/cloud/var $OPT/app/data $OPT/app/home $OPT/app/var $CASE_DATA $SITE/data; do
+    if [ -e "$i" ]; then mv "$i" "$i.before-$t"; fi
+  done
+  rm -rf $VAR/rehearsal
+  echo "已清空。旧数据在 *.before-$t 和数据库 *_before_$t。下一步：install，再 seed"
+}
+
 # ------------------------------------------------------------------ upgrade / rollback
 cmd_upgrade() {
   [ -n "${1:-}" ] || die "用法：upgrade <版本标签>，例如 upgrade v0.98.0"
@@ -592,8 +614,11 @@ cmd_rollback() {
 }
 
 [ "$(id -u)" = 0 ] || die "请用 root 运行"
+mkdir -p $LOGS
+[ "${1:-}" = restore ] && [ -e "${2:-}" ] && set -- restore "$(realpath "$2")"
+cd /   # 服务账号读不到 /root；从那里启动的话 git 和 npm 会报没有权限
 case "${1:-}" in
   init) cmd_init;; build) cmd_build;; install) cmd_install;; seed) cmd_seed;; check) cmd_check;; try) cmd_try;; admin) cmd_admin;; sms-code) cmd_sms_code;;
-  outgoing) cmd_outgoing "${2:-}";; backup) cmd_backup;; restore) cmd_restore "${2:-}";; upgrade) cmd_upgrade "${2:-}";; rollback) cmd_rollback;;
+  outgoing) cmd_outgoing "${2:-}";; backup) cmd_backup;; restore) cmd_restore "${2:-}";; start-over) cmd_start_over "${2:-}";; upgrade) cmd_upgrade "${2:-}";; rollback) cmd_rollback;;
   *) usage; exit 2;;
 esac
