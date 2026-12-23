@@ -32,8 +32,10 @@ class CloudAiConsentServiceTest {
     private final Map<String, String> stored = new HashMap<>();
     private final List<String> calls = new ArrayList<>();
     private String cloud = "", files = "", cloudAt = "2026-12-01T00:00:00Z", filesAt = "2026-12-01T00:00:00Z";
-    private boolean required = true, caseDown;
+    private boolean required = true, caseDown, cloudDown;
+    private String switchTo;
     private AccountService account;
+    private final CloudConnection connection = new CloudConnection();
     private CloudAiConsentService service;
 
     @BeforeEach
@@ -45,11 +47,14 @@ class CloudAiConsentServiceTest {
         account = mock(AccountService.class);
         when(account.accountFingerprintOrNull()).thenReturn("fp-a");
         MobileRelayClientService relay = mock(MobileRelayClientService.class);
-        when(relay.aiConsent(anyString())).thenAnswer(i -> { cloud = next("cloud", i.getArgument(0), cloud); return view(cloud, cloudAt); });
+        when(relay.aiConsent(anyString(), any())).thenAnswer(i -> {
+            if (cloudDown) throw new IllegalStateException("offline");
+            if (switchTo != null) connectAs(switchTo);
+            cloud = next("cloud", i.getArgument(0), cloud); return view(cloud, cloudAt); });
         OfficialCloudService official = mock(OfficialCloudService.class);
-        CloudConnection connection = new CloudConnection();
         connection.setServerUrl("https://case.example");
         connection.setDeviceToken("awdt_synthetic");
+        connection.setAccountFingerprint("fp-a");
         when(official.connectOfficial(any())).thenReturn(connection);
         service = new CloudAiConsentService(relay, official, account, settings, mapper);
         service.transport = request -> {
@@ -100,16 +105,17 @@ class CloudAiConsentServiceTest {
         caseDown = true;
         assertThrows(IllegalStateException.class, () -> service.answer(1L, false));
         assertEquals(new CloudAiConsentService.Status("blocked", "no"), service.status(1L));
-        when(account.accountFingerprintOrNull()).thenReturn("fp-b");
+        connectAs("fp-b");
         caseDown = false;
         cloud = "";
         calls.clear();
         assertEquals("ask", service.status(1L).state());
         assertEquals(List.of("cloud GET", "case GET"), calls);
-        when(account.accountFingerprintOrNull()).thenReturn("fp-a");
+        assertEquals("yes", service.answer(1L, true).answer());   // the next person's yes does not erase the refusal
+        connectAs("fp-a");
         assertEquals("no", service.status(1L).answer());
         assertEquals("no", files);
-        assertEquals("", stored.get(CloudAiConsentService.KEY_PENDING_NO));
+        assertEquals("", stored.get(CloudAiConsentService.KEY_PENDING_NO + "fp-a"));
     }
 
     @Test
@@ -143,5 +149,34 @@ class CloudAiConsentServiceTest {
         cloud = "yes"; files = "";
         assertEquals("ask", service.status(1L).state());
         assertEquals("", files);
+    }
+
+    private void connectAs(String fingerprint) {
+        when(account.accountFingerprintOrNull()).thenReturn(fingerprint);
+        connection.setAccountFingerprint(fingerprint);
+    }
+
+    @Test
+    @DisplayName("回答到一半换了账户：不记到另一个人名下，也不拿两个人的回答拼")
+    void anAnswerNeverReachesAnotherAccount() {
+        switchTo = "fp-b";
+        assertThrows(IllegalStateException.class, () -> service.answer(1L, true));
+        assertEquals("", files);
+        connectAs("fp-a");
+        assertThrows(IllegalStateException.class, () -> service.status(1L));
+    }
+
+    @Test
+    @DisplayName("看到了更新的「不」却转不过去：按「不」，并记下来，两台都连不上时也还是「不」")
+    void aRefusalSeenButNotDeliveredStillBlocks() {
+        cloud = "no"; cloudAt = "2026-12-05T00:00:00Z"; files = "yes";
+        var deliver = service.transport;
+        service.transport = request -> {
+            if (!"GET".equals(request.method())) throw new IllegalStateException("offline");
+            return deliver.apply(request);
+        };
+        assertEquals("blocked", service.status(1L).state());
+        cloudDown = true; caseDown = true;
+        assertEquals("blocked", service.status(1L).state());
     }
 }

@@ -209,13 +209,16 @@ public class PlatformModelCatalog {
     }
 
     /** The mainland model to use instead of {@code wanted}: the default if it qualifies, else the first that can do the same. Null = none. */
-    public String mainlandInsteadOf(String wanted) {
+    public String mainlandInsteadOf(String wanted) { return mainlandInsteadOf(wanted, false); }
+
+    /** @param needsVision the input has pictures: a model that cannot read them is no replacement */
+    public String mainlandInsteadOf(String wanted, boolean needsVision) {
         Catalog catalog = current();
         Model model = catalog.models().stream().filter(m -> m.id().equals(wanted)).findFirst().orElse(null);
         List<Model> fit = catalog.models().stream().filter(Model::supportsTools).filter(m -> catalog.mainlandModels().contains(m.id()))
                 .sorted(Comparator.comparing((Model m) -> !m.id().equals(catalog.defaultModel()))).toList();
         return fit.stream().filter(m -> model == null || !model.supportsVision() || m.supportsVision()).findFirst()
-                .or(() -> fit.stream().findFirst()).map(Model::id).orElse(null);
+                .or(() -> needsVision ? java.util.Optional.empty() : fit.stream().findFirst()).map(Model::id).orElse(null);
     }
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }

@@ -36,8 +36,8 @@ import java.util.function.Supplier;
 @Slf4j
 public class CloudAiConsentService {
 
-    /** 值 = 说「不」的那个账户的指纹；换了账户就不替后一个人发。 */
-    static final String KEY_PENDING_NO = "ai.cloudConsent.pendingNo";
+    /** 后面接账户指纹，一个账户一条：有值 = 这个人说了「不」而还没有两台都记上。 */
+    static final String KEY_PENDING_NO = "ai.cloudConsent.pendingNo.";
 
     private final MobileRelayClientService relay;
     private final OfficialCloudService official;
@@ -61,12 +61,17 @@ public class CloudAiConsentService {
      */
     public record Status(String state, String answer) {}
 
-    public Status status(Long userId) {
-        if (pendingNo()) {
-            try { answer(userId, false); } catch (RuntimeException stillOffline) { return new Status("blocked", "no"); }
-        }
-        List<JsonNode> replies = each(userId, "GET");
-        return combine(noIsMissing(replies) ? each(userId, "DELETE") : replies);
+    // synchronized：查的时候可能要转发一个「不」，不能盖掉同时给出的新回答
+    public synchronized Status status(Long userId) {
+        String who = who();
+        if (!settings.get(KEY_PENDING_NO + who, "").isBlank()) return refuse(userId);
+        List<JsonNode> replies = each(userId, "GET", who);
+        return noIsMissing(replies) ? refuse(userId) : combine(replies);
+    }
+
+    /** 记下「不」并尽量送到；送不到也从此按「不」。 */
+    private Status refuse(Long userId) {
+        try { return answer(userId, false); } catch (RuntimeException notDelivered) { return new Status("blocked", "no"); }
     }
 
     /** 手机只连插件云、插件里的撤回也只到一台：一边最新的回答是「不」而另一边不知道，由这里转过去。「同意」从不代转。 */
@@ -86,12 +91,22 @@ public class CloudAiConsentService {
         }
     }
 
-    public Status answer(Long userId, boolean agree) {
-        String fingerprint = account.accountFingerprintOrNull();
-        if (!agree) settings.set(KEY_PENDING_NO, fingerprint == null ? "" : fingerprint);
-        List<JsonNode> replies = each(userId, agree ? "POST" : "DELETE");
-        settings.set(KEY_PENDING_NO, "");
+    public synchronized Status answer(Long userId, boolean agree) {
+        String who = who();
+        if (!agree) settings.set(KEY_PENDING_NO + who, "1");
+        List<JsonNode> replies = each(userId, agree ? "POST" : "DELETE", who);
+        settings.set(KEY_PENDING_NO + who, "");
         return combine(replies);
+    }
+
+    private String who() {
+        String fingerprint = account.accountFingerprintOrNull();
+        if (fingerprint == null || fingerprint.isBlank()) throw accountChanged();
+        return fingerprint;
+    }
+
+    private static IllegalStateException accountChanged() {
+        return new IllegalStateException(LangText.of("账户已变化，请重新操作", "The account changed; please try again"));
     }
 
     static Status combine(List<JsonNode> replies) {
@@ -110,16 +125,13 @@ public class CloudAiConsentService {
         return new Status(blocked || no && ask ? "blocked" : ask ? "ask" : "ok", no ? "no" : yes && !open ? "yes" : "");
     }
 
-    private boolean pendingNo() {
-        String who = settings.get(KEY_PENDING_NO, "");
-        return who != null && !who.isBlank() && who.equals(account.accountFingerprintOrNull());
-    }
-
     /** 两台都试一遍。回答要两台都记上，少一台就抛，由界面说「没有记上」；只是查的话，有一台说得出就用它的。 */
-    private List<JsonNode> each(Long userId, String method) {
+    private List<JsonNode> each(Long userId, String method, String who) {
+        String scope = relay.catalogAccountScope();
+        if (!who.equals(account.accountFingerprintOrNull())) throw accountChanged();
         List<JsonNode> out = new ArrayList<>();
         RuntimeException failed = null;
-        for (Supplier<JsonNode> server : List.<Supplier<JsonNode>>of(() -> relay.aiConsent(method), () -> caseServer(userId, method))) {
+        for (Supplier<JsonNode> server : List.<Supplier<JsonNode>>of(() -> relay.aiConsent(method, scope), () -> caseServer(userId, method, who))) {
             try {
                 JsonNode reply = server.get();
                 if (reply != null) out.add(reply);
@@ -127,6 +139,8 @@ public class CloudAiConsentService {
                 failed = e;
             }
         }
+        // 中途换了账户：读到的可能是两个人的，一个都不用
+        if (!who.equals(account.accountFingerprintOrNull())) throw accountChanged();
         if (failed != null && (out.isEmpty() || !"GET".equals(method))) throw failed;
         return out;
     }
@@ -143,13 +157,14 @@ public class CloudAiConsentService {
         }
     };
 
-    private JsonNode caseServer(Long userId, String method) {
+    private JsonNode caseServer(Long userId, String method, String who) {
         CloudConnection connection;
         try {
             connection = official.connectOfficial(userId);
         } catch (OfficialCloudService.NotProvided noCaseServer) {
             return null;
         }
+        if (!who.equals(connection.getAccountFingerprint())) throw accountChanged();
         HttpResponse<String> response;
         JsonNode data = null;
         try {

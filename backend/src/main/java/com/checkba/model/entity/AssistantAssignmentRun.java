@@ -54,6 +54,8 @@ public class AssistantAssignmentRun {
     @Column(length = 64) private String agentRunId;
     /** 这次运行回报块的标签（{@code entry-R-M}），开跑前生成并存下：重启后收尾照样认得（dev-board#2509）。 */
     @Column(length = 40) private String entryTag;
+    /** 开跑时因为没有同意而改用的内地模型名；没有换为空。记下来而不是收尾时再算：中途改了同意，说明也要与实际一致（dev-board#2650）。 */
+    @Column(length = 128) private String replacedModel;
     /**
      * 这次的费用不再挡住交办（协调方规则，dev-board#2509）：网站 1 小时都没答，或律师在暂停时亲手恢复（接受这次费用未知）。
      * 只管上限闸；结算照常在后台试到 48 小时，算出来就记实数。

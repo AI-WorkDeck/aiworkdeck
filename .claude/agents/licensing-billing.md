@@ -680,7 +680,7 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 
 **云端功能的单独同意（dev-board#2650）**：手机采集整理、手机助理在插件云，会话助理、客户问答助手在案件库，两台服务器各有自己的库。
 `ChatModelFactory.cloudConsentState(userId)` → `ask` / `blocked` / `ok`，与 `ai.user-consent.check` 无关；用到的模型都留在内地就是 `ok`，不出问题。
-桌面端 `GET/POST/DELETE /api/ai/cloud-consent`（`CloudAiConsentService`，只在本机注册）把一次回答记到两台：同意要两台都记上才算；「不」没送到先记在 `ai.cloudConsent.pendingNo`（值是账户指纹），此后本机一律按「不」，下次查询补发。
+桌面端 `GET/POST/DELETE /api/ai/cloud-consent`（`CloudAiConsentService`，只在本机注册）把一次回答记到两台：同意要两台都记上才算；「不」没送到先记在 `ai.cloudConsent.pendingNo.<账户指纹>`（一个账户一条），此后本机一律按「不」，下次查询补发；中途换了账户就整次作废。
 一边最新的回答是「不」而另一边不知道时由桌面端转过去（手机只连插件云）；**「同意」从不代转**。
 前端唯一入口 `services/cloudAiConsent.js` 的 `requireCloudConsent()`：插件 `requestPluginIm('agentReply')`、消息中心 `messageCenterRequest('im', agentReply)`、客户助手搭建页、手机收件面板；第一次用到才问，不在启动时问。新增云端 AI 功能要在它的入口调这个函数。
 

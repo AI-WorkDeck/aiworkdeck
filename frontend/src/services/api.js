@@ -5150,7 +5150,11 @@ export function setMobileBackupConsent(data) {
 
 export async function requestPluginIm(pluginId, projectId, action, params) {
   // 会话助理在云端用 AI：第一次叫它时先问（dev-board#2650）；人与人的消息不受影响
-  if (action === 'agentReply') await requireCloudConsent()
+  if (action === 'agentReply') {
+    const account = getCloudAccountGeneration()
+    await requireCloudConsent()
+    if (account !== getCloudAccountGeneration()) throw new Error(t('common.cloudAccessRefresh'))
+  }
   return request({
     url: `/api/plugins/${encodeURIComponent(pluginId)}/im`,
     method: 'POST', data: { projectId, action, params }, timeout: 120000

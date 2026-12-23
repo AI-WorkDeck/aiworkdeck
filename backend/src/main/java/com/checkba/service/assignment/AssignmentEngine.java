@@ -903,6 +903,7 @@ public class AssignmentEngine {
                 r.setConversationId(conversation);
                 r.setCostState(AssistantAssignmentRun.COST_PENDING);
                 r.setEntryTag(AssignmentPrompt.newEntryTag());
+                r.setReplacedModel(runner.replacedModel(a));
                 r.setPlatformDispatch(runner.platformChannel());
                 saved = runs.save(r);
                 started = runner.start(saved, a, prompt(saved, a), conversation);
@@ -1063,7 +1064,7 @@ public class AssignmentEngine {
             if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
             AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
-                    .withBasis(withReplacedModel(basisLineFor(a, runner.fileReads(latest)), runner.replacedModel(a)));
+                    .withBasis(withReplacedModel(basisLineFor(a, runner.fileReads(latest)), latest.getReplacedModel()));
             if (a.isProposeRevision()) {
                 harvestRevisionProposal(a, latest, answer, entry, now);
                 return;

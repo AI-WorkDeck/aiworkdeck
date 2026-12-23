@@ -96,10 +96,15 @@ public class ChatModelFactory {
         return connection.bailian() ? connection.baseUrl() : aiModelProperties.getOpenRouter().getBaseUrl();
     }
     public String platformFailover(java.util.List<String> candidates, String current, java.util.Set<String> tried, boolean vision) {
-        String next = platformModelCatalog.failover(candidates, current, tried, vision);
-        // 换家也不许绕过同意
-        if (next == null || !platformAiChannel.isBailian() || !consentMissing(PlatformAiUserScope.current())) return next;
-        return platformModelCatalog.staysInMainland(next) ? next : null;
+        // 换家不许绕过同意；正在用留在内地的模型（自动选择都是）时，有同意也不悄悄换到可能离开的
+        boolean stay = platformAiChannel.isBailian()
+                && (platformModelCatalog.staysInMainland(current) || consentMissing(PlatformAiUserScope.current()));
+        java.util.Set<String> skip = new java.util.HashSet<>(tried);
+        String next;
+        do {
+            next = platformModelCatalog.failover(candidates, current, skip, vision);
+        } while (next != null && stay && !platformModelCatalog.staysInMainland(next) && skip.add(next.toLowerCase(java.util.Locale.ROOT)));
+        return next != null && stay && !platformModelCatalog.staysInMainland(next) ? null : next;
     }
     public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision) {
         if (!usesProviderCatalog()) return route;
@@ -107,7 +112,7 @@ public class ChatModelFactory {
             // 自动选择只用留在内地的模型；名单为空（阿里云还没确认）时照旧
             var chosen = platformModelCatalog.adapt(route, vision);
             String mainland = !platformAiChannel.isBailian() || platformModelCatalog.staysInMainland(chosen.effectiveModelId()) ? null
-                    : platformModelCatalog.mainlandInsteadOf(chosen.effectiveModelId());
+                    : platformModelCatalog.mainlandInsteadOf(chosen.effectiveModelId(), vision);
             return mainland == null ? chosen : new SmartModelRouter.RouteDecision(chosen.requestedModel(), mainland,
                     platformModelCatalog.model(mainland).name(), chosen.tier(), chosen.reasoningEffort(), true);
         }
@@ -1249,7 +1254,8 @@ public class ChatModelFactory {
             case "yes" -> "ok";
             case "no" -> hasMainlandModel(userId) ? "ok" : "blocked";
             default -> staysInMainland(userId, PlatformAiUserScope.call(userId, this::resolveDefaultModel))
-                    && staysInMainland(userId, captureHelperModel(platformAiChannel.isBailian())) ? "ok" : "ask";
+                    && staysInMainland(userId, captureHelperModel(platformAiChannel.isBailian()))
+                    && staysInMainland(userId, VoiceDictationService.DOMESTIC_MODEL) ? "ok" : "ask";   // 录音整理先听写
         };
     }
 

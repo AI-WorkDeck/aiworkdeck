@@ -115,7 +115,7 @@ public class VoiceDictationService {
     private CrossBorderConsentService crossBorderConsent;
 
     /** 国内站听写用的模型，不在对话菜单里；官网名单标它留在内地时不需要同意。 */
-    private static final String DOMESTIC_MODEL = "qwen3.8-omni-flash";
+    static final String DOMESTIC_MODEL = "qwen3.8-omni-flash";
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlatformModelCatalog modelCatalog;

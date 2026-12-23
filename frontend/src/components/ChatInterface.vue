@@ -2042,11 +2042,14 @@ export default {
       persistModelId(m.id)
       uni.showToast({ title: t('chat.modelConsentSwitched', { name: m.name }), icon: 'none', duration: 3000 })
     }
+    let modelChoice = 0
     const selectModel = async (m) => {
+      const choice = ++modelChoice
       pendingModel.value = null
       if (mayLeaveMainland(m, availableModels.value)) {
         // 查不到状态就照样出卡：宁可多问一次，后端那道闸也会拦
         const state = await getCrossBorderConsent().then(r => (r && (r.data || r)) || {}).catch(() => ({}))
+        if (choice !== modelChoice) return   // 等的时候又选了别的
         if (!state.consentAt) {
           pendingModel.value = m
           return
@@ -2235,7 +2238,12 @@ export default {
       })().finally(() => { aiRefreshPromise = null })
       return aiRefreshPromise
     }
-    const refreshChangedAiState = () => refreshAiState(true)
+    const refreshChangedAiState = () => {
+      // 上一个账户还没定下来的选择作废
+      modelChoice++
+      pendingModel.value = null
+      return refreshAiState(true)
+    }
 
     // All external AI requires an account, including legacy OPENROUTER settings.
     // Only explicit local Ollama can run without an account.

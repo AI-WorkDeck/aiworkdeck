@@ -34,7 +34,7 @@ test('an unknown state does not stop the function; the server still decides', as
 })
 
 test('the assistant in a conversation asks from the plugin and from the message centre', () => {
-  assert.match(source('services/api.js'), /if \(action === 'agentReply'\) await requireCloudConsent\(\)/)
+  assert.match(source('services/api.js'), /if \(action === 'agentReply'\) \{[\s\S]{0,80}await requireCloudConsent\(\)\s+if \(account !== getCloudAccountGeneration\(\)\) throw/)
   assert.match(source('services/messageCenter.js'), /if \(action === 'im' && params\.action === 'agentReply'\) await requireCloudConsent\(\)/)
 })
 
@@ -64,4 +64,16 @@ test('the place named in the text is the name of the settings page, in every lan
     const page = (await import(new URL(`${l}/admin.js`, root))).default.navTelemetry
     assert.ok((await import(new URL(`${l}/cloudConsent.js`, root))).default.once.includes(page), l)
   }
+})
+
+test('a question that waits for the consent is not sent for the next account', async () => {
+  let who = 'a', sent = 0, release
+  const code = source('services/messageCenter.js').replace(/^import .*$/gm, '').replace(/^export /gm, '')
+  const { messageCenterRequest } = new Function('api', 'getApiBaseUrl', 'getCloudAccountGeneration', 'getSessionId', 'requireCloudConsent',
+    code + '\nreturn { messageCenterRequest }')({ request: async () => { sent++; return { code: 0, data: 'ok' } } }, () => '', () => who, () => '', () => new Promise(r => { release = r }))
+  const waiting = messageCenterRequest('im', { action: 'agentReply', params: {} })
+  who = 'b'; release()
+  await assert.rejects(waiting, e => e.stale === true)
+  assert.equal(sent, 0)
+  assert.equal(await messageCenterRequest('im', { action: 'list' }), 'ok')
 })

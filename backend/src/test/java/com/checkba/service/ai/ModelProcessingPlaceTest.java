@@ -177,4 +177,25 @@ class ModelProcessingPlaceTest {
         listed("stay-max", "qwen-image-3.0");
         factory.requireConsentForFixedModel("qwen-image-3.0");
     }
+
+    @Test
+    @DisplayName("出错换模型：正在用内地模型时，有同意也只换到内地的；一个都没有就不换")
+    void failoverStaysInTheMainland() {
+        listed("stay-max", "stay-text");
+        consent.record();
+        var chain = java.util.List.of("leave-pro", "stay-text");
+        assertEquals("stay-text", factory.platformFailover(chain, "stay-max", java.util.Set.of("stay-max"), false));
+        assertNull(factory.platformFailover(chain, "stay-max", java.util.Set.of("stay-max"), true));
+        listed();
+        assertEquals("leave-pro", factory.platformFailover(chain, "stay-max", java.util.Set.of("stay-max"), false));
+    }
+
+    @Test
+    @DisplayName("自动选择带图：没有能读图的内地模型时不换成读不了图的")
+    void picturesAreNotSentToAModelThatCannotReadThem() {
+        listed("stay-text");
+        var route = new SmartModelRouter.RouteDecision("auto", "leave-pro", "x", SmartModelRouter.Tier.DEEP, "high", true);
+        assertEquals("leave-pro", factory.adaptPlatformRoute(route, true).effectiveModelId());
+        assertEquals("stay-text", factory.adaptPlatformRoute(route, false).effectiveModelId());
+    }
 }

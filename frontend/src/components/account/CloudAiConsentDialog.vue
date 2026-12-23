@@ -13,6 +13,7 @@
 
 <script>
 import CloudAiConsentCard from './CloudAiConsentCard.vue'
+import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { CLOUD_CONSENT_ASK_EVENT, cloudConsent } from '@/services/cloudAiConsent.js'
 
 export default {
@@ -21,10 +22,11 @@ export default {
   data: () => ({ request: null }),
   mounted() {
     uni.$on(CLOUD_CONSENT_ASK_EVENT, this.show)
+    uni.$on(ACCOUNT_CHANGED_EVENT, this.close)   // 问的是上一个账户的人
     // 不出问题，只查一次：手机上说的「不」、上次没送到的「不」由本机后端趁这时转给另一台服务器
     cloudConsent().catch(() => {})
   },
-  beforeUnmount() { uni.$off(CLOUD_CONSENT_ASK_EVENT, this.show); this.finish(false) },
+  beforeUnmount() { uni.$off(CLOUD_CONSENT_ASK_EVENT, this.show); uni.$off(ACCOUNT_CHANGED_EVENT, this.close); this.finish(false) },
   methods: {
     show(request) { this.finish(false); this.request = request },
     // 点到框外不算回答：这次不用，下次用到再问
