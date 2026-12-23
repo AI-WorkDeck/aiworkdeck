@@ -7,6 +7,7 @@
 //   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
 //   - brand tokens ([[brand]], ...) in HTML pages, in uni-app's pages.json and manifest.json, and in every
 //     src/locales/<locale>/<file>.js, so nothing is left to replace when the program runs;
+//   - the languages of features.locales only;
 //   - the sign-in panel texts (onboarding.unlock.brand) from copy.json;
 //   - pictures: options.assets maps a public path to a key of brand.json `assets`.
 //
@@ -19,13 +20,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { renderText } from '../../scripts/generate-tokens.mjs'
-import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand, resolveBrand, resolveDeep, resolveTokens, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, LOCALES, assetPath, listTokens, loadBrand, resolveBrand, resolveDeep, resolveTokens, tokenValues } from './lib/brand.mjs'
 
 const MODULE_IDS = ['virtual:brand', '#brand']
 const MODULE = '\0awd-brand'
 const FIELDS = Object.keys(JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'schema/brand-schema.json'), 'utf8')).properties).filter((k) => /^\w+$/.test(k))
 const PICTURE = '\0awd-brand-picture:'
 const LOCALE_FILE = /\/src\/locales\/([a-z]{2}-[A-Z]{2})\/(\w+)\.js$/
+const REGISTRY_FILE = /\/locales\/registry\.js$/
 const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' }
 
 /** The texts of the sign-in panel (onboarding.unlock.brand.*) in 'zh' or 'en', from copy.json. */
@@ -47,10 +49,28 @@ export async function brandMessages(file, loaded) {
   const [, locale, name] = LOCALE_FILE.exec(file.split(path.sep).join('/'))
   const values = tokenValues(loaded, locale)
   const source = await import(`${pathToFileURL(file).href}?t=${fs.statSync(file).mtimeMs}`)
+  const missing = listTokens(JSON.stringify(source.default)).find((token) => typeof values[token] !== 'string')
+  if (missing) {
+    const [, form] = missing.split(':')
+    throw new Error(`${locale}/${name}.js uses [[${missing}]], which brand "${loaded.id}" does not have${form ? `: add name.locales.${locale}.forms.${form} to ${path.join(loaded.dir, 'brand.json')}, or take ${locale} out of features.locales` : ''}`)
+  }
   const messages = resolveDeep(source.default, values)
   // The files hold the default brand's own texts in 20 languages; copy.json of another brand has Chinese and English.
   if (name === 'onboarding' && !loaded.isDefault) messages.unlock.brand = signInCopy(loaded.copy.copy, values.brand, locale.startsWith('zh') ? 'zh' : 'en')
   return messages
+}
+
+/** locales/registry.js with the languages of the brand only, so that the language menus and the matching follow. */
+function offeredOnly(code, locales) {
+  const list = /(export const LOCALE_REGISTRY = Object\.freeze\(\[[\s\S]*?\n\])\)/
+  if (!list.test(code)) throw new Error('locales/registry.js no longer has the LOCALE_REGISTRY list that vite-plugin-brand.mjs filters')
+  return code.replace(list, (_, head) => `${head}.filter((entry) => ${JSON.stringify(locales)}.includes(entry.code)))`)
+}
+
+/** zh-CN and en-US are always there: the other languages fall back to them. */
+const offers = (loaded, file) => {
+  const [, locale] = LOCALE_FILE.exec(file.split(path.sep).join('/'))
+  return ['zh-CN', 'en-US', ...loaded.brand.features.locales].includes(locale)
 }
 
 export default function brandPlugin({ assets = {}, env = process.env } = {}) {
@@ -98,7 +118,7 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       return pictures.has(id) ? PICTURE + id : undefined
     },
     async load(id) {
-      if (LOCALE_FILE.test(id)) return `export default ${JSON.stringify(await brandMessages(id, loaded))}`
+      if (LOCALE_FILE.test(id)) return `export default ${JSON.stringify(offers(loaded, id) ? await brandMessages(id, loaded) : {})}`
       if (id === MODULE) {
         // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
         const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded) }
@@ -108,6 +128,7 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
     },
     transform(code, id) {
       if (/(pages|manifest)-json-js$/.test(id) && code.includes('[[')) return { code: named(code), map: null }
+      if (REGISTRY_FILE.test(id) && loaded.brand.features.locales.length < LOCALES.length) return { code: offeredOnly(code, loaded.brand.features.locales), map: null }
       if (loaded.isDefault || !code.includes('AWD-TOKENS:BEGIN')) return undefined
       return { code: renderText(code, loaded), map: null }
     },
