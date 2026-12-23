@@ -27,6 +27,13 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
             + "where c.userId = :userId and (c.withdrawnAt is not null or c.site <> :site or c.noticeVersion <> :version)")
     int renew(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version, @Param("at") Instant at);
 
+    /** 真的只插入：别人刚插了同一个人的行就报唯一键冲突，由 FirstCreate 重来。save() 遇到这种情况会悄悄覆盖。 */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = "insert into user_cross_border_consent (user_id, site, notice_version, consent_at) "
+            + "values (:userId, :site, :version, :at)")
+    int insert(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version, @Param("at") Instant at);
+
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update UserCrossBorderConsent c set c.withdrawnAt = :at where c.userId = :userId and c.withdrawnAt is null")

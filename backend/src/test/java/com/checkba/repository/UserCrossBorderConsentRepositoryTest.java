@@ -22,7 +22,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
@@ -64,8 +66,8 @@ class UserCrossBorderConsentRepositoryTest {
         new TransactionTemplate(transactions).executeWithoutResult(open -> {
             assertTrue(repository.findById(7L).isPresent());   // the entity is now cached in this session
             assertTrue(consent.hasUserConsent(7L));
-            try (var other = Executors.newSingleThreadExecutor()) {
-                other.submit(() -> consent.withdrawForUser(7L)).get();
+            try {
+                CompletableFuture.runAsync(() -> consent.withdrawForUser(7L)).get();
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -84,8 +86,11 @@ class UserCrossBorderConsentRepositoryTest {
             CyclicBarrier start = new CyclicBarrier(4);
             Callable<String> click = () -> { start.await(); consent.recordForUser(id); return consent.userConsentAtForDisplay(id); };
             java.util.Set<String> seen = new java.util.HashSet<>();
-            try (var pool = Executors.newFixedThreadPool(4)) {
+            ExecutorService pool = Executors.newFixedThreadPool(4);
+            try {
                 for (Future<String> f : pool.invokeAll(List.of(click, click, click, click))) seen.add(f.get());
+            } finally {
+                pool.shutdown();
             }
             String at = consent.userConsentAtForDisplay(id);
             assertNotEquals("", at);

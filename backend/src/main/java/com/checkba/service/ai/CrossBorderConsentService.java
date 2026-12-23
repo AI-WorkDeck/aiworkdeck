@@ -3,7 +3,6 @@
 
 package com.checkba.service.ai;
 
-import com.checkba.model.entity.UserCrossBorderConsent;
 import com.checkba.repository.UserCrossBorderConsentRepository;
 import com.checkba.service.FirstCreate;
 import com.checkba.service.LangText;
@@ -268,12 +267,7 @@ public class CrossBorderConsentService {
             String site = siteProfileService.currentSite();
             // 一条语句里判断并改：已经有效的那行碰都不碰，先点的时间不会被后点的盖掉
             if (userConsents.renew(userId, site, NOTICE_VERSION, Instant.now()) > 0 || userConsents.existsById(userId)) return null;
-            UserCrossBorderConsent row = new UserCrossBorderConsent();
-            row.setUserId(userId);
-            row.setSite(site);
-            row.setNoticeVersion(NOTICE_VERSION);
-            row.setConsentAt(Instant.now());
-            return userConsents.saveAndFlush(row);
+            return userConsents.insert(userId, site, NOTICE_VERSION, Instant.now());
         });
     }
 

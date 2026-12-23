@@ -75,10 +75,11 @@ class CloudUserConsentTest {
         when(site.currentSite()).thenReturn("cn");
         UserCrossBorderConsentRepository repo = mock(UserCrossBorderConsentRepository.class);
         when(repo.findById(any())).thenAnswer(inv -> Optional.ofNullable(rows.get(inv.<Long>getArgument(0))));
-        when(repo.saveAndFlush(any())).thenAnswer(inv -> {
-            UserCrossBorderConsent row = inv.getArgument(0);
+        when(repo.insert(any(), any(), any(), any())).thenAnswer(inv -> {
+            UserCrossBorderConsent row = new UserCrossBorderConsent();
+            row.setUserId(inv.getArgument(0)); row.setSite(inv.getArgument(1)); row.setNoticeVersion(inv.getArgument(2)); row.setConsentAt(inv.getArgument(3));
             rows.put(row.getUserId(), row);
-            return row;
+            return 1;
         });
         when(repo.validSince(any(), any(), any())).thenAnswer(inv -> Optional.ofNullable(rows.get(inv.<Long>getArgument(0)))
                 .filter(r -> r.getWithdrawnAt() == null && r.getSite().equals(inv.getArgument(1)) && r.getNoticeVersion().equals(inv.getArgument(2)))
