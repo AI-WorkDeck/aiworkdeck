@@ -1,0 +1,41 @@
+name: Trial brand mobile
+on:
+  push:
+    branches: [trial/brand-qinghe-mobile]
+permissions:
+  contents: read
+env:
+  AWD_BRAND_DIR: ${{ github.workspace }}/main/trial-brand
+jobs:
+  miniprogram-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/checkout@v4
+        with: { repository: AI-WorkDeck/aiworkdeck-mobile, ref: brand/d4-miniprogram, path: mobile }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - name: mini program
+        run: cd mobile && npm ci && npm run brand:gen && npm run typecheck && cat project.config.json | head -8
+      - name: android
+        run: cd mobile/android && ./gradlew :app:assembleCnDebug --console=plain -q; find app/build/outputs -name '*.apk'; $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -1)/aapt2 dump badging $(find app/build/outputs -name '*.apk' | head -1) | head -3
+      - if: always()
+        run: cd mobile && git status --porcelain | head; node ../main/brand/tools/check-output.mjs --brand $AWD_BRAND_DIR miniprogram $(find android/app/build/outputs -name '*.apk' | head -1) | tail -15 | cut -c1-220
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: main }
+      - uses: actions/checkout@v4
+        with: { repository: AI-WorkDeck/aiworkdeck-mobile, ref: brand/d4-miniprogram, path: mobile }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: which xcodegen || brew install xcodegen
+      - run: cd mobile && npm ci && npm run brand:gen && cd ios && xcodegen generate && xcodebuild build -quiet -scheme Workdeck -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO
+      - if: always()
+        run: cd mobile && git status --porcelain | head; A=$(ls -d /tmp/dd/Build/Products/*/*.app | head -1); /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' -c 'Print CFBundleDisplayName' "$A/Info.plist"; node ../main/brand/tools/check-output.mjs --brand $AWD_BRAND_DIR "$A" | tail -15 | cut -c1-220
