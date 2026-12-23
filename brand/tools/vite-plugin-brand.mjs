@@ -5,7 +5,7 @@
 //   - `virtual:brand` (also `#brand`, which plain Node can resolve through package.json "imports"): resolveBrand(),
 //     one named export per field, so a bundle keeps only the fields it reads;
 //   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
-//   - brand tokens ([[brand]], ...) in HTML pages;
+//   - brand tokens ([[brand]], ...) in HTML pages and in uni-app's pages.json and manifest.json;
 //   - pictures: options.assets maps a public path to a key of brand.json `assets`.
 //
 // No tracked file is written. For the default brand the token blocks stay as committed.
@@ -43,8 +43,10 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
 
   const fontFaces = () => fonts.map((f) => `@font-face { font-family: '${f.family}'; src: url('${base}${f.out}'); font-weight: ${f.weight}; font-style: ${f.style || 'normal'}; font-display: swap;${f.unicodeRange ? ` unicode-range: ${f.unicodeRange};` : ''} }`).join('\n')
 
+  // Pages and window titles have no language of their own: the first language of the brand names them.
+  const named = (text) => resolveTokens(text, tokenValues(loaded, loaded.brand.features.locales[0]))
+
   function html(text) {
-    text = resolveTokens(text, tokenValues(loaded, loaded.brand.features.locales[0]))
     if (loaded.isDefault) return text
     text = renderText(text, loaded)
     // The page background that shows before the style sheet arrives (index.html) is written as a literal.
@@ -70,7 +72,8 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       }
       return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined
     },
-    transform(code) {
+    transform(code, id) {
+      if (/(pages|manifest)-json-js$/.test(id) && code.includes('[[')) return { code: named(code), map: null }
       if (loaded.isDefault || !code.includes('AWD-TOKENS:BEGIN')) return undefined
       return { code: renderText(code, loaded), map: null }
     },
@@ -87,9 +90,11 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       for (const [fileName, file] of files) this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(file) })
     },
   }, {
-    // uni-app reads uni.scss itself and hands it to Sass as a string; this runs after that.
-    name: 'awd-brand-scss',
+    // uni-app reads uni.scss itself and hands it to Sass as a string, and it writes the page title from manifest.json;
+    // this part runs after both.
+    name: 'awd-brand-post',
     enforce: 'post',
+    transformIndexHtml: { order: 'post', handler: named },
     config(config) {
       const scss = config.css?.preprocessorOptions?.scss
       if (loaded.isDefault || typeof scss?.additionalData !== 'string') return undefined

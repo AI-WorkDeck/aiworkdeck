@@ -19,18 +19,19 @@ const LOGOS = { 'static/iconmark_v2.png': 'logo.mark', 'static/logo_full_v2.png'
 
 test('the default brand leaves the token files alone and names the page', () => {
   const { main, scss } = plugin({})
-  assert.equal(main.transform(read('frontend/src/App.vue')), undefined)
+  assert.equal(main.transform(read('frontend/src/App.vue'), 'App.vue'), undefined)
   assert.equal(scss.config({ css: { preprocessorOptions: { scss: { additionalData: read('frontend/src/uni.scss') } } } }), undefined)
   const editor = read('frontend/src/zetaoffice/editor.html')
   assert.equal(main.transformIndexHtml.handler(editor), editor)
-  assert.equal(main.transformIndexHtml.handler('<title>[[brand]]</title>'), '<title>AI WorkDeck</title>')
+  assert.equal(scss.transformIndexHtml.handler('<title>[[brand]]</title>'), '<title>AI WorkDeck</title>')
+  assert.match(main.transform(read('frontend/src/pages.json'), '/src/pages-json-js').code, /"navigationBarTitleText": "AI WorkDeck"/)
 })
 
 test('another brand gets its colours, fonts, radius and shadows in all four files', () => {
   const { main, scss } = plugin({ AWD_BRAND_DIR: ACME })
   const { palette, theme } = loadBrand({ dir: ACME })
   const was = loadBrand({ dir: DEFAULT_BRAND_DIR }).palette.roles.light.accent
-  const app = main.transform(read('frontend/src/App.vue')).code
+  const app = main.transform(read('frontend/src/App.vue'), 'App.vue').code
   assert.ok(app.includes(`--awd-accent: ${palette.roles.light.accent};`))
   assert.ok(app.includes(`--awd-accent: ${palette.roles.dark.accent};`))
   assert.ok(app.includes(`--awd-radius-lg: ${theme.radius.lg}px;`))
@@ -38,7 +39,7 @@ test('another brand gets its colours, fonts, radius and shadows in all four file
   assert.ok(app.includes(`--awd-shadow-island: ${theme.shadows.island.dark};`))
   const sass = scss.config({ css: { preprocessorOptions: { scss: { additionalData: read('frontend/src/uni.scss') } } } }).css.preprocessorOptions.scss.additionalData
   assert.ok(sass.includes(`$awd-forest: ${palette.roles.light.accent};`))
-  const office = main.transform(read('office-addin/taskpane/styles.css')).code
+  const office = main.transform(read('office-addin/taskpane/styles.css'), 'styles.css').code
   assert.ok(office.includes(`--awd-primary: ${palette.roles.light.accent};`))
   const editor = main.transformIndexHtml.handler(read('frontend/src/zetaoffice/editor.html'))
   assert.ok(editor.includes(`--awd-accent: ${palette.roles.dark.accent};`))
