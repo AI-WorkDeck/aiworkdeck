@@ -22,7 +22,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { renderText } from '../../scripts/generate-tokens.mjs'
 import { readPng, resizePng, writePng } from './icons.mjs'
-import { DEFAULT_BRAND_DIR, KIT_DIR, LOCALES, assetPath, leaves, listTokens, loadBrand, resolveBrand, resolveDeep, resolveTokens, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, LOCALES, assetPath, listTokens, loadBrand, resolveBrand, resolveDeep, resolveTokens, tokenValues } from './lib/brand.mjs'
 
 const MODULE_IDS = ['virtual:brand', '#brand']
 const MODULE = '\0awd-brand'
@@ -62,6 +62,13 @@ export function markDataUrl(loaded, size = 128) {
   } finally { fs.rmSync(path.dirname(tmp), { recursive: true }) }
 }
 
+/**
+ * Every value a brand puts into a message goes through here. For vue-i18n @ | { } are syntax and would cut the text on
+ * screen; written as {'@'} they are plain characters.
+ */
+const asMessage = (value) => (typeof value === 'string' ? value.replace(/[@|{}]/g, (c) => `{'${c}'}`)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, asMessage(v)])) : value)
+
 /** The messages of one locale file (plain data) as a build of this brand shows them. */
 export async function brandMessages(file, loaded) {
   const [, locale, name] = LOCALE_FILE.exec(file.split(path.sep).join('/'))
@@ -72,9 +79,13 @@ export async function brandMessages(file, loaded) {
     const [, form] = missing.split(':')
     throw new Error(`${locale}/${name}.js uses [[${missing}]], which brand "${loaded.id}" does not have or leaves empty${form ? `: add name.locales.${locale}.forms.${form} to ${path.join(loaded.dir, 'brand.json')}, or take ${locale} out of features.locales` : ''}`)
   }
-  const messages = resolveDeep(source.default, values)
+  const messages = resolveDeep(source.default, asMessage(values))
   // The files hold the default brand's own texts in 20 languages; copy.json of another brand has Chinese and English.
-  if (name === 'onboarding' && !loaded.isDefault) messages.unlock.brand = signInCopy(loaded.copy.copy, values.brand, locale.startsWith('zh') ? 'zh' : 'en')
+  if (!loaded.isDefault) {
+    const lang = { 'zh-CN': 'zh', 'zh-TW': 'zh-Hant' }[locale] || 'en'
+    if (name === 'onboarding') messages.unlock.brand = asMessage(signInCopy(loaded.copy.copy, values.brand, lang))
+    if (name === 'account') messages.footerTagline = asMessage(signInCopy(loaded.copy.copy, values.brand, lang).valueStatement)
+  }
   return messages
 }
 
@@ -89,17 +100,6 @@ function offeredOnly(code, locales) {
 const offers = (loaded, file) => {
   const [, locale] = LOCALE_FILE.exec(file.split(path.sep).join('/'))
   return ['zh-CN', 'en-US', ...loaded.brand.features.locales].includes(locale)
-}
-
-/**
- * Names and sign-in texts go into messages of vue-i18n, where | separates singular and plural and { }, @: and @. start
- * something else. Such a value would be cut or replaced on screen, so the build stops and names it.
- */
-function checkMessageValues(loaded) {
-  const values = [...loaded.brand.features.locales.flatMap((l) => Object.entries(tokenValues(loaded, l)).map(([k, v]) => [`[[${k}]] in ${l}`, v])),
-    ...leaves(loaded.copy.copy).map(([k, v]) => [`copy.json ${k}`, v]).filter(([k]) => !/\._/.test(k) && !/\bkey$/.test(k))]
-  const bad = values.find(([, v]) => typeof v === 'string' && /[|{}]|@[:.]/.test(v))
-  if (bad) throw new Error(`brand "${loaded.id}": ${bad[0]} is "${bad[1]}". The characters | { } and @: @. have a meaning in texts of the app; write the name without them, in ${loaded.dir}`)
 }
 
 export default function brandPlugin({ assets = {}, env = process.env } = {}) {
@@ -120,7 +120,6 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
     files.set(out, path.join(loaded.dir, font.src))
     return { ...font, out }
   })
-  checkMessageValues(loaded)
   let base = '/'
 
   const fontFaces = () => fonts.map((f) => `@font-face { font-family: '${f.family}'; src: url('${base}${f.out}'); font-weight: ${f.weight}; font-style: ${f.style || 'normal'}; font-display: swap;${f.unicodeRange ? ` unicode-range: ${f.unicodeRange};` : ''} }`).join('\n')

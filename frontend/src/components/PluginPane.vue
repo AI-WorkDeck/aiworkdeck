@@ -671,10 +671,12 @@ export default {
     clearPreparedDrag() {
       endPluginImDrag(this)
     },
-    onFrameLoad() {
+    async onFrameLoad() {
       if (!this.isWebPlugin || !this.authorizationReady) return
       const frame = this.$refs.pluginFrame
       if (!frame || !frame.contentWindow) return
+      await loadSiteLinks() // the context carries the contact and website of the site in use, and is sent once
+      if (this.$refs.pluginFrame !== frame || !frame.contentWindow) return
       // 时序：load 之后才握手。插件侧 SDK 是同步 <script>，此刻监听已就位。
       frame.contentWindow.postMessage(
         { awd: PROTOCOL, type: 'init', context: this.buildContext() },

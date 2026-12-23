@@ -135,8 +135,8 @@
   "guideStart": "ابدأ مع AI WorkDeck"
  },
  "ar-SA/workbench": {
-  "graceLegacyBody": "سيتوقف فتح القفل برمز التجربة بعد {n} يومًا. أنشئ حسابًا وسجّل الدخول للمتابعة — تبقى جميع المشاريع والملفات على هذا الكمبيوتر دون تأثر. تواصل مع hi@aiworkdeck.com إذا احتجت مساعدة.",
-  "graceReverifyBody": "لم يُتحقق من هذا الحساب عبر الإنترنت منذ فترة؛ بقي {n} يومًا. يكفي تشغيل التطبيق أثناء الاتصال بالإنترنت لاكتمال التحقق تلقائيًا — لا يلزمك أي إجراء. إذا لم يكن هذا الكمبيوتر متصلًا بالإنترنت، فتواصل مع hi@aiworkdeck.com للحصول على ترخيص دون اتصال.",
+  "graceLegacyBody": "سيتوقف فتح القفل برمز التجربة بعد {n} يومًا. أنشئ حسابًا وسجّل الدخول للمتابعة — تبقى جميع المشاريع والملفات على هذا الكمبيوتر دون تأثر. تواصل مع hi{'@'}aiworkdeck.com إذا احتجت مساعدة.",
+  "graceReverifyBody": "لم يُتحقق من هذا الحساب عبر الإنترنت منذ فترة؛ بقي {n} يومًا. يكفي تشغيل التطبيق أثناء الاتصال بالإنترنت لاكتمال التحقق تلقائيًا — لا يلزمك أي إجراء. إذا لم يكن هذا الكمبيوتر متصلًا بالإنترنت، فتواصل مع hi{'@'}aiworkdeck.com للحصول على ترخيص دون اتصال.",
   "shellStart.detailsBody": "يشغّل AI WorkDeck خدمة محلية على هذا الكمبيوتر. تبدأ عادةً خلال ثوانٍ؛ وبعد التحديث قد يستغرق ذلك حتى دقيقة. إذا لم تبدأ بعد 90 ثانية، فسيُعرض عليك خيار إعادة المحاولة.",
   "trialInfoBody": "أنت تستخدم النسخة التجريبية وجميع الميزات متاحة بالكامل. قم بالترقية إلى النسخة الكاملة لربط حساب AI WorkDeck ومزامنة المحتوى الذي تم شراؤه واستخدام قناة AI WorkDeck السحابية."
  },
@@ -275,8 +275,8 @@
   "guideStart": "Legen Sie mit AI WorkDeck los"
  },
  "de-DE/workbench": {
-  "graceLegacyBody": "Die Freischaltung mit Testcode funktioniert in {n} Tagen nicht mehr. Erstellen Sie ein Konto und melden Sie sich an, um fortzufahren - alle Projekte und Dateien bleiben auf diesem Computer und sind nicht betroffen. Kontaktieren Sie hi@aiworkdeck.com, falls Sie Hilfe benötigen.",
-  "graceReverifyBody": "Dieses Konto wurde seit einer Weile nicht mehr online überprüft; {n} Tage verbleiben. Starten Sie einfach die App mit bestehender Internetverbindung, um dies automatisch abzuschließen - nichts weiter ist zu tun. Falls dieser Computer keinen Internetzugang hat, wenden Sie sich für eine Offline-Lizenz an hi@aiworkdeck.com.",
+  "graceLegacyBody": "Die Freischaltung mit Testcode funktioniert in {n} Tagen nicht mehr. Erstellen Sie ein Konto und melden Sie sich an, um fortzufahren - alle Projekte und Dateien bleiben auf diesem Computer und sind nicht betroffen. Kontaktieren Sie hi{'@'}aiworkdeck.com, falls Sie Hilfe benötigen.",
+  "graceReverifyBody": "Dieses Konto wurde seit einer Weile nicht mehr online überprüft; {n} Tage verbleiben. Starten Sie einfach die App mit bestehender Internetverbindung, um dies automatisch abzuschließen - nichts weiter ist zu tun. Falls dieser Computer keinen Internetzugang hat, wenden Sie sich für eine Offline-Lizenz an hi{'@'}aiworkdeck.com.",
   "shellStart.detailsBody": "AI WorkDeck betreibt einen lokalen Dienst auf diesem Computer. Er startet meist in wenigen Sekunden; nach einem Update kann es bis zu einer Minute dauern. Ist er nach 90 Sekunden noch nicht gestartet, wird Ihnen ein erneuter Versuch angeboten.",
   "trialInfoBody": "Sie verwenden die Testversion und alle Funktionen sind vollständig verfügbar. Wechseln Sie zur Vollversion, um ein AI WorkDeck-Konto zu verbinden, gekaufte Inhalte zu synchronisieren und den AI WorkDeck Cloud-Kanal zu nutzen."
  },
@@ -416,8 +416,8 @@
   "guideStart": "Ξεκινήστε με το AI WorkDeck"
  },
  "el-GR/workbench": {
-  "graceLegacyBody": "Το άνοιγμα με κωδικό δοκιμής θα σταματήσει να λειτουργεί σε {n} ημέρες. Δημιουργήστε λογαριασμό και συνδεθείτε για να συνεχίσετε — κάθε έργο και αρχείο παραμένει σε αυτόν τον υπολογιστή και δεν επηρεάζεται. Επικοινωνήστε με hi@aiworkdeck.com αν χρειάζεστε βοήθεια.",
-  "graceReverifyBody": "Αυτός ο λογαριασμός δεν έχει επαληθευτεί διαδικτυακά εδώ και καιρό· απομένουν {n} ημέρες. Απλώς ξεκινήστε την εφαρμογή ενώ είστε συνδεδεμένοι και θα ολοκληρωθεί αυτόματα — δεν χρειάζεται να κάνετε τίποτα. Αν αυτός ο υπολογιστής δεν έχει πρόσβαση στο διαδίκτυο, επικοινωνήστε με hi@aiworkdeck.com για άδεια εκτός σύνδεσης.",
+  "graceLegacyBody": "Το άνοιγμα με κωδικό δοκιμής θα σταματήσει να λειτουργεί σε {n} ημέρες. Δημιουργήστε λογαριασμό και συνδεθείτε για να συνεχίσετε — κάθε έργο και αρχείο παραμένει σε αυτόν τον υπολογιστή και δεν επηρεάζεται. Επικοινωνήστε με hi{'@'}aiworkdeck.com αν χρειάζεστε βοήθεια.",
+  "graceReverifyBody": "Αυτός ο λογαριασμός δεν έχει επαληθευτεί διαδικτυακά εδώ και καιρό· απομένουν {n} ημέρες. Απλώς ξεκινήστε την εφαρμογή ενώ είστε συνδεδεμένοι και θα ολοκληρωθεί αυτόματα — δεν χρειάζεται να κάνετε τίποτα. Αν αυτός ο υπολογιστής δεν έχει πρόσβαση στο διαδίκτυο, επικοινωνήστε με hi{'@'}aiworkdeck.com για άδεια εκτός σύνδεσης.",
   "shellStart.detailsBody": "Το AI WorkDeck εκτελεί μια τοπική υπηρεσία σε αυτόν τον υπολογιστή. Συνήθως ξεκινά μέσα σε λίγα δευτερόλεπτα· μετά από ενημέρωση μπορεί να χρειαστεί έως ένα λεπτό. Αν δεν έχει ξεκινήσει μετά από 90 δευτερόλεπτα, θα σας προταθεί να δοκιμάσετε ξανά.",
   "trialInfoBody": "Χρησιμοποιείτε τη δοκιμαστική έκδοση και όλες οι λειτουργίες είναι πλήρως διαθέσιμες. Αναβαθμίστε στην πλήρη έκδοση για να συνδέσετε λογαριασμό AI WorkDeck, να συγχρονίσετε αγορασμένο περιεχόμενο και να χρησιμοποιήσετε το κανάλι AI WorkDeck Cloud."
  },
@@ -561,8 +561,8 @@
   "guideStart": "Get started with AI WorkDeck"
  },
  "en-US/workbench": {
-  "graceLegacyBody": "Trial-code unlocking stops working in {n} days. Create an account and sign in to keep going - every project and file stays on this computer and is unaffected. Contact hi@aiworkdeck.com if you need help.",
-  "graceReverifyBody": "This account has not been re-verified online for a while; {n} days remain. Simply starting the app while connected completes it automatically - nothing for you to do. If this computer has no internet access, contact hi@aiworkdeck.com for an offline licence.",
+  "graceLegacyBody": "Trial-code unlocking stops working in {n} days. Create an account and sign in to keep going - every project and file stays on this computer and is unaffected. Contact hi{'@'}aiworkdeck.com if you need help.",
+  "graceReverifyBody": "This account has not been re-verified online for a while; {n} days remain. Simply starting the app while connected completes it automatically - nothing for you to do. If this computer has no internet access, contact hi{'@'}aiworkdeck.com for an offline licence.",
   "shellStart.detailsBody": "AI WorkDeck runs a local service on this computer. It usually starts within seconds; after an update it can take up to a minute. If it has not started after 90 seconds, you will be offered a retry.",
   "trialInfoBody": "You are on the trial version and all features are fully available. Upgrade to the full version to connect an AI WorkDeck account, sync purchased content, and use the AI WorkDeck Cloud channel."
  },
@@ -702,8 +702,8 @@
   "guideStart": "Empiece con AI WorkDeck"
  },
  "es-ES/workbench": {
-  "graceLegacyBody": "El desbloqueo con código de prueba dejará de funcionar en {n} días. Cree una cuenta e inicie sesión para continuar: todos los proyectos y archivos permanecen en este ordenador y no se ven afectados. Contacte con hi@aiworkdeck.com si necesita ayuda.",
-  "graceReverifyBody": "Esta cuenta no se ha reverificado en línea durante un tiempo; quedan {n} días. Con solo iniciar la aplicación estando conectado se completa automáticamente; no tienes que hacer nada. Si este ordenador no tiene acceso a Internet, contacta con hi@aiworkdeck.com para obtener una licencia sin conexión.",
+  "graceLegacyBody": "El desbloqueo con código de prueba dejará de funcionar en {n} días. Cree una cuenta e inicie sesión para continuar: todos los proyectos y archivos permanecen en este ordenador y no se ven afectados. Contacte con hi{'@'}aiworkdeck.com si necesita ayuda.",
+  "graceReverifyBody": "Esta cuenta no se ha reverificado en línea durante un tiempo; quedan {n} días. Con solo iniciar la aplicación estando conectado se completa automáticamente; no tienes que hacer nada. Si este ordenador no tiene acceso a Internet, contacta con hi{'@'}aiworkdeck.com para obtener una licencia sin conexión.",
   "shellStart.detailsBody": "AI WorkDeck ejecuta un servicio local en este equipo. Suele iniciarse en unos segundos; tras una actualización puede tardar hasta un minuto. Si no se ha iniciado después de 90 segundos, se le ofrecerá volver a intentarlo.",
   "trialInfoBody": "Está utilizando la versión de prueba y todas las funciones están completamente disponibles. Actualice a la versión completa para conectar una cuenta de AI WorkDeck, sincronizar el contenido comprado y usar el canal de AI WorkDeck Cloud."
  },
@@ -843,8 +843,8 @@
   "guideStart": "Commencer avec AI WorkDeck"
  },
  "fr-FR/workbench": {
-  "graceLegacyBody": "Le déverrouillage par code d'essai cessera de fonctionner dans {n} jours. Créez un compte et connectez-vous pour continuer - tous vos projets et fichiers restent sur cet ordinateur et ne sont pas affectés. Contactez hi@aiworkdeck.com si vous avez besoin d'aide.",
-  "graceReverifyBody": "Ce compte n'a pas été revérifié en ligne depuis un certain temps ; {n} jours restants. Le simple fait de lancer l'application en étant connecté termine la vérification automatiquement - rien à faire de votre côté. Si cet ordinateur n'a pas d'accès Internet, contactez hi@aiworkdeck.com pour obtenir une licence hors ligne.",
+  "graceLegacyBody": "Le déverrouillage par code d'essai cessera de fonctionner dans {n} jours. Créez un compte et connectez-vous pour continuer - tous vos projets et fichiers restent sur cet ordinateur et ne sont pas affectés. Contactez hi{'@'}aiworkdeck.com si vous avez besoin d'aide.",
+  "graceReverifyBody": "Ce compte n'a pas été revérifié en ligne depuis un certain temps ; {n} jours restants. Le simple fait de lancer l'application en étant connecté termine la vérification automatiquement - rien à faire de votre côté. Si cet ordinateur n'a pas d'accès Internet, contactez hi{'@'}aiworkdeck.com pour obtenir une licence hors ligne.",
   "shellStart.detailsBody": "AI WorkDeck exécute un service local sur cet ordinateur. Il démarre généralement en quelques secondes ; après une mise à jour, cela peut prendre jusqu’à une minute. S’il n’a pas démarré au bout de 90 secondes, une nouvelle tentative vous sera proposée.",
   "trialInfoBody": "Vous utilisez la version d'essai et toutes les fonctionnalités sont entièrement disponibles. Passez à la version complète pour connecter un compte AI WorkDeck, synchroniser le contenu acheté et utiliser le canal AI WorkDeck Cloud."
  },
@@ -984,8 +984,8 @@
   "guideStart": "AI WorkDeck के साथ शुरुआत करें"
  },
  "hi-IN/workbench": {
-  "graceLegacyBody": "ट्रायल-कोड अनलॉकिंग {n} दिनों में बंद हो जाएगी। जारी रखने के लिए खाता बनाएँ और साइन इन करें - हर प्रोजेक्ट और फ़ाइल इसी कंप्यूटर पर रहेगी और प्रभावित नहीं होगी। सहायता के लिए hi@aiworkdeck.com से संपर्क करें।",
-  "graceReverifyBody": "इस खाते का कुछ समय से ऑनलाइन पुनः सत्यापन नहीं हुआ है; {n} दिन शेष हैं। इंटरनेट से जुड़े होने पर ऐप शुरू करते ही यह स्वतः पूरा हो जाता है - आपको कुछ करने की आवश्यकता नहीं है। यदि इस कंप्यूटर में इंटरनेट एक्सेस नहीं है, तो ऑफ़लाइन लाइसेंस के लिए hi@aiworkdeck.com से संपर्क करें।",
+  "graceLegacyBody": "ट्रायल-कोड अनलॉकिंग {n} दिनों में बंद हो जाएगी। जारी रखने के लिए खाता बनाएँ और साइन इन करें - हर प्रोजेक्ट और फ़ाइल इसी कंप्यूटर पर रहेगी और प्रभावित नहीं होगी। सहायता के लिए hi{'@'}aiworkdeck.com से संपर्क करें।",
+  "graceReverifyBody": "इस खाते का कुछ समय से ऑनलाइन पुनः सत्यापन नहीं हुआ है; {n} दिन शेष हैं। इंटरनेट से जुड़े होने पर ऐप शुरू करते ही यह स्वतः पूरा हो जाता है - आपको कुछ करने की आवश्यकता नहीं है। यदि इस कंप्यूटर में इंटरनेट एक्सेस नहीं है, तो ऑफ़लाइन लाइसेंस के लिए hi{'@'}aiworkdeck.com से संपर्क करें।",
   "shellStart.detailsBody": "AI WorkDeck इस कंप्यूटर पर एक लोकल सेवा चलाता है। यह आमतौर पर कुछ ही सेकंड में शुरू हो जाती है; अपडेट के बाद इसमें एक मिनट तक लग सकता है। अगर 90 सेकंड के बाद भी यह शुरू नहीं होती, तो आपको फिर से कोशिश करने का विकल्प मिलेगा।",
   "trialInfoBody": "आप ट्रायल संस्करण पर हैं और सभी सुविधाएँ पूरी तरह उपलब्ध हैं। पूर्ण संस्करण में अपग्रेड करें ताकि AI WorkDeck खाते से कनेक्ट कर सकें, खरीदी गई सामग्री सिंक कर सकें और AI WorkDeck Cloud चैनल का उपयोग कर सकें।"
  },
@@ -1125,8 +1125,8 @@
   "guideStart": "Mulai dengan AI WorkDeck"
  },
  "id-ID/workbench": {
-  "graceLegacyBody": "Kode uji coba akan berhenti berfungsi dalam {n} hari. Buat akun dan masuk untuk melanjutkan - semua proyek dan file tetap ada di komputer ini dan tidak terpengaruh. Hubungi hi@aiworkdeck.com jika Anda membutuhkan bantuan.",
-  "graceReverifyBody": "Akun ini belum diverifikasi secara online untuk sementara waktu; tersisa {n} hari. Cukup buka aplikasi saat terhubung dan verifikasi akan selesai secara otomatis - tidak ada yang perlu Anda lakukan. Jika komputer ini tidak memiliki akses internet, hubungi hi@aiworkdeck.com untuk lisensi offline.",
+  "graceLegacyBody": "Kode uji coba akan berhenti berfungsi dalam {n} hari. Buat akun dan masuk untuk melanjutkan - semua proyek dan file tetap ada di komputer ini dan tidak terpengaruh. Hubungi hi{'@'}aiworkdeck.com jika Anda membutuhkan bantuan.",
+  "graceReverifyBody": "Akun ini belum diverifikasi secara online untuk sementara waktu; tersisa {n} hari. Cukup buka aplikasi saat terhubung dan verifikasi akan selesai secara otomatis - tidak ada yang perlu Anda lakukan. Jika komputer ini tidak memiliki akses internet, hubungi hi{'@'}aiworkdeck.com untuk lisensi offline.",
   "shellStart.detailsBody": "AI WorkDeck menjalankan layanan lokal di komputer ini. Biasanya layanan dimulai dalam beberapa detik; setelah pembaruan bisa memakan waktu hingga satu menit. Jika belum dimulai setelah 90 detik, Anda akan ditawari untuk mencoba lagi.",
   "trialInfoBody": "Anda menggunakan versi uji coba dan semua fitur tersedia secara penuh. Tingkatkan ke versi lengkap untuk menghubungkan akun AI WorkDeck, menyinkronkan konten yang dibeli, dan menggunakan kanal AI WorkDeck Cloud."
  },
@@ -1266,8 +1266,8 @@
   "guideStart": "Inizia con AI WorkDeck"
  },
  "it-IT/workbench": {
-  "graceLegacyBody": "Lo sblocco con codice di prova smetterà di funzionare tra {n} giorni. Crea un account e accedi per continuare: tutti i progetti e i file rimangono su questo computer e non sono interessati. Contatta hi@aiworkdeck.com se hai bisogno di aiuto.",
-  "graceReverifyBody": "Questo account non è stato riverificato online da un po' di tempo; restano {n} giorni. È sufficiente avviare l'app mentre si è connessi per completare la verifica automaticamente - non devi fare nulla. Se questo computer non ha accesso a Internet, contatta hi@aiworkdeck.com per una licenza offline.",
+  "graceLegacyBody": "Lo sblocco con codice di prova smetterà di funzionare tra {n} giorni. Crea un account e accedi per continuare: tutti i progetti e i file rimangono su questo computer e non sono interessati. Contatta hi{'@'}aiworkdeck.com se hai bisogno di aiuto.",
+  "graceReverifyBody": "Questo account non è stato riverificato online da un po' di tempo; restano {n} giorni. È sufficiente avviare l'app mentre si è connessi per completare la verifica automaticamente - non devi fare nulla. Se questo computer non ha accesso a Internet, contatta hi{'@'}aiworkdeck.com per una licenza offline.",
   "shellStart.detailsBody": "AI WorkDeck esegue un servizio locale su questo computer. Di solito si avvia in pochi secondi; dopo un aggiornamento può richiedere fino a un minuto. Se non si è avviato dopo 90 secondi, ti verrà proposto di riprovare.",
   "trialInfoBody": "Stai utilizzando la versione di prova e tutte le funzionalità sono completamente disponibili. Esegui l'aggiornamento alla versione completa per connettere un account AI WorkDeck, sincronizzare i contenuti acquistati e utilizzare il canale AI WorkDeck Cloud."
  },
@@ -1407,8 +1407,8 @@
   "guideStart": "AI WorkDeck を始める"
  },
  "ja-JP/workbench": {
-  "graceLegacyBody": "トライアルコードは {n} 日後に使えなくなります。アカウントを作成してサインインすると継続してご利用いただけます - すべてのプロジェクトとファイルはこのコンピューター上に残り、影響はありません。ご不明な点は hi@aiworkdeck.com までお問い合わせください。",
-  "graceReverifyBody": "このアカウントはしばらくオンラインで再認証されていません。残り {n} 日です。インターネットに接続した状態でアプリを起動するだけで自動的に完了します - 特に操作は不要です。このコンピューターがインターネットに接続できない場合は、オフラインライセンスについて hi@aiworkdeck.com までお問い合わせください。",
+  "graceLegacyBody": "トライアルコードは {n} 日後に使えなくなります。アカウントを作成してサインインすると継続してご利用いただけます - すべてのプロジェクトとファイルはこのコンピューター上に残り、影響はありません。ご不明な点は hi{'@'}aiworkdeck.com までお問い合わせください。",
+  "graceReverifyBody": "このアカウントはしばらくオンラインで再認証されていません。残り {n} 日です。インターネットに接続した状態でアプリを起動するだけで自動的に完了します - 特に操作は不要です。このコンピューターがインターネットに接続できない場合は、オフラインライセンスについて hi{'@'}aiworkdeck.com までお問い合わせください。",
   "shellStart.detailsBody": "AI WorkDeck はこのコンピューター上でローカルサービスを実行します。通常は数秒で起動しますが、アップデート後は最大 1 分ほどかかることがあります。90 秒経っても起動しない場合は、再試行のオプションが表示されます。",
   "trialInfoBody": "現在トライアル版をご利用中で、すべての機能が利用可能です。フル版にアップグレードすると、AI WorkDeck アカウントの連携、購入済みコンテンツの同期、AI WorkDeck Cloud チャネルのご利用が可能になります。"
  },
@@ -1548,8 +1548,8 @@
   "guideStart": "AI WorkDeck 시작하기"
  },
  "ko-KR/workbench": {
-  "graceLegacyBody": "평가판 코드가 {n}일 후에 작동이 중단됩니다. 계속 사용하려면 계정을 만들고 로그인하세요 - 모든 프로젝트와 파일은 이 컴퓨터에 그대로 유지되며 영향을 받지 않습니다. 도움이 필요하면 hi@aiworkdeck.com으로 문의하세요.",
-  "graceReverifyBody": "이 계정은 한동안 온라인에서 재인증되지 않았습니다. {n}일 남았습니다. 인터넷에 연결된 상태에서 앱을 시작하기만 하면 자동으로 완료됩니다 - 별도의 작업이 필요하지 않습니다. 이 컴퓨터에 인터넷 연결이 없으면 hi@aiworkdeck.com으로 문의하여 오프라인 라이선스를 받으세요.",
+  "graceLegacyBody": "평가판 코드가 {n}일 후에 작동이 중단됩니다. 계속 사용하려면 계정을 만들고 로그인하세요 - 모든 프로젝트와 파일은 이 컴퓨터에 그대로 유지되며 영향을 받지 않습니다. 도움이 필요하면 hi{'@'}aiworkdeck.com으로 문의하세요.",
+  "graceReverifyBody": "이 계정은 한동안 온라인에서 재인증되지 않았습니다. {n}일 남았습니다. 인터넷에 연결된 상태에서 앱을 시작하기만 하면 자동으로 완료됩니다 - 별도의 작업이 필요하지 않습니다. 이 컴퓨터에 인터넷 연결이 없으면 hi{'@'}aiworkdeck.com으로 문의하여 오프라인 라이선스를 받으세요.",
   "shellStart.detailsBody": "AI WorkDeck은 이 컴퓨터에서 로컬 서비스를 실행합니다. 보통 몇 초 안에 시작되지만 업데이트 후에는 최대 1분 정도 걸릴 수 있습니다. 90초가 지나도 시작되지 않으면 다시 시도할 수 있는 옵션이 표시됩니다.",
   "trialInfoBody": "체험판을 사용 중이며 모든 기능을 완전히 이용할 수 있습니다. 정식 버전으로 업그레이드하면 AI WorkDeck 계정을 연결하고, 구매한 콘텐츠를 동기화하고, AI WorkDeck Cloud 채널을 사용할 수 있습니다."
  },
@@ -1689,8 +1689,8 @@
   "guideStart": "Mula dengan AI WorkDeck"
  },
  "ms-MY/workbench": {
-  "graceLegacyBody": "Kod percubaan akan berhenti berfungsi dalam {n} hari. Buat akaun dan log masuk untuk teruskan - semua projek dan fail kekal pada komputer ini dan tidak terjejas. Hubungi hi@aiworkdeck.com jika anda perlukan bantuan.",
-  "graceReverifyBody": "Akaun ini belum disahkan dalam talian untuk seketika; {n} hari lagi. Cukup mulakan aplikasi semasa disambungkan dan ia akan selesai secara automatik - tiada apa yang perlu anda lakukan. Jika komputer ini tiada akses internet, hubungi hi@aiworkdeck.com untuk lesen luar talian.",
+  "graceLegacyBody": "Kod percubaan akan berhenti berfungsi dalam {n} hari. Buat akaun dan log masuk untuk teruskan - semua projek dan fail kekal pada komputer ini dan tidak terjejas. Hubungi hi{'@'}aiworkdeck.com jika anda perlukan bantuan.",
+  "graceReverifyBody": "Akaun ini belum disahkan dalam talian untuk seketika; {n} hari lagi. Cukup mulakan aplikasi semasa disambungkan dan ia akan selesai secara automatik - tiada apa yang perlu anda lakukan. Jika komputer ini tiada akses internet, hubungi hi{'@'}aiworkdeck.com untuk lesen luar talian.",
   "shellStart.detailsBody": "AI WorkDeck menjalankan perkhidmatan setempat pada komputer ini. Biasanya ia bermula dalam beberapa saat; selepas kemas kini ia boleh mengambil masa sehingga satu minit. Jika ia belum bermula selepas 90 saat, anda akan ditawarkan untuk mencuba semula.",
   "trialInfoBody": "Anda sedang menggunakan versi percubaan dan semua ciri tersedia sepenuhnya. Naik taraf ke versi penuh untuk menyambungkan akaun AI WorkDeck, segerakkan kandungan yang dibeli dan menggunakan saluran AI WorkDeck Cloud."
  },
@@ -1830,8 +1830,8 @@
   "guideStart": "Aan de slag met AI WorkDeck"
  },
  "nl-NL/workbench": {
-  "graceLegacyBody": "Het ontgrendelen met proefcode werkt over {n} dagen niet meer. Maak een account aan en meld u aan om door te gaan - alle projecten en bestanden blijven op deze computer en worden niet beïnvloed. Neem contact op met hi@aiworkdeck.com als u hulp nodig heeft.",
-  "graceReverifyBody": "Dit account is al een tijdje niet meer online geverifieerd; er blijven {n} dagen over. Door simpelweg de app te starten met een internetverbinding wordt dit automatisch voltooid - u hoeft niets te doen. Als deze computer geen internettoegang heeft, neem dan contact op met hi@aiworkdeck.com voor een offline licentie.",
+  "graceLegacyBody": "Het ontgrendelen met proefcode werkt over {n} dagen niet meer. Maak een account aan en meld u aan om door te gaan - alle projecten en bestanden blijven op deze computer en worden niet beïnvloed. Neem contact op met hi{'@'}aiworkdeck.com als u hulp nodig heeft.",
+  "graceReverifyBody": "Dit account is al een tijdje niet meer online geverifieerd; er blijven {n} dagen over. Door simpelweg de app te starten met een internetverbinding wordt dit automatisch voltooid - u hoeft niets te doen. Als deze computer geen internettoegang heeft, neem dan contact op met hi{'@'}aiworkdeck.com voor een offline licentie.",
   "shellStart.detailsBody": "AI WorkDeck draait een lokale dienst op deze computer. Die start meestal binnen enkele seconden; na een update kan het tot een minuut duren. Als de dienst na 90 seconden nog niet is gestart, krijgt u de optie het opnieuw te proberen.",
   "trialInfoBody": "Je gebruikt de proefversie en alle functies zijn volledig beschikbaar. Upgrade naar de volledige versie om een AI WorkDeck-account te koppelen, aangekochte content te synchroniseren en het AI WorkDeck Cloud-kanaal te gebruiken."
  },
@@ -1971,8 +1971,8 @@
   "guideStart": "Comece a usar o AI WorkDeck"
  },
  "pt-BR/workbench": {
-  "graceLegacyBody": "O desbloqueio com código de avaliação deixará de funcionar em {n} dias. Crie uma conta e entre para continuar - todos os projetos e arquivos permanecem neste computador e não são afetados. Entre em contato com hi@aiworkdeck.com se precisar de ajuda.",
-  "graceReverifyBody": "Esta conta não foi reverificada online há algum tempo; restam {n} dias. Basta iniciar o aplicativo conectado à internet para que a verificação seja concluída automaticamente - você não precisa fazer nada. Se este computador não tiver acesso à internet, entre em contato com hi@aiworkdeck.com para obter uma licença offline.",
+  "graceLegacyBody": "O desbloqueio com código de avaliação deixará de funcionar em {n} dias. Crie uma conta e entre para continuar - todos os projetos e arquivos permanecem neste computador e não são afetados. Entre em contato com hi{'@'}aiworkdeck.com se precisar de ajuda.",
+  "graceReverifyBody": "Esta conta não foi reverificada online há algum tempo; restam {n} dias. Basta iniciar o aplicativo conectado à internet para que a verificação seja concluída automaticamente - você não precisa fazer nada. Se este computador não tiver acesso à internet, entre em contato com hi{'@'}aiworkdeck.com para obter uma licença offline.",
   "shellStart.detailsBody": "O AI WorkDeck executa um serviço local neste computador. Ele costuma iniciar em poucos segundos; após uma atualização, pode levar até um minuto. Se não tiver iniciado após 90 segundos, você poderá tentar novamente.",
   "trialInfoBody": "Você está usando a versão de teste e todos os recursos estão totalmente disponíveis. Faça upgrade para a versão completa para conectar uma conta do AI WorkDeck, sincronizar o conteúdo comprado e usar o canal AI WorkDeck Cloud."
  },
@@ -2112,8 +2112,8 @@
   "guideStart": "Начните работу с AI WorkDeck"
  },
  "ru-RU/workbench": {
-  "graceLegacyBody": "Разблокировка пробным кодом перестанет работать через {n} дн. Создайте аккаунт и войдите, чтобы продолжить — все проекты и файлы остаются на этом компьютере и не затрагиваются. Если нужна помощь, напишите на hi@aiworkdeck.com.",
-  "graceReverifyBody": "Этот аккаунт давно не проходил онлайн-проверку; осталось {n} дн. Достаточно запустить приложение при подключении к интернету — проверка завершится автоматически, ничего делать не нужно. Если у этого компьютера нет доступа в интернет, обратитесь на hi@aiworkdeck.com за офлайн-лицензией.",
+  "graceLegacyBody": "Разблокировка пробным кодом перестанет работать через {n} дн. Создайте аккаунт и войдите, чтобы продолжить — все проекты и файлы остаются на этом компьютере и не затрагиваются. Если нужна помощь, напишите на hi{'@'}aiworkdeck.com.",
+  "graceReverifyBody": "Этот аккаунт давно не проходил онлайн-проверку; осталось {n} дн. Достаточно запустить приложение при подключении к интернету — проверка завершится автоматически, ничего делать не нужно. Если у этого компьютера нет доступа в интернет, обратитесь на hi{'@'}aiworkdeck.com за офлайн-лицензией.",
   "shellStart.detailsBody": "AI WorkDeck запускает локальную службу на этом компьютере. Обычно она запускается за несколько секунд; после обновления это может занять до минуты. Если через 90 секунд служба не запустится, вам будет предложено повторить попытку.",
   "trialInfoBody": "Вы используете пробную версию, все функции полностью доступны. Перейдите на полную версию, чтобы подключить аккаунт AI WorkDeck, синхронизировать покупки и использовать облачный канал AI WorkDeck."
  },
@@ -2253,8 +2253,8 @@
   "guideStart": "เริ่มต้นใช้งาน AI WorkDeck"
  },
  "th-TH/workbench": {
-  "graceLegacyBody": "รหัสทดลองใช้จะหมดอายุในอีก {n} วัน สร้างบัญชีและเข้าสู่ระบบเพื่อใช้งานต่อได้ - ทุกโปรเจกต์และไฟล์ยังคงอยู่บนคอมพิวเตอร์เครื่องนี้และไม่ได้รับผลกระทบ หากต้องการความช่วยเหลือติดต่อ hi@aiworkdeck.com",
-  "graceReverifyBody": "บัญชีนี้ไม่ได้รับการยืนยันออนไลน์มาระยะหนึ่งแล้ว เหลือเวลาอีก {n} วัน เพียงเปิดแอปขณะเชื่อมต่ออินเทอร์เน็ต ระบบจะดำเนินการให้โดยอัตโนมัติ - ไม่ต้องทำอะไรเพิ่มเติม หากคอมพิวเตอร์เครื่องนี้ไม่มีอินเทอร์เน็ต ติดต่อ hi@aiworkdeck.com เพื่อรับไลเซนส์แบบออฟไลน์",
+  "graceLegacyBody": "รหัสทดลองใช้จะหมดอายุในอีก {n} วัน สร้างบัญชีและเข้าสู่ระบบเพื่อใช้งานต่อได้ - ทุกโปรเจกต์และไฟล์ยังคงอยู่บนคอมพิวเตอร์เครื่องนี้และไม่ได้รับผลกระทบ หากต้องการความช่วยเหลือติดต่อ hi{'@'}aiworkdeck.com",
+  "graceReverifyBody": "บัญชีนี้ไม่ได้รับการยืนยันออนไลน์มาระยะหนึ่งแล้ว เหลือเวลาอีก {n} วัน เพียงเปิดแอปขณะเชื่อมต่ออินเทอร์เน็ต ระบบจะดำเนินการให้โดยอัตโนมัติ - ไม่ต้องทำอะไรเพิ่มเติม หากคอมพิวเตอร์เครื่องนี้ไม่มีอินเทอร์เน็ต ติดต่อ hi{'@'}aiworkdeck.com เพื่อรับไลเซนส์แบบออฟไลน์",
   "shellStart.detailsBody": "AI WorkDeck เรียกใช้บริการภายในเครื่องบนคอมพิวเตอร์นี้ ปกติจะเริ่มทำงานภายในไม่กี่วินาที หลังการอัปเดตอาจใช้เวลาถึงหนึ่งนาที หากยังไม่เริ่มทำงานหลังจาก 90 วินาที ระบบจะเสนอให้ลองใหม่",
   "trialInfoBody": "คุณกำลังใช้เวอร์ชันทดลองซึ่งคุณสมบัติทั้งหมดใช้ได้เต็มรูปแบบ อัปเกรดเป็นเวอร์ชันเต็มเพื่อเชื่อมต่อบัญชี AI WorkDeck ซิงก์เนื้อหาที่ซื้อไว้ และใช้ช่องทาง AI WorkDeck Cloud"
  },
@@ -2394,8 +2394,8 @@
   "guideStart": "AI WorkDeck ile başlayın"
  },
  "tr-TR/workbench": {
-  "graceLegacyBody": "Deneme koduyla açma {n} gün içinde çalışmayı durduracak. Devam etmek için bir hesap oluşturun ve oturum açın - tüm projeler ve dosyalar bu bilgisayarda kalır ve etkilenmez. Yardıma ihtiyacınız olursa hi@aiworkdeck.com adresine ulaşın.",
-  "graceReverifyBody": "Bu hesap bir süredir çevrimiçi olarak yeniden doğrulanmadı; {n} gün kaldı. Bağlıyken uygulamayı başlatmanız yeterli, doğrulama otomatik olarak tamamlanır - yapmanız gereken bir şey yok. Bu bilgisayarın internet erişimi yoksa çevrimdışı lisans için hi@aiworkdeck.com adresine ulaşın.",
+  "graceLegacyBody": "Deneme koduyla açma {n} gün içinde çalışmayı durduracak. Devam etmek için bir hesap oluşturun ve oturum açın - tüm projeler ve dosyalar bu bilgisayarda kalır ve etkilenmez. Yardıma ihtiyacınız olursa hi{'@'}aiworkdeck.com adresine ulaşın.",
+  "graceReverifyBody": "Bu hesap bir süredir çevrimiçi olarak yeniden doğrulanmadı; {n} gün kaldı. Bağlıyken uygulamayı başlatmanız yeterli, doğrulama otomatik olarak tamamlanır - yapmanız gereken bir şey yok. Bu bilgisayarın internet erişimi yoksa çevrimdışı lisans için hi{'@'}aiworkdeck.com adresine ulaşın.",
   "shellStart.detailsBody": "AI WorkDeck bu bilgisayarda yerel bir hizmet çalıştırır. Genellikle birkaç saniyede başlar; bir güncellemeden sonra bir dakikayı bulabilir. 90 saniye sonra hâlâ başlamadıysa yeniden deneme seçeneği sunulur.",
   "trialInfoBody": "Deneme sürümündesiniz ve tüm özellikler tamamen kullanılabilir durumdadır. Bir AI WorkDeck hesabı bağlamak, satın alınan içerikleri senkronize etmek ve AI WorkDeck Bulut kanalını kullanmak için tam sürüme yükseltin."
  },
@@ -2535,8 +2535,8 @@
   "guideStart": "Bắt đầu với AI WorkDeck"
  },
  "vi-VN/workbench": {
-  "graceLegacyBody": "Mã dùng thử sẽ ngừng hoạt động sau {n} ngày nữa. Hãy tạo tài khoản và đăng nhập để tiếp tục - mọi dự án và tệp vẫn nằm trên máy tính này và không bị ảnh hưởng. Liên hệ hi@aiworkdeck.com nếu bạn cần hỗ trợ.",
-  "graceReverifyBody": "Tài khoản này đã lâu không được xác minh trực tuyến; còn {n} ngày nữa. Chỉ cần mở ứng dụng khi có kết nối mạng là hoàn tất tự động - bạn không cần làm gì cả. Nếu máy tính này không có kết nối internet, hãy liên hệ hi@aiworkdeck.com để nhận giấy phép ngoại tuyến.",
+  "graceLegacyBody": "Mã dùng thử sẽ ngừng hoạt động sau {n} ngày nữa. Hãy tạo tài khoản và đăng nhập để tiếp tục - mọi dự án và tệp vẫn nằm trên máy tính này và không bị ảnh hưởng. Liên hệ hi{'@'}aiworkdeck.com nếu bạn cần hỗ trợ.",
+  "graceReverifyBody": "Tài khoản này đã lâu không được xác minh trực tuyến; còn {n} ngày nữa. Chỉ cần mở ứng dụng khi có kết nối mạng là hoàn tất tự động - bạn không cần làm gì cả. Nếu máy tính này không có kết nối internet, hãy liên hệ hi{'@'}aiworkdeck.com để nhận giấy phép ngoại tuyến.",
   "shellStart.detailsBody": "AI WorkDeck chạy một dịch vụ cục bộ trên máy tính này. Dịch vụ thường khởi động trong vài giây; sau khi cập nhật có thể mất đến một phút. Nếu sau 90 giây vẫn chưa khởi động, bạn sẽ được đề nghị thử lại.",
   "trialInfoBody": "Bạn đang dùng bản dùng thử và tất cả tính năng đều khả dụng đầy đủ. Nâng cấp lên bản đầy đủ để kết nối tài khoản AI WorkDeck, đồng bộ nội dung đã mua và sử dụng kênh AI WorkDeck Cloud."
  },
@@ -2674,8 +2674,8 @@
   "guideStart": "开始使用 AI WorkDeck"
  },
  "zh-CN/workbench": {
-  "graceLegacyBody": "试用码解锁将在 {n} 天后停止生效。注册并登录账户即可继续使用——你的项目和文件都在这台电脑上，不会受到影响。遇到问题联系 hi@aiworkdeck.com。",
-  "graceReverifyBody": "账户授权已有一段时间没有联网复验，还剩 {n} 天。联网状态下启动一次应用即可自动完成，不需要你做任何操作。如果这台电脑长期无法访问外网，联系 hi@aiworkdeck.com 申请离线授权。",
+  "graceLegacyBody": "试用码解锁将在 {n} 天后停止生效。注册并登录账户即可继续使用——你的项目和文件都在这台电脑上，不会受到影响。遇到问题联系 hi{'@'}aiworkdeck.com。",
+  "graceReverifyBody": "账户授权已有一段时间没有联网复验，还剩 {n} 天。联网状态下启动一次应用即可自动完成，不需要你做任何操作。如果这台电脑长期无法访问外网，联系 hi{'@'}aiworkdeck.com 申请离线授权。",
   "shellStart.detailsBody": "AI WorkDeck 会在本机运行一个本地服务，通常几秒内即可就绪；更新后首次启动可能需要一分钟左右。如果 90 秒后仍未就绪，会提供重试选项。",
   "trialInfoBody": "当前为试用版，全部功能均可正常使用。升级正式版可连接 AI WorkDeck 账户，同步已购内容并使用平台 AI 通道。"
  },
@@ -2813,8 +2813,8 @@
   "guideStart": "開始使用 AI WorkDeck"
  },
  "zh-TW/workbench": {
-  "graceLegacyBody": "試用碼解鎖將在 {n} 天後停止生效。註冊並登入帳戶即可繼續使用——你的專案和檔案都在這台電腦上，不會受到影響。遇到問題聯絡 hi@aiworkdeck.com。",
-  "graceReverifyBody": "帳戶授權已有一段時間沒有連網複驗，還剩 {n} 天。連網狀態下啟動一次應用程式即可自動完成，不需要你做任何操作。如果這台電腦長期無法存取外部網路，聯絡 hi@aiworkdeck.com 申請離線授權。",
+  "graceLegacyBody": "試用碼解鎖將在 {n} 天後停止生效。註冊並登入帳戶即可繼續使用——你的專案和檔案都在這台電腦上，不會受到影響。遇到問題聯絡 hi{'@'}aiworkdeck.com。",
+  "graceReverifyBody": "帳戶授權已有一段時間沒有連網複驗，還剩 {n} 天。連網狀態下啟動一次應用程式即可自動完成，不需要你做任何操作。如果這台電腦長期無法存取外部網路，聯絡 hi{'@'}aiworkdeck.com 申請離線授權。",
   "shellStart.detailsBody": "AI WorkDeck 會在本機執行一個本機服務，通常幾秒內即可就緒；更新後首次啟動可能需要一分鐘左右。如果 90 秒後仍未就緒，會提供重試選項。",
   "trialInfoBody": "目前為試用版，全部功能均可正常使用。升級正式版可連線 AI WorkDeck 帳戶，同步已購內容並使用平台 AI 通道。"
  }
