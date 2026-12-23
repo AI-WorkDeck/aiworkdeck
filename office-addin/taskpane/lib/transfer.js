@@ -105,11 +105,19 @@ function requireBase(serverUrl) {
   return base
 }
 
-/** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents} */
+/** 分（可带小数）→ Credits 的显示：2 到 4 位小数，不把收费显示成 0。与桌面端 exactCentsToCreditsText 同口径。 */
+export function creditsText(cents) {
+  const n = Number(cents)
+  if (!Number.isFinite(n)) return String(cents)
+  if (n > 0 && n < 0.01) return '<0.0001'
+  return (n / 100).toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
+}
+
+/** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, creditsText}；credits 是分，显示用 creditsText */
 export async function fetchQuote({ serverUrl, token }, bytes) {
   const base = requireBase(serverUrl)
   const data = await getJson(base, `/api/mobile/transfer/quote?bytes=${encodeURIComponent(bytes)}`, token)
-  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null }
+  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null, creditsText: creditsText(data.exactCents != null ? data.exactCents : data.credits) }
 }
 
 /** POST /api/mobile/transfer/list {deviceId, projectKey, requestId} → id */

@@ -32,14 +32,16 @@ export function centsToCreditsText(cents) {
   return Number.isFinite(n) ? (n / 100).toFixed(2) : null
 }
 
-/** 精确价（分，可带小数）→ Credits 的显示：不足一分或单价给到 4 位小数，绝不把收费的东西显示成 0。 */
-export function exactCentsToCreditsText(cents, { rate = false } = {}) {
+/** 精确价（分，可带小数）→ Credits 的显示：2 到 4 位小数，有零头就显示零头，绝不把收费的东西显示成 0。 */
+export function exactCentsToCreditsText(cents) {
   const n = Number(cents)
   if (!Number.isFinite(n)) return null
   if (n > 0 && n < 0.01) return '<0.0001'
-  if (n > 0 && (n < 1 || rate)) return (n / 100).toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
-  return (n / 100).toFixed(2)
+  return (n / 100).toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
 }
+
+/** 向上取整到整分；先抹掉浮点尾巴（50 × 0.14 = 7.000000000000001） */
+const wholeCents = (n) => Math.ceil(Number(n.toFixed(6)))
 
 /**
  * 估算文案所需的数：单价 creditsPerUnit 与余额同为「分」，只认按分钟计价的行。
@@ -54,8 +56,8 @@ export function estimateAsrCost(price, durationMs) {
   if (exact > 0) {
     const total = Number(durationMs) > 0 ? Number(durationMs) / 60000 * exact : null
     return total === null
-      ? { kind: 'perMinute', credits: exactCentsToCreditsText(exact, { rate: true }), needCents: Math.ceil(exact) }
-      : { kind: 'total', credits: exactCentsToCreditsText(total), needCents: Math.ceil(total) }
+      ? { kind: 'perMinute', credits: exactCentsToCreditsText(exact), needCents: wholeCents(exact) }
+      : { kind: 'total', credits: exactCentsToCreditsText(total), needCents: wholeCents(total) }
   }
   const per = Number(price.creditsPerUnit)
   if (!(per > 0)) return null

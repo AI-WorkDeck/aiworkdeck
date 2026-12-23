@@ -12,7 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  fetchQuote, createPull, newRequestId, pollUntil, MAX_TRANSFER_BYTES
+  fetchQuote, creditsText, createPull, newRequestId, pollUntil, MAX_TRANSFER_BYTES
 } from './transfer.js'
 
 /** 与 api.test.js 同款 stub（本文件独立引用，两个测试文件互不干扰） */
@@ -184,4 +184,8 @@ test('pollUntil：fn 本身抛错时原样向上抛出（不吞掉网络错误�
     () => pollUntil(async () => { throw new Error('网络错误') }, { intervalMs: 5, timeoutMs: 5000 }),
     /网络错误/
   )
+})
+
+test('传输报价显示：分换算成 Credits，不足一分也照实显示', () => {
+  assert.deepEqual([60, 1, 1.2, 0.0437, 0.005, 0].map(creditsText), ['0.60', '0.01', '0.012', '0.0004', '<0.0001', '0.00'])
 })

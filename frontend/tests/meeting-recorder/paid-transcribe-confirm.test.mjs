@@ -345,13 +345,14 @@ test('精确单价：每分钟与总价照实显示，余额不足按向上取�
   const cn = { unit: 'minute', creditsPerUnit: 1.2, exactCentsPerUnit: 1.2 }, intl = { unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.178944 }
   assert.deepEqual(estimateAsrCost(cn), { kind: 'perMinute', credits: '0.012', needCents: 2 })
   assert.deepEqual(estimateAsrCost(intl), { kind: 'perMinute', credits: '0.0018', needCents: 1 })
-  assert.deepEqual(estimateAsrCost(intl, 60 * 60000), { kind: 'total', credits: '0.11', needCents: 11 })
+  assert.deepEqual(estimateAsrCost(intl, 60 * 60000), { kind: 'total', credits: '0.1074', needCents: 11 })
   assert.deepEqual(estimateAsrCost(intl, 2 * 60000), { kind: 'total', credits: '0.0036', needCents: 1 })
   const d = deps({ ctx: PLATFORM, balance: 10, price: intl })
   await confirmPaidTranscription({ durationMs: 60 * 60000 }, d)
   assert.match(d.dialogs[0].content, /paidConfirmInsufficient/)
 })
 test('精确价文案：传输报价也用它', () => {
-  assert.deepEqual([0.0437, 0.005, 0, 0.5, 1, 60, 8.947212].map(c => exactCentsToCreditsText(c)), ['0.0004', '<0.0001', '0.00', '0.005', '0.01', '0.60', '0.09'])
+  assert.deepEqual([0.0437, 0.005, 0, 0.5, 1, 1.2, 60, 8.947212].map(c => exactCentsToCreditsText(c)), ['0.0004', '<0.0001', '0.00', '0.005', '0.01', '0.012', '0.60', '0.0895'])
+  assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.14 }, 50 * 60000).needCents, 7, '浮点尾巴不能多要一分')
   assert.match(readFileSync(new URL('../../src/components/project-list/AccountProjectCatalog.vue', import.meta.url), 'utf8'), /exactCentsToCreditsText\(quote\.exactCents \?\? quote\.credits\)/)
 })
