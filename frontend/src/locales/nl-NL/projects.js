@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Bestand ophalen",
   "catalogFailed": "Overdracht mislukt",
   "catalogPending": "De computer heeft niet gereageerd. Controleer deze en vernieuw om het opnieuw te proberen.",
-  "catalogQuote": "Deze overdracht kost {credits} credits. Doorgaan?",
+  "catalogQuote": "Deze overdracht kost ongeveer {credits} credits. Doorgaan?",
   "catalogSaved": "Bestand opgeslagen",
   "listPurpose": "Zoek en wissel projecten. Blader door projectbestanden in Verkenner.",
   "busyOpeningFile": "Bestand wordt geopend…",

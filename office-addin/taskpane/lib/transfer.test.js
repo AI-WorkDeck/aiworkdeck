@@ -12,7 +12,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 
 import {
-  fetchQuote, createPull, newRequestId, pollUntil, MAX_TRANSFER_BYTES
+  fetchQuote, creditsText, createPull, newRequestId, pollUntil, MAX_TRANSFER_BYTES
 } from './transfer.js'
 
 /** 与 api.test.js 同款 stub（本文件独立引用，两个测试文件互不干扰） */
@@ -184,4 +184,22 @@ test('pollUntil：fn 本身抛错时原样向上抛出（不吞掉网络错误�
     () => pollUntil(async () => { throw new Error('网络错误') }, { intervalMs: 5, timeoutMs: 5000 }),
     /网络错误/
   )
+})
+
+test('传输报价显示：分换算成 Credits，0.1 以下写到两位有效数字，数字按界面语言写', () => {
+  assert.deepEqual([60, 1, 1.2, 0.0437, 0.178944, 0.005, 0, 100 / 3].map((c) => creditsText(c, 'en-US')),
+    ['0.60', '0.01', '0.012', '0.00044', '0.0018', '0.00005', '0.00', '0.33'])
+  assert.equal(creditsText(123456789, 'de-DE'), '1.234.567,89')
+  for (const bad of [null, undefined, '', ' ', 'abc', false, [], NaN, Infinity, -1, 1e-19, 1e23]) assert.equal(creditsText(bad, 'en-US'), null, String(bad))
+})
+
+test('fetchQuote：creditsText 用精确价，旧服务端没有时用整分价；两样都没有就报错，不显示免费', async () => {
+  const quote = async (body) => {
+    const f = stubFetch(() => jsonReply({ code: 0, ...body }))
+    try { return (await fetchQuote({ serverUrl: 'https://addin.example.com', token: 't' }, 100)).creditsText } finally { f.restore() }
+  }
+  assert.equal(await quote({ credits: 1, exactCents: 0.0437 }), creditsText(0.0437))
+  assert.equal(await quote({ credits: 1, exactCents: 0 }), creditsText(0))
+  assert.equal(await quote({ credits: 1 }), creditsText(1))
+  for (const none of [{ credits: null }, { credits: ' ' }, { credits: 1, exactCents: false }]) await assert.rejects(() => quote(none))
 })

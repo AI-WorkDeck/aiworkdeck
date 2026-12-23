@@ -19,7 +19,7 @@ export default {
   catalogImport: 'Retrieve file',
   catalogFailed: 'Transfer failed',
   catalogPending: "The computer has not responded. Check it, then refresh to retry.",
-  catalogQuote: 'This transfer costs {credits} Credits. Continue?',
+  catalogQuote: 'This transfer costs about {credits} Credits. Continue?',
   catalogSaved: 'File saved',
 
   // project-list.vue: header and empty states

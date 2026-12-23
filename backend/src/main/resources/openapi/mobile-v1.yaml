@@ -220,7 +220,8 @@ components:
       required: [code, credits, balanceCents]
       properties:
         code: { type: integer, enum: [0] }
-        credits: { type: integer }
+        credits: { type: integer, description: 最多会扣的整分 }
+        exactCents: { type: number, description: 精确价（分，带小数）；按整分计价时不返回 }
         balanceCents: { type: integer, format: int64, nullable: true }
     TransferStatus:
       type: object

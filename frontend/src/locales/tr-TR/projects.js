@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Dosyayı al",
   "catalogFailed": "Aktarım başarısız oldu",
   "catalogPending": "Bilgisayar yanıt vermiyor. Kontrol edin, ardından yenileyip tekrar deneyin.",
-  "catalogQuote": "Bu aktarım {credits} Credits tutarındadır. Devam edilsin mi?",
+  "catalogQuote": "Bu aktarım yaklaşık {credits} Credits tutarındadır. Devam edilsin mi?",
   "catalogSaved": "Dosya kaydedildi",
   "listPurpose": "Projeleri bulun ve arasında geçiş yapın. Proje dosyalarını Gezgin'de görüntüleyin.",
   "busyOpeningFile": "Dosya açılıyor…",

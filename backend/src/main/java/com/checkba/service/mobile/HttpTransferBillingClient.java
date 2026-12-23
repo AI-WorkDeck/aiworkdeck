@@ -65,9 +65,12 @@ public class HttpTransferBillingClient implements TransferBillingClient {
         body.put("accountId", accountId);
         body.put("bytes", bytes);
         JsonNode json = call(body);
-        int credits = json.path("credits").asInt(0);
+        // 没有报价就是取不到价，不能当成 0（免费）
+        if (!json.path("credits").isNumber()) throw unavailable();
+        int credits = json.path("credits").asInt();
         Long balanceCents = json.hasNonNull("balanceCents") ? json.path("balanceCents").asLong() : null;
-        return new QuoteResult(credits, balanceCents);
+        Double exactCents = json.path("exactCents").isNumber() ? json.path("exactCents").asDouble() : null;
+        return new QuoteResult(credits, exactCents, balanceCents);
     }
 
     @Override
