@@ -1804,7 +1804,7 @@ export default {
     }
   },
   beforeUnmount() {
-    this.usageClosed = true
+    this.usageRequest = (this.usageRequest || 0) + 1
     clearTimeout(this.usageTimer)
     this._modelCatalogDisposed = true
     if (this._permissionsUnsub) {
@@ -2713,6 +2713,8 @@ export default {
         this.loadTeamLine()
         this.loadAccountProfile()
       } else {
+        this.usageRequest = (this.usageRequest || 0) + 1
+        clearTimeout(this.usageTimer)
         this.accountUsage = null
         this.teamLine = { loaded: false, teamName: '', firmName: '' }
       }
@@ -2736,17 +2738,22 @@ export default {
       }
     },
     async loadAccountUsage() {
+      const request = this.usageRequest = (this.usageRequest || 0) + 1
       clearTimeout(this.usageTimer)
+      let usage = null
       try {
-        this.accountUsage = await getAccountUsage()
+        usage = await getAccountUsage()
       } catch (e) {
         // 账户已连但 Credits 为空时后端会报错，此处按「无额度」展示
-        this.accountUsage = null
       }
+      // 换账户、断开、关页或更晚的一次读取之后，迟到的回包不算数
+      if (request !== this.usageRequest) return
+      this.accountUsage = usage
       // 页面一直开着时「待结算」也要自己更新；后端 20 分钟后不再给这个状态，所以会停
-      clearTimeout(this.usageTimer)
-      if (!this.usageClosed && this.accountUsageRows.some(row => row.state === 'settling')) {
-        this.usageTimer = setTimeout(() => this.loadAccountUsage(), 60000)
+      if (this.accountUsageRows.some(row => row.state === 'settling')) {
+        this.usageTimer = setTimeout(() => {
+          if (this.activeNav === 'account') this.loadAccountUsage()
+        }, 60000)
       }
     },
     // 会员钱包卡（dev-board#183）：余额与会员数据分开取、分开失败——

@@ -183,3 +183,31 @@ test('用量明细：每种状态各有说法，只有刚结束的写「待结�
     [iso('¥0.40'), ` · admin.usagePlatform · admin.usagePlusOther:${iso('¥0.60')}`])
   assert.equal(call('usageCostText', { costSource: 'estimate', cost: null }), '—')
 })
+
+test('用量明细：迟到的回包不覆盖新账户，只有停在账户页时才为「待结算」再读', async () => {
+  const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
+  const from = admin.indexOf('    async loadAccountUsage() {')
+  const body = admin.slice(from + '    async loadAccountUsage() '.length, admin.indexOf('\n    },', from) + 6)
+  const replies = []
+  let timer = null
+  const pane = {
+    activeNav: 'account', accountUsage: null,
+    get accountUsageRows() { return this.accountUsage?.rows || [] },
+    loadAccountUsage() {
+      return new Function('getAccountUsage', 'setTimeout', 'clearTimeout', `return (async function () ${body}).call(this)`)
+        .call(this, () => new Promise(r => replies.push(r)), fn => { timer = fn; return 1 }, () => { timer = null })
+    },
+  }
+  const a = pane.loadAccountUsage(), b = pane.loadAccountUsage()
+  replies[1]({ owner: 'B', rows: [{ state: 'settling' }] }); await b
+  replies[0]({ owner: 'A', rows: [] }); await a
+  assert.equal(pane.accountUsage.owner, 'B')
+  assert.ok(timer)
+  const again = timer
+  pane.activeNav = 'ai'; again()
+  assert.equal(replies.length, 2, '离开账户页就不再读')
+  pane.activeNav = 'account'; again()
+  assert.equal(replies.length, 3)
+  replies[2]({ owner: 'B', rows: [{ state: 'unavailable' }] }); await new Promise(r => setImmediate(r))
+  assert.equal(timer, null)
+})

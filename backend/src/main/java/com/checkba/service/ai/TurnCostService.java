@@ -71,7 +71,8 @@ public class TurnCostService {
         if (tag == null) return unavailable();
         // Intl (D36): only the site's charged amount (W21-post), never the provider price (Q24 rev 3).
         LocalDateTime asked = LocalDateTime.now();
-        return remember(tag, asked, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, true));
+        String account = accountService.billingAccountOrNull();
+        return remember(tag, asked, account, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, true));
     }
 
     /**
@@ -82,14 +83,15 @@ public class TurnCostService {
         PlatformAiKeyService.Resolved resolved = channel.resolveFor(userId);
         if (resolved == null || resolved.apiKey() == null || resolved.apiKey().isBlank()) return;
         LocalDateTime asked = LocalDateTime.now();
-        remember(tag, asked, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, false));
+        String account = accountService.billingAccountOrNull();
+        remember(tag, asked, account, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, false));
     }
 
     /**
-     * Keeps a complete answer for Recent Usage and drops a kept one when the turn turns out to have more, unfinished
-     * calls. No answer (network, other account) changes nothing. A failure here never affects the caller.
+     * Keeps what the website said about a turn for Recent Usage: the amount, or that the turn is not finished. No answer
+     * (network, unknown turn) changes nothing. A failure here never affects the caller.
      */
-    private synchronized Map<String, Object> remember(String tag, LocalDateTime asked, Map<String, Object> answer) {
+    private synchronized Map<String, Object> remember(String tag, LocalDateTime asked, String account, Map<String, Object> answer) {
         PlatformTurnChargeRepository store = charges;
         boolean answered = Boolean.TRUE.equals(answer.get("available"));
         boolean unfinished = answer == INCOMPLETE || answered && number(answer, "pending") != 0;
@@ -98,22 +100,20 @@ public class TurnCostService {
             PlatformTurnCharge before = store.findById(tag).orElse(null);
             // An answer that was asked for earlier but arrives later says nothing new
             if (before != null && before.getCheckedAt().isAfter(asked)) return answer;
-            if (unfinished) {
-                if (before != null) store.delete(before);
-                return answer;
-            }
             long cents = number(answer, "cents");
             long subscription = number(answer, "subscriptionCents");
             long bqt = number(answer, "bqtCents");
             PlatformTurnCharge charge = new PlatformTurnCharge();
             charge.setTurnTag(tag);
+            charge.setBilledTo(account);
+            charge.setSettled(!unfinished);
             charge.setMicros(answer.get("micros") != null ? number(answer, "micros") : cents * 10_000L);
             charge.setNonWalletMicros((subscription + bqt) * 10_000L);
-            charge.setCurrency((String) answer.get("currency"));
+            charge.setCurrency("CNY".equals(answer.get("currency")) ? "CNY" : "USD");
             charge.setCalls((int) number(answer, "calls"));
             charge.setPaidBy(cents > 0 && subscription == cents ? "subscription" : cents > 0 && bqt == cents ? "bqt" : null);
             // The marker behind excludesPresentation is only in memory: a restart must not clear what is already known
-            charge.setPartial(Boolean.TRUE.equals(answer.get("excludesPresentation"))
+            charge.setPartial(Boolean.TRUE.equals(answer.get("excludesPresentation")) || PlatformTurnScope.hadUntaggedSpend(tag)
                     || before != null && Boolean.TRUE.equals(before.getPartial()));
             charge.setCheckedAt(asked);
             store.save(charge);

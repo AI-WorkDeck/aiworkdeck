@@ -43,7 +43,13 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     /** Q24：本轮计费标记，编排器建好 handler 后设置；平台通道请求据此带 X-AWD-Turn。 */
     private volatile String turnTag;
 
-    public void setTurnTag(String turnTag) { this.turnTag = turnTag; }
+    /** Set just before the request is sent, so this is also who pays for it (dev-board#2632). */
+    private volatile String billedTo;
+
+    public void setTurnTag(String turnTag) {
+        this.turnTag = turnTag;
+        this.billedTo = tokenUsageService == null ? null : tokenUsageService.billingAccountOrNull();
+    }
     /** Q24：本轮 runId（本机 UUID，不含内容）；随 token_usage 给前端查本轮费用。 */
     private volatile String runId;
 
@@ -1039,10 +1045,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // Record Usage
         if (response.tokenUsage() != null) {
             // This runs on the HTTP client's thread, before the turn's scope is set up again
-            PlatformTurnScope.run(turnTag, () -> tokenUsageService.recordUsage(
+            PlatformTurnScope.run(turnTag, () -> TokenUsageService.billedTo(billedTo, () -> tokenUsageService.recordUsage(
                 Long.parseLong(projectId), userId, modelId, response.tokenUsage(), conversationId,
                 cachedTokens, cacheWriteTokens, providerCost
-            ));
+            )));
         }
         
         // Callback if supplied (for Loop)

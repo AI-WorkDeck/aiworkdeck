@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 
 /**
  * What the website charged for one turn (dev-board#2632), kept so that Recent Usage still knows it after a restart.
- * Written only from a complete answer of the website's turn-cost record; display only, never used to charge.
+ * Written only from answers of the website's turn-cost record; display only, never used to charge.
  */
 @Entity
 @Table(name = "platform_turn_charge")
@@ -24,6 +24,17 @@ public class PlatformTurnCharge {
     @Id
     @Column(length = 32)
     private String turnTag;
+
+    /**
+     * False: the newest answer said that calls of the turn are unfinished or not priced per turn, so there is no amount.
+     * The record stays, so that an older answer that arrives later cannot bring its amount back.
+     */
+    @Column(nullable = false)
+    private Boolean settled;
+
+    /** Same as {@link TokenUsage#getBilledTo()}: who was asked about. */
+    @Column(length = 96)
+    private String billedTo;
 
     /** Millionths of {@link #currency}. */
     @Column(nullable = false)

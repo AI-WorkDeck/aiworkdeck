@@ -132,7 +132,26 @@ public class TokenUsageService {
         String tag = PlatformTurnScope.current();
         entity.setTurnTag(tag);
         if (PlatformTurnScope.hadUntaggedSpend(tag)) entity.setPresentationSpend(true);
-        if (accountService != null) entity.setBilledTo(accountService.billingAccountOrNull());
+        java.util.Optional<String> payer = PAYER.get();
+        entity.setBilledTo(payer != null ? payer.orElse(null) : billingAccountOrNull());
+    }
+
+    /** Set while a call is recorded that was sent earlier: the machine can have changed account since. */
+    private static final ThreadLocal<java.util.Optional<String>> PAYER = new ThreadLocal<>();
+
+    /** Who pays for a platform call that is sent now; null when unknown. */
+    public String billingAccountOrNull() {
+        return accountService == null ? null : accountService.billingAccountOrNull();
+    }
+
+    /** Runs {@code record} so that its rows name {@code payer}, the account at the time the call was sent. */
+    static void billedTo(String payer, Runnable record) {
+        PAYER.set(java.util.Optional.ofNullable(payer));
+        try {
+            record.run();
+        } finally {
+            PAYER.remove();
+        }
     }
 
     /**

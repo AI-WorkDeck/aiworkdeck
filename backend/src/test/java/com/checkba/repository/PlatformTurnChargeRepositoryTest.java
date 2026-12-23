@@ -72,6 +72,8 @@ class PlatformTurnChargeRepositoryTest {
             c.setCurrency("USD");
             c.setCalls(1);
             c.setPartial(false);
+            c.setSettled(true);
+            c.setBilledTo("intl:a");
             c.setCheckedAt(u.getCreatedAt().plusMinutes(2));
             paid.add(c);
         }

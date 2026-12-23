@@ -87,4 +87,22 @@ class AgentStreamHandlerCacheUsageTest {
         handler.onComplete(Response.from(AiMessage.from("ok"), new TokenUsage(10, 2)));
         org.junit.jupiter.api.Assertions.assertEquals("0123456789abcdef0123456789abcdef", seen.get());
     }
+
+    @Test
+    void thePayerIsTheAccountAtTheTimeTheRequestWasSent() {
+        var repository = mock(com.checkba.repository.TokenUsageRepository.class);
+        var models = mock(ChatModelFactory.class);
+        org.mockito.Mockito.when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        var account = mock(com.checkba.service.account.AccountService.class);
+        TokenUsageService service = new TokenUsageService(repository, models, mock(PlatformUsageAccountant.class));
+        service.setAccountService(account);
+        org.mockito.Mockito.when(account.billingAccountOrNull()).thenReturn("intl:a");
+        AgentStreamHandler handler = new AgentStreamHandler(mock(SseEmitterService.class), "conv", service, "1", 1L, "m", 0L);
+        handler.setTurnTag("0123456789abcdef0123456789abcdef");
+        handler.setOnComplete(ignored -> {});
+        org.mockito.Mockito.when(account.billingAccountOrNull()).thenReturn("intl:b");   // switched while it was running
+        handler.onNext("ok");
+        handler.onComplete(Response.from(AiMessage.from("ok"), new TokenUsage(10, 2)));
+        verify(repository).save(org.mockito.ArgumentMatchers.argThat(u -> "intl:a".equals(u.getBilledTo())));
+    }
 }

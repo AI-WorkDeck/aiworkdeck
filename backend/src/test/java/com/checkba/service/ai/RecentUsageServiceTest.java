@@ -76,6 +76,7 @@ class RecentUsageServiceTest {
         u.setCostSource("platform");
         u.setProviderCost(providerCost == null ? null : new BigDecimal(providerCost));
         u.setTurnTag(tag);
+        u.setBilledTo("intl:a");
         u.setCreatedAt(now.minus(age));
         return u;
     }
@@ -88,6 +89,8 @@ class RecentUsageServiceTest {
         c.setCurrency("USD");
         c.setCalls(calls);
         c.setPartial(false);
+        c.setSettled(true);
+        c.setBilledTo("intl:a");
         c.setCheckedAt(checkedAt);
         return c;
     }
@@ -213,6 +216,7 @@ class RecentUsageServiceTest {
         TokenUsage b = row(null, "m", "0.002", Duration.ofMinutes(8));
         b.setBilledTo("intl:b");
         TokenUsage old = row(null, "m", "0.003", Duration.ofMinutes(7));
+        old.setBilledTo(null);
         var lines = service.lines(1L, List.of(a, b, old), 50, WAIT);
         assertEquals(List.of(3600L, 2400L), lines.stream().map(RecentUsageService.Line::micros).toList());
         verifyNoInteractions(turnCost);
@@ -251,5 +255,39 @@ class RecentUsageServiceTest {
         stored.put(TAG, charge(1200, 1, now));
         assertEquals("charged", service.lines(1L, List.of(row(TAG, "m", null, Duration.ofMinutes(9))), 50, WAIT).get(0).state());
         verifyNoInteractions(catalog, prices);
+    }
+
+    @Test
+    @DisplayName("A turn whose payer is unknown, or is not the payer of the stored amount, is only an estimate")
+    void unknownPayerIsNeverCharged() {
+        stored.put(TAG, charge(1200, 1, now));
+        TokenUsage r = row(TAG, "m", "0.001", Duration.ofMinutes(9));
+        for (String payer : new String[]{null, "intl:b"}) {
+            r.setBilledTo(payer);
+            assertEquals("estimate", service.lines(1L, List.of(r), 50, WAIT).get(0).state());
+        }
+    }
+
+    @Test
+    @DisplayName("Known unfinished work makes the stored amount an estimate at once, even if the website does not answer")
+    void unfinishedWorkIsNotFinal() {
+        String open = "11111111111111111111111111111111", noId = "22222222222222222222222222222222",
+                moreIds = "33333333333333333333333333333333", dropped = "44444444444444444444444444444444";
+        PlatformTurnScope.beginWork(open);
+        TurnGenerations.markIncomplete(noId);
+        TurnGenerations.record(moreIds, "gen-1");
+        TurnGenerations.record(moreIds, "gen-2");
+        try {
+            for (String tag : List.of(open, noId, moreIds, dropped)) {
+                PlatformTurnCharge c = charge(1200, 1, now);
+                c.setTurnTag(tag);
+                c.setSettled(!tag.equals(dropped));
+                stored.put(tag, c);
+                assertEquals("estimate", service.lines(1L, List.of(row(tag, "m", "0.001", Duration.ofMinutes(9))), 50, WAIT).get(0).state());
+                verify(turnCost).readTurnCharge(1L, tag);
+            }
+        } finally {
+            PlatformTurnScope.endWork(open);
+        }
     }
 }

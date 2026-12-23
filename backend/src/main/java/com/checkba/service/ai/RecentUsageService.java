@@ -107,13 +107,13 @@ public class RecentUsageService {
         Map<String, PlatformTurnCharge> known = charges(tags(groups.keySet()));
         boolean estimates = groups.entrySet().stream().anyMatch(e -> isPlatform(e.getValue().get(0))
                 && !(e.getKey() instanceof String tag && covers(known.get(tag), e.getValue())
-                        && !needsAsking(tag, known.get(tag), e.getValue(), now)));
+                        && !needsAsking(known.get(tag), e.getValue(), now)));
         CompletableFuture<ModelPriceDisplayService.ChargedRate> rate = estimates ? rate() : null;
         CompletableFuture<PlatformModelCatalog.Catalog> list = estimates ? priceList() : null;
 
         Map<String, CompletableFuture<Void>> asked = new LinkedHashMap<>();
         groups.entrySet().stream().limit(shown).forEach(e -> {
-            if (e.getKey() instanceof String tag && needsAsking(tag, known.get(tag), e.getValue(), now) && asking.add(tag)) {
+            if (e.getKey() instanceof String tag && needsAsking(known.get(tag), e.getValue(), now) && asking.add(tag)) {
                 asked.put(tag, CompletableFuture.runAsync(() -> {
                     try {
                         turnCost.readTurnCharge(userId, tag);
@@ -173,17 +173,24 @@ public class RecentUsageService {
         return out;
     }
 
-    /** Read before the last call, or fewer billed calls than rows: not the amount of the whole turn. */
+    /**
+     * Is this the amount of the whole turn? Not when it was read before the last call, has fewer calls than there are
+     * rows or known ids, when a call is still running or has no id, or when it is not known to be the same payer's.
+     */
     private static boolean covers(PlatformTurnCharge charge, List<TokenUsage> group) {
+        if (charge == null || !charge.getSettled() || charge.getBilledTo() == null) return false;
+        String tag = charge.getTurnTag();
         LocalDateTime last = group.get(0).getCreatedAt();
-        return charge != null && charge.getCalls() >= group.size() && last != null && !charge.getCheckedAt().isBefore(last);
+        return last != null && !charge.getCheckedAt().isBefore(last)
+                && charge.getCalls() >= Math.max(group.size(), TurnGenerations.idsFor(tag).size())
+                && PlatformTurnScope.openWork(tag) == 0 && !TurnGenerations.incomplete(tag)
+                && group.stream().allMatch(r -> charge.getBilledTo().equals(r.getBilledTo()));
     }
 
-    private static boolean needsAsking(String tag, PlatformTurnCharge charge, List<TokenUsage> group, LocalDateTime now) {
+    private static boolean needsAsking(PlatformTurnCharge charge, List<TokenUsage> group, LocalDateTime now) {
         LocalDateTime last = group.get(0).getCreatedAt();
         if (last == null || last.isBefore(now.minus(ASK_FOR))) return false;
-        return !covers(charge, group) || PlatformTurnScope.openWork(tag) > 0
-                || TurnGenerations.idsFor(tag).size() > charge.getCalls() || charge.getCheckedAt().isBefore(last.plus(LATE_CALLS));
+        return !covers(charge, group) || charge.getCheckedAt().isBefore(last.plus(LATE_CALLS));
     }
 
     private static Line line(List<TokenUsage> group, PlatformTurnCharge charge, Pricing pricing, LocalDateTime now) {
@@ -195,11 +202,11 @@ public class RecentUsageService {
                     ESTIMATE, null, 0, null, null, false);
         }
         String source = PlatformUsageAccountant.SOURCE_PLATFORM;
-        boolean partial = PlatformTurnScope.hadUntaggedSpend(last.getTurnTag())
+        boolean partial = PlatformTurnScope.hadUntaggedSpend(last.getTurnTag()) || charge != null && charge.getPartial()
                 || group.stream().anyMatch(r -> Boolean.TRUE.equals(r.getPresentationSpend()));
         if (covers(charge, group)) {
             return new Line(main.getModel(), last.getCreatedAt(), tokens, source, null, CHARGED, charge.getMicros(),
-                    charge.getNonWalletMicros(), charge.getCurrency(), charge.getPaidBy(), partial || charge.getPartial());
+                    charge.getNonWalletMicros(), charge.getCurrency(), charge.getPaidBy(), partial);
         }
         BigDecimal micros = pricing == null ? null : BigDecimal.ZERO;
         for (TokenUsage row : group) {

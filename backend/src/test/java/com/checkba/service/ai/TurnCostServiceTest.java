@@ -223,15 +223,10 @@ class TurnCostServiceTest {
         stop();
 
         reset(store);
-        svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":17,\"currency\":\"CNY\",\"calls\":3,\"pending\":1}}"), bailian(), dir);
-        svc.setCharges(store);
-        svc.turnCost(7L, "conv-1", RUN);
-        stop();
         svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":0,\"currency\":\"CNY\",\"calls\":0,\"pending\":0}}"), bailian(), dir);
         svc.setCharges(store);
         svc.readTurnCharge(7L, tag);
         verify(store, never()).save(any());
-        verify(store, never()).delete(any());
     }
 
     private static com.checkba.model.entity.PlatformTurnCharge kept(String tag, java.time.LocalDateTime checkedAt, boolean partial) {
@@ -242,26 +237,61 @@ class TurnCostServiceTest {
         c.setCurrency("CNY");
         c.setCalls(2);
         c.setPartial(partial);
+        c.setSettled(true);
         c.setCheckedAt(checkedAt);
         return c;
     }
 
     @Test
-    void aKeptChargeIsDroppedWhenTheTurnHasUnfinishedCallsButNotWithoutAnAnswer(@TempDir Path dir) throws Exception {
+    void aKeptChargeIsNoLongerFinalWhenTheTurnHasUnfinishedCallsButStaysWithoutAnAnswer(@TempDir Path dir) throws Exception {
         String tag = "0123456789abcdef0123456789abcdef";
-        var before = kept(tag, java.time.LocalDateTime.now().minusMinutes(5), false);
+        var before = kept(tag, java.time.LocalDateTime.now().minusMinutes(5), true);
         var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
         when(store.findById(tag)).thenReturn(java.util.Optional.of(before));
         TurnCostService svc = service(start(500, "{}"), bailian(), dir);
         svc.setCharges(store);
         svc.readTurnCharge(7L, tag);
-        verify(store, never()).delete(any());
+        verify(store, never()).save(any());
         stop();
         svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":1}}"), bailian(), dir);
         svc.setCharges(store);
         svc.readTurnCharge(7L, tag);
-        verify(store).delete(before);
-        verify(store, never()).save(any());
+        verify(store).save(argThat(c -> !c.getSettled() && c.getPartial() && c.getCheckedAt().isAfter(before.getCheckedAt())));
+    }
+
+    @Test
+    void anOlderCompleteAnswerThatArrivesAfterAnUnfinishedOneIsIgnored(@TempDir Path dir) throws Exception {
+        String tag = "0123456789abcdef0123456789abcdef";
+        var kept = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        when(store.findById(tag)).thenAnswer(inv -> java.util.Optional.ofNullable(kept.get(tag)));
+        when(store.save(any())).thenAnswer(inv -> { kept.put(tag, inv.getArgument(0)); return inv.getArgument(0); });
+        var firstIsIn = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var n = new java.util.concurrent.atomic.AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        server.createContext("/api/account/ai/turn-cost", ex -> {
+            boolean first = n.getAndIncrement() == 0;
+            if (first) {
+                firstIsIn.countDown();
+                try { release.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            }
+            byte[] bytes = ("{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":" + (first ? 0 : 1) + "}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, bytes.length);
+            ex.getResponseBody().write(bytes);
+            ex.close();
+        });
+        server.start();
+        TurnCostService svc = service("http://127.0.0.1:" + server.getAddress().getPort() + "/api/account/ai/v1", bailian(), dir);
+        svc.setCharges(store);
+        var older = java.util.concurrent.CompletableFuture.runAsync(() -> svc.readTurnCharge(7L, tag));
+        assertTrue(firstIsIn.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        svc.readTurnCharge(7L, tag);
+        release.countDown();
+        older.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertFalse(kept.get(tag).getSettled());
     }
 
     @Test
@@ -290,11 +320,11 @@ class TurnCostServiceTest {
         svc.setCharges(store);
         svc.readTurnCharge(7L, tag);
         assertTrue(posts.isEmpty(), "reporting changes how a turn is charged; opening Settings must not");
-        verify(store, never()).save(any());
+        verify(store, never()).save(argThat(c -> c.getSettled()));
 
         svc.turnCost(7L, "conv-2632", RUN);                 // the chat footer reports as before
         svc.readTurnCharge(7L, tag);
         assertEquals(1, posts.size());
-        verify(store, times(2)).save(argThat(c -> c.getMicros() == 900L && c.getNonWalletMicros() == 0L));
+        verify(store, times(2)).save(argThat(c -> c.getSettled() && c.getMicros() == 900L && c.getNonWalletMicros() == 0L));
     }
 }
