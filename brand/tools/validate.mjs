@@ -16,10 +16,10 @@ const MAIN_LANGUAGE = { cn: 'zh-CN', intl: 'en-US' }
 const IMAGE_SIZES = { 'appIcon.desktop': [1024, 1024], 'appIcon.mobile': [1024, 1024], 'appIcon.androidForeground': [432, 432], 'appIcon.androidMonochrome': [432, 432] }
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 
-/** Domains of a brand: the last two labels, or three below suffixes such as com.cn. */
+/** Domains of a brand: the last two labels, or three below suffixes such as com.cn. Takes a URL or host/path. */
 export function registrableDomain(url) {
   let host
-  try { host = new URL(url).hostname } catch { return null }
+  try { host = new URL(/^[\w.-]+\//.test(url) ? `https://${url}` : url).hostname } catch { return null }
   const parts = host.split('.')
   const two = /^(com|net|org|gov|edu|co|ac)$/.test(parts.at(-2)) && parts.at(-1).length === 2
   return parts.slice(two ? -3 : -2).join('.')
@@ -31,7 +31,7 @@ export function pngSize(file) {
 }
 
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
-const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([, v]) => typeof v === 'string' && v.startsWith('https://')).map(([, v]) => registrableDomain(v)))
+const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || p.includes('.firmPortals.'))).map(([, v]) => registrableDomain(v)))
 
 /** Returns { errors: [text], todos: [text], notes: [text] }. */
 export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_DIR } = {}) {

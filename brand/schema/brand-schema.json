@@ -371,7 +371,8 @@
             "cloudBackend": { "$ref": "#/$defs/originOrTodo", "description": "Hosted backend used by the Office add-in, the mobile apps and the mobile relay. Example: \"https://addin.aiworkdeck.com\". Read by: O, M, B (CORS allow list, relay default), W (addinOrigin)." },
             "feedbackIngest": { "$ref": "#/$defs/urlOrTodo", "description": "Where in-app feedback is sent. Absent = the feedback button is hidden. Read by: B." },
             "caseLibrary": { "$ref": "#/$defs/originOrTodo", "description": "Team case library. Also the only host accepted by the library switch guard (CloudGitEpochClient). Absent = local version records only. Read by: B, M." },
-            "downloads": { "$ref": "#/$defs/originOrTodo", "description": "CDN for installers, videos and engine assets. Read by: W, D (fetch-lowa-assets)." }
+            "downloads": { "$ref": "#/$defs/originOrTodo", "description": "CDN for installers, videos and engine assets. Read by: W, D (fetch-lowa-assets)." },
+            "firmPortals": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/hostAndPath" }, "description": "Firm portals that may receive the phone's session, as host plus path without https://. Absent = the phone sends its session to no portal. Read by: M. Example: [\"portal.example.com/all\"]." }
           }
         },
         "filing": {
@@ -400,6 +401,7 @@
         }
       }
     },
+    "hostAndPath": { "type": "string", "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(/(?!\\.{1,2}(/|$))[A-Za-z0-9._~-]+)+|TODO.*)$" },
     "originOrTodo": { "anyOf": [{ "$ref": "#/$defs/origin" }, { "type": "string", "pattern": "^TODO" }] },
     "urlOrTodo": { "anyOf": [{ "$ref": "#/$defs/httpsUrl" }, { "type": "string", "pattern": "^TODO" }] },
 

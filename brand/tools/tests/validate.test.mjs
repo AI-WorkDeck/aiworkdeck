@@ -55,6 +55,13 @@ test('values of the default brand are refused', () => {
   assert.match(broken(({ dir }) => fs.copyFileSync(path.join(DEFAULT_BRAND_DIR, 'keys/update.pub.pem'), path.join(dir, 'keys/update.pub.pem'))), /is the default brand's key update\.pub\.pem/)
 })
 
+test('firm portals are host plus path, and never ours in another brand', () => {
+  const portal = (v) => broken(({ edit }) => edit('brand.json', (b) => { b.sites.cn.hosts.firmPortals = [v] }))
+  assert.equal(portal('portal.acmedesk.example/all'), '')
+  for (const v of ['https://portal.acmedesk.example/all', '*.acmedesk.example/all', 'portal.acmedesk.example/all?x=1', 'portal.acmedesk.example', 'portal.acmedesk.example/', 'portal.acmedesk.example/a/../b', 'portal.acmedesk.example/*']) assert.match(portal(v), /firmPortals\[0\].*does not match/, v)
+  for (const v of ['aifirm.aiworkdeck.com/all', 'new.aiworkdeck.com/x', 'x.workdeck.ai/y']) assert.match(portal(v), /hosts\.firmPortals\.0: .* default brand/, v)
+})
+
 test('missing files, unknown keys, wrong types and open items are named', () => {
   assert.match(broken(({ dir }) => fs.rmSync(path.join(dir, 'logo/mark.png'))), /assets\.logo\.mark: logo\/mark\.png does not exist/)
   assert.match(broken(({ dir }) => fs.rmSync(path.join(dir, 'legal/intl/en-US/terms.md'))), /legal\/intl\/en-US\/terms\.md: is missing/)

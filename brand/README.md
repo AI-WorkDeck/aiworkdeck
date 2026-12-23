@@ -40,6 +40,10 @@ passwords. They stay in your CI secrets and on your servers. The validator refus
 | `templates/` | emails and blank documents, see `templates.md` |
 | `store/<channel>/<locale>/` | store texts, one plain file per field |
 
+A key under `sites.<id>.hosts` that is absent means the service is not offered on that site and no request is made.
+`firmPortals` lists the firm portals that may receive the phone's session, as host plus path
+(`portal.example.com/all`, no `https://`, no wildcard); when it is absent the phone sends its session to no portal.
+
 ### Pictures
 
 | Key | Size | Used for |
