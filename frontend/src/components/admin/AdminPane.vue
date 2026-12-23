@@ -1564,7 +1564,7 @@ export default {
       })
     },
     // 后端回来的 activeProvider 不是官方通道（老用户以前切过 OLLAMA / OPENROUTER）。
-    // '' 是还没拉到，不算旧设置。
+    // '' 是还没拉到，或者没人选过（后端不把内置默认值当成选择，dev-board#2654），不算旧设置。
     legacyProvider() {
       const p = this.form.ai.activeProvider
       return !!p && p !== 'AWD_CLOUD'
