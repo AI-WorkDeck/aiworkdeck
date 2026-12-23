@@ -5,11 +5,12 @@
 // set_app_theme 才换成主题色。修法是宿主主题在 boot 时就带进 worker（?theme= →
 // zetaOfficeBoot appTheme → self.__awdAppTheme），bootDoc 开第一个文档前先写配色。
 // 本测试把 ready 之后经 relay 发来的 set_app_theme 挡掉，只留 boot 时那一次，
-// 再看纸张左侧工作区的像素：浅色 = #DEE6E1，深色 = #101413。
+// 再看纸张左侧工作区的像素：浅色、深色都是所选品牌的 canvas。
 // 第二轮走冷开文件路径（initialDocument=1，桌面打开非空文件用的就是它），装载一份 .pptx，
 // 看画布里主题色工作区的占比（PPT 的左侧可能是幻灯片窗格，不取固定竖带）。
 // BOOT_THEME_REVERT=1 把 bootDoc 里的那一次也去掉，两种主题、两条路径都应转红（还原病灶）。
 // 构建 wrapper 后运行；LOWA_ENGINE_DIR 选引擎；BOOT_THEME_OUT 存截图（默认临时目录）。
+import { colours } from '#brand'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -31,7 +32,8 @@ function patchServed(urlPath, content) {
   return Buffer.from(s, 'utf8')
 }
 
-const EXPECT = { light: [0xDE, 0xE6, 0xE1], dark: [0x10, 0x14, 0x13] }
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
+const EXPECT = { light: rgb(colours.light.canvas), dark: rgb((colours.dark || colours.light).canvas) }
 const results = []
 function check(name, ok, detail) { results.push(!!ok); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === undefined ? '' : ' ' + JSON.stringify(detail)}`) }
 

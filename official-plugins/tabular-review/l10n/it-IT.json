@@ -194,7 +194,7 @@
   "panel.toast.migrated": "La vecchia tabella è stata importata come «Tabella di revisione (migrata)». Il vecchio salvataggio potrebbe essere incompleto; le celle non confermate devono essere riavviate.",
   "panel.toast.rereadOk": "«{f}» riletto",
   "panel.toast.rereadStill": "«{f}» non si riesce ancora a leggere: {why}.",
-  "panel.err.upgrade": "Questa versione di AI WorkDeck è troppo vecchia. La aggiorni per usare Tabular review.",
+  "panel.err.upgrade": "Questa versione di [[brand]] è troppo vecchia. La aggiorni per usare Tabular review.",
   "panel.err.noProject": "Apra prima un progetto.",
   "panel.err.permission": "Non ha il permesso di eseguire questa operazione.",
   "panel.err.quota": "È stato raggiunto un limite di spazio o di utilizzo. Riprovi più tardi.",

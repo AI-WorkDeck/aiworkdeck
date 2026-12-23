@@ -95,6 +95,8 @@ export function checkBundle(id) {
   const problems = []
   const sources = fromLines(stamp.sources)
   for (const [r, h] of Object.entries(sources)) {
+    // Panels take the brand from the app they run in. A brand file here is left over from a merge, or makes the bundle differ per brand.
+    if (r.startsWith('brand/')) problems.push(`${id}: stamp lists a brand file (rebuild with npm run build:plugins -- ${id}): ${r}`)
     const f = resolve(REPO, r)
     if (!existsSync(f)) problems.push(`${id}: source removed: ${r}`)
     else if (sha(f) !== h) problems.push(`${id}: source changed since the bundle was built: ${r}`)

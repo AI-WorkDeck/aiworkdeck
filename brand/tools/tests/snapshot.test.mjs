@@ -17,6 +17,9 @@ function changedPlugins(change, { hostReplacesTokens = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
   try {
     fs.cpSync(path.join(REPO, 'official-plugins'), path.join(root, 'official-plugins'), { recursive: true, filter: (p) => !/[\\/](node_modules|target|backend)$/.test(p) })
+    // Panel texts are read through the plugin SDK and the context the workbench sends.
+    for (const rel of ['sdk/plugin-sdk', 'frontend/src/config', 'frontend/scripts', 'frontend/package.json', 'scripts']) fs.cpSync(path.join(REPO, rel), path.join(root, rel), { recursive: true })
+    fs.symlinkSync(KIT_DIR, path.join(root, 'brand'))
     fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
     fs.writeFileSync(path.join(root, 'backend/src/main/java/PluginTexts.java'), hostReplacesTokens ? 'class PluginTexts { String s = BrandConfig.get().resolve("l10n/en-US.json", "en-US"); }' : '')
     change((rel, from, to) => {
@@ -56,6 +59,9 @@ test('a changed name fails and is shown; a wrong grammar form too', () => {
 test('tokens in program code resolve in every language, with the right company name', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
   try {
+    // Panel texts are read through the plugin SDK and the context the workbench sends.
+    for (const rel of ['sdk/plugin-sdk', 'frontend/src/config', 'frontend/scripts', 'frontend/package.json', 'scripts']) fs.cpSync(path.join(REPO, rel), path.join(root, rel), { recursive: true })
+    fs.symlinkSync(KIT_DIR, path.join(root, 'brand'))
     fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
     fs.mkdirSync(path.join(root, 'backend/src/main/java/com/checkba/service'), { recursive: true })
     fs.writeFileSync(path.join(root, 'backend/src/main/java/com/checkba/service/LangText.java'), 'class LangText { String of(String s) { return BrandConfig.get().resolve(s, "zh-CN"); } }')
@@ -79,4 +85,35 @@ test('git ignores no file of the brand kit', () => {
   const run = spawnSync('git', ['status', '--porcelain', '--ignored', '--', 'brand'], { cwd: REPO, encoding: 'utf8' })
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(run.stdout.split('\n').filter((l) => l.startsWith('!!') && !l.includes('.DS_Store')), [])
+})
+
+test('a panel that only mentions brandText in a comment shows its tokens, and that is a difference', () => {
+  const run = changedPlugins((edit) => {
+    const file = 'pitch-materials/web/panel.js'
+    edit(file, '(window.awd?.brandText || String)(', '/* window.awd.brandText */ (')
+  })
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /pitch-materials > .*panel\.err\./)
+})
+
+test('a panel is compared as it ships: its own text function, its dictionary, its SDK; in an older app too', () => {
+  for (const [file, from, to, shown] of [
+    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow": "', '"panel.inviteJoinHow": "Changed ', /project-im > .*en-US.*panel\.inviteJoinHow/],
+    ['lawfirm-management/web/expenses-l10n.js', '"cloud.intro": "', '"cloud.intro": "Changed ', /lawfirm-management > .*en-US.*cloud\.intro/],
+    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow"', '"panel.renamed"', /project-im > .*en-US.*panel\.inviteJoinHow/],
+    // The two changes the reviewer planted: the text function without the brand (the title still has it), a language that is gone
+    ['project-im/web/panel.js', "const t = (key, vars = {}) => (window.awd?.brandText || String)(", 'const t = (key, vars = {}) => String(', /project-im > .*en-US.*panel\.inviteJoinHow[^]*sign in to the \[\[brand\]\] app/],
+    ['project-im/web/panel-l10n.js', '"en-US": {', '"en-XX": {', /project-im > .*en-US[^]*no texts for this language/],
+    ['tencent-meeting/web/awd-plugin-sdk.js', 'return values[key];', "return 'Changed';", /tencent-meeting\/en-US > /],
+    ['tencent-meeting/web/awd-plugin-sdk.js', 'packaged[context.language]', 'packaged.none', /tencent-meeting > .*in an older app/],
+    ['tencent-meeting/web/panel.js', 'const t = (key) =>', 'const words = (key) =>', /tencent-meeting > [^]*no text function/],
+    ['calendar/web/assets/', 'window.awd.brandText(', 'String(', /calendar > .*assets/],
+  ]) {
+    const run = changedPlugins((edit) => {
+      const at = path.join(REPO, 'official-plugins', file)
+      edit(file.endsWith('/') ? file + fs.readdirSync(at).find((f) => fs.readFileSync(path.join(at, f), 'utf8').includes(from)) : file, from, to)
+    })
+    assert.equal(run.status, 1, `${file}: ${from}`)
+    assert.match(run.stderr, shown)
+  }
 })

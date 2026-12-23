@@ -35,9 +35,12 @@ export function EnvironmentPanel({ adapter, events, open, setOpen }) {
   const windows = /^windows/i.test(result?.platform || '');
   const requirement = result?.requirementsPath || '插件目录/runtime/requirements.txt';
   const quoted = "'" + requirement.replaceAll("'", windows ? "''" : "'\\''") + "'";
+  const brand = window.awd?.brandText || String;
+  const folder = brand('[[brand]]').replace(/[^A-Za-z0-9]/g, '') || 'DPIA';
+  const home = '$HOME/' + brand('[[data.dir]]') + '/dpia-venv';
   const commands = windows
-    ? 'py -3 -m venv "$env:LOCALAPPDATA\\AIWorkDeck\\dpia-venv"\n& "$env:LOCALAPPDATA\\AIWorkDeck\\dpia-venv\\Scripts\\python.exe" -m pip install -r ' + quoted
-    : 'python3 -m venv "$HOME/.aiworkdeck/dpia-venv"\n"$HOME/.aiworkdeck/dpia-venv/bin/python" -m pip install -r ' + quoted;
+    ? 'py -3 -m venv "$env:LOCALAPPDATA\\' + folder + '\\dpia-venv"\n& "$env:LOCALAPPDATA\\' + folder + '\\dpia-venv\\Scripts\\python.exe" -m pip install -r ' + quoted
+    : 'python3 -m venv "' + home + '"\n"' + home + '/bin/python" -m pip install -r ' + quoted;
   return <section className="dpia-environment" style={{ padding: '12px 20px', borderBottom: '1px solid var(--dpia-border)', background: 'var(--dpia-surface)', color: 'var(--dpia-text)', ...(open ? { position: 'fixed', inset: 16, zIndex: 10000, overflowY: 'auto', boxShadow: '0 4px 24px #0004' } : {}) }}>
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '收起运行环境' : '运行环境与准备指引'}</button>
     {open && <div aria-label="DPIA 运行环境" style={{ maxWidth: 900, paddingTop: 12 }}>

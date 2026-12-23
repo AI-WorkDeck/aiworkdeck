@@ -19,6 +19,7 @@ import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from
 
 const out = process.env.CALC_HEADER_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'awd-calc-header-'))
 fs.mkdirSync(out, { recursive: true })
+// The engine draws the row and column headings and has their colours built in, so they are the same in every brand.
 const palette = JSON.parse(fs.readFileSync(new URL('../../../brand/aiworkdeck/palette.json', import.meta.url), 'utf8')).roles
 const results = []
 function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === undefined ? '' : ' ' + JSON.stringify(detail)}`) }
