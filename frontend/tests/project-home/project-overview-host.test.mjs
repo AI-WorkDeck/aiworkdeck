@@ -464,3 +464,99 @@ test('共享参与人数：名单被拒之后不拿旧名单充数', () => {
   assert.equal(count({ projectMembersFailed: true }), null)
   assert.equal(count({ collabLinked: false }), null)
 })
+
+// ---- 桌面端：后面压着编辑器框体，utils/modalFocusGuard.js 的真实现 ----
+/** jsdom 没有排版：只替它回答守卫要问的几何问题，判定逻辑全走守卫自己的 */
+async function overEditorFrame(ctx, cover) {
+  const { installModalFocusGuard, activeModalLayer } = await import('../../src/utils/modalFocusGuard.js')
+  const style = document.createElement('style')
+  style.textContent = '.switcher-mask, .tabs-plus-layer, .task-dialog-mask { position: fixed }'
+  const frame = document.createElement('iframe'); frame.tabIndex = 0
+  document.head.append(style); document.body.append(frame)
+  const proto = window.Element.prototype, rects = proto.getClientRects
+  proto.getClientRects = () => [{}]
+  frame.getBoundingClientRect = () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 })
+  document.elementFromPoint = () => cover() || frame
+  installModalFocusGuard(document, window)
+  ctx.after(() => { style.remove(); frame.remove(); proto.getClientRects = rects; delete document.elementFromPoint })
+  return { frame, layer: () => activeModalLayer(document, window) }
+}
+const keyOn = async (k, over = {}) => {
+  const e = new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...over })
+  document.activeElement.dispatchEvent(e); await settle()
+  return e
+}
+
+test('桌面端（编辑器框体被遮罩盖住，真焦点守卫）：Tab 依次走搜索框与六个动作项，到「打开欢迎页」按回车就打开；Shift+Tab 反向；Esc 还焦点；点遮罩收起', async (ctx) => {
+  const { Vue, t } = await import('./_overview-mount.mjs')
+  const from = PAGE.indexOf('<view v-if="projectSwitcherOpen" class="switcher-mask"')
+  const markup = PAGE.slice(from, PAGE.indexOf('<view v-if="isScratchWorkspace"', from)).replaceAll('@tap', '@click')
+  const names = ['trapSwitcherTab(open)', 'onSwitcherTab(event)', 'onSwitcherMenuKeydown(event)']
+  const methods = new Function(`return ({${names.map((n) => { const at = PAGE.indexOf(`\n    ${n} {`); return PAGE.slice(at, PAGE.indexOf('\n    },', at) + 7) }).join('')}})`)()
+  assert.match(PAGE, /\n {4}projectSwitcherOpen: 'trapSwitcherTab',/)
+  assert.match(PAGE, /beforeUnmount\(\) \{[\s\S]{0,1300}this\.trapSwitcherTab\?\.\(false\)/)
+  const ran = []
+  const run = (name) => function () { this.projectSwitcherOpen = false; ran.push(name) }
+  const el = document.createElement('div'); document.body.append(el)
+  const app = Vue.createApp({
+    template: `<div><button class="project-switcher">v</button>${markup}</div>`,
+    data: () => ({ projectSwitcherOpen: false, projectSwitcherQuery: '', switcherLoading: false, switcherLoadFailed: false, filteredSwitcherProjects: [{ id: 1, name: '甲案' }], hasNamedProject: true, isClientView: false }),
+    watch: { projectSwitcherOpen: 'trapSwitcherTab' },
+    methods: { ...methods, goProjectHome: run('home'), openWelcomeTab: run('welcome'), openMatterArchive: run('archive'), goAllProjects: run('all'), closeProjectFromSwitcher: run('close'), switchToProject() {}, loadSwitcherProjects() {} },
+  })
+  app.config.globalProperties.$t = t
+  app.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)
+  const vm = app.mount(el)
+  const mask = () => el.querySelector('.switcher-mask'), button = el.querySelector('.project-switcher')
+  const { frame, layer } = await overEditorFrame(ctx, mask)
+  const open = async () => { button.focus(); vm.projectSwitcherOpen = true; await settle(); assert.equal(layer(), mask(), '守卫确实认为遮罩盖住了框体') }
+  const order = () => [el.querySelector('.switcher-search'), ...el.querySelectorAll('.switcher-item[tabindex="0"]')]
+
+  await open()
+  assert.equal(order().length, 7)
+  for (const stop of [...order(), order()[0]]) { await keyOn('Tab'); assert.equal(document.activeElement, stop) }
+  for (const stop of [...order()].reverse()) { await keyOn('Tab', { shiftKey: true }); assert.equal(document.activeElement, stop) }
+  while (!document.activeElement.classList.contains('switcher-welcome')) await keyOn('Tab')
+  await keyOn('Enter')
+  assert.deepEqual(ran, ['welcome'])
+  assert.equal(el.querySelector('.switcher-menu'), null)
+
+  await open(); await keyOn('Tab'); await keyOn('Escape')
+  assert.deepEqual([el.querySelector('.switcher-menu'), document.activeElement], [null, button])
+  // 下拉是在编辑器里打字时打开的：守卫把焦点拉到遮罩上，Tab 与 Esc 照样管用
+  await open()
+  frame.focus(); await settle()
+  assert.equal(document.activeElement, mask())
+  await keyOn('Tab')
+  assert.equal(document.activeElement, order()[0])
+  frame.focus(); await settle(); await keyOn('Escape')
+  assert.deepEqual([el.querySelector('.switcher-menu'), document.activeElement], [null, button])
+
+  await open(); mask().click(); await settle()
+  assert.equal(el.querySelector('.switcher-menu'), null)
+  assert.equal((await keyOn('Tab')).defaultPrevented, false, '收起之后不再管 Tab')
+  app.unmount(); el.remove()
+})
+
+test('「新建文档」菜单在同样的场景下：方向键与回车可用，Tab 收起菜单、不会困在遮罩上', async (ctx) => {
+  const { Vue, t } = await import('./_overview-mount.mjs')
+  const { parse } = await import('@vue/compiler-sfc')
+  const { descriptor } = parse(readFileSync(new URL('../../src/components/TabsPlusMenu.vue', import.meta.url), 'utf8'))
+  const options = new Function('setGlobalOverlay', 'FileTypeIcon', descriptor.script.content.replace(/^import.*$/gm, '').replace('export const', 'const').replace('export default', 'return'))(() => {}, { template: '<i></i>' })
+  const el = document.createElement('div'); document.body.append(el)
+  const chosen = []
+  const app = Vue.createApp({ components: { Menu: { ...options, template: descriptor.template.content } }, template: '<button class="trigger">+</button><Menu ref="menu" @select="pick" />', methods: { pick: (k) => chosen.push(k) } })
+  app.config.globalProperties.$t = t
+  const vm = app.mount(el)
+  const trigger = el.querySelector('.trigger')
+  const { layer } = await overEditorFrame(ctx, () => el.querySelector('.tabs-plus-mask'))
+  const open = async () => { trigger.focus(); await vm.$refs.menu.open({ anchor: null, trigger }); await settle(); assert.equal(layer(), el.querySelector('.tabs-plus-layer')) }
+  await open()
+  assert.equal(document.activeElement.dataset.key, 'docx')
+  await keyOn('ArrowDown'); await keyOn('Enter')
+  assert.deepEqual(chosen, ['xlsx'])
+  assert.equal(document.activeElement, trigger)
+  await open(); await keyOn('Tab')
+  assert.equal(el.querySelector('.tabs-plus-layer'), null)
+  app.unmount(); el.remove()
+})

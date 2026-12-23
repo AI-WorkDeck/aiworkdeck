@@ -4486,6 +4486,7 @@ export default {
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
     this.unregisterOverviewTree?.()
+    this.trapSwitcherTab?.(false)
     clearTimeout(this._dailyDigestTimer)
     this.stopAssistants()
     this._stopPluginUpdateChecks?.()
@@ -5366,6 +5367,7 @@ export default {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
     },
     shellActiveTabKey() { this.syncShellToActiveTab() },
+    projectSwitcherOpen: 'trapSwitcherTab',
     overviewIsClient(client) { if (client) this.closeTaskDialog() },
     overviewAccessToRemember(signature) { this.rememberOverviewAccess(signature) },
     overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
@@ -5875,6 +5877,29 @@ export default {
       if (!item) return
       e.preventDefault()
       if (!e.repeat) item.click()
+    },
+    /**
+     * 下拉开着时 Tab 在它里面循环（同 AssignmentsPanel.onTab）。桌面端后面压着编辑器框体，
+     * utils/modalFocusGuard.js 会把 Tab 圈进盖住框体的那层遮罩，而菜单是遮罩的兄弟节点、不在里面，
+     * 焦点就停在空遮罩上。挂在 window 捕获段先接住，守卫看到已处理就让路。
+     */
+    trapSwitcherTab(open) {
+      if (this._switcherKeydown) window.removeEventListener('keydown', this._switcherKeydown, true)
+      this._switcherKeydown = open ? (event) => this.onSwitcherTab(event) : null
+      if (open) window.addEventListener('keydown', this._switcherKeydown, true)
+    },
+    onSwitcherTab(event) {
+      if (event.isComposing || event.keyCode === 229) return
+      const menu = document.querySelector('.switcher-menu')
+      if (!menu) return
+      if (event.key === 'Escape' && !menu.contains(document.activeElement)) return this.onSwitcherMenuKeydown(event)
+      if (event.key !== 'Tab') return
+      event.preventDefault()
+      event.stopPropagation()
+      const stops = [...menu.querySelectorAll('input, [tabindex="0"]')]
+      const at = stops.indexOf(document.activeElement)
+      const next = event.shiftKey ? stops[(at <= 0 ? stops.length : at) - 1] : stops[(at + 1) % stops.length]
+      next?.focus()
     },
     openMatterArchive(mode = 'export') {
       if (this.isClientView) return

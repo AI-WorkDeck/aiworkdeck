@@ -1363,6 +1363,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   - **重新可见时先认人再取数**：不能当场确定是律师的（非桌面本机、非项目主人），`refreshProjectOverview` 只记一笔，等成员名单有结论才取新的——档案接口不拒绝客户，抢先取回来就会画给刚被改成客户的人。直链页 `recheck` 同理。变成客户时任务弹窗一起关。
   - **换身份清缓存**：`utils/auth.js` 的 `onSessionChanged`（登录、换账号、清会话都通知，另一个页签改的经 `storage` 事件带 `otherTab: true` 通知；本来就没会话时清除不通知）清空 `overviewStore`、`taskStore` 与主列的本地状态；回调里不许发请求（401 会再清一次会话）。taskStore 在途的旧响应没法作废，`projectOverviewStore.js` 让它第一次落地不算数：当场抹掉再取一次，日程、文件树与 rail 徽标一起受益。
   - **左栏改下一步**：写之前先 `rereadProfile`，打开编辑之后别人改过就不写，两边的字都摆出来（`projects.next.editBlocked`），这时失焦不算保存。
+  - **切换器下拉的键盘**：桌面端后面压着编辑器框体，`modalFocusGuard` 会把 Tab 圈进遮罩，而 `.switcher-menu` 是遮罩的兄弟节点；所以下拉开着时由 `trapSwitcherTab` 在 window 捕获段先接住 Tab（同 `AssignmentsPanel.onTab`）。新做「遮罩与内容是兄弟节点」的浮层都要这样，或把内容放进遮罩里。
   - **行内编辑的键盘**：uni input 的 `confirm` 挂在 keyup 上，用回车打开输入框时会被同一次按键立刻提交，所以只认输入框自己的 keydown；与打开时逐字相同就不存（系统推算的立项时间不能因为打开看一眼变成用户填写）。
   - **别强制整页布局**：`TransitionGroup` 每次重画都逐行 `getBoundingClientRect`，资源管理器几百行也跟着重排，所以插槽里只读内容不变就不换数组的 `taskRows` / `fileRowList`（`keepRows`）与 `mayEdit`；`FileNameText` 只在 ResizeObserver 回调里读尺寸。整棵文件树先 `toRaw` 再扫、一次响应只扫一遍，摘要 `markRaw`。
   - **宿主接线** `pages/project-overview/projectOverviewPane.js`：身份 `overviewAudience` / `overviewCanEdit` / `overviewUserId`、`overviewHasClients`、各组「查看全部」、导入。导入走 `utils/projectImport.js`（同 FileTree 拖入那条 `importDroppedFile` → import-local 链路，左栏收起时也能用）；`App.vue` 的「拖文件夹 = 打开为项目」对 `[data-awd-file-drop]` 让路，这个属性跟着投放区走，导入进行中也留着（那时拖进来的忽略，不导入也不切项目）。
