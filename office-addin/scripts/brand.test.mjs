@@ -59,3 +59,67 @@ test('a brand without a source address shows the copyright line only', () => {
   assert.match(footer, /独站测试有限公司/)
   assert.doesNotMatch(footer, /<a |<details|AGPL|\{\{/)
 })
+
+/** A copy of a test brand with other names, for as long as run() takes. */
+function withNames(brand, name, run) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-'))
+  try {
+    fs.cpSync(brandDir(brand), dir, { recursive: true })
+    const file = path.join(dir, 'brand.json')
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+    json.name.full = name
+    json.name.locales['zh-CN'].full = name
+    fs.writeFileSync(file, JSON.stringify(json))
+    return run(dir)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+const parseXml = (file) => execFileSync('python3', ['-I', '-c', 'import sys, xml.dom.minidom as m; print(m.parse(sys.argv[1]).toxml())', file], { encoding: 'utf8' })
+
+test('a name with quotes and & gives valid XML, HTML and scripts', () => {
+  const name = `O'Neil & <Sons> "Law"`
+  withNames('acme', name, (dir) => {
+    const out = path.join(dir, 'out')
+    const build = (args) => execFileSync(process.execPath, args, { cwd: addin, stdio: 'pipe', env: { ...process.env, ADDIN_BASE_URL: '', AWD_BRAND_DIR: dir } })
+    build(['scripts/build-manifest.mjs', '--out', path.join(out, 'office')])
+    // build-wps needs a built task pane; an empty one is enough for the files it writes itself
+    const dist = path.join(addin, 'dist')
+    const placeholder = !fs.existsSync(dist)
+    if (placeholder) { fs.mkdirSync(dist); fs.writeFileSync(path.join(dist, 'taskpane-wps.html'), '<html></html>') }
+    try {
+      build(['scripts/build-wps.mjs', '--out', path.join(out, 'wps')])
+    } finally { if (placeholder) fs.rmSync(dist, { recursive: true }) }
+    assert.match(parseXml(path.join(out, 'office/manifest.xml')), /DefaultValue="打开 O'Neil &amp; &lt;Sons&gt; &quot;Law&quot;"/)
+    assert.match(parseXml(path.join(out, 'wps/wps/manifest.xml')), /O'Neil &amp; &lt;Sons&gt;/)
+    assert.match(parseXml(path.join(out, 'wps/wps/ribbon.xml')), /label="O'Neil &amp; &lt;Sons&gt; &quot;Law&quot;"/)
+    parseXml(path.join(out, 'wps/jsplugins.xml'))
+    const install = fs.readFileSync(path.join(out, 'wps/install.html'), 'utf8')
+    assert.match(install, /<title>O&#39;Neil &amp; &lt;Sons&gt; &quot;Law&quot; - WPS/)
+    assert.ok(!install.includes('<Sons>') && !install.includes('<SONS>'))
+    for (const f of fs.readdirSync(path.join(out, 'wps/wps/js'))) execFileSync(process.execPath, ['--check', path.join(out, 'wps/wps/js', f)])
+  })
+})
+
+test('every language the brand offers has its own texts in the built task pane', () => {
+  // Vite turns import.meta.glob into imports of all locale files; loadDictionaries gets that object.
+  const code = `
+    import fs from 'node:fs'
+    import * as i18n from './taskpane/lib/i18n.js'
+    const modules = {}
+    for (const f of fs.readdirSync('taskpane/locales').sort()) modules['../locales/' + f] = await import(process.cwd() + '/taskpane/locales/' + f)
+    i18n.loadDictionaries(modules)
+    i18n.setLang('ja-JP')
+    console.log(JSON.stringify({ codes: Object.keys(i18n.LOCALE_DICTIONARIES).sort(), project: i18n.t('defaultProjectName') }))`
+  const acme = evaluate('acme', code)
+  assert.deepEqual(acme.codes, ['en-US', 'ja-JP', 'ko-KR', 'tr-TR', 'zh-CN', 'zh-TW'])
+  assert.equal(acme.project, '一時プロジェクト')
+  assert.equal(evaluate('../aiworkdeck', code).codes.length, 20)
+})
+
+test('a missing name form in an offered language stops, it does not hide the other languages', () => {
+  const code = `
+    import * as i18n from './taskpane/lib/i18n.js'
+    let error = ''
+    try { i18n.loadDictionaries({ '../locales/ja-JP.js': { default: { x: '[[brand:nothere]]' } } }) } catch (e) { error = e.message }
+    console.log(JSON.stringify(error))`
+  assert.match(evaluate('acme', code), /\[\[brand:nothere\]\] has no value/)
+})

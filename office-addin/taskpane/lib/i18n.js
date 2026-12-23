@@ -49,23 +49,31 @@ export const LOCALE_DICTIONARIES = {
   'en-US': EN,
 }
 
-try {
-  const extraModules = import.meta.glob('../locales/*.js', { eager: true })
-  for (const [p, mod] of Object.entries(extraModules || {})) {
+/**
+ * 登记各语言的字典。品牌不提供的语言跳过：brand.json 里没有它要的名称形式。
+ * 提供的语言缺了名称形式就在这里报错，不能悄悄少一种语言。
+ */
+export function loadDictionaries(modules) {
+  for (const [p, mod] of Object.entries(modules)) {
     const m = p.match(/\/locales\/([^/]+)\.js$/)
     if (!m || m[1] === 'registry') continue
     const code = normalizeLocaleCode(m[1])
-    if (code && mod && (mod.default || mod[code])) {
-      LOCALE_DICTIONARIES[code] = brandDictionary(code, mod.default || mod[code])
-    }
+    if (!BRAND_LOCALES.includes(code)) continue
+    if (mod && (mod.default || mod[code])) LOCALE_DICTIONARIES[code] = brandDictionary(code, mod.default || mod[code])
   }
+}
+
+let localeModules = {}
+try {
+  localeModules = import.meta.glob('../locales/*.js', { eager: true })
 } catch {
   // node --test 环境无 Vite import.meta.glob，按已静态导入的字典运行
 }
+loadDictionaries(localeModules)
 
 export function registerLocaleDictionary(code, dict) {
   const canonical = normalizeLocaleCode(code)
-  if (canonical && dict && typeof dict === 'object') {
+  if (BRAND_LOCALES.includes(canonical) && dict && typeof dict === 'object') {
     LOCALE_DICTIONARIES[canonical] = brandDictionary(canonical, dict)
   }
 }

@@ -33,7 +33,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { enabledSites, resolveTokens, tokenValues } from '../../brand/tools/lib/brand.mjs'
-import { loaded, officeIcon } from '../brand.mjs'
+import { escapeJs, escapeXml, escaped, loaded, officeIcon } from '../brand.mjs'
 
 const { sites, ids } = loaded.brand
 const DEFAULT_BASE_URL = `${sites[enabledSites(loaded)[0]].hosts.cloudBackend}/wps-addin`
@@ -41,6 +41,7 @@ const DEFAULT_BASE_URL = `${sites[enabledSites(loaded)[0]].hosts.cloudBackend}/w
 const ADDON_NAME = ids.office.wpsAddinName || ids.desktop.packageName
 /** WPS 加载项只面向中文用户，页面与功能区用中文名 */
 const NAMES = tokenValues(loaded, 'zh-CN')
+const HTML_NAMES = escaped(NAMES, escapeXml)
 
 /**
  * 安装页品牌覆盖样式（对齐官网 DESIGN.md：纸面底 + 衬线标题/眉标 + 白卡 + 品牌绿）。
@@ -191,8 +192,8 @@ const shellDir = path.join(rootDir, 'wps')
 fs.mkdirSync(path.join(outDir, 'wps', 'js'))
 const scripts = fs.readdirSync(path.join(shellDir, 'js')).map((f) => `js/${f}`)
 for (const f of ['manifest.xml', 'ribbon.xml', 'index.html', 'main.js', ...scripts]) {
-  const text = fs.readFileSync(path.join(shellDir, f), 'utf8').replaceAll('{{addonName}}', ADDON_NAME)
-  fs.writeFileSync(path.join(outDir, 'wps', f), resolveTokens(text, NAMES))
+  const text = fs.readFileSync(path.join(shellDir, f), 'utf8').replaceAll('{{addonName}}', escapeXml(ADDON_NAME))
+  fs.writeFileSync(path.join(outDir, 'wps', f), resolveTokens(text, f.endsWith('.js') ? escaped(NAMES, escapeJs) : HTML_NAMES))
 }
 fs.writeFileSync(path.join(outDir, 'wps', 'images', 'icon-32.png'), officeIcon(32))
 
@@ -233,7 +234,7 @@ installHtml = installHtml.replace(/SERVERID_REPLEASE_STRING/, 'getServerId()')
 const AWD_INSTALL_NOTE = `    <div class="awd-note">
       装好之后还有两步，缺一不可：<br>
       1. 分别打开 WPS <b>文字 / 表格 / 演示</b>，各会弹一次「是否允许加载项运行」，点<b>允许</b>——授信是按宿主分别发生的。<br>
-      2. <b>重启该宿主</b>。点完允许的那一次不会加载，重启后「${NAMES.brand}」选项卡才出现。<br>
+      2. <b>重启该宿主</b>。点完允许的那一次不会加载，重启后「${HTML_NAMES.brand}」选项卡才出现。<br>
       如果哪个宿主的选项卡不见了、或者图标空白点了没反应：在上表把那一行<b>先「卸载」再「安装」，然后重启该宿主</b>即可恢复。
     </div>`
 
@@ -243,10 +244,10 @@ const AWD_INSTALL_NOTE = `    <div class="awd-note">
 // 机制 JS 会往 .addonList/.ClearAll 写 inline maxWidth（800*dpr），只能用
 // !important 压回；「验证中/正常/无效」状态色也是 inline 写入，刻意不动。
 installHtml = installHtml
-  .replace('<title>WPS加载项配置</title>', `<title>${NAMES.brand} - WPS 加载项安装</title>`)
+  .replace('<title>WPS加载项配置</title>', () => `<title>${HTML_NAMES.brand} - WPS 加载项安装</title>`)
   .replace('>WPS加载项配置</div>', '>WPS 加载项安装</div>')
-  .replace('<div class="divTitle">', '<div class="awd-eyebrow"><span class="awd-eyebrow-line"></span>' + NAMES.brand.toUpperCase() + '</div>\n    <div class="divTitle">')
-  .replace('<div class="addonList"', `${AWD_INSTALL_NOTE}\n    <div class="addonList"`)
+  .replace('<div class="divTitle">', () => '<div class="awd-eyebrow"><span class="awd-eyebrow-line"></span>' + escapeXml(NAMES.brand.toUpperCase()) + '</div>\n    <div class="divTitle">')
+  .replace('<div class="addonList"', () => `${AWD_INSTALL_NOTE}\n    <div class="addonList"`)
   .replace('</head>', `${BRAND_STYLE}\n</head>`)
 // 提示段是靠锚点插进去的，锚点漂了就会静默丢掉——而丢掉的正是「装完要重启宿主」
 // 这句话，用户装完只会以为插件坏了。宁可构建失败也不出一份没有提示的安装页。
@@ -258,7 +259,7 @@ fs.writeFileSync(path.join(outDir, 'install.html'), installHtml)
 // 4) 企业版私有部署模板（oem.ini 的 JSPluginsServer 指向这份文件的部署地址）
 const jsplugins = ['<jsplugins>']
 for (const a of addons) {
-  jsplugins.push(`    <jspluginonline name="${a.name}" type="${a.addonType}" url="${a.url}"/>`)
+  jsplugins.push(`    <jspluginonline name="${escapeXml(a.name)}" type="${a.addonType}" url="${escapeXml(a.url)}"/>`)
 }
 jsplugins.push('</jsplugins>', '')
 fs.writeFileSync(path.join(outDir, 'jsplugins.xml'), jsplugins.join('\n'))

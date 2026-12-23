@@ -26,7 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { enabledSites, resolveTokens, tokenValues } from '../../brand/tools/lib/brand.mjs'
-import { loaded } from '../brand.mjs'
+import { escapeXml, escaped, loaded } from '../brand.mjs'
 
 const DEV_BASE_URL = 'https://localhost:3000'
 const GLOBAL_OFFICE_JS = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js'
@@ -106,7 +106,7 @@ if (!webUrl) {
 }
 
 // 品牌：每个 Override 用它自己语言的产品名，其余位置用清单的 DefaultLocale（zh-CN）
-const names = (locale) => tokenValues(loaded, locale)
+const names = (locale) => escaped(tokenValues(loaded, locale), escapeXml)
 manifestOut = manifestOut
   .replaceAll('{{addinId}}', loaded.brand.ids.office.addinId)
   .replaceAll('{{webOrigin}}', webUrl || DEFAULT_WEB)
