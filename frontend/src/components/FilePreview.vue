@@ -201,7 +201,7 @@ import { buildStreamUrl } from '@/utils/media/mediaSource.js'
 import { getFileLocalPath } from '@/services/api.js'
 import { locatePdfQuote } from '@/services/pdfLocate.js'
 import { host } from '@/services/host.js'
-import { revealInFolderKey } from '@/utils/windowChrome.js'
+import { revealInFolderKey, revealFailedKey } from '@/utils/windowChrome.js'
 import { shouldAcceptResponse } from '@/utils/requestGeneration.js'
 import { previewKindOf } from '@/utils/media/mediaTypes.js'
 import { shouldGrabMediaFocus } from '@/utils/media/mediaShortcuts.js'
@@ -1126,7 +1126,7 @@ export default {
           }
           await host.fs.showItemInFolder(r.data.path)
         } catch (e) {
-          uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+          uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
         }
         return
       }

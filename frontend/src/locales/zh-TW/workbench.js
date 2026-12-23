@@ -359,6 +359,8 @@ export default {
   "fileMissing": "檔案不存在",
   "fileNotOnDisk": "磁碟上沒有這個檔案",
   "revealFailed": "無法在Finder中顯示",
+  "revealFailedExplorer": "無法在檔案總管中顯示",
+  "revealFailedFileManager": "無法在檔案管理員中顯示",
   "shareFailed": "無法傳送這個檔案",
   "shareUnsupported": "目前系統不支援傳送",
   "shareClipboardHint": "檔案已複製，切到微信選好對話後按 Ctrl+V 即可傳送",

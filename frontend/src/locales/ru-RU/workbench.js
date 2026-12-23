@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Файл не найден",
   "fileNotOnDisk": "Этого файла нет на диске",
   "revealFailed": "Не удалось показать в Finder",
+  "revealFailedExplorer": "Не удалось показать в Проводнике",
+  "revealFailedFileManager": "Не удалось показать в файловом менеджере",
   "shareFailed": "Не удалось отправить этот файл",
   "shareUnsupported": "Отправка не поддерживается в этой системе",
   "shareClipboardHint": "Файл скопирован. Переключитесь в WeChat, выберите чат и нажмите Ctrl+V для отправки",

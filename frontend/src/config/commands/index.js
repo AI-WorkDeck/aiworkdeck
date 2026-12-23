@@ -113,7 +113,12 @@ export function isEnabled(cmd, state) {
 function toItem(cmd, state, appLang) {
   const item = {
     id: cmd.id,
-    label: labelOf(cmd, appLang),
+    label: labelOf(
+      cmd.labelByPlatform && state && cmd.labelByPlatform[state.platform]
+        ? { label: cmd.labelByPlatform[state.platform] }
+        : cmd,
+      appLang,
+    ),
     enabled: isEnabled(cmd, state),
   }
   if (cmd.accel) item.accel = cmd.accel

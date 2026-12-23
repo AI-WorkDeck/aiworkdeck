@@ -73,6 +73,7 @@ export default {
   fileHistory: 'File History',
   revealInFinder: 'Reveal in Finder',
   revealInExplorer: 'Show in Explorer',
+  revealInFileManager: 'Show in File Manager',
   sendFile: 'Send…',
   addToAiChat: 'Add to AI chat',
   delete: 'Delete',

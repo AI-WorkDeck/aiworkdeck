@@ -16,6 +16,7 @@
 // 设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
 
 import { host, isDesktopHost } from '@/services/host.js'
+import { hostPlatform } from '@/utils/windowChrome.js'
 import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, isEnabled, labelOf } from '@/config/commands/index.js'
 import { getAppLanguage, getAppLanguagePreference, setAppLanguage, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { t, applyI18nLocale } from '@/i18n'
@@ -53,6 +54,7 @@ function schedulePush() {
     pushTimer = null
     try {
       state.langPref = getAppLanguagePreference()
+      state.platform = hostPlatform()
       const payload = buildMenuPayload(state, currentLang())
       const s = JSON.stringify(payload)
       if (s === lastSerialized) return
@@ -310,5 +312,5 @@ export function initAppMenuBridge() {
 
 /** 测试与调试用：读当前快照（只读副本）。 */
 export function getMenuState() {
-  return JSON.parse(JSON.stringify({ ...state, langPref: getAppLanguagePreference() }))
+  return JSON.parse(JSON.stringify({ ...state, langPref: getAppLanguagePreference(), platform: hostPlatform() }))
 }

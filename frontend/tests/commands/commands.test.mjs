@@ -214,3 +214,22 @@ test('BUG-52：draw.io 标签（真实文件 id，tabType 为空）激活时「�
   const drawioActive = isEnabled(cmd, { page: 'workbench', flags: { hasTab: true } })
   assert.equal(drawioActive, true, 'draw.io 标签激活（hasTab:true）时关闭标签应可用')
 })
+
+// ---------- dev-board#2610：访达是 mac 的叫法 ----------
+
+test('dev-board#2610：「文件 > 在访达中显示」按平台换叫法（Windows 资源管理器 / Linux 文件管理器）', () => {
+  const revealLabel = (platform, lang) => {
+    const file = buildMenuPayload({ page: 'workbench', platform, flags: { hasProject: true } }, lang)
+      .menus.find((m) => m.id === 'file')
+    return file.items.find((i) => i.id === 'file.revealInFinder').label
+  }
+  assert.equal(revealLabel('darwin', 'zh-CN'), '在访达中显示')
+  assert.equal(revealLabel(undefined, 'zh-CN'), '在访达中显示')
+  assert.equal(revealLabel('darwin', 'en-US'), 'Reveal in Finder')
+  assert.equal(revealLabel('win32', 'zh-CN'), '在资源管理器中显示')
+  assert.equal(revealLabel('win32', 'zh-TW'), '在檔案總管中顯示')
+  assert.equal(revealLabel('win32', 'en-US'), 'Show in Explorer')
+  assert.equal(revealLabel('linux', 'zh-CN'), '在文件管理器中显示')
+  assert.equal(revealLabel('linux', 'zh-TW'), '在檔案管理員中顯示')
+  assert.equal(revealLabel('linux', 'en-US'), 'Show in File Manager')
+})

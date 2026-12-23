@@ -66,6 +66,7 @@ export default {
   "fileHistory": "История файла",
   "revealInFinder": "Показать в Finder",
   "revealInExplorer": "Показать в Проводнике",
+  "revealInFileManager": "Показать в файловом менеджере",
   "sendFile": "Отправить…",
   "addToAiChat": "Добавить в чат с ИИ",
   "delete": "Удалить",

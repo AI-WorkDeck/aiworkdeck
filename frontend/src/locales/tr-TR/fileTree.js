@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Dosya Geçmişi",
   "revealInFinder": "Finder'da göster",
   "revealInExplorer": "Gezgin'de göster",
+  "revealInFileManager": "Dosya yöneticisinde göster",
   "sendFile": "Gönder…",
   "addToAiChat": "AI sohbetine ekle",
   "delete": "Sil",

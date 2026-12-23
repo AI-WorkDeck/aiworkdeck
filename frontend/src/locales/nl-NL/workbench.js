@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Bestand niet gevonden",
   "fileNotOnDisk": "Dit bestand staat niet op schijf",
   "revealFailed": "Kan niet tonen in Finder",
+  "revealFailedExplorer": "Kan niet tonen in Verkenner",
+  "revealFailedFileManager": "Kan niet tonen in bestandsbeheer",
   "shareFailed": "Kan dit bestand niet verzenden",
   "shareUnsupported": "Verzenden wordt niet ondersteund op dit systeem",
   "shareClipboardHint": "Bestand gekopieerd. Ga naar WeChat, kies een chat en druk op Ctrl+V om te verzenden",

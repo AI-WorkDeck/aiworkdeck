@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Cronologia file",
   "revealInFinder": "Mostra nel Finder",
   "revealInExplorer": "Mostra in Esplora risorse",
+  "revealInFileManager": "Mostra nel gestore file",
   "sendFile": "Invia…",
   "addToAiChat": "Aggiungi alla chat IA",
   "delete": "Elimina",
