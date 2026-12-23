@@ -2237,7 +2237,7 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - `AssistantAssignmentRunRepository` 的批量 update 都带 `clearAutomatically/flushAutomatically`：open-in-view 下同一请求先 update 再读，不清缓存回包就是旧的 decision。
 - `AskUserQuestion.MAX_HEADER_CHARS = 16`：确认卡英文标题只能用 "Instruction"。
 - 只在 local mode（桌面）可用：引擎与工具 `isAvailable()` 都看 `security.local-mode`；`WebClientToolSurface.DENIED_TOOLS` 已列入。`AssignmentController` 带 `@ConditionalOnProperty(security.local-mode=true)`，团队服务器 / 云端不注册；未登录抛 `UnauthorizedException`（code 4010）。
-- 前端 `scheduledFor` 是 `"yyyy-MM-dd HH:mm"`（本机时间、无时区）：`assignmentFormat.js` 的 `toDate` 自己解析这种形式与无时区的 LocalDateTime，不交给 `new Date(string)`（WebKit 解析失败）。带偏移的（给手机的收件箱时间）走 `new Date`，换成本机时区。
+- 前端 `scheduledFor` 是 `"yyyy-MM-dd HH:mm"`（本机时间、无时区）：`assignmentFormat.js` 的 `toDate` 自己解析这种形式与无时区的 LocalDateTime，不交给 `new Date(string)`（WebKit 解析失败）。带 `Z` 的（给手机的收件箱时间，UTC）走 `new Date`，换成本机时区。
 - 加/改工具要同步：`RealToolBeans`（`EvalToolBeanParityTest`）、`docs/capability-catalog.md`（`AWD_WRITE_CAPABILITY_CATALOG=1` 跑 `CapabilityCatalogDocTest` 重生成）、`docs/plans/tool-system-v2-inventory.csv`（`ToolInventoryContractTest`，描述首句须中文动词开头 ≤80 字）、前端 `toolDisplayNames.js`。
 - ASK 模式工具集没有 `list_files` / `read_file`：定时运行的项目文件清单（≤60 个）直接写进提示词；读正文靠 `extract_file_text` / `review_files`。
 - 引擎在 `assignment-engine` 单线程里跑，ThreadLocal（语言）不会自带：一律 `AppLanguageScope.call(a.getAppLanguage(), …)`。
