@@ -79,8 +79,7 @@
    },
    {
     "filter": [
-     "bridge.mjs",
-     "package.json"
+     "bridge.mjs"
     ],
     "from": "../tools/mcp-stdio-bridge",
     "to": "mcp-stdio-bridge"
