@@ -51,7 +51,8 @@ test('1: a missing recording of the backend settings fails the comparison', () =
 test('1: the backend settings are recorded, with the values that messages and addresses depend on', () => {
   const golden = JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'fixtures/golden/backend/properties.json'), 'utf8'))
   for (const profile of ['default', 'desktop', 'cloud', 'case']) assert.equal(golden[profile]['sms.template-code'], 'SMS_483655011', profile)
-  assert.equal(golden.default['ai.plugins.registry-public-key'].match(/BEGIN PUBLIC KEY/g).length, 3)
+  assert.equal(golden.default['ai.plugins.registry-public-key'].match(/sha256:[0-9a-f]{64}/g).length, 3)
+  assert.equal(golden.java['X-Source-Code'], 'https://github.com/AI-WorkDeck/aiworkdeck')
   assert.ok(fs.existsSync(path.join(REPO, 'backend/src/test/java/com/checkba/brand/BrandSnapshotTest.java')))
 })
 

@@ -181,7 +181,7 @@ node brand/tools/snapshot.mjs --record               # write the golden files ag
   as it is.
 - `strings-code.json` lists names written into program code. An entry goes away when that code reads the brand; record
   again and say so.
-- Two files have their own recorder: `backend/properties.json` (`BrandSnapshotTest` in the backend tests; the comparison stops when the file is missing) and
+- Two files have their own recorder: `backend/properties.json` (`BrandSnapshotTest` in the backend tests, which compares and never writes; the comparison stops when the file is missing) and
   `desktop/packaged.json` (`--packaged <path to the built .app>`, macOS only).
 - In the website and mobile repos: `node .brand-kit/brand/tools/snapshot.mjs --compare`, from the repo root. `--golden <folder>` uses another set
   of files.
