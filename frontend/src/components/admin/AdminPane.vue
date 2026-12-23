@@ -2758,7 +2758,8 @@ export default {
       // 页面一直开着时「待结算」也要自己更新；后端 20 分钟后不再给这个状态，所以会停
       if (this.accountUsageRows.some(row => row.state === 'settling')) {
         this.usageTimer = setTimeout(() => {
-          if (this.activeNav === 'account') this.loadAccountUsage()
+          if (this.activeNav !== 'account') return
+          this.loadAccountUsage()
         }, 60000)
       }
     },
