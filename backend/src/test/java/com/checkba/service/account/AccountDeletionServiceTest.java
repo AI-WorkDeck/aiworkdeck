@@ -32,6 +32,16 @@ import static org.mockito.Mockito.*;
 class AccountDeletionServiceTest {
 
     @Test
+    void removesTheAccountsAiEditLedgerRecordsWhenDeletingAccount() {
+        // dev-board#2604: the ledger keeps document text as the AI left it; it goes with the account
+        Fixture f = fixture(List.of());
+        var ledger = mock(com.checkba.service.ai.EditLedgerFiles.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "editLedgerFiles", ledger);
+        f.svc().deleteAccount(7L);
+        verify(ledger).deleteUser(7L);
+    }
+
+    @Test
     void removesLocalSuggestionFeedbackWhenDeletingAccount() {
         Fixture f = fixture(List.of());
         var suggestions = mock(com.checkba.repository.ChatSuggestionRepository.class);

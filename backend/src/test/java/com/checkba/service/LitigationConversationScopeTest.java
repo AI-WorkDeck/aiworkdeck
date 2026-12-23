@@ -106,4 +106,14 @@ class LitigationConversationScopeTest {
         assertThrows(IllegalArgumentException.class, () -> service.adoptConversationScope(id, 7L, 42L, "arbitrary"));
         assertNull(service.conversationScopeOf(id));
     }
+
+    @Test
+    void deletingAConversationDeletesItsAiEditLedgerRecords() {
+        // dev-board#2604
+        var ledger = org.mockito.Mockito.mock(com.checkba.service.ai.EditLedgerFiles.class);
+        service.setEditLedgerFilesForTest(ledger);
+        String id = conversation(1L, 7L, null);
+        service.deleteConversation(id);
+        org.mockito.Mockito.verify(ledger).deleteConversation(id);
+    }
 }
