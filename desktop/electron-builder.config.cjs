@@ -58,7 +58,7 @@ function builderConfig(loaded) {
     extraMetadata: {
       name: ids.desktop.packageName, // Electron's userData folder and the single-instance lock follow it
       description: name.full,
-      ...(loaded.isDefault ? {} : { author: company.legalName.en }), // Windows "Company" property
+      author: loaded.isDefault ? `${name.full} contributors` : company.legalName.en, // Windows "Company" property
     },
     mac: { icon },
     win: { icon },

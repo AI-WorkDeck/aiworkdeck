@@ -52,6 +52,7 @@
    "zh-TW"
   ],
   "extraMetadata": {
+   "author": "AI WorkDeck contributors",
    "description": "AI WorkDeck",
    "name": "aiworkdeck-desktop"
   },
@@ -276,8 +277,6 @@
  },
  "dataDir": ".aiworkdeck",
  "package": {
-  "author": "AI WorkDeck contributors",
-  "description": "AI WorkDeck",
   "name": "aiworkdeck-desktop",
   "productName": null
  },

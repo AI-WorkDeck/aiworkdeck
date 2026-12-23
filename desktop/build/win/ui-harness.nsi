@@ -12,16 +12,16 @@
 Unicode true
 !include "MUI2.nsh"
 
-Name "AI WorkDeck"
+Name "UI Harness"
 OutFile "${OUTFILE}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\AWDUIHarness"
 
 !define AWD_UI_ART "${GENART}"
 !define AWD_UI_DIR_CHOICE
-!define AWD_UI_DIR_LEAF "AI WorkDeck"
-!define AWD_UI_TERMS_URL "https://www.aiworkdeck.com/zh/legal/terms"
-!define AWD_UI_PRIVACY_URL "https://www.aiworkdeck.com/zh/legal/privacy"
+!define AWD_UI_DIR_LEAF "UI Harness"
+!define AWD_UI_TERMS_URL "https://example.com/legal/terms"
+!define AWD_UI_PRIVACY_URL "https://example.com/legal/privacy"
 !ifdef REQUIRED_KB
   !define AWD_UI_REQUIRED_KB "${REQUIRED_KB}"
 !endif

@@ -51,6 +51,20 @@ cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --publish n
 
 打包态由 ServiceManager（`main/services/`）统一拉起本地服务：Java 后端固定 9696，pptx / mineru / kokoro / asr 动态端口（`EXTERNAL_PPTX_SERVICE_BASE_URL` 注入后端、`MINERU_LOCAL_URL` 注入 pptx、`EXTERNAL_TTS_LOCAL_BASE_URL` 注入后端、`EXTERNAL_ASR_LOCAL_BASE_URL` 注入后端）。四个服务都先判各自的 runtime pack 在不在场（`~/.aiworkdeck/packs/<service 前缀>-runtime/`，解析见 `main/services/pysvc-runtime.js` 的 `resolveServiceRoot`），没装就不启动；mineru / kokoro 还要再判模型已下载（落 `~/.aiworkdeck/models/{mineru,kokoro}/`），下完自动拉起；**asr 不设模型这道门**——「录音不出本机」开关的就绪探测必须能分清「服务没起」和「模型没下」，不起进程就只剩前一种结论。云端 MinerU 兜底默认关闭（`CHECKBA_MINERU_FORCE_CLOUD=1` 可放开）；kokoro / asr 运行时 `HF_HUB_OFFLINE=1` 零出网。数据落 `~/.aiworkdeck/`，日志落 `~/.aiworkdeck/logs/<service>.log`。
 
+### Build for another brand
+
+Set `AWD_BRAND_DIR` to the absolute path of the brand folder (`brand/README.md`) in every build step, and give the
+version when packaging; nothing tracked by git changes:
+
+```bash
+export AWD_BRAND_DIR=/path/to/my-brand
+npx electron-builder -c.extraMetadata.version=0.98.0-mybrand.1
+node ../brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" release/mac-arm64   # must find nothing
+```
+
+On GitHub, add one small workflow to your fork that calls `desktop-build.yml`; the example is at the top of that file.
+A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).
+
 ### Clean Enterprise Build（dev-board#1941）
 
 一个开关把第三方 AGPL/GPL 的侧车从这一版里拿掉，供大所法务采购：`AWD_BUILD_PROFILE=clean`。
