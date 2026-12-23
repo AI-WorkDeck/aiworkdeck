@@ -84,6 +84,10 @@ export default {
   leaveTeam: 'Leave team',
   confirmChangeRole: 'Change {name} from {from} to {to}?',
   confirmRemove: 'Remove this member from the team? Their past stats are kept.',
+  removeCodeNote: 'The current invite code will stop working, so send the new one to anyone who has not joined yet.',
+  removeFirmCodeNote: 'The current firm invite code will stop working, so send the new one to any team that has not joined yet.',
+  removeDone: 'Removed',
+  removeDoneDesc: 'Old invite codes no longer work. From now on, use:',
   confirmLeave: 'Leave the team? You will no longer see team stats.',
 
   projectsTitle: 'Projects',

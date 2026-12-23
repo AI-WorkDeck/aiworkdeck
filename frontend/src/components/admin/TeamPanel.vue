@@ -652,6 +652,7 @@
         </view>
       </view>
     </template>
+    <TeamNewCodesDialog v-if="newCodes" v-bind="newCodes" @copy="onCopyCode" @close="newCodes = null" />
   </view>
 </template>
 
@@ -664,6 +665,7 @@ import AwdSelect from '@/components/AwdSelect.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
 import TeamWeekBoard from './TeamWeekBoard.vue'
+import TeamNewCodesDialog from './TeamNewCodesDialog.vue'
 import { boardWeek } from '@/utils/teamWeek.js'
 import {
   getAccountStatus,
@@ -688,7 +690,7 @@ const ROLE_KEYS = ['ADMIN', 'MEMBER']
 
 export default {
   name: 'TeamPanel',
-  components: { AwdSwitch, AwdSelect, SettingsSection, SettingsRow, TeamWeekBoard },
+  components: { AwdSwitch, AwdSelect, SettingsSection, SettingsRow, TeamWeekBoard, TeamNewCodesDialog },
   emits: ['go-account'],
   data() {
     return {
@@ -706,6 +708,8 @@ export default {
       // 且只发给本队 OWNER/ADMIN——MEMBER 那边是**缺字段**，不是 null。
       // 空串 = 没拿到，界面据此不渲染复制/重置。
       joinCode: '',
+      // 移除或降级之后服务端换掉的邀请码（TeamNewCodesDialog 的 props）；null = 不显示
+      newCodes: null,
       members: [],
       pendingInvites: [],
       receivedInvites: [],
@@ -1232,11 +1236,13 @@ export default {
     onRemoveFirmTeam(t) {
       uni.showModal({
         title: this.$t('team.removeFirmTeam'),
-        content: this.$t('team.confirmRemoveFirmTeam'),
+        content: [t.name, this.$t('team.removeFirmCodeNote'), this.$t('team.confirmRemoveFirmTeam')].join('\n'),
+        confirmText: this.$t('team.removeFirmTeam'),
+        confirmColor: 'var(--awd-danger)',
         success: (res) => {
           if (!res.confirm) return
           this.run(async () => {
-            await removeFirmTeam(t.id)
+            this.showNewCodes(await removeFirmTeam(t.id), this.$t('team.removeDone'), t.name)
             await this.afterOrgChange('removeFirmTeam')
           })
         },
@@ -1291,20 +1297,30 @@ export default {
         },
       })
     },
+    // 总部团队的管理员看得到律所邀请码：移除或降级他，服务端会连律所码一起换
+    knowsFirmCode(member) {
+      return !!(this.firm && this.firm.isHead) && member.role === 'ADMIN'
+    },
+    // 旧服务端不换码、响应里也没有新码：那就和以前一样，做完只刷新列表
+    showNewCodes(result, title, name) {
+      const { joinCode = '', firmJoinCode = '' } = result || {}
+      if (joinCode || firmJoinCode) this.newCodes = { title, name, joinCode, firmJoinCode }
+    },
     // 改角色是权限变更，点一下就生效太轻了：先把「谁、从什么改成什么」摆出来确认
     onChangeRole(member) {
       const next = member.role === 'ADMIN' ? 'MEMBER' : 'ADMIN'
+      const name = member.displayName || member.accountId
       uni.showModal({
         title: this.$t('team.changeRole'),
-        content: this.$t('team.confirmChangeRole', {
-          name: member.displayName || member.accountId,
-          from: this.roleLabel(member.role),
-          to: this.roleLabel(next),
-        }),
+        content: [
+          this.$t('team.confirmChangeRole', { name, from: this.roleLabel(member.role), to: this.roleLabel(next) }),
+          ...(this.knowsFirmCode(member) ? [this.$t('team.removeFirmCodeNote')] : []),
+        ].join('\n'),
         success: (res) => {
           if (!res.confirm) return
           this.run(async () => {
-            await updateTeamMemberRole(member.accountId, next)
+            const result = await updateTeamMemberRole(member.accountId, next)
+            this.showNewCodes(result, this.$t('team.changeRole'), `${name} · ${this.roleLabel(next)}`)
             await this.reload()
           })
         },
@@ -1327,13 +1343,21 @@ export default {
       })
     },
     onRemoveMember(member) {
+      const name = member.displayName || member.accountId
       uni.showModal({
         title: this.$t('team.removeMember'),
-        content: this.$t('team.confirmRemove'),
+        content: [
+          name,
+          this.$t('team.removeCodeNote'),
+          ...(this.knowsFirmCode(member) ? [this.$t('team.removeFirmCodeNote')] : []),
+          this.$t('team.confirmRemove'),
+        ].join('\n'),
+        confirmText: this.$t('team.removeMember'),
+        confirmColor: 'var(--awd-danger)',
         success: (res) => {
           if (!res.confirm) return
           this.run(async () => {
-            await removeTeamMember(member.accountId)
+            this.showNewCodes(await removeTeamMember(member.accountId), this.$t('team.removeDone'), name)
             await this.afterOrgChange('removeTeamMember')
           })
         },
