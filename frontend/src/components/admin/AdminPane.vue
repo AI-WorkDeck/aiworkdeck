@@ -488,7 +488,7 @@
                     </text>
                   </view>
                   <view class="usage-numbers">
-                    <text class="usage-tokens">{{ row.totalTokens || 0 }} tokens</text>
+                    <text v-if="row.totalTokens || row.model" class="usage-tokens">{{ row.totalTokens || 0 }} tokens</text>
                     <text class="usage-cost" :title="usageCostExact(row)">{{ usageCostText(row) }}</text>
                   </view>
                 </view>
@@ -2743,7 +2743,7 @@ export default {
       clearTimeout(this.usageTimer)
       this.accountUsage = null
     },
-    async loadAccountUsage() {
+    async loadAccountUsage(again) {
       const request = this.usageRequest = (this.usageRequest || 0) + 1
       clearTimeout(this.usageTimer)
       let usage = null
@@ -2756,11 +2756,13 @@ export default {
       if (request !== this.usageRequest) return
       this.accountUsage = usage
       // 页面一直开着时「待结算」也要自己更新；后端 20 分钟后不再给这个状态，所以会停
-      if (this.accountUsageRows.some(row => row.state === 'settling')) {
+      // 官网的回答还在路上：几秒后只补读一次
+      const soon = !again && !!(usage && usage.local && usage.local.chargesOnTheWay)
+      if (soon || this.accountUsageRows.some(row => row.state === 'settling')) {
         this.usageTimer = setTimeout(() => {
           if (this.activeNav !== 'account') return
-          this.loadAccountUsage()
-        }, 60000)
+          this.loadAccountUsage(soon)
+        }, soon ? 4000 : 60000)
       }
     },
     // 会员钱包卡（dev-board#183）：余额与会员数据分开取、分开失败——

@@ -186,16 +186,16 @@ test('用量明细：每种状态各有说法，只有刚结束的写「待结�
 
 test('用量明细：迟到的回包不覆盖新账户，只有停在账户页时才为「待结算」再读', async () => {
   const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
-  const from = admin.indexOf('    async loadAccountUsage() {')
-  const body = admin.slice(from + '    async loadAccountUsage() '.length, admin.indexOf('\n    },', from) + 6)
+  const from = admin.indexOf('    async loadAccountUsage(again) {')
+  const body = admin.slice(from + '    async loadAccountUsage(again) '.length, admin.indexOf('\n    },', from) + 6)
   const replies = []
-  let timer = null
+  let timer = null, delay = 0
   const pane = {
     activeNav: 'account', accountUsage: null,
     get accountUsageRows() { return this.accountUsage?.rows || [] },
-    loadAccountUsage() {
-      return new Function('getAccountUsage', 'setTimeout', 'clearTimeout', `return (async function () ${body}).call(this)`)
-        .call(this, () => new Promise(r => replies.push(r)), fn => { timer = fn; return 1 }, () => { timer = null })
+    loadAccountUsage(again) {
+      return new Function('getAccountUsage', 'setTimeout', 'clearTimeout', 'again', `return (async function () ${body}).call(this)`)
+        .call(this, () => new Promise(r => replies.push(r)), (fn, ms) => { timer = fn; delay = ms; return 1 }, () => { timer = null }, again)
     },
   }
   const a = pane.loadAccountUsage(), b = pane.loadAccountUsage()
@@ -209,6 +209,13 @@ test('用量明细：迟到的回包不覆盖新账户，只有停在账户页�
   pane.activeNav = 'account'; again()
   assert.equal(replies.length, 3)
   replies[2]({ owner: 'B', rows: [{ state: 'unavailable' }] }); await new Promise(r => setImmediate(r))
+  assert.equal(timer, null)
+  // 官网的回答没到齐：4 秒后补读一次，只补一次
+  pane.loadAccountUsage()
+  replies[3]({ rows: [{ state: 'estimate' }], local: { chargesOnTheWay: true } }); await new Promise(r => setImmediate(r))
+  assert.equal(delay, 4000)
+  timer()
+  replies[4]({ rows: [{ state: 'estimate' }], local: { chargesOnTheWay: true } }); await new Promise(r => setImmediate(r))
   assert.equal(timer, null)
 })
 

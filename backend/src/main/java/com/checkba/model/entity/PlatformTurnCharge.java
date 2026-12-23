@@ -55,6 +55,10 @@ public class PlatformTurnCharge {
     @Column(nullable = false)
     private Integer knownCalls = 0;
 
+    /** International: when the first call was answered. */
+    @Column
+    private LocalDateTime startedAt;
+
     /** "subscription" or "bqt" when all of it was paid that way, else null. */
     @Column(length = 16)
     private String paidBy;

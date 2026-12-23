@@ -338,6 +338,7 @@ class TurnCostServiceTest {
         TurnCostService svc = new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper());
         svc.setCharges(table(rows));
         svc.setReportDelaysForTest(20, 20, 20);
+        svc.setReadDelaysForTest(100, 100);
         svc.startReporting();
         return svc;
     }
@@ -358,7 +359,9 @@ class TurnCostServiceTest {
             TurnGenerations.platformCall(tag, "gen-r2");   // the same call again is not a third one
             waitFor(() -> posts.size() >= 2 && rows.containsKey(tag) && rows.get(tag).getKnownCalls() == 2);
             assertTrue(posts.get(posts.size() - 1).contains(tag));
-            assertFalse(rows.get(tag).getSettled(), "nothing is shown as charged before the website said so");
+            waitFor(() -> rows.get(tag).getSettled());     // read by itself, nobody opened Settings
+            assertEquals(900L, rows.get(tag).getMicros());
+            assertEquals(2, rows.get(tag).getKnownCalls());
         } finally {
             svc.stopReporting();
         }

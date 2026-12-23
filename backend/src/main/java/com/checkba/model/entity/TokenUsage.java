@@ -14,7 +14,7 @@ import java.util.Objects;
  * 用于后续按用户/项目计费。
  */
 @Entity
-@Table(name = "token_usage")
+@Table(name = "token_usage", indexes = @Index(name = "idx_token_usage_turn", columnList = "turn_tag"))
 public class TokenUsage {
 
     @Id

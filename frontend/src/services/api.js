@@ -1880,7 +1880,7 @@ export function deleteAccountAvatar() {
 // 用量：两套口径分开返回（Spec §3），前端不做合并。
 // {
 //   local:    { records, promptTokens, completionTokens, totalTokens,
-//               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount,
+//               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount, chargesOnTheWay,
 //               estimatedCostUsd,
 //               recent: 一行一轮 [{ model, createdAt, totalTokens, costSource, cost（仅自带 Key）,
 //                         state: charged|estimate|settling|unavailable, micros, nonWalletMicros, currency, paidBy, partial }] },

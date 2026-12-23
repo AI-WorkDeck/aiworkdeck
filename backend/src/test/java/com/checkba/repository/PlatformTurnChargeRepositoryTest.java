@@ -77,6 +77,19 @@ class PlatformTurnChargeRepositoryTest {
             c.setCheckedAt(u.getCreatedAt().plusMinutes(2));
             paid.add(c);
         }
+        PlatformTurnCharge stopped = new PlatformTurnCharge();   // charged, but no usage row was recorded
+        stopped.setTurnTag("f".repeat(32));
+        stopped.setMicros(700L);
+        stopped.setNonWalletMicros(0L);
+        stopped.setCurrency("USD");
+        stopped.setCalls(1);
+        stopped.setKnownCalls(1);
+        stopped.setPartial(false);
+        stopped.setSettled(true);
+        stopped.setBilledTo("intl:a");
+        stopped.setCheckedAt(LocalDateTime.now());
+        stopped.setStartedAt(start.plusMinutes(5));
+        paid.add(stopped);
         usage.saveAll(rows);
         charges.saveAll(paid);
         em.flush();
@@ -92,8 +105,13 @@ class PlatformTurnChargeRepositoryTest {
         long ms = (System.nanoTime() - t0) / 1_000_000;
         System.out.println("recent usage: 20000 turns in " + ms + " ms");
 
-        assertEquals(20_000, lines.size());
-        assertTrue(lines.stream().allMatch(l -> "charged".equals(l.state()) && l.micros() == 1200L));
+        assertEquals(20_001, lines.size());
+        assertTrue(lines.stream().allMatch(l -> "charged".equals(l.state())));
+        assertEquals(20_000L * 1200 + 700, lines.stream().mapToLong(RecentUsageService.Line::micros).sum());
+        var extra = lines.stream().filter(l -> l.model() == null).toList();
+        assertEquals(1, extra.size());
+        assertEquals(700L, extra.get(0).micros());
+        assertTrue(lines.indexOf(extra.get(0)) > 19_000, "in its place by time");
         assertEquals(1, lines.stream().filter(RecentUsageService.Line::partial).count());
         assertTrue(ms < 10_000, "took " + ms + " ms");
     }

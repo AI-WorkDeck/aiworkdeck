@@ -113,7 +113,10 @@ public class TurnCostService {
             charge.setPartial(Boolean.TRUE.equals(answer.get("excludesPresentation")) || PlatformTurnScope.hadUntaggedSpend(tag)
                     || before != null && Boolean.TRUE.equals(before.getPartial()));
             charge.setCheckedAt(asked);
-            if (before != null) charge.setKnownCalls(before.getKnownCalls());
+            if (before != null) {
+                charge.setKnownCalls(before.getKnownCalls());
+                charge.setStartedAt(before.getStartedAt());
+            }
             store.save(charge);
         } catch (RuntimeException e) {
             log.debug("[TurnCost] charge not kept: {}", e.toString());
@@ -312,8 +315,33 @@ public class TurnCostService {
                 status = 503;
             }
             if (status == 404) offUntil = LocalDateTime.now().plus(SETTLEMENT_OFF);
+            if (status == 200) readLater(tag, 0);
             if ((status == 429 || status >= 500) && attempt + 1 < reportDelaysMs.length && waiting.add(tag)) reportLater(tag, attempt + 1);
         }, reportDelaysMs[attempt], java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    /** The website has the price of a reported call after about 5 to 60 seconds, sometimes after minutes. */
+    private long[] readDelaysMs = {20_000, 60_000, 180_000, 600_000};
+    private final Map<String, Long> newestRead = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Reads the charge without anyone looking, so that Recent Usage has it when it is opened. */
+    private void readLater(String tag, int attempt) {
+        long mine = System.nanoTime();
+        newestRead.put(tag, mine);   // a later report of the same turn starts over
+        reporter.schedule(() -> {
+            if (!Long.valueOf(mine).equals(newestRead.get(tag))) return;
+            newestRead.remove(tag, mine);
+            AccountService.ConnectionSnapshot conn = payers.get(tag);
+            if (conn == null || !accountService.isCurrentConnection(conn)) return;
+            LocalDateTime asked = LocalDateTime.now();
+            Map<String, Object> answer = remember(tag, asked, accountService.billingAccountOrNull(), intlCharged(tag));
+            boolean done = answer == INCOMPLETE || Boolean.TRUE.equals(answer.get("available")) && number(answer, "pending") == 0;
+            if (!done && attempt + 1 < readDelaysMs.length) readLater(tag, attempt + 1);
+        }, readDelaysMs[attempt], java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    void setReadDelaysForTest(long... ms) {
+        this.readDelaysMs = ms;
     }
 
     private synchronized void countCall(String tag) {
@@ -332,6 +360,7 @@ public class TurnCostService {
                 charge.setCalls(0);
                 charge.setPartial(false);
                 charge.setCheckedAt(LocalDateTime.now());
+                charge.setStartedAt(charge.getCheckedAt());
             }
             charge.setKnownCalls(charge.getKnownCalls() + 1);
             store.save(charge);

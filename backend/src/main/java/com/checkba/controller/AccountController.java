@@ -941,6 +941,8 @@ public class AccountController {
         // 平台通道里算不出金额的条数：合计不含它们
         local.put("platformWithoutAmount", lines.stream()
                 .filter(l -> PlatformUsageAccountant.SOURCE_PLATFORM.equals(l.costSource()) && l.micros() == null).count());
+        // 官网的回答没在时限内到齐：页面过几秒再读一次就有了
+        local.put("chargesOnTheWay", recentUsageService != null && recentUsageService.stillAsking());
         // BYOK 的本地估算（美元），**不是账单**
         local.put("estimatedCostUsd", estimatedCost.toPlainString());
         local.put("recent", lines.stream().limit(RECENT_LIMIT).map(AccountController::usageRow).toList());

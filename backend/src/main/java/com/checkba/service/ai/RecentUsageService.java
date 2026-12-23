@@ -131,7 +131,20 @@ public class RecentUsageService {
         Pricing pricing = estimates ? pricing(await(rate, deadline), await(list, deadline)) : null;
         List<Line> out = new ArrayList<>(groups.size());
         groups.forEach((key, group) -> out.add(line(group, key instanceof String tag ? known.get(tag) : null, pricing, now)));
+        if (account != null) {
+            for (PlatformTurnCharge c : charges.findWithoutUsage(account)) {
+                out.add(new Line(null, c.getStartedAt() != null ? c.getStartedAt() : c.getCheckedAt(), 0,
+                        PlatformUsageAccountant.SOURCE_PLATFORM, null, CHARGED, c.getMicros(), c.getNonWalletMicros(),
+                        c.getCurrency(), c.getPaidBy(), c.getPartial()));
+            }
+            out.sort(Comparator.comparing(Line::createdAt, Comparator.nullsLast(Comparator.reverseOrder())));
+        }
         return out;
+    }
+
+    /** Answers of the website for this page are still on their way: worth one more look in a moment. */
+    public boolean stillAsking() {
+        return !asking.isEmpty();
     }
 
     /** The answer if it comes in time, else null. */
