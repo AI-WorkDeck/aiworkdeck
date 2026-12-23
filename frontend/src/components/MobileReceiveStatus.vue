@@ -19,7 +19,8 @@
       <p v-else-if="hasFailure" class="receive-error">{{ $t('workbench.mobileReceive.needsActionHint') }}</p>
       <p v-else-if="connectionTrouble">{{ $t('workbench.mobileReceive.error_connection') }}</p>
       <p v-else>{{ $t('workbench.mobileReceive.schedule') }}</p>
-      <CloudAiConsentCard v-if="consentNeeded" blocked inline @answered="consentNeeded = !$event" />
+      <!-- 收文件不受影响，所以不说「需要同意才能继续」 -->
+      <CloudAiConsentCard v-if="consentNeeded" class="receive-consent" inline @answered="consentNeeded = !$event" />
       <view class="receive-identity">
         <strong>{{ status.deviceName }}</strong>
         <span>{{ $t('workbench.mobileReceive.device') }}: {{ status.deviceId }}</span>
@@ -151,5 +152,6 @@ export default {
 .receive-item-title span { flex-shrink: 0; }
 .receive-item-title strong { min-width: 0; }
 .receive-error, .attention { color: #c45843; }
+.receive-consent { margin-bottom: 12px; }
 .receive-panel small { opacity: .7; }
 </style>

@@ -16,7 +16,7 @@
         {{ $t(noticeOpen ? 'onboarding.unlock.consentHideNotice' : 'onboarding.unlock.crossBorderView') }}
       </component>
     </div>
-    <span v-if="!setting && !blocked" class="cloud-consent-once">{{ $t('cloudConsent.once') }}</span>
+    <span v-if="!setting && !blocked && !inline" class="cloud-consent-once">{{ $t('cloudConsent.once') }}</span>
     <span v-if="failed" class="cloud-consent-error" role="alert">{{ $t('onboarding.unlock.consentFailed') }}</span>
   </div>
 </template>
