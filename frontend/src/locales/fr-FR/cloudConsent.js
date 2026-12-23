@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
-  "title": "Les fonctions cloud utilisent aussi l’IA. Veuillez confirmer séparément",
+  "title": "Le contenu peut être traité hors de Chine continentale. Accepter ?",
   "text": "Le tri des captures du téléphone, l’assistant de conversation et l’assistant client fonctionnent dans le cloud AI WorkDeck. Leur utilisation peut entraîner un traitement du contenu hors de Chine continentale.",
   "agree": "Accepter",
   "decline": "Pas maintenant",

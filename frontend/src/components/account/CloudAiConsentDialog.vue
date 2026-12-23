@@ -38,5 +38,5 @@ export default {
 
 <style scoped>
 .cloud-consent-overlay { position: fixed; inset: 0; z-index: 2200; display: flex; align-items: center; justify-content: center; padding: var(--awd-space-4); background: var(--awd-overlay); }
-.cloud-consent-dialog { width: min(480px, 100%); max-height: 85vh; overflow: auto; box-sizing: border-box; padding: var(--awd-space-6); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog); background: var(--awd-surface); box-shadow: var(--awd-shadow-lg); outline: none; }
+.cloud-consent-dialog { width: min(480px, 100%); max-height: 85vh; overflow: auto; box-sizing: border-box; --cloud-consent-pad: var(--awd-space-6); padding: var(--cloud-consent-pad); border: 1px solid var(--awd-border); border-radius: var(--awd-radius-dialog); background: var(--awd-surface); box-shadow: var(--awd-shadow-lg); outline: none; }
 </style>

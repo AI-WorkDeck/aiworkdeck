@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
-  "title": "Các tính năng đám mây cũng dùng AI. Vui lòng xác nhận riêng",
+  "title": "Nội dung có thể được xử lý ngoài Trung Quốc đại lục. Đồng ý?",
   "text": "Sắp xếp tư liệu từ điện thoại, trợ lý hội thoại và trợ lý khách hàng chạy trên đám mây AI WorkDeck. Khi sử dụng, nội dung liên quan có thể được xử lý ngoài Trung Quốc đại lục.",
   "agree": "Đồng ý",
   "decline": "Để sau",

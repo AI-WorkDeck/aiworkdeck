@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
-  "title": "Ciri awan juga menggunakan AI. Sila sahkan secara berasingan",
+  "title": "Kandungan mungkin diproses di luar tanah besar China. Setuju?",
   "text": "Penyusunan tangkapan telefon, pembantu perbualan dan pembantu klien berjalan di awan AI WorkDeck. Apabila digunakan, kandungan berkaitan mungkin diproses di luar tanah besar China.",
   "agree": "Setuju",
   "decline": "Bukan sekarang",

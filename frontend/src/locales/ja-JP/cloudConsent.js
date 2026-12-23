@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export default {
-  "title": "クラウド機能でも AI を使用します。個別にご確認ください",
+  "title": "内容が中国本土以外で処理されることがあります。同意しますか？",
   "text": "スマートフォンの記録整理、会話アシスタント、顧客向け Q&A アシスタントは AI WorkDeck のクラウドで動作します。使用時に、関連する内容が中国本土以外で処理されることがあります。",
   "agree": "同意する",
   "decline": "今は同意しない",
