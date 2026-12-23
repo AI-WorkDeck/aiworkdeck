@@ -2307,3 +2307,10 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - `CourtListenerController` `/api/connectors/courtlistener` GET/PUT 与 POST `/test`；写和测试必须回传读取的 `X-MCP-Scope`，令牌只写不读，复用 `PluginCredentialStore`。
 - `CourtListenerConnectorCard.vue` 挂在设置的外部工具连接；`legalReferences.js` 解析真实工具回执复用法律卡片/依据页，历史回放和模型自写 JSON 不提升为已核验。verified 只表示引文匹配，ambiguous 展示候选；检索和摘录只是 retrieved，不推断判例仍有效。前端文案独立 `courtlistener` 命名空间（20 语言）。
 - 回归：`CourtListenerConnectorTest`（随机本机 HTTP、合成判例、加密凭据、关闭零请求）；`tests/legal-references/courtlistener.test.mjs` 与 `tests/courtlistener-ui/run.mjs`（真实组件、mock API；不能称真实 CourtListener 账户联调）。
+
+## 「没有就建」的并发首建（dev-board#2651）
+
+两个请求都查不到、都插入时，后一个撞唯一约束。**在同一事务里 catch 再重读没有用**：事务已经坏了，提交时照样失败。
+用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它不重跑（只有外层能重来），
+要独立于外层就给它 `REQUIRES_NEW` 的模板（见 `TagService`）。已用：个人与项目记忆空间及索引、标签、系统设置。
+回归：`FirstCreateConcurrencyTest`（6 个线程同时起步）。
