@@ -8,7 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import zlib from 'node:zlib'
-import { checkOutput } from '../check-output.mjs'
+import { checkOutput, checkOutputParallel } from '../check-output.mjs'
 import { compareCounts, scanSource, scopeOf } from '../check-source.mjs'
 import { DEFAULT_BRAND_DIR, KIT_DIR, loadBrand } from '../lib/brand.mjs'
 import { createScanner } from '../lib/scan.mjs'
@@ -184,6 +184,18 @@ test('attribution and the Kotlin namespace pass, the application id does not', (
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.data.Catalog$Companion' }), [])
   assert.deepEqual(keys({ 'app/classes2.dex': 'com.aiworkdeck.mobile.cn' }), ['ids.ios.bundleId'])
   assert.deepEqual(keys({ 'app/AndroidManifest.xml': 'com.aiworkdeck.mobile.data' }), ['ids.android.applicationIdIntl'])
+})
+
+test('the search over several threads finds the same', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-check-'))
+  for (let i = 0; i < 9; i += 1) fs.writeFileSync(path.join(dir, `f${i}.txt`), i % 2 ? 'AI WorkDeck' : 'clean')
+  fs.writeFileSync(path.join(dir, 'x.7z'), Buffer.from('377abcaf271c0004', 'hex'))
+  const one = checkOutput([dir], { brand: ACME })
+  return checkOutputParallel([dir], { brand: ACME }, 3).then((many) => {
+    const plain = (o) => ({ ...o, found: o.found.map((h) => h.file).sort() })
+    assert.equal(many.found.length, 4)
+    assert.deepEqual(plain(many), plain(one))
+  }).finally(() => fs.rmSync(dir, { recursive: true }))
 })
 
 test('the command fails on a hit, passes on a clean folder and refuses nonsense', () => withFolder({ 'bad/a.js': 'AI WorkDeck', 'good/a.js': 'Acme Desk', 'empty/x/.keep': '' }, (dir) => {
