@@ -55,6 +55,9 @@ class AssistantContextAssemblyTest {
         assembler = new ContextAssemblerService(legal = mock(LegalTools.class), messages, mock(FileContextLoader.class),
                 new AiContextProperties(), skills, new ClientCapabilityService(), new InlineContentCache(), memory,
                 mock(ContextCompressor.class), language, mock(ChatModelFactory.class), projectFiles = mock(ProjectFileService.class));
+        var fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(fileAccess.canRead(any(), any())).thenReturn(true);
+        assembler.setFileAccess(fileAccess);
         assistant = new UserAssistant();
         assistant.setId(5L);
         assistant.setUserId(1L);

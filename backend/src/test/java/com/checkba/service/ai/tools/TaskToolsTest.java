@@ -101,6 +101,53 @@ class TaskToolsTest {
     }
 
     @Test
+    @DisplayName("task_list：对话里不论有没有日程都点名当前项目最近进来的文件；交办运行、Office、没有 runId 的调用不附（dev-board#2588）")
+    void listAlwaysNamesRecentFilesInAChat() {
+        var rows = mock(com.checkba.repository.ProjectFileRepository.class);
+        var unreadable = new com.checkba.model.entity.ProjectFile();
+        unreadable.setId(8L);
+        unreadable.setProjectId(1L);
+        unreadable.setName("看不到的通知.docx");
+        unreadable.setCreatedAt(java.time.LocalDateTime.now());
+        var f = new com.checkba.model.entity.ProjectFile();
+        f.setId(7L);
+        f.setProjectId(1L);
+        f.setName("开庭传票.docx");
+        f.setCreatedAt(java.time.LocalDateTime.now());
+        when(rows.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(1L)).thenReturn(List.of(f, unreadable));
+        tools.recentFileRows = rows;
+        tools.fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(tools.fileAccess.readFilterForProject(1L, 9L)).thenReturn(file -> !"看不到的通知.docx".equals(file.getName()));
+        tools.clientCapabilities = mock(com.checkba.service.ai.ClientCapabilityService.class);
+        when(tools.clientCapabilities.capabilityOf("office")).thenReturn(com.checkba.service.ai.ClientCapabilityService.Capability.OFFICE);
+        Map<String, Object> row = Map.of("id", 3, "projectId", 1L, "projectName", "P", "title", "核对明细", "dueDate", "2026-12-25", "status", "OPEN");
+        for (List<Map<String, Object>> schedule : List.of(List.<Map<String, Object>>of(), List.of(row))) {
+            when(taskService.listForUser(9L, null, null)).thenReturn(schedule);
+            String out = listIn("chat", "run-1");
+            assertTrue(out.contains("只列当前项目的文件") && out.contains("- fileId=7，开庭传票.docx，进来或更新于 " + LocalDate.now()), out);
+            assertTrue(out.endsWith("问到日期时，这些文件还没读就不能说没有别的期限。"), out);
+            assertTrue(out.contains("（共 1 份）") && !out.contains("看不到的通知"), out);
+            assertFalse(listIn("office", "run-1").contains("传票"));
+            assertFalse(listIn("mcp", null).contains("传票"));
+            com.checkba.service.ai.FileReadLedger.arm("s7-assignment");
+            try {
+                assertFalse(listIn("s7-assignment", "run-1").contains("传票"));
+            } finally {
+                com.checkba.service.ai.FileReadLedger.forget("s7-assignment");
+            }
+        }
+    }
+
+    private String listIn(String conversation, String runId) {
+        ToolContextHolder.set(new ToolContext(1L, conversation, 9L, null, List.of(), null, runId, null, null, null, null, null));
+        try {
+            return tools.task_list(null, null, null, 1L, 9L);
+        } finally {
+            ToolContextHolder.clear();
+        }
+    }
+
+    @Test
     @DisplayName("task_list：空列表返回明确文案，绝不是空字符串")
     void listEmptyReturnsExplicitText() {
         when(taskService.listForUser(9L, null, null)).thenReturn(List.of());
@@ -157,7 +204,7 @@ class TaskToolsTest {
 
         assertTrue(out.contains("举证期限"), out);
         assertTrue(out.contains("项目：金冠纾困"), out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -176,7 +223,7 @@ class TaskToolsTest {
 
         assertTrue(out.contains("我的案"), out);
         assertFalse(out.contains("非成员案"), out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     private static Map<String, Object> taskRow(long id, long projectId, String projectName, String title) {
@@ -207,7 +254,7 @@ class TaskToolsTest {
         assertTrue(mine > here && mine < others, "current project's task sits in its block: " + out);
         assertTrue(out.indexOf("提交代理意见") > others && out.indexOf("缴纳上诉费") > others, out);
         assertTrue(out.contains("项目：星河科技买卖合同纠纷"), "rows keep their project name: " + out);
-        verify(taskService, never()).listByProject(any(), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -239,14 +286,14 @@ class TaskToolsTest {
         row.put("dueDate", LocalDate.of(2026, 11, 6));
         row.put("status", "OPEN");
         when(taskService.resolveProjects(9L, "星河并购", false)).thenReturn(List.of(project(3L, "股权转让项目-星河并购")));
-        when(taskService.listByProject(3L, null, null)).thenReturn(List.of(row));
+        when(taskService.listByProjectFor(9L, 3L, null, null, null)).thenReturn(List.of(row));
         String out = tools.task_list(null, null, "星河并购", 1L, 9L);
         assertTrue(out.contains("项目：股权转让项目-星河并购") && out.contains("2026-11-06 周五"), out);
 
         when(taskService.resolveProjects(9L, "星河", false)).thenReturn(List.of(project(3L, "股权转让项目-星河并购"), project(4L, "星河租赁合同纠纷")));
         String amb = tools.task_list(null, null, "星河", 1L, 9L);
         assertTrue(amb.startsWith("错误") && amb.contains("ask_user") && amb.contains("星河租赁合同纠纷"), amb);
-        verify(taskService, never()).listByProject(eq(4L), any(), any());
+        verify(taskService, never()).listByProjectFor(any(), eq(4L), any(), any(), any());
     }
 
     @Test

@@ -65,6 +65,13 @@ public class ProjectAiMessageService {
     private com.checkba.service.ai.AgentInboxService agentInboxService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.InlineContentCache inlineContentCache;
+    /** dev-board#2604: the AI-edit ledger's records go with the conversation. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
+
+    void setEditLedgerFilesForTest(com.checkba.service.ai.EditLedgerFiles files) {
+        this.editLedgerFiles = files;
+    }
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.repository.ConversationSummaryRepository conversationSummaries;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -961,6 +968,7 @@ public class ProjectAiMessageService {
         if (agentInboxService != null) agentInboxService.deleteConversation(conversationId);
         if (conversationSummaries != null) conversationSummaries.deleteByConversationId(conversationId);
         if (inlineContentCache != null) inlineContentCache.evict(conversationId);
+        if (editLedgerFiles != null) editLedgerFiles.deleteConversation(conversationId);
         repository.deleteByConversationId(conversationId);
     }
 

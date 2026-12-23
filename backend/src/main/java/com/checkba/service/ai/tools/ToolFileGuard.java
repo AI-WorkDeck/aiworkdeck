@@ -45,35 +45,34 @@ public final class ToolFileGuard {
 
     /**
      * 读取类工具的跨项目放行（dev-board#1479）：文件属于当前项目 → 放行；
-     * 属于其他项目时，仅当当前用户对该项目有读权限（projectMemberService.hasReadPermission）
-     * 才放行。写/改/移/删工具仍然只用 {@link #rejectIfOutsideProject}，不许跨项目。
+     * 属于其他项目时，按 {@link com.checkba.service.ProjectFileAccessService#canRead} 判断——与资源管理器、
+     * 下载、正文搜索同一套规则。拒绝与「没有这个文件」逐字相同。
+     * 写/改/移/删工具仍然只用 {@link #rejectIfOutsideProject}，不许跨项目。
      *
      * @return 校验不通过时返回给模型的错误串；通过则返回 null。
      */
     public static String rejectIfCannotRead(
             ProjectFile file,
-            com.checkba.service.ProjectMemberService projectMemberService) {
+            com.checkba.service.ProjectFileAccessService fileAccess) {
         if (file == null) return null;
         // 回收站里的文件对 Agent 不可见（与 UI 一致）：按 id 也读不到
-        if (Boolean.TRUE.equals(file.getIsDeleted())) {
-            return "Error: File not found in database: " + file.getId();
-        }
+        if (Boolean.TRUE.equals(file.getIsDeleted())) return notFound(file.getId());
         Long currentProjectId = ProjectContextHolder.getProjectIdAsLong();
-        if (currentProjectId == null) {
-            return "Error: no project context for this request; refusing to access file " + file.getId() + ".";
-        }
+        if (currentProjectId == null) return notFound(file.getId());
         if (currentProjectId.equals(file.getProjectId())) {
             return null;
         }
-        Long userId = ProjectContextHolder.getUserId();
-        if (userId != null
-                && projectMemberService != null
-                && file.getProjectId() != null
+        if (fileAccess != null
                 && ProjectContextHolder.mayReadProject(file.getProjectId())
-                && projectMemberService.hasReadPermission(file.getProjectId(), userId)) {
+                && fileAccess.canRead(file, ProjectContextHolder.getUserId())) {
             return null;
         }
-        return "Error: file " + file.getId() + " does not belong to the current project.";
+        return notFound(file.getId());
+    }
+
+    /** 「没有这个文件」：查不到、已删除、无权读都回这一句。 */
+    public static String notFound(Long fileId) {
+        return "Error: File not found in database: " + fileId;
     }
 
     /**

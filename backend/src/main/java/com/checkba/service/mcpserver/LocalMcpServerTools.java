@@ -98,6 +98,7 @@ public class LocalMcpServerTools {
 
     private final ProjectService projectService;
     private final ProjectMemberService projectMemberService;
+    private final com.checkba.service.ProjectFileAccessService fileAccess;
     private final ProjectFileRepository projectFileRepository;
     private final ProjectFileTextExtractor textExtractor;
     private final ContentSearchService contentSearchService;
@@ -157,7 +158,7 @@ public class LocalMcpServerTools {
         Map<String, Object> a = args == null ? Map.of() : args;
         return switch (name == null ? "" : name) {
             case "list_projects" -> listProjects(userId);
-            case "list_project_files" -> listProjectFiles(readableProject(a, userId));
+            case "list_project_files" -> listProjectFiles(readableProject(a, userId), userId);
             case "read_file" -> readFile(a, userId);
             case "propose_revision" -> proposeRevision(a, userId, clientName);
             case "search_project" -> search(readableProject(a, userId), a, userId);
@@ -177,13 +178,14 @@ public class LocalMcpServerTools {
         return out;
     }
 
-    private Map<String, Object> listProjectFiles(Long projectId) {
+    private Map<String, Object> listProjectFiles(Long projectId, Long userId) {
         List<Map<String, Object>> files = new ArrayList<>();
         int total = 0;
         // dev-board#2084: 外部 AI 客户端拿到的清单不含 AI 助手文件。
         Set<Long> aiAssistant = com.checkba.service.AiAssistantFiles.subtreeIds(projectId, projectFileRepository);
+        var readable = fileAccess.readFilterForProject(projectId, userId);
         for (ProjectFile f : projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId)) {
-            if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId())) continue;
+            if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId()) || !readable.test(f)) continue;
             total++;
             if (files.size() >= MAX_FILES) continue;
             files.add(fileRow(f));
@@ -201,7 +203,7 @@ public class LocalMcpServerTools {
         ProjectFile pf = projectFileRepository.findById(fileId)
                 .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))
                 .orElseThrow(() -> new ToolError(LangText.of("文件不存在：", "File not found: ") + fileId));
-        if (pf.getProjectId() == null || !projectMemberService.hasReadPermission(pf.getProjectId(), userId)) {
+        if (!fileAccess.canRead(pf, userId)) {
             // 与「不存在」同一句：不向调用方透露别的项目里有哪些 id
             throw new ToolError(LangText.of("文件不存在：", "File not found: ") + fileId);
         }
