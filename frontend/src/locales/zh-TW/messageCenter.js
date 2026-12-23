@@ -102,7 +102,7 @@ export default {
   "inviteValidity": "邀請碼 24 小時內有效，只能使用一次；產生新碼後舊碼失效。",
   "inviteGenerate": "確認產生",
   "inviteHintMember": "持碼人可加入會話並檢視此前的訊息。請僅交給預期成員。有效期至 {time}。",
-  "inviteJoinHow": "對方需用自己的 AI WorkDeck 帳號登入應用程式，在「{center} → {chats} → {join}」或「{plugin}」中輸入此碼；客戶入口網站不能使用此碼。",
+  "inviteJoinHow": "對方需用自己的 [[brand]] 帳號登入應用程式，在「{center} → {chats} → {join}」或「{plugin}」中輸入此碼；客戶入口網站不能使用此碼。",
   "inviteCopy": "複製邀請碼",
   "inviteCopied": "已複製",
   "inviteDone": "完成",

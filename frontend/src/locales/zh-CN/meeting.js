@@ -28,7 +28,7 @@ export default {
   tierDescByok: '用你自己的阿里云听悟账号转写，音频经你自己的 OSS 中转。',
   tierDescNoPlatform: '本机形态使用自备 Key，在“设置 - 平台服务”里填听悟凭证。',
   tierDescNotConnected: '连接官网账户后即可直接转写，不用自己开通听悟。',
-  tierDescPlatform: '由 AI WorkDeck 代为转写，按时长折算 Credits 从账户余额扣；未识别到人声也可能按处理时长计费。音频经我们的对象存储中转，转写完成即删除，另有 24 小时兜底清理。',
+  tierDescPlatform: '由 [[brand]] 代为转写，按时长折算 Credits 从账户余额扣；未识别到人声也可能按处理时长计费。音频经我们的对象存储中转，转写完成即删除，另有 24 小时兜底清理。',
   localSwitchLabel: '录音不出本机',
   autoInterviewLabel: '录音自动转写并生成笔录',
   autoInterviewDesc: '开启后，本项目新增的录音（手机传回的现场录音、在这里结束的录音）会自动转写并生成访谈笔录；未完成时在消息中心提醒。',
@@ -134,7 +134,7 @@ export default {
   autoTranscribeSkippedDeclined: '未确认转写费用，录音已保存但未提交转写；需要时可点“开始转写”。',
   // ---- 付费转写的提交前确认（dev-board#968）：每次提交都问，不做「不再提示」 ----
   paidConfirmTitle: '提交云端转写',
-  paidConfirmBody: '本次由 AI WorkDeck 代为转写，按音频时长折算 Credits 从账户余额扣除，提交时即预扣；未识别到人声也可能按处理时长计费。',
+  paidConfirmBody: '本次由 [[brand]] 代为转写，按音频时长折算 Credits 从账户余额扣除，提交时即预扣；未识别到人声也可能按处理时长计费。',
   paidConfirmDuration: '音频时长：{duration}',
   paidConfirmEstimate: '预计费用：约 {credits} Credits（按分钟向上取整估算，以实际结算为准）',
   paidConfirmPerMinute: '单价：每分钟约 {credits} Credits（以实际结算为准）',

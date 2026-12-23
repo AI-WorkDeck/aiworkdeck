@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Pas encore disponible",
   "tierDisabledNote": "Ce service n'est pas encore ouvert ; ce n'est pas une erreur. Il sera utilisable ici une fois ouvert.",
   "holdNotice": "{credits} Credits sont réservés par une transcription en cours ; le montant final est réglé à la fin de celle-ci.",
-  "tierPlatformNote": "Fourni par AI WorkDeck et facturé en Credits depuis le solde de votre compte selon l'utilisation, vous n'avez donc jamais à ouvrir de compte chez un fournisseur.",
+  "tierPlatformNote": "Fourni par [[brand]] et facturé en Credits depuis le solde de votre compte selon l'utilisation, vous n'avez donc jamais à ouvrir de compte chez un fournisseur.",
   "tierLocalNote": "S'exécute sur cet appareil. Rien ne quitte la machine et aucun Credit n'est utilisé.",
   "notConnectedTitle": "Aucun compte connecté pour le moment",
   "notConnectedBody": "Les services fournis par la plateforme sont réglés sur votre compte du site. Collez une clé de compte commençant par awdk_ sur la page des comptes pour connecter.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Montant invalide. Indiquez 0 pour désactiver le seuil.",
   "lowBalanceNotice": "Le solde du compte est de {credits} Credits, en dessous du seuil de {threshold} Credits que vous avez défini.",
   "aiRowName": "Discussion et rédaction IA",
-  "aiRowDesc": "L'IA n'utilise pas ce canal : les requêtes au modèle partent directement de cet appareil vers le fournisseur choisi et ne transitent jamais par les serveurs d'AI WorkDeck. Le fournisseur, le modèle et le solde du compte se configurent dans les Paramètres IA.",
+  "aiRowDesc": "L'IA n'utilise pas ce canal : les requêtes au modèle partent directement de cet appareil vers le fournisseur choisi et ne transitent jamais par les serveurs d'[[brand]]. Le fournisseur, le modèle et le solde du compte se configurent dans les Paramètres IA.",
   "goAiSettings": "Ouvrir les paramètres IA",
   "localAsrPending": "Le modèle de transcription local n'a pas encore été téléchargé, l'option « Sur cet appareil » n'est donc pas encore proposée. Activez « Conserver les enregistrements sur cet appareil » dans le panneau de réunion pour le télécharger directement (environ 1,5 Go), ou téléchargez-le dans Composants."
 }

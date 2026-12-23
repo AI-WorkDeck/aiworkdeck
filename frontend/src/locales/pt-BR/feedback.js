@@ -22,7 +22,7 @@ export default {
   "audioHint": "Se nenhum serviço de transcrição estiver configurado, esta gravação será mantida para os mantenedores ouvirem.",
   "contextToggleExpand": "Ver informações de contexto enviadas com este comentário ({summary})",
   "contextToggleCollapse": "Ocultar informações de contexto enviadas com este comentário ({summary})",
-  "submitHint": "Após o envio, a mensagem vai para os mantenedores do AI WorkDeck; uma cópia local também fica em Configurações → Comentários dos usuários.",
+  "submitHint": "Após o envio, a mensagem vai para os mantenedores do [[brand]]; uma cópia local também fica em Configurações → Comentários dos usuários.",
   "viewProgress": "Ver andamento",
   "retry": "Tentar novamente",
   "loading": "Carregando…",

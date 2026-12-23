@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 统一「设置」页（components/admin/AdminPane.vue）文案。语言分区（appLanguage）自带双语三元表达式，不在此列。
 export default {
-  legalOwner: "北京公富信息技术有限公司",
+  legalOwner: "[[company]]",
   externalDownloadWindows: "下载 Windows 安装包（x64）",
   externalDownloadWindowsArm: "下载 Windows ARM 安装包（抢先体验）",
 
-  externalRepair: "如果已经安装，请检查程序是否能正常打开、安装路径及执行权限，然后重新检测。腾讯会议还需检查 Node.js 是否可用；更改路径后可保存工作并重启 AI WorkDeck。",
+  externalRepair: "如果已经安装，请检查程序是否能正常打开、安装路径及执行权限，然后重新检测。腾讯会议还需检查 Node.js 是否可用；更改路径后可保存工作并重启 [[brand]]。",
   externalDockerStart: "打开已安装的 Docker Desktop，等待启动完成后点“重新检测”；仍不可用时检查 Docker 的启动提示与当前账户权限。无需重复下载安装。",
   externalTmeetReady: "无需重复安装。在腾讯会议插件中点击“检查连接”，按提示完成腾讯会议账户授权。",
   externalReady: "无需重复安装，可以直接使用上述功能。",
-  externalNodeRequired: "安装 Node.js LTS 后重新检测；若已经安装，请在腾讯会议插件中检查 CLI 路径，然后保存工作并重启 AI WorkDeck。",
+  externalNodeRequired: "安装 Node.js LTS 后重新检测；若已经安装，请在腾讯会议插件中检查 CLI 路径，然后保存工作并重启 [[brand]]。",
   externalRuntimeMissing: "CLI 已找到，缺少可用的 Node.js",
   externalCopyFailed: "复制失败，请选中上面的命令手动复制",
   externalCommandCopied: "安装命令已复制",
@@ -88,14 +88,14 @@ export default {
   saveConfigButton: '保存配置',
 
   // 平台服务
-  platformSubtitle: '每项外部服务由谁出凭证、由谁付钱。由 AI WorkDeck 统一采购，按用量折算 Credits 从账户余额扣；支持本地引擎的服务可以改成在本机运行',
+  platformSubtitle: '每项外部服务由谁出凭证、由谁付钱。由 [[brand]] 统一采购，按用量折算 Credits 从账户余额扣；支持本地引擎的服务可以改成在本机运行',
 
   // AI 服务配置
   aiSectionTitle: 'AI 服务配置',
-  aiSectionSubtitle: '模型选择与网络区域；AI 请求统一走 AI WorkDeck 官方通道，按用量从账户 Credits 扣。保存后立即生效，不必重启',
+  aiSectionSubtitle: '模型选择与网络区域；AI 请求统一走 [[brand]] 官方通道，按用量从账户 Credits 扣。保存后立即生效，不必重启',
   // 2026-08-21 起只有官方版：老用户库里还存着 OLLAMA / OPENROUTER 时才出现这三条
   legacyProviderTitle: '当前仍在使用旧的供应商设置',
-  legacyProviderBody: '这台机器以前切到过本地模型或自备 Key。现在 AI 统一走 AI WorkDeck 官方通道，由账户 Credits 结算；切换前请先勾选下方的跨境传输同意。',
+  legacyProviderBody: '这台机器以前切到过本地模型或自备 Key。现在 AI 统一走 [[brand]] 官方通道，由账户 Credits 结算；切换前请先勾选下方的跨境传输同意。',
   switchToOfficialChannel: '切换到官方通道',
   switchNeedsConsent: '请先勾选下方的跨境传输同意，再切换到官方通道',
   consentTitle: '向境外提供个人信息的单独同意',
@@ -122,9 +122,9 @@ export default {
   modelSaved: '{model}（已保存）',
   catalogLoadFailedWithMsg: '模型清单暂时读取不到：{msg}',
   catalogLoadFailedRetry: '模型清单暂时读取不到，稍后重新进入本页再试',
-  catalogNeedsSignIn: '登录 AI WorkDeck 账户后即可看到可用模型。',
+  catalogNeedsSignIn: '登录 [[brand]] 账户后即可看到可用模型。',
   "signInCardText": "登录后即可使用 AI、在多台设备间同步项目，并加入律所团队。",
-  "signInCardTitle": "登录 AI WorkDeck",
+  "signInCardTitle": "登录 [[brand]]",
   networkRegionTitle: '网络区域',
   networkRegionNote: '只在境外网络可用的模型，在境内网络会被服务商按地域拒绝，所以模型清单按区域过滤。自动判定看的是本机的系统国家/地区与时区，判错时在这里手动指定。',
   regionModeLabel: '判定方式',
@@ -139,8 +139,8 @@ export default {
 
   // 当前站点
   siteSectionTitle: '当前站点',
-  siteNameCn: 'AI WorkDeck 国内站',
-  siteNameIntl: 'AI WorkDeck International',
+  siteNameCn: '[[brand]] 国内站',
+  siteNameIntl: '[[brand]] International',
   siteSectionSubtitle: '账户 Key、余额与已购权益都属于所选站点。两站账户体系相互独立，余额与已购不互通',
   siteLabel: '站点',
   sitePinnedNote: '由部署配置指定，本机不提供切换。',
@@ -150,14 +150,14 @@ export default {
   siteSwitchConfirmContent: '两个站点的账户体系彼此独立。切换后本机会清除：\n· 账户连接（之后要用 {name} 的账户 Key 重新连接）\n· 已购权益缓存\n· 平台 AI 密钥\n· 用账户 Key 解锁的授权\n\n用试用码解锁的授权不受影响，本机的项目与文件也一个都不会动。',
   siteSwitchConfirm: '切换站点',
   siteSwitchedLine: '已切换到{name}。',
-  siteAiFallbackLine: 'AI 供应商已从“AI WorkDeck 云端”回落到本机可用的通道，可在“AI 功能设置”里重新选择。',
+  siteAiFallbackLine: 'AI 供应商已从“[[brand]] 云端”回落到本机可用的通道，可在“AI 功能设置”里重新选择。',
   siteNextLaunchLine: '插件市场与统计上报将在下次启动后指向新站点。',
   siteSwitchedTitle: '站点已切换',
   siteSwitchFailedTitle: '切换未完成',
   siteSwitchFailedContent: '切换站点失败，站点维持不变。',
 
   // 账户与余额
-  accountSectionSubtitle: '连接 AI WorkDeck 账户后，可以使用平台 AI 通道、查看余额与用量，并同步已购插件与功能解锁',
+  accountSectionSubtitle: '连接 [[brand]] 账户后，可以使用平台 AI 通道、查看余额与用量，并同步已购插件与功能解锁',
   accountIntro: '桌面端不需要注册登录。在官网账户页生成一枚账户 Key（awdk_ 开头），粘贴到下面即可完成连接；Key 保存在本机，随时可以断开。',
   getKeyButton: '前往官网获取 Key',
   accountKeyLabel: '账户 Key',
@@ -165,8 +165,8 @@ export default {
   accountConnecting: '连接中...',
   connectAccountButton: '连接账户',
   accountTitle: '账户',
-  accountConnectedSubtitle: '当前本机已连接的 AI WorkDeck 账户',
-  platformUnreachable: '暂时无法连接 AI WorkDeck 服务器，余额与额度稍后再试。本机连接未受影响。',
+  accountConnectedSubtitle: '当前本机已连接的 [[brand]] 账户',
+  platformUnreachable: '暂时无法连接 [[brand]] 服务器，余额与额度稍后再试。本机连接未受影响。',
   walletBalanceLabel: '钱包余额',
   // 会员钱包卡（dev-board#183）
   walletCardTitle: '钱包与会员',
@@ -315,7 +315,7 @@ export default {
   majorNote: '涉及核心组件变更，需下载完整安装包覆盖安装；本机数据不受影响',
   goDownloadButton: '前往下载',
   restartAppTitle: '重启应用',
-  restartAppContent: '将重启 AI WorkDeck 以完成更新到 {version}。未保存的编辑会先自动保存。是否继续？',
+  restartAppContent: '将重启 [[brand]] 以完成更新到 {version}。未保存的编辑会先自动保存。是否继续？',
   newVersionFallback: '新版本',
   updateCheckToastFailed: '检查更新失败',
 
@@ -439,13 +439,13 @@ export default {
   capabilityAiPromptNoteClause: '{note}。',
   capabilityAiPromptDefaultNote: '把这个仓库装成一项能力并接到对应的能力槽',
   // 关于（AGPL §0 Appropriate Legal Notices）。品牌名与版本号在代码里拼，不进 i18n。
-  legalCopyright: '版权所有 2026 北京公富信息技术有限公司及 AI WorkDeck 贡献者',
+  legalCopyright: '版权所有 2026 [[company]]及 [[brand]] 贡献者',
   legalLicense: '本软件依 GNU Affero General Public License v3.0 或更高版本发布，不提供任何担保。',
   legalSourceLabel: '源代码：',
   legalLicenseLabel: '许可证全文：',
   legalTrademarkLabel: '商标说明：',
   legalContributors: "贡献者名录",
-  legalTrademark: '“AI WorkDeck”为北京公富信息技术有限公司的商标，再分发修改版时不得使用该名称作为产品名（详见商标说明）。',
+  legalTrademark: '“[[brand]]”为[[company]]的商标，再分发修改版时不得使用该名称作为产品名（详见商标说明）。',
 
   // macOS 系统权限引导与拖拽授权（dev-board#1433）
   navPermissions: '系统权限',
@@ -454,7 +454,7 @@ export default {
   permissionsSectionSubtitleIntl: '配置系统权限以支持从其他应用直接拖入文件、跨窗口全屏截图 OCR 及会议录音转写',
   permissionsOnboardingBadge: '系统权限配置',
   permissionsOnboardingTitle: '开启 macOS 关键权限，一次配置到位',
-  permissionsOnboardingSubtitle: '点击“去开启”会自动打开系统设置并弹出悬浮引导窗，按住浮窗中的 AI WorkDeck 图标直接拖进右侧列表即可完成授权。',
+  permissionsOnboardingSubtitle: '点击“去开启”会自动打开系统设置并弹出悬浮引导窗，按住浮窗中的 [[brand]] 图标直接拖进右侧列表即可完成授权。',
   permissionsWeChatDropBanner: '检测到你刚从微信（或沙盒容器）拖入文件受阻：macOS 默认拦截第三方应用读取微信沙盒目录，请先开启“完全磁盘访问权限”。',
   permissionsDragCardHint: '也可直接按住下方图标拖入已打开的“系统设置”列表中',
   permissionsDragActionPill: '按住拖入系统设置 →',
@@ -528,7 +528,7 @@ export default {
   "bqtRenewHint": "包晴天会员有效并开通 AI 工作台后才能使用积分。请前往包晴天律师端 App“个人中心”开通会员，即可使用你的 {points} 积分；在此之前，用量从账户余额扣。",
   "bqtWalletHint": "目前所有用量都从账户余额扣，余额不够可直接充值。",
   "bqtRenewRechargeNote": "你还有 {points} 包晴天积分，但需包晴天会员有效才能使用：前往包晴天律师端 App“个人中心”开通会员，即可用积分抵扣；也可以直接在这里充值。",
-  "bqtRechargeNote": "你的余额由包晴天积分折算，会员权益随包晴天会员生效。请在包晴天 App 充值积分或续费会员，AI WorkDeck 内不提供充值。",
+  "bqtRechargeNote": "你的余额由包晴天积分折算，会员权益随包晴天会员生效。请在包晴天 App 充值积分或续费会员，[[brand]] 内不提供充值。",
   "subscriptionRenewBtn": "立即续期（30 天）",
   "subscriptionInactiveNoteCn": "当前未开通个人 Pro 订阅。前 3 个月体验价 ¥9.9/30 天，含每月 745 Credits 额度、3GB 云端文件备份及无限剪贴板与暂存区。",
   "subscriptionSubscribeBtnCn": "¥9.9/月 开通个人 Pro",

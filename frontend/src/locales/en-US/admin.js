@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Unified Settings page (components/admin/AdminPane.vue) copy. The language section keeps its own bilingual ternaries.
 export default {
-  legalOwner: "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED",
+  legalOwner: "[[company]]",
   externalDownloadWindows: "Windows installer (x64)",
   externalDownloadWindowsArm: "Windows ARM installer (Early Access)",
 
-  externalRepair: "If already installed, check whether the program starts, its path and execution permissions, then check again. Tencent Meeting also requires usable Node.js. After changing paths, save your work and restart AI WorkDeck.",
+  externalRepair: "If already installed, check whether the program starts, its path and execution permissions, then check again. Tencent Meeting also requires usable Node.js. After changing paths, save your work and restart [[brand]].",
   externalDockerStart: "Open the installed Docker Desktop, wait for startup and check again. If it remains unavailable, check Docker startup messages and account permissions. No reinstall is needed.",
   externalTmeetReady: "No reinstall needed. Choose Check connection in the Tencent Meeting plugin and complete account authorization.",
   externalReady: "No reinstall needed. The features above are ready to use.",
-  externalNodeRequired: "Install Node.js LTS and check again. If it is installed, check the CLI path in the Tencent Meeting plugin, save your work and restart AI WorkDeck.",
+  externalNodeRequired: "Install Node.js LTS and check again. If it is installed, check the CLI path in the Tencent Meeting plugin, save your work and restart [[brand]].",
   externalRuntimeMissing: "CLI found; usable Node.js is missing",
   externalCopyFailed: "Copy failed. Select and copy the command above manually.",
   externalCommandCopied: "Install command copied",
@@ -88,14 +88,14 @@ export default {
   saveConfigButton: 'Save Settings',
 
   // Platform services
-  platformSubtitle: 'Who supplies the credentials and who pays, for each external service. AI WorkDeck sources them and bills Credits from your account balance by usage; services with a local engine can run on this device instead',
+  platformSubtitle: 'Who supplies the credentials and who pays, for each external service. [[brand]] sources them and bills Credits from your account balance by usage; services with a local engine can run on this device instead',
 
   // AI service settings
   aiSectionTitle: 'AI Service Settings',
-  aiSectionSubtitle: 'Model selection and network region. AI requests go through the official AI WorkDeck channel and are billed as Credits by usage. Changes take effect immediately after saving, no restart needed',
+  aiSectionSubtitle: 'Model selection and network region. AI requests go through the official [[brand]] channel and are billed as Credits by usage. Changes take effect immediately after saving, no restart needed',
   // Official edition only since 2026-08-21: these three show only when the stored provider is still OLLAMA / OPENROUTER
   legacyProviderTitle: 'Still using a legacy provider setting',
-  legacyProviderBody: 'This device was previously switched to a local model or your own key. AI now goes through the official AI WorkDeck channel, billed from your account Credits; check the cross-border consent below before switching.',
+  legacyProviderBody: 'This device was previously switched to a local model or your own key. AI now goes through the official [[brand]] channel, billed from your account Credits; check the cross-border consent below before switching.',
   switchToOfficialChannel: 'Switch to the official channel',
   switchNeedsConsent: 'Check the cross-border transfer consent below first, then switch to the official channel',
   consentTitle: 'Separate consent to providing personal information overseas',
@@ -122,9 +122,9 @@ export default {
   modelSaved: '{model} (saved)',
   catalogLoadFailedWithMsg: 'Model list temporarily unavailable: {msg}',
   catalogLoadFailedRetry: 'Model list temporarily unavailable; reopen this page later to retry',
-  catalogNeedsSignIn: 'Sign in to your AI WorkDeck account to see the available models.',
+  catalogNeedsSignIn: 'Sign in to your [[brand]] account to see the available models.',
   "signInCardText": "Sign in to use AI, sync projects across your devices and join your firm's team.",
-  "signInCardTitle": "Sign In to AI WorkDeck",
+  "signInCardTitle": "Sign In to [[brand]]",
   networkRegionTitle: 'Network Region',
   networkRegionNote: 'Models available only on international networks are rejected by providers when accessed from Mainland China, so the model list is filtered by region. Automatic detection uses the system country/region and time zone; specify manually here if it gets it wrong.',
   regionModeLabel: 'Detection Mode',
@@ -139,8 +139,8 @@ export default {
 
   // Current site
   siteSectionTitle: 'Current Site',
-  siteNameCn: 'AI WorkDeck Mainland China',
-  siteNameIntl: 'AI WorkDeck International',
+  siteNameCn: '[[brand]] Mainland China',
+  siteNameIntl: '[[brand]] International',
   siteSectionSubtitle: 'Your account Key, balance, and purchased entitlements belong to the selected site. The two sites have independent account systems; balances and purchases do not transfer',
   siteLabel: 'Site',
   sitePinnedNote: 'Set by deployment configuration; switching is not available on this machine.',
@@ -150,14 +150,14 @@ export default {
   siteSwitchConfirmContent: 'The two sites have independent account systems. After switching, this machine will clear:\n· Account connection (you will need to reconnect with a {name} account Key)\n· Purchased-entitlement cache\n· Platform AI credits key\n· Licenses unlocked with an account Key\n\nLicenses unlocked with a trial code are unaffected, and none of your local projects or files will be touched.',
   siteSwitchConfirm: 'Switch Site',
   siteSwitchedLine: 'Switched to {name}.',
-  siteAiFallbackLine: 'The AI provider has fallen back from AI WorkDeck Cloud to a channel available on this machine; you can choose again in AI Settings.',
+  siteAiFallbackLine: 'The AI provider has fallen back from [[brand]] Cloud to a channel available on this machine; you can choose again in AI Settings.',
   siteNextLaunchLine: 'The Marketplace and statistics reporting will point to the new site after the next launch.',
   siteSwitchedTitle: 'Site Switched',
   siteSwitchFailedTitle: 'Switch Incomplete',
   siteSwitchFailedContent: 'Failed to switch sites; the site remains unchanged.',
 
   // Account & usage
-  accountSectionSubtitle: 'After connecting your AI WorkDeck account, you can use the platform AI channel, view your balance and usage, and sync purchased plugins and feature unlocks',
+  accountSectionSubtitle: 'After connecting your [[brand]] account, you can use the platform AI channel, view your balance and usage, and sync purchased plugins and feature unlocks',
   accountIntro: 'The desktop app needs no sign-up or login. Generate an account Key (starting with awdk_) on the website account page and paste it below to connect; the Key stays on this machine, and you can disconnect at any time.',
   getKeyButton: 'Get a Key on the Website',
   accountKeyLabel: 'Account Key',
@@ -165,8 +165,8 @@ export default {
   accountConnecting: 'Connecting...',
   connectAccountButton: 'Connect Account',
   accountTitle: 'Account',
-  accountConnectedSubtitle: 'The AI WorkDeck account currently connected on this machine',
-  platformUnreachable: 'Cannot reach the AI WorkDeck server right now; try again later for balance and credits. Your local connection is unaffected.',
+  accountConnectedSubtitle: 'The [[brand]] account currently connected on this machine',
+  platformUnreachable: 'Cannot reach the [[brand]] server right now; try again later for balance and credits. Your local connection is unaffected.',
   walletBalanceLabel: 'Wallet Balance',
   // Membership wallet card (dev-board#183)
   walletCardTitle: 'Wallet & Membership',
@@ -315,7 +315,7 @@ export default {
   majorNote: 'Core components changed; download the full installer and install over the current one. Local data is unaffected',
   goDownloadButton: 'Go to Download',
   restartAppTitle: 'Restart App',
-  restartAppContent: 'AI WorkDeck will restart to finish updating to {version}. Unsaved edits are autosaved first. Continue?',
+  restartAppContent: '[[brand]] will restart to finish updating to {version}. Unsaved edits are autosaved first. Continue?',
   newVersionFallback: 'the new version',
   updateCheckToastFailed: 'Update check failed',
 
@@ -440,13 +440,13 @@ export default {
   capabilityAiPromptNoteClause: '{note}. ',
   capabilityAiPromptDefaultNote: 'Install this repository as a capability and wire it into the matching capability slot',
   // About (AGPL §0 Appropriate Legal Notices).
-  legalCopyright: 'Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors',
+  legalCopyright: 'Copyright 2026 [[company]] and [[brand]] contributors',
   legalLicense: 'This program is released under the GNU Affero General Public License v3.0 or later, with ABSOLUTELY NO WARRANTY.',
   legalSourceLabel: 'Source code: ',
   legalLicenseLabel: 'Full license: ',
   legalTrademarkLabel: 'Trademark notice: ',
   legalContributors: "Contributor directory",
-  legalTrademark: '"AI WorkDeck" is a trademark of BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED. Do not use that name as the product name when redistributing a modified version; see the trademark notice.',
+  legalTrademark: '"[[brand]]" is a trademark of [[company]]. Do not use that name as the product name when redistributing a modified version; see the trademark notice.',
 
   // macOS System Permissions onboarding & drag-to-settings helper (dev-board#1433)
   navPermissions: 'System Permissions',
@@ -455,8 +455,8 @@ export default {
   permissionsSectionSubtitleIntl: 'Grant system permissions to drag files directly from other apps, capture cross-window OCR screenshots, and record meetings',
   permissionsOnboardingBadge: 'System Permissions Setup',
   permissionsOnboardingTitle: 'Set up macOS permissions in one place',
-  permissionsOnboardingSubtitle: 'Click "Grant" to open System Settings with a floating helper window—simply drag the AI WorkDeck icon into the System Settings list to enable.',
-  permissionsWeChatDropBanner: 'WeChat file drop was blocked by macOS sandbox protection. Grant "Full Disk Access" below to drag files directly from WeChat into AI WorkDeck.',
+  permissionsOnboardingSubtitle: 'Click "Grant" to open System Settings with a floating helper window—simply drag the [[brand]] icon into the System Settings list to enable.',
+  permissionsWeChatDropBanner: 'WeChat file drop was blocked by macOS sandbox protection. Grant "Full Disk Access" below to drag files directly from WeChat into [[brand]].',
   permissionsDragCardHint: 'Or drag the app icon below directly into an open System Settings list',
   permissionsDragActionPill: 'Drag to System Settings →',
   permissionsStatusGranted: 'Granted',
@@ -529,7 +529,7 @@ export default {
   "bqtRenewHint": "Baoqingtian points can only be used while your Baoqingtian membership is active with the AI Workbench enabled. Open the Baoqingtian lawyer app → Profile to activate your membership and use your {points} points; until then, usage is charged to your account balance.",
   "bqtWalletHint": "All usage is currently charged to your account balance. If it runs low, just top up.",
   "bqtRenewRechargeNote": "You still have {points} Baoqingtian points, but they need an active Baoqingtian membership. Activate it in the Baoqingtian lawyer app → Profile to pay with points, or top up here.",
-  "bqtRechargeNote": "Your balance is converted from Baoqingtian points, and your benefits follow your Baoqingtian membership. Recharge points or renew in the Baoqingtian app; AI WorkDeck does not take payments for this account.",
+  "bqtRechargeNote": "Your balance is converted from Baoqingtian points, and your benefits follow your Baoqingtian membership. Recharge points or renew in the Baoqingtian app; [[brand]] does not take payments for this account.",
   "subscriptionRenewBtn": "Extend 30 Days",
   "subscriptionInactiveNoteCn": "No active Personal Pro plan yet. First 3 months intro offer at ¥9.9/30 days: 745 Credits/month, 3GB cloud backup, and unlimited clipboard & staging.",
   "subscriptionSubscribeBtnCn": "Get Personal Pro ¥9.9/mo",

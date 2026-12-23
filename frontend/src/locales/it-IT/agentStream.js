@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "Errore di generazione, interrotto",
   "stopAlreadyFinished": "Questa esecuzione era già terminata; non c'era nulla da fermare",
   "alreadyStreamingToast": "L'IA è ancora in esecuzione. Attendi il completamento o fai clic su Ferma.",
-  "regionBlockedNotice": "> **Questo modello non è disponibile nella tua attuale regione di rete**: i modelli ospitati all’estero vengono bloccati dai rispettivi fornitori se acceduti da una rete della Cina continentale. Passa al canale AI WorkDeck Cloud nelle Impostazioni oppure scegli un modello contrassegnato come disponibile in entrambe le regioni e invia di nuovo.",
-  "quotaExhaustedNotice": "> **Crediti del servizio IA esauriti**: il saldo o la quota del canale attuale sono terminati. Con una chiave personale, effettua una ricarica presso il tuo fornitore (ad es. OpenRouter); con il canale AI WorkDeck Cloud, controlla l’assegnazione dei crediti nella pagina dell’account.",
+  "regionBlockedNotice": "> **Questo modello non è disponibile nella tua attuale regione di rete**: i modelli ospitati all’estero vengono bloccati dai rispettivi fornitori se acceduti da una rete della Cina continentale. Passa al canale [[brand]] Cloud nelle Impostazioni oppure scegli un modello contrassegnato come disponibile in entrambe le regioni e invia di nuovo.",
+  "quotaExhaustedNotice": "> **Crediti del servizio IA esauriti**: il saldo o la quota del canale attuale sono terminati. Con una chiave personale, effettua una ricarica presso il tuo fornitore (ad es. OpenRouter); con il canale [[brand]] Cloud, controlla l’assegnazione dei crediti nella pagina dell’account.",
   "contextOverflowNotice": "> **La conversazione supera la finestra di contesto del modello**: è stata tentata la compressione automatica ma il contenuto continua a non rientrare nei limiti. Avvia una nuova conversazione oppure allega meno file o file più brevi.",
   "networkUnreachableNotice": "> **Connessione di rete non riuscita**: questo dispositivo non è riuscito a raggiungere il servizio IA (la rete potrebbe essere disconnessa o le impostazioni di rete potrebbero avere un problema). Controlla la connessione e invia di nuovo il messaggio.",
   "dataPolicyUnavailableNotice": "> **Il modello è temporaneamente non disponibile.** Riprova tra poco oppure scegli un altro modello.",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "Punti Baoqingtian insufficienti. Ricarica i punti nell'app Baoqingtian e riprova.",
   "bqtOutstandingDebt": "Un precedente addebito di punti non è riuscito. Ricarica i punti nell'app Baoqingtian e poi contatta l'assistenza.",
   "bqtUnavailable": "Il servizio Baoqingtian è temporaneamente non disponibile. Riprova più tardi.",
-  "bqtRechargeViaBqt": "I membri Baoqingtian ricaricano o rinnovano nell'app Baoqingtian; AI WorkDeck non accetta pagamenti per questo account.",
+  "bqtRechargeViaBqt": "I membri Baoqingtian ricaricano o rinnovano nell'app Baoqingtian; [[brand]] non accetta pagamenti per questo account.",
   "stopConfirmedWithEdits": "Interrotto. Erano già state applicate {count} modifiche ai documenti."
 }

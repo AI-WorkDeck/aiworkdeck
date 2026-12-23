@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "Ralat penjanaan, terganggu",
   "stopAlreadyFinished": "Larian ini telah pun selesai; tiada apa yang perlu dihentikan",
   "alreadyStreamingToast": "AI masih berjalan. Tunggu sehingga selesai atau klik Henti.",
-  "regionBlockedNotice": "> **Model ini tidak tersedia di rantau rangkaian semasa anda**: model yang dihoskan di luar negara disekat oleh penyedianya apabila diakses dari rangkaian Tanah Besar China. Tukar kepada saluran Awan AI WorkDeck dalam Tetapan, atau pilih model yang ditandakan tersedia di kedua-dua rantau dan hantar semula.",
-  "quotaExhaustedNotice": "> **Kredit perkhidmatan AI telah habis**: baki atau kuota untuk saluran semasa telah habis digunakan. Dengan kunci anda sendiri, tambah nilai dengan penyedia anda (seperti OpenRouter); dengan saluran Awan AI WorkDeck, semak peruntukan kredit anda pada halaman akaun.",
+  "regionBlockedNotice": "> **Model ini tidak tersedia di rantau rangkaian semasa anda**: model yang dihoskan di luar negara disekat oleh penyedianya apabila diakses dari rangkaian Tanah Besar China. Tukar kepada saluran Awan [[brand]] dalam Tetapan, atau pilih model yang ditandakan tersedia di kedua-dua rantau dan hantar semula.",
+  "quotaExhaustedNotice": "> **Kredit perkhidmatan AI telah habis**: baki atau kuota untuk saluran semasa telah habis digunakan. Dengan kunci anda sendiri, tambah nilai dengan penyedia anda (seperti OpenRouter); dengan saluran Awan [[brand]], semak peruntukan kredit anda pada halaman akaun.",
   "contextOverflowNotice": "> **Perbualan melebihi tetingkap konteks model**: pemampatan automatik telah dicuba tetapi masih tidak muat. Mulakan perbualan baharu, atau lampirkan lebih sedikit atau fail yang lebih pendek.",
   "networkUnreachableNotice": "> **Sambungan rangkaian gagal**: mesin ini tidak dapat menghubungi perkhidmatan AI (rangkaian mungkin terputus atau terdapat masalah pada tetapan rangkaian). Semak sambungan anda dan hantar mesej sekali lagi.",
   "dataPolicyUnavailableNotice": "> **Model tidak tersedia buat sementara waktu.** Cuba lagi sebentar lagi, atau pilih model lain.",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "Mata Baoqingtian tidak mencukupi. Tambah nilai mata dalam aplikasi Baoqingtian dan cuba lagi.",
   "bqtOutstandingDebt": "Potongan mata sebelum ini gagal. Tambah nilai mata dalam aplikasi Baoqingtian kemudian hubungi sokongan.",
   "bqtUnavailable": "Perkhidmatan Baoqingtian tidak tersedia buat sementara waktu. Sila cuba lagi kemudian.",
-  "bqtRechargeViaBqt": "Ahli Baoqingtian menambah nilai atau memperbaharui dalam aplikasi Baoqingtian; AI WorkDeck tidak menerima pembayaran untuk akaun ini.",
+  "bqtRechargeViaBqt": "Ahli Baoqingtian menambah nilai atau memperbaharui dalam aplikasi Baoqingtian; [[brand]] tidak menerima pembayaran untuk akaun ini.",
   "stopConfirmedWithEdits": "Dihentikan. {count} suntingan dokumen telah pun dilaksanakan."
 }

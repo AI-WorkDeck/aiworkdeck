@@ -36,7 +36,7 @@ export default {
   "reopenCheckout": "Zahlungsseite erneut öffnen",
   "checkPaymentStatus": "Zahlung abgeschlossen — jetzt prüfen",
   "confirmSubscribe": "{amount} bezahlen und freischalten",
-  "signInRequiredNotice": "Verbinden Sie Ihr AI WorkDeck-Konto, um den Pass zu erwerben",
+  "signInRequiredNotice": "Verbinden Sie Ihr [[brand]]-Konto, um den Pass zu erwerben",
   "extractSpendTitle": "KI-Extraktionskosten bestätigen",
   "extractSpendBody": "{plugin} ruft die KI etwa {calls}-mal auf. Die geschätzten Kosten betragen etwa {amount}; der endgültige Betrag wird nach dem Lauf abgerechnet. Extraktion starten?",
   "extractSpendBodyNoAmount": "{plugin} ruft die KI etwa {calls}-mal auf. Die Kosten werden nach dem Lauf abgerechnet. Extraktion starten?",

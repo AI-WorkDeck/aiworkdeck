@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // 欢迎标签（components/welcome/WelcomePane.vue）、工作台无项目态与 rail 底部账户入口的文案（dev-board#1047）。
-// 品牌标题 / tagline / lead 不在这里：一律取 onboarding.unlock.brand.*（design/copy/brand-copy.json 的逐字副本）。
+// 品牌标题 / tagline / lead 不在这里：一律取 onboarding.unlock.brand.*（brand/aiworkdeck/copy.json 的逐字副本）。
 export default {
   tabName: '欢迎',
   start: '开始',
@@ -16,7 +16,7 @@ export default {
   recentEmpty: '还没有项目。新建一个项目文件夹，或打开电脑上已有的案卷文件夹。',
   recentCurrent: '当前项目',
   recentUpdated: '最近修改 {date}',
-  guideStart: '开始使用 AI WorkDeck',
+  guideStart: '开始使用 [[brand]]',
   guideStartDesc: "建项目、放材料到 AI 起草，快速上手。",
   guideAiEdit: '让 AI 修改一份文档',
   guideAiEditDesc: '看看律师怎样用它改合同、写文书、核对材料。',

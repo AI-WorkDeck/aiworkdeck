@@ -36,7 +36,7 @@ export default {
   "reopenCheckout": "Betaalpagina opnieuw openen",
   "checkPaymentStatus": "Betaling voltooid — nu controleren",
   "confirmSubscribe": "{amount} betalen en ontgrendelen",
-  "signInRequiredNotice": "Koppel uw AI WorkDeck-account om uw pas aan te schaffen",
+  "signInRequiredNotice": "Koppel uw [[brand]]-account om uw pas aan te schaffen",
   "extractSpendTitle": "Kosten van AI-extractie bevestigen",
   "extractSpendBody": "{plugin} roept de AI ongeveer {calls} keer aan, met geschatte kosten van ongeveer {amount}. Het definitieve bedrag wordt na afloop verrekend. Extractie starten?",
   "extractSpendBodyNoAmount": "{plugin} roept de AI ongeveer {calls} keer aan. De kosten worden na afloop verrekend. Extractie starten?",

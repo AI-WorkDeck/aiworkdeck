@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "Wacht op computer · {device}",
   "catalogLoadingFiles": "Bestanden worden geladen. U kunt deze lijst sluiten of een ander project selecteren.",
   "catalogCancelled": "Wachten gestopt",
-  "catalogDeviceUnavailableHelp": "Open AI WorkDeck op {device} en vernieuw daarna om de bestanden op te halen.",
+  "catalogDeviceUnavailableHelp": "Open [[brand]] op {device} en vernieuw daarna om de bestanden op te halen.",
   "catalogOtherLocations": "Andere locaties",
   "catalogAvailabilityLocal": "Hier",
   "catalogAvailabilityCloud": "Cloud",

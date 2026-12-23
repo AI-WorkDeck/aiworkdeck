@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Nog niet beschikbaar",
   "tierDisabledNote": "Deze dienst hebben we nog niet opengesteld; het is geen foutmelding. Zodra de dienst beschikbaar is, kun je hem hier direct gebruiken.",
   "holdNotice": "{credits} Credits zijn gereserveerd door een lopende transcriptie; het definitieve bedrag wordt na afloop verrekend.",
-  "tierPlatformNote": "Ingekocht door AI WorkDeck en op basis van verbruik in Credits verrekend met je accountsaldo, zodat je zelf geen leveranciersaccount hoeft aan te maken.",
+  "tierPlatformNote": "Ingekocht door [[brand]] en op basis van verbruik in Credits verrekend met je accountsaldo, zodat je zelf geen leveranciersaccount hoeft aan te maken.",
   "tierLocalNote": "Draait lokaal op dit apparaat. Er verlaat niets deze machine en er worden geen Credits verbruikt.",
   "notConnectedTitle": "Nog geen account gekoppeld",
   "notConnectedBody": "Diensten via het platform worden verrekend met je website-account. Plak op de accountpagina een accountsleutel die begint met awdk_ om te koppelen.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Ongeldig bedrag. Gebruik 0 om de drempel uit te schakelen.",
   "lowBalanceNotice": "Het accountsaldo bedraagt {credits} Credits, onder de ingestelde drempel van {threshold} Credits.",
   "aiRowName": "AI-chat en schrijven",
-  "aiRowDesc": "AI loopt niet via deze route: modelaanvragen gaan rechtstreeks vanaf dit apparaat naar de gekozen aanbieder en passeren nooit de servers van AI WorkDeck. Aanbieder, model en accountsaldo stel je in onder AI-instellingen.",
+  "aiRowDesc": "AI loopt niet via deze route: modelaanvragen gaan rechtstreeks vanaf dit apparaat naar de gekozen aanbieder en passeren nooit de servers van [[brand]]. Aanbieder, model en accountsaldo stel je in onder AI-instellingen.",
   "goAiSettings": "AI-instellingen openen",
   "localAsrPending": "Het lokale transcriptiemodel is nog niet gedownload, waardoor de optie \"Op dit apparaat\" nog niet beschikbaar is. Schakel \"Opnamen op dit apparaat houden\" in het vergaderpaneel in om het daar te downloaden (ongeveer 1,5 GB), of download het onder Componenten."
 }
