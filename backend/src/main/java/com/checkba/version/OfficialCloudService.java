@@ -55,7 +55,7 @@ public class OfficialCloudService {
 
     public OfficialCloudService(
             @Value("${cloud.collab.base-url:}") String configuredBaseUrl,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String accountBaseUrl,
+            @Value("${ai.account.base-url}") String accountBaseUrl,
             AccountService accountService,
             CloudConnectionRepository connectionRepository,
             CloudSyncService cloudSyncService) {
@@ -71,7 +71,7 @@ public class OfficialCloudService {
     @org.springframework.beans.factory.annotation.Autowired
     public OfficialCloudService(
             @Value("${cloud.collab.base-url:}") String configuredBaseUrl,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String accountBaseUrl,
+            @Value("${ai.account.base-url}") String accountBaseUrl,
             AccountService accountService, CloudConnectionRepository connectionRepository,
             CloudSyncService cloudSyncService, com.checkba.service.site.SiteProfileService siteProfileService) {
         this(configuredBaseUrl, accountBaseUrl, accountService, connectionRepository, cloudSyncService);

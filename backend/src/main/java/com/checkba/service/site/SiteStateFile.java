@@ -34,8 +34,14 @@ public final class SiteStateFile {
      * @param site     站点 id；{@code null} = 文件不存在或不可解析
      * @param chosenAt ISO 8601
      * @param chosenBy {@code user}（用户显式选择）/ {@code default}
+     * @param insteadOf 用户切站时运维写死的账户地址与站点（环境变量），没有写死时为 {@code null}。写死的值没变，
+     *                  重启后就仍以用户的选择为准；文件里没有这一项时写死的值优先，与 0.97.2 相同
      */
-    public record State(String site, String chosenAt, String chosenBy) {
+    public record State(String site, String chosenAt, String chosenBy, String insteadOf) {
+        public State(String site, String chosenAt, String chosenBy) {
+            this(site, chosenAt, chosenBy, null);
+        }
+
         public static State empty() {
             return new State(null, null, null);
         }
@@ -54,7 +60,7 @@ public final class SiteStateFile {
             if (site == null) return State.empty();
             String normalized = site.toLowerCase(Locale.ROOT);
             if (!SITE_ID.matcher(normalized).matches()) return State.empty();
-            return new State(normalized, extract(json, "chosenAt"), extract(json, "chosenBy"));
+            return new State(normalized, extract(json, "chosenAt"), extract(json, "chosenBy"), extract(json, "insteadOf"));
         } catch (Exception e) {
             return State.empty();
         }
@@ -66,7 +72,8 @@ public final class SiteStateFile {
         String json = "{\n"
                 + "  \"site\": " + quote(state.site()) + ",\n"
                 + "  \"chosenAt\": " + quote(state.chosenAt()) + ",\n"
-                + "  \"chosenBy\": " + quote(state.chosenBy()) + "\n"
+                + "  \"chosenBy\": " + quote(state.chosenBy())
+                + (state.insteadOf() == null ? "" : ",\n  \"insteadOf\": " + quote(state.insteadOf())) + "\n"
                 + "}\n";
         Files.writeString(stateDir.resolve(FILE_NAME), json);
     }

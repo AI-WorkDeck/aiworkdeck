@@ -172,7 +172,6 @@ class SiteEnvironmentPostProcessorTest {
         environment.getPropertySources().addLast(new MapPropertySource("sitePacks", extra));
         run(environment);
         assertEquals(INTL + "/api/registry/packs/revoked", environment.getProperty("ai.packs.revoked-url"));
-        assertEquals("https://workdeck.ai/plugin-packs", environment.getProperty("ai.packs.base-urls[0]"));
-        assertEquals(CN + "/plugin-packs", environment.getProperty("ai.packs.base-urls[1]"));
+        assertEquals("https://workdeck.ai/plugin-packs," + CN + "/plugin-packs", environment.getProperty("ai.packs.base-urls"));
     }
 }

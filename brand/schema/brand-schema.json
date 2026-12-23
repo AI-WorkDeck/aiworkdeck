@@ -337,6 +337,7 @@
       "required": ["enabled", "displayName", "web", "hosts", "contactEmail", "legal"],
       "properties": {
         "enabled": { "type": "boolean" },
+        "caseLibraryOpen": { "type": "boolean", "default": true, "description": "Default true: a case library named in hosts.caseLibrary is offered. false while its server is not running yet: the app does not offer it, but still knows the address as an official one. Read by: B." },
         "displayName": { "$ref": "#/$defs/zhEn", "description": "Name in the site picker. Example: {\"zh\": \"AI WorkDeck 国内站\", \"en\": \"AI WorkDeck China\"}." },
         "contactEmail": { "type": "string", "description": "Token [[support.email]] for this site. Example: \"hi@aiworkdeck.com\"." },
         "web": {

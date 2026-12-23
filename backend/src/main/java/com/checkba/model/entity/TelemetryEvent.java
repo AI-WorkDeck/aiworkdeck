@@ -45,4 +45,8 @@ public class TelemetryEvent {
 
     @Column(name = "app_version", length = 32)
     private String appVersion;
+
+    /** 收集时所在的站点；只发往这个站点。null = 有此列之前的旧数据，不再出本机。 */
+    @Column(length = 32)
+    private String site;
 }

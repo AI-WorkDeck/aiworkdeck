@@ -4,6 +4,7 @@
 package com.checkba.service.market;
 
 import cn.hutool.json.JSONUtil;
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.entitlement.EntitlementService;
 import org.springframework.stereotype.Service;
@@ -43,14 +44,21 @@ public class MarketPurchaseGate {
 
     /** 没选站时只拦落在站点上的注册表地址；测试替身、自建源照常可用。 */
     public boolean mayContact(String url) {
-        return sites == null || sites.mayContact(url);
+        return url != null && !url.isBlank() && (sites == null || sites.mayContact(url));
     }
 
-    public String registryUrl(String configured, String kind) {
-        if (sites == null) return configured;
-        for (String host : java.util.List.of("www.aiworkdeck.com", "aiworkdeck.com", "www.workdeck.ai", "workdeck.ai")) {
-            if (("https://" + host + "/api/registry/" + kind).equals(configured))
-                return sites.profile().registryBaseUrl() + "/" + kind;
+    public String registryUrl(String startup, String kind) {
+        if (sites == null) return startup;
+        String configured = sites.address("ai." + kind + ".registry-url", startup);
+        // An address of one of our own registries means "the marketplace", so it follows the site of the user
+        BrandConfig brand = BrandConfig.get();
+        for (String site : java.util.List.of("cn", "intl")) {
+            if ((brand.host(site, "registry") + "/" + kind).equals(configured)
+                    || brand.webOrigins(site).stream().anyMatch(origin -> (origin + "/api/registry/" + kind).equals(configured)))
+            {
+                String current = sites.profile().registryBaseUrl();
+                return current.isBlank() ? "" : current + "/" + kind;
+            }
         }
         return configured;
     }

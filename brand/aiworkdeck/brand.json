@@ -72,6 +72,7 @@
     },
     "intl": {
       "enabled": true,
+      "caseLibraryOpen": false,
       "displayName": { "zh": "AI WorkDeck 国际站", "en": "AI WorkDeck International" },
       "contactEmail": "hi@workdeck.ai",
       "web": {
@@ -83,7 +84,7 @@
         "account": "https://www.workdeck.ai",
         "registry": "https://www.workdeck.ai/api/registry",
         "telemetry": "https://www.workdeck.ai/api/telemetry",
-        "packs": ["https://workdeck.ai/plugin-packs"],
+        "packs": ["https://workdeck.ai/plugin-packs", "https://www.aiworkdeck.com/plugin-packs"],
         "accountPage": "https://www.workdeck.ai/en/account",
         "cloudBackend": "https://addin.workdeck.ai",
         "feedbackIngest": "https://addin.workdeck.ai/api/feedback/ingest",

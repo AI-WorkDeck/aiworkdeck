@@ -98,7 +98,7 @@ public class PluginMarketService {
     }
 
     public PluginMarketService(
-            @Value("${ai.plugins.registry-url:https://www.aiworkdeck.com/api/registry/plugins}") String registryUrl,
+            @Value("${ai.plugins.registry-url}") String registryUrl,
             @Value("${ai.plugins.registry-public-key:}") String publicKeyPem,
             @Value("${ai.plugins.dir:plugins}") String pluginsDir,
             PluginService pluginService,

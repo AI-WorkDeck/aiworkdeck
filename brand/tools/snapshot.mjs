@@ -11,12 +11,14 @@
 
 import { execFile, execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import * as nodeModule from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DEFAULT_BRAND_DIR, KIT_DIR, canonicalLocale, listTokens, loadBrand, resolveDeep, tokenValues } from './lib/brand.mjs'
 import { blankHeaders, createScanner } from './lib/scan.mjs'
 
+const { registerHooks } = nodeModule
 const REPO_SCOPES = {
   main: ['backend', 'desktop', 'frontend', 'office-addin', 'plugins'],
   website: ['website'],
@@ -185,6 +187,7 @@ async function selfTest(root, scopes, golden) {
 }
 
 async function main() {
+  if (typeof registerHooks !== 'function') { console.error(`snapshot.mjs needs Node.js 22.15 or newer, this is ${process.version}`); process.exit(2) }
   const args = process.argv.slice(2)
   const value = (name) => { const i = args.indexOf(name); if (i < 0) return null; const v = args[i + 1]; if (!v || v.startsWith('--')) throw new Error(`${name} needs a value`); args.splice(i, 2); return v }
   const [scopeArg, rootArg, goldenArg, against, packaged] = ['--scope', '--root', '--golden', '--against', '--packaged'].map(value)

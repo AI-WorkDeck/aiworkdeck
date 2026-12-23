@@ -3,6 +3,7 @@
 
 package com.checkba.config;
 
+import com.checkba.brand.BrandConfig;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -27,7 +28,10 @@ import java.util.Set;
  */
 @Configuration
 public class CorsConfig {
-    static final Set<String> LOCAL_ADDIN_ORIGINS = Set.of("https://addin.aiworkdeck.com", "https://addin.workdeck.ai");
+    /** The hosted Office add-in task panes of this brand: they call the backend on the user's own computer. */
+    static Set<String> localAddinOrigins() {
+        return Set.copyOf(BrandConfig.get().hosts("cloudBackend"));
+    }
 
     @Value("${security.cors.allowed-origins:}")
     private String allowedOriginsCsv;
@@ -141,7 +145,7 @@ public class CorsConfig {
         }
 
         private boolean isAllowed(String origin) {
-            return (localMode && ("null".equals(origin) || LOCAL_ADDIN_ORIGINS.contains(origin)))
+            return (localMode && ("null".equals(origin) || localAddinOrigins().contains(origin)))
                     || isTrustedOrigin(allowedOrigins, allowAll, origin);
         }
 

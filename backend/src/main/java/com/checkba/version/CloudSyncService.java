@@ -2006,7 +2006,7 @@ public class CloudSyncService {
         java.net.URI origin=java.net.URI.create(server);
         return "https".equalsIgnoreCase(origin.getScheme()) && origin.getUserInfo()==null
                 && (origin.getPort()==-1 || origin.getPort()==443) && origin.getHost()!=null
-                && java.util.Set.of("case.aiworkdeck.com","case.workdeck.ai").contains(origin.getHost().toLowerCase(java.util.Locale.ROOT));
+                && com.checkba.brand.BrandConfig.get().caseLibraryHosts().contains(origin.getHost().toLowerCase(java.util.Locale.ROOT));
     }
 
     /** Explicit connection starts one permission snapshot; only a real 404 enables old servers. */
