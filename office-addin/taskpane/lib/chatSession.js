@@ -190,6 +190,16 @@ export const banner = ref('')
 export const sendFailed = ref(false)
 /** 平台 AI 要这个用户先给跨境单独同意：界面在输入框上方出同意卡 */
 export const consentRequired = ref(false)
+/** 同意之后接着做刚被拒绝的那件事（发那句话、转写那段录音）；没有就只收卡，用户没写完的草稿不替他发 */
+let afterConsent = null
+export function askConsent(then = null) {
+  consentRequired.value = true
+  afterConsent = then
+}
+/** 被拒绝的那句话在输入框里：同意后把它发出去 */
+function resendInput() {
+  return input.value.trim() ? send() : null
+}
 /** 中性提示（灰），如「上一次的任务仍在进行中」 */
 export const notice = ref('')
 export const includeDocument = ref(true)
@@ -425,6 +435,7 @@ export async function activateSession({ settings, projectId }) {
   const gen = ++generation
 
   consentRequired.value = false
+  afterConsent = null
   // 换了项目或账户：旧会话的连接与消息一律丢弃
   closeConnection()
   messages.value = []
@@ -1305,12 +1316,16 @@ function handleEvent(evt, dataStr) {
   } else if (evt === 'error') {
     let msg = t('executionError')
     let reason = ''
+    let refused = false
     try {
       const parsed = JSON.parse(dataStr)
       if (parsed && parsed.message) msg = parsed.message
       if (parsed && parsed.reason) reason = String(parsed.reason)
+      refused = parsed?.refused === true
     } catch (e) { /* ignore */ }
-    if (reason === CONSENT_REASON) consentRequired.value = true
+    // 没被受理的那条消息以 POST 回包为准；这条事件是给不看回包的旧窗格的，当成本轮终态会误停别的回合
+    if (refused) return
+    if (reason === CONSENT_REASON) askConsent()
     if (currentAssistant) {
       // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER 或网关 no_credits）：
       // 载荷若是上游英文原文则换成引导文案，并打 quota 标记让界面展示充值 / Pro 升级入口。
@@ -1775,9 +1790,15 @@ async function steerRunningTurn(prompt, fromInput) {
     }
   } catch (e) {
     if (gen !== generation) return { needSettings: false }
+    if (e && e.reason === CONSENT_REASON) {
+      messages.value.splice(messages.value.indexOf(bubble), 1)
+      const mine = !input.value.trim()
+      if (mine) input.value = prompt
+      askConsent(mine ? resendInput : null)
+      return { needSettings: false }
+    }
     bubble.receipt = 'failed'
-    if (e && e.reason === CONSENT_REASON) consentRequired.value = true
-    else banner.value = sendErrorText(e)
+    banner.value = sendErrorText(e)
   }
   return { needSettings: false }
 }
@@ -1902,6 +1923,7 @@ export async function send(overrideText, sendOpts) {
 
   const settings = ctx.settings
   const projectId = ctx.projectId
+  const gen = generation
   if (override === null) input.value = ''
   // 用户已经作答（不管是点选项还是自己打字）：所有反问的按钮就此封掉
   sealStaleQuestions(true)
@@ -1975,6 +1997,7 @@ export async function send(overrideText, sendOpts) {
     conversationPersisted = true
     if (perfRound) perfRound.chatAcceptedMs = perfSince()
   } catch (e) {
+    if (gen !== generation) return { needSettings: false }
     failSend(e, assistant, userBubble, prompt, displayText)
   }
   return { needSettings: false }
@@ -1999,9 +2022,10 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
     if (at >= 0) list.splice(at, 1)
   }
   if (currentAssistant === assistant) currentAssistant = null
-  if (!input.value.trim()) input.value = prompt
+  const mine = !input.value.trim()
+  if (mine) input.value = prompt
   if (e && e.reason === CONSENT_REASON) {
-    consentRequired.value = true
+    askConsent(mine ? resendInput : null)
     return
   }
   banner.value = text
@@ -2010,14 +2034,19 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
 
 /** 用户点了「同意并继续」：记下同意，再把留在输入框里的那句话发出去。没记上返回 false。 */
 export async function acceptConsent() {
+  const gen = generation
   try {
     await crossBorderConsent(ctx.settings, 'POST')
   } catch (e) {
     console.warn('[Addin] 同意没有记上', e)
     return false
   }
+  // 等回包时换了账户或会话：这份同意属于前一个人，不替后一个人发任何东西
+  if (gen !== generation) return true
   consentRequired.value = false
-  if (input.value.trim() && !streaming.value) await send()
+  const then = afterConsent
+  afterConsent = null
+  if (then) await then()
   return true
 }
 

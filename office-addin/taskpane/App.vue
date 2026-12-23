@@ -341,8 +341,10 @@ async function loadConsent() {
   consentAt.value = ''
   consentFailed.value = false
   if (!configured.value) return
+  const token = settings.token
   try {
     const state = await crossBorderConsent(settings)
+    if (token !== settings.token) return
     consentAt.value = state && state.applies ? state.consentAt || '' : ''
   } catch (e) { /* 读不到就不出这一块，不打断菜单 */ }
 }
@@ -351,8 +353,9 @@ async function withdrawConsent() {
   consentBusy.value = true
   consentFailed.value = false
   try {
+    const token = settings.token
     await crossBorderConsent(settings, 'DELETE')
-    consentAt.value = ''
+    if (token === settings.token) consentAt.value = ''
   } catch (e) {
     consentFailed.value = true
   } finally {

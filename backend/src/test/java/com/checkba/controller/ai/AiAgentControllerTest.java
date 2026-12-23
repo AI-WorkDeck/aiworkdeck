@@ -110,7 +110,7 @@ class AiAgentControllerTest {
         when(projectMemberService.hasReadPermission(43L, 7L)).thenReturn(true);
         when(messageService.canUseConversation("conv-c", 7L)).thenReturn(true);
         org.mockito.Mockito.doThrow(new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT,
-                "需要你单独同意", com.checkba.service.ai.CrossBorderConsentService.REASON)).when(chatModelFactory).ensurePaidAccess(7L);
+                "需要你单独同意", com.checkba.service.ai.CrossBorderConsentService.REASON)).when(chatModelFactory).requireUserConsent(7L);
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
             var req = new AiAgentController.AgentChatRequest();

@@ -18,7 +18,7 @@ globalThis.Word = {
   run: async (cb) => cb({ document: { body: { load() {}, text: '' } }, sync: async () => {} })
 }
 
-const { activateSession, send, messages, banner, input, sendFailed, streaming, consentRequired, acceptConsent } = await import('./chatSession.js')
+const { activateSession, send, messages, banner, input, sendFailed, streaming, consentRequired, acceptConsent, askConsent } = await import('./chatSession.js')
 const { crossBorderConsent, postDictate } = await import('./api.js')
 const { t } = await import('./i18n.js')
 
@@ -124,6 +124,71 @@ test('任务跑到一半撤回：气泡说清楚，同时出卡', async () => {
   assert.equal(consentRequired.value, true)
   assert.equal(messages.value.at(-1).error, t('consentCardTitle'))
   assert.equal(streaming.value, false)
+})
+
+test('插话被拒：那句话回到输入框，正在跑的回合不受影响，同意后接着发', async () => {
+  store.clear()
+  const { calls, state } = backend({ agreed: true })
+  await activateSession({ settings: SETTINGS, projectId: 'p6' })
+  input.value = '改完全文'
+  await send()
+  state.agreed = false
+  input.value = '只改第三条'
+  await send()
+  state.sse({ done: false, value: new TextEncoder().encode(`event: error\ndata: ${JSON.stringify({ ...REFUSAL, refused: true })}\n\n`) })
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(streaming.value, true)
+  assert.equal(consentRequired.value, true)
+  assert.equal(input.value, '只改第三条')
+  assert.equal(messages.value.some((m) => m.steer), false)
+  await acceptConsent()
+  assert.deepEqual(calls.chat, ['改完全文', '只改第三条', '只改第三条'])
+})
+
+test('等回包时换了账户：不替后一个人发草稿，也不把前一个人的话和卡片带过去', async () => {
+  store.clear()
+  backend()
+  await activateSession({ settings: SETTINGS, projectId: 'p7' })
+  input.value = 'A 的问题'
+  await send()
+  const before = globalThis.fetch
+  let release
+  globalThis.fetch = (url, o) => String(url).endsWith('/api/ai/cross-border-consent') ? new Promise((r) => { release = r }) : before(url, o)
+  const pending = acceptConsent()
+  const next = backend({ agreed: true })
+  await activateSession({ settings: { ...SETTINGS, token: 'awdt_b' }, projectId: 'p7' })
+  input.value = 'B 没写完'
+  release(reply({ required: false, applies: true, consentAt: 'x' }))
+  await pending
+  assert.deepEqual(next.calls.chat, [])
+  assert.equal(input.value, 'B 没写完')
+
+  backend()
+  await activateSession({ settings: { ...SETTINGS, token: 'awdt_c' }, projectId: 'p7' })
+  const chat = globalThis.fetch
+  globalThis.fetch = (url, o) => String(url).endsWith('/api/agent/chat') ? new Promise((r) => { release = r }) : chat(url, o)
+  input.value = 'C 的问题'
+  const sending = send()
+  await new Promise((r) => setTimeout(r, 20))
+  backend({ agreed: true })
+  await activateSession({ settings: { ...SETTINGS, token: 'awdt_d' }, projectId: 'p7' })
+  release(reply(REFUSAL))
+  await sending
+  assert.equal(consentRequired.value, false)
+  assert.equal(input.value, '')
+})
+
+test('听写要同意：接着转写，不把输入框里没写完的话发出去', async () => {
+  store.clear()
+  const { calls } = backend()
+  await activateSession({ settings: SETTINGS, projectId: 'p8' })
+  input.value = '写了一半'
+  let retried = 0
+  askConsent(async () => { retried++ })
+  await acceptConsent()
+  assert.equal(retried, 1)
+  assert.deepEqual(calls.chat, [])
+  assert.equal(input.value, '写了一半')
 })
 
 test('听写被拒带着原因；旧后端没有这个端点时不出入口', async () => {

@@ -371,7 +371,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, TransitionGroup } from 'vue'
 import {
-  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, notice, includeDocument, scrollSignal,
+  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, askConsent, notice, includeDocument, scrollSignal,
   activateSession, send as sendMessage, stop as stopRun, newConversation,
   answerQuestion, answerAskUser, modelCatalog, selectedModel, chooseModel, skillList, selectedSkillIds,
   toggleSkill, loadConversationList, switchConversation, attachedFiles, toggleAttachedFile,
@@ -704,9 +704,21 @@ async function finishDictation() {
   try {
     const result = await active.stop()
     if (!result || result.durationMs < 300) { dictState.value = ''; return }
+    await transcribe(result)
+  } catch (e) {
+    banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
+  } finally {
+    dictState.value = ''
+  }
+}
+
+async function transcribe(result) {
+  const token = props.settings.token
+  try {
     const text = await postDictate(props.settings, {
       audioBase64: result.base64, format: 'wav', durationMs: result.durationMs
     })
+    if (token !== props.settings.token) return
     if (text) {
       input.value = input.value ? input.value + text : text
       focusInput()
@@ -714,10 +726,15 @@ async function finishDictation() {
       banner.value = t('dictateEmpty')
     }
   } catch (e) {
-    if (e && e.reason === CONSENT_REASON) consentRequired.value = true
-    else banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
-  } finally {
-    dictState.value = ''
+    if (token !== props.settings.token) return
+    if (e && e.reason === CONSENT_REASON) {
+      // 同意后接着转写这段录音，不用重录
+      askConsent(async () => {
+        dictState.value = 'transcribing'
+        await transcribe(result)
+        dictState.value = ''
+      })
+    } else banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
   }
 }
 

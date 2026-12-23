@@ -5,6 +5,7 @@ package com.checkba.service.ai;
 
 import com.checkba.model.entity.UserCrossBorderConsent;
 import com.checkba.repository.UserCrossBorderConsentRepository;
+import com.checkba.service.FirstCreate;
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountException;
@@ -12,7 +13,10 @@ import com.checkba.service.account.AccountService;
 import com.checkba.service.site.SiteProfileService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -194,6 +198,22 @@ public class CrossBorderConsentService {
     // 官方云后端替多个用户转发平台 AI（Office / WPS 插件等），「本机连着的账户」那份记录对他们没有意义。
     // 桌面上给过的同意不带过来：这里只认用户在云端客户端里点过的那一次。
 
+    /**
+     * 云端同意闸管到哪里（{@code ai.user-consent.check}）：
+     * {@code asking} 只管当场能征求的地方——插件的对话轮次、听写、插件上传后的自动标签；
+     * {@code all} 连手机采集整理、会话助理、客户问答助手也管，要等桌面端与手机端都有征求入口后才打开；
+     * {@code off} 不管（案件库：那台机器有自己的库，还没有任何征求入口）。
+     */
+    public enum UserCheck { OFF, ASKING, ALL }
+
+    private UserCheck userCheck = UserCheck.ASKING;
+
+    @Value("${ai.user-consent.check:asking}")
+    void setUserCheck(String value) {
+        // 写错配置要在启动时就炸，不能静默变成「不管」
+        this.userCheck = UserCheck.valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
+    }
+
     private UserCrossBorderConsentRepository userConsents;
 
     @Autowired(required = false)
@@ -201,26 +221,35 @@ public class CrossBorderConsentService {
         this.userConsents = userConsents;
     }
 
+    private TransactionTemplate transactions;
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager manager) {
+        this.transactions = new TransactionTemplate(manager);
+    }
+
     /** 该用户在本站点有没有有效（同版本、未撤回）的同意。读不到记录一律当没有。 */
     public boolean hasUserConsent(Long userId) {
-        return !appliesToCurrentSite() || validFor(userId) != null;
+        return !appliesToCurrentSite() || validSince(userId) != null;
     }
 
     public String userConsentAtForDisplay(Long userId) {
-        UserCrossBorderConsent row = validFor(userId);
-        return row == null ? "" : row.getConsentAt().toString();
+        Instant at = validSince(userId);
+        return at == null ? "" : at.toString();
     }
 
-    private UserCrossBorderConsent validFor(Long userId) {
+    private Instant validSince(Long userId) {
         if (userId == null || userConsents == null) return null;
-        return userConsents.findById(userId)
-                .filter(c -> c.getWithdrawnAt() == null && NOTICE_VERSION.equals(c.getNoticeVersion())
-                        && siteProfileService.currentSite().equals(c.getSite()))
-                .orElse(null);
+        return userConsents.validSince(userId, siteProfileService.currentSite(), NOTICE_VERSION).orElse(null);
     }
 
-    public void requireForUserCall(Long userId) {
-        if (hasUserConsent(userId)) return;
+    /** @param asking 这次调用出自能当场征求同意的地方 */
+    public boolean blocksUser(Long userId, boolean asking) {
+        return (userCheck == UserCheck.ALL || asking && userCheck == UserCheck.ASKING) && !hasUserConsent(userId);
+    }
+
+    public void requireForUserCall(Long userId, boolean asking) {
+        if (!blocksUser(userId, asking)) return;
         throw new AccountException(AccountException.Kind.CONFLICT, userConsentNotice(), REASON);
     }
 
@@ -232,22 +261,23 @@ public class CrossBorderConsentService {
                         + "Close and reopen the AI WorkDeck add-in in Word, Excel or PowerPoint, then send again to see the option.");
     }
 
-    /** 已有有效同意时不改时间；只记当前站点、当前告知版本。 */
+    /** 已有有效同意时不改时间；两个窗格同时点也只记第一次。只记当前站点、当前告知版本。 */
     public void recordForUser(Long userId) {
-        if (!appliesToCurrentSite() || validFor(userId) != null) return;
-        UserCrossBorderConsent row = new UserCrossBorderConsent();
-        row.setUserId(userId);
-        row.setSite(siteProfileService.currentSite());
-        row.setNoticeVersion(NOTICE_VERSION);
-        row.setConsentAt(Instant.now());
-        userConsents.save(row);
+        if (!appliesToCurrentSite()) return;
+        FirstCreate.run(transactions, () -> {
+            if (validSince(userId) != null) return null;
+            UserCrossBorderConsent row = userConsents.findById(userId).orElseGet(UserCrossBorderConsent::new);
+            row.setUserId(userId);
+            row.setSite(siteProfileService.currentSite());
+            row.setNoticeVersion(NOTICE_VERSION);
+            row.setConsentAt(Instant.now());
+            row.setWithdrawnAt(null);
+            return userConsents.saveAndFlush(row);
+        });
     }
 
     public void withdrawForUser(Long userId) {
-        UserCrossBorderConsent row = validFor(userId);
-        if (row == null) return;
-        row.setWithdrawnAt(Instant.now());
-        userConsents.save(row);
+        userConsents.withdraw(userId, Instant.now());
     }
 
     /** 当前站点 id（cn / intl），前端按它选「可能涉及境外处理」或「跨境传输」的措辞。 */

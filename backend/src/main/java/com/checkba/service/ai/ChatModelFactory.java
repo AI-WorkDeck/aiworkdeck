@@ -1127,7 +1127,7 @@ public class ChatModelFactory {
         return crossBorderConsent != null
                 && resolveProvider() == AiModelProperties.Provider.AWD_CLOUD
                 && (platformAiChannel.usesMachineKey(userId) ? crossBorderConsent.isRequired()
-                        : platformAiChannel.usesUserKey(userId) && !crossBorderConsent.hasUserConsent(userId));
+                        : platformAiChannel.usesUserKey(userId) && crossBorderConsent.blocksUser(userId, true));
     }
 
     /** Check before starting asynchronous paid work so callers receive the account error directly. */
@@ -1145,7 +1145,22 @@ public class ChatModelFactory {
         if (crossBorderConsent == null) return null;
         Long userId = PlatformAiUserScope.current();
         if (platformAiChannel.usesMachineKey(userId)) return crossBorderConsent::requireForPlatformCall;
-        return platformAiChannel.usesUserKey(userId) ? () -> crossBorderConsent.requireForUserCall(userId) : null;
+        if (!platformAiChannel.usesUserKey(userId)) return null;
+        // 云端的对话轮次只来自插件（网页版走官网自己的通道），轮次里的每一步都带计费标记；没有标记的是手机采集、会话助理这类
+        boolean asking = PlatformTurnScope.current() != null;
+        return () -> crossBorderConsent.requireForUserCall(userId, asking);
+    }
+
+    /** 用户正在自己的客户端里发消息：缺同意就当场拒绝，由那个客户端征求（dev-board#2650）。 */
+    public void requireUserConsent(Long userId) {
+        if (userConsentMissing(userId)) crossBorderConsent.requireForUserCall(userId, true);
+    }
+
+    /** 云端用户还没给同意。后台顺手做的事（自动标签）据此安静跳过。 */
+    public boolean userConsentMissing(Long userId) {
+        return crossBorderConsent != null && resolveProvider() == AiModelProperties.Provider.AWD_CLOUD
+                && !platformAiChannel.usesMachineKey(userId) && platformAiChannel.usesUserKey(userId)
+                && crossBorderConsent.blocksUser(userId, true);
     }
 
     /**
