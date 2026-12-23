@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /** 本次构建的品牌（brand/README.md）。名称、地址、公司与源码链接都从这里取，不写在代码里。 */
-import { features, id, ids, sites, source, tokens } from '#brand'
+import { features, id, ids, isDefault, sites, source, tokens, upstreamNotice } from '#brand'
 import { resolveDeep } from '../../../brand/tools/lib/tokens.mjs'
 
 const NAMES = tokens[sites.default]
@@ -22,13 +22,25 @@ export function brandNameIn(code) {
   return NAMES[offeredLocale([code])].brand
 }
 
-/** 把一本字典里的 [[brand]]、[[company]] 等令牌换成品牌的值；品牌自带许可说明时用它替换那一行。 */
+/**
+ * 把一本字典里的 [[brand]]、[[company]] 等令牌换成品牌的值。别的品牌的许可告示（brand/README.md）：版权行只写公司，
+ * 不主张商标，原项目那一行逐字显示；品牌自带的许可说明排在它前面。
+ */
 export function brandDictionary(code, dictionary) {
-  const out = resolveDeep(dictionary, NAMES[offeredLocale([code])])
-  const notice = source?.noticeText
-  return notice && out.legalLicenseTrademark
-    ? { ...out, legalLicenseTrademark: code.startsWith('zh') ? notice.zh : notice.en } : out
+  const names = NAMES[offeredLocale([code])]
+  const out = resolveDeep(dictionary, names)
+  if (isDefault || !out.legalLicenseTrademark) return out
+  const own = source?.noticeText?.[code.startsWith('zh') ? 'zh' : 'en']
+  return {
+    ...out,
+    legalCopyright: `© ${out.legalCopyright.match(/\d{4}/)[0]} ${names.company}`,
+    legalLicenseTrademark: own ? `${own} ${upstreamNotice}` : upstreamNotice,
+    legalSummary: out.legalSummary.split(' · ').slice(0, -1).join(' · '),
+  }
 }
+
+/** 告示里有没有「商标说明」：只有默认品牌有。 */
+export const HAS_TRADEMARK_NOTICE = isDefault
 
 /** 源码地址；品牌没有这一项时为空，告示里的链接与相关文字一并不显示。 */
 export const SOURCE_URL = source?.url || ''

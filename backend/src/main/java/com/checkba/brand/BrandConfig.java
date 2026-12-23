@@ -6,6 +6,7 @@ package com.checkba.brand;
 import com.fasterxml.jackson.core.io.JsonStringEncoder;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
@@ -41,7 +42,10 @@ public final class BrandConfig {
     /** Opens a file of the brand folder; null when it does not exist. */
     interface Folder { InputStream open(String relativePath) throws IOException; }
 
+    private static final String DEFAULT_BRAND_ID = "aiworkdeck"; // brand-ok: names the default brand
     private static final List<String> SITE_IDS = List.of("cn", "intl");
+    /** The one-time purchases that lift a free limit. */
+    private static final List<String> UNLOCKS = List.of("clipboard.unlimited", "stage.unlimited");
     private static final Pattern TOKEN =
             Pattern.compile("\\[\\[((?:brand|company|support|web|source|data|desktop)(?:\\.[a-z]+)?(?::[a-z]{2,8})?)]]");
 
@@ -50,10 +54,13 @@ public final class BrandConfig {
 
     private final Folder files;
     private final JsonNode brand;
+    /** pricing.json: what the brand sells, by site; empty when the brand has no such file. */
+    private final JsonNode pricing;
 
-    private BrandConfig(Folder files, JsonNode brand) {
+    private BrandConfig(Folder files, JsonNode brand, JsonNode pricing) {
         this.files = files;
         this.brand = brand;
+        this.pricing = pricing;
     }
 
     public static BrandConfig get() {
@@ -79,10 +86,71 @@ public final class BrandConfig {
             if (brand.path("sites") instanceof ObjectNode sites) {
                 SITE_IDS.stream().filter(id -> sites.has(id) && !sites.get(id).path("enabled").asBoolean(true)).forEach(sites::remove);
             }
-            return new BrandConfig(files, brand);
+            BrandConfig config = new BrandConfig(files, brand, pricing(files));
+            config.requireOwnUnlockPrices();
+            return config;
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read brand.json", e);
         }
+    }
+
+    private static JsonNode pricing(Folder files) throws IOException {
+        try (InputStream in = files.open("pricing.json")) {
+            return in == null ? MissingNode.getInstance() : new ObjectMapper().readTree(in);
+        }
+    }
+
+    /**
+     * An unlock without a price means "no limit" ({@link #isLimited}). Our own product must never lose its limits because
+     * a file is missing, so it does not start then (missingUnlocks() in brand/tools/lib/brand.cjs: the same).
+     */
+    private void requireOwnUnlockPrices() {
+        if (!DEFAULT_BRAND_ID.equals(id())) return;
+        for (String site : SITE_IDS) {
+            if (!isEnabled(site)) continue;
+            for (String unlock : UNLOCKS) {
+                if (price(site, "unlocks", unlock) == null) {
+                    throw new IllegalStateException("brand/pricing.json has no price for " + site + ".unlocks[\"" + unlock
+                            + "\"]; the default brand must have it");
+                }
+            }
+        }
+    }
+
+    // ---- what the brand sells (pricing.json) ----
+
+    /**
+     * Whether the brand sells something on a site: "pro" (the plan), "topUp" or "marketplace" (paid items). What
+     * pricing.json leaves out is not sold: no order may be made for it and it is not offered.
+     */
+    public boolean sells(String siteId, String block) {
+        return !sold(siteId).path(block).isMissingNode();
+    }
+
+    /** Whether an app shop ("appstore", "googleplay", "wxvp") sells the plan ("pro") or credit ("topUp") on a site. */
+    public boolean sellsIn(String shop, String siteId, String block) {
+        return !sold(siteId).path(block).path("products").path(shop).isMissingNode();
+    }
+
+    /** The App Store product of the plan; empty when the App Store does not sell it. */
+    public String appStorePlan(String siteId) {
+        return sold(siteId).at("/pro/products/appstore").asText("");
+    }
+
+    /** An amount in fen (cn) or US cents (intl), for example price("cn", "pro", "monthly"); null when there is none. */
+    public Long price(String siteId, String block, String name) {
+        JsonNode price = sold(siteId).path(block).path(name);
+        return price.isIntegralNumber() ? price.asLong() : null;
+    }
+
+    /** Whether the free limit that an unlock lifts applies on a site: only where the unlock can be bought. */
+    public boolean isLimited(String siteId, String unlock) {
+        return DEFAULT_BRAND_ID.equals(id()) || price(siteId, "unlocks", unlock) != null;
+    }
+
+    /** The prices of a site; null means the default site. */
+    private JsonNode sold(String siteId) {
+        return pricing.path(siteId == null ? text("sites.default") : siteId);
     }
 
     // ---- values ----
@@ -338,7 +406,8 @@ public final class BrandConfig {
         String site = "sites." + siteId + ".";
         return switch (token) {
             case "brand" -> or(text(name + "full"), name());
-            case "brand.tagline" -> tagline(locale);
+            case "brand.tagline" -> copy("tagline", locale);
+            case "brand.edition" -> copy("edition", locale);
             case "brand.short" -> or(text(name + "short"), text("name.short"));
             case "company" -> company("company.legalName.", locale);
             case "company.short" -> company("company.shortName.", locale);
@@ -360,11 +429,11 @@ public final class BrandConfig {
     }
 
     /** From copy.json, by the rule in brand/README.md. */
-    private String tagline(String locale) {
+    private String copy(String name, String locale) {
         try {
             String copy = file("copy.json");
             if (copy == null) return null;
-            JsonNode line = new ObjectMapper().readTree(copy).at("/copy/tagline");
+            JsonNode line = new ObjectMapper().readTree(copy).at("/copy/" + name);
             String hant = "zh-TW".equals(locale) ? line.path("zh-Hant").asText(null) : null;
             return or(hant, line.path(locale.startsWith("zh") ? "zh" : "en").asText(null));
         } catch (IOException e) {

@@ -103,6 +103,9 @@ node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" backend/target/backen
 
 - 品牌在构建时写进 jar，运行时改不了。服务器上原有的环境变量（`SMS_SIGN_NAME`、`MAIL_FROM_NAME`、`AI_ACCOUNT_BASE_URL` 等）仍然优先。
   The brand is fixed in the jar. Environment variables such as `SMS_SIGN_NAME`, `MAIL_FROM_NAME` or `AI_ACCOUNT_BASE_URL` still win.
+- 套餐、充值、解锁和付费插件的价格写在品牌目录的 `pricing.json`。没有这个文件就什么都不卖：后端不建单，剪贴板和文件缓存区的免费额度也不执行。
+  Plans, top-ups, unlocks and paid plugins are sold only when `pricing.json` of your brand names a price. Without that file the
+  backend makes no order, and the free limits of the clipboard and the file stage do not apply.
 - 自己设计验证码邮件：把 `sign-in-code.zh-CN.html` 等放进品牌目录的 `templates/email/`，文件名与变量见
   [`brand/templates.md`](../brand/templates.md)。不放就用内置的纯文本邮件。
   To design the code emails yourself, put the files named in `brand/templates.md` into `templates/email/` of your brand folder.

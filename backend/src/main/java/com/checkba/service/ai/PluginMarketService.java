@@ -230,6 +230,7 @@ public class PluginMarketService {
                                 && compareSemver(view.getVersion(), local.getVersion()) > 0);
                     });
         }
+        list.removeIf(view -> !purchaseGate.isListed(view.getPriceCents(), view.isPurchased()));
         purchaseGate.assertConnection(connection);
         return list;
     }

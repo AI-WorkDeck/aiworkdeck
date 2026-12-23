@@ -50,14 +50,15 @@ test('servers, account links, languages and texts follow the brand', () => {
   })
 })
 
-test('a brand without a source address shows the copyright line only', () => {
+test('a brand without a source address shows its copyright line and the original project, without links', () => {
   const html = evaluate('onesite', `
     import fs from 'node:fs'
     import { renderLegalNoticeHtml } from './legal-notice-html.mjs'
     console.log(JSON.stringify(renderLegalNoticeHtml(fs.readFileSync('taskpane.html', 'utf8'))))`)
   const footer = html.match(/<footer[\s\S]*<\/footer>/)[0]
   assert.match(footer, /独站测试有限公司/)
-  assert.doesNotMatch(footer, /<a |<details|AGPL|\{\{/)
+  assert.match(footer, /Based on AI WorkDeck/)
+  assert.doesNotMatch(footer, /<a |<details|\{\{/)
 })
 
 /** A copy of a test brand with other names, for as long as run() takes. */
@@ -149,4 +150,29 @@ test('a missing name form in an offered language stops, it does not hide the oth
     try { i18n.loadDictionaries({ '../locales/ja-JP.js': { default: { x: '[[brand:nothere]]' } } }) } catch (e) { error = e.message }
     console.log(JSON.stringify(error))`
   assert.match(evaluate('acme', code), /\[\[brand:nothere\]\] has no value/)
+})
+
+test('another brand names itself and the original project in the legal notice, without contributors and a trademark claim', () => {
+  const footer = (dir) => execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs'
+    import { renderLegalNoticeHtml } from './legal-notice-html.mjs'
+    process.stdout.write(renderLegalNoticeHtml(fs.readFileSync('taskpane.html', 'utf8')).split('<footer')[1].split('</footer>')[0])`],
+  { cwd: addin, encoding: 'utf8', env: { ...process.env, AWD_BRAND_DIR: dir } })
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'))
+  try {
+    fs.cpSync(brandDir('acme'), copy, { recursive: true })
+    const file = path.join(copy, 'brand.json')
+    const brand = JSON.parse(fs.readFileSync(file, 'utf8'))
+    brand.source = { url: 'https://git.acmedesk.example/desk', noticeText: { zh: '顶点的说明。', en: 'Notice of Acme.' } }
+    fs.writeFileSync(file, JSON.stringify(brand))
+    for (const [dir, own] of [[brandDir('acme'), ''], [copy, 'Notice of Acme. ']]) {
+      const html = footer(dir)
+      assert.match(html, />© 2026 Acme Testing Ltd</)
+      assert.ok(html.includes(`>${own}Based on AI WorkDeck. Copyright 2026 `), html)
+      assert.doesNotMatch(html, /and Acme Desk contributors|贡献者|商标|a trademark|Trademark(?!")/)
+      assert.equal(html.includes('https://git.acmedesk.example/desk/blob/master/LICENSE'), own !== '')
+    }
+  } finally {
+    fs.rmSync(copy, { recursive: true })
+  }
 })

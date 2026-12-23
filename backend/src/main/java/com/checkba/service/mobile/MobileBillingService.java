@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.model.entity.AccountBinding;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountBindingRepository;
@@ -147,6 +148,9 @@ public class MobileBillingService {
     /** 充值下单/查单的总开关，默认关，见 {@link #requireRechargeEnabled()}。 */
     private final boolean rechargeEnabled;
 
+    /** 品牌在每个站点卖什么各写各的（pricing.json）；不卖的不建单。确认与查单不拦：钱已经付过了。 */
+    private final com.checkba.service.site.SiteProfileService site;
+
     private final Map<Long, CachedBalance> balanceCache = new ConcurrentHashMap<>();
 
     private record CachedBalance(MobileBillingClient.BalanceResult value, long expiresAtMillis) {
@@ -158,10 +162,12 @@ public class MobileBillingService {
     public MobileBillingService(MobileBillingClient billing,
                                 AccountBindingRepository accountBindingRepository,
                                 UserRepository userRepository,
+                                com.checkba.service.site.SiteProfileService site,
                                 @Value("${mobile.billing.recharge-enabled:false}") boolean rechargeEnabled) {
         this.billing = billing;
         this.accountBindingRepository = accountBindingRepository;
         this.userRepository = userRepository;
+        this.site = site;
         this.rechargeEnabled = rechargeEnabled;
     }
 
@@ -279,6 +285,9 @@ public class MobileBillingService {
                     "Unsupported payment channel; please update the app and try again"));
         }
 
+        requireSold(ch == null || CHANNEL_WXPAY_APP.equals(ch) ? BrandConfig.get().sells(site.currentSite(), "topUp")
+                : BrandConfig.get().sellsIn(ch, site.currentSite(), "topUp"));
+
         final String finalProduct = product;
         final String finalCode = code;
         return callWithAccount(userId, true, true,
@@ -382,7 +391,8 @@ public class MobileBillingService {
     }
 
     public MobileBillingClient.SubscriptionCapability appstoreSubscriptionCapability(Long userId) {
-        if (!rechargeEnabled) return new MobileBillingClient.SubscriptionCapability(false, "pro.monthly.cny.149");
+        String product = BrandConfig.get().appStorePlan(site.currentSite());
+        if (!rechargeEnabled || product.isEmpty()) return new MobileBillingClient.SubscriptionCapability(false, product);
         String accountId;
         try {
             accountId = requireAccountId(userId);
@@ -396,6 +406,7 @@ public class MobileBillingService {
 
     public MobileBillingClient.SubscriptionPreparation prepareAppstoreSubscription(Long userId) {
         requireRechargeEnabled();
+        requireSold(!BrandConfig.get().appStorePlan(site.currentSite()).isEmpty());
         // Only this explicit purchase action may create an account; restore/confirm never does.
         return callWithAccount(userId, true, false, billing::prepareAppstoreSubscription);
     }
@@ -419,7 +430,7 @@ public class MobileBillingService {
      * {@code available=false, reason=not_connected}.
      */
     public MobileBillingClient.ProQuote proQuote(Long userId) {
-        if (!rechargeEnabled) return MobileBillingClient.ProQuote.unavailable("disabled");
+        if (!rechargeEnabled || !BrandConfig.get().sells(site.currentSite(), "pro")) return MobileBillingClient.ProQuote.unavailable("disabled");
         try {
             return callWithAccount(userId, false, true, billing::proQuote);
         } catch (MobileBillingFailureException e) {
@@ -437,6 +448,7 @@ public class MobileBillingService {
     public MobileBillingClient.RechargeOrder createPro(Long userId, String skuId, Long amountCents,
                                                        String idempotencyKey) {
         requireRechargeEnabled();
+        requireSold(BrandConfig.get().sells(site.currentSite(), "pro"));
         String sku = trimToNull(skuId);
         if (sku == null || !PRO_SKUS.contains(sku)) {
             throw new IllegalArgumentException(LangText.of(
@@ -557,6 +569,13 @@ public class MobileBillingService {
             throw new MobileBillingFailureException(MobileBillingKind.DISABLED, LangText.of(
                     "此服务器未开通统一账户充值",
                     "Unified account top-up is not enabled on this server"));
+        }
+    }
+
+    private static void requireSold(boolean sold) {
+        if (!sold) {
+            throw new MobileBillingFailureException(MobileBillingKind.DISABLED, LangText.of(
+                    "此项目目前不出售", "This is not for sale at the moment"));
         }
     }
 
