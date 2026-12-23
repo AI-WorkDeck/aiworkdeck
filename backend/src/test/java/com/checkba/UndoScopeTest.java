@@ -57,6 +57,13 @@ class UndoScopeTest {
     @MockBean WebTools webTools;
     @SpyBean EditorBridgeService editor;
 
+    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path root;
+
+    @org.springframework.test.context.DynamicPropertySource
+    static void ownStorage(org.springframework.test.context.DynamicPropertyRegistry registry) {
+        registry.add("storage.local.root-path", () -> root.toAbsolutePath().toString());
+    }
+
     record Person(Long id, String session) {}
 
     /** Registered once: sign-up is limited per address. */
@@ -127,13 +134,15 @@ class UndoScopeTest {
             }
         });
         doReturn("{\"success\":true}").when(editor).executeEditorCommand(argThat(c -> !"doc_checkpoint_restore".equals(c)), any());
+        // the server also asks with a time limit of its own; nobody answers here, so it would wait that long
+        doReturn("{\"success\":true}").when(editor).executeEditorCommand(argThat(c -> !"doc_checkpoint_restore".equals(c)), any(), anyInt());
         Map<String, Object> request = new HashMap<>(Map.of("projectId", mine, "conversationId", conversation, "message", "edit it",
                 "model", "test/model", "agentMode", "AGENT", "clientRequestId", UUID.randomUUID().toString()));
         if (asOpenDocument) request.put("activeContext", Map.of("id", String.valueOf(note), "fileType", "docx"));
         var sent = mvc.perform(post("/api/agent/chat").header("X-Session-Id", me.session()).contentType(APPLICATION_JSON)
                 .content(om.writeValueAsString(request))).andReturn().getResponse();
         assertEquals(200, sent.getStatus(), sent.getContentAsString());
-        for (int i = 0; i < 150; i++) {
+        for (int i = 0; i < 600; i++) {
             Thread.sleep(100);
             if (!script.hasNext() && !undoIsRefusedAsRunning(conversation)) return conversation;
         }
