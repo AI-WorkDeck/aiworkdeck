@@ -24,7 +24,7 @@ test('the default brand gives the installer exactly the identity it always had',
     copyright: 'Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors. Licensed under the GNU AGPL v3.0 or later. Source: https://github.com/AI-WorkDeck/aiworkdeck',
     extraMetadata: { name: 'aiworkdeck-desktop', description: 'AI WorkDeck', author: 'AI WorkDeck contributors' },
     mac: { icon },
-    win: { icon },
+    win: { icon, signtoolOptions: { sign: 'scripts/sign-win.js' } },
     dmg: { title: 'AI WorkDeck ${version}', background: path.join(dir, 'art/dmg-background.png') },
     nsis: {
       installerSidebar: path.join(dir, 'art/installer-sidebar.bmp'),

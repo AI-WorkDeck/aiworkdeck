@@ -60,8 +60,8 @@ of the default brand is left. It needs Node.js 22.12, a JDK 21 and Maven; nothin
 AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1
 ```
 
-On GitHub, add one small workflow to your fork that calls `desktop-build.yml`; the example is at the top of that file.
-A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).
+On GitHub, one small workflow in your fork calls `.github/workflows/brand-desktop.yml`; the example and the signing secrets
+are at the top of that file. A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).
 
 ### Clean Enterprise Build（dev-board#1941）
 

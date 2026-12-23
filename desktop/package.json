@@ -286,7 +286,6 @@
         }
       ],
       "signtoolOptions": {
-        "sign": "scripts/sign-win.js",
         "signingHashAlgorithms": [
           "sha256"
         ]
