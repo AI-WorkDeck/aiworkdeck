@@ -279,7 +279,7 @@ jobs:
       version: ${{ inputs.version }}
 ```
 
-4. 提交后，在 Actions 页面运行它。完成后可以下载三份东西：`android`、`ios`、`miniprogram`。
+4. 提交后，在 Actions 页面运行它。安卓和小程序几分钟，iOS 将近一小时。完成后可以下载三份东西：`android`、`ios`、`miniprogram`。
 
 这样构建出来的包没有签名，只能证明品牌没有问题，不能上架。它也不会替你上传到任何应用商店。
 签名要用的密钥和写法，见手机仓库 [docs/BRAND.md](https://github.com/AI-WorkDeck/aiworkdeck-mobile/blob/main/docs/BRAND.md) 第 4 节。
