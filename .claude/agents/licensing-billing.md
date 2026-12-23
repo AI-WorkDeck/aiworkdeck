@@ -428,6 +428,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 **卖什么、卖多少钱来自品牌目录的 `pricing.json`**（按站点；`BrandConfig.sells / sellsCreditIn / price / isLimited`）：没写的不卖——`AccountService`（Pro、充值、解锁、插件通行证）、
 `MobileBillingService`（报价、下单、各应用商店档位）和 `MarketPurchaseGate`（付费项不列出、不能装）都在本机拒绝，不联系官网；查单与确认不拦，钱已经付过。
 某个解锁没有价格 = 那条免费额度不执行（`EntitlementService.isEnabled` 恒真），服务器自己的空间、文件大小、保留时间限制不变。默认品牌缺 `pricing.json` 或缺解锁价时拒绝启动。测试 `BrandPricingTest`。
+额度用完的提示有两套：站点卖充值时说「充值后重试」，不卖时改说请联系运营方。后端走 `TopUp.text(键, 中, 英)`，第二套 20 语种在 `i18n/no-top-up.json`；加载项用 `sellsTopUp(serverUrl)`。新写这类文案必须两套都有，`BrandTopUpTextTest` 会扫源码。
 数据目录名是 `ids.dataDirName`：Spring 里写 `${awd.data-dir}`，Java 里用 `BrandConfig.get().dataDir()`，不要再写 `.aiworkdeck`。
 文案里不写产品名、公司名、客服邮箱，写令牌 `[[brand]]`、`[[company]]`、`[[support.main]]`（全表见 `brand/README.md`）：`LangText.branded(...)`（`LangText.of` 不替换：里面常拼着用户数据）、`i18n/*.json`、
 `prompts/*.md`、`@Tool` 说明与 `static/` 两个页面会自动替换；只有一种语言的字符串用 `LangText.zh(...)` / `LangText.en(...)` 包一层。
