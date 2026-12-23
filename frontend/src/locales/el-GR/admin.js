@@ -340,6 +340,8 @@ export default {
   "noFeedbackYet": "Κανένα σχόλιο ακόμη",
   "kindIdea": "Πρόταση",
   "kindBug": "Αναφορά σφάλματος",
+  "priorityReview": "Έλεγχος κατά προτεραιότητα",
+  "reviewOverdue": "Πάνω από 30 ημέρες",
   "unknownUser": "Άγνωστος χρήστης",
   "onlyAttachment": "(μόνο στιγμιότυπο ή φωνή)",
   "unknownPage": "Άγνωστη σελίδα",

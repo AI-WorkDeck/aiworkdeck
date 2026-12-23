@@ -340,6 +340,8 @@ export default {
   "noFeedbackYet": "لا توجد ملاحظات بعد",
   "kindIdea": "اقتراح",
   "kindBug": "تقرير خطأ",
+  "priorityReview": "مراجعة ذات أولوية",
+  "reviewOverdue": "أكثر من 30 يومًا",
   "unknownUser": "مستخدم غير معروف",
   "onlyAttachment": "(لقطة شاشة أو صوت فقط)",
   "unknownPage": "صفحة غير معروفة",

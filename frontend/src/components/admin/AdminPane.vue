@@ -886,6 +886,8 @@
               >
                 <view class="fb-item-head">
                   <text class="fb-chip" :class="'fb-chip-' + fb.status.toLowerCase()">{{ statusLabel(fb.status) }}</text>
+                  <text v-if="fb.priorityReview" class="fb-chip fb-chip-failed">{{ $t('admin.priorityReview') }}</text>
+                  <text v-if="fb.reviewOverdue" class="fb-chip fb-chip-failed">{{ $t('admin.reviewOverdue') }}</text>
                   <text class="fb-item-title">#{{ fb.id }} · {{ fb.kind === 'IDEA' ? $t('admin.kindIdea') : $t('admin.kindBug') }}</text>
                   <text class="fb-item-meta">{{ fb.username || $t('admin.unknownUser') }} · {{ shortTime(fb.createdAt) }}</text>
                 </view>

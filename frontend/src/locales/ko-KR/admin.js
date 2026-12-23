@@ -340,6 +340,8 @@ export default {
   "noFeedbackYet": "아직 피드백 없음",
   "kindIdea": "제안",
   "kindBug": "버그 보고",
+  "priorityReview": "우선 검토 필요",
+  "reviewOverdue": "30일 초과",
   "unknownUser": "알 수 없는 사용자",
   "onlyAttachment": "(스크린샷 또는 음성만)",
   "unknownPage": "알 수 없는 페이지",

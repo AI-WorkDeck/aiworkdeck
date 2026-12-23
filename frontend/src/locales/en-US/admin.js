@@ -371,6 +371,8 @@ export default {
   noFeedbackYet: 'No feedback yet',
   kindIdea: 'Suggestion',
   kindBug: 'Bug report',
+  priorityReview: 'Priority review',
+  reviewOverdue: 'Over 30 days',
   unknownUser: 'Unknown user',
   onlyAttachment: '(screenshot or voice only)',
   unknownPage: 'Unknown page',

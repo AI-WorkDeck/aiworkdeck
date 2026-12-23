@@ -42,6 +42,7 @@ public class UserActivityLogRetentionTest {
     @Autowired UserActivityLogService service;
     @Autowired UserActivityLogRepository repository;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     private Long save(String actionType, int ageDays) {
         UserActivityLog row = new UserActivityLog();
@@ -55,13 +56,28 @@ public class UserActivityLogRetentionTest {
     @Test
     protected void scheduledPurgeRemovesExpiredRowsOfEveryKindAndKeepsTheRest() {
         repository.deleteAll();
-        List<String> types = List.of("OPEN_FILE", "OPEN_URL", "ai_tool", "mobile_assistant_content");
+        List<String> types = List.of("OPEN_FILE", "OPEN_URL", "ai_tool");
         for (String type : types) save(type, 181);
-        List<Long> kept = types.stream().map(type -> save(type, 179)).toList();
+        List<Long> kept = new java.util.ArrayList<>(types.stream().map(type -> save(type, 179)).toList());
+        kept.add(save("mobile_assistant_content", 181)); // 另有期限，见 SafetyRecordRetentionTest
 
         service.purgeOld();
 
         assertEquals(kept, repository.findAll().stream().map(UserActivityLog::getId).sorted().toList());
+    }
+
+    /** 老库里可能有类型为空的行：按一般类型到期删除。 */
+    @Test
+    protected void rowsWithoutATypeExpireLikeTheRest() {
+        repository.deleteAll();
+        jdbc.execute("alter table user_activity_log alter column action_type drop not null");
+        Long expired = save("OPEN_FILE", 181), kept = save("OPEN_FILE", 179);
+        jdbc.update("update user_activity_log set action_type = null");
+
+        service.purgeOld();
+
+        assertEquals(List.of(kept), jdbc.queryForList("select id from user_activity_log", Long.class), "expired: " + expired);
+        jdbc.update("delete from user_activity_log");
     }
 
     @Test

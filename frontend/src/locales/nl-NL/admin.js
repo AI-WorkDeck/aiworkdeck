@@ -340,6 +340,8 @@ export default {
   "noFeedbackYet": "Nog geen feedback",
   "kindIdea": "Suggestie",
   "kindBug": "Bugrapport",
+  "priorityReview": "Met voorrang beoordelen",
+  "reviewOverdue": "Langer dan 30 dagen",
   "unknownUser": "Onbekende gebruiker",
   "onlyAttachment": "(alleen screenshot of spraak)",
   "unknownPage": "Onbekende pagina",
