@@ -442,7 +442,7 @@ public class AiAgentController {
                                         @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (!canUseConversation(conversationId, userId)) return forbidden();
-        java.util.List<java.util.Map<String, Object>> files = documentCheckpointService.describeCheckpoint(conversationId);
+        java.util.List<java.util.Map<String, Object>> files = documentCheckpointService.describeCheckpoint(conversationId, userId);
         return ResponseEntity.ok(java.util.Map.of("status", "ok", "available", !files.isEmpty(), "files", files));
     }
 
@@ -461,7 +461,7 @@ public class AiAgentController {
                     "message", LangText.of("AI 仍在运行，请等它停下后再撤销", "The AI is still running. Undo after it stops.")));
         }
         log.info("Undo run requested: conv={}, user={}", conversationId, userId);
-        var result = documentCheckpointService.restoreForUser(conversationId);
+        var result = documentCheckpointService.restoreForUser(conversationId, userId);
         switch (result.status()) {
             case NO_CHECKPOINT:
                 return ResponseEntity.status(404).body(java.util.Map.of("status", "error", "code", "NO_CHECKPOINT",

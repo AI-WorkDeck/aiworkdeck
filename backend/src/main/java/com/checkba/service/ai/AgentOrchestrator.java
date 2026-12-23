@@ -1869,8 +1869,9 @@ public class AgentOrchestrator {
                     : dev.langchain4j.data.message.UserMessage.from(input.getMessage()));
             if (request.getActiveContext() != null && request.getActiveContext().getId() != null) {
                 try {
-                    guard.activeFileId = Long.parseLong(request.getActiveContext().getId().trim());
-                    guard.activeFileName = request.getActiveContext().getName();
+                    Long active = Long.parseLong(request.getActiveContext().getId().trim());
+                    guard.activeFileId = worksWithFile(active, input.getProjectId(), userId) ? active : null;
+                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
                 } catch (NumberFormatException ignore) { }
             }
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
@@ -2714,6 +2715,21 @@ public class AgentOrchestrator {
         return ASK_READ_TOOLS.contains(toolName) || toolRegistry.declaredReadToolNames().contains(toolName);
     }
 
+    /**
+     * 编号来自请求体或模型参数：只有会话项目里的、或本人以律师身份参加的项目里的文件，才当作活跃文档（建快照另按写权限判断）。
+     * 查不到的编号放行（没有内容可取，后面的步骤各自处理）。
+     */
+    private boolean worksWithFile(Long fileId, Long projectId, Long userId) {
+        com.checkba.model.entity.ProjectFile file = projectFileService == null ? null
+                : projectFileService.findFile(fileId).orElse(null);
+        if (file == null) return true;
+        if (Boolean.TRUE.equals(file.getIsDeleted())) return false;
+        if (java.util.Objects.equals(projectId, file.getProjectId())) return true;
+        return userId != null && projectMemberService != null
+                && projectMemberService.hasReadPermission(file.getProjectId(), userId)
+                && !projectMemberService.isClient(file.getProjectId(), userId);
+    }
+
     private ToolRegistry.ToolResult dispatchTool(String toolName, String argsJson,
                                                  Long projectId, String conversationId,
                                                  Long userId, String modelId, RunGuard guard) {
@@ -2762,13 +2778,13 @@ public class AgentOrchestrator {
             // 文本文件工具只快照它真正写的那份（下面 textTarget）：给没被改的活跃文档也建快照，
             // 撤销时会把用户此后对它的修改悄悄抹掉（dev-board#2087）
             if (modifies && guard.activeFileId != null && textEditTarget(toolName, argsJson) == null) {
-                documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId);
+                documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId, userId);
             }
         }
         // 直接写文本文件字节的工具改的是参数里那份文件，不一定是活跃文档：同样先快照，
         // 「撤销本次 AI 修改」才覆盖得到 .md/.txt（dev-board#2087）
         Long textTarget = guard == null ? null : textEditTarget(toolName, argsJson);
-        if (textTarget != null) documentCheckpointService.ensureCheckpoint(conversationId, textTarget);
+        if (textTarget != null) documentCheckpointService.ensureCheckpoint(conversationId, textTarget, userId);
 
         // 活跃文档确定性兜底：提示词层面的约束对弱模型不可靠（system prompt 声明与末位提醒
         // 都被无视过），这里在分发层直接拦截，不再指望模型自觉。
@@ -2883,11 +2899,13 @@ public class AgentOrchestrator {
                 String fid = extractArg(argsJson, "fileId");
                 if (fid != null && !fid.isEmpty()) {
                     Long opened = Long.parseLong(fid.trim());
-                    if (!opened.equals(guard.activeFileId)) {
-                        widenDocKindIfTypeChanged(guard, opened, conversationId);
+                    if (worksWithFile(opened, projectId, userId)) {
+                        if (!opened.equals(guard.activeFileId)) {
+                            widenDocKindIfTypeChanged(guard, opened, conversationId);
+                        }
+                        guard.activeFileName = activeDocNameAfterOpen(guard.activeFileId, guard.activeFileName, opened);
+                        guard.activeFileId = opened;
                     }
-                    guard.activeFileName = activeDocNameAfterOpen(guard.activeFileId, guard.activeFileName, opened);
-                    guard.activeFileId = opened;
                 }
             } catch (Exception ignore) { /* fileId 非数字时保持原值 */ }
         }
@@ -3622,9 +3640,10 @@ public class AgentOrchestrator {
             if (!restartAccountMatches(cp)) continue;
             try { requireInboxProjectAccess(row.getProjectId(), userId); }
             catch (SecurityException denied) { continue; }
-            pending.add(new RestartPending(row.getConversationId(), row.getProjectId(),
-                    cp.path("guard").path("activeFileId").isNumber() ? cp.path("guard").path("activeFileId").longValue() : null,
-                    cp.path("guard").path("activeFileName").asText(null)));
+            Long active = cp.path("guard").path("activeFileId").isNumber() ? cp.path("guard").path("activeFileId").longValue() : null;
+            if (active != null && !worksWithFile(active, row.getProjectId(), userId)) active = null;
+            pending.add(new RestartPending(row.getConversationId(), row.getProjectId(), active,
+                    active == null ? null : cp.path("guard").path("activeFileName").asText(null)));
         }
         return pending;
     }
@@ -3695,6 +3714,10 @@ public class AgentOrchestrator {
             guard.inboxItemId = row.getId();
             guard.userId = userId;
             guard.originalRequest = request;
+            if (guard.activeFileId != null && !worksWithFile(guard.activeFileId, projectId, userId)) {
+                guard.activeFileId = null;
+                guard.activeFileName = null;
+            }
             if (data.path("decisionChannel").isTextual() && !guard.decisionAbandoned) {
                 guard.decisionContext = new DecisionAssistContext(request.isDecisionAssistEnabled(), projectId, userId,
                         conversationId, request.getModel(), com.checkba.config.AiModelProperties.Provider.valueOf(data.path("decisionChannel").asText()));
@@ -4073,8 +4096,9 @@ public class AgentOrchestrator {
             }
             if (request.getActiveContext() != null && request.getActiveContext().getId() != null) {
                 try {
-                    guard.activeFileId = Long.parseLong(request.getActiveContext().getId().trim());
-                    guard.activeFileName = request.getActiveContext().getName();
+                    Long active = Long.parseLong(request.getActiveContext().getId().trim());
+                    guard.activeFileId = worksWithFile(active, request.getProjectId(), userId) ? active : null;
+                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
                 } catch (NumberFormatException ignore) { /* 非数字 ID（如临时文件）不做检查点 */ }
             }
             guard.defaultOutputFolderId = com.checkba.service.ai.tools.GeneratedFileLocation.initialParent(

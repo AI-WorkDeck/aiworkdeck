@@ -210,7 +210,7 @@ class AgentOrchestratorNoEditTurnTest {
             assertTrue(round.contains(READ), "只读工具照常下发：" + round);
         }
         verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
-        verify(checkpoints, never()).ensureCheckpoint(any(), any());
+        verify(checkpoints, never()).ensureCheckpoint(any(), any(), any());
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
                 && t.text().equals(AgentOrchestrator.NO_EDIT_TOOL_REFUSAL)), "拒绝说明交回模型");
     }
@@ -311,18 +311,20 @@ class AgentOrchestratorNoEditTurnTest {
             return current.get() == null
                     ? "{\"error\": \"No active conversation. Please ensure a document is open.\"}" : "{\"success\":true}";
         });
+        var members = mock(com.checkba.service.ProjectMemberService.class);
+        when(members.hasWritePermission(any(), any())).thenReturn(true);
         DocumentCheckpointService real = new DocumentCheckpointService(files, factory, bridge,
-                new com.fasterxml.jackson.databind.ObjectMapper());
+                new com.fasterxml.jackson.databind.ObjectMapper(), members);
         orchestrator = build(real, bridge);
         List<String> results = new CopyOnWriteArrayList<>();
         when(toolRegistry.execute(eq("doc_restore_checkpoint"), any(), any())).thenAnswer(inv -> {
-            String out = real.restore("conv-real");
+            String out = real.restore("conv-real", 7L);
             results.add(out);
             return new ToolRegistry.ToolResult(out, null, !out.startsWith("Error"));
         });
         String args = "{\"confirmation\":\"discard_current_turn_changes\",\"reason\":\"用户要求不改\"}";
         run("conv-real", "把第3条地域补上越南", call("doc_restore_checkpoint", args));
-        real.ensureCheckpoint("conv-real", 1L); // 本轮第一次修改前建的快照
+        real.ensureCheckpoint("conv-real", 1L, 7L); // 本轮第一次修改前建的快照
         String card = null;
         for (int i = 0; i < sseEvents.size(); i++) if ("ask_user".equals(sseEvents.get(i))) card = sseData.get(i);
         String id = cn.hutool.json.JSONUtil.parseObj(card).getStr("id");
