@@ -38,6 +38,14 @@ public class TaskTools implements AgentToolComponent {
 
     private final ProjectTaskService projectTaskService;
 
+    /** 列近期文件用（recentFileRows 与 fileAccess 缺一不附）；手工构造（单测）时没有。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.repository.ProjectFileRepository recentFileRows;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.ai.ClientCapabilityService clientCapabilities;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.ProjectFileAccessService fileAccess;
+
     @Tool("为当前项目创建一条事项（截止日、开庭、会议、待办等），创建后出现在项目日程与事项列表中供用户跟踪，并标记为 AI 建议。" +
           "type 取值：DEADLINE=截止日（默认，如举证期限、上诉期、提交材料截止）、HEARING=开庭、MEETING=会议/约谈、TODO=待办、OTHER=其他。" +
           DATE_RULE +
@@ -270,8 +278,8 @@ public class TaskTools implements AgentToolComponent {
         if (tasks.isEmpty()) {
             // 空列表必须给明确文案，不能返回空字符串——空白工具输出会掀翻整轮对话
             // （ToolExecutionResultMessage.ensureNotBlank，见 .claude/agents/ai-chat.md 已知地雷）。
-            return crossProject ? "你可访问的项目在该区间内暂无日程任务。"
-                    : "项目「" + narrowed.getName() + "」在该区间内暂无日程任务。";
+            return (crossProject ? "你可访问的项目在该区间内暂无日程任务。"
+                    : "项目「" + narrowed.getName() + "」在该区间内暂无日程任务。") + recentFiles(narrowed, projectId, userId);
         }
         final String narrowedName = narrowed == null ? null : narrowed.getName();
 
@@ -281,7 +289,7 @@ public class TaskTools implements AgentToolComponent {
         boolean split = crossProject && projectId != null && !projectTaskService.isScratchProject(projectId);
         if (!split) {
             for (Map<String, Object> t : tasks) sb.append(row(t, crossProject, narrowedName));
-            return sb.toString();
+            return sb.append(recentFiles(narrowed, projectId, userId)).toString();
         }
         List<Map<String, Object>> here = tasks.stream().filter(t -> projectId.equals(t.get("projectId"))).toList();
         List<Map<String, Object>> others = tasks.stream().filter(t -> !projectId.equals(t.get("projectId"))).toList();
@@ -295,7 +303,29 @@ public class TaskTools implements AgentToolComponent {
             sb.append("其他项目（").append(others.size()).append(" 项）：\n");
             for (Map<String, Object> t : others) sb.append(row(t, true, null));
         }
-        return sb.toString();
+        return sb.append(recentFiles(narrowed, projectId, userId)).toString();
+    }
+
+    /**
+     * 日程之外：点名那个项目（没点名就是当前项目）最近进来的文件（dev-board#2588）。只在对话轮次里附：MCP、插件、
+     * 后台调用没有 runId；交办运行有自己的读取范围；Office / WPS 会话的范围是打开的那份文档；隐藏工作区不是一个案件。
+     * 点名的项目里本人可能只是客户：客户一份也不列，其余按 {@link com.checkba.service.ProjectFileAccessService} 过滤。
+     */
+    private String recentFiles(com.checkba.model.entity.Project narrowed, Long projectId, Long userId) {
+        Long id = narrowed != null ? narrowed.getId() : projectId;
+        ToolContext ctx = ToolContextHolder.get();
+        if (recentFileRows == null || fileAccess == null || id == null || ctx == null || ctx.runId() == null
+                || com.checkba.service.ai.FileReadLedger.armed(ctx.conversationId())
+                || clientCapabilities != null && clientCapabilities.capabilityOf(ctx.conversationId())
+                        == com.checkba.service.ai.ClientCapabilityService.Capability.OFFICE
+                || projectTaskService.isHiddenWorkspace(id)) return "";
+        // doc_list_project_files 只列当前项目；别的项目只能跨项目按名称找
+        String seeRest = id.equals(projectId)
+                ? LangText.of("用 doc_list_project_files 可以看到", "doc_list_project_files shows them")
+                : LangText.of("用 search_project_files（scope=all，按文件名片段）可以找到", "search_project_files (scope=all, by part of the file name) finds them");
+        return RecentFiles.orNone(id, () -> fileAccess.isClient(id, userId) ? "" : (narrowed != null ? "" : LangText.of("\n以下只列当前项目的文件，其他项目的没有列出。",
+                "\nOnly the current project's files are listed below; other projects' files are not.")) + RecentFiles.note(id, recentFileRows,
+                        fileAccess.readFilterForProject(id, userId), seeRest, java.time.LocalDateTime.now()));
     }
 
     /** task_list 的一行：id | 项目 | 类型 | 标题 | 时间 | 状态 | 负责人 | 文件。 */

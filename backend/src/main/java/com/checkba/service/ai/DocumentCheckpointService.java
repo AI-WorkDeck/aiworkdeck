@@ -163,7 +163,13 @@ public class DocumentCheckpointService {
     public record RestoreFailure(Long fileId, String name, String error, boolean missing) {}
 
     /** 一次恢复的结果：恢复成功的文件名（按快照登记序）与失败清单。 */
-    public record RestoreOutcome(java.util.List<String> restored, java.util.List<RestoreFailure> failures) {}
+    /** {@code restoredFileIds} lines up with {@code restored} (dev-board#2604: the next turn names only what was restored). */
+    public record RestoreOutcome(java.util.List<String> restored, java.util.List<RestoreFailure> failures,
+                                 java.util.List<Long> restoredFileIds) {
+        public RestoreOutcome(java.util.List<String> restored, java.util.List<RestoreFailure> failures) {
+            this(restored, failures, java.util.List.of());
+        }
+    }
 
     /** 本会话当前快照覆盖的文件（fileId + 文件名），给「撤销本次 AI 修改」的确认框列清单用。 */
     public java.util.List<Map<String, Object>> describeCheckpoint(String conversationId) {
@@ -256,6 +262,7 @@ public class DocumentCheckpointService {
         }
         StorageService storage = storageServiceFactory.getStorageService();
         java.util.List<String> restoredNames = new java.util.ArrayList<>();
+        java.util.List<Long> restoredIds = new java.util.ArrayList<>();
         java.util.List<RestoreFailure> failures = new java.util.ArrayList<>();
         for (Checkpoint cp : perFile.values()) {
             String restoreId = java.util.UUID.randomUUID().toString();
@@ -296,6 +303,7 @@ public class DocumentCheckpointService {
                 checkpointAction(cp.fileId(), restoreId, "reload");
                 needsAbort = false;
                 restoredNames.add(file.getName());
+                restoredIds.add(cp.fileId());
                 log.info("Document checkpoint restored: conv={}, fileId={}, key={}",
                         conversationId, cp.fileId(), cp.checkpointKey());
             } catch (Exception e) {
@@ -308,7 +316,7 @@ public class DocumentCheckpointService {
                 }
             }
         }
-        return new RestoreOutcome(restoredNames, failures);
+        return new RestoreOutcome(restoredNames, failures, restoredIds);
     }
 
     private void checkpointAction(Long fileId, String restoreId, String phase) throws Exception {
