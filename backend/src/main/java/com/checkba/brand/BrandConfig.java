@@ -26,7 +26,7 @@ import java.util.stream.Stream;
 
 /**
  * The brand this backend was built for: names, hosts, public keys, IDs (brand/README.md). Maven copies the brand folder
- * (AWD_BRAND_DIR, else brand/aiworkdeck) to classes/brand/, so the brand of a finished jar cannot be changed.
+ * (AWD_BRAND_DIR, else the default brand) to classes/brand/, so the brand of a finished jar cannot be changed.
  *
  * <p>Plain Java on purpose: the program needs it before Spring starts and in classes Spring does not manage. Spring
  * configuration reads the same values as {@code ${brand.*}}, see {@link BrandEnvironmentPostProcessor}.
@@ -142,7 +142,7 @@ public final class BrandConfig {
         return out;
     }
 
-    /** Domain of a site without "www.", for example "workdeck.ai"; null when the brand does not have the site. */
+    /** Domain of a site without "www.", for example "example.com"; null when the brand does not have the site. */
     public String webDomain(String siteId) {
         String origin = text("sites." + siteId + ".web.origin");
         return origin == null ? null : URI.create(origin).getHost().toLowerCase(Locale.ROOT).replaceFirst("^www\\.", "");
