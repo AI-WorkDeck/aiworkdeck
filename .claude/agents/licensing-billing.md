@@ -825,7 +825,11 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 存在 `platform_turn_charge`，重启后还在）→ `estimate`（本机调用 × 汇率 × 加价，界面写「平台估算」）→ `settling`
 （刚结束且估不出，只在 20 分钟内）→ `unavailable`。状态按时间算，不靠后台任务，所以没有永远待结算的行。
 - `TokenUsage.turnTag` 把行归到轮次；流式主循环记账跑在 HTTP 线程上，要靠 `AgentStreamHandler` 自己带标记。
-- 打开设置页只**读**官网（`TurnCostService.readTurnCharge`），绝不上报生成 id：上报会把这一轮从汇总兜底改成按次结算，取整就变了。
+- 国际站：每次平台调用（流式、非流式、听写、决策辅助）都经 `TurnGenerations.platformCall`，由 `TurnCostService` 3 秒后上报
+  生成 id，不再依赖页脚在屏幕上。官网 PR #267 起两条扣费路都是「成本 × 加价」精确计、共用一个余数，所以报不报不影响扣多少钱。
+  轮次之外的调用各有自己的标记，用量行按 token 数认领（`TurnGenerations.claim`）。自带 Key 的调用绝不上报；换了账户也不上报给新账户。
+  新增直连平台通道的调用时必须接 `platformCall` + `finished`，否则那一行永远是估算。
+- `knownCalls` 是本机知道的调用数，落库；官网账上不够这个数就不算结清，重启后也一样。
 - 能不能当实扣显示，唯一判据是 `RecentUsageService.covers`：已结清、查询晚于最后一次调用、调用数够、没有在跑或没有 id 的调用、
   付款账户一致。官网说还没结清时把 `platform_turn_charge` 那条改成 `settled=false`，不要删：留着时间戳才能挡住迟到的旧回包。
 - `TokenUsage.billedTo`（站点 + 账户）在请求发出时取，不是记账时；不是当前账户的平台行不显示、不进合计；没有这一项的行只会是估算。

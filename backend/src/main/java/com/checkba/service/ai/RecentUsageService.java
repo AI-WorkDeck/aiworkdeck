@@ -182,7 +182,7 @@ public class RecentUsageService {
         String tag = charge.getTurnTag();
         LocalDateTime last = group.get(0).getCreatedAt();
         return last != null && !charge.getCheckedAt().isBefore(last)
-                && charge.getCalls() >= Math.max(group.size(), TurnGenerations.idsFor(tag).size())
+                && charge.getCalls() >= Math.max(charge.getKnownCalls(), Math.max(group.size(), TurnGenerations.idsFor(tag).size()))
                 && PlatformTurnScope.openWork(tag) == 0 && !TurnGenerations.incomplete(tag)
                 && group.stream().allMatch(r -> charge.getBilledTo().equals(r.getBilledTo()));
     }

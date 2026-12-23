@@ -118,6 +118,7 @@ public class DecisionAssistService {
             byte[] bytes = response.body().byteStream().readNBytes(MAX_RESPONSE_BYTES + 1);
             if (bytes.length > MAX_RESPONSE_BYTES) return Optional.empty();
             JsonNode root = mapper.readTree(bytes);
+            if (credentials.platform()) noteCall(root);
             recordUsage(root, context, credentials.platform());
             if (context.isCancelled()) return Optional.empty();
             JsonNode answer = root.path("answers").path("decision");
@@ -129,6 +130,17 @@ public class DecisionAssistService {
             return Optional.of(new Decision(choice, confidence.asDouble()));
         } finally {
             context.clear(cancel);
+        }
+    }
+
+    /** Paid by the account like any other platform call, so it is reported like one (dev-board#2632). */
+    private static void noteCall(JsonNode response) {
+        String tag = TurnGenerations.tagOrNew(PlatformTurnScope.current());
+        TurnGenerations.platformCall(tag, response.path("id").textValue());
+        JsonNode usage = response.path("usage");
+        if (usage.path("input_tokens").canConvertToInt() && usage.path("output_tokens").canConvertToInt()) {
+            TurnGenerations.finished(tag, new dev.langchain4j.model.output.TokenUsage(
+                    usage.path("input_tokens").asInt(), usage.path("output_tokens").asInt()));
         }
     }
 

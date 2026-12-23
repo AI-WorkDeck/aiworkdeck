@@ -255,6 +255,11 @@ public class VoiceDictationService {
                     && tokens.path("completion_tokens").canConvertToInt()
                     ? new dev.langchain4j.model.output.TokenUsage(Math.max(0, tokens.path("prompt_tokens").asInt()),
                             Math.max(0, tokens.path("completion_tokens").asInt())) : null;
+            if (!resolved.bailian()) {   // paid by the account: reported like every other platform call (dev-board#2632)
+                String tag = TurnGenerations.tagOrNew(PlatformTurnScope.current());
+                TurnGenerations.platformCall(tag, root.path("id").textValue());
+                TurnGenerations.finished(tag, tokenUsage);
+            }
             return new SampleDictation(text, effectiveModel, tokenUsage);
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("听写响应无法解析", "Dictation response could not be parsed"));

@@ -51,6 +51,10 @@ public class PlatformTurnCharge {
     @Column(nullable = false)
     private Integer calls;
 
+    /** International: calls this app knows of, also after a restart. Fewer billed calls means the amount is not complete. */
+    @Column(nullable = false)
+    private Integer knownCalls = 0;
+
     /** "subscription" or "bqt" when all of it was paid that way, else null. */
     @Column(length = 16)
     private String paidBy;

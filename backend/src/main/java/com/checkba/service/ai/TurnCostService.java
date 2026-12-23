@@ -72,19 +72,16 @@ public class TurnCostService {
         // Intl (D36): only the site's charged amount (W21-post), never the provider price (Q24 rev 3).
         LocalDateTime asked = LocalDateTime.now();
         String account = accountService.billingAccountOrNull();
-        return remember(tag, asked, account, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, true));
+        return remember(tag, asked, account, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag));
     }
 
-    /**
-     * Recent Usage (dev-board#2632): read a turn's charge again and keep it when it is complete. Read-only: an intl
-     * turn whose ids were not all reported stays with the website's cumulative charge, and is an estimate here.
-     */
+    /** Recent Usage (dev-board#2632): ask for a turn's charge again and keep the answer. */
     public void readTurnCharge(Long userId, String tag) {
         PlatformAiKeyService.Resolved resolved = channel.resolveFor(userId);
         if (resolved == null || resolved.apiKey() == null || resolved.apiKey().isBlank()) return;
         LocalDateTime asked = LocalDateTime.now();
         String account = accountService.billingAccountOrNull();
-        remember(tag, asked, account, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, false));
+        remember(tag, asked, account, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag));
     }
 
     /**
@@ -116,6 +113,7 @@ public class TurnCostService {
             charge.setPartial(Boolean.TRUE.equals(answer.get("excludesPresentation")) || PlatformTurnScope.hadUntaggedSpend(tag)
                     || before != null && Boolean.TRUE.equals(before.getPartial()));
             charge.setCheckedAt(asked);
+            if (before != null) charge.setKnownCalls(before.getKnownCalls());
             store.save(charge);
         } catch (RuntimeException e) {
             log.debug("[TurnCost] charge not kept: {}", e.toString());
@@ -179,31 +177,23 @@ public class TurnCostService {
      * Reporting happens on each footer poll so post-turn calls (suggestion, memory summary) are included; anything
      * never reported is charged by the site's aggregate backstop. 404 = per-request settlement off → 「查看用量」.
      *
-     * @param report false: ask only, and only when every id is already reported (reporting changes how a turn is charged)
+     * Reporting does not change what the user pays (website PR 267): both ways charge cost × margin exactly and share
+     * one remainder. After a restart the ids are gone, but how many calls there were is stored ({@code knownCalls}).
      */
-    private Map<String, Object> intlCharged(String tag, boolean report) {
+    private Map<String, Object> intlCharged(String tag) {
         java.util.List<String> ids = TurnGenerations.idsFor(tag);
-        if (ids.isEmpty()) return unavailable();
+        int known = Math.max(ids.size(), knownCalls(tag));
+        if (known == 0) return unavailable();
         if (TurnGenerations.incomplete(tag)) return INCOMPLETE;
+        AccountService.ConnectionSnapshot payer = payers.get(tag);
+        if (payer != null && !accountService.isCurrentConnection(payer)) return unavailable();
         AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
         if (conn == null || conn.key() == null || conn.key().isBlank() || conn.baseUrl() == null) return unavailable();
         String root = conn.baseUrl().replaceAll("/+$", "");
         try {
-            java.util.Set<String> done = reported.computeIfAbsent(tag, k -> java.util.Collections.synchronizedSet(new java.util.HashSet<>()));
-            java.util.List<String> todo = ids.stream().filter(id -> !done.contains(id)).toList();
-            if (!report && !todo.isEmpty()) return INCOMPLETE;
-            for (int i = 0; i < todo.size(); i += REPORT_BATCH) {
-                java.util.List<String> batch = todo.subList(i, Math.min(todo.size(), i + REPORT_BATCH));
-                String payload = json.writeValueAsString(Map.of("turnTag", tag, "ids", batch));
-                HttpRequest request = HttpRequest.newBuilder(URI.create(root + "/api/account/ai/v1/generations"))
-                        .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + conn.key())
-                        .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(payload)).build();
-                int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
-                if (status == 404) return unavailable();
-                if (status == 202 || status == 200) { done.addAll(batch); continue; }
-                if (status == 429 || status >= 500) return settling(ids.size(), tag);   // try again on the next poll
-                return unavailable();
-            }
+            int status = post(tag, ids, conn);
+            if (status == 429 || status >= 500) return settling(known, tag);   // try again on the next poll
+            if (status != 200) return unavailable();
             HttpRequest request = HttpRequest.newBuilder(URI.create(root + "/api/account/ai/turn-cost?tag="
                             + URLEncoder.encode(tag, StandardCharsets.UTF_8)))
                     .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + conn.key())
@@ -218,14 +208,14 @@ public class TurnCostService {
                     || !"USD".equals(data.path("currency").asText()) || !data.path("micros").canConvertToLong()) return unavailable();
             int calls = data.path("calls").asInt(-1);
             if (data.path("rejected").asInt(0) > 0) return INCOMPLETE;
-            if (calls < 0 || calls > ids.size()) return unavailable();
+            if (calls < 0) return unavailable();
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("available", true);
             out.put("currency", "USD");
             out.put("micros", data.path("micros").asLong());
             out.put("cents", data.path("cents").asLong(0));
             out.put("calls", calls);
-            out.put("pending", data.path("pending").asInt(0) + (ids.size() - calls) + PlatformTurnScope.openWork(tag));
+            out.put("pending", data.path("pending").asInt(0) + Math.max(0, known - calls) + PlatformTurnScope.openWork(tag));
             out.put("subscriptionCents", data.path("subscriptionCents").asLong(0));
             out.put("walletCents", data.path("walletCents").asLong(0));
             out.put("excludesPresentation", PlatformTurnScope.hadUntaggedSpend(tag));
@@ -236,6 +226,126 @@ public class TurnCostService {
         } catch (Exception e) {
             log.debug("[TurnCost] intl lookup failed: {}", e.toString());
             return unavailable();
+        }
+    }
+
+    /** Sends the ids the site does not have yet; 200 when it has all of them, else the status that stopped it. */
+    private int post(String tag, java.util.List<String> ids, AccountService.ConnectionSnapshot conn)
+            throws java.io.IOException, InterruptedException {
+        java.util.Set<String> done = reported.computeIfAbsent(tag, k -> java.util.Collections.synchronizedSet(new java.util.HashSet<>()));
+        java.util.List<String> todo = ids.stream().filter(id -> !done.contains(id)).toList();
+        for (int i = 0; i < todo.size(); i += REPORT_BATCH) {
+            java.util.List<String> batch = todo.subList(i, Math.min(todo.size(), i + REPORT_BATCH));
+            String payload = json.writeValueAsString(Map.of("turnTag", tag, "ids", batch));
+            HttpRequest request = HttpRequest.newBuilder(URI.create(conn.baseUrl().replaceAll("/+$", "") + "/api/account/ai/v1/generations"))
+                    .timeout(Duration.ofSeconds(8)).header("Authorization", "Bearer " + conn.key())
+                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(payload)).build();
+            int status = http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+            if (status != 202 && status != 200) return status;
+            done.addAll(batch);
+        }
+        return 200;
+    }
+
+    // ---- report every platform call, not only those of a turn whose footer is on screen (dev-board#2632) ----
+
+    /** After the call; then after a failed try. The website stops looking for a call after 15 minutes. */
+    private long[] reportDelaysMs = {3_000, 30_000, 120_000, 300_000, 600_000};
+    private static final Duration SETTLEMENT_OFF = Duration.ofHours(1);
+    /** The connection that pays for a tag's calls: they are never reported to another account. */
+    private final Map<String, AccountService.ConnectionSnapshot> payers = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(64, 0.75f, true) {
+                @Override protected boolean removeEldestEntry(Map.Entry<String, AccountService.ConnectionSnapshot> eldest) { return size() > 5000; }
+            });
+    private final java.util.Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private volatile LocalDateTime offUntil;
+    private final java.util.concurrent.ScheduledExecutorService reporter = java.util.concurrent.Executors.newScheduledThreadPool(2, r -> {
+        Thread t = new Thread(r, "platform-call-report");
+        t.setDaemon(true);
+        return t;
+    });
+    private final TurnGenerations.Listener onCall = this::onPlatformCall;
+
+    @jakarta.annotation.PostConstruct
+    void startReporting() {
+        TurnGenerations.listener = onCall;
+    }
+
+    @jakarta.annotation.PreDestroy
+    void stopReporting() {
+        if (TurnGenerations.listener == onCall) TurnGenerations.listener = null;
+        reporter.shutdownNow();
+    }
+
+    void setReportDelaysForTest(long... ms) {
+        this.reportDelaysMs = ms;
+    }
+
+    private void onPlatformCall(String tag) {
+        try {
+            reporter.execute(() -> {
+                AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
+                if (conn == null || conn.key() == null) return;
+                payers.putIfAbsent(tag, conn);
+                countCall(tag);
+                if (waiting.add(tag)) reportLater(tag, 0);
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            log.debug("[TurnCost] shutting down, call not reported");
+        }
+    }
+
+    private void reportLater(String tag, int attempt) {
+        reporter.schedule(() -> {
+            waiting.remove(tag);   // calls from here on schedule their own report
+            AccountService.ConnectionSnapshot conn = payers.get(tag);
+            if (conn == null || !accountService.isCurrentConnection(conn)) return;
+            if (offUntil != null && LocalDateTime.now().isBefore(offUntil)) return;
+            int status;
+            try {
+                status = post(tag, TurnGenerations.idsFor(tag), conn);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (Exception e) {
+                log.debug("[TurnCost] report failed: {}", e.toString());
+                status = 503;
+            }
+            if (status == 404) offUntil = LocalDateTime.now().plus(SETTLEMENT_OFF);
+            if ((status == 429 || status >= 500) && attempt + 1 < reportDelaysMs.length && waiting.add(tag)) reportLater(tag, attempt + 1);
+        }, reportDelaysMs[attempt], java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    private synchronized void countCall(String tag) {
+        PlatformTurnChargeRepository store = charges;
+        if (store == null) return;
+        try {
+            PlatformTurnCharge charge = store.findById(tag).orElse(null);
+            if (charge == null) {
+                charge = new PlatformTurnCharge();
+                charge.setTurnTag(tag);
+                charge.setBilledTo(accountService.billingAccountOrNull());
+                charge.setSettled(false);
+                charge.setMicros(0L);
+                charge.setNonWalletMicros(0L);
+                charge.setCurrency("USD");
+                charge.setCalls(0);
+                charge.setPartial(false);
+                charge.setCheckedAt(LocalDateTime.now());
+            }
+            charge.setKnownCalls(charge.getKnownCalls() + 1);
+            store.save(charge);
+        } catch (RuntimeException e) {
+            log.debug("[TurnCost] call not counted: {}", e.toString());
+        }
+    }
+
+    private int knownCalls(String tag) {
+        PlatformTurnChargeRepository store = charges;
+        try {
+            return store == null ? 0 : store.findById(tag).map(PlatformTurnCharge::getKnownCalls).orElse(0);
+        } catch (RuntimeException e) {
+            return 0;
         }
     }
 

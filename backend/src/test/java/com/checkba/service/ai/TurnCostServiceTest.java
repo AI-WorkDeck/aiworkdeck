@@ -309,22 +309,91 @@ class TurnCostServiceTest {
         verify(store).save(argThat(c -> c.getPartial() && c.getMicros() == 200_000L));
     }
 
-    @Test
-    void recentUsageNeverReportsCallsItOnlyReads(@TempDir Path dir) throws Exception {
-        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-2632", RUN);
-        TurnGenerations.record(tag, "gen-2632-1");
-        List<String> posts = new CopyOnWriteArrayList<>();
+    /** A store that keeps what is saved, like the table. */
+    private static com.checkba.repository.PlatformTurnChargeRepository table(Map<String, com.checkba.model.entity.PlatformTurnCharge> rows) {
         var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
-        TurnCostService svc = intlService(site(() -> 202,
-                "{\"code\":0,\"data\":{\"micros\":900,\"currency\":\"USD\",\"calls\":1,\"pending\":0,\"rejected\":0}}", posts), dir);
-        svc.setCharges(store);
-        svc.readTurnCharge(7L, tag);
-        assertTrue(posts.isEmpty(), "reporting changes how a turn is charged; opening Settings must not");
-        verify(store, never()).save(argThat(c -> c.getSettled()));
+        when(store.findById(any())).thenAnswer(inv -> java.util.Optional.ofNullable(rows.get((String) inv.getArgument(0))));
+        when(store.save(any())).thenAnswer(inv -> {
+            com.checkba.model.entity.PlatformTurnCharge c = inv.getArgument(0);
+            rows.put(c.getTurnTag(), c);
+            return c;
+        });
+        return store;
+    }
 
-        svc.turnCost(7L, "conv-2632", RUN);                 // the chat footer reports as before
-        svc.readTurnCharge(7L, tag);
-        assertEquals(1, posts.size());
-        verify(store, times(2)).save(argThat(c -> c.getSettled() && c.getMicros() == 900L && c.getNonWalletMicros() == 0L));
+    private static void waitFor(java.util.function.BooleanSupplier done) throws Exception {
+        for (int i = 0; i < 300 && !done.getAsBoolean(); i++) Thread.sleep(10);
+        assertTrue(done.getAsBoolean());
+    }
+
+    private TurnCostService reportingService(String siteBase, Path dir, java.util.concurrent.atomic.AtomicBoolean sameAccount,
+                                             Map<String, com.checkba.model.entity.PlatformTurnCharge> rows) {
+        PlatformAiChannel channel = mock(PlatformAiChannel.class);
+        when(channel.resolveFor(7L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-synthetic", "fp", null));
+        AccountService account = mock(AccountService.class);
+        var conn = new AccountService.ConnectionSnapshot(siteBase, "awdk_synthetic", "fp", 1);
+        when(account.connectionSnapshot()).thenReturn(conn);
+        when(account.isCurrentConnection(conn)).thenAnswer(inv -> sameAccount.get());
+        when(account.billingAccountOrNull()).thenReturn("intl:a");
+        TurnCostService svc = new TurnCostService(channel, account, new InstallIdentityService(dir.toString()), new ObjectMapper());
+        svc.setCharges(table(rows));
+        svc.setReportDelaysForTest(20, 20, 20);
+        svc.startReporting();
+        return svc;
+    }
+
+    @Test
+    void everyPlatformCallIsReportedWithoutAFooterAndIsStillPricedAfterARestart(@TempDir Path dir) throws Exception {
+        String tag = "26320000000000000000000000000001";
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        var busyOnce = new java.util.concurrent.atomic.AtomicInteger();
+        String base = site(() -> busyOnce.getAndIncrement() == 0 ? 429 : 202,
+                "{\"code\":0,\"data\":{\"micros\":900,\"currency\":\"USD\",\"calls\":2,\"pending\":0,\"rejected\":0}}", posts);
+        var same = new java.util.concurrent.atomic.AtomicBoolean(true);
+        TurnCostService svc = reportingService(base, dir, same, rows);
+        try {
+            TurnGenerations.platformCall(tag, "gen-r1");
+            TurnGenerations.platformCall(tag, "gen-r2");
+            TurnGenerations.platformCall(tag, "gen-r2");   // the same call again is not a third one
+            waitFor(() -> posts.size() >= 2 && rows.containsKey(tag) && rows.get(tag).getKnownCalls() == 2);
+            assertTrue(posts.get(posts.size() - 1).contains(tag));
+            assertFalse(rows.get(tag).getSettled(), "nothing is shown as charged before the website said so");
+        } finally {
+            svc.stopReporting();
+        }
+        // restart: another tag stands for "no ids in memory", with the stored number of calls
+        String restarted = "26320000000000000000000000000002";
+        var kept = rows.get(tag);
+        kept.setTurnTag(restarted);
+        rows.put(restarted, kept);
+        svc.readTurnCharge(7L, restarted);
+        assertTrue(rows.get(restarted).getSettled());
+        assertEquals(900L, rows.get(restarted).getMicros());
+        rows.get(restarted).setKnownCalls(3);              // one call never reached the website
+        svc.readTurnCharge(7L, restarted);
+        assertFalse(rows.get(restarted).getSettled());
+        assertEquals(3, rows.get(restarted).getKnownCalls());
+    }
+
+    @Test
+    void callsOfOneAccountAreNeverReportedToAnother(@TempDir Path dir) throws Exception {
+        String tag = "26320000000000000000000000000003";
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        var same = new java.util.concurrent.atomic.AtomicBoolean(true);
+        TurnCostService svc = reportingService(site(() -> 202, "{}", posts), dir, same, rows);
+        try {
+            svc.setReportDelaysForTest(150);
+            TurnGenerations.platformCall(tag, "gen-x1");
+            waitFor(() -> rows.containsKey(tag));
+            same.set(false);                               // signed in to another account before the report went out
+            Thread.sleep(300);
+            svc.readTurnCharge(7L, tag);
+            assertTrue(posts.isEmpty());
+            assertTrue(seen.isEmpty());
+        } finally {
+            svc.stopReporting();
+        }
     }
 }

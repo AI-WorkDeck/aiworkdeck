@@ -129,7 +129,7 @@ public class TokenUsageService {
 
     /** What Recent Usage needs to match this call with the website's charge (dev-board#2632). */
     private void rememberTurn(com.checkba.model.entity.TokenUsage entity) {
-        String tag = PlatformTurnScope.current();
+        String tag = TurnGenerations.claim(entity.getPromptTokens(), entity.getCompletionTokens(), PlatformTurnScope.current());
         entity.setTurnTag(tag);
         if (PlatformTurnScope.hadUntaggedSpend(tag)) entity.setPresentationSpend(true);
         java.util.Optional<String> payer = PAYER.get();

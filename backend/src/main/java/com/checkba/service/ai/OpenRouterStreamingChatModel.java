@@ -396,6 +396,14 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return this;
     }
 
+    /** International platform channel, paid by the AI WorkDeck account: its calls are reported to the website. */
+    private volatile boolean platformChannel;
+
+    OpenRouterStreamingChatModel withPlatformChannel() {
+        this.platformChannel = true;
+        return this;
+    }
+
     Integer defaultOutputCap() {
         return defaultOutputCap;
     }
@@ -551,8 +559,10 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         session.modelForLog = modelName;
         session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
-        final String generationTag = apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
+        final String generationTag = apiKey != null && !apiKey.startsWith("awdai_")
+                ? platformChannel ? TurnGenerations.tagOrNew(turnTagOf(handler)) : turnTagOf(handler) : null;
         session.generationTag = generationTag;
+        session.platformChannel = platformChannel;
         session.providerCost = providerCostChannel;
         // Explicit paid writing requests do not transparently retry a failed connection.
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
@@ -618,6 +628,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.platformChannel = platformChannel;
                 next.providerCost = session.providerCost;
                 String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting.sort());
                 log.warn("Requeueing {} on another provider (was {}): only keep-alive before first byte",
@@ -642,6 +653,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.modelForLog = modelName;
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
+                next.platformChannel = platformChannel;
                 // 复审 12 R12-2：出字后换家，第一家已经出过字、也会计费，第二家的 usage.cost 不含它——这次调用不报实扣，
                 // 估算退回对账差分或 token 全价，绝不少算第一家
                 next.providerCost = false;
@@ -1261,6 +1273,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
 
         /** Q24 国际：OpenRouter 的生成 id 记到本轮标记下（只在内存里），之后按 id 查实扣金额。null = 不记。 */
         volatile String generationTag;
+        volatile boolean platformChannel;
         /** 这条流来自直连 OpenRouter：读 usage.cost（dev-board#2512）。 */
         volatile boolean providerCost;
         /** 最后一个 usage 块里的 cost（已核过范围）；收尾时报给 handler。 */
@@ -1336,7 +1349,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (!generationReported && generationTag != null) {
                 generationReported = true;
                 JsonNode gid = root.get("id");
-                if (gid != null && gid.isTextual()) TurnGenerations.record(generationTag, gid.asText());
+                if (platformChannel) TurnGenerations.platformCall(generationTag, gid == null ? null : gid.textValue());
+                else if (gid != null && gid.isTextual()) TurnGenerations.record(generationTag, gid.asText());
                 // 与非流式监听同口径（#2274 评审 S7）：拿不到生成 id 的那一轮，金额标成查不全
                 else TurnGenerations.markIncomplete(generationTag);
             }
@@ -1428,6 +1442,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             dev.langchain4j.model.output.Response<AiMessage> response;
             try {
                 response = builder.build();
+                if (platformChannel) TurnGenerations.finished(generationTag, response != null && response.tokenUsage() != null
+                        ? response.tokenUsage() : reportedUsage);
             } catch (Exception e) {
                 // settled is already true: calling fail() here would silently discard this terminal.
                 handler.onError(new EmptyResponseException(reportedUsage));

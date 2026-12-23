@@ -45,15 +45,68 @@ public final class TurnGenerations {
      */
     static final ChatModelListener NON_STREAMED = new ChatModelListener() {
         @Override public void onResponse(ChatModelResponseContext context) {
-            String tag = PlatformTurnScope.current();
-            if (tag == null || !TURN_TAG.matcher(tag).matches()) return;
-            String id = context.response() == null ? null : context.response().id();
-            if (id != null && GENERATION_ID.matcher(id).matches()) record(tag, id);
-            else INCOMPLETE.put(tag, Boolean.TRUE);
+            String tag = tagOrNew(PlatformTurnScope.current());
+            platformCall(tag, context.response() == null ? null : context.response().id());
+            finished(tag, context.response() == null ? null : context.response().tokenUsage());
         }
     };
 
     private TurnGenerations() {}
+
+    // ---- every platform call, also outside a turn (dev-board#2632) ----
+
+    /** Told about each new platform call (never own-key ones); reports it to the website. */
+    interface Listener { void onPlatformCall(String tag); }
+
+    static volatile Listener listener;
+
+    /** The turn's tag; a call outside a turn gets a tag of its own, so that the website can price it alone. */
+    static String tagOrNew(String tag) {
+        return tag != null && TURN_TAG.matcher(tag).matches() ? tag
+                : java.util.UUID.randomUUID().toString().replace("-", "");
+    }
+
+    /** A call on the international platform channel was answered; {@code id} is null when the answer has none. */
+    static void platformCall(String tag, String id) {
+        boolean known = id != null && idsFor(tag).contains(id);
+        if (id != null && GENERATION_ID.matcher(id).matches()) record(tag, id);
+        else markIncomplete(tag);
+        Listener l = listener;
+        if (l != null && !known) l.onPlatformCall(tag);
+    }
+
+    private record Finished(String tag, int prompt, int completion, long at) {}
+    private static final int MAX_FINISHED = 500;
+    private static final long FINISHED_MS = 2 * 60_000;
+    private static final java.util.ArrayDeque<Finished> FINISHED = new java.util.ArrayDeque<>();
+
+    /** Called before the caller sees the answer, so the usage row it records can be linked to the call. */
+    static void finished(String tag, dev.langchain4j.model.output.TokenUsage usage) {
+        if (usage == null || usage.inputTokenCount() == null || usage.outputTokenCount() == null) return;
+        synchronized (FINISHED) {
+            FINISHED.addLast(new Finished(tag, usage.inputTokenCount(), usage.outputTokenCount(), System.currentTimeMillis()));
+            if (FINISHED.size() > MAX_FINISHED) FINISHED.removeFirst();
+        }
+    }
+
+    /**
+     * The tag of the call that a usage row is recorded for. Recording can happen on another thread than the call, so the
+     * call is found by its token counts. Among equal ones {@code scope} wins, then the newest; {@code scope} is the answer
+     * when none is found.
+     */
+    static String claim(int prompt, int completion, String scope) {
+        long oldest = System.currentTimeMillis() - FINISHED_MS;
+        synchronized (FINISHED) {
+            Finished hit = null;
+            for (Finished f : FINISHED) {
+                if (f.at() < oldest || f.prompt() != prompt || f.completion() != completion) continue;
+                if (hit == null || f.tag().equals(scope) || !hit.tag().equals(scope)) hit = f;
+            }
+            if (hit == null) return scope;
+            FINISHED.remove(hit);
+            return hit.tag();
+        }
+    }
 
     static void record(String tag, String generationId) {
         if (tag == null || generationId == null || !GENERATION_ID.matcher(generationId).matches()) return;
