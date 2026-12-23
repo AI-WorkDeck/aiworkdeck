@@ -61,7 +61,9 @@ export function collectPackaged(app) {
   const { version, ...pkg } = JSON.parse(asar.members.find((m) => m.name === 'package.json').data)
   const frameworks = path.join(contents, 'Frameworks')
   const helpers = Object.fromEntries(fs.readdirSync(frameworks).filter((f) => f.endsWith('.app')).sort().map((f) => [f, plist(path.join(frameworks, f, 'Contents/Info.plist')).CFBundleIdentifier]))
-  const { ids, update, keys, features } = readJson(path.join(contents, 'Resources/brand.json'))
-  const brand = { dataDir: ids.dataDirName, ports: ids.ports, manifestUrls: update.manifestUrls, publicKey: keys.update, buildProfile: features.buildProfile }
-  return { 'packaged.json': { bundle: path.basename(app), info, 'package.json': pkg, helpers, brand } }
+  // Released apps up to 0.97.2 have no brand.json: the missing block shows as a difference
+  const brandFile = path.join(contents, 'Resources/brand.json')
+  const { ids, update, keys, features } = fs.existsSync(brandFile) ? readJson(brandFile) : {}
+  const brand = ids && { dataDir: ids.dataDirName, ports: ids.ports, manifestUrls: update.manifestUrls, publicKey: keys.update, buildProfile: features.buildProfile }
+  return { 'packaged.json': { bundle: path.basename(app), info, 'package.json': pkg, helpers, ...(brand && { brand }) } }
 }
