@@ -111,6 +111,9 @@ test('Windows keeps the chat/workbench switch (.header-center) visible', () => {
     if (!/\.header-center|\.mode-switch-capsule|\.mode-switch-item/.test(selector)) continue
     assert.doesNotMatch(body, /display\s*:\s*none|visibility\s*:\s*hidden/, `${selector.trim()} must not hide the mode switch on Windows`)
   }
+  // When the left section overflows (RTL + temporary project at 760px), the switch stays on top.
+  const scss = fs.readFileSync(SCSS_PATH, 'utf8')
+  assert.match(scss, /\.project-header \.header-center \{[^}]*position:\s*relative;[^}]*z-index:\s*1;/)
   // It sits in the header's drag area, so it must stay clickable.
   assert.match(appVue, /html\.is-desktop \.project-header \.mode-switch-capsule,/)
   assert.match(appVue, /html\.is-desktop \.project-header \.mode-switch-item,/)

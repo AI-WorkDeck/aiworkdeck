@@ -39,7 +39,7 @@ try {
     return req.respond({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) })
   })
   // The temporary (SCRATCH) project adds two buttons to the left section, which must not cover the switch at narrow widths.
-  for (const [lang, type] of [['zh-CN', 'BLANK'], ['en-US', 'BLANK'], ['ar-SA', 'BLANK'], ['zh-CN', 'SCRATCH']]) {
+  for (const [lang, type] of [['zh-CN', 'BLANK'], ['en-US', 'BLANK'], ['ar-SA', 'BLANK'], ['zh-CN', 'SCRATCH'], ['ar-SA', 'SCRATCH']]) {
     language = lang
     projectType = type
     await page.evaluateOnNewDocument(lang => {
