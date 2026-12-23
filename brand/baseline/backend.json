@@ -163,7 +163,7 @@
   "backend/src/main/resources/application-case.yml": 3,
   "backend/src/main/resources/application-cloud.yml": 5,
   "backend/src/main/resources/application-desktop.yml": 2,
-  "backend/src/main/resources/application.yml": 39,
+  "backend/src/main/resources/application.yml": 40,
   "backend/src/main/resources/i18n/ai-failure-notices.json": 60,
   "backend/src/main/resources/i18n/ai-old-failure-notices.json": 49,
   "backend/src/main/resources/i18n/local-access.json": 20,
