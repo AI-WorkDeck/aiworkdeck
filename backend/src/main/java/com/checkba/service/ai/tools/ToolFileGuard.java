@@ -160,6 +160,28 @@ public final class ToolFileGuard {
         return sb.toString();
     }
 
+    /** 读取回执里正文的位置，与它的头、尾是不是被分页切断的。 */
+    public record Page(int start, int end, boolean cutStart, boolean cutEnd) {
+    }
+
+    private static final java.util.regex.Pattern PAGE_RANGE = java.util.regex.Pattern.compile(
+            "，全文 (\\d{1,9}) 字符，(?:已截断至前 (\\d{1,9}) 字符。[^\\n]*|本次返回第 (\\d{1,9})–(\\d{1,9}) 字符。)\\]\\z");
+
+    /**
+     * extract_file_text / read_matter_file 的回执（两个工具同一条路）：抬头「[文件 X]」是全文；{@link #pageToolText} 的抬头写着
+     * 这一页的起止与全文长度，据此知道头尾切没切。认不出抬头的，当作两头都切断。
+     */
+    public static Page pageOf(String output) {
+        int newline = output.indexOf('\n');
+        String head = newline < 0 ? "" : output.substring(0, newline);
+        if (!head.startsWith("[文件 ") || !head.endsWith("]")) return new Page(0, output.length(), true, true);
+        java.util.regex.Matcher m = PAGE_RANGE.matcher(head);
+        if (!m.find()) return new Page(newline + 1, output.length(), false, false);
+        int from = m.group(3) == null ? 0 : Integer.parseInt(m.group(3)), to = Integer.parseInt(m.group(3) == null ? m.group(2) : m.group(4));
+        // 正文后面还有一行「[还有 N 字符未读…」或「[已读到文末]」
+        return new Page(newline + 1, Math.max(newline + 1, output.lastIndexOf("\n[")), from > 0, to < Integer.parseInt(m.group(1)));
+    }
+
     private static final java.util.regex.Pattern PAGED_HEAD = java.util.regex.Pattern.compile("\\A\\[文件 [^\\n]*，全文 (\\d{1,9}) 字符，[^\\n]*\\]\\n");
     private static final java.util.regex.Pattern UNREAD_TAIL = java.util.regex.Pattern.compile("\\n\\[还有 (\\d{1,9}) 字符未读，nextStart=(\\d{1,9})：[^\\n]*\\]\\z");
 

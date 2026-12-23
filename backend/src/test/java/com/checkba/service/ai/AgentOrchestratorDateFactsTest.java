@@ -86,6 +86,12 @@ class AgentOrchestratorDateFactsTest {
             FileReadLedger.record(ctx.conversationId(), id, FileReadLedger.Outcome.FAILED);
             return new ToolRegistry.ToolResult("Warning: cloud OCR is not allowed", null, true);
         }
+        if (id == 4 && args.contains("80010")) {
+            String body = "字".repeat(80_001) + "定于2025年" + "7月16日（星期三）召开股东会，会期一天，请各股东准时出席并携带身份证明。\n以下为会议议程与注意事项，请提前阅读。\n"
+                    + "议程由董事会秘书负责说明，资料随后寄出，请各股东留意查收并妥善保管。\n付款日：2026年12月30日。\n";
+            FileReadLedger.record(ctx.conversationId(), id, FileReadLedger.Outcome.READ);
+            return new ToolRegistry.ToolResult(com.checkba.service.ai.tools.ToolFileGuard.pageToolText(NAMES.get(3), 4L, body, body.indexOf("7月16日"), null), null, true);
+        }
         if (id == 4 && args.contains("offset")) {
             FileReadLedger.record(ctx.conversationId(), id, FileReadLedger.Outcome.READ);
             return new ToolRegistry.ToolResult("[文件 长卷宗.pdf，本次返回第 80000–150000 字符。]\n完\n[已读到文末]", null, true);
@@ -371,5 +377,16 @@ class AgentOrchestratorDateFactsTest {
         assertEquals(2, result.split("由系统按日历算出", -1).length, result);
         assertTrue(result.contains("- 2026-12-30 星期三（下周）。"), result);
         assertTrue(String.join("", sseData).contains("以下由系统按日历算出 ——"), "the card shows the file as it is");
+    }
+
+    @Test
+    @DisplayName("长文件的第二页从日期中间开始（2025年‖7月16日）：那个日期一句不说，页里其他的照旧")
+    void aPageThatStartsInsideADateSaysNothingAboutIt() {
+        orchestrator.userClock = new com.checkba.service.UserClock(false, "cn",
+                java.time.Clock.fixed(java.time.Instant.parse("2026-07-14T01:00:00Z"), java.time.ZoneOffset.UTC));
+        ScriptModel model = run("conv-edge", "这周有哪些日期？", call("read_matter_file", "{\"matterId\":1,\"fileId\":4,\"offset\":80010}"), AiMessage.from("好"));
+        String result = text(model.sent.get(1).stream().filter(ToolExecutionResultMessage.class::isInstance).findFirst().orElseThrow());
+        assertTrue(result.contains("字符。]\n7月16日（星期三）召开"), result);
+        assertTrue(result.contains("- 2026-12-30 星期三") && !result.contains("- 7月16日") && !result.contains("没写年份"), result);
     }
 }

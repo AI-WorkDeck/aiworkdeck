@@ -145,18 +145,25 @@ public final class DateFacts {
      * @throws OverBudget 超过 {@link #budgetMillis} 毫秒
      */
     public static String block(String text, LocalDate today, boolean partial, boolean english) {
+        return block(text, today, partial, english, null);
+    }
+
+    /** @param page 正文在 text 里的位置、头尾是不是被分页切断；null = 没有切断 */
+    static String block(String text, LocalDate today, boolean partial, boolean english, com.checkba.service.ai.tools.ToolFileGuard.Page page) {
         if (text == null || text.isBlank()) return "";
         long deadline = deadline();
         boolean cut = text.length() > MAX_SCAN;
         String plain = halfWidth(cut ? text.substring(0, MAX_SCAN) : text);
+        java.util.function.Predicate<Found> whole = notAtACut(plain, page, cut);
         record Row(Found f, boolean yearless, boolean mismatch, int rank) {}
         List<Row> rows = new ArrayList<>();
         for (Found f : explicit(plain, deadline)) {
+            if (!whole.test(f)) continue;
             boolean mismatch = f.weekday() != 0 && f.weekday() != f.date().getDayOfWeek().getValue();
             rows.add(new Row(f, false, mismatch, f.date().isBefore(today) ? mismatch ? 2 : 3
                     : mismatch || !f.date().isAfter(today.plusDays(14)) ? 0 : !f.date().isAfter(today.plusDays(NEAR_DAYS)) ? 1 : 3));
         }
-        for (Found f : yearless(plain, today, true, deadline)) rows.add(new Row(f, true, f.weekday() != f.date().getDayOfWeek().getValue(), 0));
+        for (Found f : yearless(plain, today, true, deadline)) if (whole.test(f)) rows.add(new Row(f, true, f.weekday() != f.date().getDayOfWeek().getValue(), 0));
         if (rows.isEmpty()) return "";
         String head = english
                 ? "\n\n— Computed by the system from the calendar, for your use; not part of the file —\nToday is " + DateContext.day(today, true) + "."
@@ -187,6 +194,34 @@ public final class DateFacts {
         return out.toString();
     }
 
+    /** 切口旁边至少这么多字里的日期不看。 */
+    private static final int EDGE = 40;
+    /** 认一个日期时往两边看的字数（{@link #explicit}、{@link #yearless}）；此外只看它所在的行与上下各一行。 */
+    private static final int AROUND = 48;
+
+    /**
+     * 分页可能正好切在一个日期中间：「2025年‖7月16日」「2026/12/2‖5」「1‖2月25日」，这一页看不出来。头被切断的，第一行（至少 {@link #EDGE} 字）
+     * 不看；尾被切断的，最后一行（至少 {@link #EDGE} 字）不看；整页只有一行就都不看。认日期时看得到的前后文碰到这两段的也不看——
+     * 所以切断的一页说出来的每一句，读全文时也会原样说出来（{@code DateSourcesTest} 逐字切了一遍）。只认换行，制表符、竖线隔开的一行表格算一行。
+     */
+    private static java.util.function.Predicate<Found> notAtACut(String text, com.checkba.service.ai.tools.ToolFileGuard.Page page, boolean overLimit) {
+        int start = page == null ? 0 : page.start(), end = page == null || overLimit ? text.length() : page.end();
+        int from = -1, to = Integer.MAX_VALUE;
+        if (page != null && page.cutStart()) {
+            int newline = text.indexOf('\n', start);
+            from = Math.max(start + EDGE, newline < 0 || newline >= end ? text.length() : newline + 1);
+        }
+        if (overLimit || page != null && page.cutEnd()) to = Math.min(end - EDGE, text.lastIndexOf('\n', end - 1));
+        int skipTo = from, skipFrom = to;
+        if (skipTo < 0 && skipFrom == Integer.MAX_VALUE) return f -> true;
+        return f -> {
+            if (f.at() < start) return true;   // 抬头里的文件名是完整的
+            int line = lineStart(text, f.at()), below = lineEnd(text, f.end());
+            int seenFrom = Math.min(f.at() - AROUND, line == 0 ? 0 : lineStart(text, line - 1)), seenTo = Math.max(f.end() + AROUND, below >= text.length() ? below : lineEnd(text, below + 1));
+            return (skipTo < 0 || seenFrom >= skipTo) && (skipFrom == Integer.MAX_VALUE || seenTo <= skipFrom);
+        };
+    }
+
     /**
      * 用户这句话里写到的日期，接在 {@link DateContext#calendar} 后面；没有可说的为空串。与文件同一套规矩：不猜年份，没写年份的从不说「已过去」；
      * 只是不要求后面有括号里的星期，也不说「请律师确认」（问的人就是律师）。
@@ -198,11 +233,14 @@ public final class DateFacts {
         Set<String> seen = new LinkedHashSet<>();
         try {
             long deadline = deadline();
+            var whole = notAtACut(plain, null, message.length() > MAX_SCAN);
             for (Found f : explicit(plain, deadline)) {
+                if (!whole.test(f)) continue;
                 String line = DateContext.day(f.date(), english) + (english ? ", " : "，") + DateContext.relation(f.date(), today, english);
                 if (seen.add(line)) out.put(f.at(), line);
             }
             for (Found f : yearless(plain, today, false, deadline)) {
+                if (!whole.test(f)) continue;
                 String line = plain.substring(f.at(), f.end()) + (english
                         ? " (no year given; " + ifYear(f.date(), today, true) + "; the year is taken as the next time this date comes up, say so if you mean another)"
                         : "（没写年份；" + ifYear(f.date(), today, false) + "；年份按最近的将来一次算，如不是请说明）");
@@ -298,7 +336,7 @@ public final class DateFacts {
                     : dayFirst ? date(m.group("ey2"), String.valueOf(month(m.group("mon2"))), m.group("ed2"))
                     : date(m.group("ey"), String.valueOf(month(m.group("mon"))), m.group("ed"));
             if (date == null || date.getYear() < 1900 || date.getYear() > 2100) continue;
-            String left = text.substring(Math.max(0, m.start() - 48), m.start()), right = text.substring(m.end(), Math.min(text.length(), m.end() + 48));
+            String left = text.substring(Math.max(0, m.start() - AROUND), m.start()), right = text.substring(m.end(), Math.min(text.length(), m.end() + AROUND));
             if (BAD_LEFT.matcher(left).find() || BAD_RIGHT.matcher(right).find()) continue;
             if (OTHER_CALENDAR.matcher(left.substring(Math.max(0, left.length() - 16))).find() || OTHER_CALENDAR_AFTER.matcher(right).find()) continue;
             // 整百整五十的「年份」更像数量：On March 1, 2000 …
@@ -318,7 +356,7 @@ public final class DateFacts {
             int month = m.group("m") != null ? Integer.parseInt(m.group("m")) : month(m.group("mon")), day = Integer.parseInt(m.group("m") != null ? m.group("d") : m.group("ed"));
             LocalDate date = next(month, day, today);
             if (date == null || date.isAfter(today.plusDays(NEAR_DAYS))) continue;
-            String left = text.substring(Math.max(0, m.start() - 48), m.start()), right = text.substring(m.end(), Math.min(text.length(), m.end() + 48));
+            String left = text.substring(Math.max(0, m.start() - AROUND), m.start()), right = text.substring(m.end(), Math.min(text.length(), m.end() + AROUND));
             Matcher w = WEEKDAY_IN_BRACKETS.matcher(right);
             boolean weekday = w.find();
             if (bracket && !weekday) continue;

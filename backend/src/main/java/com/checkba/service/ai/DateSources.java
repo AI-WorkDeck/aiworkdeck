@@ -150,7 +150,7 @@ public final class DateSources {
                 "\n\n—— 系统说明 ——\n这份文件只读到前 " + upTo + " 字，后面的内容里可能还有日期。回答日期问题时，没有接着读就要点名说这份文件只读了一部分。",
                 "\n\n— Note from the system —\nOnly the first " + upTo + " characters of this file were read; the rest may contain more dates. When answering about dates, unless you read on, name it and say only part of it was read.");
         try {
-            return partial + DateFacts.block(output, today, upTo != null, LangText.isEnglish());
+            return partial + DateFacts.block(output, today, upTo != null, LangText.isEnglish(), ToolFileGuard.pageOf(output));
         } catch (DateFacts.OverBudget e) {
             log.debug("[DateFacts] over budget, no list appended ({} chars)", output.length());
             return partial + LangText.of("\n\n（这份内容的日期没有逐条核算。）", "\n\n(The dates in this text were not worked out one by one.)");

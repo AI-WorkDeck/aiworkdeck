@@ -125,7 +125,7 @@ class DateFactsTest {
         assertTrue(block.endsWith(" 处日期没有列出（先列快要到的）。\n"), block.substring(block.length() - 60));
         assertTrue(DateFacts.block("2026-12-25", TODAY, true, false).contains("只覆盖读到的部分，后面的内容里可能还有日期。"));
         try {
-            assertTrue(DateFacts.block("2026-12-25" + "。".repeat(DateFacts.MAX_SCAN) + "2026-12-24", TODAY, false, false).contains("只覆盖读到的部分"), "past the scan limit");
+            assertTrue(DateFacts.block("2026-12-25" + "\n\n" + "。\n".repeat(DateFacts.MAX_SCAN / 2) + "2026-12-24", TODAY, false, false).contains("只覆盖读到的部分"), "past the scan limit");
         } catch (DateFacts.OverBudget busyMachine) {
             // 忙的机器上可能超时：那就什么都不给
         }
