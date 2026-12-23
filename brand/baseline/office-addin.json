@@ -4,12 +4,6 @@
   "office-addin/assets/icon-16.png": 1,
   "office-addin/assets/icon-32.png": 1,
   "office-addin/assets/icon-64.png": 1,
-  "office-addin/assets/icon-80.png": 1,
-  "office-addin/installer/art/dmg-background.html": 2,
-  "office-addin/installer/art/installer-header.html": 1,
-  "office-addin/installer/art/installer-sidebar.html": 1,
-  "office-addin/installer/build-installers.mjs": 15,
-  "office-addin/installer/mac/main.swift": 6,
-  "office-addin/installer/win/installer.nsi": 9
+  "office-addin/assets/icon-80.png": 1
  }
 }
