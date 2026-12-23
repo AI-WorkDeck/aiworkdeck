@@ -201,6 +201,9 @@ jobs:
 AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.98.0-qinghe.1
 ```
 
+只能构建当前系统的版本：Apple 芯片的 Mac 出 macOS 版，Windows x64（在 Git Bash 里运行）出 Windows 版。
+要先装好 Node.js 22.12 以上、JDK 21 和 Maven。结果在 `desktop/release/qinghe/`。
+
 **没有签名会怎样**：安装包能构建出来，但只适合自己测试，不要发给客户。
 
 - macOS：从网上下载后打不开，系统提示无法验证开发者，或说软件已损坏。用户要到「系统设置 → 隐私与安全性」里手动放行，有些公司的电脑不允许这样做。
