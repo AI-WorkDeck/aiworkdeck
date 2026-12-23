@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const read = f => readFileSync(resolve(root, f), 'utf8')
-const themeSource = read('frontend/src/utils/appTheme.js')
 
 const OFFICIAL_SKIN_PLUGINS = [
   { id: 'theme-inkwash-zen', themeId: 'inkwash-zen', file: 'official-plugins/theme-inkwash-zen/themes/inkwash-zen.json' },
@@ -54,7 +53,7 @@ test('all 3 official skin plugins declare valid manifest, i18n, and WCAG-complia
 })
 
 test('setActiveSkin and setThemeMode apply and clear skin CSS variables on documentElement', async () => {
-  const mod = await import('data:text/javascript;base64,' + Buffer.from(themeSource).toString('base64'))
+  const mod = await import('../../src/utils/appTheme.js?skins')
   const { setActiveSkin, getActiveSkinRef, setThemeMode, activeSkinTokens } = mod
 
   const attrs = {}
