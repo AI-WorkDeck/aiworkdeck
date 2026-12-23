@@ -13,13 +13,17 @@ registerHooks({
   resolve: (specifier, context, next) => (specifier === 'vue-i18n' ? { url: 'data:text/javascript,export const createI18n=(o)=>({global:{locale:o.locale,t:(k)=>k,setLocaleMessage(){}}})', shortCircuit: true } : next(specifier, context)),
 })
 const plugin = path.join(root, 'brand/tools/vite-plugin-brand.mjs')
-const usesPlugin = fs.existsSync(plugin) && fs.readFileSync(path.join(root, 'frontend/vite.config.js'), 'utf8').includes('vite-plugin-brand')
+const config = path.join(root, 'frontend/vite.config.js')
+const usesPlugin = fs.existsSync(plugin) && fs.existsSync(config) && fs.readFileSync(config, 'utf8').includes('vite-plugin-brand')
 let load = async (file) => (await import(pathToFileURL(file).href)).default
 if (usesPlugin) {
   const { brandMessages } = await import(url('brand/tools/vite-plugin-brand.mjs'))
-  const { loadBrand } = await import(url('brand/tools/lib/brand.mjs'))
-  const loaded = loadBrand({ dir: brandDir, env: {} })
-  load = (file) => brandMessages(file, loaded)
+  // A plugin without brandMessages() does not touch the locale files yet: the client gets them as they are.
+  if (brandMessages) {
+    const { loadBrand } = await import(url('brand/tools/lib/brand.mjs'))
+    const loaded = loadBrand({ dir: brandDir, env: {} })
+    load = (file) => brandMessages(file, loaded)
+  }
 }
 const modules = {}
 const dir = path.join(root, 'frontend/src/locales')

@@ -57,17 +57,23 @@ test('1: the backend settings are recorded, with the values that messages and ad
 })
 
 test('2: a token that the program does not replace is a difference', async () => {
-  const plugins = fs.existsSync(path.join(REPO, 'brand/tools/vite-plugin-brand.mjs'))
-  if (plugins) return // the frontend replaces tokens from then on; its own tests cover the plugin
+  // From the PR on that lets a program replace tokens, its own tests cover it; until then a token must show.
+  const plugin = path.join(REPO, 'brand/tools/vite-plugin-brand.mjs')
+  const frontendReplaces = fs.existsSync(plugin) && fs.readFileSync(plugin, 'utf8').includes('function brandMessages')
+  const addinReplaces = fs.existsSync(path.join(REPO, 'office-addin/taskpane/lib/brand.js'))
   await scratch(async (dir) => {
-    copyOf(dir, 'frontend/src', 'frontend/package.json', 'office-addin/taskpane', 'office-addin/package.json', 'office-addin/scripts', 'office-addin/wps', 'office-addin/assets', 'office-addin/manifest.xml', 'design', 'scripts')
-    const file = path.join(dir, 'frontend/src/locales/en-US/onboarding.js')
-    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/(: '[^'\n]*)AI WorkDeck/, '$1[[brand]]'))
-    const addin = path.join(dir, 'office-addin/taskpane/locales/de-DE.js')
-    fs.writeFileSync(addin, fs.readFileSync(addin, 'utf8').replace(/(legalSummary"?: ")AI WorkDeck/, '$1[[brand]]'))
-    const now = await collect(dir, ['frontend', 'office-addin'])
-    assert.ok(Object.values(now.frontend['strings.json']['en-US/onboarding']).some((t) => String(t).includes('[[brand]]')), 'frontend shows the raw token')
-    assert.match(now['office-addin']['strings.json']['de-DE'].legalSummary, /\[\[brand\]\]/)
+    copyOf(dir, 'frontend/src', 'frontend/package.json', 'office-addin', 'design', 'scripts')
+    fs.symlinkSync(KIT_DIR, path.join(dir, 'brand'))
+    const token = (rel, find) => { const file = path.join(dir, rel); const text = fs.readFileSync(file, 'utf8'); assert.match(text, find); fs.writeFileSync(file, text.replace(find, '$1[[brand]]')) }
+    if (!frontendReplaces) {
+      token('frontend/src/locales/en-US/onboarding.js', /(: '[^'\n]*)AI WorkDeck/)
+      const now = await collect(dir, ['frontend'])
+      assert.ok(Object.values(now.frontend['strings.json']['en-US/onboarding']).some((t) => String(t).includes('[[brand]]')), 'frontend shows the raw token')
+    }
+    if (!addinReplaces) {
+      token('office-addin/taskpane/locales/de-DE.js', /(legalSummary"?: ")AI WorkDeck/)
+      assert.match((await collect(dir, ['office-addin']))['office-addin']['strings.json']['de-DE'].legalSummary, /\[\[brand\]\]/)
+    }
   })
 })
 
