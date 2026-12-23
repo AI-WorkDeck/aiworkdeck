@@ -239,19 +239,49 @@ class BrandPricingTest {
     void ourOwnProductDoesNotStartWithoutThePricesOfItsUnlocks() throws Exception {
         Path source = Path.of("../brand/aiworkdeck");
         Files.copy(source.resolve("brand.json"), dir.resolve("brand.json"));
-        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir, true), "no file");
+        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir, id -> false), "no file");
         Path prices = dir.resolve("pricing.json");
         Files.writeString(prices, "{");
-        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir, true), "broken file");
+        assertThrows(RuntimeException.class, () -> BrandConfig.load(dir, id -> false), "broken file");
         String all = Files.readString(source.resolve("pricing.json"));
         for (String unlock : List.of("clipboard.unlimited", "stage.unlimited")) {
             Files.writeString(prices, all.replaceFirst("\"" + unlock + "\"", "\"other\""));
-            String message = assertThrows(IllegalStateException.class, () -> BrandConfig.load(dir, true)).getMessage();
+            String message = assertThrows(IllegalStateException.class, () -> BrandConfig.load(dir, id -> false)).getMessage();
             assertTrue(message.contains(unlock), message);
         }
         Files.writeString(prices, all);
-        assertTrue(BrandConfig.load(dir, true).isLimited("cn", "stage.unlimited"));
+        assertTrue(BrandConfig.load(dir, id -> false).isLimited("cn", "stage.unlimited"));
         assertTrue(BrandConfig.get().isLimited("cn", "no such price"), "this build is our own product");
+    }
+
+    /** Our own folder without prices, with every note a build could have left: it never starts without its limits. */
+    @Test
+    void noNoteOfTheBuildLiftsOurOwnLimits() throws Exception {
+        Files.copy(Path.of("../brand/aiworkdeck/brand.json"), dir.resolve("brand.json"));
+        for (String note : new String[]{null, "", "otherBrand=", "otherBrand", "otherBrand=onesite", "ownProduct=false", "otherBrand=\\u00", "\0\1"}) {
+            String other = BrandConfig.otherBrand(note == null ? null : new java.io.ByteArrayInputStream(note.getBytes()));
+            Files.deleteIfExists(dir.resolve("pricing.json"));
+            assertThrows(IllegalStateException.class, () -> BrandConfig.load(dir, id -> id.equals(other)), "note: " + note);
+            // one single price missing is enough
+            for (String site : List.of("cn", "intl")) {
+                for (String unlock : List.of("clipboard.unlimited", "stage.unlimited")) {
+                    var prices = (com.fasterxml.jackson.databind.node.ObjectNode) new com.fasterxml.jackson.databind.ObjectMapper()
+                            .readTree(Path.of("../brand/aiworkdeck/pricing.json").toFile());
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) prices.get(site).get("unlocks")).remove(unlock);
+                    Files.writeString(dir.resolve("pricing.json"), prices.toString());
+                    String message = assertThrows(IllegalStateException.class,
+                            () -> BrandConfig.load(dir, id -> id.equals(other)), "note: " + note).getMessage();
+                    assertTrue(message.contains(site + ".unlocks[\"" + unlock), message);
+                }
+            }
+        }
+        assertNull(BrandConfig.otherBrand(new java.io.InputStream() {
+            @Override public int read() throws java.io.IOException { throw new java.io.IOException("unreadable"); }
+        }));
+        // another brand is free only with the note for exactly this brand
+        Path onesite = Path.of("../brand/fixtures/onesite");
+        assertFalse(BrandConfig.load(onesite, id -> id.equals("onesite")).isLimited("cn", "stage.unlimited"));
+        assertThrows(IllegalStateException.class, () -> BrandConfig.load(onesite, id -> id.equals("acme")));
     }
 
     @Test

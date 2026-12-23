@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -49,7 +50,8 @@ public final class BrandConfig {
             Pattern.compile("\\[\\[((?:brand|company|support|web|source|data|desktop)(?:\\.[a-z]+)?(?::[a-z]{2,8})?)]]");
 
     private static volatile BrandConfig current = load(path ->
-            BrandConfig.class.getResourceAsStream("/brand/" + path), isOwnProduct());
+            BrandConfig.class.getResourceAsStream("/brand/" + path),
+            id -> id.equals(otherBrand(BrandConfig.class.getResourceAsStream("/brand-build.properties"))));
 
     private final Folder files;
     private final JsonNode brand;
@@ -78,28 +80,32 @@ public final class BrandConfig {
 
     /** Tests only: the brand in a folder, as another brand than ours. */
     static BrandConfig load(Path dir) {
-        return load(dir, false);
+        return load(dir, id -> true);
     }
 
-    static BrandConfig load(Path dir, boolean ownProduct) {
-        return load(path -> Files.exists(dir.resolve(path)) ? Files.newInputStream(dir.resolve(path)) : null, ownProduct);
+    /** Tests only: the same with the rule that says whether an id is another brand. */
+    static BrandConfig load(Path dir, Predicate<String> isOtherBrand) {
+        return load(path -> Files.exists(dir.resolve(path)) ? Files.newInputStream(dir.resolve(path)) : null, isOtherBrand);
     }
 
     /**
-     * Written by the build (src/main/brand-build). Only an explicit "false" makes it another brand, so our limits stay when
-     * the file is missing. The name of our brand must not be compared here: it would be in the class of every other brand.
+     * The other brand this jar was built for, as the build noted it (src/build/BrandBuild.java); null in our own product.
+     * Our free limits are lifted only when this is also the id in brand.json: a missing, broken or old note never does it.
+     * The id of our own brand must not be compared here, it would be in the class of every other brand.
      */
-    private static boolean isOwnProduct() {
-        try (InputStream in = BrandConfig.class.getResourceAsStream("/brand-build.properties")) {
+    static String otherBrand(InputStream note) {
+        if (note == null) return null;
+        try (note) {
             java.util.Properties build = new java.util.Properties();
-            if (in != null) build.load(in);
-            return !"false".equals(build.getProperty("ownProduct"));
-        } catch (IOException e) {
-            throw new UncheckedIOException("cannot read brand-build.properties", e);
+            build.load(note);
+            String id = build.getProperty("otherBrand", "").strip();
+            return id.isEmpty() ? null : id;
+        } catch (IOException | IllegalArgumentException e) {
+            return null;
         }
     }
 
-    private static BrandConfig load(Folder files, boolean ownProduct) {
+    private static BrandConfig load(Folder files, Predicate<String> isOtherBrand) {
         try (InputStream in = files.open("brand.json")) {
             if (in == null) throw new IllegalStateException("brand/brand.json is missing from the classpath; build with Maven");
             JsonNode brand = new ObjectMapper().readTree(in);
@@ -107,7 +113,8 @@ public final class BrandConfig {
             if (brand.path("sites") instanceof ObjectNode sites) {
                 SITE_IDS.stream().filter(id -> sites.has(id) && !sites.get(id).path("enabled").asBoolean(true)).forEach(sites::remove);
             }
-            BrandConfig config = new BrandConfig(files, brand, pricing(files), ownProduct);
+            BrandConfig config = new BrandConfig(files, brand, pricing(files),
+                    !isOtherBrand.test(brand.path("id").asText("")));
             config.requireOwnUnlockPrices();
             return config;
         } catch (IOException e) {
