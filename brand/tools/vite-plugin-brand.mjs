@@ -53,7 +53,7 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
     // The page background that shows before the style sheet arrives (index.html) is written as a literal.
     const was = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }).palette.roles
     for (const mode of ['light', 'dark']) {
-      if (loaded.palette.roles[mode]) text = text.replaceAll(was[mode].bg, loaded.palette.roles[mode].bg)
+      text = text.replaceAll(was[mode].bg, (loaded.palette.roles[mode] || loaded.palette.roles.light).bg)
     }
     return fonts.length ? text.replace('</head>', () => `<style>${fontFaces()}</style>\n</head>`) : text
   }
