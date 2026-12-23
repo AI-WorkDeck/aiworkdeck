@@ -346,7 +346,7 @@
     /** 等待宿主握手，resolve 值即 awd.context */
     ready: function () { return readyPromise; },
     /**
-     * Replaces the brand tokens ([[brand]], [[brand:acc]], [[support.main]], ...) in one of the plugin's own texts:
+     * Replaces the brand tokens (double square brackets, brand/README.md) in one of the plugin's own texts:
      * with the values of the host (awd.context.brand.texts), else with those written into web/awd-brand.js when the
      * plugin was packaged, else with a neutral word. Never shows a raw token. Not for text a user typed.
      */

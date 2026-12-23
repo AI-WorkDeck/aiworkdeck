@@ -103,7 +103,7 @@
     "f551c9b51e66398b15ea730740c881cbbd443aad3693a345e006d405c6c52ce9  frontend/src/utils/overlayState.js",
     "0af1bba832fd59f4509763b11e5dd83d2b27cfda5a5a818e0de06f169aa8f33e  frontend/src/utils/requestGeneration.js",
     "49db824b0901e5832f5cea7eb706366e280be1b9d24b15c9fa68b4a023b22cf7  frontend/vite.business-plugins.config.js",
-    "e8f69830b517bddd4c342b8ffcf4fe0219d9c32a4feb9800c1f98b12354e11fb  sdk/plugin-sdk/awd-plugin-sdk.js"
+    "e0fb272850466140ee5974ee2532978496ff0047274d9d0ba6127e097e58a79a  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
   "deps": {
     "node_modules/@dcloudio/uni-cli-shared/node_modules/@vue/shared": "3.4.21",

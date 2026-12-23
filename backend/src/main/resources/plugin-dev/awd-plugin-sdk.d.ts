@@ -44,7 +44,7 @@ declare namespace awd {
     readonly version: string;
     context: Context | null;
     ready(): Promise<Context>;
-    /** Fills the brand tokens ([[brand]], ...) in one of the plugin's own texts; never leaves a raw token. */
+    /** Fills the brand tokens (double square brackets) in one of the plugin's own texts; never leaves a raw token. */
     brandText(text: string): string;
     call<T = unknown>(method: string, params?: Params, options?: CallOptions): Promise<T>;
     files: {
