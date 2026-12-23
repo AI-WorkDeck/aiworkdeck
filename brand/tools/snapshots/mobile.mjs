@@ -20,7 +20,7 @@ export default async function collect(ctx) {
   // from the tracked to the ignored outputs, so they are recorded by app and not by path. Header lines do not count.
   const generated = Object.fromEntries([...outputs(contract), ...(brandOutputs ? brandOutputs(contract) : [])]
     .filter(([rel]) => !/^(strings|brand)\./i.test(path.basename(rel)))
-    .map(([rel, text]) => [/^tokens\./i.test(path.basename(rel)) ? `${rel.split('/')[0]}/${path.basename(rel)}` : rel, sha(text.split('\n').filter((l) => !l.includes('GENERATED')).join('\n'))]))
+    .map(([rel, text]) => [/^tokens\./i.test(path.basename(rel)) ? `${rel.split('/')[0]}/${path.basename(rel)}` : rel, `sha256:${sha(text.split('\n').filter((l) => !l.includes('GENERATED')).join('\n'))}`]))
 
   const all = (rel, re) => Array.from(read(rel).matchAll(re), (m) => m[1])
   const identity = {
