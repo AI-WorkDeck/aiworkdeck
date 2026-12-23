@@ -489,7 +489,7 @@
                   </view>
                   <view class="usage-numbers">
                     <text class="usage-tokens">{{ row.totalTokens || 0 }} tokens</text>
-                    <text class="usage-cost">{{ usageCostText(row) }}</text>
+                    <text class="usage-cost" :title="usageCostExact(row)">{{ usageCostText(row) }}</text>
                   </view>
                 </view>
             </SettingsSection>
@@ -1116,7 +1116,7 @@ import {
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
-import { usageCostLabel } from '@/utils/modelPricing.js'
+import { usageCost } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, siteLinks, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -3022,17 +3022,29 @@ export default {
     // 费用口径标注（Spec §3：本地估算与平台结算两套数字必须分得开）
     usageSourceLabel(row) {
       const src = row && row.costSource
-      if (src === 'platform') return this.$t('admin.usagePlatform')
+      if (src === 'platform') {
+        if (row.state === 'charged') return this.$t('admin.usagePlatform')
+        return row.state === 'estimate' ? this.$t('admin.usagePlatformEstimate') : ''
+      }
       if (src === 'estimate') return this.$t('admin.usageEstimate')
       return ''
     },
-    // 平台通道在对账完成前 cost 为 null——显示「待结算」，
+    // 一行是一轮对话（dev-board#2632）。状态由后端按时间算：刚结束还没有数的写「待结算」，过后写「暂无金额」，
     // 绝不能拿 $0.00 顶替，那会让用户以为这次调用不花钱
-    // 有站点币种实扣额（国内站 ¥）就按它显示，否则美元；估算值带约等号（dev-board#2027，usageCostLabel）
     usageCostText(row) {
-      const label = usageCostLabel(row)
-      if (label !== null) return label
-      return row && row.costSource === 'platform' ? this.$t('admin.pendingSettlement') : '—'
+      const cost = usageCost(row)
+      if (!cost) {
+        if (!row || row.costSource !== 'platform') return '—'
+        return this.$t(row.state === 'settling' ? 'admin.pendingSettlement' : 'admin.usageNoAmount')
+      }
+      if (row.partial) return this.$t('chat.turnCostPartial', { amount: cost.amount })
+      if (row.paidBy === 'subscription') return this.$t('chat.turnCostSubscription', { amount: cost.amount })
+      if (row.paidBy === 'bqt') return this.$t('chat.turnCostBqt', { amount: cost.amount })
+      return cost.amount
+    },
+    usageCostExact(row) {
+      const cost = usageCost(row)
+      return (cost && cost.exactAmount) || ''
     },
     // 后端 LocalDateTime 序列化成 "2026-08-05T12:34:56"，只取到分钟。
     // 刻意不过 Date 解析：无时区后缀的串在不同实现下会被当本地/UTC，反而错位。

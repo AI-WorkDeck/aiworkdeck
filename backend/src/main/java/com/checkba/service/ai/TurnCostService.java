@@ -3,6 +3,8 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.model.entity.PlatformTurnCharge;
+import com.checkba.repository.PlatformTurnChargeRepository;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.telemetry.InstallIdentityService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -52,6 +54,13 @@ public class TurnCostService {
         this.json = json;
     }
 
+    private PlatformTurnChargeRepository charges;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCharges(PlatformTurnChargeRepository charges) {
+        this.charges = charges;
+    }
+
     /** 不可用（不是国内站平台通道、官网没有这个端点、网络失败）时回 {@code available:false}。 */
     public Map<String, Object> turnCost(Long userId, String conversationId, String runId) {
         if (runId == null || !RUN_ID.matcher(runId).matches()) return unavailable();
@@ -60,7 +69,49 @@ public class TurnCostService {
         String tag = installIdentity.turnTag(conversationId, runId);
         if (tag == null) return unavailable();
         // Intl (D36): only the site's charged amount (W21-post), never the provider price (Q24 rev 3).
-        if (!resolved.bailian()) return intlCharged(tag);
+        return remember(tag, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, true));
+    }
+
+    /**
+     * Recent Usage (dev-board#2632): read a turn's charge again and keep it when it is complete. Read-only: an intl
+     * turn whose ids were not all reported stays with the website's cumulative charge, and is an estimate here.
+     */
+    public void readTurnCharge(Long userId, String tag) {
+        PlatformAiKeyService.Resolved resolved = channel.resolveFor(userId);
+        if (resolved == null || resolved.apiKey() == null || resolved.apiKey().isBlank()) return;
+        remember(tag, resolved.bailian() ? domesticCharged(tag, resolved) : intlCharged(tag, false));
+    }
+
+    /** Keeps a complete answer for Recent Usage; a failure here never affects the caller. */
+    private Map<String, Object> remember(String tag, Map<String, Object> answer) {
+        PlatformTurnChargeRepository store = charges;
+        if (store == null || !Boolean.TRUE.equals(answer.get("available")) || number(answer, "pending") != 0
+                || number(answer, "calls") == 0) return answer;
+        try {
+            long cents = number(answer, "cents");
+            long subscription = number(answer, "subscriptionCents");
+            long bqt = number(answer, "bqtCents");
+            PlatformTurnCharge charge = new PlatformTurnCharge();
+            charge.setTurnTag(tag);
+            charge.setMicros(answer.get("micros") != null ? number(answer, "micros") : cents * 10_000L);
+            charge.setNonWalletMicros((subscription + bqt) * 10_000L);
+            charge.setCurrency((String) answer.get("currency"));
+            charge.setCalls((int) number(answer, "calls"));
+            charge.setPaidBy(cents > 0 && subscription == cents ? "subscription" : cents > 0 && bqt == cents ? "bqt" : null);
+            charge.setPartial(Boolean.TRUE.equals(answer.get("excludesPresentation")));
+            charge.setCheckedAt(java.time.LocalDateTime.now());
+            store.save(charge);
+        } catch (RuntimeException e) {
+            log.debug("[TurnCost] charge not kept: {}", e.toString());
+        }
+        return answer;
+    }
+
+    private static long number(Map<String, Object> answer, String key) {
+        return answer.get(key) instanceof Number n ? n.longValue() : 0L;
+    }
+
+    private Map<String, Object> domesticCharged(String tag, PlatformAiKeyService.Resolved resolved) {
         if (!resolved.apiKey().startsWith("awdai_")) return unavailable();
         String base = accountService.platformAiBaseUrl();
         if (base == null || !base.endsWith("/v1")) return unavailable();
@@ -111,8 +162,10 @@ public class TurnCostService {
      * (GET /api/account/ai/turn-cost). Shown only when every id we hold is settled: pending 0, rejected 0, calls equal.
      * Reporting happens on each footer poll so post-turn calls (suggestion, memory summary) are included; anything
      * never reported is charged by the site's aggregate backstop. 404 = per-request settlement off → 「查看用量」.
+     *
+     * @param report false: ask only, and only when every id is already reported (reporting changes how a turn is charged)
      */
-    private Map<String, Object> intlCharged(String tag) {
+    private Map<String, Object> intlCharged(String tag, boolean report) {
         java.util.List<String> ids = TurnGenerations.idsFor(tag);
         if (ids.isEmpty() || TurnGenerations.incomplete(tag)) return unavailable();
         AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
@@ -121,6 +174,7 @@ public class TurnCostService {
         try {
             java.util.Set<String> done = reported.computeIfAbsent(tag, k -> java.util.Collections.synchronizedSet(new java.util.HashSet<>()));
             java.util.List<String> todo = ids.stream().filter(id -> !done.contains(id)).toList();
+            if (!report && !todo.isEmpty()) return unavailable();
             for (int i = 0; i < todo.size(); i += REPORT_BATCH) {
                 java.util.List<String> batch = todo.subList(i, Math.min(todo.size(), i + REPORT_BATCH));
                 String payload = json.writeValueAsString(Map.of("turnTag", tag, "ids", batch));

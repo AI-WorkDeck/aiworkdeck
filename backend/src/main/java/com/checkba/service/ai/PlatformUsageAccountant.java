@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.model.entity.TokenUsage;
 import com.checkba.repository.TokenUsageRepository;
 import com.checkba.service.account.AccountTransport;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -39,8 +40,12 @@ import java.util.concurrent.Executors;
  * worker 也从单线程改为按指纹分片的固定线程池——同一把 key 仍严格串行（差分正确性不变），
  * 不同用户并行，否则多租户下「待结算」会被排队拖成分钟级。
  *
- * <p>取舍（已知且可接受）：同一把 key 的并发轮次之间归属可能串位，但**总额始终精确**
- * （差分自洽）。per-user 化之后这个串位被收敛在用户自己的并发轮次内，不再跨租户。
+ * <p>取舍：同一把 key 的并发轮次之间归属可能串位，用户在别的设备上的花费也会落进差分里。
+ *
+ * <h3>差分只是退路（dev-board#2632）</h3>
+ * 上游在流末尾回报了本次实扣（{@code providerCost}）的行直接用它，并把基线推进同样的数，迟到的入账不会再记给下一行。
+ * 基线只升不降：OpenRouter 偶尔回一个稍旧、偏低的累计值，存下来会让同一笔花费被记两次。
+ * 设置页「最近用量」不读这里写的 cost，见 {@link RecentUsageService}。
  *
  * <h3>兼做吊销探测</h3>
  * 探针拿到 401/403 = 这把 key 已在官网侧被禁用或重发，立刻让 {@link PlatformAiChannel}
@@ -157,11 +162,27 @@ public class PlatformUsageAccountant {
         }
     }
 
+    /** 这一行有上游回报的本次实扣；有 token 却回报 0 的按没回报处理。 */
+    static boolean reportedCost(TokenUsage row) {
+        return row.getProviderCost() != null && row.getProviderCost().signum() > 0;
+    }
+
     /** 包可见供单测直接驱动。 */
     void reconcile(Long tokenUsageId, Long userId, PlatformAiKeyService.Resolved resolved) {
         String fingerprint = resolved.fingerprint();
         try {
+            // The probe also tells us whether the key is still valid, so it runs for every row
             BigDecimal observed = probeCumulativeUsage(userId, resolved.apiKey());
+            TokenUsage row = tokenUsageRepository.findById(tokenUsageId).orElse(null);
+            if (row != null && reportedCost(row)) {
+                BigDecimal own = row.getProviderCost();
+                baselines.computeIfPresent(fingerprint, (k, before) -> before.add(own));
+                if (observed != null) baselines.merge(fingerprint, observed, BigDecimal::max);
+                row.setCost(own);
+                row.setCostSource(SOURCE_PLATFORM);
+                tokenUsageRepository.save(row);
+                return;
+            }
             if (observed == null) return;
 
             BigDecimal previous = baselines.get(fingerprint);
@@ -176,18 +197,18 @@ public class PlatformUsageAccountant {
                 if (again == null) return;
                 observed = again;
             }
-            baselines.put(fingerprint, observed);
+            baselines.put(fingerprint, observed.max(previous));
 
             BigDecimal delta = observed.subtract(previous);
             if (delta.signum() <= 0) {
                 log.debug("平台用量未变动，跳过对账 id={}", tokenUsageId);
                 return;
             }
-            tokenUsageRepository.findById(tokenUsageId).ifPresent(entity -> {
-                entity.setCost(delta);
-                entity.setCostSource(SOURCE_PLATFORM);
-                tokenUsageRepository.save(entity);
-            });
+            if (row != null) {
+                row.setCost(delta);
+                row.setCostSource(SOURCE_PLATFORM);
+                tokenUsageRepository.save(row);
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {

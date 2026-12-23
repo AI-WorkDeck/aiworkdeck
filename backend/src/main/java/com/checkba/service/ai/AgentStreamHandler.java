@@ -1038,10 +1038,11 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         
         // Record Usage
         if (response.tokenUsage() != null) {
-            tokenUsageService.recordUsage(
+            // This runs on the HTTP client's thread, before the turn's scope is set up again
+            PlatformTurnScope.run(turnTag, () -> tokenUsageService.recordUsage(
                 Long.parseLong(projectId), userId, modelId, response.tokenUsage(), conversationId,
                 cachedTokens, cacheWriteTokens, providerCost
-            );
+            ));
         }
         
         // Callback if supplied (for Loop)

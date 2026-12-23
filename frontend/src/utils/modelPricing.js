@@ -11,6 +11,8 @@
 // 零依赖纯函数（不 import Vue / uni / '@/' 别名），node --test 可直接导入；
 // 单测在 frontend/tests/project-home/model-pricing.test.mjs。
 
+import { formatMicros } from './turnCost.js'
+
 export const PRICE_LEVEL_COUNT = 4
 
 const CURRENCY_SYMBOLS = { CNY: '¥', USD: '$' }
@@ -109,20 +111,23 @@ export function chargedFormula(d) {
 }
 
 /**
- * 设置页「最近用量」一行的金额（dev-board#2027）。后端给了站点币种的实扣额（chargedAmount）就用它，
- * 带 ≈（汇率快照、并发轮次共用累计计数，与「本轮」可能差几分）；没有才退回美元。
- * cost 为空返回 null：平台通道「待结算」由调用方显示，绝不能顶成 0。
+ * 设置页「最近用量」一行的金额（dev-board#2632）：{ amount, exactAmount }，没有金额返回 null。
+ * 平台通道（micros + currency）：官网已结算的原样写，估算的带 ≈。自带 Key 是本机美元估算，一律带 ≈。
  */
-export function usageCostLabel(row) {
-  const amount = row && row.chargedAmount
-  if (amount !== null && amount !== undefined && amount !== '' && Number.isFinite(Number(amount))
-      && CURRENCY_SYMBOLS[row.chargedCurrency]) {
-    return '≈' + CURRENCY_SYMBOLS[row.chargedCurrency] + Number(amount).toFixed(2)
+export function usageCost(row) {
+  if (row && row.costSource === 'platform') {
+    if (!Number.isInteger(row.micros) || row.micros < 0 || !CURRENCY_SYMBOLS[row.currency]) return null
+    const shown = formatMicros(row.micros, row.currency)
+    if (row.state === 'charged') return shown
+    return {
+      amount: shown.amount.startsWith('<') ? shown.amount : '≈' + shown.amount, // 「≈<$0.01」读不通，旁边已写「平台估算」
+      exactAmount: shown.exactAmount && '≈' + shown.exactAmount,
+    }
   }
   const cost = row && row.cost
   if (cost === null || cost === undefined || cost === '') return null
   const n = Number(cost)
-  return (row.costSource === 'estimate' ? '≈' : '') + '$' + (Number.isFinite(n) ? n : 0).toFixed(2)
+  return { amount: '≈$' + (Number.isFinite(n) ? n : 0).toFixed(2), exactAmount: '' }
 }
 
 /** 后端下发的档位；缺字段或越界返回 0（不分档渲染，而不是自己算一份）。 */

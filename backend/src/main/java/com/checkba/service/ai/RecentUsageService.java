@@ -1,0 +1,239 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai;
+
+import com.checkba.model.entity.PlatformTurnCharge;
+import com.checkba.model.entity.TokenUsage;
+import com.checkba.repository.PlatformTurnChargeRepository;
+import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Recent Usage in Settings (dev-board#2632): one line per turn, so that it can show what the website charged for it.
+ *
+ * <p>The website prices whole turns, not single calls, and some helper calls of a turn are billed without a row here.
+ * A platform line is therefore, in this order: {@code charged} (the website's settled amount for the turn),
+ * {@code estimate} (this machine's own calls × rate × margin), {@code settling} (no figure yet, shortly after the call)
+ * or {@code unavailable}. The state follows from the age of the call, so nothing stays settling for good.
+ *
+ * <p>{@link TokenUsage#getCost()} is not used for platform lines: it can come from the key's running total, which also
+ * moves when the person uses another device.
+ */
+@Service
+@Slf4j
+public class RecentUsageService {
+
+    public static final String CHARGED = "charged";
+    public static final String ESTIMATE = "estimate";
+    public static final String SETTLING = "settling";
+    public static final String UNAVAILABLE = "unavailable";
+
+    /** The website gives up on a reported call after 15 minutes. */
+    static final Duration SETTLING_FOR = Duration.ofMinutes(20);
+    /** A turn's last helper calls can come after its answer: read the amount once more after this. */
+    static final Duration LATE_CALLS = Duration.ofMinutes(1);
+    /** Older turns are not asked for again; they keep their estimate. */
+    static final Duration ASK_FOR = Duration.ofHours(48);
+    private static final BigDecimal MILLION = BigDecimal.valueOf(1_000_000);
+
+    /** {@code micros} is null when there is no figure; {@code ownKeyCost} is only for own-key lines (US dollars). */
+    public record Line(String model, LocalDateTime createdAt, long totalTokens, String costSource, BigDecimal ownKeyCost,
+                       String state, Long micros, long nonWalletMicros, String currency, String paidBy, boolean partial) {}
+
+    private final PlatformTurnChargeRepository charges;
+    private final TurnCostService turnCost;
+    private final ModelPriceDisplayService prices;
+    private final PlatformModelCatalog catalog;
+    private final Set<String> asking = ConcurrentHashMap.newKeySet();
+    private final ExecutorService asker = Executors.newFixedThreadPool(4, r -> {
+        Thread t = new Thread(r, "recent-usage");
+        t.setDaemon(true);
+        return t;
+    });
+
+    @Autowired
+    public RecentUsageService(PlatformTurnChargeRepository charges, TurnCostService turnCost,
+                              ModelPriceDisplayService prices, PlatformModelCatalog catalog) {
+        this.charges = charges;
+        this.turnCost = turnCost;
+        this.prices = prices;
+        this.catalog = catalog;
+    }
+
+    /** All lines, newest first. Asks the website for the newest {@code shown} turns that are not final, for at most {@code wait}. */
+    public List<Line> lines(Long userId, List<TokenUsage> rows, int shown, Duration wait) {
+        Map<Object, List<TokenUsage>> groups = new LinkedHashMap<>();
+        rows.stream()
+                .sorted(Comparator.comparing(TokenUsage::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                .forEach(r -> groups.computeIfAbsent(isPlatform(r) && r.getTurnTag() != null ? r.getTurnTag() : new Object(),
+                        k -> new ArrayList<>()).add(r));
+        LocalDateTime now = LocalDateTime.now();
+        Map<String, PlatformTurnCharge> known = charges(groups.keySet());
+        List<CompletableFuture<Void>> asked = new ArrayList<>();
+        groups.entrySet().stream().limit(shown).forEach(e -> {
+            if (e.getKey() instanceof String tag && needsAsking(known.get(tag), e.getValue(), now) && asking.add(tag)) {
+                asked.add(CompletableFuture.runAsync(() -> {
+                    try {
+                        turnCost.readTurnCharge(userId, tag);
+                    } finally {
+                        asking.remove(tag);
+                    }
+                }, asker));
+            }
+        });
+        if (!asked.isEmpty()) {
+            try {
+                CompletableFuture.allOf(asked.toArray(CompletableFuture[]::new)).get(wait.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                log.debug("usage: some turn charges are not read yet: {}", e.toString());   // they go on in the background
+            }
+            known.putAll(charges(groups.keySet()));
+        }
+        Pricing pricing = groups.values().stream().anyMatch(g -> isPlatform(g.get(0))) ? pricing() : null;
+        List<Line> out = new ArrayList<>(groups.size());
+        groups.forEach((key, group) -> out.add(line(group, key instanceof String tag ? known.get(tag) : null, pricing, now)));
+        return out;
+    }
+
+    private Map<String, PlatformTurnCharge> charges(Set<Object> keys) {
+        Map<String, PlatformTurnCharge> out = new HashMap<>();
+        List<String> tags = keys.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+        for (int i = 0; i < tags.size(); i += 500) {
+            for (PlatformTurnCharge c : charges.findAllById(tags.subList(i, Math.min(tags.size(), i + 500)))) {
+                out.put(c.getTurnTag(), c);
+            }
+        }
+        return out;
+    }
+
+    /** Fewer billed calls than rows: the amount was read before the turn was over. */
+    private static boolean covers(PlatformTurnCharge charge, List<TokenUsage> group) {
+        return charge != null && charge.getCalls() >= group.size();
+    }
+
+    private static boolean needsAsking(PlatformTurnCharge charge, List<TokenUsage> group, LocalDateTime now) {
+        LocalDateTime last = group.get(0).getCreatedAt();
+        if (last == null || last.isBefore(now.minus(ASK_FOR))) return false;
+        return !covers(charge, group) || charge.getCheckedAt().isBefore(last.plus(LATE_CALLS));
+    }
+
+    private static Line line(List<TokenUsage> group, PlatformTurnCharge charge, Pricing pricing, LocalDateTime now) {
+        TokenUsage last = group.get(0);
+        TokenUsage main = group.stream().max(Comparator.comparingLong(RecentUsageService::tokens)).orElse(last);
+        long tokens = group.stream().mapToLong(RecentUsageService::tokens).sum();
+        if (!isPlatform(last)) {
+            return new Line(last.getModel(), last.getCreatedAt(), tokens, last.getCostSource(), last.getCost(),
+                    ESTIMATE, null, 0, null, null, false);
+        }
+        String source = PlatformUsageAccountant.SOURCE_PLATFORM;
+        if (covers(charge, group)) {
+            return new Line(main.getModel(), last.getCreatedAt(), tokens, source, null, CHARGED, charge.getMicros(),
+                    charge.getNonWalletMicros(), charge.getCurrency(), charge.getPaidBy(), charge.getPartial());
+        }
+        boolean partial = PlatformTurnScope.hadUntaggedSpend(last.getTurnTag());
+        BigDecimal micros = pricing == null ? null : BigDecimal.ZERO;
+        for (TokenUsage row : group) {
+            BigDecimal one = micros == null ? null : pricing.micros(row);
+            micros = one == null ? null : micros.add(one);
+        }
+        if (micros != null) {
+            return new Line(main.getModel(), last.getCreatedAt(), tokens, source, null, ESTIMATE, micros.longValue(), 0,
+                    pricing.currency, null, partial);
+        }
+        boolean fresh = last.getCreatedAt() != null && last.getCreatedAt().isAfter(now.minus(SETTLING_FOR));
+        return new Line(main.getModel(), last.getCreatedAt(), tokens, source, null, fresh ? SETTLING : UNAVAILABLE,
+                null, 0, null, null, partial);
+    }
+
+    private static boolean isPlatform(TokenUsage row) {
+        return PlatformUsageAccountant.SOURCE_PLATFORM.equals(row.getCostSource());
+    }
+
+    private static long tokens(TokenUsage row) {
+        return row.getTotalTokens() == null ? 0 : row.getTotalTokens();
+    }
+
+    /** Rate, margin and price list, read once per request. Null when the rate is unknown: no amount is invented. */
+    private Pricing pricing() {
+        try {
+            ModelPriceDisplayService.ChargedRate rate = prices.currentRate();
+            if (rate == null || !(rate.exchangeRate() > 0) || !(rate.marginMultiplier() > 0)) return null;
+            BigDecimal margin = BigDecimal.valueOf(rate.marginMultiplier());
+            BigDecimal perUsd = BigDecimal.valueOf(rate.exchangeRate()).multiply(margin);
+            Map<String, PlatformModelCatalog.Model> models = new HashMap<>();
+            boolean listInCny = false;
+            try {
+                PlatformModelCatalog.Catalog current = catalog.current();
+                listInCny = "CNY".equals(current.currency());
+                for (PlatformModelCatalog.Model m : current.models()) models.put(m.id(), m);
+            } catch (RuntimeException e) {
+                log.debug("usage: platform price list unavailable: {}", e.toString());
+            }
+            return new Pricing(rate.currency(), perUsd, listInCny ? margin : perUsd, models);
+        } catch (RuntimeException e) {
+            log.debug("usage: charged rate unavailable: {}", e.toString());
+            return null;
+        }
+    }
+
+    private record Pricing(String currency, BigDecimal perUsd, BigDecimal perListUnit,
+                           Map<String, PlatformModelCatalog.Model> models) {
+
+        /** One call, rounded up to a millionth like the website; null when its price is unknown. */
+        BigDecimal micros(TokenUsage row) {
+            if (PlatformUsageAccountant.reportedCost(row)) {
+                return row.getProviderCost().multiply(perUsd).multiply(MILLION).setScale(0, RoundingMode.CEILING);
+            }
+            int prompt = row.getPromptTokens() == null ? 0 : row.getPromptTokens();
+            int completion = row.getCompletionTokens() == null ? 0 : row.getCompletionTokens();
+            if (prompt == 0 && completion == 0) return BigDecimal.ZERO;
+            double input, output;
+            BigDecimal factor;
+            PlatformModelCatalog.Model listed = models.get(row.getModel());
+            AllowedModels known = AllowedModels.fromId(row.getModel());
+            if (listed != null) {
+                input = listed.inputPricePerMillion();
+                output = listed.outputPricePerMillion();
+                factor = perListUnit;
+            } else if (known != null) {
+                AllowedModels.PriceTier tier = known.priceTierFor(prompt);
+                input = tier.inputPricePerM();
+                output = tier.outputPricePerM();
+                factor = perUsd;
+            } else {
+                return null;
+            }
+            // price per million tokens × tokens = millionths
+            return BigDecimal.valueOf(input).multiply(BigDecimal.valueOf(prompt))
+                    .add(BigDecimal.valueOf(output).multiply(BigDecimal.valueOf(completion)))
+                    .multiply(factor).setScale(0, RoundingMode.CEILING);
+        }
+    }
+
+    @PreDestroy
+    void shutdown() {
+        asker.shutdownNow();
+    }
+}

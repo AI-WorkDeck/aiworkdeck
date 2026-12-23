@@ -15,7 +15,7 @@ import {
   normalizePriceDisplay,
   priceLevelOf,
   chargedFormula,
-  usageCostLabel,
+  usageCost,
 } from '../../src/utils/modelPricing.js'
 
 test('数字格式：小于 1 两位有效数字，小于 100 一位小数，否则取整', () => {
@@ -144,13 +144,35 @@ test('国内站人民币标价：脚注写「厂商人民币标价 × 平台系�
   assert.match(dropdown, /chargedFormula\(/, '下拉脚注要走 chargedFormula')
 })
 
-// dev-board#2027：国内站用量明细此前一律 $（多数显示 $0.00），钱包和对话都是 ¥。
-test('用量明细：有站点币种实扣额就按它显示（≈¥0.04），没有才退回美元', () => {
-  assert.equal(usageCostLabel({ cost: 0.0042, costSource: 'platform', chargedAmount: 0.04, chargedCurrency: 'CNY' }), '≈¥0.04')
-  assert.equal(usageCostLabel({ cost: '0.0042', costSource: 'platform', chargedAmount: '0.04', chargedCurrency: 'USD' }), '≈$0.04')
-  assert.equal(usageCostLabel({ cost: 0.0042, costSource: 'platform' }), '$0.00')
-  assert.equal(usageCostLabel({ cost: 0.012, costSource: 'estimate' }), '≈$0.01')
-  assert.equal(usageCostLabel({ cost: null, costSource: 'platform' }), null, '待结算由调用方显示')
+// dev-board#2632：已结算的写官网实扣额，估算的带 ≈，没有金额的不顶成 0，也不逐行进位到 0.01。
+test('用量明细：实扣额原样写，估算带 ≈，没有金额返回 null', () => {
+  const row = { costSource: 'platform', currency: 'USD' }
+  assert.deepEqual(usageCost({ ...row, state: 'charged', micros: 36800 }), { amount: '$0.04', exactAmount: '$0.0368' })
+  assert.deepEqual(usageCost({ ...row, state: 'estimate', micros: 3480 }), { amount: '<$0.01', exactAmount: '≈$0.0035' })
+  assert.deepEqual(usageCost({ ...row, state: 'charged', micros: 170000, currency: 'CNY' }), { amount: '¥0.17', exactAmount: '' })
+  assert.deepEqual(usageCost({ ...row, state: 'charged', micros: 0 }), { amount: '$0.00', exactAmount: '' })
+  assert.equal(usageCost({ ...row, state: 'settling', micros: null }), null)
+  assert.equal(usageCost({ costSource: 'platform', cost: 0.0042 }), null, '没有加价的厂商价不许显示成扣费')
+  assert.deepEqual(usageCost({ costSource: 'estimate', cost: 0.012 }), { amount: '≈$0.01', exactAmount: '' })
+  assert.equal(usageCost({ costSource: 'estimate', cost: null }), null)
+})
+
+test('用量明细：每种状态各有说法，只有刚结束的写「待结算」', () => {
   const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
-  assert.match(admin, /usageCostLabel\(/, '设置页用量明细要走 usageCostLabel')
+  const body = name => {
+    const from = admin.indexOf(`    ${name}(row) {`)
+    return admin.slice(from + `    ${name}(row) `.length, admin.indexOf('\n    },', from) + 6)
+  }
+  const call = (name, row) => new Function('usageCost', 'row', body(name)).call(
+    { $t: (key, p) => (p ? `${key}:${p.amount}` : key) }, usageCost, row)
+  const row = { costSource: 'platform', currency: 'USD', micros: 20000 }
+  assert.equal(call('usageCostText', { ...row, state: 'charged' }), '$0.02')
+  assert.equal(call('usageSourceLabel', { ...row, state: 'charged' }), 'admin.usagePlatform')
+  assert.equal(call('usageCostText', { ...row, state: 'estimate' }), '≈$0.02')
+  assert.equal(call('usageSourceLabel', { ...row, state: 'estimate' }), 'admin.usagePlatformEstimate')
+  assert.equal(call('usageCostText', { ...row, state: 'settling', micros: null }), 'admin.pendingSettlement')
+  assert.equal(call('usageCostText', { ...row, state: 'unavailable', micros: null }), 'admin.usageNoAmount')
+  assert.equal(call('usageCostText', { ...row, state: 'charged', paidBy: 'subscription' }), 'chat.turnCostSubscription:$0.02')
+  assert.equal(call('usageCostText', { ...row, state: 'charged', partial: true }), 'chat.turnCostPartial:$0.02')
+  assert.equal(call('usageCostText', { costSource: 'estimate', cost: null }), '—')
 })

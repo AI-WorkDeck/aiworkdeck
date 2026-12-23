@@ -55,4 +55,20 @@ class TokenUsageServicePlatformTest {
         assertEquals("platform",platform.getCostSource());
         assertNull(own.getProviderCost(),"only platform rows carry it");
     }
+
+    @Test void platformRowsKeepTheTurnTheyBelongTo() {
+        // dev-board#2632: the website prices turns, so a row must know its turn
+        var repository=mock(TokenUsageRepository.class);
+        var models=mock(ChatModelFactory.class);
+        when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        var service=new TokenUsageService(repository,models,mock(PlatformUsageAccountant.class));
+        String tag="0123456789abcdef0123456789abcdef";
+        PlatformTurnScope.run(tag,()->service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c"));
+        service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c");
+        PlatformTurnScope.run(tag,()->service.recordPlatformUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c"));
+        var capture=ArgumentCaptor.forClass(TokenUsage.class);verify(repository,times(3)).save(capture.capture());
+        assertEquals(tag,capture.getAllValues().get(0).getTurnTag());
+        assertNull(capture.getAllValues().get(1).getTurnTag());
+        assertEquals(tag,capture.getAllValues().get(2).getTurnTag());
+    }
 }

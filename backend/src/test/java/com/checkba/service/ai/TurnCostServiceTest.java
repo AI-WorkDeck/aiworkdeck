@@ -202,4 +202,53 @@ class TurnCostServiceTest {
         assertEquals(false, intlService(site(() -> 202, "{}", posts), dir).turnCost(7L, "conv-d36d", RUN).get("available"));
         assertTrue(posts.isEmpty(), "an incomplete turn reports nothing (no partial report)");
     }
+
+    // ==================== dev-board#2632: Recent Usage ====================
+
+    @Test
+    void aCompleteAnswerIsKeptForRecentUsageAndAnUnfinishedOneIsNot(@TempDir Path dir) throws Exception {
+        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-1", RUN);
+        var kept = org.mockito.ArgumentCaptor.forClass(com.checkba.model.entity.PlatformTurnCharge.class);
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        TurnCostService svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":17,\"currency\":\"CNY\",\"calls\":3,\"pending\":0,"
+                + "\"subscriptionCents\":17,\"walletCents\":0,\"bqtCents\":0}}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.turnCost(7L, "conv-1", RUN);
+        verify(store).save(kept.capture());
+        assertEquals(tag, kept.getValue().getTurnTag());
+        assertEquals(170_000L, kept.getValue().getMicros());
+        assertEquals(170_000L, kept.getValue().getNonWalletMicros());
+        assertEquals("subscription", kept.getValue().getPaidBy());
+        assertEquals(3, kept.getValue().getCalls());
+        stop();
+
+        reset(store);
+        svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":17,\"currency\":\"CNY\",\"calls\":3,\"pending\":1}}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.turnCost(7L, "conv-1", RUN);
+        stop();
+        svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":0,\"currency\":\"CNY\",\"calls\":0,\"pending\":0}}"), bailian(), dir);
+        svc.setCharges(store);
+        svc.readTurnCharge(7L, tag);
+        verifyNoInteractions(store);
+    }
+
+    @Test
+    void recentUsageNeverReportsCallsItOnlyReads(@TempDir Path dir) throws Exception {
+        String tag = new InstallIdentityService(dir.toString()).turnTag("conv-2632", RUN);
+        TurnGenerations.record(tag, "gen-2632-1");
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
+        TurnCostService svc = intlService(site(() -> 202,
+                "{\"code\":0,\"data\":{\"micros\":900,\"currency\":\"USD\",\"calls\":1,\"pending\":0,\"rejected\":0}}", posts), dir);
+        svc.setCharges(store);
+        svc.readTurnCharge(7L, tag);
+        assertTrue(posts.isEmpty(), "reporting changes how a turn is charged; opening Settings must not");
+        verifyNoInteractions(store);
+
+        svc.turnCost(7L, "conv-2632", RUN);                 // the chat footer reports as before
+        svc.readTurnCharge(7L, tag);
+        assertEquals(1, posts.size());
+        verify(store, times(2)).save(argThat(c -> c.getMicros() == 900L && c.getNonWalletMicros() == 0L));
+    }
 }

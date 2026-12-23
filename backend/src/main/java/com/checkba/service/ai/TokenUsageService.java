@@ -100,6 +100,7 @@ public class TokenUsageService {
                 entity.setCost(null);
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_PLATFORM);
                 entity.setProviderCost(providerCost);
+                entity.setTurnTag(PlatformTurnScope.current());
             } else {
                 entity.setCost(calculateCost(modelId, promptTokens, completionTokens));
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_ESTIMATE);
@@ -156,6 +157,7 @@ public class TokenUsageService {
         entity.setCost(platform ? null : providerCost);
         entity.setCostSource(platform ? PlatformUsageAccountant.SOURCE_PLATFORM
                 : PlatformUsageAccountant.SOURCE_ESTIMATE);
+        if (platform) entity.setTurnTag(PlatformTurnScope.current());
         tokenUsageRepository.save(entity);
         if (platform) scheduleReconcile(entity.getId(), userId);
     }

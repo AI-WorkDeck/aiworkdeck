@@ -819,7 +819,16 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 `TokenUsage.costSource` 区分：`platform`（平台通道，cost 先留空、由 `PlatformUsageAccountant` 异步补真实扣费）
 与 `estimate`（BYOK，单价表本地估算，**不是账单**）。`GET /api/account/usage` 把 `local`（本机统计）
 与 `platform`（官网结算）分成两段返回，界面上分别标注，不做加总。
-cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝不顶成 0。
+
+**「最近用量」一行 = 一轮对话（dev-board#2632）**，由 `service/ai/RecentUsageService` 算，**不读平台行的 `cost`**：
+那是整把 key 的累计差分，用户别的设备的花费也在里面。每行一个 `state`：`charged`（官网 `turn-cost` 已结清的实扣额，
+存在 `platform_turn_charge`，重启后还在）→ `estimate`（本机调用 × 汇率 × 加价，界面写「平台估算」）→ `settling`
+（刚结束且估不出，只在 20 分钟内）→ `unavailable`。状态按时间算，不靠后台任务，所以没有永远待结算的行。
+- `TokenUsage.turnTag` 把行归到轮次；流式主循环记账跑在 HTTP 线程上，要靠 `AgentStreamHandler` 自己带标记。
+- 打开设置页只**读**官网（`TurnCostService.readTurnCharge`），绝不上报生成 id：上报会把这一轮从汇总兜底改成按次结算，取整就变了。
+- 官网账上的调用数少于本机行数 = 金额取早了，不当实扣显示。
+- 合计 `local.platformTotals` 按币种分开，实扣与估算分两个数；界面目前不显示合计。
+- `PlatformUsageAccountant` 的基线只升不降；行上有 `providerCost` 时直接用它当 cost，并把基线推进同样的数。
 
 ## 已知地雷
 

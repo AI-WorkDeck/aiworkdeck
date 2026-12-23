@@ -86,6 +86,10 @@ public class TokenUsage {
     @Column(length = 64)
     private String conversationId;
 
+    /** Billing tag of the turn this call belongs to (dev-board#2632); null outside a turn and on older rows. */
+    @Column(length = 32)
+    private String turnTag;
+
     public Long getId() {
         return id;
     }
@@ -196,6 +200,14 @@ public class TokenUsage {
 
     public void setConversationId(String conversationId) {
         this.conversationId = conversationId;
+    }
+
+    public String getTurnTag() {
+        return turnTag;
+    }
+
+    public void setTurnTag(String turnTag) {
+        this.turnTag = turnTag;
     }
 
     @Override
