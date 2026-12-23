@@ -113,7 +113,7 @@ export function writeBrand(dir, values) {
   const copy = JSON.parse(fs.readFileSync(path.join(dir, 'copy.json'), 'utf8'))
   copy.name = `${values.nameEn} brand copy`
   copy.copy.edition = { zh: 'TODO 版本说明：产品名旁边的几个字，如「专业版」', en: 'TODO 版本说明的英文' }
-  copy.copy.tagline = { zh: 'TODO 口号：登录页的大字，一句话', en: 'TODO 口号的英文', accent: { zh: 'TODO 口号里要变色的几个字，必须是口号的一部分', en: 'TODO 英文口号里要变色的词' } }
+  copy.copy.tagline = { zh: 'TODO 口号：登录页的大字，一句话', en: 'TODO 口号的英文', accent: { zh: 'TODO 口号最后要变色的几个字，必须和口号的结尾一样', en: 'TODO 英文口号最后要变色的词' } }
   copy.copy.lead = { zh: 'TODO 口号下面的一两句说明', en: 'TODO 说明的英文' }
   json('copy.json', copy)
   fs.mkdirSync(path.join(dir, 'keys'))

@@ -23,7 +23,7 @@
 ## 第一步：准备
 
 - 一台 Mac 或 Linux 电脑，装好 git 和 Node.js 22。
-- 把三个仓库 fork 到自己的 GitHub 组织：`aiworkdeck`、`aiworkdeck-website`、`aiworkdeck-mobile`。fork 里不要改任何文件。
+- 把三个仓库 fork 到自己的 GitHub 组织：`aiworkdeck`、`aiworkdeck-website`、`aiworkdeck-mobile`。不要改里面已有的任何文件。
 - 再建一个**私有**仓库放品牌文件夹，例如 `brand-qinghe`。以后你只改这一个仓库。
 
 ```bash
@@ -90,7 +90,7 @@ node brand/tools/validate.mjs --draft ~/brand-qinghe
 | 值 | 是什么 |
 |---|---|
 | `edition` | 产品名旁边的几个字，如「专业版」 |
-| `tagline` | 登录页的大字口号。`accent` 是其中要变色的几个字，必须原样出现在口号里 |
+| `tagline` | 登录页的大字口号。`accent` 是最后要变色的几个字，必须和口号的结尾完全一样，标点也算 |
 | `lead` | 口号下面的一两句说明 |
 
 ### 必须自己做的文件
@@ -107,7 +107,7 @@ node brand/tools/validate.mjs --draft ~/brand-qinghe
 
 建文件夹时放进去的图片只是占位图。没换掉，检查会一直提示。
 
-法律文本和邮件模板里可以写 `[[brand]]`、`[[company]]`、`[[support.email]]`，构建时会换成你的名称。
+法律文本和邮件模板里可以写 `[[brand]]`、`[[company]]`、`[[support.email]]`，构建时会换成你的名称。邮件模板可以不做；做的话，网页里的 `<title>` 就是邮件标题，不能空。
 
 ### 已经填好、通常不用改的
 
@@ -130,7 +130,7 @@ node brand/tools/validate.mjs --draft ~/brand-qinghe
 | `assets.art`（安装界面、分享图） | 用你的名称和颜色自动画 |
 | `sites.cn.filing.appIcp`、`publicSecurity` | 页面上不显示 |
 | `source` | 不显示源代码链接 |
-| `store/`（应用商店的文字） | 上架时手工填 |
+| `store/`（应用商店的文字） | 上架时手工填。要填就把一个商店的文字填全，只填一半检查不通过 |
 | `sites.intl` | 没有国际站，界面里也不出现 |
 
 全部键的说明在 `brand/schema/brand-schema.json`。
@@ -165,8 +165,17 @@ node brand/tools/validate.mjs --release ~/brand-qinghe
 
 > 尚未完成：下面的 GitHub 流程还没有成功跑过一次，跑通后会去掉这句话。
 
-**在 GitHub 上构建**，不需要自己准备 Mac 和 Windows 电脑。在 `aiworkdeck` 的 fork 里打开 Actions，新建一个文件
-`.github/workflows/my-desktop.yml`。这是唯一要加的文件，上游没有同名文件，更新时不会冲突：
+**在 GitHub 上构建**，不需要自己准备 Mac 和 Windows 电脑。先在 `aiworkdeck` 的 fork 里打开 Actions，再下载 fork，建一个自己的分支：
+
+```bash
+git clone https://github.com/你的组织/aiworkdeck.git && cd aiworkdeck
+git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
+git switch -c my-brand
+```
+
+fork 里有两个分支：`master` 永远和上游一样；`my-brand` 只比它多下面这一个文件。上游没有同名文件，更新时不会冲突。
+
+新建 `.github/workflows/my-desktop.yml`：
 
 ```yaml
 name: My desktop app
@@ -183,7 +192,16 @@ jobs:
     secrets: inherit
 ```
 
-在 Actions 页面运行它。macOS 和 Windows 的安装包在这次运行的「Artifacts」里下载，不会自动发布到任何地方。
+提交并推送：
+
+```bash
+git add .github/workflows/my-desktop.yml && git commit -m "Build workflow of my brand"
+git push -u origin my-brand
+```
+
+在 fork 的设置里把 `my-brand` 设为默认分支。GitHub 只给默认分支上的流程显示「Run workflow」按钮。
+
+然后在 Actions 页面运行它。macOS 和 Windows 的安装包在这次运行的「Artifacts」里下载，不会自动发布到任何地方。
 
 下面的密钥都是可选的，在 fork 的「Settings → Secrets and variables → Actions」里添加。运行结束后的摘要会写明哪些没有签名。
 
@@ -251,12 +269,15 @@ git status --porcelain
 
 ## 拉取上游的新版本
 
-只跟 `v` 开头的正式版标签。三个 fork 里都没有改过上游的文件，所以更新就是直接前进，不会冲突：
+在 `aiworkdeck` 的 fork 里，每次上游发布正式版（`v` 开头的标签）时运行，把 `v0.98.0` 换成要用的版本：
 
 ```bash
-git fetch https://github.com/AI-WorkDeck/aiworkdeck.git --tags
-git merge v0.98.0
+git fetch upstream --tags
+git switch master && git merge --ff-only upstream/master && git push origin master
+git switch my-brand && git merge v0.98.0 && git push origin my-brand
 ```
+
+`--ff-only` 被拒绝，说明有人在 fork 的 `master` 上提交过东西，把那次提交移到 `my-brand`。
 
 然后：
 
@@ -265,5 +286,5 @@ git merge v0.98.0
 3. 先在测试服务器上升级，再升级正式服务器（见自建手册「升级与回退」）。
 4. 重新构建桌面端和手机端，再做一次残留检查。
 
-如果 `git merge` 提示冲突，说明有人改过上游的文件。把改动移进品牌文件夹，或做成插件。
+如果合并时提示冲突，说明有人改过上游的文件。把改动移进品牌文件夹，或做成插件。
 
