@@ -340,6 +340,7 @@ class TurnCostServiceTest {
         svc.setReportDelaysForTest(20, 20, 20);
         svc.setReadDelaysForTest(100, 100);
         svc.startReporting();
+        TurnGenerations.keyObtained("sk-or-synthetic");
         return svc;
     }
 
@@ -420,10 +421,11 @@ class TurnCostServiceTest {
         svc.setReportDelaysForTest(10);
         svc.startReporting();
         try {
-            assertEquals(a, TurnGenerations.payerNow("sk-or-key-of-a"));
+            assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "unknown owner");
+            TurnGenerations.keyObtained("sk-or-key-of-a");
             when(account.connectionSnapshot()).thenReturn(b);
             when(account.billingAccountOrNull()).thenReturn("intl:b");
-            assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "a long turn keeps the model of the old account");
+            assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "obtained for a, first used after the switch");
             TurnGenerations.platformCall(tag, "gen-old", null);
             waitFor(() -> rows.containsKey(tag));
             assertNull(rows.get(tag).getBilledTo());

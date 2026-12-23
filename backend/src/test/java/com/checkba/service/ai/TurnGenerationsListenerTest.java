@@ -51,6 +51,7 @@ class TurnGenerationsListenerTest {
 
     private static TurnGenerations.Listener listener(List<String> told) {
         return new TurnGenerations.Listener() {
+            @Override public void keyObtained(String apiKey) {}
             @Override public Object payerNow(String apiKey) { return "payer"; }
             @Override public boolean paidBy(String tag, Object payer) { return "payer".equals(payer); }
             @Override public void onPlatformCall(String tag) { told.add(tag); }
@@ -167,6 +168,7 @@ class TurnGenerationsListenerTest {
         List<Object> paid = new java.util.concurrent.CopyOnWriteArrayList<>();
         TurnGenerations.Listener before = TurnGenerations.listener;
         TurnGenerations.listener = new TurnGenerations.Listener() {
+            @Override public void keyObtained(String apiKey) {}
             @Override public Object payerNow(String apiKey) { return account.getAndSet("b"); }   // switched while it runs
             @Override public boolean paidBy(String tag, Object payer) { paid.add(payer); return true; }
             @Override public void onPlatformCall(String tag) {}

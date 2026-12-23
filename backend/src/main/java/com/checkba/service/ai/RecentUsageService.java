@@ -119,7 +119,9 @@ public class RecentUsageService {
             }
         });
         List<PlatformTurnCharge> withoutUsage = account == null ? List.of() : fresh(() -> charges.findWithoutUsage(account));
-        withoutUsage.stream().filter(c -> !complete(c) && c.getCheckedAt().isAfter(now.minus(ASK_FOR))).limit(shown)
+        // The longest not asked about first, so that ones that never get an amount do not block the others
+        withoutUsage.stream().filter(c -> !complete(c) && !TurnGenerations.incomplete(c.getTurnTag()) && startedAt(c).isAfter(now.minus(ASK_FOR)))
+                .sorted(Comparator.comparing(PlatformTurnCharge::getCheckedAt)).limit(shown)
                 .map(PlatformTurnCharge::getTurnTag).filter(asking::add).forEach(tag -> asked.put(tag, ask(userId, tag)));
         if (!asked.isEmpty()) {
             await(CompletableFuture.allOf(asked.values().toArray(CompletableFuture[]::new)), deadline);
@@ -133,7 +135,7 @@ public class RecentUsageService {
         if (account != null) {
             for (PlatformTurnCharge c : withoutUsage) {
                 if (!complete(c) || c.getMicros() == 0) continue;
-                out.add(new Line(null, c.getStartedAt() != null ? c.getStartedAt() : c.getCheckedAt(), 0,
+                out.add(new Line(null, startedAt(c), 0,
                         PlatformUsageAccountant.SOURCE_PLATFORM, null, CHARGED, c.getMicros(), c.getNonWalletMicros(),
                         c.getCurrency(), c.getPaidBy(), c.getPartial()));
             }
@@ -212,6 +214,10 @@ public class RecentUsageService {
         return last != null && !charge.getCheckedAt().isBefore(last)
                 && charge.getCalls() >= group.size() && complete(charge)
                 && group.stream().allMatch(r -> charge.getBilledTo().equals(r.getBilledTo()));
+    }
+
+    private static LocalDateTime startedAt(PlatformTurnCharge c) {
+        return c.getStartedAt() != null ? c.getStartedAt() : c.getCheckedAt();
     }
 
     /** Everything this app knows of the turn is in the amount. */

@@ -63,6 +63,9 @@ public final class TurnGenerations {
 
     /** Knows who pays, and reports the calls to the website. */
     interface Listener {
+        /** This platform key was just obtained for the connected account. */
+        void keyObtained(String apiKey);
+
         /** The connection that pays for a call sent now with this platform key; null when unknown. */
         Object payerNow(String apiKey);
 
@@ -74,6 +77,12 @@ public final class TurnGenerations {
 
     private static final String PAYER = "awd.payer";
     private record Payer(Object of) {}
+
+    /** Called wherever a platform key is resolved, so that a key's owner is known before its first call. */
+    static void keyObtained(String apiKey) {
+        Listener l = listener;
+        if (l != null && apiKey != null) l.keyObtained(apiKey);
+    }
 
     /** Taken when the request is sent: the machine can change account before the answer. */
     static Object payerNow(String apiKey) {

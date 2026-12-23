@@ -101,20 +101,24 @@ public class TurnCostService {
      * All reads and writes of the table go through one thread: one after the other, and never on a request's own
      * persistence context, which would hand back the row as it was when the request first read it.
      */
-    private final java.util.concurrent.ExecutorService storeThread = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+    private final java.util.concurrent.ExecutorService storeThread = new java.util.concurrent.ThreadPoolExecutor(1, 1, 0,
+            java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.ArrayBlockingQueue<>(1000), r -> {
         Thread t = new Thread(r, "platform-turn-charge");
         t.setDaemon(true);
         return t;
     });
 
     private <T> T inStore(java.util.concurrent.Callable<T> work) {
+        java.util.concurrent.Future<T> job = null;
         try {
-            return storeThread.submit(work).get(5, java.util.concurrent.TimeUnit.SECONDS);
+            job = storeThread.submit(work);
+            return job.get(5, java.util.concurrent.TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
             log.debug("[TurnCost] charge table: {}", e.toString());
         }
+        if (job != null) job.cancel(false);   // not started yet: do not let it pile up
         return null;
     }
 
@@ -282,7 +286,7 @@ public class TurnCostService {
             new java.util.LinkedHashMap<>(64, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, AccountService.ConnectionSnapshot> eldest) { return size() > 5000; }
             });
-    /** Platform key fingerprint to the account it was first used for. */
+    /** Platform key fingerprint to the account it was obtained for. */
     private final Map<String, String> keyOwners = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile LocalDateTime offUntil;
@@ -312,15 +316,23 @@ public class TurnCostService {
         }
     }
 
+    private String accountName(AccountService.ConnectionSnapshot conn) {
+        if (conn == null || conn.key() == null || conn.key().isBlank()) return null;
+        String account = accountService.billingAccountOrNull();
+        return account != null ? account : conn.fingerprint();
+    }
+
     private final TurnGenerations.Listener onCall = new TurnGenerations.Listener() {
+        @Override public void keyObtained(String apiKey) {
+            String account = accountName(accountService.connectionSnapshot());
+            if (account != null) keyOwners.putIfAbsent(PlatformAiKeyCipher.fingerprint(apiKey), account);
+        }
+
         @Override public Object payerNow(String apiKey) {
             AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
-            if (conn == null || conn.key() == null || conn.key().isBlank() || apiKey == null) return null;
+            String account = accountName(conn);
             // A model can outlive an account change (long turns keep it), so its key says whose it is
-            String account = accountService.billingAccountOrNull();
-            String now = account != null ? account : String.valueOf(conn.fingerprint());
-            String first = keyOwners.putIfAbsent(PlatformAiKeyCipher.fingerprint(apiKey), now);
-            return first == null || first.equals(now) ? conn : null;
+            return account != null && apiKey != null && account.equals(keyOwners.get(PlatformAiKeyCipher.fingerprint(apiKey))) ? conn : null;
         }
 
         @Override public boolean paidBy(String tag, Object payer) {
@@ -349,12 +361,22 @@ public class TurnCostService {
         this.reportDelaysMs = ms;
     }
 
+    /** Calls that could not be counted in the table yet; the next job counts them. */
+    private final java.util.Queue<String> uncounted = new java.util.concurrent.LinkedBlockingQueue<>(5000);
+
     private void onPlatformCall(String tag) {
         boolean queued = later(() -> {
+            for (int i = uncounted.size(); i > 0; i--) {
+                String earlier = uncounted.poll();
+                if (earlier == null || !countCall(earlier)) break;
+            }
             countCall(tag);
             if (waiting.add(tag)) reportLater(tag, 0);
         }, 0);
-        if (!queued) TurnGenerations.markIncomplete(tag);
+        if (!queued) {
+            TurnGenerations.markIncomplete(tag);
+            uncounted.offer(tag);
+        }
     }
 
     private void reportLater(String tag, int attempt) {
@@ -405,13 +427,13 @@ public class TurnCostService {
         this.readDelaysMs = ms;
     }
 
-    private void countCall(String tag) {
+    private boolean countCall(String tag) {
         PlatformTurnChargeRepository store = charges;
-        if (store == null) return;
+        if (store == null) return true;
         String account = accountService.billingAccountOrNull();
         AccountService.ConnectionSnapshot payer = payers.get(tag);
         boolean known = payer != null && accountService.isCurrentConnection(payer);
-        inStore(() -> {
+        PlatformTurnCharge saved = inStore(() -> {
             PlatformTurnCharge charge = store.findById(tag).orElse(null);
             if (charge == null) {
                 charge = new PlatformTurnCharge();
@@ -429,6 +451,11 @@ public class TurnCostService {
             charge.setKnownCalls(charge.getKnownCalls() + 1);
             return store.save(charge);
         });
+        if (saved == null) {
+            TurnGenerations.markIncomplete(tag);
+            uncounted.offer(tag);
+        }
+        return saved != null;
     }
 
     private int knownCalls(String tag) {
