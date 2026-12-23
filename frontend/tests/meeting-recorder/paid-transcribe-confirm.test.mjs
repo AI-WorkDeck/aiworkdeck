@@ -75,13 +75,13 @@ test('平台档：确认后才放行；时长未知给每分钟单价，余额�
   assert.doesNotMatch(d.dialogs[0].content, /paidConfirmDuration|paidConfirmBalance|paidConfirmEstimate/)
 })
 
-test('估算：只认按分钟计价的正单价，其余不估', () => {
+test('估算：只认按分钟计价的单价，其余不估', () => {
   assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 10 }, 60000), { kind: 'total', credits: '0.10', needCents: 10 })
   assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 10 }, 60001), { kind: 'total', credits: '0.11', needCents: 11 })
   // 分钟数保留小数、最后才向上取整（网关 asr.ts minutesOf 口径）：61 秒 × 3 分/分钟 = 3.05 → 4 分，不是 2 分钟 × 3 = 6 分
   assert.deepEqual(estimateAsrCost({ unit: 'minute', creditsPerUnit: 3 }, 61000), { kind: 'total', credits: '0.04', needCents: 4 })
   assert.equal(estimateAsrCost({ unit: 'call', creditsPerUnit: 10 }, 60000), null)
-  assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: 0 }, 60000), null)
+  for (const bad of [undefined, null, '', true, -1, { valueOf: null, toString: null }]) assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: bad }, 60000), null)
   assert.equal(estimateAsrCost(null, 60000), null)
 })
 
@@ -386,6 +386,8 @@ test('价钱显示：没有价、不是数、负数、大到记不准，一律�
 test('精确单价是 0 就是免费，不退回整分价；没给或不是数才退回', () => {
   assert.deepEqual(estimateAsrCost(minute(0), 60000, 'en-US'), { kind: 'total', credits: '0.00', needCents: 0 })
   assert.deepEqual(estimateAsrCost(minute(0), undefined, 'en-US'), { kind: 'perMinute', credits: '0.00', needCents: 0 })
+  assert.deepEqual(estimateAsrCost(minute(undefined, 0), 60000, 'en-US'), { kind: 'total', credits: '0.00', needCents: 0 }, '旧服务端只给整分价 0 也是免费')
+  for (const rate of [1e-11, 1e12]) assert.equal(estimateAsrCost(minute(rate), 1200000), null, '单价超出范围就不估')
   for (const missing of [undefined, null, '', NaN]) assert.equal(estimateAsrCost(minute(missing), 60000, 'en-US').credits, '0.01')
 })
 

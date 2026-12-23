@@ -213,13 +213,18 @@ class PlatformServiceControllerTest {
             Object exact = ((Map<String, Object>) data(f.controller().remote(null)).get("asrPrice")).get("exactCentsPerUnit");
             assertEquals(c[1], exact == null ? null : exact.toString());
         }
-        Fixture free = fixture(true, true);
-        when(free.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
-                {"pricing":[
-                  {"service":"asr","op":"*","unit":"minute","creditsPerUnit":3,"enabled":true},
-                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":0,"exactCentsPerUnit":0,"enabled":true}
-                ]}"""));
-        assertEquals(Map.of("unit", "minute", "creditsPerUnit", 0, "exactCentsPerUnit", 0), data(free.controller().remote(null)).get("asrPrice"));
+        // 免费行（新旧两种写法）都要压过付费的通配行
+        for (String exact : new String[]{"", ",\"exactCentsPerUnit\":0"}) {
+            Fixture free = fixture(true, true);
+            when(free.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                    {"pricing":[
+                      {"service":"asr","op":"*","unit":"minute","creditsPerUnit":3,"enabled":true},
+                      {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":0,"enabled":true%s}
+                    ]}""".formatted(exact)));
+            Map<String, Object> price = (Map<String, Object>) data(free.controller().remote(null)).get("asrPrice");
+            assertEquals(0, price.get("creditsPerUnit"));
+            assertEquals(exact.isEmpty() ? null : 0, price.get("exactCentsPerUnit"));
+        }
     }
 
     @Test

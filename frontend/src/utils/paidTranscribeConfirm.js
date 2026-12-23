@@ -44,7 +44,7 @@ const wholeCents = (n) => (n > 0 ? Math.max(1, Math.ceil(n - n * 2e-15)) : 0)
 
 /**
  * 估算文案所需的数：单价 creditsPerUnit 与余额同为「分」，只认按分钟计价的行。
- * 官网给了 exactCentsPerUnit（精确单价，不足一分的累计后再扣）就按它算，不再取整；它是 0 就是真的免费。
+ * 官网给了 exactCentsPerUnit（精确单价，不足一分的累计后再扣）就按它算，不再取整。单价是 0 就是免费。
  * 时长已知 → ceil(带小数的分钟数 × 单价)，与网关结算同一算法（分钟数保留小数、最后才向上取整）；
  * 未知 → 每分钟单价。单位不是分钟就不估。
  * @returns {{kind:'total'|'perMinute', credits:string, needCents:number}|null}
@@ -52,8 +52,8 @@ const wholeCents = (n) => (n > 0 ? Math.max(1, Math.ceil(n - n * 2e-15)) : 0)
 export function estimateAsrCost(price, durationMs, locale) {
   if (!price || price.unit !== 'minute') return null
   const hasExact = typeof price.exactCentsPerUnit === 'number' && price.exactCentsPerUnit >= 0
-  const per = hasExact ? price.exactCentsPerUnit : Number(price.creditsPerUnit)
-  if (!hasExact && !(per > 0)) return null
+  const per = hasExact ? price.exactCentsPerUnit : price.creditsPerUnit
+  if (exactCentsToCreditsText(per, locale) === null) return null
   const total = Number(durationMs) > 0 ? Number(durationMs) / 60000 * per : null
   const cents = total === null ? per : hasExact ? total : Math.ceil(total)
   const credits = exactCentsToCreditsText(cents, locale)
