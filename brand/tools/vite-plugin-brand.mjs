@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Gives a Vite build (frontend, editor page, Office add-in) the brand of AWD_BRAND_DIR:
+//
+//   - `virtual:brand` (also `#brand`, which plain Node can resolve through package.json "imports"): resolveBrand(),
+//     one named export per field, so a bundle keeps only the fields it reads;
+//   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
+//   - brand tokens ([[brand]], ...) in HTML pages and in uni-app's pages.json and manifest.json;
+//   - pictures: options.assets maps a public path to a key of brand.json `assets`.
+//
+// No tracked file is written. For the default brand the token blocks stay as committed.
+//
+//   import brand from '../brand/tools/vite-plugin-brand.mjs'
+//   plugins: [brand({ assets: { 'static/logo.png': 'logo.lockup' } }), vue()]     // put it first
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { renderText } from '../../scripts/generate-tokens.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand, resolveBrand, resolveTokens, tokenValues } from './lib/brand.mjs'
+
+const MODULE_IDS = ['virtual:brand', '#brand']
+const MODULE = '\0awd-brand'
+const FIELDS = Object.keys(JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'schema/brand-schema.json'), 'utf8')).properties).filter((k) => /^\w+$/.test(k))
+const PICTURE = '\0awd-brand-picture:'
+const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' }
+
+export default function brandPlugin({ assets = {}, env = process.env } = {}) {
+  const loaded = loadBrand({ env })
+  const files = new Map() // path in the output -> file in the brand folder
+  const pictures = new Map() // path the source asks for -> path in the output (the extension follows the brand's file)
+  for (const [publicPath, key] of Object.entries(assets)) {
+    const file = assetPath(loaded, key)
+    if (!file) throw new Error(`brand "${loaded.id}" has no picture for ${publicPath}: set assets.${key} in ${path.join(loaded.dir, 'brand.json')}`)
+    const out = publicPath.replace(/\.\w+$/, path.extname(file))
+    files.set(out, file)
+    pictures.set(`/${publicPath}`, out)
+  }
+  const fonts = (loaded.theme.fonts.files || []).map((font) => {
+    const out = `static/brand-fonts/${path.basename(font.src)}`
+    files.set(out, path.join(loaded.dir, font.src))
+    return { ...font, out }
+  })
+  let base = '/'
+
+  const fontFaces = () => fonts.map((f) => `@font-face { font-family: '${f.family}'; src: url('${base}${f.out}'); font-weight: ${f.weight}; font-style: ${f.style || 'normal'}; font-display: swap;${f.unicodeRange ? ` unicode-range: ${f.unicodeRange};` : ''} }`).join('\n')
+
+  // Pages and window titles have no language of their own: the first language of the brand names them.
+  const named = (text) => resolveTokens(text, tokenValues(loaded, loaded.brand.features.locales[0]))
+
+  function html(text) {
+    if (loaded.isDefault) return text
+    text = renderText(text, loaded)
+    // The page background that shows before the style sheet arrives (index.html) is written as a literal.
+    const was = loadBrand({ dir: DEFAULT_BRAND_DIR, env: {} }).palette.roles
+    for (const mode of ['light', 'dark']) {
+      text = text.replaceAll(was[mode].bg, (loaded.palette.roles[mode] || loaded.palette.roles.light).bg)
+    }
+    return fonts.length ? text.replace('</head>', () => `<style>${fontFaces()}</style>\n</head>`) : text
+  }
+
+  return [{
+    name: 'awd-brand',
+    enforce: 'pre',
+    configResolved(config) { base = config.base },
+    resolveId(id) {
+      if (MODULE_IDS.includes(id)) return MODULE
+      return pictures.has(id) ? PICTURE + id : undefined
+    },
+    load(id) {
+      if (id === MODULE) {
+        // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
+        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded) }
+        return Object.entries(values).map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}`).join('\n')
+      }
+      return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined
+    },
+    transform(code, id) {
+      if (/(pages|manifest)-json-js$/.test(id) && code.includes('[[')) return { code: named(code), map: null }
+      if (loaded.isDefault || !code.includes('AWD-TOKENS:BEGIN')) return undefined
+      return { code: renderText(code, loaded), map: null }
+    },
+    transformIndexHtml: { order: 'pre', handler: html },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const file = files.get(decodeURIComponent((req.url || '').split('?')[0]).replace(/^\//, ''))
+        if (!file) return next()
+        res.setHeader('Content-Type', MIME[path.extname(file)] || 'application/octet-stream')
+        return res.end(fs.readFileSync(file))
+      })
+    },
+    generateBundle() {
+      for (const [fileName, file] of files) this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(file) })
+    },
+  }, {
+    // uni-app reads uni.scss itself and hands it to Sass as a string, and it writes the page title from manifest.json;
+    // this part runs after both.
+    name: 'awd-brand-post',
+    enforce: 'post',
+    transformIndexHtml: { order: 'post', handler: named },
+    config(config) {
+      const scss = config.css?.preprocessorOptions?.scss
+      if (loaded.isDefault || typeof scss?.additionalData !== 'string') return undefined
+      return { css: { preprocessorOptions: { scss: { additionalData: renderText(scss.additionalData, loaded) } } } }
+    },
+  }]
+}

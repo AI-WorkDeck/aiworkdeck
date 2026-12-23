@@ -58,7 +58,7 @@ test('pages.json 注册了两个新页且都显式写 navigationStyle: custom', 
   assert.ok(home, 'pages.json 里没有 project-home（归 Task 16 组注册）')
   assert.equal(home.style.navigationStyle, 'custom', 'globalStyle 里没有这一项，漏写会得到系统导航栏')
   // 页面都是自绘标题栏，navigationBarTitleText 只落到桌面窗口标题上：一律写品牌名，不随语言变（英文 QA 2026-11-14 第 8 条）
-  assert.equal(home.style.navigationBarTitleText, 'AI WorkDeck')
+  assert.equal(home.style.navigationBarTitleText, '[[brand]]')
   const list = PAGES.pages.find((x) => x.path === 'pages/project-list/project-list')
   assert.ok(list, 'pages.json 里没有 project-list')
   assert.equal(list.style.navigationStyle, 'custom')
