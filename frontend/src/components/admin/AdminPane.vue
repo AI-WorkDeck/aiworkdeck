@@ -301,7 +301,7 @@
           <template v-if="accountLoadState === 'ready' && account.connected">
             <!-- 会员钱包卡（dev-board#183）：余额 + 充值 + 等级/成长值/升档进度。
                  原「余额」小指标行（account-metrics）已收进本卡，别再加回去。 -->
-            <SettingsSection :title="$t('admin.walletCardTitle')" :description="$t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd')">
+            <SettingsSection :title="$t('admin.walletCardTitle')" :description="siteInUse ? $t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd') : ''">
                 <view class="provider-card">
                   <view class="wallet-main">
                     <view class="wallet-left">
@@ -405,7 +405,7 @@
                 </view>
             </SettingsSection>
 
-            <SettingsSection v-if="subscription" :title="$t('admin.subscriptionTitle')" :description="$t('admin.subscriptionSeparate')">
+            <SettingsSection v-if="subscription && siteInUse" :title="$t('admin.subscriptionTitle')" :description="$t('admin.subscriptionSeparate')">
               <view v-if="subscription.active" class="provider-card">
                 <text class="provider-name">{{ $t('admin.subscriptionMonth', { used: subscriptionCredits(subscription.monthlyUsedCents), limit: subscriptionCredits(subscription.monthlyLimitCents) }) }}</text>
                 <text class="account-note">{{ $t('admin.subscriptionWeek', { used: subscriptionCredits(subscription.weeklyUsedCents), limit: subscriptionCredits(subscription.weeklyLimitCents) }) }}</text>
@@ -1118,7 +1118,7 @@ import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { usageCostLabel } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
-import { accountPageUrl, siteBaseUrl, siteLinks, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
+import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
 import { signOut } from '@/utils/signOut.js'
 import { requireAccount, requireSubscription, broadcastAccountChanged, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
@@ -1591,16 +1591,19 @@ export default {
       return !!(this.accountPlatform && this.accountPlatform.available)
     },
     // ---------- 会员钱包卡（dev-board#183） ----------
-    // 货币符号按站点：cn 人民币，其余美元。site 还没拉到时用 siteLinks 的缓存/兜底
+    // 货币符号按站点：cn 人民币，其余美元。站点还没查到时是 ''，那时不显示任何金额，绝不猜一个币种
+    siteInUse() {
+      return this.site.current || activeSite()
+    },
     isCnSite() {
-      return (this.site.current || siteLinks().current) === 'cn'
+      return this.siteInUse === 'cn'
     },
     walletCurrencySymbol() {
       return this.isCnSite ? '¥' : '$'
     },
     // 余额大字：分→元两位小数；官网不可达 / 还没拉到时「—」，绝不拿 0 冒充
     walletBalanceText() {
-      if (!this.walletData.loaded || this.walletData.available === false) return '—'
+      if (!this.siteInUse || !this.walletData.loaded || this.walletData.available === false) return '—'
       const cents = Number(this.walletData.balanceCents)
       return this.walletCurrencySymbol + ((Number.isFinite(cents) ? cents : 0) / 100).toFixed(2)
     },

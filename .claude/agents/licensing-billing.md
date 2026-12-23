@@ -1043,6 +1043,7 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
     OpenRouter Key 不得绕过账户；`ensurePaidAccess(userId)` 给异步任务入口预检，不能代替实际请求前的检查。
     主/子 Agent 每轮重新获取模型，听写与 PPT 的直接取 key 路径也须经过余额闸。
     前端 `requireRecharge` 复用 `RechargeDialog` 就地充值；HTTP（含聊天直连 fetch）与 SSE 按机器码处理，不自动重发付费操作。
+    价格、币种、能不能买只看 `utils/siteLinks.js` 的 `activeSite()`（响应式，没查到站点时是空串，弹窗不出）；`siteLinks()` 带国内站兜底，只许用来拼链接。0.97.2 用兜底定价，国际站客户会看到「¥50」而下的是 50 美元的单（`tests/account/site-before-price.test.mjs`）。
     工具内部的账户失败由 `ToolRegistry` 发 `account_action_required` 非终态 SSE，弹账户操作框同时让模型基于已有信息继续，
     不能借用终态 `error` 事件；普通供应商故障不弹账户框。认证表单自身请求不得自动弹登录层，以免等待自身弹框完成。
     编辑器明确查询（lookup/refresh）账户/余额失败须穿透为结构化异常，不能吞成“未配置 Key”或空结果。
