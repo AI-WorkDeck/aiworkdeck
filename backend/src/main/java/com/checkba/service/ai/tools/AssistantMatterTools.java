@@ -219,8 +219,10 @@ public class AssistantMatterTools implements AgentToolComponent {
         String refused = refuse(matterId, projectId, conversationId, userId);
         if (refused != null) return refused;
         List<Map<String, Object>> rows = tasks.listByProject(matterId, null, null);
-        if (rows.isEmpty()) return LangText.of("这个案件的日程里没有登记日期或任务；文件里可能写有日期。",
-                "Nothing is on this matter's schedule; its files may still contain dates.");
+        // refuse() 已核对本人能用这个案件（可读且不是客户），不必逐份再过滤
+        String recent = RecentFiles.orNone(matterId, () -> RecentFiles.note(matterId, files, f -> true,
+                LangText.of("用 list_matter_files（recentDays=" + RecentFiles.DAYS + "）可以看到", "list_matter_files (recentDays=" + RecentFiles.DAYS + ") shows them"), LocalDateTime.now()));
+        if (rows.isEmpty()) return LangText.of("这个案件的日程里没有登记日期或任务。", "Nothing is on this matter's schedule.") + recent;
         StringBuilder sb = new StringBuilder(LangText.of("日程与任务（共 " + rows.size() + " 项）：\n", "Dates and tasks (" + rows.size() + "):\n"));
         // 最近的日期最要紧：超出上限时留靠后的
         for (Map<String, Object> t : rows.subList(Math.max(0, rows.size() - PAGE), rows.size())) {
@@ -233,7 +235,7 @@ public class AssistantMatterTools implements AgentToolComponent {
             sb.append(LangText.of("只列出日期最靠后的 " + PAGE + " 项，更早的 " + (rows.size() - PAGE) + " 项没有列出。",
                     "Only the " + PAGE + " with the latest dates are listed; " + (rows.size() - PAGE) + " earlier ones are not."));
         }
-        return sb.toString();
+        return sb.append(recent).toString();
     }
 
     @Tool("记住一件事，以后每次对话和交办都会带上：关于律师本人、他的偏好、办案习惯或某个案件的办法。一次一件，一句话，用律师的原话或贴近原话，不改写成第三人称，500 字以内。"

@@ -80,6 +80,8 @@ class AssistantMatterToolsTest {
     AssignmentTools assignmentTools;
     AssignmentTargets targets;
     ToolRegistry registry;
+    /** 工具看到的文件表：照转真库，单个用例可以让它出错。 */
+    ProjectFileRepository listed;
     Long alice;
     Long bob;
     Long covered;
@@ -117,8 +119,13 @@ class AssistantMatterToolsTest {
         assignmentTools = new AssignmentTools(assignmentService, messages, mock(SseEmitterService.class), true);
         assignmentTools.setProjects(projects);
         assignmentTools.setTargets(targets);
-        registry = new ToolRegistry(List.of(fileTools, new TaskTools(tasks), assignmentTools,
-                new AssistantMatterTools(policy, assistants, files, fileTools, tasks, messages, capabilities, true)),
+        listed = mock(ProjectFileRepository.class, org.mockito.AdditionalAnswers.delegatesTo(files));
+        TaskTools taskTools = new TaskTools(tasks);
+        taskTools.recentFileRows = listed;
+        taskTools.clientCapabilities = capabilities;
+        taskTools.fileAccess = new com.checkba.service.ProjectFileAccessService(members, users, files);
+        registry = new ToolRegistry(List.of(fileTools, taskTools, assignmentTools,
+                new AssistantMatterTools(policy, assistants, listed, fileTools, tasks, messages, capabilities, true)),
                 new PluginService(), capabilities);
         registry.setAssistantChatPolicy(policy);
         registry.init();
@@ -271,7 +278,8 @@ class AssistantMatterToolsTest {
         files.findAll().stream().filter(f -> f.getName().startsWith("传票") || f.getName().startsWith("举证")).forEach(files::delete);
         String none = call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14}");
         assertTrue(none.startsWith("最近 14 天没有新进或更新的文件；更早的没有列出"), none);
-        assertEquals("这个案件的日程里没有登记日期或任务；文件里可能写有日期。", call("list_matter_tasks", "{\"matterId\":" + covered + "}"));
+        assertEquals("这个案件的日程里没有登记日期或任务。\n这个案件的文件里可能还有日程以外的日期。最近 14 天没有新进或更新的文件，更早的没有列出。",
+                call("list_matter_tasks", "{\"matterId\":" + covered + "}"));
 
         for (int i = 0; i < 205; i++) file(covered, null, "f" + i + ".docx", false);
         String first = call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14}");
@@ -279,6 +287,132 @@ class AssistantMatterToolsTest {
         Set<String> all = new HashSet<>(names(first));
         all.addAll(names(call("list_matter_files", "{\"matterId\":" + covered + ",\"recentDays\":14,\"offset\":200}")));
         assertEquals(205, all.size());
+    }
+
+    /** 真实模型复验（dev-board#2588）：日程里有一条时模型就不看文件了。有没有日程都点名最近进来的文件。 */
+    @Test
+    void theScheduleAlwaysNamesTheRecentFiles() {
+        LocalDateTime now = LocalDateTime.now();
+        Long folder = file(covered, null, "法院", true);
+        for (int i = 0; i < 10; i++) {
+            ProjectFile f = files.findById(file(covered, i == 0 ? folder : null, "来件" + i + ".docx", false)).orElseThrow();
+            f.setCreatedAt(now.minusDays(i));
+            f.setUpdatedAt(now.minusYears(1));
+            files.save(f);
+        }
+        ProjectFile old = files.findById(file(covered, null, "旧合同.docx", false)).orElseThrow();
+        old.setCreatedAt(now.minusDays(15));
+        old.setUpdatedAt(now.minusDays(15));
+        files.save(old);
+        String empty = call("list_matter_tasks", "{\"matterId\":" + covered + "}");
+        ProjectTask t = new ProjectTask();
+        t.setProjectId(covered);
+        t.setTitle("核对明细");
+        t.setUid(java.util.UUID.randomUUID().toString());
+        t.setDueDate(LocalDate.now());
+        t.setStatus("OPEN");
+        t.setSource("user");
+        t.setUserId(alice);
+        t.setType("TODO");
+        t.setPriority("NORMAL");
+        taskRows.save(t);
+        String withOne = call("list_matter_tasks", "{\"matterId\":" + covered + "}");
+        assertTrue(empty.startsWith("这个案件的日程里没有登记日期或任务。") && withOne.startsWith("日程与任务（共 1 项）："), withOne);
+        for (String out : List.of(empty, withOne)) {
+            assertTrue(out.contains("最近 14 天进来或更新的文件（共 10 份，列出其中 8 份）："), out);
+            assertEquals(List.of("法院/来件0", "来件1", "来件2", "来件3", "来件4", "来件5", "来件6", "来件7"), names(out));
+            assertTrue(out.contains("，法院/来件0.docx，进来或更新于 " + now.toLocalDate()), out);
+            assertTrue(out.endsWith("问到日期时，这些文件还没读就不能说没有别的期限；没有列出的 2 份也算在内，用 list_matter_files（recentDays=14）可以看到。"), out);
+        }
+        taskRows.deleteAll();
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> call("list_matter_tasks", "{\"matterId\":" + covered + "}"));
+        assertTrue(en.contains("(10, 8 listed)") && en.endsWith("That includes the 2 not listed; list_matter_files (recentDays=14) shows them.") && en.contains(", came in or updated " + now.toLocalDate()), en);
+        assertFalse(en.replaceAll("[^ ]*来件\\d\\.docx", "").codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN), en);
+    }
+
+    /** 一次导入一批扫描件，时间几乎相同：传票排在前面，没列出的也写明算在内、去哪里看。 */
+    @Test
+    void aSummonsIsNamedEvenWhenManyFilesCameInTogether() {
+        LocalDateTime now = LocalDateTime.now().minusHours(1);
+        List<String> in = new ArrayList<>(List.of("开庭传票.pdf", "Hearing_Notice.pdf"));
+        for (int i = 0; i < 9; i++) in.add("扫描件" + i + ".pdf");
+        in.add("Newsletter.pdf");
+        for (Long project : List.of(covered, uncovered)) {
+            for (int i = 0; i < in.size(); i++) {
+                ProjectFile f = files.findById(file(project, null, in.get(i), false)).orElseThrow();
+                f.setCreatedAt(now.plusNanos(i * 1_000_000L));
+                files.save(f);
+            }
+        }
+        String matter = call("list_matter_tasks", "{\"matterId\":" + covered + "}");
+        String here = taskList(null, covered), named = taskList("李四案", covered);
+        for (String out : List.of(matter, here, named)) {
+            assertEquals(List.of("Hearing_Notice.pdf", "开庭传票.pdf", "Newsletter.pdf", "扫描件8.pdf", "扫描件7.pdf", "扫描件6.pdf", "扫描件5.pdf", "扫描件4.pdf"),
+                    out.lines().filter(l -> l.startsWith("- fileId=")).map(l -> l.split("，")[1]).toList(), out);
+            assertTrue(out.contains("没有列出的 4 份也算在内"), out);
+        }
+        assertTrue(matter.endsWith("用 list_matter_files（recentDays=14）可以看到。"), matter);
+        assertTrue(here.endsWith("用 doc_list_project_files 可以看到。"), here);
+        assertTrue(named.endsWith("用 search_project_files（scope=all，按文件名片段）可以找到。"), named);
+    }
+
+    /** 点名别的项目时列那个项目的文件，不是当前项目的；自己在那个项目里只是客户时一份也不列。 */
+    @Test
+    void taskListNamesTheFilesOfTheProjectAskedAboutButNoneToItsClient() {
+        file(covered, null, "张三来件.docx", false);
+        file(uncovered, null, "李四来件.docx", false);
+        String named = taskList("李四案", covered);
+        assertTrue(named.contains("李四来件") && !named.contains("张三来件") && !named.contains("只列当前项目的文件"), named);
+        String here = taskList(null, covered);
+        assertTrue(here.contains("张三来件") && !here.contains("李四来件") && here.contains("只列当前项目的文件"), here);
+
+        Long bobs = project(bob, "LITIGATION", "鲍勃项目");
+        member(bobs, alice, "CLIENT");
+        ProjectFile secret = files.findById(file(bobs, null, "内部策略备忘.docx", false)).orElseThrow();
+        secret.setUserId(bob);
+        secret.setClientVisible(false);
+        files.save(secret);
+        ProjectFile shared = files.findById(file(bobs, null, "给客户的函.docx", false)).orElseThrow();
+        shared.setClientVisible(true);
+        files.save(shared);
+        assertEquals("项目「鲍勃项目」在该区间内暂无日程任务。", taskList("鲍勃项目", covered));
+    }
+
+    /** 独立文件、随手工作区里的文件可能分属不同的客户，不当作「这个案件的文件」（助理对话里本来就用不了 task_list）。 */
+    @Test
+    void taskListNamesNoFilesOfAHiddenWorkspace() {
+        assertAll(java.util.stream.Stream.of(Project.LOOSE_FILES, Project.SCRATCH).map(type -> () -> {
+            Long hidden = project(alice, type, "隐藏");
+            file(hidden, null, "别家传票.docx", false);
+            assertEquals("你可访问的项目在该区间内暂无日程任务。", taskList(null, hidden), type);
+        }));
+    }
+
+    /** 近期文件只是附带的：查不出来时照样返回日程，日志里不带文件名。 */
+    @Test
+    void aFailedFileQueryDoesNotLoseTheSchedule() {
+        doThrow(new IllegalStateException("开庭传票.pdf")).when(listed).findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(any());
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(RecentFiles.class);
+        var logged = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        logged.start();
+        logger.addAppender(logged);
+        try {
+            assertEquals("这个案件的日程里没有登记日期或任务。", call("list_matter_tasks", "{\"matterId\":" + covered + "}"));
+            assertEquals("你可访问的项目在该区间内暂无日程任务。", taskList(null, covered));
+        } finally {
+            logger.detachAppender(logged);
+        }
+        assertEquals(2, logged.list.size());
+        for (var e : logged.list) {
+            assertEquals(ch.qos.logback.classic.Level.WARN, e.getLevel());
+            assertTrue(!e.getFormattedMessage().contains("传票") && e.getThrowableProxy() == null, e.getFormattedMessage());
+        }
+    }
+
+    /** 普通对话的一轮里调 task_list。 */
+    private String taskList(String project, Long projectId) {
+        return registry.execute("task_list", project == null ? "{}" : "{\"project\":\"" + project + "\"}",
+                new ToolContext(projectId, "conv-2", alice, "m", List.of(), null, "run-1", null, null, null, null, null)).output();
     }
 
     /** 带了文件夹时，「没有近期文件」只说这个文件夹；文件夹写错了如实说找不到。 */
@@ -426,7 +560,7 @@ class AssistantMatterToolsTest {
         }
         String out = call("list_matter_tasks", "{\"matterId\":" + covered + "}");
         assertTrue(out.contains("共 203 项") && out.contains("事项202 ") && !out.contains("| 事项2 |"), out.substring(0, 200));
-        assertTrue(out.endsWith("只列出日期最靠后的 200 项，更早的 3 项没有列出。"), out.substring(out.length() - 80));
+        assertTrue(out.contains("只列出日期最靠后的 200 项，更早的 3 项没有列出。\n这个案件的文件里可能还有"), out.substring(out.length() - 120));
     }
 
     @Test
