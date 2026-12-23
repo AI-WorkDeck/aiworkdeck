@@ -1,5 +1,5 @@
 {
-  "_note": "What check-source.mjs does not count. paths: ** is any folders, * is inside one name. values: a regular expression on the word around the hit; line: another one on the whole line. deliberate: names that look like ours, match no forbidden value and stay the same in every brand; a test keeps that true.",
+  "_note": "What check-source.mjs does not count. paths: ** is any folders, * is inside one name. values: a regular expression on the word around the hit; before: another one on the text directly in front of the hit, so that one declaration never covers another. deliberate: names that look like ours, match no forbidden value and stay the same in every brand; a test keeps that true.",
   "paths": [
     { "path": "brand/aiworkdeck/**", "reason": "The one place where the values of the default brand live." },
     { "path": "brand/fixtures/**", "reason": "The test brand and the recorded snapshots of the default brand." },
@@ -40,11 +40,12 @@
     { "path": "scripts/{brand-recolor.py,build-vault-starter-templates.py,quickstart.sh,repo-metrics.mjs,spdx-scope.mjs,star-history.mjs}", "reason": "Tools of our project, not part of a build." },
     { "path": "official-plugins/pitch-materials/templates-src/**", "reason": "Makes the template files; the plugin holds the finished ones." },
     { "path": "**/vault-starter-templates/THIRD-PARTY-NOTICES.md", "reason": "Attribution." },
+    { "path": "{design/{android-icon,harmony-icon}/**,android/store/icon-512.png}", "reason": "Finished icons of the default brand, used for no other brand (mobile repo). check-output still looks for them in a build." },
     { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
   ],
   "values": [
-    { "path": "{android,ios,harmony,contract}/**", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei)\\b)\\w+)+[.]?$", "reason": "The Kotlin, Swift and ArkTS code namespace. Users never see it." },
-    { "path": "android/**/*.{kt,java,kts}", "value": "^com\\.aiworkdeck\\.mobile$", "line": "^\\s*(package |import |namespace = )", "reason": "The same namespace where it is declared. An application id in the same file is not covered; it is in brand.json." },
+    { "path": "{android,ios,harmony,contract}/**/*.{kt,java,swift,ts,ets,xml,pro}", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+)+[.]?$", "reason": "The Kotlin, Swift and ArkTS code namespace in code and Android resources. Build files are not covered." },
+    { "path": "android/**/*.{kt,java,kts}", "value": "^com\\.aiworkdeck\\.mobile$", "before": "(^|[\\n;{])\\s*(package\\s+|import\\s+|namespace\\s*=\\s*\")$", "reason": "The same namespace where it is declared. An application id in the same file is not covered; it is in brand.json." },
     { "path": "backend/skills/legal-news-review/skill.yml", "value": "github\\.com/AI-WorkDeck/aiworkdeck/pull/1628", "reason": "Credit to the community member who asked for the skill. The author link in the same file is not covered." },
     { "path": "official-plugins/aifirm-partner/manifest.json", "value": "ai-firm\\.aiworkdeck\\.com", "reason": "This plugin connects to our own firm portal and is only offered in our marketplace." }
   ],

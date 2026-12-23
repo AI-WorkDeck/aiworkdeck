@@ -30,7 +30,7 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 export function registrableDomain(url) {
   let host
   try { host = new URL(/^[\w.-]+\//.test(url) ? `https://${url}` : url).hostname } catch { return null }
-  const parts = host.split('.')
+  const parts = host.toLowerCase().replace(/\.+$/, '').split('.')
   const two = /^(com|net|org|gov|edu|co|ac)$/.test(parts.at(-2)) && parts.at(-1).length === 2
   return parts.slice(two ? -3 : -2).join('.')
 }
@@ -44,8 +44,14 @@ export function pngSize(file) {
 export function pictureSize(file) {
   if (!file.endsWith('.svg')) return pngSize(file)
   const box = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(fs.readFileSync(file, 'utf8'))
-  return box && [Number(box[1]), Number(box[2])]
+  if (box) return [Number(box[1]), Number(box[2])]
+  const [tag = ''] = /<svg\b[^>]*>/.exec(fs.readFileSync(file, 'utf8')) || []
+  const side = (name) => Number(new RegExp(`\\s${name}\\s*=\\s*["']\\s*([\\d.]+)(?:px)?\\s*["']`).exec(tag)?.[1])
+  return side('width') && side('height') ? [side('width'), side('height')] : null
 }
+
+/** A folder named in brand.json, as it begins the path of its files: 'legal/cn' for './legal/cn/'. */
+const folder = (rel) => path.posix.normalize(rel).replace(/\/$/, '')
 
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
 const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || p.includes('.firmPortals.'))).map(([, v]) => registrableDomain(v)))
@@ -93,6 +99,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
   const errors = []
   const todos = []
   const notes = []
+  let texts = 0
   const json = {}
   for (const name of ['brand', 'palette', 'theme', 'copy']) {
     try { json[name] = readJson(path.join(dir, `${name}.json`)) } catch (e) { errors.push(`${name}.json: ${e.message}`) }
@@ -124,7 +131,8 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     for (const e of checkSchema(schema, sub, value, { skip: isTodo })) errors.push(`${at(e.path)}: ${e.message}`)
     for (const [p, v] of leaves(value)) if (isTodo(v)) todos.push(`${at(p)}: ${v}`)
   }
-  if (errors.some((e) => e.includes('is missing') || e.includes('must be object'))) return finish()
+  // The checks below read these fields; they need the right shape first.
+  if (errors.some((e) => /: (is missing|must be )/.test(e))) return finish()
 
   const exists = (rel, what) => {
     if (!rel || isTodo(rel)) return false
@@ -138,7 +146,8 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!exists(rel, `brand.json assets.${p}`)) continue
     if (p === 'logo.mark' && !(brand.id === DEFAULT_BRAND_ID && rel === DEFAULT_MARK)) {
       const [w, h] = pictureSize(path.join(dir, rel)) || []
-      if (w !== h || (rel.endsWith('.png') && w < 1024)) errors.push(`brand.json assets.${p}: ${rel} must be square${rel.endsWith('.png') ? ' and at least 1024 px' : ' (width and height of its viewBox)'}, is ${w ?? '?'}x${h ?? '?'}`)
+      if (!w || !h) errors.push(`brand.json assets.${p}: the size of ${rel} cannot be read; it must be a PNG, or an SVG with a viewBox or a width and height`)
+      else if (w !== h || (rel.endsWith('.png') && w < 1024)) errors.push(`brand.json assets.${p}: ${rel} must be square${rel.endsWith('.png') ? ' and at least 1024 px' : ''}, is ${w}x${h}`)
     }
     const want = IMAGE_SIZES[p]
     const got = want && pngSize(path.join(dir, rel))
@@ -171,19 +180,22 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
   errors.push(...contrastErrors(palette, 'palette.json contrast'))
   if (palette.web) errors.push(...contrastErrors(palette.web, 'palette.json web.contrast'))
 
+  // Folders that brand.json names.
+  for (const [what, rel] of [['messaging.mail.templatesDir', brand.messaging.mail.templatesDir], ['store.dir', brand.store?.dir], ...['cn', 'intl'].filter((id) => brand.sites[id]).map((id) => [`sites.${id}.legal.textsDir`, brand.sites[id].legal.textsDir])]) if (rel && !isTodo(rel) && (path.isAbsolute(rel) || folder(rel).startsWith('..'))) errors.push(`brand.json ${what}: "${rel}" points outside the brand folder`)
+
   // Sites.
   const sites = ['cn', 'intl'].filter((id) => brand.sites[id]?.enabled)
   if (!sites.includes(brand.sites.default)) errors.push(`brand.json sites.default: site "${brand.sites.default}" is not enabled`)
   for (const id of sites) {
     for (const doc of ['terms.md', 'privacy.md']) {
-      const rel = `${brand.sites[id].legal.textsDir}/${MAIN_LANGUAGE[id]}/${doc}`
+      const rel = `${folder(brand.sites[id].legal.textsDir)}/${MAIN_LANGUAGE[id]}/${doc}`
       if (fs.existsSync(path.join(dir, rel))) continue
       if (brand.id === DEFAULT_BRAND_ID && PENDING.legal) notes.push(`${rel}: not in the default brand yet; it comes with ${PENDING.legal}`)
       else (draft ? todos : errors).push(`${rel}: is missing; a brand must bring its own legal texts`)
     }
   }
   // Store texts, for every shop that the ids name an app for. Without them an app build would drop its listing in silence.
-  const storeDir = brand.store?.dir || 'store'
+  const storeDir = folder(brand.store?.dir || 'store')
   for (const [channel, { has, needs }] of Object.entries(STORES)) {
     if (!has(brand.ids)) continue
     const languages = new Set(files.filter((f) => f.startsWith(`${storeDir}/${channel}/`)).map((f) => f.slice(storeDir.length + channel.length + 2)).filter((f) => f.includes('/')).map((f) => f.split('/')[0]))
@@ -201,7 +213,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!errors.length && fs.existsSync(yml)) errors.push(...registryKeyErrors(dir, brand.trust.registryKeys, fs.readFileSync(yml, 'utf8')))
   } else {
     const def = readJson(path.join(defaultDir, 'brand.json'))
-    const mails = (b) => [['contact.supportEmail', b.contact.supportEmail], ...['cn', 'intl'].filter((s) => b.sites[s]).map((s) => [`sites.${s}.contactEmail`, b.sites[s].contactEmail])].map(([p, v]) => [p, String(v).split('@')[1] ? `https://${String(v).split('@')[1]}` : '', v])
+    const mails = (b) => [...leaves(b.contact).map(([p, v]) => [`contact.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s] || {}).filter(([p]) => p.endsWith('contactEmail')).map(([p, v]) => [`sites.${s}.${p}`, v]))].map(([p, v]) => [p, String(v).split('@')[1] ? `https://${String(v).split('@')[1]}` : '', v])
     const pick = (b) => [...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.web || {}).filter(([p]) => !p.endsWith('contactEmail')).map(([p, v]) => [`sites.${s}.web.${p}`, v])), ...leaves(b.ids).map(([p, v]) => [`ids.${p}`, v]), ...leaves(b.update).map(([p, v]) => [`update.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.hosts || {}).map(([p, v]) => [`sites.${s}.hosts.${p}`, v]))]
     const comparable = ([p, v]) => p !== 'update.publicKey' && v !== '' && !isTodo(v) && (typeof v === 'string' || typeof v === 'number')
     const taken = new Map(pick(def).filter(comparable).map(([p, v]) => [String(v).toLowerCase(), p]))
@@ -226,9 +238,9 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     const tables = (rel) => {
       const parts = rel.replace(/\.\w+$/, '').split(/[/.]/)
       const locale = parts.map((p) => canonicalLocale(p)).filter(Boolean).pop()
-      const site = sites.find((id) => rel.startsWith(`${brand.sites[id].legal.textsDir}/`))
+      const own = sites.filter((id) => rel.startsWith(`${folder(brand.sites[id].legal.textsDir)}/`))
       const locales = locale ? [locale] : brand.features.locales.filter((l) => canonicalLocale(l))
-      return (site ? [site] : sites).flatMap((s) => locales.map((l) => tokenValues(loaded, l, s)))
+      return (own.length ? own : sites).flatMap((s) => locales.map((l) => tokenValues(loaded, l, s)))
     }
     const check = (where, text, rows) => {
       for (const token of new Set(Array.from(text.matchAll(/\[\[([^\]]*)\]\]/g), (m) => m[1]))) {
@@ -237,12 +249,13 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
         else if (values.includes('')) out.push(`${where}: [[${token}]] is empty for this brand; leave the sentence out`)
       }
     }
-    for (const rel of files.filter((f) => /^(legal|templates|store)\/.*\.(md|html|txt)$/.test(f) && !/(^|\/)README\.md$/.test(f))) {
+    for (const rel of files.filter((f) => /\.(md|html?|txt)$/i.test(f) && !/^(keys|fonts|logo|art)\//.test(f) && !/(^|\/)README\.md$/.test(f))) {
       const text = fs.readFileSync(path.join(dir, rel), 'utf8')
+      texts += 1
       if (!text.trim()) out.push(`${rel}: is empty`)
       else if (isTodo(text.trimStart())) todos.push(`${rel}: ${text.trim().split('\n')[0].slice(0, 100)}`)
       else check(rel, text, tables(rel))
-      if (/^templates\/email\/.*\.html$/.test(rel) && text.trim() && !/<title>[^<]*\S[^<]*<\/title>/i.test(text)) out.push(`${rel}: has no <title>; it is the subject of the email`)
+      if (rel.startsWith(`${folder(brand.messaging.mail.templatesDir || 'templates/email')}/`) && /\.html?$/i.test(rel) && text.trim() && !/<title>[^<]*\S[^<]*<\/title>/i.test(text)) out.push(`${rel}: has no <title>; it is the subject of the email`)
     }
     const { sms } = brand.messaging
     if (sms?.intlTemplate) check('brand.json messaging.sms.intlTemplate', sms.intlTemplate, sites.map((s) => tokenValues(loaded, 'en-US', s)))
@@ -254,7 +267,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
 
   function finish() {
     if (!draft) for (const t of todos) errors.push(`open item: ${t}`)
-    return { errors, todos, notes }
+    return { errors, todos, notes, files: files.length, texts }
   }
 }
 
@@ -268,11 +281,11 @@ function main() {
   }
   const dir = path.resolve(dirs[0] || brandDir())
   const draft = args.includes('--draft')
-  const { errors, todos, notes } = validateBrand(dir, { draft })
+  const { errors, todos, notes, files = 0, texts = 0 } = validateBrand(dir, { draft })
   for (const n of notes) console.log(`note  ${n}`)
   if (draft) for (const t of todos) console.log(`TODO  ${t}`)
   for (const e of errors) console.error(`FAIL  ${e}`)
-  console.log(`${dir}: ${errors.length ? `${errors.length} error(s)` : 'valid'} (${draft ? `draft, ${todos.length} open items` : 'release'})`)
+  console.log(`${dir}: ${errors.length ? `${errors.length} error(s)` : 'valid'} (${draft ? `draft, ${todos.length} open items` : 'release'}; ${files} files, ${texts} texts checked)`)
   if (errors.length) process.exit(1)
 }
 

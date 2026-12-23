@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { flatten, importFile, list, literalStrings, sha, walk } from './common.mjs'
+import { codeMatches, flatten, importFile, list, literalStrings, sha, walk } from './common.mjs'
 
 const HOSTS = { cn: 'https://addin.aiworkdeck.com', intl: 'https://addin.workdeck.ai/office-addin', private: 'https://addin.lawfirm.example' }
 
@@ -29,7 +29,7 @@ export default async function collect(ctx) {
     setLang(locale)
     strings[locale] = flatten(Object.fromEntries(Object.keys(dictionary).map((k) => [k, t(k)])))
   }
-  const code = literalStrings(ctx.when(fs.existsSync(path.join(root, 'office-addin/taskpane/lib/brand.js'))), ['office-addin/wps', 'office-addin/taskpane/lib', 'office-addin/taskpane/components'], /^(?!.*\.test\.).*\.(js|vue)$/)
+  const code = literalStrings(ctx.when(codeMatches(path.join(root, 'office-addin/taskpane/lib/i18n.js'), /\bbrandDictionary\(/, /from ['"]\.\/brand\.js['"]/)), ['office-addin/wps', 'office-addin/taskpane/lib', 'office-addin/taskpane/components'], /^(?!.*\.test\.).*\.(js|vue)$/)
 
   const out = { 'strings.json': strings, 'strings-code.json': code }
   // The builders run in a copy, so that the tree stays clean and no finished add-in build is needed.
