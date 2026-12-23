@@ -14,4 +14,5 @@ Added later, all optional:
 
 - `pricing.json`: what the brand sells. Without it nothing is sold or shown. Product ids have at most 40 characters.
 - `features.community`, `features.chatRoom`, `features.quiz`, `features.membershipTiers`: off when absent.
+- `skills/`: AI skills of your own. Without the folder the app has only ours.
 - `assets.logo.locales`: another lockup for single languages. When absent, every language uses `assets.logo.lockup`.

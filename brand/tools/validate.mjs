@@ -10,6 +10,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, SITE_IDS, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, missingUnlocks, tokenValues } from './lib/brand.mjs'
 import { checkSchema } from './lib/schema.mjs'
+import { checkSkills } from './lib/skills.mjs'
 
 const SECRET_EXTENSIONS = /\.(p12|pfx|jks|keystore|p8|mobileprovision|env)$/i
 const MAIN_LANGUAGE = { cn: 'zh-CN', intl: 'en-US' }
@@ -276,6 +277,9 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     else if (PENDING[channel]) notes.push(...problems.map((p) => `${p}; they come with ${PENDING[channel]}`))
     else errors.push(...problems)
   }
+  const skills = checkSkills(dir)
+  errors.push(...skills.errors)
+  todos.push(...skills.todos)
   errors.push(...textErrors(), ...priceErrors(json.pricing, sites), ...missingUnlocks(brand, json.pricing), ...(brand.id === DEFAULT_BRAND_ID ? changedPrices(json.pricing) : []))
 
   // Two brands on one computer: nothing of the default brand may come back.
@@ -321,7 +325,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
         else if (values.includes('')) out.push(`${where}: [[${token}]] is empty for this brand; leave the sentence out`)
       }
     }
-    for (const rel of files.filter((f) => /\.(md|html?|txt)$/i.test(f) && !/^(keys|fonts|logo|art)\//.test(f) && !/(^|\/)README\.md$/.test(f))) {
+    for (const rel of files.filter((f) => /\.(md|html?|txt)$/i.test(f) && !/^(keys|fonts|logo|art|skills)\//.test(f) && !/(^|\/)README\.md$/.test(f))) {
       const text = fs.readFileSync(path.join(dir, rel), 'utf8')
       texts += 1
       if (!text.trim()) out.push(`${rel}: is empty`)
