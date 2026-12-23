@@ -31,25 +31,30 @@ final class EditStateLedger {
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper()
             .configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
-    /**
-     * Where records survive a backend restart or app relaunch (one small JSON file per user, conversation and file,
-     * named by a hash of the key; at most {@link #MAX_ENTRIES}). Null = memory only.
-     */
-    private final java.nio.file.Path dir;
+    /** Disk copies (desktop local mode only; {@link EditLedgerFiles}). Null = memory only. */
+    private volatile EditLedgerFiles files;
 
     EditStateLedger() {
         this(null);
     }
 
-    EditStateLedger(java.nio.file.Path dir) {
-        this.dir = dir;
+    EditStateLedger(EditLedgerFiles files) {
+        useFiles(files);
     }
 
-    /** {@code ~/.aiworkdeck/edit-ledger}, or {@code -Dawd.editLedger.dir}. */
-    static java.nio.file.Path defaultDir() {
-        String override = System.getProperty("awd.editLedger.dir");
-        if (override != null && !override.isBlank()) return java.nio.file.Path.of(override);
-        return java.nio.file.Path.of(System.getProperty("user.home"), ".aiworkdeck", "edit-ledger");
+    /** Wire the disk store; deleted conversations and accounts are dropped from memory too. */
+    void useFiles(EditLedgerFiles files) {
+        this.files = files;
+        if (files != null) files.onDeletion(this::evict);
+    }
+
+    /** Drop in-memory records of a deleted conversation (userId null) or a deleted account (conversation null). */
+    synchronized void evict(Long userId, String conversationId) {
+        states.keySet().removeIf(k -> {
+            String[] parts = k.split("\u0000", -1);
+            return (userId == null || parts[0].equals(String.valueOf(userId)))
+                    && (conversationId == null || parts[1].equals(conversationId));
+        });
     }
 
     /** Author the editor worker signs AI edits with (office_thread.js AI_AUTHOR). */
@@ -101,14 +106,17 @@ final class EditStateLedger {
     /** The persisted form of a {@link State}. */
     record Stored(Snapshot baseline, boolean undone, List<String> withdrawnNow, List<String> earlier) {}
 
-    /** In memory, or read back from disk after a restart. */
-    private State load(String key) {
+    /** In memory, or read back from disk after a restart (local mode). */
+    private State load(Long userId, String conversationId, Long fileId) {
+        if (conversationId == null || fileId == null) return null;
+        String key = key(userId, conversationId, fileId);
         State s = states.get(key);
-        if (s != null || dir == null) return s;
-        java.nio.file.Path file = fileOf(key);
-        if (!java.nio.file.Files.isRegularFile(file)) return null;
+        EditLedgerFiles f = files;
+        if (s != null || f == null) return s;
         try {
-            Stored stored = JSON.readValue(file.toFile(), Stored.class);
+            byte[] json = f.read(userId, conversationId, fileId);
+            if (json == null) return null;
+            Stored stored = JSON.readValue(json, Stored.class);
             s = new State();
             s.baseline = stored.baseline();
             s.undone = stored.undone();
@@ -117,51 +125,28 @@ final class EditStateLedger {
             states.put(key, s);
             return s;
         } catch (Exception e) {
-            log.warn("[EditLedger] could not read {}: {}", file.getFileName(), e.toString());
+            log.warn("[EditLedger] could not read a record: {}", e.toString());
             return null;
         }
     }
 
-    private State loadOrNew(String key) {
-        State s = load(key);
+    private State loadOrNew(Long userId, String conversationId, Long fileId) {
+        State s = load(userId, conversationId, fileId);
         if (s == null) {
             s = new State();
-            states.put(key, s);
+            states.put(key(userId, conversationId, fileId), s);
         }
         return s;
     }
 
-    private void save(String key, State s) {
-        if (dir == null) return;
+    private void save(Long userId, String conversationId, Long fileId, State s) {
+        EditLedgerFiles f = files;
+        if (f == null || !f.persistent()) return;
         try {
-            java.nio.file.Files.createDirectories(dir);
-            java.nio.file.Path file = fileOf(key);
-            java.nio.file.Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            JSON.writeValue(tmp.toFile(), new Stored(s.baseline, s.undone, s.withdrawnNow, new ArrayList<>(s.earlier)));
-            java.nio.file.Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
-            prune();
+            f.write(userId, conversationId, fileId,
+                    JSON.writeValueAsBytes(new Stored(s.baseline, s.undone, s.withdrawnNow, new ArrayList<>(s.earlier))));
         } catch (Exception e) {
             log.warn("[EditLedger] could not save the record: {}", e.toString());
-        }
-    }
-
-    /** Keep at most {@link #MAX_ENTRIES} files: drop the least recently written. */
-    private void prune() throws java.io.IOException {
-        try (var files = java.nio.file.Files.list(dir)) {
-            List<java.nio.file.Path> all = files.filter(f -> f.getFileName().toString().endsWith(".json"))
-                    .sorted(java.util.Comparator.comparingLong(f -> f.toFile().lastModified())).toList();
-            for (int i = 0; i < all.size() - MAX_ENTRIES; i++) java.nio.file.Files.deleteIfExists(all.get(i));
-        }
-    }
-
-    private java.nio.file.Path fileOf(String key) {
-        try {
-            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return dir.resolve(java.util.HexFormat.of().formatHex(hash) + ".json");
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
         }
     }
 
@@ -178,20 +163,19 @@ final class EditStateLedger {
 
     /** Whether there is a record of how the AI left this file in this conversation (worth reading the editor). */
     synchronized boolean tracks(Long userId, String conversationId, Long fileId) {
-        State s = conversationId == null || fileId == null ? null : load(key(userId, conversationId, fileId));
+        State s = load(userId, conversationId, fileId);
         return s != null && s.baseline != null;
     }
 
     /** End of a turn in which the AI wrote to the document: this is the document as the AI left it. */
     synchronized void recordAiLeft(Long userId, String conversationId, Snapshot snapshot) {
         if (conversationId == null || snapshot == null || snapshot.fileId() == null) return;
-        String k = key(userId, conversationId, snapshot.fileId());
-        State s = loadOrNew(k);
+        State s = loadOrNew(userId, conversationId, snapshot.fileId());
         carryWithdrawn(s);
         s.undone = false;
         // too large to keep: no record, the next turn gets the no-record note instead
         s.baseline = snapshot.chars() > MAX_SNAPSHOT_CHARS ? null : snapshot;
-        save(k, s);
+        save(userId, conversationId, snapshot.fileId(), s);
     }
 
     /**
@@ -201,13 +185,12 @@ final class EditStateLedger {
      */
     synchronized void forgetBaseline(Long userId, String conversationId, Long fileId) {
         if (conversationId == null || fileId == null) return;
-        String k = key(userId, conversationId, fileId);
-        State s = load(k);
+        State s = load(userId, conversationId, fileId);
         if (s == null) return;
         carryWithdrawn(s);
         s.baseline = null;
         s.undone = false;
-        save(k, s);
+        save(userId, conversationId, fileId, s);
     }
 
     private static void carryWithdrawn(State s) {
@@ -220,18 +203,13 @@ final class EditStateLedger {
     }
 
     /** "Undo this AI edit" restored these files (only these: a partial restore is not a full undo). */
-    synchronized void noteUndo(String conversationId, List<Long> restoredFileIds) {
+    synchronized void noteUndo(Long userId, String conversationId, List<Long> restoredFileIds) {
         if (conversationId == null || restoredFileIds == null) return;
-        String infix = "\u0000" + conversationId + "\u0000";
-        for (Map.Entry<String, State> e : states.entrySet()) {
-            String k = e.getKey();
-            int at = k.indexOf(infix);
-            if (at < 0) continue;
-            String file = k.substring(at + infix.length());
-            if (restoredFileIds.stream().anyMatch(id -> String.valueOf(id).equals(file))) {
-                e.getValue().undone = true;
-                save(k, e.getValue());
-            }
+        for (Long fileId : restoredFileIds) {
+            State s = load(userId, conversationId, fileId);
+            if (s == null) continue;
+            s.undone = true;
+            save(userId, conversationId, fileId, s);
         }
     }
 
@@ -241,38 +219,55 @@ final class EditStateLedger {
      */
     synchronized String reconcile(Long userId, String conversationId, Snapshot now, boolean english) {
         if (conversationId == null || now == null || now.fileId() == null) return null;
-        String k = key(userId, conversationId, now.fileId());
-        State s = load(k);
+        State s = load(userId, conversationId, now.fileId());
         if (s == null || s.baseline == null) return null;
         Snapshot base = s.baseline;
 
+        // aiRevisions null = not read or not complete (the editor list was cut): no statement about revision status
         List<String> revisionLines = new ArrayList<>();
         List<String> resolved = new ArrayList<>();
+        int resolvedCount = 0;
         if (base.aiRevisions() != null && now.aiRevisions() != null) {
             Map<String, Integer> remaining = new HashMap<>();
             for (Revision r : now.aiRevisions()) remaining.merge(identity(r), 1, Integer::sum);
+            int listed = 0;
             for (Revision r : base.aiRevisions()) {
                 Integer left = remaining.get(identity(r));
                 boolean pending = left != null && left > 0;
                 if (pending) remaining.put(identity(r), left - 1);
-                if (revisionLines.size() >= MAX_REVISIONS) continue;
+                if (!pending) resolvedCount++;
+                if (listed >= MAX_REVISIONS) continue;   // display cap only; the count above covers all of them
+                listed++;
                 String line = revisionLine(r, pending, english);
                 revisionLines.add(line);
                 if (!pending) resolved.add(line);
             }
+            if (base.aiRevisions().size() > MAX_REVISIONS) {
+                revisionLines.add(english ? "- … " + (base.aiRevisions().size() - MAX_REVISIONS)
+                                + " more not listed (" + resolvedCount + " of " + base.aiRevisions().size()
+                                + " are no longer pending)"
+                        : "- ……另有 " + (base.aiRevisions().size() - MAX_REVISIONS) + " 处未列出（共 "
+                                + base.aiRevisions().size() + " 处，其中 " + resolvedCount + " 处已不再待处理）");
+            }
+        } else {
+            revisionLines.add(english ? "- The status of your tracked changes could not be determined (the revision list "
+                            + "could not be read in full); read the current text to see which of your edits are in it."
+                    : "- 无法确定你的修订现在的状态（修订列表没能完整读出）；以当前正文为准判断哪些修改还在。");
         }
         List<Hunk> hunks = diff(base.lines(), now.lines());
         // a resolved change whose text changed is the one the reader cares about later; keep it for later rounds
         List<String> carried = hunks.isEmpty() ? List.of() : List.copyOf(resolved);
         if (!carried.equals(s.withdrawnNow)) {
             s.withdrawnNow = carried;
-            save(k, s);
+            save(userId, conversationId, now.fileId(), s);
         }
-        boolean revisionsChanged = !resolved.isEmpty();
+        boolean revisionsChanged = resolvedCount > 0;
         if (hunks.isEmpty() && !revisionsChanged && !s.undone && s.earlier.isEmpty()) return null;
         String name = now.fileName() != null ? now.fileName() : base.fileName();
         String scope = now.scope() != null ? now.scope() : base.scope();
-        return cap(render(name, s.undone, revisionsChanged ? revisionLines : List.of(), hunks,
+        boolean revisionsUnknown = base.aiRevisions() == null || now.aiRevisions() == null;
+        return cap(render(name, s.undone, revisionsChanged || (revisionsUnknown && !hunks.isEmpty())
+                        ? revisionLines : List.of(), hunks,
                 new ArrayList<>(s.earlier), scope, base.partial() || now.partial(), english), english);
     }
 
@@ -291,7 +286,7 @@ final class EditStateLedger {
      */
     synchronized String noRecordNote(Long userId, String conversationId, Long fileId,
                                      List<Revision> pendingNow, boolean wordDocument, boolean english) {
-        State s = conversationId == null || fileId == null ? null : load(key(userId, conversationId, fileId));
+        State s = load(userId, conversationId, fileId);
         StringBuilder out = new StringBuilder("\n\n");
         if (english) {
             out.append("[System reminder] Earlier in this conversation you read or edited the document, but there is no ")
@@ -332,6 +327,10 @@ final class EditStateLedger {
                 for (Revision r : pendingNow) {
                     if (n++ >= MAX_REVISIONS) break;
                     out.append('\n').append(revisionLine(r, true, english));
+                }
+                if (pendingNow.size() > MAX_REVISIONS) {
+                    out.append(english ? "\n- … and " + (pendingNow.size() - MAX_REVISIONS) + " more pending, not listed"
+                            : "\n- ……另有 " + (pendingNow.size() - MAX_REVISIONS) + " 处待处理，未列出");
                 }
             }
         }

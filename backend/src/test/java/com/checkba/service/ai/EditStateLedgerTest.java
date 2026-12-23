@@ -33,7 +33,7 @@ class EditStateLedgerTest {
         EditStateLedger ledger = new EditStateLedger();
         ledger.recordAiLeft(U, "c", snap(42, List.of("标题", AI), AI_REVS));
         ledger.recordAiLeft(U, "c", snap(43, List.of("附件", AI), AI_REVS));
-        ledger.noteUndo("c", List.of(42L));   // 43 failed to restore
+        ledger.noteUndo(U, "c", List.of(42L));   // 43 failed to restore
         String restored = ledger.reconcile(U, "c", snap(42, List.of("标题", OLD), List.of()), false);
         assertTrue(restored.contains("撤销本次 AI 修改"), restored);
         assertTrue(restored.contains("这份文件已恢复到你上一轮修改之前"), restored);
@@ -139,15 +139,101 @@ class EditStateLedgerTest {
     @Test
     @DisplayName("记录落盘：后端重启（新实例读同一目录）后照样能比较，不退回「没有记录」")
     void recordsSurviveARestart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
-        EditStateLedger before = new EditStateLedger(dir);
+        EditStateLedger before = new EditStateLedger(new EditLedgerFiles(dir));
         before.recordAiLeft(U, "c", new EditStateLedger.Snapshot(42L, "合同.docx", List.of("标题", AI), AI_REVS,
                 "正文段落", false));
-        EditStateLedger after = new EditStateLedger(dir);
+        EditStateLedger after = new EditStateLedger(new EditLedgerFiles(dir));
         assertTrue(after.tracks(U, "c", 42L));
         String note = after.reconcile(U, "c", snap(42, List.of("标题", OLD), List.of()), false);
         assertTrue(note.contains("原：「" + AI + "」"), note);
         assertTrue(note.contains("新增「0.1」：已不再待处理"), note);
         after.forgetBaseline(U, "c", 42L);
-        assertFalse(new EditStateLedger(dir).tracks(U, "c", 42L), "a stopped turn's dropped record stays dropped");
+        assertFalse(new EditStateLedger(new EditLedgerFiles(dir)).tracks(U, "c", 42L), "a stopped turn's dropped record stays dropped");
+    }
+
+    @Test
+    @DisplayName("只在本机模式落盘：非本机模式（团队服务器、官方云、网页版）一个文件都不写")
+    void nonLocalModeWritesNothing(@org.junit.jupiter.api.io.TempDir java.nio.file.Path home) throws Exception {
+        String old = System.getProperty("awd.editLedger.dir");
+        System.setProperty("awd.editLedger.dir", home.resolve("ledger").toString());
+        try {
+            EditStateLedger server = new EditStateLedger(new EditLedgerFiles(false));
+            server.recordAiLeft(U, "c", snap(42, List.of(AI), AI_REVS));
+            assertTrue(server.tracks(U, "c", 42L), "kept in memory");
+            assertFalse(java.nio.file.Files.exists(home.resolve("ledger")), "nothing on disk");
+            EditStateLedger desktop = new EditStateLedger(new EditLedgerFiles(true));
+            desktop.recordAiLeft(U, "c", snap(42, List.of(AI), AI_REVS));
+            assertTrue(java.nio.file.Files.exists(home.resolve("ledger")), "local mode writes to the user's machine");
+        } finally {
+            if (old == null) System.clearProperty("awd.editLedger.dir"); else System.setProperty("awd.editLedger.dir", old);
+        }
+    }
+
+    @Test
+    @DisplayName("落盘目录 0700、文件 0600")
+    void filesArePrivate(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeTrue(java.nio.file.FileSystems.getDefault()
+                .supportedFileAttributeViews().contains("posix"));
+        java.nio.file.Path root = dir.resolve("edit-ledger");
+        EditLedgerFiles files = new EditLedgerFiles(root);
+        new EditStateLedger(files).recordAiLeft(U, "c", snap(42, List.of(AI), AI_REVS));
+        java.nio.file.Path file = files.fileOf(U, "c", 42L);
+        assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(
+                java.nio.file.Files.getPosixFilePermissions(file)));
+        for (java.nio.file.Path d = file.getParent(); !d.equals(dir); d = d.getParent()) {
+            assertEquals("rwx------", java.nio.file.attribute.PosixFilePermissions.toString(
+                    java.nio.file.Files.getPosixFilePermissions(d)), d.toString());
+        }
+    }
+
+    @Test
+    @DisplayName("删除对话、删除账号：盘上与内存里的记录一并删除")
+    void deletingAConversationOrAccountDeletesItsRecords(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        EditLedgerFiles files = new EditLedgerFiles(dir);
+        EditStateLedger ledger = new EditStateLedger(files);
+        ledger.recordAiLeft(U, "c", snap(42, List.of(AI), AI_REVS));
+        ledger.recordAiLeft(U, "d", snap(42, List.of(AI), AI_REVS));
+        ledger.recordAiLeft(8L, "e", snap(42, List.of(AI), AI_REVS));
+        files.deleteConversation("c");
+        assertFalse(ledger.tracks(U, "c", 42L));
+        assertFalse(java.nio.file.Files.exists(files.fileOf(U, "c", 42L)));
+        assertTrue(ledger.tracks(U, "d", 42L));
+        files.deleteUser(U);
+        assertFalse(ledger.tracks(U, "d", 42L));
+        assertFalse(java.nio.file.Files.exists(files.fileOf(U, "d", 42L)));
+        assertFalse(new EditStateLedger(new EditLedgerFiles(dir)).tracks(U, "d", 42L));
+        assertTrue(ledger.tracks(8L, "e", 42L), "another account is untouched");
+    }
+
+    @Test
+    @DisplayName("修订列表不完整（读不全）：不说接受、拒绝或待处理，只说无法确定、以当前正文为准")
+    void incompleteRevisionListMakesNoStatusClaim() {
+        EditStateLedger ledger = new EditStateLedger();
+        ledger.recordAiLeft(U, "c", snap(42, List.of("标题", AI), AI_REVS));
+        String note = ledger.reconcile(U, "c", snap(42, List.of("标题", OLD), null), false);
+        assertTrue(note.contains("无法确定你的修订现在的状态"), note);
+        assertFalse(note.contains("已不再待处理"), note);
+        assertFalse(note.contains("仍待处理"), note);
+        assertNull(AgentOrchestrator.aiRevisionsOf(cutRevisionList()), "a list of 500 may be cut: unknown");
+    }
+
+    @Test
+    @DisplayName("超过显示上限的修订：只有第 21 处被处理，也照样提醒，并说出共几处不再待处理")
+    void resolvedBeyondTheDisplayCapStillCounts() {
+        List<EditStateLedger.Revision> many = new ArrayList<>();
+        for (int i = 0; i < 21; i++) many.add(new EditStateLedger.Revision("r" + i, "Insert", "x" + i));
+        EditStateLedger ledger = new EditStateLedger();
+        ledger.recordAiLeft(U, "c", snap(42, List.of("正文"), many));
+        String note = ledger.reconcile(U, "c", snap(42, List.of("正文"), many.subList(0, 20)), false);
+        assertTrue(note != null && note.contains("其中 1 处已不再待处理"), String.valueOf(note));
+    }
+
+    private static String cutRevisionList() {
+        StringBuilder sb = new StringBuilder("{\"success\":true,\"revisions\":[");
+        for (int i = 0; i < 500; i++) {
+            if (i > 0) sb.append(',');
+            sb.append("{\"identifier\":\"").append(i).append("\",\"type\":\"Insert\",\"author\":\"张律师\",\"text\":\"x\"}");
+        }
+        return sb.append("]}").toString();
     }
 }

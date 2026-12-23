@@ -2376,15 +2376,21 @@ public class AgentOrchestrator {
     }
 
     /** dev-board#2604: what became of the AI's edits after its turn (accept / reject / undo / manual edit). */
-    private final EditStateLedger editLedger = new EditStateLedger(EditStateLedger.defaultDir());
+    private final EditStateLedger editLedger = new EditStateLedger();
+
+    /** Disk copies of the ledger: only in desktop local mode (EditLedgerFiles decides); absent = memory only. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEditLedgerFiles(EditLedgerFiles files) {
+        editLedger.useFiles(files);
+    }
     /** Total time for the turn-start read (it runs before the first token). */
     static final long EDIT_LEDGER_START_READ_MS = 8_000;
     /** Total time for the end-of-turn read. */
     static final long EDIT_LEDGER_END_READ_MS = 15_000;
 
     /** "Undo this AI edit" restored these files (dev-board#2604): the next turn is told, for these files only. */
-    public void noteUserUndo(String conversationId, List<Long> restoredFileIds) {
-        editLedger.noteUndo(conversationId, restoredFileIds);
+    public void noteUserUndo(Long userId, String conversationId, List<Long> restoredFileIds) {
+        editLedger.noteUndo(userId, conversationId, restoredFileIds);
     }
 
     /** Thrown inside a ledger read once its total time is spent or the run was stopped. */
@@ -2398,8 +2404,7 @@ public class AgentOrchestrator {
      * The document as the editor shows it now, read within {@code budgetMs} in total, aimed at {@code fileId}
      * (the bridge sends it as targetFileId; the workbench refuses commands for another file). Null if unreadable.
      */
-    private EditStateLedger.Snapshot readEditSnapshot(RunGuard guard, Long fileId, String fileName, long budgetMs,
-                                                      List<com.checkba.service.ai.review.ContractStructureAudit.Paragraph> alreadyRead) {
+    private EditStateLedger.Snapshot readEditSnapshot(RunGuard guard, Long fileId, String fileName, long budgetMs) {
         long deadline = System.currentTimeMillis() + budgetMs;
         java.util.function.BiFunction<String, Map<String, Object>, String> bridge = (action, params) -> {
             if (guard.isCancelled()) throw new LedgerReadAborted("stopped");
@@ -2420,20 +2425,16 @@ public class AgentOrchestrator {
                 if (lines == null) log.info("[EditLedger] {} unreadable for fileId={}", kind, fileId);
                 return lines;
             }
-            List<com.checkba.service.ai.review.ContractStructureAudit.Paragraph> read = alreadyRead;
-            if (read == null) {
-                com.checkba.service.ai.tools.DocumentAuditTools.ParagraphRead fresh =
-                        com.checkba.service.ai.tools.DocumentAuditTools.readParagraphs(bridge, PostWriteCheck.MAX_PAGES);
-                if (fresh.error() != null || !fresh.complete()) {
-                    log.info("[EditLedger] document unreadable for fileId={}: {}", fileId,
-                            fresh.error() == null ? "too long" : fresh.error());
-                    return null;
-                }
-                read = fresh.paragraphs();
+            com.checkba.service.ai.tools.DocumentAuditTools.ParagraphRead read =
+                    com.checkba.service.ai.tools.DocumentAuditTools.readParagraphs(bridge, PostWriteCheck.MAX_PAGES);
+            if (read.error() != null || !read.complete()) {
+                log.info("[EditLedger] document unreadable for fileId={}: {}", fileId,
+                        read.error() == null ? "too long" : read.error());
+                return null;
             }
-            List<String> paragraphs = read.stream().map(p -> p.text() == null ? "" : p.text()).toList();
+            List<String> paragraphs = read.paragraphs().stream().map(p -> p.text() == null ? "" : p.text()).toList();
             return new EditStateLedger.Snapshot(fileId, fileName, paragraphs, aiRevisionsOf(
-                    bridge.apply("list_revisions", Map.of("limit", 500, "locate", false))),
+                    bridge.apply("list_revisions", Map.of("limit", EDIT_LEDGER_REVISION_LIMIT, "locate", false))),
                     LangText.of("正文段落（表格、页眉页脚、脚注里的文字没有比较）",
                             "body paragraphs (text in tables, headers, footers and notes was not compared)"), false);
         } catch (LedgerReadAborted e) {
@@ -2446,6 +2447,8 @@ public class AgentOrchestrator {
     }
 
     static final int EDIT_LEDGER_MAX_SHEETS = 20;
+    /** list_revisions returns at most this many; a list this long is treated as cut, so revision status is unknown. */
+    static final int EDIT_LEDGER_REVISION_LIMIT = 500;
     static final int EDIT_LEDGER_MAX_SLIDES = 80;
 
     /** Every non-empty cell of every sheet as "Sheet!B3: value"; null if the workbook could not be read. */
@@ -2483,7 +2486,7 @@ public class AgentOrchestrator {
                     }
                 }
             }
-            return new EditStateLedger.Snapshot(fileId, fileName, lines, null,
+            return new EditStateLedger.Snapshot(fileId, fileName, lines, List.of(),
                     LangText.of("单元格的值（公式按算出的值比较）", "cell values (formulas compared by their results)"), partial);
         } catch (Exception e) {
             return null;
@@ -2511,7 +2514,7 @@ public class AgentOrchestrator {
                             + shape.path("name").asText("") + ": " + text);
                 }
             }
-            return new EditStateLedger.Snapshot(fileId, fileName, lines, null,
+            return new EditStateLedger.Snapshot(fileId, fileName, lines, List.of(),
                     LangText.of("每页形状里的文字（表格单元格、备注没有比较）",
                             "the text of each slide's shapes (table cells and notes were not compared)"),
                     total > count);
@@ -2538,6 +2541,8 @@ public class AgentOrchestrator {
             com.fasterxml.jackson.databind.JsonNode node = BATCH_KEY_MAPPER.readTree(raw == null ? "" : raw);
             com.fasterxml.jackson.databind.JsonNode list = node == null ? null : node.get("revisions");
             if (list == null || !list.isArray() || node.hasNonNull("error")) return null;
+            // the editor returns at most the first 500 revisions of any author: a full list may hide AI revisions
+            if (list.size() >= EDIT_LEDGER_REVISION_LIMIT) return null;
             List<EditStateLedger.Revision> out = new java.util.ArrayList<>();
             for (com.fasterxml.jackson.databind.JsonNode r : list) {
                 if (!EditStateLedger.AI_AUTHOR.equals(r.path("author").asText(""))) continue;
@@ -2560,8 +2565,9 @@ public class AgentOrchestrator {
         try {
             // the post-write check may already have read the document after the last write: reuse that read
             Long fileId = guard.activeFileId;
+            // always a fresh, targeted read: the post-write check's own read carries no file identity
             EditStateLedger.Snapshot snapshot = readEditSnapshot(guard, fileId, guard.activeFileName,
-                    EDIT_LEDGER_END_READ_MS, guard.writeCheck.currentRead());
+                    EDIT_LEDGER_END_READ_MS);
             // a run replaced while it was reading must not overwrite the newer run's record
             if (snapshot != null && isCurrentRun(guard) && java.util.Objects.equals(fileId, guard.activeFileId)) {
                 editLedger.recordAiLeft(guard.userId, conversationId, snapshot);
@@ -2604,7 +2610,7 @@ public class AgentOrchestrator {
         try {
             editorBridgeService.setCurrentConversationId(conversationId);
             EditStateLedger.Snapshot now = readEditSnapshot(guard, guard.activeFileId, guard.activeFileName,
-                    EDIT_LEDGER_START_READ_MS, null);
+                    EDIT_LEDGER_START_READ_MS);
             if (now == null) {
                 // could not read it in time: say the document may have changed rather than nothing
                 log.info("[EditLedger] conv={} fileId={} startRead=unavailable", conversationId, guard.activeFileId);
@@ -2635,7 +2641,7 @@ public class AgentOrchestrator {
             editorBridgeService.setCurrentConversationId(conversationId);
             int seconds = (int) Math.max(1, (deadline - System.currentTimeMillis()) / 1000);
             return aiRevisionsOf(editorBridgeService.executeEditorCommand("list_revisions",
-                    Map.of("limit", 500, "locate", false), seconds));
+                    Map.of("limit", EDIT_LEDGER_REVISION_LIMIT, "locate", false), seconds));
         } catch (Exception e) {
             return null;
         } finally {
@@ -2909,7 +2915,9 @@ public class AgentOrchestrator {
             guard.noteToolResult(toolName, result.success());
             // dev-board#2604: a turn that wrote to the document has no "as the AI left it" record until it ends
             // normally; Stop / error / restart in between must not compare against the record of an earlier turn
-            if (result.success() && ClientCapabilityService.isDocumentWritingTool(toolName)) {
+            // a write stopped or timed out mid-way may have been applied ("outcomeUnknown"): drop the record too
+            if (ClientCapabilityService.isDocumentWritingTool(toolName) && (result.success()
+                    || (result.output() != null && result.output().contains("outcomeUnknown")))) {
                 editLedger.forgetBaseline(guard.userId, conversationId, guard.activeFileId);
             }
             guard.coverage.noteToolResult(toolName, result.success(), result.output());

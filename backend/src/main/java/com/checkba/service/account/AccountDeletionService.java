@@ -90,6 +90,9 @@ public class AccountDeletionService {
     private com.checkba.service.mobile.MobileVersionObjectService versionObjects;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ChatSuggestionRepository chatSuggestions;
+    /** dev-board#2604: the AI-edit ledger's records of this account. */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileAssistantConsentRepository assistantConsents;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -168,6 +171,7 @@ public class AccountDeletionService {
         if (versionObjects != null) versionObjects.revoke(userId);
         if (chatSuggestions != null) chatSuggestions.deleteByUserId(userId);
         if (assistantTurns != null) assistantTurns.deleteByUserId(userId);
+        if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
         if (calendarDeliveries != null) calendarDeliveries.deleteByUserId(userId);

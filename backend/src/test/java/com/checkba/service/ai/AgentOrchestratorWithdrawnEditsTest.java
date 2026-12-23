@@ -103,15 +103,8 @@ class AgentOrchestratorWithdrawnEditsTest {
     @org.junit.jupiter.api.io.TempDir
     java.nio.file.Path ledgerDir;
 
-    @org.junit.jupiter.api.AfterEach
-    void tearDown() {
-        System.clearProperty("awd.editLedger.dir");
-    }
-
     @BeforeEach
     void setUp() {
-        // each test gets its own on-disk ledger (records survive restarts in production)
-        System.setProperty("awd.editLedger.dir", ledgerDir.toString());
         chatModelFactory = mock(ChatModelFactory.class);
         SseEmitterService sse = mock(SseEmitterService.class);
 
@@ -132,6 +125,11 @@ class AgentOrchestratorWithdrawnEditsTest {
         when(toolRegistry.resolve(anyString())).thenReturn(java.util.Optional.empty());
         when(toolRegistry.execute(any(), any(), any())).thenAnswer(inv -> {
             // the AI's own edit: 0.05% → 0.1% as a tracked change, applied by the editor
+            if ("doc_find_replace".equals(inv.getArgument(0)) && stopWriteUnknown) {
+                aiEdit();   // it may have landed; the backend no longer knows
+                return new ToolRegistry.ToolResult("{\"error\": \"用户已停止本轮生成\", \"code\": \"EDITOR_RESULT_CANCELLED\", "
+                        + "\"outcomeUnknown\": true, \"retryable\": false}", null, false);
+            }
             if ("doc_find_replace".equals(inv.getArgument(0))) {
                 aiEdit();
                 if (stopAfterEdit != null) orchestrator.setCancelled(stopAfterEdit);
@@ -168,6 +166,8 @@ class AgentOrchestratorWithdrawnEditsTest {
                 mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
 
+        // desktop local mode: each test gets its own on-disk ledger (records survive restarts there)
+        orchestrator.setEditLedgerFiles(new EditLedgerFiles(ledgerDir));
         paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
         revisions = List.of();
         rateCell = "0.05%";
@@ -191,7 +191,16 @@ class AgentOrchestratorWithdrawnEditsTest {
     /** The editor cannot be read (another file in front, editor gone). */
     private volatile boolean editorUnreadable;
 
+    /** The file each editor read was aimed at (the bridge sends ToolContext.activeFileId as targetFileId). */
+    private final List<Long> readTargets = new CopyOnWriteArrayList<>();
+    /** A write the user stopped: the bridge answers with an unknown outcome. */
+    private volatile boolean stopWriteUnknown;
+
     private String editor(String action) throws Exception {
+        if ("get_document_text".equals(action) || "list_revisions".equals(action)) {
+            var ctx = com.checkba.service.ai.tools.ToolContextHolder.get();
+            readTargets.add(ctx == null ? null : ctx.activeFileId());
+        }
         if (editorUnreadable && ("get_document_text".equals(action) || "list_revisions".equals(action))) {
             return "{\"error\":\"editor is showing another file\"}";
         }
@@ -427,13 +436,13 @@ class AgentOrchestratorWithdrawnEditsTest {
         aiChangesThePenaltyRate("conv-undo-ok");
         paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
         revisions = List.of();
-        orchestrator.noteUserUndo("conv-undo-ok", List.of(42L));
+        orchestrator.noteUserUndo(7L, "conv-undo-ok", List.of(42L));
         assertTrue(askPenalty("conv-undo-ok").contains("这份文件已恢复到你上一轮修改之前"));
 
         aiChangesThePenaltyRate("conv-undo-other");
         paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
         revisions = List.of();
-        orchestrator.noteUserUndo("conv-undo-other", List.of(99L));
+        orchestrator.noteUserUndo(7L, "conv-undo-other", List.of(99L));
         String prompt = askPenalty("conv-undo-other");
         assertFalse(prompt.contains("撤销本次 AI 修改"), prompt);
         assertTrue(prompt.contains("已不再待处理"), prompt);
@@ -471,5 +480,37 @@ class AgentOrchestratorWithdrawnEditsTest {
         assertTrue(prompt.contains("原：「" + PENALTY_AI + "」"), prompt);
         assertTrue(prompt.contains("现：「" + PENALTY_OLD + "」"), prompt);
         assertFalse(prompt.contains("没有那之后的文档状态记录"), prompt);
+    }
+
+    @Test
+    @DisplayName("收尾与开头的读取都指向这份文件（targetFileId），不复用不知道读的是哪份文件的写后核对结果")
+    void everyLedgerReadIsAimedAtTheRecordedFile() {
+        readTargets.clear();
+        aiChangesThePenaltyRate("conv-target");
+        readTargets.remove(0);   // the post-write check's own baseline read before the write (not a ledger read)
+        paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
+        revisions = List.of();
+        askPenalty("conv-target");
+        assertFalse(readTargets.isEmpty());
+        assertTrue(readTargets.stream().allMatch(id -> Long.valueOf(42L).equals(id)), readTargets.toString());
+    }
+
+    @Test
+    @DisplayName("写到一半被停止、结果未知：不再拿更早一轮的记录比较，改为提醒先读当前正文")
+    void stoppedWriteWithUnknownOutcomeDropsTheRecord() {
+        aiChangesThePenaltyRate("conv-unknown");
+        stopWriteUnknown = true;
+        turn("conv-unknown", "再改一次成0.1%",
+                AiMessage.from(List.of(ToolExecutionRequest.builder().id("3").name("doc_find_replace")
+                        .arguments("{\"findText\":\"0.05%\",\"replaceText\":\"0.1%\"}").build())),
+                AiMessage.from("<final>已停止。</final>"));
+        stopWriteUnknown = false;
+        history = List.of(UserMessage.from("再改一次成0.1%"),
+                earlierReply("[已中断]", "doc_find_replace (FAILURE)"));
+
+        String prompt = askPenalty("conv-unknown");
+
+        assertTrue(prompt.contains("没有那之后的文档状态记录"), prompt);
+        assertFalse(prompt.contains("有变化的内容"), prompt);
     }
 }

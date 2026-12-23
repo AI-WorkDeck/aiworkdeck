@@ -518,7 +518,8 @@ class AiAgentControllerTest {
             assertTrue(String.valueOf(body.get("failures")).contains("B.docx"), "失败的文件要点名：" + body);
             // dev-board#2604: the next turn is told its edits were undone
             // the partial restore restored A.docx only: the next turn hears about that file only
-            verify(agentOrchestrator).noteUserUndo("conv-1", java.util.List.of(1L));
+            verify(agentOrchestrator).noteUserUndo(org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.eq("conv-1"), org.mockito.ArgumentMatchers.eq(java.util.List.of(1L)));
 
             when(checkpoints.describeCheckpoint("conv-1")).thenReturn(java.util.List.of());
             assertEquals(Boolean.FALSE, ((java.util.Map<?, ?>) controller.undoStatus("conv-1", "s").getBody()).get("available"));

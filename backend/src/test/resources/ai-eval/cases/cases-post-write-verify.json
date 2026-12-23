@@ -63,7 +63,7 @@
       "promptNotContains": [
         "[系统提醒] 系统在你最后一次修改后回读了改动处"
       ],
-      "editorReadCount": 2,
+      "editorReadCount": 3,
       "bubbleEndStatus": "finished"
     }
   },
@@ -151,7 +151,7 @@
         "[系统提醒] 系统在你最后一次修改后回读了改动处",
         "编号断裂"
       ],
-      "editorReadCount": 3,
+      "editorReadCount": 4,
       "structureContains": [
         "已完成两处修改",
         "顺延为第八条至第十条"
@@ -213,7 +213,7 @@
         "[系统提醒] 系统在你最后一次修改后回读了改动处",
         "编号断裂"
       ],
-      "editorReadCount": 3,
+      "editorReadCount": 4,
       "structureContains": [
         "条款编号需要核对",
         "第7条重复出现"
@@ -348,7 +348,7 @@
           }
         }
       ],
-      "editorReadCount": 3,
+      "editorReadCount": 4,
       "bubbleEndStatus": "finished",
       "promptContains": [
         "[系统提醒] 系统在你最后一次修改后回读了改动处",
