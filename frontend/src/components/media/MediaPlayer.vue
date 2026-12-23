@@ -193,6 +193,7 @@ import { parseSegments, buildSpeakerLabels, buildCues, cueIndexAt } from '@/util
 import { captionStateFrom, CAPTIONS_OFF_KEY } from '@/utils/media/captionState.js'
 import { resolveShortcut, nextRate, isEditableTarget } from '@/utils/media/mediaShortcuts.js'
 import { confirmPaidTranscription } from '@/utils/paidTranscribeGate.js'
+import { ensureAsrNotice } from '@/utils/asrNoticeGate.js'
 
 const POLL_MS = 4000
 const IDLE_MS = 2500
@@ -931,6 +932,10 @@ export default {
         if (this.fullscreen) {
           try { await document.exitFullscreen() } catch (e) { /* 已不在全屏 */ }
         }
+        // 平台档还欠录音转写告知时，就地拉起宿主告知框（dev-board#2609），确认后接着提交；
+        // 不再让用户去「语音 > 会议录音」面板里先确认。取消告知则不提交，也不绕过。
+        if (!(await ensureAsrNotice({ projectId: this.effectiveProjectId, isCurrent: () => !this._destroyed }))) return
+        if (this._destroyed) return
         const ok = await confirmPaidTranscription({
           projectId: this.effectiveProjectId,
           audioFileId: this.fileId,

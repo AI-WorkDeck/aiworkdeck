@@ -515,6 +515,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
   快捷键与滑轨拖拽都要真事件。取源走直链 `?token=`（后端 Range，流式），`error` code 2/4
   回退一次 XHR blob（`_mediaReqId` 竞态防护随之搬来），日志里的 URL 一律 `redactToken`。
   CC「生成字幕」与右键转写同走 `confirmPaidTranscription`（dev-board#968，会扣 Credits）。
+  平台档欠录音转写告知时，「生成字幕」先过 `utils/asrNoticeGate.ensureAsrNotice`（dev-board#2609）：就地拉起会议录音面板同一个宿主告知框（`confirmAsrNotice`），确认后接着付费确认与提交，取消则不提交；本机/byok 档不涉及告知，读不到档位时放行、由后端拦。回归 `tests/meeting-recorder/caption-notice.test.mjs`。
 
 测试：`frontend/tests/evidence/locatorGeometry.test.mjs`（坐标换算，含四个旋转角与 CSS
 transform 的自洽互校）、`previewLocate.test.mjs`（pdf 与图片定位各一个可复现实例，抠组件方法体真跑）、
