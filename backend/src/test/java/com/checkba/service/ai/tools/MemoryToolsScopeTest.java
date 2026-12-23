@@ -47,7 +47,7 @@ class MemoryToolsScopeTest {
         memoryManager = mock(MemoryManager.class);
         ProjectMemoryExtractor projectMemoryExtractor = mock(ProjectMemoryExtractor.class);
         agenticRetriever = mock(AgenticRetriever.class);
-        when(agenticRetriever.agenticRetrieve(anyLong(), any(), anyInt())).thenReturn(List.of());
+        when(agenticRetriever.agenticRetrieve(anyLong(), any(), anyInt(), any())).thenReturn(List.of());
         tools = new MemoryTools(memoryManager, projectMemoryExtractor, agenticRetriever);
 
         ProjectContextHolder.setProjectId("1");
@@ -75,7 +75,7 @@ class MemoryToolsScopeTest {
     @Test
     @DisplayName("修复：query_memory 传 scope=file 时，即便关键词检索为空也要能找到绑定该文件的记忆")
     void queryMemoryFindsFileScopedEntryEvenWhenKeywordSearchIsEmpty() {
-        when(memoryManager.retrieveMemories(eq(1L), any(), any(), anyInt())).thenReturn(List.of());
+        when(memoryManager.retrieveMemories(eq(1L), any(), any(), anyInt(), any())).thenReturn(List.of());
         when(memoryManager.retrieveFileMemories(1L, 42L)).thenReturn(List.of(fileScopedEntry()));
         when(memoryManager.formatAsEvidenceLedger(any())).thenReturn("[EVIDENCE:99]");
 
@@ -89,7 +89,7 @@ class MemoryToolsScopeTest {
     @Test
     @DisplayName("对照：不传 scope 时行为不变——关键词检索为空就是没找到")
     void queryMemoryWithoutScopeIsUnaffected() {
-        when(memoryManager.retrieveMemories(eq(1L), any(), any(), anyInt())).thenReturn(List.of());
+        when(memoryManager.retrieveMemories(eq(1L), any(), any(), anyInt(), any())).thenReturn(List.of());
 
         String result = tools.query_memory("随便什么不相关的词", null, null, null, null, null);
 
@@ -103,7 +103,7 @@ class MemoryToolsScopeTest {
                 .id(77L).projectId(1L).memoryType("fact")
                 .memoryValue("本次对话讨论的要点").scope(MemoryEntry.MemoryScope.CONVERSATION)
                 .conversationId("conv-1").importanceScore(0.7).build();
-        when(memoryManager.hybridSearch(eq(1L), any(), anyInt())).thenReturn(List.of());
+        when(memoryManager.hybridSearch(eq(1L), any(), anyInt(), any())).thenReturn(List.of());
         when(memoryManager.retrieveConversationMemories(1L, "conv-1")).thenReturn(List.of(convEntry));
 
         String result = tools.query_memory("不相关的词", null, "conversation", null, "hybrid", 5);
@@ -129,40 +129,40 @@ class MemoryToolsScopeTest {
     @Test
     @DisplayName("depth=hybrid 走 RRF 融合，与旧 search_knowledge_base 同一条算法")
     void hybridDepthRunsTheRrfSearch() {
-        when(memoryManager.hybridSearch(eq(1L), any(), anyInt())).thenReturn(List.of(fileScopedEntry()));
+        when(memoryManager.hybridSearch(eq(1L), any(), anyInt(), any())).thenReturn(List.of(fileScopedEntry()));
 
         String result = tools.query_memory("争议", null, null, null, "hybrid", 5);
 
         assertTrue(result.contains("RRF 融合"), result);
         assertTrue(result.contains("该合同第 5 条存在争议"), result);
-        verify(memoryManager).hybridSearch(eq(1L), any(), anyInt());
-        verify(memoryManager, never()).retrieveMemories(anyLong(), any(), any(), anyInt());
+        verify(memoryManager).hybridSearch(eq(1L), any(), anyInt(), any());
+        verify(memoryManager, never()).retrieveMemories(anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
     @DisplayName("depth=deep 才起 Agentic 多轮召回——这一档要额外花一次辅助模型调用，不该被误触发")
     void deepDepthIsTheOnlyOneThatSpendsAnExtraModelCall() {
-        when(agenticRetriever.agenticRetrieve(eq(1L), any(), anyInt())).thenReturn(List.of(fileScopedEntry()));
+        when(agenticRetriever.agenticRetrieve(eq(1L), any(), anyInt(), any())).thenReturn(List.of(fileScopedEntry()));
 
         String result = tools.query_memory("争议", null, null, null, "deep", null);
 
         assertTrue(result.contains("Agentic 多轮召回"), result);
-        verify(agenticRetriever).agenticRetrieve(eq(1L), any(), anyInt());
+        verify(agenticRetriever).agenticRetrieve(eq(1L), any(), anyInt(), any());
 
         // 另外两档一次都不许碰它
         tools.query_memory("争议", null, null, null, null, null);
         tools.query_memory("争议", null, null, null, "hybrid", null);
-        verify(agenticRetriever, times(1)).agenticRetrieve(anyLong(), any(), anyInt());
+        verify(agenticRetriever, times(1)).agenticRetrieve(anyLong(), any(), anyInt(), any());
     }
 
     @Test
     @DisplayName("depth 填错不报错，回落 quick——检索档位写错绝不该让整次调用失败")
     void unknownDepthFallsBackToQuick() {
-        when(memoryManager.retrieveMemories(eq(1L), any(), any(), anyInt())).thenReturn(List.of());
+        when(memoryManager.retrieveMemories(eq(1L), any(), any(), anyInt(), any())).thenReturn(List.of());
 
         String result = tools.query_memory("随便什么不相关的词", null, null, null, "超级深度", null);
 
         assertTrue(result.contains("未找到相关记忆"), result);
-        verify(memoryManager).retrieveMemories(eq(1L), any(), any(), anyInt());
+        verify(memoryManager).retrieveMemories(eq(1L), any(), any(), anyInt(), any());
     }
 }

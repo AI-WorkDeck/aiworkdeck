@@ -92,14 +92,15 @@ public class AgenticRetriever {
      * @param projectId 项目ID
      * @param query 原始查询
      * @param limit 期望的结果数量
+     * @param conversationId 正在进行的对话，它自己的记忆一起参与；null 表示只找项目共用的
      * @return 融合后的检索结果
      */
-    public List<MemoryEntry> agenticRetrieve(Long projectId, String query, int limit) {
+    public List<MemoryEntry> agenticRetrieve(Long projectId, String query, int limit, String conversationId) {
         log.info("Agentic retrieval started: projectId={}, query={}, limit={}", 
                 projectId, query, limit);
         
         // 1. 首次混合检索
-        List<MemoryEntry> initialResults = memoryManager.hybridSearch(projectId, query, limit);
+        List<MemoryEntry> initialResults = memoryManager.hybridSearch(projectId, query, limit, conversationId);
         
         // 2. 评估结果充分性
         RetrievalAssessment assessment = assessResults(initialResults, query, limit);
@@ -134,7 +135,8 @@ public class AgenticRetriever {
         List<List<MemoryEntry>> supplementaryResults = executeParallelRetrieval(
                 projectId, 
                 supplementaryQueries, 
-                limit
+                limit,
+                conversationId
         );
         allResults.addAll(supplementaryResults);
         
@@ -306,7 +308,7 @@ public class AgenticRetriever {
      */
     private List<List<MemoryEntry>> executeParallelRetrieval(Long projectId, 
                                                                List<String> queries, 
-                                                               int limit) {
+                                                               int limit, String conversationId) {
         List<List<MemoryEntry>> results = new ArrayList<>();
 
         try {
@@ -315,7 +317,7 @@ public class AgenticRetriever {
             for (String query : queries) {
                 CompletableFuture<List<MemoryEntry>> future = CompletableFuture.supplyAsync(() -> {
                     try {
-                        return memoryManager.hybridSearch(projectId, query, limit);
+                        return memoryManager.hybridSearch(projectId, query, limit, conversationId);
                     } catch (Exception e) {
                         log.error("Supplementary retrieval failed for query '{}': {}",
                                 query, e.getMessage());

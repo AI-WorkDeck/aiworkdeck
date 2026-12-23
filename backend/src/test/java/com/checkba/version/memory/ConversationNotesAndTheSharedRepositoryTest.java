@@ -1,0 +1,213 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.version.memory;
+
+import com.checkba.model.entity.MemoryEntry;
+import com.checkba.version.BareHub;
+import com.checkba.version.memory.MemoryFileCodec.MemoryFileData;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Earlier versions put notes of one conversation, and their lines in the project index, into the shared repository of project
+ * memory. A new version neither writes nor imports them. What is already there stays, and text and times of what people wrote
+ * are treated as before (dev-board#2668).
+ */
+class ConversationNotesAndTheSharedRepositoryTest {
+
+    private static final String SECRET = "客户的底价是八千万";
+
+    @TempDir
+    Path tmp;
+
+    private String hubUrl;
+    private OldVersion old;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        hubUrl = BareHub.init(tmp.resolve("hub.git"));
+        old = new OldVersion();
+    }
+
+    private MemorySyncTestMachine machine(String name, long project) {
+        return new MemorySyncTestMachine(tmp.resolve(name), hubUrl, MemoryRealm.project(project));
+    }
+
+    private static String index(String... lines) {
+        return "# 项目\n\n手写的说明\n\n<!-- memory-topics:start -->\n" + String.join("", lines) + "<!-- memory-topics:end -->\n";
+    }
+
+    private static String line(String title, String uid, String hook) {
+        return "- [" + title + "](legacy/" + uid + ".md) — " + hook + "\n";
+    }
+
+    /** What the version before this change does in one sync: the same steps on the same repository service. */
+    private class OldVersion {
+        final MemorySyncTestMachine m = machine("old", 1);
+        final String key = m.realm.repoKey();
+        final String shared = UUID.randomUUID().toString(), secret = UUID.randomUUID().toString(), indexUid = UUID.randomUUID().toString();
+        String indexText = index(line("底价", secret, SECRET), line("合同", shared, "普通的一条"));
+        long indexTime = 1_000_000L;
+
+        byte[] file(String uid, String scope, String title, String text, long time) {
+            return MemoryFileCodec.encode(new MemoryFileData(uid, scope, "fact", title, text, 0.5, false,
+                    "conversation".equals(scope) ? "alice-1" : null, null, null,
+                    uid.equals(indexUid) ? Map.of("documentPath", "remember.md") : null, 1000L, time, false));
+        }
+
+        void sync() throws Exception {
+            m.repo.init(key);
+            String remote = m.repo.fetchFromRemote(key, hubUrl, null, null);
+            if (remote != null) m.repo.hardResetTo(key, remote);
+            Path work = m.repo.workTree(key);
+            // import: last write wins, an equal time takes the file
+            Path indexFile = work.resolve("project/" + indexUid + ".md");
+            if (Files.exists(indexFile)) {
+                MemoryFileData data = MemoryFileCodec.decode(indexUid, Files.readAllBytes(indexFile));
+                if (!data.memoryValue().equals(indexText) && data.updatedAtMs() >= indexTime) {
+                    indexText = data.memoryValue();
+                    indexTime = data.updatedAtMs();
+                }
+            }
+            // export: every row, and a file that is missing is written again
+            write(work, "project/" + shared + ".md", file(shared, "project", "合同", "普通的一条", 2000L));
+            write(work, "conversation/" + secret + ".md", file(secret, "conversation", "底价", SECRET, 2000L));
+            write(work, "project/" + indexUid + ".md", file(indexUid, "project", "项目", indexText, indexTime));
+            m.repo.commitAll(key, "old", "old", "old@test");
+            assertTrue(m.repo.pushToRemote(key, hubUrl, null, null).pushed());
+        }
+
+        private void write(Path work, String path, byte[] bytes) throws Exception {
+            Path target = work.resolve(path);
+            String uid = target.getFileName().toString().replace(".md", "");
+            if (Files.exists(target) && MemoryFileCodec.decode(uid, Files.readAllBytes(target)).semanticallyEquals(MemoryFileCodec.decode(uid, bytes))) return;
+            Files.createDirectories(target.getParent());
+            Files.write(target, bytes);
+        }
+    }
+
+    private String hubHead(MemorySyncTestMachine m) {
+        return m.repo.fetchFromRemote(m.realm.repoKey(), hubUrl, null, null);
+    }
+
+    /** The current tree of the shared repository, all files as one text. */
+    private String hubTree(MemorySyncTestMachine m) {
+        String head = hubHead(m);
+        StringBuilder all = new StringBuilder();
+        for (String path : m.repo.listPaths(m.realm.repoKey(), head)) {
+            all.append(path).append('\n').append(new String(m.repo.readBlobAtCommit(m.realm.repoKey(), head, path), StandardCharsets.UTF_8)).append('\n');
+        }
+        return all.toString();
+    }
+
+    private static String database(MemorySyncTestMachine m) {
+        StringBuilder all = new StringBuilder();
+        m.db.values().forEach(e -> all.append(e.getMemoryKey()).append(' ').append(e.getMemoryValue()).append('\n'));
+        return all.toString();
+    }
+
+    private static void nothingPrivate(MemorySyncTestMachine m) {
+        assertFalse(database(m).contains("底价"), database(m));
+    }
+
+    @Test
+    void aNewMemberOfAnOldRepositoryGetsNothingPrivate() throws Exception {
+        old.sync();
+        String before = hubHead(old.m);
+        assertTrue(hubTree(old.m).contains(SECRET), "the old state is set up");
+        MemorySyncTestMachine bob = machine("bob", 2);
+        bob.syncNow();
+        nothingPrivate(bob);
+        assertTrue(database(bob).contains("普通的一条"));
+        assertTrue(bob.byUid(old.indexUid).getMemoryValue().contains("手写的说明"), "text of a person stays");
+        assertEquals(before, hubHead(bob), "files of an earlier version stay as they are");
+    }
+
+    @Test
+    void anOldVersionAndANewOneDoNotAnswerEachOther() throws Exception {
+        old.sync();
+        MemorySyncTestMachine bob = machine("bob", 2);
+        bob.syncNow();
+        String quiet = hubHead(bob);
+        for (int i = 0; i < 4; i++) {
+            old.sync();
+            bob.syncNow();
+            assertEquals(quiet, hubHead(bob), "round " + i);
+        }
+    }
+
+    @Test
+    void anUpgradedDatabaseSendsNothingPrivateToANewRepository() {
+        MemorySyncTestMachine alice = machine("alice", 4);
+        MemoryEntry shared = alice.addEntry("project", "合同", "普通的一条"), note = alice.addEntry("conversation", "底价", SECRET);
+        shared.setUid(UUID.randomUUID().toString());
+        note.setUid(UUID.randomUUID().toString());
+        MemoryEntry index = alice.addEntry("project", "项目", index(line("底价", note.getUid(), SECRET), line("合同", shared.getUid(), "普通的一条")));
+        index.setUid(UUID.randomUUID().toString());
+        LocalDateTime time = index.getUpdatedAt();
+        alice.syncNow();
+        String tree = hubTree(alice), quiet = hubHead(alice);
+        assertFalse(tree.contains(SECRET) || tree.contains(note.getUid()), tree);
+        assertTrue(tree.contains("[合同]") && tree.contains("手写的说明"), tree);
+        assertEquals(SECRET, alice.byKey("底价").getMemoryValue(), "her note stays");
+        MemorySyncTestMachine bob = machine("bob", 2);
+        bob.syncNow();
+        nothingPrivate(bob);
+        alice.syncNow();
+        assertEquals(quiet, hubHead(alice), "nothing left to do");
+        assertEquals(time, index.getUpdatedAt(), "old text gets no new time");
+    }
+
+    /** Alice still has the line of an earlier version in her row; a colleague has written into the index since. */
+    @Test
+    void theNewestTextOfAPersonWins() {
+        MemorySyncTestMachine alice = machine("alice", 4), bob = machine("bob", 2);
+        MemoryEntry shared = alice.addEntry("project", "合同", "普通的一条"), note = alice.addEntry("conversation", "底价", SECRET);
+        shared.setUid(UUID.randomUUID().toString());
+        note.setUid(UUID.randomUUID().toString());
+        MemoryEntry index = alice.addEntry("project", "项目", index(line("底价", note.getUid(), SECRET), line("合同", shared.getUid(), "普通的一条")));
+        index.setUid(UUID.randomUUID().toString());
+        LocalDateTime start = LocalDateTime.now().minusHours(3);
+        index.setUpdatedAt(start);
+        alice.syncNow();
+        bob.syncNow();
+        assertEquals(start.withNano(0), bob.byUid(index.getUid()).getUpdatedAt().withNano(0));
+
+        write(bob, index.getUid(), "手写的说明", "Bob 的新说明", start.plusHours(1));
+        bob.syncNow();
+        alice.syncNow();
+        assertTrue(index.getMemoryValue().contains("Bob 的新说明"), index.getMemoryValue());
+        assertFalse(index.getMemoryValue().contains(SECRET), "the row of the newer text is clean");
+        assertTrue(hubTree(alice).contains("Bob 的新说明"));
+
+        // both wrote while the other was away: the later one wins, whoever syncs first
+        write(alice, index.getUid(), "Bob 的新说明", "Alice 更早写的", start.plusHours(2));
+        write(bob, index.getUid(), "Bob 的新说明", "Bob 更晚写的", start.plusHours(2).plusMinutes(10));
+        bob.syncNow();
+        alice.syncNow();
+        bob.syncNow();
+        for (MemorySyncTestMachine m : List.of(alice, bob)) {
+            assertTrue(m.byUid(index.getUid()).getMemoryValue().contains("Bob 更晚写的"), m.byUid(index.getUid()).getMemoryValue());
+        }
+        assertFalse(hubTree(alice).contains("Alice 更早写的"));
+    }
+
+    private static void write(MemorySyncTestMachine m, String uid, String from, String to, LocalDateTime time) {
+        MemoryEntry row = m.byUid(uid);
+        assertTrue(row.getMemoryValue().contains(from), row.getMemoryValue());
+        row.setMemoryValue(row.getMemoryValue().replace(from, to));
+        row.setUpdatedAt(time);
+    }
+}

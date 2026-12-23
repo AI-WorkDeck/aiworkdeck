@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.memory;
+
+import com.checkba.model.entity.MemoryDocument;
+import com.checkba.model.entity.MemoryEntry;
+import com.checkba.model.entity.Project;
+import com.checkba.repository.ConversationSummaryRepository;
+import com.checkba.repository.MemoryDocumentRepository;
+import com.checkba.repository.MemoryEntryRepository;
+import com.checkba.repository.ProjectMemoryRepository;
+import com.checkba.repository.ProjectRepository;
+import com.checkba.repository.UserMemoryRepository;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.ai.memory.document.MemoryDocumentService;
+import com.checkba.service.ai.memory.document.MemoryFileView;
+import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
+import com.checkba.service.ai.memory.document.MemorySpaceView;
+import com.checkba.service.ai.tools.MemoryTools;
+import com.checkba.service.ai.context.ProjectContextHolder;
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.model.output.Response;
+import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** Two lawyers in one project. A note saved for one conversation stays there; one saved for the project is for both. */
+@DataJpaTest(properties = "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect")
+@Import(MemoryDocumentService.class)
+class ConversationNotesStayThereTest {
+
+    private static final long ALICE = 1L, BOB = 2L;
+    private static final String WORD = "底价";
+
+    @Autowired private MemoryDocumentService documents;
+    @Autowired private MemoryDocumentRepository documentRows;
+    @Autowired private MemoryEntryRepository entries;
+    @Autowired private ProjectRepository projects;
+    @MockBean private ProjectMemberService members;
+    @MockBean private MemoryOrganizationGateway organizations;
+    @MockBean private com.checkba.service.mobile.CloudStorageQuotaService cloudQuota;
+    @MockBean private com.checkba.repository.UserRepository users;
+
+    private MemoryManager manager;
+    private MemoryTools tools;
+    private Long project;
+
+    @BeforeEach
+    void setUp() {
+        Project p = new Project();
+        p.setName("项目");
+        p.setProjectType("BLANK");
+        p.setListedCompanyName("");
+        p.setTargetCompanyName("");
+        p.setUserId(ALICE);
+        project = projects.saveAndFlush(p).getId();
+        when(members.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
+        when(members.hasWritePermission(anyLong(), anyLong())).thenReturn(true);
+        when(organizations.listSpaces(anyLong())).thenReturn(List.of());
+        EmbeddingModel model = mock(EmbeddingModel.class);
+        when(model.embed(anyString())).thenReturn(Response.from(Embedding.from(new float[]{0.1f, 0.2f, 0.3f})));
+        manager = new MemoryManager(entries, mock(ConversationSummaryRepository.class), mock(ProjectMemoryRepository.class),
+                mock(UserMemoryRepository.class), new InMemoryEmbeddingStore<TextSegment>(), model);
+        ReflectionTestUtils.setField(manager, "memoryDocumentService", documents);
+        tools = new MemoryTools(manager, mock(ProjectMemoryExtractor.class), mock(AgenticRetriever.class));
+        ReflectionTestUtils.setField(tools, "memoryDocumentService", documents);
+    }
+
+    @AfterEach
+    void clear() {
+        ProjectContextHolder.clear();
+    }
+
+    private void in(long user, String conversation) {
+        ProjectContextHolder.setProjectId(String.valueOf(project));
+        ProjectContextHolder.setUserId(user);
+        ProjectContextHolder.setConversationId(conversation);
+    }
+
+    /** Everything Bob, his AI and the memory page get to see of the project. */
+    private String seenByBob() {
+        in(BOB, "bob-1");
+        StringBuilder all = new StringBuilder();
+        for (String depth : new String[]{"quick", "hybrid"}) all.append(tools.query_memory(WORD, null, null, null, depth, null));
+        all.append(tools.query_memory(WORD, null, "conversation", null, null, null)).append(tools.memory_list("project"))
+                .append(tools.memory_search("project", WORD)).append(tools.memory_read("project", "remember.md"))
+                .append(documents.contextIndexes(BOB, project, 16_000));
+        manager.hybridSearch(project, null, "fact", 20).forEach(m -> all.append(m.getMemoryValue()));
+        documents.search(BOB, documents.listSpaces(BOB, project).stream().filter(s -> "project".equals(s.scope())).findFirst().orElseThrow().id(), "项目", 20)
+                .forEach(f -> all.append(f.content()));
+        manager.hybridSearch(project, null, 20).forEach(m -> all.append(m.getMemoryValue()));
+        manager.getProtectedMemories(project).forEach(m -> all.append(m.getMemoryValue()));
+        MemorySpaceView space = documents.listSpaces(BOB, project).stream().filter(s -> "project".equals(s.scope())).findFirst().orElseThrow();
+        for (MemoryFileView file : documents.listFiles(BOB, space.id())) {
+            all.append(file.title()).append(documents.read(BOB, space.id(), file.path()).content());
+        }
+        return all.toString();
+    }
+
+    @Test
+    void aNoteForOneConversationIsFoundThereAndNowhereElse() {
+        in(ALICE, "alice-1");
+        assertTrue(tools.save_memory("fact", WORD, "客户的底价是八千万", true, "conversation", null).startsWith("✓"));
+
+        for (String depth : new String[]{"quick", "hybrid"}) {
+            assertTrue(tools.query_memory(WORD, null, null, null, depth, null).contains("八千万"), "same conversation, " + depth);
+        }
+        assertTrue(tools.query_memory("other", null, "conversation", null, null, null).contains("八千万"));
+        assertFalse(seenByBob().contains("八千万"), seenByBob());
+        in(ALICE, "alice-2");
+        assertFalse(tools.query_memory(WORD, null, null, null, "hybrid", null).contains("八千万"), "not even in another one of her own");
+    }
+
+    @Test
+    void theSameNoteInTwoConversationsIsKeptForEach() {
+        for (String conversation : new String[]{"alice-1", "alice-2", "alice-2"}) {
+            in(ALICE, conversation);
+            tools.save_memory("fact", WORD, "客户的底价是八千万", false, "conversation", null);
+        }
+        assertEquals(2, entries.count());
+        in(ALICE, "alice-1");
+        assertTrue(tools.query_memory(WORD, null, null, null, null, null).contains("八千万"));
+    }
+
+    @Test
+    void aNoteForTheProjectIsForBoth() {
+        in(ALICE, "alice-1");
+        tools.save_memory("fact", WORD, "客户的底价是八千万", true, "project", null);
+        String bob = seenByBob();
+        assertTrue(bob.contains("八千万"));
+        assertTrue(documents.contextIndexes(BOB, project, 16_000).contains(WORD), "index");
+    }
+
+    /** Earlier versions copied the note into the memory of the project and named it in the index. */
+    @Test
+    void copiesOfEarlierVersionsAreNotShown() {
+        in(ALICE, "alice-1");
+        tools.save_memory("fact", "合同", "普通的一条", false, "project", null);
+        MemoryEntry note = entries.saveAndFlush(MemoryEntry.builder().projectId(project).userId(ALICE).conversationId("alice-1")
+                .memoryType("fact").memoryKey(WORD).memoryValue("客户的底价是八千万").scope("project").importanceScore(0.7).build());
+        String path = documents.migrateLegacyEntry(note).path();
+        assertTrue(seenByBob().contains("八千万"), "the old state is set up");
+        note = entries.findFirstByUid(note.getUid()).orElseThrow();
+        note.setScope("conversation");
+        entries.saveAndFlush(note);
+
+        String bob = seenByBob();
+        assertFalse(bob.contains("八千万"), bob);
+        assertFalse(bob.contains("[" + WORD + "]"), "index: " + bob);
+        assertTrue(bob.contains("普通的一条"), "other notes stay");
+        assertFalse(tools.memory_search("project", WORD).contains(".md"), "the saved index does not match either");
+        MemorySpaceView space = documents.listSpaces(BOB, project).stream().filter(s -> "project".equals(s.scope())).findFirst().orElseThrow();
+        assertThrows(RuntimeException.class, () -> documents.read(BOB, space.id(), path));
+        MemoryDocument kept = documentRows.findBySpaceIdAndPath(space.id(), path).orElseThrow();
+        assertFalse(kept.isDeleted(), "nothing is deleted");
+        in(ALICE, "alice-1");
+        assertTrue(tools.query_memory(WORD, null, null, null, null, null).contains("八千万"), "Alice still finds it in her conversation");
+    }
+
+    /** The state an earlier version left: the note has a page in the project, a line in its index, and both have rows. */
+    private MemoryEntry leftByAnEarlierVersion() {
+        in(ALICE, "alice-1");
+        tools.save_memory("fact", "合同", "普通的一条", false, "project", null);
+        MemoryEntry note = entries.saveAndFlush(MemoryEntry.builder().projectId(project).userId(ALICE).conversationId("alice-1")
+                .memoryType("fact").memoryKey(WORD).memoryValue("客户的底价是八千万").scope("project").importanceScore(0.7).build());
+        documents.migrateLegacyEntry(note);
+        note = entries.findFirstByUid(note.getUid()).orElseThrow();
+        note.setScope("conversation");
+        return entries.saveAndFlush(note);
+    }
+
+    private MemorySpaceView projectSpace() {
+        return documents.listSpaces(BOB, project).stream().filter(s -> "project".equals(s.scope())).findFirst().orElseThrow();
+    }
+
+    private boolean storedIndexNamesTheNote() {
+        MemoryDocument index = documentRows.findBySpaceIdAndPath(projectSpace().id(), "remember.md").orElseThrow();
+        MemoryEntry row = entries.findFirstByUid(index.getSourceMemoryUid()).orElseThrow();
+        assertEquals(index.getContent().contains("八千万"), row.getMemoryValue().contains("八千万"), "document and row agree");
+        return index.getContent().contains("八千万");
+    }
+
+    @Test
+    void savingTheIndexNeitherReturnsNorStoresTheNote() {
+        leftByAnEarlierVersion();
+        assertTrue(storedIndexNamesTheNote(), "the old state is set up");
+        MemoryFileView index = documents.read(BOB, projectSpace().id(), "remember.md");
+        String mine = "我写的一段。\n\n" + index.content() + "\n项目更新：下周签约。\n";
+        for (int i = 0; i < 2; i++) {
+            MemoryFileView saved = documents.write(BOB, projectSpace().id(), "remember.md", mine, index.revision());
+            assertFalse(saved.content().contains(WORD) || saved.content().contains("八千万"), saved.content());
+            assertTrue(saved.content().contains("我写的一段。") && saved.content().contains("项目更新：下周签约。"), "text of a person stays");
+            assertTrue(saved.content().contains("[合同]"), "other notes stay in the index");
+            assertFalse(storedIndexNamesTheNote());
+            index = saved;
+        }
+    }
+
+    @Test
+    void anyOtherWriteCleansTheStoredIndexToo() {
+        leftByAnEarlierVersion();
+        in(BOB, "bob-1");
+        tools.save_memory("fact", "管辖", "上海仲裁", false, "project", null);
+        assertFalse(storedIndexNamesTheNote());
+    }
+
+    /** The newest text of the index wins in the sync, so leaving out a hidden link alone must not make old text new. */
+    @Test
+    void leavingOutAHiddenLinkGivesTheIndexNoNewTime() {
+        leftByAnEarlierVersion();
+        MemorySpaceView space = projectSpace();
+        MemoryDocument index = documentRows.findBySpaceIdAndPath(space.id(), "remember.md").orElseThrow();
+        long revision = index.getRevision();
+        var time = index.getUpdatedAt();
+        MemoryFileView topic = documents.listFiles(BOB, space.id()).stream().filter(f -> "合同".equals(f.title())).findFirst().orElseThrow();
+        String text = documents.read(BOB, space.id(), topic.path()).content();
+        documents.write(BOB, space.id(), topic.path(), text + "\n\n后面补充的一段。\n", topic.revision());
+        index = documentRows.findBySpaceIdAndPath(space.id(), "remember.md").orElseThrow();
+        assertEquals(revision, index.getRevision());
+        assertEquals(time, index.getUpdatedAt());
+        assertFalse(documents.read(BOB, space.id(), "remember.md").content().contains("八千万"), "readers do not see it");
+    }
+
+    /** Embeddings are the same for every text here, so only meaning can match a query without a common word. */
+    @Test
+    void whoWorksAloneFindsTheNoteInTheSameConversationAsBefore() {
+        in(ALICE, "alice-1");
+        tools.save_memory("fact", WORD, "客户的底价是八千万", false, "conversation", null);
+        entries.flush();
+        assertTrue(tools.query_memory("最低能接受多少", null, null, null, "hybrid", null).contains("八千万"), "by meaning");
+        assertEquals(1, manager.retrieveMemories(project, WORD, null, 5, "alice-1").size(), "automatic lookup of a turn");
+        assertEquals(1, manager.hybridSearch(project, null, 5, "alice-1").size());
+        for (String other : new String[]{"alice-2", null}) {
+            assertEquals(List.of(), manager.retrieveMemories(project, WORD, null, 5, other), "conversation " + other);
+            assertEquals(List.of(), manager.hybridSearch(project, "最低能接受多少", 5, other), "conversation " + other);
+        }
+        // another start of the app: nothing in memory, the same database
+        MemoryManager restarted = new MemoryManager(entries, mock(ConversationSummaryRepository.class), mock(ProjectMemoryRepository.class),
+                mock(UserMemoryRepository.class), new InMemoryEmbeddingStore<TextSegment>(), mock(EmbeddingModel.class));
+        assertEquals(1, restarted.retrieveMemories(project, WORD, null, 5, "alice-1").size());
+        assertEquals(1, restarted.retrieveConversationMemories(project, "alice-1").size());
+    }
+}

@@ -210,21 +210,22 @@ public class MemoryTools implements AgentToolComponent {
             return "错误：无法获取当前项目ID。";
         }
 
+        String conversationId = ProjectContextHolder.getConversationId();
         String mode = depth == null ? "quick" : depth.trim().toLowerCase();
         try {
             if ("hybrid".equals(mode)) {
                 return formatFlatList("混合检索结果 (RRF 融合，",
-                        memoryManager.hybridSearch(projectId, query, boundedLimit(limit, 5)),
+                        memoryManager.hybridSearch(projectId, query, boundedLimit(limit, 5), conversationId),
                         projectId, scope, sourceFileId, 200, false);
             }
             if ("deep".equals(mode)) {
                 return formatFlatList("深度检索结果 (Agentic 多轮召回，",
-                        agenticRetriever.agenticRetrieve(projectId, query, boundedLimit(limit, 10)),
+                        agenticRetriever.agenticRetrieve(projectId, query, boundedLimit(limit, 10), conversationId),
                         projectId, scope, sourceFileId, 300, true);
             }
             String memoryType = "all".equalsIgnoreCase(type) || type == null ? null : type.toLowerCase();
             List<MemoryEntry> memories = memoryManager.retrieveMemories(
-                    projectId, query, memoryType, boundedLimit(limit, 10));
+                    projectId, query, memoryType, boundedLimit(limit, 10), conversationId);
             memories = withScopedMemories(memories, projectId, scope, sourceFileId);
 
             if (memories.isEmpty()) {
