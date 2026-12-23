@@ -21,6 +21,10 @@ the old source file still decides, and both must hold the same value.
 4. Before a release: `node brand/tools/validate.mjs --release /path/to/your-brand` must pass, and
    `node brand/tools/check-output.mjs --brand /path/to/your-brand <build output>` must find nothing.
 
+Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.98.0-acme.2`, where X.Y.Z is our release; a higher `<n>` reaches
+installed apps as a patch (backend and web UI only), so a change to the desktop shell, the installer or the bundled
+services needs a release with a higher X.Y.
+
 Do not edit any other tracked file. After a full build, `git status --porcelain` must print nothing; then an update is a
 plain fast-forward.
 

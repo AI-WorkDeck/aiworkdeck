@@ -45,7 +45,7 @@ export function scanSource(root, scopes, { repo = detectRepo(root), files = trac
     const scope = scopeOf(file, repo)
     if (!scopes.includes(scope)) continue
     const { found, sealed } = scanner.scanFile(file, buf)
-    out.sealed.push(...sealed)
+    out.sealed.push(...sealed.filter((x) => !allow.allowsSealed(x.file)))
     for (const hit of found) {
       if (allow.allows(hit)) continue
       const comment = hit.line.length < 800 && OK_COMMENT.exec(hit.line)
