@@ -71,6 +71,18 @@ class OtherBrandTest {
     }
 
     @Test
+    void aSiteThatIsSwitchedOffIsAbsent(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
+        String json = Files.readString(Path.of("../brand/fixtures/acme/brand.json"));
+        var brand = (com.fasterxml.jackson.databind.node.ObjectNode) new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+        ((com.fasterxml.jackson.databind.node.ObjectNode) brand.at("/sites/intl")).put("enabled", false);
+        Files.writeString(dir.resolve("brand.json"), brand.toString());
+        BrandConfig one = BrandConfig.load(dir);
+        assertNull(one.host("intl", "cloudBackend"));
+        assertEquals(1, one.caseLibraryHosts().size());
+        assertEquals(1, one.webDomains().size());
+    }
+
+    @Test
     void openItemsShowAsTodoAndReachNoServer(@org.junit.jupiter.api.io.TempDir Path dir) throws Exception {
         Files.writeString(dir.resolve("brand.json"), """
                 {"contact":{"supportEmail":"TODO later"},"sites":{"cn":{"hosts":{"account":"TODO: address"}}}}""");

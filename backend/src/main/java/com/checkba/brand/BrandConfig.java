@@ -5,6 +5,7 @@ package com.checkba.brand;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -71,7 +72,12 @@ public final class BrandConfig {
     private static BrandConfig load(Folder files) {
         try (InputStream in = files.open("brand.json")) {
             if (in == null) throw new IllegalStateException("brand/brand.json is missing from the classpath; build with Maven");
-            return new BrandConfig(files, new ObjectMapper().readTree(in));
+            JsonNode brand = new ObjectMapper().readTree(in);
+            // A site that is switched off counts as absent everywhere
+            if (brand.path("sites") instanceof ObjectNode sites) {
+                SITE_IDS.stream().filter(id -> sites.has(id) && !sites.get(id).path("enabled").asBoolean(true)).forEach(sites::remove);
+            }
+            return new BrandConfig(files, brand);
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read brand.json", e);
         }

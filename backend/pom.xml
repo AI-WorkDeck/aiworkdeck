@@ -463,7 +463,7 @@
             <resource>
                 <directory>src/main/resources</directory>
             </resource>
-            <!-- The brand folder (brand/README.md). Pictures, fonts and store texts are not needed here. -->
+            <!-- The brand folder (brand/README.md). Pictures, fonts, store and legal texts are not needed here; messaging.mail.templatesDir may be any folder. -->
             <resource>
                 <directory>${awd.brand.dir}</directory>
                 <targetPath>brand</targetPath>
@@ -471,7 +471,7 @@
                     <include>brand.json</include>
                     <include>copy.json</include>
                     <include>keys/*.pub.pem</include>
-                    <include>legal/**</include>
+                    <include>**/*.html</include>
                     <include>templates/**</include>
                 </includes>
             </resource>
