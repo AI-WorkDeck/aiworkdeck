@@ -191,6 +191,7 @@ public class VoiceDictationService {
         content.addObject().put("type", "text").put("text", PROMPT);
 
         HttpRequest request;
+        Object payer;
         try {
             request = HttpRequest.newBuilder()
                     .uri(URI.create((resolved.bailian() ? resolved.baseUrl() : baseUrl) + "/chat/completions"))
@@ -207,6 +208,7 @@ public class VoiceDictationService {
 
         HttpResponse<String> response;
         try {
+            payer = resolved.bailian() ? null : TurnGenerations.payerNow(resolved.apiKey());
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -257,7 +259,7 @@ public class VoiceDictationService {
                             Math.max(0, tokens.path("completion_tokens").asInt())) : null;
             if (!resolved.bailian()) {   // paid by the account: reported like every other platform call (dev-board#2632)
                 String tag = TurnGenerations.tagOrNew(PlatformTurnScope.current());
-                TurnGenerations.platformCall(tag, root.path("id").textValue());
+                TurnGenerations.platformCall(tag, root.path("id").textValue(), payer);
                 TurnGenerations.finished(tag, tokenUsage);
             }
             return new SampleDictation(text, effectiveModel, tokenUsage);

@@ -43,20 +43,43 @@ public final class TurnGenerations {
      * langchain4j 在调用线程上同步回调，所以轮次标记直接取 {@link PlatformTurnScope#current()}；
      * 回来的响应没有生成 id 时这一轮的金额查不全。
      */
-    static final ChatModelListener NON_STREAMED = new ChatModelListener() {
+    static ChatModelListener nonStreamed(String apiKey) { return new ChatModelListener() {
+        @Override public void onRequest(dev.langchain4j.model.chat.listener.ChatModelRequestContext context) {
+            Listener l = listener;
+            if (l != null) context.attributes().put(PAYER, new Payer(l.payerNow(apiKey)));
+        }
+
         @Override public void onResponse(ChatModelResponseContext context) {
             String tag = tagOrNew(PlatformTurnScope.current());
-            platformCall(tag, context.response() == null ? null : context.response().id());
+            Payer payer = context.attributes() == null ? null : (Payer) context.attributes().get(PAYER);
+            platformCall(tag, context.response() == null ? null : context.response().id(), payer == null ? null : payer.of());
             finished(tag, context.response() == null ? null : context.response().tokenUsage());
         }
-    };
+    }; }
 
     private TurnGenerations() {}
 
     // ---- every platform call, also outside a turn (dev-board#2632) ----
 
-    /** Told about each new platform call (never own-key ones); reports it to the website. */
-    interface Listener { void onPlatformCall(String tag); }
+    /** Knows who pays, and reports the calls to the website. */
+    interface Listener {
+        /** The connection that pays for a call sent now with this platform key; null when unknown. */
+        Object payerNow(String apiKey);
+
+        /** False when the tag already belongs to another payer: this call is then not reported under it. */
+        boolean paidBy(String tag, Object payer);
+
+        void onPlatformCall(String tag);
+    }
+
+    private static final String PAYER = "awd.payer";
+    private record Payer(Object of) {}
+
+    /** Taken when the request is sent: the machine can change account before the answer. */
+    static Object payerNow(String apiKey) {
+        Listener l = listener;
+        return l == null ? null : l.payerNow(apiKey);
+    }
 
     static volatile Listener listener;
 
@@ -66,13 +89,16 @@ public final class TurnGenerations {
                 : java.util.UUID.randomUUID().toString().replace("-", "");
     }
 
-    /** A call on the international platform channel was answered; {@code id} is null when the answer has none. */
-    static void platformCall(String tag, String id) {
-        boolean known = id != null && idsFor(tag).contains(id);
-        if (id != null && GENERATION_ID.matcher(id).matches()) record(tag, id);
-        else markIncomplete(tag);
+    /**
+     * A call on the international platform channel was answered. Without an id, or with an unknown payer, it only makes
+     * the turn incomplete: its amount is an estimate and nothing is reported.
+     */
+    static void platformCall(String tag, String id, Object payer) {
         Listener l = listener;
-        if (l != null && !known) l.onPlatformCall(tag);
+        if (id != null && idsFor(tag).contains(id)) return;
+        if (id != null && GENERATION_ID.matcher(id).matches() && (l == null || payer != null && l.paidBy(tag, payer))) record(tag, id);
+        else markIncomplete(tag);
+        if (l != null) l.onPlatformCall(tag);
     }
 
     private record Finished(String tag, int prompt, int completion, long at) {}

@@ -43,8 +43,6 @@ class PlatformTurnChargeRepositoryTest {
     private PlatformTurnChargeRepository charges;
     @Autowired
     private TokenUsageRepository usage;
-    @Autowired
-    private jakarta.persistence.EntityManager em;
 
     @Test
     void twentyThousandTurnsAreReadFromTheStore() {
@@ -90,10 +88,15 @@ class PlatformTurnChargeRepositoryTest {
         stopped.setCheckedAt(LocalDateTime.now());
         stopped.setStartedAt(start.plusMinutes(5));
         paid.add(stopped);
+        PlatformTurnCharge unfinished = new PlatformTurnCharge();   // a further call came after its amount was read
+        org.springframework.beans.BeanUtils.copyProperties(stopped, unfinished);
+        unfinished.setTurnTag("e".repeat(32));
+        unfinished.setKnownCalls(2);
+        paid.add(unfinished);
         usage.saveAll(rows);
         charges.saveAll(paid);
-        em.flush();
-        em.clear();
+        org.springframework.test.context.transaction.TestTransaction.flagForCommit();
+        org.springframework.test.context.transaction.TestTransaction.end();   // the service reads on its own thread
 
         AccountService account = mock(AccountService.class);
         org.mockito.Mockito.when(account.billingAccountOrNull()).thenReturn("intl:a");

@@ -88,40 +88,62 @@ public class TurnCostService {
      * Keeps what the website said about a turn for Recent Usage: the amount, or that the turn is not finished. No answer
      * (network, unknown turn) changes nothing. A failure here never affects the caller.
      */
-    private synchronized Map<String, Object> remember(String tag, LocalDateTime asked, String account, Map<String, Object> answer) {
+    private Map<String, Object> remember(String tag, LocalDateTime asked, String account, Map<String, Object> answer) {
         PlatformTurnChargeRepository store = charges;
         boolean answered = Boolean.TRUE.equals(answer.get("available"));
         boolean unfinished = answer == INCOMPLETE || answered && number(answer, "pending") != 0;
         if (store == null || !unfinished && (!answered || number(answer, "calls") == 0)) return answer;
-        try {
-            PlatformTurnCharge before = store.findById(tag).orElse(null);
-            // An answer that was asked for earlier but arrives later says nothing new
-            if (before != null && before.getCheckedAt().isAfter(asked)) return answer;
-            long cents = number(answer, "cents");
-            long subscription = number(answer, "subscriptionCents");
-            long bqt = number(answer, "bqtCents");
-            PlatformTurnCharge charge = new PlatformTurnCharge();
-            charge.setTurnTag(tag);
-            charge.setBilledTo(account);
-            charge.setSettled(!unfinished);
-            charge.setMicros(answer.get("micros") != null ? number(answer, "micros") : cents * 10_000L);
-            charge.setNonWalletMicros((subscription + bqt) * 10_000L);
-            charge.setCurrency("CNY".equals(answer.get("currency")) ? "CNY" : "USD");
-            charge.setCalls((int) number(answer, "calls"));
-            charge.setPaidBy(cents > 0 && subscription == cents ? "subscription" : cents > 0 && bqt == cents ? "bqt" : null);
-            // The marker behind excludesPresentation is only in memory: a restart must not clear what is already known
-            charge.setPartial(Boolean.TRUE.equals(answer.get("excludesPresentation")) || PlatformTurnScope.hadUntaggedSpend(tag)
-                    || before != null && Boolean.TRUE.equals(before.getPartial()));
-            charge.setCheckedAt(asked);
-            if (before != null) {
-                charge.setKnownCalls(before.getKnownCalls());
-                charge.setStartedAt(before.getStartedAt());
-            }
-            store.save(charge);
-        } catch (RuntimeException e) {
-            log.debug("[TurnCost] charge not kept: {}", e.toString());
-        }
+        inStore(() -> { keep(store, tag, asked, account, answer, unfinished); return null; });
         return answer;
+    }
+
+    /**
+     * All reads and writes of the table go through one thread: one after the other, and never on a request's own
+     * persistence context, which would hand back the row as it was when the request first read it.
+     */
+    private final java.util.concurrent.ExecutorService storeThread = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "platform-turn-charge");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private <T> T inStore(java.util.concurrent.Callable<T> work) {
+        try {
+            return storeThread.submit(work).get(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.debug("[TurnCost] charge table: {}", e.toString());
+        }
+        return null;
+    }
+
+    private static void keep(PlatformTurnChargeRepository store, String tag, LocalDateTime asked, String account,
+                             Map<String, Object> answer, boolean unfinished) {
+        PlatformTurnCharge before = store.findById(tag).orElse(null);
+        // An answer that was asked for earlier but arrives later says nothing new
+        if (before != null && before.getCheckedAt().isAfter(asked)) return;
+        long cents = number(answer, "cents");
+        long subscription = number(answer, "subscriptionCents");
+        long bqt = number(answer, "bqtCents");
+        PlatformTurnCharge charge = new PlatformTurnCharge();
+        charge.setTurnTag(tag);
+        charge.setBilledTo(account);
+        charge.setSettled(!unfinished);
+        charge.setMicros(answer.get("micros") != null ? number(answer, "micros") : cents * 10_000L);
+        charge.setNonWalletMicros((subscription + bqt) * 10_000L);
+        charge.setCurrency("CNY".equals(answer.get("currency")) ? "CNY" : "USD");
+        charge.setCalls((int) number(answer, "calls"));
+        charge.setPaidBy(cents > 0 && subscription == cents ? "subscription" : cents > 0 && bqt == cents ? "bqt" : null);
+        // The marker behind excludesPresentation is only in memory: a restart must not clear what is already known
+        charge.setPartial(Boolean.TRUE.equals(answer.get("excludesPresentation")) || PlatformTurnScope.hadUntaggedSpend(tag)
+                || before != null && Boolean.TRUE.equals(before.getPartial()));
+        charge.setCheckedAt(asked);
+        if (before != null) {
+            charge.setKnownCalls(before.getKnownCalls());
+            charge.setStartedAt(before.getStartedAt());
+        }
+        store.save(charge);
     }
 
     private static long number(Map<String, Object> answer, String key) {
@@ -190,7 +212,7 @@ public class TurnCostService {
         if (TurnGenerations.incomplete(tag)) return INCOMPLETE;
         AccountService.ConnectionSnapshot payer = payers.get(tag);
         if (payer != null && !accountService.isCurrentConnection(payer)) return unavailable();
-        AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
+        AccountService.ConnectionSnapshot conn = payer != null ? payer : accountService.connectionSnapshot();
         if (conn == null || conn.key() == null || conn.key().isBlank() || conn.baseUrl() == null) return unavailable();
         String root = conn.baseUrl().replaceAll("/+$", "");
         try {
@@ -260,6 +282,8 @@ public class TurnCostService {
             new java.util.LinkedHashMap<>(64, 0.75f, true) {
                 @Override protected boolean removeEldestEntry(Map.Entry<String, AccountService.ConnectionSnapshot> eldest) { return size() > 5000; }
             });
+    /** Platform key fingerprint to the account it was first used for. */
+    private final Map<String, String> keyOwners = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile LocalDateTime offUntil;
     private final java.util.concurrent.ScheduledExecutorService reporter = java.util.concurrent.Executors.newScheduledThreadPool(2, r -> {
@@ -267,7 +291,47 @@ public class TurnCostService {
         t.setDaemon(true);
         return t;
     });
-    private final TurnGenerations.Listener onCall = this::onPlatformCall;
+    /** Jobs waiting at any time; beyond it a call is not reported, stays an estimate, and the website charges it anyway. */
+    static final int MAX_JOBS = 2000;
+    private final java.util.concurrent.atomic.AtomicInteger jobs = new java.util.concurrent.atomic.AtomicInteger();
+
+    private boolean later(Runnable job, long ms) {
+        if (jobs.incrementAndGet() > MAX_JOBS) {
+            jobs.decrementAndGet();
+            return false;
+        }
+        try {
+            reporter.schedule(() -> {
+                jobs.decrementAndGet();
+                job.run();
+            }, ms, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return true;
+        } catch (java.util.concurrent.RejectedExecutionException shuttingDown) {
+            jobs.decrementAndGet();
+            return false;
+        }
+    }
+
+    private final TurnGenerations.Listener onCall = new TurnGenerations.Listener() {
+        @Override public Object payerNow(String apiKey) {
+            AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
+            if (conn == null || conn.key() == null || conn.key().isBlank() || apiKey == null) return null;
+            // A model can outlive an account change (long turns keep it), so its key says whose it is
+            String account = accountService.billingAccountOrNull();
+            String now = account != null ? account : String.valueOf(conn.fingerprint());
+            String first = keyOwners.putIfAbsent(PlatformAiKeyCipher.fingerprint(apiKey), now);
+            return first == null || first.equals(now) ? conn : null;
+        }
+
+        @Override public boolean paidBy(String tag, Object payer) {
+            AccountService.ConnectionSnapshot first = payers.putIfAbsent(tag, (AccountService.ConnectionSnapshot) payer);
+            return first == null || first.equals(payer);
+        }
+
+        @Override public void onPlatformCall(String tag) {
+            TurnCostService.this.onPlatformCall(tag);
+        }
+    };
 
     @jakarta.annotation.PostConstruct
     void startReporting() {
@@ -278,6 +342,7 @@ public class TurnCostService {
     void stopReporting() {
         if (TurnGenerations.listener == onCall) TurnGenerations.listener = null;
         reporter.shutdownNow();
+        storeThread.shutdownNow();
     }
 
     void setReportDelaysForTest(long... ms) {
@@ -285,21 +350,15 @@ public class TurnCostService {
     }
 
     private void onPlatformCall(String tag) {
-        try {
-            reporter.execute(() -> {
-                AccountService.ConnectionSnapshot conn = accountService.connectionSnapshot();
-                if (conn == null || conn.key() == null) return;
-                payers.putIfAbsent(tag, conn);
-                countCall(tag);
-                if (waiting.add(tag)) reportLater(tag, 0);
-            });
-        } catch (java.util.concurrent.RejectedExecutionException e) {
-            log.debug("[TurnCost] shutting down, call not reported");
-        }
+        boolean queued = later(() -> {
+            countCall(tag);
+            if (waiting.add(tag)) reportLater(tag, 0);
+        }, 0);
+        if (!queued) TurnGenerations.markIncomplete(tag);
     }
 
     private void reportLater(String tag, int attempt) {
-        reporter.schedule(() -> {
+        boolean queued = later(() -> {
             waiting.remove(tag);   // calls from here on schedule their own report
             AccountService.ConnectionSnapshot conn = payers.get(tag);
             if (conn == null || !accountService.isCurrentConnection(conn)) return;
@@ -317,7 +376,8 @@ public class TurnCostService {
             if (status == 404) offUntil = LocalDateTime.now().plus(SETTLEMENT_OFF);
             if (status == 200) readLater(tag, 0);
             if ((status == 429 || status >= 500) && attempt + 1 < reportDelaysMs.length && waiting.add(tag)) reportLater(tag, attempt + 1);
-        }, reportDelaysMs[attempt], java.util.concurrent.TimeUnit.MILLISECONDS);
+        }, reportDelaysMs[attempt]);
+        if (!queued) waiting.remove(tag);
     }
 
     /** The website has the price of a reported call after about 5 to 60 seconds, sometimes after minutes. */
@@ -328,7 +388,7 @@ public class TurnCostService {
     private void readLater(String tag, int attempt) {
         long mine = System.nanoTime();
         newestRead.put(tag, mine);   // a later report of the same turn starts over
-        reporter.schedule(() -> {
+        boolean queued = later(() -> {
             if (!Long.valueOf(mine).equals(newestRead.get(tag))) return;
             newestRead.remove(tag, mine);
             AccountService.ConnectionSnapshot conn = payers.get(tag);
@@ -337,23 +397,26 @@ public class TurnCostService {
             Map<String, Object> answer = remember(tag, asked, accountService.billingAccountOrNull(), intlCharged(tag));
             boolean done = answer == INCOMPLETE || Boolean.TRUE.equals(answer.get("available")) && number(answer, "pending") == 0;
             if (!done && attempt + 1 < readDelaysMs.length) readLater(tag, attempt + 1);
-        }, readDelaysMs[attempt], java.util.concurrent.TimeUnit.MILLISECONDS);
+        }, readDelaysMs[attempt]);
+        if (!queued) newestRead.remove(tag, mine);
     }
 
     void setReadDelaysForTest(long... ms) {
         this.readDelaysMs = ms;
     }
 
-    private synchronized void countCall(String tag) {
+    private void countCall(String tag) {
         PlatformTurnChargeRepository store = charges;
         if (store == null) return;
-        try {
+        String account = accountService.billingAccountOrNull();
+        AccountService.ConnectionSnapshot payer = payers.get(tag);
+        boolean known = payer != null && accountService.isCurrentConnection(payer);
+        inStore(() -> {
             PlatformTurnCharge charge = store.findById(tag).orElse(null);
             if (charge == null) {
                 charge = new PlatformTurnCharge();
                 charge.setTurnTag(tag);
-                charge.setBilledTo(accountService.billingAccountOrNull());
-                charge.setSettled(false);
+                charge.setBilledTo(known ? account : null);
                 charge.setMicros(0L);
                 charge.setNonWalletMicros(0L);
                 charge.setCurrency("USD");
@@ -362,20 +425,16 @@ public class TurnCostService {
                 charge.setCheckedAt(LocalDateTime.now());
                 charge.setStartedAt(charge.getCheckedAt());
             }
+            charge.setSettled(false);   // whatever was read before does not contain this call
             charge.setKnownCalls(charge.getKnownCalls() + 1);
-            store.save(charge);
-        } catch (RuntimeException e) {
-            log.debug("[TurnCost] call not counted: {}", e.toString());
-        }
+            return store.save(charge);
+        });
     }
 
     private int knownCalls(String tag) {
         PlatformTurnChargeRepository store = charges;
-        try {
-            return store == null ? 0 : store.findById(tag).map(PlatformTurnCharge::getKnownCalls).orElse(0);
-        } catch (RuntimeException e) {
-            return 0;
-        }
+        Integer known = store == null ? null : inStore(() -> store.findById(tag).map(PlatformTurnCharge::getKnownCalls).orElse(0));
+        return known == null ? 0 : known;
     }
 
     private static Map<String, Object> settling(int calls, String tag) {

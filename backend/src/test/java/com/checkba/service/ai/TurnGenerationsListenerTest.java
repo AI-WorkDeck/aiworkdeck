@@ -49,6 +49,14 @@ class TurnGenerationsListenerTest {
                 .logRequests(false).logResponses(false).build();
     }
 
+    private static TurnGenerations.Listener listener(List<String> told) {
+        return new TurnGenerations.Listener() {
+            @Override public Object payerNow(String apiKey) { return "payer"; }
+            @Override public boolean paidBy(String tag, Object payer) { return "payer".equals(payer); }
+            @Override public void onPlatformCall(String tag) { told.add(tag); }
+        };
+    }
+
     private static String tag(char c) { return String.valueOf(c).repeat(32); }
 
     @Test
@@ -83,7 +91,7 @@ class TurnGenerationsListenerTest {
     void callOutsideATurnGetsATagOfItsOwnAndItsUsageRowFindsIt() throws Exception {
         List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         TurnGenerations.Listener before = TurnGenerations.listener;
-        TurnGenerations.listener = told::add;
+        TurnGenerations.listener = listener(told);
         try {
             String base = start("gen-x");
             model(base, "sk-or-synthetic").generate("hi");
@@ -114,7 +122,7 @@ class TurnGenerationsListenerTest {
     void ownKeyStreamsAreNotAnnouncedAndPlatformStreamsAre() throws Exception {
         List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
         TurnGenerations.Listener before = TurnGenerations.listener;
-        TurnGenerations.listener = told::add;
+        TurnGenerations.listener = listener(told);
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", ex -> {
             ex.getRequestBody().readAllBytes();
@@ -131,7 +139,9 @@ class TurnGenerationsListenerTest {
         String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
         try {
             var own = new OpenRouterStreamingChatModel("sk-or-own", base, "m", Duration.ofSeconds(10));
-            new StreamBackedChatModel(own, Duration.ofSeconds(10), null).generate(dev.langchain4j.data.message.UserMessage.from("hi"));
+            PlatformTurnScope.run(tag('7'), () -> new StreamBackedChatModel(own, Duration.ofSeconds(10), null)
+                    .generate(dev.langchain4j.data.message.UserMessage.from("hi")));
+            assertEquals(List.of(), TurnGenerations.idsFor(tag('7')), "not even kept, so nothing can report it later");
             assertTrue(told.isEmpty(), "own-key calls are the user's own business");
             assertNull(TurnGenerations.claim(26322, 5, null));
             var platform = new OpenRouterStreamingChatModel("sk-or-platform", base, "m", Duration.ofSeconds(10)).withPlatformChannel();
@@ -149,5 +159,23 @@ class TurnGenerationsListenerTest {
         assertFalse(TurnGenerations.incomplete(tag));
         TurnGenerations.markIncomplete(tag);
         assertTrue(TurnGenerations.incomplete(tag));
+    }
+
+    @Test
+    void theNonStreamedPayerIsTakenWhenTheRequestIsSent() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> account = new java.util.concurrent.atomic.AtomicReference<>("a");
+        List<Object> paid = new java.util.concurrent.CopyOnWriteArrayList<>();
+        TurnGenerations.Listener before = TurnGenerations.listener;
+        TurnGenerations.listener = new TurnGenerations.Listener() {
+            @Override public Object payerNow(String apiKey) { return account.getAndSet("b"); }   // switched while it runs
+            @Override public boolean paidBy(String tag, Object payer) { paid.add(payer); return true; }
+            @Override public void onPlatformCall(String tag) {}
+        };
+        try {
+            model(start("gen-payer"), "sk-or-synthetic").generate("hi");
+            assertEquals(List.of("a"), paid);
+        } finally {
+            TurnGenerations.listener = before;
+        }
     }
 }

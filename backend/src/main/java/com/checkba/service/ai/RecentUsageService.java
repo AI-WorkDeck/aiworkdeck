@@ -69,6 +69,7 @@ public class RecentUsageService {
     private final ExecutorService asker = pool(4);
     private final ExecutorService pricer = pool(1);
     private final ExecutorService lister = pool(1);
+    private final ExecutorService reader = pool(2);
     private CompletableFuture<PlatformModelCatalog.Catalog> listRead;
 
     private static ExecutorService pool(int threads) {
@@ -114,25 +115,24 @@ public class RecentUsageService {
         Map<String, CompletableFuture<Void>> asked = new LinkedHashMap<>();
         groups.entrySet().stream().limit(shown).forEach(e -> {
             if (e.getKey() instanceof String tag && needsAsking(known.get(tag), e.getValue(), now) && asking.add(tag)) {
-                asked.put(tag, CompletableFuture.runAsync(() -> {
-                    try {
-                        turnCost.readTurnCharge(userId, tag);
-                    } finally {
-                        asking.remove(tag);
-                    }
-                }, asker));
+                asked.put(tag, ask(userId, tag));
             }
         });
+        List<PlatformTurnCharge> withoutUsage = account == null ? List.of() : fresh(() -> charges.findWithoutUsage(account));
+        withoutUsage.stream().filter(c -> !complete(c) && c.getCheckedAt().isAfter(now.minus(ASK_FOR))).limit(shown)
+                .map(PlatformTurnCharge::getTurnTag).filter(asking::add).forEach(tag -> asked.put(tag, ask(userId, tag)));
         if (!asked.isEmpty()) {
             await(CompletableFuture.allOf(asked.values().toArray(CompletableFuture[]::new)), deadline);
             asked.keySet().forEach(known::remove);
             known.putAll(charges(List.copyOf(asked.keySet())));
+            if (account != null) withoutUsage = fresh(() -> charges.findWithoutUsage(account));
         }
         Pricing pricing = estimates ? pricing(await(rate, deadline), await(list, deadline)) : null;
         List<Line> out = new ArrayList<>(groups.size());
         groups.forEach((key, group) -> out.add(line(group, key instanceof String tag ? known.get(tag) : null, pricing, now)));
         if (account != null) {
-            for (PlatformTurnCharge c : charges.findWithoutUsage(account)) {
+            for (PlatformTurnCharge c : withoutUsage) {
+                if (!complete(c) || c.getMicros() == 0) continue;
                 out.add(new Line(null, c.getStartedAt() != null ? c.getStartedAt() : c.getCheckedAt(), 0,
                         PlatformUsageAccountant.SOURCE_PLATFORM, null, CHARGED, c.getMicros(), c.getNonWalletMicros(),
                         c.getCurrency(), c.getPaidBy(), c.getPartial()));
@@ -145,6 +145,21 @@ public class RecentUsageService {
     /** Answers of the website for this page are still on their way: worth one more look in a moment. */
     public boolean stillAsking() {
         return !asking.isEmpty();
+    }
+
+    private CompletableFuture<Void> ask(Long userId, String tag) {
+        return CompletableFuture.runAsync(() -> {
+            try {
+                turnCost.readTurnCharge(userId, tag);
+            } finally {
+                asking.remove(tag);
+            }
+        }, asker);
+    }
+
+    /** Off the request's thread: its persistence context would hand back rows as they were at the first read. */
+    private <T> T fresh(java.util.function.Supplier<T> read) {
+        return CompletableFuture.supplyAsync(read, reader).join();
     }
 
     /** The answer if it comes in time, else null. */
@@ -179,7 +194,8 @@ public class RecentUsageService {
     private Map<String, PlatformTurnCharge> charges(List<String> tags) {
         Map<String, PlatformTurnCharge> out = new HashMap<>();
         for (int i = 0; i < tags.size(); i += 500) {
-            for (PlatformTurnCharge c : charges.findAllById(tags.subList(i, Math.min(tags.size(), i + 500)))) {
+            List<String> some = tags.subList(i, Math.min(tags.size(), i + 500));
+            for (PlatformTurnCharge c : fresh(() -> charges.findAllById(some))) {
                 out.put(c.getTurnTag(), c);
             }
         }
@@ -192,12 +208,17 @@ public class RecentUsageService {
      */
     private static boolean covers(PlatformTurnCharge charge, List<TokenUsage> group) {
         if (charge == null || !charge.getSettled() || charge.getBilledTo() == null) return false;
-        String tag = charge.getTurnTag();
         LocalDateTime last = group.get(0).getCreatedAt();
         return last != null && !charge.getCheckedAt().isBefore(last)
-                && charge.getCalls() >= Math.max(charge.getKnownCalls(), Math.max(group.size(), TurnGenerations.idsFor(tag).size()))
-                && PlatformTurnScope.openWork(tag) == 0 && !TurnGenerations.incomplete(tag)
+                && charge.getCalls() >= group.size() && complete(charge)
                 && group.stream().allMatch(r -> charge.getBilledTo().equals(r.getBilledTo()));
+    }
+
+    /** Everything this app knows of the turn is in the amount. */
+    private static boolean complete(PlatformTurnCharge charge) {
+        String tag = charge.getTurnTag();
+        return charge.getSettled() && charge.getCalls() >= Math.max(charge.getKnownCalls(), TurnGenerations.idsFor(tag).size())
+                && PlatformTurnScope.openWork(tag) == 0 && !TurnGenerations.incomplete(tag);
     }
 
     private static boolean needsAsking(PlatformTurnCharge charge, List<TokenUsage> group, LocalDateTime now) {
@@ -293,5 +314,6 @@ public class RecentUsageService {
         asker.shutdownNow();
         pricer.shutdownNow();
         lister.shutdownNow();
+        reader.shutdownNow();
     }
 }

@@ -1211,12 +1211,12 @@ public class ChatModelFactory {
     }
 
     /**
-     * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#NON_STREAMED}），
+     * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#nonStreamed}），
      * 国内站靠请求头记账，不挂。
      */
     static java.util.List<dev.langchain4j.model.chat.listener.ChatModelListener> turnListeners(String apiKey) {
         return apiKey != null && !apiKey.startsWith("awdai_")
-                ? java.util.List.of(TurnGenerations.NON_STREAMED) : java.util.List.of();
+                ? java.util.List.of(TurnGenerations.nonStreamed(apiKey)) : java.util.List.of();
     }
 
     /** 缓存 key 带密钥指纹：官网撤销重发后指纹变化，旧实例自然作废。 */

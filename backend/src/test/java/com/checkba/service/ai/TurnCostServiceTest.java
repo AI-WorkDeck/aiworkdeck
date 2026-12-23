@@ -193,7 +193,7 @@ class TurnCostServiceTest {
     void intlTurnWithAnIdlessCallIsNotReported(@TempDir Path dir) throws Exception {
         String tag = new InstallIdentityService(dir.toString()).turnTag("conv-d36d", RUN);
         TurnGenerations.record(tag, "gen-d1");
-        PlatformTurnScope.run(tag, () -> TurnGenerations.NON_STREAMED.onResponse(
+        PlatformTurnScope.run(tag, () -> TurnGenerations.nonStreamed("sk-or-synthetic").onResponse(
                 new dev.langchain4j.model.chat.listener.ChatModelResponseContext(
                         new dev.langchain4j.model.chat.listener.ChatModelResponse(null, "m", null, null, null),
                         new dev.langchain4j.model.chat.listener.ChatModelRequest("m", null, null, null, java.util.List.of(), null),
@@ -354,9 +354,9 @@ class TurnCostServiceTest {
         var same = new java.util.concurrent.atomic.AtomicBoolean(true);
         TurnCostService svc = reportingService(base, dir, same, rows);
         try {
-            TurnGenerations.platformCall(tag, "gen-r1");
-            TurnGenerations.platformCall(tag, "gen-r2");
-            TurnGenerations.platformCall(tag, "gen-r2");   // the same call again is not a third one
+            TurnGenerations.platformCall(tag, "gen-r1", TurnGenerations.payerNow("sk-or-synthetic"));
+            TurnGenerations.platformCall(tag, "gen-r2", TurnGenerations.payerNow("sk-or-synthetic"));
+            TurnGenerations.platformCall(tag, "gen-r2", TurnGenerations.payerNow("sk-or-synthetic"));   // the same call again is not a third one
             waitFor(() -> posts.size() >= 2 && rows.containsKey(tag) && rows.get(tag).getKnownCalls() == 2);
             assertTrue(posts.get(posts.size() - 1).contains(tag));
             waitFor(() -> rows.get(tag).getSettled());     // read by itself, nobody opened Settings
@@ -369,14 +369,17 @@ class TurnCostServiceTest {
         String restarted = "26320000000000000000000000000002";
         var kept = rows.get(tag);
         kept.setTurnTag(restarted);
+        kept.setSettled(false);
         rows.put(restarted, kept);
-        svc.readTurnCharge(7L, restarted);
+        TurnCostService after = reportingService(base, dir, same, rows);
+        after.readTurnCharge(7L, restarted);
         assertTrue(rows.get(restarted).getSettled());
         assertEquals(900L, rows.get(restarted).getMicros());
         rows.get(restarted).setKnownCalls(3);              // one call never reached the website
-        svc.readTurnCharge(7L, restarted);
+        after.readTurnCharge(7L, restarted);
         assertFalse(rows.get(restarted).getSettled());
         assertEquals(3, rows.get(restarted).getKnownCalls());
+        after.stopReporting();
     }
 
     @Test
@@ -388,13 +391,46 @@ class TurnCostServiceTest {
         TurnCostService svc = reportingService(site(() -> 202, "{}", posts), dir, same, rows);
         try {
             svc.setReportDelaysForTest(150);
-            TurnGenerations.platformCall(tag, "gen-x1");
+            TurnGenerations.platformCall(tag, "gen-x1", TurnGenerations.payerNow("sk-or-synthetic"));
             waitFor(() -> rows.containsKey(tag));
             same.set(false);                               // signed in to another account before the report went out
             Thread.sleep(300);
             svc.readTurnCharge(7L, tag);
             assertTrue(posts.isEmpty());
             assertTrue(seen.isEmpty());
+        } finally {
+            svc.stopReporting();
+        }
+    }
+
+    @Test
+    void aCallSentWithTheOldAccountsKeyAfterASwitchIsNotReported(@TempDir Path dir) throws Exception {
+        String tag = "26320000000000000000000000000004";
+        List<String> posts = new CopyOnWriteArrayList<>();
+        var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
+        AccountService account = mock(AccountService.class);
+        String base = site(() -> 202, "{}", posts);
+        var a = new AccountService.ConnectionSnapshot(base, "awdk_a", "fa", 1);
+        var b = new AccountService.ConnectionSnapshot(base, "awdk_b", "fb", 2);
+        when(account.connectionSnapshot()).thenReturn(a);
+        when(account.billingAccountOrNull()).thenReturn("intl:a");
+        when(account.isCurrentConnection(b)).thenReturn(true);
+        TurnCostService svc = new TurnCostService(mock(PlatformAiChannel.class), account, new InstallIdentityService(dir.toString()), new ObjectMapper());
+        svc.setCharges(table(rows));
+        svc.setReportDelaysForTest(10);
+        svc.startReporting();
+        try {
+            assertEquals(a, TurnGenerations.payerNow("sk-or-key-of-a"));
+            when(account.connectionSnapshot()).thenReturn(b);
+            when(account.billingAccountOrNull()).thenReturn("intl:b");
+            assertNull(TurnGenerations.payerNow("sk-or-key-of-a"), "a long turn keeps the model of the old account");
+            TurnGenerations.platformCall(tag, "gen-old", null);
+            waitFor(() -> rows.containsKey(tag));
+            assertNull(rows.get(tag).getBilledTo());
+            TurnGenerations.platformCall("26320000000000000000000000000005", "gen-old2", a);   // sent before the switch
+            Thread.sleep(200);
+            assertTrue(posts.isEmpty());
+            assertEquals(List.of(), TurnGenerations.idsFor(tag));
         } finally {
             svc.stopReporting();
         }
