@@ -49,7 +49,7 @@
   ],
   "values": [
     { "path": "desktop/package{,-lock}.json", "value": "^aiworkdeck-desktop$", "reason": "npm package name. The packaged app gets ids.desktop.packageName." },
-    { "path": "desktop/scripts/{lowa-selfhost.md,fetch-lowa-assets.js}", "value": "aiworkdeck", "reason": "Where our prebuilt editor engine can be downloaded; only shown as a hint." },
+    { "path": "desktop/scripts/lowa-selfhost.md", "value": "aiworkdeck", "reason": "Folder of the checkout in an example command." },
     { "path": "desktop/scripts/{cjk-metric-fonts.js,fonts/cjk-metric-fonts-NOTICE.txt}", "value": "^AI WorkDeck$", "reason": "The font licence asks who changed the font." },
     { "path": "{android,ios,harmony,contract}/**/*.{kt,java,swift,ts,ets,xml,pro}", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+)+[.]?$", "reason": "The Kotlin, Swift and ArkTS code namespace in code and Android resources. Build files are not covered." },
     { "path": "android/**/*.{kt,java,kts}", "value": "^com\\.aiworkdeck\\.mobile$", "before": "(^|[\\n;{])\\s*(package\\s+|import\\s+|namespace\\s*=\\s*\")$", "reason": "The same namespace where it is declared. An application id in the same file is not covered; it is in brand.json." },
