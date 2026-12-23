@@ -71,6 +71,7 @@ const DEPS = {
   isAccountRequired,
   isCreditsRequired,
   toUserMessage,
+  topUpClosed: () => false,
   cutTail,
   trimRestart,
   bqtErrorCode,

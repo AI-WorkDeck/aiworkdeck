@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Connexion en cours",
     "loginFailed": "Échec de la connexion, veuillez réessayer dans un instant",
     "registered": "Compte créé et connecté",
-    "promoLine": "Programme développeurs co-création : inscrivez-vous avant le 30 septembre 2026 pour recevoir {amount} de Credits.",
     "phoneFirst": "Veuillez saisir votre numéro de mobile",
     "smsCodeFirst": "Veuillez saisir le code SMS",
     "emailCodeFirst": "Veuillez saisir le code reçu par e-mail",
@@ -100,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Consentement distinct : le contenu soumis à l’IA peut faire l’objet d’un traitement hors de Chine continentale",
     "crossBorderNoticeTitleDomestic": "Consentement à un éventuel traitement hors de Chine continentale",
     "crossBorderNoticeBodyDomestic": "Le site Chine se connecte à Alibaba Cloud Bailian via les serveurs d’[[brand]]. Le texte et les extraits de fichiers soumis à l’IA servent à l’inférence et à la facturation ; selon le modèle choisi, ils peuvent faire l’objet d’un traitement hors de Chine continentale. Vous pouvez retirer votre consentement dans les Paramètres, ce qui désactive le canal IA de la plateforme.",
+    "crossBorderNoticeBodyNeutral": "Les fonctions d’IA utilisent le service de modèles configuré par l’exploitant de [[brand]]. Le texte et les extraits de fichiers soumis à l’IA servent à l’inférence et à la facturation ; le lieu de traitement dépend de ce service et peut se trouver hors de votre pays ou région. Vous pouvez retirer votre consentement dans les Paramètres, ce qui désactive le canal IA de la plateforme.",
     "crossBorderRequiredDomestic": "Cochez le consentement distinct à un éventuel traitement hors de Chine continentale pour continuer",
     "switchSiteTitle": "Changer de site",
     "switchSiteContent": "Le passage à « {name} » effacera les données locales liées au site actuel : la connexion au compte, les droits d'achat mis en cache, les AI Credits de la plateforme, ainsi que toute licence débloquée avec une clé de compte (les déblocages par code d'essai ne sont pas affectés).",
@@ -107,7 +107,7 @@ export default {
     "cancel": "Annuler",
     "switchFailed": "Échec du changement de site. Veuillez réessayer plus tard.",
     "rescueFailed": "Toujours pas débloqué après le changement de site. Vérifiez le code et réessayez.",
-    "proIntroBanner": "Crédits offerts à l’inscription · Personal Pro ¥9.9/mois les 3 premiers mois",
+    "proIntroBanner": "Crédits offerts à l’inscription · {plan} {intro}/mois les 3 premiers mois",
   },
   "hint": {
     "learnMore": "En savoir plus",
@@ -119,7 +119,7 @@ export default {
     "purchaseSuccess": "Débloqué",
     "purchaseFailed": "Échec de l'achat",
     "goRecharge": "Recharger",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Passer à Personal Pro",
   },
   "identity": {

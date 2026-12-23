@@ -15,6 +15,7 @@ export default {
   "stopAlreadyFinished": "Cette exécution était déjà terminée ; il n'y avait rien à arrêter",
   "alreadyStreamingToast": "L'IA est toujours en cours d'exécution. Attendez la fin ou cliquez sur Arrêter.",
   "regionBlockedNotice": "> **Ce modèle n'est pas disponible dans votre région réseau actuelle** : les modèles hébergés à l'étranger sont bloqués par leurs fournisseurs lorsqu'ils sont consultés depuis un réseau de Chine continentale. Passez au canal Cloud [[brand]] dans les Paramètres, ou choisissez un modèle indiqué comme disponible dans les deux régions et renvoyez.",
+  "quotaExhaustedNoTopUp": "> **Crédits du service IA épuisés** : le solde ou le quota du canal actuel est épuisé. Veuillez contacter l’exploitant de ce service.",
   "quotaExhaustedNotice": "> **Crédits du service IA épuisés** : le solde ou le quota du canal actuel est épuisé. Avec votre propre clé, rechargez auprès de votre fournisseur (comme OpenRouter) ; avec le canal Cloud [[brand]], vérifiez votre attribution de crédits sur la page du compte.",
   "contextOverflowNotice": "> **La conversation dépasse la fenêtre de contexte du modèle** : une compression automatique a été tentée mais cela dépasse toujours la limite. Démarrez une nouvelle conversation ou joignez moins de fichiers ou des fichiers plus courts.",
   "networkUnreachableNotice": "> **Échec de la connexion réseau** : cet appareil n'a pas pu joindre le service IA (le réseau est peut-être coupé ou les paramètres réseau posent problème). Vérifiez votre connexion et renvoyez le message.",

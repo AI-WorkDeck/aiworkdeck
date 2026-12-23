@@ -42,7 +42,9 @@ test('every text of every language shows its inserted values whole, in the defau
         const source = strings((await import(`${LOCALES}/${locale}/${file}`)).default).filter(([, v]) => typeof v === 'string' && listTokens(v).length)
         if (!source.length) continue
         const out = Object.fromEntries(strings(await emitted(env, locale, file)))
-        for (const [key, text] of source) { seen++; assert.equal(show(out[key]), resolveTokens(show(text), values), `${dir} ${locale}/${file} ${key}`) }
+        for (const [key, text] of source) {
+          if (!loaded.isDefault && /^unlock\.crossBorderNoticeBody(Domestic)?$/.test(key)) continue // has a neutral text, see below
+          seen++; assert.equal(show(out[key]), resolveTokens(show(text), values), `${dir} ${locale}/${file} ${key}`) }
       }
     }
     assert.ok(seen > 60 * loaded.brand.features.locales.length, String(seen))
@@ -71,6 +73,32 @@ test('the line under the sign-in form is the brand\'s own, in every language', a
   assert.equal(await line('fixtures/acme', 'zh-CN'), valueStatement.zh)
   for (const locale of ['en-US', 'tr-TR']) assert.equal(await line('fixtures/acme', locale), valueStatement.en)
   assert.equal(await line('aiworkdeck', 'zh-CN'), '让法律人聚焦专业判断')
+})
+
+test('the browser sign-in shows the tagline and the edition of the brand', async () => {
+  const { tagline, edition } = JSON.parse(readFileSync(join(BRANDS, 'fixtures/acme/copy.json'), 'utf8')).copy
+  for (const [locale, lang] of [['zh-CN', 'zh'], ['tr-TR', 'en']]) {
+    const env = { AWD_BRAND_DIR: join(BRANDS, 'fixtures/acme') }
+    assert.equal(show((await emitted(env, locale, 'account.js')).productSubtitle), tagline[lang])
+    assert.equal(show((await emitted(env, locale, 'onboarding.js')).unlock.brand.edition), edition[lang])
+  }
+  assert.equal(show((await emitted({}, 'zh-CN', 'account.js')).productSubtitle), '一站式AI文档工作台')
+})
+
+test('another brand names no AI provider of ours in the consent notice, and no code of our partner program', async () => {
+  const env = { AWD_BRAND_DIR: join(BRANDS, 'fixtures/acme') }, loaded = loadBrand({ env })
+  for (const locale of loaded.brand.features.locales) {
+    const { unlock } = await emitted(env, locale, 'onboarding.js'), admin = await emitted(env, locale, 'admin.js')
+    const name = tokenValues(loaded, locale).brand
+    for (const key of ['crossBorderNoticeBody', 'crossBorderNoticeBodyDomestic']) {
+      assert.ok(show(unlock[key]).includes(name), `${locale} ${key}`)
+      assert.doesNotMatch(show(unlock[key]), /Alibaba|Bailian|百炼|百煉|阿里|OpenRouter/, `${locale} ${key}`)
+    }
+    for (const key of ['walletRedeemTitle', 'walletRedeemPlaceholder', 'walletRedeemBtn']) assert.doesNotMatch(admin[key], /KW-|Circle|联盟|聯盟|\//, `${locale} ${key}`)
+  }
+  const { unlock } = await emitted({}, 'zh-CN', 'onboarding.js')
+  assert.equal(show(unlock.crossBorderNoticeBodyDomestic), '国内站通过 AI WorkDeck 服务器接入阿里云百炼。提交给 AI 的文本与相关文件片段用于模型推理和计费；视所选模型，可能涉及境外处理。你可以在设置中撤回同意，撤回后平台 AI 通道停用。')
+  assert.equal((await emitted({}, 'zh-CN', 'admin.js')).walletRedeemPlaceholder, '输入兑换码或联盟所邀请码（如 KW-XXXX-2026）')
 })
 
 test('a panel gets its context only when the site in use is known (review 8)', async () => {

@@ -56,7 +56,6 @@ export default {
     "loggingIn": "Đang đăng nhập",
     "loginFailed": "Đăng nhập thất bại, vui lòng thử lại sau ít phút",
     "registered": "Đã tạo tài khoản và đăng nhập",
-    "promoLine": "Chương trình nhà phát triển đồng sáng tạo: đăng ký trước ngày 30/09/2026 để nhận {amount} Credits.",
     "phoneFirst": "Vui lòng nhập số điện thoại di động",
     "smsCodeFirst": "Vui lòng nhập mã SMS",
     "emailCodeFirst": "Vui lòng nhập mã xác minh email",
@@ -101,6 +100,7 @@ export default {
     "crossBorderLabelDomestic": "Đồng ý riêng: nội dung gửi cho AI có thể được xử lý bên ngoài Trung Quốc đại lục",
     "crossBorderNoticeTitleDomestic": "Đồng ý với việc có thể xử lý bên ngoài Trung Quốc đại lục",
     "crossBorderNoticeBodyDomestic": "Trang Trung Quốc kết nối với Alibaba Cloud Bailian qua máy chủ [[brand]]. Văn bản và đoạn trích tệp gửi cho AI được dùng để suy luận và tính phí; tùy mô hình đã chọn, chúng có thể được xử lý bên ngoài Trung Quốc đại lục. Bạn có thể rút lại sự đồng ý trong Cài đặt, khi đó kênh AI của nền tảng sẽ bị tắt.",
+    "crossBorderNoticeBodyNeutral": "Các tính năng AI sử dụng dịch vụ mô hình do đơn vị vận hành [[brand]] cấu hình. Văn bản và đoạn trích tệp gửi cho AI được dùng để suy luận và tính phí; nơi xử lý tùy thuộc vào dịch vụ đó và có thể nằm ngoài quốc gia hoặc khu vực của bạn. Bạn có thể rút lại sự đồng ý trong Cài đặt, khi đó kênh AI của nền tảng sẽ bị tắt.",
     "crossBorderRequiredDomestic": "Đánh dấu đồng ý riêng về việc có thể xử lý bên ngoài Trung Quốc đại lục để tiếp tục",
     "switchSiteTitle": "Chuyển trang web",
     "switchSiteContent": "Chuyển sang \"{name}\" sẽ xóa dữ liệu cục bộ gắn với trang web hiện tại: kết nối tài khoản, các quyền đã mua được lưu trong bộ nhớ đệm, AI Credits của nền tảng, và mọi giấy phép đã mở khóa bằng khóa tài khoản (mở khóa bằng mã dùng thử không bị ảnh hưởng).",
@@ -108,7 +108,7 @@ export default {
     "cancel": "Hủy",
     "switchFailed": "Chuyển trang web thất bại. Vui lòng thử lại sau.",
     "rescueFailed": "Sau khi chuyển trang web vẫn chưa được mở khóa. Vui lòng kiểm tra mã và thử lại.",
-    "proIntroBanner": "Tặng Credits trải nghiệm khi đăng ký · Personal Pro ¥9.9/tháng (3 tháng đầu)",
+    "proIntroBanner": "Tặng Credits trải nghiệm khi đăng ký · {plan} {intro}/tháng (3 tháng đầu)",
   },
   "hint": {
     "learnMore": "Tìm hiểu thêm",
@@ -120,7 +120,7 @@ export default {
     "purchaseSuccess": "Đã mở khóa",
     "purchaseFailed": "Mua thất bại",
     "goRecharge": "Nạp thêm",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Mở Personal Pro",
   },
   "identity": {

@@ -11,6 +11,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { isAccountRequired, isCreditsRequired } from '../../src/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '../../src/utils/bqtBilling.js'
 import { toUserMessage } from '../../src/utils/userMessage.js'

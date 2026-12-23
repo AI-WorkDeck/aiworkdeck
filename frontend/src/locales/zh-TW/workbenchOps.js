@@ -88,7 +88,6 @@ export default {
   "ocrLocalFailedConfirm": "改用雲端識別",
   "ocrAlreadySearchable": "「{name}」本身帶文字層，已經可以搜尋，未產生新檔案",
   "ocrStopped": "已停止，{count} 份未處理",
-  "subscribeProBtn": "個人 Pro ¥9.9",
   "tabMenu": {
     "aria": "分頁操作",
     "close": "關閉",

@@ -118,6 +118,14 @@ test('calendar navigation crosses only through fixed operations and closes dialo
   assert.deepEqual(calls, [['openFile', { projectId: 8, fileId: 80 }], ['openProject', { projectId: 8 }]])
   assert.equal(c.computed.scopedProjectId.call({ projectId: 0 }), null)
 })
+test('the clipboard hint has our words, or what another brand sells, or nothing', () => {
+  const source = readFileSync(new URL('../../plugin-app/clipboard/UnlockHint.vue', import.meta.url), 'utf8')
+  assert.match(source, /<view v-if="!offers \|\| offers\.unlock" class="unlock-hint">/)
+  assert.match(source, /v-if="!offers \|\| offers\.plan"/)
+  for (const brand of [undefined, { offers: { plan: 'Acme Plus', unlock: true } }]) {
+    assert.deepEqual(component('clipboard/UnlockHint.vue', { t: key => key, window: { awd: { context: { brand } } } }).data().offers, brand?.offers)
+  }
+})
 test('one-click unlock passes purchase to host once and remains retryable after completion', async () => {
   const gate = deferred(), calls = []
   const c = component('clipboard/UnlockHint.vue', { t: key => key, perform: (...args) => { calls.push(args); return gate.promise } })

@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Anmeldung läuft",
     "loginFailed": "Anmeldung fehlgeschlagen, bitte versuchen Sie es in Kürze erneut",
     "registered": "Konto erstellt und angemeldet",
-    "promoLine": "Co-Creation-Entwicklerprogramm: Registrieren Sie sich vor dem 30. September 2026 und erhalten Sie {amount} an Credits.",
     "phoneFirst": "Bitte geben Sie Ihre Mobilnummer ein",
     "smsCodeFirst": "Bitte geben Sie den SMS-Code ein",
     "emailCodeFirst": "Bitte geben Sie den E-Mail-Code ein",
@@ -100,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Gesonderte Einwilligung: An die KI übermittelte Inhalte können außerhalb Festlandchinas verarbeitet werden",
     "crossBorderNoticeTitleDomestic": "Einwilligung in eine mögliche Verarbeitung außerhalb Festlandchinas",
     "crossBorderNoticeBodyDomestic": "Die China-Website ist über [[brand]]-Server mit Alibaba Cloud Bailian verbunden. An die KI übermittelte Texte und Dateiauszüge werden für Inferenz und Abrechnung verwendet; je nach gewähltem Modell kann dabei eine Verarbeitung außerhalb Festlandchinas erfolgen. Sie können die Einwilligung in den Einstellungen widerrufen; dadurch wird der KI-Kanal der Plattform deaktiviert.",
+    "crossBorderNoticeBodyNeutral": "Die KI-Funktionen nutzen den Modelldienst, den der Betreiber von [[brand]] eingerichtet hat. An die KI übermittelte Texte und Dateiauszüge werden für Inferenz und Abrechnung verwendet; der Ort der Verarbeitung hängt von diesem Dienst ab und kann außerhalb Ihres Landes oder Ihrer Region liegen. Sie können die Einwilligung in den Einstellungen widerrufen; dadurch wird der KI-Kanal der Plattform deaktiviert.",
     "crossBorderRequiredDomestic": "Aktivieren Sie die gesonderte Einwilligung in eine mögliche Verarbeitung außerhalb Festlandchinas, um fortzufahren",
     "switchSiteTitle": "Standort wechseln",
     "switchSiteContent": "Beim Wechsel zu „{name}“ werden lokale Daten gelöscht, die mit dem aktuellen Standort verknüpft sind: die Kontoverbindung, zwischengespeicherte Kaufberechtigungen, Plattform-KI-Credits sowie alle mit einem Kontoschlüssel freigeschalteten Lizenzen (Freischaltungen per Testcode sind nicht betroffen).",
@@ -107,7 +107,7 @@ export default {
     "cancel": "Abbrechen",
     "switchFailed": "Standortwechsel fehlgeschlagen. Versuchen Sie es später erneut.",
     "rescueFailed": "Nach dem Standortwechsel weiterhin nicht freigeschaltet. Prüfen Sie den Code und versuchen Sie es erneut.",
-    "proIntroBanner": "Gratis-Startguthaben bei Registrierung · Personal Pro 3 Monate ¥9.9/Monat",
+    "proIntroBanner": "Gratis-Startguthaben bei Registrierung · {plan} 3 Monate {intro}/Monat",
   },
   "hint": {
     "learnMore": "Mehr erfahren",
@@ -119,7 +119,7 @@ export default {
     "purchaseSuccess": "Freigeschaltet",
     "purchaseFailed": "Kauf fehlgeschlagen",
     "goRecharge": "Aufladen",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Personal Pro holen",
   },
   "identity": {

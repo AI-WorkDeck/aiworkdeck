@@ -423,3 +423,17 @@ export function shouldPromptOptionalComponents({ items, promptedVersion, prompte
   if (Array.isArray(promptedPackIds)) return missing.some((id) => !promptedPackIds.includes(id))
   return !promptedVersion
 }
+
+/**
+ * The missing components the server of this build really has. A brand may name a download place that holds none of
+ * them, so its build asks once per component; without a download place there is nothing to ask.
+ */
+export async function offeredComponents(items, { hasPacks, packInfo }) {
+  if (!hasPacks) return []
+  const missing = new Set(missingPackIds(items))
+  const offered = await Promise.all((items || []).map(async (item) => {
+    if (!missing.has(item.packId)) return true
+    try { return (await packInfo(item.packId))?.totalSize > 0 } catch (e) { return false }
+  }))
+  return items.filter((_, i) => offered[i])
+}

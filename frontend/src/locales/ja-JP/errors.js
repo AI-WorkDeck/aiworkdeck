@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "現在プラグインマーケットプレイスに接続できません。インストール済みのプラグインは引き続き使えます。接続を確認して、「更新」を選択してください。",
   "pluginInstallFailed": "「{name}」をインストールできませんでした。ほかの内容は変更されていません。しばらくしてからもう一度お試しください。それでも失敗する場合は、詳細を添えてフィードバックをお送りください。",
   "unknown": "うまくいきませんでした。もう一度お試しください。続く場合は、詳細を添えてフィードバックをお送りください。",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "クレジットを使い切りました。このサービスの運営者にお問い合わせください。", "balanceTooLowForRequest": "AI の残高がこのリクエストには足りません。このリクエストには課金されていません。このサービスの運営者にお問い合わせください。", "turnStopped": "AI のクレジットを使い切ったため、ここで停止しました。上限に達したステップには課金されていません。それ以前に完了したステップは今回の費用に含まれます。このサービスの運営者にお問い合わせください。" },
   "actions": {
     "retry": "再試行",
     "details": "詳細",

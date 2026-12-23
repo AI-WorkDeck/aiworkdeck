@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "지금은 플러그인 마켓플레이스에 연결할 수 없습니다. 설치된 플러그인은 계속 작동합니다. 연결을 확인한 뒤 “새로고침”을 선택하세요.",
   "pluginInstallFailed": "“{name}” 설치에 실패했습니다. 다른 것은 변경되지 않았습니다. 나중에 다시 시도하세요. 계속 실패하면 상세 내용과 함께 피드백을 보내 주세요.",
   "unknown": "작동하지 않았습니다. 다시 시도하세요. 계속되면 상세 내용과 함께 피드백을 보내 주세요.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "크레딧을 모두 사용했습니다. 이 서비스의 운영자에게 문의하세요.", "balanceTooLowForRequest": "AI 잔액이 이번 요청에 부족하며, 이번 요청에는 요금이 청구되지 않았습니다. 이 서비스의 운영자에게 문의하세요.", "turnStopped": "AI 크레딧을 모두 사용하여 여기서 중지했습니다. 한도에 도달한 단계에는 요금이 청구되지 않았으며, 그 전에 완료된 단계는 이번 비용에 포함됩니다. 이 서비스의 운영자에게 문의하세요." },
   "actions": {
     "retry": "재시도",
     "details": "상세 정보",

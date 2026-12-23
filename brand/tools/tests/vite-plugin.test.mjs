@@ -101,7 +101,16 @@ test('virtual:brand and pictures come from the brand folder', async () => {
   const emitted = {}
   main.generateBundle.call({ emitFile: (f) => { emitted[f.fileName] = f.source } })
   assert.deepEqual(emitted['static/iconmark_v2.png'], fs.readFileSync(assetPath(loadBrand({ dir: ACME }), 'logo.mark')))
-  assert.deepEqual(Object.keys(emitted).sort(), ['static/brand-fonts/AcmeSans-Regular.ttf', 'static/iconmark_v2.png', 'static/logo_full_v2.png'])
+  assert.deepEqual(Object.keys(emitted).sort(), ['static/brand-fonts/AcmeSans-Regular.ttf', 'static/iconmark_v2.png', 'static/logo_full_v2.dark.png', 'static/logo_full_v2.en-US.dark.png', 'static/logo_full_v2.en-US.png', 'static/logo_full_v2.png'])
+})
+
+test('the logo with the name: one per language and one for dark when the brand has them', async () => {
+  const lockups = async (env) => JSON.parse(/export const lockups = (.*)/.exec(await plugin(env, LOGOS).main.load('\0awd-brand'))[1])
+  assert.deepEqual(await lockups({}), { main: { light: './static/logo_full_v2.png' } })
+  assert.deepEqual(await lockups({ AWD_BRAND_DIR: ACME }), {
+    main: { light: './static/logo_full_v2.png', dark: './static/logo_full_v2.dark.png' },
+    'en-US': { light: './static/logo_full_v2.en-US.png', dark: './static/logo_full_v2.en-US.dark.png' },
+  })
 })
 
 test('locale files carry the name, its grammar forms, the company, the address and the data folder of the brand', async () => {

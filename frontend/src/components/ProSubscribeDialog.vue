@@ -1,14 +1,14 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
+  <div v-if="visible && plan" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog pro-dialog">
       <div class="awd-header pro-header">
         <div class="pro-title-row">
-          <span class="awd-title">{{ $t('admin.proSubscribeTitle') }}</span>
+          <span class="awd-title">{{ plan.name }}</span>
           <span v-if="isCnSite && !bqtOnly && isIntro" class="pro-intro-badge">{{ $t('admin.proSubscribeIntroBadge') }}</span>
         </div>
-        <span class="pro-subtitle">{{ $t('admin.proSubscribeSubtitle') }}</span>
+        <span v-if="plan.subtitle" class="pro-subtitle">{{ plan.subtitle }}</span>
       </div>
       <div class="awd-body">
         <span v-if="bqtOnly" class="pro-hint">{{ $t('admin.bqtPayInApp') }}</span>
@@ -21,17 +21,17 @@
               <span class="pro-price-cur">¥</span>
               <span class="pro-price-main">{{ priceText }}</span>
               <span class="pro-price-unit">{{ $t('admin.proSubscribePer30Days') }}</span>
-              <span v-if="isIntro" class="pro-price-orig">¥149.00</span>
+              <span v-if="isIntro" class="pro-price-orig">¥{{ (prices.monthly / 100).toFixed(2) }}</span>
             </div>
             <span class="pro-price-note">
-              {{ isIntro ? $t('admin.proSubscribeIntroNote') : $t('admin.proSubscribeStandardNote') }}
+              {{ isIntro ? plan.introNote : plan.standardNote }}
             </span>
           </div>
 
           <div class="pro-benefits">
-            <span class="pro-benefit-item">{{ $t('admin.proSubscribeBenefit1') }}</span>
+            <span class="pro-benefit-item">{{ plan.credits }}</span>
             <span class="pro-benefit-item">{{ $t('admin.proSubscribeBenefit2') }}</span>
-            <span class="pro-benefit-item">{{ $t('admin.proSubscribeBenefit3') }}</span>
+            <span v-if="plan.unlocks" class="pro-benefit-item">{{ plan.unlocks }}</span>
           </div>
 
           <div v-if="loading" class="pro-state-wrap">
@@ -80,8 +80,9 @@
 // Buttons are <component :is="'button'">: uni-h5 rewrites a literal button tag into the styled uni-button
 // (block, 18px, line-height 2.56, auto side margins), which split the footer apart.
 import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance } from '@/services/api.js'
+import { planOf, planPrices } from '@/utils/offers.js'
 import { isBqtBillingLine } from '@/utils/bqtBilling.js'
-import { siteLinks, accountPageUrl } from '@/utils/siteLinks.js'
+import { activeSite, loadSiteLinks, accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 
@@ -99,8 +100,7 @@ export default {
       loading: false,
       bqtOnly: false,
       step: 'idle', // idle | qrcode | redirect
-      skuId: 'pro_monthly_intro',
-      amountCents: 990,
+      ...this.expectedOrder(),
       qrDataUrl: '',
       outTradeNo: '',
       errorMsg: '',
@@ -108,24 +108,39 @@ export default {
     }
   },
   computed: {
+    /** The site in use, '' until it is known: then there is no window, price or order. */
+    site() {
+      return activeSite()
+    },
+    prices() {
+      return planPrices(this.site)
+    },
+    plan() {
+      return planOf(this.site, this.$t, this.$i18n.locale)
+    },
     isCnSite() {
-      return siteLinks().current === 'cn'
+      return this.site === 'cn'
     },
     isIntro() {
-      return this.skuId === 'pro_monthly_intro' || this.amountCents === 990
+      return this.skuId === 'pro_monthly_intro' || this.amountCents === this.prices?.intro
     },
     priceText() {
-      const fen = Number(this.amountCents) || 990
+      const fen = Number(this.amountCents) || 0
       return (fen % 100 === 0 ? String(fen / 100) : (fen / 100).toFixed(2))
     },
     amountText() {
-      return '¥' + ((Number(this.amountCents) || 990) / 100).toFixed(2)
+      return '¥' + ((Number(this.amountCents) || 0) / 100).toFixed(2)
     },
     pollHint() {
       return this.pollTimedOut ? this.$t('admin.rechargeTimeout') : this.$t('admin.rechargeWaiting')
     },
   },
   watch: {
+    site(now) {
+      // An order belongs to the site it was made on. (From unknown to known initAndStart goes on by itself.)
+      if (now && this.visible && this.lastSite && now !== this.lastSite) this.initAndStart()
+      if (now) this.lastSite = now
+    },
     visible: {
       immediate: true,
       handler(v) {
@@ -141,13 +156,17 @@ export default {
     this.stopPolling()
   },
   methods: {
+    /** What the order will be before the server has answered: a first-time buyer pays the introductory price. */
+    expectedOrder() {
+      const { intro, monthly } = planPrices(activeSite()) || {}
+      return { skuId: intro ? 'pro_monthly_intro' : 'pro_monthly', amountCents: intro || monthly }
+    },
     resetState() {
       this.stopPolling()
       this.loading = false
       this.bqtOnly = false
       this.step = 'idle'
-      this.skuId = 'pro_monthly_intro'
-      this.amountCents = 990
+      Object.assign(this, this.expectedOrder())
       this.qrDataUrl = ''
       this.outTradeNo = ''
       this.errorMsg = ''
@@ -155,6 +174,16 @@ export default {
     },
     async initAndStart() {
       this.resetState()
+      await loadSiteLinks()
+      if (!this.visible) return
+      if (!this.site) {
+        uni.showToast({ title: this.$t('admin.proSubscribeFailed'), icon: 'none' })
+        this.close()
+        return
+      }
+      if (!this.plan) return this.close() // this site sells no plan
+      this.resetState() // now with the price of the site
+      this.lastSite = this.site
       try {
         const balance = await getAccountBalance()
         if (!this.visible) return
@@ -173,9 +202,10 @@ export default {
       this.qrDataUrl = ''
       this.outTradeNo = ''
       this.pollTimedOut = false
+      const { site } = this
       try {
         const res = await createAccountSubscriptionOrder()
-        if (!this.visible) return
+        if (!this.visible || site !== this.site) return
         if (res && res.skuId) this.skuId = String(res.skuId)
         if (res && typeof res.amount === 'number' && Number.isFinite(res.amount)) {
           this.amountCents = res.amount
@@ -221,7 +251,7 @@ export default {
         if (order && order.status === 'paid') {
           this.stopPolling()
           try { await refreshEntitlements(true) } catch (e) { /* best-effort */ }
-          uni.showToast({ title: this.$t('admin.proSubscribeSuccess'), icon: 'success' })
+          uni.showToast({ title: this.plan.success, icon: 'success' })
           uni.$emit('awd:wallet-refresh')
           uni.$emit('awd:entitlements-changed', { source: 'subscription' })
           this.$emit('subscribed', { skuId: this.skuId, outTradeNo: this.outTradeNo })

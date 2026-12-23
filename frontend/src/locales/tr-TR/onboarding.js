@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Giriş yapılıyor",
     "loginFailed": "Giriş yapılamadı, lütfen kısa süre sonra tekrar deneyin",
     "registered": "Hesap oluşturuldu ve giriş yapıldı",
-    "promoLine": "Ortak geliştirici programı: {amount} Kredi kazanmak için 30 Eylül 2026'dan önce kaydolun.",
     "phoneFirst": "Lütfen cep telefonu numaranızı girin",
     "smsCodeFirst": "Lütfen SMS kodunu girin",
     "emailCodeFirst": "Lütfen e-posta kodunu girin",
@@ -100,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Ayrı onay: Yapay zekâya gönderilen içerik Çin anakarası dışında işlenebilir",
     "crossBorderNoticeTitleDomestic": "Çin anakarası dışında olası işlemeye onay",
     "crossBorderNoticeBodyDomestic": "Çin sitesi, [[brand]] sunucuları üzerinden Alibaba Cloud Bailian’a bağlanır. Yapay zekâya gönderilen metin ve dosya parçaları çıkarım ve faturalandırma için kullanılır; seçilen modele bağlı olarak Çin anakarası dışında işlenebilir. Onayınızı Ayarlar’dan geri çekebilirsiniz; bu durumda platformun yapay zekâ kanalı devre dışı kalır.",
+    "crossBorderNoticeBodyNeutral": "Yapay zekâ özellikleri, [[brand]] işletmecisinin yapılandırdığı model hizmetini kullanır. Yapay zekâya gönderilen metin ve dosya parçaları çıkarım ve faturalandırma için kullanılır; işlemenin yapıldığı yer bu hizmete bağlıdır ve ülkenizin veya bölgenizin dışında olabilir. Onayınızı Ayarlar’dan geri çekebilirsiniz; bu durumda platformun yapay zekâ kanalı devre dışı kalır.",
     "crossBorderRequiredDomestic": "Devam etmek için Çin anakarası dışında olası işlemeye ilişkin ayrı onayı işaretleyin",
     "switchSiteTitle": "Site Değiştir",
     "switchSiteContent": "\"{name}\" sitesine geçmek, mevcut siteye bağlı yerel verileri temizler: hesap bağlantısı, önbelleğe alınmış satın alınan haklar, platform yapay zeka kredileri ve hesap anahtarıyla açılan lisanslar (deneme koduyla açılanlar etkilenmez).",
@@ -107,7 +107,7 @@ export default {
     "cancel": "İptal",
     "switchFailed": "Site değiştirilemedi. Daha sonra tekrar deneyin.",
     "rescueFailed": "Site değiştirildikten sonra kilit yine de açılamadı. Kodu kontrol edip tekrar deneyin.",
-    "proIntroBanner": "Kayıtta ücretsiz başlangıç kredisi · Personal Pro ilk 3 ay ¥9.9/ay",
+    "proIntroBanner": "Kayıtta ücretsiz başlangıç kredisi · {plan} ilk 3 ay {intro}/ay",
   },
   "hint": {
     "learnMore": "Daha Fazla Bilgi",
@@ -119,7 +119,7 @@ export default {
     "purchaseSuccess": "Kilit açıldı",
     "purchaseFailed": "Satın alma başarısız",
     "goRecharge": "Bakiye Yükle",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Personal Pro Al",
   },
   "identity": {

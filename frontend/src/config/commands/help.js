@@ -45,4 +45,17 @@ export const HELP_COMMANDS = [
     menu: 'help', group: 2,
     run: 'app:openFeedback',
   },
+
+  // The desktop shell drops this entry from the macOS menu, which has About in its first menu (desktop/main/app-menu.js)
+  {
+    id: 'help.about',
+    label: {
+      zh: '关于', 'zh-TW': '關於', en: 'About',
+      'ja-JP': 'バージョン情報', 'ko-KR': '정보', 'de-DE': 'Über', 'fr-FR': 'À propos', 'es-ES': 'Acerca de', 'it-IT': 'Informazioni',
+      'pt-BR': 'Sobre', 'nl-NL': 'Over', 'ru-RU': 'О программе', 'tr-TR': 'Hakkında', 'el-GR': 'Σχετικά', 'ar-SA': 'حول',
+      'hi-IN': 'परिचय', 'id-ID': 'Tentang', 'ms-MY': 'Perihal', 'th-TH': 'เกี่ยวกับ', 'vi-VN': 'Giới thiệu',
+    },
+    menu: 'help', group: 3,
+    run: 'app:showAbout',
+  },
 ]

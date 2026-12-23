@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "Le Marché de plugins est inaccessible pour le moment ; les plugins installés continuent de fonctionner. Vérifiez votre connexion, puis sélectionnez « Actualiser ».",
   "pluginInstallFailed": "Impossible d’installer « {name} » ; rien d’autre n’a été modifié. Réessayez plus tard ; si cela échoue encore, envoyez un retour avec les détails.",
   "unknown": "Cela n’a pas fonctionné. Réessayez ; si cela continue, envoyez un retour avec les détails.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Vos crédits sont épuisés. Veuillez contacter l’exploitant de ce service.", "balanceTooLowForRequest": "Votre solde IA est insuffisant pour cette requête ; elle n’a pas été facturée. Veuillez contacter l’exploitant de ce service.", "turnStopped": "Vos crédits IA sont épuisés, l’IA s’est donc arrêtée ici. L’étape qui a atteint la limite n’a pas été facturée ; les étapes terminées auparavant comptent dans le coût de ce tour. Veuillez contacter l’exploitant de ce service." },
   "actions": {
     "retry": "Réessayer",
     "details": "Détails",

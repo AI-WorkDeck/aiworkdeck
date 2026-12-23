@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "De Plugin-marktplaats is nu niet bereikbaar; geïnstalleerde plugins blijven werken. Controleer je verbinding en kies dan “Vernieuwen”.",
   "pluginInstallFailed": "“{name}” kon niet worden geïnstalleerd; er is verder niets gewijzigd. Probeer het later opnieuw; mislukt het nog steeds, stuur dan feedback met de details.",
   "unknown": "Dat is niet gelukt. Probeer het opnieuw; blijft het gebeuren, stuur dan feedback met de details.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Uw tegoed is op. Neem contact op met de beheerder van deze dienst.", "balanceTooLowForRequest": "Je AI-tegoed is te laag voor dit verzoek; het is niet in rekening gebracht. Neem contact op met de beheerder van deze dienst.", "turnStopped": "Uw AI-tegoed is op, daarom is de AI hier gestopt. De stap die de limiet bereikte, is niet in rekening gebracht; eerder voltooide stappen tellen mee in de kosten van deze beurt. Neem contact op met de beheerder van deze dienst." },
   "actions": {
     "retry": "Opnieuw proberen",
     "details": "Details",

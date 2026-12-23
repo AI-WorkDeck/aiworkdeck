@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "暂时连不上插件市场，已安装的插件不受影响。请检查网络后点“刷新”。",
   "pluginInstallFailed": "插件“{name}”没能安装，你现有的内容没有变化。请稍后重试；如果仍失败，请点“反馈”并附上详情。",
   "unknown": "操作没有完成。请重试；如果反复出现，请点“反馈”并附上详情。",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "额度已用完。请联系本服务的运营方。", "balanceTooLowForRequest": "AI 余额不够这次请求，这次没有扣费。请联系本服务的运营方。", "turnStopped": "AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请联系本服务的运营方。" },
   "actions": {
     "retry": "重试",
     "details": "详情",

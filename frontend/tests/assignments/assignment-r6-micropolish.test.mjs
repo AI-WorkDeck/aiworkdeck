@@ -4,6 +4,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { createRequire } from 'node:module'
 import * as format from '../../src/utils/assignmentFormat.js'
 import * as homeFormat from '../../src/utils/projectHomeFormat.js'

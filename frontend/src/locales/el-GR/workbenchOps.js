@@ -88,7 +88,6 @@ export default {
   "ocrLocalFailedConfirm": "Χρήση αναγνώρισης στο cloud",
   "ocrAlreadySearchable": "«{name}» έχει ήδη επίπεδο κειμένου και είναι αναζητήσιμο· δεν δημιουργήθηκε νέο αρχείο",
   "ocrStopped": "Διακόπηκε· {count} αρχεία δεν επεξεργάστηκαν",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Ενέργειες καρτέλας",
     "close": "Κλείσιμο",

@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Entrando",
     "loginFailed": "Falha ao entrar, tente novamente em instantes",
     "registered": "Conta criada e conectada",
-    "promoLine": "Programa de desenvolvedores de cocriação: cadastre-se até 30 de setembro de 2026 para receber {amount} em Credits.",
     "phoneFirst": "Digite seu número de celular",
     "smsCodeFirst": "Digite o código SMS",
     "emailCodeFirst": "Digite o código de e-mail",
@@ -100,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Consentimento específico: o conteúdo enviado à IA pode ser processado fora da China continental",
     "crossBorderNoticeTitleDomestic": "Consentimento para possível processamento fora da China continental",
     "crossBorderNoticeBodyDomestic": "O site da China se conecta ao Alibaba Cloud Bailian pelos servidores do [[brand]]. O texto e os trechos de arquivos enviados à IA são usados para inferência e cobrança; dependendo do modelo selecionado, podem ser processados fora da China continental. Você pode revogar o consentimento em Configurações, o que desativa o canal de IA da plataforma.",
+    "crossBorderNoticeBodyNeutral": "Os recursos de IA usam o serviço de modelos configurado pelo operador do [[brand]]. O texto e os trechos de arquivos enviados à IA são usados para inferência e cobrança; o local do processamento depende desse serviço e pode ser fora do seu país ou região. Você pode revogar o consentimento em Configurações, o que desativa o canal de IA da plataforma.",
     "crossBorderRequiredDomestic": "Marque o consentimento específico para possível processamento fora da China continental para continuar",
     "switchSiteTitle": "Alternar site",
     "switchSiteContent": "Alternar para \"{name}\" limpará os dados locais vinculados ao site atual: a conexão da conta, direitos adquiridos em cache, Credits de IA da plataforma e qualquer licença desbloqueada com uma chave de conta (desbloqueios por código de avaliação não são afetados).",
@@ -107,7 +107,7 @@ export default {
     "cancel": "Cancelar",
     "switchFailed": "Falha ao alternar de site. Tente novamente mais tarde.",
     "rescueFailed": "Ainda não desbloqueado após alternar de site. Verifique o código e tente novamente.",
-    "proIntroBanner": "Créditos iniciais grátis ao cadastrar · Personal Pro ¥9.9/mês (3 primeiros meses)",
+    "proIntroBanner": "Créditos iniciais grátis ao cadastrar · {plan} {intro}/mês (3 primeiros meses)",
   },
   "hint": {
     "learnMore": "Saiba mais",
@@ -119,7 +119,7 @@ export default {
     "purchaseSuccess": "Desbloqueado",
     "purchaseFailed": "Falha na compra",
     "goRecharge": "Recarregar",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Obter Personal Pro",
   },
   "identity": {

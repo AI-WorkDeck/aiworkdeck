@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Bezig met inloggen",
     "loginFailed": "Inloggen mislukt, probeer het straks opnieuw",
     "registered": "Account aangemaakt en ingelogd",
-    "promoLine": "Co-creatie ontwikkelaarsprogramma: meld u aan vóór 30 september 2026 en ontvang {amount} aan Credits.",
     "phoneFirst": "Voer uw mobiele nummer in",
     "smsCodeFirst": "Voer de sms-code in",
     "emailCodeFirst": "Voer de e-mailcode in",
@@ -100,6 +99,7 @@ export default {
     "crossBorderLabelDomestic": "Afzonderlijke toestemming: inhoud die naar de AI wordt gestuurd, kan buiten het Chinese vasteland worden verwerkt",
     "crossBorderNoticeTitleDomestic": "Toestemming voor mogelijke verwerking buiten het Chinese vasteland",
     "crossBorderNoticeBodyDomestic": "De China-site maakt via [[brand]]-servers verbinding met Alibaba Cloud Bailian. Tekst en bestandsfragmenten die naar de AI worden gestuurd, worden gebruikt voor inferentie en facturering; afhankelijk van het gekozen model kan verwerking buiten het Chinese vasteland plaatsvinden. Je kunt je toestemming intrekken in Instellingen, waardoor het AI-kanaal van het platform wordt uitgeschakeld.",
+    "crossBorderNoticeBodyNeutral": "De AI-functies gebruiken de modeldienst die de beheerder van [[brand]] heeft ingesteld. Tekst en bestandsfragmenten die naar de AI worden gestuurd, worden gebruikt voor inferentie en facturering; waar ze worden verwerkt, hangt van die dienst af en kan buiten uw land of regio zijn. U kunt uw toestemming intrekken in Instellingen, waardoor het AI-kanaal van het platform wordt uitgeschakeld.",
     "crossBorderRequiredDomestic": "Vink de afzonderlijke toestemming voor mogelijke verwerking buiten het Chinese vasteland aan om door te gaan",
     "switchSiteTitle": "Van site wisselen",
     "switchSiteContent": "Door te wisselen naar \"{name}\" worden lokale gegevens gewist die aan de huidige site zijn gekoppeld: de accountkoppeling, gecachte gekochte rechten, platform-AI-Credits en elke licentie die met een accountsleutel is ontgrendeld (ontgrendelingen met een proefcode blijven behouden).",
@@ -107,7 +107,7 @@ export default {
     "cancel": "Annuleren",
     "switchFailed": "Kan niet van site wisselen. Probeer het later opnieuw.",
     "rescueFailed": "Na het wisselen van site nog steeds niet ontgrendeld. Controleer de code en probeer het opnieuw.",
-    "proIntroBanner": "Gratis starttegoed bij registratie · Personal Pro ¥9.9/mnd eerste 3 maanden",
+    "proIntroBanner": "Gratis starttegoed bij registratie · {plan} {intro}/mnd eerste 3 maanden",
   },
   "hint": {
     "learnMore": "Meer informatie",
@@ -119,7 +119,7 @@ export default {
     "purchaseSuccess": "Ontgrendeld",
     "purchaseFailed": "Aankoop mislukt",
     "goRecharge": "Opwaarderen",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Personal Pro",
   },
   "identity": {

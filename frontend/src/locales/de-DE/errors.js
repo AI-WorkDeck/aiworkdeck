@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "Der Plugin-Marktplatz ist derzeit nicht erreichbar; installierte Plugins funktionieren weiterhin. Prüfen Sie Ihre Verbindung und wählen Sie dann „Aktualisieren“.",
   "pluginInstallFailed": "„{name}“ konnte nicht installiert werden; sonst wurde nichts geändert. Versuchen Sie es später erneut; schlägt es weiter fehl, senden Sie Feedback mit den Details.",
   "unknown": "Das hat nicht funktioniert. Versuchen Sie es erneut; tritt es weiterhin auf, senden Sie Feedback mit den Details.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Ihr Guthaben ist aufgebraucht. Bitte wenden Sie sich an den Betreiber dieses Dienstes.", "balanceTooLowForRequest": "Ihr KI-Guthaben reicht für diese Anfrage nicht aus; sie wurde nicht berechnet. Bitte wenden Sie sich an den Betreiber dieses Dienstes.", "turnStopped": "Ihr KI-Guthaben ist aufgebraucht, daher hat die KI hier angehalten. Der Schritt, der das Limit erreichte, wurde nicht berechnet; zuvor abgeschlossene Schritte zählen zu den Kosten dieses Durchlaufs. Bitte wenden Sie sich an den Betreiber dieses Dienstes." },
   "actions": {
     "retry": "Erneut versuchen",
     "details": "Details",

@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "暫時連不上外掛市集，已安裝的外掛不受影響。請檢查網路後點「重新整理」。",
   "pluginInstallFailed": "外掛「{name}」沒能安裝，你現有的內容沒有變化。請稍後重試；如果仍失敗，請點「回饋」並附上詳情。",
   "unknown": "操作沒有完成。請重試；如果反覆發生，請點「回饋」並附上詳情。",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "額度已用完。請聯絡本服務的營運方。", "balanceTooLowForRequest": "AI 餘額不夠這次請求，這次沒有扣費。請聯絡本服務的營運方。", "turnStopped": "AI 額度已用完，已在此停止。觸到額度的這一步沒有扣費，之前完成的步驟計入本輪費用。請聯絡本服務的營運方。" },
   "actions": {
     "retry": "重試",
     "details": "詳情",

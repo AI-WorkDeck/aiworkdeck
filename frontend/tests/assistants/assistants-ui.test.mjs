@@ -81,7 +81,7 @@ function setup(t, api = {}, host = {}) {
   const deps = {
     uni, ICONS, ...format, ...avatarUtil, ...profileSaves, createPollGate, ChatInterface: ChatStub,
     errorText: (error, fallback) => fallback || error.message, toUserMessage: error => ({ key: 'unknown', params: {}, action: 'retry', detail: error?.message || '' }),
-    getAppLanguage: () => 'zh-CN', requireRecharge() {}, setGlobalOverlay() {}, showDialog: async () => ({ confirm: true }),
+    getAppLanguage: () => 'zh-CN', requireRecharge() {}, topUpClosed: () => false, noTopUpKey: (key) => key, setGlobalOverlay() {}, showDialog: async () => ({ confirm: true }),
     showActionToast: options => actionToasts.push(options), dismissActionToasts() {}, uniStorage: {}, loadLastConversation: () => '',
     listAssignments: record('listAssignments', []), listAssistantAssignments: record('listAssistantAssignments', []),
     updateAssignment: record('updateAssignment', {}), deleteAssignment: record('deleteAssignment', {}),

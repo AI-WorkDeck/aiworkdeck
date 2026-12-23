@@ -56,7 +56,6 @@ export default {
     "loggingIn": "로그인 중",
     "loginFailed": "로그인에 실패했습니다. 잠시 후 다시 시도하세요",
     "registered": "계정이 생성되었으며 로그인되었습니다",
-    "promoLine": "공동 창작 개발자 프로그램: 2026년 9월 30일 이전에 가입하면 {amount} Credits를 드립니다.",
     "phoneFirst": "휴대폰 번호를 입력하세요",
     "smsCodeFirst": "SMS 인증 코드를 입력하세요",
     "emailCodeFirst": "이메일 인증 코드를 입력하세요",
@@ -101,6 +100,7 @@ export default {
     "crossBorderLabelDomestic": "별도 동의: AI에 제출한 내용은 중국 본토 외에서 처리될 수 있습니다",
     "crossBorderNoticeTitleDomestic": "중국 본토 외 처리 가능성에 대한 별도 동의",
     "crossBorderNoticeBodyDomestic": "중국 사이트는 [[brand]] 서버를 통해 Alibaba Cloud Bailian에 연결됩니다. AI에 제출한 텍스트와 파일 발췌는 추론과 과금에 사용되며, 선택한 모델에 따라 중국 본토 외에서 처리될 수 있습니다. 설정에서 동의를 철회할 수 있으며, 철회하면 플랫폼 AI 채널이 비활성화됩니다.",
+    "crossBorderNoticeBodyNeutral": "AI 기능은 [[brand]] 운영자가 설정한 모델 서비스를 사용합니다. AI에 제출한 텍스트와 파일 발췌는 추론과 과금에 사용되며, 처리 위치는 해당 서비스에 따라 달라지고 거주 국가 또는 지역 밖일 수 있습니다. 설정에서 동의를 철회할 수 있으며, 철회하면 플랫폼 AI 채널이 비활성화됩니다.",
     "crossBorderRequiredDomestic": "계속하려면 중국 본토 외 처리 가능성에 대한 별도 동의에 체크하세요",
     "switchSiteTitle": "사이트 전환",
     "switchSiteContent": "\"{name}\"(으)로 전환하면 현재 사이트와 연결된 로컬 데이터(계정 연결, 캐시된 구매 권한, 플랫폼 AI Credits 및 계정 키로 잠금 해제한 라이선스)가 삭제됩니다(체험 코드 잠금 해제는 영향 없음).",
@@ -108,7 +108,7 @@ export default {
     "cancel": "취소",
     "switchFailed": "사이트 전환에 실패했습니다. 나중에 다시 시도하세요.",
     "rescueFailed": "사이트를 전환한 후에도 잠금 해제되지 않았습니다. 코드를 확인하고 다시 시도하세요.",
-    "proIntroBanner": "가입 시 무료 체험 크레딧 제공 · Personal Pro 첫 3개월 ¥9.9/월",
+    "proIntroBanner": "가입 시 무료 체험 크레딧 제공 · {plan} 첫 3개월 {intro}/월",
   },
   "hint": {
     "learnMore": "자세히 알아보기",
@@ -120,7 +120,7 @@ export default {
     "purchaseSuccess": "잠금 해제됨",
     "purchaseFailed": "구매 실패",
     "goRecharge": "충전하기",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Personal Pro 시작",
   },
   "identity": {

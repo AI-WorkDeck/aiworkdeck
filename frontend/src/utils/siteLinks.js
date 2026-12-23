@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { shallowRef } from 'vue'
 import { getSiteStatus } from '@/services/api.js'
+import { canTopUp } from '@/utils/offers.js'
 import { DEFAULT_SITE } from '@/config/brand.js'
 import { t } from '@/i18n'
 
@@ -25,14 +27,18 @@ const FALLBACK = {
   get displayName() { return t('common.productName') },
 }
 
-let cached = null
+// 响应式：站点查到或换掉后，用到它的界面跟着变
+const cached = shallowRef(null)
 let inflight = null
+// 切站前发出的查询可能在切站后才回来：代次不对就作废重查
+let generation = 0
 
 function normalize(status) {
   const sites = (status && status.sites) || []
   const current = sites.find((s) => s.id === (status && status.current)) || sites[0]
   if (!current) return { ...FALLBACK }
   return {
+    known: current.id === status.current,
     current: current.id,
     baseUrl: current.baseUrl || FALLBACK.baseUrl,
     accountPageUrl: current.accountPageUrl || current.baseUrl || FALLBACK.accountPageUrl,
@@ -42,18 +48,21 @@ function normalize(status) {
 
 /** 异步取当前站点链接；失败回落兜底常量，绝不抛。 */
 export function loadSiteLinks() {
-  if (cached) return Promise.resolve(cached)
+  if (cached.value) return Promise.resolve(cached.value)
   if (inflight) return inflight
-  inflight = getSiteStatus()
+  const mine = generation
+  const asked = getSiteStatus()
     .then((status) => {
-      cached = normalize(status)
-      return cached
+      if (mine !== generation) return loadSiteLinks()
+      cached.value = normalize(status)
+      return cached.value
     })
     .catch(() => ({ ...FALLBACK }))
     .finally(() => {
-      inflight = null
+      if (inflight === asked) inflight = null
     })
-  return inflight
+  inflight = asked
+  return asked
 }
 
 /**
@@ -61,9 +70,25 @@ export function loadSiteLinks() {
  * 未取到真值时返回兜底并**顺手触发一次异步加载**，下次调用就准了。
  */
 export function siteLinks() {
-  if (cached) return cached
+  if (cached.value) return cached.value
   loadSiteLinks()
   return { ...FALLBACK }
+}
+
+/**
+ * 正在使用的站点（'cn' | 'intl'），还没查到或查不到时是 ''，**没有兜底**。
+ * 价格、币种、能不能买只许看这个：兜底站点只够拼一个链接，拿它定价会把国内站的价格给国际站的客户看。
+ */
+export function activeSite() {
+  const links = cached.value
+  if (!links) loadSiteLinks()
+  return links && links.known ? links.current : ''
+}
+
+/** 已知正在使用的站点不卖充值：那些「去充值」按钮不出。还不知道站点时算能充，窗口自己会等站点。 */
+export function topUpClosed() {
+  const site = activeSite()
+  return !!site && !canTopUp(site)
 }
 
 /** 官网首页。 */
@@ -76,7 +101,10 @@ export function accountPageUrl() {
   return siteLinks().accountPageUrl
 }
 
-/** 切站后必须让下一次读取重新拉取。 */
+/** 切站后调用：旧站作废，立刻重查。 */
 export function resetSiteLinks() {
-  cached = null
+  generation++
+  inflight = null
+  cached.value = null
+  loadSiteLinks()
 }

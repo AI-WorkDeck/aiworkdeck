@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
+  <div v-if="visible && presetCents.length" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog recharge-dialog">
       <div class="awd-header recharge-header">
         <span class="awd-title">{{ $t('admin.rechargeTitle') }}</span>
@@ -24,7 +24,7 @@
               @click="pickPreset(cents)"
             >
               <span class="recharge-preset-cur">{{ currencySymbol }}</span>
-              <span class="recharge-preset-text">{{ (cents / 100).toFixed(0) }}</span>
+              <span class="recharge-preset-text">{{ exactAmount(cents) }}</span>
             </div>
           </div>
           <span class="recharge-label recharge-custom-label">{{ $t('admin.rechargeCustomLabel') }}</span>
@@ -42,8 +42,8 @@
           </div>
           <span v-if="inputError" class="recharge-error">{{ inputError }}</span>
           <!-- component :is 'button'：uni-h5 会把模板里的 button 标签换成自带样式的 uni-button -->
-          <div v-if="isCnSite" class="recharge-pro-upsell">
-            <span class="recharge-pro-upsell-text">{{ $t('admin.rechargeProUpsellText') }}</span>
+          <div v-if="planOffer" class="recharge-pro-upsell">
+            <span class="recharge-pro-upsell-text">{{ planOffer }}</span>
             <component :is="'button'" type="button" class="recharge-pro-upsell-btn" @click="openProSubscribe">{{ $t('admin.rechargeProUpsellBtn') }}</component>
           </div>
         </template>
@@ -89,20 +89,17 @@
 <script>
 import { errorText } from '@/utils/errorToast.js'
 // Also mounted as a standalone app by requireRecharge: use native elements and click/input events.
-// 充值弹窗（dev-board#184）：档位按站点（cn ¥50/¥100/¥300，intl $10/$20/$50，与官网
-// RechargeDialog 一致）+ 自定义金额；微信站站内渲染二维码，Stripe 站外跳浏览器。
+// 充值弹窗（dev-board#184）：档位按站点取品牌的 pricing.json（与官网同一份）+ 自定义金额；微信站站内渲染二维码，Stripe 站外跳浏览器。
 // 两种形态都轮询 getRechargeStatus，paid 即成功。
 //
 // 轮询清理红线（本仓踩过：Stripe 回跳轮询被 cleanup 掐死）：定时器句柄存在组件实例上，
 // beforeUnmount 与「关闭弹窗」都只清**自己的**定时器，不写任何全局 [open] 态互斥逻辑。
 import { createAccountRecharge, getRechargeStatus, getAccountBalance } from '@/services/api.js'
+import { exactAmount, planOf, topUpAmounts } from '@/utils/offers.js'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
-import { siteLinks } from '@/utils/siteLinks.js'
+import { activeSite, loadSiteLinks } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 
-// 与官网 RechargeDialog 一致的档位（单位：分）
-const PRESETS_CN = [5000, 10000, 30000]
-const PRESETS_INTL = [1000, 2000, 5000]
 // 自定义金额上限：1 万元（与后端 RECHARGE_MAX_CENTS 同）
 const MAX_YUAN = 10000
 // 轮询：3 秒一次，上限 5 分钟
@@ -131,14 +128,22 @@ export default {
     }
   },
   computed: {
+    /** 正在使用的站点；没查到之前整个弹窗不出，换站后档位与币种跟着换 */
+    site() {
+      return activeSite()
+    },
     isCnSite() {
-      return siteLinks().current === 'cn'
+      return this.site === 'cn'
     },
     currencySymbol() {
       return this.isCnSite ? '¥' : '$'
     },
     presetCents() {
-      return this.isCnSite ? PRESETS_CN : PRESETS_INTL
+      return topUpAmounts(this.site)
+    },
+    /** 套餐只在国内站能在应用内开通 */
+    planOffer() {
+      return (this.isCnSite && planOf('cn', this.$t, this.$i18n.locale)?.offer) || ''
     },
     amountText() {
       return this.currencySymbol + (this.amountCents / 100).toFixed(2)
@@ -154,16 +159,25 @@ export default {
       let cents = this.selectedCents
       if (this.customInput.trim()) cents = this.parseCustomCents(this.customInput)
       if (!cents) return this.$t('admin.rechargeSubmit')
-      return this.$t('admin.rechargeSubmit') + ' ' + this.currencySymbol + (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2))
+      return this.$t('admin.rechargeSubmit') + ' ' + this.currencySymbol + exactAmount(cents)
     },
   },
   watch: {
+    site(now) {
+      // 换了站，上一站选的金额与已下的单都不算数
+      if (now && this.visible && !this.presetCents.length) this.close() // nothing is sold there
+      else if (now && this.visible) {
+        this.resetState()
+        this.checkBillingLine()
+      }
+    },
     visible: {
       immediate: true,
       handler(v) {
         if (v) {
           this.resetState()
           this.checkBillingLine()
+          this.requireSite()
         } else {
           // 弹窗被宿主关掉（v-model）也要停轮询——只清自己的定时器
           this.stopPolling()
@@ -175,6 +189,15 @@ export default {
     this.stopPolling()
   },
   methods: {
+    exactAmount,
+    /** 站点查不到就说明原因并关掉，不猜一个站点来定价。 */
+    async requireSite() {
+      await loadSiteLinks()
+      if (!this.visible || this.presetCents.length) return
+      if (this.site) return this.close()
+      uni.showToast({ title: this.$t('admin.rechargeCreateFailed'), icon: 'none' })
+      this.close()
+    },
     resetState() {
       this.stopPolling()
       this.bqtRenewPoints = ''
@@ -211,9 +234,9 @@ export default {
       const s = String(raw || '').trim()
       if (!s) return null
       if (!/^\d+(\.\d{1,2})?$/.test(s)) return null
-      const yuan = Number(s)
-      if (!(yuan > 0) || yuan > MAX_YUAN) return null
-      return Math.round(yuan * 100)
+      const [whole, part = ''] = s.split('.')
+      const cents = Number(whole) * 100 + Number(part.padEnd(2, '0'))
+      return cents > 0 && cents <= MAX_YUAN * 100 ? cents : null
     },
     async submit() {
       if (this.submitting || this.bqtOnly) return
@@ -232,8 +255,10 @@ export default {
       }
       this.inputError = ''
       this.submitting = true
+      const { site } = this
       try {
         const res = await createAccountRecharge(cents)
+        if (site !== this.site) return // the site changed meanwhile: this order belongs to the one before
         // Closed (Esc / mask / Close) while the order was being created: don't open the pay page
         // or start polling behind a closed dialog (same guard as ProSubscribeDialog / PluginSubscribeDialog).
         if (!this.visible) return

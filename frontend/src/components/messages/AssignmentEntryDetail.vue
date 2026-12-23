@@ -99,6 +99,7 @@ import { ICONS } from '@/config/icons.js'
 import { getAssignmentEntry, decideAssignmentEntry, retryAssignmentEntry } from '@/services/assignments.js'
 import { entryStateLabel, entryTriggerText, costText, shortDateTime, splitFilenameSuffix } from '@/utils/assignmentFormat.js'
 import { errorText } from '@/utils/errorToast.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 
@@ -241,7 +242,8 @@ export default {
         // from the list, which picks up the waiting file.
         if (code === 'NO_BALANCE') {
           const list = this.canOpenAssignments ? [{ key: 'list', label: this.$t('assignments.entry.openList') }] : []
-          return [{ key: 'topUp', label: this.$t('errors.actions.topUp'), primary: true }, ...list, ignore]
+          const topUp = !topUpClosed() ? [{ key: 'topUp', label: this.$t('errors.actions.topUp'), primary: true }] : []
+          return [...topUp, ...list, ignore]
         }
         if (LIST_FIRST.includes(code) && this.canOpenAssignments) return [{ key: 'list', label: this.$t('assignments.entry.openList'), primary: true }, ignore]
         return entry.canRetry ? [{ key: 'retry', label: this.$t('common.retry'), primary: true }, ignore] : [ignore]

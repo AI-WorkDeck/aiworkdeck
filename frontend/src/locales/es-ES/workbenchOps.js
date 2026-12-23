@@ -88,7 +88,6 @@ export default {
   "ocrLocalFailedConfirm": "Usar reconocimiento en la nube",
   "ocrAlreadySearchable": "«{name}» ya tiene capa de texto y permite búsquedas; no se creó ningún archivo nuevo",
   "ocrStopped": "Detenido; {count} archivo(s) sin procesar",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Acciones de pestaña",
     "close": "Cerrar",

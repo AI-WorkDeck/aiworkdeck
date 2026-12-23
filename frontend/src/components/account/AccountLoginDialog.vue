@@ -31,7 +31,7 @@
       <div v-if="variant === 'dialog'" class="awd-login-close" role="button" :title="$t('account.loginDialog.close')" @click="cancel">&#x2715;</div>
 
       <!-- Logo 图片自带产品名字标，下面不再重复写一行文字标题 -->
-      <img class="unlock-logo awd-brand-logo" src="/static/logo_full_v2.png" :alt="$t('common.productName')" />
+      <img class="unlock-logo" :class="{ 'awd-brand-logo': logo.recolour }" :src="logo.src" :alt="$t('common.productName')" />
 
       <!-- 弹层形态：顶部一句说明是哪个功能要账户 -->
       <div v-if="variant === 'dialog'" class="awd-login-reason" :role="reason === 'expired' ? 'alert' : undefined">{{ reasonText }}</div>
@@ -81,8 +81,7 @@
       <div v-show="mode === 'login'" class="unlock-main">
         <div class="unlock-title">{{ $t('onboarding.unlock.title') }}</div>
         <div class="unlock-desc">{{ $t(authFlow === 'setup' ? 'accountPassword.setupHint' : authFlow === 'reset' ? 'accountPassword.resetHint' : (isPhoneSite ? 'accountPassword.intro' : 'accountPassword.introEmail')) }}</div>
-        <div v-if="promoActive" class="unlock-promo">{{ $t('onboarding.unlock.promoLine', { amount: promoAmount }) }}</div>
-        <div v-else-if="isPhoneSite && mode === 'login' && (authFlow === 'register' || authFlow === 'password')" class="unlock-promo">{{ $t('onboarding.unlock.proIntroBanner') }}</div>
+        <div v-if="planBanner && mode === 'login' && (authFlow === 'register' || authFlow === 'password')" class="unlock-promo">{{ planBanner }}</div>
 
         <div class="unlock-form">
           <!-- 标识符按站点取：cn 是手机号，intl 是邮箱。两个字段各自保留输入。 -->
@@ -149,7 +148,7 @@
           </div>
           <div v-if="authFlow === 'setup' || authFlow === 'reset'" class="unlock-desc">{{ $t('accountPassword.passwordHint') }}</div>
           <!-- 国际站注册/设密：可选填 Circle 联盟所邀请码（dev-board#1665） -->
-          <div v-if="!isPhoneSite && (authFlow === 'register' || authFlow === 'setup')" class="unlock-circle-box">
+          <div v-if="partnerInvites && !isPhoneSite && (authFlow === 'register' || authFlow === 'setup')" class="unlock-circle-box">
             <div class="unlock-desc" style="margin-bottom: 4px;">{{ $t('account.circleInviteLabel') }}</div>
             <div class="unlock-field-box">
               <component
@@ -318,7 +317,9 @@
 </template>
 
 <script>
-import { SOURCE_URL } from '@/config/brand.js'
+import { brandLogo } from '@/utils/brandLogo.js'
+import { IS_DEFAULT_BRAND, SOURCE_URL, asksCrossBorderConsent } from '@/config/brand.js'
+import { planOf } from '@/utils/offers.js'
 import { localizeSites } from '@/utils/siteNames.js'
 import { activateLicense, getLicenseStatus, getSiteStatus, selectSite, sendAccountLoginCode, loginAccount, getAccountCaptchaConfig, getAccountCaptchaChallenge, accountPasswordOperation, createBqtScanSession, pollBqtScanStatus, getAppLanguageRemote, saveAppLanguageRemote } from '@/services/api.js'
 import { setupCaptcha, teardownCaptcha } from '@/utils/captcha.js'
@@ -336,9 +337,6 @@ import LanguagePicker from '@/components/LanguagePicker.vue'
 
 // 与站点无关（GitHub README），不走 siteBaseUrl()
 const TRIAL_CODE_URL = SOURCE_URL && `${SOURCE_URL}#readme`
-
-// 共创开发者计划注册赠金的窗口末端：北京时间 2026-10-01 00:00（= 2026-09-30 16:00 UTC）。
-const PROMO_END_TS = Date.parse('2026-09-30T16:00:00Z')
 
 // 首装按界面语言预选站点只做一次，落本机标记（与原解锁页同一个键）
 const SITE_PRESELECT_KEY = 'awd_site_preselected'
@@ -380,6 +378,7 @@ export default {
       email: '',
       smsCode: '',
       inviteCode: '',
+      partnerInvites: IS_DEFAULT_BRAND, // 联盟所邀请码是我们自己的计划，换标产品没有
       bqtSession: null,
       bqtScanEnabled: false,
       bqtLoading: false,
@@ -412,17 +411,18 @@ export default {
     }
   },
   computed: {
+    logo() {
+      return brandLogo(this.$i18n.locale)
+    },
     isPhoneSite() {
       return this.siteStatus.current !== 'intl'
     },
     codeIdentifier() {
       return this.isPhoneSite ? (this.phone || '').trim() : (this.email || '').trim()
     },
-    promoActive() {
-      return Date.now() < PROMO_END_TS
-    },
-    promoAmount() {
-      return this.isPhoneSite ? '¥99.99' : '$9.90'
+    /** 套餐的体验价只在国内站能买；品牌没有定价就没有这一行 */
+    planBanner() {
+      return (this.siteStatus.current === 'cn' && planOf('cn', this.$t, this.$i18n.locale)?.banner) || ''
     },
     isEn() {
       return this.uiLang === 'en-US' || !String(this.uiLang || 'zh-CN').startsWith('zh')
@@ -464,10 +464,10 @@ export default {
     submitBusy() {
       return this.loggingIn || this.unlocking || this.compatLoading
     },
-    /** 当前站点是否征求跨境单独同意（后端站点表 cross-border-consent；缺字段按要征求）。 */
+    /** 当前站点是否征求跨境单独同意（后端站点表 cross-border-consent；缺字段按要征求；后端还没答时看品牌文件夹）。 */
     crossBorderApplies() {
       const cur = (this.siteStatus.sites || []).find((s) => s && s.id === this.siteStatus.current)
-      return !cur || cur.crossBorderConsent !== false
+      return cur ? cur.crossBorderConsent !== false : asksCrossBorderConsent(this.siteStatus.current)
     },
     consentsReady() {
       return this.agreementChecked && (this.crossBorderChecked || !this.crossBorderApplies)

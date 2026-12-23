@@ -4,7 +4,7 @@
 //
 //   - `virtual:brand` (also `#brand`, which plain Node can resolve through package.json "imports"): resolveBrand(),
 //     one named export per field, so a bundle keeps only the fields it reads, plus `mark`, the logo
-//     mark as a data: URL, and `colours`, the roles of palette.json;
+//     mark as a data: URL, `colours`, the roles of palette.json, and `lockups`, the addresses of the logo with the name;
 //   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
 //   - brand tokens ([[brand]], ...) in HTML pages, in uni-app's pages.json and manifest.json, and in every
 //     src/locales/<locale>/<file>.js, so nothing is left to replace when the program runs;
@@ -93,8 +93,17 @@ export async function brandMessages(file, loaded) {
   // The files hold the default brand's own texts in 20 languages; copy.json of another brand has Chinese and English.
   if (!loaded.isDefault) {
     const lang = { 'zh-CN': 'zh', 'zh-TW': 'zh-Hant' }[locale] || 'en'
-    if (name === 'onboarding') messages.unlock.brand = asMessage(signInCopy(loaded.copy.copy, values.brand, lang))
-    if (name === 'account') messages.footerTagline = asMessage(signInCopy(loaded.copy.copy, values.brand, lang).valueStatement)
+    if (name === 'onboarding') {
+      messages.unlock.brand = asMessage(signInCopy(loaded.copy.copy, values.brand, lang))
+      // Our notices name the AI providers of our two sites; the operator of another brand has its own.
+      messages.unlock.crossBorderNoticeBody = messages.unlock.crossBorderNoticeBodyDomestic = messages.unlock.crossBorderNoticeBodyNeutral
+    }
+    // Invite codes of partner firms are a program of ours; what another brand hands out are gift codes.
+    if (name === 'admin') Object.assign(messages, { walletRedeemTitle: messages.giftCodeTitle, walletRedeemPlaceholder: messages.giftCodeTitle, walletRedeemBtn: messages.giftCodeBtn })
+    if (name === 'account') {
+      const texts = asMessage(signInCopy(loaded.copy.copy, values.brand, lang))
+      Object.assign(messages, { footerTagline: texts.valueStatement, productSubtitle: texts.tagline })
+    }
   }
   return messages
 }
@@ -124,6 +133,22 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
     const out = publicPath.replace(/\.\w+$/, path.extname(file))
     files.set(out, file)
     pictures.set(`/${publicPath}`, out)
+  }
+  // The lockup of single languages and the ones for dark backgrounds go next to the picture for logo.lockup.
+  const lockups = {}
+  const lockupFile = Object.entries(assets).find(([, key]) => key === 'logo.lockup')?.[0]
+  if (lockupFile) {
+    const { locales = {}, ...main } = loaded.brand.assets.logo
+    for (const [name, lockup] of Object.entries({ main, ...locales })) {
+      for (const [theme, key] of [['light', 'lockup'], ['dark', 'lockupOnDark']]) {
+        if (!lockup[key]) continue
+        const file = path.join(loaded.dir, lockup[key])
+        const extra = [...(name === 'main' ? [] : [name]), ...(theme === 'dark' ? ['dark'] : [])].map((part) => `.${part}`).join('')
+        const out = lockupFile.replace(/\.\w+$/, extra + path.extname(file))
+        files.set(out, file);
+        (lockups[name] ||= {})[theme] = out
+      }
+    }
   }
   const fonts = (loaded.theme.fonts.files || []).map((font) => {
     const out = `static/brand-fonts/${path.basename(font.src)}`
@@ -167,7 +192,8 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       if (LOCALE_FILE.test(id)) return `export default ${JSON.stringify(offers(loaded, id) ? await brandMessages(id, loaded) : {})}`
       if (id === MODULE) {
         // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
-        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded), mark: markDataUrl(loaded), colours: loaded.palette.roles }
+        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded), mark: markDataUrl(loaded), colours: loaded.palette.roles,
+          lockups: Object.fromEntries(Object.entries(lockups).map(([name, of]) => [name, Object.fromEntries(Object.entries(of).map(([theme, out]) => [theme, base + out]))])) }
         return Object.entries(values).map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}`).join('\n')
       }
       return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined

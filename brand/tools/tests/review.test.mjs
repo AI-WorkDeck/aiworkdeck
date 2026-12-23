@@ -7,7 +7,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import zlib from 'node:zlib'
 import { checkOutput } from '../check-output.mjs'
 import { scanSource } from '../check-source.mjs'
 import { DEFAULT_BRAND_DIR, KIT_DIR, loadBrand } from '../lib/brand.mjs'
@@ -170,6 +169,13 @@ test('7: a finished page that shows a raw token fails the output check', () => {
   assert.deepEqual(found({ 'out/index.html': '<h1>[[brand]]</h1>' }), ['unreplaced token'])
   assert.deepEqual(found({ 'App/Info.plist': '<string>[[brand.short]]</string>' }), ['unreplaced token'])
   assert.deepEqual(found({ 'assets/index.js': 'x="[[brand]]"' }), [], 'a script replaces its tokens when it runs')
+  for (const root of ['app.jar/static', 'backend/target/classes/static']) {
+    for (const page of ['feedback-console', 'tabular-share']) assert.deepEqual(found({ [`${root}/${page}/index.html`]: '<title>[[brand]]</title>' }), [], `the backend fills in ${root}/${page}`)
+    assert.deepEqual(found({ [`${root}/other/index.html`]: '<title>[[brand]]</title>' }), ['unreplaced token'], 'the backend fills in no other page')
+  }
+  const panel = 'app.jar/bundled-plugins/lawfirm-management/web/index.html'
+  assert.deepEqual(found({ [panel]: '<title>律所管理 · [[brand]]</title>' }), [], 'panel.js fills in the title')
+  assert.deepEqual(found({ [panel]: '<title>x</title><h1>[[brand]]</h1>' }), ['unreplaced token'], 'panel.js does not fill in the text of the page in Chinese')
 })
 
 test('8: copy.json is checked field by field', () => {
@@ -258,15 +264,15 @@ test('14: a new brand needs a square mark; ours is a named exception', () => {
 // ---- Second round (section "Recheck" of the review)
 
 test('2b: a raw token in an assembled text fails, also in a key that is new', () => scratch((dir) => {
-  copyOf(dir, 'official-plugins/voice/manifest.json', 'official-plugins/voice/l10n')
+  put(dir, { 'official-plugins/x/manifest.json': '{"id":"x","name":"X"}', 'official-plugins/x/l10n/en-US.json': '{"a":"Open AI WorkDeck"}' })
   put(dir, { 'backend/src/main/java/com/checkba/service/ai/PluginTexts.java': '// l10n BrandConfig.get().resolve(\nclass PluginTexts {}' })
   const golden = path.join(dir, 'golden')
   assert.equal(compare(dir, '--record', '--scope', 'plugins', '--golden', golden).status, 0)
   assert.equal(compare(dir, '--compare', '--scope', 'plugins', '--golden', golden).status, 0)
-  edit(path.join(dir, 'official-plugins/voice/l10n/en-US.json'), (j) => { j['new.key'] = 'Open [[brand.tagline]]' })
+  edit(path.join(dir, 'official-plugins/x/l10n/en-US.json'), (j) => { j['new.key'] = 'Open [[brand.tagline]]' })
   const run = compare(dir, '--compare', '--scope', 'plugins', '--golden', golden)
   assert.equal(run.status, 1)
-  assert.match(run.stderr, /RAW {3}plugins\/strings\.json voice\/en-US > new\.key: .*\[\[brand\.tagline\]\]/)
+  assert.match(run.stderr, /RAW {3}plugins\/strings\.json x\/en-US > new\.key: .*\[\[brand\.tagline\]\]/)
   assert.notEqual(compare(dir, '--record', '--scope', 'plugins', '--golden', golden).status, 0, 'a raw token is not recorded either')
 }))
 
@@ -323,6 +329,8 @@ test('7b: a raw token in a finished page is found in every encoding and at every
   pythonZip(path.join(dir, 'c.zip'), 'deep/a.zip', path.join(dir, 'a.zip'))
   for (const f of ['Info.plist', 'a.zip', 'b.zip', 'c.zip']) assert.deepEqual(found({ [f]: fs.readFileSync(path.join(dir, f)) }), ['unreplaced token'], f)
   assert.deepEqual(found({ 'Info.plist': Buffer.from(wide).swap16() }), ['unreplaced token'], 'the other byte order')
+  const encodings = (data) => scratch((d) => { put(d, { 'Info.plist': data }); return checkOutput([d], { brand: load(ACME) }).found.map((h) => h.encoding) })
+  assert.deepEqual([encodings(page), encodings(wide), encodings(Buffer.from(wide).swap16())], [['utf8'], ['utf16le'], ['utf16be']])
 }))
 
 test('8b: a wrong shape gives a field message, not a crash', () => {

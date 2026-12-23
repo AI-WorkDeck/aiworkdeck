@@ -75,7 +75,7 @@
           <!-- Round-2 P1: 暂停/恢复、编辑、删除直接可见可点，不藏在无标签的「⋯」里 -->
           <div class="as-row-actions">
             <component :is="'button'" v-if="item.state !== 'COMPLETED'" type="button" class="as-toggle" :aria-pressed="item.state === 'PAUSED' ? 'true' : 'false'" @click="togglePause(item, $event)">{{ item.state === 'PAUSED' ? $t('assignments.resume') : $t('assignments.pause') }}</component>
-            <component :is="'button'" v-if="item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE'" type="button" class="as-action-btn as-topup-btn" @click="topUp($event)">{{ $t('errors.actions.topUp') }}</component>
+            <component :is="'button'" v-if="needsTopUp(item)" type="button" class="as-action-btn as-topup-btn" @click="topUp($event)">{{ $t('errors.actions.topUp') }}</component>
             <component :is="'button'" type="button" class="as-action-btn as-edit-btn" :title="$t('assignments.edit')" @click="openEdit(item, $event)">{{ $t('assignments.edit') }}</component>
             <component :is="'button'" type="button" class="as-action-btn as-delete-btn is-danger" :title="$t('common.delete')" @click="remove(item, $event)">{{ $t('common.delete') }}</component>
           </div>
@@ -127,6 +127,7 @@ import { listAssistantAssignments } from '@/services/assistants.js'
 import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle, instructionSubtitle } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 import { requireRecharge } from '@/utils/requireAccount.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
@@ -310,7 +311,7 @@ export default {
       this._menuItemId = item.id
       const actions = [{ key: 'openEdit', label: this.$t('assignments.edit') }, { key: 'remove', label: this.$t('common.delete'), danger: true }]
       if (item.state === 'ACTIVE') actions.unshift({ key: 'togglePause', label: this.$t('assignments.pause') })
-      if (item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE') actions.unshift({ key: 'topUp', label: this.$t('errors.actions.topUp') })
+      if (this.needsTopUp(item)) actions.unshift({ key: 'topUp', label: this.$t('errors.actions.topUp') })
       this.$emit('open-menu', { actions, label: this.$t('assignments.more'), anchor: event.currentTarget })
     },
     // 菜单开着时列表可能重读过：按 id 找现在的那一行
@@ -335,6 +336,9 @@ export default {
       return item && item.state === 'PAUSED' ? this.$t('assignments.state.paused') : this.stateText(item)
     },
     currencyName(currency) { return currency === 'USD' || currency === 'CNY' ? this.$t('assignments.currency.' + currency) : (currency || '') },
+    needsTopUp(item) {
+      return item.state === 'PAUSED' && item.pausedReason === 'NO_BALANCE' && !topUpClosed()
+    },
     topUp(event) {
       if (event && event.detail > 0 && event.currentTarget && typeof event.currentTarget.blur === 'function') event.currentTarget.blur()
       requireRecharge()

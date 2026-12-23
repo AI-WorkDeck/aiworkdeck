@@ -46,8 +46,10 @@ function scan({ files, names }, { brand, extraArt = [], allowFile = ALLOW_FILE }
   const allow = readAllowList(allowFile)
   const out = { files: files.length, bytes: files.reduce((n, f) => n + f.size, 0), found: [], allowed: new Map(), sealed: [] }
   const take = (hits) => {
-    for (const { line, before, ...hit } of hits.map((h) => ({ before: '', ...h }))) {
-      const reason = allow.allows({ ...hit, before })
+    for (const h of hits) {
+      const reason = allow.allows(h)
+      // The text around a hit is long and only the allow list needs it.
+      const hit = { ...h, line: undefined, before: undefined }
       if (reason) out.allowed.set(reason, (out.allowed.get(reason) || 0) + 1)
       else out.found.push(hit)
     }
@@ -130,7 +132,8 @@ async function main() {
   const lines = [...places].map(([l, n]) => `FAIL  ${l}${n > 1 ? ` x${n}` : ''}`)
   for (const l of all ? lines : lines.slice(0, 200)) console.error(l)
   if (!all && lines.length > 200) console.error(`... and ${lines.length - 200} more; --list prints them all`)
-  for (const s of sealed) console.error(`FAIL  ${s.file}: cannot be searched (${s.kind}); unpack it and check the result`)
+  for (const s of sealed) console.error(`FAIL  ${s.file}: cannot be searched (${s.kind})`)
+  if (sealed.length) console.error('To search them, install 7-Zip and run this again (macOS: brew install sevenzip, Ubuntu: sudo apt install 7zip, Windows: 7-zip.org).\nOr unpack each file yourself and give the unpacked folder to this command.')
   for (const [reason, n] of allowed) console.log(`allowed ${n}: ${reason}`)
   console.log(`${brand.id}: ${files} files, ${(bytes / 1048576).toFixed(1)} MB searched; ${found.length} value(s) of the default brand, ${sealed.length} unopened container(s)`)
   if (found.length || sealed.length) process.exit(1)

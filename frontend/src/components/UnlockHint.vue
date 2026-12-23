@@ -1,15 +1,15 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="unlock-hint">
+  <view v-if="!skuId || unlockable" class="unlock-hint">
     <text class="unlock-hint-text">{{ text }}</text>
     <text class="unlock-hint-link" @tap.stop="onLearnMore">{{ linkText }}</text>
     <view
-      v-if="isCnSite"
+      v-if="planButton"
       class="unlock-hint-pro"
       @tap.stop="onSubscribePro"
     >
-      <text class="unlock-hint-pro-text">{{ t('onboarding.hint.subscribeProBtn') }}</text>
+      <text class="unlock-hint-pro-text">{{ planButton }}</text>
     </view>
     <view
       v-if="skuId"
@@ -37,7 +37,9 @@ import { openExternalUrl } from '@/utils/externalLink.js'
 import { purchaseFeatureSku } from '@/services/api.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { requireRecharge, requireSubscription } from '@/utils/requireAccount.js'
-import { siteLinks } from '@/utils/siteLinks.js'
+import { canUnlock, planOf } from '@/utils/offers.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
+import { activeSite, topUpClosed } from '@/utils/siteLinks.js'
 import { t } from '@/i18n'
 
 export default {
@@ -69,8 +71,12 @@ export default {
     return { purchasing: false }
   },
   computed: {
-    isCnSite() {
-      return siteLinks().current === 'cn'
+    /** 套餐只在国内站能在应用内开通 */
+    planButton() {
+      return (activeSite() === 'cn' && planOf('cn', t, getAppLanguage())?.button) || ''
+    },
+    unlockable() {
+      return canUnlock(activeSite(), this.skuId)
     },
   },
   methods: {
@@ -109,10 +115,12 @@ export default {
       } catch (e) {
         if (e && e.reason === 'insufficient_credits') {
           // 余额不足：直接打开应用内充值弹层
+          const topUp = !topUpClosed()
           uni.showModal({
             title: t('onboarding.hint.purchaseFailed'),
             content: (e && e.message) || '',
-            confirmText: t('onboarding.hint.goRecharge'),
+            showCancel: topUp,
+            confirmText: topUp ? t('onboarding.hint.goRecharge') : t('workbenchOps.okKnown'),
             success: (res) => {
               if (res.confirm) void requireRecharge()
             },

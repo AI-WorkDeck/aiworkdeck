@@ -35,6 +35,8 @@ export default {
   "marketplaceUnavailable": "No se puede acceder ahora al Mercado de plugins; los plugins instalados siguen funcionando. Revisa tu conexión y pulsa «Actualizar».",
   "pluginInstallFailed": "No se pudo instalar «{name}»; no se cambió nada más. Inténtalo más tarde; si sigue fallando, envía comentarios con los detalles.",
   "unknown": "No ha funcionado. Inténtalo de nuevo; si sigue ocurriendo, envía comentarios con los detalles.",
+  // The brand sells no top-up on this site: same words as backend/src/main/resources/i18n/no-top-up.json
+  "noTopUp": { "creditsUsedUp": "Tu crédito se ha agotado. Ponte en contacto con el operador de este servicio.", "balanceTooLowForRequest": "Tu saldo de IA no alcanza para esta solicitud; no se ha cobrado. Ponte en contacto con el operador de este servicio.", "turnStopped": "Tu crédito de IA se ha agotado, por lo que la IA se detuvo aquí. El paso que alcanzó el límite no se ha cobrado; los pasos completados antes cuentan en el coste de este turno. Ponte en contacto con el operador de este servicio." },
   "actions": {
     "retry": "Reintentar",
     "details": "Detalles",
