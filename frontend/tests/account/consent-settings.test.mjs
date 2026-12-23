@@ -74,3 +74,9 @@ test('发送前就被同意闸拦下时出同意卡，不是笼统的报错；�
   assert.match(overview, /uni\.\$on\('awd:consent-required', this\._onConsentRequired\)/)
   assert.match(overview, /uni\.\$off\('awd:consent-required', this\._onConsentRequired\)/)
 })
+
+test('启动时的同意框每次启动只问一次：刚撤回同意、从设置返回工作台时不再弹', () => {
+  const overview = read('pages/project-overview/project-overview.vue')
+  assert.match(overview, /\nlet consentCheckedThisRun = false\n/)
+  assert.match(overview, /this\.showConsentPrompt : consentCheckedThisRun\) return/)
+})

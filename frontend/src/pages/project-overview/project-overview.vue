@@ -2941,6 +2941,8 @@ import { companyLabelKey } from '@/config/projectTypes.js'
 // 5 = 一件案子同时对着看的参考页大致就这么多；再往后的尾巴是冷的，被淘汰时重新加载
 // 也能回到正确的那一页（地址已经跟着导航走了），不会退回默认首页。
 const WEB_KEEPALIVE_MAX = 5
+// 同意框每次启动只问一次：工作台页面会重建（从设置返回），刚撤回同意的人不该一回来就被再问
+let consentCheckedThisRun = false
 
 export default {
   mixins: [explorerRecordingMixin, explorerOcrMixin],
@@ -5499,9 +5501,9 @@ export default {
     // 每次启动最多问一次；查不到就不问（对话里还有同意卡兜底）
     async checkCrossBorderConsentOnce(blocked) {
       // 刚有功能被拦下时再问；用户点过「以后再说」就不追着弹，提示文字里写着去哪里勾
-      if (blocked === true ? this._consentAskedAfterBlock || this.showConsentPrompt : this._consentChecked) return
+      if (blocked === true ? this._consentAskedAfterBlock || this.showConsentPrompt : consentCheckedThisRun) return
       if (blocked === true) this._consentAskedAfterBlock = true
-      this._consentChecked = true
+      consentCheckedThisRun = true
       try {
         const res = await getCrossBorderConsent()
         const data = (res && res.data) || res || {}
