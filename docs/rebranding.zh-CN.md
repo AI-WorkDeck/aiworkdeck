@@ -163,27 +163,49 @@ node brand/tools/validate.mjs --release ~/brand-qinghe
 
 ### 桌面端
 
-在 GitHub 上构建，不需要自己准备 Mac 和 Windows 电脑。在 `aiworkdeck` 的 fork 里新建一个文件
-`.github/workflows/my-brand.yml`（这是唯一要加的文件，上游没有同名文件，更新时不会冲突）：
+> 尚未完成：下面的 GitHub 流程还没有成功跑过一次，跑通后会去掉这句话。
+
+**在 GitHub 上构建**，不需要自己准备 Mac 和 Windows 电脑。在 `aiworkdeck` 的 fork 里打开 Actions，新建一个文件
+`.github/workflows/my-desktop.yml`。这是唯一要加的文件，上游没有同名文件，更新时不会冲突：
 
 ```yaml
-name: 青禾案头
+name: My desktop app
 on:
   workflow_dispatch:
     inputs:
-      version: { description: '版本号，例如 0.98.0-qinghe.1', required: true }
+      version: { description: '0.98.0-qinghe.1', required: true }
 jobs:
   desktop:
-    uses: ./.github/workflows/desktop-build.yml
+    uses: ./.github/workflows/brand-desktop.yml
     with:
-      brand_repo: 你的组织/brand-qinghe
-      version: ${{ inputs.version }}
-    permissions: { contents: write, id-token: write }
+      brand_repo: 你的组织/brand-qinghe   # 品牌文件夹不在仓库最上层时，再加一行 brand_path
+      version: ${{ inputs.version }}      # 上游版本-代号.序号
     secrets: inherit
 ```
 
-品牌仓库是私有的，所以要在 fork 的「Settings → Secrets」里加一个能读它的令牌，名字是 `BRAND_REPO_TOKEN`。
-要给 Mac 安装包签名和公证，再加 `CSC_LINK`、`APPLE_API_*` 这几个密钥。不签名也能构建，但用户打开时系统会拦。
+在 Actions 页面运行它。macOS 和 Windows 的安装包在这次运行的「Artifacts」里下载，不会自动发布到任何地方。
+
+下面的密钥都是可选的，在 fork 的「Settings → Secrets and variables → Actions」里添加。运行结束后的摘要会写明哪些没有签名。
+
+| 密钥 | 用途 |
+|---|---|
+| `BRAND_REPO_TOKEN` | 品牌仓库是私有的时候，用来读取它 |
+| `CSC_LINK`、`CSC_KEY_PASSWORD` | macOS 签名：Developer ID Application 证书（.p12 转成 base64）和密码 |
+| `APPLE_API_KEY_B64`、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER` | macOS 公证：App Store Connect API 密钥（.p8 转成 base64） |
+| `WIN_CSC_LINK`、`WIN_CSC_KEY_PASSWORD` | Windows 签名：证书（.pfx 转成 base64）和密码 |
+| `AZURE_SIGNING_TENANT_ID`、`AZURE_SIGNING_CLIENT_ID`、`AZURE_SIGNING_CLIENT_SECRET`、`AZURE_SIGNING_ENDPOINT`、`AZURE_SIGNING_ACCOUNT`、`AZURE_SIGNING_PROFILE` | Windows 改用 Azure Artifact Signing，代替 .pfx |
+
+**在自己的电脑上构建**：
+
+```bash
+AWD_BRAND_DIR=~/brand-qinghe desktop/scripts/build-app.sh 0.98.0-qinghe.1
+```
+
+**没有签名会怎样**：安装包能构建出来，但只适合自己测试，不要发给客户。
+
+- macOS：从网上下载后打不开，系统提示无法验证开发者，或说软件已损坏。用户要到「系统设置 → 隐私与安全性」里手动放行，有些公司的电脑不允许这样做。
+- Windows：会弹出蓝色的 SmartScreen 警告，写着「未知发布者」，要点「更多信息 → 仍要运行」。公司电脑和杀毒软件可能直接拦下。
+- 只签名、没有公证的 macOS 安装包同样会被拦。
 
 ### 手机端
 
