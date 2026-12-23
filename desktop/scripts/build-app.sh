@@ -47,6 +47,12 @@ echo "$brand $version for $platform"
 
 say "Web UI and editor"
 (cd frontend && { [ -d node_modules ] || npm ci; } && npm run build:h5 && npm run build:zetaoffice)
+# The editor engine of our releases; without this address the script would take a generic one without the Chinese UI
+if [ -z "${LOWA_BASE_URL:-}" ]; then
+  LOWA_BASE_URL=$(sed -n 's/^ *LOWA_BASE_URL: *//p' .github/workflows/desktop-build.yml | head -1 | tr -d '\r')
+  [ -n "$LOWA_BASE_URL" ] || { echo "No editor engine: .github/workflows/desktop-build.yml names no LOWA_BASE_URL" >&2; exit 1; }
+fi
+export LOWA_BASE_URL
 node desktop/scripts/fetch-lowa-assets.js
 
 say "Backend"
