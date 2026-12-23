@@ -88,6 +88,7 @@ class NewFileCloudSpaceTest {
     @Autowired ProjectFileService service;
     @Autowired AiDocxExportService export;
     @Autowired CloudStorageQuotaService quotaService;
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
     @Autowired ProjectFileRepository files;
     @Autowired ProjectRepository projects;
     @Autowired UserRepository users;
@@ -626,5 +627,79 @@ class NewFileCloudSpaceTest {
         for (String kept : List.of("见 https://example.com/data/help 说明", "文书/甲 乙/稿.docx 已存在", "2026/12/23 失败")) {
             assertTrue(NewFileFailure.error(new IllegalStateException(kept)).endsWith(kept), kept);
         }
+    }
+
+    /** 写盘之后先发生 meanwhile，然后提交失败。 */
+    private void commitFailsAfter(org.junit.jupiter.api.function.Executable meanwhile) {
+        doAnswer(i -> {
+            try { meanwhile.execute(); } catch (Throwable e) { throw new IllegalStateException(e); }
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void beforeCommit(boolean readOnly) { throw new IllegalStateException("commit refused"); }
+                    });
+            return null;
+        }).when(sessions).onChangeSignal(anyLong(), anyLong(), any());
+    }
+
+    private void inBothDeployments(org.junit.jupiter.api.function.Executable body) throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        assertDoesNotThrow(body);
+        quotaOff(body);
+    }
+
+    @Test
+    @DisplayName("新建回滚清理：磁盘上已经不是本次写入的内容（别人换过）→ 不删")
+    void rollbackLeavesAReplacedFileAlone() throws Exception {
+        Path file = root.resolve("稿.txt");
+        inBothDeployments(() -> {
+            commitFailsAfter(() -> Files.write(file, THEIR_BYTES));
+            assertFalse(success(write(Route.TEXT_ROOT, "正文")));
+            assertTrue(Files.exists(file), "别人换上去的文件被删掉了");
+            assertArrayEquals(THEIR_BYTES, Files.readAllBytes(file));
+            assertEquals(0, rows().size());
+            Files.delete(file);
+        });
+    }
+
+    @Test
+    @DisplayName("覆盖回滚写回：期间别人已经改过内容 → 不动")
+    void rollbackDoesNotRestoreOverANewerEdit() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        write(Route.TEXT_ROOT, "第一版");
+        Path file = root.resolve("稿.txt");
+        inBothDeployments(() -> {
+            commitFailsAfter(() -> Files.write(file, THEIR_BYTES));
+            assertFalse(success(write(Route.TEXT_ROOT, "第二版")));
+            assertArrayEquals(THEIR_BYTES, Files.readAllBytes(file));
+        });
+    }
+
+    @Test
+    @DisplayName("新建回滚清理：该路径已被别人登记（内容恰好相同）→ 不删")
+    void rollbackLeavesAFileSomeoneElseRegistered() throws Exception {
+        Path file = root.resolve("稿.txt");
+        inBothDeployments(() -> {
+            commitFailsAfter(() -> {
+                var tx = new org.springframework.transaction.support.TransactionTemplate(transactions);
+                tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                tx.executeWithoutResult(status -> {
+                    ProjectFile other = new ProjectFile();
+                    other.setProjectId(project);
+                    other.setName("稿.txt");
+                    other.setFileType("txt");
+                    other.setIsFolder(false);
+                    other.setSortOrder(0);
+                    other.setUserId(2L);
+                    other.setFilePath("projects/" + project + "/稿.txt");
+                    files.saveAndFlush(other);
+                });
+            });
+            assertFalse(success(write(Route.TEXT_ROOT, "正文")));
+            assertEquals(1, rows().size());
+            assertTrue(Files.exists(file), "别人登记的文件被删掉了");
+            assertEquals("正文", Files.readString(file));
+            files.delete(rows().get(0));
+            Files.delete(file);
+        });
     }
 }

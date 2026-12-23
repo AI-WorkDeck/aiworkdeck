@@ -431,7 +431,7 @@ public class ProjectFileService {
         // 带内容建文件在自托管与桌面也清理：提交失败时不留没有登记的文件。原先就在的文件一律不删。
         boolean cleansUp = officialCloud || content != null && cloudStorageQuota != null;
         boolean existedBeforeTemplate = cleansUp && storageServiceFactory.getStorageService().exists(filePath);
-        if (cleansUp && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath);
+        if (cleansUp && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath, content);
         try {
             if (content != null) {
                 storageServiceFactory.getStorageService().save(filePath, new java.io.ByteArrayInputStream(content));
@@ -1598,7 +1598,7 @@ public class ProjectFileService {
         // copy physical
         if (StringUtils.hasText(source.getFilePath())) {
             boolean officialCloud = cloudStorageQuota != null && cloudStorageQuota.isEnabled();
-            if (officialCloud) removeNewCloudFileOnRollback(projectId, newPath);
+            if (officialCloud) removeNewCloudFileOnRollback(projectId, newPath, null);
             try {
                 copyPhysicalFile(source.getFilePath(), newPath);
             } catch (Exception e) {
@@ -1609,13 +1609,20 @@ public class ProjectFileService {
         return saved;
     }
 
-    private void removeNewCloudFileOnRollback(Long projectId, String path) {
+    /**
+     * 回滚时删掉本次新写的文件。written 非空时，磁盘内容还等于它才删：自托管与桌面没有所有者锁，同名文件可能已被
+     * 另一个还没提交的新建、或用户自己的文件换掉，那时登记里查不到它。null = 官方云的模板与复制，全程持有所有者锁。
+     */
+    private void removeNewCloudFileOnRollback(Long projectId, String path, byte[] written) {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization() {
                     @Override public void afterCompletion(int status) {
                         if (status == STATUS_COMMITTED) return;
-                        try { cloudStorageQuota.removeRolledBackFile(projectId, path); }
+                        try {
+                            if (written != null && !contentEquals(path, written)) return;
+                            cloudStorageQuota.removeRolledBackFile(projectId, path);
+                        }
                         catch (Exception e) { log.error("Cloud rollback could not remove new file: {}", path, e); }
                     }
                 });
@@ -1639,14 +1646,19 @@ public class ProjectFileService {
                 new org.springframework.transaction.support.TransactionSynchronization() {
                     @Override public void afterCompletion(int status) {
                         if (status != STATUS_ROLLED_BACK) return;
-                        var storage = storageServiceFactory.getStorageService();
                         try {
-                            byte[] now;
-                            try (var in = storage.load(key).getInputStream()) { now = in.readAllBytes(); }
-                            if (java.util.Arrays.equals(now, written)) storage.save(key, new java.io.ByteArrayInputStream(before));
+                            if (contentEquals(key, written))
+                                storageServiceFactory.getStorageService().save(key, new java.io.ByteArrayInputStream(before));
                         } catch (Exception e) { log.error("Rollback could not restore the previous content: {}", key, e); }
                     }
                 });
+    }
+
+    /** 磁盘上现在的内容是否就是 written；文件不在时为 false。 */
+    private boolean contentEquals(String key, byte[] written) throws java.io.IOException {
+        var storage = storageServiceFactory.getStorageService();
+        if (!storage.exists(key)) return false;
+        try (var in = storage.load(key).getInputStream()) { return java.util.Arrays.equals(in.readAllBytes(), written); }
     }
 
     private String resolveUniqueName(Long projectId, Long parentId, String desiredName) {
