@@ -122,6 +122,15 @@ test('locale files carry the name, its grammar forms, the company, the address a
   }
 })
 
+test('zh-TW gets the traditional copy, or the simplified one line by line when it is missing', () => {
+  const { copy } = loadBrand({ dir: DEFAULT_BRAND_DIR }).copy
+  assert.equal(signInCopy(copy, 'x', 'zh-Hant').tagline, '律師的 IDE')
+  const partial = structuredClone(copy)
+  delete partial.lead['zh-Hant']
+  assert.equal(signInCopy(partial, 'x', 'zh-Hant').lead, copy.lead.zh)
+  assert.equal(signInCopy(partial, 'x', 'zh-Hant').edition, copy.edition['zh-Hant'])
+})
+
 test('the sign-in panel shows copy.json of the brand', async () => {
   const file = (locale) => path.join(REPO, 'frontend/src/locales', locale, 'onboarding.js')
   const acme = loadBrand({ dir: ACME })
