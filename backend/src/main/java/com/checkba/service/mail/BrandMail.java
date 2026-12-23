@@ -16,8 +16,8 @@ import java.util.Map;
  */
 record BrandMail(String subject, String text, String html) {
 
-    /** null when the brand brings no such template; the caller then sends the built-in text. */
-    static BrandMail of(String name, String locale, Map<String, String> variables) {
+    /** siteId: the site this server works for, its addresses go into the mail. null when the brand brings no such template; the caller then sends the built-in text. */
+    static BrandMail of(String name, String locale, String siteId, Map<String, String> variables) {
         BrandConfig brand = BrandConfig.get();
         String dir = brand.text("messaging.mail.templatesDir");
         String base = (dir == null ? "templates/email" : dir) + "/" + name + ".";
@@ -25,7 +25,7 @@ record BrandMail(String subject, String text, String html) {
         String html = brand.file(base + locale + ".html");
         if (html == null) html = brand.file(base + fallback + ".html");
         if (html == null) return null;
-        html = brand.resolve(html, locale);
+        html = brand.resolve(html, locale, siteId, value -> HtmlUtils.htmlEscape(value, "UTF-8"));
         for (Map.Entry<String, String> variable : variables.entrySet()) {
             html = html.replace("{" + variable.getKey() + "}", HtmlUtils.htmlEscape(variable.getValue()));
         }

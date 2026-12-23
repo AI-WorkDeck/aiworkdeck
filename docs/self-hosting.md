@@ -106,10 +106,16 @@ node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" backend/target/backen
 - 自己设计验证码邮件：把 `sign-in-code.zh-CN.html` 等放进品牌目录的 `templates/email/`，文件名与变量见
   [`brand/templates.md`](../brand/templates.md)。不放就用内置的纯文本邮件。
   To design the code emails yourself, put the files named in `brand/templates.md` into `templates/email/` of your brand folder.
-- `AI_PLUGINS_BUNDLED_DIR` 和 `AI_SKILLS_BUILTIN_DIR` 照旧指向仓库目录，后端载入时会换成你的名称。
-  Keep pointing `AI_PLUGINS_BUNDLED_DIR` and `AI_SKILLS_BUILTIN_DIR` at the repo; the backend fills in your names when it loads them.
+- `AI_PLUGINS_BUNDLED_DIR` 和 `AI_SKILLS_BUILTIN_DIR` 照旧指向仓库目录，后端会把随包插件和技能里的名称换成你的；用户自己写的技能和插件不会被改。
+  Keep pointing `AI_PLUGINS_BUNDLED_DIR` and `AI_SKILLS_BUILTIN_DIR` at the repo; the backend fills your names into the plugins and
+  skills that come with it. Skills and plugins of your users are never changed.
 - 自己签名的插件市场：`official-plugins/*/build.sh` 会按 `AWD_BRAND_DIR` 打出写好名称的 zip。
-  For your own marketplace, `official-plugins/*/build.sh` writes your names into the zip.
+  没有律所门户（`firmPortals`）的品牌打不出 `aifirm-partner`，会提示要写哪一项。
+  For your own marketplace, `official-plugins/*/build.sh` writes your names into the zip. `aifirm-partner` needs a firm portal
+  (`firmPortals`); without one the build stops and says so.
+- npm 包 `@aiworkdeck/mcp-stdio-bridge` 只属于 AI WorkDeck，不要改名重发；你的桌面端自带一份会读你的名称与端口的桥。
+  The npm package `@aiworkdeck/mcp-stdio-bridge` belongs to AI WorkDeck only. Your desktop app brings its own bridge with your
+  name and port.
 
 ## 首次登录与 AI / First sign-in and AI
 

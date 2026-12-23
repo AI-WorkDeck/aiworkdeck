@@ -16,24 +16,29 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readFileSync, realpathSync } from 'node:fs'
 
-/** Name and port of the app: the desktop app ships its brand.json next to this folder, the npm package has its own values. */
+/**
+ * Name and port of the app. The desktop app ships its brand.json next to this folder; the npm package, made for one
+ * product only, has the values in package.json. A copy with neither knows no port, so AWD_MCP_URL has to be set.
+ */
 export function appOf(dir) {
-  try {
-    const { name, ids } = JSON.parse(readFileSync(new URL('../brand.json', dir), 'utf8'))
-    return { name: name.full, port: ids.ports[0] }
-  } catch {
-    return JSON.parse(readFileSync(new URL('package.json', dir), 'utf8')).app
+  const read = (file) => {
+    try { return JSON.parse(readFileSync(new URL(file, dir), 'utf8')) } catch { return {} }
   }
+  const { name, ids } = read('../brand.json')
+  if (name?.full && ids?.ports?.[0]) return { name: name.full, port: ids.ports[0] }
+  return read('package.json').app || { name: 'The app', port: null }
 }
 
 const APP = appOf(new URL('./', import.meta.url))
-export const DEFAULT_URL = `http://127.0.0.1:${APP.port}/mcp`
+export const DEFAULT_URL = APP.port ? `http://127.0.0.1:${APP.port}/mcp` : ''
 
 /** Only loopback http URLs: the token must never leave this machine. */
 export function endpointFrom(env) {
-  const url = new URL(env.AWD_MCP_URL || DEFAULT_URL)
+  const address = env.AWD_MCP_URL || DEFAULT_URL
+  if (!address) throw new Error('Set AWD_MCP_URL, e.g. http://127.0.0.1:<port>/mcp; the MCP settings page of the app shows it')
+  const url = new URL(address)
   if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
-    throw new Error('AWD_MCP_URL must be a loopback http URL, e.g. ' + DEFAULT_URL)
+    throw new Error('AWD_MCP_URL must be a loopback http URL, e.g. ' + (DEFAULT_URL || 'http://127.0.0.1:<port>/mcp'))
   }
   return url.toString()
 }

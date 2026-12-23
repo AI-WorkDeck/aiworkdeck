@@ -49,6 +49,10 @@ public class MailAuthService {
     private final UserService userService;
 
     @Autowired
+    /** The account site this server works for; decides which addresses a mail names. */
+    @Value("${ai.account.base-url:}")
+    private String accountBaseUrl;
+
     public MailAuthService(VerificationCodeStore codeStore, MailRouter mailRouter,
                            UserRepository userRepository,
                            @Value("${security.local-mode:false}") boolean localMode,
@@ -197,7 +201,7 @@ public class MailAuthService {
         String code = codeStore.issue(scene, email);
         try {
             BrandMail mail = BrandMail.of(SCENE_BIND.equals(scene) ? "email-binding-code" : "sign-in-code",
-                    LangText.localeCode(), java.util.Map.of("code", code, "minutes", "5"));
+                    LangText.localeCode(), com.checkba.brand.BrandConfig.get().siteOf(accountBaseUrl), java.util.Map.of("code", code, "minutes", "5"));
             String subject = com.checkba.brand.BrandConfig.get().name() + " " + purpose;
             if (mail != null) {
                 mailRouter.send(email, mail.subject().isBlank() ? subject : mail.subject(), mail.text(), mail.html());

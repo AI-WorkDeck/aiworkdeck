@@ -4,9 +4,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { appOf, endpointFrom, clientNameOf, forward, DEFAULT_URL } from './bridge.mjs'
@@ -26,7 +26,25 @@ test('app name and port: the brand.json of the desktop app, else the values of t
   const resources = mkdtempSync(join(tmpdir(), 'bridge-brand-'))
   mkdirSync(join(resources, 'mcp-stdio-bridge'))
   writeFileSync(join(resources, 'brand.json'), JSON.stringify({ name: { full: 'Acme Desk' }, ids: { ports: [6100] } }))
-  assert.deepEqual(appOf(pathToFileURL(join(resources, 'mcp-stdio-bridge') + '/')), { name: 'Acme Desk', port: 6100 })
+  const copy = join(resources, 'mcp-stdio-bridge')
+  assert.deepEqual(appOf(pathToFileURL(copy + '/')), { name: 'Acme Desk', port: 6100 })
+
+  // Without a brand and without the npm package's values it asks for the address instead of trying ours
+  rmSync(join(resources, 'brand.json'))
+  copyFileSync(BRIDGE, join(copy, 'bridge.mjs'))
+  const run = spawnSync(process.execPath, [join(copy, 'bridge.mjs')], { env: { ...process.env, AWD_MCP_TOKEN: 'awdm_t', AWD_MCP_URL: '' }, encoding: 'utf8' })
+  assert.notEqual(run.status, 0)
+  assert.match(run.stderr, /Set AWD_MCP_URL/)
+  assert.doesNotMatch(run.stderr, /5269/)
+})
+
+test('the npm package is not packed for another brand', () => {
+  const dir = fileURLToPath(new URL('.', import.meta.url))
+  const pack = (brand) => spawnSync('npm', ['pack', '--dry-run', '--offline'], { cwd: dir, env: { ...process.env, AWD_BRAND_DIR: brand }, encoding: 'utf8', shell: process.platform === 'win32' })
+  assert.equal(pack('').status, 0)
+  const other = pack('/somewhere/acme')
+  assert.notEqual(other.status, 0)
+  assert.match(other.stderr, /belongs to AI WorkDeck/)
 })
 
 test('client name comes from initialize clientInfo and is sanitized', () => {

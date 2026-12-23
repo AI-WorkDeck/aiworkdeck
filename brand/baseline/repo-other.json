@@ -9,6 +9,6 @@
   "examples/plugin-service-demo/web/awd-plugin-sdk.js": 3,
   "examples/zotero-bibtex-web-plugin/web/awd-plugin-sdk.js": 3,
   "sdk/plugin-sdk/awd-plugin-sdk.js": 3,
-  "tools/mcp-stdio-bridge/package.json": 8
+  "tools/mcp-stdio-bridge/package.json": 9
  }
 }

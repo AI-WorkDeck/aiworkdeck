@@ -34,6 +34,9 @@
     "legal-ai",
     "ai-workdeck"
   ],
+  "scripts": {
+    "prepack": "node -e \"if (process.env.AWD_BRAND_DIR) { console.error('This npm package belongs to AI WorkDeck. The desktop app of your brand brings its own bridge; see README.md.'); process.exit(1) }\""
+  },
   "bin": {
     "aiworkdeck-mcp-stdio-bridge": "bridge.mjs"
   },
