@@ -86,3 +86,12 @@ test('git ignores no file of the brand kit', () => {
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(run.stdout.split('\n').filter((l) => l.startsWith('!!') && !l.includes('.DS_Store')), [])
 })
+
+test('a panel that only mentions brandText in a comment shows its tokens, and that is a difference', () => {
+  const run = changedPlugins((edit) => {
+    const file = 'pitch-materials/web/panel.js'
+    edit(file, '(window.awd?.brandText || String)(', '/* window.awd.brandText */ (')
+  })
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /pitch-materials\/[\w-]+ > panel\.err\./)
+})

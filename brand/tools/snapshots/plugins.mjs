@@ -9,6 +9,8 @@ import { codeMatches, flatten, importFile, list, readJson, walk } from './common
 export const mutations = [
   { name: 'manifest', edits: [['official-plugins/voice/manifest.json', /"author": "[^"]+"/, '"author": "Changed"']] },
   { name: 'text', edits: [['official-plugins/aifirm-partner/l10n/tr-TR.json', /AI WorkDeck|\[\[brand\]\]/, 'Changed']] },
+  { name: 'panel text', edits: [['official-plugins/project-im/l10n/tr-TR.json', /("panel\.inviteJoinHow": "[^"\n]*?)\[\[brand[^\]]*\]\]/, '$1Changed']] },
+  { name: 'way the plugin SDK fills a panel text', edits: [['sdk/plugin-sdk/awd-plugin-sdk.js', /return values\[key\];/, "return 'Changed';"]] },
 ]
 
 /**
@@ -16,17 +18,17 @@ export const mutations = [
  * the workbench sends. Texts stay as written for a panel that does not call it, and in a commit that has no brandText().
  */
 async function panelTexts(root) {
-  const sdk = fs.readFileSync(path.join(root, 'sdk/plugin-sdk/awd-plugin-sdk.js'), 'utf8')
+  const sdk = path.join(root, 'sdk/plugin-sdk/awd-plugin-sdk.js')
   const host = path.join(root, 'frontend/src/config/brand.js')
   const { panelBrand } = fs.existsSync(host) ? await importFile(host) : {}
-  if (!panelBrand || !codeMatches(path.join(root, 'sdk/plugin-sdk/awd-plugin-sdk.js'), /\bbrandText\b/)) return () => (texts) => texts
+  if (!panelBrand || !codeMatches(sdk, /\bbrandText\(/)) return () => (texts) => texts
   const window = { parent: {}, addEventListener() {} }
-  vm.runInNewContext(sdk, { window })
+  vm.runInNewContext(fs.readFileSync(sdk, 'utf8'), { window })
   return (web) => {
-    if (!walk(web, /\.js$/).some((f) => !f.endsWith('awd-plugin-sdk.js') && codeMatches(f, /\bbrandText\b/))) return (texts) => texts
+    if (!walk(web, /\.js$/).some((f) => !f.endsWith('awd-plugin-sdk.js') && codeMatches(f, /\bawd\??\.brandText\s*\|\|\s*String\)\(/))) return (texts) => texts
     return (texts, language) => {
       window.awd.context = { language, brand: panelBrand(language) }
-      return Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, /^(panel|cloud)\./.test(key) ? window.awd.brandText(text) : text]))
+      return Object.fromEntries(Object.entries(texts).map(([key, text]) => [key, window.awd.brandText(text)]))
     }
   }
 }
@@ -45,7 +47,10 @@ export default async function collect(ctx) {
     const panel = shown(path.join(dir, id, 'web'))
     for (const file of list(path.join(dir, id, 'l10n'), /\.json$/)) {
       const locale = file.slice(0, -5)
-      strings[`${id}/${locale}`] = resolve(panel(flatten(readJson(path.join(dir, id, 'l10n', file))), locale), locale)
+      const texts = Object.entries(flatten(readJson(path.join(dir, id, 'l10n', file))))
+      const own = (yes) => Object.fromEntries(texts.filter(([key]) => /^(panel|cloud)\./.test(key) === yes))
+      // The panel fills its own texts, the backend all the others; neither helps the other out.
+      strings[`${id}/${locale}`] = { ...panel(own(true), locale), ...resolve(own(false), locale) }
     }
   }
   return { 'strings.json': strings, 'manifests.json': manifests }
