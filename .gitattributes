@@ -1,3 +1,37 @@
-# Every checkout has the same bytes: build stamps, copies and packaged files depend on them. Batch files need CRLF.
+# Every checkout has the same bytes (LF), on Windows too: build stamps, copies and packaged files depend on them.
 * text=auto eol=lf
+
+# Batch files need CRLF. NSIS and PowerShell files do not (dev-board#2619).
 *.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Kept byte for byte: a recorded answer with CRLF, and a vendored page with both
+backend/src/test/resources/pkulaw/2026-11/law_recognition.raw -text
+office-addin/wps/vendor/publish-template.html -text
+
+*.bmp binary
+*.doc binary
+*.docx binary
+*.gif binary
+*.icns binary
+*.ico binary
+*.jar binary
+*.jpeg binary
+*.jpg binary
+*.mp3 binary
+*.mp4 binary
+*.pdf binary
+*.png binary
+*.ppt binary
+*.pptx binary
+*.qta binary
+*.ttc binary
+*.ttf binary
+*.wasm binary
+*.wav binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.xls binary
+*.xlsx binary
+*.zip binary
