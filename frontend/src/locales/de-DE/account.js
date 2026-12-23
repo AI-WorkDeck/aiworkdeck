@@ -78,7 +78,7 @@ export default {
   "teSaveFirst": "Einige ausgewählte Einträge haben nicht gespeicherte Änderungen. Speichern Sie sie zuerst.",
   "teSubmitted": "{count} zur Prüfung durch einen Partner eingereicht",
   "teCloudTitle": "Ihre Kanzlei hat die Zeiterfassung über die Cloud aktiviert",
-  "teCloudNote": "Zeiten zu einem Mandat der Kanzlei-Cloud werden beim Einreichen im AI-WorkDeck-Kollaborationsdienst gespeichert (Arbeitsdatum, Dauer, Tätigkeitsbeschreibung und Abrechnungskennzeichen) und gehen zur Prüfung an den Partner, der das Mandat veröffentlicht hat; das Ergebnis kommt hierher zurück. Beschränken Sie die Beschreibungen auf das Nötige und vermeiden Sie unnötige sensible Mandantendaten.",
+  "teCloudNote": "Zeiten zu einem Mandat der Kanzlei-Cloud werden beim Einreichen im [[brand:comp]]-Kollaborationsdienst gespeichert (Arbeitsdatum, Dauer, Tätigkeitsbeschreibung und Abrechnungskennzeichen) und gehen zur Prüfung an den Partner, der das Mandat veröffentlicht hat; das Ergebnis kommt hierher zurück. Beschränken Sie die Beschreibungen auf das Nötige und vermeiden Sie unnötige sensible Mandantendaten.",
   "teCloudBadge": "Mandat der Kanzlei-Cloud",
   "teCloudTarget": "Kanzlei-Cloud · {title} ({client})",
   "teSubmittedCloud": "{count} eingereicht, davon {cloud} in die Kanzlei-Cloud",

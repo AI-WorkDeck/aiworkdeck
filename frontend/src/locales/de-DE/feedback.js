@@ -22,7 +22,7 @@ export default {
   "audioHint": "Ist kein Transkriptionsdienst konfiguriert, bleibt die Aufnahme unverändert für die Maintainer erhalten.",
   "contextToggleExpand": "Mitgesendete Kontextinformationen anzeigen ({summary})",
   "contextToggleCollapse": "Mitgesendete Kontextinformationen ausblenden ({summary})",
-  "submitHint": "Nach dem Absenden geht Ihre Rückmeldung an die AI-WorkDeck-Maintainer; eine lokale Kopie finden Sie unter Einstellungen → Nutzer-Feedback.",
+  "submitHint": "Nach dem Absenden geht Ihre Rückmeldung an die [[brand:comp]]-Maintainer; eine lokale Kopie finden Sie unter Einstellungen → Nutzer-Feedback.",
   "viewProgress": "Fortschritt anzeigen",
   "retry": "Erneut versuchen",
   "loading": "Wird geladen…",
