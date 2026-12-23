@@ -103,3 +103,18 @@ test('the sign-in panel shows copy.json of the brand', async () => {
   const own = loadBrand({ dir: DEFAULT_BRAND_DIR })
   assert.deepEqual((await brandMessages(file('en-US'), own)).unlock.brand, signInCopy(own.copy.copy, own.brand.name.full, 'en'))
 })
+
+test('a brand offers its own languages only; a missing form names the language, the form and the file', async () => {
+  const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
+  const locales = path.join(REPO, 'frontend/src/locales')
+  assert.equal(await main.load(path.join(locales, 'tr-TR/account.js')), 'export default {}')
+  assert.ok((await main.load(path.join(locales, 'zh-CN/account.js'))).length > 1000)
+  for (const rel of ['frontend/src/locales/registry.js', 'office-addin/taskpane/locales/registry.js']) {
+    const registry = await import(`data:text/javascript,${encodeURIComponent(main.transform(read(rel), rel).code)}`)
+    assert.deepEqual([...registry.SUPPORTED_LOCALE_CODES], ['zh-CN', 'en-US'], rel)
+    assert.equal(registry.matchSystemLocale('tr'), 'en-US')
+  }
+  const acme = loadBrand({ dir: ACME })
+  delete acme.brand.name.locales['tr-TR'].forms.acc
+  await assert.rejects(brandMessages(path.join(locales, 'tr-TR/account.js'), acme), /tr-TR\/account\.js uses \[\[brand:acc\]\].*name\.locales\.tr-TR\.forms\.acc to .*acme\/brand\.json/)
+})
