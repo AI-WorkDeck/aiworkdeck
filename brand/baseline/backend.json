@@ -1,9 +1,7 @@
 {
  "_note": "Values of the default brand still written into source, per file. Only check-source.mjs --lower changes this file; delete it when it is empty.",
  "files": {
-  "backend/plugin-api/pom.xml": 1,
   "backend/src/main/resources/openapi/mobile-v1.yaml": 4,
-  "backend/src/main/resources/plugin-dev/awd-plugin-sdk.js": 3,
-  "backend/src/main/resources/plugin-dev/manifest.schema.json": 2
+  "backend/src/main/resources/plugin-dev/awd-plugin-sdk.js": 3
  }
 }
