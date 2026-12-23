@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Chưa có dự án nào. Hãy tạo thư mục dự án, hoặc mở thư mục hồ sơ đã có trên máy tính này.",
   "recentCurrent": "Dự án hiện tại",
   "recentUpdated": "Đã sửa đổi {date}",
-  "guideStart": "Bắt đầu với AI WorkDeck",
+  "guideStart": "Bắt đầu với [[brand]]",
   "guideStartDesc": "Quy trình định hướng trên trang web của chúng tôi: tạo dự án, thêm tài liệu, để AI soạn thảo.",
   "guideAiEdit": "Để AI chỉnh sửa tài liệu",
   "guideAiEditDesc": "Xem cách các luật sư sử dụng để chỉnh sửa hợp đồng, soạn bản kiến nghị và kiểm tra tài liệu.",

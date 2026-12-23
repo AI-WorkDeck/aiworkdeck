@@ -4,7 +4,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "コミュニティ版",
       "tagline": "弁護士のための IDE。",
       "taglineAccent": "IDE。",
@@ -94,13 +94,13 @@ export default {
     "consentFailed": "保存できませんでした。もう一度お試しください",
     "consentLater": "後で",
     "crossBorderNoticeTitle": "越境データ転送に関する通知",
-    "crossBorderNoticeBody": "中国サイトは AI WorkDeck のサーバー経由で Alibaba Cloud Bailian に接続し、国際サイトは OpenRouter を使用します。AI に送信するテキストやファイルの抜粋は推論と課金に使用され、選択したモデルによっては中国本土外で処理されます。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
+    "crossBorderNoticeBody": "中国サイトは [[brand]] のサーバー経由で Alibaba Cloud Bailian に接続し、国際サイトは OpenRouter を使用します。AI に送信するテキストやファイルの抜粋は推論と課金に使用され、選択したモデルによっては中国本土外で処理されます。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
     "agreementRequired": "続行するには利用規約とプライバシーポリシーへの同意にチェックを入れてください",
     "crossBorderRequired": "続行するには越境転送に関する個別同意にチェックを入れてください",
     "consentBothRequired": "先に2項目の同意にチェックを入れてください",
     "crossBorderLabelDomestic": "個別同意：AI に送信する内容は中国本土外で処理される場合があります",
     "crossBorderNoticeTitleDomestic": "中国本土外での処理の可能性に関する個別同意",
-    "crossBorderNoticeBodyDomestic": "中国サイトは AI WorkDeck のサーバー経由で Alibaba Cloud Bailian に接続します。AI に送信するテキストやファイルの抜粋は推論と課金に使用され、選択したモデルによっては中国本土外で処理される場合があります。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
+    "crossBorderNoticeBodyDomestic": "中国サイトは [[brand]] のサーバー経由で Alibaba Cloud Bailian に接続します。AI に送信するテキストやファイルの抜粋は推論と課金に使用され、選択したモデルによっては中国本土外で処理される場合があります。設定で同意を撤回すると、プラットフォームの AI が無効になります。",
     "crossBorderRequiredDomestic": "続行するには中国本土外での処理の可能性に関する個別同意にチェックを入れてください",
     "switchSiteTitle": "サイトを切り替え",
     "switchSiteContent": "「{name}」に切り替えると、現在のサイトに紐づくローカルデータ（アカウント接続、購入済み権限のキャッシュ、プラットフォーム AI Credits、およびアカウントキーで解除したライセンス）が消去されます（トライアルコードによる解除は影響を受けません）。",

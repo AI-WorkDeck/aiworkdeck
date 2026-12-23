@@ -25,8 +25,8 @@ export default {
   // 发送防重入 toast
   alreadyStreamingToast: 'AI 正在执行中，请等待完成或点击停止',
   // 错误提示
-  regionBlockedNotice: '> **该模型在当前网络环境不可用**：境外模型在境内网络会被服务商按地域拒绝。可在设置中改用 AI WorkDeck 云端通道，或换成标注“境内外均可用”的模型后重新发送。',
-  quotaExhaustedNotice: '> **AI 服务额度不足**：当前通道的余额或配额已用完。使用自备 Key 时请到服务商（如 OpenRouter）充值；使用 AI WorkDeck 云端通道时请到官网账户页检查额度分配。',
+  regionBlockedNotice: '> **该模型在当前网络环境不可用**：境外模型在境内网络会被服务商按地域拒绝。可在设置中改用 [[brand]] 云端通道，或换成标注“境内外均可用”的模型后重新发送。',
+  quotaExhaustedNotice: '> **AI 服务额度不足**：当前通道的余额或配额已用完。使用自备 Key 时请到服务商（如 OpenRouter）充值；使用 [[brand]] 云端通道时请到官网账户页检查额度分配。',
   contextOverflowNotice: '> **对话上下文超出模型窗口**：已尝试自动压缩仍超限。建议开启新对话继续，或减少一次携带的文件数量与长度。',
   networkUnreachableNotice: '> **网络连接异常**：连不上 AI 服务，可能是网络断开或网络设置有问题。请检查网络后重新发送这条消息。',
   dataPolicyUnavailableNotice: '> **模型暂时不可用**：请稍后重试，或换一个模型。',
@@ -79,6 +79,6 @@ export default {
   "bqtInsufficientPoints": "包晴天积分不足，请在包晴天 App 充值积分后重试。",
   "bqtOutstandingDebt": "此前有一笔扣点未成功。请在包晴天 App 充值积分，然后联系客服处理。",
   "bqtUnavailable": "包晴天服务暂时不可用，请稍后重试。",
-  "bqtRechargeViaBqt": "包晴天会员请在包晴天 App 充值或续费，AI WorkDeck 内不提供充值。",
+  "bqtRechargeViaBqt": "包晴天会员请在包晴天 App 充值或续费，[[brand]] 内不提供充值。",
   "stopConfirmedWithEdits": "已停止。已完成 {count} 次文档修改。"
 }

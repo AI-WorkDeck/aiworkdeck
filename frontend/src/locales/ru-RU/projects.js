@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "Ожидание компьютера · {device}",
   "catalogLoadingFiles": "Загрузка файлов. Вы можете закрыть этот список или выбрать другой проект.",
   "catalogCancelled": "Ожидание остановлено",
-  "catalogDeviceUnavailableHelp": "Откройте AI WorkDeck на устройстве {device}, затем обновите страницу, чтобы получить файлы.",
+  "catalogDeviceUnavailableHelp": "Откройте [[brand]] на устройстве {device}, затем обновите страницу, чтобы получить файлы.",
   "catalogOtherLocations": "Другие расположения",
   "catalogAvailabilityLocal": "Здесь",
   "catalogAvailabilityCloud": "Облако",

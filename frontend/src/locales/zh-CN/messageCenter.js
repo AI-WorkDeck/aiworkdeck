@@ -40,7 +40,7 @@ export default {
   "inviteValidity": "邀请码 24 小时内有效，只能使用一次；生成新码后旧码失效。",
   "inviteGenerate": "确认生成",
   "inviteHintMember": "持码人可加入会话并查看此前的消息。请仅交给预期成员。有效期至 {time}。",
-  "inviteJoinHow": "对方需用自己的 AI WorkDeck 账号登录应用，在“{center} → {chats} → {join}”或“{plugin}”中输入此码；客户门户不能使用此码。",
+  "inviteJoinHow": "对方需用自己的 [[brand]] 账号登录应用，在“{center} → {chats} → {join}”或“{plugin}”中输入此码；客户门户不能使用此码。",
   "inviteCopy": "复制邀请码",
   "inviteCopied": "已复制",
   "inviteDone": "完成",

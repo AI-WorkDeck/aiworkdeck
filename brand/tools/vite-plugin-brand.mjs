@@ -5,7 +5,9 @@
 //   - `virtual:brand` (also `#brand`, which plain Node can resolve through package.json "imports"): resolveBrand(),
 //     one named export per field, so a bundle keeps only the fields it reads;
 //   - the AWD-TOKENS blocks of App.vue, uni.scss, editor.html and the add-in's styles.css, plus @font-face rules;
-//   - brand tokens ([[brand]], ...) in HTML pages and in uni-app's pages.json and manifest.json;
+//   - brand tokens ([[brand]], ...) in HTML pages, in uni-app's pages.json and manifest.json, and in every
+//     src/locales/<locale>/<file>.js, so nothing is left to replace when the program runs;
+//   - the sign-in panel texts (onboarding.unlock.brand) from copy.json;
 //   - pictures: options.assets maps a public path to a key of brand.json `assets`.
 //
 // No tracked file is written. For the default brand the token blocks stay as committed.
@@ -15,14 +17,41 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { renderText } from '../../scripts/generate-tokens.mjs'
-import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand, resolveBrand, resolveTokens, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand, resolveBrand, resolveDeep, resolveTokens, tokenValues } from './lib/brand.mjs'
 
 const MODULE_IDS = ['virtual:brand', '#brand']
 const MODULE = '\0awd-brand'
 const FIELDS = Object.keys(JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'schema/brand-schema.json'), 'utf8')).properties).filter((k) => /^\w+$/.test(k))
 const PICTURE = '\0awd-brand-picture:'
+const LOCALE_FILE = /\/src\/locales\/([a-z]{2}-[A-Z]{2})\/(\w+)\.js$/
 const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' }
+
+/** The texts of the sign-in panel (onboarding.unlock.brand.*) in 'zh' or 'en', from copy.json. */
+export function signInCopy(copy, name, lang) {
+  return {
+    brand: name,
+    edition: copy.edition[lang],
+    tagline: copy.tagline[lang],
+    taglineAccent: copy.tagline.accent[lang],
+    lead: copy.lead[lang],
+    sources: Object.fromEntries(copy.sources.flatMap((s) => [[s.key, s[lang]], ...(s.intl ? [[`${s.key}Intl`, s.intl[lang]]] : [])])),
+    sourcesCaption: copy.sourcesCaption[lang],
+    valueStatement: copy.valueStatement[lang],
+  }
+}
+
+/** The messages of one locale file (plain data) as a build of this brand shows them. */
+export async function brandMessages(file, loaded) {
+  const [, locale, name] = LOCALE_FILE.exec(file.split(path.sep).join('/'))
+  const values = tokenValues(loaded, locale)
+  const source = await import(`${pathToFileURL(file).href}?t=${fs.statSync(file).mtimeMs}`)
+  const messages = resolveDeep(source.default, values)
+  // The files hold the default brand's own texts in 20 languages; copy.json of another brand has Chinese and English.
+  if (name === 'onboarding' && !loaded.isDefault) messages.unlock.brand = signInCopy(loaded.copy.copy, values.brand, locale.startsWith('zh') ? 'zh' : 'en')
+  return messages
+}
 
 export default function brandPlugin({ assets = {}, env = process.env } = {}) {
   const loaded = loadBrand({ env })
@@ -68,7 +97,8 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       if (MODULE_IDS.includes(id)) return MODULE
       return pictures.has(id) ? PICTURE + id : undefined
     },
-    load(id) {
+    async load(id) {
+      if (LOCALE_FILE.test(id)) return `export default ${JSON.stringify(await brandMessages(id, loaded))}`
       if (id === MODULE) {
         // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
         const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded) }

@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "Deze uitnodiging is bedoeld voor AI WorkDeck-accounts. U kunt hier in de projectchat met uw advocaten praten.",
+      "chatInviteCode": "Deze uitnodiging is bedoeld voor [[brand]]-accounts. U kunt hier in de projectchat met uw advocaten praten.",
       "openChat": "Projectchat openen",
       "joinFirst": "Open eerst het project met de toegangscode die uw advocaat u stuurde en gebruik daarna de projectchat.",
       "title": "Projectchat",
@@ -181,7 +181,7 @@ export default {
     "joining": "Deelnemen…",
     "caseLibrary": "Zakenbibliotheek",
     "officialCaseLibrary": "Officiële zakenbibliotheek",
-    "personalWorkspaceHint": "Projecten waaraan u deelneemt blijven op dit tabblad staan. U kunt de rest van AI WorkDeck gewoon blijven gebruiken.",
+    "personalWorkspaceHint": "Projecten waaraan u deelneemt blijven op dit tabblad staan. U kunt de rest van [[brand]] gewoon blijven gebruiken.",
     "stepConnectTitle": "1. Verbinden met een toegangscode",
     "stepConnectDesc": "Gebruik de code van uw advocaat om verbinding te maken met het uitgenodigde project zonder uw hoofdaccount of lokale bestanden te wijzigen.",
     "stepConnectDescPortal": "Voer de toegangscode van uw advocaat in om de lijst met voor te bereiden stukken te zien.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "Broncode",
     "fallbackProject": "Uitgenodigd project {id}",
     "fallbackFile": "Bestand",
-    "notificationTitle": "AI WorkDeck · Due diligence-onderzoek",
+    "notificationTitle": "[[brand]] · Due diligence-onderzoek",
     "reasonSeparator": ": ",
     "status": {
       "category": "Documentcategorie",

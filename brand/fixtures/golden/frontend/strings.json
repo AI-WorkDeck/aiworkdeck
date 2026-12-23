@@ -2325,8 +2325,8 @@
   "client.personalWorkspaceHint": "Katıldığınız projeler bu sekmede kalır. AI WorkDeck'in geri kalanını kullanmaya devam edebilirsiniz."
  },
  "tr-TR/errors": {
-  "localServiceDown": "Yerel hizmet hazır değil ya da durdu. Birkaç saniye bekleyin; sorun sürerse AI WorkDeck’i yeniden başlatın.",
-  "modelKeyInvalid": "Model sağlayıcı, bu cihazın eski bir kurulumdan hâlâ kullandığı anahtarı reddetti. Bunun yerine AI WorkDeck’in yapay zekâsını kullanmak için giriş yapın.",
+  "localServiceDown": "Yerel hizmet hazır değil ya da durdu. Birkaç saniye bekleyin; sorun sürerse AI WorkDeck'i yeniden başlatın.",
+  "modelKeyInvalid": "Model sağlayıcı, bu cihazın eski bir kurulumdan hâlâ kullandığı anahtarı reddetti. Bunun yerine AI WorkDeck'in yapay zekâsını kullanmak için giriş yapın.",
   "packFailIncompatible": "Bu bileşen için AI WorkDeck'in daha yeni bir sürümü gerekiyor. Uygulamayı güncelleyip yeniden deneyin.",
   "packFailOther": "Kurulum tamamlanmadı. Yeniden dene'yi seçin; sorun sürerse AI WorkDeck'i yeniden başlatın.",
   "signInRequired": "Bu özellik için bir AI WorkDeck hesabı gerekir. Giriş yapın, hemen buraya geri döneceksiniz."

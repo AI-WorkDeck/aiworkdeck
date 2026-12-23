@@ -3,7 +3,7 @@
 
 export default {
   "signOutDeviceLeftTitle": "Sesión cerrada en este equipo",
-  "signOutDeviceLeftContent": "No se pudo conectar con el sitio web de AI WorkDeck, así que este equipo puede seguir apareciendo en «Dispositivos conectados» en la página de su cuenta. Si ya no lo usa, elimínelo allí.",
+  "signOutDeviceLeftContent": "No se pudo conectar con el sitio web de [[brand]], así que este equipo puede seguir apareciendo en «Dispositivos conectados» en la página de su cuenta. Si ya no lo usa, elimínelo allí.",
   "updatePreparing": "Verificando y preparando la actualización…",
   "updatePreparingMount": "Preparando la actualización: montando el instalador (suele tardar unos minutos)…",
   "updatePreparingPackage": "Preparando la actualización: empaquetando archivos (suele tardar unos minutos)…",

@@ -18,8 +18,8 @@ export default {
   notIncludedState: 'Not included in this edition',
   notIncludedNote: 'This edition does not include this component, so what it powers ({unlocks}) is unavailable here. Everything else keeps working.',
 
-  promptWithModel: '{name} needs to be downloaded (about {runtime} MB; about {total} MB including the model). It is stored under ~/.aiworkdeck and can be removed from Settings → Components.',
-  promptNoModel: '{name} needs to be downloaded (about {runtime} MB). It is stored under ~/.aiworkdeck and can be removed from Settings → Components.',
+  promptWithModel: '{name} needs to be downloaded (about {runtime} MB; about {total} MB including the model). It is stored under ~/[[data.dir]] and can be removed from Settings → Components.',
+  promptNoModel: '{name} needs to be downloaded (about {runtime} MB). It is stored under ~/[[data.dir]] and can be removed from Settings → Components.',
   promptUsage: 'It powers: {unlocks}. Without it: {impact}. Everything else keeps working.',
 
   sizeUnknown: 'Checking size…',
@@ -36,7 +36,7 @@ export default {
   stateExtractingRuntime: 'Unpacking {percent}%',
   stateCheckingRuntime: 'Checking files…',
   stateFinalizingRuntime: 'Finishing up…',
-  errorStalled: 'No progress for a long time, so we stopped waiting. Please retry; if it keeps failing, check the backend log under ~/.aiworkdeck/logs.',
+  errorStalled: 'No progress for a long time, so we stopped waiting. Please retry; if it keeps failing, check the backend log under ~/[[data.dir]]/logs.',
   errorBackendRestarted: 'The background service restarted and interrupted the download. Please retry.',
   stateFailed: 'Preparation failed: {msg}',
   progressTotal: 'Overall {done}/{count} ({percent}%)',
