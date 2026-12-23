@@ -1184,7 +1184,7 @@ FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，�
 - **企业数据问答与数字收口（dev-board#1922，2026-12-02）**：`EnterpriseFiguresPolicy`（挂 `RunGuard.figures`）+ 工具 `qichacha_equity_penetration`（`EnterpriseDataTools`，计算在 `tools/EquityPenetration`）+ `calculate`（`CalculatorTools`，算术在 `tools/Arithmetic`）。起因：qwen3.8-max 答股权穿透题先 search_web（企查查没被关键词放回）、只查控股股东一支就断言 0%、两处乘法各错 10 倍。
   - 路由：`enterprise-data` 关键词补了「股权 / 持股 / 穿透 / 间接持有 / 控股 / 实际控制人…」，新类目 `math`（只有 `calculate`，关键词「计算 / 乘以 / 估值 / 验算…」；dev-board#2534 补了表决门槛一组「表决权 / 表决门槛 / 三分之二 / 过半数…」，基底提示词「回复写法」加了「数字结论要算出来、逐个情形列合计」一条，回归 `VoteThresholdGuidanceTest`，不在任何文档类型的隐藏表里）。`dispatchTool` 准入：企业信息类问题、企查查工具在 `roundOffered`、本轮还没用过企查查/tushare 时，第一次 search_web/browse_url 不执行，回「先用企查查」，只拦一次。
   - 穿透工具：从目标公司向上逐层查全部股东（自然人到底；企查查 StockType 含「自然人」或 KeyNo 以 p 开头），沿路径乘、命中持有人的路径相加，记账未穿透部分（查询失败、无股东数据、层数 5 / 查询 40 家上限、循环截断、比例合计不足 100%）得覆盖率；比例缺失时覆盖率记为无法量化。报告首行 `[equity_coverage_complete|incomplete]`。覆盖不全时结论句写「至少 X%（下限）」或「无法确定」，绝不写 0%。同一公司只查一次（按次计费）；网关错误中止整次穿透。读 `ai.tools.enterprise-demo-fixtures` 演示桩（评测用它）。
-  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把代码复算结果附在回答末尾。每轮各一次。
+  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把「请核对算式：…」附在回答末尾。每轮各一次。
   - 未覆盖：标题与正文数字不一致但都没写成算式的情况；没写算式的裸结论数字；子 Agent 不共享本轮 guard。
   - 回归：`EquityPenetrationTest`、`ArithmeticTest`、`EnterpriseFiguresPolicyTest`；真实模型 `scripts/eval/sentences/equity-penetration.json`（虚构工商数据 `scripts/eval/fixtures/qichacha/`）。
 - **系统写后核对（gap P5，2026-11-11）**：`PostWriteCheck`（挂 `RunGuard.writeCheck`）+ 纯函数 `review/PostWriteAudit`。**干净时对用户完全不可见**（不发 SSE、不加卡片、不改正文）——所有者原则：核对只在发现真问题时才露面，而且是由模型去修或如实说明，不是弹给用户。
@@ -2275,6 +2275,16 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - 谁都不负责那个案件时，交办留在原助理名下照常运行，引擎只记一行日志。`DELETE /api/projects/{id}` 拒绝助理工作区。
 - 测试：`eval/AssistantChatToolGateTest`（全部内置工具 + 声明工具 / 两种 MCP / JAR 逐个过闸，普通对话规格不变）、`AssistantMatterToolsTest`（真库 + 真注册表）、`AssistantContextAssemblyTest`（附件、当前文档、可读范围）、`AgentOrchestratorInboxTest`（插话、重启、助理已删除）、`eval/AssistantToolOfferingTest`（钉住首轮下发清单）。
 - `Project.ASSISTANT` 工作区（每个助理一个，只放它的对话）：判断「是不是正式项目」一律用 `Project.isHiddenWorkspace()`（LOOSE_FILES / SCRATCH / ASSISTANT）。排除处：项目列表（`ProjectService.getUserProjects`、`LocalCoreStore.projectCards` 的 SQL）、建项目与 promote、随手转存与手机对话拷贝的目标、交办工具、`ProjectTaskService.isScratchProject`（写入类工具须另行点名项目）、律所计费 / 客户 / 冲突 / 看板、团队待分派数。**与 SCRATCH 不同**：手机目录、云备份、助手摘要、账户目录、`DesktopRefHandler` 也排除它（SCRATCH 在那几处是要同步的）。新增遍历项目的代码时两种都要想到。
+
+## 现在几点、今天周几（dev-board#2588，2026-12-22）
+
+- **一个时间来源**：`service/UserClock`，只有两档。桌面本机模式用电脑的系统时区；服务器按站点（大陆 Asia/Shanghai，国际 UTC，`siteZone` 与手机个人助理共用）。**服务器上绝不用 `ZoneId.systemDefault()` / `LocalDate.now()` 告诉模型或用户今天几号**（记忆账本「今天是…」、交办目标日期、事项逾期计数都走 `UserClock`）。
+- **不发送、不接收客户端时区**（负责人决定，2026-12-22）：对话请求没有时区字段，`/api/site` 没有对应开关，硬塞的字段被忽略。桌面的时区名与偏移也不写进提示词（提示词经平台通道就到我们的云端，`UserClock.zoneMayLeaveThisComputer`）；只写当地的日期与钟点。钉子：`AiAgentControllerTest.chatRequestHasNoTimeZoneField`、`SiteControllerTest`、`ContextAssemblerServiceTest`（两条）、`retry-rejected-send.test.mjs`、`appLanguage.test.js`。要改先问负责人并核对隐私说明。
+- **星期与「明天 / 本周 / 下周」由代码给**：`DateContext`（纯函数）写进易变段的当前时间下面，五周对照表 ≤400 字符。模型自己推会错（把周四说成周三）。DEBUG 日志 `[Clock]` 打这一段，不含对话正文。手机个人助理用同一份。
+- **代码不核对、不改写回答里的日期与星期**：星期与相对日期只靠上面的对照表保证；对照表下面另有一句，文件里写的星期与对照表不一致时，给出日期并把两个星期都说明白。曾经做过的「星期不符就加注」方案因为会给对的日期误加注，没有随本版发布。
+- **建议语里不出现日期、星期或「明天」这类词**（`SuggestionDates.mentionsADay`）：含有就整条不要，提示词也这么要求；不再给它日历。语言按用户最近那句（`AgentOrchestrator.inLanguageOf`），不对也不要。
+- **别的闸别把对的日期改没了**：`relistNudgeIfNeeded` 认 `task_list` 与助理对话的 `list_matter_tasks`，重查提示要求保留从文件读到的期限；`Arithmetic.findMismatches` 不管推算星期的「÷ 7」（商取整或进一、句子没说到钱）与写对的整除商 / 余数，「≈」按舍入容差算。给模型的内部提醒写明「不要在回答里复述」，回答里没有代码过滤。
+- **案件对话问日期**：易变段日期那几行后面有一条「先日程、再近期文件（最多 10 份）、没看文件不说没有」（`matterDatesRule`；问答模式只留后半）；助理对话在 `AssistantPrompt`，Office 会话与交办运行不挂。
 
 ## CourtListener 美国判例连接器（dev-board#2564）
 - `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。

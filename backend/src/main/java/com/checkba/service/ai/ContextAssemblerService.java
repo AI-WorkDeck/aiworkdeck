@@ -185,6 +185,14 @@ public class ContextAssemblerService {
         return sb.toString();
     }
 
+    @Autowired(required = false)
+    private com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
+
+    /** 供测试直接装配。 */
+    void setUserClockForTest(com.checkba.service.UserClock userClock) {
+        this.userClock = userClock;
+    }
+
     /** 供测试直接装配。 */
     void setStyleProfileResolver(StyleProfileResolver resolver) {
         this.styleProfileResolver = resolver;
@@ -716,20 +724,26 @@ public class ContextAssemblerService {
         volatileText.append("\n\n# Current Context\n[SYSTEM INJECTION]");
 
         // CRITICAL: Inject current system time (important for legal/financial data accuracy)
-        // 时区两版都固定 Asia/Shanghai（英文版改用户时区是另一个问题，本 PR 不扩权）。
-        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai"));
+        // 时区按 UserClock（桌面用电脑的、服务器按站点）；星期与「明天 / 本周」由 DateContext 按日历算好，不让模型推（dev-board#2588）。
+        java.time.ZonedDateTime now = userClock.now();
+        StringBuilder clockText = new StringBuilder("\n- **Current System Time**: ").append(DateContext.nowLine(now, english, userClock.zoneMayLeaveThisComputer()));
         if (english) {
-            String formattedTime = now.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy HH:mm:ss (EEEE)", java.util.Locale.ENGLISH));
-            volatileText.append("\n- **Current System Time**: ").append(formattedTime);
-            volatileText.append("\n  - This is the actual current time. Every query involving \"latest\", \"recent\", or \"current\" data must be judged against it.");
-            volatileText.append("\n  - If retrieved data is dated materially earlier than this time (e.g. a stock closing price should be from the most recent trading day), state the data's actual date explicitly to the user.");
+            clockText.append("\n  - This is the actual current time. Every query involving \"latest\", \"recent\", or \"current\" data must be judged against it.");
+            clockText.append("\n  - If retrieved data is dated materially earlier than this time (e.g. a stock closing price should be from the most recent trading day), state the data's actual date explicitly to the user.");
         } else {
-        String formattedTime = now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm:ss (EEEE)", java.util.Locale.CHINESE));
-        volatileText.append("\n- **Current System Time**: ").append(formattedTime);
-        volatileText.append("\n  - 这是当前真实时间，所有涉及\"最新\"、\"最近\"、\"当前\"的数据查询必须基于此时间判断。");
-        volatileText.append("\n  - 如果查询的数据日期早于此时间超过合理范围（如股票收盘价应为最近交易日），请明确告知用户数据的实际日期。");
+            clockText.append("\n  - 这是当前真实时间，所有涉及\"最新\"、\"最近\"、\"当前\"的数据查询必须基于此时间判断。");
+            clockText.append("\n  - 如果查询的数据日期早于此时间超过合理范围（如股票收盘价应为最近交易日），请明确告知用户数据的实际日期。");
         }
-        
+        clockText.append(DateContext.calendar(now.toLocalDate(), english));
+        // 案件对话问日期：只查日程就说「没有开庭」是错的（真实模型复验，dev-board#2588）。助理对话有自己的一条（AssistantPrompt），
+        // 交办运行有自己的读取流程，Office 会话的范围是打开的那份文档，都不挂。放易变段：稳定前缀不变。
+        if (projectIdLong != null && !assistantWorkspace && !matterOnlyMemory
+                && clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
+            clockText.append(matterDatesRule(agentMode == AgentMode.ASK, english));
+        }
+        log.debug("[Clock] conv={}{}", conversationId, clockText);
+        volatileText.append(clockText);
+
         volatileText.append("\n- **Current Agent Mode**: ").append(agentMode != null ? agentMode.name() : "AGENT");
         volatileText.append("\n- Current Phase: ").append(currentPhase);
         volatileText.append("\n- Current Project ID: ").append(chatAssistant != null ? "none (assistant chat)"
@@ -2779,6 +2793,20 @@ the answer, in the shape the task message asks for
 - When you receive `TOOL_RESULT`, you MUST continue execution. Do NOT ask "should I continue?".
 - Do NOT output `<final>` in the same turn as `<tool_code>`.
 """;
+
+    /** 问到日期时怎么查、怎么说；问答模式不能查，只留怎么说。按类目说，不点工具名。 */
+    private static String matterDatesRule(boolean readOnlyChat, boolean english) {
+        if (english) {
+            return "\n  - Asked about dates, deadlines or what is coming up in this matter: "
+                    + (readOnlyChat ? "" : "check the schedule first, then list the recent project files and read the ones whose names look like a court or deadline document "
+                            + "(at most 10 files per question), and look for dates in the text; a date missing from the schedule may still be in a file. ")
+                    + "Say what you looked at and where each date comes from. If you have not read the files, never say there is nothing; "
+                    + "say it is not on the schedule and that the files are unread, and how many recent files were left unread.";
+        }
+        return "\n  - 问到本案的日期、期限、近期安排时："
+                + (readOnlyChat ? "" : "先查日程，再列出近期的项目文件，读其中名字像法院文书、函件或与期限有关的（每个问题最多 10 份），从正文里找日期；日程里没有的，文件里可能有。")
+                + "回答时说明看了什么、每个日期从哪里来。没看文件就不能说「没有」，只能说日程里没有登记、文件还没看；近期文件没看完的，写明还有几份没看。";
+    }
 
     /** 模式约束的英文版（结构与 {@link #getModeConstraints} 逐条对应）。 */
     private String getModeConstraintsEn(AgentMode mode) {

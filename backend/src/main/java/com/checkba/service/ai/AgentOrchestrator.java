@@ -8,6 +8,7 @@ import com.checkba.model.ai.AgentMode;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.UserClock;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.chat.StreamingChatLanguageModel;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -214,6 +215,10 @@ public class AgentOrchestrator {
     // Package visibility permits deterministic stalled-parser tests without waiting minutes.
     java.time.Duration attachmentPreparationTimeout = java.time.Duration.ofSeconds(120);
     java.time.Duration attachmentReadTimeout = java.time.Duration.ofSeconds(180);
+
+    /** 用户的「今天」（dev-board#2588）：交办的目标日期按它判断。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    UserClock userClock = new UserClock(false, "cn");
 
     /**
      * 轮次回调的统一入口：试用计量（TrialTurnScope）+ 本轮计费标记（Q24，PlatformTurnScope），
@@ -2230,6 +2235,8 @@ public class AgentOrchestrator {
     }
 
     static final String TASK_LIST_TOOL = "task_list";
+    /** 助理对话没有 task_list，看案件日程用的是它（dev-board#2588）。 */
+    private static final String MATTER_TASKS_TOOL = "list_matter_tasks";
     /** 用户要「列一下 / 有哪些」事项类清单。 */
     /**
      * 用户要看项目里<b>现有的</b>事项（「有哪些事项」「事项按日期列一下」）。「列一个尽调任务清单」「整理清单、拆成子任务」
@@ -2264,22 +2271,25 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 用户要列事项，本轮却没有成功调用 task_list：返回一次性纠正（只给模型看）；其余 null。
-     * 列表只能来自本轮 task_list 的结果，不能凭对话记忆（实录里 Haiku 凭记忆多列了一条库里没有的事项）。
+     * 用户要列事项，本轮却没有成功查过日程（task_list / list_matter_tasks）：返回一次性纠正（只给模型看）；其余 null。
+     * 日程里登记的只能来自本轮的查询结果；从文件里读到的期限不在此限，重写时要留着（{@code matterDatesRule}）。
+     * 登记的条目不能凭对话记忆（实录里 Haiku 凭记忆多列了一条库里没有的事项）。
      */
     static String relistNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
         if (guard == null || agentMode == AgentMode.ASK || guard.relistNudged
                 || !asksForItemList(guard.userMessage, guard.activeDocKind != null)
-                || guard.toolsSucceeded.contains(TASK_LIST_TOOL)) {
+                || guard.toolsSucceeded.contains(TASK_LIST_TOOL) || guard.toolsSucceeded.contains(MATTER_TASKS_TOOL)) {
             return null;
         }
         guard.relistNudged = true;
         return LangText.of(
-                "[系统提醒] 用户要你列出事项，但本轮没有查询事项。先通过函数调用查询当前事项，只按查询结果列出；"
-                        + "不要凭对话记忆补条目，结果里没有的就是没有。",
-                "[System reminder] The user asked for the list of items, but you did not query them in this turn. "
-                        + "Query the current items through function calling first and list only what the result contains; "
-                        + "do not add items from memory of the conversation.");
+                "[系统提醒] 用户要你列出事项，但本轮没有查询事项。先通过函数调用查询，再把完整的回答重写一遍："
+                        + "日程里登记的事项以查询结果为准，不要凭对话记忆补条目；从文件里读到的日期和期限照样保留，并注明出自哪份文件。"
+                        + "这条是给你的内部提醒，不要在回答里提到。",
+                "[System reminder] The user asked for the list of items, but you did not query the schedule in this turn. "
+                        + "Query it through function calling first, then write the complete answer again: for entries on the schedule, "
+                        + "follow the query result and do not add any from memory of the conversation; keep the dates and deadlines you read in files, "
+                        + "and say which file each comes from. This reminder is internal; do not mention it in the answer.");
     }
 
     private static final java.util.regex.Pattern SENTENCE_END = java.util.regex.Pattern.compile("[。！？\\n]|[.!?](?:\\s|$)");
@@ -2344,7 +2354,11 @@ public class AgentOrchestrator {
      * 判断不出时用应用语言。
      */
     static String inUserLanguage(RunGuard guard, String zh, String en) {
-        String msg = guard == null ? null : guard.userMessage;
+        return inLanguageOf(guard == null ? null : guard.userMessage, zh, en);
+    }
+
+    /** 同上，按给定的那句话判断；建议语也用它（dev-board#2588）。 */
+    static String inLanguageOf(String msg, String zh, String en) {
         if (msg == null || msg.isBlank() || KANA_HANGUL.matcher(msg).find()) return LangText.of(zh, en);
         if (!HAN.matcher(msg).find()) return LATIN.matcher(msg).find() ? en : LangText.of(zh, en);
         if (!com.checkba.util.ZhHantConverter.toTraditional(msg).equals(msg)) return zh;
@@ -7681,7 +7695,7 @@ public class AgentOrchestrator {
                                 : assignmentProjectTasks.findById(taskId)
                                         .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null),
                         // 「交给」每种对话都写；「案件」只有助理对话里才需要说
-                        java.time.LocalDate.now(), target == null ? null : target.assistantName(),
+                        userClock.now().toLocalDate(), target == null ? null : target.assistantName(),
                         target == null || !target.fromAssistant() ? null : target.matterName())
                 : DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
                 fileId -> projectFileService == null || confirmProject == null ? null
@@ -7702,10 +7716,10 @@ public class AgentOrchestrator {
      * 需要确认的工具，参数不合法时在闸前就拒（dev-board#2509 P1-1 / Slice 2 SF-5，失败即关）：不出卡、不分发，
      * 把校验说明作为失败结果交回模型改参数重发。返回 null = 照常过闸。
      */
-    static String confirmationRefusal(String toolName, String argsJson) {
+    static String confirmationRefusal(String toolName, String argsJson, java.time.LocalDate today) {
         if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
         String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
-                argsJson, null, java.time.LocalDate.now());
+                argsJson, null, today);
         return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 
@@ -7744,7 +7758,7 @@ public class AgentOrchestrator {
                         : assignmentProjectTasks.findById(taskId)
                                 .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null);
         String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
-                argsJson, lookup, java.time.LocalDate.now());
+                argsJson, lookup, userClock.now().toLocalDate());
         return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 

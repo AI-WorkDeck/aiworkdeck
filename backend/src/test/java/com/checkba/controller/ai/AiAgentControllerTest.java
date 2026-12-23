@@ -105,6 +105,24 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("dev-board#2588：负责人决定不收客户端的时区——对话请求及其嵌套对象没有时区字段，别加回来")
+    void chatRequestHasNoTimeZoneField() throws Exception {
+        for (Class<?> type : java.util.List.of(AiAgentController.AgentChatRequest.class, AiAgentController.ContextItem.class)) {
+            for (var property : java.beans.Introspector.getBeanInfo(type).getPropertyDescriptors()) assertNotTimeZone(property.getName());
+            for (var field : type.getDeclaredFields()) assertNotTimeZone(field.getName());
+        }
+        // 有人硬塞：未知字段被忽略，不落进收件箱的请求 JSON
+        var mapper = org.springframework.http.converter.json.Jackson2ObjectMapperBuilder.json().build();
+        var request = mapper.readValue("{\"message\":\"hi\",\"timeZone\":\"Asia/Tokyo\",\"tz\":\"Asia/Tokyo\"}", AiAgentController.AgentChatRequest.class);
+        assertEquals("hi", request.getMessage());
+        assertFalse(mapper.writeValueAsString(request).contains("Tokyo"));
+    }
+
+    private static void assertNotTimeZone(String name) {
+        assertFalse(name.matches("(?i).*(time_?zone|utc_?offset).*|tz|zone(id)?"), name);
+    }
+
+    @Test
     @DisplayName("X39：只有会话最后一条中途断开的回答能续写，否则 409 且不进收件箱")
     void continueTurnIsRefusedUnlessTheLastAnswerWasCutOff() {
         var req = new AiAgentController.AgentChatRequest();

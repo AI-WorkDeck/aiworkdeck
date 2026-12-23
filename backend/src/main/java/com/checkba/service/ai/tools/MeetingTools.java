@@ -48,6 +48,10 @@ public class MeetingTools implements AgentToolComponent {
     private final ObjectProvider<ToolRegistry> toolRegistry;
     private final ObjectMapper objectMapper = JSON;
 
+    /** 按日期筛会议时，「哪一天」与对话里的「今天」同一个时区。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
+
     /** 插件 detail 是异步任务：在工具内最多等这么久，仍未完成就把 jobId 交回模型。 */
     long pollIntervalMs = 1500;
     long pollBudgetMs = 30_000;
@@ -178,7 +182,7 @@ public class MeetingTools implements AgentToolComponent {
         if (!reply.path("success").asBoolean(false)) return "Error: " + reply.path("error").asText("tencent_meeting_action failed");
         List<JsonNode> rows = new ArrayList<>();
         for (JsonNode m : reply.path("data").path("meetings")) {
-            LocalDate day = parseTencentDay(m.path("startTime").asText(""));
+            LocalDate day = parseTencentDay(m.path("startTime").asText(""), userClock.zone());
             String subject = m.path("subject").asText("");
             if (inRange(day, from, to) && (keyword == null || keyword.isBlank()
                     || subject.toLowerCase().contains(keyword.trim().toLowerCase()))) rows.add(m);
@@ -297,16 +301,16 @@ public class MeetingTools implements AgentToolComponent {
     }
 
     /** 插件 startTime 格式随 CLI（ISO 带时区 / 本地时间 / 秒或毫秒时间戳），认不出就当未知（不过滤）。 */
-    static LocalDate parseTencentDay(String s) {
+    static LocalDate parseTencentDay(String s, java.time.ZoneId zone) {
         if (s == null || s.isBlank()) return null;
         String t = s.trim();
         try {
             if (t.matches("\\d{9,13}")) {
                 long v = Long.parseLong(t);
                 return java.time.Instant.ofEpochMilli(t.length() > 10 ? v : v * 1000)
-                        .atZone(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+                        .atZone(zone).toLocalDate();
             }
-            return OffsetDateTime.parse(t).atZoneSameInstant(java.time.ZoneId.of("Asia/Shanghai")).toLocalDate();
+            return OffsetDateTime.parse(t).atZoneSameInstant(zone).toLocalDate();
         } catch (RuntimeException ignored) {
             // fall through
         }
