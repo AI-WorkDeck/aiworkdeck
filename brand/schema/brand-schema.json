@@ -522,7 +522,7 @@
     "pricing": {
       "type": "object",
       "additionalProperties": false,
-      "description": "pricing.json, optional: what this brand sells. Without the file, or without a site or a block in it, that thing is neither sold nor shown there; nothing falls back to the prices of the default brand. The currency follows the site: cn in fen (CNY), intl in US cents. All amounts are whole numbers in that unit, so 14900 is 149.00. What AI use costs is a setting of your own server and not in here. Read by: W, F, B, M.",
+      "description": "pricing.json, optional: what this brand sells. Without the file, or without a site or a block in it, that thing is neither sold nor shown there; nothing falls back to the prices of the default brand. An empty block is an error. The file decides about new orders only: an order keeps what was bought, so it is fulfilled after a price changed or a product was removed. The currency follows the site: cn in fen (CNY), intl in US cents. All amounts are whole numbers in that unit, so 14900 is 149.00; programs keep them as they are up to the shop and show them exactly, 1050 as 10.50. What AI use costs is a setting of your own server and not in here. Read by: W, F, B, M.",
       "properties": {
         "$schema": { "type": "string" },
         "cn": { "$ref": "#/$defs/pricingSite" },
@@ -530,7 +530,8 @@
       }
     },
     "amount": { "type": "integer", "minimum": 1, "maximum": 1000000 },
-    "shopProducts": { "type": "object", "propertyNames": { "pattern": "^[A-Za-z0-9._-]{1,100}$" }, "additionalProperties": { "$ref": "#/$defs/amount" } },
+    "productId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_.]{0,39}$", "description": "Product id in an app shop: at most 40 small letters, digits, dots and underscores, not beginning with a dot or underscore. One rule for all shops, the strictest of them (Google Play subscriptions: 40, our server: 64, Apple: 100)." },
+    "shopProducts": { "type": "object", "propertyNames": { "$ref": "#/$defs/productId" }, "additionalProperties": { "$ref": "#/$defs/amount" } },
     "pricingSite": {
       "type": "object",
       "additionalProperties": false,
@@ -543,7 +544,7 @@
             "monthly": { "$ref": "#/$defs/amount", "description": "Price for 30 days." },
             "intro": { "$ref": "#/$defs/amount", "description": "Price for each of the first three months, below monthly. Leave out for no introductory price. The number three stands in the texts and cannot be changed." },
             "credits": { "type": "object", "additionalProperties": false, "required": ["monthly", "weekly"], "description": "AI use included in 30 days, and the most that can be used in one week.", "properties": { "monthly": { "type": "integer", "minimum": 1 }, "weekly": { "type": "integer", "minimum": 1 } } },
-            "products": { "type": "object", "additionalProperties": false, "description": "Product id of the plan in an app shop. A shop that is absent does not sell the plan.", "properties": { "appstore": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$" } } }
+            "products": { "type": "object", "additionalProperties": false, "description": "Product id of the plan in an app shop. A shop that is absent does not sell the plan.", "properties": { "appstore": { "$ref": "#/$defs/productId" } } }
           }
         },
         "topUp": {
@@ -551,7 +552,7 @@
           "description": "Adding credits to the balance.",
           "properties": {
             "amounts": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "$ref": "#/$defs/amount" }, "description": "The amounts offered, in rising order." },
-            "products": { "type": "object", "additionalProperties": false, "description": "Products in the app shops (App Store, WeChat mini program, Google Play): id and amount. A shop that is absent sells no credits.", "properties": { "appstore": { "$ref": "#/$defs/shopProducts" }, "wxvp": { "$ref": "#/$defs/shopProducts" }, "googleplay": { "$ref": "#/$defs/shopProducts" } } }
+            "products": { "type": "object", "additionalProperties": false, "description": "Products in the app shops (App Store, WeChat mini program, Google Play): id and amount. A shop that is absent sells no credits.", "properties": { "appstore": { "$ref": "#/$defs/shopProducts" }, "wxvp": { "type": "object", "propertyNames": { "pattern": "^[a-z0-9][a-z0-9_]{0,39}$" }, "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 10000 }, "description": "WeChat takes no dots in an id and at most 100 yuan for one item." }, "googleplay": { "$ref": "#/$defs/shopProducts" } } }
           }
         },
         "unlocks": {

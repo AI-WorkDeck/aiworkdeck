@@ -64,8 +64,8 @@ function leaves(value, prefix = '') {
 function missingUnlocks(brand, pricing) {
   if (brand.id !== DEFAULT_BRAND_ID) return []
   return SITE_IDS.filter((id) => brand.sites[id] && brand.sites[id].enabled).flatMap((id) => UNLOCKS
-    .filter((name) => !(pricing && pricing[id] && pricing[id].unlocks && pricing[id].unlocks[name]))
-    .map((name) => `pricing.json ${id}.unlocks.${name}: is missing; without it the default brand would lose this limit`))
+    .filter((name) => !(Number.isInteger(getPath(pricing, `${id}.unlocks`)?.[name]) && pricing[id].unlocks[name] > 0))
+    .map((name) => `pricing.json ${id}.unlocks.${name}: is ${getPath(pricing, `${id}.unlocks`)?.[name] === undefined ? 'missing' : 'not a price'}; without it the default brand would lose this limit`))
 }
 
 function draftValue(value) {
