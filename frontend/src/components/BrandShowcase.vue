@@ -273,7 +273,10 @@ export default {
     transform: none !important;
   }
 }
-.on-gradient {
+.brand-showcase.on-gradient {
+  height: calc(100% - 40px);
+  border-radius: var(--awd-radius-lg);
+
   .bs-eyebrow, .bs-title, .bs-title-accent, .bs-lead, .bs-caption, .bs-foot, .bs-entity-name { color: var(--awd-text-on-accent); }
 }
 </style>
