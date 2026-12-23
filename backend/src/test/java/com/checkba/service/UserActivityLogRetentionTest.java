@@ -10,8 +10,10 @@ import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabas
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -39,6 +41,7 @@ public class UserActivityLogRetentionTest {
 
     @Autowired UserActivityLogService service;
     @Autowired UserActivityLogRepository repository;
+    @Autowired PlatformTransactionManager transactions;
 
     private Long save(String actionType, int ageDays) {
         UserActivityLog row = new UserActivityLog();
@@ -59,5 +62,20 @@ public class UserActivityLogRetentionTest {
         service.purgeOld();
 
         assertEquals(kept, repository.findAll().stream().map(UserActivityLog::getId).sorted().toList());
+    }
+
+    @Test
+    protected void closingAnAccountRemovesItsOwnRowsExceptContentReviewOnes() {
+        repository.deleteAll();
+        save("OPEN_FILE", 1);
+        Long review = save("mobile_assistant_content", 1);
+        UserActivityLog other = new UserActivityLog();
+        other.setUserId(8L);
+        other.setActionType("OPEN_FILE");
+        Long others = repository.saveAndFlush(other).getId();
+
+        new TransactionTemplate(transactions).executeWithoutResult(status -> service.deleteForClosedAccount(7L));
+
+        assertEquals(List.of(review, others), repository.findAll().stream().map(UserActivityLog::getId).sorted().toList());
     }
 }

@@ -32,6 +32,11 @@ public interface UserActivityLogRepository extends JpaRepository<UserActivityLog
     @Query("delete from UserActivityLog a where a.timestamp < :cutoff")
     int deleteByTimestampBefore(@Param("cutoff") LocalDateTime cutoff);
 
+    /** 注销账号用：删本人的行，某一类动作除外。事务由注销流程提供。 */
+    @Modifying
+    @Query("delete from UserActivityLog a where a.userId = :userId and a.actionType <> :keptActionType")
+    int deleteByUserIdExceptActionType(@Param("userId") Long userId, @Param("keptActionType") String keptActionType);
+
     /** 律所客户档案「最近往来」：每个项目最后一条工作记录的时间，行为 [projectId, max(timestamp)]。 */
     @Query("select a.projectId, max(a.timestamp) from UserActivityLog a where a.projectId in :projectIds group by a.projectId")
     List<Object[]> latestTimestampByProjectIds(@Param("projectIds") java.util.Collection<Long> projectIds);
