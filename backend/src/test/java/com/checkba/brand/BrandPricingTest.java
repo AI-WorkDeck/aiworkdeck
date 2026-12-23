@@ -42,6 +42,9 @@ class BrandPricingTest {
 
     private static final String PLAN = "\"plans\":[{\"skuId\":\"x\",\"amountCents\":100}]";
 
+    /** Longer than new products may be. */
+    private static final String OLD_PRODUCT = "old.product." + "x".repeat(70);
+
     @TempDir
     Path dir;
 
@@ -159,24 +162,39 @@ class BrandPricingTest {
     }
 
     @Test
+    void newOrdersTakeTheProductIdsPricingJsonAllows() {
+        MobileBillingClient billing = mock(MobileBillingClient.class);
+        MobileBillingService service = new MobileBillingService(billing, mock(AccountBindingRepository.class),
+                mock(UserRepository.class), SiteProfileService.pinnedTo("https://www.aiworkdeck.com"), true);
+        for (String[] order : new String[][]{{"googleplay", "a".repeat(41), "5000"}, {"appstore", ".credits", "5000"},
+                {"wxvp", "a".repeat(41), "5000"}, {"wxvp", "credits.cny.50", "5000"}, {"wxvp", "credits_cny_100", "10001"}}) {
+            assertThrows(IllegalArgumentException.class, () -> service.createRecharge(1L, Long.valueOf(order[2]), "12345678",
+                    order[0], order[1], "code"), String.join(" ", order));
+        }
+        verifyNoInteractions(billing);
+    }
+
+    @Test
     void aPaymentMadeBeforeThePriceListChangedIsStillConfirmed() throws Exception {
         var paid = new MobileBillingClient.RechargeStatus("paid", true, 5000);
         var plan = new MobileBillingClient.SubscriptionConfirmation("CONFIRMED", Map.of());
         MobileBillingClient billing = mock(MobileBillingClient.class);
         when(billing.queryRecharge("a", "T1")).thenReturn(paid);
         when(billing.confirmAppstore("a", "T1", "jws")).thenReturn(paid);
-        when(billing.confirmGooglePlay("a", "T1", "old.product", "token")).thenReturn(paid);
+        when(billing.confirmGooglePlay("a", "T1", OLD_PRODUCT, "token")).thenReturn(paid);
         when(billing.confirmAppstoreSubscription("a", "jws")).thenReturn(plan);
         var binding = new com.checkba.model.entity.AccountBinding();
         binding.setExternalAccountId("a");
         AccountBindingRepository bindings = mock(AccountBindingRepository.class);
         when(bindings.findByUserId(1L)).thenReturn(java.util.Optional.of(binding));
-        MobileBillingService service = new MobileBillingService(billing, bindings, mock(UserRepository.class),
+        UserRepository users = mock(UserRepository.class);
+        when(users.findById(1L)).thenReturn(java.util.Optional.of(new com.checkba.model.entity.User()));
+        MobileBillingService service = new MobileBillingService(billing, bindings, users,
                 SiteProfileService.pinnedTo("https://www.solodesk.example"), true);
         BrandTestSupport.with("onesite", () -> {
             assertTrue(service.queryRecharge(1L, "T1").paid());
             assertTrue(service.confirmAppstore(1L, "T1", "jws").paid());
-            assertTrue(service.confirmGooglePlay(1L, "T1", "old.product", "token").paid());
+            assertTrue(service.confirmGooglePlay(1L, "T1", OLD_PRODUCT, "token").paid());
             assertEquals("CONFIRMED", service.confirmAppstoreSubscription(1L, "jws").status());
             AccountService desktop = account();
             reply = "{\"order\":{\"status\":\"paid\"}}";

@@ -170,7 +170,7 @@ test('another brand names itself and the original project in the legal notice, w
       assert.match(html, />© 2026 Acme Testing Ltd</)
       assert.ok(html.includes(`>${own}Based on AI WorkDeck. Copyright 2026 `), html)
       assert.doesNotMatch(html, /and Acme Desk contributors|贡献者|商标|a trademark|Trademark(?!")/)
-      assert.equal(html.includes('https://git.acmedesk.example/desk/blob/master/LICENSE'), own !== '')
+      assert.deepEqual([...html.matchAll(/href="([^"]+)\/LICENSE"/g)].map((m) => m[1]), own ? Array(2).fill('https://git.acmedesk.example/desk/blob/master') : [])
     }
   } finally {
     fs.rmSync(copy, { recursive: true })

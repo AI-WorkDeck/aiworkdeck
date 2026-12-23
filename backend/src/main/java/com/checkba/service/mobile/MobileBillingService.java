@@ -122,14 +122,20 @@ public class MobileBillingService {
             "pro_test");
 
     /** 微信道具 id 围栏。只做形态把关，<b>价格权威在官网</b>（不符时官网回 product_mismatch）。 */
-    private static final Pattern PRODUCT_ID = Pattern.compile("^[a-z0-9_]{1,64}$");
+    private static final Pattern PRODUCT_ID = Pattern.compile("^[a-z0-9][a-z0-9_]{0,39}$");
+
+    /** 微信虚拟支付单件上限（分），与品牌 pricing.json 的校验同一条规则。 */
+    private static final long WXVP_MAX_CENTS = 10_000;
 
     /**
      * App Store 商品 id 围栏。与微信道具 id 只差一个点号（ASC 里的 id 是
      * {@code credits.cny.50} 这种反域名写法），但<b>刻意分成两条</b>：把点号加进 wxvp 那条
      * 等于顺手放宽了一个已经上线的通道的校验，而两个通道的 id 来自两个不同的商品库。
      */
-    private static final Pattern APPSTORE_PRODUCT_ID = Pattern.compile("^[a-z0-9_.]{1,64}$");
+    private static final Pattern APPSTORE_PRODUCT_ID = Pattern.compile("^[a-z0-9][a-z0-9_.]{0,39}$");
+
+    /** 确认已付款的旧单时放宽：订单里记的是什么就认什么，价格表与 id 规则只管新单。 */
+    private static final Pattern PAID_PRODUCT_ID = Pattern.compile("^[a-z0-9_.]{1,150}$");
 
     /**
      * signedTransaction（苹果 JWS）长度上限。真实交易 JWS 在 2-4KB 量级，16KB 已经很宽；
@@ -258,7 +264,7 @@ public class MobileBillingService {
         if (CHANNEL_WXVP.equals(ch)) {
             product = trimToNull(productId);
             code = trimToNull(wxCode);
-            if (product == null || !PRODUCT_ID.matcher(product).matches()) {
+            if (product == null || !PRODUCT_ID.matcher(product).matches() || amountCents > WXVP_MAX_CENTS) {
                 throw new IllegalArgumentException(LangText.of(
                         "缺少或非法的充值档位，请更新小程序后重试",
                         "Missing or invalid top-up product; please update the mini program and try again"));
@@ -367,7 +373,7 @@ public class MobileBillingService {
                                                                 String productId, String purchaseToken) {
         requireRechargeEnabled();
         String product = trimToNull(productId);
-        if (product == null || !APPSTORE_PRODUCT_ID.matcher(product).matches()) {
+        if (product == null || !PAID_PRODUCT_ID.matcher(product).matches()) {
             throw new IllegalArgumentException(LangText.of(
                     "缺少或非法的充值档位，请更新 App 后重试",
                     "Missing or invalid top-up product; please update the app and try again"));
