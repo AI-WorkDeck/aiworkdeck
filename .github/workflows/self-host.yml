@@ -43,7 +43,7 @@ jobs:
           for tag in "$FROM" "$TO"; do
             release=${tag%-ci}; export GIT_INDEX_FILE=/tmp/index-$tag
             git read-tree "$release"; git rm -rq --cached --ignore-unmatch deploy/self-host; git read-tree --prefix=deploy/self-host/ "$script"
-            commit=$(GIT_COMMITTER_DATE=$(git log -1 --format=%cI "$release") git commit-tree "$(git write-tree)" -p "$release" -m "$tag")
+            commit=$(GIT_COMMITTER_DATE=$(git log -1 --format=%cI "$release") git commit-tree "$(git write-tree)" -p "$release^{commit}" -m "$tag")
             unset GIT_INDEX_FILE; git tag "$tag" "$commit"
           done
           git checkout -q "$FROM"; sudo git clone -q --bare . "$REPO_MAIN"
