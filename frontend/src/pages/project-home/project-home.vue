@@ -161,7 +161,7 @@ export default {
     },
     onViewAll(group) {
       const base = `/pages/project-overview/project-overview?id=${this.projectId}`
-      uni.reLaunch({ url: base + (group === 'tasks' ? '&tab=calendar' : group === 'files' ? '&pane=files' : '') })
+      uni.reLaunch({ url: base + (group === 'files' ? '&pane=files' : '') })
     },
     onOpenFile(payload) {
       if (!payload || payload.fileId == null) return

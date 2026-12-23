@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
   项目概览的中间主列（dev-board#2641）：打开案子，我现在该做什么。
-  顺序固定：主角 → 之后的任务 → 最近文件 → 最近对话。
+  顺序固定：主角 → 其他任务 → 最近文件 → 最近对话。
 
   两个宿主：工作台中栏（没有打开任何标签时，取代「选择文件开始工作」），以及 pages/project-home 直链页。
   规则（谁当主角、给哪些按钮、切几行、时间怎么说）全在 overviewNext.js；数据读 projectOverviewStore 与
@@ -44,22 +44,7 @@
           </view>
         </view>
 
-        <view v-if="addingNext" class="next-hero-actions">
-          <component
-            :is="'input'"
-            ref="nextInput"
-            class="next-input"
-            type="text"
-            maxlength="2048"
-            :value="nextDraft"
-            :placeholder="$t('projects.placeholderNextStep')"
-            :aria-label="$t('projects.next.addNextStep')"
-            @input="nextDraft = $event.target.value"
-            @keydown.enter="submitNextStep"
-            @keydown.esc.stop="cancelNextStep"
-          />
-        </view>
-        <view v-else-if="actions.length" class="next-hero-actions">
+        <view v-if="actions.length" class="next-hero-actions">
           <template v-for="action in actions" :key="action.key">
             <component
               :is="'button'"
@@ -81,9 +66,9 @@
               :is="'button'"
               v-else
               type="button"
-              class="next-link next-add-next"
-              @click="startNextStep"
-            ><LinkGlyph name="plus" />{{ $t('projects.next.addNextStep') }}</component>
+              class="next-link next-add-task"
+              @click="$emit('open-task', null)"
+            ><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
           </template>
         </view>
       </view>
@@ -107,11 +92,11 @@
       </template>
       <text v-else-if="showNothing" class="next-nothing">{{ $t('projects.next.nothingYet') }}</text>
 
-      <!-- 之后的任务 -->
+      <!-- 主角之外的任务 -->
       <view v-if="showTasks" class="next-group next-tasks">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t(hero && (hero.kind === 'task' || hero.kind === 'next') ? 'projects.next.tasksTitle' : 'projects.next.tasksTitlePlain') }}</text>
-          <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
+          <component :is="'button'" v-if="rules.canEdit && !heroIsFile" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">
           <view v-for="row in taskRows" :key="row.key" class="next-row next-task-row" :data-row-key="row.key">
@@ -137,13 +122,13 @@
             </component>
           </view>
         </TransitionGroup>
-        <component :is="'button'" v-if="taskList.more" type="button" class="next-link next-view-all" @click="$emit('view-all', 'tasks')">{{ $t('projects.next.viewAllCount', { count: taskList.total }) }}</component>
+        <component :is="'button'" v-if="tasksToggle" type="button" class="next-link next-view-all" :aria-expanded="taskList.more ? 'false' : 'true'" @click="toggleAllTasks">{{ tasksToggle }}</component>
       </view>
 
       <!-- 最近文件；案子里还没有文件时，这个位置是一条矮的投放行 -->
       <view v-if="showFiles" class="next-group next-files">
         <view class="next-group-head">
-          <text class="next-group-title" role="heading" aria-level="2">{{ $t(hero && hero.kind === 'file' ? 'projects.next.otherFilesTitle' : 'projects.next.filesTitle') }}</text>
+          <text class="next-group-title" role="heading" aria-level="2">{{ $t(heroIsFile ? 'projects.next.otherFilesTitle' : 'projects.next.filesTitle') }}</text>
           <component :is="'button'" v-if="rules.canEdit" type="button" class="next-link next-new-doc" aria-haspopup="menu" @click="$emit('new-document', $event.currentTarget)"><LinkGlyph name="plus" />{{ $t('projects.next.newDocument') }}</component>
         </view>
         <TransitionGroup name="next-row" tag="div" class="next-rows">
@@ -201,7 +186,7 @@ import { formatActivityTime } from '@/utils/projectHomeFormat.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop, captureDroppedFiles } from '@/utils/fileTreeExternalDrop.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
 import { loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
-import { chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, msToNextMidnight } from '@/components/project-home/overviewNext.js'
+import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, msToNextMidnight } from '@/components/project-home/overviewNext.js'
 import { completeNextStep, undoNextStep } from '@/components/project-home/nextStepFlow.js'
 
 const UNDO_MS = 6000
@@ -231,7 +216,7 @@ export default {
     /** 右侧面板此刻正列着「近期对话」：同屏不列第二遍 */
     hideConversations: { type: Boolean, default: false },
   },
-  // open-task(task | null=新建)；open-file({fileId})；view-all('tasks'|'files'|'conversations')；
+  // open-task(task | null=新建)；open-file({fileId})；view-all('files'|'conversations')，任务就地展开；
   // import-files(File[]) 在 drop 同步阶段就已捕获；new-document(触发按钮的 DOM，菜单贴着它弹)
   emits: ['open-task', 'open-file', 'open-conversation', 'view-all', 'new-document', 'choose-files', 'import-files'],
   data() {
@@ -247,8 +232,7 @@ export default {
       /** { kind:'task'|'next', taskId, title, text, blocked } */
       undoBar: null,
       expandTier: '',
-      addingNext: false,
-      nextDraft: '',
+      expandAll: false,
       dropActive: false,
     }
   },
@@ -338,7 +322,16 @@ export default {
       return this.$t('projects.next.open', { name: mark }).split(mark).map((s) => s.trim())
     },
     taskList() {
-      return buildTaskRows({ tasks: this.tasks, nextStep: this.nextStep, hero: this.hero, access: this.rules, now: this.now, expandTier: this.expandTier })
+      return buildTaskRows({ tasks: this.tasks, nextStep: this.nextStep, hero: this.hero, access: this.rules, now: this.now, expandTier: this.expandTier, expandAll: this.expandAll })
+    },
+    /** 列表末尾那一行：还有没列出来的就「查看全部」，已经展开过上限就「收起」 */
+    tasksToggle() {
+      const { rows, more, total } = this.taskList
+      if (more) return this.$t('projects.next.viewAllCount', { count: total })
+      return rows.length > GROUP_LIMIT ? this.$t('projects.next.showLess') : ''
+    },
+    heroIsFile() {
+      return !!this.hero && this.hero.kind === 'file'
     },
     taskRows() {
       return this.taskList.rows.map((row) => {
@@ -371,7 +364,7 @@ export default {
       return this.settled && !this.rules.isClient && !this.hideConversations && this.conversations.rows.length > 0
     },
     footerAddTask() {
-      return this.rules.canEdit && !this.showTasks
+      return this.rules.canEdit && !this.showTasks && !this.heroIsFile // 主角是文件时，按钮就在主角块里
     },
     footerNewDoc() {
       return this.rules.canEdit && !this.showFiles
@@ -402,7 +395,6 @@ export default {
     // 不进响应式：定时器、在途标志
     this.lockedUntil = 0
     this.undoing = false
-    this.savingNext = false
     this.completion = null
     this.undoTimer = null
     this.midnightTimer = null
@@ -473,8 +465,7 @@ export default {
       this.completingNext = false
       this.undoBar = null
       this.expandTier = ''
-      this.addingNext = false
-      this.nextDraft = ''
+      this.expandAll = false
       this.dropActive = false
       this.lockedUntil = 0
       this.undoing = false
@@ -592,40 +583,17 @@ export default {
       row.focus({ preventScroll: true })
       row.scrollIntoView({ block: 'nearest' })
     },
-    async startNextStep() {
-      this.addingNext = true
+    /** 就地展开成全部；再点收起。展开后焦点到新露出来的第一行，键盘接着往下走 */
+    async toggleAllTasks() {
+      const { more, rows } = this.taskList
+      this.expandAll = more
+      if (!more) this.expandTier = ''
       await this.$nextTick()
-      if (this.$refs.nextInput) this.$refs.nextInput.focus()
-    },
-    async cancelNextStep() {
-      this.addingNext = false
-      this.nextDraft = ''
-      await this.$nextTick()
-      const again = this.$el.querySelector('.next-add-next')
-      if (again) again.focus()
-    },
-    async submitNextStep(event) {
-      // 输入法上屏的回车不是提交
-      if (event && (event.isComposing || event.keyCode === 229)) return
-      const value = this.nextDraft.trim()
-      if (this.savingNext) return
-      if (!value) return this.cancelNextStep()
-      this.savingNext = true
-      const pid = this.projectId
-      try {
-        await saveProfileField(pid, 'nextStep', value)
-        if (pid !== this.projectId) return
-        this.addingNext = false
-        this.nextDraft = ''
-        await this.$nextTick()
-        const done = this.$el.querySelector('.next-complete')
-        if (done) done.focus()
-      } catch (e) {
-        // 输入框与刚敲的字都留着
-        uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
-      } finally {
-        this.savingNext = false
-      }
+      if (more) {
+        const fresh = this.taskList.rows.find((row) => !rows.some((r) => r.key === row.key))
+        const target = fresh && this.$el.querySelector(`[data-row-key="${fresh.key}"] button`)
+        if (target) target.focus({ preventScroll: true })
+      } else this.$el.querySelector('.next-tasks').scrollIntoView({ block: 'nearest' })
     },
 
     // ---- 拖文件进来：与资源管理器同一条导入链路（utils/fileTreeExternalDrop.js） ----

@@ -199,22 +199,6 @@
   margin-top: var(--awd-space-4);
 }
 
-.next-input {
-  box-sizing: border-box;
-  width: 100%;
-  height: var(--awd-control-height);
-  margin: 0;
-  padding: 0 var(--awd-space-3);
-  border: 1px solid var(--awd-border-strong);
-  border-radius: var(--awd-radius-md);
-  background: var(--awd-surface);
-  color: var(--awd-text);
-  font: inherit;
-
-  &::placeholder { color: var(--awd-text-2); }
-  &:focus { border-color: var(--awd-accent-text); outline: 1px solid var(--awd-accent-text); }
-}
-
 /* ---- 撤销条：离主角 12px，与下一组仍隔一个组间距；进出时连同自己的高度一起收放，页面不跳 ---- */
 .next-undo {
   display: flex;

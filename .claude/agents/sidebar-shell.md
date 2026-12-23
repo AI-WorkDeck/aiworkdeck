@@ -335,7 +335,7 @@ type/priority/notes/assigneeId/remindBefore 与多文件关联表 `project_task_
   `loadSeq` 竞态护栏保留（`tests/project-home/calendar-load-race.test.mjs` 注入 `loadGlobal`）。宿主是工作台中栏「日程」标签，
   契约见下面「日程标签与标签快照」一节。`pages/calendar/calendar` 退成直链薄壳（进来即 reLaunch 工作台开日程标签），
   仍在 `utils/globalBack.js` 的 `SELF_NAV_ROUTES` 里（本页不渲染内容）。
-- **设置页 `PersonalTodosPanel.vue`**：TaskRow + 全局 TaskDialog；根类名 `panel-todos` 是 app-e2e 锚点。概览的「之后的任务」（`ProjectNextPane.vue`）不用 TaskRow，读写仍一律经 taskStore。
+- **设置页 `PersonalTodosPanel.vue`**：TaskRow + 全局 TaskDialog；根类名 `panel-todos` 是 app-e2e 锚点。概览的任务列表（`ProjectNextPane.vue`）不用 TaskRow，读写仍一律经 taskStore。
 
 测试：`npm run test:calendar`（tests/calendar/）、`test:project-home` 里的 project-calendar-pane / workbench-task-entries / project-next-pane / calendar-load-race。
 
@@ -1348,12 +1348,13 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 （零项目新用户的落点）。**`.create-card` 的张数是 app-e2e 断言的**（浏览器降级恰好 1 张），
 页头那个是 `<button>` 不是 `.create-card`，不影响计数。
 - **项目概览（dev-board#2641 重做）**：一页只答「打开案子，我现在该做什么」。都在 `frontend/src/components/project-home/`：
-  - **宿主与分工**：中间 `ProjectNextPane.vue`（+ `project-next-pane.scss`）= 主角 → 之后的任务 → 最近文件 → 最近对话；左栏 `ProjectHomePane.vue` = `ProfileHeader`（案件信息）+ `ActivityFeed`（版本 / 后台任务 / 已完成任务合成一条动态）。工作台里中间那块在 `overviewCenter`（命名项目、不分屏、没有任何标签；对话模式还要画布展开）时占原空态的位置，盖在常驻的 `.editors-grid` 上，预热备胎照常 boot；标签快照恢复完（`tabsRestored`）才画。此时 `.tabs-bar` 用 **v-show** 收起（v-if 会丢掉 `rebindTabsWheel` 挂的滚轮监听），「＋」的能力由页内「新建文档」打开同一个 `TabsPlusMenu`。无项目态与散文件工作区仍是原空态 `.empty-workspace`。`pages/project-home` 薄壳页挂同样两块（宽屏左 280 + 右，窄屏上下排），自己取一次身份、自带 TaskDialog 与 TabsPlusMenu。
+  - **宿主与分工**：中间 `ProjectNextPane.vue`（+ `project-next-pane.scss`）= 主角 → 其他任务 → 最近文件 → 最近对话；左栏 `ProjectHomePane.vue` = `ProfileHeader`（案件信息）+ `ActivityFeed`（版本 / 后台任务 / 已完成任务合成一条动态）。工作台里中间那块在 `overviewCenter`（命名项目、不分屏、没有任何标签；对话模式还要画布展开）时占原空态的位置，盖在常驻的 `.editors-grid` 上，预热备胎照常 boot；标签快照恢复完（`tabsRestored`）才画。此时 `.tabs-bar` 用 **v-show** 收起（v-if 会丢掉 `rebindTabsWheel` 挂的滚轮监听），「＋」的能力由页内「新建文档」打开同一个 `TabsPlusMenu`。无项目态与散文件工作区仍是原空态 `.empty-workspace`。`pages/project-home` 薄壳页挂同样两块（宽屏左 280 + 右，窄屏上下排），自己取一次身份、自带 TaskDialog 与 TabsPlusMenu。
   - **规则全在纯函数**：`overviewNext.js`（主角、按钮映射、切 5 行、时间文案、最近文件筛选、动态合并、有没有客户成员）；手填下一步的完成 / 撤销多步写入在 `nextStepFlow.js`。换主按钮规则只改 `heroActions`。
   - **取数**：`utils/projectOverviewStore.js` 按项目缓存 profile / conversations / files 摘要 / stats / versions / template，左栏与中间共用，在途复用、3 秒内不重取、`restart` 作废在途旧响应；任务一律走 taskStore。**一次打开只发一次整树请求**：资源管理器在场时，概览经 `setProjectTreeSource`（宿主 `registerOverviewTree`）等它的 `_fileLoadPromise`、直接用 `allFiles`，之后 `awd:files-changed` 由 `syncOverviewFiles` 跟着更新；左栏收起、直链页或它加载失败时才自己取。`allFiles` 已滤掉暂存区文件夹，所以**找不到父目录的文件按隐藏处理**。**绝不调 `/version/status`**，不起轮询。
   - **宿主接线** `pages/project-overview/projectOverviewPane.js`：身份 `overviewAccessReady` / `overviewIsClient`、`overviewHasClients`、各组「查看全部」、导入。导入走 `utils/projectImport.js`（同 FileTree 拖入那条 `importDroppedFile` → import-local 链路，左栏收起时也能用）；`App.vue` 的「拖文件夹 = 打开为项目」对 `[data-awd-file-drop]` 让路，这个属性只在投放区真的可用时才在。
   - **权限**：`canEdit` 为假时没有任何写操作，任务行点不开（弹窗里全是写按钮）。客户身份没有主角、没有手填下一步，任务只列标题与日期、点不开，左栏没有动态；不请求文件树、对话、版本与统计，任何地方不出现文件名、负责人与对话标题；任务对象缺 assignee / notes / files 字段不许报错。
-  - **同屏不重复**：主角是最近文件时列表不再列它；动态里只有没了结的 AI 任务（交办除外）；右侧面板正列着「近期对话」（`overviewHideConversations`：面板开着、停在 AI、会话 id 为空、有对话可列）时主列不列「最近对话」，只由 prop `hideConversations` 控制，它是最后一组，显隐不推动前面。哪一组没画，它的入口（添加任务 / 新建文档）就落到页脚那一行，都不需要时没有页脚。打开着项目时欢迎页从顶栏切换器的 `.switcher-welcome` 进。
+  - **任务列表与挑主角同一个次序**：逾期 / 今天 / 明天 → 手填的下一步 → 以后的，每段按截止先后，5 条封顶；「查看全部」就地展开、可收起，不跳日程。手填的下一步会被急事挤出前 5 条时，折叠状态下第 5 行留给它。
+  - **同屏不重复**：主角是最近文件时列表不再列它，「添加任务」也只在主角块里；动态里只有没了结的 AI 任务（交办除外）；右侧面板正列着「近期对话」（`overviewHideConversations`：面板开着、停在 AI、会话 id 为空、有对话可列）时主列不列「最近对话」，只由 prop `hideConversations` 控制，它是最后一组，显隐不推动前面。哪一组没画，它的入口（添加任务 / 新建文档）就落到页脚那一行，都不需要时没有页脚。打开着项目时欢迎页从顶栏切换器的 `.switcher-welcome` 进。
   - **当日摘要**（`todayDigest`，每天一次）显示在底部状态栏的 `.status-digest`：全局 toast 的位置正好盖住主角。文案在 `projects.dailyDigest`，不要加回 `calendar` 命名空间（它打进了日历插件包）。
   - **左栏动态的速度**：`/version/timeline` 与 `/profile` 在挂载同一拍发出，时间线一回来就画，不等身份、统计、任务与文件树（后几样到了再并入；身份确认前不画后台任务与已完成任务）。别把它挪回 `accessReady` 之后。
   - **文件名中间省略**：`FileNameText.vue` 量宽度后拼成一整句，别改回两段 flex（省略号后面的空隙会忽宽忽窄）。行的焦点框画在 `.next-row::before` 上，不要用负的 `outline-offset`（圆角会被减成直角）。

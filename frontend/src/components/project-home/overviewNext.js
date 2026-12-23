@@ -84,7 +84,7 @@ export function linkedFile(task) {
 
 /**
  * 主角 → 按钮。要换主按钮规则只改这里。
- * [{ key: 'open' | 'complete' | 'add-next', primary?, file?, short? }]
+ * [{ key: 'open' | 'complete' | 'add-task', primary?, file?, short? }]
  */
 export function heroActions(hero, access) {
   if (!hero || access.isClient) return []
@@ -94,7 +94,7 @@ export function heroActions(hero, access) {
   // 主角就是这份文件时标题已经是文件名，按钮只写「打开」
   if (file) actions.push({ key: 'open', primary: true, file, short: hero.kind === 'file' })
   if (access.canEdit && (hero.kind === 'task' || hero.kind === 'next')) actions.push({ key: 'complete' })
-  if (access.canEdit && hero.kind === 'file') actions.push({ key: 'add-next' })
+  if (access.canEdit && hero.kind === 'file') actions.push({ key: 'add-task' })
   return actions
 }
 
@@ -161,18 +161,25 @@ export function msToNextMidnight(now = new Date()) {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime()
 }
 
-// ==================== 之后的任务 ====================
+// ==================== 任务列表 ====================
 
 /**
- * 「之后的任务」的行：{ rows: [{ key, kind:'task', task } | { key:'next', kind:'next', text }], total, more, focusKey }。
- * expandTier：点了主角里的「另有 N 件…」后，展开到包含那一档的全部任务。
+ * 主角之外的任务，与挑主角同一个次序：已逾期 / 今天 / 明天的按截止先后 → 手填的下一步 → 以后的按截止先后。
+ * { rows: [{ key, kind:'task', task } | { key:'next', kind:'next', text }], total, more, focusKey }
+ *   expandAll：点了「查看全部」，不截；expandTier：点了主角里的「另有 N 件…」，展开到包含那一档的全部任务。
+ * 手填的下一步会被急事挤出前 5 条时，折叠状态下第 5 行留给它，前面是最急的 4 条；完整次序在展开后看。
  */
-export function buildTaskRows({ tasks, nextStep, hero, access, now = new Date(), expandTier = '' }) {
+export function buildTaskRows({ tasks, nextStep, hero, access, now = new Date(), expandTier = '', expandAll = false }) {
   const heroId = hero && hero.kind === 'task' ? hero.task.id : null
-  const all = openTasks(tasks).filter((t) => t.id !== heroId).map((task) => ({ key: 'task-' + task.id, kind: 'task', task }))
-  const text = trimmed(nextStep)
-  if (text && !access.isClient && hero && hero.kind === 'task') all.unshift({ key: 'next', kind: 'next', text })
-  let limit = GROUP_LIMIT
+  const rowsOf = (list) => list.map((task) => ({ key: 'task-' + task.id, kind: 'task', task }))
+  const open = openTasks(tasks).filter((t) => t.id !== heroId)
+  const text = access.isClient || (hero && hero.kind === 'next') ? '' : trimmed(nextStep)
+  const all = [
+    ...rowsOf(open.filter((t) => URGENT.includes(dueTier(t, now)))),
+    ...(text ? [{ key: 'next', kind: 'next', text }] : []),
+    ...rowsOf(open.filter((t) => !URGENT.includes(dueTier(t, now)))),
+  ]
+  let limit = expandAll ? all.length : GROUP_LIMIT
   let focusKey = ''
   if (expandTier) {
     all.forEach((row, i) => {
@@ -181,8 +188,14 @@ export function buildTaskRows({ tasks, nextStep, hero, access, now = new Date(),
       if (!focusKey) focusKey = row.key
     })
   }
-  const { rows, more } = sliceGroup(all, limit)
-  return { rows, total: all.length, more, focusKey }
+  const rows = all.slice(0, limit)
+  const next = all.find((r) => r.kind === 'next')
+  if (next && !rows.includes(next)) {
+    // 刚点过「另有 N 件…」时那几件一件都不能少，它接在后面，不顶掉谁
+    if (!expandTier) rows.pop()
+    rows.push(next)
+  }
+  return { rows, total: all.length, more: rows.length < all.length, focusKey }
 }
 
 /**

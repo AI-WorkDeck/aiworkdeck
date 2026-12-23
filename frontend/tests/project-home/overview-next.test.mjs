@@ -68,14 +68,44 @@ test('没有负责人算我的；不知道我是谁时，有负责人的任务�
   assert.ok(!isMine(task(1, '2026-12-23', { assigneeId: 1 }), { userId: null }))
 })
 
-test('a 当主角且有手填：手填进列表第一行；b 当主角时不在列表重复', () => {
-  const tasks = [task(1, '2026-12-23'), task(2, '2026-12-25')]
+test('列表次序与挑主角一致：逾期 / 今天 / 明天 → 手填的下一步 → 以后的；别人的任务照样混排', () => {
+  const tasks = [task(9, '2026-12-30'), task(1, '2026-12-20'), task(2, '2026-12-24', { assigneeId: 9 }), task(3, '2026-12-23', { dueTime: '14:00' }), task(4, '2026-12-23'), task(8, '2026-12-25')]
   const hero = pick({ tasks, nextStep: '手填' })
-  const list = buildTaskRows({ tasks, nextStep: '手填', hero, access: lawyer })
-  assert.deepEqual(list.rows.map((r) => r.key), ['next', 'task-2'])
+  assert.equal(hero.task.id, 1)
+  const list = buildTaskRows({ tasks, nextStep: '手填', hero, access: lawyer, now: NOW, expandAll: true })
+  assert.deepEqual(list.rows.map((r) => r.key), ['task-4', 'task-3', 'task-2', 'next', 'task-8', 'task-9'])
+  const only = [task(1, '2026-12-23'), task(2, '2026-12-25')]
+  assert.deepEqual(buildTaskRows({ tasks: only, nextStep: '手填', hero: pick({ tasks: only, nextStep: '手填' }), access: lawyer, now: NOW }).rows.map((r) => r.key), ['next', 'task-2'])
+})
+
+test('手填当主角时不在列表重复；客户身份下也不出现', () => {
   const later = [task(2, '2026-12-25')]
   const b = pick({ tasks: later, nextStep: '手填' })
-  assert.deepEqual(buildTaskRows({ tasks: later, nextStep: '手填', hero: b, access: lawyer }).rows.map((r) => r.key), ['task-2'])
+  assert.equal(b.kind, 'next')
+  assert.deepEqual(buildTaskRows({ tasks: later, nextStep: '手填', hero: b, access: lawyer, now: NOW }).rows.map((r) => r.key), ['task-2'])
+  const many = Array.from({ length: 7 }, (_, i) => task(i + 1, '2026-12-2' + i))
+  assert.deepEqual(buildTaskRows({ tasks: many, nextStep: '手填', hero: null, access: client, now: NOW }).rows.map((r) => r.key), ['task-1', 'task-2', 'task-3', 'task-4', 'task-5'], '客户身份没有保留行')
+})
+
+test('手填会被急事挤出前 5 条：折叠时前 4 条最急的 + 第 5 行手填；展开后回到完整次序', () => {
+  const tasks = [...Array.from({ length: 7 }, (_, i) => task(i + 1, `2026-12-1${i + 1}`)), task(20, '2026-12-23'), task(30, '2026-12-30')]
+  const hero = pick({ tasks, nextStep: '手填' })
+  const args = { tasks, nextStep: '手填', hero, access: lawyer, now: NOW }
+  const keys = (over) => buildTaskRows({ ...args, ...over }).rows.map((r) => r.key)
+  assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'next'])
+  assert.deepEqual([buildTaskRows(args).total, buildTaskRows(args).more], [9, true])
+  assert.deepEqual(heroPeers(args), { count: 6, tier: 'overdue' }, '让出去的那件照样算进「另有 N 件已逾期」')
+  assert.deepEqual(keys({ expandAll: true }), ['task-2', 'task-3', 'task-4', 'task-5', 'task-6', 'task-7', 'task-20', 'next', 'task-30'])
+  assert.equal(buildTaskRows({ ...args, expandAll: true }).more, false)
+  assert.deepEqual(keys({ expandTier: 'overdue' }), ['task-2', 'task-3', 'task-4', 'task-5', 'task-6', 'task-7', 'next'], '点「另有 6 件」时 6 件一件不少')
+})
+
+test('急事正好 4 条：手填自然排第 5，不触发保留；5 条时让出最不急的那条', () => {
+  const urgent = (n) => [task(1, '2026-12-10'), ...Array.from({ length: n }, (_, i) => task(i + 2, `2026-12-1${i + 1}`)), task(30, '2026-12-30')]
+  const keys = (tasks) => buildTaskRows({ tasks, nextStep: '手填', hero: pick({ tasks, nextStep: '手填' }), access: lawyer, now: NOW }).rows.map((r) => r.key)
+  assert.deepEqual(keys(urgent(4)), ['task-2', 'task-3', 'task-4', 'task-5', 'next'])
+  assert.deepEqual(keys(urgent(5)), ['task-2', 'task-3', 'task-4', 'task-5', 'next'])
+  assert.deepEqual(keys(urgent(2)), ['task-2', 'task-3', 'next', 'task-30'])
 })
 
 test('今天 / 明天 / 逾期的边界：23:59 与 00:01', () => {
@@ -155,7 +185,7 @@ test('按钮映射', () => {
   assert.deepEqual(keys({ kind: 'task', task: task(1, '2026-12-23', { fileId: 8, fileName: '旧.docx' }) }, lawyer), ['open!', 'complete'], '旧数据')
   assert.deepEqual(keys({ kind: 'task', task: task(1, '2026-12-23', { files: [{ fileId: 4, fileName: null }] }) }, lawyer), ['complete'], '文件已删')
   assert.deepEqual(keys({ kind: 'next', text: 'x' }, lawyer), ['complete'])
-  assert.deepEqual(keys({ kind: 'file', file: file(1) }, lawyer), ['open!', 'add-next'])
+  assert.deepEqual(keys({ kind: 'file', file: file(1) }, lawyer), ['open!', 'add-task'])
   assert.deepEqual(heroActions(null, lawyer), [])
 })
 

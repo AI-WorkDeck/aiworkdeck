@@ -118,10 +118,9 @@ export const projectOverviewPaneMethods = {
     if (!this.showProjectNext || this.overviewIsClient || !overviewPart(this.projectId, 'conversations')) return
     loadOverviewPart(this.projectId, 'conversations', { restart: !!before })
   },
-  /** 概览各组的「查看全部」 */
+  /** 概览里文件、对话两组的「查看全部」（任务在主列就地展开） */
   onOverviewViewAll(group) {
-    if (group === 'tasks') this.openCalendarTab()
-    else if (group === 'files') this.showLeftPane('files')
+    if (group === 'files') this.showLeftPane('files')
     else if (group === 'conversations') {
       if (!this.showAiPanel) this.toggleAiPanel()
       this.rightPaneKey = 'ai'

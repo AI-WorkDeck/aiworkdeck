@@ -69,7 +69,7 @@ test('有截止的任务当主角：文案、按钮、另有 N 件', async () =>
   assert.ok(pane.$('.next-hero-peers').classList.contains('next-link'))
   assert.equal(pane.$('.next-open').getAttribute('aria-label'), '打开 03-签收单.docx')
   assert.equal(pane.$$('.is-primary').length, 1, '全页只有一个实心按钮')
-  assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['next', 'task-2', 'task-3'])
+  assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['task-2', 'next', 'task-3'])
   assert.match(pane.$('[data-row-key="task-3"]').textContent, /陆知微/)
   assert.doesNotMatch(pane.$('[data-row-key="task-2"]').textContent, /陆知微|未指派/)
   pane.$('.next-open').click()
@@ -101,7 +101,7 @@ test('上限 5 行与「查看全部」：任务、文件、对话', async () =>
   assert.equal(pane.$$('.next-conversation-row').length, 5)
   assert.equal(pane.$('.next-tasks .next-view-all').textContent, '查看全部（7）')
   for (const b of pane.$$('.next-view-all')) b.click()
-  assert.deepEqual(pane.emitted.map((e) => e[1]), ['tasks', 'files', 'conversations'])
+  assert.deepEqual(pane.emitted.map((e) => e[1]), ['files', 'conversations'], '任务就地展开，不通知宿主')
   pane.unmount()
 })
 
@@ -180,7 +180,7 @@ test('拖入：投放区高亮，松手时同步捕获文件交给宿主；离�
 
 test('只读成员：没有任何写操作；拖进来不高亮、不导入；空项目只有一句话', async () => {
   const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0), files: [{ fileId: 5, fileName: 'a.docx' }] }, { id: 2, title: 'B', dueDate: key(1) }], files: [file(1)], nextStep: '手填' }), { canEdit: false })
-  for (const s of ['.next-complete', '.next-check', '.next-add-task', '.next-add-next', '.next-new-doc', '.next-choose', '.next-drop']) assert.equal(pane.$(s), null, s)
+  for (const s of ['.next-complete', '.next-check', '.next-add-task', '.next-new-doc', '.next-choose', '.next-drop']) assert.equal(pane.$(s), null, s)
   assert.ok(pane.$('.next-open'), '打开文件仍在')
   assert.equal(pane.$$('.next-tasks button').length, 0, '任务只能看')
   pane.unmount()
@@ -215,7 +215,7 @@ test('客户身份：没有主角；任务只列标题与日期、点不开；�
   const pane = await open(world, { userId: 7, canEdit: false, isClient: true, hasClientMembers: true })
   assert.ok(!pane.app.names().includes('getProjectFiles'))
   assert.equal(pane.$('.next-hero'), null, '负责人是客户本人也不当主角')
-  // 没有「下一步」当主角时，列表不叫「之后的任务」
+  // 没有「下一步」当主角时，列表不叫「其他任务」
   assert.equal(pane.$('.next-tasks .next-group-title').textContent.trim(), '任务')
   assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['task-1', 'task-2', 'task-3'])
   assert.match(pane.$('[data-row-key="task-1"]').textContent, /内部整理.*已逾期 1 天/)
@@ -478,29 +478,57 @@ test('生成的这条任务不触发提醒：没有 remindBefore，提醒判定�
   pane.unmount()
 })
 
-test('最近文件当主角 → 添加下一步：就地输入，回车保存后立刻变成这句话；Esc 取消；输入法上屏不提交', async () => {
-  const world = backend({ files: [file(1)] })
+test('最近文件当主角：实心「打开」+「添加任务」，页脚不再放一个；加完的任务成为主角', async () => {
+  const world = backend({ files: [file(1), file(2)] })
   const pane = await open(world)
-  const type = (value) => { const i = pane.$('.next-input'); i.value = value; i.dispatchEvent(new window.Event('input')) }
-  const press = (k, over = {}) => { const e = new window.KeyboardEvent('keydown', { key: k, bubbles: true, ...over }); pane.$('.next-input').dispatchEvent(e) }
-  pane.$('.next-add-next').click()
+  assert.deepEqual(pane.$$('.next-hero-actions button').map((b) => b.textContent.trim()), ['打开', '添加任务'])
+  assert.equal(pane.$$('.next-add-task').length, 1)
+  assert.equal(pane.$('.next-footer'), null)
+  pane.$('.next-hero .next-add-task').click()
+  assert.deepEqual(pane.emitted, [['open-task', null]])
+  await pane.app.load('utils/taskStore.js').createTask({ projectId: 3, title: '联系法院', dueDate: key(6), type: 'TODO' })
   await settle()
-  assert.equal(document.activeElement, pane.$('.next-input'))
-  press('Escape')
-  await settle()
-  assert.equal(pane.$('.next-input'), null)
-  pane.$('.next-add-next').click()
-  await settle()
-  type('联系法院')
-  press('Enter', { isComposing: true })
-  await settle()
-  assert.equal(world.db.fields.nextStep, '')
-  press('Enter')
-  await settle()
-  assert.equal(world.db.fields.nextStep, '联系法院')
-  assert.equal(pane.$('.next-hero').dataset.hero, 'next')
+  assert.equal(pane.$('.next-hero').dataset.hero, 'task')
   assert.equal(pane.$('.next-hero-title').textContent.trim(), '联系法院')
+  assert.ok(pane.$('.next-footer .next-add-task'), '主角换成任务后，入口回到页脚')
   pane.unmount()
+
+  const others = await open(backend({ files: [file(1)], tasks: [{ id: 1, title: 'A', dueDate: key(0), assigneeId: 9 }] }))
+  assert.equal(others.$('.next-hero').dataset.hero, 'file')
+  assert.equal(others.$$('.next-add-task').length, 1, '有别人的任务时，组标题旁也不再重复一个')
+  others.unmount()
+})
+
+test('任务组：标题随主角变；「查看全部」就地展开再收起，不去日程；手填在折叠时占第 5 行', async () => {
+  const tasks = [...Array.from({ length: 7 }, (_, i) => ({ id: i + 1, title: 'T' + (i + 1), dueDate: key(i - 9) })), { id: 30, title: '以后', dueDate: key(9) }]
+  const pane = await open(backend({ tasks, nextStep: '手填的一句' }))
+  const keys = () => pane.$$('.next-task-row').map((r) => r.dataset.rowKey)
+  const toggle = () => pane.$('.next-tasks .next-view-all')
+  assert.equal(pane.$('.next-tasks .next-group-title').textContent.trim(), '其他任务')
+  assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'next'])
+  assert.equal(pane.$('.next-hero-peers').textContent, '另有 6 件已逾期')
+  assert.equal(toggle().textContent, '查看全部（8）')
+  assert.equal(toggle().getAttribute('aria-expanded'), 'false')
+  toggle().click()
+  await settle()
+  assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'task-6', 'task-7', 'next', 'task-30'])
+  assert.equal(document.activeElement.closest('.next-row').dataset.rowKey, 'task-6', '焦点到新露出来的第一行')
+  assert.equal(toggle().textContent, '收起')
+  assert.equal(toggle().getAttribute('aria-expanded'), 'true')
+  toggle().click()
+  await settle()
+  assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'next'])
+  pane.$('.next-hero-peers').click()
+  await settle()
+  assert.deepEqual(keys(), ['task-2', 'task-3', 'task-4', 'task-5', 'task-6', 'task-7', 'next'])
+  assert.equal(toggle().textContent, '查看全部（8）', '还有以后的没列出来')
+  assert.deepEqual(pane.emitted, [])
+  pane.unmount()
+
+  const byHand = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(9) }], nextStep: '手填' }))
+  assert.equal(byHand.$('.next-tasks .next-group-title').textContent.trim(), '其他任务')
+  assert.equal(byHand.$('.next-tasks .next-view-all'), null)
+  byHand.unmount()
 })
 
 test('跨过零点：窗口重新获得焦点时按新日期重选主角；卸载后监听都摘掉', async () => {
@@ -533,14 +561,18 @@ test('核心数据取不到：说出来并能重试，不把读失败的案子�
   pane.unmount()
 })
 
-test('换项目：半截的输入、撤销条不带过去，旧项目的迟到响应不影响新项目', async () => {
-  const world = backend({ files: [file(1)] })
+test('换项目：展开的列表、撤销条不带过去，按新项目重新取', async () => {
+  const world = backend({ tasks: Array.from({ length: 8 }, (_, i) => ({ id: i + 1, title: 'T' + i, dueDate: key(5 + i) })) })
   const pane = await open(world)
-  pane.$('.next-add-next').click()
+  pane.$('.next-complete').click()
   await settle()
+  pane.$('.next-tasks .next-view-all').click()
+  await settle()
+  assert.equal(pane.$$('.next-task-row').length, 6)
   pane.state.projectId = 4
   await settle()
-  assert.equal(pane.$('.next-input'), null)
+  assert.equal(pane.$('.next-undo'), null)
+  assert.ok(pane.$$('.next-task-row').length <= 5)
   assert.ok(pane.app.calls.some((c) => c[0] === 'getProjectProfile' && c[1] === 4))
   pane.unmount()
 })
@@ -578,13 +610,12 @@ test('主角是最近的文件：标题写文件名，按钮只写「打开」�
   // 主角已经叫「最近的文件」，紧挨着的列表不再叫「最近文件」
   assert.equal(pane.$('.next-files .next-group-title').textContent.trim(), '其他文件')
   assert.equal(pane.$('.next-tasks'), null)
-  assert.deepEqual(pane.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务'])
-  assert.ok(!pane.$('.next-footer.is-centered'))
+  assert.equal(pane.$('.next-footer'), null)
   pane.unmount()
 
   const one = await open(backend({ files: [file(1)] }))
   assert.equal(one.$('.next-files'), null)
-  assert.deepEqual(one.$$('.next-footer .next-link').map((b) => b.textContent), ['添加任务', '新建文档'])
+  assert.deepEqual(one.$$('.next-footer .next-link').map((b) => b.textContent), ['新建文档'])
   one.$('.next-footer .next-new-doc').click()
   assert.equal(one.emitted[0][0], 'new-document')
   one.unmount()
@@ -707,6 +738,8 @@ test('20 种语言都有「打开」「收起」与全部项目的当日摘要�
   assert.equal(locales.length, 20)
   for (const loc of locales) {
     const p = (await import(new URL(loc + '/projects.js', dir).href)).default
+    assert.ok(p.next.showLess && p.next.tasksTitle !== p.next.tasksTitlePlain, loc)
+    for (const gone of ['addNextStep', 'viewAllWithNext']) assert.ok(!(gone in p.next), loc + ' ' + gone)
     assert.ok(p.next.openShort && !p.next.openShort.includes('{'), loc)
     assert.ok(p.next.collapseEditing && !('finishEditing' in p.next), loc)
     assert.notEqual(p.next.collapseEditing, p.next.complete, loc + ' 与「完成」同屏不同词')
@@ -761,7 +794,7 @@ test('添加 / 新建 / 补充类文字按钮带加号，编辑带铅笔，「�
   for (const b of pane.$$('.next-view-all')) assert.equal(b.querySelector('svg'), null)
   pane.unmount()
   const only = await open(backend({ files: [file(1)] }))
-  for (const s of ['.next-add-next', '.next-footer .next-add-task', '.next-footer .next-new-doc']) assert.equal(glyph(only.$(s)), plus, s)
+  for (const s of ['.next-hero .next-add-task', '.next-footer .next-new-doc']) assert.equal(glyph(only.$(s)), plus, s)
   only.unmount()
   for (const [profile, want] of [[{ client: '甲' }, plus], [{ client: '甲', counterparty: '乙', matterType: 'x', openedAt: 'y' }, pencil]]) {
     const home = await feed({ app: loadApp({ api: backend({ profile }).api }) })

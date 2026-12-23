@@ -65,8 +65,8 @@ test('hasClientMembers 的宿主取值：云端名单没并入、协作状态没
 
 test('查看全部各落到既有入口；资源管理器已经开着时不会被收起', () => {
   const { vm } = host({ leftPaneKey: 'home', sidebarCollapsed: false, showAiPanel: false, showHistoryDrawer: false })
-  vm.onOverviewViewAll('tasks'); vm.onOverviewViewAll('files'); vm.onOverviewViewAll('conversations')
-  assert.deepEqual(vm.calls, [['openCalendarTab'], ['toggleLeftPane', 'files'], ['toggleAiPanel'], ['toggleHistoryDrawer']])
+  vm.onOverviewViewAll('files'); vm.onOverviewViewAll('conversations')
+  assert.deepEqual(vm.calls, [['toggleLeftPane', 'files'], ['toggleAiPanel'], ['toggleHistoryDrawer']])
   const open = host({ leftPaneKey: 'files', sidebarCollapsed: false }).vm
   open.onOverviewViewAll('files')
   assert.deepEqual(open.calls, [])
