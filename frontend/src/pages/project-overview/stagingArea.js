@@ -7,7 +7,7 @@
 import { getProjectFiles, createFolder, batchMoveFiles, getStageUsage } from '@/services/api.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { requireSubscription } from '@/utils/requireAccount.js'
-import { accountPageUrl, siteLinks } from '@/utils/siteLinks.js'
+import { accountPageUrl, activeSite } from '@/utils/siteLinks.js'
 
 export const stagingAreaMethods = {
     // 免费额度用量（顶部用量条的数据源）。取不到就当作「不限制」处理——
@@ -149,7 +149,7 @@ export const stagingAreaMethods = {
           // 用 modal 而不是 toast——这条提示要说清「已有文件不会被删除」，toast 放不下。
           this.stagingPinned = true
           this.loadStagingUsage()
-          const isCn = siteLinks().current === 'cn'
+          const isCn = activeSite() === 'cn'
           uni.showModal({
             title: this.$t('workbenchOps.stagingFullTitle'),
             content: e.message,
