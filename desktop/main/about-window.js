@@ -4,11 +4,16 @@ const { app, BrowserWindow, shell } = require('electron')
 const { t, getAppLanguage } = require('./app-language')
 const overlay = require('./services/overlay')
 const { brand, brandText, paletteCss } = require('./brand')
-const legalNotices = require('./legal-notices.json')
+const defaultNotices = require('./legal-notices.json')
+
+// Another brand names only its own company, and the original project in upstreamNotice, word for word (brand/README.md)
+const legalNotices = brand.isDefault ? defaultNotices : {
+  copyright: Object.fromEntries(Object.keys(defaultNotices.copyright).map((locale) => [locale, '© 2026 [[company]]'])),
+}
 
 // 品牌没有给出源码地址时，这些链接和指向它们的商标告示都不显示
 const SOURCE_URL = brand.source && brand.source.url
-const LEGAL_URLS = SOURCE_URL ? [SOURCE_URL, `${SOURCE_URL}/blob/master/LICENSE`, `${SOURCE_URL}/blob/master/legal/TRADEMARKS.md`] : []
+const LEGAL_URLS = SOURCE_URL ? [SOURCE_URL, `${SOURCE_URL}/blob/master/LICENSE`, ...(brand.isDefault ? [`${SOURCE_URL}/blob/master/legal/TRADEMARKS.md`] : [])] : []
 const licenceLine = (brand.source && brand.source.noticeText) || {
   zh: '本软件依 GNU Affero General Public License v3.0 或更高版本发布，不提供任何担保。',
   en: 'Released under the GNU AGPL v3.0 or later, with ABSOLUTELY NO WARRANTY.',
@@ -62,9 +67,10 @@ a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
 ${LEGAL_URLS.length ? `<nav aria-label="${t({ zh: '源代码与法律声明', en: 'Source code and legal notices' })}">
 <a href="${LEGAL_URLS[0]}" target="_blank" rel="noreferrer">源代码 / Source code</a>
 <a href="${LEGAL_URLS[1]}" target="_blank" rel="noreferrer">许可证全文 / Full license</a>
-<a href="${LEGAL_URLS[2]}" target="_blank" rel="noreferrer">商标说明 / Trademark notice</a>
-</nav>` : ''}
-${LEGAL_URLS.length ? `<p>${escapeHtml(t(legalNotices.trademark))}${englishNotice('trademark')}</p>` : ''}
+${LEGAL_URLS[2] ? `<a href="${LEGAL_URLS[2]}" target="_blank" rel="noreferrer">商标说明 / Trademark notice</a>
+` : ''}</nav>` : ''}
+${!brand.isDefault && brand.upstreamNotice ? `<p lang="en">${escapeHtml(brand.upstreamNotice)}</p>
+` : ''}${LEGAL_URLS.length && legalNotices.trademark ? `<p>${escapeHtml(t(legalNotices.trademark))}${englishNotice('trademark')}</p>` : ''}
 </main></body></html>`
 }
 
