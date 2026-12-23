@@ -5,6 +5,7 @@ package com.checkba.brand;
 
 import com.checkba.config.CorsConfig;
 import com.checkba.config.SourceCodeNoticeFilter;
+import com.checkba.service.AppLanguageScope;
 import com.checkba.service.vault.VaultOnboardingService;
 import com.checkba.service.vault.sync.VaultSyncService;
 import com.checkba.util.ProductIdentity;
@@ -84,8 +85,9 @@ class BrandSnapshotTest {
         for (String site : List.of("https://www.aiworkdeck.com", "https://www.workdeck.ai", "https://example.com")) {
             out.put("case library of " + site, String.valueOf(OfficialCloudEndpoint.resolve("", site)));
         }
-        out.put("support address", String.valueOf((Object) ReflectionTestUtils.invokeMethod(
-                Class.forName("com.checkba.service.account.AccountLoginExchange"), "errorMessage", "phone_binding_required")));
+        Class<?> exchange = Class.forName("com.checkba.service.account.AccountLoginExchange");
+        out.put("support address", AppLanguageScope.call("zh-CN",
+                () -> ReflectionTestUtils.<String>invokeMethod(exchange, "errorMessage", "phone_binding_required")));
         out.put("vault sync folder", folder(VaultSyncService.class, "syncHome"));
         out.put("vault onboarding file", folder(VaultOnboardingService.class, "jobFile"));
         return out;
