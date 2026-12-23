@@ -270,7 +270,7 @@ export default {
   "modelPriceSourceDefault": "Standardkurs",
   "modelPriceUpdatedOn": "aktualisiert am {date}",
   "modelPriceListPlatform": "USD-Listenpreis des Anbieters; tatsächliche Gebühren werden in Credits abgezogen (Kontoabrechnungskurs derzeit nicht verfügbar)",
-  "modelPriceListByok": "USD-Listenpreis des Anbieters: Dieses Gerät verwendet noch die alte Einstellung mit eigenem Schlüssel, die direkt über Ihr OpenRouter-Konto abgerechnet wird; wechseln Sie zurück zum offiziellen AI-WorkDeck-Kanal, um in Credits abzurechnen",
+  "modelPriceListByok": "USD-Listenpreis des Anbieters: Dieses Gerät verwendet noch die alte Einstellung mit eigenem Schlüssel, die direkt über Ihr OpenRouter-Konto abgerechnet wird; wechseln Sie zurück zum offiziellen [[brand:comp]]-Kanal, um in Credits abzurechnen",
   "modelPriceListLocal": "USD-Listenpreis des Anbieters nur als Referenz; lokale Modelle sind kostenlos",
   "modelPriceListUnknown": "USD-Listenpreis des Anbieters",
   "modelPriceLevelLegend": "Je dunkler, desto teurer: Sparsam, Normal, Gehoben, Spitzenklasse (nach Mischpreis: 80 % Eingabe + 20 % Ausgabe)",
