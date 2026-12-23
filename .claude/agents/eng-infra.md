@@ -416,6 +416,9 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 ## 部署与其它
 
 - `deploy/web/` — Web 服务器版（瘦客户端 Phase A2/鸿蒙路线）：nginx.conf.example、能力探针 probe/、后端 prod 只听 127.0.0.1。
+- `deploy/self-host/` — 外部团队自建整套系统的脚本 `awd-host.sh`（init / build / install / seed / check / backup / restore / upgrade / rollback）与 nginx 模板，
+  手册 `docs/self-hosting.zh-CN.md`；目标 Ubuntu 24.04 x86_64 单机。新增一个默认指向我们域名的后端配置项时，要同时在 `write_shared_config` 里改到自建域名；
+  新增两端共用的密钥时，加进 `cmd_init` 的密钥表与两侧的 env。演练模式用 `rehearsal-services.py` 代替短信和模型。
 - `deploy/cloud/` — 官方托管的插件云后端（addin.aiworkdeck.com）：nginx server 块、systemd unit、env 模板、部署实录。
 - **服务器健康与指标（`application-ops.yml` + `deploy/ops/`，说明在 deploy/cloud/README.md「运维监控」）**：
   cloud/case/prod 经 `application.yml` 的 `spring.profiles.group` 自动带 `ops` profile；新增服务器 profile 要同样加进 group。

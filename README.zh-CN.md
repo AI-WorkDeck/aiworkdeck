@@ -140,6 +140,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 - <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
+- <strong>自己部署整套系统、换成自己的品牌：</strong>[完整自建手册](docs/self-hosting.zh-CN.md) · [换标手册](docs/rebranding.zh-CN.md)。
 - <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出精确 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
 - <strong>核对数据流向：</strong>桌面编辑默认使用本地存储；云端模型、平台服务、托管加载项和同步各有数据路径，私有部署需要结合配置逐项验证。详见[隐私与服务数据说明](legal/PRIVACY.md)。
 

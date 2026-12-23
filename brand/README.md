@@ -14,6 +14,8 @@ below (`brand-desktop.yml`, `build-app.sh`) comes with PR #2518.
 
 ## Make your own brand
 
+Step by step, in Chinese: [docs/rebranding.zh-CN.md](../docs/rebranding.zh-CN.md).
+
 1. `node brand/tools/new-brand.mjs /path/to/your-brand --id ... --domain ...` makes the folder and two key pairs. What it
    cannot know is a `"TODO ..."` value. The private keys go to `/path/to/your-brand-private`.
 2. Check it: `node brand/tools/validate.mjs --draft /path/to/your-brand`. It lists the open items.
