@@ -8,7 +8,7 @@
  *
  * Grounded in the proven out-of-process worker design of ElyOffice `crates/ely-lok`
  * (`worker.rs`, `ipc.rs`, `events.rs`, `view.rs`, `view/lane.rs`) while preserving
- * 100% of AI WorkDeck's `lo-relay` + `office_thread.js` UNO command contract.
+ * 100% of this app's `lo-relay` + `office_thread.js` UNO command contract.
  */
 
 const { EventEmitter } = require('node:events')
@@ -303,7 +303,7 @@ function resolveEditorEngineMode(env = process.env, prefs = null) {
  * - Multiplexes framed JSON + binary IPC messages over stdio;
  * - Manages multi-document LOK sessions and view IDs (`openSession`, `closeSession`, `requestTiles`, `forwardInput`);
  * - Coalesces `LOK_CALLBACK_INVALIDATE_TILES` rects and tracks per-session `generationId`;
- * - Bridges AI WorkDeck `lo-relay` commands (`executeRelayMessage`, `createSessionRelayBridge`) with
+ * - Bridges `lo-relay` commands (`executeRelayMessage`, `createSessionRelayBridge`) with
  *   timeouts, progress forwarding, and crash-safe settlement.
  *
  * @param {object} [options]
@@ -771,7 +771,7 @@ function createLokSidecarManager(options = {}) {
   }
 
   /**
-   * Execute an AI WorkDeck `lo-relay` command (`office_thread.js` contract) over the sidecar worker.
+   * Execute a `lo-relay` command (`office_thread.js` contract) over the sidecar worker.
    * Preserves binary payloads (e.g. `load_document` bytes) out-of-band in the binary frame slot.
    *
    * @param {{id?: string, reqId?: string, sessionId?: string, action: string, params?: object, timeoutMs?: number, onProgress?: Function}} msg

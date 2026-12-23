@@ -7,7 +7,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-about-test-'))
-const palette = require('../../design/tokens/awd-palette.json')
+const palette = require('../../brand/aiworkdeck/palette.json')
 const windows = []
 const external = []
 let template
@@ -120,12 +120,15 @@ test('About shows the effective patch version and the installer version when the
 test('About legal notices cover every registered locale and match the workbench dictionaries', async () => {
   const { pathToFileURL } = require('node:url')
   const { SUPPORTED_LOCALE_CODES } = require('../main/app-language')
-  const notices = require('../main/legal-notices.json')
+  const { brandText } = require('../main/brand')
+  const raw = require('../main/legal-notices.json')
+  const resolved = (texts) => Object.fromEntries(Object.entries(texts).map(([locale, text]) => [locale, brandText(text, locale)]))
+  const notices = { copyright: resolved(raw.copyright), trademark: resolved(raw.trademark) }
   for (const locale of SUPPORTED_LOCALE_CODES) {
     const source = pathToFileURL(path.resolve(__dirname, '../../frontend/src/locales', locale, 'admin.js'))
     const dict = (await import(source.href)).default
-    assert.equal(notices.copyright[locale], dict.legalCopyright, locale)
-    assert.equal(notices.trademark[locale], dict.legalTrademark, locale)
+    assert.equal(notices.copyright[locale], brandText(dict.legalCopyright, locale), locale)
+    assert.equal(notices.trademark[locale], brandText(dict.legalTrademark, locale), locale)
     assert.doesNotMatch(notices.trademark[locale], /علامة تجارية مسجلة|marca registrada|marque déposée|marchio registrato|tescilli markasıdır/, locale)
     assert.match(notices.copyright[locale], /北京公富信息技术有限公司|BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED/, locale)
     assert.match(notices.trademark[locale], /北京公富信息技术有限公司|BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED/, locale)

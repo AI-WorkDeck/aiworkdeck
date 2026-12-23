@@ -7,7 +7,7 @@ const fs = require('node:fs')
 const Module = require('node:module')
 const path = require('node:path')
 
-const [root, home] = process.argv.slice(2)
+const [root, home] = process.argv.slice(2).map((dir) => fs.realpathSync(dir))
 const main = path.join(root, 'desktop/main')
 const windows = []
 let menu = null
