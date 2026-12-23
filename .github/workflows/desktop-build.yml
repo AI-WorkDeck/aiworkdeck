@@ -188,7 +188,8 @@ jobs:
             const { brand } = require('./desktop/main/brand')
             const version = process.env.BUILD_VERSION || require('./desktop/package.json').version
             if (!require('./desktop/main/services/overlay').parseVersion(version)) throw new Error('version must look like 0.98.0-' + brand.id + '.1, got ' + version)
-            require('fs').appendFileSync(process.env.GITHUB_ENV, 'PRODUCT_NAME=' + brand.name.full + '\nBUILD_VERSION=' + version + '\n')"
+            require('fs').appendFileSync(process.env.GITHUB_ENV, 'PRODUCT_NAME=' + brand.name.full + '\nBUILD_VERSION=' + version + '\n' +
+              (brand.features.buildProfile === 'clean' ? 'BUILD_PROFILE=clean\n' : ''))"
       - uses: actions/setup-java@v4
         id: jdk
         with:

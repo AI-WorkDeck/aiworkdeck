@@ -49,13 +49,11 @@ cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --publish n
 
 ### Build for another brand
 
-Set `AWD_BRAND_DIR` to the absolute path of the brand folder (`brand/README.md`) in every build step, and give the
-version when packaging; nothing tracked by git changes:
+One command builds the whole app on this computer (Apple Silicon Mac, or Windows x64 in Git Bash) and checks that nothing
+of the default brand is left. It needs Node.js 22.12, a JDK 21 and Maven; nothing tracked by git changes.
 
 ```bash
-export AWD_BRAND_DIR=/path/to/my-brand
-npx electron-builder -c.extraMetadata.version=0.98.0-mybrand.1
-node ../brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" release/mac-arm64   # must find nothing
+AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1
 ```
 
 On GitHub, add one small workflow to your fork that calls `desktop-build.yml`; the example is at the top of that file.
