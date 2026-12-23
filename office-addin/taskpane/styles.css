@@ -1,7 +1,7 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /*
- * AI WorkDeck Office 插件——浅色、克制、专业。外壳保持浅色是维护者定的红线。
+ * Office 插件——浅色、克制、专业。外壳保持浅色是维护者定的红线。
  *
  * 这套 --awd-* 是任务窗格自己的一套，与 frontend/src/App.vue 的同名不同物
  * （名字刻意不合并），但两套共用同一个色源。

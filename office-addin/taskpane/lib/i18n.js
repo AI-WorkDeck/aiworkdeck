@@ -9,8 +9,9 @@
  * langKey 响应式 ref 触发重绘。
  */
 
-import { ZH } from '../locales/zh-CN.js'
-import { EN } from '../locales/en-US.js'
+import { ZH as ZH_TEXTS } from '../locales/zh-CN.js'
+import { EN as EN_TEXTS } from '../locales/en-US.js'
+import { BRAND_LOCALES, brandDictionary, brandNameIn, offeredLocale } from './brand.js'
 import {
   SYSTEM_LANGUAGE_MODE,
   LOCALE_REGISTRY,
@@ -23,9 +24,13 @@ import {
   getLocaleFallbackChain,
 } from '../locales/registry.js'
 
+export const ZH = brandDictionary('zh-CN', ZH_TEXTS)
+export const EN = brandDictionary('en-US', EN_TEXTS)
+
+/** 品牌提供的界面语言（语言菜单只列这些）。 */
+export const OFFERED_LOCALES = LOCALE_REGISTRY.filter((entry) => BRAND_LOCALES.includes(entry.code))
+
 export {
-  ZH,
-  EN,
   SYSTEM_LANGUAGE_MODE,
   LOCALE_REGISTRY,
   SUPPORTED_LOCALE_CODES,
@@ -51,7 +56,7 @@ try {
     if (!m || m[1] === 'registry') continue
     const code = normalizeLocaleCode(m[1])
     if (code && mod && (mod.default || mod[code])) {
-      LOCALE_DICTIONARIES[code] = mod.default || mod[code]
+      LOCALE_DICTIONARIES[code] = brandDictionary(code, mod.default || mod[code])
     }
   }
 } catch {
@@ -61,8 +66,13 @@ try {
 export function registerLocaleDictionary(code, dict) {
   const canonical = normalizeLocaleCode(code)
   if (canonical && dict && typeof dict === 'object') {
-    LOCALE_DICTIONARIES[canonical] = dict
+    LOCALE_DICTIONARIES[canonical] = brandDictionary(canonical, dict)
   }
+}
+
+/** 品牌不提供的语言按回退顺序换成它提供的一种。 */
+function offered(code) {
+  return offeredLocale(getLocaleFallbackChain(code))
 }
 
 function detectHostOrBrowserLocale() {
@@ -75,7 +85,7 @@ function detectHostOrBrowserLocale() {
   if (!raw && typeof navigator !== 'undefined' && navigator?.language) {
     raw = navigator.language
   }
-  return matchSystemLocale(String(raw || ''))
+  return offered(matchSystemLocale(String(raw || '')))
 }
 
 function detectInitialLangState() {
@@ -87,7 +97,7 @@ function detectInitialLangState() {
         return { pref: SYSTEM_LANGUAGE_MODE, tag: detectHostOrBrowserLocale() }
       }
       if (normalized) {
-        return { pref: normalized, tag: normalized }
+        return { pref: normalized, tag: offered(normalized) }
       }
     }
   } catch { /* WebView 禁 storage 时降级自动探测 */ }
@@ -123,6 +133,11 @@ export function getLangPreference() {
   return activePref
 }
 
+/** 当前语言下的产品名。 */
+export function brandName() {
+  return brandNameIn(activeTag)
+}
+
 export function getLocaleMeta(code = activeTag) {
   return getLocaleEntry(code)
 }
@@ -150,7 +165,7 @@ export function setLang(lang) {
   const normalized = normalizeLanguageSetting(lang)
   if (!normalized) return activeTag
   activePref = normalized
-  activeTag = normalized === SYSTEM_LANGUAGE_MODE ? detectHostOrBrowserLocale() : normalized
+  activeTag = normalized === SYSTEM_LANGUAGE_MODE ? detectHostOrBrowserLocale() : offered(normalized)
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(LANG_STORAGE_KEY, normalized)
   } catch { /* ignore */ }
