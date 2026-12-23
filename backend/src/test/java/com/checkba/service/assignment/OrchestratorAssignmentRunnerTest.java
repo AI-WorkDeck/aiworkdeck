@@ -255,4 +255,13 @@ class OrchestratorAssignmentRunnerTest {
             com.checkba.service.ai.FileReadLedger.forget("conv-why");
         }
     }
+
+    /** dev-board#2588：重启后从落库的回答取草稿，日历注不进文件。 */
+    @Test
+    void aDraftTakenFromTheSavedAnswerHasNoCalendarNote() {
+        when(runStates.statusName("conv-a")).thenReturn("FINISHED");
+        when(messages.listByConversationId("conv-a")).thenReturn(List.of(
+                assistant("<final># 函\n12月24日（周三）（若指2026年，这一天是周四）前付款；December 24, 2026 (Wed) (calendar: Thursday, December 24, 2026).</final>", null)));
+        assertEquals("# 函\n12月24日（周三）前付款；December 24, 2026 (Wed).", runner.poll(run).text());
+    }
 }

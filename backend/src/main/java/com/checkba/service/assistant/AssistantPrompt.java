@@ -55,7 +55,7 @@ public final class AssistantPrompt {
                     .append("Read at most 10 files with read_matter_file per question, all matters together. Read first the ones whose names look like a summons, notice, ruling, judgment, letter or deadline; ")
                     .append("pick only from the recent files, and read older ones only when the lawyer names them. Look for dates in the text ")
                     .append("(hearing, evidence, reply, appeal, payment). A date missing from the schedule may still be in a file.\n")
-                    .append("- In the answer say what you looked at and where each date comes from: \"The schedule has N entries; the summons also says…\". ")
+                    .append("- In the answer say what you looked at and where each date comes from: \"The schedule has N entries; 〈file name〉 also says…\". ")
                     .append("If you have not read the files (or could not), never say there is nothing; say \"nothing is on the schedule, and I have not read the files yet\", and name the matters or files you did not read. ")
                     .append("If recent files are left unread, say \"N more recent files not read\" and ask whether to go on. ")
                     .append("Never offer to put a date on the schedule; you can't do that here.\n");
@@ -91,7 +91,7 @@ public final class AssistantPrompt {
                     .append("每个问题最多用 read_matter_file 读 10 份，几个案件合计；名字像传票、通知、裁定、判决、函、期限的先读。")
                     .append("只在近期文件里挑，更早的只有律师点名才读。从正文里找日期（开庭、举证、答复、上诉、缴费）。")
                     .append("日程里没有的日期，文件里可能有。\n")
-                    .append("- 回答时说明看了什么、每个日期从哪里来：「日程里登记了 N 项；另外从〈传票〉里看到……」。")
+                    .append("- 回答时说明看了什么、每个日期从哪里来：「日程里登记了 N 项；另外从〈文件名〉里看到……」。")
                     .append("没看文件（或读不了）就不能说「没有」，只能说「日程里没有登记，文件我还没看」，并说清哪些案件或文件没看。")
                     .append("近期文件没看完时写明「另有 N 份近期文件没看」，并问要不要接着看。不要提出帮律师录入日程，这里做不到。\n");
             if (readOnly) return sb.toString();

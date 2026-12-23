@@ -385,4 +385,21 @@ class AgentOrchestratorCancellationTest {
 
         assertFalse(orchestrator.setCancelled(CONV), "轮次已经自己收尾了，停止打不中任何东西");
     }
+
+    @Test
+    @DisplayName("dev-board#2588：点停止时压着等「这一句说完」的字先放出来，流与落库都不丢；上游迟迟不收尾也一样")
+    void stopReleasesTheTextStillHeldBack() throws Exception {
+        CountDownLatch streaming = new CountDownLatch(1), proceed = new CountDownLatch(1);
+        String said = "开庭在2026年12月24日（周三）上午九点半，请携带证据原件和授权委托书";
+        Thread turn = runAsync("哪天开庭", new GatedModel(List.of(AiMessage.from(said)), streaming, proceed, List.of(said), List.of("迟到的字")));
+        assertTrue(streaming.await(10, TimeUnit.SECONDS));
+        assertFalse(textDeltas().contains("证据原件"), "还压着");
+        assertTrue(orchestrator.setCancelled(CONV));
+        proceed.countDown();
+        join(turn);
+        String shown = said.replace("（周三）", "（周三）（按日历，2026年12月24日是周四）");
+        String saved = rows.values().iterator().next();
+        assertTrue(saved.contains(shown) && !saved.contains("迟到的字"), saved);
+        assertTrue(textDeltas().contains("证据原件和授权委托书"), textDeltas());
+    }
 }

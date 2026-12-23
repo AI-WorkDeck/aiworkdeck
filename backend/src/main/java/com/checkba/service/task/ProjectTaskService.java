@@ -72,6 +72,9 @@ public class ProjectTaskService {
     private final ProjectMemberService projectMemberService;
     private final ProjectService projectService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
+
     public ProjectTaskService(ProjectTaskRepository taskRepository,
                               ProjectFileRepository projectFileRepository,
                               ProjectTaskFileRepository taskFileRepository,
@@ -433,9 +436,9 @@ public class ProjectTaskService {
         return toMaps(List.of(t)).get(0);
     }
 
-    /** 事项概览计数（dev-board#895），today 取服务器本地日期。 */
+    /** 事项概览计数（dev-board#895），today 取用户的今天（dev-board#2588），不取服务器时区。 */
     public Map<String, Object> summarize(List<Long> projectIds) {
-        return summarize(projectIds, LocalDate.now());
+        return summarize(projectIds, userClock.now().toLocalDate());
     }
 
     /**

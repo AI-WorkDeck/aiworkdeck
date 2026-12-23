@@ -146,7 +146,7 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         if (AgentRunStateService.RunStatus.FINISHED.name().equals(state)) {
             // 草稿只用最后一轮的回答（走查 B1）；重启后拿不到就用落库的整段
             String text = AssignmentPrompt.finalAnswer(orchestrator.takeAssignmentFinalAnswer(conversation),
-                    last == null ? "" : last.getContent(), run.getEntryTag());
+                    last == null ? "" : com.checkba.service.ai.WeekdayCheck.withoutNotes(last.getContent()), run.getEntryTag());
             return !AssignmentPrompt.hasDocumentText(text, run.getEntryTag()) ? Poll.failed(AssignmentTexts.EMPTY, null) : Poll.finished(text);
         }
         if (AgentRunStateService.RunStatus.AWAITING_INPUT.name().equals(state)) {

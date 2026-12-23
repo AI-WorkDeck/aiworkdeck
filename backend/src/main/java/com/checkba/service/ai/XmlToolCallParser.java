@@ -34,7 +34,9 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class XmlToolCallParser {
 
-    private static final Pattern TOOL_CODE_PATTERN = Pattern.compile("(?s)<(tool_code|code)>(.*?)</\\1>");
+    /** 装着一次调用的标签。 */
+    static final List<String> CODE_TAGS = List.of("tool_code", "code");
+    private static final Pattern TOOL_CODE_PATTERN = Pattern.compile("(?s)<(" + String.join("|", CODE_TAGS) + ")>(.*?)</\\1>");
     private static final Pattern PROCESS_NAME_PATTERN = Pattern.compile("<process[^>]*name=\"([^\"]*)\"[^>]*>");
     private static final Pattern TAG_HEAD = Pattern.compile("<(/?)([A-Za-z_]\\w*)\\b[^>]*>");
     private static final Pattern ASK_ATTRIBUTE = Pattern.compile("([a-z_]+)\\s*=\\s*(['\"])");

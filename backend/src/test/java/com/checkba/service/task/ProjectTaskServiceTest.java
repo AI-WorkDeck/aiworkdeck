@@ -470,6 +470,18 @@ class ProjectTaskServiceTest {
     }
 
     @Test
+    @DisplayName("#2588 summary 的「今天」跟用户走：北京 24 日凌晨 = UTC 23 日，23 日到期的在大陆站已逾期、在国际站是今天")
+    void summarizeUsesTheUsersToday() {
+        service.createTask(1L, null, "举证", LocalDate.of(2026, 12, 23), null, 10L);
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        service.userClock = new com.checkba.service.UserClock(false, "cn", at);
+        assertEquals(1, service.summarize(List.of(1L)).get("overdue"));
+        service.userClock = new com.checkba.service.UserClock(false, "intl", at);
+        assertEquals(0, service.summarize(List.of(1L)).get("overdue"));
+        assertEquals(1, service.summarize(List.of(1L)).get("today"));
+    }
+
+    @Test
     @DisplayName("listForUser：只聚合 getUserProjects 返回的项目，结果带 projectName，区间外与无权项目被排除")
     void listForUserAggregatesOnlyAccessibleProjectsWithNames() {
         com.checkba.model.entity.Project mine = new com.checkba.model.entity.Project();

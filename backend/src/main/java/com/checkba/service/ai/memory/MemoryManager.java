@@ -78,6 +78,10 @@ public class MemoryManager {
     
     private final EmbeddingModel embeddingModel;
 
+    /** 用户的「今天」（dev-board#2588）：账本开头那句「今天是…」进提示，不能取服务器时区。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
+
     /**
      * After an embedding call fails (default install: no local Ollama on :11434), skip embeddings
      * until this time and use keyword search, instead of paying three refused connections and a
@@ -543,7 +547,7 @@ public class MemoryManager {
      * 将检索结果格式化为证据账本（含记录时间/来源/更新信号），供上下文注入与记忆工具复用。
      */
     public String formatAsEvidenceLedger(List<MemoryEntry> entries) {
-        return MemoryEvidenceFormatter.format(entries, findSupersededInfo(entries), LocalDate.now());
+        return MemoryEvidenceFormatter.format(entries, findSupersededInfo(entries), userClock.now().toLocalDate());
     }
 
     /**

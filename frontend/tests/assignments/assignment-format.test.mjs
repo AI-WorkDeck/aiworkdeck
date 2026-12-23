@@ -61,8 +61,8 @@ test('month spend against the cap', () => {
   // Round-4 Bug #6: plain lawyer-facing spend phrasing (本月已花 / 上限)
   const a = { capCents: 500, capCurrency: 'USD', spentMonth: { cents: 12, currency: 'USD', pending: false, estimate: false } }
   assert.equal(monthSpendText(a, t), '本月已花 $0.12 / 上限 $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月已花约 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月已花约 $0.12 / 上限 $5.00')
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: 0, currency: 'CNY' } }, t), '本月已花 ¥0.00 / 上限 ¥30.00')
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: null, currency: 'CNY' } }, t), '每月上限 ¥30.00')
   assert.equal(monthSpendText(a, tEn), 'Spent $0.12 / $5.00 cap this month')

@@ -96,4 +96,17 @@ class EnterpriseFiguresPolicyTest {
         // 不是股权问题：「未持有」是别的意思，不管
         assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder("该律师未持有执业证。", "帮我核对律师信息"));
     }
+
+    /** dev-board#2588：两条真实原文都不触发；真算错的金额照样触发，给模型的提醒写明是内部的，附给用户的说明不带内部字样。 */
+    @Test
+    void weekdayReasoningIsLeftAloneAndTheReminderStaysInternal() {
+        String f14 = "2028 年 2 月 29 日是星期二。\n\n（以已知的 2026 年 12 月 23 日（星期三）为基准推算：到 2028 年 2 月 29 日相隔 433 天，433 ÷ 7 = 61 周余 6 天，星期三 + 6 = 星期二。）";
+        assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder(f14, "2028 年 2 月 29 日是星期几？"));
+        assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder("共 68 天，68 ÷ 7 = 9 周余 5 天，周四 + 5 = 周二。", "2028 年 2 月 29 日是星期几？"));
+        EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
+        String reminder = p.finalAnswerReminder("合计 100 × 3 = 400 元。", "算一下");
+        assertTrue(reminder.contains("内部提醒，不要在回答里复述"), reminder);
+        String notice = p.finalNotice("合计 100 × 3 = 400 元。");
+        assertTrue(notice.contains("应为 300") && !notice.contains("系统"), notice);
+    }
 }

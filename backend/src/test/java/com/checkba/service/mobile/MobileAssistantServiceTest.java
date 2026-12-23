@@ -602,6 +602,7 @@ class MobileAssistantServiceTest {
             assertFalse(sent.contains("OTHER_ACCOUNT_SECRET"));
             if(calls.getAndIncrement()==0) {
                 assertTrue(sent.contains("现在是"+today) && sent.contains(zone.getId()),"prompt carries today's date in the calendar zone");
+                assertTrue(sent.contains(com.checkba.service.ai.DateContext.calendar(today,false)),"weekdays come from the calendar table");
                 assertTrue(specs.stream().anyMatch(spec -> "read_calendar".equals(spec.name())));
                 assertFalse(sent.contains("合成开庭准备"),"calendar data is only sent after the tool call");
                 return Response.from(AiMessage.from(List.of(ToolExecutionRequest.builder().id("cal").name("read_calendar").arguments("{}").build())));
@@ -616,10 +617,11 @@ class MobileAssistantServiceTest {
             assertEquals("下周交换证据",result.path("nextOpen").get(0).path("title").asText());
             assertTrue(result.path("lastSynced").asText().startsWith(LocalDate.now(zone).toString()) || result.path("lastSynced").asText().startsWith(today.minusDays(1).toString()));
             assertEquals("America/New_York",result.path("timeZone").asText());
-            return Response.from(AiMessage.from("今天有两项：合成开庭准备 10:30；Synthetic filing 已完成。"));
+            return Response.from(AiMessage.from("今天有两项：合成开庭准备 10:30；Synthetic filing 已完成。2026年12月24日（周三）开庭。"));
         });
         var answer=service.chat(user,chat("今天有啥事"));
         assertEquals("completed",answer.get("status"));assertEquals(2,calls.get());
+        assertTrue(answer.toString().contains("2026年12月24日（周三）（按日历，2026年12月24日是周四）开庭"),"the saved answer carries the calendar note, the text itself is unchanged: "+answer);
         assertEquals(List.of(),answer.get("sources"),"calendar reads do not change the response's sources shape");
     }
     @Test void emptyDayStillListsNearestOpenItems() {

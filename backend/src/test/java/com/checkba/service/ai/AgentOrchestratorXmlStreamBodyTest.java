@@ -195,4 +195,17 @@ class AgentOrchestratorXmlStreamBodyTest {
         assertFalse(model.seen.get(1).toString().contains("Do NOT write it again"));
         assertTrue(event("doc_stream_data").contains("正文"), event("doc_stream_data"));
     }
+
+    /** dev-board#2588：写进文档的正文没有日历注，两条路（同条回复补写、下一轮实时流）都是；对话里的说明照常有。 */
+    @Test
+    void theDocumentHasNoCalendarNote() {
+        String wrong = "2026年12月24日（周三）";
+        run("conv-n1", AiMessage.from("<process name=\"起草\"><tool_code>" + CALL + "</tool_code></process>\n# 律师函\n\n请于" + wrong + "前付款。\n"),
+                AiMessage.from("<final>已写明" + wrong + "。</final>"));
+        assertTrue(event("doc_stream_data").contains("请于" + wrong + "前付款。"), event("doc_stream_data"));
+        assertTrue(event("text_delta").contains("已写明" + wrong + "（按日历，2026年12月24日是周四）。"), event("text_delta"));
+        run("conv-n2", AiMessage.from("<process name=\"起草\"><tool_code>" + CALL + "</tool_code></process>"), AiMessage.from("# 律师函\n\n请于" + wrong + "前付清。\n"));
+        assertTrue(event("doc_stream_data").contains("请于" + wrong + "前付清。"), event("doc_stream_data"));
+        assertFalse(event("doc_stream_data").contains("按日历"), event("doc_stream_data"));
+    }
 }

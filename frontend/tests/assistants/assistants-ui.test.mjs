@@ -496,6 +496,45 @@ test('待你决定：每条带案件与花费；忽略后立刻离开列表、�
   assert.deepEqual(shown(), ['要点 41', '要点 42'])
 })
 
+test('待你决定：花费结算后打开着的详情跟着变：就地换，不闪、展开的还展开；没变就不重取', async t => {
+  let cost = { state: 'PENDING' }
+  const remarks = '说明'.repeat(80)
+  const reads = []
+  const env = setup(t, {
+    listAssistantEntries: async () => ({ entries: [entry(41, { cost })] }),
+    getAssignmentEntry: async id => { reads.push(id); return entry(Number(id), { cost, remarks }) },
+  })
+  const view = env.mount('assistants/AssistantDecisions.vue', { assistantId: 1 }); await tick()
+  assert.ok(view.$('.aed-meta').textContent.includes('结算中'), view.$('.aed-meta').textContent)
+  view.$('.aed-link').click(); await tick()
+  const body = view.$('.aed-body')
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  assert.equal(reads.length, 1, '没变就不重取')
+  cost = { state: 'SETTLED', cents: 9, currency: 'USD' }
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  assert.ok(view.$('.adc-row').textContent.includes('$0.09'))
+  assert.ok(view.$('.aed-meta').textContent.includes('$0.09'), view.$('.aed-meta').textContent)
+  assert.equal(view.$('.aed-body'), body, '同一个节点，没有拆掉重画')
+  assert.equal(view.$('.aed-link').getAttribute('aria-expanded'), 'true')
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  assert.equal(reads.length, 2)
+})
+
+test('待你决定：重取还没回来时点了忽略，迟到的旧详情不把它改回去', async t => {
+  let cost = { state: 'PENDING' }, release
+  const reads = []
+  const env = setup(t, {
+    listAssistantEntries: async () => ({ entries: [entry(41, { cost })] }),
+    getAssignmentEntry: id => { reads.push(id); return reads.length === 1 ? Promise.resolve(entry(41, { cost })) : new Promise(resolve => { release = () => resolve(entry(41, { cost })) }) },
+  })
+  const view = env.mount('assistants/AssistantDecisions.vue', { assistantId: 1 }); await tick()
+  cost = { state: 'SETTLED', cents: 9, currency: 'USD' }
+  env.uni.$emit('awd:message-center-changed'); await tick()
+  byText(view, '.aed-footer button', '忽略').click(); await tick()
+  release(); await tick()
+  assert.ok(view.$('.aed-undo-btn'), '仍是已忽略')
+})
+
 test('待你决定：可切到已处理；从交办行点进来直接看那一次；打开文件带着案件', async t => {
   const env = setup(t, { getAssignmentEntry: async id => entry(Number(id), { outputFile: { id: 88, name: '要点.docx' } }) })
   const view = env.mount('assistants/AssistantDecisions.vue', { assistantId: 1, initialId: '41' }); await tick()
@@ -885,4 +924,10 @@ test('样式：只用令牌颜色，横向定位用逻辑属性，不用会被 u
     assert.doesNotMatch(css, /(?:^|[\s;{])(?:left|right|margin-left|margin-right|padding-left|padding-right|border-left|border-right):|text-align: (?:left|right)/, name)
     assert.doesNotMatch(css, /(?:^|[\s>])(?:input|button|textarea|label|form|image|text|view)(?:\s*[{,:[])/m, name)
   }
+})
+
+test('提示条在助理页落到分页条下面，不盖名字；回答里的分隔线上下留同样的距离', () => {
+  assert.match(readFileSync(new URL('../../src/components/AwdToastHost.vue', import.meta.url), 'utf8'), /body:has\(\.ast-page\) \.awd-toast-stack \{ top: 188px; \}/)
+  const hr = readFileSync(new URL('../../src/components/MarkdownPreview.vue', import.meta.url), 'utf8').match(/:deep\(hr\) \{([^}]*)\}/)
+  assert.match(hr[1], /margin: 14px 0;/)
 })

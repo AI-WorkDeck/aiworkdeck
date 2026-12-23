@@ -253,6 +253,7 @@ import { hasUnrecoveredError } from '@/utils/executionErrors.js'
 import { resolveSavedPath } from '@/utils/planReview.js'
 import { vaultCitations } from '@/utils/markdownRenderer.js'
 import { visibleTop, menuPosition } from '@/utils/visibleTop.js'
+import { withoutCalendarNotes } from '@/utils/calendarNotes.js'
 
 const props = defineProps({
   bubble: { type: Object, required: true },
@@ -303,7 +304,7 @@ const allowPlainJson = computed(() => allowPlainJsonLegalReferences(props.userMe
 
 // 载荷形状对齐 project-overview.handleChatInterfaceAction({ type, msg })，msg 只需 content
 function sendAction(type) {
-  emit('message-action', { type, msg: { content: legalReadableText(props.bubble.content, t, allowPlainJson.value) } })
+  emit('message-action', { type, msg: { content: withoutCalendarNotes(legalReadableText(props.bubble.content, t, allowPlainJson.value)) } })
 }
 
 const openLegalReferenceTab = inject('openLegalReferenceTab', null)
@@ -360,12 +361,13 @@ onBeforeUnmount(() => {
 
 // ---- 复制 / 重新生成（dev-board#790）----
 // 复制拿的是纯文本化之后的正文：粘进邮件里的不该是 **加粗** 与 <final>（见 utils/chatClipboard.js）。
+// 日历注同样去掉，与插入文档、导出、存知识库一致。
 // 这里同时当作可见性判据——纯文本化后为空（整条只有工具执行、没有一个字的回答）就不出按钮，
 // 出一颗点下去什么都没复制走的按钮比没有按钮更糟。
 const isAssignmentReply = computed(() =>
   typeof isAssignmentConfirmationReply === 'function' ? isAssignmentConfirmationReply(props.bubble) : false
 )
-const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlainText(humanizeToolNames(legalReadableText(props.bubble.content, t, allowPlainJson.value)))))
+const copyableText = computed(() => (props.bubble.isStreaming ? '' : answerPlainText(humanizeToolNames(withoutCalendarNotes(legalReadableText(props.bubble.content, t, allowPlainJson.value))))))
 const showCopy = computed(() => !!copyableText.value && !isAssignmentReply.value)
 // vault 是本机文件夹，只在桌面端可用；交办确认回执不挂「复制」「存入知识库」「重新生成」「用到文档」
 const showSaveVault = computed(() => showCopy.value && isDesktopHost() && !isAssignmentReply.value)

@@ -29,6 +29,13 @@ final class ModelAuthoredResultFilter {
     private String suppressing;
     private boolean sawToolCall;
     private boolean dropped;
+    private int fed;
+    /** 丢弃的各段在喂进来的全文里的起止。 */
+    private final java.util.List<int[]> droppedRanges = new java.util.ArrayList<>();
+
+    java.util.List<int[]> droppedRanges() {
+        return droppedRanges;
+    }
 
     /** 整段剥离（历史 / 回喂用）。 */
     static String strip(String text) {
@@ -46,6 +53,7 @@ final class ModelAuthoredResultFilter {
     String feed(String token) {
         if (token == null || token.isEmpty()) return "";
         pending.append(token);
+        fed += token.length();
         StringBuilder out = new StringBuilder();
         while (pending.length() > 0) {
             if (suppressing != null) {
@@ -54,6 +62,7 @@ final class ModelAuthoredResultFilter {
                 if (at >= 0) {
                     pending.delete(0, at + close.length());
                     suppressing = null;
+                    droppedRanges.get(droppedRanges.size() - 1)[1] = fed - pending.length();
                     continue;
                 }
                 // 收尾标签可能被切开：留下最后 close.length()-1 个字符，其余丢掉
@@ -77,6 +86,7 @@ final class ModelAuthoredResultFilter {
             if (!opened.isEmpty()) {
                 suppressing = opened;
                 dropped = true;
+                droppedRanges.add(new int[] {fed - pending.length(), 0});
                 continue;
             }
             if (startsWith(TOOL_CODE_OPEN) && pending.length() > TOOL_CODE_OPEN.length()) {
@@ -91,6 +101,7 @@ final class ModelAuthoredResultFilter {
     /** 流结束：压着的残片放行；未闭合的被丢弃块整段丢掉。 */
     String flush() {
         String rest = suppressing == null ? pending.toString() : "";
+        if (suppressing != null) droppedRanges.get(droppedRanges.size() - 1)[1] = fed;
         pending.setLength(0);
         suppressing = null;
         return rest;

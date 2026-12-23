@@ -1184,7 +1184,7 @@ FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，�
 - **企业数据问答与数字收口（dev-board#1922，2026-12-02）**：`EnterpriseFiguresPolicy`（挂 `RunGuard.figures`）+ 工具 `qichacha_equity_penetration`（`EnterpriseDataTools`，计算在 `tools/EquityPenetration`）+ `calculate`（`CalculatorTools`，算术在 `tools/Arithmetic`）。起因：qwen3.8-max 答股权穿透题先 search_web（企查查没被关键词放回）、只查控股股东一支就断言 0%、两处乘法各错 10 倍。
   - 路由：`enterprise-data` 关键词补了「股权 / 持股 / 穿透 / 间接持有 / 控股 / 实际控制人…」，新类目 `math`（只有 `calculate`，关键词「计算 / 乘以 / 估值 / 验算…」；dev-board#2534 补了表决门槛一组「表决权 / 表决门槛 / 三分之二 / 过半数…」，基底提示词「回复写法」加了「数字结论要算出来、逐个情形列合计」一条，回归 `VoteThresholdGuidanceTest`，不在任何文档类型的隐藏表里）。`dispatchTool` 准入：企业信息类问题、企查查工具在 `roundOffered`、本轮还没用过企查查/tushare 时，第一次 search_web/browse_url 不执行，回「先用企查查」，只拦一次。
   - 穿透工具：从目标公司向上逐层查全部股东（自然人到底；企查查 StockType 含「自然人」或 KeyNo 以 p 开头），沿路径乘、命中持有人的路径相加，记账未穿透部分（查询失败、无股东数据、层数 5 / 查询 40 家上限、循环截断、比例合计不足 100%）得覆盖率；比例缺失时覆盖率记为无法量化。报告首行 `[equity_coverage_complete|incomplete]`。覆盖不全时结论句写「至少 X%（下限）」或「无法确定」，绝不写 0%。同一公司只查一次（按次计费）；网关错误中止整次穿透。读 `ai.tools.enterprise-demo-fixtures` 演示桩（评测用它）。
-  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把代码复算结果附在回答末尾。每轮各一次。
+  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把「请核对算式：…」附在回答末尾。每轮各一次。
   - 未覆盖：标题与正文数字不一致但都没写成算式的情况；没写算式的裸结论数字；子 Agent 不共享本轮 guard。
   - 回归：`EquityPenetrationTest`、`ArithmeticTest`、`EnterpriseFiguresPolicyTest`；真实模型 `scripts/eval/sentences/equity-penetration.json`（虚构工商数据 `scripts/eval/fixtures/qichacha/`）。
 - **系统写后核对（gap P5，2026-11-11）**：`PostWriteCheck`（挂 `RunGuard.writeCheck`）+ 纯函数 `review/PostWriteAudit`。**干净时对用户完全不可见**（不发 SSE、不加卡片、不改正文）——所有者原则：核对只在发现真问题时才露面，而且是由模型去修或如实说明，不是弹给用户。
@@ -2275,6 +2275,29 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - 谁都不负责那个案件时，交办留在原助理名下照常运行，引擎只记一行日志。`DELETE /api/projects/{id}` 拒绝助理工作区。
 - 测试：`eval/AssistantChatToolGateTest`（全部内置工具 + 声明工具 / 两种 MCP / JAR 逐个过闸，普通对话规格不变）、`AssistantMatterToolsTest`（真库 + 真注册表）、`AssistantContextAssemblyTest`（附件、当前文档、可读范围）、`AgentOrchestratorInboxTest`（插话、重启、助理已删除）、`eval/AssistantToolOfferingTest`（钉住首轮下发清单）。
 - `Project.ASSISTANT` 工作区（每个助理一个，只放它的对话）：判断「是不是正式项目」一律用 `Project.isHiddenWorkspace()`（LOOSE_FILES / SCRATCH / ASSISTANT）。排除处：项目列表（`ProjectService.getUserProjects`、`LocalCoreStore.projectCards` 的 SQL）、建项目与 promote、随手转存与手机对话拷贝的目标、交办工具、`ProjectTaskService.isScratchProject`（写入类工具须另行点名项目）、律所计费 / 客户 / 冲突 / 看板、团队待分派数。**与 SCRATCH 不同**：手机目录、云备份、助手摘要、账户目录、`DesktopRefHandler` 也排除它（SCRATCH 在那几处是要同步的）。新增遍历项目的代码时两种都要想到。
+
+## 现在几点、今天周几（dev-board#2588，2026-12-22）
+
+- **一个时间来源**：`service/UserClock`，只有两档。桌面本机模式用电脑的系统时区；服务器按站点（大陆 Asia/Shanghai，国际 UTC，`siteZone` 与手机个人助理共用）。**服务器上绝不用 `ZoneId.systemDefault()` / `LocalDate.now()` 告诉模型或用户今天几号**（记忆账本「今天是…」、交办目标日期、事项逾期计数都走 `UserClock`）。
+- **不发送、不接收客户端时区**（负责人决定，2026-12-22）：对话请求没有时区字段，`/api/site` 没有对应开关，硬塞的字段被忽略。桌面的时区名与偏移也不写进提示词（提示词经平台通道就到我们的云端，`UserClock.zoneMayLeaveThisComputer`）；只写当地的日期与钟点。钉子：`AiAgentControllerTest.chatRequestHasNoTimeZoneField`、`SiteControllerTest`、`ContextAssemblerServiceTest`（两条）、`retry-rejected-send.test.mjs`、`appLanguage.test.js`。要改先问负责人并核对隐私说明。
+- **星期与「明天 / 本周 / 下周」由代码给**：`DateContext`（纯函数）写进易变段的当前时间下面，五周对照表 ≤400 字符。模型自己推会错（把周四说成周三）。DEBUG 日志 `[Clock]` 打这一段，不含对话正文。手机个人助理用同一份。
+- **只加注，不改字**（`WeekdayCheck`）：「日期 + 星期」与日历不符时，在这一对后面加一条注，原文一字不动。宁可少注，不可错注。复审证明「悄悄改对」走不通：引文、转述、别的年份都会被改坏。不变式在 `WeekdayCheckPropertyTest`（删掉注 == 原文、注必为真、这一对本身不符才有注、流式 == 落库），放宽写法先过它和 `weekday-check/review-inputs.txt`。
+  - **只核对星期**：「今天 / 明天 / tomorrow」不核对、注里也不说——引文和旧消息里的「明天」不是用户的明天。相对日期只靠提示里的对照表。
+  - 年份：日期自己写了年份 → 不对就用「（按日历，2026年12月24日是周四）」；民国 / 令和 / 「25年」/「二〇二五年」先换算成公历，换算不了的（佛历、回历、乙巳年）、1900–2100 以外的、「去年 / 明年12月24日」不核对。
+  - **没写年份的：先取离今天最近的那一次（按天数，跨年也对：12 月说「1月8日」是明年的，1 月说「12月28日」是上一年的），再分两档**；不对就用假定式「（若指2026年，这一天是周四）」，写的是最近那一次的年份。
+    - **近档**（那一次在今天 −7 天到 +60 天，`WeekdayCheck.near`：临近的开庭与期限）：候选年份 = 那一次所在的年 + 用户自己的话（`Sources` 按 `MACHINE_MESSAGE` / `MACHINE_TAIL` 把工具结果、内部提醒剔开）+ 正文里确实在说这个日期的几处（`scope`：本句与同段紧挨着的前一句、同一列表项、同一表格行与表头、紧挨着的引出句、上级列表项、标题）。星期对其中任何一年成立、或有算不出是哪一年的说法（去年、上年度、N 年前、那年、每年、`25/12/24` 两种排法）→ 不注。**工具结果和隔段前文里的年份不算**：案卷里总有往年的日期，2025-12-25 正好是周四，算了就放过「12月25日（周四）」（真实模型 C7 重问两次都这样）。
+    - **远档**：前文、本句、用户的话、工具结果里**有任何别的年份就不注**，不管那一年的星期对不对（`Years`）。拿不准一律算年份：四位数 1900–2100 默认是年份，只有 `Years.aCount` 列明的数量、金额、房号除外。
+    - 带括号、结构齐全的案号、文号、引证、版权与版本号（`Years.CITATION`）两档都不算。
+  - **识别的写法**（`FORMS`，只收没有歧义的）：`12月24日（周三）`（星期 / 礼拜 / 週、全半角括号、括号里可带「明天，」与钟点）、`12月24日周三` 后接标点、空白、钟点或行尾、`12月24日是周三`、`周三（12月24日）`、括号里的 `（12月24日，周三）` `（周三，12月24日）`、`2026-12-24 (Wed)`、`12-24(三)` / `12-24(Wed)`、`Wednesday, December 24[, 2026]`、`December 24 (Wednesday)`、`24 Dec (Wed)`、`Wed, 24 Dec`、`Wednesday (December 24)`、`12月25日 (Thu)`、表格相邻两格；斜线短写法 `12/25（周四）` `周四（12/25）` `Thursday 12/25` `12/25 (Thu)` **只在日大于 12 时**。
+  - **不识别的**：`2/1` `3/4` 这类两数都不超过 12 的斜线写法、`25/12`；只有「日」没有月份的 `周四（25日）` `25日（周四）` `Thursday (25th)`；括号外用逗号隔开的 `12月24日，周三` `周三，12月24日`（「举证截止12月24日，周三上午开庭」是两件事）；中文数字、全角数字、全大写英文日期。
+  - 已知局限（宁可少注）：(a) 近档里，回答从文件列出往年同一时段的日期而自己没说年份时，**对的日期也会带一条假定式的注**（注是真话并写明假定的年份）；(b) 60 天以外，上下文任何地方出现别的年份就不注，那里写错的星期可能没有注；(c) 上面「不识别的」写法。另：没带括号的案号（2025京01民初1234号）、修订年份（2025修订）、合同 / 标准编号里的年份（HT-2025-001、ISO 9001:2025）、英文名词前的 2025（2025 employees）仍算年份线索。夹具里标「漏」。
+  - 不注：前一句或本句已有这天正确的星期；代码、JSON、网址、链接文字、文件名、农历、编号（「条款12-24(三)」）；`PROSE_TAGS` / `TEXT_TAGS` 以外的标签（工具参数、`<artifact>`、`<question>`、`<thinking>`）；**每一处写错的都注**，只有同一行里紧挨着（40 字内）照样重复的写法只注第一处。位置：引号 / 括号之后，表格单元格末尾。注的语言跟这一对的写法走（`12-24(Wed)` 用英文）。流式最多压到本句结束。
+  - **给人看的才有注**：聊天流、恢复快照、落库的回复（`AgentStreamHandler.annotated`，与流式同一套判断、同样先去掉 `ModelAuthoredResultFilter` 丢弃的段）、手机个人助理的回答。
+  - **文件里绝不能有注**：编排器回调里的 `content` 一直是模型原文，计划落盘、`writeBodyAfterStreamCall`、交办草稿、工具参数、编辑器实时流都从它取；只在落库那一步用 `shown.apply(content)`。从落库文本取东西的地方用 `WeekdayCheck.withoutNotes`：历史喂回模型（免得抄进文书）、交办重启后取草稿、前端复制 / 插入文档 / 导出 Word / 存知识库（`utils/calendarNotes.js`，形状与 Java 逐字对拍）。去注按句式匹配：`ProjectAiMessage` 没有可放注位置的字段（`displayContent`、`reasoning` 各有含义），所以**已知小概率误删**：用户或模型自己写了一模一样句式的括注也会被去掉。**已知缺口：文件里的星期没有核对。**
+  - 停止 / 出错：`RunGuard.heldText`（`AgentStreamHandler.releaseHeld`）先把压着的字放出来再取快照。
+- **建议语里不出现日期、星期或「明天」这类词**（`SuggestionDates.mentionsADay`）：含有就整条不要，提示词也这么要求；不再给它日历。语言按用户最近那句（`AgentOrchestrator.inLanguageOf`），不对也不要。
+- **别的闸别把对的日期改没了**：`relistNudgeIfNeeded` 认 `task_list` 与助理对话的 `list_matter_tasks`，重查提示要求保留从文件读到的期限；`Arithmetic.findMismatches` 不管推算星期的「÷ 7」（商取整或进一、句子没说到钱）与写对的整除商 / 余数，「≈」按舍入容差算；给模型的内部提醒若被整行抄进回答，`InternalReminderFilter` 去掉那一行：只认 `OPENINGS` 里我们自己的原话（「你上一条输出……」要整句），光有「【系统提醒】」标签不算（法院短信原文就这样开头），改提醒措辞要同步改它（有测试对源码）。先 `ModelAuthoredResultFilter` 后它，流式与落库同序。
+- **案件对话问日期**：易变段日期那几行后面有一条「先日程、再近期文件（最多 10 份）、没看文件不说没有」（`matterDatesRule`；问答模式只留后半）；助理对话在 `AssistantPrompt`，Office 会话与交办运行不挂。
 
 ## CourtListener 美国判例连接器（dev-board#2564）
 - `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。

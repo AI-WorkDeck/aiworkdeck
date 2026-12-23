@@ -355,4 +355,13 @@ class AgentOrchestratorArtifactSavedEventTest {
         assertTrue(sent.stream().anyMatch(s -> "bubble_end".equals(s.event())
                 && s.data().contains("awaiting_approval")), "计划仍要停机等审批：" + sent);
     }
+
+    @Test
+    @DisplayName("dev-board#2588：计划文件与计划卡都是模型原文，不带日历注；旁边的回答照常带")
+    void planFileAndCardHaveNoCalendarNote() throws Exception {
+        List<Sent> sent = run("2026年12月24日（周三）开庭。\n<artifact type=\"implementation_plan\" name=\"计划\">\n- 2026年12月25日（周三）开庭\n</artifact>", true);
+        assertEquals("- 2026年12月25日（周三）开庭", SAVED_FILES.get(0)[1].trim());
+        assertFalse(artifactEvent(sent, "create").toString().contains("按日历"));
+        assertTrue(sent.stream().anyMatch(s -> "text_delta".equals(s.event()) && s.data().contains("（周三）（按日历，2026年12月24日是周四）开庭")), sent.toString());
+    }
 }

@@ -62,11 +62,23 @@ class AddinRequestLanguageTest {
 
     // ==================== 第一段：编排器在执行线程上重建语言作用域 ====================
 
+    private final List<String> saved = Collections.synchronizedList(new ArrayList<>());
+
     /** 一轮就收尾的模型（不调工具，避免把整条工具循环拖进来） */
     private static final class OneShotModel implements StreamingChatLanguageModel {
+        private final String answer;
+
+        OneShotModel() {
+            this("<final>Done.</final>");
+        }
+
+        OneShotModel(String answer) {
+            this.answer = answer;
+        }
+
         @Override
         public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
-            AiMessage msg = AiMessage.from("<final>Done.</final>");
+            AiMessage msg = AiMessage.from(answer);
             handler.onNext(msg.text());
             handler.onComplete(Response.from(msg));
         }
@@ -126,6 +138,7 @@ class AddinRequestLanguageTest {
                 .thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
         when(messageService.upsertAssistantMessage(any(), any(), any(), any(), any())).thenAnswer(inv -> {
             atSave.add(appLanguage.language());
+            saved.add(inv.getArgument(4));
             return 1L;
         });
 
@@ -198,6 +211,12 @@ class AddinRequestLanguageTest {
     @DisplayName("不声明语言（桌面端）：仍读全局 app.language，行为与引入前一致")
     void unspecifiedLanguageFallsBackToGlobalSetting() {
         assertEquals("zh-CN", languageAtAssembleTime(null));
+    }
+
+    @Test
+    void savedAnswerCarriesTheCalendarNote() {
+        languagesSeen("en-US", new OneShotModel("<final>Due December 24, 2026 (Wed).</final>"), new ArrayList<>());
+        assertTrue(saved.get(saved.size() - 1).contains("Due December 24, 2026 (Wed) (calendar: Thursday, December 24, 2026)."), saved.toString());
     }
 
     // ==================== 第二段：组装器据生效语言选英文 system prompt ====================

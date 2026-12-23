@@ -322,20 +322,58 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         if (token != null) {
             // 模型自己写的 <tool_output> 与写在调用之后的 <final> 不进聊天流与快照（dev-board#1975/#1981）；
             // 编辑器流本来就隐藏这些标签，照旧吃原始 token
-            String visible = resultFilter.feed(token);
-            // Notify token callback for real-time state tracking
-            if (onToken != null && !visible.isEmpty()) {
-                onToken.accept(visible);
+            synchronized (visibleLock) {
+                release(annotate(reminderFilter.feed(resultFilter.feed(token))));
             }
-            
             // Process for editor filtered stream
             processEditorStream(token);
-            
-            if (!visible.isEmpty()) processBuffer(visible);
         }
     }
 
     private final ModelAuthoredResultFilter resultFilter = new ModelAuthoredResultFilter();
+    private final InternalReminderFilter reminderFilter = new InternalReminderFilter();
+
+    /** 流式线程与点「停止」的线程都会放字出去。 */
+    private final Object visibleLock = new Object();
+    /** 回答里「日期 + 星期」与日历不符的加注（dev-board#2588）；文档流式写入（processEditorStream）不经过它。 */
+    private volatile WeekdayCheck weekdayCheck;
+    private volatile java.time.LocalDate today;
+    private volatile WeekdayCheck.Sources dateSources;
+
+    /**
+     * @param today    用户时区里的今天
+     * @param messages 本次请求的消息：用户的话与工具结果里写着的年份，给没写年份的日期作依据
+     */
+    void setToday(java.time.LocalDate today, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        this.today = today;
+        this.dateSources = WeekdayCheck.Sources.of(messages);
+        this.weekdayCheck = new WeekdayCheck(today, dateSources);
+    }
+
+    private String annotate(String text) {
+        WeekdayCheck check = weekdayCheck;
+        return check == null || text.isEmpty() ? text : check.feed(text);
+    }
+
+    /** 整段回复给人看的样子：与流出去的、恢复快照里的是同一套注。落库用它；写文档、交回模型的用原文。 */
+    String annotated(String reply) {
+        String clean = InternalReminderFilter.strip(reply);
+        return today == null ? clean : WeekdayCheck.annotate(clean, today, dateSources);
+    }
+
+    /** 压着的字全部放出去（流结束、出错、用户点停止）；可重复调用。 */
+    void releaseHeld() {
+        synchronized (visibleLock) {
+            release(annotate(reminderFilter.feed(resultFilter.flush()) + reminderFilter.flush()) + (weekdayCheck == null ? "" : weekdayCheck.flush()));
+        }
+        flushPendingText();
+    }
+
+    private void release(String text) {
+        if (text.isEmpty()) return;
+        if (onToken != null) onToken.accept(text);
+        processBuffer(text);
+    }
 
     /** 本轮模型正文里是否有被拦下的自写工具结果 / 抢答。 */
     public boolean droppedModelAuthoredResults() {
@@ -999,11 +1037,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：看门狗可能已抢先终止本轮
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
-        String filterTail = resultFilter.flush();
-        if (!filterTail.isEmpty()) {
-            if (onToken != null) onToken.accept(filterTail);
-            processBuffer(filterTail);
-        }
+        releaseHeld();
         // Flush remaining buffer
         if (buffer.length() > 0) {
             emitText(buffer.toString());
@@ -1076,6 +1110,8 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
         log.error("Stream error for {}", conversationId, error);
+        // 压着的半句是用户该看到的正文，出错也放出来
+        releaseHeld();
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。
         if (onErrorCallback != null) {

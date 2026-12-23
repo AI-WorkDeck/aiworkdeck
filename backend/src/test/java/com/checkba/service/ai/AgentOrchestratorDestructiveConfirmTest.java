@@ -319,6 +319,21 @@ class AgentOrchestratorDestructiveConfirmTest {
 
     // ---------------------------------------------------------------- 交办（dev-board#2509 P1-1）
 
+    /** dev-board#2588：「目标日期不能早于今天」按用户的今天判。北京 24 日凌晨 = UTC 23 日。 */
+    @Test
+    void assignmentTargetDateIsJudgedByTheUsersToday() {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String args = "{\"title\":\"举证核查\",\"instruction\":\"核查证据\",\"triggerType\":\"DATE_APPROACHING\",\"targetDate\":\"2026-12-23\",\"leadDays\":3}";
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        orchestrator.userClock = new com.checkba.service.UserClock(false, "cn", at);
+        ScriptModel past = run("conv-day-cn", "23 日前核查证据", assignmentCall(args), AiMessage.from("好的"));
+        org.junit.jupiter.api.Assertions.assertTrue(anyMessageContains(past, "目标日期不能早于今天"));
+        orchestrator.userClock = new com.checkba.service.UserClock(false, "intl", at);
+        ScriptModel sameDay = run("conv-day-intl", "23 日前核查证据", assignmentCall(args), AiMessage.from("好的"));
+        org.junit.jupiter.api.Assertions.assertFalse(anyMessageContains(sameDay, "目标日期不能早于今天"));
+        org.junit.jupiter.api.Assertions.assertEquals(1, sameDay.calls.get(), "确认卡弹出，停下来等律师");
+    }
+
     private static AiMessage assignmentCall(String args) {
         return AiMessage.from(List.of(ToolExecutionRequest.builder()
                 .id("a1").name("create_assignment").arguments(args).build()));
@@ -492,7 +507,7 @@ class AgentOrchestratorDestructiveConfirmTest {
                 ToolSpecification.builder().name("extract_file_text").description("read").build()));
         guard(AssignmentSpendGuard.Verdict.GO, AssignmentSpendGuard.Verdict.STOP_READING);
         ScriptModel model = run("assign-run-draft-toolonly", "交办运行", read("r1", 791L), read("r2", 792L),
-                AiMessage.from("草稿：重发后写成。"));
+                AiMessage.from("草稿：重发后写成，2026年12月24日（周三）前付款。"));
         assertEquals(3, model.calls.get(), "reading round, tool-call-only drafting answer, its resend");
         assertEquals(0, model.toolsOffered.get(1), "the drafting round offers no tool schema");
         assertEquals(0, model.toolsOffered.get(2), "nor does its resend");
@@ -502,7 +517,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertTrue(model.sent.get(2).stream().noneMatch(m -> m instanceof AiMessage ai && ai.hasToolExecutionRequests()
                 && ai.toolExecutionRequests().get(0).id().equals("r2")), "the tool-call-only answer is not put on the stack");
         assertFalse(anyMessageContains(model, "Harness"), "no self-heal text");
-        assertEquals("草稿：重发后写成。", orchestrator.takeAssignmentFinalAnswer("assign-run-draft-toolonly"));
+        assertEquals("草稿：重发后写成，2026年12月24日（周三）前付款。", orchestrator.takeAssignmentFinalAnswer("assign-run-draft-toolonly"));
         assertNull(orchestrator.takeAssignmentFailureKey("assign-run-draft-toolonly"));
     }
 
