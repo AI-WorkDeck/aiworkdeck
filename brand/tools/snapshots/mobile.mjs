@@ -3,6 +3,7 @@
 // For aiworkdeck-mobile. Reads the files that the builds read: tracked ones, and the ones gen.mjs makes from the brand.
 // Expected values stand in the golden files only. Nothing here may build a value from brand.json: a changed build
 // setting would then go unseen. The merged Info.plist and Android manifest still need a real build.
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { importFile, literals, literalStrings, sha, walk } from './common.mjs'
@@ -25,6 +26,13 @@ export const mutations = [
   { name: 'saved sign-in name', edits: [['ios/Sources/Services/Backend.swift', /"com\.aiworkdeck\.mobile\.session"/, '"example.changed.session"'], ['.brand-kit/brand/aiworkdeck/brand.json', /"keychainService": "[^"]+"/, '"keychainService": "example.changed.session"']] },
   { name: 'colour', edits: [['contract/tokens.json', /"accent": "#1E4D45"/, '"accent": "#FF0000"'], ['.brand-kit/brand/aiworkdeck/palette.json', /("L": \{[\s\S]*?"accent": )"#1E4D45"/, '$1"#FF0000"']] },
 ]
+
+/** For the self-test: after a change in the brand kit the files that gen.mjs makes from it are old. */
+export function prepare(root, changedFile) {
+  if (!changedFile.startsWith('.brand-kit/')) return
+  const { AWD_BRAND_DIR, ...env } = process.env
+  execFileSync(process.execPath, ['contract/tools/gen.mjs', '--brand'], { cwd: root, env, stdio: ['ignore', 'ignore', 'inherit'] })
+}
 
 export default async function collect(ctx) {
   const { root, resolve } = ctx

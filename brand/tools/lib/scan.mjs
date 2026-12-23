@@ -34,12 +34,13 @@ const KINDS = {
   text: (v) => phrase(v),
   // Names of people and short names: whole words only.
   word: (v) => `(?<![A-Za-z])${phrase(v)}(?![A-Za-z])`,
-  // Sub-domains belong to the brand, longer domains (aiworkdeck.com.evil.test) do not.
-  domain: (v) => `(?:(?<![A-Za-z0-9-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9-]|\\.[A-Za-z0-9])`,
+  // Sub-domains belong to the brand, longer domains (aiworkdeck.com.evil.test, workdeck.ai-x.example) do not. A hyphen
+  // with a word behind it is a compound (workdeck.ai-Konto) and counts.
+  domain: (v) => `(?:(?<![A-Za-z0-9-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9]|\\.[A-Za-z0-9]|-[A-Za-z0-9-]*\\.[A-Za-z0-9])`,
   id: (v) => `(?:(?<![A-Za-z0-9_.-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9_-])`,
   // A bare lower-case word such as the WPS registration name.
   bare: (v) => `(?:(?<![A-Za-z0-9_.@-])|(?<=\\\\[nrt]))${esc(v)}(?![A-Za-z0-9_-]|[./][A-Za-z0-9])`,
-  folder: (v) => `(?<![A-Za-z0-9_])${esc(v)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])`,
+  folder: (v) => `(?<![A-Za-z0-9_])${esc(v)}(?![A-Za-z0-9_]|\\.[A-Za-z0-9])`,
   repo: (v) => `${esc(v)}(?![A-Za-z0-9_-])`,
   artifact: (v) => `(?<![A-Za-z0-9_/-])${esc(v)}(?![A-Za-z0-9/])`,
   ports: (v) => v.split(',').map((p) => `${p}`).join('\\s*,\\s*'),

@@ -158,12 +158,13 @@ test('other IDs, ports and the data folder are found', () => {
   for (const [text, want] of [
     ['x=[5269, 5369, 5169]', 'ids.ports'], ['http://127.0.0.1:5369/mcp', 'ids.ports.1'], ['${user.home}/.aiworkdeck/logs', 'ids.dataDirName'],
     ['appid: wx67b9a7d0449be0b4', 'ids.miniprogram.appId'], ['name:"aiworkdeck"', 'ids.office.wpsAddinName'], ['AIWorkDeck/1.0', 'name.ascii'],
+    ['Ihr workdeck.ai-Konto.', 'sites.intl.web.origin'], ['een aiworkdeck.com-account', 'sites.cn.web.origin'], ['im Ordner .aiworkdeck-Daten', 'ids.dataDirName'],
     ['github.com/AI-WorkDeck/other-repo', 'source.url'], ['AI-WorkDeck-0.98.0.dmg', 'ids.desktop.artifactBaseName'], ['律师的 IDE', 'copy.tagline.zh'],
   ]) assert.deepEqual(keys({ 'a.txt': text }), [want], text)
 })
 
 test('names that only look alike are left alone', () => {
-  const free = ['aiworkdeck.com.evil.test', 'myaiworkdeck.com', 'color:#5269aa;id=15269', 'x.aiworkdeck.local', '办公 富文本', 'Gong Funding', 'SMS_4836550110', 'com.checkba.App']
+  const free = ['aiworkdeck.com.evil.test', 'workdeck.ai-foo.example', 'https://aiworkdeck.com-login.evil.test/x', 'myaiworkdeck.com', 'color:#5269aa;id=15269', 'x.aiworkdeck.local', '办公 富文本', 'Gong Funding', 'SMS_4836550110', 'com.checkba.App']
   for (const text of free) assert.deepEqual(keys({ 'a.txt': text }), [], text)
   const { deliberate } = JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'allow/source-allow.json'), 'utf8'))
   const { scanText } = createScanner(DEFAULT)

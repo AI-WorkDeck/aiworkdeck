@@ -120,7 +120,7 @@
   "backend/src/main/java/com/checkba/service/optimizer/OptimizerCodeFixRunner.java": 2,
   "backend/src/main/java/com/checkba/service/optimizer/OptimizerMailer.java": 1,
   "backend/src/main/java/com/checkba/service/optimizer/OptimizerProperties.java": 4,
-  "backend/src/main/java/com/checkba/service/pack/ModelPresence.java": 2,
+  "backend/src/main/java/com/checkba/service/pack/ModelPresence.java": 4,
   "backend/src/main/java/com/checkba/service/pack/NativePackService.java": 3,
   "backend/src/main/java/com/checkba/service/pack/PackProperties.java": 4,
   "backend/src/main/java/com/checkba/service/platform/ExternalProviderResolver.java": 1,

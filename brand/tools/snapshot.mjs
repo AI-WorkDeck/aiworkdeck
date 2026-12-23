@@ -118,7 +118,7 @@ async function selfTest(root, scopes, golden) {
   try {
     const git = (...args) => execFileSync('git', ['ls-files', '-z', ...args], { cwd: root, maxBuffer: 256 * 1024 * 1024 }).toString('utf8').split('\0').filter(Boolean)
     // The website and the phone apps also need ignored files: the brand kit and what they generate from it. Never .env files.
-    const ignored = detectRepo(root) === 'main' ? [] : git('-o', '-i', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.next*/**', ':(exclude,glob)**/build/**').filter((f) => !/(^|\/)\.env/.test(f) && /brand|generated/i.test(f))
+    const ignored = detectRepo(root) === 'main' ? [] : git('-o', '-i', '--exclude-standard', '--', '.', ':(exclude,glob)**/node_modules/**', ':(exclude,glob)**/.next*/**', ':(exclude,glob)**/build/**').filter((f) => !/(^|\/)\.env/.test(f) && /brand|generated|^miniprogram\/legal\//i.test(f))
     for (const f of [...git('-co', '--exclude-standard'), ...ignored]) {
       if (!fs.lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile()) continue
       fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true })
@@ -128,7 +128,7 @@ async function selfTest(root, scopes, golden) {
       execFile(process.execPath, ['--no-warnings', path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', scope, '--root', tmp, '--golden', golden], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ ok: !error, differs: /^DIFF /m.test(stderr), text: stderr }))
     })
     for (const scope of scopes) {
-      const { mutations } = await import(`./snapshots/${scope}.mjs`)
+      const { mutations, prepare = () => {} } = await import(`./snapshots/${scope}.mjs`)
       const control = await compare(scope)
       if (!control.ok) { failed = true; console.error(`FAIL  ${scope}: the unchanged copy already differs, so nothing can be shown:\n${control.text.slice(0, 1500)}`); continue }
       for (const { name, edits } of mutations) {
@@ -137,8 +137,10 @@ async function selfTest(root, scopes, golden) {
         const [file, find, replacement] = edit
         const before = fs.readFileSync(path.join(tmp, file), 'utf8')
         fs.writeFileSync(path.join(tmp, file), before.replace(find, replacement))
+        prepare(tmp, file)
         const { differs, text } = await compare(scope)
         fs.writeFileSync(path.join(tmp, file), before)
+        prepare(tmp, file)
         if (differs) console.log(`ok    ${scope}: a changed ${name} is noticed (${file})`)
         else { failed = true; console.error(`FAIL  ${scope}: a changed ${name} in ${file} is NOT noticed${text ? `; the comparison stopped with: ${text.slice(0, 500)}` : ''}`) }
       }
