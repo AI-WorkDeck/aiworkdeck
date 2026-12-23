@@ -149,6 +149,7 @@ export default {
     undo: 'Undo',
     undoBlocked: 'The next step has changed, so it was not undone',
     completeBlocked: 'The next step has changed, so it was not marked done',
+    editBlocked: 'The next step has changed. Press Enter to replace it with yours, or Esc to keep the new one',
     tasksTitle: 'Other tasks',
     tasksTitlePlain: 'Tasks',
     addTask: 'Add task',

@@ -134,6 +134,7 @@ export default {
     "undo": "Ongedaan maken",
     "undoBlocked": "De volgende stap is gewijzigd, niet ongedaan gemaakt",
     "completeBlocked": "De volgende stap is gewijzigd en niet als voltooid gemarkeerd",
+    "editBlocked": "De volgende stap is gewijzigd. Druk op Enter om uw tekst te gebruiken, op Esc om de nieuwe te houden",
     "tasksTitle": "Andere taken",
     "tasksTitlePlain": "Taken",
     "addTask": "Taak toevoegen",

@@ -134,6 +134,7 @@ export default {
     "undo": "Geri al",
     "undoBlocked": "Sonraki adım değiştiği için geri alınmadı",
     "completeBlocked": "Sonraki adım değiştiği için tamamlandı olarak işaretlenmedi",
+    "editBlocked": "Sonraki adım değişti. Kendi metninizle değiştirmek için Enter, yenisini korumak için Esc tuşuna basın",
     "tasksTitle": "Diğer görevler",
     "tasksTitlePlain": "Görevler",
     "addTask": "Görev ekle",

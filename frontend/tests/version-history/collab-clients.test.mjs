@@ -52,7 +52,7 @@ test('C16: the list is re-read every time the tab opens, and revoke removes the 
 })
 
 test('C16: the overview counts the shared list (lawyers + clients); the client pane links to this case\'s clients', () => {
-  assert.match(page, /:shared-member-count="collabLinked && projectMembers && projectMembers\.length \? projectMembers\.length : null"/)
+  assert.match(page, /:shared-member-count="overviewSharedMemberCount"/)
   assert.match(home, /this\.sharedMemberCount == null \? Number\(this\.stats\.memberCount\) \|\| 0 : this\.sharedMemberCount/)
   // C45: with no client yet it opens the invite dialog on 客户 (案件参与人 can't issue a code)
   assert.match(page, /@click\.stop="projectClientCount \? openCollab\('people'\) : openInviteClient\(\)"/)

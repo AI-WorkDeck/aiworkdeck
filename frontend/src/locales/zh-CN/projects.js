@@ -150,6 +150,7 @@ export default {
     undo: '撤销',
     undoBlocked: '下一步已被更新，未撤销',
     completeBlocked: '下一步已被更新，没有标为完成',
+    editBlocked: '下一步已被更新。按回车用你写的替换，按 Esc 保留新的',
     tasksTitle: '其他任务',
     tasksTitlePlain: '任务',
     addTask: '添加任务',

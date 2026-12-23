@@ -8,7 +8,7 @@ import { loadProjectTasks } from '@/utils/taskStore.js'
 import { SLOW_MS, adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
 import { clientMembership } from '@/components/project-home/overviewNext.js'
 import { errorText } from '@/utils/errorToast.js'
-import { getCurrentUser, getSessionId } from '@/utils/auth.js'
+import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
 import { isDesktopHost } from '@/services/host.js'
 import { OVERVIEW_ACCESS_KEY, isRefusal, overviewAudience, overviewCenterMode, overviewProvisional, recallAccess, rememberAccess } from './overviewAudience.js'
 
@@ -104,6 +104,15 @@ export const projectOverviewPaneComputed = {
   overviewAudience() {
     return overviewAudience(this.overviewSignals)
   },
+  /** 不用等成员名单就知道是律师：桌面本机、项目主人 */
+  overviewCertainLawyer() {
+    const { clientView, clientRole, localDesktop, ownsProject } = this.overviewSignals
+    return !clientView && !clientRole && (localDesktop || ownsProject)
+  },
+  /** 共享案卷的参与人数（案件库名单）。名单这次没读到就不拿旧的充数 */
+  overviewSharedMemberCount() {
+    return this.collabLinked && !this.projectMembersFailed && this.projectMembers && this.projectMembers.length ? this.projectMembers.length : null
+  },
   /** 只凭上次的记录判成律师，这次还没确认 */
   overviewProvisional() {
     return overviewProvisional(this.overviewSignals)
@@ -177,7 +186,7 @@ export const projectOverviewPaneMethods = {
    */
   startOverviewEarly(query) {
     if (!this.hasNamedProject) return
-    this._overviewLateTimer = setTimeout(() => { if (!this._overviewWasConfirmed) this.overviewIdentityLate = true }, SLOW_MS)
+    this.armIdentityDeadline()
     this._overviewWake = () => { if (document.visibilityState !== 'hidden') this.retryCurrentUser() }
     window.addEventListener('focus', this._overviewWake)
     document.addEventListener('visibilitychange', this._overviewWake)
@@ -185,6 +194,21 @@ export const projectOverviewPaneMethods = {
     if (plainOpen && !this.hasTabsToRestore()) this.tabsRestored = true
     loadProjectTasks(this.projectId).catch((e) => console.warn('[project-overview] 读取事项失败', e))
     if (this.showProjectNext) loadOverviewPart(this.projectId, 'profile')
+  },
+  /** 每次（重）查用户或成员时设：SLOW_MS 后仍没有结论就不再干等 */
+  armIdentityDeadline() {
+    if (!this.hasNamedProject || this._collabDisposed) return
+    clearTimeout(this._overviewLateTimer)
+    this._overviewLateTimer = setTimeout(() => { if (!this.overviewConfirmed) this.overviewIdentityLate = true }, SLOW_MS)
+  },
+  /** 成员名单这次有了结论（读到、或读失败） */
+  onMembersConcluded() {
+    // 当前用户还在读的话，期限是替它留着的
+    if (this.permissionUserLoaded || this.permissionUserFailed) {
+      clearTimeout(this._overviewLateTimer)
+      this.overviewIdentityLate = false
+    }
+    this.flushOverviewRefresh()
   },
   /** 回到前台时当前用户仍没读到就再读一次（窗口聚焦与可见性变化会先后各来一次，在途的不重发） */
   async retryCurrentUser() {
@@ -197,10 +221,7 @@ export const projectOverviewPaneMethods = {
     }
   },
   rememberOverviewAccess(signature) {
-    if (signature) {
-      this._overviewWasConfirmed = true
-      this.overviewIdentityLate = false
-    }
+    if (signature) this.overviewIdentityLate = false
     const who = accessOwner()
     if (!signature || !who) return
     const saved = uni.getStorageSync(OVERVIEW_ACCESS_KEY)
@@ -216,19 +237,51 @@ export const projectOverviewPaneMethods = {
     if (saved && saved.who === who) uni.setStorageSync(OVERVIEW_ACCESS_KEY, rememberAccess(saved, { who, userId: saved.userId, projectId: this.projectId, client: true }))
     if (this.overviewRemembered) this.overviewRemembered = { ...this.overviewRemembered, canEdit: undefined }
   },
+  /**
+   * 页面重新可见。不能当场确定是律师的，等成员名单有了结论再取新的：离开的这段时间他可能已经被改成客户，
+   * 而档案接口不拒绝客户，新写的下一步会赶在「名单被拒」之前画出来。等的时候旧内容照旧，不闪。
+   */
   refreshProjectOverview() {
     this.retryCurrentUser()
+    if (!this.$refs.projectNext && !this.$refs.projectHome) return
+    this._overviewRefreshDue = true
+    if (this.overviewCertainLawyer) this.flushOverviewRefresh()
+  },
+  async flushOverviewRefresh() {
+    if (!this._overviewRefreshDue) return
+    this._overviewRefreshDue = false
+    await this.$nextTick() // 新的身份先传进面板
     for (const name of ['projectNext', 'projectHome']) {
       const pane = this.$refs[name]
       if (pane && pane.refresh) pane.refresh()
     }
   },
+  /** 换了身份（含同一浏览器的另一个页签）：内存里的「我是谁」与成员名单都不能再用，重查之后再画 */
+  async onOverviewSessionChanged(event) {
+    if (!this.hasNamedProject || this._collabDisposed) return
+    this.currentUser = getCurrentUser() || {}
+    Object.assign(this, { permissionUserLoaded: false, permissionUserSettled: false, localProjectMembers: [], localProjectMembersLoaded: false, projectMembers: [], cloudMembersMerged: false })
+    this.recallOverviewAccess()
+    this.closeTaskDialog()
+    // 本页签自己退出登录：页面马上离开。再发请求只会多收一次「登录已过期」
+    if (!getSessionId() && !isDesktopHost() && !(event && event.otherTab)) return
+    this._overviewRefreshDue = true
+    await this.loadRealUserInfo()
+    this.flushOverviewRefresh()
+    loadProjectTasks(this.projectId).catch((e) => console.warn('[project-overview] 读取事项失败', e))
+  },
+  /** 弹窗里有负责人、备注和关联文件名 */
+  closeTaskDialog() {
+    if (this.taskDialog) this.taskDialog = { ...this.taskDialog, visible: false, task: null }
+  },
   /** 概览要整棵文件树时先问这里：资源管理器在场就等它那一次请求，一次打开只发一次 */
   registerOverviewTree() {
+    this._overviewOffSession = onSessionChanged((event) => this.onOverviewSessionChanged(event))
     this._overviewTree = (projectId) => (String(projectId) === String(this.projectId) ? this.explorerTree() : null)
     setProjectTreeSource(this._overviewTree)
   },
   unregisterOverviewTree() {
+    if (this._overviewOffSession) this._overviewOffSession()
     clearProjectTreeSource(this._overviewTree)
     clearTimeout(this._overviewLateTimer)
     if (this._overviewWake) {

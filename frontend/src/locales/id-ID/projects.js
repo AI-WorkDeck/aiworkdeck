@@ -134,6 +134,7 @@ export default {
     undo: 'Urungkan',
     undoBlocked: 'Langkah berikutnya sudah diperbarui, jadi tidak diurungkan',
     completeBlocked: 'Langkah berikutnya sudah diperbarui, jadi tidak ditandai selesai',
+    editBlocked: 'Langkah berikutnya sudah diperbarui. Tekan Enter untuk menggantinya dengan tulisan Anda, Esc untuk mempertahankan yang baru',
     tasksTitle: 'Tugas Lainnya',
     tasksTitlePlain: 'Tugas',
     addTask: 'Tambah tugas',

@@ -10,20 +10,43 @@ const USER_KEY = 'checkba_user'
 
 const sessionListeners = new Set()
 
-/** 登录、换账号、退出、会话失效时通知：内存里按上一个身份取来的东西要当场丢掉。返回取消订阅。 */
+/**
+ * 登录、换账号、退出、会话失效时通知：内存里按上一个身份取来的东西要当场丢掉。返回取消订阅。
+ * 回调收到 { otherTab }：为真表示是同一浏览器的另一个页签改的（会话存在 localStorage，各页签共用；请求头每次现读，
+ * 所以那一刻起本页签发出的请求已经是新身份）。
+ */
 export function onSessionChanged(fn) {
   sessionListeners.add(fn)
   return () => sessionListeners.delete(fn)
 }
 
-function notifySessionChanged() {
+function notifySessionChanged(event = { otherTab: false }) {
   for (const fn of [...sessionListeners]) {
     try {
-      fn()
+      fn(event)
     } catch (e) {
       console.error('会话变更回调出错:', e)
     }
   }
+}
+
+/** uni 把对象存成 {type, data}；只看是不是换了人，改昵称头像不算 */
+function storedUserId(raw) {
+  try {
+    const user = JSON.parse(raw).data
+    return user && user.id != null ? String(user.id) : ''
+  } catch (e) {
+    return ''
+  }
+}
+
+// storage 事件只在别的页签里触发，本页签自己写的不会回来
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', (e) => {
+    const changed = e.key === null || (e.key === SESSION_KEY && e.oldValue !== e.newValue)
+      || (e.key === USER_KEY && storedUserId(e.oldValue) !== storedUserId(e.newValue))
+    if (changed) notifySessionChanged({ otherTab: true })
+  })
 }
 
 /**
@@ -79,13 +102,16 @@ export function setSessionUser(user) {
  * 清除 session
  */
 export function clearSession() {
+  let had = true
   try {
+    // 本来就没有会话：不通知。收到通知的人会去重查身份，「未登录」的回包又会调到这里，不能来回打转
+    had = !!(uni.getStorageSync(SESSION_KEY) || uni.getStorageSync(USER_KEY))
     uni.removeStorageSync(SESSION_KEY)
     uni.removeStorageSync(USER_KEY)
   } catch (e) {
     console.error('清除 session 失败:', e)
   }
-  notifySessionChanged()
+  if (had) notifySessionChanged()
 }
 
 /**

@@ -134,6 +134,7 @@ export default {
     "undo": "تراجع",
     "undoBlocked": "تغيّرت الخطوة التالية، فلم يتم التراجع",
     "completeBlocked": "تغيّرت الخطوة التالية، فلم يتم وضع علامة منجز",
+    "editBlocked": "تغيّرت الخطوة التالية. اضغط Enter لاستبدالها بنصك، أو Esc للإبقاء على الجديد",
     "tasksTitle": "مهام أخرى",
     "tasksTitlePlain": "المهام",
     "addTask": "إضافة مهمة",

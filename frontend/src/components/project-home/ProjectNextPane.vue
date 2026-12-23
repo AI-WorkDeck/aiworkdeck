@@ -454,6 +454,7 @@ export default {
   created() {
     // 不进响应式：上一次的行、定时器、在途标志
     this.keptRows = {}
+    this.forgotten = false
     this.lockedUntil = 0
     this.undoing = false
     this.completion = null
@@ -523,6 +524,7 @@ export default {
     /** 宿主显式刷新（页面重新可见） */
     refresh() {
       this.touchNow()
+      if (!this.access) this.syncAccess()
       this.load({ force: true })
     },
     load(options) {
@@ -536,7 +538,7 @@ export default {
     },
     async loadTasks(options) {
       const pid = this.projectId
-      const run = this.tasksRun
+      const run = this.tasksRun // 换了项目或身份就换一个；旧的那次回来不算数
       // 上次写后重取没成功：这次不能用缓存
       let force = !!(options && options.force) || run.stale
       run.stale = false
@@ -550,19 +552,20 @@ export default {
         do {
           await loadProjectTasks(pid, { force })
           // 在途期间有写操作落地：刚回来的可能是写之前的，再取一次
-          force = run.stale
+          // 在途时缓存被作废（换了身份、别处改过）也一样：这份不算数
+          force = run.stale || !(this.taskEntry && this.taskEntry.loadedAt)
           run.stale = false
         } while (force && run === this.tasksRun)
         if (run === this.tasksRun && run.loading === 1) this.written = {}
-        if (pid === this.projectId) this.tasksError = null
+        if (run === this.tasksRun) this.tasksError = null
       } catch (e) {
         console.warn('[ProjectNextPane] 读取任务失败', e)
         if (Object.keys(this.written).length) run.stale = true
-        if (pid === this.projectId) this.tasksError = e || new Error('tasks')
+        if (run === this.tasksRun) this.tasksError = e || new Error('tasks')
       }
       clearTimeout(slow)
       run.loading--
-      if (pid === this.projectId) this.tasksSettled = true
+      if (run === this.tasksRun) this.tasksSettled = true
     },
     /** 别处取回了完整的列表（左栏、资源管理器、日程），自己没有请求在途：它就是最新的，不再盖着 */
     noteListLoaded({ projectId }) {
@@ -604,11 +607,17 @@ export default {
         clearTimeout(this.undoTimer)
         this.undoBar = null
       }
-      if (this.$el && !this.isClient && (!before || before.isClient)) loadOverview(this.projectId, this.lawyerParts())
+      if (!this.$el) return
+      if (this.forgotten) {
+        // 换过身份，之前取的都清掉了：整轮重取
+        this.forgotten = false
+        this.load()
+      } else if (!this.isClient && (!before || before.isClient)) loadOverview(this.projectId, this.lawyerParts())
     },
     /** 换了身份：上一个人的一概不留。不重取——会话刚没，页面马上要离开，再发请求只会又收到一次「未登录」 */
     forget() {
       this.access = null
+      this.forgotten = true
       this.resetLocal()
     },
     resetLocal() {

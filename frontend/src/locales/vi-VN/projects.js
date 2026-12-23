@@ -134,6 +134,7 @@ export default {
     undo: 'Hoàn tác',
     undoBlocked: 'Bước tiếp theo đã được cập nhật nên không hoàn tác',
     completeBlocked: 'Bước tiếp theo đã được cập nhật nên chưa đánh dấu xong',
+    editBlocked: 'Bước tiếp theo đã được cập nhật. Nhấn Enter để thay bằng nội dung của bạn, nhấn Esc để giữ nội dung mới',
     tasksTitle: 'Tác vụ khác',
     tasksTitlePlain: 'Tác vụ',
     addTask: 'Thêm tác vụ',

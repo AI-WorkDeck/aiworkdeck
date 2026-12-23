@@ -97,7 +97,7 @@ export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
     cache.set(file, mod)
     return mod
   }
-  return { load: (rel) => load(resolve(SRC, rel)), calls, toasts, changeSession: () => { for (const fn of [...sessionListeners]) fn() }, names: () => calls.map((c) => c[0]) }
+  return { load: (rel) => load(resolve(SRC, rel)), calls, toasts, changeSession: (event = { otherTab: false }) => { for (const fn of [...sessionListeners]) fn(event) }, names: () => calls.map((c) => c[0]) }
 }
 
 export const settle = async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }

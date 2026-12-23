@@ -50,7 +50,7 @@
             :aria-label="fieldLabel(f)"
             @input="draft = $event.target.value"
             @keydown="onFieldKeydown"
-            @blur="commitEdit"
+            @blur="onFieldBlur"
           />
 
           <!-- 不用 uni 的 confirm：它挂在 keyup 上，用回车打开这个框时，同一次按键的 keyup 会立刻把它提交掉 -->
@@ -63,7 +63,7 @@
             :confirm-hold="true"
             @input="onDraftInput"
             @keydown="onFieldKeydown"
-            @blur="commitEdit"
+            @blur="onFieldBlur"
           />
 
           <component
@@ -77,7 +77,11 @@
             @click="startEdit(f.fieldKey)"
           >{{ displayValue(f) || placeholderOf(f.fieldKey) }}</component>
 
-          <text v-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
+          <view v-if="conflict !== null && editingKey === f.fieldKey" class="profile-field-hint profile-conflict" role="alert">
+            <text class="profile-conflict-title">{{ $t('projects.next.editBlocked') }}</text>
+            <text v-if="conflict" class="profile-conflict-text" dir="auto">{{ conflict }}</text>
+          </view>
+          <text v-else-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
         </view>
       </view>
     </template>
@@ -120,7 +124,7 @@ export default {
   },
   emits: ['save'],
   data() {
-    return { editing: false, editingKey: '', draft: '', opened: '', matterTypes: MATTER_TYPES }
+    return { editing: false, editingKey: '', draft: '', opened: '', /** 别人刚改成的内容；null = 没有冲突 */ conflict: null, matterTypes: MATTER_TYPES }
   },
   computed: {
     shown() {
@@ -232,6 +236,11 @@ export default {
     cancelEdit() {
       this.editingKey = ''
       this.draft = ''
+      this.conflict = null
+    },
+    /** 离开输入框等于保存；正提示着「别人改过了」时不算，要他自己按回车决定 */
+    onFieldBlur() {
+      if (this.conflict === null) this.commitEdit()
     },
     commitEdit() {
       // 回车与随后的 blur 会先后各来一次，第一次已清空 editingKey，第二次直接返回
@@ -243,7 +252,7 @@ export default {
       const beforeValue = this.opened
       this.cancelEdit()
       if (value === beforeValue) return
-      this.$emit('save', { fieldKey: fieldKey, value: value })
+      this.$emit('save', { fieldKey: fieldKey, value: value, opened: beforeValue })
     },
     // AwdSelect 直接抛下标
     onPickMatterType(idx) {
@@ -254,12 +263,14 @@ export default {
     // 真实请求可能失败（网络抖动、权限刚好被收回等），届时 fields 不会更新成新值，
     // 而 draft 已经清空——律师刚敲的可能是带日期的完整句子，丢了只能凭记忆重打，
     // 且不会发觉自己丢了什么。父级容器必须在保存失败的 catch 里调用它，否则用户输入会丢。
-    restoreEdit(fieldKey, value) {
+    // opened 是打开编辑时的原值：改回原样就等于没改，不存；conflict 是别人刚改成的内容。
+    restoreEdit(fieldKey, value, { opened = '', conflict = null } = {}) {
       if (!this.canEdit) return // 保存失败正是因为没权限了：不再打开编辑态
       this.editing = true
       this.editingKey = fieldKey
       this.draft = value
-      this.opened = null // 这句还没存成：原样再按一次回车就是重试
+      this.opened = opened
+      this.conflict = conflict
       this.focusNextStep()
     },
   },
@@ -308,6 +319,20 @@ export default {
   color: var(--awd-text-2);
   font-size: var(--awd-panel-fs);
   line-height: var(--awd-line-height-ui);
+}
+
+.profile-conflict {
+  display: grid;
+  gap: var(--awd-space-1);
+}
+
+.profile-conflict-title {
+  color: var(--awd-warning-text);
+}
+
+.profile-conflict-text {
+  color: var(--awd-text);
+  overflow-wrap: anywhere;
 }
 
 .profile-field-value {

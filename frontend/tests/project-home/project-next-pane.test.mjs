@@ -1423,16 +1423,44 @@ test('退出登录或换账号：上一个身份取来的任务、档案、人�
   pane.unmount(); home.unmount()
 })
 
-test('会话的真实现：登录、换账号、清除都通知，取消订阅后不再通知；一个回调出错不影响别的', async () => {
+/** utils/auth.js 的真实现 + 一份假的 localStorage；window 换成能手动派发 storage 的 */
+function realAuth(stored = {}) {
   const source = readFileSync(new URL('../../src/utils/auth.js', import.meta.url), 'utf8').replace(/^import.*$/gm, '').replace(/^export /gm, '')
-  const auth = new Function('uni', 'getAppLanguage', 'console', source + '\nreturn { saveSession, clearSession, onSessionChanged }')({ setStorageSync() {}, removeStorageSync() {}, getStorageSync() {} }, () => 'zh-CN', { error() {} })
+  let onStorage
+  const uni = { setStorageSync: (k, v) => { stored[k] = v }, removeStorageSync: (k) => { delete stored[k] }, getStorageSync: (k) => stored[k] ?? '' }
+  const auth = new Function('uni', 'getAppLanguage', 'console', 'window', source + '\nreturn { saveSession, clearSession, setSessionUser, onSessionChanged }')(
+    uni, () => 'zh-CN', { error() {} }, { addEventListener: (name, fn) => { if (name === 'storage') onStorage = fn } })
+  return { auth, storage: (key, oldValue, newValue) => onStorage({ key, oldValue, newValue }) }
+}
+
+test('会话的真实现：登录、换账号、清除都通知，取消订阅后不再通知；一个回调出错不影响别的；本来就没会话时清除不通知', async () => {
+  const { auth } = realAuth()
   let n = 0
   auth.onSessionChanged(() => { throw new Error('x') })
   const off = auth.onSessionChanged(() => n++)
-  auth.saveSession('s', { id: 1 }); auth.clearSession()
-  assert.equal(n, 2)
-  off(); auth.clearSession()
-  assert.equal(n, 2)
+  auth.clearSession()
+  assert.equal(n, 0, '否则「未登录」的回包会和重查身份来回打转')
+  auth.saveSession('s', { id: 1 }); auth.saveSession('s2', { id: 2 }); auth.clearSession()
+  assert.equal(n, 3)
+  auth.setSessionUser({ id: 2, displayName: '改了昵称' })
+  assert.equal(n, 3)
+  off(); auth.saveSession('s', { id: 1 })
+  assert.equal(n, 3)
+})
+
+test('另一个页签登录、退出、换账号：本页签也收到通知；改昵称、别的键不算', () => {
+  const { auth, storage } = realAuth()
+  const got = []
+  auth.onSessionChanged((e) => got.push(e.otherTab))
+  const user = (id, name) => JSON.stringify({ type: 'object', data: { id, displayName: name } })
+  storage('checkba_session_id', 'a', 'b')
+  storage('checkba_session_id', 'b', null)
+  storage('checkba_user', user(1, '甲'), user(2, '乙'))
+  storage(null, null, null) // localStorage.clear()
+  assert.deepEqual(got, [true, true, true, true])
+  storage('checkba_user', user(1, '甲'), user(1, '甲改名'))
+  storage('awd_theme', 'a', 'b')
+  assert.equal(got.length, 4)
 })
 
 /** 键盘按一下：keydown（按钮上的回车由浏览器变成 click）→ keyup，keyup 落在那时有焦点的元素上 */
@@ -1520,4 +1548,187 @@ test('保存失败、字还在框里：不用改动，再按一次回车就是�
   assert.deepEqual(e.saves, [['client', '新值'], ['client', '新值']])
   assert.equal(e.input(), null)
   e.home.unmount()
+})
+
+test('左栏改下一步：打开编辑之后别人改过，就不盖掉——两边的字都摆出来，失焦不算数，按回车才用自己的替换，按 Esc 保留新的', async () => {
+  for (const how of ['Enter', 'Escape']) {
+    const e = await editing()
+    await e.enter('nextStep')
+    e.type('我写的')
+    e.world.db.fields.nextStep = '同事刚写的'
+    await pressKey('Enter')
+    assert.deepEqual(e.saves, [])
+    assert.equal(e.input().value, '我写的')
+    assert.equal(e.home.$('.profile-conflict-title').textContent, '下一步已被更新。按回车用你写的替换，按 Esc 保留新的')
+    assert.equal(e.home.$('.profile-conflict-text').textContent, '同事刚写的')
+    e.input().dispatchEvent(new window.Event('blur')); await settle()
+    assert.deepEqual(e.saves, [], '失焦不自动重存')
+    assert.equal(e.input().value, '我写的')
+    window.HTMLElement.prototype.focus.call(e.input())
+    await pressKey(how)
+    assert.equal(e.input(), null)
+    assert.equal(e.home.$('.profile-conflict'), null)
+    assert.equal(e.world.db.fields.nextStep, how === 'Enter' ? '我写的' : '同事刚写的')
+    e.home.unmount()
+  }
+  // 他看着提示的这会儿又被改了一次：再拦一次
+  const again = await editing()
+  await again.enter('nextStep')
+  again.type('我写的'); again.world.db.fields.nextStep = '第一次'
+  await pressKey('Enter')
+  again.world.db.fields.nextStep = '第二次'
+  window.HTMLElement.prototype.focus.call(again.input())
+  await pressKey('Enter')
+  assert.equal(again.home.$('.profile-conflict-text').textContent, '第二次')
+  assert.deepEqual(again.saves, [])
+  again.home.unmount()
+})
+
+test('保存失败、编辑框重开之后别人写了新内容：失焦不会把它盖掉；其余字段不多发重读请求', async () => {
+  const e = await editing({ fail: true })
+  await e.enter('nextStep')
+  e.type('我写的'); await pressKey('Enter')
+  assert.equal(e.input().value, '我写的')
+  e.world.db.fields.nextStep = '同事刚写的'
+  e.home.vm().refresh(); await settle()
+  e.input().dispatchEvent(new window.Event('blur')); await settle()
+  assert.equal(e.world.db.fields.nextStep, '同事刚写的')
+  assert.equal(e.home.$('.profile-conflict-text').textContent, '同事刚写的')
+  e.home.unmount()
+  const other = await editing()
+  await other.enter('client')
+  other.type('新值')
+  other.world.db.log.length = 0
+  await pressKey('Enter')
+  assert.deepEqual(other.world.db.log, ['save'])
+  other.home.unmount()
+})
+
+test('保存失败后又改回原样：等于没改，不落库（推算的立项时间仍是推算的，下一步旧原文不重写）', async () => {
+  for (const [key, origin] of [['openedAt', '2026-12-22'], ['nextStep', '原来的']]) {
+    for (const how of ['Enter', 'blur']) {
+      const e = await editing({ fail: true })
+      await e.enter(key)
+      e.type('改过的'); await pressKey('Enter')
+      assert.equal(e.saves.length, 1)
+      e.type(origin)
+      window.HTMLElement.prototype.focus.call(e.input())
+      if (how === 'Enter') await pressKey('Enter'); else { e.input().dispatchEvent(new window.Event('blur')); await settle() }
+      assert.equal(e.saves.length, 1, key + ' ' + how)
+      assert.equal(e.input(), null)
+      e.home.unmount()
+    }
+  }
+})
+
+/** 让 setTimeout(0) 跑到：夹具里的定时器不留住进程，得有人陪着转 */
+const tick5 = async () => { const end = Date.now() + 5; while (Date.now() < end) await new Promise((r) => setImmediate(r)) }
+
+test('页面还活着时换了身份：在途的旧响应作废，重新确认后任务与档案都重取，主列不留白；左栏同样', async () => {
+  const world = backend({ tasks: TWO(), nextStep: '手填', profile: { client: '甲' }, versions: [{ sha: 'a', note: '内部版本', when: '2026-12-01T09:00:00' }] })
+  const pane = await open(world)
+  const home = await feed(pane)
+  pane.app.changeSession()
+  await settle()
+  assert.ok(hidden(pane)); assert.doesNotMatch(home.text(), /甲|内部版本/)
+  pane.vm().refresh(); home.vm().refresh()
+  await settle()
+  await tick5(); await settle()
+  assert.equal(heroOf(pane), 'A')
+  assert.match(home.text(), /甲.*内部版本/)
+  // 身份由宿主重新传进来的那条路也一样
+  pane.app.changeSession()
+  pane.state.accessReady = false; await settle()
+  pane.state.accessReady = true; await settle()
+  await tick5(); await settle()
+  assert.equal(heroOf(pane), 'A')
+  pane.unmount(); home.unmount()
+})
+
+test('换账号时任务请求正好在途：上一个人的响应落地也不采信，谁都读不到，随后换成新账号的（项目、日程、概览条三份）', async () => {
+  const waits = []
+  const ask = (who) => (...args) => new Promise((r) => waits.push({ who, args, go: (title) => r({ data: who === 'summary' ? { today: title } : { tasks: [{ id: 1, projectId: 3, title, dueDate: key(0), status: 'OPEN', assigneeName: title }] } }) }))
+  const app = loadApp({ api: { getProjectTasks: ask('project'), getCalendarTasks: ask('global'), getCalendarSummary: ask('summary') } })
+  app.load('utils/projectOverviewStore.js')
+  const store = app.load('utils/taskStore.js')
+  const seen = []
+  store.subscribe(() => seen.push(JSON.stringify(store.taskStore)))
+  store.loadProjectTasks(3); store.loadGlobal(); store.loadSummary()
+  app.changeSession()
+  store.loadProjectTasks(3, { force: true }) // 新账号的页面来要：会复用在途的那个
+  for (const w of waits.splice(0)) w.go('上一个人的')
+  await settle(); await tick5(); await settle()
+  assert.deepEqual(waits.map((w) => w.who).sort(), ['global', 'project', 'summary'], '每样再取一次')
+  for (const w of waits.splice(0)) w.go('新账号的')
+  await settle(); await tick5()
+  assert.equal(waits.length, 0, '不再重复取')
+  assert.ok(seen.every((s) => !s.includes('上一个人的')), '任何一个读缓存的面板都没见过')
+  assert.equal(store.taskStore.byProject[3].list[0].title, '新账号的')
+  assert.equal(store.taskStore.global.list[0].title, '新账号的')
+  assert.equal(store.taskStore.global.summary.today, '新账号的')
+})
+
+test('在登录页登录、还没人用过任务缓存：不为它多发请求', async () => {
+  let n = 0
+  const app = loadApp({ api: { getProjectTasks: async () => { n++; return { data: { tasks: [] } } } } })
+  app.load('utils/projectOverviewStore.js')
+  app.changeSession()
+  await app.load('utils/taskStore.js').loadProjectTasks(3)
+  await tick5(); await settle()
+  assert.equal(n, 1)
+})
+
+test('客户、或身份没确认：左栏没有参与人数，不管数字从哪来', async () => {
+  const world = backend({ profile: { client: '甲' } })
+  const app = loadApp({ api: world.api })
+  for (const [over, shown] of [[{}, true], [{ isClient: true, canEdit: false }, false], [{ accessReady: false }, false]]) {
+    const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: true, isClient: false, accessReady: true, sharedMemberCount: 7, ...over })
+    await settle()
+    assert.equal(/7 位/.test(home.text()), shown)
+    home.unmount()
+  }
+})
+
+test('换身份时主列的列表请求在途：旧响应被抹掉之后主列自己接着取，不把抹空的表当成「没有任务」画出投放区', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const world = backend({ tasks: TWO() })
+  const lists = slowLists(world)
+  const pane = await open(world)
+  lists.slow()
+  pane.vm().refresh()
+  pane.app.changeSession()
+  pane.vm().refresh(); await settle()
+  lists.waits[0].go(); await settle()
+  assert.ok(hidden(pane)); assert.equal(pane.$('.next-drop'), null)
+  assert.equal(lists.waits.length, 2)
+  lists.waits[1].go(); await settle()
+  assert.equal(heroOf(pane), 'A')
+  pane.unmount()
+  ctx.mock.timers.reset()
+})
+
+test('缓存里还留着上一个身份的统计（有进行中的 AI 任务）：客户的左栏不为它去取对话清单', async () => {
+  const app = loadApp({ api: backend({ runs: [{ conversationId: 'c', status: 'RUNNING', updatedAt: '2026-12-20T09:00:00' }], conversations: [{ conversationId: 'c', title: '策略咨询' }] }).api })
+  await app.load('utils/projectOverviewStore.js').loadOverview(3, ['stats'])
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, isClient: true })
+  await settle()
+  assert.ok(!app.names().includes('getProjectConversations'))
+  home.unmount()
+})
+
+test('换身份后叫自己留着一份任务的面板（日程标签、日历插件）重取；本页签自己退出登录时不叫', async () => {
+  const run = async (event, session) => {
+    const app = loadApp({ api: { getProjectTasks: async () => ({ data: { tasks: [] } }) } })
+    globalThis.uni.getStorageSync = (k) => (k === 'checkba_session_id' ? session : '')
+    app.load('utils/projectOverviewStore.js')
+    const store = app.load('utils/taskStore.js')
+    await store.loadProjectTasks(3)
+    const kinds = []
+    store.subscribe((e) => kinds.push(e.kind))
+    app.changeSession(event)
+    return kinds
+  }
+  assert.deepEqual(await run({ otherTab: true }, ''), ['external'])
+  assert.deepEqual(await run({ otherTab: false }, 's2'), ['external'])
+  assert.deepEqual(await run({ otherTab: false }, ''), [])
 })

@@ -134,6 +134,7 @@ export default {
     undo: '실행 취소',
     undoBlocked: '다음 단계가 변경되어 실행 취소하지 않았습니다',
     completeBlocked: '다음 단계가 변경되어 완료로 표시하지 않았습니다',
+    editBlocked: '다음 단계가 변경되었습니다. Enter를 누르면 작성한 내용으로 바꾸고, Esc를 누르면 새 내용을 유지합니다',
     tasksTitle: '다른 작업',
     tasksTitlePlain: '작업',
     addTask: '작업 추가',

@@ -48,7 +48,8 @@ import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
 import { isLiveRun } from '@/components/project-home/overviewNext.js'
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
 import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
-import { loadOverview, loadOverviewPart, overviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
+import { onSessionChanged } from '@/utils/auth.js'
+import { loadOverview, loadOverviewPart, rereadProfile, overviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
 
 export default {
   name: 'ProjectHomePane',
@@ -84,7 +85,9 @@ export default {
       return (this.isLawyer && this.data('stats')) || {}
     },
     // C16：共享案卷的参与人以案件库为准（含客户），本机统计只知道本机这几位
+    // 参与人数只给律师看，不管数字从哪来
     memberCount() {
+      if (!this.isLawyer) return 0
       return this.sharedMemberCount == null ? Number(this.stats.memberCount) || 0 : this.sharedMemberCount
     },
     backgroundRuns() {
@@ -140,6 +143,11 @@ export default {
   },
   mounted() {
     this.load()
+    // 换了身份：身份重新确认之前（宿主会让本面板 refresh）按「还不知道」处理
+    this.offSession = onSessionChanged(() => { this.access = null })
+  },
+  beforeUnmount() {
+    if (this.offSession) this.offSession()
   },
   methods: {
     data(part) {
@@ -148,6 +156,7 @@ export default {
     },
     /** 宿主显式刷新（页面重新可见） */
     refresh() {
+      if (!this.access) this.syncAccess()
       this.load({ force: true })
     },
     syncAccess() {
@@ -164,14 +173,23 @@ export default {
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
     async onProfileSave(payload) {
+      const pid = this.projectId
+      const restoreEdit = (more) => {
+        if (pid === this.projectId && this.$refs.profileHeader) this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value, more)
+      }
       try {
-        await saveProfileField(this.projectId, payload.fieldKey, payload.value)
+        // 下一步是大家都会改的一整句话：写之前先重读，打开编辑之后别人改过就不盖掉，把新的和自己写的都摆出来
+        if (payload.fieldKey === 'nextStep') {
+          const fields = await rereadProfile(pid)
+          const latest = String((fields.find((f) => f && f.fieldKey === 'nextStep') || {}).fieldValue || '')
+          if (latest === payload.value) return
+          if (latest !== payload.opened) return restoreEdit({ opened: latest, conflict: latest })
+        }
+        await saveProfileField(pid, payload.fieldKey, payload.value)
       } catch (e) {
         // ProfileHeader.commitEdit 是乐观退出：emit('save') 后立刻清空编辑态回退显示旧值。
         // 请求真失败时必须把编辑态和刚敲的字还给用户，否则输入静默消失。
-        if (this.$refs.profileHeader) {
-          this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value)
-        }
+        restoreEdit({ opened: payload.opened })
         uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
       }
     },

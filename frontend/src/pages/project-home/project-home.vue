@@ -67,10 +67,11 @@ import ProjectNextPane from '@/components/project-home/ProjectNextPane.vue'
 import TaskDialog from '@/components/calendar/TaskDialog.vue'
 import TabsPlusMenu from '@/components/TabsPlusMenu.vue'
 import { getMyProjects, getCurrentUser as fetchCurrentUser, createFile } from '@/services/api.js'
-import { getCurrentUser } from '@/utils/auth.js'
+import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
+import { isDesktopHost } from '@/services/host.js'
 import { errorText } from '@/utils/errorToast.js'
 import { canEditProfile } from '@/utils/projectHomeFormat.js'
-import { loadOverviewPart, overviewPart } from '@/utils/projectOverviewStore.js'
+import { SLOW_MS, loadOverviewPart, overviewPart } from '@/utils/projectOverviewStore.js'
 import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.js'
 import { recordProjectVisit } from '@/utils/recentProjects.js'
 
@@ -111,12 +112,26 @@ export default {
       this.firstShowDone = true
       return
     }
-    for (const pane of [this.$refs.pane, this.$refs.next]) if (pane) pane.refresh()
+    this.recheck()
+  },
+  watch: {
+    // 正开着任务弹窗时变成了客户：里面有负责人、备注和文件名
+    isClient(client) {
+      if (client) this.dialog = { visible: false, task: null }
+    },
   },
   mounted() {
+    this.offSession = onSessionChanged((event) => {
+      this.accessReady = false
+      this.dialog = { visible: false, task: null }
+      // 本页签自己退出：页面马上离开，不再发请求
+      if (getSessionId() || isDesktopHost() || (event && event.otherTab)) this.recheck()
+    })
     if (typeof window !== 'undefined') window.__checkbaProjectHomeVm = this
   },
   beforeUnmount() {
+    if (this.offSession) this.offSession()
+    clearTimeout(this._accessTimer)
     // 多实例守卫：只清指向自己的指针。用本页自己的指针名，复用工作台的
     // __checkbaActiveOverviewVm 会让工作台的全局事件被本页拦掉。
     if (typeof window !== 'undefined' && window.__checkbaProjectHomeVm === this) {
@@ -131,6 +146,13 @@ export default {
     },
     /** 我在这份案卷里是谁。读不到、或清单里没有这份案卷时按客户处理：宁可少给，不把下一步、负责人、对话给错人。 */
     async loadAccess() {
+      const request = this._accessRequest = (this._accessRequest || 0) + 1
+      // 第一次就等不到结论：先按客户露面，不无限空白；迟到的结果回来再更新
+      clearTimeout(this._accessTimer)
+      this._accessTimer = setTimeout(() => {
+        if (request !== this._accessRequest || this.accessReady) return
+        Object.assign(this, { isClient: true, canEdit: false, userId: '', accessReady: true })
+      }, SLOW_MS)
       let card = null
       try {
         // GET /api/projects/my 返回**裸数组**，不是信封
@@ -139,23 +161,32 @@ export default {
       } catch (e) {
         console.warn('[ProjectHome] 读取项目身份失败', e)
       }
+      if (request !== this._accessRequest) return
       const user = getCurrentUser()
       const role = (card && card.myRole) || ''
       this.projectName = (card && card.name) || ''
       this.isClient = !!(user && user.role === 'CLIENT') || !role || role.startsWith('CLIENT')
       this.canEdit = canEditProfile(role) && !this.isClient
       // 本机免登下没有会话缓存：负责人就是我时项目卡上有我的 id，其余情况问一次后端
-      this.userId = (user && user.id) || (role === 'OWNER' && card.userId) || null
-      if (this.userId == null && !this.isClient) {
+      let userId = (user && user.id) || (role === 'OWNER' && card.userId) || null
+      if (userId == null && !this.isClient) {
         try {
           const me = await fetchCurrentUser()
-          this.userId = (me && me.data && me.data.id) || null
+          userId = (me && me.data && me.data.id) || null
         } catch (e) {
           console.warn('[ProjectHome] 读取当前用户失败', e)
         }
+        if (request !== this._accessRequest) return
       }
-      if (this.userId == null) this.userId = '' // 读过了也不知道我是谁
+      clearTimeout(this._accessTimer)
+      this.userId = userId == null ? '' : userId // '' = 读过了也不知道我是谁
       this.accessReady = true
+    },
+    /** 页面重新可见、或换了身份：先弄清我现在是谁，再取新的 */
+    async recheck() {
+      await this.loadAccess()
+      await this.$nextTick()
+      for (const pane of [this.$refs.pane, this.$refs.next]) if (pane) pane.refresh()
     },
     openTask(task) {
       this.dialog = { visible: true, task: task || null }

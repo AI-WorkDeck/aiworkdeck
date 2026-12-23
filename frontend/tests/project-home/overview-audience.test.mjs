@@ -247,15 +247,30 @@ test('桌面端连着要登录的多用户后端（只有开发态）：localMod
 })
 
 // ---- 直链薄壳页 ----
+/** 直链页的真脚本：组件换成记录 refresh 的假面板 */
+function homePage({ getMyProjects, user = '', desktop = false, session = '' }) {
+  const source = readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8')
+  const script = source.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import.*$/gm, '').replace('export default', 'return')
+  let onSession
+  const names = ['ProjectHomePane', 'ProjectNextPane', 'TaskDialog', 'TabsPlusMenu', 'errorText', 'loadOverviewPart', 'overviewPart', 'importDroppedFiles', 'chooseAndImportFiles', 'createFile', 'recordProjectVisit']
+  const options = new Function(...names, 'getMyProjects', 'getCurrentUser', 'fetchCurrentUser', 'canEditProfile', 'SLOW_MS', 'getSessionId', 'isDesktopHost', 'onSessionChanged', 'uni', 'console', script)(
+    ...names.map(() => () => {}), getMyProjects, () => user, async () => ({ data: { id: 5 } }), (role) => role === 'OWNER' || role === 'PARTICIPANT', 15000, () => session, () => desktop, (fn) => { onSession = fn; return () => { onSession = null } }, globalThis.uni, { warn() {} })
+  const refreshed = []
+  const pane = (name) => ({ template: '<i></i>', methods: { refresh() { refreshed.push(name) } } })
+  const el = document.createElement('div'); document.body.append(el)
+  const app = Vue.createApp({ ...options, components: { A: pane('左'), B: pane('中') }, template: '<div><A ref="pane" /><B ref="next" /></div>' })
+  const vm = app.mount(el)
+  vm.projectId = 3
+  unmount = () => { app.unmount(); el.remove() }
+  return { vm, refreshed, options, session: (e) => onSession(e), who: () => [vm.isClient, vm.canEdit, vm.accessReady] }
+}
+
 test('直链页：项目清单读失败、超时、或没有这份案卷，都按客户处理；读到了照角色来', async () => {
-  const home = readFileSync(new URL('../../src/pages/project-home/project-home.vue', import.meta.url), 'utf8')
-  const source = home.slice(home.indexOf('    async loadAccess() {'), home.indexOf('    openTask(task) {'))
-  const access = async (getMyProjects, user = '') => {
-    const loadAccess = new Function('getMyProjects', 'getCurrentUser', 'fetchCurrentUser', 'canEditProfile', 'console', `return ({${source}}).loadAccess`)(
-      getMyProjects, () => user, async () => ({ data: { id: 5 } }), (role) => role === 'OWNER', { warn() {} })
-    const vm = { projectId: 3 }
-    await loadAccess.call(vm)
-    return [vm.isClient, vm.canEdit, vm.accessReady]
+  const access = async (getMyProjects, user) => {
+    const w = homePage({ getMyProjects, user })
+    await w.vm.loadAccess()
+    const got = w.who(); unmount()
+    return got
   }
   assert.deepEqual(await access(async () => { throw new Error('timeout') }), [true, false, true])
   assert.deepEqual(await access(async () => []), [true, false, true])
@@ -263,6 +278,44 @@ test('直链页：项目清单读失败、超时、或没有这份案卷，都�
   assert.deepEqual(await access(async () => [{ id: 3, myRole: 'CLIENT_CONTACT' }]), [true, false, true])
   assert.deepEqual(await access(async () => [{ id: 3, myRole: 'OWNER', userId: 1 }]), [false, true, true])
   assert.deepEqual(await access(async () => [{ id: 3, myRole: 'OWNER', userId: 1 }], { id: 7, role: 'CLIENT' }), [true, false, true])
+})
+
+test('直链页重新可见：先重查身份、有了结论才刷新面板；变成客户时任务弹窗关掉', async () => {
+  let answer = async () => [{ id: 3, myRole: 'PARTICIPANT' }]
+  const w = homePage({ getMyProjects: () => answer(), user: { id: 7, role: 'USER' } })
+  w.options.onShow.call(w.vm)
+  await w.vm.loadAccess(); await settle()
+  assert.deepEqual([w.who(), w.refreshed], [[false, true, true], []], '第一次可见不重复取')
+  w.vm.openTask({ id: 1, assigneeName: '陆知微' })
+  let reply; answer = () => new Promise((r) => { reply = r })
+  w.options.onShow.call(w.vm); await settle()
+  assert.deepEqual(w.refreshed, [], '身份没结论之前不取新的')
+  assert.deepEqual(w.who(), [false, true, true], '旧内容照旧')
+  reply([{ id: 3, myRole: 'CLIENT' }]); await settle()
+  assert.deepEqual(w.who(), [true, false, true])
+  assert.deepEqual(w.refreshed, ['左', '中'])
+  assert.deepEqual({ ...w.vm.dialog }, { visible: false, task: null })
+})
+
+test('直链页：身份 15 秒没结论先按客户露面，迟到的结果回来再换成律师；换身份后重查，旧的那次结果不算', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const replies = []
+  const w = homePage({ getMyProjects: () => new Promise((r) => replies.push(r)), user: { id: 7, role: 'USER' }, session: 's' })
+  w.vm.loadAccess()
+  ctx.mock.timers.tick(14900); await settle()
+  assert.equal(w.vm.accessReady, false)
+  ctx.mock.timers.tick(100); await settle()
+  assert.deepEqual(w.who(), [true, false, true])
+  replies[0]([{ id: 3, myRole: 'OWNER' }]); await settle()
+  assert.deepEqual(w.who(), [false, true, true])
+  w.vm.loadAccess()
+  w.session({ otherTab: true }); await settle()
+  assert.equal(w.vm.accessReady, false)
+  assert.equal(replies.length, 3)
+  replies[2]([{ id: 3, myRole: 'CLIENT' }]); await settle()
+  replies[1]([{ id: 3, myRole: 'OWNER' }]); await settle()
+  assert.deepEqual(w.who(), [true, false, true])
+  ctx.mock.timers.reset()
 })
 
 // ---- 只凭上次的记录提前画 ----
@@ -404,7 +457,7 @@ test('回前台重取接在窗口聚焦与可见性变化上，离开页面就�
   assert.equal(reads, 1)
 })
 
-test('身份请求一直不回：15 秒后按客户处理，不无限空白；迟到的结果回来照常恢复；确认过之后不受影响', async (ctx) => {
+test('身份请求一直不回：15 秒后按客户处理，不无限空白；迟到的结果回来照常恢复；确认之后每次重查重新起算', async (ctx) => {
   ctx.mock.timers.enable({ apis: ['setTimeout'] })
   const user = { id: 7, role: 'USER' }
   const w = await workbench({ currentUser: user }, { storage: { checkba_user: user } })
@@ -419,13 +472,124 @@ test('身份请求一直不回：15 秒后按客户处理，不无限空白；�
   await settle()
   assert.ok(w.el.querySelector('.next-hero'))
   assert.equal(w.vm.overviewIdentityLate, false)
-  unmount()
-  const ok = await workbench({ currentUser: user, ...OTHERS, localProjectMembers: [{ userId: 7, role: 'READONLY' }] }, { storage: { checkba_user: user } })
-  ok.vm.hasTabsToRestore = () => false
-  ok.vm.startOverviewEarly({ id: '3' })
-  ok.vm.localProjectMembersLoaded = true; await settle()
-  ok.vm.localProjectMembersLoaded = false; await settle()
-  ctx.mock.timers.tick(15000); await settle()
-  assert.equal(ok.vm.overviewIdentityLate, false, '早就确认过，只是正在重查')
+  // 确认过之后又重查，而这次挂住了：期限重新起算，不无限等
+  Object.assign(w.vm, { localProjectMembersLoaded: false, canWriteProject: false })
+  w.vm.armIdentityDeadline(); await settle()
+  ctx.mock.timers.tick(14900); await settle()
+  assert.equal(w.vm.overviewIdentityLate, false)
+  ctx.mock.timers.tick(100); await settle()
+  assert.equal(w.text(), '选择文件开始工作')
+  w.vm.localProjectMembersLoaded = true; w.vm.onMembersConcluded(); await settle()
+  assert.ok(w.el.querySelector('.next-hero'))
+  ctx.mock.timers.tick(60000); await settle()
+  assert.equal(w.vm.overviewIdentityLate, false, '有了结论就不再计时')
   ctx.mock.timers.reset()
+})
+
+test('接线：重查用户与成员都重新起算期限，名单有结论（读到或失败）就通知；当前用户还没读到时期限不提前撤', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const user = { id: 7, role: 'USER' }
+  const w = await workbench({ currentUser: user, projectInfoLoaded: true }, { storage: { checkba_user: user } })
+  let armed = 0
+  const arm = w.vm.armIdentityDeadline
+  w.vm.$.ctx.armIdentityDeadline = () => { armed++; arm() }
+  const vm = new Proxy(w.vm, { get: (t, k) => (k === 'armIdentityDeadline' ? w.vm.$.ctx.armIdentityDeadline : t[k]) })
+  await memberLoader(async () => ({ data: [{ userId: 7, role: 'PARTICIPANT' }] })).call(vm)
+  assert.equal(armed, 1)
+  ctx.mock.timers.tick(15000); await settle()
+  assert.equal(w.vm.overviewIdentityLate, true, '名单到了，当前用户还没到')
+  await userLoader(async () => { throw new Error('x') }).call(vm)
+  assert.equal(armed, 2)
+  ctx.mock.timers.reset()
+})
+
+test('网页端参与律师切回页签：先等成员名单有结论，之前不重取、也不画新的下一步与负责人；被改成客户就再也不画', async () => {
+  const user = { id: 7, role: 'USER' }
+  const db = { nextStep: '旧的下一步', name: '旧负责人' }
+  const api = {
+    getProjectProfile: async () => ({ data: { fields: [{ fieldKey: 'nextStep', fieldValue: db.nextStep }] } }),
+    getProjectTasks: async () => ({ data: { tasks: [TASKS[0], { ...TASKS[1], assigneeId: 8, assigneeName: db.name }] } }),
+  }
+  const known = { currentUser: user, ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true }
+  const w = await workbench(known, { storage: { checkba_user: user }, api })
+  assert.match(w.text(), /旧的下一步/)
+  Object.assign(db, { nextStep: '新的内部安排', name: '新负责人' })
+  const back = (reply) => { w.vm.canWriteProject = false; const done = memberLoader(reply).call(w.vm); w.vm.refreshProjectOverview(); return done }
+  let settleMembers
+  const sent = w.app.calls.length
+  const done = back(() => new Promise((_, reject) => { settleMembers = () => reject(Object.assign(new Error('no'), { code: 1 })) }))
+  await settle()
+  assert.equal(w.app.calls.length, sent, '名单没结论，一个都不重取')
+  assert.match(w.text(), /旧的下一步/, '旧内容不闪')
+  const seen = []; new window.MutationObserver(() => seen.push(w.text())).observe(w.el, { childList: true, subtree: true, characterData: true })
+  settleMembers(); await done; await settle()
+  assert.equal(w.text(), '选择文件开始工作')
+  assert.ok(seen.every((t) => !/新的内部安排|新负责人/.test(t)))
+  unmount()
+
+  const still = await workbench(known, { storage: { checkba_user: user }, api })
+  Object.assign(db, { nextStep: '又一条' })
+  still.vm.canWriteProject = false
+  const ok = memberLoader(async () => ({ data: [{ userId: 7, role: 'PARTICIPANT' }] })).call(still.vm)
+  still.vm.refreshProjectOverview()
+  await ok; still.vm.canWriteProject = true; await settle()
+  assert.match(still.text(), /又一条/, '仍是律师：有结论后立刻取新的')
+  unmount()
+  // 开着左栏概览的客户：名单被拒也是结论，客户版的任务照样更新
+  const client = await workbench({ ...known, leftPaneKey: 'home' }, { storage: { checkba_user: user }, api })
+  client.vm.canWriteProject = false
+  const before = client.app.names().filter((n) => n === 'getProjectTasks').length
+  const no = memberLoader(async () => { throw Object.assign(new Error('no'), { code: 1 }) }).call(client.vm)
+  client.vm.refreshProjectOverview()
+  await no; await settle()
+  assert.ok(client.app.names().filter((n) => n === 'getProjectTasks').length > before)
+  assert.doesNotMatch(client.el.innerHTML, /又一条|新负责人/)
+  assert.match(PAGE, /this\.loadProjectMembers\(\)\s*this\.refreshProjectOverview\?\.\(\)/)
+})
+
+test('桌面本机与项目主人切回来：不等名单，当场就取新的', async () => {
+  const owner = { id: 1, role: 'USER' }
+  for (const [data, env] of [[{}, { desktop: true }], [{ currentUser: owner, project: { id: 3, userId: 1 }, projectInfoLoaded: true }, { storage: { checkba_user: owner } }]]) {
+    const w = await workbench(data, env)
+    const sent = w.app.calls.length
+    w.vm.refreshProjectOverview(); await settle()
+    assert.ok(w.app.calls.length > sent)
+    unmount()
+  }
+})
+
+test('任务弹窗开着时被改成客户：弹窗关掉，任务对象也不留', async () => {
+  assert.match(PAGE, /overviewIsClient\(client\) \{ if \(client\) this\.closeTaskDialog\(\) \}/)
+  const w = await workbench({ taskDialog: { visible: true, mode: 'edit', task: { id: 1, notes: '备注' }, presetFileIds: [] } })
+  w.vm.closeTaskDialog()
+  assert.deepEqual({ ...w.vm.taskDialog }, { visible: false, mode: 'edit', task: null, presetFileIds: [] })
+})
+
+test('同一页面换了账号（含另一个页签换的）：不拿内存里的旧用户当项目主人，重查后按新身份画；本页签自己退出时不再发请求', async () => {
+  const owner = { id: 1, role: 'USER' }, other = { id: 7, role: 'USER' }
+  const storage = { checkba_user: owner, checkba_session_id: 's1' }
+  const w = await workbench({ currentUser: owner, project: { id: 3, userId: 1 }, projectInfoLoaded: true, permissionUserLoaded: true, permissionUserSettled: true, canWriteProject: true, projectMembers: [{}, {}] }, { storage, ...RICH })
+  assert.match(w.text(), /跟法官通个气/)
+  w.vm.registerOverviewTree()
+  let reads = 0, reply
+  w.vm.$.ctx.loadProjectMembers = () => memberLoader(async () => { throw Object.assign(new Error('no'), { code: 1 }) }).call(w.vm)
+  w.vm.$.ctx.loadRealUserInfo = () => userLoader(() => { reads++; return new Promise((r) => { reply = () => r({ code: 0, data: other }) }) }).call(w.vm)
+  Object.assign(storage, { checkba_user: other, checkba_session_id: 's2' })
+  w.vm.canWriteProject = false
+  w.app.changeSession({ otherTab: true })
+  await settle()
+  assert.notEqual(w.vm.overviewAudience, 'lawyer')
+  assert.equal(w.vm.currentUser.id, 7)
+  assert.doesNotMatch(w.el.innerHTML, /跟法官|核对签收单/)
+  reply(); await settle()
+  assert.equal(w.text(), '选择文件开始工作')
+  assert.equal(reads, 1)
+  delete storage.checkba_user; delete storage.checkba_session_id
+  w.app.changeSession({ otherTab: false }); await settle()
+  assert.equal(reads, 1, '自己退出：页面马上离开')
+  w.app.changeSession({ otherTab: true }); await settle()
+  assert.equal(reads, 2, '别的页签退出：问一次，由「未登录」的回包带去登录页')
+  w.vm.unregisterOverviewTree()
+  w.app.changeSession({ otherTab: true }); await settle()
+  assert.equal(reads, 2)
 })

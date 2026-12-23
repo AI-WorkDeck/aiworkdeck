@@ -25,8 +25,9 @@ import {
   getVersionTimeline,
   getFileText,
 } from '@/services/api.js'
-import { onSessionChanged } from '@/utils/auth.js'
-import { taskStore } from '@/utils/taskStore.js'
+import { getSessionId, onSessionChanged } from '@/utils/auth.js'
+import { isDesktopHost } from '@/services/host.js'
+import { loadGlobal, loadProjectTasks, loadSummary, noteTasksChangedElsewhere, subscribe, taskStore } from '@/utils/taskStore.js'
 import { GROUP_LIMIT, summarizeFiles, summarizeConversations } from '@/components/project-home/overviewNext.js'
 import { summarizeTemplateProfile } from '@/utils/projectHomeFormat.js'
 
@@ -150,18 +151,74 @@ export function putOverviewPart(projectId, part, data) {
   write(projectId, part, { data, at: Date.now(), error: null })
 }
 
+// ---- 任务缓存跟着身份走 ----
+// taskStore 会把在途的同一个请求复用给后来的人，也没有作废它的方法：换身份那一刻还在路上的响应是上一个人的，
+// 落地时会当成新的写进缓存。所以换身份后每个可能在途的键第一次落地都不采信：当场抹掉，再取一次。
+// 日程标签、文件树徽标、rail 徽标读的是同一份缓存，一起受益。
+const suspect = new Set()
+const retaken = new Map()
+let suspectUntil = 0
+/** uni 请求缺省 60 秒超时，过了就不可能还有上一个人的响应 */
+const IN_FLIGHT_MS = 60000
+
+function suspectKey(event) {
+  if (event.kind === 'project-loaded') return 'project:' + event.projectId
+  if (event.kind === 'global-loaded') return 'global:' + event.from + ':' + event.to
+  return event.kind === 'summary-loaded' ? 'summary' : ''
+}
+
+function dropSuspect(event) {
+  const key = suspectKey(event)
+  if (!key || Date.now() > suspectUntil) return
+  if (key.startsWith('project:')) {
+    if (!suspect.delete(key)) return
+    delete taskStore.byProject[String(event.projectId)]
+    retake(() => loadProjectTasks(event.projectId, { force: true }))
+    return
+  }
+  // 全局的区间事先列不出来：反过来记哪些已经重取过
+  if (retaken.has(key)) return
+  retaken.set(key, { from: event.from, to: event.to, force: true })
+  if (key === 'summary') {
+    taskStore.global.summary = null
+    retake(loadSummary)
+  } else {
+    taskStore.global = { list: [], summary: taskStore.global.summary, loadedAt: 0, ranges: [] }
+    // 抹掉时连同已经重取好的区间一起没了，都再要一次
+    for (const [other, range] of retaken) if (other !== 'summary') retake(() => loadGlobal(range))
+  }
+}
+
+/** 等 taskStore 把落地的这一次从「在途」里去掉再发，否则又会复用到它 */
+function retake(load) {
+  setTimeout(() => load().catch((e) => console.warn('[projectOverviewStore] 换身份后重取任务失败', e)), 0)
+}
+subscribe(dropSuspect)
+
 /**
  * 换了身份：上一个人取来的一概不留（网页端退出登录不刷新页面，内存还在），在途的响应也作废。
- * 任务缓存一起清：概览直接画它。
  */
 export function clearOverviewStore() {
+  const projects = Object.keys(taskStore.byProject)
+  suspect.clear()
+  retaken.clear()
+  suspectUntil = 0
+  // 还没人用过任务缓存（在登录页登录）就没有在途的可疑响应，不多发请求
+  if (projects.length || taskStore.global.loadedAt || taskStore.global.summary) {
+    suspectUntil = Date.now() + IN_FLIGHT_MS
+    for (const id of projects) suspect.add('project:' + id)
+  }
   for (const key of Object.keys(seq)) seq[key]++
   inflight.clear()
   overviewStore.byProject = {}
   taskStore.byProject = {}
   taskStore.global = { list: [], summary: null, loadedAt: 0, ranges: [] }
 }
-onSessionChanged(clearOverviewStore)
+onSessionChanged((event) => {
+  clearOverviewStore()
+  // 日程标签与日历插件自己还留着一份：让它们重取。本页签自己退出登录时不叫，页面马上离开
+  if (suspectUntil && (event.otherTab || getSessionId() || isDesktopHost())) noteTasksChangedElsewhere()
+})
 
 /** 资源管理器刚拉完整棵树：直接用它，不再为概览多取一次。 */
 export function adoptProjectFiles(projectId, allFiles) {

@@ -866,7 +866,7 @@
             v-else-if="leftPaneKey === 'home'"
             ref="projectHome"
             :project-id="Number(projectId)"
-            :shared-member-count="collabLinked && projectMembers && projectMembers.length ? projectMembers.length : null"
+            :shared-member-count="overviewSharedMemberCount"
             compact
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
@@ -4866,7 +4866,6 @@ export default {
     }
     // 重新成为活跃实例后确保有预热备胎（mounted 时可能因非活跃被跳过）
     this.scheduleLibreSpare()
-    this.refreshProjectOverview?.()
     // 菜单栏：重新接管（页面栈里可能有别的实例刚交出去）
     this.registerMenuCommands()
     this.refreshLocalizedLabels?.()
@@ -4882,6 +4881,7 @@ export default {
     // Reload members to ensure up-to-date list
     if (this.projectId) {
         this.loadProjectMembers()
+        this.refreshProjectOverview?.()
     }
 
     // Start/Resume Activity Tracking
@@ -5354,6 +5354,7 @@ export default {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
     },
     shellActiveTabKey() { this.syncShellToActiveTab() },
+    overviewIsClient(client) { if (client) this.closeTaskDialog() },
     overviewAccessToRemember(signature) { this.rememberOverviewAccess(signature) },
     overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
@@ -5522,6 +5523,7 @@ export default {
       const request = this._permissionUserRequest = (this._permissionUserRequest || 0) + 1
       this.permissionUserLoaded = false
       this.localProjectMembersLoaded = false
+      this.armIdentityDeadline?.()
       this._permissionMembersRequest = (this._permissionMembersRequest || 0) + 1
       try {
         const res = await getCurrentUserApi()
@@ -7787,6 +7789,7 @@ export default {
         const current = () => !this._collabDisposed && projectId === this.projectId
           && request === this._permissionMembersRequest
         this.localProjectMembersLoaded = false
+        this.armIdentityDeadline?.()
         // 上一次读失败的结论留到这次有结果再改：先清掉的话，客户的左栏会在重查期间闪出动态
         this.cloudMembersMerged = false
         let local = []
@@ -7800,6 +7803,7 @@ export default {
             if (current()) {
               this.projectMembersFailed = true
               this.forgetOverviewAccess?.(e)
+              this.onMembersConcluded?.()
             }
             return
         }
@@ -7807,6 +7811,7 @@ export default {
         this.localProjectMembersProjectId = projectId
         this.localProjectMembersLoaded = true
         this.projectMembersFailed = false
+        this.onMembersConcluded?.()
         // 本机名单先落地；云端网络结果只更新展示，不改变本机权限快照。
         this.projectMembers = local
         this._membersMissingCloud = !(this.collabCloud && this.collabCloud.linked)

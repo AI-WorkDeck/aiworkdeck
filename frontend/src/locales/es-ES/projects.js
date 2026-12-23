@@ -134,6 +134,7 @@ export default {
     "undo": "Deshacer",
     "undoBlocked": "El próximo paso ha cambiado y no se ha deshecho",
     "completeBlocked": "El próximo paso ha cambiado y no se ha marcado como completado",
+    "editBlocked": "El próximo paso ha cambiado. Pulse Intro para reemplazarlo por el suyo o Esc para conservar el nuevo",
     "tasksTitle": "Otras tareas",
     "tasksTitlePlain": "Tareas",
     "addTask": "Añadir tarea",

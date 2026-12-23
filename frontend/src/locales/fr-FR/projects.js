@@ -134,6 +134,7 @@ export default {
     "undo": "Annuler",
     "undoBlocked": "La prochaine étape a changé, rien n'a été annulé",
     "completeBlocked": "La prochaine étape a changé, elle n'a pas été marquée comme terminée",
+    "editBlocked": "La prochaine étape a changé. Entrée pour la remplacer par la vôtre, Échap pour garder la nouvelle",
     "tasksTitle": "Autres tâches",
     "tasksTitlePlain": "Tâches",
     "addTask": "Ajouter une tâche",

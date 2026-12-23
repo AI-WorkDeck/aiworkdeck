@@ -134,6 +134,7 @@ export default {
     "undo": "Annulla",
     "undoBlocked": "Il prossimo passo è cambiato, nulla è stato annullato",
     "completeBlocked": "Il prossimo passo è cambiato e non è stato segnato come completato",
+    "editBlocked": "Il prossimo passo è cambiato. Premi Invio per sostituirlo con il tuo, Esc per tenere quello nuovo",
     "tasksTitle": "Altre attività",
     "tasksTitlePlain": "Attività",
     "addTask": "Aggiungi attività",

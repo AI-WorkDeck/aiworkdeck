@@ -134,6 +134,7 @@ export default {
     "undo": "Rückgängig",
     "undoBlocked": "Nächster Schritt wurde geändert, nicht rückgängig gemacht",
     "completeBlocked": "Nächster Schritt wurde geändert, nicht als erledigt markiert",
+    "editBlocked": "Nächster Schritt wurde geändert. Enter ersetzt ihn durch Ihren Text, Esc behält den neuen",
     "tasksTitle": "Weitere Aufgaben",
     "tasksTitlePlain": "Aufgaben",
     "addTask": "Aufgabe hinzufügen",

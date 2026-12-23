@@ -134,6 +134,7 @@ export default {
     "undo": "Buat asal",
     "undoBlocked": "Langkah seterusnya telah berubah, jadi tidak dibuat asal",
     "completeBlocked": "Langkah seterusnya telah berubah, jadi tidak ditandakan selesai",
+    "editBlocked": "Langkah seterusnya telah berubah. Tekan Enter untuk menggantikannya dengan teks anda, Esc untuk mengekalkan yang baharu",
     "tasksTitle": "Tugas lain",
     "tasksTitlePlain": "Tugas",
     "addTask": "Tambah tugas",

@@ -134,6 +134,7 @@ export default {
     undo: '元に戻す',
     undoBlocked: '次の対応が更新されたため、元に戻しませんでした',
     completeBlocked: '次の対応が更新されたため、完了にしませんでした',
+    editBlocked: '次の対応が更新されました。Enter で入力内容に置き換え、Esc で新しい内容を残します',
     tasksTitle: 'その他のタスク',
     tasksTitlePlain: 'タスク',
     addTask: 'タスクを追加',

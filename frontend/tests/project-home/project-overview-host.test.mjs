@@ -457,3 +457,10 @@ test('切换器下拉能用键盘走完：动作项都在 Tab 次序里，回车
   const css = readFileSync(new URL('../../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
   assert.match(css, /\.switcher-item:focus-visible \{\s*outline:/)
 })
+
+test('共享参与人数：名单被拒之后不拿旧名单充数', () => {
+  const count = (over) => host({ collabLinked: true, projectMembers: [{}, {}, {}], ...over }).vm.overviewSharedMemberCount
+  assert.equal(count({}), 3)
+  assert.equal(count({ projectMembersFailed: true }), null)
+  assert.equal(count({ collabLinked: false }), null)
+})
