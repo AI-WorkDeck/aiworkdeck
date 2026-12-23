@@ -10,17 +10,10 @@ import com.checkba.storage.StorageException;
 import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.style.StyleProfile;
-import com.vladsch.flexmark.ast.Image;
-import com.vladsch.flexmark.ast.ImageRef;
-import com.vladsch.flexmark.ast.Reference;
-import com.vladsch.flexmark.ast.Text;
 import com.vladsch.flexmark.docx.converter.DocxRenderer;
 import com.vladsch.flexmark.parser.Parser;
 import com.vladsch.flexmark.util.ast.Document;
-import com.vladsch.flexmark.util.ast.Node;
-import com.vladsch.flexmark.util.ast.TextCollectingVisitor;
 import com.vladsch.flexmark.util.data.MutableDataSet;
-import com.vladsch.flexmark.util.sequence.BasedSequence;
 import org.docx4j.openpackaging.packages.WordprocessingMLPackage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -443,36 +436,6 @@ public class AiDocxExportService {
         return file;
     }
 
-    /**
-     * 助理对话（{@code getReadableProjects() != null}）渲染前调用：flexmark 会自己去读 {@code file:} 图片、去请求
-     * http(s) 图片，绕过负责范围与 SSRF 闸（dev-board#2588 B4）。不是 {@code data:} 的图片（含引用式）换成 alt 文字。
-     * HTML 不用管：现有选项下 {@code <img>} 按源码文字写进正文，不会去取图。普通对话不动。
-     */
-    public static void dropOutsideImages(Document document) {
-        if (com.checkba.service.ai.context.ProjectContextHolder.getReadableProjects() == null) return;
-        java.util.List<Node> nodes = new java.util.ArrayList<>();
-        for (Node node : document.getDescendants()) nodes.add(node);
-        for (Node node : nodes) {
-            BasedSequence url;
-            if (node instanceof Image image) {
-                url = image.getUrl();
-            } else if (node instanceof ImageRef ref) {
-                Reference target = ref.getReferenceNode(document);
-                if (target == null) continue;   // 没有定义的引用按原文字写出，不取图
-                url = target.getUrl();
-            } else {
-                continue;
-            }
-            // 与渲染器同一口径：它也是先 unescape 再看前缀
-            if (url.unescape().startsWith("data:")) continue;
-            String alt = new TextCollectingVisitor().collectAndGetText(node);
-            // ![图][] 的 alt 就是引用名
-            if (alt.isBlank() && node instanceof ImageRef ref) alt = ref.getReference().unescape();
-            if (!alt.isBlank()) node.insertBefore(new Text(alt));
-            node.unlink();
-        }
-    }
-
     /** 供单测与导出路径共用：把 Markdown 渲染为应用过样式画像、分页符与元数据提示块的 OOXML 字节。 */
     public static ByteArrayOutputStream renderMarkdownWithProfile(String markdownContent, StyleProfile profile)
             throws Exception {
@@ -484,7 +447,7 @@ public class AiDocxExportService {
 
         String prepared = markNoticeBlocks(markPageBreaks(markdownContent));
         Document mdDocument = parser.parse(prepared);
-        dropOutsideImages(mdDocument);
+        DocxImagePolicy.apply(mdDocument);
 
         // 渲染为 docx 到内存中的 WordprocessingMLPackage
         WordprocessingMLPackage wordMLPackage = WordprocessingMLPackage.createPackage();
