@@ -114,6 +114,7 @@ On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app
 | `legal/<site>/<lang>/` | `terms.md`, `privacy.md`, `mobile-privacy.md`, `marketplace-terms.md`. A brand must bring the first two for each of its sites (`cn`: `zh-CN`, `intl`: `en-US`) |
 | `templates/` | emails and blank documents, see `templates.md` |
 | `store/<channel>/<locale>/` | store texts, one plain file per field |
+| `skills/<name>/SKILL.md` | optional: AI skills of your own that the desktop app brings along. The header needs `name` (same as the folder), `version` and `languages`, the instructions follow as text. Further texts may go into `references/`. No scripts or programs, no tokens, and no name of a skill that comes with the app (`backend/skills` and the built-in plugins). Example: `fixtures/acme/skills` |
 
 A key under `sites.<id>.hosts` that is absent means the service is not offered on that site and no request is made;
 nothing is derived from another address. Without `registry` there is no marketplace.
