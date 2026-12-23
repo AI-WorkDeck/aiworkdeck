@@ -1,6 +1,6 @@
 # aiworkdeck: the default brand
 
-Today's values, read on 2026-12-22 from aiworkdeck `61ff923b3` with PR #2501, aiworkdeck-website `e40ec0f` and
+Today's values, read on 2026-12-22 from aiworkdeck `61ff923b3` with PR #2501 (marketplace keys from `57463826b`), aiworkdeck-website `e40ec0f` and
 aiworkdeck-mobile `be050b2`. Until a reader has moved here, its old source file still decides, and both must hold the
 same value.
 

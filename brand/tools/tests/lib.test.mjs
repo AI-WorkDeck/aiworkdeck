@@ -62,7 +62,7 @@ test('resolveBrand is plain JSON and holds keys, copy and tokens for each site a
   assert.deepEqual(Object.keys(brand.tokens), ['cn', 'intl'])
   assert.equal(Object.keys(brand.tokens.cn).length, 20)
   assert.equal(brand.tokens.intl['ja-JP']['support.email'], 'hi@workdeck.ai')
-  assert.equal(brand.keys.registry.length, 2)
+  assert.equal(brand.keys.registry.length, brand.trust.registryKeys.length)
   assert.deepEqual(brand.keys.pack, brand.keys.registry)
   assert.match(brand.keys.update, /^-----BEGIN PUBLIC KEY-----/)
 })

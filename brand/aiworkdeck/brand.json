@@ -116,7 +116,7 @@
     "majorDownloadPage": "https://www.aiworkdeck.com"
   },
   "trust": {
-    "registryKeys": ["keys/registry-2026-07-27.pub.pem", "keys/registry-2026-12-22.pub.pem"],
+    "registryKeys": ["keys/registry-2026-07-27.pub.pem", "keys/registry-2026-12-22.pub.pem", "keys/registry-2026-12-23.pub.pem"],
     "trialCodeKey": "keys/trial.pub.pem"
   },
   "ids": {
