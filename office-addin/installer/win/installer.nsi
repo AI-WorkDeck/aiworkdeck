@@ -21,10 +21,15 @@ Unicode true
   !define ADDIN_ID "00000000-0000-0000-0000-000000000000"
 !endif
 
+!ifndef PRODUCT_AMP
+  !define PRODUCT_AMP "${PRODUCT}"
+!endif
+
 !define APPNAME "${PRODUCT} Office Add-in"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_ID}OfficeAddin"
 
-Name "${APPNAME}"
+; 第二个参数用于窗口标题：& 在那里表示加速键，要写成 &&（-DPRODUCT_AMP）
+Name "${APPNAME}" "${PRODUCT_AMP} Office Add-in"
 OutFile "${OUTFILE}"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\${PRODUCT_ID}\OfficeAddin"

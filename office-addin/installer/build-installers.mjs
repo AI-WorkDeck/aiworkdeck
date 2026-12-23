@@ -35,7 +35,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assetPath, enabledSites, tokenValues } from '../../brand/tools/lib/brand.mjs'
 import { resizePng } from '../../brand/tools/icons.mjs'
-import { loaded } from '../brand.mjs'
+import { escapeXml as xml, loaded } from '../brand.mjs'
 import { icoOf } from './ico.mjs'
 
 const addinDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -48,7 +48,9 @@ const NAME = loaded.brand.name.full
 const NAME_ZH = tokenValues(loaded, 'zh-CN').brand
 const FILE_NAME = `${ids.desktop.artifactBaseName}-Office-Addin`
 const APP_ICON = assetPath(loaded, 'appIcon.desktop')
-const xml = (text) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+/** A name inside a quoted string of an NSIS script or of AppleScript. */
+const nsis = (text) => text.replaceAll('$', '$$$$').replaceAll('"', '$\\"')
+const osa = (text) => text.replace(/[\\"]/g, '\\$&')
 
 function parseArgs(argv) {
   const args = { url: `${SITES[0].hosts.cloudBackend}/office-addin`, dist: '', skipMac: false, skipWin: false }
@@ -228,7 +230,7 @@ if (!args.skipMac) {
     // art/dmg-background.html 的光晕/文案联动：安装器 app (330, 200)，manifest 兜底 (566, 350)
     execFileSync('osascript', ['-e', `
       tell application "Finder"
-        tell disk "${volName}"
+        tell disk "${osa(volName)}"
           open
           set current view of container window to icon view
           set toolbar visible of container window to false
@@ -239,7 +241,7 @@ if (!args.skipMac) {
           set icon size of viewOpts to 112
           set text size of viewOpts to 13
           ${loaded.isDefault ? 'set background picture of viewOpts to file ".background:background.tiff"' : ''}
-          set position of item "${appName}" to {330, 200}
+          set position of item "${osa(appName)}" to {330, 200}
           set position of item "manifest.xml" to {572, 316}
           update without registering applications
           delay 2
@@ -257,9 +259,9 @@ if (!args.skipMac) {
       if (i === 6) {
         try {
           execFileSync('osascript', ['-e',
-            `tell application "Finder" to open disk "${volName}"`, '-e',
+            `tell application "Finder" to open disk "${osa(volName)}"`, '-e',
             'delay 1', '-e',
-            `tell application "Finder" to close every window whose name is "${volName}"`,
+            `tell application "Finder" to close every window whose name is "${osa(volName)}"`,
           ], { stdio: 'inherit', timeout: 30000 })
         } catch { /* nudge 失败不致命，继续等 */ }
       }
@@ -302,7 +304,7 @@ if (!args.skipWin) {
     ], { stdio: 'inherit' })
     // 法务页跟随安装器变体的站点：地址属于哪个站点，就链到那个站点的官网
     const site = SITES.find((s) => new URL(s.hosts.cloudBackend).host === new URL(args.url).host) || SITES[0]
-    const defines = [`-DPRODUCT=${NAME}`, `-DPRODUCT_ID=${loaded.brand.name.ascii}`, `-DADDIN_ID=${ids.office.addinId}`]
+    const defines = [`-DPRODUCT=${nsis(NAME)}`, `-DPRODUCT_AMP=${nsis(NAME).replaceAll('&', '&&')}`, `-DPRODUCT_ID=${loaded.brand.name.ascii}`, `-DADDIN_ID=${ids.office.addinId}`]
     const header = loaded.isDefault ? path.join(addinDir, 'installer', 'win', 'installerHeader.bmp') : assetPath(loaded, 'art.installerHeader')
     if (header) defines.push(`-DHEADER_BMP=${header}`)
     if (!loaded.isDefault) {
