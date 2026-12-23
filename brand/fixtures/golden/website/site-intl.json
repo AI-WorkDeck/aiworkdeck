@@ -1,0 +1,462 @@
+{
+ "SITE_LEGAL_EFFECTIVE_DATE": "2026-08-08",
+ "SITE_PRIVACY_EFFECTIVE_DATE": "2026-12-22",
+ "US_SITE_ORIGIN": "https://www.aiworkdeck.us",
+ "entityByHost": {
+  "www.aiworkdeck.com": {
+   "contactEmail": "hi@workdeck.ai",
+   "forum": {
+    "en": "the Hong Kong International Arbitration Centre (HKIAC)",
+    "zh": "香港国际仲裁中心（HKIAC）"
+   },
+   "governingLaw": {
+    "en": "the laws of Hong Kong SAR",
+    "zh": "中华人民共和国香港特别行政区法律"
+   },
+   "incorporatedOn": "2015-06-16",
+   "legalRepresentative": {
+    "en": "Li Nan",
+    "zh": "李楠"
+   },
+   "nameEn": "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED",
+   "nameZh": "北京公富信息技术有限公司",
+   "registeredAddress": {
+    "en": "Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China",
+    "zh": "北京市朝阳区东三环中路1号1幢1单元15层1501内15单元"
+   },
+   "registrationAuthority": {
+    "en": "Beijing Chaoyang District Administration for Market Regulation",
+    "zh": "北京市朝阳区市场监督管理局"
+   },
+   "registrationLabel": {
+    "en": "Unified Social Credit Code",
+    "zh": "统一社会信用代码",
+    "zh-hant": "統一社會信用代碼"
+   },
+   "registrationNo": "911101053483482356"
+  },
+  "www.aiworkdeck.us": {
+   "contactEmail": "legal@aiworkdeck.us",
+   "incorporatedOn": "2015-06-16",
+   "legalRepresentative": {
+    "en": "Li Nan",
+    "zh": "李楠"
+   },
+   "nameEn": "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED",
+   "nameZh": "北京公富信息技术有限公司",
+   "registeredAddress": {
+    "en": "Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China",
+    "zh": "北京市朝阳区东三环中路1号1幢1单元15层1501内15单元"
+   },
+   "registrationAuthority": {
+    "en": "Beijing Chaoyang District Administration for Market Regulation",
+    "zh": "北京市朝阳区市场监督管理局"
+   },
+   "registrationLabel": {
+    "en": "Unified Social Credit Code",
+    "zh": "统一社会信用代码",
+    "zh-hant": "統一社會信用代碼"
+   },
+   "registrationNo": "911101053483482356"
+  },
+  "www.workdeck.ai": {
+   "contactEmail": "hi@workdeck.ai",
+   "forum": {
+    "en": "the Hong Kong International Arbitration Centre (HKIAC)",
+    "zh": "香港国际仲裁中心（HKIAC）"
+   },
+   "governingLaw": {
+    "en": "the laws of Hong Kong SAR",
+    "zh": "中华人民共和国香港特别行政区法律"
+   },
+   "incorporatedOn": "2015-06-16",
+   "legalRepresentative": {
+    "en": "Li Nan",
+    "zh": "李楠"
+   },
+   "nameEn": "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED",
+   "nameZh": "北京公富信息技术有限公司",
+   "registeredAddress": {
+    "en": "Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China",
+    "zh": "北京市朝阳区东三环中路1号1幢1单元15层1501内15单元"
+   },
+   "registrationAuthority": {
+    "en": "Beijing Chaoyang District Administration for Market Regulation",
+    "zh": "北京市朝阳区市场监督管理局"
+   },
+   "registrationLabel": {
+    "en": "Unified Social Credit Code",
+    "zh": "统一社会信用代码",
+    "zh-hant": "統一社會信用代碼"
+   },
+   "registrationNo": "911101053483482356"
+  }
+ },
+ "headers": [
+  {
+   "headers": [
+    {
+     "key": "Content-Security-Policy",
+     "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://*.alicdn.com; style-src 'self' 'unsafe-inline' https://*.alicdn.com; img-src 'self' data: blob: https://*.alicdn.com https://*.aliyuncs.com https://www.aiworkdeck.com https://aiworkdeck.com https://www.workdeck.ai https://workdeck.ai https://dl.aiworkdeck.com; media-src 'self' https://dl.aiworkdeck.com https://www.aiworkdeck.com; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com https://*.aliyuncs.com https://*.alicdn.com https://www.aiworkdeck.com https://aiworkdeck.com https://www.workdeck.ai https://workdeck.ai; frame-src https://challenges.cloudflare.com https://*.aliyuncs.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    },
+    {
+     "key": "X-Frame-Options",
+     "value": "SAMEORIGIN"
+    },
+    {
+     "key": "X-Content-Type-Options",
+     "value": "nosniff"
+    },
+    {
+     "key": "Referrer-Policy",
+     "value": "strict-origin-when-cross-origin"
+    },
+    {
+     "key": "Permissions-Policy",
+     "value": "camera=(), microphone=(), geolocation=()"
+    },
+    {
+     "key": "Cross-Origin-Opener-Policy",
+     "value": "same-origin"
+    },
+    {
+     "key": "Cross-Origin-Resource-Policy",
+     "value": "same-site"
+    },
+    {
+     "key": "Strict-Transport-Security",
+     "value": "max-age=31536000"
+    }
+   ],
+   "source": "/:path*"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Security-Policy",
+     "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    },
+    {
+     "key": "Cross-Origin-Opener-Policy",
+     "value": "same-origin"
+    },
+    {
+     "key": "Cross-Origin-Embedder-Policy",
+     "value": "require-corp"
+    },
+    {
+     "key": "Cross-Origin-Resource-Policy",
+     "value": "same-origin"
+    },
+    {
+     "key": "Cache-Control",
+     "value": "no-cache"
+    }
+   ],
+   "source": "/web/:path*"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Security-Policy",
+     "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; frame-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    }
+   ],
+   "source": "/web/editor/:path*"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Type",
+     "value": "application/wasm"
+    },
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    }
+   ],
+   "source": "/web/editor/lowa/soffice.wasm"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Type",
+     "value": "application/octet-stream"
+    },
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    }
+   ],
+   "source": "/web/editor/lowa/soffice.data"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/otf"
+    }
+   ],
+   "source": "/web/editor/compressed/cjk.ttc"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/otf"
+    }
+   ],
+   "source": "/web/editor/compressed/cjk-serif.otf"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/ttf"
+    }
+   ],
+   "source": "/web/editor/compressed/cjk-kai.ttf"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Encoding",
+     "value": "br"
+    },
+    {
+     "key": "Content-Type",
+     "value": "font/ttf"
+    }
+   ],
+   "source": "/web/editor/compressed/cjk-fangsong.ttf"
+  },
+  {
+   "headers": [
+    {
+     "key": "Cross-Origin-Resource-Policy",
+     "value": "cross-origin"
+    }
+   ],
+   "source": "/api/avatar/:path*"
+  },
+  {
+   "headers": [
+    {
+     "key": "Content-Security-Policy",
+     "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://*.alicdn.com; style-src 'self' 'unsafe-inline' https://*.alicdn.com; img-src 'self' data: blob: https://*.alicdn.com https://*.aliyuncs.com https://www.aiworkdeck.com https://aiworkdeck.com https://www.workdeck.ai https://workdeck.ai https://dl.aiworkdeck.com; media-src 'self' https://dl.aiworkdeck.com https://www.aiworkdeck.com; font-src 'self' data:; connect-src 'self' https://challenges.cloudflare.com https://*.aliyuncs.com https://*.alicdn.com https://www.aiworkdeck.com https://aiworkdeck.com https://www.workdeck.ai https://workdeck.ai; frame-src https://challenges.cloudflare.com https://*.aliyuncs.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors * file:"
+    },
+    {
+     "key": "X-Frame-Options",
+     "value": "ALLOWALL"
+    }
+   ],
+   "source": "/captcha-embed"
+  }
+ ],
+ "otherSite": {
+  "addinOrigin": "https://addin.aiworkdeck.com",
+  "allowPaidSubmissions": true,
+  "currency": "CNY",
+  "currencySymbol": "¥",
+  "defaultLocale": "zh",
+  "host": "www.aiworkdeck.com",
+  "icpFiling": "京ICP备15041282号-3",
+  "id": "cn",
+  "legalEntity": {
+   "contactEmail": "hi@aiworkdeck.com",
+   "forum": {
+    "en": "Beijing Arbitration Commission",
+    "zh": "北京仲裁委员会"
+   },
+   "governingLaw": {
+    "en": "the laws of mainland China",
+    "zh": "中华人民共和国内地法律"
+   },
+   "incorporatedOn": "2015-06-16",
+   "legalRepresentative": {
+    "en": "Li Nan",
+    "zh": "李楠"
+   },
+   "nameEn": "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED",
+   "nameZh": "北京公富信息技术有限公司",
+   "registeredAddress": {
+    "en": "Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China",
+    "zh": "北京市朝阳区东三环中路1号1幢1单元15层1501内15单元"
+   },
+   "registrationAuthority": {
+    "en": "Beijing Chaoyang District Administration for Market Regulation",
+    "zh": "北京市朝阳区市场监督管理局"
+   },
+   "registrationLabel": {
+    "en": "Unified Social Credit Code",
+    "zh": "统一社会信用代码",
+    "zh-hant": "統一社會信用代碼"
+   },
+   "registrationNo": "911101053483482356"
+  },
+  "offersWpsAddin": true,
+  "origin": "https://www.aiworkdeck.com",
+  "otherSite": {
+   "host": "www.workdeck.ai",
+   "id": "intl",
+   "labelEn": "AI WorkDeck International",
+   "labelZh": "AI WorkDeck 国际站",
+   "origin": "https://www.workdeck.ai"
+  },
+  "paymentChannel": "wxpay",
+  "publicSecurityFiling": "",
+  "showChineseEntityName": true,
+  "usdExchangeRate": 7.3
+ },
+ "redirects": [
+  {
+   "destination": "/:lang/start",
+   "permanent": true,
+   "source": "/:lang(zh|en)/download-free"
+  },
+  {
+   "destination": "/:lang/articles",
+   "permanent": true,
+   "source": "/:lang(zh|en)/showcase"
+  },
+  {
+   "destination": "/:lang/marketplace",
+   "permanent": true,
+   "source": "/:lang(zh|en)/skills"
+  },
+  {
+   "destination": "/:lang/marketplace/plugins",
+   "permanent": true,
+   "source": "/:lang(zh|en)/plugins"
+  },
+  {
+   "destination": "/:lang/start",
+   "permanent": true,
+   "source": "/:lang(zh|en)/plugins/office"
+  },
+  {
+   "destination": "/:lang?feature-request=1",
+   "permanent": true,
+   "source": "/:lang(zh|en)/feature-request"
+  },
+  {
+   "destination": "/:lang/legal/privacy",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/privacy"
+  },
+  {
+   "destination": "/:lang/legal/terms",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/terms"
+  },
+  {
+   "destination": "/:lang/account",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/login"
+  },
+  {
+   "destination": "/:lang/account",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/register"
+  },
+  {
+   "destination": "/:lang/account",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/signin"
+  },
+  {
+   "destination": "/:lang/account",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/signup"
+  },
+  {
+   "destination": "/:lang/start",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/download"
+  },
+  {
+   "destination": "/:lang/start",
+   "permanent": true,
+   "source": "/:lang([a-z]{2}|zh-hant)/downloads"
+  }
+ ],
+ "rewrites": [
+  {
+   "destination": "/web/index.html",
+   "source": "/web"
+  }
+ ],
+ "siteConfig": {
+  "addinOrigin": "https://addin.workdeck.ai",
+  "allowPaidSubmissions": false,
+  "currency": "USD",
+  "currencySymbol": "$",
+  "defaultLocale": "en",
+  "host": "www.workdeck.ai",
+  "icpFiling": "",
+  "id": "intl",
+  "legalEntity": {
+   "contactEmail": "hi@workdeck.ai",
+   "forum": {
+    "en": "the Hong Kong International Arbitration Centre (HKIAC)",
+    "zh": "香港国际仲裁中心（HKIAC）"
+   },
+   "governingLaw": {
+    "en": "the laws of Hong Kong SAR",
+    "zh": "中华人民共和国香港特别行政区法律"
+   },
+   "incorporatedOn": "2015-06-16",
+   "legalRepresentative": {
+    "en": "Li Nan",
+    "zh": "李楠"
+   },
+   "nameEn": "BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED",
+   "nameZh": "北京公富信息技术有限公司",
+   "registeredAddress": {
+    "en": "Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China",
+    "zh": "北京市朝阳区东三环中路1号1幢1单元15层1501内15单元"
+   },
+   "registrationAuthority": {
+    "en": "Beijing Chaoyang District Administration for Market Regulation",
+    "zh": "北京市朝阳区市场监督管理局"
+   },
+   "registrationLabel": {
+    "en": "Unified Social Credit Code",
+    "zh": "统一社会信用代码",
+    "zh-hant": "統一社會信用代碼"
+   },
+   "registrationNo": "911101053483482356"
+  },
+  "offersWpsAddin": false,
+  "origin": "https://www.workdeck.ai",
+  "otherSite": {
+   "host": "www.aiworkdeck.com",
+   "id": "cn",
+   "labelEn": "AI WorkDeck China",
+   "labelZh": "AI WorkDeck 国内站",
+   "origin": "https://www.aiworkdeck.com"
+  },
+  "paymentChannel": "stripe",
+  "publicSecurityFiling": "",
+  "showChineseEntityName": false,
+  "usdExchangeRate": 1
+ },
+ "siteOrigins": [
+  "https://www.workdeck.ai",
+  "https://workdeck.ai",
+  "https://www.aiworkdeck.us",
+  "https://aiworkdeck.us"
+ ]
+}

@@ -51,3 +51,9 @@ test('a new text is reported and does not fail; a new config value does', () => 
   assert.equal(value.added, false)
   assert.deepEqual(diff({ a: { 't.xml': 'a\nb' } }, { a: { 't.xml': 'a\nb' } }), [])
 })
+
+test('git ignores no file of the brand kit', () => {
+  const run = spawnSync('git', ['status', '--porcelain', '--ignored', '--', 'brand'], { cwd: REPO, encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(run.stdout.split('\n').filter((l) => l.startsWith('!!') && !l.includes('.DS_Store')), [])
+})
