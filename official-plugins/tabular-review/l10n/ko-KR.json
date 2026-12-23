@@ -194,7 +194,7 @@
   "panel.toast.migrated": "이전 표를 \"검토 표(이전됨)\"로 가져왔습니다. 이전 저장본이 불완전할 수 있으며, 확인하지 않은 셀은 다시 실행해야 합니다.",
   "panel.toast.rereadOk": "\"{f}\"을(를) 다시 읽었습니다",
   "panel.toast.rereadStill": "\"{f}\"은(는) 여전히 읽을 수 없습니다: {why}.",
-  "panel.err.upgrade": "이 AI WorkDeck 버전이 너무 오래되었습니다. 표 검토를 사용하려면 업데이트하세요.",
+  "panel.err.upgrade": "이 [[brand]] 버전이 너무 오래되었습니다. 표 검토를 사용하려면 업데이트하세요.",
   "panel.err.noProject": "먼저 프로젝트를 여세요.",
   "panel.err.permission": "이 작업을 할 권한이 없습니다.",
   "panel.err.quota": "저장 공간 또는 사용량 한도에 도달했습니다. 잠시 후 다시 시도하세요.",

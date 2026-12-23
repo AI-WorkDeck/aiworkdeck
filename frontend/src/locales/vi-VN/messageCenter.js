@@ -102,7 +102,7 @@ export default {
   "inviteValidity": "Mã có hiệu lực 24 giờ và chỉ dùng được một lần; tạo mã mới sẽ hủy mã trước.",
   "inviteGenerate": "Tạo mã",
   "inviteHintMember": "Bất kỳ ai có mã này đều có thể tham gia hội thoại và đọc các tin nhắn trước đó. Chỉ chia sẻ cho đúng người dự định. Có hiệu lực đến {time}.",
-  "inviteJoinHow": "Người nhận đăng nhập ứng dụng AI WorkDeck bằng tài khoản của chính mình và nhập mã tại “{center} → {chats} → {join}” hoặc trong “{plugin}”. Cổng khách hàng không chấp nhận mã này.",
+  "inviteJoinHow": "Người nhận đăng nhập ứng dụng [[brand]] bằng tài khoản của chính mình và nhập mã tại “{center} → {chats} → {join}” hoặc trong “{plugin}”. Cổng khách hàng không chấp nhận mã này.",
   "inviteCopy": "Sao chép mã",
   "inviteCopied": "Đã sao chép",
   "inviteDone": "Xong",

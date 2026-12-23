@@ -78,7 +78,7 @@ test('2: a token that the program does not replace is a difference', async () =>
 })
 
 test('2: a change inside the function that assembles the messages is a difference', () => scratch(async (dir) => {
-  copyOf(dir, 'frontend/src', 'frontend/package.json', 'office-addin/taskpane', 'design', 'scripts')
+  copyOf(dir, 'frontend/src', 'frontend/scripts', 'frontend/package.json', 'frontend/vite.config.js', 'office-addin/taskpane', 'design', 'scripts')
   if (fs.existsSync(path.join(REPO, 'brand'))) fs.symlinkSync(KIT_DIR, path.join(dir, 'brand'))
   const index = path.join(dir, 'frontend/src/i18n/index.js')
   const text = fs.readFileSync(index, 'utf8')

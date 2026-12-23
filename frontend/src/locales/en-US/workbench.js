@@ -28,7 +28,7 @@ export default {
     slow: "Still starting (first launch after an update can take longer)",
     details: "Details",
     hideDetails: "Hide details",
-    detailsBody: "AI WorkDeck runs a local service on this computer. It usually starts within seconds; after an update it can take up to a minute. If it has not started after 90 seconds, you will be offered a retry.",
+    detailsBody: "[[brand]] runs a local service on this computer. It usually starts within seconds; after an update it can take up to a minute. If it has not started after 90 seconds, you will be offered a retry.",
   },
   backendHealth: {
     externalUnavailable: 'Existing local service unavailable; check the app that started it',
@@ -163,9 +163,9 @@ export default {
   trialCountdown: 'Trial - {n} days left',
   reverifyCountdown: 'Verification needed - {n} days left',
   graceLegacyTitle: 'Your trial is ending',
-  graceLegacyBody: 'Trial-code unlocking stops working in {n} days. Create an account and sign in to keep going - every project and file stays on this computer and is unaffected. Contact hi@aiworkdeck.com if you need help.',
+  graceLegacyBody: 'Trial-code unlocking stops working in {n} days. Create an account and sign in to keep going - every project and file stays on this computer and is unaffected. Contact [[support.main]] if you need help.',
   graceReverifyTitle: 'Online verification needed',
-  graceReverifyBody: 'This account has not been re-verified online for a while; {n} days remain. Simply starting the app while connected completes it automatically - nothing for you to do. If this computer has no internet access, contact hi@aiworkdeck.com for an offline licence.',
+  graceReverifyBody: 'This account has not been re-verified online for a while; {n} days remain. Simply starting the app while connected completes it automatically - nothing for you to do. If this computer has no internet access, contact [[support.main]] for an offline licence.',
   openAccountPanel: 'Open account settings',
   trialBadge: 'Trial',
   expandSidebar: 'Expand Sidebar',
@@ -328,7 +328,7 @@ export default {
   adoptPendingCount: '{count} file(s) awaiting your decision',
   goHandle: 'Resolve',
   // Trial info dialog
-  trialInfoBody: 'You are on the trial version and all features are fully available. Upgrade to the full version to connect an AI WorkDeck account, sync purchased content, and use the AI WorkDeck Cloud channel.',
+  trialInfoBody: 'You are on the trial version and all features are fully available. Upgrade to the full version to connect an [[brand]] account, sync purchased content, and use the [[brand]] Cloud channel.',
   gotIt: 'Got It',
   learnFullVersion: 'Learn About the Full Version',
   // Bottom status bar

@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Chưa khả dụng",
   "tierDisabledNote": "Chúng tôi chưa mở dịch vụ này; đây không phải lỗi. Dịch vụ sẽ khả dụng tại đây khi được mở.",
   "holdNotice": "{credits} Credits đang được tạm giữ cho một phiên chuyển ngữ đang chạy; số tiền cuối cùng sẽ được tất toán khi hoàn tất.",
-  "tierPlatformNote": "Do AI WorkDeck cung cấp nguồn và tính phí dạng Credits theo mức sử dụng từ số dư tài khoản của bạn, nên bạn không cần tự mở tài khoản nhà cung cấp.",
+  "tierPlatformNote": "Do [[brand]] cung cấp nguồn và tính phí dạng Credits theo mức sử dụng từ số dư tài khoản của bạn, nên bạn không cần tự mở tài khoản nhà cung cấp.",
   "tierLocalNote": "Chạy trên thiết bị này. Không có dữ liệu nào rời khỏi máy và không sử dụng Credits nào.",
   "notConnectedTitle": "Chưa kết nối tài khoản nào",
   "notConnectedBody": "Các dịch vụ từ nền tảng được tất toán vào tài khoản website của bạn. Dán khóa tài khoản bắt đầu bằng awdk_ tại trang tài khoản để kết nối.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Số tiền không hợp lệ. Dùng 0 để tắt ngưỡng.",
   "lowBalanceNotice": "Số dư tài khoản là {credits} Credits, thấp hơn mức {threshold} Credits bạn đã đặt.",
   "aiRowName": "Trò chuyện & Viết lách cùng AI",
-  "aiRowDesc": "AI không sử dụng đường truyền này: yêu cầu mô hình đi thẳng từ thiết bị này đến nhà cung cấp bạn chọn và không bao giờ đi qua máy chủ AI WorkDeck. Nhà cung cấp, mô hình và số dư tài khoản được cấu hình trong Cài đặt AI.",
+  "aiRowDesc": "AI không sử dụng đường truyền này: yêu cầu mô hình đi thẳng từ thiết bị này đến nhà cung cấp bạn chọn và không bao giờ đi qua máy chủ [[brand]]. Nhà cung cấp, mô hình và số dư tài khoản được cấu hình trong Cài đặt AI.",
   "goAiSettings": "Mở Cài đặt AI",
   "localAsrPending": "Mô hình chuyển ngữ trên thiết bị chưa được tải xuống, nên tùy chọn \"Trên thiết bị này\" chưa khả dụng. Hãy bật \"Giữ bản ghi âm trên thiết bị này\" trong bảng cuộc họp để tải xuống tại đó (khoảng 1.5GB), hoặc tải xuống trong mục Thành phần."
 }

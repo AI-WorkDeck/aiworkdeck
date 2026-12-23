@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Aucun projet pour le moment. Créez un dossier de projet ou ouvrez un dossier déjà présent sur cet ordinateur.",
   "recentCurrent": "Projet actuel",
   "recentUpdated": "Modifié le {date}",
-  "guideStart": "Commencer avec AI WorkDeck",
+  "guideStart": "Commencer avec [[brand]]",
   "guideStartDesc": "Le parcours d'intégration sur notre site web : créer un projet, ajouter des documents, laisser l'IA rédiger.",
   "guideAiEdit": "Laisser l'IA réviser un document",
   "guideAiEditDesc": "Découvrez comment les avocats l'utilisent pour réviser des contrats, rédiger des conclusions et vérifier les pièces.",

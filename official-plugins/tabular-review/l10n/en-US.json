@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Your old table was imported as \"Review table (migrated)\". The old save may be incomplete; unconfirmed cells need to be run again.",
   "panel.toast.rereadOk": "Re-read \"{f}\"",
   "panel.toast.rereadStill": "\"{f}\" still cannot be read: {why}.",
-  "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update it to use Tabular review.",
+  "panel.err.upgrade": "This version of [[brand]] is too old. Please update it to use Tabular review.",
   "panel.err.noProject": "Open a project first.",
   "panel.err.permission": "You do not have permission to do this.",
   "panel.err.quota": "A storage or usage limit was reached. Please try again later.",

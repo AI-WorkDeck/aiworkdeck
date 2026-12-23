@@ -10,10 +10,9 @@ const root = createRoot(document.getElementById('app'));
 const h = React.createElement;
 let isEnglishMode = false;
 const EN_EXACT = {
-  'DPIA 工作台 · AI WorkDeck': 'DPIA Workbench · AI WorkDeck',
   'DPIA 工作台': 'DPIA Workbench',
   '材料、分析、补答、整改与报告，关联到同一评估版本。': 'Materials, analysis, Q&A follow-up, remediation, and reports linked to the same assessment revision.',
-  '正在连接 AI WorkDeck…': 'Connecting to AI WorkDeck…',
+  '正在连接…': 'Connecting…',
   '正在处理，请稍候…': 'Processing, please wait…',
   '插件 SDK 未加载，请重新打开工作台': 'Plugin SDK not loaded; please reopen DPIA Workbench',
   '请先打开项目，再使用 DPIA 工作台': 'Please open a project first before using DPIA Workbench',
@@ -142,7 +141,7 @@ function WorkbenchFrame({ adapter, events }) {
 function message(text, error = false) {
   root.render(h('main', { className: 'boot-message', role: error ? 'alert' : 'status' }, trEn(text)));
 }
-message('正在连接 AI WorkDeck…');
+message('正在连接…'); // the host has not named itself yet
 async function start() {
   if (!window.awd) throw new Error('插件 SDK 未加载，请重新打开工作台');
   const awd = window.awd;

@@ -3,7 +3,7 @@
 
 export default {
   "signOutDeviceLeftTitle": "Telah log keluar pada komputer ini",
-  "signOutDeviceLeftContent": "Laman web AI WorkDeck tidak dapat dihubungi, jadi komputer ini mungkin masih dipaparkan di «Peranti bersambung» pada halaman akaun anda. Jika anda tidak lagi menggunakannya, alih keluar di sana.",
+  "signOutDeviceLeftContent": "Laman web [[brand]] tidak dapat dihubungi, jadi komputer ini mungkin masih dipaparkan di «Peranti bersambung» pada halaman akaun anda. Jika anda tidak lagi menggunakannya, alih keluar di sana.",
   "updatePreparing": "Menyemak dan menyediakan kemas kini…",
   "updatePreparingMount": "Menyediakan kemas kini: melekapkan pemasang (biasanya mengambil beberapa minit)…",
   "updatePreparingPackage": "Menyediakan kemas kini: membungkus fail (biasanya mengambil beberapa minit)…",

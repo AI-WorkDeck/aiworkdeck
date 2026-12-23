@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Belum tersedia",
   "tierDisabledNote": "Kami belum membuka layanan ini; ini bukan kesalahan. Layanan akan dapat digunakan di sini setelah dibuka.",
   "holdNotice": "{credits} Credits dicadangkan oleh transkripsi yang sedang berlangsung; jumlah akhir akan diselesaikan saat selesai.",
-  "tierPlatformNote": "Disediakan oleh AI WorkDeck dan ditagihkan sebagai Credits dari saldo akun Anda sesuai pemakaian, sehingga Anda tidak perlu membuka akun vendor sendiri.",
+  "tierPlatformNote": "Disediakan oleh [[brand]] dan ditagihkan sebagai Credits dari saldo akun Anda sesuai pemakaian, sehingga Anda tidak perlu membuka akun vendor sendiri.",
   "tierLocalNote": "Berjalan di perangkat ini. Tidak ada data yang keluar dari perangkat dan tidak menggunakan Credits.",
   "notConnectedTitle": "Belum ada akun yang terhubung",
   "notConnectedBody": "Layanan dari platform diselesaikan melalui akun situs web Anda. Tempel kunci akun yang diawali dengan awdk_ di halaman akun untuk menghubungkan.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Jumlah tidak valid. Gunakan 0 untuk mematikan ambang batas.",
   "lowBalanceNotice": "Saldo akun adalah {credits} Credits, di bawah {threshold} Credits yang Anda tetapkan.",
   "aiRowName": "Obrolan & Penulisan AI",
-  "aiRowDesc": "AI tidak menggunakan jalur ini: permintaan model dikirim langsung dari perangkat ini ke penyedia yang Anda pilih dan tidak pernah melewati server AI WorkDeck. Penyedia, model, dan saldo akun dikonfigurasi di Pengaturan AI.",
+  "aiRowDesc": "AI tidak menggunakan jalur ini: permintaan model dikirim langsung dari perangkat ini ke penyedia yang Anda pilih dan tidak pernah melewati server [[brand]]. Penyedia, model, dan saldo akun dikonfigurasi di Pengaturan AI.",
   "goAiSettings": "Buka Pengaturan AI",
   "localAsrPending": "Model transkripsi di perangkat belum diunduh, sehingga opsi \"Di perangkat ini\" belum tersedia. Aktifkan \"Simpan rekaman di perangkat ini\" pada panel rapat untuk mengunduhnya di sana (sekitar 1,5 GB), atau unduh melalui Komponen."
 }

@@ -22,7 +22,7 @@ export default {
   "audioHint": "Jika perkhidmatan transkripsi tidak dikonfigurasikan, rakaman ini disimpan seperti sedia ada untuk didengar oleh penyelenggara.",
   "contextToggleExpand": "Lihat maklumat konteks yang dihantar bersama maklum balas ini ({summary})",
   "contextToggleCollapse": "Sembunyikan maklumat konteks yang dihantar bersama maklum balas ini ({summary})",
-  "submitHint": "Selepas dihantar, maklum balas ini dihantar kepada penyelenggara AI WorkDeck; salinan tempatan juga disimpan di bawah Tetapan → Maklum Balas Pengguna.",
+  "submitHint": "Selepas dihantar, maklum balas ini dihantar kepada penyelenggara [[brand]]; salinan tempatan juga disimpan di bawah Tetapan → Maklum Balas Pengguna.",
   "viewProgress": "Lihat Kemajuan",
   "retry": "Cuba Semula",
   "loading": "Memuatkan…",

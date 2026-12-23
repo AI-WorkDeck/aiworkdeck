@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Tabel lama Anda diimpor sebagai \"Tabel tinjauan (dimigrasikan)\". Penyimpanan lama mungkin tidak lengkap; sel yang belum dikonfirmasi perlu dijalankan lagi.",
   "panel.toast.rereadOk": "\"{f}\" sudah dibaca ulang",
   "panel.toast.rereadStill": "\"{f}\" masih tidak dapat dibaca: {why}.",
-  "panel.err.upgrade": "AI WorkDeck versi ini terlalu lama. Silakan perbarui untuk menggunakan Tinjauan Tabel.",
+  "panel.err.upgrade": "[[brand]] versi ini terlalu lama. Silakan perbarui untuk menggunakan Tinjauan Tabel.",
   "panel.err.noProject": "Buka proyek terlebih dahulu.",
   "panel.err.permission": "Anda tidak memiliki izin untuk melakukan ini.",
   "panel.err.quota": "Batas penyimpanan atau penggunaan tercapai. Silakan coba lagi nanti.",

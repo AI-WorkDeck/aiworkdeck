@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Eski tablonuz \"İnceleme tablosu (taşındı)\" olarak içe aktarıldı. Eski kayıt eksik olabilir; onaylanmamış hücrelerin yeniden çalıştırılması gerekir.",
   "panel.toast.rereadOk": "\"{f}\" yeniden okundu",
   "panel.toast.rereadStill": "\"{f}\" hâlâ okunamıyor: {why}.",
-  "panel.err.upgrade": "AI WorkDeck'in bu sürümü çok eski. Tablolu İnceleme'yi kullanmak için lütfen güncelleyin.",
+  "panel.err.upgrade": "[[brand:gen]] bu sürümü çok eski. Tablolu İnceleme'yi kullanmak için lütfen güncelleyin.",
   "panel.err.noProject": "Önce bir proje açın.",
   "panel.err.permission": "Bunu yapma yetkiniz yok.",
   "panel.err.quota": "Bir depolama veya kullanım sınırına ulaşıldı. Lütfen daha sonra tekrar deneyin.",

@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "लागत अज्ञात",
-    notBilled: "AI WorkDeck से बिल नहीं हुआ",
+    notBilled: "[[brand]] से बिल नहीं हुआ",
     pending: "हिसाब हो रहा है",
     estimate: "लगभग {amount}",
   },

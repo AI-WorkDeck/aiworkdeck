@@ -22,7 +22,7 @@ export default {
   "audioHint": "Se non è configurato alcun servizio di trascrizione, la registrazione viene conservata così com’è per i manutentori.",
   "contextToggleExpand": "Mostra le informazioni di contesto inviate con la segnalazione ({summary})",
   "contextToggleCollapse": "Nascondi le informazioni di contesto inviate con la segnalazione ({summary})",
-  "submitHint": "Dopo l’invio, la segnalazione viene inoltrata ai manutentori di AI WorkDeck; una copia locale resta disponibile in Impostazioni → Feedback utenti.",
+  "submitHint": "Dopo l’invio, la segnalazione viene inoltrata ai manutentori di [[brand]]; una copia locale resta disponibile in Impostazioni → Feedback utenti.",
   "viewProgress": "Vedi stato",
   "retry": "Riprova",
   "loading": "Caricamento…",

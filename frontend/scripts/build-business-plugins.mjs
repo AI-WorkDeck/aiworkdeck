@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
@@ -25,9 +25,6 @@ for (const id of ids.length ? ids : BUSINESS_PLUGINS) {
     cwd: root, stdio: 'inherit', env: { ...process.env, AWD_BUSINESS_PLUGIN: id, VITE_ROOT_DIR: resolve(root, 'plugin-app'), UNI_INPUT_DIR: resolve(root, 'plugin-app'), UNI_OUTPUT_DIR: resolve(root, '../official-plugins', id, 'web') },
   })
   if (result.status !== 0) process.exit(result.status || 1)
-  const assets = resolve(root, '../official-plugins', id, 'web/static')
-  await mkdir(assets, { recursive: true })
-  await copyFile(resolve(root, '../brand/aiworkdeck/logo/mark.png'), resolve(assets, 'iconmark_v2.png'))
   await licenseAssets(resolve(root, '../official-plugins', id, 'web'))
   // Freshness stamp checked in CI (scripts/check-business-plugin-bundles.mjs, dev-board#2044).
   const inputs = JSON.parse(await readFile(tmpInputsPath(id), 'utf8'))

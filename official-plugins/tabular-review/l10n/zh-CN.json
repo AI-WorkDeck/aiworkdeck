@@ -194,7 +194,7 @@
   "panel.toast.migrated": "已把旧版的表导入“审阅表（旧版迁移）”。旧版保存可能不全，没确认的格子要重新运行。",
   "panel.toast.rereadOk": "已重读“{f}”",
   "panel.toast.rereadStill": "“{f}”还是读不了：{why}。",
-  "panel.err.upgrade": "这个版本的 AI WorkDeck 太旧，请升级后再用表格审阅。",
+  "panel.err.upgrade": "这个版本的 [[brand]] 太旧，请升级后再用表格审阅。",
   "panel.err.noProject": "先打开一个项目。",
   "panel.err.permission": "没有权限做这件事。",
   "panel.err.quota": "超出了存储或调用的上限，请稍后再试。",

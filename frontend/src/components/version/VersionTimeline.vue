@@ -285,8 +285,8 @@ export default {
 
 <style lang="scss" scoped>
 $rail-main: var(--awd-accent);
-$rail-main-line: rgba(46, 90, 80, .28);
-$rail-draft-line: rgba(137, 168, 160, .45);
+$rail-main-line: color-mix(in srgb, var(--awd-accent) 28%, transparent);
+$rail-draft-line: color-mix(in srgb, var(--awd-mint) 45%, transparent);
 
 .timeline { flex: 1; padding: 12rpx 0; }
 .timeline-empty { padding: 24rpx; color: var(--awd-text-3); font-size: 26rpx; }

@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "費用不明",
-    notBilled: "AI WorkDeck の課金対象外",
+    notBilled: "[[brand]] の課金対象外",
     pending: "精算中",
     estimate: "約 {amount}",
   },

@@ -24,7 +24,7 @@ export default {
   "reopenCheckout": "重新打开付款页面",
   "checkPaymentStatus": "我已完成支付，立即确认",
   "confirmSubscribe": "确认支付 {amount} 开通",
-  "signInRequiredNotice": "需要连接 AI WorkDeck 账户才能开通通行证并同步授权",
+  "signInRequiredNotice": "需要连接 [[brand]] 账户才能开通通行证并同步授权",
   "extractSpendTitle": "确认 AI 提取费用",
   "extractSpendBody": "“{plugin}”将调用 AI 约 {calls} 次，预计费用约 {amount}，实际金额以结算为准。是否开始提取？",
   "extractSpendBodyNoAmount": "“{plugin}”将调用 AI 约 {calls} 次，费用以结算为准。是否开始提取？",

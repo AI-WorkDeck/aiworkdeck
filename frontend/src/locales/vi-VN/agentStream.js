@@ -14,8 +14,8 @@ export default {
   "stoppedWithError": "Lỗi tạo nội dung, đã gián đoạn",
   "stopAlreadyFinished": "Lượt chạy này đã kết thúc; không có gì cần dừng",
   "alreadyStreamingToast": "AI vẫn đang chạy. Hãy đợi hoàn tất hoặc nhấp vào Dừng.",
-  "regionBlockedNotice": "> **Mô hình này không khả dụng ở khu vực mạng hiện tại của bạn**: các mô hình đặt ở nước ngoài bị nhà cung cấp chặn khi truy cập từ mạng Trung Quốc đại lục. Hãy chuyển sang kênh Đám mây AI WorkDeck trong Cài đặt, hoặc chọn mô hình được đánh dấu khả dụng ở cả hai khu vực rồi gửi lại.",
-  "quotaExhaustedNotice": "> **Đã hết hạn mức dịch vụ AI**: số dư hoặc hạn ngạch của kênh hiện tại đã hết. Nếu dùng khóa riêng, hãy nạp thêm tại nhà cung cấp (như OpenRouter); nếu dùng kênh Đám mây AI WorkDeck, hãy kiểm tra phân bổ hạn mức trên trang tài khoản.",
+  "regionBlockedNotice": "> **Mô hình này không khả dụng ở khu vực mạng hiện tại của bạn**: các mô hình đặt ở nước ngoài bị nhà cung cấp chặn khi truy cập từ mạng Trung Quốc đại lục. Hãy chuyển sang kênh Đám mây [[brand]] trong Cài đặt, hoặc chọn mô hình được đánh dấu khả dụng ở cả hai khu vực rồi gửi lại.",
+  "quotaExhaustedNotice": "> **Đã hết hạn mức dịch vụ AI**: số dư hoặc hạn ngạch của kênh hiện tại đã hết. Nếu dùng khóa riêng, hãy nạp thêm tại nhà cung cấp (như OpenRouter); nếu dùng kênh Đám mây [[brand]], hãy kiểm tra phân bổ hạn mức trên trang tài khoản.",
   "contextOverflowNotice": "> **Cuộc trò chuyện vượt quá cửa sổ ngữ cảnh của mô hình**: đã thử nén tự động nhưng vẫn vượt giới hạn. Hãy bắt đầu cuộc trò chuyện mới, hoặc đính kèm ít tệp hơn hay tệp ngắn hơn.",
   "networkUnreachableNotice": "> **Kết nối mạng thất bại**: máy này không thể kết nối tới dịch vụ AI (mạng có thể bị ngắt hoặc cài đặt mạng có vấn đề). Hãy kiểm tra kết nối và gửi lại tin nhắn.",
   "dataPolicyUnavailableNotice": "> **Mô hình tạm thời không khả dụng.** Hãy thử lại sau giây lát hoặc chọn mô hình khác.",
@@ -63,6 +63,6 @@ export default {
   "bqtInsufficientPoints": "Không đủ điểm Baoqingtian. Hãy nạp điểm trong ứng dụng Baoqingtian rồi thử lại.",
   "bqtOutstandingDebt": "Lần trừ điểm trước đó không thành công. Hãy nạp điểm trong ứng dụng Baoqingtian rồi liên hệ bộ phận hỗ trợ.",
   "bqtUnavailable": "Dịch vụ Baoqingtian tạm thời không khả dụng. Vui lòng thử lại sau.",
-  "bqtRechargeViaBqt": "Thành viên Baoqingtian nạp điểm hoặc gia hạn trong ứng dụng Baoqingtian; AI WorkDeck không nhận thanh toán cho tài khoản này.",
+  "bqtRechargeViaBqt": "Thành viên Baoqingtian nạp điểm hoặc gia hạn trong ứng dụng Baoqingtian; [[brand]] không nhận thanh toán cho tài khoản này.",
   "stopConfirmedWithEdits": "Đã dừng. Đã áp dụng {count} chỉnh sửa tài liệu."
 }

@@ -8,33 +8,18 @@
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import path from 'node:path'
+import { signInCopy } from '../../brand/tools/vite-plugin-brand.mjs'
 
 const frontendRoot = process.cwd()
 const jsonPath = path.resolve(frontendRoot, '../brand/aiworkdeck/copy.json')
 const LANGS = [
   { lang: 'zh', locale: 'zh-CN' },
+  { lang: 'zh-Hant', locale: 'zh-TW' },
   { lang: 'en', locale: 'en-US' },
 ]
 
 const { copy } = JSON.parse(readFileSync(jsonPath, 'utf8'))
 const { name } = JSON.parse(readFileSync(path.resolve(frontendRoot, '../brand/aiworkdeck/brand.json'), 'utf8'))
-
-/** 由 JSON 推出某语言应有的 brand.* 扁平键值（sources 保持 JSON 顺序）。 */
-function expectedFor(lang) {
-  const out = new Map()
-  out.set('brand', name.full)
-  out.set('edition', copy.edition[lang])
-  out.set('tagline', copy.tagline[lang])
-  out.set('taglineAccent', copy.tagline.accent[lang])
-  out.set('lead', copy.lead[lang])
-  for (const s of copy.sources) {
-    out.set(`sources.${s.key}`, s[lang])
-    if (s.intl) out.set(`sources.${s.key}Intl`, s.intl[lang])
-  }
-  out.set('sourcesCaption', copy.sourcesCaption[lang])
-  out.set('valueStatement', copy.valueStatement[lang])
-  return out
-}
 
 function flatten(obj, prefix = '') {
   const out = new Map()
@@ -59,7 +44,7 @@ for (const { lang, locale } of LANGS) {
   const brand = mod.default && mod.default.unlock && mod.default.unlock.brand
   if (!brand) { fail(`${locale}/onboarding.js 缺 unlock.brand`); continue }
 
-  const expected = expectedFor(lang)
+  const expected = flatten(signInCopy(copy, '[[brand]]', lang))
   const actual = flatten(brand)
   for (const [k, v] of expected) {
     if (!actual.has(k)) fail(`${locale}: 缺键 unlock.brand.${k}（JSON 值「${v}」）`)

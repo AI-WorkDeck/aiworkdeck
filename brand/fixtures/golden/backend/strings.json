@@ -192,9 +192,9 @@
   "1 \"zh-CN\": \"无法连接此本地实例。请使用您的用户账户打开 AI WorkD": "\"zh-CN\": \"无法连接此本地实例。请使用您的用户账户打开 AI WorkDeck 后重试。\",",
   "1 \"zh-TW\": \"無法連線此本機執行個體。請使用您的使用者帳戶開啟 AI Wo": "\"zh-TW\": \"無法連線此本機執行個體。請使用您的使用者帳戶開啟 AI WorkDeck 後重試。\","
  },
- "backend/src/main/resources/plugin-dev/awd-plugin-sdk.js": {
-  "1 * AI WorkDeck 插件 SDK v1 —— postMessage 桥": "* AI WorkDeck 插件 SDK v1 —— postMessage 桥。",
-  "1 /** 糖衣：光标处插入文本（Writer 走修订，署名 AI WorkDeck": "/** 糖衣：光标处插入文本（Writer 走修订，署名 AI WorkDeck） */"
+ "backend/src/main/resources/plugin-dev/manifest.schema.json": {
+  "1 \"$id\": \"urn:aiworkdeck:plugin-manifest:1": "\"$id\": \"urn:aiworkdeck:plugin-manifest:1.6\",",
+  "1 \"title\": \"AI WorkDeck plugin manifest (S": "\"title\": \"AI WorkDeck plugin manifest (SDK 1.6)\","
  },
  "backend/src/main/resources/prompts/system_prompt.en.md": {
   "1 You are a **Senior Legal Assistant** wit": "You are a **Senior Legal Assistant** with 20 years of experience in international commercial and general legal practice, working within **AI WorkDeck**. Your goal is to assist lawyers with rigorous legal analysis and automated tools."

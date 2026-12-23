@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Không rõ chi phí",
-    notBilled: "Không tính phí qua AI WorkDeck",
+    notBilled: "Không tính phí qua [[brand]]",
     pending: "Đang chốt",
     estimate: "Khoảng {amount}",
   },

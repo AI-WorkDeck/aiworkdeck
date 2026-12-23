@@ -70,7 +70,7 @@
         <view class="legal-notice">
           <text class="legal-line legal-strong">{{ legalProductLine }}</text>
           <text class="legal-line">{{ $t('admin.legalLicense') }}</text>
-          <view class="legal-line legal-links">
+          <view v-if="LEGAL_URLS" class="legal-line legal-links">
             <text>{{ $t('admin.legalSourceLabel') }}</text>
             <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.source)">{{ LEGAL_URLS.source }}</text>
             <text> · {{ $t('admin.legalLicenseLabel') }}</text>
@@ -187,7 +187,7 @@
           <McpConnectionsPanel :focus-id="initialService" />
         </scroll-view>
 
-        <!-- 账户与用量（仅桌面端：连接 AI WorkDeck 账户、余额） -->
+        <!-- 账户与用量（仅桌面端：连接 产品账户、余额） -->
         <scroll-view
           v-else-if="activeNav === 'account'"
           scroll-y
@@ -333,7 +333,7 @@
                     </view>
                   </view>
                   <!-- Circle 联盟所徽章与包晴天晴天币月度额度（dev-board#1665） -->
-                  <view v-if="walletCircleFirm" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(46, 90, 80, 0.08);">
+                  <view v-if="walletCircleFirm" style="margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: color-mix(in srgb, var(--awd-accent) 8%, transparent);">
                     <text style="font-size: 13px; font-weight: 600; color: #256F46;">
                       {{ $t('admin.walletCircleBadge', { firm: walletCircleFirm.name || walletCircleFirm.code, suffix: walletCircleFirm.suffix }) }}
                     </text>
@@ -1096,6 +1096,7 @@
 </template>
 
 <script>
+import { DOWNLOAD_PAGE, SOURCE_URL } from '@/config/brand.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
   getAdminConfig, saveAdminConfig,
@@ -1242,11 +1243,12 @@ export default {
     return {
       // 「关于」区块的三条链接（AGPL §0 告示）。仓库根 LICENSE = AGPL-3.0，
       // 商标说明 = legal/TRADEMARKS.md，都指 master 分支的常驻路径。
-      LEGAL_URLS: {
-        source: 'https://github.com/AI-WorkDeck/aiworkdeck',
-        license: 'https://github.com/AI-WorkDeck/aiworkdeck/blob/master/LICENSE',
-        trademarks: 'https://github.com/AI-WorkDeck/aiworkdeck/blob/master/legal/TRADEMARKS.md',
-      },
+      // 品牌没有给源码地址时整行不显示。
+      LEGAL_URLS: SOURCE_URL ? {
+        source: SOURCE_URL,
+        license: `${SOURCE_URL}/blob/master/LICENSE`,
+        trademarks: `${SOURCE_URL}/blob/master/legal/TRADEMARKS.md`,
+      } : null,
       // 侧栏用户卡（头像/昵称/@用户名）。loadUserInfo() 先读缓存再拉 /api/auth/me 合并。
       userInfo: {
         id: null,
@@ -1447,12 +1449,13 @@ export default {
       return keys[this.update && this.update.progress && this.update.progress.stage] || 'shell.updatePreparing'
     },
     /**
-     * 「关于」首行：产品名 + 版本 + 版权。品牌名与版本号不进 i18n（专名 + 数字）。
+     * 「关于」首行：产品名 + 版本 + 版权。
      * 版本取自 loadUpdateStatus() 拉回的桌面端状态；浏览器端拿不到，就只显示产品名。
      */
     legalProductLine() {
       const v = this.update.effectiveVersion || this.update.appVersion || ''
-      return (v ? 'AI WorkDeck ' + v : 'AI WorkDeck') + ' · ' + this.$t('admin.legalCopyright')
+      const name = this.$t('common.productName')
+      return (v ? name + ' ' + v : name) + ' · ' + this.$t('admin.legalCopyright')
     },
     isDesktop() {
       return !!(host.model)
@@ -1776,7 +1779,7 @@ export default {
     this._onAccountChanged = () => this.onAccountChanged()
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
     if (this.isDesktop) {
-      // AI 面板的「AI WorkDeck 云端」选项是否可选，取决于是否已连接账户。
+      // AI 面板的「产品云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
       this.loadPlatformAiAvailability()
       // 名字与头像归谁管 + 默认名时引导一次（每个 accountId 只弹一次）
@@ -2000,7 +2003,7 @@ export default {
       })
     },
     handleUpdateOpenDownload() {
-      const page = (this.update.majorAvailable && this.update.majorAvailable.page) || 'https://www.aiworkdeck.com'
+      const page = (this.update.majorAvailable && this.update.majorAvailable.page) || DOWNLOAD_PAGE
       host.shell.openExternal(page)
     },
     formatUpdateTime(iso) {
@@ -2955,7 +2958,7 @@ export default {
       }
     },
     /**
-     * 「登录 AI WorkDeck 账户」（登录后置，dev-board#1046）：与各功能触发点同一个就地登录弹层。
+     * 「登录 产品账户」（登录后置，dev-board#1046）：与各功能触发点同一个就地登录弹层。
      * 成功后的刷新走 awd:account-changed 广播（onAccountChanged），这里不再重复一遍。
      */
     async onLoginAccount() {
@@ -3170,7 +3173,7 @@ export default {
 <style lang="scss" scoped>
 @import '@/components/settings/settings.scss';
 
-/* AI WorkDeck Color System */
+/* Colour system */
 $brand-mint: var(--awd-mint);
 
 $brand-accent: $brand-mint;
@@ -3180,7 +3183,7 @@ $brand-accent: $brand-mint;
   --awd-font-size-kpi: 22px;
   --awd-font-size-balance: 28px;
   min-height: 100vh;
-  /* AI WorkDeck Palette Background */
+  /* Palette background */
   background: linear-gradient(135deg, var(--awd-bg) 0%, var(--awd-halo-page) 100%);
   display: flex;
   flex-direction: column;

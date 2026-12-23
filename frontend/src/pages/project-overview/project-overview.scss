@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* Color Config - AI WorkDeck Palette */
+/* Color config */
 $color-accent: var(--awd-mint); // Mint Green
 
 /* Mixins */
@@ -673,7 +673,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .left-rail {
   width: 56px;
   min-height: 0;
-  background-color: var(--awd-bg); // AI WorkDeck Gray-Pale (Light Mode)
+  background-color: var(--awd-bg); // Gray-Pale (Light Mode)
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3017,7 +3017,7 @@ $color-accent: var(--awd-mint); // Mint Green
   display: block;
 }
 
-/* Inline Tag Style - AI WorkDeck Brand Colors */
+/* Inline Tag Style - Brand Colors */
 .ai-tag {
   display: inline-flex;
   align-items: center;
@@ -3037,13 +3037,13 @@ $color-accent: var(--awd-mint); // Mint Green
   white-space: nowrap;
   flex-shrink: 1;
   min-width: 2.5em;
-  box-shadow: 0 1px 3px rgba(46, 90, 80, 0.2);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--awd-accent) 20%, transparent);
   transition: all 0.15s ease;
 }
 
 .ai-tag:hover {
   background: linear-gradient(135deg, var(--awd-accent-hover) 0%, var(--awd-accent) 100%);
-  box-shadow: 0 2px 6px rgba(46, 90, 80, 0.3);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--awd-accent) 30%, transparent);
 }
 
 .ai-input-footer {
@@ -3184,7 +3184,7 @@ $color-accent: var(--awd-mint); // Mint Green
 
   &:hover {
     border-color: var(--awd-mint);
-    box-shadow: 0 2px 8px rgba(137, 168, 160, 0.2);
+    box-shadow: 0 2px 8px color-mix(in srgb, var(--awd-mint) 20%, transparent);
     background: var(--awd-surface);
   }
 }
@@ -3934,7 +3934,7 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 .form-dialog-label {
   font-size: 26rpx;
-  color: var(--awd-text); /* AI WorkDeck Dark Blue/Gray */
+  color: var(--awd-text); /* Dark Blue/Gray */
   font-weight: 600;
   margin-bottom: 12rpx;
   display: block;
@@ -4192,7 +4192,7 @@ $color-accent: var(--awd-mint); // Mint Green
   justify-content: center;
 }
 
-/* AI WorkDeck Dialog System (Copied for project-overview.vue usage) */
+/* Dialog System (Copied for project-overview.vue usage) */
 .awd-dialog-mask {
   position: fixed;
   top: 0;
@@ -4290,7 +4290,7 @@ $color-accent: var(--awd-mint); // Mint Green
 
 .awd-btn-primary:hover {
   background: var(--awd-accent-hover);
-  box-shadow: 0 4px 6px -1px rgba(46, 90, 80, 0.2);
+  box-shadow: 0 4px 6px -1px color-mix(in srgb, var(--awd-accent) 20%, transparent);
 }
 
 .awd-btn-secondary {
@@ -4329,7 +4329,7 @@ $color-accent: var(--awd-mint); // Mint Green
 .awd-input:focus {
   border-color: var(--awd-accent);
   outline: none;
-  box-shadow: 0 0 0 3px rgba(46, 90, 80, 0.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--awd-accent) 10%, transparent);
 }
 
 .awd-field {
@@ -4443,7 +4443,7 @@ $color-accent: var(--awd-mint); // Mint Green
   flex: 1; /* Allow taking space left of search */
 }
 
-/* AI WorkDeck Style Tabs */
+/* Tabs */
 .panel-tabs.awd-style {
   background: transparent;
   padding: 0;

@@ -4,11 +4,11 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "社群版",
-      "tagline": "律師的 IDE",
+      "tagline": "律師的 IDE",  // brand-ok: default brand copy; other brands use copy.json
       "taglineAccent": "IDE",
-      "lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",
+      "lead": "為法律人與文件工作者打造的 AI 工作台。文件、溝通、研究，在同一個空間裡有序展開。",  // brand-ok: default brand copy; other brands use copy.json
       "sources": {
         "document": "Word 文件",
         "mail": "電子郵件",
@@ -22,8 +22,8 @@ export default {
         "law": "法規與案例庫",
         "folder": "案件資料夾"
       },
-      "sourcesCaption": "十類工作來源，匯聚到同一張案頭",
-      "valueStatement": "幫法律人聚焦專業判斷"
+      "sourcesCaption": "十類工作來源，匯聚到同一張案頭",  // brand-ok: default brand copy; other brands use copy.json
+      "valueStatement": "幫法律人聚焦專業判斷"  // brand-ok: default brand copy; other brands use copy.json
     },
     "hongKong": "香港",
     "siteCn": "中國大陸",
@@ -94,13 +94,13 @@ export default {
     "consentFailed": "沒有記上，請再點一次",
     "consentLater": "以後再說",
     "crossBorderNoticeTitle": "向境外提供個人資訊的單獨同意",
-    "crossBorderNoticeBody": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊，國際站使用 OpenRouter。提交給 AI 的文字與相關檔案片段用於模型推論和計費；所選模型可能在境外處理這些內容。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
+    "crossBorderNoticeBody": "國內站透過 [[brand]] 伺服器接入阿里雲百鍊，國際站使用 OpenRouter。提交給 AI 的文字與相關檔案片段用於模型推論和計費；所選模型可能在境外處理這些內容。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
     "agreementRequired": "需勾選同意《服務條款》與《隱私政策》後繼續",
     "crossBorderRequired": "需勾選跨境傳輸的單獨同意後繼續",
     "consentBothRequired": "請先勾選兩項同意",
     "crossBorderLabelDomestic": "單獨同意：送入 AI 的內容可能涉及境外處理",
     "crossBorderNoticeTitleDomestic": "可能涉及境外處理的單獨同意",
-    "crossBorderNoticeBodyDomestic": "國內站透過 AI WorkDeck 伺服器接入阿里雲百鍊。提交給 AI 的文字與相關檔案片段用於模型推論和計費；視所選模型，可能涉及境外處理。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
+    "crossBorderNoticeBodyDomestic": "國內站透過 [[brand]] 伺服器接入阿里雲百鍊。提交給 AI 的文字與相關檔案片段用於模型推論和計費；視所選模型，可能涉及境外處理。你可以在設定中撤回同意，撤回後平台 AI 通道停用。",
     "crossBorderRequiredDomestic": "需勾選「可能涉及境外處理」的單獨同意後繼續",
     "switchSiteTitle": "切換站點",
     "switchSiteContent": "切換到「{name}」會清掉本機與目前站點相關的資料：帳戶連線、已購權益快取、平台 AI 金鑰，以及用帳戶 Key 解鎖的授權（試用碼解鎖不受影響）。",

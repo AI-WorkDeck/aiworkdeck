@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand } from '../lib/brand.mjs'
-import brandPlugin from '../vite-plugin-brand.mjs'
+import brandPlugin, { brandMessages, signInCopy } from '../vite-plugin-brand.mjs'
 
 const REPO = path.resolve(KIT_DIR, '..')
 const ACME = path.join(KIT_DIR, 'fixtures/acme')
@@ -46,33 +47,107 @@ test('another brand gets its colours, fonts, radius and shadows in all four file
   assert.match(editor, /@font-face \{ font-family: 'Acme Sans'; src: url\('\.\/static\/brand-fonts\/AcmeSans-Regular\.ttf'\)/)
   const page = main.transformIndexHtml.handler(read('frontend/index.html'))
   assert.ok(page.includes(`--awd-bg, ${palette.roles.light.bg}`) && page.includes(`content="${palette.roles.dark.bg}"`))
+  assert.ok(main.transform(read('frontend/src/pages.json'), '/src/pages-json-js').code.includes(`"backgroundColor": "${palette.roles.light.bg}"`))
   for (const text of [app, office, editor]) assert.ok(!text.includes(`: ${was};`))
 })
 
-test('a brand without optional fields still exports them', () => {
+test('a brand without optional fields still exports them', async () => {
   const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
-  assert.match(main.load(main.resolveId('virtual:brand')), /export const source = undefined\n/)
+  assert.match(await main.load(main.resolveId('virtual:brand')), /export const source = undefined\n/)
 })
 
 test('a brand with light colours only and no shadows builds', () => {
   const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
-  const { bg } = loadBrand({ dir: path.join(KIT_DIR, 'fixtures/onesite') }).palette.roles.light
+  const { palette, theme } = loadBrand({ dir: path.join(KIT_DIR, 'fixtures/onesite') })
+  const { bg } = palette.roles.light
+  assert.equal(theme.shadows, undefined)
   const app = main.transform(read('frontend/src/App.vue'), 'App.vue').code
   assert.equal(app.split(`--awd-bg: ${bg};`).length, 3)
-  assert.match(app, /--awd-shadow-island: 0 /)
+  assert.ok(app.includes(`--awd-shadow-island: ${palette.roles.light['shadow-md']};`), 'its own colours, not those of the default brand')
   assert.equal(main.transformIndexHtml.handler(read('frontend/index.html')).split(bg).length, 5)
 })
 
-test('virtual:brand and pictures come from the brand folder', () => {
+test('virtual:brand and pictures come from the brand folder', async () => {
   const { main } = plugin({ AWD_BRAND_DIR: ACME }, LOGOS)
   assert.equal(main.resolveId('virtual:brand'), main.resolveId('#brand'))
-  const code = main.load(main.resolveId('virtual:brand'))
+  const code = await main.load(main.resolveId('virtual:brand'))
   assert.match(code, /export const id = "acme"/)
   assert.match(code, /export const isDefault = false/)
-  assert.equal(main.load(main.resolveId('/static/iconmark_v2.png')), 'export default "./static/iconmark_v2.png"')
+  assert.equal(await main.load(main.resolveId('/static/iconmark_v2.png')), 'export default "./static/iconmark_v2.png"')
   assert.equal(main.resolveId('/static/close.png'), undefined)
   const emitted = {}
   main.generateBundle.call({ emitFile: (f) => { emitted[f.fileName] = f.source } })
   assert.deepEqual(emitted['static/iconmark_v2.png'], fs.readFileSync(assetPath(loadBrand({ dir: ACME }), 'logo.mark')))
   assert.deepEqual(Object.keys(emitted).sort(), ['static/brand-fonts/AcmeSans-Regular.ttf', 'static/iconmark_v2.png', 'static/logo_full_v2.png'])
+})
+
+test('locale files carry the name, its grammar forms, the company, the address and the data folder of the brand', async () => {
+  const messages = (brand, rel) => brandMessages(path.join(REPO, 'frontend/src/locales', rel), brand)
+  const acme = loadBrand({ dir: ACME })
+  const texts = async (rel) => JSON.stringify(await messages(acme, rel))
+  for (const [rel, expected] of [
+    ['tr-TR/account.js', acme.brand.name.locales['tr-TR'].forms.acc],
+    ['zh-CN/admin.js', acme.brand.company.legalName.zh],
+    ['en-US/workbench.js', acme.brand.contact.supportEmail],
+    ['en-US/market.js', `~/${acme.brand.ids.dataDirName}/plugins/`],
+  ]) assert.ok((await texts(rel)).includes(expected), `${rel} has "${expected}"`)
+  for (const locale of fs.readdirSync(path.join(REPO, 'frontend/src/locales')).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) {
+    for (const file of fs.readdirSync(path.join(REPO, 'frontend/src/locales', locale))) {
+      const text = await texts(`${locale}/${file}`)
+      assert.ok(!text.includes('[[brand') && !/AI[ -]WorkDeck/.test(text), `${locale}/${file}`)
+    }
+  }
+})
+
+test('zh-TW gets the traditional copy, or the simplified one line by line when it is missing', () => {
+  const { copy } = loadBrand({ dir: DEFAULT_BRAND_DIR }).copy
+  assert.equal(signInCopy(copy, 'x', 'zh-Hant').tagline, '律師的 IDE')
+  const partial = structuredClone(copy)
+  delete partial.lead['zh-Hant']
+  assert.equal(signInCopy(partial, 'x', 'zh-Hant').lead, copy.lead.zh)
+  assert.equal(signInCopy(partial, 'x', 'zh-Hant').edition, copy.edition['zh-Hant'])
+})
+
+test('the sign-in panel shows copy.json of the brand', async () => {
+  const file = (locale) => path.join(REPO, 'frontend/src/locales', locale, 'onboarding.js')
+  const acme = loadBrand({ dir: ACME })
+  assert.equal((await brandMessages(file('zh-CN'), acme)).unlock.brand.tagline, acme.copy.copy.tagline.zh)
+  assert.equal((await brandMessages(file('de-DE'), acme)).unlock.brand.tagline, acme.copy.copy.tagline.en)
+  const own = loadBrand({ dir: DEFAULT_BRAND_DIR })
+  assert.deepEqual((await brandMessages(file('en-US'), own)).unlock.brand, signInCopy(own.copy.copy, own.brand.name.full, 'en'))
+})
+
+test('a brand offers its own languages only; a missing form names the language, the form and the file', async () => {
+  const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
+  const locales = path.join(REPO, 'frontend/src/locales')
+  assert.equal(await main.load(path.join(locales, 'tr-TR/account.js')), 'export default {}')
+  assert.ok((await main.load(path.join(locales, 'zh-CN/account.js'))).length > 1000)
+  for (const rel of ['frontend/src/locales/registry.js', 'office-addin/taskpane/locales/registry.js']) {
+    const registry = await import(`data:text/javascript,${encodeURIComponent(main.transform(read(rel), rel).code)}`)
+    assert.deepEqual([...registry.SUPPORTED_LOCALE_CODES], ['zh-CN', 'en-US'], rel)
+    assert.equal(registry.matchSystemLocale('tr'), 'en-US')
+  }
+  const acme = loadBrand({ dir: ACME })
+  delete acme.brand.name.locales['tr-TR'].forms.acc
+  await assert.rejects(brandMessages(path.join(locales, 'tr-TR/account.js'), acme), /tr-TR\/account\.js uses \[\[brand:acc\]\].*name\.locales\.tr-TR\.forms\.acc to .*acme\/brand\.json/)
+})
+
+test('a name with quotes and signs is written correctly into pages.json and the page title', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-name-'))
+  try {
+    fs.cpSync(path.join(KIT_DIR, 'fixtures/onesite'), dir, { recursive: true })
+    const file = path.join(dir, 'brand.json')
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+    json.name.locales = { 'zh-CN': { full: 'Law "A&B" <Desk>' } }
+    fs.writeFileSync(file, JSON.stringify(json))
+    const { main, scss } = plugin({ AWD_BRAND_DIR: dir })
+    assert.equal(scss.transformIndexHtml.handler('<title>[[brand]]</title>'), '<title>Law &quot;A&amp;B&quot; &lt;Desk&gt;</title>')
+    assert.equal(JSON.parse(main.transform('{"name": "[[brand]]"}', '/src/manifest-json-js').code).name, 'Law "A&B" <Desk>')
+  } finally { fs.rmSync(dir, { recursive: true }) }
+})
+
+test('a text whose token is empty for the brand stops the build', async () => {
+  const acme = loadBrand({ dir: ACME })
+  acme.brand.contact.supportEmail = ''
+  await assert.rejects(brandMessages(path.join(REPO, 'frontend/src/locales/en-US/workbench.js'), acme), /uses \[\[support\.main\]\], which brand "acme" does not have or leaves empty/)
 })

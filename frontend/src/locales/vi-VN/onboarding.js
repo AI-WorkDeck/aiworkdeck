@@ -4,7 +4,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Phiên bản Cộng đồng",
       "tagline": "IDE dành cho luật sư.",
       "taglineAccent": "dành cho luật sư.",
@@ -94,13 +94,13 @@ export default {
     "consentFailed": "Không lưu được. Vui lòng thử lại.",
     "consentLater": "Để sau",
     "crossBorderNoticeTitle": "Thông báo chuyển dữ liệu xuyên biên giới",
-    "crossBorderNoticeBody": "Trang Trung Quốc kết nối Alibaba Cloud Bailian qua máy chủ AI WorkDeck; trang quốc tế dùng OpenRouter. Văn bản và trích đoạn tệp gửi cho AI được dùng để suy luận và tính phí. Tùy mô hình, dữ liệu có thể được xử lý ngoài Trung Quốc đại lục. Việc rút lại sự đồng ý trong Cài đặt sẽ tắt kênh AI của nền tảng.",
+    "crossBorderNoticeBody": "Trang Trung Quốc kết nối Alibaba Cloud Bailian qua máy chủ [[brand]]; trang quốc tế dùng OpenRouter. Văn bản và trích đoạn tệp gửi cho AI được dùng để suy luận và tính phí. Tùy mô hình, dữ liệu có thể được xử lý ngoài Trung Quốc đại lục. Việc rút lại sự đồng ý trong Cài đặt sẽ tắt kênh AI của nền tảng.",
     "agreementRequired": "Tick vào ô để chấp nhận Điều khoản Dịch vụ và Chính sách Quyền riêng tư để tiếp tục",
     "crossBorderRequired": "Tick vào ô đồng ý chuyển dữ liệu xuyên biên giới để tiếp tục",
     "consentBothRequired": "Vui lòng đánh dấu trước cả hai mục đồng ý",
     "crossBorderLabelDomestic": "Đồng ý riêng: nội dung gửi cho AI có thể được xử lý bên ngoài Trung Quốc đại lục",
     "crossBorderNoticeTitleDomestic": "Đồng ý với việc có thể xử lý bên ngoài Trung Quốc đại lục",
-    "crossBorderNoticeBodyDomestic": "Trang Trung Quốc kết nối với Alibaba Cloud Bailian qua máy chủ AI WorkDeck. Văn bản và đoạn trích tệp gửi cho AI được dùng để suy luận và tính phí; tùy mô hình đã chọn, chúng có thể được xử lý bên ngoài Trung Quốc đại lục. Bạn có thể rút lại sự đồng ý trong Cài đặt, khi đó kênh AI của nền tảng sẽ bị tắt.",
+    "crossBorderNoticeBodyDomestic": "Trang Trung Quốc kết nối với Alibaba Cloud Bailian qua máy chủ [[brand]]. Văn bản và đoạn trích tệp gửi cho AI được dùng để suy luận và tính phí; tùy mô hình đã chọn, chúng có thể được xử lý bên ngoài Trung Quốc đại lục. Bạn có thể rút lại sự đồng ý trong Cài đặt, khi đó kênh AI của nền tảng sẽ bị tắt.",
     "crossBorderRequiredDomestic": "Đánh dấu đồng ý riêng về việc có thể xử lý bên ngoài Trung Quốc đại lục để tiếp tục",
     "switchSiteTitle": "Chuyển trang web",
     "switchSiteContent": "Chuyển sang \"{name}\" sẽ xóa dữ liệu cục bộ gắn với trang web hiện tại: kết nối tài khoản, các quyền đã mua được lưu trong bộ nhớ đệm, AI Credits của nền tảng, và mọi giấy phép đã mở khóa bằng khóa tài khoản (mở khóa bằng mã dùng thử không bị ảnh hưởng).",
