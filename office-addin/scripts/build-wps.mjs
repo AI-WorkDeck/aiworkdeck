@@ -34,6 +34,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { enabledSites, resolveTokens, tokenValues } from '../../brand/tools/lib/brand.mjs'
 import { escapeJs, escapeXml, escaped, loaded, officeIcon } from '../brand.mjs'
+import { element, rewriteXml } from '../xml.mjs'
 
 const { sites, ids } = loaded.brand
 const DEFAULT_BASE_URL = `${sites[enabledSites(loaded)[0]].hosts.cloudBackend}/wps-addin`
@@ -192,8 +193,10 @@ const shellDir = path.join(rootDir, 'wps')
 fs.mkdirSync(path.join(outDir, 'wps', 'js'))
 const scripts = fs.readdirSync(path.join(shellDir, 'js')).map((f) => `js/${f}`)
 for (const f of ['manifest.xml', 'ribbon.xml', 'index.html', 'main.js', ...scripts]) {
-  const text = fs.readFileSync(path.join(shellDir, f), 'utf8').replaceAll('{{addonName}}', escapeXml(ADDON_NAME))
-  fs.writeFileSync(path.join(outDir, 'wps', f), resolveTokens(text, f.endsWith('.js') ? escaped(NAMES, escapeJs) : HTML_NAMES))
+  const text = fs.readFileSync(path.join(shellDir, f), 'utf8')
+  const fill = (value, names) => resolveTokens(value.replaceAll('{{addonName}}', () => ADDON_NAME), names)
+  fs.writeFileSync(path.join(outDir, 'wps', f), f.endsWith('.xml') ? rewriteXml(text, (value) => fill(value, NAMES))
+    : resolveTokens(text, f.endsWith('.js') ? escaped(NAMES, escapeJs) : HTML_NAMES))
 }
 fs.writeFileSync(path.join(outDir, 'wps', 'images', 'icon-32.png'), officeIcon(32))
 
@@ -259,7 +262,7 @@ fs.writeFileSync(path.join(outDir, 'install.html'), installHtml)
 // 4) 企业版私有部署模板（oem.ini 的 JSPluginsServer 指向这份文件的部署地址）
 const jsplugins = ['<jsplugins>']
 for (const a of addons) {
-  jsplugins.push(`    <jspluginonline name="${escapeXml(a.name)}" type="${a.addonType}" url="${escapeXml(a.url)}"/>`)
+  jsplugins.push(`    ${element('jspluginonline', { name: a.name, type: a.addonType, url: a.url })}`)
 }
 jsplugins.push('</jsplugins>', '')
 fs.writeFileSync(path.join(outDir, 'jsplugins.xml'), jsplugins.join('\n'))

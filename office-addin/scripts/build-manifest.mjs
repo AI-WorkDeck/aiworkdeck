@@ -26,7 +26,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { enabledSites, resolveTokens, tokenValues } from '../../brand/tools/lib/brand.mjs'
-import { escapeXml, escaped, loaded } from '../brand.mjs'
+import { loaded } from '../brand.mjs'
+import { rewriteXml } from '../xml.mjs'
 
 const DEV_BASE_URL = 'https://localhost:3000'
 const GLOBAL_OFFICE_JS = 'https://appsforoffice.microsoft.com/lib/1/hosted/office.js'
@@ -75,28 +76,6 @@ if (!/^https:\/\/[^\s/]+/.test(baseUrl)) {
 const outDir = path.resolve(rootDir, args.out)
 fs.mkdirSync(outDir, { recursive: true })
 
-// 1. manifest：整体替换开发态 URL
-const manifestSrc = fs.readFileSync(path.join(rootDir, 'manifest.xml'), 'utf8')
-if (!manifestSrc.includes(DEV_BASE_URL)) {
-  fail(`manifest.xml 中未找到开发态地址 ${DEV_BASE_URL}，模板可能已被改动`)
-}
-let manifestOut = manifestSrc.split(DEV_BASE_URL).join(baseUrl)
-
-// AppDomain 只能是 origin（scheme + host），不能带路径：Partner Center 的包校验对
-// 带路径的地址直接报 "Invalid Manifest AppDomain Urls"
-// （2026-09-16 提交实测）。托管地址带子路径时上面的整体替换会把路径也写进去，这里单独收口。
-const addinOrigin = new URL(baseUrl).origin
-manifestOut = manifestOut.replace(/<AppDomain>([^<]+)<\/AppDomain>/g, (whole, url) => {
-  try {
-    return `<AppDomain>${new URL(url.trim()).origin}</AppDomain>`
-  } catch {
-    return whole
-  }
-})
-if (!manifestOut.includes(`<AppDomain>${addinOrigin}</AppDomain>`)) {
-  fail(`AppDomain 未收口为 origin：期望 <AppDomain>${addinOrigin}</AppDomain>`)
-}
-
 // 官网地址：显式 --brand-url 优先，否则按托管 host 派生
 const addinHost = new URL(baseUrl).host
 const webUrl = (args.brandUrl || WEB_BY_ADDIN_HOST[addinHost] || '').trim().replace(/\/+$/, '')
@@ -105,15 +84,29 @@ if (!webUrl) {
   console.warn(`[build-manifest] 警告：${addinHost} 不是品牌的插件主站，SupportUrl/LearnMoreUrl 用 ${DEFAULT_WEB}（需要的话用 --brand-url 指定）`)
 }
 
-// 品牌：每个 Override 用它自己语言的产品名，其余位置用清单的 DefaultLocale（zh-CN）
-const names = (locale) => escaped(tokenValues(loaded, locale), escapeXml)
-manifestOut = manifestOut
-  .replaceAll('{{addinId}}', loaded.brand.ids.office.addinId)
-  .replaceAll('{{webOrigin}}', webUrl || DEFAULT_WEB)
-  .replace(/<(?:bt:)?Override Locale="([^"]+)"[^>]*>/g, (tag, locale) => resolveTokens(tag, names(locale)))
-manifestOut = resolveTokens(manifestOut, names('zh-CN'))
-const left = manifestOut.match(/\{\{\w+\}\}/)
-if (left) fail(`manifest.xml 里的 ${left[0]} 没有对应的品牌值`)
+// 1. manifest：由 rewriteXml 逐个值改写并按所在位置编码，产品名与地址里有什么字符都仍是合法 XML
+const manifestSrc = fs.readFileSync(path.join(rootDir, 'manifest.xml'), 'utf8')
+if (!manifestSrc.includes(DEV_BASE_URL)) {
+  fail(`manifest.xml 中未找到开发态地址 ${DEV_BASE_URL}，模板可能已被改动`)
+}
+const addinOrigin = new URL(baseUrl).origin
+const values = { '{{addinId}}': loaded.brand.ids.office.addinId, '{{webOrigin}}': webUrl || DEFAULT_WEB }
+let appDomains = 0
+const manifestOut = rewriteXml(manifestSrc, (value, { element, attributes }) => {
+  // AppDomain 只能是 origin（scheme + host），不能带路径：Partner Center 的包校验对
+  // 带路径的地址直接报 "Invalid Manifest AppDomain Urls"（2026-09-16 提交实测）
+  if (element === 'AppDomain' && value.trim() === DEV_BASE_URL) {
+    appDomains += 1
+    return addinOrigin
+  }
+  const filled = value.replaceAll(DEV_BASE_URL, () => baseUrl).replace(/\{\{\w+\}\}/g, (key) => {
+    if (!(key in values)) fail(`manifest.xml 里的 ${key} 没有对应的品牌值`)
+    return values[key]
+  })
+  // 每个 Override 用它自己语言的产品名，其余位置用清单的 DefaultLocale（zh-CN）
+  return resolveTokens(filled, tokenValues(loaded, attributes.Locale || 'zh-CN'))
+})
+if (appDomains !== 1) fail(`AppDomain 未收口为 origin：期望一处 ${addinOrigin}`)
 
 fs.writeFileSync(path.join(outDir, 'manifest.xml'), manifestOut)
 console.log(`[build-manifest] manifest.xml -> ${path.relative(rootDir, outDir)}/manifest.xml（品牌: ${loaded.id}，URL: ${baseUrl}，官网: ${webUrl || DEFAULT_WEB}）`)
