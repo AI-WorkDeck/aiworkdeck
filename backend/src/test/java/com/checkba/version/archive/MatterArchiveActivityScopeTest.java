@@ -210,7 +210,7 @@ class MatterArchiveActivityScopeTest {
     @Test
     void rowsPastTheRetentionPeriodAreLeftOutEvenWhenStillStored() throws Exception {
         LocalDateTime now = LocalDateTime.now();
-        insertAt(PROJECT_ID, "ai_tool", "expired-tool", now.minusDays(200), 5L, null);
+        insertAt(PROJECT_ID, "ai_tool", "expired-tool", now.minusDays(181), 5L, null);
         insertAt(PROJECT_ID, "ai_tool", "kept-tool", now.minusDays(179), 5L, null);
         // 上限等于应导出的条数：计数若没用同一个下限，这里会误报截断。
         exportService.setTrailCapsForTest(100, 1, 100);
