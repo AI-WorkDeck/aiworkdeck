@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Je AI-tegoed raakte halverwege deze beurt op. De stap die de limiet bereikte, is niet in rekening gebracht; de stappen ervoor staan hieronder in de kosten van deze beurt. Waardeer het op via Instellingen → Account & saldo.",
   "balanceTooLowForRequest": "Je AI-tegoed is te laag voor dit verzoek; het is niet in rekening gebracht. Waardeer het op via Instellingen → Account & saldo.",
   "platformCreditsUnavailable": "De AI-dienst kan nu geen verzoeken aannemen door een probleem aan onze kant. Het ligt niet aan je tegoed en er is niets in rekening gebracht. Probeer het later opnieuw.",
+  "modelNotConfigured": "Op deze server is nog geen AI-model ingesteld, dus opnieuw proberen helpt niet. Vraag de serverbeheerder de omgevingsvariabele OPENROUTER_API_KEY (uw eigen OpenRouter-API-sleutel) in te stellen en de backend opnieuw te starten, en stuur dit bericht daarna opnieuw.",
   "rateLimited": "Er zijn op dit moment te veel verzoeken, dus de modelservice vertraagt. Wacht een minuut en probeer het opnieuw.",
   "modelUnavailable": "Het gekozen model is momenteel niet beschikbaar. Probeer het later opnieuw of kies onder het berichtvak een ander model.",
   "modelKeyInvalid": "De modelaanbieder heeft de sleutel geweigerd die dit apparaat nog gebruikt uit een oudere instelling. Log in om in plaats daarvan de AI van AI WorkDeck te gebruiken.",

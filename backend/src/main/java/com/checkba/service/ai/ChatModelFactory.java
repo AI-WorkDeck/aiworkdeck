@@ -1539,9 +1539,20 @@ public class ChatModelFactory {
      */
     private static void requireByokKey(String apiKey) {
         if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalStateException(
+            throw new ModelNotConfiguredException(
                     "当前 AI 供应商是「自备 Key」（OpenRouter），但没有配置 API Key。"
                             + "到设置页填入 OpenRouter API Key，或把供应商切换为「AI WorkDeck 云端」");
+        }
+    }
+
+    /**
+     * 这台后端根本没有可用的模型（自建服务器首次启动、没配 Key，dev-board#2611）。
+     * 与上游瞬时故障分开：重试不会好，{@link AiFailureNotices} 据此给「还没配置模型、去哪里配」那一句。
+     * 仍是 {@link IllegalStateException}，既有调用方与断言不受影响。
+     */
+    public static final class ModelNotConfiguredException extends IllegalStateException {
+        public ModelNotConfiguredException(String message) {
+            super(message);
         }
     }
 

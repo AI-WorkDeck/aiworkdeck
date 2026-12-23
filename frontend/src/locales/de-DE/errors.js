@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Ihr KI-Guthaben ist mitten in dieser Runde aufgebraucht. Der Schritt, der das Limit erreichte, wurde nicht berechnet; die Schritte davor sind in den Kosten dieser Runde unten enthalten. Laden Sie es unter Einstellungen → Konto & Guthaben auf.",
   "balanceTooLowForRequest": "Ihr KI-Guthaben reicht für diese Anfrage nicht aus; sie wurde nicht berechnet. Laden Sie es unter Einstellungen → Konto & Guthaben auf.",
   "platformCreditsUnavailable": "Der KI-Dienst kann auf unserer Seite vorübergehend keine Anfragen annehmen. Das liegt nicht an Ihrem Guthaben, und es wurde nichts berechnet. Bitte versuchen Sie es später erneut.",
+  "modelNotConfigured": "Auf diesem Server ist noch kein KI-Modell eingerichtet, ein erneuter Versuch hilft daher nicht. Bitten Sie die Serveradministration, die Umgebungsvariable OPENROUTER_API_KEY (Ihr eigener OpenRouter-API-Schlüssel) zu setzen und das Backend neu zu starten. Senden Sie die Nachricht danach erneut.",
   "rateLimited": "Derzeit gibt es zu viele Anfragen, daher drosselt der Modelldienst. Warten Sie eine Minute und versuchen Sie es erneut.",
   "modelUnavailable": "Das ausgewählte Modell ist derzeit nicht verfügbar. Versuchen Sie es später erneut oder wählen Sie unter dem Nachrichtenfeld ein anderes Modell.",
   "modelKeyInvalid": "Der Modellanbieter hat den Schlüssel abgelehnt, den dieses Gerät noch aus einer älteren Einrichtung verwendet. Melden Sie sich an, um stattdessen die KI von AI WorkDeck zu nutzen.",
