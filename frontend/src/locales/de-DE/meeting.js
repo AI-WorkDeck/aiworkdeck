@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Cloud-Transkription einreichen",
   "paidConfirmBody": "AI WorkDeck transkribiert diese Aufnahme für Sie und zieht Credits entsprechend der Audiodauer von Ihrem Kontoguthaben ab. Der Betrag wird beim Einreichen reserviert, und auch wenn keine Sprache erkannt wird, kann die Verarbeitungszeit berechnet werden.",
   "paidConfirmDuration": "Audiodauer: {duration}",
-  "paidConfirmEstimate": "Geschätzte Kosten: ca. {credits} Credits (auf volle Minuten aufgerundet; der Endbetrag kann abweichen)",
+  "paidConfirmEstimate": "Geschätzte Kosten: ca. {credits} Credits (der Endbetrag kann abweichen)",
   "paidConfirmPerMinute": "Tarif: ca. {credits} Credits pro Minute (der Endbetrag kann abweichen)",
   "paidConfirmInsufficient": "Guthaben nicht ausreichend: Die geschätzten Kosten übersteigen Ihr Kontoguthaben, die Transkription wird möglicherweise nicht abgeschlossen.",
   "paidConfirmLocalHint": "Wenn das Audio auf diesem Gerät bleiben soll und keine Credits verbraucht werden sollen, brechen Sie ab und aktivieren Sie unter „Sprache > Besprechungsaufnahme“ die Option „Aufnahmen auf diesem Gerät behalten“, um lokal zu transkribieren.",

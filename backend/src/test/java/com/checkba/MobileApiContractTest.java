@@ -635,6 +635,10 @@ class MobileApiContractTest {
                 .andExpect(jsonPath("$.code").value(4010)).andExpect(openApi().isValid(validator));
         mvc.perform(get("/api/mobile/transfer/quote").param("bytes", "4").header("X-Session-Id", sid))
                 .andExpect(jsonPath("$.credits").value(1)).andExpect(jsonPath("$.exactCents").value(0.0437)).andExpect(openApi().isValid(validator));
+        // 旧官网不给精确价：字段整个不出现
+        when(transferBilling.quote(anyString(), anyLong())).thenReturn(new TransferBillingClient.QuoteResult(1, 500L));
+        mvc.perform(get("/api/mobile/transfer/quote").param("bytes", "4").header("X-Session-Id", sid))
+                .andExpect(jsonPath("$.credits").value(1)).andExpect(jsonPath("$.exactCents").doesNotExist()).andExpect(openApi().isValid(validator));
         String listBody = om.writeValueAsString(Map.of("deviceId", "dev-transfer", "projectKey", "42",
                 "requestId", java.util.UUID.randomUUID().toString()));
         MvcResult listed = mvc.perform(post("/api/mobile/transfer/list").header("X-Session-Id", sid)

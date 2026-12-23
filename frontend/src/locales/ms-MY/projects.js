@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Dapatkan semula fail",
   "catalogFailed": "Pemindahan gagal",
   "catalogPending": "Komputer tidak memberi respons. Semak komputer tersebut, kemudian muat semula untuk mencuba lagi.",
-  "catalogQuote": "Pemindahan ini menelan kos {credits} Credits. Teruskan?",
+  "catalogQuote": "Pemindahan ini menelan kos kira-kira {credits} Credits. Teruskan?",
   "catalogSaved": "Fail disimpan",
   "listPurpose": "Cari dan tukar projek. Layari fail projek dalam Explorer.",
   "busyOpeningFile": "Membuka fail…",

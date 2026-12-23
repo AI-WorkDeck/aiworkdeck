@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { ref } from 'vue'
 import { normalizeBaseUrl } from './settings.js'
-import { t } from './i18n.js'
+import { t, getLangTag } from './i18n.js'
 
 /**
  * 跨设备文件传输（dev-board#251）：A 侧（插件）发起，云后端 /api/mobile/transfer 转达
@@ -105,19 +105,27 @@ function requireBase(serverUrl) {
   return base
 }
 
-/** 分（可带小数）→ Credits 的显示：2 到 4 位小数，不把收费显示成 0。与桌面端 exactCentsToCreditsText 同口径。 */
-export function creditsText(cents) {
+/**
+ * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字；没有价或不是数给 null。
+ * 与桌面端 frontend/src/utils/paidTranscribeConfirm.js 的 exactCentsToCreditsText 同一算法，两处一起改。
+ */
+export function creditsText(cents, locale = getLangTag()) {
+  if (cents === null || cents === undefined || cents === '') return null
   const n = Number(cents)
-  if (!Number.isFinite(n)) return String(cents)
-  if (n > 0 && n < 0.01) return '<0.0001'
-  return (n / 100).toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
+  if (!(n >= 0) || n > Number.MAX_SAFE_INTEGER) return null
+  const credits = n / 100
+  const isExact = Math.abs(Number(credits.toFixed(8)) - credits) <= credits * 1e-12
+  const digits = isExact ? 8 : Math.min(20, Math.max(4, 3 - Math.floor(Math.log10(credits))))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
 }
 
 /** GET /api/mobile/transfer/quote?bytes=N → {credits, balanceCents, creditsText}；credits 是分，显示用 creditsText */
 export async function fetchQuote({ serverUrl, token }, bytes) {
   const base = requireBase(serverUrl)
   const data = await getJson(base, `/api/mobile/transfer/quote?bytes=${encodeURIComponent(bytes)}`, token)
-  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null, creditsText: creditsText(data.exactCents != null ? data.exactCents : data.credits) }
+  const text = creditsText(data.exactCents != null ? data.exactCents : data.credits)
+  if (text === null) throw new Error(t('transferBadResponse'))
+  return { credits: data.credits, balanceCents: data.balanceCents != null ? data.balanceCents : null, creditsText: text }
 }
 
 /** POST /api/mobile/transfer/list {deviceId, projectKey, requestId} → id */

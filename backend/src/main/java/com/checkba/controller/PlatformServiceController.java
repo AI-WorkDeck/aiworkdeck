@@ -338,8 +338,8 @@ public class PlatformServiceController {
                     asrPrice = new HashMap<>();
                     asrPrice.put("unit", row.path("unit").asText());
                     asrPrice.put("creditsPerUnit", row.path("creditsPerUnit").numberValue());
-                    // 精确单价（分，带小数）：不足一分的由官网累计后再扣，确认框据此显示真实单价
-                    if (row.path("exactCentsPerUnit").asDouble() > 0) {
+                    // 精确单价（分，带小数）：不足一分的由官网累计后再扣，确认框据此显示真实单价；0 就是免费，照样带上
+                    if (row.path("exactCentsPerUnit").isNumber() && row.path("exactCentsPerUnit").asDouble() >= 0) {
                         asrPrice.put("exactCentsPerUnit", row.path("exactCentsPerUnit").numberValue());
                     }
                     asrPriceExact = exact;

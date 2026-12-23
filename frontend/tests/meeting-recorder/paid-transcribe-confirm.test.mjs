@@ -25,6 +25,7 @@ function deps({ ctx, balance = null, price = null, confirm = false, localPossibl
     localPossible: () => localPossible,
     showDialog: async (o) => { dialogs.push(o); return { confirm, cancel: !confirm } },
     t: tKey,
+    getLocale: () => 'en-US',
   }
 }
 
@@ -146,12 +147,14 @@ async function loadGate(api, tag) {
     export const showDialog = async (o) => { globalThis.__gateDialogs.push(o); return { confirm: false } }
     export const t = (k, p) => (p ? k + JSON.stringify(p) : k)
     export const host = { model: {} }
+    export const getAppLanguage = () => api.locale || 'en-US'
   `, 'utf8')
   const stubUrl = 'file://' + stub
   const src = _r(new URL('../../src/utils/paidTranscribeGate.js', import.meta.url), 'utf8')
     .replace(/from '@\/services\/api\.js'/, `from '${stubUrl}'`)
     .replace(/from '@\/utils\/dialog\.js'/, `from '${stubUrl}'`)
     .replace(/from '@\/i18n'/, `from '${stubUrl}'`)
+    .replace(/from '@\/utils\/appLanguage\.js'/, `from '${stubUrl}'`)
     .replace(/from '@\/services\/host\.js'/, `from '${stubUrl}'`)
     .replace(/from '@\/utils\/paidTranscribeConfirm\.js'/,
       `from '${new URL('../../src/utils/paidTranscribeConfirm.js', import.meta.url).href}'`)
@@ -341,19 +344,85 @@ test('面板转写：确认后才调 /transcribe', async () => {
 })
 
 // ---------- 精确单价（官网 dev-board#2637）：不足一分也照实显示，不显示成 0 ----------
-test('精确单价：每分钟与总价照实显示，余额不足按向上取整的整分判断', async () => {
-  const cn = { unit: 'minute', creditsPerUnit: 1.2, exactCentsPerUnit: 1.2 }, intl = { unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.178944 }
-  assert.deepEqual(estimateAsrCost(cn), { kind: 'perMinute', credits: '0.012', needCents: 2 })
-  assert.deepEqual(estimateAsrCost(intl), { kind: 'perMinute', credits: '0.0018', needCents: 1 })
-  assert.deepEqual(estimateAsrCost(intl, 60 * 60000), { kind: 'total', credits: '0.1074', needCents: 11 })
-  assert.deepEqual(estimateAsrCost(intl, 2 * 60000), { kind: 'total', credits: '0.0036', needCents: 1 })
+const text = (cents, locale = 'en-US') => exactCentsToCreditsText(cents, locale)
+const minute = (exactCentsPerUnit, creditsPerUnit = 1) => ({ unit: 'minute', creditsPerUnit, exactCentsPerUnit })
+
+test('精确单价：每分钟价写全，总价照实显示，余额不足按向上取整的整分判断', async () => {
+  const intl = minute(0.178944)
+  assert.deepEqual(estimateAsrCost(minute(1.2, 1.2), undefined, 'en-US'), { kind: 'perMinute', credits: '0.012', needCents: 2 })
+  assert.deepEqual(estimateAsrCost(intl, undefined, 'en-US'), { kind: 'perMinute', credits: '0.00178944', needCents: 1 })
+  assert.deepEqual(estimateAsrCost(intl, 60 * 60000, 'en-US'), { kind: 'total', credits: '0.1073664', needCents: 11 })
+  assert.deepEqual(estimateAsrCost(intl, 58633, 'en-US'), { kind: 'total', credits: '0.001749', needCents: 1 })
+  assert.equal(estimateAsrCost(minute(0.14), 50 * 60000).needCents, 7, '浮点尾巴不能多要一分')
+  assert.equal(estimateAsrCost(intl, 670601).needCents, 3, '真实的零头（2.0000004224 分）不能抹掉')
   const d = deps({ ctx: PLATFORM, balance: 10, price: intl })
   await confirmPaidTranscription({ durationMs: 60 * 60000 }, d)
   assert.match(d.dialogs[0].content, /paidConfirmInsufficient/)
 })
-test('精确价文案：传输报价也用它', () => {
-  assert.deepEqual([0.0437, 0.005, 0, 0.5, 1, 1.2, 60, 8.947212].map(c => exactCentsToCreditsText(c)), ['0.0004', '<0.0001', '0.00', '0.005', '0.01', '0.012', '0.60', '0.0895'])
-  assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.14 }, 50 * 60000).needCents, 7, '浮点尾巴不能多要一分')
-  assert.equal(estimateAsrCost({ unit: 'minute', creditsPerUnit: 1, exactCentsPerUnit: 0.178944 }, 670601).needCents, 3, '真实的零头（2.0000004224 分）不能抹掉')
-  assert.match(readFileSync(new URL('../../src/components/project-list/AccountProjectCatalog.vue', import.meta.url), 'utf8'), /exactCentsToCreditsText\(quote\.exactCents \?\? quote\.credits\)/)
+
+test('价钱显示：报价给几位就写几位，写不完的留四位有效数字，收费的不显示成 0', () => {
+  assert.deepEqual([0.0437, 0.178944, 0.005, 0, 0.5, 1, 1.2, 60, 8.947212, 123456789].map((c) => text(c)),
+    ['0.000437', '0.00178944', '0.00005', '0.00', '0.005', '0.01', '0.012', '0.60', '0.08947212', '1,234,567.89'])
+  assert.deepEqual([100 / 3, 0.0437 / 3, 0.0000004, 1234.56789012].map((c) => text(c)), ['0.3333', '0.0001457', '0.000000004', '12.3457'])
+})
+
+test('价钱显示：按界面语言写数字', () => {
+  assert.equal(text(123456789, 'de-DE'), '1.234.567,89')
+  assert.equal(text(0.0437, 'fr-FR'), '0,000437')
+  assert.equal(text(0.0437, 'ar-SA'), new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 6 }).format(0.000437))
+  assert.notEqual(text(0.0437, 'ar-SA'), '0.000437')
+})
+
+test('价钱显示：没有价、不是数、负数、大到记不准，一律给 null，不冒充 0', () => {
+  for (const bad of [null, undefined, '', 'abc', NaN, Infinity, -1, 1e23, 1e24]) assert.equal(text(bad), null, String(bad))
+  assert.equal(estimateAsrCost(minute(1e23), 60000), null)
+})
+
+test('精确单价是 0 就是免费，不退回整分价；没给或不是数才退回', () => {
+  assert.deepEqual(estimateAsrCost(minute(0), 60000, 'en-US'), { kind: 'total', credits: '0.00', needCents: 0 })
+  assert.deepEqual(estimateAsrCost(minute(0), undefined, 'en-US'), { kind: 'perMinute', credits: '0.00', needCents: 0 })
+  for (const missing of [undefined, null, '', NaN]) assert.equal(estimateAsrCost(minute(missing), 60000, 'en-US').credits, '0.01')
+})
+
+test('再小的收费，余额为 0 时也提示余额不足', async () => {
+  assert.equal(estimateAsrCost(minute(0.0000004), 60000).needCents, 1)
+  const d = deps({ ctx: PLATFORM, balance: 0, price: minute(0.0000004) })
+  await confirmPaidTranscription({ durationMs: 60000 }, d)
+  assert.match(d.dialogs[0].content, /paidConfirmInsufficient/)
+})
+
+test('接线：确认框里的数字跟着应用语言走', async () => {
+  const gate = await loadGate({
+    locale: 'de-DE',
+    getMeetingRecordings: async () => ({ meetings: [], tier: 'platform' }),
+    getPlatformServices: noPlatformServices,
+    getPlatformServiceRemote: async () => ({ asrPrice: minute(0.178944) }),
+    getAccountBalance: async () => ({}),
+  }, 'locale')
+  await gate.confirmPaidTranscription({ projectId: 1 })
+  assert.match(globalThis.__gateDialogs[0].content, /paidConfirmPerMinute\{"credits":"0,00178944"\}/)
+})
+
+// 桌面端取件：报价 → 确认框 → 发起。方法体从组件源码里抠出来真跑
+async function catalogDownload(quote, locale) {
+  const src = readFileSync(new URL('../../src/components/project-list/AccountProjectCatalog.vue', import.meta.url), 'utf8')
+  const calls = { params: [], posts: 0 }
+  const fn = new Function('uni', 'exactCentsToCreditsText', 'getAppLanguage', 'importAccountCatalogFile', `return async function ${extractMethod(src, 'download')}`)(
+    { getStorageSync: () => null, setStorageSync() {}, removeStorageSync() {}, showToast() {}, showModal: (o) => o.success({ confirm: false }) },
+    exactCentsToCreditsText, () => locale, async () => ({}))
+  const vm = {
+    importing: false, targetId: 1, generation: 0, selected: { accountScope: 's', projectUid: 'p' },
+    $t: (k, p) => { if (p) calls.params.push([k, p]); return k },
+    request: async (method) => { if (method === 'POST') calls.posts++; return quote },
+  }
+  await fn.call(vm, { source: 'desktop', online: true, uid: 'f', deviceId: 'd', projectKey: '1', id: '2', size: 4 })
+  return { ...calls, error: vm.error }
+}
+
+test('桌面端取件确认：显示精确价，旧后端退回整分价；没有报价就报错，不弹框也不发起', async () => {
+  const shown = (credits) => [['projects.catalogQuote', { credits }]]
+  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0.0437 }, 'fr-FR')).params, shown('0,000437'))
+  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0 }, 'en-US')).params, shown('0.00'))
+  assert.deepEqual((await catalogDownload({ credits: 1 }, 'en-US')).params, shown('0.01'))
+  assert.deepEqual(await catalogDownload({ credits: null }, 'en-US'), { params: [], posts: 0, error: 'projects.catalogFailed' })
 })

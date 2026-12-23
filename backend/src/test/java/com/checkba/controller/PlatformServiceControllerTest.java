@@ -203,6 +203,19 @@ class PlatformServiceControllerTest {
     }
 
     @Test
+    @DisplayName("asr 精确单价：0（免费）照样带上，没给或为 null 就不带这个字段")
+    @SuppressWarnings("unchecked")
+    void asrExactPriceZeroIsNotMissing() throws Exception {
+        for (String[] c : new String[][]{{",\"exactCentsPerUnit\":0", "0"}, {",\"exactCentsPerUnit\":null", null}, {"", null}}) {
+            Fixture f = fixture(true, true);
+            when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree(
+                    "{\"pricing\":[{\"service\":\"asr\",\"op\":\"*\",\"unit\":\"minute\",\"creditsPerUnit\":1,\"enabled\":true" + c[0] + "}]}"));
+            Object exact = ((Map<String, Object>) data(f.controller().remote(null)).get("asrPrice")).get("exactCentsPerUnit");
+            assertEquals(c[1], exact == null ? null : exact.toString());
+        }
+    }
+
+    @Test
     @DisplayName("没有开着的 asr 行 / 单价表取不到：asrPrice 为 null，前端不显示估算")
     void asrPriceIsNullWhenUnknown() throws Exception {
         Fixture f = fixture(true, true);

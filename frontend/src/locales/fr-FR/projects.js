@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Récupérer le fichier",
   "catalogFailed": "Échec du transfert",
   "catalogPending": "L'ordinateur n'a pas répondu. Vérifiez-le, puis actualisez pour réessayer.",
-  "catalogQuote": "Ce transfert coûte {credits} crédits. Continuer ?",
+  "catalogQuote": "Ce transfert coûte environ {credits} crédits. Continuer ?",
   "catalogSaved": "Fichier enregistré",
   "listPurpose": "Recherchez et changez de projets. Parcourez les fichiers de projet dans l'Explorateur.",
   "busyOpeningFile": "Ouverture du fichier…",

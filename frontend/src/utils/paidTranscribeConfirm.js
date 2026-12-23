@@ -26,46 +26,41 @@ function fmtDuration(ms) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
-/** 「分」→ Credits 的显示（与设置页 platform.* 同口径：cents / 100，两位小数） */
-export function centsToCreditsText(cents) {
+/**
+ * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字。
+ * 八位小数以内写得完的价照原样写全；写不完的（按时长、字节数算出来的估算）留四位有效数字，外层文案都带「约」。
+ * 没有价、不是数、负数或大到浮点数记不准：给 null，由调用方显示「没有报价」，绝不显示成 0。
+ */
+export function exactCentsToCreditsText(cents, locale) {
+  if (cents === null || cents === undefined || cents === '') return null
   const n = Number(cents)
-  return Number.isFinite(n) ? (n / 100).toFixed(2) : null
+  if (!(n >= 0) || n > Number.MAX_SAFE_INTEGER) return null
+  const credits = n / 100
+  const isExact = Math.abs(Number(credits.toFixed(8)) - credits) <= credits * 1e-12
+  const digits = isExact ? 8 : Math.min(20, Math.max(4, 3 - Math.floor(Math.log10(credits))))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
 }
 
-/** 精确价（分，可带小数）→ Credits 的显示：2 到 4 位小数，有零头就显示零头，绝不把收费的东西显示成 0。 */
-export function exactCentsToCreditsText(cents) {
-  const n = Number(cents)
-  if (!Number.isFinite(n)) return null
-  if (n > 0 && n < 0.01) return '<0.0001'
-  return (n / 100).toFixed(4).replace(/(\.\d\d\d*?)0+$/, '$1')
-}
-
-/** 向上取整到整分；先抹掉浮点尾巴（50 × 0.14 = 7.000000000000001） */
-const wholeCents = (n) => Math.ceil(Number(n.toFixed(9)))
+/** 向上取整到整分；先抹掉浮点尾巴（50 × 0.14 = 7.000000000000001），但收费的至少算一分 */
+const wholeCents = (n) => (n > 0 ? Math.max(1, Math.ceil(Number(n.toFixed(9)))) : 0)
 
 /**
  * 估算文案所需的数：单价 creditsPerUnit 与余额同为「分」，只认按分钟计价的行。
- * 官网给了 exactCentsPerUnit（精确单价，不足一分的累计后再扣）就按它算，不再取整。
+ * 官网给了 exactCentsPerUnit（精确单价，不足一分的累计后再扣）就按它算，不再取整；它是 0 就是真的免费。
  * 时长已知 → ceil(带小数的分钟数 × 单价)，与网关结算同一算法（分钟数保留小数、最后才向上取整）；
  * 未知 → 每分钟单价。单位不是分钟就不估。
  * @returns {{kind:'total'|'perMinute', credits:string, needCents:number}|null}
  */
-export function estimateAsrCost(price, durationMs) {
+export function estimateAsrCost(price, durationMs, locale) {
   if (!price || price.unit !== 'minute') return null
-  const exact = Number(price.exactCentsPerUnit)
-  if (exact > 0) {
-    const total = Number(durationMs) > 0 ? Number(durationMs) / 60000 * exact : null
-    return total === null
-      ? { kind: 'perMinute', credits: exactCentsToCreditsText(exact), needCents: wholeCents(exact) }
-      : { kind: 'total', credits: exactCentsToCreditsText(total), needCents: wholeCents(total) }
-  }
-  const per = Number(price.creditsPerUnit)
-  if (!(per > 0)) return null
-  if (Number(durationMs) > 0) {
-    const cents = Math.ceil(Number(durationMs) / 60000 * per)
-    return { kind: 'total', credits: centsToCreditsText(cents), needCents: cents }
-  }
-  return { kind: 'perMinute', credits: centsToCreditsText(per), needCents: Math.ceil(per) }
+  const hasExact = typeof price.exactCentsPerUnit === 'number' && price.exactCentsPerUnit >= 0
+  const per = hasExact ? price.exactCentsPerUnit : Number(price.creditsPerUnit)
+  if (!hasExact && !(per > 0)) return null
+  const total = Number(durationMs) > 0 ? Number(durationMs) / 60000 * per : null
+  const cents = total === null ? per : hasExact ? total : Math.ceil(total)
+  const credits = exactCentsToCreditsText(cents, locale)
+  if (credits === null) return null
+  return { kind: total === null ? 'perMinute' : 'total', credits, needCents: wholeCents(cents) }
 }
 
 async function quiet(fn, timeoutMs) {
@@ -89,6 +84,7 @@ async function quiet(fn, timeoutMs) {
  *   localPossible: () => boolean,
  *   showDialog: (opts: object) => Promise<{confirm: boolean}>,
  *   t: (key: string, params?: object) => string,
+ *   getLocale?: () => string,
  *   timeoutMs?: number,
  * }} deps
  * @returns {Promise<boolean>} true = 可以提交
@@ -113,7 +109,7 @@ export async function confirmPaidTranscription(opts, deps) {
   if (Number(o.durationMs) > 0) {
     lines.push(t('meeting.paidConfirmDuration', { duration: fmtDuration(o.durationMs) }))
   }
-  const est = estimateAsrCost(price, o.durationMs)
+  const est = estimateAsrCost(price, o.durationMs, deps.getLocale ? deps.getLocale() : undefined)
   if (est) {
     lines.push(t(est.kind === 'total' ? 'meeting.paidConfirmEstimate' : 'meeting.paidConfirmPerMinute',
       { credits: est.credits }))
