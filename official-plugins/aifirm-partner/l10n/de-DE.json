@@ -305,7 +305,7 @@
   "panel.m.err.gone": "„{name}“ ist nicht mehr im Projekt. Wählen Sie erneut „In AI WorkDeck bearbeiten“.",
   "panel.m.err.tool": "AI WorkDeck konnte die Datei nicht verarbeiten: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Gesellschaftsrecht Taiwan",
   "panel.card.mpLocked": "Mandatsmarkt (Pass erforderlich)",
   "panel.card.mpOpen": "{n} offene Mandate",

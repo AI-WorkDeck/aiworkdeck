@@ -209,6 +209,16 @@ public final class BrandConfig {
         });
     }
 
+    /** The same for JSON text: the values are escaped, so any name keeps the document valid. */
+    public String resolveJson(String json, String locale) {
+        if (json == null || !json.contains("[[")) return json;
+        return TOKEN.matcher(json).replaceAll(match -> {
+            String value = token(match.group(1), locale);
+            return Matcher.quoteReplacement(value == null ? match.group()
+                    : new String(com.fasterxml.jackson.core.io.JsonStringEncoder.getInstance().quoteAsString(value)));
+        });
+    }
+
     /** The same for a message file: message, then language, then text. */
     public Map<String, Map<String, String>> resolveAll(Map<String, Map<String, String>> messages) {
         messages.values().forEach(texts -> texts.replaceAll((locale, text) -> resolve(text, locale)));

@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” não está mais no projeto. Escolha Editar no AI WorkDeck novamente.",
   "panel.m.err.tool": "O AI WorkDeck não conseguiu processar o arquivo: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Direito societário de Taiwan",
   "panel.card.mpLocked": "Mercado de demandas (passe necessário)",
   "panel.card.mpOpen": "{n} demandas abertas",

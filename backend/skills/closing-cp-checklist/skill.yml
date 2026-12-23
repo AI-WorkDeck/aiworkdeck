@@ -8,8 +8,8 @@ name_en: Closing & CP Checklist
 description: 通读项目内的交易协议（SPA、SHA、投融资协议、贷款协议及附属文件），系统抽取全部交割先决条件（CP）、签约交付件与交割后义务（CS），按类别生成结构化 Word 交割清单，并对照项目文件夹已有文件标注待补缺口。
 description_en: Read transaction agreements (SPA, SHA, loan/facility, investment agreements, and side letters) in the matter folder to extract all Conditions Precedent (CPs), closing deliverables, and post-closing undertakings into a structured Word closing checklist cross-checked against files already on hand.
 
-author: AI WorkDeck
-author_url: https://www.aiworkdeck.com
+author: "[[brand]]"
+author_url: "[[web.origin]]"
 version: 1.0.0
 license: AGPL-3.0-or-later
 category: 并购交易

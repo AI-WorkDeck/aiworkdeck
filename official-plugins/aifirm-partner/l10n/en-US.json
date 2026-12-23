@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” is no longer in the project. Choose Edit in AI WorkDeck again.",
   "panel.m.err.tool": "AI WorkDeck could not handle the file: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Taiwan corporate law",
   "panel.card.mpLocked": "Lead marketplace (pass not active)",
   "panel.card.mpOpen": "{n} open leads",

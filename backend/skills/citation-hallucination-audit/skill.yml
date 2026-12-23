@@ -8,8 +8,8 @@ name_en: Citation & Hallucination Audit
 description: 逐项核验法律文书草稿中的法条引用、司法案例、合同内部交叉引用、日期、金额、计算结果与主体名称，对照项目底稿及已启用的法规案例检索工具，输出带精确出处的三态核验清单（已核实 / 存在出入 / 未核实），并可按需在文档中标注批注。
 description_en: Audit every statute citation, judicial case, contract cross-reference, date, monetary figure, calculation, and party name in a legal draft against local matter files and connected legal research tools, producing a three-state verification schedule (Verified / Mismatch / Unverified) with exact source anchors and optional Word comments.
 
-author: AI WorkDeck
-author_url: https://www.aiworkdeck.com
+author: "[[brand]]"
+author_url: "[[web.origin]]"
 version: 1.0.0
 license: AGPL-3.0-or-later
 category: 合规监管

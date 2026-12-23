@@ -3,6 +3,7 @@
 
 package com.checkba.brand;
 
+import com.checkba.service.pack.BuildProfile;
 import com.checkba.util.ProductIdentity;
 import com.checkba.version.OfficialCloudEndpoint;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,21 @@ class OtherBrandTest {
         Path home = Path.of(System.getProperty("user.home"));
         assertEquals(home.resolve(".aiworkdeck"), BrandConfig.get().dataDir());
         BrandTestSupport.with("acme", () -> assertEquals(home.resolve(".acmedesk"), BrandConfig.get().dataDir()));
+    }
+
+    @Test
+    void theBrandLeavesOutPluginsAndServices() throws Exception {
+        assertFalse(BuildProfile.excludesPlugin("theme-anime-twilight"));
+        BrandTestSupport.with("acme", () -> {
+            assertTrue(BuildProfile.excludesPlugin("theme-anime-twilight"));
+            assertTrue(BuildProfile.excludes("kokoro-service"));
+            assertFalse(BuildProfile.excludesPlugin("calendar"));
+            assertFalse(BuildProfile.isClean());
+            Map<String, Object> shown = new java.util.HashMap<>();
+            com.checkba.service.account.BqtBilling.copyBillingFields(Map.of("billingLine", "bqt", "bqtMember", Map.of("points", 1)), shown);
+            assertEquals("standard", shown.get("billingLine"));
+            assertNull(shown.get("bqtMember"));
+        });
     }
 
     /** onesite has the mainland site only and none of the optional blocks. */
