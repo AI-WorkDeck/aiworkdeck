@@ -60,7 +60,11 @@ const seq = {}
 const dataOf = (res) => (res && res.data) || {}
 
 const LOADERS = {
-  profile: async (pid) => dataOf(await getProjectProfile(pid)).fields || [],
+  profile: async (pid) => {
+    const { fields } = dataOf(await getProjectProfile(pid))
+    if (!Array.isArray(fields)) throw new Error('project profile: not a list') // 不许当成「都没填」
+    return fields
+  },
   conversations: async (pid) => summarizeConversations(dataOf(await getProjectConversations(pid, { limit: GROUP_LIMIT + 1 })).conversations),
   files: async (pid, current) => {
     const tree = treeSource && await treeSource(pid)

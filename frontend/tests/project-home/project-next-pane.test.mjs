@@ -442,7 +442,7 @@ test('连点只算一次：主按钮、行内勾选、手填完成、撤销', as
 test('撤销条 6 秒后自己消失；指针停在上面时不消失', async (ctx) => {
   const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }] }))
   ctx.mock.timers.enable({ apis: ['setTimeout'] })
-  pane.$('.next-complete').click()
+  pane.$('.next-complete').dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1 })) // 鼠标点的
   await settle()
   ctx.mock.timers.tick(5000)
   await settle()
@@ -2002,4 +2002,169 @@ test('重查身份期间成员名单短暂回到「不知道」：仍按点下�
   pane.$('.next-complete').click(); await settle()
   assert.equal(world.db.tasks[0].status, 'DONE')
   pane.unmount()
+})
+
+test('键盘按主角上的「标为完成」：焦点到「撤销」；撤销之后回到主角的主按钮。鼠标点的不移焦点', async () => {
+  for (const world of [backend({ tasks: TWO() }), backend({ nextStep: '手填', tasks: [{ id: 2, title: 'B', dueDate: key(9) }] })]) {
+    const pane = await open(world)
+    pane.$('.next-complete').focus()
+    pane.$('.next-complete').dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 0 }))
+    await settle()
+    assert.equal(document.activeElement, pane.$('.next-undo-btn'))
+    pane.$('.next-undo-btn').click(); await settle()
+    assert.equal(document.activeElement, pane.$('.next-hero-actions button'))
+    pane.unmount()
+  }
+  const mouse = await open(backend({ tasks: TWO() }))
+  const button = mouse.$('.next-complete')
+  button.focus()
+  button.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 1 })); await settle()
+  assert.equal(document.activeElement, button)
+  mouse.unmount()
+})
+
+// ---- 事项类型：真的 AwdSelect ----
+async function matterEditing(profile = { client: '甲', counterparty: '乙', matterType: '诉讼', openedAt: 'y' }, fail = false) {
+  const world = backend({ profile })
+  const saves = [], save = world.api.saveProjectProfileField
+  world.api.saveProjectProfileField = async (...a) => { saves.push(a.slice(1)); if (fail && saves.length === 1) throw new Error('net'); return save(...a) }
+  const app = loadApp({ api: world.api, real: ['components/AwdSelect.vue'] })
+  const home = await feed({ app })
+  const { MATTER_TYPES } = app.load('config/matterTypes.js')
+  home.$('.profile-edit-btn').click(); await settle()
+  return { home, saves, types: MATTER_TYPES, row: () => home.$('[data-field="matterType"]'), items: () => home.$$('.awd-select-item'), trigger: () => home.$('.awd-select-trigger') }
+}
+const optionKey = async (k) => { document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })); await settle() }
+
+test('事项类型：点一下（或回车）就展开选项，焦点在选项上；选了、选了同一项、Esc、点别处，焦点都回到这一行', async () => {
+  const pickOther = async (e) => { await optionKey('ArrowDown'); await optionKey('Enter') }
+  const ways = {
+    选了另一项: [pickOther, 1],
+    选了同一项: [async () => optionKey('Enter'), 0],
+    Esc: [async () => optionKey('Escape'), 0],
+    点别处: [async (e) => { e.home.$('.awd-select-mask').click(); await settle() }, 0],
+    鼠标选: [async (e) => { e.items().at(-1).click(); await settle() }, 1],
+  }
+  for (const [name, [act, saved]] of Object.entries(ways)) {
+    const probe = await matterEditing()
+    const current = probe.types[0]
+    probe.home.unmount()
+    const e = await matterEditing({ client: '甲', counterparty: '乙', matterType: current, openedAt: 'y' })
+    e.row().focus(); e.row().click(); await settle()
+    assert.equal(e.items().length, e.types.length, name + '：第一次就展开')
+    assert.equal(document.activeElement, e.items()[0], name + '：焦点在当前项上')
+    await act(e)
+    assert.equal(e.items().length, 0)
+    assert.equal(e.trigger(), null, name + '：回到平时的样子')
+    assert.equal(document.activeElement, e.row(), name)
+    assert.equal(e.saves.length, saved, name)
+    e.home.unmount()
+  }
+})
+
+test('事项类型：进编辑时自动停在这个空字段上，只聚焦不展开；保存失败还回来时同样，焦点不丢', async () => {
+  const e = await matterEditing({ client: '甲', counterparty: '乙', openedAt: 'y' }, true)
+  assert.equal(e.items().length, 0)
+  assert.equal(document.activeElement, e.trigger())
+  await optionKey('Enter')
+  assert.equal(document.activeElement, e.items()[0])
+  await optionKey('Enter')
+  assert.equal(e.saves.length, 1)
+  assert.equal(document.activeElement, e.trigger(), '保存失败，选择框还回来')
+  await optionKey('Enter'); await optionKey('Escape')
+  assert.equal(document.activeElement, e.row())
+  e.home.unmount()
+})
+
+test('左栏档案读不到（失败、被拒、超时、回来的不是档案）：不说「补充案件信息」、不能编辑，给错误行；点重试读到就恢复', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  const cases = {
+    失败: () => { throw new Error('HTTP 502') },
+    被拒: () => { throw Object.assign(new Error('无权访问该项目'), { code: 1 }) },
+    不是档案: async () => ({ data: {} }),
+    超时: () => new Promise(() => {}),
+  }
+  for (const [name, broken] of Object.entries(cases)) {
+    const world = backend({ profile: { client: '甲' }, versions: [{ sha: 'a', note: 'V', when: '2026-12-01T09:00:00' }] })
+    const good = world.api.getProjectProfile
+    world.api.getProjectProfile = async () => broken()
+    const home = await feed({ app: loadApp({ api: world.api }) })
+    if (name === '超时') { assert.equal(home.$('.awd-inline-error'), null); ctx.mock.timers.tick(15000); await settle() }
+    assert.ok(home.$('.awd-inline-error'), name)
+    assert.equal(home.$('.awd-inline-error').textContent, '加载失败，请稍后重试', name)
+    assert.equal(home.$('.profile-header'), null)
+    assert.equal(home.$('.profile-edit-btn'), null)
+    assert.doesNotMatch(home.text(), /补充案件信息/)
+    assert.match(home.text(), /V/, '动态不受影响')
+    world.api.getProjectProfile = good
+    home.$('.awd-inline-error').click(); await settle()
+    assert.equal(home.$('.awd-inline-error'), null, name)
+    assert.match(home.text(), /甲/)
+    assert.ok(home.$('.profile-edit-btn'))
+    home.unmount()
+  }
+  ctx.mock.timers.reset()
+})
+
+test('读到了但五项都空：照旧「补充案件信息」；客户与身份没确认的：读不到也不给编辑入口、不报错', async () => {
+  const empty = await feed({ app: loadApp({ api: backend().api }) })
+  assert.equal(empty.text(), '补充案件信息')
+  empty.unmount()
+  for (const who of [{ isClient: true, canEdit: false }, { accessReady: false, canEdit: true }]) {
+    const world = backend()
+    world.api.getProjectProfile = async () => { throw new Error('net') }
+    const home = mount(loadApp({ api: world.api }).load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, ...who })
+    await settle()
+    assert.equal(home.$('.awd-inline-error'), null)
+    assert.equal(home.text(), '')
+    home.unmount()
+  }
+})
+
+test('读到过、这次刷新失败：内容留着，编辑入口先收起，读到才恢复；正在改的那一格不打断，但不能从旧值再开一格', async () => {
+  const world = backend({ profile: { client: '甲', counterparty: '乙', matterType: 'x', openedAt: 'y' } })
+  const good = world.api.getProjectProfile, bad = async () => { throw new Error('net') }
+  const home = await feed({ app: loadApp({ api: world.api }) })
+  world.api.getProjectProfile = bad
+  home.vm().refresh(); await settle()
+  assert.match(home.text(), /甲/)
+  assert.ok(home.$('.awd-inline-error'))
+  assert.equal(home.$('.profile-edit-btn'), null)
+  world.api.getProjectProfile = good
+  home.$('.awd-inline-error').click(); await settle()
+  home.$('.profile-edit-btn').click(); await settle()
+  home.$('[data-field="client"]').click(); await settle()
+  const box = home.$('.profile-field-input')
+  box.value = '改到一半'; box.dispatchEvent(new window.Event('input', { bubbles: true }))
+  world.api.getProjectProfile = bad
+  home.vm().refresh(); await settle()
+  assert.equal(home.$('.profile-field-input').value, '改到一半')
+  home.$('[data-field="counterparty"]').click(); await settle()
+  assert.equal(home.$('.profile-field-input').value, '改到一半', '另一格打不开')
+  home.unmount()
+})
+
+test('错误行的文案：超时与没分出类的换成「加载失败，请稍后重试」，不再说文件太大；断网、登录过期、没权限照旧；主列同一句', async () => {
+  const app = loadApp({ real: ['components/AwdInlineError.vue'] })
+  const { loadErrorText } = app.load('components/project-home/overviewNext.js')
+  const { t } = await import('./_overview-mount.mjs')
+  const show = (error) => { const el = mount(app.load('components/AwdInlineError.vue').default, { error, messageText: loadErrorText(error, t) }); const text = el.$('.awd-inline-error-message').textContent; const actions = el.text(); el.unmount(); return [text, actions] }
+  for (const e of [new Error('timeout'), new Error('HTTP 502'), new Error('project profile: not a list')]) {
+    const [text, all] = show(e)
+    assert.equal(text, '加载失败，请稍后重试')
+    assert.match(all, /重试/)
+    assert.doesNotMatch(all, /拆成几份/)
+  }
+  assert.match(show(new Error('request:fail'))[0], /网络连接中断/)
+  assert.match(show(Object.assign(new Error('x'), { code: 4010 }))[0], /登录已过期/)
+  const plain = mount(app.load('components/AwdInlineError.vue').default, { error: new Error('timeout') })
+  assert.match(plain.text(), /拆成几份/, '别的地方用这个组件不受影响')
+  plain.unmount()
+  const world = backend({ fail: { files: true } })
+  const pane = await open(world)
+  assert.equal(pane.$('.awd-inline-error').textContent, '加载失败，请稍后重试')
+  pane.unmount()
+  const { readdirSync } = await import('node:fs')
+  const dir = new URL('../../src/locales/', import.meta.url)
+  for (const loc of readdirSync(dir).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))) assert.ok((await import(new URL(loc + '/projects.js', dir).href)).default.loadFailedRetry, loc)
 })

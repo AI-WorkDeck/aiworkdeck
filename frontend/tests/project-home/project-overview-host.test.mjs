@@ -538,7 +538,7 @@ test('桌面端（编辑器框体被遮罩盖住，真焦点守卫）：Tab 依�
   app.unmount(); el.remove()
 })
 
-test('「新建文档」菜单在同样的场景下：方向键与回车可用，Tab 收起菜单、不会困在遮罩上', async (ctx) => {
+test('「新建文档」菜单在同样的场景下：方向键与回车可用，Tab 与 Esc 收起菜单并把焦点还给按钮', async (ctx) => {
   const { Vue, t } = await import('./_overview-mount.mjs')
   const { parse } = await import('@vue/compiler-sfc')
   const { descriptor } = parse(readFileSync(new URL('../../src/components/TabsPlusMenu.vue', import.meta.url), 'utf8'))
@@ -556,7 +556,44 @@ test('「新建文档」菜单在同样的场景下：方向键与回车可用�
   await keyOn('ArrowDown'); await keyOn('Enter')
   assert.deepEqual(chosen, ['xlsx'])
   assert.equal(document.activeElement, trigger)
-  await open(); await keyOn('Tab')
-  assert.equal(el.querySelector('.tabs-plus-layer'), null)
+  for (const over of [{}, { shiftKey: true }]) {
+    await open()
+    const e = await keyOn('Tab', over)
+    assert.equal(el.querySelector('.tabs-plus-layer'), null)
+    assert.equal(document.activeElement, trigger, '焦点还给打开它的按钮，不掉回页面开头')
+    assert.ok(e.defaultPrevented, '浏览器不再从别处接着跳')
+  }
+  await open(); await keyOn('Escape')
+  assert.equal(document.activeElement, trigger)
   app.unmount(); el.remove()
+})
+
+test('「新建文档」菜单在网页版（没有被盖住的框体）：Tab 同样收起并把焦点还给按钮，标签栏「＋」用的是同一个', async () => {
+  const { Vue, t } = await import('./_overview-mount.mjs')
+  const { parse } = await import('@vue/compiler-sfc')
+  const { descriptor } = parse(readFileSync(new URL('../../src/components/TabsPlusMenu.vue', import.meta.url), 'utf8'))
+  const options = new Function('setGlobalOverlay', 'FileTypeIcon', descriptor.script.content.replace(/^import.*$/gm, '').replace('export const', 'const').replace('export default', 'return'))(() => {}, { template: '<i></i>' })
+  const el = document.createElement('div'); document.body.append(el)
+  const app = Vue.createApp({ components: { Menu: { ...options, template: descriptor.template.content } }, template: '<div class="tabs-plus" tabindex="0">+</div><Menu ref="menu" />' })
+  app.config.globalProperties.$t = t
+  const vm = app.mount(el)
+  const plus = el.querySelector('.tabs-plus')
+  plus.focus(); await vm.$refs.menu.open({ anchor: null, trigger: plus }); await settle()
+  const e = await keyOn('Tab')
+  assert.ok(e.defaultPrevented)
+  assert.equal(el.querySelector('.tabs-plus-layer'), null)
+  assert.equal(document.activeElement, plus)
+  app.unmount(); el.remove()
+})
+
+test('样式源码检查（不是真排版）——切换器下拉的两项案卷归档与「项目概览」「打开欢迎页」同字号同颜色；别的项不受影响', () => {
+  const css = readFileSync(new URL('../../src/pages/project-overview/project-overview.scss', import.meta.url), 'utf8')
+  const app = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
+  assert.match(css, /\n\.switcher-welcome text,\n\.switcher-archive text \{\s*color: var\(--awd-accent-text\);\s*font-size: var\(--awd-font-size-body\);\s*\}/)
+  assert.match(css, /\n\.switcher-home \{[^}]*text \{\s*color: var\(--awd-accent-text\);\s*font-size: 13px;/)
+  assert.match(app, /--awd-font-size-body: 13px;/)
+  assert.equal(css.split('switcher-archive').length - 1, 1)
+  // 只有这两项带这个类：项目行、空态、错误行、「关闭项目」都不带
+  const items = [...PAGE.matchAll(/class="([^"]*\bswitcher-archive\b[^"]*)"[^>]*@tap="([^"]*)"/g)].map((m) => [m[1], m[2]])
+  assert.deepEqual(items, [['switcher-item switcher-archive', "openMatterArchive('export')"], ['switcher-item switcher-archive', "openMatterArchive('verify')"]])
 })

@@ -15,7 +15,7 @@
           <text class="profile-field-value">{{ $t('projects.next.membersCount', { count: shown.members }, shown.members) }}</text>
         </view>
       </view>
-      <component :is="'button'" v-if="canEdit" type="button" class="profile-link profile-edit-btn" @click="enterEdit"><LinkGlyph :name="shown.complete ? 'pencil' : 'plus'" />{{ $t(shown.complete ? 'projects.next.editProfile' : 'projects.next.fillProfile') }}</component>
+      <component :is="'button'" v-if="canEdit && !stale" type="button" class="profile-link profile-edit-btn" @click="enterEdit"><LinkGlyph :name="shown.complete ? 'pencil' : 'plus'" />{{ $t(shown.complete ? 'projects.next.editProfile' : 'projects.next.fillProfile') }}</component>
     </template>
 
     <!-- 编辑：五个字段全列出，点哪个改哪个 -->
@@ -29,6 +29,7 @@
 
           <AwdSelect
             v-if="editingKey === f.fieldKey && f.fieldKey === 'matterType'"
+            ref="matterSelect"
             :range="matterTypeLabels"
             :value="matterTypeIndex"
             @change="onPickMatterType"
@@ -74,7 +75,7 @@
             :data-field="f.fieldKey"
             :class="{ 'profile-field-empty': !f.fieldValue, 'profile-field-weak': isWeak(f) }"
             :aria-label="fieldLabel(f) + ' ' + (displayValue(f) || placeholderOf(f.fieldKey))"
-            @click="startEdit(f.fieldKey)"
+            @click="startEdit(f.fieldKey, { open: true })"
           >{{ displayValue(f) || placeholderOf(f.fieldKey) }}</component>
 
           <view v-if="conflict !== null && editingKey === f.fieldKey" class="profile-field-hint profile-conflict" role="alert">
@@ -120,6 +121,8 @@ export default {
     projectId: { type: Number, required: true },
     fields: { type: Array, default: () => [] },
     canEdit: { type: Boolean, default: false },
+    /** 显示的是上次读到的、这次重取没成功：不许从旧值开始改（正在改的那一格不打断） */
+    stale: { type: Boolean, default: false },
     memberCount: { type: Number, default: 0 },
   },
   emits: ['save'],
@@ -193,13 +196,40 @@ export default {
       this.cancelEdit()
       this.editing = false
     },
-    startEdit(fieldKey) {
-      if (!this.canEdit) return
+    startEdit(fieldKey, { open = false } = {}) {
+      if (!this.canEdit || this.stale) return
       const f = this.fields.find((x) => x.fieldKey === fieldKey)
       this.editingKey = fieldKey
       this.conflict = null // 上一个字段的提示不带过来，否则这个字段失焦不会保存
       this.draft = this.opened = (f && f.fieldValue) || ''
       this.focusNextStep()
+      this.takeMatterSelect(open)
+    },
+    /**
+     * 事项类型：点那一行就直接展开选项；进编辑时自动停在它上面、或保存失败还回来时只聚焦。
+     * 选项收起（选了、选了同一项、取消、点别处）就算改完这一格，焦点回到这一行。
+     */
+    async takeMatterSelect(open) {
+      if (this.stopSelectWatch) this.stopSelectWatch()
+      this.stopSelectWatch = null
+      if (this.editingKey !== 'matterType') return
+      await this.$nextTick()
+      const select = [].concat(this.$refs.matterSelect || [])[0]
+      if (!select) return
+      this.stopSelectWatch = this.$watch(() => select.open, (shown) => {
+        if (shown) return
+        if (this.editingKey === 'matterType') this.cancelEdit()
+        this.focusField('matterType')
+      })
+      if (!open) return select.focusTrigger()
+      select.openMenu()
+      await this.$nextTick()
+      select.focusOption(select.value)
+    },
+    async focusField(fieldKey) {
+      await this.$nextTick()
+      const button = this.$el.querySelector && this.$el.querySelector(`[data-field="${fieldKey}"]`)
+      if (button) button.focus({ preventScroll: true })
     },
     /** 其余字段由 uni 的 input 自己聚焦；这一个是原生 textarea */
     async focusNextStep() {
@@ -229,10 +259,7 @@ export default {
         if (e.target && typeof e.target.value === 'string') this.draft = e.target.value
         this.commitEdit()
       }
-      this.$nextTick(() => {
-        const button = this.$el.querySelector && this.$el.querySelector(`[data-field="${field}"]`)
-        if (button) button.focus()
-      })
+      this.focusField(field)
     },
     cancelEdit() {
       this.editingKey = ''
@@ -273,6 +300,7 @@ export default {
       this.opened = opened
       this.conflict = conflict
       this.focusNextStep()
+      this.takeMatterSelect(false)
     },
   },
 }

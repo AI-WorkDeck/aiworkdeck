@@ -11,6 +11,7 @@ import zhCalendar from '../../src/locales/zh-CN/calendar.js'
 import zhWelcome from '../../src/locales/zh-CN/welcome.js'
 import zhCommon from '../../src/locales/zh-CN/common.js'
 import zhFileTree from '../../src/locales/zh-CN/fileTree.js'
+import zhErrors from '../../src/locales/zh-CN/errors.js'
 import zhWorkbench from '../../src/locales/zh-CN/workbench.js'
 
 const require = createRequire(import.meta.url)
@@ -27,7 +28,7 @@ const realTimeout = globalThis.setTimeout
 globalThis.setTimeout = (...a) => { const timer = realTimeout(...a); if (timer && timer.unref) timer.unref(); return timer }
 export const Vue = require('vue/dist/vue.cjs.js')
 
-const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree, workbench: zhWorkbench }
+const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree, workbench: zhWorkbench, errors: zhErrors }
 export const t = (key, params, plural) => {
   let v = TABLES
   for (const part of key.split('.')) v = v?.[part]
@@ -56,7 +57,7 @@ function evaluate(code, load, dir) {
 }
 
 /** api：services/api.js 的假实现，没给的调用会抛错（用来证明「没有请求」）。 */
-export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
+export function loadApp({ api = {}, host = {}, desktop = false, real = [] } = {}) {
   const calls = []
   const sessionListeners = new Set()
   const toasts = []
@@ -79,9 +80,11 @@ export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
       formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',
       runStatusLabel: () => '', runStatusDotClass: () => '', summarizeTemplateProfile: (p) => p, templateProfileLine: (p) => (p ? '已学习模板' : ''),
     },
-    [resolve(SRC, 'components/AwdInlineError.vue')]: { default: { name: 'AwdInlineError', props: ['error'], emits: ['retry', 'refresh'], template: '<div class="awd-inline-error" @click="$emit(\'retry\')"></div>' } },
-    [resolve(SRC, 'components/AwdSelect.vue')]: { default: { name: 'AwdSelect', template: '<div><slot /></div>' } },
+    [resolve(SRC, 'components/AwdInlineError.vue')]: { default: { name: 'AwdInlineError', props: ['error', 'messageText'], emits: ['retry', 'refresh'], template: '<div class="awd-inline-error" @click="$emit(\'retry\')">{{ messageText }}</div>' } },
+    [resolve(SRC, 'components/AwdSelect.vue')]: { default: { name: 'AwdSelect', template: '<div><slot /></div>', data: () => ({ open: false }), methods: { focusTrigger() {}, openMenu() {}, focusOption() {} } } },
   }
+  // real：这几个公共组件用真的（uni 在 H5 上把 @tap 编译成 click）
+  for (const rel of real) delete stubs[resolve(SRC, rel)]
   const cache = new Map()
   const load = (file) => {
     if (stubs[file]) return stubs[file]
@@ -92,7 +95,7 @@ export function loadApp({ api = {}, host = {}, desktop = false } = {}) {
     if (file.endsWith('.vue')) {
       const sfc = parse(source).descriptor
       mod = evaluate(sfc.script.content, load, dirname(file))
-      mod.default = { ...mod.default, template: sfc.template.content }
+      mod.default = { ...mod.default, template: real.some((rel) => file === resolve(SRC, rel)) ? sfc.template.content.replaceAll('@tap', '@click') : sfc.template.content }
     } else mod = evaluate(source, load, dirname(file))
     cache.set(file, mod)
     return mod

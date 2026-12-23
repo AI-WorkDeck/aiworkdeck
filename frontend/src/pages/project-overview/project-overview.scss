@@ -359,7 +359,8 @@ $color-accent: var(--awd-mint); // Mint Green
   }
 }
 
-.switcher-welcome text {
+.switcher-welcome text,
+.switcher-archive text {
   color: var(--awd-accent-text);
   font-size: var(--awd-font-size-body);
 }

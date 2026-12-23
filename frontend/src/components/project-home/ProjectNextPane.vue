@@ -83,7 +83,7 @@
       </view>
       </Transition>
 
-      <AwdInlineError v-if="settled && loadError" :error="loadError" @retry="refresh" @refresh="refresh" />
+      <AwdInlineError v-if="settled && loadError" :error="loadError" :message-text="loadErrorText(loadError, tr)" @retry="refresh" @refresh="refresh" />
 
       <!-- 空项目 -->
       <template v-if="showDropZone">
@@ -195,7 +195,7 @@ import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop,
 import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, createTask, updateTask, deleteTask, subscribe } from '@/utils/taskStore.js'
 import { SLOW_MS, loadOverview, overviewPart, profileField, saveProfileField, rereadProfile } from '@/utils/projectOverviewStore.js'
-import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, nextStepDraft, msToNextMidnight } from '@/components/project-home/overviewNext.js'
+import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, loadErrorText, nextStepDraft, msToNextMidnight } from '@/components/project-home/overviewNext.js'
 import { completeNextStep, undoNextStep, isDraftTwin } from '@/components/project-home/nextStepFlow.js'
 
 const UNDO_MS = 6000
@@ -508,6 +508,7 @@ export default {
     fileGlyph,
     fileKindClass,
     formatActivityTime,
+    loadErrorText,
     tr(key, params, plural) {
       return plural === undefined ? this.$t(key, params || {}) : this.$t(key, params, plural)
     },
@@ -795,15 +796,11 @@ export default {
       this.armUndo()
     },
     /**
-     * 键盘完成之后：被按的那一行（或按钮）没了，焦点落到「撤销」，不掉回页面开头。
-     * 行在离场动画期间还留在 DOM 里，所以看它还在不在列表数据里，不看 isConnected。
+     * 键盘完成之后焦点落到「撤销」：列表行没了会掉回页面开头；主角的按钮还在，但已经是下一件的了
      */
     async followFocus() {
-      const before = document.activeElement
-      const row = before && before.closest && before.closest('[data-row-key]')
       await this.$nextTick()
-      const gone = row ? !this.taskList.rows.some((r) => r.key === row.dataset.rowKey) : !before || !before.isConnected
-      if (gone && this.$refs.undoButton) this.$refs.undoButton.focus()
+      if (this.$refs.undoButton) this.$refs.undoButton.focus()
     },
     /** 撤销条没了，焦点交给主角的主按钮；没有就主角标题，再没有就列表第一行 */
     focusHero() {

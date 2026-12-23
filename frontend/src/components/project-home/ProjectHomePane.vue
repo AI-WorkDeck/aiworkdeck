@@ -14,14 +14,20 @@
   <view class="project-home-pane" :class="{ 'is-compact': compact }">
     <view class="home-column">
       <ProfileHeader
-        v-if="profileReady"
+        v-if="profileRead"
         ref="profileHeader"
         :project-id="projectId"
         :fields="profileFields"
         :can-edit="!!access && access.canEdit"
+        :stale="!!profileError"
         :member-count="memberCount"
         @save="onProfileSave"
       />
+
+      <!-- 读不到就说读不到：画成「补充案件信息」会让律师以为没填过，填了就盖掉原来的 -->
+      <view v-if="profileError" class="home-template-line">
+        <AwdInlineError :error="profileError" :message-text="loadErrorText(profileError, $t)" @retry="retryProfile" @refresh="retryProfile" />
+      </view>
 
       <view v-if="templateLine" class="home-template-line">
         <text class="home-template-line-text">{{ templateLine }}</text>
@@ -43,10 +49,11 @@
 
 <script>
 import { nextStepIn } from '@/components/project-home/nextStepFlow.js'
+import AwdInlineError from '@/components/AwdInlineError.vue'
 import { errorText } from '@/utils/errorToast.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
-import { isLiveRun } from '@/components/project-home/overviewNext.js'
+import { isLiveRun, loadErrorText } from '@/components/project-home/overviewNext.js'
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
 import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
 import { onSessionChanged } from '@/utils/auth.js'
@@ -54,7 +61,7 @@ import { loadOverview, loadOverviewPart, rereadProfile, overviewPart, putOvervie
 
 export default {
   name: 'ProjectHomePane',
-  components: { ProfileHeader, ActivityFeed },
+  components: { AwdInlineError, ProfileHeader, ActivityFeed },
   props: {
     projectId: { type: Number, required: true },
     /** true = 嵌在工作台左栏里（铺满并自己滚动） */
@@ -77,8 +84,14 @@ export default {
     isLawyer() {
       return !!this.access && !this.access.isClient
     },
-    profileReady() {
-      return !!overviewPart(this.projectId, 'profile')
+    /** 读到过（五项都空也算读到：那才是真的没填过） */
+    profileRead() {
+      return !!this.data('profile')
+    },
+    /** 最近一次没读到。只对律师说；客户与身份没确认时不打扰 */
+    profileError() {
+      const part = this.isLawyer ? overviewPart(this.projectId, 'profile') : null
+      return (part && part.error) || null
     },
     profileFields() {
       return this.data('profile') || []
@@ -157,6 +170,10 @@ export default {
     data(part) {
       const cached = overviewPart(this.projectId, part)
       return cached ? cached.data : null
+    },
+    loadErrorText,
+    retryProfile() {
+      loadOverviewPart(this.projectId, 'profile', { force: true })
     },
     /** 宿主显式刷新（页面重新可见） */
     refresh() {

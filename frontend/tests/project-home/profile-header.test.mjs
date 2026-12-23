@@ -98,7 +98,7 @@ test('ai / default 都弱化标记，走 profileFieldHint', () => {
 test('没填的不逐行写「未填写」，只给一个入口；事项类型下拉用 MATTER_TYPES', () => {
   assert.match(SRC, /import\s*\{\s*MATTER_TYPES\s*\}\s*from\s*'@\/config\/matterTypes\.js'/)
   assert.ok(!SRC.includes('notFilled') && !SRC.includes('profileEmptyGuideDesc'))
-  assert.match(SRC, /v-if="canEdit" type="button" class="profile-link profile-edit-btn"/)
+  assert.match(SRC, /v-if="canEdit && !stale" type="button" class="profile-link profile-edit-btn"/)
   assert.ok(ZH.includes("fillProfile: '补充案件信息'") && ZH.includes("editProfile: '编辑案件信息'"))
 })
 

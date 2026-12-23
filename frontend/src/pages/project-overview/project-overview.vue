@@ -69,10 +69,10 @@
               <view v-if="hasNamedProject" class="switcher-item switcher-welcome" role="button" tabindex="0" @tap="projectSwitcherOpen = false; openWelcomeTab()">
                 <text>{{ $t('welcome.openWelcome') }}</text>
               </view>
-              <view v-if="hasNamedProject && !isClientView" class="switcher-item" role="button" tabindex="0" @tap="openMatterArchive('export')">
+              <view v-if="hasNamedProject && !isClientView" class="switcher-item switcher-archive" role="button" tabindex="0" @tap="openMatterArchive('export')">
                 <text>{{ $t('version.archiveMenuExport') }}</text>
               </view>
-              <view v-if="!isClientView" class="switcher-item" role="button" tabindex="0" @tap="openMatterArchive('verify')">
+              <view v-if="!isClientView" class="switcher-item switcher-archive" role="button" tabindex="0" @tap="openMatterArchive('verify')">
                 <text>{{ $t('version.archiveMenuVerify') }}</text>
               </view>
               <view class="switcher-item switcher-all" role="button" tabindex="0" @tap="goAllProjects">

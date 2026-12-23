@@ -10,6 +10,7 @@
 //   canEdit 只在确有写权限时为真（客户与只读成员为假），一切写操作按钮都看它；
 //   isClient 时没有主角、没有手填的下一步（律师写给自己的），任何地方不得出现文件名与负责人。
 // 后端给客户的任务可能干脆没有 assigneeId / assigneeName / notes / files / fileName，缺字段不许报错。
+import { toUserMessage } from '../../utils/userMessage.js'
 import { isDone, compareDue, daysUntil, localDateKey, timeOf, taskFiles } from '../calendar/taskUtils.js'
 import { HIDDEN_SYSTEM_FOLDER_NAMES } from '../../utils/fileTreeBuild.js'
 
@@ -356,4 +357,12 @@ export function mergeActivity({ versions, runs, tasks } = {}) {
     ...(tasks || []).filter((t) => t && isDone(t)).map((t) => ({ key: 'done-' + t.id, kind: 'done', at: t.updatedAt, item: t })),
   ].sort((a, b) => toMs(b.at) - toMs(a.at))
   return sliceGroup(all)
+}
+
+/**
+ * 概览读不到时那句话。目录里「超时」与「没分出类」的说法是给上传、解析文件用的，放在这里答非所问，
+ * 换成通用的「加载失败，请稍后重试」；断网、要登录、没权限这些说得清原因的照旧（返回空串）。
+ */
+export function loadErrorText(error, tr) {
+  return ['timeout', 'serverError', 'unknown'].includes(toUserMessage(error).key) ? tr('projects.loadFailedRetry') : ''
 }
