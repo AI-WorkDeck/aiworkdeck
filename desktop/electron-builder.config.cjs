@@ -8,6 +8,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const { execFileSync } = require('node:child_process')
+const yaml = require('js-yaml')
 const { loadBrand, assetPath } = require('../brand/tools/lib/brand.cjs')
 const { appBrand } = require('./main/brand')
 
@@ -31,6 +32,39 @@ function drawMissingArt(loaded) {
   }
 }
 
+const REPO = path.join(__dirname, '..')
+const foldersIn = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => path.join(dir, e.name)) : [])
+
+/** The id in a skill folder: "id" of skill.yml, else "name" of SKILL.md, as SkillRegistry reads them. */
+function skillId(dir) {
+  const [yml, md] = ['skill.yml', 'SKILL.md'].map((name) => path.join(dir, name))
+  if (fs.existsSync(yml)) return (yaml.load(fs.readFileSync(yml, 'utf8')) || {}).id
+  if (!fs.existsSync(md)) throw new Error(`${dir} is no skill: it has neither SKILL.md nor skill.yml`)
+  const header = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(fs.readFileSync(md, 'utf8'))
+  return ((header && yaml.load(header[1])) || {}).name
+}
+
+/** Skills the brand installs with the app: <brand folder>/skills/<id>/, next to ours, never in place of one. */
+function brandSkills(loaded) {
+  const from = path.join(loaded.dir, 'skills')
+  const skills = foldersIn(from)
+  if (!skills.length) return {}
+  const plugins = foldersIn(path.join(REPO, 'official-plugins')).filter((dir) => fs.existsSync(path.join(dir, 'manifest.json')))
+  const ours = [...foldersIn(path.join(REPO, 'backend/skills')),
+    ...plugins.flatMap((dir) => (JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')).skills || []).map((s) => path.join(dir, s)))].map(skillId)
+  for (const dir of skills) {
+    const folder = path.basename(dir)
+    const id = skillId(dir)
+    // The backend makes other names into an id by itself, which could then be one of ours
+    if (id !== folder || folder.length < 2 || folder.length > 50 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(folder)) {
+      throw new Error(`Skill ${dir}: the folder and the name in it must be the same, 2 to 50 characters a-z, 0-9 and single hyphens. The name is "${id}"`)
+    }
+    if (ours.includes(id)) throw new Error(`Skill "${id}" of the brand (${dir}) has the id of a skill that comes with the app. Give it another name`)
+  }
+  // Under mac and win: electron-builder adds these to the list in package.json, which would replace a list at the top
+  return { extraResources: [{ from, to: 'skills', filter: ['**/*', '!**/.*'] }] }
+}
+
 const nsisString = (text) => String(text).replace(/\$/g, '$$$$').replace(/"/g, '$\\"')
 
 function nsisDefines({ name, ids, sites }) {
@@ -52,6 +86,7 @@ function builderConfig(loaded) {
   // The default brand keeps electron-builder's names, which its download pages and update feed know
   const artifact = (name) => (loaded.isDefault ? {} : { artifactName: `${ids.desktop.artifactBaseName}-${name}.\${ext}` })
   const sidebar = installerArt(loaded, 'installerSidebar')
+  const skills = brandSkills(loaded)
   return {
     appId: ids.desktop.appId,
     productName: name.full,
@@ -63,9 +98,9 @@ function builderConfig(loaded) {
       // Company and publisher in Windows. As an object: electron-builder reads author.name and does not convert text here
       author: { name: loaded.isDefault ? `${name.full} contributors` : company.legalName.en },
     },
-    mac: { icon },
+    mac: { icon, ...skills },
     // A certificate file (WIN_CSC_LINK) is used by electron-builder itself; otherwise the Azure hook, which skips without its settings
-    win: { icon, signtoolOptions: { sign: process.env.WIN_CSC_LINK ? null : 'scripts/sign-win.js' } },
+    win: { icon, ...skills, signtoolOptions: { sign: process.env.WIN_CSC_LINK ? null : 'scripts/sign-win.js' } },
     dmg: { ...artifact('${version}-${arch}'), title: `${name.full} \${version}`, background: installerArt(loaded, 'dmgBackground') },
     nsis: {
       ...artifact('Setup-${version}'),

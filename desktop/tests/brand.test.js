@@ -163,3 +163,40 @@ test('data folder and ports of a running app come from the brand', () => {
   assert.deepEqual(run(''), ['.aiworkdeck', [5269, 5369, 5169]])
   assert.deepEqual(run(ACME), ['.acmedesk', [5469, 5569, 5669]])
 })
+
+/** A copy of acme with the skills given as { 'folder/file': text }. */
+function withSkills(t, files) {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-skills-')), 'acme')
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }))
+  fs.cpSync(ACME, dir, { recursive: true })
+  fs.rmSync(path.join(dir, 'skills'), { recursive: true, force: true })
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, 'skills', name)), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'skills', name), text)
+  }
+  return loadBrand({ dir })
+}
+const skillMd = (name) => `---\nname: ${name}\ndescription: A skill of this brand.\n---\n\nDo it.\n`
+
+test('skills of the brand folder are packaged next to ours, on both systems', (t) => {
+  const loaded = withSkills(t, { 'acme-lease-check/SKILL.md': skillMd('acme-lease-check').replaceAll('\n', '\r\n'), 'acme-memo/skill.yml': 'id: acme-memo\n' })
+  const config = builderConfig(loaded)
+  for (const { extraResources } of [config.mac, config.win]) assert.deepEqual(extraResources, [{ from: path.join(loaded.dir, 'skills'), to: 'skills', filter: ['**/*', '!**/.*'] }])
+  // A list at the top, or one under mac or win in package.json, would replace the other one
+  assert.equal(config.extraResources, undefined)
+  const { build } = require('../package.json')
+  assert.deepEqual([build.mac.extraResources, build.win.extraResources], [undefined, undefined])
+  for (const files of [{}, { 'README.md': 'no skill yet' }]) assert.equal(builderConfig(withSkills(t, files)).mac.extraResources, undefined)
+})
+
+test('a brand skill never takes the place of one of ours, also not one of a plugin', (t) => {
+  const refused = (files, reason) => assert.throws(() => builderConfig(withSkills(t, files)), reason)
+  refused({ 'contract-review/SKILL.md': skillMd('contract-review') }, /Skill "contract-review" .*comes with the app/)
+  refused({ 'contract-review/skill.yml': 'id: contract-review' }, /Skill "contract-review" .*comes with the app/)
+  refused({ 'pitch-materials-workflow/SKILL.md': skillMd('pitch-materials-workflow') }, /Skill "pitch-materials-workflow" .*comes with the app/)
+  refused({ 'my-review/SKILL.md': skillMd('contract-review') }, /my-review.*must be the same.*"contract-review"/)
+  refused({ 'contract-review/SKILL.md': skillMd('my-review') }, /must be the same/)
+  refused({ 'Contract Review/SKILL.md': skillMd('Contract Review') }, /must be the same.*"Contract Review"/)
+  refused({ 'my-skill/SKILL.md': 'No header' }, /my-skill.*must be the same/)
+  refused({ 'my-skill/notes.txt': 'x' }, /my-skill is no skill/)
+})

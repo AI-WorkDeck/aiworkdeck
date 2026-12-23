@@ -69,6 +69,10 @@ would miss. An update carries our backend code (`app.jar`), the web UI and the e
 To publish for one system only, add `--platforms win-x64` (or `mac-arm64`): users of the other system then get no update and
 no download until a release has both again.
 
+**Skills of the brand.** Put them into `skills/<id>/` of the brand folder, each with a `SKILL.md`; the folder
+name must be the `name` in it. They are installed with the app next to ours. One with the id of a skill of ours stops the
+build. A changed skill needs a new installer, that is a higher X.Y.
+
 **The editor engine.** The build downloads it from our server (`LOWA_BASE_URL` in `.github/workflows/desktop-build.yml`). To
 build without our server, keep a copy of both variants, the second one is for Windows:
 
