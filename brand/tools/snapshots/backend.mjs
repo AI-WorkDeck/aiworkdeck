@@ -1,0 +1,20 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Texts only. The properties and constants are recorded by backend/src/test/java/com/checkba/config/BrandSnapshotTest.java
+// into golden/backend/properties.json, because they need Spring.
+import fs from 'node:fs'
+import path from 'node:path'
+import { literalStrings, walk } from './common.mjs'
+
+export default async function collect(ctx) {
+  const strings = {}
+  for (const dir of ['i18n', 'prompts', 'static', 'plugin-dev'].map((d) => `backend/src/main/resources/${d}`).concat('backend/skills')) {
+    for (const file of walk(path.join(ctx.root, dir), /\.(json|md|html|js|css|ya?ml|ts)$/)) {
+      // Line by line: a prompt or page has no keys. The number in front keeps equal lines apart.
+      const lines = ctx.resolve(fs.readFileSync(file, 'utf8')).split('\n')
+      const seen = {}
+      strings[path.relative(ctx.root, file).split(path.sep).join('/')] = Object.fromEntries(lines.map((l) => l.trim()).filter(Boolean).map((l) => { seen[l] = (seen[l] || 0) + 1; return [`${seen[l]} ${l.slice(0, 40)}`, l] }))
+    }
+  }
+  return { 'strings.json': strings, 'strings-code.json': literalStrings(ctx, ['backend/src/main/java'], /\.java$/) }
+}

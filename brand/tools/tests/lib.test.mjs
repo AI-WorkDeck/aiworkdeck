@@ -79,3 +79,15 @@ test('the default brand equals the source files that still decide', () => {
   }
   assert.equal(theme.radius.lg, 10)
 })
+
+test('palette.web holds what the website renders today', () => {
+  const css = JSON.parse(read('fixtures/golden/website/css.json'))[':root']
+  const { light, dark } = esm.loadBrand({ env: {} }).palette.web.roles
+  const map = {
+    'king-forest': light.accent, 'king-forest-darker': light['accent-hover'], 'king-forest-lighter': dark.accent, 'king-forest-lightest': light['accent-soft'],
+    'king-mint': light.mint, 'king-bamboo': light.bamboo, 'king-gold': light.gold, 'king-gold-line': light['gold-line'], 'king-gold-text': light['gold-text'], 'king-gold-soft': light['gold-soft'],
+    'neutral-white': light.surface, 'neutral-dark-bg': dark.surface, 'neutral-gray-dark': light.text, 'neutral-gray-medium': light['text-2'], 'neutral-gray-faint': light['text-3'], 'neutral-gray-light': light['surface-3'], 'neutral-gray-pale': light.bg,
+    'border-strong': light['border-strong'], 'accent-hover': light['accent-hover'], danger: light.danger, 'danger-text': light['danger-text'], 'danger-soft': light['danger-soft'], 'warning-text': light['warning-text'], 'warning-soft': light['warning-soft'],
+  }
+  for (const [name, value] of Object.entries(map)) assert.equal(value, css[`--${name}`], name)
+})

@@ -33,6 +33,29 @@ export function pngSize(file) {
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
 const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || p.includes('.firmPortals.'))).map(([, v]) => registrableDomain(v)))
 
+/** Declared contrast ratios against the real ones: 4.5 for text, 3.0 for controls. Same rules as scripts/check-palette.mjs. */
+export function contrastErrors({ roles, contrast = {} }, where) {
+  const light = (hex) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const errors = []
+  for (const [key, declared] of Object.entries(contrast)) {
+    if (key.startsWith('_')) continue
+    const [, theme, fg, bg] = /^(\w+)\/(.+)-on-(.+?)$/.exec(key) || []
+    const colour = (n) => (n === 'white' ? '#FFFFFF' : n === 'black' ? '#000000' : roles[theme]?.[n?.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()])
+    const [a, b] = [colour(fg), colour(bg)]
+    if (isTodo(a) || isTodo(b)) continue
+    if (![a, b].every((c) => /^#[0-9A-Fa-f]{6}$/.test(c || ''))) { errors.push(`${where} ${key}: names no pair of solid colours`); continue }
+    const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x)
+    const real = (hi + 0.05) / (lo + 0.05)
+    const gate = /(^|\/)text-on-|(^|\/)text-[23]-on-|accent/i.test(key) ? 4.5 : 3
+    if (Math.abs(real - declared) > 0.05) errors.push(`${where} ${key}: declared ${declared}, is ${real.toFixed(2)}`)
+    else if (real < gate) errors.push(`${where} ${key}: ${real.toFixed(2)} is below ${gate}`)
+  }
+  return errors
+}
+
 /** Returns { errors: [text], todos: [text], notes: [text] }. */
 export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_DIR } = {}) {
   const errors = []
@@ -99,6 +122,9 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     for (const form of need) if (!getPath(brand.name.locales, l)?.forms?.[form]) errors.push(`brand.json name.locales.${l}.forms.${form}: is missing; the texts in ${l} use it`)
   }
   if (darkMode && !palette.roles.dark) errors.push('palette.json roles.dark: is missing, and features.darkMode is on')
+
+  errors.push(...contrastErrors(palette, 'palette.json contrast'))
+  if (palette.web) errors.push(...contrastErrors(palette.web, 'palette.json web.contrast'))
 
   // Sites.
   const sites = ['cn', 'intl'].filter((id) => brand.sites[id]?.enabled)

@@ -426,6 +426,16 @@
           "description": "The two colours of the mark, used when the kit draws the neutral built-in art.",
           "properties": { "mark-deep": { "$ref": "#/$defs/colour" }, "mark-light": { "$ref": "#/$defs/colour" } }
         },
+        "web": {
+          "type": "object", "additionalProperties": false, "required": ["roles"],
+          "description": "Optional other values for the website. Leave out to use the main roles there too; the default brand sets it because its website has colours of its own today. Read by: W.",
+          "properties": {
+            "_note": { "type": "string" },
+            "roles": { "type": "object", "additionalProperties": false, "required": ["light"], "properties": { "light": { "$ref": "#/$defs/paletteRoles" }, "dark": { "$ref": "#/$defs/paletteRoles" } } },
+            "logo": { "type": "object", "required": ["mark-deep", "mark-light"], "properties": { "mark-deep": { "$ref": "#/$defs/colour" }, "mark-light": { "$ref": "#/$defs/colour" } } },
+            "contrast": { "type": "object", "description": "Declared contrast ratios for these roles, checked like the main ones." }
+          }
+        },
         "mobile": {
           "type": "object", "required": ["L", "D", "S", "AvL", "AvD"],
           "description": "Colour groups of the mobile contract (same keys as today's contract/tokens.json: L light, D dark, S status, AvL and AvD avatar tints). Kept as its own block because the phone screens use a white page where the desktop uses a tinted one. Read by: M (contract/tools/gen.mjs)."

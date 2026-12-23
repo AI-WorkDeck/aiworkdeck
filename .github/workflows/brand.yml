@@ -28,3 +28,5 @@ jobs:
           node brand/tools/validate.mjs --release brand/fixtures/acme
       - name: Test the brand tools
         run: node --test brand/tools/tests/*.test.mjs
+      - name: Compare the default brand with the recorded product
+        run: node --no-warnings brand/tools/snapshot.mjs --compare
