@@ -7,8 +7,10 @@ import com.checkba.model.entity.UserActivityLog;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,8 +25,12 @@ public interface UserActivityLogRepository extends JpaRepository<UserActivityLog
             Long userId, LocalDateTime from, LocalDateTime to, Pageable pageable);
 
     // 保留窗口清理：该表此前没有 TTL/归档/@Scheduled 清理，行数随全量历史使用单调增长。
-    // 见 UserActivityLogService.purgeOld()。
-    long deleteByTimestampBefore(LocalDateTime cutoff);
+    // 见 UserActivityLogService.purgeOld()。定时任务外层没有事务，事务开在这里；
+    // 一条语句直接删，不把到期行读进内存。
+    @Transactional
+    @Modifying
+    @Query("delete from UserActivityLog a where a.timestamp < :cutoff")
+    int deleteByTimestampBefore(@Param("cutoff") LocalDateTime cutoff);
 
     /** 律所客户档案「最近往来」：每个项目最后一条工作记录的时间，行为 [projectId, max(timestamp)]。 */
     @Query("select a.projectId, max(a.timestamp) from UserActivityLog a where a.projectId in :projectIds group by a.projectId")
