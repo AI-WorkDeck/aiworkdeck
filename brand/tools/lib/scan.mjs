@@ -13,7 +13,7 @@ import { openContainer } from './archive.mjs'
 /** Our copyright line in a file header names the holder of the code, not the product. */
 const HEADER_LINE = 'SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors'
 export const blankHeaders = (text) => text.replaceAll(HEADER_LINE, (m) => ' '.repeat(m.length))
-const CHUNK = 8 * 1024 * 1024
+/** How much text around a candidate the full rules see; more than the longest value and a line with a comment. */
 const MARGIN = 4096
 const MAX_DEPTH = 10
 
@@ -115,8 +115,89 @@ export function brandValues(loaded) {
   return out
 }
 
-/** Two Chinese characters are 4 bytes in UTF-16; large binary files contain them by chance. UTF-8 (6 bytes) is searched. */
-const isNoise = (text) => [...text].length < 3
+// ---- First pass. The full rules are slow on large files, so one walk over the bytes looks for a fixed piece of every
+// value in every encoding, and the rules then judge only the text around the pieces found.
+
+const SPACES = [' ', '\u00a0', '\u202f', '&nbsp;', '&#160;', '%20', '\\u00a0', '\\xa0']
+const SPELLINGS = [(c) => c, (c) => `\\u${c.codePointAt(0).toString(16).padStart(4, '0')}`, (c) => `&#${c.codePointAt(0)};`, (c) => `&#x${c.codePointAt(0).toString(16)};`, (c) => encodeURIComponent(c)]
+
+/** Texts of which at least one stands in every place that the rule matches (capital letters aside). */
+function pieces({ kind, value }) {
+  if (kind === 'ports') return [value.split(',')[0]]
+  const run = value.match(/[!-~]+/g)?.sort((a, b) => b.length - a.length)[0] || ''
+  if (run.length >= 4) return [run]
+  return [...new Set(SPELLINGS.flatMap((spell) => SPACES.map((space) => [...value].map((c) => (c === ' ' ? space : c.charCodeAt(0) < 128 ? c : spell(c))).join(''))))]
+}
+
+const fold = Uint8Array.from({ length: 256 }, (_, b) => (b >= 65 && b <= 90 ? b + 32 : b))
+const slot = (word) => Math.imul(word, 0x9e3779b1) >>> 10
+
+function createFilter(rules, art) {
+  const table = new Uint8Array(1 << 22)
+  const buckets = new Map()
+  const seen = new Set()
+  const add = (bytes, tag, exact) => {
+    if (bytes.length < 4) throw new Error(`a value of the default brand is too short to search for: ${bytes}`)
+    const id = `${tag} ${bytes.toString('hex')}`
+    if (seen.has(id)) return
+    seen.add(id)
+    const folded = bytes.map((b) => fold[b])
+    const word = folded[0] * 0x1000000 + (folded[1] << 16) + (folded[2] << 8) + folded[3]
+    table[slot(word)] = 1
+    if (!buckets.has(word)) buckets.set(word, [])
+    buckets.get(word).push({ bytes: exact ? bytes : folded, tag, exact })
+  }
+  for (const rule of rules) {
+    for (const piece of pieces(rule)) {
+      add(Buffer.from(piece), 'utf8', false)
+      // Two Chinese characters are only 4 bytes in UTF-16; large binary files contain them by chance.
+      if ([...rule.value].length < 3) continue
+      const le = Buffer.from(piece, 'utf16le')
+      add(le, 'utf16le', false)
+      add(Buffer.from(le).swap16(), 'utf16be', false)
+    }
+  }
+  for (const { key, parts } of art.values()) for (const part of parts) add(Buffer.from(part), `picture ${key}`, true)
+
+  return (buf) => {
+    const found = { utf8: [], 'utf16le-0': [], 'utf16le-1': [], 'utf16be-0': [], 'utf16be-1': [] }
+    const embedded = new Set()
+    let word = 0
+    for (let i = 0; i < buf.length; i += 1) {
+      word = ((word << 8) | fold[buf[i]]) >>> 0
+      if (table[slot(word)] === 0 || i < 3) continue
+      for (const { bytes, tag, exact } of buckets.get(word) || []) {
+        const at = i - 3
+        if (at + bytes.length > buf.length) continue
+        let n = 0
+        while (n < bytes.length && (exact ? buf[at + n] : fold[buf[at + n]]) === bytes[n]) n += 1
+        if (n < bytes.length) continue
+        if (tag.startsWith('picture ')) embedded.add(tag.slice(8))
+        else (tag === 'utf8' ? found.utf8 : found[`${tag}-${at & 1}`]).push(at)
+      }
+    }
+    // Latin text reads the same in both byte orders, one byte apart. It counts once.
+    for (const odd of [0, 1]) {
+      const little = new Set(found[`utf16le-${1 - odd}`])
+      found[`utf16be-${odd}`] = found[`utf16be-${odd}`].filter((at) => !little.has(at + 1))
+    }
+    return { places: Object.fromEntries(Object.entries(found).filter(([, l]) => l.length)), pictures: embedded }
+  }
+}
+
+/** Joins the surroundings of all candidates into separate stretches of the file. */
+function windows(positions, length, margin) {
+  const out = []
+  for (const p of positions) {
+    const from = Math.max(0, p - margin)
+    const to = Math.min(length, p + 2 * margin)
+    if (out.length && from <= out.at(-1)[1]) out.at(-1)[1] = Math.max(out.at(-1)[1], to)
+    else out.push([from, to])
+  }
+  return out
+}
+
+const charStart = (buf, at) => { let p = at; while (p > 0 && p < buf.length && (buf[p] & 0xc0) === 0x80) p -= 1; return p }
 
 /** A stretch of a picture that is found again when the file is embedded (in an .ico, an .icns, or as base64). */
 function fingerprint(buf) {
@@ -177,37 +258,22 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
     return hits.filter((h) => { const outside = h.index + h.text.length > end; if (outside) end = h.index + h.text.length; return outside })
   }
 
-  function scanEncoding(buf, encoding, offset = 0) {
-    const hits = []
-    const unit = encoding === 'utf8' ? 1 : 2
-    const cut = (p) => { while (unit === 1 && p > 0 && p < buf.length && (buf[p] & 0xc0) === 0x80) p -= 1; return p }
-    const decode = (a, b) => buf.toString(encoding, a, b)
-    for (let pos = offset; pos < buf.length;) {
-      const end = pos + CHUNK >= buf.length ? buf.length : cut(pos + CHUNK)
-      const lead = decode(Math.max(offset, cut(pos - 256 * unit)), pos)
-      const core = decode(pos, end)
-      const tail = decode(end, Math.min(buf.length, cut(end + MARGIN)))
-      const text = blankHeaders(lead + core + tail)
-      hits.push(...scanText(text, lead.length, lead.length + core.length))
-      pos = end
-    }
-    return hits
-  }
+  const findCandidates = createFilter(rules, art)
 
   /** Hits in the bytes of one file, without opening it. */
   function scanBytes(buf) {
     const picture = art.get(crypto.createHash('sha256').update(buf).digest('hex'))
     if (picture) return [{ key: picture.key, value: picture.key, text: 'the picture itself', word: '', line: '', encoding: 'file' }]
-    const hits = scanEncoding(buf, 'utf8').map((h) => ({ ...h, encoding: 'utf8' }))
-    if (buf.includes(0)) {
-      for (const o of [0, 1]) {
-        hits.push(...scanEncoding(buf, 'utf16le', o).filter((h) => !isNoise(h.text)).map((h) => ({ ...h, encoding: 'utf16le' })))
-        // Latin text in the other byte order was found above, one byte further on; only other scripts need the swap.
-        const swapped = Buffer.from(buf.subarray(o, o + ((buf.length - o) & ~1))).swap16()
-        hits.push(...scanEncoding(swapped, 'utf16le').filter((h) => !isNoise(h.text) && /[^\x00-\xff]/.test(h.text)).map((h) => ({ ...h, encoding: 'utf16be' })))
+    const { places, pictures: embedded } = findCandidates(buf)
+    const hits = [...embedded].map((key) => ({ key, value: key, text: 'the picture inside this file', word: '', line: '', encoding: 'embedded' }))
+    for (const [name, positions] of Object.entries(places)) {
+      const encoding = name.slice(0, 7).replace(/-$/, '')
+      for (const [from, to] of windows(positions, buf.length, encoding === 'utf8' ? MARGIN : 2 * MARGIN)) {
+        const [a, b] = encoding === 'utf8' ? [charStart(buf, from), charStart(buf, to)] : [from + ((positions[0] - from) & 1), to - ((to - positions[0]) & 1)]
+        const text = encoding === 'utf16be' ? Buffer.from(buf.subarray(a, b)).swap16().toString('utf16le') : buf.toString(encoding, a, b)
+        hits.push(...scanText(blankHeaders(text)).map((h) => ({ ...h, encoding })))
       }
     }
-    for (const { key, parts } of art.values()) if (parts.some((p) => buf.includes(p))) hits.push({ key, value: key, text: 'the picture inside this file', word: '', line: '', encoding: 'embedded' })
     return hits
   }
 
