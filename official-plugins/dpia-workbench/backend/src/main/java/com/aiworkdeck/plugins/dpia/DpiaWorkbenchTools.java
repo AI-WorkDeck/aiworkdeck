@@ -27,9 +27,8 @@ public final class DpiaWorkbenchTools implements HostAware {
     private DpiaEnvironment environmentCheck = new DpiaEnvironment();
     void setEnvironmentCheck(DpiaEnvironment check) { this.environmentCheck = check; }
 
-    // Told by the host since 0.98. Before that the working folder of a packaged app is its data folder.
     public DpiaWorkbenchTools() {
-        this(new NativeRunner(), installedRoot(), Path.of(System.getProperty("awd.host.data-dir", System.getProperty("user.dir")), "plugin-data", "dpia-workbench"), System.getenv());
+        this(new NativeRunner(), installedRoot(), HostBrand.dataDir().resolve("plugin-data/dpia-workbench"), System.getenv());
     }
     DpiaWorkbenchTools(Runner runner, Path pluginRoot, Path dataRoot, Map<String, String> environment) {
         this.runner = runner; this.pluginRoot = pluginRoot.toAbsolutePath().normalize();
@@ -41,7 +40,7 @@ public final class DpiaWorkbenchTools implements HostAware {
     public String dpia_workbench_action(@P("操作名") String action, @P("JSON 参数对象，默认 {}") String json) {
         try {
             ToolCall call = host == null ? null : host.call();
-            if (call == null || call.userId() == null || call.userId() <= 0) throw new Failure(("请先登录 " + System.getProperty("awd.host.name", "")).strip());
+            if (call == null || call.userId() == null || call.userId() <= 0) throw new Failure(HostBrand.signIn());
             if (call.projectId() == null || call.projectId() <= 0) throw new Failure("请先打开一个项目");
             host.sessions().authorize();
             boolean agentCall = call.conversationId() != null && !call.conversationId().isBlank();

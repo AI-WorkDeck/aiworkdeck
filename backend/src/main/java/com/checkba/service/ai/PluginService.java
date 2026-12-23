@@ -913,7 +913,7 @@ public class PluginService {
                 for (String k : obj.keySet()) {
                     Object v = obj.get(k);
                     if (v instanceof String s) {
-                        table.put(k, com.checkba.brand.BrandConfig.get().resolve(s, lang));
+                        table.put(k, s);
                     }
                 }
                 tables.put(lang, table);
@@ -1610,8 +1610,7 @@ public class PluginService {
      * @return 解析后的元数据；id 缺失时返回 null（插件必须有稳定 id 才能启停）
      */
     PluginMetadata parseManifest(String json) {
-        // [[brand]] 等品牌令牌在载入时换成实际名称（brand/README.md）
-        var manifest = cn.hutool.json.JSONUtil.parseObj(com.checkba.brand.BrandConfig.get().resolveJson(json, "zh-CN"));
+        var manifest = cn.hutool.json.JSONUtil.parseObj(json);
         // Hutool's field alias accepts the public spelling only; retain historical manifests too.
         var settings = manifest.getJSONArray("settings");
         if (settings != null) for (int i = 0; i < settings.size(); i++) {

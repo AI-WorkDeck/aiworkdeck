@@ -265,5 +265,5 @@ test('film r1 #2：插件名、视图名与面板标题在 20 个语种里一致
   const man = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'))
   assert.equal(man.name, '表格审阅')
   assert.equal(man.contributes.views[0].name, '表格审阅')
-  assert.equal(man.version, '0.3.3')
+  assert.equal(man.version, '0.3.4')
 })

@@ -5,6 +5,18 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 
 # 插件系统 领域地图
 
+## 品牌（dev-board#2616）
+
+- 令牌只在我们自己随包发的文字里替换，且只替换一次；用户与第三方写的 skill、插件原样使用。
+  - 随包插件：安装（复制）时由 `PluginBundledInstaller.withNames` 换好，`PluginService` 载入时不再替换。
+  - 内置 skill：`skill.yml` 写 `brand_tokens: true` 才替换（`SkillRegistry.parseSkillDir`）。值整个是令牌时必须加引号（`author: "[[brand]]"`）。
+- **上架 zip 不能带令牌**：0.97 及更早的宿主不认识，会原样显示。`build.sh` 最后一步 `official-plugins/brand_zip.py` 把名称写进去，
+  并加 `web/awd-brand.js`（`window.AWD_PACKAGED_BRAND`，面板里由 SDK 的 `awd.brandText()` 读取）。
+- 插件 JAR 用 `HostBrand` 取产品名与数据目录：0.98 起宿主给系统属性 `awd.host.*`；更早的宿主没有，由 `brand_zip.py` 写进 JAR 的 `awd-host.properties`。不要写死 `.aiworkdeck`。
+- zip 只含品牌提供的语言；`awd-account` 连接的主机取自品牌的 `firmPortals`，品牌没有就不出包。
+- 品牌可以用 `features.exclude{Services,Packs,Plugins}` 多拿掉几样，判断都走 `BuildProfile`。
+- 改了随包面板的内容要升 `manifest.json` 的版本号，已安装的副本只在版本更高时替换。
+
 职责边界：各具体业务插件与插件/skill 运行机制。不含插件市场页与 registry 同步（plugin-marketplace 领域），不含左栏 UI 本身（sidebar-shell 领域）。
 
 - **开放标准 `SKILL.md` 法律技能互操作与三项双语内置法律技能（dev-board#2565）**：`service/ai/skill/SkillMarkdownPackageService` 负责解析/导入/导出开放标准 `SKILL.md`（兼容 `mike-skills` frontmatter、`references/*.md` 与 `table-columns.yaml`），严格只做声明式纯文本指令、绝不执行或落盘脚本（`skippedScripts` 明示）、`SafeConstructor` 防 YAML 炸弹、拦截路径穿越/符号链接逃逸/超大文件，并保留 `provenance`/`author`/`license`；`SkillRegistry.parseSkillDir` 亦支持直接落入 `skills/<id>/SKILL.md` 目录扫描。端点在 `SkillController`（`/api/skills/import/skill-md{/preview,/zip}`、`GET /api/skills/export/skill-md?id=`、`/api/skills/import/tabular-skill`，无新增未探查 `{id}` 路径变量）。前端入口在 `MarketSidebarPanel.vue` / `MarketPane.vue`（`SkillMdImportModal.vue`）与 `MarketDetailPane.vue`（导出 `SKILL.md` + 溯源行 + 导入技能卸载），表格审阅 `official-plugins/tabular-review/web/skill-md-playbook.js` 支持零 AI 成本直导 `table-columns.yaml` / `SKILL.md`。同步新增 3 个 IDE 原生双语内置法律技能：`citation-hallucination-audit`（引文与事实核验）、`closing-cp-checklist`（交割先决条件清单）、`deal-issues-list`（交易争议与修订清单），均 `tool_policy: passthrough`、`languages: [zh-CN, en-US]`。回归：`SkillMarkdownPackageServiceTest`、`SkillControllerSkillMdTest`、`BuiltinSkillsTest`、`frontend/tests/market/skill-md-import-export.test.mjs`、`official-plugins/tabular-review/tests/skill-md-playbook.test.mjs`。

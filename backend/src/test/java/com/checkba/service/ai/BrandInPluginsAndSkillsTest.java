@@ -11,6 +11,7 @@ import com.checkba.service.ai.skill.SkillRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mockito;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -58,6 +59,49 @@ class BrandInPluginsAndSkillsTest {
     void namesAreEscapedInJson() throws Exception {
         String json = com.checkba.brand.BrandConfig.get().resolveJson("{\"author\":\"[[brand]]\",\"note\":\"[[unknown]]\"}", "zh-CN");
         assertEquals("{\"author\":\"AI WorkDeck\",\"note\":\"[[unknown]]\"}", json);
+    }
+
+    /** The names are in the installed copy: nothing replaces them later. */
+    @Test
+    void aBundledPluginIsInstalledWithTheNames() throws Exception {
+        BrandTestSupport.with("acme", () -> {
+            SystemSettingService settings = Mockito.mock(SystemSettingService.class);
+            new PluginBundledInstaller(settings, "../official-plugins", plugins.toString()).install("tabular-review");
+            Path installed = plugins.resolve("tabular-review");
+            assertNoneOfOurs(java.nio.file.Files.readString(installed.resolve("manifest.json")));
+            assertTrue(java.nio.file.Files.exists(installed.resolve("l10n/ja-JP.json")));
+            assertFalse(java.nio.file.Files.exists(installed.resolve("l10n/de-DE.json")), "acme does not offer German");
+        });
+    }
+
+    /** Tokens are filled in only in text we ship. */
+    @Test
+    void aSkillTheUserWroteIsNeverChanged() throws Exception {
+        String text = "Keep [[brand]] and [[company]] literally in the client template.";
+        Path skill = java.nio.file.Files.createDirectories(plugins.resolve("skills/mine"));
+        java.nio.file.Files.writeString(skill.resolve("skill.yml"),
+                "id: mine\nname: Mine\ndescription: \"" + text + "\"\ntriggers: [mine]\nauthor: \"[[brand]]\"\n");
+        java.nio.file.Files.writeString(skill.resolve("prompt.md"), text);
+        java.nio.file.Files.writeString(skill.resolve("prompt.en.md"), text);
+        SkillProperties properties = new SkillProperties();
+        properties.setDir(plugins.resolve("skills").toString());
+        properties.setBuiltinDir(Path.of("skills").toAbsolutePath().toString());
+        SkillRegistry registry = new SkillRegistry(properties, null, new PluginService(), null);
+        registry.rescan();
+        SkillDefinition mine = registry.getSkill("mine").orElseThrow();
+        assertEquals(text, mine.getPromptTemplate());
+        assertEquals(text, mine.getPromptTemplateEn());
+        assertEquals(text, mine.getDescription());
+        assertEquals("[[brand]]", mine.getAuthor());
+        assertEquals("AI WorkDeck", registry.getSkill("plugin-dev").orElseThrow().getAuthor(), "the shipped skill next to it");
+    }
+
+    /** The same for the texts of a plugin somebody else made. */
+    @Test
+    void thePluginOfSomebodyElseIsNeverChanged() {
+        Object plugin = ReflectionTestUtils.invokeMethod(new PluginService(), "parseManifest",
+                "{\"id\":\"x\",\"name\":\"Fill [[brand]]\",\"version\":\"1.0.0\"}");
+        assertEquals("Fill [[brand]]", ReflectionTestUtils.invokeMethod(plugin, "getName"));
     }
 
     private static void assertNoneOfOurs(String text) {

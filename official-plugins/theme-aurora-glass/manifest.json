@@ -1,7 +1,7 @@
 {
   "id": "theme-aurora-glass",
   "name": "%plugin.name%",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "%plugin.desc%",
   "author": "[[brand]]",
   "frontendEntry": "web/index.html",
