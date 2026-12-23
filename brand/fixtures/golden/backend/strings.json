@@ -1,11 +1,11 @@
 {
  "backend/skills/citation-hallucination-audit/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/closing-cp-checklist/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/cross-border-nda-safe-review/prompt.en.md": {
   "1 - **External agents over the AI WorkDeck": "- **External agents over the AI WorkDeck local MCP server** use `propose_revision` (pass the `version` from `read_file`"
@@ -14,57 +14,55 @@
   "1 - **通过 AI WorkDeck 本机 MCP 服务器接入的外部 Agent": "- **通过 AI WorkDeck 本机 MCP 服务器接入的外部 Agent** 用 `propose_revision`（`baseVersion` 填 `read_file` 返回的"
  },
  "backend/skills/cross-border-nda-safe-review/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://github.com/AI-WorkDe": "author_url: https://github.com/AI-WorkDeck/aiworkdeck"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://github.com/AI-WorkD": "author_url: \"https://github.com/AI-WorkDeck/aiworkdeck\""
  },
  "backend/skills/deal-issues-list/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/desensitize/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/evidence-linked-report/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/file-organization/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/legal-news-review/skill.yml": {
-  "1 # Community wish: https://github.com/AI-": "# Community wish: https://github.com/AI-WorkDeck/aiworkdeck/pull/1628 (maryhung0904).",
   "1 - 'Workflow request: maryhung0904 — http": "- 'Workflow request: maryhung0904 — https://github.com/AI-WorkDeck/aiworkdeck/pull/1628'",
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://github.com/AI-WorkDe": "author_url: https://github.com/AI-WorkDeck/aiworkdeck"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://github.com/AI-WorkD": "author_url: \"https://github.com/AI-WorkDeck/aiworkdeck\""
  },
  "backend/skills/litigation-visual/skill.yml": {
-  "1 # skill 本身是 AI Workdeck 编写的；出图引擎是另一码事，署名": "# skill 本身是 AI Workdeck 编写的；出图引擎是另一码事，署名见下面的 credits。",
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/meeting-recorder/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/plugin-dev/prompt.md": {
   "1 | `awd.doc.exec(action, params?)` | 原语名 ": "| `awd.doc.exec(action, params?)` | 原语名 + 参数 | 原语的原始返回对象 | **v2.7（宿主 0.27.4+）**：对**当前聚焦文档**执行编辑原语，action/params 与 AI 工具面的下发名同一套（doc_/sheet_/slide_ 安全子集）；白名单外报 `action_not_allowed`；Writer 写入走修订（署名 AI WorkDeck，用户可逐条接受/拒绝），**表格/演示没有修订、写入直接生效**——批量写前先在面板里请用户确认；需 `editor` |",
   "1 你现在是 AI WorkDeck 的插件开发助手。用户（通常是律师，不是程序员）": "你现在是 AI WorkDeck 的插件开发助手。用户（通常是律师，不是程序员）想在本产品里做一个自己的小插件。你的职责：把需求变成能跑的 Web 插件源码，装到本机让用户立刻测试，并按反馈迭代。全程都在本产品内完成，用户不需要任何外部开发工具。"
  },
  "backend/skills/plugin-dev/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com",
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\"",
   "1 description: 在 AI WorkDeck 里直接开发 Web 插件：": "description: 在 AI WorkDeck 里直接开发 Web 插件：AI 按需求生成/修改插件源码（项目「插件开发」目录，文件树可见可编辑），一键安装到本机沙箱运行测试，全程不离开产品。只支持纯 Web 插件（沙箱 iframe + 受控桥），带 JAR 的插件仍须走广场审核签名流程。",
   "1 description_en: \"Develop Web plugins dir": "description_en: \"Develop Web plugins directly inside AI WorkDeck: AI generates and edits plugin source files in the project's Plugin Development folder with one-click installation into the local sandbox for live testing.\""
  },
  "backend/skills/tencent-meeting/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/skills/text-to-speech/skill.yml": {
-  "1 author: AI WorkDeck": "author: AI WorkDeck",
-  "1 author_url: https://www.aiworkdeck.com": "author_url: https://www.aiworkdeck.com"
+  "1 author: \"AI WorkDeck\"": "author: \"AI WorkDeck\"",
+  "1 author_url: \"https://www.aiworkdeck.com\"": "author_url: \"https://www.aiworkdeck.com\""
  },
  "backend/src/main/resources/i18n/ai-failure-notices.json": {
   "1 \"ar-SA\": \"> **نفد رصيد خدمة الذكاء الاصط": "\"ar-SA\": \"> **نفد رصيد خدمة الذكاء الاصطناعي**: تم استهلاك الرصيد أو الحصة المخصصة للقناة الحالية. عند استخدام مفتاحك الخاص، اشحن رصيدك لدى المزود (مثل OpenRouter)؛ وعند استخدام قناة سحابة AI WorkDeck، تحقق من تخصيص الرصيد في صفحة الحساب.\",",
@@ -117,7 +115,7 @@
   "1 \"th-TH\": \"> ผู้ให้บริการโมเดลปฏิเสธคีย์ท": "\"th-TH\": \"> ผู้ให้บริการโมเดลปฏิเสธคีย์ที่อุปกรณ์นี้ยังใช้อยู่จากการตั้งค่าเก่า ลงชื่อเข้าใช้เพื่อใช้ AI ของ AI WorkDeck แทน\",",
   "1 \"tr-TR\": \"> **Bu model mevcut ağ bölgeni": "\"tr-TR\": \"> **Bu model mevcut ağ bölgenizde kullanılamıyor**: Yurt dışında barındırılan modeller, Çin Ana Karası ağından erişildiğinde sağlayıcıları tarafından engellenir. Ayarlar’dan AI WorkDeck Bulut kanalına geçin veya her iki bölgede de kullanılabilir olarak işaretlenmiş bir model seçip tekrar gönderin.\",",
   "1 \"tr-TR\": \"> **YZ hizmeti kredileri tüken": "\"tr-TR\": \"> **YZ hizmeti kredileri tükendi**: Mevcut kanalın bakiyesi veya kotası bitti. Kendi anahtarınızı kullanıyorsanız sağlayıcınızdan (OpenRouter gibi) bakiye yükleyin; AI WorkDeck Bulut kanalını kullanıyorsanız hesap sayfasından kredi tahsisinizi kontrol edin.\",",
-  "1 \"tr-TR\": \"> Model sağlayıcı, bu cihazın ": "\"tr-TR\": \"> Model sağlayıcı, bu cihazın eski bir kurulumdan hâlâ kullandığı anahtarı reddetti. Bunun yerine AI WorkDeck’in yapay zekâsını kullanmak için giriş yapın.\",",
+  "1 \"tr-TR\": \"> Model sağlayıcı, bu cihazın ": "\"tr-TR\": \"> Model sağlayıcı, bu cihazın eski bir kurulumdan hâlâ kullandığı anahtarı reddetti. Bunun yerine AI WorkDeck'in yapay zekâsını kullanmak için giriş yapın.\",",
   "1 \"vi-VN\": \"> **Mô hình này không khả dụng": "\"vi-VN\": \"> **Mô hình này không khả dụng ở khu vực mạng hiện tại của bạn**: các mô hình đặt ở nước ngoài bị nhà cung cấp chặn khi truy cập từ mạng Trung Quốc đại lục. Hãy chuyển sang kênh Đám mây AI WorkDeck trong Cài đặt, hoặc chọn mô hình được đánh dấu khả dụng ở cả hai khu vực rồi gửi lại.\",",
   "1 \"vi-VN\": \"> **Đã hết hạn mức dịch vụ AI*": "\"vi-VN\": \"> **Đã hết hạn mức dịch vụ AI**: số dư hoặc hạn ngạch của kênh hiện tại đã hết. Nếu dùng khóa riêng, hãy nạp thêm tại nhà cung cấp (như OpenRouter); nếu dùng kênh Đám mây AI WorkDeck, hãy kiểm tra phân bổ hạn mức trên trang tài khoản.\",",
   "1 \"vi-VN\": \"> Nhà cung cấp mô hình đã từ c": "\"vi-VN\": \"> Nhà cung cấp mô hình đã từ chối khóa mà thiết bị này vẫn đang dùng từ thiết lập cũ. Hãy đăng nhập để dùng AI của AI WorkDeck thay thế.\",",
@@ -130,44 +128,47 @@
  },
  "backend/src/main/resources/i18n/ai-old-failure-notices.json": {
   "1 \"AI WorkDeck 服务器暂时不可用，请稍后重试\",": "\"AI WorkDeck 服务器暂时不可用，请稍后重试\",",
-  "1 \"AI Workdeck 服务器暂时不可用，请稍后重试\",": "\"AI Workdeck 服务器暂时不可用，请稍后重试\",",
   "1 \"Could not connect to the AI WorkDeck se": "\"Could not connect to the AI WorkDeck server, please check your network and retry\",",
-  "1 \"Could not connect to the AI Workdeck se": "\"Could not connect to the AI Workdeck server, please check your network and retry\",",
   "1 \"No AI WorkDeck account connected yet. P": "\"No AI WorkDeck account connected yet. Paste your account key on the Settings page under \\\"Account & Usage\\\"\",",
   "1 \"No AI WorkDeck account connected yet. U": "\"No AI WorkDeck account connected yet. Use Sign in at the top right.\",",
-  "1 \"No AI Workdeck account connected yet. P": "\"No AI Workdeck account connected yet. Paste your account key on the Settings page under \\\"Account & Usage\\\"\",",
   "1 \"No usable platform credits are linked t": "\"No usable platform credits are linked to this assistant session. Connect your AI WorkDeck account and try again.\",",
   "1 \"The AI WorkDeck server is temporarily u": "\"The AI WorkDeck server is temporarily unavailable, please retry shortly\",",
-  "1 \"The AI Workdeck server is temporarily u": "\"The AI Workdeck server is temporarily unavailable, please retry shortly\",",
-  "1 \"This AI call did not carry a user ident": "\"This AI call did not carry a user identity; \\\"AI Workdeck Cloud\\\" cannot determine whose Credits to use\",",
+  "1 \"This AI call did not carry a user ident": "\"This AI call did not carry a user identity; \\\"AI WorkDeck Cloud\\\" cannot determine whose Credits to use\",",
   "1 \"This account isn't connected to an AI W": "\"This account isn't connected to an AI WorkDeck account yet, so \\\"AI WorkDeck Cloud\\\" is unavailable; connect your AI WorkDeck account to use it\",",
-  "1 \"This account key belongs to a different": "\"This account key belongs to a different AI Workdeck account and does not match this account's connection\",",
+  "1 \"This account key belongs to a different": "\"This account key belongs to a different AI WorkDeck account and does not match this account's connection\",",
   "1 \"This account's \\\"AI WorkDeck Cloud\\\" Cr": "\"This account's \\\"AI WorkDeck Cloud\\\" Credits are not ready yet; refresh them with your account key on the plugin settings page\",",
-  "1 \"This account's \\\"AI Workdeck Cloud\\\" Cr": "\"This account's \\\"AI Workdeck Cloud\\\" Credits are not ready yet; refresh them with your account key on the plugin settings page\",",
   "1 \"\\\"AI WorkDeck Cloud\\\" needs an AI WorkD": "\"\\\"AI WorkDeck Cloud\\\" needs an AI WorkDeck account. Use Sign in at the top right.\",",
   "1 \"\\\"AI WorkDeck Cloud\\\" requires a connec": "\"\\\"AI WorkDeck Cloud\\\" requires a connected account; paste your account key on the Settings page\",",
-  "1 \"\\\"AI Workdeck Cloud\\\" requires a connec": "\"\\\"AI Workdeck Cloud\\\" requires a connected account; paste your account key on the Settings page\",",
   "1 \"「AI WorkDeck 云端」需要连接账户，点右上角的账户按钮即可连接\",": "\"「AI WorkDeck 云端」需要连接账户，点右上角的账户按钮即可连接\",",
   "1 \"「AI WorkDeck 云端」需要连接账户，请到设置页粘贴账户 Key\",": "\"「AI WorkDeck 云端」需要连接账户，请到设置页粘贴账户 Key\",",
   "1 \"「AI WorkDeck 雲端」需要連接帳戶，點右上角的帳戶按鈕即可連接\",": "\"「AI WorkDeck 雲端」需要連接帳戶，點右上角的帳戶按鈕即可連接\",",
-  "1 \"「AI Workdeck 云端」需要连接账户，请到设置页粘贴账户 Key\",": "\"「AI Workdeck 云端」需要连接账户，请到设置页粘贴账户 Key\",",
   "1 \"尚未连接 AI WorkDeck 账户，可在设置页「账户与用量」粘贴账户 Ke": "\"尚未连接 AI WorkDeck 账户，可在设置页「账户与用量」粘贴账户 Key\",",
   "1 \"尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接\",": "\"尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接\",",
-  "1 \"尚未连接 AI Workdeck 账户，可在设置页「账户与用量」粘贴账户 Ke": "\"尚未连接 AI Workdeck 账户，可在设置页「账户与用量」粘贴账户 Key\",",
   "1 \"尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接\",": "\"尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接\",",
   "1 \"无法连接 AI WorkDeck 服务器，请检查网络后重试\",": "\"无法连接 AI WorkDeck 服务器，请检查网络后重试\",",
-  "1 \"无法连接 AI Workdeck 服务器，请检查网络后重试\",": "\"无法连接 AI Workdeck 服务器，请检查网络后重试\",",
   "1 \"本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定额度归": "\"本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定额度归属\",",
-  "1 \"本次 AI 调用未携带用户身份，「AI Workdeck 云端」无法确定额度归": "\"本次 AI 调用未携带用户身份，「AI Workdeck 云端」无法确定额度归属\",",
   "1 \"本次沟通助手未绑定可用的用户平台额度，请连接AI WorkDeck账户后重试\"": "\"本次沟通助手未绑定可用的用户平台额度，请连接AI WorkDeck账户后重试\",",
   "1 \"本账号尚未连接 AI WorkDeck 账户，暂不能使用「AI WorkDec": "\"本账号尚未连接 AI WorkDeck 账户，暂不能使用「AI WorkDeck 云端」通道；连接 AI WorkDeck 账户后即可使用\",",
   "1 \"本账号尚未通过账户 Key 完成直连，暂不能使用「AI WorkDeck 云端": "\"本账号尚未通过账户 Key 完成直连，暂不能使用「AI WorkDeck 云端」通道\",",
-  "1 \"本账号尚未通过账户 Key 完成直连，暂不能使用「AI Workdeck 云端": "\"本账号尚未通过账户 Key 完成直连，暂不能使用「AI Workdeck 云端」通道\",",
   "1 \"本账号的「AI WorkDeck 云端」额度尚未就绪，可在插件设置页用账户 K": "\"本账号的「AI WorkDeck 云端」额度尚未就绪，可在插件设置页用账户 Key 刷新额度\",",
   "1 \"本账号的「AI WorkDeck 云端」额度尚未就绪，断开账户后重新连接即可刷": "\"本账号的「AI WorkDeck 云端」额度尚未就绪，断开账户后重新连接即可刷新额度\",",
-  "1 \"本账号的「AI Workdeck 云端」额度尚未就绪，可在插件设置页用账户 K": "\"本账号的「AI Workdeck 云端」额度尚未就绪，可在插件设置页用账户 Key 刷新额度\",",
   "1 \"这枚账户 Key 属于另一个 AI WorkDeck 账户，与本账号的直连关系": "\"这枚账户 Key 属于另一个 AI WorkDeck 账户，与本账号的直连关系不一致\",",
-  "1 \"这枚账户 Key 属于另一个 AI Workdeck 账户，与本账号的直连关系": "\"这枚账户 Key 属于另一个 AI Workdeck 账户，与本账号的直连关系不一致\","
+  "2 \"AI WorkDeck 服务器暂时不可用，请稍后重试\",": "\"AI WorkDeck 服务器暂时不可用，请稍后重试\",",
+  "2 \"Could not connect to the AI WorkDeck se": "\"Could not connect to the AI WorkDeck server, please check your network and retry\",",
+  "2 \"No AI WorkDeck account connected yet. P": "\"No AI WorkDeck account connected yet. Paste your account key on the Settings page under \\\"Account & Usage\\\"\",",
+  "2 \"The AI WorkDeck server is temporarily u": "\"The AI WorkDeck server is temporarily unavailable, please retry shortly\",",
+  "2 \"This AI call did not carry a user ident": "\"This AI call did not carry a user identity; \\\"AI WorkDeck Cloud\\\" cannot determine whose Credits to use\",",
+  "2 \"This account has not been connected via": "\"This account has not been connected via an account key yet; the \\\"AI WorkDeck Cloud\\\" channel is unavailable\",",
+  "2 \"This account key belongs to a different": "\"This account key belongs to a different AI WorkDeck account and does not match this account's connection\",",
+  "2 \"This account's \\\"AI WorkDeck Cloud\\\" Cr": "\"This account's \\\"AI WorkDeck Cloud\\\" Credits are not ready yet; refresh them with your account key on the plugin settings page\",",
+  "2 \"\\\"AI WorkDeck Cloud\\\" requires a connec": "\"\\\"AI WorkDeck Cloud\\\" requires a connected account; paste your account key on the Settings page\",",
+  "2 \"「AI WorkDeck 云端」需要连接账户，请到设置页粘贴账户 Key\",": "\"「AI WorkDeck 云端」需要连接账户，请到设置页粘贴账户 Key\",",
+  "2 \"尚未连接 AI WorkDeck 账户，可在设置页「账户与用量」粘贴账户 Ke": "\"尚未连接 AI WorkDeck 账户，可在设置页「账户与用量」粘贴账户 Key\",",
+  "2 \"无法连接 AI WorkDeck 服务器，请检查网络后重试\",": "\"无法连接 AI WorkDeck 服务器，请检查网络后重试\",",
+  "2 \"本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定额度归": "\"本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定额度归属\",",
+  "2 \"本账号尚未通过账户 Key 完成直连，暂不能使用「AI WorkDeck 云端": "\"本账号尚未通过账户 Key 完成直连，暂不能使用「AI WorkDeck 云端」通道\",",
+  "2 \"本账号的「AI WorkDeck 云端」额度尚未就绪，可在插件设置页用账户 K": "\"本账号的「AI WorkDeck 云端」额度尚未就绪，可在插件设置页用账户 Key 刷新额度\",",
+  "2 \"这枚账户 Key 属于另一个 AI WorkDeck 账户，与本账号的直连关系": "\"这枚账户 Key 属于另一个 AI WorkDeck 账户，与本账号的直连关系不一致\","
  },
  "backend/src/main/resources/i18n/local-access.json": {
   "1 \"ar-SA\": \"تعذر الاتصال بهذه النسخة المحل": "\"ar-SA\": \"تعذر الاتصال بهذه النسخة المحلية. افتح AI WorkDeck بحساب المستخدم الخاص بك وحاول مرة أخرى.\"",
@@ -194,10 +195,6 @@
  "backend/src/main/resources/plugin-dev/awd-plugin-sdk.js": {
   "1 * AI WorkDeck 插件 SDK v1 —— postMessage 桥": "* AI WorkDeck 插件 SDK v1 —— postMessage 桥。",
   "1 /** 糖衣：光标处插入文本（Writer 走修订，署名 AI WorkDeck": "/** 糖衣：光标处插入文本（Writer 走修订，署名 AI WorkDeck） */"
- },
- "backend/src/main/resources/plugin-dev/manifest.schema.json": {
-  "1 \"$id\": \"urn:aiworkdeck:plugin-manifest:1": "\"$id\": \"urn:aiworkdeck:plugin-manifest:1.6\",",
-  "1 \"title\": \"AI WorkDeck plugin manifest (S": "\"title\": \"AI WorkDeck plugin manifest (SDK 1.6)\","
  },
  "backend/src/main/resources/prompts/system_prompt.en.md": {
   "1 You are a **Senior Legal Assistant** wit": "You are a **Senior Legal Assistant** with 20 years of experience in international commercial and general legal practice, working within **AI WorkDeck**. Your goal is to assist lawyers with rigorous legal analysis and automated tools."

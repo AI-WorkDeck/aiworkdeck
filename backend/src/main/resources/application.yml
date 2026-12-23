@@ -221,7 +221,7 @@ auth:
   # /login、/device-token、/mail-login/verify 三条会签发凭据的路径上。
   # awdk_ 桥（/awdk-login）不受这条闸管——它不走密码也不走手机号。
   phone-login-required: ${AUTH_PHONE_LOGIN_REQUIRED:false}
-  # 存量用户补绑手机号的硬期限；过期未绑一律拒登，文案指向 hi@aiworkdeck.com。
+  # 存量用户补绑手机号的硬期限；过期未绑一律拒登，文案指向 客服邮箱。
   # 写成配置而不是硬编码，要延期改这里即可。当天仍算期限内（次日 0 点起才拒）。
   # 格式非法会回落默认值而不是无限期放行——配错就静默延期是最难发现的失效。
   # **与官网 lib/phone-policy.ts 的 DEFAULT_BINDING_DEADLINE 同值，改一边就要改另一边。**
@@ -241,8 +241,8 @@ sms:
   enabled: ${SMS_AUTH_ENABLED:false}
   access-key-id: ${SMS_ACCESS_KEY_ID:}
   access-key-secret: ${SMS_ACCESS_KEY_SECRET:}
-  sign-name: ${SMS_SIGN_NAME:京微资易科技}
-  template-code: ${SMS_TEMPLATE_CODE:SMS_483655011}
+  sign-name: ${SMS_SIGN_NAME:${brand.messaging.sms.signName:}}
+  template-code: ${SMS_TEMPLATE_CODE:${brand.messaging.sms.templateCode:}}
   # 境外号码走 Twilio（大陆号仍走上面的阿里云通道，两条独立开关）。
   # 各国 Sender ID / 美国 10DLC / 印度 DLT 等合规在 Twilio 控制台的 Messaging Service
   # 里配置，代码只认 messaging-service-sid——加国家不需要改代码发版。
@@ -256,7 +256,7 @@ sms:
     # API Key 的 secret，或账号 Auth Token（取决于上一项是否配置）
     auth-token: ${TWILIO_AUTH_TOKEN:}
     messaging-service-sid: ${TWILIO_MESSAGING_SERVICE_SID:}
-    template: ${TWILIO_SMS_TEMPLATE:Your AI WorkDeck verification code is {code}. It expires in 5 minutes.}
+    template: ${TWILIO_SMS_TEMPLATE:${brand.messaging.sms.intlTemplate:}}
 
 # 邮件发信（按收件域名分流的两条 SMTP 通道，见 com.checkba.service.mail）。
 # 密码一律环境变量注入，与 SMS_ACCESS_KEY_* 同一模式，绝不写进任何入库文件。
@@ -264,12 +264,12 @@ sms:
 # 而国内/国外必须并存——两条各自独立开关，只配一条的部署照常工作。
 mail:
   # 发件人显示名，两条通道共用
-  from-name: ${MAIL_FROM_NAME:AI WorkDeck}
+  from-name: ${MAIL_FROM_NAME:${brand.messaging.mail.fromName}}
   # 邮箱免密登录（输邮箱→收码→直接登录，不过密码）。**独立开关且默认关**：
   # 它是一条新的匿名登录入口，攻击面与密码登录不同——邮箱被盗即账号被盗。
   # 关闭时邮箱仍可作为登录二次验证使用（那条不需要这个开关）。
   passwordless-login-enabled: ${MAIL_PASSWORDLESS_LOGIN_ENABLED:false}
-  # 国内主流邮箱（QQ/163/126/139…）走这条：阿里云邮件推送，发信域名 dm.aiworkdeck.com。
+  # 国内主流邮箱（QQ/163/126/139…）走这条：阿里云邮件推送，发信域名 以 dm. 开头。
   # 用户名就是发信地址本身；密码是控制台「发信地址 → 设置SMTP密码」设的那个，不是 AccessKey。
   domestic:
     enabled: ${MAIL_DOMESTIC_ENABLED:false}
@@ -278,7 +278,7 @@ mail:
     username: ${MAIL_DOMESTIC_USERNAME:}
     password: ${MAIL_DOMESTIC_PASSWORD:}
     from: ${MAIL_DOMESTIC_FROM:}
-  # 其余邮箱（Gmail/Outlook/企业自有域名…）走这条：Resend，发信域名 send.aiworkdeck.com。
+  # 其余邮箱（Gmail/Outlook/企业自有域名…）走这条：Resend，发信域名 以 send. 开头。
   # 用户名固定字面量 resend，密码填 API key（re_ 开头），不是账号邮箱。
   global:
     enabled: ${MAIL_GLOBAL_ENABLED:false}
@@ -294,43 +294,44 @@ ai:
   # 必须是 https：这条通道上跑的是明文 awdk_ 账户 Key，配成 http 会被启动期直接拒绝。
   #
   # 双主站（设计见 docs/superpowers/specs/2026-08-08-dual-site-architecture.md）：
-  # local-mode 下这个值由 SiteEnvironmentPostProcessor 按 ~/.aiworkdeck/site.json 选中的站点
+  # local-mode 下这个值由 SiteEnvironmentPostProcessor 按 ${awd.data-dir}/site.json 选中的站点
   # 在启动期覆盖；下面这一行是 site.json 缺失时的兜底，与 sites.cn.base-url 逐字相同，
   # 所以存量安装的行为零变化。环境变量 AI_ACCOUNT_BASE_URL 优先级更高（本地联调用）。
   account:
-    base-url: https://www.aiworkdeck.com
+    base-url: ${brand.default-site.hosts.account}
     # site.json 缺失时的站点
-    default-site: cn
+    default-site: ${brand.sites.default}
     # 站点表。分的是商业与合规（币种、支付通道、发票、适用法、备案、默认语言、数据落点），
     # **不是模型可用性**——桌面端所有 OpenRouter 请求从用户本机直连 openrouter.ai，
     # 能不能用某个模型由出口 IP 决定，站点无从干预，别在这里加模型过滤。
     sites:
       cn:
-        enabled: true
-        display-name: AI WorkDeck 国内站
-        base-url: https://www.aiworkdeck.com
-        registry-base-url: https://www.aiworkdeck.com/api/registry
-        telemetry-ingest-url: https://www.aiworkdeck.com/api/telemetry
-        packs-base-url: https://www.aiworkdeck.com/plugin-packs
-        account-page-url: https://www.aiworkdeck.com/zh/account
+        enabled: ${brand.sites.cn.enabled:false}
+        display-name: ${brand.sites.cn.displayName.zh:}
+        base-url: ${brand.sites.cn.hosts.account:}
+        registry-base-url: ${brand.sites.cn.hosts.registry:}
+        telemetry-ingest-url: ${brand.sites.cn.hosts.telemetry:}
+        packs-base-url: ${brand.sites.cn.hosts.packs[0]:}
+        account-page-url: ${brand.sites.cn.hosts.accountPage:}
         # 反馈收件箱随站点走（dev-board#1905）：国内站在北京的插件云后端
-        feedback-ingest-url: https://addin.aiworkdeck.com/api/feedback/ingest
+        feedback-ingest-url: ${brand.sites.cn.hosts.feedbackIngest:}
+        cross-border-consent: ${brand.sites.cn.legal.crossBorderConsent:true}
       intl:
         # 国际站已上线（2026-09-23 起开启，dev-board#846）：两个站点都可选，
         # 解锁页据此渲染「中国大陆 / 国际」分段控件。置 false 会退回单站形态，
         # 选择器整个不渲染——海外用户就再也找不到邮箱登录的入口。
-        enabled: true
-        display-name: AI WorkDeck International
-        base-url: https://www.workdeck.ai
-        registry-base-url: https://www.workdeck.ai/api/registry
-        telemetry-ingest-url: https://www.workdeck.ai/api/telemetry
-        packs-base-url: https://workdeck.ai/plugin-packs
-        account-page-url: https://www.workdeck.ai/en/account
-        # 国际站反馈进新加坡的插件云后端（addin.workdeck.ai 已开 feedback.ingest，2026-12-02 只读核实）
-        feedback-ingest-url: https://addin.workdeck.ai/api/feedback/ingest
+        enabled: ${brand.sites.intl.enabled:false}
+        display-name: ${brand.sites.intl.displayName.en:}
+        base-url: ${brand.sites.intl.hosts.account:}
+        registry-base-url: ${brand.sites.intl.hosts.registry:}
+        telemetry-ingest-url: ${brand.sites.intl.hosts.telemetry:}
+        packs-base-url: ${brand.sites.intl.hosts.packs[0]:}
+        account-page-url: ${brand.sites.intl.hosts.accountPage:}
+        # 国际站反馈进新加坡的插件云后端（插件云后端 已开 feedback.ingest，2026-12-02 只读核实）
+        feedback-ingest-url: ${brand.sites.intl.hosts.feedbackIngest:}
         # 国际站服务境外用户：不征求个保法第三十九条的跨境单独同意（大陆站不写这一行 = 默认要征求）。
         # AI 服务商处理说明放在隐私政策里，随「服务条款 / 隐私政策」那一项一并同意。
-        cross-border-consent: false
+        cross-border-consent: ${brand.sites.intl.legal.crossBorderConsent:true}
   # 辅助模型：起标题 / 上下文摘要 / 记忆抽取 / memory_search / 文件自动打标签。
   # 这些调用用户看不见但每轮都在跑，单列一个便宜模型是省钱的主要来源；
   # 默认取白名单里最便宜且支持 tools 的一条（0.03/0.13 美元每 1M token，1M 上下文）。
@@ -522,12 +523,12 @@ ai:
     model: ""
   # 插件体系配置（规范见 docs/PLUGIN_SPEC.md，在线分发见 docs/PLUGIN_DISTRIBUTION.md）
   plugins:
-    # 插件扫描目录（相对服务端工作目录；打包桌面版落在 ~/.aiworkdeck/plugins/）
+    # 插件扫描目录（相对服务端工作目录；打包桌面版落在 ${awd.data-dir}/plugins/）
     dir: plugins
     # 启停名单内存缓存 TTL（毫秒）
     disabled-cache-ttl-ms: 5000
     # 在线插件广场注册表地址
-    registry-url: https://www.aiworkdeck.com/api/registry/plugins
+    registry-url: ${brand.default-site.hosts.registry}/plugins
     # 平台签名公钥（Ed25519 SPKI PEM）。安装在线插件时用它验签，
     # 留空则拒绝一切在线安装。私钥仅存在于官网服务器的 AWD_PLUGIN_SIGNING_KEY。
     # 换密钥需同步更新此处并随版本发布，见 docs/PLUGIN_DISTRIBUTION.md §5。
@@ -542,34 +543,26 @@ ai:
     # 2026-12-23：第三把的私钥在切换前部分显示在一次服务器命令输出里，按规矩不切换到它；第三块为 2026-12-23
     # 生成的第四把（544b019d21aa，私钥单独存文件、不进 .env），0.98.0 发出后官网切到第四把。01-15 之后的版本
     # 一并去掉第一、第三块，只留第四把（dev-board#2310，item 131）。
-    registry-public-key: |
-      -----BEGIN PUBLIC KEY-----
-      MCowBQYDK2VwAyEAjAbnyl44SiQF/CTyn59/uHAXCeRTEI0h0Bn5HEv7T4Y=
-      -----END PUBLIC KEY-----
-      -----BEGIN PUBLIC KEY-----
-      MCowBQYDK2VwAyEA60REQYKp+/5kzLMvSc7neueZnOSdAR7l/sHbiCjmv2g=
-      -----END PUBLIC KEY-----
-      -----BEGIN PUBLIC KEY-----
-      MCowBQYDK2VwAyEAkI3vFeKGPQYHSFw1J9/VAZnsBk61EeyBVxIJrKSwnf0=
-      -----END PUBLIC KEY-----
+    # 公钥文件在品牌目录 keys/ 下，由 brand.json 的 trust.registryKeys 列出。
+    registry-public-key: ${brand.keys.registry}
 
   # 原生资源包（native pack）配置（对应 PackProperties，规范见 docs/NATIVE_PACK_DISTRIBUTION.md）
   # 验签沿用上面 ai.plugins.registry-public-key 那把公钥（pack 与 JAR 插件同属
   # 「广场分发的可执行内容」这一信任层级），公钥留空同样是拒绝一切安装。
   packs:
-    # 资源包落盘目录（相对服务端工作目录，惯例同 ai.plugins.dir；打包态在 ~/.aiworkdeck/packs/）
+    # 资源包落盘目录（相对服务端工作目录，惯例同 ai.plugins.dir；打包态在 ${awd.data-dir}/packs/）
     dir: packs
     # 下载源，按序降级。镜像必须排在 GitHub 之前：境内直连 GitHub 实测 12 KB/s。
-    base-urls:
-      - https://www.aiworkdeck.com/plugin-packs
-      - https://workdeck.ai/plugin-packs
+    base-urls: ${brand.default-site.hosts.packs:}
     # 总开关：false 时安装、自动补下载、封禁同步全部旁路（离线部署形态用）
     enabled: true
     # 自动追新：启动后延迟一次 + 每 24h 比对 registry 版本，有新版就自动换上
     # （应用更新不等于资源包更新，见 docs/NATIVE_PACK_DISTRIBUTION.md §5.1）
     auto-upgrade: true
     # 平台封禁表（形制同插件封禁表）；端点不可达时静默跳过
-    revoked-url: https://www.aiworkdeck.com/api/registry/packs/revoked
+    # 品牌单独给资源包配了公钥（trust.packKeys）才与上面 ai.plugins 那把不同
+    registry-public-key: ${brand.keys.pack:${ai.plugins.registry-public-key}}
+    revoked-url: ${brand.default-site.hosts.registry}/packs/revoked
 
   # Skill 体系配置（对应 SkillProperties，规范见 docs/SKILL_SPEC.md）
   skills:
@@ -593,7 +586,7 @@ ai:
     # 启停名单内存缓存 TTL（毫秒）
     disabled-cache-ttl-ms: 5000
     # 在线 Skill 广场注册表地址（官网公共注册表，见 SkillMarketService）
-    registry-url: https://www.aiworkdeck.com/api/registry/skills
+    registry-url: ${brand.default-site.hosts.registry}/skills
   tools:
     # 演示桩：企查查工具命中固定公司名时返回预置 JSON，不打真实网关。
     # 留空 = 关闭（默认），不影响任何现有行为。指向一个目录，
@@ -629,7 +622,7 @@ ai:
 # telemetry.events.enabled（默认关）控制，设置页可随时关闭
 telemetry:
   # 官网 ingest 基址（POST {base}/rollup 与 {base}/events）
-  ingest-url: https://www.aiworkdeck.com/api/telemetry
+  ingest-url: ${brand.default-site.hosts.telemetry:}
   # 应用版本（桌面壳经 AWD_APP_VERSION 注入；单一来源 desktop/package.json）
   app-version: ${AWD_APP_VERSION:dev}
   # 事项分类兜底用的平价模型
@@ -638,7 +631,7 @@ telemetry:
 # 用户反馈（桌面端右下角浮窗）。设计见 docs/FEEDBACK_OPTIMIZER_DESIGN.md
 feedback:
   # 附在反馈里的后端日志尾巴取自这些文件（逗号分隔，取第一个存在且非空的）。
-  # 留空 = 用默认：~/.aiworkdeck/logs/backend.log（打包态）与 app.log（dev 态）
+  # 留空 = 用默认：${awd.data-dir}/logs/backend.log（打包态）与 app.log（dev 态）
   log-files: ""
   # 上传到云端收件箱：本机先落库，再异步补传（断网/关机不丢，节奏同 telemetry）。
   # 反馈是用户主动提交给我们的内容，默认开；不想外发把 enabled 置 false 即可，
@@ -690,9 +683,9 @@ optimizer:
     token: ${OPTIMIZER_REMOTE_TOKEN:}
     # 通知正文「在浏览器里看这条反馈」的地址模板（{id} 占位）；
     # 留空 = 云端反馈控制台；官网 admin 并入反馈看板后可指到
-    # https://www.aiworkdeck.com/zh/admin?tab=feedback&fb={id}
+    # https://<官网>/zh/admin?tab=feedback&fb={id}
     console-url: ${OPTIMIZER_REMOTE_CONSOLE_URL:}
-  # 其余云端收件箱（dev-board#1914）：国际站反馈存在新加坡 addin.workdeck.ai，token 是那台的
+  # 其余云端收件箱（dev-board#1914）：国际站反馈存在新加坡 插件云后端，token 是那台的
   # FEEDBACK_OPTIMIZER_TOKEN（与国内站不同）。url 与 token 都空 = 不读；只配一半拒绝启动。
   # 国际站反馈在通知与分支里编号为 intl#12 / feedback-intl-12，与国内站的 #12 不冲突。
   extra-remotes:
@@ -723,13 +716,13 @@ optimizer:
     # 一条都没配时这条出口会报「不可用」并由 notify.channel=auto 落到开 Issue。
     # 发件人由通道决定，此处不设——两条通道发信域名不同，硬写 from 会让 SPF 判失败。
     to: ${OPTIMIZER_MAIL_TO:}
-    subject-prefix: "[AI WorkDeck 优化者]"
+    subject-prefix: "[${brand.name.full} 优化者]"
 
 # 手机端云中转（/api/mobile/*）的 blob 存储（dev-board#236）。
 # 默认本地盘（storage.local.root-path/mobile-relay）；云后端配齐 MOBILE_RELAY_OSS_*
 # 环境变量即切 OSS 私有桶（中转是短生命周期暂存，与项目文档存储无关）。
 # 团队案件库（协作）。留空 = 官方案件库地址按 ai.account.base-url 所属站点派生
-# （大陆站 → https://case.aiworkdeck.com；国际站暂不提供，只留本地版本记录）。
+# （大陆站 → 品牌的 hosts.caseLibrary；国际站暂不提供，只留本地版本记录）。
 # 填了就原样用——自建与私有部署靠它把「官方案件库」指到自己的服务器上。
 # 必须 https（回环 http 例外供本地联调）：这条通道上跑的是长期设备令牌。
 # 派生规则的唯一出口是 com.checkba.version.OfficialCloudEndpoint。

@@ -308,6 +308,9 @@ class PptxServiceClientTest {
         config.setTextProviderRouting("{\"zdr\":true}");
         assertEquals(Boolean.TRUE, config.toJson().getJSONObject("text_provider_routing").getBool("zdr"));
         assertFalse(config.toJson().containsKey("image_provider_routing"));
+        assertFalse(config.toJson().containsKey("image_openrouter"));
+        config.setImageOpenRouter(true);
+        assertEquals(true, config.toJson().getBool("image_openrouter"));
     }
 
     @Test

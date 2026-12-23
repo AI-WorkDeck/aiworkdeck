@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
  * 「这个外部服务此刻能不能用」的单一判据（dev-board#750），供工具可见性使用。
  *
  * <p>存在的理由：平台代采档下外部服务全部经 {@link PlatformGatewayClient} 出去，没连账户时
- * 每一次调用都必然回一句「尚未连接 AI WorkDeck 账户」。而工具规格是照常下发的，于是模型
+ * 每一次调用都必然回一句「尚未连接 本产品 账户」。而工具规格是照常下发的，于是模型
  * 会认认真真地去调——实测一条纯法律问答跑了 4 个 LLM 往返，其中 law_search 与 search_web
  * 两轮完全是浪费，每轮 3~5 秒。模型看不见这些工具就不会试。
  *

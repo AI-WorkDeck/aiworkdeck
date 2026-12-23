@@ -38,7 +38,8 @@ public class PluginBundledInstaller {
             Path manifest = source.resolve(id).resolve("manifest.json");
             if (!Files.isRegularFile(manifest)) continue;
             try {
-                Map<String, Object> row = JSON.readValue(Files.readString(manifest), new TypeReference<>() {});
+                Map<String, Object> row = JSON.readValue(
+                        com.checkba.brand.BrandConfig.get().resolveJson(Files.readString(manifest), "zh-CN"), new TypeReference<>() {});
                 if (!id.equals(row.get("id"))) throw new IllegalArgumentException("Bundled plugin id mismatch");
                 row.put("bundled", true);
                 result.add(row);

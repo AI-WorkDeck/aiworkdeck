@@ -2,13 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { renderLegalNoticeHtml } from './legal-notice-html.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
+
+// 品牌工具里有 CommonJS，Vite 把静态 import 打进配置包后会报 Dynamic require，所以运行时再载入
+const load = (file) => import(new URL(file, import.meta.url).href)
+const { default: brandPlugin } = await load('../brand/tools/vite-plugin-brand.mjs')
+const { ICON_SIZES, officeIcon, sites } = await load('./brand.mjs')
+const { renderLegalNoticeHtml } = await load('./legal-notice-html.mjs')
 
 /**
  * office-addin-dev-certs 生成的本地 HTTPS 证书。
@@ -27,17 +32,25 @@ function devHttps() {
 }
 
 /**
- * 默认后端地址（构建期烧进产物）。
+ * 默认后端地址（构建期烧进产物）：品牌默认站点的 hosts.cloudBackend。
  * 普通用户只需填一个官网 API Key，不必知道后端地址；律所自建服务器场景可在
  * 「高级设置」里改，改过的值存 localStorage 并优先于此默认值。
  * 私有部署可用 VITE_ADDIN_SERVER_URL 环境变量改默认值后重新构建。
  */
-const defaultServerUrl = process.env.VITE_ADDIN_SERVER_URL || 'https://addin.aiworkdeck.com'
+const defaultServerUrl = process.env.VITE_ADDIN_SERVER_URL || sites[sites.default].hosts.cloudBackend
+
+/** assets/ 里的图标是默认品牌的；构建时按品牌的 appIcon.office 重写同名文件 */
+const brandIcons = {
+  name: 'brand-icons',
+  generateBundle() {
+    for (const size of ICON_SIZES) this.emitFile({ type: 'asset', fileName: `icon-${size}.png`, source: officeIcon(size) })
+  }
+}
 
 export default defineConfig(({ command }) => ({
-  plugins: [vue(), { name: 'legal-notice-locales', transformIndexHtml: renderLegalNoticeHtml }],
+  plugins: [brandPlugin(), brandIcons, vue(), { name: 'legal-notice-locales', transformIndexHtml: (html) => renderLegalNoticeHtml(html) }],
   // 构建产物用相对路径引资源：dist 可能被托管在子路径下（官方云是
-  // https://addin.aiworkdeck.com/office-addin/），默认的绝对 /assets/... 会打到站点根、
+  // <hosts.cloudBackend>/office-addin/），默认的绝对 /assets/... 会打到站点根、
   // 被 SPA 回退顶成 index.html，任务窗格白屏（真机踩过）。dev 仍是 '/' 不受影响。
   base: command === 'build' ? './' : '/',
   define: {

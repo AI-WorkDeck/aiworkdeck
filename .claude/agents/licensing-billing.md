@@ -420,6 +420,15 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   （cloud profile 显式 `closed`），所以只有「开了强制手机号 + 又开着注册」的部署才踩得到：
   期限后新注册仍会拿到一个能用的会话，直到下次登录才被拒。要不要一并关掉是待定的策略问题。
 
+**品牌（dev-board#2616）**：站点地址、注册表公钥、短信签名、发件人名、案件库与插件云主机名都来自品牌目录 `brand/<id>/brand.json`
+（规范见 `brand/README.md`），不再写在 Java 或 yml 里。Maven 把目录拷进 `classes/brand/`（`AWD_BRAND_DIR` 选品牌，缺省 `brand/aiworkdeck`；
+换品牌要 `mvn clean`）。yml 里写 `${brand.sites.cn.hosts.account}`，Java 里用 `com.checkba.brand.BrandConfig`；环境变量仍能覆盖 yml。
+品牌缺的值是空，绝不回落到默认品牌的值。测试：`BrandSnapshotTest`（默认品牌逐值不变）、`OtherBrandTest`（`acme` / `onesite` 里没有我们的值）；
+单独读 yml 的测试用 `BrandTestSupport.defaultBrandProperties()` 补上 `brand.*`。
+数据目录名是 `ids.dataDirName`：Spring 里写 `${awd.data-dir}`，Java 里用 `BrandConfig.get().dataDir()`，不要再写 `.aiworkdeck`。
+文案里不写产品名、公司名、客服邮箱，写令牌 `[[brand]]`、`[[company]]`、`[[support.main]]`（全表见 `brand/README.md`）：`LangText.of(...)`、`i18n/*.json`、
+`prompts/*.md`、`@Tool` 说明与 `static/` 两个页面会自动替换；只有一种语言的字符串用 `LangText.zh(...)` / `LangText.en(...)` 包一层。
+
 **站点（双主站，2026-08-08）**
 - 设计文档 `docs/superpowers/specs/2026-08-08-dual-site-architecture.md`（含实施记录一节，与设计有出入以那节为准）。
 - 两个站分的是**商业与合规**：币种、支付通道、发票、适用法、ICP 备案、默认语言、

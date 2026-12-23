@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” staat niet meer in het project. Kies opnieuw Bewerken in AI WorkDeck.",
   "panel.m.err.tool": "AI WorkDeck kon het bestand niet verwerken: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Taiwanees ondernemingsrecht",
   "panel.card.mpLocked": "Zakenmarkt (pas vereist)",
   "panel.card.mpOpen": "{n} open aanvragen",

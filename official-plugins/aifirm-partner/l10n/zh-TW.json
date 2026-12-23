@@ -1,6 +1,6 @@
 {
   "plugin.name": "Summit Legal",
-  "plugin.description": "合作執業律師接入 Summit Legal 案源廣場與專屬工作台：訂閱月卡或季卡後即可檢視去識別化客戶需求與風險提示，最多 3 位訂閱律師報價回應，客戶選定 1 位後解鎖完整聯絡方式與草稿檔案並在 AI WorkDeck 中修改、與客戶溝通，最終由客戶決定（平台 0% 抽成）。優先覆蓋矽谷。",
+  "plugin.description": "合作執業律師接入 Summit Legal 案源廣場與專屬工作台：訂閱月卡或季卡後即可檢視去識別化客戶需求與風險提示，最多 3 位訂閱律師報價回應，客戶選定 1 位後解鎖完整聯絡方式與草稿檔案並在 [[brand]] 中修改、與客戶溝通，最終由客戶決定（平台 0% 抽成）。優先覆蓋矽谷。",
   "view.main.name": "Summit Legal",
   "panel.eyebrow": "AI WorkDeck",
   "panel.subtitle": "每一位來訪者的需求，以及由誰跟進。",
@@ -305,7 +305,7 @@
   "panel.m.err.gone": "案卷中找不到「{name}」。請再點一次「在 AI WorkDeck 中編輯」。",
   "panel.m.err.tool": "AI WorkDeck 無法處理該檔案：{reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "台灣公司法務",
   "panel.card.mpLocked": "案源廣場（待開通通行證）",
   "panel.card.mpOpen": "待報價案源 {n} 件",

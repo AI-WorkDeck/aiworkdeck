@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}”이(가) 더 이상 프로젝트에 없습니다. AI WorkDeck에서 편집을 다시 선택하세요.",
   "panel.m.err.tool": "AI WorkDeck이 파일을 처리할 수 없습니다: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "대만 기업법무",
   "panel.card.mpLocked": "사건 광장 (구독 필요)",
   "panel.card.mpOpen": "제안 대기 사건 {n}건",

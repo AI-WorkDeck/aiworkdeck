@@ -34,8 +34,9 @@ public class TencentMeetingTools implements HostAware {
     Clock clock = Clock.systemUTC();
     private PluginHost host;
 
+    // Told by the host since 0.98. Before that the working folder of a packaged app is its data folder.
     public TencentMeetingTools() {
-        this(new TmeetCli.NativeRunner(), Path.of(System.getProperty("user.home"), ".aiworkdeck", "plugin-data", "tencent-meeting"));
+        this(new TmeetCli.NativeRunner(), Path.of(System.getProperty("awd.host.data-dir", System.getProperty("user.dir")), "plugin-data", "tencent-meeting"));
     }
     TencentMeetingTools(TmeetCli.Runner cli, Path root) { this.cli = cli; this.root = root; }
     @Override public void setHost(PluginHost host) { this.host = host; }
@@ -71,7 +72,7 @@ public class TencentMeetingTools implements HostAware {
     }
     private ToolCall identity() {
         ToolCall call = host == null ? null : host.call();
-        if (call == null || call.userId() == null || call.userId() <= 0) throw new Failure("请先登录 AI WorkDeck");
+        if (call == null || call.userId() == null || call.userId() <= 0) throw new Failure(("请先登录 " + System.getProperty("awd.host.name", "")).strip());
         return call;
     }
     private void requireProject(ToolCall call) {

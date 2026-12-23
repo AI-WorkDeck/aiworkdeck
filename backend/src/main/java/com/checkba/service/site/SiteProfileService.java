@@ -3,6 +3,7 @@
 
 package com.checkba.service.site;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountEndpoint;
 import lombok.extern.slf4j.Slf4j;
@@ -57,9 +58,9 @@ public class SiteProfileService {
 
     public SiteProfileService(
             @Value("${security.local-mode:false}") boolean localMode,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String configuredBaseUrl,
+            @Value("${ai.account.base-url}") String configuredBaseUrl,
             @Value("${ai.account.resolved-site:}") String resolvedSite,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             SiteProperties properties) {
         this(localMode, configuredBaseUrl, resolvedSite, stateDir, properties, false);
     }
@@ -67,9 +68,9 @@ public class SiteProfileService {
     @org.springframework.beans.factory.annotation.Autowired
     public SiteProfileService(
             @Value("${security.local-mode:false}") boolean localMode,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String configuredBaseUrl,
+            @Value("${ai.account.base-url}") String configuredBaseUrl,
             @Value("${ai.account.resolved-site:}") String resolvedSite,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             SiteProperties properties,
             @Value("${ai.account.legacy-install:false}") boolean legacyInstall) {
         this.legacyInstall = legacyInstall;
@@ -132,7 +133,7 @@ public class SiteProfileService {
                 if (h != null && sameSite(host, h)) return false;
             }
         }
-        return !sameSite(host, "aiworkdeck.com") && !sameSite(host, "workdeck.ai");
+        return BrandConfig.get().webDomains().stream().noneMatch(domain -> sameSite(host, domain));
     }
 
     private static String hostOf(String url) {
@@ -213,14 +214,14 @@ public class SiteProfileService {
         if (site == null || site.getBaseUrl() == null || site.getBaseUrl().isBlank()) {
             // 站点表没配（老配置文件、单测直接 new 出来的场景）：用有效基址兜出一个站点，
             // 保证 profile() 永不返回 null，调用方不需要到处判空
-            return new SiteProfile(BUILTIN_SITE_ID, "AI WorkDeck", configuredBaseUrl,
+            return new SiteProfile(BUILTIN_SITE_ID, BrandConfig.get().name(), configuredBaseUrl,
                     configuredBaseUrl + "/api/registry", configuredBaseUrl + "/api/telemetry",
                     configuredBaseUrl, "");
         }
         String base = trimTrailingSlash(site.getBaseUrl());
         return new SiteProfile(
                 siteId,
-                orDefault(site.getDisplayName(), "AI WorkDeck"),
+                orDefault(site.getDisplayName(), BrandConfig.get().name()),
                 base,
                 orDefault(trimTrailingSlash(site.getRegistryBaseUrl()), base + "/api/registry"),
                 orDefault(site.getTelemetryIngestUrl(), base + "/api/telemetry"),

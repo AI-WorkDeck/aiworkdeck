@@ -56,9 +56,14 @@ public class MailRouter {
 
     /** 发一封纯文本邮件（收件地址会先规范化）。 */
     public void send(String to, String subject, String text) {
+        send(to, subject, text, null);
+    }
+
+    public void send(String to, String subject, String text, String html) {
         String normalized = normalize(to);
         MailGateway gateway = gatewayFor(normalized);
-        gateway.send(normalized, subject, text);
+        if (html == null) gateway.send(normalized, subject, text);
+        else gateway.send(normalized, subject, text, html);
         log.info("[mail] 已发送 to={} via={}", SmtpMailGateway.mask(normalized), gateway.name());
     }
 

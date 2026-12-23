@@ -862,7 +862,7 @@ public class PptxTools implements AgentToolComponent {
             // OLLAMA 是离线/实验档：本地模型没有 OpenAI 兼容的图像生成接口，PPT 的图片阶段跑不了
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt",
                     "当前 AI 供应商是本地 Ollama（离线实验档），AI PPT 需要云端模型；"
-                            + "到设置页切换为「AI WorkDeck 云端」或 OpenRouter 后可重试");
+                            + com.checkba.service.LangText.zh("到设置页切换为「[[brand]] 云端」或 OpenRouter 后可重试"));
         }
 
         log.info("Building PPT model config: provider={}, textModel={} (requested={}), imageModel={}",
@@ -878,6 +878,8 @@ public class PptxTools implements AgentToolComponent {
         // 零留存 / 优先供应商（#2274 评审 M1）：pptx-service 自己调 OpenRouter，名单内模型的 provider 对象随配置下发
         boolean bailian = provider == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
         config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));
+        // The relay's address depends on the brand, so the component is told instead of comparing hosts itself
+        config.setImageOpenRouter(ChatModelFactory.isOpenRouterEndpoint(apiBase));
         config.setImageProviderRouting(chatModelFactory.privacyProviderJson(imageModel, apiKey, apiBase, bailian));
         // dev-board#2266：只有「要求零留存」的模型（zdr-models，且确实要带 provider 对象）才必须由组件转发；
         // 只是「优先某家供应商」的模型（如 kimi-k3 优先 Wafer）在旧组件上照常发送，丢掉的只是优先级。

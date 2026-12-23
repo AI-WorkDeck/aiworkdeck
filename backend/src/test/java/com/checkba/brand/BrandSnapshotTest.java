@@ -13,10 +13,12 @@ import com.checkba.version.OfficialCloudEndpoint;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.FileSystemUtils;
 
 
 import java.nio.file.Files;
@@ -32,6 +34,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 
 /**
@@ -52,6 +55,37 @@ class BrandSnapshotTest {
         assertEquals(List.of(), differences(now));
     }
 
+
+    /** The comparison must notice a wrong setting, or an equal result proves nothing. */
+    @Test
+    void aChangedHostIsNoticed(@TempDir Path dir) throws Exception {
+        assertEquals(List.of("desktop: ai.account.sites.cn.feedback-ingest-url"), differencesWith(dir, "desktop",
+                "https://addin.aiworkdeck.com/api/feedback/ingest", "https://addin.example.com/api/feedback/ingest"));
+    }
+
+    @Test
+    void aChangedSmsTemplateIsNoticed(@TempDir Path dir) throws Exception {
+        assertEquals(List.of("cloud: sms.template-code"), differencesWith(dir, "cloud", "SMS_483655011", "SMS_483655012"));
+    }
+
+    @Test
+    void aChangedDataFolderIsNoticed(@TempDir Path dir) throws Exception {
+        List<String> differences = differencesWith(dir, "desktop", "\"dataDirName\": \".aiworkdeck\"", "\"dataDirName\": \".otherdesk\"");
+        assertTrue(differences.containsAll(List.of("desktop: spring.datasource.url", "java: vault sync folder")), differences.toString());
+    }
+
+    private static List<String> differencesWith(Path dir, String profile, String value, String other) throws Exception {
+        FileSystemUtils.copyRecursively(Path.of("../brand/aiworkdeck"), dir);
+        String json = Files.readString(dir.resolve("brand.json"));
+        assertTrue(json.contains(value), value);
+        Files.writeString(dir.resolve("brand.json"), json.replace(value, other));
+        BrandConfig before = BrandConfig.use(BrandConfig.load(dir));
+        try {
+            return differences(current(profile));
+        } finally {
+            BrandConfig.use(before);
+        }
+    }
 
     /** By profile the resolved properties, and under "java" what the code answers with. */
     private static Map<String, Map<String, String>> current(String... profiles) throws Exception {

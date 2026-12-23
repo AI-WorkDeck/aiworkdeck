@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” अब प्रोजेक्ट में नहीं है। कृपया AI WorkDeck में संपादित करें फिर से चुनें।",
   "panel.m.err.tool": "AI WorkDeck इस फ़ाइल को संभाल नहीं सका: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "ताइवान कॉर्पोरेट कानून",
   "panel.card.mpLocked": "केस मार्केटप्लेस (पास आवश्यक)",
   "panel.card.mpOpen": "{n} खुले अनुरोध",

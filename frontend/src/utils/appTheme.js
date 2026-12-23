@@ -12,8 +12,9 @@
 // themeSource 也设回 'system'，matchMedia 才恢复真话（见 desktop/main/main.js
 // 的 applyNativeTheme 与 dev-board#218 的沿革）。
 //
-// 本模块刻意零依赖（不引 host.js / api.js），与 appLanguage.js 同一条理由：
+// 本模块刻意不引 host.js / api.js，与 appLanguage.js 同一条理由：
 // 启动最早期就要用，不能卷进循环引用。
+import { DARK_MODE } from '../config/brand.js'
 
 export const APP_THEME_KEY = 'awd_theme'
 export const APP_SKIN_KEY = 'awd_skin_cache'
@@ -194,6 +195,7 @@ function applySkinVariables(resolved) {
 
 /** 当前 mode（'light' | 'dark' | 'system'） */
 export function getThemeMode() {
+  if (!DARK_MODE) return 'light' // the brand has light colours only
   if (cachedMode) return cachedMode
   const stored = readStorage(APP_THEME_KEY)
   cachedMode = THEME_MODES.includes(stored) ? stored : DEFAULT_MODE

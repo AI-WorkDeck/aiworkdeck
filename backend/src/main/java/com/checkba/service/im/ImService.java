@@ -49,7 +49,8 @@ public class ImService {
      * theirs. Checked here, before any action, so the portal, the desktop client proxy and direct calls share one rule.
      */
     public static final Set<String> CLIENT_PORTAL_ACTIONS = Set.of("self", "projectGroup", "members", "messages", "send", "read", "upload", "download");
-    public static final String CHAT_INVITE_FOR_ACCOUNTS = "此邀请码用于 AI WorkDeck 账户；你可以在这里的项目沟通里与律师交流。";
+    public static final String CHAT_INVITE_FOR_ACCOUNTS =
+            com.checkba.service.LangText.zh("此邀请码用于 [[brand]] 账户；你可以在这里的项目沟通里与律师交流。");
     public static final String DENIED_GENERIC_CODE = "GENERIC_CODE";
     public static final String DENIED_CODE_INACTIVE = "CODE_INACTIVE", DENIED_OUT_OF_SCOPE = "OUT_OF_SCOPE", DENIED_ACTION = "ACTION_NOT_ALLOWED";
     /** C47: the lawyer revoked this client (same reason as {@link com.checkba.service.ClientAccessRevokedException}). */
@@ -143,10 +144,10 @@ public class ImService {
             // chat needs a code issued to one named client.
             if (!"CLIENT_NAMED".equals(portalCode.getType())) throw portalDenied(userId, portalProjectId, DENIED_GENERIC_CODE);
             if ("join".equals(action)) {
-                // A chat invitation code is for AI WorkDeck accounts; say so instead of a generic refusal.
+                // A chat invitation code is for the product accounts; say so instead of a generic refusal.
                 portalDenied(userId, portalProjectId, DENIED_ACTION);
                 throw new ImAccessDeniedException(DENIED_ACTION, com.checkba.service.LangText.of(CHAT_INVITE_FOR_ACCOUNTS,
-                        "This invitation is for AI WorkDeck accounts. You can talk to your lawyers in this project's chat here."));
+                        "This invitation is for [[brand]] accounts. You can talk to your lawyers in this project's chat here."));
             }
             if (!CLIENT_PORTAL_ACTIONS.contains(action)) throw portalDenied(userId, portalProjectId, DENIED_ACTION);
             if ("projectGroup".equals(action) && number(p, "projectId", -1) != portalProjectId)

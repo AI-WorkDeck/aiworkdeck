@@ -19,7 +19,7 @@ import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from
 
 const out = process.env.CALC_HEADER_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'awd-calc-header-'))
 fs.mkdirSync(out, { recursive: true })
-const palette = JSON.parse(fs.readFileSync(new URL('../../../design/tokens/awd-palette.json', import.meta.url), 'utf8')).roles
+const palette = JSON.parse(fs.readFileSync(new URL('../../../brand/aiworkdeck/palette.json', import.meta.url), 'utf8')).roles
 const results = []
 function check(name, ok, detail) { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail === undefined ? '' : ' ' + JSON.stringify(detail)}`) }
 

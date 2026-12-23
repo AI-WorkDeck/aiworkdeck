@@ -58,7 +58,7 @@ class TmeetCli {
             }
             extra.add(path);
             builder.environment().put("PATH", String.join(File.pathSeparator, extra));
-            builder.environment().put("TMEET_AGENT", "AI WorkDeck");
+            builder.environment().put("TMEET_AGENT", System.getProperty("awd.host.name", "tencent-meeting plugin"));
             builder.environment().put("TMEET_MODEL", "Tencent Meeting Plugin");
             return builder.start();
         }

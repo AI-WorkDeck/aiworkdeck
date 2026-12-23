@@ -232,6 +232,8 @@ node brand/tools/check-output.mjs --brand /path/to/your-brand release/mac-arm64 
 
 ## Interface
 
+The loader and `validate.mjs` run on Node.js 20 or newer. `snapshot.mjs` and the tests need 22.15 or newer and say so.
+
 `tools/lib/brand.mjs` (ES modules) and `tools/lib/brand.cjs` (CommonJS) export the same functions. They need Node and
 nothing else. **Names, arguments and fields are only ever added.**
 

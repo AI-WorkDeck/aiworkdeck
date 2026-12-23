@@ -305,7 +305,7 @@
   "panel.m.err.gone": "«{name}» больше нет в проекте. Снова выберите «Редактировать в AI WorkDeck».",
   "panel.m.err.tool": "AI WorkDeck не смог обработать файл: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Корпоративное право Тайваня",
   "panel.card.mpLocked": "Биржа запросов (нужен пропуск)",
   "panel.card.mpOpen": "Открытых запросов: {n}",

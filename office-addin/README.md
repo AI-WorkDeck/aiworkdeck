@@ -21,7 +21,8 @@ PowerPoint（页文本读取/跨页替换，需 PowerPointApi 1.4）。
 
 ```
 office-addin/
-  manifest.xml        XML add-in only 清单（开发态，URL 指向 https://localhost:3000）
+  manifest.xml        XML add-in only 清单模板（URL 指向 https://localhost:3000；名称、id、官网是品牌占位）
+  brand.mjs           本次构建的品牌（AWD_BRAND_DIR，缺省为默认品牌，见 brand/README.md）
   assets/             图标（源自桌面应用 icon，构建时拷入 dist 根，dev 下按根路径直出）
   taskpane.html       任务窗格入口页（office.js 以 CDN script 标签引入）
   taskpane/           Vue3 源码（App / SettingsView / ChatView / lib）
@@ -49,9 +50,16 @@ npm run build      # 产物在 dist/
 
 ## Sideload 调试
 
+先生成开发态清单（仓库里的 `manifest.xml` 是模板，不能直接加载）：
+
+```bash
+node scripts/build-manifest.mjs --url https://localhost:3000 --out dist-dev
+```
+
 ### macOS（wef 目录方式）
 
 ```bash
+cd dist-dev
 cp manifest.xml ~/Library/Containers/com.microsoft.Word/Data/Documents/wef/
 # Excel / PowerPoint 同理，各自的容器目录：
 cp manifest.xml ~/Library/Containers/com.microsoft.Excel/Data/Documents/wef/
@@ -90,7 +98,7 @@ cp manifest.xml ~/Library/Containers/com.microsoft.Powerpoint/Data/Documents/wef
 ## manifest 校验
 
 ```bash
-npx office-addin-manifest validate manifest.xml
+npx office-addin-manifest validate dist-dev/manifest.xml
 ```
 
 ## 生产部署产物（build-manifest.mjs）
@@ -100,7 +108,8 @@ manifest 与页面里的开发态 URL（`https://localhost:3000`）在部署时�
 
 ```bash
 npm run build                                                  # 先出 dist/
-npm run build:deploy -- --url https://addin.yourfirm.com       # 生成 dist-deploy/
+npm run build:deploy                                           # 生成 dist-deploy/，地址取品牌的 hosts.cloudBackend
+npm run build:deploy -- --url https://addin.yourfirm.com       # 或者显式给地址
 npx office-addin-manifest validate dist-deploy/manifest.xml    # 校验生产 manifest
 ```
 

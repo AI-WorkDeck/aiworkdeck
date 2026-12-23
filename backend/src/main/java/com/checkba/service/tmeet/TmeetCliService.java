@@ -200,7 +200,7 @@ public class TmeetCliService {
             List<String> loginCommand = new ArrayList<>(resolveCommandPrefix());
             loginCommand.addAll(List.of("auth", "login", "--no-browser"));
             ProcessBuilder pb = new ProcessBuilder(loginCommand);
-            pb.environment().put("TMEET_AGENT", "AI WorkDeck");
+            pb.environment().put("TMEET_AGENT", com.checkba.brand.BrandConfig.get().name());
             pb.environment().put("TMEET_MODEL", "WorkDeck AI");
             pb.redirectErrorStream(true);
 
@@ -592,7 +592,7 @@ public class TmeetCliService {
 
         try {
             ProcessBuilder pb = new ProcessBuilder(fullCommand);
-            pb.environment().put("TMEET_AGENT", "AI WorkDeck");
+            pb.environment().put("TMEET_AGENT", com.checkba.brand.BrandConfig.get().name());
             pb.environment().put("TMEET_MODEL", "WorkDeck AI");
             Process p = pb.start();
 

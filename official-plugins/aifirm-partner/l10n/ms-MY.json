@@ -305,7 +305,7 @@
   "panel.m.err.gone": "“{name}” tiada lagi dalam projek. Pilih Sunting dalam AI WorkDeck sekali lagi.",
   "panel.m.err.tool": "AI WorkDeck tidak dapat mengendalikan fail itu: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Undang-undang korporat Taiwan",
   "panel.card.mpLocked": "Pasaran kes (pas diperlukan)",
   "panel.card.mpOpen": "{n} permintaan terbuka",

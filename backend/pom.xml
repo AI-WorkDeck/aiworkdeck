@@ -14,6 +14,8 @@
     <name>backend</name>
     <description>Backend for Checkba</description>
     <properties>
+        <!-- The brand to build: AWD_BRAND_DIR (profile "brand"), else the default brand. -->
+        <awd.brand.dir>${project.basedir}/../brand/aiworkdeck</awd.brand.dir> <!-- brand-ok: the default brand -->
         <java.version>17</java.version> <!-- Compatible with 21 too -->
         <!-- Boot 3.5.16 是 3.5 线最后一个开源补丁（2026-06），之后的 CVE 只能逐项覆盖 BOM：
              jackson 2.21.4 / tomcat 10.1.55 / commons-lang3 3.17.0 / log4j-api 2.24.3 均有已公开漏洞。
@@ -338,6 +340,17 @@
     </repositories>
 
     <profiles>
+        <profile>
+            <id>brand</id>
+            <activation>
+                <property>
+                    <name>env.AWD_BRAND_DIR</name>
+                </property>
+            </activation>
+            <properties>
+                <awd.brand.dir>${env.AWD_BRAND_DIR}</awd.brand.dir>
+            </properties>
+        </profile>
         <!-- 默认保留 MySQL 驱动（团队服务器 application-prod.yml）。企业洁净版 mvn -Dawd.clean=true 不含它：
              桌面版用 H2，驱动是 GPL-2.0 加 Universal FOSS Exception，只对 FOSS 许可的组合作品放行。 -->
         <profile>
@@ -450,6 +463,18 @@
             <resource>
                 <directory>src/main/resources</directory>
             </resource>
+            <!-- The brand folder (brand/README.md). Pictures, fonts, store and legal texts are not needed here; messaging.mail.templatesDir may be any folder. -->
+            <resource>
+                <directory>${awd.brand.dir}</directory>
+                <targetPath>brand</targetPath>
+                <includes>
+                    <include>brand.json</include>
+                    <include>copy.json</include>
+                    <include>keys/*.pub.pem</include>
+                    <include>**/*.html</include>
+                    <include>templates/**</include>
+                </includes>
+            </resource>
             <!-- 律所管理官方 Web 插件随包内置（dev-board#1282）：源头仍在 official-plugins/，
                  这里只是打进 app.jar 的 bundled-plugins/，由 LawFirmBundledPluginInstaller 落盘。 -->
             <resource>
@@ -491,7 +516,7 @@
                     <!-- 全量套件跑到末尾常驻约 3.5GB（50+ 个 Spring 测试上下文同时存活）。不写的话堆上限是
                          机器内存的 1/4：CI 的 16GB runner 只有约 3.9GB，再多一个上下文就 Java heap space
                          （PR#1519 首次 CI 即如此）。显式给定，本机与 CI 一致。 -->
-                    <!-- 2026-11-28: desktop-profile tests default every data path to ${user.home}/.aiworkdeck; a local run
+                    <!-- 2026-11-28: desktop-profile tests default every data path to the data folder in ${user.home}; a local run
                          used the owner's real home and refreshed their account against production. Every test JVM gets an
                          isolated home under target/ (TestHomeIsolationTest fails the build without it). -->
                     <argLine>-Xmx7g -Duser.home=${project.build.directory}/test-home</argLine>

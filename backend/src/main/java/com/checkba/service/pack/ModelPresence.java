@@ -16,13 +16,16 @@ import java.util.Set;
 
 /**
  * 「模型下没下」的只读判定。落盘由 Electron 的 model-manager.js 负责
- * （{@code ~/.aiworkdeck/models/<name>/.aiworkdeck-complete}，写标记是下载成功的最后一步），
- * 后端只需要读一眼——打包态后端 cwd 就是 ~/.aiworkdeck，与 ai.packs.dir 同一套相对路径惯例。
+ * （数据目录下的 {@code models/<name>/<数据目录名>-complete}，写标记是下载成功的最后一步），
+ * 后端只需要读一眼——打包态后端 cwd 就是数据目录，与 ai.packs.dir 同一套相对路径惯例。
  */
 @Component
 public class ModelPresence {
 
-    private static final String MARKER = ".aiworkdeck-complete";
+    /** 与 desktop/main/services/model-inventory.js 的 MARKER 一致。 */
+    private static String marker() {
+        return com.checkba.brand.BrandConfig.get().text("ids.dataDirName") + "-complete";
+    }
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Path root;
@@ -40,7 +43,7 @@ public class ModelPresence {
         if (!name.matches("^[a-z0-9-]{1,32}$")) return false; // 兼防路径穿越
         Path dir = root.resolve(name);
         try {
-            String raw = Files.readString(dir.resolve(MARKER));
+            String raw = Files.readString(dir.resolve(marker()));
             var marker = raw.trim().matches("\\d{4}-\\d{2}-\\d{2}T[\\d:.]+Z")
                     ? legacyInventory(modelId, dir) : JSON.readTree(raw);
             if (marker.path("schema").asInt() != 1 || !modelId.equals(marker.path("id").asText())) return false;

@@ -74,7 +74,7 @@ public class WebTools implements AgentToolComponent {
 
     /**
      * 平台档没连账户时不把 search_web 下发给模型（dev-board#750）——它每次都只会回
-     * 「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮。{@code browse_url} 走本机
+     * 「尚未连接 本产品 账户」，而模型会为此白花一整轮。{@code browse_url} 走本机
      * Playwright，与账户无关，永远照常下发。
      */
     @Override

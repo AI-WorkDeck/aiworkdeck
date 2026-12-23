@@ -305,7 +305,7 @@
   "panel.m.err.gone": "Το «{name}» δεν βρίσκεται πλέον στο έργο. Επιλέξτε ξανά «Επεξεργασία στο AI WorkDeck».",
   "panel.m.err.tool": "Το AI WorkDeck δεν μπόρεσε να επεξεργαστεί το αρχείο: {reason}",
   "view.card.name": "Summit Legal",
-  "plugin.author": "AI WorkDeck",
+  "plugin.author": "[[brand]]",
   "panel.m.area.taiwan": "Εταιρικό δίκαιο Ταϊβάν",
   "panel.card.mpLocked": "Αγορά υποθέσεων (απαιτείται κάρτα)",
   "panel.card.mpOpen": "{n} ανοιχτές υποθέσεις",

@@ -20,12 +20,12 @@ import java.util.HexFormat;
 import java.util.Map;
 
 /**
- * 平台 AI 通道「AI WorkDeck 云端」（Spec §3）。
+ * 平台 AI 通道「本产品 云端」（Spec §3）。
  *
  * 用户连接账户后由官网 provision 限权 runtime key（POST /api/account/ai-key）。
  * 国内只连接本站百炼网关；国际直连 OpenRouter。实际额度分别由网关和 OpenRouter 强制执行。
  *
- * key 缓存在 {@code ~/.aiworkdeck/platform-ai-key.json}（0600）。官网端点是幂等的，
+ * key 缓存在 {@code ${awd.data-dir}/platform-ai-key.json}（0600）。官网端点是幂等的，
  * 缓存只是省一次往返；官网撤销重发后本地 clearCache 即可重新拉取。
  *
  * 未连接账户时该通道不可用（{@link #isAvailable()} 为 false，前端据此不展示为可选供应商）。
@@ -43,10 +43,10 @@ import java.util.Map;
 @Slf4j
 public class PlatformAiChannel {
     /** 未连接账户的提示。zh-TW 显式给出：ZhHantConverter 缺「点/钮」时会半繁半简（全员 journeys zh-TW 设置步变红）。 */
-    static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = java.util.Map.of(
-            "zh-CN", "「AI WorkDeck 云端」需要连接账户，点右上角的账户按钮即可连接",
-            "zh-TW", "「AI WorkDeck 雲端」需要連接帳戶，點右上角的帳戶按鈕即可連接",
-            "en-US", "\"AI WorkDeck Cloud\" needs an AI WorkDeck account. Use Sign in at the top right.");
+    static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = com.checkba.service.LangText.table(java.util.Map.of(
+            "zh-CN", "「[[brand]] 云端」需要连接账户，点右上角的账户按钮即可连接",
+            "zh-TW", "「[[brand]] 雲端」需要連接帳戶，點右上角的帳戶按鈕即可連接",
+            "en-US", "\"[[brand]] Cloud\" needs an [[brand]] account. Use Sign in at the top right."));
 
 
     private final AccountService accountService;
@@ -88,14 +88,14 @@ public class PlatformAiChannel {
             AccountService accountService,
             PlatformAiKeyService perUser,
             @Value("${security.local-mode:false}") boolean localMode,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this.accountService = accountService;
         this.perUser = perUser;
         this.localMode = localMode;
         this.keyFile = Path.of(stateDir, "platform-ai-key.json");
     }
 
-    /** 持久化结构：~/.aiworkdeck/platform-ai-key.json */
+    /** 持久化结构：${awd.data-dir}/platform-ai-key.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class Cached {
         public String openrouterKey;
@@ -227,19 +227,19 @@ public class PlatformAiChannel {
         if (perUserApplies(userId)) {
             return perUser.resolve(userId).orElseThrow(() -> new AccountException(
                     AccountException.Kind.CONFLICT,
-                    LangText.of("本账号的「AI WorkDeck 云端」额度尚未就绪，断开账户后重新连接即可刷新额度",
-                            "This account's \"AI WorkDeck Cloud\" Credits are not ready yet; disconnect your account and connect it again to refresh them")));
+                    LangText.of("本账号的「[[brand]] 云端」额度尚未就绪，断开账户后重新连接即可刷新额度",
+                            "This account's \"[[brand]] Cloud\" Credits are not ready yet; disconnect your account and connect it again to refresh them")));
         }
         if (strictMultiTenant()) {
             // 多租户实例上回落机器级 key = 拿别人的额度花钱，宁可报错
             if (userId == null) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("本次 AI 调用未携带用户身份，「AI WorkDeck 云端」无法确定额度归属",
-                                "This AI call did not carry a user identity; \"AI WorkDeck Cloud\" cannot determine whose Credits to use"));
+                        LangText.of("本次 AI 调用未携带用户身份，「[[brand]] 云端」无法确定额度归属",
+                                "This AI call did not carry a user identity; \"[[brand]] Cloud\" cannot determine whose Credits to use"));
             }
             throw new AccountException(AccountException.Kind.CONFLICT,
-                    LangText.of("本账号尚未连接 AI WorkDeck 账户，暂不能使用「AI WorkDeck 云端」通道；连接 AI WorkDeck 账户后即可使用",
-                            "This account isn't connected to an AI WorkDeck account yet, so \"AI WorkDeck Cloud\" is unavailable; connect your AI WorkDeck account to use it"));
+                    LangText.of("本账号尚未连接 [[brand]] 账户，暂不能使用「[[brand]] 云端」通道；连接 [[brand]] 账户后即可使用",
+                            "This account isn't connected to an [[brand]] account yet, so \"[[brand]] Cloud\" is unavailable; connect your [[brand]] account to use it"));
         }
         if (!accountService.isConnected()) {
             // reason 决定前端登录弹层顶部那句说明（登录后置 4011 契约，dev-board#1046）

@@ -100,7 +100,7 @@ This is a whole-document review: the "finish the one requested spot, then stop" 
   - If the anchor result says the text changed, search again; never fall back to a whole-document replacement.
 - **Word add-in**: `office_search`, then `office_replace_text` (Word native Track Changes; set `reason`); many edits go in
   one `office_replace_batch`.
-- **External agents over the AI WorkDeck local MCP server** use `propose_revision` (pass the `version` from `read_file`
+- **External agents over the [[brand]] local MCP server** use `propose_revision` (pass the `version` from `read_file`
   as `baseVersion`; each edit is a verbatim `find` + `replace`). Nothing is written until the lawyer accepts; accepted
   edits land as tracked changes. It is not an in-app tool – do not try to call it here.
 - **Never** rewrite whole paragraphs, regenerate the document, save a clean copy, or turn tracking off. If no tracked-change

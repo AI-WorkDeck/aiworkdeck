@@ -27,7 +27,7 @@ import java.util.UUID;
  * 桌面端永远不需要登录（Spec §1）：与账户的唯一连接方式是在设置页粘贴一枚
  * 官网账户页生成的 {@code awdk_} Key。连接后可以用平台 AI 通道、同步已购权益、看余额与流水。
  *
- * 落盘：{@code ~/.aiworkdeck/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
+ * 落盘：{@code ${awd.data-dir}/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
  * 出站请求一律 {@code Authorization: Bearer <key>}，5 秒超时，失败按
  * {@link AccountException.Kind} 分类——网络不可达绝不清除本地连接。
  *
@@ -38,10 +38,10 @@ import java.util.UUID;
 @Slf4j
 public class AccountService {
     /** 未连接账户的提示。zh-TW 显式给出（ZhHantConverter 缺「点/钮」时会半繁半简）。 */
-    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = java.util.Map.of(
-            "zh-CN", "尚未连接 AI WorkDeck 账户，可点右上角的账户按钮连接",
-            "zh-TW", "尚未連接 AI WorkDeck 帳戶，可點右上角的帳戶按鈕連接",
-            "en-US", "No AI WorkDeck account connected yet. Use Sign in at the top right.");
+    public static final java.util.Map<String, String> NOT_CONNECTED_MESSAGE = com.checkba.service.LangText.table(java.util.Map.of(
+            "zh-CN", "尚未连接 [[brand]] 账户，可点右上角的账户按钮连接",
+            "zh-TW", "尚未連接 [[brand]] 帳戶，可點右上角的帳戶按鈕連接",
+            "en-US", "No [[brand]] account connected yet. Use Sign in at the top right."));
 
 
     private static final String KEY_PREFIX = "awdk_";
@@ -60,7 +60,7 @@ public class AccountService {
 
     public AccountService(
             com.checkba.service.site.SiteProfileService siteProfileService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String accountDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String accountDir,
             AccountTransport transport,
             @org.springframework.context.annotation.Lazy
             com.checkba.service.LicenseService licenseService) {
@@ -81,7 +81,7 @@ public class AccountService {
         return siteProfileService.baseUrl();
     }
 
-    /** 持久化结构：~/.aiworkdeck/account.json */
+    /** 持久化结构：${awd.data-dir}/account.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class State {
         public String key;
@@ -140,7 +140,7 @@ public class AccountService {
         if (licenseService != null) {
             licenseService.markAccountUnlocked(key);
         }
-        log.info("已连接 AI WorkDeck 账户: {}", state.username);
+        log.info("已连接账户: {}", state.username);
         return status();
     }
 
@@ -1633,7 +1633,7 @@ public class AccountService {
         }
         if (status >= 500) {
             throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("AI WorkDeck 服务器暂时不可用，请稍后重试", "The AI WorkDeck server is temporarily unavailable, please retry shortly"));
+                    LangText.of("[[brand]] 服务器暂时不可用，请稍后重试", "The [[brand]] server is temporarily unavailable, please retry shortly"));
         }
         if (status < 200 || status >= 300) {
             throw new AccountException(AccountException.Kind.MALFORMED,
@@ -1674,7 +1674,7 @@ public class AccountService {
 
     private static AccountException networkError() {
         return new AccountException(AccountException.Kind.NETWORK,
-                LangText.of("无法连接 AI WorkDeck 服务器，请检查网络后重试", "Could not connect to the AI WorkDeck server, please check your network and retry"));
+                LangText.of("无法连接 [[brand]] 服务器，请检查网络后重试", "Could not connect to the [[brand]] server, please check your network and retry"));
     }
 
     private Map<String, Object> parse(String body) {

@@ -1,7 +1,7 @@
 {
   "plugin.name": "DPIA-Werkbank",
   "plugin.description": "Datenschutz-Folgenabschätzung: Quellenrückverfolgung, Faktenbestätigung, Q&A-Nachverfolgung, Risiken & Behebung, kontinuierliche Neubewertung und versionierte Berichte. Angepasst von Zhu Lingfengs DSH-DPIA-Werkbank; benötigt Node.js, Python und LibreOffice.",
-  "plugin.author": "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Upstream: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Node.js-Programm",
   "setting.nodePath.description": "Leer lassen, um den Node aus dem System-PATH zu verwenden; erfordert Node.js 20 oder neuer.",
   "setting.pythonPath.label": "Python-Executable",

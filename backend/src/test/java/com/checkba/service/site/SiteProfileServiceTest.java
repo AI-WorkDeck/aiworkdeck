@@ -7,7 +7,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.context.properties.bind.Binder;
-import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
@@ -170,9 +169,11 @@ class SiteProfileServiceTest {
     void shippedDefaultsExposeBothSites() throws Exception {
         // 读真实的 application.yml 而不是手搓 SiteProperties：这条要钉的正是「发出去的默认值」。
         // intl.enabled 退回 false 时站点选择器整个不渲染，海外用户就找不到邮箱登录的入口（dev-board#846）。
-        List<PropertySource<?>> sources = new YamlPropertySourceLoader()
-                .load("application.yml", new ClassPathResource("application.yml"));
-        Binder binder = new Binder(ConfigurationPropertySources.from(sources));
+        var env = new org.springframework.core.env.StandardEnvironment();
+        for (PropertySource<?> source : new YamlPropertySourceLoader()
+                .load("application.yml", new ClassPathResource("application.yml"))) env.getPropertySources().addLast(source);
+        env.getPropertySources().addLast(com.checkba.brand.BrandTestSupport.defaultBrandProperties());
+        Binder binder = Binder.get(env);
         SiteProperties shipped = binder.bind("ai.account", SiteProperties.class)
                 .orElseThrow(() -> new AssertionError("application.yml 缺 ai.account 段"));
         assertTrue(shipped.getSites().get("intl").isEnabled(), "application.yml 的 ai.account.sites.intl.enabled 必须为 true");
