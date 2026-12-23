@@ -28,15 +28,14 @@ function fmtDuration(ms) {
 
 /**
  * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字。
- * 八位小数以内写得完的价照原样写全；写不完的（按时长、字节数算出来的估算）最多留四位有效数字、至少四位小数，外层文案都带「约」。
+ * 两位小数；0.1 以下写到两位有效数字（0.012、0.0018），收费的不会显示成 0。只管显示，扣费照精确价；外层文案都带「约」或「预计」。
  * 只收 0 和 1e-10 到 1e11 分之间的数；没有价、不是数、超出这个范围：给 null，由调用方显示「没有报价」，绝不显示成 0。
  */
 export function exactCentsToCreditsText(cents, locale) {
   if (typeof cents !== 'number' || !(cents === 0 || (cents >= 1e-10 && cents <= 1e11))) return null
   const credits = cents / 100
-  const isExact = Math.abs(Number(credits.toFixed(8)) - credits) <= credits * 1e-15
-  const digits = isExact ? 8 : Math.max(4, 3 - Math.floor(Math.log10(credits)))
-  return new Intl.NumberFormat(locale, { minimumFractionDigits: isExact ? 2 : 4, maximumFractionDigits: digits }).format(credits)
+  const digits = cents === 0 ? 2 : Math.max(2, 1 - Math.floor(Math.log10(credits)))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
 }
 
 /** 向上取整到整分；先抹掉浮点尾巴（50 × 0.14 = 7.000000000000001），但收费的至少算一分 */

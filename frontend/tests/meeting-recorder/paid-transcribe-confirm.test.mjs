@@ -347,12 +347,12 @@ test('面板转写：确认后才调 /transcribe', async () => {
 const text = (cents, locale = 'en-US') => exactCentsToCreditsText(cents, locale)
 const minute = (exactCentsPerUnit, creditsPerUnit = 1) => ({ unit: 'minute', creditsPerUnit, exactCentsPerUnit })
 
-test('精确单价：每分钟价写全，总价照实显示，余额不足按向上取整的整分判断', async () => {
+test('精确单价：每分钟价与总价写到读得懂为止，余额不足按向上取整的整分判断', async () => {
   const intl = minute(0.178944)
   assert.deepEqual(estimateAsrCost(minute(1.2, 1.2), undefined, 'en-US'), { kind: 'perMinute', credits: '0.012', needCents: 2 })
-  assert.deepEqual(estimateAsrCost(intl, undefined, 'en-US'), { kind: 'perMinute', credits: '0.00178944', needCents: 1 })
-  assert.deepEqual(estimateAsrCost(intl, 60 * 60000, 'en-US'), { kind: 'total', credits: '0.1073664', needCents: 11 })
-  assert.deepEqual(estimateAsrCost(intl, 58633, 'en-US'), { kind: 'total', credits: '0.001749', needCents: 1 })
+  assert.deepEqual(estimateAsrCost(intl, undefined, 'en-US'), { kind: 'perMinute', credits: '0.0018', needCents: 1 })
+  assert.deepEqual(estimateAsrCost(intl, 60 * 60000, 'en-US'), { kind: 'total', credits: '0.11', needCents: 11 })
+  assert.deepEqual(estimateAsrCost(intl, 58633, 'en-US'), { kind: 'total', credits: '0.0017', needCents: 1 })
   assert.equal(estimateAsrCost(minute(0.14), 50 * 60000).needCents, 7, '浮点尾巴不能多要一分')
   assert.equal(estimateAsrCost(intl, 670601).needCents, 3, '真实的零头（2.0000004224 分）不能抹掉')
   assert.equal(estimateAsrCost(minute(0.010441), 5746576).needCents, 2, '再小的真实零头（1.00000000026667 分）也不能抹掉')
@@ -361,21 +361,21 @@ test('精确单价：每分钟价写全，总价照实显示，余额不足按�
   assert.match(d.dialogs[0].content, /paidConfirmInsufficient/)
 })
 
-test('价钱显示：报价给几位就写几位，写不完的留四位有效数字，收费的不显示成 0', () => {
+test('价钱显示：0.1 Credits 以下两位有效数字，以上两位小数，收费的不显示成 0', () => {
   assert.deepEqual([0.0437, 0.178944, 0.005, 0, 0.5, 1, 1.2, 60, 8.947212, 123456789].map((c) => text(c)),
-    ['0.000437', '0.00178944', '0.00005', '0.00', '0.005', '0.01', '0.012', '0.60', '0.08947212', '1,234,567.89'])
-  assert.deepEqual([100 / 3, 0.0437 / 3, 0.0000004, 1234.56789012].map((c) => text(c)), ['0.3333', '0.0001457', '0.000000004', '12.3457'])
+    ['0.00044', '0.0018', '0.00005', '0.00', '0.005', '0.01', '0.012', '0.60', '0.089', '1,234,567.89'])
+  assert.deepEqual([100 / 3, 0.0437 / 3, 0.0000004, 1234.56789012].map((c) => text(c)), ['0.33', '0.00015', '0.000000004', '12.35'])
 })
 
-test('价钱显示：写不完的估算最多四位有效数字、至少四位小数；上下限内的收费都不显示成 0，整分一分不差', () => {
-  assert.deepEqual([10.0000001, 1000000.1234567, 1e-10, 99999999999].map((c) => text(c)), ['0.1000', '10,000.0012', '0.000000000001', '999,999,999.99'])
+test('价钱显示：进位处不跳档，上下限内的收费都不显示成 0，整分一分不差', () => {
+  assert.deepEqual([0.0999, 0.999, 9.96, 10, 1.968, 0.2934684, 1e-10, 99999999999].map((c) => text(c)), ['0.001', '0.01', '0.10', '0.10', '0.02', '0.0029', '0.000000000001', '999,999,999.99'])
 })
 
 test('价钱显示：按界面语言写数字', () => {
   assert.equal(text(123456789, 'de-DE'), '1.234.567,89')
-  assert.equal(text(0.0437, 'fr-FR'), '0,000437')
-  assert.equal(text(0.0437, 'ar-SA'), new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 6 }).format(0.000437))
-  assert.notEqual(text(0.0437, 'ar-SA'), '0.000437')
+  assert.equal(text(0.0437, 'fr-FR'), '0,00044')
+  assert.equal(text(0.0437, 'ar-SA'), new Intl.NumberFormat('ar-SA', { maximumFractionDigits: 5 }).format(0.00044))
+  assert.notEqual(text(0.0437, 'ar-SA'), '0.00044')
 })
 
 test('价钱显示：没有价、不是数、负数、大到记不准，一律给 null，不冒充 0', () => {
@@ -407,7 +407,7 @@ test('接线：确认框里的数字跟着应用语言走', async () => {
     getAccountBalance: async () => ({}),
   }, 'locale')
   await gate.confirmPaidTranscription({ projectId: 1 })
-  assert.match(globalThis.__gateDialogs[0].content, /paidConfirmPerMinute\{"credits":"0,00178944"\}/)
+  assert.match(globalThis.__gateDialogs[0].content, /paidConfirmPerMinute\{"credits":"0,0018"\}/)
 })
 
 // 桌面端取件：报价 → 确认框 → 发起。方法体从组件源码里抠出来真跑
@@ -428,7 +428,7 @@ async function catalogDownload(quote, locale) {
 
 test('桌面端取件确认：显示精确价，旧后端退回整分价；没有报价就报错，不弹框也不发起', async () => {
   const shown = (credits) => [['projects.catalogQuote', { credits }]]
-  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0.0437 }, 'fr-FR')).params, shown('0,000437'))
+  assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0.0437 }, 'fr-FR')).params, shown('0,00044'))
   assert.deepEqual((await catalogDownload({ credits: 1, exactCents: 0 }, 'en-US')).params, shown('0.00'))
   assert.deepEqual((await catalogDownload({ credits: 1 }, 'en-US')).params, shown('0.01'))
   for (const none of [{ credits: null }, {}, { credits: ' ' }, { credits: 1, exactCents: false }]) assert.deepEqual(await catalogDownload(none, 'en-US'), { params: [], posts: 0, error: 'projects.catalogFailed' })
