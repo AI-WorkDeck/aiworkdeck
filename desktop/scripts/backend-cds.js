@@ -25,7 +25,7 @@
 // The archive also checks every jar's mtime, and the Windows installer does not keep mtimes,
 // so lib/*.jar are stamped with LIB_MTIME_SEC first and backend-service restores that stamp.
 // Needs JDK 21.0.13+: earlier 21 updates ignore app-loader classes when the
-// install path contains a space ("AI WorkDeck.app").
+// install path contains a space ("Some App.app").
 
 const fs = require('fs');
 const os = require('os');

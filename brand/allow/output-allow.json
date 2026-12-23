@@ -14,6 +14,8 @@
     { "path": "**/com/checkba/version/objects/VersionObjectPointer.class", "value": "AIWorkDeck", "reason": "First bytes of stored version objects, a file format that is the same in every brand." },
     { "path": "**/META-INF/maven/com.checkba/backend/pom.xml", "value": "brand/aiworkdeck", "reason": "The build file inside the jar names the folder of the default brand." },
     { "path": "**/skills/legal-news-review/skill.yml", "value": "github\\.com/AI-WorkDeck/aiworkdeck/pull/1628", "reason": "Credit to the community member who asked for the skill. The author link in the same file is not covered." },
+    { "path": "**/zetaoffice/cjk-*-NOTICE.txt", "value": "^AI WorkDeck$", "before": "Modification \\($", "reason": "The font licence asks who changed the font." },
+    { "path": "**/zetaoffice/cjk-*-faces.ttc", "value": "^AI WorkDeck$", "before": "Noto (Sans|Serif) SC [0-9.]+ \\(SIL Open Font License 1\\.1\\) by $", "reason": "The font licence asks who changed the font: the description in the font's name table, and only that sentence." },
     { "path": "**/classes/static/**", "value": "^\\[\\[[a-z.:]+\\]\\]$", "reason": "The backend fills in the tokens of these pages when it serves them (BrandPagesConfig)." }
   ],
   "unopened": []

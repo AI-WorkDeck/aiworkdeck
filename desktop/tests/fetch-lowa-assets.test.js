@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 const test = require('node:test')
 const assert = require('node:assert')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
 const { checkMagic } = require('../scripts/fetch-lowa-assets')
 
 // dev-board#74 稳定性审计：checkMagic 对 wasm/font 只查开头几个字节的形状，
@@ -64,4 +67,36 @@ test('engineBaseFor: Windows maps an r12 pin to its r11 sibling; mac/linux keep 
   assert.strictEqual(engineBaseFor(r11, 'win32'), r11)
   assert.strictEqual(engineBaseFor('https://cdn.zetaoffice.net/zetaoffice_latest/', 'win32'), 'https://cdn.zetaoffice.net/zetaoffice_latest/')
   assert.strictEqual(engineBaseFor('file:///tmp/lowa-out/', 'win32'), 'file:///tmp/lowa-out/')
+})
+
+test('build-app.sh takes the engine that desktop-build.yml ships, and stops without one', { skip: process.platform === 'win32' }, () => {
+  const { spawnSync } = require('node:child_process')
+  const root = path.join(__dirname, '../..')
+  const script = fs.readFileSync(path.join(root, 'desktop/scripts/build-app.sh'), 'utf8').replace(/\r\n/g, '\n')
+  const start = script.indexOf('if [ -z "${LOWA_BASE_URL:-}" ]; then')
+  const end = script.indexOf('node desktop/scripts/fetch-lowa-assets.js')
+  assert.ok(start > 0 && end > start)
+  const run = (cwd, env = {}) => spawnSync('bash', ['-c', `set -euo pipefail\n${script.slice(start, end)}\nprintf %s "$LOWA_BASE_URL"`], { cwd, env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' })
+  const shipped = require('js-yaml').load(fs.readFileSync(path.join(root, '.github/workflows/desktop-build.yml'), 'utf8'))
+    .jobs.build.steps.map((s) => s.env && s.env.LOWA_BASE_URL).find(Boolean)
+  assert.match(shipped, /\/lowa-engine\/[^/]+\/$/)
+  assert.strictEqual(run(root).stdout, shipped)
+  assert.strictEqual(run(root, { LOWA_BASE_URL: 'https://example.com/e/' }).stdout, 'https://example.com/e/')
+  assert.strictEqual(run(root, { LOWA_BASE_URL: '/my copy/24.2.8-zh-r16' }).stdout, 'file:///my%20copy/24.2.8-zh-r16')
+  const licensee = fs.readFileSync(path.join(root, '.github/workflows/brand-desktop.yml'), 'utf8')
+  assert.match(licensee, /LOWA_BASE_URL: \$\{\{ inputs\.engine_url \}\}/)
+  const empty = run(os.tmpdir())
+  assert.notStrictEqual(empty.status, 0)
+})
+
+test('a plain copy of the engine from a server keeps its brotli files, a raw one stays raw', async (t) => {
+  const { fetchUrl } = require('../scripts/fetch-lowa-assets')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-engine-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const file = path.join(dir, 'soffice.wasm')
+  const url = require('node:url').pathToFileURL(file).href
+  fs.writeFileSync(file, wasmHeader(4096))
+  assert.strictEqual((await fetchUrl(url)).encoding, null)
+  fs.writeFileSync(file, require('node:zlib').brotliCompressSync(wasmHeader(4096)))
+  assert.strictEqual((await fetchUrl(url)).encoding, 'br')
 })

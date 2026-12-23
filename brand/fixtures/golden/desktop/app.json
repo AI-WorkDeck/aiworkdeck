@@ -52,6 +52,7 @@
    "zh-TW"
   ],
   "extraMetadata": {
+   "author": "AI WorkDeck contributors",
    "description": "AI WorkDeck",
    "name": "aiworkdeck-desktop"
   },
@@ -61,6 +62,10 @@
     "to": "frontend/dist/build/h5"
    },
    {
+    "filter": [
+     "**/*",
+     "!lowa/.source.json"
+    ],
     "from": "../frontend/dist/zetaoffice",
     "to": "frontend/dist/zetaoffice"
    },
@@ -78,8 +83,7 @@
    },
    {
     "filter": [
-     "bridge.mjs",
-     "package.json"
+     "bridge.mjs"
     ],
     "from": "../tools/mcp-stdio-bridge",
     "to": "mcp-stdio-bridge"
@@ -276,10 +280,28 @@
  },
  "dataDir": ".aiworkdeck",
  "package": {
-  "author": "AI WorkDeck contributors",
-  "description": "AI WorkDeck",
   "name": "aiworkdeck-desktop",
   "productName": null
+ },
+ "packaged": {
+  "dataDir": ".aiworkdeck",
+  "ports": [
+   5269,
+   5369,
+   5169
+  ],
+  "manifestUrls": {
+   "default": [
+    "https://www.aiworkdeck.com/update/desktop/manifest.json",
+    "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json"
+   ],
+   "intl": [
+    "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json",
+    "https://www.aiworkdeck.com/update/desktop/manifest.json"
+   ]
+  },
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=\n-----END PUBLIC KEY-----",
+  "buildProfile": "standard"
  },
  "ports": [
   5269,

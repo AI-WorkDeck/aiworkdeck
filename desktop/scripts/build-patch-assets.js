@@ -257,6 +257,7 @@ async function main() {
   const channels = { ...(prev && prev.channels ? prev.channels : {}) }
   channels[major] = {
     latest: version,
+    ...(args.installed ? { installed: JSON.parse(args.installed) } : {}), // from make-update-feed.mjs, which compares it next time
     notes: releaseNotesUrl(version),
     components
   }
@@ -269,6 +270,7 @@ async function main() {
   const manifest = {
     schema: 1,
     ...(brand.isDefault ? {} : { brand: brand.id }),
+    ...(args.profile ? { profile: args.profile } : {}), // absent = standard, as every client reads it
     generatedAt: new Date().toISOString(),
     latestMajor,
     majorDownloadPage: (prev && prev.majorDownloadPage) || brand.update.majorDownloadPage,
@@ -288,4 +290,4 @@ if (require.main === module) {
   main().catch((e) => fail(e.stack || String(e)))
 }
 
-module.exports = { loadPrevManifest, fetchText, releaseUrls, releaseNotesUrl }
+module.exports = { zetaExcluded, loadPrevManifest, fetchText, releaseUrls, releaseNotesUrl }

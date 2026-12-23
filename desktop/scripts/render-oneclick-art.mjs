@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { artStamp, desktopDir, iconFile, screenshot, toBmp, writePage } from './installer-art.mjs'
+import { artStamp, desktopDir, iconFile, nativeColours, screenshot, toBmp, writePage } from './installer-art.mjs'
 
 const srcDir = path.join(desktopDir, 'build', 'win')
 
@@ -58,6 +58,7 @@ const srcMtime = Math.max(
   fs.statSync(iconFile).mtimeMs,
   ...['build/win/brand-art.js', 'scripts/installer-art.mjs'].map(f => fs.statSync(path.join(desktopDir, f)).mtimeMs),
 )
+fs.writeFileSync(path.join(outDir, 'native-colours.nsh'), nativeColours())
 const wanted = []
 for (const a of assets) for (const lang of langs) for (const [, tag] of scales)
   wanted.push(`${a.base}-${lang}-${tag}.bmp`)

@@ -267,3 +267,18 @@ test('source: the command names a new value in this repo', () => withFolder({ 'o
   assert.equal(run.status, 1)
   assert.match(run.stderr, /FAIL {2}official-plugins\/x\/a\.js: 1 value\(s\) of the default brand, 0 allowed/)
 }))
+
+test('our fonts may say who changed them, as their licence asks, and nothing else in these files passes', () => {
+  const record = 'Modified version of Noto Sans SC 2.004 (SIL Open Font License 1.1) by AI WorkDeck, dev-board#2231: only the vertical'
+  const utf16 = (text) => Buffer.from(text, 'utf16le').swap16()
+  const places = (text) => Buffer.concat([Buffer.from('ttcf\0\0'), Buffer.from(text), Buffer.from('\0\0'), utf16(text)])
+  const hits = (file, data) => check({ [`zetaoffice/${file}`]: data }).found.map((h) => h.text)
+  for (const file of ['cjk-sans-faces.ttc', 'cjk-serif-faces.ttc']) {
+    assert.deepEqual(hits(file, places(record.replace('Sans', file.includes('serif') ? 'Serif' : 'Sans'))), [])
+    for (const other of ['AI WorkDeck', 'Font of AI WorkDeck', 'made by AI WorkDeck', `${record.split(' by ')[0]} by https://www.aiworkdeck.com`]) assert.notEqual(hits(file, places(other)).length, 0, other)
+    assert.notEqual(hits(file, places(`${record}. AI WorkDeck`)).length, 0, 'the record does not excuse a second name')
+  }
+  assert.deepEqual(hits('cjk-metric-fonts-NOTICE.txt', 'Modification (AI WorkDeck, dev-board#2231): only'), [])
+  assert.notEqual(hits('cjk-metric-fonts-NOTICE.txt', 'AI WorkDeck').length, 0)
+  for (const file of ['cjk-ui.js', 'cjk.ttc', 'cjk-kai.ttf']) assert.notEqual(hits(file, places(record)).length, 0, file)
+})

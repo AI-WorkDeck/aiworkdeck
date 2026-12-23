@@ -51,6 +51,46 @@ cd desktop && CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --publish n
 
 打包态由 ServiceManager（`main/services/`）统一拉起本地服务：Java 后端固定 9696，pptx / mineru / kokoro / asr 动态端口（`EXTERNAL_PPTX_SERVICE_BASE_URL` 注入后端、`MINERU_LOCAL_URL` 注入 pptx、`EXTERNAL_TTS_LOCAL_BASE_URL` 注入后端、`EXTERNAL_ASR_LOCAL_BASE_URL` 注入后端）。四个服务都先判各自的 runtime pack 在不在场（`~/.aiworkdeck/packs/<service 前缀>-runtime/`，解析见 `main/services/pysvc-runtime.js` 的 `resolveServiceRoot`），没装就不启动；mineru / kokoro 还要再判模型已下载（落 `~/.aiworkdeck/models/{mineru,kokoro}/`），下完自动拉起；**asr 不设模型这道门**——「录音不出本机」开关的就绪探测必须能分清「服务没起」和「模型没下」，不起进程就只剩前一种结论。云端 MinerU 兜底默认关闭（`CHECKBA_MINERU_FORCE_CLOUD=1` 可放开）；kokoro / asr 运行时 `HF_HUB_OFFLINE=1` 零出网。数据落 `~/.aiworkdeck/`，日志落 `~/.aiworkdeck/logs/<service>.log`。
 
+### Build for another brand
+
+One command builds the whole app on this computer (Apple Silicon Mac, or Windows x64 in Git Bash) and checks that nothing
+of the default brand is left. It needs Node.js 22.12, a JDK 21 and Maven; nothing tracked by git changes.
+
+```bash
+AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1
+```
+
+On GitHub, one small workflow in your fork calls `.github/workflows/brand-desktop.yml`; the example and the signing secrets
+are at the top of that file. `node desktop/scripts/make-update-feed.mjs` turns the results of both platforms into the folder your server offers for
+updates and downloads; its first lines show the call and how to make the signing key. It accepts only results that belong
+together and says what does not fit: both platforms built from the same commit (a git clone, every change committed), the
+same brand folder as now, a version higher than every published one, and no change that installed apps of the same X.Y
+would miss. An update carries our backend code (`app.jar`), the web UI and the editor pages; anything else needs a higher X.Y.
+To publish for one system only, add `--platforms win-x64` (or `mac-arm64`): users of the other system then get no update and
+no download until a release has both again.
+
+**Skills of the brand.** Put them into `skills/<id>/` of the brand folder, each with a `SKILL.md`; the folder
+name must be the `name` in it. They are installed with the app next to ours. One with the id of a skill of ours stops the
+build. A changed skill needs a new installer, that is a higher X.Y.
+
+**The editor engine.** The build downloads it from our server (`LOWA_BASE_URL` in `.github/workflows/desktop-build.yml`). To
+build without our server, keep a copy of both variants, the second one is for Windows:
+
+```bash
+for engine in 24.2.8-zh-r16 24.2.8-zh-r16-1g; do   # the version named in desktop-build.yml
+  for f in soffice.js soffice.wasm soffice.data soffice.data.js.metadata; do
+    curl -f --create-dirs -o "engine/$engine/$f" "https://www.aiworkdeck.com/lowa-engine/$engine/$f"
+  done
+done
+```
+
+Then set `LOWA_BASE_URL` to the folder without `-1g`, for every system: `/absolute/path/engine/24.2.8-zh-r16`, or its address
+on your own server (`engine_url` in the workflow). Keep the folder names, they say which engine it is. The build record holds
+that name, not the address.
+The Windows installer itself speaks Simplified Chinese on a Simplified Chinese system and English everywhere else; its
+terms and privacy links open the pages of the brand's default site in that site's main language.
+A brand without installer pictures gets them drawn (needs Chrome, and ImageMagick on Windows).
+
 ### Clean Enterprise Build（dev-board#1941）
 
 一个开关把第三方 AGPL/GPL 的侧车从这一版里拿掉，供大所法务采购：`AWD_BUILD_PROFILE=clean`。

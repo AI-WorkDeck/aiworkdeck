@@ -22,7 +22,9 @@ function readBrand({ dir = __dirname, resourcesPath = process.resourcesPath, env
 function appBrand(loaded) {
   const { resolveBrand } = require('../../brand/tools/lib/brand.cjs')
   const { light, dark = light } = loaded.palette.roles
-  return { ...resolveBrand(loaded), palette: { light, dark } }
+  // Prices belong to the web UI and the backend, which an update inside the app replaces; it cannot replace this file
+  const { pricing, ...brand } = resolveBrand(loaded)
+  return { ...brand, palette: { light, dark } }
 }
 
 const installed = isInstalled(__dirname)

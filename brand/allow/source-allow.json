@@ -22,6 +22,10 @@
     { "path": "deploy/**", "reason": "Our own deployment." },
     { "path": "scripts/qa-*", "reason": "Our own nightly checks." },
     { "path": "fastlane/{Appfile,Fastfile,*.md}", "reason": "Our own store deployment (mobile repo)." },
+    { "path": "desktop/scripts/test-*", "reason": "Acceptance runs of our own installers on our CI." },
+    { "path": "desktop/scripts/{patch-gate.sh,download-upgrade-build.mjs,check-no-real-home.sh,dependency-clean-windows/*.ps1}", "reason": "The same runs, and a guard for our demo recordings." },
+    { "path": "desktop/lowa-build/**", "reason": "How we build the editor engine; the app downloads the finished engine." },
+    { "path": "desktop/prototypes/**", "reason": "Experiments, not packaged." },
     { "path": "**/tests/**", "reason": "Tests of the default brand." },
     { "path": "**/*.test.*", "reason": "Tests of the default brand." },
     { "path": "**/src/test/**", "reason": "Tests of the default brand." },
@@ -44,6 +48,9 @@
     { "path": "ios/{Tests,UITests}/**", "reason": "Tests of the default brand (mobile repo)." }
   ],
   "values": [
+    { "path": "desktop/package{,-lock}.json", "value": "^aiworkdeck-desktop$", "reason": "npm package name. The packaged app gets ids.desktop.packageName." },
+    { "path": "desktop/scripts/lowa-selfhost.md", "value": "aiworkdeck", "reason": "Folder of the checkout in an example command." },
+    { "path": "desktop/scripts/{cjk-metric-fonts.js,fonts/cjk-metric-fonts-NOTICE.txt}", "value": "^AI WorkDeck$", "reason": "The font licence asks who changed the font." },
     { "path": "{android,ios,harmony,contract}/**/*.{kt,java,swift,ts,ets,xml,pro}", "value": "^com[./]aiworkdeck[./]mobile([./](?!(cn|session|huawei|preview)\\b|DYNAMIC_RECEIVER|androidx)\\w+)+[.]?$", "reason": "The Kotlin, Swift and ArkTS code namespace in code and Android resources. Build files are not covered." },
     { "path": "android/**/*.{kt,java,kts}", "value": "^com\\.aiworkdeck\\.mobile$", "before": "(^|[\\n;{])\\s*(package\\s+|import\\s+|namespace\\s*=\\s*\")$", "reason": "The same namespace where it is declared. An application id in the same file is not covered; it is in brand.json." },
     { "path": "backend/skills/legal-news-review/skill.yml", "value": "github\\.com/AI-WorkDeck/aiworkdeck/pull/1628", "reason": "Credit to the community member who asked for the skill. The author link in the same file is not covered." },

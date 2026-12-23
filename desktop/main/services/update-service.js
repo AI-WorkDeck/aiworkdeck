@@ -413,15 +413,17 @@ function createUpdateService(ctx, hooks = {}) {
         telemetryUrl = manifest.telemetryUrl || null
         state.checkedAt = new Date().toISOString()
         const myMajor = overlay.majorOf(ctx.appVersion)
+        const platform = ctx.platform || process.platform
+        const key = platform === 'win32' ? 'win32' : `${platform}-${ctx.arch || process.arch}`
+        // A brand may publish a release for one system only (make-update-feed.mjs --platforms): then it is not for this app
+        const notForUs = (c) => !!(c && c.installers && !c.installers[key])
 
         // 大版本：manifest.latestMajor 比本机新 → 优先应用内自动下载完整安装包并静默准备自替换（§7）；
         // 仅当清单未提供对应平台安装包，或安装包下载/校验失败时，才退回官网手动下载提示（majorAvailable）。
-        if (manifest.latestMajor && overlay.compareVersions(manifest.latestMajor + '.0', myMajor + '.0') > 0) {
+        if (manifest.latestMajor && !notForUs((manifest.channels || {})[manifest.latestMajor]) && overlay.compareVersions(manifest.latestMajor + '.0', myMajor + '.0') > 0) {
           const majorChannel = manifest.channels && manifest.channels[manifest.latestMajor]
           const majorVersion = (majorChannel && majorChannel.latest) || manifest.latestMajor
           const fallbackMajorInfo = { major: majorVersion, page: manifest.majorDownloadPage || brand.update.majorDownloadPage }
-          const platform = ctx.platform || process.platform
-          const key = platform === 'win32' ? 'win32' : `${platform}-${ctx.arch || process.arch}`
           const installer = majorChannel && majorChannel.installers && majorChannel.installers[key]
           if (installer && hooks.prepareInstaller && overlay.compareVersions(installer.version, ctx.appVersion) > 0) {
             state.majorAvailable = null
@@ -442,7 +444,7 @@ function createUpdateService(ctx, hooks = {}) {
         // 小版本：同大版本频道有更新 → 下载补丁
         const channel = manifest.channels && manifest.channels[myMajor]
         const effective = overlay.effectiveVersion(ctx)
-        if (channel && overlay.compareVersions(channel.latest, effective) > 0) {
+        if (channel && !notForUs(channel) && overlay.compareVersions(channel.latest, effective) > 0) {
           state.phase = 'downloading'
           emit('downloading', { version: channel.latest })
           await downloadPatch(channel)

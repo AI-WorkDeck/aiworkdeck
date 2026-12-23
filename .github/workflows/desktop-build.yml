@@ -770,7 +770,7 @@ jobs:
   release:
     name: Create GitHub Release
     needs: [build]
-    if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: always() && !cancelled() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'AI-WorkDeck'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -833,7 +833,7 @@ jobs:
   sync-mirror:
     name: Sync installers to mirror
     needs: [release]
-    if: always() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: always() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v') && github.repository_owner == 'AI-WorkDeck'
     runs-on: ubuntu-latest
     steps:
       - name: Download built installers

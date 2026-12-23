@@ -1,4 +1,4 @@
-; AI WorkDeck「搜狗式」一键安装 UI 引擎（桌面端与 Office 插件端共用，dev-board#339）。
+; 「搜狗式」一键安装 UI 引擎（桌面端与 Office 插件端共用，dev-board#339）。
 ; 形态：单张无边框大卡片（大图背景 + 透明热区当按钮），点「立即安装」后主窗收起为
 ; 桌面右上角小卡片跑进度，完成后小卡片给「立即体验/完成」。
 ;
@@ -10,7 +10,7 @@
 ; 调用契约（include 本文件之前定义）：
 ;   !define AWD_UI_ART "<已渲染位图目录>"      ; render-oneclick-art.mjs 的产物目录
 ;   !define AWD_UI_DIR_CHOICE                  ; 可选：启用「自定义安装」路径展开（桌面端）
-;   !define AWD_UI_DIR_LEAF "AI WorkDeck"      ; DIR_CHOICE 时必填：自选目录强制追加的子目录名
+;   !define AWD_UI_DIR_LEAF "<应用名>"      ; DIR_CHOICE 时必填：自选目录强制追加的子目录名
 ;   !define AWD_UI_REQUIRED_KB "<n>"           ; 可选：安装所需磁盘空间（KB）。设了才有磁盘闸；
 ;                                              ;   桌面端直接给 electron-builder 的 APP_64_UNPACKED_SIZE
 ;   !define AWD_UI_REQUIRED_EXTRA_KB "<n>"     ; 可选：所需空间之外的余量（KB），默认 0
@@ -138,6 +138,8 @@ ManifestDPIAware true
   !define WS_EX_TRANSPARENT 0x00000020
 !endif
 ; WS_CAPTION（= WS_BORDER|WS_DLGFRAME）：初始化时剥掉，进度卡期间加回当拖动带
+; 进度条、轨道与外框的颜色：render-oneclick-art.mjs 按品牌写进位图目录
+!include "${AWD_UI_ART}\native-colours.nsh"
 !define AWDUI_WS_CAPTION 0x00C00000
 !define AWDUI_HTCAPTION 2
 
@@ -215,6 +217,7 @@ Function AwdGuiInit
     StrCpy $AwdScale 100
   ${EndIf}
 
+  ; 安装器只有简体中文与英文两种界面：简体中文系统用中文，其余一律英文
   ${If} $LANGUAGE == 2052
     StrCpy $AwdLang "zh"
   ${Else}
@@ -626,14 +629,14 @@ Function AwdInstFilesShow
   System::Call 'user32::GetWindowLong(p $HWNDPARENT, i -16) i .r0'
   IntOp $0 $0 | ${AWDUI_WS_CAPTION}
   System::Call 'user32::SetWindowLong(p $HWNDPARENT, i -16, i r0)'
-  ; Win11：标题带与文字染成卡片白、边框染成位图自带的 1px 框色 #DCE5DF，看起来只是
+  ; Win11：标题带与文字染成卡片白、边框染成 1px 框色 AWD_UI_FRAME_BGR，看起来只是
   ; 卡片顶上多了一条空白。DWMWA_CAPTION_COLOR=35 / TEXT_COLOR=36 / BORDER_COLOR=34，
   ; 值是 COLORREF（BGR）；Win10 及更早不认这几个属性，调用失败无害，显示系统标题带。
   System::Call '*(i 0x00FFFFFF) p .r1'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 35, p r1, i 4)'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 36, p r1, i 4)'
   System::Free $1
-  System::Call '*(i 0x00DFE5DC) p .r1'
+  System::Call '*(i ${AWD_UI_FRAME_BGR}) p .r1'
   System::Call 'dwmapi::DwmSetWindowAttribute(p $HWNDPARENT, i 34, p r1, i 4)'
   System::Free $1
   System::Call 'user32::GetWindowLong(p $HWNDPARENT, i -20) i .r1'
@@ -688,8 +691,8 @@ Function AwdInstFilesShow
   ${AwdPx} $R4 ${AWDUI_BAR_H}
   System::Call 'user32::SetWindowPos(p r0, i 0, i R1, i R2, i R3, i R4, i 0x14)'
   System::Call 'uxtheme::SetWindowTheme(p r0, w "", w "")'
-  SendMessage $0 0x0409 0 0x004C7A1E    ; PBM_SETBARCOLOR = 品牌绿 #1E7A4C（COLORREF BGR）
-  SendMessage $0 0x2001 0 0x00EEF2EC    ; PBM_SETBKCOLOR = 轨道浅薄荷 #ECF2EE
+  SendMessage $0 0x0409 0 ${AWD_UI_BAR_BGR}    ; PBM_SETBARCOLOR = 品牌主色（COLORREF BGR）
+  SendMessage $0 0x2001 0 ${AWD_UI_TRACK_BGR}    ; PBM_SETBKCOLOR = 轨道浅色
 FunctionEnd
 
 ; ---------- 完成页：角落完成卡 ----------

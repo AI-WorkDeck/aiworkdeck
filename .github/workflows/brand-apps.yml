@@ -1,0 +1,65 @@
+name: Brand apps
+
+# Proves that another brand can be built the way an outside team does it: onesite with the workflow a fork calls
+# (brand-desktop.yml, macOS and Windows), the default brand and acme with desktop/scripts/build-app.sh, then both of
+# those side by side. Slow, so not on every PR: start it by hand, or push a branch named brand-apps/<anything>.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['brand-apps/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  called:
+    name: onesite
+    uses: ./.github/workflows/brand-desktop.yml
+    with:
+      brand_repo: ${{ github.repository }}
+      brand_ref: ${{ github.sha }}
+      brand_path: brand/fixtures/onesite
+      version: 0.98.0-onesite.1
+
+  mac:
+    name: Two brands on one Mac
+    runs-on: macos-latest
+    timeout-minutes: 150
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: ./.github/actions/maven-setup
+      - name: Build the default brand
+        run: desktop/scripts/build-app.sh --dir
+      - name: Build acme
+        run: AWD_BRAND_DIR="$PWD/brand/fixtures/acme" desktop/scripts/build-app.sh 0.98.0-acme.1 --dir
+      - name: No tracked file changed
+        if: always()
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+      - name: Two brands side by side
+        if: always()
+        run: |
+          app() { echo "$PWD/desktop/release/$1/mac-arm64/"*.app; }
+          node desktop/scripts/test-two-brands.mjs "$(app aiworkdeck)" "$(app acme)" evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brand-apps
+          path: evidence
+          retention-days: 7
+          if-no-files-found: ignore

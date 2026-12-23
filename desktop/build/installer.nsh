@@ -1,4 +1,4 @@
-; AI WorkDeck 桌面端 NSIS 定制（electron-builder assisted 安装器的 include 钩子）。
+; 桌面端 NSIS 定制（electron-builder assisted 安装器的 include 钩子）。
 ; 一键安装 UI（搜狗式大卡片 + 右上角进度小卡片，dev-board#339）：视觉与交互全在
 ; win/awd-oneclick-ui.nsh 引擎里，这里只做桌面端接线：
 ;   - 位图由 scripts/render-oneclick-art.mjs 在打包前渲染到 build/win/generated/
@@ -130,7 +130,7 @@ SetCompressorDictSize 32
 ; dev-board#2388: every install copies its own setup (about 600 MB) to $LOCALAPPDATA\<package name>-updater\installer.exe
 ; (electron-builder's APP_INSTALLER_STORE_FILE, kept for differential updates that this app does not use). A real
 ; uninstall removes that folder. An update runs this same uninstaller with ${isUpdated} set, and electron-builder copies
-; the new setup there right after, so the folder is left alone then. User data (.aiworkdeck, projects) and Electron's
+; the new setup there right after, so the folder is left alone then. User data (data folder, projects) and Electron's
 ; %APPDATA% folder stay, as before (deleteAppDataOnUninstall: false).
 
 !macro AwdRemoveUpdaterCache

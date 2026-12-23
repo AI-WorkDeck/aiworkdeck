@@ -22,9 +22,9 @@ test('the default brand gives the installer exactly the identity it always had',
     appId: 'com.aiworkdeck.desktop',
     productName: 'AI WorkDeck',
     copyright: 'Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors. Licensed under the GNU AGPL v3.0 or later. Source: https://github.com/AI-WorkDeck/aiworkdeck',
-    extraMetadata: { name: 'aiworkdeck-desktop', description: 'AI WorkDeck' },
+    extraMetadata: { name: 'aiworkdeck-desktop', description: 'AI WorkDeck', author: { name: 'AI WorkDeck contributors' } },
     mac: { icon },
-    win: { icon },
+    win: { icon, signtoolOptions: { sign: 'scripts/sign-win.js' } },
     dmg: { title: 'AI WorkDeck ${version}', background: path.join(dir, 'art/dmg-background.png') },
     nsis: {
       installerSidebar: path.join(dir, 'art/installer-sidebar.bmp'),
@@ -45,6 +45,12 @@ test('the default brand gives the installer exactly the identity it always had',
   assert.equal(require('../package.json').name, 'aiworkdeck-desktop')
 })
 
+test('every checkout has the same line ends, so that a build on Windows changes no committed file', () => {
+  const files = ['frontend/business-plugin-stamps/search.json', 'backend/src/main/resources/style-profiles/house-default.json']
+  const out = execFileSync('git', ['check-attr', 'eol', '--', ...files], { cwd: path.join(DESKTOP, '..'), encoding: 'utf8' })
+  assert.deepEqual(out.trim().split(/\r?\n/), files.map((file) => `${file}: eol: lf`))
+})
+
 test('package.json "build" extends the brand part and holds no brand value itself', () => {
   const { build } = require('../package.json')
   assert.equal(build.extends, 'electron-builder.config.cjs')
@@ -57,7 +63,7 @@ test('another brand: no default value is left in the installer configuration', (
   const config = builderConfig(loaded)
   assert.equal(config.appId, 'example.acmedesk.desktop')
   assert.equal(config.extraMetadata.name, 'acmedesk-desktop')
-  assert.equal(config.extraMetadata.author, 'Acme Testing Ltd')
+  assert.deepEqual(config.extraMetadata.author, { name: 'Acme Testing Ltd' })
   assert.equal(config.copyright, 'Copyright 2026 Acme Testing Ltd. Licensed under the GNU AGPL v3.0 or later.', 'no source link in this brand, so no sentence about it')
   const text = JSON.stringify(config).replaceAll(JSON.stringify(ACME).slice(1, -1), '') + nsisDefines(loaded.brand)
   assert.doesNotMatch(text, /ai\s?workdeck|gong fu/i)
@@ -84,6 +90,32 @@ test('the shell and the installer pages write no palette colour of the default b
     const code = fs.readFileSync(path.join(DESKTOP, file), 'utf8').replace(/(\d), (?=\d)/g, '$1,').toUpperCase()
     for (const colour of forms) assert.ok(!code.includes(colour.toUpperCase()), `${file} writes ${colour}`)
   }
+})
+
+test('installer file names: ours stay as released, another brand uses ids.desktop.artifactBaseName', () => {
+  const ours = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/aiworkdeck') }))
+  // electron-builder's own names give "AI WorkDeck-0.97.2-arm64.dmg" and "AI WorkDeck Setup 0.97.2.exe" (fixtures/released-0.97.2.json)
+  assert.equal(ours.dmg.artifactName, undefined)
+  assert.equal(ours.nsis.artifactName, undefined)
+  const onesite = builderConfig(loadBrand({ dir: path.join(DESKTOP, '../brand/fixtures/onesite') }))
+  assert.equal(onesite.dmg.artifactName, 'Solo-Desk-${version}-${arch}.${ext}')
+  assert.equal(onesite.nsis.artifactName, 'Solo-Desk-Setup-${version}.${ext}')
+})
+
+// The progress bar and the frame of the one-click installer are drawn by Windows, not by the pictures
+test('native colours of the Windows installer: ours stay as they were, another brand has its own', () => {
+  const colours = (dir) => {
+    const env = { ...process.env, AWD_BRAND_DIR: dir }
+    delete env.NODE_TEST_CONTEXT
+    return execFileSync(process.execPath, ['--input-type=module', '-e', "import { nativeColours } from './scripts/installer-art.mjs'; console.log(nativeColours())"], { cwd: DESKTOP, env, encoding: 'utf8' }).trim().split('\n')
+  }
+  assert.deepEqual(colours(''), ['!define AWD_UI_BAR_BGR 0x004C7A1E', '!define AWD_UI_TRACK_BGR 0x00EEF2EC', '!define AWD_UI_FRAME_BGR 0x00DFE5DC'])
+  const acme = colours(ACME)
+  const { accent } = loadBrand({ dir: ACME }).palette.roles.light
+  assert.equal(acme[0], `!define AWD_UI_BAR_BGR 0x00${accent.slice(5, 7)}${accent.slice(3, 5)}${accent.slice(1, 3)}`.replace(/0x\w+$/, (h) => `0x${h.slice(2).toUpperCase()}`))
+  const engine = fs.readFileSync(path.join(DESKTOP, 'build/win/awd-oneclick-ui.nsh'), 'utf8')
+  for (const line of acme) assert.ok(engine.includes('${' + line.split(' ')[1] + '}'), line)
+  assert.doesNotMatch(engine, /0x004C7A1E|0x00EEF2EC|0x00DFE5DC/)
 })
 
 test('the installer opens the legal pages of the main site', () => {
@@ -130,4 +162,41 @@ test('data folder and ports of a running app come from the brand', () => {
   }
   assert.deepEqual(run(''), ['.aiworkdeck', [5269, 5369, 5169]])
   assert.deepEqual(run(ACME), ['.acmedesk', [5469, 5569, 5669]])
+})
+
+/** A copy of acme with the skills given as { 'folder/file': text }. */
+function withSkills(t, files) {
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-brand-skills-')), 'acme')
+  t.after(() => fs.rmSync(path.dirname(dir), { recursive: true, force: true }))
+  fs.cpSync(ACME, dir, { recursive: true })
+  fs.rmSync(path.join(dir, 'skills'), { recursive: true, force: true })
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, 'skills', name)), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'skills', name), text)
+  }
+  return loadBrand({ dir })
+}
+const skillMd = (name) => `---\nname: ${name}\ndescription: A skill of this brand.\n---\n\nDo it.\n`
+
+test('skills of the brand folder are packaged next to ours, on both systems', (t) => {
+  const loaded = withSkills(t, { 'acme-lease-check/SKILL.md': skillMd('acme-lease-check').replaceAll('\n', '\r\n'), 'acme-memo/skill.yml': 'id: acme-memo\n' })
+  const config = builderConfig(loaded)
+  for (const { extraResources } of [config.mac, config.win]) assert.deepEqual(extraResources, [{ from: path.join(loaded.dir, 'skills'), to: 'skills', filter: ['**/*', '!**/.*'] }])
+  // A list at the top, or one under mac or win in package.json, would replace the other one
+  assert.equal(config.extraResources, undefined)
+  const { build } = require('../package.json')
+  assert.deepEqual([build.mac.extraResources, build.win.extraResources], [undefined, undefined])
+  for (const files of [{}, { 'README.md': 'no skill yet' }]) assert.equal(builderConfig(withSkills(t, files)).mac.extraResources, undefined)
+})
+
+test('a brand skill never takes the place of one of ours, also not one of a plugin', (t) => {
+  const refused = (files, reason) => assert.throws(() => builderConfig(withSkills(t, files)), reason)
+  refused({ 'contract-review/SKILL.md': skillMd('contract-review') }, /Skill "contract-review" .*comes with the app/)
+  refused({ 'contract-review/skill.yml': 'id: contract-review' }, /Skill "contract-review" .*comes with the app/)
+  refused({ 'pitch-materials-workflow/SKILL.md': skillMd('pitch-materials-workflow') }, /Skill "pitch-materials-workflow" .*comes with the app/)
+  refused({ 'my-review/SKILL.md': skillMd('contract-review') }, /my-review.*must be the same.*"contract-review"/)
+  refused({ 'contract-review/SKILL.md': skillMd('my-review') }, /must be the same/)
+  refused({ 'Contract Review/SKILL.md': skillMd('Contract Review') }, /must be the same.*"Contract Review"/)
+  refused({ 'my-skill/SKILL.md': 'No header' }, /my-skill.*must be the same/)
+  refused({ 'my-skill/notes.txt': 'x' }, /my-skill is no skill/)
 })
