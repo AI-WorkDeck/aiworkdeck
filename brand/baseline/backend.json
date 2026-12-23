@@ -169,7 +169,6 @@
   "backend/src/main/resources/i18n/local-access.json": 20,
   "backend/src/main/resources/license/trial-public-key.pem": 1,
   "backend/src/main/resources/openapi/mobile-v1.yaml": 4,
-  "backend/src/main/resources/plugin-dev/awd-plugin-sdk.js": 3,
   "backend/src/main/resources/plugin-dev/manifest.schema.json": 2,
   "backend/src/main/resources/prompts/system_prompt.en.md": 1,
   "backend/src/main/resources/prompts/system_prompt.md": 1,

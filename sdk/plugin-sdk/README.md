@@ -37,7 +37,9 @@ SDK 1.9 起自带表格 `.awd-table`、提示条 `.awd-notice`、空状态 `.awd
 |---|---|
 | `awd.version` | SDK 版本（与桥协议版本无关） |
 | `awd.ready()` | Promise，resolve 值即 `awd.context` |
-| `awd.context` | `{ pluginId, projectId, language, theme }`；`ready()` 之前为 `null` |
+| `awd.context` | `{ pluginId, projectId, language, theme, brand }`；`ready()` 之前为 `null` |
+| `awd.context.brand` | 应用的品牌：`{ id, name, shortName, mark, texts }`，`mark` 是 logo 的 `data:` 地址。老宿主没有这个字段 |
+| `awd.brandText(text)` | 把插件自己文案里的 `[[brand]]` 等占位换成应用的名称。先用宿主给的值，没有就用打包时写进 `web/awd-brand.js` 的值，再没有就用「本应用」这类中性说法。不要用在用户输入的文字上 |
 | `awd.call(method, params)` | 原样调用任意 v1 方法，返回宿主的 `result` |
 | `awd.files.list()` | 糖衣：直接返回数组 `[{ path, name, size }]` |
 | `awd.files.read(path)` | 返回原始 result `{ path, content, truncated }` |
