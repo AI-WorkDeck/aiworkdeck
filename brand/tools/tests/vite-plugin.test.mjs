@@ -144,3 +144,23 @@ test('a brand offers its own languages only; a missing form names the language, 
   delete acme.brand.name.locales['tr-TR'].forms.acc
   await assert.rejects(brandMessages(path.join(locales, 'tr-TR/account.js'), acme), /tr-TR\/account\.js uses \[\[brand:acc\]\].*name\.locales\.tr-TR\.forms\.acc to .*acme\/brand\.json/)
 })
+
+test('a name with quotes and signs is written correctly into pages.json and the page title', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-name-'))
+  try {
+    fs.cpSync(path.join(KIT_DIR, 'fixtures/onesite'), dir, { recursive: true })
+    const file = path.join(dir, 'brand.json')
+    const json = JSON.parse(fs.readFileSync(file, 'utf8'))
+    json.name.locales = { 'zh-CN': { full: 'Law "A&B" <Desk>' } }
+    fs.writeFileSync(file, JSON.stringify(json))
+    const { main, scss } = plugin({ AWD_BRAND_DIR: dir })
+    assert.equal(scss.transformIndexHtml.handler('<title>[[brand]]</title>'), '<title>Law &quot;A&amp;B&quot; &lt;Desk&gt;</title>')
+    assert.equal(JSON.parse(main.transform('{"name": "[[brand]]"}', '/src/manifest-json-js').code).name, 'Law "A&B" <Desk>')
+  } finally { fs.rmSync(dir, { recursive: true }) }
+})
+
+test('a text whose token is empty for the brand stops the build', async () => {
+  const acme = loadBrand({ dir: ACME })
+  acme.brand.contact.supportEmail = ''
+  await assert.rejects(brandMessages(path.join(REPO, 'frontend/src/locales/en-US/workbench.js'), acme), /uses \[\[support\.main\]\], which brand "acme" does not have or leaves empty/)
+})

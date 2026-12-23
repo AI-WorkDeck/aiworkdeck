@@ -67,10 +67,10 @@ export async function brandMessages(file, loaded) {
   const [, locale, name] = LOCALE_FILE.exec(file.split(path.sep).join('/'))
   const values = tokenValues(loaded, locale)
   const source = await import(`${pathToFileURL(file).href}?t=${fs.statSync(file).mtimeMs}`)
-  const missing = listTokens(JSON.stringify(source.default)).find((token) => typeof values[token] !== 'string')
+  const missing = listTokens(JSON.stringify(source.default)).find((token) => !values[token])
   if (missing) {
     const [, form] = missing.split(':')
-    throw new Error(`${locale}/${name}.js uses [[${missing}]], which brand "${loaded.id}" does not have${form ? `: add name.locales.${locale}.forms.${form} to ${path.join(loaded.dir, 'brand.json')}, or take ${locale} out of features.locales` : ''}`)
+    throw new Error(`${locale}/${name}.js uses [[${missing}]], which brand "${loaded.id}" does not have or leaves empty${form ? `: add name.locales.${locale}.forms.${form} to ${path.join(loaded.dir, 'brand.json')}, or take ${locale} out of features.locales` : ''}`)
   }
   const messages = resolveDeep(source.default, values)
   // The files hold the default brand's own texts in 20 languages; copy.json of another brand has Chinese and English.
@@ -114,7 +114,10 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
   const fontFaces = () => fonts.map((f) => `@font-face { font-family: '${f.family}'; src: url('${base}${f.out}'); font-weight: ${f.weight}; font-style: ${f.style || 'normal'}; font-display: swap;${f.unicodeRange ? ` unicode-range: ${f.unicodeRange};` : ''} }`).join('\n')
 
   // Pages and window titles have no language of their own: the first language of the brand names them.
-  const named = (text) => resolveTokens(text, tokenValues(loaded, loaded.brand.features.locales[0]))
+  const names = tokenValues(loaded, loaded.brand.features.locales[0])
+  const named = (text, escape) => resolveTokens(text, Object.fromEntries(Object.entries(names).map(([token, value]) => [token, escape(value)])))
+  const inHtml = (value) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const inJson = (value) => JSON.stringify(value).slice(1, -1)
 
   function html(text) {
     if (loaded.isDefault) return text
@@ -145,7 +148,7 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
       return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined
     },
     transform(code, id) {
-      if (/(pages|manifest)-json-js$/.test(id) && code.includes('[[')) return { code: named(code), map: null }
+      if (/(pages|manifest)-json-js$/.test(id) && code.includes('[[')) return { code: named(code, inJson), map: null }
       if (REGISTRY_FILE.test(id) && loaded.brand.features.locales.length < LOCALES.length) return { code: offeredOnly(code, loaded.brand.features.locales), map: null }
       if (loaded.isDefault || !code.includes('AWD-TOKENS:BEGIN')) return undefined
       return { code: renderText(code, loaded), map: null }
@@ -167,7 +170,7 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
     // this part runs after both.
     name: 'awd-brand-post',
     enforce: 'post',
-    transformIndexHtml: { order: 'post', handler: named },
+    transformIndexHtml: { order: 'post', handler: (text) => named(text, inHtml) },
     config(config) {
       const scss = config.css?.preprocessorOptions?.scss
       if (loaded.isDefault || typeof scss?.additionalData !== 'string') return undefined
