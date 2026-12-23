@@ -1,0 +1,8 @@
+{
+  "_note": "Grammar forms of the product name that the source uses, per language. Written by: node brand/tools/check-source.mjs --write-forms. usedElsewhere is kept by hand: forms that only the website or mobile repo uses.",
+  "forms": {
+    "ko-KR": ["dir", "obj", "subj", "topic", "with"],
+    "tr-TR": ["abl", "acc", "dat", "gen", "loc", "rel"]
+  },
+  "usedElsewhere": {}
+}

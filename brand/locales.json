@@ -1,0 +1,25 @@
+{
+  "_note": "One row per language. code: desktop, backend, add-in, plugins and brand.json. website: URL code of aiworkdeck-website. mobile: code of aiworkdeck-mobile contract/locales.json.",
+  "locales": [
+    {"code": "zh-CN", "website": "zh", "mobile": "zh-Hans", "englishName": "Simplified Chinese", "nativeName": "简体中文", "dir": "ltr"},
+    {"code": "zh-TW", "website": "zh-hant", "mobile": "zh-Hant", "englishName": "Traditional Chinese", "nativeName": "繁體中文", "dir": "ltr"},
+    {"code": "en-US", "website": "en", "mobile": "en", "englishName": "English", "nativeName": "English", "dir": "ltr"},
+    {"code": "ja-JP", "website": "ja", "mobile": "ja", "englishName": "Japanese", "nativeName": "日本語", "dir": "ltr"},
+    {"code": "ko-KR", "website": "ko", "mobile": "ko", "englishName": "Korean", "nativeName": "한국어", "dir": "ltr"},
+    {"code": "th-TH", "website": "th", "mobile": "th", "englishName": "Thai", "nativeName": "ไทย", "dir": "ltr"},
+    {"code": "ms-MY", "website": "ms", "mobile": "ms", "englishName": "Malay", "nativeName": "Bahasa Melayu", "dir": "ltr"},
+    {"code": "id-ID", "website": "id", "mobile": "id", "englishName": "Indonesian", "nativeName": "Bahasa Indonesia", "dir": "ltr"},
+    {"code": "vi-VN", "website": "vi", "mobile": "vi", "englishName": "Vietnamese", "nativeName": "Tiếng Việt", "dir": "ltr"},
+    {"code": "fr-FR", "website": "fr", "mobile": "fr", "englishName": "French", "nativeName": "Français", "dir": "ltr"},
+    {"code": "de-DE", "website": "de", "mobile": "de", "englishName": "German", "nativeName": "Deutsch", "dir": "ltr"},
+    {"code": "es-ES", "website": "es", "mobile": "es", "englishName": "Spanish", "nativeName": "Español", "dir": "ltr"},
+    {"code": "pt-BR", "website": "pt", "mobile": "pt-BR", "englishName": "Portuguese (Brazil)", "nativeName": "Português (Brasil)", "dir": "ltr"},
+    {"code": "it-IT", "website": "it", "mobile": "it", "englishName": "Italian", "nativeName": "Italiano", "dir": "ltr"},
+    {"code": "ru-RU", "website": "ru", "mobile": "ru", "englishName": "Russian", "nativeName": "Русский", "dir": "ltr"},
+    {"code": "el-GR", "website": "el", "mobile": "el", "englishName": "Greek", "nativeName": "Ελληνικά", "dir": "ltr"},
+    {"code": "tr-TR", "website": "tr", "mobile": "tr", "englishName": "Turkish", "nativeName": "Türkçe", "dir": "ltr"},
+    {"code": "nl-NL", "website": "nl", "mobile": "nl", "englishName": "Dutch", "nativeName": "Nederlands", "dir": "ltr"},
+    {"code": "hi-IN", "website": "hi", "mobile": "hi", "englishName": "Hindi", "nativeName": "हिन्दी", "dir": "ltr"},
+    {"code": "ar-SA", "website": "ar", "mobile": "ar", "englishName": "Arabic", "nativeName": "العربية", "dir": "rtl"}
+  ]
+}

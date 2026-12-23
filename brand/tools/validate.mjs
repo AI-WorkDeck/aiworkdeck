@@ -1,0 +1,164 @@
+#!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Checks a brand folder. Usage: node brand/tools/validate.mjs [--draft | --release] [folder]
+//   folder defaults to AWD_BRAND_DIR, then to the default brand. --release (default) fails on TODO values, --draft lists them.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, listTokens } from './lib/brand.mjs'
+import { checkSchema } from './lib/schema.mjs'
+
+const SECRET_EXTENSIONS = /\.(p12|pfx|jks|keystore|p8|mobileprovision|env)$/i
+const MAIN_LANGUAGE = { cn: 'zh-CN', intl: 'en-US' }
+const IMAGE_SIZES = { 'appIcon.desktop': [1024, 1024], 'appIcon.mobile': [1024, 1024], 'appIcon.androidForeground': [432, 432], 'appIcon.androidMonochrome': [432, 432] }
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
+
+/** Domains of a brand: the last two labels, or three below suffixes such as com.cn. */
+export function registrableDomain(url) {
+  let host
+  try { host = new URL(url).hostname } catch { return null }
+  const parts = host.split('.')
+  const two = /^(com|net|org|gov|edu|co|ac)$/.test(parts.at(-2)) && parts.at(-1).length === 2
+  return parts.slice(two ? -3 : -2).join('.')
+}
+
+export function pngSize(file) {
+  const b = fs.readFileSync(file)
+  return b.length > 24 && b.toString('latin1', 1, 4) === 'PNG' ? [b.readUInt32BE(16), b.readUInt32BE(20)] : null
+}
+
+const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
+const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([, v]) => typeof v === 'string' && v.startsWith('https://')).map(([, v]) => registrableDomain(v)))
+
+/** Returns { errors: [text], todos: [text], notes: [text] }. */
+export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_DIR } = {}) {
+  const errors = []
+  const todos = []
+  const notes = []
+  const json = {}
+  for (const name of ['brand', 'palette', 'theme', 'copy']) {
+    try { json[name] = readJson(path.join(dir, `${name}.json`)) } catch (e) { errors.push(`${name}.json: ${e.message}`) }
+  }
+  const files = fs.existsSync(dir) ? Object.keys(hashTree(dir)) : []
+
+  // Secrets first: they matter even when the JSON is broken.
+  for (const rel of files) {
+    const buf = fs.readFileSync(path.join(dir, rel))
+    if (SECRET_EXTENSIONS.test(rel) || /(^|\/)\.env/.test(rel)) errors.push(`${rel}: this file type can hold a secret and must not be in a brand folder`)
+    if (buf.includes('PRIVATE KEY') || buf.includes(Buffer.from('PRIVATE KEY', 'utf16le'))) errors.push(`${rel}: contains the words PRIVATE KEY`)
+    if (rel.startsWith('keys/') && !rel.endsWith('.md')) {
+      const text = buf.toString('utf8')
+      if (!rel.endsWith('.pub.pem') || (text.match(/-----BEGIN /g) || []).length !== 1 || !text.includes('-----BEGIN PUBLIC KEY-----')) {
+        errors.push(`${rel}: must be a .pub.pem file with exactly one public key`)
+      } else {
+        try { if (crypto.createPublicKey(text).asymmetricKeyType !== 'ed25519') errors.push(`${rel}: must be an Ed25519 key`) } catch (e) { errors.push(`${rel}: not a readable public key (${e.message})`) }
+      }
+    }
+  }
+  if (errors.length && Object.keys(json).length < 4) return { errors, todos, notes }
+
+  const { brand, theme, palette } = json
+  if (brand.schemaVersion > 1) return { errors: [...errors, `schemaVersion ${brand.schemaVersion} is newer than this kit (1); update the brand kit`], todos, notes }
+  const schema = readJson(path.join(KIT_DIR, 'schema', 'brand-schema.json'))
+  for (const [name, value] of Object.entries(json)) {
+    const at = (p) => `${name}.json ${p}`
+    const sub = name === 'brand' ? schema : schema.$defs[name]
+    for (const e of checkSchema(schema, sub, value, { skip: isTodo })) errors.push(`${at(e.path)}: ${e.message}`)
+    for (const [p, v] of leaves(value)) if (isTodo(v)) todos.push(`${at(p)}: ${v}`)
+  }
+  if (errors.some((e) => e.includes('is missing') || e.includes('must be object'))) return finish()
+
+  const exists = (rel, what) => {
+    if (!rel || isTodo(rel)) return false
+    const abs = path.resolve(dir, rel)
+    if (!abs.startsWith(path.resolve(dir) + path.sep)) { errors.push(`${what}: "${rel}" points outside the brand folder`); return false }
+    if (!fs.existsSync(abs)) { errors.push(`${what}: ${rel} does not exist`); return false }
+    return true
+  }
+  for (const [p, rel] of leaves(brand.assets)) {
+    if (p === 'appIcon.androidBackground' && String(rel).startsWith('#')) continue
+    if (!exists(rel, `brand.json assets.${p}`)) continue
+    const want = IMAGE_SIZES[p]
+    const got = want && pngSize(path.join(dir, rel))
+    if (want && String(got) !== String(want)) errors.push(`brand.json assets.${p}: ${rel} must be a ${want.join('x')} PNG${got ? `, is ${got.join('x')}` : ''}`)
+  }
+  for (const f of theme.fonts.files || []) exists(f.src, 'theme.json fonts.files')
+  const keyRefs = [['update.publicKey', brand.update.publicKey], ...['registryKeys', 'packKeys'].flatMap((k) => (brand.trust[k] || []).map((v) => [`trust.${k}`, v])), ['trust.trialCodeKey', brand.trust.trialCodeKey]].filter(([, v]) => v)
+  for (const [what, rel] of keyRefs) exists(rel, `brand.json ${what}`)
+
+  // Languages, grammar forms and token use.
+  const { locales, darkMode = true } = brand.features
+  for (const l of [...locales, ...Object.keys(brand.name.locales)]) if (canonicalLocale(l) !== l) errors.push(`brand.json: "${l}" is not one of the languages in brand/locales.json`)
+  if (!locales.includes('en-US') && !locales.includes('zh-CN')) errors.push('brand.json features.locales: must contain en-US or zh-CN')
+  const formsFile = readJson(path.join(KIT_DIR, 'forms.json'))
+  for (const l of locales) {
+    const need = new Set([...(formsFile.forms[l] || []), ...Object.values(formsFile.usedElsewhere || {}).flatMap((f) => f[l] || [])])
+    for (const form of need) if (!getPath(brand.name.locales, l)?.forms?.[form]) errors.push(`brand.json name.locales.${l}.forms.${form}: is missing; the texts in ${l} use it`)
+  }
+  if (darkMode && !palette.roles.dark) errors.push('palette.json roles.dark: is missing, and features.darkMode is on')
+
+  // Sites.
+  const sites = ['cn', 'intl'].filter((id) => brand.sites[id]?.enabled)
+  if (!sites.includes(brand.sites.default)) errors.push(`brand.json sites.default: site "${brand.sites.default}" is not enabled`)
+  for (const id of sites) {
+    for (const doc of ['terms.md', 'privacy.md']) {
+      const rel = `${brand.sites[id].legal.textsDir}/${MAIN_LANGUAGE[id]}/${doc}`
+      if (fs.existsSync(path.join(dir, rel))) continue
+      if (brand.id === DEFAULT_BRAND_ID) notes.push(`${rel}: not in the default brand yet; the text is still in the website repo`)
+      else (draft ? todos : errors).push(`${rel}: is missing; a brand must bring its own legal texts`)
+    }
+  }
+  for (const rel of files.filter((f) => /^(legal|templates|store)\/.*\.(md|html|txt)$/.test(f))) {
+    const text = fs.readFileSync(path.join(dir, rel), 'utf8')
+    for (const m of text.matchAll(/\[\[([^\]]*)\]\]/g)) if (!listTokens(m[0]).length) errors.push(`${rel}: unknown token ${m[0]}`)
+  }
+
+  // Two brands on one computer: nothing of the default brand may come back.
+  if (brand.id === DEFAULT_BRAND_ID) {
+    if (fs.realpathSync(dir) !== fs.realpathSync(defaultDir)) errors.push(`brand.json id: "${DEFAULT_BRAND_ID}" is the default brand; choose another id`)
+  } else {
+    const def = readJson(path.join(defaultDir, 'brand.json'))
+    const pick = (b) => [...leaves(b.ids).map(([p, v]) => [`ids.${p}`, v]), ...leaves(b.update).map(([p, v]) => [`update.${p}`, v]), ...['cn', 'intl'].flatMap((s) => leaves(b.sites[s]?.hosts || {}).map(([p, v]) => [`sites.${s}.hosts.${p}`, v]))]
+    const comparable = ([p, v]) => p !== 'update.publicKey' && v !== '' && !isTodo(v) && (typeof v === 'string' || typeof v === 'number')
+    const taken = new Map(pick(def).filter(comparable).map(([p, v]) => [String(v).toLowerCase(), p]))
+    const domains = brandDomains(def)
+    for (const [p, v] of pick(brand).filter(comparable)) {
+      const hit = taken.get(String(v).toLowerCase())
+      if (hit) errors.push(`brand.json ${p}: "${v}" belongs to the default brand (${hit})`)
+      else if (domains.has(registrableDomain(v))) errors.push(`brand.json ${p}: "${v}" is an address of the default brand`)
+    }
+    const defaultKeys = new Map(Object.keys(hashTree(path.join(defaultDir, 'keys'))).map((f) => [keyBody(path.join(defaultDir, 'keys', f)), f]))
+    for (const rel of files.filter((f) => /^keys\/.*\.pub\.pem$/.test(f))) {
+      try { if (defaultKeys.has(keyBody(path.join(dir, rel)))) errors.push(`${rel}: is the default brand's key ${defaultKeys.get(keyBody(path.join(dir, rel)))}`) } catch { /* reported above */ }
+    }
+  }
+  return finish()
+
+  function finish() {
+    if (!draft) for (const t of todos) errors.push(`open item: ${t}`)
+    return { errors, todos, notes }
+  }
+}
+
+function main() {
+  const args = process.argv.slice(2)
+  const unknown = args.filter((a) => a.startsWith('-') && !['--draft', '--release'].includes(a))
+  const dirs = args.filter((a) => !a.startsWith('-'))
+  if (unknown.length || dirs.length > 1 || (args.includes('--draft') && args.includes('--release'))) {
+    console.error('usage: node brand/tools/validate.mjs [--draft | --release] [folder]')
+    process.exit(2)
+  }
+  const dir = path.resolve(dirs[0] || brandDir())
+  const draft = args.includes('--draft')
+  const { errors, todos, notes } = validateBrand(dir, { draft })
+  for (const n of notes) console.log(`note  ${n}`)
+  if (draft) for (const t of todos) console.log(`TODO  ${t}`)
+  for (const e of errors) console.error(`FAIL  ${e}`)
+  console.log(`${dir}: ${errors.length ? `${errors.length} error(s)` : 'valid'} (${draft ? `draft, ${todos.length} open items` : 'release'})`)
+  if (errors.length) process.exit(1)
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) main()

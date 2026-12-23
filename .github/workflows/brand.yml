@@ -1,0 +1,30 @@
+name: Brand
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  brand:
+    name: Brand folder checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate the default brand and the test brand
+        run: |
+          node brand/tools/validate.mjs --release brand/aiworkdeck
+          node brand/tools/validate.mjs --release brand/fixtures/acme
+      - name: Test the brand tools
+        run: node --test brand/tools/tests/*.test.mjs
