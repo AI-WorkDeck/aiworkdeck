@@ -171,18 +171,43 @@ class LearnedSkillsStayWithOnePersonTest {
         skill("same-author", "same-author", "User Self-Evolved Harness", "Review books.", "");
         skill("user-evo-12345678", "user-evo-12345678", "Library", "Review books.", "");
         skill("brought-in", "brought-in", "Library", "## 核心自进化规范\n\nchosen by an administrator", "imported_format: skill-md\n");
-        assertEquals(List.of("brought-in", "library", "same-author", "user-evo-12345678", "user-evo-guide"),
+        skill("same-heading", "same-heading", "Library", "# Books\n\n## 核心自进化规范\n\nHow the library develops its rules.", "");
+        assertEquals(List.of("brought-in", "library", "same-author", "same-heading", "user-evo-12345678", "user-evo-guide"),
                 registry(false).getSkills().stream().map(SkillDefinition::getId).sorted().toList());
     }
 
     @Test
     void aLearnedOneIsKnownByItsMarkItsHeadingOrItsIdWithMetadata() throws Exception {
         skill("a", "a", "Somebody", "rewritten", "learned: true\n");
-        skill("b", "b", "Somebody", "# x\n\n## 核心自进化规范\n\nrule", "");
-        skill("c", "c", "Somebody", "# x\n\n## Core Evolved Constraint\n\nrule", "");
+        skill("b", "b", "Somebody", "# x\n\n## 核心自进化规范\n\nrule\n\n## 执行要求\n\n- 必须遵循的修正约束：a\n", "");
+        skill("c", "c", "Somebody", "# x\n\n## Core Evolved Constraint\n\nrule\n\n- Anti-pattern to avoid: a\n", "");
+        skill("e", "e", "User Self-Evolved Harness", "# x\n\n## 核心自进化规范\n\nrule\n\n", "");
         skill("d", "user-evo-0a1b2c3d", "User Self-Evolved Harness", "rewritten", "");
         assertEquals(List.of(), registry(false).getSkills().stream().map(SkillDefinition::getId).toList());
-        assertEquals(4, registry(true).getSkills().size(), "desktop");
+        assertEquals(5, registry(true).getSkills().size(), "desktop");
+    }
+
+    /** Exactly what v0.74.0 wrote, with a new folder, id and author. */
+    @Test
+    void aSkillOfVersion074IsKnownUnderAnyName() throws Exception {
+        skill("house-rules", "house-rules", "Somebody", "# 合同审查\n\n## 核心自进化规范\n\n先看特约条款\n\n## 执行要求\n\n"
+                + "- 必须遵循的修正约束：先看特约条款\n- 严禁重蹈的反例做法：看一下合同\n", "");
+        Files.writeString(dir.resolve("house-rules/prompt.en.md"), "# 合同审查\n\n## Core Evolved Constraint\n\n先看特约条款\n\n"
+                + "## Execution Guidance\n\n- User preference / prescription: 先看特约条款\n- Anti-pattern to avoid: 看一下合同\n");
+        assertEquals(List.of(), registry(false).getSkills().stream().map(SkillDefinition::getId).toList());
+    }
+
+    @Test
+    void anIdIsComparedWithTheFoldersAndNeverLeadsOutOfThem() throws Exception {
+        Path skills = Files.createDirectories(dir.resolve("skills/there"));
+        Files.createDirectory(dir.resolve("outside"));
+        SkillProperties properties = new SkillProperties();
+        properties.setDir(skills.getParent().toString());
+        SkillRegistry registry = new SkillRegistry(properties, null, new PluginService(), null);
+        assertTrue(registry.isTakenOnDisk("there"));
+        for (String id : List.of("free", "..", ".", "", "../outside", "there/../../outside", dir.resolve("outside").toString())) {
+            assertFalse(registry.isTakenOnDisk(id), id);
+        }
     }
 
     @Test

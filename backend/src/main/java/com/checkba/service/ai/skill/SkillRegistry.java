@@ -100,6 +100,8 @@ public class SkillRegistry {
     private static final java.util.regex.Pattern LEARNED_ID = java.util.regex.Pattern.compile("user-evo-[0-9a-f]{8}");
     private static final java.util.regex.Pattern LEARNED_HEADING =
             java.util.regex.Pattern.compile("(?m)^## (核心自进化规范|Core Evolved Constraint)\\s*$");
+    private static final java.util.regex.Pattern LEARNED_LINE = java.util.regex.Pattern.compile(
+            "(?m)^- (必须遵循的修正约束：|严禁重蹈的反例做法：|User preference / prescription: |Anti-pattern to avoid: )");
 
     /** Ids of learned skills the last scan left out, on a server. */
     private final Set<String> hiddenIds = ConcurrentHashMap.newKeySet();
@@ -462,21 +464,28 @@ public class SkillRegistry {
 
     /** 注册一个 skill 目录；解析失败跳过不阻断 */
     /**
-     * New ones carry a mark. Older ones are known by the heading the app writes into the prompt, also after a new id or
-     * folder name, or by the exact generated id together with its metadata. An id, a folder or an author alone proves nothing,
-     * and what an administrator imported or created is not learned.
+     * New ones carry a mark. Older ones are known by the heading the app writes into the prompt together with a second sign,
+     * its fixed line or its author, also after a new id or folder name; or by the exact generated id and its author. An id, a
+     * folder, an author or a heading alone proves nothing, and what an administrator imported or created is not learned.
      */
     private static boolean isLearned(SkillDefinition skill) {
         if (skill.isLearned()) return true;
         if (skill.getImportedFormat() != null || skill.isAuthoredLocally()) return false;
-        return LEARNED_HEADING.matcher(skill.getPromptTemplate()).find()
-                || skill.getPromptTemplateEn() != null && LEARNED_HEADING.matcher(skill.getPromptTemplateEn()).find()
-                || LEARNED_ID.matcher(skill.getId()).matches() && LEARNED_AUTHOR.equals(skill.getAuthor());
+        boolean author = LEARNED_AUTHOR.equals(skill.getAuthor());
+        return looksGenerated(skill.getPromptTemplate(), author) || looksGenerated(skill.getPromptTemplateEn(), author)
+                || author && LEARNED_ID.matcher(skill.getId()).matches();
+    }
+
+    private static boolean looksGenerated(String prompt, boolean author) {
+        return prompt != null && LEARNED_HEADING.matcher(prompt).find() && (author || LEARNED_LINE.matcher(prompt).find());
     }
 
     /** Whether an id cannot be given to a new skill although {@link #getSkill} does not know it: its folder exists or is hidden. */
     public boolean isTakenOnDisk(String id) {
-        return getSkill(id).isEmpty() && (hiddenIds.contains(id) || new File(properties.getDir(), id).exists());
+        if (getSkill(id).isPresent()) return false;
+        // Compared with the names in the folder, so an id never becomes part of a path; some disks ignore the case
+        String[] names = new File(properties.getDir()).list();
+        return hiddenIds.contains(id) || names != null && java.util.Arrays.stream(names).anyMatch(name -> name.equalsIgnoreCase(id));
     }
 
     private void register(File skillDir, String sourcePluginId) {
