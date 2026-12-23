@@ -6,7 +6,7 @@
  *   art/installer-sidebar.html → win/installerSidebar.bmp   （164x314，24 位 BMP3）
  *   art/installer-header.html  → win/installerHeader.bmp    （150x57，24 位 BMP3）
  *   art/dmg-background.html    → mac/dmg-background{,@2x}.png（660x420，hidpi TIFF 由构建时 tiffutil 合成）
- *   desktop/build/icon.png     → win/installer.ico          （16/32/48/256 PNG 条目）
+ *   品牌的 appIcon.desktop     → win/installer.ico          （16/32/48/256 PNG 条目）
  * 依赖：Google Chrome、ImageMagick（brew install imagemagick）、sips。
  */
 import { execFileSync } from 'node:child_process'
@@ -14,20 +14,25 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assetPath, loadBrand, resolveTokens, tokenValues } from '../../brand/tools/lib/brand.mjs'
+import { icoOf } from './ico.mjs'
 
 const installerDir = path.dirname(fileURLToPath(import.meta.url))
-const repoDir = path.resolve(installerDir, '..', '..')
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+// 入库的只有默认品牌的美术
+const loaded = loadBrand({ env: {} })
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-addin-art-'))
 
 function shoot(html, w, h, scale, outPng) {
+  const page = path.join(tmpDir, html)
+  fs.writeFileSync(page, resolveTokens(fs.readFileSync(path.join(installerDir, 'art', html), 'utf8'), tokenValues(loaded, 'zh-CN')))
   execFileSync(chrome, [
     '--headless=new', '--disable-gpu', '--hide-scrollbars',
     // 直接起 Chrome 不带 Puppeteer/Playwright 的默认参数：不加这两项，macOS 上每次启动都会弹
     // 「Chrome Safe Storage」钥匙串授权框，无人应答时会把系统钥匙串服务堵死（2026-12-17 事故）
     '--use-mock-keychain', '--password-store=basic',
     `--force-device-scale-factor=${scale}`, `--window-size=${w},${h}`,
-    `--screenshot=${outPng}`, `file://${path.join(installerDir, 'art', html)}`,
+    `--screenshot=${outPng}`, `file://${page}`,
   ], { stdio: 'ignore' })
 }
 
@@ -58,28 +63,12 @@ console.log('[render-art] dmg-background{,@2x}.png ok')
 
 // 3) Windows 安装器 .ico（PNG 条目，Win Vista+ 均支持；NSIS 3 可直接嵌入）
 const icoSizes = [16, 32, 48, 256]
-const pngs = icoSizes.map(size => {
+const images = icoSizes.map(size => {
   const p = path.join(tmpDir, `ico-${size}.png`)
-  execFileSync('sips', ['-z', String(size), String(size),
-    path.join(repoDir, 'desktop', 'build', 'icon.png'), '--out', p], { stdio: 'ignore' })
-  return fs.readFileSync(p)
+  execFileSync('sips', ['-z', String(size), String(size), assetPath(loaded, 'appIcon.desktop'), '--out', p], { stdio: 'ignore' })
+  return { size, png: fs.readFileSync(p) }
 })
-const header = Buffer.alloc(6)
-header.writeUInt16LE(0, 0); header.writeUInt16LE(1, 2); header.writeUInt16LE(icoSizes.length, 4)
-const entries = []
-let offset = 6 + 16 * icoSizes.length
-icoSizes.forEach((size, i) => {
-  const e = Buffer.alloc(16)
-  e.writeUInt8(size === 256 ? 0 : size, 0)
-  e.writeUInt8(size === 256 ? 0 : size, 1)
-  e.writeUInt16LE(1, 4)   // planes
-  e.writeUInt16LE(32, 6)  // bpp
-  e.writeUInt32LE(pngs[i].length, 8)
-  e.writeUInt32LE(offset, 12)
-  offset += pngs[i].length
-  entries.push(e)
-})
-fs.writeFileSync(path.join(installerDir, 'win', 'installer.ico'), Buffer.concat([header, ...entries, ...pngs]))
+fs.writeFileSync(path.join(installerDir, 'win', 'installer.ico'), icoOf(images))
 console.log('[render-art] installer.ico ok')
 
 fs.rmSync(tmpDir, { recursive: true, force: true })
