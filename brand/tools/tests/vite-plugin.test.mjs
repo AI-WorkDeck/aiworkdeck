@@ -49,6 +49,11 @@ test('another brand gets its colours, fonts, radius and shadows in all four file
   for (const text of [app, office, editor]) assert.ok(!text.includes(`: ${was};`))
 })
 
+test('a brand without optional fields still exports them', () => {
+  const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
+  assert.match(main.load(main.resolveId('virtual:brand')), /export const source = undefined\n/)
+})
+
 test('virtual:brand and pictures come from the brand folder', () => {
   const { main } = plugin({ AWD_BRAND_DIR: ACME }, LOGOS)
   assert.equal(main.resolveId('virtual:brand'), main.resolveId('#brand'))

@@ -16,10 +16,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { renderText } from '../../scripts/generate-tokens.mjs'
-import { DEFAULT_BRAND_DIR, assetPath, loadBrand, resolveBrand, resolveTokens, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand, resolveBrand, resolveTokens, tokenValues } from './lib/brand.mjs'
 
 const MODULE_IDS = ['virtual:brand', '#brand']
 const MODULE = '\0awd-brand'
+const FIELDS = Object.keys(JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'schema/brand-schema.json'), 'utf8')).properties).filter((k) => /^\w+$/.test(k))
 const PICTURE = '\0awd-brand-picture:'
 const MIME = { '.png': 'image/png', '.svg': 'image/svg+xml', '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff2': 'font/woff2' }
 
@@ -29,7 +30,7 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
   const pictures = new Map() // path the source asks for -> path in the output (the extension follows the brand's file)
   for (const [publicPath, key] of Object.entries(assets)) {
     const file = assetPath(loaded, key)
-    if (!file) throw new Error(`brand "${loaded.id}" has no assets.${key}`)
+    if (!file) throw new Error(`brand "${loaded.id}" has no picture for ${publicPath}: set assets.${key} in ${path.join(loaded.dir, 'brand.json')}`)
     const out = publicPath.replace(/\.\w+$/, path.extname(file))
     files.set(out, file)
     pictures.set(`/${publicPath}`, out)
@@ -67,8 +68,9 @@ export default function brandPlugin({ assets = {}, env = process.env } = {}) {
     },
     load(id) {
       if (id === MODULE) {
-        const entries = Object.entries(resolveBrand(loaded))
-        return `${entries.map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}`).join('\n')}\nexport default { ${entries.map(([k]) => k).join(', ')} }`
+        // An optional field the brand leaves out is exported as undefined, so a named import never breaks the build.
+        const values = { ...Object.fromEntries(FIELDS.map((k) => [k, undefined])), ...resolveBrand(loaded) }
+        return Object.entries(values).map(([k, v]) => `export const ${k} = ${JSON.stringify(v)}`).join('\n')
       }
       return id.startsWith(PICTURE) ? `export default ${JSON.stringify(base + pictures.get(id.slice(PICTURE.length)))}` : undefined
     },
