@@ -193,8 +193,9 @@ export const consentRequired = ref(false)
 /** 同意之后接着做刚被拒绝的那件事（发那句话、转写那段录音）；没有就只收卡，用户没写完的草稿不替他发 */
 let afterConsent = null
 export function askConsent(then = null) {
+  // 只是又被拦了一次（比如原来那一轮的下一步）时，别把已经等着的那件事冲掉
+  if (then || !consentRequired.value) afterConsent = then
   consentRequired.value = true
-  afterConsent = then
 }
 /**
  * 发送前读文档、建连都要等；等的时候换了账户或会话，就不能再把前一个人的话发出去。

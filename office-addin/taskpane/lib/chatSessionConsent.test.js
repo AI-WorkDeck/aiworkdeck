@@ -214,6 +214,10 @@ test('问题卡作答被拒：出卡，同意后原样再发；插话被拒时�
   input.value = '下一句草稿'
   await steering
   assert.equal(messages.value.some((m) => m.steer && m.text === '只改第三条'), true)
+  // 原来那一轮随后也在下一步被拦：等着补发的插话不能丢
+  state.sse({ done: false, value: new TextEncoder().encode(`event: error\ndata: ${JSON.stringify(REFUSAL)}\n\n`) })
+  await new Promise((r) => setTimeout(r, 20))
+  assert.equal(streaming.value, false)
   await acceptConsent()
   assert.equal(calls.chat.at(-1), '只改第三条')
   assert.equal(input.value, '下一句草稿')
