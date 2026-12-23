@@ -82,7 +82,7 @@ public class GatewayException extends RuntimeException {
      */
     public String userHint() {
         return switch (kind) {
-            case NO_CREDITS -> "账户 Credits 余额不足，充值后重试。";
+            case NO_CREDITS -> com.checkba.service.account.TopUp.offered() ? "账户 Credits 余额不足，充值后重试。" : com.checkba.service.account.TopUp.without("creditsUsedUp");
             case NOT_CONNECTED -> com.checkba.service.LangText.zh("请登录 [[brand]] 账户后重试。");
             case SERVICE_DISABLED, UPSTREAM_FAILED, GATEWAY_UNREACHABLE -> com.checkba.service.LangText.zh("请稍后重试；若持续失败请联系 [[support.main]]。");
             default -> "";

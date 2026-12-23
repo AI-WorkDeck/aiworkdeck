@@ -107,6 +107,21 @@ public class MarketPurchaseGate {
         return accountService.isConnected();
     }
 
+    /** 品牌在当前站点是否卖付费的 Skill 与插件（pricing.json 的 marketplace）。 */
+    private boolean sellsPaidItems() {
+        return BrandConfig.get().sells(accountService.currentSite(), "marketplace");
+    }
+
+    /** 广场列表里要不要列这一项：不卖付费项的站点只列免费的和已购的。 */
+    public boolean isListed(Integer priceCents, boolean purchased) {
+        return priceCents == null || priceCents <= 0 || purchased || sellsPaidItems();
+    }
+
+    private static IllegalStateException notSold(String itemName) {
+        return new IllegalStateException(com.checkba.service.LangText.of(
+                "「" + itemName + "」目前不出售", "\"" + itemName + "\" is not for sale at the moment"));
+    }
+
     /** 该条目是否已购（账户权益缓存口径，仅用于列表/详情的标注）。 */
     public boolean purchased(String feature) {
         return entitlementService.isEnabled(feature);
@@ -127,6 +142,7 @@ public class MarketPurchaseGate {
         }
         String key = accountService.currentKeyOrNull();
         if (key == null) {
+            if (!sellsPaidItems()) throw notSold(itemName);
             throw needAccount(itemName, priceCents);
         }
         return key;
@@ -173,6 +189,7 @@ public class MarketPurchaseGate {
      * 不说明用户没买过。这条分支只有价格未知的降级路径能走到（价格已知时 {@link #bearerFor} 已本地拦下）。
      */
     public RuntimeException paymentRequired(String responseBody, String fallbackName, int fallbackPriceCents) {
+        if (!sellsPaidItems()) return notSold(fallbackName);
         String name = fallbackName;
         int cents = fallbackPriceCents;
         try {

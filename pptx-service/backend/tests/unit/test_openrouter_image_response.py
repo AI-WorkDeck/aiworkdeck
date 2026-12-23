@@ -56,10 +56,10 @@ def test_native_images_returns_decoded_pixels_once(representation):
     scope['requests'].get.assert_not_called()
 
 
-@pytest.mark.parametrize('base', ['https://openrouter.ai/api/v1', 'https://addin.workdeck.ai/openrouter-relay/api/v1/'])
-def test_openrouter_never_fetches_response_urls(base):
+@pytest.mark.parametrize('base, relay', [('https://openrouter.ai/api/v1', False), ('https://addin.example.com/openrouter-relay/api/v1/', True)])
+def test_openrouter_never_fetches_response_urls(base, relay):
     cls, scope = provider_type()
-    instance = cls('test-key', base)
+    instance = cls('test-key', base, openrouter=relay)
     response = fixture_response()
     message = response['choices'][0]['message']
     message['images'][0]['image_url']['url'] = 'http://127.0.0.1/private.png'

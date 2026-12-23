@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { DEFAULT_BRAND_DIR, KIT_DIR } from '../lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, loadBrand } from '../lib/brand.mjs'
 import { checkSchema } from '../lib/schema.mjs'
 import { registryKeyErrors, validateBrand } from '../validate.mjs'
 
@@ -91,6 +91,8 @@ test('an optional group is complete or absent', () => {
   const theme = (fn) => broken(({ edit }) => edit('theme.json', fn))
   assert.match(theme((t) => { delete t.radius.mobile.field }), /theme\.json radius\.mobile\.field: is missing/)
   assert.equal(theme((t) => { delete t.radius.mobile }), '')
+  for (const bad of [12.5, -1, 10000]) assert.match(theme((t) => { t.radius.mobile.md = bad }), /theme\.json radius\.mobile\.md: /, `${bad}`)
+  assert.equal(theme((t) => { t.radius.mobile.sm = 0; t.radius.mobile.pill = 9999; t.radius.md = 7.5 }), '')
   assert.match(theme((t) => { delete t.shadows.card }), /theme\.json shadows\.card: is missing/)
   assert.match(theme((t) => { delete t.shadows.card.dark }), /shadows\.card\.dark: is missing/)
   assert.equal(theme((t) => { delete t.shadows }), '')
@@ -131,4 +133,121 @@ test('the source block is optional', () => {
 
 test('a schema keyword without an implementation is an error', () => {
   assert.throws(() => checkSchema({}, { oneOf: [] }, 1), /does not implement/)
+})
+
+test('pricing.json is optional, and wrong prices are named', () => {
+  const change = (fn) => broken(({ edit }) => edit('pricing.json', fn))
+  assert.equal(broken(({ dir }) => fs.rmSync(path.join(dir, 'pricing.json'))), '')
+  assert.equal(change((p) => { delete p.intl; p.cn = { topUp: p.cn.topUp } }), '', 'every block counts by itself')
+  assert.match(change((p) => { p.cn.pro.monthly = 88.5 }), /pricing\.json cn\.pro\.monthly: must be integer/)
+  assert.match(change((p) => { p.cn.pro.monthly = 1000001 }), /cn\.pro\.monthly: is above 1000000/)
+  assert.match(change((p) => { p.cn.pro.intro = p.cn.pro.monthly }), /cn\.pro\.intro: must be below monthly/)
+  assert.match(change((p) => { p.cn.pro.credits.weekly = 99999999 }), /cn\.pro\.credits\.weekly: must not be above/)
+  assert.match(change((p) => { p.intl.topUp.amounts.reverse() }), /intl\.topUp\.amounts: must be in rising order/)
+  assert.match(change((p) => { p.cn.marketplace.authorPercent = 101 }), /authorPercent: is above 100/)
+  assert.match(change((p) => { p.cn.yearly = 1 }), /cn\.yearly: is not a known key/)
+  assert.match(broken(({ edit, write }) => { write('pricing.json', '{"cn":{"topUp":{"amounts":[1]}}}'); edit('brand.json', (b) => { b.sites.cn.enabled = false; b.sites.default = 'intl' }) }), /pricing\.json cn: the site is not enabled/)
+  assert.match(broken(({ write }) => write('pricing.json', '{')), /pricing\.json: /)
+})
+
+test('a language with its own lockup needs one for dark backgrounds when the brand has one', () => {
+  const logo = (fn) => broken(({ edit }) => edit('brand.json', (b) => fn(b.assets.logo)))
+  assert.match(logo((l) => { delete l.locales['en-US'].lockupOnDark }), /logo\.locales\.en-US\.lockupOnDark: is missing/)
+  assert.match(logo((l) => { l.locales['en-US'].lockup = 'logo/none.png' }), /logo\/none\.png does not exist/)
+  assert.match(logo((l) => { l.locales['xx-XX'] = l.locales['en-US'] }), /"xx-XX" is not one of the languages/)
+})
+
+test('the default brand cannot lose its prices by accident', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'))
+  try {
+    const dir = path.join(tmp, 'aiworkdeck')
+    const file = path.join(dir, 'pricing.json')
+    fs.cpSync(DEFAULT_BRAND_DIR, dir, { recursive: true })
+    const good = fs.readFileSync(file, 'utf8')
+    const errors = () => validateBrand(dir, { defaultDir: dir }).errors.join('\n')
+    assert.equal(errors(), '')
+    const without = (site, unlock) => { const p = JSON.parse(good); delete p[site].unlocks[unlock]; fs.writeFileSync(file, JSON.stringify(p)) }
+    without('intl', 'stage.unlimited')
+    assert.match(errors(), /pricing\.json intl\.unlocks\.stage\.unlimited: is missing; without it the default brand would lose this limit/)
+    assert.throws(() => loadBrand({ dir, env: {} }), /intl\.unlocks\.stage\.unlimited/)
+    fs.writeFileSync(file, good.slice(0, 100))
+    assert.match(errors(), /pricing\.json: /)
+    assert.throws(() => loadBrand({ dir, env: {} }), /pricing\.json/)
+    fs.rmSync(file)
+    assert.match(errors(), /pricing\.json cn\.unlocks\.clipboard\.unlimited: is missing/)
+    assert.throws(() => loadBrand({ dir, env: {} }), /pricing\.json cn\.unlocks\.clipboard\.unlimited/)
+  } finally { fs.rmSync(tmp, { recursive: true }) }
+})
+
+test('review 5: one rule for product ids, the strictest of the shops', () => {
+  const change = (fn) => broken(({ edit }) => edit('pricing.json', fn))
+  const id = (n) => 'a'.repeat(n)
+  const put = (shop, name, amount = 700) => change((p) => { p.cn.topUp.products = { [shop]: { [name]: amount } } })
+  for (const shop of ['appstore', 'googleplay', 'wxvp']) {
+    assert.equal(put(shop, id(40)), '', `${shop}: 40 characters`)
+    assert.match(put(shop, id(41)), new RegExp(`topUp\\.products\\.${shop}\\.a{41}: is not a valid key here`), `${shop}: 41 characters`)
+    for (const bad of ['Credits.50', 'credits-50', '.credits', '_credits']) assert.match(put(shop, bad), /is not a valid key here/, `${shop}: ${bad}`)
+  }
+  assert.equal(put('googleplay', 'credits.usd.7'), '')
+  assert.match(put('wxvp', 'credits.cny.7'), /is not a valid key here/, 'WeChat takes no dots')
+  assert.match(put('wxvp', 'credits', 10001), /is above 10000/, 'WeChat takes 100 yuan at most for one item')
+  assert.match(change((p) => { p.cn.pro.products.appstore = id(41) }), /pro\.products\.appstore: .* does not match/)
+  assert.match(change((p) => { p.cn.topUp.products.appstore[p.cn.pro.products.appstore] = 700 }), /plus\.monthly\.cny\.88 is the plan and a top-up/)
+})
+
+test('review 6: the summary prints every price, also a shop product with two zeros missing', () => {
+  // Written by hand, not made with the formatter.
+  assert.deepEqual(validateBrand(ACME).prices, [
+    'cn    Acme Plus, 30 days: ¥88.00, each of the first three months ¥12.00; 330 credits included, at most 110 in a week',
+    'cn    Acme Plus, App Store plus.monthly.cny.88: ¥88.00',
+    'cn    top-up, website, desktop app and Android: ¥10.50 for 10.5 credits',
+    'cn    top-up, website, desktop app and Android: ¥70.00 for 70 credits',
+    'cn    top-up, App Store topup.cny.20: ¥20.00 for 20 credits',
+    'cn    top-up, App Store topup.cny.70: ¥70.00 for 70 credits',
+    'cn    unlock clipboard.unlimited: ¥6.00',
+    'cn    marketplace: 55% for the author, authors may hand in paid items',
+    'intl  Acme Plus, 30 days: $13.00; 41 credits included, at most 17 in a week',
+    'intl  top-up, website and desktop app: $1.99 for 1.99 credits',
+    'intl  top-up, website and desktop app: $16.00 for 16 credits',
+    'intl  top-up, website and desktop app: $44.00 for 44 credits',
+    'intl  unlock stage.unlimited: $4.50',
+    'intl  marketplace: 60% for the author, no paid items from authors',
+  ])
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'))
+  try {
+    fs.cpSync(ACME, dir, { recursive: true })
+    const p = JSON.parse(fs.readFileSync(path.join(dir, 'pricing.json'), 'utf8'))
+    p.cn.topUp.products.appstore['topup.cny.70'] = 70
+    fs.writeFileSync(path.join(dir, 'pricing.json'), JSON.stringify(p))
+    assert.ok(validateBrand(dir).prices.includes('cn    top-up, App Store topup.cny.70: ¥0.70 for 0.7 credits'))
+  } finally { fs.rmSync(dir, { recursive: true }) }
+})
+
+test('review 6: an empty block is an error, an absent one is not', () => {
+  const change = (fn) => broken(({ edit }) => edit('pricing.json', fn))
+  for (const [at, fn] of [
+    ['cn', (p) => { p.cn = {} }], ['cn.unlocks', (p) => { p.cn.unlocks = {} }], ['cn.pro.products', (p) => { p.cn.pro.products = {} }],
+    ['cn.topUp.products', (p) => { p.cn.topUp.products = {} }], ['intl.topUp.products.googleplay', (p) => { p.intl.topUp.products = { googleplay: {} } }],
+  ]) assert.match(change(fn), new RegExp(`pricing\\.json ${at.replaceAll('.', '\\.')}: is empty; leave it out`), at)
+  assert.match(broken(({ write }) => write('pricing.json', '{}')), /pricing\.json: names no site; leave the file out/)
+  assert.equal(change((p) => { delete p.cn.unlocks; delete p.cn.pro.products; delete p.cn.topUp.products }), '')
+})
+
+test('review 6: the prices of the default brand are compared with the recorded ones', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'))
+  try {
+    const dir = path.join(tmp, 'aiworkdeck')
+    const file = path.join(dir, 'pricing.json')
+    fs.cpSync(DEFAULT_BRAND_DIR, dir, { recursive: true })
+    const good = fs.readFileSync(file, 'utf8')
+    const errors = (fn) => { const p = JSON.parse(good); fn(p); fs.writeFileSync(file, JSON.stringify(p)); return validateBrand(dir, { defaultDir: dir }).errors.join('\n') }
+    assert.equal(errors(() => {}), '')
+    assert.match(errors((p) => { p.cn.topUp.products.appstore['credits.cny.50'] = 50 }), /pricing\.json cn\.topUp\.products\.appstore\.credits\.cny\.50: is 50, recorded is 5000/)
+    assert.match(errors((p) => { delete p.cn.pro }), /cn\.pro\.monthly: is missing, recorded is 14900/)
+    assert.match(errors((p) => { p.intl.pro.products = { appstore: 'x' } }), /intl\.pro\.products\.appstore: is "x", not recorded/)
+    for (const bad of [true, '1990', 0, 19.9]) {
+      errors((p) => { p.cn.unlocks['stage.unlimited'] = bad })
+      assert.throws(() => loadBrand({ dir, env: {} }), /cn\.unlocks\.stage\.unlimited/, `loader: ${JSON.stringify(bad)}`)
+    }
+  } finally { fs.rmSync(tmp, { recursive: true }) }
 })

@@ -7,7 +7,7 @@ import { resizePng } from '../brand/tools/icons.mjs'
 
 export const loaded = loadBrand()
 // The same names as the plugin's module: one export per field.
-export const { id, ids, features, sites, source, tokens } = resolveBrand(loaded)
+export const { id, ids, isDefault, features, pricing, sites, source, tokens, upstreamNotice } = resolveBrand(loaded)
 
 /** For names that go into XML, HTML or a script: tokens and names may hold quotes, & and <. */
 export const escapeXml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])

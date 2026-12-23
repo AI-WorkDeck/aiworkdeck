@@ -185,6 +185,10 @@
     "donations": true,
     "openSourceCards": true,
     "marketingContent": "default",
+    "community": true,
+    "chatRoom": true,
+    "quiz": true,
+    "membershipTiers": true,
     "mobileAssistantUpsell": true,
     "baoqingtianRechargeHint": true,
     "baoqingtianPointsBilling": true

@@ -7,7 +7,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import zlib from 'node:zlib'
 import { checkOutput } from '../check-output.mjs'
 import { scanSource } from '../check-source.mjs'
 import { DEFAULT_BRAND_DIR, KIT_DIR, loadBrand } from '../lib/brand.mjs'
@@ -170,6 +169,13 @@ test('7: a finished page that shows a raw token fails the output check', () => {
   assert.deepEqual(found({ 'out/index.html': '<h1>[[brand]]</h1>' }), ['unreplaced token'])
   assert.deepEqual(found({ 'App/Info.plist': '<string>[[brand.short]]</string>' }), ['unreplaced token'])
   assert.deepEqual(found({ 'assets/index.js': 'x="[[brand]]"' }), [], 'a script replaces its tokens when it runs')
+  for (const root of ['app.jar/static', 'backend/target/classes/static']) {
+    for (const page of ['feedback-console', 'tabular-share']) assert.deepEqual(found({ [`${root}/${page}/index.html`]: '<title>[[brand]]</title>' }), [], `the backend fills in ${root}/${page}`)
+    assert.deepEqual(found({ [`${root}/other/index.html`]: '<title>[[brand]]</title>' }), ['unreplaced token'], 'the backend fills in no other page')
+  }
+  const panel = 'app.jar/bundled-plugins/lawfirm-management/web/index.html'
+  assert.deepEqual(found({ [panel]: '<title>律所管理 · [[brand]]</title>' }), [], 'panel.js fills in the title')
+  assert.deepEqual(found({ [panel]: '<title>x</title><h1>[[brand]]</h1>' }), ['unreplaced token'], 'panel.js does not fill in the text of the page in Chinese')
 })
 
 test('8: copy.json is checked field by field', () => {

@@ -96,6 +96,7 @@ export default {
   "recharge": "Nạp tiền",
   "rechargeTitle": "Nạp tiền hoặc đăng ký Personal Pro trên trang web (mở trong trình duyệt)",
   "quotaExhaustedNotice": "Your account is out of credit; this turn was stopped. Top up and resend this message to continue.",
+  "quotaExhaustedNoticeNoTopUp": "Bạn đã dùng hết hạn mức. Vui lòng liên hệ với đơn vị vận hành dịch vụ này.",
   "dataPolicyUnavailableNotice": "Mô hình tạm thời không khả dụng. Hãy thử lại sau giây lát hoặc chọn mô hình khác.",
   "addinDefaultProjectName": "Plugin Temporary Project",
   "newProjectOption": "+ New project",

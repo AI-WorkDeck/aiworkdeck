@@ -789,7 +789,9 @@ public class MobileTransferService {
         return switch (e.getKind()) {
             case DISABLED -> new IllegalArgumentException(e.getMessage());
             case UNAVAILABLE -> new IllegalArgumentException(e.getMessage());
-            case NO_CREDITS -> new IllegalArgumentException(LangText.of(
+            case NO_CREDITS -> new IllegalArgumentException(!com.checkba.service.account.TopUp.offered()
+                    ? com.checkba.service.account.TopUp.without("transferTooLow").replace("{required}", String.valueOf(nz(e.getRequiredCredits())))
+                    : LangText.of(
                     "Credits 余额不足：本次传输预计需要 " + nz(e.getRequiredCredits())
                             + " Credits，账户当前余额约 " + centsToYuan(e.getAvailableCents()) + " 元，请前往官网充值后重试",
                     "Insufficient Credits: this transfer needs about " + nz(e.getRequiredCredits())

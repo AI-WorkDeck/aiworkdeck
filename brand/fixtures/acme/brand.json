@@ -235,7 +235,14 @@
     "logo": {
       "mark": "logo/mark.png",
       "markMono": "logo/mark-mono.svg",
-      "lockup": "logo/lockup.png"
+      "lockup": "logo/lockup.png",
+      "lockupOnDark": "logo/lockup-dark.png",
+      "locales": {
+        "en-US": {
+          "lockup": "logo/lockup-en.png",
+          "lockupOnDark": "logo/lockup-en-dark.png"
+        }
+      }
     },
     "appIcon": {
       "desktop": "logo/app-icon-desktop.png",

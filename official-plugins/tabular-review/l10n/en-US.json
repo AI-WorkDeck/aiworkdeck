@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "excludes scan recognition (billed separately)",
   "panel.ai.signIn": "Sign in to run. Results already in the table are kept.",
   "panel.ai.noBalance": "Not enough balance to run. Results already in the table are kept.",
+  "panel.ai.noBalanceNoTopUp": "Not enough balance to run. Results already in the table are kept. Please contact the operator of this service.",
   "panel.ai.unavailable": "AI is not available right now. Results already in the table are kept.",
   "panel.count.files": "{n} files",
   "panel.count.cells": "{n} cells",

@@ -118,6 +118,12 @@ public class SiteProfileService {
                 System.getProperty("java.io.tmpdir"), new SiteProperties());
     }
 
+    /** 只有 Spring 容器里的实例登记（同 AppLanguageService）；单测里直接构造的不影响别处。 */
+    @jakarta.annotation.PostConstruct
+    void registerForTexts() {
+        com.checkba.service.account.TopUp.register(this::currentSite);
+    }
+
     // ==================== 读 ====================
 
     public String currentSite() {

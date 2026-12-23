@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.model.entity.AccountBinding;
 import com.checkba.model.entity.User;
 import com.checkba.repository.AccountBindingRepository;
@@ -121,14 +122,20 @@ public class MobileBillingService {
             "pro_test");
 
     /** 微信道具 id 围栏。只做形态把关，<b>价格权威在官网</b>（不符时官网回 product_mismatch）。 */
-    private static final Pattern PRODUCT_ID = Pattern.compile("^[a-z0-9_]{1,64}$");
+    private static final Pattern PRODUCT_ID = Pattern.compile("^[a-z0-9][a-z0-9_]{0,39}$");
+
+    /** 微信虚拟支付单件上限（分），与品牌 pricing.json 的校验同一条规则。 */
+    private static final long WXVP_MAX_CENTS = 10_000;
 
     /**
      * App Store 商品 id 围栏。与微信道具 id 只差一个点号（ASC 里的 id 是
      * {@code credits.cny.50} 这种反域名写法），但<b>刻意分成两条</b>：把点号加进 wxvp 那条
      * 等于顺手放宽了一个已经上线的通道的校验，而两个通道的 id 来自两个不同的商品库。
      */
-    private static final Pattern APPSTORE_PRODUCT_ID = Pattern.compile("^[a-z0-9_.]{1,64}$");
+    private static final Pattern APPSTORE_PRODUCT_ID = Pattern.compile("^[a-z0-9][a-z0-9_.]{0,39}$");
+
+    /** 确认已付款的旧单时放宽：订单里记的是什么就认什么，价格表与 id 规则只管新单。 */
+    private static final Pattern PAID_PRODUCT_ID = Pattern.compile("^[a-z0-9_.]{1,150}$");
 
     /**
      * signedTransaction（苹果 JWS）长度上限。真实交易 JWS 在 2-4KB 量级，16KB 已经很宽；
@@ -147,6 +154,9 @@ public class MobileBillingService {
     /** 充值下单/查单的总开关，默认关，见 {@link #requireRechargeEnabled()}。 */
     private final boolean rechargeEnabled;
 
+    /** 品牌在每个站点卖什么各写各的（pricing.json）；不卖的不建单。确认与查单不拦：钱已经付过了。 */
+    private final com.checkba.service.site.SiteProfileService site;
+
     private final Map<Long, CachedBalance> balanceCache = new ConcurrentHashMap<>();
 
     private record CachedBalance(MobileBillingClient.BalanceResult value, long expiresAtMillis) {
@@ -158,10 +168,12 @@ public class MobileBillingService {
     public MobileBillingService(MobileBillingClient billing,
                                 AccountBindingRepository accountBindingRepository,
                                 UserRepository userRepository,
+                                com.checkba.service.site.SiteProfileService site,
                                 @Value("${mobile.billing.recharge-enabled:false}") boolean rechargeEnabled) {
         this.billing = billing;
         this.accountBindingRepository = accountBindingRepository;
         this.userRepository = userRepository;
+        this.site = site;
         this.rechargeEnabled = rechargeEnabled;
     }
 
@@ -252,7 +264,7 @@ public class MobileBillingService {
         if (CHANNEL_WXVP.equals(ch)) {
             product = trimToNull(productId);
             code = trimToNull(wxCode);
-            if (product == null || !PRODUCT_ID.matcher(product).matches()) {
+            if (product == null || !PRODUCT_ID.matcher(product).matches() || amountCents > WXVP_MAX_CENTS) {
                 throw new IllegalArgumentException(LangText.of(
                         "缺少或非法的充值档位，请更新小程序后重试",
                         "Missing or invalid top-up product; please update the mini program and try again"));
@@ -278,6 +290,9 @@ public class MobileBillingService {
                     "不支持的支付通道，请升级客户端后重试",
                     "Unsupported payment channel; please update the app and try again"));
         }
+
+        requireSold(ch == null || CHANNEL_WXPAY_APP.equals(ch) ? BrandConfig.get().sells(site.currentSite(), "topUp")
+                : BrandConfig.get().sellsCreditIn(ch, site.currentSite()));
 
         final String finalProduct = product;
         final String finalCode = code;
@@ -358,7 +373,7 @@ public class MobileBillingService {
                                                                 String productId, String purchaseToken) {
         requireRechargeEnabled();
         String product = trimToNull(productId);
-        if (product == null || !APPSTORE_PRODUCT_ID.matcher(product).matches()) {
+        if (product == null || !PAID_PRODUCT_ID.matcher(product).matches()) {
             throw new IllegalArgumentException(LangText.of(
                     "缺少或非法的充值档位，请更新 App 后重试",
                     "Missing or invalid top-up product; please update the app and try again"));
@@ -382,7 +397,8 @@ public class MobileBillingService {
     }
 
     public MobileBillingClient.SubscriptionCapability appstoreSubscriptionCapability(Long userId) {
-        if (!rechargeEnabled) return new MobileBillingClient.SubscriptionCapability(false, "pro.monthly.cny.149");
+        String product = BrandConfig.get().appStorePlan(site.currentSite());
+        if (!rechargeEnabled || product.isEmpty()) return new MobileBillingClient.SubscriptionCapability(false, product);
         String accountId;
         try {
             accountId = requireAccountId(userId);
@@ -396,6 +412,7 @@ public class MobileBillingService {
 
     public MobileBillingClient.SubscriptionPreparation prepareAppstoreSubscription(Long userId) {
         requireRechargeEnabled();
+        requireSold(!BrandConfig.get().appStorePlan(site.currentSite()).isEmpty());
         // Only this explicit purchase action may create an account; restore/confirm never does.
         return callWithAccount(userId, true, false, billing::prepareAppstoreSubscription);
     }
@@ -419,7 +436,7 @@ public class MobileBillingService {
      * {@code available=false, reason=not_connected}.
      */
     public MobileBillingClient.ProQuote proQuote(Long userId) {
-        if (!rechargeEnabled) return MobileBillingClient.ProQuote.unavailable("disabled");
+        if (!rechargeEnabled || !BrandConfig.get().sells(site.currentSite(), "pro")) return MobileBillingClient.ProQuote.unavailable("disabled");
         try {
             return callWithAccount(userId, false, true, billing::proQuote);
         } catch (MobileBillingFailureException e) {
@@ -437,6 +454,7 @@ public class MobileBillingService {
     public MobileBillingClient.RechargeOrder createPro(Long userId, String skuId, Long amountCents,
                                                        String idempotencyKey) {
         requireRechargeEnabled();
+        requireSold(BrandConfig.get().sells(site.currentSite(), "pro"));
         String sku = trimToNull(skuId);
         if (sku == null || !PRO_SKUS.contains(sku)) {
             throw new IllegalArgumentException(LangText.of(
@@ -557,6 +575,13 @@ public class MobileBillingService {
             throw new MobileBillingFailureException(MobileBillingKind.DISABLED, LangText.of(
                     "此服务器未开通统一账户充值",
                     "Unified account top-up is not enabled on this server"));
+        }
+    }
+
+    private static void requireSold(boolean sold) {
+        if (!sold) {
+            throw new MobileBillingFailureException(MobileBillingKind.DISABLED, LangText.of(
+                    "此项目目前不出售", "This is not for sale at the moment"));
         }
     }
 

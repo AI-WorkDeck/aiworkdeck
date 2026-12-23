@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "スキャン認識は含まれません（別途課金）",
   "panel.ai.signIn": "実行するにはサインインしてください。表にある結果は残ります。",
   "panel.ai.noBalance": "残高が不足しているため実行できません。表にある結果は残ります。",
+  "panel.ai.noBalanceNoTopUp": "残高が不足しているため実行できません。表にある結果は残ります。このサービスの運営者にお問い合わせください。",
   "panel.ai.unavailable": "現在 AI を利用できません。表にある結果は残ります。",
   "panel.count.files": "{n} 件のファイル",
   "panel.count.cells": "{n} セル",

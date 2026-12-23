@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "tidak termasuk pengecaman imbasan (dicaj berasingan)",
   "panel.ai.signIn": "Log masuk untuk menjalankan. Keputusan yang sudah ada dalam jadual dikekalkan.",
   "panel.ai.noBalance": "Baki tidak mencukupi untuk menjalankan. Keputusan yang sudah ada dalam jadual dikekalkan.",
+  "panel.ai.noBalanceNoTopUp": "Baki tidak mencukupi untuk menjalankan. Keputusan yang sudah ada dalam jadual dikekalkan. Sila hubungi pengendali perkhidmatan ini.",
   "panel.ai.unavailable": "AI tidak tersedia buat masa ini. Keputusan yang sudah ada dalam jadual dikekalkan.",
   "panel.count.files": "{n} fail",
   "panel.count.cells": "{n} sel",

@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, SITE_IDS, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, missingUnlocks, tokenValues } from './lib/brand.mjs'
 import { checkSchema } from './lib/schema.mjs'
 
 const SECRET_EXTENSIONS = /\.(p12|pfx|jks|keystore|p8|mobileprovision|env)$/i
@@ -53,6 +53,7 @@ export function pictureSize(file) {
 /** A folder named in brand.json, as it begins the path of its files: 'legal/cn' for './legal/cn/'. */
 const folder = (rel) => path.posix.normalize(rel).replace(/\/$/, '')
 
+const hashFile = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 const keyBody = (file) => crypto.createPublicKey(fs.readFileSync(file, 'utf8')).export({ type: 'spki', format: 'der' }).toString('base64')
 const brandDomains = (brand) => new Set(leaves(brand.sites).filter(([p, v]) => typeof v === 'string' && (v.startsWith('https://') || p.includes('.firmPortals.'))).map(([, v]) => registrableDomain(v)))
 
@@ -94,7 +95,68 @@ export function registryKeyErrors(dir, registryKeys, ymlText) {
   ]
 }
 
-/** Returns { errors: [text], todos: [text], notes: [text] }. */
+/** What the schema cannot say about pricing.json. */
+export function priceErrors(pricing, sites) {
+  const errors = emptyBlocks(pricing)
+  for (const id of SITE_IDS.filter((s) => pricing?.[s])) {
+    const { pro, topUp } = pricing[id]
+    const at = `pricing.json ${id}`
+    if (!sites.includes(id)) errors.push(`${at}: the site is not enabled in brand.json`)
+    if (pro && pro.intro >= pro.monthly) errors.push(`${at}.pro.intro: must be below monthly`)
+    if (pro && pro.credits.weekly > pro.credits.monthly) errors.push(`${at}.pro.credits.weekly: must not be above credits.monthly`)
+    if (topUp?.amounts.some((n, i, all) => i && n <= all[i - 1])) errors.push(`${at}.topUp.amounts: must be in rising order`)
+    const plan = pro?.products?.appstore
+    if (plan && topUp?.products?.appstore?.[plan]) errors.push(`${at}: ${plan} is the plan and a top-up; each product needs an id of its own`)
+  }
+  return errors
+}
+
+/** Empty blocks: "nothing is sold" is said by leaving a block out, so an empty one is an accident. */
+function emptyBlocks(pricing) {
+  if (pricing && !SITE_IDS.some((id) => pricing[id])) return ['pricing.json: names no site; leave the file out when nothing is sold']
+  const errors = []
+  const visit = (value, at) => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return
+    if (!Object.keys(value).length) errors.push(`pricing.json ${at}: is empty; leave it out when nothing is sold there`)
+    for (const [k, v] of Object.entries(value)) visit(v, at ? `${at}.${k}` : k)
+  }
+  visit(pricing, '')
+  return errors
+}
+
+/** The default brand's prices against the recorded ones: a typing error there would be charged to our customers. */
+function changedPrices(pricing) {
+  const flat = (o) => new Map(leaves(o || {}).filter(([p]) => p !== '$schema'))
+  const [now, recorded] = [flat(pricing), flat(readJson(path.join(KIT_DIR, 'fixtures/golden/pricing.json')))]
+  const hint = 'if the change is wanted, change brand/fixtures/golden/pricing.json too'
+  return [
+    ...[...recorded].filter(([p, v]) => now.get(p) !== v).map(([p, v]) => `pricing.json ${p}: is ${now.has(p) ? JSON.stringify(now.get(p)) : 'missing'}, recorded is ${JSON.stringify(v)}; ${hint}`),
+    ...[...now].filter(([p]) => !recorded.has(p)).map(([p, v]) => `pricing.json ${p}: is ${JSON.stringify(v)}, not recorded; ${hint}`),
+  ]
+}
+
+const SHOP_NAMES = { appstore: 'App Store', wxvp: 'WeChat mini program', googleplay: 'Google Play' }
+
+/** Every price in words, one a line, so that a forgotten pair of zeros is seen. */
+export function priceLines(pricing) {
+  const lines = SITE_IDS.filter((id) => pricing?.[id]).flatMap((id) => {
+    const { pro, topUp, unlocks = {}, marketplace } = pricing[id]
+    const money = (n) => `${id === 'cn' ? '¥' : '$'}${(n / 100).toFixed(2)}`
+    const credits = (n) => String(n / 100)
+    const own = id === 'cn' ? 'website, desktop app and Android' : 'website and desktop app'
+    return [
+      ...(pro ? [`${pro.name.en}, 30 days: ${money(pro.monthly)}${pro.intro ? `, each of the first three months ${money(pro.intro)}` : ''}; ${credits(pro.credits.monthly)} credits included, at most ${credits(pro.credits.weekly)} in a week`] : []),
+      ...Object.entries(pro?.products || {}).map(([shop, product]) => `${pro.name.en}, ${SHOP_NAMES[shop]} ${product}: ${money(pro.monthly)}`),
+      ...(topUp?.amounts || []).map((n) => `top-up, ${own}: ${money(n)} for ${credits(n)} credits`),
+      ...Object.entries(topUp?.products || {}).flatMap(([shop, products]) => Object.entries(products).map(([product, n]) => `top-up, ${SHOP_NAMES[shop]} ${product}: ${money(n)} for ${credits(n)} credits`)),
+      ...Object.entries(unlocks).map(([name, n]) => `unlock ${name}: ${money(n)}`),
+      ...(marketplace ? [`marketplace: ${marketplace.authorPercent}% for the author, ${marketplace.paidSubmissions ? 'authors may hand in paid items' : 'no paid items from authors'}`] : []),
+    ].map((line) => `${id.padEnd(4)}  ${line}`)
+  })
+  return lines.length ? lines : ['nothing; a pricing.json would hold prices']
+}
+
+/** Returns { errors: [text], todos: [text], notes: [text], prices: [text] }. */
 export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_DIR } = {}) {
   const errors = []
   const todos = []
@@ -104,6 +166,8 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
   for (const name of ['brand', 'palette', 'theme', 'copy']) {
     try { json[name] = readJson(path.join(dir, `${name}.json`)) } catch (e) { errors.push(`${name}.json: ${e.message}`) }
   }
+  // The one optional file: without it the brand sells nothing.
+  if (fs.existsSync(path.join(dir, 'pricing.json'))) try { json.pricing = readJson(path.join(dir, 'pricing.json')) } catch (e) { errors.push(`pricing.json: ${e.message}`) }
   const files = fs.existsSync(dir) ? Object.keys(hashTree(dir)) : []
 
   // Secrets first: they matter even when the JSON is broken.
@@ -120,7 +184,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
       }
     }
   }
-  if (errors.length && Object.keys(json).length < 4) return { errors, todos, notes }
+  if (errors.length && ['brand', 'palette', 'theme', 'copy'].some((name) => !json[name])) return { errors, todos, notes }
 
   const { brand, theme, palette } = json
   if (brand.schemaVersion > 1) return { errors: [...errors, `schemaVersion ${brand.schemaVersion} is newer than this kit (1); update the brand kit`], todos, notes }
@@ -141,6 +205,8 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     if (!fs.existsSync(abs)) { errors.push(`${what}: ${rel} does not exist`); return false }
     return true
   }
+  const model = path.join(KIT_DIR, 'fixtures', 'onesite', 'logo')   // new-brand.mjs starts a folder with these pictures
+  const placeholders = new Set(path.resolve(dir).startsWith(path.join(KIT_DIR, 'fixtures')) ? [] : fs.readdirSync(model).map((f) => hashFile(path.join(model, f))))
   for (const [p, rel] of leaves(brand.assets)) {
     if (p === 'appIcon.androidBackground' && String(rel).startsWith('#')) continue
     if (!exists(rel, `brand.json assets.${p}`)) continue
@@ -151,7 +217,13 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     }
     const want = IMAGE_SIZES[p]
     const got = want && pngSize(path.join(dir, rel))
+    if (placeholders.has(hashFile(path.join(dir, rel)))) todos.push(`${rel}: is still the placeholder picture; replace it with your own`)
     if (want && String(got) !== String(want)) errors.push(`brand.json assets.${p}: ${rel} must be a ${want.join('x')} PNG${got ? `, is ${got.join('x')}` : ''}`)
+  }
+  const { lockupOnDark, locales: lockups = {} } = brand.assets.logo
+  for (const [l, own] of Object.entries(lockups)) {
+    if (canonicalLocale(l) !== l) errors.push(`brand.json assets.logo.locales: "${l}" is not one of the languages in brand/locales.json`)
+    if (lockupOnDark && !own.lockupOnDark) errors.push(`brand.json assets.logo.locales.${l}.lockupOnDark: is missing; the brand has a lockupOnDark, so ${l} needs one too`)
   }
   for (const f of theme.fonts.files || []) exists(f.src, 'theme.json fonts.files')
   const keyRefs = [['update.publicKey', brand.update.publicKey], ...['registryKeys', 'packKeys'].flatMap((k) => (brand.trust[k] || []).map((v) => [`trust.${k}`, v])), ['trust.trialCodeKey', brand.trust.trialCodeKey]].filter(([, v]) => v)
@@ -204,7 +276,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     else if (PENDING[channel]) notes.push(...problems.map((p) => `${p}; they come with ${PENDING[channel]}`))
     else errors.push(...problems)
   }
-  errors.push(...textErrors())
+  errors.push(...textErrors(), ...priceErrors(json.pricing, sites), ...missingUnlocks(brand, json.pricing), ...(brand.id === DEFAULT_BRAND_ID ? changedPrices(json.pricing) : []))
 
   // Two brands on one computer: nothing of the default brand may come back.
   if (brand.id === DEFAULT_BRAND_ID) {
@@ -267,7 +339,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
 
   function finish() {
     if (!draft) for (const t of todos) errors.push(`open item: ${t}`)
-    return { errors, todos, notes, files: files.length, texts }
+    return { errors, todos, notes, prices: errors.length ? [] : priceLines(json.pricing), files: files.length, texts }
   }
 }
 
@@ -281,9 +353,10 @@ function main() {
   }
   const dir = path.resolve(dirs[0] || brandDir())
   const draft = args.includes('--draft')
-  const { errors, todos, notes, files = 0, texts = 0 } = validateBrand(dir, { draft })
+  const { errors, todos, notes, prices = [], files = 0, texts = 0 } = validateBrand(dir, { draft })
   for (const n of notes) console.log(`note  ${n}`)
   if (draft) for (const t of todos) console.log(`TODO  ${t}`)
+  for (const p of prices) console.log(`sells ${p}`)
   for (const e of errors) console.error(`FAIL  ${e}`)
   console.log(`${dir}: ${errors.length ? `${errors.length} error(s)` : 'valid'} (${draft ? `draft, ${todos.length} open items` : 'release'}; ${files} files, ${texts} texts checked)`)
   if (errors.length) process.exit(1)

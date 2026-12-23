@@ -15,7 +15,8 @@
     <description>Backend for Checkba</description>
     <properties>
         <!-- The brand to build: AWD_BRAND_DIR (profile "brand"), else the default brand. -->
-        <awd.brand.dir>${project.basedir}/../brand/aiworkdeck</awd.brand.dir> <!-- brand-ok: the default brand -->
+        <awd.brand.dir>${awd.brand.default.dir}</awd.brand.dir>
+        <awd.brand.default.dir>${project.basedir}/../brand/aiworkdeck</awd.brand.default.dir> <!-- brand-ok: the default brand -->
         <java.version>17</java.version> <!-- Compatible with 21 too -->
         <!-- Boot 3.5.16 是 3.5 线最后一个开源补丁（2026-06），之后的 CVE 只能逐项覆盖 BOM：
              jackson 2.21.4 / tomcat 10.1.55 / commons-lang3 3.17.0 / log4j-api 2.24.3 均有已公开漏洞。
@@ -470,6 +471,7 @@
                 <includes>
                     <include>brand.json</include>
                     <include>copy.json</include>
+                    <include>pricing.json</include>
                     <include>keys/*.pub.pem</include>
                     <include>**/*.html</include>
                     <include>templates/**</include>
@@ -523,16 +525,22 @@
                 </configuration>
             </plugin>
 
-            <!-- Never package a stale generated contract, including after a skipped/failed generator. -->
+            <!-- Never package a stale generated contract, including after a skipped/failed generator, or files of another brand. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-clean-plugin</artifactId>
                 <executions><execution>
-                    <id>discard-stale-persistence-contract</id><phase>initialize</phase><goals><goal>clean</goal></goals>
+                    <id>discard-stale-output</id><phase>initialize</phase><goals><goal>clean</goal></goals>
                     <configuration>
                         <excludeDefaultDirectories>true</excludeDefaultDirectories>
                         <filesets><fileset><directory>${project.build.outputDirectory}/local-core</directory>
                             <includes><include>persistence-contract.json</include></includes>
+                        </fileset>
+                        <!-- Only the files of the current brand: a file of the last build (its prices, its brand.json when the
+                             new one is not newer) would otherwise stay and get into the jar. -->
+                        <fileset><directory>${project.build.outputDirectory}/brand</directory></fileset>
+                        <fileset><directory>${project.build.outputDirectory}</directory>
+                            <includes><include>brand-build.properties</include></includes>
                         </fileset></filesets>
                     </configuration>
                 </execution></executions>
@@ -541,6 +549,18 @@
             <plugin>
                 <groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.0</version>
                 <executions><execution>
+                    <!-- Whether the chosen brand.json is our own product or which other brand it is, see BrandBuild -->
+                    <id>write-brand-build</id><phase>process-resources</phase><goals><goal>exec</goal></goals>
+                    <configuration>
+                        <executable>${java.home}/bin/java</executable>
+                        <arguments>
+                            <argument>${project.basedir}/src/build/BrandBuild.java</argument>
+                            <argument>${awd.brand.dir}</argument>
+                            <argument>${awd.brand.default.dir}</argument>
+                            <argument>${project.build.outputDirectory}/brand-build.properties</argument>
+                        </arguments>
+                    </configuration>
+                </execution><execution>
                     <id>generate-verified-persistence-contract</id><phase>process-test-classes</phase><goals><goal>java</goal></goals>
                     <configuration>
                         <mainClass>com.checkba.localcore.LocalCorePersistenceContractGenerator</mainClass>

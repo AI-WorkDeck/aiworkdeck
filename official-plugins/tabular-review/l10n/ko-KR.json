@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "스캔 인식 제외(별도 과금)",
   "panel.ai.signIn": "실행하려면 로그인하세요. 표에 있는 결과는 유지됩니다.",
   "panel.ai.noBalance": "잔액이 부족해 실행할 수 없습니다. 표에 있는 결과는 유지됩니다.",
+  "panel.ai.noBalanceNoTopUp": "잔액이 부족해 실행할 수 없습니다. 표에 있는 결과는 유지됩니다. 이 서비스의 운영자에게 문의하세요.",
   "panel.ai.unavailable": "지금은 AI를 사용할 수 없습니다. 표에 있는 결과는 유지됩니다.",
   "panel.count.files": "파일 {n}개",
   "panel.count.cells": "셀 {n}개",

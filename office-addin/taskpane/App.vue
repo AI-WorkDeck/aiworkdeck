@@ -134,7 +134,7 @@
           <span class="quota-value" :class="{ low: quotaLow }">{{ quotaText }}</span>
         </div>
         <!-- 充值走官网账户页（dev-board#198）：云后端不落用户 awdk key，收银台进不了任务窗格 -->
-        <button v-if="siteRecharge" class="menu-item" :title="t('rechargeTitle')" @click="openRecharge">{{ t('recharge') }}</button>
+        <button v-if="siteRecharge" class="menu-item" :title="t(rechargeTitleKey(settings.serverUrl))" @click="openRecharge">{{ t('recharge') }}</button>
         <!-- 关联 git 仓库（dev-board#720）：给不装桌面端的用户一个权威参考源 -->
         <button class="menu-item" @click="showGitLink">{{ t('menuGitLink') }}</button>
         <button class="menu-item danger" @click="logout">{{ t('logout') }}</button>
@@ -287,7 +287,7 @@ import {
 } from './lib/i18n.js'
 import { errorText } from './lib/errorText.js'
 import { displayProjectName } from './lib/projectName.js'
-import { rechargeUrl, openExternal } from './lib/site.js'
+import { rechargeTitleKey, rechargeUrl, openExternal } from './lib/site.js'
 import { isQuotaLow, quotaParts } from './lib/quota.js'
 import { hostFamily, hidePanel, detectHost, readDocumentMeta, documentKey } from './lib/hostBridge.js'
 import { popIn } from './lib/motion.js'

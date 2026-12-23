@@ -10,6 +10,11 @@ never fall back to a value of the default brand. `schemaVersion` goes up only wh
 
 First version.
 
+Added later, all optional:
+
+- `pricing.json`: what the brand sells. Without it nothing is sold or shown. Product ids have at most 40 characters.
+- `features.community`, `features.chatRoom`, `features.quiz`, `features.membershipTiers`: off when absent.
+- `assets.logo.locales`: another lockup for single languages. When absent, every language uses `assets.logo.lockup`.
 - `sites.<id>.caseLibraryOpen` (optional): `false` while the server at `hosts.caseLibrary` is not running yet. The app then
   does not offer the case library of that site, but still treats the address as an official one. A missing key means open.
   This one is on by default because naming `hosts.caseLibrary` is already the choice to offer it; a brand without a case

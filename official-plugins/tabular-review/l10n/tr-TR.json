@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "tarama tanıma hariç (ayrıca ücretlendirilir)",
   "panel.ai.signIn": "Çalıştırmak için giriş yapın. Tabloda hâlihazırda bulunan sonuçlar korunur.",
   "panel.ai.noBalance": "Çalıştırmak için bakiye yetersiz. Tabloda hâlihazırda bulunan sonuçlar korunur.",
+  "panel.ai.noBalanceNoTopUp": "Çalıştırmak için bakiye yetersiz. Tabloda hâlihazırda bulunan sonuçlar korunur. Lütfen bu hizmetin işletmecisiyle iletişime geçin.",
   "panel.ai.unavailable": "Yapay zekâ şu anda kullanılamıyor. Tabloda hâlihazırda bulunan sonuçlar korunur.",
   "panel.count.files": "{n} dosya",
   "panel.count.cells": "{n} hücre",

@@ -2,10 +2,10 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
-// stdio ⇄ AI WorkDeck local MCP server bridge, for MCP clients that only speak stdio (Cursor, Claude Desktop, ...).
+// stdio ⇄ local MCP server bridge, for MCP clients that only speak stdio (Cursor, Claude Desktop, ...).
 // Zero dependencies, Node 18+.
 //
-//   AWD_MCP_TOKEN=awdm_...  [AWD_MCP_URL=http://127.0.0.1:5269/mcp]  node bridge.mjs
+//   AWD_MCP_TOKEN=awdm_...  [AWD_MCP_URL=http://127.0.0.1:<port>/mcp]  node bridge.mjs
 //
 // Reads newline-delimited JSON-RPC messages from stdin, POSTs each one to the local /mcp endpoint with the bearer
 // token, and writes every JSON reply to stdout as one line. Logs go to stderr only (stdout is the protocol channel).
@@ -14,15 +14,31 @@
 import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { realpathSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 
-export const DEFAULT_URL = 'http://127.0.0.1:5269/mcp'
+/**
+ * Name and port of the app. The desktop app ships its brand.json next to this folder; the npm package, made for one
+ * product only, has the values in package.json. A copy with neither knows no port, so AWD_MCP_URL has to be set.
+ */
+export function appOf(dir) {
+  const read = (file) => {
+    try { return JSON.parse(readFileSync(new URL(file, dir), 'utf8')) } catch { return {} }
+  }
+  const { name, ids } = read('../brand.json')
+  if (name?.full && ids?.ports?.[0]) return { name: name.full, port: ids.ports[0] }
+  return read('package.json').app || { name: 'The app', port: null }
+}
+
+const APP = appOf(new URL('./', import.meta.url))
+export const DEFAULT_URL = APP.port ? `http://127.0.0.1:${APP.port}/mcp` : ''
 
 /** Only loopback http URLs: the token must never leave this machine. */
 export function endpointFrom(env) {
-  const url = new URL(env.AWD_MCP_URL || DEFAULT_URL)
+  const address = env.AWD_MCP_URL || DEFAULT_URL
+  if (!address) throw new Error('Set AWD_MCP_URL, e.g. http://127.0.0.1:<port>/mcp; the MCP settings page of the app shows it')
+  const url = new URL(address)
   if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
-    throw new Error('AWD_MCP_URL must be a loopback http URL, e.g. ' + DEFAULT_URL)
+    throw new Error('AWD_MCP_URL must be a loopback http URL, e.g. ' + (DEFAULT_URL || 'http://127.0.0.1:<port>/mcp'))
   }
   return url.toString()
 }
@@ -64,23 +80,23 @@ export async function forward(line, { url, token, state, fetchImpl = fetch }) {
       body: line,
     })
   } catch (e) {
-    return isRequest ? rpcError(message.id, -32000, 'AI WorkDeck is not reachable at ' + url + ' (is the app running?)') : null
+    return isRequest ? rpcError(message.id, -32000, APP.name + ' is not reachable at ' + url + ' (is the app running?)') : null
   }
   const text = await res.text()
-  if (res.status === 401) return isRequest ? rpcError(message.id, -32001, 'Token rejected: enable the MCP server in AI WorkDeck settings and copy the new token') : null
-  if (res.status === 404) return isRequest ? rpcError(message.id, -32002, 'The MCP server is off: enable it in AI WorkDeck settings') : null
+  if (res.status === 401) return isRequest ? rpcError(message.id, -32001, 'Token rejected: enable the MCP server in ' + APP.name + ' settings and copy the new token') : null
+  if (res.status === 404) return isRequest ? rpcError(message.id, -32002, 'The MCP server is off: enable it in ' + APP.name + ' settings') : null
   if (!text.trim()) return null
   try {
     return JSON.parse(text)
   } catch {
-    return isRequest ? rpcError(message.id, -32603, 'Unexpected reply from AI WorkDeck (HTTP ' + res.status + ')') : null
+    return isRequest ? rpcError(message.id, -32603, 'Unexpected reply from ' + APP.name + ' (HTTP ' + res.status + ')') : null
   }
 }
 
 async function main() {
   const token = process.env.AWD_MCP_TOKEN
   if (!token) {
-    process.stderr.write('mcp-stdio-bridge: set AWD_MCP_TOKEN (AI WorkDeck → Settings → MCP server)\n')
+    process.stderr.write('mcp-stdio-bridge: set AWD_MCP_TOKEN (' + APP.name + ' → Settings → MCP server)\n')
     process.exit(2)
   }
   const url = endpointFrom(process.env)

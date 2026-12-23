@@ -2181,7 +2181,7 @@
     b.textContent = '';
     if (!S.ai.ready) {
       const reason = S.ai.reason || 'sign_in';
-      const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? 'noBalance' : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
+      const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? (S.ai.topUp === false ? 'noBalanceNoTopUp' : 'noBalance') : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
       if (reason === 'sign_in') box.append(h('button', { class: 'btn xs', data: { act: 'signin' }, text: t('panel.btn.signIn') }));
       b.appendChild(box);
     }

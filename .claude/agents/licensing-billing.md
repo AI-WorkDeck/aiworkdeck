@@ -422,9 +422,13 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 
 **品牌（dev-board#2616）**：站点地址、注册表公钥、短信签名、发件人名、案件库与插件云主机名都来自品牌目录 `brand/<id>/brand.json`
 （规范见 `brand/README.md`），不再写在 Java 或 yml 里。Maven 把目录拷进 `classes/brand/`（`AWD_BRAND_DIR` 选品牌，缺省 `brand/aiworkdeck`；
-换品牌要 `mvn clean`）。yml 里写 `${brand.sites.cn.hosts.account}`，Java 里用 `com.checkba.brand.BrandConfig`；环境变量仍能覆盖 yml。
+换品牌或删掉品牌文件不用 `clean`：每次构建先清空 `classes/brand/`，`scripts/tests/brand-backend-build.test.mjs` 守着）。yml 里写 `${brand.sites.cn.hosts.account}`，Java 里用 `com.checkba.brand.BrandConfig`；环境变量仍能覆盖 yml。
 品牌缺的值是空，绝不回落到默认品牌的值。测试：`BrandSnapshotTest`（默认品牌逐值不变）、`OtherBrandTest`（`acme` / `onesite` 里没有我们的值）；
 单独读 yml 的测试用 `BrandTestSupport.defaultBrandProperties()` 补上 `brand.*`。
+**卖什么、卖多少钱来自品牌目录的 `pricing.json`**（按站点；`BrandConfig.sells / sellsCreditIn / price / isLimited`）：没写的不卖——`AccountService`（Pro、充值、解锁、插件通行证）、
+`MobileBillingService`（报价、下单、各应用商店档位）和 `MarketPurchaseGate`（付费项不列出、不能装）都在本机拒绝，不联系官网；查单与确认不拦，钱已经付过。
+某个解锁没有价格 = 那条免费额度不执行（`EntitlementService.isEnabled` 恒真），服务器自己的空间、文件大小、保留时间限制不变。默认品牌缺 `pricing.json` 或缺解锁价时拒绝启动。是不是默认品牌由构建按所选 `brand.json` 的 id 记进 `brand-build.properties`（`src/build/BrandBuild.java`），`BrandConfig` 只有在这条记录与包内 `brand.json` 的 id 一致时才放开额度；类里不许写死我们的品牌 id，否则别的品牌的包过不了 `check-output`。测试 `BrandPricingTest`。
+额度用完的提示有两套：站点卖充值时说「充值后重试」，不卖时改说请联系运营方。后端走 `TopUp.text(键, 中, 英)`，第二套 20 语种在 `i18n/no-top-up.json`；加载项用 `sellsTopUp(serverUrl)`。新写这类文案必须两套都有，`BrandTopUpTextTest` 会扫源码。
 数据目录名是 `ids.dataDirName`：Spring 里写 `${awd.data-dir}`，Java 里用 `BrandConfig.get().dataDir()`，不要再写 `.aiworkdeck`。
 文案里不写产品名、公司名、客服邮箱，写令牌 `[[brand]]`、`[[company]]`、`[[support.main]]`（全表见 `brand/README.md`）：`LangText.branded(...)`（`LangText.of` 不替换：里面常拼着用户数据）、`i18n/*.json`、
 `prompts/*.md`、`@Tool` 说明与 `static/` 两个页面会自动替换；只有一种语言的字符串用 `LangText.zh(...)` / `LangText.en(...)` 包一层。

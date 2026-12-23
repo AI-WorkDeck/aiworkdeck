@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "não inclui o reconhecimento de digitalizações (cobrado à parte)",
   "panel.ai.signIn": "Entre para executar. Os resultados que já estão na tabela são mantidos.",
   "panel.ai.noBalance": "Saldo insuficiente para executar. Os resultados que já estão na tabela são mantidos.",
+  "panel.ai.noBalanceNoTopUp": "Saldo insuficiente para executar. Os resultados que já estão na tabela são mantidos. Entre em contato com o operador deste serviço.",
   "panel.ai.unavailable": "A IA não está disponível no momento. Os resultados que já estão na tabela são mantidos.",
   "panel.count.files": "{n} arquivos",
   "panel.count.cells": "{n} células",

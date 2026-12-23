@@ -3,6 +3,7 @@
 
 package com.checkba.service.account;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -420,7 +421,7 @@ public class AccountService {
             }
             if ("no_credits".equals(code)) {
                 throw new AccountException(AccountException.Kind.CONFLICT,
-                        LangText.of("账户 Credits 余额为空，到官网充值后即可使用平台 AI",
+                        TopUp.text("creditsUsedUp", "账户 Credits 余额为空，到官网充值后即可使用平台 AI",
                                 "Your account has no Credits balance. Top up to use the platform AI channel"), "no_credits");
             }
             if ("no_allocation".equals(code)) {
@@ -613,6 +614,21 @@ public class AccountService {
         if (changed) saveState(state);
     }
 
+    /** 当前站点（cn / intl）。品牌在每个站点卖什么各写各的（pricing.json）。 */
+    public String currentSite() {
+        return siteProfileService.currentSite();
+    }
+
+    /** 品牌在当前站点不卖的东西不建单，也不联系官网。 */
+    private void requireSold(String block) {
+        if (!BrandConfig.get().sells(currentSite(), block)) throw notSold();
+    }
+
+    private static AccountException notSold() {
+        return new AccountException(AccountException.Kind.REJECTED,
+                LangText.of("此项目目前不出售", "This is not for sale at the moment"), "not_sold");
+    }
+
     // ==================== 会员与充值（dev-board#183/#184） ====================
 
     /**
@@ -633,11 +649,10 @@ public class AccountService {
      * {@code present:'redirect'}（+redirectUrl）；两种形状原样透传，不在桌面端分叉。
      */
     private static final String SUBSCRIPTION_SKU_INTRO = "pro_monthly_intro";
-    private static final long SUBSCRIPTION_AMOUNT_INTRO_FEN = 990L;
     private static final String SUBSCRIPTION_SKU_STANDARD = "pro_monthly";
-    private static final long SUBSCRIPTION_AMOUNT_STANDARD_FEN = 14900L;
 
     public Map<String, Object> createRecharge(long amountCents, String idempotencyKey) {
+        requireSold("topUp");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -647,21 +662,24 @@ public class AccountService {
 
     /**
      * POST /api/payment/create —— 发起个人 Pro 月付订阅订单。
-     * 优先请求首 3 月体验价（pro_monthly_intro / 990 分）；若官网返回 409 intro_quota_exhausted，
-     * 自动改用正价（pro_monthly / 14900 分）重试一次，并返回实际生效的 skuId 与 amount。
+     * 价格取品牌 pricing.json 里当前站点的 pro。有体验价时优先请求 pro_monthly_intro；若官网返回
+     * 409 intro_quota_exhausted，自动改用正价 pro_monthly 重试一次，并返回实际生效的 skuId 与 amount。
      */
     public Map<String, Object> createSubscriptionOrder(String idempotencyKey) {
+        requireSold("pro");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
         String safeKey = idempotencyKey == null || idempotencyKey.isBlank() ? UUID.randomUUID().toString() : idempotencyKey;
 
-        String skuId = SUBSCRIPTION_SKU_INTRO;
-        long amountCents = SUBSCRIPTION_AMOUNT_INTRO_FEN;
+        Long intro = BrandConfig.get().price(currentSite(), "pro", "intro");
+        long standard = BrandConfig.get().price(currentSite(), "pro", "monthly");
+        String skuId = intro == null ? SUBSCRIPTION_SKU_STANDARD : SUBSCRIPTION_SKU_INTRO;
+        long amountCents = intro == null ? standard : intro;
         AccountTransport.Reply reply = sendPaymentCreate(connection, key, amountCents, "subscription", skuId, safeKey);
-        if (reply.status() == 409 && isPaymentErrorCode(reply.body(), "intro_quota_exhausted")) {
+        if (intro != null && reply.status() == 409 && isPaymentErrorCode(reply.body(), "intro_quota_exhausted")) {
             skuId = SUBSCRIPTION_SKU_STANDARD;
-            amountCents = SUBSCRIPTION_AMOUNT_STANDARD_FEN;
+            amountCents = standard;
             reply = sendPaymentCreate(connection, key, amountCents, "subscription", skuId, safeKey + ":std");
         }
         Map<String, Object> result = new LinkedHashMap<>(handlePaymentCreateReply(reply, key, requestVersion));
@@ -783,7 +801,12 @@ public class AccountService {
         if (reply.networkFailure()) {
             throw networkError();
         }
-        return handle(reply, path);
+        Map<String, Object> plans = handle(reply, path);
+        if (!BrandConfig.get().sells(currentSite(), "marketplace")) {
+            plans = new LinkedHashMap<>(plans);
+            plans.put("plans", List.of());
+        }
+        return plans;
     }
 
     /** POST /api/payment/create —— 创建插件周期通行证订单（CNY 微信扫码 / USD Stripe 跳转）。 */
@@ -792,6 +815,7 @@ public class AccountService {
             String skuId,
             long amountCents,
             String idempotencyKey) {
+        requireSold("marketplace");
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -876,6 +900,10 @@ public class AccountService {
      * skuId 白名单在调用方（AccountController）把关，这里只管转发与失败分类。
      */
     public Map<String, Object> purchaseSku(String skuId) {
+        if (skuId != null && skuId.startsWith("feature:")
+                && BrandConfig.get().price(currentSite(), "unlocks", skuId.substring("feature:".length())) == null) {
+            throw notSold();
+        }
         ConnectionSnapshot connection = requireConnectionSnapshot();
         long requestVersion = connection.generation();
         String key = connection.key();
@@ -903,7 +931,7 @@ public class AccountService {
             }
             if ("insufficient_credits".equals(code)) {
                 throw new SkuPurchaseException(AccountException.Kind.CONFLICT, code,
-                        LangText.of("账户 Credits 余额不足，充值后再试",
+                        TopUp.text("creditsUsedUp", "账户 Credits 余额不足，充值后再试",
                                 "Insufficient Credits balance; top up and try again"));
             }
             if ("invalid_sku".equals(code) || "not_purchasable".equals(code)) {

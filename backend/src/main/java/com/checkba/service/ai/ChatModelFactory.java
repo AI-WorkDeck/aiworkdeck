@@ -771,7 +771,7 @@ public class ChatModelFactory {
      * provider 对象只发给 OpenRouter（含国际站云后端的中转 /openrouter-relay，与 pptx-service 的 is_openrouter
      * 同一口径）。自备 Key 的用户可以填别的 OpenAI 兼容地址，那边不认这个字段，严格的会整条 400。
      */
-    static boolean isOpenRouterEndpoint(String baseUrl) {
+    public static boolean isOpenRouterEndpoint(String baseUrl) {
         if (baseUrl == null || baseUrl.isBlank()) return false;
         try {
             java.net.URI uri = java.net.URI.create(baseUrl.trim());

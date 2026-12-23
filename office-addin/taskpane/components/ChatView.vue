@@ -127,7 +127,7 @@
           <button
             v-if="msg.errorKind === 'quota' && siteRecharge"
             class="option-btn recharge-btn"
-            :title="t('rechargeTitle')"
+            :title="t(rechargeTitleKey(settings.serverUrl))"
             @click="openExternal(siteRecharge)"
           >{{ t('recharge') }}</button>
         </template>
@@ -388,7 +388,7 @@ import { postDictate } from '../lib/api.js'
 import { t, brandName } from '../lib/i18n.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
-import { rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
+import { rechargeTitleKey, rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
 import { riseIn, panelUp, popIn, staggerIn } from '../lib/motion.js'
 
 /**

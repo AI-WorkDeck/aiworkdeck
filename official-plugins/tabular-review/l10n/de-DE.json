@@ -43,6 +43,7 @@
   "panel.cost.ocrApart": "ohne Erkennung gescannter Dateien (separat berechnet)",
   "panel.ai.signIn": "Melden Sie sich an, um zu starten. Bereits vorhandene Ergebnisse in der Tabelle bleiben erhalten.",
   "panel.ai.noBalance": "Das Guthaben reicht zum Starten nicht aus. Bereits vorhandene Ergebnisse in der Tabelle bleiben erhalten.",
+  "panel.ai.noBalanceNoTopUp": "Das Guthaben reicht zum Starten nicht aus. Bereits vorhandene Ergebnisse in der Tabelle bleiben erhalten. Bitte wenden Sie sich an den Betreiber dieses Dienstes.",
   "panel.ai.unavailable": "Die KI ist derzeit nicht verfügbar. Bereits vorhandene Ergebnisse in der Tabelle bleiben erhalten.",
   "panel.count.files": "{n} Dateien",
   "panel.count.cells": "{n} Zellen",
