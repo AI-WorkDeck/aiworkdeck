@@ -176,7 +176,7 @@ cmd_build() {
   local commit; commit=$(sudo -u awdbuild -H git -C $SRC/aiworkdeck rev-parse --verify -q "$RELEASE^{commit}" || sudo -u awdbuild -H git -C $SRC/aiworkdeck rev-parse --verify -q "origin/$RELEASE^{commit}") || die "找不到版本 $RELEASE"
   if [ -d "$w" ]; then sudo -u awdbuild -H git -C "$w" checkout -q -f --detach "$commit"; else sudo -u awdbuild -H git -C $SRC/aiworkdeck worktree add -q --detach "$w" "$commit"; fi
 
-  local done_mark="$w/.awd-built" want; want="$commit $CLOUD_HOST $WWW_HOST $ENABLE_APP $BRAND_DIR"
+  local done_mark="$w.built" want; want="$commit $CLOUD_HOST $WWW_HOST $ENABLE_APP $BRAND_DIR"
   [ -n "$BRAND_DIR" ] && want="$want $(cd "$BRAND_DIR" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)"
   if [ "$(cat "$done_mark" 2>/dev/null)" = "$want" ]; then say "后端、加载项、客户门户已经构建过，跳过"; else
     say "构建后端 $RELEASE（约 5–10 分钟）"
@@ -211,7 +211,7 @@ cmd_build() {
   { web npm ci --no-audit --no-fund && web npm ci --prefix web-workbench --no-audit --no-fund; } > $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "官网依赖安装失败"; }
   local i
   for i in 1 2 3; do web npm run -s prepare:assets --prefix web-workbench >> $LOGS/web.log 2>&1 && break; [ $i = 3 ] && { tail -5 $LOGS/web.log; die "网页版编辑器的引擎或字体下载失败"; }; done
-  { web "${wb[@]}" npm run -s build:web && web node scripts/web-artifact.mjs pack && web node scripts/web-artifact.mjs verify public/web "$(web git rev-parse HEAD)"; } >> $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "网页版编辑器构建失败"; }
+  { web "${wb[@]}" npm run -s --if-present brand && web "${wb[@]}" npm run -s build:web && web node scripts/web-artifact.mjs pack && web node scripts/web-artifact.mjs verify public/web "$(web git rev-parse HEAD)"; } >> $LOGS/web.log 2>&1 || { tail -20 $LOGS/web.log; die "网页版编辑器构建失败"; }
   # 构建时要从 Google 下载几百个字体文件，断一个就失败，所以重试
   for i in 1 2 3 4 5; do
     web "${wb[@]}" bash scripts/deploy-build-swap.sh > $LOGS/next.log 2>&1 && break
