@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Uw oude tabel is geïmporteerd als \"Beoordelingstabel (gemigreerd)\". De oude opslag is mogelijk onvolledig; niet-bevestigde cellen moeten opnieuw worden uitgevoerd.",
   "panel.toast.rereadOk": "\"{f}\" opnieuw gelezen",
   "panel.toast.rereadStill": "\"{f}\" kan nog steeds niet worden gelezen: {why}.",
-  "panel.err.upgrade": "Deze versie van AI WorkDeck is te oud. Werk de app bij om Tabular review te gebruiken.",
+  "panel.err.upgrade": "Deze versie van [[brand]] is te oud. Werk de app bij om Tabular review te gebruiken.",
   "panel.err.noProject": "Open eerst een project.",
   "panel.err.permission": "U hebt hiervoor geen toestemming.",
   "panel.err.quota": "Een opslag- of gebruikslimiet is bereikt. Probeer het later opnieuw.",

@@ -194,7 +194,7 @@
   "panel.toast.migrated": "Ihre alte Tabelle wurde als „Prüftabelle (übernommen)“ importiert. Der alte Speicherstand ist möglicherweise unvollständig; nicht bestätigte Zellen müssen erneut gestartet werden.",
   "panel.toast.rereadOk": "„{f}“ wurde erneut gelesen",
   "panel.toast.rereadStill": "„{f}“ kann weiterhin nicht gelesen werden: {why}.",
-  "panel.err.upgrade": "Diese Version von AI WorkDeck ist zu alt. Bitte aktualisieren Sie sie, um Tabular review zu nutzen.",
+  "panel.err.upgrade": "Diese Version von [[brand]] ist zu alt. Bitte aktualisieren Sie sie, um Tabular review zu nutzen.",
   "panel.err.noProject": "Öffnen Sie zuerst ein Projekt.",
   "panel.err.permission": "Sie haben dafür keine Berechtigung.",
   "panel.err.quota": "Ein Speicher- oder Nutzungslimit wurde erreicht. Bitte versuchen Sie es später erneut.",

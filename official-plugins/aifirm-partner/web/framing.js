@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Framing calls (US office only; dev-board#2069 B3b, ported from feat/aifirm-us-framing): a founder books a lawyer before
-// any drafting. A booked slot goes on the lawyer's AI WorkDeck calendar as a MEETING by itself (once, in the project the
+// any drafting. A booked slot goes on the lawyer's calendar in the app as a MEETING by itself (once, in the project the
 // lawyer chose for framing calls) with a message-centre notice. Here the lawyer reads an AI pre-call brief, confirms a
 // time when the client only proposed some, lets AI turn the call notes into a framework memo and a document plan, sends
 // the plan to the client, and has AI check each document drafted from it against the framework.
@@ -40,7 +40,8 @@
     }).join('')
   }
   const aiText = (el, text) => { el.innerHTML = md(text) }
-  const ai = (prompt, purpose) => awd.ai.request(prompt, { purpose, timeoutMs: 120000, system: 'You assist a US-licensed startup lawyer inside AI WorkDeck. Be concise, practical and accurate; never invent facts about the client. Answer in the language of the lawyer\'s interface: ' + (document.documentElement.lang || 'en') + '.' })
+  const ai = (prompt, purpose) => awd.ai.request(prompt, { purpose, timeoutMs: 120000, system: (awd.brandText || String)('You assist a US-licensed startup lawyer inside [[brand]]. ')
+    + 'Be concise, practical and accurate; never invent facts about the client. Answer in the language of the lawyer\'s interface: ' + (document.documentElement.lang || 'en') + '.' })
 
   async function catalog() {
     if (F.catalog) return F.catalog
@@ -196,7 +197,7 @@
       c.link ? h('a', { class: 'awd-btn awd-btn-sm', href: c.link, target: '_blank', rel: 'noopener' }, t('join')) : null)
   }
 
-  // ---- Calendar: each scheduled call goes on the lawyer's AI WorkDeck calendar once, as a MEETING, with a notice ----
+  // ---- Calendar: each scheduled call goes on the lawyer's calendar in the app once, as a MEETING, with a notice ----
   // The project is the lawyer's one-time choice (plugin storage). A call is keyed by matter and time: a moved call gets a
   // new meeting, and the desk's refresh never adds a second one. Nothing is written before the lawyer picks a project.
   const callKey = (m) => m.id + '@' + m.consult.scheduledAt

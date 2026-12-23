@@ -60,3 +60,16 @@ test('a bundled panel holds no product name, and the host has a value for every 
     for (const token of used) assert.ok(known.has(token), `${id}: [[${token}]]`)
   }
 })
+
+test('the hand-written panels hold no product name either', () => {
+  const root = new URL('../../../official-plugins/', import.meta.url)
+  const known = new Set(['tr-TR', 'ko-KR', 'de-DE'].flatMap((l) => Object.keys(panelBrand(l).texts)))
+  for (const id of readdirSync(root).filter((d) => !d.includes('.') && !BUSINESS_PLUGINS.includes(d))) {
+    const web = new URL(`${id}/web/`, root)
+    for (const file of readdirSync(web).filter((f) => /\.(js|html|css)$/.test(f))) {
+      const text = readFileSync(new URL(file, web), 'utf8').split('\n').filter((l) => !/SPDX-/.test(l)).join('\n')
+      assert.doesNotMatch(text, /AI[ -]WorkDeck|AIWorkDeck|\.aiworkdeck/, `${id}/${file}`)
+      for (const token of listTokens(text)) assert.ok(known.has(token), `${id}/${file}: [[${token}]]`)
+    }
+  }
+})
