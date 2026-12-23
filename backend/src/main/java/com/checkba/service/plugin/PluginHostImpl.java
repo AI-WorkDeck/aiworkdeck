@@ -256,7 +256,8 @@ class PluginHostImpl implements PluginHost {
 
     /** 已经 enter() 过的调用再做成员校验——配额只计一次（P1 复核 F7）。 */
     private ToolCall checkRead(ToolCall c, long projectId) {
-        if (!f.projectMemberService.hasReadPermission(projectId, c.userId())) {
+        if (!f.projectMemberService.hasReadPermission(projectId, c.userId())
+                || f.projectMemberService.isClient(projectId, c.userId())) {
             throw new IllegalArgumentException(LangText.of("无权限访问该项目", "No access to this project"));
         }
         return c;
@@ -750,7 +751,8 @@ class PluginHostImpl implements PluginHost {
             if (j == null || !pluginId.equals(j.getPluginId())) return null;
             if (j.getProjectId() != null) {
                 boolean ok = write ? f.projectMemberService.hasWritePermission(j.getProjectId(), c.userId())
-                        : f.projectMemberService.hasReadPermission(j.getProjectId(), c.userId());
+                        : f.projectMemberService.hasReadPermission(j.getProjectId(), c.userId())
+                                && !f.projectMemberService.isClient(j.getProjectId(), c.userId());
                 if (!ok) {
                     throw new IllegalArgumentException(write
                             ? LangText.of("无权限修改该项目", "No write access to this project")

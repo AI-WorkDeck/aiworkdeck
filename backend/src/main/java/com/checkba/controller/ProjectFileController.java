@@ -197,6 +197,7 @@ public class ProjectFileController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) throw new UnauthorizedException("请先登录");
+        if (!projectMemberService.hasReadPermission(projectId, userId)) throw new com.checkba.service.ProjectFileAccessService.FileAccessDeniedException();
         checkFileInProject(fileId, projectId);
         if (!(request.get("clientVisible") instanceof Boolean visible)) {
             return ResponseEntity.badRequest().body(Map.of("code", 400, "message", com.checkba.service.LangText.of("clientVisible 必须为布尔值", "clientVisible must be a boolean")));

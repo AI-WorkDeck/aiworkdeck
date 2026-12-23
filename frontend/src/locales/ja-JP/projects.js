@@ -19,7 +19,7 @@ export default {
   "catalogImport": "ファイルを取得",
   "catalogFailed": "転送に失敗しました",
   "catalogPending": "コンピューターから応答がありません。確認のうえ、更新して再試行してください。",
-  "catalogQuote": "この転送には {credits} Credits がかかります。続行しますか?",
+  "catalogQuote": "この転送には約 {credits} Credits がかかります。続行しますか?",
   "catalogSaved": "ファイルを保存しました",
   "listPurpose": "プロジェクトを検索して切り替えます。エクスプローラーでプロジェクトのファイルを閲覧できます。",
   "busyOpeningFile": "ファイルを開いています…",

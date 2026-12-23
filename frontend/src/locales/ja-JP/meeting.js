@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "クラウド文字起こしを送信",
   "paidConfirmBody": "AI WorkDeckが文字起こしを行い、音声の長さに応じてアカウント残高からCreditsを請求します。送信時点で課金が確定し、音声が検出されなかった場合でも処理に対して課金される場合があります。",
   "paidConfirmDuration": "音声の長さ：{duration}",
-  "paidConfirmEstimate": "推定費用：約{credits} Credits（分単位で切り上げ、最終請求額は異なる場合があります）",
+  "paidConfirmEstimate": "推定費用：約{credits} Credits（最終請求額は異なる場合があります）",
   "paidConfirmPerMinute": "レート：1分あたり約{credits} Credits（最終請求額は異なる場合があります）",
   "paidConfirmInsufficient": "残高不足：見積もり費用がアカウント残高を超えているため、文字起こしが完了しない可能性があります。",
   "paidConfirmLocalHint": "この端末に音声を保持してCreditsを使いたくない場合は、キャンセルして「音声 > 会議録音」の「この端末に録音を保持」を有効にし、ローカルで文字起こししてください。",

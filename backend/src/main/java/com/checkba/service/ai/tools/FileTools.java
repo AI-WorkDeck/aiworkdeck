@@ -60,7 +60,7 @@ public class FileTools implements AgentToolComponent {
      * 不能进构造器；null 时 extract_file_text / search_across_projects 维持项目内围栏口径。
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ProjectService projectService;
@@ -73,8 +73,8 @@ public class FileTools implements AgentToolComponent {
         this.textFileEditTools = textFileEditTools;
     }
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     public void setProjectService(com.checkba.service.ProjectService projectService) {
@@ -346,10 +346,10 @@ public class FileTools implements AgentToolComponent {
         }
         Optional<ProjectFile> fileOpt = projectFileRepository.findById(fileId);
         if (fileOpt.isEmpty()) {
-            return "Error: File not found in database: " + fileId;
+            return ToolFileGuard.notFound(fileId);
         }
         ProjectFile pf = fileOpt.get();
-        String denied = ToolFileGuard.rejectIfCannotRead(pf, projectMemberService);
+        String denied = ToolFileGuard.rejectIfCannotRead(pf, fileAccess);
         if (denied != null) return denied;
         if ("folder".equalsIgnoreCase(pf.getFileType()) || Boolean.TRUE.equals(pf.getIsFolder())) {
             // 直接把文件夹内容答出来，而不是只说一句"这是个文件夹"。
@@ -456,7 +456,7 @@ public class FileTools implements AgentToolComponent {
         if (userId == null) {
             return "Error: no user context for cross-project search.";
         }
-        if (projectService == null || projectFileRepository == null) {
+        if (projectService == null || projectFileRepository == null || fileAccess == null) {
             return "Error: cross-project search service unavailable.";
         }
         String kwLower = keyword.toLowerCase();
@@ -467,10 +467,11 @@ public class FileTools implements AgentToolComponent {
             if (!com.checkba.service.ai.context.ProjectContextHolder.mayReadProject(p.getId())) continue;
             java.util.Set<Long> aiAssistant =
                     com.checkba.service.AiAssistantFiles.subtreeIds(p.getId(), projectFileRepository);
+            var readable = fileAccess.readFilterForProject(p.getId(), userId);
             for (ProjectFile f : projectFileRepository
                     .findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(p.getId())) {
                 if (found >= 50) break;
-                if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId())) continue;
+                if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId()) || !readable.test(f)) continue;
                 if (f.getName() == null || !f.getName().toLowerCase().contains(kwLower)) continue;
                 String relativePath = f.getFilePath() != null ? f.getFilePath() : f.getName();
                 sb.append("- [项目: ").append(p.getName()).append(" (projectId=").append(p.getId())
@@ -497,9 +498,16 @@ public class FileTools implements AgentToolComponent {
             return "Error: " + AttachmentMessages.text("folderDeleted");
         }
         if (Thread.currentThread().isInterrupted()) return folderReadInterrupted();
+        // 别的项目的文件夹：子项逐个按同一套规则过滤（能读文件夹不等于能读里面每一份）
+        java.util.function.Predicate<ProjectFile> readable =
+                folder.getProjectId().equals(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong())
+                        ? child -> true
+                        : fileAccess.readFilterForProject(folder.getProjectId(),
+                                com.checkba.service.ai.context.ProjectContextHolder.getUserId());
         List<ProjectFile> children = projectFileRepository
                 .findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(
                         folder.getProjectId(), folder.getId()).stream()
+                .filter(readable)
                 .filter(child -> folder.getProjectId().equals(child.getProjectId()))
                 .filter(child -> !Boolean.TRUE.equals(child.getIsDeleted()))
                 .filter(child -> !SensitiveRecoveryKit.isRecoveryFile(child.getName())
@@ -660,12 +668,10 @@ public class FileTools implements AgentToolComponent {
             return "Error: no project context; cannot write into folder " + parentFolderId + ".";
         }
         ProjectFile folder = projectFileService.findFile(parentFolderId).orElse(null);
-        if (folder == null || Boolean.TRUE.equals(folder.getIsDeleted())) {
+        if (folder == null || ToolFileGuard.rejectIfOutsideProject(folder) != null) {
             return "Error: target folder " + parentFolderId
                     + " does not exist (folder IDs come from doc_list_project_files(foldersOnly=true)).";
         }
-        String denied = ToolFileGuard.rejectIfOutsideProject(folder);
-        if (denied != null) return denied;
         if (!Boolean.TRUE.equals(folder.getIsFolder()) && !"folder".equalsIgnoreCase(folder.getFileType())) {
             return "Error: parentFolderId " + parentFolderId + " is a file ('" + folder.getName()
                     + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";

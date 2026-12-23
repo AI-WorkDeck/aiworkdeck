@@ -107,7 +107,7 @@ public class TagTools implements AgentToolComponent {
         try {
             Optional<ProjectFile> fileOpt = projectFileRepository.findById(fileId);
             if (fileOpt.isEmpty()) {
-                return "错误：文件不存在：" + fileId;
+                return ToolFileGuard.notInProject(fileId);
             }
             String denied = ToolFileGuard.rejectIfOutsideProject(fileOpt.get());
             if (denied != null) {
@@ -153,7 +153,7 @@ public class TagTools implements AgentToolComponent {
         try {
             Optional<ProjectFile> fileOpt = projectFileRepository.findById(fileId);
             if (fileOpt.isEmpty()) {
-                return "错误：文件不存在：" + fileId;
+                return ToolFileGuard.notInProject(fileId);
             }
             String denied = ToolFileGuard.rejectIfOutsideProject(fileOpt.get());
             if (denied != null) {

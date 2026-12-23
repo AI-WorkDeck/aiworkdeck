@@ -106,6 +106,14 @@ public class VoiceDictationService {
         this.usageAccountant = usageAccountant;
     }
 
+    /** 与对话同一道同意闸：听写同样把内容送进平台 AI。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setCrossBorderConsent(CrossBorderConsentService crossBorderConsent) {
+        this.crossBorderConsent = crossBorderConsent;
+    }
+
+    private CrossBorderConsentService crossBorderConsent;
+
     public record Dictation(String text) {}
 
     /**
@@ -154,6 +162,7 @@ public class VoiceDictationService {
         }
 
         // Dictation always uses the paid platform channel, even when chat uses local Ollama.
+        requireConsent(userId);
         platformCreditsGate.ensureCredits(userId);
         PlatformAiKeyService.Resolved resolved = platformAiChannel.resolveFor(userId);
         if (resolved == null) {
@@ -205,6 +214,7 @@ public class VoiceDictationService {
             throw new IllegalStateException(LangText.of("听写请求构造失败", "Failed to build the dictation request"));
         }
 
+        requireConsent(userId);   // the balance check and the key above can wait on the network; it may be withdrawn meanwhile
         HttpResponse<String> response;
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
@@ -307,4 +317,8 @@ public class VoiceDictationService {
                 OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(r.zdr(model), r.preferredProviders(model));
         return routing == null ? json : OpenRouterStreamingChatModel.withProviderRouting(json, routing);
     }
+    private void requireConsent(Long userId) {
+        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+    }
+
 }

@@ -643,7 +643,8 @@ html.is-win .project-header .amb {
     left: 18px;
     height: 24px;
 }
-html.is-win .project-header .header-center { display: none; }
+/* 中段是「对话 | 工作台」开关（dev-board#1479），Windows 上同样要显示：它落在第二行，
+   不碰右上角 148px 的原生窗控。曾在这里 display:none（当时中段只有 logo），开关从此在 Windows 上不可见。 */
 html.is-win .project-header .header-left,
 html.is-win .project-header .project-info { flex: 1; min-width: 0; max-width: none; }
 html.is-win .project-header .project-title-row { min-width: 0; }

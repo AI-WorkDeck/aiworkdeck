@@ -30,50 +30,64 @@ public final class ToolFileGuard {
             return null; // 「文件不存在」由调用方自己的分支处理，这里不抢
         }
         if (Boolean.TRUE.equals(file.getIsDeleted())) {
-            return "Error: File not found in database: " + file.getId();
+            return notInProject(file.getId());
         }
         Long currentProjectId = ProjectContextHolder.getProjectIdAsLong();
         if (currentProjectId == null) {
-            return "Error: no project context for this request; refusing to access file "
-                    + file.getId() + ".";
+            return notInProject(file.getId());
         }
         if (!currentProjectId.equals(file.getProjectId())) {
-            return "Error: file " + file.getId() + " does not belong to the current project.";
+            return notInProject(file.getId());
         }
         return null;
     }
 
     /**
      * 读取类工具的跨项目放行（dev-board#1479）：文件属于当前项目 → 放行；
-     * 属于其他项目时，仅当当前用户对该项目有读权限（projectMemberService.hasReadPermission）
-     * 才放行。写/改/移/删工具仍然只用 {@link #rejectIfOutsideProject}，不许跨项目。
+     * 属于其他项目时，按 {@link com.checkba.service.ProjectFileAccessService#canRead} 判断——与资源管理器、
+     * 下载、正文搜索同一套规则。拒绝与「没有这个文件」逐字相同。
+     * 写/改/移/删工具仍然只用 {@link #rejectIfOutsideProject}，不许跨项目。
      *
      * @return 校验不通过时返回给模型的错误串；通过则返回 null。
      */
     public static String rejectIfCannotRead(
             ProjectFile file,
-            com.checkba.service.ProjectMemberService projectMemberService) {
+            com.checkba.service.ProjectFileAccessService fileAccess) {
         if (file == null) return null;
         // 回收站里的文件对 Agent 不可见（与 UI 一致）：按 id 也读不到
-        if (Boolean.TRUE.equals(file.getIsDeleted())) {
-            return "Error: File not found in database: " + file.getId();
-        }
+        if (Boolean.TRUE.equals(file.getIsDeleted())) return notFound(file.getId());
         Long currentProjectId = ProjectContextHolder.getProjectIdAsLong();
-        if (currentProjectId == null) {
-            return "Error: no project context for this request; refusing to access file " + file.getId() + ".";
-        }
+        if (currentProjectId == null) return notFound(file.getId());
         if (currentProjectId.equals(file.getProjectId())) {
             return null;
         }
-        Long userId = ProjectContextHolder.getUserId();
-        if (userId != null
-                && projectMemberService != null
-                && file.getProjectId() != null
+        if (fileAccess != null
                 && ProjectContextHolder.mayReadProject(file.getProjectId())
-                && projectMemberService.hasReadPermission(file.getProjectId(), userId)) {
+                && fileAccess.canRead(file, ProjectContextHolder.getUserId())) {
             return null;
         }
-        return "Error: file " + file.getId() + " does not belong to the current project.";
+        return notFound(file.getId());
+    }
+
+    /** 按编号取本项目里的一份文件；查不到、已删除、在别的项目里都是 null（回 {@link #notInProject}）。 */
+    static ProjectFile inProject(com.checkba.service.ProjectFileService files, Long fileId) {
+        ProjectFile file;
+        try {
+            file = files.getFile(fileId);
+        } catch (IllegalArgumentException missing) {
+            return null;
+        }
+        return file == null || rejectIfOutsideProject(file) != null ? null : file;
+    }
+
+    /** 写入与本项目工具的「本项目里没有这个文件」：查不到、已删除、在别的项目里都回这一句。 */
+    public static String notInProject(Long fileId) {
+        return "Error: there is no file with ID " + fileId + " in the current project.";
+    }
+
+    /** 「没有这个文件」：查不到、已删除、无权读都回这一句。 */
+    public static String notFound(Long fileId) {
+        return "Error: File not found in database: " + fileId;
     }
 
     /**
@@ -159,5 +173,43 @@ public final class ToolFileGuard {
             sb.append("\n[已读到文末]");
         }
         return sb.toString();
+    }
+
+    /** 读取回执里正文的位置，与它的头、尾是不是被分页切断的。 */
+    public record Page(int start, int end, boolean cutStart, boolean cutEnd) {
+    }
+
+    private static final java.util.regex.Pattern PAGE_RANGE = java.util.regex.Pattern.compile(
+            "，全文 (\\d{1,9}) 字符，(?:已截断至前 (\\d{1,9}) 字符。[^\\n]*|本次返回第 (\\d{1,9})–(\\d{1,9}) 字符。)\\]\\z");
+
+    /**
+     * extract_file_text / read_matter_file 的回执（两个工具同一条路）：抬头「[文件 X]」是全文；{@link #pageToolText} 的抬头写着
+     * 这一页的起止与全文长度，据此知道头尾切没切。认不出抬头的，当作两头都切断。
+     */
+    public static Page pageOf(String output) {
+        int newline = output.indexOf('\n');
+        String head = newline < 0 ? "" : output.substring(0, newline);
+        if (!head.startsWith("[文件 ") || !head.endsWith("]")) return new Page(0, output.length(), true, true);
+        java.util.regex.Matcher m = PAGE_RANGE.matcher(head);
+        if (!m.find()) return new Page(newline + 1, output.length(), false, false);
+        int from = m.group(3) == null ? 0 : Integer.parseInt(m.group(3)), to = Integer.parseInt(m.group(3) == null ? m.group(2) : m.group(4));
+        // 正文后面还有一行「[还有 N 字符未读…」或「[已读到文末]」
+        return new Page(newline + 1, Math.max(newline + 1, output.lastIndexOf("\n[")), from > 0, to < Integer.parseInt(m.group(1)));
+    }
+
+    private static final java.util.regex.Pattern PAGED_HEAD = java.util.regex.Pattern.compile("\\A\\[文件 [^\\n]*，全文 (\\d{1,9}) 字符，[^\\n]*\\]\\n");
+    private static final java.util.regex.Pattern UNREAD_TAIL = java.util.regex.Pattern.compile("\\n\\[还有 (\\d{1,9}) 字符未读，nextStart=(\\d{1,9})：[^\\n]*\\]\\z");
+
+    /**
+     * {@link #pageToolText} 的回执只到这个字符为止、后面还有没读的；读到文末（或不是分页回执）为 null。
+     * 抬头与末行的数字要对得上：文件最后一行自己写成这个样子的不算。
+     */
+    public static Integer unreadFrom(String output) {
+        if (output == null) return null;
+        java.util.regex.Matcher head = PAGED_HEAD.matcher(output);
+        java.util.regex.Matcher tail = UNREAD_TAIL.matcher(output.substring(Math.max(0, output.length() - 300)));
+        if (!head.find() || !tail.find()) return null;
+        int next = Integer.parseInt(tail.group(2));
+        return next + Integer.parseInt(tail.group(1)) == Integer.parseInt(head.group(1)) ? next : null;
     }
 }

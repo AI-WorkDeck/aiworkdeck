@@ -63,6 +63,13 @@ class ContextLimitsAndNoticesTest {
             attachments.add(kind + ":" + fileId + ":" + name + ":" + visionUsed);
         }
 
+        final List<String> missing = new ArrayList<>();
+
+        @Override
+        public void bodyMissing(String fileId, String name, boolean failed) {
+            missing.add(fileId + ":" + failed);
+        }
+
         @Override
         public void notice(String kind, String fileId, String name, String detail) {
             notices.add(kind + ":" + fileId + ":" + name);
@@ -221,6 +228,8 @@ class ContextLimitsAndNoticesTest {
         verify(legalTools, times(2)).read_document(anyString());
         assertTrue(sink.hasNotice(ContextTurnSink.DEFERRED, null));
         assertEquals(1, sink.notices.size(), "大量待读附件仅报告汇总，不刷500条提示");
+        assertEquals(498, sink.missing.size(), "留着没读的逐份报来，问到日期时才点得出名（dev-board#2588）");
+        assertTrue(sink.missing.contains("3:false") && !sink.missing.contains("1:false"));
     }
 
     @Test

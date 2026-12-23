@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Recupera file",
   "catalogFailed": "Trasferimento non riuscito",
   "catalogPending": "Il computer non ha risposto. Verificalo, poi aggiorna per riprovare.",
-  "catalogQuote": "Questo trasferimento costa {credits} crediti. Continuare?",
+  "catalogQuote": "Questo trasferimento costa circa {credits} crediti. Continuare?",
   "catalogSaved": "File salvato",
   "listPurpose": "Trova e cambia progetti. Sfoglia i file del progetto in Esplora risorse.",
   "busyOpeningFile": "Apertura del file…",

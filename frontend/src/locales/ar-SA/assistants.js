@@ -89,6 +89,13 @@ export default {
     create: "قضية جديدة",
   },
   template: "قالب",
+  templates: {
+    blank: "فارغ",
+    litigation: "مساعد التقاضي",
+    nonlitigation: "مساعد المعاملات",
+    contract: "مراجعة العقود",
+  },
+  defaultName: "مساعدي",
   createScope: "يتولى جميع القضايا. يمكنك تغيير ذلك لاحقًا.",
   createAction: "إنشاء",
 }

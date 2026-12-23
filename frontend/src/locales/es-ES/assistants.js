@@ -89,6 +89,13 @@ export default {
     create: "Nuevo asunto",
   },
   template: "Plantilla",
+  templates: {
+    blank: "En blanco",
+    litigation: "Asistente de litigios",
+    nonlitigation: "Asistente de transacciones",
+    contract: "Revisión de contratos",
+  },
+  defaultName: "Mi asistente",
   createScope: "Se ocupa de todos los asuntos. Puede cambiarlo más adelante.",
   createAction: "Crear",
 }

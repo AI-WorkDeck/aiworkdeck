@@ -19,7 +19,7 @@ export default {
   "catalogImport": "파일 가져오기",
   "catalogFailed": "전송 실패",
   "catalogPending": "컴퓨터가 응답하지 않습니다. 확인한 후 새로 고침하여 다시 시도하세요.",
-  "catalogQuote": "이 전송에는 {credits} 크레딧이 필요합니다. 계속하시겠습니까?",
+  "catalogQuote": "이 전송에는 약 {credits} 크레딧이 필요합니다. 계속하시겠습니까?",
   "catalogSaved": "파일 저장됨",
   "listPurpose": "프로젝트를 찾아 전환합니다. Explorer에서 프로젝트 파일을 탐색하세요.",
   "busyOpeningFile": "파일 열기 중…",

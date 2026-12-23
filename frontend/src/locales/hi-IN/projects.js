@@ -19,7 +19,7 @@ export default {
   "catalogImport": "फ़ाइल पुनः प्राप्त करें",
   "catalogFailed": "ट्रांसफ़र विफल रहा",
   "catalogPending": "कंप्यूटर से कोई प्रतिक्रिया नहीं मिली। उसे जाँचें, फिर पुनः प्रयास के लिए रीफ़्रेश करें।",
-  "catalogQuote": "इस ट्रांसफ़र पर {credits} Credits लगेंगे। जारी रखें?",
+  "catalogQuote": "इस ट्रांसफ़र पर लगभग {credits} Credits लगेंगे। जारी रखें?",
   "catalogSaved": "फ़ाइल सहेजी गई",
   "listPurpose": "प्रोजेक्ट खोजें और बदलें। Explorer में प्रोजेक्ट फ़ाइलें देखें।",
   "busyOpeningFile": "फ़ाइल खोली जा रही है…",

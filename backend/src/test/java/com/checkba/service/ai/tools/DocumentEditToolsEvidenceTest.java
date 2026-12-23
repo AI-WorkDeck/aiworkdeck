@@ -235,10 +235,10 @@ class DocumentEditToolsEvidenceTest {
     @DisplayName("预校验：docFileId 不属于本项目 / 不存在 / 是文件夹 / 不是 Writer 文档 → Error，不动编辑器")
     void docFileIdPrecheckRefusesBeforeWorker() {
         doc.setProjectId(8L);
-        assertRefusedUntouched(tools.doc_link_evidence(DOC_FILE_ID, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "不属于当前项目");
+        assertRefusedUntouched(tools.doc_link_evidence(DOC_FILE_ID, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "本项目里没有");
         doc.setProjectId(PROJECT_ID);
 
-        assertRefusedUntouched(tools.doc_link_evidence(999L, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "不存在");
+        assertRefusedUntouched(tools.doc_link_evidence(999L, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "本项目里没有");
 
         assertRefusedUntouched(tools.doc_link_evidence(1L, QUOTE, null, "[{\"fileId\":55}]", null, null, null), "文件夹");
 

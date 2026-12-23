@@ -9,6 +9,7 @@ import {
 } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
 import { t } from '@/i18n'
+import { getAppLanguage } from '@/utils/appLanguage.js'
 import { host } from '@/services/host.js'
 import { confirmPaidTranscription as confirmCore } from '@/utils/paidTranscribeConfirm.js'
 
@@ -67,5 +68,6 @@ export function confirmPaidTranscription(opts) {
     localPossible: () => !!host.model,
     showDialog,
     t,
+    getLocale: getAppLanguage,
   })
 }

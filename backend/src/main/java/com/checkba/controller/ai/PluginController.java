@@ -95,7 +95,15 @@ public class PluginController {
         private String toolApprovalToken;
     }
 
+    /** 同 /api/skills/list：没登录的人看不到这台服务器装了什么、工具的批准凭据是什么。桌面端不受影响。 */
     @GetMapping("/list")
+    public List<PluginView> list(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (com.checkba.controller.AuthController.getUserIdFromSession(sessionId) == null) {
+            throw new com.checkba.exception.UnauthorizedException("请先登录"); // 200 + code 4010
+        }
+        return listPlugins();
+    }
+
     public List<PluginView> listPlugins() {
         return pluginService.getPlugins().stream().map(this::toView).toList();
     }
@@ -503,7 +511,8 @@ public class PluginController {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error("Sign in required"));
         if (pluginService.getPlugin(pluginId) == null) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(error("Plugin not found"));
-        if (projectId != null && !projectMemberService.hasReadPermission(projectId, userId)) {
+        if (projectId != null && (!projectMemberService.hasReadPermission(projectId, userId)
+                || projectMemberService.isClient(projectId, userId))) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error("No access to this project"));
         }
         Map<String, Object> result = ok();

@@ -102,7 +102,7 @@ class ProjectOverviewConversationsAuthTest {
     }
 
     @Test
-    void 读权限不拒CLIENT_列表层按项目全员可见() {
+    void 读权限即可_客户不可见() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(7L);
             when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
@@ -110,8 +110,9 @@ class ProjectOverviewConversationsAuthTest {
                     .thenReturn(Map.of("conversations", List.of()));
 
             assertNotNull(controller.listConversations(42L, 20, null, null, "sess"));
-            // 读端点不该去问 isClient —— 问了就说明写成写端点的口径了
-            verify(projectMemberService, never()).isClient(anyLong(), anyLong());
+
+            when(projectMemberService.isClient(42L, 7L)).thenReturn(true);
+            assertThrows(IllegalArgumentException.class, () -> controller.listConversations(42L, 20, null, null, "sess"));
         }
     }
 

@@ -51,10 +51,10 @@ public class FileContextLoader {
     private final com.checkba.service.file.ProjectFileTextExtractor textExtractor;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     public FileContextLoader(ProjectFileService projectFileService,
@@ -257,18 +257,20 @@ public class FileContextLoader {
 
             // 跨项目只读文件夹引用：文件夹实际属于其他项目且当前用户有读权限时，
             // 以文件夹归属的项目为准列出其子项（写类工具仍被 ToolFileGuard 拦在当前项目内）。
+            java.util.function.Predicate<ProjectFile> readable = f -> true;
             ProjectFile folder = projectFileService.getFile(folderId);
             if (folder != null && folder.getProjectId() != null && !folder.getProjectId().equals(projectId)) {
                 Long userId = ProjectContextHolder.getUserId();
-                if (userId != null && projectMemberService != null
+                if (fileAccess != null
                         && ProjectContextHolder.mayReadProject(folder.getProjectId())
-                        && projectMemberService.hasReadPermission(folder.getProjectId(), userId)) {
+                        && fileAccess.canRead(folder, userId)) {
                     projectId = folder.getProjectId();
+                    readable = fileAccess.readFilterForProject(projectId, userId);
                 }
             }
 
             List<FolderEntry> allFiles = new ArrayList<>();
-            boolean depthLimited = listFilesRecursive(projectId, folderId, allFiles, "", 0);
+            boolean depthLimited = listFilesRecursive(projectId, folderId, allFiles, "", 0, readable);
 
             // 1. Directory Structure
             sb.append("### Directory Content:\n");
@@ -373,17 +375,19 @@ public class FileContextLoader {
     private record FolderEntry(ProjectFile file, String relativePath) {}
 
     private boolean listFilesRecursive(Long projectId, Long parentId, List<FolderEntry> collector,
-                                       String parentPath, int depth) {
+                                       String parentPath, int depth,
+                                       java.util.function.Predicate<ProjectFile> readable) {
         if (depth > ASSEMBLER_FOLDER_MAX_DEPTH) return true;
         boolean depthLimited = false;
         List<ProjectFile> children = projectFileService.getFilesByParent(projectId, parentId);
         for (ProjectFile child : children) {
+            if (!readable.test(child)) continue;
             if (!Boolean.TRUE.equals(child.getIsFolder()) && (SensitiveRecoveryKit.isRecoveryFile(child.getName())
                     || SensitiveRecoveryKit.isRecoveryFile(child.getFilePath()))) continue;
             String relativePath = parentPath + child.getName();
             collector.add(new FolderEntry(child, relativePath));
             if (Boolean.TRUE.equals(child.getIsFolder())) {
-                depthLimited |= listFilesRecursive(projectId, child.getId(), collector, relativePath + "/", depth + 1);
+                depthLimited |= listFilesRecursive(projectId, child.getId(), collector, relativePath + "/", depth + 1, readable);
             }
         }
         return depthLimited;

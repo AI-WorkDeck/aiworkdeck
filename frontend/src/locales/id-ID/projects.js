@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Ambil file",
   "catalogFailed": "Transfer gagal",
   "catalogPending": "Komputer tidak merespons. Periksa komputernya, lalu segarkan untuk mencoba lagi.",
-  "catalogQuote": "Transfer ini memerlukan {credits} Kredit. Lanjutkan?",
+  "catalogQuote": "Transfer ini memerlukan sekitar {credits} Kredit. Lanjutkan?",
   "catalogSaved": "File tersimpan",
   "listPurpose": "Temukan dan beralih proyek. Jelajahi file proyek di Explorer.",
   "busyOpeningFile": "Membuka file…",

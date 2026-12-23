@@ -89,6 +89,13 @@ export default {
     create: "New Matter",
   },
   template: "Template",
+  templates: {
+    blank: "Blank",
+    litigation: "Litigation assistant",
+    nonlitigation: "Transactions assistant",
+    contract: "Contract review",
+  },
+  defaultName: "My assistant",
   createScope: "It looks after all matters. You can change this later.",
   createAction: "Create",
 }

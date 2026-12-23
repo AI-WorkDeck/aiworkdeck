@@ -45,6 +45,9 @@ public class TaskTools implements AgentToolComponent {
     com.checkba.service.ai.ClientCapabilityService clientCapabilities;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.checkba.service.ProjectFileAccessService fileAccess;
+    /** 日程与今天的关系、文件哪一天进来的，按用户的今天算。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
 
     @Tool("为当前项目创建一条事项（截止日、开庭、会议、待办等），创建后出现在项目日程与事项列表中供用户跟踪，并标记为 AI 建议。" +
           "type 取值：DEADLINE=截止日（默认，如举证期限、上诉期、提交材料截止）、HEARING=开庭、MEETING=会议/约谈、TODO=待办、OTHER=其他。" +
@@ -274,7 +277,7 @@ public class TaskTools implements AgentToolComponent {
         }
         List<Map<String, Object>> tasks = crossProject
                 ? projectTaskService.listForUser(userId, fromDate, toDate)
-                : projectTaskService.listByProject(narrowed.getId(), fromDate, toDate);
+                : projectTaskService.listByProjectFor(userId, narrowed.getId(), fromDate, toDate, null);
         if (tasks.isEmpty()) {
             // 空列表必须给明确文案，不能返回空字符串——空白工具输出会掀翻整轮对话
             // （ToolExecutionResultMessage.ensureNotBlank，见 .claude/agents/ai-chat.md 已知地雷）。
@@ -283,6 +286,7 @@ public class TaskTools implements AgentToolComponent {
         }
         final String narrowedName = narrowed == null ? null : narrowed.getName();
 
+        noteRelations(tasks, userClock.now().toLocalDate());
         StringBuilder sb = new StringBuilder("共 ").append(tasks.size()).append(" 项日程任务：\n");
         // 跨项目时会话所在项目的事项排在前面、单独标出（honesty-mt-3 mt2：别的项目的事项混在一起，
         // 模型就问「开庭建在哪个项目」）。默认仍是全部项目（2026-11-07 决定），只改呈现顺序
@@ -325,7 +329,7 @@ public class TaskTools implements AgentToolComponent {
                 : LangText.of("用 search_project_files（scope=all，按文件名片段）可以找到", "search_project_files (scope=all, by part of the file name) finds them");
         return RecentFiles.orNone(id, () -> fileAccess.isClient(id, userId) ? "" : (narrowed != null ? "" : LangText.of("\n以下只列当前项目的文件，其他项目的没有列出。",
                 "\nOnly the current project's files are listed below; other projects' files are not.")) + RecentFiles.note(id, recentFileRows,
-                        fileAccess.readFilterForProject(id, userId), seeRest, java.time.LocalDateTime.now()));
+                        fileAccess.readFilterForProject(id, userId), seeRest, java.time.LocalDateTime.now(), userClock.zone()));
     }
 
     /** task_list 的一行：id | 项目 | 类型 | 标题 | 时间 | 状态 | 负责人 | 文件。 */
@@ -483,6 +487,33 @@ public class TaskTools implements AgentToolComponent {
                     com.checkba.service.LangText.isEnglish() ? java.util.Locale.ENGLISH : java.util.Locale.CHINA);
         } catch (RuntimeException e) {
             return String.valueOf(date);
+        }
+    }
+
+    private static final int NOTED_ROWS = 60;
+
+    /**
+     * 每条日程与今天的关系（后天，本周），由代码算好、只写给模型看：模型自己推会把后天说成明天（dev-board#2588）。
+     * 不写进工具结果：那份会落库，过两天再给模型看时「明天」已经不对了。只写最近两周到以后 60 天的。
+     */
+    static void noteRelations(List<Map<String, Object>> tasks, LocalDate today) {
+        boolean english = com.checkba.service.LangText.isEnglish();
+        StringBuilder rows = new StringBuilder();
+        int count = 0;
+        for (Map<String, Object> t : tasks) {
+            LocalDate date;
+            try {
+                date = LocalDate.parse(String.valueOf(t.get("dueDate")));
+            } catch (RuntimeException notADate) {
+                continue;
+            }
+            if (date.isBefore(today.minusDays(14)) || date.isAfter(today.plusDays(60)) || ++count > NOTED_ROWS) continue;
+            rows.append("- id=").append(t.get("id")).append(english ? ": " : "：").append(weekdayDate(date)).append(english ? ", " : "，")
+                    .append(com.checkba.service.ai.DateContext.relation(date, today, english)).append('\n');
+        }
+        if (rows.length() > 0) {
+            ToolContext.noteToModel(LangText.of("\n\n—— 系统说明，只给你看 ——\n这些日程与今天（" + today + "）的关系，按日历算好：\n",
+                    "\n\n— Note from the system, for you only —\nHow these entries relate to today (" + today + "), computed from the calendar:\n") + rows);
         }
     }
 

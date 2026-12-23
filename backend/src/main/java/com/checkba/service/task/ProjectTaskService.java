@@ -14,6 +14,7 @@ import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,8 @@ public class ProjectTaskService {
     private static final String STATUS_DONE = "DONE";
     private static final String SOURCE_USER = "user";
     private static final String SOURCE_AI = "ai";
+    /** 由「下一步」记下的事项。接口只认请求里的 origin=next_step。 */
+    public static final String SOURCE_NEXT_STEP = "next_step";
 
     /** 事项类型枚举（dev-board#895），第一个是默认值。 */
     public static final List<String> TYPES = List.of("DEADLINE", "HEARING", "MEETING", "TODO", "OTHER");
@@ -71,6 +74,10 @@ public class ProjectTaskService {
     private final UserRepository userRepository;
     private final ProjectMemberService projectMemberService;
     private final ProjectService projectService;
+    private final ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
 
     public ProjectTaskService(ProjectTaskRepository taskRepository,
                               ProjectFileRepository projectFileRepository,
@@ -84,6 +91,7 @@ public class ProjectTaskService {
         this.userRepository = userRepository;
         this.projectMemberService = projectMemberService;
         this.projectService = projectService;
+        this.fileAccess = new ProjectFileAccessService(projectMemberService, userRepository, projectFileRepository);
     }
 
     /**
@@ -101,7 +109,7 @@ public class ProjectTaskService {
         }
     }
 
-    /** 创建任务。source 恒为 user，status 恒为 OPEN，uid 现场生成。 */
+    /** 创建任务。source 为 user，status 恒为 OPEN，uid 现场生成。 */
     @Transactional
     public ProjectTask createTask(Long projectId, Long fileId, String title, LocalDate dueDate, LocalTime dueTime, Long userId) {
         return createTask(projectId, TaskDraft.basic(title, dueDate, dueTime, fileId), userId);
@@ -111,6 +119,12 @@ public class ProjectTaskService {
     @Transactional
     public ProjectTask createTask(Long projectId, TaskDraft draft, Long userId) {
         return doCreate(projectId, draft, userId, SOURCE_USER);
+    }
+
+    /** 由项目档案的「下一步」记下的事项：来源另记，客户看不到（用户 2026-12-23 决定）。其余规则与 {@link #createTask} 一致。 */
+    @Transactional
+    public ProjectTask createNextStepTask(Long projectId, TaskDraft draft, Long userId) {
+        return doCreate(projectId, draft, userId, SOURCE_NEXT_STEP);
     }
 
     /**
@@ -266,23 +280,44 @@ public class ProjectTaskService {
                 .orElseThrow(() -> new IllegalArgumentException(LangText.of("任务不存在", "Task not found")));
     }
 
-    /** 单项目任务列表（fileName 已 join，悬空/已删为 null），供 ProjectOverviewController /tasks 用。 */
-    public List<Map<String, Object>> listByProject(Long projectId, LocalDate from, LocalDate to) {
-        return listByProject(projectId, from, to, null);
-    }
-
     /**
-     * 同上，另可按文件过滤（dev-board#895）：fileId 非空时只返回旧列 file_id 或关联表命中该文件的事项。
+     * 单项目任务列表（fileName 已 join，悬空/已删为 null）。fileId 非空时只返回旧列 file_id 或关联表命中该文件的
+     * 事项（dev-board#895）。未按看的人过滤，所以不对外。
      */
-    public List<Map<String, Object>> listByProject(Long projectId, LocalDate from, LocalDate to, Long fileId) {
+    private List<Map<String, Object>> listByProject(Long projectId, LocalDate from, LocalDate to, Long fileId) {
         List<ProjectTask> tasks = fileId == null
                 ? taskRepository.findByProjectIdAndDueDateRange(projectId, lowerBound(from), upperBound(to))
                 : taskRepository.findByProjectIdAndFileIdAndDueDateRange(projectId, fileId, lowerBound(from), upperBound(to));
         return toMaps(tasks);
     }
 
-    /** 跨项目聚合（不含 projectName——由调用方按自己已有的 projectId→name 映射补上）。 */
-    public List<Map<String, Object>> listAcrossProjects(List<Long> projectIds, LocalDate from, LocalDate to) {
+    /** 单项目任务列表，给某个人看（按 {@link #forViewer} 过滤）。接口、工具、插件与手机同步一律用这个。 */
+    public List<Map<String, Object>> listByProjectFor(Long viewerId, Long projectId, LocalDate from, LocalDate to, Long fileId) {
+        // 客户看不到关联文件，按文件筛选对客户恒为空
+        if (fileId != null && fileAccess.isClient(projectId, viewerId)) return List.of();
+        return forViewer(viewerId, listByProject(projectId, from, to, fileId));
+    }
+
+    /** 客户能看到的事项字段（用户 2026-12-23 决定：标题、状态、日期）；其余字段一律置空。新增字段默认不给客户。 */
+    private static final Set<String> CLIENT_FIELDS =
+            Set.of("id", "uid", "projectId", "projectName", "title", "status", "dueDate", "dueTime");
+
+    /** 由「下一步」记下的事项只给律师看；其余事项客户能看到 {@link #CLIENT_FIELDS}。律师看到的不变。 */
+    private List<Map<String, Object>> forViewer(Long viewerId, List<Map<String, Object>> tasks) {
+        Map<Long, Boolean> client = new HashMap<>();
+        List<Map<String, Object>> out = new ArrayList<>(tasks.size());
+        for (Map<String, Object> t : tasks) {
+            if (client.computeIfAbsent((Long) t.get("projectId"), id -> fileAccess.isClient(id, viewerId))) {
+                if (SOURCE_NEXT_STEP.equals(t.get("source"))) continue;
+                t.replaceAll((key, value) -> CLIENT_FIELDS.contains(key) ? value : "files".equals(key) ? List.of() : null);
+            }
+            out.add(t);
+        }
+        return out;
+    }
+
+    /** 跨项目聚合（不含 projectName——由调用方按自己已有的 projectId→name 映射补上）。未按看的人过滤，所以不对外。 */
+    List<Map<String, Object>> listAcrossProjects(List<Long> projectIds, LocalDate from, LocalDate to) {
         if (projectIds == null || projectIds.isEmpty()) {
             return List.of();
         }
@@ -315,7 +350,7 @@ public class ProjectTaskService {
         for (Project p : projectService.getUserProjects(userId)) {
             projectNames.put(p.getId(), p.getName());
         }
-        List<Map<String, Object>> tasks = listAcrossProjects(List.copyOf(projectNames.keySet()), from, to);
+        List<Map<String, Object>> tasks = forViewer(userId, listAcrossProjects(List.copyOf(projectNames.keySet()), from, to));
         for (Map<String, Object> task : tasks) {
             task.put("projectName", projectNames.get(task.get("projectId")));
         }
@@ -443,9 +478,9 @@ public class ProjectTaskService {
         return toMaps(List.of(t)).get(0);
     }
 
-    /** 事项概览计数（dev-board#895），today 取服务器本地日期。 */
-    public Map<String, Object> summarize(List<Long> projectIds) {
-        return summarize(projectIds, LocalDate.now());
+    /** 事项概览计数（dev-board#895），today 取用户的今天（dev-board#2588），不取服务器时区。 */
+    public Map<String, Object> summarize(Long viewerId, List<Long> projectIds) {
+        return summarize(viewerId, projectIds, userClock.now().toLocalDate());
     }
 
     /**
@@ -453,10 +488,10 @@ public class ProjectTaskService {
      * overdue = dueDate 早于今天；today = dueDate 是今天；week = 今天起 7 天内（含今天，即 today..today+6）；
      * nextDue = 按 dueDate/dueTime 排序后第一条 dueDate 不早于今天的事项 DTO，没有则 null。
      */
-    public Map<String, Object> summarize(List<Long> projectIds, LocalDate today) {
+    public Map<String, Object> summarize(Long viewerId, List<Long> projectIds, LocalDate today) {
         List<ProjectTask> open = (projectIds == null || projectIds.isEmpty())
                 ? List.of()
-                : taskRepository.findByProjectIdInAndStatus(projectIds, STATUS_OPEN);
+                : visibleTo(viewerId, taskRepository.findByProjectIdInAndStatus(projectIds, STATUS_OPEN));
         LocalDate weekEnd = today.plusDays(6);
         int overdue = 0;
         int todayCount = 0;
@@ -482,8 +517,13 @@ public class ProjectTaskService {
         m.put("overdue", overdue);
         m.put("today", todayCount);
         m.put("week", week);
-        m.put("nextDue", next == null ? null : toResponseMap(next));
+        m.put("nextDue", next == null ? null : forViewer(viewerId, toMaps(List.of(next))).get(0));
         return m;
+    }
+
+    private List<ProjectTask> visibleTo(Long viewerId, List<ProjectTask> tasks) {
+        return tasks.stream().filter(t -> !SOURCE_NEXT_STEP.equals(t.getSource())
+                || !fileAccess.isClient(t.getProjectId(), viewerId)).toList();
     }
 
     private void validateFileInProject(Long fileId, Long projectId) {

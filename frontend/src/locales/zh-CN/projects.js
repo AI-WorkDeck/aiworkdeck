@@ -19,7 +19,7 @@ export default {
   catalogImport: '取回文件',
   catalogFailed: '取件失败',
   catalogPending: "这台电脑尚未响应，请检查后点击刷新重试",
-  catalogQuote: '本次取件需 {credits} Credits，是否继续？',
+  catalogQuote: '本次取件约需 {credits} Credits，是否继续？',
   catalogSaved: '文件已保存',
 
   // project-list.vue：页头与空态

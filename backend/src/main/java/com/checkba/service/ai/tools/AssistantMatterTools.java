@@ -47,6 +47,9 @@ public class AssistantMatterTools implements AgentToolComponent {
     private final ProjectAiMessageService messages;
     private final ClientCapabilityService capabilities;
     private final boolean localMode;
+    /** 日程与今天的关系、文件哪一天进来的，按用户的今天算（桌面 = 电脑的时区）；手工构造（单测）时按大陆站。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
 
     public AssistantMatterTools(AssistantChatPolicy policy, AssistantService assistants, ProjectFileRepository files,
                                 FileTools fileTools, ProjectTaskService tasks, ProjectAiMessageService messages,
@@ -218,16 +221,17 @@ public class AssistantMatterTools implements AgentToolComponent {
             Long projectId, String conversationId, Long userId) {
         String refused = refuse(matterId, projectId, conversationId, userId);
         if (refused != null) return refused;
-        List<Map<String, Object>> rows = tasks.listByProject(matterId, null, null);
+        List<Map<String, Object>> rows = tasks.listByProjectFor(userId, matterId, null, null, null);
+        TaskTools.noteRelations(rows, userClock.now().toLocalDate());
         // refuse() 已核对本人能用这个案件（可读且不是客户），不必逐份再过滤
         String recent = RecentFiles.orNone(matterId, () -> RecentFiles.note(matterId, files, f -> true,
-                LangText.of("用 list_matter_files（recentDays=" + RecentFiles.DAYS + "）可以看到", "list_matter_files (recentDays=" + RecentFiles.DAYS + ") shows them"), LocalDateTime.now()));
+                LangText.of("用 list_matter_files（recentDays=" + RecentFiles.DAYS + "）可以看到", "list_matter_files (recentDays=" + RecentFiles.DAYS + ") shows them"), LocalDateTime.now(), userClock.zone()));
         if (rows.isEmpty()) return LangText.of("这个案件的日程里没有登记日期或任务。", "Nothing is on this matter's schedule.") + recent;
         StringBuilder sb = new StringBuilder(LangText.of("日程与任务（共 " + rows.size() + " 项）：\n", "Dates and tasks (" + rows.size() + "):\n"));
         // 最近的日期最要紧：超出上限时留靠后的
         for (Map<String, Object> t : rows.subList(Math.max(0, rows.size() - PAGE), rows.size())) {
             sb.append("- id=").append(t.get("id")).append(" | ").append(AssistantPrompt.oneLine(String.valueOf(t.get("title")), 200))
-                    .append(" | ").append(t.get("dueDate"));
+                    .append(" | ").append(TaskTools.weekdayDate(t.get("dueDate")));
             if (t.get("dueTime") != null) sb.append(' ').append(t.get("dueTime"));
             sb.append(" | ").append("DONE".equals(t.get("status")) ? LangText.of("已完成", "done") : LangText.of("未完成", "open")).append('\n');
         }

@@ -35,6 +35,7 @@ import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
 import { getAssistantMatters, updateAssistantMatters } from '@/services/assistants.js'
+import { defaultAssistantName } from '@/utils/assistantNames.js'
 import { errorText } from '@/utils/errorToast.js'
 
 // 「全部」开着时最多列这么多个名字
@@ -72,7 +73,8 @@ export default {
         const scope = await updateAssistantMatters(this.assistantId, { coversAll, projectIds })
         // 不再负责的案件里的交办跟着案件走了：说一声去了哪
         if (scope && scope.movedAssignments > 0) {
-          this.moved = this.$t('assistants.matters.moved', { count: scope.movedAssignments, name: (scope.movedTo || []).join(', ') }, scope.movedAssignments)
+          const names = (scope.movedTo || []).map(name => scope.movedToDefault ? defaultAssistantName(name, key => this.$t(key)) : name)
+          this.moved = this.$t('assistants.matters.moved', { count: scope.movedAssignments, name: names.join(', ') }, scope.movedAssignments)
           uni.$emit('awd:assignments-changed')
         }
         if (!this._again) {

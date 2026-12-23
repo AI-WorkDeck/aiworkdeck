@@ -1153,7 +1153,9 @@ export function useAgentStream() {
                     // X7：不再把「**错误**: HTTP 502」拼进正文。已收到的部分原样保留，
                     // 气泡下方出目录文案 + 重试 + 详情（RootBubble 的 AwdInlineError）。
                     const bubble = currentAssistantBubble.value
-                    bubble.errorNotice = toUserMessage(err, { partial: !!String(bubble.content || '').trim(), desktop: typeof window !== 'undefined' && !!window.checkbaDesktop })
+                    // 发送前就被同意闸拦下（还没有轮次、不会有 SSE）：与流内一样出同意卡，同意后原样重发这一问
+                    if (err.reason === 'cross_border_consent_required') bubble.consentRequired = true
+                    else bubble.errorNotice = toUserMessage(err, { partial: !!String(bubble.content || '').trim(), desktop: typeof window !== 'undefined' && !!window.checkbaDesktop })
                     currentAssistantBubble.value.isStreaming = false
                     isStreaming.value = false
                     agentRunStatus.value = 'ERROR'

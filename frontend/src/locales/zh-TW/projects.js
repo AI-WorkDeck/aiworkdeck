@@ -19,7 +19,7 @@ export default {
   "catalogImport": "取回檔案",
   "catalogFailed": "取件失敗",
   "catalogPending": "這台電腦尚未響應，請檢查後點選重新整理重試",
-  "catalogQuote": "本次取件需 {credits} Credits，是否繼續？",
+  "catalogQuote": "本次取件約需 {credits} Credits，是否繼續？",
   "catalogSaved": "檔案已儲存",
   "listPurpose": "查詢和切換專案；專案內的檔案請在檔案總管中檢視。",
   "busyOpeningFile": "正在開啟檔案…",

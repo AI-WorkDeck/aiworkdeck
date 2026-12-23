@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Soumettre la transcription dans le cloud",
   "paidConfirmBody": "AI WorkDeck transcrira cet enregistrement pour vous et facturera des Credits sur votre solde de compte selon la durée de l'audio. Les frais sont réservés dès la soumission, et le traitement peut toujours être facturé même si aucune parole n'est détectée.",
   "paidConfirmDuration": "Durée de l'audio : {duration}",
-  "paidConfirmEstimate": "Coût estimé : environ {credits} Credits (arrondi à la minute entière ; le montant final facturé peut différer)",
+  "paidConfirmEstimate": "Coût estimé : environ {credits} Credits (le montant final facturé peut différer)",
   "paidConfirmPerMinute": "Tarif : environ {credits} Credits par minute (le montant final facturé peut différer)",
   "paidConfirmInsufficient": "Solde insuffisant : le coût estimé dépasse le solde de votre compte, la transcription risque de ne pas aboutir.",
   "paidConfirmLocalHint": "Pour conserver l'audio sur cet appareil sans dépenser de Credits, annulez, puis activez « Conserver les enregistrements sur cet appareil » sous Voix > Enregistrement de réunion pour transcrire localement.",

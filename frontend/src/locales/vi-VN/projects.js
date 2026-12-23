@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Lấy tệp",
   "catalogFailed": "Chuyển tệp thất bại",
   "catalogPending": "Máy tính không phản hồi. Hãy kiểm tra rồi làm mới để thử lại.",
-  "catalogQuote": "Phần chuyển này tốn {credits} Credit. Tiếp tục?",
+  "catalogQuote": "Phần chuyển này tốn khoảng {credits} Credit. Tiếp tục?",
   "catalogSaved": "Đã lưu tệp",
   "listPurpose": "Tìm và chuyển dự án. Duyệt tệp dự án trong Explorer.",
   "busyOpeningFile": "Đang mở tệp…",

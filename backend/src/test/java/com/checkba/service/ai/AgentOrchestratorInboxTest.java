@@ -545,6 +545,38 @@ class AgentOrchestratorInboxTest {
         verify(tools, times(1)).execute(eq("browse_url"), any(), any());
     }
 
+    /** 运行中插进来的消息：附件正文不进消息栈（只有用户那句话进），模型得自己去读，所以点名「没打开」（dev-board#2588）。 */
+    @Test
+    void aFileAttachedMidRunIsNotCountedAsRead() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        org.mockito.Mockito.doReturn(1L).when(messageService).countByConversationId(any());   // 对话的第一句
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            release.await(5, TimeUnit.SECONDS);
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        doAnswer(inv -> {
+            if ("这周有哪些日期？".equals(inv.getArgument(2, String.class))) {
+                inv.getArgument(11, ContextTurnSink.class).attachment("5550", "传票.docx", "docx", "file", false);
+            }
+            return new ArrayList<ChatMessage>(List.of(SystemMessage.from("system"), UserMessage.from("q")));
+        }).when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("done")));
+        AgentInboxItem first = inbox.submit(request("original", "mid-1", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId(), false));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        AiAgentController.AgentChatRequest steer = request("这周有哪些日期？", "mid-2", "steer");
+        AiAgentController.ContextItem file = new AiAgentController.ContextItem();
+        file.setId("5550");
+        file.setName("传票.docx");
+        steer.setContextItems(List.of(file));
+        inbox.submit(steer, 7L);
+        release.countDown();
+        run.join(5000);
+        assertTrue(modelRequests.get(1).stream().anyMatch(m -> text(m).contains("〈传票.docx〉：没打开")), modelRequests.get(1).toString());
+    }
+
     @Test
     void steeringAttachmentIsAugmentedIntoTheNextModelRequest() throws Exception {
         CountDownLatch toolEntered = new CountDownLatch(1);

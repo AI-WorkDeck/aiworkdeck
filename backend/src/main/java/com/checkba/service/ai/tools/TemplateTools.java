@@ -70,7 +70,7 @@ public class TemplateTools implements AgentToolComponent {
         for (Long id : ids) {
             Optional<ProjectFile> opt = projectFileRepository.findById(id);
             if (opt.isEmpty()) {
-                return "Error: File not found in database: " + id;
+                return ToolFileGuard.notInProject(id);
             }
             ProjectFile pf = opt.get();
             String denied = ToolFileGuard.rejectIfOutsideProject(pf);

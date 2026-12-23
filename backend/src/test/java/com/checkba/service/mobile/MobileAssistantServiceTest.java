@@ -602,6 +602,7 @@ class MobileAssistantServiceTest {
             assertFalse(sent.contains("OTHER_ACCOUNT_SECRET"));
             if(calls.getAndIncrement()==0) {
                 assertTrue(sent.contains("现在是"+today) && sent.contains(zone.getId()),"prompt carries today's date in the calendar zone");
+                assertTrue(sent.contains(com.checkba.service.ai.DateContext.calendar(today,false)),"weekdays come from the calendar table");
                 assertTrue(specs.stream().anyMatch(spec -> "read_calendar".equals(spec.name())));
                 assertFalse(sent.contains("合成开庭准备"),"calendar data is only sent after the tool call");
                 return Response.from(AiMessage.from(List.of(ToolExecutionRequest.builder().id("cal").name("read_calendar").arguments("{}").build())));

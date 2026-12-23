@@ -111,7 +111,7 @@ class AssistantMatterToolsTest {
         extractor = mock(ProjectFileTextExtractor.class);
         when(extractor.extractText(any())).thenAnswer(inv -> "正文：" + inv.getArgument(0, ProjectFile.class).getName());
         FileTools fileTools = new FileTools(mock(ProjectFileService.class), files, null, null, null, null, null, null, extractor);
-        fileTools.setProjectMemberService(members);
+        fileTools.setFileAccess(new com.checkba.service.ProjectFileAccessService(members, users, files));
         fileTools.setProjectService(projectService);
         ProjectTaskService tasks = new ProjectTaskService(taskRows, files, taskFiles, users, members, projectService);
         ProjectAiMessageService messages = mock(ProjectAiMessageService.class);
@@ -124,8 +124,10 @@ class AssistantMatterToolsTest {
         taskTools.recentFileRows = listed;
         taskTools.clientCapabilities = capabilities;
         taskTools.fileAccess = new com.checkba.service.ProjectFileAccessService(members, users, files);
-        registry = new ToolRegistry(List.of(fileTools, taskTools, assignmentTools,
-                new AssistantMatterTools(policy, assistants, listed, fileTools, tasks, messages, capabilities, true)),
+        AssistantMatterTools matterTools = new AssistantMatterTools(policy, assistants, listed, fileTools, tasks, messages, capabilities, true);
+        // 桌面：按电脑的时区，与用例里的 LocalDateTime.now() 一致
+        taskTools.userClock = matterTools.userClock = new com.checkba.service.UserClock(true, "cn");
+        registry = new ToolRegistry(List.of(fileTools, taskTools, assignmentTools, matterTools),
                 new PluginService(), capabilities);
         registry.setAssistantChatPolicy(policy);
         registry.init();
@@ -205,11 +207,17 @@ class AssistantMatterToolsTest {
         return call(tool, args, assistant.getHomeProjectId(), alice);
     }
 
+    /** 给模型的那一份：结果 + 工具只写给模型看的（ToolContext.modelNote）；律师看得到的只有结果，见 {@link #visible}。 */
     String call(String tool, String args, Long projectId, Long userId) {
-        String out = registry.execute(tool, args, new ToolContext(projectId, "conv-1", userId, "m")).output();
+        StringBuilder note = new StringBuilder();
+        String out = registry.execute(tool, args, new ToolContext(projectId, "conv-1", userId, "m", List.of(), null, null, null, null, null, null, null, null, note::append)).output() + note;
         assertNull(ProjectContextHolder.getProjectId(), "nothing of this call is left on the thread");
         assertTrue(ProjectContextHolder.mayReadProject(uncovered), "the read limit is lifted with it");
         return out;
+    }
+
+    String visible(String tool, String args) {
+        return registry.execute(tool, args, new ToolContext(assistant.getHomeProjectId(), "conv-1", alice, "m")).output();
     }
 
     // ---------------------------------------------------------------- looking at matters
@@ -239,7 +247,7 @@ class AssistantMatterToolsTest {
         assertTrue(inFolder.contains("合同.docx") && !inFolder.contains("起诉状"), inFolder);
         assertEquals("[文件 合同.docx]\n正文：合同.docx", call("read_matter_file", "{\"matterId\":" + covered + ",\"fileId\":" + exhibit + "}"));
         String schedule = call("list_matter_tasks", "{\"matterId\":" + covered + "}");
-        assertTrue(schedule.contains("id=" + t.getId() + " | 开庭 | 2027-01-15 | 未完成"), schedule);
+        assertTrue(schedule.contains("id=" + t.getId() + " | 开庭 | 2027-01-15 周五 | 未完成"), schedule);
     }
 
     @Test
@@ -330,6 +338,27 @@ class AssistantMatterToolsTest {
         assertFalse(en.replaceAll("[^ ]*来件\\d\\.docx", "").codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN), en);
     }
 
+    /** 律师在过程卡里看到、也会落库的那一份：文件名与日期；没有内部编号、写给 AI 的话、过两天就不对的「今天」。 */
+    @Test
+    void theVisibleScheduleHasNoIdsOrInstructions() {
+        file(covered, null, "开庭传票.docx", false);
+        ProjectTask t = new ProjectTask();
+        t.setUid(UUID.randomUUID().toString());
+        t.setProjectId(covered);
+        t.setTitle("核对明细");
+        t.setDueDate(LocalDate.now());
+        t.setStatus("OPEN");
+        t.setSource("user");
+        t.setUserId(alice);
+        t.setType("TODO");
+        t.setPriority("NORMAL");
+        taskRows.save(t);
+        String args = "{\"matterId\":" + covered + "}", out = visible("list_matter_tasks", args), copy = call("list_matter_tasks", args);
+        assertTrue(out.contains("这个案件的文件里可能还有日程以外的日期。最近 14 天进来或更新的文件（共 1 份）：\n- 开庭传票.docx，进来或更新于 "), out);
+        assertFalse(out.contains("fileId") || out.contains("还没读") || out.contains("今天") || out.contains("本周") || out.contains("系统说明"), out);
+        assertTrue(copy.startsWith(out) && copy.contains("今天，本周") && copy.contains("- fileId=") && copy.contains("还没读就不能说没有别的期限"), copy);
+    }
+
     /** 一次导入一批扫描件，时间几乎相同：传票排在前面，没列出的也写明算在内、去哪里看。 */
     @Test
     void aSummonsIsNamedEvenWhenManyFilesCameInTogether() {
@@ -411,8 +440,9 @@ class AssistantMatterToolsTest {
 
     /** 普通对话的一轮里调 task_list。 */
     private String taskList(String project, Long projectId) {
+        StringBuilder note = new StringBuilder();
         return registry.execute("task_list", project == null ? "{}" : "{\"project\":\"" + project + "\"}",
-                new ToolContext(projectId, "conv-2", alice, "m", List.of(), null, "run-1", null, null, null, null, null)).output();
+                new ToolContext(projectId, "conv-2", alice, "m", List.of(), null, "run-1", null, null, null, null, null, null, note::append)).output() + note;
     }
 
     /** 带了文件夹时，「没有近期文件」只说这个文件夹；文件夹写错了如实说找不到。 */
@@ -637,6 +667,23 @@ class AssistantMatterToolsTest {
         assertEquals(assistants.resolveForMatter(alice, covered).getId(), a.getAssistantId());
         assertTrue(create(",\"matterId\":" + uncovered, covered).startsWith("Error:"), "never lands on another matter from here");
         assertEquals(1, assignmentRows.count());
+    }
+
+    /** 确认卡「交给：…」与确认后的回话都用这个名字：默认助理没改过名就跟着当前语言，改过的原样。 */
+    @Test
+    void theCardNamesAnUntouchedDefaultAssistantInTheCurrentLanguage() {
+        Long id = assistants.ensureDefault(alice).getId();
+        java.util.function.Function<Long, List<String>> named = chat -> java.util.stream.Stream.of("zh-CN", "en-US").map(lang ->
+                com.checkba.service.AppLanguageScope.call(lang, () -> targets.resolve("{" + DRAFT + (chat.equals(covered) ? "" : ",\"matterId\":" + covered) + "}", chat, alice).assistantName())).toList();
+        Long home = assistantRows.findById(id).orElseThrow().getHomeProjectId();
+        for (String stored : List.of("我的助理", "My assistant")) {
+            assistants.update(alice, id, stored, null, null);
+            assertEquals(List.of("我的助理", "My assistant"), named.apply(covered), "from the matter's chat");
+            assertEquals(List.of("我的助理", "My assistant"), named.apply(home), "from its own chat");
+        }
+        assistants.update(alice, id, "小林", null, null);
+        assertEquals(List.of("小林", "小林"), named.apply(covered));
+        assertEquals(List.of("小林", "小林"), named.apply(home));
     }
 
     @Test
