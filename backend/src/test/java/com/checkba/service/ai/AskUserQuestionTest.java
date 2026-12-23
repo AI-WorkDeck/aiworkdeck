@@ -70,6 +70,22 @@ class AskUserQuestionTest {
         assertEquals("core", new ToolDisclosurePolicy(true).categoryOf(AskUserQuestion.TOOL_NAME));
     }
 
+    /** 走查（dev-board#2588）：让律师选案件时，选项说明里只有「案件ID 5」。 */
+    @Test
+    void optionsNameTheMatterAndNeverShowItsId() {
+        AskUserQuestion q = AskUserQuestion.of("给哪个案件设？（案件 ID：5 或另一个）", "[{\"label\":\"只设衡川重工买卖合同纠纷\",\"description\":\"案件ID 5\"},"
+                + "{\"label\":\"砚川物流仓库租赁（案件 ID：6）\",\"description\":\"matter ID: 6, lease\"},"
+                + "{\"label\":\"matterId=7\",\"description\":\"李四案\"}]", null, null, "a");
+        assertEquals(List.of(new AskUserQuestion.Option("只设衡川重工买卖合同纠纷", ""),
+                new AskUserQuestion.Option("砚川物流仓库租赁", "lease"), new AskUserQuestion.Option("李四案", "")), q.options());
+        assertFalse((q.toMarkup() + q.toEventJson()).matches("(?is).*(案件|matter)\\s*ID.*"), q.toMarkup());
+        // 只有编号、说不出名字的选项：让模型写上案件名重发
+        assertThrows(IllegalArgumentException.class, () -> AskUserQuestion.of("哪个？", "[\"案件ID 5\",\"案件ID 6\"]", null, null, "a"));
+        // 不是内部编号的说明一字不动
+        assertEquals("案件身份：原告，2026-05-01 立案", AskUserQuestion.of("哪个？",
+                "[{\"label\":\"甲\",\"description\":\"案件身份：原告，2026-05-01 立案\"},\"乙\"]", null, null, "a").options().get(0).description());
+    }
+
     @Test
     void toolReturnsOkForValidArgumentsAndErrorForInvalidOnes() {
         ToolRegistry r = registry();

@@ -29,6 +29,7 @@ import AwdLoadingBlock from '@/components/AwdLoadingBlock.vue'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import AssistantAvatarPicker from './AssistantAvatarPicker.vue'
 import { getAssistant, updateAssistant } from '@/services/assistants.js'
+import { defaultAssistantName } from '@/utils/assistantNames.js'
 import { trackProfileSave, profileSaveSettled, unsavedProfile, keepUnsavedProfile } from '@/utils/assistantProfileSaves.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -47,6 +48,12 @@ export default {
     visible: { type: Boolean, default: true },
   },
   data: () => ({ saved: null, draft: null, error: null, saveError: '', justSaved: false, deleting: false }),
+  watch: {
+    // 切换界面语言时默认助理的名字跟着变；正在改的不动
+    'assistant.name'(name) {
+      if (this.saved && this.draft.name === this.saved.name) this.draft.name = this.saved.name = name
+    },
+  },
   mounted() { this._alive = true; this.load() },
   beforeUnmount() {
     this._alive = false
@@ -61,7 +68,8 @@ export default {
         await profileSaveSettled(this.assistant.id)
         const detail = await getAssistant(this.assistant.id)
         const unsaved = unsavedProfile(this.assistant.id)
-        const saved = { name: detail.name || '', avatar: detail.avatar || '', persona: detail.persona || '' }
+        const name = detail.name || ''
+        const saved = { name: this.assistant.isDefault ? defaultAssistantName(name, key => this.$t(key)) : name, avatar: detail.avatar || '', persona: detail.persona || '' }
         this.draft = { ...saved, ...unsaved }
         this.saved = saved
         if (this.changes()) this.saveError = this.$t('assistants.saveFailed')

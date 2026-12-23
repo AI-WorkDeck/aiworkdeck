@@ -138,7 +138,8 @@ class AssistantContextAssemblyTest {
 
     @Test
     void theAssistantIsToldNotToMentionInternalNumbersOrToolNames() {
-        bothLanguages(true, "不说内部编号和工具名", "Never mention internal numbers or tool names");
+        bothLanguages(true, "不说内部编号和工具名（案件 ID、文件 ID、某某工具都不提，回答和提问的选项里都一样）：只说案件名、文件名",
+                "Never mention internal numbers or tool names (matter IDs, file IDs, the names of tools), in answers or in the options of a question. Use the matter's name and the file's name");
     }
 
     @Test

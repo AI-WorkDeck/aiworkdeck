@@ -56,6 +56,26 @@ test('每个助理一个标签：打开第二次只聚焦，不同助理各开�
   assert.equal(isContextEligibleTab(wb.leftFiles[0]), false)
 })
 
+test('默认助理没改过名：清单与标签跟着界面语言，切语言就地换；改过名、别的助理的不动', async () => {
+  let name = 'マイアシスタント'
+  const wb = workbench({ list: [mine({ name: 'My assistant' }), other({ name: 'My assistant' })], $t: key => key === 'assistants.defaultName' ? name : key })
+  wb.nameAssistants()
+  await wb.openAssistantTab(1)
+  await wb.openAssistantTab(2)
+  const shown = () => [wb.assistantState.items.map(item => item.name), wb.leftFiles.map(tab => tab.name)]
+  assert.deepEqual(shown(), [['マイアシスタント', 'My assistant'], ['マイアシスタント', 'My assistant']])
+  name = 'مساعدي'
+  wb.nameAssistants()
+  assert.deepEqual(shown(), [['مساعدي', 'My assistant'], ['مساعدي', 'My assistant']])
+  wb.patchAssistant({ id: 1, avatar: 'plum:A' })
+  assert.equal(wb.assistantById(1).name, 'مساعدي', '改别的不影响名字')
+  wb.patchAssistant({ id: 1, name: '小林' })
+  name = 'Mon assistant'
+  wb.nameAssistants()
+  assert.deepEqual(shown(), [['小林', 'My assistant'], ['小林', 'My assistant']])
+  assert.match(read('pages/project-overview/project-overview.vue'), /refreshLocalizedLabels\(\) \{\n.*\n\s+this\.nameAssistants\(\)/, '切语言时走一次')
+})
+
 test('已在右栏的助理就地聚焦；深链给了不存在的 id 或没给，打开默认助理', async () => {
   const wb = workbench({ rightFiles: [{ id: 'assistant:2', tabType: 'assistant', assistantId: 2, name: '诉讼助理' }] })
   await wb.openAssistantTab('2')

@@ -92,6 +92,11 @@ public record AskUserQuestion(String id, String question, String header,
     private static final Pattern FILL_IN_TAIL = Pattern.compile(
             "\\s*[—–\\-:：,，(（]+\\s*(?:请|please|type|fill|在).*$", Pattern.CASE_INSENSITIVE);
 
+    /** 案件的内部编号（「案件ID 5」「（案件 ID：6）」「matter ID: 5」）：只给工具用，提问卡上不出现（dev-board#2588）。 */
+    private static final String MATTER_ID_CORE = "(?:案件|matter)\\s*ID\\s*[:：=#]?\\s*\\d+";
+    private static final Pattern MATTER_ID = Pattern.compile("\\s*[（(【\\[]\\s*" + MATTER_ID_CORE + "\\s*[）)】\\]]"
+            + "|[\\s，,、;；·|]*(?<![a-z])" + MATTER_ID_CORE, Pattern.CASE_INSENSITIVE);
+
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -113,7 +118,7 @@ public record AskUserQuestion(String id, String question, String header,
      */
     public static AskUserQuestion of(String question, String optionsRaw, Boolean multiSelect,
                                      String header, String id) {
-        String q = clean(question);
+        String q = withoutMatterId(clean(question));
         if (q.isEmpty()) {
             throw new IllegalArgumentException("'question' is required: write the one thing you need the user to decide.");
         }
@@ -197,6 +202,18 @@ public record AskUserQuestion(String id, String question, String header,
                 label = clean(item == null ? "" : String.valueOf(item));
             }
             label = label.replace('\n', ' ').replace('\r', ' ');
+            boolean labelled = !label.isEmpty();
+            label = withoutMatterId(label);
+            description = withoutMatterId(description);
+            if (labelled && label.isEmpty()) {
+                // 选项只写了编号：说明里有名字就用它，没有就让模型写上案件名重发
+                if (description.isEmpty()) {
+                    throw new IllegalArgumentException("An option names a matter only by its internal ID. "
+                            + "Use the matter's name as the label.");
+                }
+                label = description;
+                description = "";
+            }
             if (label.isEmpty() || OTHER_LABELS.contains(label.toLowerCase(Locale.ROOT))) {
                 continue;
             }
@@ -278,6 +295,11 @@ public record AskUserQuestion(String id, String question, String header,
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\n", " ").replace("\r", " ");
+    }
+
+    private static String withoutMatterId(String s) {
+        String out = MATTER_ID.matcher(s).replaceAll("");
+        return out.equals(s) ? s : out.replaceFirst("^[\\s，,、;；:：·|—-]+", "").strip();
     }
 
     private static String clean(String s) {

@@ -9328,6 +9328,7 @@ export default {
 
     refreshLocalizedLabels() {
       if (typeof this.$t !== 'function') return
+      this.nameAssistants()
       if (!this.currentUser || !this.currentUser.displayName) {
         this.userDisplayName = this.$t('workbench.defaultUserName')
       }

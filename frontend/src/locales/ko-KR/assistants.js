@@ -89,6 +89,13 @@ export default {
     create: "새 사건",
   },
   template: "템플릿",
+  templates: {
+    blank: "비어 있음",
+    litigation: "소송 어시스턴트",
+    nonlitigation: "자문 어시스턴트",
+    contract: "계약서 검토",
+  },
+  defaultName: "내 어시스턴트",
   createScope: "모든 사건을 담당합니다. 나중에 바꿀 수 있습니다.",
   createAction: "만들기",
 }

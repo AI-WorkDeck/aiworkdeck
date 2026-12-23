@@ -687,6 +687,7 @@ public class AssignmentService {
         UserAssistant assistant = assistants == null ? null : assistants.findForAssignment(a).orElse(null);
         m.put("assistantId", assistant == null ? a.getAssistantId() : assistant.getId());
         m.put("assistantName", assistant == null ? null : assistant.getName());
+        m.put("assistantIsDefault", assistant != null && Boolean.TRUE.equals(assistant.getIsDefault()));
         m.put("title", a.getTitle());
         m.put("instruction", a.getInstruction());
         Map<String, Object> trigger = new LinkedHashMap<>();
