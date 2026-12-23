@@ -14,6 +14,7 @@ export const mutations = [
   { name: 'product name', edits: [['desktop/package.json', /"productName": "[^"]+"/, '"productName": "Changed"'], ['desktop/electron-builder.config.cjs', /productName: [^,\n]+/, "productName: 'Changed'"]] },
   { name: 'update feed', edits: [['desktop/main/services/update-service.js', /'https:\/\/www\.aiworkdeck\.com\/update\/desktop\/manifest\.json'/, "'https://changed.example/manifest.json'"], ['desktop/main/services/update-service.js', /= brand\.update\.manifestUrls\b/, "= { default: ['https://changed.example/manifest.json'] }"]] },
   { name: 'data folder', edits: [['desktop/main/awd-home.js', /(homeDir\(env\), )[^)]+\)/, "$1'.changed')"]] },
+  { name: 'packaged data folder', edits: [['desktop/electron-builder.config.cjs', /(return )brand(\n)/, "$1{ ...brand, ids: { ...brand.ids, dataDirName: '.changed' } }$2"], ['desktop/electron-builder.config.cjs', /JSON\.stringify\(packagedBrand\(loaded\)/, "JSON.stringify({ ...packagedBrand(loaded), ids: { ...packagedBrand(loaded).ids, dataDirName: '.changed' } }"]] },
   { name: 'port', edits: [['desktop/main/services/backend-service.js', /DESKTOP_PORT_CHAIN = .+/, 'DESKTOP_PORT_CHAIN = [5269, 5369, 6169]']] },
   { name: 'Windows file type', edits: [['desktop/build/win/file-associations.nsh', /!define AWD_FILE_PROGID "[^"]+"/, '!define AWD_FILE_PROGID "example.changed"'], ['desktop/electron-builder.config.cjs', /AWD_FILE_PROGID: [^,\n]+/, "AWD_FILE_PROGID: 'example.changed'"]] },
 ]
@@ -60,5 +61,7 @@ export function collectPackaged(app) {
   const { version, ...pkg } = JSON.parse(asar.members.find((m) => m.name === 'package.json').data)
   const frameworks = path.join(contents, 'Frameworks')
   const helpers = Object.fromEntries(fs.readdirSync(frameworks).filter((f) => f.endsWith('.app')).sort().map((f) => [f, plist(path.join(frameworks, f, 'Contents/Info.plist')).CFBundleIdentifier]))
-  return { 'packaged.json': { bundle: path.basename(app), info, 'package.json': pkg, helpers } }
+  const { ids, update, keys, features } = readJson(path.join(contents, 'Resources/brand.json'))
+  const brand = { dataDir: ids.dataDirName, ports: ids.ports, manifestUrls: update.manifestUrls, publicKey: keys.update, buildProfile: features.buildProfile }
+  return { 'packaged.json': { bundle: path.basename(app), info, 'package.json': pkg, helpers, brand } }
 }

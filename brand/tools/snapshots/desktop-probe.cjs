@@ -71,10 +71,14 @@ const builder = base
   ? JSON.parse(JSON.stringify(merge(require(path.join(root, 'desktop', base))(), own)).replaceAll(JSON.stringify(root + path.sep).slice(1, -1), ''))
   : own
 const now = Date.parse('2026-12-23T00:00:00Z')
+// Loading the configuration wrote the brand.json that is packaged; an installed app reads that file, not the folder.
+const packagedFile = path.join(root, 'desktop/bundled/brand/brand.json')
+const packaged = base ? (({ ids, update, keys, features }) => ({ dataDir: ids.dataDirName, ports: ids.ports, manifestUrls: update.manifestUrls, publicKey: keys.update, buildProfile: features.buildProfile }))(JSON.parse(fs.readFileSync(packagedFile, 'utf8'))) : undefined
 process.stdout.write(JSON.stringify({
   strings,
   package: { name: pkg.name, productName: pkg.productName || null, description: pkg.description, author: pkg.author },
   builder,
+  packaged,
   dataDir: path.relative(home, dataDir({})),
   ports: DESKTOP_PORT_CHAIN,
   update: { cn: update.manifestUrls('cn', now), intl: update.manifestUrls('intl', now), none: update.manifestUrls(null, now), publicKey: update.UPDATE_PUBKEY_PEM },

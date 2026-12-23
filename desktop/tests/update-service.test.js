@@ -958,7 +958,7 @@ test('the manifest is verified with the key of the packaged brand', async (t) =>
 })
 
 // A licensee numbers its builds of our X.Y.Z as X.Y.Z-<brand id>.<n>, passed at build time.
-test('licensee versions order by build number; every other suffix stays invalid', () => {
+test('licensee versions order by build number; every other suffix stays invalid', (t) => {
   const script = `const o = require('./main/services/overlay')
     const c = (a, b) => o.compareVersions(a, b)
     console.log(JSON.stringify([
@@ -971,6 +971,12 @@ test('licensee versions order by build number; every other suffix stays invalid'
     cwd: path.join(__dirname, '..'), env: { ...process.env, AWD_BRAND_DIR: dir }, encoding: 'utf8' }))
   assert.deepStrictEqual(run(path.join(__dirname, '../../brand/fixtures/acme')), [1, 1, 1, 1, 1, -1, -1, -1, '0.98', null])
   assert.deepStrictEqual(run(''), [0, 0, 0, -1, 1, -1, 0, -1, null, null], 'the default brand knows no suffix of another brand')
+  // validate refuses such an id; if it gets this far, a release candidate still stays older
+  const rcBrand = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-rc-brand-'))
+  t.after(() => fs.rmSync(rcBrand, { recursive: true, force: true }))
+  fs.cpSync(path.join(__dirname, '../../brand/fixtures/acme'), rcBrand, { recursive: true })
+  fs.writeFileSync(path.join(rcBrand, 'brand.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(rcBrand, 'brand.json'), 'utf8')), id: 'rc' }))
+  assert.equal(run(rcBrand)[5], -1)
   for (const [a, b, want] of [['0.98.0', '0.97.9', 1], ['0.98.0', '0.98.0', 0], ['0.9.10', '0.9.9', 1], ['1.0.0', '0.99.99', 1]]) assert.equal(overlay.compareVersions(a, b), want)
 })
 

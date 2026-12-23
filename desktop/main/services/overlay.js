@@ -35,8 +35,10 @@ const { brand } = require('../brand')
 const CURRENT_FILE = 'current.json'
 
 // X.Y.Z, or a licensee's X.Y.Z-<brand id>.<n>: its n-th build of our X.Y.Z, newer than plain X.Y.Z (n = 0).
-// Any other suffix (-rc.1, another brand) stays invalid.
-const VERSION = new RegExp(`^(\\d+)\\.(\\d+)\\.(\\d+)(?:-${brand.id}\\.(\\d+))?$`)
+// Any other suffix (-rc.1, another brand) stays invalid; the default brand has no suffix, as in every release so far.
+// validate.mjs refuses a brand id that is a word for test versions; here such an id gets no suffix either.
+const SUFFIX = brand.isDefault || /^(alpha|beta|rc|pre|preview|dev|nightly|canary)\d*$/.test(brand.id) ? '' : `(?:-${brand.id}\\.(\\d+))?`
+const VERSION = new RegExp(`^(\\d+)\\.(\\d+)\\.(\\d+)${SUFFIX}$`)
 
 function parseVersion(v) {
   const m = VERSION.exec(String(v || '').trim())
