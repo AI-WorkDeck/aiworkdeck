@@ -1,0 +1,65 @@
+{
+  "cn": {
+    "pro": {
+      "name": {
+        "zh": "顶点专业包",
+        "en": "Acme Plus"
+      },
+      "monthly": 8800,
+      "intro": 1200,
+      "credits": {
+        "monthly": 33000,
+        "weekly": 11000
+      },
+      "products": {
+        "appstore": "plus.monthly.cny.88"
+      }
+    },
+    "topUp": {
+      "amounts": [
+        2000,
+        7000
+      ],
+      "products": {
+        "appstore": {
+          "topup.cny.20": 2000,
+          "topup.cny.70": 7000
+        }
+      }
+    },
+    "unlocks": {
+      "clipboard.unlimited": 600
+    },
+    "marketplace": {
+      "authorPercent": 55,
+      "paidSubmissions": true
+    }
+  },
+  "intl": {
+    "pro": {
+      "name": {
+        "zh": "顶点专业包",
+        "en": "Acme Plus"
+      },
+      "monthly": 1300,
+      "credits": {
+        "monthly": 4100,
+        "weekly": 1700
+      }
+    },
+    "topUp": {
+      "amounts": [
+        700,
+        1600,
+        4400
+      ]
+    },
+    "unlocks": {
+      "stage.unlimited": 450
+    },
+    "marketplace": {
+      "authorPercent": 60,
+      "paidSubmissions": false
+    }
+  }
+}

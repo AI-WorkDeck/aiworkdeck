@@ -134,3 +134,26 @@ test('the source block is optional', () => {
 test('a schema keyword without an implementation is an error', () => {
   assert.throws(() => checkSchema({}, { oneOf: [] }, 1), /does not implement/)
 })
+
+test('pricing.json is optional, and wrong prices are named', () => {
+  const change = (fn) => broken(({ edit }) => edit('pricing.json', fn))
+  assert.equal(broken(({ dir }) => fs.rmSync(path.join(dir, 'pricing.json'))), '')
+  assert.equal(change((p) => { delete p.intl; p.cn = { topUp: p.cn.topUp } }), '', 'every block counts by itself')
+  assert.match(change((p) => { p.cn.pro.monthly = 88.5 }), /pricing\.json cn\.pro\.monthly: must be integer/)
+  assert.match(change((p) => { p.cn.pro.monthly = 1000001 }), /cn\.pro\.monthly: is above 1000000/)
+  assert.match(change((p) => { p.cn.pro.intro = p.cn.pro.monthly }), /cn\.pro\.intro: must be below monthly/)
+  assert.match(change((p) => { p.cn.pro.credits.weekly = 99999999 }), /cn\.pro\.credits\.weekly: must not be above/)
+  assert.match(change((p) => { p.intl.topUp.amounts.reverse() }), /intl\.topUp\.amounts: must be in rising order/)
+  assert.match(change((p) => { p.cn.marketplace.authorPercent = 101 }), /authorPercent: is above 100/)
+  assert.match(change((p) => { p.cn.yearly = 1 }), /cn\.yearly: is not a known key/)
+  assert.match(broken(({ edit, write }) => { write('pricing.json', '{"cn":{"topUp":{"amounts":[1]}}}'); edit('brand.json', (b) => { b.sites.cn.enabled = false; b.sites.default = 'intl' }) }), /pricing\.json cn: the site is not enabled/)
+  assert.match(broken(({ write }) => write('pricing.json', '{')), /pricing\.json: /)
+  assert.match(validateBrand(ACME).prices[0], /Acme Plus ¥88\.00 for 30 days \(first three months ¥12\.00 each\); top-up ¥20\.00, ¥70\.00/)
+})
+
+test('a language with its own lockup needs one for dark backgrounds when the brand has one', () => {
+  const logo = (fn) => broken(({ edit }) => edit('brand.json', (b) => fn(b.assets.logo)))
+  assert.match(logo((l) => { delete l.locales['en-US'].lockupOnDark }), /logo\.locales\.en-US\.lockupOnDark: is missing/)
+  assert.match(logo((l) => { l.locales['en-US'].lockup = 'logo/none.png' }), /logo\/none\.png does not exist/)
+  assert.match(logo((l) => { l.locales['xx-XX'] = l.locales['en-US'] }), /"xx-XX" is not one of the languages/)
+})
