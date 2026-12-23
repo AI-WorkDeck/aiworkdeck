@@ -8,7 +8,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, tokenValues } from './lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, DEFAULT_BRAND_ID, KIT_DIR, brandDir, canonicalLocale, getPath, hashTree, isTodo, leaves, missingUnlocks, tokenValues } from './lib/brand.mjs'
 import { checkSchema } from './lib/schema.mjs'
 
 const SECRET_EXTENSIONS = /\.(p12|pfx|jks|keystore|p8|mobileprovision|env)$/i
@@ -244,7 +244,7 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
     else if (PENDING[channel]) notes.push(...problems.map((p) => `${p}; they come with ${PENDING[channel]}`))
     else errors.push(...problems)
   }
-  errors.push(...textErrors(), ...priceErrors(json.pricing, sites))
+  errors.push(...textErrors(), ...priceErrors(json.pricing, sites), ...missingUnlocks(brand, json.pricing))
 
   // Two brands on one computer: nothing of the default brand may come back.
   if (brand.id === DEFAULT_BRAND_ID) {

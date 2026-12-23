@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { DEFAULT_BRAND_DIR, KIT_DIR } from '../lib/brand.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, loadBrand } from '../lib/brand.mjs'
 import { checkSchema } from '../lib/schema.mjs'
 import { registryKeyErrors, validateBrand } from '../validate.mjs'
 
@@ -156,4 +156,26 @@ test('a language with its own lockup needs one for dark backgrounds when the bra
   assert.match(logo((l) => { delete l.locales['en-US'].lockupOnDark }), /logo\.locales\.en-US\.lockupOnDark: is missing/)
   assert.match(logo((l) => { l.locales['en-US'].lockup = 'logo/none.png' }), /logo\/none\.png does not exist/)
   assert.match(logo((l) => { l.locales['xx-XX'] = l.locales['en-US'] }), /"xx-XX" is not one of the languages/)
+})
+
+test('the default brand cannot lose its prices by accident', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-'))
+  try {
+    const dir = path.join(tmp, 'aiworkdeck')
+    const file = path.join(dir, 'pricing.json')
+    fs.cpSync(DEFAULT_BRAND_DIR, dir, { recursive: true })
+    const good = fs.readFileSync(file, 'utf8')
+    const errors = () => validateBrand(dir, { defaultDir: dir }).errors.join('\n')
+    assert.equal(errors(), '')
+    const without = (site, unlock) => { const p = JSON.parse(good); delete p[site].unlocks[unlock]; fs.writeFileSync(file, JSON.stringify(p)) }
+    without('intl', 'stage.unlimited')
+    assert.match(errors(), /pricing\.json intl\.unlocks\.stage\.unlimited: is missing; without it the default brand would lose this limit/)
+    assert.throws(() => loadBrand({ dir, env: {} }), /intl\.unlocks\.stage\.unlimited/)
+    fs.writeFileSync(file, good.slice(0, 100))
+    assert.match(errors(), /pricing\.json: /)
+    assert.throws(() => loadBrand({ dir, env: {} }), /pricing\.json/)
+    fs.rmSync(file)
+    assert.match(errors(), /pricing\.json cn\.unlocks\.clipboard\.unlimited: is missing/)
+    assert.throws(() => loadBrand({ dir, env: {} }), /pricing\.json cn\.unlocks\.clipboard\.unlimited/)
+  } finally { fs.rmSync(tmp, { recursive: true }) }
 })

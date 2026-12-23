@@ -161,6 +161,8 @@ AI use costs your users is then only a setting of your own server. To sell somet
   words, so read its lines that begin with `sells`.
 - Every block is optional and counts by itself: `pro` (the plan, 30 days), `topUp`, `unlocks` (one-time purchases) and
   `marketplace`. What is absent is not sold on that site.
+- `unlocks` lifts the free limits of the clipboard and the file stage. When you sell no unlock, that limit does not apply.
+  Limits that protect your server (storage, file size, how long files are kept) are settings of the server and stay.
 - `intro` is the price for each of the first three months. `credits` is the AI use included, in the same unit.
 - `products` in `pro` and `topUp` holds the product ids you made in the app shops. Without them the phone apps sell nothing.
 
