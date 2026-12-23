@@ -678,3 +678,130 @@ test('整条路径（真宿主 + 真主列）：非主人的律师点「标为�
     unmount()
   }
 })
+
+// ---- 只凭记录先画、主角是任务、又有手填的下一步：给它留位 ----
+const SEVERAL = (n) => [TASKS[0], ...Array.from({ length: n }, (_, i) => ({ id: 10 + i, projectId: 3, title: '事项' + i, dueDate: day(i < 1 ? 1 : 3 + i), status: 'OPEN' }))]
+const layout = (w) => ({
+  blocks: [...w.el.querySelectorAll('.next-column > *')].map((el) => el.className.split(' ').at(-1)),
+  rows: [...w.el.querySelectorAll('.next-row')].map((r) => (r.dataset.rowKey || r.querySelector('.next-row-title').textContent)),
+  toggle: w.el.querySelector('.next-tasks .next-view-all')?.textContent,
+  title: w.el.querySelector('.next-tasks .next-group-title').textContent,
+})
+
+for (const [what, n] of [['没超过上限', 2], ['超过上限，第 5 行留给它', 7]]) {
+  test(`手填的下一步先占一个空行（${what}）：确认前没有它的文字，确认后原位换成它，其余一行都不动`, async () => {
+    const w = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH, conversations: [], tasks: SEVERAL(n) })
+    const slot = w.el.querySelector('[data-row-key="next"]')
+    assert.ok(slot)
+    assert.ok(['next-row', 'next-task-row', 'is-reserved'].every((c) => slot.classList.contains(c)), '与真实行同一个行类，高度由它定')
+    assert.equal(slot.getAttribute('aria-hidden'), 'true')
+    assert.equal(slot.children.length, 0, '没有勾选圈、按钮、文字')
+    assert.equal(slot.textContent.trim(), '')
+    assert.doesNotMatch(w.el.innerHTML, /跟法官/)
+    const before = layout(w), nodes = [...w.el.querySelectorAll('.next-row')]
+    assert.deepEqual(before.rows, n === 2 ? ['task-10', 'next', 'task-11', '底稿.docx'] : ['task-10', 'next', 'task-11', 'task-12', 'task-13', '底稿.docx'])
+    assert.equal(before.toggle, n === 2 ? undefined : '查看全部（8）', '数字已经算上它')
+    const moved = [] // 只看原来那批行；TransitionGroup 会临时插一个克隆来探测样式，不算
+    const real = nodes.map((el) => el.outerHTML)
+    new window.MutationObserver((list) => { for (const m of list) if (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].some((x) => nodes.includes(x))) moved.push(m) }).observe(w.el, { childList: true, subtree: true })
+    Object.assign(w.vm, { ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true })
+    await settle()
+    assert.deepEqual(layout(w), before)
+    assert.deepEqual([...w.el.querySelectorAll('.next-row')], nodes, '同一批元素，没有重建')
+    assert.equal(moved.length, 0)
+    nodes.forEach((el, i) => { if (el !== slot) assert.equal(el.outerHTML, real[i]) })
+    assert.equal(slot.querySelector('.next-row-title').textContent, '跟法官通个气')
+    assert.ok(slot.querySelector('.next-check'))
+    assert.equal(slot.getAttribute('aria-hidden'), null)
+    assert.ok(slot.classList.contains('is-revealed') && !slot.classList.contains('is-reserved'))
+  })
+}
+
+test('手填的下一步被急事挤到第 5 行时，占位也在第 5 行', async () => {
+  const urgent = Array.from({ length: 7 }, (_, i) => ({ id: i + 1, projectId: 3, title: 'T' + i, dueDate: day(i - 9), status: 'OPEN' }))
+  const w = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH, tasks: urgent })
+  assert.deepEqual(layout(w).rows.slice(0, 5), ['task-2', 'task-3', 'task-4', 'task-5', 'next'])
+  assert.ok(w.el.querySelector('[data-row-key="next"]').classList.contains('is-reserved'))
+})
+
+test('占着位、结果确认是客户：没有占位也没有下一步；没有手填下一步、或一开始就确定是律师的，不占位', async () => {
+  const w = await workbench({ currentUser: { id: 7, role: 'USER' }, leftPaneKey: 'home' }, { storage: RECORD(), ...RICH })
+  assert.ok(w.el.querySelector('.is-reserved'))
+  Object.assign(w.vm, { ...OTHERS, projectMembersFailed: true })
+  await settle()
+  assert.match(w.text(), /核对签收单/)
+  assert.equal(w.el.querySelector('.is-reserved, .is-revealed, [data-row-key="next"]'), null)
+  assert.doesNotMatch(w.el.innerHTML, /跟法官/)
+  unmount()
+  const none = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH, nextStep: '' })
+  assert.equal(none.el.querySelector('[data-row-key="next"]'), null)
+  unmount()
+  const local = await workbench({ currentUser: { id: 7, role: 'USER' } }, { desktop: true, ...RICH })
+  const row = local.el.querySelector('[data-row-key="next"]')
+  assert.match(row.textContent, /跟法官通个气/)
+  assert.ok(!row.classList.contains('is-reserved') && !row.classList.contains('is-revealed'))
+})
+
+test('样式源码检查（不是真排版）——占位行与真实行同高：行高由 .next-row 定，占位不改高度；行内内容的最小高度与它一致', () => {
+  const css = readFileSync(new URL('../../src/components/project-home/project-next-pane.scss', import.meta.url), 'utf8')
+  const rule = (sel) => css.match(new RegExp('\\n' + sel.replace(/[.>*]/g, '\\$&') + ' \\{([^}]*)\\}'))[1]
+  assert.match(rule('.next-row'), /min-height: 36px/)
+  assert.match(rule('.next-row-main'), /min-height: 36px/)
+  assert.equal(rule('.next-row.is-reserved').trim(), 'pointer-events: none;')
+})
+
+test('留的位都用得上：任务多少条、收起还是展开，确认前后的行与「查看全部」逐项相同；它该当主角时整列不画，也就没有空位', async () => {
+  const user = { id: 7, role: 'USER' }
+  const confirm = { ...OTHERS, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true, canWriteProject: true }
+  const urgent = (n) => Array.from({ length: n }, (_, i) => ({ id: i + 1, projectId: 3, title: 'T' + i, dueDate: day(i - 9), status: 'OPEN' }))
+  for (const tasks of [...[0, 1, 3, 4, 5, 6, 8].map(SEVERAL), ...[2, 5, 6, 7, 8].map(urgent)]) {
+    for (const act of [null, '.next-tasks .next-view-all', '.next-hero-peers']) {
+      const w = await workbench({ currentUser: user }, { storage: RECORD(), ...RICH, conversations: [], tasks })
+      const button = act && w.el.querySelector(act)
+      if (act && !button) { unmount(); continue }
+      if (button) { button.click(); await settle() }
+      const before = layout(w)
+      assert.equal(w.el.querySelectorAll('.is-reserved').length, 1)
+      Object.assign(w.vm, confirm); await settle()
+      assert.deepEqual(layout(w), before, `${tasks.length} 条 ${act}`)
+      assert.equal(w.el.querySelectorAll('.is-reserved').length, 0)
+      assert.match(w.el.querySelector('[data-row-key="next"]').textContent, /跟法官/)
+      unmount()
+    }
+  }
+  const hero = await workbench({ currentUser: user }, { storage: RECORD(), ...RICH, tasks: [TASKS[1]] })
+  assert.equal(hero.text(), '')
+  assert.equal(hero.el.querySelector('.is-reserved'), null)
+})
+
+test('占着位时名单一直没结论，15 秒到了整页一起换成客户版：客户首屏或客户版概览里都没有空行', async (ctx) => {
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const leftPaneKey of ['files', 'home']) {
+    const w = await workbench({ currentUser: { id: 7, role: 'USER' }, leftPaneKey }, { storage: RECORD(), ...RICH })
+    const seen = []
+    new window.MutationObserver(() => seen.push([!!w.el.querySelector('.is-reserved'), !!w.el.querySelector('.next-hero')])).observe(w.el, { childList: true, subtree: true, attributes: true })
+    w.vm.armIdentityDeadline()
+    ctx.mock.timers.tick(14900); await settle()
+    assert.ok(w.el.querySelector('.is-reserved'))
+    ctx.mock.timers.tick(100); await settle()
+    assert.equal(w.el.querySelector('.is-reserved, [data-row-key="next"]'), null)
+    if (leftPaneKey === 'files') assert.equal(w.text(), '选择文件开始工作')
+    else assert.match(w.text(), /^任务.*核对签收单/)
+    assert.ok(seen.every(([slot, hero]) => !slot || hero), '没有主角已经撤了、空行还在的一刻')
+    unmount()
+  }
+  ctx.mock.timers.reset()
+})
+
+test('空位对读屏和键盘不可见：aria-hidden、没有可聚焦的东西、点不了；列表没有报条数的语义，「撤销后焦点」也不会落进去', async () => {
+  const w = await workbench({ currentUser: { id: 7, role: 'USER' } }, { storage: RECORD(), ...RICH, tasks: SEVERAL(2) })
+  const slot = w.el.querySelector('.is-reserved')
+  assert.equal(slot.getAttribute('aria-hidden'), 'true')
+  assert.equal(slot.querySelectorAll('*').length, 0)
+  for (const a of ['tabindex', 'role', 'title', 'aria-label']) assert.equal(slot.getAttribute(a), null, a)
+  assert.equal(w.el.querySelectorAll('.next-tasks [role=list], .next-tasks [role=listitem], .next-tasks [aria-live], .next-tasks [aria-setsize], .next-tasks [aria-rowcount], .next-tasks ul, .next-tasks ol').length, 0)
+  const sent = w.app.calls.length
+  slot.click(); await settle()
+  assert.equal(w.app.calls.length, sent)
+  assert.ok([...w.el.querySelectorAll('button')].every((b) => !slot.contains(b)))
+})

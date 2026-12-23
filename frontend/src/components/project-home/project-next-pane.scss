@@ -268,6 +268,15 @@
   border-top: 1px solid var(--awd-border-subtle);
 }
 
+/* 占位行：高度就是上面的行高，里面没有东西，也不响应指针 */
+.next-row.is-reserved {
+  pointer-events: none;
+}
+
+.next-row.is-revealed > * {
+  animation: next-fade var(--awd-motion-base) ease-out;
+}
+
 /* 悬停底色向两侧各伸出一点，文字仍与组标题对齐 */
 .next-row::before {
   content: '';
@@ -484,7 +493,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .next-hero-text.is-swapped { animation: none; }
+  .next-hero-text.is-swapped,
+  .next-row.is-revealed > * { animation: none; }
   .next-undo-enter-active,
   .next-undo-leave-active,
   .next-btn,

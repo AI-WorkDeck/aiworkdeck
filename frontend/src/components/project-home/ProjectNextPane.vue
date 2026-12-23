@@ -95,7 +95,8 @@
       <text v-else-if="showNothing" class="next-nothing">{{ $t('projects.next.nothingYet') }}</text>
 
       <!-- 主角之外的任务 -->
-      <view v-if="showTasks" class="next-group next-tasks">
+      <!-- 换成客户版时整组重画：不让撤下来的行（含空位）自己再淡出一段 -->
+      <view v-if="showTasks" :key="rules.isClient ? 'client' : 'lawyer'" class="next-group next-tasks">
         <view class="next-group-head">
           <text class="next-group-title" role="heading" aria-level="2">{{ $t(hero && (hero.kind === 'task' || hero.kind === 'next') ? 'projects.next.tasksTitle' : 'projects.next.tasksTitlePlain') }}</text>
           <component :is="'button'" v-if="rules.canEdit && !heroIsFile" type="button" class="next-link next-add-task" @click="$emit('open-task', null)"><LinkGlyph name="plus" />{{ $t('projects.next.addTask') }}</component>
@@ -103,7 +104,8 @@
         <!-- TransitionGroup 每次重画都要逐行量位置，强制整页布局（资源管理器那几百行也算在内）。
              所以它里面只读内容不变就不变的值：taskRows / fileRowList / mayEdit，不直接读 rules、fileList -->
         <TransitionGroup name="next-row" tag="div" class="next-rows">
-          <view v-for="row in taskRows" :key="row.key" class="next-row next-task-row" :data-row-key="row.key">
+          <view v-for="row in taskRows" :key="row.key" class="next-row next-task-row" :class="{ 'is-reserved': row.reserved, 'is-revealed': row.revealed }" :data-row-key="row.key" :aria-hidden="row.reserved ? 'true' : null">
+            <template v-if="!row.reserved">
             <component
               :is="'button'"
               v-if="mayEdit"
@@ -124,6 +126,7 @@
               <span v-if="row.assignee" class="next-row-meta next-row-assignee" :title="row.assignee">{{ row.assignee }}</span>
               <span v-if="row.when.text" class="next-row-meta next-row-when" :class="row.when.tone && 'is-' + row.when.tone">{{ row.when.text }}</span>
             </component>
+            </template>
           </view>
         </TransitionGroup>
         <component :is="'button'" v-if="tasksToggle" type="button" class="next-link next-view-all" :aria-expanded="taskList.more ? 'false' : 'true'" @click="toggleAllTasks">{{ tasksToggle }}</component>
@@ -198,6 +201,8 @@ import { completeNextStep, undoNextStep, isDraftTwin } from '@/components/projec
 const UNDO_MS = 6000
 /** 连点只算一次：完成后主角立刻换成下一件，第二下会落在下一件的同一个按钮上。 */
 const DOUBLE_CLICK_MS = 600
+/** 占位行只要「有这一行」：算行时就不把下一步的文字带进来 */
+const RESERVED = 'reserved'
 const NO_FILES = { recent: [], total: 0, templateFileId: null, rootNames: [] }
 const NO_CONVERSATIONS = { rows: [], more: false }
 
@@ -252,6 +257,8 @@ export default {
       expandTier: '',
       expandAll: false,
       dropActive: false,
+      /** 手填的下一步先占着一个空行、身份确认后才露出来：露出来的那一下淡入 */
+      nextRevealed: false,
       /** 主角在眼前换过人：换的那一下淡入，第一次出现不淡 */
       heroSwapped: false,
     }
@@ -365,8 +372,15 @@ export default {
       const mark = '\u0001'
       return this.$t('projects.next.open', { name: mark }).split(mark).map((s) => s.trim())
     },
+    /**
+     * 只凭记录先画时，列表里给手填的下一步留一个等高的空行：确认后原位换成它，已经显示的都不动。
+     * 它该当主角时整列还没画（heroWithheld）；主角是任务时 buildTaskRows 一定把它放在可见行里，所以留的位都用得上
+     */
+    nextReserved() {
+      return this.rules.provisional && !!profileField(this.projectId, 'nextStep')
+    },
     taskList() {
-      return buildTaskRows({ tasks: this.tasks, nextStep: this.nextStep, hero: this.hero, access: this.rules, now: this.now, expandTier: this.expandTier, expandAll: this.expandAll })
+      return buildTaskRows({ tasks: this.tasks, nextStep: this.nextReserved ? RESERVED : this.nextStep, hero: this.hero, access: this.rules, now: this.now, expandTier: this.expandTier, expandAll: this.expandAll })
     },
     /** 列表末尾那一行：还有没列出来的就「查看全部」，已经展开过上限就「收起」 */
     tasksToggle() {
@@ -379,12 +393,12 @@ export default {
     },
     taskRows() {
       const rows = this.taskList.rows.map((row) => {
-        if (row.kind === 'next') return { key: row.key, taskId: null, title: row.text, assignee: '', when: { text: '', tone: '' } }
+        if (row.kind === 'next') return { key: row.key, taskId: null, reserved: this.nextReserved, revealed: this.nextRevealed, title: row.text, assignee: '', when: { text: '', tone: '' } }
         const task = row.task
         const others = !this.rules.isClient && !this.rules.provisional && task.assigneeId != null && !isMine(task, this.rules)
         return { key: row.key, taskId: task.id, title: task.title || '', assignee: others ? personalName(task.assigneeName) : '', when: taskWhen(task, this.tr, this.now, this.locale) }
       })
-      return this.keepRows('tasks', rows, (r) => [r.key, r.title, r.assignee, r.when.text, r.when.tone])
+      return this.keepRows('tasks', rows, (r) => [r.key, r.reserved, r.revealed, r.title, r.assignee, r.when.text, r.when.tone])
     },
     fileList() {
       return fileRows(this.files, this.hero)
@@ -603,6 +617,7 @@ export default {
       const before = this.access
       // 确认过一次就不再退回「只凭记录」：身份重查期间那三样不闪
       const provisional = this.provisional && (!before || before.provisional)
+      if (this.nextReserved && !provisional) this.nextRevealed = true
       this.access = { userId: this.userId, canEdit: this.canEdit && !this.isClient, isClient: this.isClient, provisional }
       // 变成客户或失去写权限：撤销条里有刚完成的那句话，也撤不了了
       if (!this.access.canEdit) {
@@ -635,6 +650,7 @@ export default {
       this.expandAll = false
       this.dropActive = false
       this.heroSwapped = false
+      this.nextRevealed = false
       this.lockedUntil = 0
       this.undoing = false
       this.completion = null
