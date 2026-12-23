@@ -113,7 +113,7 @@ cd /root/aiworkdeck/deploy/self-host
 |---|---|
 | `https://www.example.test/web/` | 网页版编辑器，里面有示例合同。向 AI 提问会得到一句固定的模拟回答 |
 | `https://case.example.test/client/` | 客户门户的登录页。直接打开 `case.example.test` 显示 404，是正常的 |
-| `https://app.example.test/` | 浏览器版工作台。只有把 `ENABLE_APP` 设为 `1` 才有 |
+| `https://app.example.test/` | 浏览器版工作台。只有把 `ENABLE_APP` 设为 `1` 才有。用户名 `admin`，口令用下面的 `admin` 命令查看 |
 
 后台口令用这条命令查看。初始管理员口令只在第一次启动的日志里出现，请马上登录改掉：
 
