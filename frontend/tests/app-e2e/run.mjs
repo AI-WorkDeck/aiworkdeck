@@ -3228,7 +3228,7 @@ try {
   await step('J12 反向护栏：不出现工作台中文空态文案', async () => {
     // 只钉这一个具体串（文件名等用户数据本来就含中文，不能全页禁 CJK）。
     const t = await textOf()
-    for (const zh of ['选择文件开始工作', '最近文件', '之后的任务']) {
+    for (const zh of ['选择文件开始工作', '最近文件', '最近的文件', '其他文件', '其他任务']) {
       if (t.includes(zh)) throw new Error('en-US 下工作台仍出现中文空态文案「' + zh + '」')
     }
   })
@@ -3257,9 +3257,12 @@ try {
       await sleep(300)
     }
     await page.waitForFunction(() => {
-      const t = document.body.innerText || ''
-      // 命名项目没开标签时中栏是项目概览（dev-board#2641）
-      return !!document.querySelector('.project-next-pane') && t.includes('Recent files')
+      // 命名项目没开标签时中栏是项目概览（dev-board#2641）。主角是最近的文件时列表叫「Other files」，
+      // 主角是任务或下一步时叫「Recent files」，两种都算；栏目标题一律不许带中文。
+      const pane = document.querySelector('.project-next-pane')
+      const files = pane && pane.querySelector('.next-files .next-group-title')
+      return !!files && ['Recent files', 'Other files'].includes(files.innerText.trim())
+        && [...pane.querySelectorAll('.next-hero-eyebrow, .next-group-title')].every((e) => !/[一-鿿]/.test(e.innerText))
     }, { timeout: 15000 })
   })
 

@@ -81,17 +81,23 @@ async function seedDemoProject() {
   demoCreatedAt = Date.now()
   if (!proj || !proj.id) throw new Error('建演示项目失败: ' + JSON.stringify(proj).slice(0, 200))
   const files = fs.readdirSync(DEMO_DIR).filter((n) => n.endsWith('.docx')).sort()
+  const pending = []
   for (const name of files) {
     const bytes = fs.readFileSync(path.join(DEMO_DIR, name))
     const created = await api('/api/projects/' + proj.id + '/files/file', {
       method: 'POST', body: { parentId: null, name, fileType: 'docx', fileSize: bytes.length },
     })
     if (!created || !created.id) throw new Error('建文件失败: ' + name)
+    pending.push({ id: created.id, name, bytes })
+  }
+  // 倒着写字节：概览把最近改过的文件当主角，时间按分钟比、同一分钟按名字排。正着写时若中途跨了分钟，
+  // 主角会从 01 变成后写的那份；倒着写，跨不跨分钟都是 01、02、03、04。
+  for (const { id, name, bytes } of pending.reverse()) {
     // 新项目的版本库初始化期间写入会回 423 VERSION_BUSY（未开始写），等它让出再写
     for (let attempt = 1; ; attempt++) {
       const form = new FormData()
       form.append('file', new Blob([bytes]), name)
-      const r = await fetch(BACKEND + '/api/files/' + created.id + '/upload', { method: 'POST', headers: { 'X-App-Language': 'zh-CN' }, body: form })
+      const r = await fetch(BACKEND + '/api/files/' + id + '/upload', { method: 'POST', headers: { 'X-App-Language': 'zh-CN' }, body: form })
       if (r.status === 423 && attempt < 60) { await sleep(500); continue }
       const j = await r.json().catch(() => null)
       if (!r.ok || !j || j.code !== 0) throw new Error('写字节失败: ' + name + ' HTTP ' + r.status)
@@ -150,7 +156,8 @@ async function normalizeTimes(page) {
       const t = n.textContent
       const v = t
         .replace(/\d+\s*(秒|分钟|小时|天)前/g, '刚刚')
-        .replace(/(今天|昨天) \d{1,2}:\d{2}/g, '今天 09:30')
+        // 页面时钟停在建项目那一刻，造数据跨了零点时当天的时间会写成「12月24日 00:01」
+        .replace(/(今天|昨天|(\d{4}年)?\d{1,2}月\d{1,2}日) \d{1,2}:\d{2}/g, '今天 09:30')
         .replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?/g, '2026-03-18 09:30')
         .replace(/\d{4}-\d{2}-\d{2}/g, '2026-03-18')
       if (v !== t) n.textContent = v
@@ -291,8 +298,17 @@ const SHOTS = [
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
       await clickTitle(page, '项目概览')
-      await waitText(page, '最近文件')
+      // 左栏：案件信息 + 动态（两条版本记录）；中栏：演示项目没有任务和下一步，主角是最近的文件
+      // （实心「打开」+「添加任务」），文件列表等各组数据都到齐才渲染，等到它画面就不再变
+      await page.waitForSelector('.project-home-pane .profile-header', { visible: true, timeout: 20000 })
       await waitText(page, '初始版本')
+      await waitText(page, '等 4 份文件')
+      await page.waitForFunction(() => {
+        const pane = document.querySelector('.project-next-pane')
+        const title = pane && pane.querySelector('.next-hero[data-hero="file"] .next-hero-title')
+        return !!title && title.innerText.trim() === '01-购销合同.docx'
+          && pane.querySelectorAll('.next-file-row').length === 3 && !!pane.querySelector('.next-hero .next-add-task')
+      }, { timeout: 20000 })
     },
   },
   {
@@ -473,7 +489,9 @@ try {
     try {
       await shot.prepare(page, { base, projectId })
       await page.addStyleTag({ content: FREEZE_CSS })
-      await page.mouse.move(0, (shot.viewport || VIEWPORT).height - 1) // 鼠标挪开，避免悬停态进截图
+      // 鼠标挪开，避免悬停态进截图。停在 (0,0)：2x 截图过程中 Chrome 会按一半坐标重算悬停，
+      // 停在左下角时会落到左侧导航中间那一项上（macOS 上实见）
+      await page.mouse.move(0, 0)
       await page.evaluate(() => document.fonts.ready)
       await sleep(800)
       await normalizeTimes(page)
