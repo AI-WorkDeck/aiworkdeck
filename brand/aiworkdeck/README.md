@@ -8,7 +8,8 @@ Not here yet:
 
 - `legal/`: the texts are TypeScript modules in the website repo (`content/legal/`).
 - `templates/email/`: the emails are built in code (website `lib/mail-auth.ts` and others, backend `service/mail/`).
-- `store/`: App Store and Google Play texts only, without release notes and the address files.
+- `store/`: "what's new" texts. They are written for every release and are in `release-notes/` of aiworkdeck-mobile. The
+  links, categories and, without `copyright.txt`, the copyright line are made from `brand.json`.
 
 Kept as they are although they look wrong, because the default brand must not change:
 
