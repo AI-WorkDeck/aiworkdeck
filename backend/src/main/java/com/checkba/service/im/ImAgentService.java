@@ -376,6 +376,9 @@ public class ImAgentService {
     }
 
     private static String failureMessage(Exception failure) {
+        // 缺跨境单独同意不是额度问题：原样说清楚（dev-board#2650）
+        if (failure instanceof com.checkba.service.account.AccountException account
+                && com.checkba.service.ai.CrossBorderConsentService.REASON.equals(account.getReason())) return account.getMessage();
         if (failure instanceof com.checkba.service.account.AccountException account) return switch(account.getKind()) {
             case NOT_CONNECTED, UNAUTHORIZED -> com.checkba.service.LangText.of("请重新连接AI WorkDeck账户后重试", "Please reconnect your AI WorkDeck account and try again");
             case CONFLICT -> com.checkba.service.LangText.of("当前账户的AI额度不可用，请检查账户余额与额度后重试", "AI quota is unavailable for this account; please check your balance and quota and try again");

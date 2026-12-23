@@ -1126,8 +1126,8 @@ public class ChatModelFactory {
     public boolean crossBorderConsentRequired(Long userId) {
         return crossBorderConsent != null
                 && resolveProvider() == AiModelProperties.Provider.AWD_CLOUD
-                && platformAiChannel.usesMachineKey(userId)
-                && crossBorderConsent.isRequired();
+                && (platformAiChannel.usesMachineKey(userId) ? crossBorderConsent.isRequired()
+                        : platformAiChannel.usesUserKey(userId) && !crossBorderConsent.hasUserConsent(userId));
     }
 
     /** Check before starting asynchronous paid work so callers receive the account error directly. */
@@ -1137,10 +1137,15 @@ public class ChatModelFactory {
         }
     }
 
-    /** 平台通道模型每次发送前过的同意闸（撤回立即生效）；按用户桥接的租户不在此列，返回 null。 */
+    /**
+     * 平台通道模型每次发送前过的同意闸（撤回立即生效）。用户在建模型时就定下来：发送常在别的线程上，
+     * 而带用户密钥的模型按密钥指纹缓存，不会串给别人。
+     */
     private Runnable consentGate() {
-        return crossBorderConsent != null && platformAiChannel.usesMachineKey(PlatformAiUserScope.current())
-                ? crossBorderConsent::requireForPlatformCall : null;
+        if (crossBorderConsent == null) return null;
+        Long userId = PlatformAiUserScope.current();
+        if (platformAiChannel.usesMachineKey(userId)) return crossBorderConsent::requireForPlatformCall;
+        return platformAiChannel.usesUserKey(userId) ? () -> crossBorderConsent.requireForUserCall(userId) : null;
     }
 
     /**
@@ -1154,10 +1159,9 @@ public class ChatModelFactory {
     private PlatformAiKeyService.Resolved platformConnection() {
         Long userId = PlatformAiUserScope.current();
         // 跨境同意闸（问题 130）：撤回后平台通道当场停用，首启默认成平台通道也绕不过去。
-        // 只管机器级账户路径——同意记录按「本机连接的账户 + 站点」落库；按用户桥接的团队服务器租户不在此列。
-        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) {
-            crossBorderConsent.requireForPlatformCall();
-        }
+        // 机器级账户看本机那份同意，用自己密钥的云端用户看他自己那份（dev-board#2650）。
+        Runnable consent = consentGate();
+        if (consent != null) consent.run();
         // 余额闸排在取 key 之前：本地已经缓存过 key 时 apiKey() 根本不联网，
         // 「没充值就不能用」不能只靠取 key 那一刻的 409（见 PlatformCreditsGate）
         platformCreditsGate.ensureCredits(userId);

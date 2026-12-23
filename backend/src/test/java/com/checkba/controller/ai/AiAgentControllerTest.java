@@ -105,6 +105,27 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("dev-board#2650：缺跨境同意——不进收件箱；插件窗格另从 SSE 收到同一句话，其他客户端只看回包")
+    void missingConsentReachesOldAddInPanesOverSse() {
+        when(projectMemberService.hasReadPermission(43L, 7L)).thenReturn(true);
+        when(messageService.canUseConversation("conv-c", 7L)).thenReturn(true);
+        org.mockito.Mockito.doThrow(new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT,
+                "需要你单独同意", com.checkba.service.ai.CrossBorderConsentService.REASON)).when(chatModelFactory).ensurePaidAccess(7L);
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            var req = new AiAgentController.AgentChatRequest();
+            req.setProjectId(43L); req.setConversationId("conv-c"); req.setMessage("hello");
+            org.junit.jupiter.api.Assertions.assertThrows(com.checkba.service.account.AccountException.class, () -> controller.startSession(req, "s", null));
+            org.mockito.Mockito.verifyNoInteractions(sse);
+            req.setClientCapability("office");
+            org.junit.jupiter.api.Assertions.assertThrows(com.checkba.service.account.AccountException.class, () -> controller.startSession(req, "s", null));
+        }
+        verify(sse).send(eq("conv-c"), eq("error"), org.mockito.ArgumentMatchers.<String>argThat(json ->
+                json.contains("需要你单独同意") && json.contains("cross_border_consent_required")));
+        org.mockito.Mockito.verifyNoInteractions(inboxService);
+    }
+
+    @Test
     @DisplayName("dev-board#2588：负责人决定不收客户端的时区——对话请求及其嵌套对象没有时区字段，别加回来")
     void chatRequestHasNoTimeZoneField() throws Exception {
         for (Class<?> type : java.util.List.of(AiAgentController.AgentChatRequest.class, AiAgentController.ContextItem.class)) {

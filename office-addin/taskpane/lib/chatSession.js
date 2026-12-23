@@ -6,7 +6,7 @@ import {
   fetchConversations, fetchModels, fetchSkills, fetchProjectFiles,
   createProjectFile, uploadFileBytes, ensureAddinDefaultProject,
   deleteConversation as apiDeleteConversation, renameConversation as apiRenameConversation,
-  uploadRelayDocument
+  uploadRelayDocument, CONSENT_REASON, crossBorderConsent
 } from './api.js'
 import { createSseConnection, createTagStreamParser, restoreLostTagOpener } from './sse.js'
 import {
@@ -188,6 +188,8 @@ export const passProgress = ref(null)
 export const banner = ref('')
 /** 上一次发送失败（消息已放回输入框）：界面据此在横幅旁给「重试」按钮，下一次发送开始时清零 */
 export const sendFailed = ref(false)
+/** 平台 AI 要这个用户先给跨境单独同意：界面在输入框上方出同意卡 */
+export const consentRequired = ref(false)
 /** 中性提示（灰），如「上一次的任务仍在进行中」 */
 export const notice = ref('')
 export const includeDocument = ref(true)
@@ -422,6 +424,7 @@ export async function activateSession({ settings, projectId }) {
   ctx.projectId = pid
   const gen = ++generation
 
+  consentRequired.value = false
   // 换了项目或账户：旧会话的连接与消息一律丢弃
   closeConnection()
   messages.value = []
@@ -1307,6 +1310,7 @@ function handleEvent(evt, dataStr) {
       if (parsed && parsed.message) msg = parsed.message
       if (parsed && parsed.reason) reason = String(parsed.reason)
     } catch (e) { /* ignore */ }
+    if (reason === CONSENT_REASON) consentRequired.value = true
     if (currentAssistant) {
       // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER 或网关 no_credits）：
       // 载荷若是上游英文原文则换成引导文案，并打 quota 标记让界面展示充值 / Pro 升级入口。
@@ -1316,6 +1320,9 @@ function handleEvent(evt, dataStr) {
       } else if (msg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
         // 零留存拒绝（后端 DATA_POLICY_UNAVAILABLE_MARKER，#2274）：模型暂时没有零留存端点，标记不外漏
         currentAssistant.error = t('dataPolicyUnavailableNotice')
+      } else if (reason === CONSENT_REASON) {
+        // 后端那句是写给没有同意卡的旧窗格的；这里卡片就在下面
+        currentAssistant.error = t('consentCardTitle')
       } else if (reason === 'no_credits' || reason === 'insufficient_credits') {
         currentAssistant.error = msg || t('quotaExhaustedNotice')
         currentAssistant.errorKind = 'quota'
@@ -1769,7 +1776,8 @@ async function steerRunningTurn(prompt, fromInput) {
   } catch (e) {
     if (gen !== generation) return { needSettings: false }
     bubble.receipt = 'failed'
-    banner.value = sendErrorText(e)
+    if (e && e.reason === CONSENT_REASON) consentRequired.value = true
+    else banner.value = sendErrorText(e)
   }
   return { needSettings: false }
 }
@@ -1992,8 +2000,25 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
   }
   if (currentAssistant === assistant) currentAssistant = null
   if (!input.value.trim()) input.value = prompt
+  if (e && e.reason === CONSENT_REASON) {
+    consentRequired.value = true
+    return
+  }
   banner.value = text
   sendFailed.value = true
+}
+
+/** 用户点了「同意并继续」：记下同意，再把留在输入框里的那句话发出去。没记上返回 false。 */
+export async function acceptConsent() {
+  try {
+    await crossBorderConsent(ctx.settings, 'POST')
+  } catch (e) {
+    console.warn('[Addin] 同意没有记上', e)
+    return false
+  }
+  consentRequired.value = false
+  if (input.value.trim() && !streaming.value) await send()
+  return true
 }
 
 /**

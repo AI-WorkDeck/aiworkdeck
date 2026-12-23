@@ -96,6 +96,8 @@ public class AccountDeletionService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileAssistantConsentRepository assistantConsents;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.UserCrossBorderConsentRepository crossBorderConsents;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileProjectSummaryRepository assistantSummaries;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileAssistantTurnRepository assistantTurns;
@@ -174,6 +176,7 @@ public class AccountDeletionService {
         if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
+        if (crossBorderConsents != null) crossBorderConsents.deleteById(userId);
         if (calendarDeliveries != null) calendarDeliveries.deleteByUserId(userId);
         if (calendarPushDevices != null) calendarPushDevices.deleteByUserId(userId);
         if (calendarSnapshots != null) calendarSnapshots.deleteByUserId(userId);

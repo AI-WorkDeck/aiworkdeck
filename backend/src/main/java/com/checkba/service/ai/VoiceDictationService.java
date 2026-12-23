@@ -318,7 +318,9 @@ public class VoiceDictationService {
         return routing == null ? json : OpenRouterStreamingChatModel.withProviderRouting(json, routing);
     }
     private void requireConsent(Long userId) {
-        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        if (crossBorderConsent == null) return;
+        if (platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
+        else if (platformAiChannel.usesUserKey(userId)) crossBorderConsent.requireForUserCall(userId);
     }
 
 }

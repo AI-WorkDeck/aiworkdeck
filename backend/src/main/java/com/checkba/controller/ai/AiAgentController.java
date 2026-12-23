@@ -295,7 +295,17 @@ public class AiAgentController {
         } catch (com.checkba.service.ai.InlineContentCache.CacheMiss e) {
             return inlineContentCacheMiss();
         }
-        chatModelFactory.ensurePaidAccess(userId);
+        try {
+            chatModelFactory.ensurePaidAccess(userId);
+        } catch (com.checkba.service.account.AccountException e) {
+            // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）
+            if (com.checkba.service.ai.CrossBorderConsentService.REASON.equals(e.getReason())
+                    && "office".equalsIgnoreCase(request.getClientCapability())) {
+                sseEmitterService.send(request.getConversationId(), "error",
+                        cn.hutool.json.JSONUtil.toJsonStr(com.checkba.service.account.AccountRequired.envelope(e)));
+            }
+            throw e;
+        }
 
         log.info("Received Agent Chat Request: project={}, conversation={}, mode={}, messageChars={}",
                 request.getProjectId(), request.getConversationId(), request.getAgentMode(), request.getMessage().length());

@@ -3,12 +3,15 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.model.entity.UserCrossBorderConsent;
+import com.checkba.repository.UserCrossBorderConsentRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.site.SiteProfileService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -185,6 +188,66 @@ public class CrossBorderConsentService {
     /** 连着账户、但本账户在本站点没有有效同意：平台通道此刻会被 {@link #requireForPlatformCall()} 拦下。 */
     public boolean isRequired() {
         return currentAccountIdentity() != null && !hasConsent();
+    }
+
+    // ==================== 云端：每个用户自己的同意（dev-board#2650） ====================
+    // 官方云后端替多个用户转发平台 AI（Office / WPS 插件等），「本机连着的账户」那份记录对他们没有意义。
+    // 桌面上给过的同意不带过来：这里只认用户在云端客户端里点过的那一次。
+
+    private UserCrossBorderConsentRepository userConsents;
+
+    @Autowired(required = false)
+    void setUserConsents(UserCrossBorderConsentRepository userConsents) {
+        this.userConsents = userConsents;
+    }
+
+    /** 该用户在本站点有没有有效（同版本、未撤回）的同意。读不到记录一律当没有。 */
+    public boolean hasUserConsent(Long userId) {
+        return !appliesToCurrentSite() || validFor(userId) != null;
+    }
+
+    public String userConsentAtForDisplay(Long userId) {
+        UserCrossBorderConsent row = validFor(userId);
+        return row == null ? "" : row.getConsentAt().toString();
+    }
+
+    private UserCrossBorderConsent validFor(Long userId) {
+        if (userId == null || userConsents == null) return null;
+        return userConsents.findById(userId)
+                .filter(c -> c.getWithdrawnAt() == null && NOTICE_VERSION.equals(c.getNoticeVersion())
+                        && siteProfileService.currentSite().equals(c.getSite()))
+                .orElse(null);
+    }
+
+    public void requireForUserCall(Long userId) {
+        if (hasUserConsent(userId)) return;
+        throw new AccountException(AccountException.Kind.CONFLICT, userConsentNotice(), REASON);
+    }
+
+    /** 旧版插件与没有同意卡的地方只会原样显示这句话，所以下一步要写在里面；文案红线同 {@link #requireForPlatformCall()}。 */
+    public static String userConsentNotice() {
+        return LangText.of(
+                "送入 AI 的内容可能涉及境外处理，需要你单独同意后才能使用平台 AI。关闭并重新打开 Word、Excel 或 PowerPoint 里的 AI WorkDeck 插件，再发送一次，即可看到同意选项。",
+                "Content sent to AI may be processed outside mainland China, so platform AI needs your separate consent. "
+                        + "Close and reopen the AI WorkDeck add-in in Word, Excel or PowerPoint, then send again to see the option.");
+    }
+
+    /** 已有有效同意时不改时间；只记当前站点、当前告知版本。 */
+    public void recordForUser(Long userId) {
+        if (!appliesToCurrentSite() || validFor(userId) != null) return;
+        UserCrossBorderConsent row = new UserCrossBorderConsent();
+        row.setUserId(userId);
+        row.setSite(siteProfileService.currentSite());
+        row.setNoticeVersion(NOTICE_VERSION);
+        row.setConsentAt(Instant.now());
+        userConsents.save(row);
+    }
+
+    public void withdrawForUser(Long userId) {
+        UserCrossBorderConsent row = validFor(userId);
+        if (row == null) return;
+        row.setWithdrawnAt(Instant.now());
+        userConsents.save(row);
     }
 
     /** 当前站点 id（cn / intl），前端按它选「可能涉及境外处理」或「跨境传输」的措辞。 */

@@ -432,6 +432,30 @@ export async function fetchMobileDevices({ serverUrl, token }) {
   }
 }
 
+/** 后端拒绝平台 AI 的原因：这个用户还没有给跨境单独同意，或已撤回（CrossBorderConsentService.REASON）。 */
+export const CONSENT_REASON = 'cross_border_consent_required'
+
+/** HTTP 200 + {code:1, message, reason?} 的业务失败 */
+function businessError(body, fallback) {
+  const err = new Error(body.message || fallback)
+  err.reason = body.reason || ''
+  return err
+}
+
+/**
+ * 本账号的跨境单独同意（dev-board#2650）：method 为 GET 查、POST 给、DELETE 撤回，当场生效。
+ * 返回 {required, applies, consentAt, ...}；旧后端（没有这个端点或没有 applies 字段）返回 null，界面不出入口。
+ */
+export async function crossBorderConsent({ serverUrl, token }, method = 'GET') {
+  const resp = await cloudFetch(`${normalizeBaseUrl(serverUrl)}/api/ai/cross-border-consent`, { method, headers: headers(token) })
+  if (!resp.ok) {
+    if (resp.status === 404) return null
+    throw new Error(`HTTP ${resp.status}`)
+  }
+  const data = await resp.json()
+  return data && typeof data.applies === 'boolean' ? data : null
+}
+
 /**
  * 语音听写（POST /api/voice/dictate，dev-board#153）。失败抛错（透传服务端文案）。
  */
@@ -452,7 +476,7 @@ export async function postDictate({ serverUrl, token }, { audioBase64, format, d
   // 失败自 dev-board#1046 起是 HTTP 200 + {code:1|4011, message}（原来是 400/502 纯文本）。
   // 不判 code 的话失败会被当成「听写成功、转出来是空串」，用户什么提示都看不到
   if (data && typeof data.code === 'number' && data.code !== 0) {
-    throw new Error(data.message || `HTTP ${resp.status}`)
+    throw businessError(data, `HTTP ${resp.status}`)
   }
   return data && typeof data.text === 'string' ? data.text : ''
 }
@@ -808,6 +832,8 @@ export async function postChat({ serverUrl, token }, payload) {
     err.authExpired = true
     throw err
   }
+  // 被拒绝的消息没有受理回执：不抛的话窗格会一直等一条不会来的回答
+  if (body && Number(body.code) === 1) throw businessError(body, t('sendFailed'))
   return body && body.data ? body.data : body
 }
 

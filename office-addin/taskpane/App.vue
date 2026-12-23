@@ -133,6 +133,13 @@
           <span class="quota-label">{{ t('aiQuotaLabel') }}</span>
           <span class="quota-value" :class="{ low: quotaLow }">{{ quotaText }}</span>
         </div>
+        <!-- 跨境单独同意（dev-board#2650）：撤回与给予一样一步完成 -->
+        <div v-if="consentAt" class="account-consent">
+          <span class="quota-label">{{ t('consentNoticeTitle') }}</span>
+          <span class="account-consent-state">{{ t('consentAt', { time: consentTime }) }}</span>
+          <button class="account-consent-withdraw" :disabled="consentBusy" @click="withdrawConsent">{{ t('consentWithdraw') }}</button>
+          <span v-if="consentFailed" class="account-consent-failed" role="alert">{{ t('consentFailed') }}</span>
+        </div>
         <!-- 充值走官网账户页（dev-board#198）：云后端不落用户 awdk key，收银台进不了任务窗格 -->
         <button v-if="siteRecharge" class="menu-item" :title="t('rechargeTitle')" @click="openRecharge">{{ t('recharge') }}</button>
         <!-- 关联 git 仓库（dev-board#720）：给不装桌面端的用户一个权威参考源 -->
@@ -272,7 +279,7 @@ import {
 import {
   fetchMyProjects, fetchProjectCatalog, ensureAddinDefaultProject, fetchMe, postLogout,
   createProject, fetchPlatformAiStatus, setAuthExpiredHandler, fetchMobileDevices,
-  ensureAddinLink, fetchAddinLinks, postPaneHeartbeat, sendPaneBye
+  ensureAddinLink, fetchAddinLinks, postPaneHeartbeat, sendPaneBye, crossBorderConsent
 } from './lib/api.js'
 import {
   t,
@@ -324,6 +331,35 @@ const langSearchInputEl = ref(null)
 const me = ref(null)
 const accountOpen = ref(false)
 const accountMenuEl = ref(null)
+/** 本账号给过跨境单独同意的时间；没有同意、国际站、旧后端都是空串，账户菜单里不出这一块 */
+const consentAt = ref('')
+const consentBusy = ref(false)
+const consentFailed = ref(false)
+const consentTime = computed(() => new Date(consentAt.value).toLocaleString(getLangTag()))
+
+async function loadConsent() {
+  consentAt.value = ''
+  consentFailed.value = false
+  if (!configured.value) return
+  try {
+    const state = await crossBorderConsent(settings)
+    consentAt.value = state && state.applies ? state.consentAt || '' : ''
+  } catch (e) { /* 读不到就不出这一块，不打断菜单 */ }
+}
+
+async function withdrawConsent() {
+  consentBusy.value = true
+  consentFailed.value = false
+  try {
+    await crossBorderConsent(settings, 'DELETE')
+    consentAt.value = ''
+  } catch (e) {
+    consentFailed.value = true
+  } finally {
+    consentBusy.value = false
+  }
+}
+
 /** 关联 git 仓库面板（dev-board#720）：入口只有账户菜单一处，开关不必做成模块级 */
 const gitLinkOpen = ref(false)
 /** 按用户的平台 AI 额度（/api/platform-ai/key/status；拿不到就不展示额度行） */
@@ -669,6 +705,7 @@ function onSettingsSaved({ serverUrl, token }) {
 }
 
 watch(accountOpen, (open) => {
+  if (open) loadConsent()
   if (open) {
     nextTick(() => popIn(accountMenuEl.value))
     // 每次打开都刷一次额度（静默降级：拿不到就不展示那一行）
@@ -1065,6 +1102,19 @@ function startPaneHeartbeat() {
 }
 
 /* AI 额度行（dev-board#194） */
+.account-consent {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 6px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.account-consent-state { color: var(--awd-text); }
+.account-consent-withdraw { min-height: 24px; padding: 0; border: 0; background: none; color: var(--awd-accent); font: inherit; cursor: pointer; }
+.account-consent-withdraw:disabled { opacity: 0.6; cursor: default; }
+.account-consent-failed { color: var(--awd-danger); }
 .account-quota {
   display: flex;
   align-items: center;

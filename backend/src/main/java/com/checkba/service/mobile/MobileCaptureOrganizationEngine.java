@@ -94,6 +94,8 @@ public class MobileCaptureOrganizationEngine {
     }
     /** Reason code: images cannot be sorted under the zero-retention Default Model; the capture view shows its notice. */
     public static final String REASON_ZERO_RETENTION_VISION = "zero_retention_vision";
+    /** Reason code: this user has not given the cross-border consent, so nothing was sent (dev-board#2650). */
+    public static final String REASON_CONSENT = com.checkba.service.ai.CrossBorderConsentService.REASON;
 
     public Result analyze(Long userId, MultipartFile file, String originalName, String mediaType, LocalDateTime capturedAt) {
         int budget = "audio".equals(mediaType) ? 60 : 30;
@@ -160,6 +162,9 @@ public class MobileCaptureOrganizationEngine {
             return ChatModelFactory.CAPTURE_ZERO_RETENTION_VISION.equals(refused.getFeature())
                     ? new Result("failed", original, List.of(), Map.of(), REASON_ZERO_RETENTION_VISION)
                     : unchanged("failed", original);
+        } catch (com.checkba.service.account.AccountException refused) {
+            return REASON_CONSENT.equals(refused.getReason())
+                    ? new Result("failed", original, List.of(), Map.of(), REASON_CONSENT) : unchanged("failed", original);
         } catch (Exception failure) { return unchanged("failed", original); }
     }
 

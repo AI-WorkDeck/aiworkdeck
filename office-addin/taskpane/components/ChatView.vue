@@ -326,6 +326,7 @@
         :accept="uploadAccept"
         @change="onFilesPicked"
       />
+      <ConsentCard v-if="consentRequired" />
       <div class="input-row">
         <textarea
           v-model="input"
@@ -370,7 +371,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, TransitionGroup } from 'vue'
 import {
-  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, notice, includeDocument, scrollSignal,
+  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, notice, includeDocument, scrollSignal,
   activateSession, send as sendMessage, stop as stopRun, newConversation,
   answerQuestion, answerAskUser, modelCatalog, selectedModel, chooseModel, skillList, selectedSkillIds,
   toggleSkill, loadConversationList, switchConversation, attachedFiles, toggleAttachedFile,
@@ -381,10 +382,11 @@ import {
 import { isAskUserQuestion } from '../lib/askUser.js'
 import { extractCitations } from '../lib/citations.js'
 import AskUserCard from './AskUserCard.vue'
+import ConsentCard from './ConsentCard.vue'
 import { openTransfer } from '../lib/transfer.js'
 import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName } from '../lib/hostBridge.js'
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
-import { postDictate } from '../lib/api.js'
+import { postDictate, CONSENT_REASON } from '../lib/api.js'
 import { t } from '../lib/i18n.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
@@ -712,7 +714,8 @@ async function finishDictation() {
       banner.value = t('dictateEmpty')
     }
   } catch (e) {
-    banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
+    if (e && e.reason === CONSENT_REASON) consentRequired.value = true
+    else banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
   } finally {
     dictState.value = ''
   }
