@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Değiştirilmeye karşı korumalı dosya arşivi',
   archiveTabExport: 'Dışa aktar',
   archiveTabVerify: 'Doğrula',
-  archiveExportSummary: 'Güncel dosyaları, sürüm geçmişini (silinenler dâhil) ve sansürlenmiş etkinlik kaydını doğrulanabilir bir ZIP dosyasında paketler.',
+  archiveExportSummary: 'Güncel dosyaları, sürüm geçmişini (silinenler dâhil) ve sansürlenmiş etkinlik kaydını doğrulanabilir bir ZIP dosyasında paketler. Etkinlik kaydı, açılan dosyalara ve web sayfalarına ait süre kayıtlarını içermez; yalnızca sistemin saklama süresi içindeki kayıtları içerir.',
   archiveSigningLabel: 'Dosya Ed25519 imzası',
   archiveCheckingKey: 'İmza anahtarı kontrol ediliyor…',
   archiveKeyReady: 'İmza anahtarı hazır ({keyId})',
