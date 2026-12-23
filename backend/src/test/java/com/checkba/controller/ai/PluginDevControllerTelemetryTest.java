@@ -41,7 +41,7 @@ class PluginDevControllerTelemetryTest {
         User u = new User();
         when(users.findById(anyLong())).thenReturn(Optional.of(u));
         when(admin.isAdmin(any())).thenReturn(true);
-        controller = new PluginDevController(pluginDevService, users, admin, telemetryService);
+        controller = new PluginDevController(pluginDevService, users, admin, telemetryService, mock(com.checkba.service.ProjectMemberService.class));
     }
 
     @Test

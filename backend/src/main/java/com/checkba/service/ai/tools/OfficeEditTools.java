@@ -70,7 +70,7 @@ public class OfficeEditTools implements AgentToolComponent {
         if(fileId==null||fileId<=0)return "Error: "+OfficeToolMessages.text("fileIdInvalid");
         var file=projectFileRepository.findById(fileId).orElse(null);
         if(file==null||Boolean.TRUE.equals(file.getIsDeleted())||Boolean.TRUE.equals(file.getIsFolder()))return "Error: "+OfficeToolMessages.text("fileNotFound");
-        String denied=ToolFileGuard.rejectIfOutsideProject(file);if(denied!=null)return denied;
+        if(ToolFileGuard.rejectIfOutsideProject(file)!=null)return "Error: "+OfficeToolMessages.text("fileNotFound");
         if(file.getFilePath()==null||file.getFilePath().isBlank())return "Error: "+OfficeToolMessages.text("fileContentUnavailable");
         try(var input=storageServiceFactory.getStorageService().load(file.getFilePath()).getInputStream()){
             byte[] bytes=input.readNBytes(12*1024*1024+1);
@@ -168,9 +168,7 @@ public class OfficeEditTools implements AgentToolComponent {
     private String openProjectFileCopy(String conversationId, Long fileId) {
         if (fileId == null || fileId <= 0) return "Error: " + OfficeToolMessages.text("fileIdInvalid");
         var file = projectFileRepository.findById(fileId).orElse(null);
-        if (file == null) return "Error: " + OfficeToolMessages.text("fileNotFound");
-        String denied = ToolFileGuard.rejectIfOutsideProject(file);
-        if (denied != null) return denied;
+        if (file == null || ToolFileGuard.rejectIfOutsideProject(file) != null) return "Error: " + OfficeToolMessages.text("fileNotFound");
         String name = file.getName() == null ? "" : file.getName();
         String lower = name.toLowerCase(java.util.Locale.ROOT);
         String host = lower.endsWith(".docx") ? "word" : lower.endsWith(".xlsx") ? "excel" : lower.endsWith(".pptx") ? "powerpoint" : null;
@@ -3176,7 +3174,7 @@ public class OfficeEditTools implements AgentToolComponent {
         }
         java.util.Optional<ProjectFile> fileOpt = projectFileRepository.findById(fileId);
         if (fileOpt.isEmpty()) {
-            return "Error: 文件不存在（fileId=" + fileId + "）";
+            return ToolFileGuard.notInProject(fileId);
         }
         ProjectFile pf = fileOpt.get();
         String denied = ToolFileGuard.rejectIfOutsideProject(pf);

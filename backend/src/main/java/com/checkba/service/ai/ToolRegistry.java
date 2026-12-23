@@ -1466,6 +1466,20 @@ public class ToolRegistry {
         return renamed != null ? renamed : resolved;
     }
 
+    private com.checkba.service.ProjectMemberService projectMembers;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProjectMembers(com.checkba.service.ProjectMemberService projectMembers) {
+        this.projectMembers = projectMembers;
+    }
+
+    /** 会话项目的工作成员（项目角色里的客户不算）。没有项目或没有用户的调用由工具自己处理。 */
+    private boolean worksOnProject(ToolContext ctx) {
+        if (projectMembers == null || ctx == null || ctx.projectId() == null || ctx.userId() == null) return true;
+        return projectMembers.hasReadPermission(ctx.projectId(), ctx.userId())
+                && !projectMembers.isClient(ctx.projectId(), ctx.userId());
+    }
+
     private ToolResult doExecute(String name, String argsJson, ToolContext ctx) {
         String resolvedName = TOOL_NAME_ALIASES.getOrDefault(name, name);
         String sameArgsTarget = com.checkba.service.ai.tools.ToolShims.sameArgsTarget(resolvedName);
@@ -1474,6 +1488,10 @@ public class ToolRegistry {
             return r.found()
                     ? new ToolResult(com.checkba.service.ai.tools.ToolShims.hint(r.output(), resolvedName), r.tool(), true)
                     : r;
+        }
+        // 所有工具共用的一道项目闸：新工具不必自己记得查。每次调用现查，对话中途移出或改了角色立即生效
+        if (!worksOnProject(ctx)) {
+            return new ToolResult("Error: " + LangText.of("这个项目当前不可用。", "This project is not available."), null, true);
         }
         // 助理对话：在 MCP、声明工具、插件各条分支之前判，名单以外一律到此为止
         String outsideAssistantList = ctx == null ? null : assistantChatRefusal(resolvedName, ctx.projectId());

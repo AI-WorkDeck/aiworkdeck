@@ -102,6 +102,9 @@ class ClientPortalRoundTripTest {
         registry.add("spring.datasource.url", () -> DB_URL);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired com.checkba.repository.DdSubmissionRepository submissionRows;
+    @org.springframework.beans.factory.annotation.Autowired ProjectFileRepository storedFiles;
+
     @LocalServerPort
     int port;
 
@@ -488,9 +491,18 @@ class ClientPortalRoundTripTest {
                     "/api/dd/items/" + license.getLong("id") + "/submissions", clientSession, null).body());
             assertEquals(1, legacyHistory.size());
             JSONObject legacyVersion = legacyHistory.getJSONObject(0);
-            assertEquals("APPROVED", legacyVersion.getStr("reviewStatus"));
-            assertEquals("MANUAL_REQUIRED", legacyVersion.getStr("aiStatus"));
-            long legacyFileId = legacyVersion.getJSONArray("files").getJSONObject(0).getLong("fileId");
+            assertNotNull(legacyVersion.getStr("submittedAt"));
+            // 律师带进来的原件按普通文件规则：律师共享给客户之后客户才看得到、打得开
+            assertEquals(0, legacyVersion.getJSONArray("files").size());
+            long legacyFileId = submissionRows.findById(legacyVersion.getLong("id")).orElseThrow().getFileIds().get(0);
+            String legacyPath = "/api/dd/items/" + license.getLong("id") + "/submissions/" + legacyVersion.getLong("id") + "/files/" + legacyFileId;
+            assertEquals(403, clientCall(cn.hutool.http.Method.GET, legacyPath, clientSession, null).getStatus());
+            var legacyFile = storedFiles.findById(legacyFileId).orElseThrow();
+            legacyFile.setClientVisible(true);
+            storedFiles.save(legacyFile);
+            assertEquals(legacyFileId, JSONUtil.parseArray(clientCall(cn.hutool.http.Method.GET,
+                    "/api/dd/items/" + license.getLong("id") + "/submissions", clientSession, null).body())
+                    .getJSONObject(0).getJSONArray("files").getJSONObject(0).getLong("fileId"));
             assertArrayEquals(oldAttachment, clientCall(cn.hutool.http.Method.GET,
                     "/api/dd/items/" + license.getLong("id") + "/submissions/" + legacyVersion.getLong("id") + "/files/" + legacyFileId,
                     clientSession, null).bodyBytes(), "发布迁入清单后仍可读取原始底稿");

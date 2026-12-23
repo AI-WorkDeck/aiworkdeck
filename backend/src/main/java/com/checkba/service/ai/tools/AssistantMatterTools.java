@@ -221,7 +221,7 @@ public class AssistantMatterTools implements AgentToolComponent {
             Long projectId, String conversationId, Long userId) {
         String refused = refuse(matterId, projectId, conversationId, userId);
         if (refused != null) return refused;
-        List<Map<String, Object>> rows = tasks.listByProject(matterId, null, null);
+        List<Map<String, Object>> rows = tasks.listByProjectFor(userId, matterId, null, null, null);
         TaskTools.noteRelations(rows, userClock.now().toLocalDate());
         // refuse() 已核对本人能用这个案件（可读且不是客户），不必逐份再过滤
         String recent = RecentFiles.orNone(matterId, () -> RecentFiles.note(matterId, files, f -> true,

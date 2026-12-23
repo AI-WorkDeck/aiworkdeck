@@ -30,15 +30,14 @@ public final class ToolFileGuard {
             return null; // 「文件不存在」由调用方自己的分支处理，这里不抢
         }
         if (Boolean.TRUE.equals(file.getIsDeleted())) {
-            return "Error: File not found in database: " + file.getId();
+            return notInProject(file.getId());
         }
         Long currentProjectId = ProjectContextHolder.getProjectIdAsLong();
         if (currentProjectId == null) {
-            return "Error: no project context for this request; refusing to access file "
-                    + file.getId() + ".";
+            return notInProject(file.getId());
         }
         if (!currentProjectId.equals(file.getProjectId())) {
-            return "Error: file " + file.getId() + " does not belong to the current project.";
+            return notInProject(file.getId());
         }
         return null;
     }
@@ -68,6 +67,22 @@ public final class ToolFileGuard {
             return null;
         }
         return notFound(file.getId());
+    }
+
+    /** 按编号取本项目里的一份文件；查不到、已删除、在别的项目里都是 null（回 {@link #notInProject}）。 */
+    static ProjectFile inProject(com.checkba.service.ProjectFileService files, Long fileId) {
+        ProjectFile file;
+        try {
+            file = files.getFile(fileId);
+        } catch (IllegalArgumentException missing) {
+            return null;
+        }
+        return file == null || rejectIfOutsideProject(file) != null ? null : file;
+    }
+
+    /** 写入与本项目工具的「本项目里没有这个文件」：查不到、已删除、在别的项目里都回这一句。 */
+    public static String notInProject(Long fileId) {
+        return "Error: there is no file with ID " + fileId + " in the current project.";
     }
 
     /** 「没有这个文件」：查不到、已删除、无权读都回这一句。 */
