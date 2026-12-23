@@ -93,7 +93,7 @@ public class FileReviewTools implements AgentToolComponent {
     private final ChatModelFactory chatModelFactory;
     private final TokenUsageService tokenUsageService;
     private final DocumentReadService reader;
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     public FileReviewTools(ProjectFileRepository projectFileRepository, ProjectFileTextExtractor textExtractor,
                            ChatModelFactory chatModelFactory, TokenUsageService tokenUsageService) {
@@ -115,8 +115,8 @@ public class FileReviewTools implements AgentToolComponent {
     static final long PACK_OUTPUT_ALLOWANCE = 4_000;
 
     @Autowired(required = false)
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     @ToolMeta(displayName = "逐份核查文件", category = "file", access = ToolMeta.Access.READ)
@@ -159,7 +159,7 @@ public class FileReviewTools implements AgentToolComponent {
             if (scope != null && !e.getKey().startsWith(scope + "/")) continue;
             Item it = new Item(f, e.getKey());
             // 权限在调用线程上查（项目上下文是线程变量，工作线程上没有）
-            if (ToolFileGuard.rejectIfCannotRead(f, projectMemberService) != null) {
+            if (ToolFileGuard.rejectIfCannotRead(f, fileAccess) != null) {
                 it.unread = LangText.of("没有读取权限", "no permission to read");
             }
             items.add(it);

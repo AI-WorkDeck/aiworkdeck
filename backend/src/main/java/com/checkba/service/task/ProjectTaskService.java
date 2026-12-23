@@ -14,6 +14,7 @@ import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.LocalIdentityService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.ProjectService;
 import org.springframework.stereotype.Service;
@@ -71,6 +72,7 @@ public class ProjectTaskService {
     private final UserRepository userRepository;
     private final ProjectMemberService projectMemberService;
     private final ProjectService projectService;
+    private final ProjectFileAccessService fileAccess;
 
     public ProjectTaskService(ProjectTaskRepository taskRepository,
                               ProjectFileRepository projectFileRepository,
@@ -84,6 +86,7 @@ public class ProjectTaskService {
         this.userRepository = userRepository;
         this.projectMemberService = projectMemberService;
         this.projectService = projectService;
+        this.fileAccess = new ProjectFileAccessService(projectMemberService, userRepository, projectFileRepository);
     }
 
     /**
@@ -281,6 +284,44 @@ public class ProjectTaskService {
         return toMaps(tasks);
     }
 
+    /** 同上，给某个人看：关联文件按 {@link #forViewer} 过滤。接口与工具一律用这个，不直接回 listByProject。 */
+    public List<Map<String, Object>> listByProjectFor(Long viewerId, Long projectId, LocalDate from, LocalDate to, Long fileId) {
+        List<Map<String, Object>> rows = forViewer(viewerId, fileId == null
+                ? listByProject(projectId, from, to) : listByProject(projectId, from, to, fileId));
+        if (fileId == null || !fileAccess.isClient(projectId, viewerId)) return rows;
+        return rows.stream().filter(t -> ((List<?>) t.get("files")).stream()
+                .anyMatch(f -> fileId.equals(((Map<?, ?>) f).get("fileId")))).collect(Collectors.toList());
+    }
+
+    /**
+     * 事项里的关联文件与这个人的文件列表一致（编号、名称、份数）。
+     * 律师看到的不变；每个项目的角色与可读范围只查一次。
+     */
+    private List<Map<String, Object>> forViewer(Long viewerId, List<Map<String, Object>> tasks) {
+        Map<Long, List<Map<String, Object>>> byProject = tasks.stream()
+                .collect(Collectors.groupingBy(t -> (Long) t.get("projectId")));
+        byProject.forEach((projectId, rows) -> {
+            if (!fileAccess.isClient(projectId, viewerId)) return;
+            var readable = fileAccess.readFilterForProject(projectId, viewerId);
+            Set<Long> linked = new LinkedHashSet<>();
+            rows.forEach(t -> linkedFiles(t).forEach(f -> linked.add((Long) f.get("fileId"))));
+            Set<Long> shown = projectFileRepository.findAllById(linked).stream()
+                    .filter(readable).map(ProjectFile::getId).collect(Collectors.toSet());
+            for (Map<String, Object> t : rows) {
+                List<Map<String, Object>> files = linkedFiles(t).stream().filter(f -> shown.contains((Long) f.get("fileId"))).toList();
+                t.put("files", files);
+                t.put("fileId", files.isEmpty() ? null : files.get(0).get("fileId"));
+                t.put("fileName", files.isEmpty() ? null : files.get(0).get("fileName"));
+            }
+        });
+        return tasks;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> linkedFiles(Map<String, Object> task) {
+        return (List<Map<String, Object>>) task.get("files");
+    }
+
     /** 跨项目聚合（不含 projectName——由调用方按自己已有的 projectId→name 映射补上）。 */
     public List<Map<String, Object>> listAcrossProjects(List<Long> projectIds, LocalDate from, LocalDate to) {
         if (projectIds == null || projectIds.isEmpty()) {
@@ -315,7 +356,7 @@ public class ProjectTaskService {
         for (Project p : projectService.getUserProjects(userId)) {
             projectNames.put(p.getId(), p.getName());
         }
-        List<Map<String, Object>> tasks = listAcrossProjects(List.copyOf(projectNames.keySet()), from, to);
+        List<Map<String, Object>> tasks = forViewer(userId, listAcrossProjects(List.copyOf(projectNames.keySet()), from, to));
         for (Map<String, Object> task : tasks) {
             task.put("projectName", projectNames.get(task.get("projectId")));
         }
@@ -433,8 +474,8 @@ public class ProjectTaskService {
     }
 
     /** 事项概览计数（dev-board#895），today 取服务器本地日期。 */
-    public Map<String, Object> summarize(List<Long> projectIds) {
-        return summarize(projectIds, LocalDate.now());
+    public Map<String, Object> summarize(Long viewerId, List<Long> projectIds) {
+        return summarize(viewerId, projectIds, LocalDate.now());
     }
 
     /**
@@ -442,7 +483,7 @@ public class ProjectTaskService {
      * overdue = dueDate 早于今天；today = dueDate 是今天；week = 今天起 7 天内（含今天，即 today..today+6）；
      * nextDue = 按 dueDate/dueTime 排序后第一条 dueDate 不早于今天的事项 DTO，没有则 null。
      */
-    public Map<String, Object> summarize(List<Long> projectIds, LocalDate today) {
+    public Map<String, Object> summarize(Long viewerId, List<Long> projectIds, LocalDate today) {
         List<ProjectTask> open = (projectIds == null || projectIds.isEmpty())
                 ? List.of()
                 : taskRepository.findByProjectIdInAndStatus(projectIds, STATUS_OPEN);
@@ -471,7 +512,7 @@ public class ProjectTaskService {
         m.put("overdue", overdue);
         m.put("today", todayCount);
         m.put("week", week);
-        m.put("nextDue", next == null ? null : toResponseMap(next));
+        m.put("nextDue", next == null ? null : forViewer(viewerId, toMaps(List.of(next))).get(0));
         return m;
     }
 

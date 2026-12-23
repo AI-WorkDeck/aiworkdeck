@@ -162,10 +162,10 @@ public class ContextAssemblerService {
      * null 时视觉附件维持原来的项目内围栏。
      */
     @Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     /**
@@ -1565,7 +1565,7 @@ public class ContextAssemblerService {
                 return null;
             }
             String denied = com.checkba.service.ai.tools.ToolFileGuard
-                    .rejectIfCannotRead(file, projectMemberService);
+                    .rejectIfCannotRead(file, fileAccess);
             if (denied != null) {
                 log.warn("[Vision] Refusing image attachment id={}: {}", item.getId(), denied);
                 return null;

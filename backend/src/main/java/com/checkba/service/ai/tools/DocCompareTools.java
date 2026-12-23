@@ -58,7 +58,7 @@ public class DocCompareTools implements AgentToolComponent {
     private final EditorBridgeService editorBridgeService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     // ==================== 摘要（READ）====================
 
@@ -147,7 +147,7 @@ public class DocCompareTools implements AgentToolComponent {
         ProjectFile pf = projectFileRepository.findById(fileId)
                 .orElseThrow(() -> new IllegalArgumentException("File not found in database: " + fileId));
         String denied = write ? ToolFileGuard.rejectIfOutsideProject(pf)
-                : ToolFileGuard.rejectIfCannotRead(pf, projectMemberService);
+                : ToolFileGuard.rejectIfCannotRead(pf, fileAccess);
         if (denied != null) {
             throw new IllegalArgumentException(denied.replaceFirst("^Error: ", ""));
         }

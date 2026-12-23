@@ -123,7 +123,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     private final ExtractionCostService costService;
     private PlatformAiChannel platformAiChannel;
     private com.checkba.service.account.AccountService accountService;
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
     private com.checkba.service.ai.PluginService pluginService;
 
     // 测试里调小
@@ -188,8 +188,8 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
     }
 
     @Autowired(required = false)
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     @Autowired(required = false)
@@ -541,7 +541,7 @@ public class ExtractionRunService implements PluginDocService.TableDeletionListe
                 ProjectFile f = byId.get(id);
                 if (f == null || !projectId.equals(f.getProjectId()) || Boolean.TRUE.equals(f.getIsDeleted())
                         || Boolean.TRUE.equals(f.getIsFolder()) || "folder".equalsIgnoreCase(f.getFileType())
-                        || ToolFileGuard.rejectIfCannotRead(f, projectMemberService) != null) {
+                        || ToolFileGuard.rejectIfCannotRead(f, fileAccess) != null) {
                     throw PluginBridgeException.invalid(LangText.of("不是本项目里可读的文件：", "Not a readable file in this project: ") + id);
                 }
             }
