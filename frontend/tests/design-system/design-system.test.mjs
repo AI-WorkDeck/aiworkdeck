@@ -47,7 +47,7 @@ test('baseline tolerates existing external violations only, counting duplicates'
 test('current migrated shared controls and complete metric channel pass', () => assert.equal(run(), 0))
 
 test('collectThemeTokens sends resolved metrics to the existing SDK channel', async () => {
-  const { collectThemeTokens } = await import('data:text/javascript;base64,' + Buffer.from(theme).toString('base64'))
+  const { collectThemeTokens } = await import('../../src/utils/appTheme.js?metrics')
   const old = globalThis.window
   globalThis.window = { getComputedStyle: () => ({ getPropertyValue: n => ({ '--awd-control-height': '32px', '--awd-panel-row-h': '28px', '--awd-space-2': '8px' })[n] || '' }) }
   const oldDoc = globalThis.document
