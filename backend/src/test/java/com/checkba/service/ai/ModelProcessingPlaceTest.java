@@ -111,7 +111,7 @@ class ModelProcessingPlaceTest {
         refused(() -> factory.ensurePaidAccess(1L));
         assertTrue(factory.crossBorderConsentRequired(1L));
         assertTrue(factory.blockedWithoutConsent(1L));
-        assertNull(factory.unattendedReplacementName(1L, "leave-pro"));
+        assertNull(factory.unattendedReplacement(1L, "leave-pro"));
         consent.record();
         assertNotNull(factory.getChatModel("leave-pro"));
     }
@@ -139,13 +139,13 @@ class ModelProcessingPlaceTest {
     void unattendedWorkSwitchesAndSaysSo() {
         listed("stay-text", "stay-max");
         assertEquals("stay-max", factory.resolveEffectiveModelId("leave-pro"));
-        assertEquals("Name stay-max", factory.unattendedReplacementName(1L, "leave-pro"));
-        assertNull(factory.unattendedReplacementName(1L, "stay-text"));
+        assertEquals("Name stay-max", factory.unattendedReplacement(1L, "leave-pro").name());
+        assertNull(factory.unattendedReplacement(1L, "stay-text"));
         listed("stay-text");
         assertEquals("stay-text", factory.resolveEffectiveModelId("leave-pro"));
         consent.record();
         assertEquals("leave-pro", factory.resolveEffectiveModelId("leave-pro"));
-        assertNull(factory.unattendedReplacementName(1L, "leave-pro"));
+        assertNull(factory.unattendedReplacement(1L, "leave-pro"));
     }
 
     @Test
@@ -191,11 +191,11 @@ class ModelProcessingPlaceTest {
     }
 
     @Test
-    @DisplayName("自动选择带图：没有能读图的内地模型时不换成读不了图的")
+    @DisplayName("自动选择带图：没有能读图的内地模型时请用户自己选，不悄悄用别的")
     void picturesAreNotSentToAModelThatCannotReadThem() {
         listed("stay-text");
         var route = new SmartModelRouter.RouteDecision("auto", "leave-pro", "x", SmartModelRouter.Tier.DEEP, "high", true);
-        assertEquals("leave-pro", factory.adaptPlatformRoute(route, true).effectiveModelId());
+        assertNull(assertThrows(AccountException.class, () -> factory.adaptPlatformRoute(route, true)).getReason());
         assertEquals("stay-text", factory.adaptPlatformRoute(route, false).effectiveModelId());
     }
 }

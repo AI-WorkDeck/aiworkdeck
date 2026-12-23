@@ -60,8 +60,8 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
-    public String replacedModel(AssistantAssignment assignment) {
-        return models.unattendedReplacementName(assignment.getUserId(), assignment.getModelId());
+    public com.checkba.service.ai.PlatformModelCatalog.Model replacedModel(AssistantAssignment assignment) {
+        return models.unattendedReplacement(assignment.getUserId(), assignment.getModelId());
     }
 
     @Override
@@ -122,7 +122,8 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
         request.setSubmissionMode(AgentInboxService.QUEUE);
         request.setMode("ASK");
         request.setClientCapability("none");
-        request.setModel(assignment.getModelId());
+        // 换了模型就直接提交换好的那个：结果里说用了哪个，实际就是哪个
+        request.setModel(run.getReplacedModelId() != null ? run.getReplacedModelId() : assignment.getModelId());
         request.setAppLanguage(assignment.getAppLanguage());
         var item = inbox.submit(request, run.getUserId());
         if (AgentInboxService.DELETED.equals(item.getState())) {

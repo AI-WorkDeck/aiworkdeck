@@ -113,6 +113,13 @@ public class ChatModelFactory {
             var chosen = platformModelCatalog.adapt(route, vision);
             String mainland = !platformAiChannel.isBailian() || platformModelCatalog.staysInMainland(chosen.effectiveModelId()) ? null
                     : platformModelCatalog.mainlandInsteadOf(chosen.effectiveModelId(), vision);
+            // 自动选择说好只用留在内地的模型：有名单却没有一个能读图的，就请用户自己选，不悄悄用别的
+            if (mainland == null && vision && platformAiChannel.isBailian() && !platformModelCatalog.staysInMainland(chosen.effectiveModelId())
+                    && platformModelCatalog.mainlandInsteadOf(null) != null) {
+                throw new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT,
+                        com.checkba.service.LangText.of("「自动」只用留在中国内地的模型，其中暂时没有能读图片的。请手动选择一个能读图的模型后再发送。",
+                                "Auto uses only models that stay in mainland China, and none of them can read images right now. Choose a model that can read images, then send again."));
+            }
             return mainland == null ? chosen : new SmartModelRouter.RouteDecision(chosen.requestedModel(), mainland,
                     platformModelCatalog.model(mainland).name(), chosen.tier(), chosen.reasoningEffort(), true);
         }
@@ -1229,12 +1236,12 @@ public class ChatModelFactory {
         } catch (RuntimeException catalogueUnavailable) { return null; }
     }
 
-    /** 没有人在场的任务这次会不会换模型：换就返回实际要用的模型名，给结果里那句说明用；不换返回 null。 */
-    public String unattendedReplacementName(Long userId, String requestedModel) {
+    /** 没有人在场的任务这次会不会换模型：换就返回要用的那个（交办照它提交，结果里照它说明）；不换返回 null。 */
+    public PlatformModelCatalog.Model unattendedReplacement(Long userId, String requestedModel) {
         if (!usesProviderCatalog() || !platformAiChannel.isBailian()) return null;
         return PlatformAiUserScope.call(userId, () -> {
             String wanted = platformModelCatalog.resolve(requestedModel), used = withConsent(wanted);
-            return used.equals(wanted) ? null : platformModelCatalog.model(used).name();
+            return used.equals(wanted) ? null : platformModelCatalog.model(used);
         });
     }
 

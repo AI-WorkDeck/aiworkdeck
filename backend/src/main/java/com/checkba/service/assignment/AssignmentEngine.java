@@ -903,7 +903,9 @@ public class AssignmentEngine {
                 r.setConversationId(conversation);
                 r.setCostState(AssistantAssignmentRun.COST_PENDING);
                 r.setEntryTag(AssignmentPrompt.newEntryTag());
-                r.setReplacedModel(runner.replacedModel(a));
+                var replaced = runner.replacedModel(a);
+                r.setReplacedModelId(replaced == null ? null : replaced.id());
+                r.setReplacedModel(replaced == null ? null : replaced.name());
                 r.setPlatformDispatch(runner.platformChannel());
                 saved = runs.save(r);
                 started = runner.start(saved, a, prompt(saved, a), conversation);

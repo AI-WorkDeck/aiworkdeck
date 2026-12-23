@@ -64,14 +64,19 @@ public class CloudAiConsentService {
     // synchronized：查的时候可能要转发一个「不」，不能盖掉同时给出的新回答
     public synchronized Status status(Long userId) {
         String who = who();
-        if (!settings.get(KEY_PENDING_NO + who, "").isBlank()) return refuse(userId);
+        if (!settings.get(KEY_PENDING_NO + who, "").isBlank()) return refuse(userId, who);
         List<JsonNode> replies = each(userId, "GET", who);
-        return noIsMissing(replies) ? refuse(userId) : combine(replies);
+        return noIsMissing(replies) ? refuse(userId, who) : combine(replies);
     }
 
     /** 记下「不」并尽量送到；送不到也从此按「不」。 */
-    private Status refuse(Long userId) {
-        try { return answer(userId, false); } catch (RuntimeException notDelivered) { return new Status("blocked", "no"); }
+    private Status refuse(Long userId, String who) {
+        try {
+            return answer(userId, false, who);
+        } catch (RuntimeException notDelivered) {
+            if (!who.equals(account.accountFingerprintOrNull())) throw accountChanged();   // 不拿上一个人的「不」答后一个人
+            return new Status("blocked", "no");
+        }
     }
 
     /** 手机只连插件云、插件里的撤回也只到一台：一边最新的回答是「不」而另一边不知道，由这里转过去。「同意」从不代转。 */
@@ -92,7 +97,10 @@ public class CloudAiConsentService {
     }
 
     public synchronized Status answer(Long userId, boolean agree) {
-        String who = who();
+        return answer(userId, agree, who());
+    }
+
+    private Status answer(Long userId, boolean agree, String who) {
         if (!agree) settings.set(KEY_PENDING_NO + who, "1");
         List<JsonNode> replies = each(userId, agree ? "POST" : "DELETE", who);
         settings.set(KEY_PENDING_NO + who, "");

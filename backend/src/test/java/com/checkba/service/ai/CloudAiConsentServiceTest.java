@@ -179,4 +179,18 @@ class CloudAiConsentServiceTest {
         cloudDown = true; caseDown = true;
         assertEquals("blocked", service.status(1L).state());
     }
+
+    @Test
+    @DisplayName("补发「不」时换了账户：不写到后一个人名下，也不拿它回答后一个人")
+    void aPendingRefusalIsNotCarriedToTheNextAccount() {
+        caseDown = true;
+        assertThrows(IllegalStateException.class, () -> service.answer(1L, false));
+        caseDown = false;
+        switchTo = "fp-b";
+        files = "";
+        assertThrows(IllegalStateException.class, () -> service.status(1L));
+        assertEquals("", files);
+        assertNull(stored.get(CloudAiConsentService.KEY_PENDING_NO + "fp-b"));
+        assertEquals("1", stored.get(CloudAiConsentService.KEY_PENDING_NO + "fp-a"));
+    }
 }
