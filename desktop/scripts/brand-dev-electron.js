@@ -19,7 +19,7 @@ const { execFileSync } = require('child_process')
 const fs = require('fs')
 const path = require('path')
 
-const DISPLAY_NAME = 'AI WorkDeck'
+const DISPLAY_NAME = require('../main/brand').brand.name.full
 const PLIST = path.join(__dirname, '..', 'node_modules', 'electron', 'dist',
   'Electron.app', 'Contents', 'Info.plist')
 

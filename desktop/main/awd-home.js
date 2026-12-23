@@ -12,6 +12,7 @@
 // 主进程自己的 os.homedir() 不改：废纸篓保护、完全磁盘访问探测、用户字体目录说的都是真实主目录。
 const path = require('path')
 const os = require('os')
+const { brand } = require('./brand')
 
 function awdHome(env = process.env) {
   const v = String((env && env.AWD_HOME) || '').trim()
@@ -30,7 +31,7 @@ function homeDir(env = process.env) {
 
 /** 本机数据目录（原 ~/.aiworkdeck）。所有派生路径都从这里取。 */
 function dataDir(env = process.env) {
-  return path.join(homeDir(env), '.aiworkdeck')
+  return path.join(homeDir(env), brand.ids.dataDirName)
 }
 
 /**
