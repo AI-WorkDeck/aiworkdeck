@@ -30,6 +30,7 @@
 // session.webRequest.onHeadersReceived on a dedicated partition). boot() throws
 // early with a clear message if it is not.
 
+import { AI_AUTHOR } from '../config/brand.js'
 import { hasEngineWebGL, noWebGLError } from './zetaOfficeWebGL.js'
 
 const DEFAULT_SOFFICE_BASE_URL = 'https://cdn.zetaoffice.net/zetaoffice_latest/'
@@ -525,6 +526,7 @@ export function bootZetaOffice(options = {}) {
       const absBase = new URL(sofficeBaseUrl, globalThis.location ? globalThis.location.href : undefined).href
       Module.mainScriptUrlOrBlob = new Blob(
         [(initialDocument === true ? 'self.__awdInitialDocument = true;' : '')
+          + 'self.__awdAiAuthor = ' + JSON.stringify(AI_AUTHOR) + ';'
           + (appTheme === 'dark' || appTheme === 'light' ? "self.__awdAppTheme = '" + appTheme + "';" : '')
           + langShim + "importScripts('" + absBase + "soffice.js');"], { type: 'text/javascript' })
     }

@@ -76,11 +76,11 @@
             @dragstart="onAppCardDragStart"
           >
             <div class="awd-perm-drag-app">
-              <img v-if="appIconDataUrl" class="awd-perm-drag-icon" :src="appIconDataUrl" alt="AI WorkDeck" />
-              <div v-else class="awd-perm-drag-icon-fallback">AW</div>
+              <img v-if="appIconDataUrl" class="awd-perm-drag-icon" :src="appIconDataUrl" :alt="$t('common.productName')" />
+              <div v-else class="awd-perm-drag-icon-fallback">{{ $t('common.productName').slice(0, 1) }}</div>
               <div class="awd-perm-drag-meta">
                 <div class="awd-perm-drag-name">{{ appBundleName }}</div>
-                <div class="awd-perm-drag-path">{{ appBundlePath || '/Applications/AI WorkDeck.app' }}</div>
+                <div class="awd-perm-drag-path">{{ appBundlePath || `/Applications/${appBundleName}` }}</div>
               </div>
             </div>
             <div class="awd-perm-drag-pill">{{ $t('admin.permissionsDragActionPill') }}</div>
@@ -134,7 +134,7 @@ export default {
       visible: false,
       supported: false,
       items: [],
-      appBundleName: 'AI WorkDeck.app',
+      appBundleName: this.$t('common.productName') + '.app',
       appBundlePath: '',
       appIconDataUrl: '',
       focusedId: 'fullDiskAccess',

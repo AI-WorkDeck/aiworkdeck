@@ -817,7 +817,7 @@ export default {
       this.replyText = ''
     },
     // 走引擎已有的 reply_comment（父批注同一锚点上追加一条「回复 X：」批注）。
-    // asUser：按当前登录用户署名，不署 AI WorkDeck。
+    // asUser：按当前登录用户署名，不署 AI_AUTHOR。
     async submitReply(c) {
       // uni textarea throttles v-model by 100ms. A fast send must include the
       // current visible draft, even before that trailing model update arrives.

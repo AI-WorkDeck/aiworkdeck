@@ -498,7 +498,7 @@ export default {
   --mp-buffered: rgba(255, 255, 255, 0.45);
   --mp-fill: var(--awd-mint);
   --mp-knob: #FFFFFF;
-  --mp-mark: #D7C5A1;
+  --mp-mark: var(--awd-gold);
   --mp-pop-bg: rgba(28, 26, 22, 0.96);
   --mp-pop-fg: rgba(255, 255, 255, 0.92);
   /* 竹月青实底上压深墨字：白字只有 2.6:1，看不清「字幕已开」 */
@@ -507,7 +507,7 @@ export default {
   --mp-pop-hover: rgba(255, 255, 255, 0.10);
   --mp-pop-border: rgba(255, 255, 255, 0.08);
   --mp-pop-fg-2: rgba(255, 255, 255, 0.5);
-  --mp-active-bg: rgba(137, 168, 160, 0.24);
+  --mp-active-bg: color-mix(in srgb, var(--awd-mint) 24%, transparent);
   --mp-active-fg: #B9D0C9;
 }
 

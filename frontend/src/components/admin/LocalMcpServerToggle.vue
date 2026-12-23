@@ -27,6 +27,7 @@
 <script>
 import { getLocalMcpServerStatus, enableLocalMcpServer, disableLocalMcpServer } from '@/services/api.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
+import { BRAND_ID } from '@/config/brand.js'
 export default {
   name: 'LocalMcpServerToggle',
   data: () => ({ available: false, enabled: false, busy: false, error: '', issued: null }),
@@ -36,10 +37,10 @@ export default {
       if (!i) return []
       return [
         { key: 'claude', label: 'mcp.localClaude', text: i.claudeCodeCommand },
-        { key: 'codex', label: 'mcp.localCodex', text: `[mcp_servers.aiworkdeck]\nurl = ${JSON.stringify(i.endpoint)}\nhttp_headers = { Authorization = ${JSON.stringify('Bearer ' + i.token)} }` },
-        { key: 'cursor', label: 'mcp.localCursor', text: JSON.stringify({ mcpServers: { aiworkdeck: { url: i.endpoint, headers: { Authorization: 'Bearer ' + i.token } } } }, null, 2) },
+        { key: 'codex', label: 'mcp.localCodex', text: `[mcp_servers.${BRAND_ID}]\nurl = ${JSON.stringify(i.endpoint)}\nhttp_headers = { Authorization = ${JSON.stringify('Bearer ' + i.token)} }` },
+        { key: 'cursor', label: 'mcp.localCursor', text: JSON.stringify({ mcpServers: { [BRAND_ID]: { url: i.endpoint, headers: { Authorization: 'Bearer ' + i.token } } } }, null, 2) },
         // stdio 客户端（Claude Desktop 等）：用应用自带的桥接脚本与 Electron（以 Node 方式运行），无需装 Node 或源码
-        ...(i.bridge ? [{ key: 'stdio', label: 'mcp.localStdio', text: JSON.stringify({ mcpServers: { aiworkdeck: {
+        ...(i.bridge ? [{ key: 'stdio', label: 'mcp.localStdio', text: JSON.stringify({ mcpServers: { [BRAND_ID]: {
           command: i.bridge.command, args: i.bridge.args,
           env: { ...i.bridge.env, AWD_MCP_TOKEN: i.token, AWD_MCP_URL: i.endpoint } } } }, null, 2) }] : [])
       ]

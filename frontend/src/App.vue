@@ -235,7 +235,7 @@ export default {
 </script>
 
 <style>
-/* AI WorkDeck Global Overrides */
+/* Global overrides */
 
 /* ============ 共享按钮 .awd-btn（POLISH X18） ============
    主按钮 / 次按钮 / 危险按钮的唯一定义。组件里不要再各自 scoped 重定义；

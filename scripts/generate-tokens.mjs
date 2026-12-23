@@ -246,6 +246,7 @@ function replaceSection(text, file, name, body) {
 const SECTIONS = {
   'app-light': (b) => renderApp(b.palette, 'light'),
   'app-dark': (b) => renderApp(b.palette, 'dark'),
+  'uni-brand': (b) => [...commentBlock(GENERATED_NOTE, 'css'), `$brand-color-gold: ${role(b.palette, 'light', 'gold')};`, `$brand-color-primary: ${role(b.palette, 'light', 'accent')};`],
   'uni-scss': (b) => renderScss(b.palette),
   'office-taskpane': (b) => renderOffice(b.palette),
   'editor-light': (b) => renderApp(b.palette, 'light'),
@@ -261,7 +262,7 @@ const SECTIONS = {
 /** 每个文件必须有的区段；少一个就报错。 */
 const TARGETS = {
   'frontend/src/App.vue': ['app-light', 'app-dark', 'app-shape fonts', 'app-shape shadows-light', 'app-shape shadows-dark', 'app-shape radius'],
-  'frontend/src/uni.scss': ['uni-scss', 'app-shape scss-fonts'],
+  'frontend/src/uni.scss': ['uni-brand', 'uni-scss', 'app-shape scss-fonts'],
   'office-addin/taskpane/styles.css': ['office-taskpane', 'app-shape office-font'],
   'frontend/src/zetaoffice/editor.html': ['editor-light', 'editor-dark'],
 }
