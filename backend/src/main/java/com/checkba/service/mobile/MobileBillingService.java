@@ -286,7 +286,7 @@ public class MobileBillingService {
         }
 
         requireSold(ch == null || CHANNEL_WXPAY_APP.equals(ch) ? BrandConfig.get().sells(site.currentSite(), "topUp")
-                : BrandConfig.get().sellsIn(ch, site.currentSite(), "topUp"));
+                : BrandConfig.get().sellsCreditIn(ch, site.currentSite()));
 
         final String finalProduct = product;
         final String finalCode = code;

@@ -144,6 +144,47 @@ class BrandPricingTest {
     }
 
     @Test
+    void emptyOrBrokenPricesSellNothing() throws Exception {
+        for (String prices : List.of("{}", "{\"cn\":null}", "{\"cn\":{\"pro\":{},\"topUp\":{},\"marketplace\":null}}",
+                "{\"cn\":{\"pro\":{\"monthly\":0,\"products\":{\"appstore\":\"p\"}},\"topUp\":{\"products\":{\"googleplay\":{}}}}}",
+                "{\"cn\":{\"pro\":{\"monthly\":\"8800\"}}}")) {
+            BrandTestSupport.withChange("acme", brand -> { }, folder -> Files.writeString(folder.resolve("pricing.json"), prices), () -> {
+                BrandConfig brand = BrandConfig.get();
+                assertFalse(brand.sells("cn", "pro"), prices);
+                assertFalse(brand.sells("cn", "marketplace"), prices);
+                assertFalse(brand.sellsCreditIn("googleplay", "cn"), prices);
+                assertEquals("", brand.appStorePlan("cn"), prices);
+            });
+        }
+    }
+
+    @Test
+    void aPaymentMadeBeforeThePriceListChangedIsStillConfirmed() throws Exception {
+        var paid = new MobileBillingClient.RechargeStatus("paid", true, 5000);
+        var plan = new MobileBillingClient.SubscriptionConfirmation("CONFIRMED", Map.of());
+        MobileBillingClient billing = mock(MobileBillingClient.class);
+        when(billing.queryRecharge("a", "T1")).thenReturn(paid);
+        when(billing.confirmAppstore("a", "T1", "jws")).thenReturn(paid);
+        when(billing.confirmGooglePlay("a", "T1", "old.product", "token")).thenReturn(paid);
+        when(billing.confirmAppstoreSubscription("a", "jws")).thenReturn(plan);
+        var binding = new com.checkba.model.entity.AccountBinding();
+        binding.setExternalAccountId("a");
+        AccountBindingRepository bindings = mock(AccountBindingRepository.class);
+        when(bindings.findByUserId(1L)).thenReturn(java.util.Optional.of(binding));
+        MobileBillingService service = new MobileBillingService(billing, bindings, mock(UserRepository.class),
+                SiteProfileService.pinnedTo("https://www.solodesk.example"), true);
+        BrandTestSupport.with("onesite", () -> {
+            assertTrue(service.queryRecharge(1L, "T1").paid());
+            assertTrue(service.confirmAppstore(1L, "T1", "jws").paid());
+            assertTrue(service.confirmGooglePlay(1L, "T1", "old.product", "token").paid());
+            assertEquals("CONFIRMED", service.confirmAppstoreSubscription(1L, "jws").status());
+            AccountService desktop = account();
+            reply = "{\"order\":{\"status\":\"paid\"}}";
+            assertEquals(Map.of("status", "paid"), desktop.queryRecharge("T1").get("order"));
+        });
+    }
+
+    @Test
     void anUnlockWithoutAPriceMeansNoLimit() throws Exception {
         BrandTestSupport.with("onesite", () -> {
             EntitlementService free = entitlements("cn");

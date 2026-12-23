@@ -121,26 +121,28 @@ public final class BrandConfig {
 
     /**
      * Whether the brand sells something on a site: "pro" (the plan), "topUp" or "marketplace" (paid items). What
-     * pricing.json leaves out is not sold: no order may be made for it and it is not offered.
+     * pricing.json leaves out or leaves empty is not sold: no new order may be made for it and it is not offered. It says
+     * nothing about earlier orders: checking and confirming a payment never asks here.
      */
     public boolean sells(String siteId, String block) {
-        return !sold(siteId).path(block).isMissingNode();
+        if (block.equals("pro")) return price(siteId, "pro", "monthly") != null;
+        return sold(siteId).path(block).isObject() && !sold(siteId).path(block).isEmpty();
     }
 
-    /** Whether an app shop ("appstore", "googleplay", "wxvp") sells the plan ("pro") or credit ("topUp") on a site. */
-    public boolean sellsIn(String shop, String siteId, String block) {
-        return !sold(siteId).path(block).path("products").path(shop).isMissingNode();
+    /** Whether an app shop ("appstore", "googleplay", "wxvp") sells credit on a site. */
+    public boolean sellsCreditIn(String shop, String siteId) {
+        return !sold(siteId).path("topUp").path("products").path(shop).isEmpty();
     }
 
     /** The App Store product of the plan; empty when the App Store does not sell it. */
     public String appStorePlan(String siteId) {
-        return sold(siteId).at("/pro/products/appstore").asText("");
+        return sells(siteId, "pro") ? sold(siteId).at("/pro/products/appstore").asText("") : "";
     }
 
     /** An amount in fen (cn) or US cents (intl), for example price("cn", "pro", "monthly"); null when there is none. */
     public Long price(String siteId, String block, String name) {
         JsonNode price = sold(siteId).path(block).path(name);
-        return price.isIntegralNumber() ? price.asLong() : null;
+        return price.isIntegralNumber() && price.asLong() > 0 ? price.asLong() : null;
     }
 
     /** Whether the free limit that an unlock lifts applies on a site: only where the unlock can be bought. */

@@ -425,7 +425,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 换品牌要 `mvn clean`）。yml 里写 `${brand.sites.cn.hosts.account}`，Java 里用 `com.checkba.brand.BrandConfig`；环境变量仍能覆盖 yml。
 品牌缺的值是空，绝不回落到默认品牌的值。测试：`BrandSnapshotTest`（默认品牌逐值不变）、`OtherBrandTest`（`acme` / `onesite` 里没有我们的值）；
 单独读 yml 的测试用 `BrandTestSupport.defaultBrandProperties()` 补上 `brand.*`。
-**卖什么、卖多少钱来自品牌目录的 `pricing.json`**（按站点；`BrandConfig.sells / sellsIn / price / isLimited`）：没写的不卖——`AccountService`（Pro、充值、解锁、插件通行证）、
+**卖什么、卖多少钱来自品牌目录的 `pricing.json`**（按站点；`BrandConfig.sells / sellsCreditIn / price / isLimited`）：没写的不卖——`AccountService`（Pro、充值、解锁、插件通行证）、
 `MobileBillingService`（报价、下单、各应用商店档位）和 `MarketPurchaseGate`（付费项不列出、不能装）都在本机拒绝，不联系官网；查单与确认不拦，钱已经付过。
 某个解锁没有价格 = 那条免费额度不执行（`EntitlementService.isEnabled` 恒真），服务器自己的空间、文件大小、保留时间限制不变。默认品牌缺 `pricing.json` 或缺解锁价时拒绝启动。测试 `BrandPricingTest`。
 数据目录名是 `ids.dataDirName`：Spring 里写 `${awd.data-dir}`，Java 里用 `BrandConfig.get().dataDir()`，不要再写 `.aiworkdeck`。
