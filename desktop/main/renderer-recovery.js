@@ -34,7 +34,7 @@ function defaultLanguageHelpers() {
 }
 
 // Static, zero-script recovery screen shown only after bounded automatic reload
-// retries are exhausted. Consumes Obsidian Pine semantic tokens (design/tokens/awd-palette.json)
+// retries are exhausted. Consumes Obsidian Pine semantic tokens (the brand folder's palette.json)
 // and keeps copy short and plain.
 function recoveryHtml(langHelpers = defaultLanguageHelpers()) {
   const { t, getAppLanguage, getLocaleEntry } = langHelpers
@@ -52,7 +52,7 @@ function recoveryHtml(langHelpers = defaultLanguageHelpers()) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark"><title>${escapeHtml(title)}</title>
 <style>
-/* Semantic tokens aligned with design/tokens/awd-palette.json. */
+/* Semantic tokens aligned with the brand folder's palette.json. */
 :root { --awd-bg: #EDF2F0; --awd-surface: #F9FBFA; --awd-text: #0B1F1C; --awd-text-2: #465250; --awd-border: #D2DDD7; --awd-accent: #1E4D45; --awd-accent-hover: #163B35; --awd-text-on-accent: #FFFFFF; }
 @media (prefers-color-scheme: dark) { :root { --awd-bg: #151A19; --awd-surface: #1C2221; --awd-text: #E6EBE9; --awd-text-2: #B5BFBB; --awd-border: #36403D; --awd-accent: #3A7A6B; --awd-accent-hover: #3E8170; --awd-text-on-accent: #FFFFFF; } }
 * { box-sizing: border-box; }

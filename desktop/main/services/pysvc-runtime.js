@@ -8,7 +8,7 @@ const { spawn } = require('child_process')
  * 四个 Python 服务的运行时定位。
  *
  * 0.38.0 起这四个服务不再随安装包分发（设计 §3）：每个服务一个 native pack
- * （<service 前缀>-runtime），装到 ~/.aiworkdeck/packs/<id>/<version>/{lib,app}。
+ * （<service 前缀>-runtime），装到 <数据目录>/packs/<id>/<version>/{lib,app}。
  * 首启解压 pysvc.tar.gz 那一整套（含 splash 与 pysvc-src 补丁）已随本次改动删除——
  * 安装包里不再有 pysvc.tar.gz，没有什么可解压的。
  *

@@ -18,4 +18,26 @@ function readBrand({ dir = __dirname, resourcesPath = process.resourcesPath, env
   return resolveBrand(loadBrand({ env }))
 }
 
-module.exports = { brand: readBrand(), readBrand, installed: isInstalled(__dirname) }
+const installed = isInstalled(__dirname)
+const { resolveTokens } = require(installed ? './brand-kit/tokens.cjs' : '../../brand/tools/lib/tokens.cjs')
+const brand = readBrand()
+
+/** A text with the brand's tokens ([[brand]], [[company]], ...) filled in for a language the brand offers. */
+function brandText(text, locale) {
+  return resolveTokens(text, brand.tokens[brand.sites.default][offeredLocale(locale)])
+}
+
+/** The language itself when the brand offers it, else English or Chinese, one of which every brand has. */
+function offeredLocale(locale) {
+  const { locales } = brand.features
+  return [locale, 'en-US', 'zh-CN'].find((code) => locales.includes(code))
+}
+
+/** The app icon for windows of a source run; an installed app has its icon in the executable. */
+function appIconPath() {
+  if (installed) return undefined
+  const { loadBrand, assetPath } = require('../../brand/tools/lib/brand.cjs')
+  return assetPath(loadBrand(), 'appIcon.desktop')
+}
+
+module.exports = { brand, readBrand, installed, brandText, offeredLocale, appIconPath }

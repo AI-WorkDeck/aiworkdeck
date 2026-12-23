@@ -12,7 +12,7 @@ app.setPath('userData', path.join(root, 'profile'))
 app.setPath('sessionData', path.join(root, 'session'))
 app.setPath('logs', path.join(root, 'logs'))
 app.setVersion(require('../package.json').version)
-const palette = require('../../design/tokens/awd-palette.json')
+const palette = require('../../brand/aiworkdeck/palette.json')
 const external = []
 shell.openExternal = async (url) => { external.push(url) }
 const { initAppMenu } = require('../main/app-menu')

@@ -144,7 +144,14 @@
   ],
   "files": [
    "main/**",
-   "preload/**"
+   "preload/**",
+   {
+    "filter": [
+     "tokens.cjs"
+    ],
+    "from": "../brand/tools/lib",
+    "to": "main/brand-kit"
+   }
   ],
   "mac": {
    "category": "public.app-category.productivity",
