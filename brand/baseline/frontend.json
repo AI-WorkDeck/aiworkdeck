@@ -1,7 +1,6 @@
 {
  "_note": "Values of the default brand still written into source, per file. Only check-source.mjs --lower changes this file; delete it when it is empty.",
  "files": {
-  "frontend/index.html": 1,
   "frontend/plugin-app/clipboard/Panel.vue": 1,
   "frontend/plugin-app/index.html": 1,
   "frontend/plugin-app/manifest.json": 1,
@@ -496,8 +495,6 @@
   "frontend/src/locales/zh-TW/version.js": 8,
   "frontend/src/locales/zh-TW/welcome.js": 1,
   "frontend/src/locales/zh-TW/workbench.js": 4,
-  "frontend/src/manifest.json": 1,
-  "frontend/src/pages.json": 16,
   "frontend/src/pages/client-portal/client-portal.vue": 2,
   "frontend/src/pages/login/login.vue": 1,
   "frontend/src/pages/project-overview/agentClientActions.js": 2,
@@ -505,10 +502,6 @@
   "frontend/src/pages/project-overview/project-overview.scss": 6,
   "frontend/src/pages/project-overview/project-overview.vue": 5,
   "frontend/src/services/api.js": 1,
-  "frontend/src/static/iconmark_v2.png": 1,
-  "frontend/src/static/logo_full_v2.png": 1,
-  "frontend/src/static/monochrome.png": 1,
-  "frontend/src/static/new_full_logo.png": 1,
   "frontend/src/uni.scss": 1,
   "frontend/src/utils/appMenuBridge.js": 1,
   "frontend/src/utils/assignmentFormat.js": 1,
