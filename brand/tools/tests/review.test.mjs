@@ -258,15 +258,15 @@ test('14: a new brand needs a square mark; ours is a named exception', () => {
 // ---- Second round (section "Recheck" of the review)
 
 test('2b: a raw token in an assembled text fails, also in a key that is new', () => scratch((dir) => {
-  copyOf(dir, 'official-plugins/voice/manifest.json', 'official-plugins/voice/l10n')
+  put(dir, { 'official-plugins/x/manifest.json': '{"id":"x","name":"X"}', 'official-plugins/x/l10n/en-US.json': '{"a":"Open AI WorkDeck"}' })
   put(dir, { 'backend/src/main/java/com/checkba/service/ai/PluginTexts.java': '// l10n BrandConfig.get().resolve(\nclass PluginTexts {}' })
   const golden = path.join(dir, 'golden')
   assert.equal(compare(dir, '--record', '--scope', 'plugins', '--golden', golden).status, 0)
   assert.equal(compare(dir, '--compare', '--scope', 'plugins', '--golden', golden).status, 0)
-  edit(path.join(dir, 'official-plugins/voice/l10n/en-US.json'), (j) => { j['new.key'] = 'Open [[brand.tagline]]' })
+  edit(path.join(dir, 'official-plugins/x/l10n/en-US.json'), (j) => { j['new.key'] = 'Open [[brand.tagline]]' })
   const run = compare(dir, '--compare', '--scope', 'plugins', '--golden', golden)
   assert.equal(run.status, 1)
-  assert.match(run.stderr, /RAW {3}plugins\/strings\.json voice\/en-US > new\.key: .*\[\[brand\.tagline\]\]/)
+  assert.match(run.stderr, /RAW {3}plugins\/strings\.json x\/en-US > new\.key: .*\[\[brand\.tagline\]\]/)
   assert.notEqual(compare(dir, '--record', '--scope', 'plugins', '--golden', golden).status, 0, 'a raw token is not recorded either')
 }))
 
