@@ -26,7 +26,7 @@
 
       <!-- 读不到就说读不到：画成「补充案件信息」会让律师以为没填过，填了就盖掉原来的 -->
       <view v-if="profileError" class="home-template-line">
-        <AwdInlineError :error="profileError" :message-text="loadErrorText(profileError, $t)" @retry="retryProfile" @refresh="retryProfile" />
+        <AwdInlineError :error="profileError" :message-text="loadErrorText(profileError, $t)" @action="retryProfile" />
       </view>
 
       <view v-if="templateLine" class="home-template-line">
@@ -131,6 +131,12 @@ export default {
     },
   },
   watch: {
+    // 编辑入口要收起时焦点正在它上面：交给错误行的「重试」
+    async profileError(error) {
+      if (!error || !document.activeElement?.classList.contains('profile-edit-btn') || !this.$el.contains(document.activeElement)) return
+      await this.$nextTick()
+      this.$el.querySelector('.awd-inline-error [tabindex="0"]')?.focus()
+    },
     // 工作台里换项目不会重建组件，换了 id 就整轮重取
     projectId() {
       this.access = null
@@ -172,8 +178,15 @@ export default {
       return cached ? cached.data : null
     },
     loadErrorText,
-    retryProfile() {
-      loadOverviewPart(this.projectId, 'profile', { force: true })
+    async retryProfile() {
+      const row = this.$el.querySelector('.awd-inline-error')
+      const held = !!row && row.contains(document.activeElement)
+      await loadOverviewPart(this.projectId, 'profile', { force: true })
+      await this.$nextTick()
+      // 错误行撤掉了，键盘焦点交给恢复出来的编辑入口
+      if (!held || this.profileError || document.activeElement !== document.body) return
+      const next = this.$el.querySelector('.profile-edit-btn') || this.$el.querySelector('button, [tabindex="0"]')
+      if (next) next.focus()
     },
     /** 宿主显式刷新（页面重新可见） */
     refresh() {

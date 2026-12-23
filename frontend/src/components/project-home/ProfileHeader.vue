@@ -163,7 +163,21 @@ export default {
       if (!can) this.leaveEdit()
     },
   },
+  mounted() {
+    // 捕获段：赶在按钮、字段行与 AwdSelect 各自的回车处理之前
+    this.$el.addEventListener('keydown', this.dropHeldKey, true)
+  },
   methods: {
+    /**
+     * 按住回车 / 空格不放，系统会连发 keydown：第一下进编辑，后面几下接着展开选项、选中第一项，
+     * 就替律师存了一个他没选过的事项类型。重复的一律不算；在输入框里连打空格、Shift+回车换行照常。
+     */
+    dropHeldKey(event) {
+      if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ')) return
+      if (['INPUT', 'TEXTAREA'].includes(event.target.tagName) && (event.key === ' ' || event.shiftKey)) return
+      event.preventDefault()
+      event.stopPropagation()
+    },
     fieldLabel(f) {
       const key = 'projects.profileField.' + f.fieldKey
       return this.$te(key) ? this.$t(key) : f.label
@@ -218,13 +232,15 @@ export default {
       if (!select) return
       this.stopSelectWatch = this.$watch(() => select.open, (shown) => {
         if (shown) return
-        if (this.editingKey === 'matterType') this.cancelEdit()
+        // 取消已经由 cancel 事件处理过；还停在这一格说明又选了同一项：没变就不存，上次没存成的再试一次
+        if (this.editingKey === 'matterType') this.commitEdit()
         this.focusField('matterType')
       })
       if (!open) return select.focusTrigger()
       select.openMenu()
       await this.$nextTick()
-      select.focusOption(select.value)
+      // 不带滚动：左栏一滚，AwdSelect 会把刚展开的菜单收掉
+      select.$el.querySelectorAll('.awd-select-item')[Math.max(0, select.value)]?.focus({ preventScroll: true })
     },
     async focusField(fieldKey) {
       await this.$nextTick()

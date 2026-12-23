@@ -250,7 +250,15 @@ export async function saveProfileField(projectId, fieldKey, value) {
   const row = res && res.data
   const part = overviewPart(projectId, 'profile')
   const fields = (part && part.data) || []
-  if (row && row.fieldKey) putOverviewPart(projectId, 'profile', fields.map((f) => (f.fieldKey === row.fieldKey ? row : f)))
+  if (row && row.fieldKey) {
+    const { error = null } = part || {}
+    putOverviewPart(projectId, 'profile', fields.map((f) => (f.fieldKey === row.fieldKey ? row : f)))
+    // 上次刷新没读到：只有这一项是新的，其余仍可能过期。错误先留着，整份重取成功才算恢复
+    if (error) {
+      overviewPart(projectId, 'profile').error = error
+      loadOverviewPart(projectId, 'profile', { restart: true })
+    }
+  }
   return row
 }
 

@@ -80,7 +80,7 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [] } = {}
       formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',
       runStatusLabel: () => '', runStatusDotClass: () => '', summarizeTemplateProfile: (p) => p, templateProfileLine: (p) => (p ? '已学习模板' : ''),
     },
-    [resolve(SRC, 'components/AwdInlineError.vue')]: { default: { name: 'AwdInlineError', props: ['error', 'messageText'], emits: ['retry', 'refresh'], template: '<div class="awd-inline-error" @click="$emit(\'retry\')">{{ messageText }}</div>' } },
+    [resolve(SRC, 'components/AwdInlineError.vue')]: { default: { name: 'AwdInlineError', props: ['error', 'messageText'], emits: ['action'], template: '<div class="awd-inline-error" tabindex="-1" @click="$emit(\'action\', \'retry\')">{{ messageText }}<i tabindex="0"></i></div>' } },
     [resolve(SRC, 'components/AwdSelect.vue')]: { default: { name: 'AwdSelect', template: '<div><slot /></div>', data: () => ({ open: false }), methods: { focusTrigger() {}, openMenu() {}, focusOption() {} } } },
   }
   // real：这几个公共组件用真的（uni 在 H5 上把 @tap 编译成 click）

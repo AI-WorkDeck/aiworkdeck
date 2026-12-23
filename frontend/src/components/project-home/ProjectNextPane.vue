@@ -83,7 +83,7 @@
       </view>
       </Transition>
 
-      <AwdInlineError v-if="settled && loadError" :error="loadError" :message-text="loadErrorText(loadError, tr)" @retry="refresh" @refresh="refresh" />
+      <AwdInlineError v-if="settled && loadError" :error="loadError" :message-text="loadErrorText(loadError, tr)" @action="refresh" />
 
       <!-- 空项目 -->
       <template v-if="showDropZone">
@@ -486,6 +486,7 @@ export default {
   mounted() {
     this.load()
     this.offSession = onSessionChanged(() => this.forget())
+    this.$el.addEventListener('keydown', this.dropHeldKey, true)
     this.unsubscribe = subscribe((event) => {
       // AI 或别处改了任务：缓存已作废，重取
       if (event.kind === 'external') this.loadTasks()
@@ -716,20 +717,27 @@ export default {
       })()
       return this.completion
     },
-    async undo() {
+    /** 按住回车不放会连着触发点击：完成之后焦点到了「撤销」，接着就撤销了。重复的一律不算 */
+    dropHeldKey(event) {
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
+    },
+    async undo(event) {
       const bar = this.undoBar
+      // 键盘连按两下「标为完成」：第二下落在刚接过焦点的「撤销」上，不算
+      if (event && event.detail === 0 && Date.now() < this.lockedUntil) return
       if (!this.rules.canEdit || !bar || bar.blocked || this.undoing) return
       this.undoing = true
       const pid = this.projectId
+      const held = this.barHasFocus() // 收尾时再看就晚了：主角重新画出来的那一下会把焦点弄丢
       clearTimeout(this.undoTimer)
       try {
         // 手太快：完成还没落定就点了撤销，等它落定再撤
         if (this.completion && !(await this.completion)) return
         let changed = false
         if (bar.kind === 'task') await updateTask(bar.taskId, { status: 'OPEN' })
-        else if (!(await this.stillLawyer())) return this.replaceBar(bar, null)
+        else if (!(await this.stillLawyer())) return this.replaceBar(bar, null, held)
         else changed = (await undoNextStep({ taskId: bar.taskId, text: bar.text }, this.nextStepDeps(pid))) === 'changed'
-        this.replaceBar(bar, changed ? { ...bar, blocked: 'undo' } : null)
+        this.replaceBar(bar, changed ? { ...bar, blocked: 'undo' } : null, held)
       } catch (e) {
         uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
       } finally {
@@ -768,9 +776,8 @@ export default {
       this.armUndo()
     },
     /** 只动自己那一条：期间换成了别的（换项目、完成了下一件）就不碰 */
-    async replaceBar(bar, next) {
+    async replaceBar(bar, next, held = this.barHasFocus()) {
       if (!this.undoBar || this.undoBar.seq !== bar.seq) return
-      const held = this.barHasFocus()
       if (next) this.showBar(next)
       else this.undoBar = null
       if (!held) return
