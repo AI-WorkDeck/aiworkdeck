@@ -524,17 +524,20 @@
                 </configuration>
             </plugin>
 
-            <!-- Never package a stale generated contract, including after a skipped/failed generator. -->
+            <!-- Never package a stale generated contract, including after a skipped/failed generator, or files of another brand. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-clean-plugin</artifactId>
                 <executions><execution>
-                    <id>discard-stale-persistence-contract</id><phase>initialize</phase><goals><goal>clean</goal></goals>
+                    <id>discard-stale-output</id><phase>initialize</phase><goals><goal>clean</goal></goals>
                     <configuration>
                         <excludeDefaultDirectories>true</excludeDefaultDirectories>
                         <filesets><fileset><directory>${project.build.outputDirectory}/local-core</directory>
                             <includes><include>persistence-contract.json</include></includes>
-                        </fileset></filesets>
+                        </fileset>
+                        <!-- Only the files of the current brand: a file of the last build (its prices, its brand.json when the
+                             new one is not newer) would otherwise stay and get into the jar. -->
+                        <fileset><directory>${project.build.outputDirectory}/brand</directory></fileset></filesets>
                     </configuration>
                 </execution></executions>
             </plugin>

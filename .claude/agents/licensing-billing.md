@@ -422,7 +422,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 
 **品牌（dev-board#2616）**：站点地址、注册表公钥、短信签名、发件人名、案件库与插件云主机名都来自品牌目录 `brand/<id>/brand.json`
 （规范见 `brand/README.md`），不再写在 Java 或 yml 里。Maven 把目录拷进 `classes/brand/`（`AWD_BRAND_DIR` 选品牌，缺省 `brand/aiworkdeck`；
-换品牌要 `mvn clean`）。yml 里写 `${brand.sites.cn.hosts.account}`，Java 里用 `com.checkba.brand.BrandConfig`；环境变量仍能覆盖 yml。
+换品牌或删掉品牌文件不用 `clean`：每次构建先清空 `classes/brand/`，`scripts/tests/brand-backend-build.test.mjs` 守着）。yml 里写 `${brand.sites.cn.hosts.account}`，Java 里用 `com.checkba.brand.BrandConfig`；环境变量仍能覆盖 yml。
 品牌缺的值是空，绝不回落到默认品牌的值。测试：`BrandSnapshotTest`（默认品牌逐值不变）、`OtherBrandTest`（`acme` / `onesite` 里没有我们的值）；
 单独读 yml 的测试用 `BrandTestSupport.defaultBrandProperties()` 补上 `brand.*`。
 **卖什么、卖多少钱来自品牌目录的 `pricing.json`**（按站点；`BrandConfig.sells / sellsCreditIn / price / isLimited`）：没写的不卖——`AccountService`（Pro、充值、解锁、插件通行证）、
