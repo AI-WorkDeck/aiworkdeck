@@ -215,13 +215,6 @@ async function main() {
     for (const c of prev.channels[major].components || []) prevComponents.set(c.name, c)
   }
 
-  // --shell: fingerprint of everything an update inside the app cannot carry (build-record.mjs). Installed apps of this
-  // X.Y would keep the old one and never hear of the difference.
-  const before = prev && prev.channels && prev.channels[major]
-  if (args.shell && before && before.shell && before.shell !== args.shell) {
-    fail(`installed apps of ${major} would not get all of ${version}: the shell, its brand values, skills, libraries or the editor engine changed since ${before.latest}. Give it a higher X.Y`)
-  }
-
   const components = []
   for (const [name, dir] of Object.entries(stage)) {
     const hash = contentHash(dir)
@@ -264,7 +257,7 @@ async function main() {
   const channels = { ...(prev && prev.channels ? prev.channels : {}) }
   channels[major] = {
     latest: version,
-    ...(args.shell ? { shell: args.shell } : {}),
+    ...(args.installed ? { installed: JSON.parse(args.installed) } : {}), // from make-update-feed.mjs, which compares it next time
     notes: releaseNotesUrl(version),
     components
   }
@@ -297,4 +290,4 @@ if (require.main === module) {
   main().catch((e) => fail(e.stack || String(e)))
 }
 
-module.exports = { loadPrevManifest, fetchText, releaseUrls, releaseNotesUrl }
+module.exports = { zetaExcluded, loadPrevManifest, fetchText, releaseUrls, releaseNotesUrl }

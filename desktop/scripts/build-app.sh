@@ -15,7 +15,8 @@
 #            to notarize also APPLE_API_KEY (path of the .p8 file), APPLE_API_KEY_ID, APPLE_API_ISSUER
 #   Windows  WIN_CSC_LINK + WIN_CSC_KEY_PASSWORD (.pfx file), or Azure Artifact Signing: see scripts/sign-win.js
 #
-# The result is in desktop/release/<brand id>/. Another brand's app is checked with check-output.mjs.
+# The result is in desktop/release/<brand id>/, which every build empties first: copy away what you want to keep.
+# Another brand's app is checked with check-output.mjs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -45,6 +46,8 @@ read -r brand clean version < <(VERSION=$version node -e "
   console.log(brand.id, process.env.AWD_BUILD_PROFILE === 'clean' || brand.features.buildProfile === 'clean', version)")
 [ -n "$brand" ] || exit 1
 echo "$brand $version for $platform"
+# The build record names this commit; make-update-feed.mjs refuses results whose source is not known
+source=$(node desktop/scripts/build-record.mjs --source) || { source=""; [ -z "$release" ] || echo "NOTE: because of this, make-update-feed.mjs will not accept the results of this build." >&2; }
 
 say "Web UI and editor"
 (cd frontend && { [ -d node_modules ] || npm ci; } && npm run build:h5 && npm run build:zetaoffice)
@@ -71,6 +74,7 @@ say "App"
 cd desktop
 [ -d node_modules ] || npm ci
 out="release/$brand"
+rm -rf "$out" # nothing of an earlier build may be taken for a result of this one
 package() { npx electron-builder "$target" --publish never "-c.extraMetadata.version=$version" ${release:+"$release"} "$@"; }
 if [ "$platform" = mac-arm64 ]; then
   ulimit -n 524288 2>/dev/null || ulimit -n "$(ulimit -Hn)" 2>/dev/null || true # many small files
@@ -94,14 +98,15 @@ if [ "$(node -p "require('./desktop/main/brand').brand.isDefault")" = false ]; t
   node brand/tools/check-output.mjs --brand "$AWD_BRAND_DIR" "desktop/release/$brand/$unpacked"
 fi
 # What an update inside the installed app consists of, for make-update-feed.mjs
+if [ "$platform" = mac-arm64 ]; then resources=$(echo "desktop/release/$brand/mac-arm64/"*.app)/Contents/Resources; else resources="desktop/release/$brand/win-unpacked/resources"; fi
 parts=$(mktemp -d)
-cp "desktop/bundled/$platform/backend/app.jar" "$parts/app.jar"
-cp -R frontend/dist/build/h5 "$parts/h5"
+cp "$resources/backend/app.jar" "$parts/app.jar"
+cp -R "$resources/frontend/dist/build/h5" "$parts/h5"
 mkdir "$parts/zetaoffice"
-(cd frontend/dist/zetaoffice && find . -mindepth 1 -maxdepth 1 ! -name lowa ! -name 'cjk*' -exec cp -R {} "$parts/zetaoffice/" \;)
+(cd "$resources/frontend/dist/zetaoffice" && find . -mindepth 1 -maxdepth 1 ! -name lowa ! -name 'cjk[.-]*' -exec cp -R {} "$parts/zetaoffice/" \;)
 COPYFILE_DISABLE=1 tar -czf "desktop/release/$brand/update-parts.tar.gz" -C "$parts" app.jar h5 zetaoffice
 rm -r "$parts"
-echo "Built: $(cd desktop && node scripts/build-record.mjs "release/$brand" "$platform")"
+(cd desktop && node scripts/build-record.mjs "release/$brand" "$platform" "$source")
 
 say "Done: desktop/release/$brand"
 report() { # what the built files say, not what was configured

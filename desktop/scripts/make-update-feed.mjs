@@ -9,9 +9,10 @@
 //
 // The key is the private half of update.publicKey in brand.json. Make the pair once and keep the private half safe:
 //   openssl genpkey -algorithm ed25519 -out update.pem && openssl pkey -in update.pem -pubout -out keys/update.pub.pem
-// Both platforms must come from one build: the folder holds build-mac-arm64.json and build-win-x64.json next to the
-// installers they describe. The feed now online is read first, so that older versions keep their updates; --first is
-// for the very first release, --online <file> reads it from a file.
+// Keep update.pem outside the brand folder.
+// Each build leaves a record (build-<platform>.json, see build-record.mjs). A feed is made only when the records of both
+// platforms are complete and agree with each other, with their files, with the brand folder and with the feed that is
+// online now, which is read first (--online <file> reads it, and its .sig, from a file; --first: there is none yet).
 import { execFileSync, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -19,10 +20,12 @@ import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { brandFiles } from './build-record.mjs'
 
 const require = createRequire(import.meta.url)
 const { brand } = require('../main/brand')
-const { parseVersion } = require('../main/services/overlay')
+const { brandDir } = require('../../brand/tools/lib/brand.cjs')
+const { parseVersion, compareVersions, majorOf } = require('../main/services/overlay')
 const { finalize } = require('./finalize-update-manifest')
 
 const stop = (message) => { console.error(message); process.exit(1) }
@@ -50,32 +53,76 @@ const [mac, win] = ['mac-arm64', 'win-x64'].map((platform) => {
   if (wanted.length > 1) stop(`${results} has ${wanted.length} build records of ${platform} for ${version}. Keep only the one you want to offer: ${wanted.map((r) => r.dir).join(', ')}`)
   return wanted[0]
 })
-for (const key of ['brand', 'profile', 'release', 'commit', 'brandContent', 'engine']) {
-  if (mac[key] !== win[key]) stop(`The macOS and the Windows results are not from the same build: ${key} is ${mac[key]} and ${win[key]}`)
+// Each record is complete
+for (const record of [mac, win]) {
+  const fail = (what) => stop(`The ${record.platform} result cannot become an update: ${what}`)
+  if (record.source === null) fail('its source is not known. Build it from a git clone in which every change is committed')
+  if (record.installer === null) fail('it has no installer (built with --dir)')
+  if (record.release === false) fail('it is a development build. Build with a version: desktop/scripts/build-app.sh <version>')
+  const missing = ['brand', 'profile', 'release', 'source', 'engine', 'feed', 'brandFiles', 'installed', 'installer', 'parts'].filter((key) => !record[key])
+  if (missing.length) fail(`its build record lacks ${missing.join(', ')}. Build it again`)
+}
+// The records agree with each other, and with the brand folder this feed is for
+const differences = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((key) => JSON.stringify(a[key]) !== JSON.stringify(b[key]))
+for (const key of ['brand', 'profile', 'source', 'engine', 'feed', 'brandFiles']) {
+  if (JSON.stringify(mac[key]) === JSON.stringify(win[key])) continue
+  stop(`The macOS and the Windows results are not from the same build: ${key} ${key === 'brandFiles' ? `(${differences(mac[key], win[key]).join(', ')})` : `is ${mac[key]} and ${win[key]}`}`)
 }
 if (mac.brand !== brand.id) stop(`These results are of the brand "${mac.brand}", AWD_BRAND_DIR is "${brand.id}"`)
-if (mac.profile !== brand.features.buildProfile) stop(`These results are the ${mac.profile} edition; the feed in brand.json serves the ${brand.features.buildProfile} edition`)
-if (!mac.release) stop('These results are a development build. Build with a version: desktop/scripts/build-app.sh <version>')
-const described = (record, { name, sha256: expected } = {}) => {
-  if (!name) stop(`The build of ${record.platform} made no installer (--dir)`)
+const changed = differences(mac.brandFiles, brandFiles(brandDir()))
+if (changed.length) stop(`The brand folder is not the one these results were built from: ${changed.join(', ')}. Build again, or use the folder as it was`)
+if (mac.profile !== brand.features.buildProfile || JSON.stringify(mac.feed) !== JSON.stringify(brand.update.manifestUrls.default)) {
+  stop(`These results are the ${mac.profile} edition with the feed ${mac.feed}; this feed is for the ${brand.features.buildProfile} edition at ${brand.update.manifestUrls.default}`)
+}
+// They agree with the files
+const described = (record, { name, sha256: expected }) => {
   const file = path.join(record.dir, name)
   if (!fs.existsSync(file)) stop(`${file} is missing`)
   if (sha256(file) !== expected) stop(`${file} is not the file its build record describes`)
   return file
 }
-const installers = [mac, win].map((record) => described(record, record.installer || undefined))
-const parts = described(mac, mac.parts)
+const installers = [mac, win].map((record) => described(record, record.installer))
+const [parts] = [mac, win].map((record) => described(record, record.parts)) // the same for both platforms
+
+// They agree with the feed that is online
+let published = null
+if (!first) {
+  const read = async (address) => {
+    if (!/^https?:/.test(address)) return fs.readFileSync(address)
+    const answer = await fetch(address, { signal: AbortSignal.timeout(30000) })
+    if (!answer.ok) throw new Error(`HTTP ${answer.status}`)
+    return Buffer.from(await answer.arrayBuffer())
+  }
+  let signature
+  try {
+    published = await read(online)
+    signature = Buffer.from((await read(`${online}.sig`)).toString(), 'base64')
+  } catch (e) { stop(`The feed that is online could not be read from ${online} and ${online}.sig: ${e.message}. Only if this brand never had a release, add --first`) }
+  const fail = (what) => stop(`${online} is not the feed this release continues: ${what}`)
+  if (!crypto.verify(null, published, own, signature)) fail('its signature does not belong to update.publicKey in brand.json')
+  const { brand: of = 'aiworkdeck', profile = 'standard', channels } = JSON.parse(published)
+  if (of !== brand.id) fail(`it is of the brand "${of}"`)
+  if (profile !== mac.profile) fail(`it is of the ${profile} edition, these results are the ${mac.profile} edition`)
+  const newer = Object.values(channels).map((c) => c.latest).find((v) => compareVersions(v, version) >= 0)
+  if (newer) stop(`${newer} is already published: ${version} must be higher`)
+  const channel = channels[majorOf(version)]
+  for (const { platform, installed } of channel ? [mac, win] : []) {
+    const stay = differences((channel.installed || {})[platform] || {}, installed)
+    if (stay.length) stop(`Installed ${platform} apps of ${majorOf(version)} would not get all of ${version}: ${stay.join(', ')} changed since ${channel.latest}, and an update carries only the backend, the web UI and the editor pages. Give it a higher X.Y`)
+  }
+}
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'awd-update-feed-'))
 process.on('exit', () => fs.rmSync(work, { recursive: true, force: true }))
 fs.mkdirSync(path.join(work, 'parts'))
 execFileSync('tar', ['-xzf', path.resolve(parts), '-C', path.join(work, 'parts')])
 for (const file of installers) fs.copyFileSync(file, path.join(work, path.basename(file)))
+if (published) fs.writeFileSync(path.join(work, 'online.json'), published)
 const patch = spawnSync(process.execPath, [fileURLToPath(new URL('./build-patch-assets.js', import.meta.url)), '--version', version,
   '--backend', path.join(work, 'parts/app.jar'), '--h5', path.join(work, 'parts/h5'), '--zeta', path.join(work, 'parts/zetaoffice'),
-  ...(mac.profile === 'standard' ? [] : ['--profile', mac.profile]), '--shell', mac.shell,
-  ...(first ? [] : ['--prev', online]), '--out', path.join(work, 'patch')], { stdio: 'inherit' })
-if (patch.status !== 0) stop('The update was not made, see above. If this brand never had a release, add --first.')
+  ...(mac.profile === 'standard' ? [] : ['--profile', mac.profile]), '--installed', JSON.stringify({ [mac.platform]: mac.installed, [win.platform]: win.installed }),
+  ...(published ? ['--prev', path.join(work, 'online.json')] : []), '--out', path.join(work, 'patch')], { stdio: 'inherit' })
+if (patch.status !== 0) stop('The update was not made, see above')
 await finalize(work, version, signingKey)
 
 for (const dir of ['assets', 'installers']) fs.mkdirSync(path.join(out, dir), { recursive: true })

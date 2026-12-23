@@ -15,6 +15,7 @@ const VERSION = '0.98.0-acme.2'
 
 const asar = require('@electron/asar')
 const BASE = 'https://www.acmedesk.example/update/desktop/'
+const installerName = (platform, version) => (platform === 'mac-arm64' ? `Acme-Desk-${version}-arm64.dmg` : `Acme-Desk-Setup-${version}.exe`)
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
 
 /** A brand folder with a key of its own, and results of both platforms as build-app.sh leaves them. */
@@ -32,11 +33,11 @@ async function workshop(t, { features = {} } = {}) {
   for (const k of ['CHECKBA_UPDATE_MANIFEST_URL', 'BUILD_PROFILE', 'AWD_BUILD_PROFILE']) delete env[k]
 
   /** One platform's results with a real app.asar, described by build-record.mjs. */
-  async function build(platform, version, { into = 'results', shell = 'shell', jar = 'new jar', marker = 'true', commit = 'c1' } = {}) {
+  async function build(platform, version, { into = 'results', shell = 'shell', jar = 'new jar', marker = 'true', source = 'c1', files = {}, installer = true, before = () => {} } = {}) {
     const mac = platform === 'mac-arm64'
     const dir = path.join(root, into, `${platform}-${version}`)
     const resources = path.join(dir, mac ? 'mac-arm64/Acme Desk.app/Contents/Resources' : 'win-unpacked/resources')
-    const src = path.join(root, `src-${platform}-${version}-${shell}`)
+    const src = fs.mkdtempSync(path.join(root, 'src-'))
     fs.mkdirSync(path.join(src, 'main'), { recursive: true })
     fs.mkdirSync(resources, { recursive: true })
     fs.writeFileSync(path.join(src, 'main/main.js'), shell)
@@ -44,20 +45,31 @@ async function workshop(t, { features = {} } = {}) {
     // createPackage() lists files with glob, which the overrides in package.json make unusable for it
     await asar.createPackageFromFiles(src, path.join(resources, 'app.asar'), ['main', 'main/main.js', 'package.json'].map((f) => path.join(src, f)))
     execFileSync(process.execPath, ['-e', "const c=require('./electron-builder.config.cjs'),{loadBrand}=require('../brand/tools/lib/brand.cjs');require('fs').writeFileSync(process.argv[1],JSON.stringify(c.packagedBrand(loadBrand())))", path.join(resources, 'brand.json')], { cwd: DESKTOP, env })
-    fs.writeFileSync(path.join(dir, mac ? `Acme Desk-${version}-arm64.dmg` : `Acme Desk Setup ${version}.exe`), `${platform} ${version}`)
-    const parts = path.join(root, `parts-${platform}-${version}`)
+    // What the installed app holds besides the shell: the first group travels in an update, the second does not
+    for (const [name, text] of Object.entries({
+      'backend/app.jar': jar, 'frontend/dist/build/h5/index.html': 'new page', 'frontend/dist/zetaoffice/editor.html': 'editor',
+      'backend/lib/poi-5.jar': `signed ${Math.random()}`, 'mcp-stdio-bridge/bridge.mjs': 'bridge', 'frontend/dist/zetaoffice/cjk.ttc': 'font',
+      'frontend/dist/zetaoffice/lowa/soffice.wasm': 'engine', 'skills/a/skill.yml': 'skill', ...files,
+    })) {
+      fs.mkdirSync(path.dirname(path.join(resources, name)), { recursive: true })
+      fs.writeFileSync(path.join(resources, name), text)
+    }
+    if (installer) fs.writeFileSync(path.join(dir, installerName(platform, version)), `${platform} ${version}`)
+    before(dir)
+    const parts = fs.mkdtempSync(path.join(root, 'parts-'))
     for (const d of ['h5', 'zetaoffice']) fs.mkdirSync(path.join(parts, d), { recursive: true })
     fs.writeFileSync(path.join(parts, 'app.jar'), jar)
     fs.writeFileSync(path.join(parts, 'h5/index.html'), 'new page')
     fs.writeFileSync(path.join(parts, 'zetaoffice/editor.html'), 'editor')
     execFileSync('tar', ['-czf', path.join(dir, 'update-parts.tar.gz'), '-C', parts, 'app.jar', 'h5', 'zetaoffice'])
     const { buildRecord } = await import('../scripts/build-record.mjs')
-    fs.writeFileSync(path.join(dir, `build-${platform}.json`), JSON.stringify(buildRecord(dir, platform, { engine: 'https://engine.example/r1/', commit })))
+    fs.writeFileSync(path.join(dir, `build-${platform}.json`), JSON.stringify(buildRecord(dir, platform, { engine: 'https://engine.example/r1/', source, brandDir })))
     return dir
   }
+  const both = async (version, options) => { for (const p of ['mac-arm64', 'win-x64']) await build(p, version, options) }
   const make = (version, out, { results = 'results', args = ['--first'], env: more = {} } = {}) =>
     spawnSync(process.execPath, [path.join(DESKTOP, 'scripts/make-update-feed.mjs'), path.join(root, results), version, path.join(root, out), ...args], { env: { ...env, ...more }, encoding: 'utf8' })
-  return { root, env, build, make, manifest: (out) => JSON.parse(fs.readFileSync(path.join(root, out, 'manifest.json'), 'utf8')) }
+  return { root, env, build, both, make, manifest: (out) => JSON.parse(fs.readFileSync(path.join(root, out, 'manifest.json'), 'utf8')) }
 }
 
 /** The update service of an installed app; a local server stands in for the brand's host. */
@@ -88,6 +100,7 @@ async function checkForUpdate(t, { root, env }, out, appVersion) {
   }))
 }
 
+const changeJson = (file, change) => { const json = JSON.parse(fs.readFileSync(file, 'utf8')); change(json); fs.writeFileSync(file, JSON.stringify(json)) }
 const unix = { skip: process.platform === 'win32' }
 
 test('a licensee makes its update folder, and an older app of the brand takes the update from it', unix, async (t) => {
@@ -100,7 +113,7 @@ test('a licensee makes its update folder, and an older app of the brand takes th
   const made = w.make(VERSION, 'www')
   assert.equal(made.status, 0, made.stderr)
   assert.match(made.stdout, /ready for https:\/\/www\.acmedesk\.example\/update\/desktop\//)
-  const files = [path.join(mac, `Acme Desk-${VERSION}-arm64.dmg`), path.join(win, `Acme Desk Setup ${VERSION}.exe`)]
+  const files = [path.join(mac, installerName('mac-arm64', VERSION)), path.join(win, installerName('win-x64', VERSION))]
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.root, 'www/installers/latest.json'), 'utf8')), { tag: `v${VERSION}`,
     assets: files.map((f) => ({ name: path.basename(f).replaceAll(' ', '.'), size: fs.statSync(f).size })) })
 
@@ -137,10 +150,10 @@ test('results of another version, or of two different builds, never become a fee
   const refused = (version, reason) => { const r = w.make(version, 'www'); assert.notEqual(r.status, 0); assert.match(r.stderr, reason); assert.ok(!fs.existsSync(path.join(w.root, 'www/manifest.json'))) }
   refused('0.98.0-acme.1', /no build record of mac-arm64 for 0\.98\.0-acme\.1.*0\.98\.0-acme\.10/)
   await w.build('mac-arm64', '0.98.0-acme.1')
-  await w.build('win-x64', '0.98.0-acme.1', { commit: 'c2' })
-  refused('0.98.0-acme.1', /not from the same build: commit/)
+  await w.build('win-x64', '0.98.0-acme.1', { source: 'c2' })
+  refused('0.98.0-acme.1', /not from the same build: source/)
   const win = await w.build('win-x64', '0.98.0-acme.1')
-  fs.writeFileSync(path.join(win, 'Acme Desk Setup 0.98.0-acme.1.exe'), 'something else')
+  fs.writeFileSync(path.join(win, installerName('win-x64', '0.98.0-acme.1')), 'something else')
   refused('0.98.0-acme.1', /is not the file its build record describes/)
   await w.build('win-x64', '0.98.0-acme.1')
   const copy = path.join(w.root, 'results/copy')
@@ -159,26 +172,133 @@ test('a development build is refused; the record reads the marker from the app i
   assert.match(w.make(VERSION, 'www').stderr, /development build/)
 })
 
-// Review 2
-test('a change that an update inside the app cannot carry needs a higher X.Y', unix, async (t) => {
+// Review 2 and its recheck: every platform is compared with what its own installed apps have
+test('a change that an update inside the app cannot carry needs a higher X.Y, on each platform', unix, async (t) => {
   const w = await workshop(t)
-  for (const p of ['mac-arm64', 'win-x64']) await w.build(p, '0.98.0-acme.1')
+  await w.both('0.98.0-acme.1')
   assert.equal(w.make('0.98.0-acme.1', 'www').status, 0)
   const online = path.join(w.root, 'www/manifest.json')
-  const next = async (version, results, options) => {
-    for (const p of ['mac-arm64', 'win-x64']) await w.build(p, version, { into: results, ...options })
-    return w.make(version, `out-${results}`, { results, args: ['--online', online] })
+  let n = 1
+  const next = async (options, only) => {
+    const version = `0.98.0-acme.${++n}`
+    for (const p of ['mac-arm64', 'win-x64']) await w.build(p, version, { into: `r${n}`, ...(!only || only === p ? options : {}) })
+    return w.make(version, `out${n}`, { results: `r${n}`, args: ['--online', online] })
   }
-  const same = await next('0.98.0-acme.2', 'r2', { jar: 'newer jar' })
+  const same = await next({ jar: 'newer jar', files: { 'frontend/dist/build/h5/index.html': 'newer page', 'frontend/dist/zetaoffice/editor.html': 'newer editor' } })
   assert.equal(same.status, 0, same.stderr)
-  const changed = await next('0.98.0-acme.3', 'r3', { shell: 'changed shell' })
-  assert.notEqual(changed.status, 0)
-  assert.match(changed.stderr, /installed apps of 0\.98 would not get .* higher X\.Y/)
-  assert.equal((await next('0.99.0-acme.1', 'r4', { shell: 'changed shell' })).status, 0)
+  const refused = async (what, options, only) => {
+    const r = await next(options, only)
+    assert.notEqual(r.status, 0, what)
+    assert.match(r.stderr, new RegExp(`Installed ${only || 'mac-arm64'} apps of 0\\.98 would not get .*${what}.*higher X\\.Y`))
+    assert.ok(!fs.existsSync(path.join(w.root, `out${n}/manifest.json`)))
+  }
+  await refused('app.asar', { shell: 'changed shell' })
+  await refused('app.asar', { shell: 'changed shell' }, 'win-x64')
+  await refused('backend', { files: { 'backend/lib/new-1.jar': 'x' } }, 'win-x64')
+  await refused('backend', { files: { 'backend/lib/plugin-api-1.4.0.jar': 'x' } })
+  await refused('mcp-stdio-bridge', { files: { 'mcp-stdio-bridge/bridge.mjs': 'changed' } })
+  await refused('frontend', { files: { 'frontend/dist/zetaoffice/cjk-new.ttf': 'font' } })
+  await refused('frontend', { files: { 'frontend/dist/zetaoffice/lowa/soffice.wasm': 'other engine' } }, 'win-x64')
+  await refused('skills', { files: { 'skills/a/skill.yml': 'changed' } })
+  await refused('something-new', { files: { 'something-new/file': 'x' } })
+  await w.both('0.99.0-acme.1', { into: 'major', shell: 'changed shell' })
+  assert.equal(w.make('0.99.0-acme.1', 'major-out', { results: 'major', args: ['--online', online] }).status, 0)
   // The brand in the shell counts as well
-  const file = path.join(w.env.AWD_BRAND_DIR, 'palette.json')
-  const palette = JSON.parse(fs.readFileSync(file, 'utf8'))
-  palette.roles.light.border = '#123456'
-  fs.writeFileSync(file, JSON.stringify(palette))
-  assert.notEqual((await next('0.98.0-acme.4', 'r5')).status, 0)
+  changeJson(path.join(w.env.AWD_BRAND_DIR, 'palette.json'), (p) => { p.roles.light.border = '#123456' })
+  await refused('brand.json', {})
+})
+
+test('without the published feed there is no new one; a first release is said with --first', unix, async (t) => {
+  const w = await workshop(t)
+  await w.both(VERSION)
+  const missing = w.make(VERSION, 'www', { args: ['--online', path.join(w.root, 'mispelled.json')] })
+  assert.notEqual(missing.status, 0)
+  assert.match(missing.stderr, /mispelled\.json.*--first/s)
+  assert.ok(!fs.existsSync(path.join(w.root, 'www')))
+})
+
+test('the published feed must be of this brand and edition, signed, and older than the new version', unix, async (t) => {
+  const w = await workshop(t)
+  await w.both('0.98.0-acme.1')
+  assert.equal(w.make('0.98.0-acme.1', 'www').status, 0)
+  const online = path.join(w.root, 'www/manifest.json')
+  const refused = async (version, reason, feed = online) => {
+    const into = `r-${version}`
+    await w.both(version, { into })
+    const r = w.make(version, `out-${version}`, { results: into, args: ['--online', feed] })
+    assert.notEqual(r.status, 0, version)
+    assert.match(r.stderr, reason)
+  }
+  await refused('0.98.0-acme.0', /0\.98\.0-acme\.1 is already published/)
+  await refused('0.98.0-acme.1', /0\.98\.0-acme\.1 is already published/)
+  await refused('0.97.0-acme.9', /0\.98\.0-acme\.1 is already published/)
+  const edited = path.join(w.root, 'edited.json')
+  const rewrite = (change, sign = true) => {
+    const text = JSON.stringify(change(JSON.parse(fs.readFileSync(online, 'utf8'))))
+    fs.writeFileSync(edited, text)
+    fs.writeFileSync(`${edited}.sig`, sign ? crypto.sign(null, Buffer.from(text), w.env.UPDATE_SIGNING_KEY).toString('base64') : fs.readFileSync(`${online}.sig`))
+  }
+  rewrite((m) => ({ ...m, channels: {} }), false)
+  await refused('0.98.0-acme.2', /signature/, edited)
+  rewrite((m) => ({ ...m, brand: 'onesite' }))
+  await refused('0.98.0-acme.3', /brand "onesite"/, edited)
+  // The standard edition's history must not enter the feed of the clean edition
+  changeJson(path.join(w.env.AWD_BRAND_DIR, 'brand.json'), (b) => { b.features.buildProfile = 'clean' })
+  await refused('0.99.0-acme.1', /standard edition/)
+})
+
+// Recheck of review 3
+test('a feed needs records that are complete and agree with the files and the brand folder of now', unix, async (t) => {
+  const w = await workshop(t)
+  const refused = (reason) => { const r = w.make(VERSION, 'www'); assert.notEqual(r.status, 0, String(reason)); assert.match(r.stderr, reason); assert.ok(!fs.existsSync(path.join(w.root, 'www/manifest.json'))) }
+  await w.both(VERSION, { source: null })
+  refused(/source/)
+  await w.both(VERSION)
+  fs.appendFileSync(path.join(w.root, `results/win-x64-${VERSION}/update-parts.tar.gz`), 'x')
+  refused(/not the file its build record describes/)
+  await w.both(VERSION)
+  const record = path.join(w.root, `results/win-x64-${VERSION}/build-win-x64.json`)
+  for (const key of Object.keys(JSON.parse(fs.readFileSync(record, 'utf8'))).filter((k) => k !== 'platform' && k !== 'version')) {
+    const whole = fs.readFileSync(record)
+    changeJson(record, (r) => { delete r[key] })
+    refused(new RegExp(key))
+    fs.writeFileSync(record, whole)
+  }
+  changeJson(path.join(w.env.AWD_BRAND_DIR, 'brand.json'), (b) => { b.update.manifestUrls.default = [BASE.replace('/update/desktop/', '/new/') + 'manifest.json'] })
+  refused(/brand folder.*brand\.json/)
+})
+
+test('the record names only the installer of this build', unix, async (t) => {
+  const w = await workshop(t)
+  const old = (name) => (dir) => fs.writeFileSync(path.join(dir, name), 'old')
+  await assert.rejects(w.build('win-x64', '0.98.0-acme.2', { installer: false, before: old('Earlier-Desk-Setup-0.98.0-acme.2.exe') }), /Earlier-Desk-Setup/)
+  await assert.rejects(w.build('mac-arm64', '0.98.0-acme.2', { before: old('Acme-Desk-0.98.0-acme.1-arm64.dmg') }), /acme\.1-arm64/)
+  await w.both('0.98.0-acme.3', { installer: false })
+  assert.match(w.make('0.98.0-acme.3', 'www').stderr, /installer/)
+})
+
+test('the source is a commit without changes; anything else is no source', unix, async (t) => {
+  const { sourceCommit } = await import('../scripts/build-record.mjs')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'awd-source-')))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], { cwd: root, encoding: 'utf8' }).trim()
+  const brandDir = path.join(root, 'my-brand')
+  fs.mkdirSync(path.join(root, 'sub'))
+  fs.mkdirSync(brandDir)
+  fs.writeFileSync(path.join(root, 'sub/a.txt'), 'a')
+  assert.throws(() => sourceCommit(root, brandDir), /git clone/)
+  git('init', '-q'); git('add', '.'); git('commit', '-qm', 'one')
+  assert.equal(sourceCommit(root, brandDir), git('rev-parse', 'HEAD'))
+  fs.writeFileSync(path.join(brandDir, 'brand.json'), '{}') // the record compares the brand folder itself
+  assert.equal(sourceCommit(root, brandDir), git('rev-parse', 'HEAD'))
+  assert.throws(() => sourceCommit(path.join(root, 'sub'), brandDir), /git clone/, 'an unpacked archive inside another repository')
+  fs.writeFileSync(path.join(root, 'new.txt'), '')
+  assert.throws(() => sourceCommit(root, brandDir), /new\.txt/)
+})
+
+test('build-app.sh packs into an empty folder and stops when the record fails', () => {
+  const lines = fs.readFileSync(path.join(DESKTOP, 'scripts/build-app.sh'), 'utf8').split('\n')
+  const at = (text) => { const i = lines.findIndex((l) => l.includes(text)); assert.notEqual(i, -1, text); return i }
+  assert.ok(at('rm -rf "$out"') < at('package() {'))
+  assert.match(lines[at('build-record.mjs "release/')], /^\(cd desktop && /, 'inside echo "$(...)" a failure is lost')
 })
