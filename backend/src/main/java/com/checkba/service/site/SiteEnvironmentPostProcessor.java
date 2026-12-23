@@ -3,6 +3,7 @@
 
 package com.checkba.service.site;
 
+import com.checkba.brand.BrandConfig;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.EnvironmentPostProcessor;
@@ -165,11 +166,11 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         return Boolean.parseBoolean(environment.getProperty(prefix + "enabled", "true"));
     }
 
-    /** 与 {@code @Value("${security.license.dir:${user.home}/.aiworkdeck}")} 的默认值保持一致。 */
+    /** 与 {@code @Value("${security.license.dir:${awd.data-dir}}")} 的默认值保持一致。 */
     private static Path stateDir(ConfigurableEnvironment environment) {
         String dir = environment.getProperty("security.license.dir");
         if (dir == null || dir.isBlank()) {
-            dir = System.getProperty("user.home") + "/.aiworkdeck";
+            return BrandConfig.get().dataDir();
         }
         return Path.of(dir);
     }

@@ -75,7 +75,7 @@ public class StageQuotaService {
      * <ul>
      *   <li>拥有 {@code stage.unlimited}：用户买了；</li>
      *   <li>非单机模式：{@link EntitlementService} 是<b>按本机</b>的（来源是本机
-     *       {@code ~/.aiworkdeck} 的 license/account 状态，没有 userId 维度）。
+     *       {@code ${awd.data-dir}} 的 license/account 状态，没有 userId 维度）。
      *       部署成团队案件库时服务器上根本不存在账户状态，权益恒为空——真照着执行，
      *       每个接入的成员都会被截到 20 个文件且永远无法解锁。这两个 SKU 卖的是
      *       单机版的本地能力，服务器部署一律不限，与 {@code LicenseController}

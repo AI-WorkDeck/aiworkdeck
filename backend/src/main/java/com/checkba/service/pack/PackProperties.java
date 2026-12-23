@@ -20,7 +20,7 @@ public class PackProperties {
 
     /**
      * 资源包落盘目录（相对服务端工作目录，惯例同 ai.plugins.dir）。
-     * 打包桌面版的后端 cwd 是用户数据目录，所以它落在 ~/.aiworkdeck/packs/。
+     * 打包桌面版的后端 cwd 是用户数据目录，所以它落在 ${awd.data-dir}/packs/。
      */
     private String dir = "packs";
 

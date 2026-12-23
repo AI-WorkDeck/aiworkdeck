@@ -49,7 +49,7 @@ import java.util.Map;
  *
  * <h3>为什么配置落文件而不落数据库</h3>
  * 存储根必须在任何文件操作发生之前就确定，而数据库要等 JPA 起来才能读，
- * 存在启动期先后顺序的窟窿。落在 {@code ~/.aiworkdeck/storage-location.json}
+ * 存在启动期先后顺序的窟窿。落在 {@code ${awd.data-dir}/storage-location.json}
  * （与 license/entitlements 同一个状态目录）则可在解析器构造完成后立刻应用。
  */
 @Service
@@ -62,7 +62,7 @@ public class StorageLocationService {
 
     public StorageLocationService(
             ProjectStorageResolver resolver,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this.resolver = resolver;
         this.stateFile = Path.of(stateDir, "storage-location.json");
     }

@@ -27,7 +27,7 @@ import java.util.UUID;
  * 桌面端永远不需要登录（Spec §1）：与账户的唯一连接方式是在设置页粘贴一枚
  * 官网账户页生成的 {@code awdk_} Key。连接后可以用平台 AI 通道、同步已购权益、看余额与流水。
  *
- * 落盘：{@code ~/.aiworkdeck/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
+ * 落盘：{@code ${awd.data-dir}/account.json}（权限 0600，与 PR-A 的 license.json 同目录同规格）。
  * 出站请求一律 {@code Authorization: Bearer <key>}，5 秒超时，失败按
  * {@link AccountException.Kind} 分类——网络不可达绝不清除本地连接。
  *
@@ -60,7 +60,7 @@ public class AccountService {
 
     public AccountService(
             com.checkba.service.site.SiteProfileService siteProfileService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String accountDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String accountDir,
             AccountTransport transport,
             @org.springframework.context.annotation.Lazy
             com.checkba.service.LicenseService licenseService) {
@@ -81,7 +81,7 @@ public class AccountService {
         return siteProfileService.baseUrl();
     }
 
-    /** 持久化结构：~/.aiworkdeck/account.json */
+    /** 持久化结构：${awd.data-dir}/account.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class State {
         public String key;

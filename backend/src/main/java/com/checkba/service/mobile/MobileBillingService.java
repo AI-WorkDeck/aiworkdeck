@@ -29,7 +29,7 @@ import java.util.regex.Pattern;
  * {@code aiworkdeck_mobile/docs/specs/2026-09-04-mobile-recharge-design.md} §3.2）。
  *
  * <p><b>这条路与 {@code AccountController}/{@code AccountService} 是两回事</b>：那条是
- * 机器级单例（{@code ~/.aiworkdeck/account.json}，{@code MachineAccountGuard} 在 server 模式下
+ * 机器级单例（{@code ${awd.data-dir}/account.json}，{@code MachineAccountGuard} 在 server 模式下
  * 只放行 admin），充的是"这台服务器连的那个账户"，与调用者的 userId 无关。手机端是多租户，
  * 复用它等于给 A 的钱记到 B 头上，所以这里从头到尾按 userId 走独立路径。
  *

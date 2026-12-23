@@ -65,7 +65,7 @@ public class AccountSwitchCleanup {
      * 而每次验证码登录官网都签发一把新 Key——同一个人重新登录一次指纹就变，会被误判成换了人。
      * accountId 是官网的稳定 id（公开头像地址里就有它），不是凭据。
      *
-     * <p>落 {@code system_setting} 而不是 {@code ~/.aiworkdeck}：它回答的是「这个库里的本机项目
+     * <p>落 {@code system_setting} 而不是 {@code ${awd.data-dir}}：它回答的是「这个库里的本机项目
      * 上一次挂在谁名下」，与 {@code local.identity.selectedUserId} 同库同生死——还原一份旧库，
      * 记录跟着回到那个时点才对。断开账户时刻意不清，否则下次登录永远比不出「换没换人」。
      */

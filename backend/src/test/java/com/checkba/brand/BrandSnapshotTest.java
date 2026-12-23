@@ -68,6 +68,12 @@ class BrandSnapshotTest {
         assertEquals(List.of("cloud: sms.template-code"), differencesWith(dir, "cloud", "SMS_483655011", "SMS_483655012"));
     }
 
+    @Test
+    void aChangedDataFolderIsNoticed(@TempDir Path dir) throws Exception {
+        List<String> differences = differencesWith(dir, "desktop", "\"dataDirName\": \".aiworkdeck\"", "\"dataDirName\": \".otherdesk\"");
+        assertTrue(differences.containsAll(List.of("desktop: spring.datasource.url", "java: vault sync folder")), differences.toString());
+    }
+
     private static List<String> differencesWith(Path dir, String profile, String value, String other) throws Exception {
         FileSystemUtils.copyRecursively(Path.of("../brand/aiworkdeck"), dir);
         String json = Files.readString(dir.resolve("brand.json"));

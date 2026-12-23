@@ -25,7 +25,7 @@ import java.util.Map;
  * 用户连接账户后由官网 provision 限权 runtime key（POST /api/account/ai-key）。
  * 国内只连接本站百炼网关；国际直连 OpenRouter。实际额度分别由网关和 OpenRouter 强制执行。
  *
- * key 缓存在 {@code ~/.aiworkdeck/platform-ai-key.json}（0600）。官网端点是幂等的，
+ * key 缓存在 {@code ${awd.data-dir}/platform-ai-key.json}（0600）。官网端点是幂等的，
  * 缓存只是省一次往返；官网撤销重发后本地 clearCache 即可重新拉取。
  *
  * 未连接账户时该通道不可用（{@link #isAvailable()} 为 false，前端据此不展示为可选供应商）。
@@ -88,14 +88,14 @@ public class PlatformAiChannel {
             AccountService accountService,
             PlatformAiKeyService perUser,
             @Value("${security.local-mode:false}") boolean localMode,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this.accountService = accountService;
         this.perUser = perUser;
         this.localMode = localMode;
         this.keyFile = Path.of(stateDir, "platform-ai-key.json");
     }
 
-    /** 持久化结构：~/.aiworkdeck/platform-ai-key.json */
+    /** 持久化结构：${awd.data-dir}/platform-ai-key.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class Cached {
         public String openrouterKey;
