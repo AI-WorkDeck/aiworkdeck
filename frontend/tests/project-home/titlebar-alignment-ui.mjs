@@ -24,7 +24,7 @@ try {
     }
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' }
     if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers })
-    const project = { id: 42, name: language === 'zh-CN' ? '15-合成诉讼项目' : '15-Synthetic Litigation Project', userId: 7, myRole: 'OWNER', projectType: 'BLANK', createdAt: '2026-10-27T12:00:00', manager: 'Synthetic Owner' }
+    const project = { id: 42, name: language !== 'en-US' ? '15-合成诉讼项目' : '15-Synthetic Litigation Project', userId: 7, myRole: 'OWNER', projectType: 'BLANK', createdAt: '2026-10-27T12:00:00', manager: 'Synthetic Owner' }
     let body = []
     if (url.pathname === '/api/projects/42') body = project
     else if (url.pathname === '/api/projects/my') body = [project]
@@ -38,7 +38,7 @@ try {
     else if (url.pathname.includes('/telemetry/settings')) body = { enabled: false }
     return req.respond({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) })
   })
-  for (const lang of ['zh-CN', 'en-US']) {
+  for (const lang of ['zh-CN', 'en-US', 'ar-SA']) {
     language = lang
     await page.evaluateOnNewDocument(lang => {
       localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
@@ -55,7 +55,7 @@ try {
         for (const name of ['is-mac', 'is-win', 'is-desktop', 'is-fullscreen']) classes.remove(name)
         if (platform !== 'web') classes.add('is-desktop', 'is-' + platform)
       }, platform)
-      for (const width of [1920, 1440, 1024, 720]) {
+      for (const width of [1920, 1440, 1024, 760, 720]) {
         await page.setViewport({ width, height: 900 })
         await page.waitForFunction(width => document.querySelector('.page-project-overview').classList.contains('compact-mode') === (width <= 1360), {}, width)
         // Existing size transitions must settle before measuring final layout.
@@ -75,7 +75,12 @@ try {
             items[selector] = { ...box(element), textCenterY: r.height ? r.y + r.height / 2 : null, lineHeight: getComputedStyle(element).lineHeight, display: getComputedStyle(element).display }
           }
           const header = box(document.querySelector('.project-header'))
-          return { header, items }
+          const regions = {}
+          for (const selector of ['.project-header', '.mode-switch-item']) {
+            const element = document.querySelector(selector)
+            if (element) regions[selector] = getComputedStyle(element).getPropertyValue('-webkit-app-region') || getComputedStyle(element).webkitAppRegion || ''
+          }
+          return { header, items, regions }
         })
         const name = `${lang}-${platform}-${width}`
         results.push({ name, ...geometry })
@@ -89,6 +94,19 @@ try {
         for (let index = 1; index < groups.length; index++) {
           if (groups[index - 1].x + groups[index - 1].width > groups[index].x + 0.5) failures.push(`${name}: header groups overlap`)
         }
+        // The chat/workbench switch is the only direct toggle between the two views: it must show on every platform.
+        const capsule = geometry.items['.mode-switch-capsule']
+        if (!capsule || capsule.width < 40) failures.push(`${name}: chat/workbench switch is not visible`)
+        if (platform === 'win') {
+          // Native minimize/maximize/close overlay: top-right, 148px wide (App.vue safe area), 42px tall (main.js TITLE_BAR_OVERLAY).
+          for (const [selector, item] of Object.entries(geometry.items)) {
+            if (item.width && item.x + item.width > width - 148 + 0.5 && item.y < 42) failures.push(`${name} ${selector}: under the Windows window buttons`)
+          }
+        }
+        if (platform !== 'web') {
+          if (geometry.regions['.project-header'] !== 'drag') failures.push(`${name}: header is not a window drag region (${geometry.regions['.project-header']})`)
+          if (geometry.regions['.mode-switch-item'] !== 'no-drag') failures.push(`${name}: mode switch is inside the drag region (${geometry.regions['.mode-switch-item']})`)
+        }
         const title = geometry.items['.project-name-edit'], status = geometry.items['.status-text']
         if (title.width < 20) failures.push(`${name}: project title has no usable text width`)
         if (status && Math.abs(status.textCenterY - title.centerY) > 2) failures.push(`${name}: status text is off center`)
@@ -98,6 +116,19 @@ try {
           if (item && Math.abs(item.centerY - rowCenter) > 1) failures.push(`${name} ${selector}: row center differs by ${(item.centerY - rowCenter).toFixed(2)}px`)
         }
         if (width === 1920 || width === 720) await page.screenshot({ path: `${out}/${name}.png`, clip: { x: 0, y: 0, width, height: 130 } })
+        if (width === 1440 || width === 720) {
+          // Switch chat -> workbench -> chat -> workbench by clicking the header switch.
+          for (const mode of ['chat', 'ide', 'chat', 'ide']) {
+            const items = await page.$$('.project-header .mode-switch-item')
+            const target = items[mode === 'chat' ? 0 : 1]
+            if (!target) { failures.push(`${name}: mode switch item missing`); break }
+            await target.click()
+            try {
+              await page.waitForFunction(chat => document.querySelector('.page-project-overview').classList.contains('chat-mode') === chat, { timeout: 5000 }, mode === 'chat')
+            } catch { failures.push(`${name}: clicking the switch did not enter ${mode}`) }
+            if (mode === 'chat' && (width === 1440)) await page.screenshot({ path: `${out}/${name}-chat.png`, clip: { x: 0, y: 0, width, height: 130 } })
+          }
+        }
         if (width === 720) {
           await page.click('.project-switcher')
           await page.waitForSelector('.switcher-menu', { visible: true })
