@@ -65,7 +65,7 @@ class TokenUsageServicePlatformTest {
         var account=mock(com.checkba.service.account.AccountService.class);
         when(account.billingAccountOrNull()).thenReturn("intl:a1");
         service.setAccountService(account);
-        String tag="fedcba9876543210fedcba9876543210";
+        String tag="2632000000000000000000000000aaaa";
         PlatformTurnScope.run(tag,()->service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c"));
         service.recordUsage(1L,2L,"m",new dev.langchain4j.model.output.TokenUsage(10,2),"c");
         PlatformTurnScope.run(tag,PlatformTurnScope::markUntaggedSpend);
