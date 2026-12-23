@@ -60,9 +60,9 @@ The bundled EDPB template is tracked as a consultation version unless its curren
 
 ## Runtime requirements / 运行依赖
 
-The bundled Skill needs Python 3.9+. Document extraction and report checks need `python-docx` with native comment support and `pypdf`; PDF template work also needs `reportlab` and a compatible `pdftoppm`. Report rendering uses an executable selected by `DSH_DPIA_RENDERER`, or the current user's `~/.local/bin/codex-render-docx`. It must accept the plugin's DOCX rendering arguments and produce the expected PDF and page images. The plugin reports missing dependencies instead of installing them automatically. Installation and report rendering outside the development Mac are unverified.
+The bundled Skill needs Python 3.10+. Document extraction and report checks need `python-docx` with native comment support and `pypdf`; PDF template work also needs `reportlab` and a compatible `pdftoppm`. Report rendering uses an executable selected by `DSH_DPIA_RENDERER`, or the current user's `~/.local/bin/codex-render-docx`. It must accept the plugin's DOCX rendering arguments and produce the expected PDF and page images. The plugin reports missing dependencies instead of installing them automatically. Installation and report rendering outside the development Mac are unverified.
 
-内置 Skill 需要 Python 3.9+。文档提取与检查需要支持原生批注的 `python-docx` 和 `pypdf`；PDF 模板还需 `reportlab` 与兼容的 `pdftoppm`。报告渲染使用 `DSH_DPIA_RENDERER` 指定的可执行程序，或当前用户目录下的默认入口。插件不会自动安装这些依赖；开发机以外的完整安装仍待验证。
+内置 Skill 需要 Python 3.10+。文档提取与检查需要支持原生批注的 `python-docx` 和 `pypdf`；PDF 模板还需 `reportlab` 与兼容的 `pdftoppm`。报告渲染使用 `DSH_DPIA_RENDERER` 指定的可执行程序，或当前用户目录下的默认入口。插件不会自动安装这些依赖；开发机以外的完整安装仍待验证。
 
 ## Tests / 测试
 
