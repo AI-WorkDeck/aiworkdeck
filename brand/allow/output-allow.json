@@ -14,7 +14,12 @@
     { "path": "**/com/checkba/version/objects/VersionObjectPointer.class", "value": "AIWorkDeck", "reason": "First bytes of stored version objects, a file format that is the same in every brand." },
     { "path": "**/META-INF/maven/com.checkba/backend/pom.xml", "value": "brand/aiworkdeck", "reason": "The build file inside the jar names the folder of the default brand." },
     { "path": "**/skills/legal-news-review/skill.yml", "value": "github\\.com/AI-WorkDeck/aiworkdeck/pull/1628", "reason": "Credit to the community member who asked for the skill. The author link in the same file is not covered." },
-    { "path": "**/classes/static/**", "value": "^\\[\\[[a-z.:]+\\]\\]$", "reason": "The backend fills in the tokens of these pages when it serves them (BrandPagesConfig)." }
+    { "path": "**/static/{feedback-console,tabular-share}/**", "value": "^\\[\\[[a-z.:]+\\]\\]$", "reason": "The backend fills in the tokens of these pages when it serves them (BrandPagesConfig)." },
+    { "path": "**/lawfirm-management/web/index.html", "value": "^\\[\\[brand\\]\\]$", "before": "<title>[^<]*$", "reason": "panel.js fills in the title when the panel opens. Only the title: a token in the text of the page would stay." },
+    { "path": "**/{lowa/.source.json,build-*.json}", "value": "^https?://(www|dl)\\.aiworkdeck\\.com/lowa-engine/[\\w./-]*$", "reason": "Record of the address the document editor engine was downloaded from during the build. The finished product does not call it. To use an engine from your own server, set LOWA_BASE_URL when you build." },
+    { "path": "**", "value": "^AI WorkDeck\\.?$", "before": "(Based on |Copyright 2026 北京公富信息技术有限公司 and )$", "reason": "Notice of the original project (upstreamNotice), word for word." },
+    { "path": "**", "value": "^北京公富信息技术有限公司$", "before": "Based on AI WorkDeck\\. Copyright 2026 $", "reason": "Notice of the original project (upstreamNotice), word for word." },
+    { "path": "**", "value": "^https://github\\.com/AI-WorkDeck/aiworkdeck$", "before": "Licensed under AGPL-3\\.0-or-later\\. Source: https://$", "reason": "Notice of the original project (upstreamNotice), word for word." }
   ],
   "unopened": []
 }

@@ -14,6 +14,9 @@ const DEFAULT_BRAND_ID = 'aiworkdeck'
 const DEFAULT_BRAND_DIR = path.join(KIT_DIR, DEFAULT_BRAND_ID)
 const SCHEMA_VERSION = 1
 const SITE_IDS = ['cn', 'intl']
+const UNLOCKS = ['clipboard.unlimited', 'stage.unlimited']
+/** The original project. The licence and notice pages of every other brand show this line word for word. */
+const UPSTREAM_NOTICE = 'Based on AI WorkDeck. Copyright 2026 北京公富信息技术有限公司 and AI WorkDeck contributors. Licensed under AGPL-3.0-or-later. Source: https://github.com/AI-WorkDeck/aiworkdeck'
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
 const LOCALES = readJson(path.join(KIT_DIR, 'locales.json')).locales
@@ -54,6 +57,17 @@ function leaves(value, prefix = '') {
   return [[prefix, value]]
 }
 
+/**
+ * An unlock without a price means that its limit does not apply. The default brand sells every unlock on every site, so
+ * a gap in its pricing.json is a mistake that would lift our own limits. Returns the problems; [] for other brands.
+ */
+function missingUnlocks(brand, pricing) {
+  if (brand.id !== DEFAULT_BRAND_ID) return []
+  return SITE_IDS.filter((id) => brand.sites[id] && brand.sites[id].enabled).flatMap((id) => UNLOCKS
+    .filter((name) => !(pricing && pricing[id] && pricing[id].unlocks && pricing[id].unlocks[name]))
+    .map((name) => `pricing.json ${id}.unlocks.${name}: is missing; without it the default brand would lose this limit`))
+}
+
 function draftValue(value) {
   if (isTodo(value)) return 'TODO'
   if (Array.isArray(value)) return value.map(draftValue)
@@ -64,7 +78,7 @@ function draftValue(value) {
 /**
  * Reads the folder and checks what every build needs. The full check is validate.mjs.
  * options: dir (default: brandDir(env)), env, draft (default: AWD_BRAND_DRAFT=1; TODO values then read as "TODO").
- * Returns { dir, id, isDefault, draft, brand, palette, theme, copy }.
+ * Returns { dir, id, isDefault, draft, brand, palette, theme, copy, pricing }; pricing is null when the brand sells nothing.
  */
 function loadBrand(options = {}) {
   const env = options.env || process.env
@@ -75,7 +89,7 @@ function loadBrand(options = {}) {
     if (!fs.existsSync(file)) throw new Error(`brand folder ${dir} has no ${name}`)
     try { return readJson(file) } catch (e) { throw new Error(`${file}: ${e.message}`) }
   }
-  const files = { brand: read('brand.json'), palette: read('palette.json'), theme: read('theme.json'), copy: read('copy.json') }
+  const files = { brand: read('brand.json'), palette: read('palette.json'), theme: read('theme.json'), copy: read('copy.json'), pricing: fs.existsSync(path.join(dir, 'pricing.json')) ? read('pricing.json') : null }
   const { brand } = files
   if (brand.schemaVersion !== SCHEMA_VERSION) {
     throw new Error(`brand "${brand.id}" uses schemaVersion ${brand.schemaVersion}; this kit reads ${SCHEMA_VERSION}. See brand/CHANGELOG.md`)
@@ -83,6 +97,8 @@ function loadBrand(options = {}) {
   const required = readJson(path.join(KIT_DIR, 'schema', 'brand-schema.json')).required
   const missing = required.filter((k) => brand[k] === undefined)
   if (missing.length) throw new Error(`brand.json of ${dir} lacks: ${missing.join(', ')}`)
+  const gaps = missingUnlocks(brand, files.pricing)
+  if (gaps.length) throw new Error(`${dir}: ${gaps.join('; ')}`)
   if (!draft) {
     const open = Object.entries(files).flatMap(([name, json]) => leaves(json).filter(([, v]) => isTodo(v)).map(([p]) => `${name}.json ${p}`))
     if (open.length) throw new Error(`brand "${brand.id}" still has TODO values (set AWD_BRAND_DRAFT=1 for a development build): ${open.join(', ')}`)
@@ -96,6 +112,14 @@ function loadBrand(options = {}) {
 function assetPath(loaded, key) {
   const rel = getPath(loaded.brand.assets, key)
   return typeof rel === 'string' && rel !== 'TODO' && !rel.startsWith('#') ? inside(loaded.dir, rel) : null
+}
+
+/** Absolute path of the lockup for a language: its own when the brand has one, for dark backgrounds the dark one when there is one. */
+function lockupPath(loaded, locale, { onDark = false } = {}) {
+  const { locales = {}, ...main } = loaded.brand.assets.logo
+  const own = locales[canonicalLocale(locale)]
+  const at = own ? `logo.locales.${canonicalLocale(locale)}.` : 'logo.'
+  return assetPath(loaded, `${at}${onDark && (own || main).lockupOnDark ? 'lockupOnDark' : 'lockup'}`)
 }
 
 /** Public keys as PEM text: 'update' and 'trial' give one or null, 'registry' and 'pack' give a list. */
@@ -129,6 +153,7 @@ function tokenValues(loaded, locale, site) {
     brand: name.full || b.name.full,
     'brand.short': name.short || b.name.short,
     'brand.tagline': inLanguage((loaded.copy.copy && loaded.copy.copy.tagline) || {}) || '',
+    'brand.edition': inLanguage((loaded.copy.copy && loaded.copy.copy.edition) || {}) || '',
     ...Object.fromEntries(Object.entries(name.forms || {}).map(([form, text]) => [`brand:${form}`, text])),
     company: inLanguage(b.company.legalName),
     'company.short': inLanguage(b.company.shortName),
@@ -154,7 +179,7 @@ function enabledSites(loaded) {
 
 /**
  * One plain JSON object with everything a running program needs, so that it never touches the folder:
- * brand.json as it is, plus isDefault, draft, copy, theme, keys (PEM text) and
+ * brand.json as it is, plus isDefault, draft, copy, theme, pricing (or null), upstreamNotice, keys (PEM text) and
  * tokens[<site>][<locale>] = tokenValues for every enabled site and offered language.
  */
 function resolveBrand(loaded) {
@@ -166,6 +191,8 @@ function resolveBrand(loaded) {
     draft: loaded.draft,
     copy: loaded.copy.copy,
     theme: loaded.theme,
+    pricing: loaded.pricing || null,
+    upstreamNotice: UPSTREAM_NOTICE,
     keys: Object.fromEntries(['update', 'registry', 'pack', 'trial'].map((k) => [k, publicKeys(loaded, k)])),
     tokens: Object.fromEntries(enabledSites(loaded).map((site) => [site, Object.fromEntries(locales.map((l) => [l, tokenValues(loaded, l, site)]))])),
   }
@@ -186,8 +213,8 @@ function hashTree(dir) {
 }
 
 module.exports = {
-  KIT_DIR, DEFAULT_BRAND_ID, DEFAULT_BRAND_DIR, SCHEMA_VERSION, SITE_IDS, LOCALES,
-  brandDir, loadBrand, resolveBrand, tokenValues, enabledSites, assetPath, publicKeys, canonicalLocale,
+  KIT_DIR, DEFAULT_BRAND_ID, DEFAULT_BRAND_DIR, SCHEMA_VERSION, SITE_IDS, UPSTREAM_NOTICE, LOCALES,
+  brandDir, loadBrand, resolveBrand, tokenValues, enabledSites, assetPath, lockupPath, missingUnlocks, publicKeys, canonicalLocale,
   TOKEN_RE, resolveTokens, resolveDeep, listTokens,
   isTodo, leaves, getPath, hashTree,
 }

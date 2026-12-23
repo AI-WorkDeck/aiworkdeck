@@ -64,7 +64,7 @@ export function newBrand({ id, domain, nameZh, nameEn, companyZh, companyEn, ema
           textsDir: 'legal/cn',
           forum: { zh: 'TODO 争议解决机构：由律师定', en: 'TODO 争议解决机构的英文名' },
           governingLaw: { zh: '中华人民共和国内地法律', en: 'the laws of mainland China' },
-          crossBorderConsent: true,
+          crossBorderConsent: false,
         },
       },
     },
@@ -96,25 +96,10 @@ export function newBrand({ id, domain, nameZh, nameEn, companyZh, companyEn, ema
       appIcon: { desktop: 'logo/app-icon-desktop.png', mobile: 'logo/app-icon-mobile.png', androidForeground: 'logo/android-foreground.png', androidBackground: '#3B5473', office: 'logo/app-icon-office.png' },
     },
     features: {
-      // Parts that the desktop app would download later. A server set up with awd-host.sh does not have them.
-      buildProfile: 'standard', excludeServices: ['pptx-service', 'mineru-service', 'kokoro-service'], excludePacks: ['litigation-visual'], locales: ['zh-CN', 'en-US'], darkMode: false, trialCodes: false, donations: false, openSourceCards: false,
-      marketingContent: 'none', baoqingtianRechargeHint: false, baoqingtianPointsBilling: false,
+      buildProfile: 'standard', locales: ['zh-CN', 'en-US'], darkMode: false, trialCodes: false, donations: false, openSourceCards: false,
+      marketingContent: 'none', community: false, chatRoom: false, quiz: false, membershipTiers: false, baoqingtianRechargeHint: false, baoqingtianPointsBilling: false,
     },
   }
-}
-
-/** Placeholder colours for dark mode, in the tone of the light ones, so that dark mode is one switch (features.darkMode). */
-const DARK = {
-  bg: '#17191C', surface: '#1E2125', 'surface-2': '#272B2F', 'surface-3': '#33373B', canvas: '#111316',
-  text: '#E8EAED', 'text-2': '#B9BDC2', 'text-3': '#A4A9AF', 'text-on-accent': '#FFFFFF', 'text-on-mint': '#101C2C',
-  'border-subtle': '#272B2F', border: '#393E44', 'border-strong': '#4F555C',
-  accent: '#4C719F', 'accent-hover': '#5278A8', 'accent-text': '#A3B8D0', 'accent-soft': 'rgba(120, 150, 185, 0.16)', 'accent-wash': 'rgba(120, 150, 185, 0.07)',
-  mint: '#98A4AF', bamboo: '#98A4AF', gold: '#CCCA88', 'gold-line': '#807E55', 'gold-text': '#CCCA88', 'gold-soft': 'rgba(204, 202, 136, 0.13)',
-  danger: '#BC6E38', 'danger-text': '#E29969', 'danger-soft': 'rgba(154, 92, 51, 0.16)', warning: '#B0A92A', 'warning-text': '#C6BF27', 'warning-soft': 'rgba(152, 144, 36, 0.15)',
-  info: '#6C84B0', 'info-text': '#9FAFCD', 'info-soft': 'rgba(66, 87, 127, 0.18)',
-  overlay: 'rgba(0, 0, 0, 0.6)', glass: 'rgba(30, 33, 37, 0.74)', 'glass-border': 'rgba(255, 255, 255, 0.10)',
-  'halo-1': 'rgba(255, 255, 255, 0.045)', 'halo-2': 'rgba(255, 255, 255, 0)', 'halo-page': '#1B1E21',
-  'shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.4)', 'shadow-md': '0 4px 16px rgba(0, 0, 0, 0.45)', 'shadow-lg': '0 12px 32px rgba(0, 0, 0, 0.55)',
 }
 
 /** Writes the folder and the private keys. Refuses to touch anything that exists. */
@@ -124,10 +109,12 @@ export function writeBrand(dir, values) {
   // Colours, fonts, corner radii and placeholder pictures of the made-up one-site brand: a draft build works from the start.
   const model = path.join(KIT_DIR, 'fixtures', 'onesite')
   for (const item of ['palette.json', 'theme.json', 'copy.json', 'logo']) fs.cpSync(path.join(model, item), path.join(dir, item), { recursive: true })
+  const palette = JSON.parse(fs.readFileSync(path.join(dir, 'palette.json'), 'utf8'))
+  const { roles, contrast } = JSON.parse(fs.readFileSync(path.join(KIT_DIR, 'tools', 'starter-dark.json'), 'utf8'))
+  palette.roles.dark = roles
+  Object.assign(palette.contrast, contrast)
   const json = (name, value) => fs.writeFileSync(path.join(dir, name), JSON.stringify(value, null, 2) + '\n')
   json('brand.json', newBrand(values))
-  const palette = JSON.parse(fs.readFileSync(path.join(dir, 'palette.json'), 'utf8'))
-  palette.roles.dark = DARK
   json('palette.json', palette)
   const copy = JSON.parse(fs.readFileSync(path.join(dir, 'copy.json'), 'utf8'))
   copy.name = `${values.nameEn} brand copy`
@@ -170,7 +157,12 @@ function main() {
   } catch (e) { console.error(`错误：${e.message}`); process.exit(1) }
   console.log(`品牌文件夹：${dir}
 私钥：      ${privateDir}（离线保存；不要放进任何代码仓）
-下一步：    node brand/tools/validate.mjs --draft ${dir}`)
+下一步：    node brand/tools/validate.mjs --draft ${dir}
+
+三项先按关闭写好，需要时再改：
+- 深色模式：把 brand.json 的 features.darkMode 改成 true。palette.json 里已有一套深色，可以换成你自己的。
+- 内容出境提示：只要有一个 AI 模型在境外运行，就把 sites.cn.legal.crossBorderConsent 改成 true。
+- 收费：现在什么都不卖，也不显示价格。要收费就新建 pricing.json，写法见 brand/README.md 的 Prices 一节。`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(fs.realpathSync(process.argv[1])).href) main()
