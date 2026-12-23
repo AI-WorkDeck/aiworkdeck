@@ -17,6 +17,9 @@ function changedPlugins(change, { hostReplacesTokens = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
   try {
     fs.cpSync(path.join(REPO, 'official-plugins'), path.join(root, 'official-plugins'), { recursive: true, filter: (p) => !/[\\/](node_modules|target|backend)$/.test(p) })
+    // Panel texts are read through the plugin SDK and the context the workbench sends.
+    for (const rel of ['sdk/plugin-sdk', 'frontend/src/config', 'frontend/scripts', 'frontend/package.json', 'scripts']) fs.cpSync(path.join(REPO, rel), path.join(root, rel), { recursive: true })
+    fs.symlinkSync(KIT_DIR, path.join(root, 'brand'))
     fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
     fs.writeFileSync(path.join(root, 'backend/src/main/java/PluginTexts.java'), hostReplacesTokens ? 'class PluginTexts { String s = BrandConfig.get().resolve("l10n/en-US.json", "en-US"); }' : '')
     change((rel, from, to) => {
@@ -56,6 +59,9 @@ test('a changed name fails and is shown; a wrong grammar form too', () => {
 test('tokens in program code resolve in every language, with the right company name', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-snap-'))
   try {
+    // Panel texts are read through the plugin SDK and the context the workbench sends.
+    for (const rel of ['sdk/plugin-sdk', 'frontend/src/config', 'frontend/scripts', 'frontend/package.json', 'scripts']) fs.cpSync(path.join(REPO, rel), path.join(root, rel), { recursive: true })
+    fs.symlinkSync(KIT_DIR, path.join(root, 'brand'))
     fs.mkdirSync(path.join(root, 'backend/src/main/java'), { recursive: true })
     fs.mkdirSync(path.join(root, 'backend/src/main/java/com/checkba/service'), { recursive: true })
     fs.writeFileSync(path.join(root, 'backend/src/main/java/com/checkba/service/LangText.java'), 'class LangText { String of(String s) { return BrandConfig.get().resolve(s, "zh-CN"); } }')
