@@ -95,7 +95,15 @@ public class PluginController {
         private String toolApprovalToken;
     }
 
+    /** 同 /api/skills/list：没登录的人看不到这台服务器装了什么、工具的批准凭据是什么。桌面端不受影响。 */
     @GetMapping("/list")
+    public List<PluginView> list(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (com.checkba.controller.AuthController.getUserIdFromSession(sessionId) == null) {
+            throw new com.checkba.exception.UnauthorizedException("请先登录"); // 200 + code 4010
+        }
+        return listPlugins();
+    }
+
     public List<PluginView> listPlugins() {
         return pluginService.getPlugins().stream().map(this::toView).toList();
     }
