@@ -97,9 +97,9 @@ $uni-font-size-paragraph: 15px;
  * AI WorkDeck 设计令牌（东方清雅 Oriental Serenity）。
  *
  * **下面的 AWD-TOKENS 区段由脚本生成，不要手改。**
- * 色源是 design/tokens/awd-palette.json（三个仓各存一份逐字节相同的副本），
+ * 色源是默认品牌的 brand/aiworkdeck/palette.json，
  * 改配色只改那里，然后跑 node scripts/generate-tokens.mjs 重新生成；
- * scripts/check-palette.mjs 在 CI 里对拍 sha256、令牌漂移与对比度。
+ * scripts/check-palette.mjs 在 CI 里对拍令牌漂移与对比度。
  *
  * 令牌名是 2026-08 那版留下的历史名（chrome / forest / ivory / mint…），
  * **只换值不改名**——CLAUDE.md 明文禁止「统一命名 / 清理历史前缀」。
@@ -107,7 +107,7 @@ $uni-font-size-paragraph: 15px;
  * ============================================================ */
 
 /* AWD-TOKENS:BEGIN uni-scss */
-/* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：design/tokens/awd-palette.json */
+/* 此段由 scripts/generate-tokens.mjs 生成，勿手改。色源：brand/aiworkdeck/palette.json */
 /* 深色表面阶（历史名 chrome-*，深→浅） */
 $awd-chrome-base: #101413;
 $awd-chrome-top: #151A19;
@@ -144,13 +144,16 @@ $awd-sage: #8FA89B;
 /* AWD-TOKENS:END uni-scss */
 
 /* 纸页：LOWA 引擎渲染的纸张永远是纸白，不参与主题，也不随配色体系变化
-   （色源 awd-palette.json 的 _decisions.paperStaysWhite），所以留在生成区段之外。 */
+   （色源 palette.json 的 _decisions.paperStaysWhite），所以留在生成区段之外。 */
 $awd-paper: #FCFBF8;
 
 /* 字体三轨：衬线只用于展示位，正文无衬线，元信息/状态用等宽 */
+/* AWD-TOKENS:BEGIN app-shape scss-fonts */
+/* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
 $awd-font-serif: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', 'SimSun', Georgia, serif;
 $awd-font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
 $awd-font-mono: 'JetBrains Mono', 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Courier New', monospace;
+/* AWD-TOKENS:END app-shape scss-fonts */
 
 /* 圆角与阴影（形状不属于配色体系，不随色源变化） */
 $awd-radius-sm: 6px;

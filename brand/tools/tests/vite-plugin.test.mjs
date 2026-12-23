@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { DEFAULT_BRAND_DIR, KIT_DIR, assetPath, loadBrand } from '../lib/brand.mjs'
+import brandPlugin from '../vite-plugin-brand.mjs'
+
+const REPO = path.resolve(KIT_DIR, '..')
+const ACME = path.join(KIT_DIR, 'fixtures/acme')
+const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8')
+const plugin = (env, assets) => {
+  const [main, scss] = brandPlugin({ env, assets })
+  main.configResolved({ base: './' })
+  return { main, scss }
+}
+const LOGOS = { 'static/iconmark_v2.png': 'logo.mark', 'static/logo_full_v2.png': 'logo.lockup' }
+
+test('the default brand leaves the token files alone and names the page', () => {
+  const { main, scss } = plugin({})
+  assert.equal(main.transform(read('frontend/src/App.vue'), 'App.vue'), undefined)
+  assert.equal(scss.config({ css: { preprocessorOptions: { scss: { additionalData: read('frontend/src/uni.scss') } } } }), undefined)
+  const editor = read('frontend/src/zetaoffice/editor.html')
+  assert.equal(main.transformIndexHtml.handler(editor), editor)
+  assert.equal(scss.transformIndexHtml.handler('<title>[[brand]]</title>'), '<title>AI WorkDeck</title>')
+  assert.match(main.transform(read('frontend/src/pages.json'), '/src/pages-json-js').code, /"navigationBarTitleText": "AI WorkDeck"/)
+})
+
+test('another brand gets its colours, fonts, radius and shadows in all four files', () => {
+  const { main, scss } = plugin({ AWD_BRAND_DIR: ACME })
+  const { palette, theme } = loadBrand({ dir: ACME })
+  const was = loadBrand({ dir: DEFAULT_BRAND_DIR }).palette.roles.light.accent
+  const app = main.transform(read('frontend/src/App.vue'), 'App.vue').code
+  assert.ok(app.includes(`--awd-accent: ${palette.roles.light.accent};`))
+  assert.ok(app.includes(`--awd-accent: ${palette.roles.dark.accent};`))
+  assert.ok(app.includes(`--awd-radius-lg: ${theme.radius.lg}px;`))
+  assert.ok(app.includes(`--awd-font-sans: ${theme.fonts.sans};`))
+  assert.ok(app.includes(`--awd-shadow-island: ${theme.shadows.island.dark};`))
+  const sass = scss.config({ css: { preprocessorOptions: { scss: { additionalData: read('frontend/src/uni.scss') } } } }).css.preprocessorOptions.scss.additionalData
+  assert.ok(sass.includes(`$awd-forest: ${palette.roles.light.accent};`))
+  const office = main.transform(read('office-addin/taskpane/styles.css'), 'styles.css').code
+  assert.ok(office.includes(`--awd-primary: ${palette.roles.light.accent};`))
+  const editor = main.transformIndexHtml.handler(read('frontend/src/zetaoffice/editor.html'))
+  assert.ok(editor.includes(`--awd-accent: ${palette.roles.dark.accent};`))
+  assert.match(editor, /@font-face \{ font-family: 'Acme Sans'; src: url\('\.\/static\/brand-fonts\/AcmeSans-Regular\.ttf'\)/)
+  const page = main.transformIndexHtml.handler(read('frontend/index.html'))
+  assert.ok(page.includes(`--awd-bg, ${palette.roles.light.bg}`) && page.includes(`content="${palette.roles.dark.bg}"`))
+  for (const text of [app, office, editor]) assert.ok(!text.includes(`: ${was};`))
+})
+
+test('a brand without optional fields still exports them', () => {
+  const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
+  assert.match(main.load(main.resolveId('virtual:brand')), /export const source = undefined\n/)
+})
+
+test('a brand with light colours only and no shadows builds', () => {
+  const { main } = plugin({ AWD_BRAND_DIR: path.join(KIT_DIR, 'fixtures/onesite') })
+  const { bg } = loadBrand({ dir: path.join(KIT_DIR, 'fixtures/onesite') }).palette.roles.light
+  const app = main.transform(read('frontend/src/App.vue'), 'App.vue').code
+  assert.equal(app.split(`--awd-bg: ${bg};`).length, 3)
+  assert.match(app, /--awd-shadow-island: 0 /)
+  assert.equal(main.transformIndexHtml.handler(read('frontend/index.html')).split(bg).length, 5)
+})
+
+test('virtual:brand and pictures come from the brand folder', () => {
+  const { main } = plugin({ AWD_BRAND_DIR: ACME }, LOGOS)
+  assert.equal(main.resolveId('virtual:brand'), main.resolveId('#brand'))
+  const code = main.load(main.resolveId('virtual:brand'))
+  assert.match(code, /export const id = "acme"/)
+  assert.match(code, /export const isDefault = false/)
+  assert.equal(main.load(main.resolveId('/static/iconmark_v2.png')), 'export default "./static/iconmark_v2.png"')
+  assert.equal(main.resolveId('/static/close.png'), undefined)
+  const emitted = {}
+  main.generateBundle.call({ emitFile: (f) => { emitted[f.fileName] = f.source } })
+  assert.deepEqual(emitted['static/iconmark_v2.png'], fs.readFileSync(assetPath(loadBrand({ dir: ACME }), 'logo.mark')))
+  assert.deepEqual(Object.keys(emitted).sort(), ['static/brand-fonts/AcmeSans-Regular.ttf', 'static/iconmark_v2.png', 'static/logo_full_v2.png'])
+})
