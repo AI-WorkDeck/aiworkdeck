@@ -14,14 +14,16 @@
  * **安装器不是「与站点无关」的**（2026-08-29 发版后核对纠正的一条误解）：托管地址被
  * 焙进包里的 manifest，装哪个包就决定了任务窗格从哪个站加载、用哪个 office.js CDN。
  * 双主站各要一份自己的安装器：
- *   国内 --url https://addin.aiworkdeck.com/office-addin   （任务窗格走世纪互联 CDN）
- *   国际 --url https://addin.workdeck.ai/office-addin      （任务窗格走全球版 CDN）
+ *   国内 --url <cn 站的 hosts.cloudBackend>/office-addin     （任务窗格走世纪互联 CDN）
+ *   国际 --url <intl 站的 hosts.cloudBackend>/office-addin   （任务窗格走全球版 CDN）
  * 两份产物文件名相同（下载地址靠 host 区分），所以**必须用 --dist 分开输出目录**，
  * 否则后构建的那份会静默覆盖前一份。
  *
  * 用法：
- *   node installer/build-installers.mjs [--url https://addin.aiworkdeck.com/office-addin]
+ *   node installer/build-installers.mjs [--url https://addin.yourfirm.com/office-addin]
  *                                       [--dist installer/dist] [--skip-mac] [--skip-win]
+ * 产品名、图标、id 与缺省地址来自品牌目录（AWD_BRAND_DIR，缺省为默认品牌）。art/ 渲染出的背景与页眉是
+ * 默认品牌的；其他品牌的 DMG 不带背景图，Windows 卸载器页眉用品牌的 art.installerHeader（没有就不显示）。
  * 版本号取 desktop/package.json（单一来源）。产物默认在 installer/dist/。
  * makensis 缺失时提示 brew install makensis。签名：.app 需 Developer ID Application 证书，
  * 本机没有则产出未签名 app（下载后需右键打开/系统设置放行）。
@@ -31,12 +33,25 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assetPath, enabledSites, tokenValues } from '../../brand/tools/lib/brand.mjs'
+import { resizePng } from '../../brand/tools/icons.mjs'
+import { loaded } from '../brand.mjs'
+import { icoOf } from './ico.mjs'
 
 const addinDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repoDir = path.resolve(addinDir, '..')
 
+const { ids } = loaded.brand
+const SITES = enabledSites(loaded).map((id) => loaded.brand.sites[id])
+const NAME = loaded.brand.name.full
+/** Mac 安装器只有中文界面 */
+const NAME_ZH = tokenValues(loaded, 'zh-CN').brand
+const FILE_NAME = `${ids.desktop.artifactBaseName}-Office-Addin`
+const APP_ICON = assetPath(loaded, 'appIcon.desktop')
+const xml = (text) => text.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+
 function parseArgs(argv) {
-  const args = { url: 'https://addin.aiworkdeck.com/office-addin', dist: '', skipMac: false, skipWin: false }
+  const args = { url: `${SITES[0].hosts.cloudBackend}/office-addin`, dist: '', skipMac: false, skipWin: false }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === '--url') args.url = argv[++i] || args.url
@@ -103,7 +118,7 @@ const made = []
 
 // 2. macOS 安装器 .app + DMG
 if (!args.skipMac) {
-  const appName = '安装 AI WorkDeck Office 插件.app'
+  const appName = `安装 ${NAME_ZH} Office 插件.app`
   const stageDir = path.join(buildDir, 'mac-dmg')
   const appDir = path.join(stageDir, appName)
   const macosDir = path.join(appDir, 'Contents', 'MacOS')
@@ -126,9 +141,13 @@ if (!args.skipMac) {
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>installer</string>
   <key>CFBundleIconFile</key><string>installer</string>
-  <key>CFBundleIdentifier</key><string>com.aiworkdeck.office-addin.installer</string>
-  <key>CFBundleName</key><string>AI WorkDeck Office 插件安装器</string>
-  <key>CFBundleDisplayName</key><string>安装 AI WorkDeck Office 插件</string>
+  <key>CFBundleIdentifier</key><string>${ids.desktop.appId.replace(/\.[^.]+$/, '')}.office-addin.installer</string>
+  <key>CFBundleName</key><string>${xml(NAME_ZH)} Office 插件安装器</string>
+  <key>CFBundleDisplayName</key><string>安装 ${xml(NAME_ZH)} Office 插件</string>
+  <key>AWDProductName</key><string>${xml(NAME_ZH)}</string>
+  <key>AWDManifestName</key><string>${ids.office.wpsAddinName || loaded.id}-manifest.xml</string>${loaded.isDefault ? '' : `
+  <key>AWDAccent</key><string>${loaded.palette.roles.light.accent}</string>
+  <key>AWDAccentDark</key><string>${loaded.palette.roles.light['accent-hover']}</string>`}
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>${version}</string>
@@ -146,7 +165,7 @@ if (!args.skipMac) {
   try {
     const iconsetDir = path.join(buildDir, 'installer.iconset')
     fs.mkdirSync(iconsetDir, { recursive: true })
-    const srcIcon = path.join(repoDir, 'desktop', 'build', 'icon.png')
+    const srcIcon = APP_ICON
     for (const size of [16, 32, 128, 256, 512]) {
       execFileSync('sips', ['-z', String(size), String(size), srcIcon, '--out',
         path.join(iconsetDir, `icon_${size}x${size}.png`)], { stdio: 'ignore' })
@@ -176,20 +195,22 @@ if (!args.skipMac) {
     console.warn('[installer] 未找到 Developer ID Application 身份，app 未签名')
   }
 
-  const dmgOut = path.join(distDir, `AI-WorkDeck-Office-Addin-${version}.dmg`)
+  const dmgOut = path.join(distDir, `${FILE_NAME}-${version}.dmg`)
   fs.rmSync(dmgOut, { force: true })
 
   // DMG 视觉：品牌背景（hidpi TIFF，系统 tiffutil 合成入库的 1x/2x PNG）+ Finder 图标排版。
   // .DS_Store 让本机 Finder 自己写——这是兼容面最广的做法：electron-builder 内嵌 dmgbuild
   // 生成的 pBBk 背景书签在 macOS 26.2+ 被 Finder 拒读导致背景消失（electron-builder#9072），
   // Finder 亲手写的没这个问题。Finder 自动化被拒/超时则降级为无排版朴素 DMG，不阻断构建。
-  const volName = 'AI WorkDeck Office 插件'
-  const bgDir = path.join(stageDir, '.background')
-  fs.mkdirSync(bgDir, { recursive: true })
-  execFileSync('tiffutil', ['-cathidpicheck',
-    path.join(addinDir, 'installer', 'mac', 'dmg-background.png'),
-    path.join(addinDir, 'installer', 'mac', 'dmg-background@2x.png'),
-    '-out', path.join(bgDir, 'background.tiff')], { stdio: 'inherit' })
+  const volName = `${NAME_ZH} Office 插件`
+  if (loaded.isDefault) {
+    const bgDir = path.join(stageDir, '.background')
+    fs.mkdirSync(bgDir, { recursive: true })
+    execFileSync('tiffutil', ['-cathidpicheck',
+      path.join(addinDir, 'installer', 'mac', 'dmg-background.png'),
+      path.join(addinDir, 'installer', 'mac', 'dmg-background@2x.png'),
+      '-out', path.join(bgDir, 'background.tiff')], { stdio: 'inherit' })
+  }
 
   // 打包前兜底再清一次 xattr（签名内容不含 xattr，清掉不破坏签名），并严格校验后再封盘
   execFileSync('xattr', ['-cr', stageDir], { stdio: 'inherit' })
@@ -217,7 +238,7 @@ if (!args.skipMac) {
           set arrangement of viewOpts to not arranged
           set icon size of viewOpts to 112
           set text size of viewOpts to 13
-          set background picture of viewOpts to file ".background:background.tiff"
+          ${loaded.isDefault ? 'set background picture of viewOpts to file ".background:background.tiff"' : ''}
           set position of item "${appName}" to {330, 200}
           set position of item "manifest.xml" to {572, 316}
           update without registering applications
@@ -271,7 +292,7 @@ if (!args.skipMac) {
 
 // 3. Windows exe
 if (!args.skipWin) {
-  const exeOut = path.join(distDir, `AI-WorkDeck-Office-Addin-${version}.exe`)
+  const exeOut = path.join(distDir, `${FILE_NAME}-${version}.exe`)
   try {
     // 一键安装 UI（dev-board#339）：引擎与位图渲染器都在桌面模块，位图构建现场生成不入库
     const genArt = path.join(addinDir, 'installer', 'win', 'generated')
@@ -279,8 +300,16 @@ if (!args.skipWin) {
       path.join(repoDir, 'desktop', 'scripts', 'render-oneclick-art.mjs'),
       '--product', 'addin', '--out', genArt, '--version', version,
     ], { stdio: 'inherit' })
-    // 法务页跟随安装器变体的站点：国际包（addin.workdeck.ai）链到 workdeck.ai
-    const legalBase = args.url.includes('workdeck.ai') ? 'https://www.workdeck.ai' : 'https://www.aiworkdeck.com'
+    // 法务页跟随安装器变体的站点：地址属于哪个站点，就链到那个站点的官网
+    const site = SITES.find((s) => new URL(s.hosts.cloudBackend).host === new URL(args.url).host) || SITES[0]
+    const defines = [`-DPRODUCT=${NAME}`, `-DPRODUCT_ID=${loaded.brand.name.ascii}`, `-DADDIN_ID=${ids.office.addinId}`]
+    const header = loaded.isDefault ? path.join(addinDir, 'installer', 'win', 'installerHeader.bmp') : assetPath(loaded, 'art.installerHeader')
+    if (header) defines.push(`-DHEADER_BMP=${header}`)
+    if (!loaded.isDefault) {
+      const ico = path.join(buildDir, 'installer.ico')
+      fs.writeFileSync(ico, icoOf([16, 32, 48, 256].map((size) => ({ size, png: resizePng(APP_ICON, size) }))))
+      defines.push(`-DINSTALLER_ICON=${ico}`)
+    }
     // LC_ALL 必须是 UTF-8 locale：locale 为空时 makensis 的 iconv 对非 ASCII 直接
     // 报 Bad text encoding，纯 ASCII 也会 std::bad_alloc（Homebrew nsis 3.12 实测）
     execFileSync('makensis', [
@@ -290,7 +319,8 @@ if (!args.skipWin) {
       `-DARTDIR=${path.join(addinDir, 'installer', 'win')}`,
       `-DAWD_UI_ENGINE=${path.join(repoDir, 'desktop', 'build', 'win', 'awd-oneclick-ui.nsh')}`,
       `-DGENART=${genArt}`,
-      `-DLEGALBASE=${legalBase}`,
+      `-DLEGALBASE=${site.web.origin}`,
+      ...defines,
       path.join(addinDir, 'installer', 'win', 'installer.nsi'),
     ], { stdio: 'inherit', env: { ...process.env, LC_ALL: 'en_US.UTF-8', LANG: 'en_US.UTF-8' } })
     made.push(exeOut)
