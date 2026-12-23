@@ -1105,6 +1105,7 @@
       curr = walk.nextNode();
     }
   }
+  const PAGE_TITLE = document.title + ' · [[brand]]';
   let localeObserverReady = false;
   function applyLocale(ctx) {
     let lang = ctx?.language || ctx?.locale || '';
@@ -1113,7 +1114,7 @@
     }
     const table = window.AWD_LAWFIRM_EXPENSE_L10N || {};
     uiLocale = !lang ? 'zh-CN' : table[lang] ? lang : String(lang).toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
-    document.title = (window.awd?.brandText || String)(tx(document.title));
+    document.title = (window.awd?.brandText || String)(tx(PAGE_TITLE));
     if (uiLocale === 'zh-CN') return;
     document.documentElement.lang = uiLocale;
     // 「业务分类」默认值是可编辑的输入值，不在文本节点里，单独换成当前语言

@@ -73,3 +73,44 @@ test('the hand-written panels hold no product name either', () => {
     }
   }
 })
+
+test('panel titles name the product as before, also in an older app (review 6)', () => {
+  const root = new URL('../../../official-plugins/', import.meta.url)
+  const read = (f) => readFileSync(new URL(f, root), 'utf8')
+  const sdk = read('../sdk/plugin-sdk/awd-plugin-sdk.js')
+  const packaged = { 'zh-CN': { brand: 'Acme 中' }, 'en-US': { brand: 'Acme' } }
+  const open = (html, code, context, packed) => {
+    const document = { title: read(html).match(/<title>(.*?)<\/title>/)[1], documentElement: {}, body: { dataset: {} } }
+    const window = { parent: {}, addEventListener() {}, AWD_PACKAGED_BRAND: packed }
+    new Function('window', sdk)(window)
+    window.awd.context = context
+    new Function('window', 'document', 'context', 'localStorage', code)(window, document, context, { getItem: () => '' })
+    return document.title
+  }
+  const im = read('project-im/web/panel.js'), dpia = read('dpia-workbench/web-src/main.jsx'), meeting = read('tencent-meeting/web/panel.js'), firm = read('lawfirm-management/web/panel.js')
+  const cases = {
+    'project-im': ['项目沟通', 'Project Chat', `${im.slice(im.indexOf('const PAGE_TITLE'), im.indexOf('\n', im.indexOf('const PAGE_TITLE')))}
+      const EN_EXACT = { ${im.match(/'项目沟通 · .*/)[0]} }; const trEn = (s) => EN_EXACT[s] || s, translateSubtree = () => {}; let enObserverReady = true, MutationObserver;
+      ${im.slice(im.indexOf('  function maybeEnableEnglish('), im.indexOf('    translateSubtree(document.body);'))} }
+      maybeEnableEnglish(context)`],
+    'dpia-workbench': ['DPIA 工作台', 'DPIA Workbench', `${dpia.slice(dpia.indexOf('const PAGE_TITLE'), dpia.indexOf('\n', dpia.indexOf('const PAGE_TITLE')))}
+      let isEnglishMode = context.language === 'en-US'; const EN_EXACT = { ${dpia.match(/'DPIA 工作台 · .*/)[0]} }; const trEn = (s) => isEnglishMode && EN_EXACT[s] || s
+      ${dpia.slice(dpia.indexOf('function showTitle('), dpia.indexOf('\n}', dpia.indexOf('function showTitle(')) + 2)}
+      showTitle()`],
+    'lawfirm-management': ['律所管理', 'Law Firm Management', `${firm.match(/const PAGE_TITLE = .*/)[0]}
+      const tx = (s) => context.language === 'en-US' && s === '律所管理 · [[brand]]' ? 'Law Firm Management · [[brand]]' : s; ${firm.match(/document\.title = \(window[^;]+;/)[0]}`],
+    'tencent-meeting': ['腾讯会议', 'Tencent Meeting', `const locale = context.language, t = () => locale === 'zh-CN' ? '腾讯会议' : 'Tencent Meeting'; ${meeting.match(/document\.title = [^;]+;/)[0]}`],
+  }
+  for (const [id, [zh, en, code]] of Object.entries(cases)) {
+    const html = `${id}/web/index.html`
+    assert.doesNotMatch(read(html), /\[\[/, `${id}: the build check refuses a token in a page`)
+    assert.equal(open(html, code, { language: 'zh-CN', brand: panelBrand('zh-CN') }), `${zh} · AI WorkDeck`, id)
+    assert.equal(open(html, code, { language: 'en-US', brand: panelBrand('en-US') }), `${en} · AI WorkDeck`, id)
+    assert.equal(open(html, code, { language: 'zh-CN' }, packaged), `${zh} · Acme 中`, `${id}, older app`)
+    assert.equal(open(html, code, { language: 'en-US' }, packaged), `${en} · Acme`, `${id}, older app`)
+  }
+  const text = dpia.slice(dpia.indexOf('const packedName'), dpia.indexOf('\nfunction trEn'))
+  const connecting = (packed) => new Function('window', `${text}; return [CONNECTING, EN_EXACT[CONNECTING]]`)({ AWD_PACKAGED_BRAND: packed })
+  assert.deepEqual(connecting(packaged), ['正在连接 Acme 中…', 'Connecting to Acme…'])
+  assert.deepEqual(connecting(undefined), ['正在连接…', 'Connecting…'])
+})

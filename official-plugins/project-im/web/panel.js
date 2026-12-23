@@ -782,6 +782,7 @@
     '创建后，将邀请码交给对方；同事和客户均可加入，无需属于同一律所。': 'After creation, share the invite code; both colleagues and clients can join.',
     '加入会话': 'Join Conversation',
     '邀请码': 'Invite Code',
+    '项目沟通 · [[brand]]': 'Project Chat · [[brand]]',
     '保存到通讯录': 'Save to Directory',
     '姓名 / 称呼': 'Name / Title',
     '角色（选填）': 'Role (Optional)',
@@ -799,6 +800,7 @@
     '项目内还没有可发送的文件。': 'No sendable files in this project yet.',
     '发送的是受控版本快照；源文件后续更改不会自动替换。文件默认供内部成员读取，客户需单独授权；客户本人上传的文件可自行读取。': 'Sends a versioned snapshot; later edits to the source file are not synced automatically. Internal by default unless shared with clients.'
   };
+  const PAGE_TITLE = document.title + ' · [[brand]]';
   const EN_PATTERNS = [
     [/^(私聊|群聊) · (负责人|成员|客户)$/, (_, t, r) => `${t === '私聊' ? 'Direct' : 'Group'} · ${{ '负责人': 'Owner', '成员': 'Member', '客户': 'Client' }[r] || r}`],
     [/^律所：(.+?)(（总部团队）)?$/, (_, n, h) => `Firm: ${n}${h ? ' (HQ Team)' : ''}`],
@@ -844,9 +846,10 @@
     if (!lang) {
       try { lang = localStorage.getItem('checkba_locale') || localStorage.getItem('awd_locale') || ''; } catch {}
     }
-    if (!String(lang).toLowerCase().startsWith('en')) return;
+    const english = String(lang).toLowerCase().startsWith('en');
+    document.title = (window.awd?.brandText || String)(english ? trEn(PAGE_TITLE) : PAGE_TITLE);
+    if (!english) return;
     document.documentElement.lang = 'en-US';
-    document.title = trEn(document.title);
     translateSubtree(document.body);
     if (!enObserverReady && typeof MutationObserver !== 'undefined') {
       enObserverReady = true;

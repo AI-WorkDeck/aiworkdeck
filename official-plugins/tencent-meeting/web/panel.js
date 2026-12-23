@@ -341,7 +341,7 @@
     if (!context.language) locale = 'zh-CN';
     language = locale.startsWith('zh') ? 'zh' : 'en';
     document.body.dataset.surface = ['sidebar', 'workspace'].includes(context.surface) ? context.surface : 'combined';
-    document.documentElement.lang = locale; document.documentElement.dir = locale === 'ar-SA' ? 'rtl' : 'ltr'; document.title = t('title');
+    document.documentElement.lang = locale; document.documentElement.dir = locale === 'ar-SA' ? 'rtl' : 'ltr'; document.title = t('title') + ' · ' + (window.awd?.brandText || String)('[[brand]]');
     document.querySelectorAll('[data-i18n]').forEach((element) => { element.textContent = t(element.dataset.i18n); });
     $('workspace').setAttribute('aria-label', t('title')); $('meeting-browser').setAttribute('aria-label', t('recordings'));
     $('search').placeholder = t('search'); $('search').setAttribute('aria-label', t('search'));

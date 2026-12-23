@@ -95,3 +95,17 @@ test('a panel that only mentions brandText in a comment shows its tokens, and th
   assert.equal(run.status, 1)
   assert.match(run.stderr, /pitch-materials\/[\w-]+ > panel\.err\./)
 })
+
+test('the files a panel ships are compared, not only what they were made from; an older app too', () => {
+  for (const [file, from, to, shown] of [
+    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow": "', '"panel.inviteJoinHow": "Changed ', /project-im\/en-US > /],
+    ['lawfirm-management/web/expenses-l10n.js', '"cloud.intro": "', '"cloud.intro": "Changed ', /lawfirm-management\/en-US > /],
+    ['project-im/web/panel-l10n.js', '"panel.inviteJoinHow"', '"panel.renamed"', /project-im\/en-US > /],
+    ['tencent-meeting/web/awd-plugin-sdk.js', 'return values[key];', "return 'Changed';", /tencent-meeting\/en-US > /],
+    ['tencent-meeting/web/awd-plugin-sdk.js', 'packaged[context.language]', 'packaged.none', /tencent-meeting\/[\w-]+ > [^]*in an older app/],
+  ]) {
+    const run = changedPlugins((edit) => edit(file, from, to))
+    assert.equal(run.status, 1, `${file}: ${from}`)
+    assert.match(run.stderr, shown)
+  }
+})

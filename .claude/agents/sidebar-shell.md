@@ -14,7 +14,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 - 代码：从 `src/config/brand.js` 取（源码地址、默认站点、AI 署名、是否有深色……）。它引 `#brand`：Vite 构建由插件给，Node 测试由 `scripts/brand-node.mjs` 给。用裸 Vite 起页面的测试要加 `brand()` 插件。可选项（例如 `source`）可能没有，没有就把整句或整个入口藏掉。
 - 图片：`/static/iconmark_v2.png`、`/static/logo_full_v2.png` 不在 `src/static/`，由 `vite.config.js` 里的 `brand({ assets })` 提供。
 - 配色、字体、圆角、附加阴影：改 `brand/aiworkdeck/palette.json` 或 `theme.json`，再跑 `node scripts/generate-tokens.mjs`。
-- 插件面板：随包的八个面板和手写面板都不带产品名，宿主在 `init` 的 `context.brand` 里给，面板用 SDK 的 `awd.brandText()`。改了面板用到的文案要 `npm run build:plugins`，产物与检出目录无关。
+- 插件面板：随包的八个面板和手写面板都不带产品名，宿主在 `init` 的 `context.brand` 里给，面板用 SDK 的 `awd.brandText()`。改了面板用到的文案要 `npm run build:plugins`，产物与检出目录无关。产物也与所选品牌无关（`tests/brand/brand-build-clean.test.mjs` 用另一个品牌构建八个面板，`git status` 必须为空）；合并分支后戳里若多出 `brand/` 文件，重新构建一次即可。页面标题里的产品名由脚本补上，`web/*.html` 里不写占位符，出包检查会拒绝。
 - 改完看三个品牌：默认、`brand/fixtures/acme`、`brand/fixtures/onesite`（只有浅色、中英两种语言、单站点、没有源码地址）。
 
 ## 目录入口统一（dev-board#1582，2026-10-28）
