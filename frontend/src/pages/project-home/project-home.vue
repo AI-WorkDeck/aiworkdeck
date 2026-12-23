@@ -4,16 +4,54 @@
   <view class="page-project-home">
     <view class="home-topbar">
       <text class="home-back btn-project-list" @tap="goProjectList">{{ $t('projects.backToList') }}</text>
-      <text class="home-topbar-title">{{ $t('projects.overviewPageTitle') }}</text>
+      <text class="home-topbar-title">{{ projectName || $t('projects.overviewPageTitle') }}</text>
       <view class="home-enter btn-workbench" @tap="goWorkbench">{{ $t('projects.enterWorkbench') }}</view>
     </view>
 
-    <ProjectHomePane
-      v-if="projectId"
-      ref="pane"
+    <view v-if="projectId" class="home-body">
+      <view class="home-side">
+        <ProjectHomePane
+          ref="pane"
+          :project-id="projectId"
+          :can-edit="canEdit"
+          :is-client="isClient"
+          :access-ready="accessReady"
+          @open-conversation="onOpenConversation"
+          @view-versions="goWorkbench"
+        />
+      </view>
+      <view class="home-main">
+        <ProjectNextPane
+          ref="next"
+          :project-id="projectId"
+          :user-id="userId"
+          :can-edit="canEdit"
+          :is-client="isClient"
+          :access-ready="accessReady"
+          :has-client-members="null"
+          :importing="importing"
+          :welcome-link="false"
+          @open-task="openTask"
+          @open-file="onOpenFile"
+          @open-conversation="onOpenConversation"
+          @view-all="onViewAll"
+          @new-document="onNewDocument"
+          @choose-files="onChooseFiles"
+          @import-files="onImportFiles"
+        />
+      </view>
+    </view>
+
+    <TaskDialog
+      :visible="dialog.visible"
+      :mode="dialog.task ? 'edit' : 'create'"
+      :task="dialog.task"
       :project-id="projectId"
-      @open-conversation="onOpenConversation"
+      @open-file="onOpenFile"
+      @open-project="goWorkbench"
+      @close="dialog = { visible: false, task: null }"
     />
+    <TabsPlusMenu ref="newMenu" @select="onNewDocumentSelect" />
   </view>
 </template>
 
@@ -21,24 +59,37 @@
 // 项目概览页（产品语言里的「项目概览页」）。注意与 pages/project-overview 区分：
 // 后者在代码里是**工作台**，同名不同物。
 //
-// 2026-08 起本页**不再是产品流程的必经一站**：项目列表点卡片直接 reLaunch 进工作台，
-// 概览的主用法是工作台 rail 上的「项目概览」标签（同一个 ProjectHomePane，
-// 宿主换成中栏 tab）。本页只留给直链与深链——用户可能有收藏、AI 可能给出链接，
-// 路由删掉就是一堆死链，所以薄壳保留。
-//
-// 内容本体与取数全在 components/project-home/ProjectHomePane.vue，本页只做三件事：
-// 读 query、提供顶栏的两个出口、把「打开某条对话」转成进工作台的跳转。
+// 本页只留给直链与深链（收藏、AI 给出的链接）；产品流程里概览就在工作台：
+// 左栏是 ProjectHomePane，没开标签时的中栏是 ProjectNextPane。这里是同样两块，宽屏左右两列、窄屏上下排。
+// 本页做的事：读 query、确认当前用户在这份案卷里的身份（工作台那边由页面传入，这里没人知道，自己取一次）、
+// 把打开文件 / 对话 / 查看全部转成进工作台的跳转。
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
+import ProjectNextPane from '@/components/project-home/ProjectNextPane.vue'
+import TaskDialog from '@/components/calendar/TaskDialog.vue'
+import TabsPlusMenu from '@/components/TabsPlusMenu.vue'
+import { getMyProjects, getCurrentUser as fetchCurrentUser, createFile } from '@/services/api.js'
+import { getCurrentUser } from '@/utils/auth.js'
+import { errorText } from '@/utils/errorToast.js'
+import { canEditProfile } from '@/utils/projectHomeFormat.js'
+import { loadOverviewPart, overviewPart } from '@/utils/projectOverviewStore.js'
+import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.js'
 import { recordProjectVisit } from '@/utils/recentProjects.js'
 
 export default {
   name: 'ProjectHome',
-  components: { ProjectHomePane },
+  components: { ProjectHomePane, ProjectNextPane, TaskDialog, TabsPlusMenu },
   data() {
     return {
       projectId: 0,
       openFileId: '',
       firstShowDone: false,
+      projectName: '',
+      userId: null,
+      canEdit: false,
+      isClient: false,
+      accessReady: false,
+      importing: false,
+      dialog: { visible: false, task: null },
     }
   },
   onLoad(query) {
@@ -52,6 +103,7 @@ export default {
     // openFileId 本页自己不消费，原样透传给工作台
     this.openFileId = query && query.openFileId ? String(query.openFileId) : ''
     recordProjectVisit(id)
+    this.loadAccess()
   },
   onShow() {
     if (typeof window !== 'undefined') window.__checkbaProjectHomeVm = this
@@ -60,7 +112,7 @@ export default {
       this.firstShowDone = true
       return
     }
-    if (this.$refs.pane) this.$refs.pane.refresh()
+    for (const pane of [this.$refs.pane, this.$refs.next]) if (pane) pane.refresh()
   },
   mounted() {
     if (typeof window !== 'undefined') window.__checkbaProjectHomeVm = this
@@ -77,6 +129,79 @@ export default {
       let url = `/pages/project-overview/project-overview?id=${this.projectId}`
       if (this.openFileId) url += `&openFileId=${encodeURIComponent(this.openFileId)}`
       uni.reLaunch({ url })
+    },
+    /** 我在这份案卷里是谁。读不到时按只读处理，页面照常显示。 */
+    async loadAccess() {
+      let card = null
+      try {
+        // GET /api/projects/my 返回**裸数组**，不是信封
+        const res = await getMyProjects()
+        card = (Array.isArray(res) ? res : []).find((p) => Number(p.id) === this.projectId) || null
+      } catch (e) {
+        console.warn('[ProjectHome] 读取项目身份失败', e)
+      }
+      const user = getCurrentUser()
+      const role = (card && card.myRole) || ''
+      this.projectName = (card && card.name) || ''
+      this.isClient = !!(user && user.role === 'CLIENT') || role.startsWith('CLIENT')
+      this.canEdit = canEditProfile(role) && !this.isClient
+      // 本机免登下没有会话缓存：负责人就是我时项目卡上有我的 id，其余情况问一次后端
+      this.userId = (user && user.id) || (role === 'OWNER' && card.userId) || null
+      if (this.userId == null) {
+        try {
+          const me = await fetchCurrentUser()
+          this.userId = (me && me.data && me.data.id) || null
+        } catch (e) {
+          console.warn('[ProjectHome] 读取当前用户失败', e)
+        }
+      }
+      this.accessReady = true
+    },
+    openTask(task) {
+      this.dialog = { visible: true, task: task || null }
+    },
+    onViewAll(group) {
+      const base = `/pages/project-overview/project-overview?id=${this.projectId}`
+      uni.reLaunch({ url: base + (group === 'tasks' ? '&tab=calendar' : group === 'files' ? '&pane=files' : '') })
+    },
+    onOpenFile(payload) {
+      if (!payload || payload.fileId == null) return
+      uni.reLaunch({ url: `/pages/project-overview/project-overview?id=${this.projectId}&openFileId=${encodeURIComponent(payload.fileId)}` })
+    },
+    onNewDocument(trigger) {
+      if (this.$refs.newMenu) this.$refs.newMenu.open({ anchor: trigger ? trigger.getBoundingClientRect() : null, trigger })
+    },
+    async onNewDocumentSelect(kind) {
+      if (kind === 'web') return this.goWorkbench()
+      const base = this.$t(kind === 'xlsx' ? 'fileTree.defaultSpreadsheetName' : kind === 'pptx' ? 'fileTree.defaultPresentationName' : 'fileTree.defaultDocumentName')
+      const files = overviewPart(this.projectId, 'files')
+      const used = new Set(((files && files.data && files.data.rootNames) || []).map((n) => n.toLocaleLowerCase()))
+      let name = `${base}.${kind}`
+      for (let n = 2; used.has(name.toLocaleLowerCase()); n++) name = `${base} (${n}).${kind}`
+      try {
+        const res = await createFile(this.projectId, null, name, kind, null, null)
+        const file = (res && res.data) || res
+        if (!file || !file.id) throw new Error('create file: empty response')
+        this.onOpenFile({ fileId: file.id })
+      } catch (e) {
+        uni.showToast({ title: errorText(e, this.$t('fileTree.createFileFailedRetry')), icon: 'none' })
+      }
+    },
+    onChooseFiles() {
+      return this.runImport((pid) => chooseAndImportFiles(pid, () => { this.importing = true }))
+    },
+    onImportFiles(files) {
+      this.importing = true
+      return this.runImport((pid) => importDroppedFiles(pid, files))
+    },
+    async runImport(run) {
+      try {
+        if (await run(this.projectId)) await loadOverviewPart(this.projectId, 'files', { restart: true })
+      } catch (e) {
+        uni.showToast({ title: errorText(e, this.$t('fileTree.importFileFailedRetry')), icon: 'none' })
+      } finally {
+        this.importing = false
+      }
     },
     onOpenConversation(conversationId) {
       if (!conversationId) return

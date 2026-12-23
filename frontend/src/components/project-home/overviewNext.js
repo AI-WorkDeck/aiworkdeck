@@ -1,0 +1,290 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 项目概览「我现在该做什么」的全部规则（dev-board#2641）：谁当主角、给哪些按钮、列表切几行、
+// 时间怎么说、哪一组该出现。组件只负责画。
+//
+// 与 calendar/taskUtils.js 同一约定：不 import Vue / uni / i18n / '@/'，文案收 translate 参数，
+// 当前时刻由 now 注入，node --test 直接导入（tests/project-home/overview-next.test.mjs）。
+//
+// access = { userId, isClient, canEdit }：
+//   canEdit 只在确有写权限时为真（客户与只读成员为假），一切写操作按钮都看它；
+//   isClient 时没有主角、没有手填的下一步（律师写给自己的），任何地方不得出现文件名与负责人。
+// 后端给客户的任务可能干脆没有 assigneeId / assigneeName / notes / files / fileName，缺字段不许报错。
+import { isDone, compareDue, daysUntil, localDateKey, timeOf, taskFiles } from '../calendar/taskUtils.js'
+import { HIDDEN_SYSTEM_FOLDER_NAMES } from '../../utils/fileTreeBuild.js'
+
+export const GROUP_LIMIT = 5
+/** 任务标题上限；超出时原文全文进 notes（下一步上限 2048，notes 上限 4000，放得下）。 */
+export const TASK_TITLE_MAX = 500
+
+const TEMPLATE_FOLDER_NAME = '_模板'
+const TEMPLATE_PROFILE_FILE = '画像.json'
+
+export function sliceGroup(list, limit = GROUP_LIMIT) {
+  const all = Array.isArray(list) ? list : []
+  return { rows: all.slice(0, limit), more: all.length > limit }
+}
+
+// ==================== 主角 ====================
+
+/**
+ * 案卷里有没有客户成员：true / false / null（还不知道）。只有名单完整时才敢说「没有」：
+ * 本机名单属于当前项目且已加载；
+ * 并且确知案卷没进案件库（linked === false），或云端名单已成功并入。
+ */
+export function clientMembership({ localLoaded, linked, cloudMerged, clientCount }) {
+  if (clientCount > 0) return true
+  return localLoaded && (linked === false || cloudMerged) ? false : null
+}
+
+/** 未完成的任务里哪些算「我的」：负责人是我，或者没有负责人。 */
+export function isMine(task, { userId } = {}) {
+  if (task.assigneeId == null) return true
+  return userId != null && userId !== '' && String(task.assigneeId) === String(userId)
+}
+
+export function dueTier(task, now = new Date()) {
+  const d = daysUntil(task && task.dueDate, now)
+  if (d === null) return 'none'
+  if (d < 0) return 'overdue'
+  return d === 0 ? 'today' : d === 1 ? 'tomorrow' : 'later'
+}
+
+const URGENT = ['overdue', 'today', 'tomorrow']
+const openTasks = (tasks) => (Array.isArray(tasks) ? tasks : []).filter((t) => t && !isDone(t)).sort(compareDue)
+const trimmed = (text) => String(text || '').trim()
+
+/** 截止最近（逾期 / 今天 / 明天）的那条我的任务；有它就不必等别的数据。 */
+export function urgentTask(tasks, access, now = new Date()) {
+  if (access.isClient) return null
+  return openTasks(tasks).find((t) => isMine(t, access) && URGENT.includes(dueTier(t, now))) || null
+}
+
+/**
+ * 主角：{kind:'task',task} | {kind:'next',text} | {kind:'file',file} | {kind:'empty'} | null。
+ * null = 没有主角但页面不空（比如只有别人的任务）；客户身份下恒为 null。
+ */
+export function chooseHero({ tasks, nextStep, files, access, now = new Date() }) {
+  if (access.isClient) return null
+  const urgent = urgentTask(tasks, access, now)
+  if (urgent) return { kind: 'task', task: urgent }
+  const text = trimmed(nextStep)
+  if (text) return { kind: 'next', text }
+  const open = openTasks(tasks)
+  const mine = open.find((t) => isMine(t, access))
+  if (mine) return { kind: 'task', task: mine }
+  if (files && files.length) return { kind: 'file', file: files[0] }
+  return open.length ? null : { kind: 'empty' }
+}
+
+/** 任务关联的第一份还在的文件（文件已删的 fileName 为 null）。 */
+export function linkedFile(task) {
+  return taskFiles(task).find((f) => f.fileName) || null
+}
+
+/**
+ * 主角 → 按钮。要换主按钮规则只改这里。
+ * [{ key: 'open' | 'complete' | 'add-next', primary?, file? }]
+ */
+export function heroActions(hero, access) {
+  if (!hero || access.isClient) return []
+  const actions = []
+  const file = hero.kind === 'task' ? linkedFile(hero.task)
+    : hero.kind === 'file' ? { fileId: hero.file.id, fileName: hero.file.name } : null
+  if (file) actions.push({ key: 'open', primary: true, file })
+  if (access.canEdit && (hero.kind === 'task' || hero.kind === 'next')) actions.push({ key: 'complete' })
+  if (access.canEdit && hero.kind === 'file') actions.push({ key: 'add-next' })
+  return actions
+}
+
+/** 与主角同一档（逾期 / 今天 / 明天）的我的其他任务有几件。 */
+export function heroPeers({ tasks, hero, access, now = new Date() }) {
+  const tier = hero && hero.kind === 'task' ? dueTier(hero.task, now) : 'none'
+  if (!URGENT.includes(tier)) return { count: 0, tier }
+  const count = openTasks(tasks).filter((t) => t.id !== hero.task.id && isMine(t, access) && dueTier(t, now) === tier).length
+  return { count, tier }
+}
+
+const PEER_KEYS = { overdue: 'projects.next.moreOverdue', today: 'projects.next.moreToday', tomorrow: 'projects.next.moreTomorrow' }
+export function peersText({ count, tier }, translate) {
+  return count ? translate(PEER_KEYS[tier], { count }, count) : ''
+}
+
+// ==================== 时间文案 ====================
+
+/** 'YYYY-MM-DD' → 「12月24日 周四」/「Thu, Dec 24」；不在今年的带年份。 */
+export function formatDay(dateKey, now = new Date(), locale = 'zh-CN') {
+  const [y, m, d] = String(dateKey || '').split('-').map(Number)
+  if (!y || !m || !d) return String(dateKey || '')
+  const date = new Date(y, m - 1, d)
+  const thisYear = y === now.getFullYear()
+  if (String(locale).toLowerCase().startsWith('zh')) {
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date)
+    return `${thisYear ? '' : y + '年'}${m}月${d}日 ${weekday}`
+  }
+  return new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric', ...(thisYear ? {} : { year: 'numeric' }) }).format(date)
+}
+
+const joinTime = (text, time) => (time ? `${text} ${time}` : text)
+
+/** 主角的时间行：{ lead, rest, overdue }；没有日期返回 null。 */
+export function heroTimeLine(task, translate, now = new Date(), locale = 'zh-CN') {
+  const tier = dueTier(task, now)
+  if (tier === 'none') return null
+  const time = timeOf(task)
+  const day = joinTime(formatDay(task.dueDate, now, locale), time)
+  if (tier === 'overdue') {
+    const count = -daysUntil(task.dueDate, now)
+    return { lead: translate('projects.next.overdueDays', { count }, count), rest: day, overdue: true }
+  }
+  if (tier === 'today') return { lead: translate('projects.next.dueToday'), rest: time, overdue: false }
+  if (tier === 'tomorrow') return { lead: translate('projects.next.dueTomorrow'), rest: day, overdue: false }
+  return { lead: translate('projects.next.dueOn', { date: day }), rest: '', overdue: false }
+}
+
+/** 列表行右侧的时间：{ text, overdue }。 */
+export function taskWhen(task, translate, now = new Date(), locale = 'zh-CN') {
+  const tier = dueTier(task, now)
+  if (tier === 'none') return { text: '', overdue: false }
+  if (tier === 'overdue') {
+    const count = -daysUntil(task.dueDate, now)
+    return { text: translate('projects.next.overdueDays', { count }, count), overdue: true }
+  }
+  const day = tier === 'today' ? translate('calendar.dueTodayShort')
+    : tier === 'tomorrow' ? translate('calendar.dueTomorrow') : formatDay(task.dueDate, now, locale)
+  return { text: joinTime(day, timeOf(task)), overdue: false }
+}
+
+/** 到本机下一个零点还有多少毫秒。 */
+export function msToNextMidnight(now = new Date()) {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime()
+}
+
+// ==================== 之后的任务 ====================
+
+/**
+ * 「之后的任务」的行：{ rows: [{ key, kind:'task', task } | { key:'next', kind:'next', text }], total, more, focusKey }。
+ * expandTier：点了主角里的「另有 N 件…」后，展开到包含那一档的全部任务。
+ */
+export function buildTaskRows({ tasks, nextStep, hero, access, now = new Date(), expandTier = '' }) {
+  const heroId = hero && hero.kind === 'task' ? hero.task.id : null
+  const all = openTasks(tasks).filter((t) => t.id !== heroId).map((task) => ({ key: 'task-' + task.id, kind: 'task', task }))
+  const text = trimmed(nextStep)
+  if (text && !access.isClient && hero && hero.kind === 'task') all.unshift({ key: 'next', kind: 'next', text })
+  let limit = GROUP_LIMIT
+  let focusKey = ''
+  if (expandTier) {
+    all.forEach((row, i) => {
+      if (row.kind !== 'task' || dueTier(row.task, now) !== expandTier) return
+      limit = Math.max(limit, i + 1)
+      if (!focusKey) focusKey = row.key
+    })
+  }
+  const { rows, more } = sliceGroup(all, limit)
+  return { rows, total: all.length, more, focusKey }
+}
+
+/**
+ * 手填的下一步点「完成」时记成的那条任务。不带提醒、负责人、文件，因此不会触发任何提醒。
+ * origin 标明它是从「下一步」来的（现在的后端忽略这个字段，之后会存）。
+ */
+export function nextStepDraft(projectId, text, now = new Date()) {
+  const full = trimmed(text)
+  return {
+    projectId,
+    title: full.slice(0, TASK_TITLE_MAX).replace(/[\uD800-\uDBFF]$/, ''), // 不把一个表情 / 生僻字截成半个
+    dueDate: localDateKey(now),
+    type: 'TODO',
+    origin: 'next_step',
+    ...(full.length > TASK_TITLE_MAX ? { notes: full } : {}),
+  }
+}
+
+// ==================== 文件 / 对话 ====================
+
+const isRoot = (parentId) => parentId == null || Number(parentId) === 0
+const isDeleted = (f) => !!(f.isDeleted || f.deleted)
+
+/**
+ * 整棵文件树 → 概览要的那一点：最近改过的 5 个文件、有没有更多、`_模板/画像.json` 的 id、根级名字。
+ * `_模板`、暂存区、以点开头的目录连同子树都不算案卷内容。
+ */
+export function summarizeFiles(list) {
+  const all = (Array.isArray(list) ? list : []).filter((f) => f && !isDeleted(f))
+  const folders = new Map(all.filter((f) => f.isFolder).map((f) => [String(f.id), f]))
+  const internal = (name) => name.startsWith('.') || name.startsWith('~$') || HIDDEN_SYSTEM_FOLDER_NAMES.has(name)
+  const memo = new Map()
+  const hiddenFolder = (id) => {
+    if (isRoot(id)) return false
+    const key = String(id)
+    if (memo.has(key)) return memo.get(key)
+    memo.set(key, false) // 脏数据成环时不无限递归
+    const folder = folders.get(key)
+    const name = String((folder && folder.name) || '')
+    // 找不到的父目录：在回收站里，或资源管理器给的清单已经滤掉了暂存区那一层
+    const hidden = !folder || (internal(name) || (name === TEMPLATE_FOLDER_NAME && isRoot(folder.parentId)) || hiddenFolder(folder.parentId))
+    memo.set(key, hidden)
+    return hidden
+  }
+  const visible = all
+    .filter((f) => !f.isFolder && !internal(String(f.name || '')) && !hiddenFolder(f.parentId))
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')) || Number(b.id) - Number(a.id))
+  const template = all.find((f) => f.isFolder && f.name === TEMPLATE_FOLDER_NAME && isRoot(f.parentId))
+  const profile = template && all.find((f) => !f.isFolder && f.name === TEMPLATE_PROFILE_FILE && String(f.parentId) === String(template.id))
+  const { rows, more } = sliceGroup(visible)
+  return {
+    recent: rows,
+    more,
+    templateFileId: profile ? profile.id : null,
+    rootNames: all.filter((f) => isRoot(f.parentId)).map((f) => String(f.name || '')),
+  }
+}
+
+export function summarizeConversations(list) {
+  return sliceGroup(list)
+}
+
+/** 文件名拆成可省略的前段与必须看得见的尾段（尾部几个字 + 扩展名），配合 CSS 做中间省略。 */
+export function splitFileName(name) {
+  const full = String(name || '')
+  const dot = full.lastIndexOf('.')
+  const keep = (dot > 0 ? full.length - dot : 0) + 4
+  if (full.length <= keep + 6) return { head: full, tail: '' }
+  return { head: full.slice(0, -keep), tail: full.slice(-keep) }
+}
+
+// ==================== 左栏 ====================
+
+const PROFILE_ORDER = ['client', 'counterparty', 'matterType', 'openedAt']
+
+/**
+ * 案件信息常显哪几行。openedAt 只有建档时间兜底（source=default）、别的都没填时整份算空，不列。
+ * 「下一步」在中间主列，这里不出现。
+ */
+export function profileRows(fields, memberCount) {
+  const list = Array.isArray(fields) ? fields : []
+  const filled = (f) => !!(f && trimmed(f.fieldValue))
+  const shown = PROFILE_ORDER.map((key) => list.find((f) => f && f.fieldKey === key)).filter(filled)
+  const empty = !shown.some((f) => f.source !== 'default')
+  return {
+    rows: empty ? [] : shown.map((f) => f.fieldKey),
+    members: !empty && Number(memberCount) > 1 ? Number(memberCount) : 0,
+    empty,
+    complete: list.length > 0 && list.every(filled),
+  }
+}
+
+function toMs(value) {
+  const ms = value ? new Date(value).getTime() : NaN
+  return Number.isNaN(ms) ? 0 : ms
+}
+
+/** 动态：版本、后台任务、已完成的任务合成一条时间线，最近的在前。 */
+export function mergeActivity({ versions, runs, tasks } = {}) {
+  const all = [
+    ...(versions || []).map((v) => ({ key: 'ver-' + v.sha, kind: 'version', at: v.when, item: v })),
+    ...(runs || []).map((r) => ({ key: 'run-' + r.conversationId, kind: 'run', at: r.updatedAt, item: r })),
+    ...(tasks || []).filter((t) => t && isDone(t)).map((t) => ({ key: 'done-' + t.id, kind: 'done', at: t.updatedAt, item: t })),
+  ].sort((a, b) => toMs(b.at) - toMs(a.at))
+  return sliceGroup(all)
+}

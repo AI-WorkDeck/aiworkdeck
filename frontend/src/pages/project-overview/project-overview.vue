@@ -858,15 +858,18 @@
             :current-user="currentUser"
             @start-verification="handleShareholderMeetingStart"
           />
-          <!-- 项目概览：2026-08-19 起在左栏展示（此前是中栏标签）。
-               同一个 ProjectHomePane，薄壳页那个宿主一行没改。 -->
+          <!-- 项目概览的左栏：案件信息与动态；任务 / 文件 / 对话在中栏的 ProjectNextPane（dev-board#2641） -->
           <ProjectHomePane
             v-else-if="leftPaneKey === 'home'"
+            ref="projectHome"
             :project-id="Number(projectId)"
             :shared-member-count="collabLinked && projectMembers && projectMembers.length ? projectMembers.length : null"
             compact
+            :can-edit="canWriteProject"
+            :is-client="overviewIsClient"
+            :access-ready="overviewAccessReady"
             @open-conversation="openConversationInPanel"
-            @open-task-file="onTaskOpenFile"
+            @view-versions="toggleLeftPane('version')"
           />
           <!-- 语音：语音合成 + 会议录音合并成一个入口，面板内部两个 tab。
                两个组件本身一行没改，这里只做宿主（tab 条 + v-if）。
@@ -1033,8 +1036,9 @@
         <view class="workbench-main">
           <!-- 中间内容区 -->
           <view class="content-area">
-            <!-- 顶部 Tab 栏 -->
-            <view class="tabs-bar">
+            <!-- 顶部 Tab 栏：中栏是项目概览（一个标签都没有）时不占一条空带；对话模式的「收起画布」在这条里，保留。
+                 用 v-show：标签条上挂着滚轮监听（rebindTabsWheel），拆掉重建会丢 -->
+            <view v-show="!showProjectNext || isChatMode" class="tabs-bar">
               <!-- 左侧窗格的 Tabs -->
               <view class="tabs-pane tabs-pane-left" :class="{ 'half-width': splitMode }">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
@@ -1157,8 +1161,30 @@
                   :can-write="canWriteTab(sp.file)"
                 />
               </view>
+              <!-- 命名项目、一个标签都没开：项目概览的主列（dev-board#2641）。和空态同一层，只盖住下面的常驻网格 -->
+              <view v-if="overviewCenter" class="project-next-host">
+                <ProjectNextPane
+                  v-if="showProjectNext"
+                  ref="projectNext"
+                  :project-id="Number(projectId)"
+                  :user-id="currentUser ? currentUser.id : null"
+                  :can-edit="canWriteProject"
+                  :is-client="overviewIsClient"
+                  :access-ready="overviewAccessReady"
+                  :has-client-members="overviewHasClients"
+                  :importing="projectImporting"
+                  @open-task="openTaskDialog({ mode: $event ? 'edit' : 'create', task: $event })"
+                  @open-file="onTaskOpenFile"
+                  @open-conversation="openConversationInPanel"
+                  @view-all="onOverviewViewAll"
+                  @new-document="onOverviewNewDocument"
+                  @choose-files="onOverviewChooseFiles"
+                  @import-files="onOverviewImportFiles"
+                  @open-welcome="openWelcomeTab"
+                />
+              </view>
               <!-- 初始空状态 (仅当左侧也没有文件时) -->
-              <view v-if="leftFiles.length === 0 && !splitMode" class="empty-workspace">
+              <view v-if="!overviewCenter && leftFiles.length === 0 && !splitMode" class="empty-workspace">
                 <view class="empty-content">
                   <view class="empty-logo-tile">
                     <image src="/static/iconmark_v2.png" class="empty-state-img" mode="aspectFit" />
@@ -2696,6 +2722,7 @@ import { pluginUpdates, startPluginUpdateChecks } from '@/composables/usePluginU
 import { startMarketAutoUpdates } from '@/composables/useMarketAutoUpdate.js'
 import MarketDetailPane from '@/components/MarketDetailPane.vue'
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
+import ProjectNextPane from '@/components/project-home/ProjectNextPane.vue'
 import AdminPane from '@/components/admin/AdminPane.vue'
 // 正文 Cmd/Ctrl 点中实体后的浮窗 + 它的「在新标签页打开」落点（dev-board#541）。
 // 浮窗必须挂在页面根节点才叠得上编辑器 <webview>，所以宿主持有它而不是面板。
@@ -2905,6 +2932,7 @@ import { fileCheckTabMethods } from './fileCheckTab.js'
 import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
+import { projectOverviewPaneData, projectOverviewPaneComputed, projectOverviewPaneMethods } from './projectOverviewPane.js'
 import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
 import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, touchSidePool } from './shellContext.js'
 import { loadRailPluginCache, saveRailPluginCache } from './railPluginCache.js'
@@ -3078,6 +3106,7 @@ export default {
     MarketSidebarPanel,
     MarketDetailPane,
     ProjectHomePane,
+    ProjectNextPane,
     AdminPane,
     CompareDocDialog,
     DocDiffViewer,
@@ -3131,6 +3160,7 @@ export default {
       localProjectMembers: [],
       localProjectMembersLoaded: false,
       localProjectMembersProjectId: null,
+      ...projectOverviewPaneData(),
       localMode: null, // 装机形态（local-mode），只用来判「单人本机项目」隐藏负责人一行
       isRenamingProject: false,
       // File Picker
@@ -3537,6 +3567,7 @@ export default {
     projectClientCount() {
       return (this.projectMembers || []).filter(m => typeof m?.role === 'string' && m.role.startsWith('CLIENT')).length
     },
+    ...projectOverviewPaneComputed,
     // C13：手头有没存成版本的改动——进行中的工作段，或者在访达里直接改名/新增/删掉的文件
     // （没有工作段，changedCount > 0）。后者原来被当成「一致」，交稿也什么都交不上去。
     versionUnsaved() {
@@ -4781,6 +4812,7 @@ export default {
     }).finally(() => {
       this._openWorkbenchRestored = true
       this.maybeRegisterOpenWorkbench()
+      this.tabsRestored = true
       Promise.resolve(this._restartProjectReady).then(() => this._restartRecovery?.start(query || {}))
     })
     if (typeof window !== 'undefined') {
@@ -4818,6 +4850,7 @@ export default {
     }
     // 重新成为活跃实例后确保有预热备胎（mounted 时可能因非活跃被跳过）
     this.scheduleLibreSpare()
+    this.refreshProjectOverview?.()
     // 菜单栏：重新接管（页面栈里可能有别的实例刚交出去）
     this.registerMenuCommands()
     this.refreshLocalizedLabels?.()
@@ -4997,8 +5030,9 @@ export default {
     // 的名字（id 不变），但这条路不经过应用内的 file-renamed 广播。文件树每次重载（聚焦兜底、
     // SSE refresh_files、用户增删改）都经 awd:files-changed 汇聚，重载完按 id 把已开标签、
     // 状态栏与窗口标题对齐到新名。只让活跃实例对齐（页面栈多实例地雷）。
-    this._onFilesChangedSyncTabs = () => {
+    this._onFilesChangedSyncTabs = (event) => {
       if (!this.isActiveOverviewInstance()) return
+      this.syncOverviewFiles?.(event)
       this.syncOpenTabsFromFileTree()
       this.scheduleVersionStatusRefresh()
     }
@@ -5303,6 +5337,7 @@ export default {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
     },
     shellActiveTabKey() { this.syncShellToActiveTab() },
+    overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {
       clearTimeout(this._historySearchTimer)
@@ -5484,6 +5519,8 @@ export default {
       } catch (e) {
         // 缓存仍可显示头像，但身份未确认时不授予文档写权限。
         console.error('获取用户信息失败:', e)
+      } finally {
+        if (request === this._permissionUserRequest) this.permissionUserSettled = true
       }
     },
     // 授权标识：桌面端查授权模式与账户连接状态
@@ -5613,6 +5650,7 @@ export default {
       return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${encodeURIComponent(projectId)}&openFileId=${encodeURIComponent(fileId)}`)
     },
     ...calendarTabMethods,
+    ...projectOverviewPaneMethods,
     ...pluginWorkspaceTabMethods,
     ...tmeetTabMethods,
     ...builtinWorkflowTabMethods,
@@ -7101,6 +7139,8 @@ export default {
       const tree = this.$refs.fileTree
       const all = [...((tree && tree.allFiles) || []), ...((tree && tree.files) || [])]
       const used = new Set(all.filter((f) => f && (f.parentId == null)).map((f) => String(f.name || '').toLocaleLowerCase()))
+      // 左栏收起时资源管理器没挂载，根目录的名字从概览那份清单里取
+      for (const known of this.overviewRootNames?.() || []) used.add(known.toLocaleLowerCase())
       let name = base + ext
       let n = 2
       while (used.has(name.toLocaleLowerCase())) name = `${base} (${n++})${ext}`
@@ -7642,6 +7682,7 @@ export default {
       const projectId = this.projectId
       const request = this._permissionProjectRequest = (this._permissionProjectRequest || 0) + 1
       this.projectInfoLoaded = false
+      this.projectInfoFailed = false
       this.localProjectMembersLoaded = false
       this._permissionMembersRequest = (this._permissionMembersRequest || 0) + 1
       try {
@@ -7679,6 +7720,7 @@ export default {
         this.ensureStagingFolder().then(() => this.loadStagingFiles())
       } catch (e) {
         console.error('加载项目详情失败', e)
+        if (projectId === this.projectId && request === this._permissionProjectRequest && !this.projectInfoLoaded) this.projectInfoFailed = true
       }
     },
     /**
@@ -7706,6 +7748,8 @@ export default {
         const current = () => !this._collabDisposed && projectId === this.projectId
           && request === this._permissionMembersRequest
         this.localProjectMembersLoaded = false
+        this.projectMembersFailed = false
+        this.cloudMembersMerged = false
         let local = []
         try {
             const res = await getProjectMembers(projectId)
@@ -7714,6 +7758,7 @@ export default {
             local = res.data
         } catch (e) {
             console.error('Failed to load project members', e)
+            if (current()) this.projectMembersFailed = true
             return
         }
         this.localProjectMembers = local.map(member => ({ ...member }))
@@ -7728,6 +7773,7 @@ export default {
             if (!current()) return
             const cloudMembers = (res && res.data && res.data.members) || []
             this.projectMembers = mergeMembers(local, cloudMembers)
+            this.cloudMembersMerged = true
         } catch (e) {
             console.warn('[Collab] 读取案件库参与人失败，只显示本机名单', e)
         }

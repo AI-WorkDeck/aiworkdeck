@@ -2,48 +2,65 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <view class="profile-header">
-    <text class="profile-project-name">{{ projectName }}</text>
-
-    <view v-if="showGuide" class="profile-guide">
-      <text class="profile-guide-desc">{{ $t('projects.profileEmptyGuideDesc') }}</text>
-      <view v-if="canEdit" class="profile-guide-btn" @tap="startEdit('client')">{{ $t('projects.startFilling') }}</view>
-    </view>
-
-    <view class="profile-fields">
-      <view v-for="f in fields" :key="f.fieldKey" class="profile-field">
-        <text class="profile-field-label">{{ fieldLabel(f) }}</text>
-
-        <AwdSelect
-          v-if="editingKey === f.fieldKey && f.fieldKey === 'matterType'"
-          :range="matterTypeLabels"
-          :value="matterTypeIndex"
-          @change="onPickMatterType"
-          @cancel="cancelEdit"
-        >
-          <view class="profile-field-picker">{{ draft ? matterTypeLabel(draft) : $t('projects.selectMatterType') }}</view>
-        </AwdSelect>
-
-        <input
-          v-else-if="editingKey === f.fieldKey"
-          class="profile-field-input"
-          :value="draft"
-          :placeholder="placeholderOf(f.fieldKey)"
-          :focus="true"
-          @input="draft = $event.detail.value"
-          @confirm="commitEdit"
-          @blur="commitEdit"
-        />
-
-        <text
-          v-else
-          class="profile-field-value"
-          :class="{ 'profile-field-empty': !f.fieldValue, 'profile-field-weak': isWeak(f) }"
-          @tap="startEdit(f.fieldKey)"
-        >{{ displayValue(f) }}</text>
-
-        <text v-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
+    <!-- 平时：只列已填的 -->
+    <template v-if="!editing">
+      <view v-if="shown.rows.length" class="profile-fields">
+        <view v-for="f in shownFields" :key="f.fieldKey" class="profile-field">
+          <text class="profile-field-label">{{ fieldLabel(f) }}</text>
+          <text class="profile-field-value" :class="{ 'profile-field-weak': isWeak(f) }" :title="hintOf(f)">{{ displayValue(f) }}</text>
+        </view>
+        <view v-if="shown.members" class="profile-field profile-members">
+          <text class="profile-field-label">{{ $t('projects.next.members') }}</text>
+          <text class="profile-field-value">{{ $t('projects.next.membersCount', { count: shown.members }, shown.members) }}</text>
+        </view>
       </view>
-    </view>
+      <component :is="'button'" v-if="canEdit" type="button" class="profile-link profile-edit-btn" @click="enterEdit">{{ $t(shown.complete ? 'projects.next.editProfile' : 'projects.next.fillProfile') }}</component>
+    </template>
+
+    <!-- 编辑：五个字段全列出，点哪个改哪个 -->
+    <template v-else>
+      <view class="profile-edit-head">
+        <component :is="'button'" type="button" class="profile-link profile-done-btn" @click="leaveEdit">{{ $t('projects.next.finishEditing') }}</component>
+      </view>
+      <view class="profile-fields">
+        <view v-for="f in fields" :key="f.fieldKey" class="profile-field">
+          <text class="profile-field-label">{{ fieldLabel(f) }}</text>
+
+          <AwdSelect
+            v-if="editingKey === f.fieldKey && f.fieldKey === 'matterType'"
+            :range="matterTypeLabels"
+            :value="matterTypeIndex"
+            @change="onPickMatterType"
+            @cancel="cancelEdit"
+          >
+            <view class="profile-field-picker">{{ draft ? matterTypeLabel(draft) : $t('projects.selectMatterType') }}</view>
+          </AwdSelect>
+
+          <input
+            v-else-if="editingKey === f.fieldKey"
+            class="profile-field-input"
+            :value="draft"
+            :placeholder="placeholderOf(f.fieldKey)"
+            :focus="true"
+            @input="draft = $event.detail.value"
+            @confirm="commitEdit"
+            @blur="commitEdit"
+          />
+
+          <component
+            :is="'button'"
+            v-else
+            type="button"
+            class="profile-field-value is-editable"
+            :class="{ 'profile-field-empty': !f.fieldValue, 'profile-field-weak': isWeak(f) }"
+            :aria-label="fieldLabel(f) + ' ' + (displayValue(f) || placeholderOf(f.fieldKey))"
+            @click="startEdit(f.fieldKey)"
+          >{{ displayValue(f) || placeholderOf(f.fieldKey) }}</component>
+
+          <text v-if="hintOf(f)" class="profile-field-hint">{{ hintOf(f) }}</text>
+        </view>
+      </view>
+    </template>
   </view>
 </template>
 
@@ -53,15 +70,12 @@
 // （projects.profileField.*，D4：服务端 label 只有中文，英文界面曾直接露出「客户 / 事项类型」）；
 // 未知字段才退回服务端 label。
 //
-// 编辑走行内 input 不开弹窗：awd-* 弹窗/按钮样式在仓里没有集中定义（project-overview /
-// ChatInterface / FileTree 各自带一份 scoped 副本），走行内就不用复制第四份。
-//
-// A 期不渲染「重新分析」按钮：AI 抽取链路在 Plan 2，先出按钮就是点了没反应的死按钮。
-// 空态引导因此写成手填口径而不是「让 AI 读一遍项目里的文件」——
-// Plan 2 上线 AI 抽取后，把空态引导改回 AI 文案，并把按钮随抽取链路一起放出来。
+// 平时只列已填的字段（下一步在中间主列，不在这里）；没填的不逐行写，只给一个入口。
+// 编辑走行内 input 不开弹窗，五个字段一次列全。
 import { MATTER_TYPES } from '@/config/matterTypes.js'
 import { matterTypeLabel as formatMatterTypeLabel } from '@/config/matterTypes.js'
-import { isProfileEmpty, profileFieldHint, formatProfileDate } from '@/utils/projectHomeFormat.js'
+import { profileFieldHint, formatProfileDate } from '@/utils/projectHomeFormat.js'
+import { profileRows } from '@/components/project-home/overviewNext.js'
 import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 
@@ -79,17 +93,20 @@ export default {
   components: { AwdSelect },
   props: {
     projectId: { type: Number, required: true },
-    projectName: { type: String, default: '' },
     fields: { type: Array, default: () => [] },
     canEdit: { type: Boolean, default: false },
+    memberCount: { type: Number, default: 0 },
   },
   emits: ['save'],
   data() {
-    return { editingKey: '', draft: '', matterTypes: MATTER_TYPES }
+    return { editing: false, editingKey: '', draft: '', matterTypes: MATTER_TYPES }
   },
   computed: {
-    showGuide() {
-      return isProfileEmpty(this.fields) && !this.editingKey
+    shown() {
+      return profileRows(this.fields, this.memberCount)
+    },
+    shownFields() {
+      return this.shown.rows.map((key) => this.fields.find((f) => f.fieldKey === key))
     },
     // 下拉要高亮当前项；draft 不在候选里（历史自由文本、AI 猜的值）时给 -1，
     // 那就是「一个都不高亮」，比强行落在第 0 项上诚实
@@ -103,7 +120,7 @@ export default {
   watch: {
     // 换了项目就把半截的编辑态丢掉，避免把 A 项目的输入提交到 B 项目
     projectId() {
-      this.cancelEdit()
+      this.leaveEdit()
     },
   },
   methods: {
@@ -112,7 +129,7 @@ export default {
       return this.$te(key) ? this.$t(key) : f.label
     },
     displayValue(f) {
-      if (!f || !f.fieldValue) return this.$t('projects.notFilled')
+      if (!f || !f.fieldValue) return ''
       if (f.fieldKey === 'matterType') return this.matterTypeLabel(f.fieldValue)
       if (f.fieldKey === 'openedAt') return formatProfileDate(f.fieldValue)
       return f.fieldValue
@@ -128,6 +145,16 @@ export default {
     },
     placeholderOf(fieldKey) {
       return PLACEHOLDERS[fieldKey] || ''
+    },
+    /** 进入编辑状态；还有没填的就直接停在第一个空字段上 */
+    enterEdit() {
+      this.editing = true
+      const blank = this.fields.find((f) => !f.fieldValue)
+      if (blank) this.startEdit(blank.fieldKey)
+    },
+    leaveEdit() {
+      this.cancelEdit()
+      this.editing = false
     },
     startEdit(fieldKey) {
       if (!this.canEdit) return
@@ -162,6 +189,7 @@ export default {
     // 而 draft 已经清空——律师刚敲的可能是带日期的完整句子，丢了只能凭记忆重打，
     // 且不会发觉自己丢了什么。父级容器必须在保存失败的 catch 里调用它，否则用户输入会丢。
     restoreEdit(fieldKey, value) {
+      this.editing = true
       this.editingKey = fieldKey
       this.draft = value
     },
@@ -171,194 +199,111 @@ export default {
 
 <style scoped>
 .profile-header {
-  background: var(--awd-surface);
-  border: 1px solid var(--awd-border);
-  border-radius: var(--awd-radius-md);
-  padding: var(--awd-space-3);
-}
-
-.profile-project-name {
-  display: block;
-  font-size: var(--awd-font-size-title);
-  font-weight: 600;
-  color: var(--awd-accent-text);
-  line-height: 28px;
-}
-
-.profile-guide {
-  margin-top: 12px;
-  padding: 12px 14px;
-  background: var(--awd-bg);
-  border-left: 3px solid var(--awd-mint);
-  border-radius: var(--awd-radius-sm);
-}
-
-.profile-guide-desc {
-  display: block;
-  font-size: var(--awd-font-size-body);
-  line-height: 19px;
-  color: var(--awd-text-2);
-}
-
-.profile-guide-btn {
-  display: inline-block;
-  margin-top: 10px;
-  padding: 5px 14px;
-  background: var(--awd-accent);
-  color: var(--awd-text-on-accent);
-  border-radius: var(--awd-radius-sm);
-  font-size: var(--awd-font-size-body);
-  cursor: pointer;
-}
-
-.profile-guide-btn:hover {
-  background: var(--awd-accent-hover);
+  padding: var(--awd-space-2) var(--awd-panel-pad-x) var(--awd-space-3);
 }
 
 .profile-fields {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  margin-top: 16px;
+  flex-direction: column;
 }
 
 .profile-field {
-  flex: 1 1 200px;
-  min-width: 180px;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 var(--awd-space-2);
+  padding: 6px 0;
+  border-bottom: 1px solid var(--awd-border-subtle);
+}
+
+.profile-field:last-child {
+  border-bottom: 0;
 }
 
 .profile-field-label {
-  display: block;
-  font-size: 11px;
-  color: var(--awd-text-3);
-  line-height: 16px;
+  color: var(--awd-text-2);
+  font-size: var(--awd-panel-fs);
+  line-height: var(--awd-line-height-ui);
 }
 
 .profile-field-value {
-  display: block;
-  margin-top: 2px;
+  color: var(--awd-text);
   font-size: var(--awd-font-size-body);
   line-height: var(--awd-line-height-ui);
-  color: var(--awd-text);
-  cursor: pointer;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
-.profile-field-value.profile-field-empty {
-  color: var(--awd-text-3);
-}
-
-/* AI 猜的与建档时间派生的都弱化：律师不能把它们当成有人填过的事实 */
+/* 建档时间派生的与 AI 读出来的弱化：不能被当成有人填过的事实 */
+.profile-field-value.profile-field-empty,
 .profile-field-value.profile-field-weak {
   color: var(--awd-text-2);
 }
 
-.profile-field-input,
-.profile-field-picker {
-  margin-top: 2px;
-  padding: 3px 6px;
+.profile-field-value.is-editable,
+.profile-link {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.profile-field-value.is-editable:hover {
+  color: var(--awd-accent-text);
+}
+
+.profile-link {
+  min-height: var(--awd-control-sm);
+  color: var(--awd-accent-text);
   font-size: var(--awd-font-size-body);
   line-height: var(--awd-line-height-ui);
-  color: var(--awd-text);
-  background: var(--awd-surface);
-  border: 1px solid var(--awd-accent);
+}
+
+.profile-fields + .profile-edit-btn {
+  margin-top: var(--awd-space-1);
+}
+
+.profile-link:hover {
+  text-decoration: underline;
+}
+
+.profile-link:focus-visible,
+.profile-field-value.is-editable:focus-visible {
+  outline: var(--awd-focus-width) solid var(--awd-accent-text);
+  outline-offset: var(--awd-focus-offset);
   border-radius: var(--awd-radius-sm);
+}
+
+.profile-edit-head {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.profile-field-input,
+.profile-field-picker {
   box-sizing: border-box;
   width: 100%;
+  padding: 3px 6px;
+  border: 1px solid var(--awd-accent);
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-surface);
+  color: var(--awd-text);
+  font-size: var(--awd-font-size-body);
+  line-height: var(--awd-line-height-ui);
 }
 
 .profile-field-hint {
-  display: block;
-  margin-top: 2px;
-  font-size: 11px;
-  color: var(--awd-text-3);
+  grid-column: 2;
+  color: var(--awd-text-2);
+  font-size: var(--awd-panel-fs-meta);
 }
 
-/* 响应祖先 .project-home-pane 的实际渲染宽度（container-name: home-pane，
-   定义在 project-home-pane.scss），不是靠 compact 布尔值。三档见该文件的注释。 */
-@container home-pane (max-width: 359px) {
-  .profile-header {
-    padding: var(--awd-space-2) var(--awd-panel-pad-x);
-  }
-
-  .profile-project-name {
-    font-size: var(--awd-font-size-title);
-    line-height: var(--awd-line-height-ui);
-  }
-
-  .profile-guide {
-    margin-top: 10px;
-    padding: var(--awd-space-2) var(--awd-panel-pad-x);
-  }
-
-  .profile-fields {
-    gap: 8px 0;
-    margin-top: 10px;
-  }
-
-  /* 单列：min-width 是横向溢出的直接原因，必须归零 */
-  .profile-field {
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-
-  .profile-field-label {
-    font-size: var(--awd-panel-fs-meta);
-  }
-
-  .profile-field-value,
-  .profile-field-input,
-  .profile-field-picker {
-    font-size: var(--awd-font-size-body);
-    line-height: var(--awd-line-height-ui);
-  }
-}
-
-@container home-pane (min-width: 360px) and (max-width: 559px) {
-  .profile-header {
-    padding: var(--awd-space-3);
-  }
-
-  .profile-project-name {
-    font-size: var(--awd-font-size-title);
-    line-height: 24px;
-  }
-
-  .profile-fields {
-    gap: 10px 12px;
-    margin-top: 12px;
-  }
-
-  /* 两列：每格留一半 gap 的宽度 */
-  .profile-field {
-    flex: 1 1 calc(50% - 6px);
-    min-width: 0;
-  }
-
-  .profile-field-value,
-  .profile-field-input,
-  .profile-field-picker {
-    font-size: var(--awd-font-size-body);
-    line-height: 20px;
-  }
-}
-/* The standalone page keeps its document layout; the sidebar uses flat rows. */
-.profile-header.is-sidebar {
-  padding: var(--awd-panel-gap) var(--awd-panel-pad-x);
-  border: 0;
-  border-radius: 0;
-}
-.is-sidebar .profile-project-name { font-size: var(--awd-font-size-body); line-height: var(--awd-line-height-ui); color: var(--awd-panel-text); }
-.is-sidebar .profile-guide { margin-top: 8px; padding: 0; border: 0; background: transparent; }
-.is-sidebar .profile-guide-desc { font-size: var(--awd-panel-fs-meta); line-height: 1.5; }
-.is-sidebar .profile-guide-btn { margin-top: 6px; padding: 3px 10px; }
-.is-sidebar .profile-fields { display: grid; grid-template-columns: 1fr; gap: 0; margin-top: 8px; }
-.is-sidebar .profile-field { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: baseline; gap: 0 8px; min-width: 0; padding: var(--awd-space-1) 0; border-bottom: 1px solid var(--awd-border-subtle); }
-.is-sidebar .profile-field:last-child { border-bottom: 0; }
-.is-sidebar .profile-field-label { font-size: var(--awd-panel-fs-meta); }
-.is-sidebar .profile-field-value, .is-sidebar .profile-field-input, .is-sidebar .profile-field-picker { font-size: var(--awd-font-size-body); line-height: var(--awd-line-height-ui); margin-top: 0; }
-.is-sidebar .profile-field-hint { grid-column: 2; font-size: var(--awd-panel-fs-meta); }
-@container home-pane (min-width: 360px) {
-  .is-sidebar .profile-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
+/* 160px 一档：标签与值上下排，不挤成一条 */
+@container home-pane (max-width: 199px) {
+  .profile-field { grid-template-columns: minmax(0, 1fr); }
+  .profile-field-hint { grid-column: 1; }
 }
 </style>

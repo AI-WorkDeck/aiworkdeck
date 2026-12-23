@@ -50,3 +50,9 @@ test('getProjectConversations 走 params 而不是拼字符串', () => {
   assert.match(body, /options\.beforeId\s*\?\s*\{\s*beforeId:\s*options\.beforeId\s*\}/)
   assert.ok(!/conversations\?limit=/.test(body), 'query 不许拼进 url')
 })
+
+test('createTask 把请求体原样发给后端，不挑字段（概览的 origin 靠它带过去）', () => {
+  const i = SRC.indexOf('export function createTask(data)')
+  assert.ok(i > 0)
+  assert.match(SRC.slice(i, SRC.indexOf('\n}', i)), /method: 'POST',\s*data\s*\}\)/)
+})

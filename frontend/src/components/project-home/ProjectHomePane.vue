@@ -1,33 +1,24 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  项目概览的内容本体（一页纸卷轴：档案头 / 统计条 / 动态 / 日程 / 对话）。
+  项目概览的左栏：案件信息与动态。「现在该做什么」（任务、文件、对话）在中间主列 ProjectNextPane，
+  这里不重复（dev-board#2641）。
 
-  从 pages/project-home/project-home.vue 整体抽出来，为的是**同一份内容有两个宿主**：
-   · 工作台**左栏**的「项目概览」面板（主用法，rail 第一个按钮；2026-08-19 之前
-     是中栏标签，维护者认为「rail 点了开中栏标签」与其余 rail 项语义不一致）；
-   · pages/project-home 独立页（只留给直链与深链，产品流程里不再经过）。
+  两个宿主：工作台左栏的「项目概览」面板（compact：铺满并自己滚动），以及 pages/project-home 直链页的左列。
+  权限与身份由宿主传入，本组件不为它们发请求；数据读 projectOverviewStore 与 taskStore，与中间主列共用。
 
-  左栏那个宿主传 compact：260px 起步的窄栏，一页纸的两列布局在那里全会折行，
-  统一收成单列并压掉一档字号与间距（样式在 project-home-pane.scss）。
-
-  取数与轮询纪律原样搬来，一条没改：只在挂载与宿主显式调 refresh() 时各刷一次，
-  不起定时器；**绝不调 /version/status** —— 它在 enabled 时会一路跑两次 git add，
-  工作台已有 7 处触发点在喂同一份状态，这里再打一次是纯浪费且会争 per-project 锁。
-
-  「打开某条对话」不在本组件里决定去向：独立页要 reLaunch 进工作台，工作台里则是
-  就地切会话。组件只 emit，宿主自己接。
+  取数纪律：只在挂载、换项目与宿主显式 refresh() 时各取一次，不起定时器；
+  **绝不调 /version/status** —— 它在 enabled 时会一路跑两次 git add，且会争 per-project 锁。
 -->
 <template>
   <view class="project-home-pane" :class="{ 'is-compact': compact }">
-    <view class="home-column">
+    <view v-if="profileReady" class="home-column">
       <ProfileHeader
         ref="profileHeader"
-        :class="{ 'is-sidebar': compact }"
         :project-id="projectId"
-        :project-name="projectName"
         :fields="profileFields"
-        :can-edit="canEdit"
+        :can-edit="canEdit && !isClient"
+        :member-count="memberCount"
         @save="onProfileSave"
       />
 
@@ -35,40 +26,14 @@
         <text class="home-template-line-text">{{ templateLine }}</text>
       </view>
 
-      <OverviewStatsBar :class="{ 'is-sidebar': compact }" :stats="statsShown" :loading="statsLoading" />
-
-      <view class="home-section">
-        <text class="home-section-title">{{ $t('projects.activitySectionTitle') }}</text>
-        <ActivityFeed
-          :versions="versions"
-          :background-runs="backgroundRuns"
-          :loading="activityLoading"
-          :unavailable="activityUnavailable"
-          :conversations="conversations"
-          @open-conversation="$emit('open-conversation', $event)"
-        />
-      </view>
-
-      <view class="home-section">
-        <text class="home-section-title">{{ $t('projects.taskSectionTitle') }}</text>
-        <TaskSchedule
-          ref="taskSchedule"
-          :project-id="projectId"
-          :compact="compact"
-          @open-file="$emit('open-task-file', $event)"
-        />
-      </view>
-
-      <view class="home-section">
-        <text class="home-section-title">{{ $t('projects.conversationSectionTitle') }}</text>
-        <ConversationList
-          :conversations="conversations"
-          :loading="conversationsLoading"
-          :has-more="!!nextBefore"
-          @open="$emit('open-conversation', $event)"
-          @load-more="onLoadMoreConversations"
-        />
-      </view>
+      <ActivityFeed
+        :versions="versions"
+        :background-runs="backgroundRuns"
+        :tasks="tasks"
+        :conversations="conversations"
+        @open-conversation="$emit('open-conversation', $event)"
+        @view-all="$emit('view-versions')"
+      />
     </view>
   </view>
 </template>
@@ -76,236 +41,101 @@
 <script>
 import { errorText } from '@/utils/errorToast.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
-import OverviewStatsBar from '@/components/project-home/OverviewStatsBar.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
-import TaskSchedule from '@/components/project-home/TaskSchedule.vue'
-import ConversationList from '@/components/project-home/ConversationList.vue'
-import {
-  getMyProjects,
-  getProjectOverviewStats,
-  getProjectProfile,
-  saveProjectProfileField,
-  getProjectConversations,
-  getVersionTimeline,
-  getProjectFiles,
-  getFileText,
-} from '@/services/api.js'
-import { canEditProfile, summarizeTemplateProfile, templateProfileLine } from '@/utils/projectHomeFormat.js'
-
-/** 模板画像的权威存放处（spec 2026-08-21-dd-p1-drafting-design §3.3）：根级 `_模板/画像.json`。 */
-const TEMPLATE_FOLDER_NAME = '_模板'
-const TEMPLATE_PROFILE_FILE = '画像.json'
+import { templateProfileLine } from '@/utils/projectHomeFormat.js'
+import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
+import { loadOverview, loadOverviewPart, overviewPart, saveProfileField } from '@/utils/projectOverviewStore.js'
 
 export default {
   name: 'ProjectHomePane',
-  components: { ProfileHeader, OverviewStatsBar, ActivityFeed, TaskSchedule, ConversationList },
+  components: { ProfileHeader, ActivityFeed },
   props: {
     projectId: { type: Number, required: true },
-    /** true = 嵌在工作台左栏里（窄栏形态：铺满并自己滚动，内容收成单列） */
+    /** true = 嵌在工作台左栏里（铺满并自己滚动） */
     compact: { type: Boolean, default: false },
+    canEdit: { type: Boolean, default: false },
+    isClient: { type: Boolean, default: false },
+    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前不取文件树与版本记录 */
+    accessReady: { type: Boolean, default: true },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
-  // open-task-file：日程块里点了事项关联的文件芯片（{task, fileId}），由宿主决定怎么打开
-  emits: ['open-conversation', 'open-task-file'],
-  data() {
-    return {
-      projectName: '',
-      canEdit: false,
-      profileFields: [],
-      stats: {},
-      statsLoading: true,
-      versions: [],
-      activityLoading: true,
-      activityUnavailable: false,
-      conversations: [],
-      conversationsLoading: true,
-      nextBefore: null,
-      nextBeforeId: null,
-      // `_模板/画像.json` 的四个数（summarizeTemplateProfile 的返回）；没学过模板 = null，整行不渲染
-      templateProfile: null,
-      // 请求代：每轮 loadAll() 自增一次。挡的是同一实例内两轮 loadAll() 之间的乱序——
-      // 弱网下第一轮的慢请求可能在第二轮已经刷新完之后才姗姗来迟地 resolve，
-      // 用旧数据覆盖刚刷新的新数据。各 loadX 进方法体第一行记下当时的代号，
-      // 写回 data 之前比对是否还是当前代，不是就丢弃这次响应。
-      loadGeneration: 0,
-    }
-  },
+  emits: ['open-conversation', 'view-versions'],
   computed: {
+    profileReady() {
+      return !!overviewPart(this.projectId, 'profile')
+    },
+    profileFields() {
+      return this.data('profile') || []
+    },
+    stats() {
+      return this.data('stats') || {}
+    },
     // C16：共享案卷的参与人以案件库为准（含客户），本机统计只知道本机这几位
-    statsShown() {
-      return this.sharedMemberCount == null ? this.stats : { ...this.stats, memberCount: this.sharedMemberCount }
+    memberCount() {
+      return this.sharedMemberCount == null ? Number(this.stats.memberCount) || 0 : this.sharedMemberCount
     },
     backgroundRuns() {
       return Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
     },
+    versions() {
+      return this.data('versions') || []
+    },
+    conversations() {
+      return (this.data('conversations') || {}).rows || []
+    },
+    tasks() {
+      const entry = taskStore.byProject[String(this.projectId)]
+      return (entry && entry.list) || []
+    },
+    templateFileId() {
+      return this.isClient ? null : (this.data('files') || {}).templateFileId || null
+    },
     templateLine() {
-      return templateProfileLine(this.templateProfile)
+      return this.templateFileId ? templateProfileLine(this.data('template')) : ''
     },
   },
   watch: {
-    // 工作台里换项目不会重建组件（tab 复用），换了 id 就整轮重取
+    // 工作台里换项目不会重建组件，换了 id 就整轮重取
     projectId() {
-      this.loadAll()
+      this.load()
+    },
+    accessReady(ready) {
+      if (ready) this.load()
+    },
+    // 画像文件找到了才取它的正文
+    templateFileId: {
+      immediate: true,
+      handler(id) {
+        if (id) loadOverviewPart(this.projectId, 'template', { restart: true })
+      },
     },
   },
   mounted() {
-    this.loadAll()
+    this.load()
   },
   methods: {
-    /** 宿主显式刷新的入口（独立页的 onShow、工作台切回该 tab） */
+    data(part) {
+      const cached = overviewPart(this.projectId, part)
+      return cached ? cached.data : null
+    },
+    /** 宿主显式刷新（页面重新可见） */
     refresh() {
-      this.loadAll()
+      this.load({ force: true })
     },
-    loadAll() {
-      if (!this.projectId) return
-      // 每轮取数递增请求代，配合各 loadX 里的比对丢弃过期响应
-      this.loadGeneration++
-      this.loadProjectCard()
-      this.loadProfile()
-      this.loadStats()
-      this.loadActivity()
-      // 日程块自己读 taskStore（挂载与换项目时自取）；这里只在宿主显式刷新时让它强制重拉
-      if (this.$refs.taskSchedule) this.$refs.taskSchedule.reload()
-      this.loadConversations({ reset: true })
-      this.loadTemplateProfile()
-    },
-    /**
-     * 「已学习模板」一行：根级 `_模板` 文件夹下的 `画像.json`。两级目录列表 + 文本接口三次请求；
-     * 任何一步失败（没有该文件夹 / 没有该文件 / 不是合法 JSON / 无权限）都静默——
-     * 没学过模板是新项目的常态，不是错误，不 toast、不 warn。
-     */
-    async loadTemplateProfile() {
-      const gen = this.loadGeneration
-      let summary = null
-      try {
-        // GET /api/projects/{id}/files 返回裸数组（与 FileTree 的用法一致）
-        const root = await getProjectFiles(this.projectId)
-        const folder = (Array.isArray(root) ? root : []).find(
-          (f) => f && f.isFolder && f.name === TEMPLATE_FOLDER_NAME && f.parentId == null)
-        if (folder) {
-          const children = await getProjectFiles(this.projectId, folder.id)
-          const file = (Array.isArray(children) ? children : []).find(
-            (f) => f && !f.isFolder && f.name === TEMPLATE_PROFILE_FILE)
-          if (file) {
-            const res = await getFileText(file.id)
-            const text = res && typeof res.data === 'string' ? res.data : ''
-            summary = summarizeTemplateProfile(JSON.parse(text))
-          }
-        }
-      } catch (e) {
-        summary = null
-      }
-      if (gen !== this.loadGeneration) return
-      this.templateProfile = summary
-    },
-    async loadProjectCard() {
-      const gen = this.loadGeneration
-      try {
-        // GET /api/projects/my 返回**裸数组**（ProjectController 直接返 List<ProjectCardDTO>），
-        // 不是信封。写 res.data 会恒空 —— admin.vue 就是这么坏掉的，别照抄。
-        const res = await getMyProjects()
-        const list = Array.isArray(res) ? res : []
-        const card = list.find((p) => Number(p.id) === this.projectId)
-        if (gen !== this.loadGeneration) return
-        this.projectName = (card && card.name) || ''
-        this.canEdit = canEditProfile(card && card.myRole)
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取项目卡片失败', e)
-      }
-    },
-    async loadProfile() {
-      const gen = this.loadGeneration
-      try {
-        const res = await getProjectProfile(this.projectId)
-        if (gen !== this.loadGeneration) return
-        this.profileFields = (res && res.data && res.data.fields) || []
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取项目档案失败', e)
-      }
-    },
-    async loadStats() {
-      const gen = this.loadGeneration
-      this.statsLoading = true
-      try {
-        const res = await getProjectOverviewStats(this.projectId)
-        if (gen !== this.loadGeneration) return
-        this.stats = (res && res.data) || {}
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取统计失败', e)
-        // 过期代的失败响应不许清掉后来那轮已经写好的新数据
-        if (gen !== this.loadGeneration) return
-        this.stats = {}
-      } finally {
-        this.statsLoading = false
-      }
-    },
-    async loadActivity() {
-      const gen = this.loadGeneration
-      this.activityLoading = true
-      this.activityUnavailable = false
-      try {
-        const res = await getVersionTimeline(this.projectId, 5)
-        if (gen !== this.loadGeneration) return
-        this.versions = (res && res.data && res.data.versions) || []
-      } catch (e) {
-        // VersionController.requireMember 显式拒 CLIENT，客户身份一定走到这里；
-        // 未开启版本记录的项目也走这里。新建项目十有八九没开版本记录，
-        // 一进概览就弹错是最差的第一印象：落成引导态，不弹 toast。
-        if (gen !== this.loadGeneration) return
-        this.versions = []
-        this.activityUnavailable = true
-      } finally {
-        this.activityLoading = false
-      }
-    },
-    async loadConversations(options) {
-      const reset = !!(options && options.reset)
-      // 翻页（reset=false）不自增代号，只记下发起时的代号：响应回来时代号变了，
-      // 说明中途整页被 loadAll() 重刷过，这次翻页追加的结果确实该丢，
-      // 否则会拼出一份一半新一半旧的列表。
-      const gen = this.loadGeneration
-      this.conversationsLoading = true
-      try {
-        // 复合游标成对传：只带 before 会让服务端退化成严格小于，
-        // 同一时刻落库的两个会话仍然会丢一条。
-        const before = reset ? null : this.nextBefore
-        const beforeId = reset ? null : this.nextBeforeId
-        const res = await getProjectConversations(this.projectId, { limit: 20, before, beforeId })
-        if (gen !== this.loadGeneration) return
-        const data = (res && res.data) || {}
-        const page = data.conversations || []
-        this.conversations = reset ? page : this.conversations.concat(page)
-        this.nextBefore = data.nextBefore || null
-        this.nextBeforeId = data.nextBeforeId || null
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取对话历史失败', e)
-        if (gen !== this.loadGeneration) return
-        if (reset) this.conversations = []
-        this.nextBefore = null
-        this.nextBeforeId = null
-      } finally {
-        this.conversationsLoading = false
-      }
-    },
-    onLoadMoreConversations() {
-      if (!this.nextBefore) {
-        // 没有下一页了，第二维游标也不许留在手里
-        this.nextBeforeId = null
-        return
-      }
-      this.loadConversations()
+    load(options) {
+      const parts = ['profile', 'stats', 'conversations']
+      // 版本记录与文件树都直接拒绝客户：不发注定失败的请求
+      if (this.accessReady && !this.isClient) parts.push('versions', 'files')
+      loadOverview(this.projectId, parts, options)
+      loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
     async onProfileSave(payload) {
       try {
-        const res = await saveProjectProfileField(this.projectId, payload.fieldKey, payload.value)
-        const row = (res && res.data) || null
-        if (!row) return
-        this.profileFields = this.profileFields.map((f) => (f.fieldKey === row.fieldKey ? row : f))
+        await saveProfileField(this.projectId, payload.fieldKey, payload.value)
       } catch (e) {
         // ProfileHeader.commitEdit 是乐观退出：emit('save') 后立刻清空编辑态回退显示旧值。
-        // 请求真失败时必须把编辑态和刚敲的字还给用户，否则律师改完「下一步」失焦后
-        // 请求一失败，输入就静默消失，界面只回退显示旧值，他不会知道自己丢了什么。
+        // 请求真失败时必须把编辑态和刚敲的字还给用户，否则输入静默消失。
         if (this.$refs.profileHeader) {
           this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value)
         }

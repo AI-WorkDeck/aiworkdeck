@@ -33,7 +33,7 @@ test('e2e 锚点：根类名 profile-header + 输入框类名 profile-field-inpu
 
 test('props 契约', () => {
   assert.match(SRC, /projectId:\s*\{\s*type:\s*Number,\s*required:\s*true\s*\}/)
-  assert.match(SRC, /projectName:\s*\{\s*type:\s*String,\s*default:\s*''\s*\}/)
+  assert.ok(!SRC.includes('projectName'), '项目名在顶栏，这里不重复')
   assert.match(SRC, /fields:\s*\{\s*type:\s*Array,\s*default:\s*\(\)\s*=>\s*\[\]\s*\}/)
   assert.match(SRC, /canEdit:\s*\{\s*type:\s*Boolean,\s*default:\s*false\s*\}/)
 })
@@ -85,10 +85,9 @@ test('值没变就不发请求（blur 与 confirm 会各触发一次）', () => 
   assert.ok(SRC.includes('if (value === beforeValue) return'))
 })
 
-test('A 期不渲染「重新分析」死按钮，且标注了 Plan 2 要改回 AI 引导', () => {
+test('不渲染「重新分析」死按钮', () => {
   assert.ok(!CODE.includes('重新分析'))
   assert.ok(!CODE.includes('analyze'))
-  assert.ok(SRC.includes('Plan 2 上线 AI 抽取后'), '空态文案是切片裁剪的有意偏离，必须留标注')
 })
 
 test('ai / default 都弱化标记，走 profileFieldHint', () => {
@@ -96,11 +95,11 @@ test('ai / default 都弱化标记，走 profileFieldHint', () => {
   assert.match(SRC, /profile-field-weak/)
 })
 
-test('空态引导 + 事项类型下拉用 MATTER_TYPES', () => {
+test('没填的不逐行写「未填写」，只给一个入口；事项类型下拉用 MATTER_TYPES', () => {
   assert.match(SRC, /import\s*\{\s*MATTER_TYPES\s*\}\s*from\s*'@\/config\/matterTypes\.js'/)
-  assert.match(SRC, /isProfileEmpty/)
-  assert.ok(ZH.includes('这份案卷的档案还是空的'), '文案已迁 locale')
-  assert.ok(SRC.includes('profileEmptyGuideDesc'), '组件要引用该 key')
+  assert.ok(!SRC.includes('notFilled') && !SRC.includes('profileEmptyGuideDesc'))
+  assert.match(SRC, /v-if="canEdit" type="button" class="profile-link profile-edit-btn"/)
+  assert.ok(ZH.includes("fillProfile: '补充案件信息'") && ZH.includes("editProfile: '编辑案件信息'"))
 })
 
 test('禁 emoji + 浅色', () => {

@@ -897,6 +897,14 @@ $color-accent: var(--awd-mint); // Mint Green
   background: var(--awd-surface);
 }
 
+/* 项目概览的主列：与空态同一层，盖在常驻网格上（备胎保持原尺寸继续 boot） */
+.project-next-host {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--awd-surface);
+}
+
 .empty-workspace .empty-content {
   gap: 0;
   padding-bottom: 5vh; /* 视觉重心上移，避免被底部工具面板压得像沉底 */

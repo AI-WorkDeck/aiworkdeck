@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 在 jsdom 里挂载概览的真组件 + 真 store，只把网络层（services/api.js）与宿主环境换成假的。
+// 每次 loadApp() 都是一套全新的模块实例，测试之间不串缓存。
+import { readFileSync, existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import zhProjects from '../../src/locales/zh-CN/projects.js'
+import zhCalendar from '../../src/locales/zh-CN/calendar.js'
+import zhWelcome from '../../src/locales/zh-CN/welcome.js'
+import zhCommon from '../../src/locales/zh-CN/common.js'
+import zhFileTree from '../../src/locales/zh-CN/fileTree.js'
+
+const require = createRequire(import.meta.url)
+const { JSDOM } = require('jsdom')
+const { parse } = require('@vue/compiler-sfc')
+const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../../src')
+const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost', pretendToBeVisual: true })
+for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'Event', 'HTMLElement', 'SVGElement', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'MutationObserver']) globalThis[key] = dom.window[key]
+dom.window.Element.prototype.scrollIntoView = function () { this.dataset.scrolled = '1' }
+export const Vue = require('vue/dist/vue.cjs.js')
+
+const TABLES = { projects: zhProjects, calendar: zhCalendar, welcome: zhWelcome, common: zhCommon, fileTree: zhFileTree }
+export const t = (key, params, plural) => {
+  let v = TABLES
+  for (const part of key.split('.')) v = v?.[part]
+  if (typeof v !== 'string') return key
+  const forms = v.split(' | ')
+  return (forms.length > 1 && plural !== 1 ? forms[1] : forms[0]).replace(/\{(\w+)\}/g, (_, n) => String((params || {})[n] ?? ''))
+}
+
+const IMPORT = /^import\s+(?:([\w$]+)\s*,?\s*)?(?:\{([\s\S]*?)\}\s*)?from\s+['"]([^'"]+)['"];?[ \t]*(?:\/\/.*)?$/gm
+
+function evaluate(code, load, dir) {
+  const names = [], values = []
+  const body = code.replace(IMPORT, (_, def, named, from) => {
+    const file = from.startsWith('@/') ? resolve(SRC, from.slice(2)) : from.startsWith('.') ? resolve(dir, from) : from
+    const mod = load(file)
+    if (def) { names.push(def); values.push(mod.default) }
+    for (const part of (named || '').split(',').map((x) => x.trim()).filter(Boolean)) {
+      const [name, local] = part.split(/\s+as\s+/)
+      names.push(local || name); values.push(mod[name])
+    }
+    return ''
+  })
+  const exported = [...body.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([\w$]+)/gm)].map((m) => m[1])
+  const out = body.replace(/^export\s+default\s+/m, 'const __default = ').replace(/^export\s+/gm, '')
+  return new Function(...names, `${out}\nreturn { ${[...exported, ...(/const __default = /.test(out) ? ['default: __default'] : [])].join(', ')} }`)(...values)
+}
+
+/** api：services/api.js 的假实现，没给的调用会抛错（用来证明「没有请求」）。 */
+export function loadApp({ api = {}, host = {} } = {}) {
+  const calls = []
+  const toasts = []
+  const apiProxy = new Proxy({}, {
+    get: (_, name) => typeof name !== 'string' ? undefined : (...args) => {
+      calls.push([name, ...args])
+      if (!api[name]) throw new Error('unexpected request: ' + name)
+      return api[name](...args)
+    },
+  })
+  globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {} }
+  const stubs = {
+    vue: Vue,
+    [resolve(SRC, 'services/api.js')]: apiProxy,
+    [resolve(SRC, 'services/host.js')]: { host, isDesktopHost: () => true },
+    [resolve(SRC, 'i18n')]: { t },
+    [resolve(SRC, 'utils/errorToast.js')]: { errorText: (_, fallback) => fallback },
+    [resolve(SRC, 'utils/projectHomeFormat.js')]: {
+      formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',
+      runStatusLabel: () => '', runStatusDotClass: () => '', summarizeTemplateProfile: (p) => p, templateProfileLine: (p) => (p ? '已学习模板' : ''),
+    },
+    [resolve(SRC, 'components/AwdInlineError.vue')]: { default: { name: 'AwdInlineError', props: ['error'], emits: ['retry', 'refresh'], template: '<div class="awd-inline-error" @click="$emit(\'retry\')"></div>' } },
+    [resolve(SRC, 'components/AwdSelect.vue')]: { default: { name: 'AwdSelect', template: '<div><slot /></div>' } },
+  }
+  const cache = new Map()
+  const load = (file) => {
+    if (stubs[file]) return stubs[file]
+    if (cache.has(file)) return cache.get(file)
+    if (!existsSync(file)) throw new Error('cannot resolve ' + file)
+    const source = readFileSync(file, 'utf8')
+    let mod
+    if (file.endsWith('.vue')) {
+      const sfc = parse(source).descriptor
+      mod = evaluate(sfc.script.content, load, dirname(file))
+      mod.default = { ...mod.default, template: sfc.template.content }
+    } else mod = evaluate(source, load, dirname(file))
+    cache.set(file, mod)
+    return mod
+  }
+  return { load: (rel) => load(resolve(SRC, rel)), calls, toasts, names: () => calls.map((c) => c[0]) }
+}
+
+export const settle = async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
+
+const mounted = new Set()
+/** 断言中途失败时也要卸载：组件挂着零点定时器，进程会一直等它。 */
+export const cleanup = () => { for (const off of [...mounted]) off() }
+
+export function mount(component, props, on = {}) {
+  const el = document.createElement('div')
+  document.body.append(el)
+  const state = Vue.reactive({ ...props })
+  const emitted = []
+  const listeners = Object.fromEntries((component.emits || []).map((name) => [
+    'on' + name.replace(/(^|-)(\w)/g, (_, __, c) => c.toUpperCase()),
+    (...args) => { emitted.push([name, ...args]); if (on[name]) on[name](...args) },
+  ]))
+  let vm
+  const app = Vue.createApp({ render: () => Vue.h(component, { ...state, ...listeners, ref: (r) => { if (r) vm = r } }) })
+  app.config.globalProperties.$t = t
+  app.config.globalProperties.$i18n = { locale: 'zh-CN' }
+  app.config.globalProperties.$te = (key) => t(key) !== key
+  app.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)
+  app.config.warnHandler = (msg) => { if (/Failed to resolve|not defined|Invalid prop/.test(msg)) throw new Error(msg) }
+  app.mount(el)
+  const unmount = () => { if (mounted.delete(unmount)) { app.unmount(); el.remove() } }
+  mounted.add(unmount)
+  return {
+    el, state, emitted, vm: () => vm,
+    $: (s) => el.querySelector(s), $$: (s) => [...el.querySelectorAll(s)], text: () => el.textContent.replace(/\s+/g, ' ').trim(),
+    unmount,
+  }
+}

@@ -1,0 +1,549 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 概览中间主列与左栏（dev-board#2641）：真组件 + 真 store 挂进 jsdom，只假掉网络。
+import { afterEach, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { cleanup, loadApp, mount, settle, Vue } from './_overview-mount.mjs'
+
+afterEach(cleanup)
+
+const key = (offset = 0) => {
+  const d = new Date(); d.setDate(d.getDate() + offset)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+const FIELDS = ['client', 'matterType', 'openedAt', 'nextStep', 'counterparty']
+
+/** 一个会记住写入的假后端 */
+function backend({ tasks = [], nextStep = '', files = [], conversations = [], versions = [], runs = [], fail = {}, profile = {} } = {}) {
+  const db = { tasks: tasks.map((t) => ({ status: 'OPEN', projectId: 3, ...t })), fields: { ...profile, nextStep }, nextId: 900, log: [] }
+  const step = (name) => {
+    db.log.push(name)
+    const f = fail[name]
+    if (typeof f === 'function' ? f(db) : f) throw new Error(name + ' failed')
+  }
+  const env = { code: 0 }
+  const api = {
+    getProjectProfile: async () => { step('getProfile'); return { ...env, data: { fields: FIELDS.map((k) => ({ fieldKey: k, label: k, fieldValue: db.fields[k] || null, source: 'user' })) } } },
+    saveProjectProfileField: async (pid, k, v) => { step(v ? 'save' : 'clear'); db.fields[k] = v; return { data: { fieldKey: k, fieldValue: v || null, source: 'user' } } },
+    getProjectTasks: async () => ({ data: { tasks: db.tasks.map((t) => ({ ...t })) } }),
+    createTask: async (body) => { step('create'); const task = { id: db.nextId++, status: 'OPEN', updatedAt: '2026-12-23T09:00:00', ...body }; db.tasks.push(task); db.created = body; return { data: { ...task } } },
+    updateTask: async (id, patch) => { step('update:' + patch.status); const task = db.tasks.find((t) => t.id === id); db.patch = patch; Object.assign(task, patch, { updatedAt: '2026-12-23T10:00:00' }); return { data: { ...task } } },
+    deleteTask: async (id) => { step('delete'); db.tasks = db.tasks.filter((t) => t.id !== id) },
+    getProjectConversations: async () => ({ data: { conversations } }),
+    getProjectFiles: async () => { step('files'); return files },
+    getProjectOverviewStats: async () => ({ data: { memberCount: 1, backgroundRuns: runs } }),
+    getVersionTimeline: async () => ({ data: { versions } }),
+    getFileText: async () => ({ data: '{"font":"x"}' }),
+  }
+  return { db, api }
+}
+const file = (id, over = {}) => ({ id, name: `证据${id}.docx`, fileType: 'docx', parentId: null, isFolder: false, updatedAt: `2026-12-1${id}T10:00:00`, ...over })
+const lawyer = { projectId: 3, userId: 1, canEdit: true, isClient: false, accessReady: true, hasClientMembers: false }
+
+async function open(world, props = {}, on) {
+  const app = loadApp({ api: world.api })
+  const pane = mount(app.load('components/project-home/ProjectNextPane.vue').default, { ...lawyer, ...props }, on)
+  await settle()
+  return Object.assign(pane, { app })
+}
+const feed = async (pane) => {
+  const home = mount(pane.app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, compact: true, canEdit: true, isClient: false, accessReady: true })
+  await settle()
+  return home
+}
+/** 越过连点保护（600ms） */
+const cool = (pane) => { pane.vm().$.ctx.lockedUntil = 0 }
+
+test('有截止的任务当主角：文案、按钮、另有 N 件', async () => {
+  const pane = await open(backend({ tasks: [
+    { id: 1, title: '核对签收单', dueDate: key(0), files: [{ fileId: 5, fileName: '03-签收单.docx' }] },
+    { id: 2, title: '回函', dueDate: key(0) }, { id: 3, title: '开庭', dueDate: key(9), assigneeId: 8, assigneeName: '陆知微' },
+  ], files: [file(1)], nextStep: '手填的' }))
+  assert.equal(pane.$('.next-hero').dataset.hero, 'task')
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), '核对签收单')
+  assert.match(pane.$('.next-hero-when').textContent, /今天截止/)
+  assert.equal(pane.$('.next-open').getAttribute('aria-label'), '打开 03-签收单.docx')
+  assert.equal(pane.$$('.is-primary').length, 1, '全页只有一个实心按钮')
+  assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['next', 'task-2', 'task-3'])
+  assert.match(pane.$('[data-row-key="task-3"]').textContent, /陆知微/)
+  assert.doesNotMatch(pane.$('[data-row-key="task-2"]').textContent, /陆知微|未指派/)
+  pane.$('.next-open').click()
+  assert.deepEqual(pane.emitted.at(-1), ['open-file', { fileId: 5 }])
+  pane.$('.next-hero-peers').click()
+  await settle()
+  assert.equal(document.activeElement, pane.$('[data-row-key="task-2"] .next-row-main'), '焦点带到那一档的第一件')
+  pane.unmount()
+})
+
+test('逾期写成文字；Tab 顺序就是视觉顺序，每个可点的都是原生 button', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(-2) }, { id: 2, title: 'B', dueDate: key(-1) }], files: [file(1)], conversations: [{ conversationId: 'c1', title: '对话一' }] }))
+  assert.match(pane.$('.next-hero-when.is-overdue').textContent, /已逾期 2 天/)
+  assert.match(pane.$('.next-row-when.is-overdue').textContent, /已逾期 1 天/)
+  assert.equal(pane.$$('[onclick], [role=button]').length, 0)
+  const order = pane.$$('button').map((b) => b.closest('.next-hero, .next-tasks, .next-files, .next-conversations, .next-footer').className.split(' ').at(-1))
+  assert.deepEqual([...new Set(order)], ['next-hero', 'next-tasks', 'next-files', 'next-conversations', 'next-footer'])
+  pane.unmount()
+})
+
+test('上限 5 行与「查看全部」：任务、文件、对话', async () => {
+  const pane = await open(backend({
+    tasks: Array.from({ length: 8 }, (_, i) => ({ id: i + 1, title: 'T' + i, dueDate: key(5 + i) })),
+    files: [1, 2, 3, 4, 5, 6].map((n) => file(n)),
+    conversations: Array.from({ length: 6 }, (_, i) => ({ conversationId: 'c' + i, title: '对话' + i })),
+  }))
+  assert.equal(pane.$$('.next-task-row').length, 5)
+  assert.equal(pane.$$('.next-file-row').length, 5)
+  assert.equal(pane.$$('.next-conversation-row').length, 5)
+  assert.equal(pane.$('.next-tasks .next-view-all').textContent, '查看全部（7）')
+  for (const b of pane.$$('.next-view-all')) b.click()
+  assert.deepEqual(pane.emitted.map((e) => e[1]), ['tasks', 'files', 'conversations'])
+  pane.unmount()
+})
+
+test('零值不显示：没有对话整组不在；任何地方没有「0 个」「未填写」、没有加载文案', async () => {
+  const world = backend({ files: [file(1)] })
+  const app = loadApp({ api: world.api })
+  const pane = mount(app.load('components/project-home/ProjectNextPane.vue').default, lawyer)
+  assert.equal(pane.text(), '', '首次取数期间保持安静的空白')
+  await settle()
+  assert.equal(pane.$('.next-conversations'), null)
+  assert.equal(pane.$('.next-hero').dataset.hero, 'file')
+  assert.match(pane.text(), /最近的文件/)
+  const home = await feed({ app })
+  assert.equal(home.$('.activity-feed'), null, '没有动态整组不渲染')
+  for (const p of [pane, home]) assert.doesNotMatch(p.text(), /0 [个份件位]|未填写|正在|加载|还没有动态/)
+  assert.equal(home.text(), '补充案件信息')
+  pane.unmount(); home.unmount()
+})
+
+test('请求纪律：左栏与中间共用一份，一轮不超过 7 个，绝不调版本状态', async () => {
+  const world = backend({ files: [file(1), { id: 50, name: '_模板', isFolder: true, parentId: null }, file(9, { id: 51, name: '画像.json', parentId: 50 })] })
+  const app = loadApp({ api: world.api })
+  const pane = mount(app.load('components/project-home/ProjectNextPane.vue').default, lawyer)
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: true })
+  await settle()
+  assert.deepEqual(app.names().sort(), ['getFileText', 'getProjectConversations', 'getProjectFiles', 'getProjectOverviewStats', 'getProjectProfile', 'getProjectTasks', 'getVersionTimeline'])
+  assert.deepEqual(app.calls.find((c) => c[0] === 'getProjectFiles'), ['getProjectFiles', 3, null, true])
+  assert.deepEqual(app.calls.find((c) => c[0] === 'getProjectConversations')[2], { limit: 6 })
+  assert.match(home.text(), /已学习模板/)
+  pane.unmount(); home.unmount()
+})
+
+test('空项目：投放区 + 选择文件，下面是新建文档与添加任务；没有主角块', async () => {
+  const pane = await open(backend())
+  assert.equal(pane.$('.next-hero'), null)
+  assert.equal(pane.text(), '把案卷拖到这里选择文件新建文档添加任务打开欢迎页')
+  pane.$('.next-choose').click()
+  pane.$('.next-add-task').click()
+  assert.deepEqual(pane.emitted, [['choose-files'], ['open-task', null]])
+  pane.unmount()
+})
+
+test('没有文件但有任务：主角照常，文件组的位置是矮投放行', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(3) }] }))
+  assert.equal(pane.$('.next-hero').dataset.hero, 'task')
+  assert.ok(pane.$('.next-drop.is-strip .next-choose'))
+  assert.ok(pane.$('.next-drop.is-strip .next-new-doc'), '标签栏的「＋」不在时，新建文档仍找得到')
+  assert.equal(pane.$('.next-files'), null)
+  pane.unmount()
+})
+
+const drag = (pane, type, dt) => {
+  const e = new window.Event(type, { bubbles: true, cancelable: true })
+  Object.defineProperty(e, 'dataTransfer', { value: dt })
+  pane.$('.project-next-pane').dispatchEvent(e)
+  return e
+}
+
+test('拖入：投放区高亮，松手时同步捕获文件交给宿主；离开即熄灭', async () => {
+  const pane = await open(backend())
+  const f = new window.File(['x'], 'a.pdf')
+  assert.ok(pane.$('[data-awd-file-drop]'), 'App.vue 靠它不把拖进来的文件夹当成「打开为项目」')
+  drag(pane, 'dragenter', { types: ['Files'] })
+  await settle()
+  assert.ok(pane.$('.next-drop.is-active'))
+  drag(pane, 'dragleave', { types: ['Files'] })
+  await settle()
+  assert.ok(!pane.$('.next-drop.is-active'))
+  const e = drag(pane, 'drop', { types: ['Files'], files: [f], items: [] })
+  assert.ok(e.defaultPrevented)
+  assert.deepEqual(pane.emitted, [['import-files', [f]]])
+  pane.unmount()
+})
+
+test('只读成员：没有任何写操作；拖进来不高亮、不导入；空项目只有一句话', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0), files: [{ fileId: 5, fileName: 'a.docx' }] }, { id: 2, title: 'B', dueDate: key(1) }], files: [file(1)], nextStep: '手填' }), { canEdit: false })
+  for (const s of ['.next-complete', '.next-check', '.next-add-task', '.next-add-next', '.next-new-doc', '.next-choose', '.next-drop']) assert.equal(pane.$(s), null, s)
+  assert.ok(pane.$('.next-open'), '打开文件仍在')
+  assert.equal(pane.$$('.next-tasks button').length, 0, '任务只能看')
+  pane.unmount()
+
+  const empty = await open(backend(), { canEdit: false })
+  assert.equal(empty.text(), '这个案子还没有内容打开欢迎页')
+  assert.equal(empty.$('[data-awd-file-drop]'), null)
+  drag(empty, 'dragenter', { types: ['Files'] })
+  drag(empty, 'drop', { types: ['Files'], files: [new window.File(['x'], 'a.pdf')], items: [] })
+  await settle()
+  assert.deepEqual(empty.emitted, [])
+  empty.unmount()
+
+  const app = loadApp({ api: backend().api })
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: false })
+  await settle()
+  assert.equal(home.$('.profile-edit-btn'), null, '左栏也没有补充 / 编辑入口')
+  home.unmount()
+})
+
+test('客户身份：没有主角；任务只列标题与日期、点不开；不请求文件树；没有文件名、负责人、备注、手填下一步', async () => {
+  const world = backend({
+    tasks: [
+      { id: 1, title: '内部整理', dueDate: key(-1), notes: '律师备注', files: [{ fileId: 5, fileName: '机密底稿.docx' }] },
+      { id: 2, title: '提供营业执照', dueDate: key(3), assigneeId: 7, assigneeName: '苏禾', files: [{ fileId: 6, fileName: '清单.xlsx' }] },
+      { id: 3, title: '回函', dueDate: key(4), assigneeId: 1, assigneeName: '沈砚' },
+    ],
+    nextStep: '跟法官通个气', files: [file(1), file(2)], conversations: [{ conversationId: 'c', title: '咨询' }],
+  })
+  const pane = await open(world, { userId: 7, canEdit: false, isClient: true, hasClientMembers: true })
+  assert.ok(!pane.app.names().includes('getProjectFiles'))
+  assert.equal(pane.$('.next-hero'), null, '负责人是客户本人也不当主角')
+  assert.deepEqual(pane.$$('.next-task-row').map((r) => r.dataset.rowKey), ['task-1', 'task-2', 'task-3'])
+  assert.match(pane.$('[data-row-key="task-1"]').textContent, /内部整理.*已逾期 1 天/)
+  assert.doesNotMatch(pane.el.innerHTML, /docx|xlsx|机密底稿|清单|证据|跟法官|苏禾|沈砚|律师备注/)
+  assert.equal(pane.$('.next-files'), null)
+  for (const row of pane.$$('.next-task-row .next-row-main')) row.click()
+  assert.deepEqual(pane.emitted, [], '点不开任务弹窗')
+  assert.equal(pane.$$('.next-tasks button').length, 0)
+  pane.$('.next-conversation-row .next-row-main').click()
+  assert.deepEqual(pane.emitted, [['open-conversation', 'c']])
+  const home = mount(pane.app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, isClient: true })
+  await settle()
+  assert.ok(!pane.app.names().includes('getProjectFiles') && !pane.app.names().includes('getVersionTimeline'))
+  home.unmount(); pane.unmount()
+
+  const nothing = await open(backend({ nextStep: '跟法官通个气' }), { userId: 7, canEdit: false, isClient: true })
+  assert.match(nothing.text(), /^这个案子还没有内容/)
+  nothing.unmount()
+})
+
+test('任务缺 assigneeId / assigneeName / notes / files / fileName 时照常显示', async () => {
+  for (const props of [{ userId: 7, canEdit: false, isClient: true }, {}]) {
+    const pane = await open(backend({ tasks: [{ id: 1, title: '提供营业执照', dueDate: key(0) }, { id: 2, title: '盖章', dueDate: key(2), assigneeId: null, assigneeName: null, notes: null, files: null, fileName: null }] }), props)
+    assert.match(pane.text(), /提供营业执照/)
+    assert.match(pane.text(), /盖章/)
+    pane.unmount()
+  }
+})
+
+test('身份还没确认：不画、也不请求文件树；确认后身份重查期间按钮不闪', async () => {
+  const pane = await open(backend({ files: [file(1)], nextStep: '手填' }), { accessReady: false, canEdit: false })
+  assert.equal(pane.text(), '')
+  assert.ok(!pane.app.names().includes('getProjectFiles'))
+  Object.assign(pane.state, { accessReady: true, canEdit: true })
+  await settle()
+  assert.ok(pane.$('.next-complete'))
+  Object.assign(pane.state, { accessReady: false, canEdit: false })
+  await settle()
+  assert.ok(pane.$('.next-complete'))
+  pane.unmount()
+})
+
+test('任务完成：立刻换成下一件并给撤销；动态里出现「完成了」；撤销只改 status，动态里消失', async () => {
+  const world = backend({ tasks: [{ id: 1, title: '核对签收单', dueDate: key(0), notes: '保留' }, { id: 2, title: '回函', dueDate: key(1) }] })
+  const pane = await open(world)
+  const home = await feed(pane)
+  pane.$('.next-complete').click()
+  await Vue.nextTick()
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), '回函', '不等接口')
+  assert.match(pane.$('.next-undo').textContent, /已完成“核对签收单”/)
+  await settle()
+  assert.match(home.text(), /完成了：核对签收单/)
+  pane.$('.next-undo-btn').click()
+  await settle()
+  assert.deepEqual(world.db.patch, { status: 'OPEN' })
+  assert.equal(world.db.tasks[0].notes, '保留')
+  assert.doesNotMatch(home.text(), /完成了/)
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), '核对签收单')
+  assert.equal(pane.$('.next-undo'), null)
+  pane.unmount(); home.unmount()
+})
+
+test('任务完成失败：主角恢复原状并提示', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }], fail: { 'update:DONE': true } }))
+  pane.$('.next-complete').click()
+  await settle()
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), 'A')
+  assert.equal(pane.$('.next-undo'), null)
+  assert.deepEqual(pane.app.toasts, ['保存失败'])
+  pane.unmount()
+})
+
+test('手填完成（没有客户成员）：建任务 → 标完成 → 清空，顺序固定；撤销写回全文并删掉那条任务', async () => {
+  const text = '联系法院'.repeat(200)
+  const world = backend({ nextStep: text })
+  const pane = await open(world)
+  const home = await feed(pane)
+  world.db.log.length = 0
+  pane.$('.next-complete').click()
+  await settle()
+  assert.deepEqual(world.db.log, ['create', 'update:DONE', 'clear'])
+  assert.equal(world.db.created.title.length, 500)
+  assert.equal(world.db.created.notes, text, '超过 500 字，全文进 notes')
+  assert.equal(world.db.created.dueDate, key(0))
+  assert.equal(world.db.created.origin, 'next_step', '请求体里带着来源')
+  assert.equal(world.db.fields.nextStep, '')
+  assert.match(home.text(), /完成了：/)
+  world.db.log.length = 0
+  pane.$('.next-undo-btn').click()
+  await settle()
+  assert.deepEqual(world.db.log, ['getProfile', 'save', 'delete'], '先重读档案再写回')
+  assert.equal(world.db.fields.nextStep, text)
+  assert.equal(world.db.tasks.length, 0)
+  assert.doesNotMatch(home.text(), /完成了/)
+  assert.equal(pane.$('.next-hero').dataset.hero, 'next')
+  pane.unmount(); home.unmount()
+})
+
+test('手填完成途中：刚建的那条任务在标完成之前不会闪成主角', async () => {
+  const world = backend({ nextStep: '联系法院' })
+  const update = world.api.updateTask
+  let release
+  world.api.updateTask = async (...a) => { await new Promise((r) => { release = r }); return update(...a) }
+  const pane = await open(world)
+  pane.$('.next-complete').click()
+  await settle()
+  assert.equal(world.db.tasks[0].status, 'OPEN')
+  assert.equal(pane.$('.next-hero'), null)
+  assert.equal(pane.$$('.next-task-row').length, 0)
+  release()
+  await settle()
+  assert.equal(world.db.tasks[0].status, 'DONE')
+  pane.unmount()
+})
+
+for (const hasClientMembers of [true, null]) {
+  test(`手填完成（客户成员 = ${hasClientMembers}）：只清空文字，不建任务、动态不记；撤销写回原文`, async () => {
+    const world = backend({ nextStep: '跟法官通个气' })
+    const pane = await open(world, { hasClientMembers })
+    const home = await feed(pane)
+    world.db.log.length = 0
+    pane.$('.next-complete').click()
+    await settle()
+    assert.deepEqual(world.db.log, ['clear'])
+    assert.ok(!pane.app.names().includes('createTask'))
+    assert.match(pane.$('.next-undo').textContent, /已完成“跟法官通个气”/)
+    assert.doesNotMatch(home.text(), /完成了/)
+    pane.$('.next-undo-btn').click()
+    await settle()
+    assert.equal(world.db.fields.nextStep, '跟法官通个气')
+    assert.ok(!world.db.log.includes('delete'))
+    pane.unmount(); home.unmount()
+  })
+}
+
+for (const [step, fail] of [['第二步', { 'update:DONE': true }], ['第三步', { clear: true }]]) {
+  test(`手填完成中途失败（${step}）：原文仍在，不留重复任务；删也失败会再试一次`, async () => {
+    let deletes = 0
+    const world = backend({ nextStep: '联系法院', fail: { ...fail, delete: () => ++deletes === 1 } })
+    const warn = console.warn; console.warn = () => {}
+    const pane = await open(world)
+    pane.$('.next-complete').click()
+    await settle()
+    console.warn = warn
+    assert.equal(world.db.fields.nextStep, '联系法院')
+    assert.equal(world.db.tasks.length, 0)
+    assert.equal(deletes, 2)
+    assert.equal(pane.$('.next-hero-title').textContent.trim(), '联系法院')
+    assert.equal(pane.$('.next-undo'), null)
+    assert.deepEqual(pane.app.toasts, ['保存失败'])
+    pane.unmount()
+  })
+}
+
+test('清空那一步服务端做完了、回包丢了：原文写回去，不丢', async () => {
+  const world = backend({ nextStep: '联系法院' })
+  const save = world.api.saveProjectProfileField
+  world.api.saveProjectProfileField = async (pid, k, v) => { const r = await save(pid, k, v); if (!v) throw new Error('timeout'); return r }
+  const warn = console.warn; console.warn = () => {}
+  const pane = await open(world)
+  pane.$('.next-complete').click()
+  await settle()
+  console.warn = warn
+  assert.equal(world.db.fields.nextStep, '联系法院')
+  assert.equal(world.db.tasks.length, 0)
+  pane.unmount()
+})
+
+test('撤销前别人已经改了下一步：不改字段、不删任务，换成一句话', async () => {
+  const world = backend({ nextStep: '旧的' })
+  const pane = await open(world)
+  pane.$('.next-complete').click()
+  await settle()
+  world.db.fields.nextStep = '同事写的'
+  pane.$('.next-undo-btn').click()
+  await settle()
+  assert.equal(world.db.fields.nextStep, '同事写的')
+  assert.equal(world.db.tasks.length, 1)
+  assert.equal(pane.$('.next-undo').textContent.trim(), '下一步已被更新，未撤销')
+  assert.equal(pane.$('.next-undo-btn'), null)
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), '同事写的', '重读到的新内容直接当主角')
+  pane.unmount()
+})
+
+test('连点只算一次：主按钮、行内勾选、手填完成、撤销', async () => {
+  const world = backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }, { id: 2, title: 'B', dueDate: key(1) }, { id: 3, title: 'C', dueDate: key(5) }] })
+  const pane = await open(world)
+  pane.$('.next-complete').click()
+  await settle()
+  pane.$('.next-complete').click() // 第一下的请求已经回来，这一下落在下一件的同一个按钮上
+  await settle()
+  assert.deepEqual(world.db.tasks.map((t) => t.status), ['DONE', 'OPEN', 'OPEN'])
+  world.db.log.length = 0
+  const undo = pane.$('.next-undo-btn')
+  undo.click(); undo.click()
+  await settle()
+  assert.deepEqual(world.db.log, ['update:OPEN'])
+  cool(pane)
+  world.db.log.length = 0
+  const check = pane.$('[data-row-key="task-3"] .next-check')
+  check.click(); check.click()
+  await settle()
+  assert.deepEqual(world.db.log, ['update:DONE'])
+  pane.unmount()
+
+  const next = backend({ nextStep: '手填' })
+  const p2 = await open(next)
+  next.db.log.length = 0
+  p2.$('.next-complete').click(); p2.$('.next-complete')?.click()
+  await settle()
+  assert.deepEqual(next.db.log, ['create', 'update:DONE', 'clear'])
+  p2.unmount()
+})
+
+test('撤销条 6 秒后自己消失；指针停在上面时不消失', async (ctx) => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: 'A', dueDate: key(0) }] }))
+  ctx.mock.timers.enable({ apis: ['setTimeout'] })
+  pane.$('.next-complete').click()
+  await settle()
+  ctx.mock.timers.tick(5000)
+  await settle()
+  assert.ok(pane.$('.next-undo'))
+  pane.$('.next-undo').dispatchEvent(new window.Event('mouseenter'))
+  ctx.mock.timers.tick(20000)
+  await settle()
+  assert.ok(pane.$('.next-undo'))
+  pane.$('.next-undo').dispatchEvent(new window.Event('mouseleave'))
+  ctx.mock.timers.tick(6000)
+  await settle()
+  assert.equal(pane.$('.next-undo'), null)
+  ctx.mock.timers.reset()
+  pane.unmount()
+})
+
+test('生成的这条任务不触发提醒：没有 remindBefore，提醒判定对它恒为空；订阅方里只有提醒调度会弹东西', async () => {
+  const world = backend({ nextStep: '手填' })
+  const pane = await open(world)
+  pane.$('.next-complete').click()
+  await settle()
+  assert.ok(!('remindBefore' in world.db.created) && !('assigneeId' in world.db.created) && !('fileIds' in world.db.created))
+  const { dueReminders } = pane.app.load('components/calendar/taskUtils.js')
+  const later = new Date(Date.now() + 3 * 86400000)
+  for (const task of [{ id: 1, ...world.db.created, status: 'OPEN' }, world.db.tasks[0]]) {
+    assert.deepEqual(dueReminders([task], {}, later, Infinity), { due: [], skipped: [] })
+  }
+  assert.deepEqual(pane.app.toasts, [], '完成本身也不弹 toast')
+  // 当日摘要 toast 只在挂载时主动调用，不订阅任务变更
+  const reminders = readFileSync(new URL('../../src/utils/taskReminders.js', import.meta.url), 'utf8')
+  assert.equal((reminders.match(/subscribe\(/g) || []).length, 1)
+  assert.match(reminders, /subscribe\(scheduleSoon\)/)
+  pane.unmount()
+})
+
+test('最近文件当主角 → 添加下一步：就地输入，回车保存后立刻变成这句话；Esc 取消；输入法上屏不提交', async () => {
+  const world = backend({ files: [file(1)] })
+  const pane = await open(world)
+  const type = (value) => { const i = pane.$('.next-input'); i.value = value; i.dispatchEvent(new window.Event('input')) }
+  const press = (k, over = {}) => { const e = new window.KeyboardEvent('keydown', { key: k, bubbles: true, ...over }); pane.$('.next-input').dispatchEvent(e) }
+  pane.$('.next-add-next').click()
+  await settle()
+  assert.equal(document.activeElement, pane.$('.next-input'))
+  press('Escape')
+  await settle()
+  assert.equal(pane.$('.next-input'), null)
+  pane.$('.next-add-next').click()
+  await settle()
+  type('联系法院')
+  press('Enter', { isComposing: true })
+  await settle()
+  assert.equal(world.db.fields.nextStep, '')
+  press('Enter')
+  await settle()
+  assert.equal(world.db.fields.nextStep, '联系法院')
+  assert.equal(pane.$('.next-hero').dataset.hero, 'next')
+  assert.equal(pane.$('.next-hero-title').textContent.trim(), '联系法院')
+  pane.unmount()
+})
+
+test('跨过零点：窗口重新获得焦点时按新日期重选主角；卸载后监听都摘掉', async () => {
+  const pane = await open(backend({ tasks: [{ id: 1, title: '两天后的', dueDate: key(2) }], nextStep: '手填' }))
+  assert.equal(pane.$('.next-hero').dataset.hero, 'next')
+  const Real = Date
+  const shifted = class extends Real { constructor(...a) { super(...(a.length ? a : [Real.now() + 86400000])) } }
+  globalThis.Date = shifted
+  try {
+    window.dispatchEvent(new window.Event('focus'))
+    await settle()
+    assert.equal(pane.$('.next-hero').dataset.hero, 'task')
+  } finally { globalThis.Date = Real }
+  const vm = pane.vm()
+  pane.unmount()
+  const before = vm.now
+  window.dispatchEvent(new window.Event('focus'))
+  assert.equal(vm.now, before)
+})
+
+test('核心数据取不到：说出来并能重试，不把读失败的案子画成空项目', async () => {
+  const world = backend({ files: [file(1)], fail: { files: (db) => db.log.filter((x) => x === 'files').length < 2 } })
+  const pane = await open(world)
+  assert.equal(pane.$('.next-drop'), null)
+  assert.ok(pane.$('.awd-inline-error'))
+  pane.$('.awd-inline-error').click()
+  await settle()
+  assert.equal(pane.$('.awd-inline-error'), null)
+  assert.equal(pane.$('.next-hero').dataset.hero, 'file')
+  pane.unmount()
+})
+
+test('换项目：半截的输入、撤销条不带过去，旧项目的迟到响应不影响新项目', async () => {
+  const world = backend({ files: [file(1)] })
+  const pane = await open(world)
+  pane.$('.next-add-next').click()
+  await settle()
+  pane.state.projectId = 4
+  await settle()
+  assert.equal(pane.$('.next-input'), null)
+  assert.ok(pane.app.calls.some((c) => c[0] === 'getProjectProfile' && c[1] === 4))
+  pane.unmount()
+})
+
+test('左栏：只列已填字段，编辑状态五个字段全列；保存失败还原输入；动态上限 5 条', async () => {
+  const world = backend({ profile: { client: '示范甲公司', counterparty: '示范乙公司' }, nextStep: '手填', versions: Array.from({ length: 6 }, (_, i) => ({ sha: 's' + i, note: 'V' + i, when: '2026-12-0' + (i + 1) })), fail: { save: true } })
+  const app = loadApp({ api: world.api })
+  const home = mount(app.load('components/project-home/ProjectHomePane.vue').default, { projectId: 3, canEdit: true, sharedMemberCount: 3 })
+  await settle()
+  assert.deepEqual(home.$$('.profile-field-label').map((x) => x.textContent), ['客户', '对方', '参与人'])
+  assert.doesNotMatch(home.$('.profile-header').textContent, /手填|下一步|文件|后台任务/)
+  assert.equal(home.$$('.activity-row').length, 5)
+  home.$('.activity-more').click()
+  assert.deepEqual(home.emitted, [['view-versions']])
+  home.$('.profile-edit-btn').click()
+  await settle()
+  assert.equal(home.$$('.profile-field').length, 5)
+  assert.doesNotMatch(home.text(), /未填写/)
+  const header = home.vm().$refs.profileHeader
+  header.startEdit('client'); header.draft = '新名字'; header.commitEdit(); header.leaveEdit()
+  await settle()
+  assert.equal(header.editing, true)
+  assert.deepEqual([header.editingKey, header.draft], ['client', '新名字'])
+  home.unmount()
+})

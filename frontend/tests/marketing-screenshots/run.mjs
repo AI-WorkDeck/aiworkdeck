@@ -277,7 +277,9 @@ const SHOTS = [
     id: 'workspace-welcome',
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
-      await clickText(page, '打开欢迎页')
+      // 项目概览的页脚链接，可能在主列的滚动区下面
+      await page.waitForSelector('.next-welcome')
+      await page.$eval('.next-welcome', (el) => el.click())
       await waitText(page, '上手指南')
       await waitText(page, '当前项目')
     },
@@ -287,7 +289,7 @@ const SHOTS = [
     async prepare(page, { base, projectId }) {
       await openWorkbench(page, base, projectId)
       await clickTitle(page, '项目概览')
-      await waitText(page, '4 个文件')
+      await waitText(page, '最近文件')
       await waitText(page, '初始版本')
     },
   },

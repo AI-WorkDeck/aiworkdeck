@@ -844,12 +844,12 @@ try {
     await waitText('资源管理器', 30000)
   })
 
-  await step('rail「项目概览」开左栏面板，五个区块齐全', async () => {
+  await step('rail「项目概览」开左栏面板，中栏没开标签时是概览主列', async () => {
     await mouseClickSel('[title="项目概览"]')
     // 组件根类名即 e2e 稳定锚点（仓里既有惯例：.cloud-bar / .adopt-dialog / .clip-panel）。
     // 只等容器是不够的——子组件挂载失败时容器照样在。
-    for (const sel of ['.project-home-pane', '.profile-header', '.overview-stats-bar',
-      '.activity-feed', '.task-schedule', '.conversation-list']) {
+    // 动态 / 文件 / 对话没有内容时整组不渲染（dev-board#2641），所以只等恒在的几块。
+    for (const sel of ['.project-home-pane', '.profile-header', '.project-next-pane', '.next-welcome']) {
       await page.waitForSelector(sel, { timeout: 20000 })
     }
     const t = await textOf()
@@ -864,10 +864,9 @@ try {
   await shot('j3-project-home-tab')
 
   await step('概览标签里手填档案「客户」→ 落库 source=user', async () => {
-    // 档案头五个字段顺序固定 client → matterType → openedAt → nextStep → counterparty，
-    // 未填态渲染字面量「未填写」（ProfileHeader.vue）。openedAt 有建档时间兜底，
-    // 所以 nth=0 的「未填写」一定是 client（走行内 input，不是 matterType 那个下拉）。
-    await mouseClickText('未填写')
+    // 平时只列已填字段；点「补充案件信息」进编辑状态，直接停在第一个空字段上。
+    // 五个字段顺序固定，第一个是 client（走行内 input，不是 matterType 那个下拉）。
+    await mouseClickSel('.profile-edit-btn')
     // uni-app h5 的 <input> 真实输入元素是内层 .uni-input-input
     await page.waitForSelector('.profile-field-input .uni-input-input', { timeout: 10000 })
     // uni useValueSync 的 triggerInput 是 100ms throttle：连打只有首字符进 v-model。
@@ -876,9 +875,8 @@ try {
     await sleep(250)
     await page.type('.profile-field-input .uni-input-input', ' ')
     await sleep(250)
-    // 点统计条让输入框失焦 → @blur 提交。刻意点 .overview-stats-bar 这个
-    // e2e 锚点而不是标题文案：类名是锚点契约的一部分，文案不是。
-    await mouseClickSel('.overview-stats-bar')
+    // 点「完成」让输入框失焦 → @blur 提交，同时退出编辑状态
+    await mouseClickSel('.profile-done-btn')
     await waitText('QA客户公司', 15000)
     // 界面上出现 ≠ 已经落库：@blur 提交的 PUT 还在飞，而 ProfileHeader 是乐观更新的，
     // 所以 waitText 一过就立刻读接口，会读到一条全 null 的 client（实测间歇性红）。
@@ -904,6 +902,7 @@ try {
       { waitUntil: 'networkidle2' })
     await page.waitForSelector('.page-project-home', { timeout: 15000 })
     await page.waitForSelector('.project-home-pane', { timeout: 15000 })
+    await page.waitForSelector('.page-project-home .project-next-pane', { timeout: 15000 })
     await mouseClickSel('.btn-project-list')
     // 返回键仍落 pages/project-list（薄壳），薄壳再 redirectTo 工作台外壳并打开「项目」面板
     await page.waitForFunction(
@@ -3214,8 +3213,8 @@ try {
   await step('J12 反向护栏：不出现工作台中文空态文案', async () => {
     // 只钉这一个具体串（文件名等用户数据本来就含中文，不能全页禁 CJK）。
     const t = await textOf()
-    if (t.includes('选择文件开始工作')) {
-      throw new Error('en-US 下工作台仍出现中文空态文案「选择文件开始工作」')
+    for (const zh of ['选择文件开始工作', '最近文件', '之后的任务', '打开欢迎页']) {
+      if (t.includes(zh)) throw new Error('en-US 下工作台仍出现中文空态文案「' + zh + '」')
     }
   })
   await shot('j12-en-workbench')
@@ -3244,7 +3243,8 @@ try {
     }
     await page.waitForFunction(() => {
       const t = document.body.innerText || ''
-      return t.includes('Select a file to get started')
+      // 命名项目没开标签时中栏是项目概览（dev-board#2641）
+      return !!document.querySelector('.project-next-pane') && t.includes('Recent files')
     }, { timeout: 15000 })
   })
 
