@@ -1,0 +1,95 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.site;
+
+import com.checkba.service.market.MarketPurchaseGate;
+import com.checkba.service.mobile.MobileRelayClientService;
+import com.checkba.service.pack.NativePackService;
+import com.checkba.service.pack.PackProperties;
+import com.checkba.version.OfficialCloudEndpoint;
+import org.mockito.Mockito;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** Starts only the configuration, with given environment variables, and asks the real classes which addresses they use. */
+final class SiteProbe {
+
+    @Configuration
+    static class Nothing { }
+
+    final ConfigurableEnvironment environment;
+    final SiteProfileService sites;
+    private final MarketPurchaseGate gate;
+    private final NativePackService packs;
+
+    private SiteProbe(ConfigurableEnvironment environment) {
+        this.environment = environment;
+        Binder binder = Binder.get(environment);
+        SiteProperties table = binder.bindOrCreate("ai.account", SiteProperties.class);
+        sites = new SiteProfileService(Boolean.parseBoolean(environment.getProperty("security.local-mode", "false")),
+                environment.getProperty("ai.account.base-url"), environment.getProperty("ai.account.resolved-site", ""),
+                environment.getProperty("security.license.dir"), table,
+                Boolean.parseBoolean(environment.getProperty("ai.account.legacy-install", "false")));
+        sites.setEnvironment(environment);
+        gate = new MarketPurchaseGate(null, null);
+        ReflectionTestUtils.setField(gate, "sites", sites);
+        packs = new NativePackService(binder.bindOrCreate("ai.packs", PackProperties.class), "", "0.98.0");
+        ReflectionTestUtils.setField(packs, "siteProfileService", sites);
+    }
+
+    static SiteProbe start(Path home, String profile, String site, Map<String, String> variables) throws Exception {
+        Path dir = Files.createTempDirectory(home, "state");
+        if (!site.isEmpty()) Files.writeString(dir.resolve("site.json"), "{\"site\":\"" + site + "\"}");
+        Map<String, Object> env = new HashMap<>(variables);
+        env.put("SECURITY_LICENSE_DIR", dir.toString());
+        StandardEnvironment environment = new StandardEnvironment();
+        environment.getPropertySources().replace(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
+                new SystemEnvironmentPropertySource(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME, env));
+        SpringApplication app = new SpringApplication(Nothing.class);
+        app.setWebApplicationType(WebApplicationType.NONE);
+        app.setLogStartupInfo(false);
+        app.setBannerMode(org.springframework.boot.Banner.Mode.OFF);
+        app.setRegisterShutdownHook(false);
+        app.setEnvironment(environment);
+        app.setAdditionalProfiles(profile);
+        app.run().close();
+        return new SiteProbe(environment);
+    }
+
+    /** What the site switch does, up to signing out. */
+    SiteProbe switchTo(String site) {
+        sites.persistSelection(site);
+        return this;
+    }
+
+    Map<String, String> addresses() {
+        Map<String, String> out = new TreeMap<>();
+        String account = sites.baseUrl();
+        out.put("account", account);
+        out.put("site", sites.currentSite());
+        out.put("plugins", String.valueOf(gate.registryUrl(environment.getProperty("ai.plugins.registry-url"), "plugins")));
+        out.put("skills", String.valueOf(gate.registryUrl(environment.getProperty("ai.skills.registry-url"), "skills")));
+        out.put("revoked", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packsRevokedUrl")));
+        out.put("packs", String.valueOf((Object) ReflectionTestUtils.invokeMethod(packs, "packBaseUrls")));
+        out.put("statistics", sites.address("telemetry.ingest-url", null));
+        out.put("feedback", sites.profile().feedbackIngestUrl());
+        out.put("case library", String.valueOf(OfficialCloudEndpoint.resolve(environment.getProperty("cloud.collab.base-url", ""), account)));
+        MobileRelayClientService relay = Mockito.mock(MobileRelayClientService.class, Mockito.CALLS_REAL_METHODS);
+        ReflectionTestUtils.setField(relay, "configuredBaseUrl", environment.getProperty("mobile.relay.base-url", ""));
+        out.put("relay", String.valueOf((Object) ReflectionTestUtils.invokeMethod(relay, "relayBaseUrl", account)));
+        return out;
+    }
+}

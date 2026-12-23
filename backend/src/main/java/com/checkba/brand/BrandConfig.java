@@ -129,25 +129,64 @@ public final class BrandConfig {
     }
 
     /**
-     * The site an account address belongs to: the site whose account host it is, else the site whose website domain it is
-     * in, else (a private or staging address) the default site.
+     * The site an account address belongs to; everybody who needs an address of "the user's site" asks here first. An
+     * address belongs to a site when its origin (scheme, host and port) is the account address of the site, its website, an
+     * alias of the website or its hosted backend. Nothing is guessed from a part of a domain: any other address, for example a private
+     * or staging server, belongs to the default site.
      */
     public String siteOf(String accountUrl) {
-        String host = null;
-        try {
-            host = accountUrl == null ? null : URI.create(accountUrl.trim()).getHost();
-        } catch (IllegalArgumentException ignored) {
-            // not an address: the default site
-        }
-        if (host != null) {
-            String name = host.toLowerCase(Locale.ROOT);
-            for (String site : SITE_IDS) if (isHost(name, site, "account")) return site;
-            for (String site : SITE_IDS) {
-                String domain = webDomain(site);
-                if (domain != null && (name.equals(domain) || name.endsWith("." + domain))) return site;
+        String site = declaredSiteOf(accountUrl);
+        return site == null ? text("sites.default") : site;
+    }
+
+    /** The same, null for an address that no site declares. */
+    public String declaredSiteOf(String accountUrl) {
+        String origin = origin(accountUrl);
+        if (origin != null) {
+            for (String site : sitesDefaultFirst()) if (origin.equals(origin(host(site, "account")))) return site;
+            for (String site : sitesDefaultFirst()) {
+                if (webOrigins(site).stream().anyMatch(web -> origin.equals(origin(web)))) return site;
             }
+            for (String site : sitesDefaultFirst()) if (origin.equals(origin(host(site, "cloudBackend")))) return site;
         }
-        return text("sites.default");
+        return null;
+    }
+
+    /** Whether an address is on the account server, the website or the first pack mirror of a site. */
+    public boolean isOwnAddress(String url, String siteId) {
+        String origin = origin(url);
+        return origin != null && Stream.of(List.of(String.valueOf(host(siteId, "account"))), webOrigins(siteId), packs(siteId).stream().limit(1).toList())
+                .flatMap(List::stream).anyMatch(own -> origin.equals(origin(own)));
+    }
+
+    /** Download addresses of the packs of a site, in order. */
+    public List<String> packs(String siteId) {
+        return list("sites." + siteId + ".hosts.packs");
+    }
+
+    /** Hosts of the firm portals of all sites that are switched on, those of the default site first (brand_zip.py: the same). */
+    public List<String> firmPortalHosts() {
+        return sitesDefaultFirst().stream().flatMap(site -> list("sites." + site + ".hosts.firmPortals").stream())
+                .map(portal -> portal.split("/")[0]).distinct().toList();
+    }
+
+    private List<String> sitesDefaultFirst() {
+        String first = text("sites.default");
+        return SITE_IDS.stream().sorted(java.util.Comparator.comparing(site -> !site.equals(first))).toList();
+    }
+
+    /** scheme://host:port in lower case with the port filled in; null when it is no http(s) address. */
+    private static String origin(String url) {
+        try {
+            URI u = url == null ? null : URI.create(url.trim());
+            if (u == null || u.getScheme() == null || u.getHost() == null) return null;
+            String scheme = u.getScheme().toLowerCase(Locale.ROOT);
+            if (!scheme.equals("https") && !scheme.equals("http")) return null;
+            int port = u.getPort() != -1 ? u.getPort() : scheme.equals("https") ? 443 : 80;
+            return scheme + "://" + u.getHost().toLowerCase(Locale.ROOT) + ":" + port;
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** Whether the case library of a site can be used. Its address stays known while it is closed (caseLibraryHosts). */

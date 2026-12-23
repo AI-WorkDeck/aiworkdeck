@@ -58,6 +58,14 @@ public class ProjectMemberService {
     @Value("${ai.account.base-url}")
     private String accountBaseUrl;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.site.SiteProfileService sites;
+
+    /** 账户所在站点的官网；桌面端切站后跟着换。 */
+    private String accountBaseUrl() {
+        return sites == null ? accountBaseUrl : sites.baseUrl();
+    }
+
     // 本地查不到时回官网名录找账户 + 资格门（spec 2026-09-10）。同样**字段注入**，理由同上。
     // required=false：自建服务器与桌面单机上这条根本不接线，接了也因为名录未配置而短路。
     @Autowired(required = false)
@@ -379,11 +387,11 @@ public class ProjectMemberService {
         if (user.getAvatarUrl() != null && !user.getAvatarUrl().isBlank()) {
             return user.getAvatarUrl();
         }
-        if (accountBindingRepository == null || accountBaseUrl == null || accountBaseUrl.isBlank()) {
+        if (accountBindingRepository == null || accountBaseUrl() == null || accountBaseUrl().isBlank()) {
             return null;
         }
         return accountBindingRepository.findByUserId(user.getId())
-                .map(b -> trimTrailingSlash(accountBaseUrl) + "/api/avatar/" + b.getExternalAccountId())
+                .map(b -> trimTrailingSlash(accountBaseUrl()) + "/api/avatar/" + b.getExternalAccountId())
                 .orElse(null);
     }
 
@@ -398,11 +406,11 @@ public class ProjectMemberService {
             if (user.getAvatarUrl() != null && !user.getAvatarUrl().isBlank()) result.put(user.getId(), user.getAvatarUrl());
             else unbound.add(user.getId());
         }
-        if (unbound.isEmpty() || accountBindingRepository == null || accountBaseUrl == null || accountBaseUrl.isBlank()) {
+        if (unbound.isEmpty() || accountBindingRepository == null || accountBaseUrl() == null || accountBaseUrl().isBlank()) {
             return result;
         }
         for (AccountBinding binding : accountBindingRepository.findByUserIdIn(unbound)) {
-            result.putIfAbsent(binding.getUserId(), trimTrailingSlash(accountBaseUrl) + "/api/avatar/" + binding.getExternalAccountId());
+            result.putIfAbsent(binding.getUserId(), trimTrailingSlash(accountBaseUrl()) + "/api/avatar/" + binding.getExternalAccountId());
         }
         return result;
     }

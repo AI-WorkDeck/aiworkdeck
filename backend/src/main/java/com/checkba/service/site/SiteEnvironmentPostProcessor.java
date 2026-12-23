@@ -66,7 +66,8 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         }
     }
 
-    private void apply(ConfigurableEnvironment environment) {
+    /** 启动时与切站后走同一段：把所选站点的地址放进配置，切站后的状态因此与在该站点上重新启动一致。 */
+    static void apply(ConfigurableEnvironment environment) {
         if (!Boolean.parseBoolean(environment.getProperty("security.local-mode", "false"))) {
             return;
         }
@@ -74,35 +75,19 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
         String siteId = resolveSiteId(environment);
         if (siteId == null) return;
 
-        String prefix = "ai.account.sites." + siteId + ".";
+        if (environment.getProperty("ai.account.sites." + siteId + ".base-url") == null) return; // 站点表没配，别插一个空源
+
         Map<String, Object> values = new LinkedHashMap<>();
         values.put(RESOLVED_SITE_KEY, siteId);
         if (legacy) values.put(LEGACY_INSTALL_KEY, "true");
-        copy(environment, values, prefix + "base-url", "ai.account.base-url");
-        // 写了但为空 = 这个站点不收统计，不能沿用默认站点的地址
-        String telemetry = environment.getProperty(prefix + "telemetry-ingest-url");
-        if (telemetry != null) values.put("telemetry.ingest-url", telemetry);
-
-        String registryBase = environment.getProperty(prefix + "registry-base-url");
-        if (registryBase != null) {
-            // 写了但为空 = 这个站点没有插件市场，不能沿用默认站点的地址
-            String base = registryBase.isBlank() ? null : trimTrailingSlash(registryBase);
-            values.put("ai.plugins.registry-url", base == null ? "" : base + "/plugins");
-            values.put("ai.skills.registry-url", base == null ? "" : base + "/skills");
-            // 0.91.0：组件包封禁表与下载源也跟站点走（国际站不先连大陆镜像）
-            values.put("ai.packs.revoked-url", base == null ? "" : base + "/packs/revoked");
-        }
-        String packs = environment.getProperty(prefix + "packs-base-urls");
-        if (packs != null || environment.getProperty(prefix + "packs-base-url") != null) {
-            values.put("ai.packs.base-urls", String.join(",", SiteProperties.packSources(
-                    environment.getProperty(prefix + "packs-base-url"), packs)));
-        }
-
-        if (values.size() == 1) return; // 只有站点 id，说明站点表没配，别插一个空源
+        values.putAll(SiteAddresses.of(environment, siteId));
 
         MutablePropertySources sources = environment.getPropertySources();
-        sources.remove(PROPERTY_SOURCE_NAME);
         MapPropertySource source = new MapPropertySource(PROPERTY_SOURCE_NAME, values);
+        if (sources.contains(PROPERTY_SOURCE_NAME)) {
+            sources.replace(PROPERTY_SOURCE_NAME, source); // 切站：一步换掉，读取的一方看不到中间状态
+            return;
+        }
         String systemEnv = StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME;
         if (sources.contains(systemEnv)) {
             sources.addAfter(systemEnv, source);
@@ -125,7 +110,7 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
     }
 
     /** site.json 的选择优先，其次 default-site；解析出的站点必须存在且 enabled。 */
-    private String resolveSiteId(ConfigurableEnvironment environment) {
+    private static String resolveSiteId(ConfigurableEnvironment environment) {
         String chosen = SiteStateFile.read(stateDir(environment)).site();
         String fallback = orDefault(environment.getProperty("ai.account.default-site"), "cn");
         if (chosen != null && isEnabled(environment, chosen)) return chosen;
@@ -146,18 +131,6 @@ public class SiteEnvironmentPostProcessor implements EnvironmentPostProcessor, O
             dir = System.getProperty("user.home") + "/.aiworkdeck";
         }
         return Path.of(dir);
-    }
-
-    private static void copy(ConfigurableEnvironment environment, Map<String, Object> into,
-                             String from, String to) {
-        String value = environment.getProperty(from);
-        if (value != null && !value.isBlank()) {
-            into.put(to, value);
-        }
-    }
-
-    private static String trimTrailingSlash(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 
     private static String orDefault(String value, String fallback) {

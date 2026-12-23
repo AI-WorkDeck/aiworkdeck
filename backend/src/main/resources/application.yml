@@ -312,8 +312,6 @@ ai:
         registry-base-url: ${brand.sites.cn.hosts.registry:}
         telemetry-ingest-url: ${brand.sites.cn.hosts.telemetry:}
         packs-base-url: ${brand.sites.cn.hosts.packs[0]:}
-        # 全部下载源，按顺序；上一行只为按站点覆盖第一个源（环境变量）
-        packs-base-urls: ${brand.sites.cn.hosts.packs:}
         account-page-url: ${brand.sites.cn.hosts.accountPage:}
         # 反馈收件箱随站点走（dev-board#1905）：国内站在北京的插件云后端
         feedback-ingest-url: ${brand.sites.cn.hosts.feedbackIngest:}
@@ -328,7 +326,6 @@ ai:
         registry-base-url: ${brand.sites.intl.hosts.registry:}
         telemetry-ingest-url: ${brand.sites.intl.hosts.telemetry:}
         packs-base-url: ${brand.sites.intl.hosts.packs[0]:}
-        packs-base-urls: ${brand.sites.intl.hosts.packs:}
         account-page-url: ${brand.sites.intl.hosts.accountPage:}
         # 国际站反馈进新加坡的插件云后端（addin.workdeck.ai 已开 feedback.ingest，2026-12-02 只读核实）
         feedback-ingest-url: ${brand.sites.intl.hosts.feedbackIngest:}

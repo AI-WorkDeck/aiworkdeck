@@ -59,6 +59,7 @@ class TelemetryUploadServiceTest {
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
         when(sites.currentSite()).thenReturn("cn");
+        when(sites.address(any(), any())).thenAnswer(call -> call.getArgument(1));
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();
         pending.setDate(LocalDate.now().minusDays(1));
@@ -69,14 +70,11 @@ class TelemetryUploadServiceTest {
                 settings, identity, "https://custom.invalid/telemetry", (url, body) -> {
                     sent.add(url); return 200;
                 }, sites);
+        // After a switch the next round goes to the address of the new site, as after a restart
         when(sites.currentSite()).thenReturn("intl");
+        when(sites.address(any(), any())).thenReturn("https://intl.invalid/telemetry");
         service.sync();
-        assertEquals(java.util.List.of(), sent);
-        verify(rollupRepository, never()).save(any());
-        verify(eventRepository, never()).findByTsAfter(any());
-        when(sites.currentSite()).thenReturn("cn");
-        service.sync();
-        assertEquals(java.util.List.of("https://custom.invalid/telemetry/rollup"), sent);
+        assertEquals(java.util.List.of("https://intl.invalid/telemetry/rollup"), sent);
         verify(rollupRepository).save(pending);
     }
 
@@ -86,6 +84,7 @@ class TelemetryUploadServiceTest {
         when(sites.siteChosen()).thenReturn(true);
         when(sites.mayContact(any())).thenReturn(true);
         when(sites.currentSite()).thenReturn("cn");
+        when(sites.address(any(), any())).thenAnswer(call -> call.getArgument(1));
         when(settings.rollupEnabled()).thenReturn(true);
         when(settings.eventsEnabled()).thenReturn(true);
         var first = new TelemetryDailyRollup();first.setPayload("{}");
@@ -150,6 +149,7 @@ class TelemetryUploadServiceTest {
         when(sites.siteChosen()).thenReturn(false);
         when(sites.mayContact(any())).thenReturn(false);
         when(sites.currentSite()).thenReturn("cn");
+        when(sites.address(any(), any())).thenAnswer(call -> call.getArgument(1));
         when(settings.rollupEnabled()).thenReturn(true);
         var pending = new TelemetryDailyRollup();
         pending.setDate(LocalDate.now().minusDays(1));

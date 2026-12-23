@@ -427,6 +427,11 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 单独读 yml 的测试用 `BrandTestSupport.defaultBrandProperties()` 补上 `brand.*`。
 
 **站点（双主站，2026-08-08）**
+- **一个账户属于哪个站点、随站点走的地址是什么，只在一处回答（dev-board#2616）**：账户地址归哪个站问 `BrandConfig.siteOf`（按品牌站点表里的
+  协议+主机+端口精确比对，不按域名的一部分猜；认不出的地址算默认站点）；插件市场、Skill 市场、封禁表、组件源、统计的地址由
+  `SiteAddresses.of` 从品牌站点表加运维覆盖算出，启动时与切站后走同一段（`SiteEnvironmentPostProcessor.apply`）。服务在用的时候问
+  `SiteProfileService.address` / `packSources`，不要用 `@Value` 在启动时存下来，否则切站后仍是旧站点。
+  运维覆盖的结果必须与 0.97.2 一致：`SiteOverridesTest`（录制自 v0.97.2）；切站等于重新启动：`SiteSwitchAddressesTest`。
 - 设计文档 `docs/superpowers/specs/2026-08-08-dual-site-architecture.md`（含实施记录一节，与设计有出入以那节为准）。
 - 两个站分的是**商业与合规**：币种、支付通道、发票、适用法、ICP 备案、默认语言、
   telemetry 落点、registry 落点。国内站 `www.aiworkdeck.com`（北京 ECS、微信支付、人民币、中国法），

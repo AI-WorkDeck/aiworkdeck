@@ -47,8 +47,10 @@ public class MarketPurchaseGate {
         return url != null && !url.isBlank() && (sites == null || sites.mayContact(url));
     }
 
-    public String registryUrl(String configured, String kind) {
-        if (sites == null) return configured;
+    public String registryUrl(String startup, String kind) {
+        if (sites == null) return startup;
+        String configured = sites.address("ai." + kind + ".registry-url", startup);
+        // An address of one of our own registries means "the marketplace", so it follows the site of the user
         BrandConfig brand = BrandConfig.get();
         for (String site : java.util.List.of("cn", "intl")) {
             if ((brand.host(site, "registry") + "/" + kind).equals(configured)

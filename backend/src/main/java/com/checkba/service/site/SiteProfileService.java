@@ -8,6 +8,9 @@ import com.checkba.service.LangText;
 import com.checkba.service.account.AccountEndpoint;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
@@ -46,12 +49,15 @@ public class SiteProfileService {
     private final Path stateDir;
 
     /** {@code @Value} 拿到的**有效**账户基址：属性层已把站点解析结果算进去了。 */
-    private final String configuredBaseUrl;
+    private volatile String configuredBaseUrl;
 
     /** 站点被显式钉住（环境变量/命令行覆盖，或团队服务器模式）时为 true，此时不许切站。 */
-    private final boolean pinned;
+    private volatile boolean pinned;
 
     private volatile String currentSiteId;
+
+    /** 随站点走的设置都在这里；切站时改写（{@link SiteEnvironmentPostProcessor#apply}）。null = 没有 Spring 环境。 */
+    private ConfigurableEnvironment environment;
 
     /** 没有 site.json 的老安装（启动前本机已有数据库），视同已选默认站点。 */
     private final boolean legacyInstall;
@@ -80,8 +86,7 @@ public class SiteProfileService {
         // 与 LicenseService / AccountService 共用同一条红线（https，回环 http 例外）
         this.configuredBaseUrl = AccountEndpoint.requireSecure(configuredBaseUrl);
         this.currentSiteId = resolveStartupSite(resolvedSite);
-        this.pinned = !localMode
-                || !this.configuredBaseUrl.equals(profileOf(this.currentSiteId).baseUrl());
+        this.pinned = isPinnedAt(this.currentSiteId);
         // 启动强不变式：站点表里配的每个 base-url 都要过协议校验，
         // 否则用户切过去才发现配错，此时本地授权已经被清掉了
         properties.getSites().forEach((id, site) -> {
@@ -105,6 +110,10 @@ public class SiteProfileService {
     }
 
     // ==================== 读 ====================
+
+    private boolean isPinnedAt(String siteId) {
+        return !localMode || !configuredBaseUrl.equals(profileOf(siteId).baseUrl());
+    }
 
     public String currentSite() {
         return currentSiteId;
@@ -170,10 +179,47 @@ public class SiteProfileService {
         return pinned ? configuredBaseUrl : profile().baseUrl();
     }
 
-    /** 某个站点的组件包下载源，按顺序；站点表里没有时为空。 */
-    public List<String> packSources(String siteId) {
-        SiteProperties.Site site = properties.getSites().get(siteId);
-        return site == null ? List.of() : site.packSources();
+    /**
+     * 随站点走的设置（插件市场、Skill 市场、封禁表、统计）此刻的值。切站会改写配置（{@link #persistSelection}），
+     * 所以用的时候来问，不要在启动时存下来。运维在环境变量里直接写死的值照旧优先。
+     *
+     * @param startup 没有 Spring 环境时（单测、内嵌场景）用的值
+     */
+    public String address(String key, String startup) {
+        return environment == null ? startup : environment.getProperty(key, "");
+    }
+
+    /**
+     * 组件包下载源此刻的清单与顺序：账户所在站点的清单。运维直接写死的清单原样使用，只把本站自己的源排在前面
+     * （0.91.0 起就这样，SiteOverridesTest 守着）。
+     */
+    public List<String> packSources(List<String> startup) {
+        if (environment == null) return startup;
+        List<String> configured = Binder.get(environment).bind("ai.packs.base-urls", Bindable.listOf(String.class)).orElse(List.of());
+        String site = BrandConfig.get().declaredSiteOf(baseUrl());
+        if (site == null) return configured; // a private or test account server
+        for (String id : properties.getSites().keySet()) {
+            if (!configured.isEmpty() && configured.equals(packsOf(id))) {
+                configured = packsOf(site);
+                break;
+            }
+        }
+        if (configured.equals(BrandConfig.get().packs(site))) return configured;
+        List<String> own = new ArrayList<>(), rest = new ArrayList<>();
+        for (String url : configured) (BrandConfig.get().isOwnAddress(url, site) ? own : rest).add(url);
+        own.addAll(rest);
+        return own;
+    }
+
+    /** 按站点的覆盖（ai.account.sites.*）只在桌面端生效，服务器用品牌的清单。 */
+    private List<String> packsOf(String siteId) {
+        return localMode ? SiteAddresses.packs(environment, siteId) : BrandConfig.get().packs(siteId);
+    }
+
+    /** 可选：单测与内嵌场景直接 new，没有 Spring 环境。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEnvironment(ConfigurableEnvironment environment) {
+        this.environment = environment;
     }
 
     /** 当前站点展示名，用于错误文案与设置页。 */
@@ -230,7 +276,7 @@ public class SiteProfileService {
                 siteId,
                 orDefault(site.getDisplayName(), BrandConfig.get().name()),
                 base,
-                orDefault(trimTrailingSlash(site.getRegistryBaseUrl()), ""),
+                SiteAddresses.registry(siteId, base, site.getRegistryBaseUrl()),
                 orDefault(site.getTelemetryIngestUrl(), ""),
                 orDefault(site.getAccountPageUrl(), base),
                 site.getFeedbackIngestUrl() == null ? "" : site.getFeedbackIngestUrl().trim());
@@ -261,7 +307,14 @@ public class SiteProfileService {
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("站点选择写入失败，请检查磁盘权限", "Failed to save site selection; please check disk permissions"), e);
         }
-        currentSiteId = siteId;
+        if (environment != null) {
+            // The same steps as at the start, so an address that the operator fixed keeps winning
+            SiteEnvironmentPostProcessor.apply(environment);
+            configuredBaseUrl = AccountEndpoint.requireSecure(environment.getProperty("ai.account.base-url", configuredBaseUrl));
+        }
+        currentSiteId = environment == null ? siteId
+                : resolveStartupSite(environment.getProperty(SiteEnvironmentPostProcessor.RESOLVED_SITE_KEY, siteId));
+        if (environment != null) pinned = isPinnedAt(currentSiteId);
         log.info("站点已切换到: {}", siteId);
     }
 

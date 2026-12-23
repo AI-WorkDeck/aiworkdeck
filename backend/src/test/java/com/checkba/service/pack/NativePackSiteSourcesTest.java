@@ -2,17 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.pack;
 
-import com.checkba.service.site.SiteProfile;
-import com.checkba.service.site.SiteProfileService;
 import org.junit.jupiter.api.Test;
+import com.checkba.service.site.SiteProfileService;
+import com.checkba.service.site.SiteProperties;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * D37: a fresh install starts with no site, so ai.packs.base-urls and ai.packs.revoked-url are resolved
@@ -21,23 +20,31 @@ import static org.mockito.Mockito.when;
  */
 class NativePackSiteSourcesTest {
 
-    private static final SiteProfile CN = new SiteProfile("cn", "AI WorkDeck", "https://www.aiworkdeck.com",
-            "https://www.aiworkdeck.com/api/registry", "https://www.aiworkdeck.com/api/telemetry", "https://www.aiworkdeck.com/zh/account", "");
-    private static final SiteProfile INTL = new SiteProfile("intl", "AI WorkDeck", "https://www.workdeck.ai",
-            "https://www.workdeck.ai/api/registry", "https://www.workdeck.ai/api/telemetry", "https://www.workdeck.ai/account", "");
+    private static final String CN = "https://www.aiworkdeck.com", INTL = "https://www.workdeck.ai";
 
-    /** What a fresh install resolves at startup (site.json missing → cn). */
-    private static NativePackService serviceResolvedAtStartupAsCn(SiteProfile current) {
+    /** A desktop app whose account is on the given site; the lists are the ones it was started with. */
+    private static NativePackService service(String account, String packs, String revoked) {
+        MockEnvironment environment = new MockEnvironment().withProperty("security.local-mode", "true")
+                .withProperty("ai.account.sites.cn.packs-base-url", CN + "/plugin-packs")
+                .withProperty("ai.account.sites.intl.packs-base-url", "https://workdeck.ai/plugin-packs")
+                .withProperty("ai.packs.base-urls", packs).withProperty("ai.packs.revoked-url", revoked);
+        SiteProperties table = new SiteProperties();
+        for (String[] site : new String[][]{{"cn", CN}, {"intl", INTL}}) {
+            SiteProperties.Site row = new SiteProperties.Site();
+            row.setBaseUrl(site[1]);
+            table.getSites().put(site[0], row);
+        }
+        SiteProfileService sites = new SiteProfileService(true, account, account.equals(INTL) ? "intl" : "cn", System.getProperty("java.io.tmpdir"), table);
+        ReflectionTestUtils.setField(sites, "environment", environment);
         PackProperties props = new PackProperties();
-        props.setBaseUrls(new ArrayList<>(List.of("https://www.aiworkdeck.com/plugin-packs", "https://workdeck.ai/plugin-packs")));
-        props.setRevokedUrl("https://www.aiworkdeck.com/api/registry/packs/revoked");
         NativePackService svc = new NativePackService(props, "", "0.92.0");
-        SiteProfileService sites = mock(SiteProfileService.class);
-        when(sites.baseUrl()).thenReturn(current.baseUrl());
-        when(sites.profile()).thenReturn(current);
-        when(sites.availableSites()).thenReturn(List.of(CN, INTL));
         ReflectionTestUtils.setField(svc, "siteProfileService", sites);
         return svc;
+    }
+
+    /** What a fresh install resolves at startup (site.json missing → cn). */
+    private static NativePackService serviceResolvedAtStartupAsCn(String account) {
+        return service(account, CN + "/plugin-packs,https://workdeck.ai/plugin-packs", CN + "/api/registry/packs/revoked");
     }
 
     @Test
@@ -56,15 +63,7 @@ class NativePackSiteSourcesTest {
 
     @Test
     void aCustomMirrorOrRevocationListIsLeftAlone() {
-        PackProperties props = new PackProperties();
-        props.setBaseUrls(new ArrayList<>(List.of("https://mirror.example.test/packs")));
-        props.setRevokedUrl("https://mirror.example.test/revoked");
-        NativePackService svc = new NativePackService(props, "", "0.92.0");
-        SiteProfileService sites = mock(SiteProfileService.class);
-        when(sites.baseUrl()).thenReturn(INTL.baseUrl());
-        when(sites.profile()).thenReturn(INTL);
-        when(sites.availableSites()).thenReturn(List.of(CN, INTL));
-        ReflectionTestUtils.setField(svc, "siteProfileService", sites);
+        NativePackService svc = service(INTL, "https://mirror.example.test/packs", "https://mirror.example.test/revoked");
         assertEquals(List.of("https://mirror.example.test/packs"), svc.packBaseUrls());
         assertEquals("https://mirror.example.test/revoked", svc.packsRevokedUrl());
     }

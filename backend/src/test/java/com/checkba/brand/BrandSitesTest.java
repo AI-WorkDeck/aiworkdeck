@@ -37,6 +37,45 @@ class BrandSitesTest {
             assertEquals("intl", OfficialCloudEndpoint.siteOf("https://staging.example.net"), "unknown: the default site"));
     }
 
+    /** The cases of the review: two sign-in servers that differ in the port, and a website below the domain of the other site. */
+    @Test
+    void theWholeOriginCountsAndNoPartOfADomain() throws Exception {
+        BrandTestSupport.withChange("acme", brand -> {
+            ((ObjectNode) brand.at("/sites/cn/hosts")).put("account", "https://accounts.example.org:8443");
+            ((ObjectNode) brand.at("/sites/intl/hosts")).put("account", "https://accounts.example.org:9443");
+            ((ObjectNode) brand.at("/sites/intl/web")).put("origin", "https://us.acmedesk.example");
+        }, () -> {
+            for (String[] expected : new String[][]{
+                    {"https://accounts.example.org:8443", "cn"}, {"https://accounts.example.org:9443", "intl"},
+                    {"HTTPS://Accounts.Example.org:9443/", "intl"}, {"https://accounts.example.org", "cn"},
+                    {"https://us.acmedesk.example", "intl"}, {"https://us.acmedesk.example:443/account", "intl"},
+                    {"https://www.acmedesk.example", "cn"}, {"https://other.us.acmedesk.example", "cn"},
+                    {"https://us.acmedesk.example.evil.test", "cn"}, {"not an address", "cn"}, {null, "cn"}}) {
+                assertEquals(expected[1], OfficialCloudEndpoint.siteOf(expected[0]), expected[0]);
+            }
+            assertEquals("https://library.acmedesk.test", OfficialCloudEndpoint.resolve("", "https://accounts.example.org:9443"));
+            assertEquals("https://api.acmedesk.test", BrandConfig.get().host(OfficialCloudEndpoint.siteOf("https://accounts.example.org:9443"), "cloudBackend"));
+        });
+    }
+
+    /** brand_zip.py packs the first of these hosts; brand-zip.test.mjs has the same cases. */
+    @Test
+    void firmPortalsOfEverySiteThatIsOnCount() throws Exception {
+        BrandTestSupport.withChange("acme", brand -> ((ObjectNode) brand.at("/sites/intl/hosts")).putArray("firmPortals").add("portal.acmedesk.test/all"),
+            () -> assertEquals(List.of("portal.acmedesk.test"), BrandConfig.get().firmPortalHosts()));
+        BrandTestSupport.withChange("acme", brand -> {
+            ((ObjectNode) brand.at("/sites")).put("default", "intl");
+            ((ObjectNode) brand.at("/sites/cn/hosts")).putArray("firmPortals").add("portal.acmedesk.example/all");
+            ((ObjectNode) brand.at("/sites/intl/hosts")).putArray("firmPortals").add("portal.acmedesk.test/all");
+        }, () -> assertEquals(List.of("portal.acmedesk.test", "portal.acmedesk.example"), BrandConfig.get().firmPortalHosts()));
+        BrandTestSupport.withChange("acme", brand -> {
+            ((ObjectNode) brand.at("/sites")).put("default", "intl");
+            ((ObjectNode) brand.at("/sites/cn")).put("enabled", false);
+            ((ObjectNode) brand.at("/sites/cn/hosts")).putArray("firmPortals").add("portal.acmedesk.example/all");
+        }, () -> assertEquals(List.of(), BrandConfig.get().firmPortalHosts(), "a site that is off"));
+        assertEquals(java.util.Set.of("aifirm.aiworkdeck.com", "ai-firm.aiworkdeck.com"), java.util.Set.copyOf(BrandConfig.get().firmPortalHosts()));
+    }
+
     @Test
     void noRegistryMeansNoMarketplace() throws Exception {
         BrandTestSupport.withChange("acme", brand -> {

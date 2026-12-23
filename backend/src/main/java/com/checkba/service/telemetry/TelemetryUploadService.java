@@ -50,7 +50,8 @@ public class TelemetryUploadService {
     private final String ingestBaseUrl;
     private final HttpTransport transport;
     private com.checkba.service.site.SiteProfileService siteProfileService;
-    private String startupSite;
+    /** 本轮上报开始时的站点：中途切站就停下，剩下的下一轮发往新站点。 */
+    private volatile String roundSite;
 
     /** 可注入的传输层（测试替身用）；生产走 java.net.http */
     public interface HttpTransport {
@@ -85,11 +86,14 @@ public class TelemetryUploadService {
                            HttpTransport transport, com.checkba.service.site.SiteProfileService sites) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, transport);
         this.siteProfileService = sites;
-        this.startupSite = sites.currentSite();
     }
 
     private boolean uploadSiteUnchanged() {
-        return siteProfileService == null || java.util.Objects.equals(startupSite, siteProfileService.currentSite());
+        return siteProfileService == null || java.util.Objects.equals(roundSite, siteProfileService.currentSite());
+    }
+
+    private String ingestUrl() {
+        return siteProfileService == null ? ingestBaseUrl : siteProfileService.address("telemetry.ingest-url", ingestBaseUrl);
     }
 
     TelemetryUploadService(TelemetryDailyRollupRepository rollupRepository,
@@ -142,10 +146,12 @@ public class TelemetryUploadService {
     public void sync() {
         try {
             backfillMissingRollups();
-            if (!settings.rollupEnabled() || !uploadSiteUnchanged()) return;
-            if (ingestBaseUrl == null || ingestBaseUrl.isBlank()) return; // 品牌没有统计地址 = 不上报
+            if (!settings.rollupEnabled()) return;
+            if (siteProfileService != null) roundSite = siteProfileService.currentSite();
+            String url = ingestUrl();
+            if (url == null || url.isBlank()) return; // 品牌没有统计地址 = 不上报
             // 0.91.0：全新安装还没选站时不上报（默认站是国内站，海外用户的第一次统计不能先发到大陆）
-            if (siteProfileService != null && !siteProfileService.mayContact(ingestBaseUrl)) return;
+            if (siteProfileService != null && !siteProfileService.mayContact(url)) return;
             uploadPendingRollups();
             if (settings.eventsEnabled()) {
                 uploadRecentEvents();
@@ -181,7 +187,7 @@ public class TelemetryUploadService {
         for (TelemetryDailyRollup row : pending) {
             try {
                 if (!uploadSiteUnchanged()) return;
-                int status = transport.post(ingestBaseUrl + "/rollup", row.getPayload());
+                int status = transport.post(ingestUrl() + "/rollup", row.getPayload());
                 if (status >= 200 && status < 300) {
                     row.setUploaded(true);
                     row.setUploadedAt(Instant.now());
@@ -218,7 +224,7 @@ public class TelemetryUploadService {
             }
             Map<String, Object> body = Map.of("installId", identity.installId(), "events", items);
             if (!uploadSiteUnchanged()) return;
-            int status = transport.post(ingestBaseUrl + "/events", mapper.writeValueAsString(body));
+            int status = transport.post(ingestUrl() + "/events", mapper.writeValueAsString(body));
             if (status >= 200 && status < 300) {
                 settings.setEventsCursor(events.get(events.size() - 1).getTs());
             }
