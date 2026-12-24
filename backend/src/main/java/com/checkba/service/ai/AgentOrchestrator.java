@@ -691,6 +691,8 @@ public class AgentOrchestrator {
         boolean assignmentCloseReadingNext;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
+        /** 从原话读出的频率与时间：单独一条，第一轮之后也留着（模型可能先查日程、读文件，第三轮才设交办）。 */
+        dev.langchain4j.data.message.UserMessage standingSchedule;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1841,6 +1843,7 @@ public class AgentOrchestrator {
         guard.documentSummaryOnly = false;
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
+        dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -4409,8 +4412,10 @@ public class AgentOrchestrator {
                     && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
                 guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote()
                         + (guard.assistantChat ? assistantStandingRequestNote() : "")
-                        + com.checkba.service.assignment.StandingRequest.scheduleNote(request.getMessage()));
+                        + com.checkba.service.assignment.StandingRequest.unsupportedNote(request.getMessage()));
                 messages.add(guard.standingNote);
+                String schedule = com.checkba.service.assignment.StandingRequest.scheduleNote(request.getMessage());
+                if (!schedule.isEmpty()) messages.add(guard.standingSchedule = dev.langchain4j.data.message.UserMessage.from(schedule));
             }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
@@ -4655,6 +4660,7 @@ public class AgentOrchestrator {
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
             dropDateFilesNote(guard, messages);
             // 交办提示（dev-board#2509 走查 W1）只陪第一轮：这一轮有了回应就从消息栈里拿掉；空回应重试仍算第一轮，提示留着。
+            // 读出的频率与时间（standingSchedule）另是一条，留到回合结束；出确认卡时回合当场结束，不会带进下一次请求。
             // 不追加任何跟进轮——模型没理会提示时律师得到的就是普通回答，可以再说一次（复审 8 R8-1）
             if (guard.standingNote != null && !isEmptyResponse(aiMessage, handler.hasStreamedTokens())) {
                 messages.remove(guard.standingNote);
@@ -5725,6 +5731,7 @@ public class AgentOrchestrator {
                 }
                 saveAssistantMessage(guard, projectId, userId, fullContent);
             }
+            dropStandingSchedule(guard, messages); // 只给模型看，不进记忆
             // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
             // 交办的后台运行不写项目/用户记忆（dev-board#2509）
             String memoryTurnTag = PlatformTurnScope.current();
@@ -8174,6 +8181,12 @@ public class AgentOrchestrator {
         if (guard.dateFilesNote == null) return;
         messages.remove(guard.dateFilesNote);
         guard.dateFilesNote = null;
+    }
+
+    private static void dropStandingSchedule(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        if (guard.standingSchedule == null) return;
+        messages.remove(guard.standingSchedule);
+        guard.standingSchedule = null;
     }
 
     /** 助理对话里跟在 {@link #standingRequestNote} 后面的一句：先定是哪个案件。 */

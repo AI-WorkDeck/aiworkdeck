@@ -146,16 +146,16 @@ class StandingClockTest {
     }
 
     @Test
-    @DisplayName("附在提示末尾的一句：读得准写频率和时间，时间读不准只写频率，读不出不写（中英）")
+    @DisplayName("单独的一句（以「如果这一轮要设交办」开头，不催它去设）：读得准写频率和时间，时间读不准只写频率，读不出不写（中英）")
     void theNoteSentence() {
         String zh = StandingRequest.scheduleNote("每周一上午 9 点帮我整理进展");
-        assertTrue(zh.contains("频率是每周一、时间是 09:00") && zh.contains("dayOfWeek=1"), zh);
+        assertTrue(zh.contains("如果这一轮要设交办：律师原话的频率是每周一、时间是 09:00") && zh.contains("照这个填，不要改") && zh.contains("dayOfWeek=1"), zh);
         String half = StandingRequest.scheduleNote("每天 9 点提醒我看期限");
-        assertTrue(half.contains("频率是每天") && !half.contains("时间") && !half.contains("timeOfDay"), half);
+        assertTrue(half.contains("频率是每天") && !half.contains("时间是") && !half.contains("timeOfDay"), half);
         assertEquals("", StandingRequest.scheduleNote("以后对方每发来新文件，先出摘要和风险清单"));
         assertEquals("", StandingRequest.scheduleNote(null));
         String en = AppLanguageScope.call("en-US", () -> StandingRequest.scheduleNote("Remind me every Monday at 9 am to review Matter B"));
-        assertTrue(en.contains("every Monday and the time is 09:00"), en);
+        assertTrue(en.contains("If you set up a standing instruction in this turn") && en.contains("every Monday and the time is 09:00"), en);
     }
 
     @ParameterizedTest
@@ -166,9 +166,11 @@ class StandingClockTest {
     @DisplayName("交办设不了的频率：先直说只能每天或每周某一天，再请律师选，选定前不出卡")
     void unsupportedSchedulesAskFirst(String text, String offer) {
         assertTrue(StandingRequest.matchesTypedMessage(text), text);
-        String note = StandingRequest.scheduleNote(text);
+        String note = StandingRequest.unsupportedNote(text);
+        assertEquals("", StandingRequest.scheduleNote(text));
         assertTrue(note.contains("只能设“每天”或“每周某一天”") && note.contains(offer) && note.contains("不要调用 create_assignment"), note);
         assertFalse(note.contains("frequency="), note);
+        assertTrue(note.indexOf("先用一句话说明这个频率现在设不了") < note.indexOf("再问律师"), "say so first, then ask: " + note);
     }
 
     @ParameterizedTest
@@ -181,15 +183,15 @@ class StandingClockTest {
     @DisplayName("设得了的交办里顺带提到「工作日 / 每月」：照常给提示，不说这种频率设不了")
     void aStrayWeekdayOrMonthDoesNotBlockAValidRequest(String text) {
         assertTrue(StandingRequest.matchesTypedMessage(text), text);
-        assertEquals("", StandingRequest.scheduleNote(text));
-        assertEquals("", AppLanguageScope.call("en-US", () -> StandingRequest.scheduleNote(text)));
+        assertEquals("", StandingRequest.scheduleNote(text) + StandingRequest.unsupportedNote(text));
+        assertEquals("", AppLanguageScope.call("en-US", () -> StandingRequest.unsupportedNote(text)));
     }
 
     @Test
     void unsupportedSchedulesAskFirstInEnglish() {
-        String day = AppLanguageScope.call("en-US", () -> StandingRequest.scheduleNote("Each weekday at 6 pm tell me what is scheduled for tomorrow across my matters"));
+        String day = AppLanguageScope.call("en-US", () -> StandingRequest.unsupportedNote("Each weekday at 6 pm tell me what is scheduled for tomorrow across my matters"));
         assertTrue(day.contains("the closest here is \"every day\", not \"every Monday\""), day);
-        String month = AppLanguageScope.call("en-US", () -> StandingRequest.scheduleNote("Every month on the 5th at 10:00 remind me to check the rent"));
+        String month = AppLanguageScope.call("en-US", () -> StandingRequest.unsupportedNote("Every month on the 5th at 10:00 remind me to check the rent"));
         assertTrue(month.contains("cannot be done as asked"), month);
     }
 
@@ -216,7 +218,7 @@ class StandingClockTest {
     void printTheReviewTable() {
         for (String s : REVIEW.split("｜")) {
             boolean hint = StandingRequest.matchesTypedMessage(s);
-            System.out.println("[REVIEW] " + hint + " | " + reading(s) + " | " + (hint && StandingRequest.scheduleNote(s).contains("现在设不了") ? "ask" : "-") + " | " + s);
+            System.out.println("[REVIEW] " + hint + " | " + reading(s) + " | " + (hint && !StandingRequest.unsupportedNote(s).isEmpty() ? "ask" : "-") + " | " + s);
         }
     }
 

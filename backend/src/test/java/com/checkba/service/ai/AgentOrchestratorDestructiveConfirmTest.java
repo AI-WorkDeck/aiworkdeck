@@ -830,6 +830,53 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertTrue(en.contains("nothing was set to repeat") && en.contains("Never tell the user it is set unless"), en);
     }
 
+    private static final String CLOCK_ASK = "每天早上 9 点把〈衡川重工〉这周要办的事列给我";
+    private static final String CLOCK_ARGS = "{\"title\":\"本周待办\",\"instruction\":\"列出这周要办的事\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"DAILY\",\"timeOfDay\":\"09:00\"}";
+
+    private static AiMessage readFile(String id) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id(id).name("extract_file_text").arguments("{\"fileId\":3}").build()));
+    }
+
+    /** 一次请求里，除律师那句话之外给模型看的提示。 */
+    private static List<String> hints(List<ChatMessage> messages) {
+        return messages.stream().filter(m -> m instanceof dev.langchain4j.data.message.UserMessage)
+                .map(m -> ((dev.langchain4j.data.message.UserMessage) m).singleText())
+                .filter(t -> t.startsWith("[系统提示]")).toList();
+    }
+
+    @Test
+    @DisplayName("先读两轮文件、第三轮才设交办：第三轮只剩频率与时间那一句，主提示一个字都不在；出卡后没有下一次请求，下一条消息也不带")
+    void theScheduleSentenceIsStillThereInRoundThree() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("extract_file_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("正文", null, true));
+        ScriptModel model = runAs("conv-round3", "AGENT", CLOCK_ASK, readFile("r1"), readFile("r2"),
+                assignmentCall(CLOCK_ARGS), AiMessage.from("不该用到"));
+        String sentence = com.checkba.service.assignment.StandingRequest.scheduleNote(CLOCK_ASK);
+        assertTrue(sentence.contains("frequency=DAILY, timeOfDay=09:00"), sentence);
+        assertEquals(1, notes(model.sent.get(0)));
+        assertEquals(List.of(AgentOrchestrator.standingRequestNote(), sentence), hints(model.sent.get(0)));
+        assertEquals(List.of(sentence), hints(model.sent.get(1)));
+        assertEquals(List.of(sentence), hints(model.sent.get(2)), "round three: that one sentence and nothing else of the note");
+        assertFalse(model.sent.get(2).stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage
+                && String.valueOf(m).contains("create_assignment")), "no instruction to call the tool");
+        assertNotNull(askUserEvent());
+        assertEquals(3, model.calls.get(), "the card ends the turn: no further request can carry the sentence");
+
+        ScriptModel next = runAs("conv-round3", "AGENT", "好的，谢谢", AiMessage.from("不客气。"));
+        assertEquals(List.of(), hints(next.sent.get(0)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"以后对方每发来新文件，先出摘要和风险清单", "每个工作日下午 6 点，告诉我三个案件明天有什么安排", "每天 3 点和 5 点各提醒我一次"})
+    @DisplayName("没读出频率、或这种频率设不了：第一轮之后什么提示都不留")
+    void nothingStaysWhenNoScheduleWasRead(String ask) {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("extract_file_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("正文", null, true));
+        ScriptModel model = runAs("conv-nosched-" + Math.abs(ask.hashCode()), "AGENT", ask, readFile("r1"), AiMessage.from("回答。"));
+        assertEquals(1, hints(model.sent.get(0)).size());
+        assertEquals(List.of(), hints(model.sent.get(1)));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"AGENT-unmatched", "ASK", "PLAN", "AGENT-not-offered"})
     @DisplayName("没匹配、ASK / PLAN、交办工具不在场（网页 / 客户 / Office / 散件 / 随手 / 服务器）：发给模型的与流出的都和以前一样")

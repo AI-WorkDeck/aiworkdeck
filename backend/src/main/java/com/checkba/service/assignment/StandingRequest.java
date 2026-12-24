@@ -70,7 +70,12 @@ public final class StandingRequest {
                 && EN_DATE_ACTION.matcher(text).find();
     }
 
-    /** 程序从原话读出的频率与时间，贴在交办提示末尾（只给模型看）；读不准时为空串。 */
+    /** 律师要的频率交办设不了时，贴在交办提示末尾的一段（只给模型看）；其余为空串。 */
+    public static String unsupportedNote(String message) {
+        return StandingClock.unsupportedNote(message);
+    }
+
+    /** 程序从原话读出的频率与时间，单独一条提示（只给模型看）；读不准或设不了时为空串。 */
     public static String scheduleNote(String message) {
         return StandingClock.note(message);
     }

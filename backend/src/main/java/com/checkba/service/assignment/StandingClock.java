@@ -109,43 +109,49 @@ final class StandingClock {
         return kind.matches("[1-7]") ? new Reading(AssistantAssignment.WEEKLY, Integer.valueOf(kind), time) : null;
     }
 
-    /** 贴在交办提示末尾、只给模型看的一句：读出的频率与时间，或「这种频率设不了，先问律师」；读不出时为空串。 */
-    static String note(String text) {
-        if (text == null) return "";
-        Reading r = read(text);
-        if (r == null) {
-            String offerZh, offerEn;
-            Scan s = scan(text);
-            // 只看这句请求自己的重复词：别处的「3 个工作日内」「每月底我再看」不算，那些照常可以设
-            String kind = s == null ? "" : s.unsupported();
-            if ("O".equals(kind)) {
+    /** 要的频率交办设不了（工作日 / 每月 / 一周多天）时贴在交办提示末尾的一段，只给模型看；其余为空串。 */
+    static String unsupportedNote(String text) {
+        // 只看这句请求自己的重复词：别处的「3 个工作日内」「每月底我再看」不算，那些照常可以设
+        Scan s = scan(text);
+        String offerZh, offerEn;
+        switch (s == null ? "" : s.unsupported()) {
+            case "O" -> {
                 offerZh = "这里最接近的是“每天”，不是每周一";
                 offerEn = "the closest here is \"every day\", not \"every Monday\"";
-            } else if ("M".equals(kind)) {
+            }
+            case "M" -> {
                 offerZh = "律师要的频率没有接近的，说明照原话设不了，可以问要不要改成每周某一天";
                 offerEn = "nothing is close to what was asked, so say it cannot be done as asked; one day each week may be offered";
-            } else if ("X".equals(kind)) {
+            }
+            case "X" -> {
                 offerZh = "这里可以每周只选一天，或改成每天";
                 offerEn = "here that is one of the days, or every day";
-            } else {
+            }
+            default -> {
                 return "";
             }
-            return LangText.of("如果是交办：律师要的频率现在设不了，先直说目前只能设“每天”或“每周某一天”，再给出最接近的选择请律师选（" + offerZh
-                            + "）；律师选定之前不要调用 create_assignment，也不要自己换成别的频率。",
-                    " If it is a standing instruction: the schedule asked for is not available, so first say plainly that only \"every day\" or \"one day each week\" can be set right now, "
-                            + "then offer the closest choice and let the lawyer choose (" + offerEn
-                            + "). Do not call create_assignment or switch to another frequency until the lawyer has chosen.");
         }
+        return LangText.of("如果是交办：律师要的频率现在设不了。先用一句话说明这个频率现在设不了、目前只能设“每天”或“每周某一天”，再问律师要哪一种（" + offerZh
+                        + "）；用 ask_user 问时，把这句说明写在问题的开头，不要只列选项。律师选定之前不要调用 create_assignment，也不要自己换成别的频率。",
+                " If it is a standing instruction: the schedule asked for is not available. First say in one sentence that this schedule cannot be set right now and that only \"every day\" or "
+                        + "\"one day each week\" can be; only then ask which the lawyer wants (" + offerEn
+                        + "). When you ask with ask_user, put that sentence at the start of the question; do not just list choices. Do not call create_assignment or switch to another frequency until the lawyer has chosen.");
+    }
+
+    /** 从原话读出的频率与时间，单独一条、整个回合都留着，只给模型看；读不出时为空串。只说「要设的话照这个填」，不催它去设。 */
+    static String note(String text) {
+        Reading r = read(text);
+        if (r == null) return "";
         int d = r.dayOfWeek() == null ? 0 : r.dayOfWeek();
         String args = "frequency=" + r.frequency() + (d == 0 ? "" : ", dayOfWeek=" + d) + (r.time() == null ? "" : ", timeOfDay=" + r.time());
         String zh = d == 0 ? "每天" : "每周" + ZH_DAYS.charAt(d - 1);
         String en = d == 0 ? "every day" : "every " + capital(EN_DAY.split("\\|")[d - 1]);
         return r.time() == null
-                ? LangText.of("律师原话的频率是" + zh + "（" + args + "）；确认卡照这个频率填，不要改成别的频率。",
-                        " The frequency in the lawyer's own words is " + en + " (" + args + "); fill the confirmation card with it and do not change it.")
-                : LangText.of("律师原话的频率是" + zh + "、时间是 " + r.time() + "（" + args + "）；确认卡照这个填，不要改成别的频率或时间；要问范围可以问，问完仍用这个频率和时间。",
-                        " In the lawyer's own words the frequency is " + en + " and the time is " + r.time() + " (" + args
-                                + "); fill the confirmation card with exactly these and do not change either. You may ask about scope, but keep this frequency and time afterwards.");
+                ? LangText.of("[系统提示] 如果这一轮要设交办：律师原话的频率是" + zh + "（" + args + "），照这个填，不要改。",
+                        "[System note] If you set up a standing instruction in this turn: in the lawyer's own words the frequency is " + en + " (" + args + "); use exactly this.")
+                : LangText.of("[系统提示] 如果这一轮要设交办：律师原话的频率是" + zh + "、时间是 " + r.time() + "（" + args + "），照这个填，不要改。",
+                        "[System note] If you set up a standing instruction in this turn: in the lawyer's own words the frequency is " + en + " and the time is " + r.time()
+                                + " (" + args + "); use exactly these.");
     }
 
     private static String capital(String s) {
