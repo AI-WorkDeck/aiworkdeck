@@ -40,7 +40,7 @@ test('main.js sets the id before any window or notification, and repairs shortcu
   for (const later of ['new BrowserWindow(', 'showErrorBox(', '\napp.whenReady()', 'new Notification(']) {
     assert.ok(set < main.indexOf(later), later)
   }
-  assert.match(main, /app\.whenReady\(\)\.then\(\(\) => \{\n {2}windowsAppId\.repairShortcutIds\(/)
+  assert.match(main, /app\.whenReady\(\)\.then\(\(\) => \{\r?\n {2}windowsAppId\.repairShortcutIds\(/)
 })
 
 const exe = 'C:\\Users\\u\\AppData\\Local\\Programs\\AI WorkDeck\\AI WorkDeck.exe'
