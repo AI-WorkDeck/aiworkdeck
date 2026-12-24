@@ -99,7 +99,7 @@ public class ContentSearchTools implements AgentToolComponent {
         try {
             result = contentSearchService.searchContent(projectId, request);
         } catch (Exception e) {
-            log.warn("search_project_content failed", e);
+            log.warn("search_project_content failed", LogSafe.trace(e));
             return "Error: content search failed: " + e.getMessage();
         }
         List<SearchResult.FileSearchResult> files =
