@@ -270,6 +270,35 @@ class AgentOrchestratorInboxTest {
         assertEquals(AgentInboxService.PENDING, noProject.getState());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void anInterjectionCancelsTheNotSetSentence(boolean interject) throws Exception {
+        var assignments = mock(com.checkba.service.ai.tools.AssignmentTools.class);
+        when(assignments.offeredIn(any(), any(), anyString())).thenReturn(true);
+        orchestrator.setAssignmentTools(assignments);
+        when(tools.hasTool("create_assignment")).thenReturn(true);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
+                AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("好的。")));
+        var ask = request("每天 06:56 把这周要办的事列给我", "clock-first", "steer");
+        ask.setMode("AGENT");
+        var first = inbox.submit(ask, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        if (interject) inbox.submit(request("算了不用设", "clock-steer", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(2, modelRequests.size());
+        assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains("还没有设成")), sseEvents.toString());
+    }
+
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
 
     private com.checkba.service.assistant.AssistantChatPolicy assistantWorkspace(ClientCapabilityService caps) {
