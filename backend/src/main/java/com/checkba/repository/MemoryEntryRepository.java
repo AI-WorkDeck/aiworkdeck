@@ -23,14 +23,14 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
      * 根据项目ID查找记忆
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation')) ORDER BY m.createdAt DESC")
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file')) ORDER BY m.createdAt DESC")
     List<MemoryEntry> findByProjectIdOrderByCreatedAtDesc(@Param("projectId") Long projectId);
 
     /**
      * 根据项目ID和类型查找记忆
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND m.memoryType = :memoryType " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation')) ORDER BY m.importanceScore DESC")
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file')) ORDER BY m.importanceScore DESC")
     List<MemoryEntry> findByProjectIdAndMemoryTypeOrderByImportanceScoreDesc(
             @Param("projectId") Long projectId, @Param("memoryType") String memoryType);
 
@@ -38,7 +38,7 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
      * 根据项目ID查找受保护的记忆
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND m.isProtected = true " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation'))")
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file'))")
     List<MemoryEntry> findByProjectIdAndIsProtectedTrue(@Param("projectId") Long projectId);
 
     /**
@@ -53,7 +53,7 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
      * 根据关键词模糊搜索记忆
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation')) " +
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file')) " +
            "AND (LOWER(m.memoryKey) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
            "OR LOWER(m.memoryValue) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
            "ORDER BY m.importanceScore DESC")
@@ -65,7 +65,7 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
      * 根据项目ID和类型搜索记忆
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation')) " +
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file')) " +
            "AND (:memoryType IS NULL OR m.memoryType = :memoryType) " +
            "AND (LOWER(m.memoryKey) LIKE LOWER(CONCAT('%', :keyword, '%')) " +
            "OR LOWER(m.memoryValue) LIKE LOWER(CONCAT('%', :keyword, '%'))) " +
@@ -79,7 +79,7 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
      * 获取项目最重要的记忆
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation')) " +
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file')) " +
            "ORDER BY m.importanceScore DESC, m.createdAt DESC")
     List<MemoryEntry> findTopImportantMemories(@Param("projectId") Long projectId, Pageable pageable);
 
@@ -141,12 +141,16 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
      * 按项目与一组 memoryKey 查找记忆（证据账本的"已被更新"信号检测用）
      */
     @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND m.memoryKey IN :memoryKeys " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation'))")
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file'))")
     List<MemoryEntry> findByProjectIdAndMemoryKeyIn(@Param("projectId") Long projectId,
                                                      @Param("memoryKeys") java.util.Collection<String> memoryKeys);
 
     /** Markdown 文档派生索引与 Git 同步按跨机器稳定 uid 对接。 */
     java.util.Optional<MemoryEntry> findFirstByUid(String uid);
+
+    /** 只属于某一次对话的记忆：项目里的其他人与其他对话都不该看到（dev-board#2668）。 */
+    @Query("SELECT m.uid FROM MemoryEntry m WHERE m.projectId = :projectId AND m.scope = 'conversation' AND m.uid IS NOT NULL")
+    java.util.Set<String> findConversationOnlyUids(@Param("projectId") Long projectId);
 
     /**
      * Git 记忆同步：项目领域的全部行（project/file/conversation 作用域）
@@ -162,13 +166,13 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
      * 统计项目的记忆数量
      */
     @Query("SELECT COUNT(m) FROM MemoryEntry m WHERE m.projectId = :projectId " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation'))")
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file'))")
     long countByProjectId(@Param("projectId") Long projectId);
 
     /**
      * 统计项目各类型记忆数量
      */
     @Query("SELECT m.memoryType, COUNT(m) FROM MemoryEntry m WHERE m.projectId = :projectId " +
-           "AND (m.scope IS NULL OR m.scope IN ('project', 'file', 'conversation')) GROUP BY m.memoryType")
+           "AND (m.scope IS NULL OR m.scope IN ('project', 'file')) GROUP BY m.memoryType")
     List<Object[]> countByProjectIdGroupByType(@Param("projectId") Long projectId);
 }

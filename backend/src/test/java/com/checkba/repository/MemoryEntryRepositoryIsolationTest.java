@@ -22,11 +22,12 @@ class MemoryEntryRepositoryIsolationTest {
     void projectRetrievalCannotLeakUserOrGlobalRowsThatCarryAProjectId() {
         MemoryEntry project = save("project", "可见事实");
         save("file", "可见文件事实");
-        save("conversation", "可见对话事实");
+        save("conversation", "只在一次对话里的事实");
         save("user", "私有偏好");
         save("global", "全局资料");
 
-        assertEquals(Set.of("可见事实", "可见文件事实", "可见对话事实"),
+        // 只属于一次对话的记忆也不进项目检索（dev-board#2668）
+        assertEquals(Set.of("可见事实", "可见文件事实"),
                 repository.findTopImportantMemories(9L, PageRequest.of(0, 10)).stream()
                         .map(MemoryEntry::getMemoryValue).collect(java.util.stream.Collectors.toSet()));
         assertEquals(List.of(project.getId()), repository.searchByKeywordAndType(

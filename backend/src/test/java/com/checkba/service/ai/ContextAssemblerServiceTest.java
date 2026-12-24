@@ -86,6 +86,24 @@ class ContextAssemblerServiceTest {
         assembler.setMemoryDocumentServiceForTest(memoryDocumentService);
     }
 
+    /** dev-board#2668：只属于这次对话的记忆不在项目索引里，由提示单独列出；关键词检索带上这次对话。 */
+    @Test
+    void notesOfTheRunningConversationAreInThePrompt() {
+        MemoryManager memory = mock(MemoryManager.class);
+        when(memory.getProjectMemory(anyLong())).thenReturn(Optional.empty());
+        com.checkba.model.entity.MemoryEntry note = com.checkba.model.entity.MemoryEntry.builder()
+                .memoryKey("底价").memoryValue("客户的底价是八千万").scope("conversation").conversationId("conv-1").build();
+        when(memory.retrieveConversationMemories(88L, "conv-1")).thenReturn(List.of(note));
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "memoryManager", memory);
+        String here = ((SystemMessage) assembler.assemble("conv-1", "run-1", "你好", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertTrue(here.indexOf("- 底价 — 客户的底价是八千万") > here.indexOf(ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR));
+        org.mockito.Mockito.verify(memory).retrieveMemories(88L, "你好", null, 5, "conv-1");
+        String elsewhere = ((SystemMessage) assembler.assemble("conv-2", "run-2", "你好", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(elsewhere.contains("底价"));
+    }
+
     /** A3（dev-board#1998）：每轮把团队知识库的提醒与相关摘录放进 system 的易变段，问题原文交给检索。 */
     @Test
     void teamVaultExcerptsAreInjectedForTheTurnQuestion() {
@@ -2007,7 +2025,7 @@ class ContextAssemblerServiceTest {
         com.checkba.model.entity.MemoryEntry hit = new com.checkba.model.entity.MemoryEntry();
         hit.setMemoryKey("交割先决条件");
         hit.setMemoryValue("反垄断审批通过");
-        when(memory.retrieveMemories(anyLong(), anyString(), any(), anyInt())).thenReturn(List.of(hit));
+        when(memory.retrieveMemories(anyLong(), anyString(), any(), anyInt(), any())).thenReturn(List.of(hit));
         when(memory.formatAsEvidenceLedger(any())).thenReturn("- 交割先决条件：反垄断审批通过\n");
         com.checkba.model.entity.MemoryEntry pref = new com.checkba.model.entity.MemoryEntry();
         pref.setMemoryKey("行文习惯");

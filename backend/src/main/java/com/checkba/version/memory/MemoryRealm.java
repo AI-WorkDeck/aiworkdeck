@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  *
  * 仓库拓扑（spec Phase A）：
  *   user-{userId}-memory     —— user/global 作用域，owner-only 访问
- *   project-{projectId}-memory —— project/file/conversation 作用域，复用项目成员权限
+ *   project-{projectId}-memory —— project/file 作用域，复用项目成员权限
  *
  * repoKey 是**本机**的领域标识（ownerId 是本机数据库里的 userId/projectId）；
  * 远端 URL 里指向哪个仓库由 MemoryRemote.url 全量给出，两者不要求同名——
@@ -27,8 +27,8 @@ public record MemoryRealm(Kind kind, long ownerId) {
 
     /** user 领域同步的记忆作用域。 */
     public static final List<String> USER_SCOPES = List.of("user", "global");
-    /** project 领域同步的记忆作用域。 */
-    public static final List<String> PROJECT_SCOPES = List.of("project", "file", "conversation");
+    /** project 领域同步的记忆作用域。conversation 只属于一次对话，不随项目同步给别人。 */
+    public static final List<String> PROJECT_SCOPES = List.of("project", "file");
 
     public static MemoryRealm user(long userId) {
         return new MemoryRealm(Kind.USER, userId);
