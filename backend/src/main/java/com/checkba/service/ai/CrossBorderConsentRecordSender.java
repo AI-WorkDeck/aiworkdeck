@@ -31,6 +31,8 @@ public class CrossBorderConsentRecordSender {
     private final SystemSettingService settings;
     private final boolean localMode;
     private Instant notBefore = Instant.MIN;
+    /** 官网不认的那把 Key：同一把不再拿去试，等重新登录。 */
+    private String refusedKey;
 
     public CrossBorderConsentRecordSender(CrossBorderConsentService consent, AccountService account, SystemSettingService settings,
                                           @Value("${security.local-mode:false}") boolean localMode) {
@@ -52,11 +54,9 @@ public class CrossBorderConsentRecordSender {
 
     private void sendAll() {
         AccountService.ConnectionSnapshot connection = account.connectionSnapshot();
-        if (connection == null || connection.key() == null) return;
+        if (connection == null || connection.key() == null || connection.key().equals(refusedKey)) return;
         consent.queueEarlier();
-        String who = consent.currentAccountIdentity();
         String site = consent.currentSite();
-        if (who == null || !account.isCurrentConnection(connection)) return;
         for (Map.Entry<String, CrossBorderConsentService.Answer> entry : consent.outbox().entrySet()) {
             CrossBorderConsentService.Answer a = entry.getValue();
             if (a.held() && CrossBorderConsentService.isFresh(a.answeredAt())) continue;
@@ -64,7 +64,9 @@ public class CrossBorderConsentRecordSender {
                 settings.remove(entry.getKey());   // 勾了同意却没有连上账户：不是任何人的
                 continue;
             }
-            if (!a.account().equals(who) || !a.site().equals(site)) continue;
+            // 先认人，再确认这期间没有换过连接，然后才用它的 Key
+            if (!consent.isConnected(a.account()) || !a.site().equals(site)) continue;
+            if (!account.isCurrentConnection(connection)) return;
             int status = account.sendConsentRecord(connection, fields(a));
             if (status == 200) {
                 settings.remove(entry.getKey());
@@ -73,6 +75,7 @@ public class CrossBorderConsentRecordSender {
                 settings.remove(entry.getKey());
             } else {
                 settings.set(entry.getKey(), CrossBorderConsentService.write(a.retry()));
+                if (status == 401 || status == 403) refusedKey = connection.key();
                 pause("status " + status);
                 return;
             }

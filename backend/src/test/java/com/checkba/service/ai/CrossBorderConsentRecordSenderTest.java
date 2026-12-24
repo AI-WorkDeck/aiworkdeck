@@ -21,7 +21,7 @@ import static org.mockito.Mockito.*;
 /** 桌面端把同意与撤回送去官网留痕（dev-board#2650）：不丢、不重、不记到别人名下、不说成是刚同意的。 */
 class CrossBorderConsentRecordSenderTest {
 
-    private final Map<String, String> stored = new HashMap<>();
+    private final Map<String, String> stored = new java.util.concurrent.ConcurrentHashMap<>();
     private final List<Map<String, Object>> sent = new ArrayList<>();
     private final List<String> sentTo = new ArrayList<>();
     private AccountService account;
@@ -41,6 +41,11 @@ class CrossBorderConsentRecordSenderTest {
         when(settings.getByPrefix(anyString())).thenAnswer(i -> {
             Map<String, String> found = new HashMap<>();
             stored.forEach((k, v) -> { if (k.startsWith(i.getArgument(0))) found.put(k, v); });
+            return found;
+        });
+        when(settings.getMany(anyMap())).thenAnswer(i -> {
+            Map<String, String> found = new HashMap<>(i.<Map<String, String>>getArgument(0));
+            found.replaceAll((k, v) -> stored.getOrDefault(k, v));
             return found;
         });
         account = mock(AccountService.class);
@@ -168,6 +173,76 @@ class CrossBorderConsentRecordSenderTest {
     }
 
     @Test
+    @DisplayName("老盘没有 accountId：先按 Key 指纹记，之后补到 accountId，照样送到；换了 Key 的别人不送")
+    void theOwnerStaysTheSameWhenTheAccountIdArrivesLater() {
+        stored.put(CrossBorderConsentService.KEY_AT, "2026-11-03T04:05:06Z");
+        stored.put(CrossBorderConsentService.KEY_VERSION, "2026-10-29");
+        connected = null;
+        when(account.accountFingerprintOrNull()).thenReturn("f1");
+        consent.queueEarlier();
+        assertEquals("fp:f1", consent.outbox().values().iterator().next().account());
+        connected = "acct-b";
+        when(account.accountFingerprintOrNull()).thenReturn("f2");
+        send();
+        assertTrue(sent.isEmpty());
+        connected = "acct-a";
+        when(account.accountFingerprintOrNull()).thenReturn("f1");
+        send();
+        assertEquals(List.of("yes backfill"), answers());
+    }
+
+    @Test
+    @DisplayName("升级前的同意属于另一个账户：等那个账户再连上才补记，期间别人同意也不会把它盖掉")
+    void earlierConsentOfAnotherAccountWaitsForIt() {
+        stored.put(CrossBorderConsentService.KEY_AT, "2026-11-03T04:05:06Z");
+        stored.put(CrossBorderConsentService.KEY_VERSION, "2026-10-29");
+        stored.put(CrossBorderConsentService.KEY_ACCOUNT, "acct-a");
+        stored.put(CrossBorderConsentService.KEY_SITE, "cn");
+        connected = "acct-b";
+        consent.record();
+        send();
+        assertEquals(List.of("yes live"), answers());
+        connected = "acct-a";
+        send();
+        assertEquals(List.of("yes live", "yes backfill"), answers());
+        assertEquals(List.of("key-acct-b", "key-acct-a"), sentTo);
+    }
+
+    @Test
+    @DisplayName("送出任务与撤回同时跑：升级前的同意只补一条")
+    void earlierConsentIsAddedOnceEvenAtTheSameMoment() throws Exception {
+        for (int round = 0; round < 50; round++) {
+            stored.clear();
+            stored.put(CrossBorderConsentService.KEY_AT, "2026-11-03T04:05:06Z");
+            stored.put(CrossBorderConsentService.KEY_VERSION, "2026-10-29");
+            var start = new java.util.concurrent.CyclicBarrier(2);
+            var other = new Thread(() -> { try { start.await(); consent.queueEarlier(); } catch (Exception e) { throw new IllegalStateException(e); } });
+            other.start();
+            start.await();
+            consent.withdraw();
+            other.join();
+            assertEquals(1, consent.outbox().values().stream().filter(a -> a.kind().equals("backfill")).count());
+            assertEquals(2, consent.outbox().size());
+        }
+    }
+
+    @Test
+    @DisplayName("官网不认这把 Key：不拿它反复试，重新登录后再送")
+    void aRefusedKeyIsNotTriedAgain() {
+        consent.record();
+        CrossBorderConsentRecordSender sender = new CrossBorderConsentRecordSender(consent, account, settings, true);
+        status = 401;
+        sender.send();
+        ReflectionTestUtils.setField(sender, "notBefore", Instant.MIN);
+        sender.send();
+        assertEquals(1, sent.size());
+        when(account.connectionSnapshot()).thenReturn(new AccountService.ConnectionSnapshot("https://site.test", "new-key", "f", 2));
+        status = 200;
+        sender.send();
+        assertEquals(List.of("yes live", "yes retry"), answers());
+    }
+
+    @Test
     @DisplayName("登录弹层里勾的：连上谁就是谁的，换成 B 时不会记到 A 名下")
     void tickAtSignInBelongsToTheAccountThatConnects() {
         tickAtSignIn();
@@ -222,7 +297,7 @@ class CrossBorderConsentRecordSenderTest {
         consent.setLocalMode(false);
         consent.record();
         assertTrue(consent.outbox().isEmpty());
-        assertNull(stored.get(CrossBorderConsentService.KEY_LOGGED_AT));
+        assertNull(stored.get(CrossBorderConsentService.KEY_EARLIER_DONE));
         new CrossBorderConsentRecordSender(consent, account, settings, false).send();
         assertTrue(sent.isEmpty());
         ReflectionTestUtils.invokeMethod(consent, "queueEarlier");

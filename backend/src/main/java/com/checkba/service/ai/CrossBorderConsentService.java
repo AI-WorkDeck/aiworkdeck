@@ -64,8 +64,8 @@ public class CrossBorderConsentService {
      * 由 {@link CrossBorderConsentRecordSender} 送出。只有 {@link Answer} 里这几项，不许加电脑名、IP、邮箱。
      */
     static final String KEY_OUTBOX = "ai.crossBorder.outbox.";
-    /** 现在这份同意（{@link #KEY_AT}）已经写过留痕的时间；对不上 = 升级前留下的，要补记一次。 */
-    static final String KEY_LOGGED_AT = "ai.crossBorder.consentLoggedAt";
+    /** 有值 = 升级前留在本机的那份同意已经处理过（补记了，或本来就没有）；以后的每次回答都当场留痕。 */
+    static final String KEY_EARLIER_DONE = "ai.crossBorder.earlierDone";
 
     /** 记同意到连上账户之间允许的最长间隔（扫码登录可能要几分钟）。 */
     static final Duration PENDING_WINDOW = Duration.ofMinutes(30);
@@ -151,7 +151,7 @@ public class CrossBorderConsentService {
     public void stampIdentity(Map<String, String> updates) {
         if (!updates.containsKey(KEY_AT)) return;
         String at = updates.get(KEY_AT);
-        queueEarlier(updates);
+        queueEarlier();
         queueAnswer(updates, at);
         if (at == null || at.isBlank()) {
             updates.put(KEY_ACCOUNT, "");
@@ -197,7 +197,7 @@ public class CrossBorderConsentService {
             // 官网只收毫秒；本机那份也照这个写，两边对得上
             String time = toMillis(at);
             updates.put(KEY_AT, time);
-            updates.put(KEY_LOGGED_AT, time);
+            updates.put(KEY_EARLIER_DONE, "1");
             queue(updates, "yes", time, updates.get(KEY_VERSION), "live", owner, true);
             return;
         }
@@ -205,28 +205,30 @@ public class CrossBorderConsentService {
         String given = settings.get(KEY_AT, "");
         if (given == null || given.isBlank() || !ownsStored(account)) return;
         // 还在等绑定的那次「同意」跟着放行，免得「撤回」先到
-        outbox().forEach((key, a) -> { if (a.held() && !owner.isEmpty() && owner.equals(a.account())) updates.put(key, write(a.of(owner))); });
+        outbox().forEach((key, a) -> { if (a.held() && !owner.isEmpty() && isConnected(a.account())) updates.put(key, write(a.of(a.account()))); });
         queue(updates, "no", toMillis(Instant.now().toString()), settings.get(KEY_VERSION, NOTICE_VERSION), "live", owner, false);
     }
 
-    /** 升级前就在本机的同意：注明是补记，时间用当时的。只补一次。 */
-    private void queueEarlier(Map<String, String> updates) {
+    /**
+     * 升级前就在本机的同意：注明是补记，时间用当时的，只补一次。回答之前与送出之前都会调，所以要串起来，
+     * 而且自己先落库：等调用方那次保存的话，两边会各补一条。归当时那个账户；那时没记账户的，归现在连着的这个。
+     */
+    synchronized void queueEarlier() {
         if (!keepsRecords()) return;
-        String at = settings.get(KEY_AT, "");
-        String account = currentAccountIdentity();
-        if (at == null || at.isBlank() || account == null || at.equals(settings.get(KEY_LOGGED_AT, "")) || !ownsStored(account)) return;
-        try {
-            queue(updates, "yes", toMillis(at), settings.get(KEY_VERSION, ""), "backfill", account, false);
-        } catch (java.time.DateTimeException unreadable) {
-            log.warn("本机的同意时间看不懂，无法补记");
-        }
-        updates.putIfAbsent(KEY_LOGGED_AT, at);
-    }
-
-    /** 送出前调：把升级前的那份补进来。 */
-    void queueEarlier() {
+        Map<String, String> now = settings.getMany(Map.of(KEY_AT, "", KEY_VERSION, "", KEY_SITE, "", KEY_ACCOUNT, "", KEY_EARLIER_DONE, ""));
+        if (!now.get(KEY_EARLIER_DONE).isBlank()) return;
         Map<String, String> updates = new LinkedHashMap<>();
-        queueEarlier(updates);
+        String at = now.get(KEY_AT), site = now.get(KEY_SITE);
+        if (!at.isBlank()) {
+            String owner = site.isBlank() ? currentAccountIdentity() : now.get(KEY_ACCOUNT);
+            if (owner == null || owner.isBlank() || !site.isBlank() && !site.equals(siteProfileService.currentSite())) return;
+            try {
+                queue(updates, "yes", toMillis(at), now.get(KEY_VERSION), "backfill", owner, false);
+            } catch (java.time.DateTimeException unreadable) {
+                log.warn("本机的同意时间看不懂，无法补记");
+            }
+        }
+        updates.put(KEY_EARLIER_DONE, "1");
         settings.setMany(updates);
     }
 
@@ -235,7 +237,12 @@ public class CrossBorderConsentService {
         String site = settings.get(KEY_SITE, null);
         if (site == null || site.isBlank()) return true;
         String owner = settings.get(KEY_ACCOUNT, "");
-        return site.equals(siteProfileService.currentSite()) && (owner == null || owner.isBlank() ? account == null : owner.equals(account));
+        return site.equals(siteProfileService.currentSite()) && (owner == null || owner.isBlank() ? account == null : isConnected(owner));
+    }
+
+    /** 是不是现在连着的账户。老盘先用 Key 指纹记，补到 accountId 之后还是同一个人。 */
+    boolean isConnected(String owner) {
+        return owner.equals(currentAccountIdentity()) || owner.equals("fp:" + accountService.accountFingerprintOrNull());
     }
 
     private void queue(Map<String, String> updates, String answer, String at, String version, String kind, String account, boolean held) {
