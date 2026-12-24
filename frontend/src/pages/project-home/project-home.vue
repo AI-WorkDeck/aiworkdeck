@@ -72,6 +72,7 @@ import TabsPlusMenu from '@/components/TabsPlusMenu.vue'
 import { getMyProjects, getCurrentUser as fetchCurrentUser, createFile } from '@/services/api.js'
 import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
 import { isDesktopHost } from '@/services/host.js'
+import { t } from '@/i18n'
 import { errorText } from '@/utils/errorToast.js'
 import { canEditProfile } from '@/utils/projectHomeFormat.js'
 import { SLOW_MS, loadOverviewPart, overviewPart } from '@/utils/projectOverviewStore.js'
@@ -217,7 +218,7 @@ export default {
         if (!file || !file.id) throw new Error('create file: empty response')
         this.onOpenFile({ fileId: file.id })
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('fileTree.createFileFailedRetry')), icon: 'none' })
+        uni.showToast({ title: errorText(e, t('fileTree.createFileFailedRetry')), icon: 'none' })
       }
     },
     onChooseFiles() {
@@ -231,7 +232,7 @@ export default {
       try {
         if (await run(this.projectId)) await loadOverviewPart(this.projectId, 'files', { restart: true })
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('fileTree.importFileFailedRetry')), icon: 'none' })
+        uni.showToast({ title: errorText(e, t('fileTree.importFileFailedRetry')), icon: 'none' })
       } finally {
         this.importing = false
       }

@@ -108,6 +108,12 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank
 
 export const settle = async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
 
+/** 与真的 vue-i18n（legacy 模式）一样：$t 挂在每个组件自己身上，卸载时删掉。卸载之后还用 this.$t 的，在这里就会报错 */
+export const i18nLikeProduct = {
+  beforeCreate() { this.$t = t },
+  unmounted() { delete this.$t },
+}
+
 const mounted = new Set()
 /** 断言中途失败时也要卸载：组件挂着零点定时器，进程会一直等它。 */
 export const cleanup = () => { for (const off of [...mounted]) off() }
@@ -124,7 +130,7 @@ export function mount(component, props, on = {}) {
   let vm
   const app = Vue.createApp({ render: () => Vue.h(component, { ...state, ...listeners, ref: (r) => { if (r) vm = r } }) })
   app.directive('awd-modal', {})
-  app.config.globalProperties.$t = t
+  app.mixin(i18nLikeProduct)
   app.config.globalProperties.$i18n = { locale: 'zh-CN' }
   app.config.globalProperties.$te = (key) => t(key) !== key
   app.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)

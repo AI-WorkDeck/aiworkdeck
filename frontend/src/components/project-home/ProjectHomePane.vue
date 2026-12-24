@@ -48,10 +48,9 @@
 </template>
 
 <script>
-import { keepDraft, saveField } from '@/components/project-home/profileWrites.js'
+import { keepDraft, saveErrorText, saveField } from '@/components/project-home/profileWrites.js'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import { dropHeldKey } from '@/components/project-home/actionGuard.js'
-import { errorText } from '@/utils/errorToast.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
 import { isLiveRun, loadErrorText } from '@/components/project-home/overviewNext.js'
@@ -219,7 +218,7 @@ export default {
       const result = await saveField(pid, fieldKey, value, expected)
       if (['saved', 'superseded', 'gone'].includes(result.state)) return
       const header = () => (pid === this.projectId ? this.$refs.profileHeader : null)
-      const say = () => uni.showToast({ title: errorText(result.error, this.$t('projects.saveFailed')), icon: 'none' })
+      const say = () => uni.showToast({ title: saveErrorText(result.error), icon: 'none' })
       if (result.state === 'forbidden') {
         if (header()) header().leaveEdit()
         this.$emit('access-refused')

@@ -6,6 +6,7 @@ import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.
 import { DIGEST_MS } from '@/utils/taskReminders.js'
 import { loadProjectTasks } from '@/utils/taskStore.js'
 import { SLOW_MS, adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
+import { t } from '@/i18n'
 import { errorText } from '@/utils/errorToast.js'
 import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
 import { isDesktopHost } from '@/services/host.js'
@@ -373,7 +374,7 @@ export const projectOverviewPaneMethods = {
       if (tree && tree.loadFiles) await tree.loadFiles()
       else await loadOverviewPart(pid, 'files', { restart: true })
     } catch (e) {
-      uni.showToast({ title: errorText(e, this.$t('fileTree.importFileFailedRetry')), icon: 'none' })
+      uni.showToast({ title: errorText(e, t('fileTree.importFileFailedRetry')), icon: 'none' })
     } finally {
       this.projectImporting = false
     }

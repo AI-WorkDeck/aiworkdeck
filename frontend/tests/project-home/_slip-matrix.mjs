@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { profileServer } from './_profile-server.mjs'
-import { cleanup, loadApp, t, Vue } from './_overview-mount.mjs'
+import { cleanup, i18nLikeProduct, loadApp, t, Vue } from './_overview-mount.mjs'
 
 /** 让已经到点的事都办完。比夹具里的 settle 轻：这里要跑几千遍 */
 export const settle = async () => { for (let i = 0; i < 4; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
@@ -140,7 +140,7 @@ function homePage(app, w, on) {
   }
 }
 function start(instance, el) {
-  instance.config.globalProperties.$t = t
+  instance.mixin(i18nLikeProduct)
   instance.config.globalProperties.$i18n = { locale: 'zh-CN' }
   instance.config.globalProperties.$te = (key) => t(key) !== key
   instance.config.compilerOptions.isCustomElement = (tag) => ['view', 'text'].includes(tag)

@@ -102,3 +102,10 @@ test('禁 emoji + 浅色', () => {
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(SRC))
   assert.ok(!SRC.includes('#212629'))
 })
+
+test('两种输入框都收得下后端那一列的长度：uni 的 input 不写 maxlength 只收 140 字，多出来的悄悄截掉', () => {
+  const java = readFileSync(new URL('../../../backend/src/main/java/com/checkba/model/entity/ProjectProfileField.java', import.meta.url), 'utf8')
+  const column = java.match(/@Column\(length = (\d+)\)\s+private String fieldValue;/)[1]
+  const boxes = [...CODE.matchAll(/class="profile-field-input[^>]*?maxlength="(\d+)"/g)].map((m) => m[1])
+  assert.deepEqual(boxes, [column, column])
+})

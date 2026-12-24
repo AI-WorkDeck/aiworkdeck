@@ -190,7 +190,6 @@ import { ICONS, fileGlyph } from '@/config/icons.js'
 import { fileKindClass } from '@/pages/project-overview/fileKind.js'
 import { host } from '@/services/host.js'
 import { onSessionChanged } from '@/utils/auth.js'
-import { errorText } from '@/utils/errorToast.js'
 import { personalName } from '@/utils/editorAuthor.js'
 import { formatActivityTime } from '@/utils/projectHomeFormat.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop, captureDroppedFiles } from '@/utils/fileTreeExternalDrop.js'
@@ -199,7 +198,7 @@ import { taskStore, loadProjectTasks, updateTask, subscribe } from '@/utils/task
 import { SLOW_MS, loadOverview, overviewPart, profileField } from '@/utils/projectOverviewStore.js'
 import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, loadErrorText, msToNextMidnight } from '@/components/project-home/overviewNext.js'
 import { DOUBLE_CLICK_MS, clickedJustNow, createActionGuard, dropHeldKey, dropKey, pressedOnCover, shieldEnter } from '@/components/project-home/actionGuard.js'
-import { completeNextStep, restoreNextStep } from '@/components/project-home/profileWrites.js'
+import { completeNextStep, restoreNextStep, saveErrorText } from '@/components/project-home/profileWrites.js'
 
 const UNDO_MS = 6000
 /** 占位行只要「有这一行」：算行时就不把下一步的文字带进来 */
@@ -784,7 +783,7 @@ export default {
     failed(e) {
       if (e.state === 'gone') return
       const error = e.state ? e.error : e
-      uni.showToast({ title: errorText(error, this.$t('projects.saveFailed')), icon: 'none' })
+      uni.showToast({ title: saveErrorText(error), icon: 'none' })
       if (error.reason === 'FORBIDDEN') this.$emit('access-refused')
     },
     /** 改状态。失败可能只是回包丢了、服务端已经改好：重取一次，已经是要的样子就算成了 */

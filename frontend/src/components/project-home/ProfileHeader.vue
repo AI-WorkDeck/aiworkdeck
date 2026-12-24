@@ -54,10 +54,12 @@
             @blur="onFieldBlur"
           />
 
-          <!-- 不用 uni 的 confirm：它挂在 keyup 上，用回车打开这个框时，同一次按键的 keyup 会立刻把它提交掉 -->
+          <!-- maxlength 要写：uni 的 input 缺省只收 140 字，多出来的悄悄截掉。2048 是后端这一列的长度。
+               不用 uni 的 confirm：它挂在 keyup 上，用回车打开这个框时，同一次按键的 keyup 会立刻把它提交掉 -->
           <input
             v-else-if="editingKey === f.fieldKey"
             class="profile-field-input"
+            :maxlength="2048"
             :value="draft"
             :placeholder="placeholderOf(f.fieldKey)"
             :focus="takeFocus"
@@ -529,8 +531,14 @@ export default {
   line-height: var(--awd-line-height-ui);
 }
 
+/* uni 的 input 自带 1.4em 的定高，加上内边距和边框后字的上下缘会被裁掉 */
+.profile-field-input {
+  height: var(--awd-control-sm);
+}
+
 .profile-field-input.is-multiline {
   display: block;
+  height: auto;
   margin: 0;
   font-family: inherit;
   resize: none; /* 固定三行，更长的在框里滚动 */

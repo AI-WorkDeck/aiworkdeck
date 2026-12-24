@@ -5,7 +5,10 @@
 // 有没有被别人改过、有没有权限，由后端在写入的那一刻判断（请求带上打开编辑时的原值 expected）。
 // 这里只负责发请求、把结果说清楚，和替用户留着没存成的字；不依赖任何页面还在不在。
 import { getProjectProfile, saveProjectProfileField, completeProjectNextStep, restoreProjectNextStep } from '@/services/api.js'
+import { t } from '@/i18n'
 import { getCurrentUser, onSessionChanged } from '@/utils/auth.js'
+import { errorText } from '@/utils/errorToast.js'
+import { toUserMessage } from '@/utils/userMessage.js'
 import { SLOW_MS, loadOverviewPart, onProfileWritten, putOverviewPart, putProfileField } from '@/utils/projectOverviewStore.js'
 import { noteTasksChangedElsewhere } from '@/utils/taskStore.js'
 
@@ -18,6 +21,15 @@ export const sameValue = (a, b) => normalizeField(a) === normalizeField(b)
 
 /** 库里存的值。系统推算的立项时间（source='default'）库里没有这一行 */
 export const storedValue = (field) => (!field || field.source === 'default' || field.fieldValue == null ? null : field.fieldValue)
+
+/**
+ * 没存成时说的话。用全局的 t，不用组件的 this.$t：请求回来时面板可能已经不在了，vue-i18n 卸载时把 $t 从组件上删掉，
+ * 再用它会报错，这一声就没了。超时不照搬通用的那句（说的是文件太大）。
+ */
+export function saveErrorText(error) {
+  const text = t('projects.saveFailed')
+  return toUserMessage(error).key === 'timeout' ? text : errorText(error, text)
+}
 
 const NEXT_STEP = 'nextStep'
 let session = 0

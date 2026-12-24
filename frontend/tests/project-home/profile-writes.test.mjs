@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { loadApp } from './_overview-mount.mjs'
+import { loadApp, t } from './_overview-mount.mjs'
 import { COLLEAGUE, FILLED, LATER, TASKS, blur, person, quiet, settle, world } from './_slip-matrix.mjs'
 
 const FIXTURE = new URL('../../../fixtures/project-overview/profile-value-normalize.json', import.meta.url)
@@ -176,4 +176,12 @@ five('5：撞上同事的新内容而左栏已经切走（在途时、提示正�
     assert.equal(me.home.$('.profile-conflict-text').textContent, COLLEAGUE)
     me.end()
   }
+})
+
+test('没存成时说的话：超时说「保存失败」，不把 timeout 原样给他看，也不照搬「文件较大时可以拆成几份」；断网等说得清原因的照旧', () => {
+  const { saveErrorText } = loadApp({ real: ['utils/errorToast.js'] }).load('components/project-home/profileWrites.js')
+  assert.equal(saveErrorText(new Error('timeout')), '保存失败')
+  assert.equal(saveErrorText({ errMsg: 'request:fail timeout' }), '保存失败')
+  assert.equal(saveErrorText({ errMsg: 'request:fail' }), t('errors.offline'))
+  assert.equal(saveErrorText(Object.assign(new Error('无权修改该项目'), { code: 1, reason: 'FORBIDDEN' })), '无权修改该项目')
 })
