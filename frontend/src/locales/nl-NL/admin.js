@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "Er wordt nog steeds een verouderde providerinstelling gebruikt",
   "legacyProviderBody": "Dit apparaat was eerder ingesteld op een lokaal model of uw eigen sleutel. AI verloopt nu via het officiële AI WorkDeck-kanaal en wordt verrekend via de Credits van uw account; vink hieronder de toestemming voor grensoverschrijdende doorgifte aan voordat u overschakelt.",
   "switchToOfficialChannel": "Overschakelen naar het officiële kanaal",
-  "switchNeedsConsent": "Geef eerst onder ‘{page}’ toestemming voor gegevensverwerking en schakel daarna over naar het officiële kanaal",
   "consentTitle": "Afzonderlijke toestemming voor het verstrekken van persoonsgegevens aan het buitenland",
   "consentCheckLabel": "Ik heb bovenstaande kennisgeving gelezen en geef toestemming voor het doorgeven van de betreffende inhoud aan de buitenlandse ontvanger voor verwerking",
   "consentAt": "Toestemming gegeven op {time}",

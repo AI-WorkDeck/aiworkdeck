@@ -3,7 +3,7 @@
 // 登录弹层的同意项与分段控件（问题 1、36、2+38）。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import zhOnboarding from '../../src/locales/zh-CN/onboarding.js'
 import enOnboarding from '../../src/locales/en-US/onboarding.js'
 
@@ -16,59 +16,47 @@ function extractMethod(name, nextName) {
   return source.slice(start, end)
 }
 
-function gateVm({ agreementChecked, crossBorderChecked, isPhoneSite = true, crossBorderApplies = true }) {
+function gate(agreementChecked) {
   const methods = new Function(`return ({${extractMethod('consentGatePassed', 'openLegalDoc')}})`)()
-  const vm = { agreementChecked, crossBorderChecked, isPhoneSite, crossBorderApplies, errorMsg: '', $t: (k) => k }
-  if (source.includes('    crossBorderKey(')) {
-    Object.assign(vm, new Function(`return ({${extractMethod('crossBorderKey', 'consentGatePassed')}})`)())
-  }
-  return { vm, pass: () => methods.consentGatePassed.call(vm) }
+  const vm = { agreementChecked, errorMsg: '', $t: (k) => k }
+  return { vm, passed: methods.consentGatePassed.call(vm) }
 }
 
-test('问题 1：两项都没勾时一次提示两项，不用被拦两次', () => {
-  const { vm, pass } = gateVm({ agreementChecked: false, crossBorderChecked: false })
-  assert.equal(pass(), false)
-  assert.equal(vm.errorMsg, 'onboarding.unlock.consentBothRequired')
-})
-
-test('问题 1：只缺一项时提示那一项；都勾了放行', () => {
-  let g = gateVm({ agreementChecked: false, crossBorderChecked: true })
-  assert.equal(g.pass(), false)
+test('登录只要求勾选协议；没勾时说出来', () => {
+  const g = gate(false)
+  assert.equal(g.passed, false)
   assert.equal(g.vm.errorMsg, 'onboarding.unlock.agreementRequired')
-  g = gateVm({ agreementChecked: true, crossBorderChecked: false, isPhoneSite: false })
-  assert.equal(g.pass(), false)
-  assert.equal(g.vm.errorMsg, 'onboarding.unlock.crossBorderRequired')
-  g = gateVm({ agreementChecked: true, crossBorderChecked: true })
-  assert.equal(g.pass(), true)
+  assert.equal(gate(true).passed, true)
 })
 
-test('问题 2+38：国内站勾选框、告知、提示统一用「可能涉及境外处理」口径；国际站不变', () => {
-  const g = gateVm({ agreementChecked: true, crossBorderChecked: false, isPhoneSite: true })
-  assert.equal(g.pass(), false)
-  assert.equal(g.vm.errorMsg, 'onboarding.unlock.crossBorderRequiredDomestic')
-  assert.match(source, /\$t\(crossBorderKey\('crossBorderLabel'\)\)/)
-  assert.match(source, /\$t\(this\.crossBorderKey\('crossBorderNoticeTitle'\)\)/)
-  assert.match(source, /\$t\(this\.crossBorderKey\('crossBorderNoticeBody'\)\)/)
-  const zh = zhOnboarding.unlock
-  for (const key of ['crossBorderLabelDomestic', 'crossBorderNoticeTitleDomestic', 'crossBorderNoticeBodyDomestic', 'crossBorderRequiredDomestic']) {
-    assert.ok(zh[key], key)
-    assert.doesNotMatch(zh[key], /跨境传输至境外模型服务商|OpenRouter/)
+test('dev-board#2650：登录和粘 Key 不问跨境同意，也不替用户记一份', async () => {
+  const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
+  const keyBox = admin.slice(admin.indexOf('<view class="account-consent">'), admin.indexOf('<view class="account-connect-actions">'))
+  assert.match(keyBox, /keyAgreementChecked/)
+  assert.doesNotMatch(source + keyBox, /crossBorder/i)
+  const consent = readFileSync(new URL('../../src/utils/accountConsent.js', import.meta.url), 'utf8')
+  const calls = []
+  const record = new Function('acceptLegalAgreement', 'console', `${consent.replace(/^import .*$/m, '').replace(/export /g, '')}; return recordAccountConsents`)(async (v) => calls.push(v), console)
+  await record()
+  assert.deepEqual(calls, ['2026-08-27'])
+  assert.doesNotMatch(consent, /saveAdminConfig|crossBorderConsent/)
+})
+
+test('告知只说可能离开内地的模型，并带公开名单的链接；20 个语种都有', async () => {
+  assert.match(zhOnboarding.unlock.crossBorderNoticeBodyDomestic, /可能离开中国内地的模型.*撤回后这些模型停用，其他模型照常使用/)
+  const dirs = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
+  assert.equal(dirs.length, 20)
+  for (const d of dirs) {
+    const words = (await import(`../../src/locales/${d}/onboarding.js`)).default.unlock
+    const addin = (await import(`../../../office-addin/taskpane/locales/${d}.js`)).default
+    assert.ok(words.modelListLink, d)
+    assert.equal(addin.consentNoticeBody, words.crossBorderNoticeBodyDomestic, d + '：桌面与插件同文')
+    assert.equal(addin.consentModelList, words.modelListLink, d)
   }
-  assert.match(zh.crossBorderLabelDomestic, /可能涉及境外处理/)
-  assert.match(zh.crossBorderNoticeBodyDomestic, /可能涉及境外处理/)
-  // 国际站措辞不变
-  assert.equal(zh.crossBorderLabel, '单独同意：将送入 AI 的内容跨境传输至境外模型服务商处理')
+  const card = readFileSync(new URL('../../src/components/account/CrossBorderConsentCard.vue', import.meta.url), 'utf8')
+  assert.match(card, /openExternalUrl\(siteBaseUrl\(\) \+ '\/legal\/ai-models'\)/)
+  assert.equal(zhOnboarding.unlock.crossBorderLabel, '单独同意：将送入 AI 的内容跨境传输至境外模型服务商处理')
   assert.equal(enOnboarding.unlock.crossBorderLabel, 'Separate consent: transfer content submitted to AI to overseas model providers for processing')
-})
-
-test('站点表 cross-border-consent: false：不显示跨境勾选框，只看协议一项', () => {
-  let g = gateVm({ agreementChecked: true, crossBorderChecked: false, isPhoneSite: false, crossBorderApplies: false })
-  assert.equal(g.pass(), true)
-  g = gateVm({ agreementChecked: false, crossBorderChecked: false, isPhoneSite: false, crossBorderApplies: false })
-  assert.equal(g.pass(), false)
-  assert.equal(g.vm.errorMsg, 'onboarding.unlock.agreementRequired')
-  assert.match(source, /<div v-if="crossBorderApplies" class="consent-row"/)
-  assert.match(source, /recordAccountConsents\(\{ crossBorder: this\.crossBorderApplies \}\)/)
   // 邮箱站的说明不提手机号
   assert.match(source, /isPhoneSite \? 'accountPassword\.intro' : 'accountPassword\.introEmail'/)
 })
@@ -102,6 +90,4 @@ test('问题 g13：弹层形态勾选框在登录按钮之前，未勾选提示�
 
   // 登录方式：弹层形态用下划线标签
   assert.match(tpl, /variant === 'dialog' \? 'unlock-mode-tabs' : 'unlock-site-seg'/)
-  assert.equal(zhOnboarding.unlock.consentBothRequired, '请先勾选两项同意')
-  assert.doesNotMatch(enOnboarding.unlock.consentBothRequired, /above/i, '不带方向，page 与 dialog 形态共用')
 })

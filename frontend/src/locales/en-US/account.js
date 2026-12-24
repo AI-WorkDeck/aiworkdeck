@@ -370,7 +370,6 @@ export default {
     notSignedIn: 'Not signed in',
     pasteKeyAdvanced: 'Advanced: paste an account key',
     pasteKeyCollapse: 'Hide',
-    pasteKeyConsentRequired: 'Check both agreements above before connecting',
     mobileSyncTitle: 'Mobile sync',
     mobileSyncDesc: 'Photos and recordings taken in the mobile app land in the matching project on this computer.',
     mobileSyncNeedsLogin: 'Not signed in: mobile sync is off. It turns on once you sign in with the same AI WorkDeck account.',

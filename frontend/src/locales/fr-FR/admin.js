@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "Vous utilisez encore un paramètre de fournisseur obsolète",
   "legacyProviderBody": "Cet appareil utilisait auparavant un modèle local ou votre propre clé. L'IA passe désormais par le canal officiel d'AI WorkDeck, facturé sur les crédits de votre compte ; cochez le consentement de transfert transfrontalier ci-dessous avant de basculer.",
   "switchToOfficialChannel": "Basculer vers le canal officiel",
-  "switchNeedsConsent": "Donnez d’abord le consentement au traitement des données sous « {page} », puis passez au canal officiel",
   "consentTitle": "Consentement distinct pour la communication d'informations personnelles à l'étranger",
   "consentCheckLabel": "J'ai lu l'avis ci-dessus et je consens au transfert du contenu concerné au destinataire à l'étranger pour traitement",
   "consentAt": "Consentement donné le {time}",

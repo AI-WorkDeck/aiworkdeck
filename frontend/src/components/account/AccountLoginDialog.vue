@@ -257,13 +257,6 @@
             <span class="unlock-link" @click.stop="openLegalDoc('privacy')">{{ $t('onboarding.unlock.privacyName') }}</span>
           </span>
         </div>
-        <div v-if="crossBorderApplies" class="consent-row" role="checkbox" :aria-checked="crossBorderChecked ? 'true' : 'false'" @click="crossBorderChecked = !crossBorderChecked">
-          <span class="consent-mark" :class="{ checked: crossBorderChecked }"></span>
-          <span class="consent-text">
-            {{ $t(crossBorderKey('crossBorderLabel')) }}
-            <span class="unlock-link" @click.stop="showCrossBorderNotice">{{ $t('onboarding.unlock.crossBorderView') }}</span>
-          </span>
-        </div>
       </div>
       <div v-if="errorMsg && variant === 'dialog'" class="unlock-error">{{ errorMsg }}</div>
       <component
@@ -403,7 +396,6 @@ export default {
       captchaGen: 0,
       // 两项同意都绝不预勾选：预勾选的同意无效（跨境那枚还是个保法 39 条的单独同意）
       agreementChecked: false,
-      crossBorderChecked: false,
       // 界面语言的响应式副本（appLanguage 的缓存不是响应式的）
       uiLang: getAppLanguage(),
       done: false,
@@ -462,13 +454,8 @@ export default {
     submitBusy() {
       return this.loggingIn || this.unlocking || this.compatLoading
     },
-    /** 当前站点是否征求跨境单独同意（后端站点表 cross-border-consent；缺字段按要征求）。 */
-    crossBorderApplies() {
-      const cur = (this.siteStatus.sites || []).find((s) => s && s.id === this.siteStatus.current)
-      return !cur || cur.crossBorderConsent !== false
-    },
     consentsReady() {
-      return this.agreementChecked && (this.crossBorderChecked || !this.crossBorderApplies)
+      return this.agreementChecked
     },
   },
   watch: {
@@ -692,7 +679,7 @@ export default {
       this.bqtExpired = false
       this.errorMsg = ''
       try {
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         const session = await createBqtScanSession()
         if (this.done || this.mode !== 'bqt') return
         this.bqtSession = session
@@ -812,46 +799,16 @@ export default {
       if (this.mode === 'code') this.handleUnlock()
       else this.handleLogin()
     },
-    /**
-     * 跨境同意的措辞按站点取（问题 2+38）：国内站接阿里云百炼，只是「可能涉及境外处理」，
-     * 勾选框、告知、提示统一这个口径；国际站沿用原措辞。同意项本身两站都保留。
-     */
-    crossBorderKey(name) {
-      return `onboarding.unlock.${name}${this.isPhoneSite ? 'Domestic' : ''}`
-    },
-    /** 两项同意是提交前置：不满足时把提示给在勾选框旁边，而不是提交失败之后。两项都缺时一次说清（问题 1）。 */
+    /** 协议同意是提交前置：不满足时把提示给在勾选框旁边。跨境同意不在这里问，选用可能离开内地的模型时才问（dev-board#2650）。 */
     consentGatePassed() {
-      if (!this.crossBorderApplies) {
-        if (this.agreementChecked) return true
-        this.errorMsg = this.$t('onboarding.unlock.agreementRequired')
-        return false
-      }
-      if (!this.agreementChecked && !this.crossBorderChecked) {
-        this.errorMsg = this.$t('onboarding.unlock.consentBothRequired')
-        return false
-      }
-      if (!this.agreementChecked) {
-        this.errorMsg = this.$t('onboarding.unlock.agreementRequired')
-        return false
-      }
-      if (!this.crossBorderChecked) {
-        this.errorMsg = this.$t(this.crossBorderKey('crossBorderRequired'))
-        return false
-      }
-      return true
+      if (this.agreementChecked) return true
+      this.errorMsg = this.$t('onboarding.unlock.agreementRequired')
+      return false
     },
     openLegalDoc(kind) {
       const locale = (this.$i18n && this.$i18n.locale) || 'zh'
       const lang = String(locale).toLowerCase().startsWith('zh') ? 'zh' : 'en'
       openExternalUrl(`${siteBaseUrl()}/${lang}/legal/${kind}`)
-    },
-    showCrossBorderNotice() {
-      uni.showModal({
-        title: this.$t(this.crossBorderKey('crossBorderNoticeTitle')),
-        content: this.$t(this.crossBorderKey('crossBorderNoticeBody')),
-        showCancel: false,
-        confirmText: this.$t('onboarding.unlock.gotIt'),
-      })
     },
     async handleLogin() {
       if (!this.consentGatePassed()) return
@@ -886,8 +843,7 @@ export default {
       this.errorMsg = ''
       this.loggingIn = true
       try {
-        // 同意落在连接之前：连上账户就是内容开始能出境的时点（accountConsent.js 文件头）
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         if (this.done) return
         if (this.authFlow === 'reset') {
           await accountPasswordOperation('reset', { ...payload, password: this.password })
@@ -945,7 +901,7 @@ export default {
       this.errorMsg = ''
       this.unlocking = true
       try {
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         const res = await activateLicense(code)
         await this.finishUnlock(res)
       } catch (e) {
