@@ -85,6 +85,21 @@ class OptimizerAgentServiceTest {
         verify(notifier).notify(eq(row), any(), any(), eq(source), anyString());
     }
 
+    /** 系统发起的复核单：通知请人优先处理，不说是用户提交的，也不带类别。 */
+    @Test
+    void systemReviewIsAnnouncedAsSystemGeneratedAndUrgentWithoutItsCategory() {
+        row.setSystemReviewByInbox(true);
+        row.setContextJson("{\"client\":{\"type\":\"ai-content-report\"},\"review\":{\"category\":\"general_risk\"}}");
+        svc.runOnce();
+        var triage = org.mockito.ArgumentCaptor.forClass(FeedbackTriageService.TriageResult.class);
+        verify(notifier).notify(eq(row), triage.capture(), any(), eq(source), anyString());
+        assertEquals("系统发起的内容安全复核，请优先处理", triage.getValue().title());
+        String all = triage.getValue().summary() + triage.getValue().reason() + row.getTriageJson();
+        assertFalse(all.contains("用户提交") || all.contains("举报") || all.contains("general_risk"), all);
+        assertTrue(triage.getValue().reason().contains("通知送达不代表结案"));
+        verifyNoInteractions(triageService, fixRunner);
+    }
+
     @Test
     void aiReportNotificationFailurePreservesRetryAndNeverMarksHandled() {
         triageReturns(FeedbackTriageService.VERDICT_NOISE, 0.99);
