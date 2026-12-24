@@ -98,7 +98,14 @@ public class VaultOnboardingService {
     public record Skip(String path, String name, String reason) {}
 
     public record Scan(String source, String sourceName, List<SourceFile> files, Map<String, Integer> kinds,
-                       List<Skip> skipped, Estimate estimate) {}
+                       List<Skip> skipped, Estimate estimate, Place destination) {}
+
+    /** 笔记写到哪个知识库。number 是这一次选择的号：界面把它带回来，确认的就是人看到的那一个。 */
+    public record Place(boolean team, String name, String path, long number) {
+        static Place of(VaultService.Selection s) {
+            return new Place(s.team(), s.name(), s.root().toString(), s.number());
+        }
+    }
 
     public record ItemView(String path, String name, String kind, String state, String reason,
                            String title, String notePath) {}
@@ -108,17 +115,21 @@ public class VaultOnboardingService {
     public record Status(String status, String phase, String error, String errorMessage, String source,
                          String sourceName, int total, int read, int written, int skipped, List<ItemView> items,
                          List<FolderView> folders, int links, String indexPath, List<String> featured,
-                         long startedAt, long finishedAt) {}
+                         long startedAt, long finishedAt, Place destination, Place current, boolean destinationChanged) {}
 
     // ---------------------------------------------------------------- 持久化的任务状态（Jackson 字段）
 
     public static class Job {
         public String status;      // running | paused | done
         public String phase;       // reading | organising | writing | done
-        public String error;       // ai_unavailable | source_missing | io_error
+        public String error;       // ai_unavailable | source_missing | vault_changed | io_error
         public String errorMessage;
         public String source;
         public String sourceName;
+        /** 笔记写到哪里：开始时选中的知识库（属于谁、名称、文件夹）。更早版本留下的任务没有，继续前要问人。 */
+        public String scope;
+        public String scopeName;
+        public String vaultPath;
         public long startedAt;
         public long finishedAt;
         public List<Item> items = new ArrayList<>();
@@ -158,6 +169,8 @@ public class VaultOnboardingService {
     private java.util.function.Supplier<String[]> savedBy;
     private Job job;
     private boolean loaded;
+    /** 开始（或继续）整理时选中的知识库。 */
+    private volatile long target;
     private boolean running;
 
     @Autowired
@@ -253,7 +266,7 @@ public class VaultOnboardingService {
             chars += "text".equals(f.kind()) ? Math.min(MAX_AI_CHARS, f.size() / 2 + 1) : MAX_AI_CHARS;
         }
         return new Scan(dir.toString(), dir.getFileName().toString(), files, kinds, skipped,
-                pricing.estimate(files.size(), chars));
+                pricing.estimate(files.size(), chars), Place.of(vault.selection()));
     }
 
     private record Found(String rel, String kind, long size, String reason) {}
@@ -338,6 +351,13 @@ public class VaultOnboardingService {
     }
 
     public Status start(Long userId, String source) throws IOException {
+        return start(userId, source, null);
+    }
+
+    /** shown：界面上显示的目的地（{@link Place#number}）；知识库在那之后换过就不开始，重新给人看。 */
+    public Status start(Long userId, String source, Long shown) throws IOException {
+        VaultService.Selection destination = vault.selection(); // 先定目的地，下面的检查要联网
+        if (shown != null && shown != destination.number()) throw changed();
         Path dir = checkSource(source);
         try {
             ai.preflight(userId);
@@ -348,7 +368,9 @@ public class VaultOnboardingService {
         }
         synchronized (this) {
             if (running) throw new VaultService.VaultException("busy", "already organising");
+            if (!vault.isSelected(destination.number())) throw changed();
             Job j = new Job();
+            bind(j, destination);
             j.status = "running";
             j.phase = "reading";
             j.source = dir.toString();
@@ -368,16 +390,33 @@ public class VaultOnboardingService {
             loaded = true;
             save();
         }
-        launch(userId);
+        launch(userId, destination.number());
         return status();
     }
 
     public Status resume(Long userId) throws IOException {
+        return resume(userId, null);
+    }
+
+    /** confirmed：人看过并同意改写到的目的地（{@link Place#number}）；目的地没变时不需要。 */
+    public Status resume(Long userId, Long confirmed) throws IOException {
+        VaultService.Selection now = vault.selection();
         synchronized (this) {
             Job j = job();
             if (j == null) throw new VaultService.VaultException("not_found", "nothing to resume");
             if (running) return view(j);
             if ("done".equals(j.status)) return view(j);
+            if (!boundTo(j, now)) {
+                if (confirmed == null || confirmed != now.number()) throw changed();
+                bind(j, now);
+                // 已写到原来那个知识库的留在那里；这一份从头写全，互相的链接和总目录才完整
+                for (Item it : j.items) {
+                    if (!"written".equals(it.state)) continue;
+                    it.state = "read";
+                    it.notePath = null;
+                }
+                j.indexPath = null;
+            }
             j.status = "running";
             j.error = null;
             j.errorMessage = null;
@@ -394,7 +433,7 @@ public class VaultOnboardingService {
             }
             throw new VaultService.VaultException("ai_unavailable", e.getMessage() == null ? "AI unavailable" : e.getMessage());
         }
-        launch(userId);
+        launch(userId, now.number());
         return status();
     }
 
@@ -411,9 +450,32 @@ public class VaultOnboardingService {
         Files.deleteIfExists(jobFile());
     }
 
-    private void launch(Long userId) {
+    private static void bind(Job j, VaultService.Selection to) {
+        j.scope = to.scope();
+        j.scopeName = to.name();
+        j.vaultPath = to.root().toString();
+    }
+
+    private static boolean boundTo(Job j, VaultService.Selection s) {
+        return s != null && s.scope().equals(j.scope) && s.root().toString().equals(j.vaultPath);
+    }
+
+    private static VaultService.VaultException changed() {
+        return new VaultService.VaultException("vault_changed",
+                LangText.of("知识库换了，请确认笔记存到哪里", "The knowledge base has changed; please confirm where the notes go"));
+    }
+
+    /** 整理途中知识库换了：停下来，由人决定要不要改写到现在的知识库。 */
+    private boolean vaultChanged() {
+        if (vault.isSelected(target)) return false;
+        stop("vault_changed", null);
+        return true;
+    }
+
+    private void launch(Long userId, long destination) {
         String lang = LangText.localeCode();
         synchronized (this) {
+            target = destination;
             running = true;
             pauseRequested.set(false);
         }
@@ -432,12 +494,13 @@ public class VaultOnboardingService {
 
     private void run(Long userId) {
         try {
+            if (vaultChanged()) return;
             Path dir = Path.of(job.source);
             if (!Files.isDirectory(dir)) {
                 stop("source_missing", null);
                 return;
             }
-            if (!read(userId, dir)) return;
+            if (!read(userId, dir) || vaultChanged()) return;
             synchronized (this) {
                 if (!job.planned) {
                     job.phase = "organising";
@@ -459,6 +522,7 @@ public class VaultOnboardingService {
         } catch (Paused p) {
             // 用户暂停：状态已存
         } catch (Exception e) {
+            if (vaultChanged()) return;
             log.warn("vault onboarding stopped: {}", e.toString());
             stop("io_error", e.getMessage());
         }
@@ -496,7 +560,7 @@ public class VaultOnboardingService {
         try {
             for (Item it : todo) {
                 pool.execute(() -> AppLanguageScope.run(lang, () -> {
-                    if (pauseRequested.get() || aiDown.get() != null) return;
+                    if (pauseRequested.get() || aiDown.get() != null || !vault.isSelected(target)) return;
                     readOne(userId, dir, it, aiDown);
                 }));
             }
@@ -752,6 +816,7 @@ public class VaultOnboardingService {
                     finish(it, "written", null);
                 }
             } catch (VaultService.VaultException e) {
+                if ("vault_changed".equals(e.code())) throw e; // 停下来，由用户决定要不要继续写进现在的知识库
                 finish(it, "failed", "write_failed");
             }
         }
@@ -772,6 +837,10 @@ public class VaultOnboardingService {
 
     /** 新建；同名文件已在而且正是这次要写的内容（上次写完没来得及记进度）就认下来。 */
     private String createOrAdopt(String rel, String content) throws IOException {
+        return vault.whileSelected(target, () -> createOrAdoptHere(rel, content));
+    }
+
+    private String createOrAdoptHere(String rel, String content) throws IOException {
         try {
             return vault.create(rel, content, false).path();
         } catch (VaultService.VaultException e) {
@@ -861,6 +930,12 @@ public class VaultOnboardingService {
     // ---------------------------------------------------------------- 视图与持久化
 
     private Status view(Job j) {
+        VaultService.Selection now = null;
+        try {
+            now = vault.selection();
+        } catch (IOException e) {
+            log.debug("vault onboarding: vault folder not available: {}", e.toString());
+        }
         int read = 0, written = 0, skipped = 0, total = 0;
         List<ItemView> items = new ArrayList<>();
         Map<String, Integer> folders = new LinkedHashMap<>();
@@ -883,7 +958,8 @@ public class VaultOnboardingService {
                 .sorted(Map.Entry.<String, Integer>comparingByValue().reversed().thenComparing(Map.Entry::getKey))
                 .limit(3).map(Map.Entry::getKey).toList();
         return new Status(j.status, j.phase, j.error, j.errorMessage, j.source, j.sourceName, total, read, written,
-                skipped, items, fv, j.links, j.indexPath, featured, j.startedAt, j.finishedAt);
+                skipped, items, fv, j.links, j.indexPath, featured, j.startedAt, j.finishedAt,
+                j.scope == null ? null : new Place(j.scope.startsWith("team:"), j.scopeName, j.vaultPath, 0), now == null ? null : Place.of(now), !boundTo(j, now));
     }
 
     /** 浏览时就排除的（格式不支持、太大、超出上限、受保护）不算进「要整理的份数」。 */

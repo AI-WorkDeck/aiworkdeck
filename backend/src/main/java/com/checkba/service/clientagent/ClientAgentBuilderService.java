@@ -70,6 +70,7 @@ public class ClientAgentBuilderService {
         int skipped = 0;
         long chars = 0;
         if (folders.isEmpty()) return new Snapshot(out, 0, 0);
+        long chosen = vault.selectionNumber();
         for (VaultService.Entry e : vault.tree()) {
             if (e.dir() || !isNote(e.path()) || folders.stream().noneMatch(f -> e.path().startsWith(f + "/"))) continue;
             VaultService.NoteView note;
@@ -79,6 +80,7 @@ public class ClientAgentBuilderService {
             out.add(new ClientAgentKnowledge.Doc(e.path(), content));
             chars += content.length();
         }
+        if (!vault.isSelected(chosen)) throw new IllegalArgumentException(LangText.of("知识库刚换了，请重试", "The knowledge base has just changed; please try again"));
         return new Snapshot(out, skipped, chars);
     }
 

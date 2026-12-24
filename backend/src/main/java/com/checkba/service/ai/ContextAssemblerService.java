@@ -582,6 +582,7 @@ public class ContextAssemblerService {
         // 团队知识库那一段要模型去调 vault_search / vault_read，助理对话里没有这两个工具
         java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace
                 ? () -> vaultKnowledgeService.contextBlock(userPrompt, english) : null;
+        final String vaultScope = vaultTask == null ? null : vaultKnowledgeService.scope();
         java.util.function.Supplier<String> memIndexFuture = fanOut(memIndexTask, projectId, conversationId, userId);
         java.util.function.Supplier<String> vaultFuture = fanOut(vaultTask, projectId, conversationId, userId);
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryFuture =
@@ -1190,6 +1191,8 @@ public class ContextAssemblerService {
         // 团队知识库（A3）：本机有知识库时提醒可查，并附上与本轮问题相关的摘录（随问题变，放 volatileText）。
         if (vaultFuture != null) {
             String vaultBlock = vaultFuture.get();
+            // 上面取共享记忆时官网可能刚说这个账户已不在团队：并行取的那段出自旧团队的文件夹，重取
+            if (!java.util.Objects.equals(vaultScope, vaultKnowledgeService.scope())) vaultBlock = vaultTask.get();
             if (vaultBlock != null && !vaultBlock.isBlank()) volatileText.append(vaultBlock);
         }
 

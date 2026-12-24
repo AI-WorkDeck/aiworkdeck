@@ -45,3 +45,17 @@ test('workspace wires sync status, history and lock UI', () => {
   assert.match(ws, /readOnlyReason === 'folder_locked'/)
   assert.doesNotMatch(ws, /[\u{1F300}-\u{1FAFF}]/u, 'no emoji in the vault UI')
 })
+
+test('after leaving a team one line says that its files are no longer updated (dev-board#2669)', () => {
+  const vue = readFileSync(new URL('../../src/components/vault/VaultWorkspace.vue', import.meta.url), 'utf8')
+  assert.match(vue, /v-if="info && info\.leftPath"[^>]*:title="info\.leftPath">\s*<text>\{\{ \$t\('vault\.leftTeam'\) \}\}/)
+  // without a team the title does not say "team"
+  const home = readFileSync(new URL('../../src/components/vault/VaultHome.vue', import.meta.url), 'utf8')
+  assert.match(vue, /info\.scope === 'personal' \? 'vault\.railLabel' : 'vault\.teamVault'/)
+  assert.match(home, /team && !team\.team \? 'vault\.railLabel' : 'vault\.teamVault'/)
+  // unsaved text survives the change of the folder
+  const reset = vue.slice(vue.indexOf("if (event === 'vault_reset') {"))
+  assert.ok(reset.indexOf('this._editor.dirty') < reset.indexOf('this.noteAdapter = null'))
+  assert.match(vue, /if \(shown && shown\.path !== this\.info\.path\) this\.homeKey\+\+/, 'also when it changes while the tab opens')
+  assert.ok(reset.indexOf('this.homeKey++') < reset.indexOf('this._editor.dirty'), 'the start page lists the new vault')
+})

@@ -291,4 +291,47 @@ class VaultReviewTest {
                 (u, s, q) -> { throw new IllegalStateException("offline"); });
         assertNull(asker.summary(1L, "# 文件\n内容"));
     }
+
+    /** dev-board#2669: a question does not wait for the website; what it hears in the background counts from the next one on. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void aQuestionUsesTheLastKnownTeamAndLooksItUpInTheBackground() throws Exception {
+        com.checkba.service.account.AccountService account = mock(com.checkba.service.account.AccountService.class);
+        ObjectProvider<com.checkba.service.account.AccountService> accounts = mock(ObjectProvider.class);
+        when(accounts.getIfAvailable()).thenReturn(account);
+        org.springframework.test.util.ReflectionTestUtils.setField(vault, "account", accounts);
+        vault.create("规矩.md", "律师函落款写律所全称。", false);
+        List<String> sent = new java.util.ArrayList<>();
+        VaultAskService asker = new VaultAskService(vault, mock(VaultKnowledgeService.class), new VaultReviewService(vault, accounts), (u, sys, user) -> {
+            sent.add(user);
+            return "{}";
+        });
+        Map<String, Object> left = new LinkedHashMap<>();
+        left.put("team", null);
+        left.put("invites", List.of());
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(account.fetchTeam()).thenAnswer(call -> {
+            release.await(20, java.util.concurrent.TimeUnit.SECONDS);
+            return left;
+        });
+        try {
+            for (int i = 0; i < 2; i++) assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> asker.ask(1L, "落款怎么写"));
+        } finally {
+            release.countDown();
+        }
+        assertEquals(2, sent.size(), "answered from the last known team while the website is slow");
+        assertTrue(sent.get(1).contains("律所全称"));
+        for (int i = 0; i < 100 && !"personal".equals(vault.scope()); i++) Thread.sleep(50);
+        assertEquals("personal", vault.scope());
+        verify(account, times(1)).fetchTeam(); // one at a time
+        asker.ask(1L, "落款怎么写");
+        assertEquals(2, sent.size(), "nothing to read any more, so the model is not asked");
+    }
+
+    @Test
+    void aQuestionSoonAfterAnAnswerDoesNotAskAgain() {
+        vault.teamAnswered(vault.askTeam(), new TeamAnswer("team:7", "争议解决组"), false);
+        assertFalse(vault.teamAnswerOlderThan(VaultService.TEAM_REFRESH_MILLIS));
+        assertTrue(vault.teamAnswerOlderThan(0));
+    }
 }

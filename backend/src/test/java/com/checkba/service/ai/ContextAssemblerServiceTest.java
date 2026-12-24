@@ -101,6 +101,20 @@ class ContextAssemblerServiceTest {
         org.mockito.Mockito.verify(vault).contextBlock("律师函落款怎么写", false);
     }
 
+    /** dev-board#2669：取共享记忆时官网说这个账户已离开团队，同时并行取好的旧团队摘录不许进上下文。 */
+    @Test
+    void excerptsOfATeamLeftDuringThisTurnAreNotInjected() {
+        com.checkba.service.vault.VaultKnowledgeService vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        when(vault.scope()).thenReturn("team:t1", "personal");
+        when(vault.contextBlock("律师函落款怎么写", false)).thenReturn("\n旧团队的摘录\n", "\n个人知识库\n");
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        assembler.setContextExecutorForTest(Runnable::run);
+        String system = ((SystemMessage) assembler.assemble("conv-1", "run-1", "律师函落款怎么写", null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(system.contains("旧团队的摘录"));
+        assertTrue(system.contains("个人知识库"));
+    }
+
     @Test
     void historicalAttachmentsRemainReachableWithoutReadingTheirContents() {
         when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(

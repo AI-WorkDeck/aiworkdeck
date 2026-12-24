@@ -58,7 +58,7 @@ public class RemoteMemoryOrganizationGateway implements MemoryOrganizationGatewa
                 if (!"team".equals(scope) && !"firm".equals(scope)) continue;
                 result.add(new MemorySpaceView(text(row.get("id")), scope, text(row.get("label")),
                         bool(row.get("readable")), bool(row.get("writable")), bool(row.get("available")),
-                        text(row.get("reason"))));
+                        row.get("available") instanceof Boolean ? text(row.get("reason")) : "shared_unavailable")); // 说不清可不可用，原因也不可信
             }
             return result;
         } catch (RuntimeException e) {

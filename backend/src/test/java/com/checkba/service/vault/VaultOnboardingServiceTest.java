@@ -306,4 +306,104 @@ class VaultOnboardingServiceTest {
         assertNull(s.status());
         assertNull(service().status());
     }
+
+    private void select(String team) {
+        vault.teamAnswered(vault.askTeam(), new TeamAnswer(team, team == null ? "" : "Acme"), true);
+    }
+
+    private VaultOnboardingService service(VaultOnboardingService.Ai with) {
+        return new VaultOnboardingService(vault, VaultOnboardingServiceTest::readText, with,
+                (files, chars) -> new VaultOnboardingService.Estimate("CNY", 0.12, "platform"), Runnable::run, 1);
+    }
+
+    private static String code(org.junit.jupiter.api.function.Executable call) {
+        return assertThrows(VaultService.VaultException.class, call).code();
+    }
+
+    /** dev-board#2669: papers picked for the personal knowledge base do not end up in a team joined while they are being sorted. */
+    @Test
+    void sortingStopsWhenAnotherKnowledgeBaseIsSelectedMeanwhile() throws Exception {
+        Path personal = root();
+        VaultOnboardingService s = service((user, system, text) -> {
+            if (system.contains("\"folders\"")) select("team:t1");
+            return ai.complete(user, system, text);
+        });
+        s.start(1L, source.toString(), s.scan(source.toString()).destination().number());
+        VaultOnboardingService.Status st = s.status();
+        assertEquals("paused", st.status());
+        assertEquals("vault_changed", st.error());
+        assertTrue(st.destinationChanged());
+        assertFalse(st.destination().team());
+        assertEquals("Acme", st.current().name());
+        assertEquals(List.of(), vault.tree(), "nothing in the team");
+        assertEquals("vault_changed", code(() -> s.resume(1L)));
+        assertEquals("vault_changed", code(() -> s.resume(1L, st.current().number() - 1)), "agreed to something else");
+        select(null);
+        s.resume(1L);
+        assertEquals("done", s.status().status(), String.valueOf(s.status()));
+        assertTrue(Files.exists(personal.resolve("合同范本/股权转让协议范本.md")));
+    }
+
+    @Test
+    void theDestinationIsTheOneShownNotTheOneAfterTheAccountCheck() throws Exception {
+        VaultOnboardingService s = service(new VaultOnboardingService.Ai() {
+            @Override
+            public String complete(Long userId, String system, String user) {
+                return ai.complete(userId, system, user);
+            }
+
+            @Override
+            public void preflight(Long userId) {
+                select("team:t1");
+            }
+        });
+        long shown = s.scan(source.toString()).destination().number();
+        assertEquals("vault_changed", code(() -> s.start(1L, source.toString(), shown)));
+        assertNull(s.status(), "nothing started");
+        assertEquals(0, ai.calls.get());
+        assertEquals("vault_changed", code(() -> s.start(1L, source.toString(), shown)), "what was shown is no longer selected");
+        assertEquals(List.of(), vault.tree());
+    }
+
+    /** Earlier versions did not record where the notes go. */
+    @Test
+    void aPausedJobOfAnEarlierVersionAsksBeforeItGoesOn() throws Exception {
+        ai.failAllAfter = 2;
+        service().start(1L, source.toString());
+        Path file = tmp.resolve("home/.aiworkdeck/vault-onboarding/job.json");
+        var json = (com.fasterxml.jackson.databind.node.ObjectNode) new com.fasterxml.jackson.databind.ObjectMapper().readTree(file.toFile());
+        json.remove(List.of("scope", "scopeName", "vaultPath"));
+        Files.writeString(file, json.toString());
+        ai.failAllAfter = Integer.MAX_VALUE;
+        for (String team : new String[]{null, "team:t1"}) {
+            select(team);
+            VaultOnboardingService s = service();
+            VaultOnboardingService.Status st = s.status();
+            assertNull(st.destination());
+            assertTrue(st.destinationChanged());
+            assertEquals("vault_changed", code(() -> s.resume(1L)));
+            assertEquals("paused", s.status().status(), "kept as it was");
+            assertEquals(List.of(), vault.tree());
+        }
+        VaultOnboardingService s = service();
+        s.resume(1L, s.status().current().number());
+        assertEquals("done", s.status().status());
+        assertEquals(4, s.status().written(), "the person chose the team");
+        assertEquals("Acme", s.status().destination().name());
+    }
+
+    @Test
+    void choosingAnotherDestinationWritesEverythingThere() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger read = new java.util.concurrent.atomic.AtomicInteger();
+        VaultOnboardingService s = new VaultOnboardingService(vault, p -> {
+            if (read.incrementAndGet() == 6) select("team:t1"); // 4 files read, then while the second note is written
+            return readText(p);
+        }, ai, (files, chars) -> new VaultOnboardingService.Estimate("CNY", 0.12, "platform"), Runnable::run, 1);
+        s.start(1L, source.toString());
+        assertEquals(1, s.status().written());
+        assertEquals("vault_changed", s.status().error());
+        s.resume(1L, s.status().current().number());
+        assertEquals("done", s.status().status());
+        assertEquals(5, vault.tree().stream().filter(e -> !e.dir()).count(), "four notes and the index");
+    }
 }

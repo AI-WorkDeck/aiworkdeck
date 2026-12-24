@@ -75,6 +75,7 @@
             <text class="vob-step-text">{{ $t(k) }}</text>
           </view>
         </view>
+        <text class="vob-note vob-place" :title="scan.destination && scan.destination.path">{{ $t('vault.obDest', { place: placeText(scan.destination) }) }}</text>
         <view class="vob-assure">
           <text>{{ $t('vault.obOriginalsSafe') }}</text>
           <text class="vob-cost">{{ cost }}</text>
@@ -98,6 +99,7 @@
       <text class="vob-eyebrow">{{ job.sourceName }}</text>
       <text class="vob-title">{{ job.status === 'paused' ? $t('vault.obPausedTitle') : $t('vault.obRunningTitle') }}</text>
       <text class="vob-lead">{{ $t(progress.phaseKey) }}</text>
+      <text v-if="job.destination" class="vob-note vob-place" :title="job.destination.path">{{ $t('vault.obDest', { place: placeText(job.destination) }) }}</text>
       <view class="vob-bar"><view class="vob-bar-fill" :style="{ width: progress.percent + '%' }"></view></view>
       <view class="vob-bar-meta">
         <text>{{ $t('vault.obProgressCount', { done: progress.done, total: progress.total }) }}</text>
@@ -117,6 +119,7 @@
       <view class="vob-actions">
         <button v-if="job.status === 'running'" class="vob-btn" :disabled="busy" @tap="pause">{{ $t('vault.obPause') }}</button>
         <button v-else class="vob-btn vob-btn-primary" :disabled="busy" @tap="resume">{{ $t('vault.obResume') }}</button>
+        <button v-if="job.status === 'paused' && job.destinationChanged" class="vob-btn" :disabled="busy" @tap="pickSource">{{ $t('vault.obChooseAnother') }}</button>
       </view>
     </view>
 
@@ -189,6 +192,7 @@ import {
 import { vaultErrorText } from './vaultTree.js'
 import {
   onboardingStage, costText, kindRows, skipReasonKey, progressOf, revealStats, failedItems, askAiPrompt,
+  placeText, askDestination,
 } from './vaultOnboarding.js'
 
 const POLL_MS = 1500
@@ -233,6 +237,7 @@ export default {
       const j = this.job || {}
       if (j.error === 'ai_unavailable') return j.errorMessage ? this.$t('vault.obErrAiDetail', { message: j.errorMessage }) : this.$t('vault.obErrAi')
       if (j.error === 'source_missing') return this.$t('vault.obErrSource')
+      if (j.error === 'vault_changed') return this.$t('vault.obErrChanged')
       return this.$t('vault.obErrGeneric')
     },
   },
@@ -251,6 +256,7 @@ export default {
   },
   methods: {
     reasonKey: skipReasonKey,
+    placeText(place) { return placeText(place, this.$t) },
     stateMark(state) {
       return { read: '✓', written: '✓', skipped: '–', failed: '!', pending: '·' }[state] || '·'
     },
@@ -334,10 +340,14 @@ export default {
       if (!this.scan) return
       this.busy = true
       try {
-        this.job = await startVaultOnboarding(this.scan.source)
+        this.job = await startVaultOnboarding(this.scan.source, this.scan.destination && this.scan.destination.number)
         this.enter(onboardingStage(this.job))
       } catch (e) {
         this.toast(e)
+        // 知识库换了：把新的目的地显示出来，由人再点一次「开始」
+        if (e && e.data && e.data.error === 'vault_changed') {
+          try { this.scan = await scanVaultOnboarding(this.scan.source) } catch (_) { this.stage = 'prepare' }
+        }
       } finally {
         this.busy = false
       }
@@ -350,7 +360,19 @@ export default {
     async resume() {
       this.busy = true
       try {
-        this.job = await resumeVaultOnboarding()
+        this.job = (await getVaultOnboarding()) || this.job
+        let confirmed
+        if (this.job.destinationChanged) {
+          const r = await showDialog({
+            title: this.$t('vault.obPausedTitle'),
+            content: askDestination(this.job, this.$t),
+            confirmText: this.$t(this.job.current && this.job.current.team ? 'vault.obSaveTeam' : 'vault.obSavePersonal'),
+            danger: true, // 焦点落在「取消」上
+          })
+          if (!r || !r.confirm) return
+          confirmed = this.job.current && this.job.current.number
+        }
+        this.job = await resumeVaultOnboarding(confirmed)
         this.enter(onboardingStage(this.job))
       } catch (e) {
         this.toast(e)

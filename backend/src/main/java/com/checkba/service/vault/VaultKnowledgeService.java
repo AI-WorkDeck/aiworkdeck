@@ -67,6 +67,11 @@ public class VaultKnowledgeService {
         this.vault = vault;
     }
 
+    /** 当前知识库属于谁；一轮对话中途换了（离开了团队），之前取的段落就不能用。 */
+    public String scope() {
+        return vault.scope();
+    }
+
     /** 本机有一个至少有一篇笔记的知识库（决定 vault 工具下不下发、提示里提不提知识库）。绝不抛异常。 */
     public boolean available() {
         return noteCount() > 0;
@@ -174,6 +179,7 @@ public class VaultKnowledgeService {
         if (!localMode) return null;
         try {
             if (vault.rootIfPresent() == null) return null;
+            long chosen = vault.selectionNumber();
             List<VaultService.Entry> tree = vault.tree();
             Corpus c = corpus;
             if (c != null && c.tree() == tree) return c;
@@ -181,6 +187,7 @@ public class VaultKnowledgeService {
                 c = corpus;
                 if (c != null && c.tree() == tree) return c;
                 c = build(tree);
+                if (!vault.isSelected(chosen)) return null; // 一半读自换掉的知识库：不用
                 corpus = c;
                 return c;
             }
