@@ -96,6 +96,8 @@ class ProjectDeleteCascadeTest {
     @Autowired private com.checkba.repository.ContractReviewRunRepository reviewRuns;
     @Autowired private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
     @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired private com.checkba.service.addin.GitRepoLinkStore gitRepoLinkStore;
+    @Autowired private com.checkba.repository.UserRepository users;
 
     @Test
     void deleteProject_removesReviewRulesAndQuotedContractSnapshots() throws IOException {
@@ -146,6 +148,36 @@ class ProjectDeleteCascadeTest {
         assertFalse(gitRepoLinks.existsById(colleague.getId()));
         assertTrue(gitRepoLinks.existsById(elsewhere.getId()));
         gitRepoLinks.deleteById(elsewhere.getId());
+    }
+
+    /** Checking the repository takes seconds; the project or the account can be gone when the answer is back. */
+    @Test
+    void aLinkThatArrivesAfterTheDeletionIsNotStored() throws IOException {
+        Long projectId = seedProject();
+        Long userId = users.findAll().get(0).getId();
+        var link = new com.checkba.model.entity.AddinGitRepoLink();
+        link.setUserId(userId);
+        link.setCloudProjectId(projectId);
+        link.setProvider("github");
+        link.setOwner("synthetic");
+        link.setRepo("late");
+        link.setBranch("main");
+        link.setTokenEnc("synthetic-ciphertext");
+        var stored = gitRepoLinkStore.save(link);
+        assertTrue(gitRepoLinks.existsById(stored.getId()));
+
+        projectService.deleteProject(projectId);
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, gitRepoLinks.recordResult(stored.getId(), java.time.LocalDateTime.now(), null));
+        link.setId(null);
+        org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link));
+        Long other = seedProject();
+        link.setCloudProjectId(other);
+        link.setUserId(987_654_321L);
+        org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link), "account gone");
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(userId, projectId).isEmpty());
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(987_654_321L, other).isEmpty());
+        projectService.deleteProject(other);
     }
 
     @Test
