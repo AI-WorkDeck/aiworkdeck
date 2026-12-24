@@ -422,6 +422,10 @@ FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，�
 验证：`GeneratedFileLocationTest`、`AgentOrchestratorFileChangeTargetTest`、`generated-file-drag.test.mjs`、
 `node frontend/tests/chat-presentation-ui/generated-files.mjs`（隔离 Chromium、真组件和原生拖拽，HTTP 合成，无模型调用）。
 
+## 后端日志只记长度（2026-12-23）
+
+回答、提问、工具参数与返回、搜索词、查询对象、文件名与路径、网址写日志一律用 `util/LogSafe.chars(…)`（有编号就只记编号），debug 与 trace 同样；处理这些内容的地方记异常用 `LogSafe.trace(e)` / `LogSafe.why(e)`（只留类型与位置，说明文字里常带文件名）。服务商报错用 `LogSafe.upstream(…)`：只写状态码、错误码、错误类型、请求编号、供应商（格式不符就写「格式不符」），另有一行 `Model call refused` 带模型、耗时、请求长度；报错正文从不写。`Detected Native Tool Requests` 只剩工具名。评测对拍要的原文走 `util/EvalTranscript`：默认关，只认 java 命令行上的 `-Dawd.eval.transcript=true`（`scripts/eval/model-matrix.mjs` 自带），配置文件、环境变量、日志级别都打不开；打开时启动日志有一行 WARN，原文会进后端日志，反馈附带的日志末尾也会带上，**仅限评测环境**，正式包与部署脚本不许带。回归 `LogLengthsOnlyTest`、`EvalTranscriptTest`。
+
 ## 关键文件（后端包根 backend/src/main/java/com/checkba/）
 
 **编排核心**

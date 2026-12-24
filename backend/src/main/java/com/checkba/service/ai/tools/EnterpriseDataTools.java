@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.QichachaService;
 import com.checkba.service.TushareService;
 import com.checkba.service.platform.GatewayException;
@@ -89,13 +90,13 @@ public class EnterpriseDataTools implements AgentToolComponent {
             + "Use this before search_web for Chinese company facts; for direct or indirect shareholding percentages "
             + "use qichacha_equity_penetration.")
     public String qichacha_query(@P("企业全称或统一社会信用代码") String companyName) {
-        log.info("Tool: qichacha_query called for '{}'", companyName);
+        log.info("Tool: qichacha_query called for '{}'", LogSafe.chars(companyName));
         if (!StringUtils.hasText(companyName)) {
             return "Error: companyName is required.";
         }
         String demoFixture = readEnterpriseDemoFixture(companyName);
         if (demoFixture != null) {
-            log.info("Tool: qichacha_query 命中演示 fixture '{}'", companyName);
+            log.info("Tool: qichacha_query 命中演示 fixture '{}'", LogSafe.chars(companyName));
             return demoFixture;
         }
         try {
@@ -125,7 +126,7 @@ public class EnterpriseDataTools implements AgentToolComponent {
             @P("持有人姓名或公司全称（要算其持股比例的一方）") String holderName,
             @P(value = "可选：目标公司估值，如 38亿、5250000000；给了就换算持股价值", required = false) String valuation,
             @P(value = "可选：最多穿透几层，默认 5", required = false) Integer maxDepth) {
-        log.info("Tool: qichacha_equity_penetration called target='{}' holder='{}'", targetCompany, holderName);
+        log.info("Tool: qichacha_equity_penetration called target='{}' holder='{}'", LogSafe.chars(targetCompany), LogSafe.chars(holderName));
         if (!StringUtils.hasText(targetCompany) || !StringUtils.hasText(holderName)) {
             return "Error: targetCompany 与 holderName 都必须填写。";
         }
@@ -206,7 +207,7 @@ public class EnterpriseDataTools implements AgentToolComponent {
     public String qichacha_ipr(
             @P("企业全称或统一社会信用代码") String companyName,
             @P("知识产权类别：trademark / patent / intl_patent / software_copyright / work_copyright / icp / ipr_pledge") String kind) {
-        log.info("Tool: qichacha_ipr called for '{}' kind='{}'", companyName, kind);
+        log.info("Tool: qichacha_ipr called for '{}' kind='{}'", LogSafe.chars(companyName), kind);
         if (!StringUtils.hasText(companyName)) {
             return "Error: companyName is required.";
         }
@@ -236,7 +237,7 @@ public class EnterpriseDataTools implements AgentToolComponent {
             @P("Tushare 接口名，如 stock_basic、top10_holders、income") String apiName,
             @P(value = "该接口参数的 JSON 对象，如 {\"ts_code\":\"000001.SZ\"}；不传即不带参数", required = false) String paramsJson,
             @P(value = "要返回的列，逗号分隔；不传返回接口默认列", required = false) String fields) {
-        log.info("Tool: tushare_query called api='{}' params='{}'", apiName, paramsJson);
+        log.info("Tool: tushare_query called api='{}' params='{}'", apiName, LogSafe.chars(paramsJson));
         if (!StringUtils.hasText(apiName)) {
             return "Error: apiName is required.";
         }

@@ -3,6 +3,7 @@
 
 package com.checkba.service.meeting;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.dto.MeetingTranscriptionProgress;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
@@ -566,7 +567,7 @@ public class MeetingTranscriptionService {
             }
             return prepared;
         } catch (TimeoutException e) {
-            log.warn("音频转码超时（超过 {} 未完成，判定为卡死）: {}", transcodeTimeout, input.getName());
+            log.warn("音频转码超时（超过 {} 未完成，判定为卡死）: {}", transcodeTimeout, LogSafe.chars(input.getName()));
             throw new IllegalStateException(
                     "音频转码超时（超过 " + transcodeTimeout.toMinutes() + " 分钟未完成，判定为卡死）");
         } catch (InterruptedException e) {

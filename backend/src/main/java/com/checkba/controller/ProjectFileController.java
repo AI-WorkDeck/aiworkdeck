@@ -500,12 +500,12 @@ public class ProjectFileController {
                 try {
                     projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), storagePath);
                 } catch (Exception e) {
-                    log.error("导入本机文件后 RAG 索引失败: {}", storagePath, e);
+                    log.error("导入本机文件后 RAG 索引失败: fileId={}", imported.getId(), e);
                 }
                 try {
                     autoTaggingService.autoTagFile(projectId, imported.getId(), storagePath, userId);
                 } catch (Exception e) {
-                    log.error("导入本机文件后自动打标签失败: {}", storagePath, e);
+                    log.error("导入本机文件后自动打标签失败: fileId={}", imported.getId(), e);
                 }
             }
         });

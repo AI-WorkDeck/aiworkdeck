@@ -393,7 +393,7 @@ class Instance {
     const sysProps = this.llmBaseUrl ? [`-Dai.model.open-router.base-url=${this.llmBaseUrl}`] : []
     if (this.enterpriseFixtures) sysProps.push(`-Dai.tools.enterprise-demo-fixtures=${this.enterpriseFixtures}`)
     const out = fs.openSync(this.logFile, 'w')
-    this.proc = spawn(path.join(this.java, 'bin/java'), [`-Duser.home=${path.join(this.dir, 'home')}`, ...sysProps, '-Xmx1g', '-jar', this.build.jar], { env, stdio: ['ignore', out, out] })
+    this.proc = spawn(path.join(this.java, 'bin/java'), [`-Duser.home=${path.join(this.dir, 'home')}`, ...sysProps, '-Dawd.eval.transcript=true', '-Xmx1g', '-jar', this.build.jar], { env, stdio: ['ignore', out, out] })
     this.proc.on('exit', () => { this.exited = true })
     for (let i = 0; i < 150; i++) {
       if (this.exited) throw new Error(`后端 ${this.label} 启动失败，见 ${this.logFile}`)

@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AllowedModels;
@@ -647,7 +648,7 @@ public class VaultOnboardingService {
             try {
                 plan = parseJson(ai.complete(userId, organisePrompt(), lines.toString()));
             } catch (Exception e) {
-                log.info("vault onboarding: organise call failed, using per-file topics: {}", e.toString());
+                log.info("vault onboarding: organise call failed, using per-file topics: {}", LogSafe.why(e));
             }
             if (plan != null) {
                 for (JsonNode f : plan.path("folders")) {

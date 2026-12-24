@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.context.OfficeOutlineText;
 
 import com.checkba.config.AiContextProperties;
@@ -745,7 +746,7 @@ public class ContextAssemblerService {
                 && clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
             clockText.append(matterDatesRule(agentMode == AgentMode.ASK, english));
         }
-        log.debug("[Clock] conv={}{}", conversationId, clockText);
+        log.debug("[Clock] conv={} {}", conversationId, LogSafe.chars(clockText));
         volatileText.append(clockText);
 
         volatileText.append("\n- **Current Agent Mode**: ").append(agentMode != null ? agentMode.name() : "AGENT");
@@ -812,8 +813,8 @@ public class ContextAssemblerService {
             int attachmentCharBudget = contextProperties.getFiles().getMaxTotalAttachmentChars();
 
             for (com.checkba.controller.ai.AiAgentController.ContextItem item : contextItems) {
-                log.info("[Context] Processing item: id={}, name={}, isDir={}, fileType={}",
-                         item.getId(), item.getName(), item.isDir(), item.getFileType());
+                log.info("[Context] Processing item: id={}, isDir={}, fileType={}",
+                         item.getId(), item.isDir(), item.getFileType());
 
                 if (ledger.cancelled() || Thread.currentThread().isInterrupted()) {
                     throw new java.util.concurrent.CancellationException("Attachment preparation cancelled");
@@ -974,8 +975,8 @@ public class ContextAssemblerService {
         String activeBody = null;
         boolean activeBodyTruncated = false;
         if (activeContext != null && activeContext.getId() != null && !activeContext.getId().isEmpty()) {
-            log.info("[Context] Injecting active document: id={}, name={}, inline={}",
-                     activeContext.getId(), activeContext.getName(),
+            log.info("[Context] Injecting active document: id={}, inline={}",
+                     activeContext.getId(),
                      activeContext.getInlineContent() != null && !activeContext.getInlineContent().isEmpty());
 
             if (isVisionCandidate(activeContext)) {
@@ -1516,7 +1517,7 @@ public class ContextAssemblerService {
             log.info("[Vision] Attached {} image(s) directly to model={} conversation={}: {}",
                     visionAttachments.size(), modelKey, conversationId,
                     visionAttachments.stream()
-                            .map(a -> a.name() + "(id=" + a.fileId() + "," + a.mimeType() + ")")
+                            .map(a -> "id=" + a.fileId() + "(" + a.mimeType() + ")")
                             .toList());
         }
 
@@ -1682,13 +1683,13 @@ public class ContextAssemblerService {
 
             byte[] bytes = projectFileService.getFileBytes(fileId);
             if (bytes == null || bytes.length == 0) {
-                log.warn("[Vision] Empty bytes for file id={} name={}", item.getId(), item.getName());
+                log.warn("[Vision] Empty bytes for file id={}", item.getId());
                 return null;
             }
             long limit = contextProperties.getVision().getMaxImageBytes();
             if (bytes.length > limit) {
-                log.info("[Vision] Image {} is {} bytes (> {}), falling back to OCR",
-                        item.getName(), bytes.length, limit);
+                log.info("[Vision] Image id={} is {} bytes (> {}), falling back to OCR",
+                        item.getId(), bytes.length, limit);
                 // 告诉调用方「是体积超了」：这一种降级对用户的话是「压缩后重发」，
                 // 与「换个能读图的模型」「少贴几张」都不一样
                 if (tooLarge != null && tooLarge.length > 0) tooLarge[0] = true;
@@ -1697,8 +1698,8 @@ public class ContextAssemblerService {
             return new VisionAttachment(item.getId(), item.getName(), imageMimeType(item.getName()),
                     java.util.Base64.getEncoder().encodeToString(bytes));
         } catch (Exception e) {
-            log.warn("[Vision] Failed to load image attachment id={} name={}, falling back to OCR",
-                    item.getId(), item.getName(), e);
+            log.warn("[Vision] Failed to load image attachment id={}, falling back to OCR",
+                    item.getId(), e);
             return null;
         }
     }
@@ -2396,8 +2397,8 @@ public class ContextAssemblerService {
                 return com.checkba.service.ai.tools.ToolFileGuard.capToolText(activeContext.getName(),
                         Long.parseLong(activeContext.getId()), outline);
             } catch (Exception e) {
-                log.warn("[Context] office outline failed for {}, falling back to plain text: {}",
-                        activeContext.getName(), e.toString());
+                log.warn("[Context] office outline failed for id={}, falling back to plain text: {}",
+                        activeContext.getId(), e.toString());
             }
         }
         return text;

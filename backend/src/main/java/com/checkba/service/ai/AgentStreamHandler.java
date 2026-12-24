@@ -3,6 +3,8 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.EvalTranscript;
+import com.checkba.util.LogSafe;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.data.message.AiMessage;
 
@@ -308,7 +310,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     @Override
     public void onNext(String token) {
-        log.trace("Token for {}: [{}]", conversationId, token);
+        log.trace("Token for {}: {}", conversationId, LogSafe.chars(token));
         // 终态后到达的迟到 token 丢弃（看门狗已终止本轮时，底层流可能还在吐）；
         // 用户停止之后同理——在途缓冲里那几段不该再往前端、快照与文档里走
         if (terminated.get() || cancelled()) return;
@@ -1048,7 +1050,8 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 注意：如果有回调，说明可能还有后续循环（工具调用），不要在这里发送 bubble_end
         // bubble_end 应该在整个循环真正结束时由 AgentOrchestrator 发送
         if (onCompleteCallback != null) {
-            log.info("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder.toString());
+            log.info("Response completed for {} ({} chars)", conversationId, fullContentBuilder.length());
+            EvalTranscript.write("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder);
             flushPendingText();
             onCompleteCallback.accept(response);
         } else {
@@ -1075,7 +1078,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
-        log.error("Stream error for {}", conversationId, error);
+        log.error("Stream error for {}", conversationId, LogSafe.trace(error));
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。
         if (onErrorCallback != null) {

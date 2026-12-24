@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.model.ai.AgentMode;
 import com.checkba.service.LangText;
@@ -655,7 +656,7 @@ public class AiAgentController {
 
         chatModelFactory.ensurePaidAccess(userId);
 
-        log.info("Received PPT Generation Request: topic={}, editable={}", request.getTopic(), request.isExportEditable());
+        log.info("Received PPT Generation Request: topic={}, editable={}", LogSafe.chars(request.getTopic()), request.isExportEditable());
         
         // Create final variable for lambda capture
         final Long effectiveUserId = userId;

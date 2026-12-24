@@ -3,6 +3,7 @@
 
 package com.checkba.service.meeting;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.MeetingRecordingRepository;
@@ -146,7 +147,7 @@ public class MeetingAutoInterviewService {
         try {
             pending = meetings.findByAutoInterviewIn(Set.of(MeetingRecording.AUTO_PENDING));
         } catch (Exception e) {
-            log.debug("auto interview tick skipped: {}", e.toString());
+            log.debug("auto interview tick skipped: {}", LogSafe.why(e));
             return;
         }
         for (MeetingRecording m : pending) {

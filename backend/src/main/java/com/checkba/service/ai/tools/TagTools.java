@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.Tag;
 import com.checkba.repository.ProjectFileRepository;
@@ -91,7 +92,7 @@ public class TagTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: tag_file fileId={} tagName='{}' type={} project={}", fileId, tagName, type, projectId);
+        log.info("Tool: tag_file fileId={} tagName='{}' type={} project={}", fileId, LogSafe.chars(tagName), type, projectId);
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID，请在项目上下文中使用此工具。";
@@ -138,7 +139,7 @@ public class TagTools implements AgentToolComponent {
             @P("要移除的标签名称") String tagName,
             Long projectId
     ) {
-        log.info("Tool: tag_remove_from_file fileId={} tagName='{}' project={}", fileId, tagName, projectId);
+        log.info("Tool: tag_remove_from_file fileId={} tagName='{}' project={}", fileId, LogSafe.chars(tagName), projectId);
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID，请在项目上下文中使用此工具。";

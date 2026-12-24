@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.util;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+import java.lang.management.ManagementFactory;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 模型回答与工具参数的原文，只给本机评测（scripts/eval/model-matrix.mjs）对拍用，默认关闭。
+ * 只认 java 命令行上的 -Dawd.eval.transcript=true，进程启动时定死：日志级别、Spring 属性、配置文件、环境变量
+ * （包括 JAVA_TOOL_OPTIONS 这类转成启动参数的）与运行中改系统属性都打不开。
+ * 打开后原文进后端日志，反馈附带的日志末尾也就会带上，所以只能用在评测环境。
+ */
+@Component
+public class EvalTranscript {
+
+    private static final Logger log = LoggerFactory.getLogger(EvalTranscript.class);
+    private static final String FLAG = "awd.eval.transcript";
+    private static final boolean ON = enabled(ManagementFactory.getRuntimeMXBean().getInputArguments(), System.getenv());
+
+    static boolean enabled(Collection<String> jvmArgs, Map<String, String> env) {
+        return jvmArgs.contains("-D" + FLAG + "=true")
+                && List.of("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS").stream()
+                        .noneMatch(name -> env.getOrDefault(name, "").contains(FLAG));
+    }
+
+    public static void write(String format, Object... args) {
+        if (ON) log.info(format, args);
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    public void announce() {
+        if (ON) {
+            log.warn("-D{}=true: AI answers and tool arguments are being written to this log in full. For evaluation only; "
+                    + "never use with real data. 正在把回答原文写进日志，仅限评测", FLAG);
+        }
+    }
+}

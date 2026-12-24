@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MemoryEntry;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.memory.AgenticRetriever;
@@ -83,7 +84,7 @@ public class MemoryTools implements AgentToolComponent {
             @P(value = "可选。user（preference 缺省）/ project（其余缺省）/ conversation / file（需 sourceFileId）/ global / team（团队规矩）/ firm（全所规定）", required = false) String scope,
             @P(value = "可选。来源文件 ID，scope=file 时必填", required = false) Long sourceFileId
     ) {
-        log.info("Tool: save_memory called type={}, key={}, protected={}, scope={}", type, key, isProtected, scope);
+        log.info("Tool: save_memory called type={}, key={}, protected={}, scope={}", type, LogSafe.chars(key), isProtected, scope);
 
         String shared = scope == null ? "" : scope.trim().toLowerCase();
         if ("team".equals(shared) || "firm".equals(shared)) {
@@ -209,7 +210,7 @@ public class MemoryTools implements AgentToolComponent {
             @P(value = "可选。quick（默认）/ hybrid / deep", required = false) String depth,
             @P(value = "可选。返回条数 1-20，不传按档位取默认值", required = false) Integer limit
     ) {
-        log.info("Tool: query_memory called query='{}', type='{}', scope='{}', depth='{}'", query, type, scope, depth);
+        log.info("Tool: query_memory called query='{}', type='{}', scope='{}', depth='{}'", LogSafe.chars(query), type, scope, depth);
         return retrieveWithDepth(query, type, scope, sourceFileId, depth, limit);
     }
 
@@ -334,7 +335,7 @@ public class MemoryTools implements AgentToolComponent {
             @P("要更新的字段: projectName/projectType/listedCompany/targetCompany/transactionStructure/transactionAmount") String field,
             @P("新的值") String value
     ) {
-        log.info("Tool: update_project_info called field={}, value={}", field, value);
+        log.info("Tool: update_project_info called field={}, value={}", field, LogSafe.chars(value));
         
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         

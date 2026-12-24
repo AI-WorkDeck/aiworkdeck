@@ -3,6 +3,7 @@
 
 package com.checkba.storage;
 
+import com.checkba.util.LogSafe;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.FileSystemResource;
@@ -76,14 +77,14 @@ public class LocalFileStorageService implements StorageService {
                 Files.deleteIfExists(pending);
             }
             
-            log.info("文件保存成功: fileId={}, path={}", fileId, filePath);
+            log.info("文件保存成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
 
             // 返回存储 key 本身（调用方把返回值继续当 key 用：getSize/RAG/打标签。
             // 旧实现 relativize(storageDir) 对托管项目等价于 key；localRoot 项目
             // 会退化成绝对路径、再当 key 解析必然越界，故改为原样返回）
             return fileId;
         } catch (IOException e) {
-            log.error("文件保存失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("文件保存失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("文件保存失败: " + e.getMessage(), e);
         }
     }
@@ -103,7 +104,7 @@ public class LocalFileStorageService implements StorageService {
 
         FileSystemResource resource = new FileSystemResource(filePath);
         if (!resource.exists()) {
-            log.error("文件不存在: fileId={}, path={}", fileId, filePath);
+            log.error("文件不存在: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             throw new StorageException("文件不存在: " + fileId);
         }
 
@@ -127,7 +128,7 @@ public class LocalFileStorageService implements StorageService {
             } else if (fileName.endsWith(".docx") && Files.exists(templateDoc)) {
                 // 管理员显式配置的 Word 模板（服务器部署）优先；桌面安装包里没有它，走下面的随包模板。
                 Files.copy(templateDoc, filePath, StandardCopyOption.REPLACE_EXISTING);
-                log.info("从模板创建新文件: fileId={}, path={}", fileId, filePath);
+                log.info("从模板创建新文件: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             } else {
                 // 随包模板（dev-board#2022）：纸张按用户地区 A4/Letter，演示文稿 16:9 带标题占位；
                 // Word 默认字号按界面语言：中文 10.5 磅，其余 11 磅（dev-board#2357）。
@@ -140,7 +141,7 @@ public class LocalFileStorageService implements StorageService {
                 log.info("从随包模板创建新文件: fileId={}, template={}", fileId, resource);
             }
         } catch (IOException e) {
-            log.error("创建文件失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("创建文件失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("创建文件失败: " + e.getMessage(), e);
         }
     }
@@ -173,12 +174,12 @@ public class LocalFileStorageService implements StorageService {
         try {
             if (Files.exists(filePath)) {
                 Files.delete(filePath);
-                log.info("文件删除成功: fileId={}, path={}", fileId, filePath);
+                log.info("文件删除成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             } else {
-                log.warn("文件不存在，跳过删除: fileId={}, path={}", fileId, filePath);
+                log.warn("文件不存在，跳过删除: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
             }
         } catch (IOException e) {
-            log.error("文件删除失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("文件删除失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("文件删除失败: " + e.getMessage(), e);
         }
     }
@@ -222,7 +223,7 @@ public class LocalFileStorageService implements StorageService {
                 Files.move(from, to, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
-            log.error("文件移动失败: {} -> {}", from, to, e);
+            log.error("文件移动失败: {} -> {}", LogSafe.chars(from), LogSafe.chars(to), e);
             throw new StorageException("文件移动失败: " + e.getMessage(), e);
         }
     }
@@ -299,12 +300,12 @@ public class LocalFileStorageService implements StorageService {
                 inputStream.transferTo(outputStream);
             }
 
-            log.debug("文件追加成功: fileId={}, path={}", fileId, filePath);
+            log.debug("文件追加成功: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath));
 
             // 同 save()：原样返回存储 key
             return fileId;
         } catch (IOException e) {
-            log.error("文件追加失败: fileId={}, path={}", fileId, filePath, e);
+            log.error("文件追加失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);
             throw new StorageException("文件追加失败: " + e.getMessage(), e);
         }
     }
@@ -317,7 +318,7 @@ public class LocalFileStorageService implements StorageService {
                 return Files.size(filePath);
             }
         } catch (IOException e) {
-            log.warn("获取文件大小失败: {}", fileId, e);
+            log.warn("获取文件大小失败: {}", LogSafe.chars(fileId), e);
         }
         return 0;
     }

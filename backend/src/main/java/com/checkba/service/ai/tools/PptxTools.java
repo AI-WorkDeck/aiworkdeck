@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.config.AiModelProperties;
 import com.checkba.model.ai.TaskInfo;
 import com.checkba.model.entity.ProjectFile;
@@ -220,7 +221,7 @@ public class PptxTools implements AgentToolComponent {
     public String pptx_generate(String topic, Long projectId, Long parentId, 
                                 String fileName, String style, String language, String modelId) {
         
-        log.info("Tool: pptx_generate called (UI Interceptor), topic={}", topic);
+        log.info("Tool: pptx_generate called (UI Interceptor), topic={}", LogSafe.chars(topic));
 
         // 组件没装就不要先弹生成配置弹窗：用户填完一堆选项才发现没引擎是最糟的顺序
         String prompt = promptComponentIfMissing("pptx_generate");
@@ -273,7 +274,7 @@ public class PptxTools implements AgentToolComponent {
                                           String fileName, String style, String language, 
                                           String modelId, String conversationId, Long userId,
                                           boolean exportEditable) {
-        log.info("Info: pptx_generate_internal start, topic={}, editable={}", topic, exportEditable);
+        log.info("Info: pptx_generate_internal start, topic={}, editable={}", LogSafe.chars(topic), exportEditable);
 
         // 提到外层 try 之外声明：下面两条异常路径（DB 注册失败的内层 catch、方法级的外层 catch）
         // 都要在失败时把这个任务标成 failTask，否则 registerTask 登记的这条 RUNNING 永远留在
@@ -325,7 +326,7 @@ public class PptxTools implements AgentToolComponent {
             PptxServiceClient.ModelConfig modelConfig = buildModelConfig(modelId);
             
             // 调用服务生成
-            log.info("Starting PPTX generation to: {}, using model: {}, exportEditable: {}", localPath, modelId, exportEditable);
+            log.info("Starting PPTX generation to: {}, using model: {}, exportEditable: {}", LogSafe.chars(localPath), modelId, exportEditable);
             PptxServiceClient.PptxGenerationResult result;
             
             // 如果有 conversationId，使用带进度回调的版本（taskId 已提到外层 try 之外声明）
@@ -380,7 +381,7 @@ public class PptxTools implements AgentToolComponent {
                 
                 rememberServiceProject(result.getProjectId(), projectId, pf);
                 log.info("PPTX registered to database: id={}, name={}, parentId={}", 
-                        pf.getId(), finalFileName, parentId);
+                        pf.getId(), LogSafe.chars(finalFileName), parentId);
                 
                 String locationInfo = folderPath.isEmpty() ? "项目根目录" : folderPath;
                 
@@ -496,7 +497,7 @@ public class PptxTools implements AgentToolComponent {
      */
     public String pptx_generate_outline(String topic, String language, String modelId) {
         log.info("Tool: pptx_generate_outline called, topic={}, modelId={}", 
-                topic.length() > 50 ? topic.substring(0, 50) + "..." : topic, modelId);
+                LogSafe.chars(topic), modelId);
         
         try {
             // 检查服务
@@ -663,7 +664,7 @@ public class PptxTools implements AgentToolComponent {
             String language
     ) {
         log.info("Tool: pptx_outline(refine) called, projectId={}, requirement={}", 
-                serviceProjectId, userRequirement.length() > 50 ? userRequirement.substring(0, 50) + "..." : userRequirement);
+                serviceProjectId, LogSafe.chars(userRequirement));
         
         try {
             cn.hutool.json.JSONObject result = pptxServiceClient.refineOutline(
@@ -709,7 +710,7 @@ public class PptxTools implements AgentToolComponent {
             @P(value = "使用的 AI 模型 ID（可选，用于生成干净背景图）", required = false) String modelId
     ) {
         log.info("Tool: pptx_export_editable called, projectId={}, filename={}, modelId={}", 
-                serviceProjectId, filename, modelId);
+                serviceProjectId, LogSafe.chars(filename), modelId);
 
         // 两个组件缺任一都走不通：先 pptx（导出的宿主服务），再 mineru（版面分析）。
         // 缺组件时不要先去调服务再报错——那条路以前就是「静默降级纯图片」的来源。

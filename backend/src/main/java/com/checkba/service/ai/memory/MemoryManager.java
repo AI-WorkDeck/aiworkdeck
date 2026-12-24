@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.memory;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import dev.langchain4j.data.embedding.Embedding;
@@ -131,7 +132,7 @@ public class MemoryManager {
     @Transactional
     public MemoryEntry saveMemory(MemoryEntry entry) {
         log.info("Saving memory: projectId={}, type={}, key={}, protected={}, scope={}",
-                entry.getProjectId(), entry.getMemoryType(), entry.getMemoryKey(),
+                entry.getProjectId(), entry.getMemoryType(), LogSafe.chars(entry.getMemoryKey()),
                 entry.getIsProtected(), entry.getScope());
 
         MemoryEntry target = resolveIdempotentOrUpsertTarget(entry);
@@ -274,7 +275,7 @@ public class MemoryManager {
                 consolidateIntoProjectMemory(entry.getProjectId(), entry.getMemoryType(), key, value);
             }
         } catch (Exception e) {
-            log.warn("Failed to sync tiered core memory for key={}: {}", key, e.getMessage());
+            log.warn("Failed to sync tiered core memory for key={}: {}", LogSafe.chars(key), e.getMessage());
         }
     }
 
@@ -499,7 +500,7 @@ public class MemoryManager {
      */
     public List<MemoryEntry> retrieveMemories(Long projectId, String query, String memoryType, int limit) {
         log.info("Retrieving memories: projectId={}, query={}, type={}, limit={}",
-                projectId, query, memoryType, limit);
+                projectId, LogSafe.chars(query), memoryType, limit);
 
         List<MemoryEntry> ranked = rankWithTimeDecay(
                 fetchKeywordCandidates(projectId, query, memoryType, limit * 3), limit);
@@ -585,7 +586,7 @@ public class MemoryManager {
      * 语义检索（内部使用：不做衰减排序，不更新 lastAccessedAt）
      */
     private List<MemoryEntry> semanticSearchInternal(Long projectId, String query, int limit) {
-        log.info("Semantic search: projectId={}, query={}, limit={}", projectId, query, limit);
+        log.info("Semantic search: projectId={}, query={}, limit={}", projectId, LogSafe.chars(query), limit);
 
         try {
             Embedding queryEmbedding = embedOrNull(query);
@@ -724,7 +725,7 @@ public class MemoryManager {
      * @return 融合后的记忆列表，按 RRF 分数降序排列
      */
     public List<MemoryEntry> hybridSearch(Long projectId, String query, int limit) {
-        log.info("Hybrid search (RRF): projectId={}, query={}, limit={}", projectId, query, limit);
+        log.info("Hybrid search (RRF): projectId={}, query={}, limit={}", projectId, LogSafe.chars(query), limit);
         
         if (query == null || query.isBlank()) {
             return memoryEntryRepository.findTopImportantMemories(projectId, PageRequest.of(0, limit));
@@ -750,7 +751,7 @@ public class MemoryManager {
      */
     public List<MemoryEntry> hybridSearch(Long projectId, String query, String memoryType, int limit) {
         log.info("Hybrid search with type filter: projectId={}, query={}, type={}, limit={}", 
-                projectId, query, memoryType, limit);
+                projectId, LogSafe.chars(query), memoryType, limit);
         
         if (query == null || query.isBlank()) {
             if (memoryType != null && !memoryType.isEmpty()) {
@@ -1098,7 +1099,7 @@ public class MemoryManager {
                 try {
                     pm.setTransactionAmount(new java.math.BigDecimal(value.replaceAll("[^\\d.]", "")));
                 } catch (Exception e) {
-                    log.warn("Failed to parse transaction amount: {}", value);
+                    log.warn("Failed to parse transaction amount: {}", LogSafe.chars(value));
                 }
             }
             default -> log.warn("Unknown project field: {}", field);

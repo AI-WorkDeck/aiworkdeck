@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectRepository;
@@ -1456,10 +1457,10 @@ public class MobileRelayClientService {
             // 但至少不让它悄悄发生）。
             if (record != null && !storagePath.equals(record.getFilePath())) {
                 log.error("手机同步：存储路径与文件行不一致，影像可能读不出来。saved={} row={}",
-                        storagePath, record.getFilePath());
+                        LogSafe.chars(storagePath), LogSafe.chars(record.getFilePath()));
             }
-            log.info("手机同步：影像 {} 已落盘 项目={} 文件={}/{}/{}",
-                    itemId, projectId, rootFolderName, dateStr, landedName);
+            log.info("手机同步：影像 {} 已落盘 项目={} 文件名={}",
+                    itemId, projectId, LogSafe.chars(landedName));
         }
         if(captureMoveFiles!=null) captureMoveFiles.rememberCapture(projectId,
                 String.format("projects/%d/%s/%s/%s",projectId,rootFolderName,dateStr,landedName),item.path("clientMediaId").asText());
@@ -1539,8 +1540,8 @@ public class MobileRelayClientService {
         if (dot > 0 && dot < landedName.length() - 1) ext = landedName.substring(dot + 1).toLowerCase();
         projectFileService.createOrUpdateFile(projectId, root.getId(), landedName, ext,
                 item.path("fileSize").asLong(0), finalPath, null, userId);
-        log.info("手机同步：插件文档 {} 已镜像 项目={} 文件={}/{}", itemId, projectId,
-                docRoot, landedName);
+        log.info("手机同步：插件文档 {} 已镜像 项目={} 文件名={}", itemId, projectId,
+                LogSafe.chars(landedName));
 
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
         receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");
@@ -2019,8 +2020,8 @@ public class MobileRelayClientService {
             if (dot > 0 && dot < fileName.length() - 1) ext = fileName.substring(dot + 1).toLowerCase();
             projectFileService.createFile(projectId, day.getId(), fileName, ext,
                     cmd.path("fileSize").asLong(0), storagePath, null, userId);
-            log.info("手机同步：投送命令 {} 已落盘 项目={} 文件={}/{}/{}",
-                    id, projectId, TRANSFER_ROOT_FOLDER, dateStr, fileName);
+            log.info("手机同步：投送命令 {} 已落盘 项目={} 文件名={}",
+                    id, projectId, LogSafe.chars(fileName));
         } else {
             try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) { in.transferTo(OutputStream.nullOutputStream()); }
         }

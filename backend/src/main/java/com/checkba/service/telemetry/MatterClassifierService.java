@@ -3,6 +3,7 @@
 
 package com.checkba.service.telemetry;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.ChatModelFactory;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import lombok.extern.slf4j.Slf4j;
@@ -120,7 +121,7 @@ public class MatterClassifierService {
                 return;
             } catch (Exception e) {
                 lastError = e;
-                log.debug("事项分类第 {}/{} 次尝试失败: {}", attempt, maxClassifyAttempts, e.toString());
+                log.debug("事项分类第 {}/{} 次尝试失败: {}", attempt, maxClassifyAttempts, LogSafe.why(e));
             }
         }
         log.debug("事项分类失败（已重试 {} 次，忽略）: {}", maxClassifyAttempts,
