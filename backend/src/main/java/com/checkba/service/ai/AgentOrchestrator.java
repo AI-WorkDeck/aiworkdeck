@@ -693,6 +693,8 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage standingNote;
         /** 从原话读出的频率与时间：单独一条，第一轮之后也留着（模型可能先查日程、读文件，第三轮才设交办）。 */
         dev.langchain4j.data.message.UserMessage standingSchedule;
+        /** 本轮给过交办提示；正常收尾到最后仍没出确认卡时，回答末尾补一句「没有设成」。 */
+        boolean standingHinted;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1844,6 +1846,7 @@ public class AgentOrchestrator {
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
         dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
+        guard.standingHinted = false; // 也可能是说不用设了：不再补「没有设成」
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -4420,6 +4423,7 @@ public class AgentOrchestrator {
                 messages.add(guard.standingNote);
                 String schedule = com.checkba.service.assignment.StandingRequest.scheduleNote(request.getMessage());
                 if (!schedule.isEmpty()) messages.add(guard.standingSchedule = dev.langchain4j.data.message.UserMessage.from(schedule));
+                guard.standingHinted = true;
             }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
@@ -5726,6 +5730,12 @@ public class AgentOrchestrator {
                             depth + 1, executionLog, agentMode, guard);
                     return;
                 }
+            }
+            // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
+            if (guard.standingHinted && !content.isEmpty()) {
+                String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
+                if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
+                content = content + notSet;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
