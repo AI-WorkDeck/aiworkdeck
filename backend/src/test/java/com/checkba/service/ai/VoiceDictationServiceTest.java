@@ -16,12 +16,12 @@ import static org.mockito.Mockito.*;
  * 语音听写守卫层（dev-board#153）：格式/时长/大小/通道可用性四道闸都在出网之前，
  * 任何一道不过都不该产生上游调用（也就不该扣用户的钱）。
  * 上游 schema（input_audio wav → 转写文本）已于 2026-08-25 用真凭证实测
- * （mimo-v2.5 / voxtral 普通话逐字准确），单测只钉不出网的部分。
+ * （mimo-v2.6-flash / voxtral 普通话逐字准确），单测只钉不出网的部分。
  */
 class VoiceDictationServiceTest {
 
     private VoiceDictationService service(PlatformAiChannel channel) {
-        return new VoiceDictationService(channel, mock(PlatformCreditsGate.class), "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.5");
+        return new VoiceDictationService(channel, mock(PlatformCreditsGate.class), "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash");
     }
 
     @Test
@@ -84,7 +84,7 @@ class VoiceDictationServiceTest {
                 com.checkba.service.account.AccountException.Kind.CONFLICT, "请充值", "no_credits");
         doThrow(error).when(gate).ensureCredits(1L);
         var service = new VoiceDictationService(channel, gate,
-                "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.5");
+                "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash");
 
         assertSame(error, assertThrows(com.checkba.service.account.AccountException.class,
                 () -> service.transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000)));
@@ -107,7 +107,7 @@ class VoiceDictationServiceTest {
         server.start();
         try {
             var service = new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
-                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.5");
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash");
             String audio = Base64.getEncoder().encodeToString(new byte[16]);
             if (status == 401) {
                 assertThrows(com.checkba.service.account.AccountException.class, () -> service.transcribe(1L, audio, "wav", 1000));
@@ -136,7 +136,7 @@ class VoiceDictationServiceTest {
             PlatformCreditsGate gate = mock(PlatformCreditsGate.class);
             when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("fake-key", "fingerprint", 1.0));
             var service = new VoiceDictationService(channel, gate,
-                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.5");
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash");
 
             var error = assertThrows(com.checkba.service.account.AccountException.class,
                     () -> service.transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
@@ -174,11 +174,11 @@ class VoiceDictationServiceTest {
             when(channel.resolveFor(47L)).thenReturn(new PlatformAiKeyService.Resolved("test-user-47", "test", 1.0,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null));
             var service = new VoiceDictationService(channel, gate, domestic ? "http://127.0.0.1:1/forbidden" : endpoint,
-                    "xiaomi/mimo-v2.5", accountant);
+                    "xiaomi/mimo-v2.6-flash", accountant);
             var result = service.transcribeSample(47L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 30000,
                     java.time.Duration.ofSeconds(2), 1200);
             assertEquals("仓库盘点", result.text());
-            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.5", result.modelId());
+            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.6-flash", result.modelId());
             assertEquals(result.modelId(), received.get().path("model").asText());
             if (domestic) assertFalse(received.get().path("enable_thinking").asBoolean());
             verify(channel).onKeyVerified(47L, "test");
@@ -210,7 +210,7 @@ class VoiceDictationServiceTest {
             var channel=mock(PlatformAiChannel.class);
             when(channel.resolveFor(47L)).thenReturn(new PlatformAiKeyService.Resolved("test-key","test",1.0));
             var service=new VoiceDictationService(channel,mock(PlatformCreditsGate.class),
-                    "http://127.0.0.1:"+server.getAddress().getPort(),"xiaomi/mimo-v2.5",mock(PlatformUsageAccountant.class));
+                    "http://127.0.0.1:"+server.getAddress().getPort(),"xiaomi/mimo-v2.6-flash",mock(PlatformUsageAccountant.class));
             assertThrows(IllegalStateException.class,()->service.transcribeSample(47L,"AA==","wav",1000,
                     java.time.Duration.ofSeconds(2),1200));
             assertEquals(1,calls.get());
@@ -242,11 +242,11 @@ class VoiceDictationServiceTest {
                     "limited-runtime-token", "fingerprint", 1.0,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null));
             var service = new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
-                    domestic ? "https://must-not-receive-token.invalid/api/v1" : endpoint, "xiaomi/mimo-v2.5");
+                    domestic ? "https://must-not-receive-token.invalid/api/v1" : endpoint, "xiaomi/mimo-v2.6-flash");
             String audio = Base64.getEncoder().encodeToString(new byte[16]);
             assertEquals("Meeting at nine.", service.transcribe(1L, audio, "wav", 1000).text());
             assertEquals("Bearer limited-runtime-token", bearer.get());
-            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.5", observed.get().path("model").asText());
+            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.6-flash", observed.get().path("model").asText());
             assertEquals(audio, observed.get().path("messages").path(0).path("content").path(0).path("input_audio").path("data").asText());
             if (domestic) {
                 assertEquals(4096, observed.get().path("max_tokens").asInt());
@@ -288,6 +288,57 @@ class VoiceDictationServiceTest {
     }
 
     @Test
+    void theOverseasModelIsAskedWithoutThinkingAndOnlyFromTwoZeroRetentionProviders() throws Exception {
+        String or = "https://openrouter.ai/api/v1";
+        var key = new PlatformAiKeyService.Resolved("sk-or-x", "fp", null, "openrouter", or, null);
+        var provider = new com.fasterxml.jackson.databind.ObjectMapper().readTree(VoiceDictationService.withPrivacyRouting(
+                "{}", VoiceDictationService.MIMO_V2_6_FLASH, key, null, or, java.util.List.of("deepinfra", "venice"))).path("provider");
+        assertEquals("[\"deepinfra\",\"venice\"]", provider.path("only").toString());
+        assertTrue(provider.path("zdr").asBoolean());
+        assertEquals("deny", provider.path("data_collection").asText());
+        dictate("overseas", "Meeting at nine.");
+        assertFalse(requests.get(0).path("reasoning").path("enabled").asBoolean(true));
+        assertEquals(1, requests.size());
+    }
+
+    @Test
+    void anEmptyAnswerIsAskedOnceMoreAndNeverReturnedAsSuccess() throws Exception {
+        assertEquals("Meeting at nine.", dictate("overseas", "", "Meeting at nine."));
+        assertEquals(2, requests.size());
+        for (String site : new String[]{"overseas", "mainland"}) {
+            var refused = assertThrows(IllegalStateException.class, () -> dictate(site, "", " ", "late"));
+            assertTrue(refused.getMessage().matches("没有听清，请重试|Sorry, I didn't catch that. Please try again"), refused.getMessage());
+            assertEquals(site.equals("overseas") ? 2 : 1, requests.size(), site);
+        }
+    }
+
+    private final java.util.List<com.fasterxml.jackson.databind.JsonNode> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /** Answers in turn with the given texts (an empty one as {@code null}, as the supplier does). */
+    private String dictate(String site, String... answers) throws Exception {
+        requests.clear();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/chat/completions", exchange -> {
+            requests.add(mapper.readTree(exchange.getRequestBody()));
+            String text = answers[requests.size() - 1];
+            var root = mapper.createObjectNode().put("provider", "DeepInfra");
+            root.putArray("choices").addObject().putObject("message").put("content", text.isEmpty() ? null : text);
+            byte[] bytes = mapper.writeValueAsBytes(root);
+            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+        });
+        server.start();
+        try {
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            var channel = mock(PlatformAiChannel.class);
+            when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("t", "fp", 1.0,
+                    site.equals("mainland") ? "bailian" : "openrouter", site.equals("mainland") ? endpoint : null, null));
+            return new VoiceDictationService(channel, mock(PlatformCreditsGate.class), endpoint, VoiceDictationService.MIMO_V2_6_FLASH)
+                    .transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000).text();
+        } finally { server.stop(0); }
+    }
+
+    @Test
     void dictationOnAListedModelCarriesZeroRetentionOnlyOnOpenRouter() {
         var routing = new com.checkba.config.AiProviderRoutingProperties();
         routing.setZdrModels(java.util.List.of("google/gemini-3.6-flash"));
@@ -296,7 +347,7 @@ class VoiceDictationServiceTest {
         var orKey = new PlatformAiKeyService.Resolved("sk-or-x", "fp", null, "openrouter", or, null);
         assertTrue(VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, routing, or)
                 .contains("\"zdr\":true"), "listed model on OpenRouter -> zdr");
-        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "xiaomi/mimo-v2.5", orKey, routing, or), "unlisted unchanged");
+        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "xiaomi/mimo-v2.6-flash", orKey, routing, or), "unlisted unchanged");
         assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, routing,
                 "https://api.example.com/v1"), "custom endpoint unchanged");
         var gateway = new PlatformAiKeyService.Resolved("awdai_x", "fp", null, "openrouter", or, null);
