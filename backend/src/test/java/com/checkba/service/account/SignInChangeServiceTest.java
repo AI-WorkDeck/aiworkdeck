@@ -345,6 +345,8 @@ class SignInChangeServiceTest {
         assertEquals("1", settings.get(SignInChangeService.CONSENTS_CLOSED, null));
         service.poll();
         assertEquals(1, consentRecords.count());
+    }
+
     /** Closing the account on the website does not delete the data here; the access tokens must not stay. */
     @Test
     void aDeletedAccountLosesItsGitLinksAndNobodyElseDoes() {
