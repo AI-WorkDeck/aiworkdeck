@@ -25,7 +25,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -78,9 +77,12 @@ public class CrossBorderConsentRecordService {
     }
 
     private void backfill(Long userId) {
-        Optional<UserCrossBorderConsent> row = current.findById(userId);
-        if (row.isEmpty() || records.existsByUserId(userId)) return;
-        UserCrossBorderConsent was = row.get();
+        UserCrossBorderConsent was = current.findById(userId).orElse(null);
+        if (was == null || Boolean.TRUE.equals(was.getRecorded())) return;
+        // 锁住再读一次：注销的事务在拿到锁之前就读过库，MySQL 的可重复读会一直给它看那时的样子，别处刚补过的会再补一遍
+        entityManager.refresh(was, LockModeType.PESSIMISTIC_WRITE);
+        if (Boolean.TRUE.equals(was.getRecorded())) return;
+        was.setRecorded(true);
         Instant now = Instant.now();
         String id = accountId(userId);
         if (was.getConsentAt() == null) return;   // 从来没有同意过

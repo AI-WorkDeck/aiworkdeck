@@ -15,8 +15,6 @@ import java.util.List;
 
 public interface UserCrossBorderConsentRecordRepository extends JpaRepository<UserCrossBorderConsentRecord, String> {
 
-    boolean existsByUserId(Long userId);
-
     List<UserCrossBorderConsentRecord> findByUserIdOrderByAnsweredAt(Long userId);
 
     List<UserCrossBorderConsentRecord> findByAccountIdIn(Collection<String> accountIds);

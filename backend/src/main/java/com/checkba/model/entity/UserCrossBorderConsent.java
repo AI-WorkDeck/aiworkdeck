@@ -35,4 +35,7 @@ public class UserCrossBorderConsent {
 
     /** 有值 = 这个人现在的回答是「不」（撤回，或被问到时没有同意）。 */
     private Instant withdrawnAt;
+
+    /** true = 这一行里的回答都已经留痕；空 = 有留痕之前写下的，还要补记。 */
+    private Boolean recorded;
 }

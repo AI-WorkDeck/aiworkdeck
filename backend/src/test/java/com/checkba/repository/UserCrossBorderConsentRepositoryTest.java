@@ -129,6 +129,12 @@ class UserCrossBorderConsentRepositoryTest {
         }
     }
 
+    /** 有留痕之前写下的一行。 */
+    private void earlier(long user, String version, Instant consentAt, Instant withdrawnAt) {
+        jdbc.update("insert into user_cross_border_consent (user_id, site, notice_version, consent_at, withdrawn_at) values (?, 'cn', ?, ?, ?)",
+                user, version, java.sql.Timestamp.from(consentAt), withdrawnAt == null ? null : java.sql.Timestamp.from(withdrawnAt));
+    }
+
     private List<String> history(long user) {
         return records.findByUserIdOrderByAnsweredAt(user).stream()
                 .map(r -> (r.getAccountId() == null ? "user:" + user : r.getAccountId()) + " " + r.getAnswer() + " " + r.getKind()).toList();
@@ -148,7 +154,7 @@ class UserCrossBorderConsentRepositoryTest {
         assertEquals("cloud", last.getSource());
         assertNull(last.getClosedAt());
 
-        repository.insert(8L, "cn", "2026-01-01", Instant.parse("2026-02-01T00:00:00Z"));
+        earlier(8, "2026-01-01", Instant.parse("2026-02-01T00:00:00Z"), null);
         consent.withdrawForUser(8L);
         assertEquals(List.of("2026-01-01", "2026-01-01"), records.findByUserIdOrderByAnsweredAt(8L).stream().map(r -> r.getNoticeVersion()).toList());
     }
@@ -157,9 +163,8 @@ class UserCrossBorderConsentRepositoryTest {
     @DisplayName("留痕之前的回答：第一次改动前先补记，注明是补记；没动过的由每日任务补；只补一次")
     void earlierAnswersAreAdded() {
         Instant then = Instant.parse("2026-12-20T08:00:00Z");
-        repository.insert(9L, "cn", CrossBorderConsentService.NOTICE_VERSION, then);
-        repository.insert(10L, "cn", CrossBorderConsentService.NOTICE_VERSION, then);
-        repository.withdraw(10L, "cn", then.plusSeconds(60));
+        earlier(9, CrossBorderConsentService.NOTICE_VERSION, then, null);
+        earlier(10, CrossBorderConsentService.NOTICE_VERSION, then, then.plusSeconds(60));
         consent.withdrawForUser(9L);
         assertEquals(List.of("user:9 yes backfill", "user:9 no live"), history(9));
         var first = records.findByUserIdOrderByAnsweredAt(9L).get(0);
@@ -200,6 +205,25 @@ class UserCrossBorderConsentRepositoryTest {
         hold = "";
         assertEquals(2, log.purge(due.plusSeconds(1)));
         assertEquals(List.of("user:12 yes live"), history(12), "an open account keeps its records");
+    }
+
+    @Test
+    @DisplayName("注销先读了库、别处接着撤回并补记：注销拿到锁后看得见，不再补一遍")
+    void closingDoesNotAddTheEarlierConsentTwice() {
+        earlier(21, CrossBorderConsentService.NOTICE_VERSION, Instant.parse("2026-12-20T08:00:00Z"), null);
+        TransactionTemplate closing = new TransactionTemplate(transactions);
+        closing.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        closing.executeWithoutResult(s -> {
+            assertNull(repository.findById(21L).orElseThrow().getRecorded());   // read before the lock, and kept in this session
+            try {
+                CompletableFuture.runAsync(() -> consent.withdrawForUser(21L)).get();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            log.close(21L);
+        });
+        assertEquals(List.of("user:21 yes backfill", "user:21 no live"), history(21));
+        assertTrue(records.findByUserIdOrderByAnsweredAt(21L).stream().allMatch(r -> r.getClosedAt() != null));
     }
 
     @Test
