@@ -68,6 +68,8 @@ public class SignInChangeService {
     private final PlatformAiKeyRepository aiKeys;
     private final MobileCalendarPushDeviceRepository pushDevices;
     private final MobileCalendarDeliveryRepository deliveries;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
     private final TransactionTemplate transaction;
     private boolean failing;
 
@@ -165,6 +167,8 @@ public class SignInChangeService {
                 List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
                 phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
                 pushDevices.deleteAll(phones);
+                // 插件关联的 Git 仓库，行里有这个人的访问令牌
+                if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
             } else if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；

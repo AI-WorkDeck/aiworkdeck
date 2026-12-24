@@ -80,6 +80,7 @@ class SignInChangeServiceTest {
     @Autowired private AccountBindingRepository bindings;
     @Autowired private SystemSettingRepository settingRepository;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
 
     /** 官网那份清单；offline = 官网连不上。 */
     private final List<SignInChange> list = new ArrayList<>();
@@ -121,6 +122,8 @@ class SignInChangeServiceTest {
         });
         service = new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys,
                 pushDevices, deliveries, transactions);
+        gitRepoLinks.deleteAll();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "gitRepoLinks", gitRepoLinks);
     }
 
     @Test
@@ -294,6 +297,41 @@ class SignInChangeServiceTest {
         assertTrue(aiKeys.findByUserId(OWNER).isEmpty());
         assertTrue(pushDevices.findAll().stream().noneMatch(d -> d.getUserId() == OWNER));
         assertNotNull(tokens.resolve(stranger));
+    }
+
+    /** Closing the account on the website does not delete the data here; the access tokens must not stay. */
+    @Test
+    void aDeletedAccountLosesItsGitLinksAndNobodyElseDoes() {
+        gitLink(OWNER, 1L);
+        gitLink(OWNER, 2L);
+        gitLink(OTHER, 1L);
+        list.add(everything(1));
+        service.poll();
+        assertEquals(3, gitRepoLinks.count(), "signing out everywhere keeps them");
+        list.add(new SignInChange(2, "acc-owner", true, Instant.now(), List.of(), true));
+        service.poll();
+        assertEquals(List.of(OTHER), gitRepoLinks.findAll().stream().map(l -> l.getUserId()).toList());
+    }
+
+    @Test
+    void deletingByProjectLeavesTheOtherProjects() {
+        gitLink(OWNER, 1L);
+        gitLink(OTHER, 1L);
+        gitLink(OWNER, 2L);
+        assertEquals(2, gitRepoLinks.deleteByCloudProjectId(1L));
+        assertEquals(List.of(2L), gitRepoLinks.findAll().stream().map(l -> l.getCloudProjectId()).toList());
+    }
+
+    private void gitLink(long user, long project) {
+        var link = new com.checkba.model.entity.AddinGitRepoLink();
+        link.setUserId(user);
+        link.setCloudProjectId(project);
+        link.setProvider("github");
+        link.setOwner("synthetic");
+        link.setRepo("repo");
+        link.setBranch("main");
+        link.setTokenEnc("synthetic-ciphertext");
+        gitRepoLinks.saveAndFlush(link);
     }
 
     private static SignInChange everything(long id, String... keys) {

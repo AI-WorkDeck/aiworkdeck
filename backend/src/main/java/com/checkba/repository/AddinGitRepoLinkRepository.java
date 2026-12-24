@@ -36,4 +36,7 @@ public interface AddinGitRepoLinkRepository extends JpaRepository<AddinGitRepoLi
 
     /** 注销账户：这个人在所有项目里的关联连同令牌一起删。 */
     long deleteByUserId(Long userId);
+
+    @Transactional
+    long deleteByCloudProjectId(Long cloudProjectId);
 }
