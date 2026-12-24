@@ -84,10 +84,10 @@ class AwdkLoginServiceTest {
 
     @Test
     void compatibilityChallengeRespectsBridgeSwitchAndUsesSameTransport() {
-        assertThrows(IllegalArgumentException.class, () -> service(false).captchaChallenge(Map.of("phone", "13800138000", "purpose", "login")));
+        assertThrows(IllegalArgumentException.class, () -> service(false).captchaChallenge(Map.of("phone", "13800138000", "purpose", "login"), null));
         assertTrue(transport.calls.isEmpty());
         transport.enqueue(200, "{\"id\":\"challenge\",\"image\":\"data:image/png;base64,fixture\"}");
-        Map<String, Object> result = service(true).captchaChallenge(Map.of("phone", "13800138000", "purpose", "login", "ip", "forged"));
+        Map<String, Object> result = service(true).captchaChallenge(Map.of("phone", "13800138000", "purpose", "login", "ip", "forged"), null);
         assertEquals("challenge", result.get("id"));
         assertTrue(transport.calls.get(0).endsWith("/api/auth/captcha-challenge"));
         assertFalse(transport.bodies.get(0).contains("forged"));
@@ -172,7 +172,8 @@ class AwdkLoginServiceTest {
 
     private AwdkLoginService service(boolean enabled, String accountBaseUrl) {
         return new AwdkLoginService(enabled, accountBaseUrl,
-                transport, bindingRepository, userService, deviceTokenService, platformAiKeyService);
+                transport, bindingRepository, userService, deviceTokenService, platformAiKeyService,
+                new RelayClientSigner("", false));
     }
 
     private static void assertNotMistakenForLogout(String message) {
@@ -491,8 +492,8 @@ class AwdkLoginServiceTest {
     void disabledBlocksAccountLoginAndCodeSend() {
         AwdkLoginService svc = service(false);
 
-        assertThrows(IllegalArgumentException.class, () -> svc.sendLoginCode("13800138000", null));
-        assertThrows(IllegalArgumentException.class, () -> svc.sendLoginCodeByEmail("a@b.com", null));
+        assertThrows(IllegalArgumentException.class, () -> svc.sendLoginCode("13800138000", null, null));
+        assertThrows(IllegalArgumentException.class, () -> svc.sendLoginCodeByEmail("a@b.com", null, null));
         assertThrows(IllegalArgumentException.class, () -> svc.loginWithPhone("13800138000", "123456"));
         assertThrows(IllegalArgumentException.class, () -> svc.loginWithEmail("a@b.com", "123456"));
         assertThrows(IllegalArgumentException.class, () -> svc.loginWithPassword("a@b.com", "pw12345678"));
@@ -505,7 +506,7 @@ class AwdkLoginServiceTest {
     void sendLoginCodeForwardsToWebsite() {
         transport.enqueue(200, "{\"sent\":true}");
 
-        service(true).sendLoginCode(" 13800138000 ", "tok-abc");
+        service(true).sendLoginCode(" 13800138000 ", "tok-abc", null);
 
         assertEquals("POST https://www.aiworkdeck.com/api/auth/sms-login/send-code", transport.calls.get(0));
         assertNull(transport.bearers.get(0));
@@ -521,7 +522,7 @@ class AwdkLoginServiceTest {
     void sendLoginCodeNetworkFailure() {
         transport.enqueueNetworkFailure();
         AccountException e = assertThrows(AccountException.class,
-                () -> service(true).sendLoginCode("13800138000", null));
+                () -> service(true).sendLoginCode("13800138000", null, null));
         assertEquals(AccountException.Kind.NETWORK, e.getKind());
     }
 
@@ -532,7 +533,7 @@ class AwdkLoginServiceTest {
     void sendLoginCodeByEmailForwardsToMailRoute() {
         transport.enqueue(200, "{\"ok\":true}");
 
-        service(true).sendLoginCodeByEmail("  hi@example.com  ", "tok-mail");
+        service(true).sendLoginCodeByEmail("  hi@example.com  ", "tok-mail", null);
 
         assertEquals("POST https://www.aiworkdeck.com/api/auth/mail-login/send-code",
                 transport.calls.get(0));
@@ -584,7 +585,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(400, "{\"error\":\"mail_not_supported_on_site\"}");
 
         AccountException e = assertThrows(AccountException.class,
-                () -> service(true).sendLoginCodeByEmail("hi@example.com", "tok"));
+                () -> service(true).sendLoginCodeByEmail("hi@example.com", "tok", null));
 
         assertEquals(AccountException.Kind.UNAUTHORIZED, e.getKind());
         assertTrue(e.getMessage().contains("手机号"), e.getMessage());
@@ -611,7 +612,7 @@ class AwdkLoginServiceTest {
     void sendLoginCodeByEmailNetworkFailure() {
         transport.enqueueNetworkFailure();
         AccountException e = assertThrows(AccountException.class,
-                () -> service(true).sendLoginCodeByEmail("hi@example.com", null));
+                () -> service(true).sendLoginCodeByEmail("hi@example.com", null, null));
         assertEquals(AccountException.Kind.NETWORK, e.getKind());
     }
 

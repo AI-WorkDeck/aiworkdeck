@@ -71,6 +71,11 @@
 - 公网 `POST /api/auth/account-login/send-code`（真实手机号）收到短信；
   `POST /api/auth/account-login`（`{phone, code}`）换 awdt_ 通，错码回 code=1 且**不带 4010**。
   这两条与 awdk-login 共用 `security.awdk-login-enabled`，没有单独的开关。
+- 配了 `AWD_RELAY_SIG_SECRET`（可选，用途见 `env.example`）时，发一次验证码后看官网日志：
+  出现 `[relay] ignored: <原因>` 就是没通过。没有这行不等于通过：来源地址不在官网名单里时官网不记日志，
+  所以要一并核对官网的来源名单。用户地址取自同机 nginx（`X-Real-IP $remote_addr` 与追加的
+  `X-Forwarded-For` 两行都不能删）；nginx 前面若再加 CDN 或负载均衡，要先让 nginx 还原真实来源，
+  否则报给官网的是 CDN 的地址。两台机器的时钟相差不能超过 60 秒。
 - `GET /api/platform-ai/key/status` 回本账号额度（未分配额度=业务错误，不是 500）。
 - `POST /api/auth/register` 被注册闸拒绝。
 - 非 admin 的 awdt_ 访问 `/api/account/status` 被 MachineAccountGuard 挡下。

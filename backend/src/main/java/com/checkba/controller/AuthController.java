@@ -431,8 +431,9 @@ public class AuthController {
             jakarta.servlet.http.HttpServletRequest http) {
         Map<String, Object> result = new HashMap<>();
         try {
-            authAbuseGuard.recordCaptchaChallenge(ClientIp.of(http));
-            result.put("data", awdkLoginService.captchaChallenge(body));
+            String ip = ClientIp.of(http);
+            authAbuseGuard.recordCaptchaChallenge(ip);
+            result.put("data", awdkLoginService.captchaChallenge(body, ip));
             result.put("code", 0);
         } catch (com.checkba.service.account.AccountException | IllegalArgumentException e) {
             result.put("code", 1);
@@ -456,9 +457,9 @@ public class AuthController {
             String email = trimmedField(body, "email");
             String captchaToken = body == null ? null : body.get("captchaToken");
             if (!phone.isEmpty()) {
-                awdkLoginService.sendLoginCode(phone, captchaToken);
+                awdkLoginService.sendLoginCode(phone, captchaToken, ip);
             } else if (!email.isEmpty()) {
-                awdkLoginService.sendLoginCodeByEmail(email, captchaToken);
+                awdkLoginService.sendLoginCodeByEmail(email, captchaToken, ip);
             } else {
                 result.put("code", 1);
                 result.put("message", LangText.of("请填写手机号或邮箱", "Please enter a phone number or an email address"));
@@ -503,7 +504,7 @@ public class AuthController {
             } else {
                 authAbuseGuard.checkLoginAttempt(ip, ACCOUNT_LOGIN_RATE_KEY);
             }
-            result.put("data", awdkLoginService.passwordOperation(operation, body));
+            result.put("data", awdkLoginService.passwordOperation(operation, body, ip));
             result.put("code", 0);
         } catch (com.checkba.service.account.AccountException e) {
             if (e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {

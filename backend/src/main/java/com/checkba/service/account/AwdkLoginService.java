@@ -71,6 +71,7 @@ public class AwdkLoginService {
     private final UserService userService;
     private final DeviceTokenService deviceTokenService;
     private final com.checkba.service.ai.PlatformAiKeyService platformAiKeyService;
+    private final RelayClientSigner relayClientSigner;
     private final ObjectMapper objectMapper = AccountService.stateMapper();
 
     public AwdkLoginService(
@@ -80,7 +81,8 @@ public class AwdkLoginService {
             AccountBindingRepository bindingRepository,
             UserService userService,
             DeviceTokenService deviceTokenService,
-            com.checkba.service.ai.PlatformAiKeyService platformAiKeyService) {
+            com.checkba.service.ai.PlatformAiKeyService platformAiKeyService,
+            RelayClientSigner relayClientSigner) {
         this.enabled = enabled;
         // 与 LicenseService / AccountService 共用同一条红线（https，回环 http 例外）
         this.baseUrl = AccountEndpoint.requireSecure(baseUrl);
@@ -89,6 +91,7 @@ public class AwdkLoginService {
         this.userService = userService;
         this.deviceTokenService = deviceTokenService;
         this.platformAiKeyService = platformAiKeyService;
+        this.relayClientSigner = relayClientSigner;
     }
 
     /**
@@ -186,10 +189,12 @@ public class AwdkLoginService {
      * <p>受同一个 {@code security.awdk-login-enabled} 开关约束：桥接关着的服务器
      * 不该变成一个任人调用的短信转发口。
      *
+     * @param clientIp 本服务器认定的用户地址（{@code ClientIp.of}），配了签名密钥时随请求报给官网，
+     *                 官网据此按用户限次；下面几个转发方法的同名参数含义相同
      * @throws IllegalArgumentException 开关关闭
      * @throws AccountException NETWORK / UNAUTHORIZED（手机号不合法等）/ MALFORMED
      */
-    public void sendLoginCode(String phone, String captchaToken) {
+    public void sendLoginCode(String phone, String captchaToken, String clientIp) {
         requireEnabled();
         Map<String, Object> body = new HashMap<>();
         body.put("phone", phone == null ? "" : phone.trim());
@@ -197,7 +202,7 @@ public class AwdkLoginService {
         // 插件端填了也传不过去。这是到官网 send-code 的**第二条**转发链
         // （另一条在 AccountService，桌面端用），漏掉任何一条那条闸都是摆设。
         body.put("captchaToken", captchaToken == null ? "" : captchaToken.trim());
-        AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/sms-login/send-code", body);
+        postRelayed("/api/auth/sms-login/send-code", body, clientIp);
     }
 
     /**
@@ -214,14 +219,14 @@ public class AwdkLoginService {
      * @throws IllegalArgumentException 开关关闭
      * @throws AccountException NETWORK / UNAUTHORIZED（邮箱不合法等）/ CONFLICT / MALFORMED
      */
-    public void sendLoginCodeByEmail(String email, String captchaToken) {
+    public void sendLoginCodeByEmail(String email, String captchaToken, String clientIp) {
         requireEnabled();
         Map<String, Object> body = new HashMap<>();
         body.put("email", email == null ? "" : email.trim());
         // 与手机号那条同一条红线：人机验证 token 必须原样透传，官网 mail-login/send-code
         // 同样把 verifyCaptcha 排在发信之前，不带就是 403。
         body.put("captchaToken", captchaToken == null ? "" : captchaToken.trim());
-        AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/mail-login/send-code", body);
+        postRelayed("/api/auth/mail-login/send-code", body, clientIp);
     }
 
     /**
@@ -244,13 +249,13 @@ public class AwdkLoginService {
      * 与这次出站的成败无关——把「站点是哪个」和「控件开没开」绑在一起，等于官网一抖
      * 插件的登录页就又退回瞎猜。
      */
-    public Map<String, Object> captchaChallenge(Map<String, String> body) {
+    public Map<String, Object> captchaChallenge(Map<String, String> body, String clientIp) {
         requireEnabled();
         Map<String, Object> request = new HashMap<>();
         if (body != null) for (String field : java.util.List.of("phone", "email", "purpose")) {
             if (body.containsKey(field)) request.put(field, body.get(field));
         }
-        return AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/captcha-challenge", request);
+        return postRelayed("/api/auth/captcha-challenge", request, clientIp);
     }
 
     public Map<String, Object> captchaConfig() {
@@ -347,17 +352,27 @@ public class AwdkLoginService {
     }
 
     /** Restricted credential lifecycle operations; the website remains the only password authority. */
-    public Map<String, Object> passwordOperation(String operation, Map<String, String> body) {
+    public Map<String, Object> passwordOperation(String operation, Map<String, String> body, String clientIp) {
         if (!java.util.Set.of("setup", "reset/send-code", "reset").contains(operation)) {
             throw new IllegalArgumentException("Unknown password operation");
         }
         requireEnabled();
         Map<String, Object> credentials = new HashMap<>();
         if (body != null) credentials.putAll(body);
-        return AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/password/" + operation, credentials);
+        String path = "/api/auth/password/" + operation;
+        // 只有发码这一步按来源限次，setup / reset 不带用户地址
+        return "reset/send-code".equals(operation)
+                ? postRelayed(path, credentials, clientIp)
+                : AccountLoginExchange.post(transport, objectMapper, baseUrl, path, credentials);
     }
 
     // ==================== 内部 ====================
+
+    /** 转发发码类请求；用户地址的签名每次现算，重发也不复用。 */
+    private Map<String, Object> postRelayed(String path, Map<String, Object> body, String clientIp) {
+        return AccountLoginExchange.post(transport, objectMapper, baseUrl, path, body,
+                relayClientSigner.headers(clientIp, path, body));
+    }
 
     /**
      * 与 {@link #login} 互斥执行。处理登录变更时用：否则一次已通过官网校验、尚未签发令牌的登录，

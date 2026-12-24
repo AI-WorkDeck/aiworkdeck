@@ -349,8 +349,8 @@ class AuthControllerHardeningTest {
                 Map.of("email", "hi@example.com", "captchaToken", "verify-param"), http());
 
         assertEquals(0, result.get("code"));
-        verify(awdkLoginService).sendLoginCodeByEmail("hi@example.com", "verify-param");
-        verify(awdkLoginService, never()).sendLoginCode(any(), any());
+        verify(awdkLoginService).sendLoginCodeByEmail("hi@example.com", "verify-param", "9.9.9.9");
+        verify(awdkLoginService, never()).sendLoginCode(any(), any(), any());
     }
 
     @Test
@@ -418,7 +418,7 @@ class AuthControllerHardeningTest {
     void accountLoginSendCodeCountsAttemptsNotOnlySuccesses() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
         doThrow(new AccountException(AccountException.Kind.UNAUTHORIZED, "手机号格式不正确"))
-                .when(awdkLoginService).sendLoginCode(anyString(), any());
+                .when(awdkLoginService).sendLoginCode(anyString(), any(), any());
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
         Map<String, String> body = Map.of("phone", "not-a-phone");
 
@@ -428,19 +428,19 @@ class AuthControllerHardeningTest {
         Map<String, Object> throttled = controller.accountLoginSendCode(body, http());
         assertEquals(1, throttled.get("code"));
         assertTrue(String.valueOf(throttled.get("message")).contains("过于频繁"));
-        verify(awdkLoginService, times(20)).sendLoginCode(anyString(), any());
+        verify(awdkLoginService, times(20)).sendLoginCode(anyString(), any(), any());
     }
 
     @Test
     void captchaRefreshHasIndependentQuotaAndLeavesSmsAllowanceIntact() {
         AwdkLoginService service = mock(AwdkLoginService.class);
-        when(service.captchaChallenge(any())).thenReturn(Map.of("id", "test"));
+        when(service.captchaChallenge(any(), any())).thenReturn(Map.of("id", "test"));
         AuthController controller = controller(service, serverGuard("open"));
         for (int i = 0; i < 60; i++) assertEquals(0, controller.accountLoginCaptchaChallenge(Map.of("phone", "13800138000", "purpose", "login"), http()).get("code"));
         assertEquals(1, controller.accountLoginCaptchaChallenge(Map.of("phone", "13800138000", "purpose", "login"), http()).get("code"));
         for (int i = 0; i < 20; i++) assertEquals(0, controller.accountLoginSendCode(Map.of("phone", "13800138000"), http()).get("code"));
-        verify(service, times(60)).captchaChallenge(any());
-        verify(service, times(20)).sendLoginCode(anyString(), any());
+        verify(service, times(60)).captchaChallenge(any(), any());
+        verify(service, times(20)).sendLoginCode(anyString(), any(), any());
     }
 
     @Test
@@ -452,7 +452,7 @@ class AuthControllerHardeningTest {
         Map<String, Object> result = controller.accountLoginSendCode(Map.of("phone", "13800138000"), http());
 
         assertEquals(0, result.get("code"));
-        verify(awdkLoginService).sendLoginCode("13800138000", null);
+        verify(awdkLoginService).sendLoginCode("13800138000", null, "9.9.9.9");
     }
 
     @Test
@@ -465,7 +465,7 @@ class AuthControllerHardeningTest {
                 Map.of("phone", "13800138000", "captchaToken", "verify-param-from-widget"), http());
 
         assertEquals(0, result.get("code"));
-        verify(awdkLoginService).sendLoginCode("13800138000", "verify-param-from-widget");
+        verify(awdkLoginService).sendLoginCode("13800138000", "verify-param-from-widget", "9.9.9.9");
     }
 
     @Test

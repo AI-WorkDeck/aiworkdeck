@@ -1,0 +1,292 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.account;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
+import ch.qos.logback.core.read.ListAppender;
+import com.checkba.controller.AuthController;
+import com.checkba.repository.AccountBindingRepository;
+import com.checkba.service.AuthAbuseGuard;
+import com.checkba.service.DeviceTokenService;
+import com.checkba.service.UserService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+
+/** 云后端转发发码请求时的用户地址签名：格式、哪些请求带、地址从哪来、什么时候不带、日志里不出现。 */
+class RelayClientSignerTest {
+
+    private static final String SECRET = "example-secret-for-documentation-only-0001";
+    private static final long SAMPLE_TIME = 1798761600000L;
+    private static final String USER_IP = "203.0.113.9";
+    private static final String FORGED_IP = "198.51.100.66";
+
+    private static final String SMS = "/api/auth/sms-login/send-code";
+    private static final String MAIL = "/api/auth/mail-login/send-code";
+    private static final String RESET = "/api/auth/password/reset/send-code";
+    private static final String CHALLENGE = "/api/auth/captcha-challenge";
+
+    private record Sent(String path, String body, Map<String, String> headers) {}
+
+    /** 记录每次出站；不带附加头时走四参版本，与生产一致。 */
+    private static class RecordingTransport implements AccountTransport {
+        final List<Sent> sent = new ArrayList<>();
+        int status = 200;
+
+        @Override
+        public Reply send(String method, String url, String bearerKey, String jsonBody) {
+            return record(url, jsonBody, Map.of());
+        }
+
+        @Override
+        public Reply send(String method, String url, String bearerKey, String jsonBody, Map<String, String> headers) {
+            return record(url, jsonBody, headers);
+        }
+
+        private Reply record(String url, String body, Map<String, String> headers) {
+            sent.add(new Sent(url.substring("https://www.aiworkdeck.com".length()), body, headers));
+            return new Reply(status, "{}");
+        }
+    }
+
+    private final RecordingTransport transport = new RecordingTransport();
+    private final AtomicLong now = new AtomicLong(SAMPLE_TIME);
+
+    private RelayClientSigner signer(String secret, boolean localMode) {
+        return new RelayClientSigner(secret, localMode, now::get);
+    }
+
+    private static AwdkLoginService service(String baseUrl, AccountTransport transport, RelayClientSigner signer) {
+        return new AwdkLoginService(true, baseUrl, transport, mock(AccountBindingRepository.class),
+                mock(UserService.class), mock(DeviceTokenService.class),
+                mock(com.checkba.service.ai.PlatformAiKeyService.class), signer);
+    }
+
+    private static AuthController controller(AwdkLoginService service) {
+        return new AuthController(mock(UserService.class), null, null, null, new AuthAbuseGuard(false, "open"),
+                service, null, null, null, mock(com.checkba.service.UserSessionService.class), false, null,
+                mock(com.checkba.service.account.AccountDeletionService.class), null);
+    }
+
+    private AuthController controller(RelayClientSigner signer) {
+        return controller(service("https://www.aiworkdeck.com", transport, signer));
+    }
+
+    /** 同机反代的形态：对端是回环，nginx 写入 X-Real-IP；X-Forwarded-For 里混着客户端自己填的值。 */
+    private static MockHttpServletRequest proxied() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr("127.0.0.1");
+        request.addHeader("X-Real-IP", USER_IP);
+        request.addHeader("X-Forwarded-For", FORGED_IP + ", " + USER_IP);
+        return request;
+    }
+
+    private static void callAll(AuthController controller, MockHttpServletRequest request) {
+        controller.accountLoginSendCode(Map.of("phone", "13800138000"), request);
+        controller.accountLoginSendCode(Map.of("email", "User+Tag@Example.com"), request);
+        controller.accountPassword_reset_send_code(Map.of("phone", "", "email", " User+Tag@Example.com"), request);
+        controller.accountLoginCaptchaChallenge(Map.of("phone", "13800138000", "purpose", "login"), request);
+    }
+
+    @Test
+    @DisplayName("格式文件的两组样例逐字对上")
+    void documentedSamples() {
+        assertEquals(Map.of("X-AWD-Relay-Client-IP", "203.0.113.9", "X-AWD-Relay-Sig",
+                        "v1:1798761600000:53995806f135b3ba5423b202f17da0061bfe2b6b9b3572d9745cff951f8d3a86"),
+                signer(SECRET, false).headers("203.0.113.9", SMS, Map.of("phone", "13800138000")));
+        assertEquals(Map.of("X-AWD-Relay-Client-IP", "2001:db8:1:2::9", "X-AWD-Relay-Sig",
+                        "v1:1798761600000:f694f43c4a384d7b5bba36b9271d5e234ca02bb03d7acad15c8ef06549027a77"),
+                signer(SECRET, false).headers("2001:db8:1:2::9", MAIL, Map.of("email", " User+Tag@Example.com")));
+    }
+
+    @Test
+    @DisplayName("四个发码接口都带，签名里的路径与账号就是实际发出的那份；伪造的 X-Forwarded-For 不影响地址")
+    void allFourRoutesCarryTheTrustedAddress() throws Exception {
+        callAll(controller(signer(SECRET, false)), proxied());
+
+        assertEquals(List.of(SMS, MAIL, RESET, CHALLENGE), transport.sent.stream().map(Sent::path).toList());
+        for (Sent sent : transport.sent) {
+            assertEquals(USER_IP, sent.headers().get("X-AWD-Relay-Client-IP"), sent.path());
+            // 按官网的核对方式，用实际发出的请求体重算
+            Map<?, ?> body = new ObjectMapper().readValue(sent.body(), Map.class);
+            Object phone = body.get("phone");
+            Object account = phone == null || phone.equals("") ? body.get("email") : phone;
+            assertEquals(signer(SECRET, false).headers(USER_IP, sent.path(), Map.of("phone", account)), sent.headers());
+        }
+        assertEquals(4, transport.sent.stream().map(s -> s.headers().get("X-AWD-Relay-Sig")).distinct().count());
+    }
+
+    @Test
+    @DisplayName("直接连进来的客户端自填 X-Real-IP / X-Forwarded-For 都不采信，用对端地址")
+    void directClientCannotChooseItsAddress() {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr(USER_IP);
+        request.addHeader("X-Real-IP", FORGED_IP);
+        request.addHeader("X-Forwarded-For", FORGED_IP);
+
+        callAll(controller(signer(SECRET, false)), request);
+
+        assertEquals(4, transport.sent.size());
+        transport.sent.forEach(s -> assertEquals(USER_IP, s.headers().get("X-AWD-Relay-Client-IP")));
+    }
+
+    @Test
+    @DisplayName("失败后再发一次：时间戳与签名都是新的")
+    void everyAttemptIsSignedAgain() {
+        AuthController controller = controller(signer(SECRET, false));
+        transport.status = 503;
+        callAll(controller, proxied());
+        now.addAndGet(1);
+        callAll(controller, proxied());
+
+        assertEquals(8, transport.sent.size());
+        for (int i = 0; i < 4; i++) {
+            String[] first = transport.sent.get(i).headers().get("X-AWD-Relay-Sig").split(":");
+            String[] second = transport.sent.get(i + 4).headers().get("X-AWD-Relay-Sig").split(":");
+            assertEquals("1798761600000", first[1]);
+            assertEquals("1798761600001", second[1]);
+            assertNotEquals(first[2], second[2]);
+        }
+    }
+
+    @Test
+    @DisplayName("没配密钥、密钥太短、桌面本机模式：四个接口照常发出，不带这两个头")
+    void switchedOff() {
+        for (RelayClientSigner off : List.of(signer("", false), signer(null, false), signer("  ", false),
+                signer("x".repeat(31), false), signer(SECRET, true))) {
+            transport.sent.clear();
+            callAll(controller(off), proxied());
+            assertEquals(4, transport.sent.size());
+            transport.sent.forEach(s -> assertEquals(Map.of(), s.headers(), s.path()));
+        }
+    }
+
+    @Test
+    @DisplayName("没配密钥：真实发出的四个请求里，请求行、全部请求头和请求体都没有用户地址")
+    void withoutSecretNoRequestContainsTheUserAddress() throws Exception {
+        List<String> received = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            received.add(exchange.getRequestURI() + "\n" + exchange.getRequestHeaders().entrySet() + "\n" + body);
+            exchange.sendResponseHeaders(200, 2);
+            exchange.getResponseBody().write("{}".getBytes(StandardCharsets.UTF_8));
+            exchange.close();
+        });
+        try {
+            server.start();
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            callAll(controller(service(baseUrl, new HttpAccountTransport(), signer("", false))), proxied());
+        } finally {
+            server.stop(0);
+        }
+
+        assertEquals(List.of(SMS, MAIL, RESET, CHALLENGE), received.stream().map(r -> r.split("\n")[0]).toList());
+        for (String request : received) {
+            assertFalse(request.toLowerCase(java.util.Locale.ROOT).contains("x-awd-relay"), request);
+            assertFalse(request.contains(USER_IP), request);
+            assertFalse(request.contains(FORGED_IP), request);
+        }
+    }
+
+    @Test
+    @DisplayName("只有发码带：重置密码、设置密码、换 Key 不带用户地址")
+    void otherAccountCallsStayUnchanged() {
+        AuthController controller = controller(signer(SECRET, false));
+        controller.accountPassword_setup(Map.of("setupToken", "t", "password", "12345678"), proxied());
+        controller.accountPassword_reset(Map.of("phone", "13800138000", "code", "1", "password", "12345678"), proxied());
+        controller.accountLogin(Map.of("phone", "13800138000", "code", "123456"), proxied());
+
+        assertEquals(3, transport.sent.size());
+        transport.sent.forEach(s -> assertEquals(Map.of(), s.headers(), s.path()));
+    }
+
+    @Test
+    @DisplayName("地址不可用（空、本机、带端口 / 网段 / zone、不是地址）或没有账号：不带")
+    void unusableAddressOrAccount() {
+        RelayClientSigner signer = signer(SECRET, false);
+        Map<String, Object> phone = Map.of("phone", "13800138000");
+        for (String ip : new String[]{null, "", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1", "::ffff:127.0.0.1", "0.0.0.0",
+                "203.0.113.9:443", "203.0.113.0/24", "[2001:db8::9]", "fe80::1%eth0", "203.0.113", "203.0.113.256",
+                "1:2:3", ":::", ".:1", "localhost", "203.0.113.9\nx"}) {
+            assertEquals(Map.of(), signer.headers(ip, SMS, phone), String.valueOf(ip));
+        }
+        assertEquals(Map.of(), signer.headers(USER_IP, CHALLENGE, Map.of("purpose", "login")));
+        assertEquals(Map.of(), signer.headers(USER_IP, CHALLENGE, Map.of("phone", "", "email", "")));
+    }
+
+    @Test
+    @DisplayName("真实发送：两个头到达对端；成功、被拒、连不上三种情况的日志都没有密钥、签名和地址")
+    void nothingSensitiveInLogs() throws Exception {
+        Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+        Logger app = (Logger) LoggerFactory.getLogger("com.checkba");
+        Level rootLevel = root.getLevel();
+        Level appLevel = app.getLevel();
+        ListAppender<ILoggingEvent> logs = new ListAppender<>();
+        logs.list = new CopyOnWriteArrayList<>();
+        List<Map<String, String>> received = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            received.add(Map.of(
+                    "ip", String.valueOf(exchange.getRequestHeaders().getFirst("X-AWD-Relay-Client-IP")),
+                    "sig", String.valueOf(exchange.getRequestHeaders().getFirst("X-AWD-Relay-Sig"))));
+            exchange.getRequestBody().readAllBytes();
+            byte[] body = "{\"error\":\"too_many_requests\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(received.size() > 4 ? 429 : 200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        logs.start();
+        root.addAppender(logs);
+        root.setLevel(Level.TRACE);
+        app.setLevel(Level.TRACE);
+        try {
+            server.start();
+            String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
+            AuthController controller = controller(service(baseUrl, new HttpAccountTransport(), signer(SECRET, false)));
+            callAll(controller, proxied());
+            callAll(controller, proxied());
+            server.stop(0);
+            callAll(controller, proxied());
+            signer("short-secret-value", false);
+        } finally {
+            server.stop(0);
+            root.detachAppender(logs);
+            root.setLevel(rootLevel);
+            app.setLevel(appLevel);
+        }
+
+        assertEquals(8, received.size());
+        received.forEach(r -> {
+            assertEquals(USER_IP, r.get("ip"));
+            assertTrue(r.get("sig").matches("v1:\\d{13}:[0-9a-f]{64}"), r.get("sig"));
+        });
+        String text = String.join("\n", logs.list.stream().map(e -> e.getFormattedMessage()
+                + (e.getThrowableProxy() == null ? "" : ThrowableProxyUtil.asString(e.getThrowableProxy()))).toList());
+        assertTrue(text.contains("账户请求失败"), "连不上那几次应当留下日志，否则这条断言是空的");
+        assertTrue(text.contains("AWD_RELAY_SIG_SECRET"), "密钥太短应当有提示");
+        for (String secret : List.of(SECRET, "short-secret-value", USER_IP, "v1:" + SAMPLE_TIME)) {
+            assertFalse(text.contains(secret), "日志里出现了不该出现的内容");
+        }
+        received.forEach(r -> assertFalse(text.contains(r.get("sig").substring(17)), "日志里出现了签名"));
+    }
+}

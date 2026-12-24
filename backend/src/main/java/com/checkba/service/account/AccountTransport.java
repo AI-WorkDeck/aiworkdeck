@@ -28,6 +28,16 @@ public interface AccountTransport {
      */
     Reply send(String method, String url, String bearerKey, String jsonBody);
 
+    /**
+     * 同上，另带附加请求头。没有附加头时与四参版本完全一样；桩没实现却收到了附加头就直接抛，
+     * 不让「头被悄悄丢掉」看起来像发送成功。
+     */
+    default Reply send(String method, String url, String bearerKey, String jsonBody,
+                       java.util.Map<String, String> headers) {
+        if (headers.isEmpty()) return send(method, url, bearerKey, jsonBody);
+        throw new UnsupportedOperationException("本 transport 不支持附加请求头");
+    }
+
     /** multipart 里的那一个文件部件（头像上传只有一个，没必要做成通用多部件）。 */
     record Multipart(String fieldName, String filename, String contentType, byte[] content) {}
 
