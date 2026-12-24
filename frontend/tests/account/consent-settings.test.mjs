@@ -48,6 +48,30 @@ test('没记上就保持原样并说明；处理中重复点击只算一次', as
   assert.equal(n, 1)
 })
 
+test('非管理员：能给同意，已给的同意是灰的、点了不发请求；开关与文档属性只能看，使用统计不显示', async () => {
+  const locked = new Function(`return function () ${method('consentLocked()')}`)()
+  for (const [at, isAdminUser, expected] of [['', false, []], ['2026-12-23T08:00:00Z', false, null], ['2026-12-23T08:00:00Z', true, []]]) {
+    const calls = []
+    const p = pane(at, { accept: async () => { calls.push('POST'); return { consentAt: 'x' } }, withdraw: async () => { calls.push('DELETE'); return { consentAt: '' } } })
+    p.vm.isAdminUser = isAdminUser
+    Object.defineProperty(p.vm, 'consentLocked', { get() { return locked.call(this) } })
+    await p.toggle()
+    assert.deepEqual(calls, expected === null ? [] : [at ? 'DELETE' : 'POST'])
+    assert.deepEqual(p.toasts, [])
+  }
+  assert.match(admin, /class="consent-check" :class="\{ 'is-locked': consentLocked \}" :aria-disabled="consentLocked \? 'true' : 'false'"/)
+  assert.equal(admin.split(':disabled="telemetryBusy || !isAdminUser"').length, 3)
+  assert.match(admin, /<DocGeneratorSetting :disabled="!isAdminUser" \/>/)
+  assert.match(read('components/settings/DocGeneratorSetting.vue'), /:disabled="docGeneratorBusy \|\| disabled"/)
+  assert.match(admin, /<SettingsSection v-if="isAdminUser" :title="\$t\('admin\.localStatsTitle'\)"/)
+  let asked = 0
+  const load = new Function('getTelemetrySummary', `return async function () ${method('async loadTelemetrySummary()')}`)(async () => { asked++; return { code: 0 } })
+  await load.call({ isAdminUser: false, telemetryDays: 30 })
+  assert.equal(asked, 0)
+  await load.call({ isAdminUser: true, telemetryDays: 30 })
+  assert.equal(asked, 1)
+})
+
 test('国内站用已发布的国内文案；没有同意时写明平台 AI 已停用', () => {
   const box = admin.slice(admin.indexOf("admin.consentTitle'"), admin.indexOf('admin.consentPrivacyLink'))
   for (const key of ['crossBorderNoticeBodyDomestic', 'crossBorderLabelDomestic', 'admin.consentMissing']) assert.ok(box.includes(key), key)

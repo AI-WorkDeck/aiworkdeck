@@ -719,7 +719,7 @@
                  绝不预勾选——预勾选的同意是无效的。 -->
             <view class="consent-box">
               <text class="consent-body">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderNoticeBodyDomestic' : 'onboarding.unlock.crossBorderNoticeBody') }}</text>
-              <view class="consent-check" @tap="toggleCrossBorderConsent">
+              <view class="consent-check" :class="{ 'is-locked': consentLocked }" :aria-disabled="consentLocked ? 'true' : 'false'" @tap="toggleCrossBorderConsent">
                 <view class="consent-box-mark" :class="{ checked: crossBorderConsented }"></view>
                 <text class="consent-check-label">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderLabelDomestic' : 'admin.consentCheckLabel') }}</text>
               </view>
@@ -740,7 +740,7 @@
                   </view>
                   <AwdSwitch
                     :checked="telemetrySettings.rollupEnabled"
-                    :disabled="telemetryBusy"
+                    :disabled="telemetryBusy || !isAdminUser"
                     @change="onToggleTelemetry('rollupEnabled', $event)"
                   />
                 </view>
@@ -755,7 +755,7 @@
                   </view>
                   <AwdSwitch
                     :checked="telemetrySettings.eventsEnabled"
-                    :disabled="telemetryBusy"
+                    :disabled="telemetryBusy || !isAdminUser"
                     @change="onToggleTelemetry('eventsEnabled', $event)"
                   />
                 </view>
@@ -766,9 +766,9 @@
               </view>
           </SettingsSection>
 
-          <DocGeneratorSetting />
+          <DocGeneratorSetting :disabled="!isAdminUser" />
 
-          <SettingsSection :title="$t('admin.localStatsTitle')" :description="$t('admin.localStatsSubtitle')">
+          <SettingsSection v-if="isAdminUser" :title="$t('admin.localStatsTitle')" :description="$t('admin.localStatsSubtitle')">
               <template #actions>
                 <view class="telemetry-days-row">
                   <text
@@ -1578,6 +1578,10 @@ export default {
       return !!p && p !== 'AWD_CLOUD'
     },
     // 已同意 = 本次刚勾选，或服务端有记录且本次没撤回
+    /** 已给的同意由管理员撤回；非管理员看到的勾选框是灰的。桌面端本机用户就是管理员。 */
+    consentLocked() {
+      return this.crossBorderConsented && !this.isAdminUser
+    },
     crossBorderConsented() {
       return !!this.crossBorderConsentAt
     },
@@ -1754,6 +1758,11 @@ export default {
     // 也会打开这一页，不能让他一进来就吃这条提示。真值到手后在 loadUserInfo()
     // 里补跑一次。
     this.loadAdminSections()
+    // 非管理员在「隐私与数据」里也要看到服务器上的真实状态
+    if (!this.isAdminUser) {
+      this.loadTelemetry()
+      this.loadConsent()
+    }
     // 官网链接预热：本页多处「跳官网」（取 Key、解锁提示、广场购买）都是同步取地址，
     // 而 siteLinks 的模块缓存不会被面板自己的 getSiteStatus 顺带填上。
     // 不预热时第一次点击只能拿到兜底站点，国际站用户会被送到没有他账户的站
@@ -1937,6 +1946,7 @@ export default {
       await this.loadTelemetrySummary()
     },
     async loadTelemetrySummary() {
+      if (!this.isAdminUser) return
       try {
         const r = await getTelemetrySummary(this.telemetryDays)
         if (r && r.code === 0) {
@@ -2631,6 +2641,8 @@ export default {
     // 勾选与撤回都当场生效，不等「保存配置」（撤回要和给予一样容易，个保法第十五条）。没记上就保持原样并说明
     async toggleCrossBorderConsent() {
       if (this.consentBusy) return
+      // 同意记录整台服务器一份：谁都能给，撤回只有管理员能做，这时勾选框是灰的
+      if (this.consentLocked) return
       this.consentBusy = true
       try {
         // 新状态由 awd:consent-changed 写回（_onConsentChanged）
@@ -4665,6 +4677,10 @@ $brand-accent: $brand-mint;
   gap: var(--awd-space-2);
   margin-top: var(--awd-space-3);
   cursor: pointer;
+}
+.consent-check.is-locked {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 .consent-box-mark {
   width: 14px;
