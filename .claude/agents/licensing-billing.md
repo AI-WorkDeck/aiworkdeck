@@ -668,6 +668,10 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 启动征求框每次启动只问一次（模块级 `consentCheckedThisRun`），不随工作台页面重建重来。
 后端 `AdminConfigController` 只在「切换到官方通道」时要求同意；已经在官方通道上的人撤回后仍能保存其他设置。
 
+**桌面同意送官网留痕（dev-board#2650）**：国内站单机版每次同意、撤回都在同一次 `setMany` 里多写一条 `ai.crossBorder.outbox.<随机编号>`（入口只有 `stampIdentity`），
+`CrossBorderConsentRecordSender` 每 30 秒看一次，送 `POST /api/account/ai-consent`；没送到停 10 分钟再送，时间不变、`kind` 改 `retry`。升级前的同意由 `queueEarlier` 补一次（`backfill`，`consentLoggedAt` 记着补过没有）。
+只送给给出回答的账户与站点；登录弹层里勾的先扣住，等 `bindPendingToCurrentAccount` 定下是谁。**只许这五项**：编号、回答、时间、告知版本、kind；加字段官网会 400，且要先改 `legal/PRIVACY.md`。留痕不影响能不能用 AI。
+
 **云端用户各自的同意（dev-board#2650）**：官方云后端上用自己平台密钥的用户（`PlatformAiChannel.usesUserKey`）不看机器级记录，
 看表 `user_cross_border_consent`（一人一行：站点、告知版本、同意时间、撤回时间）。同一道闸 `ChatModelFactory.consentGate()` 按用户分流，听写同理；
 同一组端点 `/api/ai/cross-border-consent` 在云端只动调用者自己那行。桌面给过的同意**不**带到云端，国际站不征求。

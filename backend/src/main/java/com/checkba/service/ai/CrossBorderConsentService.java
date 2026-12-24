@@ -59,11 +59,39 @@ public class CrossBorderConsentService {
     /** 当前告知文本的版本号；改了跨境告知的实质内容就要 +1，让旧同意失效并重新征求 */
     public static final String NOTICE_VERSION = "2026-10-29";
 
+    /**
+     * 要送去官网留痕的回答（dev-board#2650），一次一条，后面接随机编号；与本机那份同意在同一次 setMany 里写下，
+     * 由 {@link CrossBorderConsentRecordSender} 送出。只有 {@link Answer} 里这几项，不许加电脑名、IP、邮箱。
+     */
+    static final String KEY_OUTBOX = "ai.crossBorder.outbox.";
+    /** 现在这份同意（{@link #KEY_AT}）已经写过留痕的时间；对不上 = 升级前留下的，要补记一次。 */
+    static final String KEY_LOGGED_AT = "ai.crossBorder.consentLoggedAt";
+
     /** 记同意到连上账户之间允许的最长间隔（扫码登录可能要几分钟）。 */
     static final Duration PENDING_WINDOW = Duration.ofMinutes(30);
 
     /** 运行时拒绝的机器码，前端可据此定向处理。 */
     public static final String REASON = "cross_border_consent_required";
+
+    /**
+     * @param account 空 = 连接账户之前给的，还不知道是谁
+     * @param held    登录弹层里勾的：可能属于马上要连上的另一个账户，等绑定或过了 {@link #PENDING_WINDOW} 才送
+     */
+    record Answer(String id, String answer, String answeredAt, String noticeVersion, String kind,
+                  String account, String site, boolean held) {
+        Answer of(String owner) { return new Answer(id, answer, answeredAt, noticeVersion, kind, owner, site, false); }
+        Answer retry() { return new Answer(id, answer, answeredAt, noticeVersion, "live".equals(kind) ? "retry" : kind, account, site, held); }
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private boolean localMode;
+
+    /** 只有单机桌面版往官网留痕：云端与案件库各有自己的记录。 */
+    @Value("${security.local-mode:false}")
+    void setLocalMode(boolean localMode) {
+        this.localMode = localMode;
+    }
 
     private final SystemSettingService settings;
     private final AccountService accountService;
@@ -123,6 +151,8 @@ public class CrossBorderConsentService {
     public void stampIdentity(Map<String, String> updates) {
         if (!updates.containsKey(KEY_AT)) return;
         String at = updates.get(KEY_AT);
+        queueEarlier(updates);
+        queueAnswer(updates, at);
         if (at == null || at.isBlank()) {
             updates.put(KEY_ACCOUNT, "");
             updates.put(KEY_SITE, "");
@@ -145,8 +175,103 @@ public class CrossBorderConsentService {
         if (isFresh(pending) && account != null
                 && siteProfileService.currentSite().equals(settings.get(KEY_SITE, ""))) {
             updates.put(KEY_ACCOUNT, account);
+            String at = settings.get(KEY_AT, "");
+            outbox().forEach((key, a) -> {
+                if (a.held() && "yes".equals(a.answer()) && a.answeredAt().equals(at)) updates.put(key, write(a.of(account)));
+            });
         }
         settings.setMany(updates);
+    }
+
+    // ==================== 送去官网的留痕（dev-board#2650） ====================
+
+    private boolean keepsRecords() {
+        return localMode && "cn".equals(siteProfileService.currentSite()) && appliesToCurrentSite();
+    }
+
+    private void queueAnswer(Map<String, String> updates, String at) {
+        if (!keepsRecords()) return;
+        String account = currentAccountIdentity();
+        String owner = account == null ? "" : account;
+        if (at != null && !at.isBlank()) {
+            // 官网只收毫秒；本机那份也照这个写，两边对得上
+            String time = toMillis(at);
+            updates.put(KEY_AT, time);
+            updates.put(KEY_LOGGED_AT, time);
+            queue(updates, "yes", time, updates.get(KEY_VERSION), "live", owner, true);
+            return;
+        }
+        // 没有给过同意，就没有东西可撤回
+        String given = settings.get(KEY_AT, "");
+        if (given == null || given.isBlank() || !ownsStored(account)) return;
+        // 还在等绑定的那次「同意」跟着放行，免得「撤回」先到
+        outbox().forEach((key, a) -> { if (a.held() && !owner.isEmpty() && owner.equals(a.account())) updates.put(key, write(a.of(owner))); });
+        queue(updates, "no", toMillis(Instant.now().toString()), settings.get(KEY_VERSION, NOTICE_VERSION), "live", owner, false);
+    }
+
+    /** 升级前就在本机的同意：注明是补记，时间用当时的。只补一次。 */
+    private void queueEarlier(Map<String, String> updates) {
+        if (!keepsRecords()) return;
+        String at = settings.get(KEY_AT, "");
+        String account = currentAccountIdentity();
+        if (at == null || at.isBlank() || account == null || at.equals(settings.get(KEY_LOGGED_AT, "")) || !ownsStored(account)) return;
+        try {
+            queue(updates, "yes", toMillis(at), settings.get(KEY_VERSION, ""), "backfill", account, false);
+        } catch (java.time.DateTimeException unreadable) {
+            log.warn("本机的同意时间看不懂，无法补记");
+        }
+        updates.putIfAbsent(KEY_LOGGED_AT, at);
+    }
+
+    /** 送出前调：把升级前的那份补进来。 */
+    void queueEarlier() {
+        Map<String, String> updates = new LinkedHashMap<>();
+        queueEarlier(updates);
+        settings.setMany(updates);
+    }
+
+    /** 本机那份同意是不是这个账户在本站点给的；没有站点字段 = 更早的机器级同意，算当前账户的（同 {@link #hasConsent()}）。 */
+    private boolean ownsStored(String account) {
+        String site = settings.get(KEY_SITE, null);
+        if (site == null || site.isBlank()) return true;
+        String owner = settings.get(KEY_ACCOUNT, "");
+        return site.equals(siteProfileService.currentSite()) && (owner == null || owner.isBlank() ? account == null : owner.equals(account));
+    }
+
+    private void queue(Map<String, String> updates, String answer, String at, String version, String kind, String account, boolean held) {
+        String id = java.util.UUID.randomUUID().toString();
+        updates.put(KEY_OUTBOX + id, write(new Answer(id, answer, at, version, kind, account, siteProfileService.currentSite(), held)));
+    }
+
+    /** 还没送到的回答，早的在前。 */
+    Map<String, Answer> outbox() {
+        java.util.List<Map.Entry<String, Answer>> found = new java.util.ArrayList<>();
+        settings.getByPrefix(KEY_OUTBOX).forEach((key, value) -> {
+            try {
+                found.add(Map.entry(key, JSON.readValue(value, Answer.class)));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                log.warn("一条待送的同意留痕读不出来，跳过");
+            }
+        });
+        found.sort(java.util.Comparator.comparing(e -> e.getValue().answeredAt()));
+        Map<String, Answer> sorted = new LinkedHashMap<>();
+        found.forEach(e -> sorted.put(e.getKey(), e.getValue()));
+        return sorted;
+    }
+
+    static String write(Answer answer) {
+        try {
+            return JSON.writeValueAsString(answer);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static final java.time.format.DateTimeFormatter MILLIS =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(java.time.ZoneOffset.UTC);
+
+    private static String toMillis(String instant) {
+        return MILLIS.format(Instant.parse(instant));
     }
 
     /**
@@ -173,7 +298,21 @@ public class CrossBorderConsentService {
         updates.put(KEY_AT, Instant.now().toString());
         updates.put(KEY_VERSION, NOTICE_VERSION);
         stampIdentity(updates);
+        if (currentAccountIdentity() != null) {
+            // 连着账户时当场点的就是这个账户的：不等绑定，换了人也不带过去
+            updates.put(KEY_PENDING_AT, "");
+            updates.replaceAll((key, value) -> key.startsWith(KEY_OUTBOX) ? release(value) : value);
+        }
         settings.setMany(updates);
+    }
+
+    private static String release(String entry) {
+        try {
+            Answer a = JSON.readValue(entry, Answer.class);
+            return write(a.of(a.account()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /**
@@ -323,7 +462,7 @@ public class CrossBorderConsentService {
         return fingerprint == null || fingerprint.isBlank() ? null : "fp:" + fingerprint;
     }
 
-    private static boolean isFresh(String instant) {
+    static boolean isFresh(String instant) {
         try {
             return Instant.parse(instant).isAfter(Instant.now().minus(PENDING_WINDOW));
         } catch (RuntimeException e) {
