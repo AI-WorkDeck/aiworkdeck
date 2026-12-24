@@ -3,13 +3,8 @@
 
 # 自己的技能包
 
-> **现在的状态：`v0.100.0` 还没有发布。** 在那之前，可以先读手册，并照第一节写好自己的技能。例子在这个分支的 `deploy/self-host/skill-pack-example`：
->
-> ```bash
-> git clone --depth 1 --branch docs/self-host-handbooks https://github.com/AI-WorkDeck/aiworkdeck.git
-> ```
->
-> 发布到自己的插件市场和随产品预装，要等正式版。
+> **发布前的完整代码已经在分支 `brand/into-master` 上**，这个分支只有手册。请从[那里的说明](https://github.com/AI-WorkDeck/aiworkdeck/blob/brand/into-master/README.zh-CN.md)开始，并看[那里的这份手册](https://github.com/AI-WorkDeck/aiworkdeck/blob/brand/into-master/docs/own-skills.zh-CN.md)；
+> 正式使用请等 `v0.100.0` 发布。
 
 技能是写给 AI 的工作说明：遇到某类事情时，按什么步骤做、交出什么结果。它只有文字，不含程序，会写文档的同事就能写。
 全程不改上游的文件，拉取新版本也不受影响。

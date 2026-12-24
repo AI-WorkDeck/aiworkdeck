@@ -3,12 +3,8 @@
 
 # 完整自建手册
 
-> **现在的状态：`v0.100.0` 还没有发布。** 在那之前，可以先读手册，并去办「二、正式上线」里要等审批的事。安装脚本要有正式版标签才能运行，
-> 所以下面的安装命令现在还不能用。想先看脚本和配置文件的说明，可以下载这个分支，看 `deploy/self-host/`：
->
-> ```bash
-> git clone --depth 1 --branch docs/self-host-handbooks https://github.com/AI-WorkDeck/aiworkdeck.git
-> ```
+> **发布前的完整代码已经在分支 `brand/into-master` 上**，这个分支只有手册。请从[那里的说明](https://github.com/AI-WorkDeck/aiworkdeck/blob/brand/into-master/README.zh-CN.md)开始，并看[那里的这份手册](https://github.com/AI-WorkDeck/aiworkdeck/blob/brand/into-master/docs/self-hosting.zh-CN.md)；
+> 正式使用请等 `v0.100.0` 发布。
 
 在一台自己的服务器上装好整套系统：官网与账户、插件市场、网页版编辑器、云后端（Office / WPS 加载项和手机中转）、
 案件库、客户门户、数据库、备份和监控。全部工作由一个脚本完成：`deploy/self-host/awd-host.sh`，不带参数运行会列出所有命令。

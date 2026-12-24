@@ -3,14 +3,8 @@
 
 # 换标手册
 
-> **现在的状态：`v0.100.0` 还没有发布。** 在那之前，可以先读手册，并用这个分支上的工具准备品牌文件夹：
->
-> ```bash
-> git clone --depth 1 --branch docs/self-host-handbooks https://github.com/AI-WorkDeck/aiworkdeck.git
-> ```
->
-> 在下载的 `aiworkdeck` 文件夹里，现在就能做第二步（建品牌文件夹）和第三步（填写和检查）。第一步的 `v0.100.0` 标签和第四步的构建，
-> 要等正式版发布；桌面端的构建脚本也不在这个分支上。准备好的品牌文件夹到时可以直接用。
+> **发布前的完整代码已经在分支 `brand/into-master` 上**，这个分支只有手册。请从[那里的说明](https://github.com/AI-WorkDeck/aiworkdeck/blob/brand/into-master/README.zh-CN.md)开始，并看[那里的这份手册](https://github.com/AI-WorkDeck/aiworkdeck/blob/brand/into-master/docs/rebranding.zh-CN.md)；
+> 正式使用请等 `v0.100.0` 发布。
 
 把整套产品换成自己的名称、标志、颜色、公司、域名和密钥，并且以后还能直接拉取上游的新版本。
 
