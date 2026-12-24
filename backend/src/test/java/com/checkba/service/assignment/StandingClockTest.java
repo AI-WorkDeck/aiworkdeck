@@ -225,6 +225,32 @@ class StandingClockTest {
         assertEquals("", StandingRequest.notSetNotice("每周一都给我出一份进展"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "每天 06:56 把待办列给我这个交办已经有了吧",
+            "每天 9:00 提醒我的交办，先别发了",
+            "每天 06:56 把待办列给我这个已经设过了吧",
+            "每天 06:56 把待办列给我那个交办删了吧",
+            "每天 9:00 提醒我，这个之前设过了",
+            "每天 9:00 提醒我的交办改一下内容",
+            "Every day at 9am send me the summary — is that one already set up"})
+    @DisplayName("说的是已有的那条交办：不接「没有设成」；给模型看的提示不受影响")
+    void aboutAnExistingTaskGetsNoNotSetSentence(String text) {
+        assertEquals("", StandingRequest.notSetNotice(text), text);
+        assertEquals("", AppLanguageScope.call("en-US", () -> StandingRequest.notSetNotice(text)), text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "设成交办，每天 06:56",
+            "设个交办，每天 06:56 把待办列给我",
+            "设一条交办，每天 06:56 把待办列给我",
+            "Make it a standing instruction, every day at 06:56",
+            "每天 06:56 把〈泊舟建材诉临川置业买卖合同纠纷〉这周要办的事列给我"})
+    void newRequestsStillGetTheNotSetSentence(String text) {
+        assertTrue(StandingRequest.notSetNotice(text).contains("这次还没有设成定时。想让我每天 06:56 自动做"), text);
+    }
+
     @Test
     @DisplayName("对抗输入（每种 200 字）很快返回：没有灾难性回溯")
     void adversarialInputsReturnQuickly() {

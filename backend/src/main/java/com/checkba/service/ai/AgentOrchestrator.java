@@ -1846,6 +1846,7 @@ public class AgentOrchestrator {
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
         dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
+        guard.standingHinted = false; // 也可能是说不用设了：不再补「没有设成」
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();

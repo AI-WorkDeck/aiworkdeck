@@ -89,6 +89,10 @@ final class StandingClock {
     private static final Pattern EN_NOT = Pattern.compile("\\b(?:stop|cancel|delete|pause|don't|do not|no longer|instead of)\\b");
     private static final Pattern EN_POLITE_START = Pattern.compile("^(?:can|could|would|will) you\\b");
 
+    /** 说的是已有的那条交办（问状态、要改、要停），不是要新设：没有查改停的工具，模型只能用文字答，不能接「没有设成」。 */
+    private static final Pattern EXISTING = Pattern.compile("(?<!设成|设个|设一条)交办|设过|已经设|还在|删|改一下|先别|吧[。！!]?$"
+            + "|\\b(?:already|existing|that one|is that)\\b", Pattern.CASE_INSENSITIVE);
+
     /** 整句里引起来的内容（案件名、引用的话）不参与判断。 */
     private static final Pattern QUOTED = Pattern.compile(
             "[\\u3008\\u300a\\u300c\\u300e\\u201c\"][^\\u3009\\u300b\\u300d\\u300f\\u201d\"]{0,80}[\\u3009\\u300b\\u300d\\u300f\\u201d\"]");
@@ -165,7 +169,7 @@ final class StandingClock {
     static String notSetNotice(String text) {
         Reading r = read(text);
         Scan s = scan(text);
-        if (s == null) return "";
+        if (s == null || EXISTING.matcher(QUOTED.matcher(text).replaceAll("").replaceAll("(?<!\\w)\\s+|\\s+(?!\\w)", "")).find()) return "";
         if (r != null) {
             String zh = r.dayOfWeek() == null ? "每天" : "每周" + ZH_DAYS.charAt(r.dayOfWeek() - 1);
             String en = r.dayOfWeek() == null ? "every day" : "every " + capital(EN_DAY.split("\\|")[r.dayOfWeek() - 1]);
