@@ -212,6 +212,7 @@ public class VoiceDictationService {
         SampleDictation result = send(userId, resolved, effectiveModel, body, mimo ? MIMO_PROVIDERS : java.util.List.of(), timeout, started, capture);
         if (capture || !result.text().isEmpty()) return result;
         if (mimo) {
+            platformCreditsGate.ensureCredits(userId);
             java.util.List<String> others = MIMO_PROVIDERS.stream().filter(p -> !p.equalsIgnoreCase(result.provider())).toList();
             SampleDictation second = send(userId, resolved, effectiveModel, body, others.size() == 1 ? others : MIMO_PROVIDERS, timeout, started, false);
             if (!second.text().isEmpty()) return second;

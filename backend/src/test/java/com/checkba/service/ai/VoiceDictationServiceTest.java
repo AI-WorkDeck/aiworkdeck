@@ -289,53 +289,75 @@ class VoiceDictationServiceTest {
 
     @Test
     void theOverseasModelIsAskedWithoutThinkingAndOnlyFromTwoZeroRetentionProviders() throws Exception {
-        String or = "https://openrouter.ai/api/v1";
-        var key = new PlatformAiKeyService.Resolved("sk-or-x", "fp", null, "openrouter", or, null);
-        var provider = new com.fasterxml.jackson.databind.ObjectMapper().readTree(VoiceDictationService.withPrivacyRouting(
-                "{}", VoiceDictationService.MIMO_V2_6_FLASH, key, null, or, java.util.List.of("deepinfra", "venice"))).path("provider");
-        assertEquals("[\"deepinfra\",\"venice\"]", provider.path("only").toString());
-        assertTrue(provider.path("zdr").asBoolean());
-        assertEquals("deny", provider.path("data_collection").asText());
-        dictate("overseas", "Meeting at nine.");
-        assertFalse(requests.get(0).path("reasoning").path("enabled").asBoolean(true));
+        assertEquals("Meeting at nine.", dictate("overseas", "Meeting at nine."));
+        assertEquals("仓库盘点", dictate("capture", "仓库盘点"));
+        assertEquals("", dictate("capture", ""));   // a capture without speech is not an error and is not asked again
         assertEquals(1, requests.size());
+        for (String site : new String[]{"overseas", "capture"}) {
+            dictate(site, "x");
+            assertFalse(requests.get(0).path("reasoning").path("enabled").asBoolean(true));
+            assertProviders("[\"deepinfra\",\"venice\"]", requests.get(0));
+        }
     }
 
     @Test
-    void anEmptyAnswerIsAskedOnceMoreAndNeverReturnedAsSuccess() throws Exception {
+    void anEmptyAnswerIsAskedOnceMoreFromTheOtherProviderAndNeverReturnedAsSuccess() throws Exception {
         assertEquals("Meeting at nine.", dictate("overseas", "", "Meeting at nine."));
         assertEquals(2, requests.size());
+        assertProviders("[\"venice\"]", requests.get(1));   // the first answer came from DeepInfra
+        verify(gate, times(2)).ensureCredits(1L);
         for (String site : new String[]{"overseas", "mainland"}) {
             var refused = assertThrows(IllegalStateException.class, () -> dictate(site, "", " ", "late"));
             assertTrue(refused.getMessage().matches("没有听清，请重试|Sorry, I didn't catch that. Please try again"), refused.getMessage());
             assertEquals(site.equals("overseas") ? 2 : 1, requests.size(), site);
         }
+        assertTrue(requests.get(0).path("provider").isMissingNode() && requests.get(0).path("reasoning").isMissingNode(), "mainland request unchanged");
     }
 
-    private final java.util.List<com.fasterxml.jackson.databind.JsonNode> requests = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static void assertProviders(String only, com.fasterxml.jackson.databind.JsonNode request) {
+        assertEquals(only, request.path("provider").path("only").toString());
+        assertTrue(request.path("provider").path("zdr").asBoolean());
+        assertEquals("deny", request.path("provider").path("data_collection").asText());
+    }
 
-    /** Answers in turn with the given texts (an empty one as {@code null}, as the supplier does). */
+    private final java.util.List<com.fasterxml.jackson.databind.JsonNode> requests = new java.util.ArrayList<>();
+    private PlatformCreditsGate gate;
+
+    /** Answers in turn with the given texts (an empty one as {@code null}, as the supplier does). Nothing goes over the network. */
+    @SuppressWarnings("unchecked")
     private String dictate(String site, String... answers) throws Exception {
         requests.clear();
+        gate = mock(PlatformCreditsGate.class);
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-        var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/chat/completions", exchange -> {
-            requests.add(mapper.readTree(exchange.getRequestBody()));
+        var client = mock(java.net.http.HttpClient.class);
+        when(client.send(any(), any(java.net.http.HttpResponse.BodyHandler.class))).thenAnswer(call -> {
+            var body = java.net.http.HttpResponse.BodySubscribers.ofString(java.nio.charset.StandardCharsets.UTF_8);
+            ((java.net.http.HttpRequest) call.getArgument(0)).bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
+                @Override public void onSubscribe(java.util.concurrent.Flow.Subscription s) { body.onSubscribe(s); }
+                @Override public void onNext(java.nio.ByteBuffer b) { body.onNext(java.util.List.of(b)); }
+                @Override public void onError(Throwable e) { body.onError(e); }
+                @Override public void onComplete() { body.onComplete(); }
+            });
+            requests.add(mapper.readTree(body.getBody().toCompletableFuture().get()));
             String text = answers[requests.size() - 1];
             var root = mapper.createObjectNode().put("provider", "DeepInfra");
             root.putArray("choices").addObject().putObject("message").put("content", text.isEmpty() ? null : text);
-            byte[] bytes = mapper.writeValueAsBytes(root);
-            exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+            var response = mock(java.net.http.HttpResponse.class);
+            when(response.statusCode()).thenReturn(200);
+            when(response.body()).thenReturn(mapper.writeValueAsString(root));
+            return response;
         });
-        server.start();
-        try {
-            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
-            var channel = mock(PlatformAiChannel.class);
-            when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("t", "fp", 1.0,
-                    site.equals("mainland") ? "bailian" : "openrouter", site.equals("mainland") ? endpoint : null, null));
-            return new VoiceDictationService(channel, mock(PlatformCreditsGate.class), endpoint, VoiceDictationService.MIMO_V2_6_FLASH)
-                    .transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000).text();
-        } finally { server.stop(0); }
+        boolean mainland = site.equals("mainland");
+        var channel = mock(PlatformAiChannel.class);
+        when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("t", "fp", 1.0,
+                mainland ? "bailian" : "openrouter", mainland ? "https://mainland.invalid/v1" : null, null));
+        var service = new VoiceDictationService(channel, gate, "https://openrouter.ai/api/v1",
+                VoiceDictationService.MIMO_V2_6_FLASH, mock(PlatformUsageAccountant.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "httpClient", client);
+        String audio = Base64.getEncoder().encodeToString(new byte[16]);
+        return site.equals("capture")
+                ? service.transcribeSample(1L, audio, "wav", 1000, java.time.Duration.ofSeconds(5), 1200).text()
+                : service.transcribe(1L, audio, "wav", 1000).text();
     }
 
     @Test
