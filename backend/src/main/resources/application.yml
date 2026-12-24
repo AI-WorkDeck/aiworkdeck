@@ -251,6 +251,8 @@ auth:
   review-account:
     identity: ${AUTH_REVIEW_ACCOUNT_IDENTITY:}
     code: ${AUTH_REVIEW_ACCOUNT_CODE:}
+    # 审核账号固定码每日错误次数上限
+    max-wrong-codes-per-day: ${AUTH_REVIEW_ACCOUNT_MAX_WRONG_CODES_PER_DAY:20}
 
 sms:
   enabled: ${SMS_AUTH_ENABLED:false}
