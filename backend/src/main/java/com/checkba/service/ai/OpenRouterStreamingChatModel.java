@@ -396,11 +396,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return this;
     }
 
-    /** Price cap, looked up on every send (instances are cached, prices are not). Null = the channel has none. */
-    private volatile java.util.function.Supplier<OpenRouterStandardPrices.Price> maxPrice;
+    /** Price caps, looked up on every send (instances are cached, prices are not). Null = the channel has none. */
+    private volatile OpenRouterStandardPrices standardPrices;
 
-    OpenRouterStreamingChatModel withMaxPrice(java.util.function.Supplier<OpenRouterStandardPrices.Price> maxPrice) {
-        this.maxPrice = maxPrice;
+    OpenRouterStreamingChatModel withStandardPrices(OpenRouterStandardPrices prices) {
+        this.standardPrices = prices;
         return this;
     }
 
@@ -582,9 +582,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         if (standardTier) {
             body = withStandardTier(body);
         }
-        if (maxPrice != null) {
-            body = withMaxPrice(body, maxPrice.get());
-        }
+        final OpenRouterStandardPrices prices = standardPrices;
+        final OpenRouterStandardPrices.Price priceCap = prices == null ? null : prices.of(modelName);
+        body = withMaxPrice(body, priceCap);
         if (!endpointOrder.isEmpty()) {
             body = withEndpointOrder(body, endpointOrder);
         }
@@ -641,18 +641,41 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front): retry once with a cap
         // just under N. Nothing was generated or charged; not for the platform gateway (awdai_), which does its own billing.
         final AtomicBoolean affordRetryUsed = new AtomicBoolean(false);
-        java.util.function.Predicate<String> affordRetry = requestId != null ? null : errBody -> {
+        // A resend can be refused for the other reason, so both go through the same handler, each used once.
+        final java.util.concurrent.atomic.AtomicReference<java.util.function.BiPredicate<Integer, String>> onRefusal =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.function.Predicate<String> affordRetry = errBody -> {
             Inflight in = holder.get();
             Integer cap = affordRetryCap(errBody);
             if (in == null || in.cancelled || cap == null || in.session != session
                     || !affordRetryUsed.compareAndSet(false, true)) return false;
             log.warn("{}: OpenRouter can only afford part of max_tokens; retrying once with max_tokens={}", modelName, cap);
             liveBody.set(withMaxTokens(liveBody.get(), cap));
-            in.call = enqueue(transport, liveBody.get(), session, null, turnTag, null, null);
+            in.call = enqueue(transport, liveBody.get(), session, null, turnTag, null, onRefusal.get());
             if (in.cancelled) in.call.cancel();
             return true;
         };
-        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce, affordRetry), session);
+        // No provider at the cap sent: the cap may be out of date (a price went up). Nothing was generated or charged.
+        final AtomicBoolean capRetryUsed = new AtomicBoolean(false);
+        java.util.function.BooleanSupplier capRetry = () -> {
+            if (priceCap == null || !capRetryUsed.compareAndSet(false, true)) return false;
+            OpenRouterStandardPrices.Resend resend = prices.afterRefusal(modelName, priceCap);
+            Inflight in = holder.get();
+            for (int i = 0; in == null && i < 200; i++) {   // an instant refusal can get here before the assignment
+                try { Thread.sleep(10); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); return false; }
+                in = holder.get();
+            }
+            if (resend == null || in == null || in.cancelled || in.session != session) return false;
+            RuntimeException refused = refusedNow();
+            if (refused != null) { session.fail(refused); return true; }
+            liveBody.set(withMaxPrice(withoutMaxPrice(liveBody.get()), resend.price()));
+            in.call = enqueue(transport, liveBody.get(), session, null, turnTag, null, onRefusal.get());
+            if (in.cancelled) in.call.cancel();
+            return true;
+        };
+        if (requestId == null) onRefusal.set((status, errBody) -> status == 402 ? affordRetry.test(errBody)
+                : OpenRouterStandardPrices.isNoProvider(status, errBody) && capRetry.getAsBoolean());
+        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce, onRefusal.get()), session);
         holder.set(inflight);
 
         // 首字节前排队换家（dev-board#1061）：判定交给 handler 的看门狗（它手里有「保活 vs 真字节」
@@ -725,11 +748,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      *
      * @param requestId     非 null 时带 {@code X-Request-Id}（平台网关的幂等键，Q19）
      * @param onConnFailure 非 null 且返回 true = 已接手重发，这次失败不交给 session
-     * @param onAffordRefusal 非 null：402 的响应体交给它，返回 true = 已接手重发（较小的 max_tokens），这次失败不交给 session
+     * @param onRefusal     非 null：非 2xx 的状态码与响应体交给它，返回 true = 已接手重发，这次失败不交给 session
      */
     private Call enqueue(OkHttpClient transport, String body, StreamSession session, String requestId,
                          String turnTag, java.util.function.Predicate<IOException> onConnFailure,
-                         java.util.function.Predicate<String> onAffordRefusal) {
+                         java.util.function.BiPredicate<Integer, String> onRefusal) {
         Request.Builder rb = new Request.Builder()
                 .url(endpoint)
                 .header("Authorization", "Bearer " + (apiKey == null ? "" : apiKey))
@@ -754,7 +777,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     ResponseBody rb0 = r.body();
                     if (!r.isSuccessful()) {
                         String errBody = rb0 == null ? "" : rb0.string();
-                        if (r.code() == 402 && onAffordRefusal != null && !call.isCanceled() && onAffordRefusal.test(errBody)) return;
+                        if (onRefusal != null && !call.isCanceled() && onRefusal.test(r.code(), errBody)) return;
                         session.fail(new OpenAiHttpException(r.code(), errBody));
                         return;
                     }
@@ -864,6 +887,17 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             return LENIENT.writeValueAsString(root);
         } catch (IOException | ClassCastException e) {
             log.warn("Could not add the price cap to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    static String withoutMaxPrice(String body) {
+        try {
+            JsonNode root = LENIENT.readTree(body);
+            if (root.get("provider") instanceof ObjectNode p) p.remove("max_price");
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException e) {
+            log.warn("Could not remove the price cap from request body: {}", e.getClass().getSimpleName());
             return body;
         }
     }

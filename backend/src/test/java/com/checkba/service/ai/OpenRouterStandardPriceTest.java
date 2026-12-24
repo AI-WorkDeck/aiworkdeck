@@ -53,7 +53,7 @@ class OpenRouterStandardPriceTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String PRO = "deepseek/deepseek-v4-pro";
     private static final String FLASH = "deepseek/deepseek-v4-flash";
-    private static final String UNPRICED = "moonshotai/kimi-k3";
+    private static final String UNPRICED = "qwen/qwen3.7-flash";
     private static final String OK_STREAM = "data: {\"id\":\"g\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"
             + "\"delta\":{\"role\":\"assistant\",\"content\":\"好的\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
 
@@ -70,7 +70,7 @@ class OpenRouterStandardPriceTest {
             host(PRO, "Azure", "0.000005", "0.000009", "ultrafast"),
             host(PRO, "Relace", "0.00001", "0.00002", null),
             host(FLASH, "DeepInfra", "0.00000014", "0.00000028", null),
-            host(UNPRICED, "Moonshot AI", "0.000003", "0.000016", null),
+            host("moonshotai/kimi-k3", "Moonshot AI", "0.000003", "0.000016", null),
             host("a/priority-only", "Parasail", "0.000001", "0.000002", "priority"),
             host("a/mixed", "Parasail", "0.000001", "0.000009", null),
             host("a/mixed", "Together", "0.000004", "0.000002", null),
@@ -78,12 +78,19 @@ class OpenRouterStandardPriceTest {
             host("a/broken", "Parasail", "-1", "0.000002", null),
             host("a/broken", "Parasail", "", "0.000002", null)) + "]}";
 
+    private static final String NO_PROVIDER = "{\"error\":{\"code\":404,\"message\":\"No endpoints found\"}}";
+    /** V4 Pro after a provider raised its price. */
+    private static final String RAISED = LIST.replace("0.00000174", "0.0000022").replace("0.00000348", "0.0000044");
+    private static final double[] SHIPPED = {1.91, 3.83};
+
     private HttpServer server;
     private String base;
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger listReads = new AtomicInteger();
     private volatile int listStatus = 200, chatStatus = 200;
-    private volatile String chatReply = OK_STREAM;
+    private volatile String chatReply = OK_STREAM, listReply = LIST;
+    /** Requests refused with 404 "No endpoints found", whatever {@link #chatStatus} says. */
+    private volatile java.util.function.Predicate<JsonNode> refuse = r -> false;
     private final AtomicReference<String> listAuthorization = new AtomicReference<>();
     private SystemSettingService settings;
     private PlatformAiChannel channel;
@@ -96,15 +103,18 @@ class OpenRouterStandardPriceTest {
         server.createContext("/api/v1/endpoints/zdr", ex -> {
             listReads.incrementAndGet();
             listAuthorization.set(ex.getRequestHeaders().getFirst("Authorization"));
-            byte[] out = LIST.getBytes(StandardCharsets.UTF_8);
+            byte[] out = listReply.getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(listStatus, out.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(out); }
         });
         server.createContext("/api/v1/chat/completions", ex -> {
-            requests.add(JSON.readTree(ex.getRequestBody()));
-            byte[] out = chatReply.getBytes(StandardCharsets.UTF_8);
-            ex.getResponseHeaders().add("Content-Type", chatStatus == 200 ? "text/event-stream" : "application/json");
-            ex.sendResponseHeaders(chatStatus, out.length);
+            JsonNode request = JSON.readTree(ex.getRequestBody());
+            requests.add(request);
+            boolean no = refuse.test(request);
+            byte[] out = (no ? NO_PROVIDER : chatReply).getBytes(StandardCharsets.UTF_8);
+            int status = no ? 404 : chatStatus;
+            ex.getResponseHeaders().add("Content-Type", status == 200 ? "text/event-stream" : "application/json");
+            ex.sendResponseHeaders(status, out.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(out); }
         });
         server.start();
@@ -249,16 +259,18 @@ class OpenRouterStandardPriceTest {
         dictation.setStandardPricesForTest(prices());
         String or = "https://openrouter.ai/api/v1", body = "{\"model\":\"m\",\"provider\":{\"zdr\":true}}";
         var intl = new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null);
-        JsonNode sent = JSON.readTree(dictation.atStandardPrice(body, PRO, intl, or)), provider = sent.path("provider");
+        JsonNode sent = JSON.readTree(dictation.atStandardPrice(body, intl, or, dictation.standardPriceFor(PRO, intl, or))), provider = sent.path("provider");
         assertStandardTierNoOrder(sent);
         assertCap(1.74, 3.48, provider);
         assertTrue(provider.path("zdr").asBoolean());
-        JsonNode unpriced = JSON.readTree(dictation.atStandardPrice(body, "xiaomi/mimo-v2.5", intl, or));
+        JsonNode unpriced = JSON.readTree(dictation.atStandardPrice(body, intl, or, dictation.standardPriceFor("xiaomi/mimo-v2.5", intl, or)));
         assertStandardTierNoOrder(unpriced);
         assertFalse(unpriced.path("provider").has("max_price"));
-        assertEquals(body, dictation.atStandardPrice(body, PRO,
-                new PlatformAiKeyService.Resolved("awdai_x", "fp", null, "bailian", base, null), or));
-        assertEquals(body, dictation.atStandardPrice(body, PRO, intl, "https://api.example.com/v1"));
+        var cn = new PlatformAiKeyService.Resolved("awdai_x", "fp", null, "bailian", base, null);
+        for (var c : List.of(java.util.Map.entry(cn, or), java.util.Map.entry(intl, "https://api.example.com/v1"))) {
+            assertNull(dictation.standardPriceFor(PRO, c.getKey(), c.getValue()));
+            assertEquals(body, dictation.atStandardPrice(body, c.getKey(), c.getValue(), null));
+        }
     }
 
     @Test
@@ -291,16 +303,14 @@ class OpenRouterStandardPriceTest {
 
     @ParameterizedTest(name = "desktop={0}")
     @ValueSource(booleans = {true, false})
-    @DisplayName("no known price (model not listed, or list unreadable): no cap, the request goes out on the standard tier")
+    @DisplayName("no known price: no cap, the request goes out on the standard tier; its refusal is not resent")
     void withoutAPriceTheRequestGoesOutUncapped(boolean desktop) throws Exception {
         runAs(desktop);
         assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(UNPRICED))));
-        listStatus = 503;
-        factory.setStandardPricesForTest(prices());
-        factory.clearCache();
-        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
-        PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi"));
-        assertEquals(3, requests.size());
+        refuse = r -> true;
+        assertNotNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(UNPRICED))));
+        assertEquals(2, requests.size());
+        assertEquals(1, listReads.get(), "no cap, so the list is not the reason");
         for (JsonNode r : requests) {
             assertStandardTierNoOrder(r);
             assertTrue(r.path("provider").path("zdr").asBoolean(), r.toString());
@@ -308,18 +318,223 @@ class OpenRouterStandardPriceTest {
         }
     }
 
-    @Test
-    @DisplayName("nobody serves the model at that price: the caller gets the refusal, no second uncapped request")
-    void refusalIsReportedAndNotRetriedUncapped() throws Exception {
+    @ParameterizedTest(name = "desktop={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("list never read: the shipped copy gives the cap and the request goes out")
+    void unreadableListFallsBackToTheShippedCopy(boolean desktop) throws Exception {
+        listStatus = 503;
+        runAs(desktop);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+        PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi"));
+        assertEquals(2, requests.size());
+        for (JsonNode r : requests) assertCap(SHIPPED[0], SHIPPED[1], r.path("provider"));
+        assertFalse(JSON.readTree(factory.privacyProviderJson(PRO, "sk-or-v1-platform", base, false)).has("max_price"),
+                "AI PPT cannot resend, so it only gets a cap from a list read within a day");
+    }
+
+    // ---------------- a refused cap may be out of date ----------------
+
+    private void ask(boolean streaming) throws Exception {
+        if (streaming) {
+            Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO)));
+            if (error != null) throw new IllegalStateException(error);
+        } else {
+            PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi"));
+        }
+    }
+
+    private static boolean cappedBelow(JsonNode request, double prompt) {
+        JsonNode cap = request.path("provider").path("max_price").path("prompt");
+        return !cap.isMissingNode() && cap.asDouble() < prompt;
+    }
+
+    /** Everything but the cap is the same in both requests. */
+    private static void assertOnlyTheCapDiffers(JsonNode first, JsonNode second) {
+        ObjectNode a = first.deepCopy(), b = second.deepCopy();
+        ((ObjectNode) a.path("provider")).remove("max_price");
+        ((ObjectNode) b.path("provider")).remove("max_price");
+        assertEquals(a, b);
+    }
+
+    @ParameterizedTest(name = "streaming={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("price raised during the day: the list is read again and the request resent once with the new cap")
+    void raisedPriceIsResentWithTheNewCap(boolean streaming) throws Exception {
         runAs(true);
-        chatStatus = 404;
-        chatReply = "{\"error\":{\"code\":404,\"message\":\"No endpoints found\"}}";
+        ask(streaming);
+        listReply = RAISED;
+        refuse = r -> cappedBelow(r, 2.2);
+        ask(streaming);
+        assertEquals(3, requests.size());
+        assertCap(1.74, 3.48, requests.get(1).path("provider"));
+        assertCap(2.2, 4.4, requests.get(2).path("provider"));
+        assertOnlyTheCapDiffers(requests.get(1), requests.get(2));
+        ask(streaming);
+        assertEquals(4, requests.size(), "later requests use the new cap at once");
+        assertEquals(2, listReads.get());
+    }
+
+    @ParameterizedTest(name = "streaming={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("cap from the shipped copy, list unreadable: resent once without a cap, one log line with model and reason")
+    void shippedCapIsDroppedWhenTheListCannotBeRead(boolean streaming) throws Exception {
+        var logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(OpenRouterStandardPrices.class);
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            listStatus = 503;
+            refuse = r -> r.path("provider").has("max_price");
+            runAs(false);
+            ask(streaming);
+        } finally {
+            logger.detachAppender(events);
+        }
+        assertEquals(2, requests.size());
+        assertCap(SHIPPED[0], SHIPPED[1], requests.get(0).path("provider"));
+        assertFalse(requests.get(1).path("provider").has("max_price"));
+        assertOnlyTheCapDiffers(requests.get(0), requests.get(1));
+        assertStandardTierNoOrder(requests.get(1));
+        assertEquals(List.of("No provider for model " + PRO + " at the cap sent: the cap is out of date, sending once more without it"),
+                events.list.stream().map(e -> e.getFormattedMessage()).filter(m -> m.startsWith("No provider")).toList());
+    }
+
+    @ParameterizedTest(name = "streaming={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("today's list confirms the cap: the caller gets the refusal, no second request")
+    void confirmedCapIsNotResent(boolean streaming) throws Exception {
+        runAs(true);
+        refuse = r -> true;
+        assertThrows(Exception.class, () -> ask(streaming));
+        assertEquals(1, requests.size());
+        assertEquals(2, listReads.get());
+        assertThrows(Exception.class, () -> ask(streaming));
+        assertEquals(2, requests.size());
+        assertEquals(2, listReads.get(), "forced reads are ten minutes apart");
         Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO)));
-        assertNotNull(error);
         assertEquals("modelUnavailable", AiFailureNotices.keyFor(LlmErrorClassifier.classify(error), error));
-        assertThrows(RuntimeException.class, () -> PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi")));
-        assertEquals(2, requests.size(), "one request per call");
         for (JsonNode r : requests) assertCap(1.74, 3.48, r.path("provider"));
+    }
+
+    @Test
+    @DisplayName("the resend is refused too: reported, no third request")
+    void resendHappensOnce() throws Exception {
+        listStatus = 503;
+        refuse = r -> true;
+        runAs(true);
+        Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO)));
+        assertEquals(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, LlmErrorClassifier.classify(error));
+        assertEquals(2, requests.size());
+    }
+
+    @Test
+    @DisplayName("503 'no provider' counts, an overloaded provider and other errors do not")
+    void onlyNoProviderAnswersAreResent() throws Exception {
+        listStatus = 503;
+        runAs(true);
+        for (var c : List.of(java.util.Map.entry("There is no available model provider that meets your routing requirements", 2),
+                java.util.Map.entry("provider_overloaded", 1))) {
+            requests.clear();
+            chatStatus = 503;
+            chatReply = "{\"error\":{\"code\":503,\"message\":\"x\",\"metadata\":{\"error_type\":\"" + c.getKey() + "\"}}}";
+            assertNotNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+            assertEquals(c.getValue(), requests.size(), c.getKey());
+        }
+        for (int status : new int[]{400, 401, 403, 429, 500, 502, 504}) assertFalse(OpenRouterStandardPrices.isNoProvider(status, ""));
+    }
+
+    @Test
+    @DisplayName("consent withdrawn before the resend: nothing more is sent")
+    void withdrawnConsentStopsTheResend() throws Exception {
+        listStatus = 503;
+        refuse = r -> true;
+        AtomicInteger checks = new AtomicInteger();
+        var model = new OpenRouterStreamingChatModel("sk-or-x", base, PRO, Duration.ofSeconds(10))
+                .withStandardPrices(prices())
+                .withBeforeSend(() -> { if (checks.incrementAndGet() > 1) throw new IllegalStateException("withdrawn"); });
+        assertEquals("withdrawn", stream(model).getMessage());
+        assertEquals(1, requests.size());
+    }
+
+    @Test
+    @DisplayName("dictation, as sent: capped, and resent once without a cap when the shipped cap finds no provider")
+    void dictationIsResentToo() throws Exception {
+        listStatus = 503;
+        refuse = r -> r.path("provider").has("max_price");
+        chatReply = "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}";
+        when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
+        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        dictation.setStandardPricesForTest(prices());
+        dictation.openRouterEndpointForTest = base;
+        String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
+        assertEquals("hello", dictation.transcribe(1L, audio, "wav", 1000).text());
+        assertEquals(2, requests.size());
+        assertCap(SHIPPED[0], SHIPPED[1], requests.get(0).path("provider"));
+        assertStandardTierNoOrder(requests.get(1));
+        assertOnlyTheCapDiffers(requests.get(0), requests.get(1));
+        listStatus = 200;
+        requests.clear();
+        dictation.setStandardPricesForTest(prices());
+        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+        assertEquals(1, requests.size(), "today's list confirms the cap");
+    }
+
+    @Test
+    @DisplayName("list older than a day: a refused cap is dropped; shipped copy confirmed by a read: dropped once, then today's")
+    void outdatedCapIsDropped() throws Exception {
+        AtomicLong now = new AtomicLong(1_000);
+        OpenRouterStandardPrices prices = prices();
+        prices.clock = now::get;
+        var used = prices.of(PRO);
+        listStatus = 503;
+        now.addAndGet(86_400_000);
+        assertNull(prices.afterRefusal(PRO, used), "exactly a day old still counts as today's");
+        now.addAndGet(1);
+        assertEquals(new OpenRouterStandardPrices.Resend(null), prices.afterRefusal(PRO, used));
+        assertNull(prices.ofToday(PRO));
+
+        listStatus = 503;
+        OpenRouterStandardPrices shipped = prices();
+        var fromCopy = shipped.of(PRO);
+        listStatus = 200;
+        listReply = new String(getClass().getClassLoader().getResourceAsStream(OpenRouterStandardPrices.BUNDLED)
+                .readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(new OpenRouterStandardPrices.Resend(null), shipped.afterRefusal(PRO, fromCopy));
+        assertNull(shipped.afterRefusal(PRO, fromCopy));
+    }
+
+    @Test
+    @DisplayName("forced reads are at most one every ten minutes; a model gone from the new list goes out uncapped")
+    void forcedReadsAreTenMinutesApart() {
+        AtomicLong now = new AtomicLong(1_000);
+        OpenRouterStandardPrices prices = prices();
+        prices.clock = now::get;
+        var used = prices.of(PRO);
+        assertNull(prices.afterRefusal(PRO, used));
+        listReply = RAISED;
+        now.addAndGet(599_999);
+        assertNull(prices.afterRefusal(PRO, used));
+        assertEquals(2, listReads.get());
+        now.addAndGet(1);
+        var raised = new OpenRouterStandardPrices.Price(2.2, 4.4);
+        assertEquals(new OpenRouterStandardPrices.Resend(raised), prices.afterRefusal(PRO, used));
+        assertEquals(new OpenRouterStandardPrices.Resend(raised), prices.afterRefusal(PRO, used), "another request with the old cap");
+        assertEquals(3, listReads.get());
+        listReply = LIST.replace(PRO, "a/other");
+        now.addAndGet(600_000);
+        assertEquals(new OpenRouterStandardPrices.Resend(null), prices.afterRefusal(PRO, raised));
+    }
+
+    @Test
+    @DisplayName("shipped copy: every model platform.intl names has a price under the rule")
+    void shippedCopyCoversTheConfiguredModels() throws Exception {
+        listStatus = 503;
+        PlatformIntlProperties intl = bind(java.util.Map.of());
+        OpenRouterStandardPrices shipped = new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl);
+        for (String id : List.of(intl.getDefaultModel(), intl.getDeepModel(), intl.getFallbackModel(), intl.getHelperModel())) {
+            assertNotNull(shipped.of(id), id);
+        }
+        assertEquals(new OpenRouterStandardPrices.Price(SHIPPED[0], SHIPPED[1]), shipped.of(PRO));
     }
 
     @Test
@@ -338,28 +553,30 @@ class OpenRouterStandardPriceTest {
         OpenRouterStandardPrices prices = prices();
         assertEquals(new OpenRouterStandardPrices.Price(1.74, 3.48), prices.of(PRO));
         assertEquals(new OpenRouterStandardPrices.Price(4, 9), prices.of("a/mixed"));
-        for (String id : new String[]{UNPRICED, "a/priority-only", "a/broken", "a/unknown", null}) assertNull(prices.of(id), id);
+        for (String id : new String[]{UNPRICED, "moonshotai/kimi-k3", "a/priority-only", "a/broken", "a/unknown", null}) assertNull(prices.of(id), id);
         assertNull(listAuthorization.get(), "the public list is read without a key");
     }
 
     @Test
-    @DisplayName("list: kept five minutes; when it cannot be read the last one stays in use and is retried after a minute")
-    void listIsKeptAndSurvivesAFailedRefresh() {
+    @DisplayName("list: read once a day; when that fails the last one stays in use and is tried again after ten minutes")
+    void listIsReadOnceADay() {
         AtomicLong now = new AtomicLong(1_000);
         OpenRouterStandardPrices prices = prices();
         prices.clock = now::get;
-        assertNotNull(prices.of(PRO));
-        now.addAndGet(299_000);
-        assertNotNull(prices.of(PRO));
+        var first = prices.of(PRO);
+        now.addAndGet(86_399_999);
+        assertEquals(first, prices.of(PRO));
         assertEquals(1, listReads.get());
         listStatus = 503;
-        now.addAndGet(2_000);
-        assertNotNull(prices.of(PRO));
-        assertNotNull(prices.of(PRO));
+        now.addAndGet(1);
+        assertEquals(first, prices.of(PRO));
+        now.addAndGet(599_999);
+        assertEquals(first, prices.of(PRO));
         assertEquals(2, listReads.get());
         listStatus = 200;
-        now.addAndGet(61_000);
-        assertNotNull(prices.of(PRO));
+        listReply = RAISED;
+        now.addAndGet(1);
+        assertEquals(new OpenRouterStandardPrices.Price(2.2, 4.4), prices.of(PRO));
         assertEquals(3, listReads.get());
     }
 
@@ -374,11 +591,12 @@ class OpenRouterStandardPriceTest {
         };
         OpenRouterStandardPrices prices = new OpenRouterStandardPrices(slow, base, PlatformIntlProperties.defaults());
         prices.waitMs = 50;
-        assertNull(prices.of(PRO));
+        assertEquals(new OpenRouterStandardPrices.Price(SHIPPED[0], SHIPPED[1]), prices.of(PRO), "the shipped copy meanwhile");
         release.countDown();
         assertTrue(answered.await(5, TimeUnit.SECONDS));
-        prices.waitMs = 5_000;
-        assertNotNull(prices.of(PRO));
+        var read = new OpenRouterStandardPrices.Price(1.74, 3.48);
+        for (int i = 0; i < 200 && !read.equals(prices.of(PRO)); i++) Thread.sleep(10);
+        assertEquals(read, prices.of(PRO));
     }
 
     // ---------------- flex first (platform.intl.flex-first) ----------------

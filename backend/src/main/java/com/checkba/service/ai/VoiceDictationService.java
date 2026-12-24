@@ -206,16 +206,18 @@ public class VoiceDictationService {
         content.addObject().put("type", "text").put("text", PROMPT);
 
         HttpRequest request;
+        OpenRouterStandardPrices.Price priceCap = standardPriceFor(effectiveModel, resolved, baseUrl);
+        String sent;
         try {
+            sent = atStandardPrice(withPrivacyRouting(objectMapper.writeValueAsString(body), effectiveModel, resolved,
+                    providerRouting, baseUrl), resolved, baseUrl, priceCap);
             request = HttpRequest.newBuilder()
                     .uri(URI.create((resolved.bailian() ? resolved.baseUrl() : baseUrl) + "/chat/completions"))
                     .timeout(Duration.ofNanos(Math.max(1, timeout.toNanos() - (System.nanoTime() - started))))
                     .header("Authorization", "Bearer " + resolved.apiKey())
                     .header("Content-Type", "application/json")
                     .header("X-Request-Id", java.util.UUID.randomUUID().toString())
-                    .POST(HttpRequest.BodyPublishers.ofString(atStandardPrice(withPrivacyRouting(
-                            objectMapper.writeValueAsString(body), effectiveModel, resolved, providerRouting, baseUrl),
-                            effectiveModel, resolved, baseUrl)))
+                    .POST(HttpRequest.BodyPublishers.ofString(sent))
                     .build();
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("听写请求构造失败", "Failed to build the dictation request"));
@@ -225,6 +227,20 @@ public class VoiceDictationService {
         HttpResponse<String> response;
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            // No provider at the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
+            OpenRouterStandardPrices.Resend resend = priceCap != null
+                    && OpenRouterStandardPrices.isNoProvider(response.statusCode(), response.body())
+                    ? standardPrices.afterRefusal(effectiveModel, priceCap) : null;
+            if (resend != null) {
+                requireConsent(userId);
+                response = httpClient.send(HttpRequest.newBuilder(request, (name, value) -> true)
+                        .timeout(Duration.ofNanos(Math.max(1, timeout.toNanos() - (System.nanoTime() - started))))
+                        .POST(HttpRequest.BodyPublishers.ofString(OpenRouterStreamingChatModel.withMaxPrice(
+                                OpenRouterStreamingChatModel.withoutMaxPrice(sent), resend.price()))).build(),
+                        HttpResponse.BodyHandlers.ofString());
+            }
+        } catch (com.checkba.service.account.AccountException e) {
+            throw e;   // consent withdrawn before the second send
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException(LangText.of("听写被中断", "Dictation was interrupted"));
@@ -326,11 +342,22 @@ public class VoiceDictationService {
     }
 
     /** Same channel test as {@link #withPrivacyRouting}: only the OpenRouter platform channel. */
-    String atStandardPrice(String json, String model, PlatformAiKeyService.Resolved resolved, String baseUrl) {
-        if (resolved.bailian() || resolved.apiKey() == null
-                || resolved.apiKey().startsWith("awdai_") || !ChatModelFactory.isOpenRouterEndpoint(baseUrl)) return json;
-        String standard = OpenRouterStreamingChatModel.withStandardTier(json);
-        return standardPrices == null ? standard : OpenRouterStreamingChatModel.withMaxPrice(standard, standardPrices.of(model));
+    private boolean onOpenRouter(PlatformAiKeyService.Resolved resolved, String baseUrl) {
+        return !resolved.bailian() && resolved.apiKey() != null && !resolved.apiKey().startsWith("awdai_")
+                && (ChatModelFactory.isOpenRouterEndpoint(baseUrl) || baseUrl.equals(openRouterEndpointForTest));
+    }
+
+    /** Tests treat a local server as the OpenRouter endpoint (never set in production). */
+    String openRouterEndpointForTest;
+
+    OpenRouterStandardPrices.Price standardPriceFor(String model, PlatformAiKeyService.Resolved resolved, String baseUrl) {
+        return standardPrices != null && onOpenRouter(resolved, baseUrl) ? standardPrices.of(model) : null;
+    }
+
+    String atStandardPrice(String json, PlatformAiKeyService.Resolved resolved, String baseUrl,
+                           OpenRouterStandardPrices.Price cap) {
+        return !onOpenRouter(resolved, baseUrl) ? json
+                : OpenRouterStreamingChatModel.withMaxPrice(OpenRouterStreamingChatModel.withStandardTier(json), cap);
     }
 
     private void requireConsent(Long userId) {

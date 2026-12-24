@@ -14,20 +14,25 @@ import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
  * Standard prices of the international platform channel, sent as {@code provider.max_price} so calls are made at the
- * standard price. Same rule as the website ({@code lib/platform-ai/zero-retention.ts}); change both together.
+ * standard price. Same price rule as the website ({@code lib/platform-ai/zero-retention.ts}); change both together.
  *
  * <p>The price of a model is the highest standard-tier price among the providers its requests may use (zero-retention
  * endpoints, {@code platform.intl} only/ignore lists), in USD per million tokens. The {@code /models} price is not
  * usable here: the providers we are limited to can list above it (DeepSeek V4 Pro does), and a cap below them would
  * refuse every request.
  *
- * <p>The public list is read without a key and kept for five minutes. When it cannot be read the last one is used;
- * with none, or for a model that is not on it, there is no price and the request goes out without a cap.
+ * <p>The public list is read without a key, once a day, on the first request that needs it. It is kept in memory only:
+ * a restart reads it again. While it cannot be read the last one read stays in use, and before the first read the copy
+ * shipped with the app ({@value #BUNDLED}). A model that is on neither goes out without a cap.
+ *
+ * <p>A cap can be out of date when a provider raises its price during the day, so callers ask {@link #afterRefusal}
+ * when a capped request finds no provider.
  */
 @Service
 @Slf4j
@@ -36,20 +41,28 @@ public class OpenRouterStandardPrices {
     /** USD per million tokens. */
     public record Price(double prompt, double completion) {}
 
-    private static final long FRESH_MS = 300_000;
-    private static final long RETRY_MS = 60_000;
+    /** How to send a refused request once more; {@code price} null = without a cap. */
+    public record Resend(Price price) {}
+
+    /** @param readAt when it was read; null for the shipped copy */
+    private record Snapshot(Map<String, Price> prices, Long readAt) {}
+
+    static final String BUNDLED = "ai/openrouter-standard-prices.json";
+    private static final long DAY_MS = 86_400_000;
+    /** Between two attempts after a failed read, and between two reads forced by refusals. */
+    private static final long RETRY_MS = 600_000;
 
     private final AccountTransport transport;
     private final String url;
     private final PlatformIntlProperties intl;
     private final ObjectMapper mapper = new ObjectMapper();
     java.util.function.LongSupplier clock = System::currentTimeMillis;
-    /** How long a request waits for the list; a slower answer still serves the next request. */
+    /** How long a request waits for a read it started; a slower answer still serves the next request. */
     long waitMs = 3_000;
 
-    private volatile Map<String, Price> prices = Map.of();
-    private volatile long nextFetchAt = Long.MIN_VALUE;
-    private CompletableFuture<Void> pending;
+    private volatile Snapshot current;
+    private long nextReadAt = Long.MIN_VALUE;
+    private long nextForcedReadAt = Long.MIN_VALUE;
 
     public OpenRouterStandardPrices(AccountTransport transport,
             @Value("${ai.model.open-router.base-url:https://openrouter.ai/api/v1}") String openRouterBase,
@@ -57,31 +70,83 @@ public class OpenRouterStandardPrices {
         this.transport = transport;
         this.url = openRouterBase.replaceAll("/+$", "") + "/endpoints/zdr";
         this.intl = intl;
+        this.current = new Snapshot(bundled(), null);
     }
 
     /** The model's standard price, or null when it is not known. Never throws. */
     public Price of(String modelId) {
-        CompletableFuture<Void> running = null;
-        synchronized (this) {
-            if (clock.getAsLong() >= nextFetchAt) {
-                if (pending == null || pending.isDone()) {
-                    pending = CompletableFuture.runAsync(this::refresh, OpenRouterStandardPrices::startDaemon);
-                }
-                running = pending;
-            }
-        }
-        if (running != null) {
-            try {
-                running.get(waitMs, TimeUnit.MILLISECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (Exception e) {
-                log.warn("Standard price list not ready: {}", e.getClass().getSimpleName());
-            }
-        }
-        Price price = modelId == null ? null : prices.get(modelId);
+        readIfDue();
+        Price price = price(modelId);
         if (price == null) log.info("No standard price known for model {}, sending without a price cap", modelId);
         return price;
+    }
+
+    /**
+     * Same, but only from a list read within the last day. For callers that cannot send a refused request again (AI PPT
+     * runs in another process), where an out-of-date cap would block every call.
+     */
+    public Price ofToday(String modelId) {
+        readIfDue();
+        return outdated() ? null : price(modelId);
+    }
+
+    /**
+     * A request capped at {@code used} found no provider. Reads the list again (at most every ten minutes) and says how to
+     * send the request once more: with the new cap when it changed; without a cap when it did not, or could not be read,
+     * and {@code used} came from the shipped copy or a list older than a day. Null = the cap is not the reason.
+     */
+    public Resend afterRefusal(String modelId, Price used) {
+        boolean outdated = outdated();
+        if (Objects.equals(price(modelId), used)) {
+            boolean read;
+            synchronized (this) {
+                read = clock.getAsLong() >= nextForcedReadAt;
+                if (read) nextForcedReadAt = clock.getAsLong() + RETRY_MS;
+            }
+            if (read) read();
+        }
+        Price now = price(modelId);
+        if (!Objects.equals(now, used)) {
+            log.warn("No provider for model {} at the cap sent: the price list changed, sending once more with the new one", modelId);
+            return new Resend(now);
+        }
+        if (outdated) {
+            log.warn("No provider for model {} at the cap sent: the cap is out of date, sending once more without it", modelId);
+            return new Resend(null);
+        }
+        return null;
+    }
+
+    /** OpenRouter found no provider that fits the request's routing rules (not: a provider that is overloaded). */
+    static boolean isNoProvider(int status, String body) {
+        return status == 404 || status == 503 && (body == null || !body.contains("provider_overloaded"));
+    }
+
+    private Price price(String modelId) {
+        return modelId == null ? null : current.prices().get(modelId);
+    }
+
+    private boolean outdated() {
+        Long readAt = current.readAt();
+        return readAt == null || clock.getAsLong() - readAt > DAY_MS;
+    }
+
+    private void readIfDue() {
+        synchronized (this) {
+            if (clock.getAsLong() < nextReadAt) return;
+            nextReadAt = clock.getAsLong() + RETRY_MS;   // others carry on with the current list meanwhile
+        }
+        read();
+    }
+
+    private void read() {
+        try {
+            CompletableFuture.runAsync(this::fetch, OpenRouterStandardPrices::startDaemon).get(waitMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            log.warn("Standard price list not ready: {}", e.getClass().getSimpleName());
+        }
     }
 
     private static void startDaemon(Runnable task) {
@@ -90,21 +155,29 @@ public class OpenRouterStandardPrices {
         t.start();
     }
 
-    private void refresh() {
-        long keepMs = RETRY_MS;
+    private void fetch() {
         try {
             AccountTransport.Reply reply = transport.send("GET", url, null, null);
             Map<String, Price> read = reply.status() == 200 ? parse(reply.body()) : Map.of();
             if (read.isEmpty()) {
                 log.warn("Standard price list unavailable (status={})", reply.status());
-            } else {
-                prices = read;
-                keepMs = FRESH_MS;
+                return;
+            }
+            synchronized (this) {
+                current = new Snapshot(read, clock.getAsLong());
+                nextReadAt = clock.getAsLong() + DAY_MS;
             }
         } catch (Exception e) {
             log.warn("Standard price list unavailable: {}", e.getClass().getSimpleName());
-        } finally {
-            nextFetchAt = clock.getAsLong() + keepMs;
+        }
+    }
+
+    private Map<String, Price> bundled() {
+        try (java.io.InputStream in = OpenRouterStandardPrices.class.getClassLoader().getResourceAsStream(BUNDLED)) {
+            return parse(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            log.error("Shipped price list unreadable: {}", e.getClass().getSimpleName());
+            return Map.of();
         }
     }
 

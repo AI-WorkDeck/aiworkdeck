@@ -86,9 +86,7 @@ public class ChatModelFactory {
     private OpenRouterStreamingChatModel atStandardPrice(OpenRouterStreamingChatModel model, String baseUrl,
                                                         String modelId, boolean intl) {
         if (!intl || !acceptsProviderRouting(baseUrl)) return model;
-        OpenRouterStandardPrices prices = standardPrices;
-        if (prices != null) model.withMaxPrice(() -> prices.of(modelId));
-        return model.withStandardTier().withEndpointOrder(intlProps().endpointOrder(modelId));
+        return model.withStandardPrices(standardPrices).withStandardTier().withEndpointOrder(intlProps().endpointOrder(modelId));
     }
 
     /** Model the intl ToS safety net switches to: the catalogue default (already the intl default after filtering). */
@@ -816,7 +814,7 @@ public class ChatModelFactory {
         try {
             String body = OpenRouterStreamingChatModel.withProviderRouting("{}", routing);
             if (intlPlatform() && standardPrices != null) {
-                body = OpenRouterStreamingChatModel.withMaxPrice(body, standardPrices.of(modelId));
+                body = OpenRouterStreamingChatModel.withMaxPrice(body, standardPrices.ofToday(modelId));
             }
             return new com.fasterxml.jackson.databind.ObjectMapper().readTree(body).get("provider").toString();
         } catch (java.io.IOException | RuntimeException e) {
