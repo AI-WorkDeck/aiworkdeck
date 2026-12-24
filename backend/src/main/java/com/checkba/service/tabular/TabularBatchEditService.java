@@ -590,7 +590,7 @@ public class TabularBatchEditService {
             } catch (RuntimeException e) {
                 // 什么都没写成，预览还能原样再应用一次
                 previewCache.put(previewId, cached);
-                log.warn("Tabular batch apply rolled back: project={} table={}", projectId, tableId, e);
+                log.warn("Tabular batch apply rolled back: project={} table={} {}", projectId, tableId, LogSafe.why(e), LogSafe.trace(e));
                 throw new PluginBridgeException("invoke_failed", LangText.of(
                         "批量修改没有执行：保存撤销记录或写入单元格失败，已全部回滚，表格没有任何改动。请稍后重试。",
                         "The batch edit was not applied: saving the undo record or writing the cells failed, so everything was rolled back and the table is unchanged. Please try again."));
@@ -647,7 +647,7 @@ public class TabularBatchEditService {
             } catch (PluginBridgeException e) {
                 throw e;
             } catch (RuntimeException e) {
-                log.warn("Tabular batch undo rolled back: project={} table={} batch={}", projectId, tableId, batchId, e);
+                log.warn("Tabular batch undo rolled back: project={} table={} batch={} {}", projectId, tableId, batchId, LogSafe.why(e), LogSafe.trace(e));
                 throw new PluginBridgeException("invoke_failed", LangText.of(
                         "撤销没有执行：还原单元格或更新撤销记录失败，已全部回滚，表格保持撤销前的样子。请稍后重试。",
                         "Undo was not applied: restoring the cells or updating the undo record failed, so everything was rolled back and the table is as it was before this undo. Please try again."));
