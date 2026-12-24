@@ -88,6 +88,12 @@ public class VoiceDictationService {
         this.providerRouting = providerRouting;
     }
 
+    /** Standard prices for {@code provider.max_price} on the intl channel; null = no cap. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private OpenRouterStandardPrices standardPrices;
+
+    void setStandardPricesForTest(OpenRouterStandardPrices p) { this.standardPrices = p; }
+
     public VoiceDictationService(PlatformAiChannel platformAiChannel, PlatformCreditsGate platformCreditsGate,
                                  String baseUrl, String dictationModel) {
         this(platformAiChannel, platformCreditsGate, baseUrl, dictationModel, null);
@@ -207,8 +213,9 @@ public class VoiceDictationService {
                     .header("Authorization", "Bearer " + resolved.apiKey())
                     .header("Content-Type", "application/json")
                     .header("X-Request-Id", java.util.UUID.randomUUID().toString())
-                    .POST(HttpRequest.BodyPublishers.ofString(withPrivacyRouting(
-                            objectMapper.writeValueAsString(body), effectiveModel, resolved, providerRouting, baseUrl)))
+                    .POST(HttpRequest.BodyPublishers.ofString(atStandardPrice(withPrivacyRouting(
+                            objectMapper.writeValueAsString(body), effectiveModel, resolved, providerRouting, baseUrl),
+                            effectiveModel, resolved, baseUrl)))
                     .build();
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("听写请求构造失败", "Failed to build the dictation request"));
@@ -317,6 +324,15 @@ public class VoiceDictationService {
                 OpenRouterStreamingChatModel.ProviderRouting.privacyOnly(r.zdr(model), r.preferredProviders(model));
         return routing == null ? json : OpenRouterStreamingChatModel.withProviderRouting(json, routing);
     }
+
+    /** Same channel test as {@link #withPrivacyRouting}: only the OpenRouter platform channel. */
+    String atStandardPrice(String json, String model, PlatformAiKeyService.Resolved resolved, String baseUrl) {
+        if (resolved.bailian() || resolved.apiKey() == null
+                || resolved.apiKey().startsWith("awdai_") || !ChatModelFactory.isOpenRouterEndpoint(baseUrl)) return json;
+        String standard = OpenRouterStreamingChatModel.withStandardTier(json);
+        return standardPrices == null ? standard : OpenRouterStreamingChatModel.withMaxPrice(standard, standardPrices.of(model));
+    }
+
     private void requireConsent(Long userId) {
         if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
     }

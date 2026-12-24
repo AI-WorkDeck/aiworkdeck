@@ -396,6 +396,30 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return this;
     }
 
+    /** Price cap, looked up on every send (instances are cached, prices are not). Null = the channel has none. */
+    private volatile java.util.function.Supplier<OpenRouterStandardPrices.Price> maxPrice;
+
+    OpenRouterStreamingChatModel withMaxPrice(java.util.function.Supplier<OpenRouterStandardPrices.Price> maxPrice) {
+        this.maxPrice = maxPrice;
+        return this;
+    }
+
+    /** Ask for the standard tier by name ({@code service_tier: "default"}). */
+    private volatile boolean standardTier;
+
+    OpenRouterStreamingChatModel withStandardTier() {
+        this.standardTier = true;
+        return this;
+    }
+
+    /** Endpoint slugs to try in turn; empty = OpenRouter chooses. */
+    private volatile List<String> endpointOrder = List.of();
+
+    OpenRouterStreamingChatModel withEndpointOrder(List<String> slugs) {
+        this.endpointOrder = List.copyOf(slugs);
+        return this;
+    }
+
     /** 每次发送前执行，抛异常即不发（平台通道的同意闸）；没有为 null。 */
     private volatile Runnable beforeSend;
 
@@ -554,6 +578,15 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // Explicit routing also applies to bounded writing; local provider requeue remains disabled below.
         if (providerRouting != null) {
             body = withProviderRouting(body, providerRouting);
+        }
+        if (standardTier) {
+            body = withStandardTier(body);
+        }
+        if (maxPrice != null) {
+            body = withMaxPrice(body, maxPrice.get());
+        }
+        if (!endpointOrder.isEmpty()) {
+            body = withEndpointOrder(body, endpointOrder);
         }
         // Default Flash writing keeps its small budget for output; explicit model reasoning is preserved.
         // The verified DeepSeek Flash disable control uses enabled=false, not an unsupported effort tier.
@@ -817,6 +850,50 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             // 零留存是硬承诺：加不进去就不发，绝不退回不带过滤的原报文；排序/优先供应商只是偏好，照旧放行
             if (routing.zdr() || routing.denyDataCollection() || !routing.ignore().isEmpty()) throw new IllegalStateException("Cannot add the zero-data-retention filter to the request", e);
             log.warn("Could not add provider routing to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    /** Adds {@code provider.max_price} (USD per million tokens) to whatever the provider object already holds. */
+    static String withMaxPrice(String body, OpenRouterStandardPrices.Price price) {
+        if (price == null) return body;
+        try {
+            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
+            ObjectNode p = root.get("provider") instanceof ObjectNode o ? o : root.putObject("provider");
+            p.putObject("max_price").put("prompt", price.prompt()).put("completion", price.completion());
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the price cap to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    /**
+     * Standard tier only. Without it OpenRouter also routes open-weight models to flex and priority endpoints, and a
+     * standard slug in {@code provider.order} matches its tier siblings. A tier slug named in the order still counts.
+     */
+    static String withStandardTier(String body) {
+        try {
+            return LENIENT.writeValueAsString(((ObjectNode) LENIENT.readTree(body)).put("service_tier", "default"));
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the service tier to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    /**
+     * Endpoints to try in turn. OpenRouter moves to the next one itself when an attempt fails before the first token, so
+     * there is no retry here.
+     */
+    static String withEndpointOrder(String body, List<String> slugs) {
+        try {
+            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
+            ObjectNode p = root.get("provider") instanceof ObjectNode o ? o : root.putObject("provider");
+            com.fasterxml.jackson.databind.node.ArrayNode order = p.putArray("order");
+            slugs.forEach(order::add);
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the endpoint order to request body: {}", e.getClass().getSimpleName());
             return body;
         }
     }

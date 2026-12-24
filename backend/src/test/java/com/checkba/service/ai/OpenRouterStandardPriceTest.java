@@ -1,0 +1,475 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.ai;
+
+import com.checkba.config.AiModelProperties;
+import com.checkba.config.PlatformIntlProperties;
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.account.AccountTransport;
+import com.checkba.service.account.HttpAccountTransport;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpServer;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.StreamingResponseHandler;
+import dev.langchain4j.model.chat.StreamingChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * International platform calls are made at the standard price: {@code provider.max_price} is the model's standard
+ * price (USD per million tokens). A local server stands in for OpenRouter; nothing leaves the machine.
+ */
+class OpenRouterStandardPriceTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String PRO = "deepseek/deepseek-v4-pro";
+    private static final String FLASH = "deepseek/deepseek-v4-flash";
+    private static final String UNPRICED = "moonshotai/kimi-k3";
+    private static final String OK_STREAM = "data: {\"id\":\"g\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"
+            + "\"delta\":{\"role\":\"assistant\",\"content\":\"好的\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+
+    private static String host(String model, String provider, String prompt, String completion, String tier) {
+        return "{\"model_id\":\"" + model + "\",\"provider_name\":\"" + provider + "\",\"service_tier\":"
+                + (tier == null ? "null" : "\"" + tier + "\"") + ",\"pricing\":{\"prompt\":\"" + prompt
+                + "\",\"completion\":\"" + completion + "\"}}";
+    }
+
+    private static final String LIST = "{\"data\":[" + String.join(",",
+            host(PRO, "DeepInfra", "0.0000013", "0.0000026", null),
+            host(PRO, "azure", "0.00000174", "0.00000348", "default"),
+            host(PRO, "DeepInfra", "0.0000035", "0.000007", "priority"),
+            host(PRO, "Azure", "0.000005", "0.000009", "ultrafast"),
+            host(PRO, "Relace", "0.00001", "0.00002", null),
+            host(FLASH, "DeepInfra", "0.00000014", "0.00000028", null),
+            host(UNPRICED, "Moonshot AI", "0.000003", "0.000016", null),
+            host("a/priority-only", "Parasail", "0.000001", "0.000002", "priority"),
+            host("a/mixed", "Parasail", "0.000001", "0.000009", null),
+            host("a/mixed", "Together", "0.000004", "0.000002", null),
+            host("a/mixed", "Alibaba", "0.00009", "0.00009", null),
+            host("a/broken", "Parasail", "-1", "0.000002", null),
+            host("a/broken", "Parasail", "", "0.000002", null)) + "]}";
+
+    private HttpServer server;
+    private String base;
+    private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
+    private final AtomicInteger listReads = new AtomicInteger();
+    private volatile int listStatus = 200, chatStatus = 200;
+    private volatile String chatReply = OK_STREAM;
+    private final AtomicReference<String> listAuthorization = new AtomicReference<>();
+    private SystemSettingService settings;
+    private PlatformAiChannel channel;
+    private ChatModelFactory factory;
+
+    @BeforeEach
+    void start() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool());
+        server.createContext("/api/v1/endpoints/zdr", ex -> {
+            listReads.incrementAndGet();
+            listAuthorization.set(ex.getRequestHeaders().getFirst("Authorization"));
+            byte[] out = LIST.getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(listStatus, out.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(out); }
+        });
+        server.createContext("/api/v1/chat/completions", ex -> {
+            requests.add(JSON.readTree(ex.getRequestBody()));
+            byte[] out = chatReply.getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().add("Content-Type", chatStatus == 200 ? "text/event-stream" : "application/json");
+            ex.sendResponseHeaders(chatStatus, out.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(out); }
+        });
+        server.start();
+        base = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1";
+        AiModelProperties properties = new AiModelProperties();
+        properties.getOpenRouter().setApiKey("sk-or-own-key");
+        properties.getOpenRouter().setBaseUrl(base);
+        properties.getOpenRouter().setDefaultModel(PRO);
+        settings = mock(SystemSettingService.class);
+        when(settings.get(anyString(), any())).thenAnswer(inv -> inv.getArgument(1));
+        channel = mock(PlatformAiChannel.class);
+        when(channel.connection()).thenAnswer(inv -> channel.isBailian()
+                ? new PlatformAiKeyService.Resolved("awdai_x", "fp-cn", null, "bailian", base, null)
+                : new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp-p", null));
+        factory = new ChatModelFactory(properties, settings, channel, mock(PlatformCreditsGate.class),
+                mock(PlatformUsageAccountant.class),
+                new AuxModelResolver(settings, AllowedModels.QWEN_3_7_FLASH.getModelId()),
+                mock(com.checkba.service.telemetry.TelemetryService.class));
+        com.checkba.config.AiProviderRoutingProperties routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setPreferredProviders(java.util.Map.of("z-ai/glm-5.2", List.of("wafer")));
+        factory.setProviderRoutingForTest(routing, 0);
+        factory.setPlatformIntlPropertiesForTest(PlatformIntlProperties.defaults());
+        factory.treatAsOpenRouterEndpointForTest(base);
+        factory.setStandardPricesForTest(prices());
+    }
+
+    @AfterEach
+    void stop() {
+        server.stop(0);
+    }
+
+    private OpenRouterStandardPrices prices() {
+        return new OpenRouterStandardPrices(new HttpAccountTransport(), base, PlatformIntlProperties.defaults());
+    }
+
+    /** Desktop: local mode, the machine's limited key. Cloud: server mode, the key of the user it acts for. */
+    private void runAs(boolean desktop) {
+        ReflectionTestUtils.setField(factory, "localMode", desktop);
+        if (!desktop) when(settings.get(eq("ai.activeProvider"), any())).thenReturn("AWD_CLOUD");
+        when(channel.usesMachineKey(any())).thenReturn(desktop);
+        assertTrue(factory.intlPlatform());
+    }
+
+    private Throwable stream(StreamingChatLanguageModel model) throws Exception {
+        AtomicReference<Throwable> error = new AtomicReference<>();
+        CountDownLatch settled = new CountDownLatch(1);
+        model.generate(List.of(UserMessage.from("你好")), handler(error, settled));
+        assertTrue(settled.await(15, TimeUnit.SECONDS));
+        return error.get();
+    }
+
+    private static StreamingResponseHandler<AiMessage> handler(AtomicReference<Throwable> error, CountDownLatch settled) {
+        return new StreamingResponseHandler<>() {
+            @Override public void onNext(String token) { }
+            @Override public void onComplete(Response<AiMessage> r) { settled.countDown(); }
+            @Override public void onError(Throwable t) { error.set(t); settled.countDown(); }
+        };
+    }
+
+    private static void assertCap(double prompt, double completion, JsonNode provider) {
+        JsonNode cap = provider.path("max_price");
+        assertEquals(2, cap.size(), provider.toString());
+        assertEquals(prompt, cap.path("prompt").asDouble(), 0.0, provider.toString());
+        assertEquals(completion, cap.path("completion").asDouble(), 0.0, provider.toString());
+    }
+
+    /** Switch off: the standard tier by name, and no endpoint order (so no flex endpoint either). */
+    private static void assertStandardTierNoOrder(JsonNode request) {
+        assertEquals("default", request.path("service_tier").asText(), request.toString());
+        assertFalse(request.path("provider").has("order"), request.toString());
+        assertFalse(request.path("provider").toString().contains("flex"), request.toString());
+    }
+
+    /** The provider object without the cap is exactly what the channel sent before. */
+    private void assertOtherFieldsKept(String model, JsonNode provider) throws Exception {
+        ObjectNode rest = provider.deepCopy();
+        rest.remove("max_price");
+        assertEquals(JSON.readTree(OpenRouterStreamingChatModel.withProviderRouting("{}",
+                factory.zdrRoutingFor(model, true))).path("provider"), rest);
+        assertTrue(rest.path("zdr").asBoolean());
+        assertEquals("deny", rest.path("data_collection").asText());
+        assertEquals("[\"DeepInfra\",\"Azure\"]", rest.path("only").toString());
+        assertEquals(6, rest.path("ignore").size());
+        assertTrue(rest.path("allow_fallbacks").asBoolean());
+    }
+
+    @ParameterizedTest(name = "desktop={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("streaming: the desktop's direct request and the cloud's request both carry the standard price")
+    void streamingRequestsCarryTheStandardPrice(boolean desktop) throws Exception {
+        runAs(desktop);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+        assertEquals(1, requests.size());
+        assertStandardTierNoOrder(requests.get(0));
+        assertCap(1.74, 3.48, requests.get(0).path("provider"));
+        assertOtherFieldsKept(PRO, requests.get(0).path("provider"));
+    }
+
+    @ParameterizedTest(name = "desktop={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("non-streaming: chat, helper and bounded calls carry the standard price of the model they use")
+    void nonStreamingRequestsCarryTheStandardPrice(boolean desktop) throws Exception {
+        runAs(desktop);
+        PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi"));
+        PlatformAiUserScope.call(8L, () -> factory.getAuxChatModel().generate("hi"));
+        PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO, Duration.ofSeconds(10), 300).generate("hi"));
+        assertEquals(3, requests.size());
+        for (JsonNode r : requests) assertStandardTierNoOrder(r);
+        assertCap(1.74, 3.48, requests.get(0).path("provider"));
+        assertOtherFieldsKept(PRO, requests.get(0).path("provider"));
+        assertEquals(FLASH, requests.get(1).path("model").asText());
+        assertCap(0.14, 0.28, requests.get(1).path("provider"));
+        assertCap(1.74, 3.48, requests.get(2).path("provider"));
+        assertEquals(1, listReads.get(), "the list is kept, not read for every request");
+    }
+
+    @Test
+    @DisplayName("cloud-only entrances (assistant, captures), writing and AI PPT carry the standard price")
+    void otherEntrancesCarryTheStandardPrice() throws Exception {
+        runAs(false);
+        PlatformAiUserScope.call(8L, () -> factory.getPlatformChatModel(Duration.ofSeconds(10), 300).model().generate("hi"));
+        PlatformAiUserScope.call(8L, () -> factory.getPlatformAuxChatModel(Duration.ofSeconds(10), 300, false).model().generate("hi"));
+        assertCap(1.74, 3.48, requests.get(0).path("provider"));
+        assertCap(0.14, 0.28, requests.get(1).path("provider"));
+
+        CountDownLatch settled = new CountDownLatch(1);
+        OpenRouterStreamingChatModel writing = PlatformAiUserScope.call(8L, () -> factory.getWritingModel(Duration.ofSeconds(10)));
+        writing.generateCancellable(List.of(UserMessage.from("hi")), 512, handler(new AtomicReference<>(), settled));
+        assertTrue(settled.await(15, TimeUnit.SECONDS));
+        assertCap(0.14, 0.28, requests.get(2).path("provider"));
+        for (JsonNode r : requests) assertStandardTierNoOrder(r);
+
+        JsonNode ppt = JSON.readTree(factory.privacyProviderJson(PRO, "sk-or-v1-platform", base, false));
+        assertCap(1.74, 3.48, ppt);
+        assertOtherFieldsKept(PRO, ppt);
+    }
+
+    @Test
+    @DisplayName("dictation: capped on the OpenRouter platform channel only, other provider fields kept")
+    void dictationCarriesTheStandardPrice() throws Exception {
+        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        dictation.setStandardPricesForTest(prices());
+        String or = "https://openrouter.ai/api/v1", body = "{\"model\":\"m\",\"provider\":{\"zdr\":true}}";
+        var intl = new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null);
+        JsonNode sent = JSON.readTree(dictation.atStandardPrice(body, PRO, intl, or)), provider = sent.path("provider");
+        assertStandardTierNoOrder(sent);
+        assertCap(1.74, 3.48, provider);
+        assertTrue(provider.path("zdr").asBoolean());
+        JsonNode unpriced = JSON.readTree(dictation.atStandardPrice(body, "xiaomi/mimo-v2.5", intl, or));
+        assertStandardTierNoOrder(unpriced);
+        assertFalse(unpriced.path("provider").has("max_price"));
+        assertEquals(body, dictation.atStandardPrice(body, PRO,
+                new PlatformAiKeyService.Resolved("awdai_x", "fp", null, "bailian", base, null), or));
+        assertEquals(body, dictation.atStandardPrice(body, PRO, intl, "https://api.example.com/v1"));
+    }
+
+    @Test
+    @DisplayName("China site: no provider object, and the price list is not even read")
+    void domesticChannelIsUnchanged() throws Exception {
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("AWD_CLOUD");
+        when(channel.isBailian()).thenReturn(true);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+        PlatformAiUserScope.call(8L, () -> {
+            try { return factory.getChatModel(PRO).generate("hi"); } catch (RuntimeException sseReplyToJsonClient) { return null; }
+        });
+        assertEquals(2, requests.size());
+        for (JsonNode r : requests) assertFalse(r.has("provider") || r.has("service_tier"), r.toString());
+        assertEquals(0, listReads.get());
+    }
+
+    @Test
+    @DisplayName("own key: unchanged")
+    void ownKeyIsUnchanged() throws Exception {
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");
+        assertNull(stream(factory.getStreamingChatModel("z-ai/glm-5.2")));
+        factory.getChatModel("z-ai/glm-5.2").generate("hi");
+        assertEquals(2, requests.size());
+        for (JsonNode r : requests) {
+            assertTrue(r.path("provider").has("order"), r.toString());
+            assertFalse(r.path("provider").has("max_price") || r.has("service_tier"), r.toString());
+        }
+        assertEquals(0, listReads.get());
+    }
+
+    @ParameterizedTest(name = "desktop={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("no known price (model not listed, or list unreadable): no cap, the request goes out on the standard tier")
+    void withoutAPriceTheRequestGoesOutUncapped(boolean desktop) throws Exception {
+        runAs(desktop);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(UNPRICED))));
+        listStatus = 503;
+        factory.setStandardPricesForTest(prices());
+        factory.clearCache();
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+        PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi"));
+        assertEquals(3, requests.size());
+        for (JsonNode r : requests) {
+            assertStandardTierNoOrder(r);
+            assertTrue(r.path("provider").path("zdr").asBoolean(), r.toString());
+            assertFalse(r.path("provider").has("max_price"), r.toString());
+        }
+    }
+
+    @Test
+    @DisplayName("nobody serves the model at that price: the caller gets the refusal, no second uncapped request")
+    void refusalIsReportedAndNotRetriedUncapped() throws Exception {
+        runAs(true);
+        chatStatus = 404;
+        chatReply = "{\"error\":{\"code\":404,\"message\":\"No endpoints found\"}}";
+        Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO)));
+        assertNotNull(error);
+        assertEquals("modelUnavailable", AiFailureNotices.keyFor(LlmErrorClassifier.classify(error), error));
+        assertThrows(RuntimeException.class, () -> PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi")));
+        assertEquals(2, requests.size(), "one request per call");
+        for (JsonNode r : requests) assertCap(1.74, 3.48, r.path("provider"));
+    }
+
+    @Test
+    @DisplayName("a resend to another provider keeps the cap")
+    void requeueKeepsTheCap() throws Exception {
+        String body = OpenRouterStreamingChatModel.withMaxPrice("{\"provider\":{\"ignore\":[\"A\"]}}",
+                new OpenRouterStandardPrices.Price(1.3, 2.6));
+        JsonNode p = JSON.readTree(OpenRouterStreamingChatModel.withProviderRequeue(body, "B", null)).path("provider");
+        assertCap(1.3, 2.6, p);
+        assertEquals("[\"A\",\"B\"]", p.path("ignore").toString());
+    }
+
+    @Test
+    @DisplayName("standard price = highest standard-tier price among usable providers, input and output separately")
+    void standardPriceRule() {
+        OpenRouterStandardPrices prices = prices();
+        assertEquals(new OpenRouterStandardPrices.Price(1.74, 3.48), prices.of(PRO));
+        assertEquals(new OpenRouterStandardPrices.Price(4, 9), prices.of("a/mixed"));
+        for (String id : new String[]{UNPRICED, "a/priority-only", "a/broken", "a/unknown", null}) assertNull(prices.of(id), id);
+        assertNull(listAuthorization.get(), "the public list is read without a key");
+    }
+
+    @Test
+    @DisplayName("list: kept five minutes; when it cannot be read the last one stays in use and is retried after a minute")
+    void listIsKeptAndSurvivesAFailedRefresh() {
+        AtomicLong now = new AtomicLong(1_000);
+        OpenRouterStandardPrices prices = prices();
+        prices.clock = now::get;
+        assertNotNull(prices.of(PRO));
+        now.addAndGet(299_000);
+        assertNotNull(prices.of(PRO));
+        assertEquals(1, listReads.get());
+        listStatus = 503;
+        now.addAndGet(2_000);
+        assertNotNull(prices.of(PRO));
+        assertNotNull(prices.of(PRO));
+        assertEquals(2, listReads.get());
+        listStatus = 200;
+        now.addAndGet(61_000);
+        assertNotNull(prices.of(PRO));
+        assertEquals(3, listReads.get());
+    }
+
+    @Test
+    @DisplayName("a slow list does not hold the request up; the next request uses it")
+    void slowListDoesNotBlock() throws Exception {
+        CountDownLatch release = new CountDownLatch(1), answered = new CountDownLatch(1);
+        AccountTransport slow = (method, url, key, b) -> {
+            try { release.await(10, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            answered.countDown();
+            return new AccountTransport.Reply(200, LIST);
+        };
+        OpenRouterStandardPrices prices = new OpenRouterStandardPrices(slow, base, PlatformIntlProperties.defaults());
+        prices.waitMs = 50;
+        assertNull(prices.of(PRO));
+        release.countDown();
+        assertTrue(answered.await(5, TimeUnit.SECONDS));
+        prices.waitMs = 5_000;
+        assertNotNull(prices.of(PRO));
+    }
+
+    // ---------------- flex first (platform.intl.flex-first) ----------------
+
+    private void flexFirst() {
+        PlatformIntlProperties intl = PlatformIntlProperties.defaults();
+        assertFalse(intl.isFlexFirst(), "off by default");
+        intl.setFlexFirst(true);
+        factory.setPlatformIntlPropertiesForTest(intl);
+    }
+
+    @ParameterizedTest(name = "desktop={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("flex first on: default model tries flex, standard, Azure in turn; no unnamed tier; cap and other fields kept")
+    void flexFirstOrdersTheDefaultModel(boolean desktop) throws Exception {
+        flexFirst();
+        runAs(desktop);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+        PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi"));
+        assertEquals(2, requests.size());
+        for (JsonNode r : requests) {
+            assertEquals("default", r.path("service_tier").asText(), "keeps out tiers the order does not name");
+            assertEquals("[\"deepinfra/fp8/flex\",\"deepinfra/fp8\",\"azure\"]", r.path("provider").path("order").toString());
+            assertCap(1.74, 3.48, r.path("provider"));
+            ObjectNode rest = r.path("provider").deepCopy();
+            rest.remove("order");
+            assertOtherFieldsKept(PRO, rest);
+        }
+    }
+
+    @Test
+    @DisplayName("flex first on: other models, AI PPT, own key and the China site are unchanged")
+    void flexFirstLeavesEverythingElseAlone() throws Exception {
+        flexFirst();
+        runAs(false);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(FLASH))));
+        assertFalse(JSON.readTree(factory.privacyProviderJson(PRO, "sk-or-v1-platform", base, false)).has("order"));
+        when(channel.isBailian()).thenReturn(true);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+        when(channel.isBailian()).thenReturn(false);
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");
+        assertNull(stream(factory.getStreamingChatModel(PRO)));
+        assertEquals(3, requests.size());
+        assertStandardTierNoOrder(requests.get(0));
+        for (JsonNode r : requests.subList(1, 3)) {
+            assertFalse(r.has("service_tier"), r.toString());
+            assertFalse(r.path("provider").has("order"), r.toString());
+        }
+        assertFalse(requests.get(1).has("provider"));
+    }
+
+    @ParameterizedTest(name = "flexFirst={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("switch on or off, a busy/timed-out answer is one request (stepping down is OpenRouter's)")
+    void busyIsNotRetriedByTheTransport(boolean on) throws Exception {
+        if (on) flexFirst();
+        runAs(true);
+        for (int status : new int[]{429, 504}) {
+            requests.clear();
+            chatStatus = status;
+            chatReply = "{\"error\":{\"code\":" + status + ",\"message\":\"busy\"}}";
+            Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO)));
+            assertEquals(status == 429 ? LlmErrorClassifier.Kind.RATE_LIMITED : LlmErrorClassifier.Kind.TRANSIENT,
+                    LlmErrorClassifier.classify(error));
+            assertEquals(1, requests.size());
+            assertEquals("default", requests.get(0).path("service_tier").asText());
+            assertEquals(on, requests.get(0).path("provider").has("order"));
+        }
+    }
+
+    @Test
+    @DisplayName("application.yml: off unless PLATFORM_INTL_FLEX_FIRST is set; the order can be overridden")
+    void flexFirstBindsFromTheShippedConfiguration() throws Exception {
+        PlatformIntlProperties shipped = bind(java.util.Map.of());
+        assertFalse(shipped.isFlexFirst());
+        assertEquals(List.of(), shipped.endpointOrder(PRO));
+        assertEquals(PRO, shipped.getDefaultModel());
+        assertEquals(new PlatformIntlProperties().getFlexOrder(), shipped.getFlexOrder());
+        PlatformIntlProperties set = bind(java.util.Map.of("PLATFORM_INTL_FLEX_FIRST", "true",
+                "PLATFORM_INTL_FLEX_ORDER", "a/flex,b"));
+        assertEquals(List.of("a/flex", "b"), set.endpointOrder(PRO));
+        assertEquals(List.of(), set.endpointOrder(FLASH));
+    }
+
+    private static PlatformIntlProperties bind(java.util.Map<String, Object> env) throws Exception {
+        var environment = new org.springframework.core.env.StandardEnvironment();
+        environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("env", env));
+        new org.springframework.boot.env.YamlPropertySourceLoader().load("app",
+                new org.springframework.core.io.ClassPathResource("application.yml"))
+                .forEach(environment.getPropertySources()::addLast);
+        return org.springframework.boot.context.properties.bind.Binder.get(environment)
+                .bind("platform.intl", PlatformIntlProperties.class).get();
+    }
+}
