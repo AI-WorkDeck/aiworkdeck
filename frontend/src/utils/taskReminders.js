@@ -18,6 +18,7 @@
 // （刚升级/长期离线回来不会一次涌出几十条）；逾期事项由 todayDigest 的摘要兜底。
 // 通知不可用（无 Notification、非安全上下文、用户拒绝）时降级为应用内 toast（AwdToastHost）。
 import { t } from '@/i18n'
+import { host } from '@/services/host.js'
 import { loadGlobal, loadSummary, subscribe } from '@/utils/taskStore.js'
 import { typeMeta, dueReminders, localDateKey, addDaysKey, timeOf, formatMonthDay } from '@/components/calendar/taskUtils.js'
 
@@ -120,6 +121,7 @@ function showReminder(task) {
       const n = new window.Notification(title, { body, tag: String(task.uid || task.id) })
       n.onclick = () => {
         try { window.focus() } catch (e) { /* ignore */ }
+        host.app?.focusWindow?.()
         n.close()
         openReminderTarget(task.id)
       }
