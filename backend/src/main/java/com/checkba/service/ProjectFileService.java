@@ -890,8 +890,50 @@ public class ProjectFileService {
         return storageServiceFactory.getStorageService().exists(physicalPath);
     }
 
+    private ProjectMemberService projectMembers;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setProjectMembers(@org.springframework.context.annotation.Lazy ProjectMemberService projectMembers) {
+        this.projectMembers = projectMembers;
+    }
+
+    /** 这个人能否改这个项目里的文件；缺项目、缺用户或查不了权限都算不能。 */
+    public boolean canWrite(Long projectId, Long userId) {
+        return projectId != null && userId != null && projectMembers != null
+                && projectMembers.hasWritePermission(projectId, userId);
+    }
+
+    // ---- 带项目编号的改名 / 移动 / 删除：不经过 Controller 的入口（AI 工具）用这几个 ----
+
+    /** 文件必须属于该项目、不在回收站里，调用人必须能写；否则与「文件不存在」同一句。 */
+    private void requireWritable(Long projectId, Long fileId, Long userId) {
+        ProjectFile file = fileId == null ? null : projectFileRepository.findById(fileId).orElse(null);
+        if (file == null || Boolean.TRUE.equals(file.getIsDeleted())
+                || !Objects.equals(projectId, file.getProjectId()) || !canWrite(projectId, userId)) {
+            throw new IllegalArgumentException(LangText.of("文件不存在: ", "File not found: ") + fileId);
+        }
+    }
+
+    @Transactional
+    public ProjectFile rename(Long projectId, Long fileId, String newName, Long userId) {
+        requireWritable(projectId, fileId, userId);
+        return rename(fileId, newName, userId);
+    }
+
+    @Transactional
+    public ProjectFile move(Long projectId, Long fileId, Long newParentId, Integer newSortOrder, Long userId) {
+        requireWritable(projectId, fileId, userId);
+        return move(fileId, newParentId, newSortOrder, userId);
+    }
+
+    @Transactional
+    public void delete(Long projectId, Long fileId, Long userId) {
+        requireWritable(projectId, fileId, userId);
+        delete(fileId, userId);
+    }
+
     /**
-     * 重命名文件或文件夹
+     * 重命名文件或文件夹。前置条件：调用方已完成归属与权限校验；AI 工具等入口用带 projectId 的重载。
      */
     @Transactional
     public ProjectFile rename(Long fileId, String newName, Long userId) {

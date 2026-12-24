@@ -77,6 +77,46 @@ public class PptxTools implements AgentToolComponent {
 
     private static final Long AGENT_USER_ID = 10001L;
 
+    /** 生成的文件在来源元数据里记着 PPT 服务的项目号，归属据此核。 */
+    static final String SERVICE_PROJECT_META = "pptxServiceProjectId";
+
+    /** 本次运行里建过的 PPT 服务项目 → 在哪个项目里建的（只出了大纲、还没有文件的只在这里）。 */
+    private final java.util.Map<String, Long> serviceProjects = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
+    private boolean localMode;
+
+    private void rememberServiceProject(String serviceProjectId, Long projectId, com.checkba.model.entity.ProjectFile file) {
+        if (serviceProjectId == null || serviceProjectId.isBlank() || projectId == null) return;
+        serviceProjects.put(serviceProjectId, projectId);
+        if (file == null) return;
+        cn.hutool.json.JSONObject meta = file.getMetaJson() == null || file.getMetaJson().isBlank()
+                ? new cn.hutool.json.JSONObject() : cn.hutool.json.JSONUtil.parseObj(file.getMetaJson());
+        meta.set(SERVICE_PROJECT_META, serviceProjectId);
+        file.setMetaJson(meta.toString());
+        projectFileRepository.save(file);
+    }
+
+    /**
+     * 这个 PPT 服务项目是不是在当前项目里生成的；服务器上没有记录的算不是。
+     * 单人桌面版只有本人，没有记录的也视为本人的。
+     */
+    private boolean ownsServiceProject(String serviceProjectId) {
+        String id = serviceProjectId == null ? "" : serviceProjectId.trim();
+        if (!id.matches("[A-Za-z0-9_-]{1,64}")) return false;
+        ToolContext ctx = ToolContextHolder.get();
+        Long projectId = ctx == null ? null : ctx.projectId();
+        Long owner = serviceProjects.get(id);
+        if (owner != null) return owner.equals(projectId);
+        return localMode || projectId != null
+                && projectFileRepository.existsByProjectIdAndMetaJsonContaining(projectId, "\"" + SERVICE_PROJECT_META + "\":\"" + id + "\"");
+    }
+
+    private static String serviceProjectNotFound(String serviceProjectId) {
+        return "Error: " + com.checkba.service.LangText.of("当前项目里没有这份 PPT 的生成记录：" + serviceProjectId + "。请重新生成后再试。",
+                "There is no record of this presentation in the current project: " + serviceProjectId + ". Generate it again first.");
+    }
+
     // ==================== 文件管理工具 ====================
 
     // ==================== 服务检查工具 ====================
@@ -338,6 +378,7 @@ public class PptxTools implements AgentToolComponent {
                         Files.size(localPath), storagePath, wpsId, AGENT_USER_ID
                 );
                 
+                rememberServiceProject(result.getProjectId(), projectId, pf);
                 log.info("PPTX registered to database: id={}, name={}, parentId={}", 
                         pf.getId(), finalFileName, parentId);
                 
@@ -444,6 +485,7 @@ public class PptxTools implements AgentToolComponent {
             if (serviceProjectId == null || serviceProjectId.isBlank() || userRequirement == null || userRequirement.isBlank()) {
                 return "Error: action=refine 需要 serviceProjectId（action=create 返回的服务项目 ID）与 userRequirement";
             }
+            if (!ownsServiceProject(serviceProjectId)) return serviceProjectNotFound(serviceProjectId);
             return refineOutline(serviceProjectId, userRequirement, language);
         }
         return "Error: action 须为 create 或 refine";
@@ -464,6 +506,8 @@ public class PptxTools implements AgentToolComponent {
             
             // 创建项目
             String serviceProjectId = pptxServiceClient.createProject(topic);
+            ToolContext ctx = ToolContextHolder.get();
+            rememberServiceProject(serviceProjectId, ctx == null ? null : ctx.projectId(), null);
             
             // 构建模型配置（使用用户选择的模型）
             PptxServiceClient.ModelConfig modelConfig = buildModelConfig(modelId);
@@ -574,6 +618,7 @@ public class PptxTools implements AgentToolComponent {
         log.info("Tool: pptx_get_project_pages called, projectId={}", serviceProjectId);
         String notIncluded = notIncludedInThisEdition();
         if (notIncluded != null) return notIncluded;
+        if (!ownsServiceProject(serviceProjectId)) return serviceProjectNotFound(serviceProjectId);
         
         try {
             cn.hutool.json.JSONObject projectInfo = pptxServiceClient.getProjectWithPages(serviceProjectId);
@@ -672,6 +717,7 @@ public class PptxTools implements AgentToolComponent {
         if (prompt != null) return prompt;
         prompt = promptMineruIfMissing("pptx_export_editable");
         if (prompt != null) return prompt;
+        if (!ownsServiceProject(serviceProjectId)) return serviceProjectNotFound(serviceProjectId);
 
         try {
             // 构建模型配置（用于生成干净背景图）

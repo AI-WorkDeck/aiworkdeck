@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 public class UserActivityLogService {
 
     /** 用户活动与内容安全审计共用 180 天保留窗口；每日任务删除超过窗口的记录。 */
-    static final long RETENTION_DAYS = 180;
+    public static final long RETENTION_DAYS = 180;
 
     /** 不带日期范围时的老上限（与 findTop500 一致）。 */
     static final int LEGACY_MAX_ROWS = 500;
@@ -115,6 +115,15 @@ public class UserActivityLogService {
         }
 
         return logs;
+    }
+
+    /**
+     * 注销账号时删本人的行，须在调用方的事务里执行。
+     * 内容安全审计行按隐私政策留存，不提前删，由 {@link #purgeOld()} 到期清理。
+     */
+    public void deleteForClosedAccount(Long userId) {
+        repository.deleteByUserIdExceptActionType(userId,
+                com.checkba.service.mobile.MobileAssistantContentSafetyService.ACTION_TYPE);
     }
 
     /**

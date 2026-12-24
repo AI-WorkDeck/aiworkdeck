@@ -54,6 +54,13 @@ public class MemoryTools implements AgentToolComponent {
     private final ProjectMemoryExtractor projectMemoryExtractor;
     private final AgenticRetriever agenticRetriever;
 
+    private com.checkba.service.ProjectMemberService projectMembers;
+
+    @Autowired
+    public void setProjectMembers(com.checkba.service.ProjectMemberService projectMembers) {
+        this.projectMembers = projectMembers;
+    }
+
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
@@ -101,6 +108,11 @@ public class MemoryTools implements AgentToolComponent {
         }
         if (MemoryEntry.MemoryScope.FILE.equals(normalizedScope) && sourceFileId == null) {
             return "错误：文件级记忆(scope=file)必须提供 sourceFileId。";
+        }
+
+        // 项目、对话、文件作用域都写进项目记忆：与 memory_write 一样要项目写权限
+        if (!projectFree && projectMembers != null && !projectMembers.hasWritePermission(projectId, userId)) {
+            return ToolAccessPolicy.readOnly();
         }
 
         // 验证类型
