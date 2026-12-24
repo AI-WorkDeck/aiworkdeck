@@ -80,3 +80,18 @@ test('git ignores no file of the brand kit', () => {
   assert.equal(run.status, 0, run.stderr)
   assert.deepEqual(run.stdout.split('\n').filter((l) => l.startsWith('!!') && !l.includes('.DS_Store')), [])
 })
+
+test('code is told from comments, also behind a quote in a regular expression', async () => {
+  const { codeMatches } = await import('../snapshots/common.mjs')
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'brand-code-')), 'a.js')
+  const has = (text) => { fs.writeFileSync(file, text); return codeMatches(file, /\bbrandText\(/) }
+  try {
+    for (const quote of ['`', "'", '"']) {
+      assert.equal(has(`const a = s.replace(/[${quote}*_]/g, '')\n// brandText(x)\n`), false, quote)
+      assert.equal(has(`const a = s.replace(/[${quote}*_]/g, '')\nbrandText(x)\n`), true, quote)
+    }
+    assert.equal(has('const half = a / 2 // brandText(x)\nconst b = c / d\n'), false)
+    assert.equal(has("const url = 'https://x.example' + brandText(y)\n"), true, 'the slashes of an address start no comment')
+    assert.equal(has('String s = """\n it\'s "one" // text\n """; /* brandText(x) */\n'), false, 'a Java text block')
+  } finally { fs.rmSync(path.dirname(file), { recursive: true }) }
+})

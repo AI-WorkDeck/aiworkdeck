@@ -10,7 +10,8 @@ import test from 'node:test'
 import zlib from 'node:zlib'
 import { checkOutput, checkOutputParallel } from '../check-output.mjs'
 import { compareCounts, scanSource, scopeOf } from '../check-source.mjs'
-import { DEFAULT_BRAND_DIR, KIT_DIR, loadBrand } from '../lib/brand.mjs'
+import { find7z } from '../lib/archive.mjs'
+import { DEFAULT_BRAND_DIR, KIT_DIR, UPSTREAM_NOTICE, loadBrand } from '../lib/brand.mjs'
 import { createScanner } from '../lib/scan.mjs'
 
 const load = (dir) => loadBrand({ dir, env: {} })
@@ -137,11 +138,49 @@ test('archives inside archives are opened', () => {
 })
 
 test('a container that cannot be opened fails, it is not skipped', () => {
-  const kinds = (files) => check(files).sealed.map((s) => s.kind)
+  const kinds = (files) => check(files).sealed.map((s) => s.kind.replace(/; 7-Zip .*/, ''))
   assert.deepEqual(kinds({ 'app-64.7z': Buffer.from('377abcaf271c0004', 'hex') }), ['7z'])
   assert.deepEqual(kinds({ 'a.dmg': Buffer.concat([Buffer.alloc(100), Buffer.from('koly'), Buffer.alloc(508)]) }), ['dmg'])
   assert.deepEqual(kinds({ 'setup.exe': Buffer.concat([Buffer.from('MZ'), Buffer.alloc(510), Buffer.alloc(4), Buffer.from('efbeadde', 'hex'), Buffer.from('NullsoftInst')]) }), ['NSIS installer'])
   assert.match(kinds({ 'broken.jar': Buffer.from('504b030400000000', 'hex') })[0], /damaged/)
+})
+
+test('7-Zip opens what we cannot, also one inside the other', { skip: !find7z() && '7-Zip is not installed' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brand-7z-'))
+  try {
+    const pack = (name, ...files) => { assert.equal(spawnSync(find7z(), ['a', path.join(dir, name), ...files], { cwd: dir }).status, 0); return fs.readFileSync(path.join(dir, name)) }
+    fs.writeFileSync(path.join(dir, 'AIWorkDeck-notes.txt'), 'support: hi@aiworkdeck.com '.repeat(50))
+    pack('inner.7z', 'AIWorkDeck-notes.txt')
+    const { found, sealed } = check({ 'setup.7z': pack('setup.7z', 'inner.7z') })
+    assert.deepEqual(sealed, [])
+    assert.ok(found.some((h) => h.encoding === 'file name' && h.file.endsWith('setup.7z!/inner.7z!/AIWorkDeck-notes.txt')), 'the name of a packed file')
+    assert.ok(found.some((h) => h.key.startsWith('contact') || h.text.includes('hi@aiworkdeck.com')), 'its text')
+    fs.writeFileSync(path.join(dir, 'clean.txt'), 'nothing')
+    const clean = check({ 'clean.7z': pack('clean.7z', 'clean.txt') })
+    assert.deepEqual([clean.found, clean.sealed], [[], []])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('the record of the engine download and the notice of the original project are accepted, and only those', () => {
+  const engine = 'https://www.aiworkdeck.com/lowa-engine/r8/'
+  assert.deepEqual(keys({ 'zetaoffice/lowa/.source.json': `{"base":"${engine}"}`, 'build-win-x64.json': `{ "engine": "${engine}" }` }), [])
+  assert.notDeepEqual(keys({ 'zetaoffice/lowa/.source.json': '{"base":"https://www.aiworkdeck.com/other/"}' }), [])
+  assert.notDeepEqual(keys({ 'app.js': `load("${engine}")` }), [])
+  assert.deepEqual(keys({ 'notice.html': `<p>${UPSTREAM_NOTICE}</p>`, 'notice.js': JSON.stringify({ upstreamNotice: UPSTREAM_NOTICE }) }), [])
+  assert.notDeepEqual(keys({ 'about.html': '<p>Copyright 2026 北京公富信息技术有限公司</p>' }), [])
+  assert.notDeepEqual(keys({ 'about.html': '<p>AI WorkDeck contributors</p>' }), [])
+})
+
+test('the AI author of old documents is accepted as a constant of the two classes that compare with it', () => {
+  // A string constant of a Java class: a tag, the length in two bytes, the text.
+  const constant = (text) => Buffer.concat([Buffer.from([1, 0, Buffer.byteLength(text)]), Buffer.from(text), Buffer.from([1, 0, 1, 0x78])])
+  const at = 'backend/app.jar/com/checkba/service/ai'
+  for (const name of ['EditStateLedger', 'AgentOrchestrator']) {
+    assert.deepEqual(keys({ [`${at}/${name}.class`]: constant('AI WorkDeck') }), [], name)
+    assert.deepEqual(keys({ [`${at}/${name}.class`]: constant('You are AI WorkDeck') }), ['name.full'], `a prompt in ${name}`)
+    assert.deepEqual(keys({ [`${at}/${name}.class`]: constant('AI WorkDeck helps') }), ['name.full'], `a sentence in ${name}`)
+  }
+  assert.deepEqual(keys({ [`${at}/Other.class`]: constant('AI WorkDeck') }), ['name.full'])
 })
 
 test('values at the border of two read blocks are found once', () => {

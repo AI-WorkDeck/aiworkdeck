@@ -1,0 +1,111 @@
+name: Self-host
+
+# Follows docs/self-hosting.zh-CN.md on a clean Ubuntu 24.04 machine, in rehearsal mode: install the previous release,
+# use it, restore a backup, upgrade, roll back. Every step runs a command of the handbook.
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - 'deploy/self-host/**'
+      - '.github/workflows/self-host.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Two releases from before this script. The first step gives each the script of this commit and tags it <release>-ci.
+  # When two releases contain the script, use their tags and drop that step.
+  FROM: v0.97.1-ci
+  TO: v0.97.2-ci
+  REPO_MAIN: /srv/aiworkdeck.git
+
+jobs:
+  install:
+    name: Install, restore, upgrade, roll back
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: deploy/self-host
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Two releases with this script
+        working-directory: .
+        run: |
+          export GIT_AUTHOR_NAME=ci GIT_AUTHOR_EMAIL=ci@example.invalid GIT_COMMITTER_NAME=ci GIT_COMMITTER_EMAIL=ci@example.invalid
+          script=$(git rev-parse HEAD:deploy/self-host)
+          for tag in "$FROM" "$TO"; do
+            release=${tag%-ci}; export GIT_INDEX_FILE=/tmp/index-$tag
+            git read-tree "$release"; git rm -rq --cached --ignore-unmatch deploy/self-host; git read-tree --prefix=deploy/self-host/ "$script"
+            commit=$(GIT_COMMITTER_DATE=$(git log -1 --format=%cI "$release") git commit-tree "$(git write-tree)" -p "$release^{commit}" -m "$tag")
+            unset GIT_INDEX_FILE; git tag "$tag" "$commit"
+          done
+          git checkout -q "$FROM"; sudo git clone -q --bare . "$REPO_MAIN"
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      # GitHub's own proxy holds port 443 of 127.0.0.2 on some runners, hence LISTEN_IPS
+      - name: init
+        run: |
+          sudo ./awd-host.sh init
+          sudo chown -R awdbuild: "$REPO_MAIN"
+          sudo sed -i "s/^ENABLE_APP=.*/ENABLE_APP=1/; s/^LISTEN_IPS=.*/LISTEN_IPS=127.0.0.1/" /etc/aiworkdeck/host.env
+      - name: build
+        run: sudo -E ./awd-host.sh build
+      - name: install
+        run: sudo ./awd-host.sh install
+      - name: seed and check
+        run: sudo ./awd-host.sh seed && sudo ./awd-host.sh check
+      - name: Use it, and list every outside address it contacts
+        run: |
+          sudo ./awd-host.sh outgoing 90 > /tmp/outgoing.txt & 
+          sleep 3; sudo ./awd-host.sh try; wait
+          cat /tmp/outgoing.txt
+          ! grep -E 'aiworkdeck|workdeck\.ai' /tmp/outgoing.txt
+      - name: Lose everything, restore the backup
+        run: |
+          mkdir /tmp/second-disk; sudo sed -i 's#^BACKUP_COPY_TO=.*#BACKUP_COPY_TO=/tmp/second-disk#' /etc/aiworkdeck/host.env
+          sudo ./awd-host.sh backup
+          sudo sh -c 'cd /tmp/second-disk/2* && sha256sum -c --quiet SHA256SUMS'
+          sudo systemctl stop aiworkdeck-website aiworkdeck-cloud aiworkdeck-case aiworkdeck-app
+          for db in cloud case app; do sudo -u postgres dropdb aiworkdeck_$db; sudo -u postgres dropuser aiworkdeck_$db; done
+          sudo rm -rf /data/aiworkdeck-case /opt/aiworkdeck/website/app/data /opt/aiworkdeck/{cloud,app}/{data,home,var}
+          sudo bash -c './awd-host.sh restore /var/backups/aiworkdeck/2*'
+          sudo ./awd-host.sh try
+      - name: upgrade
+        run: sudo -E ./awd-host.sh upgrade "$TO" && sudo ./awd-host.sh try && [ "$(git describe --tags --exact-match)" = "$TO" ]
+      - name: rollback
+        run: sudo ./awd-host.sh rollback && sudo ./awd-host.sh try && sudo ./awd-host.sh check
+      - name: Go live refuses rehearsal data, then starts empty
+        run: |
+          sudo sed -i 's/^REHEARSAL=.*/REHEARSAL=0/' /etc/aiworkdeck/host.env
+          refuses() { if "$@"; then echo "::error::should have been refused: $*"; exit 1; fi; }
+          refuses sudo ./awd-host.sh install
+          sudo ./awd-host.sh start-over --yes
+          sudo ./awd-host.sh install && sudo ./awd-host.sh seed && sudo ./awd-host.sh check
+          refuses sudo ./awd-host.sh start-over --yes   # in real use now
+      - name: An own certificate is checked before it is used
+        run: |
+          cd /tmp && host=/etc/aiworkdeck/host.env
+          certificate() { sudo openssl req -x509 -newkey rsa:2048 -nodes -days "$2" -keyout /etc/aiworkdeck/tls/site.key -out /etc/aiworkdeck/tls/site.pem -subj /CN=test -addext "subjectAltName=$1" 2>/dev/null; }
+          sudo sed -i 's#^TLS_CERT=.*#TLS_CERT=/etc/aiworkdeck/tls/site.pem#; s#^TLS_KEY=.*#TLS_KEY=/etc/aiworkdeck/tls/site.key#' $host
+          run() { sudo "$GITHUB_WORKSPACE/deploy/self-host/awd-host.sh" "$@"; }
+          refuses() { if run install > out.txt 2>&1 || ! grep "$1" out.txt; then cat out.txt; echo "::error::expected: $1"; exit 1; fi; }
+          refuses 找不到证书文件
+          certificate DNS:www.example.test 90; refuses 不包含域名
+          certificate 'DNS:*.example.test' 90
+          sudo cp /etc/aiworkdeck/tls/ca.key /tmp/other.key; sudo sed -i 's#^TLS_KEY=.*#TLS_KEY=/tmp/other.key#' $host; refuses 不是一对
+          sudo sed -i 's#^TLS_KEY=.*#TLS_KEY=/etc/aiworkdeck/tls/site.key#' $host
+          sudo cp /etc/aiworkdeck/tls/site.pem /usr/local/share/ca-certificates/site.crt; sudo update-ca-certificates >/dev/null 2>&1
+          run install && run check
+      - name: Logs
+        if: failure()
+        run: |
+          for u in website cloud case app; do echo "=== $u"; sudo journalctl -u aiworkdeck-$u -n 60 -o cat --no-pager | cut -c1-300; done
+          sudo nginx -T 2>/dev/null | grep -nE 'listen|server_name|include' | head -40; sudo tail -n 20 /var/log/nginx/error.log; sudo ss -ltnp | grep -E ':(80|443) '; sudo systemctl status nginx --no-pager | tail -15
+          sudo sh -c 'tail -n 30 /var/log/aiworkdeck/*.log' || true

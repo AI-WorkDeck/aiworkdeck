@@ -6,6 +6,10 @@
 //   null                         not a container
 //   { members: [{name, data}] }  its files (data is a Buffer, or a function that returns one)
 //   { sealed: 'kind' }           a container this code cannot open; the caller must report it, never skip it
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import zlib from 'node:zlib'
 
 const at = (buf, offset, hex) => buf.length >= offset + hex.length / 2 && buf.toString('hex', offset, offset + hex.length / 2) === hex
@@ -141,4 +145,38 @@ function pdfStreams(buf) {
     pos = end
   }
   return members
+}
+
+let sevenZip
+/** The 7-Zip program of this computer, or null. */
+export function find7z(candidates = ['7zz', '7z', '7za', 'C:\\Program Files\\7-Zip\\7z.exe']) {
+  return candidates.find((name) => !spawnSync(name, ['i'], { stdio: 'ignore' }).error) || null
+}
+
+/**
+ * Unpacks a sealed container with 7-Zip into a temporary folder. Returns { members, close }, or { problem } when that
+ * did not work: 7-Zip is not there, or it reports anything else than complete success.
+ */
+export function unpackSealed(buf, program = (sevenZip ??= find7z())) {
+  if (!program) return { problem: '7-Zip is not installed' }
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'brand-unpack-')))
+  const close = () => fs.rmSync(dir, { recursive: true, force: true })
+  try {
+    const packed = path.join(dir, 'container')
+    const out = path.join(dir, 'out')
+    fs.writeFileSync(packed, buf)
+    const run = spawnSync(program, ['x', '-y', '-p-', `-o${out}`, packed], { encoding: 'utf8', maxBuffer: 1 << 28 })
+    fs.rmSync(packed)
+    if (run.status !== 0) { close(); return { problem: `7-Zip cannot unpack it (${(run.stderr || run.error?.message || `code ${run.status}`).trim().split('\n').pop()})` } }
+    const members = []
+    const visit = (abs, rel) => {
+      const stat = fs.lstatSync(abs)
+      if (stat.isSymbolicLink()) members.push({ name: rel, data: Buffer.from(fs.readlinkSync(abs)) })
+      else if (stat.isDirectory()) for (const name of fs.readdirSync(abs).sort()) visit(path.join(abs, name), rel ? `${rel}/${name}` : name)
+      else if (stat.isFile()) members.push({ name: rel, data: () => fs.readFileSync(abs) })
+    }
+    if (fs.existsSync(out)) visit(out, '')
+    if (!members.length) { close(); return { problem: '7-Zip found no files in it' } }
+    return { members, close }
+  } catch (e) { close(); throw e }
 }

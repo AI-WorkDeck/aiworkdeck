@@ -6,9 +6,9 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { KIT_DIR, enabledSites, hashTree, isTodo, leaves, listTokens } from './brand.mjs'
+import { KIT_DIR, TOKEN_RE, enabledSites, hashTree, isTodo, leaves } from './brand.mjs'
 import { registrableDomain } from '../validate.mjs'
-import { openContainer } from './archive.mjs'
+import { openContainer, unpackSealed } from './archive.mjs'
 
 /** Our copyright line in a file header names the holder of the code, not the product. */
 const HEADER_LINE = /SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司(?: \(BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED\))? and AI WorkDeck contributors/g
@@ -228,11 +228,12 @@ function pictures(dirs) {
 /** Nothing runs in these files, so a token in them is shown as it is. Scripts replace theirs when they load a language. */
 const FINISHED_PAGE = /\.(html?|plist)$/i
 
-/** The text of a page in the encoding it is written in. */
-function pageText(buf) {
-  if (!buf.includes(0)) return buf.toString('utf8')
+/** The text of a page by encoding; UTF-16 only when the file has zero bytes. */
+function pageTexts(buf) {
+  const texts = { utf8: buf.toString('utf8') }
+  if (!buf.includes(0)) return texts
   const even = buf.subarray(0, buf.length & ~1)
-  return `${buf.toString('utf8')}\n${even.toString('utf16le')}\n${Buffer.from(even).swap16().toString('utf16le')}`
+  return { ...texts, utf16le: even.toString('utf16le'), utf16be: Buffer.from(even).swap16().toString('utf16le') }
 }
 
 export function createScanner(def, { built = null, extraArt = [] } = {}) {
@@ -308,17 +309,27 @@ export function createScanner(def, { built = null, extraArt = [] } = {}) {
   /** Hits in a file and in everything packed inside it. Also returns containers that could not be opened. */
   function scanFile(name, buf, depth = 0) {
     const found = scanBytes(buf).map((h) => ({ file: name, ...h }))
-    if (built && FINISHED_PAGE.test(name) && !name.includes(mailFolder)) for (const t of listTokens(pageText(buf))) found.push({ file: name, key: 'unreplaced token', value: t, text: `[[${t}]]`, word: `[[${t}]]`, line: '', encoding: 'utf8' })
+    if (built && FINISHED_PAGE.test(name) && !name.includes(mailFolder)) for (const [encoding, text] of Object.entries(pageTexts(buf))) for (const m of text.matchAll(TOKEN_RE)) found.push({ file: name, key: 'unreplaced token', value: m[1], text: m[0], word: m[0], line: '', before: text.slice(Math.max(0, m.index - 60), m.index), encoding })
     const sealed = []
     let box
     try {
       box = depth < MAX_DEPTH ? openContainer(name, buf) : { sealed: 'too many archives inside each other' }
+      if (built && box?.sealed) {
+        const unpacked = unpackSealed(buf)
+        box = unpacked.problem ? { sealed: `${box.sealed}; ${unpacked.problem}` } : unpacked
+        // The list of names is packed as well, so a name shows only here.
+        for (const { name: member } of box.members || []) found.push(...scanText(member).map((h) => ({ file: `${name}!/${member}`, ...h, encoding: 'file name' })))
+      }
       for (const m of box?.members || []) {
         const sub = scanFile(`${name}!/${m.name}`, typeof m.data === 'function' ? m.data() : m.data, depth + 1)
         found.push(...sub.found)
         sealed.push(...sub.sealed)
       }
-    } catch (e) { box = { sealed: `damaged archive (${e.message})` } }
+    } catch (e) {
+      box?.close?.()
+      box = { sealed: `damaged archive (${e.message})` }
+    }
+    box?.close?.()
     if (box?.sealed) sealed.push({ file: name, kind: box.sealed })
     return { found, sealed }
   }
