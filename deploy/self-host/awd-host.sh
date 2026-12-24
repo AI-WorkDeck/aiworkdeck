@@ -223,7 +223,7 @@ cmd_build() {
     local n
     for n in 1 2 3; do
       (cd "$w" && $b mvn -B -U -q -DskipTests -f backend/plugin-api/pom.xml install && $b mvn -B -U -q -DskipTests -Djavacpp.platform=linux-x86_64 -f backend/pom.xml clean package) > $LOGS/backend.log 2>&1 && break
-      grep -m3 -E 'ERROR|BUILD' $LOGS/backend.log | cut -c1-400
+      grep -m3 -E 'ERROR|BUILD' $LOGS/backend.log | sed 's/^\(.\{160\}\).*\(Could not transfer\)/\1 … \2/' | cut -c1-900
       [ $n = 3 ] && die "后端构建失败，完整日志 $LOGS/backend.log"
       grep -qE 'Could not transfer|could not be resolved|Could not resolve' $LOGS/backend.log || die "后端构建失败，完整日志 $LOGS/backend.log"
       echo "依赖下载中断，一分钟后重试第 $n 次"; sleep 60
