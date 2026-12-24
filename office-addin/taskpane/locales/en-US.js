@@ -141,7 +141,7 @@ export const EN = {
   // ---- ChatView.vue：快捷入口 ----
   sampleContractLabel: 'Try it with a sample contract',
   sampleContractNote: 'The sample goes into this blank document. Everything in it is invented.',
-  sampleContractText: 'I act for the Buyer. Find the three points in this contract that hurt the Buyer most and fix them in the document as tracked changes. Give one sentence of reasons for each change and name the matching section of the New York UCC. No case law is needed.',
+  sampleContractText: 'I act for the Buyer. Find the three points in this contract that hurt the Buyer most and fix them in the document as tracked changes. Give one sentence of reasons for each change and link the matching section of the UCC (law.cornell.edu/ucc/2). No other research is needed.',
   reviewOpenLabel: 'Look at the file I have open',
   reviewOpenText: 'Look at the file I have open. Say in two sentences what it is, then point out the three things that need attention most and quote the text for each. Do not change the file yet.',
   sampleContractFailed: 'The sample contract could not be added. Please try again.',
