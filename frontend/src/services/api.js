@@ -301,7 +301,7 @@ async function request(options) {
             && url.startsWith(`${baseUrl.replace(/\/$/, '')}/api/`);
           if (localRequest && sentSession && sameSession()
               && !options.header?.['X-Session-Id'] && !sessionRecoveryAttempt && !headers['X-Cloud-Epoch']) {
-            clearSession();
+            clearSession({ expired: true });
             // Authentication was rejected before the operation ran. Retry once without the stale header.
             request({ ...options, sessionRecoveryAttempt: true }).then(resolve, reject);
             return;
@@ -434,7 +434,7 @@ async function request(options) {
             // 且后端文案英文化后整条判定失效）
             if (res.data.code === 4010 && !isDesktopHost()
                 && accountGeneration === getCloudAccountGeneration()) {
-              clearSession();
+              clearSession({ expired: true });
               if (isOnLoginPage()) {
                 // 已经在登录页：会话清掉即可，再 reLaunch 一次只会重挂本页并重跑
                 // onLoad 的请求，构成自激循环（见 isOnLoginPage 上方注释）
@@ -4227,6 +4227,7 @@ export function getProjectOverviewStats(projectId) {
 export function getProjectProfile(projectId) {
   return request({
     url: `/api/projects/${projectId}/profile`,
+    logBody: false,
     method: 'GET'
   });
 }
@@ -4241,18 +4242,19 @@ export function saveProjectProfileField(projectId, fieldKey, value, expected) {
     url: `/api/projects/${projectId}/profile/${encodeURIComponent(fieldKey)}`,
     method: 'PUT',
     data: { value, expected: expected == null ? null : expected },
-    header: { 'Content-Type': 'application/json' }
+    header: { 'Content-Type': 'application/json' },
+    logBody: false // 客户、对方与下一步的原文不进控制台
   });
 }
 
 /** 手填的下一步标为完成：记一条已完成的任务并清空这一句，一次做完。data = { expected, taskUid }；旧服务器没有这个接口（HTTP 404 或 405）。 */
 export function completeProjectNextStep(projectId, data) {
-  return request({ url: `/api/projects/${projectId}/profile/nextStep/complete`, method: 'POST', data });
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/complete`, method: 'POST', data, logBody: false });
 }
 
 /** 撤销上面那一步。data = { taskUid, value }；回包 taskKept=true 表示那条任务已被改过，没有删。 */
 export function restoreProjectNextStep(projectId, data) {
-  return request({ url: `/api/projects/${projectId}/profile/nextStep/restore`, method: 'POST', data });
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/restore`, method: 'POST', data, logBody: false });
 }
 
 /** options.before / options.beforeId 是上一页最后一条的 (updatedAt, conversationId) 复合游标，成对传。 */

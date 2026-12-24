@@ -38,9 +38,9 @@ test('props 契约', () => {
   assert.match(SRC, /canEdit:\s*\{\s*type:\s*Boolean,\s*default:\s*false\s*\}/)
 })
 
-test('emits save 已声明且 payload 是 {fieldKey, value}', () => {
+test('emits save 已声明且 payload 是 {projectId, fieldKey, value}', () => {
   assert.match(SRC, /emits:\s*\['save'\]/)
-  assert.match(SRC, /\$emit\('save',\s*\{\s*fieldKey:[^}]*value:[^}]*\}\s*\)/)
+  assert.match(SRC, /\$emit\('save',\s*\{\s*projectId: this\.editingProject,\s*fieldKey:[^}]*value:[^}]*\}\s*\)/)
 })
 
 test('labels follow the UI language by fieldKey; the server label is only the fallback (D4)', () => {

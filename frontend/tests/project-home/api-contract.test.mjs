@@ -42,8 +42,8 @@ test('saveProjectProfileField 是 PUT + JSON body {value, expected}；expected �
 })
 
 test('完成与撤销手填的下一步各是一个 POST；业务错误带上响应里的 data', () => {
-  assert.match(SRC, /export function completeProjectNextStep\(projectId, data\) \{\s*return request\(\{ url: `\/api\/projects\/\$\{projectId\}\/profile\/nextStep\/complete`, method: 'POST', data \}\)/)
-  assert.match(SRC, /export function restoreProjectNextStep\(projectId, data\) \{\s*return request\(\{ url: `\/api\/projects\/\$\{projectId\}\/profile\/nextStep\/restore`, method: 'POST', data \}\)/)
+  assert.match(SRC, /export function completeProjectNextStep\(projectId, data\) \{\s*return request\(\{ url: `\/api\/projects\/\$\{projectId\}\/profile\/nextStep\/complete`, method: 'POST', data, logBody: false \}\)/)
+  assert.match(SRC, /export function restoreProjectNextStep\(projectId, data\) \{\s*return request\(\{ url: `\/api\/projects\/\$\{projectId\}\/profile\/nextStep\/restore`, method: 'POST', data, logBody: false \}\)/)
   assert.match(SRC, /bizErr\.code = res\.data\.code;\s*\/\/[^\n]*\n\s*if \(res\.data\.data != null\) bizErr\.data = res\.data\.data;/)
 })
 

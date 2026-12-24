@@ -1369,11 +1369,14 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   - **换身份清缓存**：`utils/auth.js` 的 `onSessionChanged`（登录、换账号、清会话都通知，另一个页签改的经 `storage` 事件带 `otherTab: true` 通知；本来就没会话时清除不通知）清空 `overviewStore`、`taskStore` 与主列的本地状态；回调里不许发请求（401 会再清一次会话）。taskStore 在途的旧响应没法作废，`projectOverviewStore.js` 让它第一次落地不算数：当场抹掉再取一次，日程、文件树与 rail 徽标一起受益。
   - **写入**（`profileWrites.js`，契约见上面后端那段）：直接发，不先查身份、不先重读；有没有被改过、有没有权限由后端在写入那一刻判断。
     - `saveField` 带 `expected` = 打开编辑时**库里**的值（`storedValue`：`source='default'` 按 null）。同一案卷同一字段的写一个接一个（`inLine`，每个 15 秒按失败放行），后一次拿前一次存成的值作 `expected`；不同字段互不等。归一化 `normalizeField` 与后端同跑 `fixtures/project-overview/profile-value-normalize.json`。
-    - 结果只看 `state`：`changed`（`reason=PROFILE_CHANGED`，五个字段同一套提示；没带回 `data.field` 才再读一次）、`forbidden`（只认 `reason=FORBIDDEN`：收起编辑，发 `access-refused` 请宿主重新认人）、其余 `failed`（字放回输入框加提示，失焦不自动重存）。带 `code` 的错误不等于无权。
+    - 结果只看 `state`：`changed`（`reason=PROFILE_CHANGED`，五个字段同一套提示；没带回 `data.field` 才再读一次）、`forbidden`（只认 `reason=FORBIDDEN`：收起编辑，发 `access-refused` 请宿主重新认人；那段字摆在左栏顶上能选中复制，见 `refusedDrafts`）、`expired`（登录过期，字已留好，只要说一声）、其余 `failed`（字放回输入框加提示，失焦不自动重存）。带 `code` 的错误不等于无权。
     - 三种「中间没东西」分开画：读到且为空 → 引导；`GET /profile` 被拒（`reason=FORBIDDEN`，`projectRefused()`：非成员、被移出、项目不在了）→ 中栏左栏各一句「打不开这个项目」，不管左栏开着什么，没有按钮；其余失败 → 错误行加重试，不许说成前两种。后端内部错误也是 HTTP 200 + `code:1`，只能靠 `reason` 分。
-    - 请求回来之后说话一律走 `saveErrorText` 或全局的 `t`，不用 `this.$t`：vue-i18n 在组件卸载时把 `$t` 从组件上删掉，左栏收起后再用会报错，「没存上」就没人说了（测试夹具 `_overview-mount.mjs` 的 `i18nLikeProduct` 照此模拟）。
+    - 请求回来之后说话一律走 `saySaveFailed` 或全局的 `t`，不用 `this.$t`：vue-i18n 在组件卸载时把 `$t` 从组件上删掉，左栏收起后再用会报错，「没存上」就没人说了（测试夹具 `_overview-mount.mjs` 的 `i18nLikeProduct` 照此模拟）。
     - uni 的 `<input>` 不写 `maxlength` 只收 140 字，多的悄悄截掉；字段列宽是 2048。
-    - 没存成的字在内存里按「账号 + 案卷 + 字段」留着（`keepDraft` / `takeDraft`），再打开那一格还给他，没动过就离开不算保存；换账号清掉。面板不在了就只提示一次。
+    - 没存成的字在内存里按「账号 + 案卷 + 字段」留着（`keepDraft` / `takeDraft`），再打开那一格还给他，没动过就离开不算保存。面板不在了就只提示一次。只在内存，刷新、退出应用就没有了。
+    - **会话过期不等于换人**：`services/api.js` 收到 4010 先 `clearSession({ expired: true })` 再报错，通知里带过期前的 `userId`。过期时暂存不清、写到一半的也留下并提示；同一个人重新登录后还给他；自己退出（不带 `expired`）、换了另一个人登录就清掉。另一个页签里的过期与退出分不出来，按退出清。
+    - 事件与暂存都带「打开那一格时的项目」（`editingProject`），收到的一方不许再取当前 `projectId`。自己的写入落库后经 `onFieldSaved` 把正开着的那一格的原值换新，否则慢网下会把自己写的当成别人改的。
+    - 案件信息的四个请求都带 `logBody: false`：客户名、下一步原文不进控制台。
     - 完成 / 撤销手填的下一步各一个请求。结果回来才有「撤销」；从不自动重发，用户再点同一句用同一个 `taskUid`。HTTP 404 / 405 = 旧服务器：先读、没变才清空，撤销条写明不会记进动态；401、403、4010 不算。每次都先试新接口。
   - **切换器下拉的键盘**：桌面端后面压着编辑器框体，`modalFocusGuard` 会把 Tab 圈进遮罩，而 `.switcher-menu` 是遮罩的兄弟节点；所以下拉开着时由 `trapSwitcherTab` 在 window 捕获段先接住 Tab（同 `AssignmentsPanel.onTab`）。新做「遮罩与内容是兄弟节点」的浮层都要这样，或把内容放进遮罩里。
   - **行内编辑的键盘**：uni input 的 `confirm` 挂在 keyup 上，用回车打开输入框时会被同一次按键立刻提交，所以只认输入框自己的 keydown；与打开时相同（只差首尾空格也算）就不存（系统推算的立项时间不能因为打开看一眼变成用户填写）。
@@ -1390,7 +1393,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   - **手填下一步点「完成」**：一律记成任务，前端不判断有没有客户成员——后端对客户隐藏由下一步记下的任务。
   - **刷新与写操作重叠**：列表请求在途时有写操作落地，`ProjectNextPane` 用 `written` 盖住旧响应，并在它回来后再强制取一次，取回即清空。`utils/taskStore.js` 不管这件事：它在日历插件包的指纹里（`business-plugin-stamps/calendar.json`），改它要重建插件包并提版本。
   - **防误触**（规则只在 `actionGuard.js`）：① 程序移动焦点时不落在会写数据的按钮上，只放在行的主体、主角标题、编辑入口上；唯一例外是键盘完成后移到「撤销」，它对键盘多等 1.2 秒。② 按钮底下换了东西（列表展开、任务弹窗开合、撤销条出没、主角换人或换了一句、换项目后首帧、刚关掉标签露出来、刚点掉盖在上面的菜单或遮罩）就 `guard.cool()`，600ms 内整个主列的点击都不算。新的写动作一律走 `beginWrite()`；会弹出「回车就保存」的东西之前先 `shieldEnter()`。
-  - **误触矩阵** `tests/project-home/overview-slip-*.test.mjs`（夹具 `_slip-matrix.mjs`）：全部写入口 × 连按、按住、双击、键鼠交替 × 网络（快慢、失败、4010、回包丢失、超时后才落地、旧服务器、被别人改过、无权）× 两个真宿主 × 面板卸载与离开页面的时刻。假后端的写接口在 `_profile-server.mjs`。给这一页加写入口时加一行 `table(...)`。
+  - **误触矩阵** `tests/project-home/overview-slip-*.test.mjs`（夹具 `_slip-matrix.mjs`）：全部写入口 × 连按、按住、双击、键鼠交替 × 网络（快慢、失败、登录过期（4010：照真实次序先清会话再报错、去登录页，由同一个人重新登录后再看结果）、回包丢失、超时后才落地、旧服务器、被别人改过、无权）× 两个真宿主 × 面板卸载与离开页面的时刻。假后端的写接口在 `_profile-server.mjs`。给这一页加写入口时加一行 `table(...)`。字去了哪里（过期、换人、换项目、慢网、无权、马上离开）在 `overview-save-review.test.mjs`。
   - **撤销条与焦点**：指针停在上面或焦点在里面时 6 秒不走；键盘完成后焦点到「撤销」，撤销条没了回到原来那一行的主体，行不在就到主角标题。列表行有离场动画，判断行没了看列表数据，不看 `isConnected`。
   - **e2e 锚点**：`.project-home-pane` / `.profile-header`（`.profile-edit-btn` / `.profile-done-btn` / `.profile-field-input`）/ `.activity-feed` / `.project-next-pane`（`.next-hero` / `.next-open` / `.next-complete` / `.next-undo` / `.next-task-row` / `.next-file-row` / `.next-conversation-row` / `.next-drop` / `.next-footer`）；薄壳页 `.page-project-home` / `.btn-workbench` / `.btn-project-list`，项目列表页 `.page-project-list`。没有内容的组整组不渲染，别拿 `.activity-feed` 当「页面起来了」的判据。改名要同步 `frontend/tests/app-e2e/run.mjs` 与 `tests/marketing-screenshots/run.mjs`。
   - 单测：`overview-next` / `project-next-pane`（jsdom 挂真组件真 store，只假网络，夹具 `_overview-mount.mjs`）/ `project-overview-host`。

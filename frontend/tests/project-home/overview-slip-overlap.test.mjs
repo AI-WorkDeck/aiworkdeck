@@ -27,19 +27,19 @@ const PAIRS = [
     all(keeps('nextStep', '新的一句'), ({ db }) => (db.fields.nextStep || steps(db).length ? '' : '原文也丢了'))],
   ['撤销在途 → 点完成', FILLED, TASKS, async (me) => { (await finishFirst(me))(); await me.click(me.next.$('.next-undo-btn')) }, async (me) => { const el = me.next.$('.next-complete'); if (el) await me.click(el) },
     ({ db, net, gap }) => (gap === 700 && done(db).join() === '1' ? '' : either(net, done(db), [], [1], '完成的任务'))], // 隔 0.7 秒时撤销多半已经办完，那是另一次有意的完成
-  ['保存客户在途 → 再改客户', FILLED, TASKS, async (me) => { await openField(me, 'client'); await saveField(me, 'client', '第一次') }, async (me) => { await openField(me, 'client'); await saveField(me, 'client', '第二次') }, keeps('client', '第二次')],
+  ['保存客户在途 → 再改客户', FILLED, TASKS, async (me) => { await openField(me, 'client'); await saveField(me, 'client', '第一次') }, async (me) => { await openField(me, 'client'); await saveField(me, 'client', '第二次') }, keeps('client', '第二次'), ['client', '第一次']],
   ['保存下一步在途 → 再改下一步', { ...FILLED, nextStep: '旧的' }, TASKS, async (me) => { await openField(me, 'nextStep'); await saveField(me, 'nextStep', '第一次') }, async (me) => { await openField(me, 'nextStep'); await saveField(me, 'nextStep', '第二次') },
     // 第一次的结果不知道（超时、回包丢了）时最多提示一次「已被更新」，字还在；知道的话直接存成
-    all(keeps('nextStep', '第二次'), ({ db, net }) => (['lost1', 'late1', 'fail', '4010', 'changed', 'forbidden'].includes(net) ? '' : same(db.fields.nextStep, '第二次', '下一步')))],
-  ['保存客户在途 → 改对方', FILLED, TASKS, async (me) => { await openField(me, 'client'); await saveField(me, 'client', '新客户') }, async (me) => { await openField(me, 'counterparty'); await saveField(me, 'counterparty', '新对方') }, all(keeps('client', '新客户'), keeps('counterparty', '新对方'))],
+    all(keeps('nextStep', '第二次'), ({ db, net }) => (['lost1', 'late1', 'fail', '4010', 'changed', 'forbidden'].includes(net) ? '' : same(db.fields.nextStep, '第二次', '下一步'))), ['nextStep', '第一次']],
+  ['保存客户在途 → 改对方', FILLED, TASKS, async (me) => { await openField(me, 'client'); await saveField(me, 'client', '新客户') }, async (me) => { await openField(me, 'counterparty'); await saveField(me, 'counterparty', '新对方') }, all(keeps('client', '新客户'), keeps('counterparty', '新对方')), ['client', '新客户']],
   ['保存下一步在途 → 点完成（主角就是它）', { ...FILLED, nextStep: '旧的' }, LATER, async (me) => { await openField(me, 'nextStep'); await saveField(me, 'nextStep', '新的一句') }, async (me) => { await me.click(me.next.$('.next-complete')) },
     // 隔 0.7 秒时可能已经存好、也看得见新的一句了：那就是完成它
-    (x) => (x.gap === 700 && x.db.fields.nextStep === '' && (x.db.old || steps(x.db).some((t) => t.title === '新的一句')) ? '' : keeps('nextStep', '新的一句')(x))],
-  ['保存下一步在途 → 点撤销（撤的是上一句）', { ...FILLED, nextStep: '手填' }, LATER, async (me) => { const go = await finishFirst(me); await openField(me, 'nextStep'); go(); await saveField(me, 'nextStep', '新的一句') }, async (me) => { const el = me.next.$('.next-undo-btn'); if (el) await me.click(el) }, keeps('nextStep', '新的一句')],
+    (x) => (x.gap === 700 && x.db.fields.nextStep === '' && (x.db.old || steps(x.db).some((t) => t.title === '新的一句')) ? '' : keeps('nextStep', '新的一句')(x)), ['nextStep', '新的一句']],
+  ['保存下一步在途 → 点撤销（撤的是上一句）', { ...FILLED, nextStep: '手填' }, LATER, async (me) => { const go = await finishFirst(me); await openField(me, 'nextStep'); go(); await saveField(me, 'nextStep', '新的一句') }, async (me) => { const el = me.next.$('.next-undo-btn'); if (el) await me.click(el) }, keeps('nextStep', '新的一句'), ['nextStep', '新的一句']],
 ]
 test('误触矩阵：请求在途时的第二种操作', (ctx) => quiet(async () => {
   const bad = []
-  for (const [name, fields, tasks, one, two, ok] of PAIRS) for (const host of ['workbench', 'homePage']) for (const net of NETS) for (const gap of [0, 100, 700]) {
+  for (const [name, fields, tasks, one, two, ok, wrote] of PAIRS) for (const host of ['workbench', 'homePage']) for (const net of NETS) for (const gap of [0, 100, 700]) {
     count()
     const w = world({ tasks: tasks(), fields, net: '0' })
     const me = await person(ctx, w, { host })
@@ -48,9 +48,13 @@ test('误触矩阵：请求在途时的第二种操作', (ctx) => quiet(async ()
     try {
       w.setNet(net)
       await one(me); await me.pass(gap)
-      if (me.header()) await two(me) // 没有权限时左栏可能已经收走了编辑入口
+      const second = !!me.header()
+      if (second) await two(me) // 没有权限时左栏可能已经收走了编辑入口；登录过期时人已经在登录页
       await me.pass(...TAIL(net))
-      why = ok({ db: w.db, me, net, gap })
+      if (me.signedOut) await me.login()
+      // 第二种操作没来得及做：第一件若是写字，那段字要还在
+      why = second || net === 'forbidden' ? ok({ db: w.db, me, net, gap }) : wrote ? keeps(...wrote)({ db: w.db, me, net }) : ''
+      if (!second && net !== 'forbidden' && !me.app.toasts.length) why ||= '没办成也没说'
     } catch (e) { why = net === 'forbidden' && /null/.test(e.message) ? '' : failure(e) }
     if (why) bad.push(`${name}｜${host}｜网络 ${net}｜间隔 ${gap}：${why}`)
     me.end()
@@ -145,6 +149,7 @@ test('误触矩阵：写到一半时页面变了——字要么存成，要么�
       else if (!name.startsWith('刷新')) lastKey(me)
       w.setNet(net)
       await leave(me, key); await settle(); await me.pass(...(net === 'late1' ? [24000, 1000] : [6000, 250]))
+      if (me.signedOut) await me.login()
       const saved = w.db.fields[key] === '新写的', held = me.holds(key, '新写的')
       const told = me.app.toasts.length > 0 || !!me.home.$('.profile-conflict') || (held && me.header()?.editingKey === key)
       if (net === 'changed' && ['client', 'nextStep'].includes(key) && w.db.fields[key] !== COLLEAGUE && w.db.writes.length) why = '盖掉了同事的'
@@ -189,7 +194,7 @@ test('误触矩阵：完成、撤销、勾任务在途时页面变了——请�
       else if (state !== want.yes && !colleague) why ||= state
       if (!why && net !== 'forbidden') {
         w.setNet('0'); w.db.members = 'ok'
-        me.leavePage(); me.enter(); await me.pass(1500)
+        if (me.signedOut) await me.login(); else { me.leavePage(); me.enter(); await me.pass(1500) }
         await openField(me, 'client'); await saveField(me, 'client', '后来改的'); await me.pass(1500)
         if (w.db.fields.client !== '后来改的') why = '再进来存不进去'
       }
@@ -212,8 +217,10 @@ test('误触矩阵：留着的旧字，点开看一眼就离开不写；同事�
       const other = key === 'client' ? 'counterparty' : 'client'
       await me.edit(key); me.typeInto(me.input(), '我写的'); w.setNet(net)
       await me.click(me.field(other)); await me.pass(1500) // 点进别的字段：失焦保存，没存成
+      if (net === '4010') { if (me.signedOut) await me.login(); else throw new Error('没去登录页') }
       if (colleague) Object.assign(w.db, { fields: { ...w.db.fields, [key]: COLLEAGUE }, source: { ...w.db.source, [key]: 'user' } })
       me.home.vm().refresh(); await me.pass(300)
+      if (!me.header().editing) { await me.click(me.home.$('.profile-edit-btn')); await me.pass(300) }
       const now = w.db.fields[key]
       w.setNet('0')
       await me.click(me.field(key)); await me.pass(1300)
@@ -241,10 +248,14 @@ test('没存成的字：换账号、退出就清掉；身份成了客户时不�
     await me.edit('nextStep'); me.typeInto(me.input(), '内部安排'); w.setNet('fail')
     await blur(); await me.pass(1500)
     assert.ok(me.holds('nextStep', '内部安排'))
-    if (how === '换账号') me.app.changeSession(); else { w.db.members = 'refuse'; me.host.foreground() }
+    if (how === '换账号') me.switchTo({ id: 8, role: 'USER' }); else { w.db.members = 'refuse'; me.host.foreground() }
     await me.pass(1500)
     assert.doesNotMatch(me.home.vm() ? me.home.vm().$el.innerHTML : '', /内部安排/, host + how)
-    if (how === '换账号') assert.equal(me.writes().peekDraft(3, 'nextStep'), undefined)
+    if (how === '换账号') {
+      assert.equal(me.writes().peekDraft(3, 'nextStep'), undefined)
+      me.switchTo({ id: 7, role: 'USER' })
+      assert.equal(me.writes().peekDraft(3, 'nextStep'), undefined, '再换回来也没有了')
+    }
     me.end()
   }
 }))

@@ -24,7 +24,7 @@ export const dateKey = (n) => { const d = new Date(Date.now() + n * DAY); return
  * 网络。读一律 20 毫秒；写按 net：
  *   0 / 300 / 2000  正常，等这么久
  *   fail            第一次写没到服务端，之后正常
- *   4010            第一次写时登录过期
+ *   4010            第一次写时登录过期：先清会话、通知各处，再报错，随后去登录页（services/api.js 的真实次序）。看结果之前由同一个人重新登录、再进这份案卷
  *   lostN           第 N 次写已经落库、回包丢了，其余正常
  *   late1           第一次写已经落库、20 秒后才回来（15 秒按失败算）
  *   old404 / old405 旧服务器：没有完成 / 撤销的接口，也不比对原值
@@ -46,7 +46,7 @@ export function world({ tasks = [], fields = {}, net = '0', source = {} }) {
     const n = db.writes.push(name)
     await wait(/^(0|300|2000)$/.test(net) ? Number(net) : 100)
     if (n === 1 && net === 'fail') throw new Error('network')
-    if (n === 1 && net === '4010') throw Object.assign(new Error('请先登录'), { code: 4010 })
+    if (n === 1 && net === '4010') { w.expire(); throw Object.assign(new Error('请先登录'), { code: 4010 }) }
     if (n === 1 && net === 'changed') for (const k of ['nextStep', 'client']) { db.fields[k] = COLLEAGUE; db.source[k] = 'user' }
     const reply = apply()
     if (net === 'lost' + n) throw new Error('timeout')
@@ -154,7 +154,9 @@ export async function person(ctx, w, { host = 'workbench' } = {}) {
   ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(2026, 11, 23, 10, 0, 0).getTime() })
   const storage = { checkba_user: LAWYER }
   const app = loadApp({ api: w.api, real: ['components/AwdSelect.vue', 'components/AwdInlineError.vue'], blank: ['components/calendar/TaskDialog.vue', 'components/TabsPlusMenu.vue', 'components/AwdDatePicker.vue'], fake: { 'utils/recentProjects.js': { recordProjectVisit() {} } } })
-  Object.assign(globalThis.uni, { getStorageSync: (k) => storage[k] ?? '', setStorageSync: (k, v) => { storage[k] = v } })
+  Object.assign(globalThis.uni, { getStorageSync: (k) => storage[k] ?? '', setStorageSync: (k, v) => { storage[k] = v }, removeStorageSync: (k) => { delete storage[k] } })
+  let away = false
+  w.expire = () => { app.expireSession(); setTimeout(() => { if (!away) { away = true; at.unmount() } }, 0) }
   const dialogSaves = []
   /** 宿主的任务弹窗：一开就聚焦标题框，标题框里的回车是保存整张表单 */
   const box = document.createElement('textarea')
@@ -172,8 +174,13 @@ export async function person(ctx, w, { host = 'workbench' } = {}) {
     header: () => home.vm()?.$refs.profileHeader,
     writes: () => app.load('components/project-home/profileWrites.js'),
     /** 离开页面；enter() 再进同一案卷（同一个应用，内存还在） */
-    leavePage() { at.unmount() },
-    enter() { at = HOSTS[host](app, w, on) },
+    leavePage() { away = true; at.unmount() },
+    enter() { away = false; at = HOSTS[host](app, w, on) },
+    /** 在登录页登录，再进这份案卷 */
+    async login(user = LAWYER) { if (!away) me.leavePage(); storage.checkba_user = user; app.changeSession(); me.enter(); await me.pass(1500) },
+    /** 同一个标签页里换成另一个人登录 */
+    switchTo(user) { storage.checkba_user = user; app.changeSession() },
+    get signedOut() { return !storage.checkba_user },
     $: (s) => next.$(s) || home.$(s),
     async pass(ms, stride = 50) {
       for (let left = ms; left > 0;) {
@@ -235,7 +242,7 @@ export async function person(ctx, w, { host = 'workbench' } = {}) {
       const header = me.header()
       return !!(header && header.editingKey === key && header.draft === value) || me.writes().peekDraft(3, key)?.value === value
     },
-    end() { box.remove(); at.unmount(); ctx.mock.timers.reset() },
+    end() { box.remove(); if (!away) at.unmount(); ctx.mock.timers.reset() },
   }
   await me.pass(1500)
   return me
@@ -285,6 +292,7 @@ export async function matrix(ctx, { name, seed, props, setup = async () => {}, a
         await act(me, slip)
         await slip.run(me)
         await me.pass({ 2000: 9500, late1: 24000 }[net] || 3500, net === 'late1' ? 1000 : 250)
+        if (me.signedOut) await me.login()
         why = ok({ db: w.db, me, before, net })
       } catch (e) { why = 'threw: ' + e.stack.split('\n').slice(0, 3).join(' ') }
       if (why) bad.push(`${name}｜网络 ${net}｜${slip.name}：${why}`)

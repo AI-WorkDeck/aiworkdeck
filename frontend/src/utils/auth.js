@@ -12,7 +12,9 @@ const sessionListeners = new Set()
 
 /**
  * 登录、换账号、退出、会话失效时通知：内存里按上一个身份取来的东西要当场丢掉。返回取消订阅。
- * 回调收到 { otherTab }：为真表示是同一浏览器的另一个页签改的（会话存在 localStorage，各页签共用；请求头每次现读，
+ * 回调收到 { otherTab, expired, userId }：expired 为真表示会话过期（后端不认了），不是他自己退出，也没有换人，
+ * userId 是过期前的用户；其余见下。
+ * otherTab：为真表示是同一浏览器的另一个页签改的（会话存在 localStorage，各页签共用；请求头每次现读，
  * 所以那一刻起本页签发出的请求已经是新身份）。
  */
 export function onSessionChanged(fn) {
@@ -99,11 +101,14 @@ export function setSessionUser(user) {
 
 
 /**
- * 清除 session
+ * 清除 session。expired = 后端说会话已失效（services/api.js）；他自己退出时不传
  */
-export function clearSession() {
+export function clearSession({ expired = false } = {}) {
   let had = true
+  let userId = ''
   try {
+    const user = uni.getStorageSync(USER_KEY)
+    userId = (user && user.id) || ''
     // 本来就没有会话：不通知。收到通知的人会去重查身份，「未登录」的回包又会调到这里，不能来回打转
     had = !!(uni.getStorageSync(SESSION_KEY) || uni.getStorageSync(USER_KEY))
     uni.removeStorageSync(SESSION_KEY)
@@ -111,7 +116,7 @@ export function clearSession() {
   } catch (e) {
     console.error('清除 session 失败:', e)
   }
-  if (had) notifySessionChanged()
+  if (had) notifySessionChanged({ otherTab: false, expired, userId })
 }
 
 /**

@@ -12,6 +12,13 @@
 -->
 <template>
   <view class="project-home-pane" :class="{ 'is-compact': compact }">
+    <!-- 没有写权限而没存成的字：那一格已经打不开了，原样摆着让他复制走 -->
+    <view v-if="leftovers.length" class="home-leftovers" role="status">
+      <view v-for="item in leftovers" :key="item.fieldKey" class="home-leftover">
+        <text class="home-leftover-title">{{ $t('projects.profileField.' + item.fieldKey) }} · {{ $t('projects.saveFailed') }}</text>
+        <text class="home-leftover-text" selectable dir="auto">{{ item.value }}</text>
+      </view>
+    </view>
     <!-- 打不开这个项目：之前读到过的也一并撤下 -->
     <text v-if="refused" class="home-refused" role="status">{{ $t('projects.next.cannotOpen') }}</text>
     <view v-else class="home-column">
@@ -50,7 +57,7 @@
 </template>
 
 <script>
-import { keepDraft, saveErrorText, saveField } from '@/components/project-home/profileWrites.js'
+import { keepDraft, refusedDrafts, saveField, saySaveFailed } from '@/components/project-home/profileWrites.js'
 import AwdInlineError from '@/components/AwdInlineError.vue'
 import { dropHeldKey } from '@/components/project-home/actionGuard.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
@@ -79,11 +86,15 @@ export default {
   emits: ['open-conversation', 'view-versions', 'access-refused'],
   data() {
     // 最近一次确认过的身份 { canEdit, isClient }；null = 还没确认。重查期间沿用，两边都不闪
-    return { access: null }
+    return { access: null, /** 没有写权限而没存成的字 */ unsaved: [] }
   },
   computed: {
     isLawyer() {
       return !!this.access && !this.access.isClient
+    },
+    /** 又能写了就不必摆着：打开那一格会还给他 */
+    leftovers() {
+      return this.access && this.access.canEdit && !this.refused ? [] : this.unsaved
     },
     refused() {
       return projectRefused(this.projectId)
@@ -144,6 +155,7 @@ export default {
     // 工作台里换项目不会重建组件，换了 id 就整轮重取
     projectId() {
       this.access = null
+      this.unsaved = refusedDrafts(this.projectId)
       this.syncAccess()
       this.load()
     },
@@ -166,14 +178,17 @@ export default {
   },
   created() {
     this.loadHeld = false
+    this.unsaved = refusedDrafts(this.projectId)
     this.syncAccess()
   },
   mounted() {
     this.$el.addEventListener('keydown', dropHeldKey, true)
     this.load()
     // 换了身份：身份重新确认之前（宿主会让本面板 refresh）按「还不知道」处理
-    this.offSession = onSessionChanged(() => {
-      if (this.$refs.profileHeader) this.$refs.profileHeader.discard() // 上一个人写到一半的不留
+    this.offSession = onSessionChanged((event) => {
+      // 上一个人写到一半的不留；只是会话过期就留着，说一声
+      if (this.$refs.profileHeader && this.$refs.profileHeader.discard(event)) saySaveFailed({ code: 4010 })
+      this.unsaved = []
       this.access = null
     })
   },
@@ -218,20 +233,23 @@ export default {
       if (!this.isLawyer) return
       loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
     },
-    async onProfileSave({ fieldKey, value, expected }) {
-      const pid = this.projectId
+    /** pid 只认事件里的：发出这次保存的那一格属于哪个项目，不是现在显示的哪个 */
+    async onProfileSave({ projectId: pid, fieldKey, value, expected }) {
       const result = await saveField(pid, fieldKey, value, expected)
       if (['saved', 'superseded', 'gone'].includes(result.state)) return
       const header = () => (pid === this.projectId ? this.$refs.profileHeader : null)
-      const say = () => uni.showToast({ title: saveErrorText(result.error), icon: 'none' })
+      const say = () => saySaveFailed(result.error)
+      if (result.state === 'expired') return say() // 字已经留好；页面马上去登录页
       if (result.state === 'forbidden') {
+        keepDraft(pid, fieldKey, { value, expected: result.expected, refused: true }, { seq: result.seq })
+        if (pid === this.projectId) this.unsaved = refusedDrafts(pid)
         if (header()) header().leaveEdit()
         this.$emit('access-refused')
         return say()
       }
       // 没存成：先把字留下（面板可能已经不在了），面板还在就放回输入框
       const changed = result.state === 'changed'
-      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known })
+      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known }, { seq: result.seq })
       await this.$nextTick() // 现在的内容先传进去
       const back = !!header() && header().restoreEdit(fieldKey)
       // 放回去了、旁边又写着「被改过」，就不必再说一遍

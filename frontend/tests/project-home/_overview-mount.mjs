@@ -68,13 +68,14 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank
       return api[name](...args)
     },
   })
-  globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {}, getStorageSync: () => '', setStorageSync() {} }
+  globalThis.uni = { showToast: (o) => toasts.push(o.title), showModal() {}, $on() {}, $off() {}, $emit() {}, getStorageSync: () => '', setStorageSync() {}, removeStorageSync() {} }
   const stubs = {
     vue: Vue,
     [resolve(SRC, 'services/api.js')]: apiProxy,
     [resolve(SRC, 'services/host.js')]: { host, isDesktopHost: () => desktop },
     [resolve(SRC, 'i18n')]: { t },
     [resolve(SRC, 'utils/auth.js')]: { getCurrentUser: () => globalThis.uni.getStorageSync('checkba_user'), getSessionId: () => globalThis.uni.getStorageSync('checkba_session_id'), onSessionChanged: (fn) => { sessionListeners.add(fn); return () => sessionListeners.delete(fn) } },
+    [resolve(SRC, 'utils/toast.js')]: { showActionToast: ({ title, subtitle }) => toasts.push(title + '｜' + subtitle) },
     [resolve(SRC, 'utils/errorToast.js')]: { errorText: (_, fallback) => fallback },
     [resolve(SRC, 'utils/projectHomeFormat.js')]: {
       canEditProfile: (role) => ['OWNER', 'ADMIN', 'PARTICIPANT'].includes(role), formatActivityTime: (v) => String(v || ''), formatProfileDate: (v) => v, profileFieldHint: () => '', versionTitle: (v) => v.note || v.message || '',
@@ -103,7 +104,10 @@ export function loadApp({ api = {}, host = {}, desktop = false, real = [], blank
     cache.set(file, mod)
     return mod
   }
-  return { load: (rel) => load(resolve(SRC, rel)), calls, toasts, changeSession: (event = { otherTab: false }) => { for (const fn of [...sessionListeners]) fn(event) }, names: () => calls.map((c) => c[0]) }
+  return { load: (rel) => load(resolve(SRC, rel)), calls, toasts, changeSession: (event = { otherTab: false }) => { for (const fn of [...sessionListeners]) fn(event) }, names: () => calls.map((c) => c[0]),
+    /** 与 services/api.js 收到 4010 时一样：先清会话并通知（带过期前的用户编号），请求随后才报错 */
+    expireSession() { const user = globalThis.uni.getStorageSync('checkba_user'); for (const k of ['checkba_user', 'checkba_session_id']) globalThis.uni.removeStorageSync(k); for (const fn of [...sessionListeners]) fn({ otherTab: false, expired: true, userId: (user && user.id) || '' }) },
+  }
 }
 
 export const settle = async () => { for (let i = 0; i < 6; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }

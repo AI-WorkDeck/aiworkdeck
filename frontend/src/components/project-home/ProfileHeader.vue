@@ -107,7 +107,7 @@ import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 import { CONFIRM_MS, dropEarlyPick, dropKey } from '@/components/project-home/actionGuard.js'
-import { keepDraft, sameValue, storedValue, takeDraft } from '@/components/project-home/profileWrites.js'
+import { keepDraft, onFieldSaved, sameValue, storedValue, takeDraft } from '@/components/project-home/profileWrites.js'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -158,9 +158,9 @@ export default {
     },
   },
   watch: {
-    // 换了项目就把半截的编辑态丢掉，避免把 A 项目的输入提交到 B 项目
-    projectId(_, before) {
-      this.stash(before)
+    // 换了项目等于离开输入框。存到、留到打开那一格时的项目里（editingProject），不是现在这个
+    projectId() {
+      this.leaveField()
       this.cancelEdit()
       this.editing = false
     },
@@ -174,24 +174,23 @@ export default {
     },
   },
   beforeUnmount() {
-    // 左栏收起、切到别的面板：等于离开输入框，写到一半的存下来
-    if (!this.editingKey) return
-    if (this.conflict === null && !this.untouched) {
-      this.readBox()
-      this.commitEdit()
-    } else if (this.stash() && this.conflict !== null) this.sayUnsaved()
+    if (this.offSaved) this.offSaved()
+    this.leaveField()
   },
   created() {
+    this.editingProject = null // 打开这一格时的项目。保存、留字都用它，不用届时的 projectId：那时可能已经换了
     this.expected = null // 打开时库里的值，保存时带给后端比对
     this.base = null // 他开始写时库里的值；提示「被改过」之后与 expected 不同
     this.unread = false // 知道被改过、但没读到现在的内容
     this.conflictAt = 0
+    this.typed = false // 打开之后动过键盘
     this.untouched = false // 他在别处时还回来的字，还没动过：失焦不算保存
     this.selectShownAt = 0 // 事项类型的选项是什么时候展开的
   },
   mounted() {
     // 捕获段：赶在 AwdSelect 自己的回车处理之前。按住不放的重复键由 ProjectHomePane 在外层统一拦掉
     this.$el.addEventListener('keydown', this.onPanelKey, true)
+    this.offSaved = onFieldSaved(this.rebase)
   },
   methods: {
     onPanelKey(event) {
@@ -235,15 +234,39 @@ export default {
       const blank = this.editFields.find((f) => !f.fieldValue && f.fieldKey !== 'nextStep')
       if (blank) this.startEdit(blank.fieldKey)
     },
+    /** 左栏收起、切到别的面板、换了项目：等于离开输入框，写到一半的存下来；正提示着「被改过」的留着，说一声 */
+    leaveField() {
+      if (!this.editingKey) return
+      if (this.conflict === null && !this.untouched) {
+        this.readBox()
+        this.commitEdit()
+      } else if (this.stash() && this.conflict !== null) this.sayUnsaved()
+    },
     leaveEdit() {
-      this.stash()
+      if (this.stash()) this.sayUnsaved()
       this.cancelEdit()
       this.editing = false
     },
-    /** 换了账号：什么都不留 */
-    discard() {
+    /**
+     * 上一次保存还在路上时又打开了同一格：落库之后把原值换成刚存进去的，不然再存会把自己写的当成别人改的。
+     * 框里还没动过的话，看到的是存之前的旧内容，一并换新。
+     */
+    rebase({ projectId, fieldKey, from, value }) {
+      if (this.editingKey !== fieldKey || String(this.editingProject) !== String(projectId) || !sameValue(this.expected, from)) return
+      this.readBox()
+      if (sameValue(this.draft, this.opened) && !this.typed) this.draft = value || ''
+      this.opened = value || ''
+      this.expected = value
+      this.base = value
+    },
+    /**
+     * 会话变了。过期（人没换）：写到一半的留着，返回 true 由上级说一声；退出或换了账号：什么都不留。
+     */
+    discard({ expired = false, userId = '' } = {}) {
+      const kept = expired && this.stash(userId)
       this.cancelEdit()
       this.editing = false
+      return kept
     },
     /** uni 的 input 事件有节流：最后几个字可能还只在框里 */
     readBox() {
@@ -254,11 +277,11 @@ export default {
       uni.showToast({ title: t('projects.saveFailed'), icon: 'none' })
     },
     /** 停在一格上、写的还没存出去（别人改过了、没存成还回来的、选择框不靠失焦保存），又去干别的：先留着 */
-    stash(projectId = this.projectId) {
+    stash(who) {
       if (!this.editingKey) return false
       this.readBox()
       if (sameValue(this.draft, this.opened)) return false
-      keepDraft(projectId, this.editingKey, { value: this.draft, expected: this.base, changed: this.unread })
+      keepDraft(this.editingProject, this.editingKey, { value: this.draft, expected: this.base, changed: this.unread }, { who })
       return true
     },
     startEdit(fieldKey, { open = false } = {}) {
@@ -277,6 +300,8 @@ export default {
       let kept = takeDraft(this.projectId, fieldKey)
       if (kept && sameValue(kept.value, stored)) kept = null // 其实已经是这个了
       this.editingKey = fieldKey
+      this.editingProject = this.projectId
+      this.typed = false
       this.opened = (f && f.fieldValue) || ''
       this.expected = stored
       this.base = kept ? kept.expected : stored
@@ -326,6 +351,7 @@ export default {
     /** uni 的 input 把值放在 detail 里 */
     onDraftInput(event) {
       this.untouched = false
+      this.typed = true
       this.draft = this.typedValue(event)
     },
     typedValue(event) {
@@ -377,7 +403,7 @@ export default {
       const beforeValue = this.opened
       this.cancelEdit()
       if (sameValue(value, beforeValue)) return
-      this.$emit('save', { fieldKey: fieldKey, value: value, expected: this.expected })
+      this.$emit('save', { projectId: this.editingProject, fieldKey: fieldKey, value: value, expected: this.expected })
     },
     // AwdSelect 直接抛下标
     onPickMatterType(idx) {

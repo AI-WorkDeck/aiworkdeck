@@ -199,12 +199,15 @@ import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, updateTask, subscribe } from '@/utils/taskStore.js'
 import { SLOW_MS, loadOverview, overviewPart, profileField, projectRefused } from '@/utils/projectOverviewStore.js'
 import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, loadErrorText, msToNextMidnight } from '@/components/project-home/overviewNext.js'
+import { t } from '@/i18n'
 import { DOUBLE_CLICK_MS, clickedJustNow, createActionGuard, dropHeldKey, dropKey, pressedOnCover, shieldEnter } from '@/components/project-home/actionGuard.js'
-import { completeNextStep, restoreNextStep, saveErrorText } from '@/components/project-home/profileWrites.js'
+import { completeNextStep, restoreNextStep, saySaveFailed } from '@/components/project-home/profileWrites.js'
 
 const UNDO_MS = 6000
 /** 占位行只要「有这一行」：算行时就不把下一步的文字带进来 */
 const RESERVED = 'reserved'
+/** 没有照他按的做，或只做了一半：说明为什么 */
+const BLOCKED_TEXT = { undo: 'projects.next.undoBlocked', complete: 'projects.next.completeBlocked', kept: 'projects.next.taskKept' }
 const NO_FILES = { recent: [], total: 0, templateFileId: null, rootNames: [] }
 const NO_CONVERSATIONS = { rows: [], more: false }
 
@@ -384,7 +387,7 @@ export default {
     },
     undoText() {
       const { blocked, title, oldServer } = this.undoBar
-      if (blocked) return this.$t({ undo: 'projects.next.undoBlocked', complete: 'projects.next.completeBlocked', kept: 'projects.next.taskKept' }[blocked])
+      if (blocked) return this.$t(BLOCKED_TEXT[blocked])
       return this.$t(oldServer ? 'projects.next.completedOldServer' : 'projects.next.completed', { title })
     },
     actions() {
@@ -511,6 +514,7 @@ export default {
     // 不进响应式：上一次的行、定时器、写动作的闸
     this.keptRows = {}
     this.forgotten = false
+    this.left = false
     this.guard = createActionGuard()
     this.switched = false
     this.shield = null
@@ -542,6 +546,7 @@ export default {
     document.addEventListener('visibilitychange', this.onVisible)
   },
   beforeUnmount() {
+    this.left = true
     if (this.unsubscribe) this.unsubscribe()
     if (this.offSession) this.offSession()
     this.dropShield()
@@ -754,7 +759,7 @@ export default {
       const pid = this.projectId
       const pressed = event && event.detail === 0 ? document.activeElement : null // 键盘点的：之后要替他接住焦点
       const text = this.nextStep
-      const bar = { seq: ++this.barSeq, kind: task ? 'task' : 'next', taskId: task ? task.id : null, taskUid: '', title: task ? task.title || '' : text, text: task ? '' : text, oldServer: false, blocked: '', rowKey }
+      const bar = { seq: ++this.barSeq, pid, kind: task ? 'task' : 'next', taskId: task ? task.id : null, taskUid: '', title: task ? task.title || '' : text, text: task ? '' : text, oldServer: false, blocked: '', rowKey }
       if (task) {
         this.completingId = task.id
         this.showBar(bar)
@@ -784,17 +789,22 @@ export default {
           if (task) this.armUndo() // 6 秒从能撤的时候算起
           else {
             // 手填的下一步：办成了（或发现已被更新）才出现撤销条
-            if (!bar.failed && this.rules.canEdit) this.showBar(bar)
+            if (!bar.failed && this.rules.canEdit && !this.left) this.showBar(bar)
             if (pressed) this.followFocus(bar, pressed)
           }
         }
+        if (bar.blocked && (this.left || guard !== this.guard)) this.sayBlocked(bar.blocked)
       }
+    },
+    /** 按下之后马上离开了（开了标签、换了项目）：撤销条没有地方可放，改用提示说。用全局的 t，见 saveErrorText */
+    sayBlocked(blocked) {
+      uni.showToast({ title: t(BLOCKED_TEXT[blocked]), icon: 'none' })
     },
     /** 没办成：说一声；后端说我不能改这份案卷，请宿主重新认一次我是谁。e 是错误，或 profileWrites 的结果 */
     failed(e) {
       if (e.state === 'gone') return
       const error = e.state ? e.error : e
-      uni.showToast({ title: saveErrorText(error), icon: 'none' })
+      saySaveFailed(error)
       if (error.reason === 'FORBIDDEN') this.$emit('access-refused')
     },
     /** 改状态。失败可能只是回包丢了、服务端已经改好：重取一次，已经是要的样子就算成了 */
@@ -811,7 +821,7 @@ export default {
       const bar = this.undoBar, guard = this.guard
       if (event && event.detail === 0 && Date.now() < guard.keyUndoAt) return
       if (!bar || bar.blocked || !this.beginWrite()) return
-      const pid = this.projectId
+      const pid = bar.pid // 撤的是哪个项目里的，不是现在显示的哪个
       const held = this.barHasFocus() // 收尾时再看就晚了：主角重新画出来的那一下会把焦点弄丢
       clearTimeout(this.undoTimer)
       try {
@@ -823,7 +833,8 @@ export default {
           else if (result.state !== 'done') throw result
           else if (result.taskKept) blocked = 'kept'
         }
-        this.replaceBar(bar, blocked ? { ...bar, blocked } : null, held)
+        if (blocked && (this.left || guard !== this.guard)) this.sayBlocked(blocked)
+        else this.replaceBar(bar, blocked ? { ...bar, blocked } : null, held)
       } catch (e) {
         this.failed(e)
       } finally {

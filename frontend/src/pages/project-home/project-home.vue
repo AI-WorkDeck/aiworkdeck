@@ -229,8 +229,9 @@ export default {
       return this.runImport((pid) => importDroppedFiles(pid, files))
     },
     async runImport(run) {
+      const pid = this.projectId
       try {
-        if (await run(this.projectId)) await loadOverviewPart(this.projectId, 'files', { restart: true })
+        if (await run(pid)) await loadOverviewPart(pid, 'files', { restart: true })
       } catch (e) {
         uni.showToast({ title: errorText(e, t('fileTree.importFileFailedRetry')), icon: 'none' })
       } finally {

@@ -8,6 +8,7 @@ import { getProjectProfile, saveProjectProfileField, completeProjectNextStep, re
 import { t } from '@/i18n'
 import { getCurrentUser, onSessionChanged } from '@/utils/auth.js'
 import { errorText } from '@/utils/errorToast.js'
+import { showActionToast } from '@/utils/toast.js'
 import { toUserMessage } from '@/utils/userMessage.js'
 import { SLOW_MS, loadOverviewPart, onProfileWritten, putOverviewPart, putProfileField } from '@/utils/projectOverviewStore.js'
 import { noteTasksChangedElsewhere } from '@/utils/taskStore.js'
@@ -22,27 +23,53 @@ export const sameValue = (a, b) => normalizeField(a) === normalizeField(b)
 /** 库里存的值。系统推算的立项时间（source='default'）库里没有这一行 */
 export const storedValue = (field) => (!field || field.source === 'default' || field.fieldValue == null ? null : field.fieldValue)
 
+/** 后端说会话已失效 */
+const EXPIRED = 4010
+
 /**
  * 没存成时说的话。用全局的 t，不用组件的 this.$t：请求回来时面板可能已经不在了，vue-i18n 卸载时把 $t 从组件上删掉，
  * 再用它会报错，这一声就没了。超时不照搬通用的那句（说的是文件太大）。
  */
 export function saveErrorText(error) {
   const text = t('projects.saveFailed')
-  return toUserMessage(error).key === 'timeout' ? text : errorText(error, text)
+  if (toUserMessage(error).key === 'timeout') return text
+  // errorText 会把整个错误写进控制台：里面带着这一项现在的内容（客户名、下一步原文），先去掉
+  const { message, name, code, status, reason, errMsg } = error
+  return errorText(error.data == null ? error : { message, name, code, status, reason, errMsg }, text)
+}
+/** 说一声没存成。登录过期时把「没保存」与「不会丢」一起说清（services/api.js 随后送他去登录页，这一条还在） */
+export function saySaveFailed(error) {
+  if (error && error.code === EXPIRED) showActionToast({ title: t('projects.saveFailed'), subtitle: t('errors.sessionExpired') })
+  else uni.showToast({ title: saveErrorText(error), icon: 'none' })
 }
 
 const NEXT_STEP = 'nextStep'
 let session = 0
+/** 最近一次会话变更是过期：人没换，字要留着 */
+let expiredLast = false
 const owner = () => { const user = getCurrentUser(); return (user && user.id) || '' }
-const keyOf = (projectId, fieldKey) => `${owner()}|${projectId}|${fieldKey}`
+const keyOf = (projectId, fieldKey, who = owner()) => `${who}|${projectId}|${fieldKey}`
 
-// ---- 没存成的字：只在内存里；换账号、退出就清掉 ----
+// ---- 没存成的字：只在内存里（刷新、关掉就没有了），按用户编号分 ----
+// 会话过期不清：同一个人重新登录后还给他。他自己退出、或换了另一个人登录，就清掉。
 const drafts = new Map()
-/** { value 他写的, expected 他打开时库里的值, changed 已知被别人改过、但没读到现在的内容 } */
-export function keepDraft(projectId, fieldKey, draft) {
-  drafts.set(keyOf(projectId, fieldKey), draft)
+let seqNow = 0
+const nextSeq = () => ++seqNow
+/**
+ * { value 他写的, expected 他打开时库里的值, changed 已知被别人改过、但没读到现在的内容, refused 没有写权限而没存成 }
+ * who：会话刚过期时已经读不到当前用户，由调用方给出过期前的那个编号。
+ * seq：这段字是什么时候写下的（nextSeq）。请求回来得晚，不许拿早先的那段盖掉后来留下的。
+ */
+export function keepDraft(projectId, fieldKey, draft, { who = owner(), seq = nextSeq() } = {}) {
+  const key = keyOf(projectId, fieldKey, who)
+  if (!drafts.has(key) || drafts.get(key).seq <= seq) drafts.set(key, { seq, draft })
 }
-export const peekDraft = (projectId, fieldKey) => drafts.get(keyOf(projectId, fieldKey))
+/** 没有写权限而没存成的字：[{ fieldKey, value }]。字段已经打不开了，由面板原样摆出来让他复制走 */
+export function refusedDrafts(projectId) {
+  const mine = keyOf(projectId, '')
+  return [...drafts].filter(([key, { draft }]) => key.startsWith(mine) && draft.refused).map(([key, { draft }]) => ({ fieldKey: key.slice(mine.length), value: draft.value }))
+}
+export const peekDraft = (projectId, fieldKey) => (drafts.get(keyOf(projectId, fieldKey)) || {}).draft
 export function takeDraft(projectId, fieldKey) {
   const draft = peekDraft(projectId, fieldKey)
   drafts.delete(keyOf(projectId, fieldKey))
@@ -51,7 +78,22 @@ export function takeDraft(projectId, fieldKey) {
 
 // ---- 同一个字段的写一个接一个：后一次要拿前一次存成的值作原值 ----
 const lines = new Map()
-const gone = () => Object.assign(new Error('session changed'), { gone: true })
+const gone = (cause) => Object.assign(new Error('session changed'), { gone: true, cause })
+
+const savedListeners = new Set()
+/**
+ * 我自己的一次写入落库了：fn({ projectId, fieldKey, from, value })。正开着这一格的编辑框据此把原值换成刚存进去的，
+ * 否则下一次保存会把自己写的当成别人改的。返回取消订阅。
+ */
+export function onFieldSaved(fn) {
+  savedListeners.add(fn)
+  return () => savedListeners.delete(fn)
+}
+function fieldSaved(projectId, fieldKey, { from, value }) {
+  const draft = peekDraft(projectId, fieldKey)
+  if (draft && sameValue(draft.expected, from)) draft.expected = value // 存的途中又写了、又留下的字同理
+  for (const fn of [...savedListeners]) fn({ projectId, fieldKey, from, value })
+}
 /**
  * send({ last, expired, land })：last = 前一次存成的 { from, value }，没有或没存成为 null；expired() = 已经按超时算失败了，
  * 还没发出去的写不许再发；land(field) 把存成的这一项写进缓存。没有前一次在途时，请求在调用的当下就发出
@@ -75,9 +117,11 @@ function inLine(projectId, fieldKey, send) {
     }
     const limit = new Promise((_, reject) => { timer = setTimeout(() => { late = true; reject(new Error('timeout')) }, SLOW_MS) })
     try {
-      return await Promise.race([send({ last, land, expired: () => late || mine !== session }), limit])
+      const done = await Promise.race([send({ last, land, expired: () => late || mine !== session }), limit])
+      if (mine === session) fieldSaved(projectId, fieldKey, done)
+      return done
     } catch (e) {
-      throw mine === session ? e : gone() // 在途时退出或换了账号：上一个人的字不留、不说
+      throw mine === session ? e : gone(e) // 在途时会话变了：是过期还是换人，由 saveField 分
     } finally {
       clearTimeout(timer)
     }
@@ -99,8 +143,13 @@ async function readField(projectId, fieldKey) {
 
 const changedTo = (field) => Object.assign(new Error('profile changed'), { reason: 'PROFILE_CHANGED', data: { field } })
 
+/** 请求被拒或没等到结果，是因为他自己的会话过期（人没换，或已经重新登录回来），不是换了人 */
+const onlyExpired = (error, who) => !!error.gone && (owner() ? owner() === who : expiredLast)
+const sessionExpired = () => Object.assign(new Error('session expired'), { code: EXPIRED })
+
 /** 失败说清楚是哪一种；被别人改过的话顺便把现在的内容写进缓存（拿不到就 known=false） */
-async function failure(projectId, fieldKey, error) {
+async function failure(projectId, fieldKey, error, who) {
+  if (onlyExpired(error, who)) return { state: 'failed', error: sessionExpired() }
   if (error.gone) return { state: 'gone', error }
   if (error.reason === 'FORBIDDEN') return { state: 'forbidden', error }
   if (error.reason !== 'PROFILE_CHANGED') return { state: 'failed', error }
@@ -127,11 +176,13 @@ const saves = new Map()
 /**
  * 存一个字段。expected = 打开编辑时库里的值。
  * 返回 { state, expected, error, known }；state：saved | changed 被别人改过 | forbidden | failed |
- * superseded 他又存了更新的，这次不必再说 | gone 换了身份。
+ * superseded 他又存了更新的，这次不必再说 | gone 换了身份 | expired 登录过期（字已经在这里留好）。
  */
 export async function saveField(projectId, fieldKey, value, expected) {
   let sent = expected
   const key = keyOf(projectId, fieldKey)
+  const who = owner() // 回来时可能已经读不到他是谁了
+  const seq = nextSeq()
   const mine = {}
   saves.set(key, mine)
   const run = inLine(projectId, fieldKey, async ({ last, land }) => {
@@ -143,11 +194,17 @@ export async function saveField(projectId, fieldKey, value, expected) {
   })
   try {
     await run
-    drafts.delete(key)
+    // 更早留下的、和刚存进去一样的都不用了；存的途中又写了、又留下的是另一段，不能跟着清掉
+    const kept = drafts.get(key)
+    if (kept && (kept.seq < seq || sameValue(kept.draft.value, value))) drafts.delete(key)
     return { state: 'saved' }
   } catch (e) {
+    if (onlyExpired(e, who)) {
+      keepDraft(projectId, fieldKey, { value, expected: sent }, { who, seq })
+      return { state: 'expired', error: sessionExpired(), expected: sent }
+    }
     if (!e.gone && saves.get(key) !== mine) return { state: 'superseded', error: e }
-    return { ...(await failure(projectId, fieldKey, e)), expected: sent }
+    return { ...(await failure(projectId, fieldKey, e, who)), expected: sent, seq }
   } finally {
     if (saves.get(key) === mine) saves.delete(key)
   }
@@ -182,6 +239,7 @@ onProfileWritten((projectId, fields) => {
  * 旧服务器没有这个接口（HTTP 404 或 405）：确认没被改过再清空，不记任务，返回 oldServer。每次都先试新接口。
  */
 export async function completeNextStep(projectId, text) {
+  const who = owner()
   const key = attemptKey(projectId)
   let attempt = attempts.get(key)
   if (!attempt || !sameValue(attempt.text, text)) attempts.set(key, attempt = { text, uid: newUid() })
@@ -206,12 +264,13 @@ export async function completeNextStep(projectId, text) {
     if (attempts.get(key) === attempt) attempts.delete(key)
     return { state: 'done', taskUid: attempt.uid, oldServer }
   } catch (e) {
-    return failure(projectId, NEXT_STEP, e)
+    return failure(projectId, NEXT_STEP, e, who)
   }
 }
 
 /** 撤销完成：写回原文、删掉那条任务。那条任务已经被改过就留着（taskKept）；这一句已有新内容就什么都不动 */
 export async function restoreNextStep(projectId, { taskUid, text }) {
+  const who = owner()
   let taskKept = false
   const run = inLine(projectId, NEXT_STEP, async ({ expired, land }) => {
     let field
@@ -235,14 +294,17 @@ export async function restoreNextStep(projectId, { taskUid, text }) {
     await run
     return { state: 'done', taskKept }
   } catch (e) {
-    return failure(projectId, NEXT_STEP, e)
+    return failure(projectId, NEXT_STEP, e, who)
   }
 }
 
-onSessionChanged(() => {
+onSessionChanged((event) => {
   session++
-  drafts.clear()
+  expiredLast = !!(event && event.expired)
   lines.clear()
-  attempts.clear()
   saves.clear()
+  if (expiredLast) return
+  // 重新登录的是同一个人：他的留着。退出（没有当前用户）或换了人：别人的一概清掉
+  const mine = owner() && `${owner()}|`
+  for (const kept of [drafts, attempts]) for (const key of [...kept.keys()]) if (!mine || !key.startsWith(mine)) kept.delete(key)
 })

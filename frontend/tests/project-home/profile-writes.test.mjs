@@ -85,7 +85,7 @@ test('留着的字：存成了更新的就清掉；换账号清掉；在途时�
   const draft = { value: '旧字', expected: null, changed: false }
   keepDraft(3, 'client', draft); keepDraft(4, 'client', draft)
   await saveField(3, 'client', '新的', null)
-  assert.deepEqual([peekDraft(3, 'client'), peekDraft(4, 'client')], [undefined, draft])
+  assert.deepEqual([peekDraft(3, 'client'), peekDraft(4, 'client')], [undefined, draft], '更早留下的旧字不再还给他')
   const pending = saveField(3, 'client', '坏', null)
   app.changeSession(); no()
   assert.equal((await pending).state, 'gone')

@@ -28,6 +28,34 @@
   padding: 0 var(--awd-panel-pad-x) var(--awd-space-3);
 }
 
+/* 没存成、又再也打不开那一格的字：能选中复制 */
+.home-leftovers {
+  display: grid;
+  gap: var(--awd-space-2);
+  padding: var(--awd-space-3) var(--awd-panel-pad-x) 0;
+}
+
+.home-leftover {
+  display: grid;
+  gap: var(--awd-space-1);
+}
+
+.home-leftover-title {
+  color: var(--awd-warning-text);
+  font-size: var(--awd-panel-fs);
+  line-height: var(--awd-line-height-ui);
+}
+
+.home-leftover-text {
+  color: var(--awd-text);
+  font-size: var(--awd-font-size-body);
+  line-height: var(--awd-line-height-ui);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  cursor: text;
+}
+
 .home-refused {
   display: block;
   padding: var(--awd-space-3) var(--awd-panel-pad-x);
