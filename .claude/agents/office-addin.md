@@ -195,6 +195,8 @@ password/setup不展示控件。AppSource注册、条款、隐私入口及高级
 
 ## 已知地雷
 
+- **第一次用的示例合同（dev-board#2750）**：`lib/sampleContract.js` + ChatView 空态。仅微软 Word：空白文档给「用一份示例合同试试」，有内容的文档给「看看我打开的这份文件」；发过一次消息后不再出现（本机键 `awd.firstUseDone`）。插入前再判一次空白（正文、图片、表格都没有才算），有内容一律不写；插入时临时关修订，示例正文不算修订，插完恢复原设置。示例文件在 `office-addin/assets/sample-contract-*.docx`，与后端 `resources/samples/` 同源。
+
 - 错误响应不得带 code=4010（PR4-0 起主前端只认 code=4010 判定未登录清会话，已不做「登录/未授权/请先」子串匹配；licensing 领域红线）。插件**自造**的文案统一说「连接未就绪/令牌无效/账户直连失败」，awdk 失败不透传服务端原文。**唯一的例外是账户登录那两条**（`api.js` 的 `postAnonymous`）：「验证码错误或已过期」「账号或密码不正确」是用户唯一能据此改正的信息，换成自造的通用文案等于把界面做成哑巴，所以原样透传。信封侧的 4010 红线不受影响（后端护栏 `AuthControllerHardeningTest.accountLoginNeverEmits4010`）。
 - **账户登录端点的限速维度是「整条桥 + IP」，不是按手机号分桶**（`AuthController.ACCOUNT_LOGIN_RATE_KEY`）。云后端只是转发器，官网看到的来源 IP 恒为这台机器；按手机号分桶等于允许一个 IP 换着号码无限试，失败全部原样打到官网的按 IP 计数（15 分钟 30 次即锁），最后被锁在门外的是本服务器的全体用户。这一档必须比官网那一档紧。
 - **人机验证 token 必须一路透传到官网**（dev-board#88）。官网 `/api/auth/sms-login/send-code` 把 `verifyCaptcha` 排在发短信之前，不带 token 恒 403「请先完成安全验证后再试」。这条链有三段，缺任何一段那道闸对插件端就等于把登录堵死：任务窗格渲染控件取 param（`lib/captcha.js`，与桌面端 `frontend/src/utils/captcha.js`、官网 `components/captcha/Captcha.tsx` 同源三份，改一份要看另两份）→ `api.js` 放进请求体 → `AwdkLoginService.sendLoginCode` 原样转发。控件参数只能走**匿名**的 `/api/auth/account-login/captcha-config`；`/api/account/captcha-config` 带 `requireUser`，云后端上是「取参数要会话、要会话先登录、登录先过控件」的死循环，与下一条同一个病根。取不到配置时静默降级成「未启用」，让报错发生在发码那步（有可读文案），而不是把登录整个卡死。
