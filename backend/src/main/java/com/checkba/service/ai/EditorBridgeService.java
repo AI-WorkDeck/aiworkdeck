@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -621,7 +622,7 @@ public class EditorBridgeService {
             if (profile != null) fields.put("styleProfile", profile);
             noteActiveDocument(conversationId, file.getId());
             sendClientAction("doc_open_file", conversationId, fields);
-            log.info("Sent doc_open_file action for file: {} (id={}, styleProfile={})", file.getName(), file.getId(), profile != null);
+            log.info("Sent doc_open_file action for file: {} (id={}, styleProfile={})", LogSafe.chars(file.getName()), file.getId(), profile != null);
 
         } catch (Exception e) {
             log.error("Failed to send open file action", e);
@@ -647,7 +648,7 @@ public class EditorBridgeService {
                     "wpsFileId", file.getWpsFileId() != null ? file.getWpsFileId() : ""
             );
             sendClientAction("doc_reload_file", conversationId, fields);
-            log.info("Sent doc_reload_file action for file: {} (id={})", file.getName(), file.getId());
+            log.info("Sent doc_reload_file action for file: {} (id={})", LogSafe.chars(file.getName()), file.getId());
 
         } catch (Exception e) {
             log.error("Failed to send reload file action", e);
@@ -672,7 +673,7 @@ public class EditorBridgeService {
                     "fileName", file.getName()
             ));
             sseEmitterService.send(conversationId, "client_action", payload);
-            log.info("Sent text_reload_file action for file: {} (id={})", file.getName(), file.getId());
+            log.info("Sent text_reload_file action for file: {} (id={})", LogSafe.chars(file.getName()), file.getId());
         } catch (Exception e) {
             log.error("Failed to send text reload file action", e);
         }

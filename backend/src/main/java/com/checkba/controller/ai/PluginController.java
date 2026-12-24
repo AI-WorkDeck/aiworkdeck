@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.AdminAccessService;
@@ -394,7 +395,7 @@ public class PluginController {
                 }
             } catch (Exception e) {
                 org.slf4j.LoggerFactory.getLogger(PluginController.class)
-                        .warn("plugin {} ai.request usage record failed: {}", pluginId, e.getMessage());
+                        .warn("plugin {} ai.request usage record failed: {}", pluginId, LogSafe.why(e));
             }
             org.slf4j.LoggerFactory.getLogger(PluginController.class)
                     .info("plugin {} ai.request purpose={} model={} tokens={}", pluginId, purpose, modelId, r.tokenUsage());

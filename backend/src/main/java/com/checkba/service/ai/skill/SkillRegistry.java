@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.skill;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.ai.PluginService;
 import com.checkba.service.pack.BuildProfile;
@@ -140,7 +141,7 @@ public class SkillRegistry {
         scan();
         convergeVoiceMergedSkills();
         log.info("SkillRegistry initialized: {} skills from dir '{}' (+plugins)",
-                skills.size(), properties.getDir());
+                skills.size(), LogSafe.chars(properties.getDir()));
     }
 
     /** 重新扫描：清空后全量重载（含插件携带的 skill） */
@@ -449,7 +450,7 @@ public class SkillRegistry {
 
     private void scanSkillDir(File dir, String label) {
         if (!dir.isDirectory()) {
-            log.info("Skills dir '{}' ({}) not found, skip", dir.getPath(), label);
+            log.info("Skills dir '{}' ({}) not found, skip", LogSafe.chars(dir.getPath()), label);
             return;
         }
         // Dot-folders are never skills: a staging folder left by an interrupted install (dev-board#2034) sorts first

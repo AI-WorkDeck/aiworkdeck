@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.dto.SearchRequest;
 import com.checkba.model.dto.SearchResult;
 import com.checkba.model.entity.ProjectFile;
@@ -65,7 +66,7 @@ public class ContentSearchTools implements AgentToolComponent {
             @P(value = "可选。限定扩展名，逗号分隔，如 docx,pdf；默认全部可检索类型",
                     required = false) String fileTypes
     ) {
-        log.info("Tool: search_project_content called regex={} wholeWord={} types={}", useRegex, wholeWord, fileTypes);
+        log.info("Tool: search_project_content called regex={} wholeWord={} types={}", useRegex, wholeWord, LogSafe.chars(fileTypes));
         if (!StringUtils.hasText(query)) {
             return "Error: query is required (the text to look for).";
         }
@@ -191,7 +192,7 @@ public class ContentSearchTools implements AgentToolComponent {
             }
         } catch (Exception e) {
             // 路径只是方便模型认文件，拿不到就不显示，不影响命中本身
-            log.debug("search_project_content: 取项目路径索引失败 {}", e.toString());
+            log.debug("search_project_content: 取项目路径索引失败 {}", LogSafe.why(e));
         }
         return byId;
     }

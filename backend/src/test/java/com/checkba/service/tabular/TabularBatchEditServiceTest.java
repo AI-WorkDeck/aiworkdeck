@@ -4,24 +4,106 @@
 package com.checkba.service.tabular;
 
 import com.checkba.model.entity.TabularBatchSnapshot;
+import com.checkba.repository.ExtractionCellRepository;
+import com.checkba.repository.ExtractionFileRepository;
+import com.checkba.repository.ExtractionRunRepository;
+import com.checkba.repository.PluginDocEntryRepository;
+import com.checkba.repository.PluginDocRepository;
+import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.TabularBatchSnapshotRepository;
+import com.checkba.repository.UserRepository;
 import com.checkba.service.plugin.PluginBridgeException;
 import com.checkba.service.plugin.PluginDocService;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.EntityManagerFactory;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.mockito.stubbing.Answer;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.jpa.EntityManagerHolder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+@DataJpaTest
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
 class TabularBatchEditServiceTest {
+
+    /**
+     * 默认跑桌面版的库：H2 文件库 + application-desktop.yml 里原样的连接参数。
+     * -Dtest.pg.url=jdbc:postgresql://... -Dtest.pg.user=... 时改跑 PostgreSQL（只动 tabular_txn_test 这个 schema）。
+     */
+    @DynamicPropertySource
+    static void database(DynamicPropertyRegistry registry) {
+        String pg = System.getProperty("test.pg.url");
+        if (pg != null) {
+            String url = pg + (pg.contains("?") ? "&" : "?") + "currentSchema=tabular_txn_test";
+            registry.add("spring.datasource.url", () -> url);
+            registry.add("spring.datasource.username", () -> System.getProperty("test.pg.user"));
+            registry.add("spring.datasource.password", () -> "");
+            registry.add("spring.datasource.driver-class-name", () -> "org.postgresql.Driver");
+            registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.PostgreSQLDialect");
+            registry.add("spring.jpa.properties.hibernate.default_schema", () -> "tabular_txn_test");
+            registry.add("spring.jpa.properties.hibernate.hbm2ddl.create_namespaces", () -> "true");
+        } else {
+            YamlPropertiesFactoryBean desktop = new YamlPropertiesFactoryBean();
+            desktop.setResources(new ClassPathResource("application-desktop.yml"));
+            String url = desktop.getObject().getProperty("spring.datasource.url").replace("${user.home}/.aiworkdeck/local",
+                    System.getProperty("java.io.tmpdir") + "/tabular-batch-" + System.nanoTime() + "/local");
+            registry.add("spring.datasource.url", () -> url);
+            registry.add("spring.datasource.username", () -> "sa");
+            registry.add("spring.datasource.password", () -> "");
+            registry.add("spring.datasource.driver-class-name", () -> "org.h2.Driver");
+            registry.add("spring.jpa.database-platform", () -> "org.hibernate.dialect.H2Dialect");
+        }
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "create-drop");
+    }
+
+    @Autowired PluginDocRepository docRepo;
+    @Autowired PluginDocEntryRepository entryRepo;
+    @Autowired UserRepository users;
+    @Autowired ExtractionCellRepository extractionCells;
+    @Autowired ExtractionRunRepository extractionRuns;
+    @Autowired ExtractionFileRepository extractionFiles;
+    @Autowired ProjectFileRepository projectFiles;
+    @Autowired TabularBatchSnapshotRepository snapshotRepo;
+    @Autowired PlatformTransactionManager tx;
+    @Autowired EntityManagerFactory emf;
+    @Autowired JdbcTemplate jdbc;
+
+    private static PluginDocService mockDocs() {
+        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        when(docs.inDocTransaction(anyString(), any())).thenAnswer(inv -> ((Supplier<?>) inv.getArgument(1)).get());
+        return docs;
+    }
 
     private static TabularTableSnapshot buildSnapshot(boolean row101Edited, boolean row102Confirmed) {
         List<TabularTableSnapshot.ColumnDef> cols = List.of(
@@ -65,7 +147,7 @@ class TabularBatchEditServiceTest {
     @Test
     void skipsLawyerEditedAndConfirmedCellsByDefaultAndAllowsOptInOverride() {
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
 
         TabularTableSnapshot snap = buildSnapshot(true, true);
@@ -155,7 +237,7 @@ class TabularBatchEditServiceTest {
     @Test
     void reclassifyPreservesOriginalAiValueAndUndoRestoresPreviousLawyerEditWhenOverridden() {
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
 
         TabularTableSnapshot snap = buildSnapshot(true, false);
@@ -208,7 +290,7 @@ class TabularBatchEditServiceTest {
     @Test
     void rejectsConcurrentPatchConflictAndUndoSkipsSubsequentLawyerEdit() {
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
 
         TabularTableSnapshot snap = buildSnapshot(false, false);
@@ -258,7 +340,7 @@ class TabularBatchEditServiceTest {
     @Test
     void yesnoReclassifyToCustomCategoryClearsStaleShortAndBatchShort() {
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
 
         List<TabularTableSnapshot.ColumnDef> cols = List.of(
@@ -329,7 +411,7 @@ class TabularBatchEditServiceTest {
                 cols, rows, cells, Map.of(), Map.of(), cov);
 
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
         com.checkba.service.ai.ChatModelFactory factory = Mockito.mock(com.checkba.service.ai.ChatModelFactory.class);
         when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(snap);
@@ -436,7 +518,7 @@ class TabularBatchEditServiceTest {
                 cols, rows, applyCells, applyRv, Map.of("rv:101:q1", 1L, "rv:102:q1", 1L, "rv:103:q1", 1L, "rv:104:q1", 2L), cov);
 
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
         when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(previewSnap, applySnap);
 
@@ -467,7 +549,7 @@ class TabularBatchEditServiceTest {
     @Test
     void p0_6_undoSkipsBatchCellConfirmedByLawyerAfterBatchApply() {
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
 
         TabularBatchSnapshot snapEntity = new TabularBatchSnapshot();
@@ -522,7 +604,7 @@ class TabularBatchEditServiceTest {
                 cols, rows, cells, Map.of(), Map.of(), cov);
 
         TabularTableReaderService reader = Mockito.mock(TabularTableReaderService.class);
-        PluginDocService docs = Mockito.mock(PluginDocService.class);
+        PluginDocService docs = mockDocs();
         TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
         com.checkba.service.ai.ChatModelFactory factory = Mockito.mock(com.checkba.service.ai.ChatModelFactory.class);
         when(reader.loadSnapshot("tabular-review", 1L, "tbl1")).thenReturn(snap);
@@ -601,5 +683,222 @@ class TabularBatchEditServiceTest {
         assertEquals(20, flagPv.inspectedCount(), "Batches with invalid flag token or invalid colId must NOT count as inspected");
         assertEquals(80, flagPv.failedCount(), "Both invalid batches (40+40=80 rows) must be disclosed as failedCount");
         assertEquals(0, flagPv.changes().size(), "Invalid flag token must NEVER silently normalize to none and emit a clear edit");
+    }
+
+    // ------------------------------------------------ 改格子与撤销快照要么都成要么都不成（真库、真服务）
+
+    private static final String PLUGIN = "tabular-review";
+
+    /** 一张三行的真表；rv:2 有标色（本批去掉标色，走删除那一次写入），rv:3 是律师改过的格。 */
+    private final class RealTable {
+        final PluginDocService docs = Mockito.spy(new PluginDocService(docRepo, entryRepo, users, tx));
+        final String id;
+
+        RealTable() {
+            id = (String) docs.create(PLUGIN, 1L, 7L, "审阅表", TabularTableSnapshot.TABLE_KIND).get("id");
+            Map<String, Object> set = new LinkedHashMap<>();
+            set.put("col:q1", Map.of("title", "控制权变更", "type", "text"));
+            for (int i = 101; i <= 103; i++) set.put("row:" + i, Map.of("order", i));
+            set.put("rv:102:q1", Map.of("flag", "green", "flagReason", "批前就标过"));
+            set.put("rv:103:q1", Map.of("state", "edited", "value", "律师改过的结论", "flag", "amber"));
+            docs.patch(PLUGIN, 1L, 7L, id, set, null, null);
+        }
+
+        TabularBatchEditService service(TabularBatchSnapshotRepository snapshots) {
+            TabularTableReaderService reader = new TabularTableReaderService(docRepo, entryRepo, extractionCells,
+                    extractionRuns, extractionFiles, projectFiles);
+            return new TabularBatchEditService(reader, docs, snapshots, null, null);
+        }
+
+        String preview(TabularBatchEditService service) {
+            return service.previewExplicitChanges(PLUGIN, 1L, 7L, id, "flag", "批量标色", List.of(
+                    new TabularBatchEditService.ExplicitCellChange(101L, "q1", "red", null, "需同意"),
+                    new TabularBatchEditService.ExplicitCellChange(102L, "q1", "none", null, "撤掉标色"),
+                    new TabularBatchEditService.ExplicitCellChange(103L, "q1", "red", null, "需同意")), true).previewId();
+        }
+
+        /** 连文档版本号、条目版本号一起的完整状态。 */
+        Map<String, Object> state() {
+            return docs.get(PLUGIN, 1L, id, null, null, null, null);
+        }
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> values() {
+            Map<String, Object> out = new LinkedHashMap<>();
+            for (Map<String, Object> e : (List<Map<String, Object>>) state().get("entries")) {
+                out.put((String) e.get("key"), e.get("value"));
+            }
+            return out;
+        }
+
+        long snapshots() {
+            return snapshotRepo.findTop10ByPluginIdAndProjectIdAndTableIdOrderByCreatedAtDesc(PLUGIN, 1L, id).size();
+        }
+
+        /** 第二次写入（删除那一批）出问题，第一次写入已经执行过。 */
+        void failSecondWrite(Answer<Map<String, Object>> failure) {
+            AtomicInteger calls = new AtomicInteger();
+            doAnswer(inv -> {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> res = calls.incrementAndGet() == 2 ? failure.answer(inv)
+                        : (Map<String, Object>) inv.callRealMethod();
+                return res;
+            }).when(docs).patch(anyString(), anyLong(), anyLong(), anyString(), any(), any(), any());
+        }
+    }
+
+    private static TabularBatchSnapshotRepository failingSave() {
+        TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
+        when(repo.save(any())).thenThrow(new DataAccessResourceFailureException("disk full"));
+        return repo;
+    }
+
+    /** 先看库里有没有被改，再看报的错：没有修复时失败信息里直接列出改掉的格子。 */
+    private static void assertNotApplied(TabularBatchEditService service, RealTable table, String previewId,
+                                         Supplier<Object> stored) {
+        Object before = stored.get();
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> service.apply(PLUGIN, 1L, 7L, table.id, previewId, true));
+        assertEquals(before, stored.get(), "cells must be unchanged");
+        PluginBridgeException e = assertInstanceOf(PluginBridgeException.class, thrown);
+        assertEquals("invoke_failed", e.code());
+        assertTrue(e.getMessage().contains("回滚") || e.getMessage().contains("rolled back"), e.getMessage());
+    }
+
+    @Test
+    void cellsStayUnchangedWhenTheSnapshotTableIsMissing() {
+        RealTable table = new RealTable();
+        TabularBatchEditService service = table.service(snapshotRepo);
+        String previewId = table.preview(service);
+
+        jdbc.execute("alter table tabular_batch_snapshot rename to tabular_batch_snapshot_away");
+        try {
+            assertNotApplied(service, table, previewId, table::state);
+        } finally {
+            jdbc.execute("alter table tabular_batch_snapshot_away rename to tabular_batch_snapshot");
+        }
+    }
+
+    @Test
+    void cellsStayUnchangedWhenWritingTheSnapshotThrows() {
+        RealTable table = new RealTable();
+        TabularBatchEditService service = table.service(failingSave());
+        String previewId = table.preview(service);
+
+        assertNotApplied(service, table, previewId, table::state);
+    }
+
+    @Test
+    void cellsStayUnchangedWhenTheSecondCellWriteThrows() {
+        RealTable table = new RealTable();
+        TabularBatchEditService service = table.service(snapshotRepo);
+        String previewId = table.preview(service);
+        table.failSecondWrite(inv -> {
+            throw new DataAccessResourceFailureException("connection lost");
+        });
+
+        assertNotApplied(service, table, previewId, table::state);
+        assertEquals(0, table.snapshots());
+    }
+
+    @Test
+    void cellsStayUnchangedWhenTheSecondCellWriteHitsAConflict() {
+        RealTable table = new RealTable();
+        TabularBatchEditService service = table.service(snapshotRepo);
+        String previewId = table.preview(service);
+        Map<String, Object> before = table.state();
+        table.failSecondWrite(inv -> Map.of("conflicts", List.of(Map.of("key", "rv:102:q1"))));
+
+        PluginBridgeException e = assertThrows(PluginBridgeException.class,
+                () -> service.apply(PLUGIN, 1L, 7L, table.id, previewId, true));
+        assertEquals("conflict", e.code());
+        assertEquals(before, table.state());
+        assertEquals(0, table.snapshots());
+    }
+
+    /** true = 网页请求那样整个请求共用一个 EntityManager（open-in-view，桌面版与服务器都是默认开着的）。 */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aRolledBackBatchCanBeAppliedAgainAndUndoRestoresEverything(boolean openInView) {
+        RealTable table = new RealTable();
+        Map<String, Object> original = table.values();
+        AtomicInteger saves = new AtomicInteger();
+        TabularBatchSnapshotRepository flaky = Mockito.mock(TabularBatchSnapshotRepository.class,
+                inv -> {
+                    if (inv.getMethod().getName().equals("save") && saves.incrementAndGet() == 1) {
+                        throw new DataAccessResourceFailureException("disk full");
+                    }
+                    return inv.getMethod().invoke(snapshotRepo, inv.getArguments());
+                });
+        TabularBatchEditService service = table.service(flaky);
+        String previewId = table.preview(service);
+
+        EntityManager em = openInView ? emf.createEntityManager() : null;
+        if (openInView) TransactionSynchronizationManager.bindResource(emf, new EntityManagerHolder(em));
+        try {
+            assertNotApplied(service, table, previewId, () -> {
+                if (openInView) em.clear(); // 下一个请求是新的 EntityManager
+                return table.values();
+            });
+
+            TabularBatchEditService.ApplyResult applied = service.apply(PLUGIN, 1L, 7L, table.id, previewId, true);
+            assertEquals(3, applied.appliedCells());
+            if (openInView) em.clear();
+            assertFalse(table.values().containsKey("rv:102:q1"));
+            assertNotEquals(original, table.values());
+            assertEquals(1, table.snapshots());
+
+            TabularBatchEditService.UndoResult undone = service.undo(PLUGIN, 1L, 7L, table.id, applied.batchId());
+            assertEquals(2, undone.restoredEntries());
+            assertEquals(1, undone.removedEntries());
+            if (openInView) em.clear();
+            assertEquals(original, table.values());
+        } finally {
+            if (openInView) {
+                TransactionSynchronizationManager.unbindResource(emf);
+                em.close();
+            }
+        }
+    }
+
+    @Test
+    void undoThatCannotMarkTheSnapshotRestoresNothing() {
+        RealTable table = new RealTable();
+        Map<String, Object> original = table.values();
+        TabularBatchEditService service = table.service(snapshotRepo);
+        String batchId = service.apply(PLUGIN, 1L, 7L, table.id, table.preview(service), true).batchId();
+        Map<String, Object> applied = table.state();
+
+        TabularBatchSnapshotRepository broken = failingSave();
+        when(broken.findByIdAndPluginIdAndProjectIdAndTableId(batchId, PLUGIN, 1L, table.id))
+                .thenReturn(snapshotRepo.findById(batchId));
+        RuntimeException thrown = assertThrows(RuntimeException.class,
+                () -> table.service(broken).undo(PLUGIN, 1L, 7L, table.id, batchId));
+        assertEquals(applied, table.state(), "undo must not restore half-way");
+        assertEquals("invoke_failed", assertInstanceOf(PluginBridgeException.class, thrown).code());
+        assertFalse(snapshotRepo.findById(batchId).orElseThrow().isUndone());
+
+        service.undo(PLUGIN, 1L, 7L, table.id, batchId);
+        assertEquals(original, table.values());
+    }
+
+    /** 文档锁要拿到提交之后：否则别人在提交前读到旧版本号，会把这批写入盖掉。 */
+    @Test
+    void anotherEditWaitsUntilTheBatchHasCommitted() {
+        RealTable table = new RealTable();
+        AtomicReference<CompletableFuture<Map<String, Object>>> other = new AtomicReference<>();
+        TabularBatchSnapshotRepository repo = Mockito.mock(TabularBatchSnapshotRepository.class);
+        when(repo.save(any())).thenAnswer(inv -> {
+            other.set(CompletableFuture.supplyAsync(() -> table.docs.patch(PLUGIN, 1L, 8L, table.id,
+                    Map.of("rv:102:q1", Map.of("state", "confirmed")), null, Map.of("rv:102:q1", 1))));
+            assertThrows(TimeoutException.class, () -> other.get().get(500, TimeUnit.MILLISECONDS));
+            return snapshotRepo.save(inv.getArgument(0));
+        });
+        TabularBatchEditService service = table.service(repo);
+
+        service.apply(PLUGIN, 1L, 7L, table.id, table.preview(service), true);
+
+        assertNotNull(other.get().join().get("conflicts"), "the late edit must see the batch, not overwrite it");
+        assertFalse(table.values().containsKey("rv:102:q1"));
     }
 }

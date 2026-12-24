@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.memory;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MemoryEntry;
 import com.checkba.service.ai.ChatModelFactory;
 import dev.langchain4j.data.message.SystemMessage;
@@ -96,7 +97,7 @@ public class AgenticRetriever {
      */
     public List<MemoryEntry> agenticRetrieve(Long projectId, String query, int limit) {
         log.info("Agentic retrieval started: projectId={}, query={}, limit={}", 
-                projectId, query, limit);
+                projectId, LogSafe.chars(query), limit);
         
         // 1. 首次混合检索
         List<MemoryEntry> initialResults = memoryManager.hybridSearch(projectId, query, limit);
@@ -200,7 +201,7 @@ public class AgenticRetriever {
             return parseQueries(responseText, originalQuery);
             
         } catch (Exception e) {
-            log.error("Failed to generate supplementary queries: {}", e.getMessage());
+            log.error("Failed to generate supplementary queries: {}", LogSafe.why(e));
             // 降级：使用简单的规则生成
             return generateFallbackQueries(originalQuery);
         }
@@ -227,7 +228,7 @@ public class AgenticRetriever {
             tokenUsageService.recordUsage(projectId, userId,
                     chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
         } catch (Exception e) {
-            log.warn("深度检索查询扩展 token 记账失败（不影响检索结果）: {}", e.getMessage());
+            log.warn("深度检索查询扩展 token 记账失败（不影响检索结果）: {}", LogSafe.why(e));
         }
     }
 
@@ -317,8 +318,8 @@ public class AgenticRetriever {
                     try {
                         return memoryManager.hybridSearch(projectId, query, limit);
                     } catch (Exception e) {
-                        log.error("Supplementary retrieval failed for query '{}': {}",
-                                query, e.getMessage());
+                        log.error("Supplementary retrieval failed for query {}: {}",
+                                LogSafe.chars(query), LogSafe.why(e));
                         return Collections.emptyList();
                     }
                 }, retrievalExecutor);
@@ -339,7 +340,7 @@ public class AgenticRetriever {
                 log.warn("Supplementary retrieval interrupted");
                 Thread.currentThread().interrupt();
             } catch (ExecutionException e) {
-                log.error("Supplementary retrieval execution error: {}", e.getMessage());
+                log.error("Supplementary retrieval execution error: {}", LogSafe.why(e));
             }
             
             // 收集已完成的结果
@@ -368,7 +369,7 @@ public class AgenticRetriever {
      * 对于延迟敏感的场景，使用纯混合检索
      */
     public List<MemoryEntry> lightweightRetrieve(Long projectId, String query, int limit) {
-        log.info("Lightweight retrieval: projectId={}, query={}", projectId, query);
+        log.info("Lightweight retrieval: projectId={}, query={}", projectId, LogSafe.chars(query));
         return memoryManager.hybridSearch(projectId, query, limit);
     }
 

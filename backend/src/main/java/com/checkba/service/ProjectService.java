@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONUtil;
 import com.checkba.model.dto.ProjectCreateRequest;
 import com.checkba.model.entity.Project;
@@ -188,7 +189,7 @@ public class ProjectService {
                     projectVariableService.createOrUpdateVariable(var);
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                log.warn("上市公司资料取回失败: project={}", savedProject.getId(), LogSafe.trace(e));
             }
         }
 

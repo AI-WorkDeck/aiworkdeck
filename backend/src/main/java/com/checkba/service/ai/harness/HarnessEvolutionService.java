@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.harness;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.HarnessEvolutionEntry;
 import com.checkba.repository.HarnessEvolutionEntryRepository;
 import com.checkba.service.LangText;
@@ -758,7 +759,7 @@ public class HarnessEvolutionService {
             if (skillRegistry != null) {
                 skillRegistry.rescan();
             }
-            log.info("Promoted harness evolution '{}' to skill '{}' at {}", evolutionId, skillId, skillDir.getPath());
+            log.info("Promoted harness evolution '{}' to skill '{}' at {}", evolutionId, skillId, LogSafe.chars(skillDir.getPath()));
         } catch (Exception e) {
             throw new IllegalStateException("Failed to write promoted skill files: " + e.getMessage(), e);
         }
@@ -892,7 +893,7 @@ public class HarnessEvolutionService {
             }
             memoryDocumentService.delete(userId, spaceId, path, revToUse);
         } catch (Exception e) {
-            log.debug("Memory file already removed or inaccessible ({}/{}): {}", spaceId, path, e.getMessage());
+            log.debug("Memory file already removed or inaccessible (space {}): {}", spaceId, LogSafe.why(e));
         }
     }
 

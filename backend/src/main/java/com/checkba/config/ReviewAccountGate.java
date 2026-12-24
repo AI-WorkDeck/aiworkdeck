@@ -82,9 +82,9 @@ public class ReviewAccountGate {
         this.identities = ids;
         this.code = cd.getBytes(StandardCharsets.UTF_8);
         // 生产上开着这条口子是有意为之还是配漏了，只能靠这行日志区分。
-        log.warn("App 审核账号旁路已启用：{} 可用固定验证码登录。审核结束后清空 "
+        log.warn("App 审核账号旁路已启用：{} 个账号可用固定验证码登录。审核结束后清空 "
                 + "auth.review-account.identity 关闭。",
-                ids.stream().map(ReviewAccountGate::masked).collect(Collectors.joining(", ")));
+                ids.size());
     }
 
     /**
@@ -126,13 +126,5 @@ public class ReviewAccountGate {
             return false;
         }
         return MessageDigest.isEqual(code, candidate.trim().getBytes(StandardCharsets.UTF_8));
-    }
-
-    private static String masked(String id) {
-        int at = id.indexOf('@');
-        if (at > 1) {
-            return id.charAt(0) + "***" + id.substring(at);
-        }
-        return id.length() <= 4 ? "***" : id.substring(0, 3) + "****" + id.substring(id.length() - 2);
     }
 }

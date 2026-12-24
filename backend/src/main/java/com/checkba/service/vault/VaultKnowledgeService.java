@@ -3,6 +3,7 @@
 
 package com.checkba.service.vault;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.clientagent.ClientAgentKnowledge;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -112,7 +113,7 @@ public class VaultKnowledgeService {
                 if (out.size() >= max) return List.copyOf(out.values());
             }
         } catch (IOException | RuntimeException e) {
-            log.debug("vault search failed: {}", e.toString());
+            log.debug("vault search failed: {}", LogSafe.why(e));
         }
         for (ClientAgentKnowledge.Hit h : c.knowledge().search(stripFillers(query))) {
             if (out.containsKey(h.chunk().path())) continue;
@@ -185,7 +186,7 @@ public class VaultKnowledgeService {
                 return c;
             }
         } catch (IOException | RuntimeException e) {
-            log.debug("vault knowledge unavailable: {}", e.toString());
+            log.debug("vault knowledge unavailable: {}", LogSafe.why(e));
             return null;
         }
     }

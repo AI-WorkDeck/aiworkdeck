@@ -16,12 +16,12 @@ import static org.mockito.Mockito.*;
  * 语音听写守卫层（dev-board#153）：格式/时长/大小/通道可用性四道闸都在出网之前，
  * 任何一道不过都不该产生上游调用（也就不该扣用户的钱）。
  * 上游 schema（input_audio wav → 转写文本）已于 2026-08-25 用真凭证实测
- * （mimo-v2.5 / voxtral 普通话逐字准确），单测只钉不出网的部分。
+ * （mimo-v2.6-flash / voxtral 普通话逐字准确），单测只钉不出网的部分。
  */
 class VoiceDictationServiceTest {
 
     private VoiceDictationService service(PlatformAiChannel channel) {
-        return new VoiceDictationService(channel, mock(PlatformCreditsGate.class), "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.5");
+        return new VoiceDictationService(channel, mock(PlatformCreditsGate.class), "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash");
     }
 
     @Test
@@ -84,7 +84,7 @@ class VoiceDictationServiceTest {
                 com.checkba.service.account.AccountException.Kind.CONFLICT, "请充值", "no_credits");
         doThrow(error).when(gate).ensureCredits(1L);
         var service = new VoiceDictationService(channel, gate,
-                "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.5");
+                "https://unreachable.invalid/api/v1", "xiaomi/mimo-v2.6-flash");
 
         assertSame(error, assertThrows(com.checkba.service.account.AccountException.class,
                 () -> service.transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000)));
@@ -107,7 +107,7 @@ class VoiceDictationServiceTest {
         server.start();
         try {
             var service = new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
-                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.5");
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash");
             String audio = Base64.getEncoder().encodeToString(new byte[16]);
             if (status == 401) {
                 assertThrows(com.checkba.service.account.AccountException.class, () -> service.transcribe(1L, audio, "wav", 1000));
@@ -136,7 +136,7 @@ class VoiceDictationServiceTest {
             PlatformCreditsGate gate = mock(PlatformCreditsGate.class);
             when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("fake-key", "fingerprint", 1.0));
             var service = new VoiceDictationService(channel, gate,
-                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.5");
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "xiaomi/mimo-v2.6-flash");
 
             var error = assertThrows(com.checkba.service.account.AccountException.class,
                     () -> service.transcribe(1L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
@@ -174,11 +174,11 @@ class VoiceDictationServiceTest {
             when(channel.resolveFor(47L)).thenReturn(new PlatformAiKeyService.Resolved("test-user-47", "test", 1.0,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null));
             var service = new VoiceDictationService(channel, gate, domestic ? "http://127.0.0.1:1/forbidden" : endpoint,
-                    "xiaomi/mimo-v2.5", accountant);
+                    "xiaomi/mimo-v2.6-flash", accountant);
             var result = service.transcribeSample(47L, Base64.getEncoder().encodeToString(new byte[16]), "wav", 30000,
                     java.time.Duration.ofSeconds(2), 1200);
             assertEquals("仓库盘点", result.text());
-            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.5", result.modelId());
+            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.6-flash", result.modelId());
             assertEquals(result.modelId(), received.get().path("model").asText());
             if (domestic) assertFalse(received.get().path("enable_thinking").asBoolean());
             verify(channel).onKeyVerified(47L, "test");
@@ -210,7 +210,7 @@ class VoiceDictationServiceTest {
             var channel=mock(PlatformAiChannel.class);
             when(channel.resolveFor(47L)).thenReturn(new PlatformAiKeyService.Resolved("test-key","test",1.0));
             var service=new VoiceDictationService(channel,mock(PlatformCreditsGate.class),
-                    "http://127.0.0.1:"+server.getAddress().getPort(),"xiaomi/mimo-v2.5",mock(PlatformUsageAccountant.class));
+                    "http://127.0.0.1:"+server.getAddress().getPort(),"xiaomi/mimo-v2.6-flash",mock(PlatformUsageAccountant.class));
             assertThrows(IllegalStateException.class,()->service.transcribeSample(47L,"AA==","wav",1000,
                     java.time.Duration.ofSeconds(2),1200));
             assertEquals(1,calls.get());
@@ -242,11 +242,11 @@ class VoiceDictationServiceTest {
                     "limited-runtime-token", "fingerprint", 1.0,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null));
             var service = new VoiceDictationService(channel, mock(PlatformCreditsGate.class),
-                    domestic ? "https://must-not-receive-token.invalid/api/v1" : endpoint, "xiaomi/mimo-v2.5");
+                    domestic ? "https://must-not-receive-token.invalid/api/v1" : endpoint, "xiaomi/mimo-v2.6-flash");
             String audio = Base64.getEncoder().encodeToString(new byte[16]);
             assertEquals("Meeting at nine.", service.transcribe(1L, audio, "wav", 1000).text());
             assertEquals("Bearer limited-runtime-token", bearer.get());
-            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.5", observed.get().path("model").asText());
+            assertEquals(domestic ? "qwen3.8-omni-flash" : "xiaomi/mimo-v2.6-flash", observed.get().path("model").asText());
             assertEquals(audio, observed.get().path("messages").path(0).path("content").path(0).path("input_audio").path("data").asText());
             if (domestic) {
                 assertEquals(4096, observed.get().path("max_tokens").asInt());
@@ -288,6 +288,79 @@ class VoiceDictationServiceTest {
     }
 
     @Test
+    void theOverseasModelIsAskedWithoutThinkingAndOnlyFromTwoZeroRetentionProviders() throws Exception {
+        assertEquals("Meeting at nine.", dictate("overseas", "Meeting at nine."));
+        assertEquals("仓库盘点", dictate("capture", "仓库盘点"));
+        assertEquals("", dictate("capture", ""));   // a capture without speech is not an error and is not asked again
+        assertEquals(1, requests.size());
+        for (String site : new String[]{"overseas", "capture"}) {
+            dictate(site, "x");
+            assertFalse(requests.get(0).path("reasoning").path("enabled").asBoolean(true));
+            assertProviders("[\"deepinfra\",\"venice\"]", requests.get(0));
+        }
+    }
+
+    @Test
+    void anEmptyAnswerIsAskedOnceMoreFromTheOtherProviderAndNeverReturnedAsSuccess() throws Exception {
+        assertEquals("Meeting at nine.", dictate("overseas", "", "Meeting at nine."));
+        assertEquals(2, requests.size());
+        assertProviders("[\"venice\"]", requests.get(1));   // the first answer came from DeepInfra
+        verify(gate, times(2)).ensureCredits(1L);
+        for (String site : new String[]{"overseas", "mainland"}) {
+            var refused = assertThrows(IllegalStateException.class, () -> dictate(site, "", " ", "late"));
+            assertTrue(refused.getMessage().matches("没有听清，请重试|Sorry, I didn't catch that. Please try again"), refused.getMessage());
+            assertEquals(site.equals("overseas") ? 2 : 1, requests.size(), site);
+        }
+        assertTrue(requests.get(0).path("provider").isMissingNode() && requests.get(0).path("reasoning").isMissingNode(), "mainland request unchanged");
+    }
+
+    private static void assertProviders(String only, com.fasterxml.jackson.databind.JsonNode request) {
+        assertEquals(only, request.path("provider").path("only").toString());
+        assertTrue(request.path("provider").path("zdr").asBoolean());
+        assertEquals("deny", request.path("provider").path("data_collection").asText());
+    }
+
+    private final java.util.List<com.fasterxml.jackson.databind.JsonNode> requests = new java.util.ArrayList<>();
+    private PlatformCreditsGate gate;
+
+    /** Answers in turn with the given texts (an empty one as {@code null}, as the supplier does). Nothing goes over the network. */
+    @SuppressWarnings("unchecked")
+    private String dictate(String site, String... answers) throws Exception {
+        requests.clear();
+        gate = mock(PlatformCreditsGate.class);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var client = mock(java.net.http.HttpClient.class);
+        when(client.send(any(), any(java.net.http.HttpResponse.BodyHandler.class))).thenAnswer(call -> {
+            var body = java.net.http.HttpResponse.BodySubscribers.ofString(java.nio.charset.StandardCharsets.UTF_8);
+            ((java.net.http.HttpRequest) call.getArgument(0)).bodyPublisher().orElseThrow().subscribe(new java.util.concurrent.Flow.Subscriber<java.nio.ByteBuffer>() {
+                @Override public void onSubscribe(java.util.concurrent.Flow.Subscription s) { body.onSubscribe(s); }
+                @Override public void onNext(java.nio.ByteBuffer b) { body.onNext(java.util.List.of(b)); }
+                @Override public void onError(Throwable e) { body.onError(e); }
+                @Override public void onComplete() { body.onComplete(); }
+            });
+            requests.add(mapper.readTree(body.getBody().toCompletableFuture().get()));
+            String text = answers[requests.size() - 1];
+            var root = mapper.createObjectNode().put("provider", "DeepInfra");
+            root.putArray("choices").addObject().putObject("message").put("content", text.isEmpty() ? null : text);
+            var response = mock(java.net.http.HttpResponse.class);
+            when(response.statusCode()).thenReturn(200);
+            when(response.body()).thenReturn(mapper.writeValueAsString(root));
+            return response;
+        });
+        boolean mainland = site.equals("mainland");
+        var channel = mock(PlatformAiChannel.class);
+        when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("t", "fp", 1.0,
+                mainland ? "bailian" : "openrouter", mainland ? "https://mainland.invalid/v1" : null, null));
+        var service = new VoiceDictationService(channel, gate, "https://openrouter.ai/api/v1",
+                VoiceDictationService.MIMO_V2_6_FLASH, mock(PlatformUsageAccountant.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "httpClient", client);
+        String audio = Base64.getEncoder().encodeToString(new byte[16]);
+        return site.equals("capture")
+                ? service.transcribeSample(1L, audio, "wav", 1000, java.time.Duration.ofSeconds(5), 1200).text()
+                : service.transcribe(1L, audio, "wav", 1000).text();
+    }
+
+    @Test
     void dictationOnAListedModelCarriesZeroRetentionOnlyOnOpenRouter() {
         var routing = new com.checkba.config.AiProviderRoutingProperties();
         routing.setZdrModels(java.util.List.of("google/gemini-3.6-flash"));
@@ -296,7 +369,7 @@ class VoiceDictationServiceTest {
         var orKey = new PlatformAiKeyService.Resolved("sk-or-x", "fp", null, "openrouter", or, null);
         assertTrue(VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, routing, or)
                 .contains("\"zdr\":true"), "listed model on OpenRouter -> zdr");
-        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "xiaomi/mimo-v2.5", orKey, routing, or), "unlisted unchanged");
+        assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "xiaomi/mimo-v2.6-flash", orKey, routing, or), "unlisted unchanged");
         assertEquals(body, VoiceDictationService.withPrivacyRouting(body, "google/gemini-3.6-flash", orKey, routing,
                 "https://api.example.com/v1"), "custom endpoint unchanged");
         var gateway = new PlatformAiKeyService.Resolved("awdai_x", "fp", null, "openrouter", or, null);
