@@ -227,6 +227,23 @@ class UserCrossBorderConsentRepositoryTest {
     }
 
     @Test
+    @DisplayName("在官网注销之后才到的点击：同意与撤回都不再写，现状与留痕都不变")
+    void aClickAfterTheClosingOnTheWebsiteWritesNothing() {
+        bind("account-22", 22L);
+        consent.recordForUser(22L);
+        new TransactionTemplate(transactions).executeWithoutResult(s -> {
+            AccountBinding binding = bindings.findByUserId(22L).orElseThrow();
+            binding.setClosedAt(Instant.now());
+            log.close(22L, binding.getClosedAt());
+        });
+        consent.withdrawForUser(22L);
+        consent.recordForUser(22L);
+        log.daily();
+        assertEquals(List.of("account-22 yes live"), history(22));
+        assertNotNull(records.findByUserIdOrderByAnsweredAt(22L).get(0).getClosedAt());
+    }
+
+    @Test
     @DisplayName("中途解绑又绑了另一个官网账户：注销时两个编号下的记录一起收尾，也一起留、一起删")
     void aReplacedBindingLeavesNothingBehind() {
         bind("account-A", 11L);

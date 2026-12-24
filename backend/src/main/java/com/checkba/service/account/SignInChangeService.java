@@ -72,6 +72,10 @@ public class SignInChangeService {
     private final MobileCalendarDeliveryRepository deliveries;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.CrossBorderConsentRecordService consentRecords;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final TransactionTemplate transaction;
     private boolean failing;
 
@@ -145,7 +149,7 @@ public class SignInChangeService {
                 at = change.id();
                 if (at > upTo || !change.deleted()) continue;
                 login.exclusively(() -> transaction.executeWithoutResult(status -> bindings.findByExternalAccountId(change.accountId())
-                        .ifPresent(binding -> consentRecords.close(binding.getUserId(), change.at()))));
+                        .ifPresent(binding -> close(binding, change))));
             }
         }
         settings.set(CONSENTS_CLOSED, "1");
@@ -178,12 +182,23 @@ public class SignInChangeService {
         settings.set(LINKED, String.valueOf(linked.stream().mapToLong(AccountBinding::getId).max().orElseThrow()));
     }
 
+    private void close(AccountBinding binding, SignInChange change) {
+        // 与还在路上的请求排队：它们存东西前也锁这一行，再看 closedAt
+        if (entityManager != null)
+            entityManager.find(com.checkba.model.entity.User.class, binding.getUserId(), jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        binding.setClosedAt(change.at());
+        bindings.save(binding);
+        // 跨境同意的留痕从官网注销起算三年；这里的数据没有随之删除，不收尾就会一直留着
+        if (consentRecords != null) consentRecords.close(binding.getUserId(), change.at());
+    }
+
     private void apply(SignInChange change) {
         bindings.findByExternalAccountId(change.accountId()).ifPresent(binding -> {
             Long userId = binding.getUserId();
             Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
             int ended;
             if (change.deleted()) {
+                close(binding, change);
                 // 官网账户已注销：不论签发早晚，全部作废
                 ended = deviceTokens.revokeWhere(userId, t -> true);
                 sessions.deleteByUserId(userId);
@@ -191,8 +206,8 @@ public class SignInChangeService {
                 List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
                 phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
                 pushDevices.deleteAll(phones);
-                // 跨境同意的留痕从官网注销起算三年；这里的数据没有随之删除，不收尾就会一直留着
-                if (consentRecords != null) consentRecords.close(userId, change.at());
+                // 插件关联的 Git 仓库，行里有这个人的访问令牌
+                if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
             } else if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；

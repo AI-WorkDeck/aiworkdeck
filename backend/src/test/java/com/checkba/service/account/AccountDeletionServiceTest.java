@@ -59,6 +59,15 @@ class AccountDeletionServiceTest {
     }
 
     @Test
+    void removesTheLinkedGitRepositoriesAndTheirTokensWhenDeletingAccount() {
+        Fixture f = fixture(List.of());
+        var links = mock(com.checkba.repository.AddinGitRepoLinkRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "gitRepoLinks", links);
+        f.svc().deleteAccount(7L);
+        verify(links).deleteByUserId(7L);
+    }
+
+    @Test
     void removesLocalSuggestionFeedbackWhenDeletingAccount() {
         Fixture f = fixture(List.of());
         var suggestions = mock(com.checkba.repository.ChatSuggestionRepository.class);

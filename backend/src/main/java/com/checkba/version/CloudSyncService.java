@@ -54,6 +54,8 @@ public class CloudSyncService {
     private final CloudConnectionRepository connectionRepository;
     private final ProjectRemoteRepository remoteRepository;
     private final ProjectRepository projectRepository;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.addin.GitRepoLinkStore gitRepoLinks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.version.cloud.ProjectObjectSyncService objectSync;
@@ -651,7 +653,8 @@ public class CloudSyncService {
         try {
             // Preserve the project row if object cleanup fails, so the remaining bytes stay attributable.
             repoService.objects().deleteProject(localProjectId);
-            projectRepository.delete(project);
+            if (gitRepoLinks != null) gitRepoLinks.deleteWithProject(localProjectId);
+            else projectRepository.delete(project);
         } catch (Exception e) {
             log.warn("接入失败清理本地项目行失败: project={}", localProjectId, e);
         }

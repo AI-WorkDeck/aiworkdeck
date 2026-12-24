@@ -54,12 +54,14 @@ public class CrossBorderConsentRecordService {
     /**
      * 改动现状之前调：锁住这个用户，并把有留痕之前的那次回答补记下来，免得被接下来的改动盖掉。
      *
-     * @return 用户还在；不在（正在注销）时什么都不许再写
+     * @return 账户还在；已注销（或正在注销）时什么都不许再写
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean prepare(Long userId) {
         // 与注销、与同一个人的另一次点击排队：都先锁 app_users 这一行
         if (entityManager.find(User.class, userId, LockModeType.PESSIMISTIC_WRITE) == null) return false;
+        // 在官网注销的人用户行还在：注销那一刻还在路上的点击不再记，否则没有注销时间，永远不删
+        if (bindings.closedOnWebsite(userId)) return false;
         backfill(userId);
         return true;
     }
