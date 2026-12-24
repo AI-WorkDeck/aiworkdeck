@@ -11,7 +11,9 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -184,6 +186,48 @@ class AssignmentToolOfferingTest {
                 || prompts.contains("This tool is not available for this run; please finish using the files you have already read."),
                 "the plain refusal goes back to the model");
         assertFalse(prompts.contains("standing-instruction run can only read") || prompts.contains("ASK mode permits"), prompts);
+    }
+
+    @Test
+    @DisplayName("交办运行：只多了只读的 task_list；task_create / task_update（含标记完成）等写入工具不下发，点名也不执行")
+    void taskWriteToolsStayClosedInRunsOnlyTheReadToolOpens() {
+        java.util.Set<String> allowed = com.checkba.service.ai.AgentOrchestratorAssignmentAccess.allowlist();
+        assertEquals(java.util.Set.of("extract_file_text", "list_attached_files", "review_files",
+                "memory_list", "memory_read", "memory_search", "task_list"), allowed);
+        com.checkba.service.ai.ToolRegistry registry = new com.checkba.service.ai.ToolRegistry(
+                RealToolBeans.instantiateAll(), new com.checkba.service.ai.PluginService(),
+                new com.checkba.service.ai.ClientCapabilityService());
+        registry.init();
+        for (String name : allowed) assertTrue(registry.isReadOnlyTool(name), name);
+        List<String> run = firstCallOffered(runCase("assignment-calendar", ConversationIssuanceService.ASSIGNMENT_SCOPE, "<final>ok</final>"));
+        assertTrue(run.contains("task_list"), run.toString());
+        assertFalse(firstCallOffered(runCase("ask-calendar", null, "<final>ok</final>")).contains("task_list"), "ordinary Ask chats unchanged");
+        for (String call : List.of("task_create(title=\"x\", dueDate=\"2027-01-15\")", "task_update(taskId=1, status=\"DONE\")",
+                "tag_file(fileId=1, tag=\"x\")", "save_memory(content=\"x\")")) {
+            String tool = call.substring(0, call.indexOf('('));
+            assertTrue(registry.hasTool(tool) && !registry.isReadOnlyTool(tool), tool + " is a real write tool");
+            assertFalse(run.contains(tool), tool);
+            EvalHarness.RunResult r = EvalHarness.run(runCase("assignment-write-" + tool, ConversationIssuanceService.ASSIGNMENT_SCOPE,
+                    "<process name=\"写\"><tool_code>" + call + "</tool_code></process>"));
+            assertTrue(r.dispatches().stream().noneMatch(d -> d.resolvedName().equals(tool)), r.dispatches().toString());
+        }
+    }
+
+    @Test
+    @DisplayName("交办运行：日程查成 / 没查成记在读取账上（结果开头「已看」那一行据此写），没查就是没查")
+    void theLedgerRecordsWhetherTheCalendarWasRead() {
+        String scope = ConversationIssuanceService.ASSIGNMENT_SCOPE, call = "<process name=\"查日程\"><tool_code>task_list()</tool_code></process>";
+        EvalHarness.run(runCase("calendar-none", scope, "<final>ok</final>"));
+        assertNull(com.checkba.service.ai.FileReadLedger.of("eval-calendar-none").schedule());
+        EvalHarness.RunResult ok = EvalHarness.run(runCase("calendar-ok", scope, call));
+        assertTrue(ok.dispatches().stream().anyMatch(d -> d.resolvedName().equals("task_list")), ok.dispatches().toString());
+        assertEquals(Boolean.TRUE, com.checkba.service.ai.FileReadLedger.of("eval-calendar-ok").schedule());
+        EvalCase failed = runCase("calendar-failed", scope, call);
+        failed.toolStubs.put("task_list", "错误：本案的日程和待办读取出错，这次没有查到。");
+        EvalHarness.run(failed);
+        assertEquals(Boolean.FALSE, com.checkba.service.ai.FileReadLedger.of("eval-calendar-failed").schedule());
+        com.checkba.service.ai.FileReadLedger.recordSchedule("eval-calendar-ok", false);
+        assertEquals(Boolean.TRUE, com.checkba.service.ai.FileReadLedger.of("eval-calendar-ok").schedule(), "read once stays read");
     }
 
     private static String fragment(String stem, boolean english) throws Exception {
