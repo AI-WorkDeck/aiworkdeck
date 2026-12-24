@@ -44,11 +44,13 @@ final class StandingClock {
     private static final String ZH_ME = "(?:提醒|告诉|通知|发给|推给|[给帮替向跟让发])我(?![方司行所国家的]|打电话)";
     private static final String ZH_ASK = "(?:" + ZH_ME
             + "|[把将][^。！？!?；;]{0,100}?(?:" + ZH_ME + "|列|整理|汇总|总结|过一遍)"
-            + "|提醒|列出|列一下|整理|汇总|总结|看一[下眼遍]|查一下|过一遍|出一?份|写一?份)";
+            + "|提醒|列出|列一下|整理|汇总|总结|看一[下眼遍]|查一下|过一遍|出一?份|写一?份|(?:检查|核对)一[下遍]|我(?:需要|想要|要)(?:看到|收到)?一?份)";
     private static final String TIME = "(?:®+©|©®)";
     private static final List<Pattern> ZH_REQUEST = List.of(
             // 每天 9:00（，）提醒我……
             Pattern.compile("(?:^|[，,：:、。！!；;])" + ZH_OPEN + TIME + "(?:[和、跟]?©)*(?:之?前|左右)?[，,：:、]?" + ZH_ADV + ZH_ASK),
+            // 每天 9:00，所有案件待办汇总给我
+            Pattern.compile("(?:^|[，,：:、。！!；;])" + ZH_OPEN + TIME + "[，,](?:(?![他她它]|对方|被告|原告|公司|法院|客户)[^。！？!?；;，,®©]){1,30}?(?:汇总|整理|总结|列|发)好?给我(?!方)"),
             // 提醒我每天 9:00 看期限
             Pattern.compile("^" + ZH_OPEN + "(?<=提醒我)" + TIME + "(?!之?前|[，,的有是付支交到上下打开])"),
             // 每天把待办整理好，9:00 发我
@@ -70,17 +72,18 @@ final class StandingClock {
             + "|(?<w>" + EN_DAY + ")|(?<o>weekday|workday|business day|working day|month(?:\\s+on\\s+the\\s+\\d{1,2}(?:st|nd|rd|th)?)?))"
             + "|(?<d2>daily)|(?:weekly\\s+on|every\\s+week\\s+on)\\s+(?<w2>" + EN_DAY + ")s?|(?<o2>monthly(?:\\s+on\\s+the\\s+\\d{1,2}(?:st|nd|rd|th)?)?))\\b");
     private static final Pattern EN_CLOCK = Pattern.compile("(?:\\b(?:at|by)\\s+)?(?<![\\d:.])(?:(?<h>\\d{1,2})(?::(?<m>[0-5]\\d))?\\s?(?<ap>am|pm)\\b"
-            + "|(?<h2>\\d{1,2}):(?<m2>[0-5]\\d)(?![\\d:])|(?<=at )(?<h3>\\d{1,2})(?=\\s*(?:$|[,;.!]|o'clock|sharp|every|each))(?:\\s*(?:o'clock|sharp))?)"
+            + "|(?<h2>\\d{1,2}):(?<m2>[0-5]\\d)(?![\\d:])|(?<=at )(?<h3>\\d{1,2})\\b(?=\\s*(?:$|[,;.!]|[a-z]))(?!\\s*(?:percent|per|days?|weeks?|months?|hours?|minutes?|[a-z]+\\s+(?:street|road|avenue))\\b)(?:\\s*(?:o'clock|sharp))?)"
             + "(?:\\s+in\\s+the\\s+(?<p>morning|afternoon|evening))?");
     private static final String EN_OPEN = "(?:(?:from now on|going forward|please|okay|ok|also|can you|could you|would you|will you|i want you to"
             + "|i'd like you to|i would like you to|automatically)[\\s,:]*)*+";
     private static final String EN_ASK = "(?:send|give|remind|tell|show|email|list|summari[sz]e|prepare|brief|draft|write|compile|notify|review|check|go through|let me know)"
-            + "\\b(?!\\s+(?:is|are|was|were|must|shall|has|have|meetings?)\\b)";
+            + "\\b(?!-|\\s+(?:is|are|was|were|must|shall|has|have|meetings?)\\b)";
     private static final String EN_TIME = "(?:®[\\s,]*©|©[\\s,]*®)";
     private static final String EN_GAP = "(?:(?!\\b(?:that|which|who|whose|when|where|start\\w*|held|begin\\w*|pays?|paid|due|hearings?|payments?|scheduled)\\b)[^®©:]){0,120}";
     private static final List<Pattern> EN_REQUEST = List.of(
             Pattern.compile("^" + EN_OPEN + EN_TIME + "[\\s,:]*" + EN_OPEN + EN_ASK),
             Pattern.compile("^" + EN_OPEN + EN_ASK + EN_GAP + EN_TIME + "(?:\\s*$|[\\s]*,|\\s+(?:to|about|with|of|what|if)\\b)"),
+            Pattern.compile("^" + EN_OPEN + "(?:(?:do )?the same(?: thing)?|i(?:'d like| would like| want| need) (?:an?|my|the)\\b" + EN_GAP + ")\\s*" + EN_TIME + "\\s*$"),
             Pattern.compile("^" + EN_OPEN + "®[\\s,]*" + EN_OPEN + EN_ASK + EN_GAP + "©\\s*(?:$|,)"),
             Pattern.compile("^" + EN_OPEN + "(?:set up|create|schedule)\\s+an?\\s+®[^®©]{0,40}[:,]\\s*©[\\s,]*" + EN_ASK));
     private static final Pattern EN_NOT = Pattern.compile("\\b(?:stop|cancel|delete|pause|don't|do not|no longer|instead of)\\b");
@@ -106,9 +109,6 @@ final class StandingClock {
         return kind.matches("[1-7]") ? new Reading(AssistantAssignment.WEEKLY, Integer.valueOf(kind), time) : null;
     }
 
-    private static final Pattern WEEKDAYS = Pattern.compile("工作日|\\b(?:every|each)\\s+(?:weekday|workday|business day|working day)\\b|\\bon\\s+weekdays\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern LONGER = Pattern.compile("每\\s*个?\\s*(?:月|季度|年)|\\b(?:every|each)\\s+(?:month|quarter|year)\\b|\\b(?:monthly|quarterly|yearly|annually)\\b", Pattern.CASE_INSENSITIVE);
-
     /** 贴在交办提示末尾、只给模型看的一句：读出的频率与时间，或「这种频率设不了，先问律师」；读不出时为空串。 */
     static String note(String text) {
         if (text == null) return "";
@@ -116,13 +116,15 @@ final class StandingClock {
         if (r == null) {
             String offerZh, offerEn;
             Scan s = scan(text);
-            if (WEEKDAYS.matcher(text).find()) {
+            // 只看这句请求自己的重复词：别处的「3 个工作日内」「每月底我再看」不算，那些照常可以设
+            String kind = s == null ? "" : s.unsupported();
+            if ("O".equals(kind)) {
                 offerZh = "这里最接近的是“每天”，不是每周一";
                 offerEn = "the closest here is \"every day\", not \"every Monday\"";
-            } else if (LONGER.matcher(text).find()) {
+            } else if ("M".equals(kind)) {
                 offerZh = "律师要的频率没有接近的，说明照原话设不了，可以问要不要改成每周某一天";
                 offerEn = "nothing is close to what was asked, so say it cannot be done as asked; one day each week may be offered";
-            } else if (s != null && s.kinds.contains("X")) {
+            } else if ("X".equals(kind)) {
                 offerZh = "这里可以每周只选一天，或改成每天";
                 offerEn = "here that is one of the days, or every day";
             } else {
@@ -150,8 +152,16 @@ final class StandingClock {
         return s.substring(0, 1).toUpperCase(Locale.ROOT) + s.substring(1);
     }
 
-    /** kinds：D 每天、1–7 每周几、X 其他或多个；times：HH:mm，读不准的记 ?钟点；rest：去掉时间之后的原句。 */
-    private record Scan(boolean zh, Set<String> kinds, Set<String> times, String rest) {}
+    /** kinds：D 每天、1–7 每周几、X 一周多天、O 工作日、M 每月；times：HH:mm，读不准的记 ?钟点；rest：去掉时间之后的原句。 */
+    private record Scan(boolean zh, Set<String> kinds, Set<String> times, String rest) {
+        /** 交办工具设不了的那种频率（O / M / X）；设得了或说法不止一种时为空串。 */
+        String unsupported() {
+            Set<String> k = new HashSet<>(kinds);
+            if (k.contains("O")) k.remove("D"); // 「工作日每天」
+            String only = k.size() == 1 ? k.iterator().next() : "";
+            return only.matches("[OMX]") ? only : "";
+        }
+    }
 
     private static Scan scan(String text) {
         if (text == null || text.length() > 2000 || text.stripLeading().startsWith("<ask_user_answer")) return null;
@@ -166,7 +176,7 @@ final class StandingClock {
         Set<String> kinds = new HashSet<>(), times = new HashSet<>();
         String marked = ZH_REPEAT.matcher(s).replaceAll(m -> {
             String w = m.group(2);
-            kinds.add(m.group(1) != null ? "D" : w != null && w.length() == 1 ? String.valueOf(Math.min(ZH_DAYS.indexOf(w) + 1, 7)) : "X");
+            kinds.add(m.group(1) != null ? "D" : w != null ? w.length() == 1 ? String.valueOf(Math.min(ZH_DAYS.indexOf(w) + 1, 7)) : "X" : m.group().contains("月") ? "M" : "O");
             return "®";
         });
         String unmarked = ZH_CLOCK.matcher(marked).replaceAll("");
@@ -197,7 +207,7 @@ final class StandingClock {
                 String w = m.group(3) != null ? m.group(3) : m.group(6);
                 if (m.group(2) != null) dayPart.add(m.group(2));
                 kinds.add(w != null ? String.valueOf(List.of(EN_DAY.split("\\|")).indexOf(w) + 1)
-                        : m.group(1) != null || m.group(2) != null || m.group(5) != null ? "D" : "X");
+                        : m.group(1) != null || m.group(2) != null || m.group(5) != null ? "D" : m.group().contains("month") ? "M" : "O");
                 return "®";
             });
             boolean strayPeriod = Pattern.compile("\\b(?:morning|afternoon|evening|tonight|night|noon)\\b")

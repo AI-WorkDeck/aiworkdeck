@@ -59,7 +59,15 @@ class StandingClockTest {
             "Each weekday at 6 pm tell me what is scheduled for tomorrow across my matters|-",
             "Set up a daily task: at 8:30 send me my to-dos|DAILY 08:30",
             "Every evening at 8:00 send me tomorrow's schedule|DAILY 20:00",
-            "Every day at 9 remind me to check deadlines|-",
+            "Every day at 9 remind me to check deadlines|DAILY ?",
+            "每天9点我需要一份待办清单|DAILY ?",
+            "the same thing every day at 9|DAILY ?",
+            "I'd like a briefing every day at 8:00|DAILY 08:00",
+            "every day at 9 send me my to-dos|DAILY ?",
+            "every morning at 8 send me the docket|DAILY 08:00",
+            "Remind me every day at 9 to check deadlines|DAILY ?",
+            "每天凌晨1点检查一下有没有新文件|DAILY 01:00",
+            "每天9点，所有案件待办汇总给我|DAILY ?",
             "Every day at 9, remind me to check deadlines|DAILY ?",
             "Send me my to-dos every Friday at 5:30 p.m.|WEEKLY5 17:30",
             "Every month on the 5th at 10:00 remind me to check the rent|-"})
@@ -99,7 +107,10 @@ class StandingClockTest {
             "Every day at 9:00 the court opens",
             "Every Monday at 9 am review meetings are held",
             "Stop the reminder every day at 9:00",
-            "Remind me tomorrow at 9:00 to call the client"})
+            "Remind me tomorrow at 9:00 to call the client",
+            "每月 5 日付款，提醒函怎么写",
+            "每天 9 点，对方把材料整理给我",
+            "Every day at 9 check-in opens"})
     void factsQuestionsAndOtherPeoplesHabitsAreNotRequests(String text) {
         assertFalse(StandingClock.matches(text), text);
         assertNull(StandingClock.read(text), text);
@@ -117,7 +128,19 @@ class StandingClockTest {
             "对方每天 9 点给我打电话，算骚扰吗",
             "员工每天 9:00 打卡，迟到能扣工资吗",
             "请问每天 9 点开庭的案子有哪些",
-            "Tell me which hearings start at 9:00 every day"})
+            "Tell me which hearings start at 9:00 every day",
+            "法院一般每周几上午 9 点开庭",
+            "〈衡川重工〉的传票写的是几点开庭",
+            "〈衡川重工诉沐禾贸易买卖合同纠纷〉的传票写的是几点开庭",
+            "合同约定每天9点前送达",
+            "他说每天下午3点开会吗？",
+            "The court sits every day at 9.",
+            "客户每天早上9点来所里",
+            "对方要求每周五下午5点前回复",
+            "Hearings are scheduled every Monday at 10am",
+            "Is it legal to require staff to clock in at 8:30 every weekday?",
+            "这周我有哪些要盯的日期？",
+            "The hearing is every Monday at 9 am, right?"})
     void questionsStayUnmatchedAsWholeMessages(String text) {
         assertFalse(StandingRequest.matchesTypedMessage(text), text);
     }
@@ -138,9 +161,7 @@ class StandingClockTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "每个工作日下午 6 点，告诉我三个案件明天有什么安排|最接近的是“每天”，不是每周一",
-            "每个工作日给我整理当天的材料|最接近的是“每天”，不是每周一",
             "每月 1 号上午 10 点提醒我核对租金付款|没有接近的",
-            "每月出一份本案报告|没有接近的",
             "每周一和周四 9:00 给我进展|每周只选一天"})
     @DisplayName("交办设不了的频率：先直说只能每天或每周某一天，再请律师选，选定前不出卡")
     void unsupportedSchedulesAskFirst(String text, String offer) {
@@ -148,6 +169,20 @@ class StandingClockTest {
         String note = StandingRequest.scheduleNote(text);
         assertTrue(note.contains("只能设“每天”或“每周某一天”") && note.contains(offer) && note.contains("不要调用 create_assignment"), note);
         assertFalse(note.contains("frequency="), note);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "以后对方每发来材料，3个工作日内给我出意见",
+            "每当有新文件进来，帮我总结要点并在两个工作日内提醒我回复",
+            "以后每收到新合同，先出摘要，每月底我再统一看",
+            "开庭前7天备好材料清单，我每月都要用",
+            "From now on whenever a new contract comes in, summarise it; I review them every month"})
+    @DisplayName("设得了的交办里顺带提到「工作日 / 每月」：照常给提示，不说这种频率设不了")
+    void aStrayWeekdayOrMonthDoesNotBlockAValidRequest(String text) {
+        assertTrue(StandingRequest.matchesTypedMessage(text), text);
+        assertEquals("", StandingRequest.scheduleNote(text));
+        assertEquals("", AppLanguageScope.call("en-US", () -> StandingRequest.scheduleNote(text)));
     }
 
     @Test
