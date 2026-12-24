@@ -22,13 +22,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class GitRepoLinkStore {
 
     private final AddinGitRepoLinkRepository links;
+    private final com.checkba.repository.AccountBindingRepository bindings;
     private final EntityManager entityManager;
 
-    /** @return 账户或项目已经不在时为 null，什么都没存 */
+    /** @return 账户已注销、或项目已经不在时为 null，什么都没存 */
     @Transactional
     public AddinGitRepoLink save(AddinGitRepoLink link) {
         if (entityManager.find(User.class, link.getUserId(), LockModeType.PESSIMISTIC_WRITE) == null
+                || bindings.closedOnWebsite(link.getUserId())
                 || entityManager.find(Project.class, link.getCloudProjectId(), LockModeType.PESSIMISTIC_WRITE) == null) return null;
         return links.save(link);
+    }
+
+    /** 项目没建成，连同这期间存下的关联一起删；要么都删，要么都留。 */
+    @Transactional
+    public void deleteWithProject(Long projectId) {
+        Project project = entityManager.find(Project.class, projectId, LockModeType.PESSIMISTIC_WRITE);
+        links.deleteByCloudProjectId(projectId);
+        if (project != null) entityManager.remove(project);
     }
 }

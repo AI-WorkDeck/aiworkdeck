@@ -41,4 +41,7 @@ public class AccountBinding {
     private LocalDateTime createdAt;
 
     private LocalDateTime lastLoginAt;
+
+    /** 官网账户的注销时间。这边的用户与数据还在，但登录已全部作废：注销那一刻还在路上的请求不许再存东西。 */
+    private java.time.Instant closedAt;
 }

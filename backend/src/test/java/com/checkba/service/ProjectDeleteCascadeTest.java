@@ -98,6 +98,7 @@ class ProjectDeleteCascadeTest {
     @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
     @Autowired private com.checkba.service.addin.GitRepoLinkStore gitRepoLinkStore;
     @Autowired private com.checkba.repository.UserRepository users;
+    @Autowired private com.checkba.repository.AccountBindingRepository bindings;
 
     @Test
     void deleteProject_removesReviewRulesAndQuotedContractSnapshots() throws IOException {
@@ -175,9 +176,24 @@ class ProjectDeleteCascadeTest {
         link.setCloudProjectId(other);
         link.setUserId(987_654_321L);
         org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link), "account gone");
+        link.setUserId(userId);
+        var binding = new com.checkba.model.entity.AccountBinding();
+        binding.setExternalAccountId("closed-on-website");
+        binding.setUserId(userId);
+        binding.setCreatedAt(java.time.LocalDateTime.now());
+        binding.setClosedAt(java.time.Instant.now());
+        bindings.saveAndFlush(binding);
+        try {
+            org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link), "account closed on the website, its user row is still there");
+        } finally {
+            bindings.delete(binding);
+        }
+        org.junit.jupiter.api.Assertions.assertNotNull(gitRepoLinkStore.save(link));
+        gitRepoLinkStore.deleteWithProject(other);
+        assertFalse(projectRepository.existsById(other));
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(userId, other).isEmpty());
         assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(userId, projectId).isEmpty());
         assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(987_654_321L, other).isEmpty());
-        projectService.deleteProject(other);
     }
 
     @Test

@@ -311,6 +311,8 @@ class SignInChangeServiceTest {
         list.add(new SignInChange(2, "acc-owner", true, Instant.now(), List.of(), true));
         service.poll();
         assertEquals(List.of(OTHER), gitRepoLinks.findAll().stream().map(l -> l.getUserId()).toList());
+        assertTrue(bindings.closedOnWebsite(OWNER), "a request still on its way must not store anything any more");
+        assertFalse(bindings.closedOnWebsite(OTHER));
     }
 
     @Test
@@ -318,7 +320,7 @@ class SignInChangeServiceTest {
         gitLink(OWNER, 1L);
         gitLink(OTHER, 1L);
         gitLink(OWNER, 2L);
-        assertEquals(2, gitRepoLinks.deleteByCloudProjectId(1L));
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(s -> assertEquals(2, gitRepoLinks.deleteByCloudProjectId(1L)));
         assertEquals(List.of(2L), gitRepoLinks.findAll().stream().map(l -> l.getCloudProjectId()).toList());
     }
 

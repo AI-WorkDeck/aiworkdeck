@@ -70,6 +70,8 @@ public class SignInChangeService {
     private final MobileCalendarDeliveryRepository deliveries;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
     private final TransactionTemplate transaction;
     private boolean failing;
 
@@ -160,6 +162,11 @@ public class SignInChangeService {
             Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
             int ended;
             if (change.deleted()) {
+                // 与还在路上的请求排队：它们存东西前也锁这一行，再看 closedAt
+                if (entityManager != null)
+                    entityManager.find(com.checkba.model.entity.User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+                binding.setClosedAt(change.at());
+                bindings.save(binding);
                 // 官网账户已注销：不论签发早晚，全部作废
                 ended = deviceTokens.revokeWhere(userId, t -> true);
                 sessions.deleteByUserId(userId);
