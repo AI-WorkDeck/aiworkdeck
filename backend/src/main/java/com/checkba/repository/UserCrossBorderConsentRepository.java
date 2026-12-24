@@ -20,6 +20,10 @@ public interface UserCrossBorderConsentRepository extends JpaRepository<UserCros
             + "and c.noticeVersion = :version and c.withdrawnAt is null")
     Optional<Instant> validSince(@Param("userId") Long userId, @Param("site") String site, @Param("version") String version);
 
+    /** 还没撤回的那次同意是对哪一版告知的。 */
+    @Query("select c.noticeVersion from UserCrossBorderConsent c where c.userId = :userId and c.site = :site and c.withdrawnAt is null")
+    Optional<String> versionInForce(@Param("userId") Long userId, @Param("site") String site);
+
     @Query("select count(c) > 0 from UserCrossBorderConsent c where c.userId = :userId and c.site = :site and c.withdrawnAt is not null")
     boolean saidNo(@Param("userId") Long userId, @Param("site") String site);
 

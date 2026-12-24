@@ -42,6 +42,22 @@ class AccountDeletionServiceTest {
     }
 
     @Test
+    void keepsTheRecordOfConsentAsProofWhenDeletingAccount() {
+        // dev-board#2650: closed before the row it is taken from, and before the binding that names the account
+        Fixture f = fixture(List.of());
+        var records = mock(com.checkba.service.ai.CrossBorderConsentRecordService.class);
+        var current = mock(com.checkba.repository.UserCrossBorderConsentRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "crossBorderRecords", records);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.svc(), "crossBorderConsents", current);
+        var bindings = org.springframework.test.util.ReflectionTestUtils.getField(f.svc(), "bindingRepository");
+        f.svc().deleteAccount(7L);
+        var order = inOrder(records, current, bindings);
+        order.verify(records).close(7L);
+        order.verify(current).deleteById(7L);
+        order.verify((com.checkba.repository.AccountBindingRepository) bindings).deleteByUserId(7L);
+    }
+
+    @Test
     void removesLocalSuggestionFeedbackWhenDeletingAccount() {
         Fixture f = fixture(List.of());
         var suggestions = mock(com.checkba.repository.ChatSuggestionRepository.class);

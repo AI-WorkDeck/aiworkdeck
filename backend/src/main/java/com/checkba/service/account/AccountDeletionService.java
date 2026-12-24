@@ -98,6 +98,8 @@ public class AccountDeletionService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.UserCrossBorderConsentRepository crossBorderConsents;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.ai.CrossBorderConsentRecordService crossBorderRecords;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileProjectSummaryRepository assistantSummaries;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileAssistantTurnRepository assistantTurns;
@@ -176,6 +178,8 @@ public class AccountDeletionService {
         if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
+        // 每次同意、撤回的留痕是证明：留下，从现在起算三年（dev-board#2650）；只删现状那一行
+        if (crossBorderRecords != null) crossBorderRecords.close(userId);
         if (crossBorderConsents != null) crossBorderConsents.deleteById(userId);
         if (calendarDeliveries != null) calendarDeliveries.deleteByUserId(userId);
         if (calendarPushDevices != null) calendarPushDevices.deleteByUserId(userId);

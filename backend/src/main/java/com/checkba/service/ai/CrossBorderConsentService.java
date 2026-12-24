@@ -266,14 +266,27 @@ public class CrossBorderConsentService {
                         + "Close and reopen the AI WorkDeck add-in in Word, Excel or PowerPoint, then send again to see the option.");
     }
 
-    /** 已有有效同意时不改时间；两个窗格同时点也只记第一次。只记当前站点、当前告知版本。 */
+    private CrossBorderConsentRecordService consentRecords;
+
+    @Autowired(required = false)
+    void setConsentRecords(CrossBorderConsentRecordService consentRecords) {
+        this.consentRecords = consentRecords;
+    }
+
+    /** 已有有效同意时不改时间；两个窗格同时点也只记第一次。只记当前站点、当前告知版本。每次真的改变都另留一行。 */
     public void recordForUser(Long userId) {
         if (!appliesToCurrentSite()) return;
         FirstCreate.run(transactions, () -> {
+            if (!consentRecords.prepare(userId)) return null;
             String site = siteProfileService.currentSite();
+            Instant now = Instant.now();
             // 一条语句里判断并改：已经有效的那行碰都不碰，先点的时间不会被后点的盖掉
-            if (userConsents.renew(userId, site, NOTICE_VERSION, Instant.now()) > 0 || validSince(userId) != null) return null;
-            return userConsents.insert(userId, site, NOTICE_VERSION, Instant.now());
+            if (userConsents.renew(userId, site, NOTICE_VERSION, now) == 0) {
+                if (validSince(userId) != null) return null;
+                userConsents.insert(userId, site, NOTICE_VERSION, now);
+            }
+            consentRecords.add(userId, true, NOTICE_VERSION, now);
+            return null;
         });
     }
 
@@ -281,12 +294,18 @@ public class CrossBorderConsentService {
     public void withdrawForUser(Long userId) {
         if (!appliesToCurrentSite()) return;
         FirstCreate.run(transactions, () -> {
+            if (!consentRecords.prepare(userId)) return null;
             String site = siteProfileService.currentSite();
             Instant now = Instant.now();
+            // 撤回的是哪一版的同意就记哪一版
+            String version = userConsents.versionInForce(userId, site).orElse(NOTICE_VERSION);
             // 只有「不」真的在库里才算完。别的窗格刚插进来一条同意时，插入会撞唯一键，由 FirstCreate 重来并撤回它
-            if (userConsents.withdraw(userId, site, now) > 0 || userConsents.replaceWithNo(userId, site, NOTICE_VERSION, now) > 0
-                    || saidNo(userId)) return null;
-            return userConsents.insertNo(userId, site, NOTICE_VERSION, now);
+            if (userConsents.withdraw(userId, site, now) == 0 && userConsents.replaceWithNo(userId, site, NOTICE_VERSION, now) == 0) {
+                if (saidNo(userId)) return null;
+                userConsents.insertNo(userId, site, NOTICE_VERSION, now);
+            }
+            consentRecords.add(userId, false, version, now);
+            return null;
         });
     }
 
