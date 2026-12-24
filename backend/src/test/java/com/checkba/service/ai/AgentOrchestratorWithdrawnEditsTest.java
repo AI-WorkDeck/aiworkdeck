@@ -35,6 +35,7 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -228,16 +229,23 @@ class AgentOrchestratorWithdrawnEditsTest {
                     Map.of("name", "标题 1", "text", "案件汇报"), Map.of("name", "内容 2", "text", slideBody))));
         }
         if ("list_revisions".equals(action)) {
-            return JSON.writeValueAsString(Map.of("success", true, "count", revisions.size(), "revisions", revisions));
+            Map<String, Object> result = new java.util.HashMap<>(Map.of("success", true, "count", revisions.size(), "revisions", revisions));
+            if (aiAuthors != null) result.put("aiAuthors", aiAuthors);
+            return JSON.writeValueAsString(result);
         }
         return "{\"success\":true}";
     }
 
+    /** The AI names the editor sends with list_revisions; null for an editor that sends none. */
+    private List<String> aiAuthors;
+
+    private String aiAuthor = "AI WorkDeck";
+
     private void aiEdit() {
         paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_AI);
         revisions = List.of(
-                Map.of("index", 0, "type", "Insert", "author", "AI WorkDeck", "text", "0.1"),
-                Map.of("index", 1, "type", "Delete", "author", "AI WorkDeck", "text", "0.05"));
+                Map.of("index", 0, "type", "Insert", "author", aiAuthor, "text", "0.1"),
+                Map.of("index", 1, "type", "Delete", "author", aiAuthor, "text", "0.05"));
     }
 
     /** One user turn; returns the text of the last user message the model was given on its first call. */
@@ -293,6 +301,35 @@ class AgentOrchestratorWithdrawnEditsTest {
         assertTrue(prompt.contains("不要再当作文档现在的措辞引用"), prompt);
         assertFalse(prompt.contains("仍待处理"), "a rejected edit is not pending:\n" + prompt);
         assertFalse(prompt.contains("撤销本次 AI 修改"), "Reject is not Undo:\n" + prompt);
+    }
+
+    @Test
+    @DisplayName("AI 的修订按编辑器给的署名认：换了品牌、或文档先前在别的产品里改过，都认得出")
+    void aiEditsAreRecognisedByTheNamesTheEditorSends() {
+        Map<String, List<String>> expected = Map.of(
+                // a renamed build signs with its own AI name
+                "{\"aiAuthors\":[\"Acme AI\"],\"revisions\":[{\"author\":\"Acme AI\",\"text\":\"a\"},{\"author\":\"王律师\",\"text\":\"b\"}]}", List.of("a"),
+                // the document was edited in the original product, or in two others before
+                "{\"aiAuthors\":[\"Acme AI\",\"Solo AI\"],\"revisions\":[{\"author\":\"AI WorkDeck\",\"text\":\"a\"},{\"author\":\"Solo AI\",\"text\":\"b\"}]}", List.of("a", "b"),
+                // an editor that sends no names
+                "{\"revisions\":[{\"author\":\"AI WorkDeck\",\"text\":\"a\"},{\"author\":\"Acme AI\",\"text\":\"b\"},{\"text\":\"c\"}]}", List.of("a"));
+        expected.forEach((raw, texts) -> assertEquals(texts,
+                AgentOrchestrator.aiRevisionsOf(raw).stream().map(EditStateLedger.Revision::text).toList(), raw));
+    }
+
+    @Test
+    @DisplayName("换了品牌的产品：用户拒绝 AI 的修订，下一轮同样告诉模型已撤回")
+    void rejectedEditOfARenamedBuildIsReportedAsWithdrawn() {
+        aiAuthors = List.of("Acme AI");
+        aiAuthor = "Acme AI";
+        aiChangesThePenaltyRate("conv-renamed");
+        paragraphs = List.of("设备采购合同", PAYMENT, PENALTY_OLD);
+        revisions = List.of();
+
+        String prompt = askPenalty("conv-renamed");
+
+        assertTrue(prompt.contains("新增「0.1」：已不再待处理"), prompt);
+        assertFalse(prompt.contains("仍待处理"), prompt);
     }
 
     @Test

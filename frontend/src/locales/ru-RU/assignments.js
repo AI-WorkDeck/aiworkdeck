@@ -49,7 +49,7 @@ export default {
   },
   cost: {
     unknown: "Стоимость неизвестна",
-    notBilled: "Не оплачивается через AI WorkDeck",
+    notBilled: "Не оплачивается через [[brand]]",
     pending: "Идёт расчёт",
     estimate: "Около {amount}",
   },

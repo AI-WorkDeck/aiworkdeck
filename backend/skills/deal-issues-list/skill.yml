@@ -8,8 +8,9 @@ name_en: Deal Issues List
 description: 读取带修订/批注的对方返稿或比对项目内两版交易文件，提炼合伙人级《交易争议清单（Issues List）》，按风险等级列明条款出处、对方修改立场、商业与法律影响、建议回应及退让底线，并直接生成规范 Word 交付件。
 description_en: Analyze counterparty redlines/comments or compare two draft versions in the matter folder to produce a partner-ready Deal Issues List in Word, detailing clause references, counterparty positions, risk levels, recommended responses, fallback positions, and client decisions needed.
 
-author: AI WorkDeck
-author_url: https://www.aiworkdeck.com
+brand_tokens: true
+author: "[[brand]]"
+author_url: "[[web.origin]]"
 version: 1.0.0
 license: AGPL-3.0-or-later
 category: 并购交易

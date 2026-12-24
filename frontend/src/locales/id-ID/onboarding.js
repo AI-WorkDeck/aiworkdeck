@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Edisi Komunitas",
       "tagline": "IDE untuk pengacara.",
       "taglineAccent": "untuk pengacara.",
@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Sedang masuk",
     "loginFailed": "Gagal masuk, silakan coba lagi sesaat lagi",
     "registered": "Akun berhasil dibuat dan masuk",
-    "promoLine": "Program pengembang kreasi bersama: daftar sebelum 30 September 2026 untuk menerima {amount} Credits.",
     "phoneFirst": "Silakan masukkan nomor ponsel Anda",
     "smsCodeFirst": "Silakan masukkan kode SMS",
     "emailCodeFirst": "Silakan masukkan kode surel",
@@ -93,13 +92,14 @@ export default {
     "consentFailed": "Gagal menyimpan. Silakan coba lagi.",
     "consentLater": "Nanti",
     "crossBorderNoticeTitle": "Pemberitahuan transfer lintas batas",
-    "crossBorderNoticeBody": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server AI WorkDeck; situs internasional menggunakan OpenRouter. Teks dan kutipan berkas yang dikirim ke AI digunakan untuk inferensi dan penagihan. Bergantung pada model, pemrosesan dapat berlangsung di luar Tiongkok daratan. Pencabutan persetujuan di Pengaturan menonaktifkan kanal AI platform.",
+    "crossBorderNoticeBody": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server [[brand]]; situs internasional menggunakan OpenRouter. Teks dan kutipan berkas yang dikirim ke AI digunakan untuk inferensi dan penagihan. Bergantung pada model, pemrosesan dapat berlangsung di luar Tiongkok daratan. Pencabutan persetujuan di Pengaturan menonaktifkan kanal AI platform.",
     "agreementRequired": "Centang kotak untuk menyetujui Ketentuan Layanan dan Kebijakan Privasi guna melanjutkan",
     "crossBorderRequired": "Centang persetujuan transfer lintas batas yang terpisah untuk melanjutkan",
     "consentBothRequired": "Centang dulu kedua persetujuan",
     "crossBorderLabelDomestic": "Persetujuan terpisah: konten yang dikirim ke AI dapat diproses di luar Tiongkok daratan",
     "crossBorderNoticeTitleDomestic": "Persetujuan atas kemungkinan pemrosesan di luar Tiongkok daratan",
-    "crossBorderNoticeBodyDomestic": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server AI WorkDeck. Teks dan cuplikan file yang dikirim ke AI digunakan untuk inferensi dan penagihan; tergantung model yang dipilih, konten tersebut dapat diproses di luar Tiongkok daratan. Anda dapat menarik persetujuan di Pengaturan, yang akan menonaktifkan saluran AI platform.",
+    "crossBorderNoticeBodyDomestic": "Situs Tiongkok terhubung ke Alibaba Cloud Bailian melalui server [[brand]]. Teks dan cuplikan file yang dikirim ke AI digunakan untuk inferensi dan penagihan; tergantung model yang dipilih, konten tersebut dapat diproses di luar Tiongkok daratan. Anda dapat menarik persetujuan di Pengaturan, yang akan menonaktifkan saluran AI platform.",
+    "crossBorderNoticeBodyNeutral": "Fitur AI menggunakan layanan model yang dikonfigurasi oleh operator [[brand]]. Teks dan cuplikan file yang dikirim ke AI digunakan untuk inferensi dan penagihan; lokasi pemrosesan bergantung pada layanan tersebut dan mungkin berada di luar negara atau wilayah Anda. Anda dapat menarik persetujuan di Pengaturan, yang akan menonaktifkan saluran AI platform.",
     "crossBorderRequiredDomestic": "Centang persetujuan terpisah atas kemungkinan pemrosesan di luar Tiongkok daratan untuk melanjutkan",
     "switchSiteTitle": "Ganti Situs",
     "switchSiteContent": "Beralih ke \"{name}\" akan menghapus data lokal yang terkait dengan situs saat ini: koneksi akun, cache hak akses yang dibeli, Credits AI platform, dan lisensi apa pun yang dibuka dengan kunci akun (pembukaan kunci dengan kode uji coba tidak terpengaruh).",
@@ -107,7 +107,7 @@ export default {
     "cancel": "Batal",
     "switchFailed": "Gagal mengganti situs. Coba lagi nanti.",
     "rescueFailed": "Masih belum terbuka setelah mengganti situs. Periksa kode dan coba lagi.",
-    "proIntroBanner": "Credits gratis saat mendaftar · Promo Personal Pro ¥9.9/bln (3 bulan pertama)",
+    "proIntroBanner": "Credits gratis saat mendaftar · Promo {plan} {intro}/bln (3 bulan pertama)",
   },
   "hint": {
     "learnMore": "Pelajari Lebih Lanjut",
@@ -119,7 +119,7 @@ export default {
     "purchaseSuccess": "Terbuka",
     "purchaseFailed": "Pembelian gagal",
     "goRecharge": "Isi Ulang",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Dapatkan Personal Pro",
   },
   "identity": {

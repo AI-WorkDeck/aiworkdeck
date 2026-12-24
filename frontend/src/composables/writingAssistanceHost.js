@@ -33,7 +33,7 @@ const preferenceListeners = new Map()
 
 /** Host-scoped vocabulary and explicit lookup. Dependencies stay injectable for isolation tests. */
 export function createWritingAssistanceHost({ projectId, fileId, userId, execute, send, api, storage, writable, language, active = true,
-  openSettings = null, openAccount = null, openRecharge = null, openLegalReference = null, translate = null, onRevise = null, semantic = null, onState = null,
+  openSettings = null, openAccount = null, openRecharge = null, canTopUp = () => true, openLegalReference = null, translate = null, onRevise = null, semantic = null, onState = null,
   timers = { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } }) {
   const session = `${projectId}:${fileId}:${Date.now()}:${Math.random().toString(36).slice(2)}`
   semantic?.bindSession(session)
@@ -112,7 +112,7 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
     if (!disposed) {
       // 每次下发现算：审读模型名（{reviewers}）随 /api/ai/config 晚到，首发之后要能更新
       const labels = writingAssistanceLabels(translate)
-      send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session, writable, language, ...(labels ? { labels } : {}), items: [...enriched, ...items] } })
+      send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session, writable, language, ...(canTopUp() ? {} : { canTopUp: false }), ...(labels ? { labels } : {}), items: [...enriched, ...items] } })
       reportState()
     }
   }

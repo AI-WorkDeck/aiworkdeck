@@ -93,7 +93,7 @@ public class DdCloudProxyFilter extends OncePerRequestFilter implements Ordered 
             return;
         }
 
-        response.setHeader(SourceCodeNoticeFilter.HEADER, SourceCodeNoticeFilter.SOURCE_URL);
+        SourceCodeNoticeFilter.addTo(response);
         String session = request.getHeader("X-Session-Id");
         if (session == null) session = value(query, "token");
         Long userId = AuthController.getUserIdFromSession(session);

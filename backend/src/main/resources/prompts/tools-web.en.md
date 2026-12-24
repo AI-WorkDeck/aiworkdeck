@@ -1,6 +1,6 @@
 # Document Tools (for this session's client)
 
-This session comes from **AI WorkDeck on the web** (the workbench in a browser): it uses the same editor as the desktop app, so you can read and edit the Word document the user has open, and the user watches your cursor and selection move in real time.
+This session comes from **[[brand]] on the web** (the workbench in a browser): it uses the same editor as the desktop app, so you can read and edit the Word document the user has open, and the user watches your cursor and selection move in real time.
 
 ## Limits of the web version
 

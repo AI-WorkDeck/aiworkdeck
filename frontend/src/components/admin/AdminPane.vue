@@ -70,18 +70,21 @@
         <view class="legal-notice">
           <text class="legal-line legal-strong">{{ legalProductLine }}</text>
           <text class="legal-line">{{ $t('admin.legalLicense') }}</text>
-          <view class="legal-line legal-links">
+          <view v-if="LEGAL_URLS" class="legal-line legal-links">
             <text>{{ $t('admin.legalSourceLabel') }}</text>
             <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.source)">{{ LEGAL_URLS.source }}</text>
             <text> · {{ $t('admin.legalLicenseLabel') }}</text>
             <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.license)">LICENSE</text>
-            <text> · {{ $t('admin.legalTrademarkLabel') }}</text>
-            <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.trademarks)">TRADEMARKS.md</text>
+            <template v-if="!UPSTREAM_NOTICE">
+              <text> · {{ $t('admin.legalTrademarkLabel') }}</text>
+              <text class="legal-link" @tap="openLegalLink(LEGAL_URLS.trademarks)">TRADEMARKS.md</text>
+            </template>
           </view>
-          <view class="legal-line legal-links">
+          <view v-if="!UPSTREAM_NOTICE" class="legal-line legal-links">
             <text class="legal-link" @tap="openContributors">{{ $t('admin.legalContributors') }}</text>
           </view>
-          <text class="legal-line">{{ $t('admin.legalTrademark') }}</text>
+          <!-- 换标的产品：版权行只写自己的公司，另起一行原样写明原项目（不翻译）；商标说明是我们自己的，不替别人声明 -->
+          <text class="legal-line">{{ UPSTREAM_NOTICE || $t('admin.legalTrademark') }}</text>
         </view>
       </view>
 
@@ -187,7 +190,7 @@
           <McpConnectionsPanel :focus-id="initialService" />
         </scroll-view>
 
-        <!-- 账户与用量（仅桌面端：连接 AI WorkDeck 账户、余额） -->
+        <!-- 账户与用量（仅桌面端：连接 产品账户、余额） -->
         <scroll-view
           v-else-if="activeNav === 'account'"
           scroll-y
@@ -301,7 +304,7 @@
           <template v-if="accountLoadState === 'ready' && account.connected">
             <!-- 会员钱包卡（dev-board#183）：余额 + 充值 + 等级/成长值/升档进度。
                  原「余额」小指标行（account-metrics）已收进本卡，别再加回去。 -->
-            <SettingsSection :title="$t('admin.walletCardTitle')" :description="siteInUse ? $t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd') : ''">
+            <SettingsSection :title="$t(showTiers ? 'admin.walletCardTitle' : 'admin.walletBalanceLabel')" :description="showTiers && siteInUse ? $t(isCnSite ? 'admin.walletCardSubtitle' : 'admin.walletCardSubtitleUsd') : ''">
                 <view class="provider-card">
                   <view class="wallet-main">
                     <view class="wallet-left">
@@ -309,11 +312,11 @@
                       <text class="wallet-balance-value">{{ walletBalanceText }}</text>
                       <!-- 包晴天积分通道：不在本应用充值（dev-board BQT 积分通道） -->
                       <text v-if="isBqtBilling" class="account-note">{{ $t('admin.bqtPayInApp') }}</text>
-                      <button v-else class="btn-primary wallet-recharge-btn" @tap="showRecharge = true">
+                      <button v-else-if="topUpOffered" class="btn-primary wallet-recharge-btn" @tap="showRecharge = true">
                         {{ $t('admin.rechargeButton') }}
                       </button>
                     </view>
-                    <view v-if="membershipData" class="wallet-right">
+                    <view v-if="membershipData && showTiers" class="wallet-right">
                       <view class="wallet-tier-row">
                         <text class="wallet-tier-badge">{{ membershipTierName }}</text>
                         <text class="wallet-growth">{{ $t('admin.growthPointsLabel', { points: membershipData.growthPoints || 0 }) }}</text>
@@ -360,7 +363,7 @@
                     <text v-else class="account-note">{{ $t('admin.bqtPriorityNote') }}</text>
                   </view>
                   <!-- 兑换码 / Circle 联盟所邀请码绑定入口（储值入口，包晴天积分通道不显示） -->
-                  <view v-if="!isBqtBilling" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,0.06);">
+                  <view v-if="codesOffered && !isBqtBilling" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(0,0,0,0.06);">
                     <text style="font-size: 12px; opacity: 0.75; display: block; margin-bottom: 6px;">{{ $t('admin.walletRedeemTitle') }}</text>
                     <view style="display: flex; gap: 8px; align-items: center;">
                       <input
@@ -377,7 +380,7 @@
                     </view>
                   </view>
                   <!-- 等级规则：七档表全部来自 getAccountMembership 的 tiers，不在前端硬编码第二份 -->
-                  <view class="wallet-rules">
+                  <view v-if="showTiers" class="wallet-rules">
                     <view class="wallet-rules-head">
                       <text class="wallet-rules-toggle" @tap="tierRulesOpen = !tierRulesOpen">
                         {{ tierRulesOpen ? $t('admin.tierRulesCollapse') : $t('admin.tierRulesToggle') }}
@@ -405,7 +408,7 @@
                 </view>
             </SettingsSection>
 
-            <SettingsSection v-if="subscription && siteInUse" :title="$t('admin.subscriptionTitle')" :description="$t('admin.subscriptionSeparate')">
+            <SettingsSection v-if="subscription && plan" :title="plan.title" :description="$t('admin.subscriptionSeparate')">
               <view v-if="subscription.active" class="provider-card">
                 <text class="provider-name">{{ $t('admin.subscriptionMonth', { used: subscriptionCredits(subscription.monthlyUsedCents), limit: subscriptionCredits(subscription.monthlyLimitCents) }) }}</text>
                 <text class="account-note">{{ $t('admin.subscriptionWeek', { used: subscriptionCredits(subscription.weeklyUsedCents), limit: subscriptionCredits(subscription.weeklyLimitCents) }) }}</text>
@@ -419,9 +422,9 @@
                 </view>
               </view>
               <view v-else class="provider-card">
-                <text class="account-note">{{ $t(isCnSite ? 'admin.subscriptionInactiveNoteCn' : 'admin.subscriptionInactiveNote') }}</text>
+                <text class="account-note">{{ isCnSite ? plan.inactiveOffer : plan.inactiveNote }}</text>
                 <text v-if="isBqtBilling" class="account-note">{{ $t('admin.bqtPayInApp') }}</text>
-                <button v-else class="comp-btn" @tap="isCnSite ? onSubscribePro() : openSubscriptionAccount()">{{ $t(isCnSite ? 'admin.subscriptionSubscribeBtnCn' : 'admin.subscriptionSubscribeBtn') }}</button>
+                <button v-else class="comp-btn" @tap="isCnSite ? onSubscribePro() : openSubscriptionAccount()">{{ isCnSite ? plan.subscribe : $t('admin.subscriptionSubscribeBtn') }}</button>
               </view>
             </SettingsSection>
 
@@ -456,7 +459,7 @@
                     {{ (accountPlatform && accountPlatform.message) || $t('admin.platformUnreachable') }}
                   </text>
                   <!-- 购买在官网完成，桌面端拉一次即可看到新解锁的功能 -->
-                  <text class="account-hint">{{ $t('admin.refreshEntitlementsHint') }}</text>
+                  <text v-if="sellsAnything" class="account-hint">{{ $t('admin.refreshEntitlementsHint') }}</text>
                   <!-- 团队一行（设计 §10.4 第 2 条）：账户与团队是同一件事的两面，
                        在这里看得见「我在不在团队里」，并且能一步走过去。
                        取不到时整行不渲染——不拿「未加入」去顶「没问出来」。 -->
@@ -1097,6 +1100,8 @@
 </template>
 
 <script>
+import { CODES, DOWNLOAD_PAGE, MEMBERSHIP_TIERS, SOURCE_URL, UPSTREAM_NOTICE, asksCrossBorderConsent } from '@/config/brand.js'
+import { canTopUp, planOf, sellsAnything } from '@/utils/offers.js'
 import { errorText } from '@/utils/errorToast.js'
 import {
   getAdminConfig, saveAdminConfig,
@@ -1244,11 +1249,13 @@ export default {
     return {
       // 「关于」区块的三条链接（AGPL §0 告示）。仓库根 LICENSE = AGPL-3.0，
       // 商标说明 = legal/TRADEMARKS.md，都指 master 分支的常驻路径。
-      LEGAL_URLS: {
-        source: 'https://github.com/AI-WorkDeck/aiworkdeck',
-        license: 'https://github.com/AI-WorkDeck/aiworkdeck/blob/master/LICENSE',
-        trademarks: 'https://github.com/AI-WorkDeck/aiworkdeck/blob/master/legal/TRADEMARKS.md',
-      },
+      // 品牌没有给源码地址时整行不显示。
+      UPSTREAM_NOTICE,
+      LEGAL_URLS: SOURCE_URL ? {
+        source: SOURCE_URL,
+        license: `${SOURCE_URL}/blob/master/LICENSE`,
+        trademarks: `${SOURCE_URL}/blob/master/legal/TRADEMARKS.md`,
+      } : null,
       // 侧栏用户卡（头像/昵称/@用户名）。loadUserInfo() 先读缓存再拉 /api/auth/me 合并。
       userInfo: {
         id: null,
@@ -1265,7 +1272,9 @@ export default {
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
       crossBorderConsentAt: '',
-      crossBorderApplies: true,
+      crossBorderApplies: asksCrossBorderConsent(activeSite()),
+      showTiers: MEMBERSHIP_TIERS,
+      codesOffered: CODES,
       // 三组导航（个人 / 系统 / 我的工作）。group 只决定排版分组，可见性一律在 visibleNavItems 里判。
       navItems: [
         // 2026-08-20 从个人中心搬来的四栏（工作记录 / 立案与利冲 / 全部收藏 / 我的待办）现在单列
@@ -1448,12 +1457,13 @@ export default {
       return keys[this.update && this.update.progress && this.update.progress.stage] || 'shell.updatePreparing'
     },
     /**
-     * 「关于」首行：产品名 + 版本 + 版权。品牌名与版本号不进 i18n（专名 + 数字）。
+     * 「关于」首行：产品名 + 版本 + 版权。
      * 版本取自 loadUpdateStatus() 拉回的桌面端状态；浏览器端拿不到，就只显示产品名。
      */
     legalProductLine() {
       const v = this.update.effectiveVersion || this.update.appVersion || ''
-      return (v ? 'AI WorkDeck ' + v : 'AI WorkDeck') + ' · ' + this.$t('admin.legalCopyright')
+      const name = this.$t('common.productName')
+      return (v ? name + ' ' + v : name) + ' · ' + (UPSTREAM_NOTICE ? `© 2026 ${this.$t('admin.legalOwner')}` : this.$t('admin.legalCopyright'))
     },
     isDesktop() {
       return !!(host.model)
@@ -1596,6 +1606,17 @@ export default {
     },
     isCnSite() {
       return this.siteInUse === 'cn'
+    },
+    /** 品牌在当前站点卖的套餐与充值（pricing.json），没有就不显示 */
+    plan() {
+      return planOf(this.siteInUse, this.$t, this.$i18n.locale)
+    },
+    sellsAnything() {
+      return sellsAnything(this.siteInUse)
+    },
+    topUpOffered() {
+      // 站点还不知道时按钮照出，窗口自己会等站点
+      return !this.siteInUse || canTopUp(this.siteInUse)
     },
     walletCurrencySymbol() {
       return this.isCnSite ? '¥' : '$'
@@ -1783,7 +1804,7 @@ export default {
     }
     uni.$on('awd:consent-changed', this._onConsentChanged)
     if (this.isDesktop) {
-      // AI 面板的「AI WorkDeck 云端」选项是否可选，取决于是否已连接账户。
+      // AI 面板的「产品云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
       this.loadPlatformAiAvailability()
       // 名字与头像归谁管 + 默认名时引导一次（每个 accountId 只弹一次）
@@ -2011,7 +2032,7 @@ export default {
       })
     },
     handleUpdateOpenDownload() {
-      const page = (this.update.majorAvailable && this.update.majorAvailable.page) || 'https://www.aiworkdeck.com'
+      const page = (this.update.majorAvailable && this.update.majorAvailable.page) || DOWNLOAD_PAGE
       host.shell.openExternal(page)
     },
     formatUpdateTime(iso) {
@@ -2796,6 +2817,7 @@ export default {
       } catch (e) {
         this.walletData = { loaded: false, available: true, balanceCents: null, circleFirm: null, bqtQingtian: null }
       }
+      if (!this.showTiers) return // the brand has no member levels: do not even ask for them
       try {
         this.membershipData = await getAccountMembership()
       } catch (e) {
@@ -2975,7 +2997,7 @@ export default {
       }
     },
     /**
-     * 「登录 AI WorkDeck 账户」（登录后置，dev-board#1046）：与各功能触发点同一个就地登录弹层。
+     * 「登录 产品账户」（登录后置，dev-board#1046）：与各功能触发点同一个就地登录弹层。
      * 成功后的刷新走 awd:account-changed 广播（onAccountChanged），这里不再重复一遍。
      */
     async onLoginAccount() {
@@ -3200,7 +3222,7 @@ export default {
 <style lang="scss" scoped>
 @import '@/components/settings/settings.scss';
 
-/* AI WorkDeck Color System */
+/* Colour system */
 $brand-mint: var(--awd-mint);
 
 $brand-accent: $brand-mint;
@@ -3210,7 +3232,7 @@ $brand-accent: $brand-mint;
   --awd-font-size-kpi: 22px;
   --awd-font-size-balance: 28px;
   min-height: 100vh;
-  /* AI WorkDeck Palette Background */
+  /* Palette background */
   background: linear-gradient(135deg, var(--awd-bg) 0%, var(--awd-halo-page) 100%);
   display: flex;
   flex-direction: column;

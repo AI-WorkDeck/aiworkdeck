@@ -4,6 +4,7 @@
 const fs = require('fs')
 const path = require('path')
 const { app } = require('electron')
+const { brandText, offeredLocale } = require('./brand')
 
 /**
  * 桌面主进程的应用语言状态（20 语种 + 跟随系统 system，dev-board#1477）。
@@ -438,7 +439,7 @@ function readSaved() {
       return SYSTEM_LANGUAGE_MODE
     }
     const canonical = LOWER_CODE_MAP.get(raw.replace(/_/g, '-').toLowerCase())
-    if (canonical) return canonical
+    if (canonical) return offeredLocale(canonical)
   } catch (e) { /* ignore */ }
   return null
 }
@@ -446,9 +447,9 @@ function readSaved() {
 function guessFromSystem() {
   try {
     const loc = String((app && typeof app.getLocale === 'function' && app.getLocale()) || '')
-    return matchSystemLocale(loc)
+    return offeredLocale(matchSystemLocale(loc))
   } catch (e) {
-    return 'en-US'
+    return offeredLocale('en-US')
   }
 }
 
@@ -488,7 +489,7 @@ function getLowaUiLang() {
 function setAppLanguage(lang) {
   const normalized = normalizeLanguageSetting(lang)
   if (!normalized) return getAppLanguage()
-  const nextResolved = normalized === SYSTEM_LANGUAGE_MODE ? guessFromSystem() : normalized
+  const nextResolved = normalized === SYSTEM_LANGUAGE_MODE ? guessFromSystem() : offeredLocale(normalized)
   const prevResolved = getAppLanguage()
   const prevPref = currentPref
   currentPref = normalized
@@ -510,11 +511,7 @@ function onAppLanguageChange(fn) {
   return () => listeners.delete(fn)
 }
 
-/**
- * 传入 `{ zh: '...', en: '...' }` 返回当前语言对应文案。
- * 对非 zh* 语言优先取 en，缺失时再回退到 zh；zh-TW 没有专门的词时由 zh-hant.js 转换。
- */
-function t(pair) {
+function pick(pair) {
   if (!pair || typeof pair !== 'object') return String(pair || '')
   const lang = getAppLanguage()
   if (pair[lang]) return pair[lang]
@@ -524,6 +521,15 @@ function t(pair) {
     return pair['zh-CN'] || pair.zh || pair['en-US'] || pair.en || ''
   }
   return pair['en-US'] || pair.en || pair['zh-CN'] || pair.zh || ''
+}
+
+/**
+ * 传入 `{ zh: '...', en: '...' }` 返回当前语言对应文案，[[brand]] 等品牌令牌已填好（brand/README.md）。
+ * 对非 zh* 语言优先取 en，缺失时再回退到 zh；zh-TW 没有专门的词时由 zh-hant.js 转换。
+ * 用户的文字（文件名等）不要拼进 pair，拼在结果后面：令牌替换不该碰它。
+ */
+function t(pair) {
+  return brandText(pick(pair), getAppLanguage())
 }
 
 module.exports = {

@@ -16,7 +16,7 @@
   let locale = 'zh-CN';
   function t(key, params) {
     const hit = (L10N[locale] || {})[key] ?? (L10N['en-US'] || {})[key] ?? (L10N['zh-CN'] || {})[key] ?? key;
-    return String(hit).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
+    return (window.awd?.brandText || String)(String(hit)).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
   }
 
   const FIELDS = {

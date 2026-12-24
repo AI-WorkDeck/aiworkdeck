@@ -23,7 +23,7 @@ export default {
   "audioHint": "전사 서비스가 구성되지 않은 경우 이 녹음은 유지 관리자가 들을 수 있도록 그대로 보관되며 삭제되지 않습니다.",
   "contextToggleExpand": "이 피드백과 함께 전송된 컨텍스트 정보 보기 ({summary})",
   "contextToggleCollapse": "이 피드백과 함께 전송된 컨텍스트 정보 숨기기 ({summary})",
-  "submitHint": "제출하면 AI WorkDeck 유지 관리자에게 전달되며, 로컬 사본도 함께 보관되어 설정 → 사용자 피드백에서 확인할 수 있습니다.",
+  "submitHint": "제출하면 [[brand]] 유지 관리자에게 전달되며, 로컬 사본도 함께 보관되어 설정 → 사용자 피드백에서 확인할 수 있습니다.",
   "viewProgress": "진행 상황 보기",
   "retry": "재시도",
   "loading": "불러오는 중…",

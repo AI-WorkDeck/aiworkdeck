@@ -22,7 +22,7 @@ export default {
   "audioHint": "Als er geen transcriptiedienst is ingesteld, blijft deze opname bewaard zodat beheerders haar kunnen beluisteren.",
   "contextToggleExpand": "Meegestuurde contextinformatie bekijken ({summary})",
   "contextToggleCollapse": "Meegestuurde contextinformatie verbergen ({summary})",
-  "submitHint": "Na verzending gaat dit naar de AI WorkDeck-beheerders; een lokale kopie blijft beschikbaar onder Instellingen → Gebruikersfeedback.",
+  "submitHint": "Na verzending gaat dit naar de [[brand]]-beheerders; een lokale kopie blijft beschikbaar onder Instellingen → Gebruikersfeedback.",
   "viewProgress": "Voortgang bekijken",
   "retry": "Opnieuw proberen",
   "loading": "Laden…",

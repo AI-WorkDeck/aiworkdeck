@@ -143,6 +143,23 @@ The command creates an isolated demo account and automatically opens four fictio
 - **Read the engineering notes:** [Running LibreOffice WASM in Electron & Precise LLM Redlines](docs/engineering/libreoffice-wasm-and-reviewable-redlines.md).
 - **Know the data paths:** desktop editing uses local storage by default; cloud models, platform services, hosted add-ins and sync have different data paths. Self-hosting requires configuration and deployment-specific verification. See [Privacy and service data flows](legal/PRIVACY.md) and the [Security, network egress & tamper-evident archive audit](docs/security-and-network-audit.md).
 
+<a id="own-brand"></a>
+
+### Your own brand on your own servers
+
+Names, logo, colours, company, domains, public keys, legal texts and your own AI skills live in one **brand folder** outside this repo. No code changes, so you keep merging our releases. Works from `v0.100.0`; examples are in [`brand/fixtures/`](brand/fixtures/).
+
+```bash
+node brand/tools/new-brand.mjs ~/my-brand --id mybrand --domain example.com --name-zh 产品名 --name-en Name --company-zh 公司全称 --company-en "Company Ltd"
+node brand/tools/validate.mjs --draft ~/my-brand      # what is missing and where to get it
+node brand/tools/validate.mjs --release ~/my-brand    # must pass before a build
+AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # desktop app
+```
+
+[`deploy/self-host/awd-host.sh`](deploy/self-host/awd-host.sh) installs the servers; `BRAND_DIR` in its `host.env` names the brand folder. The website and the phone apps are in [aiworkdeck-website](https://github.com/AI-WorkDeck/aiworkdeck-website) and [aiworkdeck-mobile](https://github.com/AI-WorkDeck/aiworkdeck-mobile) and build from the same folder.
+
+Read first what the code cannot tell you: [brand folder reference](brand/README.md), and three handbooks in Chinese: [rebranding](docs/rebranding.zh-CN.md) · [self-hosting](docs/self-hosting.zh-CN.md) · [own skills](docs/own-skills.zh-CN.md).
+
 <a id="what-you-can-inspect-today"></a>
 
 ## Build with us

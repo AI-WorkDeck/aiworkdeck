@@ -22,7 +22,7 @@ export default {
   "audioHint": "Nếu chưa cấu hình dịch vụ chuyển giọng nói thành văn bản, bản ghi này vẫn được giữ nguyên để nhóm bảo trì nghe lại.",
   "contextToggleExpand": "Xem thông tin ngữ cảnh gửi kèm phản hồi này ({summary})",
   "contextToggleCollapse": "Ẩn thông tin ngữ cảnh gửi kèm phản hồi này ({summary})",
-  "submitHint": "Sau khi gửi, phản hồi sẽ chuyển tới nhóm bảo trì AI WorkDeck; bản sao cục bộ được lưu tại Cài đặt → Phản hồi người dùng.",
+  "submitHint": "Sau khi gửi, phản hồi sẽ chuyển tới nhóm bảo trì [[brand]]; bản sao cục bộ được lưu tại Cài đặt → Phản hồi người dùng.",
   "viewProgress": "Xem tiến độ",
   "retry": "Thử lại",
   "loading": "Đang tải…",

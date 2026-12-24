@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:aiworkdeck:plugin-manifest:1.6",
+  "$id": "urn:awd:plugin-manifest:1.6",
   "$comment": "SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors; SPDX-License-Identifier: AGPL-3.0-or-later",
-  "title": "AI WorkDeck plugin manifest (SDK 1.6)",
+  "title": "Plugin manifest (SDK 1.6)",
   "type": "object",
   "properties": {
     "$schema": {

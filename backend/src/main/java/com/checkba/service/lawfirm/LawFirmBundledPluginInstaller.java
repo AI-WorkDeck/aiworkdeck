@@ -4,6 +4,7 @@
 package com.checkba.service.lawfirm;
 
 import com.checkba.service.LangText;
+import com.checkba.service.ai.PluginBundledInstaller;
 import com.checkba.service.ai.PluginService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -52,8 +53,7 @@ public class LawFirmBundledPluginInstaller {
         Resource manifest = new PathMatchingResourcePatternResolver().getResource("classpath:" + BUNDLE_ROOT + "manifest.json");
         if (!manifest.exists()) return null;
         try (InputStream in = manifest.getInputStream()) {
-            Map<String, Object> row = new java.util.LinkedHashMap<>(cn.hutool.json.JSONUtil.parseObj(
-                    new String(in.readAllBytes(), StandardCharsets.UTF_8)));
+            Map<String, Object> row = new java.util.LinkedHashMap<>(cn.hutool.json.JSONUtil.parseObj(manifestText(in)));
             if (!PLUGIN_ID.equals(row.get("id"))) return null;
             row.put("bundled", true);
             return row;
@@ -61,6 +61,10 @@ public class LawFirmBundledPluginInstaller {
             log.warn("Bundled {} manifest unreadable: {}", PLUGIN_ID, e.getMessage());
             return null;
         }
+    }
+
+    private static String manifestText(InputStream in) throws IOException {
+        return new String(PluginBundledInstaller.withNames("manifest.json", in.readAllBytes()), StandardCharsets.UTF_8);
     }
 
     /** @return {installed, updated, enabled, version} */
@@ -72,7 +76,7 @@ public class LawFirmBundledPluginInstaller {
         }
         String bundledManifest;
         try (InputStream in = manifest.getInputStream()) {
-            bundledManifest = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            bundledManifest = manifestText(in);
         }
         String bundledVersion = cn.hutool.json.JSONUtil.parseObj(bundledManifest).getStr("version", "0.0.0");
 
@@ -105,10 +109,13 @@ public class LawFirmBundledPluginInstaller {
                     if (rel.isEmpty() || rel.endsWith("/") || rel.contains("..")) continue;
                     Path dest = staging.resolve(rel).normalize();
                     if (!dest.startsWith(staging)) continue;
-                    Files.createDirectories(dest.getParent());
+                    byte[] data;
                     try (InputStream in = r.getInputStream()) {
-                        Files.copy(in, dest, StandardCopyOption.REPLACE_EXISTING);
+                        data = PluginBundledInstaller.withNames(rel, in.readAllBytes());
                     }
+                    if (data == null) continue;
+                    Files.createDirectories(dest.getParent());
+                    Files.write(dest, data);
                 }
                 if (!Files.isRegularFile(staging.resolve("manifest.json"))
                         || !Files.isRegularFile(staging.resolve("web/index.html"))) {

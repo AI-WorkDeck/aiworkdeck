@@ -3,7 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { EventEmitter } = require('node:events')
-const palette = require('../../design/tokens/awd-palette.json')
+const palette = require('../../brand/aiworkdeck/palette.json')
 
 const { installMainWindowGuards } = require('../main/navigation-guard')
 const {
@@ -300,7 +300,7 @@ test('recoveryHtml follows Obsidian Pine palette tokens, strict CSP, zero script
     for (const role of ['bg', 'surface', 'text', 'text-2', 'border', 'accent', 'accent-hover', 'text-on-accent']) {
       assert.ok(
         tokenBlocks[index].includes(`--awd-${role}: ${palette.roles[mode][role]};`),
-        `${mode} --awd-${role} must match design/tokens/awd-palette.json`
+        `${mode} --awd-${role} must match brand/aiworkdeck/palette.json`
       )
     }
   }

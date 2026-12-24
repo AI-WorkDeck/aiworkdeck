@@ -74,8 +74,11 @@ try {
     try { Run-Checked $python @('-c','import time,sys; time.sleep(.2); sys.exit(7)') 'exit-code-seven' 10 }
     catch { if ("$_" -match 'exit-code-seven exited 7;') { $rejected = $true } else { throw } }
     if (-not $rejected) { throw 'Native exit-code failure was not detected' }
-    $config = Get-Content (Join-Path $Repo 'backend\src\main\resources\application.yml') -Raw
-    $keyPem = [regex]::Match($config, '(?s)-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----').Value -replace '(?m)^\s+', ''
+    # The keys of the brand this package was built for (trust.packKeys, else trust.registryKeys)
+    $brandDir = if ($env:AWD_BRAND_DIR) { $env:AWD_BRAND_DIR } else { Join-Path $Repo 'brand/aiworkdeck' }
+    $trust = (Get-Content (Join-Path $brandDir 'brand.json') -Raw -Encoding UTF8 | ConvertFrom-Json).trust
+    $keyFiles = if ($trust.PSObject.Properties['packKeys']) { $trust.packKeys } else { $trust.registryKeys }
+    $keyPem = @($keyFiles | ForEach-Object { (Get-Content (Join-Path $brandDir $_) -Raw).Trim() }) -join "`n"
     if (-not $keyPem) { throw 'Missing published pack verification key' }
     $keyPem | Set-Content (Join-Path $Output 'public.pem') -Encoding ascii
     $version = (Get-Content (Join-Path $Repo 'desktop\package.json') -Raw | ConvertFrom-Json).version

@@ -118,7 +118,7 @@ export default {
   props: { activeFileIds: { type: Array, default: () => [] }, currentProjectId: { type: [String, Number], default: null }, initialConversationId: { type: String, default: '' }, initialNoticeId: { type: String, default: '' }, openAssignments: { type: Function, default: null }, startWhereNeeded: { type: Boolean, default: false }, openTarget: { type: Function, required: true }, inviteProject: { type: Function, default: null }, openProjects: { type: Function, default: null }, accountLinked: { type: Boolean, default: false }, viewState: { type: Object, default: null } },
   data: () => ({ category: 'conversations', selection: '', search: '', projectKey: '', projects: [], conversations: [], notifications: [], counts: {}, agents: [], projectReason: '', unavailableSources: [], histories: {}, selfId: null, loading: false, error: '', accountRequired: false, hasMore: false, identityLoaded: false, imUnavailable: false, form: '', formType: 'DIRECT', formValue: '', creating: false, noticeError: '', noticeNeedsProject: false, cloudQuiet: false, opening: false, invite: null, epoch: 0, listSerial: 0, handledNotice: '', handledConversation: '', detailScrollTop: 0, settledNotice: null }),
   computed: {
-    // C17-4: a client (access code, no AI WorkDeck account) whose IM calls are refused gets neither the
+    // C17-4: a client (access code, no product account) whose IM calls are refused gets neither the
     // connect-account hint nor the account-only actions (项目群 / 新建会话 / 邀请码加入); their matter chat still lists.
     clientWithoutIm() { return this.imUnavailable && (isClientUser() || this.conversations.some(row => row.sourceId === 'dd-client')) },
     availableAgents() { return this.agents.filter(agent => !this.conversations.some(row => row.agent && (row.agent.scopeKey === agent.scopeKey || (agent.scope === 'project' && row.agent.scopeKey === agent.legacyScopeKey)) && row.agent.scope === agent.scope && !!(row.agent.private || row.type === 'AGENT_DIRECT') === (agent.scope === 'project'))) },
@@ -229,7 +229,7 @@ export default {
         // F11-3: a restored matter filter that points at a matter no longer listed (deleted, access gone) goes back to all.
         if (initial && this.projectKey && !(result.projects || []).some(project => project.key === this.projectKey)) { this.projectKey = ''; this.selection = ''; this.loading = false; return this.refresh(true) }
         this.error = ''; this.accountRequired = false; this.cloudQuiet = false
-        // C17：客户（凭访问码进来）没有 AI WorkDeck 账户，不该被要求「连接账号」——他的项目消息走受邀连接。
+        // C17：客户（凭访问码进来）没有 产品账户，不该被要求「连接账号」——他的项目消息走受邀连接。
         // 只在不是客户、且没有任何受邀会话时提示连接账户。
         const clientOnly = isClientUser() || this.conversations.some(row => row.sourceId === 'dd-client')
         // cloudStatus 'none': the site has no case server at all; local messages simply show, nothing is said.

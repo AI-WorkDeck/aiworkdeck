@@ -4,12 +4,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-import { mkdtempSync, symlinkSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { endpointFrom, clientNameOf, forward, DEFAULT_URL } from './bridge.mjs'
+import { appOf, endpointFrom, clientNameOf, forward, DEFAULT_URL } from './bridge.mjs'
 
 const BRIDGE = fileURLToPath(new URL('./bridge.mjs', import.meta.url))
 
@@ -19,6 +19,32 @@ test('endpoint: loopback http only, so the token never leaves the machine', () =
   assert.throws(() => endpointFrom({ AWD_MCP_URL: 'http://example.com/mcp' }))
   assert.throws(() => endpointFrom({ AWD_MCP_URL: 'https://127.0.0.1/mcp' }))
   assert.throws(() => endpointFrom({ AWD_MCP_URL: 'http://127.0.0.1.evil.example/mcp' }))
+})
+
+test('app name and port: the brand.json of the desktop app, else the values of the npm package', () => {
+  assert.deepEqual(appOf(new URL('./', import.meta.url)), { name: 'AI WorkDeck', port: 5269 })
+  const resources = mkdtempSync(join(tmpdir(), 'bridge-brand-'))
+  mkdirSync(join(resources, 'mcp-stdio-bridge'))
+  writeFileSync(join(resources, 'brand.json'), JSON.stringify({ name: { full: 'Acme Desk' }, ids: { ports: [6100] } }))
+  const copy = join(resources, 'mcp-stdio-bridge')
+  assert.deepEqual(appOf(pathToFileURL(copy + '/')), { name: 'Acme Desk', port: 6100 })
+
+  // Without a brand and without the npm package's values it asks for the address instead of trying ours
+  rmSync(join(resources, 'brand.json'))
+  copyFileSync(BRIDGE, join(copy, 'bridge.mjs'))
+  const run = spawnSync(process.execPath, [join(copy, 'bridge.mjs')], { env: { ...process.env, AWD_MCP_TOKEN: 'awdm_t', AWD_MCP_URL: '' }, encoding: 'utf8' })
+  assert.notEqual(run.status, 0)
+  assert.match(run.stderr, /Set AWD_MCP_URL/)
+  assert.doesNotMatch(run.stderr, /5269/)
+})
+
+test('the npm package is not packed for another brand', () => {
+  const dir = fileURLToPath(new URL('.', import.meta.url))
+  const pack = (brand) => spawnSync('npm', ['pack', '--dry-run', '--offline'], { cwd: dir, env: { ...process.env, AWD_BRAND_DIR: brand }, encoding: 'utf8', shell: process.platform === 'win32' })
+  assert.equal(pack('').status, 0)
+  const other = pack('/somewhere/acme')
+  assert.notEqual(other.status, 0)
+  assert.match(other.stderr, /belongs to AI WorkDeck/)
 })
 
 test('client name comes from initialize clientInfo and is sanitized', () => {

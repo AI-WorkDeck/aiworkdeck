@@ -29,9 +29,25 @@ const { spawnSync } = require('child_process')
 const https = require('https')
 const http = require('http')
 
-const MIRROR_ASSET_BASE = 'https://www.aiworkdeck.com/update/desktop/assets/'
-const GH_RELEASE_BASE = 'https://github.com/AI-WorkDeck/aiworkdeck/releases/download/'
-const DOWNLOAD_PAGE = 'https://www.aiworkdeck.com'
+const { brand } = require('../main/brand')
+const { parseVersion } = require('../main/services/overlay')
+
+/**
+ * Where a release file is published, one address per manifest address of the brand: a GitHub release asset, or
+ * <folder>/ next to the manifest.
+ */
+function releaseUrls(folder, version, name) {
+  return brand.update.manifestUrls.default.map((manifest) => {
+    const github = GITHUB_LATEST.exec(manifest)
+    return github ? `${github[1]}/releases/download/v${version}/${name}` : new URL(`${folder}/${name}`, manifest).href
+  })
+}
+const GITHUB_LATEST = /^(https:\/\/github\.com\/[^/]+\/[^/]+)\/releases\/latest\/download\/manifest\.json$/
+
+function releaseNotesUrl(version) {
+  const github = brand.update.manifestUrls.default.map((url) => GITHUB_LATEST.exec(url)).find(Boolean)
+  return github ? `${github[1]}/releases/tag/v${version}` : undefined
+}
 
 // 壳层组件排除项：LOWA 引擎与全部 CJK 字体只随大版本走（fetch-lowa-assets 烙入）。
 // 字体必须按前缀排，不能只列 cjk.ttc——cjk-kai.ttf(23.6MB)/cjk-serif.otf(11.1MB)/
@@ -156,10 +172,11 @@ async function main() {
   for (const k of ['version', 'backend', 'h5', 'zeta', 'out']) {
     if (!args[k]) fail(`缺少 --${k}`)
   }
+  if (!brand.update.enabled) fail(`brand "${brand.id}" has update.enabled false: its apps never ask for updates`)
   const version = args.version
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)
+  const m = parseVersion(version)
   if (!m) fail(`版本号不合法: ${version}`)
-  const major = `${m[1]}.${m[2]}`
+  const major = `${m[0]}.${m[1]}`
 
   const signingKey = process.env.UPDATE_SIGNING_KEY
   if (!signingKey) fail('env UPDATE_SIGNING_KEY 缺失（Ed25519 私钥 PEM）——无签名的 manifest 客户端不接受')
@@ -217,10 +234,7 @@ async function main() {
       sha256: sha256File(assetPath),
       size: st.size,
       contentHash: hash,
-      urls: [
-        MIRROR_ASSET_BASE + assetName,
-        `${GH_RELEASE_BASE}v${version}/${assetName}`
-      ]
+      urls: releaseUrls('assets', version, assetName)
     })
     console.log(`[build-patch-assets] ${name} -> ${assetName} (${(st.size / 1048576).toFixed(1)}MB)`)
   }
@@ -243,20 +257,23 @@ async function main() {
   const channels = { ...(prev && prev.channels ? prev.channels : {}) }
   channels[major] = {
     latest: version,
-    notes: `https://github.com/AI-WorkDeck/aiworkdeck/releases/tag/v${version}`,
+    ...(args.installed ? { installed: JSON.parse(args.installed) } : {}), // from make-update-feed.mjs, which compares it next time
+    notes: releaseNotesUrl(version),
     components
   }
   // latestMajor 单调不降：本次发布的大版本与上一版记录取大者
   let latestMajor = major
   if (prev && prev.latestMajor) {
     const [pa, pb] = prev.latestMajor.split('.').map(Number)
-    if (pa > Number(m[1]) || (pa === Number(m[1]) && pb > Number(m[2]))) latestMajor = prev.latestMajor
+    if (pa > m[0] || (pa === m[0] && pb > m[1])) latestMajor = prev.latestMajor
   }
   const manifest = {
     schema: 1,
+    ...(brand.isDefault ? {} : { brand: brand.id }),
+    ...(args.profile ? { profile: args.profile } : {}), // absent = standard, as every client reads it
     generatedAt: new Date().toISOString(),
     latestMajor,
-    majorDownloadPage: (prev && prev.majorDownloadPage) || DOWNLOAD_PAGE,
+    majorDownloadPage: (prev && prev.majorDownloadPage) || brand.update.majorDownloadPage,
     ...(prev && prev.telemetryUrl ? { telemetryUrl: prev.telemetryUrl } : {}),
     channels
   }
@@ -273,4 +290,4 @@ if (require.main === module) {
   main().catch((e) => fail(e.stack || String(e)))
 }
 
-module.exports = { loadPrevManifest, fetchText }
+module.exports = { zetaExcluded, loadPrevManifest, fetchText, releaseUrls, releaseNotesUrl }

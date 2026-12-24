@@ -1,7 +1,7 @@
-# 官方案件库（case.aiworkdeck.com）专用 profile —— dev-board#441。
+# 官方案件库专用 profile —— dev-board#441。
 #
 # 它是**第三个**部署形态，与另外两个的关系：
-#   application-cloud.yml  插件云后端（addin.aiworkdeck.com）：Office/WPS 插件的桥接与
+#   application-cloud.yml  插件云后端：Office/WPS 插件的桥接与
 #                          AI 对话、反馈收件箱、手机影像中转。
 #   application-prod.yml   团队服务器（MySQL，restart-backend.sh 在用）。
 #   application-case.yml   本文件。团队案件库：只做 git smart-HTTP 托管 + 项目/成员/
@@ -112,7 +112,7 @@ ai:
     # 封禁表同步全部旁路，这台机器不会为了 pack 去连官网。
     enabled: false
 
-# 反馈收件箱在插件云后端那台（addin.aiworkdeck.com），不是这台。
+# 反馈收件箱在插件云后端那台，不是这台。
 # 两台都开 = 同一条反馈落两份记录。
 feedback:
   ingest:

@@ -22,7 +22,7 @@ export default {
   "audioHint": "Si aucun service de transcription n’est configuré, cet enregistrement est conservé tel quel pour l’équipe de maintenance.",
   "contextToggleExpand": "Voir le contexte joint à ce commentaire ({summary})",
   "contextToggleCollapse": "Masquer le contexte joint à ce commentaire ({summary})",
-  "submitHint": "Une fois envoyé, ce retour est transmis aux mainteneurs d’AI WorkDeck ; une copie locale reste consultable dans Paramètres → Retours utilisateurs.",
+  "submitHint": "Une fois envoyé, ce retour est transmis aux mainteneurs d’[[brand]] ; une copie locale reste consultable dans Paramètres → Retours utilisateurs.",
   "viewProgress": "Suivre l’avancement",
   "retry": "Réessayer",
   "loading": "Chargement…",

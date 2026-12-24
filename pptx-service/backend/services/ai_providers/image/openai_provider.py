@@ -36,7 +36,7 @@ class OpenAIImageProvider(ImageProvider):
     """
     
     def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-pro-image-preview",
-                 provider_routing: dict = None):
+                 provider_routing: dict = None, openrouter: bool = False):
         """
         Initialize OpenAI image provider
         
@@ -53,6 +53,8 @@ class OpenAIImageProvider(ImageProvider):
         )
         self.api_base = api_base or ""
         self.is_platform = api_key.startswith("awdai_")
+        # [checkba] The main backend says so for a relay in front of OpenRouter; its address depends on the brand.
+        self.openrouter = openrouter
         self.model = model
         # [checkba] OpenRouter provider routing from the main backend; None = request unchanged.
         self.provider_routing = provider_routing
@@ -94,10 +96,7 @@ class OpenAIImageProvider(ImageProvider):
         # OpenRouter uses image_config, not the legacy proxy generationConfig.
         from urllib.parse import urlparse
         endpoint = urlparse(self.api_base)
-        if self.is_platform or endpoint.hostname == "openrouter.ai" or (
-            endpoint.hostname == "addin.workdeck.ai"
-            and endpoint.path.rstrip('/') == "/openrouter-relay/api/v1"
-        ):
+        if self.is_platform or self.openrouter or endpoint.hostname == "openrouter.ai":
             return {"image_config": {"aspect_ratio": aspect_ratio, "image_size": resolution_upper}}
 
         
@@ -202,10 +201,7 @@ class OpenAIImageProvider(ImageProvider):
             message = field(field(response, 'choices')[0], 'message')
             from urllib.parse import urlparse
             endpoint = urlparse(self.api_base)
-            is_openrouter = self.is_platform or endpoint.hostname == "openrouter.ai" or (
-                endpoint.hostname == "addin.workdeck.ai"
-                and endpoint.path.rstrip('/') == "/openrouter-relay/api/v1"
-            )
+            is_openrouter = self.is_platform or self.openrouter or endpoint.hostname == "openrouter.ai"
             # OpenRouter returns generated images separately from textual content.
             # Only inline data is accepted; model-provided URLs must not trigger requests.
             for part in field(message, 'images', []) or []:

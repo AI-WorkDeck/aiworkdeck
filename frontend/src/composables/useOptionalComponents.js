@@ -49,7 +49,7 @@ const IN_FLIGHT = new Set(['downloading', 'verifying', 'installing'])
 
 // 前端自己判出来的失败没有后端文案，给一句默认话；有 deps.t 时按界面语言取 locale
 const FALLBACK_ERROR = {
-  stalled: '长时间没有进展，已停止等待。请重试；仍失败可查看 ~/.aiworkdeck/logs 下的后端日志。',
+  stalled: '长时间没有进展，已停止等待。请重试；仍失败可查看后端日志。',
   backendRestarted: '后台服务已重启，下载被中断，请重试。',
 }
 const ERROR_LOCALE_KEY = { stalled: 'errorStalled', backendRestarted: 'errorBackendRestarted' }
@@ -422,4 +422,18 @@ export function shouldPromptOptionalComponents({ items, promptedVersion, prompte
   if (!missing.length) return false
   if (Array.isArray(promptedPackIds)) return missing.some((id) => !promptedPackIds.includes(id))
   return !promptedVersion
+}
+
+/**
+ * The missing components the server of this build really has. A brand may name a download place that holds none of
+ * them, so its build asks once per component; without a download place there is nothing to ask.
+ */
+export async function offeredComponents(items, { hasPacks, packInfo }) {
+  if (!hasPacks) return []
+  const missing = new Set(missingPackIds(items))
+  const offered = await Promise.all((items || []).map(async (item) => {
+    if (!missing.has(item.packId)) return true
+    try { return (await packInfo(item.packId))?.totalSize > 0 } catch (e) { return false }
+  }))
+  return items.filter((_, i) => offered[i])
 }

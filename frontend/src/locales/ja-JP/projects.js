@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "コンピューターの起動待ち · {device}",
   "catalogLoadingFiles": "ファイルを読み込み中です。このリストを閉じたり、別のプロジェクトを選択したりできます。",
   "catalogCancelled": "待機を停止しました",
-  "catalogDeviceUnavailableHelp": "{device} で AI WorkDeck を開き、更新してファイルを取得してください。",
+  "catalogDeviceUnavailableHelp": "{device} で [[brand]] を開き、更新してファイルを取得してください。",
   "catalogOtherLocations": "その他の場所",
   "catalogAvailabilityLocal": "ここ",
   "catalogAvailabilityCloud": "クラウド",

@@ -94,7 +94,7 @@ test('export_document reads the generation before storing and returns it with th
     editReceipt: () => ({ editSession: 'doc-session', editGen: gen }),
     isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
   }
-  const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
+  const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; const noteAiAuthor = () => {}; return {${exportMethod}}`)(...Object.values(deps)).export_document
   const result = run({ name: 'a.docx' })
   assert.equal(result.editSession, 'doc-session')
   assert.equal(result.editGen, 4)

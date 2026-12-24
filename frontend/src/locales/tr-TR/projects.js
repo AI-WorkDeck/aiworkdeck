@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "Bilgisayar bekleniyor · {device}",
   "catalogLoadingFiles": "Dosyalar yükleniyor. Bu listeyi kapatabilir veya başka bir proje seçebilirsiniz.",
   "catalogCancelled": "Beklemekten vazgeçildi",
-  "catalogDeviceUnavailableHelp": "{device} üzerinde AI WorkDeck'i açın, ardından dosyaları almak için yenileyin.",
+  "catalogDeviceUnavailableHelp": "{device} üzerinde [[brand:acc]] açın, ardından dosyaları almak için yenileyin.",
   "catalogOtherLocations": "Diğer konumlar",
   "catalogAvailabilityLocal": "Burada",
   "catalogAvailabilityCloud": "Bulut",

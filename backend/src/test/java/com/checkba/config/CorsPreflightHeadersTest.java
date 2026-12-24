@@ -81,6 +81,7 @@ class CorsPreflightHeadersTest {
                 new org.springframework.core.io.ClassPathResource("application-cloud.yml"))) {
             env.getPropertySources().addFirst(source);
         }
+        env.getPropertySources().addLast(com.checkba.brand.BrandTestSupport.defaultBrandProperties());
         return env;
     }
 

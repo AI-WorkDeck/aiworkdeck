@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { brand } = require('../brand')
 const { createProcessChannel } = require('./process-channel')
 const { exportWithInlineRevisions } = require('./review-export.cjs')
 const { createReviewUndo } = require('./review-undo.cjs')
@@ -207,7 +208,7 @@ class NativeEditorSession {
     }
     this.assertLive()
     this.env = { HOME: path.join(this.run, 'home'), TMPDIR: path.join(this.run, 'temp'),
-      PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8', SAL_LOK_OPTIONS: 'unipoll' }
+      PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LANG: 'en_US.UTF-8', AWD_AI_AUTHOR: brand.ids.documentAiAuthor, SAL_LOK_OPTIONS: 'unipoll' }
     this.engine = this.channel({ command: this.config.worker,
       args: [this.config.runtime, pathToFileURL(path.join(this.run, 'profile')).href, this.run],
       cwd: this.run, env: this.env, log: path.join(this.run, 'engine.log'), framed: true,

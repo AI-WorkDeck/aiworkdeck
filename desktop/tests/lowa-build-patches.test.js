@@ -495,7 +495,7 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
 
     // The embedded C++ palette must remain in sync with the product tokens.
     const header = readLf(path.join(tmpDir, 'sc/source/ui/view/hdrcont.cxx'))
-    const roles = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'design/tokens/awd-palette.json'), 'utf8')).roles
+    const roles = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'brand/aiworkdeck/palette.json'), 'utf8')).roles
     const roleBySetter = { FaceColor: 'bg', ButtonTextColor: 'text-2', DarkShadowColor: 'border', AccentColor: 'accent', HighlightColor: 'accent-text' }
     for (const [setter, role] of Object.entries(roleBySetter)) {
       const colors = header.match(new RegExp(`Set${setter}\\(bHeaderDark \\? Color\\(0x([A-Fa-f0-9]{6})\\) : Color\\(0x([A-Fa-f0-9]{6})\\)\\)`))
@@ -517,7 +517,7 @@ test('apply-source-patches.py applies all C++ kernel & dictionary patches cleanl
     const ruler = readLf(path.join(tmpDir, 'svtools/source/control/ruler.cxx'))
     assert.match(ruler, /GetColorValue\(svtools::APPBACKGROUND\)\.nColor\.IsDark\(\)/)
     assert.match(ruler, /const StyleSettings& rStyleSettings = maVirDev->GetSettings\(\)\.GetStyleSettings\(\);/)
-    const rulerRoles = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'design/tokens/awd-palette.json'), 'utf8')).roles.dark
+    const rulerRoles = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'brand/aiworkdeck/palette.json'), 'utf8')).roles.dark
     for (const [setter, role] of Object.entries({ WindowColor: 'surface', DialogColor: 'bg', ShadowColor: 'border', DarkShadowColor: 'text-2', WorkspaceColor: 'canvas' })) {
       const m = ruler.match(new RegExp(`Set${setter}\\(Color\\(0x([A-Fa-f0-9]{6})\\)\\)`))
       assert.ok(m, setter)

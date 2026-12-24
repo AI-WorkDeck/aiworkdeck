@@ -3,13 +3,13 @@
 // 首启链路：解锁门（unlock）/解锁提示（hint）/本机工作区选择（identity）/启动分流页（launch）——首启向导已于 2026-08-27 下线
 export default {
   unlock: {
-    // 左栏品牌文案：值与 design/copy/brand-copy.json 逐字相等（scripts/check-brand-copy.mjs 对拍），改文案先改 JSON
+    // 左栏品牌文案：值与 brand/aiworkdeck/copy.json 逐字相等（scripts/check-brand-copy.mjs 对拍），改文案先改 JSON
     brand: {
-      brand: 'AI WorkDeck',
+      brand: '[[brand]]',
       edition: '社区版',
-      tagline: '律师的 IDE',
+      tagline: '律师的 IDE',  // brand-ok: default brand copy; other brands use copy.json
       taglineAccent: 'IDE',
-      lead: '为法律人与文档工作者打造的 AI 工作台。文档、沟通、研究，在同一个空间里有序展开。',
+      lead: '为法律人与文档工作者打造的 AI 工作台。文档、沟通、研究，在同一个空间里有序展开。',  // brand-ok: default brand copy; other brands use copy.json
       sources: {
         document: 'Word 文档',
         mail: '邮件',
@@ -23,8 +23,8 @@ export default {
         law: '法规与案例库',
         folder: '案件文件夹',
       },
-      sourcesCaption: '十类工作来源，汇聚到同一张案头',
-      valueStatement: '帮法律人聚焦专业判断',
+      sourcesCaption: '十类工作来源，汇聚到同一张案头',  // brand-ok: default brand copy; other brands use copy.json
+      valueStatement: '帮法律人聚焦专业判断',  // brand-ok: default brand copy; other brands use copy.json
     },
     hongKong: '香港',
     // 站点分段控件（按站点 id 取名；未知 id 回落后端的 displayName）
@@ -61,7 +61,6 @@ export default {
     loginFailed: '登录失败，请稍后重试',
     registered: '已创建账户并登录',
     // 共创开发者计划（注册赠金，北京时间 2026-10-01 起前端不再渲染）
-    promoLine: '共创开发者计划：2026 年 9 月 30 日前注册，账户可获 {amount} Credits 赠金。',
     phoneFirst: '请输入手机号',
     smsCodeFirst: '请输入短信验证码',
     emailCodeFirst: '请输入邮箱验证码',
@@ -101,13 +100,14 @@ export default {
     consentFailed: '没有记上，请再点一次',
     consentLater: '以后再说',
     crossBorderNoticeTitle: '向境外提供个人信息的单独同意',
-    crossBorderNoticeBody: "国内站通过 AI WorkDeck 服务器接入阿里云百炼，国际站使用 OpenRouter。提交给 AI 的文本与相关文件片段用于模型推理和计费；所选模型可能在境外处理这些内容。你可以在设置中撤回同意，撤回后平台 AI 通道停用。",
+    crossBorderNoticeBody: "国内站通过 [[brand]] 服务器接入阿里云百炼，国际站使用 OpenRouter。提交给 AI 的文本与相关文件片段用于模型推理和计费；所选模型可能在境外处理这些内容。你可以在设置中撤回同意，撤回后平台 AI 通道停用。",
     agreementRequired: '需勾选同意《服务条款》与《隐私政策》后继续',
     crossBorderRequired: '需勾选跨境传输的单独同意后继续',
     consentBothRequired: "请先勾选两项同意",
     crossBorderLabelDomestic: "单独同意：送入 AI 的内容可能涉及境外处理",
     crossBorderNoticeTitleDomestic: "可能涉及境外处理的单独同意",
-    crossBorderNoticeBodyDomestic: "国内站通过 AI WorkDeck 服务器接入阿里云百炼。提交给 AI 的文本与相关文件片段用于模型推理和计费；视所选模型，可能涉及境外处理。你可以在设置中撤回同意，撤回后平台 AI 通道停用。",
+    crossBorderNoticeBodyDomestic: "国内站通过 [[brand]] 服务器接入阿里云百炼。提交给 AI 的文本与相关文件片段用于模型推理和计费；视所选模型，可能涉及境外处理。你可以在设置中撤回同意，撤回后平台 AI 通道停用。",
+    "crossBorderNoticeBodyNeutral": "AI 功能使用 [[brand]] 运营方配置的模型服务。提交给 AI 的文本与相关文件片段用于模型推理和计费；处理地点取决于该服务，可能在你所在的国家或地区以外。你可以在设置中撤回同意，撤回后平台 AI 通道停用。",
     crossBorderRequiredDomestic: "需勾选“可能涉及境外处理”的单独同意后继续",
     switchSiteTitle: '切换站点',
     switchSiteContent: '切换到“{name}”会清掉本机与当前站点相关的数据：账户连接、已购权益缓存、平台 AI 密钥，以及用账户 Key 解锁的授权（试用码解锁不受影响）。',
@@ -115,7 +115,7 @@ export default {
     cancel: '取消',
     switchFailed: '切换站点失败，稍后重试',
     rescueFailed: '切换站点后仍未解锁，检查后重试',
-    "proIntroBanner": "注册即享免费体验额度 · 个人 Pro 前 3 个月特惠 ¥9.9/月",
+    "proIntroBanner": "注册即享免费体验额度 · {plan} 前 3 个月特惠 {intro}/月",
   },
   hint: {
     learnMore: '了解详情',
@@ -128,7 +128,7 @@ export default {
     purchaseSuccess: '已解锁',
     purchaseFailed: '购买失败',
     goRecharge: '去充值',
-    "subscribeProBtn": "个人 Pro ¥9.9",
+    "subscribeProBtn": "个人 Pro {intro}",
     "clipboardProBtn": "开通个人 Pro",
   },
   identity: {

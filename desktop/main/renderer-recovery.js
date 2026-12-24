@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict'
+const { paletteCss } = require('./brand')
+
+const COLOURS = ['bg', 'surface', 'text', 'text-2', 'border', 'accent', 'accent-hover', 'text-on-accent']
 
 const DEFAULT_RETRY_DELAYS_MS = Object.freeze([300, 1500, 4000])
 const DEFAULT_STABLE_RESET_MS = 30_000
@@ -34,7 +37,7 @@ function defaultLanguageHelpers() {
 }
 
 // Static, zero-script recovery screen shown only after bounded automatic reload
-// retries are exhausted. Consumes Obsidian Pine semantic tokens (design/tokens/awd-palette.json)
+// retries are exhausted. Consumes Obsidian Pine semantic tokens (the brand folder's palette.json)
 // and keeps copy short and plain.
 function recoveryHtml(langHelpers = defaultLanguageHelpers()) {
   const { t, getAppLanguage, getLocaleEntry } = langHelpers
@@ -52,9 +55,8 @@ function recoveryHtml(langHelpers = defaultLanguageHelpers()) {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="color-scheme" content="light dark"><title>${escapeHtml(title)}</title>
 <style>
-/* Semantic tokens aligned with design/tokens/awd-palette.json. */
-:root { --awd-bg: #EDF2F0; --awd-surface: #F9FBFA; --awd-text: #0B1F1C; --awd-text-2: #465250; --awd-border: #D2DDD7; --awd-accent: #1E4D45; --awd-accent-hover: #163B35; --awd-text-on-accent: #FFFFFF; }
-@media (prefers-color-scheme: dark) { :root { --awd-bg: #151A19; --awd-surface: #1C2221; --awd-text: #E6EBE9; --awd-text-2: #B5BFBB; --awd-border: #36403D; --awd-accent: #3A7A6B; --awd-accent-hover: #3E8170; --awd-text-on-accent: #FFFFFF; } }
+:root { ${paletteCss('light', COLOURS)} }
+@media (prefers-color-scheme: dark) { :root { ${paletteCss('dark', COLOURS)} } }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--awd-bg); color: var(--awd-text); font: 14px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 .drag-bar { position: fixed; inset-block-start: 0; inset-inline: 0; height: 42px; -webkit-app-region: drag; }

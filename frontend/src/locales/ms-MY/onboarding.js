@@ -3,7 +3,7 @@
 export default {
   "unlock": {
     "brand": {
-      "brand": "AI WorkDeck",
+      "brand": "[[brand]]",
       "edition": "Edisi Komuniti",
       "tagline": "IDE untuk peguam.",
       "taglineAccent": "untuk peguam.",
@@ -55,7 +55,6 @@ export default {
     "loggingIn": "Sedang log masuk",
     "loginFailed": "Log masuk gagal, sila cuba lagi sebentar lagi",
     "registered": "Akaun dicipta dan telah log masuk",
-    "promoLine": "Program pembangun ciptaan bersama: daftar sebelum 30 September 2026 untuk menerima {amount} dalam Credits.",
     "phoneFirst": "Sila masukkan nombor mudah alih anda",
     "smsCodeFirst": "Sila masukkan kod SMS",
     "emailCodeFirst": "Sila masukkan kod e-mel",
@@ -93,13 +92,14 @@ export default {
     "consentFailed": "Tidak dapat disimpan. Sila cuba lagi.",
     "consentLater": "Kemudian",
     "crossBorderNoticeTitle": "Notis pemindahan rentas sempadan",
-    "crossBorderNoticeBody": "Laman China menyambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck; laman antarabangsa menggunakan OpenRouter. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan. Bergantung pada model, pemprosesan mungkin berlaku di luar tanah besar China. Penarikan persetujuan dalam Tetapan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBody": "Laman China menyambung ke Alibaba Cloud Bailian melalui pelayan [[brand]]; laman antarabangsa menggunakan OpenRouter. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan. Bergantung pada model, pemprosesan mungkin berlaku di luar tanah besar China. Penarikan persetujuan dalam Tetapan melumpuhkan saluran AI platform.",
     "agreementRequired": "Tandakan kotak untuk menerima Terma Perkhidmatan dan Dasar Privasi bagi meneruskan",
     "crossBorderRequired": "Tandakan persetujuan pemindahan rentas sempadan yang berasingan bagi meneruskan",
     "consentBothRequired": "Sila tandakan dahulu kedua-dua persetujuan",
     "crossBorderLabelDomestic": "Persetujuan berasingan: kandungan yang dihantar kepada AI mungkin diproses di luar tanah besar China",
     "crossBorderNoticeTitleDomestic": "Persetujuan terhadap kemungkinan pemprosesan di luar tanah besar China",
-    "crossBorderNoticeBodyDomestic": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; bergantung pada model yang dipilih, kandungan itu mungkin diproses di luar tanah besar China. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBodyDomestic": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan [[brand]]. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; bergantung pada model yang dipilih, kandungan itu mungkin diproses di luar tanah besar China. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
+    "crossBorderNoticeBodyNeutral": "Ciri AI menggunakan perkhidmatan model yang dikonfigurasikan oleh pengendali [[brand]]. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; tempat pemprosesan bergantung pada perkhidmatan itu dan mungkin di luar negara atau wilayah anda. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
     "crossBorderRequiredDomestic": "Tandakan persetujuan berasingan terhadap kemungkinan pemprosesan di luar tanah besar China untuk meneruskan",
     "switchSiteTitle": "Tukar Tapak",
     "switchSiteContent": "Menukar ke \"{name}\" akan mengosongkan data tempatan yang terikat pada tapak semasa: sambungan akaun, kelayakan dibeli dalam cache, Credits AI platform, dan sebarang lesen yang dibuka kunci dengan kunci akaun (pembukaan kunci kod percubaan tidak terjejas).",
@@ -107,7 +107,7 @@ export default {
     "cancel": "Batal",
     "switchFailed": "Gagal menukar tapak. Cuba lagi kemudian.",
     "rescueFailed": "Masih belum dibuka kunci selepas menukar tapak. Semak kod dan cuba lagi.",
-    "proIntroBanner": "Credits permulaan percuma selepas daftar · Personal Pro ¥9.9/bln (3 bulan pertama)",
+    "proIntroBanner": "Credits permulaan percuma selepas daftar · {plan} {intro}/bln (3 bulan pertama)",
   },
   "hint": {
     "learnMore": "Ketahui Lebih Lanjut",
@@ -119,7 +119,7 @@ export default {
     "purchaseSuccess": "Dibuka kunci",
     "purchaseFailed": "Pembelian gagal",
     "goRecharge": "Tambah Nilai",
-    "subscribeProBtn": "Pro ¥9.9",
+    "subscribeProBtn": "Pro {intro}",
     "clipboardProBtn": "Dapatkan Personal Pro",
   },
   "identity": {

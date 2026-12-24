@@ -4,3 +4,4 @@ dist-deploy*/
 dist-wps/
 # 分站安装器变体输出（installer/dist-intl 等，--dist 指定）
 dist-intl/
+dist-dev/

@@ -1,0 +1,84 @@
+{
+  "version": "1.0.0",
+  "name": "Acme Desk brand copy",
+  "copy": {
+    "edition": {
+      "zh": "测试版",
+      "en": "Test Edition"
+    },
+    "tagline": {
+      "zh": "测试品牌的案头",
+      "en": "The desk for testing.",
+      "accent": {
+        "zh": "案头",
+        "en": "for testing.",
+        "zh-Hant": "案頭"
+      },
+      "zh-Hant": "測試品牌的案頭"
+    },
+    "lead": {
+      "zh": "这是一个虚构品牌，只用来检查换品牌的构建。",
+      "en": "A made-up brand that checks rebranded builds."
+    },
+    "sources": [
+      {
+        "key": "document",
+        "zh": "Word 文档",
+        "en": "Word documents"
+      },
+      {
+        "key": "mail",
+        "zh": "邮件",
+        "en": "Email"
+      },
+      {
+        "key": "chat",
+        "zh": "微信与沟通",
+        "en": "Team conversations"
+      },
+      {
+        "key": "data",
+        "zh": "数据表",
+        "en": "Data tables"
+      },
+      {
+        "key": "recorder",
+        "zh": "录音笔",
+        "en": "Voice recorder"
+      },
+      {
+        "key": "phone",
+        "zh": "手机",
+        "en": "Mobile"
+      },
+      {
+        "key": "camera",
+        "zh": "相机",
+        "en": "Camera"
+      },
+      {
+        "key": "pdf",
+        "zh": "PDF 材料",
+        "en": "PDF files"
+      },
+      {
+        "key": "law",
+        "zh": "法规与案例库",
+        "en": "Legal research"
+      },
+      {
+        "key": "folder",
+        "zh": "案件文件夹",
+        "en": "Matter files"
+      }
+    ],
+    "sourcesCaption": {
+      "zh": "十类测试来源",
+      "en": "Ten kinds of test input"
+    },
+    "valueStatement": {
+      "zh": "让测试只看结果",
+      "en": "Tests look at results"
+    }
+  }
+}

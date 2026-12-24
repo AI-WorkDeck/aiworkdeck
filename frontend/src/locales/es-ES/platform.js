@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Aún no disponible",
   "tierDisabledNote": "Aún no hemos habilitado este servicio; no se trata de un error. Estará disponible directamente aquí cuando se habilite.",
   "holdNotice": "{credits} Credits están reservados por una transcripción en curso; el importe final se liquidará al terminar.",
-  "tierPlatformNote": "Proporcionado por AI WorkDeck y facturado en Credits del saldo de su cuenta según el uso, para que no tenga que abrir una cuenta con ningún proveedor.",
+  "tierPlatformNote": "Proporcionado por [[brand]] y facturado en Credits del saldo de su cuenta según el uso, para que no tenga que abrir una cuenta con ningún proveedor.",
   "tierLocalNote": "Se ejecuta en este dispositivo. Ningún dato sale del equipo y no se consumen Credits.",
   "notConnectedTitle": "Aún no hay ninguna cuenta conectada",
   "notConnectedBody": "Los servicios proporcionados por la plataforma se liquidan con su cuenta del sitio web. Pegue una clave de cuenta que empiece por awdk_ en la página de cuenta para conectarla.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Importe no válido. Indique 0 para desactivar el umbral.",
   "lowBalanceNotice": "El saldo de la cuenta es de {credits} Credits, inferior a los {threshold} Credits que configuró.",
   "aiRowName": "Chat y redacción con IA",
-  "aiRowDesc": "La IA no utiliza esta vía: las solicitudes al modelo van directamente desde este dispositivo al proveedor que elija y nunca pasan por los servidores de AI WorkDeck. El proveedor, el modelo y el saldo se configuran en Ajustes de IA.",
+  "aiRowDesc": "La IA no utiliza esta vía: las solicitudes al modelo van directamente desde este dispositivo al proveedor que elija y nunca pasan por los servidores de [[brand]]. El proveedor, el modelo y el saldo se configuran en Ajustes de IA.",
   "goAiSettings": "Abrir ajustes de IA",
   "localAsrPending": "El modelo de transcripción en el dispositivo aún no se ha descargado, por lo que la opción «En este dispositivo» todavía no está disponible. Active «Mantener grabaciones en este dispositivo» en el panel de reuniones para descargarlo allí (aprox. 1,5 GB), o descárguelo en Componentes."
 }

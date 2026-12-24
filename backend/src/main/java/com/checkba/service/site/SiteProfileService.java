@@ -3,10 +3,18 @@
 
 package com.checkba.service.site;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountEndpoint;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySource;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
+import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.core.env.PropertySource;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Path;
@@ -52,14 +60,20 @@ public class SiteProfileService {
 
     private volatile String currentSiteId;
 
+    /** 站点由配置写明（服务器的 AI_ACCOUNT_RESOLVED_SITE），不是按默认站点报的。 */
+    private final boolean siteStated;
+
+    /** 随站点走的设置都在这里；切站时改写（{@link SiteEnvironmentPostProcessor#apply}）。null = 没有 Spring 环境。 */
+    private ConfigurableEnvironment environment;
+
     /** 没有 site.json 的老安装（启动前本机已有数据库），视同已选默认站点。 */
     private final boolean legacyInstall;
 
     public SiteProfileService(
             @Value("${security.local-mode:false}") boolean localMode,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String configuredBaseUrl,
+            @Value("${ai.account.base-url}") String configuredBaseUrl,
             @Value("${ai.account.resolved-site:}") String resolvedSite,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             SiteProperties properties) {
         this(localMode, configuredBaseUrl, resolvedSite, stateDir, properties, false);
     }
@@ -67,9 +81,9 @@ public class SiteProfileService {
     @org.springframework.beans.factory.annotation.Autowired
     public SiteProfileService(
             @Value("${security.local-mode:false}") boolean localMode,
-            @Value("${ai.account.base-url:https://www.aiworkdeck.com}") String configuredBaseUrl,
+            @Value("${ai.account.base-url}") String configuredBaseUrl,
             @Value("${ai.account.resolved-site:}") String resolvedSite,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir,
             SiteProperties properties,
             @Value("${ai.account.legacy-install:false}") boolean legacyInstall) {
         this.legacyInstall = legacyInstall;
@@ -79,6 +93,7 @@ public class SiteProfileService {
         // 与 LicenseService / AccountService 共用同一条红线（https，回环 http 例外）
         this.configuredBaseUrl = AccountEndpoint.requireSecure(configuredBaseUrl);
         this.currentSiteId = resolveStartupSite(resolvedSite);
+        this.siteStated = resolvedSite != null && !resolvedSite.isBlank();
         this.pinned = !localMode
                 || !this.configuredBaseUrl.equals(profileOf(this.currentSiteId).baseUrl());
         // 启动强不变式：站点表里配的每个 base-url 都要过协议校验，
@@ -103,6 +118,12 @@ public class SiteProfileService {
                 System.getProperty("java.io.tmpdir"), new SiteProperties());
     }
 
+    /** 只有 Spring 容器里的实例登记（同 AppLanguageService）；单测里直接构造的不影响别处。 */
+    @jakarta.annotation.PostConstruct
+    void registerForTexts() {
+        com.checkba.service.account.TopUp.register(this::currentSite);
+    }
+
     // ==================== 读 ====================
 
     public String currentSite() {
@@ -123,6 +144,7 @@ public class SiteProfileService {
      * 「没选站之前不发站点相关请求」拦的是默认落到站点上的请求，不拦显式指到别处的源。
      */
     public boolean mayContact(String url) {
+        if (url == null || url.isBlank()) return false; // 品牌在这个站点没有这项服务
         if (siteChosen()) return true;
         String host = hostOf(url);
         if (host == null) return true;
@@ -132,7 +154,7 @@ public class SiteProfileService {
                 if (h != null && sameSite(host, h)) return false;
             }
         }
-        return !sameSite(host, "aiworkdeck.com") && !sameSite(host, "workdeck.ai");
+        return BrandConfig.get().webDomains().stream().noneMatch(domain -> sameSite(host, domain));
     }
 
     private static String hostOf(String url) {
@@ -166,6 +188,93 @@ public class SiteProfileService {
      */
     public String baseUrl() {
         return pinned ? configuredBaseUrl : profile().baseUrl();
+    }
+
+    /**
+     * 随站点走的设置（插件市场、Skill 市场、封禁表、统计见 {@link #statisticsAddress}）此刻的值。切站会改写配置（{@link #persistSelection}），
+     * 所以用的时候来问，不要在启动时存下来。运维在环境变量里直接写死的值照旧优先。
+     *
+     * @param startup 没有 Spring 环境时（单测、内嵌场景）用的值
+     */
+    public String address(String key, String startup) {
+        return environment == null ? startup : environment.getProperty(key, "");
+    }
+
+    /**
+     * 匿名统计算在哪个站点名下：每条数据记的就是它。用户能切站的桌面端是当前站点；服务器是运维写明的站点，
+     * 没写明时由账户地址决定（只设了国际站账户地址的服务器，{@link #currentSite()} 仍报默认站点）。
+     */
+    public String statisticsSite() {
+        if (localMode || siteStated) return currentSiteId;
+        String site = BrandConfig.get().declaredSiteOf(configuredBaseUrl);
+        return site == null ? currentSiteId : site;
+    }
+
+    /**
+     * {@link #statisticsSite()} 的统计发往哪里。
+     * <ul>
+     *   <li>自建地址：原样使用。</li>
+     *   <li>某个站点的官方地址（写法不同也算，见 {@link BrandConfig#sameAddress}）：属于 statisticsSite 就原样使用；是另一个站点的就换成
+     *       statisticsSite 的，一个站点的数据不发给另一个。</li>
+     *   <li>例外：服务器的运维直接写了地址，以写的为准。桌面端写的官方地址仍跟着用户选的站点走。</li>
+     * </ul>
+     */
+    public String statisticsAddress(String startup) {
+        String configured = address("telemetry.ingest-url", startup);
+        if (configured == null || configured.isBlank() || !localMode && isSetByOperator("telemetry.ingest-url")) return configured;
+        String site = statisticsSite();
+        for (String other : properties.getSites().keySet()) {
+            if (!other.equals(site) && BrandConfig.sameAddress(configured, profileOf(other).telemetryIngestUrl())) {
+                return profileOf(site).telemetryIngestUrl();
+            }
+        }
+        return configured;
+    }
+
+    /** 来自环境变量、命令行、系统属性或安装目录里的配置文件，而不是程序自带的 application*.yml。 */
+    private boolean isSetByOperator(String key) {
+        if (environment == null) return false;
+        for (PropertySource<?> source : environment.getPropertySources()) {
+            if (ConfigurationPropertySources.isAttachedConfigurationPropertySource(source)) continue;
+            ConfigurationPropertySource values = ConfigurationPropertySource.from(source);
+            if (values != null && values.getConfigurationProperty(ConfigurationPropertyName.of(key)) != null) {
+                return !source.getName().contains("class path resource") && !source.getName().equals(SiteEnvironmentPostProcessor.PROPERTY_SOURCE_NAME);
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 组件包下载源此刻的清单与顺序：账户所在站点的清单。运维直接写死的清单原样使用，只把本站自己的源排在前面
+     * （0.91.0 起就这样，SiteOverridesTest 守着）。
+     */
+    public List<String> packSources(List<String> startup) {
+        if (environment == null) return startup;
+        List<String> configured = Binder.get(environment).bind("ai.packs.base-urls", Bindable.listOf(String.class)).orElse(List.of());
+        String site = BrandConfig.get().declaredSiteOf(baseUrl());
+        if (site == null) return configured; // a private or test account server
+        for (String id : properties.getSites().keySet()) {
+            if (!configured.isEmpty() && configured.equals(packsOf(id))) {
+                configured = packsOf(site);
+                break;
+            }
+        }
+        if (configured.equals(BrandConfig.get().packs(site))) return configured;
+        List<String> own = new ArrayList<>(), rest = new ArrayList<>();
+        for (String url : configured) (BrandConfig.get().isOwnAddress(url, site) ? own : rest).add(url);
+        own.addAll(rest);
+        return own;
+    }
+
+    /** 按站点的覆盖（ai.account.sites.*）只在桌面端生效，服务器用品牌的清单。 */
+    private List<String> packsOf(String siteId) {
+        return localMode ? SiteAddresses.packs(environment, siteId) : BrandConfig.get().packs(siteId);
+    }
+
+    /** 可选：单测与内嵌场景直接 new，没有 Spring 环境。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setEnvironment(ConfigurableEnvironment environment) {
+        this.environment = environment;
     }
 
     /** 当前站点展示名，用于错误文案与设置页。 */
@@ -213,17 +322,17 @@ public class SiteProfileService {
         if (site == null || site.getBaseUrl() == null || site.getBaseUrl().isBlank()) {
             // 站点表没配（老配置文件、单测直接 new 出来的场景）：用有效基址兜出一个站点，
             // 保证 profile() 永不返回 null，调用方不需要到处判空
-            return new SiteProfile(BUILTIN_SITE_ID, "AI WorkDeck", configuredBaseUrl,
+            return new SiteProfile(BUILTIN_SITE_ID, BrandConfig.get().name(), configuredBaseUrl,
                     configuredBaseUrl + "/api/registry", configuredBaseUrl + "/api/telemetry",
                     configuredBaseUrl, "");
         }
         String base = trimTrailingSlash(site.getBaseUrl());
         return new SiteProfile(
                 siteId,
-                orDefault(site.getDisplayName(), "AI WorkDeck"),
+                orDefault(site.getDisplayName(), BrandConfig.get().name()),
                 base,
-                orDefault(trimTrailingSlash(site.getRegistryBaseUrl()), base + "/api/registry"),
-                orDefault(site.getTelemetryIngestUrl(), base + "/api/telemetry"),
+                SiteAddresses.registry(siteId, base, site.getRegistryBaseUrl()),
+                orDefault(site.getTelemetryIngestUrl(), orDefault(BrandConfig.get().host(siteId, "telemetry"), "")),
                 orDefault(site.getAccountPageUrl(), base),
                 site.getFeedbackIngestUrl() == null ? "" : site.getFeedbackIngestUrl().trim());
     }
@@ -249,10 +358,12 @@ public class SiteProfileService {
         }
         try {
             SiteStateFile.write(stateDir,
-                    new SiteStateFile.State(siteId, Instant.now().toString(), "user"));
+                    new SiteStateFile.State(siteId, Instant.now().toString(), "user",
+                            environment == null ? null : SiteEnvironmentPostProcessor.fixed(environment)));
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("站点选择写入失败，请检查磁盘权限", "Failed to save site selection; please check disk permissions"), e);
         }
+        if (environment != null) SiteEnvironmentPostProcessor.switchTo(environment, siteId);
         currentSiteId = siteId;
         log.info("站点已切换到: {}", siteId);
     }

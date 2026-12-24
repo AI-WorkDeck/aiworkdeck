@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Noch nicht verfügbar",
   "tierDisabledNote": "Wir haben diesen Dienst noch nicht freigeschaltet; es liegt kein Fehler vor. Sobald er freigeschaltet ist, kann er hier direkt genutzt werden.",
   "holdNotice": "{credits} Credits sind durch eine laufende Transkription reserviert; der endgültige Betrag wird nach Abschluss abgerechnet.",
-  "tierPlatformNote": "Von AI WorkDeck bereitgestellt und nach Verbrauch in Credits von Ihrem Kontoguthaben abgerechnet, sodass Sie kein eigenes Anbieterkonto eröffnen müssen.",
+  "tierPlatformNote": "Von [[brand]] bereitgestellt und nach Verbrauch in Credits von Ihrem Kontoguthaben abgerechnet, sodass Sie kein eigenes Anbieterkonto eröffnen müssen.",
   "tierLocalNote": "Läuft auf diesem Gerät. Keine Daten verlassen den Rechner und es werden keine Credits verbraucht.",
   "notConnectedTitle": "Noch kein Konto verbunden",
   "notConnectedBody": "Über die Plattform bezogene Dienste werden über Ihr Website-Konto abgerechnet. Fügen Sie auf der Kontoseite einen Kontoschlüssel (beginnend mit awdk_) ein, um die Verbindung herzustellen.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Ungültiger Betrag. Geben Sie 0 ein, um den Schwellenwert zu deaktivieren.",
   "lowBalanceNotice": "Das Kontoguthaben beträgt {credits} Credits und liegt damit unter dem von Ihnen festgelegten Wert von {threshold} Credits.",
   "aiRowName": "KI-Chat & Schreiben",
-  "aiRowDesc": "KI nutzt diesen Weg nicht: Modellanfragen gehen direkt von diesem Gerät an den von Ihnen gewählten Anbieter und laufen niemals über Server von AI WorkDeck. Anbieter, Modell und Kontoguthaben werden unter „KI-Einstellungen“ konfiguriert.",
+  "aiRowDesc": "KI nutzt diesen Weg nicht: Modellanfragen gehen direkt von diesem Gerät an den von Ihnen gewählten Anbieter und laufen niemals über Server von [[brand]]. Anbieter, Modell und Kontoguthaben werden unter „KI-Einstellungen“ konfiguriert.",
   "goAiSettings": "KI-Einstellungen öffnen",
   "localAsrPending": "Das lokale Transkriptionsmodell wurde noch nicht heruntergeladen, daher wird die Option „Auf diesem Gerät“ noch nicht angeboten. Aktivieren Sie im Besprechungsbereich „Aufnahmen auf diesem Gerät behalten“, um es dort herunterzuladen (ca. 1,5 GB), oder laden Sie es unter „Komponenten“ herunter."
 }

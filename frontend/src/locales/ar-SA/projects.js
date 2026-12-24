@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "بانتظار الكمبيوتر · {device}",
   "catalogLoadingFiles": "جارٍ تحميل الملفات. يمكنك إغلاق هذه القائمة أو اختيار مشروع آخر.",
   "catalogCancelled": "توقف الانتظار",
-  "catalogDeviceUnavailableHelp": "افتح AI WorkDeck على {device}، ثم حدّث الصفحة لاسترداد الملفات.",
+  "catalogDeviceUnavailableHelp": "افتح [[brand]] على {device}، ثم حدّث الصفحة لاسترداد الملفات.",
   "catalogOtherLocations": "مواقع أخرى",
   "catalogAvailabilityLocal": "هنا",
   "catalogAvailabilityCloud": "السحابة",

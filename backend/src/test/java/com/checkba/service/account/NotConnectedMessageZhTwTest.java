@@ -27,7 +27,7 @@ class NotConnectedMessageZhTwTest {
     @Test
     void platformChannelMessageHasAFullTraditionalText() throws Exception {
         String src = Files.readString(Path.of("src/main/java/com/checkba/service/ai/PlatformAiChannel.java"));
-        int at = src.indexOf("\"zh-TW\", \"「AI WorkDeck 雲端」");
+        int at = src.indexOf("\"zh-TW\", \"「[[brand]] 雲端」");
         assertTrue(at > 0, "explicit zh-TW text present");
         String tw = src.substring(at + 9, src.indexOf("\",", at + 9));
         for (char c : SIMPLIFIED_ONLY.toCharArray()) assertTrue(tw.indexOf(c) < 0, "Simplified '" + c + "' in: " + tw);

@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Entri yang sudah diterima tidak dapat diubah.",
   "offline": {
     "offlineTitle": "Aplikasi desktop sedang luring",
-    "offlineBody": "Tugas tetap berjalan di AI WorkDeck desktop. Buka di komputer Anda, lalu periksa lagi di sini.",
+    "offlineBody": "Tugas tetap berjalan di [[brand]] desktop. Buka di komputer Anda, lalu periksa lagi di sini.",
     "noDesktopTitle": "Belum ada desktop terhubung",
-    "noDesktopBody": "Masuk dengan akun ini di AI WorkDeck desktop dan buat tugas tetap untuk melihat laporan di sini.",
+    "noDesktopBody": "Masuk dengan akun ini di [[brand]] desktop dan buat tugas tetap untuk melihat laporan di sini.",
     "timeoutTitle": "Tidak dapat menghubungi desktop",
     "timeoutBody": "Aplikasi desktop tidak merespons tepat waktu. Periksa koneksinya lalu coba lagi.",
     "lastSeen": "Terakhir daring: {time}"

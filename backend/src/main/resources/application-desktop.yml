@@ -27,7 +27,7 @@ spring:
         bootstrap-mode: lazy
   datasource:
     driver-class-name: org.h2.Driver
-    # H2 文件库：~/.aiworkdeck/local.mv.db
+    # H2 文件库：${awd.data-dir}/local.mv.db
     # MODE=PostgreSQL：兼容实体里的 PG 风格列定义（如 jsonb）
     # NON_KEYWORDS=VALUE：system_setting.value 列与 H2 保留字冲突的豁免
     # AUTO_SERVER=FALSE（S2b，dev-board#2075，安全修复）：原来的 TRUE 会在 localhost 开一个 H2 TCP 端口
@@ -41,7 +41,7 @@ spring:
     # WRITE_DELAY=100（S2b，lead 12-08 批准）：H2 提交由后台写线程落盘，崩溃 / kill -9 会丢最近一个间隔内的已提交数据。
     #   默认 500 ms 实测丢约 0.2 s，100 ms 约 0.05 s，延迟与文件大小无可测代价；0 会让文件在批量提交时膨胀
     #   （15k 次提交 795 MB 对 144 MB）。证据：readiness/specs/S2b-write-delay。每次打开都会重置，所以写在 URL 里。
-    url: jdbc:h2:file:${user.home}/.aiworkdeck/local;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE;WRITE_DELAY=100
+    url: jdbc:h2:file:${awd.data-dir}/local;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;NON_KEYWORDS=VALUE;AUTO_SERVER=FALSE;OPTIMIZE_REUSE_RESULTS=FALSE;WRITE_DELAY=100
     username: sa
     password:
     hikari:

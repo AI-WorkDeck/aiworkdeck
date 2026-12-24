@@ -3,7 +3,7 @@
 
 export default {
   "signOutDeviceLeftTitle": "Telah keluar di komputer ini",
-  "signOutDeviceLeftContent": "Situs web AI WorkDeck tidak dapat dihubungi, jadi komputer ini mungkin masih muncul di «Perangkat terhubung» pada halaman akun Anda. Jika tidak lagi digunakan, hapus dari sana.",
+  "signOutDeviceLeftContent": "Situs web [[brand]] tidak dapat dihubungi, jadi komputer ini mungkin masih muncul di «Perangkat terhubung» pada halaman akun Anda. Jika tidak lagi digunakan, hapus dari sana.",
   "updatePreparing": "Memverifikasi dan menyiapkan pembaruan…",
   "updatePreparingMount": "Menyiapkan pembaruan: memasang penginstal (biasanya butuh beberapa menit)…",
   "updatePreparingPackage": "Menyiapkan pembaruan: mengemas file (biasanya butuh beberapa menit)…",

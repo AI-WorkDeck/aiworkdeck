@@ -38,9 +38,9 @@ export default {
   "acceptedImmutable": "Mục đã chấp nhận không thể thay đổi trạng thái.",
   "offline": {
     "offlineTitle": "Ứng dụng máy tính đang ngoại tuyến",
-    "offlineBody": "Giao việc chạy trên AI WorkDeck máy tính. Hãy mở ứng dụng trên máy tính rồi kiểm tra lại tại đây.",
+    "offlineBody": "Giao việc chạy trên [[brand]] máy tính. Hãy mở ứng dụng trên máy tính rồi kiểm tra lại tại đây.",
     "noDesktopTitle": "Chưa kết nối máy tính",
-    "noDesktopBody": "Đăng nhập cùng tài khoản trên AI WorkDeck máy tính và thiết lập giao việc để xem báo cáo tại đây.",
+    "noDesktopBody": "Đăng nhập cùng tài khoản trên [[brand]] máy tính và thiết lập giao việc để xem báo cáo tại đây.",
     "timeoutTitle": "Không kết nối được với máy tính",
     "timeoutBody": "Ứng dụng máy tính không phản hồi kịp thời. Hãy kiểm tra mạng và thử lại.",
     "lastSeen": "Trực tuyến lần cuối: {time}"

@@ -7,7 +7,9 @@ import { createRequire } from 'node:module'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
 import { mentionsAssistant } from '../../src/utils/assistantMention.js'
 import { isFailedAssignmentNotice, assignmentTriggerLabel } from '../../src/utils/assignmentNotice.js'
-import zh from '../../src/locales/zh-CN/messageCenter.js'
+import zhSource from '../../src/locales/zh-CN/messageCenter.js'
+import { brandText } from '../_lib/brand-text.mjs'
+const zh = brandText(zhSource)
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom'), { parse } = require('@vue/compiler-sfc')
 const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })

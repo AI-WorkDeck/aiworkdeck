@@ -34,7 +34,7 @@
            .empty-workspace/.empty-logo-tile 范式），不再是一行纯文字。 -->
       <view v-else-if="items.length === 0" class="empty">
         <view class="empty-logo-tile">
-          <image :src="'./static/iconmark_v2.png'" class="empty-state-img" mode="aspectFit" />
+          <image v-if="brandMark" :src="brandMark" class="empty-state-img" mode="aspectFit" />
         </view>
         <text class="empty-title">{{ $t('panels.cpEmpty') }}</text>
         <text class="empty-sub">{{ $t('panels.cpEmptyHint') }}</text>
@@ -131,6 +131,7 @@ export default {
   },
   data() {
     return {
+      brandMark: window.awd.context?.brand?.mark || window.AWD_PACKAGED_BRAND?.mark || '',
       localQuery: '',
       loading: false,
       items: [],
@@ -290,7 +291,7 @@ export default {
 
 <style lang="scss" scoped>
 .collection-search { margin: 8px 12px; min-height: 32px; padding: 0 8px; border: 1px solid var(--awd-border); border-radius: 4px; font-size: 13px; }
-/* Unified AI WorkDeck Palette */
+/* Shared palette */
 
 .clip-panel {
   height: 100%;

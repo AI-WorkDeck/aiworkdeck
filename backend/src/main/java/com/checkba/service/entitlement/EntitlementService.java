@@ -3,6 +3,7 @@
 
 package com.checkba.service.entitlement;
 
+import com.checkba.brand.BrandConfig;
 import com.checkba.service.LicenseService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
@@ -33,7 +34,7 @@ import java.util.Set;
  *   <li><b>本地票据</b>：PR-A 的 {@link LicenseService} —— 试用码/账户 Key 解锁应用本体，
  *       映射为 {@link FeatureCatalog#APP_UNLOCKED}；</li>
  *   <li><b>账户同步</b>：GET /api/account/entitlements 的结果，落盘缓存
- *       {@code ~/.aiworkdeck/entitlements.json}。</li>
+ *       {@code ${awd.data-dir}/entitlements.json}。</li>
  * </ol>
  *
  * 断网宽限 30 天（与 license 同机制、同时长）：缓存里的 syncedAt 超过 30 天，
@@ -82,13 +83,13 @@ public class EntitlementService {
     public EntitlementService(
             LicenseService licenseService,
             AccountService accountService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+            @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this.licenseService = licenseService;
         this.accountService = accountService;
         this.cacheFile = Path.of(stateDir, "entitlements.json");
     }
 
-    /** 持久化结构：~/.aiworkdeck/entitlements.json */
+    /** 持久化结构：${awd.data-dir}/entitlements.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class Cache {
         public String syncedAt;
@@ -109,7 +110,27 @@ public class EntitlementService {
         if (FeatureCatalog.APP_UNLOCKED.equals(feature) && localAppUnlocked()) {
             return true;
         }
+        if (isFree(feature)) return true;
         return accountFeatures().contains(feature);
+    }
+
+    /**
+     * An unlock this brand does not sell on this site: its free limit does not apply, so everybody has it (brand/README.md,
+     * pricing.json). Never the case for our own product, see {@link BrandConfig#isLimited}.
+     */
+    private boolean isFree(String feature) {
+        return isUnlock(feature) && !BrandConfig.get().isLimited(accountService.currentSite(), feature);
+    }
+
+    private static boolean isUnlock(String feature) {
+        return FeatureCatalog.CLIPBOARD_UNLIMITED.equals(feature) || FeatureCatalog.STAGE_UNLIMITED.equals(feature);
+    }
+
+    /** Whether the catalogue ("owned / buy") lists a feature: not when the brand does not sell it and nobody bought it. */
+    private boolean isListed(String feature, Set<String> account) {
+        if (account.contains(feature)) return true;
+        if (FeatureCatalog.PLAN_PRO.equals(feature)) return BrandConfig.get().sells(accountService.currentSite(), "pro");
+        return !isFree(feature);
     }
 
     /** Returns the cached expiry timestamp for an active account feature, or null if absent/permanent/inactive. */
@@ -140,15 +161,15 @@ public class EntitlementService {
         List<Map<String, Object>> owned = new ArrayList<>();
         List<Map<String, Object>> catalog = new ArrayList<>();
         for (String feature : FeatureCatalog.all()) {
-            Map<String, Object> item = describe(feature, account, appUnlocked);
-            catalog.add(item);
+            Map<String, Object> item = describe(feature, account, isFree(feature) || FeatureCatalog.APP_UNLOCKED.equals(feature) && appUnlocked);
+            if (isListed(feature, account)) catalog.add(item);
             if (Boolean.TRUE.equals(item.get("enabled"))) {
-                owned.add(describe(feature, account, appUnlocked));
+                owned.add(new LinkedHashMap<>(item));
             }
         }
         // 目录之外的动态权益（付费 Skill / 插件）：拿到就是已购，供插件广场判定
         account.stream().filter(f -> !FeatureCatalog.isKnown(f)).sorted()
-                .forEach(f -> owned.add(describe(f, account, appUnlocked)));
+                .forEach(f -> owned.add(describe(f, account, false)));
 
         Cache cache = loadCache();
         Map<String, Object> result = new LinkedHashMap<>();
@@ -160,9 +181,8 @@ public class EntitlementService {
         return result;
     }
 
-    private static Map<String, Object> describe(String feature, Set<String> account, boolean appUnlocked) {
+    private static Map<String, Object> describe(String feature, Set<String> account, boolean fromLocal) {
         boolean fromAccount = account.contains(feature);
-        boolean fromLocal = FeatureCatalog.APP_UNLOCKED.equals(feature) && appUnlocked;
         Map<String, Object> item = new LinkedHashMap<>();
         item.put("feature", feature);
         item.put("displayName", FeatureCatalog.displayName(feature));

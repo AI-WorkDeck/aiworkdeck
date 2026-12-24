@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "아직 미개방",
   "tierDisabledNote": "아직 개방하지 않은 서비스이며 오류가 아닙니다. 개방되면 여기에서 바로 사용할 수 있습니다.",
   "holdNotice": "진행 중인 전사 작업에 {credits} Credits가 예약되어 있으며, 완료 후 실제 사용량에 따라 정산됩니다.",
-  "tierPlatformNote": "AI WorkDeck에서 일괄 조달하여 사용량에 따라 계정 잔액에서 Credits로 차감하므로 별도로 공급업체 계정을 개설할 필요가 없습니다.",
+  "tierPlatformNote": "[[brand]]에서 일괄 조달하여 사용량에 따라 계정 잔액에서 Credits로 차감하므로 별도로 공급업체 계정을 개설할 필요가 없습니다.",
   "tierLocalNote": "이 기기에서 실행됩니다. 데이터가 기기 밖으로 나가지 않으며 Credits를 소모하지 않습니다.",
   "notConnectedTitle": "아직 연결된 계정이 없습니다",
   "notConnectedBody": "플랫폼 제공 서비스는 공식 웹사이트 계정으로 정산됩니다. 계정 페이지에서 awdk_로 시작하는 계정 키를 붙여넣어 연결하세요.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "유효하지 않은 금액입니다. 비활성화하려면 0을 입력하세요.",
   "lowBalanceNotice": "계정 잔액이 {credits} Credits로, 설정한 {threshold} Credits보다 적습니다.",
   "aiRowName": "AI 대화 및 글쓰기",
-  "aiRowDesc": "AI는 이 경로를 사용하지 않습니다. 모델 요청은 이 기기에서 선택한 공급업체로 직접 전송되며 AI WorkDeck 서버를 거치지 않습니다. 공급업체, 모델 및 계정 잔액은 AI 설정에서 구성합니다.",
+  "aiRowDesc": "AI는 이 경로를 사용하지 않습니다. 모델 요청은 이 기기에서 선택한 공급업체로 직접 전송되며 [[brand]] 서버를 거치지 않습니다. 공급업체, 모델 및 계정 잔액은 AI 설정에서 구성합니다.",
   "goAiSettings": "AI 설정 열기",
   "localAsrPending": "기기 내 전사 모델이 아직 다운로드되지 않아 \"이 기기에서 실행\" 옵션이 아직 표시되지 않습니다. 회의 녹음 패널에서 \"녹음을 이 기기에만 보관\"을 켜서 바로 다운로드(약 1.5GB)하거나 구성 요소 관리에서 다운로드하세요."
 }

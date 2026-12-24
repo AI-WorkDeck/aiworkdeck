@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "Đang chờ máy tính · {device}",
   "catalogLoadingFiles": "Đang tải tệp. Bạn có thể đóng danh sách này hoặc chọn dự án khác.",
   "catalogCancelled": "Đã ngừng chờ",
-  "catalogDeviceUnavailableHelp": "Mở AI WorkDeck trên {device}, sau đó làm mới để lấy tệp.",
+  "catalogDeviceUnavailableHelp": "Mở [[brand]] trên {device}, sau đó làm mới để lấy tệp.",
   "catalogOtherLocations": "Vị trí khác",
   "catalogAvailabilityLocal": "Tại đây",
   "catalogAvailabilityCloud": "Đám mây",

@@ -97,7 +97,7 @@ public final class EvidenceChecks {
     private static final Pattern ALIAS_LABEL = Pattern.compile("^\\s*(别名|简称|又名|曾用名|alias(es)?|aka)\\s*[:：]?\\s*",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern ALIAS_SPLIT = Pattern.compile("[、,，;；/／|｜\\r\\n]+");
-    /** 组织形式后缀：去掉后得到派生简称（如「北京京微资易科技有限公司」→「北京京微资易科技」）。 */
+    /** 组织形式后缀：去掉后得到派生简称（如「北京某某科技有限公司」→「北京某某科技」）。 */
     private static final Pattern ORG_SUFFIX = Pattern.compile(
             "(股份有限公司|有限责任公司|有限合伙企业|普通合伙企业|有限公司|集团有限公司|合伙企业|股份公司|分公司|公司|集团|事务所|中心|研究院)$");
     /** 显式声明的别名下限：律师自己写的「简称 京微」是有意为之，照收。 */
@@ -131,7 +131,7 @@ public final class EvidenceChecks {
     }
 
     /**
-     * 剥掉组织形式后缀（「北京京微资易科技有限公司」→「北京京微资易科技」）。
+     * 剥掉组织形式后缀（「北京某某科技有限公司」→「北京某某科技」）。
      * 主体归一的判据全仓共用这一份后缀表：{@link #aliasesOf} 派生简称与
      * {@code service/insight/DocInsightChecks} 判「是不是同一个主体」都调它。
      */

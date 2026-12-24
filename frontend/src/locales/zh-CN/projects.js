@@ -176,7 +176,7 @@ export default {
   catalogDeviceUnavailable: "需打开电脑 · {device}",
   catalogLoadingFiles: "正在读取文件清单，可关闭或选择其他项目",
   catalogCancelled: "已停止等待",
-  catalogDeviceUnavailableHelp: "请打开“{device}”上的 AI WorkDeck，再刷新获取文件。",
+  catalogDeviceUnavailableHelp: "请打开“{device}”上的 [[brand]]，再刷新获取文件。",
   catalogOtherLocations: '其他位置',
   catalogAvailabilityLocal: '本机',
   catalogAvailabilityCloud: '云端',

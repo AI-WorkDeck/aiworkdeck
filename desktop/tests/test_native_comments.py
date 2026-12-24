@@ -21,6 +21,8 @@ SOURCE = Path(__file__).resolve().parents[1] / 'main' / 'native'
 sys.path.insert(0, str(SOURCE))
 import native_comments_uno as comments
 
+os.environ.setdefault('AWD_AI_AUTHOR', 'AI WorkDeck')  # editor-session.js passes the brand's
+
 
 class Enumeration:
     def __init__(self, values):

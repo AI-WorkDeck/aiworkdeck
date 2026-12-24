@@ -89,7 +89,7 @@ public class BaoqingtianTools implements HostAware {
     private ToolCall identity() {
         ToolCall call = host == null ? null : host.call();
         if (call == null || call.userId() == null || call.userId() <= 0 || call.projectId() == null || call.projectId() <= 0)
-            throw fail("host_auth", "请先登录 AI WorkDeck 并打开项目");
+            throw fail("host_auth", HostBrand.signIn() + " 并打开项目");
         host.files().list(call.projectId(), null, false);
         return call;
     }

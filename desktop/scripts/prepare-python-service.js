@@ -294,7 +294,7 @@ const MSVC_NOTICE = (vs) => `Microsoft Visual C++ runtime libraries in this fold
 The DLL files in this folder (${MSVC_RUNTIME_DLLS.join(', ')}) are Microsoft system
 libraries. They are licensed by Microsoft under the Visual Studio license terms as "Distributable Code" and are
 redistributed here unmodified and under their original file names, with Microsoft's signatures, so the component runs on
-Windows without the Visual C++ Redistributable installed. They are not part of AI WorkDeck's AGPL-licensed code and the
+Windows without the Visual C++ Redistributable installed. They are not part of ${require('../main/brand').brand.name.full}'s AGPL-licensed code and the
 AGPL does not apply to them. Taken unmodified from the REDIST folder of the Visual Studio Build Tools installed for this
 build, used under the Visual Studio Community / Build Tools licence for an open-source project: ${vs}.
 File versions and SHA-256: VERSION.txt.

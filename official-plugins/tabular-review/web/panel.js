@@ -22,7 +22,7 @@
   let locale = 'zh-CN';
   function t(key, params) {
     const hit = (L10N[locale] || {})[key] ?? (L10N['en-US'] || {})[key] ?? (L10N['zh-CN'] || {})[key] ?? key;
-    return String(hit).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
+    return (window.awd?.brandText || String)(String(hit)).replace(/\{(\w+)\}/g, (m, k) => (params && params[k] != null ? String(params[k]) : m));
   }
   const isZh = () => locale.startsWith('zh');
 
@@ -2181,7 +2181,7 @@
     b.textContent = '';
     if (!S.ai.ready) {
       const reason = S.ai.reason || 'sign_in';
-      const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? 'noBalance' : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
+      const box = h('div', { class: 'notice', attrs: { role: 'status' } }, h('span', { text: t('panel.ai.' + (reason === 'no_balance' ? (S.ai.topUp === false ? 'noBalanceNoTopUp' : 'noBalance') : reason === 'sign_in' ? 'signIn' : 'unavailable')) }));
       if (reason === 'sign_in') box.append(h('button', { class: 'btn xs', data: { act: 'signin' }, text: t('panel.btn.signIn') }));
       b.appendChild(box);
     }
