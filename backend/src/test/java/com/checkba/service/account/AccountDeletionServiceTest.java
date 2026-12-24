@@ -22,6 +22,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -52,7 +53,7 @@ class AccountDeletionServiceTest {
         var bindings = org.springframework.test.util.ReflectionTestUtils.getField(f.svc(), "bindingRepository");
         f.svc().deleteAccount(7L);
         var order = inOrder(records, current, bindings);
-        order.verify(records).close(7L);
+        order.verify(records).close(eq(7L), any());
         order.verify(current).deleteById(7L);
         order.verify((com.checkba.repository.AccountBindingRepository) bindings).deleteByUserId(7L);
     }

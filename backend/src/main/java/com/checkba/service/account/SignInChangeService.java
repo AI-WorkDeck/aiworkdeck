@@ -52,6 +52,8 @@ public class SignInChangeService {
      * 清单里早于关联的那些变更当时找不到人、被跳过了，要为这些账户从头补一遍；每条关联只补一次。
      */
     static final String LINKED = "account.sign-in-changes.linked-id";
+    /** 有值 = 跨境同意留痕上线之前就在官网注销的账户，已经从清单里补过收尾。 */
+    static final String CONSENTS_CLOSED = "account.sign-in-changes.consents-closed";
     /**
      * 没有 Key 指纹的旧令牌只能按时间配对：登录流程里换 Key 与签发令牌前后相差数秒，
      * 窗口盖住两次官网请求的超时与两台机器的时钟差。
@@ -104,6 +106,7 @@ public class SignInChangeService {
     }
 
     void catchUp() {
+        closeConsentsOfEarlierDeletions();
         replayForNewLinks();
         long cursor = Long.parseLong(settings.get(CURSOR, "0"));
         SignInChanges page;
@@ -125,6 +128,27 @@ public class SignInChangeService {
                 cursor = change.id();
             }
         } while (cursor < page.last());
+    }
+
+    /**
+     * 只跑一次：留痕上线前处理过的注销通知不会再来，而那些人的回答之后会被每日任务补记，
+     * 不在这里收尾就没有注销时间、永远不删。三年从真正注销那天算。
+     */
+    private void closeConsentsOfEarlierDeletions() {
+        if (consentRecords == null || settings.get(CONSENTS_CLOSED, null) != null) return;
+        long upTo = Long.parseLong(settings.get(CURSOR, "0"));
+        long at = 0;
+        while (at < upTo) {
+            List<SignInChange> changes = website.signInChanges(at).changes();
+            if (changes.isEmpty()) break;
+            for (SignInChange change : changes) {
+                at = change.id();
+                if (at > upTo || !change.deleted()) continue;
+                login.exclusively(() -> transaction.executeWithoutResult(status -> bindings.findByExternalAccountId(change.accountId())
+                        .ifPresent(binding -> consentRecords.close(binding.getUserId(), change.at()))));
+            }
+        }
+        settings.set(CONSENTS_CLOSED, "1");
     }
 
     private void replayForNewLinks() {
@@ -168,7 +192,7 @@ public class SignInChangeService {
                 phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
                 pushDevices.deleteAll(phones);
                 // 跨境同意的留痕从官网注销起算三年；这里的数据没有随之删除，不收尾就会一直留着
-                if (consentRecords != null) consentRecords.close(userId);
+                if (consentRecords != null) consentRecords.close(userId, change.at());
             } else if (change.all()) {
                 LocalDateTime at = local(change.at());
                 // 带 Key 指纹的登录只看清单（官网列出那一刻已失效的全部 Key），不比两台机器的时钟；

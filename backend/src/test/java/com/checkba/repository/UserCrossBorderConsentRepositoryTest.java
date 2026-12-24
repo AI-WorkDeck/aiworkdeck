@@ -187,7 +187,7 @@ class UserCrossBorderConsentRepositoryTest {
         assertEquals(List.of("user:11 yes live", "account-11 no live"), history(11));
 
         new TransactionTemplate(transactions).executeWithoutResult(s -> {
-            log.close(11L); repository.deleteById(11L); bindings.deleteByUserId(11L); users.deleteById(11L);
+            log.close(11L, Instant.now()); repository.deleteById(11L); bindings.deleteByUserId(11L); users.deleteById(11L);
         });
         assertEquals(List.of("account-11 yes live", "account-11 no live"), history(11), "the number that says who it was is filled in");
         consent.recordForUser(11L);
@@ -220,7 +220,7 @@ class UserCrossBorderConsentRepositoryTest {
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
-            log.close(21L);
+            log.close(21L, Instant.now());
         });
         assertEquals(List.of("user:21 yes backfill", "user:21 no live"), history(21));
         assertTrue(records.findByUserIdOrderByAnsweredAt(21L).stream().allMatch(r -> r.getClosedAt() != null));
@@ -235,7 +235,7 @@ class UserCrossBorderConsentRepositoryTest {
         consent.withdrawForUser(11L);
         bind("account-B", 11L);
         consent.recordForUser(11L);
-        new TransactionTemplate(transactions).executeWithoutResult(s -> log.close(11L));
+        new TransactionTemplate(transactions).executeWithoutResult(s -> log.close(11L, Instant.now()));
         assertEquals(List.of("account-A yes live", "account-B no live", "account-B yes live"), history(11));
         assertTrue(records.findByUserIdOrderByAnsweredAt(11L).stream().allMatch(r -> r.getClosedAt() != null));
         Instant later = Instant.now().plusSeconds(4L * 366 * 86400);

@@ -71,9 +71,9 @@ public class CrossBorderConsentRecordService {
 
     /** 注销：留痕留下，从现在起算三年；现状那一行由调用方删。绑定关系删掉之前调。 */
     @Transactional(propagation = Propagation.MANDATORY)
-    public void close(Long userId) {
+    public void close(Long userId, Instant closedAt) {
         backfill(userId);
-        records.close(userId, accountId(userId), Instant.now());
+        records.close(userId, accountId(userId), closedAt);
     }
 
     private void backfill(Long userId) {

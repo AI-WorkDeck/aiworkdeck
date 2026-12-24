@@ -83,6 +83,7 @@ class SignInChangeServiceTest {
     @Autowired private com.checkba.repository.UserCrossBorderConsentRepository consents;
     @Autowired private com.checkba.repository.UserCrossBorderConsentRecordRepository consentRecords;
     @Autowired private jakarta.persistence.EntityManager entityManager;
+    @Autowired private javax.sql.DataSource dataSource;
 
     /** 官网那份清单；offline = 官网连不上。 */
     private final List<SignInChange> list = new ArrayList<>();
@@ -317,6 +318,30 @@ class SignInChangeServiceTest {
         assertNotNull(closed.getClosedAt());
         assertEquals("acc-owner", closed.getAccountId());
         assertNull(consentRecords.findByUserIdOrderByAnsweredAt(OTHER).get(0).getClosedAt());
+    }
+
+    /** #2574 runs some days without the history: an answer from then, and an account closed before the history existed. */
+    @Test
+    void anAccountClosedBeforeTheHistoryExistedIsCaughtUpOnceWithItsRealClosingTime() {
+        Instant answered = Instant.parse("2026-12-26T08:00:00Z"), closed = Instant.parse("2026-12-27T08:00:00Z");
+        for (long user : new long[]{OWNER, OTHER})
+            new org.springframework.jdbc.core.JdbcTemplate(dataSource).update("insert into user_cross_border_consent (user_id, site, notice_version, consent_at) values (?, 'cn', '2026-10-29', ?)", user, java.sql.Timestamp.from(answered));
+        list.add(new SignInChange(1, "acc-owner", true, closed, List.of(), true));
+        settings.set(SignInChangeService.CURSOR, "1");   // the notice was handled by the version without the history
+        offline = true;
+        service.poll();
+        assertNull(settings.get(SignInChangeService.CONSENTS_CLOSED, null), "tried again when the website answers");
+        offline = false;
+        service.poll();
+        var record = consentRecords.findByUserIdOrderByAnsweredAt(OWNER);
+        assertEquals(1, record.size());
+        assertEquals("yes backfill", record.get(0).getAnswer() + " " + record.get(0).getKind());
+        assertEquals(answered, record.get(0).getAnsweredAt());
+        assertEquals(closed, record.get(0).getClosedAt());
+        assertTrue(consentRecords.findByUserIdOrderByAnsweredAt(OTHER).isEmpty());
+        assertEquals("1", settings.get(SignInChangeService.CONSENTS_CLOSED, null));
+        service.poll();
+        assertEquals(1, consentRecords.count());
     }
 
     private static SignInChange everything(long id, String... keys) {
