@@ -54,11 +54,11 @@ class ProfileSaveHttpTest {
     private Person lawyer;
     private long project;
 
-    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path root;
-
+    /** 不用 @TempDir：建项目后版本仓库在后台线程里写，JUnit 删目录时它可能还在写，整个类会因收尾失败而变红。 */
     @org.springframework.test.context.DynamicPropertySource
-    static void ownStorage(org.springframework.test.context.DynamicPropertyRegistry registry) {
-        registry.add("storage.local.root-path", () -> root.toAbsolutePath().toString());
+    static void ownStorage(org.springframework.test.context.DynamicPropertyRegistry registry) throws java.io.IOException {
+        String root = java.nio.file.Files.createTempDirectory("profile-save-http-").toString();
+        registry.add("storage.local.root-path", () -> root);
     }
 
     private record Person(Long id, String session) {}
