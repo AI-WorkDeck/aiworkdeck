@@ -973,7 +973,7 @@ try {
     })
     if (reasonIncludes && !st.reason.includes(reasonIncludes)) throw new Error('登录弹层说明不含「' + reasonIncludes + '」: ' + st.reason)
     if (st.cancel !== cancelText) throw new Error('登录弹层缺「' + cancelText + '」出口，实际: ' + JSON.stringify(st.cancel))
-    if (st.consent !== 2) throw new Error('登录弹层应有两枚同意勾选（协议 + 跨境），实际 ' + st.consent)
+    if (st.consent !== 1) throw new Error('登录弹层应只有协议一枚勾选（跨境同意在选模型时才问，dev-board#2650），实际 ' + st.consent)
     if (siteInfo && siteInfo.multiSite) {
       if (st.segs.length !== 2) throw new Error('双站形态下登录弹层应有两段站点分段控件，实际: ' + JSON.stringify(st.segs))
       if (!noCjk && (st.segs[0] !== '中国大陆' || st.segs[1] !== '国际 · International')) {

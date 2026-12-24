@@ -91,6 +91,13 @@ class CloudAiConsentServiceTest {
     }
 
     @Test
+    void withoutAnAccountThereIsNothingToAsk() {
+        when(account.accountFingerprintOrNull()).thenReturn(null);
+        assertEquals(new CloudAiConsentService.Status("ok", ""), service.status(1L));
+        assertThrows(IllegalStateException.class, () -> service.answer(1L, true));
+    }
+
+    @Test
     @DisplayName("只在一边答过（比如在插件里同意过）：另一边还要问；有一边说过不就按不算")
     void differentAnswers() {
         cloud = "yes";

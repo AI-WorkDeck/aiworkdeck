@@ -14,7 +14,7 @@
   `<component :is="'button'">` / `<component :is="'input'">` 拿真原生元素；事件用 @click 不用 @tap。
   v-model 在 `<component :is>` 上会被编译成组件 v-model（modelValue），所以输入框一律 :value + @input。
 
-  站点分段控件、手机号/邮箱验证码、两枚同意勾选、语言切换、试用码/粘 Key（仅 trialCodeEnabled）
+  站点分段控件、手机号/邮箱验证码、协议勾选、语言切换、试用码/粘 Key（仅 trialCodeEnabled）
   的行为与原解锁页逐条一致，改动只有三处：加「暂不登录」出口；两项同意在提交前记下
   （utils/accountConsent.js，原 completeSetup 的那一半）；首启向导提交整段删掉（后端 DataInitializer 接管）。
 -->
