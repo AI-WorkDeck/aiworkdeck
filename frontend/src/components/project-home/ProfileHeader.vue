@@ -118,6 +118,9 @@ const PLACEHOLDERS = {
   get counterparty() { return t('projects.placeholderCounterparty') },
 }
 
+/** uni 的 input 对内对外各有 100 毫秒的节流 / 防抖，留一点余量 */
+const UNI_INPUT_MS = 150
+
 export default {
   name: 'ProfileHeader',
   components: { AwdSelect, LinkGlyph },
@@ -168,7 +171,7 @@ export default {
     canEdit(can) {
       if (can) return
       // 身份没查到也会走到这里：写到一半的字先留着，能改了再打开那一格还给他
-      if (this.stash()) this.sayUnsaved()
+      if (this.stash({ refused: true })) this.sayUnsaved()
       this.cancelEdit()
       this.editing = false
     },
@@ -176,6 +179,7 @@ export default {
   beforeUnmount() {
     if (this.offSaved) this.offSaved()
     this.leaveField()
+    clearTimeout(this.quietTimer)
   },
   created() {
     this.editingProject = null // 打开这一格时的项目。保存、留字都用它，不用届时的 projectId：那时可能已经换了
@@ -183,7 +187,10 @@ export default {
     this.base = null // 他开始写时库里的值；提示「被改过」之后与 expected 不同
     this.unread = false // 知道被改过、但没读到现在的内容
     this.conflictAt = 0
-    this.typed = false // 打开之后动过键盘
+    this.composing = false // 正用输入法组合（拼音还没上屏）
+    this.typedAt = 0 // 最近一次真的按键改动
+    this.heldSaves = [] // 打字、组合途中落库的保存，等停下来再回填
+    this.replaced = null // 刚回填时框里原来的字：uni 晚一拍才把新的写进框，这期间读到它不算
     this.untouched = false // 他在别处时还回来的字，还没动过：失焦不算保存
     this.selectShownAt = 0 // 事项类型的选项是什么时候展开的
   },
@@ -191,6 +198,10 @@ export default {
     // 捕获段：赶在 AwdSelect 自己的回车处理之前。按住不放的重复键由 ProjectHomePane 在外层统一拦掉
     this.$el.addEventListener('keydown', this.onPanelKey, true)
     this.offSaved = onFieldSaved(this.rebase)
+    // 都挂捕获段：uni 的 input 在自己的输入框上就把这几个事件拦下，冒泡段收不到
+    this.$el.addEventListener('compositionstart', () => { this.composing = true }, true)
+    this.$el.addEventListener('compositionend', () => { this.composing = false; this.onNativeInput() }, true)
+    this.$el.addEventListener('input', this.onNativeInput, true)
   },
   methods: {
     onPanelKey(event) {
@@ -249,21 +260,49 @@ export default {
     },
     /**
      * 上一次保存还在路上时又打开了同一格：落库之后把原值换成刚存进去的，不然再存会把自己写的当成别人改的。
-     * 框里还没动过的话，看到的是存之前的旧内容，一并换新。
+     * 他没有真的改过（与打开时相同，或只差首尾空格）：框里还是存之前的旧内容，一并换新，否则离开时会把旧的写回去；
+     * 真的改过就不动他的字。拼音还没上屏时不许碰输入框；刚按过键也要等一小会儿：uni 的 input 还会补发一次
+     * 节流过的旧值，把刚回填的盖掉。停下来之后再按同一条规则来，先离开的话离开那一刻就来。
      */
-    rebase({ projectId, fieldKey, from, value }) {
-      if (this.editingKey !== fieldKey || String(this.editingProject) !== String(projectId) || !sameValue(this.expected, from)) return
-      this.readBox()
-      if (sameValue(this.draft, this.opened) && !this.typed) this.draft = value || ''
-      this.opened = value || ''
-      this.expected = value
-      this.base = value
+    rebase(saved) {
+      if (this.editingKey !== saved.fieldKey || String(this.editingProject) !== String(saved.projectId)) return
+      this.heldSaves.push(saved)
+      this.applyWhenQuiet()
+    },
+    onNativeInput() {
+      this.typedAt = Date.now()
+      if (this.heldSaves.length) this.applyWhenQuiet()
+    },
+    applyWhenQuiet() {
+      clearTimeout(this.quietTimer)
+      const wait = this.typedAt + UNI_INPUT_MS - Date.now()
+      if (this.composing) return // 上屏时会再来
+      if (wait > 0) this.quietTimer = setTimeout(this.applyWhenQuiet, wait)
+      else this.applySaves()
+    },
+    applySaves() {
+      for (const { from, value } of this.heldSaves.splice(0)) {
+        if (!sameValue(this.expected, from)) continue
+        this.readBox()
+        if (sameValue(this.draft, this.opened)) {
+          const old = this.replaced = this.draft
+          setTimeout(() => { if (this.replaced === old) this.replaced = null }, UNI_INPUT_MS)
+          this.draft = value || ''
+        }
+        this.opened = value || ''
+        this.expected = value
+        this.base = value
+      }
+    },
+    /** 从框里或事件里读到的字：刚回填、框里还没换过来时读到的旧字不算 */
+    seen(text) {
+      return this.replaced !== null && text === this.replaced ? this.draft : text
     },
     /**
      * 会话变了。过期（人没换）：写到一半的留着，返回 true 由上级说一声；退出或换了账号：什么都不留。
      */
     discard({ expired = false, userId = '' } = {}) {
-      const kept = expired && this.stash(userId)
+      const kept = expired && this.stash({ who: userId })
       this.cancelEdit()
       this.editing = false
       return kept
@@ -271,17 +310,18 @@ export default {
     /** uni 的 input 事件有节流：最后几个字可能还只在框里 */
     readBox() {
       const box = this.$el.querySelector('.profile-field-input input, input.profile-field-input, textarea.profile-field-input')
-      if (box) this.draft = box.value
+      if (box) this.draft = this.seen(box.value)
     },
     sayUnsaved() {
       uni.showToast({ title: t('projects.saveFailed'), icon: 'none' })
     },
     /** 停在一格上、写的还没存出去（别人改过了、没存成还回来的、选择框不靠失焦保存），又去干别的：先留着 */
-    stash(who) {
+    stash({ who, refused = false } = {}) {
       if (!this.editingKey) return false
+      this.applySaves()
       this.readBox()
       if (sameValue(this.draft, this.opened)) return false
-      keepDraft(this.editingProject, this.editingKey, { value: this.draft, expected: this.base, changed: this.unread }, { who })
+      keepDraft(this.editingProject, this.editingKey, { value: this.draft, expected: this.base, changed: this.unread, refused }, { who })
       return true
     },
     startEdit(fieldKey, { open = false } = {}) {
@@ -301,7 +341,9 @@ export default {
       if (kept && sameValue(kept.value, stored)) kept = null // 其实已经是这个了
       this.editingKey = fieldKey
       this.editingProject = this.projectId
-      this.typed = false
+      this.composing = false
+      this.heldSaves = []
+      this.replaced = null
       this.opened = (f && f.fieldValue) || ''
       this.expected = stored
       this.base = kept ? kept.expected : stored
@@ -351,13 +393,12 @@ export default {
     /** uni 的 input 把值放在 detail 里 */
     onDraftInput(event) {
       this.untouched = false
-      this.typed = true
       this.draft = this.typedValue(event)
     },
     typedValue(event) {
       const { detail, target } = event || {}
       const value = detail && detail.value != null ? detail.value : target && target.value
-      return typeof value === 'string' ? value : this.draft
+      return typeof value === 'string' ? this.seen(value) : this.draft
     },
     /** 只认输入框自己收到的按下：回车保存、Esc 放弃，之后焦点回到这个字段上 */
     onFieldKeydown(event) {
@@ -374,7 +415,7 @@ export default {
         e.stopPropagation()
         this.cancelEdit()
       } else {
-        if (e.target && typeof e.target.value === 'string') this.draft = e.target.value
+        if (e.target && typeof e.target.value === 'string') this.draft = this.seen(e.target.value)
         this.commitEdit()
       }
       this.focusField(field)
@@ -396,6 +437,7 @@ export default {
     commitEdit() {
       // 回车与随后的 blur 会先后各来一次，第一次已清空 editingKey，第二次直接返回
       if (!this.editingKey) return
+      this.applySaves()
       const fieldKey = this.editingKey
       const value = this.draft
       // 与打开时相同就不存，只差首尾空格也算相同。系统推算的值（source='default'）也一样：

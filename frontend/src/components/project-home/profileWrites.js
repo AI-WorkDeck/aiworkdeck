@@ -55,13 +55,17 @@ const keyOf = (projectId, fieldKey, who = owner()) => `${who}|${projectId}|${fie
 const drafts = new Map()
 let seqNow = 0
 const nextSeq = () => ++seqNow
+/** 每一格最近存成的是第几段：比它早的不再收，免得早先卡住的那次晚回来失败，又把旧字塞给他 */
+const savedSeq = new Map()
 /**
  * { value 他写的, expected 他打开时库里的值, changed 已知被别人改过、但没读到现在的内容, refused 没有写权限而没存成 }
  * who：会话刚过期时已经读不到当前用户，由调用方给出过期前的那个编号。
  * seq：这段字是什么时候写下的（nextSeq）。请求回来得晚，不许拿早先的那段盖掉后来留下的。
+ * 已经换了另一个人登录：不收，谁的名下都不留。
  */
 export function keepDraft(projectId, fieldKey, draft, { who = owner(), seq = nextSeq() } = {}) {
   const key = keyOf(projectId, fieldKey, who)
+  if ((owner() && owner() !== who) || (savedSeq.get(key) || 0) > seq) return
   if (!drafts.has(key) || drafts.get(key).seq <= seq) drafts.set(key, { seq, draft })
 }
 /** 没有写权限而没存成的字：[{ fieldKey, value }]。字段已经打不开了，由面板原样摆出来让他复制走 */
@@ -145,10 +149,11 @@ const changedTo = (field) => Object.assign(new Error('profile changed'), { reaso
 
 /** 请求被拒或没等到结果，是因为他自己的会话过期（人没换，或已经重新登录回来），不是换了人 */
 const onlyExpired = (error, who) => !!error.gone && (owner() ? owner() === who : expiredLast)
-const sessionExpired = () => Object.assign(new Error('session expired'), { code: EXPIRED })
+const sessionExpired = () => Object.assign(new Error('session expired'), { code: EXPIRED, session: true })
 
 /** 失败说清楚是哪一种；被别人改过的话顺便把现在的内容写进缓存（拿不到就 known=false） */
 async function failure(projectId, fieldKey, error, who) {
+  const mine = session
   if (onlyExpired(error, who)) return { state: 'failed', error: sessionExpired() }
   if (error.gone) return { state: 'gone', error }
   if (error.reason === 'FORBIDDEN') return { state: 'forbidden', error }
@@ -161,11 +166,13 @@ async function failure(projectId, fieldKey, error, who) {
     const limit = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), SLOW_MS) })
     try {
       const { fields } = await Promise.race([readField(projectId, fieldKey), limit])
-      putOverviewPart(projectId, 'profile', fields)
+      if (mine === session) putOverviewPart(projectId, 'profile', fields)
     } catch (e) {
       known = false
     }
     clearTimeout(timer)
+    // 读的这几秒里会话变了：按那时的身份重新判断，上一个人的字不能留到下一个人名下
+    if (mine !== session) return failure(projectId, fieldKey, gone(error), who)
   }
   return { state: 'changed', known, error }
 }
@@ -194,17 +201,17 @@ export async function saveField(projectId, fieldKey, value, expected) {
   })
   try {
     await run
-    // 更早留下的、和刚存进去一样的都不用了；存的途中又写了、又留下的是另一段，不能跟着清掉
+    savedSeq.set(key, Math.max(seq, savedSeq.get(key) || 0))
+    // 更早留下的不用了；和刚存进去一样的也不用了，除非后面还排着别的保存（那次存完，库里就不是它了）
     const kept = drafts.get(key)
-    if (kept && (kept.seq < seq || sameValue(kept.draft.value, value))) drafts.delete(key)
+    if (kept && (kept.seq < seq || (saves.get(key) === mine && sameValue(kept.draft.value, value)))) drafts.delete(key)
     return { state: 'saved' }
   } catch (e) {
-    if (onlyExpired(e, who)) {
-      keepDraft(projectId, fieldKey, { value, expected: sent }, { who, seq })
-      return { state: 'expired', error: sessionExpired(), expected: sent }
-    }
-    if (!e.gone && saves.get(key) !== mine) return { state: 'superseded', error: e }
-    return { ...(await failure(projectId, fieldKey, e, who)), expected: sent, seq }
+    if ((!e.gone && saves.get(key) !== mine) || (savedSeq.get(key) || 0) > seq) return { state: 'superseded', error: e }
+    const result = { ...(await failure(projectId, fieldKey, e, who)), expected: sent, seq, who }
+    if (result.error.code !== EXPIRED || !result.error.session) return result
+    keepDraft(projectId, fieldKey, { value, expected: sent }, { who, seq })
+    return { ...result, state: 'expired' }
   } finally {
     if (saves.get(key) === mine) saves.delete(key)
   }
@@ -306,5 +313,5 @@ onSessionChanged((event) => {
   if (expiredLast) return
   // 重新登录的是同一个人：他的留着。退出（没有当前用户）或换了人：别人的一概清掉
   const mine = owner() && `${owner()}|`
-  for (const kept of [drafts, attempts]) for (const key of [...kept.keys()]) if (!mine || !key.startsWith(mine)) kept.delete(key)
+  for (const kept of [drafts, attempts, savedSeq]) for (const key of [...kept.keys()]) if (!mine || !key.startsWith(mine)) kept.delete(key)
 })

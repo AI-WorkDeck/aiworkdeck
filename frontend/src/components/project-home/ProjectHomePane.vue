@@ -92,9 +92,9 @@ export default {
     isLawyer() {
       return !!this.access && !this.access.isClient
     },
-    /** 又能写了就不必摆着：打开那一格会还给他 */
+    /** 又能写了就不必摆着：打开那一格会还给他。成了客户的不摆 */
     leftovers() {
-      return this.access && this.access.canEdit && !this.refused ? [] : this.unsaved
+      return this.refused || (this.access && !this.access.canEdit && !this.access.isClient) ? this.unsaved : []
     },
     refused() {
       return projectRefused(this.projectId)
@@ -159,6 +159,8 @@ export default {
       this.syncAccess()
       this.load()
     },
+    // 打字途中失去写权限：编辑框那边刚把字留下
+    access: { flush: 'post', handler() { this.unsaved = refusedDrafts(this.projectId) } },
     accessReady: 'syncAccess',
     canEdit: 'syncAccess',
     isClient: 'syncAccess',
@@ -241,7 +243,7 @@ export default {
       const say = () => saySaveFailed(result.error)
       if (result.state === 'expired') return say() // 字已经留好；页面马上去登录页
       if (result.state === 'forbidden') {
-        keepDraft(pid, fieldKey, { value, expected: result.expected, refused: true }, { seq: result.seq })
+        keepDraft(pid, fieldKey, { value, expected: result.expected, refused: true }, { who: result.who, seq: result.seq })
         if (pid === this.projectId) this.unsaved = refusedDrafts(pid)
         if (header()) header().leaveEdit()
         this.$emit('access-refused')
@@ -249,7 +251,7 @@ export default {
       }
       // 没存成：先把字留下（面板可能已经不在了），面板还在就放回输入框
       const changed = result.state === 'changed'
-      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known }, { seq: result.seq })
+      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known }, { who: result.who, seq: result.seq })
       await this.$nextTick() // 现在的内容先传进去
       const back = !!header() && header().restoreEdit(fieldKey)
       // 放回去了、旁边又写着「被改过」，就不必再说一遍

@@ -7,6 +7,8 @@ import { getAppLanguage } from './appLanguage.js'
 
 const SESSION_KEY = 'checkba_session_id'
 const USER_KEY = 'checkba_user'
+/** 会话是过期没了的（不是他自己退出）：存着过期前的用户编号，给别的页签看；重新登录时删掉 */
+const EXPIRED_KEY = 'checkba_session_expired'
 
 const sessionListeners = new Set()
 
@@ -47,7 +49,9 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('storage', (e) => {
     const changed = e.key === null || (e.key === SESSION_KEY && e.oldValue !== e.newValue)
       || (e.key === USER_KEY && storedUserId(e.oldValue) !== storedUserId(e.newValue))
-    if (changed) notifySessionChanged({ otherTab: true })
+    if (!changed) return
+    const userId = uni.getStorageSync(EXPIRED_KEY)
+    notifySessionChanged(userId && !uni.getStorageSync(SESSION_KEY) ? { otherTab: true, expired: true, userId } : { otherTab: true })
   })
 }
 
@@ -56,6 +60,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
  */
 export function saveSession(sessionId, user) {
   try {
+    uni.removeStorageSync(EXPIRED_KEY)
     uni.setStorageSync(SESSION_KEY, sessionId)
     uni.setStorageSync(USER_KEY, user)
   } catch (e) {
@@ -111,6 +116,8 @@ export function clearSession({ expired = false } = {}) {
     userId = (user && user.id) || ''
     // 本来就没有会话：不通知。收到通知的人会去重查身份，「未登录」的回包又会调到这里，不能来回打转
     had = !!(uni.getStorageSync(SESSION_KEY) || uni.getStorageSync(USER_KEY))
+    // 赶在删会话之前写：别的页签收到「会话没了」时要能看出是过期
+    if (expired && userId) uni.setStorageSync(EXPIRED_KEY, userId)
     uni.removeStorageSync(SESSION_KEY)
     uni.removeStorageSync(USER_KEY)
   } catch (e) {

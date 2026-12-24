@@ -106,7 +106,7 @@ function workbench(app, w, on) {
       collabLinked: false, collabCloud: null, collabMemberBlocked: false, showAiPanel: false, rightPaneKey: 'ai', currentConversationId: null, chatHistoryList: [], loadingHistory: false, taskDialog: { visible: false },
     }),
     computed: { ...mod.projectOverviewPaneComputed, canWriteProject },
-    methods: { ...mod.projectOverviewPaneMethods, loadProjectMembers: membersMethod(w.api), openTaskDialog() { this.taskDialog = { visible: true } }, toggleLeftPane() {}, onTaskOpenFile() {}, openConversationInPanel() {} },
+    methods: { ...mod.projectOverviewPaneMethods, loadProjectMembers: membersMethod(w.api), openTaskDialog() { this.taskDialog = { visible: true } }, async loadRealUserInfo() {}, toggleLeftPane() {}, onTaskOpenFile() {}, openConversationInPanel() {} },
     watch: { overviewAccessToRemember(s) { this.rememberOverviewAccess(s) } },
     created() { this.recallOverviewAccess() },
     mounted() { this.registerOverviewTree() },
