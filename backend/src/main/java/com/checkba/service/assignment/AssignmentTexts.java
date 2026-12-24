@@ -227,6 +227,42 @@ public final class AssignmentTexts {
                 "Based on: " + String.join(", ", names) + moreEn(names.size(), total) + ".");
     }
 
+    /**
+     * 到点运行的结果开头那一行：这次看了什么，由程序按读取记录写。schedule 见 FileReadLedger.Reads；read = 读到正文的份数
+     * （含 partial 份只读了一部分的），failed = 有文件没读成，total = 本案文件总数（负数 = 数不出来）。
+     */
+    static String seen(Boolean schedule, int read, int partial, boolean failed, int total) {
+        java.util.List<String> zh = new java.util.ArrayList<>(), en = new java.util.ArrayList<>();
+        if (Boolean.TRUE.equals(schedule)) {
+            zh.add("日程和待办");
+            en.add("calendar and to-dos");
+        }
+        if (read > 0) {
+            String files = read == 1 ? " file" : " files";
+            zh.add((total < 0 ? read + " 份文件" : read < total ? total + " 份文件中的 " + read + " 份" : "全部 " + total + " 份文件")
+                    + (partial > 0 ? "（其中 " + partial + " 份只读了一部分）" : ""));
+            en.add((total < 0 ? read + files : read < total ? read + " of " + total + " files" : "all " + total + files)
+                    + (partial > 0 ? " (" + partial + " only in part)" : ""));
+        }
+        String zhLine = zh.isEmpty() ? "" : "已看：" + String.join("、", zh) + "。";
+        String enLine = en.isEmpty() ? "" : "Read: " + String.join(", ", en) + ".";
+        if (!Boolean.TRUE.equals(schedule)) {
+            zhLine += "没有查看日程和待办" + (schedule == null ? "。" : "（读取出错）。");
+            enLine += " Calendar and to-dos were not read" + (schedule == null ? "." : " (error).");
+        }
+        if (read == 0) {
+            zhLine += total == 0 ? "本案没有文件。" : failed ? "没有读到任何文件（读取出错）。" : "没有查看文件。";
+            enLine += total == 0 ? " This matter has no files." : failed ? " No files could be read (error)." : " No files were read.";
+        }
+        return LangText.of(zhLine, enLine.strip());
+    }
+
+    /** 没有读取记录（应用重启过）时的那一行。 */
+    static String seenUnknown() {
+        return LangText.of("这次没有留下读取记录，无法确认看了哪些内容，包括日程和待办。",
+                "No record was kept of what this run read, so it is not certain what was checked, including the calendar and to-dos.");
+    }
+
     /** 「未能读取：丁，本稿未包含其内容。」 */
     public static String couldNotRead(java.util.List<String> names, int total) {
         return LangText.of("未能读取：" + String.join("、", names) + moreZh(names.size(), total) + "，本稿未包含其内容。",

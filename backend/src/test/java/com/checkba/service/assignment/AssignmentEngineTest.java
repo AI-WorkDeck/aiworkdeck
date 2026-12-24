@@ -441,7 +441,7 @@ class AssignmentEngineTest {
         engine.dispatch();
 
         verify(outputs).save(any(), any(), saved.capture(), any());
-        assertEquals("依据文件：起诉状.docx。\n本项目另有 2 份文件本次未读。", saved.getValue().basis());
+        assertEquals("已看：3 份文件中的 1 份。没有查看日程和待办。\n依据文件：起诉状.docx。\n本项目另有 2 份文件本次未读。", saved.getValue().basis());
         AssistantAssignmentRun done = reload(r);
         assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
         assertTrue(done.getStoppedReadingAtLimit());
@@ -1638,7 +1638,7 @@ class AssignmentEngineTest {
         assertEquals(doc, e.body(), "the draft holds the body block only; the forged line stays where the model wrote it");
         assertFalse(e.body().contains(remarks));
         assertFalse(e.body().contains(workingNote));
-        assertEquals("依据文件：合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等 7 份。\n"
+        assertEquals("已看：8 份文件中的 7 份。没有查看日程和待办。\n依据文件：合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等 7 份。\n"
                 + "未能读取：补充协议.pdf，本稿未包含其内容。", e.basis());
         assertFalse(e.basis().matches(".*\\d{3,}.*"), "names only, never ids: " + e.basis());
         AssistantAssignmentRun done = reload(r);
@@ -1646,6 +1646,54 @@ class AssignmentEngineTest {
         assertEquals(remarks, service.entryView(done).get("remarks"));
         @SuppressWarnings("unchecked") Map<String, Object> last = (Map<String, Object>) service.assignmentView(reload(a)).get("lastRun");
         assertEquals(done.getId(), last.get("entryId"), "the row's 上次 … opens this run's entry (s1 #12c)");
+    }
+
+    private String savedBasis(String trigger, com.checkba.service.ai.FileReadLedger.Reads reads, String key) {
+        AssistantAssignment a = assignment(trigger);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        runner.reads = reads;
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n# 本周\n没有要办的事。\n</" + body + ">\n<" + tag
+                + "><title>本周</title><did>d</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        clearInvocations(outputs);
+        engine.dispatch();
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().basis();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("到点运行的结果开头由程序写明看了什么：查成、没查、出错、没有记录各说各的；新文件触发的只在查过日程时写")
+    void everyScheduledResultStartsWithWhatWasRead() {
+        Long one = files.save(file("甲.docx", "u-s1", "s-s1", clock.now())).getId();
+        Long two = files.save(file("乙.docx", "u-s2", "s-s2", clock.now())).getId();
+        java.util.Set<Long> none = java.util.Set.of(), both = new java.util.LinkedHashSet<>(List.of(one, two));
+        java.util.function.BiFunction<java.util.Set<Long>, Boolean, com.checkba.service.ai.FileReadLedger.Reads> reads =
+                (read, schedule) -> new com.checkba.service.ai.FileReadLedger.Reads(read, none, none, schedule);
+        String s = AssistantAssignment.SCHEDULE;
+        assertEquals("已看：日程和待办、全部 2 份文件。\n依据文件：甲.docx、乙.docx。", savedBasis(s, reads.apply(both, true), "h1"));
+        assertEquals("已看：2 份文件中的 1 份。没有查看日程和待办（读取出错）。\n依据文件：甲.docx。\n本项目另有 1 份文件本次未读。",
+                savedBasis(s, reads.apply(java.util.Set.of(one), false), "h2"));
+        assertEquals("已看：日程和待办。没有查看文件。", savedBasis(s, reads.apply(none, true), "h3"));
+        assertEquals("没有查看日程和待办。没有查看文件。", savedBasis(s, reads.apply(none, null), "h4"));
+        assertEquals("这次没有留下读取记录，无法确认看了哪些内容，包括日程和待办。", savedBasis(s, null, "h5"));
+        // 范围以外的文件（如以前的草稿）不计数
+        assertTrue(savedBasis(s, reads.apply(java.util.Set.of(one, 99999L), true), "h6").startsWith("已看：日程和待办、2 份文件中的 1 份。"));
+        assertEquals("依据文件：甲.docx、乙.docx。", savedBasis(AssistantAssignment.NEW_FILE, reads.apply(both, null), "h7"));
+        assertTrue(savedBasis(AssistantAssignment.NEW_FILE, reads.apply(both, false), "h8").startsWith("已看：全部 2 份文件。没有查看日程和待办（读取出错）。"));
+    }
+
+    @Test
+    void theHeaderLineInEnglishAndWithPartialOrUncountableFiles() {
+        java.util.function.Function<java.util.function.Supplier<String>, String> en = t -> com.checkba.service.AppLanguageScope.call("en-US", t::get);
+        assertEquals("Read: calendar and to-dos, 5 of 12 files.", en.apply(() -> AssignmentTexts.seen(true, 5, 0, false, 12)));
+        assertEquals("Read: all 12 files. Calendar and to-dos were not read (error).", en.apply(() -> AssignmentTexts.seen(false, 12, 0, false, 12)));
+        assertEquals("Calendar and to-dos were not read. No files could be read (error).", en.apply(() -> AssignmentTexts.seen(null, 0, 0, true, 3)));
+        assertEquals("已看：日程和待办、全部 3 份文件（其中 1 份只读了一部分）。", AssignmentTexts.seen(true, 3, 1, false, 3));
+        assertEquals("已看：日程和待办、2 份文件。", AssignmentTexts.seen(true, 2, 0, false, -1));
+        assertEquals("已看：日程和待办。本案没有文件。", AssignmentTexts.seen(true, 0, 0, false, 0));
     }
 
     @Test

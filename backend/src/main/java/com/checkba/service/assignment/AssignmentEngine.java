@@ -1018,13 +1018,24 @@ public class AssignmentEngine {
     }
 
     private String basisLineFor(AssistantAssignment a, com.checkba.service.ai.FileReadLedger.Reads reads) {
-        if (reads == null) return null;
+        Set<Long> matter = null;
         try {
-            return basisLine(reads, matterFileIds(a));
+            if (reads != null) matter = matterFileIds(a);
         } catch (RuntimeException e) {
             log.warn("[Assignment] could not list the matter's files for the basis line: {}", LogSafe.why(e));
-            return basisLine(reads, Set.of());
         }
+        String basis = basisLine(reads, matter == null ? Set.of() : matter);
+        // 到点运行的结果开头一律写明这次看了什么；新文件触发的，只在查过日程时写
+        if (AssistantAssignment.NEW_FILE.equals(a.getTriggerType()) && (reads == null || reads.schedule() == null)) return basis;
+        String seen = reads == null ? AssignmentTexts.seenUnknown() : seenLine(reads, matter);
+        return basis == null ? seen : seen + "\n" + basis;
+    }
+
+    private static String seenLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter) {
+        java.util.function.Predicate<Long> inSet = id -> matter == null || matter.contains(id);
+        return AssignmentTexts.seen(reads.schedule(), (int) reads.read().stream().filter(inSet).count(),
+                (int) reads.partial().stream().filter(inSet).count(), reads.failed().stream().anyMatch(inSet),
+                matter == null ? -1 : matter.size());
     }
 
     private List<String> names(java.util.Set<Long> ids) {

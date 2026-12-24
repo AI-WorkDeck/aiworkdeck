@@ -30,9 +30,14 @@ public final class FileReadLedger {
 
     /**
      * 一次运行的读取结果：read 读到了正文（含只读了一部分的，按第一次读到的先后），partial 是其中没读到文末的，
-     * failed 读过但没读到、之后也没读到。
+     * failed 读过但没读到、之后也没读到。schedule：本案的日程和待办（同一张表、一次查询）——TRUE 至少查成过一次，
+     * FALSE 查过但都没查成，null 没查。
      */
-    public record Reads(Set<Long> read, Set<Long> failed, Set<Long> partial) {
+    public record Reads(Set<Long> read, Set<Long> failed, Set<Long> partial, Boolean schedule) {
+        public Reads(Set<Long> read, Set<Long> failed, Set<Long> partial) {
+            this(read, failed, partial, null);
+        }
+
         public Reads(Set<Long> read, Set<Long> failed) {
             this(read, failed, Set.of());
         }
@@ -44,6 +49,7 @@ public final class FileReadLedger {
         final Set<Long> partial = new LinkedHashSet<>();
         final Set<Long> whole = new LinkedHashSet<>();
         volatile boolean stopped;
+        volatile Boolean schedule;
         /** 只对普通对话有用：从这个对话的第一句起就在记（应用重启过、换过进程的对话不是），才说得出哪份「没打开」。 */
         volatile boolean tracked;
         /** 经别的工具（按路径读、参考资料、编辑器、子任务……）给过模型内容的文件：读了多少说不准，一律不点名。 */
@@ -155,7 +161,16 @@ public final class FileReadLedger {
         synchronized (book) {
             return new Reads(Collections.unmodifiableSet(new LinkedHashSet<>(book.read)),
                     Collections.unmodifiableSet(new LinkedHashSet<>(book.failed)),
-                    Collections.unmodifiableSet(new LinkedHashSet<>(book.partial)));
+                    Collections.unmodifiableSet(new LinkedHashSet<>(book.partial)), book.schedule);
+        }
+    }
+
+    /** 交办运行查了一次本案的日程和待办。查成过的不会再被记成没查成。 */
+    public static void recordSchedule(String conversationId, boolean ok) {
+        Book book = conversationId == null ? null : BOOKS.get(conversationId);
+        if (book == null) return;
+        synchronized (book) {
+            if (ok || book.schedule == null) book.schedule = ok;
         }
     }
 
