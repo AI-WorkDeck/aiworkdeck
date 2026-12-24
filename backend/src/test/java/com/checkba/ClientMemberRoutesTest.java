@@ -51,6 +51,8 @@ class ClientMemberRoutesTest {
 
     /** Everything seeded that the client must not see carries this mark. */
     private static final String PRIVATE = "zzprivate";
+    /** Display name of the lawyer who leads the matter; also part of the user name and the avatar. */
+    private static final String LAWYER = "zzquillonvarga";
     private static final Pattern ID_NAMES = Pattern.compile("(?i).*(project|file|task|matter|conversation|doc|run|table|meeting|request|item|id).*");
 
     @Autowired MockMvc mvc;
@@ -122,10 +124,13 @@ class ClientMemberRoutesTest {
 
     @Test
     void onlyDecidedRoutesAnswerAClientAndNoneShowsPrivateText() throws Exception {
-        Person lawyer = register("lawyer"), client = register("client"), account = register("account"), second = register("second"), stranger = register("stranger");
+        Person lawyer = register(LAWYER), client = register("client"), account = register("account"), second = register("second"), stranger = register("stranger");
         User a = users.findById(account.id()).orElseThrow();
         a.setRole("CLIENT");
         users.save(a);
+        User lead = users.findById(lawyer.id()).orElseThrow();
+        lead.setAvatarUrl("/avatars/" + LAWYER + ".png");
+        users.save(lead);
         Long project = om.readTree(mvc.perform(post("/api/projects").header("X-Session-Id", lawyer.session())
                 .contentType(MediaType.APPLICATION_JSON).content(om.writeValueAsString(Map.of("projectType", "BLANK", "name", "shared matter"))))
                 .andReturn().getResponse().getContentAsString()).path("id").asLong();
@@ -184,7 +189,19 @@ class ClientMemberRoutesTest {
         String project1 = mvc.perform(MockMvcRequestBuilders.get("/api/projects/" + project).header("X-Session-Id", client.session()))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(project1.contains("shared matter"), project1);
-        Set<String> answered = new TreeSet<>(), withoutRole = new TreeSet<>(), leaks = new TreeSet<>(), shownToLawyer = new TreeSet<>();
+        for (Person p : List.of(lawyer, client, account)) {
+            boolean staff = p == lawyer;
+            JsonNode stats = om.readTree(mvc.perform(MockMvcRequestBuilders.get("/api/projects/" + project + "/overview/stats").header("X-Session-Id", p.session()))
+                    .andReturn().getResponse().getContentAsString()).path("data");
+            assertTrue(stats.has("fileCount"), stats.toString());
+            assertEquals(staff, stats.has("memberCount"), stats.toString());
+            JsonNode card = om.readTree(mvc.perform(MockMvcRequestBuilders.get("/api/projects/my").header("X-Session-Id", p.session()))
+                    .andReturn().getResponse().getContentAsString()).path(0);
+            assertEquals("shared matter", card.path("name").asText(), card.toString());
+            for (String field : List.of("managerId", "managerName", "managerAvatarUrl")) assertEquals(staff, card.hasNonNull(field), card.toString());
+            if (staff) assertEquals(LAWYER, card.path("managerName").asText());
+        }
+        Set<String> answered = new TreeSet<>(), withoutRole = new TreeSet<>(), leaks = new TreeSet<>(), shownToLawyer = new TreeSet<>(), named = new TreeSet<>();
         int walked = 0;
         for (HttpMethod verb : List.of(HttpMethod.GET, HttpMethod.POST, HttpMethod.PUT, HttpMethod.PATCH, HttpMethod.DELETE)) {
             for (var e : new ArrayList<>(mapping.getHandlerMethods().entrySet())) {
@@ -198,10 +215,12 @@ class ClientMemberRoutesTest {
                     for (Person p : List.of(client, account)) {
                         Answer got = call(verb, pattern, e.getValue(), ids, p.session());
                         if (got.text().contains(PRIVATE)) leaks.add(route);
+                        if (got.text().contains(LAWYER)) named.add(route + " | " + fieldsWith(got.text(), LAWYER));
                         if (got.served() && touchesProjectData(pattern, e.getValue())) answered.add(route);
                     }
                     Answer none = call(verb, pattern, e.getValue(), ids, stranger.session());
                     if (none.text().contains(PRIVATE)) leaks.add("no role: " + route);
+                    if (none.text().contains(LAWYER)) named.add("no role: " + route + " | " + fieldsWith(none.text(), LAWYER));
                     if (none.served() && touchesProjectData(pattern, e.getValue())) withoutRole.add(route);
                     if (verb == HttpMethod.GET && call(verb, pattern, e.getValue(), ids, lawyer.session()).text().contains(PRIVATE)) shownToLawyer.add(pattern);
                 }
@@ -225,6 +244,7 @@ class ClientMemberRoutesTest {
         System.out.println("WALK routes=" + walked + " as the lawyer: tried=" + tried + " notReached=" + notReached.size());
         notReached.forEach(line -> System.out.println("NOT-REACHED " + line));
         assertEquals(Set.of(), leaks, "answers with text that is not shared with the client");
+        assertEquals(Set.of(), named, "answers with the name of the lawyer");
         assertTrue(walked > 600, "routes walked: " + walked);
         // without these the check above would prove nothing: the same calls do bring the text to the lawyer
         for (String route : List.of("/api/projects/{projectId}/tasks", "/api/projects/{projectId}/tasks/summary", "/api/calendar", "/api/calendar/summary",
@@ -255,6 +275,14 @@ class ClientMemberRoutesTest {
                 || Arrays.stream(method.getMethodParameters()).filter(p -> p.hasParameterAnnotation(RequestParam.class))
                 .anyMatch(p -> { p.initParameterNameDiscovery(new org.springframework.core.DefaultParameterNameDiscoverer());
                     return ID_NAMES.matcher(name(p)).matches(); });
+    }
+
+    /** Names of the JSON fields whose value contains the text. */
+    private static Set<String> fieldsWith(String body, String text) {
+        Set<String> fields = new TreeSet<>();
+        var m = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\"[^\"]*" + Pattern.quote(text)).matcher(body);
+        while (m.find()) fields.add(m.group(1));
+        return fields;
     }
 
     private static String name(org.springframework.core.MethodParameter p) {

@@ -93,7 +93,7 @@
 
 <script>
 // 项目档案头。fields 是 GET /api/projects/{id}/profile 的 data.fields 原样：
-// 服务端保证恒 5 条，本组件不补齐；显示顺序由 overviewNext.js 定。标签按 fieldKey 走界面语言
+// 服务端给律师恒 5 条，给客户 4 条（没有「下一步」），本组件不补齐；显示顺序由 overviewNext.js 定。标签按 fieldKey 走界面语言
 // （projects.profileField.*，D4：服务端 label 只有中文，英文界面曾直接露出「客户 / 事项类型」）；
 // 未知字段才退回服务端 label。
 //

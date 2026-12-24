@@ -188,10 +188,8 @@ public class ImService {
         authorizeAgent(conversation, userId);
         Object result = switch (action) {
             case "invite" -> invite(conversation, member, p);
-            // The roster (names, account ids, other clients) is not a client's to read anywhere; the count is enough.
-            case "members" -> portalProjectId != null
-                    ? Map.of("members", List.of(), "humanCount", members.findByConversationId(conversation.getId()).size())
-                    : memberViews(conversation);
+            // The roster and the number of people are part of the lawyers' view, as in the project statistics.
+            case "members" -> portalProjectId != null ? Map.of("members", List.of()) : memberViews(conversation);
             case "agentInfo" -> view(conversation, member);
             case "agentReply" -> agentService().reply(conversation, userId, p);
             case "removeMember" -> remove(conversation, member, number(p, "userId", -1), Boolean.TRUE.equals(p.get("revokeCode")));

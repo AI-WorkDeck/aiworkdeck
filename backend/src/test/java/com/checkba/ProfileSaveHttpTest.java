@@ -218,6 +218,97 @@ class ProfileSaveHttpTest {
         assertEquals(malformed, call(HttpMethod.POST, "/api/projects/" + project + "/profile/nextStep/complete", null, lawyer), "没有请求体");
     }
 
+    private static final String NOTE = "zz-note";
+
+    /** 每个客户都能读到的四个事项接口，各取一条事项。 */
+    private Map<String, JsonNode> taskViews(Person who) throws Exception {
+        String own = "/api/projects/" + project;
+        Map<String, JsonNode> rows = new LinkedHashMap<>();
+        rows.put("project tasks", call(HttpMethod.GET, own + "/tasks", null, who).path("data").path("tasks").path(0));
+        rows.put("project summary", call(HttpMethod.GET, own + "/tasks/summary", null, who).path("data").path("nextDue"));
+        rows.put("calendar", call(HttpMethod.GET, "/api/calendar", null, who).path("data").path("tasks").path(0));
+        rows.put("calendar summary", call(HttpMethod.GET, "/api/calendar/summary", null, who).path("data").path("nextDue"));
+        return rows;
+    }
+
+    private long taskWithNotesAndAssignee() throws Exception {
+        String due = java.time.LocalDate.now().plusDays(3).toString();
+        return call(HttpMethod.POST, "/api/tasks", om.writeValueAsString(Map.of("projectId", project, "title", "开庭", "dueDate", due, "dueTime", "09:30",
+                "notes", NOTE, "assigneeId", lawyer.id())), lawyer).path("data").path("id").asLong();
+    }
+
+    private List<Person> clients() throws Exception {
+        List<Person> clients = new ArrayList<>();
+        for (String role : List.of("CLIENT", "CLIENT_NAMED", "CLIENT_GENERIC")) clients.add(member(role));
+        return clients;
+    }
+
+    private void onlyTheLawyerGets(String... fields) throws Exception {
+        taskWithNotesAndAssignee();
+        taskViews(lawyer).forEach((view, row) -> {
+            for (String field : fields) assertTrue(row.hasNonNull(field), view + "." + field + ": " + row);
+        });
+        for (Person client : clients()) {
+            taskViews(client).forEach((view, row) -> {
+                assertEquals(List.of("开庭", "OPEN"), List.of(row.path("title").asText(), row.path("status").asText()), view);
+                assertTrue(row.hasNonNull("dueDate") && row.hasNonNull("dueTime"), view);
+                for (String field : fields) assertFalse(row.hasNonNull(field), view + "." + field + ": " + row);
+            });
+        }
+    }
+
+    @Test
+    void taskNotesAreForTheLawyer() throws Exception { onlyTheLawyerGets("notes"); }
+
+    @Test
+    void theAssigneeIsForTheLawyer() throws Exception { onlyTheLawyerGets("assigneeId", "assigneeName"); }
+
+    @Test
+    void theNextStepIsForTheLawyer() throws Exception {
+        put("nextStep", "{\"value\":\"" + STEP + "\"}");
+        String profile = "/api/projects/" + project + "/profile";
+        assertEquals(STEP, call(HttpMethod.GET, profile, null, lawyer).path("data").path("fields").get(3).path("fieldValue").asText());
+        assertEquals(STEP, card(lawyer).path("profile").path("nextStep").asText());
+        for (Person client : clients()) {
+            List<String> keys = new ArrayList<>();
+            call(HttpMethod.GET, profile, null, client).path("data").path("fields").forEach(f -> keys.add(f.path("fieldKey").asText()));
+            assertEquals(List.of("client", "matterType", "openedAt", "counterparty"), keys);
+            assertFalse(card(client).path("profile").has("nextStep"));
+        }
+    }
+
+    private JsonNode card(Person who) throws Exception {
+        for (JsonNode card : call(HttpMethod.GET, "/api/projects/my", null, who)) if (card.path("id").asLong() == project) return card;
+        throw new AssertionError("no card");
+    }
+
+    /** 三个字段逐个写：客户被拒、库里不变；同样的写法律师都成。 */
+    @Test
+    void aClientCannotWriteNotesAssigneeOrNextStep() throws Exception {
+        long task = taskWithNotesAndAssignee();
+        put("nextStep", "{\"value\":\"" + STEP + "\"}");
+        for (Person client : clients()) {
+            for (JsonNode answer : fieldWrites(task, client).values()) assertEquals("FORBIDDEN", answer.path("reason").asText(), answer.toString());
+        }
+        assertEquals(1, call(HttpMethod.GET, "/api/projects/" + project + "/tasks", null, lawyer).path("data").path("tasks").size());
+        assertEquals(NOTE, tasks.findById(task).orElseThrow().getNotes());
+        assertEquals(lawyer.id(), tasks.findById(task).orElseThrow().getAssigneeId());
+        assertEquals(STEP, card(lawyer).path("profile").path("nextStep").asText());
+        fieldWrites(task, lawyer).forEach((what, answer) -> assertEquals(0, answer.path("code").asInt(), what + answer));
+    }
+
+    private Map<String, JsonNode> fieldWrites(long task, Person who) throws Exception {
+        String create = "{\"projectId\":" + project + ",\"title\":\"t\",\"dueDate\":\"2027-01-05\",";
+        Map<String, JsonNode> answers = new LinkedHashMap<>();
+        answers.put("notes", call(HttpMethod.PUT, "/api/tasks/" + task, "{\"notes\":\"x\"}", who));
+        answers.put("assignee", call(HttpMethod.PUT, "/api/tasks/" + task, "{\"assigneeId\":" + who.id() + "}", who));
+        answers.put("new with notes", call(HttpMethod.POST, "/api/tasks", create + "\"notes\":\"x\"}", who));
+        answers.put("new with assignee", call(HttpMethod.POST, "/api/tasks", create + "\"assigneeId\":" + who.id() + "}", who));
+        answers.put("new from the next step", call(HttpMethod.POST, "/api/tasks", create + "\"origin\":\"next_step\"}", who));
+        answers.put("next step", call(HttpMethod.PUT, "/api/projects/" + project + "/profile/nextStep", "{\"value\":\"x\"}", who));
+        return answers;
+    }
+
     @Test
     void theClientSeesNothingOfARecordedStep() throws Exception {
         Person client = member("CLIENT");
