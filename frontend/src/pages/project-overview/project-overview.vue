@@ -2031,6 +2031,11 @@
               </view>
             </view>
 
+            <view v-if="firstTask && firstTask.done && rightPaneKey === 'ai' && !showAssignmentsDrawer" class="first-task-next" role="status">
+              <component :is="'button'" type="button" class="first-task-next-go" @click="startOwnTask">{{ $t(firstTask.kind === 'law' ? 'welcome.firstNextQuestion' : 'welcome.firstNextFile') }}</component>
+              <component :is="'button'" type="button" class="first-task-next-close" :title="$t('welcome.firstClose')" :aria-label="$t('welcome.firstClose')" @click="endFirstTask">×</component>
+            </view>
+
             <!-- ChatInterface Integration -->
             <!-- Note: We leverage ChatInterface for the entire panel content. -->
             <!-- Resize handle is still here in the outer container scope -->
@@ -2039,10 +2044,6 @@
             <!-- 复审 F11-4：交办列表铺满时，下面的对话整块 inert，Tab 进不去、按不到被盖住的确认按钮；关掉即恢复。
                  写成 '' / null：Chromium 走 el.inert 属性，'' 为真、null 为假；没有该属性的环境走特性，null 即移除 -->
             <view class="right-dock-body" v-show="rightPaneKey === 'ai'" :inert="showAssignmentsDrawer && assignmentsAvailable ? '' : null">
-              <view v-if="firstTask && firstTask.done" class="first-task-next" role="status">
-                <component :is="'button'" type="button" class="first-task-next-go" @click="startOwnTask">{{ $t(firstTask.kind === 'law' ? 'welcome.firstNextQuestion' : 'welcome.firstNextFile') }}</component>
-                <component :is="'button'" type="button" class="first-task-next-close" :title="$t('welcome.firstClose')" :aria-label="$t('welcome.firstClose')" @click="endFirstTask">×</component>
-              </view>
               <ChatInterface
                 v-if="hasProject"
                 ref="chatInterface"

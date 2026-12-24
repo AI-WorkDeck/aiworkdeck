@@ -52,6 +52,6 @@ export default {
   firstNextQuestion: 'Ask your own question',
   firstFailed: 'The sample could not be opened. Please try again.',
   firstContractPrompt: 'I act for the Buyer. Find the three points in this contract that hurt the Buyer most and fix them in the document as tracked changes. Give one sentence of reasons for each change and cite only the single most relevant legal source.',
-  firstLawPrompt: 'Can an employer enforce a non-compete clause against a former employee under California law? Cite only the two most important statutes and one case, with their sources.',
+  firstLawPrompt: 'Can an employer enforce a non-compete clause against a former employee under California law? Cite only the two most important statutes and one case, each with a link to the source.',
   firstOwnPrompt: 'I act for (name the party). Find the three points in this document that hurt my client most and fix them in the document as tracked changes. Then explain each change with its legal basis and source.',
 }
