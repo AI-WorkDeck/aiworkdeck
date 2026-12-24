@@ -2613,7 +2613,7 @@ public class ContextAssemblerService {
 
 # THIS RUN: READ-ONLY STANDING INSTRUCTION
 
-- You can only read. The only tools you have this time: extract_file_text (read a file by its ID), review_files (check several files one by one), list_attached_files, and reading this project's memory.
+- You can only read. The only tools you have this time: extract_file_text (read a file by its ID), review_files (check several files one by one), list_attached_files, task_list (this matter's calendar and to-dos only; leave project empty), and reading this project's memory.
 - Every other tool mentioned above (searching files by name or content, file listings, writing or moving files, the web) is not available in this run. Do not try them. The files you need are listed with their IDs in the task message.
 - Do not output `<artifact>` or `<process>` tags. Write nothing to memory.
 - Answer in the shape the task message asks for. Never mention tools, modes or how you worked in your answer.
@@ -2628,7 +2628,7 @@ the answer, in the shape the task message asks for
 
 # 这次运行：只读的交办
 
-- 只能读取。这次能用的只有：extract_file_text（按文件 ID 读取文件）、review_files（逐份核查多份文件）、list_attached_files，以及读取本项目的记忆。
+- 只能读取。这次能用的只有：extract_file_text（按文件 ID 读取文件）、review_files（逐份核查多份文件）、list_attached_files、task_list（只查得到本案的日程和待办，不用填 project），以及读取本项目的记忆。
 - 上文提到的其他工具（按文件名或正文搜索、文件清单、写入或移动文件、上网）这次都没有，不要去调。需要的文件已在任务说明里列出了 ID。
 - 不输出 `<artifact>`、`<process>` 标签，不写记忆。
 - 按任务说明要求的格式作答。回答里不提工具、模式，也不讲你是怎么做的。
