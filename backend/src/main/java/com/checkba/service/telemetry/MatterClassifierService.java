@@ -125,7 +125,7 @@ public class MatterClassifierService {
             }
         }
         log.debug("事项分类失败（已重试 {} 次，忽略）: {}", maxClassifyAttempts,
-                lastError == null ? "" : lastError.toString());
+                LogSafe.why(lastError));
     }
 
     /** 测试用：等待异步队列排空 */

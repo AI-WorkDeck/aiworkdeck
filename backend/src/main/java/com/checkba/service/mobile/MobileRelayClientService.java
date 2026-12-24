@@ -524,7 +524,7 @@ public class MobileRelayClientService {
                         mapper.readTree(response.body()).path("pendingDeletion").asInt(-1));
             } catch(IOException|RuntimeException e) {
                 if(e instanceof java.util.concurrent.CancellationException c) throw c;
-                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,e.toString());
+                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,LogSafe.why(e));
             }
         }
     }
@@ -1203,7 +1203,7 @@ public class MobileRelayClientService {
                 log.info("Deleted project removed from the cloud directory: project={}", projectId);
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, e.toString());
+                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, LogSafe.why(e));
             }
         }
     }

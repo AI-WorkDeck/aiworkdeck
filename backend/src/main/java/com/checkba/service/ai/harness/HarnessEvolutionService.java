@@ -759,7 +759,7 @@ public class HarnessEvolutionService {
             if (skillRegistry != null) {
                 skillRegistry.rescan();
             }
-            log.info("Promoted harness evolution '{}' to skill '{}' at {}", evolutionId, skillId, skillDir.getPath());
+            log.info("Promoted harness evolution '{}' to skill '{}' at {}", evolutionId, skillId, LogSafe.chars(skillDir.getPath()));
         } catch (Exception e) {
             throw new IllegalStateException("Failed to write promoted skill files: " + e.getMessage(), e);
         }

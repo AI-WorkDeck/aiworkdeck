@@ -293,7 +293,7 @@ public class ContextAssemblerService {
             }, pool);
         } catch (Exception e) {
             // 池拒收（理论上不会——CallerRunsPolicy）：就地退化，绝不把一轮对话搞崩
-            log.warn("Context fan-out could not be scheduled, running inline: {}", e.getMessage());
+            log.warn("Context fan-out could not be scheduled, running inline: {}", LogSafe.why(e));
             return task;
         }
         return () -> {
@@ -1609,7 +1609,7 @@ public class ContextAssemblerService {
         try {
             return chatModelFactory != null && chatModelFactory.nativeToolProtocol(modelKey);
         } catch (Exception e) {
-            log.warn("[Protocol] Capability probe failed for model '{}', keeping the XML prompt variant", modelKey, e);
+            log.warn("[Protocol] Capability probe failed for model '{}', keeping the XML prompt variant", modelKey, LogSafe.trace(e));
             return false;
         }
     }
@@ -1619,7 +1619,7 @@ public class ContextAssemblerService {
             return chatModelFactory.effectiveModelSupportsVision(modelKey);
         } catch (Exception e) {
             // 能力探测不许掀翻整轮组装：判不出来就当不支持，降级走已经存在的 OCR 路径。
-            log.warn("[Vision] Capability probe failed for model '{}', falling back to OCR", modelKey, e);
+            log.warn("[Vision] Capability probe failed for model '{}', falling back to OCR", modelKey, LogSafe.trace(e));
             return false;
         }
     }

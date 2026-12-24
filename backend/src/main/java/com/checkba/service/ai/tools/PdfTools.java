@@ -416,7 +416,7 @@ public class PdfTools implements AgentToolComponent {
             @P(value = "旋转角度 90 / 180 / 270，仅 op=rotate 用", required = false) Integer degrees,
             @P(value = "输出文件名，仅 op=extract 用（可选，默认『<原名>_摘取.pdf』）", required = false) String outputName
     ) {
-        log.info("Tool: pdf_pages called, fileId={}, op={}, ranges={}, degrees={}", fileId, op, LogSafe.chars(ranges), degrees);
+        log.info("Tool: pdf_pages called, fileId={}, op={}, ranges={}, degrees={}", fileId, LogSafe.choice(op), LogSafe.chars(ranges), degrees);
         String o = op == null ? "" : op.trim().toLowerCase(java.util.Locale.ROOT);
         return switch (o) {
             case "extract" -> extractPages(fileId, ranges, outputName);
@@ -443,7 +443,7 @@ public class PdfTools implements AgentToolComponent {
             @P(value = "页码模板（可选，默认『第 {n} 页 / 共 {total} 页』）；{n} 本页号、{total} 总页数、{n:6} 零填充 6 位",
                     required = false) String format
     ) {
-        log.info("Tool: pdf_add_page_numbers called, fileId={}, position={}, startAt={}", fileId, position, startAt);
+        log.info("Tool: pdf_add_page_numbers called, fileId={}, position={}, startAt={}", fileId, LogSafe.choice(position), startAt);
         try {
             ProjectFile file = getPdfFile(fileId);
             Path localPath = resolveExisting(file);

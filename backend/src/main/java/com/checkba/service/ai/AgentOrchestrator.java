@@ -2470,7 +2470,7 @@ public class AgentOrchestrator {
                     com.checkba.service.ai.tools.DocumentAuditTools.readParagraphs(bridge, PostWriteCheck.MAX_PAGES);
             if (read.error() != null || !read.complete()) {
                 log.info("[EditLedger] document unreadable for fileId={}: {}", fileId,
-                        read.error() == null ? "too long" : read.error());
+                        read.logReason());
                 return null;
             }
             List<String> paragraphs = read.paragraphs().stream().map(p -> p.text() == null ? "" : p.text()).toList();

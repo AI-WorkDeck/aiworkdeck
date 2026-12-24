@@ -190,19 +190,21 @@ class LogLengthsOnlyTest {
     @Test
     void upstreamErrorKeepsFixedFieldsAndNeverTheUsersWords() throws Exception {
         String english = "Acme will sue Beta";
-        String good = refused(400, "{\"error\":{\"code\":\"invalid_request\",\"type\":\"bad-param\",\"message\":\"cannot use: " + MARK + " " + english
+        String good = refused(400, "{\"error\":{\"code\":\"invalid_request\",\"type\":\"invalid_request_error\",\"message\":\"cannot use: " + MARK + " " + english
                 + "\",\"metadata\":{\"provider_name\":\"Together AI\",\"flagged_input\":\"" + MARK + "\",\"raw\":\"" + english + "\"}},\"request_id\":\"req_7f-3\"}");
-        assertTrue(good.contains("Model call refused: model=test/model provider=- ms="), good);
-        assertTrue(good.contains("HTTP 400 code=invalid_request type=bad-param requestId=req_7f-3 provider=Together-AI"), good);
+        assertTrue(good.contains("Model call refused: model=test/model kind=FATAL provider=- ms="), good);
+        assertTrue(good.contains("HTTP 400 code=invalid_request type=invalid_request_error requestId=req_7f-3 provider=Together-AI"), good);
         assertTrue(good.matches("(?s).* requestChars=\\d+ .*"), good);
 
         String echoed = refused(400, "{\"error\":{\"code\":\"" + MARK + "\",\"type\":\"" + english + "\",\"message\":\"x\",\"metadata\":{\"provider_name\":\""
                 + english + ", " + MARK + "\"}},\"request_id\":\"13800138000\"}");
-        assertTrue(echoed.contains("code=格式不符 type=格式不符 requestId=格式不符 provider=格式不符"), echoed);
+        assertTrue(echoed.contains("code=格式不符 type=格式不符 requestId=格式不符 provider=未知供应商"), echoed);
         assertFalse(echoed.contains("13800138000"), echoed);
 
         String numeric = refused(429, "{\"error\":{\"code\":429,\"message\":\"" + MARK + "\"}}");
-        assertTrue(numeric.contains("HTTP 429 code=429 type=- requestId=hdr-1"), numeric);
+        assertTrue(numeric.contains("HTTP 429 code=429 type=- requestId=req-hdr1"), numeric);
+        String quota = refused(402, "{\"error\":{\"code\":402,\"message\":\"" + MARK + "\",\"metadata\":{\"limit_source\":\"openrouter_credits\"}}}");
+        assertTrue(quota.contains("kind=QUOTA_EXHAUSTED") && quota.contains("code=402 type=- limitSource=openrouter_credits"), quota);
         String object = refused(500, "{\"error\":{\"code\":{\"text\":\"" + MARK + "\"},\"type\":[\"" + english + "\"]}}");
         assertTrue(object.contains("HTTP 500 code=格式不符 type=格式不符"), object);
         assertTrue(refused(502, "<html>" + MARK + " " + english + "</html>").contains("HTTP 502 code=- type=-"));
@@ -217,7 +219,7 @@ class LogLengthsOnlyTest {
         server.createContext("/", ex -> {
             ex.getRequestBody().readAllBytes();
             byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            ex.getResponseHeaders().add("X-Request-Id", "hdr-1");
+            ex.getResponseHeaders().add("X-Request-Id", "req-hdr1");
             ex.getResponseHeaders().add("Content-Type", status == 200 ? "text/event-stream" : "application/json");
             ex.sendResponseHeaders(status, bytes.length);
             try (var out = ex.getResponseBody()) { out.write(bytes); }

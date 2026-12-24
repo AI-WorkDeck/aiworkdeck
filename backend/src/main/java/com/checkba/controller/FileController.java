@@ -623,11 +623,11 @@ public class FileController {
                             try {
                                 autoTaggingService.autoTagFile(published.file().getProjectId(), published.file().getId(),
                                         published.path(), published.file().getUserId());
-                            } catch (Exception e) { log.error("AutoTag failed", e); }
-                        } catch (Exception e) { log.error("Async RAG indexing failed for fileId=" + published.file().getId(), e); }
+                            } catch (Exception e) { log.error("AutoTag failed", LogSafe.trace(e)); }
+                        } catch (Exception e) { log.error("Async RAG indexing failed for fileId=" + published.file().getId(), LogSafe.trace(e)); }
                     }, asyncExecutor());
                 } catch (RuntimeException e) {
-                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), e);
+                    log.warn("文件内容已保存，未能提交索引/标签任务: fileId={}", published.file().getId(), LogSafe.trace(e));
                 }
             }
             if (published.complete()) {

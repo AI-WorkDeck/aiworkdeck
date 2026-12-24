@@ -188,7 +188,7 @@ public class PptxTools implements AgentToolComponent {
             if (prompt != null) return prompt;
             return "PPTX 生成服务当前不可用（本机的 PPT 服务组件没有就绪）。请稍后重试；这只影响 PPT 生成，不影响读文件与 OCR。";
         } catch (Exception e) {
-            log.error("Failed to check PPTX service", e);
+            log.error("Failed to check PPTX service", LogSafe.trace(e));
             return "错误：检查服务状态失败: " + e.getMessage() + "。这只影响 PPT 生成，不影响读文件与 OCR。";
         }
     }
@@ -435,7 +435,7 @@ public class PptxTools implements AgentToolComponent {
             } catch (Exception e) {
                 // 文件已生成但注册失败：任务对用户而言并未真正完成（文件不在项目文件树里可用），
                 // 之前这里直接 return，taskId 那条 RUNNING 记录永远留在 BackgroundTaskService 里。
-                log.warn("PPTX file created but DB registration failed", e);
+                log.warn("PPTX file created but DB registration failed", LogSafe.trace(e));
                 if (taskId != null) {
                     backgroundTaskService.failTask(taskId, "PPTX 已生成但注册到数据库失败: " + e.getMessage());
                 }
@@ -456,7 +456,7 @@ public class PptxTools implements AgentToolComponent {
             // 同上：这条外层 catch 覆盖服务不可用/网络失败等更早期的异常，taskId 若已注册
             // 同样必须标失败，否则这条 RUNNING 记录永远回收不了（本条是 dev-board#74 的触发场景：
             // AI 调 pptx_generate、pptx-service 网络失败）。
-            log.error("PPTX generation failed", e);
+            log.error("PPTX generation failed", LogSafe.trace(e));
             if (taskId != null) {
                 backgroundTaskService.failTask(taskId, e.getMessage());
             }
@@ -497,7 +497,7 @@ public class PptxTools implements AgentToolComponent {
      */
     public String pptx_generate_outline(String topic, String language, String modelId) {
         log.info("Tool: pptx_generate_outline called, topic={}, modelId={}", 
-                LogSafe.chars(topic), modelId);
+                LogSafe.chars(topic), LogSafe.chars(modelId));
         
         try {
             // 检查服务
@@ -550,7 +550,7 @@ public class PptxTools implements AgentToolComponent {
         } catch (com.checkba.service.account.AccountException e) {
             throw e;
         } catch (Exception e) {
-            log.error("PPTX outline generation failed", e);
+            log.error("PPTX outline generation failed", LogSafe.trace(e));
             return "错误：大纲生成失败: " + e.getMessage();
         }
     }
@@ -604,7 +604,7 @@ public class PptxTools implements AgentToolComponent {
             return data.toString();
 
         } catch (Exception e) {
-            log.error("Failed to inspect PPTX format", e);
+            log.error("Failed to inspect PPTX format", LogSafe.trace(e));
             return "错误：读取 PPT 格式失败: " + e.getMessage();
         }
     }
@@ -616,7 +616,7 @@ public class PptxTools implements AgentToolComponent {
     public String pptx_get_project_pages(
             @P("PPTX 服务中的项目 ID") String serviceProjectId
     ) {
-        log.info("Tool: pptx_get_project_pages called, projectId={}", serviceProjectId);
+        log.info("Tool: pptx_get_project_pages called, projectId={}", LogSafe.id(serviceProjectId));
         String notIncluded = notIncludedInThisEdition();
         if (notIncluded != null) return notIncluded;
         if (!ownsServiceProject(serviceProjectId)) return serviceProjectNotFound(serviceProjectId);
@@ -653,7 +653,7 @@ public class PptxTools implements AgentToolComponent {
             return sb.toString();
             
         } catch (Exception e) {
-            log.error("Failed to get project pages", e);
+            log.error("Failed to get project pages", LogSafe.trace(e));
             return "错误：获取项目页面失败: " + e.getMessage();
         }
     }
@@ -664,7 +664,7 @@ public class PptxTools implements AgentToolComponent {
             String language
     ) {
         log.info("Tool: pptx_outline(refine) called, projectId={}, requirement={}", 
-                serviceProjectId, LogSafe.chars(userRequirement));
+                LogSafe.id(serviceProjectId), LogSafe.chars(userRequirement));
         
         try {
             cn.hutool.json.JSONObject result = pptxServiceClient.refineOutline(
@@ -692,7 +692,7 @@ public class PptxTools implements AgentToolComponent {
             return sb.toString();
             
         } catch (Exception e) {
-            log.error("Failed to refine outline", e);
+            log.error("Failed to refine outline", LogSafe.trace(e));
             return "错误：大纲修改失败: " + e.getMessage();
         }
     }
@@ -710,7 +710,7 @@ public class PptxTools implements AgentToolComponent {
             @P(value = "使用的 AI 模型 ID（可选，用于生成干净背景图）", required = false) String modelId
     ) {
         log.info("Tool: pptx_export_editable called, projectId={}, filename={}, modelId={}", 
-                serviceProjectId, LogSafe.chars(filename), modelId);
+                LogSafe.id(serviceProjectId), LogSafe.chars(filename), LogSafe.chars(modelId));
 
         // 两个组件缺任一都走不通：先 pptx（导出的宿主服务），再 mineru（版面分析）。
         // 缺组件时不要先去调服务再报错——那条路以前就是「静默降级纯图片」的来源。
@@ -752,7 +752,7 @@ public class PptxTools implements AgentToolComponent {
         } catch (com.checkba.service.account.AccountException e) {
             throw e;
         } catch (Exception e) {
-            log.error("Failed to export editable PPTX", e);
+            log.error("Failed to export editable PPTX", LogSafe.trace(e));
             return "错误：可编辑 PPTX 导出失败: " + e.getMessage();
         }
     }
@@ -795,7 +795,7 @@ public class PptxTools implements AgentToolComponent {
             editorBridgeService.sendRefreshFilesAction();
             return name;
         } catch (Exception e) {
-            log.warn("Failed to save editable PPTX into project {}", projectId, e);
+            log.warn("Failed to save editable PPTX into project {}", projectId, LogSafe.trace(e));
             return "错误：" + e.getMessage();
         }
     }

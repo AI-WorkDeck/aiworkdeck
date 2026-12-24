@@ -91,7 +91,7 @@ public class EvidenceTools implements AgentToolComponent {
             try {
                 items = retriever.retrieve(evidenceQuery);
             } catch (Exception e) {
-                log.warn("retrieve_evidence: 来源 {} 检索失败: {}", retriever.sourceId(), e.getMessage());
+                log.warn("retrieve_evidence: 来源 {} 检索失败: {}", retriever.sourceId(), LogSafe.why(e));
                 failedSources.add(retriever.sourceId());
                 continue;
             }
@@ -193,7 +193,7 @@ public class EvidenceTools implements AgentToolComponent {
                     + "只有 contradictions 里的才是真冲突。");
             return VERIFY_JSON.writeValueAsString(out);
         } catch (Exception e) {
-            log.warn("evidence_verify failed docFileId={}, linkKey={}", docFileId, LogSafe.chars(linkKey), e);
+            log.warn("evidence_verify failed docFileId={}, linkKey={}", docFileId, LogSafe.chars(linkKey), LogSafe.trace(e));
             return "Error: " + e.getMessage();
         }
     }

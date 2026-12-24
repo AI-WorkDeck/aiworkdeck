@@ -1488,8 +1488,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={}", modelForLog);
             }
             if (t instanceof OpenAiHttpException h) {
-                log.warn("Model call refused: model={} provider={} ms={} requestChars={} {}", modelForLog,
-                        LogSafe.token(provider == null ? null : provider.replace(' ', '-')),
+                log.warn("Model call refused: model={} kind={} provider={} ms={} requestChars={} {}", modelForLog,
+                        LlmErrorClassifier.classify(t),
+                        LogSafe.provider(provider),
                         (System.nanoTime() - sentAtNanos) / 1_000_000L, requestChars,
                         LogSafe.upstream(h.code(), h.getMessage(), responseId));
             }

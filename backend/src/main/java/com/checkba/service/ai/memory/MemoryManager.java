@@ -99,7 +99,7 @@ public class MemoryManager {
         } catch (RuntimeException e) {
             embeddingsOffUntil = System.currentTimeMillis() + EMBEDDING_BACKOFF_MS;
             log.warn("Embedding model unavailable ({}); memory uses keyword search for the next {} min",
-                    e.getMessage(), EMBEDDING_BACKOFF_MS / 60_000);
+                    LogSafe.why(e), EMBEDDING_BACKOFF_MS / 60_000);
             return null;
         }
     }
@@ -159,7 +159,7 @@ public class MemoryManager {
             }
         } catch (Exception e) {
             log.warn("Failed to create embedding for memory id={}: {}",
-                    effective.getId(), e.getMessage());
+                    effective.getId(), LogSafe.why(e));
         }
 
         // L3 用户偏好与 L2 项目核心信息卡自动联动聚合
@@ -247,7 +247,7 @@ public class MemoryManager {
                 }
             }
         } catch (Exception e) {
-            log.warn("Idempotent memory lookup skipped: {}", e.getMessage());
+            log.warn("Idempotent memory lookup skipped: {}", LogSafe.why(e));
         }
         return entry;
     }
@@ -275,7 +275,7 @@ public class MemoryManager {
                 consolidateIntoProjectMemory(entry.getProjectId(), entry.getMemoryType(), key, value);
             }
         } catch (Exception e) {
-            log.warn("Failed to sync tiered core memory for key={}: {}", LogSafe.chars(key), e.getMessage());
+            log.warn("Failed to sync tiered core memory for key={}: {}", LogSafe.chars(key), LogSafe.why(e));
         }
     }
 
@@ -475,7 +475,7 @@ public class MemoryManager {
                 return existing;
             }
         } catch (Exception e) {
-            log.warn("Memory dedup check failed, falling back to plain save: {}", e.getMessage());
+            log.warn("Memory dedup check failed, falling back to plain save: {}", LogSafe.why(e));
         }
         return saveMemory(entry);
     }
@@ -526,7 +526,7 @@ public class MemoryManager {
             try {
                 sameKeyEntries = memoryEntryRepository.findByProjectIdAndMemoryKeyIn(group.getKey(), keys);
             } catch (Exception e) {
-                log.warn("Superseded check failed for project {}: {}", group.getKey(), e.getMessage());
+                log.warn("Superseded check failed for project {}: {}", group.getKey(), LogSafe.why(e));
                 continue;
             }
             Map<String, LocalDateTime> latestByKey = new HashMap<>();
@@ -618,7 +618,7 @@ public class MemoryManager {
             return memoryEntryRepository.findAllById(memoryIds).stream()
                     .filter(entry -> isProjectScope(entry.getScope())).toList();
         } catch (Exception e) {
-            log.error("Semantic search failed: {}", e.getMessage(), e);
+            log.error("Semantic search failed: {}", LogSafe.why(e), LogSafe.trace(e));
             // 降级到关键词搜索
             return fetchKeywordCandidates(projectId, query, null, limit);
         }
@@ -923,7 +923,7 @@ public class MemoryManager {
             try {
                 memoryEntryRepository.touchLastAccessedAt(ids, now);
             } catch (Exception e) {
-                log.warn("Failed to touch lastAccessedAt for memories: {}", e.getMessage());
+                log.warn("Failed to touch lastAccessedAt for memories: {}", LogSafe.why(e));
             }
         };
         java.util.concurrent.Executor pool = this.touchExecutor;
@@ -935,7 +935,7 @@ public class MemoryManager {
             pool.execute(write);
         } catch (Exception e) {
             // 池满/已关闭：就地补一次，绝不把统计写丢在异常里
-            log.warn("Could not queue lastAccessedAt touch, running inline: {}", e.getMessage());
+            log.warn("Could not queue lastAccessedAt touch, running inline: {}", LogSafe.why(e));
             write.run();
         }
     }

@@ -544,7 +544,7 @@ public class FileReviewTools implements AgentToolComponent {
                 long miss = pack.stream().filter(p -> !p.answered).count();
                 if (miss > 0) log.info("review_files: {} of {} parts without a verdict", miss, pack.size());
             } catch (Exception e) {
-                log.warn("review_files judge call failed: {}", e.toString());
+                log.warn("review_files judge call failed: {}", LogSafe.why(e));
             }
             if (!retryMissing) return;
             // 打包里漏答的：单独再问一次

@@ -127,7 +127,7 @@ public class CapabilityTools implements AgentToolComponent {
     }
 
     private String applyPlan(String planId) {
-        log.info("Tool: capability_install (apply) called for planId={}", planId);
+        log.info("Tool: capability_install (apply) called for planId={}", LogSafe.id(planId));
         String denied = requireAdmin();
         if (denied != null) {
             return denied;
@@ -150,7 +150,7 @@ public class CapabilityTools implements AgentToolComponent {
             @P("能力槽 id，如 litigation.diagram") String slot,
             @P("候选实现引用，如 builtin / pack:litigation-visual / plugin:acme-litviz:engine") String ref
     ) {
-        log.info("Tool: capability_select called slot={} ref={}", slot, LogSafe.chars(ref));
+        log.info("Tool: capability_select called slot={} ref={}", LogSafe.chars(slot), LogSafe.chars(ref));
         String denied = requireAdmin();
         if (denied != null) {
             return denied;

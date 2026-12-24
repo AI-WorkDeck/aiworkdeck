@@ -92,7 +92,7 @@ public class TagTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: tag_file fileId={} tagName='{}' type={} project={}", fileId, LogSafe.chars(tagName), type, projectId);
+        log.info("Tool: tag_file fileId={} tagName='{}' type={} project={}", fileId, LogSafe.chars(tagName), LogSafe.choice(type), projectId);
 
         if (projectId == null) {
             return "错误：无法获取当前项目ID，请在项目上下文中使用此工具。";

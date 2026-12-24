@@ -75,7 +75,7 @@ public class TaskTools implements AgentToolComponent {
     ) {
         final Long contextProjectId = projectId;
         log.info("Tool: task_create title='{}' dueDate={} dueTime={} type={} fileId={} fileIds={} project={}",
-                LogSafe.chars(title), dueDate, dueTime, type, fileId, LogSafe.chars(fileIds), LogSafe.chars(project));
+                LogSafe.chars(title), LogSafe.date(dueDate), LogSafe.date(dueTime), LogSafe.choice(type), fileId, LogSafe.chars(fileIds), LogSafe.chars(project));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，任务未创建。";
@@ -247,7 +247,7 @@ public class TaskTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: task_list project='{}' context={} from={} to={}", LogSafe.chars(project), projectId, from, to);
+        log.info("Tool: task_list project='{}' context={} from={} to={}", LogSafe.chars(project), projectId, LogSafe.date(from), LogSafe.date(to));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，请在登录状态下使用此工具。";

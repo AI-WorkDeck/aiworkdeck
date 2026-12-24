@@ -10,6 +10,7 @@ import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
 import com.checkba.service.ai.tools.AgentToolComponent;
+import com.checkba.util.CapturedLogs;
 import dev.langchain4j.agent.tool.Tool;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -24,12 +25,12 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 逐个调用全部内置工具，每个自由文字参数都埋一个独特字串：不管执行成败，日志里都不许出现它。 */
+/** 逐个调用全部内置工具，每个文字参数（含列表与只该有几种取值的）都埋一个独特字串：不管执行成败，日志里都不许出现它。 */
 class ToolLogLengthsOnlyTest {
 
     private static final String MARK = "独特字串QX7319";
 
-    /** 固定取值、编号与日期一类的参数（动作、范围、对齐方式、锚点号……），不是用户写的内容，日志照记。新增一项前先确认它装不下正文。 */
+    /** 只该有几种取值的参数（动作、范围、对齐方式……）：另跑几遍给它们正常取值，好走到后面的分支。模型什么都能填，所以同样埋字串查一遍。 */
     private static final Set<String> FIXED_VALUES = Set.of(
             "action", "alignment", "anchorId", "apiName", "axis", "before", "borders", "breakType", "byColumn",
             "chartType", "commentId", "depth", "dueDate", "dueTime", "field", "format", "from", "id", "kind",
@@ -62,16 +63,16 @@ class ToolLogLengthsOnlyTest {
                     if (!m.isAnnotationPresent(Tool.class) || SKIPPED.contains(m.getName())) continue;
                     logs.list.clear();
                     m.setAccessible(true);
-                    for (String fixed : new String[]{"fixed", "keyword", null}) { // law_search 按 mode 分两条日志
+                    for (String fixed : new String[]{MARK, CapturedLogs.ENGLISH, "keyword", null}) { // law_search 按 mode 分两条日志
                         try {
-                            m.invoke(bean, arguments(m, fixed));
+                            m.invoke(bean, arguments(m, fixed, CapturedLogs.ENGLISH.equals(fixed) ? fixed : MARK));
                         } catch (InvocationTargetException missingDependency) {
                             // 依赖都是空的，多数工具记完第一行就停；这里只看日志
                         }
                     }
                     for (ILoggingEvent e : List.copyOf(logs.list)) {
                         logged.add(m.getName());
-                        if (text(e).contains(MARK)) leaks.add(m.getName() + ": " + e.getFormattedMessage());
+                        if (text(e).contains(MARK) || text(e).contains(CapturedLogs.ENGLISH)) leaks.add(m.getName() + ": " + e.getFormattedMessage());
                     }
                 }
             }
@@ -115,7 +116,7 @@ class ToolLogLengthsOnlyTest {
         assertTrue(all.stream().anyMatch(t -> t.contains("execution failed") && t.contains("IllegalStateException")
                 && t.contains("NoSuchFileException")), String.join("\n", all));
         assertTrue(all.stream().noneMatch(t -> t.contains(MARK)), String.join("\n", all));
-        String badArgs = "Failed to parse the args of tool 'fail_with_content' as JSON: [" + ("{\"v\":\"" + MARK).length() + " chars], JSONException";
+        String badArgs = "Failed to parse the args of tool 'fail_with_content' as JSON: [" + ("{\"v\":\"" + MARK).length() + " chars], JSONException, endsWithBrace=false";
         assertTrue(all.stream().anyMatch(t -> t.startsWith(badArgs)), String.join("\n", all));
     }
 
@@ -164,16 +165,19 @@ class ToolLogLengthsOnlyTest {
         }
     }
 
-    private static Object[] arguments(Method m, String fixed) {
+    private static Object[] arguments(Method m, String fixed, String free) {
         Parameter[] params = m.getParameters();
         Object[] args = new Object[params.length];
         for (int i = 0; i < params.length; i++) {
             Class<?> t = params[i].getType();
-            args[i] = t == String.class ? (FIXED_VALUES.contains(params[i].getName()) ? fixed : MARK)
+            args[i] = t == String.class ? (FIXED_VALUES.contains(params[i].getName()) ? fixed : free)
                     : t == Long.class || t == long.class ? (Object) 41L
                     : t == Integer.class || t == int.class ? (Object) 1
                     : t == boolean.class ? (Object) false
-                    : t == double.class ? (Object) 1d : null;
+                    : t == double.class ? (Object) 1d
+                    : t == List.class ? List.of(free)
+                    : t == java.util.Map.class ? java.util.Map.of(free, free)
+                    : t == String[].class ? new String[]{free} : null;
         }
         return args;
     }

@@ -82,7 +82,7 @@ OPENROUTER_API_KEY=sk-or-... mvn test -Dtest=RealLlmSmokeTest -Dsurefire.failIfN
 ```
 
 预录 `turns` 的取材方式：真机跑一次目标场景，从后端日志里抄 `Response completed ... Full content:` 的原文
-（XML 协议），或 `Native tool requests` 的工具名与参数（原生协议）；这两行只在后端带 `-Dawd.eval.transcript=true` 启动时才有，平时日志只记长度。这个开关仅限评测环境：打开后原文进后端日志，从那个实例发反馈时附带的日志末尾也会带上。
+（XML 协议），或 `Native tool requests` 的工具名与参数（原生协议）；这两行只在后端带 `-Dawd.eval.transcript=true` 启动时才有，平时日志只记长度。`JAVA_TOOL_OPTIONS`、`JDK_JAVA_OPTIONS`、`_JAVA_OPTIONS` 任一非空时开关无效，自己起后端前先清掉。这个开关仅限评测环境：打开后原文进后端日志，从那个实例发反馈时附带的日志末尾也会带上。
 
 经验规则：
 

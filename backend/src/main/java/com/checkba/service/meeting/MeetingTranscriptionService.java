@@ -632,7 +632,7 @@ public class MeetingTranscriptionService {
             log.warn("平台转写提交失败: meetingId={}, kind={}", meetingId, e.getKind());
             failMeeting(meetingId, e.getMessage());
         } catch (Exception e) {
-            log.warn("平台转写提交失败: meetingId={}", meetingId, e);
+            log.warn("平台转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, "转写提交失败: " + brief(e));
         } finally {
             cleanupDir(workDir);
@@ -665,7 +665,7 @@ public class MeetingTranscriptionService {
             storeSegments(fresh, MeetingTranscriptParser.parseLocalSegments(raw), null);
             log.info("本机转写完成: meetingId={}", meetingId);
         } catch (Exception e) {
-            log.warn("本机转写失败: meetingId={}", meetingId, e);
+            log.warn("本机转写失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, LangText.of("本机转写失败: ", "On-device transcription failed: ") + brief(e));
         } finally {
             cleanupDir(workDir);
@@ -729,7 +729,7 @@ public class MeetingTranscriptionService {
             meetingRepository.save(fresh);
             log.info("听悟任务已提交: meetingId={}, taskId={}", meetingId, taskId);
         } catch (Exception e) {
-            log.warn("转写提交失败: meetingId={}", meetingId, e);
+            log.warn("转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, "转写提交失败: " + brief(e));
         } finally {
             cleanupDir(workDir);

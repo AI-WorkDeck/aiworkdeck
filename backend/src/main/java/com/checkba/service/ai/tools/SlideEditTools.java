@@ -498,7 +498,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "形状内文字（可选）", required = false) String text,
             @P(value = "填充色，形如 #RRGGBB（可选）", required = false) String fillColor
     ) {
-        log.info("Tool: slide_add_shape called slideNumber={}, shapeType={}", slideNumber, shapeType);
+        log.info("Tool: slide_add_shape called slideNumber={}, shapeType={}", slideNumber, LogSafe.choice(shapeType));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }

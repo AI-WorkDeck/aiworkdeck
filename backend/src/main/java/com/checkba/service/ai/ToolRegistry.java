@@ -1583,7 +1583,7 @@ public class ToolRegistry {
             readable = assistantChatPolicy == null || ctx == null ? null
                     : assistantChatPolicy.readableProjects(ctx.projectId(), ctx.userId());
         } catch (RuntimeException e) {
-            log.warn("Could not resolve the readable projects for tool '{}'", resolvedName, e);
+            log.warn("Could not resolve the readable projects for tool '{}'", resolvedName, LogSafe.trace(e));
             return new ToolResult(scopeUnknown(), tool, true);
         }
 
@@ -1765,8 +1765,8 @@ public class ToolRegistry {
         try {
             return cn.hutool.json.JSONUtil.parseObj(argsJson);
         } catch (Exception e) {
-            log.warn("Failed to parse the args of tool '{}' as JSON: {}, {}", toolName,
-                    LogSafe.chars(argsJson), e.getClass().getSimpleName());
+            log.warn("Failed to parse the args of tool '{}' as JSON: {}, {}, endsWithBrace={}", toolName,
+                    LogSafe.chars(argsJson), e.getClass().getSimpleName(), argsJson.stripTrailing().endsWith("}"));
             // 交给 execute() 转成可行动的工具错误回喂模型，而不是空参硬跑（F-16）
             throw new IllegalArgumentException(e.getMessage(), e);
         }

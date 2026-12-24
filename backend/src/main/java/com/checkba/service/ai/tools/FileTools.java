@@ -114,7 +114,7 @@ public class FileTools implements AgentToolComponent {
             @P(value = "可选。相对项目根的子目录，默认项目根", required = false) String dirPath,
             @P(value = "project（缺省）/ all", required = false) String scope
     ) {
-        log.info("Tool: search_project_files called pattern='{}', dir='{}', scope='{}'", LogSafe.chars(fileNamePattern), LogSafe.chars(dirPath), scope);
+        log.info("Tool: search_project_files called pattern='{}', dir='{}', scope='{}'", LogSafe.chars(fileNamePattern), LogSafe.chars(dirPath), LogSafe.choice(scope));
         if (fileNamePattern == null || fileNamePattern.isBlank()) {
             return "Error: fileNamePattern is required.";
         }
@@ -590,7 +590,7 @@ public class FileTools implements AgentToolComponent {
             @P(value = "create=新建（缺省） / overwrite=整篇覆盖已有文本文件", required = false) String mode,
             @P(value = "要覆盖的项目文件 ID，仅 mode=overwrite 用", required = false) Long fileId
     ) {
-        log.info("Tool: write_file called for {} (folder={}, mode={}, fileId={})", LogSafe.chars(fileName), parentFolderId, mode, fileId);
+        log.info("Tool: write_file called for {} (folder={}, mode={}, fileId={})", LogSafe.chars(fileName), parentFolderId, LogSafe.choice(mode), fileId);
         if (mode != null && "overwrite".equalsIgnoreCase(mode.trim())) {
             if (fileId == null) {
                 return "Error: mode=overwrite 需要 fileId（要覆盖的项目文件 ID，来自 doc_list_project_files）。";

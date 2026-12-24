@@ -42,7 +42,7 @@ public class LocalFileStorageService implements StorageService {
     public LocalFileStorageService(ProjectStorageResolver storageResolver) {
         this.storageResolver = storageResolver;
         this.templateDoc = storageResolver.templateDoc();
-        log.info("本地存储服务初始化完成，全局存储根: {}", storageResolver.globalRoot());
+        log.info("本地存储服务初始化完成，全局存储根: {}", LogSafe.chars(storageResolver.globalRoot()));
     }
 
     @Override
@@ -138,7 +138,7 @@ public class LocalFileStorageService implements StorageService {
                 try (InputStream in = NewDocumentTemplates.open(resource)) {
                     Files.copy(in, filePath, StandardCopyOption.REPLACE_EXISTING);
                 }
-                log.info("从随包模板创建新文件: fileId={}, template={}", fileId, resource);
+                log.info("从随包模板创建新文件: fileId={}, template={}", LogSafe.chars(fileId), resource);
             }
         } catch (IOException e) {
             log.error("创建文件失败: fileId={}, path={}", LogSafe.chars(fileId), LogSafe.chars(filePath), e);

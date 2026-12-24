@@ -402,7 +402,7 @@ default_api = _ToolAPI()
                         log.info("Tool result written for Python, length: {}", result.length());
 
                     } catch (Exception e) {
-                        log.error("Error processing Python tool request", e);
+                        log.error("Error processing Python tool request", LogSafe.trace(e));
                         cn.hutool.json.JSONObject errorResult = new cn.hutool.json.JSONObject();
                         errorResult.set("error", "Tool execution failed: " + e.getMessage());
                         Files.writeString(resultPath, errorResult.toString(), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
@@ -430,7 +430,7 @@ default_api = _ToolAPI()
             return "Python Output:\n" + stdout;
 
         } catch (Exception e) {
-            log.error("Docker Python Error", e);
+            log.error("Docker Python Error", LogSafe.trace(e));
             // 前缀必须是 "Error"：ToolResult.success() 只认前缀，"System Error ..." 会被判成成功，
             // 失败熔断计数被清零、过程卡打绿勾（见 ToolFailureClassificationTest）
             return LangText.of("Error: Python 沙箱执行失败（依赖本机 Docker）: ",
@@ -571,7 +571,7 @@ default_api = _ToolAPI()
                     return "Error: Unknown tool: " + toolName;
             }
         } catch (Exception e) {
-            log.error("Error executing tool {} for Python", toolName, e);
+            log.error("Error executing tool {} for Python", toolName, LogSafe.trace(e));
             return "Error: " + e.getMessage();
         }
     }

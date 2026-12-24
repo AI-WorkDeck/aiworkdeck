@@ -127,7 +127,7 @@ public class PptxServiceClient {
                     .execute();
             return resp.getStatus() == 200;
         } catch (Exception e) {
-            log.warn("PPTX service health check failed: {}", e.getMessage());
+            log.warn("PPTX service health check failed: {}", LogSafe.why(e));
             return false;
         }
     }
@@ -153,7 +153,7 @@ public class PptxServiceClient {
             JSONObject caps = JSONUtil.parseObj(resp.body()).getJSONObject("capabilities");
             return caps != null && caps.getBool("provider_routing", false);
         } catch (Exception e) {
-            log.warn("PPTX service capability check failed: {}", e.getMessage());
+            log.warn("PPTX service capability check failed: {}", LogSafe.why(e));
             return null;
         }
     }
@@ -413,7 +413,7 @@ public class PptxServiceClient {
                 // 跳过这一轮，POLL_INTERVAL_MS 后再试；连续失败到耗尽 MAX_POLL_ATTEMPTS
                 // 会走既有的超时兜底（return null），不会无限重试（审计条目）。
                 log.warn("Task {} status poll failed transiently (attempt {}/{}), will retry: {}",
-                        taskId, i + 1, MAX_POLL_ATTEMPTS, e.getMessage());
+                        taskId, i + 1, MAX_POLL_ATTEMPTS, LogSafe.why(e));
                 continue;
             }
             String taskStatus = status.getStr("status");
@@ -695,7 +695,7 @@ public class PptxServiceClient {
                     }
                 } catch (Exception e) {
                     // 可编辑导出异常，回退到纯图片版本
-                    log.warn("Editable export exception: {}, falling back to image-only export", e.getMessage());
+                    log.warn("Editable export exception: {}, falling back to image-only export", LogSafe.why(e));
                     downloadUrl = exportPptx(projectId, filename);
                     result.setEditable(false);
                 }
@@ -717,7 +717,7 @@ public class PptxServiceClient {
             log.info("PPTX generation completed successfully: {}, editable={}", LogSafe.chars(result.getLocalPath()), result.isEditable());
             
         } catch (Exception e) {
-            log.error("PPTX generation failed", e);
+            log.error("PPTX generation failed", LogSafe.trace(e));
             result.setSuccess(false);
             result.setError(e.getMessage());
         }
@@ -766,7 +766,7 @@ public class PptxServiceClient {
                 try {
                     progressCallback.onProgress(progress, stageMsg[0], stageMsg[1]);
                 } catch (Exception e) {
-                    log.warn("Progress callback failed: {}", e.getMessage());
+                    log.warn("Progress callback failed: {}", LogSafe.why(e));
                 }
             }
         };
@@ -867,7 +867,7 @@ public class PptxServiceClient {
                         result.setEditable(false);
                     }
                 } catch (Exception e) {
-                    log.warn("Editable export exception: {}, falling back", e.getMessage());
+                    log.warn("Editable export exception: {}, falling back", LogSafe.why(e));
                     downloadUrl = exportPptx(projectId, filename);
                     result.setEditable(false);
                 }
@@ -894,7 +894,7 @@ public class PptxServiceClient {
             log.info("PPTX generation with progress completed: {}, editable={}", LogSafe.chars(result.getLocalPath()), result.isEditable());
             
         } catch (Exception e) {
-            log.error("PPTX generation failed", e);
+            log.error("PPTX generation failed", LogSafe.trace(e));
             result.setSuccess(false);
             result.setError(e.getMessage());
         }
@@ -936,7 +936,7 @@ public class PptxServiceClient {
             } catch (Exception e) {
                 // 同 waitForTask：单次瞬时网络错误不该掀翻整条多阶段生成，跳过这一轮再试。
                 log.warn("Task {} status poll failed transiently (attempt {}/{}), will retry: {}",
-                        taskId, i + 1, MAX_POLL_ATTEMPTS, e.getMessage());
+                        taskId, i + 1, MAX_POLL_ATTEMPTS, LogSafe.why(e));
                 continue;
             }
             String taskStatus = status.getStr("status");
@@ -955,7 +955,7 @@ public class PptxServiceClient {
                 try {
                     progressCallback.onProgress(currentProgress, stage, message);
                 } catch (Exception e) {
-                    log.warn("Progress callback failed: {}", e.getMessage());
+                    log.warn("Progress callback failed: {}", LogSafe.why(e));
                 }
             }
             

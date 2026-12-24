@@ -143,7 +143,7 @@ public class ProjectRagService {
                         embeddingStore.add(embedding, segment);
                         segmentCount++;
                     } catch (Exception e) {
-                        log.warn("Failed to embed segment for project {}: {}", projectId, e.getMessage());
+                        log.warn("Failed to embed segment for project {}: {}", projectId, LogSafe.why(e));
                     }
                 }
             }
@@ -191,14 +191,14 @@ public class ProjectRagService {
                         log.debug("Loading document: {}", LogSafe.chars(path));
                         return FileSystemDocumentLoader.loadDocument(path, parser);
                     } catch (Exception e) {
-                        log.warn("Failed to load document: {}", LogSafe.chars(path), e);
+                        log.warn("Failed to load document: {}", LogSafe.chars(path), LogSafe.trace(e));
                         return null;
                     }
                 })
                 .filter(doc -> doc != null)
                 .collect(Collectors.toList());
         } catch (IOException e) {
-            log.error("Error scanning directory: {}", LogSafe.chars(dir), e);
+            log.error("Error scanning directory: {}", LogSafe.chars(dir), LogSafe.trace(e));
             return new ArrayList<>();
         }
     }

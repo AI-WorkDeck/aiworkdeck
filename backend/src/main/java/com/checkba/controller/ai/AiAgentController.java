@@ -719,7 +719,7 @@ public class AiAgentController {
             messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
                     request.getConversationId(), "ASSISTANT", outcome, display);
         } catch (Exception e) {
-            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", e.getMessage());
+            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", LogSafe.why(e));
         }
     }
 

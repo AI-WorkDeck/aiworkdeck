@@ -207,7 +207,7 @@ public class EnterpriseDataTools implements AgentToolComponent {
     public String qichacha_ipr(
             @P("企业全称或统一社会信用代码") String companyName,
             @P("知识产权类别：trademark / patent / intl_patent / software_copyright / work_copyright / icp / ipr_pledge") String kind) {
-        log.info("Tool: qichacha_ipr called for '{}' kind='{}'", LogSafe.chars(companyName), kind);
+        log.info("Tool: qichacha_ipr called for '{}' kind='{}'", LogSafe.chars(companyName), LogSafe.choice(kind));
         if (!StringUtils.hasText(companyName)) {
             return "Error: companyName is required.";
         }
@@ -237,7 +237,7 @@ public class EnterpriseDataTools implements AgentToolComponent {
             @P("Tushare 接口名，如 stock_basic、top10_holders、income") String apiName,
             @P(value = "该接口参数的 JSON 对象，如 {\"ts_code\":\"000001.SZ\"}；不传即不带参数", required = false) String paramsJson,
             @P(value = "要返回的列，逗号分隔；不传返回接口默认列", required = false) String fields) {
-        log.info("Tool: tushare_query called api='{}' params='{}'", apiName, LogSafe.chars(paramsJson));
+        log.info("Tool: tushare_query called api='{}' params='{}'", LogSafe.choice(apiName), LogSafe.chars(paramsJson));
         if (!StringUtils.hasText(apiName)) {
             return "Error: apiName is required.";
         }

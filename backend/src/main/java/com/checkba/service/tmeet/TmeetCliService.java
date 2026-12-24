@@ -616,14 +616,22 @@ public class TmeetCliService {
 
             int exitCode = p.exitValue();
             if (exitCode != 0) {
-                log.warn("tmeet {} 退出码非零 ({}): stdout={}, stderr={}",
-                        String.join(" ", commandArgs), exitCode, LogSafe.chars(stdout), LogSafe.chars(stderr));
+                log.warn("tmeet {} 退出码非零 ({}): code={}, stdout={}, stderr={}",
+                        String.join(" ", commandArgs), exitCode, errorCode(stdout + "\n" + stderr), LogSafe.chars(stdout), LogSafe.chars(stderr));
             }
             return new ExecutionResult(exitCode, stdout, stderr);
         } catch (Exception e) {
             log.error("调用 tmeet 命令失败: {}", String.join(" ", fullCommand), LogSafe.trace(e));
             throw new RuntimeException("执行 tmeet CLI 失败: " + e.getMessage(), e);
         }
+    }
+
+    private static final Pattern ERROR_CODE = Pattern.compile("\"(?:code|error_code|errcode|error)\"\\s*:\\s*\"?([A-Za-z0-9_.-]{1,64})");
+
+    /** 命令行输出里的错误码；输出本身可能带会议主题与人名，只记长度。 */
+    static String errorCode(String output) {
+        Matcher m = ERROR_CODE.matcher(output);
+        return LogSafe.token(m.find() ? m.group(1) : null);
     }
 
     private String readAll(BufferedReader reader) {

@@ -460,7 +460,7 @@ public class VaultOnboardingService {
         } catch (Paused p) {
             // 用户暂停：状态已存
         } catch (Exception e) {
-            log.warn("vault onboarding stopped: {}", e.toString());
+            log.warn("vault onboarding stopped: {}", LogSafe.why(e));
             stop("io_error", e.getMessage());
         }
     }
@@ -472,7 +472,7 @@ public class VaultOnboardingService {
         try {
             save();
         } catch (IOException e) {
-            log.warn("vault onboarding: cannot save state: {}", e.toString());
+            log.warn("vault onboarding: cannot save state: {}", LogSafe.why(e));
         }
     }
 
@@ -553,7 +553,7 @@ public class VaultOnboardingService {
         try {
             save();
         } catch (IOException e) {
-            log.warn("vault onboarding: cannot save state: {}", e.toString());
+            log.warn("vault onboarding: cannot save state: {}", LogSafe.why(e));
         }
     }
 
@@ -906,7 +906,7 @@ public class VaultOnboardingService {
                     // 上次退出时还在整理：当作暂停，等用户点「继续」
                     if ("running".equals(job.status)) job.status = "paused";
                 } catch (IOException e) {
-                    log.warn("vault onboarding: unreadable state, ignoring: {}", e.toString());
+                    log.warn("vault onboarding: unreadable state, ignoring: {}", LogSafe.why(e));
                     job = null;
                 }
             }

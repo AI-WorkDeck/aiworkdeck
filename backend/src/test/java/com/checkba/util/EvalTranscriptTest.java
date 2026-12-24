@@ -96,4 +96,26 @@ class EvalTranscriptTest {
     void settingTheSystemPropertyAtRuntimeCannotTurnItOn() throws Exception {
         assertOff(run(List.of(), Map.of(), "set-at-runtime"));
     }
+
+    /** 三个环境变量能引用文件、能用引号把开关名拆开：只要非空就不开，写法不必逐个认。 */
+    @Test
+    void indirectFormsInEnvironmentVariablesCannotTurnItOn() throws Exception {
+        String file = Files.writeString(dir.resolve("options.txt"), FLAG + "\n").toString();
+        String split = "-Dawd.eval.\"transcript\"=true";
+        List<Map<String, String>> forms = List.of(Map.of("JDK_JAVA_OPTIONS", "@" + file), Map.of("JDK_JAVA_OPTIONS", split),
+                Map.of("JDK_JAVA_OPTIONS", "-XX:VMOptionsFile=" + file), Map.of("JAVA_TOOL_OPTIONS", "-XX:VMOptionsFile=" + file),
+                Map.of("_JAVA_OPTIONS", "-XX:VMOptionsFile=" + file), Map.of("JAVA_TOOL_OPTIONS", split), Map.of("_JAVA_OPTIONS", split));
+        for (Map<String, String> env : forms) {
+            assertOff(run(List.of(), env));
+            System.out.println("[transcript off] " + env.toString().replace(dir.toString(), "<dir>"));
+        }
+        assertOff(run(List.of(FLAG), Map.of("JAVA_TOOL_OPTIONS", "-Xmx256m")));
+    }
+
+    @Test
+    void conflictingFlagsOnOneCommandLineKeepItOff() throws Exception {
+        assertOff(run(List.of(FLAG, "-Dawd.eval.transcript=false"), Map.of()));
+        assertOff(run(List.of("-Dawd.eval.transcript=false", FLAG), Map.of()));
+        assertOff(run(List.of(FLAG, "-Dawd.eval.transcript"), Map.of()));
+    }
 }
