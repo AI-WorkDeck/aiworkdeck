@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -166,7 +167,7 @@ public class HttpTransferBillingClient implements TransferBillingClient {
             try {
                 return om.readTree(resp.body());
             } catch (Exception e) {
-                log.warn("跨设备传输计费响应解析失败: body={}", resp.body());
+                log.warn("跨设备传输计费响应解析失败: body={}", LogSafe.chars(resp.body()));
                 throw unavailable();
             }
         }
@@ -188,7 +189,7 @@ public class HttpTransferBillingClient implements TransferBillingClient {
                 // 409 体解析不出来按未知错误处理，落到下面的 UNAVAILABLE
             }
         }
-        log.warn("跨设备传输计费调用失败: status={}, body={}", status, resp.body());
+        log.warn("跨设备传输计费调用失败: {}", LogSafe.upstream(status, resp.body(), null));
         throw unavailable();
     }
 

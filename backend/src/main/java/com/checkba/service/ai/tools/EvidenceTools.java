@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.evidence.EvidenceItem;
 import com.checkba.service.ai.evidence.EvidenceQuery;
@@ -58,7 +59,7 @@ public class EvidenceTools implements AgentToolComponent {
             @P("检索文本，描述要找依据的主张或问题") String query,
             @P(value = "返回结果数量，默认10", required = false) int limit
     ) {
-        log.info("Tool: retrieve_evidence called query='{}', limit={}", query, limit);
+        log.info("Tool: retrieve_evidence called query='{}', limit={}", LogSafe.chars(query), limit);
 
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         if (projectId == null) {
@@ -90,7 +91,7 @@ public class EvidenceTools implements AgentToolComponent {
             try {
                 items = retriever.retrieve(evidenceQuery);
             } catch (Exception e) {
-                log.warn("retrieve_evidence: 来源 {} 检索失败: {}", retriever.sourceId(), e.getMessage());
+                log.warn("retrieve_evidence: 来源 {} 检索失败: {}", retriever.sourceId(), LogSafe.why(e));
                 failedSources.add(retriever.sourceId());
                 continue;
             }
@@ -149,7 +150,7 @@ public class EvidenceTools implements AgentToolComponent {
             @P(value = "只核这一条链接的 linkKey（doc_list_evidence 返回的），可不传", required = false) String linkKey,
             @P(value = "章节前缀过滤，如 \"一/（二）\"，只在按 docFileId 核整篇时有效，可不传", required = false) String scope
     ) {
-        log.info("Tool: evidence_verify called docFileId={}, linkKey={}, scope={}", docFileId, linkKey, scope);
+        log.info("Tool: evidence_verify called docFileId={}, linkKey={}, scope={}", docFileId, LogSafe.chars(linkKey), LogSafe.chars(scope));
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         Long userId = ProjectContextHolder.getUserId();
         if (projectId == null || userId == null) {
@@ -192,7 +193,7 @@ public class EvidenceTools implements AgentToolComponent {
                     + "只有 contradictions 里的才是真冲突。");
             return VERIFY_JSON.writeValueAsString(out);
         } catch (Exception e) {
-            log.warn("evidence_verify failed docFileId={}, linkKey={}", docFileId, linkKey, e);
+            log.warn("evidence_verify failed docFileId={}, linkKey={}", docFileId, LogSafe.chars(linkKey), LogSafe.trace(e));
             return "Error: " + e.getMessage();
         }
     }

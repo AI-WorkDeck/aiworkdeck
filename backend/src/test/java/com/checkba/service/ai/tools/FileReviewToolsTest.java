@@ -527,4 +527,17 @@ class FileReviewToolsTest {
         }
         return max.get();
     }
+
+    @Test
+    @DisplayName("核查调用失败：日志不带服务商的报错正文")
+    void aFailedJudgeCallIsLoggedWithoutItsMessage() throws Exception {
+        dataroom();
+        ProjectContextHolder.setProjectId("7");
+        ChatLanguageModel failing = messages -> { throw new dev.ai4j.openai4j.OpenAiHttpException(400, com.checkba.util.CapturedLogs.MARK); };
+        when(models.getAuxChatModel(any(Duration.class))).thenReturn(failing);
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            tools.review_files("控制权变更条款", "01-重大合同");
+            logs.assertClean("review_files judge call failed", "HTTP 400");
+        }
+    }
 }

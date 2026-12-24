@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import com.checkba.service.ai.AgentInboxService;
@@ -206,7 +207,7 @@ public class ScratchTransferService {
                 if (status == STATUS_COMMITTED) return;
                 for (int i = newPaths.size() - 1; i >= 0; i--) {
                     try { storage.delete(newPaths.get(i)); }
-                    catch (Exception e) { org.slf4j.LoggerFactory.getLogger(ScratchTransferService.class).error("Scratch copy rollback cleanup failed: {}", newPaths.get(i), e); }
+                    catch (Exception e) { org.slf4j.LoggerFactory.getLogger(ScratchTransferService.class).error("Scratch copy rollback cleanup failed: {}", LogSafe.chars(newPaths.get(i)), LogSafe.trace(e)); }
                 }
             }
         });

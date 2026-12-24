@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.context;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.config.AiContextProperties;
 import com.checkba.model.entity.ProjectFile;
@@ -100,10 +101,10 @@ public class FileContextLoader {
             if (StringUtils.hasText(e.getMessage())) {
                 reason.append(e.getMessage());
             }
-            log.info("Folder context: no text from {}: {}", f.getName(), e.getMessage());
+            log.info("Folder context: no text from fileId={}: {}", f.getId(), LogSafe.why(e));
             return "";
         } catch (Exception e) {
-            log.warn("Folder context: failed to extract text from {}: {}", f.getName(), e.getMessage());
+            log.warn("Folder context: failed to extract text from fileId={}: {}", f.getId(), e.getMessage());
             return "";
         }
     }
@@ -124,7 +125,7 @@ public class FileContextLoader {
         try {
             byte[] fileBytes = projectFileService.getFileBytes(fileEntity.getId());
             if (fileBytes == null || fileBytes.length == 0) {
-                log.warn("File content is empty or not found via service: {}", fileEntity.getName());
+                log.warn("File content is empty or not found via service: fileId={}", fileEntity.getId());
                 return "[文件内容为空或无法读取]";
             }
             String tempName = "ocr_ctx_" + fileEntity.getId() + "_" + System.currentTimeMillis();
@@ -134,10 +135,10 @@ public class FileContextLoader {
             java.io.File physicalFile = tempPath.toFile();
 
             if (fileContentExtractorService.isOcrSupported(fileEntity.getName())) {
-                log.info("-> Using OCR extraction for: {}", fileEntity.getName());
+                log.info("-> Using OCR extraction for: fileId={}", fileEntity.getId());
                 return fileContentExtractorService.extractTextWithOcr(physicalFile, fileEntity.getName());
             } else {
-                log.info("-> Using standard extraction for: {}", fileEntity.getName());
+                log.info("-> Using standard extraction for: fileId={}", fileEntity.getId());
                 return fileContentExtractorService.extractText(physicalFile);
             }
         } catch (Exception e) {
@@ -193,7 +194,7 @@ public class FileContextLoader {
                         }
                     }
                 } catch (Exception e) {
-                    log.warn("Failed to read folder file content: {}", file.getName(), e);
+                    log.warn("Failed to read folder file content: fileId={}", file.getId(), e);
                 } finally {
                     deleteQuietly(tempP);
                 }

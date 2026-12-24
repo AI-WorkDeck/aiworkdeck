@@ -205,8 +205,7 @@ public class UserService {
             if (user == null || phone == null || !phone.matches("^1\\d{10}$")) return;
             if (phone.equals(user.getPhone())) return;
             if (StringUtils.hasText(user.getPhone())) {
-                claimLog.info("桥接用户 {} 已绑 {}，不用官网号码覆盖",
-                        user.getId(), com.checkba.service.sms.SmsAuthService.maskPhone(user.getPhone()));
+                claimLog.info("桥接用户 {} 已绑手机号，不用官网号码覆盖", user.getId());
                 return;
             }
             Optional<User> holder = userRepository.findByPhone(phone);
@@ -215,8 +214,7 @@ public class UserService {
                 h.setPhone(null);
                 h.setUpdatedAt(LocalDateTime.now());
                 userRepository.save(h);
-                claimLog.info("手机号 {} 从用户 {} 转移到桥接用户 {}（账号归一）",
-                        com.checkba.service.sms.SmsAuthService.maskPhone(phone), h.getId(), user.getId());
+                claimLog.info("手机号从用户 {} 转移到桥接用户 {}（账号归一）", h.getId(), user.getId());
                 // 转移完必须把原持有者的会话一并作废。否则手机端手上那张老会话仍然有效，
                 // 它会继续以老账号的身份请求 /api/mobile/projects——而目录镜像挂在归一后的
                 // 账号名下，老账号名下空空如也，返回的是合法的空数组：**没有报错、没有提示，

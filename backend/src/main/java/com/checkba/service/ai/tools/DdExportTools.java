@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.repository.EvidenceLinkRepository;
 import com.checkba.service.DdExportService;
 import dev.langchain4j.agent.tool.P;
@@ -38,7 +39,7 @@ public class DdExportTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: dd_export called kind={}, format={}, docFileId={}", kind, format, docFileId);
+        log.info("Tool: dd_export called kind={}, format={}, docFileId={}", LogSafe.choice(kind), LogSafe.choice(format), docFileId);
         try {
             Long resolvedDocFileId = docFileId != null ? docFileId : resolveSoleDocFileId(projectId);
             DdExportService.ExportResult r = ddExportService.export(userId, projectId, resolvedDocFileId, kind, format);

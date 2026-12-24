@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.memory;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MemoryEntry;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.context.LegalInfoProtector;
@@ -227,7 +228,7 @@ public class MemCellExtractor {
             responseText = response.content().text();
             log.debug("LLM extraction response length: {}", responseText.length());
         } catch (Exception e) {
-            log.error("LLM MemCell extraction failed: {}", e.getMessage(), e);
+            log.error("LLM MemCell extraction failed: {}", LogSafe.why(e), LogSafe.trace(e));
             return LlmOutcome.failed();
         }
 
@@ -236,7 +237,7 @@ public class MemCellExtractor {
         } catch (MemCellParseException e) {
             // 与"模型明确认为无可提取信息"（parseMemCellResponse 正常返回空列表）区分开：
             // 这里是响应解析失败，必须在结果里看得出来，不能悄悄退化成同一个空列表。
-            log.warn("MemCell JSON 解析失败，本轮不计入「确认无可提取信息」: {}", e.getMessage(), e);
+            log.warn("MemCell JSON 解析失败，本轮不计入「确认无可提取信息」: {}", LogSafe.why(e), LogSafe.trace(e));
             return LlmOutcome.failed();
         }
     }
@@ -256,7 +257,7 @@ public class MemCellExtractor {
                     com.checkba.service.ai.PlatformAiUserScope.current(),
                     chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
         } catch (Exception e) {
-            log.warn("MemCell 抽取 token 记账失败（不影响抽取结果）: {}", e.getMessage());
+            log.warn("MemCell 抽取 token 记账失败（不影响抽取结果）: {}", LogSafe.why(e));
         }
     }
 
@@ -430,7 +431,7 @@ public class MemCellExtractor {
                 memoryManager.saveMemoryDeduplicated(entry);
                 saved++;
             } catch (Exception e) {
-                log.error("Failed to save MemCell: {}", e.getMessage());
+                log.error("Failed to save MemCell: {}", LogSafe.why(e));
             }
         }
         log.info("Saved {} MemCells to memory", saved);

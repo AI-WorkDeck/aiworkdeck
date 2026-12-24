@@ -203,4 +203,12 @@ class TmeetCliServiceTest {
             when(builder.start()).thenReturn(processes[index]);
         });
     }
+
+    @Test
+    void onlyTheErrorCodeOfAFailedCommandIsLoggable() {
+        assertEquals("190303", TmeetCliService.errorCode("{\"error\":{\"code\":190303,\"message\":\"Zhangsan 的会议\"}}"));
+        assertEquals("invalid_token", TmeetCliService.errorCode("{\"error\":\"invalid_token\"}"));
+        assertEquals("格式不符", TmeetCliService.errorCode("{\"error\":\"Zhangsan\"}"));
+        assertEquals("-", TmeetCliService.errorCode("Zhangsan 的会议不存在"));
+    }
 }

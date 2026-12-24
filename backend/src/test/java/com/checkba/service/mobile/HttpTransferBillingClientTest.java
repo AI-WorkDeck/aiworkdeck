@@ -45,4 +45,32 @@ class HttpTransferBillingClientTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void repliesAreLoggedByCodeOnly() throws Exception {
+        AtomicReference<String> reply = new AtomicReference<>();
+        java.util.concurrent.atomic.AtomicInteger status = new java.util.concurrent.atomic.AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] bytes = reply.get().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getRequestBody().readAllBytes();
+            exchange.sendResponseHeaders(status.get(), bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            HttpTransferBillingClient client = new HttpTransferBillingClient(
+                    "http://127.0.0.1:" + server.getAddress().getPort(), "synthetic", new ObjectMapper());
+            status.set(200);
+            reply.set(com.checkba.util.CapturedLogs.MARK);
+            assertThrows(TransferBillingClient.TransferBillingException.class, () -> client.quote("a", 4));
+            status.set(500);
+            reply.set("{\"error\":\"server_error\",\"message\":\"" + com.checkba.util.CapturedLogs.MARK + "\"}");
+            assertThrows(TransferBillingClient.TransferBillingException.class, () -> client.quote("a", 4));
+            logs.assertClean("响应解析失败: body=[", "调用失败: HTTP 500 code=server_error");
+        } finally {
+            server.stop(0);
+        }
+    }
 }

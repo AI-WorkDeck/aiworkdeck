@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -268,8 +269,9 @@ public class VoiceDictationService {
             log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={} (dictation)", effectiveModel);
         }
         if (response.statusCode() >= 400) {
-            if (capture) log.warn("Capture audio provider failed: status={}", response.statusCode());
-            else log.warn("听写上游返回 {}: {}", response.statusCode(), brief(response.body()));
+            log.warn("{}: model={} status={} {}", capture ? "Capture audio provider failed" : "听写上游返回错误", effectiveModel,
+                    response.statusCode(), LogSafe.upstream(response.statusCode(), response.body(),
+                            response.headers().firstValue("x-request-id").orElse(null)));
             throw new IllegalStateException(LangText.of("听写失败（上游 " + response.statusCode() + "），请重试",
                     "Dictation failed (upstream " + response.statusCode() + "), please retry"));
         }
@@ -324,11 +326,6 @@ public class VoiceDictationService {
             cleaned = kept.toString();
         }
         return cleaned.trim();
-    }
-
-    private static String brief(String s) {
-        if (s == null) return "";
-        return s.length() > 300 ? s.substring(0, 300) : s;
     }
 
     /** 只对 OpenRouter 通道（非百炼、非 awdai_ 网关、地址确是 OpenRouter）加；加不进零留存时抛错不发（fail closed）。 */
