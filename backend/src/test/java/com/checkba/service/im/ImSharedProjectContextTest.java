@@ -48,7 +48,7 @@ class ImSharedProjectContextTest {
         var internal = file(1, 2, false);
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(internal));
         when(extractor.extract(internal)).thenReturn("内部备忘：先谈违约金（虚构）。");
-        var prepared = context.prepare(2L, List.of(7L, 8L), false, "");
+        var prepared = context.prepare(2L, List.of(7L, 8L), List.of(), "");
         assertTrue(prepared.text().contains("先谈违约金"), "every reader is a lawyer who can read it");
         assertTrue(prepared.text().contains("买卖合同纠纷"), "profile only when no client is in the group");
         assertEquals(List.of("材料1.txt"), prepared.readNames());
@@ -60,7 +60,7 @@ class ImSharedProjectContextTest {
         when(access.isClient(2L, 8L)).thenReturn(true);
         when(access.canRead(internal, 8L)).thenReturn(false);           // the client may not read internal files
         when(extractor.extract(shared)).thenReturn("起诉状记载：李某为原告。");
-        var prepared = context.prepare(2L, List.of(7L, 8L), false, "");
+        var prepared = context.prepare(2L, List.of(7L, 8L), List.of(), "");
         assertTrue(prepared.text().contains("李某为原告")); assertEquals(List.of(1L), prepared.fileIds());
         verify(extractor, never()).extract(internal); verify(extractor, never()).extract(other);
         assertFalse(prepared.text().contains("材料2")); assertFalse(prepared.text().contains("买卖合同纠纷"), "no profile with a client");
@@ -73,9 +73,9 @@ class ImSharedProjectContextTest {
         plan.setParentId(5L);
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(shared, internal, plan));
         when(extractor.extract(any())).thenReturn("正文");
-        assertEquals(List.of(1L), context.prepare(2L, List.of(7L), true, "").fileIds());
-        assertFalse(context.prepare(2L, List.of(7L), true, "").text().contains("买卖合同纠纷"));
-        assertEquals(List.of(1L, 2L, 3L), context.prepare(2L, List.of(7L), false, "").fileIds());
+        assertEquals(List.of(1L), context.prepare(2L, List.of(7L), List.of(8L), "").fileIds());
+        assertFalse(context.prepare(2L, List.of(7L), List.of(8L), "").text().contains("买卖合同纠纷"));
+        assertEquals(List.of(1L, 2L, 3L), context.prepare(2L, List.of(7L), List.of(), "").fileIds());
     }
 
     @Test void localOnlyFilesAreListedWithTheirSharerAndNeverRead() throws Exception {
@@ -84,7 +84,7 @@ class ImSharedProjectContextTest {
         ProjectObjectSyncService sync = mock(ProjectObjectSyncService.class);
         when(sync.localOnlyEntries(2L)).thenReturn(List.of(Map.of("path", "证据/庭审录像.mp4", "name", "庭审录像.mp4", "mine", false, "sharedBy", "沈砚")));
         ReflectionTestUtils.setField(context, "objectSync", sync);
-        var prepared = context.prepare(2L, List.of(7L), false, "");
+        var prepared = context.prepare(2L, List.of(7L), List.of(), "");
         assertTrue(prepared.text().contains("庭审录像.mp4") && prepared.text().contains("沈砚"), prepared.text());
         verify(extractor, never()).extract(video);
         assertTrue(prepared.readNames().isEmpty());
@@ -93,7 +93,7 @@ class ImSharedProjectContextTest {
     @Test void revokingAccessOrMembershipBeforeDeliveryRejectsContext() throws Exception {
         var shared = file(1, 2, false); when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(shared));
         when(extractor.extract(shared)).thenReturn("共同材料");
-        var prepared = context.prepare(2L, List.of(7L, 8L), false, "");
+        var prepared = context.prepare(2L, List.of(7L, 8L), List.of(), "");
         when(access.canRead(shared, 8L)).thenReturn(false);
         assertThrows(IllegalArgumentException.class, () -> context.recheck(prepared));
         when(access.canRead(shared, 8L)).thenReturn(true); when(members.hasReadPermission(2L, 8L)).thenReturn(false);
@@ -107,7 +107,7 @@ class ImSharedProjectContextTest {
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(documents);
         when(extractor.extract(any())).thenReturn("正文");
         when(extractor.extract(target)).thenReturn("李时俊是原告。");
-        var prepared = context.prepare(2L, List.of(7L), false, "这份起诉状的原告是谁？");
+        var prepared = context.prepare(2L, List.of(7L), List.of(), "这份起诉状的原告是谁？");
         assertTrue(prepared.text().contains("李时俊是原告"));
         assertTrue(prepared.text().contains("目录不代表已读取正文"));
         verify(extractor, times(3)).extract(any()); verify(extractor).extract(target);
@@ -120,29 +120,29 @@ class ImSharedProjectContextTest {
         for (int i = 1; i <= 3; i++) documents.add(file(i, 2, true));
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(documents);
         when(extractor.extract(any())).thenReturn("长".repeat(20000));
-        assertTrue(context.prepare(2L, List.of(7L), false, "").text().length() <= ImSharedProjectContext.MAX_CHARS);
+        assertTrue(context.prepare(2L, List.of(7L), List.of(), "").text().length() <= ImSharedProjectContext.MAX_CHARS);
     }
 
     @Test void unboundLocalGroupDoesNotGainCloudProjectAccess() {
-        assertEquals("", context.prepare(null, List.of(7L), false, "").text()); verifyNoInteractions(projects, files, extractor);
+        assertEquals("", context.prepare(null, List.of(7L), List.of(), "").text()); verifyNoInteractions(projects, files, extractor);
     }
 
     @Test void localizedLabelsPreserveSourceTextAndPermissionErrorsUseRequestLanguage() throws Exception {
         var file = file(1, 2, true);
         when(files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(2L)).thenReturn(List.of(file));
         when(extractor.extract(file)).thenReturn("客户原文保持不变".repeat(1000));
-        String english = AppLanguageScope.call("en-US", () -> context.prepare(2L, List.of(7L), false, "").text());
+        String english = AppLanguageScope.call("en-US", () -> context.prepare(2L, List.of(7L), List.of(), "").text());
         assertTrue(english.contains("Current cloud project: 合成项目"));
         assertTrue(english.contains("Readable file directory")); assertTrue(english.contains("[Text truncated]"));
         assertTrue(english.contains("客户原文保持不变")); assertFalse(english.contains("当前云端项目"));
         when(members.hasReadPermission(2L, 7L)).thenReturn(false);
-        var error = assertThrows(IllegalArgumentException.class, () -> AppLanguageScope.call("en-US", () -> context.prepare(2L, List.of(7L), false, "")));
+        var error = assertThrows(IllegalArgumentException.class, () -> AppLanguageScope.call("en-US", () -> context.prepare(2L, List.of(7L), List.of(), "")));
         assertEquals("Project audience access changed", error.getMessage());
         assertNull(AppLanguageScope.current());
     }
 
     @Test void footerNamesWhatWasReadAndSaysWhatWasNot() {
-        var p = new ImSharedProjectContext.Prepared(2L, List.of(7L), List.of(1L, 2L), "", List.of("买卖合同.docx", "补充协议.docx"), 5);
+        var p = new ImSharedProjectContext.Prepared(2L, List.of(7L), List.of(1L, 2L), "", List.of("买卖合同.docx", "补充协议.docx"), 5, false);
         assertEquals("\n\n已读取：买卖合同.docx、补充协议.docx；另有 5 个文件未读取", ImSharedProjectContext.footer(p));
         assertEquals("\n\nRead: 买卖合同.docx, 补充协议.docx; 5 more files were not read",
                 AppLanguageScope.call("en-US", () -> ImSharedProjectContext.footer(p)));

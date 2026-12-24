@@ -260,7 +260,7 @@ class ImAgentServiceTest {
         ImSharedProjectContext shared=mock(ImSharedProjectContext.class);
         ReflectionTestUtils.setField(agent,"sharedProjects",shared);
         var prepared=new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(42L),"项目起诉状：李某为原告");
-        when(shared.prepare(eq(projectId),anyList(),anyBoolean(),anyString())).thenReturn(prepared);
+        when(shared.prepare(eq(projectId),anyList(),anyList(),anyString())).thenReturn(prepared);
         long source=send(owner,id,"李某是原告还是被告");reply(owner,id,source);jobs.remove().run();
         assertTrue(prompt.get().contains("李某为原告")); verify(shared).recheck(prepared);
         assertEquals("completed",turns.findById(source).orElseThrow().getStatus());
@@ -275,8 +275,8 @@ class ImAgentServiceTest {
         Long projectId=boundProject(); String id=(String)call(owner,"projectGroup",Map.of("projectId",projectId)).get("id");
         ImSharedProjectContext shared=mock(ImSharedProjectContext.class);
         ReflectionTestUtils.setField(agent,"sharedProjects",shared);
-        var prepared=new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(42L),"项目起诉状：李某为原告",List.of("起诉状.docx"),2);
-        when(shared.prepare(eq(projectId),anyList(),anyBoolean(),anyString())).thenReturn(prepared);
+        var prepared=new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(42L),"项目起诉状：李某为原告",List.of("起诉状.docx"),2,false);
+        when(shared.prepare(eq(projectId),anyList(),anyList(),anyString())).thenReturn(prepared);
         long source=send(owner,id,"李某是原告还是被告");reply(owner,id,source);jobs.remove().run();
         String posted=history(owner,id).stream().filter(row -> "AGENT".equals(row.get("actorType"))).map(row -> String.valueOf(row.get("text"))).findFirst().orElseThrow();
         assertTrue(posted.endsWith("已读取：起诉状.docx；另有 2 个文件未读取"), posted);
@@ -297,10 +297,10 @@ class ImAgentServiceTest {
         call(client,"projectGroup",Map.of("projectId",projectId));
         projectAccess.remove(projectId+":"+client);
         ImSharedProjectContext shared=mock(ImSharedProjectContext.class);ReflectionTestUtils.setField(agent,"sharedProjects",shared);
-        when(shared.prepare(eq(projectId),eq(List.of(owner)),anyBoolean(),anyString())).thenReturn(new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(),"项目材料"));
+        when(shared.prepare(eq(projectId),eq(List.of(owner)),anyList(),anyString())).thenReturn(new ImSharedProjectContext.Prepared(projectId,List.of(owner),List.of(),"项目材料"));
         long source=send(owner,id,"继续讨论");reply(owner,id,source);jobs.remove().run();
         assertEquals("completed",turns.findById(source).orElseThrow().getStatus());
-        verify(shared).prepare(eq(projectId),eq(List.of(owner)),anyBoolean(),anyString());
+        verify(shared).prepare(eq(projectId),eq(List.of(owner)),anyList(),anyString());
         when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {projectAccess.add(projectId+":"+client);return Response.from(AiMessage.from("受众变化，不应送达"));});
         long second=send(owner,id,"再次讨论");reply(owner,id,second);jobs.remove().run();
         assertEquals("failed",turns.findById(second).orElseThrow().getStatus());

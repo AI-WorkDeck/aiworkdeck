@@ -62,6 +62,7 @@ class ImAssistantClientGroupTest {
     @Autowired ProjectMemberRepository projectMembers;
     @Autowired ProjectTaskRepository tasks;
     @Autowired ProjectProfileFieldRepository profile;
+    @Autowired ProjectFileRepository files;
     @Autowired ImConversationRepository conversations;
     @Autowired ImMemberRepository members;
     @Autowired ImMessageRepository messages;
@@ -190,6 +191,85 @@ class ImAssistantClientGroupTest {
         assertTrue(members.findByConversationIdAndUserId(group, client).isPresent());
         assertEquals("completed", ask(lawyer, group));
         nothingForLawyersOnly(handedToTheModel());
+    }
+
+    /** The stand-in extractor answers with the name, so a name in the prompt followed by "body of" shows the text was handed over. */
+    private ProjectFile file(Long owner, Long folder, String name, boolean isFolder, boolean visible) {
+        ProjectFile f = new ProjectFile();
+        f.setProjectId(project); f.setParentId(folder); f.setIsFolder(isFolder); f.setName(name); f.setFileType(isFolder ? "folder" : "txt"); f.setSortOrder(0); f.setUserId(owner);
+        f.setUid(UUID.randomUUID().toString()); f.setCreatedAt(LocalDateTime.now()); f.setUpdatedAt(f.getCreatedAt());
+        f.setFilePath("projects/" + project + "/" + name); f.setIsDeleted(false); f.setClientVisible(visible);
+        return files.saveAndFlush(f);
+    }
+
+    private void readableText() throws Exception {
+        when(extractor.extract(any())).thenAnswer(call -> "body of " + call.<ProjectFile>getArgument(0).getName());
+    }
+
+    private void onlyTheSharedFile(String prompt) {
+        assertTrue(prompt.contains("body of shared.txt"), prompt);
+        for (String name : List.of("internal.txt", "upload-of-A.txt", "plan.txt")) assertFalse(prompt.contains(name), name + " in " + prompt);
+    }
+
+    /** One client may read the project, the other may not at the moment: what the first uploaded for the lawyers stays out either way. */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void filesWithOneClientPresentAndOneAway(Kind kind) throws Exception {
+        readableText();
+        Long a = client(kind), b = client(kind);
+        file(lawyer, null, "shared.txt", false, true);
+        file(lawyer, null, "internal.txt", false, false);
+        file(a, null, "upload-of-A.txt", false, false);
+        Long own = file(lawyer, null, AiAssistantFiles.FOLDER_NAME, true, false).getId();
+        file(lawyer, own, "plan.txt", false, true);
+        enter(a); enter(b);
+        String group = enter(lawyer);
+        assertEquals("completed", ask(lawyer, group));
+        memberService.removeMember(project, b, lawyer);
+        assertEquals("completed", ask(lawyer, group));
+        assertEquals(2, given.size());
+        for (String prompt : given) onlyTheSharedFile(prompt);
+    }
+
+    /** A file is no longer shared with clients by the time the answer is ready: the answer is not posted, although the client is away. */
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    void aFileHiddenFromClientsWhileTheModelAnswers(Kind kind) throws Exception {
+        readableText();
+        Long client = client(kind);
+        ProjectFile shared = file(lawyer, null, "shared.txt", false, true);
+        enter(client);
+        String group = enter(lawyer);
+        projectMembers.delete(projectMembers.findByProjectIdAndUserId(project, client).orElseThrow());
+        hideWhileAnswering(shared);
+        assertEquals("failed", ask(lawyer, group));
+        assertTrue(given.get(0).contains("body of shared.txt"));
+        assertFalse(call(lawyer, "messages", Map.of("conversationId", group)).toString().contains("zz-answer"));
+    }
+
+    private void hideWhileAnswering(ProjectFile file) {
+        when(model.generate(any(ChatMessage[].class))).thenAnswer(call -> {
+            given.add(Arrays.toString(call.getArguments()));
+            file.setClientVisible(false);
+            files.saveAndFlush(file);
+            return Response.from(AiMessage.from("zz-answer"));
+        });
+    }
+
+    /** With lawyers only every file is used, and hiding one from clients meanwhile does not matter. */
+    @Test
+    void filesInALawyersOnlyGroup() throws Exception {
+        readableText();
+        file(lawyer, null, "internal.txt", false, false);
+        Long own = file(lawyer, null, AiAssistantFiles.FOLDER_NAME, true, false).getId();
+        file(lawyer, own, "plan.txt", false, true);
+        hideWhileAnswering(file(lawyer, null, "shared.txt", false, true));
+        enter(colleague);
+        String group = enter(lawyer);
+        assertEquals("completed", ask(lawyer, group));
+        String prompt = handedToTheModel();
+        for (String name : List.of("shared.txt", "internal.txt", "plan.txt")) assertTrue(prompt.contains("body of " + name), prompt);
+        assertTrue(call(lawyer, "messages", Map.of("conversationId", group)).toString().contains("zz-answer"));
     }
 
     /** The counterpart: with lawyers only, the next step is part of the matter profile. Tasks are never handed over in any group. */
