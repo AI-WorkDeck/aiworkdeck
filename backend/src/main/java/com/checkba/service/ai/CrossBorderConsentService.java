@@ -76,11 +76,12 @@ public class CrossBorderConsentService {
     /**
      * @param account 空 = 连接账户之前给的，还不知道是谁
      * @param held    登录弹层里勾的：可能属于马上要连上的另一个账户，等绑定或过了 {@link #PENDING_WINDOW} 才送
+     * @param turn    第几个排进来的：同一毫秒里的两次回答靠它分先后
      */
     record Answer(String id, String answer, String answeredAt, String noticeVersion, String kind,
-                  String account, String site, boolean held) {
-        Answer of(String owner) { return new Answer(id, answer, answeredAt, noticeVersion, kind, owner, site, false); }
-        Answer retry() { return new Answer(id, answer, answeredAt, noticeVersion, "live".equals(kind) ? "retry" : kind, account, site, held); }
+                  String account, String site, boolean held, int turn) {
+        Answer of(String owner) { return new Answer(id, answer, answeredAt, noticeVersion, kind, owner, site, false, turn); }
+        Answer retry() { return new Answer(id, answer, answeredAt, noticeVersion, "live".equals(kind) ? "retry" : kind, account, site, held, turn); }
     }
 
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -247,7 +248,8 @@ public class CrossBorderConsentService {
 
     private void queue(Map<String, String> updates, String answer, String at, String version, String kind, String account, boolean held) {
         String id = java.util.UUID.randomUUID().toString();
-        updates.put(KEY_OUTBOX + id, write(new Answer(id, answer, at, version, kind, account, siteProfileService.currentSite(), held)));
+        int turn = 1 + outbox().values().stream().mapToInt(Answer::turn).max().orElse(0);
+        updates.put(KEY_OUTBOX + id, write(new Answer(id, answer, at, version, kind, account, siteProfileService.currentSite(), held, turn)));
     }
 
     /** 还没送到的回答，早的在前。 */
@@ -260,7 +262,7 @@ public class CrossBorderConsentService {
                 log.warn("一条待送的同意留痕读不出来，跳过");
             }
         });
-        found.sort(java.util.Comparator.comparing(e -> e.getValue().answeredAt()));
+        found.sort(java.util.Comparator.<Map.Entry<String, Answer>, String>comparing(e -> e.getValue().answeredAt()).thenComparing(e -> e.getValue().turn()));
         Map<String, Answer> sorted = new LinkedHashMap<>();
         found.forEach(e -> sorted.put(e.getKey(), e.getValue()));
         return sorted;

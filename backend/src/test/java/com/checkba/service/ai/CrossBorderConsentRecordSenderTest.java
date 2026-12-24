@@ -103,6 +103,19 @@ class CrossBorderConsentRecordSenderTest {
     }
 
     @Test
+    @DisplayName("连着点得再快，同一毫秒里的几次回答也按点的先后送")
+    void answersWithinOneMillisecondKeepTheirOrder() {
+        for (int round = 0; round < 200; round++) {
+            stored.clear();
+            consent.record();
+            consent.withdraw();
+            consent.record();
+            consent.withdraw();
+            assertEquals(List.of("yes", "no", "yes", "no"), consent.outbox().values().stream().map(a -> a.answer()).toList());
+        }
+    }
+
+    @Test
     @DisplayName("断网或官网出错：留在本机，之后重发同一条，时间不变，注明是重发；停一会儿再试")
     void keptAndSentAgainLater() {
         consent.record();
