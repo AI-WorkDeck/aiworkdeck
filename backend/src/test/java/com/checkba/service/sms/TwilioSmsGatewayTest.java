@@ -119,4 +119,13 @@ class TwilioSmsGatewayTest {
         assertFalse(message.contains("未授权"), message);
         assertFalse(message.contains("请先"), message);
     }
+
+    @Test
+    void repliesAreLoggedByCodeOnly() {
+        TwilioSmsGateway g = gateway((url, body, auth) -> new SmsTransport.Reply(400, "{\"code\":21211,\"message\":\"+15005550001 " + com.checkba.util.CapturedLogs.MARK + "\"}"));
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            assertThrows(IllegalArgumentException.class, () -> g.sendVerificationCode("+15005550001", "654321"));
+            assertFalse(logs.assertClean("HTTP 400 code=21211").contains("15005550001"));
+        }
+    }
 }

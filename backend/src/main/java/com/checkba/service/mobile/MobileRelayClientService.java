@@ -1261,9 +1261,7 @@ public class MobileRelayClientService {
                     log.info("手机同步：项目目录已推送（{} 项）", arr.size());
                 }
             } else if (resp != null) {
-                log.warn("手机同步：目录推送失败 status={} body={}", resp.statusCode(),
-                        resp.body() != null && resp.body().length() > 200
-                                ? resp.body().substring(0, 200) : resp.body());
+                log.warn("手机同步：目录推送失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             }
         } catch (Exception e) {
             log.warn("手机同步：目录推送异常（下轮重试）", e);
@@ -2692,8 +2690,7 @@ public class MobileRelayClientService {
                 return s.token;
                 }
             }
-            log.warn("手机同步：桥接失败 status={} message={}", resp.statusCode(),
-                    json.path("message").asText(""));
+            log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             return null;
         } catch (Exception e) {
             log.warn("手机同步：桥接异常", e);

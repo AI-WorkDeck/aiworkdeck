@@ -621,7 +621,7 @@ public class TmeetCliService {
             }
             return new ExecutionResult(exitCode, stdout, stderr);
         } catch (Exception e) {
-            log.error("调用 tmeet 命令失败: {}", String.join(" ", fullCommand), LogSafe.trace(e));
+            log.error("调用 tmeet 命令失败: {}", String.join(" ", commandArgs.stream().takeWhile(a -> !a.startsWith("-")).limit(2).toList()), LogSafe.trace(e));
             throw new RuntimeException("执行 tmeet CLI 失败: " + e.getMessage(), e);
         }
     }

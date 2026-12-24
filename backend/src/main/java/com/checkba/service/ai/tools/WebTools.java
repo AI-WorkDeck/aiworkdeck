@@ -147,7 +147,7 @@ public class WebTools implements AgentToolComponent {
             }
 
         } catch (Exception e) {
-            log.error("Failed to search web via Bocha API", e);
+            log.error("Failed to search web via Bocha API", LogSafe.trace(e));
             return "Error searching web: " + e.getMessage();
         }
     }

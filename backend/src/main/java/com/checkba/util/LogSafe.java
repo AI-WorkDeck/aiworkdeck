@@ -42,7 +42,7 @@ public final class LogSafe {
             + "runtime safety save schema scope security server service session setup signature signed size sms space speech state status "
             + "stdio storage stream subscription such suspended system task team temporarily tenant text throttled throttling throughput "
             + "time timeout token tokens too tool traffic transfer transport tts type unauthorized unavailable uncertain unknown "
-            + "unpaid unprocessable skewed active violation algo available channel foreign repository connected unpurchased allocated allocation burst decommissioned purchase unresolved unsupported unverified upload upstream url usage user validation value variable version "
+            + "unpaid unprocessable illegal isp isv mobile business amount number phone template sign signname wx skewed active violation algo available channel foreign repository connected unpurchased allocated allocation burst decommissioned purchase unresolved unsupported unverified upload upstream url usage user validation value variable version "
             + "wait workspace write wrong zone");
     private static final Pattern WORD_BREAK = Pattern.compile("[_.\\- ]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
 
@@ -99,6 +99,11 @@ public final class LogSafe {
         return value != null && ID.matcher(String.valueOf(value)).matches() ? String.valueOf(value) : chars(value);
     }
 
+    /** 程序自己的安装路径：用户目录换成 ~（目录名常是本人姓名），其余照写。案件文件的路径不要用它，用 {@link #chars}。 */
+    public static String home(Object path) {
+        return path == null ? "null" : String.valueOf(path).replace(System.getProperty("user.home"), "~");
+    }
+
     /** yyyy-MM-dd 或 HH:mm 才写，否则只记长度。 */
     public static String date(String value) {
         return value != null && DATE.matcher(value).matches() ? value : chars(value);
@@ -118,10 +123,10 @@ public final class LogSafe {
         }
         if (root == null) root = JSON.createObjectNode();
         JsonNode error = root.path("error").isObject() ? root.path("error") : root;
-        String id = first(root.get("request_id"), first(error.get("request_id"), requestId));
+        String id = first(root.get("request_id"), first(error.get("request_id"), first(root.get("RequestId"), requestId)));
         String provider = first(error.path("metadata").get("provider_name"), null);
         String limitSource = first(error.path("metadata").get("limit_source"), null);
-        return "HTTP " + status + " code=" + token(first(error.get("code"), null)) + " type=" + token(first(error.get("type"), null))
+        return "HTTP " + status + " code=" + token(first(error.get("code"), first(error.get("Code"), first(error.get("error"), null)))) + " type=" + token(first(error.get("type"), null))
                 + (limitSource == null ? "" : " limitSource=" + token(limitSource)) + " requestId=" + requestId(id) + " provider=" + provider(provider)
                 + " body=" + chars(body);
     }

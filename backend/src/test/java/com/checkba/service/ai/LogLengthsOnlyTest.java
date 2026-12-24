@@ -192,7 +192,7 @@ class LogLengthsOnlyTest {
         String english = "Acme will sue Beta";
         String good = refused(400, "{\"error\":{\"code\":\"invalid_request\",\"type\":\"invalid_request_error\",\"message\":\"cannot use: " + MARK + " " + english
                 + "\",\"metadata\":{\"provider_name\":\"Together AI\",\"flagged_input\":\"" + MARK + "\",\"raw\":\"" + english + "\"}},\"request_id\":\"req_7f-3\"}");
-        assertTrue(good.contains("Model call refused: model=test/model kind=FATAL provider=- ms="), good);
+        assertTrue(good.contains("Model call refused: model=test/model kind=FATAL refusal=- provider=- ms="), good);
         assertTrue(good.contains("HTTP 400 code=invalid_request type=invalid_request_error requestId=req_7f-3 provider=Together-AI"), good);
         assertTrue(good.matches("(?s).* requestChars=\\d+ .*"), good);
 
@@ -205,6 +205,10 @@ class LogLengthsOnlyTest {
         assertTrue(numeric.contains("HTTP 429 code=429 type=- requestId=req-hdr1"), numeric);
         String quota = refused(402, "{\"error\":{\"code\":402,\"message\":\"" + MARK + "\",\"metadata\":{\"limit_source\":\"openrouter_credits\"}}}");
         assertTrue(quota.contains("kind=QUOTA_EXHAUSTED") && quota.contains("code=402 type=- limitSource=openrouter_credits"), quota);
+        String terms = refused(403, "{\"error\":{\"code\":403,\"message\":\"The request is prohibited due to a violation of provider Terms Of Service. " + MARK + "\"}}");
+        assertTrue(terms.contains("kind=FATAL refusal=provider_terms provider=") && terms.contains("HTTP 403"), terms);
+        String gone = refused(404, "{\"error\":{\"code\":404,\"message\":\"No endpoints found for " + MARK + "\"}}");
+        assertTrue(gone.contains("kind=MODEL_UNAVAILABLE refusal=no_endpoints provider=") && gone.contains("HTTP 404"), gone);
         String object = refused(500, "{\"error\":{\"code\":{\"text\":\"" + MARK + "\"},\"type\":[\"" + english + "\"]}}");
         assertTrue(object.contains("HTTP 500 code=格式不符 type=格式不符"), object);
         assertTrue(refused(502, "<html>" + MARK + " " + english + "</html>").contains("HTTP 502 code=- type=-"));

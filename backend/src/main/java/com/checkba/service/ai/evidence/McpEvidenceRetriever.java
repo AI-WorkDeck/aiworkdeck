@@ -97,7 +97,7 @@ public class McpEvidenceRetriever implements EvidenceRetriever {
         try {
             root = MAPPER.readTree(raw);
         } catch (Exception e) {
-            log.warn("evidence.retrieve.v1[{}]: 响应不是合法 JSON，丢弃: {}", sourceId(), e.getMessage());
+            log.warn("evidence.retrieve.v1[{}]: 响应不是合法 JSON，丢弃: {} {}", sourceId(), LogSafe.chars(raw), LogSafe.why(e));
             return List.of();
         }
         JsonNode itemsNode = root.path("items");
