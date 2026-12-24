@@ -16,6 +16,7 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.AiAssistantFiles;
 import com.checkba.service.AppLanguageScope;
+import com.checkba.service.LangText;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.revision.PendingRevisionService;
 import com.checkba.storage.StorageServiceFactory;
@@ -965,77 +966,55 @@ public class AssignmentEngine {
         return Duration.between(local.atZone(clock.getZone()).toInstant(), clock.instant());
     }
 
-    /** 「依据文件」一行最多列几个名字，多出来的说「等 N 份」。 */
+    /** 「已看」一行最多列几个文件名，多出来的说「等」。 */
     static final int BASIS_NAMES = 5;
 
     /**
-     * 引擎自己写在标记行下面的那一行（dev-board#2509）：这次运行读到了哪些文件、哪些没读到。依据是读取工具执行时记下的
-     * 结果（{@link com.checkba.service.ai.FileReadLedger}），不看模型怎么写；只写文件名，不写编号。没有记录（应用重启过）
-     * 或一份都没读过就不写（返回 null）。
+     * 引擎自己写在标记行下面的那一行（dev-board#2509）：这次运行看了什么、没看什么。依据是读取工具执行时记下的结果
+     * （{@link com.checkba.service.ai.FileReadLedger}），不看模型怎么写；只写文件名，不写编号。每一份结果都写；
+     * 没有记录（应用重启过）时照实说无法确认。
+     *
+     * @param matter         本案的文件（{@link AssignmentRunFiles}，不限份数）；只点名、只数其中的。null = 数不出来
+     * @param assistantFiles 「AI 助手文件」文件夹里有文件（运行一律不读那里）
      */
-    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads) {
-        return basisLine(reads, Set.of());
+    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter, boolean assistantFiles) {
+        String line;
+        if (reads == null) {
+            line = AssignmentTexts.seenUnknown();
+        } else {
+            java.util.function.Predicate<Long> inSet = id -> matter == null || matter.contains(id);
+            List<String> read = new ArrayList<>();
+            int partial = 0;
+            for (Long id : reads.read()) {
+                String name = inSet.test(id) ? nameOf(id) : null;
+                if (name == null) continue;
+                // 截断、没读到文末的标「（部分）」（复审 16 R16-3）
+                boolean part = reads.partial().contains(id);
+                if (part) partial++;
+                read.add(part ? AssignmentTexts.partialName(name) : name);
+            }
+            List<String> failed = names(reads.failed().stream().filter(inSet).collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)));
+            line = AssignmentTexts.seen(reads.schedule(), capped(read), read.size(), partial, matter == null ? -1 : matter.size());
+            if (!failed.isEmpty()) line += LangText.of("", " ") + AssignmentTexts.couldNotRead(capped(failed), failed.size());
+        }
+        return assistantFiles ? line + LangText.of("", " ") + AssignmentTexts.assistantFolderNotRead() : line;
     }
 
-    /**
-     * matter：本项目里的文件（与提示词里列的同一口径，不限份数）。既没读到也没读失败的，另起一句说有几份这次没读
-     * （拍摄走查 s1 #19：文件太多读不完时，文件里如实写明，不让模型说「尚未提供」）。
-     */
-    String basisLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter) {
-        if (reads == null) return null;
-        // 只说这次运行可读的那些文件（复审 16 R16-2）：给了案卷范围就按它筛，AI 助手文件、恢复包一个都不点名
-        java.util.function.Predicate<Long> inSet = id -> matter == null || matter.isEmpty() || matter.contains(id);
-        List<String> read = new ArrayList<>(), failed = names(reads.failed().stream().filter(inSet).collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)));
-        for (Long id : reads.read()) {
-            if (!inSet.test(id)) continue;
-            String name = nameOf(id);
-            if (name == null) continue;
-            // 截断、没读到文末的标「（部分）」（复审 16 R16-3）
-            read.add(reads.partial().contains(id) ? AssignmentTexts.partialName(name) : name);
-        }
-        if (read.isEmpty() && failed.isEmpty()) return null;
-        StringBuilder out = new StringBuilder();
-        if (!read.isEmpty()) out.append(AssignmentTexts.basedOn(capped(read), read.size()));
-        if (!failed.isEmpty()) {
-            if (out.length() > 0) out.append("\n");
-            out.append(AssignmentTexts.couldNotRead(capped(failed), failed.size()));
-        }
-        long unread = matter == null ? 0 : matter.stream()
-                .filter(id -> !reads.read().contains(id) && !reads.failed().contains(id)).count();
-        if (unread > 0) out.append("\n").append(AssignmentTexts.notReadThisTime((int) unread));
-        return out.toString();
-    }
-
-    /** 本项目里算作「案卷文件」的：与提示词清单同一口径（不含文件夹、AI 助手文件、脱敏恢复包），不限份数。 */
-    private Set<Long> matterFileIds(AssistantAssignment a) {
-        Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files);
-        Set<Long> out = new java.util.HashSet<>();
-        for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId())) {
-            if (AssignmentRunFiles.excluded(f, aiSubtree)) continue;
-            out.add(f.getId());
-        }
-        return out;
-    }
-
+    /** 本案的文件与提示词清单同一口径（不含文件夹、AI 助手文件、脱敏恢复包），不限份数。 */
     private String basisLineFor(AssistantAssignment a, com.checkba.service.ai.FileReadLedger.Reads reads) {
         Set<Long> matter = null;
+        boolean assistantFiles = false;
         try {
-            if (reads != null) matter = matterFileIds(a);
+            Set<Long> aiSubtree = AiAssistantFiles.subtreeIds(a.getProjectId(), files), ids = new java.util.HashSet<>();
+            for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(a.getProjectId())) {
+                if (!AssignmentRunFiles.excluded(f, aiSubtree)) ids.add(f.getId());
+                else if (aiSubtree.contains(f.getId()) && !Boolean.TRUE.equals(f.getIsFolder())) assistantFiles = true;
+            }
+            matter = ids;
         } catch (RuntimeException e) {
             log.warn("[Assignment] could not list the matter's files for the basis line: {}", LogSafe.why(e));
         }
-        String basis = basisLine(reads, matter == null ? Set.of() : matter);
-        // 到点运行的结果开头一律写明这次看了什么；新文件触发的，只在查过日程时写
-        if (AssistantAssignment.NEW_FILE.equals(a.getTriggerType()) && (reads == null || reads.schedule() == null)) return basis;
-        String seen = reads == null ? AssignmentTexts.seenUnknown() : seenLine(reads, matter);
-        return basis == null ? seen : seen + "\n" + basis;
-    }
-
-    private static String seenLine(com.checkba.service.ai.FileReadLedger.Reads reads, Set<Long> matter) {
-        java.util.function.Predicate<Long> inSet = id -> matter == null || matter.contains(id);
-        return AssignmentTexts.seen(reads.schedule(), (int) reads.read().stream().filter(inSet).count(),
-                (int) reads.partial().stream().filter(inSet).count(), reads.failed().stream().anyMatch(inSet),
-                matter == null ? -1 : matter.size());
+        return basisLine(reads, matter, assistantFiles);
     }
 
     private List<String> names(java.util.Set<Long> ids) {

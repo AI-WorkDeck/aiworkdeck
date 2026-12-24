@@ -219,30 +219,23 @@ public final class AssignmentTexts {
     }
 
     /**
-     * 「依据文件：甲、乙、丙。」——引擎写在存稿标记行下面（dev-board#2509）。names 已截到前几个，total 是总数；
-     * 多出来的说「等 N 份」。
+     * 结果开头那一行：这次看了什么，由程序按读取记录写（dev-board#2509）。schedule 见 FileReadLedger.Reads；
+     * names = 读到正文的文件名（已截到前几个），read = 读到的总份数（其中 partial 份只读了一部分），total = 本案文件总数（负数 = 数不出来）。
      */
-    public static String basedOn(java.util.List<String> names, int total) {
-        return LangText.of("依据文件：" + String.join("、", names) + moreZh(names.size(), total) + "。",
-                "Based on: " + String.join(", ", names) + moreEn(names.size(), total) + ".");
-    }
-
-    /**
-     * 到点运行的结果开头那一行：这次看了什么，由程序按读取记录写。schedule 见 FileReadLedger.Reads；read = 读到正文的份数
-     * （含 partial 份只读了一部分的），failed = 有文件没读成，total = 本案文件总数（负数 = 数不出来）。
-     */
-    static String seen(Boolean schedule, int read, int partial, boolean failed, int total) {
+    static String seen(Boolean schedule, java.util.List<String> names, int read, int partial, int total) {
         java.util.List<String> zh = new java.util.ArrayList<>(), en = new java.util.ArrayList<>();
         if (Boolean.TRUE.equals(schedule)) {
             zh.add("日程和待办");
             en.add("calendar and to-dos");
         }
         if (read > 0) {
-            String files = read == 1 ? " file" : " files";
+            String files = (total < 0 ? read : total) == 1 ? " file" : " files";
+            // 名字没列全时，没列出来的里有没有只读了一部分的看不出来，另说份数
+            boolean cut = read > names.size();
             zh.add((total < 0 ? read + " 份文件" : read < total ? total + " 份文件中的 " + read + " 份" : "全部 " + total + " 份文件")
-                    + (partial > 0 ? "（其中 " + partial + " 份只读了一部分）" : ""));
-            en.add((total < 0 ? read + files : read < total ? read + " of " + total + " files" : "all " + total + files)
-                    + (partial > 0 ? " (" + partial + " only in part)" : ""));
+                    + "（" + String.join("、", names) + (cut ? "等" + (partial > 0 ? "，其中 " + partial + " 份只读了一部分" : "") : "") + "）");
+            en.add((total < 0 ? read + files : read < total ? read + " of " + total + files : "all " + total + files)
+                    + " (" + String.join(", ", names) + (cut ? " and others" + (partial > 0 ? "; " + partial + " read only in part" : "") : "") + ")");
         }
         String zhLine = zh.isEmpty() ? "" : "已看：" + String.join("、", zh) + "。";
         String enLine = en.isEmpty() ? "" : "Read: " + String.join(", ", en) + ".";
@@ -251,10 +244,15 @@ public final class AssignmentTexts {
             enLine += " Calendar and to-dos were not read" + (schedule == null ? "." : " (error).");
         }
         if (read == 0) {
-            zhLine += total == 0 ? "本案没有文件。" : failed ? "没有读到任何文件（读取出错）。" : "没有查看文件。";
-            enLine += total == 0 ? " This matter has no files." : failed ? " No files could be read (error)." : " No files were read.";
+            zhLine += total == 0 ? "本案没有文件。" : "没有读到任何文件。";
+            enLine += total == 0 ? " This matter has no files." : " No files were read.";
         }
         return LangText.of(zhLine, enLine.strip());
+    }
+
+    /** 运行一律不读「AI 助手文件」文件夹；里面有文件时写明。文件夹名用界面上的显示名。 */
+    static String assistantFolderNotRead() {
+        return LangText.of("没有看“AI 助手文件”文件夹。", "The “AI Assistant Files” folder was not read.");
     }
 
     /** 没有读取记录（应用重启过）时的那一行。 */
@@ -291,13 +289,6 @@ public final class AssignmentTexts {
     /** 只读了一部分的文件名：「乙（部分）」/ "B (part)"（复审 16 R16-3）。 */
     public static String partialName(String name) {
         return LangText.of(name + "（部分）", name + " (part)");
-    }
-
-    /** 「本项目另有 N 份文件本次未读。」 */
-    public static String notReadThisTime(int count) {
-        return LangText.of("本项目另有 " + count + " 份文件本次未读。",
-                count == 1 ? "1 other file in this matter was not read this time."
-                        : count + " other files in this matter were not read this time.");
     }
 
     private static String moreZh(int shown, int total) {
