@@ -1529,6 +1529,8 @@
                       @open-client-workspace="openDdClientTab"
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
+                      :first-task-busy="firstTaskBusy"
+                      @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
                       @start-recording="onWelcomeStartRecording"
@@ -1837,6 +1839,8 @@
                       @open-client-workspace="openDdClientTab"
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
+                      :first-task-busy="firstTaskBusy"
+                      @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
                       @start-recording="onWelcomeStartRecording"
@@ -2035,6 +2039,10 @@
             <!-- 复审 F11-4：交办列表铺满时，下面的对话整块 inert，Tab 进不去、按不到被盖住的确认按钮；关掉即恢复。
                  写成 '' / null：Chromium 走 el.inert 属性，'' 为真、null 为假；没有该属性的环境走特性，null 即移除 -->
             <view class="right-dock-body" v-show="rightPaneKey === 'ai'" :inert="showAssignmentsDrawer && assignmentsAvailable ? '' : null">
+              <view v-if="firstTask && firstTask.done" class="first-task-next" role="status">
+                <component :is="'button'" type="button" class="first-task-next-go" @click="startOwnTask">{{ $t(firstTask.kind === 'law' ? 'welcome.firstNextQuestion' : 'welcome.firstNextFile') }}</component>
+                <component :is="'button'" type="button" class="first-task-next-close" :title="$t('welcome.firstClose')" :aria-label="$t('welcome.firstClose')" @click="endFirstTask">×</component>
+              </view>
               <ChatInterface
                 v-if="hasProject"
                 ref="chatInterface"
@@ -2071,7 +2079,7 @@
                 @message-action="handleChatInterfaceAction"
                 @client-action="handleClientAction"
                 @refresh-history="fetchChatHistory"
-                @menu-state="pushMenuState"
+                @menu-state="pushMenuState(); noteFirstTaskProgress()"
                 @artifact-open-tab="handleArtifactOpenTab"
                 @open-file="handleOpenFileFromChat"
                 @files-imported="onChatFilesImported"
@@ -2923,6 +2931,7 @@ import {
 import { panelSwitchingMethods } from './panelSwitching.js'
 import explorerRecordingMixin from './explorerRecording.js'
 import explorerOcrMixin from './explorerOcr.js'
+import firstTaskRunnerMixin from './firstTaskRunner.js'
 import { menuCommandsMethods } from './menuCommands.js'
 import { agentClientActionMethods } from './agentClientActions.js'
 import { librePoolMethods } from './librePool.js'
@@ -2992,7 +3001,7 @@ const WEB_KEEPALIVE_MAX = 5
 let consentCheckedThisRun = false
 
 export default {
-  mixins: [explorerRecordingMixin, explorerOcrMixin],
+  mixins: [explorerRecordingMixin, explorerOcrMixin, firstTaskRunnerMixin],
   setup() {
     return { requestLitigationGeneration: useLitigationGeneration() }
   },

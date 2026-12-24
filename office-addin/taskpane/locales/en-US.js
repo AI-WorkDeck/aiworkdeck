@@ -139,6 +139,12 @@ export const EN = {
   welcomeFootnote: 'Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app.',
 
   // ---- ChatView.vue：快捷入口 ----
+  sampleContractLabel: 'Try it with a sample contract',
+  sampleContractNote: 'The sample goes into this blank document. Everything in it is invented.',
+  sampleContractText: 'I act for the Buyer. Find the three points in this contract that hurt the Buyer most and fix them in the document as tracked changes. Give one sentence of reasons for each change and cite only the single most relevant legal source.',
+  reviewOpenLabel: 'Look at the file I have open',
+  reviewOpenText: 'Look at the file I have open. Say in two sentences what it is, then point out the three things that need attention most and quote the text for each. Do not change the file yet.',
+  sampleContractFailed: 'The sample contract could not be added. Please try again.',
   quickSummarizeLabel: 'Summarize this document',
   quickSummarizeText: 'Please read the current document and summarize the key points.',
   quickCommentsLabel: 'Resolve all comments',

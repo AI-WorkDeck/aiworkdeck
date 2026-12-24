@@ -39,5 +39,17 @@ export default {
   "noProjectHint": "Haz clic en «Todos los proyectos» arriba a la izquierda para elegir un proyecto, o crea uno desde la página de bienvenida.",
   "startupDisabledHint": "La página de bienvenida ya no se abre al iniciar.",
   "openWelcome": "Abrir la página de bienvenida",
-  "aiNeedsProject": "Abra primero un proyecto para usar el chat de IA"
+  "aiNeedsProject": "Abra primero un proyecto para usar el chat de IA",
+  "firstTitle": "Pruebe ahora",
+  "firstContract": "Revisar un contrato",
+  "firstLaw": "Buscar leyes y sentencias sobre una cuestión",
+  "firstScan": "Convertir un escaneo en un Word editable",
+  "firstNote": "Los archivos están listos y su contenido es ficticio. El uso de la IA se cobra como siempre.",
+  "firstClose": "No volver a mostrar",
+  "firstNextFile": "Usar su propio archivo",
+  "firstNextQuestion": "Hacer su propia pregunta",
+  "firstFailed": "No se pudo abrir el ejemplo. Inténtelo de nuevo.",
+  "firstContractPrompt": "Represento al comprador (Buyer). Encuentre los tres puntos de este contrato más perjudiciales para el comprador y corríjalos en el documento con control de cambios. Justifique cada cambio en una frase y cite solo la fuente jurídica más relevante.",
+  "firstLawPrompt": "¿Puede un empleador hacer valer una cláusula de no competencia contra un antiguo empleado según el derecho de California? Cite solo las dos normas más importantes y una sentencia, con sus fuentes.",
+  "firstOwnPrompt": "Represento a (indique la parte). Encuentre los tres puntos de este documento más perjudiciales para mi cliente y corríjalos en el documento con control de cambios. Después explique cada cambio con su fundamento jurídico y su fuente."
 }

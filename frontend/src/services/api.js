@@ -2861,6 +2861,11 @@ export function recognizeProjectFileText(projectId, fileId, data) {
   })
 }
 
+// 欢迎页「先试一件事」的示例文件（kind: contract | scan），内容全部虚构
+export function createSampleFile(projectId, kind) {
+  return request({ url: `/api/projects/${projectId}/files/sample`, method: 'POST', data: { kind } })
+}
+
 // 取消本批识别：服务端在下一页上传前停下，取消后不再落盘
 export function cancelProjectFileOcr(projectId, jobId) {
   return request({

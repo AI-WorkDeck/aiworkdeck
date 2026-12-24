@@ -39,5 +39,17 @@ export default {
   "noProjectHint": "Cliquez sur « Tous les projets » en haut à gauche pour choisir un projet, ou créez-en un depuis la page de bienvenue.",
   "startupDisabledHint": "La page de bienvenue ne s'ouvre plus au démarrage.",
   "openWelcome": "Ouvrir la page de bienvenue",
-  "aiNeedsProject": "Ouvrez d'abord un projet pour utiliser le chat IA"
+  "aiNeedsProject": "Ouvrez d'abord un projet pour utiliser le chat IA",
+  "firstTitle": "Essayez maintenant",
+  "firstContract": "Relire un contrat",
+  "firstLaw": "Trouver les textes et la jurisprudence sur une question",
+  "firstScan": "Transformer un scan en fichier Word modifiable",
+  "firstNote": "Les fichiers sont prêts et leur contenu est fictif. L’utilisation de l’IA est facturée comme d’habitude.",
+  "firstClose": "Ne plus afficher",
+  "firstNextFile": "Utiliser votre propre fichier",
+  "firstNextQuestion": "Poser votre propre question",
+  "firstFailed": "Impossible d’ouvrir l’exemple. Veuillez réessayer.",
+  "firstContractPrompt": "Je représente l’acheteur (Buyer). Trouvez les trois points de ce contrat les plus défavorables à l’acheteur et corrigez-les dans le document en suivi des modifications. Justifiez chaque modification en une phrase et ne citez que la source juridique la plus pertinente.",
+  "firstLawPrompt": "Un employeur peut-il faire appliquer une clause de non-concurrence à un ancien salarié en droit californien ? Citez seulement les deux textes les plus importants et une décision, avec leurs sources.",
+  "firstOwnPrompt": "Je représente (indiquez la partie). Trouvez les trois points de ce document les plus défavorables à mon client et corrigez-les dans le document en suivi des modifications. Expliquez ensuite chaque modification avec son fondement juridique et sa source."
 }

@@ -23,6 +23,11 @@
           <p>{{ t('emptyHint') }}</p>
           <p v-if="!projectId" class="empty-warn">{{ t('noProjectSelected') }}</p>
           <div v-else ref="quickPromptsEl" class="quick-prompts">
+            <template v-if="firstUse && blankDocument === true">
+              <button class="quick-btn" data-first="sample" :disabled="sampleBusy" @click="startSample">{{ t('sampleContractLabel') }}</button>
+              <p class="quick-note">{{ t('sampleContractNote') }}</p>
+            </template>
+            <button v-else-if="firstUse && blankDocument === false" class="quick-btn" data-first="open" @click="sendQuick(t('reviewOpenText'))">{{ t('reviewOpenLabel') }}</button>
             <button v-for="q in quickPrompts" :key="q.label" class="quick-btn" @click="sendQuick(q.text)">{{ q.label }}</button>
           </div>
         </template>
@@ -394,7 +399,8 @@ import { openTransfer } from '../lib/transfer.js'
 import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName, hostFamily, crossDocTrackingOk } from '../lib/hostBridge.js'
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
 import { postDictate } from '../lib/api.js'
-import { t } from '../lib/i18n.js'
+import { t, currentLang } from '../lib/i18n.js'
+import { wordDocumentIsBlank, insertSampleContract } from '../lib/sampleContract.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
@@ -556,10 +562,12 @@ function refreshDocMeta() {
 onMounted(() => {
   refreshDocMeta()
   window.addEventListener('focus', refreshDocMeta)
+  window.addEventListener('focus', refreshBlank)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshDocMeta)
+  window.removeEventListener('focus', refreshBlank)
 })
 
 // ==================== 动效（有动机才动，reduced-motion 自动退化） ====================
@@ -768,6 +776,49 @@ function onFilesPicked(ev) {
   // 清空选择值：同一个文件（失败后修好再选）要能再次触发 change
   ev.target.value = ''
 }
+
+// 第一次用：空白文档给一份示例合同，已有内容就先看它。发过一次消息后不再出现，只记在本机
+const FIRST_USE_KEY = 'awd.firstUseDone'
+const firstUse = ref(false)
+const blankDocument = ref(null)
+const sampleBusy = ref(false)
+
+async function refreshBlank() {
+  if (firstUse.value) blankDocument.value = await wordDocumentIsBlank()
+}
+
+async function checkFirstUse() {
+  try { if (localStorage.getItem(FIRST_USE_KEY)) return } catch (e) { return }
+  blankDocument.value = await wordDocumentIsBlank()
+  if (blankDocument.value === null) return
+  try {
+    if ((await loadConversationList()).length) return endFirstUse()
+  } catch (e) { /* offline: the person may still be new */ }
+  firstUse.value = true
+}
+
+function endFirstUse() {
+  firstUse.value = false
+  try { localStorage.setItem(FIRST_USE_KEY, '1') } catch (e) { /* shown again next time */ }
+}
+
+async function startSample() {
+  if (sampleBusy.value) return
+  sampleBusy.value = true
+  try {
+    await insertSampleContract(currentLang === 'zh')
+    await sendQuick(t('sampleContractText'))
+  } catch (e) {
+    notice.value = t('sampleContractFailed')
+    blankDocument.value = await wordDocumentIsBlank()
+  } finally {
+    sampleBusy.value = false
+  }
+}
+
+watch([() => props.configured, () => messages.value.length], ([ready, count]) => {
+  if (count) { if (firstUse.value) endFirstUse() } else if (ready) checkFirstUse()
+}, { immediate: true })
 
 async function sendQuick(text) {
   const result = await sendMessage(text)
@@ -1109,6 +1160,10 @@ async function confirmDelete(c) {
   box-shadow: var(--awd-shadow-soft);
   transition: border-color 0.2s ease, color 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
 }
+
+.quick-btn:disabled { opacity: 0.55; cursor: default; }
+
+.quick-note { margin: -2px 0 6px; font-size: 12px; color: var(--awd-text-3, #6b7571); }
 
 .quick-btn:hover {
   border-color: var(--awd-accent);

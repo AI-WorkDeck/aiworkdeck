@@ -39,5 +39,17 @@ export default {
   "noProjectHint": "Klik linksboven op „Alle projecten” om een project te kiezen, of maak er een aan op de welkomstpagina.",
   "startupDisabledHint": "De welkomstpagina wordt niet meer geopend bij het opstarten.",
   "openWelcome": "Welkomstpagina openen",
-  "aiNeedsProject": "Open eerst een project om AI-chat te gebruiken"
+  "aiNeedsProject": "Open eerst een project om AI-chat te gebruiken",
+  "firstTitle": "Probeer het nu",
+  "firstContract": "Een contract beoordelen",
+  "firstLaw": "Wetgeving en rechtspraak bij een vraag vinden",
+  "firstScan": "Van een scan een bewerkbaar Word-bestand maken",
+  "firstNote": "De bestanden staan klaar en de inhoud is verzonnen. AI-gebruik wordt zoals gewoonlijk in rekening gebracht.",
+  "firstClose": "Niet meer tonen",
+  "firstNextFile": "Gebruik uw eigen bestand",
+  "firstNextQuestion": "Stel uw eigen vraag",
+  "firstFailed": "Het voorbeeld kon niet worden geopend. Probeer het opnieuw.",
+  "firstContractPrompt": "Ik treed op voor de koper (Buyer). Zoek de drie punten in dit contract die het nadeligst zijn voor de koper en verbeter ze in het document als bijgehouden wijzigingen. Geef per wijziging één zin uitleg en noem alleen de belangrijkste rechtsbron.",
+  "firstLawPrompt": "Kan een werkgever naar Californisch recht een concurrentiebeding afdwingen tegen een voormalige werknemer? Noem alleen de twee belangrijkste wetsartikelen en één uitspraak, met bronnen.",
+  "firstOwnPrompt": "Ik treed op voor (noem de partij). Zoek de drie punten in dit document die het nadeligst zijn voor mijn cliënt en verbeter ze in het document als bijgehouden wijzigingen. Licht daarna elke wijziging toe met de rechtsgrond en de bron."
 }

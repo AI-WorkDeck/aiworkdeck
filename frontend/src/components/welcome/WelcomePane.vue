@@ -33,6 +33,8 @@
         <text class="welcome-reviews-open">{{ $t('workbench.reviewsOpen') }}</text>
       </view>
 
+      <FirstTasks v-if="showFirstTasks" :busy="firstTaskBusy" @start="$emit('start-first-task', $event)" @close="endFirstTasks" />
+
       <!-- 项目已打开时只留右侧 AI 面板一个提问框；这里退成一排快捷按钮（dev-board#2460 owner 定） -->
       <view v-if="!isClientUser" class="welcome-quick-chat" :class="{ 'is-tools-only': inProject }" @keydown.esc="showModelDropdown = false">
         <textarea
@@ -52,13 +54,13 @@
               <text>{{ selectedModelLabel }}</text>
               <svg class="welcome-quick-caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </view>
-            <view class="welcome-quick-tool" data-quick="new-docx" @tap="$emit('quick-create-doc', 'docx')">
+            <view class="welcome-quick-tool" data-quick="new-docx" @tap="endFirstTasks(); $emit('quick-create-doc', 'docx')">
               <svg class="welcome-quick-tool-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path v-for="(d, gi) in ICONS.filePlus" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
               <text>{{ $t('workbench.welcome.quickNewDocx') }}</text>
             </view>
-            <view class="welcome-quick-tool" data-quick="new-md" @tap="$emit('quick-create-doc', 'md')">
+            <view class="welcome-quick-tool" data-quick="new-md" @tap="endFirstTasks(); $emit('quick-create-doc', 'md')">
               <svg class="welcome-quick-tool-icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                 <path v-for="(d, gi) in ICONS.docText" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
@@ -210,6 +212,8 @@ import { buildRecentProjects } from './welcomeRecent.js'
 import { loadTelemetryNoticeDismissed, saveTelemetryNoticeDismissed } from '@/pages/project-overview/welcomeTab.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import FolderCatalog from './FolderCatalog.vue'
+import FirstTasks from './FirstTasks.vue'
+import { closeFirstTasks, firstTasksOver } from './firstTasks.js'
 import AccountProjectCatalog from '@/components/project-list/AccountProjectCatalog.vue'
 import ModelSelectorDropdown from '@/components/ModelSelectorDropdown.vue'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
@@ -224,7 +228,7 @@ let overlaySeq = 0
 
 export default {
   name: 'WelcomePane',
-  components: { ModelSelectorDropdown, CloudAcceptDialog, FolderCatalog, AccountProjectCatalog },
+  components: { FirstTasks, ModelSelectorDropdown, CloudAcceptDialog, FolderCatalog, AccountProjectCatalog },
   inject: {
     leaveWorkbench: { default: null },
     deleteWorkspaceProject: { default: null },
@@ -243,8 +247,10 @@ export default {
     componentsWithSlides: { type: Boolean, default: true },
     /** C1: matters waiting for the lawyer across plugins serving the "reviews" entry; null = no such entry */
     reviewCount: { type: Number, default: null },
+    /** A first task is being opened: no second click */
+    firstTaskBusy: { type: Boolean, default: false },
   },
-  emits: ['new-project', 'open-folder', 'open-file', 'open-url', 'activate-current-project', 'project-renamed', 'open-client-workspace', 'update:show-on-startup', 'create-project', 'open-local-folder', 'open-loose-files', 'open-project', 'start-chat', 'quick-create-doc', 'start-recording', 'open-components', 'dismiss-components', 'open-reviews'],
+  emits: ['start-first-task', 'new-project', 'open-folder', 'open-file', 'open-url', 'activate-current-project', 'project-renamed', 'open-client-workspace', 'update:show-on-startup', 'create-project', 'open-local-folder', 'open-loose-files', 'open-project', 'start-chat', 'quick-create-doc', 'start-recording', 'open-components', 'dismiss-components', 'open-reviews'],
   data() {
     return {
       quickPrompt: '',
@@ -261,9 +267,13 @@ export default {
       showCloudAccept: false,
       telemetryEnabled: false,
       telemetryDismissed: false,
+      firstTasksOver: firstTasksOver(uniStorage),
     }
   },
   computed: {
+    showFirstTasks() {
+      return !this.firstTasksOver && !this.inProject && !this.isClientUser && this.recentState === 'ready' && !this.allProjects.length
+    },
     inProject() {
       return this.currentProjectId != null
     },
@@ -397,8 +407,13 @@ export default {
       this.explicitModel = model
       this.showModelDropdown = false
     },
+    endFirstTasks() {
+      this.firstTasksOver = true
+      closeFirstTasks(uniStorage)
+    },
     submitQuickChat() {
       const prompt = (this.quickPrompt || '').trim()
+      if (prompt) this.endFirstTasks()
       this.showModelDropdown = false
       this.$emit('start-chat', { prompt, model: this.explicitModel })
       this.explicitModel = null

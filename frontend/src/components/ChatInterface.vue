@@ -5579,7 +5579,13 @@ export default {
     const menuState = () => ({
       aiRunning: !!isStreaming.value || runningTasks.value.length > 0,
       aiMode: currentModeId.value,
+      lastAnswerOk: lastAnswerOk(),
     })
+    /** 最后一条是写完了、没有报错的回答（欢迎页示例据此给出下一步） */
+    const lastAnswerOk = () => {
+      const last = bubbles.value[bubbles.value.length - 1]
+      return !!last && last.role !== 'USER' && !last.errorNotice && !!String(last.content || '').trim()
+    }
 
     // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这两个信号走。
     // 不轮询：变了才广播一次，宿主收到后重推菜单状态。

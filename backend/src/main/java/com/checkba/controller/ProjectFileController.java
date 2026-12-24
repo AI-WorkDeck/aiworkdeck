@@ -426,6 +426,20 @@ public class ProjectFileController {
         return created;
     }
 
+    /** 欢迎页「先试一件事」的示例文件（全部虚构）。POST /api/projects/{projectId}/files/sample {kind: contract|scan} */
+    @PostMapping("/sample")
+    public ProjectFile createSample(
+            @PathVariable Long projectId,
+            @RequestBody Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        checkFileWriteAccess(projectId, userId);
+        var sample = com.checkba.storage.SampleDocuments.of(body.get("kind"));
+        return projectFileService.createFileWithContent(projectId, null, sample.fileName(), sample.fileType(), userId,
+                ProjectFileService.ConflictPolicy.RENAME, sample.content(), null);
+    }
+
     /** 已完成的 DOCX 比对稿一次性入库；绝不创建空白占位文件。 */
     @PostMapping(value = "/comparison", consumes = "multipart/form-data")
     public ResponseEntity<?> createComparison(
