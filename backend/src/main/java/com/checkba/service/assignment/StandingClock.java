@@ -76,7 +76,7 @@ final class StandingClock {
             + "(?:\\s+in\\s+the\\s+(?<p>morning|afternoon|evening))?");
     private static final String EN_OPEN = "(?:(?:from now on|going forward|please|okay|ok|also|can you|could you|would you|will you|i want you to"
             + "|i'd like you to|i would like you to|automatically)[\\s,:]*)*+";
-    private static final String EN_ASK = "(?:send|give|remind|tell|show|email|list|summari[sz]e|prepare|brief|draft|write|compile|notify|review|check|go through|let me know)"
+    private static final String EN_ASK = "(?:send|give|remind|tell|show|email|list|summari[sz]e|prepare|brief|draft|write|compile|notify|review|check|go through|let me know|make it a standing instruction)"
             + "\\b(?!-|\\s+(?:is|are|was|were|must|shall|has|have|meetings?)\\b)";
     private static final String EN_TIME = "(?:®[\\s,]*©|©[\\s,]*®)";
     private static final String EN_GAP = "(?:(?!\\b(?:that|which|who|whose|when|where|start\\w*|held|begin\\w*|pays?|paid|due|hearings?|payments?|scheduled)\\b)[^®©:]){0,120}";
@@ -156,6 +156,27 @@ final class StandingClock {
 
     private static String capital(String s) {
         return s.substring(0, 1).toUpperCase(Locale.ROOT) + s.substring(1);
+    }
+
+    /**
+     * 给了交办提示、这一轮却没有出确认卡时，程序接在回答末尾给律师看的一句：没有设成，怎样说就能设。
+     * 只管本类认出来的说法；旧规则（新文件、动词式重复、日期临近）给的提示不加，返回空串，免得接在普通法律回答后面。
+     */
+    static String notSetNotice(String text) {
+        Reading r = read(text);
+        Scan s = scan(text);
+        if (s == null) return "";
+        if (r != null) {
+            String zh = r.dayOfWeek() == null ? "每天" : "每周" + ZH_DAYS.charAt(r.dayOfWeek() - 1);
+            String en = r.dayOfWeek() == null ? "every day" : "every " + capital(EN_DAY.split("\\|")[r.dayOfWeek() - 1]);
+            return r.time() == null
+                    ? LangText.of("\n\n这次还没有设成定时。想让我" + zh + "自动做，回一句“设成交办，" + zh + "”，再写上几点（上午还是下午）。",
+                            "\n\nNothing was set to repeat this time. To have me do it " + en + ", reply \"Make it a standing instruction, " + en + "\" and add the time (am or pm).")
+                    : LangText.of("\n\n这次还没有设成定时。想让我" + zh + " " + r.time() + " 自动做，回一句“设成交办，" + zh + " " + r.time() + "”就行。",
+                            "\n\nNothing was set to repeat this time. To have me do it " + en + " at " + r.time() + ", reply \"Make it a standing instruction, " + en + " at " + r.time() + "\".");
+        }
+        return LangText.of("\n\n这次还没有设成定时。目前只能设“每天”或“每周某一天”的一个时间；选好后回一句“设成交办”，写明哪一种、几点。",
+                "\n\nNothing was set to repeat this time. Right now only one time every day, or one time on one day each week, can be set; reply \"Make it a standing instruction\" with the one you want and the time.");
     }
 
     /** kinds：D 每天、1–7 每周几、X 一周多天、O 工作日、M 每月；times：HH:mm，读不准的记 ?钟点；rest：去掉时间之后的原句。 */
