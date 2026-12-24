@@ -560,12 +560,12 @@ public class AuthController {
             // 判定顺序：phone+code → email+code → account+password。前两条都用 code 字段，
             // 靠填了哪个标识分流；口令是最后的兜底分支（旧客户端只会送 account/password）。
             var session = !phone.isEmpty()
-                    ? awdkLoginService.loginWithPhone(phone, body.get("code"))
+                    ? awdkLoginService.loginWithPhone(phone, body.get("code"), ip)
                     : !email.isEmpty()
-                            ? awdkLoginService.loginWithEmail(email, body.get("code"))
+                            ? awdkLoginService.loginWithEmail(email, body.get("code"), ip)
                             : awdkLoginService.loginWithPassword(
                                     body == null ? null : body.get("account"),
-                                    body == null ? null : body.get("password"));
+                                    body == null ? null : body.get("password"), ip);
             authAbuseGuard.recordLoginSuccess(ip, ACCOUNT_LOGIN_RATE_KEY);
             result.put("code", 0);
             // tokenId 让调用方（桌面端官方案件库连接）在断开时撤得掉这枚长期凭据；

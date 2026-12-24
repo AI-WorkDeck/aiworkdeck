@@ -190,7 +190,7 @@ public class AwdkLoginService {
      * 不该变成一个任人调用的短信转发口。
      *
      * @param clientIp 本服务器认定的用户地址（{@code ClientIp.of}），配了签名密钥时随请求报给官网，
-     *                 官网据此按用户限次；下面几个转发方法的同名参数含义相同
+     *                 官网据此按用户计次；下面几个转发方法的同名参数含义相同
      * @throws IllegalArgumentException 开关关闭
      * @throws AccountException NETWORK / UNAUTHORIZED（手机号不合法等）/ MALFORMED
      */
@@ -290,11 +290,11 @@ public class AwdkLoginService {
     }
 
     /** 官网登录：手机号 + 验证码换 Key 再桥接（大陆站主路径）。 */
-    public BridgeSession loginWithPhone(String phone, String code) {
+    public BridgeSession loginWithPhone(String phone, String code, String clientIp) {
         Map<String, Object> credentials = new HashMap<>();
         credentials.put("phone", phone == null ? "" : phone.trim());
         credentials.put("code", code == null ? "" : code.trim());
-        return exchangeAndBridge(credentials);
+        return exchangeAndBridge(credentials, clientIp);
     }
 
     /**
@@ -303,19 +303,19 @@ public class AwdkLoginService {
      * <p>官网 {@code /api/auth/exchange-key} 的三种凭据形状之一（{@code {email, code}}），
      * 与手机号那条走同一个端点、同一条桥，只差字段名。
      */
-    public BridgeSession loginWithEmail(String email, String code) {
+    public BridgeSession loginWithEmail(String email, String code, String clientIp) {
         Map<String, Object> credentials = new HashMap<>();
         credentials.put("email", email == null ? "" : email.trim());
         credentials.put("code", code == null ? "" : code.trim());
-        return exchangeAndBridge(credentials);
+        return exchangeAndBridge(credentials, clientIp);
     }
 
     /** 官网登录：账号 + 口令换 Key 再桥接（两站的存量口令账号）。 */
-    public BridgeSession loginWithPassword(String account, String password) {
+    public BridgeSession loginWithPassword(String account, String password, String clientIp) {
         Map<String, Object> credentials = new HashMap<>();
         credentials.put("account", account == null ? "" : account.trim());
         credentials.put("password", password == null ? "" : password);
-        return exchangeAndBridge(credentials);
+        return exchangeAndBridge(credentials, clientIp);
     }
 
     /**
@@ -327,7 +327,7 @@ public class AwdkLoginService {
      *
      * <p>换回的 Key 用完即弃，与手工粘贴那条路一样不落库。
      */
-    private BridgeSession exchangeAndBridge(Map<String, Object> credentials) {
+    private BridgeSession exchangeAndBridge(Map<String, Object> credentials, String clientIp) {
         requireEnabled();
         // 这条服务本身就是「Office 插件」的桥接口，设备名固定为插件口径（不像桌面端那样按主机名取）；
         // 按 baseUrl 分站，因为国际站账户页文案是英文。
@@ -336,7 +336,7 @@ public class AwdkLoginService {
         // 用完不要吊销：国内站的 AI 通道令牌绑定在这枚 Key 上，吊销后手机和插件里的 AI 立即不可用。
         credentials.put("bridge", true);
         Map<String, Object> payload =
-                AccountLoginExchange.post(transport, objectMapper, baseUrl, "/api/auth/exchange-key", credentials);
+                postRelayed(RelayClientSigner.EXCHANGE_KEY_PATH, credentials, clientIp);
         if (Boolean.TRUE.equals(payload.get("passwordSetupRequired"))) {
             throw new PasswordSetupRequired(payload);
         }
@@ -360,15 +360,15 @@ public class AwdkLoginService {
         Map<String, Object> credentials = new HashMap<>();
         if (body != null) credentials.putAll(body);
         String path = "/api/auth/password/" + operation;
-        // 只有发码这一步按来源限次，setup / reset 不带用户地址
-        return "reset/send-code".equals(operation)
-                ? postRelayed(path, credentials, clientIp)
-                : AccountLoginExchange.post(transport, objectMapper, baseUrl, path, credentials);
+        // setup 凭一次性票据，官网不按来源计次，不带用户地址
+        return "setup".equals(operation)
+                ? AccountLoginExchange.post(transport, objectMapper, baseUrl, path, credentials)
+                : postRelayed(path, credentials, clientIp);
     }
 
     // ==================== 内部 ====================
 
-    /** 转发发码类请求；用户地址的签名每次现算，重发也不复用。 */
+    /** 转发官网按来源计次的请求（发码、换 Key、重设密码）；用户地址的签名每次现算，重发也不复用。 */
     private Map<String, Object> postRelayed(String path, Map<String, Object> body, String clientIp) {
         return AccountLoginExchange.post(transport, objectMapper, baseUrl, path, body,
                 relayClientSigner.headers(clientIp, path, body));

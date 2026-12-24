@@ -386,7 +386,7 @@ class AwdkLoginServiceTest {
     void phoneLoginExchangesKeyThenBridges() {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\",\"isNewUser\":true}").enqueue(200, ME_OK);
 
-        AwdkLoginService.BridgeSession session = service(true).loginWithPhone("13800138000", "123456");
+        AwdkLoginService.BridgeSession session = service(true).loginWithPhone("13800138000", "123456", null);
 
         assertEquals("POST https://www.aiworkdeck.com/api/auth/exchange-key", transport.calls.get(0));
         assertNull(transport.bearers.get(0), "登录阶段还没有 Key，不该带 Authorization");
@@ -406,7 +406,7 @@ class AwdkLoginServiceTest {
     void exchangeKeyRequestIncludesFixedDeviceName() {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\",\"isNewUser\":true}").enqueue(200, ME_OK);
 
-        service(true).loginWithPhone("13800138000", "123456");
+        service(true).loginWithPhone("13800138000", "123456", null);
 
         assertTrue(transport.bodies.get(0).contains("\"deviceName\":\"Office 插件\""), transport.bodies.get(0));
     }
@@ -416,7 +416,7 @@ class AwdkLoginServiceTest {
     void exchangedKeyIsMarkedBridgeAndNeverRevoked() {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK);
 
-        service(true).loginWithPassword("hi@example.com", "pw12345678");
+        service(true).loginWithPassword("hi@example.com", "pw12345678", null);
 
         assertTrue(transport.bodies.get(0).contains("\"bridge\":true"), transport.bodies.get(0));
         assertTrue(transport.calls.stream().noneMatch(c -> c.contains("/revoke")), transport.calls.toString());
@@ -427,7 +427,7 @@ class AwdkLoginServiceTest {
     void passwordLoginExchangesKeyThenBridges() {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK);
 
-        AwdkLoginService.BridgeSession session = service(true).loginWithPassword("hi@example.com", "pw12345678");
+        AwdkLoginService.BridgeSession session = service(true).loginWithPassword("hi@example.com", "pw12345678", null);
 
         assertEquals("POST https://www.aiworkdeck.com/api/auth/exchange-key", transport.calls.get(0));
         assertTrue(transport.bodies.get(0).contains("hi@example.com"));
@@ -441,7 +441,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK).enqueue(200, ME_OK);
         AwdkLoginService svc = service(true);
 
-        AwdkLoginService.BridgeSession viaPhone = svc.loginWithPhone("13800138000", "123456");
+        AwdkLoginService.BridgeSession viaPhone = svc.loginWithPhone("13800138000", "123456", null);
         AwdkLoginService.BridgeSession viaKey = svc.login(KEY);
 
         assertEquals(viaPhone.userId(), viaKey.userId());
@@ -454,7 +454,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(401, "{\"error\":\"invalid_code\",\"message\":\"验证码错误或已过期\"}");
 
         AccountException e = assertThrows(AccountException.class,
-                () -> service(true).loginWithPhone("13800138000", "000000"));
+                () -> service(true).loginWithPhone("13800138000", "000000", null));
 
         assertEquals(AccountException.Kind.UNAUTHORIZED, e.getKind());
         assertEquals("验证码错误或已过期", e.getMessage());
@@ -468,7 +468,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(403, "{\"error\":\"phone_binding_required\"}");
 
         AccountException e = assertThrows(AccountException.class,
-                () -> service(true).loginWithPassword("hi@example.com", "pw12345678"));
+                () -> service(true).loginWithPassword("hi@example.com", "pw12345678", null));
 
         assertEquals(AccountException.Kind.CONFLICT, e.getKind());
         assertTrue(e.getMessage().contains("hi@aiworkdeck.com"), e.getMessage());
@@ -480,7 +480,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(200, "{\"isNewUser\":true}");
 
         AccountException e = assertThrows(AccountException.class,
-                () -> service(true).loginWithPhone("13800138000", "123456"));
+                () -> service(true).loginWithPhone("13800138000", "123456", null));
 
         assertEquals(AccountException.Kind.MALFORMED, e.getKind());
         assertFalse(e.getMessage().contains("awdk_"), e.getMessage());
@@ -494,9 +494,9 @@ class AwdkLoginServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> svc.sendLoginCode("13800138000", null, null));
         assertThrows(IllegalArgumentException.class, () -> svc.sendLoginCodeByEmail("a@b.com", null, null));
-        assertThrows(IllegalArgumentException.class, () -> svc.loginWithPhone("13800138000", "123456"));
-        assertThrows(IllegalArgumentException.class, () -> svc.loginWithEmail("a@b.com", "123456"));
-        assertThrows(IllegalArgumentException.class, () -> svc.loginWithPassword("a@b.com", "pw12345678"));
+        assertThrows(IllegalArgumentException.class, () -> svc.loginWithPhone("13800138000", "123456", null));
+        assertThrows(IllegalArgumentException.class, () -> svc.loginWithEmail("a@b.com", "123456", null));
+        assertThrows(IllegalArgumentException.class, () -> svc.loginWithPassword("a@b.com", "pw12345678", null));
 
         assertTrue(transport.calls.isEmpty(), "开关关闭时一条出站都不许发");
     }
@@ -550,7 +550,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\",\"isNewUser\":true}").enqueue(200, ME_OK);
 
         AwdkLoginService.BridgeSession session =
-                service(true).loginWithEmail("hi@example.com", "123456");
+                service(true).loginWithEmail("hi@example.com", "123456", null);
 
         assertEquals("POST https://www.aiworkdeck.com/api/auth/exchange-key", transport.calls.get(0));
         assertNull(transport.bearers.get(0), "登录阶段还没有 Key，不该带 Authorization");
@@ -572,7 +572,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, ME_OK).enqueue(200, ME_OK);
         AwdkLoginService svc = service(true);
 
-        AwdkLoginService.BridgeSession viaEmail = svc.loginWithEmail("hi@example.com", "123456");
+        AwdkLoginService.BridgeSession viaEmail = svc.loginWithEmail("hi@example.com", "123456", null);
         AwdkLoginService.BridgeSession viaKey = svc.login(KEY);
 
         assertEquals(viaEmail.userId(), viaKey.userId());
@@ -599,7 +599,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(401, "{\"error\":\"invalid_code\",\"message\":\"验证码错误或已过期\"}");
 
         AccountException e = assertThrows(AccountException.class,
-                () -> service(true).loginWithEmail("hi@example.com", "000000"));
+                () -> service(true).loginWithEmail("hi@example.com", "000000", null));
 
         assertEquals(AccountException.Kind.UNAUTHORIZED, e.getKind());
         assertEquals("验证码错误或已过期", e.getMessage());
@@ -690,7 +690,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, verifiedAccount);
 
         AwdkLoginService.BridgeSession session = service(true)
-                .loginWithPassword("legacy@example.test", "synthetic-password");
+                .loginWithPassword("legacy@example.test", "synthetic-password", null);
 
         assertEquals(originalId, session.userId());
         assertEquals(originalUsername, session.username(), "用户名决定的既有数据路径也必须保留");
@@ -722,7 +722,7 @@ class AwdkLoginServiceTest {
         transport.enqueue(200, "{\"key\":\"" + KEY + "\"}").enqueue(200, incomingAccount);
 
         AccountException failure = assertThrows(AccountException.class, () -> service(true)
-                .loginWithPassword("legacy@example.test", "synthetic-password"));
+                .loginWithPassword("legacy@example.test", "synthetic-password", null));
 
         assertEquals(AccountException.Kind.CONFLICT, failure.getKind());
         assertEquals(issuedBefore, tokensByHash.size());

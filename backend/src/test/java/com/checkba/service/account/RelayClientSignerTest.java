@@ -32,7 +32,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
-/** 云后端转发发码请求时的用户地址签名：格式、哪些请求带、地址从哪来、什么时候不带、日志里不出现。 */
+/** 云后端替用户向官网要验证码、登录、重设密码时的用户地址签名：格式、哪些请求带、地址从哪来、什么时候不带、日志里不出现。 */
 class RelayClientSignerTest {
 
     private static final String SECRET = "example-secret-for-documentation-only-0001";
@@ -44,6 +44,11 @@ class RelayClientSignerTest {
     private static final String MAIL = "/api/auth/mail-login/send-code";
     private static final String RESET = "/api/auth/password/reset/send-code";
     private static final String CHALLENGE = "/api/auth/captcha-challenge";
+    private static final String EXCHANGE = "/api/auth/exchange-key";
+    private static final String PASSWORD_RESET = "/api/auth/password/reset";
+    /** {@link #callAll} 发出的请求，按顺序；换 Key 三种凭据各一次。 */
+    private static final List<String> ALL =
+            List.of(SMS, MAIL, RESET, CHALLENGE, EXCHANGE, EXCHANGE, EXCHANGE, PASSWORD_RESET);
 
     private record Sent(String path, String body, Map<String, String> headers) {}
 
@@ -100,15 +105,21 @@ class RelayClientSignerTest {
         return request;
     }
 
+    /** 六个接口全走一遍；登录的账号两头带空格，实际发出的是去过空格的值。 */
     private static void callAll(AuthController controller, MockHttpServletRequest request) {
         controller.accountLoginSendCode(Map.of("phone", "13800138000"), request);
         controller.accountLoginSendCode(Map.of("email", "User+Tag@Example.com"), request);
         controller.accountPassword_reset_send_code(Map.of("phone", "", "email", " User+Tag@Example.com"), request);
         controller.accountLoginCaptchaChallenge(Map.of("phone", "13800138000", "purpose", "login"), request);
+        controller.accountLogin(Map.of("account", " zhang-san ", "password", "synthetic-password"), request);
+        controller.accountLogin(Map.of("phone", " 13800138000 ", "code", "123456"), request);
+        controller.accountLogin(Map.of("email", " User+Tag@Example.com ", "code", "123456"), request);
+        controller.accountPassword_reset(Map.of("phone", "", "email", " User+Tag@Example.com",
+                "code", "123456", "password", "synthetic-password"), request);
     }
 
     @Test
-    @DisplayName("格式文件的两组样例逐字对上")
+    @DisplayName("格式文件的三组样例逐字对上")
     void documentedSamples() {
         assertEquals(Map.of("X-AWD-Relay-Client-IP", "203.0.113.9", "X-AWD-Relay-Sig",
                         "v1:1798761600000:53995806f135b3ba5423b202f17da0061bfe2b6b9b3572d9745cff951f8d3a86"),
@@ -116,23 +127,32 @@ class RelayClientSignerTest {
         assertEquals(Map.of("X-AWD-Relay-Client-IP", "2001:db8:1:2::9", "X-AWD-Relay-Sig",
                         "v1:1798761600000:f694f43c4a384d7b5bba36b9271d5e234ca02bb03d7acad15c8ef06549027a77"),
                 signer(SECRET, false).headers("2001:db8:1:2::9", MAIL, Map.of("email", " User+Tag@Example.com")));
+        assertEquals(Map.of("X-AWD-Relay-Client-IP", "203.0.113.9", "X-AWD-Relay-Sig",
+                        "v1:1798761600000:bc2dbb69a114e9f9dbba64259235a262ea3b65c1a3fbc0a63e85888da9ad22e8"),
+                signer(SECRET, false).headers("203.0.113.9", EXCHANGE,
+                        Map.of("account", "zhang-san", "password", "synthetic-password")));
     }
 
     @Test
-    @DisplayName("四个发码接口都带，签名里的路径与账号就是实际发出的那份；伪造的 X-Forwarded-For 不影响地址")
-    void allFourRoutesCarryTheTrustedAddress() throws Exception {
+    @DisplayName("六个接口都带，签名里的路径与账号就是实际发出的那份；伪造的 X-Forwarded-For 不影响地址")
+    void allSixRoutesCarryTheTrustedAddress() throws Exception {
         callAll(controller(signer(SECRET, false)), proxied());
 
-        assertEquals(List.of(SMS, MAIL, RESET, CHALLENGE), transport.sent.stream().map(Sent::path).toList());
+        assertEquals(ALL, transport.sent.stream().map(Sent::path).toList());
         for (Sent sent : transport.sent) {
             assertEquals(USER_IP, sent.headers().get("X-AWD-Relay-Client-IP"), sent.path());
             // 按官网的核对方式，用实际发出的请求体重算
             Map<?, ?> body = new ObjectMapper().readValue(sent.body(), Map.class);
-            Object phone = body.get("phone");
-            Object account = phone == null || phone.equals("") ? body.get("email") : phone;
+            Object account = body.get("phone");
+            if (account == null || account.equals("")) account = body.get("email");
+            if (account == null || account.equals("")) account = body.get("account");
             assertEquals(signer(SECRET, false).headers(USER_IP, sent.path(), Map.of("phone", account)), sent.headers());
         }
-        assertEquals(4, transport.sent.stream().map(s -> s.headers().get("X-AWD-Relay-Sig")).distinct().count());
+        assertEquals(ALL.size(), transport.sent.stream().map(s -> s.headers().get("X-AWD-Relay-Sig")).distinct().count());
+        // 密码登录：发出去和签名的都是去过空格的账号；换个密码签名不变
+        assertTrue(transport.sent.get(4).body().contains("\"account\":\"zhang-san\""), transport.sent.get(4).body());
+        assertEquals(signer(SECRET, false).headers(USER_IP, EXCHANGE, Map.of("account", "zhang-san", "password", "another")),
+                transport.sent.get(4).headers());
     }
 
     @Test
@@ -145,7 +165,7 @@ class RelayClientSignerTest {
 
         callAll(controller(signer(SECRET, false)), request);
 
-        assertEquals(4, transport.sent.size());
+        assertEquals(ALL.size(), transport.sent.size());
         transport.sent.forEach(s -> assertEquals(USER_IP, s.headers().get("X-AWD-Relay-Client-IP")));
     }
 
@@ -158,10 +178,10 @@ class RelayClientSignerTest {
         now.addAndGet(1);
         callAll(controller, proxied());
 
-        assertEquals(8, transport.sent.size());
-        for (int i = 0; i < 4; i++) {
+        assertEquals(2 * ALL.size(), transport.sent.size());
+        for (int i = 0; i < ALL.size(); i++) {
             String[] first = transport.sent.get(i).headers().get("X-AWD-Relay-Sig").split(":");
-            String[] second = transport.sent.get(i + 4).headers().get("X-AWD-Relay-Sig").split(":");
+            String[] second = transport.sent.get(i + ALL.size()).headers().get("X-AWD-Relay-Sig").split(":");
             assertEquals("1798761600000", first[1]);
             assertEquals("1798761600001", second[1]);
             assertNotEquals(first[2], second[2]);
@@ -169,19 +189,19 @@ class RelayClientSignerTest {
     }
 
     @Test
-    @DisplayName("没配密钥、密钥太短、桌面本机模式：四个接口照常发出，不带这两个头")
+    @DisplayName("没配密钥、密钥太短、桌面本机模式：六个接口照常发出，不带这两个头")
     void switchedOff() {
         for (RelayClientSigner off : List.of(signer("", false), signer(null, false), signer("  ", false),
                 signer("x".repeat(31), false), signer(SECRET, true))) {
             transport.sent.clear();
             callAll(controller(off), proxied());
-            assertEquals(4, transport.sent.size());
+            assertEquals(ALL.size(), transport.sent.size());
             transport.sent.forEach(s -> assertEquals(Map.of(), s.headers(), s.path()));
         }
     }
 
     @Test
-    @DisplayName("没配密钥：真实发出的四个请求里，请求行、全部请求头和请求体都没有用户地址")
+    @DisplayName("没配密钥：真实发出的六个接口的请求里，请求行、全部请求头和请求体都没有用户地址")
     void withoutSecretNoRequestContainsTheUserAddress() throws Exception {
         List<String> received = new CopyOnWriteArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -200,7 +220,7 @@ class RelayClientSignerTest {
             server.stop(0);
         }
 
-        assertEquals(List.of(SMS, MAIL, RESET, CHALLENGE), received.stream().map(r -> r.split("\n")[0]).toList());
+        assertEquals(ALL, received.stream().map(r -> r.split("\n")[0]).toList());
         for (String request : received) {
             assertFalse(request.toLowerCase(java.util.Locale.ROOT).contains("x-awd-relay"), request);
             assertFalse(request.contains(USER_IP), request);
@@ -209,15 +229,14 @@ class RelayClientSignerTest {
     }
 
     @Test
-    @DisplayName("只有发码带：重置密码、设置密码、换 Key 不带用户地址")
-    void otherAccountCallsStayUnchanged() {
-        AuthController controller = controller(signer(SECRET, false));
-        controller.accountPassword_setup(Map.of("setupToken", "t", "password", "12345678"), proxied());
-        controller.accountPassword_reset(Map.of("phone", "13800138000", "code", "1", "password", "12345678"), proxied());
-        controller.accountLogin(Map.of("phone", "13800138000", "code", "123456"), proxied());
+    @DisplayName("首次设置密码不带用户地址")
+    void passwordSetupStaysUnchanged() {
+        controller(signer(SECRET, false)).accountPassword_setup(
+                Map.of("setupToken", "t", "phone", "13800138000", "password", "12345678"), proxied());
 
-        assertEquals(3, transport.sent.size());
-        transport.sent.forEach(s -> assertEquals(Map.of(), s.headers(), s.path()));
+        assertEquals(1, transport.sent.size());
+        assertEquals("/api/auth/password/setup", transport.sent.get(0).path());
+        assertEquals(Map.of(), transport.sent.get(0).headers());
     }
 
     @Test
@@ -232,6 +251,43 @@ class RelayClientSignerTest {
         }
         assertEquals(Map.of(), signer.headers(USER_IP, CHALLENGE, Map.of("purpose", "login")));
         assertEquals(Map.of(), signer.headers(USER_IP, CHALLENGE, Map.of("phone", "", "email", "")));
+        // account 只对换 Key 有意义
+        assertEquals(Map.of(), signer.headers(USER_IP, PASSWORD_RESET, Map.of("account", "zhang-san")));
+    }
+
+    @Test
+    @DisplayName("内网与本机地址（含 IPv4 映射的 IPv6 写法）不带；紧挨着这些网段的公网地址照常带")
+    void internalAddressesAreNotRelayed() {
+        RelayClientSigner signer = signer(SECRET, false);
+        Map<String, Object> phone = Map.of("phone", "13800138000");
+        for (String ip : List.of("10.0.0.1", "10.255.255.255", "172.16.0.1", "172.31.255.255", "192.168.1.1",
+                "127.0.0.1", "127.255.255.254", "169.254.169.254", "100.64.0.1", "100.127.255.255",
+                "::1", "fc00::1", "fdff:1::1", "fe80::1", "febf::1",
+                "::ffff:10.0.0.1", "::ffff:172.16.0.1", "::ffff:192.168.1.1", "::ffff:127.0.0.1",
+                "::ffff:169.254.1.1", "::ffff:100.64.0.1", "::ffff:a00:1", "0:0:0:0:0:ffff:c0a8:101")) {
+            assertEquals(Map.of(), signer.headers(ip, SMS, phone), ip);
+        }
+        for (String ip : List.of("9.255.255.255", "11.0.0.1", "172.15.255.255", "172.32.0.1", "192.167.1.1",
+                "169.253.1.1", "100.63.255.255", "100.128.0.1", "2001:db8::1", "240e::1", "::ffff:203.0.113.9")) {
+            assertEquals(ip, signer.headers(ip, SMS, phone).get("X-AWD-Relay-Client-IP"), ip);
+        }
+    }
+
+    @Test
+    @DisplayName("密钥按原样参与签名，不去首尾空格")
+    void secretIsUsedVerbatim() throws Exception {
+        Map<String, Object> phone = Map.of("phone", "13800138000");
+        String padded = " " + SECRET + " ";
+        javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec(padded.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        String expected = java.util.HexFormat.of().formatHex(mac.doFinal(
+                ("awd-relay-v1\n" + SAMPLE_TIME + "\n" + USER_IP + "\n" + SMS + "\n13800138000")
+                        .getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals("v1:" + SAMPLE_TIME + ":" + expected,
+                signer(padded, false).headers(USER_IP, SMS, phone).get("X-AWD-Relay-Sig"));
+        // 31 个字符加一个空格就是 32 个，与官网一样算配好了
+        assertEquals(2, signer("x".repeat(31) + " ", false).headers(USER_IP, SMS, phone).size());
     }
 
     @Test
@@ -251,7 +307,7 @@ class RelayClientSignerTest {
                     "sig", String.valueOf(exchange.getRequestHeaders().getFirst("X-AWD-Relay-Sig"))));
             exchange.getRequestBody().readAllBytes();
             byte[] body = "{\"error\":\"too_many_requests\"}".getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(received.size() > 4 ? 429 : 200, body.length);
+            exchange.sendResponseHeaders(received.size() > ALL.size() ? 429 : 200, body.length);
             exchange.getResponseBody().write(body);
             exchange.close();
         });
@@ -275,7 +331,7 @@ class RelayClientSignerTest {
             app.setLevel(appLevel);
         }
 
-        assertEquals(8, received.size());
+        assertEquals(2 * ALL.size(), received.size());
         received.forEach(r -> {
             assertEquals(USER_IP, r.get("ip"));
             assertTrue(r.get("sig").matches("v1:\\d{13}:[0-9a-f]{64}"), r.get("sig"));
@@ -284,7 +340,7 @@ class RelayClientSignerTest {
                 + (e.getThrowableProxy() == null ? "" : ThrowableProxyUtil.asString(e.getThrowableProxy()))).toList());
         assertTrue(text.contains("账户请求失败"), "连不上那几次应当留下日志，否则这条断言是空的");
         assertTrue(text.contains("AWD_RELAY_SIG_SECRET"), "密钥太短应当有提示");
-        for (String secret : List.of(SECRET, "short-secret-value", USER_IP, "v1:" + SAMPLE_TIME)) {
+        for (String secret : List.of(SECRET, "synthetic-password", "short-secret-value", USER_IP, "v1:" + SAMPLE_TIME)) {
             assertFalse(text.contains(secret), "日志里出现了不该出现的内容");
         }
         received.forEach(r -> assertFalse(text.contains(r.get("sig").substring(17)), "日志里出现了签名"));

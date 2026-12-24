@@ -46,7 +46,7 @@ final class AccountLoginExchange {
         return post(transport, objectMapper, baseUrl, path, body, Map.of());
     }
 
-    /** 同上，另带附加请求头（云后端转发发码请求时用，见 {@link RelayClientSigner}）。 */
+    /** 同上，另带附加请求头（云后端转发用户的登录类请求时用，见 {@link RelayClientSigner}）。 */
     static Map<String, Object> post(AccountTransport transport, ObjectMapper objectMapper,
                                     String baseUrl, String path, Map<String, Object> body,
                                     Map<String, String> headers) {
