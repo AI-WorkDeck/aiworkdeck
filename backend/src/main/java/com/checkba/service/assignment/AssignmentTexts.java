@@ -222,11 +222,11 @@ public final class AssignmentTexts {
      * 结果开头那一行：这次看了什么，由程序按读取记录写（dev-board#2509）。schedule 见 FileReadLedger.Reads；
      * names = 读到正文的文件名（已截到前几个），read = 读到的总份数（其中 partial 份只读了一部分），total = 本案文件总数（负数 = 数不出来）。
      */
-    static String seen(Boolean schedule, java.util.List<String> names, int read, int partial, int total) {
+    static String seen(Boolean schedule, java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges, java.util.List<String> names, int read, int partial, int total) {
         java.util.List<String> zh = new java.util.ArrayList<>(), en = new java.util.ArrayList<>();
         if (Boolean.TRUE.equals(schedule)) {
-            zh.add("日程和待办");
-            en.add("calendar and to-dos");
+            zh.add("日程和待办" + rangeZh(ranges));
+            en.add("calendar and to-dos" + rangeEn(ranges));
         }
         if (read > 0) {
             String files = (total < 0 ? read : total) == 1 ? " file" : " files";
@@ -248,6 +248,25 @@ public final class AssignmentTexts {
             enLine += total == 0 ? " This matter has no files." : " No files were read.";
         }
         return LangText.of(zhLine, enLine.strip());
+    }
+
+    /** 只查了一段日期时写明是哪段；有一次没限日期就等于全看了，不写；几次范围不同只说有多个。 */
+    private static String rangeZh(java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges) {
+        if (everything(ranges)) return "";
+        if (ranges.size() > 1) return "（多个日期范围）";
+        var r = ranges.iterator().next();
+        return r.to() == null ? "（" + r.from() + " 起）" : r.from() == null ? "（至 " + r.to() + "）" : "（" + r.from() + " 至 " + r.to() + "）";
+    }
+
+    private static String rangeEn(java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges) {
+        if (everything(ranges)) return "";
+        if (ranges.size() > 1) return " (several date ranges)";
+        var r = ranges.iterator().next();
+        return r.to() == null ? " (from " + r.from() + ")" : r.from() == null ? " (up to " + r.to() + ")" : " (" + r.from() + " to " + r.to() + ")";
+    }
+
+    private static boolean everything(java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges) {
+        return ranges.isEmpty() || ranges.stream().anyMatch(r -> r.from() == null && r.to() == null);
     }
 
     /** 运行一律不读「AI 助手文件」文件夹；里面有文件时写明。文件夹名用界面上的显示名。 */

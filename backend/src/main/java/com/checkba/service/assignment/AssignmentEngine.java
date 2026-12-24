@@ -994,7 +994,7 @@ public class AssignmentEngine {
                 read.add(part ? AssignmentTexts.partialName(name) : name);
             }
             List<String> failed = names(reads.failed().stream().filter(inSet).collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new)));
-            line = AssignmentTexts.seen(reads.schedule(), capped(read), read.size(), partial, matter == null ? -1 : matter.size());
+            line = AssignmentTexts.seen(reads.schedule(), reads.scheduleRanges(), capped(read), read.size(), partial, matter == null ? -1 : matter.size());
             if (!failed.isEmpty()) line += LangText.of("", " ") + AssignmentTexts.couldNotRead(capped(failed), failed.size());
         }
         return assistantFiles ? line + LangText.of("", " ") + AssignmentTexts.assistantFolderNotRead() : line;

@@ -342,6 +342,7 @@ public class TaskTools implements AgentToolComponent {
                 return LangText.of("错误：现在不能查看本案的日程和待办。", "Error: this matter's calendar and to-dos cannot be viewed now.");
             }
             tasks = projectTaskService.listByProjectFor(userId, projectId, from, to, null);
+            com.checkba.service.ai.FileReadLedger.recordScheduleRange(ToolContextHolder.get().conversationId(), from, to);
         } catch (RuntimeException e) {
             log.warn("task_list in a standing-instruction run failed: {}", LogSafe.why(e));
             return LangText.of("错误：本案的日程和待办读取出错，这次没有查到。", "Error: this matter's calendar and to-dos could not be read this time.");

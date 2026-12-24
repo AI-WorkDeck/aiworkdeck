@@ -1709,17 +1709,40 @@ class AssignmentEngineTest {
     }
 
     @Test
+    void theHeaderStatesTheDateRangeWhenOnlyARangeOfTheCalendarWasRead() {
+        var from = java.time.LocalDate.of(2026, 12, 22);
+        var to = java.time.LocalDate.of(2026, 12, 28);
+        var week = new com.checkba.service.ai.FileReadLedger.DateRange(from, to);
+        var later = new com.checkba.service.ai.FileReadLedger.DateRange(from, null);
+        var earlier = new com.checkba.service.ai.FileReadLedger.DateRange(null, to);
+        var all = new com.checkba.service.ai.FileReadLedger.DateRange(null, null);
+        Map<java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange>, List<String>> cases = Map.of(
+                java.util.Set.of(week), List.of("（2026-12-22 至 2026-12-28）", " (2026-12-22 to 2026-12-28)"),
+                java.util.Set.of(later), List.of("（2026-12-22 起）", " (from 2026-12-22)"),
+                java.util.Set.of(earlier), List.of("（至 2026-12-28）", " (up to 2026-12-28)"),
+                java.util.Set.of(week, later), List.of("（多个日期范围）", " (several date ranges)"),
+                java.util.Set.of(all), List.of("", ""),
+                java.util.Set.of(week, all), List.of("", ""));
+        cases.forEach((ranges, shown) -> {
+            var reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(), true, ranges);
+            assertEquals("已看：日程和待办" + shown.get(0) + "。本案没有文件。", engine.basisLine(reads, java.util.Set.of(), false));
+            assertEquals("Read: calendar and to-dos" + shown.get(1) + ". This matter has no files.",
+                    com.checkba.service.AppLanguageScope.call("en-US", () -> engine.basisLine(reads, java.util.Set.of(), false)));
+        });
+    }
+
+    @Test
     void theHeaderLineInEnglishAndWithPartialOrUncountableFiles() {
         java.util.function.Function<java.util.function.Supplier<String>, String> en = t -> com.checkba.service.AppLanguageScope.call("en-US", t::get);
         List<String> two = List.of("a.docx", "b.docx");
-        assertEquals("Read: calendar and to-dos, 2 of 12 files (a.docx, b.docx).", en.apply(() -> AssignmentTexts.seen(true, two, 2, 0, 12)));
+        assertEquals("Read: calendar and to-dos, 2 of 12 files (a.docx, b.docx).", en.apply(() -> AssignmentTexts.seen(true, java.util.Set.of(), two, 2, 0, 12)));
         assertEquals("Read: all 7 files (a.docx, b.docx and others; 3 read only in part). Calendar and to-dos were not read (error).",
-                en.apply(() -> AssignmentTexts.seen(false, two, 7, 3, 7)));
-        assertEquals("Read: 1 of 3 files (a.docx). Calendar and to-dos were not read.", en.apply(() -> AssignmentTexts.seen(null, List.of("a.docx"), 1, 0, 3)));
+                en.apply(() -> AssignmentTexts.seen(false, java.util.Set.of(), two, 7, 3, 7)));
+        assertEquals("Read: 1 of 3 files (a.docx). Calendar and to-dos were not read.", en.apply(() -> AssignmentTexts.seen(null, java.util.Set.of(), List.of("a.docx"), 1, 0, 3)));
         assertEquals("The “AI Assistant Files” folder was not read.", en.apply(AssignmentTexts::assistantFolderNotRead));
-        assertEquals("已看：全部 7 份文件（a.docx、b.docx等，其中 3 份只读了一部分）。没有查看日程和待办。", AssignmentTexts.seen(null, two, 7, 3, 7));
-        assertEquals("已看：日程和待办、2 份文件（a.docx、b.docx）。", AssignmentTexts.seen(true, two, 2, 0, -1));
-        assertEquals("已看：日程和待办。本案没有文件。", AssignmentTexts.seen(true, List.of(), 0, 0, 0));
+        assertEquals("已看：全部 7 份文件（a.docx、b.docx等，其中 3 份只读了一部分）。没有查看日程和待办。", AssignmentTexts.seen(null, java.util.Set.of(), two, 7, 3, 7));
+        assertEquals("已看：日程和待办、2 份文件（a.docx、b.docx）。", AssignmentTexts.seen(true, java.util.Set.of(), two, 2, 0, -1));
+        assertEquals("已看：日程和待办。本案没有文件。", AssignmentTexts.seen(true, java.util.Set.of(), List.of(), 0, 0, 0));
     }
 
     @Test

@@ -806,6 +806,20 @@ class AssistantMatterToolsTest {
     }
 
     @Test
+    void theLedgerKeepsTheDateRangeOfSuccessfulCalendarReadsOnly() {
+        com.checkba.service.ai.FileReadLedger.arm("run-conv");
+        try {
+            inRun("{\"from\":\"2026-12-22\",\"to\":\"2026-12-28\"}", covered, alice);
+            inRun("{\"from\":\"2027-01-01\"}", covered, bob);   // no access: not a read
+            inRun("{\"from\":\"soon\"}", covered, alice);       // not a date: not a read
+            assertEquals(Set.of(new com.checkba.service.ai.FileReadLedger.DateRange(LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 28))),
+                    com.checkba.service.ai.FileReadLedger.of("run-conv").scheduleRanges());
+        } finally {
+            com.checkba.service.ai.FileReadLedger.forget("run-conv");
+        }
+    }
+
+    @Test
     void aFailedCalendarReadInARunIsAnErrorNotAnEmptyCalendar() {
         ProjectTaskService broken = mock(ProjectTaskService.class);
         when(broken.listByProjectFor(any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("db down"));
