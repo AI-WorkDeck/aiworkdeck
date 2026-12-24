@@ -4,7 +4,7 @@
 package com.checkba.controller;
 
 import com.checkba.config.AiModelProperties;
-import com.checkba.model.User;
+import com.checkba.model.entity.User;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.ai.CrossBorderConsentService;
