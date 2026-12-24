@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Seret fail kes ke sini",
     "chooseFiles": "Pilih fail",
     "nothingYet": "Kes ini belum ada kandungan",
+    "cannotOpen": "Projek ini tidak dapat dibuka. Projek mungkin telah dipadamkan, atau anda bukan lagi ahlinya.",
     "fillProfile": "Tambah maklumat kes",
     "editProfile": "Sunting maklumat kes",
     "collapseEditing": "Tutup",

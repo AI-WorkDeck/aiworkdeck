@@ -151,6 +151,7 @@ export default {
     dropTitle: '案件ファイルをここにドロップ',
     chooseFiles: 'ファイルを選択',
     nothingYet: 'この案件にはまだ何もありません',
+    cannotOpen: 'このプロジェクトを開けません。削除されたか、メンバーに含まれていない可能性があります。',
     fillProfile: '案件情報を追加',
     editProfile: '案件情報を編集',
     collapseEditing: '閉じる',

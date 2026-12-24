@@ -167,6 +167,7 @@ export default {
     dropTitle: '把案卷拖到这里',
     chooseFiles: '选择文件',
     nothingYet: '这个案子还没有内容',
+    cannotOpen: '打不开这个项目。可能已被删除，或你不在成员里。',
     fillProfile: '补充案件信息',
     editProfile: '编辑案件信息',
     collapseEditing: '收起',

@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Dava evrakını buraya sürükleyin",
     "chooseFiles": "Dosya seç",
     "nothingYet": "Bu dosyada henüz içerik yok",
+    "cannotOpen": "Bu proje açılamıyor. Silinmiş olabilir veya artık üyesi olmayabilirsiniz.",
     "fillProfile": "Dosya bilgisi ekle",
     "editProfile": "Dosya bilgilerini düzenle",
     "collapseEditing": "Kapat",

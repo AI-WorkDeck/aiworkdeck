@@ -151,6 +151,7 @@ export default {
     dropTitle: 'Seret berkas perkara ke sini',
     chooseFiles: 'Pilih berkas',
     nothingYet: 'Perkara ini belum berisi apa pun',
+    cannotOpen: 'Proyek ini tidak dapat dibuka. Proyek mungkin telah dihapus, atau Anda bukan lagi anggotanya.',
     fillProfile: 'Lengkapi info perkara',
     editProfile: 'Edit info perkara',
     collapseEditing: 'Tutup',

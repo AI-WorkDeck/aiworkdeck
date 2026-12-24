@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Trascina qui il fascicolo",
     "chooseFiles": "Scegli file",
     "nothingYet": "Questa pratica è ancora vuota",
+    "cannotOpen": "Impossibile aprire questo progetto. Potrebbe essere stato eliminato, oppure non ne fai più parte.",
     "fillProfile": "Completa i dati della pratica",
     "editProfile": "Modifica i dati della pratica",
     "collapseEditing": "Chiudi",

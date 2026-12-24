@@ -166,6 +166,7 @@ export default {
     dropTitle: 'Drop the case files here',
     chooseFiles: 'Choose files',
     nothingYet: 'Nothing in this matter yet',
+    cannotOpen: "This project can't be opened. It may have been deleted, or you are no longer a member.",
     fillProfile: 'Add matter details',
     editProfile: 'Edit matter details',
     collapseEditing: 'Close',

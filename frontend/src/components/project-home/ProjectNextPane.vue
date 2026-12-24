@@ -15,7 +15,7 @@
 <template>
   <!-- 内容到齐之前整块不露面：宿主的底色与原来的空态相同，不先冒出一块空白面板 -->
   <view
-    v-show="ready"
+    v-show="ready || refused"
     class="project-next-pane awd-hairline-scroll"
     :data-awd-file-drop="dropShown ? '' : null"
     @dragenter="onDragOver"
@@ -23,7 +23,9 @@
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <view class="next-column">
+    <!-- 打不开这个项目：只有这一句，没有引导、没有按钮 -->
+    <view v-if="refused" class="next-column"><text class="next-nothing next-refused" role="status">{{ $t('projects.next.cannotOpen') }}</text></view>
+    <view v-else class="next-column">
       <!-- 主角 -->
       <view v-if="hero && hero.kind !== 'empty'" class="next-hero" :data-hero="hero.kind">
         <view :key="heroKey" class="next-hero-text" :class="{ 'is-swapped': heroSwapped }">
@@ -195,7 +197,7 @@ import { formatActivityTime } from '@/utils/projectHomeFormat.js'
 import { nativeEvent, nativeDataTransfer, isExternalFileDrag, claimExternalDrop, captureDroppedFiles } from '@/utils/fileTreeExternalDrop.js'
 import { isDone } from '@/components/calendar/taskUtils.js'
 import { taskStore, loadProjectTasks, updateTask, subscribe } from '@/utils/taskStore.js'
-import { SLOW_MS, loadOverview, overviewPart, profileField } from '@/utils/projectOverviewStore.js'
+import { SLOW_MS, loadOverview, overviewPart, profileField, projectRefused } from '@/utils/projectOverviewStore.js'
 import { GROUP_LIMIT, chooseHero, urgentTask, heroActions, heroPeers, peersText, heroTimeLine, taskWhen, buildTaskRows, isMine, fileRows, loadErrorText, msToNextMidnight } from '@/components/project-home/overviewNext.js'
 import { DOUBLE_CLICK_MS, clickedJustNow, createActionGuard, dropHeldKey, dropKey, pressedOnCover, shieldEnter } from '@/components/project-home/actionGuard.js'
 import { completeNextStep, restoreNextStep, saveErrorText } from '@/components/project-home/profileWrites.js'
@@ -295,6 +297,9 @@ export default {
     ready() {
       return !!this.access && !this.whoAmIPending && !this.heroWithheld && this.tasksReady && this.profileReady && (this.filesReady || !this.heroNeedsFiles)
     },
+    refused() {
+      return projectRefused(this.projectId)
+    },
     settled() {
       return this.ready && this.filesReady
     },
@@ -312,8 +317,14 @@ export default {
      */
     shownError() {
       if (this.tasksUnread) return this.tasksUnread
+      if (this.rules.isClient) return this.clientUnread
       const told = this.homeOpen && !this.rules.provisional && !!urgentTask(this.tasks, this.rules, this.now)
       return (!told && this.partError('profile')) || this.partError('files')
+    },
+    /** 客户（或身份读不到、先按客户处理的人）平时不拿错误打扰他；但一样都没读到时要说，不能说成「还没有内容」 */
+    clientUnread() {
+      const { error, data } = overviewPart(this.projectId, 'profile') || {}
+      return !this.taskList.rows.length && ((!data && error) || (!(this.taskEntry && this.taskEntry.loadedAt) && this.tasksError)) || null
     },
     tasksUnread() {
       return this.rules.isClient || (this.taskEntry && this.taskEntry.loadedAt) ? null : this.tasksError
@@ -448,12 +459,12 @@ export default {
       return this.rules.canEdit && !this.showFiles
     },
     showNothing() {
-      return this.settled && !this.rules.canEdit && !this.loadError && (!this.hero || this.hero.kind === 'empty')
+      return this.settled && !this.rules.canEdit && !this.loadError && !this.shownError && (!this.hero || this.hero.kind === 'empty')
         && !this.taskList.rows.length && !this.files.recent.length && !this.showConversations
     },
     /** 投放区露着：App.vue 据此不把拖进来的文件夹当成「打开为项目」，导入进行中也一样 */
     dropShown() {
-      return this.showDropZone || this.showDropStrip || (this.importing && this.rules.canEdit)
+      return !this.refused && (this.showDropZone || this.showDropStrip || (this.importing && this.rules.canEdit))
     },
   },
   watch: {
@@ -734,7 +745,7 @@ export default {
     },
     /** 所有写动作的唯一入口 */
     beginWrite() {
-      return this.rules.canEdit && !this.dialogOpen && this.guard.begin()
+      return this.rules.canEdit && !this.refused && !this.dialogOpen && this.guard.begin()
     },
     /** task 为空 = 手填的下一步；event 只用来分辨键盘触发（click.detail 为 0）；rowKey = 从列表哪一行点的，主角上点的为空 */
     async complete(task, event, rowKey = '') {

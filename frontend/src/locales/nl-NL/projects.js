@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Sleep het dossier hierheen",
     "chooseFiles": "Bestanden kiezen",
     "nothingYet": "Deze zaak is nog leeg",
+    "cannotOpen": "Dit project kan niet worden geopend. Het is mogelijk verwijderd, of u bent geen lid meer.",
     "fillProfile": "Zaakgegevens aanvullen",
     "editProfile": "Zaakgegevens bewerken",
     "collapseEditing": "Sluiten",

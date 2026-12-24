@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Suelta aquí el expediente",
     "chooseFiles": "Elegir archivos",
     "nothingYet": "Este asunto aún está vacío",
+    "cannotOpen": "No se puede abrir este proyecto. Es posible que se haya eliminado o que ya no figure entre sus miembros.",
     "fillProfile": "Completar datos del asunto",
     "editProfile": "Editar datos del asunto",
     "collapseEditing": "Cerrar",

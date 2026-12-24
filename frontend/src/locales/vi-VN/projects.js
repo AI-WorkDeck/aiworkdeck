@@ -151,6 +151,7 @@ export default {
     dropTitle: 'Kéo hồ sơ vụ việc vào đây',
     chooseFiles: 'Chọn tệp',
     nothingYet: 'Vụ việc này chưa có gì',
+    cannotOpen: 'Không thể mở dự án này. Dự án có thể đã bị xóa hoặc bạn không còn là thành viên.',
     fillProfile: 'Bổ sung thông tin vụ việc',
     editProfile: 'Sửa thông tin vụ việc',
     collapseEditing: 'Đóng',

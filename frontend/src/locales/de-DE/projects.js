@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Akten hier ablegen",
     "chooseFiles": "Dateien auswählen",
     "nothingYet": "Dieses Mandat ist noch leer",
+    "cannotOpen": "Dieses Projekt lässt sich nicht öffnen. Möglicherweise wurde es gelöscht, oder Sie sind kein Mitglied mehr.",
     "fillProfile": "Mandatsdaten ergänzen",
     "editProfile": "Mandatsdaten bearbeiten",
     "collapseEditing": "Schließen",

@@ -151,6 +151,7 @@ export default {
     dropTitle: 'ลากแฟ้มคดีมาวางที่นี่',
     chooseFiles: 'เลือกไฟล์',
     nothingYet: 'คดีนี้ยังไม่มีเนื้อหา',
+    cannotOpen: 'เปิดโปรเจกต์นี้ไม่ได้ อาจถูกลบไปแล้ว หรือคุณไม่ได้เป็นสมาชิก',
     fillProfile: 'เพิ่มข้อมูลคดี',
     editProfile: 'แก้ไขข้อมูลคดี',
     collapseEditing: 'ปิด',

@@ -96,6 +96,15 @@ export function overviewPart(projectId, part) {
   return entry && entry[part]
 }
 
+/**
+ * 后端说我打不开这个项目：不是成员、被移出，或项目已经不在。案件信息对每个成员（含客户）都可读，被拒只有这一种意思。
+ * 断网、超时、服务器内部错误不带 reason，不算。
+ */
+export function projectRefused(projectId) {
+  const part = overviewPart(projectId, 'profile')
+  return !!(part && part.error) && part.error.reason === 'FORBIDDEN'
+}
+
 const profileListeners = []
 /** 案件信息有了新的一份（读到、存成）时通知 */
 export function onProfileWritten(fn) {

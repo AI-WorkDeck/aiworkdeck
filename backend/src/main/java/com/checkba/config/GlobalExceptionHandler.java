@@ -258,9 +258,10 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
-    /** dev-board#2641: 没有项目写权限：与原来的回包相同，多带 reason=FORBIDDEN。 */
-    @ExceptionHandler(com.checkba.exception.ProjectWriteForbiddenException.class)
-    public ResponseEntity<Map<String, Object>> handleWriteForbidden(com.checkba.exception.ProjectWriteForbiddenException e) {
+    /** dev-board#2641: 没有项目读或写权限：与原来的回包相同，多带 reason=FORBIDDEN。 */
+    @ExceptionHandler({com.checkba.exception.ProjectWriteForbiddenException.class,
+            com.checkba.exception.ProjectReadForbiddenException.class})
+    public ResponseEntity<Map<String, Object>> handleProjectForbidden(IllegalArgumentException e) {
         ResponseEntity<Map<String, Object>> response = handleIllegalArgumentException(e);
         response.getBody().put("reason", com.checkba.exception.ProjectWriteForbiddenException.REASON);
         return response;

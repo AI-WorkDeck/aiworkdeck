@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Déposez ici les pièces du dossier",
     "chooseFiles": "Choisir des fichiers",
     "nothingYet": "Ce dossier est encore vide",
+    "cannotOpen": "Impossible d’ouvrir ce projet. Il a peut-être été supprimé, ou vous n’en êtes plus membre.",
     "fillProfile": "Compléter les infos du dossier",
     "editProfile": "Modifier les infos du dossier",
     "collapseEditing": "Fermer",

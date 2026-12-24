@@ -151,6 +151,7 @@ export default {
     dropTitle: '把案卷拖到這裡',
     chooseFiles: '選擇檔案',
     nothingYet: '這個案子還沒有內容',
+    cannotOpen: '打不開這個專案。可能已被刪除，或你不在成員裡。',
     fillProfile: '補充案件資訊',
     editProfile: '編輯案件資訊',
     collapseEditing: '收合',

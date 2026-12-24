@@ -5,7 +5,7 @@
 import { importDroppedFiles, chooseAndImportFiles } from '@/utils/projectImport.js'
 import { DIGEST_MS } from '@/utils/taskReminders.js'
 import { loadProjectTasks } from '@/utils/taskStore.js'
-import { SLOW_MS, adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
+import { SLOW_MS, adoptProjectFiles, clearProjectTreeSource, expireOverviewPart, loadOverviewPart, overviewPart, projectRefused, setProjectTreeSource } from '@/utils/projectOverviewStore.js'
 import { t } from '@/i18n'
 import { errorText } from '@/utils/errorToast.js'
 import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
@@ -46,20 +46,25 @@ export const projectOverviewPaneComputed = {
   },
   /**
    * 中间是律师的概览主列、一个标签都没有：标签栏不占空带，「＋」里的新建在主列里有。
-   * 客户的主列里没有这些入口，他的标签栏始终在（身份未知、主列还没有内容时也先留着）；对话模式的「收起画布」在这条里，也留着。
+   * 客户的主列里没有这些入口，他的标签栏始终在（身份未知、主列还没有内容时也先留着）；打不开的项目里没有可新建的地方，收起；对话模式的「收起画布」在这条里，也留着。
    */
   overviewHidesTabs() {
-    return this.overviewSettled && this.overviewReady && !this.isChatMode && this.overviewAudience === 'lawyer'
+    if (!this.overviewSettled || this.isChatMode) return false
+    return this.overviewRefused || (this.overviewReady && this.overviewAudience === 'lawyer')
+  },
+  /** 打不开这个项目：不管左栏开着什么，中间都由概览主列说明，不给「选择文件开始工作」 */
+  overviewRefused() {
+    return this.hasNamedProject && projectRefused(this.projectId)
   },
   /** 左栏的「项目概览」面板正露着 */
   overviewHomeOpen() {
     return this.leftPaneKey === 'home' && !this.sidebarCollapsed && !this.isChatMode
   },
   showProjectNext() {
-    return this.overviewSettled && overviewCenterMode({
+    return this.overviewSettled && (this.overviewRefused || overviewCenterMode({
       audience: this.overviewAudience,
       homeOpen: this.overviewHomeOpen,
-    }) === 'overview'
+    }) === 'overview')
   },
   /** 我在这份案卷里的成员角色；项目主人不一定在名单里 */
   overviewRole() {
@@ -234,6 +239,8 @@ export const projectOverviewPaneMethods = {
   /** 成员名单被后端拒绝：他可能已经从律师变成了客户，上次的记录作废。断网、超时不算 */
   forgetOverviewAccess(error) {
     if (!isRefusal(error)) return
+    // 客户也拿不到名单；案件信息只对成员可读，问它才分得清「成了客户」与「打不开了」
+    loadOverviewPart(this.projectId, 'profile', { force: true })
     const who = accessOwner()
     const saved = uni.getStorageSync(OVERVIEW_ACCESS_KEY)
     if (saved && saved.who === who) uni.setStorageSync(OVERVIEW_ACCESS_KEY, rememberAccess(saved, { who, userId: saved.userId, projectId: this.projectId, client: true }))

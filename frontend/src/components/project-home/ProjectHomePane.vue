@@ -12,7 +12,9 @@
 -->
 <template>
   <view class="project-home-pane" :class="{ 'is-compact': compact }">
-    <view class="home-column">
+    <!-- 打不开这个项目：之前读到过的也一并撤下 -->
+    <text v-if="refused" class="home-refused" role="status">{{ $t('projects.next.cannotOpen') }}</text>
+    <view v-else class="home-column">
       <ProfileHeader
         v-if="profileRead"
         ref="profileHeader"
@@ -57,7 +59,7 @@ import { isLiveRun, loadErrorText } from '@/components/project-home/overviewNext
 import { templateProfileLine } from '@/utils/projectHomeFormat.js'
 import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
 import { onSessionChanged } from '@/utils/auth.js'
-import { loadOverview, loadOverviewPart, overviewPart } from '@/utils/projectOverviewStore.js'
+import { loadOverview, loadOverviewPart, overviewPart, projectRefused } from '@/utils/projectOverviewStore.js'
 
 export default {
   name: 'ProjectHomePane',
@@ -82,6 +84,9 @@ export default {
   computed: {
     isLawyer() {
       return !!this.access && !this.access.isClient
+    },
+    refused() {
+      return projectRefused(this.projectId)
     },
     /** 读到过（五项都空也算读到：那才是真的没填过） */
     profileRead() {

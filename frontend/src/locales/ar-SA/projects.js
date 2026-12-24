@@ -151,6 +151,7 @@ export default {
     "dropTitle": "اسحب ملفات القضية إلى هنا",
     "chooseFiles": "اختيار الملفات",
     "nothingYet": "لا يوجد محتوى في هذه القضية بعد",
+    "cannotOpen": "يتعذر فتح هذا المشروع. ربما تم حذفه، أو لم تعد عضوًا فيه.",
     "fillProfile": "إضافة بيانات القضية",
     "editProfile": "تعديل بيانات القضية",
     "collapseEditing": "إغلاق",

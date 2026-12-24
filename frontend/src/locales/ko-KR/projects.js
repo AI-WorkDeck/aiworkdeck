@@ -151,6 +151,7 @@ export default {
     dropTitle: '사건 파일을 여기에 끌어다 놓기',
     chooseFiles: '파일 선택',
     nothingYet: '이 사건에는 아직 내용이 없습니다',
+    cannotOpen: '이 프로젝트를 열 수 없습니다. 삭제되었거나 구성원에 포함되어 있지 않을 수 있습니다.',
     fillProfile: '사건 정보 추가',
     editProfile: '사건 정보 편집',
     collapseEditing: '닫기',

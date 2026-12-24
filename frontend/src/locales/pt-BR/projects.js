@@ -151,6 +151,7 @@ export default {
     "dropTitle": "Solte os arquivos do caso aqui",
     "chooseFiles": "Escolher arquivos",
     "nothingYet": "Este caso ainda está vazio",
+    "cannotOpen": "Não é possível abrir este projeto. Ele pode ter sido excluído ou você não é mais membro.",
     "fillProfile": "Completar dados do caso",
     "editProfile": "Editar dados do caso",
     "collapseEditing": "Fechar",
