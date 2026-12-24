@@ -80,6 +80,9 @@ class SignInChangeServiceTest {
     @Autowired private AccountBindingRepository bindings;
     @Autowired private SystemSettingRepository settingRepository;
     @Autowired private PlatformTransactionManager transactions;
+    @Autowired private com.checkba.repository.UserCrossBorderConsentRepository consents;
+    @Autowired private com.checkba.repository.UserCrossBorderConsentRecordRepository consentRecords;
+    @Autowired private jakarta.persistence.EntityManager entityManager;
 
     /** 官网那份清单；offline = 官网连不上。 */
     private final List<SignInChange> list = new ArrayList<>();
@@ -121,6 +124,10 @@ class SignInChangeServiceTest {
         });
         service = new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys,
                 pushDevices, deliveries, transactions);
+        consents.deleteAll();
+        consentRecords.deleteAll();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "consentRecords", new com.checkba.service.ai.CrossBorderConsentRecordService(
+                consentRecords, consents, bindings, settings, entityManager, transactions));
     }
 
     @Test
@@ -294,6 +301,22 @@ class SignInChangeServiceTest {
         assertTrue(aiKeys.findByUserId(OWNER).isEmpty());
         assertTrue(pushDevices.findAll().stream().noneMatch(d -> d.getUserId() == OWNER));
         assertNotNull(tokens.resolve(stranger));
+    }
+
+    /** dev-board#2650: closed on the website, so the three years start here too; otherwise the records would never be deleted. */
+    @Test
+    void aDeletedAccountStartsTheRetentionOfItsConsentRecords() {
+        for (long user : new long[]{OWNER, OTHER})
+            consentRecords.save(new com.checkba.model.entity.UserCrossBorderConsentRecord(user, null, "yes", Instant.now(), Instant.now(), "2026-10-29", "live"));
+        list.add(everything(1));
+        service.poll();
+        assertTrue(consentRecords.findAll().stream().allMatch(r -> r.getClosedAt() == null), "signing out everywhere closes nothing");
+        list.add(new SignInChange(2, "acc-owner", true, Instant.now(), List.of(), true));
+        service.poll();
+        var closed = consentRecords.findByUserIdOrderByAnsweredAt(OWNER).get(0);
+        assertNotNull(closed.getClosedAt());
+        assertEquals("acc-owner", closed.getAccountId());
+        assertNull(consentRecords.findByUserIdOrderByAnsweredAt(OTHER).get(0).getClosedAt());
     }
 
     private static SignInChange everything(long id, String... keys) {
