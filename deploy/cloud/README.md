@@ -144,9 +144,23 @@
 | `<实例>-heap` | 堆占用 ≥90% `-Xmx` | 3 |
 | `<实例>-dbpool` | Hikari 有线程在排队取连接 | 3 |
 | `<标签>-disk` | 可用 <10% 或 <5GB | 2 |
+| `<站点>-ai`（可选，`AWD_HC_AI_SITES`） | 官网 AI 网关 15 分钟内被拒 ≥3 条且 0 条成功 | 1（窗口自带去抖） |
 
 报一次后保持安静直到恢复（恢复只发邮件，短信模板只有「失败」一种），持续故障每 6 小时再提醒。
 `--dry-run` 只打印不发、不写状态；`--test` 发一条测试告警。阈值见 `deploy/ops/health-check.env.example`。
+
+**官网 AI 网关**（dev-board#1783：11-17 国内站对所有 AI 请求回 503 `reconciliation_required`，页面照常、无人报警）：
+被拒请求在写 `platform_ai_request` 之前就返回，库里没有痕迹，所以读的是 nginx 访问日志——不改官网代码，
+按请求路径与状态码：2xx 成功，5xx/429 算平台侧拒绝，其余（402 额度不足、401、499 客户端断开）不计。
+报过之后见到 1 条成功即恢复；没人再用时要 180 分钟内无被拒才算恢复，避免「被拒→用户走开→又来」来回报。
+流式回复中途出错 nginx 仍记 200，这条检查看不到（那种不是「全拒」）。日志按天切，窗口跨零点会顺带读当天切出的
+未压缩文件。国际站对话由桌面端直连 OpenRouter，官网只经手取 key（`/api/account/ai-key`），所以新加坡把它也计入。
+北京的日志是 `0600 www`，动态用户读不到，需 drop-in 让巡检以 `www` 身份跑（仍是只读文件系统 + 自己的状态目录）：
+```bash
+mkdir -p /etc/systemd/system/awd-health-check.service.d
+printf '[Service]\nUser=www\n' > /etc/systemd/system/awd-health-check.service.d/ai-log.conf
+systemctl daemon-reload
+```
 离线自测：`python3 -I deploy/ops/awd-health-check_test.py`。
 
 安装（每台跑后端的机器各一次，root）：

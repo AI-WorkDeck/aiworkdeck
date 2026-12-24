@@ -3,13 +3,16 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Offline test for awd-health-check.py: fake actuator on a random loopback port,
 no alert channel configured (nothing is sent). Run: python3 deploy/ops/awd-health-check_test.py"""
+import datetime
 import http.server
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "awd-health-check.py")
@@ -98,6 +101,106 @@ class HealthCheckTest(unittest.TestCase):
                                   "AWD_HC_STATE": os.path.join(self.dir, "s.json")}).stdout
         self.assertIn("FAIL t-health unreachable", out)
         self.assertFalse(os.path.exists(os.path.join(self.dir, "s.json")))
+
+    def test_ai_check_off_by_default(self):
+        self.assertNotIn("-ai ", self.run_check())
+
+
+CHAT = "/api/account/ai/v1/chat/completions"
+
+
+def access(ago, status, url=CHAT, method="POST", now=None):
+    """One nginx "combined" line, `ago` seconds before `now`, in +0800 like the servers."""
+    t = datetime.datetime.fromtimestamp((now or time.time()) - ago, datetime.timezone(datetime.timedelta(hours=8)))
+    return (f'203.0.113.9 - - [{t.strftime("%d")}/{"Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[t.month - 1]}'
+            f'/{t.strftime("%Y:%H:%M:%S")} +0800] "{method} {url} HTTP/1.1" {status} 120 "-" "ua"\n')
+
+
+class AiGatewayTest(unittest.TestCase):
+    """dev-board#1783: the website AI gateway refuses every request while pages still load."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.log = os.path.join(self.dir, "www.example.log")
+        self.reset()
+
+    def write(self, *lines, path=None):
+        with open(path or self.log, "a") as f:
+            f.writelines(lines)
+
+    def reset(self, *lines):
+        open(self.log, "w").close()
+        self.write(*lines)
+
+    def run_ai(self, *args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("SMS_", "RESEND", "AWD_HC_"))}
+        env.update(AWD_HC_TARGETS="", AWD_HC_DISK_PATHS="", AWD_HC_AI_SITES=f"cn={self.log}",
+                   AWD_HC_STATE=os.path.join(self.dir, "state.json"))
+        return subprocess.run([sys.executable, "-I", SCRIPT, *args], env=env, capture_output=True, text=True, check=True).stdout
+
+    def test_all_refused_alerts_once_then_recovers_on_success(self):
+        self.write(access(3000, 200), access(600, 503), access(300, 503), access(60, 503))
+        out = self.run_ai()
+        self.assertIn("FAIL cn-ai AI gateway 0 ok / 3 refused in 15min", out)
+        self.assertIn("alert -> sms: not configured; email: not configured", out)
+        self.assertNotIn("alert", self.run_ai())  # quiet until recovery or the repeat window
+        self.write(access(1, 200))
+        out = self.run_ai()
+        self.assertIn("OK   cn-ai AI gateway 1 ok / 3 refused", out)
+        self.assertIn("recovered", out)
+        self.assertNotIn("recovered", self.run_ai())
+
+    def test_no_alert_when_some_succeed_or_too_few_or_user_errors(self):
+        self.write(access(500, 503), access(400, 503), access(300, 503), access(200, 200))
+        self.assertIn("OK   cn-ai AI gateway 1 ok / 3 refused", self.run_ai())
+        self.reset(access(500, 503), access(400, 502))  # only two refusals
+        self.assertIn("OK   cn-ai AI gateway 0 ok / 2 refused", self.run_ai())
+        # per-user 4xx, client hang-ups, other endpoints, and refusals older than the window do not count
+        self.reset(access(1200, 503), access(500, 402), access(400, 401), access(300, 499),
+                   access(200, 503, url="/api/account/ai/v1/usage"), access(100, 503, method="GET", url="/zh"))
+        self.assertIn("OK   cn-ai AI gateway 0 ok / 0 refused", self.run_ai())
+
+    def test_trickle_of_refusals_does_not_flap(self):
+        self.write(access(800, 503), access(700, 503), access(600, 429))
+        self.assertIn("alert", self.run_ai())
+        self.reset(access(2400, 503), access(60, 499))  # window empty, refusal 40 min ago: still down
+        out = self.run_ai()
+        self.assertIn("FAIL cn-ai AI gateway 0 ok / 0 refused in 15min, 1 refused in 180min", out)
+        self.assertNotIn("recovered", out)
+        self.reset(access(11000, 503))  # three hours with no refusal: clean recovery
+        self.assertIn("recovered", self.run_ai())
+
+    def test_window_spans_rotated_file_and_query_string(self):
+        rotated = self.log + "-20261224"
+        self.write(access(400, 503, url=CHAT + "?x=1"), access(300, 502), path=rotated)
+        self.write(access(30, 503))
+        self.write(access(30, 503), path=self.log + "-20261223.gz")  # compressed history is ignored
+        self.assertIn("FAIL cn-ai AI gateway 0 ok / 3 refused", self.run_ai("--dry-run"))
+
+    def test_unreadable_log_alerts_after_two_runs(self):
+        os.remove(self.log)
+        self.assertNotIn("alert", self.run_ai())
+        out = self.run_ai()
+        self.assertIn("FAIL cn-ai", out)
+        self.assertIn("FileNotFoundError", out)
+        self.assertIn("alert", out)
+
+
+class AccessLogReaderTest(unittest.TestCase):
+    def test_backward_reader_crosses_block_boundaries(self):
+        sys.dont_write_bytecode = True  # no __pycache__ next to the script
+        spec = importlib.util.spec_from_file_location("hc", SCRIPT)
+        hc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hc)
+        now = int(time.time())
+        with tempfile.NamedTemporaryFile("w", suffix=".log", delete=False) as f:
+            for i in range(6000, 0, -1):  # ~600 KB, several 256 KB blocks
+                f.write(access(i, 200 if i % 2 else 503, now=now))
+        rows = hc.access_lines(f.name, now - 900)
+        os.remove(f.name)
+        self.assertEqual(len(rows), 900)
+        self.assertEqual(sum(s == "503" for _, _, s in rows), 450)
+        self.assertTrue(all(u == CHAT for _, u, _ in rows))
 
 
 if __name__ == "__main__":
