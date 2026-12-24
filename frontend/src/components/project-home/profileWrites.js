@@ -9,6 +9,7 @@ import { t } from '@/i18n'
 import { getCurrentUser, onSessionChanged } from '@/utils/auth.js'
 import { errorText } from '@/utils/errorToast.js'
 import { showActionToast } from '@/utils/toast.js'
+import { registerQuitSave } from '@/utils/desktopQuitGuard.js'
 import { toUserMessage } from '@/utils/userMessage.js'
 import { SLOW_MS, loadOverviewPart, onProfileWritten, putOverviewPart, putProfileField } from '@/utils/projectOverviewStore.js'
 import { noteTasksChangedElsewhere } from '@/utils/taskStore.js'
@@ -79,6 +80,37 @@ export function takeDraft(projectId, fieldKey) {
   drafts.delete(keyOf(projectId, fieldKey))
   return draft
 }
+
+// ---- 退出应用（Cmd+Q、关窗口）：先把写到一半的存下来 ----
+/** 等在途写入的上限。请求已经发出，超过了也不丢：后端停之前会把手上的请求做完 */
+const QUIT_WAIT_MS = 1500
+const running = new Set()
+const tracked = (write) => (...args) => {
+  const run = write(...args)
+  running.add(run)
+  const off = () => running.delete(run)
+  run.then(off, off)
+  return run
+}
+const editors = new Set()
+/** 正开着的编辑框登记在这里：退出前叫它提交；返回 true 表示有字存不了、要他自己决定。返回取消登记 */
+export function onQuitCommit(commit) {
+  editors.add(commit)
+  return () => editors.delete(commit)
+}
+/**
+ * 退出守卫（utils/desktopQuitGuard.js）来问。后端答了但没存（被别人改过、无权、出错）：拦下这次退出，字还在框里；
+ * 后端没有应答：不拦，否则后端坏了就退不出去。
+ */
+registerQuitSave('profile-writes', async () => {
+  let failed = 0
+  for (const commit of [...editors]) if (commit()) failed++
+  let timer
+  const limit = new Promise((resolve) => { timer = setTimeout(() => resolve([]), QUIT_WAIT_MS) })
+  const results = await Promise.race([Promise.all(running), limit])
+  clearTimeout(timer)
+  return { failed: failed + results.filter((r) => r.state === 'changed' || (['failed', 'forbidden'].includes(r.state) && typeof r.error.code === 'number')).length }
+})
 
 // ---- 同一个字段的写一个接一个：后一次要拿前一次存成的值作原值 ----
 const lines = new Map()
@@ -185,7 +217,7 @@ const saves = new Map()
  * 返回 { state, expected, error, known }；state：saved | changed 被别人改过 | forbidden | failed |
  * superseded 他又存了更新的，这次不必再说 | gone 换了身份 | expired 登录过期（字已经在这里留好）。
  */
-export async function saveField(projectId, fieldKey, value, expected) {
+export const saveField = tracked(async function saveField(projectId, fieldKey, value, expected) {
   let sent = expected
   const key = keyOf(projectId, fieldKey)
   const who = owner() // 回来时可能已经读不到他是谁了
@@ -215,7 +247,7 @@ export async function saveField(projectId, fieldKey, value, expected) {
   } finally {
     if (saves.get(key) === mine) saves.delete(key)
   }
-}
+})
 
 // ---- 手填的下一步 ----
 
@@ -245,7 +277,7 @@ onProfileWritten((projectId, fields) => {
  * 标为完成：后端一次做完（记一条已完成的任务、清空这一句）。text = 他看到的那一句。
  * 旧服务器没有这个接口（HTTP 404 或 405）：确认没被改过再清空，不记任务，返回 oldServer。每次都先试新接口。
  */
-export async function completeNextStep(projectId, text) {
+export const completeNextStep = tracked(async function completeNextStep(projectId, text) {
   const who = owner()
   const key = attemptKey(projectId)
   let attempt = attempts.get(key)
@@ -273,10 +305,10 @@ export async function completeNextStep(projectId, text) {
   } catch (e) {
     return failure(projectId, NEXT_STEP, e, who)
   }
-}
+})
 
 /** 撤销完成：写回原文、删掉那条任务。那条任务已经被改过就留着（taskKept）；这一句已有新内容就什么都不动 */
-export async function restoreNextStep(projectId, { taskUid, text }) {
+export const restoreNextStep = tracked(async function restoreNextStep(projectId, { taskUid, text }) {
   const who = owner()
   let taskKept = false
   const run = inLine(projectId, NEXT_STEP, async ({ expired, land }) => {
@@ -303,7 +335,7 @@ export async function restoreNextStep(projectId, { taskUid, text }) {
   } catch (e) {
     return failure(projectId, NEXT_STEP, e, who)
   }
-}
+})
 
 onSessionChanged((event) => {
   session++

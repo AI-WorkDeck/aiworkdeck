@@ -107,7 +107,7 @@ import { t } from '@/i18n'
 import AwdSelect from '@/components/AwdSelect.vue'
 import LinkGlyph from '@/components/project-home/LinkGlyph.vue'
 import { CONFIRM_MS, dropEarlyPick, dropKey } from '@/components/project-home/actionGuard.js'
-import { keepDraft, onFieldSaved, sameValue, storedValue, takeDraft } from '@/components/project-home/profileWrites.js'
+import { keepDraft, onFieldSaved, onQuitCommit, sameValue, storedValue, takeDraft } from '@/components/project-home/profileWrites.js'
 
 // 用 getter 动态取词，确保热切换语言时立即生效
 const PLACEHOLDERS = {
@@ -178,6 +178,7 @@ export default {
   },
   beforeUnmount() {
     if (this.offSaved) this.offSaved()
+    if (this.offQuit) this.offQuit()
     this.leaveField()
     clearTimeout(this.quietTimer)
   },
@@ -198,6 +199,7 @@ export default {
     // 捕获段：赶在 AwdSelect 自己的回车处理之前。按住不放的重复键由 ProjectHomePane 在外层统一拦掉
     this.$el.addEventListener('keydown', this.onPanelKey, true)
     this.offSaved = onFieldSaved(this.rebase)
+    this.offQuit = onQuitCommit(this.commitForQuit)
     // 都挂捕获段：uni 的 input 在自己的输入框上就把这几个事件拦下，冒泡段收不到
     this.$el.addEventListener('compositionstart', () => { this.composing = true }, true)
     this.$el.addEventListener('compositionend', () => { this.composing = false; this.onNativeInput() }, true)
@@ -252,6 +254,17 @@ export default {
         this.readBox()
         this.commitEdit()
       } else if (this.stash() && this.conflict !== null) this.sayUnsaved()
+    },
+    /** 退出应用之前。正提示着「被改过」：存不了，要他自己按回车或 Esc 决定，返回 true */
+    commitForQuit() {
+      if (this.conflict === null) {
+        this.untouched = false // 上次没存成还给他的也试一次：退出之后就没有了。有没有被别人改过由后端比对
+        this.leaveField()
+        return false
+      }
+      this.applySaves()
+      this.readBox()
+      return !!this.editingKey && !sameValue(this.draft, this.opened)
     },
     leaveEdit() {
       if (this.stash()) this.sayUnsaved()

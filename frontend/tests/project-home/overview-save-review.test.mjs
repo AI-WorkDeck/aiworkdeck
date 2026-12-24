@@ -356,3 +356,87 @@ run('打字途中被改成只读：与保存被拒时一样，说一声、字摆
     me.end()
   }
 })
+
+// ---- 退出应用（Cmd+Q、关窗口、Windows 点右上角）：主进程等渲染进程回话之后才停后端 ----
+/** 照 App.vue 的接法用真的退出守卫；返回它给主进程的回话。stopBackend 之后的请求一律连不上 */
+async function quit(me, { stopBackend = false } = {}) {
+  const { createDesktopQuitGuard, flushQuitWorkbenches } = me.app.load('utils/desktopQuitGuard.js')
+  if (stopBackend) for (const name of ['saveProjectProfileField', 'completeProjectNextStep']) me.api[name] = async () => { throw { errMsg: 'request:fail' } }
+  let reply = null, waited = 0
+  createDesktopQuitGuard({ prepare: async () => ({ ready: true }), abort: async () => ({ paused: 0 }), flush: flushQuitWorkbenches, progress: () => {}, errorText: (k) => k }).prepare().then((r) => { reply = r })
+  while (!reply && waited < 20000) { await me.pass(50); waited += 50 }
+  return { ...reply, waited }
+}
+async function quitting(ctx, host, key, net = '0') {
+  const { w, me } = await writing(ctx, host, key)
+  w.setNet(net); me.api = w.api
+  return { w, me }
+}
+
+run('写到一半退出应用：先存下再回话，后端在这之后才停', async (ctx) => {
+  for (const host of both) for (const key of ['client', 'nextStep']) for (const net of ['0', '300']) {
+    const { w, me } = await quitting(ctx, host, key, net)
+    const reply = await quit(me)
+    assert.equal(reply.ok, true, host + key + net)
+    assert.equal(w.db.fields[key], '我写的', '回话时已经落库')
+    assert.deepEqual(w.db.sent.length, 1)
+    me.end()
+  }
+})
+
+run('刚按完回车、刚切走左栏就退出：等在途的那次；什么都没写就不耽误', async (ctx) => {
+  const { w, me } = await quitting(ctx, 'workbench', 'client', '300')
+  await me.press('Enter'); me.host.closeLeft(); await me.pass(20)
+  assert.equal((await quit(me)).ok, true)
+  assert.equal(w.db.fields.client, '我写的')
+  me.end()
+  const idle = await writing(ctx, 'workbench', 'client', '')
+  const reply = await quit(idle.me)
+  assert.ok(reply.ok && reply.waited <= 100, String(reply.waited))
+  assert.equal(idle.w.db.writes.length, 0)
+  idle.me.end()
+})
+
+run('退出时才发现已被别人改过，或正提示着：不盖掉、不悄悄丢，拦下这次退出，字还在；决定之后就能退', async (ctx) => {
+  for (const shown of [false, true]) {
+    const { w, me } = await quitting(ctx, 'workbench', 'client')
+    w.db.fields.client = '同事的'
+    if (shown) { await me.press('Enter'); await me.pass(1500) }
+    assert.deepEqual([(await quit(me)).ok, w.db.fields.client, me.input().value], [false, '同事的', '我写的'], String(shown))
+    assert.equal(me.home.$('.profile-conflict-text').textContent, '同事的')
+    await me.pass(1500); window.HTMLElement.prototype.focus.call(me.input()); await me.press('Escape')
+    assert.equal((await quit(me)).ok, true)
+    me.end()
+  }
+})
+
+run('刚才没存成、还给他的字，后端已经恢复：退出时再存一次', async (ctx) => {
+  const { w, me } = await quitting(ctx, 'workbench', 'client', 'fail')
+  await blur(); await me.pass(1000)
+  assert.notEqual(w.db.fields.client, '我写的')
+  assert.equal((await quit(me)).ok, true)
+  assert.equal(w.db.fields.client, '我写的')
+  me.end()
+})
+
+run('后端停着、或一直不回话：不拦退出，最多等 1.5 秒左右', async (ctx) => {
+  for (const how of ['停着', '不回话']) {
+    const { me } = await quitting(ctx, 'workbench', 'client')
+    if (how === '不回话') me.api.saveProjectProfileField = () => new Promise(() => {})
+    const reply = await quit(me, { stopBackend: how === '停着' })
+    assert.equal(reply.ok, true, how)
+    assert.ok(reply.waited <= 1700, how + reply.waited)
+    me.end()
+  }
+})
+
+test('主进程先等渲染进程回话，再停后端；三个入口都走同一次握手', () => {
+  const main = readFileSync(new URL('../../../desktop/main/main.js', import.meta.url), 'utf8')
+  const quitting = main.slice(main.indexOf("app.on('before-quit'"), main.indexOf('async function finishServicesShutdownAndExit'))
+  assert.ok(quitting.indexOf('await prepareRendererForQuit()') > 0 && quitting.indexOf('await prepareRendererForQuit()') < quitting.indexOf('await finishServicesShutdownAndExit()'))
+  const close = main.slice(main.indexOf("createdWindow.on('close'"), main.indexOf("createdWindow.on('closed'"))
+  assert.match(close, /process\.platform !== 'darwin'\) \{ app\.quit\(\); return \}/)
+  assert.match(close, /prepareRendererForQuit\(\)/)
+  const app = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
+  assert.match(app, /flush: flushQuitWorkbenches/)
+})
