@@ -793,7 +793,7 @@ class AgentOrchestratorDestructiveConfirmTest {
 
     private static long notes(List<ChatMessage> messages) {
         return messages.stream().filter(m -> m instanceof dev.langchain4j.data.message.UserMessage u
-                && u.singleText().equals(AgentOrchestrator.standingRequestNote())).count();
+                && u.singleText().startsWith(AgentOrchestrator.standingRequestNote())).count();
     }
 
     private static final String NEW_FILE_ARGS = "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单\",\"triggerType\":\"NEW_FILE\"}";
@@ -814,6 +814,20 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertEquals(1, model.calls.get());
         assertEquals(1, notes(model.sent.get(0)), "exactly one note, next to the user's message");
         assertNotNull(askUserEvent());
+    }
+
+    @Test
+    @DisplayName("重复词 + 钟点：提示末尾带上程序读出的频率与时间，并要求没设成时明说（中英）")
+    void theNoteCarriesTheScheduleReadFromTheMessage() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-clock", "AGENT", "每天 02:56 把〈泊舟建材诉临川置业买卖合同纠纷〉这周要办的事列给我",
+                AiMessage.from("这周要办的事：……"));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertTrue(anyMessageContains(model, "频率是每天、时间是 02:56（frequency=DAILY, timeOfDay=02:56）"));
+        assertTrue(AgentOrchestrator.standingRequestNote().contains("没有设成定时")
+                && AgentOrchestrator.standingRequestNote().contains("绝不能说已经设好"));
+        String en = com.checkba.service.AppLanguageScope.call("en-US", AgentOrchestrator::standingRequestNote);
+        assertTrue(en.contains("nothing was set to repeat") && en.contains("Never tell the user it is set unless"), en);
     }
 
     @ParameterizedTest

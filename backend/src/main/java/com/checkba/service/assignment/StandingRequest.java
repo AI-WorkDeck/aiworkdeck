@@ -58,7 +58,8 @@ public final class StandingRequest {
     public static boolean matches(String text) {
         if (text == null || text.isBlank()) return false;
         if (ZH_FILE.matcher(text).find() || ZH_REPEAT.matcher(text).find()
-                || EN_FILE.matcher(text).find() || EN_REPEAT.matcher(text).find()) {
+                || EN_FILE.matcher(text).find() || EN_REPEAT.matcher(text).find()
+                || StandingClock.matches(text)) {
             return true;
         }
         if (ZH_DATE_APPROACHING.matcher(text).find() && !ZH_QUESTION.matcher(text).find()) {
@@ -67,6 +68,11 @@ public final class StandingRequest {
         return !text.strip().endsWith("?")
                 && EN_DATE_APPROACHING.matcher(text).find()
                 && EN_DATE_ACTION.matcher(text).find();
+    }
+
+    /** 程序从原话读出的频率与时间，贴在交办提示末尾（只给模型看）；读不准时为空串。 */
+    public static String scheduleNote(String message) {
+        return StandingClock.note(message);
     }
 
     /** 律师自己打的一句话最长多少字（复审 R7-2）：粘贴进来的条款、文书不算。 */
