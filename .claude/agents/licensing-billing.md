@@ -370,6 +370,15 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   失败锁定，**否则就是免锁定的密码试探口**；scene=bind 须已登录）、`POST /api/auth/sms/bind`。
   IP 维度限频在 `AuthAbuseGuard.checkCodeSendRate`（20 条/小时，**短信与邮件共用这一把闸**——
   各开一把等于换个通道就能绕过限频）。
+- **密码校验共用一把锁**：`/login`、`/device-token`、`/sms/send-code`、`/mail/send-code`（后两条的 scene=login）
+  都在 `AuthAbuseGuard.loginLock(ip, 用户名)` 里完成「查锁定 → 比对（前两条含二次验证码）→ 记失败」，共用一个失败计数。
+  **锁不包住发送**：两个发码入口走 `AuthController.checkPasswordForCode()`，出锁后才调短信/邮件通道。
+  新增密码入口时同样接这把锁。`/sms-login/verify`、`/mail-login/verify` 用同一把锁，计数键是规范化后的
+  手机号/邮箱（`phoneKey` / `emailKey`，与核销同一口径）。护栏 `SignInAttemptLimitConcurrencyTest`。
+- **审核账号固定码每日错误次数上限**（`config/ReviewAccountGate`）：设置项 `auth.review-account.max-wrong-codes-per-day`
+  （env `AUTH_REVIEW_ACCOUNT_MAX_WRONG_CODES_PER_DAY`）；清零接口 `POST /api/auth/review-account/reset-attempts`（仅管理员）。
+  日志原文 `review account: daily wrong-code limit reached (<次数>)`——**线上健康检查按这行字匹配，不要改字面量**。
+  护栏 `ReviewAccountGateTest`、`ReviewAccountAttemptResetTest`。
 - `/api/auth/me` 多回 `smsAuthEnabled` + `phoneMasked` + `mailAuthEnabled` + `emailMasked`
   （空串=未绑定，Map 不收 null；该 Map 已 12 项，超过 `Map.of` 的 10 对上限，用的是 `Map.ofEntries`）；
   绑定 UI 在 `userprofile.vue` 设置 tab「账号安全」，登录验证码步骤在 `login.vue`。
@@ -1633,6 +1642,7 @@ return 404 兜底，云后端从 127.0.0.1 直连 Next。云侧唯一出口
   `config/LocalModeAccessFilterTest`、`config/LocalModeLoopbackGuardTest`；
   server 模式加固：`service/AuthAbuseGuardTest`、`service/account/AwdkLoginServiceTest`、
   `service/account/MachineAccountGuardTest`、`controller/AuthControllerHardeningTest`、
+  `controller/SignInAttemptLimitConcurrencyTest`、`controller/ReviewAccountAttemptResetTest`、`config/ReviewAccountGateTest`、
   `controller/AccountControllerMachineScopeTest`、`service/UserServiceTest`（无密码账户分支）；
   站点：`service/site/SiteProfileServiceTest`（三级优先级、钉住判定、启动期校验全部 enabled 站点）、
   `service/site/SiteEnvironmentPostProcessorTest`（属性注入与优先级，含「环境变量必须压过站点注入」）、

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.ToolDisclosurePolicy;
 import com.checkba.service.ai.skill.SkillDefinition;
@@ -120,7 +121,7 @@ public class ToolDiscoveryTools implements AgentToolComponent {
             return "Error: the tool catalog is not available in this context.";
         }
         if (names != null && !names.isBlank()) {
-            log.info("Tool: list_tools conv={} names={} candidates={}", conversationId, names, candidates.size());
+            log.info("Tool: list_tools conv={} names={} candidates={}", conversationId, LogSafe.chars(names), candidates.size());
             return withPresentationContext(renderNames(candidates, names, ctx), candidates);
         }
         if (query != null && !query.isBlank()) {
@@ -135,7 +136,7 @@ public class ToolDiscoveryTools implements AgentToolComponent {
                     + ". Call list_tools with no argument to see what is in each.", candidates);
         }
         log.info("Tool: list_tools conv={} category={} candidates={}",
-                conversationId, requested.isEmpty() ? "(all)" : requested, candidates.size());
+                conversationId, LogSafe.chars(requested.isEmpty() ? "(all)" : requested), candidates.size());
         if (requested.isEmpty()) {
             return withPresentationContext(renderIndex(candidates, offered, ctx == null ? null : ctx.runId()), candidates);
         }

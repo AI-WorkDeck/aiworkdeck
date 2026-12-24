@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectFileService;
@@ -60,7 +61,7 @@ public class TemplateTools implements AgentToolComponent {
             @P("Template file database IDs, comma-separated, e.g. \"123\" or \"123,456\"") String fileIds,
             @P(value = "Optional JSON options, e.g. {\"name\":\"某律所尽调报告模板\"}", required = false) String options
     ) {
-        log.info("Tool: docx_inspect_template fileIds={}", fileIds);
+        log.info("Tool: docx_inspect_template fileIds={}", LogSafe.chars(fileIds));
         List<Long> ids = parseIds(fileIds);
         if (ids.isEmpty()) {
             return "Error: fileIds is required (comma-separated database file IDs).";

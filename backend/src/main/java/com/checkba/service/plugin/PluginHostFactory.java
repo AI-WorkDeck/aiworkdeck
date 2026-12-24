@@ -72,6 +72,26 @@ public class PluginHostFactory {
     @Autowired
     org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PluginService> plugins;
 
+    @Autowired(required = false)
+    com.checkba.repository.UserRepository users;
+    @Autowired(required = false)
+    com.checkba.service.AdminAccessService admins;
+
+    /**
+     * manifest 声明为整个安装共用的设置项，与设置页同一判定：管理员才能改。
+     * 只适用于 manifest 声明的共用设置项；其余键是插件自己的数据。
+     */
+    void requireSettingWriter(String pluginId, String key, Long userId) {
+        com.checkba.service.ai.PluginService service = plugins == null ? null : plugins.getIfAvailable();
+        var meta = service == null ? null : service.getPlugin(pluginId);
+        if (meta == null || meta.getSettings() == null || key == null) return;
+        boolean shared = meta.getSettings().stream().anyMatch(d -> key.trim().equals(d.getKey())
+                && "installation".equals(com.checkba.service.ai.PluginContributionService.settingScope(d)));
+        if (shared && (users == null || admins == null || !users.findById(userId).map(admins::isAdmin).orElse(false))) {
+            throw new IllegalArgumentException(com.checkba.service.LangText.of("仅管理员可修改这个设置", "Only an administrator can change this setting"));
+        }
+    }
+
     com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
 
     @Autowired(required = false)

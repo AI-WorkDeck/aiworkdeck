@@ -50,6 +50,15 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 
 - **自动补全审读模型的告知（patrol 20261202-2010）**：`ChatModelFactory.automaticWritingReviewModelNames()` 与 `getAutomaticWritingReviewModel` 共用同一判据（`bailianWritingReview()`），经 `/api/ai/config` 的 `writingReviewModels` 下发；面板文案 `editor.writingAssist.policy` / `editor.inlineReview.autocompleteHint` 用 `{reviewers}` 占位，`utils/writingReviewModels.js` 按 Intl.ListFormat 填，配置未到或失败时列出全部可能的审读模型（宁多勿漏）。不要在文案里写死模型名。
 
+## 工具权限与编号核对：一张表、一个入口（2026-12-23）
+
+- **`service/ai/tools/ToolAccessTable`** 是唯一一份声明：每个内置工具要的权限（`PROJECT_READ` / `PROJECT_WRITE` / `SELF` 须写理由 / `ADMIN` / `DESKTOP`），和每个编号参数怎么核（`FILE` / `FILES` / `READABLE_FILE` / `FOLDER` 由入口核；`TOOL` 工具自己核，行末写怎么核；`DATA` 不是库里的编号）。**新加工具必须登记一行**，否则 `eval/ToolAccessTableTest` 失败；没登记的按「写当前项目」处理。
+- **`ToolAccessPolicy`** 按表执行，`ToolRegistry.doExecute` 里两处调：分发前判权限，参数解析后判编号。AI 对话、子 Agent、插件面板与后台、本机 MCP、Office / WPS 对话都经过那里（`ToolEntryPointsAccessTest`）。声明式插件工具与 MCP 工具不在这里判，由 HostServiceRegistry / PluginMcpService / UserMcpConnectionService 按目标项目判。插件 JAR 工具一律按「写当前项目」（与面板直调一致）；整台机器共用的动作列在 `PLUGIN_ADMIN_ACTIONS`。
+- 口径：页面上不能做的事，AI 也不能替同一个人做。编号被拒与「没有这个编号」逐字相同；只读成员被拒回 `ToolAccessPolicy.readOnly()`，明说没有执行。客户对所有工具都不可用（`worksOnProject`）。
+- 服务层：`ProjectFileService` 不带 projectId 的 `rename / move / delete` 的前置条件是调用方已完成归属与权限校验；AI 工具等入口用带 projectId 的重载。
+- `run_python` 在服务器上不下发也不执行（`DesktopMode`），PPT 服务项目号只在生成它的项目里可用（文件 `meta_json` 的 `pptxServiceProjectId`）。
+- 改权限相关的代码先跑：`ToolAccessTableTest,ToolOwnChecksTest,ToolEntryPointsAccessTest,ProjectFileToolAccessTest,ProjectScopeConsistencyTest`。
+
 ## 法律资料卡与案例检索（2026-10-29，dev-board#1611）
 
 - `LegalTools.case_search(query)` 通过既有 `PkulawChannel` 调用 `pkulaw-case-semantic/search_case`（参数 `text`），平台与自备渠道继续由原通道分流，未接入处罚专用接口。`case_search` 属 `legal` 类目，案例/判例/判决书及英文 case law/judgment 触发披露；法宝不可用时与法规工具共同隐藏。
@@ -412,6 +421,10 @@ W6 后续（2026-11-14，#1595）：staging 卡片「有据 0 / 待核 24」—�
 FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，避免下一次拖错。
 验证：`GeneratedFileLocationTest`、`AgentOrchestratorFileChangeTargetTest`、`generated-file-drag.test.mjs`、
 `node frontend/tests/chat-presentation-ui/generated-files.mjs`（隔离 Chromium、真组件和原生拖拽，HTTP 合成，无模型调用）。
+
+## 后端日志只记长度（2026-12-23）
+
+回答、提问、工具参数与返回、搜索词、查询对象、文件名与路径、网址写日志一律用 `util/LogSafe.chars(…)`（有编号就只记编号），debug 与 trace 同样；处理这些内容的地方记异常用 `LogSafe.trace(e)` / `LogSafe.why(e)`（只留类型与位置，说明文字里常带文件名）。服务商报错用 `LogSafe.upstream(…)`：只写状态码、错误码、错误类型、额度来源、请求编号、供应商（错误码由已知词拼成、供应商在名单里才写，否则「格式不符」「未知供应商」），另有一行 `Model call refused`（后台调用是 `Background model call failed`）带模型、失败类别、耗时，前者还有 `refusal=`（provider_terms / no_endpoints / region，`scripts/eval/refusal.mjs` 靠它认「这个模型在本出口用不了」，改字段两边一起改）；报错正文从不写。网页请求失败（`GlobalExceptionHandler`）记方法、路径模板、类型与固定字段，不记原始路径与异常说明。工具参数里只该有几种取值的用 `LogSafe.choice`、编号用 `id`、日期用 `date`：核对过才写，新增取值要加进 `LogSafe.CHOICES`，忘了只是少写一个词。账号名、显示名、手机号、邮箱（遮住一部分也算）不写，只写用户编号。第三方库自己写的日志在 `application.yml` 的 `logging.level` 关：langchain4j / openai4j（重试时把报错正文整段写出来）、Hibernate `SqlExceptionHelper`（数据库原话带字段的值，错误码与 SQLState 由 `SqlErrorCodeLogFilter` 放行）。`Detected Native Tool Requests` 只剩工具名。评测对拍要的原文走 `util/EvalTranscript`：默认关，只认 java 命令行上的 `-Dawd.eval.transcript=true`（`scripts/eval/model-matrix.mjs` 自带），配置文件、环境变量、日志级别都打不开，`JAVA_TOOL_OPTIONS` / `JDK_JAVA_OPTIONS` / `_JAVA_OPTIONS` 任一非空时一律不开；打开时启动日志有一行 WARN，原文会进后端日志，反馈附带的日志末尾也会带上，**仅限评测环境**，正式包与部署脚本不许带。回归 `LogLengthsOnlyTest`、`ToolLogLengthsOnlyTest`、`ErrorBodyLogTest`、`SqlErrorLogTest`、`LogSafeTest`、`EvalTranscriptTest`。
 
 ## 关键文件（后端包根 backend/src/main/java/com/checkba/）
 
