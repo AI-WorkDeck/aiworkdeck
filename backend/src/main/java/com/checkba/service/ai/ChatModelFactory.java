@@ -1200,13 +1200,19 @@ public class ChatModelFactory {
         return platformAiChannel.usesUserKey(userId) && crossBorderConsent.blocksUser(userId, ConsentExemption.active());
     }
 
+    /** 没有有效的同意，不管这次调用拦不拦：还问不了人的云端功能（{@link ConsentExemption}）也换成留在内地的模型。 */
+    private boolean withoutConsent(Long userId) {
+        return consentMissing(userId) || crossBorderConsent != null && platformAiChannel.usesUserKey(userId)
+                && !platformAiChannel.usesMachineKey(userId) && !crossBorderConsent.hasUserConsent(userId);
+    }
+
     /**
      * 没有同意时不悄悄用可能离开内地的模型：换成一个留在内地的；一个都没有就原样返回，由 {@link #consentGate} 拒绝并说明原因。
      * 用户当面选的模型不走这里——对话入口先用 {@link #requireConsentForModel} 问他。
      */
     private String withConsent(String modelId) {
         Long userId = PlatformAiUserScope.current();
-        if (platformModelCatalog == null || !consentMissing(userId) || platformModelCatalog.staysInMainland(modelId)) return modelId;
+        if (platformModelCatalog == null || !withoutConsent(userId) || platformModelCatalog.staysInMainland(modelId)) return modelId;
         String instead = platformModelCatalog.mainlandInsteadOf(modelId);
         if (instead == null) return modelId;
         log.info("No cross-border consent: using {} instead of {}", instead, modelId);
