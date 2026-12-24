@@ -28,6 +28,13 @@ AI WorkDeck（checkba_cloud）：面向法律行业的 AI 工作台。Java Sprin
 
 这些文件同时是可派遣的 sub-agent 定义：需要并行探查或委托领域内工作时，可直接用对应 agent 类型派子任务。
 
+## 换品牌、自己部署
+
+要把产品换成自己的名称和公司，或在自己的服务器上安装：**不要改仓库里的文件**，一切放进仓库外的品牌文件夹，构建时用 `AWD_BRAND_DIR`（绝对路径）指出来。
+建文件夹 `node brand/tools/new-brand.mjs`，检查 `node brand/tools/validate.mjs --draft|--release <文件夹>`，桌面端构建 `desktop/scripts/build-app.sh <版本>`，
+服务器 `deploy/self-host/awd-host.sh`，查残留 `node brand/tools/check-output.mjs --brand <文件夹> <产物>`。键的含义在 `brand/schema/brand-schema.json` 和 `brand/README.md`。
+动手前先读 `docs/rebranding.zh-CN.md`、`docs/self-hosting.zh-CN.md`、`docs/own-skills.zh-CN.md`：只写看代码猜不到的事（要申请的账号、密钥、先后顺序、哪些值发布后不能再改）。
+
 ## 维护规则
 
 - 合并的 PR 如果改变了某领域的文件布局、契约或新增了地雷，**同一个 PR 里顺手更新对应领域文档**，防止文档腐烂。

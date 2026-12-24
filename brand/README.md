@@ -24,7 +24,7 @@ Step by step, in Chinese: [docs/rebranding.zh-CN.md](../docs/rebranding.zh-CN.md
 4. Before a release: `node brand/tools/validate.mjs --release /path/to/your-brand` must pass, and
    `node brand/tools/check-output.mjs --brand /path/to/your-brand <build output>` must find nothing.
 
-Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.98.0-acme.2`, where X.Y.Z is our release; a higher `<n>` reaches
+Number your builds `X.Y.Z-<brand id>.<n>`, for example `0.100.0-acme.2`, where X.Y.Z is our release; a higher `<n>` reaches
 installed apps as a patch (backend and web UI only), so a change to the desktop shell, the installer or the bundled
 services needs a release with a higher X.Y.
 
@@ -49,7 +49,7 @@ Once:
 git clone https://github.com/my-org/aiworkdeck.git && cd aiworkdeck
 git remote add upstream https://github.com/AI-WorkDeck/aiworkdeck.git
 git fetch upstream --tags
-git switch -c my-brand v0.98.0      # the release you want to build, not the newest commit
+git switch -c my-brand v0.100.0     # the release you want to build, not the newest commit
 # add .github/workflows/my-desktop.yml, then:
 git add .github/workflows/my-desktop.yml && git commit -m "Build workflow of my brand"
 git push -u origin my-brand
@@ -63,7 +63,7 @@ For each of our releases:
 ```bash
 git fetch upstream --tags
 git switch master && git merge --ff-only upstream/master && git push origin master
-git switch my-brand && git merge v0.99.0 && git push origin my-brand      # the next release you want to build
+git switch my-brand && git merge v0.100.1 && git push origin my-brand      # the next release you want to build
 ```
 
 If `--ff-only` refuses, someone committed to `master` of the fork: move that commit to `my-brand`.
@@ -77,7 +77,7 @@ name: My desktop app
 on:
   workflow_dispatch:
     inputs:
-      version: { description: '0.98.0-mybrand.1', required: true }
+      version: { description: '0.100.0-mybrand.1', required: true }
 jobs:
   desktop:
     uses: ./.github/workflows/brand-desktop.yml
@@ -98,7 +98,7 @@ Secrets, all optional; the summary of the run says what is not signed:
 | `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` | Windows: certificate (.pfx, base64) and its password |
 | `AZURE_SIGNING_TENANT_ID`, `_CLIENT_ID`, `_CLIENT_SECRET`, `_ENDPOINT`, `_ACCOUNT`, `_PROFILE` | Windows with Azure Artifact Signing instead of a .pfx |
 
-On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.98.0-mybrand.1`.
+On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1`.
 
 ## Files
 

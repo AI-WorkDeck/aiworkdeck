@@ -140,9 +140,26 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 - <strong>直接用：</strong>[下载桌面版](https://workdeck.ai/zh/start)（[GitHub 安装包](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)）· [浏览器在线试用](https://workdeck.ai/web?lang=zh) · [官网](https://workdeck.ai/zh)。
 - <strong>从源码运行：</strong>[开发入门](docs/getting-started.md) · [技术架构](docs/architecture.md)。贡献者环境使用 JDK 21、Maven、Node/npm 和 PostgreSQL；可选服务另有依赖。
-- <strong>自己部署整套系统、换成自己的品牌：</strong>[完整自建手册](docs/self-hosting.zh-CN.md) · [换标手册](docs/rebranding.zh-CN.md)。
+- <strong>自己部署整套系统、换成自己的品牌：</strong>见[下面一节](#own-brand)。
 - <strong>工程深度文章：</strong>[把 LibreOffice WASM 塞进 Electron，让 AI 写出精确 Word 修订的工程实战](docs/engineering/libreoffice-wasm-and-reviewable-redlines.zh-CN.md)。
 - <strong>核对数据流向：</strong>桌面编辑默认使用本地存储；云端模型、平台服务、托管加载项和同步各有数据路径，私有部署需要结合配置逐项验证。详见[隐私与服务数据说明](legal/PRIVACY.md)。
+
+<a id="own-brand"></a>
+
+### 换成自己的品牌，自己部署
+
+名称、标志、颜色、公司、域名、公钥、法律文本和自己的 AI 技能，都放在一个**品牌文件夹**里，放在仓库外面。代码不用改，以后照常合并新版本。从 `v0.100.0` 起支持；例子在 [`brand/fixtures/`](brand/fixtures/)。
+
+```bash
+node brand/tools/new-brand.mjs ~/my-brand --id mybrand --domain example.com --name-zh 产品名 --name-en Name --company-zh 公司全称 --company-en "Company Ltd"
+node brand/tools/validate.mjs --draft ~/my-brand      # 还差什么、去哪里拿
+node brand/tools/validate.mjs --release ~/my-brand    # 构建前必须通过
+AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # 桌面端
+```
+
+服务器用 [`deploy/self-host/awd-host.sh`](deploy/self-host/awd-host.sh) 安装，品牌文件夹的位置写在 `host.env` 的 `BRAND_DIR`。官网和手机端在 [aiworkdeck-website](https://github.com/AI-WorkDeck/aiworkdeck-website) 和 [aiworkdeck-mobile](https://github.com/AI-WorkDeck/aiworkdeck-mobile)，用同一个品牌文件夹。
+
+先读这三份，里面是看代码猜不到的事：[换标手册](docs/rebranding.zh-CN.md) · [完整自建手册](docs/self-hosting.zh-CN.md) · [自己的技能包](docs/own-skills.zh-CN.md)。
 
 <a id="今天已经可以检查什么"></a>
 
