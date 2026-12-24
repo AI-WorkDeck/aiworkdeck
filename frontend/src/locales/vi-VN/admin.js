@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "Chưa có phản hồi",
   "kindIdea": "Đề xuất",
   "kindBug": "Báo cáo lỗi",
-  "priorityReview": "Cần xem xét trước",
-  "reviewOverdue": "Quá 30 ngày",
   "unknownUser": "Người dùng không xác định",
   "onlyAttachment": "(chỉ ảnh chụp màn hình hoặc giọng nói)",
   "unknownPage": "Trang không xác định",

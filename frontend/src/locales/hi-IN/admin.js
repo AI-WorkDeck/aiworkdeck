@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "अभी कोई फ़ीडबैक नहीं",
   "kindIdea": "सुझाव",
   "kindBug": "बग रिपोर्ट",
-  "priorityReview": "प्राथमिकता से समीक्षा करें",
-  "reviewOverdue": "30 दिन से अधिक",
   "unknownUser": "अज्ञात उपयोगकर्ता",
   "onlyAttachment": "(केवल स्क्रीनशॉट या आवाज़)",
   "unknownPage": "अज्ञात पृष्ठ",

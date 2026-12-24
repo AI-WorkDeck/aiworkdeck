@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "還沒有回饋",
   "kindIdea": "建議",
   "kindBug": "報障",
-  "priorityReview": "需優先複核",
-  "reviewOverdue": "已超過 30 天",
   "unknownUser": "未知使用者",
   "onlyAttachment": "（只有截圖或語音）",
   "unknownPage": "未知頁面",

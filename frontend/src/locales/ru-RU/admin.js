@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "Отзывов пока нет",
   "kindIdea": "Предложение",
   "kindBug": "Сообщение об ошибке",
-  "priorityReview": "Проверить в первую очередь",
-  "reviewOverdue": "Более 30 дней",
   "unknownUser": "Неизвестный пользователь",
   "onlyAttachment": "(только скриншот или голосовое сообщение)",
   "unknownPage": "Неизвестная страница",

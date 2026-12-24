@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "ยังไม่มีข้อเสนอแนะ",
   "kindIdea": "ข้อเสนอแนะ",
   "kindBug": "รายงานบั๊ก",
-  "priorityReview": "ต้องตรวจสอบก่อน",
-  "reviewOverdue": "เกิน 30 วัน",
   "unknownUser": "ผู้ใช้ที่ไม่รู้จัก",
   "onlyAttachment": "(ภาพหน้าจอหรือเสียงเท่านั้น)",
   "unknownPage": "ไม่ทราบหน้า",

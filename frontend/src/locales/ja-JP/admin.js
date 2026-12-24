@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "フィードバックはまだありません",
   "kindIdea": "提案",
   "kindBug": "不具合報告",
-  "priorityReview": "優先して確認",
-  "reviewOverdue": "30日超過",
   "unknownUser": "不明なユーザー",
   "onlyAttachment": "（スクリーンショットまたは音声のみ）",
   "unknownPage": "不明なページ",

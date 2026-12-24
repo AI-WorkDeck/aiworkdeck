@@ -370,8 +370,6 @@ export default {
   noFeedbackYet: '还没有反馈',
   kindIdea: '建议',
   kindBug: '报障',
-  priorityReview: '需优先复核',
-  reviewOverdue: '已超过 30 天',
   unknownUser: '未知用户',
   onlyAttachment: '（只有截图或语音）',
   unknownPage: '未知页面',

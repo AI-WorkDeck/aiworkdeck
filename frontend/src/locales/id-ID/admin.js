@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "Belum ada umpan balik",
   "kindIdea": "Saran",
   "kindBug": "Laporan bug",
-  "priorityReview": "Perlu ditinjau lebih dulu",
-  "reviewOverdue": "Lebih dari 30 hari",
   "unknownUser": "Pengguna tidak dikenal",
   "onlyAttachment": "(hanya tangkapan layar atau suara)",
   "unknownPage": "Halaman tidak dikenal",

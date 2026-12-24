@@ -7,6 +7,8 @@ export default {
   "back": "Indietro",
   "close": "Chiudi",
   "kindBug": "Problema",
+  "priorityReview": "Verifica prioritaria",
+  "reviewOverdue": "Oltre 30 giorni",
   "kindIdea": "Proposta",
   "placeholderBug": "Cosa non ha funzionato? Cosa stavi facendo? (Puoi incollare direttamente uno screenshot.)",
   "placeholderIdea": "Come vorresti che funzionasse? (Puoi incollare direttamente uno screenshot.)",

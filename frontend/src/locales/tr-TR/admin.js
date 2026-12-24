@@ -340,8 +340,6 @@ export default {
   "noFeedbackYet": "Henüz geri bildirim yok",
   "kindIdea": "Öneri",
   "kindBug": "Hata raporu",
-  "priorityReview": "Öncelikli inceleme",
-  "reviewOverdue": "30 günü aştı",
   "unknownUser": "Bilinmeyen kullanıcı",
   "onlyAttachment": "(yalnızca ekran görüntüsü veya ses)",
   "unknownPage": "Bilinmeyen sayfa",
