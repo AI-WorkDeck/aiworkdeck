@@ -42,9 +42,14 @@ public class PlatformModelCatalog {
      * @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice
      * @param mainlandModels models the website lists as confirmed to stay in mainland China (dev-board#2650), also those
      *                       outside the menu; everything else, and everything on an older website, may leave
+     * @param helperModels   China site: not in the menu, but served when called by name (sorting of captures, review of
+     *                       automatic writing, dictation); empty on an older website
      */
     public record Catalog(String provider, String currency, String defaultModel,
-                          double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels) {
+                          double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels, List<Model> helperModels) {
+        public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels) {
+            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, mainlandModels, List.of());
+        }
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden) {
             this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, Set.of());
         }
@@ -147,12 +152,8 @@ public class PlatformModelCatalog {
             if (!(item instanceof Map<?, ?> row) || !(row.get("id") instanceof String id) || id.isBlank()) continue;
             String name = row.get("name") instanceof String value ? value : id;
             if (bailian) {
-                if (!validPrice(row.get("inputPricePerMillion")) || !validPrice(row.get("outputPricePerMillion"))) continue;
-                models.add(new Model(id, name, row.get("vendor") instanceof String value ? value : "Alibaba Cloud",
-                        integer(row.get("contextLength")), integer(row.get("maxOutputTokens")),
-                        Boolean.TRUE.equals(row.get("supportsTools")), Boolean.TRUE.equals(row.get("supportsVision")),
-                        number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered")),
-                        row.get("note") instanceof String note ? note : null));
+                Model model = bailianModel(row, id, name);
+                if (model != null) models.add(model);
             } else {
                 // closed-weight families: only where the region rule allows them (item 302); all switches off = none
                 AiRegionPolicy.Verdict verdict = region().platform(id);
@@ -190,8 +191,24 @@ public class PlatformModelCatalog {
         Set<String> mainland = new LinkedHashSet<>();
         if (bailian && body.get("mainlandModels") instanceof List<?> ids)
             for (Object id : ids) if (id instanceof String s && !s.isBlank()) mainland.add(s);
+        List<Model> helpers = new ArrayList<>();
+        if (bailian && body.get("helperModels") instanceof List<?> rows)
+            for (Object item : rows)
+                if (item instanceof Map<?, ?> row && row.get("id") instanceof String id && !id.isBlank()) {
+                    Model model = bailianModel(row, id, row.get("name") instanceof String n ? n : id);
+                    if (model != null) helpers.add(model);
+                }
         return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden,
-                Collections.unmodifiableSet(mainland));
+                Collections.unmodifiableSet(mainland), List.copyOf(helpers));
+    }
+
+    private static Model bailianModel(Map<?, ?> row, String id, String name) {
+        if (!validPrice(row.get("inputPricePerMillion")) || !validPrice(row.get("outputPricePerMillion"))) return null;
+        return new Model(id, name, row.get("vendor") instanceof String value ? value : "Alibaba Cloud",
+                integer(row.get("contextLength")), integer(row.get("maxOutputTokens")),
+                Boolean.TRUE.equals(row.get("supportsTools")), Boolean.TRUE.equals(row.get("supportsVision")),
+                number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered")),
+                row.get("note") instanceof String note ? note : null);
     }
 
     /** 国际站平台 AI 在官网未指定默认模型时的默认（开放权重 DeepSeek V4 Pro，配置见 platform.intl）。 */
@@ -223,6 +240,9 @@ public class PlatformModelCatalog {
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }
     public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
+
+    /** A model the app itself calls by name and the menu does not offer; null if the website does not serve it. Never for a choice the user makes. */
+    public Model helper(String id) { return current().helperModels().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
 
     public String resolve(String requested) {
         Catalog catalog = current();

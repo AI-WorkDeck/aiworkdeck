@@ -565,6 +565,7 @@ public class ChatModelFactory {
         if (bailian) modelId = withConsent(modelId);
         PlatformAiKeyService.Resolved connection = platformConnection(modelId);
         PlatformModelCatalog.Model catalogModel = platformModelCatalog == null ? null : platformModelCatalog.model(modelId);
+        if (catalogModel == null && bailian && platformModelCatalog != null) catalogModel = platformModelCatalog.helper(modelId);
         boolean available = platformModelCatalog != null ? catalogModel != null
                 : !connection.bailian() && AllowedModels.isAllowed(modelId);
         boolean vision = catalogModel != null ? catalogModel.supportsVision() : AllowedModels.supportsVision(modelId);
@@ -730,7 +731,7 @@ public class ChatModelFactory {
         };
         if (bailianWritingReview()) {
             model = reviewer == 0 ? "qwen3.8-max" : "qwen3.8-flash";
-            if (!platformModelCatalog.contains(model)) {
+            if (!platformModelCatalog.contains(model) && platformModelCatalog.helper(model) == null) {
                 throw new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT,
                         com.checkba.service.LangText.of("当前平台缺少自动补全审读模型，请稍后重试",
@@ -769,12 +770,14 @@ public class ChatModelFactory {
         }
         long started = System.nanoTime();
         String requestedModel = reviewModel != null ? reviewModel : automatic ? resolveDefaultModel() : validatedAuxModelId();
-        if (usesProviderCatalog()) requestedModel = platformModelCatalog.resolve(requestedModel);
-        if (automatic && !isAvailableModel(requestedModel)) {
+        // 国内站的审读模型由本类点名、上面已查过官网提供；它可能不在菜单里，不能再按菜单解析
+        boolean named = reviewModel != null && bailianWritingReview();
+        if (usesProviderCatalog() && !named) requestedModel = platformModelCatalog.resolve(requestedModel);
+        if (automatic && !named && !isAvailableModel(requestedModel)) {
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-default-model",
                     "当前主模型不在可用模型清单内，请在设置中重新选择；未改用辅助模型");
         }
-        ResolvedTarget target = resolveTarget(requestedModel, true);
+        ResolvedTarget target = named ? new ResolvedTarget(AiModelProperties.Provider.AWD_CLOUD, reviewModel) : resolveTarget(requestedModel, true);
         if (target.channel() == AiModelProperties.Provider.OLLAMA) {
             throw new com.checkba.exception.FeatureNotConfiguredException("writing-model",
                     "当前本地模型通道暂不支持可取消的写作续写；未改用云端模型");
