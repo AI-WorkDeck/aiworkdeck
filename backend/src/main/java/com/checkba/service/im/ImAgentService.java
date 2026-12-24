@@ -204,7 +204,7 @@ public class ImAgentService {
     }
 
     private record Snapshot(String conversationId,Long userId,String scope,String scopeKey,String name,
-                            String title,boolean privateChat,Long projectId,String audience,List<Long> readers,String question,String context,List<AttachmentRef> files) {}
+                            String title,boolean privateChat,Long projectId,String audience,List<Long> readers,boolean clientInGroup,String question,String context,List<AttachmentRef> files) {}
     private record AttachmentRef(String id,String name) {}
 
     private void generate(long sourceId,String projectContext) {
@@ -246,7 +246,7 @@ public class ImAgentService {
                 } catch (RuntimeException unavailable) {shared += LangText.of("\n部分共享资料本次未读取。", "\nSome shared materials were not read this time.");}
             }
             ImSharedProjectContext.Prepared projectMaterial = sharedProjects != null && !snapshot.privateChat() && "project".equals(snapshot.scope())
-                    ? sharedProjects.prepare(snapshot.projectId(), snapshot.readers(), snapshot.question()) : null;
+                    ? sharedProjects.prepare(snapshot.projectId(), snapshot.readers(), snapshot.clientInGroup(), snapshot.question()) : null;
             String context=snapshot.context()+attachmentContext(snapshot);
             if (projectMaterial != null) context += projectMaterial.text();
             if (!shared.isBlank()) context+=LangText.of("\n所选层级的共享记忆（未读取下属项目）：\n", "\nShared memory of the selected scope (child projects have not been read):\n")+shared;
@@ -323,7 +323,7 @@ public class ImAgentService {
             }
         }
         return new Snapshot(c.getId(),userId,c.getAgentScope(),c.getAgentScopeKey(),c.getAgentName(),c.getTitle(),
-                Boolean.TRUE.equals(c.getAgentPrivate()),projectAssociation(c),fingerprint.toString(),List.copyOf(readers),history.stream().filter(message -> message.getId() == sourceId).map(ImMessage::getText).filter(Objects::nonNull).findFirst().orElse(""),clip(context.toString(),44000),List.copyOf(readableFiles));
+                Boolean.TRUE.equals(c.getAgentPrivate()),projectAssociation(c),fingerprint.toString(),List.copyOf(readers),client.containsValue(true),history.stream().filter(message -> message.getId() == sourceId).map(ImMessage::getText).filter(Objects::nonNull).findFirst().orElse(""),clip(context.toString(),44000),List.copyOf(readableFiles));
     }
 
     private String attachmentContext(Snapshot snapshot) {

@@ -373,7 +373,7 @@ class ClientMemberRoutesTest {
         return "sample";
     }
 
-    /** served: an HTTP success that is not a {code, message} refusal. text: whatever came back, refusals included. */
+    /** served: an HTTP success that is not a {code, message} refusal (0 and 200 are both success). text: whatever came back, refusals included. */
     private record Answer(boolean served, String text) {}
 
     private Answer call(HttpMethod verb, String pattern, HandlerMethod method, Map<String, String> ids, String session) {
@@ -415,7 +415,7 @@ class ClientMemberRoutesTest {
             boolean served = status < 300;
             if (served && body.stripLeading().startsWith("{")) {
                 JsonNode code = om.readTree(body).path("code");
-                served = !code.isNumber() || code.asInt() == 0;
+                served = !code.isNumber() || code.asInt() == 0 || code.asInt() == 200;   // memory answers 200 where the others say 0
             }
             return new Answer(served, body);
         } catch (Exception refused) {

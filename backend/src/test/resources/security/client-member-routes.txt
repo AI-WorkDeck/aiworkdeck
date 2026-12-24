@@ -27,6 +27,7 @@ GET /api/addin/git-links
 DELETE /api/addin/git-links/{id}
 GET /api/agent/harness/evolutions
 GET /api/ai/conversations
+GET /api/ai/memory/spaces                                # their personal memory; the project's memory as unavailable, without its id
 GET /api/ai/conversations/search
 GET /api/mobile/assignments/inbox
 GET /api/mobile/assignments/inbox/{id}

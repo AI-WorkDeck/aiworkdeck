@@ -289,6 +289,27 @@ class ImClientPortalTest {
         assertReason(ImService.DENIED_ACCESS_REVOKED, () -> call(client, "projectGroup", Map.of("projectId", projectId))); // C47
     }
 
+    /** The project role decides in a project group, not only the account: the same answer as for an access-code client. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"CLIENT", "CLIENT_NAMED", "CLIENT_GENERIC"})
+    void anOwnAccountClientGetsNoRosterAndNoHeadCountOfTheProjectGroup(String role) {
+        Long client = user("合成自有账号客户", "USER");
+        addMember(projectId, client, role);
+        String group = id(call(client, "projectGroup", Map.of("projectId", projectId)));
+        assertEquals(Map.of("members", List.of()), call(client, "members", Map.of("conversationId", group)));
+        for (Long staff : List.of(lawyer, colleague)) {
+            call(staff, "projectGroup", Map.of("projectId", projectId));
+            Map<String, Object> roster = call(staff, "members", Map.of("conversationId", group));
+            assertTrue(((Number) roster.get("humanCount")).intValue() >= 2);
+            assertTrue(roster.toString().contains("合成自有账号客户") && roster.toString().contains("合成律师"), roster.toString());
+        }
+        // A group that belongs to no project: everyone in it still sees who is there.
+        String other = id(call(lawyer, "create", Map.of("type", "GROUP", "title", "临时讨论组")));
+        String code = String.valueOf(call(lawyer, "invite", Map.of("conversationId", other, "role", "CLIENT")).get("code"));
+        call(client, "join", Map.of("code", code));
+        assertEquals(2, call(client, "members", Map.of("conversationId", other)).get("humanCount"));
+    }
+
     @Test
     void internalMembersAreUnaffectedAndSeeTheClientMarked() {
         String group = id(call(lawyer, "projectGroup", Map.of("projectId", projectId)));

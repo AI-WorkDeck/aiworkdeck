@@ -188,8 +188,11 @@ public class ImService {
         authorizeAgent(conversation, userId);
         Object result = switch (action) {
             case "invite" -> invite(conversation, member, p);
-            // The roster and the number of people are part of the lawyers' view, as in the project statistics.
-            case "members" -> portalProjectId != null ? Map.of("members", List.of()) : memberViews(conversation);
+            // In a project group the roster and the number of people are for the lawyers: an access-code client and an
+            // account with a client role in that project both get an empty roster and no count. Other groups are unchanged.
+            case "members" -> portalProjectId != null || (conversation.getProjectId() != null
+                    && projectPermissions.isClient(conversation.getProjectId(), userId))
+                    ? Map.of("members", List.of()) : memberViews(conversation);
             case "agentInfo" -> view(conversation, member);
             case "agentReply" -> agentService().reply(conversation, userId, p);
             case "removeMember" -> remove(conversation, member, number(p, "userId", -1), Boolean.TRUE.equals(p.get("revokeCode")));
