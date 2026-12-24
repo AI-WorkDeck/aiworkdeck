@@ -24,7 +24,7 @@ import java.util.regex.Pattern;
 @Service
 public class MobileAssistantContentSafetyService {
     public static final String RULES_VERSION = "mobile-assistant-text-rules-2026-11-09";
-    private static final String ACTION_TYPE = "mobile_assistant_content";
+    public static final String ACTION_TYPE = "mobile_assistant_content";
 
     private enum Stage { INPUT, OUTPUT }
     private enum Action { ALLOW, BLOCK, REVIEW }

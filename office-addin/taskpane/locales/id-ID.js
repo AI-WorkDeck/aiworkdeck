@@ -482,7 +482,7 @@ export default {
   "transferNoFilesFound": "Tidak ada berkas yang dapat ditransfer di proyek ini",
   "transferFileSizeTooLarge": "Melebihi batas 200MB; belum didukung",
   "transferQuoteLoading": "Menghitung biaya…",
-  "transferQuoteLine": "Estimated cost: {credits} Credits (based on file size) · Relayed through the website server; charged from your account balance",
+  "transferQuoteLine": "Perkiraan biaya: {credits} Credits (berdasarkan ukuran file) · Diteruskan melalui server situs web; dipotong dari saldo akun Anda",
   "transferConfirmPull": "Confirm pull",
   "transferConfirmPush": "Confirm push",
   "transferWaitingUpload": "Waiting for the other device to upload, keep this panel open…",

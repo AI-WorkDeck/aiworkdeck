@@ -24,6 +24,15 @@ One command does the rest:
 3. creates a demo project, 「演示案件：买卖合同纠纷」, with four fictional case documents ([`fixtures/evidence-demo-1076`](../fixtures/evidence-demo-1076));
 4. installs frontend dependencies, starts the H5 dev server on `http://localhost:5173`, creates or reuses an isolated account, and signs into the demo automatically in an owned browser profile through a private debugging pipe. Chromium sandbox and web security stay enabled.
 
+**Docker Hub unreachable (mainland China).** The command pulls `pgvector/pgvector:pg16` and fails if Docker Hub cannot be reached. Pull it from a mirror once and give it the original name; the command then finds the image locally and does not pull again. 国内网络连不上 Docker Hub 时，先从镜像站拉一次再改回原名：
+
+```bash
+docker pull m.daocloud.io/docker.io/pgvector/pgvector:pg16
+docker tag  m.daocloud.io/docker.io/pgvector/pgvector:pg16 pgvector/pgvector:pg16
+```
+
+`m.daocloud.io` is a third-party public mirror (the one used in the 2026-12-22 test run); any mirror that serves `docker.io/pgvector/pgvector:pg16` works. The same applies to the database in [self-hosting](self-hosting.md) step 1.
+
 The account and ordinary session live only in protected files under `.quickstart/` (directory mode 0700, credential files 0600). Reruns reuse the account and demo; they never reset an existing password or transfer another user's projects. The browser uses `.quickstart/browser`, never your default profile. Other browsers opening the URL must authenticate normally. Closing the launched browser or pressing Ctrl-C stops this run's processes. The old anonymous Docker demo is retired; existing demo volumes are preserved (authenticated replacement planned for 0.95.1, maintainer backlog dev-board 2447).
 
 Stage timings are elapsed seconds since command start. The first run downloads Maven and npm dependencies, so it takes longer than later runs. A new checkout uses its own named database volume and a random database password; older developer/demo volumes are preserved. `Ctrl-C` stops the backend and frontend. The database keeps running; stop it with the exact `docker compose -p … -f docker-compose.dev.yml down` command printed at exit. Keep the named volume to preserve data. Logs, uploaded files, and the backend's isolated home directory are kept in `.quickstart/` (git-ignored), not in your desktop app's `~/.aiworkdeck`.

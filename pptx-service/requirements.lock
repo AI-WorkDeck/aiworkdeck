@@ -256,7 +256,7 @@ pymupdf==1.27.1
     # via
     #   banana-slides
     #   pdf2docx
-pypdf==6.21.4
+pypdf==7.4.2
     # via banana-slides
 pyreadline3==3.5.4 ; sys_platform == 'win32'
     # via humanfriendly

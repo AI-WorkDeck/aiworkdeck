@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Gói lưu trữ hồ sơ chống giả mạo',
   archiveTabExport: 'Xuất',
   archiveTabVerify: 'Xác minh',
-  archiveExportSummary: 'Đóng gói tệp hiện tại, lịch sử phiên bản (gồm cả tệp đã xóa) và nhật ký hoạt động đã ẩn thông tin nhạy cảm vào một tệp ZIP có thể kiểm chứng.',
+  archiveExportSummary: 'Đóng gói tệp hiện tại, lịch sử phiên bản (gồm cả tệp đã xóa) và nhật ký hoạt động đã ẩn thông tin nhạy cảm vào một tệp ZIP có thể kiểm chứng. Danh sách thao tác trong nhật ký hoạt động không gồm bản ghi thời gian mở tệp và trang web, và chỉ gồm các thao tác trong thời hạn lưu giữ của hệ thống.',
   archiveSigningLabel: 'Chữ ký Ed25519 của hồ sơ',
   archiveCheckingKey: 'Đang kiểm tra khóa ký…',
   archiveKeyReady: 'Khóa ký đã sẵn sàng ({keyId})',

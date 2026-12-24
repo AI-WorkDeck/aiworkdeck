@@ -319,6 +319,21 @@ class AgentOrchestratorDestructiveConfirmTest {
 
     // ---------------------------------------------------------------- 交办（dev-board#2509 P1-1）
 
+    /** dev-board#2588：「目标日期不能早于今天」按用户的今天判。北京 24 日凌晨 = UTC 23 日。 */
+    @Test
+    void assignmentTargetDateIsJudgedByTheUsersToday() {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String args = "{\"title\":\"举证核查\",\"instruction\":\"核查证据\",\"triggerType\":\"DATE_APPROACHING\",\"targetDate\":\"2026-12-23\",\"leadDays\":3}";
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        orchestrator.userClock = new com.checkba.service.UserClock(false, "cn", at);
+        ScriptModel past = run("conv-day-cn", "23 日前核查证据", assignmentCall(args), AiMessage.from("好的"));
+        org.junit.jupiter.api.Assertions.assertTrue(anyMessageContains(past, "目标日期不能早于今天"));
+        orchestrator.userClock = new com.checkba.service.UserClock(false, "intl", at);
+        ScriptModel sameDay = run("conv-day-intl", "23 日前核查证据", assignmentCall(args), AiMessage.from("好的"));
+        org.junit.jupiter.api.Assertions.assertFalse(anyMessageContains(sameDay, "目标日期不能早于今天"));
+        org.junit.jupiter.api.Assertions.assertEquals(1, sameDay.calls.get(), "确认卡弹出，停下来等律师");
+    }
+
     private static AiMessage assignmentCall(String args) {
         return AiMessage.from(List.of(ToolExecutionRequest.builder()
                 .id("a1").name("create_assignment").arguments(args).build()));

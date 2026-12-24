@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import com.checkba.storage.StorageServiceFactory;
@@ -377,7 +378,7 @@ public class DdService {
                         @Override public void afterCompletion(int status) {
                             if (status != STATUS_COMMITTED) {
                                 try { storageServiceFactory.getStorageService().delete(storagePath); }
-                                catch (Exception ex) { log.warn("DD rollback storage cleanup failed: {}", storagePath, ex); }
+                                catch (Exception ex) { log.warn("DD rollback storage cleanup failed: {}", LogSafe.chars(storagePath), ex); }
                             }
                         }
                     });
@@ -401,7 +402,7 @@ public class DdService {
             try {
                 storageServiceFactory.getStorageService().delete(storagePath);
             } catch (Exception cleanupEx) {
-                log.warn("落库失败后清理孤儿存储对象也失败: path={}", storagePath, cleanupEx);
+                log.warn("落库失败后清理孤儿存储对象也失败: path={}", LogSafe.chars(storagePath), cleanupEx);
             }
             throw e;
         }
@@ -772,7 +773,7 @@ public class DdService {
                 log.warn("Failed to delete DD file: {}", fileId, e);
             }
         } else {
-            log.info("DD File appears moved, skipping physical delete: Expected={}, Actual={}", normExpected, normActual);
+            log.info("DD File appears moved, skipping physical delete: fileId={}", fileId);
         }
     }
     

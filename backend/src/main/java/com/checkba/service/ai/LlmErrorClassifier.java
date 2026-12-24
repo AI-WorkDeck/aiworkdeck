@@ -353,6 +353,17 @@ public final class LlmErrorClassifier {
      * <p>配额判定先于 429：余额耗尽很多服务商也回 429（OpenRouter 则是 402），
      * 顺序反了会把「没钱了」当限流退避重试两轮、再换模型白探一次，用户最后才看到真实原因。
      */
+    /**
+     * 日志用：拒绝属于哪一种固定说法（评测脚本据此认出「这个模型在本出口用不了」，不当瞬时故障重跑）。
+     * 只给类别名，不带原文；都不是就是 "-"。
+     */
+    static String refusal(String body) {
+        String b = body == null ? "" : body.toLowerCase(Locale.ROOT);
+        if (b.contains("terms of service") || b.contains("prohibited due to a violation")) return "provider_terms";
+        if (b.contains("no endpoints")) return "no_endpoints";
+        return looksLikeRegionRejection(b) ? "region" : "-";
+    }
+
     public static Kind classifyStatusCode(int code, String body) {
         if (code == 402) return Kind.QUOTA_EXHAUSTED;
         if (code >= 400 && code < 500 && looksLikeQuotaExhaustion(body)) return Kind.QUOTA_EXHAUSTED;

@@ -27,6 +27,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -94,8 +96,12 @@ class DesktopAssistantRelayServiceTest {
     UserAssistant bobs;
     int runSeq;
 
+    static final TimeZone MACHINE = TimeZone.getDefault();
+
     @BeforeEach
     void setUp() {
+        // 电脑不在 UTC：每个回包都要看不出来（见 reply）
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Shanghai"));
         LangText.reset();
         // 真删工作区要整套存储与版本服务，在 AssistantDeleteAndSaveIntegrationTest 里测；这里照样删掉对话、收件箱条目与项目行
         ProjectService projectService = spy(new ProjectService(projects, projectMembers, users, files, null, null, null, null,
@@ -168,6 +174,7 @@ class DesktopAssistantRelayServiceTest {
         projects.deleteAll();
         users.deleteAll();
         LangText.reset();
+        TimeZone.setDefault(MACHINE);
     }
 
     // ---------------------------------------------------------------- fixtures
@@ -220,7 +227,9 @@ class DesktopAssistantRelayServiceTest {
         for (int i = 0; i < keyValues.length; i += 2) params.put((String) keyValues[i], keyValues[i + 1]);
         try {
             // userId 是手机造的：必须被忽略
-            return wire.readTree(wire.writeValueAsString(handler.handle(Map.of("id", "r", "action", action, "userId", bob, "params", params))));
+            JsonNode reply = wire.readTree(wire.writeValueAsString(handler.handle(Map.of("id", "r", "action", action, "userId", bob, "params", params))));
+            PhoneTimes.check(reply);
+            return reply;
         } catch (Exception e) {
             throw new AssertionError(e);
         }
@@ -237,12 +246,6 @@ class DesktopAssistantRelayServiceTest {
                 : data("CHAT_SEND", "requestId", requestId, "conversationId", conversation, "text", text);
         assertTrue(d.path("accepted").asBoolean());
         return d.path("conversationId").asText();
-    }
-
-    static final String OFFSET_TIME = "\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(Z|[+-]\\d\\d:\\d\\d)";
-
-    static String withOffset(LocalDateTime local) {
-        return MobileAssignmentInboxService.offsetTime(local, java.time.ZoneId.systemDefault());
     }
 
     static List<String> texts(JsonNode chat) {
@@ -344,8 +347,8 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(new TreeSet<>(Set.of("type", "frequency", "dayOfWeek", "timeOfDay", "targetDate", "leadDays", "targetLabel")), keys(task.path("trigger")));
         assertEquals(new TreeSet<>(Set.of("cents", "currency", "pending", "estimate", "unknown")), keys(task.path("spentMonth")));
         assertEquals("张三案", task.path("projectName").asText());
-        assertEquals(withOffset(LocalDateTime.of(2026, 12, 28, 9, 0)), task.path("nextFireAt").asText());
-        assertTrue(mine.path("createdAt").asText().matches(OFFSET_TIME), mine.path("createdAt").asText());
+        assertEquals("2026-12-28T01:00:00Z", task.path("nextFireAt").asText());
+        assertTrue(mine.path("createdAt").asText().matches(PhoneTimes.UTC), mine.path("createdAt").asText());
         assertEquals(0, task.path("waitingFiles").path("count").asInt());
         assertTrue(task.path("lastRun").isNull());
     }
@@ -383,18 +386,18 @@ class DesktopAssistantRelayServiceTest {
         r.setTriggerDetail("{\"scheduledFor\":\"2026-12-18 09:00\"}");
         runs.save(r);
 
-        assertEquals(withOffset(LocalDateTime.of(2026, 12, 18, 9, 0)),
+        assertEquals("2026-12-18T01:00:00Z",
                 data("LIST", "status", "pending").path("entries").get(0).path("trigger").path("scheduledFor").asText());
-        assertEquals(withOffset(LocalDateTime.of(2026, 12, 18, 9, 0)),
+        assertEquals("2026-12-18T01:00:00Z",
                 reply("DETAIL", "runId", r.getId()).path("data").path("entry").path("trigger").path("scheduledFor").asText());
         r.setTriggerDetail("{\"scheduledFor\":\"坏的\"}");
         runs.save(r);
-        assertEquals("坏的", data("LIST", "status", "pending").path("entries").get(0).path("trigger").path("scheduledFor").asText());
+        assertTrue(data("LIST", "status", "pending").path("entries").get(0).path("trigger").path("scheduledFor").isNull(), "never sent as it is");
 
         JsonNode entry = data("LIST", "status", "pending").path("entries").get(0);
-        for (String key : List.of("createdAt", "finishedAt")) assertTrue(entry.path(key).asText().matches(OFFSET_TIME), entry.path(key).asText());
+        for (String key : List.of("createdAt", "finishedAt")) assertTrue(entry.path(key).asText().matches(PhoneTimes.UTC), entry.path(key).asText());
         JsonNode last = data("TASKS").path("assignments").get(0).path("lastRun");
-        for (String key : List.of("queuedAt", "finishedAt")) assertTrue(last.path(key).asText().matches(OFFSET_TIME), last.toString());
+        for (String key : List.of("queuedAt", "finishedAt")) assertTrue(last.path(key).asText().matches(PhoneTimes.UTC), last.toString());
         assertEquals(assistant.getId(), entry.path("assistantId").asLong());
         assertEquals("诉讼助理", entry.path("assistantName").asText());
         assertEquals("PROPOSE_REVISION", entry.path("outputMode").asText());
@@ -403,6 +406,84 @@ class DesktopAssistantRelayServiceTest {
         assertFalse(entry.path("nonDestructive").asBoolean());
         Long other = assistants.ensureDefault(alice).getId();
         assertEquals(0, data("LIST", "assistantId", other).path("entries").size());
+    }
+
+    /** 电脑在哪个时区不出这台电脑：同一个本机钟点，两个时区各换成自己的 UTC 时刻；日期原样。 */
+    @ParameterizedTest
+    @CsvSource({"Asia/Shanghai, 2026-12-18T01:00:00Z", "America/Los_Angeles, 2026-12-18T17:00:00Z"})
+    void everyTimeIsUtcWhereverTheComputerIs(String zone, String nine) {
+        TimeZone.setDefault(TimeZone.getTimeZone(zone));
+        // 收件箱服务的时钟在启动时记下时区：照着这台电脑重来一次
+        ReflectionTestUtils.setField(Objects.requireNonNull(ReflectionTestUtils.getField(handler, "inboxService")), "clock",
+                java.time.Clock.systemDefaultZone());
+        LocalDateTime local = LocalDateTime.of(2026, 12, 18, 9, 0);
+        AssistantAssignment a = new AssistantAssignment();
+        a.setProjectId(covered);
+        a.setUserId(alice);
+        a.setAssistantId(assistant.getId());
+        a.setTitle("举证期限");
+        a.setInstruction("先列清单");
+        a.setTriggerType(AssistantAssignment.DATE_APPROACHING);
+        a.setTargetDate(java.time.LocalDate.of(2027, 1, 15));
+        a.setLeadDays(3);
+        a.setTimeOfDay("09:00");
+        a.setState(AssistantAssignment.ACTIVE);
+        a.setCapCents(2000L);
+        a.setCapCurrency("CNY");
+        a.setNextFireAt(local);
+        a.setActivatedAt(local);
+        a.setCreatedAt(local);
+        a.setUpdatedAt(local);
+        a = assignmentRows.save(a);
+        AssistantAssignmentRun r = new AssistantAssignmentRun();
+        r.setAssignmentId(a.getId());
+        r.setProjectId(covered);
+        r.setUserId(alice);
+        r.setIdempotencyKey("k");
+        r.setTriggerType(AssistantAssignment.DATE_APPROACHING);
+        r.setTriggerDetail("{\"scheduledFor\":\"2026-12-18 09:00\",\"targetDate\":\"2027-01-15\",\"leadDays\":3}");
+        r.setStatus(AssistantAssignmentRun.SUCCEEDED);
+        r.setDecision(AssistantAssignmentRun.PENDING);
+        r.setCostState(AssistantAssignmentRun.COST_NONE);
+        r.setQueuedAt(local);
+        r.setStartedAt(local);
+        r.setFinishedAt(local);
+        r = runs.save(r);
+        UserAssistant row = assistantRows.findById(assistant.getId()).orElseThrow();
+        row.setCreatedAt(local);
+        row.setUpdatedAt(local);
+        assistantRows.save(row);
+        String conversation = send("req-1", null, "你好");
+        finish(conversation, "好的", AgentRunStateService.RunStatus.FINISHED);
+        ProjectAiMessage first = messageRows.findAll().get(0);
+        first.setCreatedAt(local);
+        messageRows.save(first);
+
+        JsonNode mine = data("ASSISTANTS").path("assistants").get(1);
+        assertEquals(List.of(nine, nine), List.of(mine.path("createdAt").asText(), mine.path("updatedAt").asText()));
+        JsonNode task = data("TASKS").path("assignments").get(0);
+        assertEquals(nine, task.path("nextFireAt").asText());
+        for (String key : List.of("queuedAt", "startedAt", "finishedAt")) assertEquals(nine, task.path("lastRun").path(key).asText(), key);
+        // 与库里读出来的那天一样：测试中途换 JVM 时区，H2 仍按启动时的时区换算 DATE 列，读回来可能差一天
+        assertEquals(List.of(assignmentRows.findById(a.getId()).orElseThrow().getTargetDate().toString(), "09:00"),
+                List.of(task.path("trigger").path("targetDate").asText(), task.path("trigger").path("timeOfDay").asText()));
+        assertEquals(nine, data("CHAT_HISTORY", "conversationId", conversation).path("messages").get(0).path("createdAt").asText());
+        for (JsonNode entry : List.of(data("LIST", "status", "pending").path("entries").get(0), data("DETAIL", "runId", r.getId()).path("entry"),
+                data("DECIDE", "runId", r.getId(), "decision", "ACCEPTED").path("entry"))) {
+            assertEquals(List.of(nine, nine, nine, "2027-01-15"), List.of(entry.path("createdAt").asText(), entry.path("finishedAt").asText(),
+                    entry.path("trigger").path("scheduledFor").asText(), entry.path("trigger").path("targetDate").asText()));
+            assertEquals(3, PhoneTimes.check(entry));
+        }
+    }
+
+    /** 夏令时：跳过的钟点顺延，重复的钟点取较早的偏移；秒以下截掉。 */
+    @Test
+    void theHourAClockChangeSkipsOrRepeats() {
+        java.time.ZoneId la = java.time.ZoneId.of("America/Los_Angeles");
+        assertEquals("2026-03-08T10:30:00Z", MobileAssignmentInboxService.utcTime(LocalDateTime.of(2026, 3, 8, 2, 30), la), "read as 03:30 PDT");
+        assertEquals("2026-11-01T08:30:00Z", MobileAssignmentInboxService.utcTime(LocalDateTime.of(2026, 11, 1, 1, 30), la), "the first 01:30, PDT");
+        assertEquals("2026-11-01T10:30:05Z", MobileAssignmentInboxService.utcTime(LocalDateTime.of(2026, 11, 1, 2, 30, 5, 999_000_000), la));
+        assertNull(MobileAssignmentInboxService.utcTime(null, la));
     }
 
     // ---------------------------------------------------------------- chat
@@ -569,7 +650,7 @@ class DesktopAssistantRelayServiceTest {
         assertEquals("", nothingWritten.get(1).path("text").asText());
         assertTrue(nothingWritten.get(1).path("stopped").asBoolean());
         assertTrue(nothingWritten.get(0).has("stopped") && !nothingWritten.get(0).path("stopped").asBoolean());
-        assertTrue(nothingWritten.get(1).path("createdAt").asText().matches(OFFSET_TIME), nothingWritten.toString());
+        assertTrue(nothingWritten.get(1).path("createdAt").asText().matches(PhoneTimes.UTC), nothingWritten.toString());
 
         send("req-2", conversation, "继续");
         finish(conversation, "第一份是起诉状。\n\n" + marker, AgentRunStateService.RunStatus.CANCELLED);

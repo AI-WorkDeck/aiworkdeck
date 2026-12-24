@@ -85,7 +85,7 @@ public class EvidenceLinkController {
                                      @RequestParam List<Long> fileIds,
                                      @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long u = uid(sessionId);
-        if (!projectMemberService.hasReadPermission(projectId, u)) {
+        if (!projectMemberService.hasReadPermission(projectId, u) || projectMemberService.isClient(projectId, u)) {
             throw new IllegalArgumentException(LangText.of("无权限访问该项目", "No access to this project"));
         }
         return svc.refCounts(projectId, fileIds);

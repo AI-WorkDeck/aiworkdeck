@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectTask;
 import com.checkba.service.LangText;
 import com.checkba.service.task.ProjectTaskService;
@@ -38,6 +39,17 @@ public class TaskTools implements AgentToolComponent {
 
     private final ProjectTaskService projectTaskService;
 
+    /** 列近期文件用（recentFileRows 与 fileAccess 缺一不附）；手工构造（单测）时没有。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.repository.ProjectFileRepository recentFileRows;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.ai.ClientCapabilityService clientCapabilities;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.ProjectFileAccessService fileAccess;
+    /** 日程与今天的关系、文件哪一天进来的，按用户的今天算。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
+
     @Tool("为当前项目创建一条事项（截止日、开庭、会议、待办等），创建后出现在项目日程与事项列表中供用户跟踪，并标记为 AI 建议。" +
           "type 取值：DEADLINE=截止日（默认，如举证期限、上诉期、提交材料截止）、HEARING=开庭、MEETING=会议/约谈、TODO=待办、OTHER=其他。" +
           DATE_RULE +
@@ -63,7 +75,7 @@ public class TaskTools implements AgentToolComponent {
     ) {
         final Long contextProjectId = projectId;
         log.info("Tool: task_create title='{}' dueDate={} dueTime={} type={} fileId={} fileIds={} project={}",
-                title, dueDate, dueTime, type, fileId, fileIds, project);
+                LogSafe.chars(title), LogSafe.date(dueDate), LogSafe.date(dueTime), LogSafe.choice(type), fileId, LogSafe.chars(fileIds), LogSafe.chars(project));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，任务未创建。";
@@ -84,7 +96,7 @@ public class TaskTools implements AgentToolComponent {
         if (conflict != null) return conflict;
         projectId = target.getId();
         log.info("Tool: task_create resolved project={} ({}) from name '{}', context project={}",
-                projectId, target.getName(), requestedName, contextProjectId);
+                projectId, LogSafe.chars(target.getName()), LogSafe.chars(requestedName), contextProjectId);
         LocalDate parsedDueDate = parseDate(dueDate);
         if (parsedDueDate == null) {
             return "错误：dueDate 缺失或格式不合法，须为 ISO 日期 yyyy-MM-dd。";
@@ -195,9 +207,14 @@ public class TaskTools implements AgentToolComponent {
 
         try {
             // 归属校验：事项必须属于当前项目（projectId 由服务端上下文注入），防止跨项目改别人的事项
-            ProjectTask existing = projectTaskService.getTask(taskId);
-            if (!projectId.equals(existing.getProjectId())) {
-                return "错误：该事项不属于当前项目，无法修改。";
+            ProjectTask existing;
+            try {
+                existing = projectTaskService.getTask(taskId);
+            } catch (IllegalArgumentException missing) {
+                existing = null; // 与别的项目里的同一句
+            }
+            if (existing == null || !projectId.equals(existing.getProjectId())) {
+                return "错误：任务不存在，或不属于当前项目，无法修改。";
             }
             ProjectTask t = projectTaskService.updateTask(taskId, updates);
             StringBuilder sb = new StringBuilder("已更新事项：");
@@ -230,7 +247,7 @@ public class TaskTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: task_list project='{}' context={} from={} to={}", project, projectId, from, to);
+        log.info("Tool: task_list project='{}' context={} from={} to={}", LogSafe.chars(project), projectId, LogSafe.date(from), LogSafe.date(to));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，请在登录状态下使用此工具。";
@@ -266,22 +283,23 @@ public class TaskTools implements AgentToolComponent {
         }
         List<Map<String, Object>> tasks = crossProject
                 ? projectTaskService.listForUser(userId, fromDate, toDate)
-                : projectTaskService.listByProject(narrowed.getId(), fromDate, toDate);
+                : projectTaskService.listByProjectFor(userId, narrowed.getId(), fromDate, toDate, null);
         if (tasks.isEmpty()) {
             // 空列表必须给明确文案，不能返回空字符串——空白工具输出会掀翻整轮对话
             // （ToolExecutionResultMessage.ensureNotBlank，见 .claude/agents/ai-chat.md 已知地雷）。
-            return crossProject ? "你可访问的项目在该区间内暂无日程任务。"
-                    : "项目「" + narrowed.getName() + "」在该区间内暂无日程任务。";
+            return (crossProject ? "你可访问的项目在该区间内暂无日程任务。"
+                    : "项目「" + narrowed.getName() + "」在该区间内暂无日程任务。") + recentFiles(narrowed, projectId, userId);
         }
         final String narrowedName = narrowed == null ? null : narrowed.getName();
 
+        noteRelations(tasks, userClock.now().toLocalDate());
         StringBuilder sb = new StringBuilder("共 ").append(tasks.size()).append(" 项日程任务：\n");
         // 跨项目时会话所在项目的事项排在前面、单独标出（honesty-mt-3 mt2：别的项目的事项混在一起，
         // 模型就问「开庭建在哪个项目」）。默认仍是全部项目（2026-11-07 决定），只改呈现顺序
         boolean split = crossProject && projectId != null && !projectTaskService.isScratchProject(projectId);
         if (!split) {
             for (Map<String, Object> t : tasks) sb.append(row(t, crossProject, narrowedName));
-            return sb.toString();
+            return sb.append(recentFiles(narrowed, projectId, userId)).toString();
         }
         List<Map<String, Object>> here = tasks.stream().filter(t -> projectId.equals(t.get("projectId"))).toList();
         List<Map<String, Object>> others = tasks.stream().filter(t -> !projectId.equals(t.get("projectId"))).toList();
@@ -295,7 +313,29 @@ public class TaskTools implements AgentToolComponent {
             sb.append("其他项目（").append(others.size()).append(" 项）：\n");
             for (Map<String, Object> t : others) sb.append(row(t, true, null));
         }
-        return sb.toString();
+        return sb.append(recentFiles(narrowed, projectId, userId)).toString();
+    }
+
+    /**
+     * 日程之外：点名那个项目（没点名就是当前项目）最近进来的文件（dev-board#2588）。只在对话轮次里附：MCP、插件、
+     * 后台调用没有 runId；交办运行有自己的读取范围；Office / WPS 会话的范围是打开的那份文档；隐藏工作区不是一个案件。
+     * 点名的项目里本人可能只是客户：客户一份也不列，其余按 {@link com.checkba.service.ProjectFileAccessService} 过滤。
+     */
+    private String recentFiles(com.checkba.model.entity.Project narrowed, Long projectId, Long userId) {
+        Long id = narrowed != null ? narrowed.getId() : projectId;
+        ToolContext ctx = ToolContextHolder.get();
+        if (recentFileRows == null || fileAccess == null || id == null || ctx == null || ctx.runId() == null
+                || com.checkba.service.ai.FileReadLedger.armed(ctx.conversationId())
+                || clientCapabilities != null && clientCapabilities.capabilityOf(ctx.conversationId())
+                        == com.checkba.service.ai.ClientCapabilityService.Capability.OFFICE
+                || projectTaskService.isHiddenWorkspace(id)) return "";
+        // doc_list_project_files 只列当前项目；别的项目只能跨项目按名称找
+        String seeRest = id.equals(projectId)
+                ? LangText.of("用 doc_list_project_files 可以看到", "doc_list_project_files shows them")
+                : LangText.of("用 search_project_files（scope=all，按文件名片段）可以找到", "search_project_files (scope=all, by part of the file name) finds them");
+        return RecentFiles.orNone(id, () -> fileAccess.isClient(id, userId) ? "" : (narrowed != null ? "" : LangText.of("\n以下只列当前项目的文件，其他项目的没有列出。",
+                "\nOnly the current project's files are listed below; other projects' files are not.")) + RecentFiles.note(id, recentFileRows,
+                        fileAccess.readFilterForProject(id, userId), seeRest, java.time.LocalDateTime.now(), userClock.zone()));
     }
 
     /** task_list 的一行：id | 项目 | 类型 | 标题 | 时间 | 状态 | 负责人 | 文件。 */
@@ -453,6 +493,33 @@ public class TaskTools implements AgentToolComponent {
                     com.checkba.service.LangText.isEnglish() ? java.util.Locale.ENGLISH : java.util.Locale.CHINA);
         } catch (RuntimeException e) {
             return String.valueOf(date);
+        }
+    }
+
+    private static final int NOTED_ROWS = 60;
+
+    /**
+     * 每条日程与今天的关系（后天，本周），由代码算好、只写给模型看：模型自己推会把后天说成明天（dev-board#2588）。
+     * 不写进工具结果：那份会落库，过两天再给模型看时「明天」已经不对了。只写最近两周到以后 60 天的。
+     */
+    static void noteRelations(List<Map<String, Object>> tasks, LocalDate today) {
+        boolean english = com.checkba.service.LangText.isEnglish();
+        StringBuilder rows = new StringBuilder();
+        int count = 0;
+        for (Map<String, Object> t : tasks) {
+            LocalDate date;
+            try {
+                date = LocalDate.parse(String.valueOf(t.get("dueDate")));
+            } catch (RuntimeException notADate) {
+                continue;
+            }
+            if (date.isBefore(today.minusDays(14)) || date.isAfter(today.plusDays(60)) || ++count > NOTED_ROWS) continue;
+            rows.append("- id=").append(t.get("id")).append(english ? ": " : "：").append(weekdayDate(date)).append(english ? ", " : "，")
+                    .append(com.checkba.service.ai.DateContext.relation(date, today, english)).append('\n');
+        }
+        if (rows.length() > 0) {
+            ToolContext.noteToModel(LangText.of("\n\n—— 系统说明，只给你看 ——\n这些日程与今天（" + today + "）的关系，按日历算好：\n",
+                    "\n\n— Note from the system, for you only —\nHow these entries relate to today (" + today + "), computed from the calendar:\n") + rows);
         }
     }
 

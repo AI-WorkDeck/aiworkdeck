@@ -26,26 +26,38 @@ function fmtDuration(ms) {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
-/** 「分」→ Credits 的显示（与设置页 platform.* 同口径：cents / 100，两位小数） */
-export function centsToCreditsText(cents) {
-  const n = Number(cents)
-  return Number.isFinite(n) ? (n / 100).toFixed(2) : null
+/**
+ * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字。
+ * 两位小数；0.1 以下写到两位有效数字（0.012、0.0018），收费的不会显示成 0。只管显示，扣费照精确价；外层文案都带「约」或「预计」。
+ * 只收 0 和 1e-10 到 1e11 分之间的数；没有价、不是数、超出这个范围：给 null，由调用方显示「没有报价」，绝不显示成 0。
+ */
+export function exactCentsToCreditsText(cents, locale) {
+  if (typeof cents !== 'number' || !(cents === 0 || (cents >= 1e-10 && cents <= 1e11))) return null
+  const credits = cents / 100
+  const digits = cents === 0 ? 2 : Math.max(2, 1 - Math.floor(Math.log10(credits)))
+  return new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: digits }).format(credits)
 }
+
+/** 向上取整到整分；先抹掉浮点尾巴（50 × 0.14 = 7.000000000000001），但收费的至少算一分 */
+const wholeCents = (n) => (n > 0 ? Math.max(1, Math.ceil(n - n * 2e-15)) : 0)
 
 /**
  * 估算文案所需的数：单价 creditsPerUnit 与余额同为「分」，只认按分钟计价的行。
+ * 官网给了 exactCentsPerUnit（精确单价，不足一分的累计后再扣）就按它算，不再取整。单价是 0 就是免费。
  * 时长已知 → ceil(带小数的分钟数 × 单价)，与网关结算同一算法（分钟数保留小数、最后才向上取整）；
  * 未知 → 每分钟单价。单位不是分钟就不估。
- * @returns {{kind:'total'|'perMinute', credits:string}|null}
+ * @returns {{kind:'total'|'perMinute', credits:string, needCents:number}|null}
  */
-export function estimateAsrCost(price, durationMs) {
+export function estimateAsrCost(price, durationMs, locale) {
   if (!price || price.unit !== 'minute') return null
-  const per = Number(price.creditsPerUnit)
-  if (!(per > 0)) return null
-  if (Number(durationMs) > 0) {
-    return { kind: 'total', credits: centsToCreditsText(Math.ceil(Number(durationMs) / 60000 * per)) }
-  }
-  return { kind: 'perMinute', credits: centsToCreditsText(per) }
+  const hasExact = typeof price.exactCentsPerUnit === 'number' && price.exactCentsPerUnit >= 0
+  const per = hasExact ? price.exactCentsPerUnit : price.creditsPerUnit
+  if (exactCentsToCreditsText(per, locale) === null) return null
+  const total = Number(durationMs) > 0 ? Number(durationMs) / 60000 * per : null
+  const cents = total === null ? per : hasExact ? total : Math.ceil(total)
+  const credits = exactCentsToCreditsText(cents, locale)
+  if (credits === null) return null
+  return { kind: total === null ? 'perMinute' : 'total', credits, needCents: wholeCents(cents) }
 }
 
 async function quiet(fn, timeoutMs) {
@@ -65,10 +77,11 @@ async function quiet(fn, timeoutMs) {
  *   getContext: () => Promise<{provider: string|null, platformAvailable: boolean,
  *     existingStatus?: string|null, configured?: boolean}|null>,
  *   getBalanceCents: () => Promise<number|null>,
- *   getAsrPrice: () => Promise<{unit: string, creditsPerUnit: number}|null>,
+ *   getAsrPrice: () => Promise<{unit: string, creditsPerUnit: number, exactCentsPerUnit?: number}|null>,
  *   localPossible: () => boolean,
  *   showDialog: (opts: object) => Promise<{confirm: boolean}>,
  *   t: (key: string, params?: object) => string,
+ *   getLocale?: () => string,
  *   timeoutMs?: number,
  * }} deps
  * @returns {Promise<boolean>} true = 可以提交
@@ -93,14 +106,14 @@ export async function confirmPaidTranscription(opts, deps) {
   if (Number(o.durationMs) > 0) {
     lines.push(t('meeting.paidConfirmDuration', { duration: fmtDuration(o.durationMs) }))
   }
-  const est = estimateAsrCost(price, o.durationMs)
+  const est = estimateAsrCost(price, o.durationMs, deps.getLocale ? deps.getLocale() : undefined)
   if (est) {
     lines.push(t(est.kind === 'total' ? 'meeting.paidConfirmEstimate' : 'meeting.paidConfirmPerMinute',
       { credits: est.credits }))
   }
   // 余额本身不上屏（录屏 / 投屏会外泄，dev-board#1713 #119），只在不够这次（时长未知时按一分钟）时提示。
   const balance = balanceCents == null ? NaN : Number(balanceCents)
-  const needCents = est ? Math.round(Number(est.credits) * 100) : 0
+  const needCents = est ? est.needCents : 0
   if (Number.isFinite(balance) && (est ? balance < needCents : balance <= 0)) {
     lines.push(t('meeting.paidConfirmInsufficient'))
   }

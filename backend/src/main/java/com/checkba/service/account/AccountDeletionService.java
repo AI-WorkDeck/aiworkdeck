@@ -42,6 +42,7 @@ import java.util.Optional;
  *   <li>中转区影像：先删 blob 再删行。blob 删不掉只 warn 不中断，剩下的由对象存储
  *       生命周期兜底——为了一个删不掉的文件把整个注销卡住，对用户是更坏的结果。</li>
  *   <li>项目目录镜像、设备心跳、传输请求</li>
+ *   <li>工作记录与工具调用记录（{@code user_activity_log}）；其中内容安全审计行不提前删</li>
  *   <li>会话（删完当场失效）、账号绑定、设备令牌</li>
  *   <li>最后删 app_users 行本身</li>
  * </ul>
@@ -90,6 +91,9 @@ public class AccountDeletionService {
     private com.checkba.service.mobile.MobileVersionObjectService versionObjects;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.ChatSuggestionRepository chatSuggestions;
+    /** dev-board#2604: the AI-edit ledger's records of this account. */
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileAssistantConsentRepository assistantConsents;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
@@ -112,6 +116,8 @@ public class AccountDeletionService {
     private com.checkba.repository.MobileCaptureReceiptRepository captureReceipts;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileCaptureRemovalRepository captureRemovals;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.UserActivityLogService activityLogs;
     private final MobileRelayBlobStore blobStore;
     /** 官网统一账户的内部记账口，注销传导用（dev-board#434）。 */
     private final MobileBillingClient billing;
@@ -162,12 +168,14 @@ public class AccountDeletionService {
                     "The account does not exist or has already been deleted"));
         }
 
+        if (activityLogs != null) activityLogs.deleteForClosedAccount(userId);
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
             backup.setPendingDeletion(true);mobileBackups.save(backup);
         }
         if (versionObjects != null) versionObjects.revoke(userId);
         if (chatSuggestions != null) chatSuggestions.deleteByUserId(userId);
         if (assistantTurns != null) assistantTurns.deleteByUserId(userId);
+        if (editLedgerFiles != null) editLedgerFiles.deleteUser(userId);
         if (assistantSummaries != null) assistantSummaries.deleteByUserId(userId);
         if (assistantConsents != null) assistantConsents.deleteById(userId);
         if (calendarDeliveries != null) calendarDeliveries.deleteByUserId(userId);

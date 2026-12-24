@@ -24,8 +24,29 @@ public record ToolContext(
         Long activeFileId,
         java.util.function.BiConsumer<Long, String> fileChangeListener,
         /** 本轮用户消息原文（服务端注入，绝不进工具规格；工具用它核对模型传来的项目称呼是否被用户真的说过）。 */
-        String userMessage
+        String userMessage,
+        /**
+         * 工具写给模型、律师看不到的话（dev-board#2588）：只接在这次结果进模型消息栈的那一份后面，过程卡、落库、以后几轮的历史里都没有。
+         * 「明天 / 本周」这类过几天就不对的话、给 AI 的要求、内部编号写在这里。null = 这条路没有这样的一份（交办、Office / WPS、MCP、插件、子 Agent）。
+         */
+        java.util.function.Consumer<String> modelNote
 ) {
+
+    public ToolContext(Long projectId, String conversationId, Long userId, String modelId,
+                       java.util.List<dev.langchain4j.agent.tool.ToolSpecification> sessionTools,
+                       java.util.Set<String> offeredTools, String runId,
+                       java.util.Set<String> disclosedCategories,
+                       java.util.function.BooleanSupplier cancellationCheck, Long defaultOutputFolderId, Long activeFileId,
+                       java.util.function.BiConsumer<Long, String> fileChangeListener, String userMessage) {
+        this(projectId, conversationId, userId, modelId, sessionTools, offeredTools, runId,
+                disclosedCategories, cancellationCheck, defaultOutputFolderId, activeFileId, fileChangeListener, userMessage, null);
+    }
+
+    /** 写一段只给模型看的话；当前没有这样一条路时什么都不做。 */
+    static void noteToModel(String text) {
+        ToolContext ctx = ToolContextHolder.get();
+        if (ctx != null && ctx.modelNote() != null && text != null && !text.isEmpty()) ctx.modelNote().accept(text);
+    }
 
     public ToolContext(Long projectId, String conversationId, Long userId, String modelId,
                        java.util.List<dev.langchain4j.agent.tool.ToolSpecification> sessionTools,

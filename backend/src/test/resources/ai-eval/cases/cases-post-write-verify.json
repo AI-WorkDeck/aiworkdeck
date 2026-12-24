@@ -63,7 +63,7 @@
       "promptNotContains": [
         "[系统提醒] 系统在你最后一次修改后回读了改动处"
       ],
-      "editorReadCount": 2,
+      "editorReadCount": 3,
       "bubbleEndStatus": "finished"
     }
   },
@@ -151,7 +151,7 @@
         "[系统提醒] 系统在你最后一次修改后回读了改动处",
         "编号断裂"
       ],
-      "editorReadCount": 3,
+      "editorReadCount": 4,
       "structureContains": [
         "已完成两处修改",
         "顺延为第八条至第十条"
@@ -213,7 +213,7 @@
         "[系统提醒] 系统在你最后一次修改后回读了改动处",
         "编号断裂"
       ],
-      "editorReadCount": 3,
+      "editorReadCount": 4,
       "structureContains": [
         "条款编号需要核对",
         "第7条重复出现"
@@ -348,7 +348,7 @@
           }
         }
       ],
-      "editorReadCount": 3,
+      "editorReadCount": 4,
       "bubbleEndStatus": "finished",
       "promptContains": [
         "[系统提醒] 系统在你最后一次修改后回读了改动处",
@@ -361,7 +361,7 @@
   },
   {
     "id": "post-write-verify-single-edit-relies-on-receipt",
-    "title": "只改一处（非结构性）：靠 paragraphAfterEdit 回执，系统不核对（gap P5）",
+    "title": "只改一处（非结构性）：靠 paragraphAfterEdit 回执，系统不核对（gap P5）；收尾另读一次全文只为记下 AI 改完后的文档（dev-board#2604），不产生提醒",
     "category": "post-write-verify",
     "protocol": "native",
     "userInput": "把第二条的付款期限改成 45 日",
@@ -407,7 +407,7 @@
       "promptNotContains": [
         "[系统提醒] 系统在你最后一次修改后回读了改动处"
       ],
-      "editorReadCount": 1,
+      "editorReadCount": 2,
       "bubbleEndStatus": "finished"
     }
   }

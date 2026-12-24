@@ -3,6 +3,7 @@
 
 package com.checkba.service.tabular;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.TabularBatchSnapshot;
 import com.checkba.repository.TabularBatchSnapshotRepository;
 import com.checkba.service.LangText;
@@ -932,7 +933,7 @@ public class TabularBatchEditService {
                 String raw = callModel(model, userId, projectId, sys, prompt.toString());
                 arr = parseJsonArray(raw);
             } catch (RuntimeException e) {
-                log.warn("Batch write evaluation failed on slice offset {}: {}", i, e.getMessage());
+                log.warn("Batch write evaluation failed on slice offset {}: {}", i, LogSafe.why(e));
                 arr = null;
             }
             if (arr == null || !isValidWriteResultSchema(arr, snap, plan)) {
@@ -1104,7 +1105,7 @@ public class TabularBatchEditService {
                 String raw = callModel(model, userId, projectId, sys, prompt.toString());
                 obj = parseJsonObject(raw);
             } catch (RuntimeException e) {
-                log.warn("Batch filter evaluation failed on slice offset {}: {}", i, e.getMessage());
+                log.warn("Batch filter evaluation failed on slice offset {}: {}", i, LogSafe.why(e));
                 obj = null;
             }
             if (obj == null || !isValidFilterResultSchema(obj)) {
@@ -1168,7 +1169,7 @@ public class TabularBatchEditService {
                 try {
                     tokenUsageService.recordPlatformUsage(projectId, userId, "tabular-batch", resp.tokenUsage(), null);
                 } catch (Exception e) {
-                    log.debug("Failed to record tabular-batch token usage: {}", e.getMessage());
+                    log.debug("Failed to record tabular-batch token usage: {}", LogSafe.why(e));
                 }
             }
             return resp != null && resp.content() != null && resp.content().text() != null

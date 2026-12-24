@@ -64,7 +64,7 @@
           <p v-if="pullQuoteLoading" class="hint">{{ t('transferQuoteLoading') }}</p>
           <p v-else-if="pullQuoteError" class="error-line">{{ pullQuoteError }}</p>
           <template v-else-if="pullQuote">
-            <p class="quote-line">{{ t('transferQuoteLine', { credits: pullQuote.credits }) }}</p>
+            <p class="quote-line">{{ t('transferQuoteLine', { credits: pullQuote.creditsText }) }}</p>
             <button class="btn primary" @click="confirmPull">{{ t('transferConfirmPull') }}</button>
           </template>
         </template>
@@ -127,7 +127,7 @@
             <p v-if="pushQuoteLoading" class="hint">{{ t('transferQuoteLoading') }}</p>
             <p v-else-if="pushQuoteError" class="error-line">{{ pushQuoteError }}</p>
             <template v-else-if="pushQuote">
-              <p class="quote-line">{{ t('transferQuoteLine', { credits: pushQuote.credits }) }}</p>
+              <p class="quote-line">{{ t('transferQuoteLine', { credits: pushQuote.creditsText }) }}</p>
               <button
                 class="btn primary"
                 :disabled="!pushDeviceId || !pushProjectKey || pushStage === 'submitting'"

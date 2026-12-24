@@ -274,7 +274,7 @@ public class DesktopAssistantRelayService {
         return out;
     }
 
-    /** 时间写成带偏移的文本：中转客户端的序列化器不认 java.time，手机与电脑也不一定在同一个时区。 */
+    /** 时间写成 UTC 文本：中转客户端的序列化器不认 java.time，也不能让手机与云端看出电脑在哪个时区。 */
     private static Map<String, Object> wire(Map<String, Object> view) {
         view.replaceAll((key, value) -> value instanceof LocalDateTime t ? time(t)
                 : value instanceof Map<?, ?> nested ? wire(pick(nested, nested.keySet().toArray(String[]::new))) : value);
@@ -282,7 +282,7 @@ public class DesktopAssistantRelayService {
     }
 
     private static String time(LocalDateTime t) {
-        return MobileAssignmentInboxService.offsetTime(t, ZoneId.systemDefault());
+        return MobileAssignmentInboxService.utcTime(t, ZoneId.systemDefault());
     }
 
     // ---------------------------------------------------------------- chat: reading

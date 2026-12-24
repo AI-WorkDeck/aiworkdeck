@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
+  <div v-if="visible && site" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog recharge-dialog">
       <div class="awd-header recharge-header">
         <span class="awd-title">{{ $t('admin.rechargeTitle') }}</span>
@@ -97,7 +97,7 @@ import { errorText } from '@/utils/errorToast.js'
 // beforeUnmount 与「关闭弹窗」都只清**自己的**定时器，不写任何全局 [open] 态互斥逻辑。
 import { createAccountRecharge, getRechargeStatus, getAccountBalance } from '@/services/api.js'
 import { isBqtBillingLine, bqtMemberView } from '@/utils/bqtBilling.js'
-import { siteLinks } from '@/utils/siteLinks.js'
+import { activeSite, loadSiteLinks } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 
 // 与官网 RechargeDialog 一致的档位（单位：分）
@@ -131,8 +131,12 @@ export default {
     }
   },
   computed: {
+    /** 正在使用的站点；没查到之前整个弹窗不出，换站后档位与币种跟着换 */
+    site() {
+      return activeSite()
+    },
     isCnSite() {
-      return siteLinks().current === 'cn'
+      return this.site === 'cn'
     },
     currencySymbol() {
       return this.isCnSite ? '¥' : '$'
@@ -158,12 +162,20 @@ export default {
     },
   },
   watch: {
+    site(now) {
+      // 换了站，上一站选的金额与已下的单都不算数
+      if (now && this.visible) {
+        this.resetState()
+        this.checkBillingLine()
+      }
+    },
     visible: {
       immediate: true,
       handler(v) {
         if (v) {
           this.resetState()
           this.checkBillingLine()
+          this.requireSite()
         } else {
           // 弹窗被宿主关掉（v-model）也要停轮询——只清自己的定时器
           this.stopPolling()
@@ -175,6 +187,14 @@ export default {
     this.stopPolling()
   },
   methods: {
+    /** 站点查不到就说明原因并关掉，不猜一个站点来定价。 */
+    async requireSite() {
+      if (this.site) return
+      await loadSiteLinks()
+      if (this.site || !this.visible) return
+      uni.showToast({ title: this.$t('admin.rechargeCreateFailed'), icon: 'none' })
+      this.close()
+    },
     resetState() {
       this.stopPolling()
       this.bqtRenewPoints = ''
@@ -232,8 +252,10 @@ export default {
       }
       this.inputError = ''
       this.submitting = true
+      const { site } = this
       try {
         const res = await createAccountRecharge(cents)
+        if (site !== this.site) return // the site changed meanwhile: this order belongs to the one before
         // Closed (Esc / mask / Close) while the order was being created: don't open the pay page
         // or start polling behind a closed dialog (same guard as ProSubscribeDialog / PluginSubscribeDialog).
         if (!this.visible) return

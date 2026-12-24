@@ -42,6 +42,12 @@ public class AiChatController {
     private final com.checkba.service.ai.AgentRunStateService agentRunStateService;
     private final com.checkba.service.ai.PlatformAiChannel platformAiChannel;
     private final com.checkba.config.AiContextProperties aiContextProperties;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
 
     public AiChatController(
             ProjectAiMessageService projectAiMessageService,
@@ -374,6 +380,9 @@ public class AiChatController {
             Long projectId = request.getProjectId();
             if (projectId == null) {
                 return ResponseEntity.badRequest().body(LangText.of("项目 ID 不能为空", "Project ID is required"));
+            }
+            if (!fileAccess.canAddFiles(projectId, userId)) {
+                return ResponseEntity.status(403).body(LangText.of("无权在该项目中新建文件", "You don't have permission to add files to this project"));
             }
             String fileName = request.getFileName();
             if (fileName == null || fileName.trim().isEmpty()) {

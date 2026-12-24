@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -1029,7 +1030,7 @@ public class XmlToolCallParser {
             return value.toString();
         } catch (Exception e) {
             log.warn("Failed to extract arg {} from code {}", key,
-                    code.length() > 200 ? code.substring(0, 200) + "..." : code);
+                    LogSafe.chars(code));
             return null;
         }
     }
@@ -1091,7 +1092,7 @@ public class XmlToolCallParser {
             extracted = extracted.replace("\\\\", "\\");
             return extracted;
         } catch (Exception e) {
-            log.warn("Failed to extract Python code from: {}", input, e);
+            log.warn("Failed to extract Python code from: {}", LogSafe.chars(input), LogSafe.trace(e));
             return "";
         }
     }
@@ -1145,7 +1146,7 @@ public class XmlToolCallParser {
             }
             return json.toString();
         } catch (Exception e) {
-            log.warn("Failed to parse tool args from code: {}", code, e);
+            log.warn("Failed to parse tool args from code: {}", LogSafe.chars(code), LogSafe.trace(e));
             return "{}";
         }
     }
