@@ -110,6 +110,8 @@ class UserCrossBorderConsentRepositoryTest {
         assertFalse(repository.saidNo(9L, "other"));
         assertNull(repository.findById(9L).orElseThrow().getConsentAt());
         consent.withdrawForUser(9L);
+        log.daily();
+        assertEquals(List.of(), history(9), "nothing to prove");
         consent.recordForUser(9L);
         assertTrue(consent.hasUserConsent(9L));
         assertFalse(repository.saidNo(9L, "cn"));
@@ -128,8 +130,8 @@ class UserCrossBorderConsentRepositoryTest {
     }
 
     private List<String> history(long user) {
-        return records.findByAccountIdInOrderByAnsweredAt(List.of("user:" + user, "account-" + user)).stream()
-                .map(r -> r.getAccountId() + " " + r.getAnswer() + " " + r.getKind()).toList();
+        return records.findByUserIdOrderByAnsweredAt(user).stream()
+                .map(r -> (r.getAccountId() == null ? "user:" + user : r.getAccountId()) + " " + r.getAnswer() + " " + r.getKind()).toList();
     }
 
     @Test
@@ -141,14 +143,14 @@ class UserCrossBorderConsentRepositoryTest {
         consent.withdrawForUser(7L);
         consent.recordForUser(7L);
         assertEquals(List.of("user:7 yes live", "user:7 no live", "user:7 yes live"), history(7));
-        var last = records.findByAccountIdInOrderByAnsweredAt(List.of("user:7")).get(2);
+        var last = records.findByUserIdOrderByAnsweredAt(7L).get(2);
         assertEquals(consent.userConsentAtForDisplay(7L), last.getAnsweredAt().toString());
         assertEquals("cloud", last.getSource());
         assertNull(last.getClosedAt());
 
         repository.insert(8L, "cn", "2026-01-01", Instant.parse("2026-02-01T00:00:00Z"));
         consent.withdrawForUser(8L);
-        assertEquals(List.of("2026-01-01", "2026-01-01"), records.findByAccountIdInOrderByAnsweredAt(List.of("user:8")).stream().map(r -> r.getNoticeVersion()).toList());
+        assertEquals(List.of("2026-01-01", "2026-01-01"), records.findByUserIdOrderByAnsweredAt(8L).stream().map(r -> r.getNoticeVersion()).toList());
     }
 
     @Test
@@ -160,7 +162,7 @@ class UserCrossBorderConsentRepositoryTest {
         repository.withdraw(10L, "cn", then.plusSeconds(60));
         consent.withdrawForUser(9L);
         assertEquals(List.of("user:9 yes backfill", "user:9 no live"), history(9));
-        var first = records.findByAccountIdInOrderByAnsweredAt(List.of("user:9")).get(0);
+        var first = records.findByUserIdOrderByAnsweredAt(9L).get(0);
         assertEquals(then, first.getAnsweredAt());
         assertTrue(first.getReceivedAt().isAfter(then));
         log.daily();
@@ -174,9 +176,7 @@ class UserCrossBorderConsentRepositoryTest {
     @DisplayName("注销：留痕留下并从注销起算三年；登记了先不删的留着；注销后迟到的点击什么都不写")
     void closingKeepsTheRecordsForThreeYears() {
         consent.recordForUser(11L);
-        AccountBinding binding = new AccountBinding();
-        binding.setExternalAccountId("account-11"); binding.setUserId(11L); binding.setCreatedAt(java.time.LocalDateTime.now());
-        bindings.save(binding);
+        bind("account-11", 11L);
         consent.withdrawForUser(11L);
         consent.recordForUser(12L);
         assertEquals(List.of("user:11 yes live", "account-11 no live"), history(11));
@@ -184,19 +184,47 @@ class UserCrossBorderConsentRepositoryTest {
         new TransactionTemplate(transactions).executeWithoutResult(s -> {
             log.close(11L); repository.deleteById(11L); bindings.deleteByUserId(11L); users.deleteById(11L);
         });
+        assertEquals(List.of("account-11 yes live", "account-11 no live"), history(11), "the number that says who it was is filled in");
         consent.recordForUser(11L);
         assertTrue(repository.findById(11L).isEmpty(), "no row for a user who is gone");
         assertEquals(2, history(11).size());
-        Instant closed = records.findByAccountIdInOrderByAnsweredAt(List.of("account-11")).get(0).getClosedAt();
+        Instant closed = records.findByUserIdOrderByAnsweredAt(11L).get(0).getClosedAt();
         Instant due = closed.atOffset(java.time.ZoneOffset.UTC).plusYears(3).toInstant();
         assertEquals(0, log.purge(due.minusSeconds(1)));
-        hold = "account-11\nuser:11";
-        assertEquals(0, log.purge(due.plusSeconds(1)));
+        for (String listed : List.of("account-11", "x, user:11", "x\naccount-11")) {
+            hold = listed;
+            assertEquals(0, log.purge(due.plusSeconds(1)), "one number keeps everything of this person");
+        }
         hold = "*";
         assertEquals(0, log.purge(due.plusSeconds(1)));
         hold = "";
         assertEquals(2, log.purge(due.plusSeconds(1)));
         assertEquals(List.of("user:12 yes live"), history(12), "an open account keeps its records");
+    }
+
+    @Test
+    @DisplayName("中途解绑又绑了另一个官网账户：注销时两个编号下的记录一起收尾，也一起留、一起删")
+    void aReplacedBindingLeavesNothingBehind() {
+        bind("account-A", 11L);
+        consent.recordForUser(11L);
+        new TransactionTemplate(transactions).executeWithoutResult(s -> bindings.deleteByUserId(11L));
+        consent.withdrawForUser(11L);
+        bind("account-B", 11L);
+        consent.recordForUser(11L);
+        new TransactionTemplate(transactions).executeWithoutResult(s -> log.close(11L));
+        assertEquals(List.of("account-A yes live", "account-B no live", "account-B yes live"), history(11));
+        assertTrue(records.findByUserIdOrderByAnsweredAt(11L).stream().allMatch(r -> r.getClosedAt() != null));
+        Instant later = Instant.now().plusSeconds(4L * 366 * 86400);
+        hold = "account-A";
+        assertEquals(0, log.purge(later));
+        hold = "";
+        assertEquals(3, log.purge(later));
+    }
+
+    private void bind(String accountId, long user) {
+        AccountBinding binding = new AccountBinding();
+        binding.setExternalAccountId(accountId); binding.setUserId(user); binding.setCreatedAt(java.time.LocalDateTime.now());
+        bindings.save(binding);
     }
 
     @Test
@@ -213,8 +241,8 @@ class UserCrossBorderConsentRepositoryTest {
             } finally {
                 pool.shutdown();
             }
-            assertEquals(2, history(id).size());
-            assertEquals(consent.hasUserConsent(id) ? "user:" + id + " yes live" : "user:" + id + " no live", history(id).get(1));
+            // The no came first: only the consent is kept. The yes came first: both are.
+            assertEquals(consent.hasUserConsent(id) ? List.of("user:" + id + " yes live") : List.of("user:" + id + " yes live", "user:" + id + " no live"), history(id));
         }
     }
 

@@ -15,18 +15,20 @@ import java.util.List;
 
 public interface UserCrossBorderConsentRecordRepository extends JpaRepository<UserCrossBorderConsentRecord, String> {
 
-    boolean existsByAccountIdIn(Collection<String> accountIds);
+    boolean existsByUserId(Long userId);
 
-    List<UserCrossBorderConsentRecord> findByAccountIdInOrderByAnsweredAt(Collection<String> accountIds);
+    List<UserCrossBorderConsentRecord> findByUserIdOrderByAnsweredAt(Long userId);
 
-    @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update UserCrossBorderConsentRecord r set r.closedAt = :at where r.accountId in :ids and r.closedAt is null")
-    int close(@Param("ids") Collection<String> ids, @Param("at") Instant at);
-
-    @Query("select distinct r.accountId from UserCrossBorderConsentRecord r where r.closedAt <= :cutoff")
-    List<String> closedBy(@Param("cutoff") Instant cutoff);
+    List<UserCrossBorderConsentRecord> findByAccountIdIn(Collection<String> accountIds);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("delete from UserCrossBorderConsentRecord r where r.accountId = :id and r.closedAt <= :cutoff")
-    int purge(@Param("id") String id, @Param("cutoff") Instant cutoff);
+    @Query("update UserCrossBorderConsentRecord r set r.closedAt = :at, r.accountId = coalesce(r.accountId, :accountId) where r.userId = :userId and r.closedAt is null")
+    int close(@Param("userId") Long userId, @Param("accountId") String accountId, @Param("at") Instant at);
+
+    @Query("select distinct r.userId from UserCrossBorderConsentRecord r where r.closedAt <= :cutoff")
+    List<Long> closedBy(@Param("cutoff") Instant cutoff);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("delete from UserCrossBorderConsentRecord r where r.userId = :userId and r.closedAt <= :cutoff")
+    int purge(@Param("userId") Long userId, @Param("cutoff") Instant cutoff);
 }

@@ -25,7 +25,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -40,7 +39,10 @@ import java.util.stream.Collectors;
 public class CrossBorderConsentRecordService {
 
     static final int KEEP_YEARS = 3;
-    /** 先不删的账户编号（投诉、监管问询、争议），逗号或换行分隔；{@code *} 全部先不删。 */
+    /**
+     * 先不删的账户（投诉、监管问询、争议），逗号或换行分隔：官网账户编号，或 {@code user:<app_users.id>}；写一个，这个人的全部记录都留。
+     * {@code *} 全部先不删。
+     */
     public static final String KEY_HOLD = "ai.crossBorder.recordHold";
 
     private final UserCrossBorderConsentRecordRepository records;
@@ -65,39 +67,30 @@ public class CrossBorderConsentRecordService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void add(Long userId, boolean yes, String noticeVersion, Instant at) {
-        records.save(new UserCrossBorderConsentRecord(accountId(userId), yes ? "yes" : "no", at, at, noticeVersion, "live"));
+        records.save(new UserCrossBorderConsentRecord(userId, accountId(userId), yes ? "yes" : "no", at, at, noticeVersion, "live"));
     }
 
     /** 注销：留痕留下，从现在起算三年；现状那一行由调用方删。绑定关系删掉之前调。 */
     @Transactional(propagation = Propagation.MANDATORY)
     public void close(Long userId) {
         backfill(userId);
-        records.close(ids(userId), Instant.now());
+        records.close(userId, accountId(userId), Instant.now());
     }
 
     private void backfill(Long userId) {
         Optional<UserCrossBorderConsent> row = current.findById(userId);
-        if (row.isEmpty() || records.existsByAccountIdIn(ids(userId))) return;
+        if (row.isEmpty() || records.existsByUserId(userId)) return;
         UserCrossBorderConsent was = row.get();
         Instant now = Instant.now();
         String id = accountId(userId);
-        if (was.getConsentAt() != null)
-            records.save(new UserCrossBorderConsentRecord(id, "yes", was.getConsentAt(), now, was.getNoticeVersion(), "backfill"));
+        if (was.getConsentAt() == null) return;   // 从来没有同意过
+        records.save(new UserCrossBorderConsentRecord(userId, id, "yes", was.getConsentAt(), now, was.getNoticeVersion(), "backfill"));
         if (was.getWithdrawnAt() != null)
-            records.save(new UserCrossBorderConsentRecord(id, "no", was.getWithdrawnAt(), now, was.getNoticeVersion(), "backfill"));
+            records.save(new UserCrossBorderConsentRecord(userId, id, "no", was.getWithdrawnAt(), now, was.getNoticeVersion(), "backfill"));
     }
 
     private String accountId(Long userId) {
-        return bindings.findByUserId(userId).map(AccountBinding::getExternalAccountId).orElse(own(userId));
-    }
-
-    /** 先用云端、后绑定官网账户的人，两种编号下都可能有记录。 */
-    private List<String> ids(Long userId) {
-        return List.of(accountId(userId), own(userId));
-    }
-
-    private static String own(Long userId) {
-        return "user:" + userId;
+        return bindings.findByUserId(userId).map(AccountBinding::getExternalAccountId).orElse(null);
     }
 
     /** 每天：补记还没有留痕的旧回答，删掉注销已满三年的。 */
@@ -118,9 +111,10 @@ public class CrossBorderConsentRecordService {
     public int purge(Instant now) {
         Set<String> held = Arrays.stream(settings.get(KEY_HOLD, "").split("[,\\s]+")).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
         if (held.contains("*")) return 0;
+        Set<Long> heldUsers = held.isEmpty() ? Set.of() : records.findByAccountIdIn(held).stream().map(UserCrossBorderConsentRecord::getUserId).collect(Collectors.toSet());
         Instant cutoff = now.atOffset(ZoneOffset.UTC).minusYears(KEEP_YEARS).toInstant();
         Integer removed = new TransactionTemplate(transactionManager).execute(status ->
-                records.closedBy(cutoff).stream().filter(id -> !held.contains(id)).mapToInt(id -> records.purge(id, cutoff)).sum());
+                records.closedBy(cutoff).stream().filter(id -> !heldUsers.contains(id) && !held.contains("user:" + id)).mapToInt(id -> records.purge(id, cutoff)).sum());
         return removed == null ? 0 : removed;
     }
 }

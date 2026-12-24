@@ -12,11 +12,12 @@ import java.util.UUID;
 /**
  * 云端跨境单独同意的留痕（dev-board#2650）：每次同意、每次撤回各一行，只增不改，作为取得同意的证明。
  * 现在算不算同意只看 {@link UserCrossBorderConsent}，不看这里。字段与官网 {@code web_ai_consent} 一致，不许加电脑名、IP、邮箱。
- * 账户注销时只写上 {@code closedAt}，满三年删除（{@code CrossBorderConsentRecordService}）。
+ * 账户注销时只写上 {@code closedAt}（与当时还空着的账户编号），满三年删除（{@code CrossBorderConsentRecordService}）。
  */
 @Entity
 @Table(name = "user_cross_border_consent_record",
-        indexes = @Index(name = "idx_cross_border_record_account", columnList = "account_id"))
+        indexes = {@Index(name = "idx_cross_border_record_user", columnList = "user_id"),
+                @Index(name = "idx_cross_border_record_account", columnList = "account_id")})
 @Getter
 public class UserCrossBorderConsentRecord {
 
@@ -25,11 +26,15 @@ public class UserCrossBorderConsentRecord {
     @Column(length = 36, updatable = false)
     private String id;
 
-    /** 官网账户编号；没有绑定官网账户的用户为 {@code user:<app_users.id>}。注销后两张用户表里都查不到人，靠它对上。 */
-    @Column(nullable = false, length = 160, updatable = false)
+    /** app_users.id：一个人的全部记录靠它归在一起，换绑、解绑官网账户都不变。 */
+    @Column(nullable = false, updatable = false)
+    private Long userId;
+
+    /** 回答当时绑定的官网账户编号；当时还没绑定的为空，注销时补上。注销后靠它对上是谁。 */
+    @Column(length = 128)
     private String accountId;
 
-    /** yes 同意；no 撤回，或被问到时没有同意。 */
+    /** yes 同意；no 撤回。从来没有同意过就说「不」的不留。 */
     @Column(nullable = false, length = 3, updatable = false)
     private String answer;
 
@@ -55,8 +60,9 @@ public class UserCrossBorderConsentRecord {
 
     protected UserCrossBorderConsentRecord() {}
 
-    public UserCrossBorderConsentRecord(String accountId, String answer, Instant answeredAt, Instant receivedAt, String noticeVersion, String kind) {
+    public UserCrossBorderConsentRecord(Long userId, String accountId, String answer, Instant answeredAt, Instant receivedAt, String noticeVersion, String kind) {
         this.id = UUID.randomUUID().toString();
+        this.userId = userId;
         this.accountId = accountId;
         this.answer = answer;
         this.answeredAt = answeredAt;

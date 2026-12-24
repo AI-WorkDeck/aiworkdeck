@@ -297,14 +297,14 @@ public class CrossBorderConsentService {
             if (!consentRecords.prepare(userId)) return null;
             String site = siteProfileService.currentSite();
             Instant now = Instant.now();
-            // 撤回的是哪一版的同意就记哪一版
-            String version = userConsents.versionInForce(userId, site).orElse(NOTICE_VERSION);
+            // 有同意可撤回才留痕，记那次同意的告知版本；从来没有同意过就说「不」的只改现状：没有可证明的同意，注销告知里也没写
+            java.util.Optional<String> given = userConsents.versionInForce(userId, site);
             // 只有「不」真的在库里才算完。别的窗格刚插进来一条同意时，插入会撞唯一键，由 FirstCreate 重来并撤回它
             if (userConsents.withdraw(userId, site, now) == 0 && userConsents.replaceWithNo(userId, site, NOTICE_VERSION, now) == 0) {
                 if (saidNo(userId)) return null;
                 userConsents.insertNo(userId, site, NOTICE_VERSION, now);
             }
-            consentRecords.add(userId, false, version, now);
+            given.ifPresent(version -> consentRecords.add(userId, false, version, now));
             return null;
         });
     }
