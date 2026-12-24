@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Gebruik uw eigen bestand",
   "firstNextQuestion": "Stel uw eigen vraag",
   "firstFailed": "Het voorbeeld kon niet worden geopend. Probeer het opnieuw.",
-  "firstContractPrompt": "Ik treed op voor de koper (Buyer). Zoek de drie punten in dit contract die het nadeligst zijn voor de koper en verbeter ze in het document als bijgehouden wijzigingen. Geef per wijziging één zin uitleg en noem alleen de belangrijkste rechtsbron.",
+  "firstContractPrompt": "Ik treed op voor de koper (Buyer). Zoek de drie punten in dit contract die het nadeligst zijn voor de koper en verbeter ze in het document als bijgehouden wijzigingen. Geef per wijziging één zin uitleg en noem alleen de belangrijkste rechtsbron. Op het contract is het recht van New York van toepassing; noem alleen dat recht.",
   "firstLawPrompt": "Kan een werkgever naar Californisch recht een concurrentiebeding afdwingen tegen een voormalige werknemer? Noem alleen de twee belangrijkste wetsartikelen en één uitspraak, met bronnen.",
   "firstOwnPrompt": "Ik treed op voor (noem de partij). Zoek de drie punten in dit document die het nadeligst zijn voor mijn cliënt en verbeter ze in het document als bijgehouden wijzigingen. Licht daarna elke wijziging toe met de rechtsgrond en de bron."
 }

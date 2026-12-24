@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Usa un tuo file",
   "firstNextQuestion": "Fai la tua domanda",
   "firstFailed": "Impossibile aprire l’esempio. Riprova.",
-  "firstContractPrompt": "Rappresento l’acquirente (Buyer). Trova i tre punti di questo contratto più sfavorevoli all’acquirente e correggili nel documento con le revisioni. Motiva ogni modifica in una frase e cita solo la fonte giuridica più pertinente.",
+  "firstContractPrompt": "Rappresento l’acquirente (Buyer). Trova i tre punti di questo contratto più sfavorevoli all’acquirente e correggili nel documento con le revisioni. Motiva ogni modifica in una frase e cita solo la fonte giuridica più pertinente. Il contratto è regolato dal diritto di New York; cita solo quel diritto.",
   "firstLawPrompt": "Secondo il diritto della California, un datore di lavoro può far valere un patto di non concorrenza contro un ex dipendente? Cita solo le due norme più importanti e una sentenza, con le fonti.",
   "firstOwnPrompt": "Rappresento (indica la parte). Trova i tre punti di questo documento più sfavorevoli al mio cliente e correggili nel documento con le revisioni. Poi spiega ogni modifica con la base giuridica e la fonte."
 }

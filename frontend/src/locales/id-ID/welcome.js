@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Gunakan berkas Anda sendiri",
   "firstNextQuestion": "Ajukan pertanyaan Anda sendiri",
   "firstFailed": "Contoh tidak dapat dibuka. Silakan coba lagi.",
-  "firstContractPrompt": "Saya mewakili pembeli (Buyer). Temukan tiga hal dalam kontrak ini yang paling merugikan pembeli dan perbaiki langsung di dokumen sebagai perubahan terlacak. Beri alasan satu kalimat untuk setiap perubahan dan kutip hanya satu sumber hukum yang paling relevan.",
+  "firstContractPrompt": "Saya mewakili pembeli (Buyer). Temukan tiga hal dalam kontrak ini yang paling merugikan pembeli dan perbaiki langsung di dokumen sebagai perubahan terlacak. Beri alasan satu kalimat untuk setiap perubahan dan kutip hanya satu sumber hukum yang paling relevan. Kontrak ini tunduk pada hukum New York; kutip hanya hukum New York.",
   "firstLawPrompt": "Menurut hukum California, dapatkah pemberi kerja memberlakukan klausul nonkompetisi terhadap mantan karyawan? Kutip hanya dua ketentuan terpenting dan satu putusan, beserta sumbernya.",
   "firstOwnPrompt": "Saya mewakili (sebutkan pihaknya). Temukan tiga hal dalam dokumen ini yang paling merugikan klien saya dan perbaiki langsung di dokumen sebagai perubahan terlacak. Lalu jelaskan setiap perubahan beserta dasar hukum dan sumbernya."
 }

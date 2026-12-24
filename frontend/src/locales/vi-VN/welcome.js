@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Dùng tệp của bạn",
   "firstNextQuestion": "Đặt câu hỏi của bạn",
   "firstFailed": "Không mở được mẫu. Vui lòng thử lại.",
-  "firstContractPrompt": "Tôi đại diện bên mua (Buyer). Hãy tìm ba điểm bất lợi nhất cho bên mua trong hợp đồng này và sửa trực tiếp trong tài liệu dưới dạng thay đổi được theo dõi. Nêu lý do cho từng thay đổi bằng một câu và chỉ dẫn một nguồn pháp lý sát nhất.",
+  "firstContractPrompt": "Tôi đại diện bên mua (Buyer). Hãy tìm ba điểm bất lợi nhất cho bên mua trong hợp đồng này và sửa trực tiếp trong tài liệu dưới dạng thay đổi được theo dõi. Nêu lý do cho từng thay đổi bằng một câu và chỉ dẫn một nguồn pháp lý sát nhất. Hợp đồng chịu sự điều chỉnh của luật New York; chỉ trích dẫn luật New York.",
   "firstLawPrompt": "Theo luật California, người sử dụng lao động có thể buộc nhân viên cũ thực hiện điều khoản không cạnh tranh không? Chỉ dẫn hai quy định quan trọng nhất và một án lệ, kèm nguồn.",
   "firstOwnPrompt": "Tôi đại diện (ghi rõ bên). Hãy tìm ba điểm bất lợi nhất cho khách hàng của tôi trong tài liệu này và sửa trực tiếp trong tài liệu dưới dạng thay đổi được theo dõi. Sau đó giải thích từng thay đổi kèm căn cứ pháp lý và nguồn."
 }

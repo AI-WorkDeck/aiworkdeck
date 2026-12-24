@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Kendi dosyanızı kullanın",
   "firstNextQuestion": "Kendi sorunuzu sorun",
   "firstFailed": "Örnek açılamadı. Lütfen tekrar deneyin.",
-  "firstContractPrompt": "Alıcıyı (Buyer) temsil ediyorum. Bu sözleşmede alıcının en çok aleyhine olan üç noktayı bulun ve belgede değişiklikleri izleyerek düzeltin. Her değişikliği bir cümleyle gerekçelendirin ve yalnızca en ilgili hukuki kaynağı gösterin.",
+  "firstContractPrompt": "Alıcıyı (Buyer) temsil ediyorum. Bu sözleşmede alıcının en çok aleyhine olan üç noktayı bulun ve belgede değişiklikleri izleyerek düzeltin. Her değişikliği bir cümleyle gerekçelendirin ve yalnızca en ilgili hukuki kaynağı gösterin. Sözleşme New York hukukuna tabidir; yalnızca bu hukuku kaynak gösterin.",
   "firstLawPrompt": "Kaliforniya hukukuna göre bir işveren, eski bir çalışana karşı rekabet yasağı hükmünü uygulatabilir mi? Yalnızca en önemli iki hükmü ve bir kararı kaynaklarıyla gösterin.",
   "firstOwnPrompt": "(Tarafı yazın) temsil ediyorum. Bu belgede müvekkilimin en çok aleyhine olan üç noktayı bulun ve belgede değişiklikleri izleyerek düzeltin. Ardından her değişikliği hukuki dayanağı ve kaynağıyla açıklayın."
 }

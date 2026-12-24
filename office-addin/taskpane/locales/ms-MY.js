@@ -128,7 +128,7 @@ export default {
   "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app.",
   sampleContractLabel: 'Cuba dengan kontrak contoh',
   sampleContractNote: 'Contoh dimasukkan ke dalam dokumen kosong ini. Kandungannya rekaan.',
-  sampleContractText: 'Saya mewakili pembeli (Buyer). Cari tiga perkara dalam kontrak ini yang paling merugikan pembeli dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Beri alasan satu ayat bagi setiap perubahan dan petik hanya satu sumber undang-undang yang paling berkaitan.',
+  sampleContractText: 'Saya mewakili pembeli (Buyer). Cari tiga perkara dalam kontrak ini yang paling merugikan pembeli dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Beri alasan satu ayat bagi setiap perubahan dan petik hanya satu sumber undang-undang yang paling berkaitan. Kontrak ini dikawal oleh undang-undang New York; petik hanya undang-undang New York.',
   reviewOpenLabel: 'Lihat fail yang saya buka',
   reviewOpenText: 'Lihat fail yang saya buka. Nyatakan dalam dua ayat apakah fail itu, kemudian tunjukkan tiga perkara yang paling perlu diberi perhatian berserta petikannya. Jangan ubah fail itu lagi.',
   sampleContractFailed: 'Kontrak contoh tidak dapat dimasukkan. Sila cuba lagi.',

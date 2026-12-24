@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Eigene Datei verwenden",
   "firstNextQuestion": "Eigene Frage stellen",
   "firstFailed": "Das Beispiel konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.",
-  "firstContractPrompt": "Ich vertrete den Käufer (Buyer). Finden Sie die drei Punkte in diesem Vertrag, die für den Käufer am nachteiligsten sind, und korrigieren Sie sie im Dokument als nachverfolgte Änderungen. Begründen Sie jede Änderung in einem Satz und nennen Sie jeweils nur die wichtigste Rechtsquelle.",
+  "firstContractPrompt": "Ich vertrete den Käufer (Buyer). Finden Sie die drei Punkte in diesem Vertrag, die für den Käufer am nachteiligsten sind, und korrigieren Sie sie im Dokument als nachverfolgte Änderungen. Begründen Sie jede Änderung in einem Satz und nennen Sie jeweils nur die wichtigste Rechtsquelle. Für den Vertrag gilt das Recht von New York; zitieren Sie nur dieses Recht.",
   "firstLawPrompt": "Kann ein Arbeitgeber nach kalifornischem Recht ein Wettbewerbsverbot gegen einen ehemaligen Arbeitnehmer durchsetzen? Nennen Sie nur die zwei wichtigsten Vorschriften und ein Urteil, mit Quellen.",
   "firstOwnPrompt": "Ich vertrete (Partei angeben). Finden Sie die drei Punkte in diesem Dokument, die für meine Mandantschaft am nachteiligsten sind, und korrigieren Sie sie im Dokument als nachverfolgte Änderungen. Erläutern Sie danach jede Änderung mit Rechtsgrundlage und Quelle."
 }

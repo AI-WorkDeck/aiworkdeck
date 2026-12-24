@@ -128,7 +128,7 @@ export default {
   "welcomeFootnote": "Gratis te installeren. AI-gebruik trekt Credits van uw AI WorkDeck-account, hetzelfde account als de desktopapp.",
   sampleContractLabel: 'Probeer het met een voorbeeldcontract',
   sampleContractNote: 'Het voorbeeld komt in dit lege document. De inhoud is verzonnen.',
-  sampleContractText: 'Ik treed op voor de koper (Buyer). Zoek de drie punten in dit contract die het nadeligst zijn voor de koper en verbeter ze in het document als bijgehouden wijzigingen. Geef per wijziging één zin uitleg en noem alleen de belangrijkste rechtsbron.',
+  sampleContractText: 'Ik treed op voor de koper (Buyer). Zoek de drie punten in dit contract die het nadeligst zijn voor de koper en verbeter ze in het document als bijgehouden wijzigingen. Geef per wijziging één zin uitleg en noem alleen de belangrijkste rechtsbron. Op het contract is het recht van New York van toepassing; noem alleen dat recht.',
   reviewOpenLabel: 'Bekijk het bestand dat ik open heb',
   reviewOpenText: 'Bekijk het bestand dat ik open heb. Zeg in twee zinnen wat het is en noem dan de drie punten die de meeste aandacht vragen, met een citaat bij elk punt. Wijzig het bestand nog niet.',
   sampleContractFailed: 'Het voorbeeldcontract kon niet worden toegevoegd. Probeer het opnieuw.',

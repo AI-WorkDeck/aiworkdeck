@@ -128,7 +128,7 @@ export default {
   "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app.",
   sampleContractLabel: 'Thử với hợp đồng mẫu',
   sampleContractNote: 'Mẫu sẽ được đưa vào tài liệu trống này. Nội dung là hư cấu.',
-  sampleContractText: 'Tôi đại diện bên mua (Buyer). Hãy tìm ba điểm bất lợi nhất cho bên mua trong hợp đồng này và sửa trực tiếp trong tài liệu dưới dạng thay đổi được theo dõi. Nêu lý do cho từng thay đổi bằng một câu và chỉ dẫn một nguồn pháp lý sát nhất.',
+  sampleContractText: 'Tôi đại diện bên mua (Buyer). Hãy tìm ba điểm bất lợi nhất cho bên mua trong hợp đồng này và sửa trực tiếp trong tài liệu dưới dạng thay đổi được theo dõi. Nêu lý do cho từng thay đổi bằng một câu và chỉ dẫn một nguồn pháp lý sát nhất. Hợp đồng chịu sự điều chỉnh của luật New York; chỉ trích dẫn luật New York.',
   reviewOpenLabel: 'Xem tệp tôi đang mở',
   reviewOpenText: 'Hãy xem tệp tôi đang mở. Nói trong hai câu đó là gì, rồi chỉ ra ba điểm cần chú ý nhất, kèm trích dẫn nguyên văn. Chưa thay đổi tệp.',
   sampleContractFailed: 'Không thêm được hợp đồng mẫu. Vui lòng thử lại.',

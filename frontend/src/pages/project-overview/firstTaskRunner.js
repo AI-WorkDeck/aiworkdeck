@@ -128,8 +128,10 @@ export default {
       const before = new Set(this.chatWorkspaceFiles.map(f => String(f.id)))
       await this.$refs.chatInterface?.uploadLocalFilesAndAddContext?.([localFile])
       await this.loadChatWorkspaceFiles()
-      const file = this.chatWorkspaceFiles.find(f => !before.has(String(f.id)) && !f.isFolder)
-      if (!file) return // the import list in the chat panel already says why
+      const added = this.chatWorkspaceFiles.find(f => !before.has(String(f.id)) && !f.isFolder)
+      if (!added) return // the import list in the chat panel already says why
+      // Browser uploads are stored with a kind ("word"), which the tabs cannot open; the name decides
+      const file = { ...added, fileType: String(added.name).split('.').pop().toLowerCase() }
       if (kind === 'scan') return this.onExplorerOcr({ action: 'layoutDocx', items: [file] })
       this.openFile(file)
       // The side the user acts for is theirs to say, so this one waits in the box

@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Utiliser votre propre fichier",
   "firstNextQuestion": "Poser votre propre question",
   "firstFailed": "Impossible d’ouvrir l’exemple. Veuillez réessayer.",
-  "firstContractPrompt": "Je représente l’acheteur (Buyer). Trouvez les trois points de ce contrat les plus défavorables à l’acheteur et corrigez-les dans le document en suivi des modifications. Justifiez chaque modification en une phrase et ne citez que la source juridique la plus pertinente.",
+  "firstContractPrompt": "Je représente l’acheteur (Buyer). Trouvez les trois points de ce contrat les plus défavorables à l’acheteur et corrigez-les dans le document en suivi des modifications. Justifiez chaque modification en une phrase et ne citez que la source juridique la plus pertinente. Le contrat est régi par le droit de New York ; ne citez que ce droit.",
   "firstLawPrompt": "Un employeur peut-il faire appliquer une clause de non-concurrence à un ancien salarié en droit californien ? Citez seulement les deux textes les plus importants et une décision, avec leurs sources.",
   "firstOwnPrompt": "Je représente (indiquez la partie). Trouvez les trois points de ce document les plus défavorables à mon client et corrigez-les dans le document en suivi des modifications. Expliquez ensuite chaque modification avec son fondement juridique et sa source."
 }
