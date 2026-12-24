@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.service.LangText;
 import com.checkba.service.ai.PluginDevService;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import dev.langchain4j.agent.tool.P;
@@ -23,6 +24,24 @@ import org.springframework.stereotype.Component;
 public class PluginDevTools implements AgentToolComponent {
 
     private final PluginDevService pluginDevService;
+    private final com.checkba.repository.UserRepository userRepository;
+    private final com.checkba.service.AdminAccessService adminAccessService;
+    private final com.checkba.service.ProjectMemberService projectMembers;
+
+    /**
+     * 与 {@code /api/plugins/dev} 的脚手架、安装两个接口同一判定：管理员（桌面单机模式下本人即管理员），
+     * 且能改当前项目。插件目录整个实例共用，装完对所有人生效。返回 null = 可以。
+     */
+    private String refusal(Long projectId) {
+        Long userId = ProjectContextHolder.getUserId();
+        if (userId == null || !userRepository.findById(userId).map(adminAccessService::isAdmin).orElse(false)) {
+            return "Error: " + LangText.of(
+                    "只有管理员可以创建或安装插件（插件会对本实例所有成员生效），这一步没有执行，请让管理员来操作",
+                    "Only an administrator can create or install plugins (a plugin applies to everyone on this instance); nothing was done, ask an administrator to do it");
+        }
+        return projectMembers.hasWritePermission(projectId, userId) ? null
+                : "Error: " + LangText.of("无权限修改该项目", "No write access to this project");
+    }
 
     @ToolMeta(displayName = "创建插件骨架", category = "file", fileEffect = "ADDED", refreshFiles = true)
     @Tool("在当前项目「插件开发/<id>/」下创建一个 Web 插件骨架（manifest.json + web/index.html + "
@@ -39,6 +58,8 @@ public class PluginDevTools implements AgentToolComponent {
         if (projectId == null) {
             return "Error: 当前会话没有项目上下文。";
         }
+        String refused = refusal(projectId);
+        if (refused != null) return refused;
         try {
             Long folderId = pluginDevService.scaffold(projectId, userId, pluginId, displayName);
             return "已创建插件骨架「" + PluginDevService.DEV_ROOT_FOLDER + "/" + pluginId + "/」（源码文件夹 ID "
@@ -61,6 +82,8 @@ public class PluginDevTools implements AgentToolComponent {
         if (projectId == null) {
             return "Error: 当前会话没有项目上下文。";
         }
+        String refused = refusal(projectId);
+        if (refused != null) return refused;
         try {
             String id = pluginDevService.install(projectId, folderId);
             return "已安装并启用插件「" + id + "」。请让用户在左栏点开该插件面板测试效果；"

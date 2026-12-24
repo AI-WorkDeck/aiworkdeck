@@ -206,9 +206,14 @@ public class TaskTools implements AgentToolComponent {
 
         try {
             // 归属校验：事项必须属于当前项目（projectId 由服务端上下文注入），防止跨项目改别人的事项
-            ProjectTask existing = projectTaskService.getTask(taskId);
-            if (!projectId.equals(existing.getProjectId())) {
-                return "错误：该事项不属于当前项目，无法修改。";
+            ProjectTask existing;
+            try {
+                existing = projectTaskService.getTask(taskId);
+            } catch (IllegalArgumentException missing) {
+                existing = null; // 与别的项目里的同一句
+            }
+            if (existing == null || !projectId.equals(existing.getProjectId())) {
+                return "错误：任务不存在，或不属于当前项目，无法修改。";
             }
             ProjectTask t = projectTaskService.updateTask(taskId, updates);
             StringBuilder sb = new StringBuilder("已更新事项：");

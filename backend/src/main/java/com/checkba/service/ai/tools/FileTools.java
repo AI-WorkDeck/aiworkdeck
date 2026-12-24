@@ -1138,7 +1138,7 @@ public class FileTools implements AgentToolComponent {
                     throw new IllegalArgumentException("the file staging area folder itself cannot be trashed; "
                             + "trash the files inside it instead.");
                 }
-                projectFileService.delete(file.getId(), toolUserId());
+                projectFileService.delete(projectId, file.getId(), toolUserId());
                 ok.add(label + (Boolean.TRUE.equals(file.getIsFolder()) ? " - folder, with everything inside" : ""));
                 index = dbPathIndex(projectId);
             } catch (Exception e) {
@@ -1208,9 +1208,9 @@ public class FileTools implements AgentToolComponent {
             }
         }
 
-        ProjectFile moved = projectFileService.move(source.getId(), targetFolderId, null, toolUserId());
+        ProjectFile moved = projectFileService.move(projectId, source.getId(), targetFolderId, null, toolUserId());
         if (!newName.equals(moved.getName())) {
-            moved = projectFileService.rename(moved.getId(), newName, toolUserId());
+            moved = projectFileService.rename(projectId, moved.getId(), newName, toolUserId());
         }
         return new MoveOutcome(moved, parentDir == null ? moved.getName() : parentDir + "/" + moved.getName());
     }
@@ -1264,8 +1264,15 @@ public class FileTools implements AgentToolComponent {
             @P("New name") String newName
     ) {
         log.info("Tool: rename_project_file {} -> '{}'", fileId, newName);
+        // 编号必须属于当前项目、调用人必须能写；不满足时与「没有这个文件」回同一句
+        Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
+        Long userId = com.checkba.service.ai.context.ProjectContextHolder.getUserId();
+        if (fileId == null || ToolFileGuard.inProject(projectFileService, fileId) == null
+                || !projectFileService.canWrite(projectId, userId)) {
+            return ToolFileGuard.notInProject(fileId);
+        }
         try {
-            ProjectFile renamed = projectFileService.rename(fileId, newName, toolUserId());
+            ProjectFile renamed = projectFileService.rename(projectId, fileId, newName, userId);
             return "Successfully renamed to '" + renamed.getName() + "' (fileId=" + renamed.getId() + ").";
         } catch (Exception e) {
             return "Error renaming: " + e.getMessage();

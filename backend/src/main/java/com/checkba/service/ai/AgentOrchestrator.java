@@ -8187,6 +8187,11 @@ public class AgentOrchestrator {
         String outsideAssistantList = guard == null || !guard.assistantChat ? null
                 : assistantChatRefusal(guard, toolName, Long.valueOf(projectId));
         if (outsideAssistantList != null) return outsideAssistantList;
+        // 没有权限做的事不先请人确认
+        if (guard != null && toolRegistry.requiresConfirmation(toolName) && projectId != null && projectId.strip().matches("\\d{1,18}")) {
+            String refused = toolRegistry.accessRefusal(toolName, guard.conversationId, Long.valueOf(projectId.strip()), userId);
+            if (refused != null) return refused;
+        }
         if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
         Long project;
         try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }

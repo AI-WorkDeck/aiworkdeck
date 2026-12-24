@@ -136,7 +136,7 @@ public class EvidenceTools implements AgentToolComponent {
         return "检索到 " + total + " 条证据（引用时请带证据ID）:\n\n" + partialNote + sb;
     }
 
-    @ToolMeta(displayName = "勾稽核查", category = "document")
+    @ToolMeta(displayName = "勾稽核查", category = "document", access = ToolMeta.Access.WRITE)
     @Tool("【证据】勾稽核查：把报告里已建的底稿关联（EvidenceLink）逐条与底稿对账，"
             + "只核四类可机器校验的要素——统一社会信用代码（含校验位）、日期、金额与比例（自动换算万元/亿元与千分位）、"
             + "主体名（项目 PARTY 标签及其别名）。不做语义判断、不调模型。"

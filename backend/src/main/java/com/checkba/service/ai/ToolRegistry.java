@@ -1480,6 +1480,30 @@ public class ToolRegistry {
                 && !projectMembers.isClient(ctx.projectId(), ctx.userId());
     }
 
+    /** 每个工具要的权限与编号参数的核对，按 {@link com.checkba.service.ai.tools.ToolAccessTable} 执行。手工 new 的测试可不给。 */
+    private com.checkba.service.ai.tools.ToolAccessPolicy accessPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setAccessPolicy(com.checkba.service.ai.tools.ToolAccessPolicy accessPolicy) {
+        this.accessPolicy = accessPolicy;
+    }
+
+    /**
+     * 这个人在这个项目里能不能用这个工具；null = 能。内置工具与插件 JAR 工具在这里判；
+     * 声明式插件工具与 MCP 按各自的目标项目判（HostServiceRegistry / PluginMcpService / UserMcpConnectionService）。
+     */
+    public String accessRefusal(String name, String conversationId, Long projectId, Long userId) {
+        if (accessPolicy == null) return null;
+        String resolved = dispatchName(name);
+        return resolve(resolved, conversationId).map(t -> accessRefusal(resolved, t, projectId, userId)).orElse(null);
+    }
+
+    private String accessRefusal(String resolvedName, RegisteredTool tool, Long projectId, Long userId) {
+        if (accessPolicy == null || tool.bean() instanceof com.checkba.service.ai.mcp.PluginMcpService
+                || tool.bean() instanceof com.checkba.service.plugin.HostServiceRegistry) return null;
+        return accessPolicy.refusal(tool.fromPlugin() ? null : resolvedName, projectId, userId);
+    }
+
     private ToolResult doExecute(String name, String argsJson, ToolContext ctx) {
         String resolvedName = TOOL_NAME_ALIASES.getOrDefault(name, name);
         String sameArgsTarget = com.checkba.service.ai.tools.ToolShims.sameArgsTarget(resolvedName);
@@ -1532,6 +1556,9 @@ public class ToolRegistry {
         if (tool.bean() instanceof com.checkba.service.plugin.HostServiceRegistry) {
             return executeDeclared(resolvedName, argsJson, ctx, tool);
         }
+
+        String refused = ctx == null ? null : accessRefusal(resolvedName, tool, ctx.projectId(), ctx.userId());
+        if (refused != null) return new ToolResult(refused, tool, true);
 
         // 插件工具权限校验（规范 v2）：所需权限未在 manifest permissions 中声明即拒绝
         if (tool.fromPlugin()) {
@@ -1651,7 +1678,7 @@ public class ToolRegistry {
     /** 实际反射调用（参数解析 → 绑定 → invoke），异常一律转成可回喂模型的工具结果。 */
     private ToolResult invokeTool(String resolvedName, RegisteredTool tool, String argsJson, ToolContext ctx) {
         try {
-            cn.hutool.json.JSONObject args;
+            final cn.hutool.json.JSONObject args;
             try {
                 args = parseArgs(argsJson);
             } catch (IllegalArgumentException badArgs) {
@@ -1661,6 +1688,10 @@ public class ToolRegistry {
                         + "Please re-emit the call to '" + resolvedName
                         + "' with a well-formed JSON object of named arguments. Parse error: "
                         + badArgs.getMessage(), tool, true);
+            }
+            if (accessPolicy != null && ctx != null) {
+                String refused = accessPolicy.argumentRefusal(resolvedName, tool.fromPlugin(), p -> rawArg(args, p), ctx.userId());
+                if (refused != null) return new ToolResult(refused, tool, true);
             }
             String parentParameter = com.checkba.service.ai.tools.GeneratedFileLocation.parentParameter(
                     resolvedName, rawArg(args, "fileId"));
@@ -1833,7 +1864,7 @@ public class ToolRegistry {
      * 容错类型转换：处理 LLM 生成的 "null"/"None" 字符串、数字字符串、字符串布尔值等。
      * 转换失败返回 null（与旧 safeParseXxx 行为一致：记录日志、不抛异常）。
      */
-    Object convert(Object raw, Class<?> targetType) {
+    public static Object convert(Object raw, Class<?> targetType) {
         // JSON 字面量 null（{"fileId": null}）解析成 JSONNull，不是缺省也不是转换失败（dev-board#2238）
         if (raw == null || raw instanceof cn.hutool.json.JSONNull) {
             return null;
