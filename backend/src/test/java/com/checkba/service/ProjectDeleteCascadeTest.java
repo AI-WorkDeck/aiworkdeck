@@ -94,6 +94,8 @@ class ProjectDeleteCascadeTest {
     @Autowired private CompletionEntryRepository completionEntryRepository;
     @Autowired private com.checkba.repository.ContractReviewStandardRepository reviewStandards;
     @Autowired private com.checkba.repository.ContractReviewRunRepository reviewRuns;
+    @Autowired private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
     @Test
     void deleteProject_removesReviewRulesAndQuotedContractSnapshots() throws IOException {
@@ -116,6 +118,50 @@ class ProjectDeleteCascadeTest {
 
         assertFalse(reviewStandards.existsById(standard.getId()));
         assertFalse(reviewRuns.existsById(run.getId()));
+    }
+
+    private com.checkba.model.entity.AddinGitRepoLink link(long user, long project) {
+        var link = new com.checkba.model.entity.AddinGitRepoLink();
+        link.setUserId(user);
+        link.setCloudProjectId(project);
+        link.setProvider("github");
+        link.setOwner("synthetic");
+        link.setRepo("repo");
+        link.setBranch("main");
+        link.setTokenEnc("synthetic-ciphertext");
+        return gitRepoLinks.saveAndFlush(link);
+    }
+
+    /** The linked GitHub / Gitee repositories hold each member's access token. */
+    @Test
+    void deleteProject_removesTheGitLinksOfEveryMemberAndOnlyOfThisProject() throws IOException {
+        Long projectId = seedProject();
+        var mine = link(9001, projectId);
+        var colleague = link(9002, projectId);
+        var elsewhere = link(9001, projectId + 100_000);
+
+        projectService.deleteProject(projectId);
+
+        assertFalse(gitRepoLinks.existsById(mine.getId()));
+        assertFalse(gitRepoLinks.existsById(colleague.getId()));
+        assertTrue(gitRepoLinks.existsById(elsewhere.getId()));
+        gitRepoLinks.deleteById(elsewhere.getId());
+    }
+
+    @Test
+    void closingAnAccountRemovesItsGitLinksInEveryProjectAndNobodyElses() {
+        var first = link(9101, 800_001);
+        var second = link(9101, 800_002);
+        var colleague = link(9102, 800_001);
+
+        Long removed = new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> gitRepoLinks.deleteByUserId(9101L));
+
+        org.junit.jupiter.api.Assertions.assertEquals(2L, removed);
+        assertFalse(gitRepoLinks.existsById(first.getId()));
+        assertFalse(gitRepoLinks.existsById(second.getId()));
+        assertTrue(gitRepoLinks.existsById(colleague.getId()));
+        gitRepoLinks.deleteById(colleague.getId());
     }
 
     /** dev-board#2189: a desktop delete leaves a durable marker so the cloud directory drops the project too. */

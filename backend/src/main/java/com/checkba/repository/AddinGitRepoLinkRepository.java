@@ -12,7 +12,7 @@ import java.util.Optional;
 /**
  * 插件关联的 git 仓库（dev-board#720）。
  *
- * <p>三个方法全部带 userId：关联行里有那个人的访问令牌，按 id 单独查是一条越权读的口子。
+ * <p>查询全部带 userId：关联行里有那个人的访问令牌，按 id 单独查是一条越权读的口子。
  */
 public interface AddinGitRepoLinkRepository extends JpaRepository<AddinGitRepoLink, Long> {
 
@@ -22,4 +22,7 @@ public interface AddinGitRepoLinkRepository extends JpaRepository<AddinGitRepoLi
 
     Optional<AddinGitRepoLink> findByUserIdAndCloudProjectIdAndProviderAndOwnerAndRepo(
             Long userId, Long cloudProjectId, String provider, String owner, String repo);
+
+    /** 注销账户：这个人在所有项目里的关联连同令牌一起删。 */
+    long deleteByUserId(Long userId);
 }

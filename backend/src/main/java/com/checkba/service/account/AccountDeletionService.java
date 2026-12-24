@@ -110,6 +110,8 @@ public class AccountDeletionService {
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileCalendarDeliveryRepository calendarDeliveries;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileMediaMoveRepository mediaMoves;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileCaptureOrganizationRepository captureOrganizations;
@@ -198,6 +200,8 @@ public class AccountDeletionService {
         long sessions = sessionRepository.deleteByUserId(userId);
         bindingRepository.deleteByUserId(userId);
         deviceTokenRepository.deleteByUserId(userId);
+        // 插件关联的 GitHub / Gitee 仓库，行里有这个人的访问令牌（加密存放）
+        if (gitRepoLinks != null) gitRepoLinks.deleteByUserId(userId);
         completionEntryRepository.deleteByScopeKey("u:" + userId);
         userRepository.deleteById(userId);
 
