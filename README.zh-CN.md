@@ -6,8 +6,8 @@
 > git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-mobile.git
 > ```
 >
-> - **查过**：三个仓库的合并、后端编译，界面、桌面端、加载项、官网和手机端共用部分的单元测试，换标检查。
-> - **这一版还没有查**：后端测试、浏览器测试、服务器完整安装，以及 Windows、macOS、iOS、安卓的构建。前几天的版本都构建过，服务器也完整安装过。
+> - **查过**：三个仓库的合并、后端编译，界面、桌面端、加载项、官网和手机端共用部分的单元测试，换标检查；在一台干净的 Ubuntu 24.04 上完整安装并用模拟的短信和 AI 试用（[运行记录](https://github.com/AI-WorkDeck/aiworkdeck/actions/runs/51539763423)）。
+> - **这一版还没有查**：后端测试、浏览器测试，换标后的服务器安装，在中国大陆的服务器上安装，以及 Windows、macOS、iOS、安卓的构建。前几天的版本都构建过，也换标安装过。
 > - 从这里开始：[换标手册](docs/rebranding.zh-CN.md) · [完整自建手册](docs/self-hosting.zh-CN.md) · [自己的技能包](docs/own-skills.zh-CN.md)
 
 <p align="center">
