@@ -554,38 +554,46 @@ public class TabularBatchEditService {
                 affectedRowIds.add(c.fileId());
             }
 
-            Set<String> appliedKeys = new LinkedHashSet<>();
-            RuntimeException patchFailure = null;
+            Set<String> appliedKeys = new LinkedHashSet<>(patchSet.keySet());
+            appliedKeys.addAll(patchRemove);
+            int lockedSkipped = skippedLocked;
+            // 改格子和记撤销快照在同一个事务里：任何一步失败都整批回滚，不会出现改了却撤不回来。
             try {
-                applyPatchInChunks(pluginId, projectId, userId, tableId, patchSet, patchRemove, ifVersions, appliedKeys);
+                pluginDocService.inDocTransaction(tableId, () -> {
+                    applyPatchInChunks(pluginId, projectId, userId, tableId, patchSet, patchRemove, ifVersions);
+                    if (!appliedKeys.isEmpty()) {
+                        Map<String, Object> appliedBefore = new LinkedHashMap<>();
+                        for (String k : appliedKeys) {
+                            appliedBefore.put(k, beforeMap.get(k));
+                        }
+                        TabularBatchSnapshot snapshot = new TabularBatchSnapshot();
+                        snapshot.setId(batchId);
+                        snapshot.setPluginId(pluginId);
+                        snapshot.setProjectId(projectId);
+                        snapshot.setTableId(tableId);
+                        snapshot.setUserId(userId);
+                        snapshot.setOperation(cached.operation());
+                        snapshot.setInstruction(truncate(cached.instruction(), 600));
+                        snapshot.setAffectedCells(appliedKeys.size());
+                        snapshot.setAffectedRows(affectedRowIds.size());
+                        snapshot.setSkippedLocked(lockedSkipped);
+                        snapshot.setOverrideLocked(overrideLocked);
+                        snapshot.setBeforeJson(toJson(appliedBefore));
+                        snapshot.setUndone(false);
+                        snapshot.setCreatedAt(LocalDateTime.now());
+                        snapshotRepository.save(snapshot);
+                    }
+                    return null;
+                });
+            } catch (PluginBridgeException e) {
+                throw e;
             } catch (RuntimeException e) {
-                patchFailure = e;
-            }
-
-            if (!appliedKeys.isEmpty()) {
-                Map<String, Object> appliedBefore = new LinkedHashMap<>();
-                for (String k : appliedKeys) {
-                    appliedBefore.put(k, beforeMap.get(k));
-                }
-                TabularBatchSnapshot snapshot = new TabularBatchSnapshot();
-                snapshot.setId(batchId);
-                snapshot.setPluginId(pluginId);
-                snapshot.setProjectId(projectId);
-                snapshot.setTableId(tableId);
-                snapshot.setUserId(userId);
-                snapshot.setOperation(cached.operation());
-                snapshot.setInstruction(truncate(cached.instruction(), 600));
-                snapshot.setAffectedCells(appliedKeys.size());
-                snapshot.setAffectedRows(affectedRowIds.size());
-                snapshot.setSkippedLocked(skippedLocked);
-                snapshot.setOverrideLocked(overrideLocked);
-                snapshot.setBeforeJson(toJson(appliedBefore));
-                snapshot.setUndone(false);
-                snapshot.setCreatedAt(LocalDateTime.now());
-                snapshotRepository.save(snapshot);
-            }
-            if (patchFailure != null) {
-                throw patchFailure;
+                // 什么都没写成，预览还能原样再应用一次
+                previewCache.put(previewId, cached);
+                log.warn("Tabular batch apply rolled back: project={} table={} {}", projectId, tableId, LogSafe.why(e), LogSafe.trace(e));
+                throw new PluginBridgeException("invoke_failed", LangText.of(
+                        "批量修改没有执行：保存撤销记录或写入单元格失败，已全部回滚，表格没有任何改动。请稍后重试。",
+                        "The batch edit was not applied: saving the undo record or writing the cells failed, so everything was rolled back and the table is unchanged. Please try again."));
             }
 
             return new ApplyResult(batchId, tableId, cached.operation(),
@@ -627,12 +635,23 @@ public class TabularBatchEditService {
                 else restoreSet.put(entryKey, e.getValue());
             }
 
-            if (!restoreSet.isEmpty() || !removeKeys.isEmpty()) {
-                applyPatchInChunks(pluginId, projectId, userId, tableId, restoreSet, removeKeys, ifVersions, null);
+            // 还原和「已撤销」标记同样放在一个事务里：不会还原一半，也不会还原了却仍记成未撤销。
+            try {
+                pluginDocService.inDocTransaction(tableId, () -> {
+                    applyPatchInChunks(pluginId, projectId, userId, tableId, restoreSet, removeKeys, ifVersions);
+                    snapshot.setUndone(true);
+                    snapshot.setUndoneAt(LocalDateTime.now());
+                    snapshotRepository.save(snapshot);
+                    return null;
+                });
+            } catch (PluginBridgeException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                log.warn("Tabular batch undo rolled back: project={} table={} batch={} {}", projectId, tableId, batchId, LogSafe.why(e), LogSafe.trace(e));
+                throw new PluginBridgeException("invoke_failed", LangText.of(
+                        "撤销没有执行：还原单元格或更新撤销记录失败，已全部回滚，表格保持撤销前的样子。请稍后重试。",
+                        "Undo was not applied: restoring the cells or updating the undo record failed, so everything was rolled back and the table is as it was before this undo. Please try again."));
             }
-            snapshot.setUndone(true);
-            snapshot.setUndoneAt(LocalDateTime.now());
-            snapshotRepository.save(snapshot);
 
             return new UndoResult(batchId, tableId, restoreSet.size(), removeKeys.size(), skippedModified);
         }
@@ -707,7 +726,7 @@ public class TabularBatchEditService {
 
     private void applyPatchInChunks(String pluginId, Long projectId, Long userId, String tableId,
                                     Map<String, Object> set, List<String> remove,
-                                    Map<String, Long> ifVersions, Set<String> appliedKeysOut) {
+                                    Map<String, Long> ifVersions) {
         if (!set.isEmpty()) {
             List<Map.Entry<String, Object>> list = new ArrayList<>(set.entrySet());
             for (int i = 0; i < list.size(); i += PATCH_CHUNK) {
@@ -723,7 +742,6 @@ public class TabularBatchEditService {
                 Map<String, Object> res = pluginDocService.patch(pluginId, projectId, userId, tableId,
                         chunk, null, chunkVersions.isEmpty() ? null : chunkVersions);
                 assertNoPatchConflicts(res);
-                if (appliedKeysOut != null) appliedKeysOut.addAll(chunk.keySet());
             }
         }
         if (!remove.isEmpty()) {
@@ -738,7 +756,6 @@ public class TabularBatchEditService {
                 Map<String, Object> res = pluginDocService.patch(pluginId, projectId, userId, tableId,
                         null, chunk, chunkVersions.isEmpty() ? null : chunkVersions);
                 assertNoPatchConflicts(res);
-                if (appliedKeysOut != null) appliedKeysOut.addAll(chunk);
             }
         }
     }
