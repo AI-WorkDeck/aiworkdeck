@@ -125,10 +125,10 @@ public class OptimizerMailer implements OptimizerNotifier {
                 List<FeedbackAttachment> attachments, OptimizerFeedbackSource source, String extraNote) {
         StringBuilder sb = new StringBuilder();
         sb.append("反馈 ").append(FeedbackRef.label(fb))
-                .append("（").append(UserFeedback.KIND_IDEA.equals(fb.getKind()) ? "用户选了「建议」" : "用户选了「报障」")
+                .append("（").append(fb.isSystemReview() ? "系统发起" : UserFeedback.KIND_IDEA.equals(fb.getKind()) ? "用户选了「建议」" : "用户选了「报障」")
                 .append("，").append(fb.getCreatedAt()).append("）\n\n");
 
-        sb.append("== 用户原话 ==\n");
+        sb.append(fb.isSystemReview() ? "== 说明 ==\n" : "== 用户原话 ==\n");
         sb.append(blank(fb.getText()) ? "（没写文字）" : fb.getText().trim()).append('\n');
         if (!blank(fb.getVoiceTranscript())) {
             sb.append("\n[语音转写] ").append(fb.getVoiceTranscript().trim()).append('\n');

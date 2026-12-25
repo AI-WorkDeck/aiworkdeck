@@ -7,6 +7,8 @@ export default {
   "back": "رجوع",
   "close": "إغلاق",
   "kindBug": "خلل",
+  "priorityReview": "مراجعة ذات أولوية",
+  "reviewOverdue": "أكثر من 30 يومًا",
   "kindIdea": "فكرة",
   "placeholderBug": "ما الذي حدث؟ ماذا كنت تفعل؟ (يمكنك لصق لقطة شاشة مباشرة.)",
   "placeholderIdea": "ما التحسين الذي تقترحه؟ (يمكنك لصق لقطة شاشة مباشرة.)",

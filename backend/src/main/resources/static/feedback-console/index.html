@@ -248,7 +248,7 @@
   var lang = savedLang || ((navigator.language || 'zh').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en');
   var I18N = {
     zh: {
-      language: 'English', statusResolved: '已人工结案', aiHandling: 'AI 内容举报人工处置',
+      language: 'English', priorityReview: '需优先复核', reviewOverdue: '已超过 30 天', statusResolved: '已人工结案', aiHandling: 'AI 内容举报人工处置',
       aiPublishNote: '非空答复会发布到反馈记录，举报人可在“我的反馈”查看；不表示已推送、送达或已读。',
       aiNoHistory: '尚无人工处置记录。', aiClosed: '该举报已结案，处置历史保留为只读。',
       aiConclusion: '人工核验结论', aiAction: '实际措施', aiEvidence: '证据定位 / 编号',
@@ -261,7 +261,7 @@
       aiResolvedTag: '人工结案', aiHandler: '处理人', aiNoResponse: '未发布答复'
     },
     en: {
-      language: '中文', statusResolved: 'Resolved by reviewer', aiHandling: 'Manual AI content report handling',
+      language: '中文', priorityReview: 'Priority review', reviewOverdue: 'Over 30 days', statusResolved: 'Resolved by reviewer', aiHandling: 'Manual AI content report handling',
       aiPublishNote: 'A non-empty response is published to the feedback record for the reporter in My feedback. It does not mean that a push, delivery, or read receipt occurred.',
       aiNoHistory: 'No manual handling records yet.', aiClosed: 'This report is resolved. Its handling history is read-only.',
       aiConclusion: 'Human review conclusion', aiAction: 'Action taken', aiEvidence: 'Evidence location / reference',
@@ -536,7 +536,7 @@
     currentDetail = d;
     showView('view-detail');
     $('d-title').textContent = '反馈 #' + d.id + '（' + kindLabel(d.kind) + '）';
-    var meta = [statusLabel(d.status), shortTime(d.createdAt), d.username,
+    var meta = [d.priorityReview ? t('priorityReview') : '', d.reviewOverdue ? t('reviewOverdue') : '', statusLabel(d.status), shortTime(d.createdAt), d.username,
       d.page, d.appVersion, d.platform].filter(Boolean).join(' · ');
     $('d-meta').textContent = meta;
     $('d-text').textContent = (d.text && d.text.trim()) || '（没写文字）';
@@ -618,7 +618,15 @@
       kindTag.textContent = kindLabel(fb.kind);
       kindTd.appendChild(kindTag);
       tr.appendChild(kindTd);
-      td(statusLabel(fb.status));
+      var statusTd = td(statusLabel(fb.status));
+      ['priorityReview', 'reviewOverdue'].forEach(function (mark) {
+        if (!fb[mark]) return;
+        var markTag = document.createElement('span');
+        markTag.className = 'tag';
+        markTag.textContent = t(mark);
+        statusTd.appendChild(document.createTextNode(' '));
+        statusTd.appendChild(markTag);
+      });
       td(shortTime(fb.createdAt));
       td(fb.username);
       var snippet = (fb.text && fb.text.trim()) || fb.voiceTranscript || '（语音/截图）';

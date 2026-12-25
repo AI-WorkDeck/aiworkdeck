@@ -601,6 +601,22 @@ public class AuthController {
     }
 
     /**
+     * 发登录验证码之前的密码校验：与 {@link #login} 同一把锁、同一套失败计数。
+     * 只包住「查锁定 → 比对 → 记失败」，不包发送——通道慢的时候不该让同一账号的下一个请求排队。
+     */
+    private User checkPasswordForCode(String ip, String username, String password) {
+        synchronized (authAbuseGuard.loginLock(ip, username)) {
+            authAbuseGuard.checkLoginAttempt(ip, username);
+            try {
+                return userService.login(username, password);
+            } catch (IllegalArgumentException e) {
+                authAbuseGuard.recordLoginFailure(ip, username);
+                throw e;
+            }
+        }
+    }
+
+    /**
      * 发送短信验证码。两个场景：
      * <ul>
      *   <li>{@code scene=login}：匿名但必须携带正确的用户名密码（否则该端点就是
@@ -628,15 +644,8 @@ public class AuthController {
                 }
                 phoneMasked = smsAuthService.sendBindCode(userId, request.getPhone());
             } else {
-                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致
-                authAbuseGuard.checkLoginAttempt(ip, request.getUsername());
-                User user;
-                try {
-                    user = userService.login(request.getUsername(), request.getPassword());
-                } catch (IllegalArgumentException e) {
-                    authAbuseGuard.recordLoginFailure(ip, request.getUsername());
-                    throw e;
-                }
+                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致；发送在锁外
+                User user = checkPasswordForCode(ip, request.getUsername(), request.getPassword());
                 phoneMasked = smsAuthService.sendLoginCode(user);
             }
             authAbuseGuard.recordCodeSend(ip);
@@ -745,6 +754,19 @@ public class AuthController {
         }
     }
 
+    /** 管理员清零审核账号固定码当天的错误次数，不必等到次日或重启。 */
+    @PostMapping("/review-account/reset-attempts")
+    public Map<String, Object> resetReviewAccountAttempts(
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) return Map.of("code", GlobalExceptionHandler.CODE_UNAUTHENTICATED, "message", LangText.of("未登录", "Not signed in"));
+        if (!adminAccessService.isAdmin(userService.getUserById(userId))) {
+            return Map.of("code", 1, "message", LangText.of("仅系统管理员可执行该操作", "Only a system administrator can perform this action"));
+        }
+        reviewAccountGate.resetWrongCodes();
+        return Map.of("code", 0, "message", LangText.of("已清零", "Count reset"));
+    }
+
     /** 绑定/更换手机号（需已登录；验证码走 scene=bind 的 send-code）。 */
     @PostMapping("/sms/bind")
     public Map<String, Object> bindPhone(@RequestBody SmsBindRequest request,
@@ -795,15 +817,8 @@ public class AuthController {
                 }
                 emailMasked = mailAuthService.sendBindCode(userId, request.getEmail());
             } else {
-                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致
-                authAbuseGuard.checkLoginAttempt(ip, request.getUsername());
-                User user;
-                try {
-                    user = userService.login(request.getUsername(), request.getPassword());
-                } catch (IllegalArgumentException e) {
-                    authAbuseGuard.recordLoginFailure(ip, request.getUsername());
-                    throw e;
-                }
+                // login 场景：先过锁定闸再校验凭据，语义与 /login 完全一致；发送在锁外
+                User user = checkPasswordForCode(ip, request.getUsername(), request.getPassword());
                 emailMasked = mailAuthService.sendLoginCode(user);
             }
             authAbuseGuard.recordCodeSend(ip);
@@ -850,7 +865,7 @@ public class AuthController {
     @PostMapping("/mail-login/send-code")
     public Map<String, Object> mailLoginSendCode(@RequestBody MailLoginRequest request,
                                                  jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getEmail());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(emailKey(request.getEmail()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
@@ -876,11 +891,38 @@ public class AuthController {
     @PostMapping("/mail-login/verify")
     public Map<String, Object> mailLoginVerify(@RequestBody MailLoginRequest request,
                                                jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getEmail());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(emailKey(request.getEmail()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
+        String lockKey = emailKey(request.getEmail());
+        // 同 /login：查锁定、比对、记失败在一把锁里完成
+        synchronized (authAbuseGuard.loginLock(ip, lockKey)) {
+            return mailLoginVerifyLocked(request, ip, lockKey);
+        }
+    }
+
+    /**
+     * 计数键与核销用同一个规范化标识。
+     */
+    private static String phoneKey(String phone) {
+        try {
+            return com.checkba.service.sms.SmsAuthService.normalizePhone(phone);
+        } catch (IllegalArgumentException e) {
+            return phone == null ? "" : phone.trim();
+        }
+    }
+
+    /** 同 {@link #phoneKey}，邮箱。 */
+    private static String emailKey(String email) {
+        try {
+            return com.checkba.service.mail.MailRouter.normalize(email);
+        } catch (IllegalArgumentException e) {
+            return email == null ? "" : email.trim();
+        }
+    }
+
+    private Map<String, Object> mailLoginVerifyLocked(MailLoginRequest request, String ip, String lockKey) {
         Map<String, Object> result = new HashMap<>();
-        String lockKey = request.getEmail() == null ? "" : request.getEmail().trim().toLowerCase();
         try {
             authAbuseGuard.checkLoginAttempt(ip, lockKey);
         } catch (IllegalArgumentException e) {
@@ -928,7 +970,7 @@ public class AuthController {
     @PostMapping("/sms-login/send-code")
     public Map<String, Object> smsLoginSendCode(@RequestBody SmsLoginRequest request,
                                                 jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getPhone());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(phoneKey(request.getPhone()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
         Map<String, Object> result = new HashMap<>();
@@ -954,11 +996,18 @@ public class AuthController {
     @PostMapping("/sms-login/verify")
     public Map<String, Object> smsLoginVerify(@RequestBody SmsLoginRequest request,
                                               jakarta.servlet.http.HttpServletRequest http) {
-        Map<String, Object> legacyRefusal = legacyOtpRefusal(request.getPhone());
+        Map<String, Object> legacyRefusal = legacyOtpRefusal(phoneKey(request.getPhone()));
         if (legacyRefusal != null) return legacyRefusal;
         String ip = ClientIp.of(http);
+        String lockKey = phoneKey(request.getPhone());
+        // 同 /login：查锁定、比对、记失败在一把锁里完成
+        synchronized (authAbuseGuard.loginLock(ip, lockKey)) {
+            return smsLoginVerifyLocked(request, ip, lockKey);
+        }
+    }
+
+    private Map<String, Object> smsLoginVerifyLocked(SmsLoginRequest request, String ip, String lockKey) {
         Map<String, Object> result = new HashMap<>();
-        String lockKey = request.getPhone() == null ? "" : request.getPhone().trim();
         try {
             authAbuseGuard.checkLoginAttempt(ip, lockKey);
         } catch (IllegalArgumentException e) {
@@ -1265,6 +1314,13 @@ public class AuthController {
     public Map<String, Object> issueDeviceToken(@RequestBody Map<String, String> body,
                                                 jakarta.servlet.http.HttpServletRequest http) {
         String ip = ClientIp.of(http);
+        // 与 /login 同一把锁、同一个计数
+        synchronized (authAbuseGuard.loginLock(ip, body.get("username"))) {
+            return issueDeviceTokenLocked(body, ip);
+        }
+    }
+
+    private Map<String, Object> issueDeviceTokenLocked(Map<String, String> body, String ip) {
         Map<String, Object> result = new HashMap<>();
         // 这也是一次密码登录，与 /login 共用同一套失败锁定
         try {

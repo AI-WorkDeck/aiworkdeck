@@ -1,7 +1,7 @@
 {
   "name": "aiworkdeck-desktop",
   "private": true,
-  "version": "0.97.1",
+  "version": "0.98.0",
   "main": "main/main.js",
   "scripts": {
     "postinstall": "install-electron && node scripts/patch-dmg-builder.js && node scripts/patch-nsis-known-folder.js",

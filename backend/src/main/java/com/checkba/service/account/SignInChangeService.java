@@ -68,6 +68,7 @@ public class SignInChangeService {
     private final PlatformAiKeyRepository aiKeys;
     private final MobileCalendarPushDeviceRepository pushDevices;
     private final MobileCalendarDeliveryRepository deliveries;
+    private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
 
@@ -75,7 +76,7 @@ public class SignInChangeService {
                                AccountBindingRepository bindings, DeviceTokenService deviceTokens,
                                UserSessionRepository sessions, PlatformAiKeyRepository aiKeys,
                                MobileCalendarPushDeviceRepository pushDevices, MobileCalendarDeliveryRepository deliveries,
-                               PlatformTransactionManager transactions) {
+                               AccountDeletionService accounts, PlatformTransactionManager transactions) {
         this.website = website;
         this.settings = settings;
         this.login = login;
@@ -85,6 +86,7 @@ public class SignInChangeService {
         this.aiKeys = aiKeys;
         this.pushDevices = pushDevices;
         this.deliveries = deliveries;
+        this.accounts = accounts;
         this.transaction = new TransactionTemplate(transactions);
     }
 
@@ -158,10 +160,10 @@ public class SignInChangeService {
             Set<String> hashes = change.keys().stream().map(AccountKeyRef::hash).collect(Collectors.toSet());
             int ended;
             if (change.deleted()) {
-                // 官网账户已注销：不论签发早晚，全部作废
+                // 官网账户已注销：不论签发早晚，全部作废；账号行与账户绑定不动
                 ended = deviceTokens.revokeWhere(userId, t -> true);
                 sessions.deleteByUserId(userId);
-                aiKeys.findByUserId(userId).ifPresent(aiKeys::delete);
+                accounts.deleteKeysConnectionsAndActivity(userId);
                 List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
                 phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
                 pushDevices.deleteAll(phones);

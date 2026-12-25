@@ -111,4 +111,6 @@ export default {
     closeAll: '全部关闭',
   },
   rightPaneHint: '把标签拖到这里，或点一下这一侧，再从文件树打开文件。',
+  recordingActiveTipWeb: "你在文件和网页上花的时间会按项目记在服务器上，保留 180 天，可导入为工时。点击查看记录；要暂停，用顶栏的记录按钮。",
+  recordingDefaultOnBodyWeb: "打开文件和网页的时长会按项目记在服务器上，保留 180 天，月底可导入工时。",
 }

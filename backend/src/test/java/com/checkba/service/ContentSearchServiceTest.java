@@ -12,6 +12,7 @@ import com.checkba.repository.TagRepository;
 import com.checkba.storage.StorageException;
 import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
+import com.checkba.util.CapturedLogs;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -108,6 +109,50 @@ class ContentSearchServiceTest {
         SearchRequest req = new SearchRequest();
         req.setQuery(q);
         return req;
+    }
+
+    /** 抽取抛出指定异常时跑一次搜索，返回时日志已核对：不含异常说明里的文件名，且那一行照常写出。 */
+    private void assertExtractionFailureLogsNoName(Throwable failure, String kept) throws Exception {
+        ProjectFile docx = file(5L, "diligence.docx", "docx", "projects/1/diligence.docx");
+        when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT_ID))
+                .thenReturn(List.of(docx));
+        DocumentTextService broken = mock(DocumentTextService.class);
+        when(broken.extractText(docx)).thenAnswer(inv -> {
+            throw failure;
+        });
+        ContentSearchService target = new ContentSearchService(projectFileRepository, fileTagRepository,
+                tagRepository, broken, null, fileAccess);
+        try (var logs = new CapturedLogs(ContentSearchService.class.getName())) {
+            target.searchContent(PROJECT_ID, query("docx"), 9L);
+            logs.assertClean(kept);
+        } finally {
+            target.shutdown();
+        }
+    }
+
+    @Test
+    void extractionExceptionIsLoggedWithoutFileName() throws Exception {
+        assertExtractionFailureLogsNoName(new IllegalStateException("/案件/" + CapturedLogs.MARK + ".docx"),
+                "Failed to extract content from 5: java.lang.IllegalStateException");
+    }
+
+    @Test
+    void parserErrorIsLoggedWithoutFileName() throws Exception {
+        assertExtractionFailureLogsNoName(new NoSuchMethodError("/案件/" + CapturedLogs.MARK + ".docx"),
+                "Failed to search file content 5");
+    }
+
+    @Test
+    void failedSearchTaskIsLoggedWithoutFileName() {
+        ProjectFile broken = spy(file(5L, "diligence.docx", "docx", null));
+        doThrow(new IllegalStateException("/案件/" + CapturedLogs.MARK + ".docx")).when(broken).getWpsFileId();
+        when(projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(PROJECT_ID))
+                .thenReturn(List.of(broken));
+        try (var logs = new CapturedLogs(ContentSearchService.class.getName())) {
+            service.searchContent(PROJECT_ID, query("docx"), 9L);
+            logs.assertClean("Failed to search file 5: java.util.concurrent.ExecutionException",
+                    "<- java.lang.IllegalStateException");
+        }
     }
 
     @Test
