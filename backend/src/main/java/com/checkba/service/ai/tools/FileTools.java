@@ -606,6 +606,10 @@ public class FileTools implements AgentToolComponent {
         if (fileName == null || fileName.isBlank()) {
             return "Error: fileName is required.";
         }
+        if (projectId != null && projectFileService.nameHeldByAnotherLiveFile(projectId, parentFolderId, fileName)) {
+            return LangText.of("Error: 已存在同名文件：“" + fileName + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
+                    "Error: a file with this name already exists: \"" + fileName + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name.");
+        }
         // 名字里带目录：以前是写到磁盘上、不登记，再请模型去调 scan_files 补登记——而 scan_files
         // 只扫项目根目录，那一步根本补不上（dev-board#1065，审计 T-07）。现在子文件夹一律走
         // parentFolderId，名字里的路径直接拒绝，不留一份文件树里看不见的孤儿文件。
