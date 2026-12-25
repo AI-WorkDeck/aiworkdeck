@@ -615,6 +615,8 @@ public class AgentOrchestrator {
         String activeFileName;
         /** 本轮用户消息原文：注入 ToolContext.userMessage（原生与 XML 工具路径共用 dispatchTool）。 */
         volatile String userMessage;
+        /** 本轮是对问题卡的回答时，引出那张卡的那条律师消息（只往前看这一条；那一轮已经存过记忆就不算）；其余为 null。 */
+        volatile String askedBefore;
         /**
          * dev-board#1097 法律意见书收尾补检（机制与边界见 {@link OpinionCompletionCheck}）：
          * opinionCompletionCheckDone — 服务端兜底核验一轮最多一次，派发前置位，成败都不再补第二次；
@@ -2410,7 +2412,7 @@ public class AgentOrchestrator {
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
         if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
-                || !isExplicitRememberRequest(guard.userMessage) || unaskedAssistantMemory(guard, "assistant_remember")) {
+                || (guard.assistantChat ? unaskedAssistantMemory(guard, "assistant_remember") : !isExplicitRememberRequest(guard.userMessage))) {
             return null;
         }
         guard.rememberNudged = true;
@@ -3886,6 +3888,7 @@ public class AgentOrchestrator {
         var json = SKILL_UPDATE_MAPPER.createObjectNode();
         json.put("assistantMessageId", guard.assistantMessageId);
         json.put("clientRequestId", guard.clientRequestId);
+        json.put("memorySaved", guard.memorySaved);
         json.put("documentEdited", guard.documentEdited);
         json.put("producedText", guard.producedText);
         json.put("consecutiveFailures", guard.consecutiveFailures);
@@ -3929,6 +3932,7 @@ public class AgentOrchestrator {
     private void restoreRestartGuard(RunGuard guard, com.fasterxml.jackson.databind.JsonNode json) {
         guard.assistantMessageId = json.path("assistantMessageId").isNumber() ? json.path("assistantMessageId").longValue() : null;
         guard.clientRequestId = json.path("clientRequestId").asText(null);
+        guard.memorySaved = json.path("memorySaved").asBoolean();
         guard.documentEdited = json.path("documentEdited").asBoolean();
         guard.producedText = json.path("producedText").asBoolean();
         guard.consecutiveFailures = json.path("consecutiveFailures").asInt();
@@ -4375,6 +4379,8 @@ public class AgentOrchestrator {
             editorBridgeService.clearForNewRun(conversationId);
             // dev-board#1097：本轮最初的用户指令（门控）与最初绑定的活跃文档（核验目标）
             if (clarification != null) guard.opinionInstructions.addAll(clarification.instructions());
+            guard.askedBefore = clarification == null || clarification.memorySaved() || clarification.instructions().isEmpty() ? null
+                    : clarification.instructions().get(clarification.instructions().size() - 1);
             guard.opinionInstructions.add(request.getMessage());
             guard.opinionTargetFileId = clarification == null ? guard.activeFileId : clarification.targetFileId();
             guard.opinionTargetFileName = clarification == null ? guard.activeFileName : clarification.targetFileName();
@@ -5745,6 +5751,14 @@ public class AgentOrchestrator {
                 String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
                 if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
                 content = content + notSet;
+            }
+            // 助理对话：说了记住，这一轮却什么也没存，如实补一句（交办的结果里不加）
+            if (guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
+                    && com.checkba.service.assistant.RememberRequest.claimsSaved(guard.userMessage, userVisibleText(content))) {
+                String notSaved = LangText.of("\n\n这条没有存进记忆。要我长期记住，请说“记住：…”，或在「记忆」页添加。",
+                        "\n\nThis was not saved to memory. To have me remember it, say \"Remember: …\" or add it on the Memory page.");
+                sendTextDelta(guard, notSaved);
+                content = content + notSaved;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
@@ -8054,7 +8068,7 @@ public class AgentOrchestrator {
                     .forEach(skill -> inheritedSkills.add(skill.definition().getId()));
             inboxService.rememberClarification(guard.runId, question.id(), new AgentInboxService.Clarification(
                     java.util.List.copyOf(guard.opinionInstructions), java.util.List.copyOf(inheritedSkills),
-                    guard.opinionTargetFileId, guard.opinionTargetFileName));
+                    guard.opinionTargetFileId, guard.opinionTargetFileName, guard.memorySaved));
         }
         String markup = question.toMarkup();
         sendTextDelta(guard, markup);
@@ -8302,6 +8316,7 @@ public class AgentOrchestrator {
     static boolean unaskedAssistantMemory(RunGuard guard, String toolName) {
         if (guard == null || !"assistant_remember".equals(toolName)) return false;
         java.util.List<String> said = new java.util.ArrayList<>();
+        said.add(guard.askedBefore);
         said.add(guard.userMessage);
         said.addAll(guard.steerInstructions);
         return !com.checkba.service.assistant.RememberRequest.in(said);

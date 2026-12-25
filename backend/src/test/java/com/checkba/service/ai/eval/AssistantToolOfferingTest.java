@@ -153,6 +153,36 @@ class AssistantToolOfferingTest {
         }
     }
 
+    private static final String NOT_SAVED = "这条没有存进记忆。要我长期记住，请说“记住：…”，或在「记忆」页添加。";
+
+    /** 说了记住却没存：如实补一句。存了、没这么说、还等着律师答问题卡、到点运行、案件对话都不补。 */
+    @Test
+    void anAnswerThatClaimsToRememberIsCorrectedWhenNothingWasSaved() {
+        EvalCase claimed = chat("AGENT", null, null, Project.ASSISTANT, "<final>好的，记下了。以后给你的摘要都控制在一页以内。</final>",
+                "<final>好的，记下了。以后给你的摘要都控制在一页以内。</final>");
+        claimed.userInput = "以后给我的摘要都不要超过一页";
+        EvalHarness.RunResult r = EvalHarness.run(claimed);
+        assertTrue(r.promptTexts().get(1).contains("本轮尚未调用 assistant_remember"), "a lasting preference gets the reminder round");
+        assertTrue(r.lastAssistantMessage().orElse("").endsWith(NOT_SAVED), r.lastAssistantMessage().orElse(""));
+        assertTrue(r.sseEvents().toString().contains("这条没有存进记忆"));
+
+        EvalCase refused = saving("起草一封催告函", true);
+        refused.turns.get(1).text = "<final>好的，已记下：催告函已发出。</final>";
+        assertTrue(EvalHarness.run(refused).lastAssistantMessage().orElse("").endsWith(NOT_SAVED));
+        EvalCase saved = saving("记住：催告函已发出", true);
+        saved.turns.get(1).text = "<final>好的，已记下：催告函已发出。</final>";
+        assertFalse(EvalHarness.run(saved).lastAssistantMessage().orElse("").contains(NOT_SAVED));
+
+        EvalCase card = chat("AGENT", null, null, Project.ASSISTANT,
+                "已记住。<process name=\"问\"><tool_code>ask_user(question=\"哪个客户？\", options='[\"张三\",\"李四\"]')</tool_code></process>");
+        for (EvalCase quiet : List.of(card, chat("AGENT", null, null, Project.ASSISTANT, "<final>草稿写好了。</final>"),
+                chat("ASK", "none", ConversationIssuanceService.ASSIGNMENT_SCOPE, null, "<final>已记住：催告函已发出。</final>"),
+                chat("ASK", "none", ConversationIssuanceService.ASSIGNMENT_SCOPE, Project.ASSISTANT, "<final>已记住：催告函已发出。</final>"),
+                chat("AGENT", null, null, null, "<final>已记住。</final>"))) {
+            assertFalse(EvalHarness.run(quiet).sseEvents().toString().contains("没有存进记忆"), quiet.turns.get(0).text);
+        }
+    }
+
     /** 到点运行：哪一种写记忆的工具都不执行，哪怕交办的话里有「记住」；收尾也不跑记忆管线。 */
     @ParameterizedTest
     @ValueSource(strings = {"assistant_remember", "save_memory", "memory_write", "memory_edit", "memory_delete", "update_project_info"})

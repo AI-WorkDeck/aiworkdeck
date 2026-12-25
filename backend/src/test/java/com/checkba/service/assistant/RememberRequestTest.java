@@ -18,7 +18,7 @@ class RememberRequestTest {
     @ValueSource(strings = {
             "记住：客户名称一律用全称", "请记住我习惯先看结论再看依据", "帮我记一下，张三案的对接人是李助理", "这点记下来：我周五不开庭",
             "请记：对外函件用繁体", "起草一份催告函。另外记住，我不喜欢用感叹号", "别忘了我只用简体", "别忘记：客户都叫全名", "不要忘了，合同金额写大写",
-            "以后都用简体回复", "以后按先结论后依据的顺序写", "今后函件一律署我的全名", "从现在起，对方名称都用全称",
+            "以后都用简体回复", "以后给我的摘要都不要超过一页", "今后都用繁体", "每次都先给结论", "Always put the conclusion first", "以后按先结论后依据的顺序写", "今后函件一律署我的全名", "从现在起，对方名称都用全称",
             "能帮我记住我只用简体吗？", "记住客户都用全称，好吗？", "請記住客戶都用全稱", "请特别记住这一点：不写客套话",
             "请记住：「客户都用全称」",
             "Remember that I prefer short answers", "Please remember: use full party names", "Keep in mind that I don't work Fridays",
@@ -34,7 +34,7 @@ class RememberRequestTest {
             "起草一封催告函，要求对方十日内付款", "帮我起草催告函，写明付款期限", "你记得上次说的付款日吗", "还记得上次那份合同吗？", "你都记住了什么",
             "你记住的事有哪些", "我已经记下了", "我要记住这个教训", "证人记住了车牌号", "记不住就算了", "不用记住", "不用记住这些", "这个不要记下来", "别记这个",
             "对方来函写道：“请记住付款期限”", "对方说「以后都按月付款」，怎么回", "在函里写明：请记住付款期限", "提醒客户记住开庭日期", "合同里注明，双方请记住各自义务",
-            "别忘了附上证据清单", "别忘了写付款期限", "请记录今天的会议内容", "以后双方都按月结算，这样写行不行", "以后每周一都给我发一份汇总",
+            "别忘了附上证据清单", "别忘了写付款期限", "请记录今天的会议内容", "以后双方都按月结算，这样写行不行", "以后每周一都给我发一份汇总", "对方拖了三次，每次都说下周付", "他每次都迟到", "每次收到新文件都给我出摘要",
             "这件事需要记住吗？", "函发出以后都有哪些期限？",
             "Do you remember the hearing date?", "I remember that the letter was sent", "Draft a letter and note that the payment is overdue",
             "Remember to attach the exhibits", "Don't forget to file the reply", "The witness cannot remember the date", "Don't remember this",
@@ -42,6 +42,28 @@ class RememberRequestTest {
             "Tell the client to remember the date", "No need to save this", "  "})
     void theLawyerDoesNotAsk(String text) {
         assertFalse(RememberRequest.asks(text), text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"好的，记下了。以后给你的摘要都控制在一页以内。", "好的，已记下：这个客户只接受邮件沟通。", "已记住，客户都用全称。", "我记住了。",
+            "这条已存入记忆。", "我会记住你的习惯。", "I'll remember that you prefer PDF.", "I’ve saved this preference to memory.", "I've now remembered it.",
+            "Remembered: full party names only."})
+    void theAnswerClaimsToHaveRemembered(String answer) {
+        assertTrue(RememberRequest.claimsSaved("以后都用简体", answer), answer);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"催告函草稿写好了，请核对付款期限。", "记下了，我现在就改第三条。", "证人记住了车牌号。", "这条没有存，可以到「记忆」页添加。", "对方回函写道：“我方已记住。”",
+            "付款情况已经记录在案。", "I've saved the draft as a new file.", "It was not saved to memory.", "As noted. The clause is void.", "I'll remember to check the annex.",
+            "The witness remembered that the door was open.", "I have noted the deadline in the letter.", ""})
+    void anOrdinaryAnswerClaimsNothing(String answer) {
+        assertFalse(RememberRequest.claimsSaved("起草一封催告函", answer), answer);
+    }
+
+    @Test
+    void sayingWhatIsAlreadyRememberedIsNotAClaim() {
+        assertFalse(RememberRequest.claimsSaved("你都记住了什么？", "我记住了：客户都用全称。"));
+        assertFalse(RememberRequest.claimsSaved("What do you remember?", "I have remembered your spelling preference."));
     }
 
     @Test

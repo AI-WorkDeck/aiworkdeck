@@ -37,7 +37,8 @@ public final class RememberRequest {
             + ")");
     private static final Pattern ZH_FROM_NOW = Pattern.compile(
             "(?:^|[，,：:])\\s*(?:请你?|你|那|我们?|麻烦你?)?(?:以后|今后|往后|从现在起|从今以后)"
-                    + "(?!.*(?:双方|甲方|乙方|被告|原告|当事人|对方)(?!名称|的)).{0,20}?(?:都|一律|统一|不要|别|按)");
+                    + "(?!.*(?:双方|甲方|乙方|被告|原告|当事人|对方)(?!名称|的)).{0,20}?(?:都|一律|统一|不要|别|按)"
+                    + "|^(?:请你?|你|麻烦你?)?每次.{0,20}?都");
     private static final Pattern ZH_DONT = Pattern.compile("(?:不用|不要(?!忘)|(?<![特分区])别(?!忘)|不必|无需|不需要|先不|没让你|没要你|不许)[^，,]{0,6}?(?:记(?!录|载)|存)");
 
     private static final String EN_START = "(?:^|[:,]\\s*|\\b(?:please|and|also|you to|you should)\\s+)";
@@ -47,9 +48,25 @@ public final class RememberRequest {
                     + "|^(?:please )?(?:note (?:that|down)\\b|make a note\\b|save (?:this|that|it) (?:to|as|in) )"
                     + "|" + EN_START + "(?:don't|do not|never) forget\\s*(?:that\\b|[:,]|(?:I|my|we|our)\\b)", CI);
     private static final Pattern EN_FROM_NOW = Pattern.compile(
-            "^(?:please )?(?:from now on|going forward)\\b(?!.*\\b(?:part(?:y|ies)|shall|defendant|plaintiff|tenant|landlord)\\b)", CI);
+            "^(?:please )?(?:from now on|going forward|always)\\b(?!.*\\b(?:part(?:y|ies)|shall|defendant|plaintiff|tenant|landlord)\\b)", CI);
     private static final Pattern EN_DONT = Pattern.compile(
             "\\b(?:don't|do not|no need to|needn't|never|stop)\\s+(?:remember|sav(?:e|ing)|memori[sz]e|note)", CI);
+
+    /** 回答里说「已经长期记住」的话；「记下了」单说多半只是听懂了这次的要求，后面接着「以后……」才算。 */
+    private static final Pattern CLAIM = Pattern.compile(
+            "(?<![他她它们人方户员没未])(?:已(?:经)?记住|记住了(?!吗|什么|哪|以下|下面|\\s*[一二两三四五六七八九十\\d]+\\s*[条件])|已(?:经)?记下[：:])"
+                    + "|已(?:经)?存[入进](?:了)?记忆|(?:我会|会一直|会长期)记住"
+                    + "|(?<![他她它们人方户员没未])记下了[。，,！!]\\s*(?:以后|今后|往后|下次|每次)"
+                    + "|\\bI(?:'ll| will) (?:always )?remember\\b(?! to\\b)|\\bI(?:'ve| have) (?:now )?remembered\\b"
+                    + "|\\bI(?:'ve| have) (?:now )?(?:saved|added|noted) [^.!?\\n]{0,80}?\\b(?:to|in) (?:my |your )?memory\\b|(?m:^)\\s*Remembered(?::| that\\b)", CI);
+
+    /** 回答是不是声称已经记住 / 存进记忆。引述不算；律师问的就是记得什么时，不算。 */
+    public static boolean claimsSaved(String asked, String answer) {
+        if (answer == null) return false;
+        String q = asked == null ? "" : typed(asked);
+        if (QUESTION.matcher(q).find() && Pattern.compile("记住|记得|记忆|\\bremember|\\bmemor", CI).matcher(q).find()) return false;
+        return CLAIM.matcher(QUOTED.matcher(answer.replace('’', '\'')).replaceAll(" ")).find();
+    }
 
     /** 这一轮律师说过的话（开头那条与中途插话，按先后）：最后一条表了态的算数，「不用记了」收回前面的。 */
     public static boolean in(List<String> messages) {

@@ -241,7 +241,11 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
 
     /** Server-owned continuation metadata in the existing durable request snapshot. */
     public record Clarification(List<String> instructions, List<String> skillIds,
-                                Long targetFileId, String targetFileName) {}
+                                Long targetFileId, String targetFileName, boolean memorySaved) {
+        public Clarification(List<String> instructions, List<String> skillIds, Long targetFileId, String targetFileName) {
+            this(instructions, skillIds, targetFileId, targetFileName, false);
+        }
+    }
 
     public void rememberClarification(String runId, String questionId, Clarification context) {
         var applied = repository.findByRunIdAndState(runId, APPLIED);

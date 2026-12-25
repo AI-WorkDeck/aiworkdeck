@@ -301,6 +301,48 @@ class AgentOrchestratorInboxTest {
 
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
 
+    /** 一轮：模型依次给出 script；返回那张问题卡的编号（没有出卡为空串）。 */
+    private String turn(String message, String key, AiMessage... script) {
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(script));
+        String id = inbox.submit(request(message, key, "steer"), 7L).getId();
+        orchestrator.acceptInboxSubmission(id);
+        return cn.hutool.json.JSONUtil.parseObj(rows.get(id).getRequestJson()).getStr("_clarificationQuestionId", "");
+    }
+
+    private static AiMessage which(String id) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id(id).name("ask_user")
+                .arguments("{\"question\":\"哪个客户？\",\"options\":[\"张三\",\"李四\"]}").build()));
+    }
+
+    private static String pick(String id, String option) {
+        return "<ask_user_answer id=\"" + id + "\">\nQuestion: 哪个客户？\nSelected:\n- " + option + "\n</ask_user_answer>";
+    }
+
+    /** 要求记住 → 模型先问是哪个客户 → 律师点选：照存。只往前看引出那张卡的那一条，那一轮已经存过的不再算。 */
+    @Test
+    void aRequestToRememberSurvivesTheQuestionItLedTo() {
+        assistantWorkspace(new ClientCapabilityService());
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        when(tools.execute(eq("assistant_remember"), any(), any())).thenReturn(new ToolRegistry.ToolResult("已记住：x", null, true));
+        AiMessage save = AiMessage.from(tool("assistant_remember", "m1")), done = AiMessage.from("好了");
+        String ask = "帮我记一下，这个客户只接受邮件沟通";
+
+        String card = turn(ask, "r1", which("q1"));
+        assertFalse(card.isEmpty());
+        turn(pick(card, "张三"), "r2", save, done);
+        verify(tools, times(1)).execute(eq("assistant_remember"), any(), any());
+
+        turn(pick(turn(ask, "r3", which("q2")), "不用记"), "r4", save, done);
+        turn(pick(turn("起草一封催告函", "r5", which("q3")), "张三"), "r6", save, done);
+        String second = turn(pick(turn(ask, "r7", which("q4")), "张三"), "r8", which("q5"));
+        turn(pick(second, "李四"), "r9", save, done);
+        verify(tools, times(1)).execute(eq("assistant_remember"), any(), any());
+
+        String after = turn(ask + "，再起草一封函", "r10", save, which("q6"));
+        turn(pick(after, "张三"), "r11", save, done);
+        verify(tools, times(2)).execute(eq("assistant_remember"), any(), any());
+    }
+
     private com.checkba.service.assistant.AssistantChatPolicy assistantWorkspace(ClientCapabilityService caps) {
         var policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
         when(policy.isAssistantWorkspace(42L)).thenReturn(true);
