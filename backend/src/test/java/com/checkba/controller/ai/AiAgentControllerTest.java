@@ -653,6 +653,49 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("PPT 没生成：马上推 ppt_generation_result（failed + 原因代码），不只落库")
+    void pptFailureIsPushedToTheChatAtOnce() {
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenReturn("错误：PPTX 生成失败: Image generation failed (kind=model_unavailable)");
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-1");
+        req.setTopic("t");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+            controller.performPptGeneration(req, "s");
+            ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+            verify(sse, timeout(5000)).send(eq("conv-1"), eq("ppt_generation_result"), data.capture());
+            var json = cn.hutool.json.JSONUtil.parseObj(data.getValue());
+            assertEquals("failed", json.getStr("status"));
+            assertEquals("IMAGE_MODEL_UNAVAILABLE", json.getStr("code"));
+            assertTrue(json.isNull("fileId"), "no file for a failed run: " + data.getValue());
+            assertEquals(42L, json.getLong("projectId"));
+            assertFalse(json.getBool("retryOf"));
+        }
+    }
+
+    @Test
+    @DisplayName("PPT 生成中途抛异常：也推 failed，界面不能停在「正在生成」")
+    void pptCrashIsStillPushed() {
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenThrow(new IllegalStateException("boom"));
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-2");
+        req.setTopic("t");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+            controller.performPptGeneration(req, "s");
+            ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+            verify(sse, timeout(5000)).send(eq("conv-2"), eq("ppt_generation_result"), data.capture());
+            assertEquals("UNKNOWN", cn.hutool.json.JSONUtil.parseObj(data.getValue()).getStr("code"));
+        }
+    }
+
+    @Test
     @DisplayName("PPT 生成失败也落库：显示文案取首行可读中文，细节仍留给模型")
     void pptFailurePersistsReadableFirstLine() {
         String toolOutput = "PPTX 生成失败: pptx-service 返回 500\n堆栈细节若干";

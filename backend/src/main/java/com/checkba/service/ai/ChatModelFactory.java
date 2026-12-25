@@ -88,6 +88,12 @@ public class ChatModelFactory {
         return model.withStandardPrices(standardPrices).withStandardTier();
     }
 
+    /** AI PPT / image-asset model on the intl platform channel (platform.intl.ppt-image-model). */
+    public String intlPptImageModel() {
+        String m = intlProps().getPptImageModel();
+        return m == null || m.isBlank() ? com.checkba.config.PlatformIntlProperties.defaults().getPptImageModel() : m.trim();
+    }
+
     /** Model the intl ToS safety net switches to: the catalogue default (already the intl default after filtering). */
     public String intlDefaultModel() {
         if (platformModelCatalog != null) {

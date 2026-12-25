@@ -951,6 +951,10 @@ platform:
     deep-model: moonshotai/kimi-k3
     fallback-model: x-ai/grok-4.3
     helper-model: deepseek/deepseek-v4-flash
+    # AI PPT 与图片素材的出图模型（只管国际站；国内站百炼、自备 Key 不读这一行）。要求 OpenRouter 上有零留存端点；
+    # gemini-3-pro-image-preview 2026-12-25 起没有零留存端点，闭源图像模型又被国际站 Workspace 拒。换模型只改这一行，
+    # 并同步 deploy/ops/health-check.env.example 的 AWD_HC_ZDR_MODELS（每日零留存巡检）。
+    ppt-image-model: microsoft/mai-image-2.7-flash
     ignore-providers: [DeepSeek, Moonshot AI, Alibaba, Baidu, SiliconFlow, StreamLake]
     only-providers:
       "[deepseek/deepseek-v4-pro]": [DeepInfra, Azure]

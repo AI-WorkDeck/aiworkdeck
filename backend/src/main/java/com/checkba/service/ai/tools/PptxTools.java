@@ -207,7 +207,10 @@ public class PptxTools implements AgentToolComponent {
             + "不要为了改几个字重新生成一遍。本工具只新建：同名时另存为带序号的新文件，已有文件不变；"
             + "用户要覆盖或更新已有的 PPT 时，同样打开它用 slide_* 改。")
     public String pptx_generate(
-            @P("PPT 主题或详细描述，如：'AI 在法律行业的应用' 或 '公司年度总结报告，包含业绩、成就和未来规划'") String topic,
+            @P("PPT 主题或详细描述，如：'AI 在法律行业的应用' 或 '公司年度总结报告，包含业绩、成就和未来规划'。"
+                    + "根据用户的文件做时，把要用的内容原样写进来，并写明「只用这些材料，资料里没有的事实（当事人、立场、日期、金额、结论）不要写，"
+                    + "推断的内容在页面上标明推断」；不要自己补充资料里没有的事实。"
+                    + " Use only the provided material; mark anything inferred.") String topic,
             @P("项目 ID，生成的 PPTX 将关联到此项目") Long projectId,
             @P(value = "父文件夹 ID（可选；省略沿用本轮源文档目录，传0明确放根目录）。可以调用 doc_list_project_files(foldersOnly=true) 获取可用的文件夹 ID。", required = false) Long parentId,
             @P(value = "自定义文件名（可选，不含扩展名）。不指定则自动生成。", required = false) String fileName,
@@ -412,8 +415,10 @@ public class PptxTools implements AgentToolComponent {
                 String locationInfo = folderPath.isEmpty() ? "项目根目录" : folderPath;
                 
                 StringBuilder successMsg = new StringBuilder();
+                // 有页没出图时不报成功：说清缺哪几页（页数是文件里实际的幻灯片数）
+                successMsg.append(com.checkba.service.ai.PptOutcome.partialHeader(result));
                 successMsg.append(String.format(
-                        "PPTX 生成成功！\n" +
+                        (result.getMissingPages().isEmpty() ? "PPTX 生成成功！\n" : "") +
                         "- 文件名: %s\n" +
                         "- 页数: %d\n" +
                         "- 文件 ID: %d\n" +
@@ -486,6 +491,10 @@ public class PptxTools implements AgentToolComponent {
         } catch (com.checkba.service.account.AccountException e) {
             if (taskId != null) backgroundTaskService.failTask(taskId, e.getMessage());
             throw e;
+        } catch (com.checkba.exception.FeatureNotConfiguredException e) {
+            // 没配好 / 组件过旧：开头带上 feature，界面据此说清该去哪儿处理（PptOutcome）
+            if (taskId != null) backgroundTaskService.failTask(taskId, e.getMessage());
+            return com.checkba.service.ai.PptOutcome.notStarted(e.getFeature(), e.getMessage());
         } catch (Exception e) {
             // 同上：这条外层 catch 覆盖服务不可用/网络失败等更早期的异常，taskId 若已注册
             // 同样必须标失败，否则这条 RUNNING 记录永远回收不了（本条是 dev-board#74 的触发场景：
@@ -968,6 +977,9 @@ public class PptxTools implements AgentToolComponent {
             chatModelFactory.ensurePaidAccess(com.checkba.service.ai.PlatformAiUserScope.current());
             if (platformAiChannel.isBailian()) {
                 imageModel = "qwen-image-3.0";
+            } else {
+                // 国际站：闭源图像模型被 Workspace 拒、旧默认模型没有零留存端点（2026-12-25），按 platform.intl 配置
+                imageModel = chatModelFactory.intlPptImageModel();
             }
             apiKey = platformAiChannel.apiKey();
             // Q24：pptx-service 在外部进程里直连网关，请求带不上本轮计费标记；页脚据此注明「不含演示文稿生成」
@@ -1008,6 +1020,19 @@ public class PptxTools implements AgentToolComponent {
         // 只是「优先某家供应商」的模型（如 kimi-k3 优先 Wafer）在旧组件上照常发送，丢掉的只是优先级。
         boolean zdrRequired = (config.getTextProviderRouting() != null && chatModelFactory.isZdrForced(textModel))
                 || (config.getImageProviderRouting() != null && chatModelFactory.isZdrForced(imageModel));
+        if (PptxServiceClient.isImageOnlyModel(imageModel)) {
+            // 只出图的模型（国际站 mai-image）：旧组件按「文字+图片」请求，OpenRouter 一律 404，每页都会失败
+            Boolean modalities = pptxServiceClient.imageModalitiesSupport();
+            if (modalities == null) {
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                        com.checkba.service.pack.PackText.get("pptComponentNotResponding"));
+            }
+            if (!modalities) {
+                log.warn("PPT call refused: installed pptx component predates image_modalities; imageModel={}", imageModel);
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                        com.checkba.service.pack.PackText.get("pptComponentOutdated"));
+            }
+        }
         if (zdrRequired) {
             Boolean supported = pptxServiceClient.providerRoutingSupport();
             if (supported == null) {
