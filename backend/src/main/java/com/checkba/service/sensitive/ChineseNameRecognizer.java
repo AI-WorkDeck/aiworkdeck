@@ -89,7 +89,8 @@ final class ChineseNameRecognizer {
 
     // 「支付自」「申请自」：支/申/向也是姓，但以动作动词开头的片段不是姓名（dev-board#1713 #94）。
     private static boolean startsWithAction(String value) {
-        return PERSON_ACTION.matcher(value).lookingAt();
+        // 「及时支付」 leaves 时支付 after the introducing word 及.
+        return PERSON_ACTION.matcher(value.startsWith("时") ? value.substring(1) : value).lookingAt();
     }
 
     static int organizationStart(String value) {
