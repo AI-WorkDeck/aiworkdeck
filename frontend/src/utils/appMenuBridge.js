@@ -17,7 +17,7 @@
 
 import { host, isDesktopHost } from '@/services/host.js'
 import { hostPlatform } from '@/utils/windowChrome.js'
-import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, isEnabled, labelOf } from '@/config/commands/index.js'
+import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled, labelOf } from '@/config/commands/index.js'
 import { getAppLanguage, getAppLanguagePreference, setAppLanguage, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { t, applyI18nLocale } from '@/i18n'
 import { runMenuUndoRedo } from '@/utils/undoRouting.js'
@@ -100,7 +100,7 @@ export function listAvailableCommands() {
   const lang = currentLang()
   return COMMANDS
     .filter((c) => isEnabled(c, state))
-    .map((c) => ({ id: c.id, label: labelOf(c, lang), accel: c.accel || '', menu: c.menu }))
+    .map((c) => ({ id: c.id, label: commandLabel(c, { platform: hostPlatform() }, lang), accel: c.accel || '', menu: c.menu }))
 }
 
 // ---------------------------------------------------------------- 派发

@@ -7,10 +7,11 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   COMMANDS, COMMAND_BY_ID, MENU_ORDER, EDITOR_RESERVED_EXCEPTIONS,
-  isEnabled, buildMenuPayload, labelOf,
+  isEnabled, buildMenuPayload, labelOf, commandLabel,
 } from '../../src/config/commands/index.js'
 
 const withAccel = COMMANDS.filter((c) => c.accel)
@@ -232,4 +233,15 @@ test('dev-board#2610：「文件 > 在访达中显示」按平台换叫法（Win
   assert.equal(revealLabel('linux', 'zh-CN'), '在文件管理器中显示')
   assert.equal(revealLabel('linux', 'zh-TW'), '在檔案管理員中顯示')
   assert.equal(revealLabel('linux', 'en-US'), 'Show in File Manager')
+})
+
+// dev-board#2610：命令面板与快捷键速查走的是另一条取名路径，也得按平台换说法
+test('命令面板与菜单用同一个取名函数', () => {
+  const cmd = COMMAND_BY_ID.get('file.revealInFinder')
+  assert.equal(commandLabel(cmd, { platform: 'win32' }, 'zh-CN'), '在资源管理器中显示')
+  assert.equal(commandLabel(cmd, { platform: 'linux' }, 'en-US'), 'Show in File Manager')
+  assert.equal(commandLabel(cmd, { platform: 'darwin' }, 'en-US'), 'Reveal in Finder')
+  const bridge = readFileSync(new URL('../../src/utils/appMenuBridge.js', import.meta.url), 'utf8')
+  const list = bridge.match(/export function listAvailableCommands\(\) \{\n([\s\S]*?)\n\}/)[1]
+  assert.match(list, /commandLabel\(c, \{[^}]*platform: hostPlatform\(\)/)
 })
