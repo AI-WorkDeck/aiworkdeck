@@ -19,6 +19,7 @@ public final class SensitiveTextEngine {
     private static final Pattern SHORT_FORM = Pattern.compile("\\h*[（(][^（）()\\r\\n]{0,40}?(?:简称|[下合]称)\\h*[:：]?([^（）()\\r\\n]{2,40})[）)]");
     // 「甲方」「上市公司」「标的资产」 name a role: a short form of the company is made of characters of its full name.
     private static final Pattern GENERIC = Pattern.compile("股份|有限|责任|公司|集团|控股|企业|合伙|科技|实业|贸易|产品|工程|建设|投资|发展|银行|平台|中国|分|子|总");
+    private static final Pattern BROKEN = Pattern.compile("[\\p{IsHan}][ \\u3000]{0,4}\\n{0,2}(?<=[ \\u3000\\n])[\\p{IsHan}]");
     private final Set<String> strategies;
     private final Set<String> excluded;
     private final Map<String, String> known = new LinkedHashMap<>();
@@ -84,6 +85,18 @@ public final class SensitiveTextEngine {
                 }
             }
         }
+    }
+
+    /** End of the value from this position when up to four blanks and two line ends may stand inside it, or -1. */
+    private static int brokenEnd(String text, int at, String value) {
+        int end = at + 1;
+        for (int i = 1; i < value.length(); i++) {
+            int blanks = 0, lines = 0;
+            while (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '\u3000') && blanks++ < 4) end++;
+            while (end < text.length() && text.charAt(end) == '\n' && lines++ < 2) end++;
+            if (end >= text.length() || text.charAt(end++) != value.charAt(i)) return -1;
+        }
+        return end;
     }
 
     private static boolean isShortFormOf(String value, String company) {
@@ -222,10 +235,14 @@ public final class SensitiveTextEngine {
             }
         });
         // A PDF line may break inside a name (「周镇\n科先生」), and tables stretch short names (「林 斌」).
-        known.forEach((value, code) -> {
+        if (BROKEN.matcher(text).find()) known.forEach((value, code) -> {
             if (!code.equals("CHINESE_NAME") || excluded.contains(value)) return;
-            Matcher broken = Pattern.compile(String.join("[ \\u3000]{0,4}\\n{0,2}", value.split(""))).matcher(text);
-            while (broken.find()) if (broken.group().length() > value.length()) hits.add(new Hit(broken.start(), broken.end(), code, broken.group()));
+            for (int at = text.indexOf(value.charAt(0)); at >= 0; at = text.indexOf(value.charAt(0), at + 1)) {
+                int end = brokenEnd(text, at, value);
+                if (end - at > value.length() && ChineseNameRecognizer.allowsBroken(recognized, at, end, value.length(), protectedNames)) {
+                    hits.add(new Hit(at, end, code, text.substring(at, end)));
+                }
+            }
         });
         if (strategies.contains("CHINESE_NAME")) {
             List<ChineseNameRecognizer.Span> doubtful = new ArrayList<>();

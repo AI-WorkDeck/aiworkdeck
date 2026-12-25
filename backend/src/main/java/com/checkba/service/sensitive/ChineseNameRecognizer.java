@@ -51,7 +51,7 @@ final class ChineseNameRecognizer {
     private static final Pattern IN_CLAUSE = Pattern.compile(
             "应(?![付收缴急用])|须|需|未|不|自愿|自行|有权|无权|可(?!能)|必须|保证|声明|承担|履行|交付|返还|偿还|归还|办理|违约|违反|"
             + "逾期|拖欠|尚欠|回避|之间|构成|分别|当选|辞去|辞任|候选|列席|主持|名下|名义|账户|账号|身份证|性别|书面|口头|亲自|擅自|单方|以|按|对|经|因|从|出具|提供|代为|仍|均|作为|本人|或|执|"
-            + "由|等|若|如|也|曾|所[有持欠]|及其|长期|累计|多次|辩称|答辩|否认|认可|放弃|撤回|上诉|不服|要求|提出|配偶|家属|入职|离职|任职|工作|工资|"
+            + "等|若|如|也|曾|所[有持欠]|及其|长期|累计|多次|辩称|答辩|否认|认可|放弃|撤回|上诉|不服|要求|提出|配偶|家属|入职|离职|任职|工作|工资|"
             + "转委托|隐瞒|占用|使用|居住|住所|户籍|出生|持有|持股|出资|享有|丧失|死亡|去世|到场|在场|到庭|出庭|购买|出售|出借|借|租|领取|被|把|给|"
             + "自[费担本签收己]|通过|验货|验收|检验|签字|签章|盖章|签约|签发|认缴|实缴|缴纳|缴付|出让|转让|受让|受托|受雇|受伤|变更|解除|终止|续租|退租|搬离|腾退|装修|维修|改造|毁损|"
             + "擅|迟延|延迟|延期|提前|按时|按期|按约|依约|依法|依据|根据|另行|随即|立即|当场|当日|次日|先后|再次|先行|仅|只|虽|却|又|再|才|都|就|还|"
@@ -62,7 +62,9 @@ final class ChineseNameRecognizer {
     private static final Pattern PARTY_CLAUSE = Pattern.compile("应(?:自|于|在|当|按|向|及时|承担|共同|连带)|须(?:自|于|在|按|向)|自愿|未按|不得|承担|名下|身份证|共同|辩称");
     // Ordinary words that start with a surname character. They are never a person in running text.
     private static final Pattern ORDINARY = Pattern.compile(
-            "(?:司总|能否|金[还退]|丁方|官[方网司员]|丘陵|於是|权力|符合|全力|单称|应以|东营|付[款清给息租讫现费出至还]|楼[层上下宇盘房面市道梯栋]|练习|敬[请意业]|迟[延到于]|侍候|晋[升级]|原[告件]|揭[示牌露]|兰州|岳阳|晋[城中江]|楚雄|权[益利责限能重清]|国籍|居住|尤其|项[诉目下需]|于(?:近日|此|其(?!昌)|本|每[日月年]|当[日月年地]|之|年[内底初末度])|元及|支行|融资|安置|席位|简历|全票|任[职期]|暨(?:关联|一致|其他|控|实际|签|重|股|收|提|变|取)|时即|万通|"
+            "(?:司总|能否|金[还退]|丁方|官[方网司员]|丘陵|於是|权力|符合|全力|单称|应以|东营|付[款清给息租讫现费出至还诸印邮方完足薪酬首定尾全利违本货运保押预余订罚赔物房电水税工佣手差补多少不未了过进入加价钱金账单件此于前后时期额率]|"
+            + "楼[层上下宇盘房面市道梯栋板顶体书内外号座台]|涂[改料层抹装刷鸦黑销写胶布覆]|敬[请意业启告礼老佩重畏]|迟[延到于滞缓交付报迟]|揭[示牌露晓开发幕阳]|晋[升级城中江商]|"
+            + "冷[却库链藏静冻轧水气暖热]|岳[阳父母西]|兰[州花草考]|撒[谎销离手]|练[习车]|麦[克田当]|鹿[茸城]|苟[同且]|漆[面器料]|祁门|帅气|侍候|苑区|楚[雄州]|权[益利责限能重清]|国籍|居住|尤其|项[诉目下需]|于(?:近日|此|其(?!昌)|本|每[日月年]|当[日月年地]|之|年[内底初末度])|元及|支行|融资|安置|席位|简历|全票|任[职期免务命教用]|暨(?:关联|一致|其他|控|实际|签|重|股|收|提|变|取)|时即|万通|"
             + "黄[山石冈埔浦]|杭州|苏州|宁波|温州|郑州|常[州熟德]|徐州|江[苏西阴门]|安[徽庆阳]|云南|沈阳|武汉|成都|金华|柳州|梅州|荆[州门]|万州|宿[州迁]|邢台|石家庄|石河子|东莞|贺州|诸暨|"
             + "[应须](?:出席|加倍|促使|出资|赔偿|配合|付款|签字|盖章|到场|负责|履行|返还|归还|退还|搬离|补足|整改|验收|交付|支付|承担|遵守|保密|通知|告知|说明|提供|确认|协助|出庭|到庭|执行|终止|解除|停止|改正|赔付|偿还|补偿|缴纳|维修|保管|答辩|举证|发货|收货|开票)|公[平开正共用示布]|施工|包装|安装|储存|车辆|房屋|房租|房产|房管|水费|水电|路费|空调|广告|全体|全部|全额|全年|全程|全套|相关|相互|相应|相对|平台|平均|平等|国家|国内|国外|国际|国务|国有|"
             + "后[者续期生两来面方]|公证|公安|公章|任何|任意|包括|仲裁|许可|宣传|计划|计算|计费|利息|利润|利率|费率|毛利|钱款|印章|文本|文书|党委|党支|工会|常年|时常|时限|"
@@ -89,7 +91,7 @@ final class ChineseNameRecognizer {
             + "|[已将应向由与及和的于在系是男女省市区县镇村路街]$|(?<!有)为$");
     private static final Pattern NON_PERSON_SUFFIX = Pattern.compile(
             "(?:省|市|区|县|镇|村|路|街|公司|集团|有限|股份|科技|实业|银行|医院|法院|事务所)");
-    private static final Pattern PERSONAL_FIELD = Pattern.compile("(?:姓名|曾用名|联系人|代表人|负责人|经办人|代理人|证人|签[字名署]人?)[）)]?\\s*[:：]?\\s*$");
+    private static final Pattern PERSONAL_FIELD = Pattern.compile("(?:姓名|曾用名|[人告]|签[字名署])[）)]?\\s*[:：]?\\s*$");
     // 「转让方一」, 「公司独立董事」, 「康尼机电」
     private static final Pattern NOT_A_PERSON = Pattern.compile("方[一二三四五六七八九十]|[\\p{IsHan}]{1,2}独立|第五届|"
             + "[\\p{IsHan}]{2}(?:机电|基金|矿业|股份|科技|资管|资产|投资|集团|电子|医药|生物|材料|能源|环境|文化|控股|证券|信托|资本|化工|电气|重工|精机|高科|实业|地产|钢铁|汽车|食品|通信|软件|网络|传媒|银行|保险|锑金)");
@@ -130,14 +132,18 @@ final class ChineseNameRecognizer {
 
     private static final Pattern COMPOUND = Pattern.compile("欧阳|太史|端木|上官|司马|东方|独孤|南宫|万俟|闻人|夏侯|诸葛|尉迟|公羊|赫连|澹台|皇甫|宗政|濮阳|公冶|太叔|申屠|公孙|慕容|仲孙|钟离|长孙|宇文|司徒|鲜于|司空|令狐|呼延|东郭|第五|拓跋|轩辕|百里");
     // Surname characters that open ordinary words too often to stand for a person without further proof.
-    private static final Pattern WORD_START = Pattern.compile("[应须能从向于时和相后都满连双全方常明平成包管查计解利国终通严公强广宣文支房水空步储索项党经充别费元仲农家司路权冷乐安任易慎固祖师养充习巩宁]"
+    private static final Pattern WORD_START = Pattern.compile("[应须能从向于时和相后都满连双全方常明平成包管查计解利国终通严公强广宣文支房水空步储索项党经充别费元仲农家司路权冷乐安任易慎固祖师养充习巩宁官晋楚撒揭敬漆麦鹿揣侍丘练付涂楼迟苟]"
             + "|曾[经书口多共明不仍无两三数一直]|单[独方价位据日纯一项]|那[你我他她也不么个些就]|车[辆间位主库]|周[转期边围末]|高[额价速层管中]|许[诺]|何[时种人处地]|程[度]|余[下额款]|石材|田地|毕[业竟]|白天|施[行加]|季[度末节]|舒适|万[一元分]|钱[物]|段落|左右|红[利线]|温馨提示|古董|童工|米饭");
     // Characters common in given names and rare in clauses.
     private static final String GIVEN_CHAR = "[伟芳娜娟秀敏静丽磊洋勇艳杰涛霞玲桂英梅兰萍鹏斌莉婷琳晶倩颖瑶怡佳嘉欣妍彤涵萱梓轩浩宇晨曦睿俊昊翔宏薇豪蓉菲雯琴燕娇媛婉珊珍"
             + "珠莹莲芝芬菊凤慧蕾蕊琪琦璐瑞玮峰岚岩彬栋楠柏森淑淼渊瀚炜烨煜凯奎辉龙虎鑫铭钰锋雅雁雪雷霖露韵飞骏麒麟黛婧妮姗嫣昕晖晗晟旭阳]";
     private static final Pattern GIVEN_NAME = Pattern.compile("[\\p{IsHan}]{1,2}" + GIVEN_CHAR + "|[\\p{IsHan}]建[国军平华民强生新]");
+    // 付清华, 权益民 and 金华明 start like a word but end like a given name.
+    private static final Pattern GIVEN_LAST = Pattern.compile("[\\p{IsHan}]{2}(?:[华明民国军强辉荣福贵海春亮]|" + GIVEN_CHAR + ")");
+    // Rare surnames that mostly begin ordinary words (官方, 晋升, 撒谎): two characters need more than a clause around them.
+    private static final Pattern WORDY_SURNAME = Pattern.compile("[官晋楚撒揭敬漆麦鹿揣侍丘练尧綦祁矫亢迟苟帅]");
     private static final Pattern TITLE = Pattern.compile("先\\n?生|女\\n?士");
-    private static final Pattern NOT_BEFORE_TITLE = Pattern.compile("各位|两位|几位|多位|[这那该某]位|尊敬|上述|前述|所有|有关|相关|名[男女]?$|的$|位$");
+    private static final Pattern NOT_BEFORE_TITLE = Pattern.compile("全体|任何|单位|相应|各位|两位|几位|多位|[这那该某]位|尊敬|上述|前述|所有|有关|相关|名[男女]?$|的$|位$|(?:主[席任持]|总[裁监]|经理|委员|董事|监事|律师|法官|代表|处长|局长|院长|会长|部长|书记|秘书|[甲乙丙丁]方)$");
     private static final Pattern LINKING = Pattern.compile("[和与及同对向由经为系任应从于时]");
     private static final Pattern LIST_SEPARATOR = Pattern.compile("、|以及|[和与及]");
     private static final Pattern GIVEN_SECOND = Pattern.compile("[\\p{IsHan}](?:"
@@ -171,6 +177,11 @@ final class ChineseNameRecognizer {
         }
         for (var address : ChineseAddressRecognizer.find(text)) protectedText.set(address.start(), address.end());
         return protectedText;
+    }
+
+    /** 「王\n强制执行」 is not the known 王强: a short name that a line break splits must end cleanly. */
+    static boolean allowsBroken(String text, int start, int end, int length, BitSet protectedText) {
+        return !isProtected(text, start, end, protectedText) && (length > 2 || endsCleanly(text, end));
     }
 
     /** 「黄山先生」 is a person, whatever stands before. */
@@ -246,6 +257,7 @@ final class ChineseNameRecognizer {
                     || isWording(text, start, end, false) || isProtected(text, start, end, protectedText)) continue;
             boolean stops = end == text.length() || !Character.isLetterOrDigit(text.charAt(end));
             if (stops || AFTER_NAME.matcher(text).region(end, text.length()).lookingAt() || inClause(text, end)) return new Span(start, end);
+            if (text.charAt(end) == '由') return new Span(start, end); // 「…、汪亮由股东推荐」
             if (value.length() == 3 && !WORD_START.matcher(value).lookingAt()) unclear = end;
         }
         return unclear < 0 ? null : new Span(start, unclear);
@@ -342,11 +354,11 @@ final class ChineseNameRecognizer {
             else if (size >= 3 && COMPOUND.matcher(before).region(size - 3, size).lookingAt()) found = 3;
             // 「和黄宾先生」「关联方黄山先生」: there the third character links or ends a label, so try two first.
             boolean linked = size >= 3 && LINKING.matcher(before).region(size - 3, size).lookingAt()
-                    || size >= 4 && before.charAt(size - 3) == '方';
+                    || size >= 4 && (before.charAt(size - 3) == '方' || before.charAt(size - 3) == '谢' && "感致答".indexOf(before.charAt(size - 4)) >= 0);
             for (int length : linked ? new int[]{2, 3} : new int[]{3, 2}) {
                 if (found > 0 || length > size) continue;
                 String value = before.substring(size - length);
-                if (NOT_BEFORE_TITLE.matcher(value).find() || ORDINARY.matcher(value).lookingAt() || NON_NAME.matcher(value).find()) continue;
+                if (NOT_BEFORE_TITLE.matcher(value).find() || NON_NAME.matcher(value).find()) continue;
                 // A whole item, or one after 和, is a name whatever the surname.
                 boolean certain = !linked && length == size || linked && length == 2 && "和与及".indexOf(before.charAt(size - 3)) >= 0;
                 if (certain || SensitiveType.CHINESE_NAME.isPlausible(value)) found = length;
@@ -411,7 +423,9 @@ final class ChineseNameRecognizer {
                 boolean labelled = valueStarts.get(start) || value.startsWith("自") && fieldStarts.get(start)
                         && (secondModal || text.substring(end).matches("(?s)[已（(].*"));
                 if (!SensitiveType.CHINESE_NAME.isPlausible(value) && !(labelled && SURNAME_ZI.matcher(value).matches())
-                        || !labelled && ORDINARY.matcher(value).lookingAt()
+                        || !labelled && value.length() == 2 && WORDY_SURNAME.matcher(value).lookingAt() && !GIVEN_NAME.matcher(value).lookingAt()
+                            && !PERSON_PROOF.matcher(text).region(end, text.length()).lookingAt()
+                        || !labelled && ORDINARY.matcher(value).lookingAt() && !(value.length() == 3 && GIVEN_LAST.matcher(value).lookingAt())
                             && !PERSON_PROOF.matcher(text).region(end, text.length()).lookingAt()
                             && !(value.length() == 3 && PERSON_AFTER.matcher(text).region(end, text.length()).lookingAt()) || NON_NAME.matcher(value).find()
                         || startsWithAction(value)) continue;
