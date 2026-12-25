@@ -106,6 +106,18 @@ def _format_reference_files_xml(reference_files_content: Optional[List[Dict[str,
     return '\n'.join(xml_parts)
 
 
+# [checkba] Lawyers' decks: no facts beyond the supplied material; anything inferred is marked on the slide.
+SOURCE_ONLY_RULE = (
+    "When the request or the reference files contain source material, use only that material for facts "
+    "(parties, each side's position, dates, amounts, figures, conclusions). Do not add facts it does not state "
+    "and do not fill gaps from general knowledge. Mark worked-out figures (such as a balance) as calculated "
+    "(中文写「计算」). If something has to be inferred, mark it on the slide as inferred (中文写「推断」) "
+    "together with its basis.\n"
+    "请求或参考文件里有资料时，事实（当事人、各方立场、日期、金额、数字、结论）只能来自这些资料；资料里没有的不要写，"
+    "不凭常识补全；算出来的数注明「计算」；确需推断的，在页面上标明「推断」及依据。"
+)
+
+
 def get_outline_generation_prompt(project_context: 'ProjectContext', language: str = None) -> str:
     """
     生成 PPT 大纲的 prompt
@@ -149,6 +161,8 @@ You can organize the content in two ways:
 Choose the format that best fits the content. Use parts when the PPT has clear major sections.
 Unless otherwise specified, the first page should be kept simplest, containing only the title, subtitle, and presenter information.
 Do NOT use markdown formatting symbols (such as **, *, `, #, - list prefixes) inside titles or points; write plain text only.
+
+{SOURCE_ONLY_RULE}
 
 The user's request: {idea_prompt}. Now generate the outline, don't include any other text.
 {get_language_instruction(language)}
@@ -265,6 +279,7 @@ def get_page_description_prompt(project_context: 'ProjectContext', outline: list
 3. 避免冗长的句子和复杂的表述
 4. 确保内容可读性强，适合在演示时展示
 5. 不要包含任何额外的说明性文字或注释
+6. {SOURCE_ONLY_RULE}
 
 输出格式示例：
 页面标题：原始社会：与自然共生
