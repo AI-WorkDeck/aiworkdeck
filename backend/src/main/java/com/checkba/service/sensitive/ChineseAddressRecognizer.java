@@ -16,7 +16,8 @@ public final class ChineseAddressRecognizer {
     private static final Pattern FIELD = Pattern.compile(
             "(?:注册地址|注册地|登记住所|通讯地址|通信地址|送达地址|联系地址|办公地址|经营地址|住所地|住所|住址|地址)"
             + "(?:\\h*[：:]\\h*(?:(?:为|是|位于)\\h*)?|\\h*(?:为|是|位于)\\h*|\\h+)");
-    private static final Pattern CONTEXT = Pattern.compile("(?:位于|坐落于|居住于|住在|迁至|寄至|送至|在)\\h*");
+    private static final String DESTINATION = "位于|坐落于|居住于|住在|迁至|寄至|送至|运至|运抵|交付至";
+    private static final Pattern CONTEXT = Pattern.compile("(?:" + DESTINATION + "|在)\\h*");
     private static final Pattern BOUNDARY = Pattern.compile("(?:^|[\\r\\n，,。；;：:])\\h*", Pattern.MULTILINE);
     private static final Pattern STOP = Pattern.compile(
             "[\\r\\n，,。；;：:！？!?\\t]|(?:法定代表人|负责人|联系人|联系电话|电话|手机号码|手机号|手机|邮编|电子邮箱|邮箱|统一社会信用代码|注册资本|经营范围|公司名称|企业名称|身份证号码|身份证号|出生日期|性别|民族|现住址|曾用名|姓名|传真|邮政编码|开户银行|开户行|银行账号|甲方|乙方|(?:共同)?(?:原告|被告|第三人|申请执行人|被执行人|申请人|被申请人|上诉人|被上诉人)\\h*(?:[0-9０-９一二三四五六七八九十百零〇两]+|[（(]\\h*[0-9０-９一二三四五六七八九十百零〇两]+\\h*[）)])?(?:\\h*[（(](?:自然人|反诉原告|反诉被告)[）)])?)\\h*(?:[：:]|(?=\\h))"
@@ -32,6 +33,17 @@ public final class ChineseAddressRecognizer {
     // are not administrative levels. Require postal detail and a plausible address ending.
     private static final Pattern FIELD_POSTAL_DETAIL = Pattern.compile("[0-9０-９零一二三四五六七八九十百甲乙丙丁]+(?:号|栋|幢|座|单元|楼|层|室|房|弄)");
     private static final Pattern FIELD_ADDRESS = Pattern.compile("[\\p{IsHan}A-Za-z0-9０-９（）()\\-—/]+(?:号|院|栋|幢|座|单元|楼|层|室|房|弄|[东南西北]侧|院内|院外|附近|[0-9０-９]|[）)])$");
+    // 「收到定金后90日内」「3月1日前将设备运抵」: the place, if any, comes after these words.
+    // A phrase with a named building or street, or with 「从」 (a place of departure), is judged as a whole.
+    private static final String NAMED = "花园|广场|公寓|大厦|写字楼|大街|大道|胡同";
+    private static final String NUMBER = "[0-9０-９零〇一二三四五六七八九十百两]+";
+    private static final Pattern TIME_LIMIT = Pattern.compile(NUMBER
+            + "(?:个?工作日|个?自然日|日|月" + NUMBER + "号|天|周|个?星期|个?小时|分钟|个?月|年|个?季度)"
+            + "(?:之?内|以内|之?前|以前|之?后|以后|起)(?![街路巷村]|.*(?:从|" + NAMED + "))(?:[\\p{IsHan}0-9０-９&&[^街路巷弄道村镇乡号栋幢座楼层室]]*?(?:" + DESTINATION + "))?");
+    // 「3批」「第2阶段」 are quantities, not house numbers.
+    private static final Pattern QUANTITY = Pattern.compile(
+            "[0-9０-９]+(?:[个台套批次件份吨名部辆箱米天日月年周%％]|公斤|小时|阶段)|[一二三四五六七八九十两]+(?:[批次]|阶段)");
+    private static final Pattern PLACE = Pattern.compile("[街路巷弄道村镇乡园区城]|广场|公寓|大厦|中心|写字楼|" + FIELD_POSTAL_DETAIL.pattern());
     private static final Pattern SUFFIX = Pattern.compile("(?:特别行政区|自治区|自治州|自治县|自治旗|地区|省|市|区|县|旗|盟)$");
 
     private ChineseAddressRecognizer() {}
@@ -60,6 +72,11 @@ public final class ChineseAddressRecognizer {
         // The dedicated field/context/province passes already start after those words.
         var root = PROVINCE.matcher(candidate);
         if (FIELD.matcher(candidate).find() || (!field && root.find() && root.start() > 0)) return;
+        if (!field) {
+            int cut = timeLimitEnd(candidate);
+            // Judge only what follows the time limit; the span starts there as well.
+            if (cut > 0) { add(text, sourceIndex(text, start, cut), false, spans); return; }
+        }
         int adminEnd = administrativeEnd(candidate, null);
         var lead = CONTEXT.matcher(candidate);
         if (lead.find() && lead.end() <= adminEnd) return;
@@ -83,8 +100,24 @@ public final class ChineseAddressRecognizer {
             administrativeEnd(candidate, levels);
             if (levels.size() < 2) return;
         }
-        if (!field && adminEnd == 0 && !candidate.matches(".*[0-9０-９零一二三四五六七八九十].*")) return;
+        String numbers = candidate.matches(".*(?:" + NAMED + ").*") ? candidate : QUANTITY.matcher(candidate).replaceAll("");
+        if (!field && adminEnd == 0 && !numbers.matches(".*[0-9０-９零一二三四五六七八九十].*")) return;
         spans.add(new Span(start, start + original.length()));
+    }
+
+    /** End of the last time limit (and its delivery verb); 0 without one or after a named place or house number. */
+    private static int timeLimitEnd(String candidate) {
+        int end = 0;
+        var limit = TIME_LIMIT.matcher(candidate);
+        while (limit.find() && !PLACE.matcher(candidate.substring(0, limit.start())).find()) end = limit.end();
+        return end;
+    }
+
+    /** Position in the text after the given number of non-blank characters. */
+    private static int sourceIndex(String text, int start, int count) {
+        int at = start;
+        for (int seen = 0; seen < count; at++) if (!text.substring(at, at + 1).matches("\\h")) seen++;
+        return at;
     }
 
     private static int administrativeEnd(String value, List<String> levels) {

@@ -63,6 +63,8 @@ description: 插件系统领域（具体插件实现）。任务涉及尽调/脱
 
 **地址默认识别（2026-10-21，dev-board#1420）**：`ADDRESS` 在 `DesensitizePane.fetchOptions` 默认勾选，真实本地识别走 `service/sensitive/ChineseAddressRecognizer`，不再只靠 `SensitiveType.ADDRESS` 的旧字段正则。注册地址/住所/通讯地址以及有明确行政层级或门牌的正文地址，共用预览、TXT、DOCX、PDF 检测链；不跨文本行/段落，后续联系人、法定代表人等字段及常见叙述动词截断候选；`ChineseNameRecognizer` 的地址保护区也共用该范围，避免漏掉同一行的联系人姓名。MASK 只留原文行政层级（如 `XX省XX市XX区XXXX`），无行政层级的详细地址为 `XXXX`；TOKEN 把此层级写进完整唯一编号，不能拆成编号外的前缀，否则复敏会残留掩码。PDF 仍为不可逆黑框，图片/扫描内容不做自动识别。引擎版本 `SensitiveService.VERSION` 与 skill 元数据为 2.3.0，不代表桌面包已发版。`SensitiveAddressRecognitionTest` 覆盖合成字段/正文、混合楼宇/门牌、边界/负例、TXT预览生成一致、DOCX跨run/表格、唯一编号与复敏/再次处理；不能用这些样本宣称穷尽所有地址。罕见地名、外文地址、跨行地址须在预览中人工核查。
 
+**合同常用语不是姓名或地址（2026-12-25，dev-board#2799/#2800）**：「应/须/曾/能＋副词＋动词」（乙方应自收到、应及时支付、须书面确认）由 `ChineseNameRecognizer.isWording` 按**整词清单**排除，只认清单里的原词，应自强、曾志远照旧遮；明确字段值（姓名：应先）、独占一行、后接称谓/「，男」/「的证言」/「诉」仍按姓名处理。`ChineseAddressRecognizer` 正文候选先跳过期限（「收到定金后90日内将设备运抵」），只判断后面的部分，3批、第2阶段这类数量不当门牌；期限前已出现路名、门牌或园区，或句中有「从」、花园/广场/大厦/公寓等名称时不跳，整段照旧遮，宁多勿漏。加词前先跑 `SensitiveContractWordingTest`，它同时守普通条款原样和真名真址不漏。没有门牌也没有行政区划的地名（人民广场）仍不识别。
+
 **编号当事人与房号回归（2026-10-27，dev-board#1544/#1545）**：`ChineseNameRecognizer` 将“被告一：”“被告（2）：”等编号字段视为人物上下文，只替换姓名，保留角色与编号；仍要求姓氏、姓名边界及公司/地址保护。`ChineseAddressRecognizer` 的明细、字段邮政细节与字段结尾规则均接受“608房”，不能因末尾房号写法未知而整段漏掉。合成起诉状覆盖跨 Word run 的姓名/住址、预览与生成计数一致、MASK 一致及 TOKEN 复敏全文还原，不能据此承诺真实语料全识别。
 
 侧栏顺序为选择文件→选择功能（解释脱敏/复敏）→补充敏感词→自动识别信息类型→替换方式→预览/生成。一般切换功能保持用户已选文件；只有“复敏这份结果”显式选择上次生成副本及其加密映射。预览、保存与密码保护继续生效。回归：`SensitiveChineseNameRecognitionTest`、`SensitiveAddressRecognitionTest`、`frontend/tests/desensitize/*`。

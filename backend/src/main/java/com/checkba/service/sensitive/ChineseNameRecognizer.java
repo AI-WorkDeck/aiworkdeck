@@ -55,6 +55,38 @@ final class ChineseNameRecognizer {
             "(?:省|市|区|县|镇|村|路|街|公司|集团|有限|股份|科技|实业|银行|医院|法院|事务所)");
     private static final Pattern PERSON_BEFORE_COMPANY = Pattern.compile("^(?:原告|被告|申请人|被申请人)([\\p{IsHan}]{2,4})(?:诉|与|向)");
 
+    // 应/须/曾/能 are surnames too, but 「应自」「应及时」「须书面」 before a verb are ordinary contract
+    // wording. Only these exact phrases count, so 应自强 or 曾志远 stays a name.
+    private static final String PARTY = "(?:其|该|对方|买方|卖方|各方|本人)";
+    private static final String DAY = "(?:当日|当月|次日|次月|每日|每月|每年)";
+    private static final String ADVERB = "(?:及时|即时|按时|准时|随时|同时|按期|如期|分期|分[两三]期|按[日月季年约]|依约|如约|逐[日月年笔]|"
+            + "每[日月年]|立即|即刻|尽快|尽早|提前|优先|全额|足额|双倍|全部|一次性|书面|口头|另行|自行|自费|自愿|主动|积极|亲自|当[场面]|"
+            + "派[人员]|单独|共同|连带|分别|继续|重新|再次|如实|据实|妥善|代为|协助|配合|保证所?|明确)";
+    private static final Pattern WORDING_BEFORE_VERB = Pattern.compile(
+            "[应须][自按从对经以即先再凭依另就代在向于将为]|(?:[应须][自向对经从凭]|向)" + PARTY + "|(?:[应须][自于从]|于)" + DAY);
+    private static final Pattern WORDING = Pattern.compile("[应须能]" + ADVERB
+            + "|曾(?:经|书面|口头|多次|[两三数]次|一再|明确|共同)|能够|从未|全额|全部|双倍|单方|单独|明确");
+    private static final Pattern PERSON_AFTER = Pattern.compile(
+            "先生|女士|律师(?![费函所])|法官|经理|董事|教授|医生|同志|书记|老师|同学|诉(?!讼)|"
+            + "的(?:证言|签名|签字|身份证|手机号)|[，,]\\h*(?:[男女](?=[，,。\\s]|$)|[12][0-9]{3}年)");
+
+    /** An explicit field value, a value alone on its line and a titled person are still names. */
+    private static boolean isWording(String text, int start, int end, boolean boundary) {
+        String value = text.substring(start, end);
+        // 「应对提交」「单独签署」: the wording and its verb together have the length of a name.
+        for (int verb = 2; verb < value.length(); verb++) {
+            String phrase = value.substring(0, verb);
+            if (startsWithAction(value.substring(verb))
+                    && (WORDING_BEFORE_VERB.matcher(phrase).matches() || WORDING.matcher(phrase).matches())) return true;
+        }
+        if (PERSON_AFTER.matcher(text).region(end, text.length()).lookingAt()) return false;
+        if (WORDING.matcher(value).matches()) {
+            return !boundary || start > 0 && Character.UnicodeScript.of(text.charAt(start - 1)) == Character.UnicodeScript.HAN;
+        }
+        // 自在 is one word: 应自在 is a name.
+        return !boundary && !text.startsWith("自在", end - 1) && WORDING_BEFORE_VERB.matcher(value).matches();
+    }
+
     // 「支付自」「申请自」：支/申/向也是姓，但以动作动词开头的片段不是姓名（dev-board#1713 #94）。
     private static boolean startsWithAction(String value) {
         return PERSON_ACTION.matcher(value).lookingAt();
@@ -122,7 +154,7 @@ final class ChineseNameRecognizer {
                         || startsWithAction(value)) continue;
                 boolean boundary = end == text.length() || !Character.isLetterOrDigit(text.charAt(end));
                 boolean contextAfter = AFTER_NAME.matcher(text).region(end, text.length()).lookingAt();
-                if (!boundary && !contextAfter) continue;
+                if (!boundary && !contextAfter || isWording(text, start, end, boundary)) continue;
                 boolean personAction = PERSON_ACTION.matcher(text).region(end, text.length()).lookingAt();
                 var peer = COORDINATED_PERSON.matcher(text).region(end, text.length());
                 if (!personAction && peer.lookingAt()) {
