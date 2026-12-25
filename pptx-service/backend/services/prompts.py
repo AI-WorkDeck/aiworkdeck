@@ -303,6 +303,18 @@ def get_page_description_prompt(project_context: 'ProjectContext', outline: list
     return final_prompt
 
 
+# [checkba] Slide pictures: no readable words beyond the page description (models add taglines, captions and
+# made-up facts otherwise). Used by every image model, the international ones and qwen-image alike.
+IMAGE_TEXT_ONLY_RULE = (
+    "- 页面上只允许出现“页面描述”里给出的标题、要点和数字，一个字都不要多加：不加副标题、口号、标语、说明小字、"
+    "总结句、页脚、页码以外的任何文字。\n"
+    "- 图标、插画和装饰里不能有可读的文字：画出来的文档、屏幕、便签、图表只用无字的线条和色块表示。\n"
+    "- The slide may show only the title, bullet points and numbers given in the page description, not one word "
+    "more: no subtitles, taglines, captions, summaries or footers. Icons, illustrations and decorations must "
+    "contain no readable words or sentences; draw documents, screens and notes with wordless lines.\n"
+)
+
+
 def get_image_generation_prompt(page_desc: str, outline_text: str, 
                                 current_section: str,
                                 has_material_images: bool = False,
@@ -363,7 +375,7 @@ def get_image_generation_prompt(page_desc: str, outline_text: str,
 - 根据内容自动设计最完美的构图，不重不漏地渲染"页面描述"中的文本。
 - 如非必要，禁止出现 markdown 格式符号（如 # 和 * 等）。
 {forbidden_template_text_guidline}- 使用大小恰当的装饰性图形或插画对空缺位置进行填补。
-</design_guidelines>
+{IMAGE_TEXT_ONLY_RULE}</design_guidelines>
 {get_ppt_language_instruction(language)}
 {material_images_note}{extra_req_text}
 
@@ -396,10 +408,10 @@ def get_image_edit_prompt(edit_instruction: str, original_description: str = Non
 
 现在，根据以下指令修改这张PPT页面：{edit_instruction}
 
-要求维持原有的文字内容和设计风格，只按照指令进行修改。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。
+要求维持原有的文字内容和设计风格，只按照指令进行修改，不要新增指令没有要求的任何文字。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。
 """)
     else:
-        prompt = f"根据以下指令修改这张PPT页面：{edit_instruction}\n保持原有的内容结构和设计风格，只按照指令进行修改。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。"
+        prompt = f"根据以下指令修改这张PPT页面：{edit_instruction}\n保持原有的内容结构和设计风格，只按照指令进行修改。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。不要新增指令没有要求的任何文字。"
     
     logger.debug(f"[get_image_edit_prompt] Final prompt:\n{prompt}")
     return prompt

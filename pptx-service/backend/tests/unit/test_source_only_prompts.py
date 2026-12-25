@@ -24,3 +24,15 @@ def test_outline_prompt_keeps_to_the_source():
 def test_slide_text_prompt_keeps_to_the_source():
     text = prompts.get_page_description_prompt(context(), [{'title': 'A'}], {'title': 'A'}, 2, language='zh')
     assert prompts.SOURCE_ONLY_RULE in text
+
+
+def test_slide_picture_prompt_allows_no_extra_words():
+    text = prompts.get_image_generation_prompt('Title: A\n- x', '1. A', 'A', language='en', page_index=2)
+    assert prompts.IMAGE_TEXT_ONLY_RULE in text
+    assert 'not one word more' in text and '一个字都不要多加' in text
+    assert prompts.IMAGE_TEXT_ONLY_RULE in prompts.get_image_generation_prompt('t', 'o', 'c', has_template=False)
+
+
+def test_slide_edit_adds_no_text_it_was_not_asked_for():
+    assert '不要新增指令没有要求的任何文字' in prompts.get_image_edit_prompt('make the title red')
+    assert '不要新增指令没有要求的任何文字' in prompts.get_image_edit_prompt('make the title red', 'Title: A')
