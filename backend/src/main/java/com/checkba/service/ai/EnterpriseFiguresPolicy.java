@@ -24,17 +24,16 @@ import java.util.regex.Pattern;
  * </ul>
  * 提醒每轮最多一次，不会循环。实录：qwen3.8-max 先 search_web、只查控股股东一支就断言 0%、两处乘法各错 10 倍。
  *
- * <p><b>0.98.0 起算式复核关闭</b>（{@link #ARITHMETIC_RECHECK_ENABLED}，dev-board#2625）：复核把连等式
- * {@code A × b × c = A × b' × c = R} 拆错，把正确的金额判成算错，隐形提醒让模型把对的 12,000「更正」成 24,000，
- * 末尾还附错误的「系统复算」。关闭后算式既不提醒也不附说明；否定结论那条提醒不受影响。修好的复核见 PR #2536（0.98.1）。
+ * <p>算式复核 0.98.0 关过一版（dev-board#2625）：旧复核把连等式 {@code A × b × c = A × b' × c = R} 拆错，把正确的金额判成
+ * 算错，提醒让模型把对的 12,000「更正」成 24,000。现在的复核只核能整句读全的平铺算式，拿不准就不说话；
+ * 误报表是 {@code ArithmeticRecheckTableTest}，再出误报就把 {@link #ARITHMETIC_RECHECK_ENABLED} 关掉。
  */
 final class EnterpriseFiguresPolicy {
 
     /**
-     * 算式复核总开关：false 时 {@link #finalAnswerReminder} 不因算式提醒、{@link #finalNotice} 永不附「系统复算」。
-     * 把对的金额「更正」错和算错一样严重，复核修到不再误报之前保持关闭（dev-board#2625）。
+     * 算式复核总开关：false 时 {@link #finalAnswerReminder} 不因算式提醒、{@link #finalNotice} 永不附算式说明。
      */
-    static final boolean ARITHMETIC_RECHECK_ENABLED = false;
+    static final boolean ARITHMETIC_RECHECK_ENABLED = true;
 
     static final String PENETRATION_TOOL = "qichacha_equity_penetration";
     private static final Set<String> COMPANY_TOOLS = Set.of("qichacha_query", PENETRATION_TOOL, "tushare_query");
