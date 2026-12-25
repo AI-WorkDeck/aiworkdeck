@@ -55,7 +55,7 @@ class DateFactsTest {
             if (line.startsWith("    ")) expected.get(key).add(line.strip());
             else expected.put(key = line, new ArrayList<>());
         }
-        assertEquals(449, expected.size());
+        assertEquals(488, expected.size());
         List<String> wrong = new ArrayList<>();
         expected.forEach((id, lines) -> {
             String text = id.substring(id.indexOf('\t') + 1).replace("\\n", "\n"), name = id.substring(0, id.indexOf('\t'));
