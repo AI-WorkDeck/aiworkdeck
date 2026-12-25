@@ -1473,8 +1473,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   不拆成「写新、删旧」；磁盘改名失败整笔不改，事务回滚时搬回原名（`onRollback`，后登记的先撤销）。
   本机导入（`importLocalPath`，含文件夹）遇到只差大小写的活文件按同名处理、加序号另存，前端用
   `editor.copySavedPlain` 说清实际名字；完全同名仍报错。`ConflictPolicy.RENAME` 的查重在登记层面同样不分大小写。
-  其余 FAIL 入口（上传、新建、移动、改成别人的名字、复制、解压）仍按精确名字查重；本地文件夹对账依赖
-  `createFolder` 的精确查重来处理 Finder 里只改大小写的改名，不要把那条查询改成不分大小写。
+  其余 FAIL 入口（上传、新建、移动、改成别人的名字、复制、解压）仍按精确名字查重。
   护栏 `ProjectFileNameCaseTest`（自己探测所在的盘；`desktop-build.yml` 在 Windows 与 macOS 上也跑它）。
   版本退回 / 切线也不再把活着的缓存区软删进回收站（#1021，见 version-control.md）。
 - **左栏面板要给 AI 面板发 prompt，一律走 `resolveChatInterface()`**（工作台 methods）。
