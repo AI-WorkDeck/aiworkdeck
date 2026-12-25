@@ -3205,6 +3205,8 @@ public class AgentOrchestrator {
         if ((toolName.startsWith("pdf_") || "image_get_generation".equals(toolName)
                 || "litigation_render".equals(toolName) || "litigation_timeline_render".equals(toolName))
                 && "ADDED".equals(meta.fileEffect())) return;
+        // pptx_generate 只是打开生成选项，文件要等后台生成完才有：此时报「已创建」，生成失败后卡片还留着
+        if ("pptx_generate".equals(toolName)) return;
         // 「执行成功」不等于「改过文件」：查找替换一次都没命中时照发 MODIFIED，
         // 用户会被告知本轮改了这个文件，去找却找不到任何改动。
         if (!meta.fileEffect().isEmpty() && result.fileChanged()) {

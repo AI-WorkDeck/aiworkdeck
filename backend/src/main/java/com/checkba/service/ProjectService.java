@@ -639,6 +639,8 @@ public class ProjectService {
                 log.warn("项目已删除，通知本地监听失败: project={} ({})", id, e.toString());
             }
             if (!officialCloud) deleteDirectoryQuietly(projectDir);
+            deleteDirectoryQuietly(storageResolver.globalRoot()
+                    .resolve(com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT).resolve(Long.toString(id)));
             if (ownsHistory) deleteDirectoryQuietly(gitDir);
             else log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
             deleteDirectoryQuietly(memoryGitDir);

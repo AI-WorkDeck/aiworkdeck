@@ -908,7 +908,7 @@ import { warmDragImage, applyDragImage } from '@/utils/dragImage.js'
 import { readArchiveEntryDrag, isArchiveEntryDrag } from '@/utils/archiveEntryDrag.js'
 import { importArchiveEntry } from '@/services/api.js'
 import { getCloudLocalOnly } from '@/services/api.js'
-import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile } from '@/utils/fileTreeExternalDrop.js'
+import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
 import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle } from '@/utils/fileTreePdfActions.js'
@@ -4235,10 +4235,12 @@ export default {
       let failCount = 0
       let lastError = ''
       let sourceFailCount = 0
+      const savedAs = []
       for (const file of items) {
         try {
-          await importDroppedFile(file, host.fs, path => importLocalFile(projectId, path, targetParentId))
+          const result = await importDroppedFile(file, host.fs, path => importLocalFile(projectId, path, targetParentId))
           successCount++
+          if (savedUnderAnotherName(file.name, result?.data?.name)) savedAs.push(result.data.name)
         } catch (e) {
           failCount++
           if (e && e.dropCode) sourceFailCount++
@@ -4250,7 +4252,13 @@ export default {
         return
       }
       await this.loadFiles()
-      if (failCount === 0) {
+      if (savedAs.length) {
+        // 与现有文件只差大小写时后端加序号另存：说清实际文件名
+        const summary = failCount
+          ? [this.$t('fileTree.importPartialResult', { success: successCount, fail: failCount })]
+          : items.length > 1 ? [this.$t('fileTree.importSuccessCount', { count: successCount })] : []
+        uni.showToast({ title: [...summary, this.$t('editor.copySavedPlain', { name: savedAs.join(', ') })].join('\n'), icon: 'none', duration: 4000 })
+      } else if (failCount === 0) {
         uni.showToast({ title: this.$t('fileTree.importSuccessCount', { count: successCount }), icon: 'success', duration: 2000 })
       } else if (successCount === 0) {
         this.showErrorModal(lastError || this.$t('fileTree.importFileFailedRetry'), this.$t('fileTree.importFailed'))
