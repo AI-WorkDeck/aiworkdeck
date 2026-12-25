@@ -146,7 +146,7 @@
             <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in (resolvedTheme === 'dark' ? GLYPHS.moon : GLYPHS.sun)" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            <view v-if="themeMenuOpen" class="theme-menu awd-float" v-glass-through role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
+            <view v-if="themeMenuOpen" class="theme-menu awd-float" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
               <view
                 v-for="(opt, i) in themeOptions"
                 :key="opt.value"

@@ -159,7 +159,7 @@ html[data-glass] .awd-float.awd-float {
   box-shadow: var(--awd-glass-shadow);
 }
 
-/* A fly-out from the title bar (v-glass-through): the page has an opening below it, so the desktop shows through. */
+/* The project menu (v-glass-through): the side bar has an opening below it, so the desktop shows through. */
 html[data-glass-window] .awd-float.awd-float[data-glass-through] {
   background: color-mix(in srgb, var(--awd-surface) var(--awd-glass-window-tint), transparent);
   -webkit-backdrop-filter: none;
