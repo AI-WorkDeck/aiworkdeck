@@ -16,6 +16,9 @@ public final class SensitiveTextEngine {
     private record Hit(int start, int end, String code, String value) {}
     public static final Pattern TOKEN = Pattern.compile("\\[\\[[^\\[\\]\\r\\n]{1,80}_[0-9a-f]{12}\\]\\]");
     private static final Pattern ENGLISH_COMPANY = Pattern.compile("(?<![A-Za-z0-9])(?:[A-Z][A-Za-z0-9&'-]*[ \\t]+){1,7}(?:Co\\.,?\\h*Ltd\\.?|Ltd\\.?|Limited|Inc\\.?|Corporation|LLC)(?![A-Za-z0-9])");
+    private static final Pattern SHORT_FORM = Pattern.compile("\\h*[（(][^（）()\\r\\n]{0,40}?(?:简称|[下合]称)\\h*[:：]?([^（）()\\r\\n]{2,40})[）)]");
+    // 「甲方」「上市公司」「标的资产」 name a role: a short form of the company is made of characters of its full name.
+    private static final Pattern GENERIC = Pattern.compile("股份|有限|责任|公司|集团|控股|企业|合伙|科技|实业|贸易|产品|工程|建设|投资|发展|银行|平台|中国|分|子|总");
     private final Set<String> strategies;
     private final Set<String> excluded;
     private final Map<String, String> known = new LinkedHashMap<>();
@@ -26,6 +29,8 @@ public final class SensitiveTextEngine {
     private final Map<String, Integer> suspects = new LinkedHashMap<>();
     /** 同一批疑似号码的原值（去重，原值 → 类型），只回给本机预览，供「仍然遮蔽」（dev-board#1713 #96）。 */
     private final Map<String, String> suspectValues = new LinkedHashMap<>();
+    /** Recognized names that are ordinary words as well and stay readable somewhere (value → type). */
+    private final Map<String, String> namesToCheck = new LinkedHashMap<>();
     private final boolean reversible;
     private String scope = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
     /** Project mapping (dev-board#1897): reuse its placeholders, append new entities to it. */
@@ -57,9 +62,33 @@ public final class SensitiveTextEngine {
         while ((mapping == null || !reversible) && fullText.contains("_" + scope + "]]")) {
             scope = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         }
-        for (Hit hit : detect(fullText, new ArrayList<>())) {
+        for (Hit hit : detect(fullText, new ArrayList<>(), new ArrayList<>())) {
             if (Set.of("CHINESE_NAME", "COMPANY").contains(hit.code) && !excluded.contains(hit.value)) {
                 known.putIfAbsent(hit.value, hit.code);
+            }
+            if (hit.code.equals("COMPANY")) learnShortForm(fullText, hit);
+        }
+    }
+
+    private static boolean isShortFormOf(String value, String company) {
+        if (GENERIC.matcher(value).replaceAll("").length() < 2) return false;
+        String name = value.endsWith("公司") && !company.contains(value) ? value.substring(0, value.length() - 2) : value;
+        int from = 0;
+        for (char c : name.toCharArray()) {
+            from = company.indexOf(c, from) + 1;
+            if (from == 0) return false;
+        }
+        return true;
+    }
+
+    /** 「北京星河科技有限公司（以下简称“星河”）」: the short form the document defines itself. */
+    private void learnShortForm(String text, Hit company) {
+        Matcher defined = SHORT_FORM.matcher(text).region(company.end, text.length());
+        if (!defined.lookingAt()) return;
+        for (String part : defined.group(1).split("[、,，/]|或者?|和")) {
+            String value = part.replaceAll("^\\s*(?:以下)?(?:简称|[下合]称)[:：]?|[“”\"「」『』‘’\\s]|^为", "");
+            if (value.matches("[\\p{IsHan}A-Za-z0-9]{2,12}") && isShortFormOf(value, company.value) && !excluded.contains(value)) {
+                known.putIfAbsent(value, "COMPANY");
             }
         }
     }
@@ -68,15 +97,18 @@ public final class SensitiveTextEngine {
      * @param failedVerification 形似但校验失败的号码候选收集器（不关心时给一次性空表）。
      *                 校验不过的号本来就不是有效号码，不能改正文，但静默丢弃会让用户
      *                 以为文件里没有这类信息——所以单独返回而不是丢掉。
+     * @param toCheck  names that are ordinary words as well; shown for checking, not replaced
      */
-    private List<Hit> detect(String text, List<Hit> failedVerification) {
+    private List<Hit> detect(String text, List<Hit> failedVerification, List<Hit> toCheck) {
         List<Hit> hits = new ArrayList<>();
         String recognized = normalizeRadicals(text);
         if (strategies.contains("CHINESE_NAME")) {
-            for (var span : ChineseNameRecognizer.find(recognized, ChineseNameRecognizer.protectedRanges(recognized))) {
+            List<ChineseNameRecognizer.Span> doubtful = new ArrayList<>();
+            for (var span : ChineseNameRecognizer.find(recognized, ChineseNameRecognizer.protectedRanges(recognized), doubtful)) {
                 String value = text.substring(span.start(), span.end());
                 if (!excluded.contains(value)) hits.add(new Hit(span.start(), span.end(), "CHINESE_NAME", value));
             }
+            for (var span : doubtful) toCheck.add(new Hit(span.start(), span.end(), "CHINESE_NAME", text.substring(span.start(), span.end())));
         }
         if (strategies.contains("ADDRESS")) {
             for (var span : ChineseAddressRecognizer.find(recognized)) {
@@ -137,7 +169,8 @@ public final class SensitiveTextEngine {
 
     public List<Edit> edits(String text) {
         List<Hit> suspectHits = new ArrayList<>();
-        List<Hit> hits = detect(text, suspectHits);
+        List<Hit> toCheck = new ArrayList<>();
+        List<Hit> hits = detect(text, suspectHits, toCheck);
         String recognized = normalizeRadicals(text);
         BitSet protectedNames = strategies.contains("CHINESE_NAME") ? ChineseNameRecognizer.protectedRanges(recognized) : new BitSet();
         // A learned short name must not replace part of a longer preserved name.
@@ -152,13 +185,36 @@ public final class SensitiveTextEngine {
         known.forEach((value, code) -> {
             int from = 0, at;
             while ((at = text.indexOf(value, from)) >= 0) {
-                if (!excluded.contains(value) && (!code.equals("CHINESE_NAME")
-                        || ChineseNameRecognizer.allowsOccurrence(recognized, at, at + value.length(), protectedNames))) {
-                    hits.add(new Hit(at, at + value.length(), code, value));
+                int end = at + value.length();
+                boolean word = !code.equals("CUSTOM") && ChineseNameRecognizer.isAmbiguous(value);
+                if (excluded.contains(value)) {
+                    // the user asked to keep it
+                } else if (code.equals("CHINESE_NAME") ? word
+                        // 「步步高升。」: in the middle of a phrase it is the ordinary word.
+                        ? (at == 0 || Character.UnicodeScript.of(text.charAt(at - 1)) != Character.UnicodeScript.HAN)
+                                && ChineseNameRecognizer.allowsOccurrence(recognized, at, end, protectedNames)
+                        : ChineseNameRecognizer.allowsKnown(recognized, at, end, protectedNames) : !word) {
+                    // 张三 inside 「张三丰的材料」 belongs to another name; hide that one whole.
+                    boolean longer = code.equals("CHINESE_NAME") && value.length() == 2 && ChineseNameRecognizer.runsOn(recognized, end)
+                            && ChineseNameRecognizer.endsCleanlyLater(recognized, at, end, protectedNames);
+                    hits.add(new Hit(at, longer ? end + 1 : end, code, longer ? text.substring(at, end + 1) : value));
+                } else if (word) {
+                    toCheck.add(new Hit(at, end, code, value));
                 }
                 from = at + value.length();
             }
         });
+        if (strategies.contains("CHINESE_NAME")) {
+            List<ChineseNameRecognizer.Span> doubtful = new ArrayList<>();
+            var unclear = ChineseNameRecognizer.unclearEnds(recognized, protectedNames, doubtful);
+            for (var span : doubtful) toCheck.add(new Hit(span.start(), span.end(), "CHINESE_NAME", text.substring(span.start(), span.end())));
+            for (var span : unclear) {
+                String value = text.substring(span.start(), span.end());
+                if (!excluded.contains(value) && hits.stream().noneMatch(h -> h.start < span.end() && span.start() < h.end)) {
+                    hits.add(new Hit(span.start(), span.end(), "CHINESE_NAME", value));
+                }
+            }
+        }
         // Custom overrides first, then longer entities (company before fragments / overlapping numeric rules).
         // Exception (dev-board#1713 #95): an entity that fully contains a custom word and only
         // touches custom words it contains goes before them, so 「华晟」 does not cut
@@ -196,6 +252,10 @@ public final class SensitiveTextEngine {
             if (!reported.add(suspect.start + ":" + suspect.end)) continue;
             suspects.merge(suspect.code, 1, Integer::sum);
             suspectValues.putIfAbsent(suspect.value, suspect.code);
+        }
+        for (Hit hit : toCheck) {
+            int next = occupied.nextSetBit(hit.start);
+            if (!excluded.contains(hit.value) && (next < 0 || next >= hit.end)) namesToCheck.putIfAbsent(hit.value, hit.code);
         }
         accepted.sort(Comparator.comparingInt(Hit::start));
         List<Edit> edits = new ArrayList<>();
@@ -248,8 +308,9 @@ public final class SensitiveTextEngine {
     public Map<String, String> recovery() { return Map.copyOf(recovery); }
     public Map<String, Integer> counts() { return Map.copyOf(counts); }
     public Map<String, Integer> suspects() { return Map.copyOf(suspects); }
+    public Set<String> namesToCheck() { return Collections.unmodifiableSet(namesToCheck.keySet()); }
     public List<Map<String, String>> suspectItems() {
-        return suspectValues.entrySet().stream().map(e -> Map.of("type", e.getValue(), "value", e.getKey())).toList();
+        return java.util.stream.Stream.concat(namesToCheck.entrySet().stream(), suspectValues.entrySet().stream()).map(e -> Map.of("type", e.getValue(), "value", e.getKey())).toList();
     }
 
     public static String apply(String text, List<Edit> edits) {
