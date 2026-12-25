@@ -141,6 +141,26 @@ class AssistantToolOfferingTest {
         EvalHarness.RunResult r = EvalHarness.run(saving("记住：催告函已发出", nativeCall));
         assertEquals(List.of("assistant_remember"), r.dispatches().stream().map(d -> d.resolvedName()).toList());
         assertFalse(String.join("\n", r.promptTexts()).contains("这条没有存"));
+        assertTrue(r.promptTexts().get(1).contains("原样引用这句"));
+    }
+
+    /** 存的是律师的原话，模型写的一个字都不存；一条要求只存一次；没说清记什么就不存，让模型去问。 */
+    @Test
+    void theLawyersOwnWordsAreStoredOncePerRequest() {
+        EvalCase both = saving("帮我起草张三案的催告函，另外记住对方财务姓周", true);
+        EvalCase.NativeCall second = new EvalCase.NativeCall();
+        second.name = "assistant_remember";
+        second.arguments.put("text", "张三案的财务姓周");
+        both.turns.get(0).toolCalls = List.of(both.turns.get(0).toolCalls.get(0), second);
+        EvalHarness.RunResult r = EvalHarness.run(both);
+        assertEquals(List.of("{\"text\":\"对方财务姓周\"}"), r.dispatches().stream().map(d -> d.argsJson()).toList());
+        assertTrue(r.promptTexts().get(1).contains("已经存好了，不要再存"), r.promptTexts().get(1));
+
+        for (String said : List.of("记住这个", "记住上面的结论", "帮我记住")) {
+            EvalHarness.RunResult unclear = EvalHarness.run(saving(said, true));
+            assertTrue(unclear.dispatches().isEmpty(), said);
+            assertTrue(unclear.promptTexts().get(1).contains("请律师用一句话说出要记住的内容"), unclear.promptTexts().get(1));
+        }
     }
 
     /** 「不用记住」「你记住了吗」不再催模型去存（存了也会被拒）。 */

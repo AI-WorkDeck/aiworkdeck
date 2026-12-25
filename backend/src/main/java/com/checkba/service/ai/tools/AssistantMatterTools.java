@@ -242,7 +242,7 @@ public class AssistantMatterTools implements AgentToolComponent {
         return sb.append(recent).toString();
     }
 
-    @Tool("记住一件事，以后每次对话和交办都会带上：关于律师本人、他的偏好、办案习惯或某个案件的办法。一次一件，一句话，用律师的原话或贴近原话，不改写成第三人称，500 字以内。"
+    @Tool("记住一件事，以后每次对话和交办都会带上：关于律师本人、他的偏好、办案习惯或某个案件的办法。一次一件，一句话，用律师的原话或贴近原话，不改写成第三人称，500 字以内。实际存的是律师要求记住的那句原话。"
             + "只在律师要你记住、或明确说了以后都这样时用。要你以后每当某事发生或按固定时间去做一件事的，是交办，用 create_assignment。")
     @ToolMeta(displayName = "记一条", category = "assistant", access = ToolMeta.Access.WRITE, offerToModel = false)
     public String assistant_remember(@P("要记住的事，尽量照律师的原话，如律师说「我习惯先看结论再看依据」就写「我习惯先看结论再看依据」") String text, Long projectId, String conversationId, Long userId) {

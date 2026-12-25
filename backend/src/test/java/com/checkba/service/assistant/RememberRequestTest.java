@@ -77,6 +77,63 @@ class RememberRequestTest {
         assertFalse(RememberRequest.asks(null));
     }
 
+    private static final String MATTER = "汀舟文化商铺租赁案";
+
+    private static String next(String lead, String message, String... matters) {
+        RememberRequest.Save save = RememberRequest.next(Arrays.asList(lead, message), java.util.Set.of(), List.of(matters));
+        return save == null ? null : save.text();
+    }
+
+    private static String pick(String option) {
+        return "<ask_user_answer id=\"a\">\nQuestion: 哪个客户？\nSelected:\n- " + option + "\n</ask_user_answer>";
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+            "另外记住：对方财务姓周|对方财务姓周", "帮我起草催告函，另外记住对方财务姓周|对方财务姓周", "记住：我习惯先看结论再看依据|我习惯先看结论再看依据",
+            "以后给我的摘要都不要超过一页|以后给我的摘要都不要超过一页", "帮我记一下，这个客户只接受邮件沟通|这个客户只接受邮件沟通", "能帮我记住我只用简体吗？|我只用简体",
+            "客户都用全称，请记住。|客户都用全称", "請記住張三要用全稱|張三要用全稱", "请记住：「客户都用全称」|「客户都用全称」",
+            "记住：客户用全称；函件用繁体。帮我起草函。|客户用全称；函件用繁体", "记住客户用全称。另外记住函件用繁体。|客户用全称；函件用繁体",
+            "记住下面这几条：1. 客户用全称；2. 不写客套话。|1. 客户用全称；2. 不写客套话",
+            "Remember that I prefer short summaries|I prefer short summaries", "From now on use British spelling|From now on use British spelling",
+            "Please draft the letter and remember that their accountant is Ms Zhou|their accountant is Ms Zhou",
+            "Please remember: their accountant is Ms. Zhou.|their accountant is Ms. Zhou"})
+    void theLawyersOwnWordsAreStored(String message, String stored) {
+        assertEquals(stored, next(null, message));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"记住这个", "记住这条", "记住上面的结论", "帮我记住", "起草函，记住这条", "remember this", "Please remember this."})
+    void nothingIsStoredWhenItIsNotClearWhat(String message) {
+        assertEquals("", next(null, message), message);
+    }
+
+    @Test
+    void theMatterIsOnlyTheOneTheLawyerNamedOrPicked() {
+        String ask = "帮我记一下，这个客户只接受邮件沟通";
+        assertEquals(MATTER + "：这个客户只接受邮件沟通", next(ask, pick(MATTER), MATTER, "张三案"));
+        assertEquals("这个客户只接受邮件沟通，王总", next(ask, pick("王总"), MATTER));
+        assertNull(next(ask, pick("不用记"), MATTER));
+        assertEquals("", next("起草一封催告函", pick("记住这条"), MATTER));
+        assertNull(next("起草一封催告函", pick(MATTER), MATTER));
+        assertEquals(MATTER + "：对方财务姓周", next(null, "帮我起草" + MATTER + "的催告函，另外记住对方财务姓周", MATTER, "张三案"));
+        assertEquals("对方财务姓周", next(null, "比较" + MATTER + "和张三案，另外记住对方财务姓周", MATTER, "张三案"), "two matters named: no guess");
+        // 中途插话：案件在这一轮前面点过名；律师本人的习惯不归到案件上
+        assertEquals(MATTER + "：对方财务姓周", RememberRequest.next(Arrays.asList(null, "起草" + MATTER + "的催告函", "另外记住：对方财务姓周"), java.util.Set.of(), List.of(MATTER)).text());
+        assertEquals("我不用感叹号", RememberRequest.next(Arrays.asList(null, "起草" + MATTER + "的催告函", "记住我不用感叹号"), java.util.Set.of(), List.of(MATTER)).text());
+    }
+
+    @Test
+    void eachRequestIsStoredOnceAndListsAreKeptUpToTheLimit() {
+        List<String> said = Arrays.asList(null, "记住：客户用全称", "再记住：函件用繁体");
+        assertEquals("客户用全称", RememberRequest.next(said, java.util.Set.of(), List.of()).text());
+        assertEquals("函件用繁体", RememberRequest.next(said, java.util.Set.of(1), List.of()).text());
+        assertNull(RememberRequest.next(said, java.util.Set.of(1, 2), List.of()));
+        assertEquals("1. 客户用全称\n2. 不写客套话", next(null, "记住下面这几条：\n1. 客户用全称\n2. 不写客套话"));
+        String longest = next(null, "记住：" + "长".repeat(600));
+        assertTrue(longest.length() == AssistantService.MAX_MEMORY && longest.endsWith("…"));
+    }
+
     /** 问题卡的回答：问题是模型写的，不算；律师选的、补充的才算。 */
     @Test
     void onlyTheChosenOptionOfAQuestionCounts() {

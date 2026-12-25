@@ -551,6 +551,8 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage dateFilesNote;
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
         volatile boolean memorySaved;
+        /** 已经按哪几条律师的话存过（{@code lawyerSaid} 里的位置）：每条要求只存一次。 */
+        final java.util.Set<Integer> rememberedFrom = java.util.concurrent.ConcurrentHashMap.newKeySet();
         /** 「记住」硬保险每轮最多补救一次。 */
         boolean rememberNudged;
         /** 文字形式的工具调用未执行 / 只有 thinking 的轮次，每轮最多纠正一次（gap P2）。 */
@@ -2412,7 +2414,7 @@ public class AgentOrchestrator {
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
         if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
-                || (guard.assistantChat ? unaskedAssistantMemory(guard, "assistant_remember") : !isExplicitRememberRequest(guard.userMessage))) {
+                || (guard.assistantChat ? !com.checkba.service.assistant.RememberRequest.in(lawyerSaid(guard)) : !isExplicitRememberRequest(guard.userMessage))) {
             return null;
         }
         guard.rememberNudged = true;
@@ -2795,13 +2797,20 @@ public class AgentOrchestrator {
         if (standingRefusal != null) {
             return new ToolRegistry.ToolResult(standingRefusal, toolRegistry.resolve(toolName).orElse(null), true);
         }
-        // 律师没有要求记住的，助理不存：这一步不写入、按没成功算；怎么接着说只写给模型
-        if (unaskedAssistantMemory(guard, toolName)) {
-            guard.modelNote.setLength(0);
-            guard.modelNote.append(unaskedMemoryNote());
-            guard.noteToolResult(toolName, false);
-            return new ToolRegistry.ToolResult("Error: " + LangText.of("这条没有存：律师没有要求记住。",
-                    "Not saved: the lawyer did not ask for it to be remembered."), toolRegistry.resolve(toolName).orElse(null), true);
+        // 助理记忆存的是律师要求记住的那句原话，不是模型写的；没有这样一句就不写入、按没成功算，怎么接着说只写给模型
+        com.checkba.service.assistant.RememberRequest.Save toRemember = null;
+        if (guard != null && "assistant_remember".equals(toolName)) {
+            toRemember = com.checkba.service.assistant.RememberRequest.next(lawyerSaid(guard), guard.rememberedFrom, matterNames(guard, projectId, userId));
+            if (toRemember == null || toRemember.text().isEmpty()) {
+                guard.modelNote.setLength(0);
+                guard.modelNote.append(notRememberedNote(guard.memorySaved, toRemember != null));
+                guard.noteToolResult(toolName, false);
+                guard.rememberNudged = true;   // 已经告诉模型怎么说了，收尾不再催它存
+                return new ToolRegistry.ToolResult("Error: " + (toRemember != null
+                        ? LangText.of("这条没有存：不清楚要记住哪一句。", "Not saved: it is not clear what to remember.")
+                        : LangText.of("这条没有存：律师没有要求记住。", "Not saved: the lawyer did not ask for it to be remembered.")),
+                        toolRegistry.resolve(toolName).orElse(null), true);
+            }
         }
         // 第一级花费闸：到了单次上限，读取一律回一句白话（模型照常写完）
         if (guard != null && guard.assignmentRun && guard.assignmentReadingClosed && ASSIGNMENT_READ_TOOLS.contains(toolName)) {
@@ -2918,7 +2927,13 @@ public class AgentOrchestrator {
             result = boundedAttachmentRead(guard, () -> toolRegistry.execute(toolName, argsJson, readContext), attachmentReadTimeout);
             guard.pendingAttachmentRead = null;
         } else {
-            result = toolRegistry.execute(toolName, argsJson, ctx);
+            result = toolRegistry.execute(toolName, toRemember == null ? argsJson
+                    : cn.hutool.json.JSONUtil.createObj().set("text", toRemember.text()).toString(), ctx);
+            if (toRemember != null && result.success()) {
+                guard.rememberedFrom.add(toRemember.from());
+                guard.modelNote.append(LangText.of("\n存下的就是上面这句律师的原话；回答时原样引用这句，不要换成别的说法。",
+                        "\nWhat was saved is exactly the sentence above, in the lawyer's words; quote it as it is in your answer."));
+            }
         }
         if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
             result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
@@ -3613,6 +3628,14 @@ public class AgentOrchestrator {
         var policy = this.assistantChatPolicy;
         String closed = policy == null ? null : policy.closedReason(projectId, userId);
         if (closed != null) throw new SecurityException(closed);
+    }
+
+    /** 这位助理负责的案件名；不是助理对话为空。 */
+    private List<String> matterNames(RunGuard guard, Long projectId, Long userId) {
+        var policy = this.assistantChatPolicy;
+        if (policy == null || !guard.assistantChat) return List.of();
+        return policy.assistantOf(projectId, userId).map(policy::matters).orElse(List.of()).stream()
+                .map(com.checkba.model.entity.Project::getName).toList();
     }
 
     /** 助理对话里模型的提问：只写编号的选项换成案件名（{@link MatterChoices}）；别的对话原样。 */
@@ -4921,7 +4944,7 @@ public class AgentOrchestrator {
                             && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
                             && confirmRefusal == null;
                     boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null
-                            || unaskedAssistantMemory(guard, req.name());
+                            || nothingToRemember(guard, req.name());
                     if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                                 displayName.replace("\"", "'"), req.name(),
@@ -8312,22 +8335,37 @@ public class AgentOrchestrator {
                         + "set it up as a standing instruction instead (a confirmation card will appear).");
     }
 
-    /** 模型要存一条助理记忆，而律师这一轮的话里没有要求记住。 */
-    static boolean unaskedAssistantMemory(RunGuard guard, String toolName) {
-        if (guard == null || !"assistant_remember".equals(toolName)) return false;
+    /** 这一轮律师说过的话：引出问题卡的那条（可空）、这一条、中途插话。 */
+    private static java.util.List<String> lawyerSaid(RunGuard guard) {
         java.util.List<String> said = new java.util.ArrayList<>();
         said.add(guard.askedBefore);
         said.add(guard.userMessage);
         said.addAll(guard.steerInstructions);
-        return !com.checkba.service.assistant.RememberRequest.in(said);
+        return said;
     }
 
-    static String unaskedMemoryNote() {
+    /** 模型要存一条助理记忆，而律师这一轮没有要求记住、要求的已经存过、或没说清记什么。 */
+    private static boolean nothingToRemember(RunGuard guard, String toolName) {
+        if (guard == null || !"assistant_remember".equals(toolName)) return false;
+        var save = com.checkba.service.assistant.RememberRequest.next(lawyerSaid(guard), guard.rememberedFrom, List.of());
+        return save == null || save.text().isEmpty();
+    }
+
+    /** 没有存时只写给模型的话。unclear：律师要求记住了，但没说清记什么。 */
+    static String notRememberedNote(boolean savedBefore, boolean unclear) {
+        if (unclear) {
+            return LangText.of("\n不要说已经记住或记下。请律师用一句话说出要记住的内容，例如“记住：客户名称一律用全称”。",
+                    "\nDo not say you have remembered or noted it. Ask the lawyer to say in one sentence what to remember, for example \"Remember: always use the client's full name\".");
+        }
+        if (savedBefore) {
+            return LangText.of("\n律师这一轮要求记住的已经存好了，不要再存，也不要说还记住了别的内容。接着做律师要你做的事。",
+                    "\nWhat the lawyer asked you to remember in this turn is already saved. Do not save anything else or say that you remembered anything else. Carry on with what the lawyer asked for.");
+        }
         return LangText.of("\n不要说已经记住或记下。律师如果要你记住什么（不论用哪种语言）而这条没有存，就用这段对话的语言直说一句：这条没有存，可以到这位助理的「记忆」页自己添加。"
-                        + "律师没有要求记的，接着做律师要你做的事；觉得值得记，可以用 ask_user 问要不要记，选项写「记住这条」和「不用记」。",
+                        + "律师没有要求记的，接着做律师要你做的事；觉得值得记，可以请律师用一句话说“记住：…”。",
                 "\nDo not say you have remembered or noted it. If the lawyer asked you to remember something (in any language) and this was not saved, say so plainly in one sentence, in the language of this chat: "
                         + "it was not saved, and they can add it themselves on this assistant's \"Memory\" tab. Otherwise carry on with what the lawyer asked for; if it seems worth keeping, "
-                        + "you may ask with ask_user, with the options \"Remember this\" and \"Don't save it\".");
+                        + "you may invite the lawyer to say it in one sentence starting with \"Remember: …\".");
     }
 
     /** 清掉这条消息没有回答的待确认调用；刚才那张卡被放弃时返回给律师看的一句回执，否则 null。 */

@@ -330,7 +330,7 @@ class AgentOrchestratorInboxTest {
         String card = turn(ask, "r1", which("q1"));
         assertFalse(card.isEmpty());
         turn(pick(card, "张三"), "r2", save, done);
-        verify(tools, times(1)).execute(eq("assistant_remember"), any(), any());
+        verify(tools, times(1)).execute(eq("assistant_remember"), eq("{\"text\":\"这个客户只接受邮件沟通，张三\"}"), any());
 
         turn(pick(turn(ask, "r3", which("q2")), "不用记"), "r4", save, done);
         turn(pick(turn("起草一封催告函", "r5", which("q3")), "张三"), "r6", save, done);

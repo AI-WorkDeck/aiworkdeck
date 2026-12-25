@@ -6,6 +6,7 @@ import com.checkba.service.ai.AskUserQuestion;
 import com.checkba.service.assignment.StandingRequest;
 
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -21,19 +22,22 @@ public final class RememberRequest {
 
     /** 引号里的是引述；尖括号里的是标签。 */
     private static final Pattern QUOTED = Pattern.compile("“[^”]*”|「[^」]*」|『[^』]*』|《[^》]*》|\"[^\"]*\"|<[^>]*>");
-    private static final Pattern SENTENCE = Pattern.compile("(?<=[。！？!?；;\\n])|(?<=\\.)(?=\\s)");
-    private static final Pattern TAG_QUESTION = Pattern.compile("[，,]\\s*(?:好吗|可以吗|行吗|好不好|ok|okay|please)\\s*[？?]", CI);
+    /** 英文句点后面有空格才算句末；Ms.、Ltd.、姓名缩写不算。 */
+    private static final String FULL_STOP = "(?<=\\.)(?<!\\b(?:Mr|Ms|Mrs|Dr|No|Ltd|Inc|Co|Corp|St|vs?|[A-Z])\\.)(?=\\s)";
+    private static final Pattern SENTENCE = Pattern.compile("(?<=[。！？!?；;\\n])|" + FULL_STOP);
+    private static final Pattern SENTENCE_END = Pattern.compile("[。！？!?\\n]|" + FULL_STOP);
+    private static final Pattern TAG_QUESTION = Pattern.compile("[，,]\\s*(?:好吗|可以吗|行吗|好不好|ok|okay|please)\\s*(?:[？?]|$)", CI);
     private static final Pattern QUESTION = Pattern.compile("(?:[？?]|吗|么|没有)\\s*[。.]?\\s*$");
     private static final Pattern POLITE = Pattern.compile(
             "(?:能|可以|可否|能否|能不能|可不可以)(?:请你|麻烦你)?(?:帮我|替我)(?:记住|记一下|记下)"
-                    + "|\\b(?:can|could|would|will) you (?:please )?(?:remember|note|keep in mind) that (?:I|we|my|our|the|all|this)\\b", CI);
+                    + "|\\b(?:can|could|would|will) you (?:please )?(?:remember|note|keep in mind) that (?=(?:I|we|my|our|the|all|this)\\b)", CI);
 
     /** 写进文书、转告别人的「记住」不是对助理说的。 */
     private static final String TO_OTHERS = "^(?:(?!写明|写上|写清|写进|写一句|注明|告诉|告知|通知|叮嘱|嘱咐|转告|提醒|[函信]里|函中|信中|合同里|协议里|条款里|纪要里).)*?";
     private static final Pattern ZH_ASK = Pattern.compile(TO_OTHERS + "(?:"
-            + "(?<![我他她它们人方户告师员官能会已经没曾易以])(?<!我要)(?<!我得)(?:记住|记一下|记下来?+|记着|帮我记|请记(?!录|载|得|账))(?!了|的|过|录)"
+            + "(?<![我他她它们人方户告师员官能会已经没曾易以])(?<!我要)(?<!我得)(?<ask>(?:请|帮我|替我)?记(?:住|一下|下来?+|着)|帮我记|请记(?!录|载|得|账))(?!了|的|过|录)"
             // 「别忘了附上证据」是这一次要做的事，不是要记住的事
-            + "|(?:别|不要|勿)忘(?:了|记)?(?!了|记|写|附|加|带|发|查|把|在|给|标|核|列|注|引|提|改|补|署|盖|签|抄|问|看|检|更|存|打|说|将|用|做|交)"
+            + "|(?<forget>(?:别|不要|勿)忘(?:了|记)?)(?!了|记|写|附|加|带|发|查|把|在|给|标|核|列|注|引|提|改|补|署|盖|签|抄|问|看|检|更|存|打|说|将|用|做|交)"
             + ")");
     private static final Pattern ZH_FROM_NOW = Pattern.compile(
             "(?:^|[，,：:])\\s*(?:请你?|你|那|我们?|麻烦你?)?(?:以后|今后|往后|从现在起|从今以后)"
@@ -45,7 +49,7 @@ public final class RememberRequest {
     private static final Pattern EN_ASK = Pattern.compile(
             EN_START + "(?:remember|memori[sz]e)\\b(?!\\s+(?:to|when|how|what|who|where|why|if)\\b)"
                     + "|" + EN_START + "(?:keep|bear) (?:in mind|(?:this|that|it) in mind)\\b"
-                    + "|^(?:please )?(?:note (?:that|down)\\b|make a note\\b|save (?:this|that|it) (?:to|as|in) )"
+                    + "|^(?:please )?(?:note (?:that|down)\\b|make a note\\b|save (?:this|that|it) (?:to|as|in) (?:your |my |a )?memory\\b)"
                     + "|" + EN_START + "(?:don't|do not|never) forget\\s*(?:that\\b|[:,]|(?:I|my|we|our)\\b)", CI);
     private static final Pattern EN_FROM_NOW = Pattern.compile(
             "^(?:please )?(?:from now on|going forward|always)\\b(?!.*\\b(?:part(?:y|ies)|shall|defendant|plaintiff|tenant|landlord)\\b)", CI);
@@ -73,41 +77,169 @@ public final class RememberRequest {
         boolean asked = false;
         for (String m : messages) {
             if (asks(m)) asked = true;
-            else if (m != null && (ZH_DONT.matcher(typed(m)).find() || EN_DONT.matcher(typed(m)).find())) asked = false;
+            else if (takesBack(m)) asked = false;
         }
         return asked;
     }
 
+    private static boolean takesBack(String message) {
+        return message != null && (ZH_DONT.matcher(typed(message)).find() || EN_DONT.matcher(typed(message)).find()) && !asks(message);
+    }
+
+    /** 要存的一条：from 是第几条律师的话；text 为空 = 要求记住，但没说清记什么。 */
+    public record Save(int from, String text) {}
+
+    /**
+     * 这一轮下一条该存什么（存的是律师自己的话，不是模型写的）。said：引出问题卡的那条（可空）、这一条、中途插话；每条要求只存一次。
+     * matters：这位助理负责的案件名，律师点名或在卡上选了其中唯一一个时写在前面。没有该存的为 null。
+     */
+    public static Save next(List<String> said, Set<Integer> used, List<String> matters) {
+        Save unclear = null;
+        for (int i = 0; i < said.size(); i++) {
+            // 卡上的回答不单算一条：它回答的是前面那条要求
+            boolean answered = i == 0 && said.size() > 1 && AskUserQuestion.isAnswerMessage(said.get(1));
+            if (i == 1 && asks(said.get(0)) && AskUserQuestion.isAnswerMessage(said.get(1))) continue;
+            if (used.contains(i) || !asks(said.get(i)) || said.subList(i + 1, said.size()).stream().anyMatch(RememberRequest::takesBack)) continue;
+            String text = stored(said.get(i), answered ? said.get(1) : null, said, matters);
+            if (!text.isEmpty()) return new Save(i, text);
+            if (unclear == null) unclear = new Save(i, "");
+        }
+        return unclear;
+    }
+
+    /** 律师这条话里要记住的那句（去掉「记住」之类的话头），加上卡上选的案件或内容；没说清记什么为空串。 */
+    static String stored(String message, String answer, List<String> turn, List<String> matters) {
+        String words = content(message);
+        if (words.isEmpty()) return "";
+        String picked = answer == null ? "" : own(answer).replaceAll("\\n+", "、");
+        String where = picked + "\n" + message;
+        String matter = named(where, matters);
+        // 案件只在这一轮别处点过名时，关于律师本人的习惯不归到那个案件上
+        if (matter == null && !PERSONAL.matcher(words).find()) {
+            matter = named(turn.stream().filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.joining("\n")), matters);
+        }
+        boolean english = !Pattern.compile("\\p{IsHan}").matcher(words).find();
+        if (!picked.isEmpty() && !YES.matcher(picked).matches() && !asks(picked) && (matter == null || !picked.contains(matter))) {
+            words += (english ? ", " : "，") + picked;
+        }
+        if (matter != null && !words.contains(matter)) words = matter + (english ? ": " : "：") + words;
+        return words.length() <= AssistantService.MAX_MEMORY ? words : words.substring(0, AssistantService.MAX_MEMORY - 1) + "…";
+    }
+
+    private static final Pattern YES = Pattern.compile("(?:是的?|对|好的?|要|可以|确认|yes|ok|okay|sure)", CI);
+    private static final Pattern PERSONAL = Pattern.compile("我|以后|今后|往后|从现在起|从今以后|每次|\\b(?:I|my|me|from now on|going forward|always)\\b", CI);
+    /** 「下面这几条：」后面整段都是要记的。 */
+    private static final Pattern LIST_INTRO = Pattern.compile("^\\s*(?:(?:下面|以下|如下|这几)[^：:\\n]{0,8}|the following[^:\\n]{0,20}|these[^:\\n]{0,12})?[：:]\\s*(?=\\S)", CI);
+    private static final Pattern LEAD = Pattern.compile("^[\\s：:，,、。.!！-]*(?:(?:that|of)\\b)?[\\s：:，,]*(?:(?:这一?[条点个]|this)\\s*[：:]\\s*)?", CI);
+    private static final Pattern TAIL = Pattern.compile("(?:[\\s，,；;。.!！？?]|(?<=.)吗(?=[？?\\s]*$))+$");
+    /** 去掉这些还剩下字，才算说清了记什么。 */
+    private static final Pattern POINTER = Pattern.compile("[这那]一?(?:条|个|点|些|件事|句话?|几[条点句])|以上|上面|刚才|前面|你说|结论|内容|要点|的|话|哦|啊|吧|了|它"
+            + "|\\b(?:this|that|it|these|those|the|above|for me|please)\\b|[\\s\\p{P}]", CI);
+    private static final Pattern TASK = Pattern.compile("起草|帮我|写一|改一|\\b(?:draft|write)\\b", CI);
+
+    private static String named(String text, List<String> matters) {
+        List<String> hits = matters.stream().filter(m -> m != null && !m.isBlank() && text.contains(m)).distinct().toList();
+        hits = hits.stream().filter(m -> hitsOnly(m, text, matters)).toList();
+        return hits.size() == 1 ? hits.get(0) : null;
+    }
+
+    /** 名字是另一个点到的案件名的一部分时，以长的为准。 */
+    private static boolean hitsOnly(String name, String text, List<String> matters) {
+        return matters.stream().noneMatch(m -> m != null && !m.equals(name) && m.contains(name) && text.contains(m));
+    }
+
+    /** 这条话里每一处要求记住的内容，照原话；说不清记什么为空串。 */
+    private static String content(String message) {
+        String own = own(message), masked = mask(own);
+        StringBuilder out = new StringBuilder();
+        int done = 0;
+        for (int[] at : requests(masked, false)) {
+            if (at[0] < done) continue;
+            var intro = LIST_INTRO.matcher(masked).region(at[1], masked.length()).useAnchoringBounds(true);
+            // 「记住下面几条：1…2…」与「记住：」后面换行的，整段都是要记的
+            boolean list = intro.find() && (!intro.group().strip().matches("[：:]") || intro.group().contains("\n"));
+            int end = masked.length();
+            var stop = SENTENCE_END.matcher(masked);
+            if (!list && stop.find(at[1])) end = stop.start();
+            String words = tidy(own.substring(list ? intro.end() : at[1], end));
+            if (words.isEmpty() && !TASK.matcher(masked.substring(at[0], at[2])).find()) {
+                words = tidy(own.substring(at[0], at[2])).replaceAll("^把|(?:这件事|这一?点|这个|请|please)$", "");
+                words = tidy(words);   // 「客户都用全称，请记住」
+            }
+            done = end;
+            if (POINTER.matcher(words).replaceAll("").isEmpty()) continue;
+            if (out.length() > 0) out.append(out.toString().matches("(?s).*\\p{IsHan}.*") ? "；" : "; ");
+            out.append(words);
+        }
+        return out.toString();
+    }
+
+    private static String tidy(String s) {
+        return TAIL.matcher(LEAD.matcher(TAG_QUESTION.matcher(s).replaceAll("")).replaceFirst("")).replaceFirst("").strip();
+    }
+
     /** 这一条消息是不是要助理记住一件事。 */
     public static boolean asks(String message) {
-        if (message == null) return false;
-        String text = typed(message);
-        boolean pasted = text.length() > MAX_TYPED_LENGTH || text.contains("\n\n");
+        return message != null && !requests(typed(message), true).isEmpty();
+    }
+
+    /** 每处要求：{所在句子的开头, 要记的内容从哪里开始, 话头从哪里开始}，都是在 text 里的位置。 */
+    private static List<int[]> requests(String text, boolean firstOnly) {
+        List<int[]> found = new java.util.ArrayList<>();
+        boolean pasted = text.replaceAll(" +", " ").length() > MAX_TYPED_LENGTH || Pattern.compile("\\n[ \\t]*\\n").matcher(text).find();
+        int from = 0;
         for (String s : SENTENCE.split(text)) {
-            String sentence = TAG_QUESTION.matcher(s).replaceAll("").strip();
+            int start = from + s.length() - s.stripLeading().length();
+            from += s.length();
+            var tag = TAG_QUESTION.matcher(s);
+            String sentence = (tag.find() ? s.substring(0, tag.start()) : s).strip();
             if (sentence.isEmpty()) continue;
-            if (asksInSentence(sentence)) return true;
-            if (pasted) return false;
+            int[] at = requestIn(sentence);
+            if (at != null) found.add(new int[] {start, start + at[1], start + at[0]});
+            if (pasted || firstOnly && at != null) break;
         }
-        return false;
+        return found;
     }
 
-    private static boolean asksInSentence(String s) {
-        if (ZH_DONT.matcher(s).find() || EN_DONT.matcher(s).find()) return false;
-        if (QUESTION.matcher(s).find()) return POLITE.matcher(s).find();
-        if (ZH_ASK.matcher(s).find() || EN_ASK.matcher(s).find()) return true;
-        // 「以后每周一都发我……」是交办，不是要记住的习惯
-        return (ZH_FROM_NOW.matcher(s).find() || EN_FROM_NOW.matcher(s).find()) && !StandingRequest.matches(s);
+    /** {话头开头, 内容开头}；这句没有要求记住为 null。 */
+    private static int[] requestIn(String s) {
+        if (ZH_DONT.matcher(s).find() || EN_DONT.matcher(s).find()) return null;
+        var polite = POLITE.matcher(s);
+        boolean question = QUESTION.matcher(s).find();
+        if (question && !polite.find()) return null;
+        var zh = ZH_ASK.matcher(s);
+        if (zh.find()) {
+            String group = zh.group("ask") != null ? "ask" : "forget";
+            return new int[] {zh.start(group), zh.end(group)};
+        }
+        var en = EN_ASK.matcher(s);
+        if (en.find()) return new int[] {en.start(), en.end()};
+        if (question) return new int[] {polite.start(), polite.end()};
+        // 「以后每周一都发我……」是交办，不是要记住的习惯；习惯照原句存
+        for (Pattern p : List.of(ZH_FROM_NOW, EN_FROM_NOW)) {
+            var m = p.matcher(s);
+            if (m.find() && !StandingRequest.matches(s)) return new int[] {m.start(), m.start()};
+        }
+        return null;
     }
 
-    /** 律师自己说的那部分：问题卡的回答只留所选项与补充（问题是模型写的），去掉引述，繁体归一。 */
     private static String typed(String message) {
-        String t = message.strip();
+        return mask(own(message));
+    }
+
+    /** 律师自己说的那部分，照原字：问题卡的回答只留所选项与补充（问题是模型写的）。 */
+    private static String own(String message) {
+        String t = message.strip().replaceAll("\\R", "\n");
         if (AskUserQuestion.isAnswerMessage(t)) {
             t = t.replaceAll("(?m)^Question:.*$", "").replaceAll("(?m)^(?:Selected:|Other:|- )[ \\t]*", "")
                     .replaceAll("</?ask_user_answer[^>]*>", "").strip().replaceAll("\\n{2,}", "\n");
         }
-        t = QUOTED.matcher(t.replace('’', '\'')).replaceAll(" ").replaceAll("\\R", "\n").replaceAll("\\n[ \\t]+\\n", "\n\n");
+        return t;
+    }
+
+    /** 判断时引述换成同样长的空格、繁体归一：长度不变，位置与 {@link #own} 一一对应。 */
+    private static String mask(String own) {
+        String t = QUOTED.matcher(own.replace('’', '\'')).replaceAll(m -> " ".repeat(m.group().length()));
         return t.replace('記', '记').replace('後', '后').replace('從', '从').replace('現', '现').replace('別', '别')
                 .replace('幫', '帮').replace('請', '请').replace('來', '来').replace('們', '们').replace('統', '统');
     }
