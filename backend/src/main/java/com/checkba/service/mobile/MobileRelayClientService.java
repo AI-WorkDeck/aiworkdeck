@@ -732,7 +732,7 @@ public class MobileRelayClientService {
     private final ProjectRepository projectRepository;
     private final ProjectFileService projectFileService;
     @Autowired(required=false) private MobileCaptureMoveFiles captureMoveFiles;
-    @Autowired(required=false) private DocumentMirrorWriter documentMirror;
+    @Autowired private DocumentMirrorWriter documentMirror;
     @Autowired(required=false) private MobileCaptureOrganizationService captureOrganization;
     /** 「录音自动转写并生成笔录」（dev-board#1888）：开关关闭时它什么都不做；@Lazy 免得把转写链路拉进本类的启动顺序。 */
     @Autowired(required=false) @org.springframework.context.annotation.Lazy
@@ -1500,6 +1500,14 @@ public class MobileRelayClientService {
             throws IOException, InterruptedException {
         String landedName = sanitizedDocName(item.path("fileName").asText());
         String docRoot = captureRootName(String.valueOf(projectId), "document");
+        String finalPath = String.format("projects/%d/%s/%s", projectId, docRoot, landedName);
+        DocumentMirrorWriter.Snapshot snapshot = DocumentMirrorWriter.Snapshot.of(itemId, item.path("createdAt").asText(""));
+        if (documentMirror.superseded(projectId, finalPath, snapshot)) {
+            // 每份快照都是整份文档：更新的已经落盘，这一份不下载、不落盘，照常回执，云端不再下发
+            log.info("手机同步：插件文档 {} 已被更新的快照取代，只回执 项目={}", itemId, projectId);
+            ackDocument(item, itemId);
+            return;
+        }
         ProjectFile root = ensureFolder(projectId, null, docRoot, userId);
 
         String token = currentToken();
@@ -1517,7 +1525,6 @@ public class MobileRelayClientService {
             return;
         }
 
-        String finalPath = String.format("projects/%d/%s/%s", projectId, docRoot, landedName);
         String tmpPath = String.format("projects/%d/%s/~$awd-mirror-%s.tmp", projectId, docRoot, UUID.randomUUID());
         int dot = landedName.lastIndexOf('.');
         String ext = dot > 0 && dot < landedName.length() - 1 ? landedName.substring(dot + 1).toLowerCase() : "";
@@ -1525,7 +1532,7 @@ public class MobileRelayClientService {
             try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
                 storageServiceFactory.getStorageService().save(tmpPath, in);
             }
-            documentMirror.replace(projectId, tmpPath, finalPath, () -> projectFileService.createOrUpdateFile(
+            documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.createOrUpdateFile(
                     projectId, root.getId(), landedName, ext, item.path("fileSize").asLong(0), finalPath, null, userId));
         } catch (Exception e) {
             log.warn("手机同步：插件文档 {} 落盘失败，留待下轮重试", itemId, LogSafe.trace(e));
@@ -1541,11 +1548,14 @@ public class MobileRelayClientService {
         }
         log.info("手机同步：插件文档 {} 已镜像 项目={} 文件名={}", itemId, projectId,
                 LogSafe.chars(landedName));
+        ackDocument(item, itemId);
+    }
 
+    private void ackDocument(JsonNode item, long itemId) {
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
         receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");
         if (!okEnvelope(ack)) {
-            log.warn("手机同步：插件文档 {} ACK 失败（已落盘，重放覆盖无害）", itemId);
+            log.warn("手机同步：插件文档 {} ACK 失败（下轮只补回执，不再落盘）", itemId);
         }
     }
 

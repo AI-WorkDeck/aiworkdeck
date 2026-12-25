@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -96,6 +97,10 @@ class DocumentMirrorLandingTest {
     private volatile String ackResponse = "{\"code\":0}";
     private final List<String> acked = new CopyOnWriteArrayList<>();
     private int nextItem = 1;
+    /** 逐件给不同内容（没登记的给 content）；brokenIds 里的下载失败。 */
+    private final Map<String, String> contentById = new ConcurrentHashMap<>();
+    private final Set<String> brokenIds = ConcurrentHashMap.newKeySet();
+    private final CountDownLatch firstGaveUp = new CountDownLatch(1);
 
     @BeforeEach
     void setUp() throws Exception {
@@ -118,8 +123,12 @@ class DocumentMirrorLandingTest {
             if (path.equals("/api/auth/awdk-login")) body = utf8("{\"code\":0,\"data\":{\"token\":\"awdt_test_token\",\"userId\":3,\"username\":\"x\"}}");
             else if (path.equals("/api/mobile/inbox")) body = utf8(inbox);
             else if (path.startsWith("/api/mobile/inbox/") && path.endsWith("/content")) {
-                ex.getResponseHeaders().add("Content-Type", "application/octet-stream");
-                body = content;
+                String id = path.split("/")[4];
+                if (brokenIds.contains(id)) { status = 500; body = utf8("broken"); }
+                else {
+                    ex.getResponseHeaders().add("Content-Type", "application/octet-stream");
+                    body = contentById.containsKey(id) ? utf8(contentById.get(id)) : content;
+                }
             } else if (path.startsWith("/api/mobile/inbox/") && path.endsWith("/ack")) {
                 acked.add(path);
                 body = utf8(ackResponse);
@@ -150,7 +159,7 @@ class DocumentMirrorLandingTest {
         server.stop(0);
     }
 
-    /** 程序重启：上一份快照写了什么、上次何时留底，都不记得了。 */
+    /** 程序重启：换一个新的写入器，内存里什么都没有。 */
     private void restart() {
         writer = new DocumentMirrorWriter(storage, sessions);
         writer.clock = () -> now;
@@ -162,7 +171,8 @@ class DocumentMirrorLandingTest {
     private void offer(String text) {
         content = utf8(text);
         inbox = "[{\"id\":" + nextItem++ + ",\"projectKey\":\"" + projectId + "\",\"clientMediaId\":\"" + UUID.randomUUID()
-                + "\",\"fileName\":\"" + NAME + "\",\"mediaType\":\"document\",\"fileSize\":" + content.length + "}]";
+                + "\",\"fileName\":\"" + NAME + "\",\"mediaType\":\"document\",\"fileSize\":" + content.length
+                + ",\"createdAt\":\"" + LocalDateTime.of(2026, 12, 1, 9, 0).plusMinutes(nextItem) + "\"}]";
     }
 
     /** 来一份快照并取一次件；返回这一份有没有回执。 */
@@ -192,12 +202,14 @@ class DocumentMirrorLandingTest {
     /** 留底有且只有一份，返回内容。 */
     private String kept() throws Exception {
         try (var list = Files.list(keptDir())) {
-            List<Path> all = list.toList();
+            List<Path> all = list.filter(p -> !p.toString().endsWith("-state")).toList();
             assertEquals(1, all.size(), all.toString());
             assertTrue(all.get(0).getFileName().toString().endsWith(".docx"));
             return Files.readString(all.get(0));
         }
     }
+
+    private Path stateFile() { return resolver.resolve(DocumentMirrorWriter.stateKey(projectId, row().getFilePath())); }
 
     private String phase() {
         return ((List<?>) relay.receiveStatus(Long.toString(projectId)).get("items")).stream()
@@ -223,12 +235,6 @@ class DocumentMirrorLandingTest {
 
     private Map<?, ?> map(String field) { return (Map<?, ?>) ReflectionTestUtils.getField(sessions, field); }
 
-    /** 本类手建取件服务；正式装配里也得真的接上，接不上时每份更新都会失败。 */
-    @Test
-    void theRunningServiceIsWiredToTheWriter(@Autowired MobileRelayClientService bean) {
-        assertNotNull(ReflectionTestUtils.getField(bean, "documentMirror"));
-    }
-
     // ==================== 留底 ====================
 
     @Test
@@ -237,7 +243,10 @@ class DocumentMirrorLandingTest {
         assertEquals("快照一", onDisk());
         assertEquals("docx", row().getFileType());
         assertEquals("saved", phase());
-        assertFalse(Files.exists(keptDir()));
+        try (var list = Files.list(keptDir())) {
+            assertEquals(List.of(stateFile()), list.toList(), "只记下这份快照的哈希，没有旧内容可留");
+        }
+        assertTrue(Files.readString(stateFile()).matches("[0-9a-f]{64} - 1 2026-12-01T09:02"), "只有哈希、时刻与编号");
     }
 
     @Test
@@ -280,7 +289,7 @@ class DocumentMirrorLandingTest {
     }
 
     @Test
-    void afterARestartTheOldContentIsKeptAndTheSameSnapshotAgainChangesNothing() throws Exception {
+    void afterARestartTheWindowStillProtectsTheKeptDesktopEdit() throws Exception {
         land("快照一");
         Files.writeString(disk(), "律师在桌面改的");
         ackResponse = "{\"code\":1}";
@@ -294,15 +303,206 @@ class DocumentMirrorLandingTest {
         assertEquals("律师在桌面改的", kept(), "内容相同，没有东西要留");
 
         restart();
+        now += 60_000;
         land("快照三");
-        assertEquals("快照二", kept(), "不知道旧内容是谁写的，就留");
+        assertEquals("快照三", onDisk());
+        assertEquals("律师在桌面改的", kept(), "重启后十分钟内的快照不换掉桌面改动的留底");
+
+        restart();
+        now += DocumentMirrorWriter.KEEP_INTERVAL_MS;
+        land("快照四");
+        assertEquals("快照三", kept(), "窗口从上次留底算起");
+    }
+
+    @Test
+    void withoutAReadableStateFileTheOldContentIsAlwaysKept() throws Exception {
+        land("快照一");
+        Files.writeString(disk(), "律师在桌面改的");
+        land("快照二");
+        assertEquals("律师在桌面改的", kept());
+
+        Files.writeString(stateFile(), "损坏");
+        land("快照三");
+        assertEquals("快照二", kept(), "读不懂：不知道旧内容是谁写的，就留");
+
+        Files.delete(stateFile());
+        land("快照四");
+        assertEquals("快照三", kept(), "没有状态文件：同上");
+    }
+
+    // ==================== 同一文件积压的几份快照 ====================
+
+    private static final String T1 = "2026-12-25T09:00:00.123456", T2 = "2026-12-25T09:05:00";
+
+    /** 收件箱里同一文件的两份，旧的（901）在前；桌面上有一份改过、没留过底的内容。 */
+    private void backlog() throws Exception {
+        land("快照零");
+        acked.clear();
+        Files.writeString(disk(), "律师在桌面改的");
+        contentById.put("901", "较旧");
+        contentById.put("902", "较新");
+        inbox = "[" + backlogItem(901, T1) + "," + backlogItem(902, T2) + "]";
+    }
+
+    private String backlogItem(int id, String createdAt) {
+        return "{\"id\":" + id + ",\"projectKey\":\"" + projectId + "\",\"clientMediaId\":\"" + UUID.randomUUID()
+                + "\",\"fileName\":\"" + NAME + "\",\"mediaType\":\"document\",\"fileSize\":6,\"createdAt\":\"" + createdAt + "\"}";
+    }
+
+    private static String ack(int id) { return "/api/mobile/inbox/" + id + "/ack"; }
+
+    /** 较新的已落、较旧的还没回执；再取一次件，较旧的只回执，盘上、留底与状态文件都不动。 */
+    private void assertOlderIsOnlyAcknowledged() throws Exception {
+        assertEquals("较新", onDisk());
+        assertEquals(List.of(ack(902)), acked);
+        assertEquals("律师在桌面改的", kept());
+        String state = Files.readString(stateFile());
+        inbox = "[" + backlogItem(901, T1) + "]";
+        relay.pollInbox();
+        assertEquals(List.of(ack(902), ack(901)), acked);
+        assertEquals("较新", onDisk());
+        assertEquals("律师在桌面改的", kept());
+        assertEquals(state, Files.readString(stateFile()));
+        assertEquals("saved", phase());
+        assertNoPendingFile();
+    }
+
+    @Test
+    void whenTheLockFreesMidRoundTheOlderSnapshotDoesNotReplaceTheNewer() throws Exception {
+        backlog();
+        CountDownLatch held = new CountDownLatch(1);
+        Thread holder = new Thread(() -> sessions.runLocked(projectId, () -> {
+            held.countDown();
+            // 等到第一份放弃再放开，第二份就能拿到锁
+            try { firstGaveUp.await(20, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+        }));
+        holder.start();
+        assertTrue(held.await(5, TimeUnit.SECONDS));
+        DocumentMirrorWriter releasing = org.mockito.Mockito.spy(writer);
+        org.mockito.Mockito.doAnswer(i -> {
+            try {
+                return i.callRealMethod();
+            } catch (RuntimeException e) {
+                firstGaveUp.countDown();
+                holder.join();
+                throw e;
+            }
+        }).when(releasing).replace(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any(), any());
+        ReflectionTestUtils.setField(relay, "documentMirror", releasing);
+
+        relay.pollInbox();
+        assertOlderIsOnlyAcknowledged();
+    }
+
+    /** 较旧的一直下载不下来：较新的照常落盘，较旧的随后被回执，不再卡着。 */
+    @Test
+    void anOlderSnapshotThatNeverDownloadsDoesNotHoldBackTheNewer() throws Exception {
+        backlog();
+        brokenIds.add("901");
+        relay.pollInbox();
+        assertOlderIsOnlyAcknowledged();
+    }
+
+    @Test
+    void afterARestartTheOlderSnapshotStillDoesNotReplaceTheNewer() throws Exception {
+        backlog();
+        brokenIds.add("901");
+        relay.pollInbox();
+        brokenIds.clear();
+        restart();
+        assertOlderIsOnlyAcknowledged();
+    }
+
+    /** 落了盘、回执没送到的重来：只补回执，不盖掉较新的，也不盖掉此后在桌面上的修改。 */
+    @Test
+    void aSnapshotWhoseAcknowledgementWasLostIsNotLandedAgain() throws Exception {
+        backlog();
+        ackResponse = "{\"code\":1}";
+        relay.pollInbox();
+        assertEquals("较新", onDisk());
+        assertEquals("savedPendingAck", phase());
+        Files.writeString(disk(), "落盘之后又在桌面改的");
+        ackResponse = "{\"code\":0}";
+        acked.clear();
+        relay.pollInbox();
+        assertEquals(List.of(ack(901), ack(902)), acked);
+        assertEquals("落盘之后又在桌面改的", onDisk());
+        assertEquals("律师在桌面改的", kept());
+    }
+
+    /** 创建时间相同：编号大的后到，照落；编号小的重来时挡下。 */
+    @Test
+    void withTheSameCreationTimeTheLaterNumberWins() throws Exception {
+        backlog();
+        inbox = "[" + backlogItem(901, T1) + "," + backlogItem(902, T1) + "]";
+        relay.pollInbox();
+        assertEquals("较新", onDisk());
+        inbox = "[" + backlogItem(901, T1) + "]";
+        relay.pollInbox();
+        assertEquals("较新", onDisk());
+    }
+
+    /** 创建时间不带时区：云端时钟回拨、或换了云端后编号从头数，都不能把较新的当成旧的丢掉。 */
+    @Test
+    void aSnapshotIsOnlySkippedWhenBothTimeAndNumberAreNotNewer() throws Exception {
+        backlog();
+        relay.pollInbox();
+        contentById.put("903", "时钟回拨之后的");
+        inbox = "[" + backlogItem(903, T1) + "]";
+        relay.pollInbox();
+        assertEquals("时钟回拨之后的", onDisk());
+        contentById.put("5", "换了云端之后的");
+        inbox = "[" + backlogItem(5, "2026-12-26T09:00:00") + "]";
+        relay.pollInbox();
+        assertEquals("换了云端之后的", onDisk());
+    }
+
+    /** 没有「已落最新」的记录：照常落盘。 */
+    @Test
+    void withoutAReadableRecordASnapshotStillLands() throws Exception {
+        for (String broken : new String[] {"损坏", null}) {
+            backlog();
+            relay.pollInbox();
+            assertEquals("较新", onDisk());
+            if (broken == null) Files.delete(stateFile()); else Files.writeString(stateFile(), broken);
+            inbox = "[" + backlogItem(901, T1) + "]";
+            relay.pollInbox();
+            assertEquals("较旧", onDisk());
+            assertEquals("较新", kept(), "被换下的那份照样留底");
+        }
+    }
+
+    /** 收件途中的临时文件：列目录、按名搜索与知识检索都看不到。 */
+    @Test
+    void theIncomingTemporaryFileIsHiddenFromAiTools(@Autowired com.checkba.service.ai.tools.FileTools tools) throws Exception {
+        land("快照一");
+        Path folder = disk().getParent();
+        Files.writeString(folder.resolve("~$awd-mirror-x.tmp"), "half written");
+        Files.writeString(folder.resolve("note.txt"), "text");
+        String relative = resolver.projectRoot(projectId).relativize(folder).toString();
+        com.checkba.service.ai.context.ProjectContextHolder.setProjectId(Long.toString(projectId));
+        com.checkba.service.ai.context.ProjectContextHolder.setUserId(USER);
+        try {
+            String listed = tools.list_files(projectId, relative), found = tools.search_project_files("*", null);
+            assertTrue(listed.contains("note.txt") && found.contains("note.txt"), listed + found);
+            assertFalse(listed.contains("~$"), listed);
+            assertFalse(found.contains("~$"), found);
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+        var scanner = mock(com.checkba.service.ai.ProjectRagService.class, org.mockito.Mockito.CALLS_REAL_METHODS);
+        List<dev.langchain4j.data.document.Document> scanned = ReflectionTestUtils.invokeMethod(scanner, "scanDirectory",
+                folder, new dev.langchain4j.data.document.parser.TextDocumentParser(), "");
+        assertTrue(scanned.stream().anyMatch(d -> d.text().equals("text")));
+        assertTrue(scanned.stream().noneMatch(d -> d.text().equals("half written")));
     }
 
     @Test
     void whenNothingCanBeKeptTheFileIsNotReplacedAndNotAcknowledged() throws Exception {
         land("快照一");
         Files.writeString(disk(), "律师在桌面改的");
-        Files.createDirectories(keptDir().getParent());
+        Files.delete(stateFile());
+        Files.delete(keptDir());
         Files.writeString(keptDir(), "占住留底目录的位置");
 
         assertFalse(land("快照二"));
@@ -426,6 +626,7 @@ class DocumentMirrorLandingTest {
                 try (var list = Files.list(disk().getParent())) {
                     list.map(p -> p.getFileName().toString()).filter(n -> !NAME.equals(n)).forEach(pendingNames::add);
                 }
+                if (pendingNames.isEmpty()) return storage.getStorageService(); // 下载之前先看状态文件的那一次
                 Files.writeString(disk(), "律师在桌面改的");
                 assertNotNull(sessions.commitNow(projectId, USER, "陆知微", null));
             }

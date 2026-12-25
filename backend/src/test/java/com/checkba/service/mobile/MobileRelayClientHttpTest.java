@@ -1297,7 +1297,7 @@ class MobileRelayClientHttpTest {
         when(storageService.load(anyString())).thenReturn(new ByteArrayResource("JPEG-BYTES".getBytes(StandardCharsets.UTF_8)));
         service().pollInbox();
 
-        assertEquals(1, savedStorageKeys.size());
+        assertEquals(1, savedStorageKeys.stream().filter(k -> !k.startsWith("mirror-previous/42/")).count());
         String tmpKey = savedStorageKeys.get(0);
         assertTrue(tmpKey.startsWith("projects/42/插件文档/~$awd-mirror-"), "字节必须先写临时 key：" + tmpKey);
         String moveStep = callOrder.stream().filter(s -> s.startsWith("move:")).findFirst().orElse("");

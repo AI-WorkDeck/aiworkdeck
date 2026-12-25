@@ -338,7 +338,7 @@ class CloudSyncUpdateTest {
         Files.writeString(root.resolve("projects/7/~$awd-mirror-x.tmp"), "插件里的新稿");
 
         new com.checkba.service.mobile.DocumentMirrorWriter(factory, svc)
-                .replace(7L, "projects/7/~$awd-mirror-x.tmp", "projects/7/合同.txt", () -> { });
+                .replace(7L, "projects/7/~$awd-mirror-x.tmp", "projects/7/合同.txt", null, () -> { });
 
         assertTrue(svc.activeSession(7L).isEmpty());
         assertFalse(remoteRowOf(7L).getPendingUpload());
