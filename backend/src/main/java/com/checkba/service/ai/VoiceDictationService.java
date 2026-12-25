@@ -249,18 +249,18 @@ public class VoiceDictationService {
 
         requireConsent(userId);   // the balance check and the key above can wait on the network; it may be withdrawn meanwhile
         HttpResponse<String> response;
+        boolean capDropped = false;
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             // No provider at the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
-            OpenRouterStandardPrices.Resend resend = priceCap != null
-                    && OpenRouterStandardPrices.isNoProvider(response.statusCode(), response.body())
-                    ? standardPrices.afterRefusal(effectiveModel, priceCap) : null;
-            if (resend != null) {
+            if (priceCap != null && OpenRouterStandardPrices.isNoProvider(response.statusCode(), response.body())) {
+                OpenRouterStandardPrices.Price newCap = standardPrices.afterRefusal(effectiveModel, priceCap);
                 requireConsent(userId);
+                capDropped = newCap == null;
                 response = httpClient.send(HttpRequest.newBuilder(request, (name, value) -> true)
                         .timeout(Duration.ofNanos(Math.max(1, timeout.toNanos() - (System.nanoTime() - started))))
                         .POST(HttpRequest.BodyPublishers.ofString(OpenRouterStreamingChatModel.withMaxPrice(
-                                OpenRouterStreamingChatModel.withoutMaxPrice(sent), resend.price()))).build(),
+                                OpenRouterStreamingChatModel.withoutMaxPrice(sent), newCap))).build(),
                         HttpResponse.BodyHandlers.ofString());
             }
         } catch (com.checkba.service.account.AccountException e) {
@@ -301,6 +301,7 @@ public class VoiceDictationService {
 
         try {
             JsonNode root = objectMapper.readTree(response.body());
+            if (capDropped && !root.path("choices").isEmpty()) standardPrices.resendWorked(effectiveModel, priceCap);
             String text = root.path("choices").path(0).path("message").path("content").asText("").trim();
             // 个别模型把「空转写」输出成一对字面引号；顺手剥掉包裹引号
             if (text.length() >= 2 && text.startsWith("\"") && text.endsWith("\"")) {
