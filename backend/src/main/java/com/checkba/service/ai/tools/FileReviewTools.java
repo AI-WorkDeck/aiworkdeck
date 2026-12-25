@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -93,7 +94,7 @@ public class FileReviewTools implements AgentToolComponent {
     private final ChatModelFactory chatModelFactory;
     private final TokenUsageService tokenUsageService;
     private final DocumentReadService reader;
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     public FileReviewTools(ProjectFileRepository projectFileRepository, ProjectFileTextExtractor textExtractor,
                            ChatModelFactory chatModelFactory, TokenUsageService tokenUsageService) {
@@ -115,8 +116,8 @@ public class FileReviewTools implements AgentToolComponent {
     static final long PACK_OUTPUT_ALLOWANCE = 4_000;
 
     @Autowired(required = false)
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     @ToolMeta(displayName = "逐份核查文件", category = "file", access = ToolMeta.Access.READ)
@@ -127,7 +128,7 @@ public class FileReviewTools implements AgentToolComponent {
             @P("每份要核查什么，用用户原话，如「控制权变更条款」") String question,
             @P(value = "可选。只查这个文件夹（项目相对路径）；不传 = 整个项目", required = false) String folderPath
     ) {
-        log.info("Tool: review_files called folder={}", folderPath);
+        log.info("Tool: review_files called folder={}", LogSafe.chars(folderPath));
         if (!StringUtils.hasText(question)) {
             return "Error: question is required (what to look for in every file).";
         }
@@ -159,7 +160,7 @@ public class FileReviewTools implements AgentToolComponent {
             if (scope != null && !e.getKey().startsWith(scope + "/")) continue;
             Item it = new Item(f, e.getKey());
             // 权限在调用线程上查（项目上下文是线程变量，工作线程上没有）
-            if (ToolFileGuard.rejectIfCannotRead(f, projectMemberService) != null) {
+            if (ToolFileGuard.rejectIfCannotRead(f, fileAccess) != null) {
                 it.unread = LangText.of("没有读取权限", "no permission to read");
             }
             items.add(it);
@@ -543,7 +544,7 @@ public class FileReviewTools implements AgentToolComponent {
                 long miss = pack.stream().filter(p -> !p.answered).count();
                 if (miss > 0) log.info("review_files: {} of {} parts without a verdict", miss, pack.size());
             } catch (Exception e) {
-                log.warn("review_files judge call failed: {}", e.toString());
+                log.warn("review_files judge call failed: {}", LogSafe.why(e));
             }
             if (!retryMissing) return;
             // 打包里漏答的：单独再问一次

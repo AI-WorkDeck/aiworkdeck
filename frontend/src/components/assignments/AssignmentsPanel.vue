@@ -66,7 +66,7 @@
           </p>
           <p v-if="item.assistantName || monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
             <template v-if="item.assistantName">
-              <span class="as-item"><component :is="'button'" v-if="canOpenAssistant" type="button" class="as-link" @click="$emit('open-assistant', item.assistantId)">{{ item.assistantName }}</component><template v-else>{{ item.assistantName }}</template></span>
+              <span class="as-item"><component :is="'button'" v-if="canOpenAssistant" type="button" class="as-link" @click="$emit('open-assistant', item.assistantId)">{{ assistantLabel(item) }}</component><template v-else>{{ assistantLabel(item) }}</template></span>
               <span v-if="monthText(item)" class="as-sep" aria-hidden="true">·</span>
             </template>
             <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
@@ -124,6 +124,7 @@
 import AwdEmptyState from '@/components/AwdEmptyState.vue'
 import { listAssignments, updateAssignment, deleteAssignment } from '@/services/assignments.js'
 import { listAssistantAssignments } from '@/services/assistants.js'
+import { defaultAssistantName } from '@/utils/assistantNames.js'
 import { triggerSentence, lastRunText, monthSpendText, matterMonthSpendText, stateLabel, capFromInput, capToInput, shouldShowInstructionSubtitle, instructionSubtitle } from '@/utils/assignmentFormat.js'
 import { showDialog } from '@/utils/dialog.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -223,6 +224,7 @@ export default {
     if (back && back !== document.body) setTimeout(() => { if (back.isConnected && !back.closest('[inert]')) back.focus() }, 0)
   },
   methods: {
+    assistantLabel(item) { return item.assistantIsDefault ? defaultAssistantName(item.assistantName, key => this.$t(key)) : item.assistantName },
     startInChat() {
       this._suppressReturnFocus = true
       this.$emit('start-in-chat')

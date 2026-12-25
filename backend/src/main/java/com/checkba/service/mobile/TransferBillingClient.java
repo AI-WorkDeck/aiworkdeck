@@ -15,10 +15,15 @@ package com.checkba.service.mobile;
  */
 public interface TransferBillingClient {
 
-    /** 报价：quote 只读不扣费。balanceCents 可能为 null（官网侧未回）。 */
-    record QuoteResult(int credits, Long balanceCents) {}
+    /**
+     * 报价：quote 只读不扣费。credits 是最多会扣的整分；exactCents 是精确价（分，带小数），官网按整分计价时为 null。
+     * balanceCents 可能为 null（官网侧未回）。
+     */
+    record QuoteResult(int credits, Double exactCents, Long balanceCents) {
+        public QuoteResult(int credits, Long balanceCents) { this(credits, null, balanceCents); }
+    }
 
-    /** 扣费结果：credits 是实际扣的数额，ledgerId 是官网流水 id，退款要用。 */
+    /** 扣费结果：credits 是随这一次扣走的整分（精确计价时可能为 0，照样能凭 ledgerId 退），ledgerId 是官网流水 id，退款要用。 */
     record ChargeResult(int credits, String ledgerId) {}
 
     QuoteResult quote(String accountId, long bytes);

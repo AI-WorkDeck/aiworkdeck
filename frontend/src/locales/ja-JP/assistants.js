@@ -89,6 +89,13 @@ export default {
     create: "新しい案件",
   },
   template: "テンプレート",
+  templates: {
+    blank: "白紙",
+    litigation: "訴訟アシスタント",
+    nonlitigation: "取引案件アシスタント",
+    contract: "契約書レビュー",
+  },
+  defaultName: "マイアシスタント",
   createScope: "すべての案件を担当します。あとから変更できます。",
   createAction: "作成",
 }

@@ -15,7 +15,7 @@ This is an unofficial DeepSeek Harness plugin. Contributions that make assessmen
 
 ## Local checks / 本地核验
 
-The JavaScript entry points need a current Node.js runtime. The bundled Skill needs Python 3.9+; document and PDF checks require the optional dependencies listed in [README.md](README.md). Run the focused public smoke checks from the repository root:
+The JavaScript entry points need a current Node.js runtime. The bundled Skill needs Python 3.10+; document and PDF checks require the optional dependencies listed in [README.md](README.md). Run the focused public smoke checks from the repository root:
 
 ```sh
 node --test test/plugin.test.mjs

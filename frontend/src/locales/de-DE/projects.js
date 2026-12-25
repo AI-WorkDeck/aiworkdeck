@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Datei abrufen",
   "catalogFailed": "Übertragung fehlgeschlagen",
   "catalogPending": "Der Computer hat nicht geantwortet. Überprüfen Sie ihn und aktualisieren Sie dann, um es erneut zu versuchen.",
-  "catalogQuote": "Diese Übertragung kostet {credits} Credits. Fortfahren?",
+  "catalogQuote": "Diese Übertragung kostet ca. {credits} Credits. Fortfahren?",
   "catalogSaved": "Datei gespeichert",
   "listPurpose": "Projekte finden und wechseln. Projektdateien im Explorer durchsuchen.",
   "busyOpeningFile": "Datei wird geöffnet…",

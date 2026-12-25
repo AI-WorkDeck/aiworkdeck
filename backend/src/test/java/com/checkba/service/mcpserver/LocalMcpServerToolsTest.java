@@ -49,7 +49,7 @@ class LocalMcpServerToolsTest {
         search = mock(ContentSearchService.class);
         revisions = mock(com.checkba.service.revision.PendingRevisionService.class);
         activityLog = mock(com.checkba.service.UserActivityLogService.class);
-        tools = new LocalMcpServerTools(projectService, members, files, extractor, search, revisions, activityLog);
+        tools = new LocalMcpServerTools(projectService, members, com.checkba.service.TestFileAccess.of(members), files, extractor, search, revisions, activityLog);
         when(members.hasReadPermission(1L, USER)).thenReturn(true);
         when(members.hasReadPermission(2L, USER)).thenReturn(false);
     }

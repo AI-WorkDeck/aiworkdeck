@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
 import cn.hutool.json.JSONArray;
@@ -820,7 +821,7 @@ public class CloudSyncService {
             } catch (VersionException e) {
                 if (!background || isAccessRefused(e) || e.isUserFacing() || attempt >= backgroundRetryDelaysMs.length) throw e;
                 long delay = backgroundRetryDelaysMs[attempt++];
-                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, e.toString());
+                log.info("后台上传失败，{} ms 后重试（第 {} 次）: project={}, err={}", delay, attempt, projectId, LogSafe.why(e));
                 try {
                     Thread.sleep(delay);
                 } catch (InterruptedException ie) {

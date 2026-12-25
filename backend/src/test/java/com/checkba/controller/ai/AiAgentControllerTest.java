@@ -105,6 +105,24 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("dev-board#2588：负责人决定不收客户端的时区——对话请求及其嵌套对象没有时区字段，别加回来")
+    void chatRequestHasNoTimeZoneField() throws Exception {
+        for (Class<?> type : java.util.List.of(AiAgentController.AgentChatRequest.class, AiAgentController.ContextItem.class)) {
+            for (var property : java.beans.Introspector.getBeanInfo(type).getPropertyDescriptors()) assertNotTimeZone(property.getName());
+            for (var field : type.getDeclaredFields()) assertNotTimeZone(field.getName());
+        }
+        // 有人硬塞：未知字段被忽略，不落进收件箱的请求 JSON
+        var mapper = org.springframework.http.converter.json.Jackson2ObjectMapperBuilder.json().build();
+        var request = mapper.readValue("{\"message\":\"hi\",\"timeZone\":\"Asia/Tokyo\",\"tz\":\"Asia/Tokyo\"}", AiAgentController.AgentChatRequest.class);
+        assertEquals("hi", request.getMessage());
+        assertFalse(mapper.writeValueAsString(request).contains("Tokyo"));
+    }
+
+    private static void assertNotTimeZone(String name) {
+        assertFalse(name.matches("(?i).*(time_?zone|utc_?offset).*|tz|zone(id)?"), name);
+    }
+
+    @Test
     @DisplayName("X39：只有会话最后一条中途断开的回答能续写，否则 409 且不进收件箱")
     void continueTurnIsRefusedUnlessTheLastAnswerWasCutOff() {
         var req = new AiAgentController.AgentChatRequest();
@@ -488,37 +506,42 @@ class AiAgentControllerTest {
             when(messageService.canUseConversation("conv-1", 7L)).thenReturn(false);
             assertEquals(403, controller.undoRun("conv-1", "s").getStatusCode().value());
             assertEquals(403, controller.undoStatus("conv-1", "s").getStatusCode().value());
-            verify(checkpoints, never()).restoreForUser(any());
-            verify(checkpoints, never()).describeCheckpoint(any());
+            verify(checkpoints, never()).restoreForUser(any(), any());
+            verify(checkpoints, never()).describeCheckpoint(any(), any());
 
             when(messageService.canUseConversation("conv-1", 7L)).thenReturn(true);
             when(agentOrchestrator.hasActiveRun("conv-1")).thenReturn(true);
             ResponseEntity<?> busy = controller.undoRun("conv-1", "s");
             assertEquals(409, busy.getStatusCode().value());
             assertEquals("RUN_ACTIVE", ((java.util.Map<?, ?>) busy.getBody()).get("code"));
-            verify(checkpoints, never()).restoreForUser(any());
+            verify(checkpoints, never()).restoreForUser(any(), any());
 
             when(agentOrchestrator.hasActiveRun("conv-1")).thenReturn(false);
-            when(checkpoints.restoreForUser("conv-1")).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
+            when(checkpoints.restoreForUser(eq("conv-1"), any())).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
                     com.checkba.service.ai.DocumentCheckpointService.UserRestoreStatus.NO_CHECKPOINT, null));
             ResponseEntity<?> none = controller.undoRun("conv-1", "s");
             assertEquals(404, none.getStatusCode().value());
             assertEquals("NO_CHECKPOINT", ((java.util.Map<?, ?>) none.getBody()).get("code"));
 
-            when(checkpoints.restoreForUser("conv-1")).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
+            when(checkpoints.restoreForUser(eq("conv-1"), any())).thenReturn(new com.checkba.service.ai.DocumentCheckpointService.UserRestoreResult(
                     com.checkba.service.ai.DocumentCheckpointService.UserRestoreStatus.DONE,
                     new com.checkba.service.ai.DocumentCheckpointService.RestoreOutcome(java.util.List.of("A.docx"), java.util.List.of(
-                            new com.checkba.service.ai.DocumentCheckpointService.RestoreFailure(2L, "B.docx", "reload failed", false)))));
+                            new com.checkba.service.ai.DocumentCheckpointService.RestoreFailure(2L, "B.docx", "reload failed", false)),
+                            java.util.List.of(1L))));
             ResponseEntity<?> partial = controller.undoRun("conv-1", "s");
             assertEquals(200, partial.getStatusCode().value());
             var body = (java.util.Map<?, ?>) partial.getBody();
             assertEquals("partial", body.get("status"));
             assertEquals(java.util.List.of("A.docx"), body.get("restored"));
             assertTrue(String.valueOf(body.get("failures")).contains("B.docx"), "失败的文件要点名：" + body);
+            // dev-board#2604: the next turn is told its edits were undone
+            // the partial restore restored A.docx only: the next turn hears about that file only
+            verify(agentOrchestrator).noteUserUndo(org.mockito.ArgumentMatchers.any(),
+                    org.mockito.ArgumentMatchers.eq("conv-1"), org.mockito.ArgumentMatchers.eq(java.util.List.of(1L)));
 
-            when(checkpoints.describeCheckpoint("conv-1")).thenReturn(java.util.List.of());
+            when(checkpoints.describeCheckpoint(eq("conv-1"), any())).thenReturn(java.util.List.of());
             assertEquals(Boolean.FALSE, ((java.util.Map<?, ?>) controller.undoStatus("conv-1", "s").getBody()).get("available"));
-            when(checkpoints.describeCheckpoint("conv-1")).thenReturn(java.util.List.of(java.util.Map.of("fileId", 1L, "name", "A.docx")));
+            when(checkpoints.describeCheckpoint(eq("conv-1"), any())).thenReturn(java.util.List.of(java.util.Map.of("fileId", 1L, "name", "A.docx")));
             var status = (java.util.Map<?, ?>) controller.undoStatus("conv-1", "s").getBody();
             assertEquals(Boolean.TRUE, status.get("available"));
             assertTrue(String.valueOf(status.get("files")).contains("A.docx"));

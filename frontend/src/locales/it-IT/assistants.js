@@ -89,6 +89,13 @@ export default {
     create: "Nuova pratica",
   },
   template: "Modello",
+  templates: {
+    blank: "Vuoto",
+    litigation: "Assistente per il contenzioso",
+    nonlitigation: "Assistente per le operazioni",
+    contract: "Revisione contrattuale",
+  },
+  defaultName: "Il mio assistente",
   createScope: "Si occupa di tutte le pratiche. Puoi cambiarlo in seguito.",
   createAction: "Crea",
 }

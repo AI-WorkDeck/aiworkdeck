@@ -482,7 +482,7 @@ export default {
   "transferNoFilesFound": "No transferable files in this project",
   "transferFileSizeTooLarge": "Exceeds the 200MB limit; not supported yet",
   "transferQuoteLoading": "Calculating cost…",
-  "transferQuoteLine": "Estimated cost: {credits} Credits (based on file size) · Relayed through the website server; charged from your account balance",
+  "transferQuoteLine": "Anggaran kos: {credits} Credits (berdasarkan saiz fail) · Disampaikan melalui pelayan laman web; ditolak daripada baki akaun anda",
   "transferConfirmPull": "Confirm pull",
   "transferConfirmPush": "Confirm push",
   "transferWaitingUpload": "Waiting for the other device to upload, keep this panel open…",

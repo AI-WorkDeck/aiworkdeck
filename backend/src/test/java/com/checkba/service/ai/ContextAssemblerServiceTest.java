@@ -1695,6 +1695,83 @@ class ContextAssemblerServiceTest {
         assertTrue(stable.contains("<active_document id=\"123\""), "内联正文必须留在被缓存的那一半");
     }
 
+    /** dev-board#2588：星期与「本周」由代码按日历写好（服务器按站点时区，桌面按电脑时区），整段在易变段里。 */
+    @Test
+    void clockAndCalendarFollowTheSiteOrTheComputer() {
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        String sep = ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR;
+        assembler.setUserClockForTest(new com.checkba.service.UserClock(false, "cn", at));
+        String cn = assembleSystemText(null);
+        assertTrue(cn.contains("- **Current System Time**: 2026年12月24日 01:30:00 (星期四)，时区 Asia/Shanghai（UTC+08:00）"), "大陆站缺省");
+        assertTrue(cn.indexOf(DateContext.calendar(java.time.LocalDate.of(2026, 12, 24), false)) > cn.indexOf(sep), "对照表在易变段");
+        // 桌面：按电脑的时区说几点，时区名与偏移不进提示词（提示词会经平台通道到我们的云端）
+        java.util.TimeZone before = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"));
+            assembler.setUserClockForTest(new com.checkba.service.UserClock(true, "cn", at));
+            for (boolean english : new boolean[] {false, true}) {
+                when(appLanguageService.isEnglish()).thenReturn(english);
+                String desktop = assembleSystemText(null);
+                assertTrue(desktop.contains(english ? "December 23, 2026 12:30:00 (Wednesday)\n" : "2026年12月23日 12:30:00 (星期三)\n"), "桌面用电脑的时区");
+                for (String zone : new String[] {"America/New_York", "UTC-05", "-05:00"}) assertFalse(desktop.contains(zone), zone);
+            }
+        } finally {
+            java.util.TimeZone.setDefault(before);
+        }
+        when(appLanguageService.isEnglish()).thenReturn(true);
+        assembler.setUserClockForTest(new com.checkba.service.UserClock(false, "intl", at));
+        String intl = assembleSystemText(null);
+        assertTrue(intl.contains("December 23, 2026 17:30:00 (Wednesday), time zone UTC (UTC+00:00)"), "国际站缺省 UTC");
+        assertTrue(intl.contains(DateContext.calendar(java.time.LocalDate.of(2026, 12, 23), true)));
+    }
+
+    @Test
+    @DisplayName("#2588 用户问到的日期：星期与年份由代码写好放在日期段；没写日期就没有这一行")
+    void datesInTheQuestionAreComputed() {
+        assembler.setUserClockForTest(new com.checkba.service.UserClock(false, "cn",
+                java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T01:00:00Z"), java.time.ZoneOffset.UTC)));
+        String with = ((SystemMessage) assembler.assemble("conv-1", "run-1", "1月8日是星期几？", null, null, null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        int at = with.indexOf("用户问到的日期：1月8日（没写年份；如果是 2027 年，就是 2027-01-08 星期五，更晚，不在本周或下周；年份按最近的将来一次算，如不是请说明）");
+        assertTrue(at > with.indexOf(ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR), "在易变段");
+        String without = ((SystemMessage) assembler.assemble("conv-1", "run-1", "你好", null, null, null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+        assertFalse(without.contains("用户问到的日期："));
+        // 交办运行的 userPrompt 是引擎写的任务书，不是用户的话
+        when(messageService.conversationScopeOf("conv-1")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        String run = ((SystemMessage) assembler.assemble("conv-1", "run-1", "1月8日前核查证据", null, null, null, null, "88", AgentMode.ASK, 1L, null).get(0)).text();
+        assertFalse(run.contains("用户问到的日期："));
+    }
+
+    @Test
+    @DisplayName("#2588 请求体里硬塞 timeZone：忽略，服务器的日期段仍按站点规则")
+    void aTimeZoneForcedIntoTheRequestChangesNothing() throws Exception {
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        var request = org.springframework.http.converter.json.Jackson2ObjectMapperBuilder.json().build().readValue(
+                "{\"conversationId\":\"conv-1\",\"message\":\"今天几号\",\"timeZone\":\"America/New_York\"}", com.checkba.controller.ai.AiAgentController.AgentChatRequest.class);
+        for (String site : new String[] {"cn", "intl"}) {
+            assembler.setUserClockForTest(new com.checkba.service.UserClock(false, site, at));
+            String prompt = ((SystemMessage) assembler.assemble(request.getConversationId(), "run-1", request.getMessage(), null, null, null, null, "88",
+                    AgentMode.AGENT, 1L, null).get(0)).text();
+            assertTrue(prompt.contains(site.equals("cn") ? "2026年12月24日 01:30:00 (星期四)，时区 Asia/Shanghai（UTC+08:00）" : "2026年12月23日 17:30:00 (星期三)，时区 UTC（UTC+00:00）"));
+            assertFalse(prompt.contains("New_York"));
+        }
+    }
+
+    @Test
+    @DisplayName("#2588 案件对话问日期：先日程再文件、没看文件不说没有；在易变段，不点工具名；英文会话的日期段没有中文")
+    void matterChatDatesRule() {
+        String sep = ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR;
+        String zh = assembleSystemText(null);
+        assertTrue(zh.indexOf("问到本案的日期、期限、近期安排时：先查日程") > zh.indexOf(sep), "在易变段：稳定前缀不变");
+        assertTrue(zh.contains("没看文件就不能说「没有」"));
+        assertTrue(zh.indexOf("必须在回答里点名说「〈文件名〉还没读，里面可能还有日期」") > zh.indexOf(sep));
+        when(appLanguageService.isEnglish()).thenReturn(true);
+        String en = assembleSystemText(null);
+        String dates = en.substring(en.indexOf("- **Current System Time**", en.indexOf(sep)), en.indexOf("- **Current Agent Mode**", en.indexOf(sep)));
+        assertTrue(dates.contains("check the schedule first") && dates.contains("never say there is nothing"), dates);
+        assertFalse(dates.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN), dates);
+        assertFalse(dates.matches("(?s).*[a-z]+_[a-z]+.*"), dates);
+    }
+
     @Test
     @DisplayName("渐进披露关着时 system prompt 一个字都不变（默认行为 = 今天的行为）")
     void toolCatalogRuleIsAbsentWhileDisclosureIsOff() {
@@ -2363,5 +2440,14 @@ class ContextAssemblerServiceTest {
         String first = protocolSystemText(false, AgentMode.AGENT, true);
         String second = protocolSystemText(false, AgentMode.AGENT, true);
         assertEquals(first.substring(0, first.indexOf(sep)), second.substring(0, second.indexOf(sep)));
+    }
+
+    @Test
+    @DisplayName("#2588 Office 会话不挂案件日期规则")
+    void officeHasNoMatterDatesRule() {
+        assertTrue(assembleSystemText(null).contains("问到本案的日期、期限、近期安排时"));
+        capabilityService.record("conv-1", "office", "word");
+        assertFalse(((SystemMessage) assembler.assemble("conv-1", "run-1", "写一封函", null, null, null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text()
+                .contains("问到本案的日期、期限、近期安排时"));
     }
 }

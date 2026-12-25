@@ -170,7 +170,7 @@ class DocumentEditToolsNewFileFolderTest {
         when(h.repo().findById(22L)).thenReturn(Optional.of(otherProject));
 
         String out2 = h.tools().doc_start_stream(null, "尽调报告.docx", PROJECT_ID, 22L);
-        assertTrue(out2.startsWith("Error:") && out2.contains("不属于"), "实际：" + out2);
+        assertTrue(out2.startsWith("Error:") && out2.contains("不存在") && !out2.contains("别家项目"), "实际：" + out2);
 
         verify(h.fileService(), never()).createFile(anyLong(), any(), anyString(), anyString(), any(), any(),
                 anyString(), anyLong(), any());

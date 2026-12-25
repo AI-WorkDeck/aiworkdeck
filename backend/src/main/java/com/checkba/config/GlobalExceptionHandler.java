@@ -6,12 +6,14 @@ package com.checkba.config;
 import com.checkba.exception.FeatureNotConfiguredException;
 import com.checkba.exception.UnauthorizedException;
 import com.checkba.service.LangText;
+import com.checkba.util.LogSafe;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.util.UrlPathHelper;
 
 import java.util.HashMap;
@@ -300,10 +302,17 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(body);
     }
 
+    /** 日志用：请求方法与路径模板（/api/files/{fileId}）。原始路径与查询串可能带文件名，不写；没匹配到控制器就是 "-"。 */
+    private static String route() {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes current)) return "-";
+        Object pattern = current.getRequest().getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        return current.getRequest().getMethod() + " " + (pattern == null ? "-" : pattern);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e) {
         if (phoneRequest()) log.warn("Phone request refused: {}", e.getClass().getSimpleName());
-        else log.warn("GlobalExceptionHandler caught IllegalArgumentException: {}", e.getMessage());
+        else log.warn("GlobalExceptionHandler caught IllegalArgumentException: {} message={} {}", route(), LogSafe.chars(e.getMessage()), LogSafe.why(e));
         Map<String, Object> result = new HashMap<>();
         // 全站 ~100 处鉴权失败写的是 throw new IllegalArgumentException("未登录")，
         // 判定收敛在这一处：message 恰为这两个字面量时视为未登录，回 4010。
@@ -371,7 +380,7 @@ public class GlobalExceptionHandler {
             return null;
         }
         if (phoneRequest()) log.error("Phone request failed: {}", e.getClass().getName());
-        else log.error("GlobalExceptionHandler caught Exception: ", e);
+        else log.error("GlobalExceptionHandler caught Exception: {} {}", route(), LogSafe.why(e), LogSafe.trace(e));
         Map<String, Object> result = new HashMap<>();
         result.put("code", 1);
         // 不回显内部异常 message（可能含 SQL/表名/文件路径/SDK 细节等），统一通用文案；详情仅进日志

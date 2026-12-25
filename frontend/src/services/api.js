@@ -478,6 +478,10 @@ async function request(options) {
             if (res.data.kind) bizErr.kind = res.data.kind;
             // dev-board#2204: FOREIGN_REPOSITORY names the folder; the UI words come from the locale, the path from here
             if (res.data.repoPath) bizErr.repoPath = res.data.repoPath;
+            // 对话以外的功能撞上同意闸（听写、解析……）：工作台就地弹同意框，不让用户自己去设置里找
+            if (bizErr.reason === 'cross_border_consent_required' && options.accountPrompt !== false) {
+              uni.$emit?.('awd:consent-required')
+            }
             if (isCreditsRequired(bizErr) && options.accountPrompt !== false) {
               // The rejected operation never ran. Opening the wallet must not turn it into success.
               import('@/utils/requireAccount.js')
@@ -1559,13 +1563,24 @@ export function activateLicense(code) {
 // 当前站点与可选站点（双主站）。
 // 返回 { current, pinned, multiSite, sites: [{ id, displayName, baseUrl, accountPageUrl }] }
 // 平台 AI 跨境单独同意的就地征求（对话里的同意卡、启动时的征求框）。
-// GET → { required, site: 'cn'|'intl', noticeVersion }；POST 记同意（写法同设置页勾选）。
+// GET → { required, consentAt, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
 export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
 
+// 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
+async function changeCrossBorderConsent(method) {
+  const res = await request({ url: '/api/ai/cross-border-consent', method })
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  return res
+}
+
 export function acceptCrossBorderConsent() {
-  return request({ url: '/api/ai/cross-border-consent', method: 'POST' })
+  return changeCrossBorderConsent('POST')
+}
+
+export function withdrawCrossBorderConsent() {
+  return changeCrossBorderConsent('DELETE')
 }
 
 export function getSiteStatus() {

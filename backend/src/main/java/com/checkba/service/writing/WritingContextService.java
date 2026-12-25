@@ -40,7 +40,7 @@ public class WritingContextService {
     private static final String STANCE="写作立场", CUTOFF="核查基准日";
     public void require(Long userId, Long projectId, boolean write) {
         if (userId == null || projectId == null || !(write ? members.hasWritePermission(projectId,userId)
-                : members.hasReadPermission(projectId,userId))) throw new IllegalArgumentException(LangText.of("无权使用此项目的写作上下文", "No permission to use writing context for this project"));
+                : members.hasReadPermission(projectId,userId) && !members.isClient(projectId,userId))) throw new IllegalArgumentException(LangText.of("无权使用此项目的写作上下文", "No permission to use writing context for this project"));
     }
     private String value(Long projectId, String name) {
         return variables.findByProjectIdAndName(projectId,name).map(v -> clean(v.getValue())).orElse("");

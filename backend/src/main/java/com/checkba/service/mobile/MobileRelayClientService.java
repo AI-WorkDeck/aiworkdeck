@@ -3,6 +3,7 @@
 
 package com.checkba.service.mobile;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectRepository;
@@ -523,7 +524,7 @@ public class MobileRelayClientService {
                         mapper.readTree(response.body()).path("pendingDeletion").asInt(-1));
             } catch(IOException|RuntimeException e) {
                 if(e instanceof java.util.concurrent.CancellationException c) throw c;
-                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,e.toString());
+                log.info("Cloud copies of deleted history not purged yet, will retry: project={} ({})",projectId,LogSafe.why(e));
             }
         }
     }
@@ -1044,7 +1045,7 @@ public class MobileRelayClientService {
             ArrayNode events = body.putArray("events");
             List<Map.Entry<Long, Map<String, Object>>> tasks = new ArrayList<>();
             for (Project project : projects) {
-                for (Map<String, Object> task : mobileTasks.listByProject(project.getId(), null, null)) {
+                for (Map<String, Object> task : mobileTasks.listByProjectFor(localIdentityService.localUserId(), project.getId(), null, null, null)) {
                     tasks.add(Map.entry(project.getId(), task));
                 }
             }
@@ -1104,8 +1105,8 @@ public class MobileRelayClientService {
                 requireCatalogAccountScope(session.scope());
                 try {
                     StringBuilder context = new StringBuilder("Project: ").append(project.getName()).append('\n');
-                    context.append("Profile: ").append(mobileProfiles.getProfile(project.getId())).append('\n');
-                    context.append("Tasks: ").append(mobileTasks.listByProject(project.getId(), null, null));
+                    context.append("Profile: ").append(mobileProfiles.getProfileFor(localIdentityService.localUserId(), project.getId())).append('\n');
+                    context.append("Tasks: ").append(mobileTasks.listByProjectFor(localIdentityService.localUserId(), project.getId(), null, null, null));
                     if (context.length() > 23_900) context.setLength(23_900);
                     if (context.length() == 23_900) context.append("\n[Context truncated; consult source files for detail.]");
                     ObjectNode body = mapper.createObjectNode().put("deviceId", deviceId())
@@ -1202,7 +1203,7 @@ public class MobileRelayClientService {
                 log.info("Deleted project removed from the cloud directory: project={}", projectId);
             } catch (Exception e) {
                 if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, e.toString());
+                log.info("Deleted project not yet removed from the cloud directory, will retry: project={} ({})", projectId, LogSafe.why(e));
             }
         }
     }
@@ -1260,9 +1261,7 @@ public class MobileRelayClientService {
                     log.info("手机同步：项目目录已推送（{} 项）", arr.size());
                 }
             } else if (resp != null) {
-                log.warn("手机同步：目录推送失败 status={} body={}", resp.statusCode(),
-                        resp.body() != null && resp.body().length() > 200
-                                ? resp.body().substring(0, 200) : resp.body());
+                log.warn("手机同步：目录推送失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             }
         } catch (Exception e) {
             log.warn("手机同步：目录推送异常（下轮重试）", e);
@@ -1456,10 +1455,10 @@ public class MobileRelayClientService {
             // 但至少不让它悄悄发生）。
             if (record != null && !storagePath.equals(record.getFilePath())) {
                 log.error("手机同步：存储路径与文件行不一致，影像可能读不出来。saved={} row={}",
-                        storagePath, record.getFilePath());
+                        LogSafe.chars(storagePath), LogSafe.chars(record.getFilePath()));
             }
-            log.info("手机同步：影像 {} 已落盘 项目={} 文件={}/{}/{}",
-                    itemId, projectId, rootFolderName, dateStr, landedName);
+            log.info("手机同步：影像 {} 已落盘 项目={} 文件名={}",
+                    itemId, projectId, LogSafe.chars(landedName));
         }
         if(captureMoveFiles!=null) captureMoveFiles.rememberCapture(projectId,
                 String.format("projects/%d/%s/%s/%s",projectId,rootFolderName,dateStr,landedName),item.path("clientMediaId").asText());
@@ -1539,8 +1538,8 @@ public class MobileRelayClientService {
         if (dot > 0 && dot < landedName.length() - 1) ext = landedName.substring(dot + 1).toLowerCase();
         projectFileService.createOrUpdateFile(projectId, root.getId(), landedName, ext,
                 item.path("fileSize").asLong(0), finalPath, null, userId);
-        log.info("手机同步：插件文档 {} 已镜像 项目={} 文件={}/{}", itemId, projectId,
-                docRoot, landedName);
+        log.info("手机同步：插件文档 {} 已镜像 项目={} 文件名={}", itemId, projectId,
+                LogSafe.chars(landedName));
 
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
         receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");
@@ -2019,8 +2018,8 @@ public class MobileRelayClientService {
             if (dot > 0 && dot < fileName.length() - 1) ext = fileName.substring(dot + 1).toLowerCase();
             projectFileService.createFile(projectId, day.getId(), fileName, ext,
                     cmd.path("fileSize").asLong(0), storagePath, null, userId);
-            log.info("手机同步：投送命令 {} 已落盘 项目={} 文件={}/{}/{}",
-                    id, projectId, TRANSFER_ROOT_FOLDER, dateStr, fileName);
+            log.info("手机同步：投送命令 {} 已落盘 项目={} 文件名={}",
+                    id, projectId, LogSafe.chars(fileName));
         } else {
             try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) { in.transferTo(OutputStream.nullOutputStream()); }
         }
@@ -2691,8 +2690,7 @@ public class MobileRelayClientService {
                 return s.token;
                 }
             }
-            log.warn("手机同步：桥接失败 status={} message={}", resp.statusCode(),
-                    json.path("message").asText(""));
+            log.warn("手机同步：桥接失败 {}", LogSafe.upstream(resp.statusCode(), resp.body(), null));
             return null;
         } catch (Exception e) {
             log.warn("手机同步：桥接异常", e);

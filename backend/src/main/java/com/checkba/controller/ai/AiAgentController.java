@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.model.ai.AgentMode;
 import com.checkba.service.LangText;
@@ -442,7 +443,7 @@ public class AiAgentController {
                                         @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (!canUseConversation(conversationId, userId)) return forbidden();
-        java.util.List<java.util.Map<String, Object>> files = documentCheckpointService.describeCheckpoint(conversationId);
+        java.util.List<java.util.Map<String, Object>> files = documentCheckpointService.describeCheckpoint(conversationId, userId);
         return ResponseEntity.ok(java.util.Map.of("status", "ok", "available", !files.isEmpty(), "files", files));
     }
 
@@ -461,7 +462,7 @@ public class AiAgentController {
                     "message", LangText.of("AI 仍在运行，请等它停下后再撤销", "The AI is still running. Undo after it stops.")));
         }
         log.info("Undo run requested: conv={}, user={}", conversationId, userId);
-        var result = documentCheckpointService.restoreForUser(conversationId);
+        var result = documentCheckpointService.restoreForUser(conversationId, userId);
         switch (result.status()) {
             case NO_CHECKPOINT:
                 return ResponseEntity.status(404).body(java.util.Map.of("status", "error", "code", "NO_CHECKPOINT",
@@ -478,6 +479,9 @@ public class AiAgentController {
                 break;
         }
         var outcome = result.outcome();
+        // dev-board#2604: the next turn must know its edits were undone, not quote them from its earlier reply
+        // dev-board#2604: only the files actually restored are reported as undone to the next turn
+        if (!outcome.restoredFileIds().isEmpty()) agentOrchestrator.noteUserUndo(userId, conversationId, outcome.restoredFileIds());
         java.util.List<java.util.Map<String, Object>> failures = outcome.failures().stream()
                 .map(f -> java.util.Map.<String, Object>of(
                         "fileId", f.fileId(),
@@ -652,7 +656,7 @@ public class AiAgentController {
 
         chatModelFactory.ensurePaidAccess(userId);
 
-        log.info("Received PPT Generation Request: topic={}, editable={}", request.getTopic(), request.isExportEditable());
+        log.info("Received PPT Generation Request: topic={}, editable={}", LogSafe.chars(request.getTopic()), request.isExportEditable());
         
         // Create final variable for lambda capture
         final Long effectiveUserId = userId;
@@ -715,7 +719,7 @@ public class AiAgentController {
             messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
                     request.getConversationId(), "ASSISTANT", outcome, display);
         } catch (Exception e) {
-            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", e.getMessage());
+            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", LogSafe.why(e));
         }
     }
 

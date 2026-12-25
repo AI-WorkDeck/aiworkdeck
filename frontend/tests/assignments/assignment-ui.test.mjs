@@ -342,7 +342,7 @@ test('unconfirmed runs: the cost line says how many are counted at an estimate',
   const f = mount(t, Panel(panelDeps({ listAssignments: async () => [row({ spentMonth: { cents: 120, currency: 'USD', pending: false, estimate: true, unconfirmedRuns: 2 } })], updateAssignment: async () => ({}), deleteAssignment: async () => ({}) }, fakeUni())), { projectId: '3' })
   await tick()
   const meta = f.host.querySelector('.as-meta-cost').textContent.replace(/\s+/g, '')
-  assert.ok(meta.includes('本月约已花$1.20/上限$5.00含2次未确认的运行，暂按估算计'), meta)
+  assert.ok(meta.includes('本月已花约$1.20/上限$5.00含2次未确认的运行，暂按估算计'), meta)
 })
 
 test('a cap pause that rests on unconfirmed runs says so once, with how it resumes', async t => {
@@ -608,7 +608,7 @@ test('list: two lines per row with · separator between trigger and last-run, st
     const lines = [...li.querySelectorAll('.as-meta')]
     assert.equal(lines.length, 2, li.innerHTML)
     assert.ok(lines[0].classList.contains('as-meta-run') && lines[1].classList.contains('as-meta-cost'))
-    assert.ok(lines[1].textContent.includes('本月已花') || lines[1].textContent.includes('本月约已花'), lines[1].textContent)
+    assert.ok(lines[1].textContent.includes('本月已花') || lines[1].textContent.includes('本月已花约'), lines[1].textContent)
     assert.ok(lines[0].querySelector('.as-sep'), 'trigger and last-run have a · separator: ' + li.textContent)
   }
   const paused = f.host.querySelectorAll('.as-row')[1].querySelector('.as-meta-run')

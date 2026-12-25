@@ -27,14 +27,18 @@ npm run dev
 
 ## Packaging（本地打包）
 
-完整安装包由 CI（`.github/workflows/desktop-build.yml`）产出；本地打包需按序执行同样的四步（以 mac Apple Silicon 为例——mac 仅支持 M 芯片，Intel 已放弃）：
+完整安装包由 CI（`.github/workflows/desktop-build.yml`）产出；本地打包需按序执行同样的步骤（以 mac Apple Silicon 为例——mac 仅支持 M 芯片，Intel 已放弃）：
 
 ```bash
+# 0. 先装 desktop 依赖（electron-builder、Electron 运行时都在这里，干净机器必须先做；需要 Node >=22.12，CI 用 Node 24）
+(cd desktop && npm ci)
 # 1. 前端构建（含 LibreOffice 编辑器 bundle）
 cd frontend && npm run build:h5 && npm run build:zetaoffice
 # 2. LOWA 运行时 + CJK 字体离线烘焙
 node desktop/scripts/fetch-lowa-assets.js
 # 3. 后端 jar + 裁剪 JRE（需 JDK 21）
+#    plugin-api 是独立工程，干净机器必须先装一次，否则后端编译报找不到 com.checkba:plugin-api
+mvn -B -q -f backend/plugin-api/pom.xml install
 mvn -B -q -DskipTests -Djavacpp.platform=macosx-arm64 -f backend/pom.xml package
 node desktop/scripts/prepare-backend.js --jar backend/target/backend-0.0.1-SNAPSHOT.jar --out desktop/bundled/mac-arm64
 # 4. CPython 运行时（只烙解释器；litviz 与四个 Python 服务的 runtime pack 共用它）

@@ -31,6 +31,7 @@ rail 短标签走 `workbench.railLabelAssistants`（按钮与 rail 同宽 56px�
 - 助理对话是第二个 ChatInterface 实例（`assistant-mode`，`projectId` = 助理的 `homeProjectId` 隐藏工作区）。`$refs.chatInterface` 仍只指右栏那一个；助理页的编辑器指令由 `AssistantChat` 直接回绝，不进 `handleClientAction`。AI 菜单命令在助理标签有焦点时作用于它（`focusedAssistantWorkspace()`），「模式」三项此时禁用（`aiModeFixed`）。
 - **助理写的文件**：`openAssistantFile` 先在它的隐藏工作区里找，开成普通文件标签，另带 `workspaceProjectId` 与 `assistantId`。编辑器的 `project-id` / `can-write` 一律用 `tabProjectId(file)` / `canWriteTab(file)`，新增编辑器或预览时照做；这种标签不当活跃文档（`isContextEligibleTab`、`getActiveAiTargetFile`、`isInsightDoc`、`getPluginActiveEditor` 都排除），快照按助理恢复、无项目态也恢复。**案件对话的编辑器命令读写都不许落到它上面**：后端这时没有目标编号可给，`agentClientActions.editorHoldsAssistantFile()` 在派发那一刻按执行器反查（Word / Excel / PPT 同一条路），没指明别的文档时回执与对话里用户消息下的一行都是 `assistants.file.notInMatter`（`rejectAgentEditorTarget` → `ChatInterface.addContextNotice`）；发消息时另带 `assistantFileOpen`（`ChatInterface` 的 `sendMessage` 包装默认带上，各条发送路径不用自己写；普通发送取 `attempt` 快照里的），编排器据此在用户消息尾部说明实情，免得模型不调工具直接答「没有打开的文档」；编辑器右键与段落面板的「交给 AI」由 `onEditorAiPrompt` 拦下。它也不计入当前案件的工作记录（`activityTracker` 四处调用点）。助理删掉时这些标签一起关。新增「把当前编辑器交给谁」的入口时照此排除。文档上方 `AssistantFileBar` 与对话里的文件卡片（`fileActions`）给「存到案件…」。
 - 「交办」「待你决定」由 `AssistantWorkspace` 每 5 秒重读（窗口不可见时停）；这一拍与清单那一拍都走 `utils/pollGate.js`：上一次没回来就跳过，连着出错放慢到 15、60 秒，成功即恢复；看得见助理时交办跑完不弹提示，只有数字亮一下。其他页面的交办提示 6 秒自动收起、同一时刻只有一条（`messageCenterTab.showNotice`）。
+- **模板名与默认助理的名字跟着界面语言**（`utils/assistantNames.js`）：模板名按 `key` 取 `assistants.templates.*`，接口的 `name` 只作兜底（后端只有中英两版，设定全文也是）。默认助理没改过名时（库里仍是「我的助理」/「My assistant」，即 `AssistantTemplates.DEFAULT_NAME_*`）显示 `assistants.defaultName`，库里不改；清单统一在 `nameAssistants()` 换（`name` 是显示用的，`storedName` 是库里的），交办行看 `assistantIsDefault`。新加显示助理名的地方照此办。
 - 版式：助理页各处的左右边线都是 `--ast-gutter`（定义在 `.ast-page`），新分页用它做 `padding-inline`，顶部 20px。
 
 ## 资源管理器内的搜索（dev-board#1471）
@@ -70,6 +71,8 @@ rail 短标签走 `workbench.railLabelAssistants`（按钮与 rail 同宽 56px�
 `project-overview.scss` 的 `--awd-workbench-header-height` 统一资源管理器标题、中间标签栏和右侧 dock 页签的实际盒高（37px，含边线）；不要单独缩矮右侧 tab。`--awd-workbench-divider` 使用现有弱分隔令牌，rail 与左栏共用底色，内容区用 surface 区分。FileTree 的奇偶行底色必须保留以便逐行定位；悬停、选中与拖入提示仍独立。用户明确要求斑马纹不能因视觉简化而直接取消。
 
 Windows 顶栏（dev-board#1370）由 `App.vue` 平台样式分成菜单行与项目/工具行，不重复展示中央 Logo，保留原生窗口控件的右侧安全区。全局平台样式必须显式覆盖 `.page-project-overview.compact-mode`：项目 scoped 样式会增加属性选择器权重，单靠全局加载顺序不能覆盖窄屏的高度和 padding。非 Windows 布局中央保留绝对居中的 100px 品牌标志（`left: 50%` 相对 padding-box），`.header-left` 按 `calc(50% - (var(--awd-header-pad-start) - var(--awd-header-pad-end)) / 2 - 64px)` 限制最大宽度，使长协作状态 chip 与 `.project-meta` 在 1440px 等宽度下优先收缩省略、不压中央标志；`.header-left`、`.project-info`、`.project-title-row` 不得设 `overflow: hidden`，否则会截断 `.switcher-menu` 最近项目下拉。原生拖拽验收同时检查顶栏几何不重叠及真实鼠标菜单开关。
+
+**Windows 顶栏中段必须显示（0.98.0）**：中段 `.header-center` 现在是「对话 | 工作台」开关（dev-board#1479），也是两种视图之间唯一的直接切换入口。#1162 为当时的 Logo 加的 `html.is-win .project-header .header-center { display: none; }` 让开关在所有 Windows 版本上都不可见，已删除；不得再按平台隐藏中段。开关在 Windows 第二行，不进右上 148px 原生窗控区。临时项目的两枚按钮（`.scratch-promote-btn`）可缩、省略并带 title，否则 760px 时会盖住开关。回归：`workbench-header-layout.test.mjs`（无 is-win 隐藏规则）与 `titlebar-alignment-ui.mjs`（三平台 × 中/英/阿、临时项目：开关可见、中心可点中、拖拽区、点击切换两向）。
 
 顶栏对齐（dev-board#1567）：普通与 compact 模式共用 40px 内容高度，避免窗口缩窄时相对 macOS 交通灯下移；项目名保留 block 单行省略，以控件高度减边框作为行高，箭头与状态内容显式居中。768px 以下中央模式组进入正常横向布局，不再把固定高度标题栏改成纵向堆叠。`tests/project-home/titlebar-alignment-ui.mjs` 用合成 API 在真实 H5 上检查中英、四种宽度及三种平台 CSS；平台 CSS 模拟不等于 Windows 原生验收。
 
@@ -1320,6 +1323,9 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   引擎实例随标签页销毁（不进保活池、不注册 LRU、没有 `flushSave`——它没有任何 upload 路径）。
 
 ## 相关文件
+
+> **客户能看到什么（用户 2026-12-23 决定，dev-board#2644，服务端过滤）**：事项只有标题、状态、日期（`ProjectTaskService.forViewer` 的 `CLIENT_FIELDS`）；备注、负责人、关联文件只给律师。`source=next_step` 的事项（`POST /api/tasks` 带 `origin:"next_step"`）与档案的「下一步」（`ProjectProfileService.STAFF_ONLY_KEYS`）只给律师。项目的 AI 对话标题客户不可见。
+> 新增一个会答复客户的接口时，`ClientMemberRoutesTest` 通常会失败：先决定客户能不能看，再改 `backend/src/test/resources/security/client-member-routes.txt`。它看不到的（要特殊请求体或上传的接口、`message-center/action` 背后的动作、没有预置的数据）写在该测试的类注释里，照样要自己想清楚。
 
 - `frontend/src/services/host.js` — **访问桌面壳能力的唯一出口**（浏览器面板/截图/剪贴板/组件下载/自动更新/本地文件对话框/应用菜单等）。业务代码一律 `import { host } from '@/services/host.js'`，**不要再写 `window.checkbaDesktop`**；「是不是桌面壳」用 `isDesktopHost()`。桌面态逐字段透传、Web 态缺席，所以既有的 `if (host.browser && ...)` 子对象守卫必须保留（守卫就是能力探测）。详见 doc-editor.md 的「宿主能力层与编辑器容器」。
 - `frontend/src/config/panelRegistry.js` — 可停靠面板注册表（**取代了原 `config/tools.js` 的 `WORKBENCH_TOOLS`，那个文件已删**，底栏三项现在是「停在 bottom 档的面板」）；`fileActions.js` — 文件树批量操作；`workbenchActions.js` — OCR/内链 scheme 常量。
