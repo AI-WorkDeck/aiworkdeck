@@ -3,6 +3,7 @@
 
 package com.checkba.service.revision;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.PendingRevision;
 import com.checkba.model.entity.ProjectFile;
@@ -170,7 +171,7 @@ public class PendingRevisionService {
         try {
             text = textExtractor.extract(file);
         } catch (Exception e) {
-            log.debug("propose: text check skipped for file {}: {}", file.getId(), e.getMessage());
+            log.debug("propose: text check skipped for file {}: {}", file.getId(), LogSafe.why(e));
             return;
         }
         if (text == null || text.isBlank()) return;

@@ -290,6 +290,8 @@ public class DdAiService {
             if (!Objects.equals(item.getTitle(), input.path("title").asText()) || !Objects.equals(Objects.toString(item.getDescription(), ""), input.path("description").asText()))
                 throw new DdProcessingException(LangText.of("生成期间材料要求已修改，请按最新要求重新生成", "Material requirements changed during generation; please regenerate with the latest requirements"));
             ProjectFile file = saveFile(job.getProjectId(), job.getUserId(), LangText.of("示例-", "Example-") + input.path("title").asText().substring(0, Math.min(60, input.path("title").asText().length())) + ".png", "png", png.toByteArray(), null);
+            // 参考示例就是给客户看的：按普通文件共享，之后收回共享也照样生效
+            file.setClientVisible(true); files.save(file);
             item.setExampleFileId(file.getId()); items.save(item);
             return Map.<String, Object>of("fileId", file.getId(), "itemId", job.getItemId());
         });

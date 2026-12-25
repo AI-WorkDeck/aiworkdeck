@@ -629,7 +629,7 @@ export default {
   archiveDialogTitle: '防篡改案卷归档',
   archiveTabExport: '导出归档',
   archiveTabVerify: '核验归档',
-  archiveExportSummary: '将当前文件、版本记录（含已删留痕）与脱敏活动轨迹打包为可核验的 ZIP 归档。',
+  archiveExportSummary: '将当前文件、版本记录（含已删留痕）与脱敏活动轨迹打包为可核验的 ZIP 归档；活动轨迹里的操作记录不含打开文件和网页的时长记录，且仅含系统保留期内的操作记录。',
   archiveSigningLabel: '本案卷 Ed25519 签名',
   archiveCheckingKey: '正在检查签名密钥…',
   archiveKeyReady: '签名密钥已就绪（{keyId}）',

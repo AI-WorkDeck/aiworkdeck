@@ -40,7 +40,7 @@ class ProjectProfileServiceTest {
     void setUp() {
         repository = mock(ProjectProfileFieldRepository.class);
         projectRepository = mock(ProjectRepository.class);
-        service = new ProjectProfileService(repository, projectRepository);
+        service = new ProjectProfileService(repository, projectRepository, org.mockito.Mockito.mock(ProjectMemberService.class));
         // saveUserField/applyAiSuggestion 都经 self 转发到对应的 xxxTx 方法；生产环境里 self
         // 是 Spring 注入的 @Lazy 代理，这里手工 new 没有容器，直接把 service 自己接上去——
         // 单元测试只验证 Java 层的控制流，@Transactional 在没有 Spring AOP 的场景下本就是空注解，

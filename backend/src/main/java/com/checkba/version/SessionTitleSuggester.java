@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -68,7 +69,7 @@ public class SessionTitleSuggester {
             String title = cleanTitle(r.content() == null ? null : r.content().text());
             if (!title.isEmpty()) return title;
         } catch (RuntimeException e) {
-            log.warn("提交说明生成失败: project={}", projectId, e);
+            log.warn("提交说明生成失败: project={}", projectId, LogSafe.trace(e));
         }
         throw VersionException.userFacing(LangText.of("暂时没能生成说明，请手动填写", "Couldn't draft a title right now; please type one"));
     }
@@ -168,7 +169,7 @@ public class SessionTitleSuggester {
                 tokenUsageService.recordUsage(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
             }
         } catch (Exception e) {
-            log.warn("提交说明 token 记账失败: {}", e.getMessage());
+            log.warn("提交说明 token 记账失败: {}", LogSafe.why(e));
         }
     }
 }

@@ -68,6 +68,9 @@ class DdControllerClientWhitelistTest {
     void clientWhitelistStillWorks() throws Exception {
         when(ddService.getRequests(PROJECT)).thenReturn(List.of());
         when(ddService.getItems(REQUEST)).thenReturn(List.of());
+        com.checkba.model.entity.DdRequest request = new com.checkba.model.entity.DdRequest();
+        request.setProjectId(PROJECT);
+        when(ddService.getRequest(REQUEST)).thenReturn(request);
         assertDoesNotThrow(() -> controller.getRequests(PROJECT, "c"));
         assertDoesNotThrow(() -> controller.getRequestDetails(REQUEST, "c"));
         MockMultipartFile file = new MockMultipartFile("file", "a.pdf", "application/pdf", new byte[]{1});

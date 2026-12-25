@@ -183,8 +183,11 @@ class MeetingAutoInterviewServiceTest {
         enable(7L);
         MeetingRecording m = meeting(10, MeetingRecording.STATUS_TRANSCRIBED, MeetingRecording.AUTO_PENDING);
         when(meetingService.renderTranscriptText(m)).thenReturn("[00:01] 发言人1：你好\n");
-        service.drafter = (p, u, s, t) -> { throw new IllegalStateException("额度不足"); };
-        service.advance(m);
+        service.drafter = (p, u, s, t) -> { throw new IllegalStateException(com.checkba.util.CapturedLogs.MARK); };
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            service.advance(m);
+            logs.assertClean("generation failed meeting=10", "IllegalStateException");
+        }
         assertEquals(MeetingRecording.AUTO_FAILED, m.getAutoInterview());
         verify(meetingService, never()).saveInterviewDocx(any(), any(), any());
     }
