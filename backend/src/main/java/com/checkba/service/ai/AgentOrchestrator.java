@@ -5727,15 +5727,18 @@ public class AgentOrchestrator {
                 if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
                 content = content + notSet;
             }
-            // 助理对话：说了记住，这一轮却什么也没存，如实补一句（交办的结果里不加）
+            // 助理对话：律师要求记住，这一轮却什么也没存，如实补一句（交办的结果里不加）；这一轮真建了日程或交办的，不说没存
             java.util.List<String> said = new java.util.ArrayList<>(guard.steerInstructions);
             said.add(guard.userMessage);
             if (guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
-                    && com.checkba.service.assistant.RememberForm.claimed(said, userVisibleText(content))) {
+                    && !guard.toolsSucceeded.contains("task_create") && !guard.toolsSucceeded.contains("create_assignment")
+                    && com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))) {
                 String notSaved = LangText.of("\n\n这条没有存进记忆。要我长期记住，请用“记住：”开头告诉我，或在「记忆」页添加。",
                         "\n\nThis was not saved to memory. To have me remember it, start your message with \"Remember:\" or add it on the Memory page.");
-                sendTextDelta(guard, notSaved);
-                content = content + notSaved;
+                if (!userVisibleText(content).endsWith(notSaved.strip())) {
+                    sendTextDelta(guard, notSaved);
+                    content = content + notSaved;
+                }
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence

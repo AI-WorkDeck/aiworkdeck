@@ -112,6 +112,22 @@ class AssistantToolOfferingTest {
         }
     }
 
+    /** 走查：「帮我记一下」没有存，回答却说「已按您的要求记住」。律师明说要记，这一句就一定有，而且只有一次。 */
+    @Test
+    void anExplicitRequestThatWasNotStoredIsAlwaysCorrectedOnce() {
+        String[][] turns = {{"帮我记一下，客户只接受邮件", "已按您的要求记住：客户仅接受邮件联系，不使用电话、短信、微信等其他方式。"},
+                {"帮我记一下，客户只接受邮件", "这条我没法自己存，请在「记忆」页添加。"}, {"记一下：客户只接受邮件", "好的。"},
+                {"Please remember that the client only accepts email", "Noted — email only."},
+                {"帮我记一下，客户只接受邮件", "好的。\n\n" + NOT_SAVED}};
+        for (String[] turn : turns) {
+            String shown = says(null, Project.ASSISTANT, turn[0], "<final>" + turn[1] + "</final>").lastAssistantMessage().orElse("");
+            assertEquals(2, shown.split(java.util.regex.Pattern.quote(NOT_SAVED), -1).length, turn[0] + " → " + shown);
+        }
+        String stored = says(null, Project.ASSISTANT, "记住：客户都用全称", "<final>好的。</final>").lastAssistantMessage().orElse("");
+        assertTrue(stored.contains("已记住：客户都用全称") && !stored.contains(NOT_SAVED), stored);
+        assertFalse(says(null, null, "记一下案由，起草一封催告函", "<final>好的</final>", "<final>好的</final>").sseEvents().toString().contains("没有存进记忆"), "matter chat");
+    }
+
     @Test
     void theCorrectionStaysOutOfEverythingElse() {
         String claim = "<final>已记住：催告函已发出。</final>", ask = "<process name=\"问\"><tool_code>ask_user(question=\"哪个客户？\", options='[\"张三\",\"李四\"]')</tool_code></process>";

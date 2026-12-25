@@ -406,6 +406,20 @@ class AgentOrchestratorInboxTest {
         assertTrue(sseEvents.toString().contains("已记住：对方财务姓周"));
     }
 
+    /** 「帮我记一下」这一轮真建了日程：不能告诉律师没存；没建成就照说。 */
+    @Test
+    void aToDoCreatedInTheTurnIsNotCalledUnsaved() {
+        assistantWorkspace(new ClientCapabilityService());
+        when(tools.execute(eq("task_create"), any(), any())).thenReturn(new ToolRegistry.ToolResult("已创建", null, true),
+                new ToolRegistry.ToolResult("Error: not created", null, true));
+        for (String key : List.of("todo-ok", "todo-failed")) {
+            sseEvents.clear();
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("task_create", key))), AiMessage.from("好的")));
+            orchestrator.acceptInboxSubmission(inbox.submit(request("帮我记一下，周五前给客户回电话", key, "steer"), 7L).getId());
+            assertEquals(key.equals("todo-failed"), sseEvents.toString().contains("没有存进记忆"), key + sseEvents);
+        }
+    }
+
     /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */
     @Test
     void aMatterChatIsToldThatTheOpenFileIsAnAssistants() throws Exception {
