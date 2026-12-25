@@ -7,8 +7,10 @@
 //
 // Three actions, each with Off, Frosted and Clear in turn, several rounds: typing in the open document, scrolling the
 // file tree, opening and closing a menu. Per frame: busy time of the page, the compositor and the graphics process
-// from a trace, and the gap between frames that reached the screen.
+// from a trace, and the gap between frames that reached the screen. Typing starts only when the document is drawn
+// completely: in a long document the editor can be seconds behind the keys, with or without glass.
 import fs from 'node:fs'
+import { createHash } from 'node:crypto'
 import puppeteer from 'puppeteer-core'
 
 const [port = '19567', out = 'glass-frame-cost.json', rounds = '3', documentName = ''] = process.argv.slice(2)
@@ -33,6 +35,24 @@ const setGlass = async (mode) => {
 if (documentName) {
   await page.evaluate((name) => [...document.querySelectorAll('.sidebar-left .tree-item')].find((e) => e.textContent.includes(name))?.click(), documentName)
   await sleep(15000)
+}
+
+// Waits until the document stops changing: at most two pictures (caret on and off) for 2.5 s. Returns when the last
+// new picture came, in ms, or -1.
+async function drawn(max = 45000) {
+  const clip = await page.evaluate(() => { const r = document.querySelector('.content-area').getBoundingClientRect(); return { x: Math.round(r.x + 60), y: Math.round(r.y + 150), width: Math.round(r.width - 160), height: Math.round(r.height - 230) } })
+  const from = Date.now(), seen = new Map()
+  let last = from
+  while (Date.now() - from < max) {
+    const picture = createHash('sha256').update(await page.screenshot({ clip, encoding: 'base64' })).digest('hex')
+    const now = Date.now()
+    if (!seen.has(picture)) last = now
+    seen.set(picture, now)
+    for (const [key, at] of seen) if (now - at > 2500) seen.delete(key)
+    if (now - last > 2500 && seen.size <= 2) return last - from
+    await sleep(120)
+  }
+  return -1
 }
 
 const actions = {
@@ -97,7 +117,10 @@ for (let round = 0; round < Number(rounds); round++) {
   for (const mode of ['off', 'frosted', 'clear']) {
     const shown = await setGlass(mode)
     for (const [name, action] of Object.entries(actions)) {
+      const typing = name === 'typing' && documentName
+      if (typing) await drawn()
       const r = await traced(action)
+      if (typing) r.textCompleteAfterMs = await drawn()
       if (r) results.push({ round, mode, shown, name, ...r, total: r.page + r.compositor + r.graphics })
     }
   }
