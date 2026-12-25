@@ -28,7 +28,7 @@ console.log('page', page.url())
 await sleep(4000); shot('00-first')
 await page.evaluate(() => {
   const set = (k, v) => localStorage.setItem(k, v)
-  set('awd_app_language', 'zh-CN'); set('awd_theme', 'light'); set('awd_glass', 'off')
+  set('app_language', 'zh-CN'); set('app_language_manual', '1'); set('awd_theme', 'light'); set('awd_glass', 'off')
   set('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
 })
 await page.reload(); await sleep(5000)
