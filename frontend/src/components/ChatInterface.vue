@@ -6922,7 +6922,7 @@ export default {
 .ppt-retry-btn[disabled] { opacity: 0.6; cursor: default; }
 .ppt-retry-error { color: var(--awd-danger-text); flex-basis: 100%; }
 .ppt-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 4px 8px; font-size: var(--awd-panel-fs-meta); text-align: start; }
-.ppt-file-link { color: var(--awd-accent); text-decoration: underline; cursor: pointer; word-break: break-all; }
+.ppt-file-link { color: var(--awd-accent); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
 /* 撤销本次 AI 修改：气泡下一行安静的文字操作 */
 .run-undo-row { padding: 0 4px 12px; font-size: var(--awd-panel-fs-meta); text-align: start; }
 .run-undo-link { color: var(--awd-text-2); text-decoration: underline; cursor: pointer; }
