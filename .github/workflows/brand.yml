@@ -29,6 +29,9 @@ jobs:
           node brand/tools/validate.mjs --release brand/fixtures/onesite
       - name: Test the brand tools
         run: node --test brand/tools/tests/*.test.mjs
+      - name: Install the desktop packages (the comparison loads electron-builder.config.cjs, which needs js-yaml)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: desktop
       - name: Compare the default brand with the recorded product
         run: node --no-warnings brand/tools/snapshot.mjs --compare
       - name: The comparison notices changed settings
