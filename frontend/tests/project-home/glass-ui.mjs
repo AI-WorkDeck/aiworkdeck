@@ -117,7 +117,10 @@ await Promise.all([0, 1, 2].map(async (lane) => {
       await new Promise((done) => setTimeout(done, 200))
     }
     await page.click('.project-switcher')
+    const height = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(document.querySelector('.switcher-menu').offsetHeight))))
+    const first = await height()
     await new Promise((done) => setTimeout(done, 400))
+    assert.equal(await height(), first, 'the menu does not grow after it opened')
     await page.screenshot({ path: `${out}/${name}-menu.png` })
     const opening = await page.evaluate(() => { const m = document.querySelector('.switcher-menu').getBoundingClientRect(); const p = document.querySelector('.sidebar-left'); return { cut: p.style.clipPath.startsWith('path'), inside: m.right <= p.getBoundingClientRect().right } })
     assert.deepEqual(opening, shot.glass === 'off' ? { cut: false, inside: false } : { cut: true, inside: true })

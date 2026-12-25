@@ -4479,6 +4479,7 @@ export default {
     }
     this.closeDocumentLinkPreview()
     this.disposeThemeSwitch()
+    clearTimeout(this._switcherWarmTimer)
     // 多实例守卫：只清掉指向自己的活跃指针；返回上一个本页实例时由其 onShow 重新接管
     if (typeof window !== 'undefined' && window.__checkbaActiveOverviewVm === this) {
       window.__checkbaActiveOverviewVm = null
@@ -4917,6 +4918,8 @@ export default {
     }
   },
   mounted() {
+    // 先把项目清单取回来，第一次打开切换器也不用等
+    this._switcherWarmTimer = setTimeout(() => { if (!this.switcherProjects.length) this.loadSwitcherProjects() }, 1500)
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
@@ -5776,9 +5779,11 @@ export default {
     // 拉取失败时不能显示"没有其他最近项目"——那是把请求失败静默吞成了真实的
     // 空态。改成独立的失败态 + 可点重试；这里单独抽出方法是因为菜单里的重试
     // 项要能重新拉取而不去动 projectSwitcherOpen（它已经是 true）。
+    // 已经有清单时先照旧显示、后台更新：菜单一打开就是完整的，下面几行不会跳。
     async loadSwitcherProjects() {
+      const known = this.switcherProjects.length > 0
       this.switcherLoadFailed = false
-      this.switcherLoading = true
+      this.switcherLoading = !known
       try {
         const projects = await getMyProjects()
         const list = Array.isArray(projects) ? projects : (projects && projects.data) || []
@@ -5787,8 +5792,7 @@ export default {
         this.switcherProjects = [...list].sort((a, b) => rank(a.id) - rank(b.id))
       } catch (e) {
         console.warn('[project-overview] failed to load recent projects for switcher', e)
-        this.switcherProjects = []
-        this.switcherLoadFailed = true
+        if (!known) this.switcherLoadFailed = true
       } finally {
         this.switcherLoading = false
       }
