@@ -18,7 +18,9 @@ export const count = () => { combos++ }
 after(() => combos && console.log(`误触矩阵：共 ${combos} 个组合`))
 
 export const DAY = 86400000
-export const dateKey = (n) => { const d = new Date(Date.now() + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+/** 这里的「今天」。任务的截止日与 person() 的假时钟都从它算：用真实日期的话，过几天「今天 / 明天」那几条就不再是今天明天 */
+const NOW = new Date(2026, 11, 23, 10, 0, 0).getTime()
+export const dateKey = (n) => { const d = new Date(NOW + n * DAY); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
 
 /**
  * 网络。读一律 20 毫秒；写按 net：
@@ -151,7 +153,7 @@ const HOSTS = { workbench, homePage }
 
 /** 一个会按键、会点鼠标的人。时间只由他推着走。 */
 export async function person(ctx, w, { host = 'workbench' } = {}) {
-  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date(2026, 11, 23, 10, 0, 0).getTime() })
+  ctx.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW })
   const storage = { checkba_user: LAWYER }
   const app = loadApp({ api: w.api, real: ['components/AwdSelect.vue', 'components/AwdInlineError.vue'], blank: ['components/calendar/TaskDialog.vue', 'components/TabsPlusMenu.vue', 'components/AwdDatePicker.vue'], fake: { 'utils/recentProjects.js': { recordProjectVisit() {} } } })
   Object.assign(globalThis.uni, { getStorageSync: (k) => storage[k] ?? '', setStorageSync: (k, v) => { storage[k] = v }, removeStorageSync: (k) => { delete storage[k] } })
