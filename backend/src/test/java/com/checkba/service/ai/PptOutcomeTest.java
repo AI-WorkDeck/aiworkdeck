@@ -64,6 +64,17 @@ class PptOutcomeTest {
         assertEquals(List.of(), p.get("missingPages"));
     }
 
+    /** #2649: a deck saved under a free name links to that name, not the requested one. */
+    @Test
+    void renamedDeckLinksToTheSavedName() {
+        String text = "PPTX 生成成功！\n- 文件名: 尽调汇报 (1).pptx\n- 页数: 6\n- 文件 ID: 43\n"
+                + com.checkba.service.ai.tools.PptxTools.RENAMED_LINE + "“尽调汇报.pptx”这个名字已被占用，这次存成了“尽调汇报 (1).pptx”。\n";
+        Map<String, Object> p = PptOutcome.payload(text, OUTDATED);
+        assertEquals("succeeded", p.get("status"));
+        assertEquals("尽调汇报 (1).pptx", p.get("fileName"));
+        assertEquals(43L, p.get("fileId"));
+    }
+
     @Test
     void failuresCarryAPlainReasonCode() {
         assertEquals("IMAGES_BUSY", code("错误：PPTX 生成失败: " + PptxServiceClient.imageFailure("busy", null)));
@@ -77,6 +88,10 @@ class PptOutcomeTest {
         assertEquals("COMPONENT_OUTDATED", code(PptOutcome.notStarted("ai-ppt-component", OUTDATED)));
         assertEquals("SERVICE_UNAVAILABLE", code(PptOutcome.notStarted("ai-ppt-component", "组件没有响应")));
         assertEquals("NOT_CONFIGURED", code(PptOutcome.notStarted("ai-ppt", "AI PPT 需要 OpenRouter 的 API Key")));
+        assertEquals("SAVE_FAILED", code("错误：PPT 已生成，但没能存进项目文件夹，已有的文件没有改动。请换一个文件名重新生成。"));
+        assertEquals("SAVE_FAILED", code("错误：PPT 已生成，但目标文件夹已不在项目里，没有存进项目。请换一个文件夹重新生成。"));
+        assertEquals("SAVE_FAILED", code("Error: The presentation was generated but could not be saved to the project folder."));
+        assertEquals("SAVE_FAILED", code("错误：PPTX 已生成但注册到数据库失败。\n- 文件名: a.pptx"));
         assertEquals("UNKNOWN", code("错误：PPTX 生成过程中出错: boom"));
         Map<String, Object> p = PptOutcome.payload("错误：PPTX 生成失败: Image generation failed", OUTDATED);
         assertEquals("failed", p.get("status"));

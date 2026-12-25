@@ -96,7 +96,9 @@ public final class PptOutcome {
         if (text.contains("Failed to generate outline") || text.contains("Description generation failed")) {
             return "TEXT_FAILED";
         }
-        if (text.startsWith("错误：PPTX 已生成但")) return "SAVE_FAILED";
+        // 生成了但没存进项目（#2649 的文案：目标文件夹不在了 / 存不进文件夹 / 登记失败）
+        if (text.startsWith("错误：PPTX 已生成但") || text.startsWith("错误：PPT 已生成")
+                || text.startsWith("Error: The presentation was generated")) return "SAVE_FAILED";
         return "UNKNOWN";
     }
 
