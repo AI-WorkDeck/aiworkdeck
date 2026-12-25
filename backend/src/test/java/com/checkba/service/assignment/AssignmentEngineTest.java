@@ -1852,7 +1852,10 @@ class AssignmentEngineTest {
         String sentZh = "# 本周\n催告函已于2026-12-25发出。", sentEn = "# This week\nThe demand letter Was sent on 25 December 2026.";
         assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-zh", sentZh));
         assertEquals(sentEn + "\n\n" + en, savedBody("en-US", "k-en", sentEn));
-        String none = "# 本周\n案件里有一份催告函，未见发出凭证。";
+        for (String live : List.of("2026年12月25日寄出《租金催告函》，同日 11:36 由承租方前台签收。", "催告函于 2026年12月25日送达。")) {
+            assertEquals(live + "\n\n" + zh, savedBody("zh-CN", "k-live", live), "a date and a bare verb, without 已");
+        }
+        String none = "本周没有登记的日程，文件里也没有需要处理的事项。";
         assertEquals(none, savedBody("zh-CN", "k-none", none));
         assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-again", sentZh + "\n\n" + zh), "never twice");
         assertEquals("", AssignmentTexts.receiptReminder(sentZh + "\n\n" + zh + "\n"));

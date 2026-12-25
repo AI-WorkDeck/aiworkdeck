@@ -280,11 +280,12 @@ public final class AssignmentTexts {
                 "No record was kept of what this run read, so it is not certain what was checked, including the calendar and to-dos.");
     }
 
-    /** 正文里说到已经发出、送达、提交或付款的说法；写死的短表，英文按小写比。 */
+    /** 正文里说到发出、送达、提交、付款或期限起算的说法；写死的短表，宁可多加一句，英文按小写比。 */
     private static final java.util.List<String> DONE_PHRASES = java.util.List.of(
-            "已发出", "已寄出", "已送达", "已提交", "已立案", "已支付", "已付款", "已付清", "已签收", "已于",
+            "发出", "寄出", "送达", "签收", "已提交", "已立案", "已支付", "已付款", "已付清", "已于", "宽限期内", "起算",
             "was sent", "were sent", "has been sent", "have been sent", "was served", "has been served",
-            "was filed", "has been filed", "was paid", "has been paid", "was delivered", "has been delivered");
+            "was filed", "has been filed", "was paid", "has been paid", "was delivered", "has been delivered",
+            " sent on", " sent by", " served on", " delivered on", " filed on", " paid on", "signed for", "is running", "has started");
 
     /** 正文说到已经发出、送达、提交或付款时接在文末的那一句；没说到、或文末已经是这一句时为空串。不判断有没有凭证。 */
     static String receiptReminder(String body) {
