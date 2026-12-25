@@ -1398,6 +1398,14 @@ public class ProjectFileService {
                 });
     }
 
+    /** 往这个位置写会不会落在另一份在用的文件身上。完全同名的那条登记不算：调用方把它当作更新同一份。 */
+    public boolean nameHeldByAnotherLiveFile(Long projectId, Long parentId, String name) {
+        Long parent = parentId == null || parentId == 0L ? null : parentId;
+        Long same = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parent, name)
+                .map(ProjectFile::getId).orElse(null);
+        return diskNameUsedByLiveRow(projectId, parent, name, same);
+    }
+
     private List<ProjectFile> getAllChildrenIncludingDeleted(Long projectId, Long parentId) {
         return projectFileRepository.findByProjectIdAndParentId(projectId, parentId);
     }
@@ -2226,6 +2234,9 @@ public class ProjectFileService {
 
         // 3. 保存文件
         String finalName = filename.endsWith(".md") ? filename : filename + ".md";
+        if (nameHeldByAnotherLiveFile(projectId, convFolder.getId(), finalName)) {
+            throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
+        }
         
         // 检查是否存在
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(

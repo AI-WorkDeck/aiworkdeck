@@ -814,4 +814,51 @@ class ProjectFileNameCaseTest {
         assertEquals(List.of("report.docx"), names(root));
         assertFalse(files.findById(kept.getId()).orElseThrow().getIsDeleted());
     }
+
+    // ---- AI 写文本文件、AI 计划清单 ----
+
+    private String writeFile(Long parent, String name, String text) {
+        var tools = new com.checkba.service.ai.tools.FileTools(service, files,
+                mock(com.checkba.service.ai.EditorBridgeService.class), null, resolver, null, null, null, null);
+        com.checkba.service.ai.context.ProjectContextHolder.setProjectId(String.valueOf(project));
+        try {
+            return tools.write_file(name, text, project, parent, null, null);
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+    }
+
+    @Test
+    @DisplayName("write_file：与另一份文件只差大小写时拒绝，那份文件不变；根目录与子文件夹一样")
+    void writingATextFileOntoACaseVariantIsRefused() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        for (Long parent : new Long[] {null, folder(null, "F").getId()}) {
+            ProjectFile old = file(parent, "Notes.md", "old");
+            String out = writeFile(parent, "notes.md", "new");
+            assertTrue(out.startsWith("Error") && out.contains("notes.md"), out);
+            assertEquals("old", content(old.getId()));
+        }
+        assertEquals(3, files.count());
+    }
+
+    @Test
+    @DisplayName("write_file：完全同名照旧更新同一份")
+    void writingATextFileUnderItsOwnNameStillUpdatesIt() throws Exception {
+        ProjectFile old = file(null, "Notes.md", "old");
+        String out = writeFile(null, "Notes.md", "new");
+        assertFalse(out.startsWith("Error"), out);
+        assertEquals("new", content(old.getId()));
+        assertEquals(1, files.count());
+    }
+
+    @Test
+    @DisplayName("AI 计划：与同一对话里的另一份只差大小写时不写，那份不变；完全同名照旧更新")
+    void savingAPlanOntoACaseVariantIsRefused() throws Exception {
+        ProjectFile plan = tx(() -> service.saveArtifactFile(project, "conv-1", "Plan", "first", 1L));
+        assertEquals(plan.getId(), tx(() -> service.saveArtifactFile(project, "conv-1", "Plan", "second", 1L)).getId());
+        assertEquals("second", content(plan.getId()));
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        assertThrows(IllegalArgumentException.class, () -> tx(() -> service.saveArtifactFile(project, "conv-1", "plan", "third", 1L)));
+        assertEquals("second", content(plan.getId()));
+    }
 }
