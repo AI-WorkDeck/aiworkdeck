@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "需開啟電腦 · {device}",
   "catalogLoadingFiles": "正在讀取檔案清單，可關閉或選擇其他專案",
   "catalogCancelled": "已停止等待",
-  "catalogDeviceUnavailableHelp": "請開啟「{device}」上的 AI WorkDeck，再重新整理取得檔案。",
+  "catalogDeviceUnavailableHelp": "請開啟「{device}」上的 [[brand]]，再重新整理取得檔案。",
   "catalogOtherLocations": "其他位置",
   "catalogAvailabilityLocal": "本機",
   "catalogAvailabilityCloud": "雲端",

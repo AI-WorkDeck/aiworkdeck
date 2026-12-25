@@ -4,6 +4,7 @@ import test from 'node:test'
 import { needsCloudEpoch } from '../../../shared/cloud-epoch.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { accountRequiredError, isCreditsRequired, requiresAiAccount, isAccountRequired } from '../../src/utils/requireAccountCore.js'
 
 const api = readFileSync(new URL('../../src/services/api.js', import.meta.url), 'utf8')

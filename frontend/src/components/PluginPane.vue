@@ -50,7 +50,7 @@
 //
 // 桥协议（与 sdk/plugin-sdk/awd-plugin-sdk.js 及官网模板/宿主模拟器同一份契约，
 // 三处任何一处单独改动都会让插件跑不起来）：
-//   握手  宿主 -> 插件   { awd: 1, type: 'init', context: { pluginId, projectId, language, theme, themeTokens } }
+//   握手  宿主 -> 插件   { awd: 1, type: 'init', context: { pluginId, projectId, language, brand, theme, themeTokens } }
 //   请求  插件 -> 宿主   { awd: 1, type: 'call', seq, method, params }
 //   响应  宿主 -> 插件   { awd: 1, type: 'result', seq, ok, result | error: { code, message } }
 //   主题  宿主 -> 插件   { awd: 1, type: 'theme', theme, tokens }（v2.6，切换时推送；
@@ -70,6 +70,8 @@ import {
   getProjectLocalPath
 } from '@/services/api.js'
 import { host } from '@/services/host.js'
+import { panelBrand } from '@/config/brand.js'
+import { loadSiteLinks, siteLinks } from '@/utils/siteLinks.js'
 import { createPluginCollectionServices } from '@/utils/pluginCollectionServices.js'
 import { subscribe as subscribeTaskChanges } from '@/utils/taskStore.js'
 import { createPluginInsightServices } from '@/utils/pluginInsightServices.js'
@@ -324,6 +326,7 @@ export default {
         : 'allow-scripts allow-forms allow-same-origin allow-popups allow-modals allow-downloads'
     }
   },
+  beforeCreate() { loadSiteLinks() }, // the panel context names the site in use
   created() {
     // 事件通道状态（v2.7）：刻意不进 data——不驱动渲染，Set/定时器也不适合响应式代理
     this._subscribedEvents = new Set()
@@ -668,10 +671,12 @@ export default {
     clearPreparedDrag() {
       endPluginImDrag(this)
     },
-    onFrameLoad() {
+    async onFrameLoad() {
       if (!this.isWebPlugin || !this.authorizationReady) return
       const frame = this.$refs.pluginFrame
       if (!frame || !frame.contentWindow) return
+      await loadSiteLinks() // the context carries the contact and website of the site in use, and is sent once
+      if (this.$refs.pluginFrame !== frame || !frame.contentWindow) return
       // 时序：load 之后才握手。插件侧 SDK 是同步 <script>，此刻监听已就位。
       frame.contentWindow.postMessage(
         { awd: PROTOCOL, type: 'init', context: this.buildContext() },
@@ -690,6 +695,9 @@ export default {
         openProjectId: this.fileProjectId() ? String(this.fileProjectId()) : '',
         capabilities: ['view.openProjectId', 'ui.openWorkspace.projectId', 'ui.setEntry'],
         language: getAppLanguage(),
+        // The product this app is: name and shortName in the panel's language, the mark as a data: URL, and texts,
+        // the values of the [[...]] tokens (brand/README.md) a panel may use in its own texts.
+        brand: panelBrand(getAppLanguage(), siteLinks().current),
         // 外壳自 dev-board#223 起有深浅两态，握手把当前生效的那个告诉插件
         theme: getResolvedTheme(),
         // v2.6：语义色令牌整表随握手注入（SDK 收到即写成 iframe 里的 CSS 变量，
@@ -1142,7 +1150,7 @@ export default {
           }
           const ed = this.activeEditor()
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
-          // __agent: 修订署名 "AI WorkDeck"、Writer 修订模式行为与 AI 管线一致——
+          // __agent: 修订署名 AI_AUTHOR、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
           const r = await ed.executor(action, Object.assign({}, params.params || {}, { __agent: true }))
           return { ok: true, result: { result: r == null ? {} : r } }

@@ -102,7 +102,7 @@ export default {
   "inviteValidity": "코드는 24시간 동안 한 번만 사용할 수 있으며, 새 코드를 만들면 이전 코드는 무효가 됩니다.",
   "inviteGenerate": "코드 만들기",
   "inviteHintMember": "이 코드를 가진 사람은 누구나 대화에 참여해 이전 메시지를 볼 수 있습니다. 예정된 상대에게만 전달하세요. 유효 기한: {time}.",
-  "inviteJoinHow": "상대방은 자신의 AI WorkDeck 계정으로 앱에 로그인한 뒤 «{center} → {chats} → {join}» 또는 «{plugin}»에서 이 코드를 입력합니다. 의뢰인 포털에서는 이 코드를 사용할 수 없습니다.",
+  "inviteJoinHow": "상대방은 자신의 [[brand]] 계정으로 앱에 로그인한 뒤 «{center} → {chats} → {join}» 또는 «{plugin}»에서 이 코드를 입력합니다. 의뢰인 포털에서는 이 코드를 사용할 수 없습니다.",
   "inviteCopy": "코드 복사",
   "inviteCopied": "복사됨",
   "inviteDone": "완료",

@@ -20,7 +20,9 @@ public interface TelemetryEventRepository extends JpaRepository<TelemetryEvent, 
 
     List<TelemetryEvent> findByTsAfter(Instant from);
 
-    List<TelemetryEvent> findByTsAfterOrderByTsAsc(Instant from);
+    List<TelemetryEvent> findBySiteAndTsBetween(String site, Instant from, Instant to);
+
+    List<TelemetryEvent> findBySiteAndTsAfterOrderByTsAsc(String site, Instant from);
 
     @Modifying
     @Query("DELETE FROM TelemetryEvent e WHERE e.ts < :before")

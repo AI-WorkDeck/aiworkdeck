@@ -3,7 +3,7 @@
 <template>
   <view class="file-tree" tabindex="0" @keydown="handleKeyDown" @mousedown="focusTree" @click="focusTree">
 
-    <!-- AI WorkDeck Style Modals System -->
+    <!-- Modals -->
     <!-- 删除确认（单个/批量、软删/硬删）走应用内对话框 AwdDialog（showDeleteConfirmDialog
          方法里的 showDialog 调用），不再是这里内联的 awd-dialog-mask：这块以前只认 @tap，
          Esc 不关（BUG-10，v0.49.0 真机批次 I）。 -->
@@ -5840,7 +5840,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   line-height: 1;
 }
 
-/* AI WORKDECK Dialog Styles */
+/* Dialog styles */
 .awd-dialog-mask {
   position: fixed;
   top: 0;
@@ -5957,7 +5957,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   flex-shrink: 0;
 }
 
-/* AI WorkDeck Buttons */
+/* Buttons */
 .awd-btn {
   display: inline-flex;
   align-items: center;
@@ -5976,7 +5976,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   transform: translateY(1px);
 }
 
-/* Primary is now Forest Green to match AI WorkDeck */
+/* Primary uses the accent colour */
 .awd-btn-primary {
   background-color: var(--awd-accent); /* Forest Green */
   color: var(--awd-text-on-accent);

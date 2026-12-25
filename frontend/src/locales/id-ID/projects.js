@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "Menunggu komputer · {device}",
   "catalogLoadingFiles": "Sedang memuat berkas. Anda dapat menutup daftar ini atau memilih proyek lain.",
   "catalogCancelled": "Berhenti menunggu",
-  "catalogDeviceUnavailableHelp": "Buka AI WorkDeck di {device}, lalu muat ulang untuk mengambil berkas.",
+  "catalogDeviceUnavailableHelp": "Buka [[brand]] di {device}, lalu muat ulang untuk mengambil berkas.",
   "catalogOtherLocations": "Lokasi lain",
   "catalogAvailabilityLocal": "Di sini",
   "catalogAvailabilityCloud": "Cloud",

@@ -5,7 +5,7 @@
   const OFFICES = (window.FIRM && window.FIRM.offices) || ['tw', 'sv'] // from the firm profile
   const $ = (id) => document.getElementById(id)
   let dict = {}
-  const t = (k, v) => { let s = dict['panel.' + k] || (window.ELP_L10N['en-US'] || {})['panel.' + k] || k; for (const x in v || {}) s = s.split('{' + x + '}').join(v[x]); return s }
+  const t = (k, v) => { let s = (window.awd?.brandText || String)(dict['panel.' + k] || (window.ELP_L10N['en-US'] || {})['panel.' + k] || k); for (const x in v || {}) s = s.split('{' + x + '}').join(v[x]); return s }
   const h = (tag, attrs, ...kids) => { const el = document.createElement(tag); for (const [k, v] of Object.entries(attrs || {})) { if (k === 'on') for (const [e, f] of Object.entries(v)) el.addEventListener(e, f); else el.setAttribute(k, v) } for (const c of kids.flat()) if (c != null) el.append(c); return el }
   const get = (office) => awd.connections.request('intake', 'matters', office === 'sv' ? {} : { office }, { timeoutMs: 30000 })
   const getPreview = (office) => awd.connections.request('intake', 'marketplacePreview', office === 'sv' ? {} : { office }, { timeoutMs: 30000 })

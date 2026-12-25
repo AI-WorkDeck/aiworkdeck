@@ -172,7 +172,7 @@ public class RemoteMemoryOrganizationGateway implements MemoryOrganizationGatewa
     }
 
     private String unavailableReason() {
-        if (localMode) return LangText.of("尚未连接 AI WorkDeck 账户", "Not connected to an AI WorkDeck account");
+        if (localMode) return LangText.branded("尚未连接 [[brand]] 账户", "Not connected to an [[brand]] account");
         if (sharedBaseUrl.isBlank() || sharedSecret.isBlank()) return LangText.of("当前服务器未配置共享记忆", "Shared memory is not configured on this server");
         return LangText.of("当前登录身份尚未绑定官网账户", "Current login identity is not bound to an official account");
     }

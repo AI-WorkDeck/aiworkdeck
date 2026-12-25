@@ -1,10 +1,10 @@
 {
   "id": "aifirm-partner",
   "name": "Summit Legal",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "minHostVersion": "0.89.0",
-  "description": "合作执业律师接入 Summit Legal 案源广场与专属工作台：订阅月卡或季卡后即可查看去标识化客户需求与风险提示，最多 3 位订阅律师报价响应，客户选定 1 位后解锁完整联系方式与草稿文件并在 AI WorkDeck 中修改、与客户沟通，最终由客户决定（平台 0% 抽成）。优先覆盖硅谷。",
-  "author": "AI WorkDeck",
+  "description": "合作执业律师接入 Summit Legal 案源广场与专属工作台：订阅月卡或季卡后即可查看去标识化客户需求与风险提示，最多 3 位订阅律师报价响应，客户选定 1 位后解锁完整联系方式与草稿文件并在 [[brand]] 中修改、与客户沟通，最终由客户决定（平台 0% 抽成）。优先覆盖硅谷。",
+  "author": "[[brand]]",
   "permissions": [
     "network",
     "ai",
@@ -18,7 +18,7 @@
   "tools": [
     {
       "name": "aifirmPartnerPutDocx",
-      "description": "把案件文件的 Word 版本放进当前项目，供在 AI WorkDeck 编辑器中修改（同名文件已存在时不覆盖）",
+      "description": "把案件文件的 Word 版本放进当前项目，供在 [[brand]] 编辑器中修改（同名文件已存在时不覆盖）",
       "permissions": [
         "file_write"
       ],
@@ -34,7 +34,7 @@
     }
   ],
   "backendJars": [
-    "aifirm-partner-1.0.15.jar"
+    "aifirm-partner-1.0.16.jar"
   ],
   "contributes": {
     "views": [
@@ -188,5 +188,5 @@
     ]
   },
   "icon": "assets/icon-512.png",
-  "homepage": "https://www.aiworkdeck.com/zh/marketplace/plugins"
+  "homepage": "[[web.origin]]/zh/marketplace/plugins"
 }

@@ -1,7 +1,7 @@
 {
   "plugin.name": "Bancada de trabalho DPIA",
   "plugin.description": "Avaliação de Impacto na Proteção de Dados: rastreamento de fontes, confirmação de fatos, follow-up de perguntas e respostas, riscos e remediação, reavaliação contínua e relatórios versionados. Adaptado da bancada de trabalho DPIA DSH de Zhu Lingfeng; requer Node.js, Python e LibreOffice.",
-  "plugin.author": "AI WorkDeck (Origem: Zhu Lingfeng / The-Data-Galaxy)",
+  "plugin.author": "[[brand]] (Origem: Zhu Lingfeng / The-Data-Galaxy)",
   "setting.nodePath.label": "Executável Node.js",
   "setting.nodePath.description": "Deixe em branco para usar o node do PATH do sistema; requer Node.js 20 ou mais recente.",
   "setting.pythonPath.label": "Executável do Python",

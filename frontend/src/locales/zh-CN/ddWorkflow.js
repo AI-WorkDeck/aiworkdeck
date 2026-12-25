@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "此邀请码用于 AI WorkDeck 账户；你可以在这里的项目沟通里与律师交流。",
+      "chatInviteCode": "此邀请码用于 [[brand]] 账户；你可以在这里的项目沟通里与律师交流。",
       "openChat": "打开项目沟通",
       "joinFirst": "请先用律师发给你的访问码进入项目，再在项目沟通里交流。",
       "title": "项目沟通",
@@ -181,7 +181,7 @@ export default {
     "joining": "正在加入…",
     "caseLibrary": "案件库",
     "officialCaseLibrary": "官方案件库",
-    "personalWorkspaceHint": "项目加入后保留在这个标签页，您仍可使用 AI WorkDeck 的其他功能。",
+    "personalWorkspaceHint": "项目加入后保留在这个标签页，您仍可使用 [[brand]] 的其他功能。",
     "stepConnectTitle": "1. 输入访问码连接",
     "stepConnectDesc": "使用律师发送的访问码建立受邀项目连接，不影响当前工作台账号与本地资料。",
     "stepConnectDescPortal": "输入律师发送的访问码，即可查看需要准备的材料清单。",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "开源代码",
     "fallbackProject": "受邀项目 {id}",
     "fallbackFile": "文件",
-    "notificationTitle": "AI WorkDeck · 尽调协作",
+    "notificationTitle": "[[brand]] · 尽调协作",
     "reasonSeparator": "：",
     "status": {
       "category": "材料分类",

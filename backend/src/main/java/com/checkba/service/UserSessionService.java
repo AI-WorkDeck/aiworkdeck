@@ -34,7 +34,7 @@ public class UserSessionService {
 
     /**
      * 滑动过期天数的代码默认值：一年，即「常驻」语义（桌面端与团队服务器用）。
-     * 官方云后端 addin.aiworkdeck.com 的「7 天滑动过期」是已上线契约，
+     * 官方插件云后端的「7 天滑动过期」是已上线契约，
      * 由 application-cloud.yml 显式配 security.session-idle-days: 7 钉住，绝不跟默认值漂移。
      */
     static final long DEFAULT_IDLE_DAYS = 365;

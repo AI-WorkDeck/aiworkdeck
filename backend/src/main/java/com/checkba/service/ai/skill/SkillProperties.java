@@ -47,7 +47,7 @@ public class SkillProperties {
     private long disabledCacheTtlMs = 5000;
 
     /** 在线 Skill 广场注册表地址（官网公共注册表，见 SkillMarketService） */
-    private String registryUrl = "https://www.aiworkdeck.com/api/registry/skills";
+    private String registryUrl = "";
 
     public String getDir() { return dir; }
     public void setDir(String dir) { this.dir = dir; }

@@ -88,7 +88,6 @@ export default {
   "ocrLocalFailedConfirm": "클라우드 인식 사용",
   "ocrAlreadySearchable": "\"{name}\"에는 이미 텍스트 레이어가 있어 검색할 수 있으므로 새 파일을 만들지 않았습니다",
   "ocrStopped": "중지됨, 미처리 {count}개",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "탭 작업",
     "close": "닫기",

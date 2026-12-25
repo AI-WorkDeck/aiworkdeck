@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.brand.BrandConfig;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -33,7 +34,7 @@ import java.util.Map;
  * - 试用码（离线）：`AWD-T-...`，内置 Ed25519 公钥验签，见 {@link TrialCodeVerifier}；
  * - 账户 Key（在线）：`awdk_...`，POST 官网 /api/license/verify-key 校验。
  *
- * 状态持久化在 ~/.aiworkdeck/license.json（与 H2 local.mv.db 同级目录）。
+ * 状态持久化在 ${awd.data-dir}/license.json（与 H2 local.mv.db 同级目录）。
  * account 模式启动时机会性复验；断网 30 天宽限，超期 status 回落未解锁并提示联网复验。
  *
  * 非 local-mode（团队服务器）部署不设解锁门：status 恒为已解锁正式版。
@@ -80,11 +81,13 @@ public class LicenseService {
     public LicenseService(
             @Value("${security.local-mode:false}") boolean localMode,
             com.checkba.service.site.SiteProfileService siteProfileService,
-            @Value("${security.license.dir:${user.home}/.aiworkdeck}") String licenseDir,
+            @Value("${security.license.dir:${awd.data-dir}}") String licenseDir,
             @Value("${security.license.trial-code.enabled:true}") boolean trialCodeEnabled,
             @Value("${security.license.trial-code.legacy-grace-until:}") String legacyGraceUntil) {
         this.localMode = localMode;
-        this.trialCodeEnabled = trialCodeEnabled;
+        // 品牌没有试用码公钥，或关掉了试用码，这条解锁路就不存在
+        this.trialCodeEnabled = trialCodeEnabled && BrandConfig.get().text("trust.trialCodeKey") != null
+                && !"false".equals(BrandConfig.get().text("features.trialCodes"));
         this.legacyTrialGraceUntil = parseGraceDate(legacyGraceUntil);
         // 授权服务器地址由站点决定（协议校验在 SiteProfileService 里，与 AccountService 共用
         // AccountEndpoint 那一份实现：https，回环 http 例外）。切站后当场改指向。
@@ -92,7 +95,7 @@ public class LicenseService {
         this.licenseFile = Path.of(licenseDir, "license.json");
     }
 
-    /** 持久化结构：~/.aiworkdeck/license.json */
+    /** 持久化结构：${awd.data-dir}/license.json */
     @JsonIgnoreProperties(ignoreUnknown = true)
     static class State {
         public String mode = "none"; // none | trial | account
@@ -460,21 +463,21 @@ public class LicenseService {
     }
 
     private String legacyTrialExpiredMessage() {
-        return LangText.of(
+        return LangText.branded(
                 "试用期已结束。你的项目和文件都还在这台电脑上，一条都没有丢失——"
-                        + "登录账户后即可照常打开。遇到问题联系 hi@aiworkdeck.com。",
+                        + "登录账户后即可照常打开。遇到问题联系 [[support.main]]。",
                 "Your trial has ended. Every project and file is still on this computer and "
                         + "nothing has been lost - sign in to your account to open them as usual. "
-                        + "Contact hi@aiworkdeck.com if you need help.");
+                        + "Contact [[support.main]] if you need help.");
     }
 
     private String offlineGraceExpiredMessage() {
-        return LangText.of(
+        return LangText.branded(
                 "账户授权已超过 30 天未联网复验，需联网重新验证。"
-                        + "如果这台电脑长期无法访问外网，联系 hi@aiworkdeck.com 申请离线授权。",
+                        + "如果这台电脑长期无法访问外网，联系 [[support.main]] 申请离线授权。",
                 "This account has not been re-verified online for over 30 days and needs to "
                         + "reconnect. If this computer has no internet access, contact "
-                        + "hi@aiworkdeck.com for an offline licence.");
+                        + "[[support.main]] for an offline licence.");
     }
 
     State loadState() {
@@ -516,13 +519,9 @@ public class LicenseService {
     private PublicKey trialPublicKey() throws Exception {
         PublicKey key = trialPublicKey;
         if (key != null) return key;
-        try (var in = LicenseService.class.getResourceAsStream("/license/trial-public-key.pem")) {
-            if (in == null) throw new IllegalStateException("缺少内置试用码公钥资源");
-            String pem = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            key = TrialCodeVerifier.parsePublicKeyPem(pem);
-            trialPublicKey = key;
-            return key;
-        }
+        key = TrialCodeVerifier.parsePublicKeyPem(BrandConfig.get().publicKeys("trust.trialCodeKey"));
+        trialPublicKey = key;
+        return key;
     }
 
     private static Map<String, Object> unlockedStatus(String mode, String plan, String activatedAt) {

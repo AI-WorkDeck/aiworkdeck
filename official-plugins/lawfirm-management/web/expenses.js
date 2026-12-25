@@ -18,7 +18,7 @@
   const hasReceipt = (e) => Boolean(e.voucher || e.receiptAddedAt);
 
   function t(key) {
-    return TABLE[locale]?.[key] ?? TABLE['en-US']?.[key] ?? TABLE['zh-CN']?.[key] ?? key;
+    return (window.awd?.brandText || String)(TABLE[locale]?.[key] ?? TABLE['en-US']?.[key] ?? TABLE['zh-CN']?.[key] ?? key);
   }
 
   window.AWD_LAWFIRM_T = t;

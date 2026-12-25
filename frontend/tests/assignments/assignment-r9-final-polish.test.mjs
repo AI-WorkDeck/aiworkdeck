@@ -12,6 +12,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 import { createRequire } from 'node:module'
 import zhAssignments from '../../src/locales/zh-CN/assignments.js'
 import zhCommon from '../../src/locales/zh-CN/common.js'

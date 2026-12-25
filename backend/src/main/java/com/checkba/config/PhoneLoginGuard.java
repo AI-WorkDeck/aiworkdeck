@@ -40,7 +40,9 @@ public class PhoneLoginGuard {
     static final String DEFAULT_BINDING_DEADLINE = "2026-09-30";
 
     /** 人工通道。被锁在门外的用户只看得到这一个出口，改之前先确认有人值守。 */
-    public static final String SUPPORT_EMAIL = "hi@aiworkdeck.com";
+    public static String supportEmail() {
+        return com.checkba.brand.BrandConfig.get().supportEmail();
+    }
 
     /** 本次登录该怎么处理这个账号。 */
     public enum PhoneGate {

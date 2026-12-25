@@ -3,7 +3,7 @@
 // reviewGrouping.js — 审阅面板（ReviewPanel）的纯函数层（dev-board#377）。
 //
 // 面板里三个新维度全部在这里判定，组件只负责渲染与发命令：
-//   1) 作者归类：AI WorkDeck / 当前登录用户 / 其他人——多方修订混在一份文档里时，
+//   1) 作者归类：AI / 当前登录用户 / 其他人——多方修订混在一份文档里时，
 //      律师第一眼要能分清哪条是 AI 改的、哪条是自己改的。
 //   2) 修订类型：引擎的 RedlineType 原样回传，这里归一成面板的显示键。旧实现
 //      只分「Delete 与其余」，把格式类修订当成插入显示（错标）。
@@ -15,9 +15,13 @@
 // 如实回传；表格单元格、页眉页脚里的区间跨 story 无法与正文比较，worker 回
 // paraKey:-1，这里一律不关联（宁可不挂，也不猜错）。
 
-// AI 产生的修订与批注在引擎里的固定署名。worker 的 execCommand 按 __agent 切换
-// 到这个名字（office_thread.js），改一处必须同步。
-export const AI_AUTHOR = 'AI WorkDeck'
+// AI 产生的修订与批注在引擎里的固定署名。worker 的 execCommand 按 __agent 切换到这个名字
+// （office_thread.js 的 AI_AUTHOR，由 zetaOfficeBoot 在引擎启动时从同一处传入）。
+import { AI_AUTHOR } from '../config/brand.js'
+export { AI_AUTHOR }
+// 换过品牌的文档：原版产品一直用下面这个名字署名；别的品牌导出时把自己的 AI 署名写进文档属性，
+// 引擎随清单带回来（aiAuthors，见 office_thread.js 的 aiAuthorNames）。
+const ORIGINAL_AI_AUTHOR = ['AI', 'WorkDeck'].join(' ')
 
 // 外部 Agent 经本机 MCP 提交、律师接受后落下的修订署 "<客户端> · MCP"（pendingRevision.proposalAuthor），
 // 也是 AI 改的：归 'ai'，面板照常显示作者名（客户端名），与同事的修订分开。
@@ -30,9 +34,9 @@ export function isMcpAuthor(author) {
 // 'ai' | 'me' | 'other'。selfAuthor 是宿主传给引擎 load_document 的 authorName
 // （当前登录用户名），同源；拿不到用户名时任何非 AI 的作者都算「其他人」——
 // 空名字不能当成「我」，否则未署名的修订会被误算到自己头上。
-export function authorKind(author, selfAuthor) {
+export function authorKind(author, selfAuthor, aiAuthors) {
   const a = String(author == null ? '' : author).trim()
-  if (a === AI_AUTHOR || isMcpAuthor(a)) return 'ai'
+  if (a && (a === AI_AUTHOR || a === ORIGINAL_AI_AUTHOR || (aiAuthors || []).includes(a) || isMcpAuthor(a))) return 'ai'
   const me = String(selfAuthor == null ? '' : selfAuthor).trim()
   if (me && a === me) return 'me'
   return 'other'
@@ -130,7 +134,7 @@ export function groupRevisions(revisions, opts) {
         typeKey: revisionTypeKey(r.type, r.movedId),
         description: r.description || '',
         author: r.author,
-        authorKind: authorKind(r.author, selfAuthor),
+        authorKind: authorKind(r.author, selfAuthor, opts && opts.aiAuthors),
         date: r.date,
         inTable: r.inTable,
         paragraph: r.paragraph,

@@ -154,7 +154,7 @@ export default {
   "catalogDeviceUnavailable": "En attente de l'ordinateur · {device}",
   "catalogLoadingFiles": "Chargement des fichiers. Vous pouvez fermer cette liste ou sélectionner un autre projet.",
   "catalogCancelled": "Attente interrompue",
-  "catalogDeviceUnavailableHelp": "Ouvrez AI WorkDeck sur {device}, puis actualisez pour récupérer les fichiers.",
+  "catalogDeviceUnavailableHelp": "Ouvrez [[brand]] sur {device}, puis actualisez pour récupérer les fichiers.",
   "catalogOtherLocations": "Autres emplacements",
   "catalogAvailabilityLocal": "Ici",
   "catalogAvailabilityCloud": "Cloud",

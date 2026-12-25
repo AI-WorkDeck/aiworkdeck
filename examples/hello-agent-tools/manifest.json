@@ -4,7 +4,7 @@
   "name": "Hello Agent 工具",
   "version": "0.1.0",
   "description": "声明式 Agent 工具的最小示例：manifest 里声明一个只读工具和一个写入工具，零后端代码，装上后应用内 Agent 即可调用。",
-  "author": "AI WorkDeck contributors",
+  "author": "Example contributors",
   "permissions": ["tasks"],
   "minHostVersion": "0.81.0",
   "frontendEntry": "web/index.html",

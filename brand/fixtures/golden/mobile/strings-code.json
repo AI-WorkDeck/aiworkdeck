@@ -1,0 +1,30 @@
+{
+ "android/app/src/main/kotlin/com/aiworkdeck/mobile/features/settings/SettingsScreen.kt": {
+  "fe8338f5b087": "hi@aiworkdeck.com"
+ },
+ "android/app/src/main/kotlin/com/aiworkdeck/mobile/services/AlbumSaver.kt": {
+  "fafb5fe48a82": "AI WorkDeck"
+ },
+ "harmony/entry/src/main/ets/pages/Settings.ets": {
+  "fe8338f5b087": "hi@aiworkdeck.com"
+ },
+ "ios/Sources/Features/Settings/SettingsView.swift": {
+  "9233b3e3ca40": "mailto:hi@aiworkdeck.com",
+  "fe8338f5b087": "hi@aiworkdeck.com"
+ },
+ "miniprogram/legal/text.ts": {
+  "073beca98a6d": "就本条款的任何问题，可发送邮件至 hi@aiworkdeck.com。",
+  "1abb45f36320": "你可申请查阅、更正、复制或删除个人信息、撤回同意、限制处理，以及按适用法律申请数据转移或提出投诉。请联系 hi@aiworkdeck.com；我们通常在十五个工作日内回复。我们会核验账户归属，但不会要求提供密码或登录验证码。",
+  "37d03b63e503": "除开源许可证另有约定外，本服务及其相关的软件、界面、文档、商标、标识的知识产权归我们或相应权利人所有。AI WorkDeck 标识（K 形图形）为在中国注册的商标（第 9、35、42 类）；「AI WorkDeck」文字为我们的商号与未注册商标（AI WorkDeck™），与 aiworkdeck.com 域名一起受反不正当竞争法等法律保护。未经书面许可，不得将上述名称或标识用于可能引起混淆的用途。",
+  "5067c75f074d": "个人信息处理者：北京公富信息技术有限公司（BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED），在中国北京市注册成立，统一社会信用代码 911101053483482356，住所：北京市朝阳区东三环中路1号1幢1单元15层1501内15单元。联系邮箱：hi@aiworkdeck.com。",
+  "5a69f61526fd": "本政策说明北京公富信息技术有限公司如何处理 AI WorkDeck iOS、Android、鸿蒙客户端及微信小程序的账户、现场采集、项目文件、云端传输和可选 AI 功能中的个人信息。文件会按你选择的项目传输；桌面端本地保存的说明不代表手机文件不会上传。",
+  "5bb189759235": "Except as an open-source license provides otherwise, intellectual property in the Service and its software, interfaces, documentation, trade marks and logos belongs to us or the respective right holders. \"AI WorkDeck\" and its logo are our marks and may not be used in ways likely to cause confusion without our written permission.",
+  "6912fee49fa4": "Service operator: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), incorporated in Beijing, China. Unified Social Credit Code: 911101053483482356. Registered address: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Contact: hi@workdeck.ai.",
+  "866adf8e7cfc": "This notice explains how BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED handles personal data in AI WorkDeck for iOS, Android, HarmonyOS and the WeChat mini program, including accounts, capture, project files, cloud transfer and optional AI. Files transfer to your selected project; desktop local storage does not mean mobile files are never uploaded.",
+  "9e5607d5af6d": "AI WorkDeck Mobile Privacy Policy",
+  "d8b1c12207c7": "Data controller: BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (北京公富信息技术有限公司), incorporated in Beijing, China. Unified Social Credit Code: 911101053483482356. Registered address: Unit 15 within Room 1501, Floor 15, Unit 1, Building 1, No. 1 East Third Ring Middle Road, Chaoyang District, Beijing, China. Contact: hi@workdeck.ai.",
+  "dfbec77eacbd": "These Terms form an agreement between you and BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED (\"we\", \"us\") covering www.workdeck.ai, the AI WorkDeck desktop application, the Office add-ins, the Skill and plugin plazas and related services (together, the \"Service\"). By registering an account, generating an account key or otherwise using the Service, you confirm that you have read, understood and accepted these Terms.",
+  "f6dd9f9b0afd": "本条款是你与北京公富信息技术有限公司（下称「我们」）之间就 AI WorkDeck 官方网站（www.aiworkdeck.com）及桌面端软件、插件、Skill 广场等相关服务（合称「本服务」）订立的协议。注册账户、生成账户 Key 或使用本服务，即表示你已阅读、理解并同意本条款全部内容。",
+  "fbc45782828f": "服务运营者：北京公富信息技术有限公司（BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED），在中国北京市注册成立，统一社会信用代码 911101053483482356，住所：北京市朝阳区东三环中路1号1幢1单元15层1501内15单元。联系邮箱：hi@aiworkdeck.com。"
+ }
+}

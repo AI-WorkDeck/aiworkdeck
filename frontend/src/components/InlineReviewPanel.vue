@@ -102,6 +102,7 @@ import {
 } from '@/utils/inlineReviewGrouping.js'
 import { writingReviewersText } from '@/utils/writingReviewModels.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
+import { topUpClosed } from '@/utils/siteLinks.js'
 
 // 后端 DocInsightService.DEEP_REASON_* 下发的码。表里没有的只显示基础那句，
 // 绝不把码本身露给用户。
@@ -110,6 +111,8 @@ const DEEP_REASONS = new Set([
   'DEEP_RATE_LIMITED', 'DEEP_QUOTA', 'DEEP_TOO_LONG', 'DEEP_MODEL_UNAVAILABLE', 'DEEP_REGION', 'DEEP_FAILED',
   'DEEP_SIGNED_OUT',
 ])
+// 品牌在这个站点不卖充值时，额度用完那句改说找运营方
+const reasonKey = (code) => (code === 'DEEP_QUOTA' && topUpClosed() ? 'errors.noTopUp.creditsUsedUp' : 'editor.inlineReview.deepReason.' + code)
 const ERRORS = new Set(['REVIEW_INLINE_REVISIONS', 'REVIEW_SNAPSHOT_FAILED', 'REVIEW_FAILED', 'REVIEW_DEEP_INCOMPLETE'])
 
 export default {
@@ -156,7 +159,7 @@ export default {
     autoPausedText() {
       const code = (this.state && this.state.autoBlocked) || ''
       if (!DEEP_REASONS.has(code)) return ''
-      return this.$t('editor.inlineReview.autoPaused') + ' ' + this.$t('editor.inlineReview.deepReason.' + code)
+      return this.$t('editor.inlineReview.autoPaused') + ' ' + this.$t(reasonKey(code))
     },
     noteText() {
       const msg = (this.state && this.state.message) || ''
@@ -164,7 +167,7 @@ export default {
       const base = ERRORS.has(msg) ? this.$t('editor.inlineReview.err.' + msg) : this.$t('editor.inlineReview.error')
       if (msg !== 'REVIEW_DEEP_INCOMPLETE') return base
       const code = (this.state && this.state.deepReason) || ''
-      const reason = DEEP_REASONS.has(code) ? ' ' + this.$t('editor.inlineReview.deepReason.' + code) : ''
+      const reason = DEEP_REASONS.has(code) ? ' ' + this.$t(reasonKey(code)) : ''
       const retried = this.state && this.state.deepRetried ? ' ' + this.$t('editor.inlineReview.deepRetried') : ''
       return base + reason + retried
     },

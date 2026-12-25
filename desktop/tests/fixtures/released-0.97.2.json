@@ -1,0 +1,44 @@
+{
+  "_source": "Read on 2026-12-23 from the running code of the released AI.WorkDeck-0.97.2-arm64.dmg (SHA-256 e4e991f78e20c6778885bbd3d1d3824d7cffdd3f1f36e65e77c9206517f2f2f0, as named in its signed update manifest). What existing installations have on disk and expect. Do not regenerate it from the source or from the brand folder.",
+  "version": "0.97.2",
+  "bundleId": "com.aiworkdeck.desktop",
+  "bundle": "AI WorkDeck.app",
+  "installers": [
+    "AI.WorkDeck-0.97.2-arm64.dmg",
+    "AI.WorkDeck.Setup.0.97.2.exe"
+  ],
+  "packageName": "aiworkdeck-desktop",
+  "productName": null,
+  "profileName": "aiworkdeck-desktop",
+  "dataDir": ".aiworkdeck",
+  "ports": [5269, 5369, 5169],
+  "update": {
+    "cn": [
+      "https://www.aiworkdeck.com/update/desktop/manifest.json",
+      "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json"
+    ],
+    "intl": [
+      "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json",
+      "https://www.aiworkdeck.com/update/desktop/manifest.json"
+    ],
+    "none": [
+      "https://www.aiworkdeck.com/update/desktop/manifest.json",
+      "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json"
+    ],
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=\n-----END PUBLIC KEY-----"
+  },
+  "releaseBuild": "true",
+  "modelMarker": ".aiworkdeck-complete",
+  "compare": [
+    ["0.98.0", "0.97.2", 1],
+    ["0.97.2", "0.97.2", 0],
+    ["0.97.10", "0.97.9", 1],
+    ["0.98.0-rc.1", "0.98.0", -1],
+    ["0.98.0-rc.1", "0.97.2", -1],
+    ["0.98.0-aiworkdeck.1", "0.98.0", -1],
+    ["1.0.0", "0.99.9", 1],
+    ["x", "0.1.0", -1],
+    ["0.98", "0.97.2", -1],
+    ["", "", 0]
+  ]
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 // C1: device-local state of plugin-served host entries (awd.ui.setEntry). Kept in uni storage,
-// keyed by the connected AI WorkDeck account; never sent to any server. Without a connected
+// keyed by the connected product account; never sent to any server. Without a connected
 // account nothing is shown and nothing is stored.
 import { reactive } from 'vue'
 import { loadIdentityProfile, PROFILE_SOURCE } from '@/services/accountProfile.js'

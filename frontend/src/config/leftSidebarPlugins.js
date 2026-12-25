@@ -247,7 +247,7 @@ export function isVoiceGroupMember(skillId) {
  * 左栏列表 / 整页已安装 tab / 详情页）。成员一个都没扫到时返回 null。
  *
  * 字段口径：名称用 rail 位同一份 label；描述是合并后的专门文案；版本/作者取
- * 首个成员（两者都是随包内置的 AI Workdeck v1.0.0）；触发词/工具取并集
+ * 首个成员（两者都是随包内置的 v1.0.0）；触发词/工具取并集
  * （详情页「什么时候用」如实展示两块能力）；enabled = 任一成员启用。
  */
 export function buildVoiceGroupSkill(skills) {

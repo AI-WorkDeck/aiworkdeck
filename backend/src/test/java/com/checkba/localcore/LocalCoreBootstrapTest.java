@@ -637,7 +637,7 @@ class LocalCoreBootstrapTest {
         String yml = new String(getClass().getResourceAsStream("/application-desktop.yml").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("url:\\s*(jdbc:h2:file:\\S+)").matcher(yml);
         org.junit.jupiter.api.Assertions.assertTrue(m.find(), "desktop datasource url");
-        String url = m.group(1).replace("${user.home}", home.toString());
+        String url = m.group(1).replace("${awd.data-dir}", home.resolve(".aiworkdeck").toString());
         org.junit.jupiter.api.Assertions.assertTrue(url.contains(";OPTIMIZE_REUSE_RESULTS=FALSE"), url);
         org.junit.jupiter.api.Assertions.assertEquals(home.resolve(".aiworkdeck/local.mv.db").normalize(), LocalCoreBootstrap.h2File(url));
     }

@@ -492,7 +492,8 @@ export default {
         case 'UNAUTHORIZED':
           return { label: 'insight.goConnectAccount', nav: 'account' }
         case 'NO_CREDITS':
-          return { label: 'insight.goRecharge', nav: 'account' }
+          // a brand that sells no top-up says so in the panel context
+          return globalThis.awd?.context?.brand?.offers?.topUp === false ? null : { label: 'insight.goRecharge', nav: 'account' }
         default:
           return null
       }

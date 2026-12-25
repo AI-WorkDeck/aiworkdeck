@@ -88,7 +88,6 @@ export default {
   "ocrLocalFailedConfirm": "Cloud-Erkennung verwenden",
   "ocrAlreadySearchable": "„{name}“ hat bereits eine Textebene und ist durchsuchbar; es wurde keine neue Datei erstellt",
   "ocrStopped": "Angehalten; {count} Datei(en) nicht verarbeitet",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Tab-Aktionen",
     "close": "Schließen",

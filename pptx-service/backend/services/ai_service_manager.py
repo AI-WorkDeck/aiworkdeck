@@ -107,6 +107,7 @@ def _model_config_key(model_config: Dict[str, Any]) -> tuple:
         model_config.get('image_model'),
         json.dumps(model_config.get('text_provider_routing'), sort_keys=True),
         json.dumps(model_config.get('image_provider_routing'), sort_keys=True),
+        str(bool(model_config.get('image_openrouter'))),
     )
 
 
@@ -173,7 +174,8 @@ def create_ai_service_with_config(model_config: Dict[str, Any]) -> AIService:
             text_provider = OpenAITextProvider(api_key=api_key, api_base=api_base, model=text_model,
                                                provider_routing=model_config.get('text_provider_routing'))
             image_provider = OpenAIImageProvider(api_key=api_key, api_base=api_base, model=image_model,
-                                                 provider_routing=model_config.get('image_provider_routing'))
+                                                 provider_routing=model_config.get('image_provider_routing'),
+                                                 openrouter=bool(model_config.get('image_openrouter')))
 
         service = AIService(text_provider=text_provider, image_provider=image_provider)
         _dynamic_service_cache[key] = service

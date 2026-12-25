@@ -417,9 +417,9 @@ public class ClientInvitationService {
     public ProjectInvitation validateCode(String code) {
         ProjectInvitation invitation = invitationRepository.findByAccessCode(code)
                 .orElseThrow(() -> isChatInvitationCode(code)
-                        ? new ChatInvitationCodeException(LangText.of(
-                                "这是项目沟通的群聊邀请码，不能在客户门户使用。请登录 AI WorkDeck 应用，在「消息中心 → 对话 → 邀请码加入」中输入。",
-                                "This is a project chat invitation code, not a client portal access code. Sign in to the AI WorkDeck app and enter it under Message Center → Conversations → Join with invite code."))
+                        ? new ChatInvitationCodeException(LangText.branded(
+                                "这是项目沟通的群聊邀请码，不能在客户门户使用。请登录 [[brand]] 应用，在「消息中心 → 对话 → 邀请码加入」中输入。",
+                                "This is a project chat invitation code, not a client portal access code. Sign in to the [[brand]] app and enter it under Message Center → Conversations → Join with invite code."))
                         : new IllegalArgumentException(LangText.of("访问码无效", "Invalid access code")));
         // 已作废的码必须在这里挡住：过了这一关 createClientUser 会无条件把持码人
         // 重新加成 CLIENT 成员，被移出的客户就自己回到项目里了。

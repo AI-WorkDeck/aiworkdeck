@@ -597,7 +597,7 @@
         @cancel="handleFilePickerCancel"
       />
 
-      <!-- Invite Modal (Refactored to AI WorkDeck) -->
+      <!-- Invite Modal -->
       <!-- Invite Member Dialog -->
       <InviteMemberDialog
         v-model:visible="showInviteModal"
@@ -2623,7 +2623,7 @@
       <view class="status-sep"></view>
       <view class="status-item status-brand">
         <view class="status-dot mint"></view>
-        <text>AI WorkDeck</text>
+        <text>{{ $t('common.productName') }}</text>
       </view>
     </view>
     <ScratchTransferDialog v-if="showScratchTransfer && isScratchWorkspace" :key="projectId" :source-project-id="projectId" :before-copy="prepareScratchCopy" :files="chatWorkspaceFiles.filter(f => !f.isDirectory)" :conversations="chatHistoryList" @close="showScratchTransfer = false" @copied="handleScratchCopied" />
@@ -2778,6 +2778,7 @@ import {
   getCurrentUser as getCurrentUserApi, // 顶栏头像：补一次真实接口，本地缓存只是首屏兜底
   registerMeetingFromFile, // 右键转写：音频文件注册进会议录音面板（dev-board#227）
   getDocInsight, // 「依据」实体索引预取：窗格关着也要能 Cmd 点正文（dev-board#541）
+  packInfo,
   optionalComponents, // 首次启动的「可选组件」面板（随启动落点从项目列表页搬来，dev-board#1047）
   // 三方合并：逐份落盘 + 三语境收尾（useDocumentMerge 的依赖，spec §5.2）
   postMergeResolveFile,
@@ -2924,8 +2925,10 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import { HAS_PACKS, IS_DEFAULT_BRAND } from '@/config/brand.js'
 import {
   shouldPromptOptionalComponents,
+  offeredComponents,
   mergePromptedPackIds,
   PROMPTED_PREF_KEY,
   PROMPTED_PACKS_PREF_KEY,
@@ -5360,7 +5363,7 @@ export default {
       this.mergeElapsedTick = Date.now()
       this._mergeElapsedTimer = setInterval(() => { this.mergeElapsedTick = Date.now() }, 1000)
     },
-    // IDE 化窗口标题：「文件名 — 项目名 — AI WorkDeck」（Electron 窗口标题跟随 document.title）
+    // IDE 化窗口标题：「文件名 — 项目名 — 产品名」（Electron 窗口标题跟随 document.title）
     'project.name'() { this.updateWindowTitle() },
     activeFileIdLeft() { this.updateWindowTitle(); this.pushMenuState(); this.ensureActiveTabVisible('left'); this.syncFileTreeSelectionWithActiveTab(); this.recheckCollabIfStale() },
     // 菜单栏的勾选/置灰跟着这些走。编辑器与 AI 面板内部的状态走 @menu-state
@@ -5741,7 +5744,7 @@ export default {
           : ''
         if (activeTitle) parts.push(activeTitle)
         if (this.hasNamedProject && this.project && this.project.name) parts.push(this.project.name)
-        parts.push('AI WorkDeck')
+        parts.push(this.$t('common.productName'))
         document.title = parts.join(' — ')
       } catch (e) { /* 标题失败不影响功能 */ }
     },
@@ -7932,7 +7935,8 @@ export default {
           host.update ? host.update.status() : Promise.resolve(null),
         ])
         const unwrap = (v) => (v && v.value !== undefined ? v.value : v)
-        const items = (res && res.components) || []
+        let items = (res && res.components) || []
+        if (!IS_DEFAULT_BRAND) items = await offeredComponents(items, { hasPacks: HAS_PACKS, packInfo })
         const promptedPackIds = unwrap(promptedPacks)
         this.optionalComponentsAppVersion = (status && status.appVersion) || ''
         const shouldShow = shouldPromptOptionalComponents({
@@ -9148,7 +9152,7 @@ export default {
            ? file.name.substring(0, maxLen) + '...'
            : file.name
 
-       // Use AI WorkDeck brand colors for the tag
+       // Use the brand colors for the tag
        const tagHtml = `<span class="ai-tag" contenteditable="false" data-file-id="${file.id || file.fileId}" data-full-name="${file.name}" title="${file.name}" style="background: linear-gradient(135deg, var(--awd-accent) 0%, #2D7A52 100%); color: #FFFFFF; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 4px; box-shadow: 0 1px 3px rgba(46, 90, 80,0.2);">@${displayName}</span>&nbsp;`
 
 

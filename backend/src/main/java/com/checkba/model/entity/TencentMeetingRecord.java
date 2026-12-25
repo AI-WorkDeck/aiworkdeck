@@ -31,7 +31,7 @@ public class TencentMeetingRecord {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    /** 关联的 AI WorkDeck 项目 ID（可选，未关联时仅在用户空间展示） */
+    /** 关联的 本产品 项目 ID（可选，未关联时仅在用户空间展示） */
     private Long projectId;
 
     /** 所属系统用户 ID */

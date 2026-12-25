@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
 import org.springframework.http.HttpStatus;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,8 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -147,5 +150,39 @@ class SkillControllerSkillMdTest {
             assertTrue(exported.contains("name: sample-legal-skill"));
             assertTrue(exported.contains("license: MIT"));
         }
+    }
+
+    @Test
+    @DisplayName("A SKILL.md delivered with the app is no import: it can be switched off but not overwritten; a copy of the user's own is one")
+    void preinstalledSkillMdIsNotAnImport() throws Exception {
+        Path delivered = tempDir.resolve("app/sample-legal-skill/SKILL.md");
+        Files.createDirectories(delivered.getParent());
+        Files.writeString(delivered, SAMPLE_SKILL_MD);
+        SkillProperties props = new SkillProperties();
+        props.setDir(tempDir.resolve("user").toString());
+        props.setBuiltinDir(tempDir.resolve("app").toString());
+        SkillRegistry skills = new SkillRegistry(props, null, new PluginService(), null);
+        skills.init();
+        SkillController c = new SkillController(skills, null, mock(UserRepository.class), mock(AdminAccessService.class),
+                mock(TelemetryService.class), mock(NativePackService.class));
+
+        // The app offers Uninstall for importedFormat "skill-md" (MarketDetailPane.vue)
+        assertNull(c.listSkills().get(0).getImportedFormat());
+
+        skills.setActivationMode("sample-legal-skill", SkillRegistry.ActivationMode.DISABLED);
+        assertEquals("disabled", c.listSkills().get(0).getActivationMode());
+        skills.setActivationMode("sample-legal-skill", SkillRegistry.ActivationMode.AUTO);
+        assertEquals("auto", c.listSkills().get(0).getActivationMode());
+
+        SkillMarkdownPackageService packages = new SkillMarkdownPackageService(props, skills);
+        var same = packages.parse(SAMPLE_SKILL_MD, "SKILL.md", List.of());
+        assertThrows(IllegalArgumentException.class, () -> packages.importPackage(same, true));
+        assertTrue(Files.exists(delivered));
+
+        Path own = tempDir.resolve("user/sample-legal-skill/SKILL.md");
+        Files.createDirectories(own.getParent());
+        Files.writeString(own, SAMPLE_SKILL_MD);
+        skills.rescan();
+        assertEquals("skill-md", c.listSkills().get(0).getImportedFormat());
     }
 }

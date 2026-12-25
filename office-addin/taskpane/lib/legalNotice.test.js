@@ -24,6 +24,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { renderLegalNoticeHtml } from '../../legal-notice-html.mjs'
+import { brandDictionary } from './brand.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 /** office-addin/ 根目录（两个入口页在这里） */
@@ -163,8 +164,9 @@ test('legal footer follows each registered locale when the language changes', as
   try {
     for (const code of i18n.SUPPORTED_LOCALE_CODES) {
       const mod = await import(`../locales/${code}.js`)
-      const dictionary = mod.default || mod.ZH || mod.EN
-      i18n.registerLocaleDictionary(code, dictionary)
+      const source = mod.default || mod.ZH || mod.EN
+      const dictionary = brandDictionary(code, source)
+      i18n.registerLocaleDictionary(code, source)
       i18n.setLang(code)
       assert.equal(nodes[0].textContent, dictionary.legalCopyright, code)
       assert.equal(nodes[1].textContent, dictionary.legalLicenseTrademark, code)
@@ -184,7 +186,7 @@ test('Q10：折叠行与三条链接文字都走词典（zh-TW 不再显示简�
   for (const key of ['legalSummary', 'legalSourceLink', 'legalLicenseLink', 'legalTrademarkLink']) {
     assert.equal((footer.match(new RegExp(`data-legal-i18n="${key}"`, 'g')) || []).length, 2, `${key} 中英两份都要挂`)
   }
-  const zhTW = (await import('../locales/zh-TW.js')).default
+  const zhTW = brandDictionary('zh-TW', (await import('../locales/zh-TW.js')).default)
   assert.equal(zhTW.legalSummary, 'AI WorkDeck · AGPL-3.0 · 原始碼 · 授權條款 · 商標宣告')
   for (const key of ['legalSourceLink', 'legalLicenseLink', 'legalTrademarkLink']) {
     assert.doesNotMatch(zhTW[key], /[源代码许可证说明]{2}/)

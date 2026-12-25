@@ -149,7 +149,7 @@ export default {
   },
   "client": {
     "chat": {
-      "chatInviteCode": "هذه الدعوة مخصصة لحسابات AI WorkDeck. يمكنك التواصل مع محاميك في دردشة المشروع هنا.",
+      "chatInviteCode": "هذه الدعوة مخصصة لحسابات [[brand]]. يمكنك التواصل مع محاميك في دردشة المشروع هنا.",
       "openChat": "فتح دردشة المشروع",
       "joinFirst": "ادخل المشروع أولاً باستخدام رمز الوصول الذي أرسله إليك محاميك، ثم استخدم دردشة المشروع.",
       "title": "الدردشة الخاصة بالمشروع",
@@ -181,7 +181,7 @@ export default {
     "joining": "جارٍ الانضمام…",
     "caseLibrary": "مكتبة القضايا",
     "officialCaseLibrary": "مكتبة القضايا الرسمية",
-    "personalWorkspaceHint": "تبقى المشاريع المنضم إليها في علامة التبويب هذه. يمكنك الاستمرار في استخدام بقية ميزات AI WorkDeck.",
+    "personalWorkspaceHint": "تبقى المشاريع المنضم إليها في علامة التبويب هذه. يمكنك الاستمرار في استخدام بقية ميزات [[brand]].",
     "stepConnectTitle": "1. الاتصال باستخدام رمز وصول",
     "stepConnectDesc": "استخدم رمز محاميك للاتصال بالمشروع المدعو دون تغيير حسابك الرئيسي أو ملفاتك المحلية.",
     "stepConnectDescPortal": "أدخل رمز الوصول الذي أرسله محاميك لعرض قائمة المستندات المطلوب تجهيزها.",
@@ -241,7 +241,7 @@ export default {
     "sourceCode": "الكود المصدري",
     "fallbackProject": "مشروع مدعو {id}",
     "fallbackFile": "ملف",
-    "notificationTitle": "AI WorkDeck · العناية الواجبة",
+    "notificationTitle": "[[brand]] · العناية الواجبة",
     "reasonSeparator": ": ",
     "status": {
       "category": "فئة المستندات",

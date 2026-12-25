@@ -88,7 +88,6 @@ export default {
   "ocrLocalFailedConfirm": "Usa il riconoscimento nel cloud",
   "ocrAlreadySearchable": "«{name}» ha già un livello di testo ed è ricercabile; non è stato creato alcun nuovo file",
   "ocrStopped": "Interrotto; {count} file non elaborati",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Azioni scheda",
     "close": "Chiudi",

@@ -47,7 +47,7 @@ public class PlatformCreditsGate {
 
     @Autowired
     public PlatformCreditsGate(AccountService accountService, PlatformAiChannel channel,
-                               @Value("${security.license.dir:${user.home}/.aiworkdeck}") String stateDir) {
+                               @Value("${security.license.dir:${awd.data-dir}}") String stateDir) {
         this(accountService, channel, System::currentTimeMillis, PlatformCreditsGate::daemon,
                 Path.of(stateDir, "platform-credits.json"));
     }
@@ -112,7 +112,7 @@ public class PlatformCreditsGate {
         record(owner, credits);
         if (creditsCents <= 0L) {
             throw new AccountException(AccountException.Kind.CONFLICT,
-                    LangText.of("账户 Credits 余额不足，充值后即可继续使用", "Your Credits balance is insufficient. Top up to continue"),
+                    com.checkba.service.account.TopUp.text("creditsUsedUp", "账户 Credits 余额不足，充值后即可继续使用", "Your Credits balance is insufficient. Top up to continue"),
                     "no_credits");
         }
     }

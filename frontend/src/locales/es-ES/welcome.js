@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Aún no hay proyectos. Cree una carpeta de proyecto o abra una carpeta de asunto que ya esté en este equipo.",
   "recentCurrent": "Proyecto actual",
   "recentUpdated": "Modificado el {date}",
-  "guideStart": "Empiece con AI WorkDeck",
+  "guideStart": "Empiece con [[brand]]",
   "guideStartDesc": "El flujo de incorporación en nuestro sitio web: cree un proyecto, añada materiales y deje que la IA redacte.",
   "guideAiEdit": "Deje que la IA revise un documento",
   "guideAiEditDesc": "Vea cómo los abogados lo utilizan para revisar contratos, redactar escritos y verificar materiales.",

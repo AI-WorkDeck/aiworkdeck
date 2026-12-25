@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { t } from './i18n.js'
-import { createWpsTemporaryPath } from './wpsNativeServices.js'
+import { createWpsTemporaryPath, isWpsTemporaryPath } from './wpsNativeServices.js'
 import { createProjectFile, uploadFileBytes } from './api.js'
 
 export const FILE_OPERATION_COMMANDS = Object.freeze(['file_create', 'file_open', 'file_save', 'file_export_pdf'])
@@ -189,7 +189,7 @@ export async function executeFileOperation(command, args = {}, env = {}) {
       }
       throw error
     }
-    const temporary = env.family === 'wps' && /[\\/]aiworkdeck-[0-9a-f-]+\.(docx|xlsx|pptx)$/i.test(String(wpsDocument(env).FullName || ''))
+    const temporary = env.family === 'wps' && isWpsTemporaryPath(wpsDocument(env).FullName)
     return { saved: true, destination: 'host', sourceIdentity, currentIdentity: current(env), requiresSessionRebind: true,
       ...(temporary ? { temporary: true, requiresSaveAs: true } : {}) }
   }

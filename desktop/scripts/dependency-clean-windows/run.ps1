@@ -95,15 +95,18 @@ try {
     $classpath = "$resources\backend\app.jar;$resources\backend\lib\*"
     & "$env:JAVA_HOME\bin\javac.exe" -encoding UTF-8 --release 17 -cp $classpath -d $root "$PSScriptRoot\DependencyProbe.java" "$PSScriptRoot\RuntimeInstallProbe.java"
     if ($LASTEXITCODE -ne 0) { throw 'Cannot compile probe against installed production classes' }
-    $config = Get-Content 'backend/src/main/resources/application.yml' -Raw
-    $publicKey = [regex]::Match($config, '(?s)-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----').Value -replace '(?m)^\s+', ''
+    # The keys of the brand this package was built for (trust.packKeys, else trust.registryKeys)
+    $brandDir = if ($env:AWD_BRAND_DIR) { $env:AWD_BRAND_DIR } else { Join-Path (Get-Location).Path 'brand/aiworkdeck' }
+    $trust = (Get-Content (Join-Path $brandDir 'brand.json') -Raw -Encoding UTF8 | ConvertFrom-Json).trust
+    $keyFiles = if ($trust.PSObject.Properties['packKeys']) { $trust.packKeys } else { $trust.registryKeys }
+    $publicKey = @($keyFiles | ForEach-Object { (Get-Content (Join-Path $brandDir $_) -Raw).Trim() }) -join "`n"
     if (-not $publicKey) { throw 'Missing published pack verification key' }
     $publicKey | Set-Content "$root\public.pem" -Encoding ascii
     $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
     Copy-Item 'official-plugins/dpia-workbench' "$root\dpia-workbench" -Recurse
     # Copy only the acceptance inputs into the standard user's writable test root.
     # No checkout credentials, development dependencies or unrelated files are inherited.
-    foreach ($file in @('backend/src/main/resources/application.yml','desktop/package.json',
+    foreach ($file in @('desktop/package.json','desktop/main/brand.js',
         'desktop/main/services/model-fetch.py','desktop/main/services/model-inventory.js','desktop/main/services/pysvc-runtime.js',
         'asr-service/app.py','asr-service/tests/real_inference.py','kokoro-service/app.py',
         'desktop/scripts/dependency-clean-windows/model-prepare.cjs','desktop/scripts/dependency-clean-windows/real-models.ps1')) {
@@ -111,6 +114,7 @@ try {
         New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
         Copy-Item -LiteralPath $file -Destination $destination
     }
+    Copy-Item 'brand' "$root\source\brand" -Recurse
     # Powershell child initializes the new real profile, validates the token, and drops inherited
     # overrides. A standard user cannot turn a dependency install failure into an admin success.
     @'

@@ -15,7 +15,7 @@ export default {
   "recentEmpty": "Belum ada proyek. Buat folder proyek, atau buka folder perkara yang sudah ada di komputer ini.",
   "recentCurrent": "Proyek saat ini",
   "recentUpdated": "Diubah {date}",
-  "guideStart": "Mulai dengan AI WorkDeck",
+  "guideStart": "Mulai dengan [[brand]]",
   "guideStartDesc": "Alur orientasi di situs web kami: buat proyek, tambahkan materi, biarkan AI menyusun draf.",
   "guideAiEdit": "Biarkan AI merevisi dokumen",
   "guideAiEditDesc": "Lihat bagaimana para advokat menggunakannya untuk merevisi kontrak, menyusun draf gugatan, dan memeriksa materi.",

@@ -22,7 +22,7 @@ export default {
   "tierDisabled": "Ainda não disponível",
   "tierDisabledNote": "Ainda não abrimos este serviço; não se trata de um erro. Ele ficará disponível aqui assim que for liberado.",
   "holdNotice": "{credits} Credits estão reservados por uma transcrição em andamento; o valor final será liquidado quando ela terminar.",
-  "tierPlatformNote": "Fornecido pelo AI WorkDeck e cobrado em Credits do saldo da sua conta conforme o uso, para que você não precise abrir uma conta diretamente no fornecedor.",
+  "tierPlatformNote": "Fornecido pelo [[brand]] e cobrado em Credits do saldo da sua conta conforme o uso, para que você não precise abrir uma conta diretamente no fornecedor.",
   "tierLocalNote": "Executado neste dispositivo. Nenhum dado sai da máquina e nenhum Credits é consumido.",
   "notConnectedTitle": "Nenhuma conta conectada ainda",
   "notConnectedBody": "Os serviços fornecidos pela plataforma são liquidados na sua conta do site. Cole uma chave de conta iniciada por awdk_ na página da conta para conectar.",
@@ -46,7 +46,7 @@ export default {
   "budgetInvalid": "Valor inválido. Use 0 para desativar o limite.",
   "lowBalanceNotice": "O saldo da conta é de {credits} Credits, abaixo do limite configurado de {threshold} Credits.",
   "aiRowName": "Chat e Redação com IA",
-  "aiRowDesc": "A IA não usa este caminho: as requisições aos modelos vão diretamente deste dispositivo para o provedor escolhido e nunca passam pelos servidores do AI WorkDeck. Provedor, modelo e saldo da conta são configurados em Configurações de IA.",
+  "aiRowDesc": "A IA não usa este caminho: as requisições aos modelos vão diretamente deste dispositivo para o provedor escolhido e nunca passam pelos servidores do [[brand]]. Provedor, modelo e saldo da conta são configurados em Configurações de IA.",
   "goAiSettings": "Abrir Configurações de IA",
   "localAsrPending": "O modelo de transcrição local ainda não foi baixado, por isso a opção \"Neste dispositivo\" ainda não está disponível. Ative \"Manter gravações neste dispositivo\" no painel de reunião para baixá-lo lá (cerca de 1,5 GB) ou baixe-o em Componentes."
 }

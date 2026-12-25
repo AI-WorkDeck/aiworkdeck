@@ -300,7 +300,7 @@ public class VaultSyncService {
     }
 
     private static Path syncHome() {
-        return Path.of(System.getProperty("user.home"), ".aiworkdeck", "vault-sync");
+        return com.checkba.brand.BrandConfig.get().dataDir().resolve("vault-sync");
     }
 
     /**

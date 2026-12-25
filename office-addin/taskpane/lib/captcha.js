@@ -4,7 +4,7 @@
  * 人机验证控件（Office 插件任务窗格）。
  *
  * 第三份实现，三边逻辑必须一致，改一边要看另外两边：
- * - 官网 `aiworkdeck_website/components/captcha/Captcha.tsx`（React）
+ * - 官网 `components/captcha/Captcha.tsx`（React）
  * - 桌面端 `frontend/src/utils/captcha.js`（uni-app 无框架版）
  * - 本文件（插件任务窗格，Vue 3 + Vite）
  *

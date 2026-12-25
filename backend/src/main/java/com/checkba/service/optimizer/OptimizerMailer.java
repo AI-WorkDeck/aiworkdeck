@@ -176,7 +176,7 @@ public class OptimizerMailer implements OptimizerNotifier {
         sb.append("\n--\n")
                 .append("附件裸地址在浏览器里会 403（要带凭据），命令行取用取件密钥：\n")
                 .append("  curl -H \"X-Optimizer-Token: <你的 token>\" '<附件地址>' -o shot.png\n")
-                .append("这封信由 AI WorkDeck 优化者自动发出。**回信不会被系统读取**——\n")
+                .append(com.checkba.service.LangText.zh("这封信由 [[brand]] 优化者自动发出。**回信不会被系统读取**——\n"))
                 .append("要推进就直接去改代码，或把这条反馈的 status 改掉（反馈 ").append(FeedbackRef.label(fb))
                 .append("：").append(source.inboxOf(fb)).append(" 的表 user_feedback，id=")
                 .append(fb.getId()).append("）。\n");

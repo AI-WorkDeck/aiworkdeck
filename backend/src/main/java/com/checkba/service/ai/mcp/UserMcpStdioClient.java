@@ -217,7 +217,7 @@ public class UserMcpStdioClient {
 
         void initialize() {
             JsonNode result = rpc("initialize", Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of(),
-                    "clientInfo", Map.of("name", "AIWorkDeck", "version", "1.0")));
+                    "clientInfo", Map.of("name", com.checkba.brand.BrandConfig.get().text("name.ascii"), "version", "1.0")));
             if (!VERSIONS.contains(result.path("protocolVersion").asText()) || !result.path("capabilities").path("tools").isObject()) throw protocol();
             send(Map.of("jsonrpc", "2.0", "method", "notifications/initialized"));
         }

@@ -172,7 +172,7 @@
       document.getElementById('doc-insert').onclick = async function () {
         try {
           await awd.doc.insertText('（来自 Hello Web 插件的问候）');
-          showDoc('已插入——Writer 文档里这是一条署名 AI WorkDeck 的修订，可接受/拒绝');
+          showDoc('已插入——Writer 文档里这是一条署名为宿主应用的修订，可接受/拒绝');
         } catch (e) { showDoc('插入失败：' + (e.code || '') + ' ' + e.message); }
       };
 

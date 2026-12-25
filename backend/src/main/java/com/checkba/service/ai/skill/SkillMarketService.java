@@ -162,6 +162,7 @@ public class SkillMarketService {
             view.setPurchased(view.getPriceCents() > 0 && view.getId() != null
                     && purchaseGate.purchased(MarketPurchaseGate.skillFeature(view.getId())));
         }
+        list.removeIf(view -> !purchaseGate.isListed(view.getPriceCents(), view.isPurchased()));
         purchaseGate.assertConnection(connection);
         return list;
     }

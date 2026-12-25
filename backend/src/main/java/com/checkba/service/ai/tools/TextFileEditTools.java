@@ -188,7 +188,7 @@ public class TextFileEditTools implements AgentToolComponent {
             }
         }
         // 拿不到会话用户就署 AI：这条路只有 AI 工具会走，比泛称「用户」更如实
-        return "AI WorkDeck";
+        return com.checkba.brand.BrandConfig.get().text("ids.documentAiAuthor");
     }
 
     static int countOccurrences(String text, String find) {

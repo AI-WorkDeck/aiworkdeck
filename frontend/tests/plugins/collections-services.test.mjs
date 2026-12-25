@@ -3,6 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import '../_lib/our-offers.mjs'
 const source = readFileSync(new URL('../../src/utils/pluginCollectionServices.js', import.meta.url), 'utf8')
 const body = source.replace(/^import[\s\S]*?from '[^']*'\n/gm, '').replace(/^export /gm, '') + '\nreturn createPluginCollectionServices'
 const envelope = data => ({ code: 0, data })

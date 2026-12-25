@@ -36,7 +36,7 @@ export default {
   "reopenCheckout": "Buka semula halaman pembayaran",
   "checkPaymentStatus": "Saya telah bayar — semak sekarang",
   "confirmSubscribe": "Bayar {amount} untuk buka kunci",
-  "signInRequiredNotice": "Sambungkan akaun AI WorkDeck anda untuk membeli pas",
+  "signInRequiredNotice": "Sambungkan akaun [[brand]] anda untuk membeli pas",
   "extractSpendTitle": "Sahkan kos pengekstrakan AI",
   "extractSpendBody": "{plugin} akan memanggil AI kira-kira {calls} kali, dengan anggaran kos kira-kira {amount}. Jumlah akhir dikira selepas proses selesai. Mulakan pengekstrakan?",
   "extractSpendBodyNoAmount": "{plugin} akan memanggil AI kira-kira {calls} kali. Kos dikira selepas proses selesai. Mulakan pengekstrakan?",

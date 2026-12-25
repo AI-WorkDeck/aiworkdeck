@@ -9,6 +9,7 @@ The Myers plan is a direct adaptation of office_thread.js minimalEdits; text
 with paragraph breaks or surrogate pairs uses Writer's whole-range path.
 """
 from contextlib import contextmanager
+import os
 import re
 import native_document_uno as document
 
@@ -221,7 +222,7 @@ def mutation(model, uno_mod, context, agent, title=None):
         raise RuntimeError('EDIT_OUTCOME_UNKNOWN: undo context could not be entered: ' + str(error)) from error
     try:
         if access:
-            write_author(access, 'AI WorkDeck', '')
+            write_author(access, os.environ['AWD_AI_AUTHOR'], '')
         yield
     except Exception as error:
         raise RuntimeError('EDIT_OUTCOME_UNKNOWN: ' + str(error)) from error

@@ -7,19 +7,21 @@ process.env.LOWA_FETCH_IDLE_MS = '300'
 const test = require('node:test')
 const assert = require('node:assert')
 const http = require('node:http')
+const { createHash } = require('node:crypto')
 const { runtimeReusable, get } = require('../scripts/fetch-lowa-assets')
 
+const stamp = (base) => ({ base: createHash('sha256').update(base).digest('hex') })
 const R11 = 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zh-r11/'
 
 test('a runtime stamped with the same versioned https base is reused', () => {
-  assert.equal(runtimeReusable({ base: R11 }, R11), true)
+  assert.equal(runtimeReusable(stamp(R11), R11), true)
 })
 
 test('a different engine version, a missing stamp or a local file:// build always re-fetches', () => {
-  assert.equal(runtimeReusable({ base: 'https://www.aiworkdeck.com/lowa-engine/24.2.8-zhcn-r10/' }, R11), false)
+  assert.equal(runtimeReusable(stamp('https://www.aiworkdeck.com/lowa-engine/24.2.8-zhcn-r10/'), R11), false)
   assert.equal(runtimeReusable(null, R11), false)
   assert.equal(runtimeReusable({}, R11), false)
-  assert.equal(runtimeReusable({ base: 'file:///tmp/lowa/' }, 'file:///tmp/lowa/'), false)
+  assert.equal(runtimeReusable(stamp('file:///tmp/lowa/'), 'file:///tmp/lowa/'), false)
 })
 
 test('a connection that stalls mid-body fails the attempt instead of hanging', async () => {
