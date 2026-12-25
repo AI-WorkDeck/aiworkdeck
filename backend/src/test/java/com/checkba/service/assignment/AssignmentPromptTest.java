@@ -496,7 +496,7 @@ class AssignmentPromptTest {
         assertTrue(zh.contains("也不要因新进来的是某一方文书（如被告答辩状）就默认代理该方"), zh);
         assertTrue(zh.contains("风险清单与核查要点"), zh);
         assertTrue(zh.contains("我方（被告方）") && zh.contains("站在被告立场"), zh);
-        assertTrue(zh.contains("项目记忆中注明委托方"), zh);
+        assertTrue(zh.contains("在交办内容里注明委托方") && !zh.contains("项目记忆"), zh);
         assertTrue(zh.contains("严格按该方立场分析"), zh);
 
         String en = AppLanguageScope.call("en-US", () -> AssignmentPrompt.build(a(),
@@ -505,7 +505,7 @@ class AssignmentPromptTest {
         assertTrue(en.contains("never assume or fabricate which party the lawyer represents"), en);
         assertTrue(en.contains("Defendant's Answer"), en);
         assertTrue(en.contains("Risk Checklist & Key Points to Verify"), en);
-        assertTrue(en.contains("project memory"), en);
+        assertTrue(en.contains("states their client side in the standing instruction") && !en.contains("project memory"), en);
         assertTrue(en.contains("follow that stated party posture strictly"), en);
     }
 

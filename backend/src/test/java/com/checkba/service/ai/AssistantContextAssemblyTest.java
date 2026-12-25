@@ -223,7 +223,37 @@ class AssistantContextAssemblyTest {
         assertTrue(s.indexOf("> 说话简短，先给结论。") < s.indexOf("## 固定规则") && s.contains("- 客户都用全称\n"));
         assertFalse(s.contains("张三案") || s.contains("list_matters") || s.contains("assistant_remember"),
                 "a run sees no other matter and gets no chat-only tools");
+        verify(memory, never()).getProjectMemory(any());
+    }
+
+    /** 运行不读案件与个人记忆，助理记住的事照旧；对话照旧都读。 */
+    @Test
+    void aRunReadsNoMatterOrPersonalMemory() {
+        var documents = mock(com.checkba.service.ai.memory.document.MemoryDocumentService.class);
+        when(documents.contextIndexes(any(), any(), anyInt())).thenReturn("INDEX");
+        assembler.setMemoryDocumentServiceForTest(documents);
+        assembler.setAssistantChatPolicy(policy);
+        when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        when(policy.assistantForRun("run-conv")).thenReturn(Optional.of(assistant));
+        assertTrue(assemble("run-conv", AgentMode.ASK).contains("- 客户都用全称\n"), "the assistant's own memories stay");
+        verifyNoInteractions(memory, documents);
+        assertTrue(assemble("conv", AgentMode.AGENT).contains("INDEX"));
         verify(memory).getProjectMemory(88L);
+        verify(memory).retrieveMemories(eq(88L), any(), any(), anyInt());
+        verify(memory).retrieveUserMemories(1L, 5);
+    }
+
+    /** 知识库里的「AI Memory」就是团队记忆：运行里没有知识库那一段，对话照旧。 */
+    @Test
+    void aRunCarriesNoKnowledgeBaseExcerpt() {
+        var vault = mock(com.checkba.service.vault.VaultKnowledgeService.class);
+        String block = "\n\n# 团队知识库\n<vault_note path=\"AI Memory/remember.md\">催告函已发出</vault_note>\n";
+        when(vault.contextBlock("你好", false)).thenReturn(block);
+        assembler.setVaultKnowledgeServiceForTest(vault);
+        when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        assertFalse(assemble("run-conv", AgentMode.ASK).contains("vault_note"));
+        verifyNoInteractions(vault);
+        assertTrue(assemble("conv", AgentMode.AGENT).contains(block));
     }
 
     @Test

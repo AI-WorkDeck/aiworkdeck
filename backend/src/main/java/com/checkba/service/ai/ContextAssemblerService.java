@@ -557,31 +557,30 @@ public class ContextAssemblerService {
         final Long projectIdForTasks = projectIdLong;
         final int memoryIndexChars = (int) Math.min(16_000,
                 Math.max(0, contextProperties.getMemoryReserve() * contextProperties.getCharsPerToken()));
-        // 交办运行（dev-board#2509）只看本人与本项目的记忆索引，不注入团队 / 律所的
-        final boolean matterOnlyMemory = messageService != null && conversationId != null
+        // 交办运行（dev-board#2509）不读任何记忆文档：里面可能有模型自己记的话，无人值守时会被当成事实。助理记住的事照旧
+        final boolean assignmentRun = messageService != null && conversationId != null
                 && ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(messageService.conversationScopeOf(conversationId));
         // 助理（dev-board#2588）：助理对话，或交办运行归属的助理；都不是时为 null，下面每一处都不变
-        final com.checkba.model.entity.UserAssistant chatAssistant = !assistantWorkspace || matterOnlyMemory ? null
+        final com.checkba.model.entity.UserAssistant chatAssistant = !assistantWorkspace || assignmentRun ? null
                 : assistantPolicy.assistantOf(projectIdLong, userId).orElse(null);
-        final com.checkba.model.entity.UserAssistant runAssistant = assistantChatPolicy == null || !matterOnlyMemory ? null
+        final com.checkba.model.entity.UserAssistant runAssistant = assistantChatPolicy == null || !assignmentRun ? null
                 : assistantChatPolicy.assistantForRun(conversationId).orElse(null);
         // 助理对话所在的是个空壳项目：不注入它的项目记忆，本人的记忆照常
-        final Long memoryProjectId = assistantWorkspace ? null : projectIdForTasks;
+        final Long memoryProjectId = assistantWorkspace || assignmentRun ? null : projectIdForTasks;
         java.util.function.Supplier<String> memIndexTask =
-                (memoryDocumentService != null && userId != null)
-                        ? (matterOnlyMemory
-                                ? () -> memoryDocumentService.contextIndexes(userId, memoryProjectId, memoryIndexChars, true)
-                                : () -> memoryDocumentService.contextIndexes(userId, memoryProjectId, memoryIndexChars))
+                (memoryDocumentService != null && userId != null && !assignmentRun)
+                        ? () -> memoryDocumentService.contextIndexes(userId, memoryProjectId, memoryIndexChars)
                         : null;
         java.util.function.Supplier<Optional<ProjectMemory>> projectMemoryTask =
                 memoryProjectId != null ? () -> memoryManager.getProjectMemory(memoryProjectId) : null;
         java.util.function.Supplier<List<MemoryEntry>> relevantMemoryTask =
                 memoryProjectId != null ? () -> memoryManager.retrieveMemories(memoryProjectId, userPrompt, null, 5) : null;
         java.util.function.Supplier<List<MemoryEntry>> userMemoryTask =
-                userId != null ? () -> memoryManager.retrieveUserMemories(userId, 5) : null;
+                userId != null && !assignmentRun ? () -> memoryManager.retrieveUserMemories(userId, 5) : null;
 
-        // 团队知识库那一段要模型去调 vault_search / vault_read，助理对话里没有这两个工具
-        java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace
+        // 团队知识库那一段要模型去调 vault_search / vault_read，助理对话里没有这两个工具；
+        // 交办运行同样没有，而且知识库里的「AI Memory」就是团队记忆，整段不给
+        java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace && !assignmentRun
                 ? () -> vaultKnowledgeService.contextBlock(userPrompt, english) : null;
         java.util.function.Supplier<String> memIndexFuture = fanOut(memIndexTask, projectId, conversationId, userId);
         java.util.function.Supplier<String> vaultFuture = fanOut(vaultTask, projectId, conversationId, userId);
@@ -678,7 +677,7 @@ public class ContextAssemblerService {
         // [Injection] Mode-Specific Constraints (CRITICAL)
         // 交办运行（dev-board#2509 拍摄走查 C）：不给通用的问答模式说明（它列着版本工具、让人「切换到 Agent 模式」），
         // 换成只说这次能用什么的一段；上文基础提示里提到的其他工具（按文件名 / 正文搜索、文件清单、写文件……）这次都没有
-        String modeConstraints = matterOnlyMemory ? assignmentRunConstraints(english)
+        String modeConstraints = assignmentRun ? assignmentRunConstraints(english)
                 : english ? getModeConstraintsEn(agentMode) : getModeConstraints(agentMode);
         systemText.append(nativeProtocol ? ToolProtocolPrompt.nativeText(modeConstraints) : modeConstraints);
 
@@ -739,10 +738,10 @@ public class ContextAssemblerService {
         }
         clockText.append(DateContext.calendar(now.toLocalDate(), english));
         // 交办运行的 userPrompt 是引擎写的任务书，不是用户的话
-        if (!matterOnlyMemory) clockText.append(DateFacts.asked(userPrompt, now.toLocalDate(), english));
+        if (!assignmentRun) clockText.append(DateFacts.asked(userPrompt, now.toLocalDate(), english));
         // 案件对话问日期：只查日程就说「没有开庭」是错的（真实模型复验，dev-board#2588）。助理对话有自己的一条（AssistantPrompt），
         // 交办运行有自己的读取流程，Office 会话的范围是打开的那份文档，都不挂。放易变段：稳定前缀不变。
-        if (projectIdLong != null && !assistantWorkspace && !matterOnlyMemory
+        if (projectIdLong != null && !assistantWorkspace && !assignmentRun
                 && clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
             clockText.append(matterDatesRule(agentMode == AgentMode.ASK, english));
         }
@@ -1255,7 +1254,7 @@ public class ContextAssemblerService {
         // （见上面 :471 那段硬边界），而且 Word 面的 #419/#422 末位块靠「排在最后」生效，
         // 在它后面再压一段无关指引等于把它挤走。
         // 交办运行不挂这一段：整理文件用的批量移动 / 回收站 / 文件清单工具与 search_project_content 这次都不可用（拍摄走查 C）
-        if (!matterOnlyMemory && clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
+        if (!assignmentRun && clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
             if (english) {
                 systemText.append("**When organising, archiving or re-filing SEVERAL project files, you MUST submit them in one ");
                 systemText.append("call to the batch move tool (files category, up to 50 entries per batch); do NOT call ");
@@ -2613,7 +2612,7 @@ public class ContextAssemblerService {
 
 # THIS RUN: READ-ONLY STANDING INSTRUCTION
 
-- You can only read. The only tools you have this time: extract_file_text (read a file by its ID), review_files (check several files one by one), list_attached_files, task_list (this matter's calendar and to-dos only; leave project empty), and reading this project's memory.
+- You can only read. The only tools you have this time: extract_file_text (read a file by its ID), review_files (check several files one by one), list_attached_files, task_list (this matter's calendar and to-dos only; leave project empty).
 - Every other tool mentioned above (searching files by name or content, file listings, writing or moving files, the web) is not available in this run. Do not try them. The files you need are listed with their IDs in the task message.
 - Do not output `<artifact>` or `<process>` tags. Write nothing to memory.
 - Answer in the shape the task message asks for. Never mention tools, modes or how you worked in your answer.
@@ -2628,7 +2627,7 @@ the answer, in the shape the task message asks for
 
 # 这次运行：只读的交办
 
-- 只能读取。这次能用的只有：extract_file_text（按文件 ID 读取文件）、review_files（逐份核查多份文件）、list_attached_files、task_list（只查得到本案的日程和待办，不用填 project），以及读取本项目的记忆。
+- 只能读取。这次能用的只有：extract_file_text（按文件 ID 读取文件）、review_files（逐份核查多份文件）、list_attached_files、task_list（只查得到本案的日程和待办，不用填 project）。
 - 上文提到的其他工具（按文件名或正文搜索、文件清单、写入或移动文件、上网）这次都没有，不要去调。需要的文件已在任务说明里列出了 ID。
 - 不输出 `<artifact>`、`<process>` 标签，不写记忆。
 - 按任务说明要求的格式作答。回答里不提工具、模式，也不讲你是怎么做的。

@@ -1035,6 +1035,13 @@ public class AssignmentEngine {
         return names.size() > BASIS_NAMES ? names.subList(0, BASIS_NAMES) : names;
     }
 
+    /** 存稿正文说到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准（{@link AssignmentTexts#receiptReminder}）。 */
+    private static AssignmentPrompt.Entry withReceiptReminder(AssignmentPrompt.Entry e) {
+        String reminder = AssignmentTexts.receiptReminder(e.body());
+        return reminder.isEmpty() ? e : new AssignmentPrompt.Entry(e.title(), e.did(), e.needs(),
+                e.body().stripTrailing() + "\n\n" + reminder, e.remarks(), e.basis());
+    }
+
     private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
         if (closing) return;   // 退出中不存结果文件、不改运行行：留给下次启动的 recover
         AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
@@ -1060,7 +1067,7 @@ public class AssignmentEngine {
                         : null;
                 if (file == null) {
                     if (closing) return;
-                    file = outputs.save(a, latest, entry, now);
+                    file = outputs.save(a, latest, withReceiptReminder(entry), now);
                     if (file != null) {
                         if (closing) return;
                         latest.setOutputFileId(file.getId());
