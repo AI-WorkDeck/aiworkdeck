@@ -1826,6 +1826,39 @@ class AssignmentEngineTest {
         assertEquals("Read: 1 file (答辩状.docx). Calendar and to-dos were not read.", en, "a failed id with no file row is left out");
     }
 
+    /** 跑完一次、返回交给存稿的正文；text 是模型写在正文块里的字。 */
+    private String savedBody(String language, String key, String text) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setAppLanguage(language);
+        a = assignments.save(a);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n" + text + "\n</" + body + ">\n<" + tag
+                + "><title>t</title><did>d</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        clearInvocations(outputs);
+        engine.dispatch();
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().body();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("存稿写到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准；只加一次，没写到就不加")
+    void aResultThatSaysSomethingWasSentEndsWithTheReceiptReminder() {
+        String zh = "文中写到已发出、送达、提交或付款的，请以回执或原件为准。";
+        String en = "Where this says something was sent, served, filed or paid, please check it against the receipt or original.";
+        String sentZh = "# 本周\n催告函已于2026-12-25发出。", sentEn = "# This week\nThe demand letter Was sent on 25 December 2026.";
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-zh", sentZh));
+        assertEquals(sentEn + "\n\n" + en, savedBody("en-US", "k-en", sentEn));
+        String none = "# 本周\n案件里有一份催告函，未见发出凭证。";
+        assertEquals(none, savedBody("zh-CN", "k-none", none));
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-again", sentZh + "\n\n" + zh), "never twice");
+        assertEquals("", AssignmentTexts.receiptReminder(sentZh + "\n\n" + zh + "\n"));
+        assertEquals("", AssignmentTexts.receiptReminder(null));
+    }
+
     @Test
     void restartHarvestsARunWhoseConversationFinished() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);

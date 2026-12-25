@@ -280,6 +280,21 @@ public final class AssignmentTexts {
                 "No record was kept of what this run read, so it is not certain what was checked, including the calendar and to-dos.");
     }
 
+    /** 正文里说到已经发出、送达、提交或付款的说法；写死的短表，英文按小写比。 */
+    private static final java.util.List<String> DONE_PHRASES = java.util.List.of(
+            "已发出", "已寄出", "已送达", "已提交", "已立案", "已支付", "已付款", "已付清", "已签收", "已于",
+            "was sent", "were sent", "has been sent", "have been sent", "was served", "has been served",
+            "was filed", "has been filed", "was paid", "has been paid", "was delivered", "has been delivered");
+
+    /** 正文说到已经发出、送达、提交或付款时接在文末的那一句；没说到、或文末已经是这一句时为空串。不判断有没有凭证。 */
+    static String receiptReminder(String body) {
+        if (body == null) return "";
+        String reminder = LangText.of("文中写到已发出、送达、提交或付款的，请以回执或原件为准。",
+                "Where this says something was sent, served, filed or paid, please check it against the receipt or original.");
+        String lower = body.toLowerCase(Locale.ROOT);
+        return DONE_PHRASES.stream().anyMatch(lower::contains) && !body.stripTrailing().endsWith(reminder) ? reminder : "";
+    }
+
     /** 「未能读取：丁，本稿未包含其内容。」 */
     public static String couldNotRead(java.util.List<String> names, int total) {
         return LangText.of("未能读取：" + String.join("、", names) + moreZh(names.size(), total) + "，本稿未包含其内容。",
