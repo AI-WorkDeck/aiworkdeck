@@ -185,6 +185,8 @@ GET 返回非密 `scopeToken`，所有 mutation 必须发送加载表单时的 `
 
 图片型生成仍由 `PptxServiceClient` 接入附属服务：`createProject(topic, templateStyle)` 将风格实际写入请求 `template_style`，旧单参数签名保留；两个同步生成入口都传递该值。质量约束与用户风格共同传入，无用户风格时才加入默认深蓝、浅蓝灰与青绿配色。不能只在客户端配置里保存风格却漏传服务端；这会令无参考图片的图片生成接口拒绝请求。
 
+`pptx_generate` 只新建文件：先写同目录 `~$awd-pptx-*.tmp` 临时文件，生成成功后由 `ProjectFileService.availablePlace` 一起给出名字与存储路径（与 RENAME 同一规则：项目里、回收站里、磁盘上任一处占用就加「 (n)」），`Files.createFile` 占住名字、`ATOMIC_MOVE` 换成正文，再登记；登记失败删掉新文件。进位失败的话不带服务器路径。换了名字时结果里有 `PptxTools.RENAMED_LINE` 一行，`AiAgentController.persistPptOutcome` 把它写进给用户看的那句。目标文件夹一律由 `resolveParentId(projectId, parentId)` 核对（入口、`availablePlace`、失败说明同一个判断），刷新文件列表按本次请求的 conversationId 发：生成跑在 `awd-async` 线程上，那里没有 `ProjectContextHolder` 和当前会话。没有覆盖入口：改已有的 PPT 走 `doc_open_file` + `slide_*`。回归 `PptxGenerateNamingTest`、`PptGenerationFolderTest`。
+
 真实 Word→PPT 与 PPT→PPT 各生成三页，已逐页视觉检查及正常保存重开。Word 场景曾因可选润色反复检查而用自然语言引导收尾；PPT 场景在补强新建入口的参考像素学习要求后，模型自行修复换行/重叠/低对比并结束，一次视觉超时重试成功。两类原稿 hash 未变；失败轮与最终快照范围详见验收记录，不将首稿或纯工具通过称为成品通过。
 
 真实 AI 验收须使用产品 Agent/工具/编辑器完整链，隔离数据与专用 QA 账户；后端 BYOK 可执行条件不等于前端模型选择免登录。模型接口请求成功、技能存在或模拟模型单测通过，都不能替代参考 Word/PPT 的成品逐页视觉验收。当前实测及待验记录见 `docs/dev-notes/verification/2026-10-28-ppt-quality.md`。

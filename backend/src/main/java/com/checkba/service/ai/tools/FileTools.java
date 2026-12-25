@@ -144,7 +144,8 @@ public class FileTools implements AgentToolComponent {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     String pathStr = file.toAbsolutePath().toString();
-                    if (pathStr.contains("/.git/") || pathStr.contains("/target/") || pathStr.contains("/node_modules/")) {
+                    if (pathStr.contains("/.git/") || pathStr.contains("/target/") || pathStr.contains("/node_modules/")
+                            || file.getFileName().toString().startsWith("~$")) {
                         return FileVisitResult.CONTINUE;
                     }
 
@@ -301,6 +302,7 @@ public class FileTools implements AgentToolComponent {
             // Stream and sort: Directories first, then files
             try (var stream = Files.list(dir)) {
                 stream.filter(p -> !p.getFileName().toString().startsWith(".")) // ignore hidden, incl. .awd/
+                        .filter(p -> !p.getFileName().toString().startsWith("~$")) // Office lock files and files being saved
                         .filter(p -> !trashed.test(p)) // 回收站里的条目磁盘上还在，但对 Agent 不可见
                         .sorted((p1, p2) -> {
                     boolean d1 = Files.isDirectory(p1);
