@@ -298,10 +298,14 @@ class MobileRelayClientHttpTest {
     }
 
     private MobileRelayClientService service() {
-        return track(new MobileRelayClientService(true, true, baseUrl,
+        MobileRelayClientService service = track(new MobileRelayClientService(true, true, baseUrl,
                 "https://www.aiworkdeck.com", stateDir.toString(),
                 accountService, localIdentityService, projectRepository,
                 projectFileService, storageServiceFactory, projectAiMessageService, desktopRefHandler));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "documentMirror", new DocumentMirrorWriter(
+                storageServiceFactory, new com.checkba.version.WorkSessionService(
+                        mock(com.checkba.version.ProjectRepoService.class), null, null, null, null, null)));
+        return service;
     }
 
     private MobileRelayClientService track(MobileRelayClientService service) {
@@ -1289,11 +1293,13 @@ class MobileRelayClientHttpTest {
     void documentMirrorLandsWithAtomicOverwrite() {
         inboxJson = "[{\"id\":21,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
                 + "\"fileName\":\"股权转让协议.docx\",\"mediaType\":\"document\",\"fileSize\":9}]";
+        when(storageService.exists("projects/42/插件文档/股权转让协议.docx")).thenReturn(false);
+        when(storageService.load(anyString())).thenReturn(new ByteArrayResource("JPEG-BYTES".getBytes(StandardCharsets.UTF_8)));
         service().pollInbox();
 
         assertEquals(1, savedStorageKeys.size());
         String tmpKey = savedStorageKeys.get(0);
-        assertTrue(tmpKey.startsWith("projects/42/插件文档/.tmp-"), "字节必须先写临时 key：" + tmpKey);
+        assertTrue(tmpKey.startsWith("projects/42/插件文档/~$awd-mirror-"), "字节必须先写临时 key：" + tmpKey);
         String moveStep = callOrder.stream().filter(s -> s.startsWith("move:")).findFirst().orElse("");
         assertEquals("move:" + tmpKey + "->projects/42/插件文档/股权转让协议.docx", moveStep,
                 "move 必须从临时 key 顶替到无 marker 的最终路径（路径唯一是覆盖语义的锚点）");

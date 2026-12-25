@@ -324,6 +324,31 @@ class CloudSyncUpdateTest {
         assertFalse(r.affectedFileIds().isEmpty());
     }
 
+    /** 插件文档快照更新项目里的文件：不进入「工作中」，不标待上传，「取回最新稿」照常。 */
+    @Test
+    void anUpdatedDocumentMirrorDoesNotBlockPullingTheLatestDraft() throws Exception {
+        linkToBareRemote(7L);
+        cloud.uploadToCloud(7L, false);
+        advancePeerWithNewFile("同事新增.txt", "内容");
+        StorageProperties props = new StorageProperties();
+        props.getLocal().setRootPath(root.toAbsolutePath().toString());
+        var disk = new com.checkba.storage.LocalFileStorageService(new com.checkba.storage.ProjectStorageResolver(props, null));
+        var factory = mock(com.checkba.storage.StorageServiceFactory.class);
+        when(factory.getStorageService()).thenReturn(disk);
+        Files.writeString(root.resolve("projects/7/~$awd-mirror-x.tmp"), "插件里的新稿");
+
+        new com.checkba.service.mobile.DocumentMirrorWriter(factory, svc)
+                .replace(7L, "projects/7/~$awd-mirror-x.tmp", "projects/7/合同.txt", () -> { });
+
+        assertTrue(svc.activeSession(7L).isEmpty());
+        assertFalse(remoteRowOf(7L).getPendingUpload());
+        CloudSyncService.UpdateResult r = cloud.updateFromCloud(7L, 1L, "陆知微");
+        assertEquals(CloudSyncService.UpdateStatus.UPDATED, r.status());
+        assertEquals("内容", Files.readString(root.resolve("projects/7/同事新增.txt")));
+        assertEquals("插件里的新稿", Files.readString(root.resolve("projects/7/合同.txt")));
+        assertTrue(sessions.isEmpty());
+    }
+
     /**
      * C33（dev-board#1866）：同事那边的提交里有一份文件、清单里却没有它（库里没登记就被自动存档收进去），
      * 取回后照清单建树就看不见它。取回要按提交里实际跟踪的文件补上行。

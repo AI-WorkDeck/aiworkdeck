@@ -351,10 +351,17 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   content 空白/坏 role 的行导入被拒但照样 ACK（永远导不进去，留着堵队列）。
 - **文档镜像**：`mediaType='document'`（storeMediaTx 白名单第四值），走既有 media inbox
   （幂等键/配额 3GB 共池/ACK 即删/TTL 全复用）。桌面落盘**与其它类型语义相反**：
-  「插件文档/<原名>」**固定路径覆盖**（无日期层、无 marker——路径唯一是覆盖语义的锚点，
-  历史交给版本记录），`landDocumentAndAck`：字节先写同目录临时 key → `StorageService.move`
+  「插件文档/<原名>」**固定路径覆盖**（无日期层、无 marker——路径唯一是覆盖语义的锚点），
+  `landDocumentAndAck`：字节先写同目录临时 key `~$awd-mirror-<UUID>.tmp`（`~$` 开头，监听、磁盘扫描与版本库都忽略）
+  → `DocumentMirrorWriter.replace` 持 `withFileContentWriteLock`：留旧内容 → `StorageService.move`
   原子顶替（本地 Files.move，同卷原子；接口新增 default 实现）→ `createOrUpdateFile`。
   写失败旧文件完好、不 ACK、下轮重试；同字节重放无害。**字节先落、库后动的红线不变**。
+  **旧内容留底**：`<数据目录>/mirror-previous/<项目号>/<路径哈希>.<扩展名>`，每个文件只留最近一份，开没开版本记录都一样，
+  没有界面入口，删项目时一起清。旧内容不是上一份快照写入的（桌面改过；上一份的哈希只在内存里，程序刚启动也算）一定留；
+  是上一份快照写入的，距上次留底满 10 分钟才留；新旧内容相同不留。留不成就不顶替、不 ACK。
+  **更新快照不存版、不发 `onChangeSignal`**：两者都会开工作段并排上闲置结束，随后触发自动上传、挡住「取回最新稿」。
+  首次收到（建行）照旧由 `createFile` 发信号。等不到写入锁（2 秒，`VERSION_BUSY`）时收件状态回到 pending，下轮再收。
+  护栏 `DocumentMirrorLandingTest`、`CloudSyncUpdateTest.anUpdatedDocumentMirrorDoesNotBlockPullingTheLatestDraft`。
   插件端采集在 office-addin 领域（docSnapshot.js：Office getFileAsync(Compressed)/WPS
   FileSystem 探测链，拿不到只提示不硬凑）。
 
