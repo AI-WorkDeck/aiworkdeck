@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit;
  * are not on the shipped list).
  *
  * <p>A cap can be out of date when a provider raises its price, so callers ask {@link #afterRefusal}
- * when a capped request finds no provider.
+ * when a capped request is {@link #refusedForPrice}.
  */
 @Service
 @Slf4j
@@ -66,7 +66,7 @@ public class OpenRouterStandardPrices {
     private final AccountTransport transport;
     private final String url;
     private final PlatformIntlProperties intl;
-    private final ObjectMapper mapper = new ObjectMapper();
+    private static final ObjectMapper MAPPER = new ObjectMapper();
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     /** How long a request waits for a read it started; a slower answer still serves the next request. */
     long waitMs = 3_000;
@@ -107,8 +107,8 @@ public class OpenRouterStandardPrices {
     }
 
     /**
-     * A request capped at {@code used} found no provider: the cap to send it with once more, null = without one. With
-     * {@code price-list-refresh} the list is read again first (at most every ten minutes; requests refused meanwhile wait
+     * A request capped at {@code used} was {@link #refusedForPrice}: the cap to send it with once more, null = without
+     * one. With {@code price-list-refresh} the list is read again first (at most every ten minutes; requests refused meanwhile wait
      * for the same read). Without it, or when that did not bring another price, the cap is dropped.
      */
     public Price afterRefusal(String modelId, Price used) {
@@ -143,15 +143,63 @@ public class OpenRouterStandardPrices {
         return AllowedModels.canonicalModelId(modelId).trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /** Why OpenRouter had no endpoint for a request (404). Only {@link #PRICE} is answered by sending it without the cap. */
+    enum Refusal { PRICE, PROVIDERS, DATA_POLICY, UNKNOWN }
+
+    private static final String MAX_PRICE = "filter by max price";
+
     /**
-     * OpenRouter found no provider that fits the request's routing rules. Not a 404 about the data policy (zero retention
-     * stays, so a resend is refused too), and a 503 only when it says so: an overloaded provider is also a 503.
+     * Read from the routing step that left no endpoint ({@code error.metadata.failed_routing_step}) and the steps before
+     * it that removed some ({@code routing_funnel}; a step that removed none is not listed). The allowed and ignored
+     * providers count as the price when the price had removed endpoints before them. A step not known here, provisional
+     * providers and an answer that names no step stay {@link Refusal#UNKNOWN}, except for the data policy wording.
      */
-    static boolean isNoProvider(int status, String body) {
-        if (status == 404) return !LlmErrorClassifier.looksLikeDataPolicyRefusal(body);
+    static Refusal refusal(String body) {
+        JsonNode metadata = metadata(body);
+        String failed = step(metadata.path("failed_routing_step"));
+        return switch (failed) {
+            case MAX_PRICE -> Refusal.PRICE;
+            case "filter by allowed providers", "filter by ignored providers" -> {
+                for (JsonNode passed : metadata.path("routing_funnel")) {
+                    if (step(passed.path("step")).equals(MAX_PRICE)) yield Refusal.PRICE;
+                }
+                yield Refusal.PROVIDERS;
+            }
+            case "filter by data policy" -> Refusal.DATA_POLICY;
+            case "" -> LlmErrorClassifier.looksLikeDataPolicyRefusal(body) ? Refusal.DATA_POLICY : Refusal.UNKNOWN;
+            default -> Refusal.UNKNOWN;
+        };
+    }
+
+    /**
+     * The price cap is why the request was refused, so it may be sent once more without it. The 503 wording is the
+     * documented one; there is no recorded answer to check it against.
+     */
+    static boolean refusedForPrice(int status, String body) {
+        if (status == 404) return refusal(body) == Refusal.PRICE;
         if (status != 503 || body == null) return false;
         String b = body.toLowerCase(java.util.Locale.ROOT);
         return b.contains("no available model provider") || b.contains("routing requirements");
+    }
+
+    /** One line per 404 with the name of the failed step as sent, so a renamed step shows; nothing else of the answer. */
+    static void logRefusal(String modelId, int status, String body) {
+        if (status != 404) return;
+        String step = metadata(body).path("failed_routing_step").asText("").replaceAll("[\\p{Cntrl}\\u2028\\u2029]+", " ").trim();
+        log.warn("OpenRouter had no endpoint: model={} status={} kind={} step={}", modelId, status, refusal(body),
+                step.isEmpty() ? "-" : step.substring(0, Math.min(80, step.length())));
+    }
+
+    private static JsonNode metadata(String body) {
+        try {
+            return MAPPER.readTree(body == null ? "" : body).path("error").path("metadata");
+        } catch (java.io.IOException e) {
+            return MAPPER.createObjectNode();
+        }
+    }
+
+    private static String step(JsonNode name) {
+        return name.asText("").trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private Price price(String modelId) {
@@ -236,7 +284,7 @@ public class OpenRouterStandardPrices {
 
     private Map<String, Price> parse(String json) throws java.io.IOException {
         Map<String, Price> out = new HashMap<>();
-        for (JsonNode row : mapper.readTree(json).path("data")) {
+        for (JsonNode row : MAPPER.readTree(json).path("data")) {
             String id = row.path("model_id").asText(""), provider = row.path("provider_name").asText("");
             Double prompt = perMillion(row.path("pricing").path("prompt"));
             Double completion = perMillion(row.path("pricing").path("completion"));

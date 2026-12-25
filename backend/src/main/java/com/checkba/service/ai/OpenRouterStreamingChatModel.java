@@ -639,7 +639,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // Two refusals are answered by a resend, each at most once per generation (moving to another provider, below, is
         // separate: once before the first byte and once for a stall):
         // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front) with a cap just under N,
-        // and "no provider" for a price cap, which may be out of date (see afterRefusal). Nothing was generated or
+        // and a refusal because of the price cap, which may be out of date (see afterRefusal). Nothing was generated or
         // charged. Not for the platform gateway (awdai_), which does its own billing.
         final AtomicBoolean affordRetryUsed = new AtomicBoolean(false);
         final AtomicBoolean capRetryUsed = new AtomicBoolean(false);
@@ -649,10 +649,10 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 : new java.util.function.BiPredicate<>() {
             @Override public boolean test(Integer status, String errBody) {
                 Integer afford = status == 402 ? affordRetryCap(errBody) : null;
-                boolean noProvider = priceCap != null && OpenRouterStandardPrices.isNoProvider(status, errBody);
-                if (afford == null && !noProvider) return false;
-                if (!(noProvider ? capRetryUsed : affordRetryUsed).compareAndSet(false, true)) return false;
-                OpenRouterStandardPrices.Price newCap = noProvider ? prices.afterRefusal(modelName, priceCap) : null;
+                boolean forPrice = priceCap != null && OpenRouterStandardPrices.refusedForPrice(status, errBody);
+                if (afford == null && !forPrice) return false;
+                if (!(forPrice ? capRetryUsed : affordRetryUsed).compareAndSet(false, true)) return false;
+                OpenRouterStandardPrices.Price newCap = forPrice ? prices.afterRefusal(modelName, priceCap) : null;
                 Inflight in = holder.get();
                 for (int i = 0; in == null && i < 200; i++) {   // an instant refusal can get here before the assignment
                     try { Thread.sleep(10); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); return false; }
@@ -660,7 +660,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 }
                 if (in == null || in.cancelled || in.session != of) return false;
                 java.util.function.UnaryOperator<String> change;
-                if (noProvider) {
+                if (forPrice) {
                     RuntimeException refused = refusedNow();
                     if (refused != null) { of.fail(refused); return true; }
                     change = b -> withMaxPrice(withoutMaxPrice(b), newCap);
@@ -783,6 +783,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     session.responseId = r.header("X-Request-Id", requestId);
                     if (!r.isSuccessful()) {
                         String errBody = rb0 == null ? "" : rb0.string();
+                        if (standardTier) OpenRouterStandardPrices.logRefusal(modelName, r.code(), errBody);
                         if (onRefusal != null && !call.isCanceled() && onRefusal.test(r.code(), errBody)) return;
                         session.fail(new OpenAiHttpException(r.code(), errBody));
                         return;

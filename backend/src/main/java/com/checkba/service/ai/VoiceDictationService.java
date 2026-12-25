@@ -252,8 +252,9 @@ public class VoiceDictationService {
         boolean capDropped = false;
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            // No provider at the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
-            if (priceCap != null && OpenRouterStandardPrices.isNoProvider(response.statusCode(), response.body())) {
+            if (onOpenRouter(resolved, baseUrl)) OpenRouterStandardPrices.logRefusal(effectiveModel, response.statusCode(), response.body());
+            // Refused because of the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
+            if (priceCap != null && OpenRouterStandardPrices.refusedForPrice(response.statusCode(), response.body())) {
                 OpenRouterStandardPrices.Price newCap = standardPrices.afterRefusal(effectiveModel, priceCap);
                 requireConsent(userId);
                 capDropped = newCap == null;
