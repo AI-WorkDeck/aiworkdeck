@@ -25,6 +25,20 @@ export default async function ({ page, out, sleep, wall, shot, spawn, execFileSy
       if (/valley|dunes|white/.test(w) && g !== '关闭') { await page.click('.project-switcher'); await sleep(900); shot(`${w.split('.')[0]}-${{ 浅色: 'light', 深色: 'dark' }[theme]}-${{ 关闭: 'off', 磨砂: 'frosted', 通透: 'clear' }[g]}-menu`); await close('.switcher-mask'); await sleep(400) }
     }
   }
+  // every kind of menu, filmed while it opens
+  const film = async (name, theme, open, shut) => {
+    await set(theme, '通透'); wall('valley.jpg'); await sleep(1200)
+    const rec = spawn('/usr/sbin/screencapture', ['-v', '-V', '4', `${out}/open-${theme === '浅色' ? 'light' : 'dark'}-${name}.mov`], { stdio: 'inherit' }); const done = new Promise((r) => rec.on('exit', r)); await sleep(2200)
+    try { await open() } catch (e) { console.log('film', name, e.message) } await done; shot(`open-${theme === '浅色' ? 'light' : 'dark'}-${name}`); try { await shut() } catch (e) { console.log('shut', name, e.message) } await sleep(400)
+  }
+  for (const theme of ['浅色', '深色']) {
+    await film('project', theme, () => page.click('.project-switcher'), () => close('.switcher-mask'))
+    await film('appearance', theme, () => page.click('.theme-btn'), () => close('.theme-menu-mask'))
+    await film('language', theme, () => page.click('.header-lang-picker .awd-lang-trigger'), () => page.click('.header-lang-picker .awd-lang-trigger'))
+    await film('context', theme, async () => { const c = await centre('.sidebar-left .tree-item', '客户摘要'); await page.mouse.click(...c, { button: 'right' }) }, () => page.keyboard.press('Escape'))
+    await page.mouse.click(700, 500); await sleep(300)
+    await film('dialog', theme, async () => { const c = await centre('.sidebar-left .tree-item', '客户摘要'); await page.mouse.click(...c, { button: 'right' }); await sleep(250); await page.evaluate(() => [...document.querySelectorAll('.context-menu-item')].find((e) => /重命名/.test(e.textContent)).click()) }, () => page.keyboard.press('Escape'))
+  }
   const scene = async (name, w, theme) => {
     await set(theme, '关闭'); wall(w); execFileSync('cliclick', ['m:960,1040']); await sleep(2500)
     const rec = spawn('/usr/sbin/screencapture', ['-v', '-V', '20', `${out}/${name}.mov`], { stdio: 'inherit' }); const done = new Promise((r) => rec.on('exit', r)); await sleep(2200)

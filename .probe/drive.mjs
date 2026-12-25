@@ -25,7 +25,7 @@ for (let i = 0; i < 240 && !browser; i++) { try { browser = await puppeteer.conn
 let page
 for (let i = 0; i < 240 && !page; i++) { page = (await browser.pages()).find((p) => p.url().includes('index.html')); if (!page) await sleep(500) }
 console.log('page', page.url())
-await sleep(4000); shot('00-first')
+await sleep(4000); shot('00-first'); console.log('first start =>', JSON.stringify(await page.evaluate(() => ({ glass: localStorage.getItem('awd_glass'), hint: localStorage.getItem('awd_glass_hint'), shown: document.documentElement.getAttribute('data-glass'), window: document.documentElement.hasAttribute('data-glass-window'), keys: Object.keys(localStorage) }))))
 await page.evaluate(() => {
   const set = (k, v) => localStorage.setItem(k, v)
   set('app_language', 'zh-CN'); set('app_language_manual', '1'); set('awd_theme', 'light'); set('awd_glass', 'off')
