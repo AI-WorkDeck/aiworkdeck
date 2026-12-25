@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "Chưa đăng nhập",
     "pasteKeyAdvanced": "Nâng cao: dán khóa tài khoản",
     "pasteKeyCollapse": "Ẩn",
-    "pasteKeyConsentRequired": "Xác nhận cả hai thỏa thuận ở trên trước khi kết nối",
     "mobileSyncTitle": "Đồng bộ di động",
     "mobileSyncDesc": "Ảnh và bản ghi âm tạo trong ứng dụng di động sẽ được đưa vào dự án tương ứng trên máy tính này.",
     "mobileSyncNeedsLogin": "Chưa đăng nhập: đồng bộ di động đang tắt. Tính năng sẽ bật khi bạn đăng nhập bằng cùng tài khoản AI WorkDeck.",

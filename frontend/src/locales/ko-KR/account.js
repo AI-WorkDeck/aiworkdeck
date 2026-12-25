@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "로그인되지 않음",
     "pasteKeyAdvanced": "고급: 계정 키 붙여넣기",
     "pasteKeyCollapse": "숨기기",
-    "pasteKeyConsentRequired": "연결하기 전에 위의 두 이용약관에 모두 동의하세요",
     "mobileSyncTitle": "모바일 동기화",
     "mobileSyncDesc": "모바일 앱에서 촬영한 사진과 녹음 파일은 이 컴퓨터의 해당 프로젝트에 저장됩니다.",
     "mobileSyncNeedsLogin": "로그인하지 않음: 모바일 동기화가 꺼져 있습니다. 동일한 AI WorkDeck 계정으로 로그인하면 켜집니다.",

@@ -1395,8 +1395,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   （连同 `aiProviderOptions` / `onPickProvider` / `accountOutOfCredits` 与对应 i18n 键）。
   兜底：后端回来的 `form.ai.activeProvider` 不是 `AWD_CLOUD`（老用户以前切过）时，
   面板顶部渲染 `legacyProvider` 提示条 + 「切换到官方通道」（`switchToOfficialChannel`：
-  置 AWD_CLOUD 走既有 `handleSave`；没勾跨境同意先 toast 拦下，后端 `crossBorderBlockReason`
-  仍把关）。`handleSave` 因此返回布尔值，失败时把 activeProvider 还原。
+  置 AWD_CLOUD 走既有 `handleSave`）。`handleSave` 因此返回布尔值，失败时把 activeProvider 还原。
   **`form` 不再带 `external` 与 `ollama*` 字段**——`AdminConfigController.toSettingsUpdates`
   对 null/缺省字段跳过不写（`putIfPresent`），老用户库里的 key 不会被清空；空串才是「显式清空」。
   契约与键名见 ai-chat.md 与 licensing-billing.md。

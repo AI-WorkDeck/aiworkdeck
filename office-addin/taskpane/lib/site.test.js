@@ -39,6 +39,7 @@ test('注册页：非官方后端回空串（入口隐藏）', () => {
 test('法律文件：官方两站派生服务条款与隐私政策', () => {
   assert.equal(legalUrl('https://addin.aiworkdeck.com', 'terms'), 'https://aiworkdeck.com/legal/terms')
   assert.equal(legalUrl('https://addin.aiworkdeck.com', 'privacy'), 'https://aiworkdeck.com/legal/privacy')
+  assert.equal(legalUrl('https://addin.aiworkdeck.com', 'ai-models'), 'https://aiworkdeck.com/legal/ai-models')
   assert.equal(legalUrl('https://addin.workdeck.ai', 'terms'), 'https://workdeck.ai/legal/terms')
   assert.equal(legalUrl('https://addin.workdeck.ai', 'privacy'), 'https://workdeck.ai/legal/privacy')
 })

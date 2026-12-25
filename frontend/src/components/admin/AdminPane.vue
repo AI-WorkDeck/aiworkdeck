@@ -265,18 +265,13 @@
                     :placeholder="$t('admin.accountKeyPlaceholder')"
                   />
                 </SettingsRow>
-                <!-- 与登录弹层同样的两项同意：后端默认供应商就是官方通道，连上账户就是内容
-                     开始能出境的时点，所以粘 Key 这条路也必须先取得（绝不预勾选） -->
+                <!-- 与登录弹层同样的协议同意（绝不预勾选） -->
                 <view class="account-consent">
                   <view class="account-consent-row" @tap="keyAgreementChecked = !keyAgreementChecked">
                     <view class="account-consent-mark" :class="{ checked: keyAgreementChecked }"></view>
                     <text class="account-consent-text">
                       {{ $t('onboarding.unlock.agreePrefix') }}{{ $t('onboarding.unlock.termsName') }}{{ $t('onboarding.unlock.agreeAnd') }}{{ $t('onboarding.unlock.privacyName') }}
                     </text>
-                  </view>
-                  <view v-if="crossBorderApplies" class="account-consent-row" @tap="keyCrossBorderChecked = !keyCrossBorderChecked">
-                    <view class="account-consent-mark" :class="{ checked: keyCrossBorderChecked }"></view>
-                    <text class="account-consent-text">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderLabelDomestic' : 'onboarding.unlock.crossBorderLabel') }}</text>
                   </view>
                 </view>
                 <view class="account-connect-actions">
@@ -1430,7 +1425,6 @@ export default {
       // 粘 Key 退成高级入口（登录后置，dev-board#1046）：默认收起；两项同意都绝不预勾选
       keyPasteOpen: false,
       keyAgreementChecked: false,
-      keyCrossBorderChecked: false,
       entitlementBusy: false,
       // 文件缓存区存储位置（PR-C）
       // { path, defaultPath, custom, available, movedAt, entitled }
@@ -2647,14 +2641,8 @@ export default {
       // 而这个入口恰恰是在向他征求出境同意。cross-border 是两站共用的锚点 id。
       openExternalUrl(siteBaseUrl() + '/legal/privacy#cross-border')
     },
-    // 老用户「切换到官方通道」：置 AWD_CLOUD 后走既有保存路径。后端的跨境同意闸
-    //（crossBorderBlockReason）仍然把关，没勾同意会回 400，这里提前说清楚省一次往返。
+    // 老用户「切换到官方通道」：置 AWD_CLOUD 后走既有保存路径。
     async switchToOfficialChannel() {
-      if (this.crossBorderApplies && !this.crossBorderConsented) {
-        uni.showToast({ title: this.$t('admin.switchNeedsConsent', { page: this.$t('admin.navTelemetry') }), icon: 'none' })
-        this.onNavTap({ key: 'telemetry' })
-        return
-      }
       const prev = this.form.ai.activeProvider
       this.form.ai.activeProvider = 'AWD_CLOUD'
       const ok = await this.handleSave()
@@ -3017,14 +3005,14 @@ export default {
         uni.showToast({ title: this.$t('admin.pasteKeyFirst'), icon: 'none' })
         return
       }
-      // 粘 Key 与登录弹层同一道同意闸（accountConsent.js 文件头）
-      if (!this.keyAgreementChecked || (this.crossBorderApplies && !this.keyCrossBorderChecked)) {
-        uni.showToast({ title: this.$t('account.accountEntry.pasteKeyConsentRequired'), icon: 'none' })
+      // 与登录弹层同一道协议同意
+      if (!this.keyAgreementChecked) {
+        uni.showToast({ title: this.$t('onboarding.unlock.agreementRequired'), icon: 'none' })
         return
       }
       this.accountBusy = true
       try {
-        await recordAccountConsents({ crossBorder: this.crossBorderApplies })
+        await recordAccountConsents()
         const res = await connectAccount(key)
         this.accountKeyInput = ''
         this.keyPasteOpen = false

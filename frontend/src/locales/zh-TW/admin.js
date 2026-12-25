@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "目前仍在使用舊的供應商設定",
   "legacyProviderBody": "這台機器以前切到過本地模型或自備 Key。現在 AI 統一走 AI WorkDeck 官方通道，由帳戶 Credits 結算；切換前請先勾選下方的跨境傳輸同意。",
   "switchToOfficialChannel": "切換到官方通道",
-  "switchNeedsConsent": "先到「{page}」勾選資料處理同意，再切換到官方通道",
   "consentTitle": "向境外提供個人資料的單獨同意",
   "consentCheckLabel": "我已閱讀上述告知，同意將相關內容傳輸至境外接收方處理",
   "consentAt": "已於 {time} 同意",

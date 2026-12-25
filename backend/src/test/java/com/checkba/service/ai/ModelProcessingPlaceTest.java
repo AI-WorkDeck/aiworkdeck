@@ -58,6 +58,8 @@ class ModelProcessingPlaceTest {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         when(channel.isBailian()).thenReturn(true);
         when(channel.usesMachineKey(any())).thenReturn(true);
+        when(channel.usesMachineKey(7L)).thenReturn(false);   // 7：云端用户，从没被问过
+        when(channel.usesUserKey(7L)).thenReturn(true);
         when(channel.availableFor(any())).thenReturn(true);
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("awdai_synthetic", "fp", null, "bailian", base, "stay-max"));
         when(channel.baseUrl(anyString())).thenReturn(base);
@@ -114,6 +116,14 @@ class ModelProcessingPlaceTest {
         assertNull(factory.unattendedReplacement(1L, "leave-pro"));
         consent.record();
         assertNotNull(factory.getChatModel("leave-pro"));
+    }
+
+    @Test
+    @DisplayName("云端还问不了人的功能照常运行，但只用留在内地的模型")
+    void cloudWorkThatCannotAskStaysInTheMainland() {
+        listed("stay-max", "stay-text");
+        assertEquals("stay-max", ConsentExemption.call(() -> factory.unattendedReplacement(7L, "leave-pro")).id());
+        assertNull(ConsentExemption.call(() -> factory.unattendedReplacement(7L, "stay-text")));
     }
 
     @Test

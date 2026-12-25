@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "Belum log masuk",
     "pasteKeyAdvanced": "Lanjutan: tampal kunci akaun",
     "pasteKeyCollapse": "Sembunyi",
-    "pasteKeyConsentRequired": "Tandakan kedua-dua persetujuan di atas sebelum menyambung",
     "mobileSyncTitle": "Penyegerakan mudah alih",
     "mobileSyncDesc": "Foto dan rakaman yang diambil dalam aplikasi mudah alih akan masuk ke projek yang sepadan di komputer ini.",
     "mobileSyncNeedsLogin": "Belum log masuk: penyegerakan mudah alih dimatikan. Ia akan diaktifkan selepas anda log masuk dengan akaun AI WorkDeck yang sama.",

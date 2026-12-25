@@ -655,11 +655,10 @@ mobile | meeting | dictation`（缺省不带这个键，前端用通用说明）
 **只填空不覆盖**（用户选过 OLLAMA 一个字都不动）；非 local-mode 不动（团队服务器仍走向导）。
 不在 `ExternalProviderBackfill`：那个管的是七家外部服务的档位，与 AI 供应商无关。
 
-**跨境同意不在后端默认值里记**：默认成官方通道本身不让内容出境，出境要先有账户，而连账户的入口
-（登录弹层、设置页粘 Key）都在提交前取得两项同意并记录（`frontend/src/utils/accountConsent.js` 的
-`recordAccountConsents()`：协议版本 `POST /api/license/agreement` + `POST /api/admin/config {ai:{crossBorderConsent:true}}`，
-失败不拦路）。**新增连接账户的入口必须接这一步**，并在连上后调 `AccountSwitchCleanup.afterConnect()`
-（它把这份 pending 同意绑到新账户）。前端 `getWizardStatus`/`submitWizard` 两个 api 封装随之删除。
+**跨境同意不在登录时问（0.99.0 起，dev-board#2650）**：登录弹层与设置页粘 Key 只要求勾选协议
+（`frontend/src/utils/accountConsent.js` 的 `recordAccountConsents()`：协议版本 `POST /api/license/agreement`，失败不拦路）。
+**新增连接账户的入口必须接这一步**，并在连上后调 `AccountSwitchCleanup.afterConnect()`。
+跨境同意只在选用可能离开中国内地的模型时问一次，发送前由运行时闸把关。
 
 **同意失效时就地征求，不让用户跳设置页（2026-11-11）**：告知改版、换账户、切站后，已登录的人不会再经过登录弹层，
 以前只在对话里撞上一段「到设置 → AI 服务配置勾选」的长报错。现在两处原地征求，都用
@@ -707,14 +706,12 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 直接取平台密钥、不经工厂，目前不在闸内。
 **站点可免征（2026-11-23）**：站点表 `ai.account.sites.<id>.cross-border-consent: false`（国际站这样配）→
 `SiteProfileService.crossBorderConsentWaived(id)` 为真，`CrossBorderConsentService.hasConsent()` 直接视同已同意
-（闸、`isRequired`、保存门禁一并放行）；站点状态 `GET /api/site` 每个站点带 `crossBorderConsent`，
-设置页配置带只读 `ai.crossBorderConsentApplies`，登录弹层、粘 Key、设置页同意区据此隐藏，
-`recordAccountConsents({ crossBorder:false })` 不替用户记同意。方法取「免征」方向是为了让 Mockito 默认 false = 照旧征求。
+（闸、`isRequired` 一并放行）；站点状态 `GET /api/site` 每个站点带 `crossBorderConsent`，
+设置页配置带只读 `ai.crossBorderConsentApplies`，设置页同意区据此隐藏。方法取「免征」方向是为了让 Mockito 默认 false = 照旧征求。
 
-**登录弹层跨境同意的措辞按站点分（dev-board#1713，问题 2+38）**：`AccountLoginDialog.crossBorderKey(name)`
-在国内站（`isPhoneSite`）取 `onboarding.unlock.*Domestic`（勾选框 / 告知标题 / 告知正文 / 未勾提示统一
-「可能涉及境外处理」口径，国内站接百炼），国际站沿用原 `crossBorderLabel` 等。只分措辞，两站都仍要勾、
-后端闸门逻辑不变。设置页（AdminPane 的同意框与粘 Key 路径）不感知站点，仍用通用措辞。
+**告知文字（0.99.0 起）**：国内站 `onboarding.unlock.crossBorderNoticeBodyDomestic` 与插件 `consentNoticeBody` 同文，
+带官网公开名单 `/legal/ai-models` 的链接。改告知就要换 `CrossBorderConsentService.NOTICE_VERSION`：版本编在各自程序里，
+旧版本客户端不受影响；新版本里，默认模型或所选模型可能离开内地的人才会再被问一次。
 
 ### 换账户提示与断开回退（2026-09-29，dev-board#1046，设计 §5.5）
 
@@ -1007,17 +1004,9 @@ cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝�
     另外 `security.platform-key-secret` 在 `awdk-login-enabled=true` 时**缺失即拒绝启动**
     （`PlatformAiKeyCipher` 构造器）——明文降级是典型的潜伏逃生门，这里刻意不留。
 
-18. **切到平台通道有两个入口，跨境同意闸必须两个都设**。同意（个保法第三十九条）的判定与
-    拒绝文案在 `AdminConfigController.crossBorderBlockReason(ai, crossBorderConsentService)`（静态，与
-    `toSettingsUpdates` 同款），**管理后台 `updateAdminConfig` 与首启向导 `WizardController.initialize`
-    都要调它**。这条是踩出来的：闸门最初只在管理后台，而向导走的是 `toSettingsUpdates` 静态映射、
-    完全绕过闸门——偏偏向导才是用户选平台通道的主入口（AWD_CLOUD 恒可选，见地雷 15），
-    于是勾选框摆在了没人必须经过的页面上，同意形同装饰。
-    对应地，向导也必须自带同意勾选框（只加后端闸会让 AWD_CLOUD 在向导里不可提交，违反地雷 15）；
-    **两处初值都必须是未勾选**——预先勾选的同意在个保法下无效。
-    `crossBorderConsent` 只在选平台通道时才进 payload：其余档位带 `false` 会把已有同意误撤回。
-    护栏：`CrossBorderConsentTest`（判定本身：版本作废、文案红线）
-    + `CrossBorderConsentGateSharedTest`（这道闸没有第二份实现、没有入口漏掉它；含换账户/切站/旧数据迁移）
+18. **切到平台通道不要求跨境同意（0.99.0 起，dev-board#2650）**。原来管理后台与首启向导各有一道保存门禁，已删；
+    同意由每次发送前的运行时闸把关（`ChatModelFactory.consentGate`），只管可能离开中国内地的模型。
+    护栏：`CrossBorderConsentTest`（记录何时算数、切通道不要求也不代记）
     + `CrossBorderConsentServiceTest`（登录路径绑定新账户）+ `CrossBorderConsentRuntimeGateTest`（撤回即停用）。
     两个保存入口在 `toSettingsUpdates` 之后都要调 `crossBorderConsent.stampIdentity(updates)` 补账户与站点。
 

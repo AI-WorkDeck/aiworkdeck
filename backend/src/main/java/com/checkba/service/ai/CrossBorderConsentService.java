@@ -57,7 +57,7 @@ public class CrossBorderConsentService {
     public static final String KEY_PENDING_AT = "ai.crossBorder.consentPendingAt";
 
     /** 当前告知文本的版本号；改了跨境告知的实质内容就要 +1，让旧同意失效并重新征求 */
-    public static final String NOTICE_VERSION = "2026-10-29";
+    public static final String NOTICE_VERSION = "2026-12-29";
 
     /** 记同意到连上账户之间允许的最长间隔（扫码登录可能要几分钟）。 */
     static final Duration PENDING_WINDOW = Duration.ofMinutes(30);

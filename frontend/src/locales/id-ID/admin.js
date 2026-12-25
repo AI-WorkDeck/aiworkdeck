@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "Masih menggunakan pengaturan penyedia lama",
   "legacyProviderBody": "Perangkat ini sebelumnya dialihkan ke model lokal atau kunci milik Anda sendiri. Kini AI melewati saluran resmi AI WorkDeck, ditagihkan dari Kredit akun Anda; periksa persetujuan lintas batas di bawah sebelum beralih.",
   "switchToOfficialChannel": "Beralih ke saluran resmi",
-  "switchNeedsConsent": "Beri persetujuan pemrosesan data di “{page}” terlebih dahulu, lalu beralih ke saluran resmi",
   "consentTitle": "Persetujuan terpisah untuk memberikan informasi pribadi ke luar negeri",
   "consentCheckLabel": "Saya telah membaca pemberitahuan di atas dan menyetujui transfer konten terkait kepada penerima di luar negeri untuk diproses",
   "consentAt": "Menyetujui pada {time}",

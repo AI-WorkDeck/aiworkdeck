@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "未登入",
     "pasteKeyAdvanced": "進階：貼上帳戶 Key",
     "pasteKeyCollapse": "收合",
-    "pasteKeyConsentRequired": "連線前請先勾選上面兩項同意",
     "mobileSyncTitle": "手機端同步",
     "mobileSyncDesc": "手機 App 拍的現場照片、錄音會自動回到這台電腦的對應專案裡。",
     "mobileSyncNeedsLogin": "未登入：手機端同步不會運作。登入同一個 AI WorkDeck 帳戶後自動開啟。",

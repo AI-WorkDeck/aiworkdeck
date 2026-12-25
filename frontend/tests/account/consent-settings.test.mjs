@@ -54,18 +54,13 @@ test('国内站用已发布的国内文案；没有同意时写明平台 AI 已�
   assert.ok(admin.includes("isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic'"))
 })
 
-test('切换官方通道缺同意时说出页面名并打开那一页；20 个语种都带页面名', async () => {
-  const seen = []
-  const vm = { crossBorderApplies: true, crossBorderConsented: false, $t: (k, p) => (p ? `${k}:${p.page}` : k), onNavTap: n => seen.push(n.key) }
-  await new Function('uni', `return async function () ${method('async switchToOfficialChannel()')}`)({ showToast: o => seen.push(o.title) }).call(vm)
-  assert.deepEqual(seen, ['admin.switchNeedsConsent:admin.navTelemetry', 'telemetry'])
+test('切换官方通道不再要求先同意，直接保存；没同意的后果写在设置页，20 个语种都有', async () => {
+  const vm = { form: { ai: { activeProvider: 'OLLAMA' } }, crossBorderConsentAt: '', async handleSave() { return true } }
+  await new Function(`return async function () ${method('async switchToOfficialChannel()')}`)().call(vm)
+  assert.equal(vm.form.ai.activeProvider, 'AWD_CLOUD')
   const dirs = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
   assert.equal(dirs.length, 20)
-  for (const d of dirs) {
-    const words = (await import(`../../src/locales/${d}/admin.js`)).default
-    assert.match(words.switchNeedsConsent, /\{page\}/, d)
-    assert.ok(words.consentMissing, d)
-  }
+  for (const d of dirs) assert.ok((await import(`../../src/locales/${d}/admin.js`)).default.consentMissing, d)
 })
 
 test('发送前就被同意闸拦下时出同意卡，不是笼统的报错；别的功能由工作台弹同意框', () => {

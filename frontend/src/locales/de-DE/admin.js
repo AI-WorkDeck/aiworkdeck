@@ -84,7 +84,6 @@ export default {
   "legacyProviderTitle": "Es wird noch eine veraltete Anbieter-Einstellung verwendet",
   "legacyProviderBody": "Dieses Gerät war zuvor auf ein lokales Modell oder einen eigenen Schlüssel eingestellt. KI-Anfragen laufen jetzt über den offiziellen AI WorkDeck-Kanal und werden über Ihre Konto-Credits abgerechnet; bitte stimmen Sie unten der grenzüberschreitenden Datenübermittlung zu, bevor Sie wechseln.",
   "switchToOfficialChannel": "Zum offiziellen Kanal wechseln",
-  "switchNeedsConsent": "Erteilen Sie zuerst unter „{page}“ die Einwilligung zur Datenverarbeitung und wechseln Sie dann zum offiziellen Kanal",
   "consentTitle": "Gesonderte Einwilligung zur Übermittlung personenbezogener Daten ins Ausland",
   "consentCheckLabel": "Ich habe den obigen Hinweis gelesen und willige in die Übermittlung der betreffenden Inhalte an den Empfänger im Ausland zur Verarbeitung ein",
   "consentAt": "Eingewilligt am {time}",

@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "Niet ingelogd",
     "pasteKeyAdvanced": "Geavanceerd: plak een accountsleutel",
     "pasteKeyCollapse": "Verbergen",
-    "pasteKeyConsentRequired": "Accepteer beide bovenstaande overeenkomsten voordat u verbindt",
     "mobileSyncTitle": "Mobiele synchronisatie",
     "mobileSyncDesc": "Foto's en opnames gemaakt in de mobiele app komen terecht in het bijbehorende project op deze computer.",
     "mobileSyncNeedsLogin": "Niet ingelogd: mobiele synchronisatie staat uit. Deze wordt ingeschakeld zodra u inlogt met hetzelfde AI WorkDeck-account.",

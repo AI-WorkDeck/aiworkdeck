@@ -8,7 +8,7 @@
   <div class="consent-card" role="group" :aria-label="t('consentCardTitle')">
     <div class="consent-title">{{ consentModel && consentMainland ? t('modelConsentTitle', { name: consentModel.name }) : t('consentCardTitle') }}</div>
     <div class="consent-text">{{ consentMainland ? t('modelConsentText') : t('consentLabel') }}</div>
-    <div v-if="noticeOpen" class="consent-text consent-notice">{{ t('consentNoticeBody') }}</div>
+    <div v-if="noticeOpen" class="consent-text consent-notice">{{ t('consentNoticeBody') }} <button type="button" class="consent-link" @click="openModelList">{{ t('consentModelList') }}</button></div>
     <div class="consent-actions">
       <button type="button" class="consent-accept" :class="{ equal: consentMainland }" :disabled="busy" @click="accept">{{ t(consentMainland ? 'modelConsentAccept' : 'consentAccept') }}</button>
       <!-- 两个选择一样重：同意必须是自由选择 -->
@@ -23,7 +23,7 @@
 <script setup>
 import { ref } from 'vue'
 import { t } from '../lib/i18n.js'
-import { acceptConsent, consentModel, consentMainland, useMainlandModel } from '../lib/chatSession.js'
+import { acceptConsent, consentModel, consentMainland, openModelList, useMainlandModel } from '../lib/chatSession.js'
 
 const noticeOpen = ref(false)
 const busy = ref(false)

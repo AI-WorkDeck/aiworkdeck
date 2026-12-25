@@ -330,7 +330,6 @@ export default {
     "notSignedIn": "Não conectado",
     "pasteKeyAdvanced": "Avançado: colar uma chave de conta",
     "pasteKeyCollapse": "Ocultar",
-    "pasteKeyConsentRequired": "Aceite os dois acordos acima antes de conectar",
     "mobileSyncTitle": "Sincronização móvel",
     "mobileSyncDesc": "Fotos e gravações feitas no aplicativo móvel chegam ao projeto correspondente neste computador.",
     "mobileSyncNeedsLogin": "Não conectado: a sincronização móvel está desativada. Ela é ativada assim que você faz login com a mesma conta do AI WorkDeck.",

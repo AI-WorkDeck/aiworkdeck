@@ -97,7 +97,6 @@ export default {
   legacyProviderTitle: 'Still using a legacy provider setting',
   legacyProviderBody: 'This device was previously switched to a local model or your own key. AI now goes through the official AI WorkDeck channel, billed from your account Credits; check the cross-border consent below before switching.',
   switchToOfficialChannel: 'Switch to the official channel',
-  switchNeedsConsent: 'First give the data processing consent under “{page}”, then switch to the official channel',
   consentTitle: 'Separate consent to providing personal information overseas',
   consentCheckLabel: 'I have read the notice above and consent to transferring the relevant content to the overseas recipient for processing',
   consentAt: 'Consented on {time}',
