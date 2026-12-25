@@ -37,10 +37,19 @@ export function glassBlocked() {
   try { return AGAINST.some((query) => window.matchMedia(query).matches) } catch (e) { return false }
 }
 
+/** The filter that glass.css refers to: keeps the colours and makes everything opaque. */
+function addFilter() {
+  if (document.getElementById('awd-glass-opaque')) return
+  const holder = document.createElement('div')
+  holder.innerHTML = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="awd-glass-opaque" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer></filter></svg>'
+  document.body.appendChild(holder.firstChild)
+}
+
 function paint() {
   try {
     const el = document.documentElement
     const shown = glassBlocked() ? 'off' : getGlassMode()
+    if (shown !== 'off') addFilter()
     if (shown === 'off') el.removeAttribute('data-glass')
     else el.setAttribute('data-glass', shown)
     el.toggleAttribute('data-glass-window', shown !== 'off' && shell.window)

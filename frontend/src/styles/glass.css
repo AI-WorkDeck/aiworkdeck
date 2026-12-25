@@ -46,6 +46,11 @@ html[data-glass] {
   --awd-glass-pill: var(--awd-surface-elevated);
   --awd-glass-pill-text: var(--awd-text);
 }
+/* Over the see-through frame the blurred copy would be see-through too, and the sharp text below would shine through the
+   menu. The last step, an SVG filter that utils/glass.js puts into the page, makes the copy opaque. */
+html[data-glass-window] {
+  --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate)) url('#awd-glass-opaque');
+}
 html[data-glass][data-theme='dark'] {
   --awd-glass-text: color-mix(in srgb, var(--awd-text) 30%, white);
   --awd-glass-pill: var(--awd-text);
