@@ -1501,7 +1501,8 @@ public class MobileRelayClientService {
         String landedName = sanitizedDocName(item.path("fileName").asText());
         String docRoot = captureRootName(String.valueOf(projectId), "document");
         String finalPath = String.format("projects/%d/%s/%s", projectId, docRoot, landedName);
-        DocumentMirrorWriter.Snapshot snapshot = DocumentMirrorWriter.Snapshot.of(itemId, item.path("createdAt").asText(""));
+        DocumentMirrorWriter.Snapshot snapshot = DocumentMirrorWriter.Snapshot.of(itemId, item.path("createdAt").asText(""),
+                documentOrigin());
         if (documentMirror.superseded(projectId, finalPath, snapshot)) {
             // 每份快照都是整份文档：更新的已经落盘，这一份不下载、不落盘，照常回执，云端不再下发
             log.info("手机同步：插件文档 {} 已被更新的快照取代，只回执 项目={}", itemId, projectId);
@@ -1549,6 +1550,13 @@ public class MobileRelayClientService {
         log.info("手机同步：插件文档 {} 已镜像 项目={} 文件名={}", itemId, projectId,
                 LogSafe.chars(landedName));
         ackDocument(item, itemId);
+    }
+
+    /** 哪个云端的哪个账号，只留哈希。账号编号重新登录不变；老连接没存下编号时退回指纹，至多重新登录后多落一次。 */
+    private String documentOrigin() {
+        String account = accountService.currentAccountIdOrNull();
+        return sha256(relayBaseUrl(accountService.connectionSnapshot().baseUrl()) + "\n"
+                + (account != null ? "account:" + account : "key:" + accountService.accountFingerprintOrNull()));
     }
 
     private void ackDocument(JsonNode item, long itemId) {

@@ -22,6 +22,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -88,6 +90,8 @@ class DocumentMirrorLandingTest {
     @TempDir Path stateDir;
 
     private HttpServer server;
+    private AccountService account;
+    private com.sun.net.httpserver.HttpHandler cloud;
     private MobileRelayClientService relay;
     private DocumentMirrorWriter writer;
     private long now = 1_000_000_000L;
@@ -100,6 +104,8 @@ class DocumentMirrorLandingTest {
     /** 逐件给不同内容（没登记的给 content）；brokenIds 里的下载失败。 */
     private final Map<String, String> contentById = new ConcurrentHashMap<>();
     private final Set<String> brokenIds = ConcurrentHashMap.newKeySet();
+    /** 内容发一半就断开，只断一次。 */
+    private final Set<String> truncatedIds = ConcurrentHashMap.newKeySet();
     private final CountDownLatch firstGaveUp = new CountDownLatch(1);
 
     @BeforeEach
@@ -116,7 +122,7 @@ class DocumentMirrorLandingTest {
         projectId = projects.save(project).getId();
 
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/", ex -> {
+        cloud = ex -> {
             String path = ex.getRequestURI().getPath();
             byte[] body;
             int status = 200;
@@ -124,6 +130,15 @@ class DocumentMirrorLandingTest {
             else if (path.equals("/api/mobile/inbox")) body = utf8(inbox);
             else if (path.startsWith("/api/mobile/inbox/") && path.endsWith("/content")) {
                 String id = path.split("/")[4];
+                if (truncatedIds.remove(id)) {
+                    // 说好 1000 字节，发 10 个就断开
+                    ex.getResponseHeaders().add("Content-Type", "application/octet-stream");
+                    ex.sendResponseHeaders(200, 1000);
+                    ex.getResponseBody().write(new byte[10]);
+                    ex.getResponseBody().flush();
+                    ex.close();
+                    return;
+                }
                 if (brokenIds.contains(id)) { status = 500; body = utf8("broken"); }
                 else {
                     ex.getResponseHeaders().add("Content-Type", "application/octet-stream");
@@ -136,10 +151,12 @@ class DocumentMirrorLandingTest {
             ex.sendResponseHeaders(status, body.length);
             ex.getResponseBody().write(body);
             ex.close();
-        });
+        };
+        server.createContext("/", cloud);
         server.start();
 
-        AccountService account = mock(AccountService.class);
+        account = mock(AccountService.class);
+        when(account.currentAccountIdOrNull()).thenReturn("acct-1");
         when(account.connectionSnapshot()).thenReturn(new AccountService.ConnectionSnapshot(
                 "https://www.aiworkdeck.com", "awdk_test_key", "fp-1", 0));
         when(account.isCurrentConnection(any())).thenReturn(true);
@@ -246,7 +263,7 @@ class DocumentMirrorLandingTest {
         try (var list = Files.list(keptDir())) {
             assertEquals(List.of(stateFile()), list.toList(), "只记下这份快照的哈希，没有旧内容可留");
         }
-        assertTrue(Files.readString(stateFile()).matches("[0-9a-f]{64} - 1 2026-12-01T09:02"), "只有哈希、时刻与编号");
+        assertTrue(Files.readString(stateFile()).matches("[0-9a-f]{64} - 1 2026-12-01T09:02 [0-9a-f]{64}"), "只有哈希、时刻与编号");
     }
 
     @Test
@@ -442,7 +459,181 @@ class DocumentMirrorLandingTest {
         assertEquals("较新", onDisk());
     }
 
-    /** 创建时间不带时区：云端时钟回拨、或换了云端后编号从头数，都不能把较新的当成旧的丢掉。 */
+    /** 换了云端：编号从头数、时区也可能更早，时间与编号都显得更旧的一份照样落盘；此后在新云端内规则照旧。 */
+    @Test
+    void afterSwitchingToAnotherCloudANewerSnapshotStillLands() throws Exception {
+        backlog();
+        relay.pollInbox();
+        assertEquals("较新", onDisk());
+        HttpServer other = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        other.createContext("/", cloud);
+        other.start();
+        try {
+            ReflectionTestUtils.setField(relay, "configuredBaseUrl", "http://127.0.0.1:" + other.getAddress().getPort());
+            contentById.put("5", "另一个云端的较新一份");
+            contentById.put("4", "另一个云端的较旧一份");
+            acked.clear();
+            inbox = "[" + backlogItem(5, "2026-12-25T01:10:00") + "]";
+            relay.pollInbox();
+            assertEquals("另一个云端的较新一份", onDisk());
+            inbox = "[" + backlogItem(4, "2026-12-25T01:05:00") + "]";
+            relay.pollInbox();
+            assertEquals("另一个云端的较新一份", onDisk());
+            assertEquals(List.of(ack(5), ack(4)), acked);
+            assertFalse(Files.readString(stateFile()).matches("(?s).*(127\\.0\\.0\\.1|acct-).*"), "只存哈希");
+        } finally {
+            other.stop(0);
+        }
+    }
+
+    /** 先后分不清的各种情形：照常落盘；被换下的桌面改动照样留底。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"没有记录", "记录损坏", "条目缺创建时间", "创建时间读不懂", "条目缺编号", "换了云端", "换了账号"})
+    void whenTheOrderCannotBeToldTheSnapshotLandsAndTheOldContentIsKept(String unknown) throws Exception {
+        backlog();
+        relay.pollInbox();
+        assertEquals("较新", onDisk());
+        Files.writeString(disk(), "律师后来又在桌面改的");
+        String older = backlogItem(901, T1);
+        HttpServer other = null;
+        switch (unknown) {
+            case "没有记录" -> Files.delete(stateFile());
+            case "记录损坏" -> Files.writeString(stateFile(), "损坏");
+            case "条目缺创建时间" -> older = older.replace(",\"createdAt\":\"" + T1 + "\"", "");
+            case "创建时间读不懂" -> older = older.replace(T1, "昨天");
+            case "条目缺编号" -> { older = older.replace("\"id\":901,", ""); contentById.put("0", "较旧"); }
+            case "换了账号" -> when(account.currentAccountIdOrNull()).thenReturn("acct-2");
+            case "换了云端" -> {
+                other = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+                other.createContext("/", cloud);
+                other.start();
+                ReflectionTestUtils.setField(relay, "configuredBaseUrl", "http://127.0.0.1:" + other.getAddress().getPort());
+            }
+            default -> fail(unknown);
+        }
+        acked.clear();
+        inbox = "[" + older + "]";
+        try {
+            relay.pollInbox();
+        } finally {
+            if (other != null) other.stop(0);
+        }
+        assertEquals("较旧", onDisk());
+        assertEquals("律师后来又在桌面改的", kept());
+        assertEquals(1, acked.size());
+    }
+
+    /** 同一账号重新登录：钥匙指纹变了，账号编号没变，记录照样有效。 */
+    @Test
+    void signingInAgainToTheSameAccountKeepsTheRecord() throws Exception {
+        backlog();
+        brokenIds.add("901");
+        relay.pollInbox();
+        when(account.connectionSnapshot()).thenReturn(new AccountService.ConnectionSnapshot(
+                "https://www.aiworkdeck.com", "awdk_new_key", "fp-2", 1));
+        when(account.currentKeyOrNull()).thenReturn("awdk_new_key");
+        when(account.accountFingerprintOrNull()).thenReturn("fp-2");
+        assertOlderIsOnlyAcknowledged();
+    }
+
+    // ==================== 没有完整落盘的不算「已落最新」 ====================
+
+    /** 较新的一份没做完（下载一半断开、替换前失败、替换后登记失败）：较旧的照样落盘，不会被挡下；较新的随后重来。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"下载一半断开", "替换前失败", "登记失败"})
+    void anUnfinishedNewerSnapshotDoesNotSkipTheOlder(String failure) throws Exception {
+        backlog();
+        switch (failure) {
+            case "下载一半断开" -> truncatedIds.add("902");
+            case "替换前失败" -> {
+                com.checkba.storage.StorageService disk = org.mockito.Mockito.spy(storage.getStorageService());
+                org.mockito.Mockito.doThrow(new com.checkba.storage.StorageException("in use")).doCallRealMethod()
+                        .when(disk).move(any(), any());
+                StorageServiceFactory watched = mock(StorageServiceFactory.class);
+                when(watched.getStorageService()).thenReturn(disk);
+                writer = new DocumentMirrorWriter(watched, sessions);
+                writer.clock = () -> now;
+                ReflectionTestUtils.setField(relay, "documentMirror", writer);
+            }
+            case "登记失败" -> failFirstRegistration();
+            default -> fail(failure);
+        }
+        String newer = "[" + backlogItem(902, T2) + "]";
+        inbox = newer;
+        relay.pollInbox();
+        assertEquals(List.of(), acked);
+        assertEquals("登记失败".equals(failure) ? "较新" : "律师在桌面改的", onDisk());
+        assertNoPendingFile();
+
+        inbox = "[" + backlogItem(901, T1) + "]";
+        relay.pollInbox();
+        assertEquals(List.of(ack(901)), acked);
+        assertEquals("较旧", onDisk());
+
+        inbox = newer;
+        relay.pollInbox();
+        assertEquals(List.of(ack(901), ack(902)), acked);
+        assertEquals("较新", onDisk());
+        assertEquals("律师在桌面改的", kept());
+    }
+
+    // ==================== 替换之后的步骤没做成 ====================
+
+    /** 第一次登记失败，之后照常。 */
+    private void failFirstRegistration() {
+        java.util.concurrent.atomic.AtomicBoolean first = new java.util.concurrent.atomic.AtomicBoolean(true);
+        DocumentMirrorWriter real = writer, failing = org.mockito.Mockito.spy(writer);
+        org.mockito.Mockito.doAnswer(i -> {
+            if (!first.getAndSet(false)) return i.callRealMethod();
+            real.replace(i.getArgument(0), i.getArgument(1), i.getArgument(2), i.getArgument(3),
+                    () -> { throw new IllegalStateException("database"); });
+            return null;
+        }).when(failing).replace(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any(), any());
+        ReflectionTestUtils.setField(relay, "documentMirror", failing);
+    }
+
+    @Test
+    void whenRegistrationFailsTheNextSnapshotDoesNotReplaceTheKeptDesktopEdit() throws Exception {
+        backlog();
+        failFirstRegistration();
+        relay.pollInbox();
+        assertOlderIsOnlyAcknowledged();
+    }
+
+    @Test
+    void aSnapshotWhoseRegistrationFailedIsRegisteredOnTheNextRound() throws Exception {
+        failFirstRegistration();
+        assertFalse(land("快照一"));
+        assertTrue(rows.findByProjectId(projectId).stream().noneMatch(f -> NAME.equals(f.getName())));
+        assertTrue(poll());
+        assertEquals("快照一", onDisk());
+    }
+
+    @Test
+    void whenTheLastRecordCannotBeWrittenTheNextSnapshotDoesNotReplaceTheKeptDesktopEdit() throws Exception {
+        backlog();
+        java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger();
+        com.checkba.storage.StorageService disk = org.mockito.Mockito.spy(storage.getStorageService());
+        org.mockito.Mockito.doAnswer(i -> {
+            String key = i.getArgument(0);
+            byte[] bytes = i.<java.io.InputStream>getArgument(1).readAllBytes();
+            // 901 只在登记完成之后的那一次写进状态文件
+            if (key.endsWith("-state") && new String(bytes, StandardCharsets.UTF_8).contains(" 901 ")
+                    && refused.getAndIncrement() == 0) throw new com.checkba.storage.StorageException("disk full");
+            return storage.getStorageService().save(key, new java.io.ByteArrayInputStream(bytes));
+        }).when(disk).save(any(), any());
+        StorageServiceFactory watched = mock(StorageServiceFactory.class);
+        when(watched.getStorageService()).thenReturn(disk);
+        writer = new DocumentMirrorWriter(watched, sessions);
+        writer.clock = () -> now;
+        ReflectionTestUtils.setField(relay, "documentMirror", writer);
+
+        relay.pollInbox();
+        assertEquals(1, refused.get());
+        assertOlderIsOnlyAcknowledged();
+    }
+
+    /** 创建时间不带时区：云端时钟回拨、或编号从头数，都不能把较新的当成旧的丢掉。 */
     @Test
     void aSnapshotIsOnlySkippedWhenBothTimeAndNumberAreNotNewer() throws Exception {
         backlog();
@@ -451,10 +642,10 @@ class DocumentMirrorLandingTest {
         inbox = "[" + backlogItem(903, T1) + "]";
         relay.pollInbox();
         assertEquals("时钟回拨之后的", onDisk());
-        contentById.put("5", "换了云端之后的");
+        contentById.put("5", "编号从头数之后的");
         inbox = "[" + backlogItem(5, "2026-12-26T09:00:00") + "]";
         relay.pollInbox();
-        assertEquals("换了云端之后的", onDisk());
+        assertEquals("编号从头数之后的", onDisk());
     }
 
     /** 没有「已落最新」的记录：照常落盘。 */

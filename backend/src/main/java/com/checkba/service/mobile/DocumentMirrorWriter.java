@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
  *
  * <p>绝不落一份不比已落盘的更新的快照（{@link #superseded}）：前一份因锁忙、下载失败或回执没送到而重来时，后一份可能已经落了。
  *
- * <p>上一份快照的哈希、上次留底时刻、已落盘最新一份的云端创建时间与编号，记在留底旁边的 {@code <路径哈希>-state}，
+ * <p>上一份快照的哈希、上次留底时刻、已落盘最新一份的编号、创建时间与来源（云端地址加账号）的哈希，记在留底旁边的 {@code <路径哈希>-state}，
  * 重启后照样有效。读不到或读不懂时：旧内容当作桌面改过的，一定留；收到的快照照常落盘。
  */
 @Component
@@ -48,18 +48,25 @@ public class DocumentMirrorWriter {
 
     /** 上一份快照写入的（或刚留过底的）内容，与上次留底的时刻（null = 还没留过）。 */
     private record Written(String sha256, Long keptAt, Snapshot landed) {}
-    private static final Pattern STATE = Pattern.compile("([0-9a-f]{64}) (-|[0-9]{1,18}) (?:-|([0-9]{1,18}) ([0-9T:.-]{16,29}))");
+    private static final Pattern STATE = Pattern.compile("([0-9a-f]{64}) (-|[0-9]{1,18}) (?:-|([0-9]{1,18}) ([0-9T:.-]{16,29}) ([0-9a-f]{64}))");
 
-    /** 云端收件箱里的一份：下发按 createdAt 升序；id 是同一张表的自增编号。 */
-    public record Snapshot(long id, LocalDateTime createdAt) {
-        /** 没有创建时间或读不懂时返回 null：无从比较，照常落盘。 */
-        static Snapshot of(long id, String createdAt) {
-            try { return new Snapshot(id, LocalDateTime.parse(createdAt)); }
+    /** 云端收件箱里的一份：下发按 createdAt 升序；id 是同一张表的自增编号；origin 是云端地址与账号合起来的哈希。 */
+    public record Snapshot(long id, LocalDateTime createdAt, String origin) {
+        /** 没有编号、没有创建时间或读不懂时返回 null：无从比较，照常落盘。 */
+        static Snapshot of(long id, String createdAt, String origin) {
+            if (id <= 0) return null;
+            try { return new Snapshot(id, LocalDateTime.parse(createdAt), origin); }
             catch (DateTimeParseException e) { return null; }
         }
 
-        /** 时间与编号都不更新才算：创建时间不带时区，云端时钟回拨或换了服务器时，宁可多落一次也不丢掉较新的。 */
-        boolean notNewerThan(Snapshot other) { return !createdAt.isAfter(other.createdAt) && id <= other.id; }
+        /**
+         * 同一个云端的同一个账号、时间与编号都不更新才算。创建时间不带时区、编号各云端自己数，换了云端无从比较；
+         * 换了账号不是同一条收件箱（本机的项目与设备编号不随账号变，状态文件会留下来）。
+         * 同一云端时钟回拨也不该丢掉较新的，宁可多落一次。
+         */
+        boolean notNewerThan(Snapshot other) {
+            return origin.equals(other.origin) && !createdAt.isAfter(other.createdAt) && id <= other.id;
+        }
     }
 
     private final StorageServiceFactory storageFactory;
@@ -107,6 +114,8 @@ public class DocumentMirrorWriter {
                 }
             }
             storage.move(pendingKey, finalKey);
+            // 换完就记下盘上是哪份快照的内容：登记没做成时，下一份快照不会把它当成桌面改过的去换掉留底
+            writeState(storage, stateKey, new Written(incoming, keptAt, landed));
             register.run();
             // 登记之后才算落盘。写不成就抛出、不回执：同一份会重来，那时新旧内容相同，不会动留底
             writeState(storage, stateKey, new Written(incoming, keptAt, snapshot == null ? landed : snapshot));
@@ -124,7 +133,7 @@ public class DocumentMirrorWriter {
     }
 
     private static void writeState(StorageService storage, String stateKey, Written state) {
-        String landed = state.landed() == null ? "-" : state.landed().id() + " " + state.landed().createdAt();
+        String landed = state.landed() == null ? "-" : state.landed().id() + " " + state.landed().createdAt() + " " + state.landed().origin();
         storage.save(stateKey, new ByteArrayInputStream((state.sha256() + " "
                 + (state.keptAt() == null ? "-" : state.keptAt()) + " " + landed).getBytes(StandardCharsets.US_ASCII)));
     }
@@ -135,7 +144,7 @@ public class DocumentMirrorWriter {
             Matcher m = STATE.matcher(new String(in.readNBytes(256), StandardCharsets.US_ASCII));
             if (!m.matches()) return null;
             return new Written(m.group(1), "-".equals(m.group(2)) ? null : Long.valueOf(m.group(2)),
-                    m.group(3) == null ? null : new Snapshot(Long.parseLong(m.group(3)), LocalDateTime.parse(m.group(4))));
+                    m.group(3) == null ? null : new Snapshot(Long.parseLong(m.group(3)), LocalDateTime.parse(m.group(4)), m.group(5)));
         } catch (IOException | RuntimeException e) {
             return null;
         }
