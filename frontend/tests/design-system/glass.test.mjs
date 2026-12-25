@@ -67,20 +67,34 @@ for (const dir of readdirSync(join(root, 'official-plugins')).filter((d) => d.st
   for (const file of readdirSync(join(root, 'official-plugins', dir, 'themes'))) themes.push([dir, JSON.parse(read(`official-plugins/${dir}/themes/${file}`)).roles])
 }
 
+/** Text, second and third level, and accent text as they are on glass. */
+function glassText(r, mode) {
+  const text = mode === 'light' ? hex(r.text) : mix(hex(r.text), [255, 255, 255], 0.3)
+  return { text, second: mix(text, hex(r['text-2']), share('text-2')), third: mix(text, hex(r['text-2']), share('text-3')), accent: mix(hex(r['accent-text']), text, share('accent-text')) }
+}
+function check(r, mode, ground) {
+  const { text, second, third, accent } = glassText(r, mode)
+  const hover = mix(text, ground, share('hover'))
+  const press = mix(text, ground, share('press'))
+  for (const [what, fg, bg] of [['text', text, press], ['second text', second, hover], ['third text', third, hover], ['accent text', accent, press]]) {
+    assert.ok(contrast(fg, bg) >= 4.5, `${what}: ${contrast(fg, bg).toFixed(2)}`)
+  }
+}
+
+test('the mix for dark glass text is the one tested here', () => {
+  assert.match(css, /--awd-glass-text: color-mix\(in srgb, var\(--awd-text\) 30%, white\)/)
+})
+
+// What macOS draws behind the window over a white or a black wallpaper, sampled from screenshots of the materials that
+// desktop/main/window-glass.js asks for (macOS 26, 2026-12-25). A system that draws them differently needs new numbers.
+const MATERIAL = { frosted: { light: 141, dark: 132 }, clear: { light: 112, dark: 153 } }
+
 for (const [name, roles] of themes) for (const mode of ['light', 'dark']) for (const level of ['frosted', 'clear']) {
-  test(`menu text is readable: ${name}, ${mode}, ${level}`, () => {
+  test(`readable on glass: ${name}, ${mode}, ${level}`, () => {
     const r = roles[mode]
-    const text = hex(r.text)
-    const second = mix(text, hex(r['text-2']), share('text-2'))
-    const third = mix(text, hex(r['text-2']), share('text-3'))
-    const accent = mix(hex(r['accent-text']), text, share('accent-text'))
-    const ground = mix(hex(r.surface), mode === 'light' ? [0, 0, 0] : [255, 255, 255], glass.tint.float[mode][level] / 100)
-    const hover = mix(text, ground, share('hover'))
-    const press = mix(text, ground, share('press'))
-    for (const [what, fg, bg] of [['text', text, press], ['second text', second, hover], ['third text', third, hover], ['accent text', accent, ground]]) {
-      assert.ok(contrast(fg, bg) >= 4.5, `${what}: ${contrast(fg, bg).toFixed(2)}`)
-    }
-    assert.ok(contrast(accent, press) >= 4.5, `chosen entry: ${contrast(accent, press).toFixed(2)}`)
+    check(r, mode, mix(hex(r.surface), mode === 'light' ? [0, 0, 0] : [255, 255, 255], glass.tint.float[mode][level] / 100))
+    const m = MATERIAL[level][mode]
+    check(r, mode, mix(hex(r.bg), [m, m, m], glass.tint.mac[mode][level] / 100))
   })
 }
 

@@ -217,7 +217,7 @@ function renderGlass({ theme, palette }, mode) {
   const pick = (group) => group[mode] || group.light
   const tint = (kind, level) => (glass ? pick(glass.tint[kind])[level] : 100)
   return [...commentBlock(SHAPE_NOTE, 'css'),
-    ...['window', 'float'].flatMap((kind) => ['frosted', 'clear'].map((level) => `--awd-glass-${kind}-${level}: ${tint(kind, level)}%;`)),
+    ...['mac', 'windows', 'float'].flatMap((kind) => ['frosted', 'clear'].map((level) => `--awd-glass-${kind}-${level}: ${tint(kind, level)}%;`)),
     `--awd-glass-edge: ${glass ? pick(glass.edge) : role(palette, mode, 'border')};`,
     `--awd-glass-shadow: ${glass ? pick(glass.shadow) : role(palette, mode, 'shadow-md')};`,
     `--awd-glass-dim: ${glass ? pick(glass.dim) : 'transparent'};`]

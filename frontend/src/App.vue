@@ -386,10 +386,12 @@ html[data-theme='light'] {
     /* AWD-TOKENS:END app-shape shadows-light */
     /* AWD-TOKENS:BEGIN app-shape glass-light */
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
-    --awd-glass-window-frosted: 72%;
-    --awd-glass-window-clear: 48%;
-    --awd-glass-float-frosted: 82%;
-    --awd-glass-float-clear: 70%;
+    --awd-glass-mac-frosted: 45%;
+    --awd-glass-mac-clear: 36%;
+    --awd-glass-windows-frosted: 72%;
+    --awd-glass-windows-clear: 55%;
+    --awd-glass-float-frosted: 78%;
+    --awd-glass-float-clear: 64%;
     --awd-glass-edge: rgba(11, 31, 28, 0.12);
     --awd-glass-shadow: 0 10px 30px rgba(11, 31, 28, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5);
     --awd-glass-dim: rgba(11, 31, 28, 0.1);
@@ -489,10 +491,12 @@ html[data-theme='dark'] {
     /* AWD-TOKENS:END app-shape shadows-dark */
     /* AWD-TOKENS:BEGIN app-shape glass-dark */
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
-    --awd-glass-window-frosted: 66%;
-    --awd-glass-window-clear: 42%;
-    --awd-glass-float-frosted: 90%;
-    --awd-glass-float-clear: 84%;
+    --awd-glass-mac-frosted: 58%;
+    --awd-glass-mac-clear: 48%;
+    --awd-glass-windows-frosted: 72%;
+    --awd-glass-windows-clear: 58%;
+    --awd-glass-float-frosted: 86%;
+    --awd-glass-float-clear: 76%;
     --awd-glass-edge: rgba(255, 255, 255, 0.14);
     --awd-glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --awd-glass-dim: rgba(0, 0, 0, 0.35);

@@ -48,7 +48,7 @@ test('never set: the window is created exactly as before', () => {
 })
 
 test('the remembered setting makes the next window glass from its first frame', () => {
-  assert.deepEqual(harness({ stored: 'frosted' }).glass.windowOptions(), { backgroundColor: '#00000000', vibrancy: 'under-window' })
+  assert.deepEqual(harness({ stored: 'frosted' }).glass.windowOptions(), { backgroundColor: '#00000000', vibrancy: 'popover' })
   assert.deepEqual(harness({ stored: 'clear', platform: 'win32', release: '10.0.26100' }).glass.windowOptions(), { backgroundColor: '#00000000', backgroundMaterial: 'acrylic' })
   assert.deepEqual(harness({ stored: 'clear', platform: 'win32', release: '10.0.19045' }).glass.windowOptions(), { backgroundColor: '#EDF2F0' })
   assert.deepEqual(harness({ stored: 'nonsense' }).glass.windowOptions(), { backgroundColor: '#EDF2F0' })
@@ -58,10 +58,10 @@ test('on and off while the window is open', async () => {
   const { glass, calls, store } = harness()
   glass.windowOptions()
   assert.deepEqual(glass.set('frosted'), { window: true, blocked: '' })
-  assert.deepEqual(calls, [['vibrancy', 'under-window'], ['colour', '#00000000']])
+  assert.deepEqual(calls, [['vibrancy', 'popover'], ['colour', '#00000000']])
   assert.equal(store[PREF_KEY], 'frosted')
   glass.set('clear')
-  assert.equal(calls.length, 2, 'the two kinds differ in the page only')
+  assert.deepEqual(calls.splice(2), [['vibrancy', 'fullscreen-ui'], ['colour', '#00000000']])
   assert.deepEqual(glass.set('off'), { window: false, blocked: '' })
   assert.equal(calls.length, 2, 'the page turns solid first')
   await settle()
@@ -110,7 +110,7 @@ test('the system setting changes while the app runs', async () => {
   nativeTheme.prefersReducedTransparency = false
   nativeTheme.emit('updated')
   assert.deepEqual(sent.at(-1), { window: true, blocked: '' })
-  assert.deepEqual(calls.at(-2), ['vibrancy', 'under-window'])
+  assert.deepEqual(calls.at(-2), ['vibrancy', 'popover'])
 })
 
 test('Low Power Mode of macOS: solid until it ends', () => {

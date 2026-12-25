@@ -48,14 +48,24 @@
     },
     "saturate": 1.25,
     "tint": {
-      "window": {
+      "mac": {
         "light": {
-          "frosted": 72,
-          "clear": 48
+          "frosted": 45,
+          "clear": 36
         },
         "dark": {
-          "frosted": 66,
-          "clear": 42
+          "frosted": 58,
+          "clear": 48
+        }
+      },
+      "windows": {
+        "light": {
+          "frosted": 72,
+          "clear": 55
+        },
+        "dark": {
+          "frosted": 72,
+          "clear": 58
         }
       },
       "float": {

@@ -45,8 +45,9 @@
     "blur": { "frosted": 28, "clear": 14, "scrim": 6 },
     "saturate": 1.25,
     "tint": {
-      "window": { "light": { "frosted": 72, "clear": 48 }, "dark": { "frosted": 66, "clear": 42 } },
-      "float": { "light": { "frosted": 82, "clear": 70 }, "dark": { "frosted": 90, "clear": 84 } }
+      "mac": { "light": { "frosted": 45, "clear": 36 }, "dark": { "frosted": 58, "clear": 48 } },
+      "windows": { "light": { "frosted": 72, "clear": 55 }, "dark": { "frosted": 72, "clear": 58 } },
+      "float": { "light": { "frosted": 78, "clear": 64 }, "dark": { "frosted": 86, "clear": 76 } }
     },
     "edge": { "light": "rgba(11, 31, 28, 0.12)", "dark": "rgba(255, 255, 255, 0.14)" },
     "shadow": {
