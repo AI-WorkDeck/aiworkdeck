@@ -342,6 +342,18 @@ class ProjectFileNameCaseTest {
     }
 
     @Test
+    @DisplayName("导入名字只差 Unicode 写法的文件：磁盘认作同一个时加序号另存")
+    void importingAnotherUnicodeSpellingIsNumbered() throws Exception {
+        ProjectFile old = file(null, "r\u00e9sum\u00e9.docx", "old");
+        assumeTrue(Files.exists(root.resolve("re\u0301sume\u0301.docx")), "needs a disk that treats both spellings as one name");
+        Path incoming = sourceFile("re\u0301sume\u0301.docx", "new");
+        ProjectFile saved = tx(() -> service.importLocalPath(project, null, incoming.toString(), 1L)).getRoot();
+        assertTrue(saved.getName().endsWith(" (1).docx"), saved.getName());
+        assertEquals("new", content(saved.getId()));
+        assertEquals("old", content(old.getId()));
+    }
+
+    @Test
     @DisplayName("完全同名仍然报错，原文件不变")
     void importingTheSameNameIsStillRefused() throws Exception {
         ProjectFile old = file(null, "Report.docx", "old");
@@ -415,10 +427,11 @@ class ProjectFileNameCaseTest {
         ProjectFile b = row(null, "report.docx", key("report.docx"), false, otherInBin);
 
         // 分大小写的盘上它们是两个文件，各删各的
-        assertEquals(ignoresCase ? List.of() : List.of(root.resolve("Report.docx")), service.diskPathsForPurge(a.getId()));
+        List<Path> handedToTrash = service.diskPathsForPurge(a.getId());
         tx(() -> { service.permDelete(a.getId(), 1L); return null; });
         assertTrue(files.findById(a.getId()).isEmpty());
         assertEquals("body", content(b.getId()));
+        assertEquals(ignoresCase ? List.of() : List.of(root.resolve("Report.docx")), handedToTrash);
         assertEquals(1, names(root).size());
 
         tx(() -> { service.permDelete(b.getId(), 1L); return null; });
@@ -630,5 +643,21 @@ class ProjectFileNameCaseTest {
         ProjectFile docs = live.stream().filter(f -> f.getName().equals("docs")).findFirst().orElseThrow();
         ProjectFile inner = live.stream().filter(f -> docs.getId().equals(f.getParentId())).findFirst().orElseThrow();
         assertEquals("inner", content(inner.getId()));
+    }
+
+    @ParameterizedTest(name = "本地文件夹项目={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("两条登记共用一个文件：把其中一条放进回收站不动磁盘，另一条照常可读")
+    void binningOneOfTwoRowsLeavesTheFile(boolean localFolder) throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        useProject(localFolder);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("report.docx"), "body");
+        ProjectFile ghost = row(null, "Report.docx", key("Report.docx"), false, false);
+        ProjectFile kept = row(null, "report.docx", key("report.docx"), false, false);
+        tx(() -> { service.delete(ghost.getId(), 1L); return null; });
+        assertEquals("body", content(kept.getId()));
+        assertEquals(List.of("report.docx"), names(root));
+        assertFalse(files.findById(kept.getId()).orElseThrow().getIsDeleted());
     }
 }

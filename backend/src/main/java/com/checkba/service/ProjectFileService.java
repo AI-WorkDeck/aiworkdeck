@@ -642,12 +642,13 @@ public class ProjectFileService {
         return projectFileRepository.save(created);
     }
 
-    /** 导入时用的名字：与现有活文件（夹）只差大小写时加序号，其余原样（完全同名仍由 createFile / createFolder 拒绝）。 */
+    /** 导入时用的名字：与现有活文件（夹）只差大小写或 Unicode 写法时加序号，其余原样（完全同名仍由 createFile / createFolder 拒绝）。 */
     private String importName(Long projectId, Long parentId, String sourceName) {
         String name = sourceName.trim();
-        boolean differsOnlyInCase = projectFileRepository.existsLiveByNameIgnoringCase(projectId, parentId, name)
-                && !projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, name, -1L);
-        return differsOnlyInCase ? resolveConflictingName(projectId, parentId, name) : name;
+        boolean anotherSpelling = !projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, name, -1L)
+                && (projectFileRepository.existsLiveByNameIgnoringCase(projectId, parentId, name)
+                || diskNameUsedByLiveRow(projectId, parentId, name, null));
+        return anotherSpelling ? resolveConflictingName(projectId, parentId, name) : name;
     }
 
     /** 这个位置现在磁盘上没有东西时登记一次撤销：事务回滚就删掉这次新建的文件（或空文件夹）。返回是否登记了。 */
