@@ -128,7 +128,7 @@ export default {
   "welcomeFootnote": "外掛免費安裝。AI 用量從你的 AI WorkDeck 帳戶餘額中扣費，與桌面版是同一個帳戶。",
   sampleContractLabel: '用一份範例合約試試',
   sampleContractNote: '範例會放進這份空白文件，內容是虛構的。',
-  sampleContractText: '我代表甲方（買方）。請找出這份合約裡對甲方最不利的三處，直接用追蹤修訂改好。每處用一句話說明理由，只引一條最直接的法條，並附上出處。',
+  sampleContractText: '我代表甲方（買方）。請找出這份合約裡對甲方最不利的三處，直接用追蹤修訂改好。每處用一句話說明理由，只引一條最直接的法條，批註和回答裡都附上原文連結。',
   reviewOpenLabel: '看看我開啟的這份檔案',
   reviewOpenText: '請看我開啟的這份檔案：先用兩句話說明它是什麼，再指出最需要注意的三處，逐處引用原文。先不要改動檔案。',
   sampleContractFailed: '沒能放入範例合約，請再試一次。',

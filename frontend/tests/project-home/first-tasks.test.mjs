@@ -43,3 +43,19 @@ test('both Welcome panes start the tasks', () => {
   const src = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
   assert.equal(src.match(/@start-first-task="startFirstTask"/g).length, 2)
 })
+
+test('in every language the samples ask for links to the sources, and the add-in asks the same', async () => {
+  const { readdirSync } = await import('node:fs')
+  const locales = new URL('../../src/locales/', import.meta.url)
+  const link = /链接|連結|link|enlace|lien|tautan|pautan|liên kết|ссылк|σύνδεσμο|bağlantı|رابط|लिंक|ลิงก์|リンク|링크/i
+  const codes = readdirSync(locales, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)
+  assert.equal(codes.length, 20)
+  for (const code of codes) {
+    const { default: words } = await import(new URL(`${code}/welcome.js`, locales))
+    assert.match(words.firstContractPrompt, link, code)
+    assert.match(words.firstLawPrompt, link, code)
+    if (!code.startsWith('zh')) assert.match(words.firstContractPrompt, /law\.cornell\.edu\/ucc\/2/, code)
+    const addin = readFileSync(new URL(`../../../office-addin/taskpane/locales/${code}.js`, import.meta.url), 'utf8')
+    assert.ok(addin.includes(words.firstContractPrompt), code)
+  }
+})

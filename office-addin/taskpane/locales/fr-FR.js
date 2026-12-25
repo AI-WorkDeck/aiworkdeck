@@ -128,7 +128,7 @@ export default {
   "welcomeFootnote": "Installation gratuite. L'utilisation de l'IA prélève des Credits sur votre compte AI WorkDeck, le même compte que l'application de bureau.",
   sampleContractLabel: 'Essayer avec un contrat d’exemple',
   sampleContractNote: 'L’exemple est ajouté à ce document vide. Son contenu est fictif.',
-  sampleContractText: 'Je représente l’acheteur (Buyer). Trouvez les trois points de ce contrat les plus défavorables à l’acheteur et corrigez-les dans le document en suivi des modifications. Justifiez chaque modification en une phrase et ne citez que la source juridique la plus pertinente. Le contrat est régi par le droit de New York ; ne citez que ce droit.',
+  sampleContractText: 'Je représente l’acheteur (Buyer). Trouvez les trois points de ce contrat les plus défavorables à l’acheteur et corrigez-les dans le document en suivi des modifications. Justifiez chaque modification en une phrase et ne citez que la source juridique la plus pertinente. Ajoutez le lien vers l’article correspondant du UCC (law.cornell.edu/ucc/2). Aucune autre recherche n’est nécessaire.',
   reviewOpenLabel: 'Regarder le fichier que j’ai ouvert',
   reviewOpenText: 'Regardez le fichier que j’ai ouvert. Dites en deux phrases de quoi il s’agit, puis signalez les trois points qui méritent le plus d’attention en citant le texte. Ne modifiez pas encore le fichier.',
   sampleContractFailed: 'Impossible d’ajouter le contrat d’exemple. Veuillez réessayer.',

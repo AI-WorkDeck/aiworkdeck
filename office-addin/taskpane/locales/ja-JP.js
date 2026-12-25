@@ -128,7 +128,7 @@ export default {
   "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app.",
   sampleContractLabel: 'サンプル契約書で試す',
   sampleContractNote: 'サンプルはこの空白の文書に入ります。内容は架空です。',
-  sampleContractText: '私は買主（Buyer）の代理人です。この契約書で買主に最も不利な点を三つ見つけ、変更履歴として文書を直接修正してください。各修正の理由は一文で述べ、最も直接的な法的根拠を一つだけ出典付きで挙げてください。契約の準拠法はニューヨーク州法です。ニューヨーク州法だけを引用してください。',
+  sampleContractText: '私は買主（Buyer）の代理人です。この契約書で買主に最も不利な点を三つ見つけ、変更履歴として文書を直接修正してください。各修正の理由は一文で述べ、最も直接的な法的根拠を一つだけ出典付きで挙げてください。UCC の該当条文へのリンク（law.cornell.edu/ucc/2）を付けてください。ほかの調査は不要です。',
   reviewOpenLabel: '開いているファイルを見てもらう',
   reviewOpenText: 'いま開いているファイルを見てください。まず二文で何の文書かを説明し、次に特に注意すべき点を三つ、原文を引用して挙げてください。ファイルはまだ変更しないでください。',
   sampleContractFailed: 'サンプル契約書を挿入できませんでした。もう一度お試しください。',

@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Usar su propio archivo",
   "firstNextQuestion": "Hacer su propia pregunta",
   "firstFailed": "No se pudo abrir el ejemplo. Inténtelo de nuevo.",
-  "firstContractPrompt": "Represento al comprador (Buyer). Encuentre los tres puntos de este contrato más perjudiciales para el comprador y corríjalos en el documento con control de cambios. Justifique cada cambio en una frase y cite solo la fuente jurídica más relevante. El contrato se rige por el derecho de Nueva York; cite solo ese derecho.",
-  "firstLawPrompt": "¿Puede un empleador hacer valer una cláusula de no competencia contra un antiguo empleado según el derecho de California? Cite solo las dos normas más importantes y una sentencia, con sus fuentes.",
+  "firstContractPrompt": "Represento al comprador (Buyer). Encuentre los tres puntos de este contrato más perjudiciales para el comprador y corríjalos en el documento con control de cambios. Justifique cada cambio en una frase y cite solo la fuente jurídica más relevante. Enlace la sección correspondiente del UCC (law.cornell.edu/ucc/2). No hace falta más investigación.",
+  "firstLawPrompt": "¿Puede un empleador hacer valer una cláusula de no competencia contra un antiguo empleado según el derecho de California? Cite solo las dos normas más importantes y una sentencia, con un enlace a cada fuente.",
   "firstOwnPrompt": "Represento a (indique la parte). Encuentre los tres puntos de este documento más perjudiciales para mi cliente y corríjalos en el documento con control de cambios. Después explique cada cambio con su fundamento jurídico y su fuente."
 }

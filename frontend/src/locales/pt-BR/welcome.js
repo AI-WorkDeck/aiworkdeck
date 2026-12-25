@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Usar seu próprio arquivo",
   "firstNextQuestion": "Fazer sua própria pergunta",
   "firstFailed": "Não foi possível abrir o exemplo. Tente novamente.",
-  "firstContractPrompt": "Represento o comprador (Buyer). Encontre os três pontos deste contrato mais prejudiciais ao comprador e corrija-os no documento com controle de alterações. Justifique cada alteração em uma frase e cite apenas a fonte jurídica mais relevante. O contrato é regido pela lei de Nova York; cite apenas essa lei.",
-  "firstLawPrompt": "Um empregador pode fazer valer uma cláusula de não concorrência contra um ex-empregado segundo a lei da Califórnia? Cite apenas as duas normas mais importantes e uma decisão, com as fontes.",
+  "firstContractPrompt": "Represento o comprador (Buyer). Encontre os três pontos deste contrato mais prejudiciais ao comprador e corrija-os no documento com controle de alterações. Justifique cada alteração em uma frase e cite apenas a fonte jurídica mais relevante. Inclua o link da seção correspondente do UCC (law.cornell.edu/ucc/2). Não é preciso pesquisar mais nada.",
+  "firstLawPrompt": "Um empregador pode fazer valer uma cláusula de não concorrência contra um ex-empregado segundo a lei da Califórnia? Cite apenas as duas normas mais importantes e uma decisão, com um link para cada fonte.",
   "firstOwnPrompt": "Represento (indique a parte). Encontre os três pontos deste documento mais prejudiciais ao meu cliente e corrija-os no documento com controle de alterações. Depois explique cada alteração com o fundamento jurídico e a fonte."
 }

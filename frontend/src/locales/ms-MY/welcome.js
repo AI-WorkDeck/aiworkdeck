@@ -49,7 +49,7 @@ export default {
   "firstNextFile": "Gunakan fail anda sendiri",
   "firstNextQuestion": "Tanya soalan anda sendiri",
   "firstFailed": "Contoh tidak dapat dibuka. Sila cuba lagi.",
-  "firstContractPrompt": "Saya mewakili pembeli (Buyer). Cari tiga perkara dalam kontrak ini yang paling merugikan pembeli dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Beri alasan satu ayat bagi setiap perubahan dan petik hanya satu sumber undang-undang yang paling berkaitan. Kontrak ini dikawal oleh undang-undang New York; petik hanya undang-undang New York.",
-  "firstLawPrompt": "Di bawah undang-undang California, bolehkah majikan menguatkuasakan klausa larangan bersaing terhadap bekas pekerja? Petik hanya dua peruntukan paling penting dan satu kes, berserta sumbernya.",
+  "firstContractPrompt": "Saya mewakili pembeli (Buyer). Cari tiga perkara dalam kontrak ini yang paling merugikan pembeli dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Beri alasan satu ayat bagi setiap perubahan dan petik hanya satu sumber undang-undang yang paling berkaitan. Sertakan pautan ke seksyen UCC yang sepadan (law.cornell.edu/ucc/2). Tiada penyelidikan lain diperlukan.",
+  "firstLawPrompt": "Di bawah undang-undang California, bolehkah majikan menguatkuasakan klausa larangan bersaing terhadap bekas pekerja? Petik hanya dua peruntukan paling penting dan satu kes, dengan pautan ke setiap sumber.",
   "firstOwnPrompt": "Saya mewakili (nyatakan pihak). Cari tiga perkara dalam dokumen ini yang paling merugikan klien saya dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Kemudian terangkan setiap perubahan berserta asas undang-undang dan sumbernya."
 }

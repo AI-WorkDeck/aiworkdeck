@@ -143,7 +143,7 @@ export const ZH = {
   // ---- ChatView.vue：快捷入口 ----
   sampleContractLabel: '用一份示例合同试试',
   sampleContractNote: '示例会放进这份空白文档，内容是虚构的。',
-  sampleContractText: '我代表甲方（买方）。请找出这份合同里对甲方最不利的三处，直接用修订改好。每处用一句话说明理由，只引一条最直接的法条，并附上出处。',
+  sampleContractText: '我代表甲方（买方）。请找出这份合同里对甲方最不利的三处，直接用修订改好。每处用一句话说明理由，只引一条最直接的法条，批注和回答里都附上原文链接。',
   reviewOpenLabel: '看看我打开的这份文件',
   reviewOpenText: '请看我打开的这份文件：先用两句话说明它是什么，再指出最需要注意的三处，逐处引用原文。先不要改动文件。',
   sampleContractFailed: '没能放入示例合同，请再试一次。',
