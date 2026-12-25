@@ -1474,7 +1474,9 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   本机导入（`importLocalPath`，含文件夹）只有活着的完全同名项报错，其余位置被占的情形（只差大小写或 Unicode 写法、
   回收站里的、磁盘上没登记的）一律加序号另存，前端用 `editor.copySavedPlain` 说清实际名字。判断「目录名变没变」要比字符串：
   Windows 的 `Path.equals` 不分大小写。`ConflictPolicy.RENAME` 的查重在登记层面同样不分大小写。
-  其余 FAIL 入口（上传、新建、移动、改成别人的名字、复制、解压）仍按精确名字查重。
+  上传、新建文件、移动、改名、复制、解压先按精确名字查重（那条查询不动），再由 `diskNameUsedByLiveRow` 向磁盘问一句：
+  那个位置已有文件（夹）、而且另一条活着的登记指着同一个，就按各自的同名规矩办（报错或加序号），不替换。
+  只被回收站里的登记或没登记的文件占着的情形不在这里管。对账（`LocalProjectService`）自己成批建行，不走这些入口。
   护栏 `ProjectFileNameCaseTest`（自己探测所在的盘；`desktop-build.yml` 在 Windows 与 macOS 上也跑它）。
   版本退回 / 切线也不再把活着的缓存区软删进回收站（#1021，见 version-control.md）。
 - **左栏面板要给 AI 面板发 prompt，一律走 `resolveChatInterface()`**（工作台 methods）。
