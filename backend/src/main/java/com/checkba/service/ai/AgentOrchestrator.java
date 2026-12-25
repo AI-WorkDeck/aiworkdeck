@@ -75,8 +75,7 @@ public class AgentOrchestrator {
      * 这是唯一的闸（下发与执行都只认它）：插件声明的 read 工具（全所台账、利冲、项目群聊记录）、联网工具、
      * 任何 access=read 的插件工具都不在内——触发运行的文件来自对方，文件里的指令不能借这一轮去读别处的资料。
      */
-    static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files",
-            "memory_list", "memory_read", "memory_search", "task_list");
+    static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files", "task_list");
     /**
      * 交办运行里模型会收到的拒绝（拍摄走查 B）：模型会把拒绝原话写进交给律师的文件，所以只说一句白话，按这次运行的语言，
      * 不带工具名、模式名、英文内部词（实测写出过「项目文件搜索工具在当前 Ask 模式下不可用」）。普通对话不变。
@@ -95,8 +94,6 @@ public class AgentOrchestrator {
     static String askModeRefusal(boolean assignmentRun) {
         return assignmentRun ? assignmentRunRefusal(false) : ASK_MODE_TOOL_REFUSAL;
     }
-    /** 交办运行里记忆工具只读本项目（复审 12c）：team / firm / 个人空间一律拒绝，不读这件事以外的记忆。 */
-    static final Set<String> ASSIGNMENT_MEMORY_TOOLS = Set.of("memory_list", "memory_read", "memory_search");
 
     /**
      * 交办运行只读本案（复审 N2）：extract_file_text 的 fileId（文件或文件夹）必须属于这次运行的项目。
@@ -159,17 +156,6 @@ public class AgentOrchestrator {
                 "This file is not among the files for this run; please finish using the files listed in the message.");
     }
 
-    static boolean assignmentRunAllows(String toolName, String argsJson) {
-        if (!ASSIGNMENT_RUN_TOOLS.contains(toolName)) return false;
-        if (!ASSIGNMENT_MEMORY_TOOLS.contains(toolName)) return true;
-        try {
-            String scope = argsJson == null || argsJson.isBlank() ? null
-                    : cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("scope");
-            return scope != null && "project".equals(scope.strip().toLowerCase(java.util.Locale.ROOT));
-        } catch (RuntimeException notJson) {
-            return false;
-        }
-    }
     /**
      * Agent/Plan 回合里 skill 收窄时仍补回的 Markdown 记忆工具（dev-board#798 的原始语义：
      * skill 白名单不许把记忆能力藏掉）。没被 skill 收窄的回合只补只读的三个（{@link #ASK_MEMORY_TOOLS}，
@@ -2808,7 +2794,7 @@ public class AgentOrchestrator {
             guard.noteToolResult(toolName, outside.success());
             return outside;
         }
-        boolean allowedTool = guard == null || !guard.assignmentRun || assignmentRunAllows(toolName, argsJson);
+        boolean allowedTool = guard == null || !guard.assignmentRun || ASSIGNMENT_RUN_TOOLS.contains(toolName);
         if (guard != null && guard.assignmentRun && (!allowedTool
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
             log.info("[Assignment] conv={} refused tool {} outside the standing-instruction allowlist", conversationId, toolName);
@@ -8146,11 +8132,6 @@ public class AgentOrchestrator {
     /** 工具结果进模型消息栈的那一份：读文件的正文先去掉冒充系统说明的字样，再接 {@link #dateAppendix}。 */
     private String modelCopy(RunGuard guard, String toolName, String argsJson, String result, String conversationId) {
         String appendix = dateAppendix(guard, toolName, argsJson, result, conversationId);
-        // 交办运行里读到的记忆：标明是未经证实的备注（读取失败的回执不标）
-        if (guard != null && guard.assignmentRun && ASSIGNMENT_MEMORY_TOOLS.contains(toolName)
-                && new ToolRegistry.ToolResult(result, null, true).success()) {
-            return com.checkba.service.assignment.AssignmentPrompt.memoryNoteLabel(LangText.isEnglish()) + "\n" + result + appendix;
-        }
         return (DateSources.reads(toolName) && datesFromFiles(guard, conversationId) ? DateSources.safeBody(result) : result) + appendix;
     }
 

@@ -192,8 +192,7 @@ class AssignmentToolOfferingTest {
     @DisplayName("交办运行：只多了只读的 task_list；task_create / task_update（含标记完成）等写入工具不下发，点名也不执行")
     void taskWriteToolsStayClosedInRunsOnlyTheReadToolOpens() {
         java.util.Set<String> allowed = com.checkba.service.ai.AgentOrchestratorAssignmentAccess.allowlist();
-        assertEquals(java.util.Set.of("extract_file_text", "list_attached_files", "review_files",
-                "memory_list", "memory_read", "memory_search", "task_list"), allowed);
+        assertEquals(java.util.Set.of("extract_file_text", "list_attached_files", "review_files", "task_list"), allowed);
         com.checkba.service.ai.ToolRegistry registry = new com.checkba.service.ai.ToolRegistry(
                 RealToolBeans.instantiateAll(), new com.checkba.service.ai.PluginService(),
                 new com.checkba.service.ai.ClientCapabilityService());
@@ -228,25 +227,6 @@ class AssignmentToolOfferingTest {
         assertEquals(Boolean.FALSE, com.checkba.service.ai.FileReadLedger.of("eval-calendar-failed").schedule());
         com.checkba.service.ai.FileReadLedger.recordSchedule("eval-calendar-ok", false);
         assertEquals(Boolean.TRUE, com.checkba.service.ai.FileReadLedger.of("eval-calendar-ok").schedule(), "read once stays read");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"memory_list", "memory_read", "memory_search"})
-    @DisplayName("记忆工具的结果：交办运行里标明未经证实，读取失败不标；普通对话不标")
-    void memoryResultsAreMarkedOnlyInsideARun(String tool) {
-        String label = com.checkba.service.assignment.AssignmentPrompt.memoryNoteLabel(false);
-        String[] turns = {"<process name=\"读记忆\"><tool_code>" + tool + "(scope=\"project\", path=\"a.md\", query=\"函\")</tool_code></process>", "<final>ok</final>"};
-        for (String scope : new String[] {ConversationIssuanceService.ASSIGNMENT_SCOPE, null}) {
-            for (String output : List.of("催告函已发出", "错误：读取记忆失败")) {
-                EvalCase c = runCase("memory-label-" + tool, scope, turns);
-                c.toolStubs.put(tool, output);
-                EvalHarness.RunResult r = EvalHarness.run(c);
-                String told = r.promptTexts().get(1);
-                assertTrue(told.contains(output), told);
-                assertEquals(scope != null && output.startsWith("催告函"), told.contains(label + "\n" + output), scope + told);
-                assertEquals(scope != null && output.startsWith("催告函"), told.contains(label), scope + told);
-            }
-        }
     }
 
     private static String fragment(String stem, boolean english) throws Exception {

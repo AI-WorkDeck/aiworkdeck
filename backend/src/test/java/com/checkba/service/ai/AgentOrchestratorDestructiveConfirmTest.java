@@ -375,9 +375,9 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"team", "firm", "user", ""})
-    @DisplayName("交办运行（复审 12c）：记忆工具只读本项目；team / firm / 个人空间的读取一律拒绝，不执行")
-    void anAssignmentRunCannotReadMemoryOutsideTheMatter(String scope) {
+    @ValueSource(strings = {"project", "team", "firm", "user", ""})
+    @DisplayName("交办运行：记忆文档一律不读，本项目的也不读，不执行")
+    void anAssignmentRunCannotReadMemoryDocuments(String scope) {
         String args = "{\"scope\":\"" + scope + "\",\"path\":\"remember.md\"}";
         ScriptModel model = run("assign-run-" + (scope.isEmpty() ? "blank" : scope), "交办运行",
                 AiMessage.from(List.of(ToolExecutionRequest.builder().id("m1").name("memory_read").arguments(args).build())),
@@ -386,16 +386,6 @@ class AgentOrchestratorDestructiveConfirmTest {
         // 拍摄走查 B：拒绝回给模型的是一句白话（按运行语言），不带工具名、模式名
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
                 && plainRefusal(t.text(), false)), "refused, with a plain reason the model can read");
-    }
-
-    @Test
-    @DisplayName("交办运行：本项目的记忆照常可读")
-    void anAssignmentRunCanReadThisMattersMemory() {
-        String args = "{\"scope\":\"project\",\"path\":\"remember.md\"}";
-        run("assign-run-project", "交办运行",
-                AiMessage.from(List.of(ToolExecutionRequest.builder().id("m2").name("memory_read").arguments(args).build())),
-                AiMessage.from("好的"));
-        verify(toolRegistry, times(1)).execute(eq("memory_read"), eq(args), any());
     }
 
     // ---------------------------------------------------------------- 交办运行的花费闸（dev-board#2509）
