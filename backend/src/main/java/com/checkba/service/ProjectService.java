@@ -215,6 +215,29 @@ public class ProjectService {
      * 获取用户的项目列表（包括创建的和加入的）
      */
     public List<Project> getUserProjects(Long userId) {
+        return accessibleProjects(userId).stream()
+                .filter(p -> !p.isHiddenWorkspace())
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 事项、日程与提醒的项目范围：{@link #getUserProjects} 加上本人自己的临时项目（SCRATCH）
+     * 与独立文件工作区（LOOSE_FILES）。这两种工作区不进项目列表，但用户在里面建的事项要出现在
+     * 「我的待办」、日程标签与 /api/calendar 里，提醒也要按时到。
+     *
+     * <p>只收 {@code userId} 本人建的隐藏工作区：别人的临时项目即使出于某种原因带了成员行也不算进来。
+     * 助理工作区（ASSISTANT）仍不收——它是助理对话的落点，不是用户记事项的地方。
+     * 列项目的地方（侧栏、切换器、欢迎页、/api/projects/my）继续用 {@link #getUserProjects}。
+     */
+    public List<Project> getTaskVisibleProjects(Long userId) {
+        return accessibleProjects(userId).stream()
+                .filter(p -> !p.isHiddenWorkspace()
+                        || ((p.isScratchWorkspace() || p.isLooseFileWorkspace()) && userId.equals(p.getUserId())))
+                .collect(Collectors.toList());
+    }
+
+    /** 创建的 ∪ 成员项目，按创建时间倒序，不做隐藏工作区过滤。 */
+    private List<Project> accessibleProjects(Long userId) {
         if (userId == null) {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
         }
@@ -234,7 +257,6 @@ public class ProjectService {
         allProjects.addAll(memberProjects);
 
         return allProjects.stream()
-                .filter(p -> !p.isHiddenWorkspace())
                 .sorted((p1, p2) -> {
                      if (p1.getCreatedAt() == null || p2.getCreatedAt() == null) return 0;
                      return p2.getCreatedAt().compareTo(p1.getCreatedAt());
