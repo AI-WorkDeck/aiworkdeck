@@ -406,6 +406,27 @@ class AgentOrchestratorInboxTest {
         assertTrue(sseEvents.toString().contains("已记住：对方财务姓周"));
     }
 
+    /** 「帮我记一下」先被问了是哪个案件：答完卡的那一轮收尾时补这一句。上一条已经用「记住：」存过的，不补。 */
+    @Test
+    void aRequestThatLedToAQuestionCardIsStillAnswered() {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage card = AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user")
+                .arguments("{\"question\":\"哪个案件？\",\"options\":[\"甲\",\"乙\"]}").build()));
+        for (String said : List.of("帮我记一下，客户只接受邮件", "记住：客户只接受邮件")) {
+            sseEvents.clear();
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(card, AiMessage.from("明白，我记下：客户只接受邮件。")));
+            String id = inbox.submit(request(said, "lead-" + said.length(), "steer"), 7L).getId();
+            orchestrator.acceptInboxSubmission(id);
+            assertFalse(sseEvents.toString().contains("没有存进记忆"), "not while the card waits");
+            String question = cn.hutool.json.JSONUtil.parseObj(rows.get(id).getRequestJson()).getStr("_clarificationQuestionId");
+            orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"" + question
+                    + "\">\nQuestion: 哪个案件？\nSelected:\n- 甲\n</ask_user_answer>", "pick-" + said.length(), "steer"), 7L).getId());
+            assertEquals(said.startsWith("帮我"), sseEvents.toString().contains("没有存进记忆"), said);
+        }
+    }
+
     /** 「帮我记一下」这一轮真建了日程：不能告诉律师没存；没建成就照说。 */
     @Test
     void aToDoCreatedInTheTurnIsNotCalledUnsaved() {

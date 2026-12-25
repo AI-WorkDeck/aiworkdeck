@@ -98,7 +98,8 @@ class RememberFormTest {
 
     @Test
     void theClaimFormsThatWereMissedAreSeen() {
-        for (String answer : List.of("已按您的要求记住，摘要不超过一页。", "已为您记好。", "已帮你记上了。", "我会记住的。", "I've made a note of it.", "Noted: one page.")) {
+        for (String answer : List.of("已按您的要求记住，摘要不超过一页。", "已为您记好。", "已帮你记上了。", "我会记住的。", "I've made a note of it.", "Noted: one page.",
+                "明白，我记下：摘要不超过一页。", "我来记下。", "I've noted this.", "I’ll note that.", "I'll keep this in mind.", "I'll save this.")) {
             assertTrue(RememberForm.owesNotSaved(List.of("以后摘要都不超过一页"), answer), answer);
         }
         assertFalse(RememberForm.owesNotSaved(List.of("以后摘要都不超过一页"), "好的，这份摘要写在一页以内。"));

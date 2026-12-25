@@ -5728,8 +5728,10 @@ public class AgentOrchestrator {
                 content = content + notSet;
             }
             // 助理对话：律师要求记住，这一轮却什么也没存，如实补一句（交办的结果里不加）；这一轮真建了日程或交办的，不说没存
-            java.util.List<String> said = new java.util.ArrayList<>(guard.steerInstructions);
-            said.add(guard.userMessage);
+            // 含引出问题卡的那几条：「帮我记一下……」先问了一句，答完卡的这一轮才收尾。它们里头用「记住：」存过的不算
+            java.util.List<String> said = new java.util.ArrayList<>(guard.opinionInstructions);
+            said.subList(0, Math.max(0, said.size() - 1 - guard.steerInstructions.size()))
+                    .removeIf(m -> !com.checkba.service.assistant.RememberForm.words(m).isEmpty());
             if (guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
                     && !guard.toolsSucceeded.contains("task_create") && !guard.toolsSucceeded.contains("create_assignment")
                     && com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))) {
