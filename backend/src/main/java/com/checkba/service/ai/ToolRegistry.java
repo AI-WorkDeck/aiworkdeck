@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.tools.AgentToolComponent;
@@ -643,7 +644,7 @@ public class ToolRegistry {
                     .description(pluginService.localize(pluginId, tool.getDescription()))
                     .parameters(declaredParameters(tool)).build());
         } catch (RuntimeException invalid) {
-            log.warn("Declared tool {} of plugin {} skipped: {}", tool.getName(), pluginId, invalid.getMessage());
+            log.warn("Declared tool {} of plugin {} skipped: {}", tool.getName(), pluginId, LogSafe.chars(invalid.getMessage()));
             return null;
         }
     }
@@ -925,7 +926,7 @@ public class ToolRegistry {
         try {
             return isAssistantChat(projectId) ? com.checkba.service.assistant.AssistantChatPolicy.refusalFor(resolved) : null;
         } catch (RuntimeException e) {
-            log.warn("Could not tell whether project {} is an assistant workspace; tool '{}' not run", projectId, resolved, e);
+            log.warn("Could not tell whether project {} is an assistant workspace; tool '{}' not run", projectId, resolved, LogSafe.trace(e));
             return scopeUnknown();
         }
     }
@@ -1023,7 +1024,7 @@ public class ToolRegistry {
             return bean.isAvailable();
         } catch (Exception e) {
             log.warn("isAvailable() threw for {}, treating the component as available",
-                    bean.getClass().getSimpleName(), e);
+                    bean.getClass().getSimpleName(), LogSafe.trace(e));
             return true;
         }
     }
@@ -1250,7 +1251,7 @@ public class ToolRegistry {
                 }
             } catch (Exception e) {
                 log.warn("currentlyUnusableTools() threw for {}, ignoring it",
-                        bean.getClass().getSimpleName(), e);
+                        bean.getClass().getSimpleName(), LogSafe.trace(e));
             }
         }
         return all;
@@ -1361,7 +1362,7 @@ public class ToolRegistry {
                         pluginToolCache.put(name, registered);
                         return Optional.of(registered);
                     } catch (Exception e) {
-                        log.error("Failed to resolve plugin tool {}: {}", name, e.getMessage());
+                        log.error("Failed to resolve plugin tool {}: {}", name, LogSafe.why(e));
                     }
                 }
             }
@@ -1442,11 +1443,11 @@ public class ToolRegistry {
                 try {
                     activityLogService.logActivity(userId, "ai_tool", null, name, durationMs, metaJson, projectId);
                 } catch (Exception e) {
-                    log.warn("Tool audit write failed for '{}': {}", name, e.toString());
+                    log.warn("Tool audit write failed for '{}': {}", name, LogSafe.why(e));
                 }
             });
         } catch (Exception e) {
-            log.warn("Tool audit failed for '{}': {}", name, e.toString());
+            log.warn("Tool audit failed for '{}': {}", name, LogSafe.why(e));
         }
     }
 
@@ -1526,7 +1527,7 @@ public class ToolRegistry {
                 return new ToolResult(unknownToolMessage(resolvedName), null, false);
             RegisteredTool registered = new RegisteredTool(userMcpService, null, binding.specification(), null, false);
             try {
-                return new ToolResult(userMcpService.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(argsJson)), ctx), registered, true);
+                return new ToolResult(userMcpService.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(resolvedName, argsJson)), ctx), registered, true);
             } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
                 return new ToolResult("Error: " + e.code() + ": " + e.getMessage(), registered, true);
             } catch (IllegalArgumentException e) {
@@ -1545,7 +1546,7 @@ public class ToolRegistry {
         RegisteredTool tool = toolOpt.get();
         if (tool.bean() instanceof com.checkba.service.ai.mcp.PluginMcpService mcp) {
             try {
-                return new ToolResult(mcp.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(argsJson)), ctx), tool, true);
+                return new ToolResult(mcp.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(resolvedName, argsJson)), ctx), tool, true);
             } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
                 return new ToolResult("Error: " + e.code() + ": " + e.getMessage(), tool, true);
             } catch (IllegalArgumentException e) {
@@ -1582,7 +1583,7 @@ public class ToolRegistry {
             readable = assistantChatPolicy == null || ctx == null ? null
                     : assistantChatPolicy.readableProjects(ctx.projectId(), ctx.userId());
         } catch (RuntimeException e) {
-            log.warn("Could not resolve the readable projects for tool '{}'", resolvedName, e);
+            log.warn("Could not resolve the readable projects for tool '{}'", resolvedName, LogSafe.trace(e));
             return new ToolResult(scopeUnknown(), tool, true);
         }
 
@@ -1661,7 +1662,7 @@ public class ToolRegistry {
                     + required + " not declared in the plugin manifest \"permissions\".", tool, true);
         }
         try {
-            Map<String, Object> args = new java.util.LinkedHashMap<>(parseArgs(argsJson));
+            Map<String, Object> args = new java.util.LinkedHashMap<>(parseArgs(name, argsJson));
             args.remove("userId");
             args.remove("conversationId");
             String out = hostServices.invoke(handler.getService(), handler.getOperation(),
@@ -1670,7 +1671,7 @@ public class ToolRegistry {
         } catch (IllegalArgumentException e) {
             return new ToolResult("Error: " + e.getMessage(), tool, true);
         } catch (RuntimeException e) {
-            log.error("Declared tool '{}' failed", name, e);
+            log.error("Declared tool '{}' failed", name, LogSafe.trace(e));
             return new ToolResult("Error executing tool: " + e.getMessage(), tool, true);
         }
     }
@@ -1680,7 +1681,7 @@ public class ToolRegistry {
         try {
             final cn.hutool.json.JSONObject args;
             try {
-                args = parseArgs(argsJson);
+                args = parseArgs(resolvedName, argsJson);
             } catch (IllegalArgumentException badArgs) {
                 // 参数 JSON 解析失败不能静默降级成空参执行（F-16）：工具会拿着一堆
                 // null/默认值跑出无意义结果甚至误改文档。返回可行动错误让模型自纠。
@@ -1715,10 +1716,10 @@ public class ToolRegistry {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             ToolResult accountResult = accountActionResult(cause, tool, ctx);
             if (accountResult != null) return accountResult;
-            log.error("Tool '{}' execution failed", resolvedName, cause);
+            log.error("Tool '{}' execution failed", resolvedName, LogSafe.trace(cause));
             return new ToolResult("Error executing tool: " + cause.getMessage(), tool, true);
         } catch (Exception e) {
-            log.error("Tool '{}' dispatch failed", resolvedName, e);
+            log.error("Tool '{}' dispatch failed", resolvedName, LogSafe.trace(e));
             return new ToolResult("Error executing tool: " + e.getMessage(), tool, true);
         }
     }
@@ -1757,15 +1758,15 @@ public class ToolRegistry {
                 ". This operation was skipped. Continue using the available information without retrying it."), tool, true);
     }
 
-    private cn.hutool.json.JSONObject parseArgs(String argsJson) {
+    private cn.hutool.json.JSONObject parseArgs(String toolName, String argsJson) {
         if (argsJson == null || argsJson.isBlank()) {
             return new cn.hutool.json.JSONObject();
         }
         try {
             return cn.hutool.json.JSONUtil.parseObj(argsJson);
         } catch (Exception e) {
-            log.warn("Failed to parse tool args as JSON: {}",
-                    argsJson.length() > 200 ? argsJson.substring(0, 200) + "..." : argsJson);
+            log.warn("Failed to parse the args of tool '{}' as JSON: {}, {}, endsWithBrace={}", toolName,
+                    LogSafe.chars(argsJson), e.getClass().getSimpleName(), argsJson.stripTrailing().endsWith("}"));
             // 交给 execute() 转成可行动的工具错误回喂模型，而不是空参硬跑（F-16）
             throw new IllegalArgumentException(e.getMessage(), e);
         }
@@ -1900,7 +1901,7 @@ public class ToolRegistry {
             }
             return raw;
         } catch (Exception e) {
-            log.warn("Failed to convert tool arg '{}' to {}", raw, targetType.getSimpleName());
+            log.warn("Failed to convert tool arg '{}' to {}", LogSafe.chars(raw), targetType.getSimpleName());
             return null;
         }
     }

@@ -3,6 +3,7 @@
 
 package com.checkba.version.archive;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.Project;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.UserActivityLog;
@@ -716,7 +717,7 @@ public class MatterArchiveExportService {
             if (in == null) return null;
             return hashStream(in);
         } catch (Exception e) {
-            log.debug("Could not hash historical blob {}@{}: {}", relPath, commitSha, e.getMessage());
+            log.debug("Could not hash historical blob {}@{}: {}", LogSafe.chars(relPath), commitSha, LogSafe.why(e));
             return null;
         }
     }
@@ -918,7 +919,7 @@ public class MatterArchiveExportService {
                 }
             });
         } catch (IOException e) {
-            log.debug("Physical scan skipped for {}: {}", projectRootReal, e.getMessage());
+            log.debug("Physical scan skipped for {}: {}", LogSafe.chars(projectRootReal), LogSafe.why(e));
         }
     }
 

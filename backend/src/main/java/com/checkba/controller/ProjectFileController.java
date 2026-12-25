@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.Tag;
 import com.checkba.model.dto.ProjectFileBatchRequest;
@@ -436,9 +437,9 @@ public class ProjectFileController {
             // 与普通上传完成后同源；service 返回时事务和最终字节已提交。
             java.util.concurrent.CompletableFuture.runAsync(() -> {
                 try { projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), created.getFilePath()); }
-                catch (Exception e) { log.warn("比对稿索引失败 fileId={}", created.getId(), e); }
+                catch (Exception e) { log.warn("比对稿索引失败 fileId={}", created.getId(), LogSafe.trace(e)); }
                 try { autoTaggingService.autoTagFile(projectId, created.getId(), created.getFilePath(), userId); }
-                catch (Exception e) { log.warn("比对稿自动标签失败 fileId={}", created.getId(), e); }
+                catch (Exception e) { log.warn("比对稿自动标签失败 fileId={}", created.getId(), LogSafe.trace(e)); }
             });
             return ResponseEntity.ok(created);
         } catch (ProjectFileService.ComparisonSourceChangedException e) {
@@ -500,12 +501,12 @@ public class ProjectFileController {
                 try {
                     projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), storagePath);
                 } catch (Exception e) {
-                    log.error("导入本机文件后 RAG 索引失败: {}", storagePath, e);
+                    log.error("导入本机文件后 RAG 索引失败: fileId={}", imported.getId(), LogSafe.trace(e));
                 }
                 try {
                     autoTaggingService.autoTagFile(projectId, imported.getId(), storagePath, userId);
                 } catch (Exception e) {
-                    log.error("导入本机文件后自动打标签失败: {}", storagePath, e);
+                    log.error("导入本机文件后自动打标签失败: fileId={}", imported.getId(), LogSafe.trace(e));
                 }
             }
         });
@@ -763,14 +764,14 @@ public class ProjectFileController {
                 try {
                     projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), created.getFilePath());
                 } catch (Exception e) {
-                    log.warn("生成 PDF 后 RAG 索引失败 fileId={}", created.getId(), e);
+                    log.warn("生成 PDF 后 RAG 索引失败 fileId={}", created.getId(), LogSafe.trace(e));
                 }
             }
             if (autoTaggingService != null) {
                 try {
                     autoTaggingService.autoTagFile(projectId, created.getId(), created.getFilePath(), userId);
                 } catch (Exception e) {
-                    log.warn("生成 PDF 后自动标签失败 fileId={}", created.getId(), e);
+                    log.warn("生成 PDF 后自动标签失败 fileId={}", created.getId(), LogSafe.trace(e));
                 }
             }
         });

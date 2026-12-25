@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.util.ProductIdentity;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -762,6 +763,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         if (requestId != null) rb.header("X-Request-Id", requestId);
         if (turnTag != null) rb.header("X-AWD-Turn", turnTag);
         Request request = rb.build();
+        session.sentAtNanos = System.nanoTime();
+        session.requestChars = body.length();
         Call call = transport.newCall(request);
         call.enqueue(new Callback() {
             @Override
@@ -775,6 +778,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 boolean completed = false;
                 try (Response r = response) {
                     ResponseBody rb0 = r.body();
+                    session.responseId = r.header("X-Request-Id", requestId);
                     if (!r.isSuccessful()) {
                         String errBody = rb0 == null ? "" : rb0.string();
                         if (onRefusal != null && !call.isCanceled() && onRefusal.test(r.code(), errBody)) return;
@@ -1009,7 +1013,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         try {
             return COMPACT.writeValueAsString(requestObject);
         } catch (IOException e) {
-            log.warn("Compact serialization failed, falling back to the indent-then-compact path", e);
+            log.warn("Compact serialization failed, falling back to the indent-then-compact path", LogSafe.trace(e));
             return compact(Json.toJson(requestObject));
         }
     }
@@ -1088,7 +1092,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             }
             return body;
         } catch (Exception e) {
-            log.warn("Failed to mark system prompt for caching, sending request unmarked", e);
+            log.warn("Failed to mark system prompt for caching, sending request unmarked", LogSafe.trace(e));
             return body;
         }
     }
@@ -1398,8 +1402,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         /** 最后一个 usage 块里的 cost（已核过范围）；收尾时报给 handler。 */
         private volatile java.math.BigDecimal lastProviderCost;
         private volatile boolean generationReported;
-        /** 只用于日志（零留存拒绝）。 */
+        /** 以下四项只用于日志（零留存拒绝、服务商报错）。 */
         volatile String modelForLog;
+        volatile long sentAtNanos;
+        volatile int requestChars;
+        volatile String responseId;
 
         StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting) {
             this.handler = handler;
@@ -1446,7 +1453,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 root = LENIENT.readTree(payload);
             } catch (IOException e) {
                 if (privateWriting) log.warn("Unparseable writing SSE chunk ignored");
-                else log.warn("Unparseable SSE chunk ignored: {}", abbreviate(payload));
+                else log.warn("Unparseable SSE chunk ignored: {}", LogSafe.chars(payload));
                 return false;
             }
             // OpenRouter 会在 HTTP 200 之后用 data 事件送上游错误（{"error":{"code":429,...}}），
@@ -1462,7 +1469,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
             } catch (IOException e) {
                 if (privateWriting) log.warn("Writing SSE chunk does not fit ChatCompletionResponse, ignored");
-                else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", abbreviate(payload));
+                else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", LogSafe.chars(payload));
                 return false;
             }
             if (!generationReported && generationTag != null) {
@@ -1591,11 +1598,14 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     && LlmErrorClassifier.looksLikeDataPolicyRefusal(h.getMessage())) {
                 log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={}", modelForLog);
             }
+            if (t instanceof OpenAiHttpException h) {
+                log.warn("Model call refused: model={} kind={} refusal={} provider={} ms={} requestChars={} {}", modelForLog,
+                        LlmErrorClassifier.classify(t), LlmErrorClassifier.refusal(h.getMessage()),
+                        LogSafe.provider(provider),
+                        (System.nanoTime() - sentAtNanos) / 1_000_000L, requestChars,
+                        LogSafe.upstream(h.code(), h.getMessage(), responseId));
+            }
             handler.onError(t);
-        }
-
-        private static String abbreviate(String s) {
-            return s.length() > 200 ? s.substring(0, 200) + "..." : s;
         }
     }
 }

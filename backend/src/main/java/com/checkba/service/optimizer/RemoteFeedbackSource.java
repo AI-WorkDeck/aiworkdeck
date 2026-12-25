@@ -81,6 +81,7 @@ public class RemoteFeedbackSource implements OptimizerFeedbackSource {
                 fb.setAppVersion(text(n, "appVersion"));
                 fb.setPlatform(text(n, "platform"));
                 fb.setContextJson(text(n, "contextJson"));
+                fb.setSystemReviewByInbox(n.path("systemReview").asBoolean(false));
                 fb.setAttempts(n.path("attempts").asInt(0));
                 fb.setStatus(UserFeedback.STATUS_NEW);
                 fb.setSource(UserFeedback.SOURCE_CLOUD);
