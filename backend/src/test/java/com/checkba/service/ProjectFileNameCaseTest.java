@@ -350,6 +350,75 @@ class ProjectFileNameCaseTest {
         assertUnchanged(old, "old");
     }
 
+    private ProjectFile importFrom(Path incoming) {
+        return tx(() -> service.importLocalPath(project, null, incoming.toString(), 1L)).getRoot();
+    }
+
+    private static final String COMPOSED = "r\u00e9sum\u00e9.docx";
+    private static final String DECOMPOSED = "re\u0301sume\u0301.docx";
+
+    @Test
+    @DisplayName("导入名字只差 Unicode 写法的文件：磁盘认作同一个时加序号，原文件不变")
+    void importingAnotherUnicodeSpellingIsNumbered() throws Exception {
+        ProjectFile old = file(null, COMPOSED, "old");
+        assumeTrue(Files.exists(root.resolve(DECOMPOSED)), "needs a disk that treats both spellings as one name");
+        ProjectFile saved = importFrom(sourceFile(DECOMPOSED, "new"));
+        assertTrue(saved.getName().endsWith(" (1).docx"), saved.getName());
+        assertEquals("new", content(saved.getId()));
+        assertEquals("old", content(old.getId()));
+    }
+
+    @Test
+    @DisplayName("系统语言是土耳其语：只差大小写的导入照样加序号，原文件不变")
+    void importingACaseVariantUnderTurkishLocaleIsNumbered() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        java.util.Locale before = java.util.Locale.getDefault();
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+        try {
+            ProjectFile old = file(null, "INVOICE.docx", "old");
+            assertEquals("invoice (1).docx", importFrom(sourceFile("invoice.docx", "new")).getName());
+            assertEquals("old", content(old.getId()));
+        } finally {
+            java.util.Locale.setDefault(before);
+        }
+    }
+
+    @Test
+    @DisplayName("导入与回收站里的文件同名：加序号；还原后仍是原来的内容，导入回滚也不影响它")
+    void importingTheNameOfABinnedFileIsNumbered() throws Exception {
+        ProjectFile old = file(null, "Report.docx", "old");
+        tx(() -> { service.delete(old.getId(), 1L); return null; });
+        Path incoming = sourceFile("Report.docx", "new");
+        rolledBack(() -> service.importLocalPath(project, null, incoming.toString(), 1L));
+        assertEquals("old", content(old.getId()));
+        assertEquals("Report (1).docx", importFrom(incoming).getName());
+        tx(() -> { service.restore(old.getId(), 1L); return null; });
+        assertEquals("old", content(old.getId()));
+    }
+
+    @Test
+    @DisplayName("导入与磁盘上还没登记的文件同名：加序号，那份文件不变")
+    void importingTheNameOfAnUnregisteredFileIsNumbered() throws Exception {
+        useProject(true);
+        Files.createDirectories(root);
+        Files.writeString(root.resolve("Report.docx"), "old");
+        assertEquals("Report (1).docx", importFrom(sourceFile("Report.docx", "new")).getName());
+        assertEquals("old", Files.readString(root.resolve("Report.docx")));
+    }
+
+    @Test
+    @DisplayName("托管项目的文件夹改名后，导入叫旧名字的文件夹：改名后文件夹里的文件不变")
+    void importingAFolderUnderAFormerNameKeepsTheRenamedFoldersFiles() throws Exception {
+        ProjectFile folder = folder(null, "A");
+        ProjectFile old = file(folder.getId(), "x.docx", "old");
+        tx(() -> service.rename(folder.getId(), "B", 1L));
+        Path incoming = Files.createDirectories(source.resolve("A"));
+        Files.writeString(incoming.resolve("x.docx"), "new");
+        var result = tx(() -> service.importLocalPath(project, null, incoming.toString(), 1L));
+        assertEquals("new", content(result.getImportedFiles().get(0).getId()));
+        assertEquals("old", content(old.getId()));
+    }
+
     @Test
     @DisplayName("导入只差大小写的文件夹：文件夹加序号，原文件夹里的文件不变")
     void importingAFolderCaseVariantIsNumbered() throws Exception {
@@ -469,5 +538,40 @@ class ProjectFileNameCaseTest {
         assertEquals(List.of(), service.diskPathsForPurge(binned.getId()));
         tx(() -> { service.permDelete(binned.getId(), 1L); return null; });
         assertEquals("live", content(kept.getId()));
+    }
+
+    @ParameterizedTest(name = "{0} / {1}，系统语言 {2}")
+    @org.junit.jupiter.params.provider.CsvSource({"INVOICE.docx,invoice.docx,tr-TR",
+            "r\u00e9sum\u00e9.docx,re\u0301sume\u0301.docx,en-US"})
+    @DisplayName("两条登记的写法不同但磁盘认作同一个文件：彻底删除一条，另一条的内容还在")
+    void purgingOneSpellingKeepsTheOthersFile(String binnedName, String liveName, String language) throws Exception {
+        java.util.Locale before = java.util.Locale.getDefault();
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag(language));
+        try {
+            Files.createDirectories(root);
+            Files.writeString(root.resolve(binnedName), "body");
+            assumeTrue(Files.exists(root.resolve(liveName)), "needs a disk that treats both names as one");
+            ProjectFile binned = row(null, binnedName, key(binnedName), false, true);
+            ProjectFile live = row(null, liveName, key(liveName), false, false);
+            List<Path> handedToTrash = service.diskPathsForPurge(binned.getId());
+            tx(() -> { service.permDelete(binned.getId(), 1L); return null; });
+            assertEquals("body", content(live.getId()));
+            assertEquals(List.of(), handedToTrash);
+        } finally {
+            java.util.Locale.setDefault(before);
+        }
+    }
+
+    @Test
+    @DisplayName("名字只是前缀相同的文件夹互不影响：彻底删除 A 时照常交出 A 的目录")
+    void purgingAFolderIgnoresSiblingsWithALongerName() throws Exception {
+        ProjectFile a = folder(null, "A");
+        file(a.getId(), "x.docx", "a");
+        ProjectFile kept = file(folder(null, "A1").getId(), "x.docx", "a1");
+        tx(() -> { service.delete(a.getId(), 1L); return null; });
+        assertEquals(List.of(root.resolve("A")), service.diskPathsForPurge(a.getId()));
+        tx(() -> { service.permDelete(a.getId(), 1L); return null; });
+        assertFalse(Files.exists(root.resolve("A")));
+        assertEquals("a1", content(kept.getId()));
     }
 }

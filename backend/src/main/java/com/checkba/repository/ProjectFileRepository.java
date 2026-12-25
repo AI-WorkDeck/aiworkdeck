@@ -115,10 +115,6 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(pf) > 0 FROM ProjectFile pf WHERE pf.projectId = :projectId AND (:parentId IS NULL AND pf.parentId IS NULL OR pf.parentId = :parentId) AND LOWER(pf.name) = LOWER(:name)")
     boolean existsByProjectIdAndParentIdAndNameIncludingDeleted(Long projectId, Long parentId, String name);
 
-    /** 同一文件夹里有没有活着的同名项，不分大小写。 */
-    @org.springframework.data.jpa.repository.Query("SELECT COUNT(pf) > 0 FROM ProjectFile pf WHERE pf.projectId = :projectId AND (:parentId IS NULL AND pf.parentId IS NULL OR pf.parentId = :parentId) AND LOWER(pf.name) = LOWER(:name) AND pf.isDeleted = false")
-    boolean existsLiveByNameIgnoringCase(Long projectId, Long parentId, String name);
-
     /**
      * 根据 WPS 文件 ID 查询文件
      */
@@ -232,10 +228,6 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     /** 上一条挑出来的路径对应的那几行（存活的文件行）。 */
     List<ProjectFile> findByProjectIdAndFilePathAndIsDeletedFalse(Long projectId, String filePath);
-
-    /** 登记路径相同（不分大小写）的行，含回收站；是不是同一个磁盘文件由调用方再向存储核对。 */
-    @org.springframework.data.jpa.repository.Query("SELECT pf FROM ProjectFile pf WHERE pf.projectId = :projectId AND LOWER(pf.filePath) = LOWER(:filePath)")
-    List<ProjectFile> findByFilePathIgnoringCase(Long projectId, String filePath);
 
     /** 本项目里有没有一份文件的来源元数据带着这段内容（PPT 服务项目号的归属）。 */
     boolean existsByProjectIdAndMetaJsonContaining(Long projectId, String fragment);
