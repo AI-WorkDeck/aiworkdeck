@@ -13,6 +13,10 @@ import { GLASS } from '../config/brand.js'
 export const APP_GLASS_KEY = 'awd_glass'
 export const APP_GLASS_EVENT = 'awd-glass-changed'
 export const GLASS_MODES = ['off', 'frosted', 'clear']
+/** 'due' for people who had the app before glass came: they keep the solid look and are told once. */
+const HINT_KEY = 'awd_glass_hint'
+/** Written while the app starts for the first time, so they do not show that it was used before. */
+const FIRST_START_KEYS = ['app_language', 'app_language_manual', '__DC_STAT_UUID']
 const AGAINST = ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(forced-colors: active)']
 
 let mode = ''
@@ -20,6 +24,31 @@ let shell = { window: false, blocked: '' }
 let turn = 0
 
 const bridge = () => (typeof window !== 'undefined' && window.checkbaDesktop && window.checkbaDesktop.glass) || null
+
+/**
+ * The first start of a version with glass: a new install begins with Frosted, an update stays Off and gets one hint.
+ * Only in a desktop shell that knows the see-through window; the browser version starts Off.
+ */
+function decideDefault() {
+  if (!bridge()) return
+  try {
+    const { keys } = uni.getStorageInfoSync()
+    if (keys.includes(APP_GLASS_KEY)) return
+    const usedBefore = keys.some((key) => !FIRST_START_KEYS.includes(key))
+    uni.setStorageSync(APP_GLASS_KEY, usedBefore ? 'off' : 'frosted')
+    if (usedBefore) uni.setStorageSync(HINT_KEY, 'due')
+  } catch (e) { /* no storage: off */ }
+}
+
+/** True once, for the hint that glass exists. Not while the system would show it solid anyway. */
+export function takeGlassHint() {
+  try {
+    if (!GLASS || uni.getStorageSync(HINT_KEY) !== 'due') return false
+    if (getGlassMode() === 'off' && glassBlocked()) return false
+    uni.setStorageSync(HINT_KEY, 'shown')
+    return getGlassMode() === 'off'
+  } catch (e) { return false }
+}
 
 export function getGlassMode() {
   if (!GLASS) return 'off'
@@ -74,6 +103,7 @@ async function applyToShell() {
 
 export function initGlass() {
   if (!GLASS) return
+  decideDefault()
   try { for (const query of AGAINST) window.matchMedia(query).addEventListener('change', changed) } catch (e) { /* ignore */ }
   const b = bridge()
   if (b && b.onState) b.onState((state) => { if (state) { shell = state; changed() } })

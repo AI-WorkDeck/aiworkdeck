@@ -33,7 +33,8 @@ html[data-glass='clear'].is-win {
 }
 html[data-glass] {
   --awd-glass-window: color-mix(in srgb, var(--awd-bg) var(--awd-glass-window-tint), transparent);
-  --awd-glass-float: color-mix(in srgb, var(--awd-surface) var(--awd-glass-float-tint), transparent);
+  --awd-glass-float-ground: var(--awd-surface);
+  --awd-glass-float: color-mix(in srgb, var(--awd-glass-float-ground) var(--awd-glass-float-tint), transparent);
   --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate));
   --awd-glass-text: var(--awd-text);
   /* Second and third text level come closer to the first: glass costs contrast, 4.5:1 must hold. */
@@ -52,6 +53,8 @@ html[data-glass-window] {
   --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate)) url('#awd-glass-opaque');
 }
 html[data-glass][data-theme='dark'] {
+  /* Dark on dark would hide that the menu is glass: it is a step lighter than the page. */
+  --awd-glass-float-ground: color-mix(in srgb, var(--awd-surface) 92%, white);
   --awd-glass-text: color-mix(in srgb, var(--awd-text) 30%, white);
   --awd-glass-pill: var(--awd-text);
   --awd-glass-pill-text: var(--awd-bg);
@@ -156,6 +159,13 @@ html[data-glass] .awd-float.awd-float {
   box-shadow: var(--awd-glass-shadow);
 }
 
+/* A fly-out from the title bar (v-glass-through): the page has an opening below it, so the desktop shows through. */
+html[data-glass-window] .awd-float.awd-float[data-glass-through] {
+  background: color-mix(in srgb, var(--awd-surface) var(--awd-glass-window-tint), transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
 /* A menu whose submenu is inside it: the blur sits on a layer of its own, because an element that blurs its backdrop
    hides that backdrop from the elements inside it. Such a menu must not scroll by itself. */
 html[data-glass] .awd-float.awd-float.awd-float-parent {
@@ -198,8 +208,25 @@ html[data-glass] .page-project-overview.flyout-open .workbench::after {
   opacity: 1;
 }
 
+/* Opening: the glass is complete in the first frame and its content follows. Never fade an element that blurs its
+   backdrop, nor anything around it: the sharp page would shine through until the fade ends. */
+html[data-glass] .awd-float.awd-float {
+  animation: none;
+  transition: none;
+}
+html[data-glass] .awd-scrim.awd-scrim {
+  animation: none;
+}
 @media (prefers-reduced-motion: no-preference) {
-  html[data-glass] .awd-float.awd-float {
+  /* Behind a dialog the blur itself grows; the solid dialog comes in on top. */
+  html[data-glass] .awd-scrim.awd-scrim:not(.awd-dlg-mask--clear) {
+    animation: awd-scrim-in var(--awd-motion-fast) ease-out;
+  }
+  @keyframes awd-scrim-in {
+    from { background-color: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); }
+  }
+  html[data-glass] .awd-scrim.awd-scrim > *,
+  html[data-glass] .awd-float.awd-float > * {
     animation: awd-float-in calc(var(--awd-motion-fast) + 40ms) cubic-bezier(0.2, 0, 0, 1);
   }
   @keyframes awd-float-in {

@@ -90,7 +90,7 @@ async function open({ theme = 'light', glass = 'off', window: see = true, wallpa
 const picture = (file) => `data:image/jpeg;base64,${fs.readFileSync(file, 'base64')}`
 const walls = (process.env.GLASS_WALLS || '').split(',').filter(Boolean)
 const shots = []
-for (const theme of ['light', 'dark']) for (const glass of ['off', 'frosted', 'clear']) for (const [i, wall] of (walls.length ? walls : ['']).entries()) shots.push({ theme, glass, wall, i })
+for (const theme of ['light', 'dark']) for (const glass of process.env.GLASS_ONLY_OFF ? ['off'] : ['off', 'frosted', 'clear']) for (const [i, wall] of (walls.length ? walls : ['']).entries()) shots.push({ theme, glass, wall, i })
 
 await Promise.all([0, 1, 2].map(async (lane) => {
   for (const shot of shots.filter((_, n) => n % 3 === lane)) {
@@ -125,7 +125,7 @@ await Promise.all([0, 1, 2].map(async (lane) => {
 }))
 
 // The system asks for solid surfaces.
-for (const feature of [{ name: 'prefers-reduced-transparency', value: 'reduce' }, { name: 'prefers-contrast', value: 'more' }]) {
+for (const feature of process.env.GLASS_ONLY_OFF ? [] : [{ name: 'prefers-reduced-transparency', value: 'reduce' }, { name: 'prefers-contrast', value: 'more' }]) {
   const page = await open({ glass: 'frosted' })
   const cdp = await page.createCDPSession()
   await cdp.send('Emulation.setEmulatedMedia', { features: [feature] })
