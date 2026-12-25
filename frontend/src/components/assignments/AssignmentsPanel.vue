@@ -86,7 +86,7 @@
     </template>
 
     <Teleport to="body">
-      <div v-if="editing" v-awd-modal="closeEdit" class="as-dialog-mask" @click.self="closeEdit">
+      <div v-if="editing" v-awd-modal="closeEdit" class="as-dialog-mask awd-scrim" @click.self="closeEdit">
         <div class="as-dialog" role="dialog" aria-modal="true" :aria-label="$t('assignments.editTitle')">
           <div class="as-dialog-header">{{ $t('assignments.editTitle') }}</div>
           <div class="as-dialog-body">

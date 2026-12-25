@@ -10,7 +10,7 @@
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "2111e917301d74de2511d2c859ccdb71b65d786285fb1bce1c5f2412a3fcaa56  frontend/scripts/build-business-plugins.mjs",
     "da7540469c66b7e41a0c3a498723ebdf45acfb7c02a745a11a3bc66c6678a6e9  frontend/scripts/panel-messages.mjs",
-    "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
+    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "3de0f8acfb7bdbc011270a33bbb91ca32005651c43a0cf8459aa91fac1cbee13  frontend/src/components/DesensitizePane.vue",
     "df7f87e85b33422bb8f02eb65d7ea95545798e8e7739630446a80179d41de909  frontend/src/locales/ar-SA/account.js",
@@ -95,11 +95,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "55021dac0141776da90853ad52104590da5e7cfa745261a12b27a68d0d4b1aff  official-plugins/desensitize/web/assets/index-BqWOeyG_.js",
-    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/desensitize/web/assets/index-cue8l4Oh.css",
-    "a4956fc2fc899f55a8e0423171eca80d01bb37e69668a24d9afc8722e29fd7ab  official-plugins/desensitize/web/assets/pages-panel.B8DCFbgx.js",
+    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/desensitize/web/assets/index-B0ekNl3o.css",
+    "66515b93efb75cd5a5ccc5961c020a519ae5c7e24bd937b4124ece40d3b0c2e4  official-plugins/desensitize/web/assets/index-DLDFmhp6.js",
+    "965250db53f6b3903c114d202ed7fd73cd9144f7473d9c0cb97aa1f90ef87cb8  official-plugins/desensitize/web/assets/pages-panel.CC689Yxe.js",
     "0a9067cedf7b8092c7ebd9022b21173833bb82f99b31116ea30ebff7325347ef  official-plugins/desensitize/web/assets/panel-y3vkz69h.css",
     "ccb52b5b07f98804f32f665090f1e341c9032687e16f3521466ce6d8277c5b77  official-plugins/desensitize/web/assets/uni.e5a378a4.css",
-    "afd76f9f44b4693e0773b80b4775c23a4a7eca1fb7f29d4959e4ad1259828e76  official-plugins/desensitize/web/index.html"
+    "053f867fe0447d0c62887be58dd0ebe2ea038860046b2dfd5f0af985bb2dc582  official-plugins/desensitize/web/index.html"
   ]
 }

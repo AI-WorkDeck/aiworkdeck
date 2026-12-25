@@ -20,3 +20,4 @@ Added later, all optional:
 - `features.community`, `features.chatRoom`, `features.quiz`, `features.membershipTiers`: off when absent.
 - `skills/`: AI skills of your own. Without the folder the app has only ours.
 - `assets.logo.locales`: another lockup for single languages. When absent, every language uses `assets.logo.lockup`.
+- `glass` in `theme.json`: the frosted-glass look of the desktop app. Without it the setting is not offered and every surface is solid.

@@ -16,7 +16,7 @@
       </svg>
       <text class="update-label">{{ label }}</text>
     </button>
-    <view v-if="expanded" class="update-popover" role="region" :aria-label="$t('shell.updateDetails')">
+    <view v-if="expanded" class="update-popover awd-float" role="region" :aria-label="$t('shell.updateDetails')">
       <view class="update-popover-header">
         <text role="status" aria-live="polite">{{ statusLabel }}</text>
         <button :title="$t('shell.updateClose')" type="button" role="button" tabindex="0" @keydown="onActionKey($event, 'closeDetails')" class="update-close" :aria-label="$t('shell.updateClose')" @click="closeDetails">×</button>

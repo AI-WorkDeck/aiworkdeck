@@ -217,7 +217,7 @@ html[data-theme='dark'] .background-task-indicator {
   min-width: 280px;
   max-width: 360px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(var(--awd-blur-panel));
   color: var(--task-text);
 }
 

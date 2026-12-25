@@ -8,7 +8,7 @@
 <template>
   <div v-if="visible" class="tab-ctx-layer" @mousedown.stop @click.stop @contextmenu.prevent.stop="close()">
     <div class="tab-ctx-mask" @click="close()"></div>
-    <div ref="menu" class="tab-ctx-menu" :class="{ 'has-filter': filter }" role="menu" :aria-label="label || $t('workbenchOps.tabMenu.aria')"
+    <div ref="menu" class="tab-ctx-menu awd-float" :class="{ 'has-filter': filter }" role="menu" :aria-label="label || $t('workbenchOps.tabMenu.aria')"
       :style="{ left: position.x + 'px', top: position.y + 'px', ...size }" @keydown.stop="onKey">
       <component :is="'input'" v-if="filter" ref="filter" type="text" class="tab-ctx-filter" autocomplete="off" spellcheck="false"
         :placeholder="filter.label" :aria-label="filter.label" :value="query" @input="query = $event.target.value" />

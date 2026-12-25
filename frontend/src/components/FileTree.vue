@@ -9,7 +9,7 @@
          Esc 不关（BUG-10，v0.49.0 真机批次 I）。 -->
 
     <!-- 4. Manage Tags Modal -->
-    <view v-awd-modal v-if="showTagEditDialog" class="awd-dialog-mask" @tap="showTagEditDialog = false">
+    <view v-awd-modal v-if="showTagEditDialog" class="awd-dialog-mask awd-scrim" @tap="showTagEditDialog = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row is-stacked">
@@ -55,14 +55,14 @@
     </view>
 
     <!-- 5. Tag Manager (Global) -->
-    <view v-awd-modal v-if="showTagManager" class="awd-dialog-mask" style="z-index: 3100;" @tap="showTagManager = false">
+    <view v-awd-modal v-if="showTagManager" class="awd-dialog-mask awd-scrim" style="z-index: 3100;" @tap="showTagManager = false">
        <view @tap.stop>
           <TagManager :project-id="projectId" @close="showTagManager = false" />
        </view>
     </view>
 
     <!-- 6. Folder Selector Popup (Nested) -->
-    <view v-awd-modal v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal v-if="showFolderSelector" class="awd-dialog-mask awd-scrim" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
@@ -146,7 +146,7 @@
       @contextmenu.prevent="closeContextMenu"
     >
       <view
-        class="context-menu"
+        class="context-menu awd-float"
         role="menu"
         :style="{ left: contextMenu.x + 'px', top: contextMenu.y + 'px' }"
         @tap.stop
@@ -381,7 +381,7 @@
       </view>
       <view
         v-if="ctxSub"
-        class="context-menu context-menu-flyout"
+        class="context-menu context-menu-flyout awd-float"
         role="menu"
         :style="{ left: ctxSubPos.x + 'px', top: ctxSubPos.y + 'px' }"
         @tap.stop
@@ -422,7 +422,7 @@
       @tap="closeRecycleMenu"
       @contextmenu.prevent="closeRecycleMenu"
     >
-      <view class="context-menu recycle-context-menu" role="menu" :style="{ left: recycleMenu.x + 'px', top: recycleMenu.y + 'px' }" @tap.stop>
+      <view class="context-menu recycle-context-menu awd-float" role="menu" :style="{ left: recycleMenu.x + 'px', top: recycleMenu.y + 'px' }" @tap.stop>
         <view class="context-menu-group">
           <view class="context-menu-item" role="menuitem" @tap="onRecycleMenu('restore')">
             <text class="context-menu-text">{{ $t('fileTree.restore') }}</text>
@@ -458,7 +458,7 @@
 
       <!-- Sort Menu (Dropdown) -->
       <view v-if="showSortMenu" class="sort-menu-mask" @tap="showSortMenu = false">
-         <view class="sort-menu" @tap.stop>
+         <view class="sort-menu awd-float" @tap.stop>
             <view class="sort-item" :class="{ active: sortMode === 'name' }" @tap="setSortMode('name')">
                <text>{{ $t('fileTree.sortName') }}</text>
                <text v-if="sortMode === 'name'">✓</text>
@@ -851,7 +851,7 @@
     </view>
 
     <!-- Recycle Bin Dialog -->
-    <view v-if="showRecycleBin" class="form-dialog-mask" @tap="showRecycleBin = false">
+    <view v-if="showRecycleBin" class="form-dialog-mask awd-scrim" @tap="showRecycleBin = false">
       <view class="form-dialog-modal" @tap.stop>
          <view class="form-dialog-header">
            <text class="form-dialog-title">{{ $t('fileTree.recycleBin') }}</text>
@@ -872,7 +872,7 @@
 
 
     <!-- 重命名对话框 -->
-    <view v-if="showRenameDialog" class="dialog-overlay" @tap="showRenameDialog = false">
+    <view v-if="showRenameDialog" class="dialog-overlay awd-scrim" @tap="showRenameDialog = false">
       <view class="dialog-content" @tap.stop>
         <view class="dialog-header">
           <text class="dialog-title">{{ $t('fileTree.rename') }}</text>
@@ -5848,7 +5848,7 @@ html[data-theme='dark'] .tree-list .tree-item.tree-item-multi-selected .tree-ite
   right: 0;
   bottom: 0;
   background-color: var(--awd-overlay);
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(var(--awd-blur-scrim));
   display: flex;
   align-items: center;
   justify-content: center;

@@ -15,6 +15,7 @@ import { initAppMenuBridge } from '@/utils/appMenuBridge.js'
 import { getAppLanguage, setAppLanguage, isLanguageManuallyChosen, normalizeLocaleCode, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { applyI18nLocale } from '@/i18n/index.js'
 import { initAppTheme } from '@/utils/appTheme.js'
+import { initGlass } from '@/utils/glass.js'
 import { installModalFocusGuard } from '@/utils/modalFocusGuard.js'
 import { getAppLanguageRemote, saveAppLanguageRemote, prepareAgentRestart, abortAgentRestart } from '@/services/api.js'
 import { confirmProjectExit } from '@/utils/projectExitDialog.js'
@@ -29,6 +30,7 @@ export default {
     initWindowChrome()
     // 外观主题：也要最早——晚一步首屏会先白一下再变深（见 utils/appTheme.js）
     initAppTheme()
+    initGlass()
     // 应用语言：最早读一次（首启在此完成猜测并持久化），并把镜像写透到
     // 桌面主进程（菜单等原生文案）与后端 system_setting（prompt/文案语言）。
     // 之后语言切换（设置页 setAppLanguage）经 APP_LANGUAGE_EVENT 走同一条同步链。
@@ -234,6 +236,7 @@ export default {
 }
 </script>
 
+<style src="./styles/glass.css"></style>
 <style>
 /* Global overrides */
 
@@ -381,6 +384,18 @@ html[data-theme='light'] {
     --awd-shadow-card: 0 1px 3px rgba(42, 38, 30, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.8);
     --awd-shadow-btn: 0 1px 2px rgba(42, 38, 30, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85);
     /* AWD-TOKENS:END app-shape shadows-light */
+    /* AWD-TOKENS:BEGIN app-shape glass-light */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
+    --awd-glass-mac-frosted: 45%;
+    --awd-glass-mac-clear: 36%;
+    --awd-glass-windows-frosted: 72%;
+    --awd-glass-windows-clear: 55%;
+    --awd-glass-float-frosted: 78%;
+    --awd-glass-float-clear: 64%;
+    --awd-glass-edge: rgba(11, 31, 28, 0.12);
+    --awd-glass-shadow: 0 10px 30px rgba(11, 31, 28, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    --awd-glass-dim: rgba(11, 31, 28, 0.07);
+    /* AWD-TOKENS:END app-shape glass-light */
     color-scheme: light;
 }
 
@@ -474,6 +489,18 @@ html[data-theme='dark'] {
     --awd-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
     --awd-shadow-btn: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     /* AWD-TOKENS:END app-shape shadows-dark */
+    /* AWD-TOKENS:BEGIN app-shape glass-dark */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
+    --awd-glass-mac-frosted: 58%;
+    --awd-glass-mac-clear: 50%;
+    --awd-glass-windows-frosted: 72%;
+    --awd-glass-windows-clear: 58%;
+    --awd-glass-float-frosted: 86%;
+    --awd-glass-float-clear: 80%;
+    --awd-glass-edge: rgba(255, 255, 255, 0.14);
+    --awd-glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    --awd-glass-dim: rgba(0, 0, 0, 0.35);
+    /* AWD-TOKENS:END app-shape glass-dark */
     color-scheme: dark;
 }
 
@@ -534,6 +561,18 @@ html {
     --awd-radius-lg: 10px;
     --awd-island-radius: 10px;
     /* AWD-TOKENS:END app-shape radius */
+    /* AWD-TOKENS:BEGIN app-shape blur */
+    /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
+    --awd-glass-blur-frosted: 28px;
+    --awd-glass-blur-clear: 14px;
+    --awd-glass-blur-scrim: 6px;
+    --awd-glass-saturate: 1.25;
+    --awd-blur-scrim: 2px;
+    --awd-blur-dialog: 3px;
+    --awd-blur-strip: 4px;
+    --awd-blur-panel: 12px;
+    --awd-blur-card: 24px;
+    /* AWD-TOKENS:END app-shape blur */
     --awd-island-gap: 6px;
     --awd-font-size-body: 13px;
     --awd-font-size-reading: 15px;

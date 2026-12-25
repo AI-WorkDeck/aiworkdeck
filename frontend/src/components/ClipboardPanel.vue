@@ -56,7 +56,7 @@
                    <text class="icon">×</text>
                  </view>
                  <!-- Inline Confirm Popup -->
-                 <view v-if="confirmDeleteId === it.id" class="delete-popover" @tap.stop>
+                 <view v-if="confirmDeleteId === it.id" class="delete-popover awd-float" @tap.stop>
                    <view class="pop-arrow"></view>
                    <text class="pop-text">{{ $t('panels.cpConfirmDeleteText') }}</text>
                    <view class="pop-row">

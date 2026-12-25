@@ -1156,7 +1156,7 @@ export default {
   box-sizing: border-box;
   overflow-y: auto;
   background: var(--awd-overlay);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(var(--awd-blur-dialog));
   font-family: var(--awd-font-sans, inherit);
 }
 

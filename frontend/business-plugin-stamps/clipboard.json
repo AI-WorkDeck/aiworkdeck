@@ -13,7 +13,7 @@
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "2111e917301d74de2511d2c859ccdb71b65d786285fb1bce1c5f2412a3fcaa56  frontend/scripts/build-business-plugins.mjs",
     "da7540469c66b7e41a0c3a498723ebdf45acfb7c02a745a11a3bc66c6678a6e9  frontend/scripts/panel-messages.mjs",
-    "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
+    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "f6fb93a0c53d0e43f93be37b0d8aaa77f3c8916902bd2ecbd9bc2f1daf2622df  frontend/src/config/clipboard.js",
     "0b51231b8208fa6682713f0bc277eafdb5bf17049b57d56c434b92c2cc248958  frontend/src/config/icons.js",
@@ -120,11 +120,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "429937301756a858b8b2919870e6363d27ec9cea5ba232f4fe9c64e2bd98c541  official-plugins/clipboard/web/assets/index-aC1e2ZBY.js",
-    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/clipboard/web/assets/index-cue8l4Oh.css",
-    "f4219c0f60d4721d61c5a63b56f4705ff789040d06375a77d77d7fb9f732dd1c  official-plugins/clipboard/web/assets/pages-panel.CkU5K2y9.js",
+    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/clipboard/web/assets/index-B0ekNl3o.css",
+    "4c85fc7234e0634cd1a2e57382cbabf90c0d83ba98645fee4157881eb8e8aee6  official-plugins/clipboard/web/assets/index-CYutX9Xo.js",
+    "5385e4391f5b951f46c0f9f71c7f5db4588a89babfb9b9b12133c1b7ff5ae70e  official-plugins/clipboard/web/assets/pages-panel.CBWkyDaN.js",
     "41958d5d767d1d4eedc02f71fd15b7bef22855f81389f72dc3bfd0fd36f7c21e  official-plugins/clipboard/web/assets/panel-B5Qx80yq.css",
     "895a6f44e043e76786f2a8e32535351059915fa839a0148fa534956b72b1cf6f  official-plugins/clipboard/web/assets/uni.01746ec0.css",
-    "10839b3ef865a46886a175b545a1686c9fdc925b0ba12480ad2d5c9ea941ea2a  official-plugins/clipboard/web/index.html"
+    "f9a16f9adc54d5f4f595f20627e70e0caeddcb38c7ea1a61a1da156699f5cce9  official-plugins/clipboard/web/index.html"
   ]
 }

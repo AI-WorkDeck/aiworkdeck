@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
   <view v-awd-modal class="qo-mask" @tap.self="$emit('close')">
-    <view class="qo-panel">
+    <view class="qo-panel awd-float">
       <input
         class="qo-input"
         type="text"

@@ -102,7 +102,7 @@ On your own computer: `AWD_BRAND_DIR=/path/to/my-brand desktop/scripts/build-app
 |---|---|
 | `brand.json` | names, company, sites and hosts, update feed, keys, IDs, messages, switches; every key is described in `schema/brand-schema.json` |
 | `palette.json` | colours for light and dark, and the phone colour groups. `web` holds other values for the website; leave it out and the website uses the main colours |
-| `theme.json` | fonts, corner radius, shadows, gradients |
+| `theme.json` | fonts, corner radius, shadows, gradients, frosted glass |
 | `copy.json` | edition, tagline, lead and other short lines |
 | `pricing.json` | what you sell, optional; see [Prices](#prices) |
 | `logo/`, `art/`, `fonts/` | pictures and font files named in the JSON files |

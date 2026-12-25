@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
+  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
     <!-- 顶部固定项目信息 -->
     <view class="project-header">
       <view class="header-left">
@@ -43,7 +43,7 @@
               <svg class="switcher-arrow" :class="{ 'is-open': projectSwitcherOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
             <view v-if="projectSwitcherOpen" class="switcher-mask" @tap.stop="projectSwitcherOpen = false"></view>
-            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop>
+            <view v-if="projectSwitcherOpen" class="switcher-menu awd-float" v-glass-through @tap.stop>
               <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" @keydown.esc="projectSwitcherOpen = false" />
               <view class="switcher-title"><text>{{ $t('projects.allProjects') }}</text></view>
               <view v-if="!switcherLoading" class="switcher-list awd-hairline-scroll">
@@ -146,7 +146,7 @@
             <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in (resolvedTheme === 'dark' ? GLYPHS.moon : GLYPHS.sun)" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            <view v-if="themeMenuOpen" class="theme-menu" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
+            <view v-if="themeMenuOpen" class="theme-menu awd-float" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
               <view
                 v-for="(opt, i) in themeOptions"
                 :key="opt.value"
@@ -160,6 +160,24 @@
               >
                 <text class="theme-menu-text">{{ opt.label }}</text>
               </view>
+              <template v-if="glassOptions.length">
+                <view class="theme-menu-divider"></view>
+                <text class="theme-menu-sec-title">{{ $t('workbench.glass') }}</text>
+                <view
+                  v-for="(opt, i) in glassOptions"
+                  :key="'glass-' + opt.value"
+                  class="theme-menu-item"
+                  :class="{ on: glassMode === opt.value }"
+                  role="menuitemradio"
+                  tabindex="-1"
+                  :aria-checked="glassMode === opt.value ? 'true' : 'false'"
+                  @tap="pickGlass(opt.value)"
+                  @keydown.stop="onThemeItemKey($event, themeOptions.length + i)"
+                >
+                  <text class="theme-menu-text">{{ opt.label }}</text>
+                </view>
+                <text v-if="glassBlocked && glassMode !== 'off'" class="theme-menu-note">{{ $t('workbench.glassBlocked') }}</text>
+              </template>
               <template v-if="skinOptions && skinOptions.length > 1">
                 <view class="theme-menu-divider"></view>
                 <text class="theme-menu-sec-title">{{ $t('workbench.skinSectionTitle') }}</text>
@@ -530,7 +548,7 @@
               </view>
 
               <!-- Expanded Panel (Hover) -->
-              <view class="members-expand-panel-left">
+              <view class="members-expand-panel-left awd-float">
                   <scroll-view scroll-y class="expand-list">
                       <view v-for="group in groupedMembers" :key="group.label" class="member-group">
                           <view class="group-label">{{ group.label }}</view>
@@ -2094,7 +2112,7 @@
             <!-- So I need to keep the History Drawer (dropdown) here, assuming they are positioned ok. -->
 
             <!-- 3. History Dropdown (Unified style) -->
-            <view v-if="showHistoryDrawer" class="ai-dropdown-panel" @tap.stop>
+            <view v-if="showHistoryDrawer" class="ai-dropdown-panel awd-float" @tap.stop>
                 <view class="menu-item header">{{ $t('workbench.historyConversations') }}</view>
                 <!-- 过滤框（dev-board#796）：纯前端，列表本来就全量在 chatHistoryList 里。
                      案子跑上几十轮之后只靠自动起的标题和时间根本认不出来是哪一次。 -->
@@ -2170,7 +2188,7 @@
         @saved="onVaultSaved"
         @view="onVaultSavedView"
       />
-      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
+      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask awd-scrim" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.exportWordTitle') }}</text>
@@ -2252,7 +2270,7 @@
       </view>
 
       <!-- Screenshot Save Dialog -->
-      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
+      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask awd-scrim" @tap="closeScreenshotSaveDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.saveScreenshotTitle') }}</text>
@@ -2379,7 +2397,7 @@
            时，点击超链接弹出选择：文件名 + 核查方法 + 定位摘要。
            独立一套 filelink-* 类，不复用下面导出/截图对话框共用的 form-dialog-mask/
            folder-modal（那组被三处对话框复用，风险面太大，见样式区注释）。 -->
-      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
+      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask awd-scrim" @tap="closeFileLinkPicker">
         <view class="filelink-dialog" @tap.stop>
           <view class="filelink-header">
             <text class="filelink-title">{{ $t('workbench.chooseFileToOpen') }}</text>
@@ -2486,7 +2504,7 @@
       />
 
       <!-- 平台 AI 同意已失效（告知改版 / 换账户 / 切站点）：启动时原地征求一次，别等用户提问撞上报错 -->
-      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
+      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask awd-scrim" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
             <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false; _consentAskedAfterBlock = false" />
@@ -2498,7 +2516,7 @@
       </view>
 
       <!-- 试用版 / 宽限预警说明弹窗（同一个壳，文案与主按钮随 graceKind 切换） -->
-      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
+      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask awd-scrim" @tap="showTrialInfo = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-header">
             <text class="awd-dialog-title">{{ graceTitle }}</text>
@@ -2519,7 +2537,7 @@
     <view v-if="dockMenu.visible" class="dock-menu-mask" @tap="closeDockMenu" @contextmenu.prevent="closeDockMenu"></view>
     <view
       v-if="dockMenu.visible"
-      class="dock-menu"
+      class="dock-menu awd-float"
       :style="{ left: dockMenu.x + 'px', top: dockMenu.y + 'px' }"
       @tap.stop
     >
@@ -2541,7 +2559,7 @@
 
     <!-- 历史对话行的「⋯」菜单：重命名 / 置顶 / 删除（复用右键菜单的样式） -->
     <view v-if="convMenu.visible" class="dock-menu-mask" @tap="closeConvMenu" @contextmenu.prevent="closeConvMenu"></view>
-    <view v-if="convMenu.visible" class="dock-menu" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
+    <view v-if="convMenu.visible" class="dock-menu awd-float" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
       <view class="dock-menu-item" @tap="runConvMenu('rename')"><text>{{ $t('workbench.conversationRename') }}</text></view>
       <view class="dock-menu-item" @tap="runConvMenu('pin')"><text>{{ convMenu.chat && convMenu.chat.pinned ? $t('workbench.conversationUnpin') : $t('workbench.conversationPin') }}</text></view>
       <view class="dock-menu-item conv-menu-danger" @tap="runConvMenu('delete')"><text>{{ $t('workbench.conversationDelete') }}</text></view>
@@ -4461,6 +4479,7 @@ export default {
     }
     this.closeDocumentLinkPreview()
     this.disposeThemeSwitch()
+    clearTimeout(this._switcherWarmTimer)
     // 多实例守卫：只清掉指向自己的活跃指针；返回上一个本页实例时由其 onShow 重新接管
     if (typeof window !== 'undefined' && window.__checkbaActiveOverviewVm === this) {
       window.__checkbaActiveOverviewVm = null
@@ -4899,6 +4918,8 @@ export default {
     }
   },
   mounted() {
+    // 先把项目清单取回来，第一次打开切换器也不用等
+    this._switcherWarmTimer = setTimeout(() => { if (!this.switcherProjects.length) this.loadSwitcherProjects() }, 1500)
     this._onMergeNeighbors = () => this.refreshMergeNeighborUnseen()
     uni.$on(MERGE_NEIGHBORS_EVENT, this._onMergeNeighbors)
     this.refreshMergeNeighborUnseen()
@@ -5758,9 +5779,11 @@ export default {
     // 拉取失败时不能显示"没有其他最近项目"——那是把请求失败静默吞成了真实的
     // 空态。改成独立的失败态 + 可点重试；这里单独抽出方法是因为菜单里的重试
     // 项要能重新拉取而不去动 projectSwitcherOpen（它已经是 true）。
+    // 已经有清单时先照旧显示、后台更新：菜单一打开就是完整的，下面几行不会跳。
     async loadSwitcherProjects() {
+      const known = this.switcherProjects.length > 0
       this.switcherLoadFailed = false
-      this.switcherLoading = true
+      this.switcherLoading = !known
       try {
         const projects = await getMyProjects()
         const list = Array.isArray(projects) ? projects : (projects && projects.data) || []
@@ -5769,8 +5792,7 @@ export default {
         this.switcherProjects = [...list].sort((a, b) => rank(a.id) - rank(b.id))
       } catch (e) {
         console.warn('[project-overview] failed to load recent projects for switcher', e)
-        this.switcherProjects = []
-        this.switcherLoadFailed = true
+        if (!known) this.switcherLoadFailed = true
       } finally {
         this.switcherLoading = false
       }

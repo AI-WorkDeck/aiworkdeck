@@ -43,7 +43,7 @@ test('dev-board#2460：项目已打开时欢迎页不再有第二个提问框，
 })
 
 test('问题 14：切换器下拉底部有「关闭项目」，执行 file.closeProject', () => {
-  const menu = page.slice(page.indexOf('class="switcher-menu"'), page.indexOf('</view>\n            <view v-if="isScratchWorkspace"'))
+  const menu = page.slice(page.indexOf('class="switcher-menu awd-float"'), page.indexOf('</view>\n            <view v-if="isScratchWorkspace"'))
   const all = menu.indexOf('switcher-all')
   const close = menu.indexOf('switcher-close')
   assert.ok(all > 0 && close > all, '「关闭项目」应在「全部项目…」之后、下拉最底部')

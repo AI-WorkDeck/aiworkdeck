@@ -4085,7 +4085,7 @@ export default {
    layout height is reserved — the document canvas gets the full pane. */
 .libre-float { position: absolute; top: 6px; right: 16px; z-index: 20; display: flex; align-items: center; gap: 8px; }
 .libre-pill { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
-  background: var(--awd-info); color: var(--awd-info-text); font-size: 12px; backdrop-filter: blur(4px); }
+  background: var(--awd-info); color: var(--awd-info-text); font-size: 12px; }
 .libre-save-retry { cursor: pointer; text-decoration: underline; }
 .libre-pill.error { background: var(--awd-danger); color: var(--awd-danger-text); }
 .libre-spin { width: 10px; height: 10px; border: 2px solid rgba(229, 231, 235, 0.35); border-top-color: var(--awd-border);
@@ -4143,7 +4143,7 @@ export default {
 .libre-evidence-hint { padding: 6px 14px; border-radius: 999px; background: var(--awd-surface); border: 1px solid var(--awd-accent); color: var(--awd-accent-text);
   font-size: 12px; pointer-events: none; }
 .libre-review-btn { padding: 3px 10px; border-radius: 999px; background: var(--awd-info);
-  color: var(--awd-text-on-accent); font-size: 12px; backdrop-filter: blur(4px); }
+  color: var(--awd-text-on-accent); font-size: 12px; }
 .libre-review-btn.on { background: var(--awd-accent-soft); color: var(--awd-accent-text); }
 /* ---- 加载进度面板 ---- */
 .libre-loading { position: absolute; inset: 0; z-index: 15; display: flex; align-items: center; justify-content: center;
@@ -4180,7 +4180,7 @@ export default {
 /* ---- 只读预览接力 ---- */
 .libre-preview-strip { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; flex-direction: column;
   gap: 4px; padding: 6px 14px 8px; background: var(--awd-info-soft); border-bottom: 1px solid var(--awd-border);
-  backdrop-filter: blur(4px); }
+  backdrop-filter: blur(var(--awd-blur-strip)); }
 .libre-strip-track { width: 100%; height: 3px; background: var(--awd-surface-3); border-radius: 999px; overflow: hidden; }
 .libre-strip-fill { height: 100%; background: var(--awd-mint); border-radius: 999px; transition: width 0.5s ease; }
 .libre-strip-text { font-size: 11px; color: var(--awd-text-2); }

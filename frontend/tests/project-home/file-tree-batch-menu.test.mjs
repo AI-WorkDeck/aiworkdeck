@@ -165,7 +165,7 @@ test('BUG-73 ⌘ 多选两份后右键其中一份：多选菜单', () => {
 })
 
 test('BUG-73 多选菜单隐藏单文件项（重命名/历史/在访达中显示/管理标签/发送/转写/事项），有「已选 N 项」标题', () => {
-  const tpl = SRC.slice(SRC.indexOf('class="context-menu"'), SRC.indexOf('class="context-menu-item context-menu-item-danger"') + 400)
+  const tpl = SRC.slice(SRC.indexOf('class="context-menu awd-float"'), SRC.indexOf('class="context-menu-item context-menu-item-danger"') + 400)
   // 「在访达/资源管理器中显示」按平台切键，模板里是 $t(revealInFolderKey)（计算属性，不带引号）
   for (const key of ['fileTree.rename', 'fileTree.fileHistory', 'revealInFolderKey', 'fileTree.manageTags',
     'fileTree.sendFile', 'fileTree.transcribe', 'calendar.fileAddTask', 'calendar.fileViewTasks']) {

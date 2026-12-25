@@ -153,7 +153,7 @@ test('子菜单浮层：悬停/点击打开，关菜单与重新右键都收起'
 })
 
 test('菜单分组：每一项都在 .context-menu-group 里，删除单独成组在最后；不提供下载/用其他应用打开', () => {
-  const tpl = SRC.slice(SRC.indexOf('class="context-menu"'), SRC.indexOf('class="context-menu context-menu-flyout"'))
+  const tpl = SRC.slice(SRC.indexOf('class="context-menu awd-float"'), SRC.indexOf('class="context-menu context-menu-flyout awd-float"'))
   const groups = tpl.split('<view class="context-menu-group">').slice(1)
   assert.equal(groups.length, 6)
   assert.match(groups[5], /handleContextDelete/)

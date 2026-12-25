@@ -10,7 +10,7 @@
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "2111e917301d74de2511d2c859ccdb71b65d786285fb1bce1c5f2412a3fcaa56  frontend/scripts/build-business-plugins.mjs",
     "da7540469c66b7e41a0c3a498723ebdf45acfb7c02a745a11a3bc66c6678a6e9  frontend/scripts/panel-messages.mjs",
-    "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
+    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "689ff8d0da080239e3732b5b81450b3799f3fe028eb108c4ca44b5fe31c5e9e1  frontend/src/components/LitigationVisualPanel.vue",
     "df7f87e85b33422bb8f02eb65d7ea95545798e8e7739630446a80179d41de909  frontend/src/locales/ar-SA/account.js",
@@ -122,11 +122,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "de060da2d04f75f905aa71b7789d6dbb13be87478b7033ac0a72f40ec2ad525f  official-plugins/litigation-visual/web/assets/index-DjRzd8AB.js",
-    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/litigation-visual/web/assets/index-cue8l4Oh.css",
-    "24681759b578a342cbcf0464af2a7dfcf1c9bd48af75fe34e622557e9e066e10  official-plugins/litigation-visual/web/assets/pages-panel.DpX-Nl3x.js",
+    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/litigation-visual/web/assets/index-B0ekNl3o.css",
+    "32c1ef6f3d6594e97372c4a57aae713cd4afeecd6fc40266853ffe7b46c311f8  official-plugins/litigation-visual/web/assets/index-CKYM0xqD.js",
+    "3c1812bc36a00bd94d6f3da99ecffbf76abd96142061a8ba72a5da898d15109d  official-plugins/litigation-visual/web/assets/pages-panel.BtRGHnWB.js",
     "9d08c2bf111502588a20ee7b1765feafd2734acd92b84439e75ae0936b0b208c  official-plugins/litigation-visual/web/assets/panel-AvbKI9XI.css",
     "e2209341f39bc535dbc514cc44aa31d8cff5507df6ee8c127e048cf98db4d170  official-plugins/litigation-visual/web/assets/uni.9c374c3b.css",
-    "32c70a46c5c865538416bdc7559a4abcc9e8adefb8f1fe5c46004e5b6df75bc3  official-plugins/litigation-visual/web/index.html"
+    "7bfb6ea77ea4c68bb878502697896c374e824583e3ae359daf7a0b637ea903e5  official-plugins/litigation-visual/web/index.html"
   ]
 }

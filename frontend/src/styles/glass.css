@@ -1,0 +1,248 @@
+/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Frosted glass (dev-board#2764). The only place that turns the --awd-glass-* tokens into surfaces.
+
+   utils/glass.js puts two attributes on <html>:
+     data-glass="frosted|clear"  the setting is on and nothing in the system speaks against it
+     data-glass-window           the window itself is see-through as well (macOS, Windows 11)
+   Without data-glass no rule in this file applies, so "Off" is exactly the look without glass.
+
+   Two kinds of glass:
+     the frame   title bar, icon rail and side bar: a tint over the blur the operating system draws
+     .awd-float  everything that floats (menus, pickers, pop-overs, tooltips): blurs the page behind it
+   Everything else stays solid: documents, AI answers, tables, forms. A new menu gets the class awd-float
+   and keeps its own solid background for "Off". Values: brand/<brand>/theme.json, "glass". */
+
+html[data-glass='frosted'] {
+  --awd-glass-window-tint: var(--awd-glass-mac-frosted);
+  --awd-glass-float-tint: var(--awd-glass-float-frosted);
+  --awd-glass-blur: var(--awd-glass-blur-frosted);
+}
+html[data-glass='clear'] {
+  --awd-glass-window-tint: var(--awd-glass-mac-clear);
+  --awd-glass-float-tint: var(--awd-glass-float-clear);
+  --awd-glass-blur: var(--awd-glass-blur-clear);
+}
+/* Windows blurs the desktop less evenly than macOS and needs a tint of its own. */
+html[data-glass='frosted'].is-win {
+  --awd-glass-window-tint: var(--awd-glass-windows-frosted);
+}
+html[data-glass='clear'].is-win {
+  --awd-glass-window-tint: var(--awd-glass-windows-clear);
+}
+html[data-glass] {
+  --awd-glass-window: color-mix(in srgb, var(--awd-bg) var(--awd-glass-window-tint), transparent);
+  --awd-glass-float-ground: var(--awd-surface);
+  --awd-glass-float: color-mix(in srgb, var(--awd-glass-float-ground) var(--awd-glass-float-tint), transparent);
+  --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate));
+  --awd-glass-text: var(--awd-text);
+  /* Second and third text level come closer to the first: glass costs contrast, 4.5:1 must hold. */
+  --awd-glass-text-2: color-mix(in srgb, var(--awd-glass-text) 95%, var(--awd-text-2));
+  --awd-glass-text-3: color-mix(in srgb, var(--awd-glass-text) 85%, var(--awd-text-2));
+  --awd-glass-accent-text: color-mix(in srgb, var(--awd-accent-text) 15%, var(--awd-glass-text));
+  --awd-glass-hover: color-mix(in srgb, var(--awd-glass-text) 5%, transparent);
+  --awd-glass-press: color-mix(in srgb, var(--awd-glass-text) 8%, transparent);
+  /* The selected row: one solid light pill. */
+  --awd-glass-pill: var(--awd-surface-elevated);
+  --awd-glass-pill-text: var(--awd-text);
+}
+/* Over the see-through frame the blurred copy would be see-through too, and the sharp text below would shine through the
+   menu. The last step, an SVG filter that utils/glass.js puts into the page, makes the copy opaque. */
+html[data-glass-window] {
+  --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate)) url('#awd-glass-opaque');
+}
+html[data-glass][data-theme='dark'] {
+  /* Dark on dark would hide that the menu is glass: it is a step lighter than the page. */
+  --awd-glass-float-ground: color-mix(in srgb, var(--awd-surface) 92%, white);
+  --awd-glass-text: color-mix(in srgb, var(--awd-text) 30%, white);
+  --awd-glass-pill: var(--awd-text);
+  --awd-glass-pill-text: var(--awd-bg);
+}
+
+/* ---- What lies on glass uses the glass text and fills ---- */
+html[data-glass-window] .project-header,
+html[data-glass-window] .left-rail,
+html[data-glass-window] .sidebar-left,
+html[data-glass] .awd-float.awd-float {
+  --awd-text: var(--awd-glass-text);
+  --awd-text-2: var(--awd-glass-text-2);
+  --awd-text-3: var(--awd-glass-text-3);
+  --awd-surface-2: var(--awd-glass-hover);
+  --awd-surface-3: var(--awd-glass-press);
+  --awd-border-subtle: var(--awd-glass-edge);
+  --awd-border: var(--awd-glass-edge);
+  --awd-border-strong: color-mix(in srgb, var(--awd-text) 45%, transparent);
+  --awd-accent-soft: var(--awd-glass-press);
+  --awd-accent-text: var(--awd-glass-accent-text);
+  --awd-workbench-divider: var(--awd-glass-edge);
+  /* The panel tokens are resolved on <html>, so they have to be named again here. */
+  --awd-panel-border: var(--awd-border);
+  --awd-panel-hover: var(--awd-surface-2);
+  --awd-panel-text: var(--awd-text);
+  --awd-panel-text-2: var(--awd-text-2);
+  --awd-panel-text-3: var(--awd-text-2);
+  --awd-panel-text-4: var(--awd-text-3);
+  --awd-panel-accent: var(--awd-accent-text);
+}
+
+/* ---- The frame: the window shows through ---- */
+html[data-glass-window],
+html[data-glass-window] body,
+html[data-glass-window] uni-page[data-page='pages/project-overview/project-overview'],
+html[data-glass-window] uni-page[data-page='pages/project-overview/project-overview'] uni-page-body,
+html[data-glass-window] .page-project-overview.page-project-overview {
+  background: transparent;
+}
+/* Every other page keeps a solid ground. */
+html[data-glass-window] uni-page {
+  background: var(--awd-bg);
+}
+html[data-glass-window] .project-header.project-header,
+html[data-glass-window] .left-rail.left-rail,
+html[data-glass-window] .sidebar-left.sidebar-left {
+  background-color: var(--awd-glass-window);
+}
+html[data-glass-window] .sidebar-left .sidebar-header.sidebar-header {
+  background: transparent;
+}
+
+html[data-glass-window] .left-rail.left-rail {
+  box-shadow: inset -1px 0 0 var(--awd-glass-edge);
+}
+html[data-glass-window][dir='rtl'] .left-rail.left-rail {
+  box-shadow: inset 1px 0 0 var(--awd-glass-edge);
+}
+
+/* Icon rail: the chosen area is a quiet pill instead of a full-width bar. */
+html[data-glass-window] .left-rail .rail-btn.active,
+html[data-glass-window] .left-rail .rail-btn:hover {
+  background-color: transparent;
+}
+html[data-glass-window] .left-rail .rail-btn.active::before,
+html[data-glass-window] .left-rail .rail-btn:not(.active):hover::before {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  width: auto;
+  border-radius: var(--awd-radius-dialog);
+  background-color: var(--awd-glass-press);
+  z-index: -1;
+}
+html[data-glass-window] .left-rail .rail-btn:not(.active):hover::before {
+  background-color: var(--awd-glass-hover);
+}
+html[data-glass-window] .left-rail .rail-btn {
+  z-index: 0;
+}
+
+/* File tree: the selected row. */
+html[data-glass-window] .sidebar-left.sidebar-left .tree-list.tree-list .tree-item.tree-item-selected,
+html[data-glass-window] .sidebar-left.sidebar-left .tree-list.tree-list .tree-item.tree-item-multi-selected {
+  --awd-text: var(--awd-glass-pill-text);
+  --awd-text-2: var(--awd-glass-pill-text);
+  --awd-text-3: var(--awd-glass-pill-text);
+  --awd-text-on-mint: var(--awd-glass-pill-text);
+  --awd-info-soft: var(--awd-glass-pill);
+  --awd-accent-soft: var(--awd-glass-pill);
+  --awd-surface-2: var(--awd-glass-pill);
+  color: var(--awd-glass-pill-text);
+  background-color: var(--awd-glass-pill) !important; /* the component's own rule is !important */
+}
+
+/* ---- What floats ---- */
+html[data-glass] .awd-float.awd-float {
+  background: var(--awd-glass-float);
+  -webkit-backdrop-filter: var(--awd-glass-filter);
+  backdrop-filter: var(--awd-glass-filter);
+  border-color: var(--awd-glass-edge);
+  box-shadow: var(--awd-glass-shadow);
+}
+
+/* The project menu (v-glass-through): the side bar has an opening below it, so the desktop shows through. */
+html[data-glass-window] .awd-float.awd-float[data-glass-through] {
+  background: color-mix(in srgb, var(--awd-surface) var(--awd-glass-window-tint), transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* A menu whose submenu is inside it: the blur sits on a layer of its own, because an element that blurs its backdrop
+   hides that backdrop from the elements inside it. Such a menu must not scroll by itself. */
+html[data-glass] .awd-float.awd-float.awd-float-parent {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-glass] .awd-float.awd-float-parent::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--awd-glass-float);
+  -webkit-backdrop-filter: var(--awd-glass-filter);
+  backdrop-filter: var(--awd-glass-filter);
+}
+
+/* Behind a dialog. The dialog itself is a form or a text and stays solid. */
+html[data-glass] .awd-scrim:not(.awd-dlg-mask--clear) {
+  -webkit-backdrop-filter: blur(var(--awd-glass-blur-scrim));
+  backdrop-filter: blur(var(--awd-glass-blur-scrim));
+}
+
+/* A fly-out from the title bar: the content steps back a little. */
+html[data-glass] .page-project-overview .workbench {
+  position: relative;
+}
+html[data-glass] .page-project-overview .workbench::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 140; /* above the panes, below rail (150) and title bar (200), where the menu is */
+  background: var(--awd-glass-dim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--awd-motion-fast) ease-out;
+}
+html[data-glass] .page-project-overview.flyout-open .workbench::after {
+  opacity: 1;
+}
+
+/* Opening: a short glide, with glass and text complete in the first frame. Never fade an element that blurs its
+   backdrop, nor anything around it: the sharp page would shine through until the fade ends. And never animate the
+   entries one by one: each becomes a layer of its own, and the menu stays empty until all are drawn. */
+html[data-glass] .awd-float.awd-float {
+  animation: none;
+  transition: none;
+}
+html[data-glass] .awd-scrim.awd-scrim,
+html[data-glass] .awd-scrim.awd-scrim > * {
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* Behind a dialog the blur itself grows; the solid dialog comes in on top. */
+  html[data-glass] .awd-scrim.awd-scrim:not(.awd-dlg-mask--clear) {
+    animation: awd-scrim-in var(--awd-motion-fast) ease-out;
+  }
+  @keyframes awd-scrim-in {
+    from { background-color: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); }
+  }
+  html[data-glass] .awd-float.awd-float {
+    animation: awd-float-in calc(var(--awd-motion-fast) + 40ms) cubic-bezier(0.2, 0, 0, 1);
+  }
+  @keyframes awd-float-in {
+    from { translate: 0 -6px; }
+  }
+  /* A dialog is solid, so it may fade. */
+  html[data-glass] .awd-scrim.awd-scrim > * {
+    animation: awd-fade-in var(--awd-motion-fast) ease-out;
+  }
+  @keyframes awd-fade-in {
+    from { opacity: 0; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-glass] .page-project-overview .workbench::after {
+    transition: none;
+  }
+}

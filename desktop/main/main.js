@@ -466,6 +466,24 @@ ipcMain.handle('fs:actOnSavedDownload', (_evt, { action, path: filePath } = {}) 
   return require('./export-download').actOnSavedDownload(action, filePath, { shell })
 })
 
+// 毛玻璃窗口（dev-board#2764）：能不能透、何时必须转实底都在 window-glass.js。
+const windowGlass = require('./window-glass').createWindowGlass({
+  platform: process.platform,
+  release: require('node:os').release(),
+  nativeTheme,
+  powerMonitor,
+  execFile: require('node:child_process').execFile,
+  prefs: () => getPrefs(),
+  enabled: !!require('./brand').brand.theme?.glass,
+  // 取值与 the brand folder's palette.json 的 roles.light.bg / roles.dark.bg 一致。
+  solidColour: () => require('./brand').brand.palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].bg,
+  getWindow: () => mainWindow,
+  onChange: (state) => {
+    syncTitleBarOverlay()
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('checkba:glass-state', state)
+  },
+})
+
 // 原生外观：把渲染层的主题 mode 写进 nativeTheme。
 // 'system' 必须原样传下去而不是自己解析成 light/dark——themeSource 一旦被设成
 // 非 'system'，Electron 会把**所有渲染进程**的 prefers-color-scheme 钉死成那个
@@ -514,8 +532,8 @@ function createMainWindow() {
     minHeight: 520,
     icon: require('./brand').appIconPath(),
     // 首屏白闪修复（dev-board#731）：Electron 默认白底，页面加载完成前会露出。
-    // 取值与 the brand folder's palette.json 的 roles.light.bg / roles.dark.bg 一致。
-    backgroundColor: require('./brand').brand.palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].bg,
+    // 底色与毛玻璃材质都由 window-glass.js 给。
+    ...windowGlass.windowOptions(),
     // 无边框：窗口控件并进渲染层已有的 .project-header（42px），系统标题栏不再单占
     // 一条。设计见 docs/superpowers/specs/2026-08-16-desktop-chrome-and-command-menu.md。
     titleBarStyle: 'hidden',
@@ -554,6 +572,9 @@ function createMainWindow() {
       webviewTag: true
     }
   })
+
+  windowGlass.created()
+  for (const event of ['enter-full-screen', 'leave-full-screen']) mainWindow.on(event, () => windowGlass.changed())
 
   // dev-board#726：Windows 上单独按 Alt（用户报的「Ctrl」大概率是相邻键口误）
   // 会把 Menu.setApplicationMenu 挂的原生「每窗口顶部菜单」弹出来盖住内容——
@@ -666,6 +687,7 @@ function createMainWindow() {
   mainWindow.on('enter-full-screen', sendChromeState)
   mainWindow.on('leave-full-screen', sendChromeState)
   mainWindow.on('maximize', sendChromeState)
+  mainWindow.on('focus', () => windowGlass.readPower())
   mainWindow.on('unmaximize', sendChromeState)
   mainWindow.webContents.on('did-finish-load', sendChromeState)
 
@@ -770,7 +792,9 @@ const TITLE_BAR_OVERLAY = {
   dark: { color: require('./brand').brand.palette.dark.surface, symbolColor: require('./brand').brand.palette.dark['text-2'], height: 42 },
 }
 function titleBarOverlayFor(dark) {
-  return Object.assign({}, dark ? TITLE_BAR_OVERLAY.dark : TITLE_BAR_OVERLAY.light)
+  const overlay = Object.assign({}, dark ? TITLE_BAR_OVERLAY.dark : TITLE_BAR_OVERLAY.light)
+  // 玻璃顶栏：窗控那一块也要透，底色由页面顶栏画
+  return windowGlass.isGlass() ? { ...overlay, color: '#00000000' } : overlay
 }
 // 按 nativeTheme 的当前深浅刷新覆盖层。nativeTheme 是应用主题的镜像
 // （applyNativeTheme 写 themeSource），'system' 态下它就是系统真话，所以这里不必
@@ -1963,6 +1987,11 @@ ipcMain.on('checkba:app-language', (_evt, lang) => {
 
 // 外观主题：渲染层是权威源，这里只把它写进 nativeTheme 并回报系统当前深浅
 // （system 态下渲染层拿不准——见 applyNativeTheme 的注释）。
+ipcMain.handle('checkba:set-glass', (_evt, mode) => {
+  const state = windowGlass.set(String(mode || 'off'))
+  syncTitleBarOverlay()
+  return state
+})
 ipcMain.handle('checkba:set-theme', (_evt, mode) => applyNativeTheme(String(mode || 'light')))
 
 // 系统文件打开请求由主进程排队，直到工作台明确 ready；每条处理后 ack 再发下一条。
@@ -1995,6 +2024,7 @@ app.whenReady().then(() => {
   applyNativeTheme('light')
   // 「跟随系统」时用户在系统设置里切深浅，渲染层靠 matchMedia 跟上，原生窗控靠这里
   try { nativeTheme.on('updated', () => syncTitleBarOverlay()) } catch (e) { /* ignore */ }
+  try { windowGlass.watch() } catch (e) { /* ignore */ }
   initLocalFileService()
   try {
     require('./permissions-service').initPermissionsService({
