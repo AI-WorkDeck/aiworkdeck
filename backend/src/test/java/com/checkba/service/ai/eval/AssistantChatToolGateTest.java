@@ -153,10 +153,10 @@ class AssistantChatToolGateTest {
     }
 
     @Test
-    void aSubAgentGetsTheListWithoutTheFourThatAreNotForIt() {
+    void aSubAgentGetsTheListWithoutTheThreeThatAreNotForIt() {
         TreeSet<String> dropped = new TreeSet<>(AssistantChatPolicy.ASSISTANT_CHAT_TOOLS);
         dropped.removeAll(AssistantChatPolicy.SUB_AGENT_TOOLS);
-        assertEquals(new TreeSet<>(List.of("ask_user", "assistant_forget", "create_assignment", "dispatch_subtask")), dropped);
+        assertEquals(new TreeSet<>(List.of("ask_user", "create_assignment", "dispatch_subtask")), dropped);
     }
 
     @Test

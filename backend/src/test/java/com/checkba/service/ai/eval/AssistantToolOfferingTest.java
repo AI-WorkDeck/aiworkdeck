@@ -50,7 +50,7 @@ class AssistantToolOfferingTest {
 
     /** 助理对话首轮实际下发的全部工具。没有任何编辑器工具：桌面上开着的可能是别的案件的文档。加减任何一个都要回来改这份清单。 */
     private static final List<String> FIRST_ROUND = List.of(
-            "ask_user", "assistant_forget", "browse_url", "case_search", "create_assignment",
+            "ask_user", "browse_url", "case_search", "create_assignment",
             "dispatch_subtask", "doc_list_project_files", "extract_file_text",
             "get_law_article", "law_search", "list_matter_files", "list_matter_tasks", "list_matters", "list_tools",
             "memory_list", "memory_read", "read_matter_file", "review_files", "search_project_content",
@@ -97,7 +97,7 @@ class AssistantToolOfferingTest {
         String shown = r.lastAssistantMessage().orElse("");
         assertTrue(shown.startsWith("<process name=\"记一条\">") && shown.contains("<tool_output status=\"SUCCESS\">已记住：对方财务姓周</tool_output>"), shown);
         assertTrue(r.sseEvents().toString().contains("已记住：对方财务姓周"));
-        assertTrue(r.promptTexts().get(0).contains("已存进记忆：「对方财务姓周」"), r.promptTexts().get(0));
+        assertTrue(r.promptTexts().get(0).contains("已按律师的要求存进记忆：「对方财务姓周」。这条要保留"), r.promptTexts().get(0));
         assertFalse(shown.contains(NOT_SAVED), shown);
     }
 
@@ -107,7 +107,7 @@ class AssistantToolOfferingTest {
         for (String said : List.of("帮我记一下，这个客户只接受邮件沟通", "起草催告函，另外记住：对方财务姓周", "以后给我的摘要都不要超过一页", "记住：")) {
             EvalHarness.RunResult r = says(null, Project.ASSISTANT, said, "<final>好的，已记下。</final>");
             String shown = r.lastAssistantMessage().orElse("");
-            assertFalse(shown.contains("记一条") || r.promptTexts().get(0).contains("已存进记忆"), said + shown);
+            assertFalse(shown.contains("记一条") || r.promptTexts().get(0).contains("存进记忆：「"), said + shown);
             assertTrue(shown.endsWith(NOT_SAVED) && r.sseEvents().toString().contains("这条没有存进记忆"), said + shown);
         }
     }
@@ -121,7 +121,7 @@ class AssistantToolOfferingTest {
                 says(ConversationIssuanceService.ASSIGNMENT_SCOPE, null, "记住：每次先看日程", claim),
                 says(ConversationIssuanceService.ASSIGNMENT_SCOPE, Project.ASSISTANT, "记住：每次先看日程", claim),
                 says(null, null, "起草一封催告函", claim))) {
-            assertFalse(r.sseEvents().toString().contains("没有存进记忆") || r.promptTexts().get(0).contains("已存进记忆"), r.sseEvents().toString());
+            assertFalse(r.sseEvents().toString().contains("没有存进记忆") || r.promptTexts().get(0).contains("存进记忆：「"), r.sseEvents().toString());
         }
     }
 
@@ -158,12 +158,12 @@ class AssistantToolOfferingTest {
     }
 
     private static final List<String> BUILTIN = List.of("meeting_list", "meeting_get_transcript", "doc_open_file", "doc_find_replace",
-            "read_file", "write_file", "move_files", "save_memory", "assistant_remember", "memory_write", "memory_delete", "run_python");
+            "read_file", "write_file", "move_files", "save_memory", "assistant_remember", "assistant_forget", "memory_write", "memory_delete", "run_python");
 
     /** 别的案件够得着的、会改东西的、插件与 MCP 的：目录里查不到，直接点名也不执行，不出确认卡，不建检查点。 */
     @ParameterizedTest
     @ValueSource(strings = {"desensitize_preview", "desensitize_redact", "meeting_list", "meeting_get_transcript", "doc_open_file",
-            "doc_find_replace", "read_file", "write_file", "move_files", "save_memory", "assistant_remember", "memory_write", "memory_delete", "run_python",
+            "doc_find_replace", "read_file", "write_file", "move_files", "save_memory", "assistant_remember", "assistant_forget", "memory_write", "memory_delete", "run_python",
             "lawfirm_management_overview", "project_im_read_messages", "plugin_mcp_x_y", "user_mcp_x_y"})
     void nothingOutsideTheListIsDisclosedOrRun(String tool) {
         EvalCase c = chat("AGENT", null, null, Project.ASSISTANT,

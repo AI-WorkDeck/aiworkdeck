@@ -559,7 +559,7 @@ class AssistantMatterToolsTest {
     @Test
     void onlyTheOwnersAssistantChatHasTheTools() {
         for (String tool : AssistantChatPolicy.ONLY_TOOLS) {
-            if (!AssistantChatPolicy.ASSISTANT_CHAT_TOOLS.contains(tool)) continue;   // assistant_remember: refused by name, below
+            if (!AssistantChatPolicy.ASSISTANT_CHAT_TOOLS.contains(tool)) continue;   // refused by name, below
             String args = "{\"matterId\":" + covered + ",\"fileId\":1,\"text\":\"x\"}";
             assertEquals("Error: 只有在助理对话里才能这样做。", call(tool, args, covered, alice), tool);
             assertEquals("Error: 只有在助理对话里才能这样做。", call(tool, args, assistant.getHomeProjectId(), bob), tool);
@@ -617,7 +617,7 @@ class AssistantMatterToolsTest {
     // ---------------------------------------------------------------- remembering
 
     @Test
-    void remembersOnceAndForgets() {
+    void onlyTheProgramSavesAndTheModelCannotDelete() {
         String refused = call("assistant_remember", "{\"text\":\"催告函已发出\"}");
         assertTrue(refused.startsWith("Error: 助理对话里不能自己存记忆") && memoryRows.count() == 0, refused);
         // 程序照律师的原话存，走的是同一条写入路径
@@ -630,13 +630,11 @@ class AssistantMatterToolsTest {
         assertEquals(2, rows.size(), "the same text is kept once");
         assertTrue(rows.stream().allMatch(r -> Boolean.TRUE.equals(AssistantService.memoryView(r).get("fromChat"))));
 
-        String several = call("assistant_forget", "{\"text\":\"客户\"}");
-        assertTrue(several.startsWith("Error:") && several.contains("先发短信") && several.contains("全称"), several);
-        assertEquals("已忘掉：客户来访先发短信", call("assistant_forget", "{\"text\":\"先发短信\"}"));
-        assertEquals("已忘掉：客户都用全称", call("assistant_forget", "{\"memoryId\":" + rows.get(1).getId() + "}"));
-        assertTrue(assistants.memories(assistant.getId()).isEmpty());
-        assertEquals(0, memoryRows.count(), "the rows are gone, not marked");
-        assertTrue(call("assistant_forget", "{\"text\":\"没有的\"}").startsWith("Error:"));
+        // 删也只在「记忆」页：模型点名就拒绝，一条都不少
+        for (String args : List.of("{\"text\":\"先发短信\"}", "{\"memoryId\":" + rows.get(0).getId() + "}")) {
+            assertEquals("Error: 助理对话里不能自己删记忆。律师在「记忆」页里删除。", call("assistant_forget", args));
+        }
+        assertEquals(2, memoryRows.count());
     }
 
     // ---------------------------------------------------------------- standing instructions

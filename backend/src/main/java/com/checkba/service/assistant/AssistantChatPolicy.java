@@ -34,14 +34,14 @@ public class AssistantChatPolicy {
      * 助理对话里能用的全部工具——默认拒绝，不在这份名单里的一律不下发、不列出、不执行（内置、插件、MCP 都一样）。
      * 加一个之前先确认它碰不到负责范围以外案件的任何东西：不读、不写、不删、不外发。
      */
-    public static final Set<String> ASSISTANT_CHAT_TOOLS = Set.of("ask_user", "assistant_forget", "browse_url",
+    public static final Set<String> ASSISTANT_CHAT_TOOLS = Set.of("ask_user", "browse_url",
             "case_search", "create_assignment", "dispatch_subtask", "doc_list_project_files", "extract_file_text",
             "get_law_article", "law_search", "list_matter_files", "list_matter_tasks", "list_matters", "list_tools",
             "memory_list", "memory_read", "read_matter_file", "review_files", "search_project_content",
             "search_project_files", "search_web", "todo_write", "use_skill", "write_docx");
-    /** 同一份名单去掉子 Agent 本来就不该有的：再派子任务、问用户、设交办、改助理的记忆。 */
+    /** 同一份名单去掉子 Agent 本来就不该有的：再派子任务、问用户、设交办。 */
     public static final Set<String> SUB_AGENT_TOOLS = ASSISTANT_CHAT_TOOLS.stream()
-            .filter(t -> !Set.of("dispatch_subtask", "ask_user", "create_assignment", "assistant_remember", "assistant_forget").contains(t))
+            .filter(t -> !Set.of("dispatch_subtask", "ask_user", "create_assignment").contains(t))
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
     private static final Set<String> MEMORY_TOOLS = Set.of("assistant_remember", "save_memory", "query_memory", "update_project_info",
             "memory_search", "memory_write", "memory_edit", "memory_delete");
@@ -114,6 +114,9 @@ public class AssistantChatPolicy {
         return "Error: " + (tool != null && tool.startsWith("task_")
                 ? LangText.of("助理对话里不能改案件的日程，只能查看负责的案件的日程。",
                         "Matter schedules can't be changed from an assistant chat; you can only view the schedules of matters you look after.")
+                : "assistant_forget".equals(tool)
+                ? LangText.of("助理对话里不能自己删记忆。律师在「记忆」页里删除。",
+                        "You can't remove a memory yourself in an assistant chat. The lawyer removes it on the Memory page.")
                 : MEMORY_TOOLS.contains(tool)
                 ? LangText.of("助理对话里不能自己存记忆。律师以“记住：”开头发一条消息，或在「记忆」页添加，才会存。",
                         "You can't save a memory yourself in an assistant chat. It is saved only when the lawyer starts a message with \"Remember:\" or adds it on the Memory page.")

@@ -8343,8 +8343,8 @@ public class AgentOrchestrator {
         appendBoundedExecutionLog(executionLog, step);
         sendTextDelta(guard, step);
         messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
-                "[系统提醒] 已存进记忆：「" + stored + "」。可以告诉律师已经记住这一句（照原话），再处理这条消息里的其他内容。",
-                "[System reminder] Stored in memory: \"" + stored + "\". You may tell the lawyer this sentence was remembered (quote it as it is), then handle anything else in the message.")));
+                "[系统提醒] 已按律师的要求存进记忆：「" + stored + "」。这条要保留。可以告诉律师已经记住这一句（照原话），再处理这条消息里的其他内容。",
+                "[System reminder] Stored in memory, as the lawyer asked: \"" + stored + "\". It stays there. You may tell the lawyer this sentence was remembered (quote it as it is), then handle anything else in the message.")));
     }
 
     private String displayNameOf(String toolName) {

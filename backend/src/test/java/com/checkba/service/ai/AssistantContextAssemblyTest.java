@@ -186,6 +186,8 @@ class AssistantContextAssemblyTest {
 
     @Test
     void theAssistantIsToldThatOnlyTheLawyerCanSaveAMemory() {
+        bothLanguages(false, "律师要你忘掉或删掉记住的事时，直说没有删，可以在你的「记忆」页删除",
+                "say that nothing was deleted and that they can delete it on your Memory page; never say you have forgotten it");
         bothLanguages(false, "你不能自己存记忆。律师以“记住：”开头发一条消息，或在你的「记忆」页添加，才会存",
                 "you cannot save a memory yourself. The lawyer saves one by starting a message with \"Remember:\" or on your Memory page");
     }
@@ -211,7 +213,7 @@ class AssistantContextAssemblyTest {
         chatWithAssistant();
         String s = assemble("conv", AgentMode.ASK);
         assertTrue(s.contains("read_matter_file"));
-        assertFalse(s.contains("assistant_remember") || s.contains("matterId"));
+        assertFalse(s.contains("assistant_remember") || s.contains("assistant_forget") || s.contains("matterId"));
     }
 
     @Test
