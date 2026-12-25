@@ -19,6 +19,7 @@ public final class SensitiveTextEngine {
     private static final Pattern SHORT_FORM = Pattern.compile("\\h*[（(][^（）()\\r\\n]{0,40}?(?:简称|[下合]称)\\h*[:：]?([^（）()\\r\\n]{2,40})[）)]");
     // 「甲方」「上市公司」「标的资产」 name a role: a short form of the company is made of characters of its full name.
     private static final Pattern GENERIC = Pattern.compile("股份|有限|责任|公司|集团|控股|企业|合伙|科技|实业|贸易|产品|工程|建设|投资|发展|银行|平台|中国|分|子|总");
+    private static final Pattern BROKEN = Pattern.compile("[\\p{IsHan}][ \\u3000]{0,4}\\n{0,2}(?<=[ \\u3000\\n])[\\p{IsHan}]");
     private final Set<String> strategies;
     private final Set<String> excluded;
     private final Map<String, String> known = new LinkedHashMap<>();
@@ -64,10 +65,39 @@ public final class SensitiveTextEngine {
         }
         for (Hit hit : detect(fullText, new ArrayList<>(), new ArrayList<>())) {
             if (Set.of("CHINESE_NAME", "COMPANY").contains(hit.code) && !excluded.contains(hit.value)) {
-                known.putIfAbsent(hit.value, hit.code);
+                known.putIfAbsent(hit.value.replace("\n", ""), hit.code);
             }
             if (hit.code.equals("COMPANY")) learnShortForm(fullText, hit);
         }
+        if (strategies.contains("CHINESE_NAME")) learnLists(fullText);
+    }
+
+    /** Names in a list with a recognized one: 「赵积清、邢越、潘毅华」. */
+    private void learnLists(String fullText) {
+        String recognized = normalizeRadicals(fullText);
+        BitSet protectedText = ChineseNameRecognizer.protectedRanges(recognized);
+        for (var name : List.copyOf(known.entrySet())) {
+            if (!name.getValue().equals("CHINESE_NAME") || ChineseNameRecognizer.isAmbiguous(name.getKey())) continue;
+            for (int at = fullText.indexOf(name.getKey()); at >= 0; at = fullText.indexOf(name.getKey(), at + 1)) {
+                for (var other : ChineseNameRecognizer.listed(recognized, at, at + name.getKey().length(), protectedText)) {
+                    String value = fullText.substring(other.start(), other.end());
+                    if (!excluded.contains(value) && !known.containsKey(value.substring(0, 2))) known.putIfAbsent(value, "CHINESE_NAME");
+                }
+            }
+        }
+    }
+
+    /** The text without up to four blanks and two line ends between two Chinese characters; at[i] is the place of its character i. */
+    private static String withoutGaps(String text, int[] at) {
+        StringBuilder joined = new StringBuilder(text.length());
+        Matcher gap = BROKEN.matcher(text);
+        int from = 0;
+        while (gap.find(from)) {
+            for (int i = from; i <= gap.start(); i++) { at[joined.length()] = i; joined.append(text.charAt(i)); }
+            from = gap.end() - 1;
+        }
+        for (int i = from; i < text.length(); i++) { at[joined.length()] = i; joined.append(text.charAt(i)); }
+        return joined.toString();
     }
 
     private static boolean isShortFormOf(String value, String company) {
@@ -104,7 +134,8 @@ public final class SensitiveTextEngine {
         String recognized = normalizeRadicals(text);
         if (strategies.contains("CHINESE_NAME")) {
             List<ChineseNameRecognizer.Span> doubtful = new ArrayList<>();
-            for (var span : ChineseNameRecognizer.find(recognized, ChineseNameRecognizer.protectedRanges(recognized), doubtful)) {
+            BitSet protectedText = ChineseNameRecognizer.protectedRanges(recognized);
+            for (var span : ChineseNameRecognizer.find(recognized, protectedText, doubtful)) {
                 String value = text.substring(span.start(), span.end());
                 if (!excluded.contains(value)) hits.add(new Hit(span.start(), span.end(), "CHINESE_NAME", value));
             }
@@ -191,7 +222,7 @@ public final class SensitiveTextEngine {
                     // the user asked to keep it
                 } else if (code.equals("CHINESE_NAME") ? word
                         // 「步步高升。」: in the middle of a phrase it is the ordinary word.
-                        ? (at == 0 || Character.UnicodeScript.of(text.charAt(at - 1)) != Character.UnicodeScript.HAN)
+                        ? (at == 0 || ChineseNameRecognizer.hasTitle(recognized, end) || Character.UnicodeScript.of(text.charAt(at - 1)) != Character.UnicodeScript.HAN)
                                 && ChineseNameRecognizer.allowsOccurrence(recognized, at, end, protectedNames)
                         : ChineseNameRecognizer.allowsKnown(recognized, at, end, protectedNames) : !word) {
                     // 张三 inside 「张三丰的材料」 belongs to another name; hide that one whole.
@@ -204,6 +235,21 @@ public final class SensitiveTextEngine {
                 from = at + value.length();
             }
         });
+        // A PDF line may break inside a name (「周镇\n科先生」), and tables stretch short names (「林 斌」):
+        // look for the names once more in the text without these gaps.
+        if (BROKEN.matcher(text).find()) {
+            int[] at = new int[text.length() + 1];
+            String joined = withoutGaps(text, at);
+            known.forEach((value, code) -> {
+                if (!code.equals("CHINESE_NAME") || excluded.contains(value)) return;
+                for (int i = joined.indexOf(value); i >= 0; i = joined.indexOf(value, i + 1)) {
+                    int start = at[i], end = at[i + value.length() - 1] + 1;
+                    if (end - start > value.length() && ChineseNameRecognizer.allowsBroken(recognized, start, end, value.length(), protectedNames)) {
+                        hits.add(new Hit(start, end, code, text.substring(start, end)));
+                    }
+                }
+            });
+        }
         if (strategies.contains("CHINESE_NAME")) {
             List<ChineseNameRecognizer.Span> doubtful = new ArrayList<>();
             var unclear = ChineseNameRecognizer.unclearEnds(recognized, protectedNames, doubtful);
