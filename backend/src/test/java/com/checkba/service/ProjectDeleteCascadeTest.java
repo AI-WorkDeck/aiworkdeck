@@ -128,6 +128,22 @@ class ProjectDeleteCascadeTest {
         directoryPurgeMarkers.clear(projectId);
     }
 
+    /** 插件文档快照顶替前留下的旧内容在项目文件夹之外，删项目时一起清；别的项目的不动。 */
+    @Test
+    void deleteProject_removesTheKeptPreviousDocuments() throws IOException {
+        Long projectId = seedProject();
+        Path kept = storageResolver.globalRoot().resolve("mirror-previous");
+        Path own = kept.resolve(projectId.toString()).resolve("a.docx");
+        Path other = kept.resolve(projectId + "0").resolve("a.docx");
+        for (Path file : java.util.List.of(own, other)) {
+            Files.createDirectories(file.getParent());
+            Files.writeString(file, "旧内容");
+        }
+        projectService.deleteProject(projectId);
+        assertFalse(Files.exists(own.getParent()));
+        assertTrue(Files.exists(other));
+    }
+
     @Test
     void deleteProject_clearsEveryProjectScopedTableAndOnDiskDirectory() throws IOException {
         Long projectId = seedProject();
