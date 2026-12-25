@@ -469,4 +469,166 @@ class ProjectFileNameCaseTest {
         tx(() -> { service.permDelete(binned.getId(), 1L); return null; });
         assertEquals("live", content(kept.getId()));
     }
+
+    // ---- 上传、移动、复制、解压、改成另一个文件的名字：不替换没删除的文件 ----
+
+    private ProjectFile uploadRow(String name) {
+        return tx(() -> service.createFile(project, null, name, "docx", 3L, null, "w-" + name, 1L));
+    }
+
+    private ProjectFile copyTo(Long target, Long id) {
+        var request = new com.checkba.model.dto.ProjectFileBatchRequest();
+        request.setFileIds(List.of(id));
+        request.setTargetParentId(target);
+        return tx(() -> service.batchCopy(project, request, 1L)).get(0);
+    }
+
+    private ProjectFile zip(String name, String... entries) throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var out = new java.util.zip.ZipOutputStream(bytes)) {
+            for (int i = 0; i < entries.length; i += 2) {
+                out.putNextEntry(new java.util.zip.ZipEntry(entries[i]));
+                out.write(entries[i + 1].getBytes());
+                out.closeEntry();
+            }
+        }
+        return tx(() -> service.createFileWithContent(project, null, name, "zip", 1L, ConflictPolicy.FAIL, bytes.toByteArray(), null));
+    }
+
+    @Test
+    @DisplayName("上传：与现有文件只差大小写时按同名拒绝")
+    void uploadingACaseVariantIsRefused() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        ProjectFile old = file(null, "Report.docx", "old");
+        assertThrows(IllegalArgumentException.class, () -> uploadRow("report.docx"));
+        assertUnchanged(old, "old");
+        assertEquals(1, files.count());
+    }
+
+    @Test
+    @DisplayName("上传：名字只差 Unicode 写法、磁盘认作同一个时按同名拒绝")
+    void uploadingAnotherUnicodeSpellingIsRefused() throws Exception {
+        String composed = "r\u00e9sum\u00e9.docx", decomposed = "re\u0301sume\u0301.docx";
+        ProjectFile old = file(null, composed, "old");
+        assumeTrue(Files.exists(root.resolve(decomposed)), "needs a disk that treats both spellings as one name");
+        assertThrows(IllegalArgumentException.class, () -> uploadRow(decomposed));
+        assertEquals("old", content(old.getId()));
+        assertEquals(1, files.count());
+    }
+
+    @Test
+    @DisplayName("移动文件：目标处有只差大小写的文件时拒绝，两份都不变")
+    void movingOntoACaseVariantIsRefused() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        ProjectFile old = file(null, "Report.docx", "old");
+        ProjectFile moving = file(folder(null, "F").getId(), "report.docx", "new");
+        assertThrows(IllegalArgumentException.class, () -> tx(() -> service.move(moving.getId(), null, null, 1L)));
+        assertEquals("old", content(old.getId()));
+        assertUnchanged(moving, "new");
+    }
+
+    @ParameterizedTest(name = "本地文件夹项目={0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("移动文件夹：目标处有只差大小写的文件夹时拒绝，两边的文件都不变")
+    void movingAFolderOntoACaseVariantIsRefused(boolean localFolder) throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        useProject(localFolder);
+        ProjectFile old = file(folder(null, "Docs").getId(), "a.docx", "old");
+        ProjectFile moving = folder(folder(null, "F").getId(), "docs");
+        ProjectFile inside = file(moving.getId(), "a.docx", "new");
+        assertThrows(IllegalArgumentException.class, () -> tx(() -> service.move(moving.getId(), null, null, 1L)));
+        assertEquals("old", content(old.getId()));
+        assertUnchanged(inside, "new");
+    }
+
+    @Test
+    @DisplayName("复制文件与文件夹：目标处有只差大小写的同名项时加序号，原来的不变")
+    void copyingNextToACaseVariantIsNumbered() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        ProjectFile old = file(null, "Report.docx", "old");
+        ProjectFile oldInside = file(folder(null, "Docs").getId(), "a.docx", "old");
+        Long from = folder(null, "F").getId();
+        ProjectFile source = file(from, "report.docx", "new");
+        ProjectFile sourceFolder = folder(from, "docs");
+        file(sourceFolder.getId(), "a.docx", "new");
+
+        ProjectFile copy = copyTo(null, source.getId());
+        assertEquals("report (1).docx", copy.getName());
+        assertEquals("new", content(copy.getId()));
+        assertEquals("docs (1)", copyTo(null, sourceFolder.getId()).getName());
+        assertEquals("new", Files.readString(root.resolve("docs (1)/a.docx")));
+        assertEquals("old", content(old.getId()));
+        assertEquals("old", content(oldInside.getId()));
+    }
+
+    @Test
+    @DisplayName("解压：文件夹与现有文件夹只差大小写时加序号；包里只差大小写的两份都保留")
+    void extractingNextToACaseVariantIsNumbered() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        ProjectFile old = file(folder(null, "Docs").getId(), "a.docx", "old");
+        ProjectFile pack = zip("p.zip", "docs/a.docx", "one", "docs/A.docx", "two");
+        ProjectFile extracted = tx(() -> service.extractArchive(project, pack.getId(), 1L));
+        assertEquals("docs (1)", extracted.getName());
+        assertEquals("one", Files.readString(root.resolve("docs (1)/a.docx")));
+        assertEquals("two", Files.readString(root.resolve("docs (1)/A (1).docx")));
+        assertEquals("old", content(old.getId()));
+    }
+
+    @Test
+    @DisplayName("改名成与另一份文件只差大小写：按同名拒绝，两份都不变")
+    void renamingOntoACaseVariantIsRefused() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        ProjectFile old = file(null, "Report.docx", "old");
+        ProjectFile other = file(null, "other.docx", "new");
+        assertThrows(IllegalArgumentException.class, () -> tx(() -> service.rename(other.getId(), "report.docx", 1L)));
+        assertEquals("old", content(old.getId()));
+        assertEquals("other.docx", files.findById(other.getId()).orElseThrow().getName());
+        assertEquals("new", content(other.getId()));
+    }
+
+    @Test
+    @DisplayName("分大小写的盘：只差大小写的两个名字是两份文件，上传、移动、复制、改名各自独立")
+    void onACaseSensitiveDiskBothNamesAreSeparateFiles() throws Exception {
+        assumeTrue(!ignoresCase, "needs a case-sensitive disk");
+        ProjectFile old = file(null, "Report.docx", "old");
+        ProjectFile uploaded = uploadRow("report.docx");
+        assertEquals(key("report.docx"), uploaded.getFilePath());
+        Long from = folder(null, "F").getId();
+        ProjectFile moving = file(from, "REPORT.docx", "moved");
+        tx(() -> service.move(moving.getId(), null, null, 1L));
+        assertEquals("rePORT.docx", copyTo(null, file(from, "rePORT.docx", "copied").getId()).getName());
+        ProjectFile other = file(null, "other.docx", "renamed");
+        tx(() -> service.rename(other.getId(), "reporT.docx", 1L));
+        assertEquals("old", content(old.getId()));
+        assertEquals("moved", content(moving.getId()));
+        assertEquals("renamed", content(other.getId()));
+        assertEquals("copied", Files.readString(root.resolve("rePORT.docx")));
+    }
+
+    // ---- 本地文件夹项目：在访达 / 资源管理器里只改大小写 ----
+
+    @Test
+    @DisplayName("在访达里只改大小写：对账后文件和文件夹都还在列表里，内容可读")
+    void aCaseOnlyRenameOutsideTheAppKeepsTheEntries() throws Exception {
+        assumeTrue(ignoresCase, "needs a disk that ignores case");
+        useProject(true);
+        file(null, "Report.docx", "body");
+        file(folder(null, "Docs").getId(), "a.docx", "inner");
+        LocalProjectService local = new LocalProjectService(projects,
+                mock(com.checkba.repository.ProjectMemberRepository.class), files, service, mock(ProjectMemberService.class),
+                resolver, mock(org.springframework.context.ApplicationEventPublisher.class),
+                mock(com.checkba.service.telemetry.TelemetryService.class), transactions);
+        for (String[] change : new String[][] {{"Report.docx", "report.docx"}, {"Docs", "docs"}}) {
+            Files.move(root.resolve(change[0]), root.resolve("between"));
+            Files.move(root.resolve("between"), root.resolve(change[1]));
+        }
+        for (int i = 0; i < 2; i++) local.reconcileProject(project);
+
+        List<ProjectFile> live = files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(project);
+        ProjectFile report = live.stream().filter(f -> f.getName().equals("report.docx")).findFirst().orElseThrow();
+        assertEquals("body", content(report.getId()));
+        ProjectFile docs = live.stream().filter(f -> f.getName().equals("docs")).findFirst().orElseThrow();
+        ProjectFile inner = live.stream().filter(f -> docs.getId().equals(f.getParentId())).findFirst().orElseThrow();
+        assertEquals("inner", content(inner.getId()));
+    }
 }
