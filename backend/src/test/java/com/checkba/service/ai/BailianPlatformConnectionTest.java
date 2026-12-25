@@ -49,6 +49,14 @@ class BailianPlatformConnectionTest {
         assertEquals("awdai_b", channel.apiKey());
         verify(account, times(2)).fetchAiKey();
     }
+    @Test void catalogueNoteIsOptional() throws Exception {
+        PlatformModelCatalog catalog = new PlatformModelCatalog(mock(PlatformAiChannel.class), mock(AccountTransport.class), "https://openrouter.ai/api/v1");
+        var models = catalog.parse("{\"models\":[{\"id\":\"qwen4-max\",\"supportsTools\":true,\"inputPricePerMillion\":10,\"outputPricePerMillion\":30,\"note\":\"long_files\"},"
+                + "{\"id\":\"qwen3.8-max\",\"supportsTools\":true,\"inputPricePerMillion\":12,\"outputPricePerMillion\":36,\"note\":7}]}", true, "qwen3.8-max");
+        assertEquals("qwen3.8-max", models.defaultModel());
+        assertEquals("long_files", models.models().get(0).note());
+        assertNull(models.models().get(1).note());
+    }
     @Test void providerCatalogueIsScopedByCredentialAndDoesNotFallBackToOpenRouter() {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", BASE, "qwen3.8-flash"));

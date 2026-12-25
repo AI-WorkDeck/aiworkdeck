@@ -158,6 +158,9 @@ public class AiModelCatalogController {
             dto.put("vision", m.supportsVision()); dto.put("tools", m.supportsTools());
             dto.put("inputPricePerM", m.inputPricePerMillion()); dto.put("outputPricePerM", m.outputPricePerMillion());
             dto.put("tiered", m.tiered());
+            // 名单为空 = 阿里云还没有确认任何一个：界面照旧，不显示处理地点（dev-board#2650）
+            if (!catalog.mainlandModels().isEmpty()) dto.put("mainland", catalog.mainlandModels().contains(m.id()));
+            if (m.note() != null) dto.put("note", m.note());
             dto.put("displayInputPerM", roundPrice(m.inputPricePerMillion() * factor));
             dto.put("displayOutputPerM", roundPrice(m.outputPricePerMillion() * factor));
             double weighted = (m.inputPricePerMillion() * .8 + m.outputPricePerMillion() * .2);

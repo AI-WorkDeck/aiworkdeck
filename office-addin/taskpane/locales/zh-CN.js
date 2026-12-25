@@ -228,6 +228,7 @@ export const ZH = {
   // 模型的视觉能力（后端 /api/ai/models 的 vision 字段）：只有明确 false 才提示，
   // 字段缺失（旧后端）一律不提示
   modelNoVisionTag: '不支持读图',
+  modelNoteLongFiles: '适合长案卷',
   visionDowngradeTag: '将按文字识别处理',
   visionModelPicked: '该模型不支持直接读图，图片将按文字识别处理。',
   visionImagesDowngraded: '当前模型不支持直接读图，已附的图片将按文字识别处理。',
@@ -588,5 +589,23 @@ export const ZH = {
   languageSearchPlaceholder: '搜索语言…',
   languageNoMatch: '无匹配语言',
   pausedByUser: '（已按你的要求暂停。直接发一条“继续”即可接着做同一个任务。）',
+  consentCardTitle: '使用平台 AI 前，请确认一项数据处理同意',
+  consentLabel: '单独同意：送入 AI 的内容可能涉及境外处理',
+  consentNoticeTitle: '可能涉及境外处理的单独同意',
+  consentNoticeBody: '国内站通过 AI WorkDeck 服务器接入阿里云百炼。提交给 AI 的文本与相关文件片段用于模型推理和计费；视所选模型，可能涉及境外处理。你可以在设置中撤回同意，撤回后平台 AI 通道停用。',
+  consentView: '查看告知',
+  consentHide: '收起告知',
+  consentAccept: '同意并继续',
+  consentFailed: '没有记上，请再点一次',
+  consentAt: '已于 {time} 同意',
+  modelsStayMainland: '内容留在中国内地',
+  modelsMayLeaveMainland: '内容可能离开中国内地',
+  modelConsentTitle: '使用 {name}？',
+  modelConsentText: '使用这类模型时，你的问题和用到的文件内容可能会传到中国内地以外处理。',
+  modelConsentAccept: '同意并使用',
+  modelConsentUseMainland: '改用内地模型',
+  modelConsentSwitched: '已改用 {name}，内容留在中国内地。',
+  modelConsentOnce: '只问这一次，可在账户菜单中撤回。',
+  consentWithdraw: '撤回同意',
 }
 export default ZH
