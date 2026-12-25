@@ -185,6 +185,8 @@ GET 返回非密 `scopeToken`，所有 mutation 必须发送加载表单时的 `
 
 图片型生成仍由 `PptxServiceClient` 接入附属服务：`createProject(topic, templateStyle)` 将风格实际写入请求 `template_style`，旧单参数签名保留；两个同步生成入口都传递该值。质量约束与用户风格共同传入，无用户风格时才加入默认深蓝、浅蓝灰与青绿配色。不能只在客户端配置里保存风格却漏传服务端；这会令无参考图片的图片生成接口拒绝请求。
 
+`pptx_generate` 只新建文件：先写同目录 `~$awd-pptx-*.tmp` 临时文件，生成成功后由 `ProjectFileService.availablePlace` 一起给出名字与存储路径（与 RENAME 同一规则：项目里、回收站里、磁盘上任一处占用就加「 (n)」），`Files.createFile` 占住名字、`ATOMIC_MOVE` 换成正文，再登记；登记失败删掉新文件。进位失败的话不带服务器路径。换了名字时结果里有 `PptxTools.RENAMED_LINE` 一行，`AiAgentController.persistPptOutcome` 把它写进给用户看的那句。目标文件夹一律由 `resolveParentId(projectId, parentId)` 核对（入口、`availablePlace`、失败说明同一个判断），刷新文件列表按本次请求的 conversationId 发：生成跑在 `awd-async` 线程上，那里没有 `ProjectContextHolder` 和当前会话。没有覆盖入口：改已有的 PPT 走 `doc_open_file` + `slide_*`。回归 `PptxGenerateNamingTest`、`PptGenerationFolderTest`。
+
 真实 Word→PPT 与 PPT→PPT 各生成三页，已逐页视觉检查及正常保存重开。Word 场景曾因可选润色反复检查而用自然语言引导收尾；PPT 场景在补强新建入口的参考像素学习要求后，模型自行修复换行/重叠/低对比并结束，一次视觉超时重试成功。两类原稿 hash 未变；失败轮与最终快照范围详见验收记录，不将首稿或纯工具通过称为成品通过。
 
 真实 AI 验收须使用产品 Agent/工具/编辑器完整链，隔离数据与专用 QA 账户；后端 BYOK 可执行条件不等于前端模型选择免登录。模型接口请求成功、技能存在或模拟模型单测通过，都不能替代参考 Word/PPT 的成品逐页视觉验收。当前实测及待验记录见 `docs/dev-notes/verification/2026-10-28-ppt-quality.md`。
@@ -2115,6 +2117,7 @@ cd backend && JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn -q test -Dtest='Refe
 
 - **跨项目只读上下文芯片**：`AiAgentController.ContextItem` 新增可选 `projectId`、`projectName`、`readOnly`（前端 `chatMode.buildCrossProjectContextItem`、`chatContextLimits.normalizeContextItem`、`chatAttachments`、`useAgentStream` 全链路保留；`ChatInterface.vue` 渲染 `@项目名 / 文件名` 徽标与 `attachCrossProjectFile` / `sendQuickPrompt` 入口）。`ContextAssemblerService` 对跨项目或只读附件在 `<file>` 标签上附加 `project="..." readonly="true"` 属性。
 - **所有工具共用一道项目闸（`ToolRegistry.worksOnProject`，dev-board#2644）**：`doExecute` 每次调用现查「这个人是不是会话项目的工作成员」（有读权限且不是客户角色），新工具不必自己记得查；对话中途移出或改角色立即生效。没有项目或没有用户的上下文放行，由工具自己处理。跨项目读仍要走下一条。
+- **工具里再调工具（同一线程嵌套，如 `MeetingTools.callPlugin`）**：`ToolRegistry.doExecute` 装填的线程上下文（`ToolContextHolder`、`ProjectContextHolder` 的项目 / 会话 / 用户 / 可读范围、`PluginHostFactory` 的当前调用）里层结束时还原成外层的，最外层结束时清空；是不是嵌套看进入时 `ToolContextHolder` 有没有值。多装填一项，`outerCallContext` 与 `clearCallContext` 都要加上。假注册表不清上下文，测这类工具要用真 `ToolRegistry`（`ToolRegistryNestedCallTest`、`MeetingTranscriptThroughRegistryTest`）。
 - **读写权限分流（`ToolFileGuard.rejectIfCannotRead`）**：写/改/删/移类工具继续严格使用 `ToolFileGuard.rejectIfOutsideProject(file)` / `inProject(...)` 锁定当前 `projectId`，查不到与在别的项目里都回 `notInProject`；只读链路（`LegalTools.read_document`、`FileTools.extract_file_text`、`ContextAssemblerService.loadVisionAttachment`、`FileContextLoader.buildFolderContextInternal`）改走 `ToolFileGuard.rejectIfCannotRead(file, fileAccess)`——文件属于其他项目时按 `ProjectFileAccessService.canRead` 判断，与资源管理器、下载、正文搜索同一套规则；列多份文件用 `readFilterForProject`（一个项目只查一次）。不要改回单独的 `hasReadPermission`。拒绝时回 `ToolFileGuard.notFound`，与查不到同一句。新注入协作者均采用 `@Autowired(required = false)` + setter，保持既有构造器签名不变。
 - **跨项目文件检索工具（`FileTools.search_across_projects`）**：按文件名关键字检索当前用户全部可读正式项目（`projectService.getUserProjects(userId)`，不含 `LOOSE_FILES` 与 `SCRATCH`）中本人可读（`readFilterForProject`）的未删除文件，返回 `[项目: <name> (projectId=<pid>)] <path> (fileId=<fid>, type=<ext>)`，归入 `ToolDisclosurePolicy` 的 `"files"` 类目。
 - **回归**：`ScratchProjectAndCrossProjectReadTest`、`frontend/tests/project-home/chat-mode.test.mjs`。
