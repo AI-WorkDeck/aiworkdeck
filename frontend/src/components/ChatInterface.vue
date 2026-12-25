@@ -5723,12 +5723,15 @@ export default {
     // 助理页：把一句话填进输入框（交办示例、切走再回来的草稿），以及取回还没发的字
     const fillComposer = (text) => applyRecall(String(text || ''))
     const composerText = () => (richInput.value ? String(richInput.value.innerText || '').trim() : '')
+    // 用户自己写的字：不含「@文件」标签
+    const typedText = () => [...(richInput.value?.querySelectorAll('.context-tag-inline') || [])]
+      .reduce((text, tag) => text.replace(String(tag.innerText || ''), ''), composerText()).trim()
     // 点开场句：输入框空着才发，已经写了字就不动它，只把光标放回去
     const sendOpener = (text) => (composerText() ? focusComposer() : sendQuickPrompt(text))
 
     // Expose methods for parent ref access
     expose({
-      fillComposer, composerText,
+      fillComposer, composerText, typedText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
       startNewChat, menuSetMode, menuStop, menuState,

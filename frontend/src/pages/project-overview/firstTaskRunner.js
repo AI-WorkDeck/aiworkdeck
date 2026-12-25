@@ -76,7 +76,7 @@ export default {
       const chat = this.$refs.chatInterface
       // An unsent sample request from an earlier try is not the user's text
       if (chat?.composerText?.() === this.$t('welcome.firstContractPrompt')) chat.fillComposer('')
-      if (typed.trim()) chat?.fillComposer?.([chat.composerText(), typed.trim()].filter(Boolean).join('\n'))
+      if (typed.trim()) chat?.fillComposer?.([chat.typedText(), typed.trim()].filter(Boolean).join('\n'))
       return true
     },
 
@@ -118,10 +118,10 @@ export default {
     /** An empty chat and one with messages have separate boxes: carry the text over when they swap. */
     async keepTypedText(change) {
       const chat = this.$refs.chatInterface
-      const words = chat?.composerText?.() || ''
+      const words = chat?.typedText?.() || ''
       const result = await change()
       await this.$nextTick()
-      const now = chat?.composerText?.() || ''
+      const now = chat?.typedText?.() || ''
       if (words && !now.includes(words)) chat.fillComposer([words, now].filter(Boolean).join('\n'))
       return result
     },
@@ -208,7 +208,8 @@ export default {
       this.openFile(file)
       // The side the user acts for is theirs to say, so this one waits in the box
       const chat = this.$refs.chatInterface
-      if (chat && !chat.composerText()) chat.fillComposer(this.$t('welcome.firstOwnPrompt'))
+      // The import leaves a file tag in the box; the file is open, so only the user's own words count
+      if (chat && !chat.typedText()) chat.fillComposer(this.$t('welcome.firstOwnPrompt'))
       chat?.focusComposer?.()
     },
 

@@ -25,13 +25,13 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
   const mixin = new Function(...Object.keys(deps), source)(...Object.values(deps))
   const chat = {
     text: box, running: false, answer: '', currentConversationId: null,
-    composerText: () => chat.text, fillComposer: (x) => { chat.text = x }, focusComposer() {},
+    tag: '', composerText: () => chat.tag + chat.text, typedText: () => chat.text, fillComposer: (x) => { chat.text = x; chat.tag = '' }, focusComposer() {},
     menuState: () => ({ aiRunning: chat.running, lastAnswer: chat.answer }),
     begin() { chat.currentConversationId = 'c1'; chat.running = true; return page.noteFirstTaskProgress() },
     end(answer) { chat.running = false; chat.answer = answer; return page.noteFirstTaskProgress() },
     sendQuickPrompt: (x) => { log.push(['send', x]); chat.text = ''; chat.begin() },
     sendExternalPrompt: async (x, options) => { log.push(['send beside', x, options.fileId]); chat.text = chat.typedMeanwhile || ''; chat.begin(); return 'c1' } /* the panel swaps its input box */,
-    uploadLocalFilesAndAddContext: async ([f]) => { page.chatWorkspaceFiles.push({ id: 9, name: f.name }) },
+    uploadLocalFilesAndAddContext: async ([f]) => { page.chatWorkspaceFiles.push({ id: 9, name: f.name }); chat.tag = `@${f.name} ×` },
   }
   const page = {
     ...mixin.data(), projectId: 3, hasProject, isScratchWorkspace: hasProject && scratch,
@@ -180,6 +180,15 @@ test('4: "use your own file" fills only an empty box', async () => {
     assert.equal(w.chat.text, expected)
     assert.deepEqual([w.sends(), w.over()], [[], true])
   }
+})
+
+test('4: the user\'s words are the text of the box without its file tags', () => {
+  const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  const code = chat.match(/const typedText = ([\s\S]*?\.trim\(\))\n/)[1]
+  const typed = (text, ...tags) => new Function('richInput', 'composerText', `return (${code})()`)({ value: { querySelectorAll: () => tags.map(innerText => ({ innerText })) } }, () => text)
+  assert.equal(typed('@own.docx\n×', '@own.docx\n×'), '')
+  assert.equal(typed('@a.docx × and clause 5?', '@a.docx ×'), 'and clause 5?')
+  assert.equal(typed('plain'), 'plain')
 })
 
 test('5: an editor that is late or could not open the file sends nothing', async () => {
