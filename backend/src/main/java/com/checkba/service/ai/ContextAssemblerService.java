@@ -578,8 +578,9 @@ public class ContextAssemblerService {
         java.util.function.Supplier<List<MemoryEntry>> userMemoryTask =
                 userId != null && !assignmentRun ? () -> memoryManager.retrieveUserMemories(userId, 5) : null;
 
-        // 团队知识库那一段要模型去调 vault_search / vault_read，助理对话里没有这两个工具
-        java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace
+        // 团队知识库那一段要模型去调 vault_search / vault_read，助理对话里没有这两个工具；
+        // 交办运行同样没有，而且知识库里的「AI Memory」就是团队记忆，整段不给
+        java.util.function.Supplier<String> vaultTask = vaultKnowledgeService != null && !assistantWorkspace && !assignmentRun
                 ? () -> vaultKnowledgeService.contextBlock(userPrompt, english) : null;
         java.util.function.Supplier<String> memIndexFuture = fanOut(memIndexTask, projectId, conversationId, userId);
         java.util.function.Supplier<String> vaultFuture = fanOut(vaultTask, projectId, conversationId, userId);

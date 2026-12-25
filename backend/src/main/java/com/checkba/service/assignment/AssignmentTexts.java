@@ -4,6 +4,7 @@ package com.checkba.service.assignment;
 
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.service.LangText;
+import com.checkba.util.ZhHantConverter;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -285,9 +286,12 @@ public final class AssignmentTexts {
             "发出", "寄出", "送达", "签收", "已提交", "已立案", "已支付", "已付款", "已付清", "已于", "宽限期内", "起算",
             "was sent", "were sent", "has been sent", "have been sent", "was served", "has been served",
             "was filed", "has been filed", "was paid", "has been paid", "was delivered", "has been delivered",
-            " sent on", " sent by", " served on", " delivered on", " filed on", " paid on", "signed for", "is running", "has started");
+            " sent on", " sent by", " served on", " delivered on", " filed on", " paid on", "signed for", "is running", "has started")
+            .stream().flatMap(p -> java.util.stream.Stream.of(p, ZhHantConverter.toTraditional(p))).distinct().toList();   // 繁体正文认同一批词
 
     private static final String RECEIPT_ZH = "文中写到已发出、送达、提交或付款，或据此计算期限的，请先以回执或原件为准。";
+    /** 直接写出：ZhHantConverter 会把「为准」转成「為准」。 */
+    private static final String RECEIPT_TW = "文中寫到已發出、送達、提交或付款，或據此計算期限的，請先以回執或原件為準。";
     private static final String RECEIPT_EN =
             "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
 
@@ -298,11 +302,18 @@ public final class AssignmentTexts {
     static String receiptReminder(String body) {
         if (body == null) return "";
         String text = body.stripTrailing(), lower = text.toLowerCase(Locale.ROOT);
-        if (text.endsWith(RECEIPT_ZH) || text.endsWith(RECEIPT_EN) || DONE_PHRASES.stream().noneMatch(lower::contains)) return "";
+        if (text.endsWith(RECEIPT_ZH) || text.endsWith(RECEIPT_TW) || text.endsWith(RECEIPT_EN)
+                || DONE_PHRASES.stream().noneMatch(lower::contains)) return "";
+        // 有假名或谚文的是日文、韩文，汉字再多也用英文
+        if (text.chars().anyMatch(c -> c >= 0x3040 && c <= 0x30FF || c >= 0xAC00 && c <= 0xD7AF)) return RECEIPT_EN;
         // 汉字与拉丁字母比多少：英文正文里夹几个中文文件名仍算英文，很短的中文正文也算中文
         long zh = text.chars().filter(c -> c >= 0x4E00 && c <= 0x9FFF).count();
         long latin = text.chars().filter(c -> c < 128 && Character.isLetter(c)).count();
-        return zh * 4 > latin ? RECEIPT_ZH : RECEIPT_EN;
+        if (zh * 4 <= latin) return RECEIPT_EN;
+        // 繁体字多于简体字的正文用繁体
+        long tw = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(ZhHantConverter::looksTraditional).count();
+        long cn = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(s -> !ZhHantConverter.toTraditional(s).equals(s)).count();
+        return tw > cn ? RECEIPT_TW : RECEIPT_ZH;
     }
 
     /** 「未能读取：丁，本稿未包含其内容。」 */

@@ -1867,6 +1867,21 @@ class AssignmentEngineTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("文末那一句跟正文的文字走：繁体正文用繁体，日文、韩文正文用英文；三种写法都不重复加")
+    void theReceiptReminderFollowsTheScriptOfTheResult() {
+        String tw = "文中寫到已發出、送達、提交或付款，或據此計算期限的，請先以回執或原件為準。";
+        String en = "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+        String sentTw = "# 本週\n催告函已於2026年12月25日送達，承租方應於收到後十五日內付清租金。（租赁合同.docx）";
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw", sentTw));
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-CN", "k-tw-in-cn", sentTw), "decided by the result, not the run");
+        assertEquals(tw, AssignmentTexts.receiptReminder("律師函已發出。"), "the same phrases in Traditional characters");
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw-again", sentTw + "\n\n" + tw), "never twice");
+        String ja = "# 今週\n催告書は2026年12月25日に送達されました。支払期限は翌日から起算します。";
+        assertEquals(ja + "\n\n" + en, savedBody("ja-JP", "k-ja", ja));
+        assertEquals(en, AssignmentTexts.receiptReminder("최고서 送達 완료. 임대료 지급 기한은 다음 날부터 起算."));
+    }
+
+    @Test
     void restartHarvestsARunWhoseConversationFinished() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         AssistantAssignmentRun r = running(a, "k1", "conv-1");
