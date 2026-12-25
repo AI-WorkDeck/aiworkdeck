@@ -8,13 +8,13 @@ const [exe, out, walls] = process.argv.slice(2)
 fs.mkdirSync(out, { recursive: true })
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const home = path.join(process.env.RUNNER_TEMP, 'awd-home'); fs.mkdirSync(home, { recursive: true })
-const matter = path.join(process.env.RUNNER_TEMP, 'Harbour Trading v. Northline'); fs.mkdirSync(matter, { recursive: true })
+const matter = path.join(process.env.RUNNER_TEMP, '海港贸易诉北岸设备'); fs.mkdirSync(matter, { recursive: true })
 const fx = 'scripts/eval/fixtures'
 const put = (from, to) => { const t = path.join(matter, to); fs.mkdirSync(path.dirname(t), { recursive: true }); fs.copyFileSync(path.join(fx, from), t) }
-put('contract.docx', '01 Contract drafts/Supply agreement v3.docx'); put('contract-tracked.docx', '01 Contract drafts/Supply agreement v3 – markup.docx')
-put('dossier-24p.pdf', '02 Evidence/Delivery notes 2025.pdf'); fs.mkdirSync(path.join(matter, '03 Correspondence')); fs.mkdirSync(path.join(matter, '04 Court filings'))
-put('case-ledger.xlsx', 'Costs.xlsx'); put('case-report.pptx', 'Hearing slides.pptx'); put('opinion.docx', 'Letter to the supplier.docx'); put('dossier-50p.pdf', 'Statement of claim.pdf'); put('contract-long.docx', 'Summary for the client.docx')
-fs.writeFileSync(path.join(matter, 'Timeline.md'), '# Timeline\n\n- 3 March 2025: supply agreement signed\n- 14 June 2025: first late delivery\n- 2 September 2025: notice of defects\n- 20 October 2025: claim filed\n- 12 January 2026: first hearing\n')
+put('contract.docx', '01 合同草稿/供货合同 第三稿.docx'); put('contract-tracked.docx', '01 合同草稿/供货合同 第三稿（修订）.docx')
+put('dossier-24p.pdf', '02 证据材料/送货单 2025.pdf'); fs.mkdirSync(path.join(matter, '03 往来函件')); fs.mkdirSync(path.join(matter, '04 诉讼文书'))
+put('case-ledger.xlsx', '费用明细.xlsx'); put('case-report.pptx', '庭审演示.pptx'); put('opinion.docx', '违约金法律意见.docx'); put('dossier-50p.pdf', '起诉状.pdf'); put('contract-long.docx', '客户摘要.docx')
+fs.writeFileSync(path.join(matter, '时间线.md'), '# 时间线\n\n- 2025-03-03 签订供货合同\n- 2025-06-14 首次迟延交货\n- 2025-09-02 发出质量异议通知\n- 2025-10-20 提起诉讼\n- 2026-01-12 第一次开庭\n')
 const wall = (name) => { execFileSync('.probe/wall', [path.join(walls, name)]); }
 const shot = (name) => { try { execFileSync('/usr/sbin/screencapture', ['-x', path.join(out, name + '.png')], { timeout: 20000 }) } catch (e) { console.log('shot', name, e.message) } }
 const log = fs.openSync(path.join(out, 'app.log'), 'w')
@@ -28,15 +28,15 @@ console.log('page', page.url())
 await sleep(4000); shot('00-first')
 await page.evaluate(() => {
   const set = (k, v) => localStorage.setItem(k, v)
-  set('awd_app_language', 'en-US'); set('awd_theme', 'light'); set('awd_glass', 'off')
+  set('awd_app_language', 'zh-CN'); set('awd_theme', 'light'); set('awd_glass', 'off')
   set('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
 })
 await page.reload(); await sleep(5000)
 execFileSync('/usr/bin/open', ['-a', exe.replace(/\/Contents\/.*/, ''), matter])
-await page.waitForFunction(() => /Harbour/.test(document.querySelector('.project-name-edit, .project-name')?.textContent || ''), { timeout: 60000 }).catch((e) => console.log(e.message))
+await page.waitForFunction(() => /海港/.test(document.querySelector('.project-name-edit, .project-name')?.textContent || ''), { timeout: 60000 }).catch((e) => console.log(e.message))
 await sleep(3000); shot('01-open')
 fs.writeFileSync(path.join(out, 'state.json'), JSON.stringify(await page.evaluate(() => ({ url: location.href, text: document.body.innerText.slice(0, 1500), keys: Object.keys(localStorage) })), null, 1))
 const { default: run } = await import('./shots.mjs')
 try { await run({ page, browser, out, sleep, wall, shot, execFileSync, execFile, spawn }) } catch (e) { console.log('FAILED', e.stack); shot('99-failed') }
-if (process.env.PERF) { try { console.log(execFileSync('node', ['frontend/tests/desktop-e2e/glass-frame-cost.mjs', '19567', path.join(out, 'cost.json'), '3', 'Summary for the client'], { encoding: 'utf8', timeout: 400000 })) } catch (e) { console.log('perf', e.stdout, e.stderr) } shot('perf-end') }
+if (process.env.PERF) { try { console.log(execFileSync('node', ['frontend/tests/desktop-e2e/glass-frame-cost.mjs', '19567', path.join(out, 'cost.json'), '5', '客户摘要'], { encoding: 'utf8', timeout: 400000 })) } catch (e) { console.log('perf', e.stdout, e.stderr) } shot('perf-end') }
 app.kill(); await sleep(3000); process.exit(0)
