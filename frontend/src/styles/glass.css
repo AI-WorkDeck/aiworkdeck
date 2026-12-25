@@ -15,30 +15,39 @@
    and keeps its own solid background for "Off". Values: brand/<brand>/theme.json, "glass". */
 
 html[data-glass='frosted'] {
-  --awd-glass-window-tint: var(--awd-glass-window-frosted);
+  --awd-glass-window-tint: var(--awd-glass-mac-frosted);
   --awd-glass-float-tint: var(--awd-glass-float-frosted);
   --awd-glass-blur: var(--awd-glass-blur-frosted);
 }
 html[data-glass='clear'] {
-  --awd-glass-window-tint: var(--awd-glass-window-clear);
+  --awd-glass-window-tint: var(--awd-glass-mac-clear);
   --awd-glass-float-tint: var(--awd-glass-float-clear);
   --awd-glass-blur: var(--awd-glass-blur-clear);
+}
+/* Windows blurs the desktop less evenly than macOS and needs a tint of its own. */
+html[data-glass='frosted'].is-win {
+  --awd-glass-window-tint: var(--awd-glass-windows-frosted);
+}
+html[data-glass='clear'].is-win {
+  --awd-glass-window-tint: var(--awd-glass-windows-clear);
 }
 html[data-glass] {
   --awd-glass-window: color-mix(in srgb, var(--awd-bg) var(--awd-glass-window-tint), transparent);
   --awd-glass-float: color-mix(in srgb, var(--awd-surface) var(--awd-glass-float-tint), transparent);
   --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate));
+  --awd-glass-text: var(--awd-text);
   /* Second and third text level come closer to the first: glass costs contrast, 4.5:1 must hold. */
-  --awd-glass-text-2: color-mix(in srgb, var(--awd-text) 85%, var(--awd-text-2));
-  --awd-glass-text-3: color-mix(in srgb, var(--awd-text) 70%, var(--awd-text-2));
-  --awd-glass-accent-text: color-mix(in srgb, var(--awd-accent-text) 35%, var(--awd-text));
-  --awd-glass-hover: color-mix(in srgb, var(--awd-text) 8%, transparent);
-  --awd-glass-press: color-mix(in srgb, var(--awd-text) 14%, transparent);
+  --awd-glass-text-2: color-mix(in srgb, var(--awd-glass-text) 95%, var(--awd-text-2));
+  --awd-glass-text-3: color-mix(in srgb, var(--awd-glass-text) 85%, var(--awd-text-2));
+  --awd-glass-accent-text: color-mix(in srgb, var(--awd-accent-text) 15%, var(--awd-glass-text));
+  --awd-glass-hover: color-mix(in srgb, var(--awd-glass-text) 5%, transparent);
+  --awd-glass-press: color-mix(in srgb, var(--awd-glass-text) 8%, transparent);
   /* The selected row: one solid light pill. */
   --awd-glass-pill: var(--awd-surface-elevated);
   --awd-glass-pill-text: var(--awd-text);
 }
 html[data-glass][data-theme='dark'] {
+  --awd-glass-text: color-mix(in srgb, var(--awd-text) 30%, white);
   --awd-glass-pill: var(--awd-text);
   --awd-glass-pill-text: var(--awd-bg);
 }
@@ -48,6 +57,7 @@ html[data-glass-window] .project-header,
 html[data-glass-window] .left-rail,
 html[data-glass-window] .sidebar-left,
 html[data-glass] .awd-float.awd-float {
+  --awd-text: var(--awd-glass-text);
   --awd-text-2: var(--awd-glass-text-2);
   --awd-text-3: var(--awd-glass-text-3);
   --awd-surface-2: var(--awd-glass-hover);
@@ -61,6 +71,7 @@ html[data-glass] .awd-float.awd-float {
   /* The panel tokens are resolved on <html>, so they have to be named again here. */
   --awd-panel-border: var(--awd-border);
   --awd-panel-hover: var(--awd-surface-2);
+  --awd-panel-text: var(--awd-text);
   --awd-panel-text-2: var(--awd-text-2);
   --awd-panel-text-3: var(--awd-text-2);
   --awd-panel-text-4: var(--awd-text-3);

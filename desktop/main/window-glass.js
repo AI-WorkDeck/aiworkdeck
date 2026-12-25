@@ -10,6 +10,8 @@
 const PREF_KEY = 'windowGlass'
 const MODES = ['off', 'frosted', 'clear']
 const CLEAR = '#00000000'
+/** The macOS materials that let the desktop through best, measured over plain and busy pictures (dev-board#2764). */
+const MATERIAL = { frosted: 'popover', clear: 'fullscreen-ui' }
 /** Windows 11 22H2, the first build where a window can ask for acrylic. */
 const ACRYLIC_BUILD = 22621
 
@@ -32,6 +34,8 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
     return savingPower ? 'power' : ''
   }
   const isGlass = () => !!effect && mode !== 'off' && !blocked()
+  /** The kind of glass the window should have now, '' for solid. */
+  const wanted = () => (isGlass() ? mode : '')
   const state = () => ({ window: isGlass(), blocked: mode === 'off' ? '' : blocked() })
 
   /** Options for a new window. The page has not sent the setting yet, so the first window takes the remembered one. */
@@ -40,19 +44,19 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
       remembered = true
       try { const last = prefs().get(PREF_KEY, 'off'); if (enabled && MODES.includes(last)) mode = last } catch (e) { /* off */ }
     }
-    shown = isGlass() ? 'glass' : 'solid'
+    shown = wanted()
     if (!isGlass()) return { backgroundColor: solidColour() }
-    return { backgroundColor: CLEAR, ...(effect === 'vibrancy' ? { vibrancy: 'under-window' } : { backgroundMaterial: 'acrylic' }) }
+    return { backgroundColor: CLEAR, ...(effect === 'vibrancy' ? { vibrancy: MATERIAL[mode] } : { backgroundMaterial: 'acrylic' }) }
   }
 
   function apply() {
     const win = getWindow()
-    const want = isGlass() ? 'glass' : 'solid'
+    const want = wanted()
     if (!win || win.isDestroyed() || want === shown) return
     shown = want
-    if (effect === 'vibrancy') win.setVibrancy(want === 'glass' ? 'under-window' : null)
-    else if (effect === 'acrylic') win.setBackgroundMaterial(want === 'glass' ? 'acrylic' : 'none')
-    win.setBackgroundColor(want === 'glass' ? CLEAR : solidColour())
+    if (effect === 'vibrancy') win.setVibrancy(want ? MATERIAL[want] : null)
+    else if (effect === 'acrylic') win.setBackgroundMaterial(want ? 'acrylic' : 'none')
+    win.setBackgroundColor(want ? CLEAR : solidColour())
   }
 
   function changed() {
