@@ -5742,8 +5742,10 @@ public class AgentOrchestrator {
                 content = content + notSet;
             }
             // 助理对话：说了记住，这一轮却什么也没存，如实补一句（交办的结果里不加）
+            java.util.List<String> said = new java.util.ArrayList<>(guard.steerInstructions);
+            said.add(guard.userMessage);
             if (guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
-                    && com.checkba.service.assistant.RememberForm.claimed(userVisibleText(content))) {
+                    && com.checkba.service.assistant.RememberForm.claimed(said, userVisibleText(content))) {
                 String notSaved = LangText.of("\n\n这条没有存进记忆。要我长期记住，请用“记住：”开头告诉我，或在「记忆」页添加。",
                         "\n\nThis was not saved to memory. To have me remember it, start your message with \"Remember:\" or add it on the Memory page.");
                 sendTextDelta(guard, notSaved);

@@ -104,7 +104,7 @@ class AssistantToolOfferingTest {
     /** 别的说法都不存，也不催模型去存；回答声称记住了就如实补一句。 */
     @Test
     void anythingElseIsNotSavedAndAFalseClaimIsCorrected() {
-        for (String said : List.of("帮我记一下，这个客户只接受邮件沟通", "起草催告函，另外记住：对方财务姓周", "以后给我的摘要都不要超过一页", "记住：")) {
+        for (String said : List.of("帮我记一下，这个客户只接受邮件沟通", "起草催告函，另外记住：对方财务姓周", "以后摘要都不超过一页", "记住：")) {
             EvalHarness.RunResult r = says(null, Project.ASSISTANT, said, "<final>好的，已记下。</final>");
             String shown = r.lastAssistantMessage().orElse("");
             assertFalse(shown.contains("记一条") || r.promptTexts().get(0).contains("存进记忆：「"), said + shown);
@@ -117,7 +117,9 @@ class AssistantToolOfferingTest {
         String claim = "<final>已记住：催告函已发出。</final>", ask = "<process name=\"问\"><tool_code>ask_user(question=\"哪个客户？\", options='[\"张三\",\"李四\"]')</tool_code></process>";
         for (EvalHarness.RunResult r : List.of(
                 says(null, Project.ASSISTANT, "起草一封催告函", "<final>草稿写好了。</final>"),
-                says(null, Project.ASSISTANT, "起草一封催告函", "已记住。" + ask),
+                says(null, Project.ASSISTANT, "请记一下案由，起草一封催告函", "已记住。" + ask),
+                says(null, Project.ASSISTANT, "合同什么时候到期", "<final>已记下您的问题，下面逐条回答。</final>"),
+                says(null, Project.ASSISTANT, "你记住了吗？", "<final>记住了，你之前说过客户都用全称。</final>"),
                 says(ConversationIssuanceService.ASSIGNMENT_SCOPE, null, "记住：每次先看日程", claim),
                 says(ConversationIssuanceService.ASSIGNMENT_SCOPE, Project.ASSISTANT, "记住：每次先看日程", claim),
                 says(null, null, "起草一封催告函", claim))) {
