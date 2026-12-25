@@ -247,12 +247,15 @@ class SensitiveChineseNameRecognitionTest {
     }
 
     @Test
-    void knownNameDoesNotReplaceThePrefixOfAnotherFullName() {
+    void aKnownNameIsHiddenWhateverFollows() {
+        // dev-board#2803: 张三丰 is another name and is hidden whole, so nothing suggests that it is 张三.
         String text = "联系人：张三。关于张三丰的材料另行提供。";
         SensitiveTextEngine engine = new SensitiveTextEngine(List.of("CHINESE_NAME"), true, List.of(), List.of());
         engine.learn(text);
-        assertTrue(engine.apply(text).contains("张三丰的材料另行提供。"));
-        assertEquals(1, engine.counts().get("CHINESE_NAME"));
+        String masked = engine.apply(text);
+        assertFalse(masked.contains("张三") || masked.contains("丰"), masked);
+        assertTrue(engine.recovery().containsValue("张三丰"), masked);
+        assertEquals(text, SensitiveTextEngine.apply(masked, SensitiveTextEngine.restoreEdits(masked, engine.recovery())));
     }
 
     @Test
