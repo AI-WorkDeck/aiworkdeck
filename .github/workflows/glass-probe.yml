@@ -22,6 +22,22 @@ jobs:
           $a = Get-ChildItem "$env:RUNNER_TEMP/x" -Recurse -Filter app-*.7z | Select-Object -First 1
           if ($a) { 7z x $a.FullName "-o$env:RUNNER_TEMP/app" -y | Select-Object -Last 3 } else { Move-Item "$env:RUNNER_TEMP/x" "$env:RUNNER_TEMP/app" }
           Get-ChildItem "$env:RUNNER_TEMP/app" | Select-Object -First 30 Name
+      - name: Wallpapers and screen
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir walls && cd walls
+          B=https://thumb.wikimedia.org/wikipedia/commons/thumb
+          curl -fsSL -A 'wallpaper/1.0' -o valley.jpg "$B/5/52/Forested_mountain_valley_%28Unsplash%29.jpg/1920px-Forested_mountain_valley_%28Unsplash%29.jpg"
+          curl -fsSL -A 'wallpaper/1.0' -o dunes.jpg "$B/4/49/Desert_Dunes_%28Unsplash%29.jpg/1920px-Desert_Dunes_%28Unsplash%29.jpg"
+          node -e "
+          const z=require('zlib'),fs=require('fs');const crc=b=>{let c,t=[];for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^c>>>1:c>>>1;t[n]=c>>>0}c=~0;for(const x of b)c=t[(c^x)&255]^c>>>8;return (~c)>>>0};
+          const png=(f,fn)=>{const w=1920,h=1080,r=Buffer.alloc((w*3+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)fn(x,y).forEach((v,i)=>r[y*(w*3+1)+1+x*3+i]=v);const ch=(t,d)=>{const b=Buffer.concat([Buffer.from(t),d]),o=Buffer.alloc(8);o.writeUInt32BE(d.length);const e=Buffer.alloc(4);e.writeUInt32BE(crc(b));return Buffer.concat([o.subarray(0,4),b,e])};const H=Buffer.alloc(13);H.writeUInt32BE(w);H.writeUInt32BE(h,4);H[8]=8;H[9]=2;fs.writeFileSync(f,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),ch('IHDR',H),ch('IDAT',z.deflateSync(r)),ch('IEND',Buffer.alloc(0))]))};
+          png('white.png',()=>[255,255,255]);png('black.png',()=>[0,0,0]);const P=[[230,30,40],[250,210,20],[20,160,70],[30,80,220],[240,120,20],[255,255,255],[10,10,10],[0,190,210]];png('busy.png',(x,y)=>P[((x/90|0)*7+(y/70|0)*13+((x/90|0)*(y/70|0)))%8])"
+      - run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { $_ }
+          reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize /v EnableTransparency /t REG_DWORD /d 1 /f
+        shell: pwsh
       - run: npm install --no-save --ignore-scripts --no-audit --no-fund puppeteer-core@25 --prefix "$RUNNER_TEMP/pp" && cp -r "$RUNNER_TEMP/pp/node_modules" frontend/node_modules
         shell: bash
       - run: node .probe/win.mjs "$RUNNER_TEMP/app/AI WorkDeck.exe" "$RUNNER_TEMP/out"
