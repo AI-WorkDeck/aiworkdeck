@@ -8308,8 +8308,11 @@ public class AgentOrchestrator {
     }
 
     static String unaskedMemoryNote() {
-        return LangText.of("\n不要说已经记住或记下。继续做律师要你做的事；如果觉得值得记，用 ask_user 问律师要不要记，选项写「记住这条」和「不用记」。",
-                "\nDo not say you have remembered or noted it. Carry on with what the lawyer asked for; if it is worth keeping, ask with ask_user, with the options \"Remember this\" and \"Don't save it\".");
+        return LangText.of("\n不要说已经记住或记下。律师如果要你记住什么（不论用哪种语言）而这条没有存，就用这段对话的语言直说一句：这条没有存，可以到这位助理的「记忆」页自己添加。"
+                        + "律师没有要求记的，接着做律师要你做的事；觉得值得记，可以用 ask_user 问要不要记，选项写「记住这条」和「不用记」。",
+                "\nDo not say you have remembered or noted it. If the lawyer asked you to remember something (in any language) and this was not saved, say so plainly in one sentence, in the language of this chat: "
+                        + "it was not saved, and they can add it themselves on this assistant's \"Memory\" tab. Otherwise carry on with what the lawyer asked for; if it seems worth keeping, "
+                        + "you may ask with ask_user, with the options \"Remember this\" and \"Don't save it\".");
     }
 
     /** 清掉这条消息没有回答的待确认调用；刚才那张卡被放弃时返回给律师看的一句回执，否则 null。 */

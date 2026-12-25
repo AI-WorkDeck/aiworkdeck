@@ -32,7 +32,7 @@ class RememberRequestTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "起草一封催告函，要求对方十日内付款", "帮我起草催告函，写明付款期限", "你记得上次说的付款日吗", "还记得上次那份合同吗？", "你都记住了什么",
-            "你记住的事有哪些", "我已经记下了", "我要记住这个教训", "证人记住了车牌号", "记不住就算了", "不用记住", "这个不要记下来", "别记这个",
+            "你记住的事有哪些", "我已经记下了", "我要记住这个教训", "证人记住了车牌号", "记不住就算了", "不用记住", "不用记住这些", "这个不要记下来", "别记这个",
             "对方来函写道：“请记住付款期限”", "对方说「以后都按月付款」，怎么回", "在函里写明：请记住付款期限", "提醒客户记住开庭日期", "合同里注明，双方请记住各自义务",
             "别忘了附上证据清单", "别忘了写付款期限", "请记录今天的会议内容", "以后双方都按月结算，这样写行不行", "以后每周一都给我发一份汇总",
             "这件事需要记住吗？", "函发出以后都有哪些期限？",
@@ -49,6 +49,8 @@ class RememberRequestTest {
         String clause = "第一条 付款。买方应于十日内付款。请记住本条款的约定。" + "其他约定从略。".repeat(40);
         assertFalse(RememberRequest.asks(clause));
         assertFalse(RememberRequest.asks("看看这封信\n\n请记住付款期限"));
+        assertFalse(RememberRequest.asks("总结一下这段：“甲方应当记住付款期限，逾期按日计息。”"));
+        assertFalse(RememberRequest.asks("看一下合同.docx 里的这段\n\n第三条 请记住：逾期按日计息"));
         assertTrue(RememberRequest.asks("记住下面这几条：\n\n一、客户都用全称\n二、不写客套话"));
         assertFalse(RememberRequest.asks(null));
     }

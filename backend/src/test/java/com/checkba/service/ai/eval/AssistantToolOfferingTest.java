@@ -116,13 +116,23 @@ class AssistantToolOfferingTest {
         EvalHarness.RunResult r = EvalHarness.run(saving("起草一封催告函", nativeCall));
         assertTrue(r.dispatches().isEmpty(), r.dispatches().toString());
         String told = r.promptTexts().get(1);
-        assertTrue(told.contains("这条没有存：律师没有要求记住") && told.contains("不要说已经记住"), told);
+        assertTrue(told.contains("这条没有存：律师没有要求记住") && told.contains("不要说已经记住") && told.contains("可以到这位助理的「记忆」页自己添加"), told);
         String shown = r.sseEvents() + "\n" + r.lastAssistantMessage().orElse("");
-        assertFalse(shown.contains("已记住") || shown.contains("不要说已经记住") || shown.contains("status=\\\"SUCCESS")
+        assertFalse(shown.contains("已记住") || shown.contains("不要说已经记住") || shown.contains("自己添加") || shown.contains("status=\\\"SUCCESS")
                 || shown.contains("status=\"SUCCESS"), shown);
         // 原生调用整步不显示；写在正文里的调用已经流出去了，标成没成功
         assertEquals(!nativeCall, shown.contains("FAILURE"), shown);
         assertEquals(!nativeCall, shown.contains("assistant_remember"), shown);
+    }
+
+    /** 判定只认中英文：别的语言里要求记住时也不存，模型得直说没有存，并指明在哪里自己写。 */
+    @Test
+    void aRequestInAnotherLanguageIsNotSavedAndTheModelIsToldToSaySo() {
+        EvalHarness.RunResult r = com.checkba.service.AppLanguageScope.call("en-US",
+                () -> EvalHarness.run(saving("Bitte merken Sie sich: keine Anglizismen", true)));
+        assertTrue(r.dispatches().isEmpty(), r.dispatches().toString());
+        String told = r.promptTexts().get(1);
+        assertTrue(told.contains("in the language of this chat") && told.contains("add it themselves on this assistant's \"Memory\" tab"), told);
     }
 
     @ParameterizedTest
