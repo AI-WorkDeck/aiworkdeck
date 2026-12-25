@@ -883,6 +883,11 @@ public class ProjectFileService {
         return conflictingNameTaken(projectId, parentId == null || parentId == 0L ? null : parentId, candidate);
     }
 
+    /** 新文件在这个文件夹里能用的名字：没被占用就是原名，被占用（口径同上）按 RENAME 规则加 " (n)"。 */
+    public String availableName(Long projectId, Long parentId, String name) {
+        return resolveConflictingName(projectId, parentId == null || parentId == 0L ? null : parentId, name.trim());
+    }
+
     private boolean conflictingNameTaken(Long projectId, Long parentId, String candidate) {
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(projectId, parentId, candidate)) {
             return true;

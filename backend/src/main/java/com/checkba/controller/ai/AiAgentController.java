@@ -711,8 +711,14 @@ public class AiAgentController {
             String label = request.getFileName() != null && !request.getFileName().isBlank()
                     ? request.getFileName()
                     : brief(request.getTopic(), 30);
+            // 名字被占用时存成了带序号的新文件：用户看的这句必须是实际文件名
+            String renamed = outcome.lines().filter(l -> l.startsWith(com.checkba.service.ai.tools.PptxTools.RENAMED_LINE)).findFirst()
+                    .map(l -> l.substring(com.checkba.service.ai.tools.PptxTools.RENAMED_LINE.length())).orElse(null);
             // 失败时首行本来就是可读中文（「PPTX 生成失败: …」/「错误：…」），直接当显示文案
-            String display = ok
+            String display = ok && renamed != null
+                    ? LangText.of("已生成 PPT。" + renamed + "可以直接打开，也可以让我继续修改。",
+                            "PPT generated. " + renamed + " You can open it directly, or ask me to keep editing it.")
+                    : ok
                     ? LangText.of("已生成 PPT：" + label + "。文件已放入项目文件树，可以直接打开，也可以让我继续修改。",
                             "PPT generated: " + label + ". The file has been added to the project file tree — you can open it directly, or ask me to keep editing it.")
                     : outcome.split("\n", 2)[0].trim();
