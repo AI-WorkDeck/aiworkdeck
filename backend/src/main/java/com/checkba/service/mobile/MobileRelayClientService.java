@@ -732,6 +732,7 @@ public class MobileRelayClientService {
     private final ProjectRepository projectRepository;
     private final ProjectFileService projectFileService;
     @Autowired(required=false) private MobileCaptureMoveFiles captureMoveFiles;
+    @Autowired private DocumentMirrorWriter documentMirror;
     @Autowired(required=false) private MobileCaptureOrganizationService captureOrganization;
     /** 「录音自动转写并生成笔录」（dev-board#1888）：开关关闭时它什么都不做；@Lazy 免得把转写链路拉进本类的启动顺序。 */
     @Autowired(required=false) @org.springframework.context.annotation.Lazy
@@ -1485,11 +1486,13 @@ public class MobileRelayClientService {
     }
 
     /**
-     * 插件文档镜像落盘（dev-board#299）：「插件文档/<原名>」固定路径**覆盖**，历史交给版本记录。
+     * 插件文档镜像落盘（dev-board#299）：「插件文档/<原名>」固定路径**覆盖**，覆盖前的旧内容由
+     * {@link DocumentMirrorWriter} 留一份。
      *
      * <p>与 media 的日期目录 + marker 文件名相反：镜像语义的锚点是路径唯一，同名新快照顶替旧内容。
      * 覆盖的原子化：字节先写同目录临时 key，再 {@code storage.move} 顶替（本地实现 Files.move
      * 同卷原子）——写失败旧文件完好、不 ACK、下轮重试；同字节重放（ACK 丢失的重试）无害。
+     * 临时名以 {@code ~$} 开头：文件夹监听、磁盘扫描与版本库都忽略它，带 UUID 不与 Office 锁文件重名。
      * 库侧 createOrUpdateFile：行已在则只更新 fileSize/updatedAt，不在则建行。顺序仍是
      * 字节先落、库后动（与 landAndAck 同一数据安全红线）。
      */
@@ -1497,6 +1500,15 @@ public class MobileRelayClientService {
             throws IOException, InterruptedException {
         String landedName = sanitizedDocName(item.path("fileName").asText());
         String docRoot = captureRootName(String.valueOf(projectId), "document");
+        String finalPath = String.format("projects/%d/%s/%s", projectId, docRoot, landedName);
+        DocumentMirrorWriter.Snapshot snapshot = DocumentMirrorWriter.Snapshot.of(itemId, item.path("createdAt").asText(""),
+                documentOrigin());
+        if (documentMirror.superseded(projectId, finalPath, snapshot)) {
+            // 每份快照都是整份文档：更新的已经落盘，这一份不下载、不落盘，照常回执，云端不再下发
+            log.info("手机同步：插件文档 {} 已被更新的快照取代，只回执 项目={}", itemId, projectId);
+            ackDocument(item, itemId);
+            return;
+        }
         ProjectFile root = ensureFolder(projectId, null, docRoot, userId);
 
         String token = currentToken();
@@ -1514,37 +1526,44 @@ public class MobileRelayClientService {
             return;
         }
 
-        String finalPath = String.format("projects/%d/%s/%s", projectId, docRoot, landedName);
-        String marker = item.path("clientMediaId").asText("");
-        String tmpPath = String.format("projects/%d/%s/.tmp-%s-%s", projectId, docRoot,
-                marker.length() >= 8 ? marker.substring(0, 8) : "part", landedName);
+        String tmpPath = String.format("projects/%d/%s/~$awd-mirror-%s.tmp", projectId, docRoot, UUID.randomUUID());
+        int dot = landedName.lastIndexOf('.');
+        String ext = dot > 0 && dot < landedName.length() - 1 ? landedName.substring(dot + 1).toLowerCase() : "";
         try {
             try (InputStream in = new com.checkba.util.DeadlineInputStream(content.body(), inboxBodyDeadline)) {
                 storageServiceFactory.getStorageService().save(tmpPath, in);
             }
-            storageServiceFactory.getStorageService().move(tmpPath, finalPath);
+            documentMirror.replace(projectId, tmpPath, finalPath, snapshot, () -> projectFileService.createOrUpdateFile(
+                    projectId, root.getId(), landedName, ext, item.path("fileSize").asLong(0), finalPath, null, userId));
         } catch (Exception e) {
-            log.warn("手机同步：插件文档 {} 落盘失败，留待下轮重试", itemId, e);
+            log.warn("手机同步：插件文档 {} 落盘失败，留待下轮重试", itemId, LogSafe.trace(e));
             try {
                 storageServiceFactory.getStorageService().delete(tmpPath);
             } catch (Exception ignored) {
                 // 临时文件残留无害，TTL/人工清理兜底
             }
-            receipt(item, "failed", "save");
+            // 版本记录正忙时下一轮自动再收，不提示用户去查空间与目录
+            boolean busy = e instanceof com.checkba.version.VersionException v && "VERSION_BUSY".equals(v.getKind());
+            receipt(item, busy ? "pending" : "failed", busy ? "" : "save");
             return;
         }
-        String ext = "";
-        int dot = landedName.lastIndexOf('.');
-        if (dot > 0 && dot < landedName.length() - 1) ext = landedName.substring(dot + 1).toLowerCase();
-        projectFileService.createOrUpdateFile(projectId, root.getId(), landedName, ext,
-                item.path("fileSize").asLong(0), finalPath, null, userId);
         log.info("手机同步：插件文档 {} 已镜像 项目={} 文件名={}", itemId, projectId,
                 LogSafe.chars(landedName));
+        ackDocument(item, itemId);
+    }
 
+    /** 哪个云端的哪个账号，只留哈希。账号编号重新登录不变；老连接没存下编号时退回指纹，至多重新登录后多落一次。 */
+    private String documentOrigin() {
+        String account = accountService.currentAccountIdOrNull();
+        return sha256(relayBaseUrl(accountService.connectionSnapshot().baseUrl()) + "\n"
+                + (account != null ? "account:" + account : "key:" + accountService.accountFingerprintOrNull()));
+    }
+
+    private void ackDocument(JsonNode item, long itemId) {
         HttpResponse<String> ack = authed("POST", "/api/mobile/inbox/" + itemId + "/ack", "{}");
         receipt(item, okEnvelope(ack) ? "saved" : "savedPendingAck", "");
         if (!okEnvelope(ack)) {
-            log.warn("手机同步：插件文档 {} ACK 失败（已落盘，重放覆盖无害）", itemId);
+            log.warn("手机同步：插件文档 {} ACK 失败（下轮只补回执，不再落盘）", itemId);
         }
     }
 
