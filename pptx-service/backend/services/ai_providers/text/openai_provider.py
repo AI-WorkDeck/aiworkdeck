@@ -2,9 +2,11 @@
 OpenAI SDK implementation for text generation
 """
 import logging
+import time
 from openai import OpenAI
 from .base import TextProvider, strip_think_tags
 from config import get_config
+from ..image import image_policy
 
 logger = logging.getLogger(__name__)
 
@@ -46,17 +48,26 @@ class OpenAITextProvider(TextProvider):
             Generated text
         """
         kwargs = {"extra_body": {"provider": self.provider_routing}} if self.provider_routing else {}
-        try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "user", "content": prompt}
-                ],
-                **kwargs
-            )
-        except Exception as e:
-            # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
-            if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
-                logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt text)", self.model)
-            raise
+        attempt = 0
+        while True:
+            try:
+                response = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=[
+                        {"role": "user", "content": prompt}
+                    ],
+                    **kwargs
+                )
+                break
+            except Exception as e:
+                # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
+                if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
+                    logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt text)", self.model)
+                # [checkba] busy (429) was turned away before any work: wait and send it again, a few times
+                attempt += 1
+                delay = image_policy.busy_delay(attempt) if image_policy.is_busy(e) else None
+                if delay is None:
+                    raise
+                logger.info("Text service busy (429), retry %d in %.0fs: model=%s", attempt, delay, self.model)
+                time.sleep(delay)
         return strip_think_tags(response.choices[0].message.content)
