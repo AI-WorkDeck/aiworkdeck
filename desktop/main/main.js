@@ -573,6 +573,9 @@ function createMainWindow() {
     }
   })
 
+  windowGlass.created()
+  for (const event of ['enter-full-screen', 'leave-full-screen']) mainWindow.on(event, () => windowGlass.changed())
+
   // dev-board#726：Windows 上单独按 Alt（用户报的「Ctrl」大概率是相邻键口误）
   // 会把 Menu.setApplicationMenu 挂的原生「每窗口顶部菜单」弹出来盖住内容——
   // titleBarStyle:'hidden' 只是不画那条常驻的菜单栏，不代表它不会被 Alt 唤出。

@@ -33,7 +33,9 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
     if (nativeTheme.shouldUseHighContrastColors || nativeTheme.inForcedColorsMode) return 'contrast'
     return savingPower ? 'power' : ''
   }
-  const isGlass = () => !!effect && mode !== 'off' && !blocked()
+  // Nothing is behind a full-screen window: glass would only show as a dull grey there.
+  const fullScreen = () => { const win = getWindow(); return !!win && !win.isDestroyed() && win.isFullScreen() }
+  const isGlass = () => !!effect && mode !== 'off' && !blocked() && !fullScreen()
   /** The kind of glass the window should have now, '' for solid. */
   const wanted = () => (isGlass() ? mode : '')
   const state = () => ({ window: isGlass(), blocked: mode === 'off' ? '' : blocked() })
@@ -44,10 +46,16 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
       remembered = true
       try { const last = prefs().get(PREF_KEY, 'off'); if (enabled && MODES.includes(last)) mode = last } catch (e) { /* off */ }
     }
-    shown = wanted()
-    if (!isGlass()) return { backgroundColor: solidColour() }
-    return { backgroundColor: CLEAR, ...(effect === 'vibrancy' ? { vibrancy: MATERIAL[mode] } : { backgroundMaterial: 'acrylic' }) }
+    if (!effect) return { backgroundColor: solidColour() }
+    // The effect must be there when the window is created, also when the setting is Off: a window that gets it later
+    // is not cleared between frames, and every open menu then paints the see-through parts solid (Electron 45).
+    // created() takes it away again.
+    shown = isGlass() ? mode : 'frosted'
+    return { backgroundColor: CLEAR, ...(effect === 'vibrancy' ? { vibrancy: MATERIAL[shown] } : { backgroundMaterial: 'acrylic' }) }
   }
+
+  /** To call right after the window was created with windowOptions(). */
+  function created() { apply() }
 
   function apply() {
     const win = getWindow()
@@ -59,7 +67,9 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
     win.setBackgroundColor(want ? CLEAR : solidColour())
   }
 
+  /** Something outside the setting changed: the system's wishes or full screen. */
   function changed() {
+    if (!effect || mode === 'off') return
     // Solid first in the page, then in the window: the other way round shows a black frame.
     if (isGlass()) apply()
     onChange(state())
@@ -81,7 +91,7 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
       const saving = !err && /^\s*lowpowermode\s+1\b/m.test(String(out))
       if (saving === savingPower) return
       savingPower = saving
-      if (mode !== 'off') changed()
+      changed()
     })
   }
 
@@ -90,7 +100,7 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
     nativeTheme.on('updated', () => {
       if (blocked() === last) return
       last = blocked()
-      if (mode !== 'off') changed()
+      changed()
     })
     if (platform === 'darwin') {
       for (const event of ['on-battery', 'on-ac', 'resume', 'speed-limit-change']) powerMonitor.on(event, readPower)
@@ -98,7 +108,7 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
     }
   }
 
-  return { set, state, isGlass, windowOptions, watch, readPower }
+  return { set, state, isGlass, windowOptions, created, changed, watch, readPower }
 }
 
 module.exports = { createWindowGlass, windowEffect, PREF_KEY }

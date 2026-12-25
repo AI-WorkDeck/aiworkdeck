@@ -65,7 +65,7 @@ function harness({ dark = false } = {}) {
     // 默认给浅色：桌面壳启动时 applyNativeTheme('light') 就是出厂值，与真实运行一致。
     nativeTheme: { shouldUseDarkColors: dark },
     // 毛玻璃关着：建窗参数与窗控配色和以前一样（window-glass.test.js 管开着的情形）
-    windowGlass: { windowOptions: () => ({ backgroundColor: require('../main/brand').brand.palette[dark ? 'dark' : 'light'].bg }), isGlass: () => false, readPower() {} },
+    windowGlass: { windowOptions: () => ({ backgroundColor: require('../main/brand').brand.palette[dark ? 'dark' : 'light'].bg }), isGlass: () => false, created() {}, changed() {}, readPower() {} },
     process: { platform: 'win32', env: {} }, __dirname: path.join(__dirname, '../main'),
     screen: {
       getPrimaryDisplay: () => ({ workAreaSize: { width: 1400, height: 900 } }),
