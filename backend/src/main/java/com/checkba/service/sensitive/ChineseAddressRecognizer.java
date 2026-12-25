@@ -46,8 +46,12 @@ public final class ChineseAddressRecognizer {
     private static final Pattern QUANTITY = Pattern.compile(
             "[0-9０-９]+(?:[个台套批次件份吨名部辆箱米天日月年周%％]|公斤|小时|阶段)|[一二三四五六七八九十两]+(?:[批次]|阶段)");
     // 吴中区, 木渎镇, 科技南路 as opposed to 甲方厂区, 乡镇, 道路: with one of these the phrase stays hidden, number or not.
-    private static final Pattern REAL_PLACE = Pattern.compile(NAMED + "|街道|(?<![超城])市(?![场价政值])|县|(?<![城乡])镇|(?<![农乡])村|(?<![城])乡(?![镇村])|街|巷|胡同"
-            + "|(?<![道线电通铁公管网回思销])路|(?<![厂园小社地库校片港景活工车公住宿储险装用作])区(?![域别分])");
+    private static final Pattern REAL_PLACE = Pattern.compile(NAMED + "|街道|(?<![超城])市(?![场价政值])|县|镇|(?<![农乡])村|(?<![城])乡(?![镇村])|街|巷|胡同"
+            + "|(?<![道线电通铁公管网回思销])路|(?<![甲乙丙买卖]方|指定|所在)(?:(?:工业|高新|科技|产业|软件)园|(?<=[\\p{IsHan}]{2})港)区|(?<![厂园小社地库校片港景活工车公住宿储险装用作])区(?![域别分])");
+    // 「不得在本市从事」「迁出所在县」 name no place.
+    private static final Pattern GENERIC_PLACE = Pattern.compile("(?:本|该|此|所在|所属|各地?|全|同一|(?<!大)同|跨|外(?=[省市县])|贵|我|当地|其[他它]|任何|任一|某|[两多每]个?|指定的?|约定的?|地级|县级|直辖|相邻|周边|附近|邻近|不同|"
+            + "[一二三四五六七八九十0-9０-９]个?)(?:省|市|县|区|镇|乡|村|街道|街|路|巷)"
+            + "|(?<![\\p{IsHan}&&[^至到往在入于抵本该此各的部边近方地出离从和及]])[城乡]镇");
     private static final Pattern DIGIT = Pattern.compile("[0-9０-９零一二三四五六七八九十]");
     private static final Pattern PLACE = Pattern.compile("[街路巷弄道村镇乡园区城]|广场|公寓|大厦|中心|写字楼|" + FIELD_POSTAL_DETAIL.pattern());
     private static final Pattern SUFFIX = Pattern.compile("(?:特别行政区|自治区|自治州|自治县|自治旗|地区|省|市|区|县|旗|盟)$");
@@ -87,7 +91,7 @@ public final class ChineseAddressRecognizer {
             if (cut > 0) { add(text, sourceIndex(text, start, cut), false, true, spans); return; }
         }
         int adminEnd = administrativeEnd(candidate, null);
-        boolean realPlace = REAL_PLACE.matcher(candidate).find();
+        boolean realPlace = REAL_PLACE.matcher(GENERIC_PLACE.matcher(candidate).replaceAll("")).find();
         var lead = LEAD.matcher(candidate);
         if (lead.find() && lead.end() <= adminEnd && !(numbered && realPlace)) return;
         var detail = DETAIL.matcher(candidate).region(adminEnd, candidate.length());
