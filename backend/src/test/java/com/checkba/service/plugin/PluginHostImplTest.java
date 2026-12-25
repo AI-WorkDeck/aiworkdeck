@@ -658,4 +658,33 @@ class PluginHostImplTest {
         assertEquals("ok", out);
         verify(chatModelFactory, never()).getChatModel("qwen/qwen3.8-max");
     }
+
+    @Test
+    @DisplayName("整个安装共用的设置项只有管理员能改；插件自己存数据的键照常")
+    void sharedSettingsAskForAnAdministrator() {
+        var shared = new com.checkba.service.ai.PluginService.PluginSettingDecl();
+        shared.setKey("endpoint");
+        var meta = new com.checkba.service.ai.PluginService.PluginMetadata();
+        meta.setId("dd");
+        meta.setSettings(List.of(shared));
+        var plugins = mock(com.checkba.service.ai.PluginService.class);
+        when(plugins.getPlugin("dd")).thenReturn(meta);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.PluginService> provider = mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(plugins);
+        factory.plugins = provider;
+        factory.users = mock(com.checkba.repository.UserRepository.class);
+        factory.admins = new com.checkba.service.AdminAccessService();
+        var user = new com.checkba.model.entity.User();
+        user.setUsername("lawyer");
+        when(factory.users.findById(USER)).thenReturn(Optional.of(user));
+
+        assertThrows(IllegalArgumentException.class, () -> host.settings().set("endpoint", "v"));
+        verify(settings, never()).set(anyString(), any());
+        host.settings().set("draft." + USER, "v");
+        verify(settings).set("plugin.dd.draft." + USER, "v");
+        user.setUsername("admin");
+        host.settings().set("endpoint", "v");
+        verify(settings).set("plugin.dd.endpoint", "v");
+    }
 }

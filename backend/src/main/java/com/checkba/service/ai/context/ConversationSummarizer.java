@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.context;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ConversationSummary;
 import com.checkba.service.ai.ChatModelFactory;
 import dev.langchain4j.data.message.AiMessage;
@@ -110,7 +111,7 @@ public class ConversationSummarizer {
             // 解析摘要结构
             return parseSummary(summaryText, messages);
         } catch (Exception e) {
-            log.error("Failed to generate summary: {}", e.getMessage(), e);
+            log.error("Failed to generate summary: {}", LogSafe.why(e), LogSafe.trace(e));
             // 降级到快速摘要
             return fallbackSummary(messages);
         }
@@ -161,7 +162,7 @@ public class ConversationSummarizer {
             
             return result.toString();
         } catch (Exception e) {
-            log.warn("Quick summary failed, using fallback: {}", e.getMessage());
+            log.warn("Quick summary failed, using fallback: {}", LogSafe.why(e));
             return generateFallbackQuickSummary(messages, legalRefs, amounts, dates);
         }
     }
@@ -183,7 +184,7 @@ public class ConversationSummarizer {
                     com.checkba.service.ai.PlatformAiUserScope.current(),
                     chatModelFactory.auxModelIdInEffect(), response.tokenUsage(), conversationId);
         } catch (Exception e) {
-            log.warn("摘要 token 记账失败（不影响摘要结果）: {}", e.getMessage());
+            log.warn("摘要 token 记账失败（不影响摘要结果）: {}", LogSafe.why(e));
         }
     }
 

@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.model.ai.AgentMode;
 import com.checkba.service.LangText;
@@ -669,7 +670,7 @@ public class AiAgentController {
 
         chatModelFactory.ensurePaidAccess(userId);
 
-        log.info("Received PPT Generation Request: topic={}, editable={}", request.getTopic(), request.isExportEditable());
+        log.info("Received PPT Generation Request: topic={}, editable={}", LogSafe.chars(request.getTopic()), request.isExportEditable());
         
         // Create final variable for lambda capture
         final Long effectiveUserId = userId;
@@ -732,7 +733,7 @@ public class AiAgentController {
             messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
                     request.getConversationId(), "ASSISTANT", outcome, display);
         } catch (Exception e) {
-            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", e.getMessage());
+            log.warn("PPT 生成结果落库失败（不影响已生成的文件）: {}", LogSafe.why(e));
         }
     }
 

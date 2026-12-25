@@ -74,7 +74,7 @@ public class ProjectTask {
     @Column(length = 20, nullable = false)
     private String status;
 
-    /** "user" / "ai"（AI 建议的任务标 ai，界面可区分） */
+    /** "user" / "ai"（AI 建议的任务标 ai，界面可区分）/ "next_step"（由项目档案的「下一步」记下，只给律师看） */
     @Column(length = 20, nullable = false)
     private String source;
 

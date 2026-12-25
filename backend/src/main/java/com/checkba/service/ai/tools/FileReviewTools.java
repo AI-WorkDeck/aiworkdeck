@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -127,7 +128,7 @@ public class FileReviewTools implements AgentToolComponent {
             @P("每份要核查什么，用用户原话，如「控制权变更条款」") String question,
             @P(value = "可选。只查这个文件夹（项目相对路径）；不传 = 整个项目", required = false) String folderPath
     ) {
-        log.info("Tool: review_files called folder={}", folderPath);
+        log.info("Tool: review_files called folder={}", LogSafe.chars(folderPath));
         if (!StringUtils.hasText(question)) {
             return "Error: question is required (what to look for in every file).";
         }
@@ -543,7 +544,7 @@ public class FileReviewTools implements AgentToolComponent {
                 long miss = pack.stream().filter(p -> !p.answered).count();
                 if (miss > 0) log.info("review_files: {} of {} parts without a verdict", miss, pack.size());
             } catch (Exception e) {
-                log.warn("review_files judge call failed: {}", e.toString());
+                log.warn("review_files judge call failed: {}", LogSafe.why(e));
             }
             if (!retryMissing) return;
             // 打包里漏答的：单独再问一次

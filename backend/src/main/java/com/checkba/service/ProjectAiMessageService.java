@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.repository.ProjectAiMessageRepository;
 import lombok.RequiredArgsConstructor;
@@ -1084,7 +1085,7 @@ public class ProjectAiMessageService {
             harnessEvolutionService.recordRollbackSignal(
                     conversationId, userId, target.getProjectId(), rolledBackUser, rolledBackAssistant);
         } catch (Exception e) {
-            log.debug("Skipped recording rollback evolution signal for {}: {}", conversationId, e.getMessage());
+            log.debug("Skipped recording rollback evolution signal for {}: {}", conversationId, LogSafe.why(e));
         }
     }
 

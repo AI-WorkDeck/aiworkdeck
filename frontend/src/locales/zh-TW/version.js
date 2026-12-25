@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: '防竄改案卷封存',
   archiveTabExport: '匯出封存',
   archiveTabVerify: '核驗封存',
-  archiveExportSummary: '將目前檔案、版本紀錄（含已刪留痕）與去識別化活動軌跡打包為可核驗的 ZIP 歸檔。',
+  archiveExportSummary: '將目前檔案、版本紀錄（含已刪留痕）與去識別化活動軌跡打包為可核驗的 ZIP 歸檔；活動軌跡裡的操作紀錄不含開啟檔案和網頁的時長紀錄，且僅含系統保留期內的操作紀錄。',
   archiveSigningLabel: '本案卷 Ed25519 簽章',
   archiveCheckingKey: '正在檢查簽章金鑰…',
   archiveKeyReady: '簽章金鑰已就緒（{keyId}）',

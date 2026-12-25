@@ -3,6 +3,7 @@
 
 package com.checkba.controller.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.controller.AuthController;
 import com.checkba.plugin.api.HostQuotaException;
 import com.checkba.service.LangText;
@@ -174,7 +175,7 @@ public class TabularReviewController {
             return PluginDocController.error("ai_unavailable", e.getMessage());
         } catch (RuntimeException e) {
             log.warn("TabularReviewController error: plugin={} project={} usesAi={} err={}",
-                    pluginId, projectId, usesAi, e.getMessage());
+                    pluginId, projectId, usesAi, LogSafe.why(e));
             String code = usesAi ? "ai_unavailable" : "invoke_failed";
             String msg = usesAi
                     ? LangText.of("AI 调用失败，请稍后重试", "AI invocation failed, please retry shortly")
