@@ -7,6 +7,8 @@ export default {
   "back": "Terug",
   "close": "Sluiten",
   "kindBug": "Probleem",
+  "priorityReview": "Met voorrang beoordelen",
+  "reviewOverdue": "Langer dan 30 dagen",
   "kindIdea": "Suggestie",
   "placeholderBug": "Wat ging er mis? Wat was u aan het doen? (U kunt direct een screenshot plakken.)",
   "placeholderIdea": "Hoe zou u het graag zien? (U kunt direct een screenshot plakken.)",

@@ -5207,9 +5207,16 @@ $color-accent: var(--awd-mint); // Mint Green
 }
 
 .scratch-promote-btn {
-  display: inline-flex;
-  align-items: center;
+  /* 窄窗时可以缩、省略（全文在 title 里）：不缩的话两枚按钮溢出 .header-left，
+     盖住中段的「对话 | 工作台」开关，点上去落在按钮上（Windows 760px 实测）。 */
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-sizing: border-box;
   height: 22px;
+  line-height: 20px;
   padding: 0 8px;
   border: 1px solid var(--awd-border-subtle);
   border-radius: var(--awd-radius-sm);
@@ -5371,14 +5378,17 @@ $color-accent: var(--awd-mint); // Mint Green
 /* 顶栏三段式（Q28 / X-S10）：左（项目名，先缩、省略到 120px）—中（对话/工作台，不缩、不再绝对定位）—右（工具）。
    原来中间的开关是绝对居中压在顶栏上的，窄窗时 800px 下「工作台」压在语言选择上（firstday-1125 截图 25）。
    左右各 flex: 1 1 0 让开关在放得下时仍居中；右侧内容放不下时左侧让出，三者永不重叠。
-   Windows 布局把中段隐藏（App.vue html.is-win），这里的规则对它同样成立。 */
+   Windows 布局同样显示中段（菜单独占第一行，三段在第二行，App.vue html.is-win）。 */
 .project-header .header-left {
   flex: 1 1 0;
   min-width: 120px;
   max-width: none;
 }
 .project-header .header-center {
-  position: static;
+  /* 放不下时（如阿拉伯语 + 临时项目 + 760px 最小窗宽）左段内容会溢出到中段；开关叠在上面，始终点得到。 */
+  position: relative;
+  z-index: 1;
+  inset: auto; /* 撤掉基础规则里绝对居中用的 top/left: 50% */
   transform: none;
   flex: 0 0 auto;
   margin: 0 12px;

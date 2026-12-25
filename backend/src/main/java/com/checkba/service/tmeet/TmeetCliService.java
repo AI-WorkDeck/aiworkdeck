@@ -3,6 +3,7 @@
 
 package com.checkba.service.tmeet;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.tmeet.dto.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -163,7 +164,7 @@ public class TmeetCliService {
 
             return builder.build();
         } catch (Exception e) {
-            log.error("执行 tmeet auth status 失败: {}", e.getMessage());
+            log.error("执行 tmeet auth status 失败: {}", LogSafe.why(e));
             return TmeetAuthStatus.builder()
                     .cliAvailable(true)
                     .cliPath(cliPath)
@@ -234,7 +235,7 @@ public class TmeetCliService {
 
             if (authUrl == null) {
                 process.destroyForcibly();
-                log.warn("无法从 tmeet auth login 提取授权地址，输出: {}", logBuffer);
+                log.warn("无法从 tmeet auth login 提取授权地址，输出: {}", LogSafe.chars(logBuffer));
                 throw new IllegalStateException("未能获取腾讯会议授权地址: " + logBuffer);
             }
 
@@ -251,7 +252,7 @@ public class TmeetCliService {
                         process.destroyForcibly();
                     }
                 } catch (Exception e) {
-                    log.error("等待 tmeet auth login 进程异常", e);
+                    log.error("等待 tmeet auth login 进程异常", LogSafe.trace(e));
                 } finally {
                     activeLoginProcess.compareAndSet(process, null);
                     currentAuthorizeUrl.set(null);
@@ -264,7 +265,7 @@ public class TmeetCliService {
                     "message", "请使用微信或腾讯会议扫码授权"
             );
         } catch (Exception e) {
-            log.error("启动腾讯会议登录失败", e);
+            log.error("启动腾讯会议登录失败", LogSafe.trace(e));
             throw new RuntimeException("启动腾讯会议登录失败: " + e.getMessage(), e);
         }
     }
@@ -282,7 +283,7 @@ public class TmeetCliService {
             ExecutionResult res = executeCommand(List.of("auth", "logout"), 10);
             return res.exitCode == 0;
         } catch (Exception e) {
-            log.error("执行 tmeet auth logout 失败: {}", e.getMessage());
+            log.error("执行 tmeet auth logout 失败: {}", LogSafe.why(e));
             return false;
         }
     }
@@ -312,7 +313,7 @@ public class TmeetCliService {
             ExecutionResult res = executeCommand(args, 60);
             return parseMeetingListResponse(res.stdout);
         } catch (Exception e) {
-            log.error("拉取已结束会议列表失败", e);
+            log.error("拉取已结束会议列表失败", LogSafe.trace(e));
             throw new RuntimeException("拉取腾讯会议列表失败: " + e.getMessage(), e);
         }
     }
@@ -342,7 +343,7 @@ public class TmeetCliService {
             ExecutionResult res = executeCommand(args, 60);
             return parseRecordListResponse(res.stdout);
         } catch (Exception e) {
-            log.error("拉取云录制列表失败", e);
+            log.error("拉取云录制列表失败", LogSafe.trace(e));
             throw new RuntimeException("拉取腾讯会议录制列表失败: " + e.getMessage(), e);
         }
     }
@@ -420,7 +421,7 @@ public class TmeetCliService {
                 long lastPidVal = Long.parseLong(lastP.path("pid").asText("0"));
                 nextPid = String.valueOf(lastPidVal + 1);
             } catch (Exception e) {
-                log.error("解析逐字稿 JSON 失败: {}", res.stdout, e);
+                log.error("解析逐字稿 JSON 失败: {}", LogSafe.chars(res.stdout), LogSafe.trace(e));
                 throw new RuntimeException("解析逐字稿失败: " + e.getMessage(), e);
             }
         }
@@ -470,7 +471,7 @@ public class TmeetCliService {
                     .todos(todos)
                     .build();
         } catch (Exception e) {
-            log.warn("获取腾讯会议智能纪要失败 (fid={}): {}", recordFileId, e.getMessage());
+            log.warn("获取腾讯会议智能纪要失败 (fid={}): {}", recordFileId, LogSafe.why(e));
             return TmeetSmartMinutes.builder().minute("").todos(Collections.emptyList()).build();
         }
     }
@@ -521,7 +522,7 @@ public class TmeetCliService {
                 }
             }
         } catch (Exception e) {
-            log.error("反序列化 meeting_info_list 失败: {}", json, e);
+            log.error("反序列化 meeting_info_list 失败: {}", LogSafe.chars(json), LogSafe.trace(e));
         }
         return list;
     }
@@ -568,7 +569,7 @@ public class TmeetCliService {
                 }
             }
         } catch (Exception e) {
-            log.error("反序列化 record_meetings 失败: {}", json, e);
+            log.error("反序列化 record_meetings 失败: {}", LogSafe.chars(json), LogSafe.trace(e));
         }
         return list;
     }
@@ -615,14 +616,24 @@ public class TmeetCliService {
 
             int exitCode = p.exitValue();
             if (exitCode != 0) {
-                log.warn("tmeet {} 退出码非零 ({}): stdout={}, stderr={}",
-                        String.join(" ", commandArgs), exitCode, stdout, stderr);
+                log.warn("tmeet {} 退出码非零 ({}): 参数 {} 个 {}, code={}, stdout={}, stderr={}",
+                        String.join(" ", commandArgs.stream().takeWhile(a -> !a.startsWith("-")).limit(2).toList()), exitCode,
+                        commandArgs.size(), commandArgs.stream().map(LogSafe::chars).toList(),
+                        errorCode(stdout + "\n" + stderr), LogSafe.chars(stdout), LogSafe.chars(stderr));
             }
             return new ExecutionResult(exitCode, stdout, stderr);
         } catch (Exception e) {
-            log.error("调用 tmeet 命令失败: {}", String.join(" ", fullCommand), e);
+            log.error("调用 tmeet 命令失败: {}", String.join(" ", commandArgs.stream().takeWhile(a -> !a.startsWith("-")).limit(2).toList()), LogSafe.trace(e));
             throw new RuntimeException("执行 tmeet CLI 失败: " + e.getMessage(), e);
         }
+    }
+
+    private static final Pattern ERROR_CODE = Pattern.compile("\"(?:code|error_code|errcode|error)\"\\s*:\\s*\"?([A-Za-z0-9_.-]{1,64})");
+
+    /** 命令行输出里的错误码；输出本身可能带会议主题与人名，只记长度。 */
+    static String errorCode(String output) {
+        Matcher m = ERROR_CODE.matcher(output);
+        return LogSafe.token(m.find() ? m.group(1) : null);
     }
 
     private String readAll(BufferedReader reader) {

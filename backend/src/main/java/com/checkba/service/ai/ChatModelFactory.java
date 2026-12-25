@@ -495,7 +495,7 @@ public class ChatModelFactory {
         if (target.channel() == AiModelProperties.Provider.OLLAMA) {
             return DsmlSafeChatModel.of(OllamaChatModel.builder().baseUrl(resolveOllamaBaseUrl()).modelName(target.modelId())
                     .temperature(aiModelProperties.getOllama().getTemperature()).numPredict(maxOutputTokens)
-                    .timeout(remainingTimeout(timeout, started)).maxRetries(0).build());
+                    .timeout(remainingTimeout(timeout, started)).maxRetries(0).build(), target.modelId());
         }
         boolean platform = target.channel() == AiModelProperties.Provider.AWD_CLOUD;
         PlatformAiKeyService.Resolved connection = platform ? platformConnection(target.modelId()) : null;
@@ -508,7 +508,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
                 .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build()), platform ? consentGate(target.modelId()) : null);
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate(target.modelId()) : null);
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
@@ -539,7 +539,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
     }
 
     /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
@@ -584,7 +584,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model), consentGate(modelId)), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
     }
 
     private String captureHelperModel(boolean bailian) {
@@ -899,7 +899,7 @@ public class ChatModelFactory {
         OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
         if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP);   // bailian/awdai_ returned null above
-        return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts));
+        return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts), modelId);
     }
 
     /**
@@ -1122,7 +1122,7 @@ public class ChatModelFactory {
                     //         "HTTP-Referer", "https://checkba.com", // Replace with actual URL
                     //         "X-Title", "Checkba AI WorkDeck"
                     // ))
-                    .build());
+                    .build(), modelId);
         });
     }
 
@@ -1382,7 +1382,7 @@ public class ChatModelFactory {
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
                     .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
-                    .logRequests(false).logResponses(false).build()), consentGate(modelId));
+                    .logRequests(false).logResponses(false).build(), modelId), consentGate(modelId));
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud ChatModel instance for: {}", modelId);
@@ -1399,7 +1399,7 @@ public class ChatModelFactory {
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
-                    .build()), consentGate(modelId));
+                    .build(), modelId), consentGate(modelId));
         });
     }
 
@@ -1626,7 +1626,7 @@ public class ChatModelFactory {
                     .modelName(modelName) // use param or config? use param to support multiple local models if needed
                     .temperature(config.getTemperature())
                     .timeout(config.getTimeout())
-                    .build());
+                    .build(), modelName);
         });
     }
 

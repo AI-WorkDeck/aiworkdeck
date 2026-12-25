@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 /**
@@ -340,6 +341,16 @@ public class PluginDocService {
                 res.put("entries", written);
                 return res;
             });
+        }
+    }
+
+    /**
+     * 调用方要把本文档的 {@link #patch} 与自己的写库放进同一个事务时用（要么都提交要么都回滚）。
+     * 文档锁一直持有到提交之后：patch 自己的锁在事务提交前就放掉了，别人会读着旧版本号把这次写入盖掉。
+     */
+    public <T> T inDocTransaction(String docId, Supplier<T> work) {
+        synchronized (lock(docId)) {
+            return tx.execute(status -> work.get());
         }
     }
 

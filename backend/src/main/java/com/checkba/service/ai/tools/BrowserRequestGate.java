@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -139,7 +140,7 @@ final class BrowserRequestGate {
         try {
             return answer.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
-            log.warn("browse_url: ran out of time checking {}, the page will be discarded", url);
+            log.warn("browse_url: ran out of time checking {}, the page will be discarded", LogSafe.chars(url));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (ExecutionException e) {
@@ -220,12 +221,12 @@ final class BrowserRequestGate {
         reply.add("requestId", event.get("requestId"));
         boolean refused = closing || check(com.checkba.util.SsrfGuard.normalize(url)) != null;
         if (refused) {
-            if (refusals++ < MAX_LOGGED_REFUSALS) log.warn("browse_url aborted a request to a blocked target: {}", url);
+            if (refusals++ < MAX_LOGGED_REFUSALS) log.warn("browse_url aborted a request to a blocked target: {}", LogSafe.chars(url));
             reply.addProperty("errorReason", "BlockedByClient");
         }
         // 答复送不到时请求仍然停着，不会发出去；多半是它自己已经撤销了
         send(target, refused ? "Fetch.failRequest" : "Fetch.continueRequest", reply, NOTHING,
-                error -> log.debug("browse_url: request already gone: {}", error));
+                error -> log.debug("browse_url: request already gone: {}", LogSafe.chars(error)));
     }
 
     /**
@@ -237,7 +238,7 @@ final class BrowserRequestGate {
         Target child = new Target(parent, sessionId);
         children.put(sessionId, child);
         Consumer<String> failed = error -> {
-            log.warn("browse_url: could not take control of an iframe: {}", error);
+            log.warn("browse_url: could not take control of an iframe: {}", LogSafe.chars(error));
             if (children.containsKey(sessionId)) unmanaged.add(sessionId);
         };
         send(child, "Fetch.enable", new JsonObject(),

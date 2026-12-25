@@ -3,6 +3,7 @@
 
 package com.checkba.service.tabular;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -380,7 +381,7 @@ public class TabularColumnAuthoringService {
         try {
             return PlatformAiUserScope.call(userId, () -> chatModelFactory.getAuxChatModel(CALL_TIMEOUT));
         } catch (Exception e) {
-            log.warn("tabular authoring: no model for user {}: {}", userId, e.toString());
+            log.warn("tabular authoring: no model for user {}: {}", userId, LogSafe.why(e));
             throw new PluginBridgeException("ai_unavailable", LangText.of("AI 暂不可用", "AI is not available right now"));
         }
     }
@@ -391,7 +392,7 @@ public class TabularColumnAuthoringService {
         try {
             r = PlatformAiUserScope.call(userId, () -> model.generate(msgs));
         } catch (Exception e) {
-            log.warn("{} model call failed: {}", opName, cap(String.valueOf(e.getMessage()), 300));
+            log.warn("{} model call failed: {}", opName, LogSafe.why(e));
             throw new PluginBridgeException("ai_unavailable", LangText.of("AI 生成建议失败，请重试", "AI request failed; please try again"));
         }
         try {
@@ -399,7 +400,7 @@ public class TabularColumnAuthoringService {
                 tokenUsageService.recordUsageReturningId(projectId, userId, chatModelFactory.auxModelIdInEffect(), r.tokenUsage(), null);
             }
         } catch (Exception e) {
-            log.warn("{} usage record failed: {}", opName, e.toString());
+            log.warn("{} usage record failed: {}", opName, LogSafe.why(e));
         }
         return r == null || r.content() == null ? null : r.content().text();
     }

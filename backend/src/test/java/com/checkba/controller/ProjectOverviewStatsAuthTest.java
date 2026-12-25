@@ -54,7 +54,7 @@ class ProjectOverviewStatsAuthTest {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                     () -> controller.overviewStats(7L, null));
             assertEquals("未登录", e.getMessage());
-            verify(overviewService, never()).stats(anyLong());
+            verify(overviewService, never()).stats(anyLong(), anyLong());
         }
     }
 
@@ -67,7 +67,7 @@ class ProjectOverviewStatsAuthTest {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                     () -> controller.overviewStats(7L, "sess"));
             assertEquals("无权访问该项目", e.getMessage());
-            verify(overviewService, never()).stats(anyLong());
+            verify(overviewService, never()).stats(anyLong(), anyLong());
         }
     }
 
@@ -79,7 +79,7 @@ class ProjectOverviewStatsAuthTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
             when(projectMemberService.hasReadPermission(7L, 1L)).thenReturn(true);
-            when(overviewService.stats(7L)).thenReturn(stats);
+            when(overviewService.stats(7L, 1L)).thenReturn(stats);
 
             Map<String, Object> body = controller.overviewStats(7L, "sess").getBody();
 

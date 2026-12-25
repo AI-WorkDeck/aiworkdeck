@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -129,7 +130,7 @@ public class DeadlineTools implements AgentToolComponent {
             @P(value = "期间长度的数量（正整数）；与 unit 同时给出时覆盖 kind", required = false) Integer amount,
             @P(value = "期间单位：DAY 日 / WORKDAY 工作日 / MONTH 月 / YEAR 年", required = false) String unit,
             String conversationId) {
-        log.info("Tool: deadline_compute startDate={} kind={} amount={} unit={}", startDate, kind, amount, unit);
+        log.info("Tool: deadline_compute startDate={} kind={} amount={} unit={}", LogSafe.date(startDate), LogSafe.choice(kind), amount, LogSafe.choice(unit));
         LocalDate start;
         try {
             start = LocalDate.parse(startDate == null ? "" : startDate.trim());

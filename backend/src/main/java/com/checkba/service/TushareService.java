@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.json.JSONArray;
@@ -102,7 +103,7 @@ public class TushareService {
         String tsCode = getTsCodeByName(companyName);
 
         if (StrUtil.isBlank(tsCode)) {
-            log.warn("Could not find ts_code for company: {}", companyName);
+            log.warn("Could not find ts_code for company: {}", LogSafe.chars(companyName));
             return variables;
         }
 

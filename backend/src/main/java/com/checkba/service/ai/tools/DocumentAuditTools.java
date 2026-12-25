@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.EditorBridgeService;
 import com.checkba.service.ai.review.ContractStructureAudit;
 import com.checkba.service.ai.review.ContractStructureAudit.Paragraph;
@@ -71,7 +72,7 @@ public class DocumentAuditTools implements AgentToolComponent {
                 }
             }
         } catch (Exception e) {
-            log.warn("doc_audit_structure: list_revisions failed: {}", e.getMessage());
+            log.warn("doc_audit_structure: list_revisions failed: {}", LogSafe.why(e));
             revisionNote = "（修订清单读取失败，已跳过：" + e.getMessage() + "）";
         }
 
@@ -79,7 +80,18 @@ public class DocumentAuditTools implements AgentToolComponent {
     }
 
     /** 分页读全文的结果：error 非空表示读取失败（文案可直接接在「Error: 」后）；complete=false 表示到页数上限还没读完。 */
-    public record ParagraphRead(List<Paragraph> paragraphs, String error, boolean complete) {}
+    public record ParagraphRead(List<Paragraph> paragraphs, String error, boolean complete) {
+
+        /** 日志用：读不成的类别与长度。error 里可能带着正文开头或编辑器原话，不许直接写日志。 */
+        public String logReason() {
+            if (error == null) return "too long";
+            String kind = error.startsWith(UNPARSEABLE) ? "unparseable reply" : NO_PARAGRAPHS.equals(error) ? "no paragraphs" : "editor error";
+            return kind + " " + LogSafe.chars(error);
+        }
+    }
+
+    private static final String UNPARSEABLE = "编辑器返回了无法解析的内容：";
+    private static final String NO_PARAGRAPHS = "编辑器没有返回段落列表（当前文档可能不是 Word 文档，或没有打开文档）";
 
     /**
      * 用既有 worker action {@code get_document_text} 分页读完全文（含原生编号元数据）。
@@ -96,19 +108,19 @@ public class DocumentAuditTools implements AgentToolComponent {
             try {
                 raw = bridge.apply("get_document_text", params);
             } catch (Exception e) {
-                log.error("get_document_text failed", e);
+                log.error("get_document_text failed", LogSafe.trace(e));
                 return new ParagraphRead(paragraphs, String.valueOf(e.getMessage()), false);
             }
             JsonNode node = parse(raw);
             if (node == null) {
-                return new ParagraphRead(paragraphs, "编辑器返回了无法解析的内容：" + head(raw), false);
+                return new ParagraphRead(paragraphs, UNPARSEABLE + head(raw), false);
             }
             if (node.hasNonNull("error")) {
                 return new ParagraphRead(paragraphs, node.get("error").asText(), false);
             }
             JsonNode arr = node.get("paragraphs");
             if (arr == null || !arr.isArray()) {
-                return new ParagraphRead(paragraphs, "编辑器没有返回段落列表（当前文档可能不是 Word 文档，或没有打开文档）", false);
+                return new ParagraphRead(paragraphs, NO_PARAGRAPHS, false);
             }
             int before = paragraphs.size();
             for (JsonNode p : arr) {

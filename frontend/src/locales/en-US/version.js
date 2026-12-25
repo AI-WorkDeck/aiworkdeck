@@ -621,7 +621,7 @@ export default {
   archiveDialogTitle: 'Tamper-evident matter archive',
   archiveTabExport: 'Export',
   archiveTabVerify: 'Verify',
-  archiveExportSummary: 'Packages current files, version history (including deletions), and a redacted activity trail into one verifiable ZIP file.',
+  archiveExportSummary: 'Packages current files, version history (including deletions), and a redacted activity trail into one verifiable ZIP file. The event list in the activity trail excludes time records of opened files and web pages and contains only events within the system retention period.',
   archiveSigningLabel: 'Matter Ed25519 signature',
   archiveCheckingKey: 'Checking signing key…',
   archiveKeyReady: 'Signing key ready ({keyId})',
