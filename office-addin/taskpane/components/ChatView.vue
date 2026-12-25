@@ -400,7 +400,7 @@ import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName, hos
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
 import { postDictate } from '../lib/api.js'
 import { t, currentLang } from '../lib/i18n.js'
-import { wordDocumentIsBlank, insertSampleContract, isFirstUse } from '../lib/sampleContract.js'
+import { wordDocumentIsBlank, insertSampleContract, isFirstUse, runSample } from '../lib/sampleContract.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
@@ -806,11 +806,11 @@ function endFirstUse() {
 }
 
 async function startSample() {
-  if (sampleBusy.value || !props.defaultProject) return
+  if (sampleBusy.value) return
   sampleBusy.value = true
   try {
-    await insertSampleContract(currentLang === 'zh')
-    await sendQuick(t('sampleContractText'))
+    await runSample(() => (props.defaultProject ? props.projectId : ''),
+      () => insertSampleContract(currentLang === 'zh'), () => sendQuick(t('sampleContractText')))
   } catch (e) {
     notice.value = t('sampleContractFailed')
     blankDocument.value = await wordDocumentIsBlank()

@@ -33,6 +33,17 @@ export async function isFirstUse(defaultProject, loadConversations) {
   }
 }
 
+/**
+ * Inserts the sample, then sends the request. workspace() gives the id of the add-in's own workspace, or
+ * '' when a matter is selected: a matter picked while the sample goes in must not get the request.
+ */
+export async function runSample(workspace, insert, send) {
+  const own = workspace()
+  if (!own) return
+  await insert()
+  if (workspace() === own) await send()
+}
+
 /** Adds the sample to a blank document. Throws when the document is not blank any more. */
 export async function insertSampleContract(chinese) {
   if (await wordDocumentIsBlank() !== true) throw new Error('document is not blank')

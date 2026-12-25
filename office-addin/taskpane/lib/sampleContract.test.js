@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test, { afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { insertSampleContract, isFirstUse, wordDocumentIsBlank } from './sampleContract.js'
+import { insertSampleContract, isFirstUse, runSample, wordDocumentIsBlank } from './sampleContract.js'
 
 function word({ text = '', pictures = 0, tables = 0, mode = 'TrackAll' } = {}) {
   const log = []
@@ -66,4 +66,18 @@ test('a conversation list that did not load says so when asked to', async () => 
   globalThis.fetch = async () => ({ ok: false, status: 500, headers: new Headers() })
   assert.deepEqual(await fetchConversations(settings, 1), [])
   await assert.rejects(fetchConversations(settings, 1, { strict: true }))
+})
+
+test('a matter picked while the sample goes in never gets the request', async () => {
+  const run = async (before, after) => {
+    const log = []
+    let selected = before
+    await runSample(() => selected, async () => { log.push('insert'); selected = after }, async () => { log.push('send') })
+    return log
+  }
+  assert.deepEqual(await run('17', '17'), ['insert', 'send'])
+  assert.deepEqual(await run('17', ''), ['insert'])
+  assert.deepEqual(await run('17', '18'), ['insert'])
+  assert.deepEqual(await run('', ''), [])
+  await assert.rejects(runSample(() => '17', async () => { throw new Error('not blank') }, async () => assert.fail('sent')))
 })
