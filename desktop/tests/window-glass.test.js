@@ -16,6 +16,8 @@ function harness({ platform = 'darwin', release = '27.0.0', stored, enabled = tr
   const powerMonitor = new EventEmitter()
   const power = { saving: false }
   const win = {
+    fullScreen: false,
+    isFullScreen: () => win.fullScreen,
     isDestroyed: () => false,
     setVibrancy: (v) => calls.push(['vibrancy', v]),
     setBackgroundMaterial: (v) => calls.push(['material', v]),
@@ -29,7 +31,7 @@ function harness({ platform = 'darwin', release = '27.0.0', stored, enabled = tr
     getWindow: () => win,
     onChange: (state) => sent.push(state),
   })
-  return { glass, calls, sent, store, nativeTheme, powerMonitor, power }
+  return { glass, win, calls, sent, store, nativeTheme, powerMonitor, power }
 }
 
 test('macOS has vibrancy, Windows 11 22H2 acrylic, everything else nothing', () => {
@@ -41,9 +43,11 @@ test('macOS has vibrancy, Windows 11 22H2 acrylic, everything else nothing', () 
   assert.equal(windowEffect('linux', '6.8.0'), '')
 })
 
-test('never set: the window is created exactly as before', () => {
-  const { glass } = harness()
-  assert.deepEqual(glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+test('never set: created with the effect, which goes away before the first frame', () => {
+  const { glass, calls } = harness()
+  assert.deepEqual(glass.windowOptions(), { backgroundColor: '#00000000', vibrancy: 'popover' }, 'added later it would not be cleared between frames')
+  glass.created()
+  assert.deepEqual(calls, [['vibrancy', null], ['colour', '#EDF2F0']])
   assert.deepEqual(glass.state(), { window: false, blocked: '' })
 })
 
@@ -51,12 +55,18 @@ test('the remembered setting makes the next window glass from its first frame', 
   assert.deepEqual(harness({ stored: 'frosted' }).glass.windowOptions(), { backgroundColor: '#00000000', vibrancy: 'popover' })
   assert.deepEqual(harness({ stored: 'clear', platform: 'win32', release: '10.0.26100' }).glass.windowOptions(), { backgroundColor: '#00000000', backgroundMaterial: 'acrylic' })
   assert.deepEqual(harness({ stored: 'clear', platform: 'win32', release: '10.0.19045' }).glass.windowOptions(), { backgroundColor: '#EDF2F0' })
-  assert.deepEqual(harness({ stored: 'nonsense' }).glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+  const { glass, calls } = harness({ stored: 'clear' })
+  glass.windowOptions()
+  glass.created()
+  assert.deepEqual(calls, [], 'nothing to take away')
+  assert.equal(harness({ stored: 'nonsense' }).glass.state().window, false)
 })
 
 test('on and off while the window is open', async () => {
   const { glass, calls, store } = harness()
   glass.windowOptions()
+  glass.created()
+  calls.length = 0
   assert.deepEqual(glass.set('frosted'), { window: true, blocked: '' })
   assert.deepEqual(calls, [['vibrancy', 'popover'], ['colour', '#00000000']])
   assert.equal(store[PREF_KEY], 'frosted')
@@ -71,6 +81,8 @@ test('on and off while the window is open', async () => {
 test('Windows switches the material', async () => {
   const { glass, calls } = harness({ platform: 'win32', release: '10.0.26100' })
   glass.windowOptions()
+  glass.created()
+  calls.length = 0
   glass.set('clear')
   glass.set('off')
   await settle()
@@ -90,8 +102,10 @@ for (const [name, theme, blocked] of [
   ['forced colours', { inForcedColorsMode: true }, 'contrast'],
 ]) {
   test(`${name}: solid, and the reason is reported`, () => {
-    const { glass } = harness({ stored: 'frosted', theme })
-    assert.deepEqual(glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+    const { glass, calls } = harness({ stored: 'frosted', theme })
+    glass.windowOptions()
+    glass.created()
+    assert.deepEqual(calls, [['vibrancy', null], ['colour', '#EDF2F0']])
     assert.deepEqual(glass.state(), { window: false, blocked })
   })
 }
@@ -124,6 +138,20 @@ test('Low Power Mode of macOS: solid until it ends', () => {
   power.saving = false
   glass.readPower()
   assert.deepEqual(sent.at(-1), { window: true, blocked: '' })
+})
+
+test('full screen: solid, and glass again afterwards', async () => {
+  const { glass, win, calls, sent } = harness({ stored: 'frosted' })
+  glass.windowOptions()
+  glass.created()
+  win.fullScreen = true
+  glass.changed()
+  assert.deepEqual(sent.at(-1), { window: false, blocked: '' }, 'menus keep their glass')
+  await settle()
+  assert.deepEqual(calls, [['vibrancy', null], ['colour', '#EDF2F0']])
+  win.fullScreen = false
+  glass.changed()
+  assert.deepEqual(calls.slice(2), [['vibrancy', 'popover'], ['colour', '#00000000']])
 })
 
 test('a brand without glass never gets it', () => {
