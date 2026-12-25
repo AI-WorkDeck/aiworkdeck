@@ -4668,6 +4668,40 @@ function nativeKeyDoc() { return isCalcDoc() || isImpressDoc(); }
 const NATIVE_ARROWS = { left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN' };
 const NATIVE_UI_KEYS = { line_start: 'HOME', line_end: 'END', line_start_sel: 'HOME', line_end_sel: 'END', page_up: 'PAGEUP', page_down: 'PAGEDOWN', escape: 'ESCAPE' };
 let keyRobot = null;
+// Keys posted through keyRobot are applied when Qt next runs its event loop, not inside the command that posted
+// them. An export queued right behind them (Cmd+S just after an IME commit in a PPT title or a Calc cell) would
+// store the model before the text is in it; the keys then land during/after the export and, with the modified
+// flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
+let nativeKeysPending = false;
+function drainNativeKeys() {
+  if (!nativeKeysPending) return;
+  nativeKeysPending = false;
+  try { css.awt.Toolkit.create(context).processEventsToIdle(); } catch (e) { log('drainNativeKeys: ' + errStr(e)); }
+}
+// A shape being text-edited in Impress keeps its typed text in the edit view until editing ends. A UNO read of
+// that shape while it is being edited (get_ui_state after every keystroke reads its character format) fills the
+// shape's UNO text cache with the text of that moment, and nothing refreshes the cache until editing ends, so the
+// export (which reads the same cache) stores the slide as it was at that read: an empty or half title (0.98.0
+// walk C1). Renaming the shape and back broadcasts an object change, which drops that cache; editing, the caret
+// and the undo stack are untouched (undo locked). Exports call this.
+function refreshEditedShapeText() {
+  if (!isImpressDoc()) return;
+  let shape = null;
+  try { shape = activeImpressSelection().selectedShape; } catch (e) { return; }
+  if (!shape || typeof shape.setName !== 'function') return;
+  let undo = null, owns = false;
+  try { undo = xModel.getUndoManager(); owns = !undo.isLocked(); if (owns) undo.lock(); } catch (e) { undo = null; }
+  try {
+    const name = String(shape.getName() || '');
+    const touch = function () { shape.setName(name + '\u2060'); shape.setName(name); };
+    // Measured (headless r16): after one object change the next read still returns the previous text; a read
+    // between two changes brings the cache to the text on screen.
+    touch();
+    if (typeof shape.getString === 'function') String(shape.getString() || '');
+    touch();
+  } catch (e) { log('refreshEditedShapeText: ' + errStr(e)); }
+  finally { try { if (undo && owns) undo.unlock(); } catch (e) {} }
+}
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
   if (typeof setTimeout !== 'function') return;
@@ -4688,6 +4722,7 @@ function postNativeKeys(keys) {
     keyRobot.keyPress(ev);
     keyRobot.keyRelease(ev);
   }
+  nativeKeysPending = true;
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
@@ -10158,6 +10193,7 @@ const EXEC = {
     // 既要在导出期间闭掉上报，也要把标志恢复成导出前的值。
     // 导出是同步的、跑在这条 office 线程上，期间不可能有用户编辑挤进来，
     // 复原不会吃掉真实修改；宿主侧的 dirty 是另一套独立记账，也不受影响。
+    drainNativeKeys(); // before the modified flag, the edit receipt and the save snapshot
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
     // dev-board#2262: what these bytes contain — every edit up to this generation (export is synchronous).
     const edit = editReceipt();
@@ -10171,6 +10207,7 @@ const EXEC = {
     // out of the bytes; showing the changes for the export instead would pull the page to the caret on every autosave.
     const revisionsHiddenInSettings = ext === 'docx' && isWriterDoc() && layoutHidesChanges() && !(p && p.showChanges);
     try {
+      refreshEditedShapeText();
       const store = function () { withoutAiAnchors(function () { if (ext === 'docx') repairMoveRangeBookmarks(); xModel.storeToURL('private:stream', props); }); };
       if (revisionsHiddenInSettings) store(); else withInlineMarkupForExport(store);
     } finally {
@@ -10215,6 +10252,7 @@ const EXEC = {
   export_pdf(p) {
     const filter = { writer: 'writer_pdf_Export', calc: 'calc_pdf_Export', impress: 'impress_pdf_Export' }[docKindOf()];
     if (!filter) return { success: false, error: '当前文档类型不支持导出 PDF', message: '当前文档类型不支持导出 PDF' };
+    drainNativeKeys();
     const chunks = [];
     let total = 0;
     const sink = zetajs.unoObject([css.io.XOutputStream], {
@@ -10247,6 +10285,7 @@ const EXEC = {
       }
     }
     try {
+      refreshEditedShapeText();
       xModel.storeToURL('private:stream', [mkProp('OutputStream', sink), mkProp('Overwrite', true), mkProp('FilterName', filter)]);
     } catch (e) {
       return { success: false, error: 'PDF 导出失败：' + errStr(e), message: 'PDF 导出失败：' + errStr(e) };
