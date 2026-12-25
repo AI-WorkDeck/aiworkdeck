@@ -66,6 +66,8 @@ public final class DateFacts {
     /** 前面紧挨着数字、字母、# . - /，或隔着空格是数字（「1 2月5日」「Page 3 December」「第 9 行」），或在已删除的修订文字里：都不认。 */
     private static final Pattern BAD_LEFT = Pattern.compile("(?:[\\dA-Za-z_#./\\-–—第〇○零一二三四五六七八九十廿]|⟦[删刪原]:[^⟦⟧]{0,40}|\\d(?:st|nd|rd|th)?[ \\t]{1,40})\\z");
     private static final Pattern BAD_RIGHT = Pattern.compile("\\A(?:[\\d\\-–_#%]|[ \\t]{1,40}\\d|\\.\\d)");
+    /** 后面跟着数字的，只认钟点（最多隔一个空格）：24时、9时30分、9点、9:30。24小时、25时、10号楼、9:3 不是。 */
+    private static final Pattern CLOCK = Pattern.compile("\\A ?(?:[01]?\\d|2[0-4])(?:[时時点點](?:[0-5]?\\d分)?|[:：][0-5]\\d(?!\\d))");
     /** 不是公历，或写明是农历的。 */
     private static final Pattern OTHER_CALENDAR = Pattern.compile("[农農阴陰旧舊夏][历曆]|佛[历曆]|回[历曆]|藏[历曆]|黄[历曆]|皇[历曆纪紀]|民国|民國|公元前|西元前|令和|平成|昭和|大正|明治|(?i:lunar|hijri|hebrew|julian)");
     private static final Pattern OTHER_CALENDAR_AFTER = Pattern.compile("\\A[ ]?[（(]?(?:[农農阴陰旧舊夏][历曆])[）)]?(?:[^一二三四五六七八九十正冬腊臘闰閏]|\\z)");
@@ -348,8 +350,10 @@ public final class DateFacts {
                     : date(m.group("ey"), String.valueOf(month(m.group("mon"))), m.group("ed"));
             if (date == null || date.getYear() < 1900 || date.getYear() > 2100) continue;
             String left = text.substring(Math.max(0, m.start() - AROUND), m.start()), right = text.substring(m.end(), Math.min(text.length(), m.end() + AROUND));
-            if (BAD_LEFT.matcher(left).find() || BAD_RIGHT.matcher(right).find()) continue;
-            if (OTHER_CALENDAR.matcher(left.substring(Math.max(0, left.length() - 16))).find() || OTHER_CALENDAR_AFTER.matcher(right).find()) continue;
+            Matcher clock = CLOCK.matcher(right);
+            boolean timed = clock.find();
+            if (BAD_LEFT.matcher(left).find() || !timed && BAD_RIGHT.matcher(right).find()) continue;
+            if (OTHER_CALENDAR.matcher(left.substring(Math.max(0, left.length() - 16))).find() || OTHER_CALENDAR_AFTER.matcher(timed ? right.substring(clock.end()) : right).find()) continue;
             // 整百整五十的「年份」更像数量：On March 1, 2000 …
             if (english && (!EN_RIGHT.matcher(right).find() || date.getYear() % 50 == 0)) continue;
             if (dayFirst && !DAY_FIRST_LEFT.matcher(left).find()) continue;
