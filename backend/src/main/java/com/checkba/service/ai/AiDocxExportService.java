@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.ProjectRagService;
@@ -362,7 +363,7 @@ public class AiDocxExportService {
             ByteArrayInputStream bis = new ByteArrayInputStream(bos.toByteArray());
             String savedPath = storageService.save(filePath, bis);
 
-            log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), savedPath);
+            log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), LogSafe.chars(savedPath));
 
             // 更新文件大小和路径信息
             file.setFilePath(savedPath);
@@ -376,12 +377,12 @@ public class AiDocxExportService {
                         savedPath
                 );
             } catch (Exception ragEx) {
-                log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, savedPath, ragEx);
+                log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
             }
 
             return file;
         } catch (StorageException se) {
-            log.error("AI 导出 Word 保存失败, filePath={}", filePath, se);
+            log.error("AI 导出 Word 保存失败, fileId={}", file.getId(), se);
             throw new RuntimeException("保存 Word 文件失败: " + se.getMessage(), se);
         } catch (Exception e) {
             log.error("AI 导出 Word 生成失败", e);
@@ -409,7 +410,7 @@ public class AiDocxExportService {
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
-            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
     }
@@ -431,7 +432,7 @@ public class AiDocxExportService {
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
-            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
     }

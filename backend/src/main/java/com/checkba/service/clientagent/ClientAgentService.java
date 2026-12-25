@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.clientagent;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import com.checkba.service.ClientInvitationService;
@@ -414,7 +415,7 @@ public class ClientAgentService {
                 result = runner.answer(agent.getOwnerUserId(), loaded.def(), loaded.knowledge(), loaded.outline(),
                         history(a), q.getText(), "client-agent:" + agent.getId());
             } catch (RuntimeException failure) {
-                log.warn("client agent {} answer {} failed: {}", agent.getId(), answerId, failure.toString());
+                log.warn("client agent {} answer {} failed: {}", agent.getId(), answerId, LogSafe.why(failure));
                 result = ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, clip(failure instanceof com.checkba.service.account.AccountException ? failure.getMessage() : failure.getClass().getSimpleName(), 300));
             }
         }

@@ -283,7 +283,9 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   不比两台机器的时钟；该列上线前的旧令牌、`session_` 与 AI 密钥行按时间配对。本机老用户后来才关联官网账户时（`AwdkLoginService` 认领手机号 /
   邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
   处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
-  官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废。
+  官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废，
+  并删云端连接（及其项目绑定）与活动记录：这三类与 App 内注销共用 `AccountDeletionService.deleteKeysConnectionsAndActivity`。账号行与账户绑定不动。
+  `GET /api/admin/closed-accounts`（`ClosedAccountReport`，管理员只读，用法见 `deploy/cloud/README.md`）列出官网已注销、本机还留着的账号与各表行数，不提供删除。
   每次读清单带 `reader`（`account.sign-in-changes.reader`，cloud 默认 `cloud`，case profile 为 `case`），官网据此确认注销行已处理后删除。
   依赖 `MOBILE_BILLING_BASE_URL/SECRET`；**先发官网再发 server**。
 - `service/UserSessionService.java` + `model/entity/UserSession.java` — 浏览器登录会话 DB 落库（2026-08-07，
@@ -368,6 +370,15 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   失败锁定，**否则就是免锁定的密码试探口**；scene=bind 须已登录）、`POST /api/auth/sms/bind`。
   IP 维度限频在 `AuthAbuseGuard.checkCodeSendRate`（20 条/小时，**短信与邮件共用这一把闸**——
   各开一把等于换个通道就能绕过限频）。
+- **密码校验共用一把锁**：`/login`、`/device-token`、`/sms/send-code`、`/mail/send-code`（后两条的 scene=login）
+  都在 `AuthAbuseGuard.loginLock(ip, 用户名)` 里完成「查锁定 → 比对（前两条含二次验证码）→ 记失败」，共用一个失败计数。
+  **锁不包住发送**：两个发码入口走 `AuthController.checkPasswordForCode()`，出锁后才调短信/邮件通道。
+  新增密码入口时同样接这把锁。`/sms-login/verify`、`/mail-login/verify` 用同一把锁，计数键是规范化后的
+  手机号/邮箱（`phoneKey` / `emailKey`，与核销同一口径）。护栏 `SignInAttemptLimitConcurrencyTest`。
+- **审核账号固定码每日错误次数上限**（`config/ReviewAccountGate`）：设置项 `auth.review-account.max-wrong-codes-per-day`
+  （env `AUTH_REVIEW_ACCOUNT_MAX_WRONG_CODES_PER_DAY`）；清零接口 `POST /api/auth/review-account/reset-attempts`（仅管理员）。
+  日志原文 `review account: daily wrong-code limit reached (<次数>)`——**线上健康检查按这行字匹配，不要改字面量**。
+  护栏 `ReviewAccountGateTest`、`ReviewAccountAttemptResetTest`。
 - `/api/auth/me` 多回 `smsAuthEnabled` + `phoneMasked` + `mailAuthEnabled` + `emailMasked`
   （空串=未绑定，Map 不收 null；该 Map 已 12 项，超过 `Map.of` 的 10 对上限，用的是 `Map.ofEntries`）；
   绑定 UI 在 `userprofile.vue` 设置 tab「账号安全」，登录验证码步骤在 `login.vue`。
@@ -1637,6 +1648,7 @@ return 404 兜底，云后端从 127.0.0.1 直连 Next。云侧唯一出口
   `config/LocalModeAccessFilterTest`、`config/LocalModeLoopbackGuardTest`；
   server 模式加固：`service/AuthAbuseGuardTest`、`service/account/AwdkLoginServiceTest`、
   `service/account/MachineAccountGuardTest`、`controller/AuthControllerHardeningTest`、
+  `controller/SignInAttemptLimitConcurrencyTest`、`controller/ReviewAccountAttemptResetTest`、`config/ReviewAccountGateTest`、
   `controller/AccountControllerMachineScopeTest`、`service/UserServiceTest`（无密码账户分支）；
   站点：`service/site/SiteProfileServiceTest`（三级优先级、钉住判定、启动期校验全部 enabled 站点）、
   `service/site/SiteEnvironmentPostProcessorTest`（属性注入与优先级，含「环境变量必须压过站点注入」）、

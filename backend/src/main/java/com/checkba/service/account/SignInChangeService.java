@@ -72,6 +72,7 @@ public class SignInChangeService {
     private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
+    private final AccountDeletionService accounts;
     private final TransactionTemplate transaction;
     private boolean failing;
 
@@ -79,7 +80,7 @@ public class SignInChangeService {
                                AccountBindingRepository bindings, DeviceTokenService deviceTokens,
                                UserSessionRepository sessions, PlatformAiKeyRepository aiKeys,
                                MobileCalendarPushDeviceRepository pushDevices, MobileCalendarDeliveryRepository deliveries,
-                               PlatformTransactionManager transactions) {
+                               AccountDeletionService accounts, PlatformTransactionManager transactions) {
         this.website = website;
         this.settings = settings;
         this.login = login;
@@ -89,6 +90,7 @@ public class SignInChangeService {
         this.aiKeys = aiKeys;
         this.pushDevices = pushDevices;
         this.deliveries = deliveries;
+        this.accounts = accounts;
         this.transaction = new TransactionTemplate(transactions);
     }
 
@@ -167,10 +169,10 @@ public class SignInChangeService {
                     entityManager.find(com.checkba.model.entity.User.class, userId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
                 binding.setClosedAt(change.at());
                 bindings.save(binding);
-                // 官网账户已注销：不论签发早晚，全部作废
+                // 官网账户已注销：不论签发早晚，全部作废；账号行与账户绑定留着，绑定只记下注销时间
                 ended = deviceTokens.revokeWhere(userId, t -> true);
                 sessions.deleteByUserId(userId);
-                aiKeys.findByUserId(userId).ifPresent(aiKeys::delete);
+                accounts.deleteKeysConnectionsAndActivity(userId);
                 List<MobileCalendarPushDevice> phones = pushDevices.findByUserId(userId);
                 phones.forEach(d -> deliveries.deleteByInstallationId(d.getInstallationId()));
                 pushDevices.deleteAll(phones);

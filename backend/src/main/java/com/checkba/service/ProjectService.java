@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONUtil;
 import com.checkba.model.dto.ProjectCreateRequest;
 import com.checkba.model.entity.Project;
@@ -188,7 +189,7 @@ public class ProjectService {
                     projectVariableService.createOrUpdateVariable(var);
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                log.warn("上市公司资料取回失败: project={}", savedProject.getId(), LogSafe.trace(e));
             }
         }
 
@@ -272,6 +273,7 @@ public class ProjectService {
             }
         }
 
+        boolean accountClient = userRepository.findById(userId).map(u -> "CLIENT".equalsIgnoreCase(u.getRole())).orElse(false);
         // Batch fetch managers to avoid N+1 (optimization for later, simple loop for now)
         return projects.stream().map(p -> {
             ProjectCardDTO dto = new ProjectCardDTO();
@@ -289,6 +291,13 @@ public class ProjectService {
                 // 2. Check member role
                 projectMemberRepository.findByProjectIdAndUserId(p.getId(), userId)
                         .ifPresent(m -> dto.setMyRole(m.getRole()));
+            }
+
+            // 「下一步」与本机文件夹位置只给律师看
+            if (accountClient || (dto.getMyRole() != null && dto.getMyRole().startsWith("CLIENT"))) {
+                Map<String, String> shown = new HashMap<>(dto.getProfile());
+                shown.keySet().removeAll(ProjectProfileService.STAFF_ONLY_KEYS);
+                dto.setProfile(shown);
             }
 
             // Determine Manager info

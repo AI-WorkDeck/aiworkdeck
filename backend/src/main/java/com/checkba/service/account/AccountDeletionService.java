@@ -42,6 +42,8 @@ import java.util.Optional;
  *   <li>中转区影像：先删 blob 再删行。blob 删不掉只 warn 不中断，剩下的由对象存储
  *       生命周期兜底——为了一个删不掉的文件把整个注销卡住，对用户是更坏的结果。</li>
  *   <li>项目目录镜像、设备心跳、传输请求</li>
+ *   <li>工作记录与工具调用记录（{@code user_activity_log}）；其中内容安全审计行不提前删</li>
+ *   <li>平台 AI 密钥、云端连接及其项目绑定</li>
  *   <li>会话（删完当场失效）、账号绑定、设备令牌</li>
  *   <li>最后删 app_users 行本身</li>
  * </ul>
@@ -119,6 +121,14 @@ public class AccountDeletionService {
     private com.checkba.repository.MobileCaptureReceiptRepository captureReceipts;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.checkba.repository.MobileCaptureRemovalRepository captureRemovals;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.service.UserActivityLogService activityLogs;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.PlatformAiKeyRepository aiKeys;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.CloudConnectionRepository cloudConnections;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.checkba.repository.ProjectRemoteRepository projectRemotes;
     private final MobileRelayBlobStore blobStore;
     /** 官网统一账户的内部记账口，注销传导用（dev-board#434）。 */
     private final MobileBillingClient billing;
@@ -169,6 +179,7 @@ public class AccountDeletionService {
                     "The account does not exist or has already been deleted"));
         }
 
+        deleteKeysConnectionsAndActivity(userId);
         if (mobileBackups != null) for (var backup : mobileBackups.findByUserId(userId)) {
             backup.setPendingDeletion(true);mobileBackups.save(backup);
         }
@@ -208,6 +219,21 @@ public class AccountDeletionService {
         log.info("账号已注销 userId={}：影像 {}、项目目录 {}、设备 {}、传输请求 {}、会话 {}",
                 userId, media, projects, devices, transfers, sessions);
         return new Result((int) media, projects, devices, transfers, sessions);
+    }
+
+    /**
+     * 应用内注销与官网注销通知（{@code SignInChangeService}）共用的一段：平台 AI 密钥、云端连接（内含远端设备令牌）
+     * 及其项目绑定、活动记录。不碰账号行与账户绑定。重复调用无副作用。
+     */
+    @Transactional
+    public void deleteKeysConnectionsAndActivity(Long userId) {
+        if (aiKeys != null) aiKeys.findByUserId(userId).ifPresent(aiKeys::delete);
+        if (cloudConnections != null) for (var connection : cloudConnections.findByUserId(userId)) {
+            // 只删本机的行，项目绑定跟着连接走；远端那枚设备令牌不在这一步作废（主动「断开连接」才会去请求远端）
+            if (projectRemotes != null) projectRemotes.deleteAll(projectRemotes.findByConnectionId(connection.getId()));
+            cloudConnections.delete(connection);
+        }
+        if (activityLogs != null) activityLogs.deleteForClosedAccount(userId);
     }
 
     /**

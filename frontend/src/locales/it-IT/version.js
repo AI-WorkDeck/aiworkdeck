@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Archivio pratica a prova di manomissione',
   archiveTabExport: 'Esporta',
   archiveTabVerify: 'Verifica',
-  archiveExportSummary: 'Raccoglie i file correnti, la cronologia versioni (incluse le eliminazioni) e un registro attività oscurato in un file ZIP verificabile.',
+  archiveExportSummary: 'Raccoglie i file correnti, la cronologia versioni (incluse le eliminazioni) e un registro attività oscurato in un file ZIP verificabile. L’elenco degli eventi nel registro attività esclude le registrazioni dei tempi di file e pagine web aperti e contiene solo gli eventi compresi nel periodo di conservazione del sistema.',
   archiveSigningLabel: 'Firma Ed25519 della pratica',
   archiveCheckingKey: 'Controllo chiave di firma…',
   archiveKeyReady: 'Chiave di firma pronta ({keyId})',

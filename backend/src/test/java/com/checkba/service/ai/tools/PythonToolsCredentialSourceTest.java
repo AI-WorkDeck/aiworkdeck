@@ -124,4 +124,88 @@ class PythonToolsCredentialSourceTest {
         assertTrue(pb.command().contains("TUSHARE_TOKEN"));
         assertEquals("secret-123", pb.environment().get("TUSHARE_TOKEN"));
     }
+
+    /** 三个外部服务凭证都配好、Docker 也可用的实例；启动容器只记下来，不真跑。 */
+    private static PythonTools instance(boolean localMode, java.util.concurrent.atomic.AtomicReference<ProcessBuilder> started) {
+        SystemSettingService settings = mock(SystemSettingService.class);
+        when(settings.get(anyString(), any())).thenAnswer(inv -> {
+            String key = inv.getArgument(0);
+            return key.endsWith(".provider") ? "byok" : "instance-value-of-" + key;
+        });
+        return new PythonTools(null, null, settings,
+                new com.checkba.service.platform.ExternalProviderResolver(settings, localMode)) {
+            @Override boolean dockerReady() { return true; }
+            @Override Process startSandbox(ProcessBuilder builder) {
+                started.set(builder);
+                Process process = mock(Process.class);
+                when(process.isAlive()).thenReturn(false);
+                when(process.exitValue()).thenReturn(0);
+                when(process.getInputStream()).thenReturn(java.io.InputStream.nullInputStream());
+                when(process.getErrorStream()).thenReturn(java.io.InputStream.nullInputStream());
+                return process;
+            }
+        };
+    }
+
+    /** 登记的是真实的工具类（匿名子类没有 @Tool 方法）；Docker 状态直接置为可用。 */
+    private static com.checkba.service.ai.ToolRegistry registry(boolean localMode) {
+        SystemSettingService settings = mock(SystemSettingService.class);
+        PythonTools tools = new PythonTools(null, null, settings,
+                new com.checkba.service.platform.ExternalProviderResolver(settings, localMode));
+        ReflectionTestUtils.setField(tools, "dockerAvailable", true);
+        var registry = new com.checkba.service.ai.ToolRegistry(java.util.List.of(tools),
+                new com.checkba.service.ai.PluginService(), new com.checkba.service.ai.ClientCapabilityService());
+        registry.init();
+        return registry;
+    }
+
+    private static boolean offered(com.checkba.service.ai.ToolRegistry registry) {
+        return registry.getAllSpecifications().stream().anyMatch(s -> "run_python".equals(s.name()));
+    }
+
+    @Test
+    @DisplayName("服务器模式：不提供、不执行，并如实说明")
+    void aServerRunsNoScripts() {
+        var registry = registry(false);
+        assertFalse(offered(registry));
+        String named = registry.execute("run_python", "{\"code\":\"print(1)\"}",
+                new ToolContext(1L, "c", 1L, "m")).output();
+        var started = new java.util.concurrent.atomic.AtomicReference<ProcessBuilder>();
+        for (String out : java.util.List.of(named, instance(false, started).run_python("print(1)"))) {
+            assertTrue(out.startsWith("Error") && out.contains("服务器上不能运行代码"), out);
+        }
+        assertEquals(null, started.get());
+    }
+
+    @Test
+    @DisplayName("是否桌面版以 desktop profile 为准")
+    void theDesktopProfileDecides() {
+        var started = new java.util.concurrent.atomic.AtomicReference<ProcessBuilder>();
+        PythonTools tools = instance(true, started);
+        var environment = new org.springframework.mock.env.MockEnvironment().withProperty("security.local-mode", "true");
+        tools.setEnvironment(environment);
+        assertFalse(tools.isAvailable());
+        assertTrue(tools.run_python("print(1)").contains("服务器上不能运行代码"));
+        assertEquals(null, started.get());
+        environment.setActiveProfiles("desktop");
+        assertTrue(tools.isAvailable());
+    }
+
+    @Test
+    @DisplayName("服务器模式：实例的外部服务凭证不交给脚本环境")
+    void aServerPassesNoCredentialsToTheScript() {
+        assertEquals(Map.of(), instance(false, new java.util.concurrent.atomic.AtomicReference<>()).injectableCredentials());
+    }
+
+    @Test
+    @DisplayName("单人桌面版照常：下发，调用时启动容器")
+    void theDesktopStillRunsScripts() {
+        assertTrue(offered(registry(true)));
+        var started = new java.util.concurrent.atomic.AtomicReference<ProcessBuilder>();
+        String out = instance(true, started).run_python("print(1)");
+        assertFalse(out.startsWith("Error"), out);
+        assertNotNull(started.get());
+        assertTrue(started.get().command().contains("script.py"));
+        assertFalse(String.join(" ", started.get().command()).contains("instance-value"));
+    }
 }

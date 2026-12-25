@@ -16,6 +16,7 @@ import org.mockito.MockedStatic;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -32,6 +33,8 @@ class PluginDevControllerTelemetryTest {
     private TelemetryService telemetryService;
     private PluginDevController controller;
 
+    private final com.checkba.service.ProjectMemberService members = mock(com.checkba.service.ProjectMemberService.class);
+
     @BeforeEach
     void setUp() {
         pluginDevService = mock(PluginDevService.class);
@@ -41,7 +44,8 @@ class PluginDevControllerTelemetryTest {
         User u = new User();
         when(users.findById(anyLong())).thenReturn(Optional.of(u));
         when(admin.isAdmin(any())).thenReturn(true);
-        controller = new PluginDevController(pluginDevService, users, admin, telemetryService);
+        controller = new PluginDevController(pluginDevService, users, admin, telemetryService, members);
+        when(members.hasWritePermission(1L, 7L)).thenReturn(true);
     }
 
     @Test
@@ -53,6 +57,16 @@ class PluginDevControllerTelemetryTest {
         }
         verify(telemetryService).record("plugin.lifecycle", Map.of("pluginId", "my-plugin", "op", "dev_scaffold"));
         verifyNoMoreInteractions(telemetryService);
+    }
+
+    @Test
+    void anAdministratorOutsideTheProjectNeitherWritesNorReadsItsFiles() {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(7L);
+            assertEquals(403, controller.scaffold(Map.of("projectId", 2, "id", "my-plugin"), "sess").getStatusCode().value());
+            assertEquals(403, controller.install(Map.of("projectId", 2, "folderId", 99), "sess").getStatusCode().value());
+        }
+        org.mockito.Mockito.verifyNoInteractions(pluginDevService);
     }
 
     @Test
