@@ -968,6 +968,8 @@ export default {
       required: true
     },
     enableTagView: { type: Boolean, default: false },
+    // 宿主监听了 file-export-pdf 才开：没有内置引擎可走的宿主（文件选择器）照旧弹失败说明（dev-board#2608）。
+    builtInPdfExport: { type: Boolean, default: false },
     // 仅已确认的本机文件夹项目订阅磁盘变化；托管项目和文件选择器默认不订阅。
     watchLocalFiles: {
       type: Boolean,
@@ -3202,7 +3204,7 @@ export default {
         console.error('转 PDF 失败:', e)
         uni.hideLoading()
         // 本机没有 LibreOffice（dev-board#2608）：直接走内置引擎，不先弹「转 PDF 失败」
-        const fallback = builtInPdfFallbackTarget(e, [item])
+        const fallback = this.builtInPdfExport ? builtInPdfFallbackTarget(e, [item]) : null
         if (fallback) {
           if (this.projectId === projectId) this.$emit('file-export-pdf', fallback)
           return

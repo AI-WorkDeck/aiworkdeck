@@ -38,13 +38,13 @@ test('image/PDF errors do not offer an inapplicable Office editor recovery', () 
 })
 
 // dev-board#2608：本机没有 LibreOffice 时，右键「转为 PDF」不先弹「转 PDF 失败」，直接走内置引擎。
-function runConvert(error, item) {
+function runConvert(error, item, builtInPdfExport = true) {
   const body = source.match(/    async handleContextConvertToPdf\(\) \{\n([\s\S]*?)\n    \},/)[1]
   const calls = { modal: null, toasts: [], emitted: [] }
   const uni = { showLoading() {}, hideLoading() {}, showModal: o => { calls.modal = o }, showToast: o => calls.toasts.push(o) }
   const run = new Function('uni', 'convertFileToPdf', 'pdfConversionRecoveryOptions', 'builtInPdfFallbackTarget', `return async function () { ${body} }`)(
     uni, async () => { throw error }, pdfConversionRecoveryOptions, builtInPdfFallbackTarget)
-  return run.call({ contextMenu: { targetItem: item }, projectId: 1, closeContextMenu() {}, $t: k => k, $emit: (...args) => calls.emitted.push(args) }).then(() => calls)
+  return run.call({ contextMenu: { targetItem: item }, projectId: 1, builtInPdfExport, closeContextMenu() {}, $t: k => k, $emit: (...args) => calls.emitted.push(args) }).then(() => calls)
 }
 
 test('no LibreOffice: goes straight to the built-in engine with no failure modal', async () => {
@@ -60,6 +60,22 @@ test('LibreOffice present but the conversion fails: the error modal is still sho
   const calls = await runConvert(new Error('LibreOffice conversion failed (exit code 7)'), item)
   assert.ok(calls.modal)
   assert.deepEqual(calls.emitted, [])
+})
+
+test('a file tree whose host cannot export (the file picker) keeps the error modal instead of emitting into nothing', async () => {
+  const err = Object.assign(new Error('LibreOffice was not found'), { reason: 'libreoffice_unavailable' })
+  const calls = await runConvert(err, { id: 7, name: '合同.docx', fileType: 'docx' }, false)
+  assert.ok(calls.modal)
+  assert.match(calls.modal.content, /LibreOffice was not found/)
+  assert.deepEqual(calls.emitted, [])
+})
+
+test('only the hosts that listen for file-export-pdf declare built-in PDF export', () => {
+  const read = p => readFileSync(new URL('../../src/' + p, import.meta.url), 'utf8')
+  const workbench = read('pages/project-overview/project-overview.vue').match(/<FileTree\n[\s\S]*?\/>/)[0]
+  assert.match(workbench, /\n\s+built-in-pdf-export\n/)
+  assert.match(workbench, /@file-export-pdf=/)
+  assert.doesNotMatch(read('components/FilePickerDialog.vue'), /built-in-pdf-export/)
 })
 
 test('builtInPdfFallbackTarget only applies to one Office file', () => {
