@@ -39,7 +39,10 @@ test('every rule depends on the setting, so Off changes nothing', () => {
 
 test('nothing that blurs its backdrop fades in: the sharp page would show through', () => {
   assert.match(css, /html\[data-glass\] \.awd-float\.awd-float \{\s*animation: none;\s*transition: none;/)
-  assert.doesNotMatch(css.replace(/awd-float > \*[^}]*\}/g, ''), /awd-float[^{]*\{[^}]*animation: awd-/)
+  const glide = css.match(/@keyframes awd-float-in \{([\s\S]*?\})\s*\}/)[1]
+  assert.doesNotMatch(glide, /opacity/)
+  assert.match(css, /html\[data-glass\] \.awd-float\.awd-float \{\s*animation: awd-float-in/)
+  assert.doesNotMatch(css, /awd-float > \*/)
   for (const file of sources.filter((f) => f.endsWith('.vue'))) assert.doesNotMatch(read(file), /<[tT]ransition(?!-)[^>]*>\s*<[^>]*awd-float/, file)
 })
 
