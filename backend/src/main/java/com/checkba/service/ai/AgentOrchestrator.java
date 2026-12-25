@@ -1913,6 +1913,7 @@ public class AgentOrchestrator {
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
             guard.opinionInstructions.add(input.getMessage());
             guard.steerInstructions.add(input.getMessage());
+            saveAskedMemory(guard, messages, input.getMessage(), input.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
             if (!guard.assignmentRun) guard.dateSources.settleBodies(guard.conversationId, guard.activeFileId);
         }
         return true;
@@ -2409,12 +2410,12 @@ public class AgentOrchestrator {
      * 本轮又没成功落盘记忆时，返回一次性纠正提醒并置位；其余返回 null。每轮最多一次，不会循环。
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
-        if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
+        if (guard == null || guard.assistantChat || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
                 || !isExplicitRememberRequest(guard.userMessage)) {
             return null;
         }
         guard.rememberNudged = true;
-        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 " + (guard.assistantChat ? "assistant_remember" : "save_memory") + "；请先调用保存，再回答";
+        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 save_memory；请先调用保存，再回答";
     }
 
     /** 写后核对的只读桥调用：用户没在等它，编辑器不在时最多等 {@link PostWriteCheck#READ_TIMEOUT_SECONDS} 秒。 */
@@ -3879,6 +3880,7 @@ public class AgentOrchestrator {
         json.put("assistantMessageId", guard.assistantMessageId);
         json.put("clientRequestId", guard.clientRequestId);
         json.put("documentEdited", guard.documentEdited);
+        json.put("memorySaved", guard.memorySaved);
         json.put("producedText", guard.producedText);
         json.put("consecutiveFailures", guard.consecutiveFailures);
         json.put("llmRetries", guard.llmRetries);
@@ -3922,6 +3924,7 @@ public class AgentOrchestrator {
         guard.assistantMessageId = json.path("assistantMessageId").isNumber() ? json.path("assistantMessageId").longValue() : null;
         guard.clientRequestId = json.path("clientRequestId").asText(null);
         guard.documentEdited = json.path("documentEdited").asBoolean();
+        guard.memorySaved = json.path("memorySaved").asBoolean();
         guard.producedText = json.path("producedText").asBoolean();
         guard.consecutiveFailures = json.path("consecutiveFailures").asInt();
         guard.llmRetries = json.path("llmRetries").asInt();
@@ -4432,6 +4435,7 @@ public class AgentOrchestrator {
             String replayNote = replayPendingCall(guard, pendingCall, request.getMessage(), projectId, conversationId,
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
+            saveAskedMemory(guard, messages, request.getMessage(), request.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
             runLoop(model, messages, conversationId, projectId, userId, effectiveModelId, 0, executionLog, agentMode, guard);
 
         } catch (AttachmentsRequireTools e) {
@@ -5736,6 +5740,14 @@ public class AgentOrchestrator {
                 String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
                 if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
                 content = content + notSet;
+            }
+            // 助理对话：说了记住，这一轮却什么也没存，如实补一句（交办的结果里不加）
+            if (guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
+                    && com.checkba.service.assistant.RememberForm.claimed(userVisibleText(content))) {
+                String notSaved = LangText.of("\n\n这条没有存进记忆。要我长期记住，请用“记住：”开头告诉我，或在「记忆」页添加。",
+                        "\n\nThis was not saved to memory. To have me remember it, start your message with \"Remember:\" or add it on the Memory page.");
+                sendTextDelta(guard, notSaved);
+                content = content + notSaved;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
@@ -8207,10 +8219,10 @@ public class AgentOrchestrator {
     static String assistantStandingRequestNote() {
         return LangText.of(
                 "这里是助理对话：先确定是哪个案件，填进 matterId——你只负责一个案件就直接用它，有多个而律师没说清就先用 ask_user 问是哪个案件；"
-                        + "案件已有的日期用 list_matter_tasks 查，不用 task_list。要记住的偏好用 assistant_remember，不用 save_memory。",
+                        + "案件已有的日期用 list_matter_tasks 查，不用 task_list。",
                 " This is an assistant chat: first settle which matter it is for and put it in matterId - if you look after exactly one matter, use it; "
                         + "if there are several and the lawyer did not say which, ask with ask_user first. Look up existing matter dates with list_matter_tasks, "
-                        + "not task_list. Save a preference with assistant_remember, not save_memory.");
+                        + "not task_list.");
     }
 
     /** 带项目上下文的闸前校验：解析同项目 sourceTaskId 并核对目标日期不为空且不早于今天，杜绝残缺或必败确认卡。 */
@@ -8307,6 +8319,32 @@ public class AgentOrchestrator {
         }
         String name = displayNameOf(abandoned.tool());
         return LangText.of("已取消「" + name + "」，没有执行。", "Cancelled \"" + name + "\"; it was not run.");
+    }
+
+    /** 助理对话里以「记住：」开头的消息：程序照原字存，不经过模型；显示一步，并告诉模型存了什么。 */
+    private void saveAskedMemory(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages, String message,
+                                 String displayText, Long projectId, Long userId, StringBuilder executionLog) {
+        if (!guard.assistantChat || guard.assignmentRun) return;
+        String words = com.checkba.service.assistant.RememberForm.words(message);
+        if (words.isEmpty()) return;
+        String shown = com.checkba.service.assistant.RememberForm.words(displayText);   // 附件在这里是文件名，不是内部编号
+        String stored;
+        try {
+            stored = assistantChatPolicy.remember(projectId, userId, shown.isEmpty() ? words : shown, guard.conversationId);
+        } catch (RuntimeException e) {
+            log.warn("Could not save a memory for {}: {}", guard.conversationId, LogSafe.why(e));
+            return;
+        }
+        if (stored == null) return;
+        guard.memorySaved = true;
+        String step = String.format("<process name=\"%s\"><tool_code>assistant_remember()</tool_code></process>"
+                        + "<tool_output status=\"SUCCESS\">%s</tool_output>\n", displayNameOf("assistant_remember").replace("\"", "'"),
+                AgentTagProtocol.escape(LangText.of("已记住：", "Remembered: ") + stored));
+        appendBoundedExecutionLog(executionLog, step);
+        sendTextDelta(guard, step);
+        messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                "[系统提醒] 已存进记忆：「" + stored + "」。可以告诉律师已经记住这一句（照原话），再处理这条消息里的其他内容。",
+                "[System reminder] Stored in memory: \"" + stored + "\". You may tell the lawyer this sentence was remembered (quote it as it is), then handle anything else in the message.")));
     }
 
     private String displayNameOf(String toolName) {

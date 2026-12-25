@@ -34,7 +34,7 @@ public class AssistantChatPolicy {
      * 助理对话里能用的全部工具——默认拒绝，不在这份名单里的一律不下发、不列出、不执行（内置、插件、MCP 都一样）。
      * 加一个之前先确认它碰不到负责范围以外案件的任何东西：不读、不写、不删、不外发。
      */
-    public static final Set<String> ASSISTANT_CHAT_TOOLS = Set.of("ask_user", "assistant_forget", "assistant_remember", "browse_url",
+    public static final Set<String> ASSISTANT_CHAT_TOOLS = Set.of("ask_user", "assistant_forget", "browse_url",
             "case_search", "create_assignment", "dispatch_subtask", "doc_list_project_files", "extract_file_text",
             "get_law_article", "law_search", "list_matter_files", "list_matter_tasks", "list_matters", "list_tools",
             "memory_list", "memory_read", "read_matter_file", "review_files", "search_project_content",
@@ -43,7 +43,7 @@ public class AssistantChatPolicy {
     public static final Set<String> SUB_AGENT_TOOLS = ASSISTANT_CHAT_TOOLS.stream()
             .filter(t -> !Set.of("dispatch_subtask", "ask_user", "create_assignment", "assistant_remember", "assistant_forget").contains(t))
             .collect(java.util.stream.Collectors.toUnmodifiableSet());
-    private static final Set<String> MEMORY_TOOLS = Set.of("save_memory", "query_memory", "update_project_info",
+    private static final Set<String> MEMORY_TOOLS = Set.of("assistant_remember", "save_memory", "query_memory", "update_project_info",
             "memory_search", "memory_write", "memory_edit", "memory_delete");
 
     private final AssistantService assistants;
@@ -84,6 +84,11 @@ public class AssistantChatPolicy {
         return assistants.memories(a.getId());
     }
 
+    /** 律师以「记住：」开头说的话，存进这个助理的记忆；返回存下的原话，不是助理对话为 null。 */
+    public String remember(Long projectId, Long userId, String words, String conversationId) {
+        return assistantOf(projectId, userId).map(a -> assistants.remember(userId, a.getId(), words, conversationId).getText()).orElse(null);
+    }
+
     public List<Project> matters(UserAssistant a) {
         return assistants.coveredMatters(a);
     }
@@ -110,8 +115,8 @@ public class AssistantChatPolicy {
                 ? LangText.of("助理对话里不能改案件的日程，只能查看负责的案件的日程。",
                         "Matter schedules can't be changed from an assistant chat; you can only view the schedules of matters you look after.")
                 : MEMORY_TOOLS.contains(tool)
-                ? LangText.of("助理对话不属于任何案件，没有项目记忆；要记住的事请记成你自己的一条记忆。",
-                        "An assistant chat isn't in any matter, so it has no project memory. Save it as one of your own memories instead.")
+                ? LangText.of("助理对话里不能自己存记忆。律师以“记住：”开头发一条消息，或在「记忆」页添加，才会存。",
+                        "You can't save a memory yourself in an assistant chat. It is saved only when the lawyer starts a message with \"Remember:\" or adds it on the Memory page.")
                 : LangText.of("助理对话里做不了这一步：这里只能查看你负责的案件、查法规案例和网页、写新文件。需要这一步时，请律师到那个案件的对话里做。",
                         "This can't be done from an assistant chat: here you can only view the matters you look after, look up law, cases and web pages, "
                                 + "and write new files. If this step is needed, ask the lawyer to do it in that matter's own chat."));
