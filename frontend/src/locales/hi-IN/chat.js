@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "शुरू हो रहा है…",
   "pptRetryStarted": "छूटी हुई स्लाइड फिर से बनाई जा रही हैं। प्रगति ऊपर की पट्टी में दिखेगी और परिणाम नीचे आएगा।",
   "pptRetryEnded": "फिर से बनाना समाप्त हो गया। परिणाम नीचे देखें।",
+  "pptFileCreated": "बनाया गया:",
+  "pptFileOpen": "फ़ाइल खोलें",
   "pptRetryStartFailed": "फिर से बनाना शुरू नहीं हो सका: {message}"
 }

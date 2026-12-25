@@ -723,5 +723,7 @@ export default {
   pptRetryRunning: '正在开始重新生成…',
   pptRetryStarted: '已开始重新生成缺的页，进度见上方进度条，结果会出现在下方。',
   pptRetryEnded: '重新生成已结束，结果见下方。',
+  pptFileCreated: '已创建：',
+  pptFileOpen: '打开文件',
   pptRetryStartFailed: '没能开始重新生成：{message}',
 }

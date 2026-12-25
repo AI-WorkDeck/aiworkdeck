@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "再生成を開始しています…",
   "pptRetryStarted": "足りないスライドの再生成を開始しました。進行状況は上のバーに、結果は下に表示されます。",
   "pptRetryEnded": "再生成が終了しました。結果は下に表示されています。",
+  "pptFileCreated": "作成しました：",
+  "pptFileOpen": "ファイルを開く",
   "pptRetryStartFailed": "再生成を開始できませんでした：{message}"
 }

@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Wird gestartet…",
   "pptRetryStarted": "Die fehlenden Folien werden neu erstellt. Den Fortschritt sehen Sie in der Leiste oben, das Ergebnis erscheint unten.",
   "pptRetryEnded": "Die Neuerstellung ist beendet. Das Ergebnis finden Sie unten.",
+  "pptFileCreated": "Erstellt:",
+  "pptFileOpen": "Datei öffnen",
   "pptRetryStartFailed": "Neuerstellung konnte nicht gestartet werden: {message}"
 }

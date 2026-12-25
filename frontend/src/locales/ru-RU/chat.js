@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Запуск…",
   "pptRetryStarted": "Недостающие слайды создаются заново. Ход работы — на полосе выше, результат появится ниже.",
   "pptRetryEnded": "Повторное создание завершено. Результат — ниже.",
+  "pptFileCreated": "Создано:",
+  "pptFileOpen": "Открыть файл",
   "pptRetryStartFailed": "Не удалось запустить повторное создание: {message}"
 }

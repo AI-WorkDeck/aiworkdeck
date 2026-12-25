@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Memulai…",
   "pptRetryStarted": "Slide yang kurang sedang dibuat ulang. Kemajuan tampil di bilah atas, dan hasilnya akan muncul di bawah.",
   "pptRetryEnded": "Pembuatan ulang telah selesai. Lihat hasilnya di bawah.",
+  "pptFileCreated": "Dibuat:",
+  "pptFileOpen": "Buka file",
   "pptRetryStartFailed": "Pembuatan ulang tidak dapat dimulai: {message}"
 }

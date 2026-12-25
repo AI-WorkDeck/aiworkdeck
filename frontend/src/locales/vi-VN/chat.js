@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Đang bắt đầu…",
   "pptRetryStarted": "Đang tạo lại các trang chiếu còn thiếu. Tiến độ hiển thị ở thanh phía trên, kết quả sẽ xuất hiện bên dưới.",
   "pptRetryEnded": "Quá trình tạo lại đã kết thúc. Xem kết quả bên dưới.",
+  "pptFileCreated": "Đã tạo:",
+  "pptFileOpen": "Mở tệp",
   "pptRetryStartFailed": "Không bắt đầu tạo lại được: {message}"
 }

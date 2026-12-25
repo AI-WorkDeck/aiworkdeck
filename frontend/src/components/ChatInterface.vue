@@ -505,6 +505,13 @@
                                @adopt="i => adoptDecision(turn, i)" @keep="i => keepDecision(turn, i)"
                                @copy="copyDecisionsForClient(turn)" @export="openReviewExport(turn)"
                                @open-file="f => $emit('open-file', { name: f.name, fileId: f.id })" />
+             <!-- PPT 生成出文件：「已创建：文件名」，点文件名打开 -->
+             <view v-if="msg.pptFile" class="ppt-file-row">
+                <text class="ppt-retry-note">{{ $t('chat.pptFileCreated') }}</text>
+                <text class="ppt-file-link" role="link" tabindex="0"
+                      @click="$emit('open-file', { name: msg.pptFile.fileName, fileId: msg.pptFile.fileId })"
+                      @keydown.enter="$emit('open-file', { name: msg.pptFile.fileName, fileId: msg.pptFile.fileId })">{{ msg.pptFile.fileName || $t('chat.pptFileOpen') }}</text>
+             </view>
              <!-- PPT 只做出一部分：只重新生成缺的页。出错原因写在这一行里，不用会被关掉的轻提示 -->
              <view v-if="msg.pptRetry" class="ppt-retry-row">
                 <text v-if="msg.pptRetry.state === 'started'" class="ppt-retry-note">{{ $t('chat.pptRetryStarted') }}</text>
@@ -3209,7 +3216,8 @@ export default {
     })
 
     // 「只重新生成缺的页」这一行直接写在 v-memo 的轮次模板里（不在 RootBubble 内）：状态变了要让 memo 失效
-    const pptRetryMemo = (turn) => turn.assistants.map(a => a.bubble.pptRetry ? a.bubble.pptRetry.state + ':' + a.bubble.pptRetry.error : '').join('|')
+    const pptRetryMemo = (turn) => turn.assistants.map(a => (a.bubble.pptRetry ? a.bubble.pptRetry.state + ':' + a.bubble.pptRetry.error : '')
+       + (a.bubble.pptFile ? ':f' + a.bubble.pptFile.fileId : '')).join('|')
 
     const retryMissingPages = async (bubble) => {
        // 模板里拿到的可能是原始对象（chatTurns 不经代理）：改它界面不会更新，取同一气泡的响应式代理
@@ -6913,6 +6921,8 @@ export default {
 .ppt-retry-btn { font-size: var(--awd-panel-fs-meta); padding: 4px 10px; line-height: 1.4; min-height: 0; margin: 0; }
 .ppt-retry-btn[disabled] { opacity: 0.6; cursor: default; }
 .ppt-retry-error { color: var(--awd-danger-text); flex-basis: 100%; }
+.ppt-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 4px 8px; font-size: var(--awd-panel-fs-meta); text-align: start; }
+.ppt-file-link { color: var(--awd-accent); text-decoration: underline; cursor: pointer; word-break: break-all; }
 /* 撤销本次 AI 修改：气泡下一行安静的文字操作 */
 .run-undo-row { padding: 0 4px 12px; font-size: var(--awd-panel-fs-meta); text-align: start; }
 .run-undo-link { color: var(--awd-text-2); text-decoration: underline; cursor: pointer; }

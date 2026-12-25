@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "กำลังเริ่ม…",
   "pptRetryStarted": "กำลังสร้างสไลด์ที่ขาดใหม่ ดูความคืบหน้าได้ที่แถบด้านบน และผลลัพธ์จะแสดงด้านล่าง",
   "pptRetryEnded": "การสร้างใหม่สิ้นสุดแล้ว ดูผลลัพธ์ด้านล่าง",
+  "pptFileCreated": "สร้างแล้ว:",
+  "pptFileOpen": "เปิดไฟล์",
   "pptRetryStartFailed": "เริ่มการสร้างใหม่ไม่สำเร็จ: {message}"
 }

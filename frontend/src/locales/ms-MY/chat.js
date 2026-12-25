@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Memulakan…",
   "pptRetryStarted": "Slaid yang tertinggal sedang dijana semula. Kemajuan dipaparkan pada bar di atas dan hasilnya akan muncul di bawah.",
   "pptRetryEnded": "Penjanaan semula telah tamat. Lihat hasilnya di bawah.",
+  "pptFileCreated": "Dicipta:",
+  "pptFileOpen": "Buka fail",
   "pptRetryStartFailed": "Penjanaan semula tidak dapat dimulakan: {message}"
 }

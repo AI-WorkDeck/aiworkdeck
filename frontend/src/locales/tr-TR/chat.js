@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Başlatılıyor…",
   "pptRetryStarted": "Eksik slaytlar yeniden oluşturuluyor. İlerleme yukarıdaki çubukta, sonuç aşağıda görünecek.",
   "pptRetryEnded": "Yeniden oluşturma sona erdi. Sonucu aşağıda görebilirsiniz.",
+  "pptFileCreated": "Oluşturuldu:",
+  "pptFileOpen": "Dosyayı aç",
   "pptRetryStartFailed": "Yeniden oluşturma başlatılamadı: {message}"
 }

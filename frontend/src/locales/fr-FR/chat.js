@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Démarrage…",
   "pptRetryStarted": "Régénération des diapositives manquantes en cours. La progression s’affiche dans la barre ci-dessus et le résultat apparaîtra ci-dessous.",
   "pptRetryEnded": "La régénération est terminée. Consultez le résultat ci-dessous.",
+  "pptFileCreated": "Créé :",
+  "pptFileOpen": "Ouvrir le fichier",
   "pptRetryStartFailed": "Impossible de lancer la régénération : {message}"
 }

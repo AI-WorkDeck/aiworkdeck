@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "다시 생성을 시작하는 중…",
   "pptRetryStarted": "빠진 슬라이드를 다시 생성하기 시작했습니다. 진행 상황은 위쪽 막대에, 결과는 아래에 표시됩니다.",
   "pptRetryEnded": "다시 생성이 끝났습니다. 결과는 아래를 확인하세요.",
+  "pptFileCreated": "생성됨:",
+  "pptFileOpen": "파일 열기",
   "pptRetryStartFailed": "다시 생성을 시작하지 못했습니다: {message}"
 }

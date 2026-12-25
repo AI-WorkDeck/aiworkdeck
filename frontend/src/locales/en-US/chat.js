@@ -716,5 +716,7 @@ export default {
   pptRetryRunning: 'Starting…',
   pptRetryStarted: 'Regenerating the missing slides. Progress is shown in the bar above, and the result will appear below.',
   pptRetryEnded: 'Regeneration has ended. See the result below.',
+  pptFileCreated: 'Created:',
+  pptFileOpen: 'Open the file',
   pptRetryStartFailed: 'Could not start regenerating: {message}',
 }

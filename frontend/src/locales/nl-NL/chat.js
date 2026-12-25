@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Bezig met starten…",
   "pptRetryStarted": "De ontbrekende dia’s worden opnieuw gemaakt. De voortgang staat in de balk hierboven; het resultaat verschijnt hieronder.",
   "pptRetryEnded": "Opnieuw maken is beëindigd. Zie het resultaat hieronder.",
+  "pptFileCreated": "Aangemaakt:",
+  "pptFileOpen": "Bestand openen",
   "pptRetryStartFailed": "Opnieuw maken kon niet worden gestart: {message}"
 }

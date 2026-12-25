@@ -105,6 +105,21 @@ try {
   }
   await page.evaluate(() => Object.keys(window.chatState.backgroundTasks).forEach(k => delete window.chatState.backgroundTasks[k]))
 
+  // 2b. Success: a "created" line with the file name; clicking it asks to open that file
+  cid = await startPpt()
+  await runTask(cid, 'task-ok', true)
+  await send('ppt_generation_result', { ...base(cid, 'task-ok'), status: 'succeeded', code: null, plannedPages: 6, slideCount: 6, missingPages: [], fileId: 321, fileName: '尽调汇报.pptx' })
+  await sleep(400)
+  await page.screenshot({ path: `${output}/${prefix}-succeeded.png` })
+  if (!shotsOnly) {
+    assert.match(await lastText(), /PPT 已生成，共 6 页/)
+    assert.match(await page.$eval('.ppt-file-row', e => e.textContent), /已创建：\s*尽调汇报\.pptx/)
+    await page.evaluate(() => { window.openedFiles = []; window.autoOpenFiles = false })
+    await page.click('.ppt-file-link')
+    assert.deepEqual(await page.evaluate(() => JSON.parse(JSON.stringify(window.openedFiles))), [{ name: '尽调汇报.pptx', fileId: 321 }])
+  }
+  await page.evaluate(() => Object.keys(window.chatState.backgroundTasks).forEach(k => delete window.chatState.backgroundTasks[k]))
+
   // 3. Failed before any background task (AI PPT not set up)
   cid = await startPpt()
   await send('ppt_generation_result', { ...base(cid, null), status: 'failed', code: 'NOT_CONFIGURED', plannedPages: null, slideCount: null, missingPages: [], fileId: null, fileName: null })

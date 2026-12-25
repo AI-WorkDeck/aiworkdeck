@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "Iniciando…",
   "pptRetryStarted": "Gerando novamente os slides que faltam. O progresso aparece na barra acima e o resultado aparecerá abaixo.",
   "pptRetryEnded": "A nova geração terminou. Veja o resultado abaixo.",
+  "pptFileCreated": "Criado:",
+  "pptFileOpen": "Abrir o arquivo",
   "pptRetryStartFailed": "Não foi possível iniciar a nova geração: {message}"
 }

@@ -107,6 +107,24 @@ test('succeeded rewrites the starting note into a done line with the slide count
   assert.equal(bubbles[0].content, 'PPT 已生成，共 5 页。')
 })
 
+test('succeeded and partial carry a clickable created-file line; failed never does', () => {
+  const ok = [startingBubble(tZh)]
+  applyPptResult(ok, { ...base, status: 'succeeded', slideCount: 5, plannedPages: 5, missingPages: [], fileId: 7, fileName: '汇报.pptx' }, { t: tZh, locale: 'zh-CN' })
+  assert.deepEqual(ok[0].pptFile, { fileId: 7, fileName: '汇报.pptx' })
+  const noStart = []
+  applyPptResult(noStart, { ...base, status: 'succeeded', slideCount: 5, missingPages: [], fileId: 7, fileName: '汇报.pptx' }, { t: tZh, locale: 'zh-CN' })
+  assert.deepEqual(noStart[0].pptFile, { fileId: 7, fileName: '汇报.pptx' })
+  const partial = [startingBubble(tZh)]
+  applyPptResult(partial, { ...base, status: 'partial', slideCount: 2, plannedPages: 5, missingPages: [1, 2, 5], fileId: 8, fileName: 'x.pptx' }, { t: tZh, locale: 'zh-CN' })
+  assert.deepEqual(partial[1].pptFile, { fileId: 8, fileName: 'x.pptx' })
+  const failed = [startingBubble(tZh)]
+  applyPptResult(failed, { ...base, status: 'failed', code: 'IMAGES_FAILED', fileId: null, fileName: null }, { t: tZh, locale: 'zh-CN' })
+  assert.ok(failed.every(b => !b.pptFile))
+  const vue = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  assert.match(vue, /v-if="msg\.pptFile"[\s\S]*?\$emit\('open-file', \{ name: msg\.pptFile\.fileName, fileId: msg\.pptFile\.fileId \}\)/)
+  assert.equal(zh.pptFileCreated, '已创建：')
+})
+
 test('a retry result settles the "regenerating" row of the earlier partial bubble', () => {
   const bubbles = []
   applyPptResult(bubbles, { ...base, status: 'partial', plannedPages: 5, slideCount: 2, missingPages: [1, 2, 5], fileId: 7 }, { t: tZh, locale: 'zh-CN' })

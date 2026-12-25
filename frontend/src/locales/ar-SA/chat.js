@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "جارٍ البدء…",
   "pptRetryStarted": "تجري إعادة إنشاء الشرائح الناقصة. يظهر التقدم في الشريط أعلاه، وستظهر النتيجة أدناه.",
   "pptRetryEnded": "انتهت إعادة الإنشاء. انظر النتيجة أدناه.",
+  "pptFileCreated": "تم الإنشاء:",
+  "pptFileOpen": "فتح الملف",
   "pptRetryStartFailed": "تعذر بدء إعادة الإنشاء: {message}"
 }

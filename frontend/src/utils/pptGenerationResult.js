@@ -140,9 +140,13 @@ export function applyPptResult(bubbles, evt, { t, locale }) {
   const desc = describePptResult(evt)
   const text = renderPptResult(desc, t, locale)
   const starting = [...bubbles].reverse().find(b => b && b.pptStarting && !b.pptSettled)
+  // 有文件就给一行「已创建：文件名」，点文件名打开它（只出现在文件树里不够）
+  const pptFile = evt && evt.fileId != null && desc.kind !== 'failed'
+    ? { fileId: evt.fileId, fileName: evt.fileName || '' } : null
   if (starting) {
     starting.pptSettled = true
     starting.content = desc.kind === 'succeeded' ? text : t('chat.pptResultEndedSeeBelow')
+    if (desc.kind === 'succeeded' && pptFile) starting.pptFile = pptFile
   }
   for (const b of bubbles) {
     if (b && b.pptRetry && (b.pptRetry.state === 'running' || b.pptRetry.state === 'started')) b.pptRetry = { ...b.pptRetry, state: 'ended', error: '' }
@@ -150,6 +154,7 @@ export function applyPptResult(bubbles, evt, { t, locale }) {
   if (desc.kind === 'succeeded' && starting) return desc
   bubbles.push(noticeBubble(text, {
     pptResult: { kind: desc.kind, code: desc.code },
+    pptFile,
     pptRetry: desc.canRetry ? { state: 'idle', error: '', body: buildRetryMissingBody(evt) } : null,
   }))
   return desc

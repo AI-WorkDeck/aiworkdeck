@@ -671,5 +671,7 @@ export default {
   "pptRetryRunning": "正在開始重新產生…",
   "pptRetryStarted": "已開始重新產生缺少的頁面，進度見上方進度列，結果會出現在下方。",
   "pptRetryEnded": "重新產生已結束，結果見下方。",
+  "pptFileCreated": "已建立：",
+  "pptFileOpen": "開啟檔案",
   "pptRetryStartFailed": "未能開始重新產生：{message}"
 }
