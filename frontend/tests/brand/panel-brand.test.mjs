@@ -28,13 +28,15 @@ test('a panel gets the contact and website of the site in use (review 8)', () =>
 test('tokens in what a user wrote stay as written; those in our text are filled (review 2)', async () => {
   const { compileMessage } = await import('../../scripts/panel-messages.mjs')
   const window = { awd: { brandText: (text) => text.replaceAll('[[brand]]', 'Acme') } }
-  const run = (message, values) => {
-    const fn = new Function('window', `const $b = (t) => window.awd.brandText(t); return ${compileMessage(message)}`)(window)
+  const run = async (message, values) => {
+    // As a module, the way the panel build loads it
+    const code = `export default (window) => { const $b = (t) => window.awd.brandText(t); return ${compileMessage(message)} }`
+    const fn = (await import(`data:text/javascript,${encodeURIComponent(code)}`)).default(window)
     const ctx = { normalize: (parts) => parts.join(''), interpolate: (v) => v, named: (k) => values[k], plural: (forms) => forms[0], type: 'text' }
     return typeof fn === 'function' ? fn(ctx) : fn
   }
-  assert.equal(run('Delete "{title}" from [[brand]]?', { title: 'Review [[brand]]' }), 'Delete "Review [[brand]]" from Acme?')
-  assert.equal(run('Open [[brand]]', {}), 'Open Acme')
+  assert.equal(await run('Delete "{title}" from [[brand]]?', { title: 'Review [[brand]]' }), 'Delete "Review [[brand]]" from Acme?')
+  assert.equal(await run('Open [[brand]]', {}), 'Open Acme')
   assert.doesNotMatch(readFileSync(new URL('../../plugin-app/adapters/i18n.js', import.meta.url), 'utf8'), /postTranslation/)
 })
 

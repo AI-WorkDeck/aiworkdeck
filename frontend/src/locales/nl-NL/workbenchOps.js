@@ -96,4 +96,6 @@ export default {
     "closeAll": "Alles sluiten"
   },
   "rightPaneHint": "Sleep een tabblad hierheen, of klik in dit deelvenster en open een bestand vanuit de Verkenner.",
+  "recordingActiveTipWeb": "Je tijd in bestanden en webpagina's wordt per project op de server vastgelegd en 180 dagen bewaard, klaar om als tijdregistraties te importeren. Klik om het log te bekijken; pauzeer het met de opnameknop in de bovenbalk.",
+  "recordingDefaultOnBodyWeb": "De tijd in bestanden en webpagina's wordt per project op de server vastgelegd en 180 dagen bewaard. Aan het einde van de maand kun je deze in je urenregistratie importeren.",
 }

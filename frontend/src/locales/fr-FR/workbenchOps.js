@@ -96,4 +96,6 @@ export default {
     "closeAll": "Tout fermer"
   },
   "rightPaneHint": "Faites glisser un onglet ici, ou cliquez dans ce volet puis ouvrez un fichier depuis l'Explorateur.",
+  "recordingActiveTipWeb": "Votre temps passé dans les fichiers et les pages web est enregistré par projet sur le serveur et conservé pendant 180 jours, prêt à être importé en saisies de temps. Cliquez pour voir le journal ; pour le suspendre, utilisez le bouton d'enregistrement de la barre supérieure.",
+  "recordingDefaultOnBodyWeb": "Le temps passé dans les fichiers et les pages web est enregistré par projet sur le serveur et conservé pendant 180 jours. Vous pouvez l'importer dans votre relevé de temps en fin de mois.",
 }

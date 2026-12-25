@@ -8,6 +8,8 @@ export default {
   "back": "뒤로",
   "close": "닫기",
   "kindBug": "버그",
+  "priorityReview": "우선 검토 필요",
+  "reviewOverdue": "30일 초과",
   "kindIdea": "아이디어",
   "placeholderBug": "무엇이 문제였나요? 어떤 작업을 하고 계셨나요? (스크린샷을 바로 붙여넣을 수 있습니다.)",
   "placeholderIdea": "어떻게 되기를 원하시나요? (스크린샷을 바로 붙여넣을 수 있습니다.)",

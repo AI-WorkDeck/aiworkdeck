@@ -616,8 +616,10 @@ public class TmeetCliService {
 
             int exitCode = p.exitValue();
             if (exitCode != 0) {
-                log.warn("tmeet {} 退出码非零 ({}): code={}, stdout={}, stderr={}",
-                        String.join(" ", commandArgs), exitCode, errorCode(stdout + "\n" + stderr), LogSafe.chars(stdout), LogSafe.chars(stderr));
+                log.warn("tmeet {} 退出码非零 ({}): 参数 {} 个 {}, code={}, stdout={}, stderr={}",
+                        String.join(" ", commandArgs.stream().takeWhile(a -> !a.startsWith("-")).limit(2).toList()), exitCode,
+                        commandArgs.size(), commandArgs.stream().map(LogSafe::chars).toList(),
+                        errorCode(stdout + "\n" + stderr), LogSafe.chars(stdout), LogSafe.chars(stderr));
             }
             return new ExecutionResult(exitCode, stdout, stderr);
         } catch (Exception e) {

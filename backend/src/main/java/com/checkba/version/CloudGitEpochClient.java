@@ -85,12 +85,15 @@ public final class CloudGitEpochClient {
         try {uri=URI.create(remote);}catch(RuntimeException invalid){return null;}
         String host=uri.getHost();
         if(!"https".equalsIgnoreCase(uri.getScheme()) || uri.getUserInfo()!=null || (uri.getPort()!=-1 && uri.getPort()!=443)
-                || host==null || !com.checkba.brand.BrandConfig.get().caseLibraryHosts().contains(host.toLowerCase(Locale.ROOT)))return null;
+                || host==null)return null;
+        // The address is built from the entry of the list, never from the text of the remote
+        String official=com.checkba.brand.BrandConfig.get().caseLibraryHosts().stream().filter(host::equalsIgnoreCase).findFirst().orElse(null);
+        if(official==null)return null;
         String path=uri.getRawPath();
         int objects=path.indexOf("/awd-objects");
         if(objects>=0)path=path.substring(0,objects);
         if(!path.matches("/git/[^/]+\\.git"))throw new IOException("Unsupported official Git repository");
-        return "https://"+host.toLowerCase(Locale.ROOT)+path;
+        return "https://"+official.toLowerCase(Locale.ROOT)+path;
     }
     private Map<String,String> readEpoch(String repository,String username,String token) throws IOException {
         if(token==null||token.isBlank())throw reconnect();

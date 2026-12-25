@@ -691,6 +691,8 @@ public class AgentOrchestrator {
         boolean assignmentCloseReadingNext;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
+        /** 从原话读出的频率与时间：单独一条，第一轮之后也留着（模型可能先查日程、读文件，第三轮才设交办）。 */
+        dev.langchain4j.data.message.UserMessage standingSchedule;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1841,6 +1843,7 @@ public class AgentOrchestrator {
         guard.documentSummaryOnly = false;
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
+        dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -4411,8 +4414,11 @@ public class AgentOrchestrator {
             if (guard.assignmentOffered && agentMode == AgentMode.AGENT
                     && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
                 guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote()
-                        + (guard.assistantChat ? assistantStandingRequestNote() : ""));
+                        + (guard.assistantChat ? assistantStandingRequestNote() : "")
+                        + com.checkba.service.assignment.StandingRequest.unsupportedNote(request.getMessage()));
                 messages.add(guard.standingNote);
+                String schedule = com.checkba.service.assignment.StandingRequest.scheduleNote(request.getMessage());
+                if (!schedule.isEmpty()) messages.add(guard.standingSchedule = dev.langchain4j.data.message.UserMessage.from(schedule));
             }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
@@ -4657,6 +4663,7 @@ public class AgentOrchestrator {
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
             dropDateFilesNote(guard, messages);
             // 交办提示（dev-board#2509 走查 W1）只陪第一轮：这一轮有了回应就从消息栈里拿掉；空回应重试仍算第一轮，提示留着。
+            // 读出的频率与时间（standingSchedule）另是一条，留到回合结束；出确认卡时回合当场结束，不会带进下一次请求。
             // 不追加任何跟进轮——模型没理会提示时律师得到的就是普通回答，可以再说一次（复审 8 R8-1）
             if (guard.standingNote != null && !isEmptyResponse(aiMessage, handler.hasStreamedTokens())) {
                 messages.remove(guard.standingNote);
@@ -5727,6 +5734,7 @@ public class AgentOrchestrator {
                 }
                 saveAssistantMessage(guard, projectId, userId, fullContent);
             }
+            dropStandingSchedule(guard, messages); // 只给模型看，不进记忆
             // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
             // 交办的后台运行不写项目/用户记忆（dev-board#2509）
             String memoryTurnTag = PlatformTurnScope.current();
@@ -8178,6 +8186,12 @@ public class AgentOrchestrator {
         guard.dateFilesNote = null;
     }
 
+    private static void dropStandingSchedule(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        if (guard.standingSchedule == null) return;
+        messages.remove(guard.standingSchedule);
+        guard.standingSchedule = null;
+    }
+
     /** 助理对话里跟在 {@link #standingRequestNote} 后面的一句：先定是哪个案件。 */
     static String assistantStandingRequestNote() {
         return LangText.of(
@@ -8227,13 +8241,17 @@ public class AgentOrchestrator {
                         + "不要反问用户是交办还是偏好，弹出的确认卡就是给用户确认或取消的地方。若是按项目已有日期（如开庭、举证期限）提前触发，先用 task_list 查出日期与事项 ID 再调用 create_assignment；若要求用修订模式提修改建议，设 outputMode=\"PROPOSE_REVISION\"。"
                         + "是交办：先调用 create_assignment，调用之前不写任何文字——"
                         + "不复述要做什么，也不说「好的」「记下了」之类；弹出的确认卡就是这次的回复，要说的话等用户点了确认或取消之后再说。"
+                        + "如果是交办、你这一轮却没有调用 create_assignment，回答最后必须用一句话说明：这次没有设成定时或自动重复，想设的话回一句“设成交办”并说明做什么、什么时候做。这一轮没有出确认卡、用户也没有点确认时，绝不能说已经设好。"
                         + "只有关于你怎么写、怎么称呼用户的习惯才是偏好，用 save_memory 保存。如果两者都不是，忽略这条提示，照常回答。",
                 "[System note] The user's message may be a standing instruction. Anything you are asked to do from now on whenever an event happens, on a repeating schedule, or a set number of days before a date/deadline "
                         + "(for example summarise or propose tracked-change revisions for every new file, report every week, or prepare a checklist 7 days before a hearing) is a standing instruction, not a preference; do not ask the user which it is, "
                         + "because the confirmation card is where they confirm or cancel. If it references an existing matter date/deadline, check task_list first to get its date and task ID; if it asks for tracked-change revision suggestions, set outputMode=\"PROPOSE_REVISION\". "
                         + "If it is a standing instruction: call create_assignment first, with no text before the call - do not describe what you will do and do not "
                         + "write \"OK\", \"noted\" or \"I'll…\"; the confirmation card that appears is the reply, and anything you need to say "
-                        + "comes after the user confirms or cancels. Only a habit about how you write or address the user is a preference: save that with "
+                        + "comes after the user confirms or cancels. If it is one but you do not call create_assignment in this turn, end your answer with one plain sentence saying that "
+                        + "nothing was set to repeat and that they can reply \"make it a standing instruction\" with what to do and when. "
+                        + "Never tell the user it is set unless a confirmation card was produced in this turn and they confirmed it. "
+                        + "Only a habit about how you write or address the user is a preference: save that with "
                         + "save_memory. If it is neither, ignore this note and answer normally.");
     }
 

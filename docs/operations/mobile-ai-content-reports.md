@@ -22,11 +22,19 @@
 
 人工写入使用 `POST /api/feedback/{id}/ai-report-resolution`，只接受有效管理员 `X-Session-Id`；未登录、普通用户及只有 `X-Optimizer-Token` 的请求均不能结案。只有 `contextJson.client.type=ai-content-report` 的记录可用。请求体包含 `eventType=PROGRESS|RESOLVED`、`conclusion`、`actionTaken`、`evidenceRef`、`reporterResponse` 和详情返回的 `expectedVersion`。PROGRESS 至少填写一项；RESOLVED 必须有非空人工核验结论和实际措施，答复可为空。版本不匹配返回 409，处理人应重新加载、核对他人记录后再提交，避免覆盖并发更新。
 
-每次保存都新增一行 `feedback_handling_event`，包含类型、结论、实际措施、处理人、处理时间、证据定位/编号和答复；事件由持久化层禁止更新和删除，不用覆盖 triageJson 代替历史。结案只在 `user_feedback` 更新当前 RESOLVED 摘要，原始反馈、分诊和附件保留。既有 `POST /api/feedback/{id}/resolution` 仍仅供优化者写自动分诊回执，不能把 AI 举报设置为 RESOLVED，也不能改写已结案记录。
+每次保存都新增一行 `feedback_handling_event`，包含类型、结论、实际措施、处理人、处理时间、证据定位/编号和答复；业务代码不能更新或删除事件（系统发起的复核单到期后连同事件一起清理，见下），不用覆盖 triageJson 代替历史。结案只在 `user_feedback` 更新当前 RESOLVED 摘要，原始反馈、分诊和附件保留。既有 `POST /api/feedback/{id}/resolution` 仍仅供优化者写自动分诊回执，不能把 AI 举报设置为 RESOLVED，也不能改写已结案记录。
 
 非空 `reporterResponse` 会立即发布到同一反馈记录，并记录 `responsePublishedAt`。举报人通过既有 `GET /api/feedback/mine` 只能读取自己的状态、`reporterResponse`、答复发布时间和结案时间；人工结论、实际措施、证据定位、处理人、处置历史及内部错误不通过该接口公开。云端处理结果经既有 `/ingest/status` 回执同步回本机，EMAILED 记录也会继续轮询，以便后续结案和答复回本机。
 
 “已发布到反馈记录”仅表示举报人可在自己的反馈中读取，**不表示已经推送、送达或已读**；当前没有真实推送或已读回执。结案允许答复为空，此时只能在控制台留下完整内部处置记录，不能声称已答复举报人。保存进展和结案时控制台会显示等待状态并防止重复提交；失败保留表单内容，可核对后重试。若响应丢失，应先重新加载详情核对历史，避免重复追加语义相同的事件。
+
+**处置记录里不要写具体风险类别的字样**：结论、措施、证据、答复各栏只写核查过程与处理结果。记录写入后不能改。
+
+## 系统发起的复核单
+
+个人助理内容安全检查转人工的，由系统建单，类别统一记为 `general_risk`。未结案时在反馈列表置顶并标「需优先复核」，通知标题为「系统发起的内容安全复核，请优先处理」。
+
+这类单子及其处置历史自结案起保存 184 天（国际站 180 天；国内站在新的隐私文字生效前也按 180 天，以服务器配置为准），到期由每日任务一并删除；没结案的不删，满 30 天没结案每天在服务器日志提醒一次，直到结案。用户自己提交的举报与反馈不在清理范围。
 
 ## 转存标识范围
 

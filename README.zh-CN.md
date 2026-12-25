@@ -6,8 +6,8 @@
 > git clone --branch brand/into-master https://github.com/AI-WorkDeck/aiworkdeck-mobile.git
 > ```
 >
-> - **查过**：三个仓库的合并、后端编译，界面、桌面端、加载项、官网和手机端共用部分的单元测试，换标检查；在一台干净的 Ubuntu 24.04 上完整安装并用模拟的短信和 AI 试用（[运行记录](https://github.com/AI-WorkDeck/aiworkdeck/actions/runs/51539763423)）。
-> - **这一版还没有查**：后端测试、浏览器测试，换标后的服务器安装，在中国大陆的服务器上安装，以及 Windows、macOS、iOS、安卓的构建。前几天的版本都构建过，也换标安装过。
+> - **查过**：三个仓库的合并、后端编译，界面、桌面端、加载项、官网和手机端共用部分的单元测试，换标检查；后端测试、浏览器测试和文档引擎测试（[检查记录](https://github.com/AI-WorkDeck/aiworkdeck/pull/2655/checks)）；在一台干净的 Ubuntu 24.04 上完整安装并用模拟的短信和 AI 试用（[运行记录](https://github.com/AI-WorkDeck/aiworkdeck/actions/runs/51539763423)）。
+> - **这一版还没有查**：换标后的服务器安装，在中国大陆的服务器上安装，以及 Windows、macOS、iOS、安卓的构建。前几天的版本都构建过，也换标安装过。
 > - 从这里开始：[换标手册](docs/rebranding.zh-CN.md) · [完整自建手册](docs/self-hosting.zh-CN.md) · [自己的技能包](docs/own-skills.zh-CN.md)
 
 <p align="center">
@@ -192,7 +192,7 @@ AWD_BRAND_DIR=~/my-brand desktop/scripts/build-app.sh 0.100.0-mybrand.1    # 桌
 
 <a id="参与贡献"></a>
 
-<strong>参与贡献。</strong>一个小而可复现的问题尤其有价值：某份文档丢失了格式，某条依据无法重新定位，某次修改保存后重开不一致，或者某个安装步骤不够清楚。请使用合成或适当脱敏的材料；较大的改动先在 [Issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) 中讨论范围。提交前阅读[贡献指南](.github/CONTRIBUTING.md)。代码贡献需一次性签署 [CLA](legal/CLA.md)：贡献者保留著作权，并授权项目管理方按开源与商业许可两种方式分发。重要 API 改动走 [RFC 流程](GOVERNANCE.md#rfc-process)；[治理规则](GOVERNANCE.md)、[现任维护者](MAINTAINERS.md)与[贡献者名录](https://workdeck.ai/zh/contributors)公开列明；代码贡献合并或作品发布后，贡献者姓名会展示在名录中。插件与 Skill 作者可以通过广场发布作品（[中国站](https://workdeck.ai/zh/plugins) · [国际站](https://www.workdeck.ai/en/plugins)），按[广场条款](legal/MARKETPLACE-TERMS.md)执行；单项资助任务见[悬赏政策](BOUNTIES.md)，是否开放及具体金额以对应 Issue 为准。
+<strong>参与贡献。</strong>一个小而可复现的问题尤其有价值：某份文档丢失了格式，某条依据无法重新定位，某次修改保存后重开不一致，或者某个安装步骤不够清楚。请使用合成或适当脱敏的材料；较大的改动先在 [Issue](https://github.com/AI-WorkDeck/aiworkdeck/issues) 中讨论范围。提交前阅读[贡献指南](.github/CONTRIBUTING.md)。代码贡献需一次性签署 [CLA](legal/CLA.md)：贡献者保留著作权，并授权项目管理方按开源与商业许可两种方式分发。重要 API 改动走 [RFC 流程](GOVERNANCE.md#rfc-process)；[治理规则](GOVERNANCE.md)、[现任维护者](MAINTAINERS.md)与[贡献者名录](https://workdeck.ai/zh/contributors)公开列明；代码贡献合并或作品发布后，贡献者姓名会展示在名录中。插件与 Skill 作者可以通过广场发布作品（[中国站](https://workdeck.ai/zh/plugins) · [国际站](https://www.workdeck.ai/en/plugins)），按[广场条款](legal/MARKETPLACE-TERMS.md)执行。
 
 <a id="下一步"></a>
 
@@ -206,8 +206,6 @@ AI WorkDeck 是一项源于一线法律工作、在工作之余开展的开源�
 
 项目管理方为<strong>北京公富信息技术有限公司</strong>（<strong>BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED</strong>），统一运营国内及国际业务。商业许可覆盖管理方拥有权利的代码，第三方组件仍遵循各自条款。详见 [AGPL-3.0-or-later](legal/LICENSE)、[商业许可](legal/COMMERCIAL-LICENSE.md)、[第三方组件](legal/THIRD-PARTY-COMPONENTS.md)与[商标说明](legal/TRADEMARKS.md)。
 
-<a id="社区基金"></a>
-
-管理方现行政策将<strong>商业许可净收入的 20%</strong>用于社区基金，支持悬赏、Skill 创作资助与社区活动。这是一项可向未来调整的公开政策，不构成对个人的合同性权益承诺。治理角色对应技术权限，经济安排另按[悬赏政策](BOUNTIES.md)与[广场条款](legal/MARKETPLACE-TERMS.md)执行。
+治理角色对应技术权限，经济安排另按[广场条款](legal/MARKETPLACE-TERMS.md)执行。
 
 如有 AGPL 之外的授权需求，请联系 [hi@aiworkdeck.com](mailto:hi@aiworkdeck.com)，具体权利义务以[商业许可](legal/COMMERCIAL-LICENSE.md)为准。

@@ -7,6 +7,8 @@ export default {
   "back": "Quay lại",
   "close": "Đóng",
   "kindBug": "Lỗi",
+  "priorityReview": "Cần xem xét trước",
+  "reviewOverdue": "Quá 30 ngày",
   "kindIdea": "Ý tưởng",
   "placeholderBug": "Đã xảy ra sự cố gì? Lúc đó bạn đang làm gì? (Bạn có thể dán trực tiếp ảnh chụp màn hình.)",
   "placeholderIdea": "Bạn mong muốn cải thiện điều gì? (Bạn có thể dán trực tiếp ảnh chụp màn hình.)",

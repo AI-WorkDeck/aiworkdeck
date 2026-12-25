@@ -96,4 +96,6 @@ export default {
     "closeAll": "Tümünü kapat"
   },
   "rightPaneHint": "Bir sekmeyi buraya sürükleyin ya da bu bölmeye tıklayıp Gezgin'den bir dosya açın.",
+  "recordingActiveTipWeb": "Dosyalarda ve web sayfalarında geçirdiğiniz süre proje bazında sunucuda kaydedilir, 180 gün saklanır ve zaman girişi olarak içe aktarılabilir. Günlüğü görmek için tıklayın; duraklatmak için üst çubuktaki kayıt düğmesini kullanın.",
+  "recordingDefaultOnBodyWeb": "Dosyalarda ve web sayfalarında geçen süre proje bazında sunucuda kaydedilir ve 180 gün saklanır. Ay sonunda çalışma saatlerinize aktarabilirsiniz.",
 }

@@ -251,6 +251,8 @@ auth:
   review-account:
     identity: ${AUTH_REVIEW_ACCOUNT_IDENTITY:}
     code: ${AUTH_REVIEW_ACCOUNT_CODE:}
+    # 审核账号固定码每日错误次数上限
+    max-wrong-codes-per-day: ${AUTH_REVIEW_ACCOUNT_MAX_WRONG_CODES_PER_DAY:20}
 
 sms:
   enabled: ${SMS_AUTH_ENABLED:false}
@@ -642,6 +644,16 @@ telemetry:
   app-version: ${AWD_APP_VERSION:dev}
   # 事项分类兜底用的平价模型
   classifier-model: deepseek/deepseek-v4-flash
+
+# 内容安全检查记录（user_activity_log 里的 mobile_assistant_content）与系统发起的复核单保存多少天，
+# 见 SafetyRecordRetention。检查记录自写入日起算，复核单自结案起算；低于 180 按 180。
+# 默认 184（满六个月）；各部署取值见 deploy/cloud/README.md。
+safety-records:
+  retention-days: ${AWD_SAFETY_RECORD_RETENTION_DAYS:184}
+
+# 要不要写工具调用记录（user_activity_log 里的 ai_tool 行）。只管这一类，关掉时内容安全检查记录照常写。
+tool-call-records:
+  enabled: ${AWD_TOOL_CALL_RECORDS_ENABLED:true}
 
 # 用户反馈（桌面端右下角浮窗）。设计见 docs/FEEDBACK_OPTIMIZER_DESIGN.md
 feedback:
