@@ -33,8 +33,8 @@ test('登录层仍低于 9999 的业务弹窗（所以那两个弹窗必须自�
 })
 
 for (const [file, rootClass] of [
-  ['src/components/collab/CollabDialog.vue', 'awd-mask collab-mask'],
-  ['src/components/InviteMemberDialog.vue', 'workdeck-dialog-mask'],
+  ['src/components/collab/CollabDialog.vue', 'awd-mask collab-mask awd-scrim'],
+  ['src/components/InviteMemberDialog.vue', 'workdeck-dialog-mask awd-scrim'],
 ]) {
   const src = read(file)
   test(`${file}：登录层开着时整块收起，不挡住登录层`, () => {
