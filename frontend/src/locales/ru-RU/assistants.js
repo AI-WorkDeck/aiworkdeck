@@ -89,6 +89,13 @@ export default {
     create: "Новое дело",
   },
   template: "Шаблон",
+  templates: {
+    blank: "Пустой",
+    litigation: "Ассистент по судебным спорам",
+    nonlitigation: "Ассистент по сделкам",
+    contract: "Проверка договора",
+  },
+  defaultName: "Мой ассистент",
   createScope: "Ведёт все дела. Это можно изменить позже.",
   createAction: "Создать",
 }

@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Enviar transcrição para a nuvem",
   "paidConfirmBody": "O AI WorkDeck fará a transcrição para você e cobrará Credits do saldo da sua conta conforme a duração do áudio. A cobrança é reservada assim que o envio é feito, e o processamento ainda pode ser cobrado mesmo quando nenhuma fala é detectada.",
   "paidConfirmDuration": "Duração do áudio: {duration}",
-  "paidConfirmEstimate": "Custo estimado: cerca de {credits} Credits (arredondado para cima em minutos inteiros; a cobrança final pode variar)",
+  "paidConfirmEstimate": "Custo estimado: cerca de {credits} Credits (a cobrança final pode variar)",
   "paidConfirmPerMinute": "Taxa: cerca de {credits} Credits por minuto (a cobrança final pode variar)",
   "paidConfirmInsufficient": "Saldo insuficiente: o custo estimado excede o saldo da sua conta, então a transcrição pode não ser concluída.",
   "paidConfirmLocalHint": "Para manter o áudio neste dispositivo e não gastar Credits, cancele e ative \"Manter as gravações neste dispositivo\" em Voz > Gravação de Reunião para transcrever localmente.",

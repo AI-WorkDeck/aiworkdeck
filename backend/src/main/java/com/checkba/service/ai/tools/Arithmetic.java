@@ -174,7 +174,8 @@ public final class Arithmetic {
         List<Mismatch> out = new ArrayList<>();
         if (text == null || text.isEmpty()) return out;
         // 模型常把结果写成 **粗体** 或 `代码`：标记夹在数字两侧会让算式认不出来（2026-12-03 评测实录漏掉一处 10 倍错）
-        Matcher m = CLAIM.matcher(text.replace("**", "").replace("__", "").replace("`", ""));
+        String plain = text.replace("**", "").replace("__", "").replace("`", "");
+        Matcher m = CLAIM.matcher(plain);
         while (m.find()) {
             String expression = m.group(1).trim();
             Num written = parseNumber(m.group(4));
@@ -190,11 +191,53 @@ public final class Arithmetic {
                     .multiply(new BigDecimal("0.5"));
             BigDecimal relative = exact.abs().multiply(new BigDecimal(approx ? "0.03" : "0.005"));
             BigDecimal tolerance = halfUlp.max(relative);
-            if (exact.subtract(written.value()).abs().compareTo(tolerance) > 0) {
+            if (exact.subtract(written.value()).abs().compareTo(tolerance) > 0
+                    && !weekdayStep(expression, written, plain, m.start(), m.end())
+                    && !wholeQuotient(expression, written, plain.substring(m.end()))) {
                 out.add(new Mismatch(expression, m.group(4).trim(), format(exact, written.scale(), written.unit())));
             }
         }
         return out;
+    }
+
+    private static final Pattern BY_SEVEN = Pattern.compile("(?:[÷/]|除以)\\s*7\\s*\\z");
+    private static final Pattern WEEKDAYS = Pattern.compile("星期|礼拜|禮拜|[周週][几幾一二三四五六日]|\\d ?[个個]?整?[周週]|[余餘] ?\\d+ ?天"
+            + "|(?i:\\b(?:weekdays?|weeks?|remainder|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b)");
+    /** 同一句里带着币种的数，或算式紧前面写着是什么钱。 */
+    private static final Pattern MONEY = Pattern.compile("\\d ?[万萬亿億]? ?[元块塊]|[¥￥$€£]|(?i:\\b(?:usd|rmb|cny|hkd|eur|gbp|dollars?|yuan)\\b)");
+    private static final Pattern MONEY_BEFORE = Pattern.compile("(?:租金|工资|工資|薪|[单單总總房货貨原售均底]价|价[格款]|價[格款]|[费費](?!截止|期限|日)|金额|金額|货款|貨款|利息|违约金|違約金|赔偿|賠償|营收|收入|成本)[^，。；]{0,10}\\z"
+            + "|(?i:\\b(?:fees?|rates?|rents?|prices?|salar(?:y|ies)|wages?|costs?|amounts?|damages|interest|income|revenue)\\b)[^.;]{0,20}\\z");
+
+    /**
+     * 推算星期几的「÷ 7」：商取整、进一或直接写余数都有，不拿小数去比（dev-board#2588：对的星期被「更正」成错的）。
+     * 说的是钱的不算；写了商和余数的由 {@link #wholeQuotient} 逐个核对。
+     */
+    private static boolean weekdayStep(String expression, Num written, String text, int start, int end) {
+        Matcher d = DIVISION.matcher(expression);
+        if (!BY_SEVEN.matcher(expression).find() || !d.matches() || !written.unit().isEmpty() || REMAINDER.matcher(text.substring(end)).lookingAt()) return false;
+        BigDecimal days = parseNumber(d.group(1)).value(), seven = new BigDecimal(7), weeks = days.divideToIntegralValue(seven);
+        if (List.of(weeks, weeks.add(BigDecimal.ONE), days.remainder(seven)).stream().noneMatch(v -> v.compareTo(written.value()) == 0)) return false;
+        int from = start, to = end;
+        while (from > 0 && "。！？\n".indexOf(text.charAt(from - 1)) < 0) from--;
+        while (to < text.length() && "。！？\n".indexOf(text.charAt(to)) < 0) to++;
+        String sentence = text.substring(from, to);
+        return WEEKDAYS.matcher(sentence).find() && !MONEY.matcher(sentence).find() && !MONEY_BEFORE.matcher(text.substring(from, start)).find();
+    }
+
+    private static final Pattern DIVISION = Pattern.compile("(" + NUMBER + ")\\s*(?:[÷/]|除以)\\s*(" + NUMBER + ")");
+    private static final Pattern REMAINDER = Pattern.compile("\\s*(?:[个個]?\\p{IsHan}{0,2}|[A-Za-z]+)[\\s,，;；（(]*(?:[余餘]数?[为是]?|……|\\.{3}|…|(?i:remainder(?: of)?|rem\\.?|r\\.?|and|with))\\s*(\\d+)(?![\\d.%％])");
+    private static final Pattern WHOLE = Pattern.compile("[^。！？\\n]{0,8}?(?:取整|整数|整數|向[上下]|(?i:rounded|whole|full\\b))|\\s*[个個]?整?[周週]");
+
+    /** 「a ÷ b = q 余 r」「= q（取整）」：整除商写对了就不算错。「约 q」按舍入容差算，190 ÷ 100 ≈ 1 是错的。 */
+    private static boolean wholeQuotient(String expression, Num written, String after) {
+        Matcher d = DIVISION.matcher(expression);
+        if (!d.matches() || written.decimals() > 0 || !written.unit().isEmpty()) return false;
+        BigDecimal a = parseNumber(d.group(1)).value(), b = parseNumber(d.group(2)).value();
+        BigDecimal floor = a.divideToIntegralValue(b);
+        Matcher r = REMAINDER.matcher(after);
+        if (r.lookingAt()) return written.value().compareTo(floor) == 0 && new BigDecimal(r.group(1)).compareTo(a.remainder(b)) == 0;
+        return WHOLE.matcher(after).lookingAt()
+                && (written.value().compareTo(floor) == 0 || written.value().compareTo(floor.add(BigDecimal.ONE)) == 0);
     }
 
     /** 按给定单位写出一个基数值，保留 6 位有效数字。 */

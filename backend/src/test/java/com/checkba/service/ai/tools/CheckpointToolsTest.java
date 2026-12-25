@@ -83,9 +83,9 @@ class CheckpointToolsTest {
 
     @Test
     void explicitIntentRestoresCurrentSessionExactlyOnce() {
-        when(checkpoints.restore("conv-restore")).thenReturn("restored");
+        when(checkpoints.restore(org.mockito.ArgumentMatchers.eq("conv-restore"), any())).thenReturn("restored");
         assertEquals("restored", registry.execute("doc_restore_checkpoint", CONFIRMED, context).output());
-        verify(checkpoints).restore("conv-restore");
+        verify(checkpoints).restore(org.mockito.ArgumentMatchers.eq("conv-restore"), any());
         verifyNoMoreInteractions(checkpoints);
     }
 

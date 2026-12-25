@@ -6,11 +6,15 @@ package com.checkba.service;
 import com.checkba.model.entity.Tag;
 import com.checkba.repository.TagRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.function.Supplier;
 
 @Service
 @RequiredArgsConstructor
@@ -69,15 +73,30 @@ public class TagService {
         return tagRepository.save(tag);
     }
 
+    private TransactionTemplate transactions;
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager manager) {
+        this.transactions = new TransactionTemplate(manager);
+    }
+
+    /**
+     * Several files are tagged at once, often with the same new tag. Inside a caller's transaction this joins it, so the
+     * tag is rolled back with it; a lost race then fails that transaction, because only its owner could repeat it
+     * ({@link FirstCreate}).
+     */
+    private Tag firstCreate(Supplier<Tag> work) {
+        return transactions == null ? work.get() : FirstCreate.run(transactions, work);
+    }
+
     /**
      * 获取或创建标签（供 AI 工具 tag_file 使用）：按 projectId+name 找，找到就原样返回——
      * 同名不同型时复用既有标签、不改型，改型是用户在标签管理里的决定。
      * 没有则创建，isSystem=false，默认色按类型（调用方传了 color 则用调用方的）。
      */
-    @Transactional
     public Tag getOrCreateTag(Long projectId, String name, String type, String color) {
         validateType(type);
-        return tagRepository.findByProjectIdAndName(projectId, name)
+        return firstCreate(() -> tagRepository.findByProjectIdAndName(projectId, name)
                 .orElseGet(() -> {
                     Tag tag = new Tag();
                     tag.setProjectId(projectId);
@@ -88,7 +107,7 @@ public class TagService {
                     tag.setCreatedAt(LocalDateTime.now());
                     tag.setUpdatedAt(LocalDateTime.now());
                     return tagRepository.save(tag);
-                });
+                }));
     }
 
     private static String defaultColorForType(String type) {
@@ -104,9 +123,8 @@ public class TagService {
     /**
      * 获取或创建系统标签（如 "AI推荐"）
      */
-    @Transactional
     public Tag getOrCreateSystemTag(Long projectId, String name, String color) {
-        return tagRepository.findByProjectIdAndName(projectId, name)
+        return firstCreate(() -> tagRepository.findByProjectIdAndName(projectId, name)
                 .orElseGet(() -> {
                     Tag tag = new Tag();
                     tag.setProjectId(projectId);
@@ -117,11 +135,10 @@ public class TagService {
                     tag.setCreatedAt(LocalDateTime.now());
                     tag.setUpdatedAt(LocalDateTime.now());
                     return tagRepository.save(tag);
-                });
+                }));
     }
 
     /** Automatic capture tags use the same design default as other normal tags. */
-    @Transactional
     public Tag getOrCreateSystemTag(Long projectId,String name) {
         return getOrCreateSystemTag(projectId,name,DEFAULT_COLOR_NORMAL);
     }

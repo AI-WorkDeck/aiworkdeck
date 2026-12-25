@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -159,7 +160,7 @@ public class LitigationVisualService {
                     .map(p -> p.resolve("bin")).filter(Files::isDirectory).orElse(null);
             if (packBin != null) gv = packBin.toString();
         }
-        log.info("litviz runtime: dir={} python={} ({}) graphviz={}", dir, python, version, gv);
+        log.info("litviz runtime: dir={} python={} ({}) graphviz={}", LogSafe.home(dir), LogSafe.home(python), version, LogSafe.home(gv));
         return new Runtime(dir, python, version, gv);
     }
 
@@ -443,7 +444,7 @@ public class LitigationVisualService {
             return new Result(json.getBool("ok", false), json, stderr);
 
         } catch (Exception e) {
-            log.error("litviz 调用失败: {}", cmd, e);
+            log.error("litviz 调用失败: {} {} [{} args]", LogSafe.home(rt.python()), cliArgs.get(0), cliArgs.size(), LogSafe.trace(e));
             return new Result(false, JSONUtil.createObj().set("ok", false)
                     .set("error", e.getClass().getSimpleName() + ": " + e.getMessage()), "");
         } finally {

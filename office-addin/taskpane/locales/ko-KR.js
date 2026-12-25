@@ -482,7 +482,7 @@ export default {
   "transferNoFilesFound": "No transferable files in this project",
   "transferFileSizeTooLarge": "Exceeds the 200MB limit; not supported yet",
   "transferQuoteLoading": "Calculating cost…",
-  "transferQuoteLine": "Estimated cost: {credits} Credits (based on file size) · Relayed through the website server; charged from your account balance",
+  "transferQuoteLine": "예상 비용: {credits} Credits (파일 크기 기준) · 웹사이트 서버를 통해 중계되며 계정 잔액에서 차감됩니다",
   "transferConfirmPull": "Confirm pull",
   "transferConfirmPush": "Confirm push",
   "transferWaitingUpload": "Waiting for the other device to upload, keep this panel open…",

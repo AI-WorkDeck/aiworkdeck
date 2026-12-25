@@ -84,6 +84,8 @@ class FileToolsMoveToTrashTest {
 
         ProjectMemberService memberService = mock(ProjectMemberService.class);
         when(memberService.hasReadPermission(anyLong(), anyLong())).thenReturn(true);
+        when(memberService.hasWritePermission(anyLong(), anyLong())).thenReturn(true);
+        projectFileService.setProjectMembers(memberService);
         localProjects = new LocalProjectService(projectRepository, projectMemberRepository,
                 projectFileRepository, projectFileService, memberService, resolver,
                 mock(org.springframework.context.ApplicationEventPublisher.class),

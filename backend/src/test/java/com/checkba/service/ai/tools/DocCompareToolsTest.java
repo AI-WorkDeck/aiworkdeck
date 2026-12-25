@@ -112,7 +112,7 @@ class DocCompareToolsTest {
     @DisplayName("摘要：非 docx、跨项目无读权限的文件被拒")
     void rejectsNonDocxAndForeignProject() {
         assertTrue(tools.compare_docx_summary(1L, 3L, null).startsWith("Error"));
-        assertTrue(tools.compare_docx_summary(1L, 4L, null).contains("does not belong"));
+        assertTrue(tools.compare_docx_summary(1L, 4L, null).contains("File not found in database: 4"));
         assertTrue(tools.compare_docx_summary(null, 2L, null).startsWith("Error"));
     }
 

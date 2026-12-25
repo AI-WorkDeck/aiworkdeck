@@ -85,10 +85,15 @@ public class ChatSuggestionService {
             for (var item : feedback) context.append("Prior suggestion feedback: ").append(item.getOutcome())
                     .append("; proposed=").append(item.getText()).append("; user sent=")
                     .append(Objects.toString(item.getCorrection(), "")).append("\n");
+            String language = suggestionLanguage(history);
+            boolean english = !language.endsWith("Chinese");
             String text = PlatformAiUserScope.call(userId, () -> {
                 var response = models.getChatModel(chosen, Duration.ofSeconds(15), 256).generate(
                         SystemMessage.from("Suggest ONE likely next message the USER may want to send after this conversation. "
-                                + "Use the user's language and first-person user voice; maximum 120 characters. "
+                                + "Write it in " + language + "; keep names as they are; maximum 120 characters. "
+                                + "Write it as the lawyer speaking to the assistant, asking for the next piece of work "
+                                + "as an instruction. Never write as the assistant: no offers and no asking for permission. "
+                                + "Never write a date, a weekday or a word like today, tomorrow, next week, 明天, 本周: name the matter instead of the day (for example, list the materials to bring to court). "
                                 + "Output only the message, no quotes, headings, explanation or markup; output NONE if no useful next step. "
                                 + "Prefer a concrete continuation of the user's stated goal, never invent facts or approvals. "
                                 + "Do not repeat completed work; if the goal is complete and no natural next step exists, output NONE. "
@@ -100,7 +105,8 @@ public class ChatSuggestionService {
                         response.tokenUsage(), conversationId);
                 return response.content() == null ? null : response.content().text();
             });
-            text = validate(text);
+            text = inLanguage(validate(text), english);
+            if (text != null && SuggestionDates.mentionsADay(text)) return null;
             if (text == null || !"FINISHED".equals(runs.statusName(conversationId))) return null;
             var latest = messages.listByConversationIdPage(conversationId, null, 1);
             if (latest.isEmpty() || !source.getId().equals(latest.get(0).getId())) return null;
@@ -186,6 +192,24 @@ public class ChatSuggestionService {
         if (text.isBlank() || text.equalsIgnoreCase("NONE") || text.length() > 240
                 || text.contains("\n") || text.contains("<") || text.contains("```") || text.startsWith("{")) return null;
         return text;
+    }
+    /** 建议语用哪种语言：与回答里系统说明同一个判定（{@link AgentOrchestrator#inLanguageOf}），看用户最近那句话，判断不出用应用语言。 */
+    private static String suggestionLanguage(List<ProjectAiMessage> history) {
+        String asked = null;
+        for (ProjectAiMessage m : history) if ("USER".equals(m.getRole())) asked = visibleText(m.getContent());
+        return switch (AgentOrchestrator.inLanguageOf(asked, "简体", "other")) {
+            case "简体" -> "Simplified Chinese";
+            case "簡體" -> "Traditional Chinese";
+            default -> com.checkba.service.LangText.locale().isChinese() ? "English" : com.checkba.service.LangText.locale().englishName();
+        };
+    }
+    /** 语言不对的建议语不要：该是英文却基本是汉字，或该是中文却一个汉字都没有。 */
+    private static String inLanguage(String text, boolean english) {
+        if (text == null) return null;
+        int[] letters = ReplyLanguageCheck.count(text);   // {汉字, 拉丁字母}
+        boolean cjkUi = !com.checkba.service.LangText.locale().isChinese() && com.checkba.service.LangText.localeCode().matches("(?i)(ja|ko).*");
+        if (english) return !cjkUi && letters[0] > ReplyLanguageCheck.HAN_SHARE * (letters[0] + letters[1]) ? null : text;
+        return letters[0] == 0 ? null : text;
     }
     static String visibleText(String text) {
         if (text == null || text.length() > 100000) return "";

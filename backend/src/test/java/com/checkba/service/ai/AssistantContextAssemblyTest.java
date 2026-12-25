@@ -55,6 +55,9 @@ class AssistantContextAssemblyTest {
         assembler = new ContextAssemblerService(legal = mock(LegalTools.class), messages, mock(FileContextLoader.class),
                 new AiContextProperties(), skills, new ClientCapabilityService(), new InlineContentCache(), memory,
                 mock(ContextCompressor.class), language, mock(ChatModelFactory.class), projectFiles = mock(ProjectFileService.class));
+        var fileAccess = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(fileAccess.canRead(any(), any())).thenReturn(true);
+        assembler.setFileAccess(fileAccess);
         assistant = new UserAssistant();
         assistant.setId(5L);
         assistant.setUserId(1L);
@@ -89,6 +92,19 @@ class AssistantContextAssemblyTest {
         when(policy.isAssistantWorkspace(88L)).thenReturn(true);
         when(policy.assistantOf(88L, 1L)).thenReturn(Optional.of(assistant));
         when(policy.readableProjects(88L, 1L)).thenReturn(id -> id == 21L);
+    }
+
+    /** 律师看见的是案件名；模型读到的那条回答后面补上编号，普通对话不补。 */
+    @Test
+    void theAnswerTellsTheModelWhichMatterWasChosen() {
+        when(messages.listHistoryForAssembly("conv")).thenReturn(List.of(new com.checkba.repository.ProjectAiMessageRepository.HistoryLine("ASSISTANT",
+                "\n<question kind=\"ask_user\" id=\"ask-1\">哪个案件？\n<option matter=\"21\">张三案</option>\n<option>都要</option>\n</question>\n")));
+        String answer = "<ask_user_answer id=\"ask-1\">\nSelected:\n- 张三案\n</ask_user_answer>";
+        for (boolean assistantChat : new boolean[] {false, true}) {
+            if (assistantChat) chatWithAssistant();
+            var sent = assembler.assemble("conv", "run-1", answer, null, null, null, null, "88", AgentMode.AGENT, 1L, null);
+            assertEquals(assistantChat, sent.get(sent.size() - 1).toString().contains("[matterId=21：张三案]"));
+        }
     }
 
     @Test
@@ -135,7 +151,8 @@ class AssistantContextAssemblyTest {
 
     @Test
     void theAssistantIsToldNotToMentionInternalNumbersOrToolNames() {
-        bothLanguages(true, "不说内部编号和工具名", "Never mention internal numbers or tool names");
+        bothLanguages(true, "不说内部编号和工具名（案件 ID、文件 ID、某某工具都不提，回答和提问的选项里都一样）：只说案件名、文件名",
+                "Never mention internal numbers or tool names (matter IDs, file IDs, the names of tools), in answers or in the options of a question. Use the matter's name and the file's name");
     }
 
     @Test
@@ -338,5 +355,13 @@ class AssistantContextAssemblyTest {
             pool.shutdownNow();
             ProjectContextHolder.clear();
         }
+    }
+
+    /** 案件对话的日期规则：交办运行不挂（dev-board#2588）。 */
+    @Test
+    void anAssignmentRunHasNoMatterDatesRule() {
+        assertTrue(assemble("conv", AgentMode.ASK).contains("问到本案的日期、期限、近期安排时"));
+        when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        assertFalse(assemble("run-conv", AgentMode.ASK).contains("问到本案的日期、期限、近期安排时"));
     }
 }

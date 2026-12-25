@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.repository.ProjectAiMessageRepository;
 import lombok.RequiredArgsConstructor;
@@ -65,6 +66,13 @@ public class ProjectAiMessageService {
     private com.checkba.service.ai.AgentInboxService agentInboxService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ai.InlineContentCache inlineContentCache;
+    /** dev-board#2604: the AI-edit ledger's records go with the conversation. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.EditLedgerFiles editLedgerFiles;
+
+    void setEditLedgerFilesForTest(com.checkba.service.ai.EditLedgerFiles files) {
+        this.editLedgerFiles = files;
+    }
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.repository.ConversationSummaryRepository conversationSummaries;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -961,6 +969,7 @@ public class ProjectAiMessageService {
         if (agentInboxService != null) agentInboxService.deleteConversation(conversationId);
         if (conversationSummaries != null) conversationSummaries.deleteByConversationId(conversationId);
         if (inlineContentCache != null) inlineContentCache.evict(conversationId);
+        if (editLedgerFiles != null) editLedgerFiles.deleteConversation(conversationId);
         repository.deleteByConversationId(conversationId);
     }
 
@@ -1076,7 +1085,7 @@ public class ProjectAiMessageService {
             harnessEvolutionService.recordRollbackSignal(
                     conversationId, userId, target.getProjectId(), rolledBackUser, rolledBackAssistant);
         } catch (Exception e) {
-            log.debug("Skipped recording rollback evolution signal for {}: {}", conversationId, e.getMessage());
+            log.debug("Skipped recording rollback evolution signal for {}: {}", conversationId, LogSafe.why(e));
         }
     }
 

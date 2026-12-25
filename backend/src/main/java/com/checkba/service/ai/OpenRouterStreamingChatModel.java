@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.util.ProductIdentity;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -396,6 +397,24 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return this;
     }
 
+    /** 每次发送前执行，抛异常即不发（平台通道的同意闸）；没有为 null。 */
+    private volatile Runnable beforeSend;
+
+    OpenRouterStreamingChatModel withBeforeSend(Runnable gate) {
+        this.beforeSend = gate;
+        return this;
+    }
+
+    /** A resend is a new transfer: the check runs again. Returns the refusal, or null when it may go out. */
+    private RuntimeException refusedNow() {
+        try {
+            if (beforeSend != null) beforeSend.run();
+            return null;
+        } catch (RuntimeException e) {
+            return e;
+        }
+    }
+
     Integer defaultOutputCap() {
         return defaultOutputCap;
     }
@@ -493,6 +512,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
 
     private Inflight send(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                           Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler, String consultToolChoice) {
+        if (beforeSend != null) beforeSend.run();
         // 分界标记绝不能漏进报文，三条路各自处理（都在序列化之前做）：
         //   显式缓存（Anthropic/Qwen）→ 留着标记，markSystemForCaching 按它拆 content block；
         //   自动缓存且形态已验证 → 按标记拆成两条 system 消息（dev-board#750，见 splitVolatileSystem）；
@@ -578,6 +598,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 in = holder.get();
             }
             if (in == null || in.cancelled || !isConnectionLevelFailure(e) || !connectionRetryUsed.compareAndSet(false, true)) return false;
+            RuntimeException refused = refusedNow();
+            if (refused != null) { session.fail(refused); return true; }
             log.warn("Platform AI request {} failed at the connection level ({}); retrying once with the same request id",
                     requestId, e.getClass().getSimpleName());
             in.call = enqueue(transport, liveBody.get(), session, requestId, turnTag, null, null);
@@ -608,7 +630,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 && handler instanceof ReasoningStreamingHandler rh) {
             java.util.concurrent.atomic.AtomicBoolean used = new java.util.concurrent.atomic.AtomicBoolean(false);
             rh.bindProviderRequeue(providerRouting.requeueAfterSeconds(), () -> {
-                if (inflight.cancelled || !rh.mayResend() || !used.compareAndSet(false, true)) return false;
+                if (inflight.cancelled || !rh.mayResend() || refusedNow() != null || !used.compareAndSet(false, true)) return false;
                 StreamSession old = inflight.session;
                 // 判定与动作之间首字节恰好到了：不掐一条已经开始出字的流
                 if (old.sawContent || !old.supersede()) return false;   // 已经到终态（或已出首字节后收尾），不再重发
@@ -635,7 +657,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             srh.bindStallRequeue(() -> {
                 StreamSession old = inflight.session;
                 String from = old.provider;
-                if (inflight.cancelled || from == null || from.isBlank() || !srh.mayResend() || !stallUsed.compareAndSet(false, true)) return false;
+                if (inflight.cancelled || from == null || from.isBlank() || !srh.mayResend() || refusedNow() != null || !stallUsed.compareAndSet(false, true)) return false;
                 if (!old.supersede()) return false;   // 已到终态，不再重发
                 inflight.call.cancel();
                 StreamSession next = new StreamSession(handler, false);
@@ -685,6 +707,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         if (requestId != null) rb.header("X-Request-Id", requestId);
         if (turnTag != null) rb.header("X-AWD-Turn", turnTag);
         Request request = rb.build();
+        session.sentAtNanos = System.nanoTime();
+        session.requestChars = body.length();
         Call call = transport.newCall(request);
         call.enqueue(new Callback() {
             @Override
@@ -698,6 +722,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 boolean completed = false;
                 try (Response r = response) {
                     ResponseBody rb0 = r.body();
+                    session.responseId = r.header("X-Request-Id", requestId);
                     if (!r.isSuccessful()) {
                         String errBody = rb0 == null ? "" : rb0.string();
                         if (r.code() == 402 && onAffordRefusal != null && !call.isCanceled() && onAffordRefusal.test(errBody)) return;
@@ -877,7 +902,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         try {
             return COMPACT.writeValueAsString(requestObject);
         } catch (IOException e) {
-            log.warn("Compact serialization failed, falling back to the indent-then-compact path", e);
+            log.warn("Compact serialization failed, falling back to the indent-then-compact path", LogSafe.trace(e));
             return compact(Json.toJson(requestObject));
         }
     }
@@ -956,7 +981,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             }
             return body;
         } catch (Exception e) {
-            log.warn("Failed to mark system prompt for caching, sending request unmarked", e);
+            log.warn("Failed to mark system prompt for caching, sending request unmarked", LogSafe.trace(e));
             return body;
         }
     }
@@ -1266,8 +1291,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         /** 最后一个 usage 块里的 cost（已核过范围）；收尾时报给 handler。 */
         private volatile java.math.BigDecimal lastProviderCost;
         private volatile boolean generationReported;
-        /** 只用于日志（零留存拒绝）。 */
+        /** 以下四项只用于日志（零留存拒绝、服务商报错）。 */
         volatile String modelForLog;
+        volatile long sentAtNanos;
+        volatile int requestChars;
+        volatile String responseId;
 
         StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting) {
             this.handler = handler;
@@ -1314,7 +1342,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 root = LENIENT.readTree(payload);
             } catch (IOException e) {
                 if (privateWriting) log.warn("Unparseable writing SSE chunk ignored");
-                else log.warn("Unparseable SSE chunk ignored: {}", abbreviate(payload));
+                else log.warn("Unparseable SSE chunk ignored: {}", LogSafe.chars(payload));
                 return false;
             }
             // OpenRouter 会在 HTTP 200 之后用 data 事件送上游错误（{"error":{"code":429,...}}），
@@ -1330,7 +1358,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
             } catch (IOException e) {
                 if (privateWriting) log.warn("Writing SSE chunk does not fit ChatCompletionResponse, ignored");
-                else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", abbreviate(payload));
+                else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", LogSafe.chars(payload));
                 return false;
             }
             if (!generationReported && generationTag != null) {
@@ -1459,11 +1487,14 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     && LlmErrorClassifier.looksLikeDataPolicyRefusal(h.getMessage())) {
                 log.warn("Zero-data-retention refusal (no ZDR endpoint available): model={}", modelForLog);
             }
+            if (t instanceof OpenAiHttpException h) {
+                log.warn("Model call refused: model={} kind={} refusal={} provider={} ms={} requestChars={} {}", modelForLog,
+                        LlmErrorClassifier.classify(t), LlmErrorClassifier.refusal(h.getMessage()),
+                        LogSafe.provider(provider),
+                        (System.nanoTime() - sentAtNanos) / 1_000_000L, requestChars,
+                        LogSafe.upstream(h.code(), h.getMessage(), responseId));
+            }
             handler.onError(t);
-        }
-
-        private static String abbreviate(String s) {
-            return s.length() > 200 ? s.substring(0, 200) + "..." : s;
         }
     }
 }

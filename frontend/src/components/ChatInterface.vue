@@ -2285,9 +2285,9 @@ export default {
         s => s.source === 'auto' && !selectedSkillIds.value.includes(s.id)
       )
     )
-    // chip 行：手动在前（可移除），自动在后（新出现的会闪一下）
+    // chip 行：手动在前（可移除），自动在后（新出现的会闪一下）。助理对话里没有技能入口，自动命中的也不列：摘不掉、也没处看说明
     const skillChips = computed(() =>
-      skillDisabledByMode.value ? [] : [...selectedSkills.value, ...autoSkills.value]
+      skillDisabledByMode.value || props.assistantMode ? [] : [...selectedSkills.value, ...autoSkills.value]
     )
 
     // 已安装 Skill 为 0 时不显示选择器，避免输入区堆无用控件。

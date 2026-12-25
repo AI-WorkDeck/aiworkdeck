@@ -19,7 +19,7 @@ export default {
   "catalogImport": "استرداد الملف",
   "catalogFailed": "فشل النقل",
   "catalogPending": "لم يستجب الكمبيوتر. تحقق منه، ثم حدّث لإعادة المحاولة.",
-  "catalogQuote": "تكلفة هذا النقل {credits} من Credits. هل تريد المتابعة؟",
+  "catalogQuote": "تكلفة هذا النقل حوالي {credits} من Credits. هل تريد المتابعة؟",
   "catalogSaved": "تم حفظ الملف",
   "listPurpose": "ابحث عن المشاريع وبدّل بينها. تصفّح ملفات المشروع في Explorer.",
   "busyOpeningFile": "جارٍ فتح الملف…",

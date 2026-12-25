@@ -125,7 +125,7 @@ public class TextFileEditTools implements AgentToolComponent {
         if (fileId == null) return new Resolved(null, "Error: fileId is required.");
         Optional<ProjectFile> opt = projectFileRepository.findById(fileId);
         if (opt.isEmpty()) {
-            return new Resolved(null, "Error: 文件不存在，ID=" + fileId);
+            return new Resolved(null, ToolFileGuard.notInProject(fileId));
         }
         ProjectFile pf = opt.get();
         String denied = ToolFileGuard.rejectIfOutsideProject(pf);

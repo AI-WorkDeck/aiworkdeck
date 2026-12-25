@@ -106,14 +106,16 @@ public class ProjectOverviewController {
     public ResponseEntity<Map<String, Object>> overviewStats(
             @PathVariable Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
-        return ok(overviewService.stats(projectId));
+        Long userId = requireRead(projectId, sessionId);
+        return ok(overviewService.stats(projectId, userId));
     }
 
     /**
      * 日程与任务。B 期实现：换真查询，路径与响应形状一行不改，前端零改动。
      * 任务 CRUD 在 TaskController(/api/tasks)，这条列表端点仍留在
      * /api/projects/{projectId}/tasks，不迁移。
+     *
+     * 不拒 CLIENT，但客户只见标题、状态、日期（用户 2026-12-23 决定，过滤在 ProjectTaskService.forViewer）。
      *
      * from/to 可选（ISO 日期区间过滤），缺省不限，按 dueDate asc（dueTime asc nulls first）排序。
      */
@@ -124,35 +126,33 @@ public class ProjectOverviewController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @RequestParam(required = false) Long fileId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
+        Long userId = requireRead(projectId, sessionId);
         // fileId 可选（dev-board#895）：旧列 file_id 或关联表任一命中即返回，文件树「查看事项」用
-        List<Map<String, Object>> tasks = fileId == null
-                ? projectTaskService.listByProject(projectId, from, to)
-                : projectTaskService.listByProject(projectId, from, to, fileId);
+        List<Map<String, Object>> tasks = projectTaskService.listByProjectFor(userId, projectId, from, to, fileId);
         return ok(Map.of("tasks", tasks));
     }
 
     /**
      * 单项目事项概览计数（dev-board#895）：{overdue, today, week, nextDue}，形状同 GET /api/calendar/summary。
-     * 工作台 rail「日程」徽标用。读权限，不拒 CLIENT（与 /tasks 同口径）。
+     * 工作台 rail「日程」徽标用。读权限，不拒 CLIENT（与 /tasks 同口径：客户只见标题、状态、日期，看不到由「下一步」记下的事项）。
      */
     @GetMapping("/tasks/summary")
     public ResponseEntity<Map<String, Object>> tasksSummary(
             @PathVariable Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
-        return ok(projectTaskService.summarize(List.of(projectId)));
+        Long userId = requireRead(projectId, sessionId);
+        return ok(projectTaskService.summarize(userId, List.of(projectId)));
     }
 
     // ==================== 项目档案 ====================
 
-    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT。 */
+    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT，但「下一步」只给律师（对客户按未填返回）。 */
     @GetMapping("/profile")
     public ResponseEntity<Map<String, Object>> getProfile(
             @PathVariable Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
-        List<Map<String, Object>> fields = projectProfileService.getProfile(projectId);
+        Long userId = requireRead(projectId, sessionId);
+        List<Map<String, Object>> fields = projectProfileService.getProfileFor(userId, projectId);
         return ok(Map.of("fields", fields));
     }
 
@@ -171,7 +171,7 @@ public class ProjectOverviewController {
     // ==================== 会话列表 ====================
 
     /**
-     * 项目级 AI 对话历史（列表层，项目全员可见）。
+     * 项目级 AI 对话历史（列表层，项目里的律师都可见，客户不可见）。
      *
      * 与 user-scoped 的 GET /api/ai/conversations 是两条独立通道，后者一行不改。
      * 那条在无 session 时静默返回空数组（会被误诊成前端 bug）；这条必须抛「未登录」。
@@ -190,6 +190,10 @@ public class ProjectOverviewController {
             @RequestParam(required = false) String beforeId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireRead(projectId, sessionId);
+        // 客户不使用工作台的 AI，也不看律师的对话标题
+        if (projectMemberService.isClient(projectId, userId)) {
+            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You don't have permission to access this project"));
+        }
         return ok(projectAiMessageService.listProjectConversations(projectId, before, beforeId, limit, userId));
     }
 

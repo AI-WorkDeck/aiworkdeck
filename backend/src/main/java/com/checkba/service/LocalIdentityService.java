@@ -235,7 +235,7 @@ public class LocalIdentityService {
         }
         Resolution resolved = commit(user);
         cached = resolved;
-        log.info("单机模式：已选定本机身份 userId={} username={}", user.getId(), user.getUsername());
+        log.info("单机模式：已选定本机身份 userId={}", user.getId());
         return resolved;
     }
 
@@ -261,15 +261,15 @@ public class LocalIdentityService {
         List<Candidate> withData = candidates().stream().filter(Candidate::hasData).toList();
         if (withData.size() == 1) {
             Candidate only = withData.get(0);
-            log.info("单机模式：唯一有数据的账号 {}（id={}，{} 项目 / {} 文件）已选为本机工作区",
-                    only.username(), only.userId(), only.projectCount(), only.fileCount());
+            log.info("单机模式：唯一有数据的账号（id={}，{} 项目 / {} 文件）已选为本机工作区",
+                    only.userId(), only.projectCount(), only.fileCount());
             return commit(userRepository.findById(only.userId()).orElseThrow());
         }
         if (withData.size() > 1) {
             Candidate top = withData.get(0);
             log.warn("单机模式：检测到 {} 个有数据的历史账号，等待用户选定本机工作区；"
-                            + "选定前临时落在数据量最大的 {}（id={}）",
-                    withData.size(), top.username(), top.userId());
+                            + "选定前临时落在数据量最大的账号（id={}）",
+                    withData.size(), top.userId());
             // 临时落点不写持久化——用户的选择才算数
             return new Resolution(top.userId(), true);
         }

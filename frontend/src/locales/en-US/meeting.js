@@ -131,7 +131,7 @@ export default {
   paidConfirmTitle: 'Submit cloud transcription',
   paidConfirmBody: 'AI WorkDeck will transcribe this for you and bill Credits from your account balance by audio duration. The charge is held as soon as it is submitted, and processing may still be charged when no speech is detected.',
   paidConfirmDuration: 'Audio length: {duration}',
-  paidConfirmEstimate: 'Estimated cost: about {credits} Credits (rounded up to whole minutes; the final charge may differ)',
+  paidConfirmEstimate: 'Estimated cost: about {credits} Credits (the final charge may differ)',
   paidConfirmPerMinute: 'Rate: about {credits} Credits per minute (the final charge may differ)',
   paidConfirmInsufficient: 'Insufficient balance: the estimated cost exceeds your account balance, so transcription may not complete.',
   paidConfirmLocalHint: 'To keep the audio on this device and spend no Credits, cancel, then turn on "Keep recordings on this device" under Voice > Meeting Recording to transcribe locally.',

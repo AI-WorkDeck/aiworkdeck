@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "클라우드 전사 제출",
   "paidConfirmBody": "AI WorkDeck이 대신 전사하며 오디오 길이에 따라 계정 잔액에서 Credits가 차감됩니다. 제출 즉시 요금이 예약되며, 음성이 감지되지 않더라도 처리 시간에 따라 요금이 부과될 수 있습니다.",
   "paidConfirmDuration": "오디오 길이: {duration}",
-  "paidConfirmEstimate": "예상 비용: 약 {credits} Credits (분 단위로 올림하여 산정하며 실제 청구 금액은 다를 수 있음)",
+  "paidConfirmEstimate": "예상 비용: 약 {credits} Credits (실제 청구 금액은 다를 수 있음)",
   "paidConfirmPerMinute": "단가: 분당 약 {credits} Credits (실제 청구 금액은 다를 수 있음)",
   "paidConfirmInsufficient": "잔액 부족: 예상 비용이 계정 잔액을 초과하여 전사가 완료되지 않을 수 있습니다.",
   "paidConfirmLocalHint": "오디오를 기기 외부로 보내지 않고 Credits도 사용하지 않으려면 취소한 뒤 \"음성 > 회의 녹음\"에서 \"녹음 파일을 이 기기에 보관\"을 켜서 기기 내 전사를 사용하세요.",

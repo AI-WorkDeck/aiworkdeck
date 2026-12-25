@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Bulut transkripsiyonunu gönder",
   "paidConfirmBody": "AI WorkDeck bunu sizin için transkribe edecek ve ses süresine göre hesap bakiyenizden Credits düşecektir. Ücret gönderildiği anda bloke edilir ve konuşma tespit edilmese bile işlem süresi ücretlendirilebilir.",
   "paidConfirmDuration": "Ses süresi: {duration}",
-  "paidConfirmEstimate": "Tahmini maliyet: yaklaşık {credits} Credits (tam dakikalara yukarı yuvarlanır; nihai ücret farklılık gösterebilir)",
+  "paidConfirmEstimate": "Tahmini maliyet: yaklaşık {credits} Credits (nihai ücret farklılık gösterebilir)",
   "paidConfirmPerMinute": "Tarife: dakikada yaklaşık {credits} Credits (nihai ücret farklılık gösterebilir)",
   "paidConfirmInsufficient": "Yetersiz bakiye: tahmini maliyet hesap bakiyenizi aşıyor, transkripsiyon tamamlanamayabilir.",
   "paidConfirmLocalHint": "Sesi bu cihazda tutmak ve hiç Credits harcamamak için iptal edin, ardından yerel olarak transkribe etmek üzere Ses > Toplantı Kaydı altındaki \"Kayıtları bu cihazda tut\" seçeneğini açın.",

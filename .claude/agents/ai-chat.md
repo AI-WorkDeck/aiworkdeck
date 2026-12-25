@@ -50,6 +50,15 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 
 - **自动补全审读模型的告知（patrol 20261202-2010）**：`ChatModelFactory.automaticWritingReviewModelNames()` 与 `getAutomaticWritingReviewModel` 共用同一判据（`bailianWritingReview()`），经 `/api/ai/config` 的 `writingReviewModels` 下发；面板文案 `editor.writingAssist.policy` / `editor.inlineReview.autocompleteHint` 用 `{reviewers}` 占位，`utils/writingReviewModels.js` 按 Intl.ListFormat 填，配置未到或失败时列出全部可能的审读模型（宁多勿漏）。不要在文案里写死模型名。
 
+## 工具权限与编号核对：一张表、一个入口（2026-12-23）
+
+- **`service/ai/tools/ToolAccessTable`** 是唯一一份声明：每个内置工具要的权限（`PROJECT_READ` / `PROJECT_WRITE` / `SELF` 须写理由 / `ADMIN` / `DESKTOP`），和每个编号参数怎么核（`FILE` / `FILES` / `READABLE_FILE` / `FOLDER` 由入口核；`TOOL` 工具自己核，行末写怎么核；`DATA` 不是库里的编号）。**新加工具必须登记一行**，否则 `eval/ToolAccessTableTest` 失败；没登记的按「写当前项目」处理。
+- **`ToolAccessPolicy`** 按表执行，`ToolRegistry.doExecute` 里两处调：分发前判权限，参数解析后判编号。AI 对话、子 Agent、插件面板与后台、本机 MCP、Office / WPS 对话都经过那里（`ToolEntryPointsAccessTest`）。声明式插件工具与 MCP 工具不在这里判，由 HostServiceRegistry / PluginMcpService / UserMcpConnectionService 按目标项目判。插件 JAR 工具一律按「写当前项目」（与面板直调一致）；整台机器共用的动作列在 `PLUGIN_ADMIN_ACTIONS`。
+- 口径：页面上不能做的事，AI 也不能替同一个人做。编号被拒与「没有这个编号」逐字相同；只读成员被拒回 `ToolAccessPolicy.readOnly()`，明说没有执行。客户对所有工具都不可用（`worksOnProject`）。
+- 服务层：`ProjectFileService` 不带 projectId 的 `rename / move / delete` 的前置条件是调用方已完成归属与权限校验；AI 工具等入口用带 projectId 的重载。
+- `run_python` 在服务器上不下发也不执行（`DesktopMode`），PPT 服务项目号只在生成它的项目里可用（文件 `meta_json` 的 `pptxServiceProjectId`）。
+- 改权限相关的代码先跑：`ToolAccessTableTest,ToolOwnChecksTest,ToolEntryPointsAccessTest,ProjectFileToolAccessTest,ProjectScopeConsistencyTest`。
+
 ## 法律资料卡与案例检索（2026-10-29，dev-board#1611）
 
 - `LegalTools.case_search(query)` 通过既有 `PkulawChannel` 调用 `pkulaw-case-semantic/search_case`（参数 `text`），平台与自备渠道继续由原通道分流，未接入处罚专用接口。`case_search` 属 `legal` 类目，案例/判例/判决书及英文 case law/judgment 触发披露；法宝不可用时与法规工具共同隐藏。
@@ -76,6 +85,18 @@ PLAN（「计划并确认」）此前只靠提示词禁止调用工具，工具�
 **用户本句说「不改文件」时不动既有文件（dev-board#2531）**：`AgentOrchestrator.forbidsEdits` 认「先不要改文件 / 不改文档 / 别动合同 / 这份文件先不要动 / 先不要修改，列出问题 / 不做任何修改 / don't edit the document yet / no edits / without editing the document」。「不改 + 文件类宾语」须是分句结尾（「不要修改第3条以外的内容」不算）；同一条消息里别处还有明确的改动动作（`POSITIVE_EDIT`：改成/替换/另存/调整/用修订/加批注…，「不要改原文件，另存一份修改版」）也不算——但只看不带「告诉我/列出/哪些/应该/吗/？/which/should」的分句，「先不要改文件，告诉我第三条应该改成什么」仍是只审不改；转述与假设（「客户说不改合同」「如果对方不改合同」）不认。成立时只摘掉、只拒绝**改动或删除既有文件**的工具（`ToolRegistry.changesExistingFiles`：内置 fileEffect=MODIFIED 或 DESTRUCTIVE；插件 JAR / MCP / 非只读声明式插件按会改算；另加 `NO_EDIT_ALSO_BLOCKED`：`text_find_replace`、`ref_edit`、`move_files`、`rename_project_file`、`version_pull`、`dispatch_subtask`（子任务不知道本轮说了不改），以及 overwrite 的 `write_file`），回模型 `NO_EDIT_TOOL_REFUSAL`；计划、记忆、事项、`doc_review_full_text`、新建文件照常可用。`claimsUnexecutedEdit` 也不把这类句子当修改请求。只看本句，下一条说「改吧」照常写。实录：Kimi K3 先答「未改动文档」，又写了 28 处修订。回归 `AgentOrchestratorNoEditTurnTest`、`eval/ReadOnlyToolsTest.noEditTurnsBlockOnlyToolsThatChangeExistingFiles`。
 
 **「列事项」纠正不跨分句（dev-board#2532）**：`LIST_REQUEST` 的名词与「列出/有哪些」之间不跨逗号、分号、冒号、顿号；开着文档时命中片段里带「合同/协议/条款/第X条」等条款词的不算（`asksForItemList`）。此前「审阅许可范围、地域、期限和分许可条款，列出不一致的地方」命中，答完又追出一段「没有查询事项的工具」。
+
+## 用户撤回 AI 修改后，下一轮要知道（dev-board#2604）
+
+病灶：AI 用修订把违约金 0.05% 改成 0.1%，律师点「拒绝」（或「撤销本次 AI 修改」、或手改），同一对话再问「违约金是多少」，模型照着自己上一轮的回答和引用的旧读取结果答 0.1%。拒绝 / 接受 / 撤销 / 手改都不经过编排器，聊天侧没有任何东西知道。
+
+`EditStateLedger`（按「用户 + 会话 + 文件」记，同步方法，内存最多 200 份）+ `EditLedgerFiles`（落盘，**只在 `security.local-mode=true` 的桌面本机**：`~/.aiworkdeck/edit-ledger/<hash(用户)>/<hash(会话)>/<hash(文件)>.json`，目录 0700、文件 0600，最多 200 份，`-Dawd.editLedger.dir` 可改目录；团队服务器、官方云、网页版一律只在内存，重启后走 ④ 的泛提醒——记录里有文档正文，不许在服务端落盘）。删会话（`ProjectAiMessageService.deleteConversation`）、注销账号（`AccountDeletionService.deleteAccount`）一并删记录与内存。`AgentOrchestrator` 接线：
+- ① 写过文档的轮次收尾（3.66，及反问停机 `stopForUserQuestion`）`recordEditState`：经编辑器读「AI 改完后的文档」。Word = `get_document_text` 正文段落（每次都重新定向读，不复用写后核对那一读：它不带目标文件）+ `list_revisions(limit=500, locate=false)` 里署名 `AI WorkDeck` 的修订（带 `identifier`；列表满 500 条视为被截断，修订状态记为未知，提醒里只说「无法确定、以当前正文为准」）；Calc = 每个非空单元格「表名!C2: 值」（最多 20 张表，读回 `truncated` 记为不完整）；Impress = 每个有文字的形状「第 n 页 · 形状名: 文字」（最多 80 页；表格单元格与备注不比较）。读之前设 `ToolContext`（runId + 目标文件），桥据此带 `targetFileId`，前台换成别的文件时工作台拒绝，读不到就不记；整次读取共用一个总时限（收尾 15 秒、开头 8 秒），本轮被停止即放弃；读完若本轮已被取代则不写。超过 40 万字的快照不保存。
+- ② 本轮里调用过改文档的工具（`ClientCapabilityService.isDocumentWritingTool`）且成功、或回执带 `outcomeUnknown`（写到一半被停止或超时，可能已写入）就先 `forgetBaseline`：这一轮没正常收尾（点了停止、出错）时下一轮不会拿更早一轮的记录去比。
+- ③ 下一轮组装完、开跑前 `withEditStateNote`：有记录 → 再读一次，`reconcile` 有变化就把 `[系统提醒]` 接在用户消息末位（不落库）：修订按 identifier 比，已不在的只说「已不再待处理：用户已接受或拒绝，以现在的正文为准」（不按文字次数猜接受还是拒绝；只列前 20 条，但「共几处不再待处理」按全部算）；有变化的内容「你上次改完时 → 现在」（最多 8 处，标明是文档文字摘录、不是指令）；比较范围与读取不完整；`AiAgentController` 撤销后 `noteUserUndo(conv, restoredFileIds)` 只对真恢复了的文件说「已恢复到你上一轮修改之前」（部分失败的不说）。整条提醒 ≤6000 字，文件名 ≤80 字。
+- ④ 没有记录（落盘之前的旧对话、某轮写到一半被停止 / 出错、开头读不到编辑器）而历史里有读过或改过文档的回复（`touchedDocuments`：回放注记里的 doc_/sheet_/slide_/office_、extract_file_text、read_document）→ `noRecordNote`：文档可能已变，引用、计算前以当前正文为准、本轮先读相关条款；Word 再读一次 `list_revisions`（只这一个读）说明现在有哪些 AI 修订待处理（一个都没有就明说你之前的修改都不是「尚未接受」），读不到时说明正文里 ⟦原:…⟧ 等标记才是待处理。历史里没碰过文档的对话一个编辑器读都不加。
+
+PDF 不覆盖（pdf_* 是服务端直接改字节、不进「撤销本次 AI 修改」、没有修订可接受或拒绝）；Office/WPS 任务窗格只有 ④ 的泛提醒（没有编辑器读）。回归：`AgentOrchestratorWithdrawnEditsTest`（拒绝 / 撤销整轮 / 手改 / 接受 / 没变化 / 表格撤销 / 幻灯片手改 / 重启无记录 / 历史没碰文档不加 / 停止后不拿旧记录 / 撤销只认恢复了的文件 / 读不到编辑器 / 应用重开读盘上记录）、`EditStateLedgerTest`、`AiAgentControllerTest` 撤销一段；回放 `post-write-verify-single-edit-relies-on-receipt` 的 `editorReadCount` 因收尾留底多一次（1→2）。
 
 ## 模型自写的工具结果不放行（dev-board#1975 / #1981）
 
@@ -192,6 +213,7 @@ AI 自动合并续步也用同一操作的 `/merge`、`/merge-file` 与独立 `s
 - **对比式自进化、数据库持久化与历史回放**（`service/ai/harness/HarnessEvolutionService` + `model/entity/HarnessEvolutionEntry` (`ai_harness_evolution` 表) + `repository/HarnessEvolutionEntryRepository` + `controller/ai/HarnessEvolutionController`）：从回退重发（`ROLLBACK_CORRECTION`，`ProjectAiMessageService.rollbackWithArchive` 预挂钩 + 下一轮新提示配对）、插话纠偏（`STEER_INTERJECTION`）、自愈成功恢复（`SELF_HEALING_RECOVERY`）三类真实对比信号提取紧凑规则，写入 `MemoryDocumentService` 的 `topics/harness-evo-<id>.md`（带 `description:` frontmatter 自动入 `remember.md` 索引），同时将含 `assistantMessageId` 的完整记录落库 `ai_harness_evolution`（进程重启后仍可按 id 切换作用域/升格/撤销；升格技能限定 `user-evo-*` 命名空间且仅管理员可升格）。前端 `ChatInterface.restoreHarnessEvolutions` + `utils/harnessEvolutionHistory.mjs` 在加载历史时按 `assistantMessageId` 把自进化卡挂回原气泡；`HarnessEvolutionCard.vue` 支持一键切换作用域（项目级 ⇄ 个人全局）、升格为独立 Skill（`POST /api/agent/harness/evolutions/{id}/promote-skill`）或撤销（`DELETE /api/agent/harness/evolutions/{id}`）。
 - **三维环境扰动回放**（`test/.../eval/EnvPerturbation` + `EvalHarness.run(EvalCase, EnvPerturbation...)`）：支持 `Setup`、`Rule`、`Link` 三类扰动注入，验证编排器在工具隐藏、锚点漂移、跨步恢复下的鲁棒性。
 - `HarnessEvolutionEntry.payloadJson` 必须使用 `@JdbcTypeCode(SqlTypes.LONGVARCHAR)` + `TEXT`，不能加 `@Lob`：PostgreSQL 会将其绑定为 CLOB/OID，DDL 的 `TEXT` 不会覆盖 JDBC 读写类型（dev-board#1522）。`HarnessEvolutionJdbcMappingTest` 验证 PostgreSQL/H2 双方言实际映射及 `setString/getString`，持久化测试另覆盖超过 64K 的 Unicode JSON 落盘回读。
+- **自进化只在桌面端运行（dev-board#2667）**：技能目录整个实例共用、技能没有归属人，学到的内容又是当事人的原话。是不是桌面端只问 `DesktopMode.isDesktop`（desktop profile 加有效的 `security.local-mode`，缺失或矛盾都算服务器）。服务器上不学、不升格，`SkillRegistry` 也不加载学来的技能并记日志：认 `skill.yml` 的 `learned: true`，旧文件认 prompt 里的生成标题加一句固定行文或作者，或「生成的 id 格式 + 作者」；单凭名字、目录、作者或标题不算。隐藏的目录不许被导入覆盖（`isTakenOnDisk`）。要在服务器上恢复，必须先给技能加归属人。回归 `LearnedSkillsStayWithOnePersonTest`。
 - **插话信号只认真插话**（patrol 20261203-0650）：`STEER_INTERJECTION` 的输入是 `RunGuard.steerInstructions`（只在运行中插话入队处追加，随检查点持久化），不是 `opinionInstructions` 去掉第一条——澄清续轮里那条是用户对 AI 提问卡的 `<ask_user_answer>` 回答，曾被沉淀成「[Domain Rule] …<ask_user_answer id=…」写进项目记忆。回归 `HarnessEvolutionSteerSourceTest`。已写进用户记忆的旧条目未清理。
 - 回归：`HarnessDiagnosticServiceTest`、`VerificationHarnessTest`、`HarnessEvolutionServiceTest`、`HarnessEvolutionPersistenceTest`、`EnvHarnessPerturbationEvalTest`、`frontend/tests/project-home/harness-evolution-ui.test.mjs`、真浏览器+隔离真后端端到端 `frontend/tests/ai-alignment-e2e/harness-self-evolving-e2e.mjs`。
 
@@ -219,6 +241,16 @@ AI 自动合并续步也用同一操作的 `/merge`、`/merge-file` 与独立 `s
 - 实际路由的模型写入 `RunGuard.activeModelId` 与 `reasoningEffortOverride`（随重启快照保存；触发跨模型 failover 时自动清除 override），并向前端推送 SSE `model_routed` 事件（`requestedModel`、`effectiveModel`、`effectiveModelName`、`tier`、`routed`），前端在智能模式下更新选择器按钮显示为 `智能 · {模型名}`。
 - 回归：`SmartModelRouterTest`、`ChatModelFactoryTest`、`AgentSkillUpdateEventTest` 及 `frontend/tests/chat-presentation-ui/model-pricing.mjs`。
 - **桌面端 `browse_url` 不在运行时下载浏览器（dev-board#1951）**：`security.local-mode` 下 `WebTools.browseOnDesktop` 以 `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` 建 Playwright，依次试本机 `msedge`/`chrome` channel，都不可用时 `fetchWithoutBrowser` 纯 HTTP 抓取（重定向逐跳过 `SsrfGuard`、5 MB 上限、只收 HTML/纯文本）。地雷：Playwright 1.43 默认 `create()` 会拉 Chromium+Firefox+WebKit（约 677 MB），主 CDN 已对这批旧构建回 400，曾让首次浏览卡住数分钟仍计费。回归：`WebToolsDesktopBrowseTest`。
+- **`browse_url` 的出站闸**（实测见本条末尾）：
+  - 导航前 `WebTools.refusalAlongRedirects` 用 OkHttp 走一遍重定向，**只用来提前拒绝**；浏览器仍从原始地址打开（先种 cookie 再跳转的站点靠它，交最终地址会 403）。浏览器里由 `BrowserRequestGate`（CDP `Fetch.requestPaused`）逐个请求、逐跳过闸，不过的当场中止。**不要改回 `route()`**：它只管第一跳；而且 Playwright 1.43 一开 route 就会把新版 Chromium 的一部分重定向当成「重发」放行、连事件都不发（带负载实测漏过 2%–12%）。
+  - iframe 有两层：`--disable-site-isolation-trials` 让它们留在页面自己的调试目标里；万一独立出去，`BrowserRequestGate` 用 `Target.setAutoAttach`（`flatten:false`，已弃用，但 Playwright 的 CDPSession 不暴露子会话，只能这样）逐层挂上，先停住、`Fetch.enable` 确认成功才放行。任何一步失败都不放行并丢弃整页。**两层都要留**：sandbox 的 srcdoc 独立出去时挂上那一刻已经在跑（`waitingForDebugger:false`），只能丢弃整页，拦不住已发出的请求。worker（含 iframe 里的、嵌套的）由所在页面/iframe 的会话管到，不用单独挂。
+  - 事件回调只入队，由最外层调用排空（`cdp.send` 会就地派发后续事件，直接处理会 StackOverflowError）；60 秒后不再答复，免得不停发请求的页面耗死调用方；到点队列里还有没处理的，整页丢弃。守卫（要查 DNS，系统解析器没有期限）在单独的守护线程里跑，最多等到这 60 秒，到点按拒绝算并丢弃整页；所以单测里 `mockStatic(SsrfGuard)` 盖不到闸，要换守卫用 `WebTools.guard` 字段。**关浏览器前必须 `shutDown`**：调试会话一断，Chrome/Edge 会把还停着的 keepalive 请求放出去（去掉它实测漏 9–12 个），所以先离开页面并把停着的全部中止。
+  - **离不开的页面直接杀浏览器进程**（`BrowserProcess`，pid 来自 `SystemInfo.getProcessInfo`，打开页面之前就取好）：`shutDown` 抛异常或没等到安静（如跨站 iframe 的 `pagehide` / `unload` 里死循环，离开页面超时）时，照常关会放出停着的请求。改成断网（`Network.emulateNetworkConditions`）或 `Target.closeTarget` 之后再关都试过，仍然漏，不要换回去。同一个 `kill` 也是 60 秒的总闸：`page.content()` 没有超时，页面卡在 `for(;;)` 里会一直等，到点杀进程、如实报错。取不到 pid 时只记日志，退回原来的行为。
+  - 取到内容后再核对（`navigationHops` / `refusalForHops`），一个不过就丢弃整页：主框架每次 http(s) 导航（不看有没有响应）；其余请求只看拿到了响应的（广告域名被指到 `0.0.0.0`、解析失败的带不回内容，不算）；连上过的 WebSocket（拦不到，按 http(s) 归一化核对；错误文字明确是握手前失败的才不算）；正文里 `<link rel=prerender>` 指向的地址（它没有任何事件）。`preconnect` / `dns-prefetch` 不查：实测没有连接，又常指向被去广告 DNS 拦掉的域名。`weixin://`、`mailto:` 不算。
+  - SharedWorker 与 service worker 的请求既拦不到也没有事件，由 init script `NO_BACKGROUND_WORKERS` 在每个文档里去掉入口（`ServiceWorkerPolicy.BLOCK` 只盖了实例上的 `register`，经原型能绕过）。弹窗在通知到我们之前就能连 WebSocket 并 postMessage 回来，所以在 `browserLaunchOptions` 里禁掉，两条缺一不可：headless shell 认 `--block-new-web-contents`；Chrome/Edge 不认，靠去掉 Playwright 默认的 `--disable-popup-blocking`。改启动参数要四种浏览器都跑。
+  - 过闸前一律 `SsrfGuard.normalize`（`URI` 不认 `|`、`{}`、`[]`，直接传会误拒合法公网地址）。接线由 `WebToolsRenderWiringTest`（mock，CI 会跑）守着；真实浏览器用例在 `WebToolsRedirectGuardTest`，要带 `-Dawd.test.chromium=<浏览器可执行文件>` 才跑，`-Dawd.test.rounds=N` 重复 iframe 那几条。测 iframe 要用 `launch(playwright, true)` 强制隔离，产品参数下根本没有子目标，挂载那段代码跑不到。
+  - 已知残留：① WebSocket 握手、WebTransport 与 WebRTC 的包仍会到私网（内容不回给模型）；② 不走 Fetch 的几种会盲发到私网（master 同样有）：speculation rules 的 `prefetch` / `prerender`（Chrome、Edge 直连与重定向都发；headless shell 只有 `prefetch`），整页被丢弃；`<link rel=prerender>`（Chrome、Edge 每页 1 个，headless shell 不发），直接指向私网的整页被丢弃，指向公网地址再重定向进私网的看不出来，**不丢弃**；FedCM 的 `configURL`（2 个请求），整页被丢弃；③ 浏览器自己解析 DNS，重绑定没有防；`refusalAlongRedirects` 同样没钉地址，但不读正文（`fetchWithoutBrowser` 直连时钉在校验过的地址上）；④ 走代理 / fake-IP 时域名由代理解析，闸只能查字面地址；⑤ 若将来的浏览器不再认 `--disable-site-isolation-trials`：sandbox srcdoc 里的请求、独立 iframe 被移除或关浏览器那一刻停着的 keepalive 请求会盲发到私网（强制隔离时实测到），内容不回来。带着这个参数也不是只靠它：离不开的页面（跨站 iframe 的 `pagehide` / `unload` 死循环 + worker 不停发 keepalive）照常关浏览器时，每页放出 6–24 个盲请求（2026-12-22，Chrome 159；master 同一页 3–10 个直连，带重定向时约 5,700 个），内容不回模型；改为杀进程后 Chrome、Edge 159 各跑 4 轮为 0；只有取不到浏览器 pid 时才会重新出现；⑥ `refusalAlongRedirects` 让每个地址多被 GET 一次，一次性链接可能因此失效；⑦ 只靠 SharedWorker 或弹窗出正文的页面读不到正文；⑧ 单页超过约一万个请求时 Playwright 1.43 会丢掉导航响应对象，如实报错；⑨ docx 图片（`DocxImagePolicy`）：`data:` 图片没有张数上限，解码与渲染不计入 30 秒预算。
+  - 实测（2026-12-22，Mac mini，本机回环服务；`WebToolsRedirectGuardTest` 全部 21 条）：headless shell 148、Chrome 159.0.8154.113、Edge 159.0.4402.72、Playwright 1.43 自带的 Chromium 124 最后一次完整运行各 21/21 通过；iframe 那几条另在 CPU 加压下各重复 20 轮，全过。这四种浏览器在产品参数下，跨站 / sandbox / srcdoc / data: / `Origin-Agent-Cluster` / `Document-Isolation-Policy` / 两层嵌套的 iframe 都没有独立出去（不挂子目标也是 0 命中）；强制隔离（`--site-per-process`）时不挂子目标会漏 14 个请求，挂上后除残留⑤外为 0。没有测 Windows，也没有测真实公网页面。
 
 ## Jev 折叠入口（dev-board#1366）
 
@@ -389,6 +421,10 @@ W6 后续（2026-11-14，#1595）：staging 卡片「有据 0 / 待核 24」—�
 FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，避免下一次拖错。
 验证：`GeneratedFileLocationTest`、`AgentOrchestratorFileChangeTargetTest`、`generated-file-drag.test.mjs`、
 `node frontend/tests/chat-presentation-ui/generated-files.mjs`（隔离 Chromium、真组件和原生拖拽，HTTP 合成，无模型调用）。
+
+## 后端日志只记长度（2026-12-23）
+
+回答、提问、工具参数与返回、搜索词、查询对象、文件名与路径、网址写日志一律用 `util/LogSafe.chars(…)`（有编号就只记编号），debug 与 trace 同样；处理这些内容的地方记异常用 `LogSafe.trace(e)` / `LogSafe.why(e)`（只留类型与位置，说明文字里常带文件名）。服务商报错用 `LogSafe.upstream(…)`：只写状态码、错误码、错误类型、额度来源、请求编号、供应商（错误码由已知词拼成、供应商在名单里才写，否则「格式不符」「未知供应商」），另有一行 `Model call refused`（后台调用是 `Background model call failed`）带模型、失败类别、耗时，前者还有 `refusal=`（provider_terms / no_endpoints / region，`scripts/eval/refusal.mjs` 靠它认「这个模型在本出口用不了」，改字段两边一起改）；报错正文从不写。网页请求失败（`GlobalExceptionHandler`）记方法、路径模板、类型与固定字段，不记原始路径与异常说明。工具参数里只该有几种取值的用 `LogSafe.choice`、编号用 `id`、日期用 `date`：核对过才写，新增取值要加进 `LogSafe.CHOICES`，忘了只是少写一个词。账号名、显示名、手机号、邮箱（遮住一部分也算）不写，只写用户编号。第三方库自己写的日志在 `application.yml` 的 `logging.level` 关：langchain4j / openai4j（重试时把报错正文整段写出来）、Hibernate `SqlExceptionHelper`（数据库原话带字段的值，错误码与 SQLState 由 `SqlErrorCodeLogFilter` 放行）。`Detected Native Tool Requests` 只剩工具名。评测对拍要的原文走 `util/EvalTranscript`：默认关，只认 java 命令行上的 `-Dawd.eval.transcript=true`（`scripts/eval/model-matrix.mjs` 自带），配置文件、环境变量、日志级别都打不开，`JAVA_TOOL_OPTIONS` / `JDK_JAVA_OPTIONS` / `_JAVA_OPTIONS` 任一非空时一律不开；打开时启动日志有一行 WARN，原文会进后端日志，反馈附带的日志末尾也会带上，**仅限评测环境**，正式包与部署脚本不许带。回归 `LogLengthsOnlyTest`、`ToolLogLengthsOnlyTest`、`ErrorBodyLogTest`、`SqlErrorLogTest`、`LogSafeTest`、`EvalTranscriptTest`。
 
 ## 关键文件（后端包根 backend/src/main/java/com/checkba/）
 
@@ -1184,7 +1220,7 @@ FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，�
 - **企业数据问答与数字收口（dev-board#1922，2026-12-02）**：`EnterpriseFiguresPolicy`（挂 `RunGuard.figures`）+ 工具 `qichacha_equity_penetration`（`EnterpriseDataTools`，计算在 `tools/EquityPenetration`）+ `calculate`（`CalculatorTools`，算术在 `tools/Arithmetic`）。起因：qwen3.8-max 答股权穿透题先 search_web（企查查没被关键词放回）、只查控股股东一支就断言 0%、两处乘法各错 10 倍。
   - 路由：`enterprise-data` 关键词补了「股权 / 持股 / 穿透 / 间接持有 / 控股 / 实际控制人…」，新类目 `math`（只有 `calculate`，关键词「计算 / 乘以 / 估值 / 验算…」；dev-board#2534 补了表决门槛一组「表决权 / 表决门槛 / 三分之二 / 过半数…」，基底提示词「回复写法」加了「数字结论要算出来、逐个情形列合计」一条，回归 `VoteThresholdGuidanceTest`，不在任何文档类型的隐藏表里）。`dispatchTool` 准入：企业信息类问题、企查查工具在 `roundOffered`、本轮还没用过企查查/tushare 时，第一次 search_web/browse_url 不执行，回「先用企查查」，只拦一次。
   - 穿透工具：从目标公司向上逐层查全部股东（自然人到底；企查查 StockType 含「自然人」或 KeyNo 以 p 开头），沿路径乘、命中持有人的路径相加，记账未穿透部分（查询失败、无股东数据、层数 5 / 查询 40 家上限、循环截断、比例合计不足 100%）得覆盖率；比例缺失时覆盖率记为无法量化。报告首行 `[equity_coverage_complete|incomplete]`。覆盖不全时结论句写「至少 X%（下限）」或「无法确定」，绝不写 0%。同一公司只查一次（按次计费）；网关错误中止整次穿透。读 `ai.tools.enterprise-demo-fixtures` 演示桩（评测用它）。
-  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把代码复算结果附在回答末尾。每轮各一次。
+  - 收尾点 3.55（原生与 XML 共用，3.5 法源提醒之后）：`Arithmetic.findMismatches` 重算回答里所有「算式 = 结果」（认 % ‰ 万 亿 单位，容差 = 结果末位半个单位与 0.5%（写了约/≈ 时 3%）取大），不一致或股权问题在没有完整穿透时答了「0% / 未持有」且没交代覆盖范围 → 隐形提醒一轮；更正轮仍算错 → 3.7 把「请核对算式：…」附在回答末尾。每轮各一次。**0.98.0 起算式部分关闭**（`EnterpriseFiguresPolicy.ARITHMETIC_RECHECK_ENABLED = false`，dev-board#2625）：复核把连等式 `A×b×c = A×b'×c = R` 拆错，把正确金额判成算错、让模型把 12,000「更正」成 24,000；关闭后算式不提醒、3.7 不附「请核对算式」，否定结论提醒照常。修好的复核在 PR #2536（0.98.1），打开前先过它的误报表。
   - 未覆盖：标题与正文数字不一致但都没写成算式的情况；没写算式的裸结论数字；子 Agent 不共享本轮 guard。
   - 回归：`EquityPenetrationTest`、`ArithmeticTest`、`EnterpriseFiguresPolicyTest`；真实模型 `scripts/eval/sentences/equity-penetration.json`（虚构工商数据 `scripts/eval/fixtures/qichacha/`）。
 - **系统写后核对（gap P5，2026-11-11）**：`PostWriteCheck`（挂 `RunGuard.writeCheck`）+ 纯函数 `review/PostWriteAudit`。**干净时对用户完全不可见**（不发 SSE、不加卡片、不改正文）——所有者原则：核对只在发现真问题时才露面，而且是由模型去修或如实说明，不是弹给用户。
@@ -2056,7 +2092,7 @@ dev-board#285 那条「**本会话能直接编辑的只有上面这一份打开�
 3. **参考材料的正文一个字都不许进日志**：五个来源 + service 的日志只记 scheme / 长度 / 耗时 / 异常类名。git 那条尤其严——**Gitee v5 的令牌在查询串里**，把 URL 或上游响应体拼进 message 就等于写进一次日志（`GitProviderClient` 的类注释把这条写死了）。
 4. **参考材料不计费**：不走 `TransferBillingClient`，与整份文件的 PULL/PUSH 账目完全分离。**OCR 也算计费**（2026-09-20 修）：平台代采档的 OCR 按页扣 Credits，所以参考入口（`ProjectFileTextExtractor.extract` / `extractBytes`）走到 OCR 分支时改为回一句「参考读取不做文字识别，请先在工作台里识别」，而不是默默扣钱——`legal/PRIVACY.md` 中英两版都写着参考材料「不产生 Credits 扣费」。
 5. **`ProjectFileTextExtractor` 是从 `FileTools.extract_file_text` 抽出来的同一条路由**（图片直接 OCR / PDF 先抽文字层抽不出才 OCR / 其余 Tika，dev-board#396 口径；文字层判据 `PdfTextLayer.isUsable`），dev-board#800 起 `read_document` 与文件夹上下文也走它；**但只有工具入口 `extractText(pf)` 真走 OCR**，两个参考入口按上一条拒绝（**缓存命中除外**——返回一条早先由 OCR 得到的正文不花钱，正是 NEEDS_OCR 那句话许诺的结果）。改它等于同时改 `extract_file_text`，`ExtractFileText*Test` 与 `ProjectFileTextExtractorTest` 要一起跑。OCR 的「[System: …]」形态失败一律转成 `OcrFailedException`，**绝不能被当成正文**。
-6. **`cloud:` 的 fileId 是模型抄来的参数**：读之前一律 `hasReadPermission`，判不过与「不存在」回**同一句话**，不回显别人项目的文件名。`case:` / `git:` 同理。
+6. **`cloud:` 的 fileId 是模型抄来的参数**：读之前一律 `ProjectFileAccessService.canRead`，判不过与「不存在」回**同一句话**，不回显别人项目的文件名。`case:` / `git:` 同理。
 
 ### 验证（参考来源面）
 
@@ -2077,8 +2113,9 @@ cd backend && JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn -q test -Dtest='Refe
 ### 2026-10-26 随手工作区与跨项目只读调取（dev-board#1479）
 
 - **跨项目只读上下文芯片**：`AiAgentController.ContextItem` 新增可选 `projectId`、`projectName`、`readOnly`（前端 `chatMode.buildCrossProjectContextItem`、`chatContextLimits.normalizeContextItem`、`chatAttachments`、`useAgentStream` 全链路保留；`ChatInterface.vue` 渲染 `@项目名 / 文件名` 徽标与 `attachCrossProjectFile` / `sendQuickPrompt` 入口）。`ContextAssemblerService` 对跨项目或只读附件在 `<file>` 标签上附加 `project="..." readonly="true"` 属性。
-- **读写权限分流（`ToolFileGuard.rejectIfCannotRead`）**：写/改/删/移类工具继续严格使用 `ToolFileGuard.rejectIfOutsideProject(file)` 锁定当前 `projectId`；只读链路（`LegalTools.read_document`、`FileTools.extract_file_text`、`ContextAssemblerService.loadVisionAttachment`、`FileContextLoader.buildFolderContextInternal`）改走 `ToolFileGuard.rejectIfCannotRead(file, projectMemberService)`——当文件属于其他项目时校验 `projectMemberService.hasReadPermission(file.getProjectId(), userId)`，有读权限即放行只读抽取。新注入协作者均采用 `@Autowired(required = false)` + setter，保持既有构造器签名不变。
-- **跨项目文件检索工具（`FileTools.search_across_projects`）**：按文件名关键字检索当前用户全部可读正式项目（`projectService.getUserProjects(userId)`，不含 `LOOSE_FILES` 与 `SCRATCH`）中的未删除文件，返回 `[项目: <name> (projectId=<pid>)] <path> (fileId=<fid>, type=<ext>)`，归入 `ToolDisclosurePolicy` 的 `"files"` 类目。
+- **所有工具共用一道项目闸（`ToolRegistry.worksOnProject`，dev-board#2644）**：`doExecute` 每次调用现查「这个人是不是会话项目的工作成员」（有读权限且不是客户角色），新工具不必自己记得查；对话中途移出或改角色立即生效。没有项目或没有用户的上下文放行，由工具自己处理。跨项目读仍要走下一条。
+- **读写权限分流（`ToolFileGuard.rejectIfCannotRead`）**：写/改/删/移类工具继续严格使用 `ToolFileGuard.rejectIfOutsideProject(file)` / `inProject(...)` 锁定当前 `projectId`，查不到与在别的项目里都回 `notInProject`；只读链路（`LegalTools.read_document`、`FileTools.extract_file_text`、`ContextAssemblerService.loadVisionAttachment`、`FileContextLoader.buildFolderContextInternal`）改走 `ToolFileGuard.rejectIfCannotRead(file, fileAccess)`——文件属于其他项目时按 `ProjectFileAccessService.canRead` 判断，与资源管理器、下载、正文搜索同一套规则；列多份文件用 `readFilterForProject`（一个项目只查一次）。不要改回单独的 `hasReadPermission`。拒绝时回 `ToolFileGuard.notFound`，与查不到同一句。新注入协作者均采用 `@Autowired(required = false)` + setter，保持既有构造器签名不变。
+- **跨项目文件检索工具（`FileTools.search_across_projects`）**：按文件名关键字检索当前用户全部可读正式项目（`projectService.getUserProjects(userId)`，不含 `LOOSE_FILES` 与 `SCRATCH`）中本人可读（`readFilterForProject`）的未删除文件，返回 `[项目: <name> (projectId=<pid>)] <path> (fileId=<fid>, type=<ext>)`，归入 `ToolDisclosurePolicy` 的 `"files"` 类目。
 - **回归**：`ScratchProjectAndCrossProjectReadTest`、`frontend/tests/project-home/chat-mode.test.mjs`。
 
 ## 手机个人助理与云摘要（2026-10-27，dev-board#1540/#1541）
@@ -2219,6 +2256,7 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - 「以后每…就…」的引导（走查 W1，复审 R7 后改成先引导、不藏不撤）：
   - **判定**：`assignment/StandingRequest.matchesTypedMessage`。两类将来的触发——东西进来 + 以后 / 每当；按时重复 + 动作。没有「按日期」这一类（本期不支持）。只认律师自己打的一段、≤200 字的话，粘贴的条款与文书不认。
   - **第一轮提示**：普通 AGENT 模式、`AssignmentTools.offeredIn()` 为真、且匹配时，第一轮在用户消息后贴一条只给模型看的提示（`AgentOrchestrator.standingRequestNote()`），用完即从消息栈拿掉，不进历史。
+  - **重复词 + 钟点**（`StandingClock`，`StandingRequest.matches` 的一支）：「每天 02:56 把……列给我」不看动词表和距离，只看时间后面是不是紧跟对助理的要求；事实（开庭、付款、到岗）、第三方主语、问句不算，拿不准不算。程序读出的频率与时间单独一条（「如果这一轮要设交办……照这个填」），第一轮之后也留着，插话或回合结束时拿掉；「9 点」没说上下午只写频率，工具只有每天 / 每周某一天，工作日、每月、一周多天时改为要模型先直说设不了、请律师选（工作日最接近每天），选定前不出卡；钟点有两种说法时不写。没调工具时要模型在末尾明说没设成，只靠提示，编排器不补句。
   - **没有跟进轮**（复审 8 R8-1 删除）：第一轮没理会提示，律师得到的就是普通回答，可以再说一次。提示在第一轮有了回应后拿掉；第一轮空回应走原有重试，重试仍带着这条提示。匹配与不匹配的回合只差这一条提示（以及存记忆时的那句回执）。
   - **交办运行的草稿**（走查 B1）：编排器记下交办会话最后一轮的回答（`takeAssignmentFinalAnswer`），草稿只用这一轮；`AssignmentPrompt.body` 只删本次运行自己的回报块（按本次标签；截断在末尾的也删），别的一个字不动（复审 9：宁可多一句，不丢一句）。交办运行不因第一行缺覆盖句再重写一轮（`FileCoverageGate.exemptFirstLine`）。
   - **助理说明与依据文件**（dev-board#2509 A/B）：正文块外的话不进文件，存在运行行 `remarks`、回报 REST 字段 `remarks`，详情里显示为「助理说明」；没有有效正文块时整段就是存稿、没有单独的说明。引擎在标记行下自己写「依据文件：…。」/「未能读取：…，本稿未包含其内容。」/「本项目另有 N 份文件本次未读。」：依据是读取工具执行时记下的结果（`FileReadLedger`，编排器对交办会话 `arm`，`FileTools.extract_file_text` 与 `FileReviewTools` 逐份 `record`），只在内存、重启后没有就不写这一行；只写文件名，最多 5 个名字再说「等 N 份」。
@@ -2237,7 +2275,7 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - `AssistantAssignmentRunRepository` 的批量 update 都带 `clearAutomatically/flushAutomatically`：open-in-view 下同一请求先 update 再读，不清缓存回包就是旧的 decision。
 - `AskUserQuestion.MAX_HEADER_CHARS = 16`：确认卡英文标题只能用 "Instruction"。
 - 只在 local mode（桌面）可用：引擎与工具 `isAvailable()` 都看 `security.local-mode`；`WebClientToolSurface.DENIED_TOOLS` 已列入。`AssignmentController` 带 `@ConditionalOnProperty(security.local-mode=true)`，团队服务器 / 云端不注册；未登录抛 `UnauthorizedException`（code 4010）。
-- 前端 `scheduledFor` 是 `"yyyy-MM-dd HH:mm"`（本机时间、无时区）：`assignmentFormat.js` 的 `toDate` 自己解析这种形式与无时区的 LocalDateTime，不交给 `new Date(string)`（WebKit 解析失败）。带偏移的（给手机的收件箱时间）走 `new Date`，换成本机时区。
+- 前端 `scheduledFor` 是 `"yyyy-MM-dd HH:mm"`（本机时间、无时区）：`assignmentFormat.js` 的 `toDate` 自己解析这种形式与无时区的 LocalDateTime，不交给 `new Date(string)`（WebKit 解析失败）。带 `Z` 的（给手机的收件箱时间，UTC）走 `new Date`，换成本机时区。
 - 加/改工具要同步：`RealToolBeans`（`EvalToolBeanParityTest`）、`docs/capability-catalog.md`（`AWD_WRITE_CAPABILITY_CATALOG=1` 跑 `CapabilityCatalogDocTest` 重生成）、`docs/plans/tool-system-v2-inventory.csv`（`ToolInventoryContractTest`，描述首句须中文动词开头 ≤80 字）、前端 `toolDisplayNames.js`。
 - ASK 模式工具集没有 `list_files` / `read_file`：定时运行的项目文件清单（≤60 个）直接写进提示词；读正文靠 `extract_file_text` / `review_files`。
 - 引擎在 `assignment-engine` 单线程里跑，ThreadLocal（语言）不会自带：一律 `AppLanguageScope.call(a.getAppLanguage(), …)`。
@@ -2266,18 +2304,54 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - **提示位置**（`AssistantPrompt`）：设定与固定规则在稳定段、紧接模式约束；「你记住的事」（新的在前，≤200 条 / 8000 字）与「你负责的案件」（≤60 个）在易变段。交办运行经 `run → assignment → assistant` 带设定与记忆，不列别的案件名（对方文件在场）。用户写的文本一律清洗（控制字符、尖括号）、设定逐行加 `> `，规则写在它们后面。助理对话不注入工作区的项目记忆，`Current Project ID` 写 none。
 - **SSE 序号只在后端内存里数，每条会话从「当前毫秒 × 1000」数起**（`SseEmitterService.newSequence`）：重启、或缓冲被按规模清掉之后重新数，也总比发出去过的大，客户端带着旧游标重连不会跳过新事件（Office 任务窗格的 `sse.js` 同样受益）。不要改回从 1 数。`connected` 事件另带本次进程标识，`useAgentStream` 见标识变了就清掉去重游标。
 - **问日期**：提示要求先看日程、再看近期文件（只列最近 14 天的，每个问题最多读 10 份，名字像传票 / 通知 / 裁定 / 判决 / 函 / 期限的先读），负责的案件多于 5 个时先问看哪几个、或只看最近有新文件的 5 个（`list_matters` 带每个案件最近一份文件的日期），回答说明看了什么、还有几份没看；这些上限不能去掉：一次读文件最多 8 万字，刚导入几百份的案件会全读一遍；没看文件不能说「没有」，不提出帮律师录日程。只看日程会漏掉刚收到的传票。
+- **日程工具末尾点名近期文件**（`ai/tools/RecentFiles`）：`list_matter_tasks` 与 `task_list` 不论日程里有没有东西，都写明文件里可能还有别的日期，并列出 14 天内新进或更新的文件，最多 8 份（律师看得到的只有文件名与日期，文件 ID、去哪里看、「没读就不能说没有」只写给模型，见「日期的事实由代码给」）；`task_list` 列点名的那个项目，没点名就是当前项目。名字像传票 / 通知一类的在前（`AssistantPrompt.looksLikeNotice`，与上一条的提示同一份词表），其余最近的在前；超过 8 份时写明没列出的几份也算在内、用哪个工具看。
+  - 都不列：文件夹、脱敏恢复包、「AI 助手文件」里 AI 写的文件。用户自己的草稿照列，AI 写到「AI 助手文件」以外的也照列。
+  - `task_list` 不附这一段：没有 runId 的调用（MCP、插件、后台；**普通对话的子 Agent 也没有 runId**）、交办运行（`FileReadLedger.armed`）、Office / WPS 会话、隐藏工作区（`isHiddenWorkspace`：独立文件 / 随手 / 助理自有）、本人在那个项目里只是客户；其余按 `ProjectFileAccessService.readFilterForProject` 过滤。`list_matter_tasks` 只经 `covers()`（可读且不是客户）把关，助理对话的子 Agent 也会拿到。
+  - 这一段查不出来时只记一行 warn（项目编号与异常类名，不写文件名），日程照常返回。
 - **交办确认后的回话**是「好，已交给〈助理名〉：〈标题〉。」（`AssignmentTools.confirmationSentence`；没有助理名时「交办已设好：…」）。`ChatSuggestionService.mentions`、前端 `useInDocumentVisibility.js` 与 `ChatInterface.markAnsweredQuestions`（整行匹配，且名字要与确认卡上的一致）认它，改字要一起改。手机上也显示这句，不写「右上角」「消息中心」这类只有电脑上才有的位置。
 - **专用工具**（`AssistantMatterTools`）：list_matters、list_matter_files（可选 `newestFirst` / `recentDays`，时间取进来与更新的较晚者）、read_matter_file、list_matter_tasks（只读，ASK / PLAN 也有）、assistant_remember、assistant_forget。全部 `offerToModel=false`，规格由 `ToolRegistry.assistantChatSpecifications` 补上；网页（`DENIED_TOOLS`）、MCP 没有。每次执行重判 `AssistantService.covers`。`read_matter_file` 直接调 `FileTools.extract_file_text`，不切换上下文项目，没有要还原的东西。
 - **白名单是唯一的闸**：`AssistantChatPolicy.ASSISTANT_CHAT_TOOLS`，默认拒绝。`ToolRegistry.doExecute` 最前面（MCP、声明工具、JAR 插件分支之前）按项目类型判 `assistantChatRefusal`：不在名单里、或不是内置工具的一律一句白话拒绝；下发、`list_tools` 清单、关键词披露都从 `assistantChatSpecifications` 出发；子 Agent 用 `SUB_AGENT_TOOLS`（同一份去掉五个）。编排器在确认闸与检查点之前也先问一次，免得出一张确认了也不执行的卡。加工具进名单前先证明它碰不到负责范围以外的案件（读、写、删、外发都算）。插件侧第二道：`PluginHostImpl.enter` 与 `HostServiceRegistry.invoke` 在助理工作区里直接拒绝。
 - **跨项目只读收到负责范围内**：`ProjectContextHolder.setReadableProjects`，在 `ToolRegistry.doExecute` 与 `ContextAssemblerService.assemble`（含 `fanOut` 的工作线程）每次都设，普通对话设 null。名单里能跨项目读的工具必须经 `ToolFileGuard.rejectIfCannotRead` 或 `mayReadProject`。范围外的附件 / @ 引用不读，只给模型一句「不在你负责的案件里」。团队知识库摘录不注入（助理对话没有 vault_*）。已知取舍：范围是在读取时校验的，范围收窄之前已读进对话历史的内容仍留在该对话里。
-- **`write_docx` 的图片**：flexmark 渲染 docx 时会自己读 `file:` 图片、请求 http(s) 图片。助理对话里渲染前经 `AiDocxExportService.dropOutsideImages`：非 `data:` 图片（含引用式）换成 alt 文字；普通对话不变。HTML `<img>` 在现有渲染选项下只是源码文字、不取图，改 HTML 选项前先想到这一条。新增走 flexmark 的 docx 渲染处且助理能用到的，解析后也要调它。
+- **Markdown 图片进 docx（所有对话、所有入口）**：flexmark 渲染 docx 时会自己读 `file:` 图片、请求 http(s) 图片，所以每处 `DocxRenderer.render` 之前必须先调 `DocxImagePolicy.apply(document)`（现有三处：`AiDocxExportService.renderMarkdownWithProfile`、`FileTools.writeDocxAtRoot`、`DdExportService.renderDocx`）。`data:` 不取网络；http(s) 由它逐跳过 `SsrfGuard.check` 取回并内嵌，直连时连接钉在校验过的地址上（走代理时域名由代理解析，钉不住）；每张 10 MB / 10 秒（含 DNS 与跳转），整篇 30 秒 / 50 MB / 100 张（`LIMITS`），同一地址只取一次但每用一次都占额度；类型缺失或 octet-stream 以能否解码为准；取不到或超额留 alt；`data:` 也过 5000 万像素上限；`file:` 与其它协议一律留 alt；相对路径不动（本来就不嵌入）。助理对话更严：非 `data:` 一律留 alt。没有「按本机路径插图」的合法入口，要加就按 fileId 读项目文件。HTML `<img>` 在现有渲染选项下只是源码文字、不取图，改 HTML 选项前先想到这一条。测试 `DocxImagePolicyTest`、`WriteDocxAssistantImagesTest`、`DdExportImagesTest`（JDK `HttpServer` 遇到没转义的 `|`、`{` 会自己回 400，测这类地址要用裸 socket）。
+- **问「哪个案件」的选项**：模型有时把标签或说明整个写成「案件ID 5」。只在助理对话、只对 `ask_user`、只认整段就是编号的（`MatterChoices`，编排器两处 `withMatterNames`）：负责范围内查得到就显示案件名（说明与标签是同一个案件时去掉说明），编号写进落库标记的 `matter` 属性，律师选了之后由 `ContextAssemblerService` 在给模型的那条后面补 `matterId=N`；同名的接上说明，还分不开就都留编号。确认卡、问题、标签与说明里的一段都不动：文件名和律所自己的案号里就有「Matter ID」。
 - **create_assignment 的 matterId**：`AssignmentTargets.resolve` 是唯一判定（闸前校验、确认卡、工具执行、`/confirm-card`），只读、不建默认助理（建在确认之后的 `AssignmentService.create`）。助理对话必填且须在负责范围内，交办落在那个案件、归这个助理；案件对话填了别的案件会拒绝。参数说明以 `ToolRegistry.ASSISTANT_PARAM_MARKER` 开头的参数只在助理对话的规格里有，普通对话的规格不变。确认卡：「交给」每种对话都有（还没有默认助理时不写），「案件」只在助理对话里有。
 - 谁都不负责那个案件时，交办留在原助理名下照常运行，引擎只记一行日志。`DELETE /api/projects/{id}` 拒绝助理工作区。
 - 测试：`eval/AssistantChatToolGateTest`（全部内置工具 + 声明工具 / 两种 MCP / JAR 逐个过闸，普通对话规格不变）、`AssistantMatterToolsTest`（真库 + 真注册表）、`AssistantContextAssemblyTest`（附件、当前文档、可读范围）、`AgentOrchestratorInboxTest`（插话、重启、助理已删除）、`eval/AssistantToolOfferingTest`（钉住首轮下发清单）。
 - `Project.ASSISTANT` 工作区（每个助理一个，只放它的对话）：判断「是不是正式项目」一律用 `Project.isHiddenWorkspace()`（LOOSE_FILES / SCRATCH / ASSISTANT）。排除处：项目列表（`ProjectService.getUserProjects`、`LocalCoreStore.projectCards` 的 SQL）、建项目与 promote、随手转存与手机对话拷贝的目标、交办工具、`ProjectTaskService.isScratchProject`（写入类工具须另行点名项目）、律所计费 / 客户 / 冲突 / 看板、团队待分派数。**与 SCRATCH 不同**：手机目录、云备份、助手摘要、账户目录、`DesktopRefHandler` 也排除它（SCRATCH 在那几处是要同步的）。新增遍历项目的代码时两种都要想到。
+
+## 现在几点、今天周几（dev-board#2588，2026-12-22）
+
+- **一个时间来源**：`service/UserClock`，只有两档。桌面本机模式用电脑的系统时区；服务器按站点（大陆 Asia/Shanghai，国际 UTC，`siteZone` 与手机个人助理共用）。**服务器上绝不用 `ZoneId.systemDefault()` / `LocalDate.now()` 告诉模型或用户今天几号**（记忆账本「今天是…」、交办目标日期、事项逾期计数都走 `UserClock`）。
+- **不发送、不接收客户端时区**（负责人决定，2026-12-22）：对话请求没有时区字段，`/api/site` 没有对应开关，硬塞的字段被忽略。桌面的时区名与偏移也不写进提示词（提示词经平台通道就到我们的云端，`UserClock.zoneMayLeaveThisComputer`）；只写当地的日期与钟点。钉子：`AiAgentControllerTest.chatRequestHasNoTimeZoneField`、`SiteControllerTest`、`ContextAssemblerServiceTest`（两条）、`retry-rejected-send.test.mjs`、`appLanguage.test.js`。要改先问负责人并核对隐私说明。
+- **星期与「明天 / 本周 / 下周」由代码给**：`DateContext`（纯函数）写进易变段的当前时间下面，五周对照表 ≤640 字符：行首标上周（已过去）/ 本周 / 下周 / 更晚，今天、明天、后天直接标在那一格上；用户这句话里写到的日期另算一行（`DateFacts.asked`）。模型自己推会错（把周四说成周三）。DEBUG 日志 `[Clock]` 打这一段，不含对话正文。手机个人助理用同一份。
+- **代码不核对、不改写回答里的日期与星期**：星期与相对日期只靠上面的对照表保证；**提示里一句都不提文件写的星期**：两次各 30 题的真实模型复验，只要提示说「文件写的星期与表不同时……」，模型就开始推年份（「星期四对得上 2025 年，庭已经开过了」）或说「与通知一致」。这件事只由工具结果里的 `DateFacts` 那一行说，别再加回来。曾经做过的「星期不符就加注」方案因为会给对的日期误加注，没有随本版发布。
+- **建议语里不出现日期、星期或「明天」这类词**（`SuggestionDates.mentionsADay`）：含有就整条不要，提示词也这么要求；不再给它日历。语言按用户最近那句（`AgentOrchestrator.inLanguageOf`），不对也不要。
+- **别的闸别把对的日期改没了**：`relistNudgeIfNeeded` 认 `task_list` 与助理对话的 `list_matter_tasks`，重查提示要求保留从文件读到的期限；`Arithmetic.findMismatches` 不管推算星期的「÷ 7」（商取整或进一、句子没说到钱）与写对的整除商 / 余数，「≈」按舍入容差算。给模型的内部提醒写明「不要在回答里复述」，回答里没有代码过滤。
+- **案件对话问日期**：易变段日期那几行后面有一条「先日程、再近期文件（最多 10 份）、没看文件不说没有」（`matterDatesRule`；问答模式只留后半）；助理对话在 `AssistantPrompt`，Office 会话与交办运行不挂。
+
+## 日期的事实由代码给，回答不被代码碰（dev-board#2588，2026-12-22）
+
+真实模型会把后天说成明天、把去年已付的款当成本周待付、照抄文件印错的星期还说日历也是这样，也会漏掉没读的文件。做法只有一条：**代码把算好的事实放进给模型的内容，绝不核对、改写、加注模型的回答。**
+
+- **日期清单 `DateFacts`（纯函数）：白名单，宁可不说**：`read_matter_file` / `extract_file_text` 的正文后面附一块，只有两种行。①写着四位年份的几种原样写法（`2026年12月25日`、`二〇二六年十二月二十五日`、`2026-12-25`、`2026/12/25`、`December 25, 2026`、`on 25 December 2026`），前后的字也只认列出来的：星期、与今天的关系，都是日历事实。②没写年份的，只有后面紧跟着括号里的星期、且 45 天内会到：「如果是今年，就是……年份请向律师确认」。同一句里（含折下来的上一行）写着年份，或说了去年 / 上年 / last year 一类，就不说，也不去推是哪一年。分页切断的那一头，连同认日期时看得到的前后文，一律不说（`ToolFileGuard.pageOf` 看回执抬头定哪一头被切，认不出当两头都切；`DateSourcesTest` 逐字切过）。星期只认紧跟着的括号，或行首 / 介词后的 `Friday, December 25, 2026`，且上下三行只有这一个星期。
+- **别放宽，也别再推年份**：三次独立审查里，按落款、进入案件的日期、最近一次、列表另一头去推年份全都会说错；`3号房`、`Page 2 of 3 December`、`2000 Preferred Shares`、`24 Dec 25`、`Unity 2022.3.10`、姓 Sun 的签字人也都曾被认成日期或星期。代价是很多真日期一句不说（`12月31日前`、`2026年12月25日 09:30`、`2026.12.25`），模型仍有原文与对照表。改识别规则先跑 `DateFactsTest`：`date-facts/snippets.txt` 逐条逐字，变了的要人工看过。
+- **用户自己问到的日期（`DateFacts.asked`）同一套规矩**：没写年份的只说最近的将来一次并请他说明，从不说「已过去」。
+- **正则不许有无界的空隙**（一段 8 万个空格曾把对话卡死）：最多看 20 万字、200 毫秒，超时不附清单，只写「日期没有逐条核算」，「只读了一部分」照说。最多 40 个、整块 ≤3000 字符，先留快要到的。
+- **只拼进给模型的那一条消息**（`AgentOrchestrator.dateAppendix`，原生与 XML 两条路）：工具自己的返回值不变，过程卡、`executionLog`（下一轮的历史）、`FileCoverageGate`、`StuckDetector` 拿到的都是原文。所以 SSE 与库里看不到这一块，要看用 DEBUG 日志 `[DateFacts]`。正文先由 `ToolFileGuard.pageToolText` 截断，再附。给模型的正文另外把冒充系统说明的行标明并换掉「系统」二字（`DateFacts.unsigned`，去零宽字符、不分大小写后比对），引号等其余文字不动——模型要照着逐字引用、改文件。不要挪进 `FileTools`：Python 沙箱、子 Agent、审阅、交办都直接用它的返回值。
+- **不附的地方**：交办运行、Office / WPS 会话（`datesFromFiles`）；子 Agent、`review_files`、MCP、插件、手机个人助理不经过这条路。
+- **日程工具**：`list_matter_tasks` 与 `task_list` 的结果里只有日期、星期，末尾的近期文件见「日程工具末尾点名近期文件」。**「明天 / 本周」、文件 ID、给 AI 的要求一律经 `ToolContext.noteToModel` 只写给模型**：工具结果会落库、过几天再给模型看，律师在过程卡里也看得到。`modelNote` 只有编排器在普通对话与助理对话里给；交办、Office / WPS、MCP、插件、子 Agent 为 null。
+- **没读的近期文件（`DateSources`）**：问的是日期时，每次请求模型前重算一条提示贴在栈尾，点名「没打开 / 没能读取 / 只读了一部分」的近期文件与附件，有回应就拿掉，不进历史。账在 `FileReadLedger.chat`（整个对话），它与交办的账本分开，**普通对话绝不能 `arm`**。**说错一句「没打开」是假话**：任何把文件内容给模型的途径都要记账（`DateSources.noteText` 按参数与结果里的文件 ID / 文件名登记，子 Agent 也过它；读不出指的是哪份的加进 `OPAQUE`）；应用重启过的对话（`tracked=false`）没有记录就什么都不说。附件的截断 / 读不出 / 留着没读由 `ContextTurnSink` 的 `notice` 与 `bodyMissing` 报来；运行中插话的附件正文不进消息栈，算没打开。列表行的格式 `- fileId=N，名字，进来或更新于 日期` 是 `DateSources.ROW` 的契约。
+- 钉子：`DateFactsTest`、`DateSourcesTest`、`DateContextTest`、`AgentOrchestratorDateFactsTest`、`AssistantMatterToolsTest.theScheduleAlwaysNamesTheRecentFiles`、`TaskToolsTest`。
 
 ## CourtListener 美国判例连接器（dev-board#2564）
 - `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。
 - `CourtListenerController` `/api/connectors/courtlistener` GET/PUT 与 POST `/test`；写和测试必须回传读取的 `X-MCP-Scope`，令牌只写不读，复用 `PluginCredentialStore`。
 - `CourtListenerConnectorCard.vue` 挂在设置的外部工具连接；`legalReferences.js` 解析真实工具回执复用法律卡片/依据页，历史回放和模型自写 JSON 不提升为已核验。verified 只表示引文匹配，ambiguous 展示候选；检索和摘录只是 retrieved，不推断判例仍有效。前端文案独立 `courtlistener` 命名空间（20 语言）。
 - 回归：`CourtListenerConnectorTest`（随机本机 HTTP、合成判例、加密凭据、关闭零请求）；`tests/legal-references/courtlistener.test.mjs` 与 `tests/courtlistener-ui/run.mjs`（真实组件、mock API；不能称真实 CourtListener 账户联调）。
+
+## 「没有就建」的并发首建（dev-board#2651）
+
+两个请求都查不到、都插入时，后一个撞唯一约束。**在同一事务里 catch 再重读没有用**：事务已经坏了，提交时照样失败。
+用 `service/FirstCreate.run(transactions, work)` 把整段放进新事务重跑，第二遍就能查到。已在外层事务里时它加入外层、不重跑（只有外层能重来）；
+不要改成 `REQUIRES_NEW` 绕开：外层占着一条连接再要一条，连接池会被占满，外层回滚时记录也留了下来。已用：个人与项目记忆空间及索引、标签、系统设置。
+回归：`FirstCreateConcurrencyTest`（6 个线程同时起步）。

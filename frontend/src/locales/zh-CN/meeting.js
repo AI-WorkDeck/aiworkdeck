@@ -136,7 +136,7 @@ export default {
   paidConfirmTitle: '提交云端转写',
   paidConfirmBody: '本次由 AI WorkDeck 代为转写，按音频时长折算 Credits 从账户余额扣除，提交时即预扣；未识别到人声也可能按处理时长计费。',
   paidConfirmDuration: '音频时长：{duration}',
-  paidConfirmEstimate: '预计费用：约 {credits} Credits（按分钟向上取整估算，以实际结算为准）',
+  paidConfirmEstimate: '预计费用：约 {credits} Credits（以实际结算为准）',
   paidConfirmPerMinute: '单价：每分钟约 {credits} Credits（以实际结算为准）',
   paidConfirmInsufficient: '余额不足：预计消耗超过当前账户余额，提交后可能无法完成转写。',
   paidConfirmLocalHint: '不想让音频离开本机、也不扣 Credits：取消后在“语音 > 会议录音”打开“录音不出本机”，改用本机转写。',

@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Kirim transkripsi cloud",
   "paidConfirmBody": "AI WorkDeck akan mentranskripsikan ini untuk Anda dan menagih Credits dari saldo akun Anda berdasarkan durasi audio. Biaya ditahan segera setelah dikirim, dan pemrosesan mungkin tetap dikenakan biaya meskipun tidak ada suara bicara yang terdeteksi.",
   "paidConfirmDuration": "Durasi audio: {duration}",
-  "paidConfirmEstimate": "Perkiraan biaya: sekitar {credits} Credits (dibulatkan ke atas ke menit penuh; tagihan akhir mungkin berbeda)",
+  "paidConfirmEstimate": "Perkiraan biaya: sekitar {credits} Credits (tagihan akhir mungkin berbeda)",
   "paidConfirmPerMinute": "Tarif: sekitar {credits} Credits per menit (tagihan akhir mungkin berbeda)",
   "paidConfirmInsufficient": "Saldo tidak cukup: perkiraan biaya melebihi saldo akun Anda, sehingga transkripsi mungkin tidak selesai.",
   "paidConfirmLocalHint": "Untuk menyimpan audio di perangkat ini tanpa menghabiskan Credits, batalkan, lalu aktifkan \"Simpan rekaman di perangkat ini\" di bawah Suara > Rekaman Rapat untuk mentranskripsikan secara lokal.",
