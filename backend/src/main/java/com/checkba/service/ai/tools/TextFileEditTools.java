@@ -133,6 +133,8 @@ public class TextFileEditTools implements AgentToolComponent {
         if (Boolean.TRUE.equals(pf.getIsFolder())) {
             return new Resolved(null, "Error: ID=" + fileId + " 是文件夹，不是文本文件。");
         }
+        String officeTarget = FileTools.officeTargetRefusal(pf.getName());
+        if (officeTarget != null) return new Resolved(null, officeTarget);
         if (!isPlainText(pf)) {
             return new Resolved(null, "Error: " + pf.getName() + " 不是纯文本文件。本工具仅限纯文本/代码文件"
                     + "（txt/md/json/js/html/css/yml 等）；Word/Excel/PPT 请分别用 doc_* / sheet_* / slide_* 编辑原语。");

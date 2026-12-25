@@ -606,6 +606,8 @@ public class FileTools implements AgentToolComponent {
         if (fileName == null || fileName.isBlank()) {
             return "Error: fileName is required.";
         }
+        String officeTarget = officeTargetRefusal(fileName);
+        if (officeTarget != null) return officeTarget;
         // 名字里带目录：以前是写到磁盘上、不登记，再请模型去调 scan_files 补登记——而 scan_files
         // 只扫项目根目录，那一步根本补不上（dev-board#1065，审计 T-07）。现在子文件夹一律走
         // parentFolderId，名字里的路径直接拒绝，不留一份文件树里看不见的孤儿文件。
@@ -806,6 +808,31 @@ public class FileTools implements AgentToolComponent {
     /** 纯文本类目标名（dev-board#2108）：用户要 .md，write_docx 却补成「X.md.docx」。 */
     private static final java.util.regex.Pattern PLAIN_TEXT_TARGET = java.util.regex.Pattern.compile(
             "(?i)\\.(md|markdown|txt|csv|json|html?|xml|ya?ml)$");
+
+    private static final java.util.regex.Pattern OFFICE_TARGET = java.util.regex.Pattern.compile(
+            "(?i)\\.(?:(docx?|docm|dotx?|wps|odt)|(xlsx?|xlsm|xltx?|et|ods)|(pptx?|pptm|ppsx?|potx?|dps|odp)|(pdf))$");
+
+    /** 纯文本写入工具的目标是 Word / Excel / PPT / PDF 时拒绝并指出该用的工具（纯文本写不成这些格式）；否则 null。 */
+    static String officeTargetRefusal(String fileName) {
+        var type = OFFICE_TARGET.matcher(fileName == null ? "" : fileName.strip());
+        if (!type.find()) return null;
+        String name = fileName.strip();
+        String zh = "Error: 这个工具只写纯文本，“" + name + "”不是纯文本格式，这次没有写入，已有的文件没有改动。";
+        String en = "Error: this tool only writes plain text, and \"" + name
+                + "\" is not a plain-text format. Nothing was written and existing files were not changed. ";
+        if (type.group(1) != null) return LangText.of(
+                zh + "新建 Word 文档用 write_docx；改已有的先用 doc_open_file 打开，再用 doc_* 工具。",
+                en + "Create a Word document with write_docx; to change an existing one, open it with doc_open_file and use the doc_* tools.");
+        if (type.group(2) != null) return LangText.of(
+                zh + "新建表格用 sheet_create_file；改已有的先用 doc_open_file 打开，再用 sheet_* 工具。",
+                en + "Create a spreadsheet with sheet_create_file; to change an existing one, open it with doc_open_file and use the sheet_* tools.");
+        if (type.group(3) != null) return LangText.of(
+                zh + "新建演示文稿用 slide_create_file；改已有的先用 doc_open_file 打开，再用 slide_* 工具。",
+                en + "Create a presentation with slide_create_file; to change an existing one, open it with doc_open_file and use the slide_* tools.");
+        return LangText.of(
+                zh + "PDF 用 pdf_* 工具；要生成 PDF，先写成 Word 再用 doc_export_pdf 导出。",
+                en + "Use the pdf_* tools for a PDF; to produce one, write a Word document and export it with doc_export_pdf.");
+    }
 
     /** 目标名是纯文本扩展名时拒绝并指向 write_file（同名、同内容）；否则 null。 */
     static String plainTextTargetRefusal(String fileName) {
