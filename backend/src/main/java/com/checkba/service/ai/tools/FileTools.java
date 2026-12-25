@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.service.LangText;
 import com.checkba.model.entity.ProjectFile;
@@ -60,7 +61,7 @@ public class FileTools implements AgentToolComponent {
      * 不能进构造器；null 时 extract_file_text / search_across_projects 维持项目内围栏口径。
      */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.ProjectService projectService;
@@ -73,8 +74,8 @@ public class FileTools implements AgentToolComponent {
         this.textFileEditTools = textFileEditTools;
     }
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     public void setProjectService(com.checkba.service.ProjectService projectService) {
@@ -113,7 +114,7 @@ public class FileTools implements AgentToolComponent {
             @P(value = "可选。相对项目根的子目录，默认项目根", required = false) String dirPath,
             @P(value = "project（缺省）/ all", required = false) String scope
     ) {
-        log.info("Tool: search_project_files called pattern='{}', dir='{}', scope='{}'", fileNamePattern, dirPath, scope);
+        log.info("Tool: search_project_files called pattern='{}', dir='{}', scope='{}'", LogSafe.chars(fileNamePattern), LogSafe.chars(dirPath), LogSafe.choice(scope));
         if (fileNamePattern == null || fileNamePattern.isBlank()) {
             return "Error: fileNamePattern is required.";
         }
@@ -175,14 +176,14 @@ public class FileTools implements AgentToolComponent {
                 // 模型只拿到一句 "Error searching files"，然后认定这些文件不存在。
                 @Override
                 public FileVisitResult visitFileFailed(Path file, IOException exc) {
-                    log.debug("search_project_files: 跳过读不了的条目 {}: {}", file, exc.toString());
+                    log.debug("search_project_files: 跳过读不了的条目 {}: {}", LogSafe.chars(file), LogSafe.chars(exc.toString()));
                     return FileVisitResult.CONTINUE;
                 }
 
                 @Override
                 public FileVisitResult postVisitDirectory(Path dir, IOException exc) {
                     if (exc != null) {
-                        log.debug("search_project_files: 目录 {} 未能完整遍历: {}", dir, exc.toString());
+                        log.debug("search_project_files: 目录 {} 未能完整遍历: {}", LogSafe.chars(dir), LogSafe.chars(exc.toString()));
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -214,7 +215,7 @@ public class FileTools implements AgentToolComponent {
             + "Max 10MB; very long text is truncated.")
     public String read_file(
             @P("文件路径：项目根目录下的相对路径（如 '卷宗/证据清单.txt'），或本项目目录内的绝对路径") String filePath) {
-        log.info("Tool: read_file called for {}", filePath);
+        log.info("Tool: read_file called for {}", LogSafe.chars(filePath));
         try {
             Path path = resolvePath(filePath);
             if (!Files.exists(path) || isTrashedPath(path)) return "Error: File does not exist.";
@@ -267,7 +268,7 @@ public class FileTools implements AgentToolComponent {
             @P("Project ID - files will be listed from data/projects/{projectId}/") Long projectId,
             @P(value = "Optional: Subdirectory path within the project folder. Use '.' or empty for project root.", required = false) String subPath
     ) {
-        log.info("Tool: list_files called for projectId={}, subPath={}", projectId, subPath);
+        log.info("Tool: list_files called for projectId={}, subPath={}", projectId, LogSafe.chars(subPath));
         try {
             // 限制在项目数据目录内（localRoot 感知）
             Path projectDataDir = storageResolver.projectRoot(projectId);
@@ -346,10 +347,10 @@ public class FileTools implements AgentToolComponent {
         }
         Optional<ProjectFile> fileOpt = projectFileRepository.findById(fileId);
         if (fileOpt.isEmpty()) {
-            return "Error: File not found in database: " + fileId;
+            return ToolFileGuard.notFound(fileId);
         }
         ProjectFile pf = fileOpt.get();
-        String denied = ToolFileGuard.rejectIfCannotRead(pf, projectMemberService);
+        String denied = ToolFileGuard.rejectIfCannotRead(pf, fileAccess);
         if (denied != null) return denied;
         if ("folder".equalsIgnoreCase(pf.getFileType()) || Boolean.TRUE.equals(pf.getIsFolder())) {
             // 直接把文件夹内容答出来，而不是只说一句"这是个文件夹"。
@@ -456,7 +457,7 @@ public class FileTools implements AgentToolComponent {
         if (userId == null) {
             return "Error: no user context for cross-project search.";
         }
-        if (projectService == null || projectFileRepository == null) {
+        if (projectService == null || projectFileRepository == null || fileAccess == null) {
             return "Error: cross-project search service unavailable.";
         }
         String kwLower = keyword.toLowerCase();
@@ -467,10 +468,11 @@ public class FileTools implements AgentToolComponent {
             if (!com.checkba.service.ai.context.ProjectContextHolder.mayReadProject(p.getId())) continue;
             java.util.Set<Long> aiAssistant =
                     com.checkba.service.AiAssistantFiles.subtreeIds(p.getId(), projectFileRepository);
+            var readable = fileAccess.readFilterForProject(p.getId(), userId);
             for (ProjectFile f : projectFileRepository
                     .findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(p.getId())) {
                 if (found >= 50) break;
-                if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId())) continue;
+                if (Boolean.TRUE.equals(f.getIsFolder()) || aiAssistant.contains(f.getId()) || !readable.test(f)) continue;
                 if (f.getName() == null || !f.getName().toLowerCase().contains(kwLower)) continue;
                 String relativePath = f.getFilePath() != null ? f.getFilePath() : f.getName();
                 sb.append("- [项目: ").append(p.getName()).append(" (projectId=").append(p.getId())
@@ -497,9 +499,16 @@ public class FileTools implements AgentToolComponent {
             return "Error: " + AttachmentMessages.text("folderDeleted");
         }
         if (Thread.currentThread().isInterrupted()) return folderReadInterrupted();
+        // 别的项目的文件夹：子项逐个按同一套规则过滤（能读文件夹不等于能读里面每一份）
+        java.util.function.Predicate<ProjectFile> readable =
+                folder.getProjectId().equals(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong())
+                        ? child -> true
+                        : fileAccess.readFilterForProject(folder.getProjectId(),
+                                com.checkba.service.ai.context.ProjectContextHolder.getUserId());
         List<ProjectFile> children = projectFileRepository
                 .findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(
                         folder.getProjectId(), folder.getId()).stream()
+                .filter(readable)
                 .filter(child -> folder.getProjectId().equals(child.getProjectId()))
                 .filter(child -> !Boolean.TRUE.equals(child.getIsDeleted()))
                 .filter(child -> !SensitiveRecoveryKit.isRecoveryFile(child.getName())
@@ -581,7 +590,7 @@ public class FileTools implements AgentToolComponent {
             @P(value = "create=新建（缺省） / overwrite=整篇覆盖已有文本文件", required = false) String mode,
             @P(value = "要覆盖的项目文件 ID，仅 mode=overwrite 用", required = false) Long fileId
     ) {
-        log.info("Tool: write_file called for {} (folder={}, mode={}, fileId={})", fileName, parentFolderId, mode, fileId);
+        log.info("Tool: write_file called for {} (folder={}, mode={}, fileId={})", LogSafe.chars(fileName), parentFolderId, LogSafe.choice(mode), fileId);
         if (mode != null && "overwrite".equalsIgnoreCase(mode.trim())) {
             if (fileId == null) {
                 return "Error: mode=overwrite 需要 fileId（要覆盖的项目文件 ID，来自 doc_list_project_files）。";
@@ -632,7 +641,7 @@ public class FileTools implements AgentToolComponent {
                  editorBridgeService.sendRefreshFilesAction();
                  return GeneratedFileLocation.createdResult(pf, null);
              } catch (Exception e) {
-                 log.warn("write_file DB register failed for {}", fileName, e);
+                 log.warn("write_file DB register failed for {}", LogSafe.chars(fileName), e);
                  // 补救路径不再指 scan_files（它已不下发，dev-board#1065）：同名再写一次，
                  // createOrUpdateFile 幂等，会把这一行补登记上
                  return "File written to " + path.toAbsolutePath()
@@ -660,12 +669,10 @@ public class FileTools implements AgentToolComponent {
             return "Error: no project context; cannot write into folder " + parentFolderId + ".";
         }
         ProjectFile folder = projectFileService.findFile(parentFolderId).orElse(null);
-        if (folder == null || Boolean.TRUE.equals(folder.getIsDeleted())) {
+        if (folder == null || ToolFileGuard.rejectIfOutsideProject(folder) != null) {
             return "Error: target folder " + parentFolderId
                     + " does not exist (folder IDs come from doc_list_project_files(foldersOnly=true)).";
         }
-        String denied = ToolFileGuard.rejectIfOutsideProject(folder);
-        if (denied != null) return denied;
         if (!Boolean.TRUE.equals(folder.getIsFolder()) && !"folder".equalsIgnoreCase(folder.getFileType())) {
             return "Error: parentFolderId " + parentFolderId + " is a file ('" + folder.getName()
                     + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";
@@ -679,7 +686,7 @@ public class FileTools implements AgentToolComponent {
             editorBridgeService.sendRefreshFilesAction();
             return GeneratedFileLocation.createdResult(written != null ? written : pf, null);
         } catch (Exception e) {
-            log.warn("write_file into folder {} failed for {}", parentFolderId, fileName, e);
+            log.warn("write_file into folder {} failed for {}", parentFolderId, LogSafe.chars(fileName), e);
             return "Error writing file into folder " + parentFolderId + ": " + e.getMessage();
         }
     }
@@ -820,7 +827,7 @@ public class FileTools implements AgentToolComponent {
         if (plainTarget != null) return plainTarget;
         if (parentFolderId != null) {
             // 指定目标文件夹时走 AiDocxExportService（正确的路径构建 + StorageService 落盘 + RAG 刷新）
-            log.info("Tool: write_docx (folder={}) called for {}", parentFolderId, fileName);
+            log.info("Tool: write_docx (folder={}) called for {}", parentFolderId, LogSafe.chars(fileName));
             if (fileName == null || fileName.isBlank()) return "Error: fileName is required.";
             if (!fileName.endsWith(".docx")) fileName += ".docx";
             if (fileName.matches(REVISION_LIKE_NAME)) {
@@ -848,7 +855,7 @@ public class FileTools implements AgentToolComponent {
     }
 
     private String writeDocxAtRoot(String fileName, String markdownContent, Long projectId, String styleProfileJson) {
-        log.info("Tool: write_docx called for {}", fileName);
+        log.info("Tool: write_docx called for {}", LogSafe.chars(fileName));
         if (fileName == null || fileName.isBlank()) {
             return "Error: fileName is required.";
         }
@@ -1013,7 +1020,7 @@ public class FileTools implements AgentToolComponent {
             } catch (Exception e) {
                 // 单条失败不掀翻整批：物理文件已经搬走的那些回滚不了，
                 // 逐条如实回报远好过让模型整批重发（成功的会被搬第二遍）
-                log.warn("move_files entry failed {} -> {}", m.src(), m.dest(), e);
+                log.warn("move_files entry failed {} -> {}", LogSafe.chars(m.src()), LogSafe.chars(m.dest()), e);
                 failed.add(m.src() + " -> " + m.dest() + " : " + e.getMessage());
             }
         }
@@ -1132,11 +1139,11 @@ public class FileTools implements AgentToolComponent {
                     throw new IllegalArgumentException("the file staging area folder itself cannot be trashed; "
                             + "trash the files inside it instead.");
                 }
-                projectFileService.delete(file.getId(), toolUserId());
+                projectFileService.delete(projectId, file.getId(), toolUserId());
                 ok.add(label + (Boolean.TRUE.equals(file.getIsFolder()) ? " - folder, with everything inside" : ""));
                 index = dbPathIndex(projectId);
             } catch (Exception e) {
-                log.warn("move_to_trash entry failed {}", target, e);
+                log.warn("move_to_trash entry failed {}", LogSafe.chars(target), e);
                 failed.add(target + " : " + e.getMessage());
             }
         }
@@ -1202,9 +1209,9 @@ public class FileTools implements AgentToolComponent {
             }
         }
 
-        ProjectFile moved = projectFileService.move(source.getId(), targetFolderId, null, toolUserId());
+        ProjectFile moved = projectFileService.move(projectId, source.getId(), targetFolderId, null, toolUserId());
         if (!newName.equals(moved.getName())) {
-            moved = projectFileService.rename(moved.getId(), newName, toolUserId());
+            moved = projectFileService.rename(projectId, moved.getId(), newName, toolUserId());
         }
         return new MoveOutcome(moved, parentDir == null ? moved.getName() : parentDir + "/" + moved.getName());
     }
@@ -1229,7 +1236,7 @@ public class FileTools implements AgentToolComponent {
             @P("项目 ID") Long projectId,
             @P(value = "父文件夹 ID（可选；省略建在项目根）", required = false) Long parentFolderId
     ) {
-        log.info("Tool: create_folder '{}' parent={} project={}", folderName, parentFolderId, projectId);
+        log.info("Tool: create_folder '{}' parent={} project={}", LogSafe.chars(folderName), parentFolderId, projectId);
         try {
             ProjectFile folder = projectFileService.createFolder(projectId, parentFolderId, folderName, toolUserId());
             return "Successfully created folder '" + folder.getName() + "' (folderId=" + folder.getId() + ").";
@@ -1257,9 +1264,16 @@ public class FileTools implements AgentToolComponent {
             @P("File or folder ID") Long fileId,
             @P("New name") String newName
     ) {
-        log.info("Tool: rename_project_file {} -> '{}'", fileId, newName);
+        log.info("Tool: rename_project_file {} -> '{}'", fileId, LogSafe.chars(newName));
+        // 编号必须属于当前项目、调用人必须能写；不满足时与「没有这个文件」回同一句
+        Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
+        Long userId = com.checkba.service.ai.context.ProjectContextHolder.getUserId();
+        if (fileId == null || ToolFileGuard.inProject(projectFileService, fileId) == null
+                || !projectFileService.canWrite(projectId, userId)) {
+            return ToolFileGuard.notInProject(fileId);
+        }
         try {
-            ProjectFile renamed = projectFileService.rename(fileId, newName, toolUserId());
+            ProjectFile renamed = projectFileService.rename(projectId, fileId, newName, userId);
             return "Successfully renamed to '" + renamed.getName() + "' (fileId=" + renamed.getId() + ").";
         } catch (Exception e) {
             return "Error renaming: " + e.getMessage();
@@ -1285,7 +1299,7 @@ public class FileTools implements AgentToolComponent {
         // dev-board#1065（审计 T-25）：界面上早就能复制（ProjectFileService.batchCopy，资源管理器右键
         // 「复制 / 粘贴」），AI 却没有对位工具，「先留一份原稿再改」只能靠 write_docx 重写一遍。
         // 这里直通同一条服务路径：同名处理、文件夹递归、物理文件复制、版本信号全部继承。
-        log.info("Tool: copy_files {} -> folder {}", fileIds, targetFolderId);
+        log.info("Tool: copy_files {} -> folder {}", LogSafe.chars(fileIds), targetFolderId);
         Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
         if (projectId == null) {
             return "Error: no project context for this request.";

@@ -24,7 +24,7 @@ class SlideMediaToolsTest {
     StorageServiceFactory storage = mock(StorageServiceFactory.class);
     StorageService store = mock(StorageService.class);
     EditorBridgeService editor = mock(EditorBridgeService.class);
-    SlideMediaTools tools = new SlideMediaTools(files, members, storage, editor);
+    SlideMediaTools tools = new SlideMediaTools(files, members, com.checkba.service.TestFileAccess.of(members), storage, editor);
 
     @BeforeEach
     void setup() {

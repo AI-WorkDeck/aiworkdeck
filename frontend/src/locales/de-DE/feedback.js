@@ -7,6 +7,8 @@ export default {
   "back": "Zurück",
   "close": "Schließen",
   "kindBug": "Fehler",
+  "priorityReview": "Vorrangig prüfen",
+  "reviewOverdue": "Seit über 30 Tagen offen",
   "kindIdea": "Idee",
   "placeholderBug": "Was ist schiefgelaufen? Was haben Sie gerade getan? (Screenshots können direkt eingefügt werden.)",
   "placeholderIdea": "Was wünschen Sie sich? (Screenshots können direkt eingefügt werden.)",

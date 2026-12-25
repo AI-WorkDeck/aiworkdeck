@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div v-if="visible" class="awd-mask" v-awd-modal="close" @click.self="close">
+  <div v-if="visible && site" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog pro-dialog">
       <div class="awd-header pro-header">
         <div class="pro-title-row">
@@ -81,7 +81,7 @@
 // (block, 18px, line-height 2.56, auto side margins), which split the footer apart.
 import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance } from '@/services/api.js'
 import { isBqtBillingLine } from '@/utils/bqtBilling.js'
-import { siteLinks, accountPageUrl } from '@/utils/siteLinks.js'
+import { activeSite, loadSiteLinks, accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 
@@ -108,8 +108,12 @@ export default {
     }
   },
   computed: {
+    /** The site in use, '' until it is known: then there is no window, price or order. */
+    site() {
+      return activeSite()
+    },
     isCnSite() {
-      return siteLinks().current === 'cn'
+      return this.site === 'cn'
     },
     isIntro() {
       return this.skuId === 'pro_monthly_intro' || this.amountCents === 990
@@ -126,6 +130,11 @@ export default {
     },
   },
   watch: {
+    site(now) {
+      // An order belongs to the site it was made on. (From unknown to known initAndStart goes on by itself.)
+      if (now && this.visible && this.lastSite && now !== this.lastSite) this.initAndStart()
+      if (now) this.lastSite = now
+    },
     visible: {
       immediate: true,
       handler(v) {
@@ -155,6 +164,14 @@ export default {
     },
     async initAndStart() {
       this.resetState()
+      await loadSiteLinks()
+      if (!this.visible) return
+      if (!this.site) {
+        uni.showToast({ title: this.$t('admin.proSubscribeFailed'), icon: 'none' })
+        this.close()
+        return
+      }
+      this.lastSite = this.site
       try {
         const balance = await getAccountBalance()
         if (!this.visible) return
@@ -173,9 +190,10 @@ export default {
       this.qrDataUrl = ''
       this.outTradeNo = ''
       this.pollTimedOut = false
+      const { site } = this
       try {
         const res = await createAccountSubscriptionOrder()
-        if (!this.visible) return
+        if (!this.visible || site !== this.site) return
         if (res && res.skuId) this.skuId = String(res.skuId)
         if (res && typeof res.amount === 'number' && Number.isFinite(res.amount)) {
           this.amountCents = res.amount

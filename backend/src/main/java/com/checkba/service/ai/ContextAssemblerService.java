@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.context.OfficeOutlineText;
 
 import com.checkba.config.AiContextProperties;
@@ -162,10 +163,10 @@ public class ContextAssemblerService {
      * null 时视觉附件维持原来的项目内围栏。
      */
     @Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     /**
@@ -183,6 +184,14 @@ public class ContextAssemblerService {
             sb.append(" readonly=\"true\"");
         }
         return sb.toString();
+    }
+
+    @Autowired(required = false)
+    private com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
+
+    /** 供测试直接装配。 */
+    void setUserClockForTest(com.checkba.service.UserClock userClock) {
+        this.userClock = userClock;
     }
 
     /** 供测试直接装配。 */
@@ -284,7 +293,7 @@ public class ContextAssemblerService {
             }, pool);
         } catch (Exception e) {
             // 池拒收（理论上不会——CallerRunsPolicy）：就地退化，绝不把一轮对话搞崩
-            log.warn("Context fan-out could not be scheduled, running inline: {}", e.getMessage());
+            log.warn("Context fan-out could not be scheduled, running inline: {}", LogSafe.why(e));
             return task;
         }
         return () -> {
@@ -312,7 +321,9 @@ public class ContextAssemblerService {
         Long fileId = item.getId() == null ? null : parseLongOrNull(item.getId().trim());
         if (fileId == null) return false;
         com.checkba.model.entity.ProjectFile file = projectFileService.findFile(fileId).orElse(null);
-        return file != null && !java.util.Objects.equals(workspaceId, file.getProjectId())
+        // 律师本人也读不到的文件不单独说明，走「读不了」那条路，与查不到的编号一样
+        return file != null && fileAccess != null && fileAccess.canRead(file, ProjectContextHolder.getUserId())
+                && !java.util.Objects.equals(workspaceId, file.getProjectId())
                 && !ProjectContextHolder.mayReadProject(file.getProjectId());
     }
 
@@ -716,20 +727,28 @@ public class ContextAssemblerService {
         volatileText.append("\n\n# Current Context\n[SYSTEM INJECTION]");
 
         // CRITICAL: Inject current system time (important for legal/financial data accuracy)
-        // 时区两版都固定 Asia/Shanghai（英文版改用户时区是另一个问题，本 PR 不扩权）。
-        java.time.ZonedDateTime now = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai"));
+        // 时区按 UserClock（桌面用电脑的、服务器按站点）；星期与「明天 / 本周」由 DateContext 按日历算好，不让模型推（dev-board#2588）。
+        java.time.ZonedDateTime now = userClock.now();
+        StringBuilder clockText = new StringBuilder("\n- **Current System Time**: ").append(DateContext.nowLine(now, english, userClock.zoneMayLeaveThisComputer()));
         if (english) {
-            String formattedTime = now.format(java.time.format.DateTimeFormatter.ofPattern("MMMM d, yyyy HH:mm:ss (EEEE)", java.util.Locale.ENGLISH));
-            volatileText.append("\n- **Current System Time**: ").append(formattedTime);
-            volatileText.append("\n  - This is the actual current time. Every query involving \"latest\", \"recent\", or \"current\" data must be judged against it.");
-            volatileText.append("\n  - If retrieved data is dated materially earlier than this time (e.g. a stock closing price should be from the most recent trading day), state the data's actual date explicitly to the user.");
+            clockText.append("\n  - This is the actual current time. Every query involving \"latest\", \"recent\", or \"current\" data must be judged against it.");
+            clockText.append("\n  - If retrieved data is dated materially earlier than this time (e.g. a stock closing price should be from the most recent trading day), state the data's actual date explicitly to the user.");
         } else {
-        String formattedTime = now.format(java.time.format.DateTimeFormatter.ofPattern("yyyy年MM月dd日 HH:mm:ss (EEEE)", java.util.Locale.CHINESE));
-        volatileText.append("\n- **Current System Time**: ").append(formattedTime);
-        volatileText.append("\n  - 这是当前真实时间，所有涉及\"最新\"、\"最近\"、\"当前\"的数据查询必须基于此时间判断。");
-        volatileText.append("\n  - 如果查询的数据日期早于此时间超过合理范围（如股票收盘价应为最近交易日），请明确告知用户数据的实际日期。");
+            clockText.append("\n  - 这是当前真实时间，所有涉及\"最新\"、\"最近\"、\"当前\"的数据查询必须基于此时间判断。");
+            clockText.append("\n  - 如果查询的数据日期早于此时间超过合理范围（如股票收盘价应为最近交易日），请明确告知用户数据的实际日期。");
         }
-        
+        clockText.append(DateContext.calendar(now.toLocalDate(), english));
+        // 交办运行的 userPrompt 是引擎写的任务书，不是用户的话
+        if (!matterOnlyMemory) clockText.append(DateFacts.asked(userPrompt, now.toLocalDate(), english));
+        // 案件对话问日期：只查日程就说「没有开庭」是错的（真实模型复验，dev-board#2588）。助理对话有自己的一条（AssistantPrompt），
+        // 交办运行有自己的读取流程，Office 会话的范围是打开的那份文档，都不挂。放易变段：稳定前缀不变。
+        if (projectIdLong != null && !assistantWorkspace && !matterOnlyMemory
+                && clientCapabilityService.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE) {
+            clockText.append(matterDatesRule(agentMode == AgentMode.ASK, english));
+        }
+        log.debug("[Clock] conv={} {}", conversationId, LogSafe.chars(clockText));
+        volatileText.append(clockText);
+
         volatileText.append("\n- **Current Agent Mode**: ").append(agentMode != null ? agentMode.name() : "AGENT");
         volatileText.append("\n- Current Phase: ").append(currentPhase);
         volatileText.append("\n- Current Project ID: ").append(chatAssistant != null ? "none (assistant chat)"
@@ -794,8 +813,8 @@ public class ContextAssemblerService {
             int attachmentCharBudget = contextProperties.getFiles().getMaxTotalAttachmentChars();
 
             for (com.checkba.controller.ai.AiAgentController.ContextItem item : contextItems) {
-                log.info("[Context] Processing item: id={}, name={}, isDir={}, fileType={}",
-                         item.getId(), item.getName(), item.isDir(), item.getFileType());
+                log.info("[Context] Processing item: id={}, isDir={}, fileType={}",
+                         item.getId(), item.isDir(), item.getFileType());
 
                 if (ledger.cancelled() || Thread.currentThread().isInterrupted()) {
                     throw new java.util.concurrent.CancellationException("Attachment preparation cancelled");
@@ -813,6 +832,7 @@ public class ContextAssemblerService {
                 if (pagedManifest && referenceCount++ >= 100) {
                     ledger.attachment(item.getId(), item.getName(), item.getFileType(),
                             item.isDir() ? "folder" : isVisionCandidate(item) ? "image" : "file", false);
+                    if (!item.isDir()) ledger.bodyMissing(item.getId(), item.getName(), false);
                     deferredCount++;
                     continue;
                 }
@@ -830,6 +850,7 @@ public class ContextAssemblerService {
                               .append(extraFileAttrs(item)).append(" deferred=\"true\"/>\n");
                     ledger.attachment(item.getId(), item.getName(), item.getFileType(),
                             isVisionCandidate(item) ? "image" : "file", false);
+                    ledger.bodyMissing(item.getId(), item.getName(), false);
                     deferredCount++;
                 } else if (isVisionCandidate(item)) {
                     // 图片：能直送就直送，直送不了（模型不支持 / 超张数或体积上限 / 读盘失败）
@@ -954,8 +975,8 @@ public class ContextAssemblerService {
         String activeBody = null;
         boolean activeBodyTruncated = false;
         if (activeContext != null && activeContext.getId() != null && !activeContext.getId().isEmpty()) {
-            log.info("[Context] Injecting active document: id={}, name={}, inline={}",
-                     activeContext.getId(), activeContext.getName(),
+            log.info("[Context] Injecting active document: id={}, inline={}",
+                     activeContext.getId(),
                      activeContext.getInlineContent() != null && !activeContext.getInlineContent().isEmpty());
 
             if (isVisionCandidate(activeContext)) {
@@ -1105,6 +1126,7 @@ public class ContextAssemblerService {
                 activeBodyEnd = systemText.length();
                 systemText.append("\n]]></active_document>\n");
             } else {
+                if (content != null) ledger.bodyMissing(activeContext.getId(), activeContext.getName(), true);
                 // 正文暂时读不到也要保留文档标识，模型仍可用读取类工具（按会话能力）直接读
                 String readHint = english ? readHintEn(capability, activeContext, conversationId) : switch (capability) {
                     case OFFICE -> switch (clientCapabilityService.officeHostOf(conversationId)) {
@@ -1420,7 +1442,9 @@ public class ContextAssemblerService {
         // Steering keeps the newest user message but not the newly assembled system prompt.
         // Keep its complete, persisted attachment scope reachable in that user message as well.
         if (assistantWorkspace) {
-            userText += assistantAttachmentNote(contextItems, projectIdLong, english);
+            userText += assistantAttachmentNote(contextItems, projectIdLong, english)
+                    + MatterChoices.note(userPrompt, historyEntities.stream().filter(e -> "ASSISTANT".equalsIgnoreCase(e.role()) && e.content() != null)
+                            .map(com.checkba.repository.ProjectAiMessageRepository.HistoryLine::content).toList());
         } else if (contextItems != null && !contextItems.isEmpty() && ledger.attachmentMessageId() != null) {
             userText += "\n[Attachment scope: " + contextItems.size() + " references attached to messageId="
                     + ledger.attachmentMessageId() + ". Call list_attached_files(messageId="
@@ -1493,7 +1517,7 @@ public class ContextAssemblerService {
             log.info("[Vision] Attached {} image(s) directly to model={} conversation={}: {}",
                     visionAttachments.size(), modelKey, conversationId,
                     visionAttachments.stream()
-                            .map(a -> a.name() + "(id=" + a.fileId() + "," + a.mimeType() + ")")
+                            .map(a -> "id=" + a.fileId() + "(" + a.mimeType() + ")")
                             .toList());
         }
 
@@ -1585,7 +1609,7 @@ public class ContextAssemblerService {
         try {
             return chatModelFactory != null && chatModelFactory.nativeToolProtocol(modelKey);
         } catch (Exception e) {
-            log.warn("[Protocol] Capability probe failed for model '{}', keeping the XML prompt variant", modelKey, e);
+            log.warn("[Protocol] Capability probe failed for model '{}', keeping the XML prompt variant", modelKey, LogSafe.trace(e));
             return false;
         }
     }
@@ -1595,7 +1619,7 @@ public class ContextAssemblerService {
             return chatModelFactory.effectiveModelSupportsVision(modelKey);
         } catch (Exception e) {
             // 能力探测不许掀翻整轮组装：判不出来就当不支持，降级走已经存在的 OCR 路径。
-            log.warn("[Vision] Capability probe failed for model '{}', falling back to OCR", modelKey, e);
+            log.warn("[Vision] Capability probe failed for model '{}', falling back to OCR", modelKey, LogSafe.trace(e));
             return false;
         }
     }
@@ -1651,7 +1675,7 @@ public class ContextAssemblerService {
                 return null;
             }
             String denied = com.checkba.service.ai.tools.ToolFileGuard
-                    .rejectIfCannotRead(file, projectMemberService);
+                    .rejectIfCannotRead(file, fileAccess);
             if (denied != null) {
                 log.warn("[Vision] Refusing image attachment id={}: {}", item.getId(), denied);
                 return null;
@@ -1659,13 +1683,13 @@ public class ContextAssemblerService {
 
             byte[] bytes = projectFileService.getFileBytes(fileId);
             if (bytes == null || bytes.length == 0) {
-                log.warn("[Vision] Empty bytes for file id={} name={}", item.getId(), item.getName());
+                log.warn("[Vision] Empty bytes for file id={}", item.getId());
                 return null;
             }
             long limit = contextProperties.getVision().getMaxImageBytes();
             if (bytes.length > limit) {
-                log.info("[Vision] Image {} is {} bytes (> {}), falling back to OCR",
-                        item.getName(), bytes.length, limit);
+                log.info("[Vision] Image id={} is {} bytes (> {}), falling back to OCR",
+                        item.getId(), bytes.length, limit);
                 // 告诉调用方「是体积超了」：这一种降级对用户的话是「压缩后重发」，
                 // 与「换个能读图的模型」「少贴几张」都不一样
                 if (tooLarge != null && tooLarge.length > 0) tooLarge[0] = true;
@@ -1674,8 +1698,8 @@ public class ContextAssemblerService {
             return new VisionAttachment(item.getId(), item.getName(), imageMimeType(item.getName()),
                     java.util.Base64.getEncoder().encodeToString(bytes));
         } catch (Exception e) {
-            log.warn("[Vision] Failed to load image attachment id={} name={}, falling back to OCR",
-                    item.getId(), item.getName(), e);
+            log.warn("[Vision] Failed to load image attachment id={}, falling back to OCR",
+                    item.getId(), e);
             return null;
         }
     }
@@ -2373,8 +2397,8 @@ public class ContextAssemblerService {
                 return com.checkba.service.ai.tools.ToolFileGuard.capToolText(activeContext.getName(),
                         Long.parseLong(activeContext.getId()), outline);
             } catch (Exception e) {
-                log.warn("[Context] office outline failed for {}, falling back to plain text: {}",
-                        activeContext.getName(), e.toString());
+                log.warn("[Context] office outline failed for id={}, falling back to plain text: {}",
+                        activeContext.getId(), e.toString());
             }
         }
         return text;
@@ -2779,6 +2803,22 @@ the answer, in the shape the task message asks for
 - When you receive `TOOL_RESULT`, you MUST continue execution. Do NOT ask "should I continue?".
 - Do NOT output `<final>` in the same turn as `<tool_code>`.
 """;
+
+    /** 问到日期时怎么查、怎么说；问答模式不能查，只留怎么说。按类目说，不点工具名。 */
+    private static String matterDatesRule(boolean readOnlyChat, boolean english) {
+        if (english) {
+            return "\n  - Asked about dates, deadlines or what is coming up in this matter: "
+                    + (readOnlyChat ? "" : "check the schedule first, then list the recent project files and read the ones whose names look like a court or deadline document "
+                            + "(at most 10 files per question), and look for dates in the text; a date missing from the schedule may still be in a file. ")
+                    + "Say what you looked at and where each date comes from. If you have not read the files, never say there is nothing; "
+                    + "say it is not on the schedule and that the files are unread, and how many recent files were left unread. "
+                    + "If any recent file named in a tool result is unread (not opened, could not be read, or only partly read), you must name it in the answer: \"I have not read ‹file name› yet; it may contain more dates\", and say which case it is.";
+        }
+        return "\n  - 问到本案的日期、期限、近期安排时："
+                + (readOnlyChat ? "" : "先查日程，再列出近期的项目文件，读其中名字像法院文书、函件或与期限有关的（每个问题最多 10 份），从正文里找日期；日程里没有的，文件里可能有。")
+                + "回答时说明看了什么、每个日期从哪里来。没看文件就不能说「没有」，只能说日程里没有登记、文件还没看；近期文件没看完的，写明还有几份没看。"
+                + "回答日期问题时，若工具结果里列出的近期文件有没读的（没打开、没能读取、只读了一部分），必须在回答里点名说「〈文件名〉还没读，里面可能还有日期」，并说清是哪一种。";
+    }
 
     /** 模式约束的英文版（结构与 {@link #getModeConstraints} 逐条对应）。 */
     private String getModeConstraintsEn(AgentMode mode) {

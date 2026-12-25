@@ -52,7 +52,7 @@ class PdfVisualToolsTest {
     private final ChatModelFactory models = mock(ChatModelFactory.class);
     private final TokenUsageService usage = mock(TokenUsageService.class);
     private final ChatLanguageModel vision = mock(ChatLanguageModel.class);
-    private final PdfVisualTools tools = new PdfVisualTools(files, storage, members, models, usage);
+    private final PdfVisualTools tools = new PdfVisualTools(files, storage, com.checkba.service.TestFileAccess.of(members), models, usage);
 
     @BeforeEach
     void setUp() {

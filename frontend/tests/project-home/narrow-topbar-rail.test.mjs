@@ -39,7 +39,9 @@ test('rail: arranging icons (edit mode) still lists every icon', () => {
 })
 
 test('top bar: switch is laid out in the row, not positioned over it; compact steps exist', () => {
-  assert.match(scss, /\.project-header \.header-center \{\s*position: static;\s*transform: none;\s*flex: 0 0 auto;/)
+  // In the row (relative + inset auto, stacked above an overflowing left section), never absolute
+  assert.match(scss, /\.project-header \.header-center \{[^}]*position: relative;[^}]*inset: auto;[^}]*transform: none;\s*flex: 0 0 auto;/)
+  assert.doesNotMatch(scss.match(/\.project-header \.header-center \{[^}]*\}/)[0], /position:\s*absolute/)
   assert.match(scss, /\.project-header \.header-left \{\s*flex: 1 1 0;\s*min-width: 120px;/)
   assert.match(scss, /@media \(max-width: 999px\) \{[^}]*awd-lang-current/)
   assert.match(scss, /@media \(max-width: 879px\) \{\s*\.header-tools-optional \{ display: none; \}\s*\.header-more-btn \{ display: flex; \}/)

@@ -19,7 +19,7 @@ export default {
   "catalogImport": "ดึงไฟล์",
   "catalogFailed": "การถ่ายโอนล้มเหลว",
   "catalogPending": "คอมพิวเตอร์ไม่ตอบสนอง ตรวจสอบเครื่องแล้วรีเฟรชเพื่อลองอีกครั้ง",
-  "catalogQuote": "การถ่ายโอนนี้ใช้ {credits} เครดิต ดำเนินการต่อหรือไม่?",
+  "catalogQuote": "การถ่ายโอนนี้ใช้ประมาณ {credits} เครดิต ดำเนินการต่อหรือไม่?",
   "catalogSaved": "บันทึกไฟล์แล้ว",
   "listPurpose": "ค้นหาและสลับโปรเจกต์ เรียกดูไฟล์โปรเจกต์ใน Explorer",
   "busyOpeningFile": "กำลังเปิดไฟล์…",

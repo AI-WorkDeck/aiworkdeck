@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Arquivo de caso à prova de adulteração',
   archiveTabExport: 'Exportar',
   archiveTabVerify: 'Verificar',
-  archiveExportSummary: 'Empacota os arquivos atuais, o histórico de versões (incluindo exclusões) e um registro de atividades anonimizado em um ZIP verificável.',
+  archiveExportSummary: 'Empacota os arquivos atuais, o histórico de versões (incluindo exclusões) e um registro de atividades anonimizado em um ZIP verificável. A lista de eventos do registro de atividades não inclui os registros de tempo de arquivos e páginas da web abertos e contém apenas eventos dentro do período de retenção do sistema.',
   archiveSigningLabel: 'Assinatura Ed25519 do caso',
   archiveCheckingKey: 'Verificando chave de assinatura…',
   archiveKeyReady: 'Chave de assinatura pronta ({keyId})',

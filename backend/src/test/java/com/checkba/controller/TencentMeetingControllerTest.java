@@ -97,4 +97,20 @@ class TencentMeetingControllerTest {
         Map<?, ?> todoData = (Map<?, ?>) todoResp.get("data");
         assertEquals("腾讯会议待办：请提取...", todoData.get("prompt"));
     }
+
+    @Test
+    void theSharedAccountIsChangedByAnAdministratorOnly() {
+        var users = Mockito.mock(com.checkba.repository.UserRepository.class);
+        var user = new com.checkba.model.entity.User();
+        user.setUsername("lawyer");
+        when(users.findById(1L)).thenReturn(java.util.Optional.of(user));
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "users", users);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "admins", new com.checkba.service.AdminAccessService());
+        assertThrows(IllegalArgumentException.class, () -> controller.startLogin("s1"));
+        assertThrows(IllegalArgumentException.class, () -> controller.logout("s1"));
+        Mockito.verifyNoInteractions(tencentMeetingService);
+        user.setUsername("admin");
+        when(tencentMeetingService.logout()).thenReturn(true);
+        assertEquals(0, controller.logout("s1").get("code"));
+    }
 }

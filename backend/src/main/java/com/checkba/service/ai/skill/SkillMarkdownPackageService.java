@@ -731,6 +731,11 @@ public class SkillMarkdownPackageService {
                         "An imported skill with id \"" + id + "\" already exists; enable overwrite to replace it"));
             }
             overwritten = true;
+        } else if (skillRegistry.isTakenOnDisk(id)) {
+            // 目录在、但没有列出来（服务器上隐藏的，或 skill.yml 坏了的）：不能悄悄覆盖
+            throw new IllegalArgumentException(LangText.of(
+                    "标识「" + id + "」对应的目录已存在，请修改 SKILL.md 的 name 后重试",
+                    "A folder for the skill id \"" + id + "\" already exists; rename it in SKILL.md frontmatter"));
         }
 
         Map<String, Object> yml = new LinkedHashMap<>();

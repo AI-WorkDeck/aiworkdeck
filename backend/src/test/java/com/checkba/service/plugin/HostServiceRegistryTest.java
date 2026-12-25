@@ -80,10 +80,10 @@ class HostServiceRegistryTest {
         var e = assertThrows(IllegalArgumentException.class,
                 () -> registry.invoke("calendar", "list", 7L, 5L, Map.of("projectId", 9)));
         assertTrue(e.getMessage().contains("项目") || e.getMessage().contains("project"));
-        verify(tasks, never()).listByProject(any(), any(), any());
+        verify(tasks, never()).listByProjectFor(any(), any(), any(), any(), any());
 
         when(members.hasReadPermission(5L, 7L)).thenReturn(true);
-        when(tasks.listByProject(5L, null, null)).thenReturn(List.of(Map.of("id", 1)));
+        when(tasks.listByProjectFor(any(), eq(5L), any(), any(), any())).thenReturn(List.of(Map.of("id", 1)));
         assertTrue(registry.invoke("calendar", "list", 7L, 5L, Map.of()).contains("\"id\":1"));
     }
 

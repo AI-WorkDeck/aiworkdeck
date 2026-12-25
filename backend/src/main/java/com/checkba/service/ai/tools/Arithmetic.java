@@ -29,41 +29,15 @@ public final class Arithmetic {
     static final MathContext MC = MathContext.DECIMAL128;
 
     /** 数字字面量：千分位或纯数字，可带小数，可带单位与「元」。 */
-    static final String NUMBER = "(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]+)?\\s*+(?:%|％|‰|万亿|亿|万)?\\s*+(?:元|人民币)?";
+    static final String NUMBER = "(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.[0-9]+)?\\s*(?:%|％|‰|万亿|亿|万)?\\s*(?:元|人民币)?";
     private static final Pattern NUMBER_PARTS = Pattern.compile(
             "((?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\\.([0-9]+))?)\\s*(%|％|‰|万亿|亿|万)?\\s*(?:元|人民币)?");
 
     /** 收尾核对认的运算符：× * ✕ ÷ / + ＋，中文「乘以 / 除以 / 加上 / 减去」，两侧有空格的 x 与 -，以及 −。 */
-    private static final String OP = "\\s*+(?:[×*✕✖÷/+＋−]|乘以|除以|加上|减去|(?<=\\s)[xX-](?=\\s))\\s*+";
-    private static final String EQ = "\\s*+(=|＝|≈|约等于|等于)\\s*+(约|大约|≈)?\\s*+";
-    private static final String EQ_NC = "\\s*+(?:=|＝|≈|约等于|等于)\\s*+(?:约|大约|≈)?\\s*+";
-    /** 一段：一个数，或用运算符连起来的几个数。 */
-    private static final String TERM = NUMBER + "(?:" + OP + NUMBER + ")*";
-    /** 连等式：段 = 段 = … = 段（dev-board#2625：整条一起认，不能把下一段算式的第一个数当成结果）。 */
-    private static final Pattern CHAIN = Pattern.compile(TERM + "(?:" + EQ_NC + TERM + ")+");
-    private static final Pattern FIRST_TERM = Pattern.compile(TERM);
-    private static final Pattern NEXT_TERM = Pattern.compile("\\G" + EQ + "(" + TERM + ")");
-    private static final Pattern HAS_OP = Pattern.compile("^" + NUMBER + OP);
-    /** 一行超过这个长度就不核（正则在超长重复段上会深递归）；整段答复最多核这么久。 */
-    static final int MAX_LINE_CHARS = 4_000;
-    private static final long TIME_BUDGET_NANOS = 300_000_000L;
-    private static final int MAX_MISMATCHES = 20;
-
-    /** 算式左边可以紧挨的标点（再往左不能是数字，否则是千分位或小数被拆开了）。 */
-    private static final String SAFE_LEFT_PUNCT = "：:，,。；;、（(【[「『“‘\"'《〈|";
-    /** 行首列表符号。 */
-    private static final Pattern BULLET = Pattern.compile("^[ \t\u00A0\u3000]*(?:[-*+•▪◦][ \t]|[0-9]{1,3}(?:[.][ \t]|[、)）][ \t]?))");
-    /** 左边这些英文词是运算或乘号（LaTeX 的 \times / \cdot 也在内），说明算式没认全。 */
-    private static final Pattern OP_WORD_BEFORE = Pattern.compile(
-            "(?i)(?:\\\\[a-z]*|\\b(?:times|cdot|div|x|by|plus|minus|over|multiplied|divided))$");
-    /** 结果后面紧挨的英文：量级词或单位缩写会改变结果的大小。 */
-    private static final Pattern MAGNITUDE_WORD_AFTER = Pattern.compile(
-            "(?i)^(?:k|m|b|bn|mn|mm|t|thousand|million|billion|trillion|hundred|lakh|crore|percent|pct|bps|per|times|x)\\b");
-    /** 结果后面紧挨这些汉字（量级、倍数、日期），结果的大小或含义拿不准。 */
-    private static final String UNSAFE_CJK_AFTER = "十百千万亿兆倍年月日号时点分秒";
-    /** 左边紧挨这些汉字是中文数字，算式左边还有数。 */
-    private static final String CJK_NUMERALS = "零〇一二三四五六七八九十百千万亿两壹贰叁肆伍陆柒捌玖拾佰仟";
-    private static final Pattern DATE_LIKE = Pattern.compile("[0-9]{1,4}/[0-9]{1,2}/[0-9]{1,4}|[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}");
+    private static final String OP = "\\s*(?:[×*✕✖÷/+＋−]|乘以|除以|加上|减去|(?<=\\s)[xX-](?=\\s))\\s*";
+    private static final String EQ = "\\s*(=|＝|≈|约等于|等于)\\s*(约|大约|≈)?\\s*";
+    private static final Pattern CLAIM = Pattern.compile(
+            "(" + NUMBER + "(?:" + OP + NUMBER + ")+)" + EQ + "(" + NUMBER + ")");
 
     /** 一个带单位的数。{@code value} 是基数，{@code scale} 是单位倍数，{@code decimals} 是字面小数位数。 */
     public record Num(BigDecimal value, BigDecimal scale, String unit, int decimals) {
@@ -192,182 +166,78 @@ public final class Arithmetic {
     }
 
     /**
-     * 找出文本里「算式 = 结果」写错的地方。整条连等式一起认（{@code A × b × c = A × b' × c = R}），
-     * 最后一段必须是一个数（结果），前面至少一段带运算符。只在下面全部成立时才报：
-     * <ul>
-     *   <li>算式在一行之内，左右边界完整：左边只能是行首、列表符号、文字标签或不贴着数字的标点
-     *       （白名单，其余一律拿不准），结果右边只能是行尾、标点或不表示量级 / 日期的文字，
-     *       上一行不以运算符结尾、下一行不以运算符开头；看着像日期的不核；</li>
-     *   <li>连等式里没有任何一段算出来与结果一致（有一段一致，写出的结果就是对的，中间步骤的笔误不报）；</li>
-     *   <li>中间写出的单个数也都与结果一致（否则是分步写法，拿不准）。</li>
-     * </ul>
-     * 容差取「结果字面最后一位的半个单位」与相对误差（精确 0.5%，写了约 / ≈ 时 3%）中较大者，
-     * 正常四舍五入不会误报，数量级错一定抓到。宁可漏报，不许把对的结果「更正」掉（dev-board#2625）。
-     * 复核是可选的：超长行不核、整段最多核 300 ms、最多报 20 处，自身出任何错都返回空列表。
+     * 找出文本里「算式 = 结果」写错的地方。只认左边至少一个运算符、右边一个数字的形式；
+     * 容差取「右边字面最后一位的半个单位」与相对误差（精确 0.5%，写了约 / ≈ 时 3%）中较大者，
+     * 正常四舍五入不会误报，数量级错一定抓到。
      */
     public static List<Mismatch> findMismatches(String text) {
-        if (text == null || text.isEmpty()) return new ArrayList<>();
-        try {
-            return scan(text);
-        } catch (RuntimeException | StackOverflowError e) {
-            // 复核是可选的：自己出错就当没发现问题，绝不打断这一轮
-            return new ArrayList<>();
-        }
-    }
-
-    private static List<Mismatch> scan(String text) {
         List<Mismatch> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
         // 模型常把结果写成 **粗体** 或 `代码`：标记夹在数字两侧会让算式认不出来（2026-12-03 评测实录漏掉一处 10 倍错）
-        String plain = text.replace("**", "").replace("__", "").replace("`", "").replace("\r", "");
-        String[] lines = plain.split("\n", -1);
-        long deadline = System.nanoTime() + TIME_BUDGET_NANOS;
-        for (int i = 0; i < lines.length && out.size() < MAX_MISMATCHES; i++) {
-            String line = lines[i];
-            if (line.length() > MAX_LINE_CHARS) continue;
-            if (System.nanoTime() > deadline) break;
-            Matcher m = CHAIN.matcher(line);
-            while (m.find() && out.size() < MAX_MISMATCHES) {
-                if (!leftClear(lines, i, m.start()) || !rightClear(lines, i, m.end())) continue;
-                if (DATE_LIKE.matcher(m.group()).find()) continue;
-                Mismatch wrong = checkChain(m.group());
-                if (wrong != null) out.add(wrong);
+        String plain = text.replace("**", "").replace("__", "").replace("`", "");
+        Matcher m = CLAIM.matcher(plain);
+        while (m.find()) {
+            String expression = m.group(1).trim();
+            Num written = parseNumber(m.group(4));
+            BigDecimal exact;
+            try {
+                exact = evaluate(expression);
+            } catch (IllegalArgumentException e) {
+                continue;
+            }
+            if (written == null) continue;
+            boolean approx = "≈".equals(m.group(2)) || "约等于".equals(m.group(2)) || m.group(3) != null;
+            BigDecimal halfUlp = BigDecimal.ONE.movePointLeft(written.decimals()).multiply(written.scale())
+                    .multiply(new BigDecimal("0.5"));
+            BigDecimal relative = exact.abs().multiply(new BigDecimal(approx ? "0.03" : "0.005"));
+            BigDecimal tolerance = halfUlp.max(relative);
+            if (exact.subtract(written.value()).abs().compareTo(tolerance) > 0
+                    && !weekdayStep(expression, written, plain, m.start(), m.end())
+                    && !wholeQuotient(expression, written, plain.substring(m.end()))) {
+                out.add(new Mismatch(expression, m.group(4).trim(), format(exact, written.scale(), written.unit())));
             }
         }
         return out;
     }
 
-    private static boolean isBlank(char c) {
-        return c == ' ' || c == '\t' || c == '\u00A0' || c == '\u3000';
+    private static final Pattern BY_SEVEN = Pattern.compile("(?:[÷/]|除以)\\s*7\\s*\\z");
+    private static final Pattern WEEKDAYS = Pattern.compile("星期|礼拜|禮拜|[周週][几幾一二三四五六日]|\\d ?[个個]?整?[周週]|[余餘] ?\\d+ ?天"
+            + "|(?i:\\b(?:weekdays?|weeks?|remainder|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b)");
+    /** 同一句里带着币种的数，或算式紧前面写着是什么钱。 */
+    private static final Pattern MONEY = Pattern.compile("\\d ?[万萬亿億]? ?[元块塊]|[¥￥$€£]|(?i:\\b(?:usd|rmb|cny|hkd|eur|gbp|dollars?|yuan)\\b)");
+    private static final Pattern MONEY_BEFORE = Pattern.compile("(?:租金|工资|工資|薪|[单單总總房货貨原售均底]价|价[格款]|價[格款]|[费費](?!截止|期限|日)|金额|金額|货款|貨款|利息|违约金|違約金|赔偿|賠償|营收|收入|成本)[^，。；]{0,10}\\z"
+            + "|(?i:\\b(?:fees?|rates?|rents?|prices?|salar(?:y|ies)|wages?|costs?|amounts?|damages|interest|income|revenue)\\b)[^.;]{0,20}\\z");
+
+    /**
+     * 推算星期几的「÷ 7」：商取整、进一或直接写余数都有，不拿小数去比（dev-board#2588：对的星期被「更正」成错的）。
+     * 说的是钱的不算；写了商和余数的由 {@link #wholeQuotient} 逐个核对。
+     */
+    private static boolean weekdayStep(String expression, Num written, String text, int start, int end) {
+        Matcher d = DIVISION.matcher(expression);
+        if (!BY_SEVEN.matcher(expression).find() || !d.matches() || !written.unit().isEmpty() || REMAINDER.matcher(text.substring(end)).lookingAt()) return false;
+        BigDecimal days = parseNumber(d.group(1)).value(), seven = new BigDecimal(7), weeks = days.divideToIntegralValue(seven);
+        if (List.of(weeks, weeks.add(BigDecimal.ONE), days.remainder(seven)).stream().noneMatch(v -> v.compareTo(written.value()) == 0)) return false;
+        int from = start, to = end;
+        while (from > 0 && "。！？\n".indexOf(text.charAt(from - 1)) < 0) from--;
+        while (to < text.length() && "。！？\n".indexOf(text.charAt(to)) < 0) to++;
+        String sentence = text.substring(from, to);
+        return WEEKDAYS.matcher(sentence).find() && !MONEY.matcher(sentence).find() && !MONEY_BEFORE.matcher(text.substring(from, start)).find();
     }
 
-    private static boolean isDigit(char c) {
-        return (c >= '0' && c <= '9') || (c >= '０' && c <= '９');
-    }
+    private static final Pattern DIVISION = Pattern.compile("(" + NUMBER + ")\\s*(?:[÷/]|除以)\\s*(" + NUMBER + ")");
+    private static final Pattern REMAINDER = Pattern.compile("\\s*(?:[个個]?\\p{IsHan}{0,2}|[A-Za-z]+)[\\s,，;；（(]*(?:[余餘]数?[为是]?|……|\\.{3}|…|(?i:remainder(?: of)?|rem\\.?|r\\.?|and|with))\\s*(\\d+)(?![\\d.%％])");
+    private static final Pattern WHOLE = Pattern.compile("[^。！？\\n]{0,8}?(?:取整|整数|整數|向[上下]|(?i:rounded|whole|full\\b))|\\s*[个個]?整?[周週]");
 
-    private static boolean isCjk(char c) {
-        return c >= '\u4E00' && c <= '\u9FFF';
-    }
-
-    /** 上一行（跳过空行）的最后一个字是运算符或等号：算式从上一行接下来，拿不准。 */
-    private static boolean continuesFromPreviousLine(String[] lines, int i) {
-        for (int k = i - 1; k >= 0; k--) {
-            String t = lines[k].strip();
-            if (t.isEmpty()) continue;
-            char last = t.charAt(t.length() - 1);
-            return "×*✕✖÷/+＋−－-=＝≈·\\".indexOf(last) >= 0 || t.endsWith("乘以") || t.endsWith("除以")
-                    || t.endsWith("加上") || t.endsWith("减去") || t.endsWith("等于");
-        }
-        return false;
-    }
-
-    /** 下一行（跳过空行）以运算符或等号开头（列表符号除外）：结果后面还在接着算，拿不准。 */
-    private static boolean continuesOnNextLine(String[] lines, int i) {
-        for (int k = i + 1; k < lines.length; k++) {
-            String t = lines[k].strip();
-            if (t.isEmpty()) continue;
-            if (BULLET.matcher(lines[k]).find()) return false;
-            char first = t.charAt(0);
-            return "×*✕✖÷/+＋−－-=＝≈·".indexOf(first) >= 0 || t.startsWith("乘以") || t.startsWith("除以")
-                    || t.startsWith("加上") || t.startsWith("减去") || t.startsWith("等于");
-        }
-        return false;
-    }
-
-    /** 算式左边是否干净：行首、列表符号、一般汉字、不像运算的英文词、标签后的等号，或不贴着数字的标点。其余一律拿不准。 */
-    private static boolean leftClear(String[] lines, int i, int start) {
-        String line = lines[i];
-        Matcher bullet = BULLET.matcher(line);
-        if (bullet.lookingAt() && bullet.end() <= start && line.substring(bullet.end(), start).isBlank()) {
-            return !continuesFromPreviousLine(lines, i);
-        }
-        int j = start - 1;
-        while (j >= 0 && isBlank(line.charAt(j))) j--;
-        if (j < 0) return !continuesFromPreviousLine(lines, i);
-        char p = line.charAt(j);
-        if (p == '=' || p == '＝') {
-            // 「违约金 = 算式 = 结果」：等号前是文字标签才算干净
-            int k = j - 1;
-            while (k >= 0 && isBlank(line.charAt(k))) k--;
-            if (k < 0) return false;
-            if (!isLabelChar(line, k)) return false;
-            // 标签本身跟在数字后面（「20 天 = 算式」）：等号左边是没认出来的算式，拿不准
-            while (k >= 0 && (isCjk(line.charAt(k)) || Character.isLetter(line.charAt(k)))) k--;
-            while (k >= 0 && isBlank(line.charAt(k))) k--;
-            return k < 0 || !(isDigit(line.charAt(k)) || "%％‰)）".indexOf(line.charAt(k)) >= 0);
-        }
-        if (SAFE_LEFT_PUNCT.indexOf(p) >= 0) return j == 0 || !isDigit(line.charAt(j - 1));
-        return isLabelChar(line, j);
-    }
-
-    /** 位置 j 的字是一般文字：非数字的汉字，或不像运算的英文词结尾。 */
-    private static boolean isLabelChar(String line, int j) {
-        char p = line.charAt(j);
-        if (isCjk(p)) return CJK_NUMERALS.indexOf(p) < 0;
-        if ((p >= 'a' && p <= 'z') || (p >= 'A' && p <= 'Z')) {
-            return !OP_WORD_BEFORE.matcher(line.substring(0, j + 1)).find();
-        }
-        return false;
-    }
-
-    /** 结果右边是否干净：行尾（下一行不接着算）、标点、不表示量级的汉字或英文。其余一律拿不准。 */
-    private static boolean rightClear(String[] lines, int i, int end) {
-        String line = lines[i];
-        int j = end;
-        while (j < line.length() && isBlank(line.charAt(j))) j++;
-        if (j >= line.length()) return !continuesOnNextLine(lines, i);
-        char q = line.charAt(j);
-        // 「24，000」「24 000」「24'000」：结果的千分位被拆开了
-        if (j + 1 < line.length() && isDigit(line.charAt(j + 1)) && "，,.'’ ".indexOf(q) >= 0) return false;
-        if (isDigit(q)) return false;
-        if (isCjk(q)) return UNSAFE_CJK_AFTER.indexOf(q) < 0;
-        if ((q >= 'a' && q <= 'z') || (q >= 'A' && q <= 'Z')) {
-            // 紧贴字母（24k、24M）一律拿不准；隔了空格看是不是量级词
-            return j > end && !MAGNITUDE_WORD_AFTER.matcher(line.substring(j)).find();
-        }
-        return "。，,；;：:、！!？?）)】」』”’\"'》〉|（(".indexOf(q) >= 0;
-    }
-
-    /** 核一条连等式；没问题或拿不准返回 null。 */
-    private static Mismatch checkChain(String chain) {
-        List<String> terms = new ArrayList<>();
-        Matcher first = FIRST_TERM.matcher(chain);
-        if (!first.lookingAt()) return null;
-        terms.add(first.group().trim());
-        boolean approx = false;
-        Matcher next = NEXT_TERM.matcher(chain);
-        int pos = first.end();
-        while (pos < chain.length() && next.find(pos) && next.start() == pos) {
-            approx = "≈".equals(next.group(1)) || "约等于".equals(next.group(1)) || next.group(2) != null;
-            terms.add(next.group(3).trim());
-            pos = next.end();
-        }
-        if (pos != chain.length() || terms.size() < 2) return null;
-        String resultText = terms.get(terms.size() - 1);
-        Num written = parseNumber(resultText);
-        if (written == null) return null;
-        BigDecimal halfUlp = BigDecimal.ONE.movePointLeft(written.decimals()).multiply(written.scale())
-                .multiply(new BigDecimal("0.5"));
-        String firstExpression = null;
-        BigDecimal firstValue = null;
-        for (int i = 0; i < terms.size() - 1; i++) {
-            String term = terms.get(i);
-            BigDecimal value;
-            try {
-                value = evaluate(term);
-            } catch (IllegalArgumentException e) {
-                return null;
-            }
-            BigDecimal tolerance = halfUlp.max(value.abs().multiply(new BigDecimal(approx ? "0.03" : "0.005")));
-            boolean agrees = value.subtract(written.value()).abs().compareTo(tolerance) <= 0;
-            if (agrees) return null;
-            if (!HAS_OP.matcher(term).find()) return null;
-            if (firstExpression == null) {
-                firstExpression = term;
-                firstValue = value;
-            }
-        }
-        if (firstExpression == null) return null;
-        return new Mismatch(firstExpression, resultText, format(firstValue, written.scale(), written.unit()));
+    /** 「a ÷ b = q 余 r」「= q（取整）」：整除商写对了就不算错。「约 q」按舍入容差算，190 ÷ 100 ≈ 1 是错的。 */
+    private static boolean wholeQuotient(String expression, Num written, String after) {
+        Matcher d = DIVISION.matcher(expression);
+        if (!d.matches() || written.decimals() > 0 || !written.unit().isEmpty()) return false;
+        BigDecimal a = parseNumber(d.group(1)).value(), b = parseNumber(d.group(2)).value();
+        BigDecimal floor = a.divideToIntegralValue(b);
+        Matcher r = REMAINDER.matcher(after);
+        if (r.lookingAt()) return written.value().compareTo(floor) == 0 && new BigDecimal(r.group(1)).compareTo(a.remainder(b)) == 0;
+        return WHOLE.matcher(after).lookingAt()
+                && (written.value().compareTo(floor) == 0 || written.value().compareTo(floor.add(BigDecimal.ONE)) == 0);
     }
 
     /** 按给定单位写出一个基数值，保留 6 位有效数字。 */

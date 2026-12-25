@@ -19,7 +19,7 @@ export default {
   "catalogImport": "Recuperar archivo",
   "catalogFailed": "Error de transferencia",
   "catalogPending": "El equipo no ha respondido. Compruébelo y luego actualice para reintentar.",
-  "catalogQuote": "Esta transferencia cuesta {credits} créditos. ¿Continuar?",
+  "catalogQuote": "Esta transferencia cuesta aprox. {credits} créditos. ¿Continuar?",
   "catalogSaved": "Archivo guardado",
   "listPurpose": "Busque y cambie de proyectos. Explore los archivos del proyecto en el Explorador.",
   "busyOpeningFile": "Abriendo archivo…",

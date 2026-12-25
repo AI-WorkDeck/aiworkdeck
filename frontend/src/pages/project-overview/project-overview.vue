@@ -80,8 +80,8 @@
                 <text>{{ $t('workbench.closeProject') }}</text>
               </view>
             </view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
-            <view v-if="isScratchWorkspace" class="scratch-promote-btn" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.chatMode.promoteAction')" @click="handlePromoteScratchWorkspace">{{ $t('workbench.chatMode.promoteAction') }}</view>
+            <view v-if="isScratchWorkspace" class="scratch-promote-btn" :title="$t('workbench.scratchCopyTitle')" @click="openScratchTransfer">{{ $t('workbench.scratchCopyTitle') }}</view>
             <!-- 协作状态 chip：只在这份案卷真的放进过团队案件库时才渲染。
                  没连案件库的律师（绝大多数）在界面上看不到任何协作元素——
                  「以自己工作为主」的产品定位要求协作 UI 零打扰。 -->
@@ -2489,7 +2489,7 @@
       <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
-            <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false" />
+            <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false; _consentAskedAfterBlock = false" />
           </view>
           <view class="awd-dialog-footer">
             <button class="awd-btn awd-btn-secondary" @tap="showConsentPrompt = false">{{ $t('onboarding.unlock.consentLater') }}</button>
@@ -2597,7 +2597,7 @@
       </view>
       <view class="status-sep"></view>
       <!-- patrol 20261204-0150: says what is logged and leads to the setting that pauses it -->
-      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t('workbench.recordingActiveTip')" :aria-label="$t('workbench.recordingActiveTip')" @tap="openSettingsTab({ nav: 'work_log' })">
+      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" :aria-label="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" @tap="openSettingsTab({ nav: 'work_log' })">
         <view class="status-dot recording"></view>
         <text>{{ $t('workbench.recordingActive') }}</text>
       </view>
@@ -2941,6 +2941,8 @@ import { companyLabelKey } from '@/config/projectTypes.js'
 // 5 = 一件案子同时对着看的参考页大致就这么多；再往后的尾巴是冷的，被淘汰时重新加载
 // 也能回到正确的那一页（地址已经跟着导航走了），不会退回默认首页。
 const WEB_KEEPALIVE_MAX = 5
+// 同意框每次启动只问一次：工作台页面会重建（从设置返回），刚撤回同意的人不该一回来就被再问
+let consentCheckedThisRun = false
 
 export default {
   mixins: [explorerRecordingMixin, explorerOcrMixin],
@@ -2998,7 +3000,7 @@ export default {
         openFile: (id, file) => this.openAssistantFile(id, file),
         fileAction: (id, event) => this.assistantFileAction(id, event),
         openMatterFile: (fileId, projectId) => this.openFileInMatter(fileId, projectId),
-        createMatter: () => this.onWelcomeNewProject(),
+        createMatter: (id) => this.leaveWorkbench('/pages/newproject/index?assistantId=' + encodeURIComponent(id)),
         openEntryFile: (entry, options) => this.openMessageTarget({ kind: 'assignment', projectId: entry.projectId, recordId: entry.id }, 'local:assignment:' + entry.id, options),
         openArtifact: (artifact) => this.handleArtifactOpenTab(artifact),
         messageAction: (action) => this.handleChatInterfaceAction(action),
@@ -4486,6 +4488,10 @@ export default {
       uni.$off('awd:identity-updated', this._onIdentityUpdated)
       this._onIdentityUpdated = null
     }
+    if (this._onConsentRequired) {
+      uni.$off('awd:consent-required', this._onConsentRequired)
+      this._onConsentRequired = null
+    }
     if (this._onOpenSettings) {
       uni.$off('awd:open-settings', this._onOpenSettings)
       this._onOpenSettings = null
@@ -4983,6 +4989,10 @@ export default {
     uni.$on('awd:identity-updated', this._onIdentityUpdated)
     // UnlockHint 应用内化（dev-board#187）：解锁引导不再外跳官网，改为打开设置
     // 「账户与用量」标签。只让活跃实例响应——openSettingsTab 会动本实例的标签列表。
+    this._onConsentRequired = () => {
+      if (this.isActiveOverviewInstance()) this.checkCrossBorderConsentOnce(true)
+    }
+    uni.$on('awd:consent-required', this._onConsentRequired)
     this._onOpenSettings = (opts) => {
       if (!this.isActiveOverviewInstance()) return
       this.openSettingsTab(opts || {})
@@ -5489,13 +5499,16 @@ export default {
     // 授权标识：桌面端查授权模式与账户连接状态
     // （已连接账户 → 不显示 chip；未连接且 mode=trial → 「试用版」chip；dev-board#221）
     // 每次启动最多问一次；查不到就不问（对话里还有同意卡兜底）
-    async checkCrossBorderConsentOnce() {
-      if (this._consentChecked) return
-      this._consentChecked = true
+    async checkCrossBorderConsentOnce(blocked) {
+      // 刚有功能被拦下时再问；用户点过「以后再说」就不追着弹，提示文字里写着去哪里勾
+      if (blocked === true ? this._consentAskedAfterBlock || this.showConsentPrompt : consentCheckedThisRun) return
+      if (blocked === true) this._consentAskedAfterBlock = true
+      consentCheckedThisRun = true
       try {
         const res = await getCrossBorderConsent()
         const data = (res && res.data) || res || {}
-        if (data.required) {
+        // required 只说「当前对话通道」要不要；自备 Key 的人用听写被拦时，看的是有没有这份同意
+        if (blocked === true ? !data.consentAt : data.required) {
           this.consentPromptSite = data.site || ''
           this.showConsentPrompt = true
         }
@@ -7367,7 +7380,7 @@ export default {
         if (this.isRecording && activityTracker.takeDefaultOnNotice()) {
             showDialog({
                 title: this.$t('workbench.recordingDefaultOnTitle'),
-                content: this.$t('workbench.recordingDefaultOnBody'),
+                content: this.isDesktopApp ? this.$t('workbench.recordingDefaultOnBody') : this.$t('workbenchOps.recordingDefaultOnBodyWeb'),
                 showCancel: false,
                 optionLabel: this.$t('workbench.recordingDefaultOnTurnOff'),
                 optionChecked: false
@@ -9328,6 +9341,7 @@ export default {
 
     refreshLocalizedLabels() {
       if (typeof this.$t !== 'function') return
+      this.nameAssistants()
       if (!this.currentUser || !this.currentUser.displayName) {
         this.userDisplayName = this.$t('workbench.defaultUserName')
       }

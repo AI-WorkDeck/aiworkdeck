@@ -22,7 +22,7 @@
     <div class="adc-detail">
       <template v-if="notice">
         <component :is="'button'" type="button" class="adc-back" @click="opened = false"><span class="rtl-flip" aria-hidden="true">‹</span>{{ $t('assistants.decisions.back') }}</component>
-        <AssignmentEntryDetail :notice="notice" :opening="opening" can-open-assignments quiet-state @open-file="openFile" @open-assignments="$emit('open-assignments')" @decided="onDecided" />
+        <AssignmentEntryDetail ref="detail" :notice="notice" :opening="opening" can-open-assignments quiet-state @open-file="openFile" @open-assignments="$emit('open-assignments')" @decided="onDecided" />
         <p v-if="openError" class="adc-open-error" role="alert">{{ openError }}</p>
       </template>
     </div>
@@ -91,6 +91,9 @@ export default {
         this.entries = Array.isArray(result && result.entries) ? result.entries : []
         this.error = null
         this.showFirst()
+        // 打开着的那条花费结算了、状态变了：详情跟着变，看到哪还在哪
+        const current = this.entries.find(entry => this.same(entry.id, this.selectedId))
+        if (current && this.$refs.detail) this.$refs.detail.sync(current)
         return true
       } catch (error) {
         if (this._alive && ticket === this._loading) this.error = error
