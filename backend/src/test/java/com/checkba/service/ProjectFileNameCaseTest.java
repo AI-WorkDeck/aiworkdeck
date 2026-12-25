@@ -744,6 +744,34 @@ class ProjectFileNameCaseTest {
         assertEquals("copied", Files.readString(root.resolve("rePORT.docx")));
     }
 
+    @Test
+    @DisplayName("两个文件夹先后用过同一个名字：在文件夹里拖动排序，两份文件都不变")
+    void reorderingInsideAFolderKeepsTheFileHeldByAnotherFolder() throws Exception {
+        Long a = folder(null, "A").getId(), c = folder(null, "C").getId();
+        ProjectFile first = file(a, "x.docx", "first"), second = file(c, "x.docx", "second");
+        tx(() -> service.rename(a, "B", 1L));
+        tx(() -> service.rename(c, "A", 1L));
+        tx(() -> service.move(second.getId(), c, 3, 1L));
+        assertEquals(3, files.findById(second.getId()).orElseThrow().getSortOrder());
+        assertEquals("first", content(first.getId()));
+        assertEquals("second", content(second.getId()));
+    }
+
+    @Test
+    @DisplayName("移动文件夹时撞名的文件留在原处，之后拖动它排序：两份文件都不变")
+    void reorderingAFileThatStayedBehindKeepsBothFiles() throws Exception {
+        Long target = folder(null, "T").getId(), a = folder(target, "A").getId();
+        ProjectFile first = file(a, "x.docx", "first");
+        tx(() -> service.rename(a, "B", 1L));
+        Long moved = folder(null, "A").getId();
+        ProjectFile second = file(moved, "x.docx", "second"), other = file(moved, "z.docx", "z");
+        tx(() -> service.move(moved, target, 0, 1L));
+        tx(() -> service.move(second.getId(), moved, 3, 1L));
+        assertEquals("first", content(first.getId()));
+        assertEquals("second", content(second.getId()));
+        assertEquals("z", content(other.getId()));
+    }
+
     // ---- 本地文件夹项目：在访达 / 资源管理器里只改大小写 ----
 
     @Test
