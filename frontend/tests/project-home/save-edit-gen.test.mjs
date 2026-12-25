@@ -83,6 +83,7 @@ test('a newly loaded document gets a new edit session, so an old number never ma
 test('export_document reads the generation before storing and returns it with the bytes', () => {
   const exportMethod = WORKER.slice(WORKER.indexOf('  export_document(p) {'), WORKER.indexOf('  // 导出当前文档为 PDF 字节'))
   let gen = 4
+  const order = []
   const deps = {
     IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
     mkProp: (name, value) => ({ name, value }),
@@ -91,13 +92,16 @@ test('export_document reads the generation before storing and returns it with th
       props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1]))
     } },
     withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, post() {},
-    editReceipt: () => ({ editSession: 'doc-session', editGen: gen }),
+    editReceipt: () => { order.push('receipt'); return { editSession: 'doc-session', editGen: gen } },
     isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
+    // keys typed just before the save land first and belong to these bytes (0.98.0 walk C1)
+    drainNativeKeys() { order.push('drain'); gen++ }, refreshEditedShapeText() { order.push('refresh') },
   }
   const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
   const result = run({ name: 'a.docx' })
   assert.equal(result.editSession, 'doc-session')
-  assert.equal(result.editGen, 4)
+  assert.equal(result.editGen, 5, 'the drained keys are in these bytes; the edit during storeToURL is not')
+  assert.deepEqual(order, ['drain', 'receipt', 'refresh'], 'drain posted keys, then read the generation, then refresh and store')
 })
 
 // ---- host: LibreOfficeEditor save upload ----
