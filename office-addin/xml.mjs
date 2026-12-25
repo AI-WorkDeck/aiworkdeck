@@ -20,7 +20,7 @@ const encodeAttribute = (text) => encodeText(text).replace(/["'\t\n]/g, (c) => (
 /** A comment has no encoding: two hyphens in a row, or one at the end, are not allowed in it. */
 const encodeComment = (text) => allowed(text).replace(/-(?=-)/g, '- ').replace(/-$/, '- ')
 
-const NODE = /<!--([\s\S]*?)-->|<\?[\s\S]*?\?>|<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*\/?>|<\/[\w:.-]+\s*>|([^<]+)/y
+const NODE = /<\?[\s\S]*?\?>|<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"<]*"|'[^'<]*'))*)\s*\/?>|<\/[\w:.-]+\s*>|([^<]+)/y
 
 /**
  * A copy of an XML document with other values. change(value, { element, attributes }) gets every attribute value, text and
@@ -33,13 +33,19 @@ export function rewriteXml(xml, change) {
   NODE.lastIndex = 0
   while (NODE.lastIndex < xml.length) {
     const at = NODE.lastIndex
+    if (xml.startsWith('<!--', at)) {
+      const end = xml.indexOf('-->', at + 4)
+      if (end < 0) throw new Error(`comment without an end: ${JSON.stringify(xml.slice(at, at + 60))}`)
+      const comment = xml.slice(at + 4, end)
+      const value = change(comment, { element: '#comment', attributes: {} })
+      out += `<!--${value === comment ? comment : encodeComment(value)}-->`
+      NODE.lastIndex = end + 3
+      continue
+    }
     const node = NODE.exec(xml)
     if (!node) throw new Error(`not XML from here on: ${JSON.stringify(xml.slice(at, at + 60))}`)
-    const [all, comment, name, list, text] = node
-    if (comment !== undefined) {
-      const value = change(comment, { element: '#comment', attributes: {} })
-      out += value === comment ? all : `<!--${encodeComment(value)}-->`
-    } else if (name) {
+    const [all, name, list, text] = node
+    if (name) {
       element = name
       attributes = Object.fromEntries(Array.from(list.matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g), (m) => [m[1], decode(m[2] ?? m[3])]))
       const changed = list.replace(/([\w:.-]+\s*=\s*)("[^"]*"|'[^']*')/g, (one, start, quoted) => {

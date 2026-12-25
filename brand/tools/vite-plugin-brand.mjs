@@ -112,7 +112,8 @@ export async function brandMessages(file, loaded) {
 function offeredOnly(code, locales) {
   const list = /(export const LOCALE_REGISTRY = Object\.freeze\(\[[\s\S]*?\n\])\)/
   if (!list.test(code)) throw new Error('locales/registry.js no longer has the LOCALE_REGISTRY list that vite-plugin-brand.mjs filters')
-  return code.replace(list, (_, head) => `${head}.filter((entry) => ${JSON.stringify(locales)}.includes(entry.code)))`)
+  const codes = JSON.stringify(locales).replace(/[<>\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)
+  return code.replace(list, (_, head) => `${head}.filter((entry) => ${codes}.includes(entry.code)))`)
 }
 
 /** zh-CN and en-US are always there: the other languages fall back to them. */

@@ -160,6 +160,9 @@ async function selfTest(root, scopes, golden) {
       fs.mkdirSync(path.dirname(path.join(tmp, f)), { recursive: true })
       fs.copyFileSync(path.join(root, f), path.join(tmp, f), fs.constants.COPYFILE_FICLONE)
     }
+    // electron-builder.config.cjs loads a package, so the copy needs the installed ones as well.
+    const packages = path.join(root, 'desktop/node_modules')
+    if (fs.existsSync(packages)) fs.symlinkSync(packages, path.join(tmp, 'desktop/node_modules'), 'junction')
     const compare = (scope) => new Promise((resolve) => {
       execFile(process.execPath, ['--no-warnings', path.join(KIT_DIR, 'tools/snapshot.mjs'), '--compare', '--scope', scope, '--root', tmp, '--golden', golden], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout, stderr) => resolve({ ok: !error, differs: /^DIFF /m.test(stderr), text: stderr }))
     })

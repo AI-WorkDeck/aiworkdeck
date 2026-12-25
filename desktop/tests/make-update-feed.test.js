@@ -107,9 +107,10 @@ async function workshop(t, { features = {} } = {}) {
 
 /** The update service of an installed app; a local server stands in for the brand's host. */
 async function checkForUpdate(t, { root, env }, out, appVersion, [platform, arch] = ['darwin', 'arm64']) {
+  const served = path.resolve(root, out)
   const server = http.createServer((req, res) => {
-    const file = path.join(root, out, decodeURIComponent(req.url))
-    if (!fs.existsSync(file)) { res.writeHead(404).end(); return }
+    const file = path.resolve(served, `.${decodeURIComponent(req.url)}`)
+    if (!file.startsWith(served + path.sep) || !fs.existsSync(file)) { res.writeHead(404).end(); return }
     res.end(fs.readFileSync(file))
   })
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
