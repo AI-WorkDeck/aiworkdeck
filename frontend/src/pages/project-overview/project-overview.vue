@@ -2634,7 +2634,7 @@
       </view>
       <view class="status-sep"></view>
       <!-- patrol 20261204-0150: says what is logged and leads to the setting that pauses it -->
-      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t('workbench.recordingActiveTip')" :aria-label="$t('workbench.recordingActiveTip')" @tap="openSettingsTab({ nav: 'work_log' })">
+      <view v-if="isRecording" class="status-item status-recording status-clickable" role="button" :title="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" :aria-label="$t(isDesktopApp ? 'workbench.recordingActiveTip' : 'workbenchOps.recordingActiveTipWeb')" @tap="openSettingsTab({ nav: 'work_log' })">
         <view class="status-dot recording"></view>
         <text>{{ $t('workbench.recordingActive') }}</text>
       </view>
@@ -7493,7 +7493,7 @@ export default {
         if (this.isRecording && activityTracker.takeDefaultOnNotice()) {
             showDialog({
                 title: this.$t('workbench.recordingDefaultOnTitle'),
-                content: this.$t('workbench.recordingDefaultOnBody'),
+                content: this.isDesktopApp ? this.$t('workbench.recordingDefaultOnBody') : this.$t('workbenchOps.recordingDefaultOnBodyWeb'),
                 showCancel: false,
                 optionLabel: this.$t('workbench.recordingDefaultOnTurnOff'),
                 optionChecked: false
