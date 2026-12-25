@@ -54,7 +54,7 @@ class ProjectOverviewStatsAuthTest {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                     () -> controller.overviewStats(7L, null));
             assertEquals("未登录", e.getMessage());
-            verify(overviewService, never()).stats(anyLong());
+            verify(overviewService, never()).stats(anyLong(), anyLong());
         }
     }
 
@@ -67,7 +67,7 @@ class ProjectOverviewStatsAuthTest {
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                     () -> controller.overviewStats(7L, "sess"));
             assertEquals("无权访问该项目", e.getMessage());
-            verify(overviewService, never()).stats(anyLong());
+            verify(overviewService, never()).stats(anyLong(), anyLong());
         }
     }
 
@@ -79,7 +79,7 @@ class ProjectOverviewStatsAuthTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
             when(projectMemberService.hasReadPermission(7L, 1L)).thenReturn(true);
-            when(overviewService.stats(7L)).thenReturn(stats);
+            when(overviewService.stats(7L, 1L)).thenReturn(stats);
 
             Map<String, Object> body = controller.overviewStats(7L, "sess").getBody();
 
@@ -109,7 +109,7 @@ class ProjectOverviewStatsAuthTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
             when(projectMemberService.hasReadPermission(7L, 1L)).thenReturn(true);
-            when(projectTaskService.listByProject(7L, null, null)).thenReturn(List.of());
+            when(projectTaskService.listByProjectFor(1L, 7L, null, null, null)).thenReturn(List.of());
 
             Map<String, Object> body = controller.tasks(7L, null, null, null, "sess").getBody();
 
@@ -122,16 +122,16 @@ class ProjectOverviewStatsAuthTest {
         }
     }
 
-    /** dev-board#895：fileId 过滤透传到服务层 4 参重载。 */
+    /** dev-board#895：fileId 过滤连同当前用户透传到服务层。 */
     @Test
     void tasksPassesFileIdFilter() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
             when(projectMemberService.hasReadPermission(7L, 1L)).thenReturn(true);
-            when(projectTaskService.listByProject(7L, null, null, 42L)).thenReturn(List.of());
+            when(projectTaskService.listByProjectFor(1L, 7L, null, null, 42L)).thenReturn(List.of());
 
             controller.tasks(7L, null, null, 42L, "sess");
-            verify(projectTaskService).listByProject(7L, null, null, 42L);
+            verify(projectTaskService).listByProjectFor(1L, 7L, null, null, 42L);
         }
     }
 
@@ -149,7 +149,7 @@ class ProjectOverviewStatsAuthTest {
             summary.put("today", 1);
             summary.put("week", 1);
             summary.put("nextDue", null);
-            when(projectTaskService.summarize(List.of(7L))).thenReturn(summary);
+            when(projectTaskService.summarize(1L, List.of(7L))).thenReturn(summary);
             Map<String, Object> body = controller.tasksSummary(7L, "sess").getBody();
             assertEquals(summary, body.get("data"));
         }

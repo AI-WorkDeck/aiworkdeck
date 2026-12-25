@@ -102,8 +102,8 @@ public class RepoIdentityGuard {
         } else if (!stamped.equals(expected) && me.localRoot() != null
                 && me.localRoot().equals(readStampedLocalRoot(gitDir))) {
             writeStamp(gitDir, me);
-            log.info("同一文件夹换了数据库，版本库改记新 uid（dev-board#2204）: project={}, old={}, new={}, folder={}",
-                    projectId, stamped, expected, me.localRoot());
+            log.info("同一文件夹换了数据库，版本库改记新 uid（dev-board#2204）: project={}, old={}, new={}",
+                    projectId, stamped, expected);
         } else if (!stamped.equals(expected)) {
             log.warn("版本库属于另一个项目，拒绝打开（dev-board#2204）: project={}, expected={}, repo={}, gitDir={}",
                     projectId, expected, stamped, gitDir);

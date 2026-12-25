@@ -48,6 +48,8 @@
   </view>
 </template>
 <script>
+import { exactCentsToCreditsText } from '@/utils/paidTranscribeConfirm.js'
+import { getAppLanguage } from '@/utils/appLanguage.js'
 import { getAccountProjectCatalog, requestAccountCatalog, importAccountCatalogFile, getAccountStatus } from '@/services/api.js'
 import { requireAccount, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms))
@@ -179,7 +181,9 @@ export default {
           let transfer = uni.getStorageSync(key)
           if (!transfer) {
             const quote = await this.request('GET', `/api/mobile/transfer/quote?bytes=${file.size || 0}`)
-            const confirmed = await new Promise(resolve => uni.showModal({ title: this.$t('projects.catalogImport'), content: this.$t('projects.catalogQuote', { credits: quote.credits }), success: result => resolve(result.confirm), fail: () => resolve(false) }))
+            const credits = exactCentsToCreditsText(quote.exactCents ?? quote.credits, getAppLanguage())
+            if (credits === null) throw new Error(this.$t('projects.catalogFailed'))
+            const confirmed = await new Promise(resolve => uni.showModal({ title: this.$t('projects.catalogImport'), content: this.$t('projects.catalogQuote', { credits }), success: result => resolve(result.confirm), fail: () => resolve(false) }))
             if (!confirmed) return
             transfer = { requestId: crypto.randomUUID() }; uni.setStorageSync(key, transfer)
           }

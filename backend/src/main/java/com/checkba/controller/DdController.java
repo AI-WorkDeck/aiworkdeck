@@ -132,16 +132,16 @@ public class DdController {
     public Map<String, Object> getRequestDetails(
             @PathVariable Long requestId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByRequest(sessionId, requestId);
+        Long userId = requireMemberByRequest(sessionId, requestId);
         DdRequest request = ddService.getRequest(requestId);
         List<DdItem> items = ddService.getItems(requestId);
 
         Map<String, Object> result = new HashMap<>();
         result.put("request", request);
-        result.put("items", items);
-        result.put("submissionsByItem", workflow.currentSubmissions(items));
+        result.put("items", workflow.itemsFor(items, request.getProjectId(), userId));
+        result.put("submissionsByItem", workflow.currentSubmissions(items, userId));
         // 驳回条目的最近一条理由（itemId → 理由），客户视角直接显示在条目上（dev-board#1057）
-        result.put("rejectReasons", ddService.rejectReasons(items));
+        result.put("rejectReasons", workflow.rejectReasonsFor(items, request.getProjectId(), userId));
         return result;
     }
 
@@ -230,8 +230,7 @@ public class DdController {
     public List<DdComment> getComments(
             @PathVariable Long itemId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireMemberByItem(sessionId, itemId);
-        return ddService.getComments(itemId);
+        return workflow.commentsFor(itemId, requireMemberByItem(sessionId, itemId));
     }
 
     /**

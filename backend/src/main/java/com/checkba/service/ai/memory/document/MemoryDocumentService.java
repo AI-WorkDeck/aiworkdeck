@@ -11,6 +11,7 @@ import com.checkba.repository.MemoryDocumentRepository;
 import com.checkba.repository.MemoryDocumentSpaceRepository;
 import com.checkba.repository.MemoryEntryRepository;
 import com.checkba.repository.ProjectRepository;
+import com.checkba.service.FirstCreate;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectMemberService;
 import jakarta.annotation.PreDestroy;
@@ -78,7 +79,7 @@ public class MemoryDocumentService {
 
     public List<MemorySpaceView> listSpaces(Long userId, Long projectId) {
         requireUser(userId);
-        List<MemorySpaceView> result = required(transactions.execute(status -> listLocalSpaces(userId, projectId)));
+        List<MemorySpaceView> result = required(FirstCreate.run(transactions, () -> listLocalSpaces(userId, projectId)));
         List<MemorySpaceView> org = organizations.listSpaces(userId);
         // Reasons on unavailable tabs are codes; the workbench words them in the UI language (dev-board#2139).
         result.add(findOrg(org, "team", LangText.of("团队记忆", "Team Memory"), "team_unavailable"));
@@ -123,7 +124,7 @@ public class MemoryDocumentService {
 
     public List<MemoryFileView> listFiles(Long userId, String spaceId) {
         if (organizations.handles(spaceId)) return organizations.listFiles(requireUser(userId), spaceId);
-        return required(transactions.execute(status -> {
+        return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false);
             ensureIndex(access.space());
             return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
@@ -134,7 +135,7 @@ public class MemoryDocumentService {
     public MemoryFileView read(Long userId, String spaceId, String path) {
         validatePath(path);
         if (organizations.handles(spaceId)) return organizations.read(requireUser(userId), spaceId, path);
-        return required(transactions.execute(status -> {
+        return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false);
             if (INDEX_PATH.equals(path)) ensureIndex(access.space());
             MemoryDocument document = documents.findBySpaceIdAndPath(spaceId, path)
@@ -150,7 +151,7 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) {
             return organizations.write(requireUser(userId), spaceId, path, content, expectedRevision);
         }
-        return required(transactions.execute(status -> {
+        return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
             return writeLocal(access.space(), userId, path, content, expectedRevision, null);
         }));
@@ -192,7 +193,7 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) {
             return organizations.search(requireUser(userId), spaceId, query, capped);
         }
-        return required(transactions.execute(status -> {
+        return required(FirstCreate.run(transactions, () -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, false);
             String needle = query.toLowerCase(Locale.ROOT);
             return documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(spaceId).stream()
@@ -295,7 +296,7 @@ public class MemoryDocumentService {
         if (userId == null || budget == 0) return "";
         StringBuilder out = new StringBuilder();
         List<MemorySpaceView> localSpaces = required(
-                transactions.execute(status -> listLocalSpaces(userId, projectId)));
+                FirstCreate.run(transactions, () -> listLocalSpaces(userId, projectId)));
         for (MemorySpaceView space : localSpaces) {
             if (!space.available() || !space.readable() || space.id() == null) continue;
             if (matterOnly && !"user".equals(space.scope()) && !"project".equals(space.scope())) continue;
@@ -464,11 +465,8 @@ public class MemoryDocumentService {
             space.setScope(scope);
             space.setOwnerKey(ownerKey);
             space.setLabel(label);
-            try {
-                return spaces.saveAndFlush(space);
-            } catch (DataIntegrityViolationException e) {
-                return spaces.findByScopeAndOwnerKey(scope, ownerKey).orElseThrow(() -> e);
-            }
+            // Another request can create it at the same moment: FirstCreate then runs the whole step again
+            return spaces.saveAndFlush(space);
         });
     }
 

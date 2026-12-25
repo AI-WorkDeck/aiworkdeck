@@ -152,6 +152,8 @@ export default {
   pointer-events: none;
   font-family: var(--awd-font-sans);
 }
+/* 助理页的头部（名字、分页条）在这个高度：提示落到分页条下面，不盖住名字 */
+body:has(.ast-page) .awd-toast-stack { top: 188px; }
 
 .awd-toast {
   display: flex;

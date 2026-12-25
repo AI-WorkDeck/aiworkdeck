@@ -89,6 +89,13 @@ export default {
     create: "Νέα υπόθεση",
   },
   template: "Πρότυπο",
+  templates: {
+    blank: "Κενό",
+    litigation: "Βοηθός δικαστικών υποθέσεων",
+    nonlitigation: "Βοηθός συναλλαγών",
+    contract: "Έλεγχος σύμβασης",
+  },
+  defaultName: "Ο βοηθός μου",
   createScope: "Αναλαμβάνει όλες τις υποθέσεις. Μπορείτε να το αλλάξετε αργότερα.",
   createAction: "Δημιουργία",
 }

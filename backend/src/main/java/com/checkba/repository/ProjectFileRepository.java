@@ -227,5 +227,7 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
 
     /** 上一条挑出来的路径对应的那几行（存活的文件行）。 */
     List<ProjectFile> findByProjectIdAndFilePathAndIsDeletedFalse(Long projectId, String filePath);
-}
 
+    /** 本项目里有没有一份文件的来源元数据带着这段内容（PPT 服务项目号的归属）。 */
+    boolean existsByProjectIdAndMetaJsonContaining(Long projectId, String fragment);
+}

@@ -62,6 +62,35 @@ class FeedbackControllerOptimizerReadTest {
         assertEquals(200, controller.detail(null, "tok", 10L).getStatusCode().value());
     }
 
+    /** 官网后台照着显示的两个字段：未结案的系统复核单，以及其中建单满 30 天的。 */
+    @Test
+    @SuppressWarnings("unchecked")
+    void openSystemReviewsAreMarkedAndThoseOver30DaysMarkedAgain() {
+        ReflectionTestUtils.setField(controller, "optimizerToken", "tok");
+        UserFeedback uploaded = review(31, UserFeedback.STATUS_NEW);
+        uploaded.setUserId(null); // 上传来的，只是写了同名 platform
+        when(feedbackService.list(null, 50)).thenReturn(List.of(review(31, UserFeedback.STATUS_EMAILED),
+                review(29, UserFeedback.STATUS_NEW), review(31, UserFeedback.STATUS_RESOLVED), uploaded));
+
+        var body = (java.util.Map<String, Object>) controller.list(null, "tok", null, 50).getBody();
+        var items = (List<java.util.Map<String, Object>>) ((java.util.Map<String, Object>) body.get("data")).get("items");
+
+        assertEquals(List.of(true, true, false, false), items.stream().map(i -> i.get("priorityReview")).toList());
+        assertEquals(List.of(true, false, false, false), items.stream().map(i -> i.get("reviewOverdue")).toList());
+    }
+
+    private static UserFeedback review(int ageDays, String status) {
+        UserFeedback fb = new UserFeedback();
+        fb.setUserId(7L);
+        fb.setSource(UserFeedback.SOURCE_CLOUD);
+        fb.setInstallId("mobile-assistant-7");
+        fb.setClientRef("review-1-INPUT");
+        fb.setPlatform("system-content-review");
+        fb.setStatus(status);
+        fb.setCreatedAt(java.time.LocalDateTime.now().minusDays(ageDays));
+        return fb;
+    }
+
     @Test
     void wrongOrMissingTokenFallsBackToAdminCheck() {
         ReflectionTestUtils.setField(controller, "optimizerToken", "tok");

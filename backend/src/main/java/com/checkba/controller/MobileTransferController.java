@@ -54,6 +54,7 @@ public class MobileTransferController {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("code", 0);
         out.put("credits", q.credits());
+        if (q.exactCents() != null) out.put("exactCents", q.exactCents());
         out.put("balanceCents", q.balanceCents());
         return out;
     }

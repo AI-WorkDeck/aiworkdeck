@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Invia trascrizione in cloud",
   "paidConfirmBody": "AI WorkDeck eseguirà la trascrizione per te e addebiterà Credits dal saldo del tuo account in base alla durata audio. L'addebito viene trattenuto non appena viene inviato, ed è possibile che l'elaborazione venga comunque addebitata anche se non viene rilevato alcun discorso.",
   "paidConfirmDuration": "Durata audio: {duration}",
-  "paidConfirmEstimate": "Costo stimato: circa {credits} Credits (arrotondato al minuto intero; l'addebito finale può variare)",
+  "paidConfirmEstimate": "Costo stimato: circa {credits} Credits (l'addebito finale può variare)",
   "paidConfirmPerMinute": "Tariffa: circa {credits} Credits al minuto (l'addebito finale può variare)",
   "paidConfirmInsufficient": "Saldo insufficiente: il costo stimato supera il saldo del tuo account, la trascrizione potrebbe non essere completata.",
   "paidConfirmLocalHint": "Per mantenere l'audio su questo dispositivo e non spendere Credits, annulla, quindi attiva \"Mantieni registrazioni su questo dispositivo\" in Voce > Registrazione riunione per trascrivere localmente.",

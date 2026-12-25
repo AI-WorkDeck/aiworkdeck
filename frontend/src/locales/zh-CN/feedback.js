@@ -7,6 +7,8 @@ export default {
   back: '返回',
   close: '关闭',
   kindBug: '报障',
+  priorityReview: '需优先复核',
+  reviewOverdue: '已超过 30 天',
   kindIdea: '建议',
   placeholderBug: '出了什么问题？刚才在做什么？（可直接粘贴截图）',
   placeholderIdea: '你希望它变成什么样？（可直接粘贴截图）',

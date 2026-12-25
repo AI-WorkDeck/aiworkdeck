@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Gửi chép lời trên đám mây",
   "paidConfirmBody": "AI WorkDeck sẽ chép lời bản ghi này cho bạn và trừ Credits từ số dư tài khoản theo thời lượng âm thanh. Khoản phí được tạm giữ ngay khi gửi và thời gian xử lý vẫn có thể bị tính phí ngay cả khi không phát hiện giọng nói.",
   "paidConfirmDuration": "Thời lượng âm thanh: {duration}",
-  "paidConfirmEstimate": "Chi phí ước tính: khoảng {credits} Credits (làm tròn lên theo phút chẵn; chi phí thực tế có thể khác)",
+  "paidConfirmEstimate": "Chi phí ước tính: khoảng {credits} Credits (chi phí thực tế có thể khác)",
   "paidConfirmPerMinute": "Đơn giá: khoảng {credits} Credits mỗi phút (chi phí thực tế có thể khác)",
   "paidConfirmInsufficient": "Số dư không đủ: chi phí ước tính vượt quá số dư tài khoản, nên quá trình chép lời có thể không hoàn tất.",
   "paidConfirmLocalHint": "Để giữ âm thanh trên thiết bị này và không tốn Credits, hãy hủy, sau đó bật \"Giữ bản ghi âm trên thiết bị này\" trong mục Giọng nói > Ghi âm cuộc họp để chép lời cục bộ.",

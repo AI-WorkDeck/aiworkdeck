@@ -328,16 +328,20 @@ public class PlatformServiceController {
                 // 用户在设置页关心的是「这项功能能不能用」，不是某个具体 op 的开关。
                 enabled.merge(service, row.path("enabled").asBoolean(false), (a, b) -> a || b);
                 // 转写的单价：与网关 findPricing 一致，精确 op=transcribe 优先，没有再取通配 *；
-                // 只认开着、带单位与正单价的行
+                // 只认开着、带单位与单价的行；单价 0 就是免费
                 String op = row.path("op").asText("");
                 boolean exact = "transcribe".equals(op);
                 if (!asrPriceExact && (exact || (asrPrice == null && "*".equals(op)))
                         && "asr".equals(service) && row.path("enabled").asBoolean(false)
                         && row.hasNonNull("unit") && row.path("creditsPerUnit").isNumber()
-                        && row.path("creditsPerUnit").asDouble() > 0) {
+                        && row.path("creditsPerUnit").asDouble() >= 0) {
                     asrPrice = new HashMap<>();
                     asrPrice.put("unit", row.path("unit").asText());
                     asrPrice.put("creditsPerUnit", row.path("creditsPerUnit").numberValue());
+                    // 精确单价（分，带小数）：不足一分的由官网累计后再扣，确认框据此显示真实单价；0 就是免费，照样带上
+                    if (row.path("exactCentsPerUnit").isNumber() && row.path("exactCentsPerUnit").asDouble() >= 0) {
+                        asrPrice.put("exactCentsPerUnit", row.path("exactCentsPerUnit").numberValue());
+                    }
                     asrPriceExact = exact;
                 }
             }

@@ -27,7 +27,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -353,8 +352,8 @@ public class MobileAssignmentInboxService {
         m.put("revisionProposal", revision);
         m.put("nonDestructive", revision == null);
         m.put("canRetry", base.get("canRetry"));
-        m.put("createdAt", offsetTime(r.getQueuedAt(), clock.getZone()));
-        m.put("finishedAt", offsetTime(r.getFinishedAt(), clock.getZone()));
+        m.put("createdAt", utcTime(r.getQueuedAt(), clock.getZone()));
+        m.put("finishedAt", utcTime(r.getFinishedAt(), clock.getZone()));
         return m;
     }
 
@@ -367,21 +366,27 @@ public class MobileAssignmentInboxService {
         return AssignmentTexts.sourceName();
     }
 
-    /** 库里是桌面本机的钟点、不带时区；给手机的一律带上偏移（到秒），手机在别的时区也显示得对。 */
-    static String offsetTime(LocalDateTime value, ZoneId zone) {
-        return value == null ? null
-                : DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(value.truncatedTo(ChronoUnit.SECONDS).atZone(zone));
+    /**
+     * 库里是桌面本机的钟点、不带时区；给手机的一律换成 UTC（到秒，以 Z 结尾），不带偏移：偏移会说出电脑在哪个时区。
+     * 夏令时重叠的钟点取较早的偏移，跳过的钟点顺延（{@link LocalDateTime#atZone} 的规则）。
+     */
+    static String utcTime(LocalDateTime value, ZoneId zone) {
+        return value == null ? null : utc(value.atZone(zone).toInstant());
     }
 
-    /** 触发信息照抄，只把计划时间（库里是「2026-12-18 09:00」）也带上偏移；读不出来的原样给。 */
+    private static String utc(Instant value) {
+        return value.truncatedTo(ChronoUnit.SECONDS).toString();
+    }
+
+    /** 触发信息照抄，只把计划时间（库里是「2026-12-18 09:00」）也换成 UTC；读不出来的为 null，不原样发出去。 */
     @SuppressWarnings("unchecked")
     private static Object phoneTrigger(Object trigger, ZoneId zone) {
         if (!(trigger instanceof Map<?, ?> view) || !(view.get("scheduledFor") instanceof String at)) return trigger;
         Map<String, Object> m = new LinkedHashMap<>((Map<String, Object>) view);
         try {
-            m.put("scheduledFor", offsetTime(LocalDateTime.parse(at.replace(' ', 'T')), zone));
+            m.put("scheduledFor", utcTime(LocalDateTime.parse(at.replace(' ', 'T')), zone));
         } catch (java.time.format.DateTimeParseException e) {
-            // 坏的触发记录只影响展示
+            m.put("scheduledFor", null);
         }
         return m;
     }
@@ -510,7 +515,7 @@ public class MobileAssignmentInboxService {
                     Comparator.nullsLast(Comparator.reverseOrder())));
             for (MobileDeviceState s : states) {
                 if (s.getDeviceId() == null || s.getDeviceId().isBlank()) continue;
-                String iso = s.getLastSeenAt() == null ? null : s.getLastSeenAt().atZone(clock.getZone()).toInstant().toString();
+                String iso = utcTime(s.getLastSeenAt(), clock.getZone());
                 known.putIfAbsent(s.getDeviceId(), new DeviceInfo(s.getDeviceId(), s.getDeviceName(), iso));
             }
         }
@@ -556,7 +561,7 @@ public class MobileAssignmentInboxService {
     private String resolveLastSeen(Long userId, String deviceId, String fallbackIso) {
         if (stream != null) {
             OptionalLong ms = stream.lastSeenMs(userId, deviceId);
-            if (ms.isPresent()) return Instant.ofEpochMilli(ms.getAsLong()).toString();
+            if (ms.isPresent()) return utc(Instant.ofEpochMilli(ms.getAsLong()));
         }
         return fallbackIso;
     }

@@ -4,8 +4,11 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.UserFeedback;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -18,9 +21,42 @@ public interface UserFeedbackRepository extends JpaRepository<UserFeedback, Long
     /** 优化者每轮取的就是这一批：待分诊 + 重试次数没到顶，最老的先处理。 */
     List<UserFeedback> findByStatusAndAttemptsLessThanOrderByIdAsc(String status, int maxAttempts, Pageable pageable);
 
-    List<UserFeedback> findByStatusOrderByIdDesc(String status, Pageable pageable);
+    /** 系统发起的复核单，与 {@link UserFeedback#isSystemReview()} 同一口径。 */
+    String SYSTEM_REVIEW = "f.source = 'CLOUD' and f.userId is not null and f.platform = 'system-content-review'"
+            + " and f.installId = concat('mobile-assistant-', cast(f.userId as string)) and f.clientRef like 'review-%'";
 
-    List<UserFeedback> findByOrderByIdDesc(Pageable pageable);
+    /**
+     * 复核单何时到期：<b>自处理完毕（结案）起算，没结案的不删</b>。保存期限的起算点只写在这一处。
+     */
+    String REVIEW_EXPIRED = "f.status = 'RESOLVED' and f.resolvedAt < :cutoff";
+
+    /** 未结案的系统复核单排最前，其余按编号倒序。 */
+    String REVIEWS_FIRST = " order by case when " + SYSTEM_REVIEW + " and f.status <> 'RESOLVED' then 0 else 1 end, f.id desc";
+
+    @Query("select f from UserFeedback f where f.status = :status" + REVIEWS_FIRST)
+    List<UserFeedback> listByStatus(@Param("status") String status, Pageable pageable);
+
+    @Query("select f from UserFeedback f" + REVIEWS_FIRST)
+    List<UserFeedback> listAll(Pageable pageable);
+
+    /** 到期的系统复核单，加行锁读出：随后在同一事务里删处置历史与这些行。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from UserFeedback f where " + SYSTEM_REVIEW + " and " + REVIEW_EXPIRED + " order by f.id")
+    List<UserFeedback> lockExpiredSystemReviews(@Param("cutoff") LocalDateTime cutoff);
+
+    /** 建单早于 {@code before} 仍没结案的系统复核单编号。 */
+    @Query("select f.id from UserFeedback f where " + SYSTEM_REVIEW
+            + " and f.status <> 'RESOLVED' and f.createdAt < :before order by f.id")
+    List<Long> findOpenSystemReviewIds(@Param("before") LocalDateTime before);
+
+    /** 人工处置用：先锁住这一行再写处置记录，与到期清理互斥，不会留下没有主单的处置记录。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from UserFeedback f where f.id = :id")
+    Optional<UserFeedback> findByIdForUpdate(@Param("id") Long id);
+
+    @Modifying
+    @Query("delete from UserFeedback f where f.id in :ids")
+    int deleteByIds(@Param("ids") List<Long> ids);
 
     /** 用户自己提交过的反馈（浮窗「我的反馈」用），最新的在前。 */
     List<UserFeedback> findByUserIdOrderByIdDesc(Long userId, Pageable pageable);
@@ -36,6 +72,9 @@ public interface UserFeedbackRepository extends JpaRepository<UserFeedback, Long
 
     /** 幂等键：同一个安装的同一条反馈，重传不得在云端变成两条。 */
     Optional<UserFeedback> findByInstallIdAndClientRef(String installId, String clientRef);
+
+    /** 系统复核单按幂等键找：只认 {@link UserFeedback#isSystemReview()} 的行，同键的别的行不算。 */
+    List<UserFeedback> findAllByInstallIdAndClientRefOrderByIdAsc(String installId, String clientRef);
 
     /**
      * 客户端凭 installId 自证身份查回执：鉴权就是 installId 本身，

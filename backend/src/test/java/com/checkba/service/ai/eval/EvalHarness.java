@@ -280,7 +280,7 @@ public final class EvalHarness {
         doAnswer(inv -> {
             checkpointFileIds.add(inv.getArgument(1));
             return null;
-        }).when(checkpointService).ensureCheckpoint(any(), any());
+        }).when(checkpointService).ensureCheckpoint(any(), any(), any());
         // 条件核心 doc_restore_checkpoint（tool-system-v2 V2）：本轮建过检查点之后 hasCheckpoint 才为真
         when(checkpointService.hasCheckpoint(any())).thenAnswer(inv -> !checkpointFileIds.isEmpty());
         com.checkba.version.WorkSessionService workSessionService = mock(com.checkba.version.WorkSessionService.class);
@@ -345,6 +345,7 @@ public final class EvalHarness {
                     new com.checkba.service.ai.harness.HarnessEvolutionService(null, skillRegistry, skillProperties);
             orchestrator.setHarnessDiagnosticService(diagnosticService);
             orchestrator.setVerificationHarness(verificationHarness);
+            org.springframework.test.util.ReflectionTestUtils.setField(evolutionService, "localMode", true);
             orchestrator.setHarnessEvolutionService(evolutionService);
         }
 

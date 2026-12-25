@@ -7,6 +7,8 @@ export default {
   "back": "Kembali",
   "close": "Tutup",
   "kindBug": "Ralat",
+  "priorityReview": "Perlu semakan keutamaan",
+  "reviewOverdue": "Lebih 30 hari",
   "kindIdea": "Cadangan",
   "placeholderBug": "Apakah masalah yang berlaku? Apakah yang sedang anda lakukan? (Anda boleh menampal tangkapan skrin secara terus.)",
   "placeholderIdea": "Apakah penambahbaikan yang anda inginkan? (Anda boleh menampal tangkapan skrin secara terus.)",

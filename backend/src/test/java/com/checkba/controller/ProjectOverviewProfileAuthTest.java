@@ -98,7 +98,7 @@ class ProjectOverviewProfileAuthTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(7L);
             when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
-            when(projectProfileService.getProfile(42L)).thenReturn(List.of(
+            when(projectProfileService.getProfileFor(7L, 42L)).thenReturn(List.of(
                     Map.of("fieldKey", "client"), Map.of("fieldKey", "matterType"),
                     Map.of("fieldKey", "openedAt"), Map.of("fieldKey", "nextStep"),
                     Map.of("fieldKey", "counterparty")));
@@ -119,7 +119,7 @@ class ProjectOverviewProfileAuthTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(9L);
             when(projectMemberService.hasReadPermission(42L, 9L)).thenReturn(true);
-            when(projectProfileService.getProfile(42L)).thenReturn(List.of());
+            when(projectProfileService.getProfileFor(9L, 42L)).thenReturn(List.of());
 
             assertNotNull(controller.getProfile(42L, "sess"));
             // 读端点不许调 isClient——档案就是给客户看的那一页

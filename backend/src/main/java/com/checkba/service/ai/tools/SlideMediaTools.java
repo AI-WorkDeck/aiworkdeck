@@ -23,6 +23,7 @@ import java.util.*;
 public class SlideMediaTools implements AgentToolComponent {
     private final ProjectFileRepository files;
     private final ProjectMemberService members;
+    private final com.checkba.service.ProjectFileAccessService fileAccess;
     private final StorageServiceFactory storage;
     private final EditorBridgeService editor;
 
@@ -77,14 +78,10 @@ public class SlideMediaTools implements AgentToolComponent {
         try {
             var file = fileId == null ? null : files.findById(fileId).orElse(null);
             if (file == null
-                    || Boolean.TRUE.equals(file.getIsDeleted())
+                    || ToolFileGuard.rejectIfCannotRead(file, fileAccess) != null
+                    || !fileAccess.canRead(file, userId)
                     || Boolean.TRUE.equals(file.getIsFolder()))
                 return "Error: " + LangText.of("图片文件不存在", "Image file not found");
-            String denied = ToolFileGuard.rejectIfCannotRead(file, members);
-            if (denied != null)
-                return "Error: " + LangText.of("无权读取图片", "No permission to read this image");
-            if (userId == null || !members.hasReadPermission(file.getProjectId(), userId))
-                return "Error: " + LangText.of("无权读取图片", "No permission to read this image");
             byte[] bytes;
             try (var in = storage.getStorageService().load(file.getFilePath()).getInputStream()) {
                 bytes = in.readNBytes(12 * 1024 * 1024 + 1);

@@ -7,7 +7,7 @@ import zh from '../../src/locales/zh-CN/assignments.js'
 import en from '../../src/locales/en-US/assignments.js'
 import {
   triggerSentence, formatMoney, costText, monthSpendText, shortDateTime, lastRunText,
-  stateLabel, entryStateLabel, entryTriggerText, capFromInput, capToInput,
+  stateLabel, entryStateLabel, entryTriggerText, capFromInput, capToInput, formatHumanDate,
 } from '../../src/utils/assignmentFormat.js'
 
 const translator = (table) => (key, params = {}) => {
@@ -61,8 +61,8 @@ test('month spend against the cap', () => {
   // Round-4 Bug #6: plain lawyer-facing spend phrasing (本月已花 / 上限)
   const a = { capCents: 500, capCurrency: 'USD', spentMonth: { cents: 12, currency: 'USD', pending: false, estimate: false } }
   assert.equal(monthSpendText(a, t), '本月已花 $0.12 / 上限 $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
-  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月约已花 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, pending: true } }, t), '本月已花约 $0.12 / 上限 $5.00')
+  assert.equal(monthSpendText({ ...a, spentMonth: { ...a.spentMonth, estimate: true } }, t), '本月已花约 $0.12 / 上限 $5.00')
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: 0, currency: 'CNY' } }, t), '本月已花 ¥0.00 / 上限 ¥30.00')
   assert.equal(monthSpendText({ capCents: 3000, capCurrency: 'CNY', spentMonth: { cents: null, currency: 'CNY' } }, t), '每月上限 ¥30.00')
   assert.equal(monthSpendText(a, tEn), 'Spent $0.12 / $5.00 cap this month')
@@ -100,7 +100,7 @@ test('short date time: today, yesterday, this year, other year', () => {
   assert.equal(shortDateTime('not a date', t, 'zh-CN', NOW), '')
 })
 
-// The phone inbox gets times with the computer's offset; an older computer still sends them without one (read as local time).
+// The phone inbox gets times in UTC; an older computer (0.97) still sends local times without a zone (read as local time).
 test('a time with an offset is that instant, shown in this device\'s zone', () => {
   const zone = process.env.TZ
   try {
@@ -127,6 +127,23 @@ test('the planned time of an entry reads the same with and without an offset', (
     assert.equal(entryTriggerText({ type: 'SCHEDULE', scheduledFor: '2026-12-18T09:00:00+08:00' }, t, 'zh-CN', now), plain)
     process.env.TZ = 'Europe/London'
     assert.match(entryTriggerText({ type: 'SCHEDULE', scheduledFor: '2026-12-18T09:00:00+08:00' }, t, 'zh-CN', now), /今天 01:00/)
+  } finally {
+    if (zone === undefined) delete process.env.TZ
+    else process.env.TZ = zone
+  }
+})
+
+test('a UTC time shows in this browser\'s zone, on the right day', () => {
+  const zone = process.env.TZ
+  try {
+    const now = new Date('2026-12-18T12:00:00Z')
+    for (const [tz, shown] of [['Asia/Shanghai', '今天 09:00'], ['America/Los_Angeles', '昨天 17:00']]) {
+      process.env.TZ = tz
+      assert.equal(shortDateTime('2026-12-18T01:00:00Z', t, 'zh-CN', now), shown)
+      assert.equal(entryTriggerText({ type: 'SCHEDULE', scheduledFor: '2026-12-18T01:00:00Z' }, t, 'zh-CN', now), '计划于 ' + shown)
+      // A plain date is not an instant: the same day everywhere
+      assert.equal(formatHumanDate('2027-01-15', 'zh-CN'), '2027 年 1 月 15 日')
+    }
   } finally {
     if (zone === undefined) delete process.env.TZ
     else process.env.TZ = zone

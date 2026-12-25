@@ -22,7 +22,7 @@ Memory：`{ id, text (≤500), createdAt, updatedAt, fromChat: boolean }`
 
 Matter：`{ projectId, name, covered: boolean, writable: boolean }`（`writable`：本人能不能往这个案件里写）
 
-Template：`{ key: "blank"|"litigation"|"nonlitigation"|"contract", name, persona }`（按 `Accept-Language` / 应用语言返回文案）
+Template：`{ key: "blank"|"litigation"|"nonlitigation"|"contract", name, persona }`（文案只有中、英两版，其余语言回英文；桌面前端按 `key` 从词条取当前语言的名字，`name` 只作兜底）
 
 ## 路由
 
@@ -35,7 +35,7 @@ Template：`{ key: "blank"|"litigation"|"nonlitigation"|"contract", name, person
 | PUT `/api/assistants/{id}` | `{ name?, avatar?, persona? }` | Assistant（详情） |
 | DELETE `/api/assistants/{id}` | — | `{ movedAssignments }`；默认助理不可删（409）；先停掉它正在跑的对话，15 秒内停不下来回 409、什么都不删；交办转给此刻负责该案件的助理，没有恰好一个负责的归默认助理；然后真删：助理本身（含设定）、负责范围、记忆、隐藏工作区里的对话与文件（含磁盘）。不可恢复 |
 | GET `/api/assistants/{id}/matters` | — | `{ coversAll, matters: Matter[] }`（列出本人全部可用案件，`covered` 标出在不在范围内） |
-| PUT `/api/assistants/{id}/matters` | `{ coversAll, projectIds }` | 同上，另加 `movedAssignments`（因此转走的交办数）、`movedTo`（接手的助理名，字符串数组）|
+| PUT `/api/assistants/{id}/matters` | `{ coversAll, projectIds }` | 同上，另加 `movedAssignments`（因此转走的交办数）、`movedTo`（接手的助理名，字符串数组）、`movedToDefault`（其中有没有默认助理）|
 | GET `/api/assistants/{id}/memories` | — | `Memory[]`（新的在前） |
 | POST `/api/assistants/{id}/memories` | `{ text }` | Memory |
 | PUT `/api/assistants/{id}/memories/{memoryId}` | `{ text }` | Memory |
@@ -44,6 +44,6 @@ Template：`{ key: "blank"|"litigation"|"nonlitigation"|"contract", name, person
 | POST `/api/assistants/{id}/files/{fileId}/save-to-matter` | `{ projectId }` | `{ fileId, name, projectId, projectName }`（新文件）；把助理写在自己工作区里的一份文件复制进它负责、本人能写的案件的根目录（同名自动编号，作为律师的改动计入版本记录）。文件不属于该助理 404；案件不在范围内或只读时报错 |
 | GET `/api/assistants/{id}/entries?status=pending\|handled\|all&limit=` | — | `{ pendingCount, entries: Entry[] }`；Entry 与 `MobileAssignmentInboxService` 的 `entry` 同形，另加 `assistantId` |
 
-沿用不变：`PUT|DELETE /api/assignments/{id}`（PUT 新增可选 `assistantId`：把交办转给另一个助理，目标助理须负责该案件）、`GET /api/assignment-entries/{id}`、`POST …/{id}/decision`、`POST …/{id}/retry`、`GET /api/projects/{pid}/assignments`（每行加 `assistantId`、`assistantName`）。
+沿用不变：`PUT|DELETE /api/assignments/{id}`（PUT 新增可选 `assistantId`：把交办转给另一个助理，目标助理须负责该案件）、`GET /api/assignment-entries/{id}`、`POST …/{id}/decision`、`POST …/{id}/retry`、`GET /api/projects/{pid}/assignments`（每行加 `assistantId`、`assistantName`、`assistantIsDefault`）。
 
 权限：一切以「助理属于当前用户」为前提；非本人 404。案件可用口径同 `AssignmentService.canUse`，并排除 `SCRATCH` / `LOOSE_FILES` / `ASSISTANT` 类型的项目。

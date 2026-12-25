@@ -22,6 +22,12 @@ test('verified MSI downloads precede the live probe but installation follows mis
     'real installation must remain between the missing-dependency evidence and installed.ready')
   assert.match(read('desktop/scripts/dependency-clean-windows/DependencyProbe.java'), /TimeUnit\.MINUTES\.toNanos\(25\)/)
 })
+test('both probes download plugin packs from the international mirror only', () => {
+  for (const name of ['DependencyProbe', 'RuntimeInstallProbe']) {
+    assert.match(read(`desktop/scripts/dependency-clean-windows/${name}.java`),
+      /props\.setBaseUrls\(List\.of\("https:\/\/www\.workdeck\.ai\/plugin-packs"\)\);/, name)
+  }
+})
 test('isolated acceptance cannot receive release credentials or publish installers', () => {
   const workflow = read('.github/workflows/dependency-clean-windows.yml')
   assert.match(workflow, /workflow_call:/)
