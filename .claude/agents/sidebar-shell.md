@@ -1465,9 +1465,17 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 - **彻底删除不碰被活着的同名行占用的物理路径（dev-board#1020）**：软删除不动磁盘，
   `createFolder` / `createFile(FAIL)` 的同名查重只看活着的行，于是「删 A → 再建 A」后回收站里的旧 A
   与新 A 是同一个目录，两边同名子文件的 `filePath` 逐字相同。`purgeRecursive` 删磁盘前过
-  `physicalPathInUseByLiveRow`：文件看有无另一条活行同 `filePath`，文件夹看有无另一个活文件夹算出同一路径，
-  占用就只删行不删磁盘（本地存储的目录删除本身不递归，新 A 里不同名的文件原本就撞不上；
-  撞上的是同名子文件被删字节、空的新 A 目录被删后对账把它判成已删除）。护栏 `ProjectFileServicePurgeSameNameTest`。
+  `physicalPathUsedByOtherRow`：文件看有无别的登记指着同一个磁盘文件，文件夹看有无别的文件夹算出同一目录、
+  或别的登记的文件放在这个目录里；路径不分大小写比较，再用 `StorageService.isSameFile` 向磁盘核对。
+  回收站里的登记也算占用，这次一起删掉的不算。占用就只删行不删磁盘（本地存储的目录删除本身不递归，新 A 里不同名的文件原本就撞不上；
+  撞上的是同名子文件被删字节、空的新 A 目录被删后对账把它判成已删除）。护栏 `ProjectFileServicePurgeSameNameTest`、`ProjectFileNameCaseTest`。
+- **文件名只差大小写**（Mac / Windows 的磁盘不分大小写）：改名与移动走 `StorageService.move` 一步完成，
+  不拆成「写新、删旧」；磁盘改名失败整笔不改，事务回滚时搬回原名（`onRollback`，后登记的先撤销）。
+  本机导入（`importLocalPath`，含文件夹）遇到只差大小写的活文件按同名处理、加序号另存，前端用
+  `editor.copySavedPlain` 说清实际名字；完全同名仍报错。`ConflictPolicy.RENAME` 的查重在登记层面同样不分大小写。
+  其余 FAIL 入口（上传、新建、移动、改成别人的名字、复制、解压）仍按精确名字查重；本地文件夹对账依赖
+  `createFolder` 的精确查重来处理 Finder 里只改大小写的改名，不要把那条查询改成不分大小写。
+  护栏 `ProjectFileNameCaseTest`（自己探测所在的盘；`desktop-build.yml` 在 Windows 与 macOS 上也跑它）。
   版本退回 / 切线也不再把活着的缓存区软删进回收站（#1021，见 version-control.md）。
 - **左栏面板要给 AI 面板发 prompt，一律走 `resolveChatInterface()`**（工作台 methods）。
   它做三件事：`showAiPanel` 为 false 时先走既有的 `toggleAiPanel()`（顺带刷 AI 上下文 +
