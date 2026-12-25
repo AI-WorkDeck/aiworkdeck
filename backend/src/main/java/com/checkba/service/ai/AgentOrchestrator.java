@@ -2410,7 +2410,7 @@ public class AgentOrchestrator {
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
         if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
-                || !isExplicitRememberRequest(guard.userMessage)) {
+                || !isExplicitRememberRequest(guard.userMessage) || unaskedAssistantMemory(guard, "assistant_remember")) {
             return null;
         }
         guard.rememberNudged = true;
@@ -2792,6 +2792,14 @@ public class AgentOrchestrator {
         String standingRefusal = standingMemoryRefusal(guard, toolName, argsJson);
         if (standingRefusal != null) {
             return new ToolRegistry.ToolResult(standingRefusal, toolRegistry.resolve(toolName).orElse(null), true);
+        }
+        // 律师没有要求记住的，助理不存：这一步不写入、按没成功算；怎么接着说只写给模型
+        if (unaskedAssistantMemory(guard, toolName)) {
+            guard.modelNote.setLength(0);
+            guard.modelNote.append(unaskedMemoryNote());
+            guard.noteToolResult(toolName, false);
+            return new ToolRegistry.ToolResult("Error: " + LangText.of("这条没有存：律师没有要求记住。",
+                    "Not saved: the lawyer did not ask for it to be remembered."), toolRegistry.resolve(toolName).orElse(null), true);
         }
         // 第一级花费闸：到了单次上限，读取一律回一句白话（模型照常写完）
         if (guard != null && guard.assignmentRun && guard.assignmentReadingClosed && ASSIGNMENT_READ_TOOLS.contains(toolName)) {
@@ -4906,7 +4914,8 @@ public class AgentOrchestrator {
                             && agentMode != AgentMode.PLAN
                             && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
                             && confirmRefusal == null;
-                    boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
+                    boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null
+                            || unaskedAssistantMemory(guard, req.name());
                     if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                                 displayName.replace("\"", "'"), req.name(),
@@ -8287,6 +8296,20 @@ public class AgentOrchestrator {
                 "这是以后反复要做的事，不存为记忆；请改为设置交办（确认卡会弹出）。",
                 "This is something to do again and again from now on, so it is not saved as a memory; "
                         + "set it up as a standing instruction instead (a confirmation card will appear).");
+    }
+
+    /** 模型要存一条助理记忆，而律师这一轮的话里没有要求记住。 */
+    static boolean unaskedAssistantMemory(RunGuard guard, String toolName) {
+        if (guard == null || !"assistant_remember".equals(toolName)) return false;
+        java.util.List<String> said = new java.util.ArrayList<>();
+        said.add(guard.userMessage);
+        said.addAll(guard.steerInstructions);
+        return !com.checkba.service.assistant.RememberRequest.in(said);
+    }
+
+    static String unaskedMemoryNote() {
+        return LangText.of("\n不要说已经记住或记下。继续做律师要你做的事；如果觉得值得记，用 ask_user 问律师要不要记，选项写「记住这条」和「不用记」。",
+                "\nDo not say you have remembered or noted it. Carry on with what the lawyer asked for; if it is worth keeping, ask with ask_user, with the options \"Remember this\" and \"Don't save it\".");
     }
 
     /** 清掉这条消息没有回答的待确认调用；刚才那张卡被放弃时返回给律师看的一句回执，否则 null。 */

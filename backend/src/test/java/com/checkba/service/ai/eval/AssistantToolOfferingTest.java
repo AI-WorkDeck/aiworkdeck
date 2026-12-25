@@ -94,6 +94,73 @@ class AssistantToolOfferingTest {
         assertFalse(String.join("\n", r.promptTexts()).contains("本轮尚未调用"));
     }
 
+    private static EvalCase saving(String userInput, boolean nativeCall) {
+        EvalCase c = chat("AGENT", null, null, Project.ASSISTANT,
+                "<process name=\"记一条\"><tool_code>assistant_remember(text=\"催告函已发出\")</tool_code></process>", "<final>草稿写好了</final>");
+        c.userInput = userInput;
+        if (nativeCall) {
+            c.nativeProtocol = true;
+            EvalCase.NativeCall call = new EvalCase.NativeCall();
+            call.name = "assistant_remember";
+            call.arguments.put("text", "催告函已发出");
+            c.turns.get(0).text = "";
+            c.turns.get(0).toolCalls = List.of(call);
+        }
+        return c;
+    }
+
+    /** 律师只让起草，没让记：不写入，只告诉模型；律师看不到「已记住」，也看不到打勾的一步。 */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void nothingIsRememberedUnlessTheLawyerAsked(boolean nativeCall) {
+        EvalHarness.RunResult r = EvalHarness.run(saving("起草一封催告函", nativeCall));
+        assertTrue(r.dispatches().isEmpty(), r.dispatches().toString());
+        String told = r.promptTexts().get(1);
+        assertTrue(told.contains("这条没有存：律师没有要求记住") && told.contains("不要说已经记住"), told);
+        String shown = r.sseEvents() + "\n" + r.lastAssistantMessage().orElse("");
+        assertFalse(shown.contains("已记住") || shown.contains("不要说已经记住") || shown.contains("status=\\\"SUCCESS")
+                || shown.contains("status=\"SUCCESS"), shown);
+        // 原生调用整步不显示；写在正文里的调用已经流出去了，标成没成功
+        assertEquals(!nativeCall, shown.contains("FAILURE"), shown);
+        assertEquals(!nativeCall, shown.contains("assistant_remember"), shown);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void itIsRememberedWhenTheLawyerAsked(boolean nativeCall) {
+        EvalHarness.RunResult r = EvalHarness.run(saving("记住：催告函已发出", nativeCall));
+        assertEquals(List.of("assistant_remember"), r.dispatches().stream().map(d -> d.resolvedName()).toList());
+        assertFalse(String.join("\n", r.promptTexts()).contains("这条没有存"));
+    }
+
+    /** 「不用记住」「你记住了吗」不再催模型去存（存了也会被拒）。 */
+    @Test
+    void theReminderDoesNotAskForWhatTheGateRefuses() {
+        for (String said : List.of("不用记住这个，直接起草", "你记住客户的全称了吗？")) {
+            EvalCase c = chat("AGENT", null, null, Project.ASSISTANT, "<final>好的</final>", "<final>好的</final>");
+            c.userInput = said;
+            assertFalse(String.join("\n", EvalHarness.run(c).promptTexts()).contains("本轮尚未调用"), said);
+        }
+    }
+
+    /** 到点运行：哪一种写记忆的工具都不执行，哪怕交办的话里有「记住」；收尾也不跑记忆管线。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"assistant_remember", "save_memory", "memory_write", "memory_edit", "memory_delete", "update_project_info"})
+    void aScheduledRunNeverWritesMemory(String tool) {
+        for (String mode : List.of("ASK", "AGENT")) {
+            for (String project : new String[]{null, Project.ASSISTANT}) {
+                EvalCase c = chat(mode, "none", ConversationIssuanceService.ASSIGNMENT_SCOPE, project,
+                        "<process name=\"x\"><tool_code>" + tool + "(text=\"催告函已发出\")</tool_code></process>", "<final>ok</final>");
+                c.userInput = "记住：每次都先看日程";
+                c.memoryPipeline = mock(MemoryPipelineService.class);
+                EvalHarness.RunResult r = EvalHarness.run(c);
+                assertTrue(r.dispatches().isEmpty(), mode + project + r.dispatches());
+                assertTrue(r.toolNamesOfferedPerLlmCall().stream().noneMatch(n -> n.contains(tool)), mode + project);
+                verifyNoInteractions(c.memoryPipeline);
+            }
+        }
+    }
+
     @Test
     void askAndPlanGetOnlyTheReadingOnes() {
         for (String mode : List.of("ASK", "PLAN")) {

@@ -75,7 +75,7 @@ public final class AssistantPrompt {
             if (readOnly) return sb.toString();
             sb.append("- What you can do here: read the matters you look after, remember things, set standing instructions, and write new drafts the lawyer can save to a matter.\n")
                     .append("- Remembering: when the lawyer asks you to remember something about them or how they handle matters, call assistant_remember ")
-                    .append("(one short sentence each time, up to 500 characters, in the lawyer's own words or close to them; don't rewrite it in the third person); to drop one, call assistant_forget. This replaces the other ways of saving, changing or searching memory described above, ")
+                    .append("(one short sentence each time, up to 500 characters, in the lawyer's own words or close to them; don't rewrite it in the third person; keep only what the lawyer said, add no conclusions, and save nothing the lawyer did not ask for); to drop one, call assistant_forget. This replaces the other ways of saving, changing or searching memory described above, ")
                     .append("which are not available here; memory_list and memory_read can still read the lawyer's own memory files. Never say you will remember something unless the call succeeded.\n")
                     .append("- Standing instructions: create_assignment needs matterId here. Settle which matter first: if you look after exactly one, use it; ")
                     .append("if there are several and the lawyer did not say which, ask with ask_user. For an existing matter date, get the task ID from list_matter_tasks. ")
@@ -110,7 +110,7 @@ public final class AssistantPrompt {
                     .append("回答日期问题时，若工具结果里列出的近期文件有没读的（没打开、没能读取、只读了一部分），必须在回答里点名说「〈文件名〉还没读，里面可能还有日期」，并说清是哪一种。不要提出帮律师录入日程，这里做不到。\n");
             if (readOnly) return sb.toString();
             sb.append("- 你在这里能做的：看你负责的案件、记事、设交办、写新的草稿（由律师存到案件）。\n")
-                    .append("- 记事：律师要你记住关于他本人或办案习惯的事，调 assistant_remember（一次一件，一句话，最多 500 字，用律师的原话或贴近原话，不改写成律师习惯如何如何）；要你忘掉，调 assistant_forget。")
+                    .append("- 记事：律师要你记住关于他本人或办案习惯的事，调 assistant_remember（一次一件，一句话，最多 500 字，用律师的原话或贴近原话，不改写成律师习惯如何如何；只记律师说的那件事，不添加推断，律师没要求时不记）；要你忘掉，调 assistant_forget。")
                     .append("上文讲的其他保存、修改、检索记忆的方式在这里没有，由它们代替；memory_list、memory_read 仍可读律师本人的记忆文件。没有调用成功，不说已经记住。\n")
                     .append("- 交办：这里调 create_assignment 必须带 matterId。先确定是哪个案件：只负责一个案件就直接用它；有多个而律师没说清，用 ask_user 问。")
                     .append("按案件已有的日期触发时，先用 list_matter_tasks 查事项 ID。在这里不能新增或修改案件的日程。\n");
