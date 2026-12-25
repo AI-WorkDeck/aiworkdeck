@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -315,7 +316,9 @@ class AiModelCatalogControllerTest {
         when(factory.resolveDefaultModel()).thenReturn("qwen3.8-max");
         when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog(
                 "bailian", "CNY", "qwen3.8-max", 1.2, List.of(new com.checkba.service.ai.PlatformModelCatalog.Model(
-                        "qwen3.8-max", "Qwen3.8-Max", "Alibaba Cloud", 262_144, 32_768, true, true, 12, 36, false))));
+                        "qwen3.8-max", "Qwen3.8-Max", "Alibaba Cloud", 262_144, 32_768, true, true, 12, 36, false),
+                        new com.checkba.service.ai.PlatformModelCatalog.Model(
+                                "qwen4-max", "Qwen4-Max", "Alibaba Cloud", 1_000_000, 131_072, true, true, 10, 30, false, "long_files"))));
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
             ResponseEntity<?> response = new AiModelCatalogController(mock(NetworkRegionService.class), factory)
@@ -326,6 +329,10 @@ class AiModelCatalogControllerTest {
             assertEquals(1.2, ((Number) pd.get("marginMultiplier")).doubleValue(), 1e-9);
             Map<String, Object> model = ((List<Map<String, Object>>) ((Map<String, Object>) response.getBody()).get("models")).get(0);
             assertEquals(14.4, ((Number) model.get("displayInputPerM")).doubleValue(), 1e-9);
+            assertFalse(model.containsKey("note"));
+            Map<String, Object> noted = ((List<Map<String, Object>>) ((Map<String, Object>) response.getBody()).get("models")).get(1);
+            assertEquals("long_files", noted.get("note"));
+            assertEquals(12.0, ((Number) noted.get("displayInputPerM")).doubleValue(), 1e-9);
         }
     }
 }

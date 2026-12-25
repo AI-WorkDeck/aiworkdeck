@@ -232,7 +232,7 @@ public class GitProviderSource implements RefSource {
     /** 记状态失败不该把这次读取也带崩——用户要的是文件内容，不是那一行时间戳。 */
     private void save(AddinGitRepoLink link) {
         try {
-            links.save(link);
+            links.recordResult(link.getId(), link.getLastOkAt(), link.getLastError());
         } catch (RuntimeException e) {
             log.warn("git 关联状态更新失败: linkId={}, error={}", link.getId(), e.getClass().getName());
         }

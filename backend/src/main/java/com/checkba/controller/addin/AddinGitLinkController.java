@@ -50,6 +50,7 @@ import java.util.Optional;
 public class AddinGitLinkController {
 
     private final AddinGitRepoLinkRepository links;
+    private final com.checkba.service.addin.GitRepoLinkStore store;
     private final GitProviderClient client;
     private final GitTokenCipher cipher;
     private final ProjectMemberService members;
@@ -136,9 +137,12 @@ public class AddinGitLinkController {
         link.setLastOkAt(LocalDateTime.now());
         // 重新填了令牌就是来修失效的：旧的失败原因必须清掉，不然面板永远挂着红字
         link.setLastError(null);
-        AddinGitRepoLink saved = links.save(link);
+        AddinGitRepoLink saved = store.save(link);
+        if (saved == null) {
+            return error(403, LangText.of("没有这个项目的权限", "No access to this project"));
+        }
 
-        return Map.of("code", 0, "link", view(saved == null ? link : saved));
+        return Map.of("code", 0, "link", view(saved));
     }
 
     @DeleteMapping("/{id}")

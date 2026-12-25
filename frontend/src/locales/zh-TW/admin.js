@@ -88,6 +88,8 @@ export default {
   "consentTitle": "向境外提供個人資料的單獨同意",
   "consentCheckLabel": "我已閱讀上述告知，同意將相關內容傳輸至境外接收方處理",
   "consentAt": "已於 {time} 同意",
+  "leaveModelsTitle": "可能離開中國內地的模型",
+  "leaveModelsMissing": "未同意。這些模型暫不可用，其他模型照常使用。",
   "consentMissing": "目前沒有這項同意，平台 AI 已停用。勾選後即可恢復使用",
   "consentPrivacyLink": "檢視隱私政策「個人資料出境」一節",
   "modelSelectionTitle": "模型選擇",
