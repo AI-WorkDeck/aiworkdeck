@@ -44,7 +44,7 @@ export const vGlassThrough = {
     const pane = menu.closest('.page-project-overview')?.querySelector('.sidebar-left')
     if (!pane) return
     let last = ''
-    const size = () => [menu.offsetHeight, pane.offsetWidth, pane.offsetHeight, document.documentElement.hasAttribute('data-glass-window')].join()
+    const size = () => [menu.offsetWidth, menu.offsetHeight, pane.offsetWidth, pane.offsetHeight, document.documentElement.hasAttribute('data-glass-window')].join()
     const refresh = () => { // the observer reports once more right after mounting: measure only what changed
       if (size() === last) return
       show(menu, pane)
