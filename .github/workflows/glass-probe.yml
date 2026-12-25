@@ -37,8 +37,10 @@ jobs:
           ID=$(displayplacer list | awk '/Persistent screen id/{print $4; exit}')
           for r in "1920x1200 scaling:on" "1920x1080 scaling:on" "1920x1200" "1920x1080" "1680x1050" "1600x1200"; do set -- $r; displayplacer "id:$ID res:$1 ${2:+$2 }origin:(0,0) degree:0" && break; done; displayplacer list | grep -i "resolution:\|scaling" | head
       - run: swiftc -o .probe/wall .probe/wall.swift && cd frontend && npm install --no-save --ignore-scripts --no-audit --no-fund puppeteer-core@25 --prefix /tmp/pp >/dev/null && ln -sfn /tmp/pp/node_modules node_modules
-      - env: { PERF: '' }
-        run: node .probe/drive.mjs "$RUNNER_TEMP/app/AI WorkDeck.app/Contents/MacOS/AI WorkDeck" "$RUNNER_TEMP/out" "$RUNNER_TEMP/walls"
+      - run: |
+          mkdir -p "$RUNNER_TEMP/out" /tmp/el && npm install --prefix /tmp/el --no-audit --no-fund electron@45.1.0 >/dev/null
+          node /tmp/el/node_modules/electron/install.js || true
+          /tmp/el/node_modules/.bin/electron .probe/mat.js "$RUNNER_TEMP/out" "$RUNNER_TEMP/walls"
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: glass-probe, path: '${{ runner.temp }}/out', retention-days: 3 }
