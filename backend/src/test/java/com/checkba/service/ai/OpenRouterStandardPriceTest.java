@@ -79,6 +79,17 @@ class OpenRouterStandardPriceTest {
             host("a/broken", "Parasail", "-1", "0.000002", null),
             host("a/broken", "Parasail", "", "0.000002", null)) + "]}";
 
+    /** Recorded answers of OpenRouter (HTTP 404), as received. */
+    private static String recorded(String name) {
+        try (var in = OpenRouterStandardPriceTest.class.getClassLoader().getResourceAsStream("ai/openrouter-refusals/" + name + ".json")) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static final String OVER_PRICE = recorded("max-price");
+    /** A 404 that does not say why. */
     private static final String NO_PROVIDER = "{\"error\":{\"code\":404,\"message\":\"No endpoints found\"}}";
     /** V4 Pro after a provider raised its price. */
     private static final String RAISED = LIST.replace("0.00000174", "0.0000022").replace("0.00000348", "0.0000044");
@@ -95,7 +106,7 @@ class OpenRouterStandardPriceTest {
     private volatile boolean listBodyStalls;
     private final CountDownLatch serverStops = new CountDownLatch(1);
     private volatile String chatReply = OK_STREAM, listReply = LIST;
-    /** Requests refused with 404 "No endpoints found", whatever {@link #chatStatus} says. */
+    /** Requests refused with a 404, whatever {@link #chatStatus} says: a capped one because of the price. */
     private volatile java.util.function.Predicate<JsonNode> refuse = r -> false;
     /** Requests that get keep-alives until the caller hangs up. */
     private volatile java.util.function.Predicate<JsonNode> neverEnds = r -> false;
@@ -135,7 +146,7 @@ class OpenRouterStandardPriceTest {
             requests.add(request);
             if (neverEnds.test(request)) { streamUntilCut(ex); return; }
             boolean no = refuse.test(request);
-            byte[] out = (no ? NO_PROVIDER : chatReply).getBytes(StandardCharsets.UTF_8);
+            byte[] out = (!no ? chatReply : request.path("provider").has("max_price") ? OVER_PRICE : NO_PROVIDER).getBytes(StandardCharsets.UTF_8);
             int status = no ? 404 : chatStatus;
             ex.getResponseHeaders().add("Content-Type", status == 200 ? "text/event-stream" : "application/json");
             ex.sendResponseHeaders(status, out.length);
@@ -472,13 +483,14 @@ class OpenRouterStandardPriceTest {
     }
 
     @Test
-    @DisplayName("resent only when the answer says there is no provider: not for the data policy, an overloaded provider or an empty 503")
-    void onlyNoProviderAnswersAreResent() throws Exception {
+    @DisplayName("resent only when the answer says the price is why: not for the data policy, an overloaded provider or an empty 503")
+    void onlyPriceRefusalsAreResent() throws Exception {
         listStatus = 503;
         runAs(true);
         record Answer(int status, String body, int sent) {}
         for (Answer a : List.of(
-                new Answer(404, NO_PROVIDER, 2),
+                new Answer(404, OVER_PRICE, 2),
+                new Answer(404, NO_PROVIDER, 1),
                 new Answer(404, "{\"error\":{\"code\":404,\"message\":\"No endpoints found matching your data policy (Zero data retention)\"}}", 1),
                 new Answer(404, "{\"error\":{\"message\":\"No endpoints available matching your guardrail restrictions and data policy\"}}", 1),
                 new Answer(503, "{\"error\":{\"code\":503,\"message\":\"There is no available model provider that meets your routing requirements\"}}", 2),
@@ -491,8 +503,115 @@ class OpenRouterStandardPriceTest {
             assertNotNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
             assertEquals(a.sent(), requests.size(), a.toString());
         }
-        assertFalse(OpenRouterStandardPrices.isNoProvider(503, null));
-        for (int status : new int[]{400, 401, 402, 403, 429, 500, 502, 504}) assertFalse(OpenRouterStandardPrices.isNoProvider(status, NO_PROVIDER));
+        for (int status : new int[]{404, 503}) assertFalse(OpenRouterStandardPrices.refusedForPrice(status, null));
+        for (int status : new int[]{400, 401, 402, 403, 429, 500, 502, 504}) assertFalse(OpenRouterStandardPrices.refusedForPrice(status, OVER_PRICE));
+    }
+
+    private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> refusals() {
+        String funnel = "\"routing_funnel\":[{\"step\":\"Filter by Max Price\",\"endpoint_count\":2}],";
+        String withStep = "{\"error\":{\"message\":\"m\",\"code\":404,\"metadata\":{" + funnel + "\"failed_routing_step\":\"%s\"}}}";
+        return java.util.stream.Stream.of(
+                refusal("recorded: cap below every provider", recorded("max-price"), "PRICE"),
+                refusal("recorded: cap below the allowed providers only", recorded("allowed-providers-after-price"), "PRICE"),
+                refusal("recorded: ignored providers", recorded("ignored-providers"), "PROVIDERS"),
+                refusal("recorded: provisional providers", recorded("provisional-providers"), "UNKNOWN"),
+                refusal("recorded: zero retention", recorded("data-policy"), "DATA_POLICY"),
+                refusal("allowed providers, price removed none", recorded("allowed-providers-after-price")
+                        .replace(",{\"step\":\"Filter by Max Price\",\"endpoint_count\":2}", ""), "PROVIDERS"),
+                refusal("ignored providers after the price", withStep.formatted("Filter by Ignored Providers"), "PRICE"),
+                refusal("other case and spaces", withStep.formatted("  FILTER by max price "), "PRICE"),
+                refusal("zero retention after the price", withStep.formatted("Filter by Data Policy"), "DATA_POLICY"),
+                refusal("provisional providers after the price", withStep.formatted("Filter by Provisional Providers"), "UNKNOWN"),
+                refusal("a step not known here", withStep.formatted("Filter by Moon Phase"), "UNKNOWN"),
+                refusal("no metadata", NO_PROVIDER, "UNKNOWN"),
+                refusal("no metadata, data policy wording",
+                        "{\"error\":{\"code\":404,\"message\":\"No endpoints found matching your data policy\"}}", "DATA_POLICY"),
+                refusal("metadata without the failed step", "{\"error\":{\"code\":404,\"metadata\":{" + funnel + "\"x\":1}}}", "UNKNOWN"),
+                refusal("cut off", recorded("max-price").substring(0, recorded("max-price").length() - 3), "UNKNOWN"),
+                refusal("not JSON", "Not Found", "UNKNOWN"),
+                refusal("empty", "", "UNKNOWN"));
+    }
+
+    private static org.junit.jupiter.params.provider.Arguments refusal(String name, String body, String kind) {
+        return org.junit.jupiter.params.provider.Arguments.of(name, body, kind);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.MethodSource("refusals")
+    @DisplayName("a refusal is resent, once and without the cap only, when the price is why; anything else is reported at once")
+    void refusalsByRoutingStep(String name, String body, String kind) throws Exception {
+        assertEquals(kind, OpenRouterStandardPrices.refusal(body).name());
+        boolean price = kind.equals("PRICE");
+        listStatus = 503;
+        chatStatus = 404;
+        chatReply = body;
+        runAs(true);
+        for (boolean streaming : new boolean[]{true, false}) {
+            requests.clear();
+            Throwable error;
+            if (streaming) error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO)));
+            else error = assertThrows(Exception.class, () -> ask(false));
+            assertEquals(price ? 2 : 1, requests.size());
+            assertCap(SHIPPED[0], SHIPPED[1], requests.get(0).path("provider"));   // the second round too: nothing remembered
+            if (price) assertUncappedOtherwiseTheSame(requests.get(0), requests.get(1));
+            if (streaming) {
+                var expected = kind.equals("DATA_POLICY") ? LlmErrorClassifier.Kind.DATA_POLICY_UNAVAILABLE : LlmErrorClassifier.Kind.MODEL_UNAVAILABLE;
+                assertEquals(expected, LlmErrorClassifier.classify(error));
+                assertEquals(kind.equals("DATA_POLICY") ? "dataPolicyUnavailable" : "modelUnavailable", AiFailureNotices.keyFor(expected, error));
+            }
+        }
+
+        requests.clear();
+        when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
+        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        dictation.setStandardPricesForTest(prices());
+        dictation.openRouterEndpointForTest = base;
+        String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
+        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+        assertEquals(price ? 2 : 1, requests.size(), "dictation");
+    }
+
+    @Test
+    @DisplayName("what a user reads for these refusals: try later or pick another model; no price, no privacy, in every language")
+    void refusalNoticesSayWhatToDo() throws Exception {
+        JsonNode notices = JSON.readTree(getClass().getClassLoader().getResourceAsStream("i18n/ai-failure-notices.json"));
+        for (String key : List.of("modelUnavailable", "dataPolicyUnavailable")) {
+            assertEquals(20, notices.path(key).size());
+            String zh = notices.path(key).path("zh-CN").asText(), en = notices.path(key).path("en-US").asText();
+            assertTrue(zh.contains("稍后重试") && zh.contains("换一个模型"), zh);
+            assertTrue(en.contains("another model"), en);
+            assertFalse(zh.matches(".*(价格|隐私|数据|留存).*") || en.matches("(?i).*(price|privacy|data|retention).*"), zh + en);
+        }
+    }
+
+    @Test
+    @DisplayName("log: model, status, kind and the step as named, on one line and cut to 80; not the message, not the request")
+    void theFailedStepIsLogged() throws Exception {
+        var root = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger("com.checkba");
+        var events = new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();
+        events.start();
+        root.addAppender(events);
+        String secret = "SECRET-MESSAGE", asked = "你好";
+        try {
+            listStatus = 503;
+            chatStatus = 404;
+            runAs(true);
+            for (String step : List.of("Filter by Max Price", "Filter by Moon\\nPhase " + "x".repeat(200))) {
+                chatReply = "{\"error\":{\"message\":\"" + secret + "\",\"code\":404,\"metadata\":{\"available_providers\":[\"" + secret
+                        + "\"],\"failed_routing_step\":\"" + step + "\"}}}";
+                assertNotNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+            }
+            chatReply = NO_PROVIDER;
+            assertNotNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
+        } finally {
+            root.detachAppender(events);
+        }
+        List<String> all = List.copyOf(events.list).stream().map(e -> e.getFormattedMessage()).toList();
+        String line = "OpenRouter had no endpoint: model=" + PRO + " status=404 kind=";
+        assertEquals(List.of(line + "PRICE step=Filter by Max Price", line + "PRICE step=Filter by Max Price",
+                line + "UNKNOWN step=" + ("Filter by Moon Phase " + "x".repeat(200)).substring(0, 80),
+                line + "UNKNOWN step=-"), all.stream().filter(m -> m.startsWith("OpenRouter had no endpoint")).toList());
+        for (String m : all) assertFalse(m.contains(secret) || m.contains(asked), m);
     }
 
     @Test
@@ -631,7 +750,7 @@ class OpenRouterStandardPriceTest {
     void cancellingAfterTheResendCutsIt(int status) throws Exception {
         listStatus = 503;
         chatStatus = status;
-        chatReply = status == 402 ? afford(16226) : NO_PROVIDER;
+        chatReply = status == 402 ? afford(16226) : OVER_PRICE;
         neverEnds = r -> requests.size() > 1;
         runAs(false);
         AtomicReference<Throwable> error = new AtomicReference<>();
@@ -663,13 +782,17 @@ class OpenRouterStandardPriceTest {
         assertTrue(requests.get(2).path("max_tokens").asInt() < requests.get(1).path("max_tokens").asInt());
     }
 
-    @ParameterizedTest(name = "stalled={0}")
-    @ValueSource(booleans = {true, false})
-    @DisplayName("moved to another provider and refused at the cap: sent once more without it, the first provider still ignored")
-    void requeueRefusedAtTheCapIsResent(boolean stalled) throws Exception {
+    @ParameterizedTest(name = "stalled={0}, refused for the price={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("moved to another provider and refused: for the price, sent once more without the cap, the first provider still ignored; else reported")
+    void requeueRefusedAtTheCapIsResent(boolean stalled, boolean price) throws Exception {
         listStatus = 503;
         neverEnds = r -> requests.size() == 1;
-        refuse = r -> r.path("provider").has("max_price");
+        refuse = r -> price && r.path("provider").has("max_price");
+        if (!price) {
+            chatStatus = 404;
+            chatReply = recorded("ignored-providers");
+        }
         var model = new OpenRouterStreamingChatModel("sk-or-v1-platform", base, PRO, Duration.ofSeconds(30), 32, null,
                 new OpenRouterStreamingChatModel.ProviderRouting("latency", null, true, 30)).withStandardPrices(prices()).withStandardTier();
         AtomicReference<java.util.function.BooleanSupplier> requeue = new AtomicReference<>(), stall = new AtomicReference<>();
@@ -686,9 +809,14 @@ class OpenRouterStandardPriceTest {
         assertTrue(provider.await(10, TimeUnit.SECONDS));
         assertTrue((stalled ? stall : requeue).get().getAsBoolean());
         assertTrue(settled.await(10, TimeUnit.SECONDS));
+        assertTrue(requests.get(1).path("provider").has("max_price"));
+        if (!price) {
+            assertEquals(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, LlmErrorClassifier.classify(error.get()));
+            assertEquals(2, requests.size());
+            return;
+        }
         assertNull(error.get(), String.valueOf(error.get()));
         assertEquals(3, requests.size());
-        assertTrue(requests.get(1).path("provider").has("max_price"));
         assertFalse(requests.get(2).path("provider").has("max_price"));
         assertOnlyTheCapDiffers(requests.get(1), requests.get(2));
         assertEquals("[\"DeepInfra\"]", requests.get(2).path("provider").path("ignore").toString());
@@ -940,7 +1068,7 @@ class OpenRouterStandardPriceTest {
         assertCap(SHIPPED[0], SHIPPED[1], requests.get(0).path("provider"));
         for (JsonNode r : requests.subList(1, 4)) assertUncappedOtherwiseTheSame(requests.get(0), r);
         assertEquals(1, events.list.stream().filter(e -> e.getFormattedMessage().startsWith("Model " + PRO + " is sent without")).count());
-        assertEquals(2, events.list.size(), events.list.toString());
+        assertEquals(3, events.list.size(), "refusal, resend, remembered: " + events.list);
 
         refuse = r -> false;
         assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(FLASH))));
