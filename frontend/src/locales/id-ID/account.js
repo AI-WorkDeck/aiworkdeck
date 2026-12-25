@@ -281,7 +281,7 @@ export default {
   "registerSuccessToast": "Pendaftaran berhasil",
   "registerFailedToast": "Pendaftaran gagal",
   "newOrOpenProjectTitle": "Buat atau Buka Proyek",
-  "newProjectSubtitle": "Proyek hanyalah folder di komputer Anda: file tetap berada di tempatnya dan selalu terlihat di Finder.",
+  "newProjectSubtitle": "Proyek hanyalah folder di komputer Anda: file tetap berada di tempatnya dan selalu bisa Anda lihat di sana.",
   "openFolderTitle": "Buka Folder…",
   "openFolderDesc": "Buka folder yang sudah ada di komputer Anda sebagai proyek — filenya otomatis ditambahkan ke pohon file",
   "createFolderTitle": "Folder Proyek Baru…",

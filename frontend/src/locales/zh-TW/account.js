@@ -281,7 +281,7 @@ export default {
   "registerSuccessToast": "註冊成功",
   "registerFailedToast": "註冊失敗",
   "newOrOpenProjectTitle": "新增或開啟專案",
-  "newProjectSubtitle": "專案就是您電腦上的一個資料夾：檔案儲存在原位，隨時可在Finder（Finder）中檢視和管理。",
+  "newProjectSubtitle": "專案就是您電腦上的一個資料夾：檔案儲存在原位，隨時可在電腦上直接檢視和管理。",
   "openFolderTitle": "開啟資料夾…",
   "openFolderDesc": "把電腦上已有的資料夾作為專案開啟，裡面的檔案自動進入檔案樹",
   "createFolderTitle": "新增專案資料夾…",
