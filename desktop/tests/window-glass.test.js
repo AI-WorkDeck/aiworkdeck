@@ -25,7 +25,7 @@ function harness({ platform = 'darwin', release = '27.0.0', stored, enabled = tr
   }
   const glass = createWindowGlass({
     platform, release, nativeTheme, powerMonitor, enabled,
-    execFile: (file, args, options, done) => done(null, ` lowpowermode         ${power.saving ? 1 : 0}\n`),
+    execFile: (file, args, options, done) => (power.answer || ((fn) => fn(null, ` lowpowermode         ${power.saving ? 1 : 0}\n`)))(done),
     prefs: () => ({ get: (key, fallback) => (key in store ? store[key] : fallback), set: (key, value) => { store[key] = value } }),
     solidColour: () => '#EDF2F0',
     getWindow: () => win,
@@ -152,6 +152,24 @@ test('full screen: solid, and glass again afterwards', async () => {
   win.fullScreen = false
   glass.changed()
   assert.deepEqual(calls.slice(2), [['vibrancy', 'popover'], ['colour', '#00000000']])
+})
+
+test('Low Power Mode: a failed or a late answer does not bring the glass back', () => {
+  const { glass, power } = harness({ stored: 'frosted' })
+  glass.windowOptions()
+  power.saving = true
+  glass.readPower()
+  assert.equal(glass.state().blocked, 'power')
+  power.answer = (done) => done(new Error('timed out'))
+  glass.readPower()
+  assert.equal(glass.state().blocked, 'power')
+  const waiting = []
+  power.answer = (done) => waiting.push(done)
+  glass.readPower()
+  glass.readPower()
+  waiting[1](null, ' lowpowermode 1\n')
+  waiting[0](null, ' lowpowermode 0\n')
+  assert.equal(glass.state().blocked, 'power')
 })
 
 test('a brand without glass never gets it', () => {

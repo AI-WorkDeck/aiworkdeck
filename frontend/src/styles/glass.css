@@ -233,9 +233,8 @@ html[data-glass] .awd-scrim.awd-scrim > * {
   @keyframes awd-float-in {
     from { translate: 0 -6px; }
   }
-  /* The dialog is solid, and the project menu has nothing but the desktop behind it: these two may fade. */
-  html[data-glass] .awd-scrim.awd-scrim > *,
-  html[data-glass-window] .awd-float.awd-float[data-glass-through] {
+  /* A dialog is solid, so it may fade. */
+  html[data-glass] .awd-scrim.awd-scrim > * {
     animation: awd-fade-in var(--awd-motion-fast) ease-out;
   }
   @keyframes awd-fade-in {

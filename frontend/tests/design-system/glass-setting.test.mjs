@@ -80,6 +80,19 @@ test('the system asks for solid surfaces: nothing is glass, the setting stays, t
   assert.equal(update.stored.awd_glass_hint, 'due')
 })
 
+test('quick changes: only the last answer of the shell counts', async () => {
+  const app = await start({ stored: { awd_glass: 'off' } })
+  const waiting = []
+  window.checkbaDesktop.glass.set = (mode) => new Promise((done) => waiting.push(() => done({ window: mode !== 'off', blocked: '' })))
+  app.glass.setGlassMode('frosted')
+  assert.equal(app.attributes.has('data-glass-window'), false, 'not see-through before the window is')
+  app.glass.setGlassMode('off')
+  waiting[1]()
+  waiting[0]()
+  await new Promise((done) => setTimeout(done))
+  assert.equal(app.attributes.size, 0)
+})
+
 test('full screen: the frame turns solid, menus keep their glass', async () => {
   const app = await start({ stored: { awd_glass: 'frosted' } })
   app.push({ window: false, blocked: '' })

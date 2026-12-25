@@ -25,6 +25,7 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
   const effect = enabled ? windowEffect(platform, release) : ''
   let mode = 'off'
   let savingPower = false
+  let powerRead = 0
   let shown = ''
   let remembered = false
 
@@ -87,8 +88,10 @@ function createWindowGlass({ platform, release, nativeTheme, powerMonitor, execF
   /** Low Power Mode of macOS. Windows switches acrylic off by itself in battery saver. */
   function readPower() {
     if (platform !== 'darwin') return
+    const mine = ++powerRead
     execFile('/usr/bin/pmset', ['-g'], { timeout: 3000 }, (err, out) => {
-      const saving = !err && /^\s*lowpowermode\s+1\b/m.test(String(out))
+      if (err || mine !== powerRead) return // no answer, or an older one than we already asked for
+      const saving = /^\s*lowpowermode\s+1\b/m.test(String(out))
       if (saving === savingPower) return
       savingPower = saving
       changed()

@@ -43,7 +43,13 @@ export const vGlassThrough = {
   mounted(menu) {
     const pane = menu.closest('.page-project-overview')?.querySelector('.sidebar-left')
     if (!pane) return
-    const refresh = () => show(menu, pane)
+    let last = ''
+    const size = () => [menu.offsetHeight, pane.offsetWidth, pane.offsetHeight, document.documentElement.hasAttribute('data-glass-window')].join()
+    const refresh = () => { // the observer reports once more right after mounting: measure only what changed
+      if (size() === last) return
+      show(menu, pane)
+      last = size()
+    }
     const observer = new ResizeObserver(refresh) // the list of matters arrives later; the side bar can change its width
     open.set(menu, { pane, refresh, observer })
     observer.observe(menu)
