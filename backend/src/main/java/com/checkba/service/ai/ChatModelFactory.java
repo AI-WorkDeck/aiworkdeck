@@ -96,12 +96,34 @@ public class ChatModelFactory {
         return connection.bailian() ? connection.baseUrl() : aiModelProperties.getOpenRouter().getBaseUrl();
     }
     public String platformFailover(java.util.List<String> candidates, String current, java.util.Set<String> tried, boolean vision) {
-        return platformModelCatalog.failover(candidates, current, tried, vision);
+        // 换家不许绕过同意；正在用留在内地的模型（自动选择都是）时，有同意也不悄悄换到可能离开的
+        boolean stay = platformAiChannel.isBailian()
+                && (platformModelCatalog.staysInMainland(current) || consentMissing(PlatformAiUserScope.current()));
+        java.util.Set<String> skip = new java.util.HashSet<>(tried);
+        String next;
+        do {
+            next = platformModelCatalog.failover(candidates, current, skip, vision);
+        } while (next != null && stay && !platformModelCatalog.staysInMainland(next) && skip.add(next.toLowerCase(java.util.Locale.ROOT)));
+        return next != null && stay && !platformModelCatalog.staysInMainland(next) ? null : next;
     }
     public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision) {
         if (!usesProviderCatalog()) return route;
-        if (route.routed()) return platformModelCatalog.adapt(route, vision);
-        String resolved = platformModelCatalog.resolve(route.effectiveModelId());
+        if (route.routed()) {
+            // 自动选择只用留在内地的模型；名单为空（阿里云还没确认）时照旧
+            var chosen = platformModelCatalog.adapt(route, vision);
+            String mainland = !platformAiChannel.isBailian() || platformModelCatalog.staysInMainland(chosen.effectiveModelId()) ? null
+                    : platformModelCatalog.mainlandInsteadOf(chosen.effectiveModelId(), vision);
+            // 自动选择说好只用留在内地的模型：有名单却没有一个能读图的，就请用户自己选，不悄悄用别的
+            if (mainland == null && vision && platformAiChannel.isBailian() && !platformModelCatalog.staysInMainland(chosen.effectiveModelId())
+                    && platformModelCatalog.mainlandInsteadOf(null) != null) {
+                throw new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.CONFLICT,
+                        com.checkba.service.LangText.of("「自动」只用留在中国内地的模型，其中暂时没有能读图片的。请手动选择一个能读图的模型后再发送。",
+                                "Auto uses only models that stay in mainland China, and none of them can read images right now. Choose a model that can read images, then send again."));
+            }
+            return mainland == null ? chosen : new SmartModelRouter.RouteDecision(chosen.requestedModel(), mainland,
+                    platformModelCatalog.model(mainland).name(), chosen.tier(), chosen.reasoningEffort(), true);
+        }
+        String resolved = withConsent(platformModelCatalog.resolve(route.effectiveModelId()));
         var model = platformModelCatalog.model(resolved);
         return new SmartModelRouter.RouteDecision(route.requestedModel(), resolved, model.name(),
                 route.tier(), route.reasoningEffort(), false);
@@ -266,7 +288,7 @@ public class ChatModelFactory {
         if (target.channel() != expectedChannel) return null;
         boolean platform = target.channel() == AiModelProperties.Provider.AWD_CLOUD;
         if (platform) {
-            PlatformAiKeyService.Resolved connection = platformConnection();
+            PlatformAiKeyService.Resolved connection = platformConnection(target.modelId());
             if (connection.bailian()) return null;
             return new DecisionCredentials(connection.apiKey(), platformBaseUrl(connection), true);
         }
@@ -476,7 +498,7 @@ public class ChatModelFactory {
                     .timeout(remainingTimeout(timeout, started)).maxRetries(0).build(), target.modelId());
         }
         boolean platform = target.channel() == AiModelProperties.Provider.AWD_CLOUD;
-        PlatformAiKeyService.Resolved connection = platform ? platformConnection() : null;
+        PlatformAiKeyService.Resolved connection = platform ? platformConnection(target.modelId()) : null;
         String key = platform ? connection.apiKey() : resolveOpenRouterApiKey();
         String baseUrl = platform ? platformBaseUrl(connection) : resolveOpenRouterBaseUrl();
         ChatLanguageModel routed = privacyRoutedChatModel(key, baseUrl, target.modelId(), remainingTimeout(timeout, started),
@@ -486,7 +508,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0)
                 .customHeaders(platform ? turnHeaders(key) : java.util.Map.of())
                 .listeners(platform ? turnListeners(key) : java.util.List.of())
-                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate() : null);
+                .maxTokens(maxOutputTokens).logRequests(false).logResponses(false).build(), target.modelId()), platform ? consentGate(target.modelId()) : null);
     }
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
@@ -504,7 +526,7 @@ public class ChatModelFactory {
         }
         long started = System.nanoTime();
         String modelId = resolvePlatformModel("default", true);
-        PlatformAiKeyService.Resolved connection = platformConnection(); // Per-user credits, identity and usage baseline; failure is terminal.
+        PlatformAiKeyService.Resolved connection = platformConnection(modelId); // Per-user credits, identity and usage baseline; failure is terminal.
         ChatLanguageModel routed = privacyRoutedChatModel(connection.apiKey(), platformBaseUrl(connection), modelId,
                 remainingTimeout(timeout, started), maxOutputTokens, connection.bailian(), true);
         if (routed != null) {
@@ -517,7 +539,7 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate()), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
     }
 
     /** Feature key of the capture refusal above, so the capture row can keep the reason and show its notice (dev-board#2377). */
@@ -534,15 +556,14 @@ public class ChatModelFactory {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
                     com.checkba.service.LangText.of("请连接账户后使用采集整理", "Connect your account to organize captures"));
-        PlatformAiKeyService.Resolved connection = platformConnection();
+        boolean bailian = platformAiChannel.isBailian();
         // intl: open-weight helper under the intl provider policy; photos/video need a vision model, so they use the
         // intl higher-tier model (Kimi K3, zero-retention hosts outside mainland China) instead of being refused
-        String intlHelper = connection.bailian() ? null : AllowedModels.canonicalModelId(
+        String intlHelper = bailian ? null : AllowedModels.canonicalModelId(
                 (requiresVision ? intlProps().getDeepModel() : intlProps().getHelperModel()).trim());
-        String modelId = intlHelper != null ? intlHelper : AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
-        // Migrate only the former low-cost default; never let catalogue.resolve upgrade to a main model.
-        if (connection.bailian() && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId))
-            modelId = "qwen3.8-flash";
+        String modelId = intlHelper != null ? intlHelper : captureHelperModel(bailian);
+        if (bailian) modelId = withConsent(modelId);
+        PlatformAiKeyService.Resolved connection = platformConnection(modelId);
         PlatformModelCatalog.Model catalogModel = platformModelCatalog == null ? null : platformModelCatalog.model(modelId);
         boolean available = platformModelCatalog != null ? catalogModel != null
                 : !connection.bailian() && AllowedModels.isAllowed(modelId);
@@ -562,7 +583,13 @@ public class ChatModelFactory {
                 .timeout(remainingTimeout(timeout, started)).maxRetries(0).maxTokens(maxOutputTokens)
                 .logRequests(false).logResponses(false).build();
         recordModelUse(AiModelProperties.Provider.AWD_CLOUD.name(), modelId, false);
-        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate()), modelId);
+        return new PlatformChatModel(DsmlSafeChatModel.gated(DsmlSafeChatModel.of(model, modelId), consentGate(modelId)), modelId);
+    }
+
+    private String captureHelperModel(boolean bailian) {
+        String modelId = AllowedModels.canonicalModelId(auxModelResolver.auxModelId()).trim();
+        // Migrate only the former low-cost default; never let catalogue.resolve upgrade to a main model.
+        return bailian && AllowedModels.QWEN_3_7_FLASH.getModelId().equals(modelId) ? "qwen3.8-flash" : modelId;
     }
 
     public record PlatformChatModel(ChatLanguageModel model, String modelId) {}
@@ -757,7 +784,7 @@ public class ChatModelFactory {
                     "当前通道无法使用所选写作模型；未改用其他模型");
         }
         boolean platform = target.channel() == AiModelProperties.Provider.AWD_CLOUD;
-        PlatformAiKeyService.Resolved connection = platform ? platformConnection() : null;
+        PlatformAiKeyService.Resolved connection = platform ? platformConnection(target.modelId()) : null;
         String key = platform ? connection.apiKey() : resolveOpenRouterApiKey();
         String baseUrl = platform ? platformBaseUrl(connection) : resolveOpenRouterBaseUrl();
         recordModelUse(target.channel().name(), target.modelId(), true);
@@ -765,7 +792,7 @@ public class ChatModelFactory {
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
                 platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId(), platform)
                         : zdrRoutingFor(target.modelId(), platform)));
-        return platform ? model.withBeforeSend(consentGate()) : model;
+        return platform ? model.withBeforeSend(consentGate(target.modelId())) : model;
     }
 
     /**
@@ -1103,7 +1130,7 @@ public class ChatModelFactory {
         if (platformModelCatalog != null && platformAiChannel.availableFor(PlatformAiUserScope.current())) {
             String requested = "default".equals(targetModel)
                     ? getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()) : targetModel;
-            return platformModelCatalog.resolve(requested);
+            return withConsent(platformModelCatalog.resolve(requested));
         }
         // intl: never send a closed-weight id the region rule denies, even without a catalogue (item 302)
         if (AiRegionPolicy.isClosedWeight(targetModel) && !regionPolicy().allowsPlatform(targetModel)
@@ -1120,27 +1147,136 @@ public class ChatModelFactory {
     }
 
     /**
-     * 与 {@link #platformConnection()} 里的跨境同意闸同一判据：现在发一条平台 AI 请求会不会被拦。
+     * 用默认模型发一条平台 AI 请求会不会被拦，与 {@link #platformConnection} 里的同意闸同一判据；默认模型留在内地就不用问。
      * 给前端在用户开口之前就地征求同意（启动检查、对话里的同意卡），不必等撞上报错再去设置页。
      */
     public boolean crossBorderConsentRequired(Long userId) {
-        return crossBorderConsent != null
-                && resolveProvider() == AiModelProperties.Provider.AWD_CLOUD
-                && platformAiChannel.usesMachineKey(userId)
-                && crossBorderConsent.isRequired();
+        return resolveProvider() == AiModelProperties.Provider.AWD_CLOUD && consentMissing(userId)
+                && !staysInMainland(userId, PlatformAiUserScope.call(userId, this::resolveDefaultModel));
     }
 
     /** Check before starting asynchronous paid work so callers receive the account error directly. */
     public void ensurePaidAccess(Long userId) {
         if (resolveProvider() == AiModelProperties.Provider.AWD_CLOUD) {
-            PlatformAiUserScope.run(userId, () -> platformConnection());
+            // 还不知道会用哪个模型：缺同意时只要有一个留在内地的可用就放行，具体调用再各自过闸
+            PlatformAiUserScope.run(userId, () -> platformConnection(
+                    platformModelCatalog != null && consentMissing(userId) ? withConsent(resolveDefaultModel()) : null));
         }
     }
 
-    /** 平台通道模型每次发送前过的同意闸（撤回立即生效）；按用户桥接的租户不在此列，返回 null。 */
+    /**
+     * 平台通道模型每次发送前过的同意闸（撤回立即生效）。用户在建模型时就定下来：发送常在别的线程上，
+     * 而带用户密钥的模型按密钥指纹缓存，不会串给别人。
+     *
+     * <p>只管可能离开中国内地的模型（dev-board#2650）：官网名单里确认留在内地的不需要同意。名单每次发送时现查
+     * （目录缓存一分钟），阿里云改口后官网改名单即可，不用发版。
+     */
+    private Runnable consentGate(String modelId) {
+        Runnable gate = consentGate();
+        if (gate == null) return null;
+        Long userId = PlatformAiUserScope.current();
+        return () -> { if (!staysInMainland(userId, modelId)) gate.run(); };
+    }
+
     private Runnable consentGate() {
-        return crossBorderConsent != null && platformAiChannel.usesMachineKey(PlatformAiUserScope.current())
-                ? crossBorderConsent::requireForPlatformCall : null;
+        if (crossBorderConsent == null) return null;
+        Long userId = PlatformAiUserScope.current();
+        if (platformAiChannel.usesMachineKey(userId)) return crossBorderConsent::requireForPlatformCall;
+        if (!platformAiChannel.usesUserKey(userId)) return null;
+        boolean exempt = ConsentExemption.active();
+        return () -> crossBorderConsent.requireForUserCall(userId, exempt);
+    }
+
+    /** 目录里标为留在中国内地；没有标、目录取不到、国际站都算不是。 */
+    public boolean staysInMainland(Long userId, String modelId) {
+        return platformModelCatalog != null && platformAiChannel.isBailian()
+                && PlatformAiUserScope.call(userId, () -> platformModelCatalog.staysInMainland(modelId));
+    }
+
+    /** 这个用户此刻用平台 AI 缺不缺同意（与具体模型无关；插件用户按「当场能征求」算）。 */
+    private boolean consentMissing(Long userId) {
+        if (crossBorderConsent == null) return false;
+        if (platformAiChannel.usesMachineKey(userId)) return crossBorderConsent.isRequired();
+        return platformAiChannel.usesUserKey(userId) && crossBorderConsent.blocksUser(userId, ConsentExemption.active());
+    }
+
+    /**
+     * 没有同意时不悄悄用可能离开内地的模型：换成一个留在内地的；一个都没有就原样返回，由 {@link #consentGate} 拒绝并说明原因。
+     * 用户当面选的模型不走这里——对话入口先用 {@link #requireConsentForModel} 问他。
+     */
+    private String withConsent(String modelId) {
+        Long userId = PlatformAiUserScope.current();
+        if (platformModelCatalog == null || !consentMissing(userId) || platformModelCatalog.staysInMainland(modelId)) return modelId;
+        String instead = platformModelCatalog.mainlandInsteadOf(modelId);
+        if (instead == null) return modelId;
+        log.info("No cross-border consent: using {} instead of {}", instead, modelId);
+        return instead;
+    }
+
+    /** 用户当面要用这个模型（空 = 默认模型）：它可能离开内地而还没有同意，就当场拒绝，由界面出同意卡。 */
+    public void requireConsentForModel(Long userId, String requestedModel) {
+        if (resolveProvider() != AiModelProperties.Provider.AWD_CLOUD || SmartModelRouter.isAutoModel(requestedModel)) return;
+        PlatformAiUserScope.run(userId, () -> {
+            if (!consentMissing(userId)) return;
+            String id = platformModelCatalog == null ? requestedModel : platformModelCatalog.resolve(
+                    requestedModel == null || requestedModel.isBlank() ? resolveDefaultModel() : requestedModel);
+            Runnable gate = consentGate(id);
+            if (gate != null) gate.run();
+        });
+    }
+
+    /** 「改用内地模型」会换到哪个；官网还没有给名单时为 null，界面就不出这个选择。 */
+    public PlatformModelCatalog.Model mainlandChoice(Long userId) {
+        if (!usesProviderCatalog() || !platformAiChannel.isBailian() || !platformAiChannel.availableFor(userId)) return null;
+        try {
+            return PlatformAiUserScope.call(userId, () -> {
+                String id = platformModelCatalog.mainlandInsteadOf(resolveDefaultModel());
+                return id == null ? null : platformModelCatalog.model(id);
+            });
+        } catch (RuntimeException catalogueUnavailable) { return null; }
+    }
+
+    /** 没有人在场的任务这次会不会换模型：换就返回要用的那个（交办照它提交，结果里照它说明）；不换返回 null。 */
+    public PlatformModelCatalog.Model unattendedReplacement(Long userId, String requestedModel) {
+        if (!usesProviderCatalog() || !platformAiChannel.isBailian()) return null;
+        return PlatformAiUserScope.call(userId, () -> {
+            String wanted = platformModelCatalog.resolve(requestedModel), used = withConsent(wanted);
+            return used.equals(wanted) ? null : platformModelCatalog.model(used);
+        });
+    }
+
+    /** 固定用某个模型、换不了别的（做图）：它可能离开内地而还没有同意就拒绝。 */
+    public void requireConsentForFixedModel(String modelId) {
+        Runnable gate = consentGate(modelId);
+        if (gate != null) gate.run();
+    }
+
+    /**
+     * 云端功能（手机采集整理、会话助理、客户问答助手）对这个人要不要出问题，与总开关 {@code ai.user-consent.check} 无关：
+     * {@code ask} 还没回答过，而用到的模型可能离开内地；{@code blocked} 说过「不」，又没有留在内地的模型可换；其余 {@code ok}。
+     */
+    public String cloudConsentState(Long userId) {
+        if (crossBorderConsent == null || !crossBorderConsent.appliesToCurrentSite() || !platformAiChannel.usesUserKey(userId)) return "ok";
+        return switch (crossBorderConsent.userAnswer(userId)) {
+            case "yes" -> "ok";
+            case "no" -> hasMainlandModel(userId) ? "ok" : "blocked";
+            default -> staysInMainland(userId, PlatformAiUserScope.call(userId, this::resolveDefaultModel))
+                    && staysInMainland(userId, captureHelperModel(platformAiChannel.isBailian()))
+                    && staysInMainland(userId, VoiceDictationService.DOMESTIC_MODEL) ? "ok" : "ask";   // 录音整理先听写
+        };
+    }
+
+    private boolean hasMainlandModel(Long userId) {
+        if (platformModelCatalog == null || !platformAiChannel.isBailian()) return false;
+        try {
+            return PlatformAiUserScope.call(userId, () -> platformModelCatalog.mainlandInsteadOf(null) != null);
+        } catch (RuntimeException catalogueUnavailable) { return false; }
+    }
+
+    /** 没有同意，也没有留在内地的模型可换：后台顺手做的事（自动标签）据此安静跳过。 */
+    public boolean blockedWithoutConsent(Long userId) {
+        return resolveProvider() == AiModelProperties.Provider.AWD_CLOUD && consentMissing(userId)
+                && PlatformAiUserScope.call(userId, () -> platformModelCatalog == null || platformModelCatalog.mainlandInsteadOf(null) == null);
     }
 
     /**
@@ -1151,13 +1287,12 @@ public class ChatModelFactory {
      * <p>server 模式多租户下密钥是 per-user 的，身份取自 {@link PlatformAiUserScope}；
      * 缺身份同样抛业务错误，**绝不回落机器级 key**（那等于拿别人的额度花钱）。
      */
-    private PlatformAiKeyService.Resolved platformConnection() {
+    private PlatformAiKeyService.Resolved platformConnection(String modelId) {
         Long userId = PlatformAiUserScope.current();
         // 跨境同意闸（问题 130）：撤回后平台通道当场停用，首启默认成平台通道也绕不过去。
-        // 只管机器级账户路径——同意记录按「本机连接的账户 + 站点」落库；按用户桥接的团队服务器租户不在此列。
-        if (crossBorderConsent != null && platformAiChannel.usesMachineKey(userId)) {
-            crossBorderConsent.requireForPlatformCall();
-        }
+        // 机器级账户看本机那份同意，用自己密钥的云端用户看他自己那份（dev-board#2650）。
+        Runnable consent = consentGate(modelId);
+        if (consent != null) consent.run();
         // 余额闸排在取 key 之前：本地已经缓存过 key 时 apiKey() 根本不联网，
         // 「没充值就不能用」不能只靠取 key 那一刻的 409（见 PlatformCreditsGate）
         platformCreditsGate.ensureCredits(userId);
@@ -1172,7 +1307,7 @@ public class ChatModelFactory {
     /**
      * 断开账户后把 activeProvider 从平台通道摘下来，返回切换到的供应商（本来就不是平台通道时返回 null）。
      *
-     * 不做这一步的话：platformAiChannel 不可用 → 每条消息都在 {@link #platformConnection()} 抛
+     * 不做这一步的话：platformAiChannel 不可用 → 每条消息都在 {@link #platformConnection} 抛
      * NOT_CONNECTED，而设置页仍把「AI WorkDeck 云端」渲染成正常选中（不可选标记刻意豁免当前选项），
      * 用户看不出问题出在哪。落点按「哪个还能用」挑，避免一律摔回本地 Ollama（多数人没装）。
      */
@@ -1228,7 +1363,7 @@ public class ChatModelFactory {
     /** 缓存 key 带密钥指纹：官网撤销重发后指纹变化，旧实例自然作废。 */
     private ChatLanguageModel getOrCreatePlatformModel(String modelId) {
         recordModelUse("AWD_CLOUD", modelId, false);
-        PlatformAiKeyService.Resolved connection = platformConnection();
+        PlatformAiKeyService.Resolved connection = platformConnection(modelId);
         String apiKey = connection.apiKey();
         String baseUrl = platformBaseUrl(connection);
         String cacheKey = "awd_cloud:" + baseUrl + ":" + connection.fingerprint() + ":" + modelId;
@@ -1244,7 +1379,7 @@ public class ChatModelFactory {
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             return DsmlSafeChatModel.gated(DsmlSafeChatModel.of(OpenAiChatModel.builder().apiKey(apiKey).maxRetries(0).baseUrl(baseUrl).modelName(modelId)
                     .timeout(config.getTimeout()).customHeaders(turnHeaders).listeners(turnListeners(apiKey))
-                    .logRequests(false).logResponses(false).build(), modelId), consentGate());
+                    .logRequests(false).logResponses(false).build(), modelId), consentGate(modelId));
         }
         return modelCache.computeIfAbsent(cacheKey, k -> {
             log.info("Creating new AWD Cloud ChatModel instance for: {}", modelId);
@@ -1261,7 +1396,7 @@ public class ChatModelFactory {
                     // logRequests 必须为 false，理由见 streamingModel 的 javadoc（请求体物化）
                     .logRequests(false)
                     .logResponses(false)
-                    .build(), modelId), consentGate());
+                    .build(), modelId), consentGate(modelId));
         });
     }
 
@@ -1460,7 +1595,7 @@ public class ChatModelFactory {
     private dev.langchain4j.model.chat.StreamingChatLanguageModel getOrCreatePlatformStreamingModel(
             String modelId, String reasoningEffortOverride) {
         recordModelUse("AWD_CLOUD", modelId, true);
-        PlatformAiKeyService.Resolved connection = platformConnection();
+        PlatformAiKeyService.Resolved connection = platformConnection(modelId);
         String apiKey = connection.apiKey();
         String effort = connection.bailian() ? null : reasoningEffortFor(modelId, reasoningEffortOverride);
         String baseUrl = platformBaseUrl(connection);
@@ -1471,7 +1606,7 @@ public class ChatModelFactory {
             AiModelProperties.OpenRouter config = aiModelProperties.getOpenRouter();
             var model = streamingModel(apiKey, baseUrl, modelId, config.getTimeout(),
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
-            if (model instanceof OpenRouterStreamingChatModel or) or.withBeforeSend(consentGate());
+            if (model instanceof OpenRouterStreamingChatModel or) or.withBeforeSend(consentGate(modelId));
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or
                     ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP) : model;
         });

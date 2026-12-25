@@ -88,6 +88,8 @@ export default {
   "consentTitle": "個人情報の国外提供に関する個別の同意",
   "consentCheckLabel": "上記の通知を読み、関連コンテンツを国外の受領者に転送して処理させることに同意します",
   "consentAt": "{time} に同意済み",
+  "leaveModelsTitle": "中国本土の外に出る場合があるモデル",
+  "leaveModelsMissing": "未同意です。これらのモデルは利用できません。その他のモデルは通常どおり使えます。",
   "consentMissing": "現在この同意がないため、プラットフォーム AI は停止しています。チェックを入れると再び使えます",
   "consentPrivacyLink": "プライバシーポリシーの「個人情報の越境移転」セクションを表示",
   "modelSelectionTitle": "モデルの選択",

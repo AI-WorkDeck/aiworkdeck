@@ -245,6 +245,7 @@ class ChatModelFactoryTest {
             properties.getOpenRouter().setBaseUrl(domestic ? "http://127.0.0.1:1/forbidden" : endpoint);
             doReturn(new PlatformAiKeyService.Resolved("synthetic-account-72", "snapshot", null,
                     domestic ? "bailian" : "openrouter", domestic ? endpoint : null, null)).when(platformAiChannel).connection();
+            when(platformAiChannel.isBailian()).thenReturn(domestic);   // same source as the key in real life: the site
             // intl is open-weight only: vision organising uses the intl vision model (Kimi K3)
             String modelId = domestic ? "qwen3.8-flash" : AllowedModels.KIMI_K3.getModelId();
             var catalogue = mock(PlatformModelCatalog.class);

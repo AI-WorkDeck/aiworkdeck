@@ -213,6 +213,7 @@ import FolderCatalog from './FolderCatalog.vue'
 import AccountProjectCatalog from '@/components/project-list/AccountProjectCatalog.vue'
 import ModelSelectorDropdown from '@/components/ModelSelectorDropdown.vue'
 import { modelsSignedOut } from '@/utils/modelsEmptyState.js'
+import { processingGroups } from '@/utils/modelProcessing.js'
 import { ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import CloudAcceptDialog from '@/components/CloudAcceptDialog.vue'
 import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
@@ -275,6 +276,8 @@ export default {
       return model.id === 'auto' ? this.$t('chat.autoModelName') : model.name
     },
     modelGroups() {
+      const byPlace = processingGroups(this.modelCatalog.models, this.$t)
+      if (byPlace) return byPlace
       const groups = []
       for (const model of this.modelCatalog.models || []) {
         const key = `${model.region}|${model.vendor}`

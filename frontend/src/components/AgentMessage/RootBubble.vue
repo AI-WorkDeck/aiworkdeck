@@ -68,7 +68,7 @@
 
             <LegalReferenceCard v-for="reference in toolReferences" :key="reference.id" :reference="reference" @open="openReference" />
             <!-- 平台 AI 被跨境同意闸拦下：原地征求，同意后由 ChatInterface 把这一问原样重发 -->
-            <CrossBorderConsentCard v-if="bubble.consentRequired" class="bubble-consent-card" @accepted="onConsentAccepted" />
+            <CrossBorderConsentCard v-if="bubble.consentRequired" class="bubble-consent-card" can-switch @accepted="onConsentAccepted" @use-mainland="onUseMainland" />
             <details v-if="inlineReference" open class="legal-inline-reader">
               <summary>{{ inlineReference.title }}</summary>
               <LegalReferencePane :reference="inlineReference" />
@@ -268,7 +268,7 @@ const props = defineProps({
   reviewStates: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action'])
+const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'consent-use-mainland', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action'])
 const fileAction = (action, file, event) => emit('file-action', { action, file: { fileId: file.fileId, name: file.fileName }, anchor: event.currentTarget })
 
 // X39：「继续」是否出现，以及断开提示用哪一句（可续写 / 又断开了 / 普通）
@@ -295,6 +295,10 @@ const errorShown = computed(() => {
 function onConsentAccepted() {
   props.bubble.consentRequired = false
   emit('consent-accepted')
+}
+function onUseMainland(model) {
+  props.bubble.consentRequired = false
+  emit('consent-use-mainland', model)
 }
 
 // 计划文件的相对路径：历史回放没有 saved 事件，计划卡靠它反查 fileId。流式中不算（正文还在长）。

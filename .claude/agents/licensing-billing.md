@@ -679,6 +679,26 @@ RootBubble 出同意卡；「同意并继续」后 ChatInterface `retryAfterCons
 启动征求框每次启动只问一次（模块级 `consentCheckedThisRun`），不随工作台页面重建重来。
 后端 `AdminConfigController` 只在「切换到官方通道」时要求同意；已经在官方通道上的人撤回后仍能保存其他设置。
 
+**桌面同意送官网留痕（dev-board#2650）**：国内站单机版每次同意、撤回都在同一次 `setMany` 里多写一条 `ai.crossBorder.outbox.<随机编号>`（入口只有 `stampIdentity`），
+`CrossBorderConsentRecordSender` 每 30 秒看一次，送 `POST /api/account/ai-consent`；没送到停 10 分钟再送，时间不变、`kind` 改 `retry`。升级前的同意由 `queueEarlier` 补一次（`backfill`，`earlierDone` 记着补过没有）。
+只送给给出回答的账户与站点；登录弹层里勾的先扣住，等 `bindPendingToCurrentAccount` 定下是谁。**只许这五项**：编号、回答、时间、告知版本、kind；加字段官网会 400，且要先改 `legal/PRIVACY.md`。留痕不影响能不能用 AI。
+
+**云端用户各自的同意（dev-board#2650）**：官方云后端上用自己平台密钥的用户（`PlatformAiChannel.usesUserKey`）不看机器级记录，
+看表 `user_cross_border_consent`（一人一行：站点、告知版本、同意时间、撤回时间）。同一道闸 `ChatModelFactory.consentGate()` 按用户分流，听写同理；
+同一组端点 `/api/ai/cross-border-consent` 在云端只动调用者自己那行。桌面给过的同意**不**带到云端，国际站不征求。
+发对话被拦时回包是 HTTP 200 + `code:1`，旧版插件不看这个 code 会一直等，所以 `clientCapability=office` 的请求另从 SSE 发一条 `error`。
+征求入口目前只有插件（对话框上方的卡、账户菜单里撤回），所以 `ai.user-consent.check` 默认 `asking`：都要同意，只有在入口用 `ConsentExemption` 明写的不拦：手机采集整理、手机助理、会话助理、客户问答助手，要等桌面端与手机端都能征求后改成 `all`。案件库（profile `case`，自己的库）先 `off`。说过「不」的人（撤回，或 `DELETE` 时还没有同意过）不看开关，所有功能当场停。
+
+**同意按模型、不按通道（dev-board#2650）**：官网模型清单可带 `mainlandModels`（阿里云书面确认留在内地的模型 id；没有这个键 = 一个都没确认，界面不出任何内地字样）。`PlatformModelCatalog.staysInMainland(id)` 是唯一判据，未知一律当可能离开。
+留在内地的不需要同意；当面选了可能离开的，出同意卡并给「改用内地模型」（`mainlandModel`，由 `mainlandInsteadOf` 选能力相当的）；没有人在场的任务（交办、后台）自动换成内地模型并在结果里说明，一个都没有才停。
+自动选择在有名单时只用内地模型。名单每次发送时现查（目录缓存一分钟）：官网改名单即可纠正，不用发版。做图、听写用固定模型，换不了，走 `requireConsentForFixedModel`。
+
+**云端功能的单独同意（dev-board#2650）**：手机采集整理、手机助理在插件云，会话助理、客户问答助手在案件库，两台服务器各有自己的库。
+`ChatModelFactory.cloudConsentState(userId)` → `ask` / `blocked` / `ok`，与 `ai.user-consent.check` 无关；用到的模型都留在内地就是 `ok`，不出问题。
+桌面端 `GET/POST/DELETE /api/ai/cloud-consent`（`CloudAiConsentService`，只在本机注册）把一次回答记到两台：同意要两台都记上才算；「不」没送到先记在 `ai.cloudConsent.pendingNo.<账户指纹>`（一个账户一条），此后本机一律按「不」，下次查询补发；中途换了账户就整次作废。
+一边最新的回答是「不」而另一边不知道时由桌面端转过去（手机只连插件云）；**「同意」从不代转**。
+前端唯一入口 `services/cloudAiConsent.js` 的 `requireCloudConsent()`：插件 `requestPluginIm('agentReply')`、消息中心 `messageCenterRequest('im', agentReply)`、客户助手搭建页、手机收件面板；第一次用到才问，不在启动时问。新增云端 AI 功能要在它的入口调这个函数。
+
 **跨境同意按「账户 + 站点」记录，且有运行时闸（dev-board#1713，问题 130）**：判定与记录只在
 `service/ai/CrossBorderConsentService`。键：`ai.crossBorder.consentAt/consentVersion`（原有）+
 `consentAccount`（官网 accountId，缺时 `fp:`+Key 指纹）+ `consentSite` + `consentPendingAt`。

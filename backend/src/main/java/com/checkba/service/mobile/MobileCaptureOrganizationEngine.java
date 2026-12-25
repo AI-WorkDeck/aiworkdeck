@@ -94,6 +94,8 @@ public class MobileCaptureOrganizationEngine {
     }
     /** Reason code: images cannot be sorted under the zero-retention Default Model; the capture view shows its notice. */
     public static final String REASON_ZERO_RETENTION_VISION = "zero_retention_vision";
+    /** Reason code: this user has not given the cross-border consent, so nothing was sent (dev-board#2650). */
+    public static final String REASON_CONSENT = com.checkba.service.ai.CrossBorderConsentService.REASON;
 
     public Result analyze(Long userId, MultipartFile file, String originalName, String mediaType, LocalDateTime capturedAt) {
         int budget = "audio".equals(mediaType) ? 60 : 30;
@@ -148,7 +150,7 @@ public class MobileCaptureOrganizationEngine {
             } else return unchanged("skipped", original);
             Duration remaining = remaining(deadline);
             if (remaining.toMillis() < 1000) return unchanged("skipped", original);
-            var model = models.getPlatformAuxChatModel(remaining, 700, !"audio".equals(media));
+            var model = com.checkba.service.ai.ConsentExemption.call(() -> models.getPlatformAuxChatModel(remaining, 700, !"audio".equals(media)));
             var response = model.model().generate(List.of(SystemMessage.from(PROMPT + LangText.of("\n用中文提供描述与主题标签；主体名称和编号按材料原文保留。", "\nUse English descriptions and topic tags; preserve names and numbers exactly as written in the material.")), UserMessage.from(input)));
             if (response != null && response.tokenUsage() != null)
                 usage.recordPlatformUsage(null, user, model.modelId(), response.tokenUsage(), "mobile-capture-organization");
@@ -160,6 +162,9 @@ public class MobileCaptureOrganizationEngine {
             return ChatModelFactory.CAPTURE_ZERO_RETENTION_VISION.equals(refused.getFeature())
                     ? new Result("failed", original, List.of(), Map.of(), REASON_ZERO_RETENTION_VISION)
                     : unchanged("failed", original);
+        } catch (com.checkba.service.account.AccountException refused) {
+            return REASON_CONSENT.equals(refused.getReason())
+                    ? new Result("failed", original, List.of(), Map.of(), REASON_CONSENT) : unchanged("failed", original);
         } catch (Exception failure) { return unchanged("failed", original); }
     }
 

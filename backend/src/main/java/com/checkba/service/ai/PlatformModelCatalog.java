@@ -28,12 +28,26 @@ public class PlatformModelCatalog {
     long retryDelayMs = 500;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     private record Snapshot(long expiresAt, Catalog catalog) {}
+    /** @param note hint key from the gateway (e.g. long_files); the clients hold the wording and skip keys they do not know */
     public record Model(String id, String name, String vendor, int contextLength, int maxOutputTokens,
                         boolean supportsTools, boolean supportsVision, double inputPricePerMillion,
-                        double outputPricePerMillion, boolean tiered) {}
-    /** @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice */
+                        double outputPricePerMillion, boolean tiered, String note) {
+        public Model(String id, String name, String vendor, int contextLength, int maxOutputTokens, boolean supportsTools,
+                     boolean supportsVision, double inputPricePerMillion, double outputPricePerMillion, boolean tiered) {
+            this(id, name, vendor, contextLength, maxOutputTokens, supportsTools, supportsVision,
+                    inputPricePerMillion, outputPricePerMillion, tiered, null);
+        }
+    }
+    /**
+     * @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice
+     * @param mainlandModels models the website lists as confirmed to stay in mainland China (dev-board#2650), also those
+     *                       outside the menu; everything else, and everything on an older website, may leave
+     */
     public record Catalog(String provider, String currency, String defaultModel,
-                          double marginMultiplier, List<Model> models, int regionHidden) {
+                          double marginMultiplier, List<Model> models, int regionHidden, Set<String> mainlandModels) {
+        public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models, int regionHidden) {
+            this(provider, currency, defaultModel, marginMultiplier, models, regionHidden, Set.of());
+        }
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models) {
             this(provider, currency, defaultModel, marginMultiplier, models, 0);
         }
@@ -137,7 +151,8 @@ public class PlatformModelCatalog {
                 models.add(new Model(id, name, row.get("vendor") instanceof String value ? value : "Alibaba Cloud",
                         integer(row.get("contextLength")), integer(row.get("maxOutputTokens")),
                         Boolean.TRUE.equals(row.get("supportsTools")), Boolean.TRUE.equals(row.get("supportsVision")),
-                        number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered"))));
+                        number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered")),
+                        row.get("note") instanceof String note ? note : null));
             } else {
                 // closed-weight families: only where the region rule allows them (item 302); all switches off = none
                 AiRegionPolicy.Verdict verdict = region().platform(id);
@@ -172,7 +187,11 @@ public class PlatformModelCatalog {
                         .map(Model::id).findFirst().orElse(models.get(0).id()));
         double margin = validPrice(body.get("marginMultiplier")) ? number(body.get("marginMultiplier")) : 1;
         String currency = body.get("currency") instanceof String c && !c.isBlank() ? c : (bailian ? "CNY" : "USD");
-        return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden);
+        Set<String> mainland = new LinkedHashSet<>();
+        if (bailian && body.get("mainlandModels") instanceof List<?> ids)
+            for (Object id : ids) if (id instanceof String s && !s.isBlank()) mainland.add(s);
+        return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden,
+                Collections.unmodifiableSet(mainland));
     }
 
     /** 国际站平台 AI 在官网未指定默认模型时的默认（开放权重 DeepSeek V4 Pro，配置见 platform.intl）。 */
@@ -181,6 +200,25 @@ public class PlatformModelCatalog {
     private static java.util.Optional<String> firstToolModel(List<Model> models, String id) {
         if (id == null) return java.util.Optional.empty();
         return models.stream().filter(Model::supportsTools).filter(m -> m.id().equals(id)).map(Model::id).findFirst();
+    }
+
+    /** Confirmed to stay in mainland China. No label, no list or no catalogue all mean "may leave". */
+    public boolean staysInMainland(String id) {
+        try { return id != null && current().mainlandModels().contains(id); }
+        catch (RuntimeException unavailable) { return false; }
+    }
+
+    /** The mainland model to use instead of {@code wanted}: the default if it qualifies, else the first that can do the same. Null = none. */
+    public String mainlandInsteadOf(String wanted) { return mainlandInsteadOf(wanted, false); }
+
+    /** @param needsVision the input has pictures: a model that cannot read them is no replacement */
+    public String mainlandInsteadOf(String wanted, boolean needsVision) {
+        Catalog catalog = current();
+        Model model = catalog.models().stream().filter(m -> m.id().equals(wanted)).findFirst().orElse(null);
+        List<Model> fit = catalog.models().stream().filter(Model::supportsTools).filter(m -> catalog.mainlandModels().contains(m.id()))
+                .sorted(Comparator.comparing((Model m) -> !m.id().equals(catalog.defaultModel()))).toList();
+        return fit.stream().filter(m -> model == null || !model.supportsVision() || m.supportsVision()).findFirst()
+                .or(() -> needsVision ? java.util.Optional.empty() : fit.stream().findFirst()).map(Model::id).orElse(null);
     }
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }
