@@ -627,6 +627,32 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("PPT 因重名换了名字：给用户看的那句写实际文件名")
+    void pptSavedUnderAnotherNameTellsTheUser() {
+        String note = "“尽调汇报.pptx”这个名字已被占用，这次存成了“尽调汇报 (1).pptx”，原来的文件没有改动。";
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenReturn("PPTX 生成成功！\n- 文件名: 尽调汇报 (1).pptx\n"
+                + com.checkba.service.ai.tools.PptxTools.RENAMED_LINE + note + "\n- 其他");
+
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-1");
+        req.setFileName("尽调汇报.pptx");
+
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+
+            controller.performPptGeneration(req, "s");
+
+            ArgumentCaptor<String> display = ArgumentCaptor.forClass(String.class);
+            verify(messageService, timeout(5000)).saveMessage(eq("42"), eq(7L), eq("conv-1"),
+                    eq("ASSISTANT"), any(), display.capture());
+            assertEquals("已生成 PPT。" + note + "可以直接打开，也可以让我继续修改。", display.getValue());
+        }
+    }
+
+    @Test
     @DisplayName("PPT 生成失败也落库：显示文案取首行可读中文，细节仍留给模型")
     void pptFailurePersistsReadableFirstLine() {
         String toolOutput = "PPTX 生成失败: pptx-service 返回 500\n堆栈细节若干";
