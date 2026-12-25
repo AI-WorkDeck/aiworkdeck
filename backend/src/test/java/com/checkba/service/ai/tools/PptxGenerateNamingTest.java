@@ -121,7 +121,16 @@ class PptxGenerateNamingTest {
         doAnswer(call -> taskFailures.add(call.getArgument(1))).when(tasks).failTask(any(), any());
         PptxTools tools = new PptxTools(client, target, files, mock(EditorBridgeService.class), storages, models, tasks,
                 factory, mock(PlatformAiChannel.class), resolver, mock(com.checkba.service.pack.NativePackService.class));
-        return tools.performPptGenerationWithProgress("汇报", PROJECT, parentId, fileName, null, "zh", null, "conv", 7L, true);
+        return tools.performPptGenerationWithProgress("汇报", PROJECT, parentId, fileName, null, language, null, "conv", 7L, true);
+    }
+
+    /** Output language passed to the generation (recorded in the file so a missing-page retry draws in it). */
+    private String language = "zh";
+
+    private PptxTools bareTools() {
+        return new PptxTools(mock(PptxServiceClient.class), service, files, mock(EditorBridgeService.class), storages,
+                mock(AiModelProperties.class), mock(BackgroundTaskService.class), mock(ChatModelFactory.class),
+                mock(PlatformAiChannel.class), resolver, mock(com.checkba.service.pack.NativePackService.class));
     }
 
     private ProjectFile existing(String name) {
@@ -188,6 +197,38 @@ class PptxGenerateNamingTest {
         assertArrayEquals(OLD, Files.readAllBytes(root.resolve("汇报.pptx")));
         assertSavedAs(out, "汇报 (1).pptx");
         assertSaysRenamed(out, "汇报.pptx", "汇报 (1).pptx");
+    }
+
+    @Test
+    @DisplayName("生成时把输出语言记进文件元数据：只补缺的页时照它出图（英文稿不变成中文）")
+    void theDeckLanguageIsRecordedWithTheFile() throws Exception {
+        language = "en";
+        generate(service, "English deck");
+        ProjectFile row = files.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT, null, "English deck.pptx").orElseThrow();
+        var meta = cn.hutool.json.JSONUtil.parseObj(row.getMetaJson());
+        assertEquals("svc-1", meta.getStr(PptxTools.SERVICE_PROJECT_META));
+        assertEquals("en", meta.getStr(PptxTools.LANGUAGE_META));
+    }
+
+    @Test
+    @DisplayName("补好缺页的整份另存为新文件：原文件一个字节不动，再补一次用下一个空名字")
+    void aCompletedDeckIsSavedNextToTheOriginal() throws Exception {
+        ProjectFile original = existing("汇报.pptx");
+        PptxTools tools = bareTools();
+        Path temp = tools.tempNextTo(PROJECT, null, "汇报 (补全).pptx");
+        assertEquals(root, temp.getParent(), "the temporary file is in the destination folder (same disk)");
+        assertTrue(temp.getFileName().toString().startsWith("~$awd-pptx-"));
+        Files.write(temp, NEW);
+        ProjectFile made = tools.saveRegeneratedDeck(temp, PROJECT, null, "汇报 (补全).pptx", "svc-1", "en");
+        assertEquals("汇报 (补全).pptx", made.getName());
+        assertArrayEquals(NEW, Files.readAllBytes(root.resolve("汇报 (补全).pptx")));
+        assertArrayEquals(OLD, Files.readAllBytes(root.resolve("汇报.pptx")), "the original is not overwritten");
+        assertEquals("en", cn.hutool.json.JSONUtil.parseObj(files.findById(made.getId()).orElseThrow().getMetaJson())
+                .getStr(PptxTools.LANGUAGE_META));
+        Path again = tools.tempNextTo(PROJECT, null, "汇报 (补全).pptx");
+        Files.write(again, NEW);
+        assertEquals("汇报 (补全) (1).pptx", tools.saveRegeneratedDeck(again, PROJECT, null, "汇报 (补全).pptx", "svc-1", "en").getName());
+        assertEquals(original.getId(), files.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT, null, "汇报.pptx").orElseThrow().getId());
     }
 
     @Test

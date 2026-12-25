@@ -74,15 +74,59 @@ class PptxToolsTest {
         verify(chatModelFactory, never()).resolveOpenRouterApiKey();
     }
 
+    /** Intl site: the configured open image model (platform.intl.ppt-image-model), not the closed default. */
     @Test
-    void internationalPptKeepsExistingImageProvider() {
+    void internationalPptUsesTheConfiguredIntlImageModel() {
         when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.AWD_CLOUD);
         when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(chatModelFactory.intlPptImageModel()).thenReturn("microsoft/mai-image-2.7-flash");
+        when(pptxServiceClient.imageModalitiesSupport()).thenReturn(true);
         when(platformAiChannel.apiKey()).thenReturn("synthetic-openrouter-key");
         when(platformAiChannel.baseUrl(anyString())).thenReturn("https://openrouter.ai/api/v1");
         var config = pptxTools.buildModelConfig(null);
-        org.junit.jupiter.api.Assertions.assertEquals(PptxServiceClient.IMAGE_MODEL, config.getImageModel());
+        org.junit.jupiter.api.Assertions.assertEquals("microsoft/mai-image-2.7-flash", config.getImageModel());
         org.junit.jupiter.api.Assertions.assertEquals("https://openrouter.ai/api/v1", config.getApiBase());
+    }
+
+    /** China site (Bailian) keeps qwen-image-3.0 and never asks for the intl model. */
+    @Test
+    void chinaSiteImageModelIsUnchanged() {
+        when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("qwen3.8-flash");
+        when(platformAiChannel.apiKey()).thenReturn("awdai_synthetic");
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        when(platformAiChannel.baseUrl(anyString())).thenReturn("https://www.aiworkdeck.com/api/account/ai/v1");
+        org.junit.jupiter.api.Assertions.assertEquals("qwen-image-3.0", pptxTools.buildModelConfig(null).getImageModel());
+        verify(chatModelFactory, never()).intlPptImageModel();
+        verify(pptxServiceClient, never()).imageModalitiesSupport();
+    }
+
+    /** Own OpenRouter key (either site): the image model is unchanged. */
+    @Test
+    void ownKeyImageModelIsUnchanged() {
+        when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(chatModelFactory.resolveOpenRouterApiKey()).thenReturn("sk-or-synthetic");
+        when(chatModelFactory.resolveOpenRouterBaseUrl()).thenReturn("https://openrouter.ai/api/v1");
+        org.junit.jupiter.api.Assertions.assertEquals(PptxServiceClient.IMAGE_MODEL, pptxTools.buildModelConfig(null).getImageModel());
+        verify(chatModelFactory, never()).intlPptImageModel();
+    }
+
+    /** An image-only model on a pack that still asks for text+image output would fail every slide: refuse first. */
+    @Test
+    void imageOnlyModelOnAnOldComponentIsRefused() {
+        when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(chatModelFactory.intlPptImageModel()).thenReturn("microsoft/mai-image-2.7-flash");
+        when(platformAiChannel.apiKey()).thenReturn("synthetic-openrouter-key");
+        when(platformAiChannel.baseUrl(anyString())).thenReturn("https://openrouter.ai/api/v1");
+        when(pptxServiceClient.imageModalitiesSupport()).thenReturn(false);
+        var refused = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertEquals("ai-ppt-component", refused.getFeature());
+        when(pptxServiceClient.imageModalitiesSupport()).thenReturn(null);
+        org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
     }
 
     @Test

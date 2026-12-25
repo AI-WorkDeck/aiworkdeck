@@ -90,13 +90,22 @@ public class PptxTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
 
+    /** 生成时的输出语言（zh/en/ja）：只补缺的页时照它出图，不退回中文。 */
+    static final String LANGUAGE_META = "pptxLanguage";
+
     private void rememberServiceProject(String serviceProjectId, Long projectId, com.checkba.model.entity.ProjectFile file) {
+        rememberServiceProject(serviceProjectId, projectId, file, null);
+    }
+
+    private void rememberServiceProject(String serviceProjectId, Long projectId, com.checkba.model.entity.ProjectFile file,
+                                        String language) {
         if (serviceProjectId == null || serviceProjectId.isBlank() || projectId == null) return;
         serviceProjects.put(serviceProjectId, projectId);
         if (file == null) return;
         cn.hutool.json.JSONObject meta = file.getMetaJson() == null || file.getMetaJson().isBlank()
                 ? new cn.hutool.json.JSONObject() : cn.hutool.json.JSONUtil.parseObj(file.getMetaJson());
         meta.set(SERVICE_PROJECT_META, serviceProjectId);
+        if (language != null && !language.isBlank()) meta.set(LANGUAGE_META, language.trim());
         file.setMetaJson(meta.toString());
         projectFileRepository.save(file);
     }
@@ -207,7 +216,10 @@ public class PptxTools implements AgentToolComponent {
             + "不要为了改几个字重新生成一遍。本工具只新建：同名时另存为带序号的新文件，已有文件不变；"
             + "用户要覆盖或更新已有的 PPT 时，同样打开它用 slide_* 改。")
     public String pptx_generate(
-            @P("PPT 主题或详细描述，如：'AI 在法律行业的应用' 或 '公司年度总结报告，包含业绩、成就和未来规划'") String topic,
+            @P("PPT 主题或详细描述，如：'AI 在法律行业的应用' 或 '公司年度总结报告，包含业绩、成就和未来规划'。"
+                    + "根据用户的文件做时，把要用的内容原样写进来，并写明「只用这些材料，资料里没有的事实（当事人、立场、日期、金额、结论）不要写，"
+                    + "推断的内容在页面上标明推断」；不要自己补充资料里没有的事实。"
+                    + " Use only the provided material; mark anything inferred.") String topic,
             @P("项目 ID，生成的 PPTX 将关联到此项目") Long projectId,
             @P(value = "父文件夹 ID（可选；省略沿用本轮源文档目录，传0明确放根目录）。可以调用 doc_list_project_files(foldersOnly=true) 获取可用的文件夹 ID。", required = false) Long parentId,
             @P(value = "自定义文件名（可选，不含扩展名）。不指定则自动生成。", required = false) String fileName,
@@ -405,15 +417,17 @@ public class PptxTools implements AgentToolComponent {
                 );
                 registered = true;
                 
-                rememberServiceProject(result.getProjectId(), projectId, pf);
+                rememberServiceProject(result.getProjectId(), projectId, pf, language != null ? language : "zh");
                 log.info("PPTX registered to database: id={}, name={}, parentId={}", 
                         pf.getId(), LogSafe.chars(finalFileName), parentId);
                 
                 String locationInfo = folderPath.isEmpty() ? "项目根目录" : folderPath;
                 
                 StringBuilder successMsg = new StringBuilder();
+                // 有页没出图时不报成功：说清缺哪几页（页数是文件里实际的幻灯片数）
+                successMsg.append(com.checkba.service.ai.PptOutcome.partialHeader(result));
                 successMsg.append(String.format(
-                        "PPTX 生成成功！\n" +
+                        (!result.isPartial() ? "PPTX 生成成功！\n" : "") +
                         "- 文件名: %s\n" +
                         "- 页数: %d\n" +
                         "- 文件 ID: %d\n" +
@@ -486,6 +500,10 @@ public class PptxTools implements AgentToolComponent {
         } catch (com.checkba.service.account.AccountException e) {
             if (taskId != null) backgroundTaskService.failTask(taskId, e.getMessage());
             throw e;
+        } catch (com.checkba.exception.FeatureNotConfiguredException e) {
+            // 没配好 / 组件过旧：开头带上 feature，界面据此说清该去哪儿处理（PptOutcome）
+            if (taskId != null) backgroundTaskService.failTask(taskId, e.getMessage());
+            return com.checkba.service.ai.PptOutcome.notStarted(e.getFeature(), e.getMessage());
         } catch (Exception e) {
             // 同上：这条外层 catch 覆盖服务不可用/网络失败等更早期的异常，taskId 若已注册
             // 同样必须标失败，否则这条 RUNNING 记录永远回收不了（本条是 dev-board#74 的触发场景：
@@ -533,6 +551,37 @@ public class PptxTools implements AgentToolComponent {
                 Files.deleteIfExists(target);
                 throw e;
             }
+        }
+    }
+
+    /**
+     * 新文件要落进的那个文件夹里的临时文件（~$ 开头，文件夹监听、版本记录、检索都忽略）。必须和目标同一个文件夹：
+     * 定名时是原子改名，跨盘（系统临时目录在 C:、项目在 D: 或外接盘）做不了。
+     */
+    Path tempNextTo(Long projectId, Long parentId, String name) throws java.io.IOException {
+        Path folder = storageResolver.resolve(projectFileService.availablePlace(projectId, parentId, name).filePath()).getParent();
+        Files.createDirectories(folder);
+        return folder.resolve("~$awd-pptx-" + UUID.randomUUID() + ".tmp");
+    }
+
+    /**
+     * 补好缺页的整份演示文稿存成一个新文件（同一文件夹、不占用已有名字），原文件不动：
+     * 原文件生成后可能被用户或 AI 改过，编辑器里也可能有没保存的修改，整份覆盖会把这些改动冲掉。
+     */
+    com.checkba.model.entity.ProjectFile saveRegeneratedDeck(Path temp, Long projectId, Long parentId, String name,
+                                                              String serviceProjectId, String language) throws java.io.IOException {
+        long size = Files.size(temp);
+        ProjectFileService.NewFilePlace place = publish(temp, projectId, parentId, name);
+        Path localPath = storageResolver.resolve(place.filePath());
+        String wpsId = "pptx_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        try {
+            ProjectFile pf = projectFileService.createOrUpdateFile(projectId, parentId, place.name(), "pptx",
+                    size, place.filePath(), wpsId, AGENT_USER_ID);
+            rememberServiceProject(serviceProjectId, projectId, pf, language);
+            return pf;
+        } catch (RuntimeException e) {
+            removeUnregistered(projectId, parentId, place.name(), localPath);
+            throw e;
         }
     }
 
@@ -968,6 +1017,9 @@ public class PptxTools implements AgentToolComponent {
             chatModelFactory.ensurePaidAccess(com.checkba.service.ai.PlatformAiUserScope.current());
             if (platformAiChannel.isBailian()) {
                 imageModel = "qwen-image-3.0";
+            } else {
+                // 国际站：闭源图像模型被 Workspace 拒、旧默认模型没有零留存端点（2026-12-25），按 platform.intl 配置
+                imageModel = chatModelFactory.intlPptImageModel();
             }
             apiKey = platformAiChannel.apiKey();
             // Q24：pptx-service 在外部进程里直连网关，请求带不上本轮计费标记；页脚据此注明「不含演示文稿生成」
@@ -1008,6 +1060,19 @@ public class PptxTools implements AgentToolComponent {
         // 只是「优先某家供应商」的模型（如 kimi-k3 优先 Wafer）在旧组件上照常发送，丢掉的只是优先级。
         boolean zdrRequired = (config.getTextProviderRouting() != null && chatModelFactory.isZdrForced(textModel))
                 || (config.getImageProviderRouting() != null && chatModelFactory.isZdrForced(imageModel));
+        if (PptxServiceClient.isImageOnlyModel(imageModel)) {
+            // 只出图的模型（国际站 mai-image）：旧组件按「文字+图片」请求，OpenRouter 一律 404，每页都会失败
+            Boolean modalities = pptxServiceClient.imageModalitiesSupport();
+            if (modalities == null) {
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                        com.checkba.service.pack.PackText.get("pptComponentNotResponding"));
+            }
+            if (!modalities) {
+                log.warn("PPT call refused: installed pptx component predates image_modalities; imageModel={}", imageModel);
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt-component",
+                        com.checkba.service.pack.PackText.get("pptComponentOutdated"));
+            }
+        }
         if (zdrRequired) {
             Boolean supported = pptxServiceClient.providerRoutingSupport();
             if (supported == null) {
