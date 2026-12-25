@@ -62,9 +62,11 @@ class HarnessEvolutionServiceTest {
         skillProperties.setDir(tempSkillsDir.toString());
         skillProperties.setBaseTools(List.of("extract_file_text", "list_files", "query_memory"));
         skillRegistry = new SkillRegistry(skillProperties, null, new PluginService(), null);
+        org.springframework.test.util.ReflectionTestUtils.setField(skillRegistry, "localMode", true);
         skillRegistry.init();
 
         evolutionService = new HarnessEvolutionService(memoryDocumentService, skillRegistry, skillProperties);
+        org.springframework.test.util.ReflectionTestUtils.setField(evolutionService, "localMode", true);
     }
 
     @Test

@@ -76,7 +76,7 @@ final class PostWriteCheck {
             baseline = read.paragraphs();
             baselineFileId = activeFileId;
         } else {
-            log.info("[PostWriteVerify] baseline unavailable: {}", read.error() == null ? "too long" : read.error());
+            log.info("[PostWriteVerify] baseline unavailable: {}", read.logReason());
         }
     }
 
@@ -115,7 +115,7 @@ final class PostWriteCheck {
         DocumentAuditTools.ParagraphRead read = read(bridge);
         if (read.error() != null || !read.complete()) {
             log.info("[PostWriteVerify] conv={} result=unavailable writes={} reason={}", conversationId, writes,
-                    read.error() == null ? "too long" : read.error());
+                    read.logReason());
             return null;
         }
         PostWriteAudit.Result result = PostWriteAudit.check(baseline, read.paragraphs());
@@ -142,7 +142,7 @@ final class PostWriteCheck {
         DocumentAuditTools.ParagraphRead read = read(bridge);
         if (read.error() != null || !read.complete()) {
             log.info("[PostWriteVerify] conv={} notice=unavailable reason={}", conversationId,
-                    read.error() == null ? "too long" : read.error());
+                    read.logReason());
             return null;
         }
         List<PostWriteAudit.Issue> numbering = PostWriteAudit.check(baseline, read.paragraphs()).issues().stream()

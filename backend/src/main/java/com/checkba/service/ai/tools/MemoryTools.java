@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.MemoryEntry;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.memory.AgenticRetriever;
@@ -54,6 +55,13 @@ public class MemoryTools implements AgentToolComponent {
     private final ProjectMemoryExtractor projectMemoryExtractor;
     private final AgenticRetriever agenticRetriever;
 
+    private com.checkba.service.ProjectMemberService projectMembers;
+
+    @Autowired
+    public void setProjectMembers(com.checkba.service.ProjectMemberService projectMembers) {
+        this.projectMembers = projectMembers;
+    }
+
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
@@ -76,7 +84,7 @@ public class MemoryTools implements AgentToolComponent {
             @P(value = "可选。user（preference 缺省）/ project（其余缺省）/ conversation / file（需 sourceFileId）/ global / team（团队规矩）/ firm（全所规定）", required = false) String scope,
             @P(value = "可选。来源文件 ID，scope=file 时必填", required = false) Long sourceFileId
     ) {
-        log.info("Tool: save_memory called type={}, key={}, protected={}, scope={}", type, key, isProtected, scope);
+        log.info("Tool: save_memory called type={}, key={}, protected={}, scope={}", LogSafe.choice(type), LogSafe.chars(key), isProtected, LogSafe.choice(scope));
 
         String shared = scope == null ? "" : scope.trim().toLowerCase();
         if ("team".equals(shared) || "firm".equals(shared)) {
@@ -101,6 +109,11 @@ public class MemoryTools implements AgentToolComponent {
         }
         if (MemoryEntry.MemoryScope.FILE.equals(normalizedScope) && sourceFileId == null) {
             return "错误：文件级记忆(scope=file)必须提供 sourceFileId。";
+        }
+
+        // 项目、对话、文件作用域都写进项目记忆：与 memory_write 一样要项目写权限
+        if (!projectFree && projectMembers != null && !projectMembers.hasWritePermission(projectId, userId)) {
+            return ToolAccessPolicy.readOnly();
         }
 
         // 验证类型
@@ -128,7 +141,7 @@ public class MemoryTools implements AgentToolComponent {
             return String.format("✓ 记忆已保存\n- 层级: %s (%s)\n- 类型: %s\n- 作用域: %s\n- 关键词: %s\n- 受保护: %s",
                     tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否");
         } catch (Exception e) {
-            log.error("Failed to save memory: {}", e.getMessage(), e);
+            log.error("Failed to save memory: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：保存记忆时出错: " + e.getMessage();
         }
     }
@@ -197,7 +210,7 @@ public class MemoryTools implements AgentToolComponent {
             @P(value = "可选。quick（默认）/ hybrid / deep", required = false) String depth,
             @P(value = "可选。返回条数 1-20，不传按档位取默认值", required = false) Integer limit
     ) {
-        log.info("Tool: query_memory called query='{}', type='{}', scope='{}', depth='{}'", query, type, scope, depth);
+        log.info("Tool: query_memory called query='{}', type='{}', scope='{}', depth='{}'", LogSafe.chars(query), LogSafe.choice(type), LogSafe.choice(scope), LogSafe.choice(depth));
         return retrieveWithDepth(query, type, scope, sourceFileId, depth, limit);
     }
 
@@ -237,7 +250,7 @@ public class MemoryTools implements AgentToolComponent {
 
             return sb.toString();
         } catch (Exception e) {
-            log.error("Failed to query memory (depth={}): {}", mode, e.getMessage(), e);
+            log.error("Failed to query memory (depth={}): {}", mode, LogSafe.why(e), LogSafe.trace(e));
             return "错误：查询记忆时出错: " + e.getMessage();
         }
     }
@@ -322,7 +335,7 @@ public class MemoryTools implements AgentToolComponent {
             @P("要更新的字段: projectName/projectType/listedCompany/targetCompany/transactionStructure/transactionAmount") String field,
             @P("新的值") String value
     ) {
-        log.info("Tool: update_project_info called field={}, value={}", field, value);
+        log.info("Tool: update_project_info called field={}, value={}", LogSafe.choice(field), LogSafe.chars(value));
         
         Long projectId = ProjectContextHolder.getProjectIdAsLong();
         
@@ -334,7 +347,7 @@ public class MemoryTools implements AgentToolComponent {
             memoryManager.updateProjectField(projectId, field, value);
             return String.format("✓ 项目信息已更新\n- 字段: %s\n- 新值: %s", field, value);
         } catch (Exception e) {
-            log.error("Failed to update project info: {}", e.getMessage(), e);
+            log.error("Failed to update project info: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：更新项目信息时出错: " + e.getMessage();
         }
     }

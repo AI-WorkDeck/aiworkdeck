@@ -339,7 +339,7 @@ public class OfficialCloudService {
             if (conn.getCreatedAt() == null) {
                 conn.setCreatedAt(LocalDateTime.now());
             }
-            log.info("已连上官方团队案件库: {} user={} as {}", base, userId, conn.getUsername());
+            log.info("已连上官方团队案件库: {} user={}", base, userId);
             return connectionRepository.save(conn);
         }
     }

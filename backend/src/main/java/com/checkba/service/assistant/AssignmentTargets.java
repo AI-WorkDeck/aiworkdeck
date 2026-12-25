@@ -32,6 +32,22 @@ public class AssignmentTargets {
         this.projects = projects;
     }
 
+    private com.checkba.service.ProjectMemberService members;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setMembers(com.checkba.service.ProjectMemberService members) {
+        this.members = members;
+    }
+
+    /** 交办会往案件里存文件：对那个案件只读的人不能设。 */
+    private boolean readOnly(Long projectId, Long userId) {
+        return members != null && !members.hasWritePermission(projectId, userId);
+    }
+
+    private static Target readOnlyProblem() {
+        return problem(LangText.of("你在这个案件里是只读，不能设交办。", "You have read-only access to this matter, so a standing instruction can't be set for it."));
+    }
+
     public boolean assistantChat(Long projectId, Long userId) {
         return policy.assistantOf(projectId, userId).isPresent();
     }
@@ -46,6 +62,7 @@ public class AssignmentTargets {
                 return problem(LangText.of("案件对话里只能给当前案件设交办，不要填 matterId。",
                         "In a matter's chat, a standing instruction can only be set for that matter; leave matterId out."));
             }
+            if (readOnly(chatProjectId, userId)) return readOnlyProblem();
             // 只读：出卡之前不建默认助理（律师可能点取消）
             UserAssistant a = assistants.findForMatter(userId, chatProjectId).orElse(null);
             return new Target(chatProjectId, nameOf(chatProjectId), a == null ? null : a.getId(), a == null ? null : AssistantTemplates.displayName(a), false, null);
@@ -60,6 +77,7 @@ public class AssignmentTargets {
             return problem(LangText.of("这个案件不在你负责的范围里，不能为它设交办。",
                     "You don't look after that matter, so a standing instruction can't be set for it."));
         }
+        if (readOnly(matterId, userId)) return readOnlyProblem();
         return new Target(matterId, nameOf(matterId), a.getId(), AssistantTemplates.displayName(a), true, null);
     }
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.mobile;
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.*;
 import com.checkba.repository.*;
 import com.checkba.service.ProjectFileService;
@@ -96,7 +97,7 @@ public class MobileCloudCaptureService {
                                 if (status != STATUS_COMMITTED) try { quota.removeRolledBackFile(projectId, path); }
                                 catch (Exception error) {
                                     org.slf4j.LoggerFactory.getLogger(MobileCloudCaptureService.class)
-                                            .error("Cloud capture rollback cleanup failed: {}", path, error);
+                                            .error("Cloud capture rollback cleanup failed: {}", LogSafe.chars(path), LogSafe.trace(error));
                                 }
                             }
                         });

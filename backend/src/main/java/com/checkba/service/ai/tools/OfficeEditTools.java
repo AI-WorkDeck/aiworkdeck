@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ai.OfficeBridgeService;
@@ -70,7 +71,7 @@ public class OfficeEditTools implements AgentToolComponent {
         if(fileId==null||fileId<=0)return "Error: "+OfficeToolMessages.text("fileIdInvalid");
         var file=projectFileRepository.findById(fileId).orElse(null);
         if(file==null||Boolean.TRUE.equals(file.getIsDeleted())||Boolean.TRUE.equals(file.getIsFolder()))return "Error: "+OfficeToolMessages.text("fileNotFound");
-        String denied=ToolFileGuard.rejectIfOutsideProject(file);if(denied!=null)return denied;
+        if(ToolFileGuard.rejectIfOutsideProject(file)!=null)return "Error: "+OfficeToolMessages.text("fileNotFound");
         if(file.getFilePath()==null||file.getFilePath().isBlank())return "Error: "+OfficeToolMessages.text("fileContentUnavailable");
         try(var input=storageServiceFactory.getStorageService().load(file.getFilePath()).getInputStream()){
             byte[] bytes=input.readNBytes(12*1024*1024+1);
@@ -145,7 +146,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "当前项目文件ID，仅 action=open 用", required = false) Long fileId,
             @P(value = "PDF文件名，仅 action=export_pdf 用，省略使用 document.pdf", required = false) String fileName
     ) {
-        log.info("Tool: office_file called, action={}", action);
+        log.info("Tool: office_file called, action={}", LogSafe.choice(action));
         String a = action == null ? "" : action.trim().toLowerCase(java.util.Locale.ROOT);
         return switch (a) {
             case "create" -> officeBridgeService.executeOfficeCommand(conversationId, "file_create", Map.of());
@@ -168,9 +169,7 @@ public class OfficeEditTools implements AgentToolComponent {
     private String openProjectFileCopy(String conversationId, Long fileId) {
         if (fileId == null || fileId <= 0) return "Error: " + OfficeToolMessages.text("fileIdInvalid");
         var file = projectFileRepository.findById(fileId).orElse(null);
-        if (file == null) return "Error: " + OfficeToolMessages.text("fileNotFound");
-        String denied = ToolFileGuard.rejectIfOutsideProject(file);
-        if (denied != null) return denied;
+        if (file == null || ToolFileGuard.rejectIfOutsideProject(file) != null) return "Error: " + OfficeToolMessages.text("fileNotFound");
         String name = file.getName() == null ? "" : file.getName();
         String lower = name.toLowerCase(java.util.Locale.ROOT);
         String host = lower.endsWith(".docx") ? "word" : lower.endsWith(".xlsx") ? "excel" : lower.endsWith(".pptx") ? "powerpoint" : null;
@@ -504,7 +503,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("会话ID（系统自动注入）") String conversationId,
             @P("要查找的文本") String query
     ) {
-        log.info("Tool: office_search called, query={}", query);
+        log.info("Tool: office_search called, query={}", LogSafe.chars(query));
         if (query == null || query.isBlank()) {
             return "Error: 查找文本不能为空";
         }
@@ -526,7 +525,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("是否替换所有匹配（false=仅第一处）") Boolean replaceAll,
             @P(value = "可选。修改理由，简短说明目的，供修订卡片展示", required = false) String reason
     ) {
-        log.info("Tool: office_replace_text called, search={}, replaceAll={}", searchText, replaceAll);
+        log.info("Tool: office_replace_text called, search={}, replaceAll={}", LogSafe.chars(searchText), replaceAll);
         if (searchText == null || searchText.isBlank()) {
             return "Error: 查找文本不能为空";
         }
@@ -863,7 +862,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "相对锚点的位置：before 或 after（默认 after，仅提供锚点时有效）", required = false) String position,
             @P(value = "可选。修改理由，简短说明目的，供修订卡片展示", required = false) String reason
     ) {
-        log.info("Tool: office_insert_text called, anchor={}, position={}", anchorText, position);
+        log.info("Tool: office_insert_text called, anchor={}, position={}", LogSafe.chars(anchorText), LogSafe.choice(position));
         if (text == null || text.isEmpty()) {
             return "Error: 插入文本不能为空";
         }
@@ -889,7 +888,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("要批注的目标文本（须与文档精确一致）") String anchorText,
             @P("批注内容") String comment
     ) {
-        log.info("Tool: office_add_comment called, anchor={}", anchorText);
+        log.info("Tool: office_add_comment called, anchor={}", LogSafe.chars(anchorText));
         if (anchorText == null || anchorText.isBlank()) {
             return "Error: 批注目标文本不能为空";
         }
@@ -930,7 +929,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "西文字体名（如 Times New Roman / Arial，不改则不传）", required = false) String fontNameWestern,
             @P(value = "从锚点所在段落起连续套用整段字符格式的段数（可选，1~200；不传则仅对锚点文本本身生效）", required = false) Integer paragraphCount
     ) {
-        log.info("Tool: office_format_text called, anchor={}, applyToAll={}, paragraphCount={}", anchorText, applyToAll, paragraphCount);
+        log.info("Tool: office_format_text called, anchor={}, applyToAll={}, paragraphCount={}", LogSafe.chars(anchorText), applyToAll, paragraphCount);
         if (anchorText == null || anchorText.isBlank()) {
             return "Error: 目标文本不能为空";
         }
@@ -1001,7 +1000,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "从命中段落起连续套用段落格式的段数（可选，1~200，缺省 1）", required = false) Integer paragraphCount
     ) {
         log.info("Tool: office_set_paragraph_format called, anchor={}, alignment={}, styleBuiltIn={}, paragraphCount={}",
-                anchorText, alignment, styleBuiltIn, paragraphCount);
+                LogSafe.chars(anchorText), LogSafe.choice(alignment), LogSafe.choice(styleBuiltIn), paragraphCount);
         if (anchorText == null || anchorText.isBlank()) {
             return "Error: 目标文本不能为空";
         }
@@ -1058,7 +1057,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("会话ID（系统自动注入）") String conversationId,
             @P(value = "目标文本（可选；为空则读当前选区/光标处）", required = false) String anchorText
     ) {
-        log.info("Tool: office_get_formatting called, anchor={}", anchorText);
+        log.info("Tool: office_get_formatting called, anchor={}", LogSafe.chars(anchorText));
         if (anchorText != null && anchorText.length() > 255) {
             return "Error: 目标文本过长（Word 查找上限 255 字符），请截取其中一段唯一文本作为目标";
         }
@@ -1081,7 +1080,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "从起始段起连续套用的段数（缺省 1，上限 200）", required = false) Integer paragraphCount,
             @P("编号类型：bullet/decimal/chinese/none") String kind
     ) {
-        log.info("Tool: office_set_numbering called, anchor={}, count={}, kind={}", anchorText, paragraphCount, kind);
+        log.info("Tool: office_set_numbering called, anchor={}, count={}, kind={}", LogSafe.chars(anchorText), paragraphCount, LogSafe.choice(kind));
         if (anchorText == null || anchorText.isBlank()) {
             return "Error: 目标文本不能为空";
         }
@@ -1127,7 +1126,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "是否自动调整列宽到页面宽度（不改则不传）", required = false) Boolean autoFit,
             @P(value = "全表字号（磅）（不改则不传）", required = false) Double fontSize
     ) {
-        log.info("Tool: office_format_table called, index={}, borders={}, alignment={}", tableIndex, borders, alignment);
+        log.info("Tool: office_format_table called, index={}, borders={}, alignment={}", tableIndex, LogSafe.choice(borders), LogSafe.choice(alignment));
         int index = tableIndex == null ? 0 : tableIndex;
         if (index < 0) {
             return "Error: tableIndex 不能为负（文档中第一张表是 0）";
@@ -1191,7 +1190,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("会话ID（系统自动注入）") String conversationId,
             @P(value = "套用范围：document（全文，缺省）或 selection（当前选区）", required = false) String scope
     ) {
-        log.info("Tool: office_apply_standard_format called, scope={}", scope);
+        log.info("Tool: office_apply_standard_format called, scope={}", LogSafe.choice(scope));
         String scopeValue;
         try {
             scopeValue = normalizeEnum(scope, STANDARD_FORMAT_SCOPES, "scope");
@@ -1218,7 +1217,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "相对锚点的位置：before 或 after（默认 after，仅提供锚点时有效）", required = false) String position
     ) {
         log.info("Tool: office_insert_table called, json length={}, anchor={}",
-                rowsJson != null ? rowsJson.length() : 0, anchorText);
+                rowsJson != null ? rowsJson.length() : 0, LogSafe.chars(anchorText));
         if (rowsJson == null || rowsJson.isBlank()) {
             return "Error: 缺少 rowsJson 参数（JSON 二维数组）";
         }
@@ -1283,7 +1282,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("该单元格的新文本") String text,
             @P(value = "修改理由：每次文字修改应简短说明目的，供插件修订卡片展示；旧调用可省略", required = false) String reason
     ) {
-        log.info("Tool: office_table_set_cell called, index={}, cell={}", tableIndex, cell);
+        log.info("Tool: office_table_set_cell called, index={}, cell={}", tableIndex, LogSafe.chars(cell));
         int index = tableIndex == null ? 0 : tableIndex;
         if (index < 0) {
             return "Error: tableIndex 不能为负（文档中第一张表是 0）";
@@ -1312,7 +1311,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "插入几行/列，默认 1", required = false) Integer count,
             @P(value = "表格序号（0 开始，缺省 0）", required = false) Integer tableIndex
     ) {
-        log.info("Tool: office_table_insert called, axis={}, at={}, count={}, tableIndex={}", axis, at, count, tableIndex);
+        log.info("Tool: office_table_insert called, axis={}, at={}, count={}, tableIndex={}", LogSafe.choice(axis), at, count, tableIndex);
         String ax = axis == null ? "" : axis.trim().toLowerCase(java.util.Locale.ROOT);
         if (!"row".equals(ax) && !"col".equals(ax)) {
             return "Error: axis 须为 row 或 col";
@@ -1333,7 +1332,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "连删几行/列，默认 1", required = false) Integer count,
             @P(value = "表格序号（0 开始，缺省 0）", required = false) Integer tableIndex
     ) {
-        log.info("Tool: office_table_delete called, axis={}, at={}, count={}, tableIndex={}", axis, at, count, tableIndex);
+        log.info("Tool: office_table_delete called, axis={}, at={}, count={}, tableIndex={}", LogSafe.choice(axis), at, count, tableIndex);
         String ax = axis == null ? "" : axis.trim().toLowerCase(java.util.Locale.ROOT);
         if (!"row".equals(ax) && !"col".equals(ax)) {
             return "Error: axis 须为 row 或 col";
@@ -1385,7 +1384,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "定位锚点文本（可选；为空则在当前光标/选区处插入）", required = false) String anchorText,
             @P(value = "相对锚点的位置：before 或 after（默认 after，仅提供锚点时有效）", required = false) String position
     ) {
-        log.info("Tool: office_insert_break called, breakType={}, anchor={}", breakType, anchorText);
+        log.info("Tool: office_insert_break called, breakType={}, anchor={}", LogSafe.choice(breakType), LogSafe.chars(anchorText));
         String typeValue;
         try {
             typeValue = normalizeEnum(breakType, BREAK_TYPE_VALUES, "breakType");
@@ -1415,7 +1414,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("要设置超链接的目标文本（须与文档精确一致）") String anchorText,
             @P("链接地址，须以 http:// 或 https:// 开头") String url
     ) {
-        log.info("Tool: office_set_hyperlink called, anchor={}, url={}", anchorText, url);
+        log.info("Tool: office_set_hyperlink called, anchor={}, url={}", LogSafe.chars(anchorText), LogSafe.chars(url));
         if (anchorText == null || anchorText.isBlank()) {
             return "Error: 目标文本不能为空";
         }
@@ -1443,7 +1442,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "对齐方式：left/center/right/justify（不改则不传）", required = false) String alignment,
             @P(value = "修改理由：每次文字修改应简短说明目的，供插件修订卡片展示；旧调用可省略", required = false) String reason
     ) {
-        log.info("Tool: office_edit_header_footer called, part={}", part);
+        log.info("Tool: office_edit_header_footer called, part={}", LogSafe.choice(part));
         String partValue;
         String alignmentValue;
         try {
@@ -1486,7 +1485,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "目标批注的序号（0 开始，来自 office_get_comments，与 commentId 二选一）", required = false) Integer commentIndex,
             @P(value = "回复内容，仅 action=reply 用", required = false) String reply
     ) {
-        log.info("Tool: office_update_comment called, action={}, id={}, index={}", action, commentId, commentIndex);
+        log.info("Tool: office_update_comment called, action={}, id={}, index={}", LogSafe.choice(action), LogSafe.id(commentId), commentIndex);
         String a = action == null ? "" : action.trim().toLowerCase(java.util.Locale.ROOT);
         if (!java.util.Set.of("reply", "resolve", "reopen").contains(a)) {
             return "Error: action 须为 reply / resolve / reopen";
@@ -1519,7 +1518,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("目标批注的 id（来自 office_get_comments 的返回值，与 commentIndex 二选一，id 优先）") String commentId,
             @P("目标批注的序号（0 开始，来自 office_get_comments 的返回值，与 commentId 二选一）") Integer commentIndex
     ) {
-        log.info("Tool: office_delete_comment called, id={}, index={}", commentId, commentIndex);
+        log.info("Tool: office_delete_comment called, id={}, index={}", LogSafe.id(commentId), commentIndex);
         if ((commentId == null || commentId.isBlank()) && (commentIndex == null || commentIndex < 0)) {
             return "Error: 缺少批注定位参数（commentId 或 commentIndex，先调用 office_get_comments 拿到）";
         }
@@ -1548,7 +1547,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "目录标题文本，默认「目录」；传空字符串则不插标题段", required = false) String title,
             @P(value = "插入位置：cursor=光标处（默认）/ start=文首", required = false) String position
     ) {
-        log.info("Tool: office_insert_toc called, levels={}, position={}", levels, position);
+        log.info("Tool: office_insert_toc called, levels={}, position={}", levels, LogSafe.choice(position));
         if (levels != null && (levels < 1 || levels > MAX_TOC_LEVELS)) {
             return "Error: levels 只能是 1-" + MAX_TOC_LEVELS;
         }
@@ -1579,7 +1578,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "页面方向：portrait / landscape，不改则不传", required = false) String orientation,
             @P(value = "纸张：a3/a4/a5/b4/b5/letter/legal，不改则不传", required = false) String paperSize
     ) {
-        log.info("Tool: office_set_page_setup called, orientation={}, paperSize={}", orientation, paperSize);
+        log.info("Tool: office_set_page_setup called, orientation={}, paperSize={}", LogSafe.choice(orientation), LogSafe.choice(paperSize));
         Map<String, Object> args = new HashMap<>();
         try {
             putPositive(args, "marginTopPt", marginTopPt);
@@ -1619,7 +1618,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "区域地址，A1 表示法如 A1:D20（可选；为空取已用区域）", required = false) String rangeAddress,
             @P(value = "是否同时返回单元格格式（可选，缺省 false）", required = false) Boolean withFormat
     ) {
-        log.info("Tool: office_excel_get_range called, sheet={}, range={}, withFormat={}", sheetName, rangeAddress, withFormat);
+        log.info("Tool: office_excel_get_range called, sheet={}, range={}, withFormat={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), withFormat);
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (!addr.isEmpty() && !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址格式非法（应为 A1 表示法，如 A1 或 A1:D20，不带工作表名——工作表用 sheetName 参数指定）";
@@ -1643,7 +1642,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("要写入的值，JSON 二维数组（按行），元素为字符串/数字/布尔") String valuesJson,
             @P(value = "空行是否沿用上一行格式（可选，缺省 true；只想写值、不动格式时传 false）", required = false) Boolean inheritFormat
     ) {
-        log.info("Tool: office_excel_set_values called, sheet={}, range={}", sheetName, rangeAddress);
+        log.info("Tool: office_excel_set_values called, sheet={}, range={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 B2 或 B2:C4，不带工作表名）";
@@ -1702,7 +1701,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "可选：搜索区域 A1 表示法", required = false) String rangeAddress,
             @P(value = "可选：区分大小写，默认 false", required = false) Boolean matchCase
     ) {
-        log.info("Tool: office_excel_search called, sheet={}, query={}", sheetName, query);
+        log.info("Tool: office_excel_search called, sheet={}, query={}", LogSafe.chars(sheetName), LogSafe.chars(query));
         if (query == null || query.isBlank()) {
             return "Error: 查找文本不能为空";
         }
@@ -1740,7 +1739,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "整格匹配：true 时要求整格内容与 find 完全相等才替换，默认 false（不改则不传）", required = false) Boolean wholeCell,
             @P(value = "最多替换多少格，不传按上限；命中更多时提前停下并在返回值里标 truncated", required = false) Integer maxReplacements
     ) {
-        log.info("Tool: office_excel_replace called, sheet={}, range={}, find={}", sheetName, rangeAddress, find);
+        log.info("Tool: office_excel_replace called, sheet={}, range={}, find={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), LogSafe.chars(find));
         if (find == null || find.isBlank()) {
             return "Error: 查找文本不能为空";
         }
@@ -1789,7 +1788,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "数字格式码，如 0.00% 或 yyyy-mm-dd（不改则不传）", required = false) String numberFormat,
             @P(value = "是否自动换行 true/false（不改则不传）", required = false) Boolean wrapText
     ) {
-        log.info("Tool: office_excel_format_cells called, sheet={}, range={}", sheetName, rangeAddress);
+        log.info("Tool: office_excel_format_cells called, sheet={}, range={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 A1 或 A1:D20，不带工作表名）";
@@ -1842,7 +1841,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "线宽：thin/medium/thick（缺省 thin，borders=none 时无意义）", required = false) String style,
             @P(value = "边框颜色 #RRGGBB（缺省 #000000，borders=none 时无意义）", required = false) String color
     ) {
-        log.info("Tool: office_excel_set_borders called, sheet={}, range={}, borders={}", sheetName, rangeAddress, borders);
+        log.info("Tool: office_excel_set_borders called, sheet={}, range={}, borders={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), LogSafe.choice(borders));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 A1:D20，不带工作表名）";
@@ -1886,7 +1885,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "影响的行列数（缺省 1，上限 100）", required = false) Integer count,
             @P("set_width/set_height 专用：列宽（约合像素）或行高（磅）") Double size
     ) {
-        log.info("Tool: office_excel_edit_rows_cols called, sheet={}, action={}, index={}", sheetName, action, index);
+        log.info("Tool: office_excel_edit_rows_cols called, sheet={}, action={}, index={}", LogSafe.chars(sheetName), LogSafe.choice(action), index);
         String actionValue;
         try {
             actionValue = normalizeEnum(action, EXCEL_EDIT_ROWS_COLS_ACTIONS, "action");
@@ -1924,7 +1923,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("区域地址，A1 表示法如 A1:D1") String rangeAddress,
             @P("动作：merge/unmerge") String action
     ) {
-        log.info("Tool: office_excel_merge_cells called, sheet={}, range={}, action={}", sheetName, rangeAddress, action);
+        log.info("Tool: office_excel_merge_cells called, sheet={}, range={}, action={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), LogSafe.choice(action));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 A1:D1，不带工作表名）";
@@ -1956,7 +1955,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "是否升序（缺省 true）", required = false) Boolean ascending,
             @P(value = "区域是否带表头（表头行不参与排序，缺省 false）", required = false) Boolean hasHeader
     ) {
-        log.info("Tool: office_excel_sort_range called, sheet={}, range={}, keyColumn={}", sheetName, rangeAddress, keyColumn);
+        log.info("Tool: office_excel_sort_range called, sheet={}, range={}, keyColumn={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), LogSafe.chars(keyColumn));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 A1:D20，不带工作表名）";
@@ -1985,7 +1984,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("新名称（仅 rename 用）") String newName,
             @P("新位置，0 起（仅 move 用）") Integer position
     ) {
-        log.info("Tool: office_excel_manage_sheets called, action={}, sheetName={}", action, sheetName);
+        log.info("Tool: office_excel_manage_sheets called, action={}, sheetName={}", LogSafe.choice(action), LogSafe.chars(sheetName));
         String actionValue;
         try {
             actionValue = normalizeEnum(action, EXCEL_SHEET_ACTIONS, "action");
@@ -2024,7 +2023,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "冻结的行数或列数（freeze_rows/freeze_cols 用，缺省 1）", required = false) Integer count,
             @P("冻结基准单元格，A1 表示法（freeze_at 用）") String cellAddress
     ) {
-        log.info("Tool: office_excel_freeze_panes called, sheet={}, action={}", sheetName, action);
+        log.info("Tool: office_excel_freeze_panes called, sheet={}, action={}", LogSafe.chars(sheetName), LogSafe.choice(action));
         String actionValue;
         try {
             actionValue = normalizeEnum(action, EXCEL_FREEZE_ACTIONS, "action");
@@ -2071,7 +2070,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "工作表名（可选；为空取当前活动工作表）", required = false) String sheetName,
             @P("区域地址，A1 表示法如 A1 或 A1:D20") String rangeAddress
     ) {
-        log.info("Tool: office_excel_select_range called, sheet={}, range={}", sheetName, rangeAddress);
+        log.info("Tool: office_excel_select_range called, sheet={}, range={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 A1 或 A1:D20，不带工作表名）";
@@ -2094,7 +2093,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("区域地址，A1 表示法如 A1:D20（仅 apply 需要）") String rangeAddress,
             @P("动作：apply/clear/remove") String action
     ) {
-        log.info("Tool: office_excel_set_autofilter called, sheet={}, action={}", sheetName, action);
+        log.info("Tool: office_excel_set_autofilter called, sheet={}, action={}", LogSafe.chars(sheetName), LogSafe.choice(action));
         String actionValue;
         try {
             actionValue = normalizeEnum(action, EXCEL_AUTOFILTER_ACTIONS, "action");
@@ -2136,7 +2135,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "动作：apply（套用，缺省）/clearAll（清除该区域全部条件格式规则）", required = false) String action
     ) {
         log.info("Tool: office_excel_conditional_format called, sheet={}, range={}, action={}",
-                sheetName, rangeAddress, action);
+                LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), LogSafe.choice(action));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 A1:D20，不带工作表名）";
@@ -2334,7 +2333,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "可选：目标完整原文，变化则拒绝", required = false) String expectedText,
             @P(value = "可选：true替换所有匹配，false仅第一处；默认true兼容旧调用", required = false) Boolean all
     ) {
-        log.info("Tool: office_ppt_replace_text called, search={}", searchText);
+        log.info("Tool: office_ppt_replace_text called, search={}", LogSafe.chars(searchText));
         if (searchText == null || searchText.isBlank()) {
             return "Error: 查找文本不能为空";
         }
@@ -2420,7 +2419,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "可选。形状完整原文，须同时给 shapeId；已变化则拒绝", required = false) String expectedText,
             @P(value = "可选。段落格式：alignment（left/center/right/justify，两种宿主都支持）；WPS 另支持 spaceBeforePt/spaceAfterPt/spaceBeforeLines/spaceAfterLines，以及 lineSpacingMode（single/1.5/double/multiple/proportional/exactly）配 lineSpacingValue；不支持的选项会在改动前整体拒绝", required = false) Map<String, Object> paragraphFormat
     ) {
-        log.info("Tool: office_ppt_format_text called, search={}, applyToAll={}", searchText, applyToAll);
+        log.info("Tool: office_ppt_format_text called, search={}, applyToAll={}", LogSafe.chars(searchText), applyToAll);
         if ((searchText == null || searchText.isBlank()) && shapeId == null) {
             return "Error: 查找文本不能为空";
         }
@@ -2474,7 +2473,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "标题文本（可选）", required = false) String title,
             @P(value = "正文文本（可选）", required = false) String body
     ) {
-        log.info("Tool: office_ppt_add_slide called, position={}", position);
+        log.info("Tool: office_ppt_add_slide called, position={}", LogSafe.choice(position));
         if (position != null && (position < 1 || position > MAX_PPT_SLIDE_NUMBER)) {
             return "Error: position 须为 1~" + MAX_PPT_SLIDE_NUMBER + " 之间的整数";
         }
@@ -2589,7 +2588,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "高度（磅）（不传则用默认值 150）", required = false) Double height,
             @P(value = "填充色 #RRGGBB（不传则用形状默认填充）", required = false) String fillColor
     ) {
-        log.info("Tool: office_ppt_add_shape called, slideNumber={}, shapeType={}", slideNumber, shapeType);
+        log.info("Tool: office_ppt_add_shape called, slideNumber={}, shapeType={}", slideNumber, LogSafe.choice(shapeType));
         if (slideNumber == null || slideNumber < 1 || slideNumber > MAX_PPT_SLIDE_NUMBER) {
             return "Error: slideNumber 须为 1~" + MAX_PPT_SLIDE_NUMBER + " 之间的整数";
         }
@@ -2651,7 +2650,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "形状 id（office_ppt_get_slide_details 返回，可选）", required = false) String shapeId,
             @P(value = "按形状文字内容精确匹配（可选，shapeId 未给时使用）", required = false) String textMatch
     ) {
-        log.info("Tool: office_ppt_delete_shape called, slideNumber={}, shapeId={}", slideNumber, shapeId);
+        log.info("Tool: office_ppt_delete_shape called, slideNumber={}, shapeId={}", slideNumber, LogSafe.id(shapeId));
         if (slideNumber == null || slideNumber < 1 || slideNumber > MAX_PPT_SLIDE_NUMBER) {
             return "Error: slideNumber 须为 1~" + MAX_PPT_SLIDE_NUMBER + " 之间的整数";
         }
@@ -2678,7 +2677,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("单元格地址，A1 表示法，须为单格如 B2") String cellAddress,
             @P("批注内容") String comment
     ) {
-        log.info("Tool: office_excel_add_comment called, sheet={}, cell={}", sheetName, cellAddress);
+        log.info("Tool: office_excel_add_comment called, sheet={}, cell={}", LogSafe.chars(sheetName), LogSafe.chars(cellAddress));
         String addr = cellAddress == null ? "" : cellAddress.trim();
         if (addr.isEmpty() || !SINGLE_CELL_ADDRESS.matcher(addr).matches()) {
             return "Error: cellAddress 必须是单个单元格地址（如 B2），不能是区域";
@@ -2701,7 +2700,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "工作表名（可选；为空取当前活动工作表，仅 scope=sheet 时有效）", required = false) String sheetName,
             @P(value = "范围：sheet（缺省，当前工作表）或 workbook（整个工作簿）", required = false) String scope
     ) {
-        log.info("Tool: office_excel_get_comments called, sheet={}, scope={}", sheetName, scope);
+        log.info("Tool: office_excel_get_comments called, sheet={}, scope={}", LogSafe.chars(sheetName), LogSafe.choice(scope));
         String scopeValue;
         try {
             scopeValue = normalizeEnum(scope, EXCEL_COMMENT_SCOPES, "scope");
@@ -2724,7 +2723,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("目标单元格地址，A1 表示法（须已有批注）") String cellAddress,
             @P(value = "回复内容，仅 action=reply 用", required = false) String reply
     ) {
-        log.info("Tool: office_excel_update_comment called, action={}, cell={}", action, cellAddress);
+        log.info("Tool: office_excel_update_comment called, action={}, cell={}", LogSafe.choice(action), LogSafe.chars(cellAddress));
         String a = action == null ? "" : action.trim().toLowerCase(java.util.Locale.ROOT);
         if (!java.util.Set.of("reply", "resolve", "reopen").contains(a)) {
             return "Error: action 须为 reply / resolve / reopen";
@@ -2756,7 +2755,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "工作表名（可选；为空取当前活动工作表）", required = false) String sheetName,
             @P("目标单元格地址，A1 表示法（须已有批注）") String cellAddress
     ) {
-        log.info("Tool: office_excel_delete_comment called, cell={}", cellAddress);
+        log.info("Tool: office_excel_delete_comment called, cell={}", LogSafe.chars(cellAddress));
         String addr = cellAddress == null ? "" : cellAddress.trim();
         if (addr.isEmpty() || !SINGLE_CELL_ADDRESS.matcher(addr).matches()) {
             return "Error: cellAddress 必须是单个单元格地址（如 B2）";
@@ -2791,7 +2790,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "可选：验证错误标题", required = false) String errorTitle,
             @P(value = "可选：验证错误正文", required = false) String errorMessage
     ) {
-        log.info("Tool: office_excel_set_data_validation called, sheet={}, range={}, action={}", sheetName, rangeAddress, action);
+        log.info("Tool: office_excel_set_data_validation called, sheet={}, range={}, action={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), LogSafe.choice(action));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 区域地址不能为空且须为 A1 表示法（如 B2:B20，不带工作表名）";
@@ -2870,7 +2869,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "图表标题（可选）", required = false) String title,
             @P(value = "可选：图表对象名称", required = false) String name
     ) {
-        log.info("Tool: office_excel_add_chart called, sheet={}, range={}, type={}", sheetName, dataRangeAddress, chartType);
+        log.info("Tool: office_excel_add_chart called, sheet={}, range={}, type={}", LogSafe.chars(sheetName), LogSafe.chars(dataRangeAddress), LogSafe.choice(chartType));
         String addr = dataRangeAddress == null ? "" : dataRangeAddress.trim();
         if (addr.isEmpty() || !RANGE_ADDRESS.matcher(addr).matches()) {
             return "Error: 数据源区域不能为空且须为 A1 表示法（如 A1:C5，不带工作表名）";
@@ -2911,7 +2910,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("命名区域名称") String name,
             @P("区域地址，A1 表示法如 A1:D1（action=add 时必填）") String rangeAddress
     ) {
-        log.info("Tool: office_excel_define_name called, action={}, name={}", action, name);
+        log.info("Tool: office_excel_define_name called, action={}, name={}", LogSafe.choice(action), LogSafe.chars(name));
         String actionValue;
         try {
             actionValue = normalizeEnum(action, EXCEL_NAME_ACTIONS, "action");
@@ -2950,7 +2949,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("动作：protect/unprotect") String action,
             @P(value = "密码（可选，不落日志）", required = false) String password
     ) {
-        log.info("Tool: office_excel_protect_sheet called, sheet={}, action={}", sheetName, action);
+        log.info("Tool: office_excel_protect_sheet called, sheet={}, action={}", LogSafe.chars(sheetName), LogSafe.choice(action));
         String actionValue;
         try {
             actionValue = normalizeEnum(action, EXCEL_PROTECT_ACTIONS, "action");
@@ -2980,7 +2979,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("动作：group/ungroup") String action,
             @P("分组方向：rows/cols，须与 rangeAddress 一致") String by
     ) {
-        log.info("Tool: office_excel_group_rows_cols called, sheet={}, range={}, action={}", sheetName, rangeAddress, action);
+        log.info("Tool: office_excel_group_rows_cols called, sheet={}, range={}, action={}", LogSafe.chars(sheetName), LogSafe.chars(rangeAddress), LogSafe.choice(action));
         String addr = rangeAddress == null ? "" : rangeAddress.trim();
         if (addr.isEmpty() || !EXCEL_ROWCOL_RANGE.matcher(addr).matches()) {
             return "Error: rangeAddress 须是整行区域（如 4:9）或整列区域（如 C:E），不能是普通单元格区域";
@@ -3031,7 +3030,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "透视表名称（可选）", required = false) String pivotName
     ) {
         log.info("Tool: office_excel_add_pivot_table called, sheet={}, source={}, dest={}",
-                sheetName, sourceRangeAddress, destinationCellAddress);
+                LogSafe.chars(sheetName), LogSafe.chars(sourceRangeAddress), LogSafe.chars(destinationCellAddress));
         String srcAddr = sourceRangeAddress == null ? "" : sourceRangeAddress.trim();
         if (srcAddr.isEmpty() || !RANGE_ADDRESS.matcher(srcAddr).matches()) {
             return "Error: sourceRangeAddress 不能为空且须为 A1 表示法（如 A1:D50，不带工作表名）";
@@ -3089,7 +3088,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("accept=接受一条 / reject=拒绝一条 / accept_all=接受全部 / reject_all=拒绝全部") String action,
             @P(value = "目标修订的序号（0 开始，来自 office_get_revisions）；accept/reject 必填，*_all 不用", required = false) Integer revisionIndex
     ) {
-        log.info("Tool: office_revisions called, action={}, index={}", action, revisionIndex);
+        log.info("Tool: office_revisions called, action={}, index={}", LogSafe.choice(action), revisionIndex);
         String a = action == null ? "" : action.trim().toLowerCase(java.util.Locale.ROOT);
         if (!java.util.Set.of("accept", "reject", "accept_all", "reject_all").contains(a)) {
             return "Error: action 须为 accept / reject / accept_all / reject_all";
@@ -3125,7 +3124,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("注释正文内容") String text,
             @P(value = "修改理由：每次文字修改应简短说明目的，供插件修订卡片展示；旧调用可省略", required = false) String reason
     ) {
-        log.info("Tool: office_insert_note called, kind={}, anchor={}", kind, anchorText);
+        log.info("Tool: office_insert_note called, kind={}, anchor={}", LogSafe.choice(kind), LogSafe.chars(anchorText));
         String k = kind == null ? "" : kind.trim().toLowerCase(java.util.Locale.ROOT);
         if (!"footnote".equals(k) && !"endnote".equals(k)) {
             return "Error: kind 须为 footnote / endnote";
@@ -3160,7 +3159,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P(value = "相对锚点的位置：before 或 after（默认 after，仅提供锚点时有效）", required = false) String position,
             @P(value = "图片显示宽度（磅）（不改则不传，用原始尺寸）", required = false) Double width
     ) {
-        log.info("Tool: office_insert_image called, fileId={}, anchor={}", fileId, anchorText);
+        log.info("Tool: office_insert_image called, fileId={}, anchor={}", fileId, LogSafe.chars(anchorText));
         if (fileId == null) {
             return "Error: fileId 不能为空（项目文件的数据库 ID）";
         }
@@ -3176,7 +3175,7 @@ public class OfficeEditTools implements AgentToolComponent {
         }
         java.util.Optional<ProjectFile> fileOpt = projectFileRepository.findById(fileId);
         if (fileOpt.isEmpty()) {
-            return "Error: 文件不存在（fileId=" + fileId + "）";
+            return ToolFileGuard.notInProject(fileId);
         }
         ProjectFile pf = fileOpt.get();
         String denied = ToolFileGuard.rejectIfOutsideProject(pf);
@@ -3223,7 +3222,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("是否对所有匹配所在段落生效（false=仅第一处）") Boolean applyToAll,
             @P("样式名，须与文档中实际存在的样式名一致（如 标题 1、正文、引用）") String styleName
     ) {
-        log.info("Tool: office_apply_style called, anchor={}, styleName={}", anchorText, styleName);
+        log.info("Tool: office_apply_style called, anchor={}, styleName={}", LogSafe.chars(anchorText), LogSafe.chars(styleName));
         if (anchorText == null || anchorText.isBlank()) {
             return "Error: 目标文本不能为空";
         }
@@ -3258,7 +3257,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("新文本内容（set_text 时必填）") String text,
             @P(value = "delete 时是否保留内容只删控件外壳（缺省 false）", required = false) Boolean keepContent
     ) {
-        log.info("Tool: office_manage_content_control called, action={}, tag={}", action, tag);
+        log.info("Tool: office_manage_content_control called, action={}, tag={}", LogSafe.choice(action), LogSafe.chars(tag));
         String actionValue;
         try {
             actionValue = normalizeEnum(action, CONTENT_CONTROL_ACTIONS, "action");
@@ -3396,7 +3395,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("目标幻灯片页码（1 起）") Integer slideNumber,
             @P(value = "表格所在形状 id（可选；不传则取该页第一张表格）", required = false) String shapeId
     ) {
-        log.info("Tool: office_ppt_table_read called, slideNumber={}, shapeId={}", slideNumber, shapeId);
+        log.info("Tool: office_ppt_table_read called, slideNumber={}, shapeId={}", slideNumber, LogSafe.id(shapeId));
         if (slideNumber == null || slideNumber < 1 || slideNumber > MAX_PPT_SLIDE_NUMBER) {
             return "Error: slideNumber 须为 1~" + MAX_PPT_SLIDE_NUMBER + " 之间的整数";
         }
@@ -3442,7 +3441,7 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("要设置超链接的文本（须与幻灯片文本精确一致）") String searchText,
             @P("链接地址，须以 http:// 或 https:// 开头") String url
     ) {
-        log.info("Tool: office_ppt_set_hyperlink called, slideNumber={}, url={}", slideNumber, url);
+        log.info("Tool: office_ppt_set_hyperlink called, slideNumber={}, url={}", slideNumber, LogSafe.chars(url));
         if (slideNumber == null || slideNumber < 1 || slideNumber > MAX_PPT_SLIDE_NUMBER) {
             return "Error: slideNumber 须为 1~" + MAX_PPT_SLIDE_NUMBER + " 之间的整数";
         }

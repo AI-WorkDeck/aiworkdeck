@@ -3,6 +3,7 @@
 
 package com.checkba.service.meeting;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.dto.MeetingTranscriptionProgress;
 import com.checkba.model.entity.MeetingRecording;
 import com.checkba.model.entity.ProjectFile;
@@ -566,7 +567,7 @@ public class MeetingTranscriptionService {
             }
             return prepared;
         } catch (TimeoutException e) {
-            log.warn("音频转码超时（超过 {} 未完成，判定为卡死）: {}", transcodeTimeout, input.getName());
+            log.warn("音频转码超时（超过 {} 未完成，判定为卡死）: {}", transcodeTimeout, LogSafe.chars(input.getName()));
             throw new IllegalStateException(
                     "音频转码超时（超过 " + transcodeTimeout.toMinutes() + " 分钟未完成，判定为卡死）");
         } catch (InterruptedException e) {
@@ -631,7 +632,7 @@ public class MeetingTranscriptionService {
             log.warn("平台转写提交失败: meetingId={}, kind={}", meetingId, e.getKind());
             failMeeting(meetingId, e.getMessage());
         } catch (Exception e) {
-            log.warn("平台转写提交失败: meetingId={}", meetingId, e);
+            log.warn("平台转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, "转写提交失败: " + brief(e));
         } finally {
             cleanupDir(workDir);
@@ -664,7 +665,7 @@ public class MeetingTranscriptionService {
             storeSegments(fresh, MeetingTranscriptParser.parseLocalSegments(raw), null);
             log.info("本机转写完成: meetingId={}", meetingId);
         } catch (Exception e) {
-            log.warn("本机转写失败: meetingId={}", meetingId, e);
+            log.warn("本机转写失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, LangText.of("本机转写失败: ", "On-device transcription failed: ") + brief(e));
         } finally {
             cleanupDir(workDir);
@@ -728,7 +729,7 @@ public class MeetingTranscriptionService {
             meetingRepository.save(fresh);
             log.info("听悟任务已提交: meetingId={}, taskId={}", meetingId, taskId);
         } catch (Exception e) {
-            log.warn("转写提交失败: meetingId={}", meetingId, e);
+            log.warn("转写提交失败: meetingId={}", meetingId, LogSafe.trace(e));
             failMeeting(meetingId, "转写提交失败: " + brief(e));
         } finally {
             cleanupDir(workDir);

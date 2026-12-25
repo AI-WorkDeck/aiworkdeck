@@ -124,4 +124,13 @@ class McpEvidenceRetrieverTest {
                 first.stream().map(EvidenceItem::contentHash).toList(),
                 second.stream().map(EvidenceItem::contentHash).toList());
     }
+
+    @Test
+    void anUnreadableReplyIsLoggedByLengthOnly() {
+        when(mcp.callTool(anyString(), anyString(), any())).thenReturn(com.checkba.util.CapturedLogs.MARK + " {");
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            assertTrue(retriever.retrieve(query()).isEmpty());
+            logs.assertClean("响应不是合法 JSON", "JsonParseException");
+        }
+    }
 }

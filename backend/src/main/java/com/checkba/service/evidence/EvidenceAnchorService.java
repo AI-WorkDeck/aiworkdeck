@@ -3,6 +3,7 @@
 
 package com.checkba.service.evidence;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.EditorBridgeService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -92,7 +93,7 @@ public class EvidenceAnchorService {
             contextText = ctx.path("text").asText(null);
         } catch (IllegalStateException e) {
             // 书签与超链接已写入，章节信息拿不到不致命：sectionPath 留空，链照样落库
-            log.warn("linkAtQuote: get_bookmark_context failed for {}: {}", linkKey, e.getMessage());
+            log.warn("linkAtQuote: get_bookmark_context failed for {}: {}", linkKey, LogSafe.why(e));
         }
         String anchorText = firstNonBlank(contextText, bookmarkText, matchedText, anchorQuote);
 
