@@ -492,11 +492,11 @@ html[data-theme='dark'] {
     /* AWD-TOKENS:BEGIN app-shape glass-dark */
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-glass-mac-frosted: 58%;
-    --awd-glass-mac-clear: 48%;
+    --awd-glass-mac-clear: 50%;
     --awd-glass-windows-frosted: 72%;
     --awd-glass-windows-clear: 58%;
     --awd-glass-float-frosted: 86%;
-    --awd-glass-float-clear: 76%;
+    --awd-glass-float-clear: 80%;
     --awd-glass-edge: rgba(255, 255, 255, 0.14);
     --awd-glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --awd-glass-dim: rgba(0, 0, 0, 0.35);

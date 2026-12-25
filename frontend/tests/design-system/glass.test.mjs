@@ -25,7 +25,7 @@ test('no component has a blur or a glass colour of its own', () => {
   const own = []
   for (const file of sources) {
     for (const [, value] of read(file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/backdrop-filter:\s*([^;}]+)/g)) {
-      if (!/^(none|var\(--awd-glass-filter\)|blur\(var\(--awd-(glass-)?blur-[a-z]+\)\))$/.test(value.trim())) own.push(`${file}: ${value}`)
+      if (!/^(none|var\(--awd-glass-filter\)|blur\(var\(--awd-(glass-)?blur-[a-z]+\)\)|blur\(0\))$/.test(value.trim())) own.push(`${file}: ${value}`)
     }
   }
   assert.deepEqual(own, [])
@@ -35,6 +35,19 @@ test('every rule depends on the setting, so Off changes nothing', () => {
   const selectors = css.replace(/@media[^{]+\{|@keyframes[^{]+\{[^}]*\{[^}]*\}\s*\}/g, '').match(/[^{}]+(?=\{)/g).flatMap((s) => s.split(',')).map((s) => s.trim()).filter(Boolean)
   assert.ok(selectors.length > 20)
   assert.deepEqual(selectors.filter((s) => !s.startsWith('html[data-glass')), [])
+})
+
+test('nothing that blurs its backdrop fades in: the sharp page would show through', () => {
+  assert.match(css, /html\[data-glass\] \.awd-float\.awd-float \{\s*animation: none;\s*transition: none;/)
+  assert.doesNotMatch(css.replace(/awd-float > \*[^}]*\}/g, ''), /awd-float[^{]*\{[^}]*animation: awd-/)
+  for (const file of sources.filter((f) => f.endsWith('.vue'))) assert.doesNotMatch(read(file), /<[tT]ransition(?!-)[^>]*>\s*<[^>]*awd-float/, file)
+})
+
+test('the opening below a title bar fly-out has its size and corners', async () => {
+  const source = read('frontend/src/utils/glassThrough.js').replace(/^import.*$/gm, '')
+  const { openingPath } = await import('data:text/javascript,' + encodeURIComponent(source))
+  assert.equal(openingPath({ width: 100, height: 80 }, { x: 10, y: 5, w: 40, h: 30, r: 8 }),
+    'path(evenodd, "M0 0H100V80H0Z M18 5h24a8 8 0 0 1 8 8v14a8 8 0 0 1 -8 8h-24a8 8 0 0 1 -8 -8v-14a8 8 0 0 1 8 -8Z")')
 })
 
 test('documents, answers, forms and dialogs do not float on glass', () => {
@@ -83,6 +96,7 @@ function check(r, mode, ground) {
 
 test('the mix for dark glass text is the one tested here', () => {
   assert.match(css, /--awd-glass-text: color-mix\(in srgb, var\(--awd-text\) 30%, white\)/)
+  assert.match(css, /--awd-glass-float-ground: color-mix\(in srgb, var\(--awd-surface\) 92%, white\)/)
 })
 
 // What macOS draws behind the window over a white or a black wallpaper, sampled from screenshots of the materials that
@@ -92,8 +106,10 @@ const MATERIAL = { frosted: { light: 141, dark: 132 }, clear: { light: 112, dark
 for (const [name, roles] of themes) for (const mode of ['light', 'dark']) for (const level of ['frosted', 'clear']) {
   test(`readable on glass: ${name}, ${mode}, ${level}`, () => {
     const r = roles[mode]
-    check(r, mode, mix(hex(r.surface), mode === 'light' ? [0, 0, 0] : [255, 255, 255], glass.tint.float[mode][level] / 100))
+    const ground = mode === 'light' ? hex(r.surface) : mix(hex(r.surface), [255, 255, 255], 0.92)
+    check(r, mode, mix(ground, mode === 'light' ? [0, 0, 0] : [255, 255, 255], glass.tint.float[mode][level] / 100))
     const m = MATERIAL[level][mode]
+    check(r, mode, mix(hex(r.surface), [m, m, m], glass.tint.mac[mode][level] / 100)) // fly-out of the title bar
     check(r, mode, mix(hex(r.bg), [m, m, m], glass.tint.mac[mode][level] / 100))
   })
 }

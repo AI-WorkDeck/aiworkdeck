@@ -20,7 +20,7 @@ test('结果页与我的反馈可 Esc/点外部关闭；草稿与提交中不行
 })
 
 test('遮罩只认点在遮罩本身（.self），点面板内部不关', () => {
-  assert.match(WIDGET, /class="awdfb-mask"[^>]*@click\.self="dismissOutside"/)
+  assert.match(WIDGET, /class="awdfb-mask awd-scrim"[^>]*@click\.self="dismissOutside"/)
 })
 
 test('Esc 监听随面板开关挂上/摘掉，卸载时也摘掉', () => {

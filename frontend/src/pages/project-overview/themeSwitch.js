@@ -12,7 +12,8 @@
 import { DARK_MODE, GLASS, IS_DEFAULT_BRAND, LIGHT_COLOURS } from '@/config/brand.js'
 import { track } from '@/utils/telemetryClient.js'
 import { getThemeMode, getResolvedTheme, setThemeMode, getActiveSkinRef, setActiveSkin, APP_THEME_EVENT } from '@/utils/appTheme.js'
-import { getGlassMode, setGlassMode, glassBlocked, APP_GLASS_EVENT } from '@/utils/glass.js'
+import { getGlassMode, setGlassMode, glassBlocked, takeGlassHint, APP_GLASS_EVENT } from '@/utils/glass.js'
+import { showActionToast, dismissActionToasts } from '@/utils/toast.js'
 import { getContributedThemes, selectContributedTheme } from '@/services/api.js'
 import { themeMenuKeyAction } from './themeMenuKeys.js'
 
@@ -45,6 +46,7 @@ export const themeSwitchMethods = {
       this.glassBlocked = glassBlocked()
     }
     try { uni.$on(APP_THEME_EVENT, this._onThemeChanged) } catch (e) { /* ignore */ }
+    this._glassHintTimer = setTimeout(() => this.hintGlass(), 8000)
     try { uni.$on(APP_GLASS_EVENT, this._onGlassChanged) } catch (e) { /* ignore */ }
     try { uni.$on('awd:market-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
     try { uni.$on('awd:skin-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
@@ -53,7 +55,23 @@ export const themeSwitchMethods = {
     }
   },
 
+  // 升级上来的用户默认还是实底：进工作台、安静下来之后提一次，点「试试」就换上。
+  hintGlass() {
+    if (!takeGlassHint()) return
+    showActionToast({
+      title: this.$t('workbench.glassHint'),
+      subtitle: this.$t('workbench.glassHintWhere'),
+      duration: 15000,
+      group: 'glass',
+      actionText: this.$t('workbench.glassHintTry'),
+      dismissText: this.$t('common.close'),
+      onTap: () => this.pickGlass('frosted'),
+    })
+  },
+
   disposeThemeSwitch() {
+    clearTimeout(this._glassHintTimer)
+    dismissActionToasts('glass')
     try { if (this._onThemeChanged) uni.$off(APP_THEME_EVENT, this._onThemeChanged) } catch (e) { /* ignore */ }
     try { if (this._onMarketOrSkinChanged) uni.$off('awd:market-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
     try { if (this._onMarketOrSkinChanged) uni.$off('awd:skin-changed', this._onMarketOrSkinChanged) } catch (e) { /* ignore */ }
