@@ -161,4 +161,14 @@ class MatterClassifierServiceTest {
         verify(factory).getChatModel("deepseek/deepseek-v4-flash");
         verify(factory, never()).getChatModel("test/model");
     }
+
+    @Test
+    void aFailedCallIsLoggedWithoutItsMessage() throws Exception {
+        when(model.generate(anyString())).thenThrow(new RuntimeException(com.checkba.util.CapturedLogs.MARK));
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            svc.classifyAsync("conv-7", "帮我审合同", false);
+            svc.flush();
+            logs.assertClean("事项分类失败", "RuntimeException");
+        }
+    }
 }

@@ -345,6 +345,7 @@ public final class EvalHarness {
                     new com.checkba.service.ai.harness.HarnessEvolutionService(null, skillRegistry, skillProperties);
             orchestrator.setHarnessDiagnosticService(diagnosticService);
             orchestrator.setVerificationHarness(verificationHarness);
+            org.springframework.test.util.ReflectionTestUtils.setField(evolutionService, "localMode", true);
             orchestrator.setHarnessEvolutionService(evolutionService);
         }
 

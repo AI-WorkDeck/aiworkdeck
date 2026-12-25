@@ -90,6 +90,7 @@ class SignInChangeServiceTest {
     private final List<SignInChange> list = new ArrayList<>();
     private boolean offline;
 
+    private final AccountDeletionService accounts = mock(AccountDeletionService.class);
     private DeviceTokenService tokens;
     private AwdkLoginService login;
     private SignInChangeService service;
@@ -125,7 +126,7 @@ class SignInChangeServiceTest {
                     list.stream().mapToLong(SignInChange::id).max().orElse(0));
         });
         service = new SignInChangeService(website, settings, login, bindings, tokens, sessions, aiKeys,
-                pushDevices, deliveries, transactions);
+                pushDevices, deliveries, accounts, transactions);
         consents.deleteAll();
         consentRecords.deleteAll();
         org.springframework.test.util.ReflectionTestUtils.setField(service, "consentRecords", new com.checkba.service.ai.CrossBorderConsentRecordService(
@@ -221,7 +222,7 @@ class SignInChangeServiceTest {
         when(broken.deleteByUserIdAndCreatedAtLessThanEqual(any(), any())).thenThrow(new IllegalStateException("db"));
         MobileBillingClient website = mock(MobileBillingClient.class);
         when(website.signInChanges(anyLong())).thenReturn(new SignInChanges(list, 1));
-        new SignInChangeService(website, settings, login, bindings, tokens, broken, aiKeys, pushDevices, deliveries, transactions).poll();
+        new SignInChangeService(website, settings, login, bindings, tokens, broken, aiKeys, pushDevices, deliveries, accounts, transactions).poll();
         assertNotNull(tokens.resolve(phone), "rolled back as one unit");
         assertEquals("0", settings.get(SignInChangeService.CURSOR, "0"));
         service.poll();
@@ -302,7 +303,8 @@ class SignInChangeServiceTest {
         assertNull(tokens.resolve(phone));
         assertNull(tokens.resolve(older));
         assertTrue(sessions.findByTokenHash("own").isEmpty());
-        assertTrue(aiKeys.findByUserId(OWNER).isEmpty());
+        verify(accounts).deleteKeysConnectionsAndActivity(OWNER); // what it deletes: AccountClosureTest
+        verifyNoMoreInteractions(accounts);
         assertTrue(pushDevices.findAll().stream().noneMatch(d -> d.getUserId() == OWNER));
         assertNotNull(tokens.resolve(stranger));
     }

@@ -85,9 +85,9 @@ public class OrphanPhoneSessionReconciler implements CommandLineRunner {
                 if (n > 0) {
                     accounts++;
                     revoked += n;
-                    log.info("孤儿手机账号 {}（{}）的号码已转走，作废其 {} 条遗留会话——"
+                    log.info("孤儿手机账号 {} 的号码已转走，作废其 {} 条遗留会话——"
                             + "手机端会被迫重新短信登录，落到归一后的账号",
-                            u.getId(), u.getDisplayName(), n);
+                            u.getId(), n);
                 }
             } catch (RuntimeException e) {
                 log.warn("作废孤儿账号 {} 的会话失败：{}", u.getId(), e.toString());

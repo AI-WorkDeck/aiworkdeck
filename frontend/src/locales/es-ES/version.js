@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Archivo de asunto a prueba de manipulaciones',
   archiveTabExport: 'Exportar',
   archiveTabVerify: 'Verificar',
-  archiveExportSummary: 'Empaqueta los archivos actuales, el historial de versiones (incluidas eliminaciones) y un registro de actividad redactado en un ZIP verificable.',
+  archiveExportSummary: 'Empaqueta los archivos actuales, el historial de versiones (incluidas eliminaciones) y un registro de actividad redactado en un ZIP verificable. La lista de eventos del registro de actividad excluye los registros de tiempo de archivos y páginas web abiertos y solo contiene eventos dentro del período de conservación del sistema.',
   archiveSigningLabel: 'Firma Ed25519 del asunto',
   archiveCheckingKey: 'Comprobando clave de firma…',
   archiveKeyReady: 'Clave de firma lista ({keyId})',

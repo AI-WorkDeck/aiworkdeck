@@ -345,7 +345,7 @@ public class EvidenceVerifyService {
                 return task.get(TEXT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             } catch (TimeoutException e) {
                 task.cancel(true);
-                log.warn("勾稽核查抽底稿文本超时 fileId={} name={}", f.getId(), f.getName());
+                log.warn("勾稽核查抽底稿文本超时 fileId={}", f.getId());
                 return null;
             } catch (InterruptedException e) {
                 task.cancel(true);

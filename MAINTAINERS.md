@@ -18,4 +18,4 @@ None yet.
 
 ## Becoming a contributor
 
-Start with [CONTRIBUTING.md](.github/CONTRIBUTING.md). Good first contributions are listed in the [README](README.md#contributing), and bounty-carrying issues are labeled `bounty` — see [BOUNTIES.md](BOUNTIES.md).
+Start with [CONTRIBUTING.md](.github/CONTRIBUTING.md). Good first contributions are listed in the [README](README.md#contributing).

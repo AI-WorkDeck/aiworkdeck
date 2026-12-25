@@ -47,7 +47,8 @@ public class ConversationIssuanceController {
             return ResponseEntity.status(403).body(Map.of("error", LangText.of("会话身份无效", "Invalid session identity")));
         }
         Long projectId = request == null ? null : request.getProjectId();
-        if (projectId == null || !projectMemberService.hasReadPermission(projectId, userId)) {
+        if (projectId == null || !projectMemberService.hasReadPermission(projectId, userId)
+                || projectMemberService.isClient(projectId, userId)) {
             return ResponseEntity.status(403).body(Map.of("error", LangText.of("无权访问该项目", "You do not have access to this project")));
         }
         String scope;

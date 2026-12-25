@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -1467,7 +1468,7 @@ public class PluginService {
 
         File[] pluginDirs = dir.listFiles(file -> file.isDirectory() && !file.getName().startsWith("."));
         if (pluginDirs == null || pluginDirs.length == 0) {
-            log.info("No plugin directories found in {}", pluginsDir);
+            log.info("No plugin directories found in {}", LogSafe.chars(pluginsDir));
             return;
         }
 

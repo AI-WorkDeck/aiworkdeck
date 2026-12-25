@@ -3,6 +3,7 @@
 
 package com.checkba.config;
 
+import com.checkba.util.LogSafe;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.store.embedding.EmbeddingStore;
@@ -109,7 +110,7 @@ public class PgVectorConfig {
             return dimension;
         } catch (Exception e) {
             log.warn("Failed to resolve embedding dimension from model, falling back to {}. 错误: {}",
-                    FALLBACK_DIMENSION, e.getMessage());
+                    FALLBACK_DIMENSION, LogSafe.why(e));
             return FALLBACK_DIMENSION;
         }
     }

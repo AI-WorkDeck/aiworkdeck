@@ -133,7 +133,7 @@ public class DdWorkflowService {
         String fingerprint = fingerprint(attachments, aiConsent);
         DdSubmission retry = retry(itemId, userId, key, fingerprint);
         if (retry != null) return retry;
-        requireOpenItem(item);
+        requireOpenItem(request, item, userId);
         List<Long> fileIds = new ArrayList<>();
         for (MultipartFile attachment : attachments) {
             fileIds.add(ddService.storeAttachment(itemId, attachment, userId).getId());
@@ -161,7 +161,7 @@ public class DdWorkflowService {
         String fingerprint = digestText("EXPLANATION\n" + type + "\n" + reason);
         DdSubmission retry = retry(itemId, userId, key, fingerprint);
         if (retry != null) return retry;
-        requireOpenItem(item);
+        requireOpenItem(request, item, userId);
         DdSubmission submission = newSubmission(request, item, userId, key, fingerprint);
         submission.setType("EXPLANATION");
         submission.setExplanationType(type);
@@ -179,6 +179,9 @@ public class DdWorkflowService {
         requireSubmissionAccess(request, userId);
         DdItem item = lockItem(itemId);
         DdSubmission submission = currentSubmission(item, submissionId);
+        if (fileAccess.isClient(request.getProjectId(), userId) && !Objects.equals(submission.getSubmittedBy(), userId)) {
+            throw forbidden("只有提交人可以申请复核");
+        }
         boolean pending = submission.getAppealedAt() != null && (submission.getReviewedAt() == null
                 || submission.getAppealedAt().isAfter(submission.getReviewedAt()));
         if (pending) {
@@ -240,14 +243,76 @@ public class DdWorkflowService {
 
     public List<Map<String, Object>> history(Long itemId, Long userId) {
         requireVisibleItem(itemId, userId);
-        return submissions.findByItemIdOrderByVersionDesc(itemId).stream().map(this::view).toList();
+        return submissions.findByItemIdOrderByVersionDesc(itemId).stream().map(s -> view(s, userId)).toList();
     }
 
-    public Map<Long, Map<String, Object>> currentSubmissions(List<DdItem> checklist) {
+    public Map<Long, Map<String, Object>> currentSubmissions(List<DdItem> checklist, Long userId) {
         Map<Long, Map<String, Object>> result = new LinkedHashMap<>();
         List<Long> ids = checklist.stream().map(DdItem::getCurrentSubmissionId).filter(Objects::nonNull).toList();
-        for (DdSubmission submission : submissions.findAllById(ids)) result.put(submission.getItemId(), view(submission));
+        for (DdSubmission submission : submissions.findAllById(ids)) result.put(submission.getItemId(), view(submission, userId));
         return result;
+    }
+
+    /** 清单项给某个人看：别人交的那份，客户只看到「已提交」，看不到是谁传的、审核结果如何。返回副本，不改受管实体。 */
+    public List<DdItem> itemsFor(List<DdItem> checklist, Long projectId, Long userId) {
+        if (!fileAccess.isClient(projectId, userId)) return checklist;
+        return checklist.stream().map(item -> {
+            DdItem copy = new DdItem();
+            org.springframework.beans.BeanUtils.copyProperties(item, copy);
+            if (!Objects.equals(item.getUploadedBy(), userId)) {
+                copy.setUploadedBy(null);
+                // 有了材料版本就用不着这个旧编号；没有版本的旧数据留着它，界面才知道「已经交过了」
+                if (item.getCurrentSubmissionId() != null) copy.setUploadedFileId(null);
+            }
+            if ((item.getCurrentSubmissionId() != null || item.getUploadedFileId() != null) && !submittedByViewer(item, userId)) {
+                copy.setStatus("UPLOADED");
+            }
+            return copy;
+        }).toList();
+    }
+
+    /** 驳回理由说的是那份材料：客户只看自己提交的那份的，取自审核记录，不从留言文字里认。 */
+    public Map<Long, String> rejectReasonsFor(List<DdItem> checklist, Long projectId, Long userId) {
+        if (!fileAccess.isClient(projectId, userId)) return ddService.rejectReasons(checklist);
+        Map<Long, String> shown = new HashMap<>();
+        for (DdItem item : checklist) {
+            if (!"REJECTED".equals(item.getStatus()) || !submittedByViewer(item, userId)) continue;
+            String reason = item.getCurrentSubmissionId() == null
+                    ? commentsFor(item.getId(), userId).stream().filter(c -> !Objects.equals(c.getUserId(), userId))
+                            .map(c -> DdService.stripRejectPrefix(c.getContent())).filter(Objects::nonNull).reduce((a, b) -> b).orElse(null)
+                    : submissions.findById(item.getCurrentSubmissionId()).map(DdSubmission::getReviewReason).orElse(null);
+            if (reason != null) shown.put(item.getId(), reason);
+        }
+        return shown;
+    }
+
+    /**
+     * 留言给某个人看。客户看得到自己写的；律师写的，看它写下时这一项里放的是谁的材料：是自己的、或还没有人交过，
+     * 才看得到——律师的回复与驳回理由说的是当时那份材料，后来换了提交人也不会变成给后来人看的。别的客户写的看不到。
+     */
+    public List<DdComment> commentsFor(Long itemId, Long userId) {
+        requireVisibleItem(itemId, userId);
+        List<DdComment> all = ddService.getComments(itemId);
+        Long projectId = ddService.getProjectIdByItemId(itemId);
+        if (!fileAccess.isClient(projectId, userId)) return all;
+        List<DdSubmission> newestFirst = submissions.findByItemIdOrderByVersionDesc(itemId);
+        // 旧数据换过几次文件没有记录：第一份材料是旧附件时，更早的留言也可能在说它，只给它的提交人
+        DdItem item = item(itemId);
+        DdSubmission first = newestFirst.isEmpty() ? null : newestFirst.get(newestFirst.size() - 1);
+        boolean legacy = first == null ? item.getUploadedFileId() != null : first.getIdempotencyKey().startsWith("legacy:");
+        boolean legacyOwn = legacy && Objects.equals(first == null ? item.getUploadedBy() : first.getSubmittedBy(), userId);
+        return all.stream().filter(c -> {
+            if (Objects.equals(c.getUserId(), userId)) return true;
+            if (!permissions.hasReadPermission(projectId, c.getUserId()) || fileAccess.isClient(projectId, c.getUserId())) return false;
+            return newestFirst.stream().filter(s -> c.getCreatedAt() == null || !s.getSubmittedAt().isAfter(c.getCreatedAt())).findFirst()
+                    .map(s -> Objects.equals(s.getSubmittedBy(), userId))
+                    .orElseGet(() -> legacy ? legacyOwn : DdService.stripRejectPrefix(c.getContent()) == null);
+        }).toList();
+    }
+
+    private boolean submittedByViewer(DdItem item, Long userId) {
+        if (item.getCurrentSubmissionId() == null) return Objects.equals(item.getUploadedBy(), userId);
+        return submissions.findById(item.getCurrentSubmissionId()).map(s -> Objects.equals(s.getSubmittedBy(), userId)).orElse(false);
     }
 
     public ProjectFile submissionFile(Long itemId, Long submissionId, Long fileId, Long userId) {
@@ -255,8 +320,12 @@ public class DdWorkflowService {
         DdSubmission submission = submissions.findById(submissionId).filter(s -> s.getItemId().equals(itemId))
                 .orElseThrow(() -> missing("材料版本不存在"));
         if (!submission.getFileIds().contains(fileId)) throw forbidden("该文件不属于此材料版本");
-        return files.findById(fileId).filter(f -> submission.getProjectId().equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsFolder()))
-                .orElseThrow(() -> missing("文件不存在"));
+        ProjectFile file = files.findById(fileId).filter(f -> submission.getProjectId().equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsFolder()))
+                .orElse(null);
+        // 客户按普通文件规则读；读不到与「不在这份材料里」同一句
+        if (fileAccess.isClient(submission.getProjectId(), userId) && !fileAccess.canRead(file, userId)) throw forbidden("该文件不属于此材料版本");
+        if (file == null) throw missing("文件不存在");
+        return file;
     }
 
     public List<DdNotification> inbox(Long projectId, Long userId) {
@@ -281,7 +350,7 @@ public class DdWorkflowService {
             if (client && !published(request)) continue;
             String state = "none";
             if ("PUBLISHED".equals(notification.getKind())) {
-                List<DdItem> checklist = items.findByDdRequestIdOrderBySortOrderAsc(request.getId());
+                List<DdItem> checklist = itemsFor(items.findByDdRequestIdOrderBySortOrderAsc(request.getId()), request.getProjectId(), userId);
                 boolean needsMaterial = checklist.stream()
                         .filter(item -> item.getCurrentSubmissionId() != null || item.getUploadedFileId() != null
                                 || checklist.stream().noneMatch(child -> Objects.equals(child.getParentId(), item.getId())))
@@ -392,6 +461,24 @@ public class DdWorkflowService {
         ddService.deleteItem(itemId, userId);
     }
 
+    /** 别人提交的那份，客户只知道「已经交过了」（用户 2026-12-23 决定）；其余字段一律置空，新增字段默认不给。 */
+    private static final Set<String> SUBMITTED_ONLY = Set.of("id", "projectId", "requestId", "itemId", "version", "submittedAt");
+
+    /** 材料版本给某个人看。律师看到全部；客户看到自己提交的，文件按普通文件规则；别人提交的只看到已提交，加上律师共享给他的文件。 */
+    private Map<String, Object> view(DdSubmission submission, Long userId) {
+        Map<String, Object> view = view(submission);
+        if (!fileAccess.isClient(submission.getProjectId(), userId)) return view;
+        List<Long> readable = files.findAllById(submission.getFileIds()).stream()
+                .filter(f -> Objects.equals(f.getProjectId(), submission.getProjectId()) && fileAccess.canRead(f, userId)).map(ProjectFile::getId).toList();
+        List<?> shown = ((List<?>) view.get("files")).stream().filter(f -> readable.contains(((Map<?, ?>) f).get("fileId"))).toList();
+        if (!Objects.equals(submission.getSubmittedBy(), userId)) {
+            view.replaceAll((key, value) -> SUBMITTED_ONLY.contains(key) ? value : null);
+        }
+        if (view.containsKey("fileIds")) view.put("fileIds", readable);
+        view.put("files", shown);
+        return view;
+    }
+
     private Map<String, Object> view(DdSubmission submission) {
         Map<String, Object> view = mapper.convertValue(submission, new TypeReference<>() {});
         Map<Long, ProjectFile> found = new HashMap<>();
@@ -457,8 +544,13 @@ public class DdWorkflowService {
                 .orElseThrow(() -> missing("材料版本不存在"));
     }
 
-    private void requireOpenItem(DdItem item) {
-        if ("APPROVED".equals(item.getStatus())) throw conflict("该项已确认，如需更换材料请联系律师撤回确认");
+    private void requireOpenItem(DdRequest request, DdItem item, Long userId) {
+        if (!"APPROVED".equals(item.getStatus())) return;
+        // 别人交的材料审核结果如何不告诉其他客户
+        if (fileAccess.isClient(request.getProjectId(), userId) && !submittedByViewer(item, userId)) {
+            throw conflict(LangText.of("该项已有人提交，如需补充或更换请联系律师", "This item has already been submitted. Contact your lawyer to add or replace material."));
+        }
+        throw conflict("该项已确认，如需更换材料请联系律师撤回确认");
     }
 
     private void requireSubmissionAccess(DdRequest request, Long userId) {
