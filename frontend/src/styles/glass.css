@@ -208,13 +208,15 @@ html[data-glass] .page-project-overview.flyout-open .workbench::after {
   opacity: 1;
 }
 
-/* Opening: the glass is complete in the first frame and its content follows. Never fade an element that blurs its
-   backdrop, nor anything around it: the sharp page would shine through until the fade ends. */
+/* Opening: a short glide, with glass and text complete in the first frame. Never fade an element that blurs its
+   backdrop, nor anything around it: the sharp page would shine through until the fade ends. And never animate the
+   entries one by one: each becomes a layer of its own, and the menu stays empty until all are drawn. */
 html[data-glass] .awd-float.awd-float {
   animation: none;
   transition: none;
 }
-html[data-glass] .awd-scrim.awd-scrim {
+html[data-glass] .awd-scrim.awd-scrim,
+html[data-glass] .awd-scrim.awd-scrim > * {
   animation: none;
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -225,12 +227,19 @@ html[data-glass] .awd-scrim.awd-scrim {
   @keyframes awd-scrim-in {
     from { background-color: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); }
   }
-  html[data-glass] .awd-scrim.awd-scrim > *,
-  html[data-glass] .awd-float.awd-float > * {
+  html[data-glass] .awd-float.awd-float {
     animation: awd-float-in calc(var(--awd-motion-fast) + 40ms) cubic-bezier(0.2, 0, 0, 1);
   }
   @keyframes awd-float-in {
-    from { opacity: 0; translate: 0 -6px; }
+    from { translate: 0 -6px; }
+  }
+  /* The dialog is solid, and the project menu has nothing but the desktop behind it: these two may fade. */
+  html[data-glass] .awd-scrim.awd-scrim > *,
+  html[data-glass-window] .awd-float.awd-float[data-glass-through] {
+    animation: awd-fade-in var(--awd-motion-fast) ease-out;
+  }
+  @keyframes awd-fade-in {
+    from { opacity: 0; }
   }
 }
 @media (prefers-reduced-motion: reduce) {
