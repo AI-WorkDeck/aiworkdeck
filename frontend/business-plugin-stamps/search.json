@@ -10,7 +10,7 @@
     "4c50ce25db5435a40af6e85878ebe9a95d053e42abd107d7b0aed11f46250478  frontend/plugin-app/pages/panel.vue",
     "2111e917301d74de2511d2c859ccdb71b65d786285fb1bce1c5f2412a3fcaa56  frontend/scripts/build-business-plugins.mjs",
     "da7540469c66b7e41a0c3a498723ebdf45acfb7c02a745a11a3bc66c6678a6e9  frontend/scripts/panel-messages.mjs",
-    "ab0c1eb5bace4975967d152afc2d9f62cda6fce499240c2f036f324009be9213  frontend/src/components/AwdDialog.vue",
+    "f38851ccee4d696b1b5ef165606bdc15667a91629c5d93ca175201e84598e04d  frontend/src/components/AwdDialog.vue",
     "db7370c5670874ce2b3a293c60c450c248235cb5ca83b280e4516cf99e3a3a66  frontend/src/components/AwdDialogHost.vue",
     "3ec8f373efb0b2461d9c489c23f705c27a2123a85198d8278d81ec25cf0d79fe  frontend/src/components/FileTypeIcon.vue",
     "f238d6dda36c5fb9aad7c875c58d046f83ccdda1d66a12fb409cd0dfe116b961  frontend/src/components/SearchPanel.vue",
@@ -99,11 +99,11 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "7c5cfd431907d9c17cc27cc8de56fecb2164cb8b56811ff537611048fee5aeb2  official-plugins/search/web/assets/index-1wM-fN_Q.js",
-    "b28d04599812d2af56926865021a4a38cbc7462f1e57e61f7a79d84344e20025  official-plugins/search/web/assets/index-cue8l4Oh.css",
-    "1deb1c8a523b362f2ca2576bec07c2611b2e0a65bbe177496f9683c4b7746044  official-plugins/search/web/assets/pages-panel.BaYk0bKB.js",
+    "d3b83a30da9fa143ce38265353da701ee065e475dbb2c1bf0a4dbb4e333f418e  official-plugins/search/web/assets/index-B0ekNl3o.css",
+    "18b1b61e3e044f09d698825a806b445f013a055ae7a094f12808d2b3d32d5ba7  official-plugins/search/web/assets/index-DmwX5uhK.js",
+    "e168a2c6c95ea3eb2267dd82bcb5692255c846e0dc21d70b53c63c90daf6dd35  official-plugins/search/web/assets/pages-panel.DO6onttB.js",
     "593103c4b4625a7972dbc4f5e82f21e09dd5ca1d459f407789a5d38bdc8031cd  official-plugins/search/web/assets/panel-Bys6YTDy.css",
     "24c8786cd8cfc8b22041d6354895fc8bf624298f8b1b73a42feab6ddddcf0677  official-plugins/search/web/assets/uni.415b8a8a.css",
-    "c68915483166b3aded13fb2c38c4dc2056d7c71abc1f335e199af28ce812351c  official-plugins/search/web/index.html"
+    "f8ccd090561c514c335a835ad2869fa4609ceccf55dbafabfab97afcd195fb15  official-plugins/search/web/index.html"
   ]
 }
