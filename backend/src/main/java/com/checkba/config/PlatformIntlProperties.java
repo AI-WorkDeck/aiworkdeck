@@ -36,10 +36,11 @@ public class PlatformIntlProperties {
             "DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake"));
     /** Per-model {@code provider.only} allow-list (keys are model ids; yml keys need "[...]"). */
     private Map<String, List<String>> onlyProviders = new LinkedHashMap<>();
-    /** Off by default: requests of {@link #defaultModel} try {@link #flexOrder} in turn. */
-    private boolean flexFirst = false;
-    /** Endpoint slugs in the order tried ({@code provider/variant[/tier]}, as listed by OpenRouter's endpoints API). */
-    private List<String> flexOrder = new ArrayList<>(List.of("deepinfra/fp8/flex", "deepinfra/fp8", "azure"));
+    /**
+     * Off by default: price caps come from the list shipped with the app and OpenRouter's list is never requested.
+     * On: it is read once a day, see {@link com.checkba.service.ai.OpenRouterStandardPrices}.
+     */
+    private boolean priceListRefresh = false;
 
     public String getDefaultModel() { return defaultModel; }
     public void setDefaultModel(String v) { this.defaultModel = v; }
@@ -54,16 +55,8 @@ public class PlatformIntlProperties {
     public Map<String, List<String>> getOnlyProviders() { return onlyProviders; }
     public void setOnlyProviders(Map<String, List<String>> v) { this.onlyProviders = v; }
 
-    public boolean isFlexFirst() { return flexFirst; }
-    public void setFlexFirst(boolean v) { this.flexFirst = v; }
-    public List<String> getFlexOrder() { return flexOrder; }
-    public void setFlexOrder(List<String> v) { this.flexOrder = v; }
-
-    /** Endpoints to try in turn for this model; empty = leave the choice to OpenRouter (switch off, or another model). */
-    public List<String> endpointOrder(String modelId) {
-        return flexFirst && flexOrder != null && modelId != null && defaultModel != null
-                && defaultModel.trim().equalsIgnoreCase(modelId.trim()) ? List.copyOf(flexOrder) : List.of();
-    }
+    public boolean isPriceListRefresh() { return priceListRefresh; }
+    public void setPriceListRefresh(boolean v) { this.priceListRefresh = v; }
 
     /**
      * Closed-weight family (Anthropic, OpenAI, Google, {@code ~} aliases included). Whether such a model is offered is

@@ -957,12 +957,10 @@ platform:
       "[moonshotai/kimi-k3]": [Together, Fireworks, Amazon Bedrock, Nebius, DeepInfra, Parasail, BaseTen]
       "[x-ai/grok-4.3]": [xAI]
       "[deepseek/deepseek-v4-flash]": [DeepInfra, Azure]
-    # 默认关。开：default-model 的请求按 flex-order 逐个尝试（provider.order），首字前失败由 OpenRouter 换下一个；
-    # 关或开，请求都带 service_tier=default，不走名单外的 flex / priority 档；上面的零留存限定与价格上限不变。只对 default-model 生效，
-    # 换默认模型时要一起改 flex-order。端点名取 OpenRouter 端点清单的 tag。
-    # 代价：指定顺序后 OpenRouter 不再为提示缓存固定供应商；flex 只在有空闲算力时服务。
-    flex-first: ${PLATFORM_INTL_FLEX_FIRST:false}
-    flex-order: ${PLATFORM_INTL_FLEX_ORDER:deepinfra/fp8/flex,deepinfra/fp8,azure}
+    # 请求带 service_tier=default 与价格上限（provider.max_price）。上限默认只用随包的价目表
+    # （resources/ai/openrouter-standard-prices.json），不发任何读取请求；打开后每天读一次 OpenRouter 公开的价目表
+    # （不带密钥、不含内容），读不到沿用上次的或随包那份。
+    price-list-refresh: ${PLATFORM_INTL_PRICE_LIST_REFRESH:false}
 
 # 闭源权重模型（Anthropic / OpenAI / Google，含 ~ 别名）的区域规则（item 302，2026-12-17 GM 批准）。
 # 官网 lib/platform-ai/ai-region.ts 是事实来源（开关 + 国家清单 + 服务端看到的国家），这里是桌面端的离线副本，

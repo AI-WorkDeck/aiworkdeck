@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -87,6 +88,8 @@ class OpenRouterStandardPriceTest {
     private String base;
     private final List<JsonNode> requests = new CopyOnWriteArrayList<>();
     private final AtomicInteger listReads = new AtomicInteger();
+    /** Every path asked for other than chat completions, the price list included. */
+    private final List<String> otherPaths = new CopyOnWriteArrayList<>();
     private volatile int listStatus = 200, chatStatus = 200;
     private volatile String chatReply = OK_STREAM, listReply = LIST;
     /** Requests refused with 404 "No endpoints found", whatever {@link #chatStatus} says. */
@@ -100,7 +103,13 @@ class OpenRouterStandardPriceTest {
     void start() throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(Executors.newCachedThreadPool());
+        server.createContext("/", ex -> {
+            otherPaths.add(ex.getRequestURI().getPath());
+            ex.sendResponseHeaders(404, -1);
+            ex.close();
+        });
         server.createContext("/api/v1/endpoints/zdr", ex -> {
+            otherPaths.add(ex.getRequestURI().getPath());
             listReads.incrementAndGet();
             listAuthorization.set(ex.getRequestHeaders().getFirst("Authorization"));
             byte[] out = listReply.getBytes(StandardCharsets.UTF_8);
@@ -146,8 +155,11 @@ class OpenRouterStandardPriceTest {
         server.stop(0);
     }
 
+    /** With {@code platform.intl.price-list-refresh} on; the default (off) has its own tests below. */
     private OpenRouterStandardPrices prices() {
-        return new OpenRouterStandardPrices(new HttpAccountTransport(), base, PlatformIntlProperties.defaults());
+        PlatformIntlProperties intl = PlatformIntlProperties.defaults();
+        intl.setPriceListRefresh(true);
+        return new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl);
     }
 
     /** Desktop: local mode, the machine's limited key. Cloud: server mode, the key of the user it acts for. */
@@ -181,7 +193,7 @@ class OpenRouterStandardPriceTest {
         assertEquals(completion, cap.path("completion").asDouble(), 0.0, provider.toString());
     }
 
-    /** Switch off: the standard tier by name, and no endpoint order (so no flex endpoint either). */
+    /** The standard tier by name, and no endpoint order. */
     private static void assertStandardTierNoOrder(JsonNode request) {
         assertEquals("default", request.path("service_tier").asText(), request.toString());
         assertFalse(request.path("provider").has("order"), request.toString());
@@ -589,7 +601,9 @@ class OpenRouterStandardPriceTest {
             answered.countDown();
             return new AccountTransport.Reply(200, LIST);
         };
-        OpenRouterStandardPrices prices = new OpenRouterStandardPrices(slow, base, PlatformIntlProperties.defaults());
+        PlatformIntlProperties refreshing = PlatformIntlProperties.defaults();
+        refreshing.setPriceListRefresh(true);
+        OpenRouterStandardPrices prices = new OpenRouterStandardPrices(slow, base, refreshing);
         prices.waitMs = 50;
         assertEquals(new OpenRouterStandardPrices.Price(SHIPPED[0], SHIPPED[1]), prices.of(PRO), "the shipped copy meanwhile");
         release.countDown();
@@ -599,60 +613,112 @@ class OpenRouterStandardPriceTest {
         assertEquals(read, prices.of(PRO));
     }
 
-    // ---------------- flex first (platform.intl.flex-first) ----------------
+    // ---------------- platform.intl.price-list-refresh off (the default) ----------------
 
-    private void flexFirst() {
-        PlatformIntlProperties intl = PlatformIntlProperties.defaults();
-        assertFalse(intl.isFlexFirst(), "off by default");
-        intl.setFlexFirst(true);
+    @ParameterizedTest(name = "application.yml={0}, desktop={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("default: neither a request nor its resend asks for the price list; a refused cap is dropped once")
+    void byDefaultThePriceListIsNeverRequested(boolean shippedConfiguration, boolean desktop) throws Exception {
+        PlatformIntlProperties intl = shippedConfiguration ? bind(java.util.Map.of()) : PlatformIntlProperties.defaults();
+        OpenRouterStandardPrices prices = new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl);
+        AtomicLong now = new AtomicLong(1_000);
+        prices.clock = now::get;
         factory.setPlatformIntlPropertiesForTest(intl);
+        factory.setStandardPricesForTest(prices);
+        runAs(desktop);
+        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, PRO);
+        dictation.setStandardPricesForTest(prices);
+        dictation.openRouterEndpointForTest = base;
+        when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
+        String audio = java.util.Base64.getEncoder().encodeToString(new byte[16]);
+
+        for (int day = 0; day < 3; day++) {
+            refuse = r -> false;
+            requests.clear();
+            ask(true);
+            ask(false);
+            assertNoListRequest("normal requests");
+            assertEquals(2, requests.size());
+            for (JsonNode r : requests) {
+                assertCap(SHIPPED[0], SHIPPED[1], r.path("provider"));
+                assertStandardTierNoOrder(r);
+            }
+            assertFalse(JSON.readTree(factory.privacyProviderJson(PRO, "sk-or-v1-platform", base, false)).has("max_price"));
+
+            refuse = r -> r.path("provider").has("max_price");
+            for (boolean streaming : new boolean[]{true, false}) {
+                requests.clear();
+                try { ask(streaming); } finally { assertNoListRequest("a refused request and its resend"); }
+                assertCapDroppedOnce();
+            }
+            requests.clear();
+            chatReply = "{\"choices\":[{\"message\":{\"content\":\"hello\"}}]}";
+            assertEquals("hello", dictation.transcribe(1L, audio, "wav", 1000).text());
+            chatReply = OK_STREAM;
+            assertCapDroppedOnce();
+
+            refuse = r -> true;
+            for (boolean streaming : new boolean[]{true, false}) {
+                requests.clear();
+                assertThrows(Exception.class, () -> ask(streaming));
+                assertCapDroppedOnce();
+            }
+            requests.clear();
+            assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+            assertCapDroppedOnce();
+            now.addAndGet(86_400_001);
+        }
     }
 
-    @ParameterizedTest(name = "desktop={0}")
-    @ValueSource(booleans = {true, false})
-    @DisplayName("flex first on: default model tries flex, standard, Azure in turn; no unnamed tier; cap and other fields kept")
-    void flexFirstOrdersTheDefaultModel(boolean desktop) throws Exception {
-        flexFirst();
-        runAs(desktop);
-        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
-        PlatformAiUserScope.call(8L, () -> factory.getChatModel(PRO).generate("hi"));
+    /** Counted by the server that stands in for OpenRouter. */
+    private void assertNoListRequest(String after) {
+        assertEquals(0, listReads.get(), "requests for the price list after " + after);
+        assertEquals(List.of(), otherPaths, "requests for anything but chat completions after " + after);
+    }
+
+    /** Exactly two requests: capped, then the same without the cap (standard tier and zero retention kept). */
+    private void assertCapDroppedOnce() {
+        assertNoListRequest("a refused request and its resend");
         assertEquals(2, requests.size());
-        for (JsonNode r : requests) {
-            assertEquals("default", r.path("service_tier").asText(), "keeps out tiers the order does not name");
-            assertEquals("[\"deepinfra/fp8/flex\",\"deepinfra/fp8\",\"azure\"]", r.path("provider").path("order").toString());
-            assertCap(1.74, 3.48, r.path("provider"));
-            ObjectNode rest = r.path("provider").deepCopy();
-            rest.remove("order");
-            assertOtherFieldsKept(PRO, rest);
-        }
+        assertCap(SHIPPED[0], SHIPPED[1], requests.get(0).path("provider"));
+        assertFalse(requests.get(1).path("provider").has("max_price"));
+        assertOnlyTheCapDiffers(requests.get(0), requests.get(1));
+        assertStandardTierNoOrder(requests.get(1));
     }
 
     @Test
-    @DisplayName("flex first on: other models, AI PPT, own key and the China site are unchanged")
-    void flexFirstLeavesEverythingElseAlone() throws Exception {
-        flexFirst();
-        runAs(false);
-        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(FLASH))));
-        assertFalse(JSON.readTree(factory.privacyProviderJson(PRO, "sk-or-v1-platform", base, false)).has("order"));
-        when(channel.isBailian()).thenReturn(true);
-        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(PRO))));
-        when(channel.isBailian()).thenReturn(false);
-        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");
-        assertNull(stream(factory.getStreamingChatModel(PRO)));
-        assertEquals(3, requests.size());
-        assertStandardTierNoOrder(requests.get(0));
-        for (JsonNode r : requests.subList(1, 3)) {
-            assertFalse(r.has("service_tier"), r.toString());
-            assertFalse(r.path("provider").has("order"), r.toString());
-        }
-        assertFalse(requests.get(1).has("provider"));
+    @DisplayName("application.yml: off unless PLATFORM_INTL_PRICE_LIST_REFRESH is set; on, the list is read")
+    void refreshBindsFromTheShippedConfiguration() throws Exception {
+        assertFalse(bind(java.util.Map.of()).isPriceListRefresh());
+        PlatformIntlProperties on = bind(java.util.Map.of("PLATFORM_INTL_PRICE_LIST_REFRESH", "true"));
+        assertTrue(on.isPriceListRefresh());
+        assertEquals(new OpenRouterStandardPrices.Price(1.74, 3.48),
+                new OpenRouterStandardPrices(new HttpAccountTransport(), base, on).of(PRO));
+        assertEquals(1, listReads.get());
     }
 
-    @ParameterizedTest(name = "flexFirst={0}")
+    @ParameterizedTest(name = "refresh={0}")
     @ValueSource(booleans = {true, false})
-    @DisplayName("switch on or off, a busy/timed-out answer is one request (stepping down is OpenRouter's)")
-    void busyIsNotRetriedByTheTransport(boolean on) throws Exception {
-        if (on) flexFirst();
+    @DisplayName("no request names endpoints or another tier, whatever is configured")
+    void noConfigurationNamesEndpointsOrAnotherTier(boolean refresh) throws Exception {
+        PlatformIntlProperties intl = bind(java.util.Map.of("PLATFORM_INTL_PRICE_LIST_REFRESH", String.valueOf(refresh),
+                "PLATFORM_INTL_FLEX_FIRST", "true", "PLATFORM_INTL_FLEX_ORDER", "deepinfra/fp8/flex,azure",
+                "platform.intl.flex-first", "true", "platform.intl.flex-order", "deepinfra/fp8/flex,azure"));
+        factory.setPlatformIntlPropertiesForTest(intl);
+        factory.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl));
+        runAs(false);
+        ask(true);
+        ask(false);
+        PlatformAiUserScope.call(8L, () -> factory.getAuxChatModel().generate("hi"));
+        assertEquals(3, requests.size());
+        for (JsonNode r : requests) assertStandardTierNoOrder(r);
+        JsonNode ppt = JSON.readTree(factory.privacyProviderJson(PRO, "sk-or-v1-platform", base, false));
+        assertFalse(ppt.has("order") || ppt.toString().contains("flex"), ppt.toString());
+    }
+
+    @Test
+    @DisplayName("a busy or timed-out answer is one request")
+    void busyIsNotRetriedByTheTransport() throws Exception {
         runAs(true);
         for (int status : new int[]{429, 504}) {
             requests.clear();
@@ -662,23 +728,8 @@ class OpenRouterStandardPriceTest {
             assertEquals(status == 429 ? LlmErrorClassifier.Kind.RATE_LIMITED : LlmErrorClassifier.Kind.TRANSIENT,
                     LlmErrorClassifier.classify(error));
             assertEquals(1, requests.size());
-            assertEquals("default", requests.get(0).path("service_tier").asText());
-            assertEquals(on, requests.get(0).path("provider").has("order"));
+            assertStandardTierNoOrder(requests.get(0));
         }
-    }
-
-    @Test
-    @DisplayName("application.yml: off unless PLATFORM_INTL_FLEX_FIRST is set; the order can be overridden")
-    void flexFirstBindsFromTheShippedConfiguration() throws Exception {
-        PlatformIntlProperties shipped = bind(java.util.Map.of());
-        assertFalse(shipped.isFlexFirst());
-        assertEquals(List.of(), shipped.endpointOrder(PRO));
-        assertEquals(PRO, shipped.getDefaultModel());
-        assertEquals(new PlatformIntlProperties().getFlexOrder(), shipped.getFlexOrder());
-        PlatformIntlProperties set = bind(java.util.Map.of("PLATFORM_INTL_FLEX_FIRST", "true",
-                "PLATFORM_INTL_FLEX_ORDER", "a/flex,b"));
-        assertEquals(List.of("a/flex", "b"), set.endpointOrder(PRO));
-        assertEquals(List.of(), set.endpointOrder(FLASH));
     }
 
     private static PlatformIntlProperties bind(java.util.Map<String, Object> env) throws Exception {

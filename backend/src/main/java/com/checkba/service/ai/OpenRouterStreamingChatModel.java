@@ -413,14 +413,6 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return this;
     }
 
-    /** Endpoint slugs to try in turn; empty = OpenRouter chooses. */
-    private volatile List<String> endpointOrder = List.of();
-
-    OpenRouterStreamingChatModel withEndpointOrder(List<String> slugs) {
-        this.endpointOrder = List.copyOf(slugs);
-        return this;
-    }
-
     /** 每次发送前执行，抛异常即不发（平台通道的同意闸）；没有为 null。 */
     private volatile Runnable beforeSend;
 
@@ -586,9 +578,6 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         final OpenRouterStandardPrices prices = standardPrices;
         final OpenRouterStandardPrices.Price priceCap = prices == null ? null : prices.of(modelName);
         body = withMaxPrice(body, priceCap);
-        if (!endpointOrder.isEmpty()) {
-            body = withEndpointOrder(body, endpointOrder);
-        }
         // Default Flash writing keeps its small budget for output; explicit model reasoning is preserved.
         // The verified DeepSeek Flash disable control uses enabled=false, not an unsupported effort tier.
         if (maxOutputTokens != null && (reasoningEffort == null && "qwen/qwen3.7-flash".equals(modelName)
@@ -907,31 +896,13 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     }
 
     /**
-     * Standard tier only. Without it OpenRouter also routes open-weight models to flex and priority endpoints, and a
-     * standard slug in {@code provider.order} matches its tier siblings. A tier slug named in the order still counts.
+     * Standard tier only. Without it OpenRouter also routes open-weight models to endpoints of other tiers.
      */
     static String withStandardTier(String body) {
         try {
             return LENIENT.writeValueAsString(((ObjectNode) LENIENT.readTree(body)).put("service_tier", "default"));
         } catch (IOException | ClassCastException e) {
             log.warn("Could not add the service tier to request body: {}", e.getClass().getSimpleName());
-            return body;
-        }
-    }
-
-    /**
-     * Endpoints to try in turn. OpenRouter moves to the next one itself when an attempt fails before the first token, so
-     * there is no retry here.
-     */
-    static String withEndpointOrder(String body, List<String> slugs) {
-        try {
-            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
-            ObjectNode p = root.get("provider") instanceof ObjectNode o ? o : root.putObject("provider");
-            com.fasterxml.jackson.databind.node.ArrayNode order = p.putArray("order");
-            slugs.forEach(order::add);
-            return LENIENT.writeValueAsString(root);
-        } catch (IOException | ClassCastException e) {
-            log.warn("Could not add the endpoint order to request body: {}", e.getClass().getSimpleName());
             return body;
         }
     }

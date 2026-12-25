@@ -79,14 +79,13 @@ public class ChatModelFactory {
     void setStandardPricesForTest(OpenRouterStandardPrices p) { this.standardPrices = p; }
 
     /**
-     * Intl platform requests to OpenRouter ask for the standard tier, are capped at the model's standard price and, when
-     * {@code platform.intl.flex-first} is on, try the default model's endpoints in the configured order. Every other
-     * channel is left alone.
+     * Intl platform requests to OpenRouter ask for the standard tier and are capped at the model's standard price. Every
+     * other channel is left alone.
      */
     private OpenRouterStreamingChatModel atStandardPrice(OpenRouterStreamingChatModel model, String baseUrl,
-                                                        String modelId, boolean intl) {
+                                                        boolean intl) {
         if (!intl || !acceptsProviderRouting(baseUrl)) return model;
-        return model.withStandardPrices(standardPrices).withStandardTier().withEndpointOrder(intlProps().endpointOrder(modelId));
+        return model.withStandardPrices(standardPrices).withStandardTier();
     }
 
     /** Model the intl ToS safety net switches to: the catalogue default (already the intl default after filtering). */
@@ -782,7 +781,7 @@ public class ChatModelFactory {
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
                 platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId(), platform)
                         : zdrRoutingFor(target.modelId(), platform)));
-        atStandardPrice(model, baseUrl, target.modelId(), platform && !connection.bailian());
+        atStandardPrice(model, baseUrl, platform && !connection.bailian());
         return platform ? model.withBeforeSend(consentGate()) : model;
     }
 
@@ -890,7 +889,7 @@ public class ChatModelFactory {
         OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
         if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP);   // bailian/awdai_ returned null above
-        atStandardPrice(transport, baseUrl, modelId, platform);
+        atStandardPrice(transport, baseUrl, platform);
         return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts), modelId);
     }
 
@@ -1495,7 +1494,7 @@ public class ChatModelFactory {
                     config.getMaxRequestsPerHost(), effort, connection.bailian() ? null : forEndpoint(baseUrl, providerRoutingFor(modelId, true)));
             if (model instanceof OpenRouterStreamingChatModel or) {
                 or.withBeforeSend(consentGate());
-                atStandardPrice(or, baseUrl, modelId, !connection.bailian());
+                atStandardPrice(or, baseUrl, !connection.bailian());
             }
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or
                     ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP) : model;

@@ -27,11 +27,12 @@ import java.util.concurrent.TimeUnit;
  * usable here: the providers we are limited to can list above it (DeepSeek V4 Pro does), and a cap below them would
  * refuse every request.
  *
- * <p>The public list is read without a key, once a day, on the first request that needs it. It is kept in memory only:
- * a restart reads it again. While it cannot be read the last one read stays in use, and before the first read the copy
- * shipped with the app ({@value #BUNDLED}). A model that is on neither goes out without a cap.
+ * <p>By default the prices are those shipped with the app ({@value #BUNDLED}) and nothing is requested. With
+ * {@code platform.intl.price-list-refresh} on, the public list is read without a key, once a day, on the first request
+ * that needs it. It is kept in memory only: a restart reads it again. While it cannot be read the last one read stays in
+ * use, and before the first read the shipped copy. A model that is on neither goes out without a cap.
  *
- * <p>A cap can be out of date when a provider raises its price during the day, so callers ask {@link #afterRefusal}
+ * <p>A cap can be out of date when a provider raises its price, so callers ask {@link #afterRefusal}
  * when a capped request finds no provider.
  */
 @Service
@@ -83,7 +84,7 @@ public class OpenRouterStandardPrices {
 
     /**
      * Same, but only from a list read within the last day. For callers that cannot send a refused request again (AI PPT
-     * runs in another process), where an out-of-date cap would block every call.
+     * runs in another process), where an out-of-date cap would block every call. Always null while the list is not read.
      */
     public Price ofToday(String modelId) {
         readIfDue();
@@ -91,7 +92,8 @@ public class OpenRouterStandardPrices {
     }
 
     /**
-     * A request capped at {@code used} found no provider. Reads the list again (at most every ten minutes) and says how to
+     * A request capped at {@code used} found no provider. Without {@code price-list-refresh}: send it once more without a
+     * cap, nothing is read. With it: reads the list again (at most every ten minutes) and says how to
      * send the request once more: with the new cap when it changed; without a cap when it did not, or could not be read,
      * and {@code used} came from the shipped copy or a list older than a day. Null = the cap is not the reason.
      */
@@ -139,7 +141,9 @@ public class OpenRouterStandardPrices {
         read();
     }
 
+    /** The only way to the price list. */
     private void read() {
+        if (!intl.isPriceListRefresh()) return;
         try {
             CompletableFuture.runAsync(this::fetch, OpenRouterStandardPrices::startDaemon).get(waitMs, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
