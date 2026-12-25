@@ -36,6 +36,11 @@ public class PlatformIntlProperties {
             "DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake"));
     /** Per-model {@code provider.only} allow-list (keys are model ids; yml keys need "[...]"). */
     private Map<String, List<String>> onlyProviders = new LinkedHashMap<>();
+    /**
+     * Off by default: price caps come from the list shipped with the app and OpenRouter's list is never requested.
+     * On: it is read once a day, see {@link com.checkba.service.ai.OpenRouterStandardPrices}.
+     */
+    private boolean priceListRefresh = false;
 
     public String getDefaultModel() { return defaultModel; }
     public void setDefaultModel(String v) { this.defaultModel = v; }
@@ -49,6 +54,9 @@ public class PlatformIntlProperties {
     public void setIgnoreProviders(List<String> v) { this.ignoreProviders = v; }
     public Map<String, List<String>> getOnlyProviders() { return onlyProviders; }
     public void setOnlyProviders(Map<String, List<String>> v) { this.onlyProviders = v; }
+
+    public boolean isPriceListRefresh() { return priceListRefresh; }
+    public void setPriceListRefresh(boolean v) { this.priceListRefresh = v; }
 
     /**
      * Closed-weight family (Anthropic, OpenAI, Google, {@code ~} aliases included). Whether such a model is offered is

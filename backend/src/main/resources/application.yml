@@ -957,6 +957,10 @@ platform:
       "[moonshotai/kimi-k3]": [Together, Fireworks, Amazon Bedrock, Nebius, DeepInfra, Parasail, BaseTen]
       "[x-ai/grok-4.3]": [xAI]
       "[deepseek/deepseek-v4-flash]": [DeepInfra, Azure]
+    # 请求带 service_tier=default 与价格上限（provider.max_price）。上限默认只用随包的价目表
+    # （resources/ai/openrouter-standard-prices.json），不发任何读取请求；打开后每天读一次 OpenRouter 公开的价目表
+    # （不带密钥、不含内容），读不到沿用上次的或随包那份。
+    price-list-refresh: ${PLATFORM_INTL_PRICE_LIST_REFRESH:false}
 
 # 闭源权重模型（Anthropic / OpenAI / Google，含 ~ 别名）的区域规则（item 302，2026-12-17 GM 批准）。
 # 官网 lib/platform-ai/ai-region.ts 是事实来源（开关 + 国家清单 + 服务端看到的国家），这里是桌面端的离线副本，
