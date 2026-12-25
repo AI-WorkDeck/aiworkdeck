@@ -1365,9 +1365,11 @@ public class ProjectFileService {
     }
 
     /** 挑出「可能是同一个磁盘位置」的写法：不分大小写、不分 Unicode 组合形式，与系统语言无关。只用来挑候选，以磁盘为准。 */
-    private static String foldPath(String path) {
-        return java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC)
+    static String foldPath(String path) {
+        String folded = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC)
                 .toLowerCase(java.util.Locale.ROOT).toUpperCase(java.util.Locale.ROOT);
+        // 有些字母转成大写会拆成「字母 + 附加符号」，最后再归一一次，两种写法才对得上
+        return java.text.Normalizer.normalize(folded, java.text.Normalizer.Form.NFD);
     }
 
     private List<ProjectFile> getAllChildrenIncludingDeleted(Long projectId, Long parentId) {
