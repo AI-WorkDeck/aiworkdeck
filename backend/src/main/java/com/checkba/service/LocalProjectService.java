@@ -756,9 +756,11 @@ public class LocalProjectService {
         // 一次拉全量行并自愈历史并发重复行与噪声目录行
         List<ProjectFile> existingRows = healExistingRows(projectId, projectFileRepository.findByProjectId(projectId));
         Map<String, ProjectFile> rowIndex = new HashMap<>(Math.max(16, existingRows.size() * 2));
+        Map<String, ProjectFile> liveByFoldedName = new HashMap<>(Math.max(16, existingRows.size() * 2));
         Map<Long, Integer> maxSortByParent = new HashMap<>();
         for (ProjectFile f : existingRows) {
             Long normParent = normalizeParentId(f.getParentId());
+            if (!Boolean.TRUE.equals(f.getIsDeleted())) liveByFoldedName.put(rowKey(normParent, foldName(f.getName())), f);
             String key = rowKey(normParent, f.getName());
             ProjectFile prev = rowIndex.get(key);
             // 同键多行时非删除行优先
@@ -853,6 +855,21 @@ public class LocalProjectService {
                     continue;
                 }
                 if (row == null) {
+                    ProjectFile renamed = sameEntryUnderOldSpelling(liveByFoldedName, parentId, entry, false);
+                    if (renamed != null) {
+                        try {
+                            ProjectFile saved = projectFileService.relinkExternallyMoved(
+                                    renamed.getId(), parentId, fileName, logicalPath, userId);
+                            saved.setFileSize(entry.attrs().size());
+                            filesToSave.add(saved);
+                            rowIndex.put(rowKey(parentId, fileName), saved);
+                            stats.imported++;
+                            stats.changed++;
+                            continue;
+                        } catch (Exception e) {
+                            log.warn("外部改名对齐失败，按新文件导入: {} ({})", LogSafe.chars(entry.path()), LogSafe.why(e));
+                        }
+                    }
                     ProjectFile moved = claimMovedRow(vanished, parentId, fileName, entry.attrs().size());
                     if (moved != null) {
                         try {
@@ -913,6 +930,24 @@ public class LocalProjectService {
                 if (row != null && !Boolean.TRUE.equals(row.getIsFolder()) && !Boolean.TRUE.equals(row.getIsDeleted())) {
                     log.warn("导入文件夹失败，跳过子树: {} (同名文件已存在)", LogSafe.chars(entry.path()));
                     continue;
+                }
+                ProjectFile renamed = row != null ? null : sameEntryUnderOldSpelling(liveByFoldedName, parentId, entry, true);
+                if (renamed != null) {
+                    // 沿用原来那一行；里面的文件按 parentId + 名字认回各自的行，filePath 随后更新
+                    String oldName = renamed.getName();
+                    try {
+                        renamed.setName(dirName);
+                        renamed.setUpdatedAt(LocalDateTime.now());
+                        transactionTemplate.executeWithoutResult(status -> projectFileRepository.save(renamed));
+                        rowIndex.put(rowKey(parentId, dirName), renamed);
+                        stats.imported++;
+                        stats.changed++;
+                        nextLevel.add(new DirLevelNode(entry.path(), renamed.getId(), childDepth));
+                        continue;
+                    } catch (Exception e) {
+                        renamed.setName(oldName);
+                        log.warn("外部改名对齐失败，按新文件夹导入: {} ({})", LogSafe.chars(entry.path()), LogSafe.why(e));
+                    }
                 }
                 if (!isValidNodeName(dirName)) {
                     log.warn("导入文件夹失败，跳过非法名称: {}", LogSafe.chars(entry.path()));
@@ -1196,6 +1231,25 @@ public class LocalProjectService {
             hit = f;
         }
         return hit;
+    }
+
+    /**
+     * 磁盘上这一项在库里没有同名行时，找它改名前的那一行：同一文件夹里名字只差大小写（或 Unicode 写法）、
+     * 而且旧名字在磁盘上指的就是这一项。两个真不同的文件（分大小写的磁盘）回 null。
+     */
+    private static ProjectFile sameEntryUnderOldSpelling(Map<String, ProjectFile> liveByFoldedName, Long parentId,
+                                                         DiskEntry entry, boolean folder) {
+        ProjectFile row = liveByFoldedName.get(rowKey(normalizeParentId(parentId), foldName(entry.name())));
+        if (row == null || Boolean.TRUE.equals(row.getIsFolder()) != folder) return null;
+        try {
+            return Files.isSameFile(entry.path(), entry.path().resolveSibling(row.getName())) ? row : null;
+        } catch (IOException | java.nio.file.InvalidPathException e) {
+            return null; // 旧名字已经不在：由 claimMovedRow 按外部移动处理
+        }
+    }
+
+    private static String foldName(String name) {
+        return java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
     }
 
     private static String extensionOf(String name) {
