@@ -33,7 +33,7 @@ await page.evaluate(() => {
 })
 await page.reload(); await sleep(5000)
 execFileSync('/usr/bin/open', ['-a', exe.replace(/\/Contents\/.*/, ''), matter])
-await page.waitForFunction(() => document.querySelectorAll('.sidebar-left .tree-item').length > 5, { timeout: 90000 }).catch((e) => console.log(e.message))
+await page.waitForFunction(() => /Harbour/.test(document.querySelector('.project-name-edit, .project-name')?.textContent || ''), { timeout: 60000 }).catch((e) => console.log(e.message))
 await sleep(3000); shot('01-open')
 fs.writeFileSync(path.join(out, 'state.json'), JSON.stringify(await page.evaluate(() => ({ url: location.href, text: document.body.innerText.slice(0, 1500), keys: Object.keys(localStorage) })), null, 1))
 const { default: run } = await import('./shots.mjs')

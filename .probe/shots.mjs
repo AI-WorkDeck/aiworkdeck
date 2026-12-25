@@ -7,6 +7,10 @@ export default async function ({ page, out, sleep, wall, shot, spawn, execFileSy
     await sleep(500)
   }
   const row = async (text) => { const h = await page.evaluateHandle((t) => [...document.querySelectorAll('.sidebar-left .tree-item')].find((e) => e.textContent.includes(t)), text); await h.asElement().click(); await sleep(1200) }
+  console.log('diag', JSON.stringify(await page.evaluate(async () => ({ bridge: !!window.checkbaDesktop?.glass, set: await window.checkbaDesktop?.glass?.set('frosted'), media: ['(prefers-reduced-transparency: reduce)', '(prefers-contrast: more)', '(forced-colors: active)', '(prefers-reduced-motion: reduce)'].map((q) => matchMedia(q).matches), size: [innerWidth, innerHeight, devicePixelRatio] }))))
+  await page.click('.theme-btn'); await sleep(400); shot('02-appearance'); console.log('items', await page.evaluate(() => [...document.querySelectorAll('.theme-menu .theme-menu-item')].map((e) => e.textContent.trim()).join('|')))
+  await page.evaluate(() => document.querySelector('.theme-menu-mask').click()); await sleep(300)
+  if (!(await page.$('.sidebar-left .tree-item'))) { await page.evaluate(() => [...document.querySelectorAll('.rail-btn')].find((b) => /Files/.test(b.textContent)).click()); await sleep(1500) }
   await row('Timeline').catch((e) => console.log(e.message))
   const state = () => page.evaluate(() => [document.documentElement.getAttribute('data-theme'), document.documentElement.getAttribute('data-glass'), document.documentElement.hasAttribute('data-glass-window')].join(' '))
   for (const w of ['valley.jpg', 'dunes.jpg', 'white.png', 'black.png', 'busy.png']) {
