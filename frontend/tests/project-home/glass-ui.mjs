@@ -119,6 +119,11 @@ await Promise.all([0, 1, 2].map(async (lane) => {
     await page.click('.project-switcher')
     await new Promise((done) => setTimeout(done, 400))
     await page.screenshot({ path: `${out}/${name}-menu.png` })
+    const opening = await page.evaluate(() => { const m = document.querySelector('.switcher-menu').getBoundingClientRect(); const p = document.querySelector('.sidebar-left'); return { cut: p.style.clipPath.startsWith('path'), inside: m.right <= p.getBoundingClientRect().right } })
+    assert.deepEqual(opening, shot.glass === 'off' ? { cut: false, inside: false } : { cut: true, inside: true })
+    await page.evaluate(() => document.querySelector('.switcher-mask').click())
+    await new Promise((done) => setTimeout(done, 100))
+    assert.equal(await page.evaluate(() => document.querySelector('.sidebar-left').style.clipPath), '', 'closed again')
     assert.deepEqual(page.errors, [])
     await page.close()
   }
