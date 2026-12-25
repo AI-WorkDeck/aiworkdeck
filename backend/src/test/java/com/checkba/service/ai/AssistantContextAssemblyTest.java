@@ -185,14 +185,17 @@ class AssistantContextAssemblyTest {
     }
 
     @Test
-    void theAssistantIsToldToRememberInTheLawyersOwnWords() {
-        bothLanguages(false, "最多 500 字，用律师的原话或贴近原话", "up to 500 characters, in the lawyer's own words or close to them");
+    void theAssistantIsToldThatOnlyTheLawyerCanSaveAMemory() {
+        bothLanguages(false, "律师要你忘掉或删掉记住的事时，直说没有删，可以在你的「记忆」页删除",
+                "say that nothing was deleted and that they can delete it on your Memory page; never say you have forgotten it");
+        bothLanguages(false, "你不能自己存记忆。律师以“记住：”开头发一条消息，或在你的「记忆」页添加，才会存",
+                "you cannot save a memory yourself. The lawyer saves one by starting a message with \"Remember:\" or on your Memory page");
     }
 
     /** 只读模式没有记事、交办、写草稿的工具，不许诺做得到。 */
     @Test
     void theAssistantIsToldWhatItCanDoOnlyWhereItHasTheToolsForIt() {
-        bothLanguages(false, "你在这里能做的：看你负责的案件、记事、设交办、写新的草稿", "What you can do here: read the matters you look after, remember things");
+        bothLanguages(false, "你在这里能做的：看你负责的案件、设交办、写新的草稿", "What you can do here: read the matters you look after, set standing instructions");
     }
 
     @Test
@@ -210,7 +213,7 @@ class AssistantContextAssemblyTest {
         chatWithAssistant();
         String s = assemble("conv", AgentMode.ASK);
         assertTrue(s.contains("read_matter_file"));
-        assertFalse(s.contains("assistant_remember") || s.contains("matterId"));
+        assertFalse(s.contains("assistant_remember") || s.contains("assistant_forget") || s.contains("matterId"));
     }
 
     @Test
