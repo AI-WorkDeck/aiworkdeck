@@ -415,10 +415,11 @@ class ProjectFileNameCaseTest {
         ProjectFile b = row(null, "report.docx", key("report.docx"), false, otherInBin);
 
         // 分大小写的盘上它们是两个文件，各删各的
-        assertEquals(ignoresCase ? List.of() : List.of(root.resolve("Report.docx")), service.diskPathsForPurge(a.getId()));
+        List<Path> handedToTrash = service.diskPathsForPurge(a.getId());
         tx(() -> { service.permDelete(a.getId(), 1L); return null; });
         assertTrue(files.findById(a.getId()).isEmpty());
         assertEquals("body", content(b.getId()));
+        assertEquals(ignoresCase ? List.of() : List.of(root.resolve("Report.docx")), handedToTrash);
         assertEquals(1, names(root).size());
 
         tx(() -> { service.permDelete(b.getId(), 1L); return null; });
