@@ -18,6 +18,8 @@ public final class ChineseAddressRecognizer {
             + "(?:\\h*[：:]\\h*(?:(?:为|是|位于)\\h*)?|\\h*(?:为|是|位于)\\h*|\\h+)");
     private static final String DESTINATION = "位于|坐落于|居住于|住在|迁至|寄至|送至|运至|运抵|交付至";
     private static final Pattern CONTEXT = Pattern.compile("(?:" + DESTINATION + "|在)\\h*");
+    // 「江苏省昆山市运至甲方厂区」: a delivery verb after the place does not make the place a mere introduction.
+    private static final Pattern LEAD = Pattern.compile("位于|坐落于|居住于|住在|迁至|寄至|送至|在");
     private static final Pattern BOUNDARY = Pattern.compile("(?:^|[\\r\\n，,。；;：:])\\h*", Pattern.MULTILINE);
     private static final Pattern STOP = Pattern.compile(
             "[\\r\\n，,。；;：:！？!?\\t]|(?:法定代表人|负责人|联系人|联系电话|电话|手机号码|手机号|手机|邮编|电子邮箱|邮箱|统一社会信用代码|注册资本|经营范围|公司名称|企业名称|身份证号码|身份证号|出生日期|性别|民族|现住址|曾用名|姓名|传真|邮政编码|开户银行|开户行|银行账号|甲方|乙方|(?:共同)?(?:原告|被告|第三人|申请执行人|被执行人|申请人|被申请人|上诉人|被上诉人)\\h*(?:[0-9０-９一二三四五六七八九十百零〇两]+|[（(]\\h*[0-9０-９一二三四五六七八九十百零〇两]+\\h*[）)])?(?:\\h*[（(](?:自然人|反诉原告|反诉被告)[）)])?)\\h*(?:[：:]|(?=\\h))"
@@ -43,6 +45,10 @@ public final class ChineseAddressRecognizer {
     // 「3批」「第2阶段」 are quantities, not house numbers.
     private static final Pattern QUANTITY = Pattern.compile(
             "[0-9０-９]+(?:[个台套批次件份吨名部辆箱米天日月年周%％]|公斤|小时|阶段)|[一二三四五六七八九十两]+(?:[批次]|阶段)");
+    // 吴中区, 木渎镇, 科技南路 as opposed to 甲方厂区, 乡镇, 道路: with one of these the phrase stays hidden, number or not.
+    private static final Pattern REAL_PLACE = Pattern.compile(NAMED + "|街道|(?<![超城])市(?![场价政值])|县|(?<![城乡])镇|(?<![农乡])村|(?<![城])乡(?![镇村])|街|巷|胡同"
+            + "|(?<![道线电通铁公管网回思销])路|(?<![厂园小社地库校片港景活工车公住宿储险装用作])区(?![域别分])");
+    private static final Pattern DIGIT = Pattern.compile("[0-9０-９零一二三四五六七八九十]");
     private static final Pattern PLACE = Pattern.compile("[街路巷弄道村镇乡园区城]|广场|公寓|大厦|中心|写字楼|" + FIELD_POSTAL_DETAIL.pattern());
     private static final Pattern SUFFIX = Pattern.compile("(?:特别行政区|自治区|自治州|自治县|自治旗|地区|省|市|区|县|旗|盟)$");
 
@@ -61,7 +67,10 @@ public final class ChineseAddressRecognizer {
         return spans.stream().distinct().toList();
     }
 
-    private static void add(String text, int start, boolean field, List<Span> spans) {
+    private static void add(String text, int start, boolean field, List<Span> spans) { add(text, start, field, false, spans); }
+
+    /** @param numbered a time limit was cut off in front, so the phrase did have a number */
+    private static void add(String text, int start, boolean field, boolean numbered, List<Span> spans) {
         var stop = STOP.matcher(text);
         int limit = stop.find(start) ? stop.start() : text.length();
         if (limit - start > 512) return;
@@ -75,11 +84,12 @@ public final class ChineseAddressRecognizer {
         if (!field) {
             int cut = timeLimitEnd(candidate);
             // Judge only what follows the time limit; the span starts there as well.
-            if (cut > 0) { add(text, sourceIndex(text, start, cut), false, spans); return; }
+            if (cut > 0) { add(text, sourceIndex(text, start, cut), false, true, spans); return; }
         }
         int adminEnd = administrativeEnd(candidate, null);
-        var lead = CONTEXT.matcher(candidate);
-        if (lead.find() && lead.end() <= adminEnd) return;
+        boolean realPlace = REAL_PLACE.matcher(candidate).find();
+        var lead = LEAD.matcher(candidate);
+        if (lead.find() && lead.end() <= adminEnd && !(numbered && realPlace)) return;
         var detail = DETAIL.matcher(candidate).region(adminEnd, candidate.length());
         int end = detail.lookingAt() ? detail.end() : adminEnd;
         if (end > adminEnd) {
@@ -95,13 +105,13 @@ public final class ChineseAddressRecognizer {
         // A lone room number needs an explicit address field; full addresses keep it.
         if (!field && adminEnd == 0
                 && candidate.matches("[A-Za-z0-9０-９零一二三四五六七八九十百甲乙丙丁之至\\-—]{1,16}房")) return;
-        if (!field && adminEnd == end) {
+        if (!field && adminEnd == end && !(numbered && realPlace)) {
             List<String> levels = new ArrayList<>();
             administrativeEnd(candidate, levels);
             if (levels.size() < 2) return;
         }
-        String numbers = candidate.matches(".*(?:" + NAMED + ").*") ? candidate : QUANTITY.matcher(candidate).replaceAll("");
-        if (!field && adminEnd == 0 && !numbers.matches(".*[0-9０-９零一二三四五六七八九十].*")) return;
+        if (!field && adminEnd == 0 && !DIGIT.matcher(QUANTITY.matcher(candidate).replaceAll("")).find()
+                && !(realPlace && (numbered || DIGIT.matcher(candidate).find()))) return;
         spans.add(new Span(start, start + original.length()));
     }
 

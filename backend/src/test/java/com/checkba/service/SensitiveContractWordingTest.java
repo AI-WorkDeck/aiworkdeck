@@ -3,6 +3,7 @@
 package com.checkba.service;
 
 import com.checkba.service.sensitive.SensitiveTextEngine;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -89,7 +90,7 @@ class SensitiveContractWordingTest {
         "第2批设备运抵甲方厂区。", "收到定金后90日内由乙方将设备运抵甲方厂区。",
         "乙方应在收到定金后90日内将设备运抵甲方厂区，并在到货后30日内完成安装。",
         "乙方应在收到定金后90日内将设备运至甲方住所地厂区，并在到货后30日内完成安装。", "共3批货物分别运抵甲方厂区。", "每周清扫3次小区。", "每年2次检查厂区消防通道。",
-        "在第2阶段完成厂区道路。", "自2026年1月1日起三年内不得在该地区从事同类业务。"
+        "在第2阶段完成厂区道路。", "乙方将3台设备发往甲方厂区。", "卖方将5吨钢材运往甲方园区。", "乙方将2批货物送到施工区。", "自2026年1月1日起三年内不得在该地区从事同类业务。"
     })
     void timeLimitsAndQuantitiesAreNotAddresses(String text) {
         unchanged(text);
@@ -119,6 +120,29 @@ class SensitiveContractWordingTest {
         var engine = engine();
         engine.learn(text);
         assertFalse(engine.apply(text).contains("幸福路8号"), engine.apply(text));
+    }
+
+    static Stream<org.junit.jupiter.params.provider.Arguments> placesWithoutANumber() {
+        return Stream.of("深圳市南山区粤海街道", "杭州市西湖区留下街道", "苏州市吴中区木渎镇", "深圳市南山区科技南路", "海淀区中关村", "吴中区", "木渎镇",
+                        "科技南路", "江苏省昆山市", "桐庐县富春江镇", "高新区", "大望村", "长安街", "自在路")
+                .flatMap(place -> Stream.of("乙方将3台设备发往%s。", "乙方将2批货物寄往%s。", "卖方将5吨钢材运往%s。", "乙方应在30日内将3台设备发往%s。",
+                        "乙方将3台设备送到%s。", "乙方将3台设备交付到%s。", "第2批设备安装于%s。", "3批货物存放于%s。", "乙方应在3日内从%s运至甲方厂区。",
+                        "乙方应在3日内将货物从%s运至甲方厂区。", "在一个工作日内将样品卸在%s。", "乙方应在收到定金后90日内将设备运抵%s。")
+                        .map(t -> org.junit.jupiter.params.provider.Arguments.of(t.formatted(place), place)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("placesWithoutANumber")
+    void placesWithoutANumberStayHiddenAsBefore(String text, String place) {
+        var engine = engine();
+        engine.learn(text);
+        assertFalse(engine.apply(text).contains(place), engine.apply(text));
+    }
+
+    @Test
+    void aPlaceOfDepartureStaysHidden() {
+        var engine = engine();
+        assertFalse(engine.apply("乙方从江苏省昆山市运至甲方厂区。").contains("昆山"));
     }
 
     @ParameterizedTest
