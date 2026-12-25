@@ -215,7 +215,9 @@ class PptxGenerateNamingTest {
     void aCompletedDeckIsSavedNextToTheOriginal() throws Exception {
         ProjectFile original = existing("汇报.pptx");
         PptxTools tools = bareTools();
-        Path temp = Files.createTempFile(root, "retry-", ".tmp");
+        Path temp = tools.tempNextTo(PROJECT, null, "汇报 (补全).pptx");
+        assertEquals(root, temp.getParent(), "the temporary file is in the destination folder (same disk)");
+        assertTrue(temp.getFileName().toString().startsWith("~$awd-pptx-"));
         Files.write(temp, NEW);
         ProjectFile made = tools.saveRegeneratedDeck(temp, PROJECT, null, "汇报 (补全).pptx", "svc-1", "en");
         assertEquals("汇报 (补全).pptx", made.getName());
@@ -223,7 +225,7 @@ class PptxGenerateNamingTest {
         assertArrayEquals(OLD, Files.readAllBytes(root.resolve("汇报.pptx")), "the original is not overwritten");
         assertEquals("en", cn.hutool.json.JSONUtil.parseObj(files.findById(made.getId()).orElseThrow().getMetaJson())
                 .getStr(PptxTools.LANGUAGE_META));
-        Path again = Files.createTempFile(root, "retry-", ".tmp");
+        Path again = tools.tempNextTo(PROJECT, null, "汇报 (补全).pptx");
         Files.write(again, NEW);
         assertEquals("汇报 (补全) (1).pptx", tools.saveRegeneratedDeck(again, PROJECT, null, "汇报 (补全).pptx", "svc-1", "en").getName());
         assertEquals(original.getId(), files.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT, null, "汇报.pptx").orElseThrow().getId());

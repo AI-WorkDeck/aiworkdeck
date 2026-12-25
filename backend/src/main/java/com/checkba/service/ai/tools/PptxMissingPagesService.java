@@ -62,6 +62,8 @@ public class PptxMissingPagesService {
     /** 「汇报.pptx」 → 「汇报 (补全).pptx」 / "deck.pptx" → "deck (completed).pptx"; the free-name rule adds (n) if taken. */
     static String completedName(String original) {
         String base = original == null || original.isBlank() ? "presentation" : original.replaceAll("(?i)\\.pptx$", "");
+        // 补全过的再补一次不叠后缀：「汇报 (补全) (1)」→「汇报」
+        base = base.replaceAll("( \\((补全|completed)\\)( \\(\\d+\\))?)+$", "");
         return base + com.checkba.service.LangText.of(" (补全)", " (completed)") + ".pptx";
     }
 
@@ -83,18 +85,35 @@ public class PptxMissingPagesService {
         Path temp = null;
         try {
             PptxServiceClient.ModelConfig config = pptxTools.buildModelConfig(null);
-            temp = Files.createTempFile("awd-ppt-retry-", ".pptx");
+            String name = completedName(original.getName());
+            // 临时文件放在目标文件夹里：定名是原子改名，不能跨盘
+            temp = pptxTools.tempNextTo(projectId, original.getParentId(), name);
             final String finalTaskId = taskId;
             PptxServiceClient.PptxGenerationResult result = pptxServiceClient.regenerateMissingPages(serviceProjectId,
                     language, temp.toString(), config, exportEditable, (progress, stage, message) -> {
                         if (finalTaskId != null) backgroundTaskService.updateProgress(finalTaskId, progress, message, stage);
                     });
             if (!result.isSuccess()) {
-                if (taskId != null) backgroundTaskService.failTask(taskId, result.getError());
-                return "错误：PPTX 生成失败: " + result.getError();
+                // 出图失败带原因码（不含内容）；其他错误的原文可能带服务器路径，换成通用的话
+                String error = result.getError() != null && result.getError().startsWith("Image generation failed")
+                        ? result.getError() : "missing-slide retry failed";
+                if (result.getError() != null && !result.getError().equals(error)) {
+                    log.warn("Missing-slide retry failed: {}", LogSafe.chars(result.getError()));
+                }
+                if (taskId != null) backgroundTaskService.failTask(taskId, error);
+                return "错误：PPTX 生成失败: " + error;
             }
-            ProjectFile file = pptxTools.saveRegeneratedDeck(temp, projectId, original.getParentId(),
-                    completedName(original.getName()), serviceProjectId, language);
+            ProjectFile file;
+            try {
+                file = pptxTools.saveRegeneratedDeck(temp, projectId, original.getParentId(), name, serviceProjectId, language);
+            } catch (Exception e) {
+                // 异常文字里有服务器路径，不回给用户（#2649 同款）
+                log.warn("Completed PPTX could not be saved in project {}", projectId, LogSafe.trace(e));
+                String reason = com.checkba.service.LangText.of("PPT 已生成，但补好的文件没能存进项目文件夹，原文件没有改动。请再试一次。",
+                        "The presentation was generated, but the completed file could not be saved to the project folder. The original file was not changed. Try again.");
+                if (taskId != null) backgroundTaskService.failTask(taskId, reason);
+                return com.checkba.service.LangText.of("错误：", "Error: ") + reason;
+            }
             // 本次请求的会话刷新文件列表：这里在后台线程上，不能从线程取会话（#2649 同款）
             editorBridgeService.sendClientAction("refresh_files", conversationId, null);
             if (taskId != null) backgroundTaskService.completeTask(taskId, serviceProjectId);
@@ -114,8 +133,11 @@ public class PptxMissingPagesService {
             return com.checkba.service.ai.PptOutcome.notStarted(e.getFeature(), e.getMessage());
         } catch (Exception e) {
             log.error("Missing-page retry failed", LogSafe.trace(e));
-            if (taskId != null) backgroundTaskService.failTask(taskId, e.getMessage());
-            return "错误：PPTX 生成过程中出错: " + e.getMessage();
+            // 异常文字可能带服务器路径：只在日志里，回给用户的是一句通用的话
+            String reason = com.checkba.service.LangText.of("补页时出错，原文件没有改动。请再试一次。",
+                    "Something went wrong while adding the missing slides. The original file was not changed. Try again.");
+            if (taskId != null) backgroundTaskService.failTask(taskId, reason);
+            return com.checkba.service.LangText.of("错误：", "Error: ") + reason;
         } finally {
             if (temp != null) {
                 try { Files.deleteIfExists(temp); } catch (Exception ignored) { }

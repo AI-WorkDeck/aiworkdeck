@@ -555,6 +555,16 @@ public class PptxTools implements AgentToolComponent {
     }
 
     /**
+     * 新文件要落进的那个文件夹里的临时文件（~$ 开头，文件夹监听、版本记录、检索都忽略）。必须和目标同一个文件夹：
+     * 定名时是原子改名，跨盘（系统临时目录在 C:、项目在 D: 或外接盘）做不了。
+     */
+    Path tempNextTo(Long projectId, Long parentId, String name) throws java.io.IOException {
+        Path folder = storageResolver.resolve(projectFileService.availablePlace(projectId, parentId, name).filePath()).getParent();
+        Files.createDirectories(folder);
+        return folder.resolve("~$awd-pptx-" + UUID.randomUUID() + ".tmp");
+    }
+
+    /**
      * 补好缺页的整份演示文稿存成一个新文件（同一文件夹、不占用已有名字），原文件不动：
      * 原文件生成后可能被用户或 AI 改过，编辑器里也可能有没保存的修改，整份覆盖会把这些改动冲掉。
      */

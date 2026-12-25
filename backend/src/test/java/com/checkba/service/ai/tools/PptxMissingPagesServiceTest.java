@@ -38,6 +38,7 @@ class PptxMissingPagesServiceTest {
     private ProjectFileService files;
     private EditorBridgeService bridge;
     private PptxMissingPagesService service;
+    @org.junit.jupiter.api.io.TempDir Path projectFolder;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -60,6 +61,8 @@ class PptxMissingPagesServiceTest {
         made.setId(91L);
         made.setName("汇报 (补全).pptx");
         when(tools.saveRegeneratedDeck(any(), eq(42L), eq(3L), anyString(), eq("svc-1"), any())).thenReturn(made);
+        when(tools.tempNextTo(eq(42L), eq(3L), anyString()))
+                .thenAnswer(call -> projectFolder.resolve("~$awd-pptx-test.tmp"));
     }
 
     @AfterEach
@@ -104,6 +107,45 @@ class PptxMissingPagesServiceTest {
         assertEquals(91L, p.get("fileId"));
         assertEquals("汇报 (补全).pptx", p.get("fileName"));
         assertEquals("汇报.pptx", p.get("savedAsNewOf"));
+    }
+
+    /** The regenerated deck is written next to its destination: the final rename is atomic and cannot cross disks. */
+    @Test
+    void theDeckIsWrittenInsideTheDestinationFolder() throws Exception {
+        deck("{\"pptxServiceProjectId\":\"svc-1\"}");
+        service.retry(42L, 7L, "conv", 5L, false, "zh");
+        verify(tools).tempNextTo(42L, 3L, "汇报 (补全).pptx");
+        verify(client).regenerateMissingPages(eq("svc-1"), eq("zh"), eq(projectFolder.resolve("~$awd-pptx-test.tmp").toString()),
+                any(), eq(false), any());
+        verify(tools).saveRegeneratedDeck(eq(projectFolder.resolve("~$awd-pptx-test.tmp")), eq(42L), eq(3L), anyString(), eq("svc-1"), any());
+    }
+
+    /** A save that fails (e.g. a move across disks) says so in plain words, without server paths, and keeps the original. */
+    @Test
+    void aFailedSaveDoesNotShowServerPaths() throws Exception {
+        deck("{\"pptxServiceProjectId\":\"svc-1\"}");
+        org.mockito.Mockito.doThrow(new java.nio.file.AtomicMoveNotSupportedException("/tmp/awd-1.pptx", "/Volumes/NAS/projects/42/x.pptx",
+                "Cross-device link")).when(tools).saveRegeneratedDeck(any(), any(), any(), anyString(), anyString(), any());
+        String out = service.retry(42L, 7L, "conv", 5L, false, "zh");
+        assertTrue(!out.contains("/tmp") && !out.contains("/Volumes") && !out.contains("Cross-device"), out);
+        assertEquals("SAVE_FAILED", PptOutcome.payload(out, null).get("code"));
+        verify(files, never()).overwriteBinaryContent(any(), any(), any(), any());
+    }
+
+    @Test
+    void anUnexpectedErrorIsReportedWithoutItsText() {
+        deck("{\"pptxServiceProjectId\":\"svc-1\"}");
+        org.mockito.Mockito.doThrow(new IllegalStateException("boom at /srv/data/projects/42"))
+                .when(client).regenerateMissingPages(anyString(), any(), anyString(), any(), anyBoolean(), any());
+        String out = service.retry(42L, 7L, "conv", 5L, false, "zh");
+        assertTrue(out.startsWith("错误：") && !out.contains("/srv") && !out.contains("boom"), out);
+    }
+
+    @Test
+    void aCompletedDeckDoesNotStackTheSuffix() {
+        assertEquals("汇报 (补全).pptx", PptxMissingPagesService.completedName("汇报 (补全).pptx"));
+        assertEquals("汇报 (补全).pptx", PptxMissingPagesService.completedName("汇报 (补全) (1).pptx"));
+        assertEquals("汇报 (1) (补全).pptx", PptxMissingPagesService.completedName("汇报 (1).pptx"));
     }
 
     @Test
