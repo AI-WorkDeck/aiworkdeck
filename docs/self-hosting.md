@@ -31,6 +31,9 @@ OCR, PPT, and speech sidecars are not part of the minimal stack; see docker-side
 
 ```bash
 git clone https://github.com/AI-WorkDeck/aiworkdeck.git && cd aiworkdeck
+# 服务器只跑发行标签，不跑 master（标签见 GitHub Releases，例如 v0.98.0）
+# Run a release tag on a server, never master (tags are listed on GitHub Releases, e.g. v0.98.0)
+git checkout v0.98.0
 
 # 1. 数据库：改掉默认口令再起（只发布到 127.0.0.1）
 export DB_PASSWORD='换成强口令'
@@ -101,6 +104,21 @@ this folder together with the backend.
   model channels and billing still need an AI WorkDeck account. Do not enable the mock model on a server; it is
   restricted to the `dev` profile. With no model configured the AI only says "it did not succeed, retry", without
   pointing to Settings.
+
+## 升级 / Updating
+
+新版本发布后（尤其是说明里有安全修复时），切到新的发行标签，重新构建并重启后端，再更新前端静态文件和 `official-plugins/`：
+When a new version is released (especially one whose notes list a security fix), switch to the new release tag, rebuild
+and restart the backend, then update the frontend files and `official-plugins/`:
+
+```bash
+git fetch --tags && git checkout v0.98.0   # 换成最新的发行标签 / use the latest release tag
+mvn -B -DskipTests -f backend/pom.xml package   # 然后按第 2 步重启后端 / then restart the backend as in step 2
+cd frontend && npm ci && npm run build:h5 && cd ..   # 再拷到 nginx 站点目录 / copy to the nginx site folder again
+```
+
+数据库结构由后端启动时自动升级，升级前先备份数据库和 `data/`。
+The backend upgrades the database schema on start; back up the database and `data/` first.
 
 ## 安全底线 / Security baseline
 

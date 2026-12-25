@@ -140,7 +140,7 @@ public class AccountService {
         if (licenseService != null) {
             licenseService.markAccountUnlocked(key);
         }
-        log.info("已连接 AI WorkDeck 账户: {}", state.username);
+        log.info("已连接 AI WorkDeck 账户: {}", state.accountId);
         return status();
     }
 

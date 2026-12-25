@@ -83,6 +83,8 @@ class DdWorkflowServiceTest {
         when(permissions.hasReadPermission(eq(projectId), anyLong())).thenAnswer(i -> Set.of(LAWYER, CLIENT, READER).contains(i.getArgument(1)));
         when(permissions.hasWritePermission(projectId, LAWYER)).thenReturn(true);
         when(access.isClient(projectId, CLIENT)).thenReturn(true);
+        when(access.canRead(any(), anyLong())).thenAnswer(i -> { ProjectFile f = i.getArgument(0); return f != null && !Boolean.TRUE.equals(f.getIsDeleted())
+                && (!access.isClient(projectId, i.getArgument(1)) || i.getArgument(1).equals(f.getUserId()) || Boolean.TRUE.equals(f.getClientVisible())); });
         DdRequest request = ddService.createRequest(projectId, "第一轮清单", "营业执照", LAWYER);
         requestId = request.getId(); itemId = ddService.getItems(requestId).get(0).getId();
         objects = new ConcurrentHashMap<>(); storage = mock(StorageService.class);
@@ -199,6 +201,85 @@ class DdWorkflowServiceTest {
         assertTrue(workflow.accountInbox(CLIENT).isEmpty());
     }
 
+    private long secondClient() {
+        long second = 44L;
+        addMember(second, "CLIENT_NAMED");
+        when(permissions.hasReadPermission(eq(projectId), anyLong())).thenAnswer(i -> Set.of(LAWYER, CLIENT, READER, second).contains(i.getArgument(1)));
+        when(access.isClient(projectId, second)).thenReturn(true);
+        return second;
+    }
+
+    /** Two clients of one project: each has their own uploads and what the lawyer shared; of the other's, only that it is there. */
+    @Test void aClientSeesThatAnotherClientSubmittedAndNothingElse() throws Exception {
+        long second = secondClient();
+        publish(false);
+        workflow.comment(itemId, "请各位先看清单", LAWYER);
+        DdSubmission theirs = workflow.submit(itemId, List.of(file("第一页"), file("第二页")), "k", false, CLIENT);
+        Long fileId = theirs.getFileIds().get(0);
+        workflow.comment(itemId, "客户甲的留言", CLIENT);
+        workflow.comment(itemId, "律师的留言", LAWYER);
+        workflow.review(itemId, "REJECTED", "第二页的公章不清楚", theirs.getId(), items.findById(itemId).orElseThrow().getRevision(), LAWYER);
+        List<DdItem> checklist = ddService.getItems(requestId);
+
+        for (long full : new long[]{LAWYER, READER, CLIENT}) {
+            Map<String, Object> view = workflow.currentSubmissions(checklist, full).get(itemId);
+            assertEquals(2, ((List<?>) view.get("files")).size());
+            assertEquals(CLIENT, ((Number) view.get("submittedBy")).longValue());
+            assertEquals(fileId, workflow.submissionFile(itemId, theirs.getId(), fileId, full).getId());
+            assertEquals("第二页的公章不清楚", workflow.rejectReasonsFor(checklist, projectId, full).get(itemId));
+            assertEquals(4, workflow.commentsFor(itemId, full).size());
+            assertEquals("REJECTED", workflow.itemsFor(checklist, projectId, full).get(0).getStatus());
+        }
+        for (Map<String, Object> view : List.of(workflow.currentSubmissions(checklist, second).get(itemId), workflow.history(itemId, second).get(0))) {
+            assertEquals(theirs.getId(), ((Number) view.get("id")).longValue());
+            assertNotNull(view.get("submittedAt"));
+            assertEquals(List.of(), view.get("files"));
+            assertEquals(List.of(), view.get("fileIds"));
+            for (String hidden : List.of("submittedBy", "reviewStatus", "aiStatus", "type", "reason", "reviewReason", "reviewedBy", "idempotencyKey", "aiResultJson")) assertNull(view.get(hidden), hidden);
+        }
+        DdItem item = workflow.itemsFor(checklist, projectId, second).get(0);
+        assertNotNull(item.getCurrentSubmissionId(), "the item shows as submitted");
+        assertNull(item.getUploadedBy());
+        assertEquals(CLIENT, items.findById(itemId).orElseThrow().getUploadedBy(), "the stored item is untouched");
+        assertEquals(Map.of(), workflow.rejectReasonsFor(checklist, projectId, second));
+        assertEquals(List.of("请各位先看清单"), workflow.commentsFor(itemId, second).stream().map(DdComment::getContent).toList(),
+                "written before anyone submitted; later the lawyer was answering the other client's material");
+        assertEquals("UPLOADED", item.getStatus(), "submitted, not how it was judged");
+        assertNull(item.getUploadedFileId());
+        status(403, () -> workflow.submissionFile(itemId, theirs.getId(), fileId, second));
+        status(403, () -> workflow.submissionFile(itemId, theirs.getId(), 999999L, second));
+        status(403, () -> workflow.appeal(itemId, theirs.getId(), "请复核", second));
+
+        // the lawyer shares one of the files: the normal file rule now lets the second client open exactly that one
+        ProjectFile shared = files.findById(fileId).orElseThrow();
+        shared.setClientVisible(true);
+        files.save(shared);
+        assertEquals(1, ((List<?>) workflow.currentSubmissions(checklist, second).get(itemId).get("files")).size());
+        assertEquals(fileId, workflow.submissionFile(itemId, theirs.getId(), fileId, second).getId());
+        status(403, () -> workflow.submissionFile(itemId, theirs.getId(), theirs.getFileIds().get(1), second));
+
+        // the second client now submits: the old rejection stays with the first client, the new answer goes to the second
+        DdSubmission mine = workflow.submit(itemId, List.of(file("第二位客户的材料")), "k2", false, second);
+        workflow.review(itemId, "REJECTED", "请补签字页", mine.getId(), items.findById(itemId).orElseThrow().getRevision(), LAWYER);
+        assertEquals(List.of("请各位先看清单", "驳回：请补签字页"), workflow.commentsFor(itemId, second).stream().map(DdComment::getContent).toList());
+        assertEquals(List.of("请各位先看清单", "客户甲的留言", "律师的留言", "驳回：第二页的公章不清楚"), workflow.commentsFor(itemId, CLIENT).stream().map(DdComment::getContent).toList());
+        checklist = ddService.getItems(requestId);
+        assertEquals(Map.of(itemId, "请补签字页"), workflow.rejectReasonsFor(checklist, projectId, second));
+        assertEquals(Map.of(), workflow.rejectReasonsFor(checklist, projectId, CLIENT));
+        assertEquals("UPLOADED", workflow.itemsFor(checklist, projectId, CLIENT).get(0).getStatus());
+        // a comment that only looks like a decision, hidden from the second client, does not come back as their reason
+        workflow.comment(itemId, "驳回：客户甲写的话", CLIENT);
+        assertEquals(Map.of(itemId, "请补签字页"), workflow.rejectReasonsFor(checklist, projectId, second));
+
+        // a file the lawyer moved to the recycle bin is gone for the client who sent it, as everywhere else
+        ProjectFile binned = files.findById(mine.getFileIds().get(0)).orElseThrow();
+        binned.setIsDeleted(true);
+        files.save(binned);
+        assertEquals(List.of(), workflow.currentSubmissions(checklist, second).get(itemId).get("files"));
+        status(403, () -> workflow.submissionFile(itemId, mine.getId(), binned.getId(), second));
+        assertEquals(1, ((List<?>) workflow.currentSubmissions(checklist, LAWYER).get(itemId).get("files")).size());
+    }
+
     @Test void twoAttachmentsAndRetryPreserveBytesAndHistory() throws Exception {
         publish(false);
         DdSubmission first = workflow.submit(itemId, List.of(file("第一页"), file("第二页")), "retry", false, CLIENT);
@@ -222,6 +303,40 @@ class DdWorkflowServiceTest {
         assertEquals(2, replacement.getVersion());
         assertEquals(List.of(original), submissions.findByItemIdOrderByVersionDesc(itemId).get(1).getFileIds());
         assertEquals(2, objects.size());
+    }
+
+    /** The answer to a second client does not depend on how the lawyer judged the first client's material. */
+    @Test void noticesAndRefusalsDoNotTellAnotherClientTheReviewResult() throws Exception {
+        long second = secondClient();
+        publish(false);
+        DdSubmission theirs = submit("k", false);
+        for (String result : List.of("UPLOADED", "REJECTED", "APPROVED")) {
+            if (!"UPLOADED".equals(result)) workflow.review(itemId, result, "REJECTED".equals(result) ? "看不清" : null, theirs.getId(), items.findById(itemId).orElseThrow().getRevision(), LAWYER);
+            assertEquals(List.of("done"), workflow.inbox(projectId, second).stream().map(DdNotification::getActionState).toList(), result);
+            assertEquals(List.of("done"), workflow.accountInbox(second).stream().map(DdNotification::getActionState).toList(), result);
+            if ("REJECTED".equals(result)) assertTrue(workflow.inbox(projectId, CLIENT).stream().anyMatch(n -> "PUBLISHED".equals(n.getKind()) && "pending".equals(n.getActionState())));
+        }
+        for (var call : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> workflow.submit(itemId, List.of(file("x")), "k2", false, second), () -> workflow.explain(itemId, "UNAVAILABLE", "没有", "k3", second))) {
+            assertFalse(assertThrows(RuntimeException.class, call).getMessage().contains("确认"));
+        }
+        assertTrue(assertThrows(RuntimeException.class, () -> submit("k4", false)).getMessage().contains("已确认"));
+    }
+
+    /** Old data has no record of which upload a comment was about: only the uploader sees the lawyer's comments. */
+    @Test void commentsOnAnOldAttachmentStayWithItsUploader() throws Exception {
+        long second = secondClient();
+        ddService.uploadFile(itemId, file("旧版原件"), CLIENT);
+        ddService.addComment(itemId, LAWYER, "这份合同缺第三页");
+        DdRequest request = requests.findById(requestId).orElseThrow();
+        request.setStatus("COMPLETED");
+        requests.save(request);
+        for (boolean versioned : new boolean[]{false, true}) {
+            if (versioned) workflow.prepareMaterials(requestId, LAWYER);
+            assertEquals(List.of(), workflow.commentsFor(itemId, second));
+            assertEquals(1, workflow.commentsFor(itemId, CLIENT).size());
+            assertEquals(1, workflow.commentsFor(itemId, LAWYER).size());
+        }
     }
 
     @Test void consentRequiresBothLawyerAndUploader() throws Exception {

@@ -1,0 +1,226 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.assignment;
+
+import com.checkba.service.AppLanguageScope;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.time.Duration;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** 重复词 + 具体钟点 + 要助理去做：给提示，并读出频率与时间；问句、事实、别人的行为都不算。 */
+class StandingClockTest {
+
+    private static String reading(String text) {
+        StandingClock.Reading r = StandingClock.read(text);
+        return r == null ? "-" : r.frequency() + (r.dayOfWeek() == null ? "" : r.dayOfWeek()) + " " + (r.time() == null ? "?" : r.time());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "每天 02:56 把〈泊舟建材诉临川置业买卖合同纠纷〉这周要办的事列给我|DAILY 02:56",
+            "每天早上 9 点把〈衡川重工〉这周要办的事列给我|DAILY 09:00",
+            "以后每天 9:00 提醒我看一下〈衡川重工〉的期限|DAILY 09:00",
+            "每周一上午 9 点帮我整理〈泊舟建材〉的进展|WEEKLY1 09:00",
+            "帮我定个定时：每天 8:30 把所有案件的待办发我|DAILY 08:30",
+            "我想让你每天 9 点自动把今天要做的事列出来|DAILY ?",
+            "每个工作日下午 6 点，告诉我三个案件明天有什么安排|-",
+            "每月 1 号上午 10 点提醒我核对〈砚川物流〉的租金付款|-",
+            "每天 3 点和 5 点各提醒我一次|-",
+            "每周一和周四 9:00 给我进展|-",
+            "每周一三五 9:00 给我进展|-",
+            "每天 9:00 和每周五 17:00 提醒我|-",
+            "周一到周五每天 9:00 提醒我看邮件|-",
+            "每天 9:00 给我进展，周末除外|-",
+            "每晚 10 点提醒我看明天的安排|DAILY 22:00",
+            "每天下午 3:30 提醒我看邮件|DAILY 15:30",
+            "每天下午三点半提醒我看邮件|DAILY 15:30",
+            "每周日晚上八点一刻把下周安排发我|WEEKLY7 20:15",
+            "每天中午 12 点提醒我|DAILY 12:00",
+            "每天晚上 12 点提醒我|DAILY ?",
+            "每天下午把材料整理好，3:00 发我|-",
+            "提醒我每天 8:30 看期限|DAILY 08:30",
+            "把所有案件的待办发我，每天 8:30|DAILY 08:30",
+            "设成交办，每天 02:56 把这周要办的事列给我|DAILY 02:56",
+            "你能不能每天 8:30 把待办发我？|DAILY 08:30",
+            "每天 8:30 把待办发我，好吗？|DAILY 08:30",
+            "Every day at 9:00, list what needs doing this week on Matter A for me|DAILY 09:00",
+            "Remind me every Monday at 9 am to review Matter B|WEEKLY1 09:00",
+            "Each weekday at 6 pm tell me what is scheduled for tomorrow across my matters|-",
+            "Set up a daily task: at 8:30 send me my to-dos|DAILY 08:30",
+            "Every evening at 8:00 send me tomorrow's schedule|DAILY 20:00",
+            "Every day at 9 remind me to check deadlines|DAILY ?",
+            "每天9点我需要一份待办清单|DAILY ?",
+            "the same thing every day at 9|DAILY ?",
+            "I'd like a briefing every day at 8:00|DAILY 08:00",
+            "every day at 9 send me my to-dos|DAILY ?",
+            "every morning at 8 send me the docket|DAILY 08:00",
+            "Remind me every day at 9 to check deadlines|DAILY ?",
+            "每天凌晨1点检查一下有没有新文件|DAILY 01:00",
+            "每天9点，所有案件待办汇总给我|DAILY ?",
+            "Every day at 9, remind me to check deadlines|DAILY ?",
+            "Send me my to-dos every Friday at 5:30 p.m.|WEEKLY5 17:30",
+            "Every month on the 5th at 10:00 remind me to check the rent|-"})
+    void theScheduleIsReadFromTheLawyersOwnWords(String text, String expected) {
+        assertEquals(expected, reading(text), text);
+        assertTrue(StandingRequest.matchesTypedMessage(text), text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "每天 9 点开庭的案子有哪些",
+            "被告每月 5 日 10:00 付款，算一下欠多少",
+            "合同约定每月 5 日 10:00 前付款，逾期怎么算",
+            "他每天早上 8 点到岗，算加班吗",
+            "Which hearings start at 9:00 every day?",
+            "The tenant pays every month on the 5th at 10:00; how much is overdue?",
+            "对方每天 9 点给我打电话，算骚扰吗",
+            "对方很烦，每天晚上 10 点给我打电话",
+            "员工每天 9:00 打卡，迟到能扣工资吗",
+            "我每天 9 点出门，帮我看看这份合同",
+            "每月 5 日 10:00 付款，提醒函怎么写",
+            "请问每天 9 点开庭的案子有哪些",
+            "把每天 9 点开庭的案子列给我",
+            "取消每天 9:00 的提醒",
+            "不要再每天 9:00 提醒我了",
+            "你每天早上 9 点给我发的摘要在哪",
+            "每天给我列两点建议",
+            "每天早一点给我发进展",
+            "租客每周一 10:00 给我方付款，这周没付",
+            "证人说“每天 9:00 给我送货”，这句可信吗",
+            "明天 9:00 提醒我开庭",
+            "每天早上 8 点上班，晚上 9 点下班，合法吗",
+            "The clerk must send us a report every day at 9:00; is that lawful?",
+            "The clerk emails us every day at 9:00",
+            "Tell me which hearings start at 9:00 every day",
+            "Give me advice: every day at 9:00 my landlord knocks",
+            "Every day at 9:00 the court opens",
+            "Every Monday at 9 am review meetings are held",
+            "Stop the reminder every day at 9:00",
+            "Remind me tomorrow at 9:00 to call the client",
+            "每月 5 日付款，提醒函怎么写",
+            "每天 9 点，对方把材料整理给我",
+            "Every day at 9 check-in opens"})
+    void factsQuestionsAndOtherPeoplesHabitsAreNotRequests(String text) {
+        assertFalse(StandingClock.matches(text), text);
+        assertNull(StandingClock.read(text), text);
+    }
+
+    /** 整条判定也是 false：新规则没有给这些句子带来误判（上面少数几句含「提醒」等词，旧规则本来就会命中）。 */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "每天 9 点开庭的案子有哪些",
+            "被告每月 5 日 10:00 付款，算一下欠多少",
+            "合同约定每月 5 日 10:00 前付款，逾期怎么算",
+            "他每天早上 8 点到岗，算加班吗",
+            "Which hearings start at 9:00 every day?",
+            "The tenant pays every month on the 5th at 10:00; how much is overdue?",
+            "对方每天 9 点给我打电话，算骚扰吗",
+            "员工每天 9:00 打卡，迟到能扣工资吗",
+            "请问每天 9 点开庭的案子有哪些",
+            "Tell me which hearings start at 9:00 every day",
+            "法院一般每周几上午 9 点开庭",
+            "〈衡川重工〉的传票写的是几点开庭",
+            "〈衡川重工诉沐禾贸易买卖合同纠纷〉的传票写的是几点开庭",
+            "合同约定每天9点前送达",
+            "他说每天下午3点开会吗？",
+            "The court sits every day at 9.",
+            "客户每天早上9点来所里",
+            "对方要求每周五下午5点前回复",
+            "Hearings are scheduled every Monday at 10am",
+            "Is it legal to require staff to clock in at 8:30 every weekday?",
+            "这周我有哪些要盯的日期？",
+            "The hearing is every Monday at 9 am, right?"})
+    void questionsStayUnmatchedAsWholeMessages(String text) {
+        assertFalse(StandingRequest.matchesTypedMessage(text), text);
+    }
+
+    @Test
+    @DisplayName("单独的一句（以「如果这一轮要设交办」开头，不催它去设）：读得准写频率和时间，时间读不准只写频率，读不出不写（中英）")
+    void theNoteSentence() {
+        String zh = StandingRequest.scheduleNote("每周一上午 9 点帮我整理进展");
+        assertTrue(zh.contains("如果这一轮要设交办：律师原话的频率是每周一、时间是 09:00") && zh.contains("照这个填，不要改") && zh.contains("dayOfWeek=1"), zh);
+        String half = StandingRequest.scheduleNote("每天 9 点提醒我看期限");
+        assertTrue(half.contains("频率是每天") && !half.contains("时间是") && !half.contains("timeOfDay"), half);
+        assertEquals("", StandingRequest.scheduleNote("以后对方每发来新文件，先出摘要和风险清单"));
+        assertEquals("", StandingRequest.scheduleNote(null));
+        String en = AppLanguageScope.call("en-US", () -> StandingRequest.scheduleNote("Remind me every Monday at 9 am to review Matter B"));
+        assertTrue(en.contains("If you set up a standing instruction in this turn") && en.contains("every Monday and the time is 09:00"), en);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "每个工作日下午 6 点，告诉我三个案件明天有什么安排|最接近的是“每天”，不是每周一",
+            "每月 1 号上午 10 点提醒我核对租金付款|没有接近的",
+            "每周一和周四 9:00 给我进展|每周只选一天"})
+    @DisplayName("交办设不了的频率：先直说只能每天或每周某一天，再请律师选，选定前不出卡")
+    void unsupportedSchedulesAskFirst(String text, String offer) {
+        assertTrue(StandingRequest.matchesTypedMessage(text), text);
+        String note = StandingRequest.unsupportedNote(text);
+        assertEquals("", StandingRequest.scheduleNote(text));
+        assertTrue(note.contains("只能设“每天”或“每周某一天”") && note.contains(offer) && note.contains("不要调用 create_assignment"), note);
+        assertFalse(note.contains("frequency="), note);
+        assertTrue(note.indexOf("先用一句话说明这个频率现在设不了") < note.indexOf("再问律师"), "say so first, then ask: " + note);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "以后对方每发来材料，3个工作日内给我出意见",
+            "每当有新文件进来，帮我总结要点并在两个工作日内提醒我回复",
+            "以后每收到新合同，先出摘要，每月底我再统一看",
+            "开庭前7天备好材料清单，我每月都要用",
+            "From now on whenever a new contract comes in, summarise it; I review them every month"})
+    @DisplayName("设得了的交办里顺带提到「工作日 / 每月」：照常给提示，不说这种频率设不了")
+    void aStrayWeekdayOrMonthDoesNotBlockAValidRequest(String text) {
+        assertTrue(StandingRequest.matchesTypedMessage(text), text);
+        assertEquals("", StandingRequest.scheduleNote(text) + StandingRequest.unsupportedNote(text));
+        assertEquals("", AppLanguageScope.call("en-US", () -> StandingRequest.unsupportedNote(text)));
+    }
+
+    @Test
+    void unsupportedSchedulesAskFirstInEnglish() {
+        String day = AppLanguageScope.call("en-US", () -> StandingRequest.unsupportedNote("Each weekday at 6 pm tell me what is scheduled for tomorrow across my matters"));
+        assertTrue(day.contains("the closest here is \"every day\", not \"every Monday\""), day);
+        String month = AppLanguageScope.call("en-US", () -> StandingRequest.unsupportedNote("Every month on the 5th at 10:00 remind me to check the rent"));
+        assertTrue(month.contains("cannot be done as asked"), month);
+    }
+
+    @Test
+    @DisplayName("对抗输入（每种 200 字）很快返回：没有灾难性回溯")
+    void adversarialInputsReturnQuickly() {
+        List<String> units = List.of("我要你", "你可以能", "每天", "每周一二三四五", "每天9:00", "每天9点把", "9:00", "帮我把列", "每天9:00你就都先再",
+                "以后请你", "每月十", "“", "每天9:00把给", "every day ", "every day at 9:00 ", "please can you ", "send me ", "at 9 ", "set up a daily ", "9:00 am ", "every month on the 5 ", "send every day, ");
+        // 上限只用来发现指数级回溯（那会跑上几分钟以上），正常是毫秒级
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            for (String u : units) {
+                for (String head : List.of("", "每天9:00", "每", "send me ")) {
+                    String s = (head + u.repeat(200)).substring(0, 200);
+                    StandingRequest.matchesTypedMessage(s);
+                    StandingClock.read(s);
+                    StandingClock.read(s.substring(0, 199) + "！");
+                }
+            }
+        });
+    }
+
+    /** 走查用：逐句打印是否给提示、读出的频率与时间。 */
+    @Test
+    void printTheReviewTable() {
+        for (String s : REVIEW.split("｜")) {
+            boolean hint = StandingRequest.matchesTypedMessage(s);
+            System.out.println("[REVIEW] " + hint + " | " + reading(s) + " | " + (hint && !StandingRequest.unsupportedNote(s).isEmpty() ? "ask" : "-") + " | " + s);
+        }
+    }
+
+    private static final String REVIEW = "每天 02:56 把〈泊舟建材诉临川置业买卖合同纠纷〉这周要办的事列给我｜每天早上 9 点把〈衡川重工〉这周要办的事列给我｜以后每天 9:00 提醒我看一下〈衡川重工〉的期限｜每周一上午 9 点帮我整理〈泊舟建材〉的进展｜每个工作日下午 6 点，告诉我三个案件明天有什么安排｜帮我定个定时：每天 8:30 把所有案件的待办发我｜以后〈衡川重工〉对方每发来材料，先帮我列要点｜每周五下班前给我一份〈砚川物流〉本周小结｜每天早上看一眼有没有新进来的文件，有的话告诉我｜我想让你每天 9 点自动把今天要做的事列出来｜每月 1 号上午 10 点提醒我核对〈砚川物流〉的租金付款｜Every day at 9:00, list what needs doing this week on Matter A for me｜Remind me every Monday at 9 am to review Matter B｜From now on, whenever the other side sends new material on Matter A, summarise the key points first｜Each weekday at 6 pm tell me what is scheduled for tomorrow across my matters｜Set up a daily task: at 8:30 send me my to-dos｜每天 9 点开庭的案子有哪些｜被告每月 5 日 10:00 付款，算一下欠多少｜合同约定每月 5 日 10:00 前付款，逾期怎么算｜他每天早上 8 点到岗，算加班吗｜Which hearings start at 9:00 every day?｜The tenant pays every month on the 5th at 10:00; how much is overdue?｜每天 3 点和 5 点各提醒我一次｜每周一和周四 9:00 给我进展｜每天下午看一下邮件｜每个工作日下午 6 点告诉我明天的安排｜Each weekday at 6 pm tell me tomorrow's schedule｜每天早上 9 点告诉我今天要办的事｜每月 5 号上午 9 点把本月账单整理给我｜Every month on the 1st at 9 am send me a summary";
+}

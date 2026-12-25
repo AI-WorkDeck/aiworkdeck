@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.harness;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.HarnessEvolutionEntry;
 import com.checkba.repository.HarnessEvolutionEntryRepository;
 import com.checkba.service.LangText;
@@ -141,6 +142,14 @@ public class HarnessEvolutionService {
     private final SkillRegistry skillRegistry;
     private final SkillProperties skillProperties;
     private final HarnessEvolutionEntryRepository repository;
+
+    /** true only on the desktop, where one person uses the instance; elsewhere nothing is learned. */
+    private boolean localMode;
+
+    @Autowired
+    void decideMode(org.springframework.core.env.Environment environment) {
+        localMode = com.checkba.config.DesktopMode.isDesktop(environment);
+    }
 
     /**
      * conversationId -> 最近一次回退待配对信号。刻意只放内存：它在「回退」与「下一条重发」之间
@@ -330,7 +339,8 @@ public class HarnessEvolutionService {
             List<String> steeredInstructions,
             List<HarnessDiagnosticService.HarnessAdaptation> adaptations) {
 
-        if (conversationId == null) {
+        // 学到的规则会写成整台服务器共用的技能，内容是这个人自己的话：多人使用的实例上不学
+        if (!localMode || conversationId == null) {
             return Optional.empty();
         }
 
@@ -712,6 +722,10 @@ public class HarnessEvolutionService {
             @Nullable String customActionableRule,
             @Nullable String verificationPolicy) {
 
+        if (!localMode) {
+            throw new IllegalArgumentException(LangText.of("多人使用的服务器上不能把学到的规则存为技能",
+                    "A learned rule cannot become a skill on a server with several users"));
+        }
         HarnessEvolutionRecord existing = requireOwned(userId, evolutionId);
         String skillId = sanitizeKebabId(existing.suggestedSkillId());
         String skillName = (customSkillName != null && !customSkillName.isBlank())
@@ -745,7 +759,7 @@ public class HarnessEvolutionService {
             if (skillRegistry != null) {
                 skillRegistry.rescan();
             }
-            log.info("Promoted harness evolution '{}' to skill '{}' at {}", evolutionId, skillId, skillDir.getPath());
+            log.info("Promoted harness evolution '{}' to skill '{}' at {}", evolutionId, skillId, LogSafe.chars(skillDir.getPath()));
         } catch (Exception e) {
             throw new IllegalStateException("Failed to write promoted skill files: " + e.getMessage(), e);
         }
@@ -879,7 +893,7 @@ public class HarnessEvolutionService {
             }
             memoryDocumentService.delete(userId, spaceId, path, revToUse);
         } catch (Exception e) {
-            log.debug("Memory file already removed or inaccessible ({}/{}): {}", spaceId, path, e.getMessage());
+            log.debug("Memory file already removed or inaccessible (space {}): {}", spaceId, LogSafe.why(e));
         }
     }
 
@@ -1134,8 +1148,9 @@ public class HarnessEvolutionService {
         if (verificationPolicy != null && !"none".equalsIgnoreCase(verificationPolicy)) {
             sb.append("verification_policy: ").append(verificationPolicy.toLowerCase(Locale.ROOT)).append("\n");
         }
-        sb.append("author: \"User Self-Evolved Harness\"\n");
+        sb.append("author: \"" + SkillRegistry.LEARNED_AUTHOR + "\"\n");
         sb.append("version: \"1.0.0\"\n");
+        sb.append("learned: true\n"); // how SkillRegistry knows it, whatever the id or folder is called later
         return sb.toString();
     }
 

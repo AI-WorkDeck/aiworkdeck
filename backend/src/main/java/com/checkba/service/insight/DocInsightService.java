@@ -3,6 +3,7 @@
 
 package com.checkba.service.insight;
 
+import com.checkba.util.LogSafe;
 import com.checkba.exception.FeatureNotConfiguredException;
 import com.checkba.model.entity.DocInsightEntity;
 import com.checkba.model.entity.DocInsightFinding;
@@ -580,7 +581,7 @@ public class DocInsightService {
                 retrying ? "片段失败，自动重试一次" : "片段失败，保留已完成结果",
                 index + 1, total, chunk.length(), millis(budgetNanos), millis(setupNanos), millis(callNanos),
                 reason, status, chatModelFactory.auxModelIdInEffect(),
-                e == null ? "-" : e.getClass().getSimpleName() + ": " + e.getMessage());
+                e == null ? "-" : LogSafe.why(e));
     }
 
     private static long millis(long nanos) {
@@ -792,7 +793,7 @@ public class DocInsightService {
             }
             done(runId, resultSummary);
         } catch (Throwable t) {
-            log.warn("文档解析失败 runId={} fileId={}: {}", runId, file.getId(), t.toString());
+            log.warn("文档解析失败 runId={} fileId={}: {}", runId, file.getId(), LogSafe.why(t));
             fail(runId, readable(t));
         }
     }
@@ -836,7 +837,7 @@ public class DocInsightService {
                 throw e;
             } catch (Exception e) {
                 failedChunks++;
-                log.warn("解析第 {} 块失败，跳过: {}", i + 1, e.getMessage());
+                log.warn("解析第 {} 块失败，跳过: {}", i + 1, LogSafe.why(e));
             }
         }
         return failedChunks;
@@ -847,7 +848,7 @@ public class DocInsightService {
         try {
             tokenUsageService.recordUsage(projectId, userId, modelId, response.tokenUsage(), null);
         } catch (Exception e) {
-            log.warn("文档解析 token 记账失败（不影响解析）: {}", e.getMessage());
+            log.warn("文档解析 token 记账失败（不影响解析）: {}", LogSafe.why(e));
         }
     }
 
@@ -1064,7 +1065,7 @@ public class DocInsightService {
                 return;
             }
             // 上游原话（「企业数据服务返回：【有效请求】查询无结果」）只进日志，note 只留人话（教程反馈 110）
-            log.info("企查查查无结果 name={}: {}", name, ge.getMessage());
+            log.info("企查查查无结果 name={}: {}", LogSafe.chars(name), LogSafe.why(ge));
         } catch (Exception e) {
             first = readable(e);
         }
@@ -1086,7 +1087,7 @@ public class DocInsightService {
                     + LangText.of("」仍未查询到工商信息", "\" still returned no registry record"));
         } catch (GatewayException ge) {
             if (emptyUpstream(ge.getMessage())) {
-                log.info("企查查按全称查无结果 name={}: {}", fullName, ge.getMessage());
+                log.info("企查查按全称查无结果 name={}: {}", LogSafe.chars(fullName), LogSafe.why(ge));
                 notFound(row, "qichacha+mcp", LangText.of("按全称「", "Full name \"") + fullName
                         + LangText.of("」仍未查询到工商信息", "\" still returned no registry record"));
             } else {
@@ -1109,7 +1110,7 @@ public class DocInsightService {
         try {
             raw = mcpClientService.callTool(QICHACHA_MCP_SERVER, QICHACHA_MCP_TOOL, Map.of("searchKey", name));
         } catch (Exception e) {
-            log.warn("企查查 MCP 模糊搜索失败 name={}: {}", name, e.getMessage());
+            log.warn("企查查 MCP 模糊搜索失败 name={}: {}", LogSafe.chars(name), LogSafe.why(e));
         }
         if (StringUtils.hasText(raw) && !raw.startsWith(ERROR_PREFIX) && !raw.startsWith(McpProvider.NO_CREDENTIAL_PREFIX)) {
             List<String> candidates = companyNames(raw, name);
@@ -1131,7 +1132,7 @@ public class DocInsightService {
                     if (picked != null) return picked;
                 }
             } catch (Exception e) {
-                log.debug("平台网关企查查候选名称搜索跳过 name={}: {}", name, e.getMessage());
+                log.debug("平台网关企查查候选名称搜索跳过 name={}: {}", LogSafe.chars(name), LogSafe.why(e));
             }
         }
         return null;
@@ -1406,7 +1407,7 @@ public class DocInsightService {
             raw = pkulawChannel.callToolForData(server, props.getCaseNumberTool(),
                     Map.of("text", recognitionText(row)));
         } catch (Exception e) {
-            log.warn("案号识别失败（跳过，不影响判决书检索）name={}: {}", row.getName(), e.getMessage());
+            log.warn("案号识别失败（跳过，不影响判决书检索）entity={}: {}", row.getId(), LogSafe.why(e));
             return null;
         }
         if (!StringUtils.hasText(raw) || raw.startsWith(ERROR_PREFIX)) return null;
@@ -1498,7 +1499,7 @@ public class DocInsightService {
         }
         if (raw.startsWith(ERROR_PREFIX)) {
             // 上游原文只进日志：正文里既不许出现 JSON，也不许出现凭据细节（dev-board#688 D3）
-            log.warn("法宝通道失败 server={} tool={}: {}", server, tool, raw);
+            log.warn("法宝通道失败 server={} tool={}: {}", server, tool, LogSafe.chars(raw));
             if (credentialRejected(raw)) {
                 unavailable(row, LangText.of("未配置北大法宝账号（检索通道的账号凭据被拒）",
                         "No Pkulaw account is configured (the lookup credential was rejected)"),
@@ -1741,7 +1742,7 @@ public class DocInsightService {
                 DocInsightChecks.Finding f = checkCitation(row, server, parts[0], parts[1], arabic);
                 if (f != null) out.add(f);
             } catch (Exception e) {
-                log.warn("法条引用校验失败（跳过该条，不产生发现）{}: {}", row.getName(), e.getMessage());
+                log.warn("法条引用校验失败（跳过该条，不产生发现）entity={}: {}", row.getId(), LogSafe.why(e));
             }
         }
         return out;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.assignment;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.model.entity.AssistantAssignmentRun;
 import com.checkba.model.entity.AssistantAssignmentSeenFile;
@@ -199,11 +200,11 @@ public class AssignmentEngine {
                     try {
                         runner.cancel(r);
                     } catch (RuntimeException e) {
-                        log.debug("[Assignment] cancel on exit failed for run {}: {}", r.getId(), e.toString());
+                        log.debug("[Assignment] cancel on exit failed for run {}: {}", r.getId(), LogSafe.why(e));
                     }
                 }
             } catch (RuntimeException e) {
-                log.debug("[Assignment] cancel on exit skipped: {}", e.toString());
+                log.debug("[Assignment] cancel on exit skipped: {}", LogSafe.why(e));
             }
         }, "assignment-exit-cancel");
         cancel.setDaemon(true);
@@ -258,7 +259,7 @@ public class AssignmentEngine {
         try {
             body.run();
         } catch (RuntimeException e) {
-            log.warn("[Assignment] {} step failed: {}", step, e.toString());
+            log.warn("[Assignment] {} step failed: {}", step, LogSafe.why(e));
         }
     }
 
@@ -315,7 +316,7 @@ public class AssignmentEngine {
                     }
                 } catch (RuntimeException e) {
                     log.warn("[Assignment] sync linked task {} failed for assignment {}: {}",
-                            a.getSourceTaskId(), a.getId(), e.toString());
+                            a.getSourceTaskId(), a.getId(), LogSafe.why(e));
                 }
             }
         }
@@ -440,7 +441,7 @@ public class AssignmentEngine {
         try {
             assignments.clearStepFailures(a.getId());
         } catch (RuntimeException e) {
-            log.warn("[Assignment] could not clear failures for assignment {}: {}", a.getId(), e.toString());
+            log.warn("[Assignment] could not clear failures for assignment {}: {}", a.getId(), LogSafe.why(e));
         }
     }
 
@@ -452,7 +453,7 @@ public class AssignmentEngine {
     private void stepFailed(AssistantAssignment a, String step, RuntimeException cause, LocalDateTime now) {
         int failures = (a.getFailureCount() == null ? 0 : a.getFailureCount()) + 1;
         log.warn("[Assignment] {} failed for assignment {} ({} of {} in a row): {}", step, a.getId(), failures,
-                STEP_FAILURE_LIMIT, cause.toString(), cause);
+                STEP_FAILURE_LIMIT, LogSafe.why(cause), LogSafe.trace(cause));
         try {
             if (failures >= STEP_FAILURE_LIMIT) {
                 pauseForError(a, now);
@@ -460,7 +461,7 @@ public class AssignmentEngine {
                 assignments.noteStepFailure(a.getId(), now.plus(STEP_BACKOFF[Math.min(failures, STEP_BACKOFF.length) - 1]));
             }
         } catch (RuntimeException e) {
-            log.warn("[Assignment] could not record the failure of assignment {}: {}", a.getId(), e.toString());
+            log.warn("[Assignment] could not record the failure of assignment {}: {}", a.getId(), LogSafe.why(e));
         }
     }
 
@@ -513,7 +514,7 @@ public class AssignmentEngine {
                 assignments.advanceFileWatermark(a.getId(), a.getFileWatermark(), scan.settledThrough());
             } catch (RuntimeException e) {
                 // 水位没推上去只是下一轮多取几行，扫描照常
-                log.warn("[Assignment] watermark advance failed for assignment {}: {}", a.getId(), e.toString());
+                log.warn("[Assignment] watermark advance failed for assignment {}: {}", a.getId(), LogSafe.why(e));
             }
         }
         List<ProjectFile> candidates = scan.candidates();
@@ -544,7 +545,7 @@ public class AssignmentEngine {
                         recordUnreadable(a, f, now);
                     } catch (RuntimeException e) {
                         // 这一条没记上：下一轮再试（hashFailures 已清，约 5 分钟后），别的文件照常
-                        log.warn("[Assignment] could not record unreadable file {} for assignment {}: {}", f.getId(), a.getId(), e.toString());
+                        log.warn("[Assignment] could not record unreadable file {} for assignment {}: {}", f.getId(), a.getId(), LogSafe.why(e));
                     }
                     held.add(keyOf(f));
                     continue;
@@ -821,7 +822,7 @@ public class AssignmentEngine {
             try {
                 checkRunning(r, now);
             } catch (RuntimeException e) {
-                log.warn("[Assignment] harvest failed for run {}: {}", r.getId(), e.toString());
+                log.warn("[Assignment] harvest failed for run {}: {}", r.getId(), LogSafe.why(e));
             }
         }
         long running = runs.countByStatus(AssistantAssignmentRun.RUNNING);
@@ -831,7 +832,7 @@ public class AssignmentEngine {
                 running += dispatchOne(r, now, running);
             } catch (RuntimeException e) {
                 // 一条排队运行出错不拦别的（复审 R14-1）；已认领成 RUNNING 的记为没能开始
-                log.warn("[Assignment] dispatch failed for run {}: {}", r.getId(), e.toString());
+                log.warn("[Assignment] dispatch failed for run {}: {}", r.getId(), LogSafe.why(e));
                 try {
                     fail(r, AssignmentTexts.START_FAILED, null, now, null);
                 } catch (RuntimeException ignored) {
@@ -910,7 +911,7 @@ public class AssignmentEngine {
                 saved = runs.save(r);
                 started = runner.start(saved, a, prompt(saved, a), conversation);
             } catch (RuntimeException e) {
-                log.warn("[Assignment] run {} could not start: {}", r.getId(), e.toString());
+                log.warn("[Assignment] run {} could not start: {}", r.getId(), LogSafe.why(e));
                 // 提交可能已经进了收件箱：先撤掉，免得它之后照样跑起来（这次已记为失败）
                 if (saved.getConversationId() != null) {
                     try {
@@ -1024,7 +1025,7 @@ public class AssignmentEngine {
         try {
             return basisLine(reads, matterFileIds(a));
         } catch (RuntimeException e) {
-            log.warn("[Assignment] could not list the matter's files for the basis line: {}", e.toString());
+            log.warn("[Assignment] could not list the matter's files for the basis line: {}", LogSafe.why(e));
             return basisLine(reads, Set.of());
         }
     }
@@ -1087,7 +1088,7 @@ public class AssignmentEngine {
                     }
                 }
             } catch (RuntimeException e) {
-                log.warn("[Assignment] run {} result could not be saved: {}", r.getId(), e.toString());
+                log.warn("[Assignment] run {} result could not be saved: {}", r.getId(), LogSafe.why(e));
                 fail(r, AssignmentTexts.SAVE_FAILED, null, now, null);
                 return;
             }
@@ -1162,7 +1163,7 @@ public class AssignmentEngine {
                     latest.setProposedEditCount(editCount);
                     latest = runs.save(latest);
                 } catch (PendingRevisionService.RevisionException e) {
-                    log.warn("[Assignment] run {} revision proposal rejected: {}", latest.getId(), e.getMessage());
+                    log.warn("[Assignment] run {} revision proposal rejected: {}", latest.getId(), LogSafe.why(e));
                     fail(latest, AssignmentTexts.REVISION_PROPOSAL_FAILED, safeRevisionFailureDetail(e), now, null);
                     return;
                 }
@@ -1205,7 +1206,7 @@ public class AssignmentEngine {
             try {
                 assignments.completeDateTriggerIfActive(a.getId(), now);
             } catch (RuntimeException e) {
-                log.warn("[Assignment] could not mark date-approaching assignment {} completed: {}", a.getId(), e.toString());
+                log.warn("[Assignment] could not mark date-approaching assignment {} completed: {}", a.getId(), LogSafe.why(e));
             }
         }
     }
@@ -1329,7 +1330,7 @@ public class AssignmentEngine {
                     fail(r, AssignmentTexts.INTERRUPTED, null, now, null);
                 }
             } catch (RuntimeException e) {
-                log.warn("[Assignment] recovery failed for run {}: {}", r.getId(), e.toString());
+                log.warn("[Assignment] recovery failed for run {}: {}", r.getId(), LogSafe.why(e));
                 fail(r, AssignmentTexts.INTERRUPTED, null, now, null);
             }
         }

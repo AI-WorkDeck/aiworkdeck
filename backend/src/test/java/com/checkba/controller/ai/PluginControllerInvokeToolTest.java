@@ -170,4 +170,18 @@ class PluginControllerInvokeToolTest {
             verifyNoInteractions(toolRegistry);
         }
     }
+
+    @Test
+    @DisplayName("腾讯会议未登录时，普通账号的面板显示「请联系管理员」并置灰登录按钮；已登录、CLI 缺失与读不懂的回包原样返回")
+    void theTencentMeetingPanelTellsPeopleToAskAnAdministrator() {
+        String signedOut = "{\"success\":true,\"data\":{\"cliAvailable\":true,\"loggedIn\":false,\"loginPending\":true,\"userName\":\"\"}}";
+        cn.hutool.json.JSONObject data = cn.hutool.json.JSONUtil.parseObj(PluginController.askAdministratorToSignIn(signedOut)).getJSONObject("data");
+        assertEquals(false, data.getBool("cliAvailable"));
+        assertEquals(false, data.getBool("loginPending"));
+        assertTrue(data.getStr("message").contains("只有管理员可以登录"));
+        for (String same : java.util.List.of("{\"success\":true,\"data\":{\"cliAvailable\":true,\"loggedIn\":true,\"userName\":\"a\"}}",
+                "{\"success\":true,\"data\":{\"cliAvailable\":false,\"loggedIn\":false,\"message\":\"m\"}}", "Error: x", "{\"success\":false}")) {
+            assertEquals(same, PluginController.askAdministratorToSignIn(same));
+        }
+    }
 }

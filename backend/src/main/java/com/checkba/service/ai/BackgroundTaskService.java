@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONUtil;
 import com.checkba.dto.ai.BackgroundTaskEvent;
 import com.checkba.dto.ai.HeartbeatEvent;
@@ -183,7 +184,7 @@ public class BackgroundTaskService {
         
         sseEmitterService.send(task.getConversationId(), "task_progress", JSONUtil.toJsonStr(event));
         
-        log.debug("Task {} progress: {}% - {}", taskId, progress, message);
+        log.debug("Task {} progress: {}% - {}", taskId, progress, LogSafe.chars(message));
     }
     
     /**
@@ -228,7 +229,7 @@ public class BackgroundTaskService {
         BackgroundTaskEvent event = BackgroundTaskEvent.failed(taskId, task.getTaskType().name(), error);
         sseEmitterService.send(task.getConversationId(), "background_task_complete", JSONUtil.toJsonStr(event));
         
-        log.error("Task {} failed: {}", taskId, error);
+        log.error("Task {} failed: {}", taskId, LogSafe.chars(error));
         
         scheduleCleanup(taskId, 5 * 60 * 1000);
     }

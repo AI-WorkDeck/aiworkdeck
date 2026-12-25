@@ -62,7 +62,7 @@ public class TaskController {
 
     /**
      * body: {projectId, title, dueDate, dueTime?, type?, priority?, notes?, assigneeId?, remindBefore?,
-     * fileIds?:[], fileId?}。旧 fileId 仍接受，等价于 fileIds:[fileId]（两者同传时以 fileIds 为准）。
+     * fileIds?:[], fileId?, origin?:"next_step"}。旧 fileId 仍接受，等价于 fileIds:[fileId]（两者同传时以 fileIds 为准）。
      * type/priority 枚举、负责人是项目成员、每个文件属于项目这三条校验在 ProjectTaskService 里做。
      */
     @PostMapping
@@ -92,7 +92,13 @@ public class TaskController {
                 toInt(remind),
                 fileIds);
 
-        ProjectTask task = taskService.createTask(projectId, draft, userId);
+        // origin 只认 next_step 一个值（写权限已在上面核过，客户与只读成员到不了这里）
+        String origin = toField(body.get("origin"), "origin");
+        if (origin != null && !ProjectTaskService.SOURCE_NEXT_STEP.equals(origin)) {
+            throw new IllegalArgumentException(LangText.of("origin 只能是 next_step", "origin must be next_step"));
+        }
+        ProjectTask task = origin == null ? taskService.createTask(projectId, draft, userId)
+                : taskService.createNextStepTask(projectId, draft, userId);
         return ok(taskService.toResponseMap(task));
     }
 

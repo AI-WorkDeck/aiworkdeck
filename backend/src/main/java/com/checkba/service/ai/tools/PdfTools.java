@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.LangText;
@@ -103,7 +104,7 @@ public class PdfTools implements AgentToolComponent {
             @P(value = "高亮颜色，十六进制如 '#FFFF00'（可选，默认黄色）", required = false) String color,
             @P(value = "附着在高亮上的说明文字（可选，悬停/点开可见）", required = false) String note
     ) {
-        log.info("Tool: pdf_highlight called, fileId={}, text={}, pageIndex={}", fileId, brief(text), pageIndex);
+        log.info("Tool: pdf_highlight called, fileId={}, text={}, pageIndex={}", fileId, LogSafe.chars(text), pageIndex);
         try {
             ProjectFile file = getPdfFile(fileId);
             Path localPath = resolveExisting(file);
@@ -125,7 +126,7 @@ public class PdfTools implements AgentToolComponent {
             @P("批注内容") String comment,
             @P(value = "页码（从 0 开始，可选）；传 null 全文查找第一处", required = false) Integer pageIndex
     ) {
-        log.info("Tool: pdf_annotate called, fileId={}, anchor={}, pageIndex={}", fileId, brief(anchorText), pageIndex);
+        log.info("Tool: pdf_annotate called, fileId={}, anchor={}, pageIndex={}", fileId, LogSafe.chars(anchorText), pageIndex);
         try {
             if (!StringUtils.hasText(comment)) {
                 return "Error: 批注内容不能为空";
@@ -194,7 +195,7 @@ public class PdfTools implements AgentToolComponent {
             @P("新文本") String replace,
             @P(value = "页码（从 0 开始，可选）；传 null 全文替换所有匹配", required = false) Integer pageIndex
     ) {
-        log.info("Tool: pdf_replace_text called, fileId={}, find={}, pageIndex={}", fileId, brief(find), pageIndex);
+        log.info("Tool: pdf_replace_text called, fileId={}, find={}, pageIndex={}", fileId, LogSafe.chars(find), pageIndex);
         try {
             if (replace == null) {
                 return "Error: 新文本不能为 null";
@@ -252,7 +253,7 @@ public class PdfTools implements AgentToolComponent {
             @P("要合并的 PDF 文件 ID，JSON 数字数组，如 [12,15,13]；顺序即合并顺序") String fileIdsJson,
             @P(value = "输出文件名（可选，默认『合并.pdf』）", required = false) String outputName
     ) {
-        log.info("Tool: pdf_merge called, fileIdsJson={}", brief(fileIdsJson));
+        log.info("Tool: pdf_merge called, fileIdsJson={}", LogSafe.chars(fileIdsJson));
         try {
             List<Long> ids;
             try {
@@ -359,7 +360,7 @@ public class PdfTools implements AgentToolComponent {
             @P("要删除的页码范围，如 \"2\" 或 \"1,7-9\"（1 基页码）") String ranges,
             @P(value = "输出文件名（可选，默认『<原名>_删页.pdf』）", required = false) String outputName
     ) {
-        log.info("Tool: pdf_delete_pages called, fileId={}, ranges={}", fileId, ranges);
+        log.info("Tool: pdf_delete_pages called, fileId={}, ranges={}", fileId, LogSafe.chars(ranges));
         try {
             ProjectFile file = getPdfFile(fileId);
             Path localPath = resolveExisting(file);
@@ -415,7 +416,7 @@ public class PdfTools implements AgentToolComponent {
             @P(value = "旋转角度 90 / 180 / 270，仅 op=rotate 用", required = false) Integer degrees,
             @P(value = "输出文件名，仅 op=extract 用（可选，默认『<原名>_摘取.pdf』）", required = false) String outputName
     ) {
-        log.info("Tool: pdf_pages called, fileId={}, op={}, ranges={}, degrees={}", fileId, op, ranges, degrees);
+        log.info("Tool: pdf_pages called, fileId={}, op={}, ranges={}, degrees={}", fileId, LogSafe.choice(op), LogSafe.chars(ranges), degrees);
         String o = op == null ? "" : op.trim().toLowerCase(java.util.Locale.ROOT);
         return switch (o) {
             case "extract" -> extractPages(fileId, ranges, outputName);
@@ -442,7 +443,7 @@ public class PdfTools implements AgentToolComponent {
             @P(value = "页码模板（可选，默认『第 {n} 页 / 共 {total} 页』）；{n} 本页号、{total} 总页数、{n:6} 零填充 6 位",
                     required = false) String format
     ) {
-        log.info("Tool: pdf_add_page_numbers called, fileId={}, position={}, startAt={}", fileId, position, startAt);
+        log.info("Tool: pdf_add_page_numbers called, fileId={}, position={}, startAt={}", fileId, LogSafe.choice(position), startAt);
         try {
             ProjectFile file = getPdfFile(fileId);
             Path localPath = resolveExisting(file);
@@ -731,18 +732,14 @@ public class PdfTools implements AgentToolComponent {
     }
 
     private ProjectFile getPdfFile(Long fileId) {
-        ProjectFile file = projectFileService.getFile(fileId);
+        ProjectFile file = ToolFileGuard.inProject(projectFileService, fileId);
         if (file == null) {
-            throw new PdfEditService.PdfEditException("文件不存在，ID=" + fileId);
+            throw new PdfEditService.PdfEditException(ToolFileGuard.notInProject(fileId).replaceFirst("^Error: ", ""));
         }
         // fileId 是模型自由填写的普通参数（而模型的输入里混着文档正文、网页、他人上传的文件名），
         // 所以按 ID 取到的每一份 ProjectFile 都要和当前会话的真实项目比一次——这是全仓统一的
         // 围栏，PdfTools 此前漏了。pdf_merge 尤其经不起漏：合并会把另一个项目那份 PDF 的
         // 全部内容复制进本项目，一次调用就是一次完整的跨项目搬运。
-        String denied = ToolFileGuard.rejectIfOutsideProject(file);
-        if (denied != null) {
-            throw new PdfEditService.PdfEditException(denied.replaceFirst("^Error: ", ""));
-        }
         String name = file.getName() != null ? file.getName().toLowerCase() : "";
         if (!name.endsWith(".pdf")) {
             throw new PdfEditService.PdfEditException("该文件不是 PDF 格式: " + file.getName());
@@ -824,7 +821,7 @@ public class PdfTools implements AgentToolComponent {
         } catch (PdfEditService.PdfEditException e) {
             return "Error: " + e.getMessage();
         } catch (Exception e) {
-            log.error("PDF 页操作失败: {}", name, e);
+            log.error("PDF 页操作失败: {}", LogSafe.chars(name), e);
             // message 可能是 null（NPE 之类），直接拼会得到一句 "Error: null" 让模型无从下手
             return "Error: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
         } finally {
@@ -832,7 +829,7 @@ public class PdfTools implements AgentToolComponent {
                 try {
                     Files.deleteIfExists(temp);
                 } catch (Exception ignore) {
-                    log.warn("清理临时文件失败: {}", temp);
+                    log.warn("清理临时文件失败: {}", LogSafe.chars(temp));
                 }
             }
         }

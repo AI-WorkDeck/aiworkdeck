@@ -7,6 +7,8 @@ export default {
   "back": "Kembali",
   "close": "Tutup",
   "kindBug": "Kendala",
+  "priorityReview": "Perlu ditinjau lebih dulu",
+  "reviewOverdue": "Lebih dari 30 hari",
   "kindIdea": "Saran",
   "placeholderBug": "Apa yang salah? Apa yang sedang Anda lakukan? (Anda dapat menempelkan tangkapan layar secara langsung.)",
   "placeholderIdea": "Apa yang Anda harapkan? (Anda dapat menempelkan tangkapan layar secara langsung.)",

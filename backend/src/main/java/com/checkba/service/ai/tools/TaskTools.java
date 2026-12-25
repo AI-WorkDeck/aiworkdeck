@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectTask;
 import com.checkba.service.LangText;
 import com.checkba.service.task.ProjectTaskService;
@@ -74,7 +75,7 @@ public class TaskTools implements AgentToolComponent {
     ) {
         final Long contextProjectId = projectId;
         log.info("Tool: task_create title='{}' dueDate={} dueTime={} type={} fileId={} fileIds={} project={}",
-                title, dueDate, dueTime, type, fileId, fileIds, project);
+                LogSafe.chars(title), LogSafe.date(dueDate), LogSafe.date(dueTime), LogSafe.choice(type), fileId, LogSafe.chars(fileIds), LogSafe.chars(project));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，任务未创建。";
@@ -95,7 +96,7 @@ public class TaskTools implements AgentToolComponent {
         if (conflict != null) return conflict;
         projectId = target.getId();
         log.info("Tool: task_create resolved project={} ({}) from name '{}', context project={}",
-                projectId, target.getName(), requestedName, contextProjectId);
+                projectId, LogSafe.chars(target.getName()), LogSafe.chars(requestedName), contextProjectId);
         LocalDate parsedDueDate = parseDate(dueDate);
         if (parsedDueDate == null) {
             return "错误：dueDate 缺失或格式不合法，须为 ISO 日期 yyyy-MM-dd。";
@@ -206,9 +207,14 @@ public class TaskTools implements AgentToolComponent {
 
         try {
             // 归属校验：事项必须属于当前项目（projectId 由服务端上下文注入），防止跨项目改别人的事项
-            ProjectTask existing = projectTaskService.getTask(taskId);
-            if (!projectId.equals(existing.getProjectId())) {
-                return "错误：该事项不属于当前项目，无法修改。";
+            ProjectTask existing;
+            try {
+                existing = projectTaskService.getTask(taskId);
+            } catch (IllegalArgumentException missing) {
+                existing = null; // 与别的项目里的同一句
+            }
+            if (existing == null || !projectId.equals(existing.getProjectId())) {
+                return "错误：任务不存在，或不属于当前项目，无法修改。";
             }
             ProjectTask t = projectTaskService.updateTask(taskId, updates);
             StringBuilder sb = new StringBuilder("已更新事项：");
@@ -241,7 +247,7 @@ public class TaskTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: task_list project='{}' context={} from={} to={}", project, projectId, from, to);
+        log.info("Tool: task_list project='{}' context={} from={} to={}", LogSafe.chars(project), projectId, LogSafe.date(from), LogSafe.date(to));
 
         if (userId == null) {
             return "错误：无法获取当前用户身份，请在登录状态下使用此工具。";

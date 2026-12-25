@@ -79,7 +79,7 @@ public class McpToolProjection {
             boolean allowed = tool.access() == ToolMeta.Access.READ
                     ? projectMemberService.hasReadPermission(projectId, userId)
                     : projectMemberService.hasWritePermission(projectId, userId);
-            if (!allowed) throw new LocalMcpServerTools.ToolError(LangText.of("项目不存在：", "Project not found: ") + projectId);
+            if (!allowed || projectMemberService.isClient(projectId, userId)) throw new LocalMcpServerTools.ToolError(LangText.of("项目不存在：", "Project not found: ") + projectId);
         }
         String argsJson;
         try {
