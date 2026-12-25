@@ -542,7 +542,7 @@ class ProjectFileNameCaseTest {
 
     @ParameterizedTest(name = "{0} / {1}，系统语言 {2}")
     @org.junit.jupiter.params.provider.CsvSource({"INVOICE.docx,invoice.docx,tr-TR",
-            "r\u00e9sum\u00e9.docx,re\u0301sume\u0301.docx,en-US"})
+            "r\u00e9sum\u00e9.docx,re\u0301sume\u0301.docx,en-US", "\u0390.docx,\u03aa\u0301.docx,en-US"})
     @DisplayName("两条登记的写法不同但磁盘认作同一个文件：彻底删除一条，另一条的内容还在")
     void purgingOneSpellingKeepsTheOthersFile(String binnedName, String liveName, String language) throws Exception {
         java.util.Locale before = java.util.Locale.getDefault();
@@ -559,6 +559,23 @@ class ProjectFileNameCaseTest {
             assertEquals(List.of(), handedToTrash);
         } finally {
             java.util.Locale.setDefault(before);
+        }
+    }
+
+    @Test
+    @DisplayName("每个字符与它的大写、小写、拆开和合并的写法都归到同一个")
+    void everySpellingOfACharacterFoldsTheSame() {
+        for (int c = 0; c <= Character.MAX_CODE_POINT; c++) {
+            if (c >= Character.MIN_SURROGATE && c <= Character.MAX_SURROGATE) continue;
+            String s = Character.toString(c);
+            for (String cased : List.of(s, s.toUpperCase(java.util.Locale.ROOT), s.toLowerCase(java.util.Locale.ROOT))) {
+                for (var form : List.of(java.text.Normalizer.Form.NFC, java.text.Normalizer.Form.NFD)) {
+                    String spelling = java.text.Normalizer.normalize(cased, form);
+                    if (!ProjectFileService.foldPath(s).equals(ProjectFileService.foldPath(spelling))) {
+                        fail("U+" + Integer.toHexString(c));
+                    }
+                }
+            }
         }
     }
 
