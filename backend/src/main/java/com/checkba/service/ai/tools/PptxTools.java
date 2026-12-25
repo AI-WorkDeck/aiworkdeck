@@ -298,12 +298,12 @@ public class PptxTools implements AgentToolComponent {
             String folderPath = "";
             if (parentId != null) {
                 try {
-                    ProjectFile parentFolder = ToolFileGuard.inProject(projectFileService, parentId);
-                    if (parentFolder == null || !Boolean.TRUE.equals(parentFolder.getIsFolder())) {
-                        return "错误：指定的父文件夹不存在或不是文件夹，ID=" + parentId;
-                    }
+                    // 按传入的 projectId 核对，不读线程上的项目上下文：确认后的生成在后台线程上跑，那里没有
+                    parentId = projectFileService.resolveParentId(projectId, parentId);
                     folderPath = getFileFolderPath(parentId, 
                             projectFileRepository.findByProjectIdOrderBySortOrderAsc(projectId));
+                } catch (IllegalArgumentException notAFolderHere) {
+                    return "错误：指定的父文件夹不存在或不是文件夹，ID=" + parentId;
                 } catch (Exception e) {
                     return "错误：无法验证父文件夹，ID=" + parentId + ", " + e.getMessage();
                 }
@@ -318,23 +318,18 @@ public class PptxTools implements AgentToolComponent {
                 finalFileName = "presentation_" + System.currentTimeMillis() + ".pptx";
             }
             
-            // 构建物理存储路径
-            String storagePath = buildPhysicalPath(projectId, parentId, finalFileName);
-            Path localPath = storageResolver.resolve(storagePath);
-            
-            // 确保目录存在
-            if (!Files.exists(localPath.getParent())) {
-                Files.createDirectories(localPath.getParent());
-            }
-            
-            // 先写进同目录的临时文件，生成成功后再定名字（~$ 开头：文件夹监听与版本记录都忽略）
-            temp = localPath.resolveSibling("~$awd-pptx-" + UUID.randomUUID() + ".pptx");
+            // 先写进同目录的临时文件，生成成功后再定名字（~$ 开头：文件夹监听、版本记录、检索与列目录都忽略）
+            String requestedName = finalFileName.trim();
+            Path folder = storageResolver.resolve(
+                    projectFileService.availablePlace(projectId, parentId, requestedName).filePath()).getParent();
+            Files.createDirectories(folder);
+            temp = folder.resolve("~$awd-pptx-" + UUID.randomUUID() + ".tmp");
 
             // 构建模型配置（使用用户选择的模型）
             PptxServiceClient.ModelConfig modelConfig = buildModelConfig(modelId);
             
             // 调用服务生成
-            log.info("Starting PPTX generation to: {}, using model: {}, exportEditable: {}", LogSafe.chars(localPath), modelId, exportEditable);
+            log.info("Starting PPTX generation to: {}, using model: {}, exportEditable: {}", LogSafe.chars(temp), modelId, exportEditable);
             PptxServiceClient.PptxGenerationResult result;
             
             // 如果有 conversationId，使用带进度回调的版本（taskId 已提到外层 try 之外声明）
@@ -378,19 +373,25 @@ public class PptxTools implements AgentToolComponent {
             }
             
             // 只新建：名字被占用（项目里、回收站里、磁盘上）就加序号，不写到已有文件上
-            String requestedName = finalFileName.trim();
-            for (int attempt = 1; ; attempt++) {
-                finalFileName = projectFileService.availableName(projectId, parentId, requestedName);
-                storagePath = buildPhysicalPath(projectId, parentId, finalFileName);
-                localPath = storageResolver.resolve(storagePath);
-                try {
-                    Files.move(temp, localPath);
-                    break;
-                } catch (java.nio.file.FileAlreadyExistsException e) {
-                    // 定名之后名字又被占用：重新取一个
-                    if (attempt == 20) throw e;
-                }
+            ProjectFileService.NewFilePlace place;
+            long fileSize;
+            try {
+                fileSize = Files.size(temp);
+                place = publish(temp, projectId, parentId, requestedName);
+            } catch (Exception e) {
+                // 异常文字里有服务器路径，不回给用户
+                log.warn("Generated PPTX could not be placed in project {}", projectId, LogSafe.trace(e));
+                String reason = !folderStillThere(projectId, parentId)
+                        ? com.checkba.service.LangText.of("PPT 已生成，但目标文件夹已不在项目里，没有存进项目。请换一个文件夹重新生成。",
+                                "The presentation was generated, but the target folder is no longer in the project, so it was not saved. Generate it again in another folder.")
+                        : com.checkba.service.LangText.of("PPT 已生成，但没能存进项目文件夹，已有的文件没有改动。请换一个文件名重新生成。",
+                                "The presentation was generated but could not be saved to the project folder. Existing files were not changed. Generate it again with another file name.");
+                if (taskId != null) backgroundTaskService.failTask(taskId, reason);
+                return com.checkba.service.LangText.of("错误：", "Error: ") + reason;
             }
+            finalFileName = place.name();
+            String storagePath = place.filePath();
+            Path localPath = storageResolver.resolve(storagePath);
 
             // 注册到项目文件库
             String wpsId = "pptx_" + System.currentTimeMillis() + "_" + 
@@ -400,7 +401,7 @@ public class PptxTools implements AgentToolComponent {
             try {
                 ProjectFile pf = projectFileService.createOrUpdateFile(
                         projectId, parentId, finalFileName, "pptx", 
-                        Files.size(localPath), storagePath, wpsId, AGENT_USER_ID
+                        fileSize, storagePath, wpsId, AGENT_USER_ID
                 );
                 registered = true;
                 
@@ -425,9 +426,9 @@ public class PptxTools implements AgentToolComponent {
                 
                 if (!finalFileName.equals(requestedName)) {
                     successMsg.append(RENAMED_LINE).append(com.checkba.service.LangText.of(
-                            "“" + requestedName + "”这个名字已被占用（项目里或回收站里已有同名文件），这次存成了“"
+                            "“" + requestedName + "”这个名字已被占用（项目里、回收站里或项目文件夹里已有同名文件），这次存成了“"
                                     + finalFileName + "”，原来的文件没有改动。",
-                            "The name “" + requestedName + "” is already in use (in the project or its recycle bin), so this one was saved as “"
+                            "The name “" + requestedName + "” is already in use (in the project, its recycle bin or the folder on disk), so this one was saved as “"
                                     + finalFileName + "”. The existing file was not changed.")).append("\n");
                 }
 
@@ -439,8 +440,8 @@ public class PptxTools implements AgentToolComponent {
                     }
                 }
                 
-                // 通知前端刷新文件列表
-                editorBridgeService.sendRefreshFilesAction();
+                // 通知本次请求的会话刷新文件列表：这里在后台线程上，不能从线程取会话
+                editorBridgeService.sendClientAction("refresh_files", conversationId, null);
                 
                 successMsg.append("\n文件已显示在项目文件树中。\n\n");
                 
@@ -499,6 +500,38 @@ public class PptxTools implements AgentToolComponent {
                 if (temp != null) Files.deleteIfExists(temp);
             } catch (java.io.IOException e) {
                 log.warn("Could not remove a temporary PPTX of project {}", projectId, LogSafe.trace(e));
+            }
+        }
+    }
+
+    /** 目标文件夹现在还能不能放文件，与生成入口、availablePlace 同一个判断。 */
+    private boolean folderStillThere(Long projectId, Long parentId) {
+        try {
+            projectFileService.resolveParentId(projectId, parentId);
+            return true;
+        } catch (IllegalArgumentException gone) {
+            return false;
+        }
+    }
+
+    /** 把生成好的文件放到一个空着的名字上：先建空文件占住名字（已存在就重新取名），再原子换成正文。 */
+    private ProjectFileService.NewFilePlace publish(Path temp, Long projectId, Long parentId, String name) throws java.io.IOException {
+        for (int attempt = 1; ; attempt++) {
+            ProjectFileService.NewFilePlace place = projectFileService.availablePlace(projectId, parentId, name);
+            Path target = storageResolver.resolve(place.filePath());
+            Files.createDirectories(target.getParent());
+            try {
+                Files.createFile(target);
+            } catch (java.nio.file.FileAlreadyExistsException taken) {
+                if (attempt == 20) throw taken;
+                continue;
+            }
+            try {
+                Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                return place;
+            } catch (java.io.IOException | RuntimeException e) {
+                Files.deleteIfExists(target);
+                throw e;
             }
         }
     }

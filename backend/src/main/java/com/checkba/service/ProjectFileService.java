@@ -883,9 +883,17 @@ public class ProjectFileService {
         return conflictingNameTaken(projectId, parentId == null || parentId == 0L ? null : parentId, candidate);
     }
 
-    /** 新文件在这个文件夹里能用的名字：没被占用就是原名，被占用（口径同上）按 RENAME 规则加 " (n)"。 */
-    public String availableName(Long projectId, Long parentId, String name) {
-        return resolveConflictingName(projectId, parentId == null || parentId == 0L ? null : parentId, name.trim());
+    /** 新文件的名字与它的存储路径，由 {@link #availablePlace} 一起算出，两者总是对应的。 */
+    public record NewFilePlace(String name, String filePath) {}
+
+    /**
+     * 新文件在这个文件夹里能用的位置：没被占用就是原名，被占用（口径同上）按 RENAME 规则加 " (n)"。
+     * 文件夹不在本项目里、已删除或不是文件夹时抛 IllegalArgumentException。
+     */
+    public NewFilePlace availablePlace(Long projectId, Long parentId, String name) {
+        parentId = resolveParentId(projectId, parentId);
+        String free = resolveConflictingName(projectId, parentId, name.trim());
+        return new NewFilePlace(free, buildPhysicalPath(projectId, parentId, free));
     }
 
     private boolean conflictingNameTaken(Long projectId, Long parentId, String candidate) {

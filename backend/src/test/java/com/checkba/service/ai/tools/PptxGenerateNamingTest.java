@@ -92,11 +92,17 @@ class PptxGenerateNamingTest {
         files.deleteAll();
     }
 
+    private final List<String> taskFailures = new java.util.concurrent.CopyOnWriteArrayList<>();
+
     private String generate(ProjectFileService target, String fileName) {
+        return generate(target, null, fileName, NEW);
+    }
+
+    private String generate(ProjectFileService target, Long parentId, String fileName, byte[] deck) {
         PptxServiceClient client = mock(PptxServiceClient.class);
         when(client.isHealthy()).thenReturn(true);
         when(client.generatePptxWithProgress(any(), any(), any(), anyString(), any(), anyBoolean(), any())).thenAnswer(call -> {
-            Files.write(Path.of((String) call.getArgument(3)), NEW);
+            Files.write(Path.of((String) call.getArgument(3)), deck);
             var done = new PptxServiceClient.PptxGenerationResult();
             done.setSuccess(true);
             done.setProjectId("svc-1");
@@ -112,9 +118,10 @@ class PptxGenerateNamingTest {
         when(factory.resolveOpenRouterBaseUrl()).thenReturn("https://openrouter.ai/api/v1");
         BackgroundTaskService tasks = mock(BackgroundTaskService.class);
         when(tasks.registerTask(any(), any(), any(), any())).thenReturn("task-1");
+        doAnswer(call -> taskFailures.add(call.getArgument(1))).when(tasks).failTask(any(), any());
         PptxTools tools = new PptxTools(client, target, files, mock(EditorBridgeService.class), storages, models, tasks,
                 factory, mock(PlatformAiChannel.class), resolver, mock(com.checkba.service.pack.NativePackService.class));
-        return tools.performPptGenerationWithProgress("汇报", PROJECT, null, fileName, null, "zh", null, "conv", 7L, true);
+        return tools.performPptGenerationWithProgress("汇报", PROJECT, parentId, fileName, null, "zh", null, "conv", 7L, true);
     }
 
     private ProjectFile existing(String name) {
@@ -216,5 +223,151 @@ class PptxGenerateNamingTest {
         String[] out = new String[1];
         AppLanguageScope.run("en-US", () -> out[0] = generate(service, "Deck"));
         assertTrue(out[0].contains("saved as “Deck (1).pptx”. The existing file was not changed."), out[0]);
+    }
+
+    // ---- 进位 ----
+
+    /** 两个生成都先算好名字再一起往下走：每一轮两份都要在，各自是自己的正文，返回的名字与登记一致。 */
+    @Test
+    @DisplayName("两个生成抢同一个名字：两份都保留")
+    void twoGenerationsForOneNameKeepBoth() throws Exception {
+        for (int round = 0; round < 60; round++) {
+            String name = "C" + round;
+            var barrier = new java.util.concurrent.CyclicBarrier(2);
+            var calls = new java.util.concurrent.ConcurrentHashMap<Thread, Integer>();
+            ProjectFileService together = mock(ProjectFileService.class, AdditionalAnswers.delegatesTo(service));
+            doAnswer(call -> {
+                var place = service.availablePlace(call.getArgument(0), call.getArgument(1), call.getArgument(2));
+                // 第一次取名是给临时文件找文件夹，第二次才是定名
+                if (calls.merge(Thread.currentThread(), 1, Integer::sum) == 2) barrier.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                return place;
+            }).when(together).availablePlace(any(), any(), any());
+            var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+            try {
+                byte[] one = ("PK one " + round).getBytes(), two = ("PK two " + round).getBytes();
+                var a = pool.submit(() -> generate(together, null, name, one));
+                var b = pool.submit(() -> generate(together, null, name, two));
+                String first = savedName(a.get()), second = savedName(b.get());
+                assertEquals(java.util.Set.of(name + ".pptx", name + " (1).pptx"), java.util.Set.of(first, second));
+                assertArrayEquals(one, contentOf(null, first));
+                assertArrayEquals(two, contentOf(null, second));
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+        assertEquals(120, onDisk().size(), "不留临时文件");
+    }
+
+    private static String savedName(String out) {
+        assertTrue(out.startsWith("PPTX 生成成功"), out);
+        return out.lines().filter(l -> l.startsWith("- 文件名: ")).findFirst().orElseThrow().substring("- 文件名: ".length());
+    }
+
+    /** 按登记去磁盘上取内容。 */
+    private byte[] contentOf(Long parentId, String name) throws Exception {
+        return service.getFileBytes(files.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT, parentId, name).orElseThrow().getId());
+    }
+
+    private void assertFailedWithoutPaths(String out) throws Exception {
+        assertTrue(out.startsWith("错误："), out);
+        assertEquals(1, taskFailures.size());
+        for (String said : List.of(out, taskFailures.get(0))) {
+            assertFalse(said.contains(dir.toString()) || said.contains("projects/"), said);
+        }
+        try (var walk = Files.walk(dir)) {
+            assertEquals(List.of(), walk.filter(p -> p.getFileName().toString().startsWith("~$")).toList(), "临时文件清掉");
+        }
+    }
+
+    @Test
+    @DisplayName("名字被失效的链接占着：说明没存成，话里没有路径")
+    void aNameThatCannotBeTakenIsExplainedWithoutPaths() throws Exception {
+        Files.createDirectories(root);
+        Files.createSymbolicLink(root.resolve("L.pptx"), root.resolve("nowhere"));
+        assertFailedWithoutPaths(generate(service, "L"));
+        assertEquals(List.of("L.pptx"), onDisk());
+        assertEquals(0, files.count());
+    }
+
+    @Test
+    @DisplayName("生成期间目标文件夹进了回收站：报错，不写到别处")
+    void aFolderDeletedDuringGenerationStopsTheSave() throws Exception {
+        existing("Q.pptx");
+        ProjectFile folder = service.createFolder(PROJECT, null, "F", 7L);
+        ProjectFileService late = mock(ProjectFileService.class, AdditionalAnswers.delegatesTo(service));
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(call -> {
+            if (calls.incrementAndGet() == 2) service.delete(folder.getId(), 7L);
+            return service.availablePlace(call.getArgument(0), call.getArgument(1), call.getArgument(2));
+        }).when(late).availablePlace(any(), any(), any());
+        String out = generate(late, folder.getId(), "Q", NEW);
+        assertFailedWithoutPaths(out);
+        assertTrue(out.contains("目标文件夹已不在项目里"), out);
+        assertArrayEquals(OLD, Files.readAllBytes(root.resolve("Q.pptx")));
+        try (var walk = Files.walk(root)) {
+            assertEquals(List.of("Q.pptx"), walk.filter(Files::isRegularFile).map(p -> p.getFileName().toString()).toList());
+        }
+        assertEquals(2, files.count());
+    }
+
+    // ---- 子文件夹（后台线程上没有项目上下文） ----
+
+    @Test
+    @DisplayName("存进子文件夹；同名在项目里、回收站里、磁盘上时都加序号，原文件不变")
+    void savesIntoASubfolderAndKeepsWhatIsThere() throws Exception {
+        assertNull(com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong());
+        Long folder = service.createFolder(PROJECT, null, "F", 7L).getId();
+        assertEquals("新.pptx", savedName(generate(service, folder, "新", NEW)));
+        assertArrayEquals(NEW, Files.readAllBytes(root.resolve("F/新.pptx")));
+
+        ProjectFile live = service.createFileWithContent(PROJECT, folder, "活.pptx", "pptx", 7L, ConflictPolicy.FAIL, OLD, null);
+        ProjectFile binned = service.createFileWithContent(PROJECT, folder, "删.pptx", "pptx", 7L, ConflictPolicy.FAIL, OLD, null);
+        service.delete(binned.getId(), 7L);
+        Files.write(root.resolve("F/散.pptx"), OLD);
+        for (String name : List.of("活", "删", "散")) {
+            String out = generate(service, folder, name, NEW);
+            assertEquals(name + " (1).pptx", savedName(out));
+            assertSaysRenamed(out, name + ".pptx", name + " (1).pptx");
+            assertArrayEquals(OLD, Files.readAllBytes(root.resolve("F/" + name + ".pptx")));
+            assertArrayEquals(NEW, contentOf(folder, name + " (1).pptx"));
+        }
+        assertArrayEquals(OLD, service.getFileBytes(live.getId()));
+    }
+
+    @Test
+    @DisplayName("别的项目的文件夹、文件、已删除的文件夹、不存在的编号都不接受")
+    void onlyALiveFolderOfThisProjectIsAccepted() throws Exception {
+        ProjectFile foreign = service.createFolder(43L, null, "G", 7L);
+        ProjectFile file = existing("a.pptx");
+        ProjectFile binned = service.createFolder(PROJECT, null, "H", 7L);
+        service.delete(binned.getId(), 7L);
+        for (Long id : List.of(foreign.getId(), file.getId(), binned.getId(), 987654L)) {
+            assertEquals("错误：指定的父文件夹不存在或不是文件夹，ID=" + id, generate(service, id, "新", NEW));
+        }
+        assertEquals(List.of("a.pptx"), onDisk());
+    }
+
+    // ---- 保存中的临时文件不给别处看见 ----
+
+    @Test
+    @DisplayName("列目录、按名搜索与知识检索都跳过 ~$ 开头的文件")
+    void filesBeingSavedAreNotListed() throws Exception {
+        existing("a.pptx");
+        Files.writeString(root.resolve("~$awd-pptx-x.tmp"), "half written");
+        Files.writeString(root.resolve("note.txt"), "text");
+        FileTools tools = new FileTools(service, files, mock(EditorBridgeService.class), null, resolver, null, null, null, null);
+        com.checkba.service.ai.context.ProjectContextHolder.setProjectId("" + PROJECT);
+        try {
+            String listed = tools.list_files(PROJECT, null), found = tools.search_project_files("*", null);
+            assertTrue(listed.contains("note.txt") && found.contains("note.txt"), listed + found);
+            assertFalse(listed.contains("~$") || found.contains("~$"), listed + found);
+        } finally {
+            com.checkba.service.ai.context.ProjectContextHolder.clear();
+        }
+        var scanner = mock(com.checkba.service.ai.ProjectRagService.class, CALLS_REAL_METHODS);
+        List<dev.langchain4j.data.document.Document> scanned = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                scanner, "scanDirectory", root, new dev.langchain4j.data.document.parser.TextDocumentParser(), "");
+        assertTrue(scanned.stream().anyMatch(d -> d.text().equals("text")));
+        assertTrue(scanned.stream().noneMatch(d -> d.text().equals("half written")));
     }
 }

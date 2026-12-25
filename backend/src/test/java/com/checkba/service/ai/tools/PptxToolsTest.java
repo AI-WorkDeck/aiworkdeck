@@ -174,6 +174,8 @@ class PptxToolsTest {
     void setUp() {
         pptxServiceClient = mock(PptxServiceClient.class);
         projectFileService = mock(ProjectFileService.class);
+        when(projectFileService.availablePlace(any(), any(), anyString())).thenAnswer(call ->
+                new ProjectFileService.NewFilePlace(call.getArgument(2), "projects/" + call.getArgument(0) + "/" + call.getArgument(2)));
         projectFileRepository = mock(ProjectFileRepository.class);
         when(projectFileRepository.findByProjectIdOrderBySortOrderAsc(anyLong()))
                 .thenReturn(Collections.emptyList());
@@ -238,8 +240,6 @@ class PptxToolsTest {
     @Test
     @DisplayName("修复：文件已生成但 DB 注册失败（内层 catch）时同样标记后台任务失败")
     void innerCatchFailsRegisteredTaskWhenDbRegistrationThrows() throws Exception {
-        when(projectFileService.availableName(any(), any(), anyString())).thenAnswer(call -> call.getArgument(2));
-
         PptxServiceClient.PptxGenerationResult ok = new PptxServiceClient.PptxGenerationResult();
         ok.setSuccess(true);
         ok.setProjectId("proj-1");
