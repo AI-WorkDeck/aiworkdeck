@@ -4689,10 +4689,11 @@ function refreshEditedShapeText() {
   let shape = null;
   try { shape = activeImpressSelection().selectedShape; } catch (e) { return; }
   if (!shape || typeof shape.setName !== 'function') return;
+  let name = null;
+  try { name = String(shape.getName() || ''); } catch (e) { return; }
   let undo = null, owns = false;
   try { undo = xModel.getUndoManager(); owns = !undo.isLocked(); if (owns) undo.lock(); } catch (e) { undo = null; }
   try {
-    const name = String(shape.getName() || '');
     const touch = function () { shape.setName(name + '\u2060'); shape.setName(name); };
     // Measured (headless r16): after one object change the next read still returns the previous text; a read
     // between two changes brings the cache to the text on screen.
@@ -4700,7 +4701,11 @@ function refreshEditedShapeText() {
     if (typeof shape.getString === 'function') String(shape.getString() || '');
     touch();
   } catch (e) { log('refreshEditedShapeText: ' + errStr(e)); }
-  finally { try { if (undo && owns) undo.unlock(); } catch (e) {} }
+  finally {
+    // whatever failed above, the shape keeps its own name
+    try { if (String(shape.getName() || '') !== name) shape.setName(name); } catch (e) { log('refreshEditedShapeText restore: ' + errStr(e)); }
+    try { if (undo && owns) undo.unlock(); } catch (e) {}
+  }
 }
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
