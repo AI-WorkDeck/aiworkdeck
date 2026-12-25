@@ -50,6 +50,15 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 
 - **自动补全审读模型的告知（patrol 20261202-2010）**：`ChatModelFactory.automaticWritingReviewModelNames()` 与 `getAutomaticWritingReviewModel` 共用同一判据（`bailianWritingReview()`），经 `/api/ai/config` 的 `writingReviewModels` 下发；面板文案 `editor.writingAssist.policy` / `editor.inlineReview.autocompleteHint` 用 `{reviewers}` 占位，`utils/writingReviewModels.js` 按 Intl.ListFormat 填，配置未到或失败时列出全部可能的审读模型（宁多勿漏）。不要在文案里写死模型名。
 
+## 工具权限与编号核对：一张表、一个入口（2026-12-23）
+
+- **`service/ai/tools/ToolAccessTable`** 是唯一一份声明：每个内置工具要的权限（`PROJECT_READ` / `PROJECT_WRITE` / `SELF` 须写理由 / `ADMIN` / `DESKTOP`），和每个编号参数怎么核（`FILE` / `FILES` / `READABLE_FILE` / `FOLDER` 由入口核；`TOOL` 工具自己核，行末写怎么核；`DATA` 不是库里的编号）。**新加工具必须登记一行**，否则 `eval/ToolAccessTableTest` 失败；没登记的按「写当前项目」处理。
+- **`ToolAccessPolicy`** 按表执行，`ToolRegistry.doExecute` 里两处调：分发前判权限，参数解析后判编号。AI 对话、子 Agent、插件面板与后台、本机 MCP、Office / WPS 对话都经过那里（`ToolEntryPointsAccessTest`）。声明式插件工具与 MCP 工具不在这里判，由 HostServiceRegistry / PluginMcpService / UserMcpConnectionService 按目标项目判。插件 JAR 工具一律按「写当前项目」（与面板直调一致）；整台机器共用的动作列在 `PLUGIN_ADMIN_ACTIONS`。
+- 口径：页面上不能做的事，AI 也不能替同一个人做。编号被拒与「没有这个编号」逐字相同；只读成员被拒回 `ToolAccessPolicy.readOnly()`，明说没有执行。客户对所有工具都不可用（`worksOnProject`）。
+- 服务层：`ProjectFileService` 不带 projectId 的 `rename / move / delete` 的前置条件是调用方已完成归属与权限校验；AI 工具等入口用带 projectId 的重载。
+- `run_python` 在服务器上不下发也不执行（`DesktopMode`），PPT 服务项目号只在生成它的项目里可用（文件 `meta_json` 的 `pptxServiceProjectId`）。
+- 改权限相关的代码先跑：`ToolAccessTableTest,ToolOwnChecksTest,ToolEntryPointsAccessTest,ProjectFileToolAccessTest,ProjectScopeConsistencyTest`。
+
 ## 法律资料卡与案例检索（2026-10-29，dev-board#1611）
 
 - `LegalTools.case_search(query)` 通过既有 `PkulawChannel` 调用 `pkulaw-case-semantic/search_case`（参数 `text`），平台与自备渠道继续由原通道分流，未接入处罚专用接口。`case_search` 属 `legal` 类目，案例/判例/判决书及英文 case law/judgment 触发披露；法宝不可用时与法规工具共同隐藏。
@@ -412,6 +421,10 @@ W6 后续（2026-11-14，#1595）：staging 卡片「有据 0 / 待核 24」—�
 FileTree 沿既有移动 API 处理落点；dragend 清理本来源 fallback，避免下一次拖错。
 验证：`GeneratedFileLocationTest`、`AgentOrchestratorFileChangeTargetTest`、`generated-file-drag.test.mjs`、
 `node frontend/tests/chat-presentation-ui/generated-files.mjs`（隔离 Chromium、真组件和原生拖拽，HTTP 合成，无模型调用）。
+
+## 后端日志只记长度（2026-12-23）
+
+回答、提问、工具参数与返回、搜索词、查询对象、文件名与路径、网址写日志一律用 `util/LogSafe.chars(…)`（有编号就只记编号），debug 与 trace 同样；处理这些内容的地方记异常用 `LogSafe.trace(e)` / `LogSafe.why(e)`（只留类型与位置，说明文字里常带文件名）。服务商报错用 `LogSafe.upstream(…)`：只写状态码、错误码、错误类型、额度来源、请求编号、供应商（错误码由已知词拼成、供应商在名单里才写，否则「格式不符」「未知供应商」），另有一行 `Model call refused`（后台调用是 `Background model call failed`）带模型、失败类别、耗时，前者还有 `refusal=`（provider_terms / no_endpoints / region，`scripts/eval/refusal.mjs` 靠它认「这个模型在本出口用不了」，改字段两边一起改）；报错正文从不写。网页请求失败（`GlobalExceptionHandler`）记方法、路径模板、类型与固定字段，不记原始路径与异常说明。工具参数里只该有几种取值的用 `LogSafe.choice`、编号用 `id`、日期用 `date`：核对过才写，新增取值要加进 `LogSafe.CHOICES`，忘了只是少写一个词。账号名、显示名、手机号、邮箱（遮住一部分也算）不写，只写用户编号。第三方库自己写的日志在 `application.yml` 的 `logging.level` 关：langchain4j / openai4j（重试时把报错正文整段写出来）、Hibernate `SqlExceptionHelper`（数据库原话带字段的值，错误码与 SQLState 由 `SqlErrorCodeLogFilter` 放行）。`Detected Native Tool Requests` 只剩工具名。评测对拍要的原文走 `util/EvalTranscript`：默认关，只认 java 命令行上的 `-Dawd.eval.transcript=true`（`scripts/eval/model-matrix.mjs` 自带），配置文件、环境变量、日志级别都打不开，`JAVA_TOOL_OPTIONS` / `JDK_JAVA_OPTIONS` / `_JAVA_OPTIONS` 任一非空时一律不开；打开时启动日志有一行 WARN，原文会进后端日志，反馈附带的日志末尾也会带上，**仅限评测环境**，正式包与部署脚本不许带。回归 `LogLengthsOnlyTest`、`ToolLogLengthsOnlyTest`、`ErrorBodyLogTest`、`SqlErrorLogTest`、`LogSafeTest`、`EvalTranscriptTest`。
 
 ## 关键文件（后端包根 backend/src/main/java/com/checkba/）
 
@@ -2244,6 +2257,7 @@ SSE query 都显式携带范围；不匹配的普通面板连接在替换 emitte
 - 「以后每…就…」的引导（走查 W1，复审 R7 后改成先引导、不藏不撤）：
   - **判定**：`assignment/StandingRequest.matchesTypedMessage`。两类将来的触发——东西进来 + 以后 / 每当；按时重复 + 动作。没有「按日期」这一类（本期不支持）。只认律师自己打的一段、≤200 字的话，粘贴的条款与文书不认。
   - **第一轮提示**：普通 AGENT 模式、`AssignmentTools.offeredIn()` 为真、且匹配时，第一轮在用户消息后贴一条只给模型看的提示（`AgentOrchestrator.standingRequestNote()`），用完即从消息栈拿掉，不进历史。
+  - **重复词 + 钟点**（`StandingClock`，`StandingRequest.matches` 的一支）：「每天 02:56 把……列给我」不看动词表和距离，只看时间后面是不是紧跟对助理的要求；事实（开庭、付款、到岗）、第三方主语、问句不算，拿不准不算。程序读出的频率与时间单独一条（「如果这一轮要设交办……照这个填」），第一轮之后也留着，插话或回合结束时拿掉；「9 点」没说上下午只写频率，工具只有每天 / 每周某一天，工作日、每月、一周多天时改为要模型先直说设不了、请律师选（工作日最接近每天），选定前不出卡；钟点有两种说法时不写。没调工具时要模型在末尾明说没设成，只靠提示，编排器不补句。
   - **没有跟进轮**（复审 8 R8-1 删除）：第一轮没理会提示，律师得到的就是普通回答，可以再说一次。提示在第一轮有了回应后拿掉；第一轮空回应走原有重试，重试仍带着这条提示。匹配与不匹配的回合只差这一条提示（以及存记忆时的那句回执）。
   - **交办运行的草稿**（走查 B1）：编排器记下交办会话最后一轮的回答（`takeAssignmentFinalAnswer`），草稿只用这一轮；`AssignmentPrompt.body` 只删本次运行自己的回报块（按本次标签；截断在末尾的也删），别的一个字不动（复审 9：宁可多一句，不丢一句）。交办运行不因第一行缺覆盖句再重写一轮（`FileCoverageGate.exemptFirstLine`）。
   - **助理说明与依据文件**（dev-board#2509 A/B）：正文块外的话不进文件，存在运行行 `remarks`、回报 REST 字段 `remarks`，详情里显示为「助理说明」；没有有效正文块时整段就是存稿、没有单独的说明。引擎在标记行下自己写「依据文件：…。」/「未能读取：…，本稿未包含其内容。」/「本项目另有 N 份文件本次未读。」：依据是读取工具执行时记下的结果（`FileReadLedger`，编排器对交办会话 `arm`，`FileTools.extract_file_text` 与 `FileReviewTools` 逐份 `record`），只在内存、重启后没有就不写这一行；只写文件名，最多 5 个名字再说「等 N 份」。

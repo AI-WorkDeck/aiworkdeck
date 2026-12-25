@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectFileService;
@@ -50,7 +51,7 @@ public class WebVerifyTools implements AgentToolComponent {
             Long projectId,
             Long userId
     ) {
-        log.info("Tool: web_verify_import called party='{}', fileId={}, sites={}", partyName, fileId, sites);
+        log.info("Tool: web_verify_import called party='{}', fileId={}, sites={}", LogSafe.chars(partyName), fileId, LogSafe.chars(sites));
         try {
             Long zipFileId = fileId != null ? fileId : resolveSoleZip(projectId);
             byte[] bytes = readZip(projectId, zipFileId);

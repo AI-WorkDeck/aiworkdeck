@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
@@ -595,7 +596,7 @@ public class LitigationVisualTools implements AgentToolComponent {
             projectFileRepository.save(pf);
             return pf;
         } catch (Exception e) {
-            log.warn("登记出图产物失败，跳过：{}", src, e);
+            log.warn("登记出图产物失败，跳过：{}", LogSafe.chars(src), e);
             // src 还在 = 产物没搬进位：刚登记的那一行只有占位内容，一起撤掉
             if (pf != null && Files.exists(src)) NewFileFailure.discard(projectFileService, pf, AGENT_USER_ID);
             return null;

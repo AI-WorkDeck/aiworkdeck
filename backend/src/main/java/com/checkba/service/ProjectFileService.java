@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ai.ProjectRagService;
@@ -301,7 +302,7 @@ public class ProjectFileService {
             if (StringUtils.hasText(filePath)) {
                 f.setFilePath(requireProjectScopedPath(projectId, filePath));
             }
-            log.info("Updating existing file in DB: {}", name);
+            log.info("Updating existing file in DB: {}", LogSafe.chars(name));
             return projectFileRepository.save(f);
         } else {
             return createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
@@ -439,7 +440,7 @@ public class ProjectFileService {
                 storageServiceFactory.getStorageService().createFromTemplate(filePath);
             }
             if (officialCloud) cloudStorageQuota.requireCurrentProjectUsage(projectId);
-            log.info("物理文件创建成功: {}", filePath);
+            log.info("物理文件创建成功: {}", LogSafe.chars(filePath));
         } catch (Exception e) {
             if (officialCloud) {
                 if (!existedBeforeTemplate && storageServiceFactory.getStorageService().exists(filePath)) {
@@ -449,7 +450,7 @@ public class ProjectFileService {
             }
             // 带内容建文件（交办结果）写不进去就整笔回滚：不留一行没有文件的记录
             if (content != null) throw new IllegalStateException("文件写入失败: " + e.getMessage(), e);
-            log.warn("物理文件创建失败（首次保存时会重新写入）: {}", filePath, e);
+            log.warn("物理文件创建失败（首次保存时会重新写入）: {}", LogSafe.chars(filePath), e);
         }
 
         signalChange(projectId, userId);
@@ -647,7 +648,7 @@ public class ProjectFileService {
         try (java.io.InputStream in = java.nio.file.Files.newInputStream(source)) {
             storageServiceFactory.getStorageService().save(created.getFilePath(), in);
         } catch (Exception e) {
-            log.warn("导入本机文件失败，回滚: source={}, target={}", sourcePath, created.getFilePath(), e);
+            log.warn("导入本机文件失败，回滚: source={}, target={}", LogSafe.chars(sourcePath), LogSafe.chars(created.getFilePath()), e);
             try {
                 storageServiceFactory.getStorageService().delete(created.getFilePath());
             } catch (Exception ignored) {
@@ -839,7 +840,7 @@ public class ProjectFileService {
                 @Override
                 public java.nio.file.FileVisitResult visitFileFailed(
                         java.nio.file.Path file, java.io.IOException exc) {
-                    log.warn("导入目录时无法访问，跳过: {} ({})", file, exc.getMessage());
+                    log.warn("导入目录时无法访问，跳过: {} ({})", LogSafe.chars(file), exc.getMessage());
                     skipped[0]++;
                     return java.nio.file.FileVisitResult.CONTINUE;
                 }
@@ -917,8 +918,50 @@ public class ProjectFileService {
         return storageServiceFactory.getStorageService().exists(physicalPath);
     }
 
+    private ProjectMemberService projectMembers;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setProjectMembers(@org.springframework.context.annotation.Lazy ProjectMemberService projectMembers) {
+        this.projectMembers = projectMembers;
+    }
+
+    /** 这个人能否改这个项目里的文件；缺项目、缺用户或查不了权限都算不能。 */
+    public boolean canWrite(Long projectId, Long userId) {
+        return projectId != null && userId != null && projectMembers != null
+                && projectMembers.hasWritePermission(projectId, userId);
+    }
+
+    // ---- 带项目编号的改名 / 移动 / 删除：不经过 Controller 的入口（AI 工具）用这几个 ----
+
+    /** 文件必须属于该项目、不在回收站里，调用人必须能写；否则与「文件不存在」同一句。 */
+    private void requireWritable(Long projectId, Long fileId, Long userId) {
+        ProjectFile file = fileId == null ? null : projectFileRepository.findById(fileId).orElse(null);
+        if (file == null || Boolean.TRUE.equals(file.getIsDeleted())
+                || !Objects.equals(projectId, file.getProjectId()) || !canWrite(projectId, userId)) {
+            throw new IllegalArgumentException(LangText.of("文件不存在: ", "File not found: ") + fileId);
+        }
+    }
+
+    @Transactional
+    public ProjectFile rename(Long projectId, Long fileId, String newName, Long userId) {
+        requireWritable(projectId, fileId, userId);
+        return rename(fileId, newName, userId);
+    }
+
+    @Transactional
+    public ProjectFile move(Long projectId, Long fileId, Long newParentId, Integer newSortOrder, Long userId) {
+        requireWritable(projectId, fileId, userId);
+        return move(fileId, newParentId, newSortOrder, userId);
+    }
+
+    @Transactional
+    public void delete(Long projectId, Long fileId, Long userId) {
+        requireWritable(projectId, fileId, userId);
+        delete(fileId, userId);
+    }
+
     /**
-     * 重命名文件或文件夹
+     * 重命名文件或文件夹。前置条件：调用方已完成归属与权限校验；AI 工具等入口用带 projectId 的重载。
      */
     @Transactional
     public ProjectFile rename(Long fileId, String newName, Long userId) {
@@ -986,10 +1029,10 @@ public class ProjectFileService {
             // 重命名物理文件
             try {
                 movePhysicalFile(oldFilePath, newFilePath);
-                log.info("物理文件重命名成功: fileId={}, oldPath={}, newPath={}", fileId, oldFilePath, newFilePath);
+                log.info("物理文件重命名成功: fileId={}, oldPath={}, newPath={}", fileId, LogSafe.chars(oldFilePath), LogSafe.chars(newFilePath));
             } catch (Exception e) {
                 log.warn("物理文件重命名失败，继续更新数据库记录: fileId={}, oldPath={}, newPath={}", 
-                    fileId, oldFilePath, newFilePath, e);
+                    fileId, LogSafe.chars(oldFilePath), LogSafe.chars(newFilePath), e);
                 // 如果物理文件重命名失败，回滚 filePath
                 file.setFilePath(oldFilePath);
             }
@@ -1020,7 +1063,7 @@ public class ProjectFileService {
         file.setFilePath(requireProjectScopedPath(file.getProjectId(), logicalPath));
         file.setUpdatedAt(LocalDateTime.now());
         ProjectFile saved = projectFileRepository.save(file);
-        log.info("外部改名/移动已对齐: fileId={}, newPath={}", fileId, saved.getFilePath());
+        log.info("外部改名/移动已对齐: fileId={}, newPath={}", fileId, LogSafe.chars(saved.getFilePath()));
         signalChange(saved.getProjectId(), userId);
         return saved;
     }
@@ -1205,12 +1248,12 @@ public class ProjectFileService {
         for (String path : paths) {
             try {
                 storageServiceFactory.getStorageService().delete(path);
-                log.info("物理文件/文件夹彻底删除成功: path={}", path);
+                log.info("物理文件/文件夹彻底删除成功: path={}", LogSafe.chars(path));
             } catch (Exception e) {
                 if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()) {
                     throw new IllegalStateException("Cloud file deletion failed; retaining its storage record", e);
                 }
-                log.warn("物理文件/文件夹彻底删除失败，继续删除数据库记录: path={}", path, e);
+                log.warn("物理文件/文件夹彻底删除失败，继续删除数据库记录: path={}", LogSafe.chars(path), e);
             }
         }
     }
@@ -1261,7 +1304,7 @@ public class ProjectFileService {
                     .anyMatch(r -> !r.getId().equals(file.getId()));
         }
         if (inUse) {
-            log.info("彻底删除：物理路径仍被活着的同名行占用，只删记录不删磁盘 fileId={}, path={}", file.getId(), filePath);
+            log.info("彻底删除：物理路径仍被活着的同名行占用，只删记录不删磁盘 fileId={}, path={}", file.getId(), LogSafe.chars(filePath));
         }
         return inUse;
     }
@@ -1503,10 +1546,10 @@ public class ProjectFileService {
             file.setFilePath(newFilePath);
             try {
                 movePhysicalFile(oldFilePath, newFilePath);
-                log.info("物理文件移动成功: fileId={}, oldPath={}, newPath={}", file.getId(), oldFilePath, newFilePath);
+                log.info("物理文件移动成功: fileId={}, oldPath={}, newPath={}", file.getId(), LogSafe.chars(oldFilePath), LogSafe.chars(newFilePath));
             } catch (Exception e) {
                 log.warn("物理文件移动失败，继续更新数据库记录: fileId={}, oldPath={}, newPath={}",
-                        file.getId(), oldFilePath, newFilePath, e);
+                        file.getId(), LogSafe.chars(oldFilePath), LogSafe.chars(newFilePath), e);
                 file.setFilePath(oldFilePath);
                 file.setParentId(oldParentId);
             }
@@ -1535,7 +1578,7 @@ public class ProjectFileService {
                 child.setUpdatedAt(LocalDateTime.now());
                 projectFileRepository.save(child);
             } catch (Exception e) {
-                log.warn("移动子文件物理文件失败: fileId={}, oldPath={}, newPath={}", child.getId(), oldPath, newPath, e);
+                log.warn("移动子文件物理文件失败: fileId={}, oldPath={}, newPath={}", child.getId(), LogSafe.chars(oldPath), LogSafe.chars(newPath), e);
             }
         }
     }
@@ -1603,7 +1646,7 @@ public class ProjectFileService {
                 copyPhysicalFile(source.getFilePath(), newPath);
             } catch (Exception e) {
                 if (officialCloud) throw new IllegalStateException("Cloud file copy failed", e);
-                log.warn("复制物理文件失败: sourcePath={}, targetPath={}", source.getFilePath(), newPath, e);
+                log.warn("复制物理文件失败: sourcePath={}, targetPath={}", LogSafe.chars(source.getFilePath()), LogSafe.chars(newPath), e);
             }
         }
         return saved;
@@ -1623,7 +1666,7 @@ public class ProjectFileService {
                             if (written != null && !contentEquals(path, written)) return;
                             cloudStorageQuota.removeRolledBackFile(projectId, path);
                         }
-                        catch (Exception e) { log.error("Cloud rollback could not remove new file: {}", path, e); }
+                        catch (Exception e) { log.error("Cloud rollback could not remove new file: {}", LogSafe.chars(path), e); }
                     }
                 });
     }
@@ -1649,7 +1692,7 @@ public class ProjectFileService {
                         try {
                             if (contentEquals(key, written))
                                 storageServiceFactory.getStorageService().save(key, new java.io.ByteArrayInputStream(before));
-                        } catch (Exception e) { log.error("Rollback could not restore the previous content: {}", key, e); }
+                        } catch (Exception e) { log.error("Rollback could not restore the previous content: {}", LogSafe.chars(key), LogSafe.trace(e)); }
                     }
                 });
     }
@@ -1715,9 +1758,9 @@ public class ProjectFileService {
             // 删除旧文件
             storageServiceFactory.getStorageService().delete(oldPath);
             
-            log.info("物理文件移动/重命名成功: {} -> {}", oldPath, newPath);
+            log.info("物理文件移动/重命名成功: {} -> {}", LogSafe.chars(oldPath), LogSafe.chars(newPath));
         } catch (Exception e) {
-            log.error("物理文件移动/重命名失败: {} -> {}", oldPath, newPath, e);
+            log.error("物理文件移动/重命名失败: {} -> {}", LogSafe.chars(oldPath), LogSafe.chars(newPath), e);
             throw e;
         }
     }
@@ -1739,7 +1782,7 @@ public class ProjectFileService {
         try {
             return storageResolver.resolve(buildPhysicalPath(projectId, parentId, name));
         } catch (Exception e) {
-            log.warn("解析本地文件夹目录失败: project={}, name={} ({})", projectId, name, e.getMessage());
+            log.warn("解析本地文件夹目录失败: project={}, name={} ({})", projectId, LogSafe.chars(name), e.getMessage());
             return null;
         }
     }
@@ -1758,7 +1801,7 @@ public class ProjectFileService {
         try {
             java.nio.file.Files.createDirectories(dir);
         } catch (Exception e) {
-            log.warn("本地文件夹项目：建目录失败 folderId={}, dir={} ({})", folder.getId(), dir, e.getMessage());
+            log.warn("本地文件夹项目：建目录失败 folderId={}, dir={} ({})", folder.getId(), LogSafe.chars(dir), e.getMessage());
         }
     }
 
@@ -1787,7 +1830,7 @@ public class ProjectFileService {
                 java.nio.file.Files.createDirectories(newDir);
             }
         } catch (Exception e) {
-            log.warn("本地文件夹项目：搬目录失败 {} -> {} ({})", oldDir, newDir, e.getMessage());
+            log.warn("本地文件夹项目：搬目录失败 {} -> {} ({})", LogSafe.chars(oldDir), LogSafe.chars(newDir), e.getMessage());
             throw new IllegalArgumentException(LangText.of(
                     "文件夹在磁盘上没能改名或移动，可能有文件正被其他程序占用，请关闭后重试",
                     "The folder could not be renamed or moved on disk; a file inside may be in use by another program. Close it and try again"));
@@ -2115,7 +2158,7 @@ public class ProjectFileService {
                 file.setUpdatedAt(LocalDateTime.now());
                 return projectFileRepository.save(file);
             } catch (Exception e) {
-                log.error("更新 Artifact 文件失败: " + file.getFilePath(), e);
+                log.error("更新 Artifact 文件失败: fileId=" + file.getId(), e);
                 throw new RuntimeException("Save artifact failed", e);
             }
         } else {
@@ -2144,7 +2187,7 @@ public class ProjectFileService {
             try {
                 storageServiceFactory.getStorageService().save(physicalPath, new java.io.ByteArrayInputStream(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             } catch (Exception e) {
-                log.error("创建 Artifact 物理文件失败: " + physicalPath, e);
+                log.error("创建 Artifact 物理文件失败: fileId=" + saved.getId(), e);
                  // 稍微清理一下
                  projectFileRepository.delete(saved);
                  throw new RuntimeException("Create artifact file failed", e);
@@ -2252,7 +2295,7 @@ public class ProjectFileService {
                 try {
                     rename(folder.getId(), newTitle, userId); // Re-use standard rename logic
                 } catch (Exception e) {
-                    log.error("Failed to rename conversation folder {} to {}", conversationId, newTitle, e);
+                    log.error("Failed to rename conversation folder {} to {}", conversationId, LogSafe.chars(newTitle), e);
                     // Fallback: force update DB Name if physical rename fails?
                     // rename() already handles DB update even if physical fails (partially)
                 }
@@ -2533,7 +2576,7 @@ public class ProjectFileService {
         } catch (Exception e) {
             throw new IllegalArgumentException(archiveErrorMessage(e), e);
         }
-        log.info("解压完成: {} -> 文件夹「{}」({} 文件 / {} 文件夹, {} bytes)", pf.getName(), folderName, totals[0], totals[1], totals[2]);
+        log.info("解压完成: {} -> 文件夹「{}」({} 文件 / {} 文件夹, {} bytes)", LogSafe.chars(pf.getName()), LogSafe.chars(folderName), totals[0], totals[1], totals[2]);
         return root;
     }
 
@@ -2608,7 +2651,7 @@ public class ProjectFileService {
                 storageServiceFactory.getStorageService().save(created.getFilePath(), in);
             }
             signalChange(projectId, userId);
-            log.info("压缩完成: {} 项 -> 「{}」({} 条目, {} bytes)", roots.size(), created.getName(), totals[0], totals[1]);
+            log.info("压缩完成: {} 项 -> 「{}」({} 条目, {} bytes)", roots.size(), LogSafe.chars(created.getName()), totals[0], totals[1]);
             return created;
         } catch (IllegalArgumentException e) {
             throw e;

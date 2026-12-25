@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ImageAssetGeneration;
 import com.checkba.repository.ImageAssetGenerationRepository;
 import com.checkba.service.LangText;
@@ -245,7 +246,7 @@ public class ImageAssetTools implements AgentToolComponent {
                                             if (status == STATUS_COMMITTED) return;
                                             try { quota.removeRolledBackFile(projectId, key); }
                                             catch (Exception cleanupError) {
-                                                log.error("Asset rollback could not remove new file: {}", key, cleanupError);
+                                                log.error("Asset rollback could not remove new file: {}", LogSafe.chars(key), cleanupError);
                                             }
                                         }
                                     });

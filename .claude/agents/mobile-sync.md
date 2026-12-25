@@ -673,7 +673,7 @@ Apple 订阅桥接：GET `/api/mobile/billing/subscription/appstore/capability`�
 
 `MobileAssistantContentSafetyService` 在 `MobileAssistantService.chat()` 中对输入和最终输出分别执行本地规则检查，不向另一家审核服务发送正文。BLOCK 输入在建 turn 和调用模型前停止；BLOCK/REVIEW 输出不保存或展示；REVIEW 通过既有 `user_feedback` 的 `ai-content-report` 队列生成幂等人工复核单，正文不自动附入复核单。
 
-审核事件复用 `UserActivityLog`（`actionType=mobile_assistant_content`），保留账户、时间、会话/请求 ID、阶段、SHA-256、类别、规则版本、决定及复核单 ID；`UserActivityLogService.RequestMetadata` 另保存经可信反代还原的来源 IP/端口和 User-Agent。不得在 metaInfo 写完整输入、输出或来源文件内容。该表由既有每日任务清理 180 天前记录；安全审计留存与账户业务内容删除是不同边界。
+审核事件复用 `UserActivityLog`（`actionType=mobile_assistant_content`），保留账户、时间、会话/请求 ID、阶段、SHA-256、类别、规则版本、决定及复核单 ID；`UserActivityLogService.RequestMetadata` 另保存经可信反代还原的来源 IP/端口和 User-Agent。不得在 metaInfo 写完整输入、输出或来源文件内容。需人工判断的命中类别统一为 `general_risk`。这一类型由 `SafetyRecordRetention` 按配置天数清理（默认 184，国际站 180），其余类型（其中 `ai_tool` 行可由 `tool-call-records.enabled` 关掉不写，判断只在 `UserActivityLogService.logActivity`）由 `UserActivityLogService` 清理 180 天前记录；安全审计留存与账户业务内容删除是不同边界。
 
 `MobileAssistantController` 必须从 `HttpServletRequest` 和 User-Agent 构造 RequestMetadata；客户端不得自报来源 IP。回归：`MobileAssistantServiceTest`、`UserActivityLogServiceTest` 与举报结案域测试。规则初筛不等于全量风险识别或生产人工值守证明。
 

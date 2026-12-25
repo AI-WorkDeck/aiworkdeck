@@ -340,4 +340,16 @@ class DocumentEditToolsEvidenceTest {
     private static Map<String, Object> argThatHas(String key, Object value) {
         return Mockito.argThat(m -> m != null && value.equals(m.get(key)));
     }
+
+    @Test
+    void anUnreadableEditorReplyIsLoggedWithoutItsText() {
+        for (String reply : new String[]{com.checkba.util.CapturedLogs.MARK + " {", "{\"error\":\"" + com.checkba.util.CapturedLogs.MARK + "\"}"}) {
+            when(bridge.executeEditorCommand(eq("get_bookmark_context"), any())).thenReturn(reply);
+            try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+                tools.doc_link_evidence(DOC_FILE_ID, QUOTE, null,
+                "[{\"fileId\":55,\"locator\":{\"type\":\"pdf\",\"page\":2}}]", null, null, null);
+                logs.assertClean("get_bookmark_context failed", "IllegalStateException");
+            }
+        }
+    }
 }

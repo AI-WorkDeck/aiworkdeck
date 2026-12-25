@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.ProjectRagService;
@@ -344,13 +345,13 @@ public class AiDocxExportService {
         // 用户已有一份同名文档就整个失败。
         ProjectFile file = projectFileService.createFileWithContent(projectId, parentId, fileName, "docx", userId,
                 ProjectFileService.ConflictPolicy.RENAME, bytes, null, wpsFileId);
-        log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), file.getFilePath());
+        log.info("AI 导出 Word 成功: projectId={}, fileId={}, path={}", projectId, file.getId(), LogSafe.chars(file.getFilePath()));
 
         // 刷新项目知识库（增量）
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
-            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
     }
@@ -375,7 +376,7 @@ public class AiDocxExportService {
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
-            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
     }
@@ -397,7 +398,7 @@ public class AiDocxExportService {
         try {
             projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), file.getFilePath());
         } catch (Exception ragEx) {
-            log.warn("刷新项目知识库失败: projectId={}, path={}", projectId, file.getFilePath(), ragEx);
+            log.warn("刷新项目知识库失败: projectId={}, fileId={}", projectId, file.getId(), ragEx);
         }
         return file;
     }

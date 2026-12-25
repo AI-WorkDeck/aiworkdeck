@@ -7,6 +7,7 @@ import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.mobile.CloudNoSpaceException;
 import com.checkba.service.mobile.CloudQuotaFullException;
+import com.checkba.util.LogSafe;
 
 import java.util.regex.Pattern;
 
@@ -54,7 +55,7 @@ final class NewFileFailure {
         try {
             files.permDelete(created.getId(), userId);
         } catch (Exception e) {
-            log.warn("Could not discard the unfinished file {}", created.getId(), e);
+            log.warn("Could not discard the unfinished file {}", created.getId(), LogSafe.trace(e));
         }
     }
 

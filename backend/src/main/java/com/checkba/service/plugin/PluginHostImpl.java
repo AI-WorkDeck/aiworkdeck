@@ -842,7 +842,7 @@ class PluginHostImpl implements PluginHost {
 
         @Override
         public void set(String key, String value) {
-            enter();
+            f.requireSettingWriter(pluginId, key, enter().userId());
             f.systemSettingService.set(key(key), value);
         }
 

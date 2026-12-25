@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.TencentMeetingRecord;
 import com.checkba.repository.TencentMeetingRecordRepository;
 import com.checkba.service.LangText;
@@ -38,7 +39,7 @@ public class TencentMeetingTools implements AgentToolComponent {
 
     /** 内置同步表的会议列表（meeting_list 在插件未装/未启用时走这里）；from/to 含端点，按开会日期过滤。 */
     public String listSynced(Long projectId, String keyword, java.time.LocalDate from, java.time.LocalDate to) {
-        log.info("Tool: meeting_list(tencent builtin) projectId={} keyword={}", projectId, keyword);
+        log.info("Tool: meeting_list(tencent builtin) projectId={} keyword={}", projectId, LogSafe.chars(keyword));
 
         // 只列调用者自己同步的会议；优先本项目已绑定的，没有就退回自己的全部（最多 20 条）
         Long userId = ProjectContextHolder.getUserId();

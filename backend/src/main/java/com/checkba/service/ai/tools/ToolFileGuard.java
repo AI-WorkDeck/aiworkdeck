@@ -81,7 +81,7 @@ public final class ToolFileGuard {
     }
 
     /** 写入与本项目工具的「本项目里没有这个文件」：查不到、已删除、在别的项目里都回这一句。 */
-    public static String notInProject(Long fileId) {
+    public static String notInProject(Object fileId) {
         return "Error: there is no file with ID " + fileId + " in the current project.";
     }
 
