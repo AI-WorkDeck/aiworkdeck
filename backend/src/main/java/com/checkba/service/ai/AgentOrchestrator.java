@@ -8146,6 +8146,11 @@ public class AgentOrchestrator {
     /** 工具结果进模型消息栈的那一份：读文件的正文先去掉冒充系统说明的字样，再接 {@link #dateAppendix}。 */
     private String modelCopy(RunGuard guard, String toolName, String argsJson, String result, String conversationId) {
         String appendix = dateAppendix(guard, toolName, argsJson, result, conversationId);
+        // 交办运行里读到的记忆：标明是未经证实的备注（读取失败的回执不标）
+        if (guard != null && guard.assignmentRun && ASSIGNMENT_MEMORY_TOOLS.contains(toolName)
+                && new ToolRegistry.ToolResult(result, null, true).success()) {
+            return com.checkba.service.assignment.AssignmentPrompt.memoryNoteLabel(LangText.isEnglish()) + "\n" + result + appendix;
+        }
         return (DateSources.reads(toolName) && datesFromFiles(guard, conversationId) ? DateSources.safeBody(result) : result) + appendix;
     }
 

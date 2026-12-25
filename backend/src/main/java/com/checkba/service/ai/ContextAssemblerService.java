@@ -1177,10 +1177,13 @@ public class ContextAssemblerService {
         // 位置仍是 system 末尾，模型读到的相对顺序没变。
         timings.mark("activeDoc");
 
+        // 交办运行读到的个人 / 项目记忆可能是模型自己记的：每一段前面都标明未经证实。助理记住的事是律师说的，不标
+        final String memoryLabel = matterOnlyMemory
+                ? com.checkba.service.assignment.AssignmentPrompt.memoryNoteLabel(english) + "\n" : "";
         if (memIndexFuture != null) {
             String indexes = memIndexFuture.get();
             if (indexes != null && !indexes.isBlank()) {
-                volatileText.append(english ? "\n\n# Markdown Memory Indexes\n" : "\n\n# Markdown 记忆索引\n");
+                volatileText.append(english ? "\n\n# Markdown Memory Indexes\n" : "\n\n# Markdown 记忆索引\n").append(memoryLabel);
                 volatileText.append(english
                         ? "Use memory_read to load a linked topic only when it is relevant.\n"
                         : "仅在主题相关时使用 memory_read 按需读取链接文件。\n");
@@ -1204,7 +1207,7 @@ public class ContextAssemblerService {
             if (projectMemoryOpt.isPresent()) {
                 ProjectMemory pm = projectMemoryOpt.get();
                 projectMemory = pm;
-                volatileText.append(english ? "\n\n# Project Memory (long-term)\n" : "\n\n# 项目记忆（长期记忆）\n");
+                volatileText.append(english ? "\n\n# Project Memory (long-term)\n" : "\n\n# 项目记忆（长期记忆）\n").append(memoryLabel);
                 volatileText.append(pm.toCoreContext());
             }
         }
@@ -1212,7 +1215,7 @@ public class ContextAssemblerService {
             // 注入相关的结构化记忆
             List<MemoryEntry> relevantMemories = relevantMemoryFuture.get();
             if (!relevantMemories.isEmpty()) {
-                volatileText.append(english ? "\n\n# Relevant Memories (evidence ledger)\n" : "\n\n# 相关记忆（证据账本）\n");
+                volatileText.append(english ? "\n\n# Relevant Memories (evidence ledger)\n" : "\n\n# 相关记忆（证据账本）\n").append(memoryLabel);
                 volatileText.append(memoryManager.formatAsEvidenceLedger(relevantMemories));
             }
         }
@@ -1223,7 +1226,7 @@ public class ContextAssemblerService {
             if (!userMemories.isEmpty()) {
                 volatileText.append(english
                         ? "\n\n# User Preferences and Habits (cross-project memory)\n"
-                        : "\n\n# 用户偏好与习惯（跨项目记忆）\n");
+                        : "\n\n# 用户偏好与习惯（跨项目记忆）\n").append(memoryLabel);
                 volatileText.append(english
                         ? "The following are this user's long-standing preferences and habits; follow them in your output:\n"
                         : "以下是该用户长期积累的偏好与习惯，输出时应遵循：\n");

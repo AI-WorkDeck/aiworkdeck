@@ -230,6 +230,25 @@ class AssignmentToolOfferingTest {
         assertEquals(Boolean.TRUE, com.checkba.service.ai.FileReadLedger.of("eval-calendar-ok").schedule(), "read once stays read");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"memory_list", "memory_read", "memory_search"})
+    @DisplayName("记忆工具的结果：交办运行里标明未经证实，读取失败不标；普通对话不标")
+    void memoryResultsAreMarkedOnlyInsideARun(String tool) {
+        String label = com.checkba.service.assignment.AssignmentPrompt.memoryNoteLabel(false);
+        String[] turns = {"<process name=\"读记忆\"><tool_code>" + tool + "(scope=\"project\", path=\"a.md\", query=\"函\")</tool_code></process>", "<final>ok</final>"};
+        for (String scope : new String[] {ConversationIssuanceService.ASSIGNMENT_SCOPE, null}) {
+            for (String output : List.of("催告函已发出", "错误：读取记忆失败")) {
+                EvalCase c = runCase("memory-label-" + tool, scope, turns);
+                c.toolStubs.put(tool, output);
+                EvalHarness.RunResult r = EvalHarness.run(c);
+                String told = r.promptTexts().get(1);
+                assertTrue(told.contains(output), told);
+                assertEquals(scope != null && output.startsWith("催告函"), told.contains(label + "\n" + output), scope + told);
+                assertEquals(scope != null && output.startsWith("催告函"), told.contains(label), scope + told);
+            }
+        }
+    }
+
     private static String fragment(String stem, boolean english) throws Exception {
         try (var in = AssignmentToolOfferingTest.class.getResourceAsStream("/prompts/" + stem + (english ? ".en.md" : ".md"))) {
             return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);

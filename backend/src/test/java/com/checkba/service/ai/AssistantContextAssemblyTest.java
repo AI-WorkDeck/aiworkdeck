@@ -226,6 +226,38 @@ class AssistantContextAssemblyTest {
         verify(memory).getProjectMemory(88L);
     }
 
+    /** 运行里的个人 / 项目记忆每一段都标明未经证实；助理记住的事是律师说的，不标；对话里一处都没有。 */
+    @Test
+    void onlyARunMarksMatterAndPersonalMemoryAsUnconfirmed() {
+        var documents = mock(com.checkba.service.ai.memory.document.MemoryDocumentService.class);
+        when(documents.contextIndexes(any(), any(), anyInt())).thenReturn("INDEX");
+        when(documents.contextIndexes(any(), any(), anyInt(), eq(true))).thenReturn("INDEX");
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "memoryDocumentService", documents);
+        var project = new com.checkba.model.entity.ProjectMemory();
+        project.setProjectName("PROJECT");
+        when(memory.getProjectMemory(88L)).thenReturn(Optional.of(project));
+        var entry = com.checkba.model.entity.MemoryEntry.builder().memoryKey("K").memoryValue("PERSONAL").build();
+        when(memory.retrieveMemories(eq(88L), any(), any(), anyInt())).thenReturn(List.of(entry));
+        when(memory.formatAsEvidenceLedger(any())).thenReturn("LEDGER");
+        when(memory.retrieveUserMemories(1L, 5)).thenReturn(List.of(entry));
+        assembler.setAssistantChatPolicy(policy);
+        when(messages.conversationScopeOf("run-conv")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        when(policy.assistantForRun("run-conv")).thenReturn(Optional.of(assistant));
+        for (boolean english : new boolean[] {false, true}) {
+            when(language.isEnglish()).thenReturn(english);
+            String label = com.checkba.service.assignment.AssignmentPrompt.memoryNoteLabel(english);
+            String run = assemble("run-conv", AgentMode.ASK);
+            assertEquals(5, run.split(java.util.regex.Pattern.quote(label), -1).length, run.substring(run.indexOf(SEP)));
+            for (String body : List.of("INDEX", "PROJECT", "LEDGER", "PERSONAL")) {
+                int at = run.indexOf(body, run.indexOf(SEP)), mark = run.lastIndexOf(label, at);
+                assertTrue(at > 0 && mark > 0 && !run.substring(mark, at).contains("\n# "), body);
+            }
+            String own = run.substring(run.indexOf(english ? "# What you remember" : "# 你记住的事"));
+            assertTrue(own.contains("客户都用全称") && !own.contains(label), own);
+            assertFalse(assemble("conv", AgentMode.AGENT).contains(label), "chats are unchanged");
+        }
+    }
+
     @Test
     void aMatterChatIsByteForByteTheSame() {
         String before = timeless(assemble("conv", AgentMode.AGENT));
