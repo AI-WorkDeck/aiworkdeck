@@ -250,6 +250,7 @@ export default {
   "intlNetworkRequired": "Uluslararası ağ gerektirir",
   "tieredPricing": "Uzun bağlam için daha yüksek ücretler",
   "noVisionTag": "Görüntü girişi yok",
+  "modelNoteLongFiles": "Uzun dava dosyaları için uygun",
   "modelNoVisionToast": "Bu model görüntüleri doğrudan okuyamaz. Görüntüler tanınan metin (OCR) olarak işlenecek.",
   "noModels": "Henüz model yok. Yapay zekâyı kullanmak için AI WorkDeck hesabınızda oturum açın.",
   "modelsLoading": "Modeller yükleniyor…",

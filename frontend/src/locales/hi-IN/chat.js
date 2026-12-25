@@ -250,6 +250,7 @@ export default {
   "intlNetworkRequired": "अंतरराष्ट्रीय नेटवर्क आवश्यक",
   "tieredPricing": "लंबे संदर्भ के लिए उच्च दरें",
   "noVisionTag": "कोई छवि इनपुट नहीं",
+  "modelNoteLongFiles": "लंबी केस फ़ाइलों के लिए उपयुक्त",
   "modelNoVisionToast": "यह मॉडल छवियाँ सीधे नहीं पढ़ सकता। छवियाँ पहचाने गए टेक्स्ट (OCR) के रूप में संसाधित होंगी।",
   "noModels": "अभी कोई मॉडल नहीं है। AI का उपयोग करने के लिए अपने AI WorkDeck खाते में साइन इन करें।",
   "modelsLoading": "मॉडल लोड हो रहे हैं…",

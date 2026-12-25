@@ -268,6 +268,7 @@ export default {
   intlNetworkRequired: '需国际网络',
   tieredPricing: '长上下文单价更高',
   noVisionTag: '不支持读图',
+  modelNoteLongFiles: '适合长案卷',
   modelNoVisionToast: '该模型不支持直接读图，图片将按文字识别（OCR）处理',
   noModels: '暂无可用模型。登录 AI WorkDeck 账户后即可使用 AI。',
   modelsLoading: '正在加载模型…',

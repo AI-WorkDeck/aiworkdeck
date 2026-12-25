@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Varsayılan model",
   "modelSelectTitle": "Bu tur için model",
   "modelNoVisionTag": "Görsel okuma yok",
+  "modelNoteLongFiles": "Uzun dava dosyaları için uygun",
   "visionDowngradeTag": "metin olarak okunacak",
   "visionModelPicked": "Bu model görselleri doğrudan okuyamaz; görseller tanınan metin olarak işlenecek.",
   "visionImagesDowngraded": "Mevcut model görselleri doğrudan okuyamaz; eklenen görseller tanınan metin olarak işlenecek.",

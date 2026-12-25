@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Modelo padrão",
   "modelSelectTitle": "Modelo para esta rodada",
   "modelNoVisionTag": "Sem leitura de imagens",
+  "modelNoteLongFiles": "Indicado para autos longos",
   "visionDowngradeTag": "serão lidas como texto",
   "visionModelPicked": "Este modelo não pode ler imagens diretamente; as imagens serão processadas como texto reconhecido.",
   "visionImagesDowngraded": "O modelo atual não pode ler imagens diretamente; as imagens anexadas serão processadas como texto reconhecido.",

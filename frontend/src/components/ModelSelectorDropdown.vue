@@ -48,7 +48,8 @@
             <text class="model-price-num">{{ priceOf(m).output }}</text>
           </view>
         </view>
-        <view v-if="m.tiered || m.vision === false" class="model-option-tags">
+        <view v-if="noteKey(m) || m.tiered || m.vision === false" class="model-option-tags">
+          <text v-if="noteKey(m)" class="model-note-tag">{{ $t(noteKey(m)) }}</text>
           <text v-if="m.tiered" class="model-tier-tag">{{ $t('chat.tieredPricing') }}</text>
           <!-- 严格判 false：vision 缺字段是「未知」，标出来等于造谣 -->
           <text v-if="m.vision === false" class="model-novision-tag">{{ $t('chat.noVisionTag') }}</text>
@@ -84,6 +85,9 @@ import {
   priceLevelOf,
 } from '@/utils/modelPricing.js'
 import { requireAccount } from '@/utils/requireAccount.js'
+
+// 清单里 note 是网关下发的提示键，文案在本地；不认识的键不显示
+const NOTE_KEYS = { long_files: 'chat.modelNoteLongFiles' }
 
 export default {
   name: 'ModelSelectorDropdown',
@@ -142,6 +146,9 @@ export default {
       return requireAccount({ reason: 'ai' })
     },
     priceLevelOf,
+    noteKey(m) {
+      return Object.hasOwn(NOTE_KEYS, m.note) ? NOTE_KEYS[m.note] : ''
+    },
     priceOf(m) {
       return modelPriceTexts(m, this.display)
     },
@@ -290,6 +297,7 @@ export default {
   flex-wrap: wrap;
   gap: 4px;
 }
+.model-note-tag,
 .model-tier-tag,
 .model-novision-tag {
   /* 同一档中性灰，刻意不用告警色：读不了图会自动降级 OCR、长上下文涨价是计价差异，都不是错误 */

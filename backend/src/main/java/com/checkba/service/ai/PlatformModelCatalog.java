@@ -28,9 +28,16 @@ public class PlatformModelCatalog {
     long retryDelayMs = 500;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     private record Snapshot(long expiresAt, Catalog catalog) {}
+    /** @param note hint key from the gateway (e.g. long_files); the clients hold the wording and skip keys they do not know */
     public record Model(String id, String name, String vendor, int contextLength, int maxOutputTokens,
                         boolean supportsTools, boolean supportsVision, double inputPricePerMillion,
-                        double outputPricePerMillion, boolean tiered) {}
+                        double outputPricePerMillion, boolean tiered, String note) {
+        public Model(String id, String name, String vendor, int contextLength, int maxOutputTokens, boolean supportsTools,
+                     boolean supportsVision, double inputPricePerMillion, double outputPricePerMillion, boolean tiered) {
+            this(id, name, vendor, contextLength, maxOutputTokens, supportsTools, supportsVision,
+                    inputPricePerMillion, outputPricePerMillion, tiered, null);
+        }
+    }
     /** @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice */
     public record Catalog(String provider, String currency, String defaultModel,
                           double marginMultiplier, List<Model> models, int regionHidden) {
@@ -137,7 +144,8 @@ public class PlatformModelCatalog {
                 models.add(new Model(id, name, row.get("vendor") instanceof String value ? value : "Alibaba Cloud",
                         integer(row.get("contextLength")), integer(row.get("maxOutputTokens")),
                         Boolean.TRUE.equals(row.get("supportsTools")), Boolean.TRUE.equals(row.get("supportsVision")),
-                        number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered"))));
+                        number(row.get("inputPricePerMillion")), number(row.get("outputPricePerMillion")), Boolean.TRUE.equals(row.get("tiered")),
+                        row.get("note") instanceof String note ? note : null));
             } else {
                 // closed-weight families: only where the region rule allows them (item 302); all switches off = none
                 AiRegionPolicy.Verdict verdict = region().platform(id);

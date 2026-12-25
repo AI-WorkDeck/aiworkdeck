@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "預設模型",
   "modelSelectTitle": "本輪使用的模型",
   "modelNoVisionTag": "不支援讀圖",
+  "modelNoteLongFiles": "適合長篇案卷",
   "visionDowngradeTag": "將按文字識別處理",
   "visionModelPicked": "該模型不支援直接讀圖，圖片將按文字識別處理。",
   "visionImagesDowngraded": "目前模型不支援直接讀圖，已附的圖片將按文字識別處理。",

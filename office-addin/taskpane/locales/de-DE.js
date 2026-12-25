@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Standardmodell",
   "modelSelectTitle": "Modell für diesen Durchgang",
   "modelNoVisionTag": "Keine Bilderkennung",
+  "modelNoteLongFiles": "Gut für lange Akten",
   "visionDowngradeTag": "wird als Text gelesen",
   "visionModelPicked": "Dieses Modell kann Bilder nicht direkt lesen; Bilder werden als erkannter Text verarbeitet.",
   "visionImagesDowngraded": "Das aktuelle Modell kann Bilder nicht direkt lesen; angehängte Bilder werden als erkannter Text verarbeitet.",

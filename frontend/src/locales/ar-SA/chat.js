@@ -250,6 +250,7 @@ export default {
   "intlNetworkRequired": "يتطلب شبكة دولية",
   "tieredPricing": "أسعار أعلى للسياق الطويل",
   "noVisionTag": "لا إدخال للصور",
+  "modelNoteLongFiles": "مناسب لملفات القضايا الطويلة",
   "modelNoVisionToast": "لا يمكن لهذا النموذج قراءة الصور مباشرة. ستتم معالجة الصور كنص معروف (OCR).",
   "noModels": "لا توجد نماذج بعد. سجّل الدخول إلى حساب AI WorkDeck لاستخدام الذكاء الاصطناعي.",
   "modelsLoading": "جارٍ تحميل النماذج…",

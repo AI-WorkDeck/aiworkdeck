@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Modelo predeterminado",
   "modelSelectTitle": "Modelo para este turno",
   "modelNoVisionTag": "Sin lectura de imágenes",
+  "modelNoteLongFiles": "Adecuado para expedientes largos",
   "visionDowngradeTag": "se leerán como texto",
   "visionModelPicked": "Este modelo no puede leer imágenes directamente; las imágenes se procesarán como texto reconocido.",
   "visionImagesDowngraded": "El modelo actual no puede leer imágenes directamente; las imágenes adjuntas se procesarán como texto reconocido.",
