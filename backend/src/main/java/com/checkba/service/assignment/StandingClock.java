@@ -191,6 +191,23 @@ final class StandingClock {
                 "\n\nNothing was set to repeat this time. Right now only one time every day, or one time on one day each week, can be set; reply \"Make it a standing instruction\" with the one you want and the time.");
     }
 
+    private static final String STOP_ZH = "取消|停掉|停止|关掉|删掉|暂停", NO_ZH = STOP_ZH + "|不用|不要|不必|无需|不需要|别(?![的人处家])", NO_EN = "\\b(?:stop|cancel|delete|pause|don't|do not|no longer|no need)\\b";
+    private static final Pattern REFUSAL = Pattern.compile("(?:" + NO_ZH + ")再?算?|" + NO_EN);
+    /** 直接说停、说不要某条定时的：取消每天 9:00 的提醒、那条交办停掉、cancel the daily 9:00 reminder。 */
+    private static final Pattern STOPS_ONE = Pattern.compile("(?:(?:" + NO_ZH + ")[^" + ZH_CUT + "]{0,12}(?:定时(?:任务)?|交办)|(?:" + STOP_ZH + ")[^" + ZH_CUT + "]{0,12}提醒)(?=$|[了吧" + ZH_CUT + "])"
+            + "|(?:" + STOP_ZH + ")[^" + ZH_CUT + "]{0,12}每[^" + ZH_CUT + "]{0,8}\\d{1,2}[:点]|(?:定时(?:任务)?|交办|的提醒)(?:都|也|先|就|帮我){0,2}(?:" + STOP_ZH + "|不用了|不要了)|" + NO_EN
+            + "[^,.;!?\\n]{0,40}\\b(?:(?:recurring|scheduled|standing) (?:tasks?|instructions?|reminders?)|(?:daily|weekly|every|each)\\b[^,.;!?\\n]{0,20}\\d)");
+
+    /** 见 {@link StandingRequest#unclearNotice}。粘贴的长文、问句、点确认卡的回答不管。 */
+    static String unclearNotice(String text) {
+        if (text == null || text.length() > StandingRequest.MAX_TYPED_LENGTH || text.stripLeading().startsWith("<ask_user_answer")) return "";
+        String t = QUOTED.matcher(text.toLowerCase(Locale.ROOT).replace('\u2019', '\'')).replaceAll("§"), s = t.replaceAll("(?<!\\w)\\s+|\\s+(?!\\w)", "");
+        if (!REFUSAL.matcher(s).find() || ZH_QUESTION.matcher(s).find()
+                || !STOPS_ONE.matcher(s).find() && scan(REFUSAL.matcher(t).replaceAll("")) == null) return "";
+        return LangText.of("\n\n这次没有新设定时任务，已有的也没有改动。要新设，请换个说法再说一次；要停用已有的，请到助理的“交办”页操作。",
+                "\n\nNo scheduled task was set up this time, and existing ones were not changed. To set one up, please say it again in other words; to stop an existing one, go to the assistant's Standing Instructions page.");
+    }
+
     /** kinds：D 每天、1–7 每周几、X 一周多天、O 工作日、M 每月；times：HH:mm，读不准的记 ?钟点；rest：去掉时间之后的原句。 */
     private record Scan(boolean zh, Set<String> kinds, Set<String> times, String rest) {
         /** 交办工具设不了的那种频率（O / M / X）；设得了或说法不止一种时为空串。 */
