@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: '改ざん検知案件アーカイブ',
   archiveTabExport: '書き出し',
   archiveTabVerify: '検証',
-  archiveExportSummary: '現在のファイル、変更履歴（削除済みを含む）、匿名化済み操作ログを検証可能な ZIP にまとめます。',
+  archiveExportSummary: '現在のファイル、変更履歴（削除済みを含む）、匿名化済み操作ログを検証可能な ZIP にまとめます。操作ログ内のイベント一覧には、開いたファイルとウェブページの時間記録は含まれず、システムの保存期間内のイベントのみが含まれます。',
   archiveSigningLabel: '案件 Ed25519 署名',
   archiveCheckingKey: '署名鍵を確認中…',
   archiveKeyReady: '署名鍵の準備完了（{keyId}）',

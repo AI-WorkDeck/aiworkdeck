@@ -299,4 +299,16 @@ class ClientAgentServiceTest {
         var m = new com.checkba.model.entity.ProjectMember(); m.setProjectId(project); m.setUserId(user); m.setRole(role);
         projectMembers.saveAndFlush(m);
     }
+
+    @Test
+    void aFailedAnswerIsLoggedWithoutItsMessage() {
+        service.publish(projectId, lawyer, publishBody("# 试用期"));
+        Long client = codes.issueClientCode(projectId, lawyer, "合成客户", false).clientUserId();
+        when(runner.answer(any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException(com.checkba.util.CapturedLogs.MARK));
+        try (var logs = new com.checkba.util.CapturedLogs("com.checkba")) {
+            service.ask(client, "试用期最长多久？", null);
+            logs.assertClean("IllegalStateException");
+        }
+    }
 }

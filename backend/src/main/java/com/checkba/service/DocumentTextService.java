@@ -3,6 +3,7 @@
 
 package com.checkba.service;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.storage.StorageException;
@@ -181,7 +182,7 @@ public class DocumentTextService {
             Resource resource = storageServiceFactory.getStorageService().load(filePath);
             return stampOf(resource, filePath);
         } catch (Exception e) {
-            log.debug("无法取得 fileId={} 的文件指纹: {}", file == null ? null : file.getId(), e.toString());
+            log.debug("无法取得 fileId={} 的文件指纹: {}", file == null ? null : file.getId(), LogSafe.why(e));
             return null;
         }
     }
@@ -193,7 +194,7 @@ public class DocumentTextService {
             return mtime > 0 && size >= 0 ? new FileStamp(mtime, size) : null;
         } catch (Exception e) {
             // 拿不到指纹就不缓存（远端存储/特殊 Resource）：只是少一层加速
-            log.debug("无法读取 {} 的 mtime/size，本次不走抽取缓存: {}", filePath, e.getMessage());
+            log.debug("无法读取 {} 的 mtime/size，本次不走抽取缓存: {}", LogSafe.chars(filePath), LogSafe.why(e));
             return null;
         }
     }

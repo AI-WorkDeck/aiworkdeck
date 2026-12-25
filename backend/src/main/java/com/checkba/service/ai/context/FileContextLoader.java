@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.context;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import com.checkba.config.AiContextProperties;
 import com.checkba.model.entity.ProjectFile;
@@ -51,10 +52,10 @@ public class FileContextLoader {
     private final com.checkba.service.file.ProjectFileTextExtractor textExtractor;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.checkba.service.ProjectMemberService projectMemberService;
+    private com.checkba.service.ProjectFileAccessService fileAccess;
 
-    public void setProjectMemberService(com.checkba.service.ProjectMemberService projectMemberService) {
-        this.projectMemberService = projectMemberService;
+    public void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
     }
 
     public FileContextLoader(ProjectFileService projectFileService,
@@ -100,10 +101,10 @@ public class FileContextLoader {
             if (StringUtils.hasText(e.getMessage())) {
                 reason.append(e.getMessage());
             }
-            log.info("Folder context: no text from {}: {}", f.getName(), e.getMessage());
+            log.info("Folder context: no text from fileId={}: {}", f.getId(), LogSafe.why(e));
             return "";
         } catch (Exception e) {
-            log.warn("Folder context: failed to extract text from {}: {}", f.getName(), e.getMessage());
+            log.warn("Folder context: failed to extract text from fileId={}: {}", f.getId(), e.getMessage());
             return "";
         }
     }
@@ -124,7 +125,7 @@ public class FileContextLoader {
         try {
             byte[] fileBytes = projectFileService.getFileBytes(fileEntity.getId());
             if (fileBytes == null || fileBytes.length == 0) {
-                log.warn("File content is empty or not found via service: {}", fileEntity.getName());
+                log.warn("File content is empty or not found via service: fileId={}", fileEntity.getId());
                 return "[文件内容为空或无法读取]";
             }
             String tempName = "ocr_ctx_" + fileEntity.getId() + "_" + System.currentTimeMillis();
@@ -134,10 +135,10 @@ public class FileContextLoader {
             java.io.File physicalFile = tempPath.toFile();
 
             if (fileContentExtractorService.isOcrSupported(fileEntity.getName())) {
-                log.info("-> Using OCR extraction for: {}", fileEntity.getName());
+                log.info("-> Using OCR extraction for: fileId={}", fileEntity.getId());
                 return fileContentExtractorService.extractTextWithOcr(physicalFile, fileEntity.getName());
             } else {
-                log.info("-> Using standard extraction for: {}", fileEntity.getName());
+                log.info("-> Using standard extraction for: fileId={}", fileEntity.getId());
                 return fileContentExtractorService.extractText(physicalFile);
             }
         } catch (Exception e) {
@@ -193,7 +194,7 @@ public class FileContextLoader {
                         }
                     }
                 } catch (Exception e) {
-                    log.warn("Failed to read folder file content: {}", file.getName(), e);
+                    log.warn("Failed to read folder file content: fileId={}", file.getId(), e);
                 } finally {
                     deleteQuietly(tempP);
                 }
@@ -257,18 +258,20 @@ public class FileContextLoader {
 
             // 跨项目只读文件夹引用：文件夹实际属于其他项目且当前用户有读权限时，
             // 以文件夹归属的项目为准列出其子项（写类工具仍被 ToolFileGuard 拦在当前项目内）。
+            java.util.function.Predicate<ProjectFile> readable = f -> true;
             ProjectFile folder = projectFileService.getFile(folderId);
             if (folder != null && folder.getProjectId() != null && !folder.getProjectId().equals(projectId)) {
                 Long userId = ProjectContextHolder.getUserId();
-                if (userId != null && projectMemberService != null
+                if (fileAccess != null
                         && ProjectContextHolder.mayReadProject(folder.getProjectId())
-                        && projectMemberService.hasReadPermission(folder.getProjectId(), userId)) {
+                        && fileAccess.canRead(folder, userId)) {
                     projectId = folder.getProjectId();
+                    readable = fileAccess.readFilterForProject(projectId, userId);
                 }
             }
 
             List<FolderEntry> allFiles = new ArrayList<>();
-            boolean depthLimited = listFilesRecursive(projectId, folderId, allFiles, "", 0);
+            boolean depthLimited = listFilesRecursive(projectId, folderId, allFiles, "", 0, readable);
 
             // 1. Directory Structure
             sb.append("### Directory Content:\n");
@@ -373,17 +376,19 @@ public class FileContextLoader {
     private record FolderEntry(ProjectFile file, String relativePath) {}
 
     private boolean listFilesRecursive(Long projectId, Long parentId, List<FolderEntry> collector,
-                                       String parentPath, int depth) {
+                                       String parentPath, int depth,
+                                       java.util.function.Predicate<ProjectFile> readable) {
         if (depth > ASSEMBLER_FOLDER_MAX_DEPTH) return true;
         boolean depthLimited = false;
         List<ProjectFile> children = projectFileService.getFilesByParent(projectId, parentId);
         for (ProjectFile child : children) {
+            if (!readable.test(child)) continue;
             if (!Boolean.TRUE.equals(child.getIsFolder()) && (SensitiveRecoveryKit.isRecoveryFile(child.getName())
                     || SensitiveRecoveryKit.isRecoveryFile(child.getFilePath()))) continue;
             String relativePath = parentPath + child.getName();
             collector.add(new FolderEntry(child, relativePath));
             if (Boolean.TRUE.equals(child.getIsFolder())) {
-                depthLimited |= listFilesRecursive(projectId, child.getId(), collector, relativePath + "/", depth + 1);
+                depthLimited |= listFilesRecursive(projectId, child.getId(), collector, relativePath + "/", depth + 1, readable);
             }
         }
         return depthLimited;

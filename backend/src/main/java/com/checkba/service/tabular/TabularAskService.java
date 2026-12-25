@@ -3,6 +3,7 @@
 
 package com.checkba.service.tabular;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -253,7 +254,7 @@ public class TabularAskService {
                     }
                 } catch (RuntimeException e) {
                     failedChunks++;
-                    log.warn("Tabular ask chunk {}/{} failed for table {}: {}", i + 1, chunks.size(), tableId, e.getMessage());
+                    log.warn("Tabular ask chunk {}/{} failed for table {}: {}", i + 1, chunks.size(), tableId, LogSafe.why(e));
                 }
             }
 
@@ -351,7 +352,7 @@ public class TabularAskService {
                 } catch (RuntimeException e) {
                     failedCalls++;
                     log.warn("Tabular ask reduce L{} group {}/{} failed for table {}: {}",
-                            rounds, g + 1, groups.size(), tableId, e.getMessage());
+                            rounds, g + 1, groups.size(), tableId, LogSafe.why(e));
                     next.addAll(grp);
                 }
             }
@@ -862,7 +863,7 @@ public class TabularAskService {
                 try {
                     tokenUsageService.recordPlatformUsage(projectId, userId, "tabular-ask", resp.tokenUsage(), null);
                 } catch (Exception e) {
-                    log.debug("Failed to record tabular-ask token usage: {}", e.getMessage());
+                    log.debug("Failed to record tabular-ask token usage: {}", LogSafe.why(e));
                 }
             }
             return resp != null && resp.content() != null && resp.content().text() != null

@@ -8,6 +8,7 @@ import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountException;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.site.SiteProfileService;
+import dev.langchain4j.model.chat.ChatLanguageModel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -128,5 +129,95 @@ class CrossBorderConsentRuntimeGateTest {
         stored.put("ai.activeProvider", "OPENROUTER");
         assertNotNull(factory.getStreamingChatModel("anthropic/claude-sonnet-5"));
         verify(platformAiChannel, never()).connection();
+    }
+
+    @Test
+    @DisplayName("撤回当场生效：已经拿在手里的流式与非流式模型都发不出下一次请求")
+    void withdrawalStopsModelsAlreadyInUse() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", ex -> { sent.incrementAndGet(); ex.sendResponseHeaders(500, -1); ex.close(); });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/api/account/ai/v1";
+            when(platformAiChannel.connection()).thenReturn(new PlatformAiKeyService.Resolved(
+                    "awdai_synthetic", "fp", null, "bailian", base, "qwen3.8-max"));
+            when(platformAiChannel.baseUrl(anyString())).thenReturn(base);
+            doAnswer(inv -> { stored.putAll(inv.getArgument(0)); return null; }).when(settings).setMany(any());
+            stored.put("ai.activeProvider", "AWD_CLOUD");
+            consentFor("acct-1", "cn");
+            ReflectionTestUtils.setField(factory, "localMode", true);
+            var streaming = factory.getStreamingChatModel("qwen3.8-max");
+            var background = factory.getChatModel("qwen3.8-max");
+            var timed = factory.getChatModel("qwen3.8-max", java.time.Duration.ofSeconds(5));
+
+            CrossBorderConsentService consent = (CrossBorderConsentService) ReflectionTestUtils.getField(factory, "crossBorderConsent");
+            consent.withdraw();
+            assertTrue(consent.isRequired());
+            assertEquals("", consent.consentAtForDisplay());
+
+            var messages = java.util.List.<dev.langchain4j.data.message.ChatMessage>of(
+                    dev.langchain4j.data.message.UserMessage.from("hi"));
+            for (ChatLanguageModel held : new ChatLanguageModel[] {background, timed}) {
+                assertEquals(CrossBorderConsentService.REASON,
+                        assertThrows(AccountException.class, () -> held.generate(messages)).getReason());
+            }
+            java.util.concurrent.atomic.AtomicReference<Throwable> error = new java.util.concurrent.atomic.AtomicReference<>();
+            assertNull(AgentOrchestrator.startGeneration(streaming, messages, null,
+                    new dev.langchain4j.model.StreamingResponseHandler<dev.langchain4j.data.message.AiMessage>() {
+                        @Override public void onNext(String token) { }
+                        @Override public void onError(Throwable e) { error.set(e); }
+                    }));
+            assertEquals(CrossBorderConsentService.REASON, ((AccountException) error.get()).getReason());
+            assertEquals(0, sent.get(), "nothing left the computer after the withdrawal");
+
+            consent.record();
+            assertThrows(RuntimeException.class, () -> timed.generate(messages));   // the synthetic server answers 500
+            assertTrue(sent.get() > 0, "giving it again works at once");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("语音听写同样过同意闸，不取密钥")
+    void dictationIsGated() {
+        VoiceDictationService dictation = new VoiceDictationService(platformAiChannel, mock(PlatformCreditsGate.class),
+                "https://openrouter.ai/api/v1", "m");
+        dictation.setCrossBorderConsent((CrossBorderConsentService) ReflectionTestUtils.getField(factory, "crossBorderConsent"));
+        String audio = java.util.Base64.getEncoder().encodeToString(new byte[2048]);
+        AccountException e = assertThrows(AccountException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+        assertEquals(CrossBorderConsentService.REASON, e.getReason());
+        verify(platformAiChannel, never()).resolveFor(any());
+    }
+
+    @Test
+    @DisplayName("查余额期间撤回了同意：录音不发出")
+    void dictationChecksAgainBeforeSending() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger sent = new java.util.concurrent.atomic.AtomicInteger();
+        com.sun.net.httpserver.HttpServer server = com.sun.net.httpserver.HttpServer.create(
+                new java.net.InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", ex -> { sent.incrementAndGet(); ex.sendResponseHeaders(500, -1); ex.close(); });
+        server.start();
+        try {
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            when(platformAiChannel.usesMachineKey(any())).thenReturn(true);
+            when(platformAiChannel.resolveFor(any())).thenReturn(new PlatformAiKeyService.Resolved(
+                    "awdai_synthetic", "fp", null, "bailian", base, "qwen3.8-max"));
+            doAnswer(inv -> { stored.putAll(inv.getArgument(0)); return null; }).when(settings).setMany(any());
+            consentFor("acct-1", "cn");
+            CrossBorderConsentService consent = (CrossBorderConsentService) ReflectionTestUtils.getField(factory, "crossBorderConsent");
+            PlatformCreditsGate credits = mock(PlatformCreditsGate.class);
+            doAnswer(inv -> { consent.withdraw(); return null; }).when(credits).ensureCredits(any());
+            VoiceDictationService dictation = new VoiceDictationService(platformAiChannel, credits, base, "m");
+            dictation.setCrossBorderConsent(consent);
+            String audio = java.util.Base64.getEncoder().encodeToString(new byte[2048]);
+            AccountException e = assertThrows(AccountException.class, () -> dictation.transcribe(1L, audio, "wav", 1000));
+            assertEquals(CrossBorderConsentService.REASON, e.getReason());
+            assertEquals(0, sent.get());
+        } finally {
+            server.stop(0);
+        }
     }
 }

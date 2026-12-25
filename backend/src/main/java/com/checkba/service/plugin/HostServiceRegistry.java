@@ -191,9 +191,8 @@ public class HostServiceRegistry {
             throw new IllegalArgumentException(LangText.of("当前没有绑定正式项目，请先询问用户要写入哪个项目并传 projectId",
                     "No project is selected; ask the user which project to write to and pass projectId"));
         }
-        boolean allowed = write
-                ? members.hasWritePermission(projectId, call.userId()) && !members.isClient(projectId, call.userId())
-                : members.hasReadPermission(projectId, call.userId());
+        boolean allowed = (write ? members.hasWritePermission(projectId, call.userId())
+                : members.hasReadPermission(projectId, call.userId())) && !members.isClient(projectId, call.userId());
         if (!allowed) {
             throw new IllegalArgumentException(LangText.of("无权访问该项目", "You don't have access to this project"));
         }
@@ -204,7 +203,7 @@ public class HostServiceRegistry {
 
     private Object calendarList(Call call) {
         Long projectId = requireProject(call, false);
-        return tasks.listByProject(projectId, date(call.args(), "from"), date(call.args(), "to"));
+        return tasks.listByProjectFor(call.userId(), projectId, date(call.args(), "from"), date(call.args(), "to"), null);
     }
 
     private Object calendarListForUser(Call call) {

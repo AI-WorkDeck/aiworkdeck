@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.vault.VaultKnowledgeService;
 import com.checkba.service.vault.VaultService;
 import dev.langchain4j.agent.tool.P;
@@ -57,7 +58,7 @@ public class VaultTools implements AgentToolComponent {
             }
             return sb.toString();
         } catch (RuntimeException e) {
-            log.warn("vault_search failed: {}", e.toString());
+            log.warn("vault_search failed: {}", LogSafe.why(e));
             return "错误：检索团队知识库失败：" + e.getMessage();
         }
     }
@@ -83,7 +84,7 @@ public class VaultTools implements AgentToolComponent {
         } catch (VaultService.VaultException e) {
             return "错误：读取团队知识库笔记失败（" + e.code() + "）。";
         } catch (Exception e) {
-            log.warn("vault_read failed: {}", e.toString());
+            log.warn("vault_read failed: {}", LogSafe.why(e));
             return "错误：读取团队知识库笔记失败：" + e.getMessage();
         }
     }

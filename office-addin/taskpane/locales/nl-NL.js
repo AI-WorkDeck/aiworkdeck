@@ -482,7 +482,7 @@ export default {
   "transferNoFilesFound": "No transferable files in this project",
   "transferFileSizeTooLarge": "Exceeds the 200MB limit; not supported yet",
   "transferQuoteLoading": "Calculating cost…",
-  "transferQuoteLine": "Estimated cost: {credits} Credits (based on file size) · Relayed through the website server; charged from your account balance",
+  "transferQuoteLine": "Geschatte kosten: {credits} Credits (op basis van bestandsgrootte) · Doorgestuurd via de server van de website; wordt van je accountsaldo afgeschreven",
   "transferConfirmPull": "Confirm pull",
   "transferConfirmPush": "Confirm push",
   "transferWaitingUpload": "Waiting for the other device to upload, keep this panel open…",

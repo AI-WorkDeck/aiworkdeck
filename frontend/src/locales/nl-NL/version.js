@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Manipulatiebestendig dossierarchief',
   archiveTabExport: 'Exporteren',
   archiveTabVerify: 'Verifiëren',
-  archiveExportSummary: 'Verpakt huidige bestanden, versiegeschiedenis (inclusief verwijderingen) en een geanonimiseerd activiteitenlog in één verifieerbaar ZIP-bestand.',
+  archiveExportSummary: 'Verpakt huidige bestanden, versiegeschiedenis (inclusief verwijderingen) en een geanonimiseerd activiteitenlog in één verifieerbaar ZIP-bestand. De lijst met gebeurtenissen in het activiteitenlog bevat geen tijdregistraties van geopende bestanden en webpagina’s en alleen gebeurtenissen binnen de bewaartermijn van het systeem.',
   archiveSigningLabel: 'Ed25519-handtekening van dossier',
   archiveCheckingKey: 'Ondertekeningssleutel controleren…',
   archiveKeyReady: 'Ondertekeningssleutel gereed ({keyId})',

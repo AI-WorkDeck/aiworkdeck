@@ -76,6 +76,28 @@ public class ProjectOverviewService {
         this.assignmentRepository = assignmentRepository;
     }
 
+    private ProjectFileAccessService fileAccess;
+
+    @Autowired(required = false)
+    void setFileAccess(ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
+    /** 给某个人看的统计：文件数与文件夹数和他能看到的一致，后台任务只给律师。 */
+    public Map<String, Object> stats(Long projectId, Long viewerId) {
+        Map<String, Object> data = stats(projectId);
+        if (fileAccess == null || !fileAccess.isClient(projectId, viewerId)) return data;
+        List<com.checkba.model.entity.ProjectFile> readable = projectFileRepository
+                .findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
+                .filter(fileAccess.readFilterForProject(projectId, viewerId)).toList();
+        long folders = readable.stream().filter(f -> Boolean.TRUE.equals(f.getIsFolder())).count();
+        data.put("fileCount", readable.size() - folders);
+        data.put("folderCount", folders);
+        data.put("isLocalRoot", false);
+        data.put("backgroundRuns", List.of());
+        return data;
+    }
+
     public Map<String, Object> stats(Long projectId) {
         List<Object[]> rows = projectFileRepository.findTreeSkeletonByProjectId(projectId);
         Set<Long> excluded = systemSubtreeIds(rows);

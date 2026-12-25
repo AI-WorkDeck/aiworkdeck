@@ -3,6 +3,7 @@
 
 package com.checkba.service.optimizer;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.FeedbackAttachment;
 import com.checkba.model.entity.UserFeedback;
 import com.checkba.service.ai.ChatModelFactory;
@@ -75,7 +76,7 @@ public class FeedbackTriageService {
         try {
             raw = modelSupplier.apply(modelId).generate(prompt);
         } catch (Exception e) {
-            log.warn("分诊调用模型失败 feedback {}: {}", FeedbackRef.label(fb), e.toString());
+            log.warn("分诊调用模型失败 feedback {}: {}", FeedbackRef.label(fb), LogSafe.why(e));
             throw new IllegalStateException("分诊失败: " + e.getMessage(), e);
         }
         return parse(raw);
@@ -93,7 +94,7 @@ public class FeedbackTriageService {
                     text(n, "title"), text(n, "summary"), text(n, "severity"), text(n, "reason"), raw);
         } catch (Exception e) {
             // 解析不了不等于「没问题」：降级成转人，绝不当成 NOISE 丢掉
-            log.warn("分诊结果不是合法 JSON，降级转人: {}", e.toString());
+            log.warn("分诊结果不是合法 JSON，降级转人: {}", LogSafe.why(e));
             return new TriageResult(VERDICT_UNCLEAR, 0.0, "分诊结果无法解析",
                     "模型没有按约定返回 JSON。", "unknown",
                     "分诊输出解析失败，原样转人判断。", raw);

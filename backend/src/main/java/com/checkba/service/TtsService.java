@@ -163,7 +163,7 @@ public class TtsService {
             try (FileOutputStream fos = new FileOutputStream(outputFile)) {
                 fos.write(response.getBody());
             }
-            logger.info("Saved local TTS audio to: {}", outputFile.getAbsolutePath());
+            logger.info("Saved local TTS audio: {} bytes", outputFile.length());
             return outputFile;
         } catch (org.springframework.web.client.ResourceAccessException e) {
             if (!isServiceUnreachable(e)) {

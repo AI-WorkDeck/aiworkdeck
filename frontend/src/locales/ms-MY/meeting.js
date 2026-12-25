@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "Hantar transkripsi awan",
   "paidConfirmBody": "AI WorkDeck akan mentranskripsikan ini untuk anda dan mengenakan Credits daripada baki akaun anda mengikut tempoh audio. Caj ditahan sebaik sahaja dihantar, dan pemprosesan mungkin tetap dicaj walaupun tiada pertuturan dikesan.",
   "paidConfirmDuration": "Tempoh audio: {duration}",
-  "paidConfirmEstimate": "Anggaran kos: kira-kira {credits} Credits (dibundarkan ke atas kepada minit penuh; caj akhir mungkin berbeza)",
+  "paidConfirmEstimate": "Anggaran kos: kira-kira {credits} Credits (caj akhir mungkin berbeza)",
   "paidConfirmPerMinute": "Kadar: kira-kira {credits} Credits seminit (caj akhir mungkin berbeza)",
   "paidConfirmInsufficient": "Baki tidak mencukupi: anggaran kos melebihi baki akaun anda, jadi transkripsi mungkin tidak selesai.",
   "paidConfirmLocalHint": "Untuk menyimpan audio pada peranti ini tanpa membelanjakan Credits, batalkan, kemudian hidupkan \"Simpan rakaman pada peranti ini\" di bawah Suara > Rakaman Mesyuarat untuk mentranskripsikan secara tempatan.",

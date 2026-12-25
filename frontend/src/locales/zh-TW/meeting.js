@@ -103,7 +103,7 @@ export default {
   "paidConfirmTitle": "提交雲端轉寫",
   "paidConfirmBody": "本次由 AI WorkDeck 代為轉寫，按音訊時長折算 Credits 從帳戶餘額扣除，提交時即預扣；未識別到人聲也可能按處理時長計費。",
   "paidConfirmDuration": "音訊時長：{duration}",
-  "paidConfirmEstimate": "預計費用：約 {credits} Credits（按分鐘向上取整估算，以實際結算為準）",
+  "paidConfirmEstimate": "預計費用：約 {credits} Credits（以實際結算為準）",
   "paidConfirmPerMinute": "單價：每分鐘約 {credits} Credits（以實際結算為準）",
   "paidConfirmInsufficient": "餘額不足：預計消耗超過目前帳戶餘額，提交後可能無法完成轉寫。",
   "paidConfirmLocalHint": "不想讓音訊離開本機、也不扣 Credits：取消後在「語音 > 會議錄音」開啟「錄音不出本機」，改用本機轉寫。",

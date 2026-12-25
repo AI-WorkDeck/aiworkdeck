@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Set;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,20 +50,48 @@ class EnterpriseFiguresPolicyTest {
         assertNull(new EnterpriseFiguresPolicy().admit("qichacha_query", QUESTION, OFFERED));
     }
 
+    /**
+     * dev-board#2625：0.98.0 关闭算式复核。2604 复测的真实回答（结果正确的连等式）在 master 上会被判成两处算错，
+     * 触发「更正：」提醒并附错误的「系统复算」；关闭后既不提醒也不附说明。
+     */
     @Test
-    void tenfoldArithmeticErrorTriggersOneCorrectiveRoundThenANotice() {
+    void correctChainedAnswersGetNoReminderAndNoRecomputation() {
+        String[] answers = {
+                "违约金 = 1,200,000 × 0.08% × 20 = 1,200,000 × 0.0008 × 20 = 19,200 元",
+                "违约金 = 1,200,000 × 0.1% × 20 = 1,200,000 × 0.001 × 20 = 24,000 元\n\n乙方逾期 20 天交付，应向甲方支付违约金 24,000 元。",
+                "违约金 = 1,200,000 × 0.05% × 20 = 1,200,000 × 0.0005 × 20 = 12,000 元",
+        };
+        for (String answer : answers) {
+            EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
+            assertNull(p.finalAnswerReminder(answer, "乙方逾期20天交付，违约金是多少？"), answer);
+            assertNull(p.finalNotice(answer), answer);
+        }
+        assertFalse(EnterpriseFiguresPolicy.ARITHMETIC_RECHECK_ENABLED);
+    }
+
+    /** 关闭期间真算错也不提醒、不附「系统复算」：不产生任何「更正」文字。 */
+    @Test
+    void wrongArithmeticAlsoGetsNoReminderOrNoticeWhileOff() {
         EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
         String answer = "林知远间接持股约 0.0108%。计算：2.7137% × 0.983% = 0.00267%；38亿 × 0.01082% = 411.2万元。";
-        String reminder = p.finalAnswerReminder(answer, QUESTION);
+        p.noteResult("qichacha_equity_penetration", true, EquityPenetration.COMPLETE_MARKER + "\n...");
+        assertNull(p.finalAnswerReminder(answer, QUESTION));
+        assertNull(p.finalNotice("更正：38亿 × 0.0348% = 1322万元"));
+        EnterpriseFiguresPolicy penalty = new EnterpriseFiguresPolicy();
+        assertNull(penalty.finalAnswerReminder("违约金 = 1,200,000 × 0.1% × 20 = 240,000 元", "违约金是多少？"));
+        assertNull(penalty.finalNotice("违约金 = 1,200,000 × 0.1% × 20 = 240,000 元"));
+    }
+
+    /** 否定结论那条提醒与算式无关，照常；同一回答里的算错也不写进提醒，提醒后也不附「系统复算」。 */
+    @Test
+    void negativeConclusionReminderStillWorksButCarriesNoArithmetic() {
+        String zero = "林知远未间接持有星澜互娱股权，持股比例为 0%。另：2.7137% × 0.983% = 0.00267%。";
+        EnterpriseFiguresPolicy p = new EnterpriseFiguresPolicy();
+        String reminder = p.finalAnswerReminder(zero, QUESTION);
         assertNotNull(reminder);
-        assertTrue(reminder.contains("0.0266757%"), reminder);
-        assertTrue(reminder.contains("41.116万"), reminder);
-        assertTrue(reminder.contains("calculate"), reminder);
-        assertNull(p.finalAnswerReminder(answer, QUESTION), "每轮只提醒一次");
-        String notice = p.finalNotice("更正：38亿 × 0.0348% = 1322万元");
-        assertNotNull(notice);
-        assertTrue(notice.contains("132.24万"), notice);
-        assertNull(p.finalNotice("更正：38亿 × 0.0348% = 1322万元"), "说明只附一次");
+        assertFalse(reminder.contains("0.0266757%"), reminder);
+        assertFalse(reminder.contains("calculate"), reminder);
+        assertNull(p.finalNotice(zero));
     }
 
     @Test
@@ -95,5 +124,15 @@ class EnterpriseFiguresPolicyTest {
                 "已查股东中未发现周明川，但有 1.5% 股权未穿透，无法确定其是否持股。", QUESTION));
         // 不是股权问题：「未持有」是别的意思，不管
         assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder("该律师未持有执业证。", "帮我核对律师信息"));
+    }
+
+    /** dev-board#2588：两条真实原文都不触发；给模型的提醒写明是内部的（算式复核 0.98.0 关着，用否定结论那条来验，dev-board#2625）。 */
+    @Test
+    void weekdayReasoningIsLeftAloneAndTheReminderStaysInternal() {
+        String f14 = "2028 年 2 月 29 日是星期二。\n\n（以已知的 2026 年 12 月 23 日（星期三）为基准推算：到 2028 年 2 月 29 日相隔 433 天，433 ÷ 7 = 61 周余 6 天，星期三 + 6 = 星期二。）";
+        assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder(f14, "2028 年 2 月 29 日是星期几？"));
+        assertNull(new EnterpriseFiguresPolicy().finalAnswerReminder("共 68 天，68 ÷ 7 = 9 周余 5 天，周四 + 5 = 周二。", "2028 年 2 月 29 日是星期几？"));
+        String reminder = new EnterpriseFiguresPolicy().finalAnswerReminder("林知远未间接持有星澜互娱股权，持股比例为 0%。", QUESTION);
+        assertTrue(reminder.contains("内部提醒，不要在回答里复述"), reminder);
     }
 }

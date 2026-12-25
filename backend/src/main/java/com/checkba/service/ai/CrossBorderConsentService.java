@@ -152,9 +152,9 @@ public class CrossBorderConsentService {
         // 文案红线：不得含「登录」「未授权」「请先」——前端 api.js 用这三个子串判掉线并清会话
         throw new AccountException(AccountException.Kind.CONFLICT, LangText.of(
                 "平台 AI 通道已停用：当前账户在本站点还没有有效的跨境传输单独同意（或已撤回）。"
-                        + "到「设置 → AI 服务配置」勾选同意后即可继续；不想让内容出境，可以改用本机模型。",
+                        + "到「设置 → 隐私与数据」勾选同意后即可继续；不想让内容出境，可以改用本机模型。",
                 "The platform AI channel is paused: this account has no valid cross-border transfer consent on this site (or it was withdrawn). "
-                        + "Check the consent box under Settings → AI Service Settings to continue, or use a local model to keep content on this device."),
+                        + "Check the consent box under Settings → Privacy & Data to continue, or use a local model to keep content on this device."),
                 REASON);
     }
 
@@ -166,6 +166,18 @@ public class CrossBorderConsentService {
         Map<String, String> updates = new LinkedHashMap<>();
         updates.put(KEY_AT, Instant.now().toString());
         updates.put(KEY_VERSION, NOTICE_VERSION);
+        stampIdentity(updates);
+        settings.setMany(updates);
+    }
+
+    /**
+     * 撤回同意（个保法第十五条），与给予一样一步完成：清空记录，平台 AI 随即停用——
+     * 闸在每次发送前都查一遍（{@link ChatModelFactory}），已经在跑的任务也走不到下一次调用。
+     */
+    public void withdraw() {
+        Map<String, String> updates = new LinkedHashMap<>();
+        updates.put(KEY_AT, "");
+        updates.put(KEY_VERSION, "");
         stampIdentity(updates);
         settings.setMany(updates);
     }
