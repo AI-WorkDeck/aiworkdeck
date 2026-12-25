@@ -473,7 +473,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["fonts", "radius"],
-      "description": "theme.json: the visual rules that are not colours. Each value is written into an existing CSS variable or mobile token; there is no theme engine and no new variable names.",
+      "description": "theme.json: the visual rules that are not colours. Each value is written into an existing CSS variable or mobile token; there is no theme engine.",
       "properties": {
         "fonts": {
           "type": "object", "additionalProperties": false, "required": ["sans", "serif", "mono"],
@@ -511,12 +511,35 @@
           "required": ["island", "card", "btn"],
           "additionalProperties": { "type": "object", "additionalProperties": false, "required": ["light"], "properties": { "light": { "type": "string" }, "dark": { "type": "string" } } }
         },
+        "glass": {
+          "type": "object", "additionalProperties": false, "required": ["blur", "saturate", "tint", "edge", "shadow", "dim", "still"],
+          "description": "Optional frosted-glass look of the desktop app (--awd-glass-*, --awd-blur-*). Absent = off: no setting, no blur and only solid surfaces.",
+          "properties": {
+            "blur": { "type": "object", "additionalProperties": false, "required": ["frosted", "clear"], "properties": { "frosted": { "type": "number", "minimum": 0, "maximum": 60 }, "clear": { "type": "number", "minimum": 0, "maximum": 60 } }, "description": "Blur in px behind menus and pop-overs. The blur of the desktop behind the window belongs to the operating system." },
+            "saturate": { "type": "number", "minimum": 1, "maximum": 2, "description": "How much stronger colours behind menus get; 1 = unchanged." },
+            "tint": { "type": "object", "additionalProperties": false, "required": ["window", "float"], "properties": { "window": { "$ref": "#/$defs/glassTint" }, "float": { "$ref": "#/$defs/glassTint" } }, "description": "How much of the page colour (window: bg, float: surface) covers the glass, in percent. Lower lets more through; text must keep 4.5:1, which frontend/tests/design-system/glass.test.mjs checks for menus." },
+            "edge": { "$ref": "#/$defs/lightDark" },
+            "shadow": { "$ref": "#/$defs/lightDark" },
+            "dim": { "$ref": "#/$defs/lightDark" },
+            "still": { "type": "object", "additionalProperties": false, "required": ["scrim", "dialog", "strip", "panel", "card"], "properties": { "scrim": { "type": "number" }, "dialog": { "type": "number" }, "strip": { "type": "number" }, "panel": { "type": "number" }, "card": { "type": "number" } }, "description": "Small blurs in px that are there with the glass setting off as well: behind dialogs (scrim, dialog), the editor's preview strip, the task panel, the sign-in card." }
+          }
+        },
         "gradients": {
           "type": "object",
           "description": "Optional named background gradients: signIn (sign-in panel), hero (website first screen), splash. Absent = the existing halo backgrounds built from the palette roles halo-1, halo-2 and accent-wash.",
           "additionalProperties": { "type": "string" }
         }
       }
+    },
+
+    "lightDark": { "type": "object", "additionalProperties": false, "required": ["light"], "properties": { "light": { "type": "string" }, "dark": { "type": "string" } } },
+    "glassTint": {
+      "type": "object", "additionalProperties": false, "required": ["light"],
+      "properties": { "light": { "$ref": "#/$defs/glassLevels" }, "dark": { "$ref": "#/$defs/glassLevels" } }
+    },
+    "glassLevels": {
+      "type": "object", "additionalProperties": false, "required": ["frosted", "clear"],
+      "properties": { "frosted": { "type": "number", "minimum": 0, "maximum": 100 }, "clear": { "type": "number", "minimum": 0, "maximum": 100 } }
     },
 
     "pricing": {

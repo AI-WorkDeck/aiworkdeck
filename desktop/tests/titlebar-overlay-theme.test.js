@@ -74,6 +74,8 @@ function harness({ platform = 'win32', systemDark = false } = {}) {
   app.isPackaged = false
   const context = vm.createContext({
     app, BrowserWindow: Window, path, console, nativeTheme,
+    // 毛玻璃关着：建窗参数与窗控配色和以前一样（window-glass.test.js 管开着的情形）
+    windowGlass: { windowOptions: () => ({ backgroundColor: require('../main/brand').brand.palette[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'].bg }), isGlass: () => false, readPower() {} },
     process: { platform, env: {} }, __dirname: path.join(__dirname, '../main'),
     screen: {
       getPrimaryDisplay: () => ({ workAreaSize: { width: 1400, height: 900 } }),

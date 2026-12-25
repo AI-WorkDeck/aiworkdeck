@@ -243,6 +243,10 @@ export function validateBrand(dir, { draft = false, defaultDir = DEFAULT_BRAND_D
 
   // An optional group is complete or absent: the apps use every name in it, so a gap would break their build.
   if (darkMode) for (const [name, s] of Object.entries(theme.shadows || {})) if (!name.startsWith('_') && !s.dark) errors.push(`theme.json shadows.${name}.dark: is missing, and features.darkMode is on`)
+  if (darkMode && theme.glass) {
+    const groups = { edge: theme.glass.edge, shadow: theme.glass.shadow, dim: theme.glass.dim, 'tint.window': theme.glass.tint?.window, 'tint.float': theme.glass.tint?.float }
+    for (const [name, g] of Object.entries(groups)) if (g && !g.dark) errors.push(`theme.json glass.${name}.dark: is missing, and features.darkMode is on`)
+  }
   // Role names and their number are in the schema; here only that a colour is a colour.
   for (const [where, roles] of [['roles', palette.roles], ['web.roles', palette.web?.roles || {}]]) {
     for (const [mode, set] of Object.entries(roles)) for (const [name, v] of Object.entries(set)) if (!/^(_|shadow-)/.test(name) && !isTodo(v) && !COLOUR.test(v)) errors.push(`palette.json ${where}.${mode}.${name}: "${v}" is not a colour`)

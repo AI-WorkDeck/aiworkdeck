@@ -1,0 +1,164 @@
+/* SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+
+/* Frosted glass (dev-board#2764). The only place that turns the --awd-glass-* tokens into surfaces.
+
+   utils/glass.js puts two attributes on <html>:
+     data-glass="frosted|clear"  the setting is on and nothing in the system speaks against it
+     data-glass-window           the window itself is see-through as well (macOS, Windows 11)
+   Without data-glass no rule in this file applies, so "Off" is exactly the look without glass.
+
+   Two kinds of glass:
+     the frame   title bar, icon rail and side bar: a tint over the blur the operating system draws
+     .awd-float  everything that floats (menus, pickers, pop-overs, tooltips): blurs the page behind it
+   Everything else stays solid: documents, AI answers, tables, forms. A new menu gets the class awd-float
+   and keeps its own solid background for "Off". Values: brand/<brand>/theme.json, "glass". */
+
+html[data-glass='frosted'] {
+  --awd-glass-window-tint: var(--awd-glass-window-frosted);
+  --awd-glass-float-tint: var(--awd-glass-float-frosted);
+  --awd-glass-blur: var(--awd-glass-blur-frosted);
+}
+html[data-glass='clear'] {
+  --awd-glass-window-tint: var(--awd-glass-window-clear);
+  --awd-glass-float-tint: var(--awd-glass-float-clear);
+  --awd-glass-blur: var(--awd-glass-blur-clear);
+}
+html[data-glass] {
+  --awd-glass-window: color-mix(in srgb, var(--awd-bg) var(--awd-glass-window-tint), transparent);
+  --awd-glass-float: color-mix(in srgb, var(--awd-surface) var(--awd-glass-float-tint), transparent);
+  --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate));
+  /* Second and third text level come closer to the first: glass costs contrast, 4.5:1 must hold. */
+  --awd-glass-text-2: color-mix(in srgb, var(--awd-text) 80%, var(--awd-text-2));
+  --awd-glass-text-3: color-mix(in srgb, var(--awd-text) 60%, var(--awd-text-2));
+  --awd-glass-hover: color-mix(in srgb, var(--awd-text) 8%, transparent);
+  --awd-glass-press: color-mix(in srgb, var(--awd-text) 14%, transparent);
+  /* The selected row: one solid light pill. */
+  --awd-glass-pill: var(--awd-surface-elevated);
+  --awd-glass-pill-text: var(--awd-text);
+}
+html[data-glass][data-theme='dark'] {
+  --awd-glass-pill: var(--awd-text);
+  --awd-glass-pill-text: var(--awd-bg);
+}
+
+/* ---- What lies on glass uses the glass text and fills ---- */
+html[data-glass-window] .project-header,
+html[data-glass-window] .left-rail,
+html[data-glass-window] .sidebar-left,
+html[data-glass] .awd-float.awd-float {
+  --awd-text-2: var(--awd-glass-text-2);
+  --awd-text-3: var(--awd-glass-text-3);
+  --awd-surface-2: var(--awd-glass-hover);
+  --awd-surface-3: var(--awd-glass-press);
+  --awd-border-subtle: var(--awd-glass-edge);
+  --awd-border: var(--awd-glass-edge);
+  --awd-accent-soft: var(--awd-glass-press);
+  --awd-accent-text: color-mix(in srgb, var(--awd-accent) 35%, var(--awd-text));
+  --awd-workbench-divider: var(--awd-glass-edge);
+  /* The panel tokens are resolved on <html>, so they have to be named again here. */
+  --awd-panel-border: var(--awd-border);
+  --awd-panel-hover: var(--awd-surface-2);
+  --awd-panel-text-2: var(--awd-text-2);
+  --awd-panel-text-3: var(--awd-text-2);
+  --awd-panel-text-4: var(--awd-text-3);
+  --awd-panel-accent: var(--awd-accent-text);
+}
+
+/* ---- The frame: the window shows through ---- */
+html[data-glass-window],
+html[data-glass-window] body,
+html[data-glass-window] uni-page[data-page='pages/project-overview/project-overview'],
+html[data-glass-window] uni-page[data-page='pages/project-overview/project-overview'] uni-page-body,
+html[data-glass-window] .page-project-overview.page-project-overview {
+  background: transparent;
+}
+/* Every other page keeps a solid ground. */
+html[data-glass-window] uni-page {
+  background: var(--awd-bg);
+}
+html[data-glass-window] .project-header.project-header,
+html[data-glass-window] .left-rail.left-rail,
+html[data-glass-window] .sidebar-left.sidebar-left {
+  background-color: var(--awd-glass-window);
+}
+html[data-glass-window] .sidebar-left .sidebar-header.sidebar-header {
+  background: transparent;
+}
+
+/* Icon rail: the chosen area is a quiet pill instead of a full-width bar. */
+html[data-glass-window] .left-rail .rail-btn.active,
+html[data-glass-window] .left-rail .rail-btn:hover {
+  background-color: transparent;
+}
+html[data-glass-window] .left-rail .rail-btn.active::before,
+html[data-glass-window] .left-rail .rail-btn:not(.active):hover::before {
+  content: '';
+  position: absolute;
+  inset: 0 5px;
+  width: auto;
+  border-radius: var(--awd-radius-dialog);
+  background-color: var(--awd-glass-press);
+  z-index: -1;
+}
+html[data-glass-window] .left-rail .rail-btn:not(.active):hover::before {
+  background-color: var(--awd-glass-hover);
+}
+html[data-glass-window] .left-rail .rail-btn {
+  z-index: 0;
+}
+
+/* File tree: the selected row. */
+html[data-glass-window] .sidebar-left .tree-list .tree-item.tree-item-selected,
+html[data-glass-window] .sidebar-left .tree-list .tree-item.tree-item-multi-selected {
+  --awd-text: var(--awd-glass-pill-text);
+  --awd-text-2: var(--awd-glass-pill-text);
+  --awd-text-3: var(--awd-glass-pill-text);
+  --awd-text-on-mint: var(--awd-glass-pill-text);
+  --awd-info-soft: var(--awd-glass-pill);
+  --awd-accent-soft: var(--awd-glass-pill);
+  --awd-surface-2: var(--awd-glass-pill);
+  color: var(--awd-glass-pill-text);
+  background-color: var(--awd-glass-pill) !important; /* the component's own rule is !important */
+}
+
+/* ---- What floats ---- */
+html[data-glass] .awd-float.awd-float {
+  background: var(--awd-glass-float);
+  -webkit-backdrop-filter: var(--awd-glass-filter);
+  backdrop-filter: var(--awd-glass-filter);
+  border-color: var(--awd-glass-edge);
+  box-shadow: var(--awd-glass-shadow);
+}
+
+/* A fly-out from the title bar: the content steps back a little. */
+html[data-glass] .page-project-overview .workbench {
+  position: relative;
+}
+html[data-glass] .page-project-overview .workbench::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 140; /* above the panes, below rail (150) and title bar (200), where the menu is */
+  background: var(--awd-glass-dim);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--awd-motion-fast) ease-out;
+}
+html[data-glass] .page-project-overview.flyout-open .workbench::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-glass] .awd-float.awd-float {
+    animation: awd-float-in calc(var(--awd-motion-fast) + 40ms) cubic-bezier(0.2, 0, 0, 1);
+  }
+  @keyframes awd-float-in {
+    from { opacity: 0; translate: 0 -6px; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-glass] .page-project-overview .workbench::after {
+    transition: none;
+  }
+}

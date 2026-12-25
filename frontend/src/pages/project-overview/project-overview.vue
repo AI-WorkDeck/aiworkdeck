@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
+  <view class="page-project-overview" :class="{ 'quick-look-open': !!quickLookFile, 'compact-mode': isCompactLayout, 'flyout-open': projectSwitcherOpen || themeMenuOpen, 'is-resizing': resizing && resizing.active, 'rail-edit-mode': railEditMode, 'no-project': !hasProject, 'chat-mode': isChatMode, 'chat-canvas-open': chatCanvasVisible, 'scratch-workspace': isScratchWorkspace }">
     <!-- 顶部固定项目信息 -->
     <view class="project-header">
       <view class="header-left">
@@ -43,7 +43,7 @@
               <svg class="switcher-arrow" :class="{ 'is-open': projectSwitcherOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
             <view v-if="projectSwitcherOpen" class="switcher-mask" @tap.stop="projectSwitcherOpen = false"></view>
-            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop>
+            <view v-if="projectSwitcherOpen" class="switcher-menu awd-float" @tap.stop>
               <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" @keydown.esc="projectSwitcherOpen = false" />
               <view class="switcher-title"><text>{{ $t('projects.allProjects') }}</text></view>
               <view v-if="!switcherLoading" class="switcher-list awd-hairline-scroll">
@@ -146,7 +146,7 @@
             <svg class="tool-icon-svg" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path v-for="(d, gi) in (resolvedTheme === 'dark' ? GLYPHS.moon : GLYPHS.sun)" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
             </svg>
-            <view v-if="themeMenuOpen" class="theme-menu" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
+            <view v-if="themeMenuOpen" class="theme-menu awd-float" role="menu" :aria-label="$t('workbench.appearance')" @tap.stop>
               <view
                 v-for="(opt, i) in themeOptions"
                 :key="opt.value"
@@ -160,6 +160,24 @@
               >
                 <text class="theme-menu-text">{{ opt.label }}</text>
               </view>
+              <template v-if="glassOptions.length">
+                <view class="theme-menu-divider"></view>
+                <text class="theme-menu-sec-title">{{ $t('workbench.glass') }}</text>
+                <view
+                  v-for="(opt, i) in glassOptions"
+                  :key="'glass-' + opt.value"
+                  class="theme-menu-item"
+                  :class="{ on: glassMode === opt.value }"
+                  role="menuitemradio"
+                  tabindex="-1"
+                  :aria-checked="glassMode === opt.value ? 'true' : 'false'"
+                  @tap="pickGlass(opt.value)"
+                  @keydown.stop="onThemeItemKey($event, themeOptions.length + i)"
+                >
+                  <text class="theme-menu-text">{{ opt.label }}</text>
+                </view>
+                <text v-if="glassBlocked && glassMode !== 'off'" class="theme-menu-note">{{ $t('workbench.glassBlocked') }}</text>
+              </template>
               <template v-if="skinOptions && skinOptions.length > 1">
                 <view class="theme-menu-divider"></view>
                 <text class="theme-menu-sec-title">{{ $t('workbench.skinSectionTitle') }}</text>

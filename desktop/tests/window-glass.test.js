@@ -1,0 +1,133 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// The see-through window (dev-board#2764): where it exists, and every reason to be solid.
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { EventEmitter } = require('node:events')
+const { createWindowGlass, windowEffect, PREF_KEY } = require('../main/window-glass')
+
+const settle = () => new Promise((done) => setTimeout(done, 150))
+
+function harness({ platform = 'darwin', release = '27.0.0', stored, enabled = true, theme = {} } = {}) {
+  const calls = []
+  const sent = []
+  const store = stored === undefined ? {} : { [PREF_KEY]: stored }
+  const nativeTheme = Object.assign(new EventEmitter(), theme)
+  const powerMonitor = new EventEmitter()
+  const power = { saving: false }
+  const win = {
+    isDestroyed: () => false,
+    setVibrancy: (v) => calls.push(['vibrancy', v]),
+    setBackgroundMaterial: (v) => calls.push(['material', v]),
+    setBackgroundColor: (v) => calls.push(['colour', v]),
+  }
+  const glass = createWindowGlass({
+    platform, release, nativeTheme, powerMonitor, enabled,
+    execFile: (file, args, options, done) => done(null, ` lowpowermode         ${power.saving ? 1 : 0}\n`),
+    prefs: () => ({ get: (key, fallback) => (key in store ? store[key] : fallback), set: (key, value) => { store[key] = value } }),
+    solidColour: () => '#EDF2F0',
+    getWindow: () => win,
+    onChange: (state) => sent.push(state),
+  })
+  return { glass, calls, sent, store, nativeTheme, powerMonitor, power }
+}
+
+test('macOS has vibrancy, Windows 11 22H2 acrylic, everything else nothing', () => {
+  assert.equal(windowEffect('darwin', '27.0.0'), 'vibrancy')
+  assert.equal(windowEffect('win32', '10.0.22621'), 'acrylic')
+  assert.equal(windowEffect('win32', '10.0.26100'), 'acrylic')
+  assert.equal(windowEffect('win32', '10.0.22000'), '')
+  assert.equal(windowEffect('win32', '10.0.19045'), '')
+  assert.equal(windowEffect('linux', '6.8.0'), '')
+})
+
+test('never set: the window is created exactly as before', () => {
+  const { glass } = harness()
+  assert.deepEqual(glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+  assert.deepEqual(glass.state(), { window: false, blocked: '' })
+})
+
+test('the remembered setting makes the next window glass from its first frame', () => {
+  assert.deepEqual(harness({ stored: 'frosted' }).glass.windowOptions(), { backgroundColor: '#00000000', vibrancy: 'under-window' })
+  assert.deepEqual(harness({ stored: 'clear', platform: 'win32', release: '10.0.26100' }).glass.windowOptions(), { backgroundColor: '#00000000', backgroundMaterial: 'acrylic' })
+  assert.deepEqual(harness({ stored: 'clear', platform: 'win32', release: '10.0.19045' }).glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+  assert.deepEqual(harness({ stored: 'nonsense' }).glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+})
+
+test('on and off while the window is open', async () => {
+  const { glass, calls, store } = harness()
+  glass.windowOptions()
+  assert.deepEqual(glass.set('frosted'), { window: true, blocked: '' })
+  assert.deepEqual(calls, [['vibrancy', 'under-window'], ['colour', '#00000000']])
+  assert.equal(store[PREF_KEY], 'frosted')
+  glass.set('clear')
+  assert.equal(calls.length, 2, 'the two kinds differ in the page only')
+  assert.deepEqual(glass.set('off'), { window: false, blocked: '' })
+  assert.equal(calls.length, 2, 'the page turns solid first')
+  await settle()
+  assert.deepEqual(calls.slice(2), [['vibrancy', null], ['colour', '#EDF2F0']])
+})
+
+test('Windows switches the material', async () => {
+  const { glass, calls } = harness({ platform: 'win32', release: '10.0.26100' })
+  glass.windowOptions()
+  glass.set('clear')
+  glass.set('off')
+  await settle()
+  assert.deepEqual(calls.filter(([what]) => what === 'material'), [['material', 'acrylic'], ['material', 'none']])
+})
+
+test('without a system effect the window stays solid, and menus may still blur', () => {
+  const { glass, calls } = harness({ platform: 'linux', release: '6.8.0' })
+  glass.windowOptions()
+  assert.deepEqual(glass.set('frosted'), { window: false, blocked: '' })
+  assert.deepEqual(calls, [])
+})
+
+for (const [name, theme, blocked] of [
+  ['reduced transparency', { prefersReducedTransparency: true }, 'transparency'],
+  ['more contrast', { shouldUseHighContrastColors: true }, 'contrast'],
+  ['forced colours', { inForcedColorsMode: true }, 'contrast'],
+]) {
+  test(`${name}: solid, and the reason is reported`, () => {
+    const { glass } = harness({ stored: 'frosted', theme })
+    assert.deepEqual(glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+    assert.deepEqual(glass.state(), { window: false, blocked })
+  })
+}
+
+test('the system setting changes while the app runs', async () => {
+  const { glass, calls, sent, nativeTheme } = harness({ stored: 'frosted' })
+  glass.windowOptions()
+  glass.watch()
+  nativeTheme.emit('updated')
+  assert.equal(sent.length, 0, 'light and dark alone are not our business')
+  nativeTheme.prefersReducedTransparency = true
+  nativeTheme.emit('updated')
+  assert.deepEqual(sent.at(-1), { window: false, blocked: 'transparency' })
+  await settle()
+  assert.deepEqual(calls, [['vibrancy', null], ['colour', '#EDF2F0']])
+  nativeTheme.prefersReducedTransparency = false
+  nativeTheme.emit('updated')
+  assert.deepEqual(sent.at(-1), { window: true, blocked: '' })
+  assert.deepEqual(calls.at(-2), ['vibrancy', 'under-window'])
+})
+
+test('Low Power Mode of macOS: solid until it ends', () => {
+  const { glass, sent, power, powerMonitor } = harness({ stored: 'clear' })
+  glass.windowOptions()
+  glass.watch()
+  assert.equal(sent.length, 0)
+  power.saving = true
+  powerMonitor.emit('on-battery')
+  assert.deepEqual(sent.at(-1), { window: false, blocked: 'power' })
+  power.saving = false
+  glass.readPower()
+  assert.deepEqual(sent.at(-1), { window: true, blocked: '' })
+})
+
+test('a brand without glass never gets it', () => {
+  const { glass } = harness({ stored: 'frosted', enabled: false })
+  assert.deepEqual(glass.windowOptions(), { backgroundColor: '#EDF2F0' })
+  assert.deepEqual(glass.set('clear'), { window: false, blocked: '' })
+})

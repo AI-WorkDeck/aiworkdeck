@@ -55,7 +55,7 @@ test('触发器是可聚焦的按钮，报告展开状态，挂键盘处理', ()
 })
 
 test('菜单 role=menu，菜单项有角色、可聚焦、报告选中态、挂键盘处理，点击仍走 pickTheme', () => {
-  assert.match(BLOCK, /class="theme-menu"[^>]*role="menu"/)
+  assert.match(BLOCK, /class="theme-menu awd-float"[^>]*role="menu"/)
   const item = BLOCK.match(/<view\s+v-for="\(opt, i\) in themeOptions"[\s\S]*?>/)
   assert.ok(item, '菜单项要带下标（键盘移动焦点要用）')
   const tag = item[0]

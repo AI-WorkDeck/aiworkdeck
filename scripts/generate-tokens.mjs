@@ -211,6 +211,23 @@ function renderShadows({ theme, palette }, mode) {
   })]
 }
 
+/** 毛玻璃（theme.json 的 glass）。品牌没给就是关：不模糊、全实底，界面上也没有这个设置。 */
+function renderGlass({ theme, palette }, mode) {
+  const { glass } = theme
+  const pick = (group) => group[mode] || group.light
+  const tint = (kind, level) => (glass ? pick(glass.tint[kind])[level] : 100)
+  return [...commentBlock(SHAPE_NOTE, 'css'),
+    ...['window', 'float'].flatMap((kind) => ['frosted', 'clear'].map((level) => `--awd-glass-${kind}-${level}: ${tint(kind, level)}%;`)),
+    `--awd-glass-edge: ${glass ? pick(glass.edge) : role(palette, mode, 'border')};`,
+    `--awd-glass-shadow: ${glass ? pick(glass.shadow) : role(palette, mode, 'shadow-md')};`,
+    `--awd-glass-dim: ${glass ? pick(glass.dim) : 'transparent'};`]
+}
+
+const renderBlur = ({ glass }) => [...commentBlock(SHAPE_NOTE, 'css'),
+  ...['frosted', 'clear'].map((n) => `--awd-glass-blur-${n}: ${glass ? glass.blur[n] : 0}px;`),
+  `--awd-glass-saturate: ${glass ? glass.saturate : 1};`,
+  ...['scrim', 'dialog', 'strip', 'panel', 'card'].map((n) => `--awd-blur-${n}: ${glass ? glass.still[n] : 0}px;`)]
+
 const renderRadius = (theme) => [...commentBlock(SHAPE_NOTE, 'css'),
   ...['sm', 'md', 'dialog', 'lg'].map((n) => `--awd-radius-${n}: ${theme.radius[n]}px;`),
   `--awd-island-radius: ${theme.radius.lg}px;`]
@@ -257,11 +274,14 @@ const SECTIONS = {
   'app-shape shadows-light': (b) => renderShadows(b, 'light'),
   'app-shape shadows-dark': (b) => renderShadows(b, 'dark'),
   'app-shape radius': (b) => renderRadius(b.theme),
+  'app-shape glass-light': (b) => renderGlass(b, 'light'),
+  'app-shape glass-dark': (b) => renderGlass(b, 'dark'),
+  'app-shape blur': (b) => renderBlur(b.theme),
 }
 
 /** 每个文件必须有的区段；少一个就报错。 */
 const TARGETS = {
-  'frontend/src/App.vue': ['app-light', 'app-dark', 'app-shape fonts', 'app-shape shadows-light', 'app-shape shadows-dark', 'app-shape radius'],
+  'frontend/src/App.vue': ['app-light', 'app-dark', 'app-shape fonts', 'app-shape shadows-light', 'app-shape shadows-dark', 'app-shape radius', 'app-shape glass-light', 'app-shape glass-dark', 'app-shape blur'],
   'frontend/src/uni.scss': ['uni-brand', 'uni-scss', 'app-shape scss-fonts'],
   'office-addin/taskpane/styles.css': ['office-taskpane', 'app-shape office-font'],
   'frontend/src/zetaoffice/editor.html': ['editor-light', 'editor-dark'],
