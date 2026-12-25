@@ -238,7 +238,7 @@ class AssignmentToolOfferingTest {
         String[] turns = {"<process name=\"读记忆\"><tool_code>" + tool + "(scope=\"project\", path=\"a.md\", query=\"函\")</tool_code></process>", "<final>ok</final>"};
         for (String scope : new String[] {ConversationIssuanceService.ASSIGNMENT_SCOPE, null}) {
             for (String output : List.of("催告函已发出", "错误：读取记忆失败")) {
-                EvalCase c = runCase("memory-label-" + tool, scope, turns);
+                EvalCase c = runCase("memory-label-" + tool, scope, turns[0]);
                 c.toolStubs.put(tool, output);
                 EvalHarness.RunResult r = EvalHarness.run(c);
                 String told = r.promptTexts().get(1);
