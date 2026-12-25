@@ -774,6 +774,31 @@ class NewFileCloudSpaceTest {
     }
 
     @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"Contract.txt,contract.txt", "R\u00e9sum\u00e9.txt,Re\u0301sume\u0301.txt"})
+    @DisplayName("同时新建两个只差大小写、或只差 Unicode 组合写法的名字：磁盘不区分时也各占各的文件")
+    void namesTheDiskTreatsAsOneKeepBothContents(String first, String second) throws Exception {
+        assertNotEquals(first, second);
+        Path probe = Files.createFile(dir.resolve(first));
+        boolean oneFile = Files.exists(dir.resolve(second));
+        Files.delete(probe);
+        org.junit.jupiter.api.Assumptions.assumeTrue(oneFile, "这块盘把两种写法当成两个文件");
+        inBothDeployments(() -> {
+            for (int k = 0; k < ROUNDS; k++) {
+                if (!quotaService.isEnabled()) bothWriteBeforeEitherCommits();
+                List<Object> made = together(() -> create(first, "0", ProjectFileService.ConflictPolicy.RENAME),
+                        () -> create(second, "1", ProjectFileService.ConflictPolicy.RENAME));
+                for (int n = 0; n < 2; n++) {
+                    ProjectFile one = assertInstanceOf(ProjectFile.class, made.get(n), "第 " + k + " 轮：" + made.get(n));
+                    assertEquals("" + n, new String(service.getFileBytes(one.getId()), StandardCharsets.UTF_8), "第 " + k + " 轮内容被盖掉");
+                }
+                assertEquals(2, rows().size());
+                assertEveryRowHasItsOwnFile();
+                clearFiles();
+            }
+        });
+    }
+
+    @ParameterizedTest
     @EnumSource(Route.class)
     @DisplayName("两个工具调用同时写同名文件：都说成功时，两份内容都在")
     void parallelToolCallsKeepBothTexts(Route route) throws Exception {

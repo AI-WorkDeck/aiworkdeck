@@ -1655,7 +1655,7 @@ public class ProjectFileService {
         return saved;
     }
 
-    /** 正在被某个未结束的事务使用的新文件路径 → 占用它的事务。 */
+    /** 正在被某个未结束的事务使用的新文件路径（归一后的键）→ 占用它的事务。 */
     private final java.util.concurrent.ConcurrentMap<String, PathClaims> pathClaims = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
@@ -1672,14 +1672,16 @@ public class ProjectFileService {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
             mine.resume();
         }
-        PathClaims holder = pathClaims.putIfAbsent(path, mine);
-        if (holder == null) mine.paths.add(path);
+        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
+        String key = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+        PathClaims holder = pathClaims.putIfAbsent(key, mine);
+        if (holder == null) mine.keys.add(key);
         return holder == null || holder == mine;
     }
 
     /** 一个事务占住的路径。嵌套的新事务是另一个占用者，所以挂起时要解绑。 */
     private final class PathClaims implements org.springframework.transaction.support.TransactionSynchronization {
-        private final List<String> paths = new ArrayList<>();
+        private final List<String> keys = new ArrayList<>();
 
         @Override public void resume() {
             org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(ProjectFileService.this, this);
@@ -1689,7 +1691,7 @@ public class ProjectFileService {
         }
         @Override public void afterCompletion(int status) {
             suspend();
-            paths.forEach(path -> pathClaims.remove(path, this));
+            keys.forEach(key -> pathClaims.remove(key, this));
         }
     }
 
