@@ -37,8 +37,8 @@ public final class Arithmetic {
     public record Num(BigDecimal value, BigDecimal scale, String unit, int decimals) {
     }
 
-    /** 算式结果与写出来的不一致。 */
-    public record Mismatch(String expression, String written, String recomputed) {
+    /** 算式结果与写出来的不一致。{@code tenfold}：恰好差十倍，且附近没有别的 10 能解释。 */
+    public record Mismatch(String expression, String written, String recomputed, boolean tenfold) {
     }
 
     /** 解析单个数字（可带单位）；不是一个完整数字时返回 null。 */
@@ -175,17 +175,13 @@ public final class Arithmetic {
 
     /** 算式前面只能是文字标签，最后可带一个等号；不许有别的数字、运算符或认不出的符号。 */
     private static final Pattern LABEL_ONLY = Pattern.compile(
-            "[\\p{L}\\s，,：:、（）()「」“”\"《》|&—-]*+(?<![）)的])\\s*+(?:(?<=[\\p{L}）)]\\s{0,4})[=＝]\\s*+)?+");
+            "[\\p{L}\\s，,：:、（）()「」“”\"《》|]*+(?:(?<=[\\p{L}）)]\\s{0,4})[=＝]\\s*+)?+");
     /** 标签里的中文 / 英文数词与运算词：算式前面可能还有一个没写成数字的因数。 */
     private static final Pattern OPERAND_WORD = Pattern.compile("[二三四五六七八九十百千万亿两乘除加减]|每[人名位件份方股户]"
             + "|(?i:\\b(?:two|three|four|five|six|seven|eight|nine|ten|dozen|hundred|thousand|million|times|by|of|plus|minus|over|x)\\b)");
     /** 结果后面只能是这些，再接标点或行尾；别的单位（千元、小时、美元）都会改变结果的意思。 */
     private static final Pattern RESULT_END = Pattern.compile("[ \\t]*+(?:(?i:RMB|CNY)\\b|(?:元[ \\t]*+)?[/每][ \\t]*+[天日月年]|(?i:per[ \\t]++(?:day|month|year)\\b)|[倍周週])?+"
-            + "[ \\t]*+(?:$|[|（(）)、：:]|[，,](?![0-9]{3}(?![0-9])))");
-    /** 附近写了折扣、税、上限、取整、人数这类话：结果可能另有一步没写进算式。 */
-    private static final Pattern ADJUSTED = Pattern.compile("[折税稅半双雙各均]|[上下]浮|减|減|免|扣|优惠|優惠|汇率|匯率|封顶|封頂|[上下]限|最[高低]|不超过|不超過|不足|至少|起步|起算|起收|取整|整数|整數|四舍五入|四捨五入|抹零|另加|加收|加计|复利|複利|分别|分別|单位|單位"
-            + "|(?i:\\b(?:discount\\w*|tax\\w*|vat|cap|capped|waive\\w*|less|net|gross|min|max|minimum|maximum|round\\w*|half|double|twice|each|both|respectively|exchange|convert\\w*|compound\\w*|in (?:thousands|millions))\\b)"
-            + "|(?i:\\b(?:usd|hkd|eur|gbp|jpy|sgd)\\b)|美元|港元|港币|港幣|欧元|歐元|英镑|英鎊|日元|外币");
+            + "[ \\t]*+(?:$|[|（(）)、：:](?![0-9])|[，,](?![0-9]{3}(?![0-9])))");
     /** 上一行没算完：最后一个数字之后还有运算符。 */
     private static final Pattern OPEN_END = Pattern.compile("(?:[×✕✖*÷/+＋−=＝≈·\\\\-]|乘以?|除以?|加上|减去|(?i:\\b(?:times|by|plus|minus|over)))[^0-9。；;！？]*+$");
     /** 同一句里结果后面还在算（「）× 2」「（= 单价 × 数量）」）。 */
@@ -198,19 +194,16 @@ public final class Arithmetic {
     private static final int MAX_LINE_CHARS = 1_000;
     private static final int MAX_MISMATCHES = 20;
     private static final long TIME_BUDGET_NANOS = 250_000_000L;
-    /** 写出的数与复算差到这个倍数以外，多半是少读了一个因数或单位（万元列、年利率按月），不是笔误。十倍错仍在里面。 */
-    private static final BigDecimal MAX_RATIO = new BigDecimal("11");
 
     /**
-     * 找出文本里「算式 = 结果」写错的地方。<b>宁可漏报，不许把对的结果「更正」掉</b>（dev-board#2625），所以只核能整句读全的
-     * 平铺算式，下面有一条不成立就什么也不说：
+     * 找出文本里「算式 = 结果」写错的地方。只核能整句读全的平铺算式，下面有一条不成立就什么也不说（dev-board#2625）：
      * <ol>
      *   <li>一行之内，清一色连乘（末尾可除一次）或同单位连加，写成连等式时整条一起认；</li>
-     *   <li>同一句里，算式前面只有文字标签，结果后面只有标点或认得的单位，上下行不接着算，整段没有 LaTeX；</li>
-     *   <li>连等式各段算出来彼此一致，且都与结果不一致；</li>
-     *   <li>差距说不出别的来由：不超过 11 倍，附近没有哪个数正好补上差额或倍数，也没提折扣、税、上限、取整、币种这类话。</li>
+     *   <li>同一句里，算式前面只有文字标签，结果后面只有标点或认得的单位，上下行不接着算，附近没有 LaTeX；</li>
+     *   <li>连等式各段算出来彼此一致，且都与结果不一致。</li>
      * </ol>
-     * 复核是可选的：超长行不核，每核一句看一次时间（约 250 ms 截止），最多报 20 处，自身出任何错都返回空列表。
+     * 超长行不核，每核一句看一次时间（约 250 ms 截止），最多报 20 处，自身出任何错都返回空列表。
+     * 要据此去提醒模型更正，用 {@link #findTenfoldSlips}：这里报的不一致，可能是另有一步（人数、折扣、季度、已付）没写进算式。
      */
     public static List<Mismatch> findMismatches(String text) {
         List<Mismatch> out = new ArrayList<>();
@@ -239,6 +232,38 @@ public final class Arithmetic {
         }
     }
 
+    /** 恰好是十或十分之一的写法：附近有它，十倍的差距就可能是没写进算式的因数。 */
+    private static final Pattern TEN_WORD = Pattern.compile("(?<![二三四五六七八九百千])十(?![一二三四五六七八九])|[一1][折成]|角|(?i:\\b(?:ten|tenth|tenfold)\\b)");
+
+    /**
+     * 只留十倍的笔误（写出的数是复算的 10 倍或 1/10），收尾提醒只用这个。<b>宁可漏报，不许把对的结果「更正」掉</b>：
+     * 差两倍、差两成总能有正当来由，差十倍几乎只会是小数点或零写错，实录要抓的也全是它（dev-board#1922）。
+     * 附近（本段与上一段）在算式之外若还有 10、10%、「十」，或两个数相乘正好是十（2 人、5 天），也不报。
+     */
+    public static List<Mismatch> findTenfoldSlips(String text) {
+        List<Mismatch> out = new ArrayList<>();
+        for (Mismatch m : findMismatches(text)) if (m.tenfold()) out.add(m);
+        return out;
+    }
+
+    private static boolean tenfold(BigDecimal exact, BigDecimal written, String nearby, List<BigDecimal> own) {
+        BigDecimal ratio = written.divide(exact, MC);
+        if (!isTen(ratio)) return false;
+        if (TEN_WORD.matcher(nearby).find()) return false;
+        List<BigDecimal> others = new ArrayList<>(values(nearby));
+        own.forEach(others::remove);
+        if (others.size() > 100) return false;
+        for (int i = 0; i < others.size(); i++) {
+            if (isTen(others.get(i))) return false;
+            for (int k = 0; k < i; k++) if (isTen(others.get(i).multiply(others.get(k), MC))) return false;
+        }
+        return true;
+    }
+
+    private static boolean isTen(BigDecimal v) {
+        return same(v, BigDecimal.TEN) || same(v, new BigDecimal("0.1"));
+    }
+
     /** 核一条连等式；没问题或拿不准返回 null。 */
     private static Mismatch check(Matcher m, String line, int from, int to, String[] lines, int row) {
         String resultText = m.group(3).trim();
@@ -258,14 +283,14 @@ public final class Arithmetic {
                 return null;
             }
         }
-        BigDecimal ratio = written.value().divide(first, MC);
-        if (ratio.max(BigDecimal.ONE.divide(ratio, MC)).compareTo(MAX_RATIO) > 0) return null;
         String after = line.substring(m.end(), to);
         if (!REMAINDER.matcher(after).lookingAt() && !RESULT_END.matcher(after).lookingAt()) return null;
         if (weekdayStep(expression, written, line, m.start(), m.end())
                 || wholeQuotient(expression, written, line.substring(m.end()))) return null;
-        if (!standsAlone(m, line, from, to, lines, row) || explained(m, line, lines, row, first, written.value())) return null;
-        return new Mismatch(expression, resultText, format(first, written.scale(), written.unit()));
+        String nearby = nearby(lines, row);
+        if (nearby == null || nearby.indexOf('\\') >= 0 || !standsAlone(m, line, from, to, lines, row)) return null;
+        return new Mismatch(expression, resultText, format(first, written.scale(), written.unit()),
+                tenfold(first, written.value(), nearby, values(m.group())));
     }
 
     /** 连加的各项单位不一样（「3 + 5 万」「1,200 + 10%」）：口语里各有读法，拿不准。 */
@@ -297,7 +322,9 @@ public final class Arithmetic {
     private static boolean standsAlone(Matcher m, String line, int from, int to, String[] lines, int row) {
         List<BigDecimal> own = values(m.group());
         String before = NUM.matcher(line.substring(from, m.start()))
-                .replaceAll(r -> own.stream().anyMatch(v -> v.compareTo(parseNumber(r.group()).value()) == 0) ? "" : "0");
+                .replaceAll(r -> contains(own, parseNumber(r.group()).value()) ? "" : "0");
+        // 紧跟在「）」「的」后面，或贴着字母（B2、Q3）：左边那一截也是算式的一部分
+        if (before.matches("(?s).*(?:[）)的]\\s*+|[A-Za-z])")) return false;
         if (!LABEL_ONLY.matcher(before).matches() || OPERAND_WORD.matcher(before).find()) return false;
         if (GOES_ON.matcher(line.substring(m.end(), to)).lookingAt()) return false;
         if (from == 0) {
@@ -310,28 +337,27 @@ public final class Arithmetic {
         return to < line.length() || k >= lines.length || RULE_LINE.matcher(lines[k]).matches() || !OPEN_START.matcher(lines[k]).find();
     }
 
-    /** 本段与上一段里有没有东西能解释这个差距：LaTeX、折扣 / 税 / 取整这类话，或一个正好补上倍数、差额的数。 */
-    private static boolean explained(Matcher m, String line, String[] lines, int row, BigDecimal exact, BigDecimal written) {
+    /** 本段与上一段（中间最多隔一处空行），上面最多 40 行、下面最多 10 行；里面有超长行就返回 null，当作拿不准。 */
+    private static String nearby(String[] lines, int row) {
         int top = row, bottom = row;
         for (int gaps = 0; top > 0 && row - top < 40; top--) {
             if (lines[top - 1].isBlank() && !lines[top].isBlank() && ++gaps > 1) break;
         }
         while (bottom + 1 < lines.length && bottom - row < 10 && !lines[bottom + 1].isBlank()) bottom++;
-        List<BigDecimal> own = values(m.group());
-        BigDecimal ratio = written.divide(exact, MC), gap = written.subtract(exact).abs();
+        StringBuilder b = new StringBuilder();
         for (int k = top; k <= bottom; k++) {
-            String s = k == row ? line : lines[k];
-            if (s.length() > MAX_LINE_CHARS || s.indexOf('\\') >= 0 || s.indexOf('$') >= 0 || ADJUSTED.matcher(s).find()) return true;
-            for (BigDecimal v : values(s)) {
-                if (own.stream().anyMatch(o -> o.compareTo(v) == 0)) continue;
-                if (same(v, ratio) || same(v.multiply(ratio), BigDecimal.ONE) || same(v, gap)) return true;
-            }
+            if (lines[k].length() > MAX_LINE_CHARS) return null;
+            b.append(LIST_MARK.matcher(lines[k]).replaceFirst("")).append('\n');
         }
-        return false;
+        return b.toString();
     }
 
     private static boolean same(BigDecimal a, BigDecimal b) {
-        return a.subtract(b).abs().compareTo(b.abs().multiply(new BigDecimal("0.01"))) <= 0;
+        return a.subtract(b).abs().compareTo(b.abs().multiply(new BigDecimal("0.03"))) <= 0;
+    }
+
+    private static boolean contains(List<BigDecimal> own, BigDecimal v) {
+        return own.stream().anyMatch(o -> o.compareTo(v) == 0);
     }
 
     private static List<BigDecimal> values(String s) {

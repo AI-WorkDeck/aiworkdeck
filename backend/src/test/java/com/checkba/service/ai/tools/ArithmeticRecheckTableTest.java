@@ -155,6 +155,28 @@ class ArithmeticRecheckTableTest {
                 "90 × 2 = 3 小时",
                 "1,200 × 20 = 2.4 万元",
                 "1,200 × 20 = 3,400 美元",
+                // 送审前自查补的：标签后的减号、贴着的字母、钟点、季度与不足一年、用字写的人数、百分比上调、已付
+                "余额 - 3 × 2 = 4",
+                "余额—3 × 2 = 4",
+                "B2 × 3 = 12",
+                "(a) 1,200 × 20 = 48,000",
+                "10 + 4 = 2:00",
+                "季度利息：5,000,000 × 12% = 150,000 元",
+                "1,000,000 × 12% = 90,000 元（9 个月）",
+                "1,000,000 × 6% = 15,000 元（计 90 天）",
+                "原告夫妻二人。\n1,200 × 20 = 48,000 元",
+                "出庭律师共三名。1,200 × 20 = 72,000 元",
+                "There are three associates.\n1,200 × 20 = 72,000",
+                "单价上调 20%。1,200 × 20 = 28,800 元",
+                "1,200 × 20 = 14,000 元（已付部分除外）",
+                // 正好差十倍，但附近有个 10
+                "原告共 10 人。\n1,200 × 20 = 240,000 元",
+                "原告共十人。\n1,200 × 20 = 240,000 元",
+                "Ten associates worked on it.\n1,200 × 20 = 240,000",
+                "首期支付 10%。1,200 × 20 = 2,400 元",
+                "误工 10 天，伤者 10 人：1,200 × 10 = 120,000 元",
+                "伤者 2 人，误工 5 天。\n1,200 × 20 = 240,000 元",
+                "按一折结算：1,200 × 20 = 2,400 元",
                 // 跨行接着算、整段是 LaTeX
                 "（1,200 × 20 = 24,000 元）× 2",
                 "1,200 × 20 = 12,000\n× 2 = 24,000 元",
@@ -165,7 +187,7 @@ class ArithmeticRecheckTableTest {
     @ParameterizedTest
     @MethodSource("silentByRule")
     void anythingThatCouldExplainTheGapKeepsItSilent(String text) {
-        List<Arithmetic.Mismatch> found = Arithmetic.findMismatches(text);
+        List<Arithmetic.Mismatch> found = Arithmetic.findTenfoldSlips(text);
         assertTrue(found.isEmpty(), text + " -> " + found);
     }
 
@@ -248,6 +270,9 @@ class ArithmeticRecheckTableTest {
                 ("1," + "000,".repeat(900) + "000 × 2 = 1\n").repeat(40),
                 "(".repeat(200_000),
                 "1 × 2 = 3\n".repeat(20_000),
+                ("x".repeat(900) + "\n1 × 2 = 20 \\ \n").repeat(5_000),              // 每行都是候选、每个候选都要看上下文
+                ("7 ".repeat(490) + "\n").repeat(9) + "1 × 2 = 20",                     // 附近几千个数
+                "1 × 2 = 20\n" + "7 ".repeat(1_000_000),                              // 紧挨着一行超长文字
         };
         for (String in : inputs) {
             long t0 = System.nanoTime();
