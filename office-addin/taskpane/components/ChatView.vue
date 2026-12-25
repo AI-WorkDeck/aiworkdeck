@@ -264,16 +264,22 @@
             <span v-if="defaultModelInfo && defaultModelInfo.vision === false" class="row-tag">{{ t('modelNoVisionTag') }}</span>
             <span v-if="!selectedModel" class="row-check">✓</span>
           </button>
+          <template v-for="g in modelGroups" :key="g.key">
+          <div v-if="g.title" class="menu-group">{{ g.title }}</div>
           <button
-            v-for="m in modelCatalog.models"
+            v-for="m in g.models"
             :key="m.id"
             class="menu-row"
             @click="pickModel(m.id)"
           >
-            <span class="row-label">{{ m.name }}</span>
+            <span class="row-stack">
+              <span class="row-label">{{ m.name }}</span>
+              <span v-if="m.note === 'long_files'" class="row-meta">{{ t('modelNoteLongFiles') }}</span>
+            </span>
             <span v-if="m.vision === false" class="row-tag">{{ t('modelNoVisionTag') }}</span>
             <span v-if="selectedModel === m.id" class="row-check">✓</span>
           </button>
+          </template>
         </template>
       </div>
 
@@ -373,7 +379,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, T
 import {
   messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, askConsent, notice, includeDocument, scrollSignal,
   activateSession, send as sendMessage, stop as stopRun, newConversation,
-  answerQuestion, answerAskUser, modelCatalog, selectedModel, chooseModel, skillList, selectedSkillIds,
+  answerQuestion, answerAskUser, modelCatalog, selectedModel, pickModel as pickModelWithConsent, modelGroups, skillList, selectedSkillIds,
   toggleSkill, loadConversationList, switchConversation, attachedFiles, toggleAttachedFile,
   loadProjectFiles, removeConversation, retitleConversation,
   uploadingFiles, uploadLocalFiles, removeUpload, retryUpload,
@@ -603,7 +609,7 @@ function fromMore(action) {
 }
 
 function pickModel(id) {
-  chooseModel(id)
+  pickModelWithConsent(id)
   closeMore()
 }
 
@@ -1294,6 +1300,7 @@ async function confirmDelete(c) {
   padding: 6px;
 }
 
+.menu-group { padding: 6px 8px 2px; font-size: 11px; font-weight: 600; color: var(--awd-text-secondary); }
 .menu-row {
   display: flex;
   align-items: center;

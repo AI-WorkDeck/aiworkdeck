@@ -118,6 +118,12 @@ public class VoiceDictationService {
 
     private CrossBorderConsentService crossBorderConsent;
 
+    /** 国内站听写用的模型，不在对话菜单里；官网名单标它留在内地时不需要同意。 */
+    static final String DOMESTIC_MODEL = "qwen3.8-omni-flash";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlatformModelCatalog modelCatalog;
+
     public record Dictation(String text) {}
 
     /**
@@ -189,7 +195,7 @@ public class VoiceDictationService {
 
         if (capture) usageAccountant.ensureBaselineAsync(userId);
         ObjectNode body = objectMapper.createObjectNode();
-        String effectiveModel = resolved.bailian() ? "qwen3.8-omni-flash" : dictationModel;
+        String effectiveModel = resolved.bailian() ? DOMESTIC_MODEL : dictationModel;
         body.put("model", effectiveModel);
         if (maxOutputTokens != null) body.put("max_tokens", maxOutputTokens);
         else if (resolved.bailian()) body.put("max_tokens", 4096);
@@ -346,6 +352,8 @@ public class VoiceDictationService {
     }
     private void requireConsent(Long userId) {
         if (crossBorderConsent == null) return;
+        if (modelCatalog != null && platformAiChannel.isBailian()
+                && PlatformAiUserScope.call(userId, () -> modelCatalog.staysInMainland(DOMESTIC_MODEL))) return;
         if (platformAiChannel.usesMachineKey(userId)) crossBorderConsent.requireForPlatformCall();
         else if (platformAiChannel.usesUserKey(userId)) crossBorderConsent.requireForUserCall(userId, ConsentExemption.active());
     }

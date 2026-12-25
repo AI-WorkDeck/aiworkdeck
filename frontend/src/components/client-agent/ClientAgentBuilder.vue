@@ -19,6 +19,7 @@
       </div>
     </header>
 
+    <div v-if="consentNeeded" class="ca-notice"><CloudAiConsentCard blocked inline @answered="consentNeeded = !$event" /></div>
     <p v-if="loadError" class="ca-notice is-danger" role="alert">{{ loadError }}</p>
     <p v-if="!linked && loaded" class="ca-notice">{{ $t('clientAgent.notLinked') }}</p>
     <p v-else-if="remoteError === 'unsupported'" class="ca-notice">{{ $t('clientAgent.remoteUnsupported') }}</p>
@@ -165,19 +166,22 @@ import {
 import { reconnectOfficialCloud } from '@/services/api.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { errorText } from '@/utils/errorToast.js'
+import { requireCloudConsent } from '@/services/cloudAiConsent.js'
+import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
 
 const STEPS = ['identity', 'knowledge', 'scope', 'escalate', 'tone']
 const EMPTY = () => ({ name: '', greeting: '', audience: '', scope: '', escalate: '', tone: '', lawyerName: '', folders: [] })
 
 export default {
   name: 'ClientAgentBuilder',
+  components: { CloudAiConsentCard },
   props: {
     projectId: { type: [Number, String], required: true },
   },
   data: () => ({
     steps: STEPS, step: 0, def: EMPTY(), loaded: false, loadError: '', linked: false, remote: null, remoteError: '',
     folders: [], foldersLoading: false, foldersError: '', vaultName: '', busy: false, publishing: false, reconnecting: false,
-    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null,
+    testTurns: [], testDraft: '', testing: false, todos: [], replies: {}, savedJson: '', todoTimer: null, consentNeeded: false,
   }),
   computed: {
     statusKey() { return this.remote && this.remote.exists ? this.remote.status : 'draft' },
@@ -188,12 +192,17 @@ export default {
   watch: { projectId() { this.load() } },
   mounted() {
     this.load()
+    this.agreed({ opening: true })
     this.loadFolders()
     this.todoTimer = setInterval(() => { if (this.remote && this.remote.exists && !this.busy) this.loadTodos() }, 30000)
   },
   beforeUnmount() { clearInterval(this.todoTimer); this.saveDraft(false) },
   methods: {
     personalName,
+    // 助手在云端用 AI：打开时问一次；没有同意就在页顶留一句话和「同意」（dev-board#2650）
+    async agreed(options) {
+      try { await requireCloudConsent(options); this.consentNeeded = false; return true } catch (e) { this.consentNeeded = true; return false }
+    },
     async load() {
       this.loadError = ''
       try {
@@ -239,7 +248,7 @@ export default {
     },
     async sendTest() {
       const question = this.testDraft.trim()
-      if (!question || this.testing) return
+      if (!question || this.testing || !await this.agreed() || this.testing) return
       const history = this.testTurns.filter(t => t.outcome === 'ANSWERED').map(t => ({ question: t.question, answer: t.answer }))
       const turn = { question, pending: true }
       this.testTurns.push(turn); this.testDraft = ''; this.testing = true; this.scrollTest()
@@ -251,7 +260,7 @@ export default {
       } finally { this.testing = false; this.scrollTest() }
     },
     async publish() {
-      if (this.busy || !this.canPublish) return
+      if (this.busy || !this.canPublish || !await this.agreed() || this.busy) return
       this.busy = true; this.publishing = true
       try {
         this.remote = await publishClientAgent(this.projectId, this.def)

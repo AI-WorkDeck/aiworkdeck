@@ -228,6 +228,7 @@ export const ZH = {
   // 模型的视觉能力（后端 /api/ai/models 的 vision 字段）：只有明确 false 才提示，
   // 字段缺失（旧后端）一律不提示
   modelNoVisionTag: '不支持读图',
+  modelNoteLongFiles: '适合长案卷',
   visionDowngradeTag: '将按文字识别处理',
   visionModelPicked: '该模型不支持直接读图，图片将按文字识别处理。',
   visionImagesDowngraded: '当前模型不支持直接读图，已附的图片将按文字识别处理。',
@@ -597,6 +598,14 @@ export const ZH = {
   consentAccept: '同意并继续',
   consentFailed: '没有记上，请再点一次',
   consentAt: '已于 {time} 同意',
+  modelsStayMainland: '内容留在中国内地',
+  modelsMayLeaveMainland: '内容可能离开中国内地',
+  modelConsentTitle: '使用 {name}？',
+  modelConsentText: '使用这类模型时，你的问题和用到的文件内容可能会传到中国内地以外处理。',
+  modelConsentAccept: '同意并使用',
+  modelConsentUseMainland: '改用内地模型',
+  modelConsentSwitched: '已改用 {name}，内容留在中国内地。',
+  modelConsentOnce: '只问这一次，可在账户菜单中撤回。',
   consentWithdraw: '撤回同意',
 }
 export default ZH

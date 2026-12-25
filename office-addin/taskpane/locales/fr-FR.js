@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Modèle par défaut",
   "modelSelectTitle": "Modèle pour ce tour",
   "modelNoVisionTag": "Pas de lecture d'images",
+  "modelNoteLongFiles": "Adapté aux dossiers volumineux",
   "visionDowngradeTag": "seront lues comme du texte",
   "visionModelPicked": "Ce modèle ne peut pas lire les images directement ; les images seront traitées comme du texte reconnu.",
   "visionImagesDowngraded": "Le modèle actuel ne peut pas lire les images directement ; les images jointes seront traitées comme du texte reconnu.",
@@ -529,5 +530,13 @@ export default {
   "consentAccept": "Accepter et continuer",
   "consentFailed": "Enregistrement impossible. Veuillez réessayer.",
   "consentAt": "Consentement donné le {time}",
+  "modelsStayMainland": "Le contenu reste en Chine continentale",
+  "modelsMayLeaveMainland": "Le contenu peut quitter la Chine continentale",
+  "modelConsentTitle": "Utiliser {name} ?",
+  "modelConsentText": "Avec ce type de modèle, vos questions et le contenu des fichiers utilisés peuvent être traités hors de Chine continentale.",
+  "modelConsentAccept": "Accepter et utiliser",
+  "modelConsentUseMainland": "Utiliser un modèle continental",
+  "modelConsentSwitched": "Passage à {name}. Le contenu reste en Chine continentale.",
+  "modelConsentOnce": "Demandé une seule fois. Retrait possible dans le menu du compte.",
   "consentWithdraw": "Retirer le consentement"
 }

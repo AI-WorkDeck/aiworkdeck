@@ -297,7 +297,7 @@ public class AiAgentController {
             return inlineContentCacheMiss();
         }
         try {
-            chatModelFactory.requireUserConsent(userId);
+            chatModelFactory.requireConsentForModel(userId, request.getModel());
             chatModelFactory.ensurePaidAccess(userId);
         } catch (com.checkba.service.account.AccountException e) {
             // 旧版插件不看 200 回包里的 code，会一直等下去；它认 SSE 的 error，所以同一句话也从那条路发（dev-board#2650）。

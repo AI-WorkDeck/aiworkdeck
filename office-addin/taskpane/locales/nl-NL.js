@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Standaardmodel",
   "modelSelectTitle": "Model voor deze beurt",
   "modelNoVisionTag": "Geen afbeeldingslezing",
+  "modelNoteLongFiles": "Geschikt voor lange dossiers",
   "visionDowngradeTag": "zal als tekst worden gelezen",
   "visionModelPicked": "Dit model kan afbeeldingen niet rechtstreeks lezen; afbeeldingen worden verwerkt als herkende tekst.",
   "visionImagesDowngraded": "Het huidige model kan afbeeldingen niet rechtstreeks lezen; bijgevoegde afbeeldingen worden verwerkt als herkende tekst.",
@@ -529,5 +530,13 @@ export default {
   "consentAccept": "Akkoord en doorgaan",
   "consentFailed": "Opslaan mislukt. Probeer het opnieuw.",
   "consentAt": "Toestemming gegeven op {time}",
+  "modelsStayMainland": "Inhoud blijft op het Chinese vasteland",
+  "modelsMayLeaveMainland": "Inhoud kan het Chinese vasteland verlaten",
+  "modelConsentTitle": "{name} gebruiken?",
+  "modelConsentText": "Bij zulke modellen kunnen uw vragen en de gebruikte bestandsinhoud buiten het Chinese vasteland worden verwerkt.",
+  "modelConsentAccept": "Akkoord en gebruiken",
+  "modelConsentUseMainland": "Vastelandmodel gebruiken",
+  "modelConsentSwitched": "Overgeschakeld naar {name}. Inhoud blijft op het Chinese vasteland.",
+  "modelConsentOnce": "Wordt maar één keer gevraagd. Intrekken kan via het accountmenu.",
   "consentWithdraw": "Toestemming intrekken"
 }

@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Varsayılan model",
   "modelSelectTitle": "Bu tur için model",
   "modelNoVisionTag": "Görsel okuma yok",
+  "modelNoteLongFiles": "Uzun dava dosyaları için uygun",
   "visionDowngradeTag": "metin olarak okunacak",
   "visionModelPicked": "Bu model görselleri doğrudan okuyamaz; görseller tanınan metin olarak işlenecek.",
   "visionImagesDowngraded": "Mevcut model görselleri doğrudan okuyamaz; eklenen görseller tanınan metin olarak işlenecek.",
@@ -529,5 +530,13 @@ export default {
   "consentAccept": "Kabul et ve devam et",
   "consentFailed": "Kaydedilemedi. Lütfen tekrar deneyin.",
   "consentAt": "Onay tarihi: {time}",
+  "modelsStayMainland": "İçerik Çin anakarasında kalır",
+  "modelsMayLeaveMainland": "İçerik Çin anakarasından çıkabilir",
+  "modelConsentTitle": "{name} kullanılsın mı?",
+  "modelConsentText": "Bu tür modellerde sorularınız ve kullanılan dosya içerikleri Çin anakarası dışında işlenebilir.",
+  "modelConsentAccept": "Onayla ve kullan",
+  "modelConsentUseMainland": "Anakara modeli kullan",
+  "modelConsentSwitched": "{name} modeline geçildi. İçerik Çin anakarasında kalır.",
+  "modelConsentOnce": "Yalnızca bir kez sorulur. Hesap menüsünden geri çekebilirsiniz.",
   "consentWithdraw": "Onayı geri çek"
 }

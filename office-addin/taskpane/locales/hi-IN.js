@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "डिफ़ॉल्ट मॉडल",
   "modelSelectTitle": "इस बारी के लिए मॉडल",
   "modelNoVisionTag": "छवि पढ़ना नहीं",
+  "modelNoteLongFiles": "लंबी केस फ़ाइलों के लिए उपयुक्त",
   "visionDowngradeTag": "टेक्स्ट के रूप में पढ़ा जाएगा",
   "visionModelPicked": "यह मॉडल छवियाँ सीधे नहीं पढ़ सकता; छवियाँ पहचाने गए टेक्स्ट के रूप में संसाधित होंगी।",
   "visionImagesDowngraded": "वर्तमान मॉडल छवियाँ सीधे नहीं पढ़ सकता; संलग्न छवियाँ पहचाने गए टेक्स्ट के रूप में संसाधित होंगी।",
@@ -529,5 +530,13 @@ export default {
   "consentAccept": "सहमत हों और जारी रखें",
   "consentFailed": "सहेजा नहीं जा सका। कृपया फिर से प्रयास करें।",
   "consentAt": "सहमति दी गई: {time}",
+  "modelsStayMainland": "सामग्री मुख्यभूमि चीन में रहती है",
+  "modelsMayLeaveMainland": "सामग्री मुख्यभूमि चीन से बाहर जा सकती है",
+  "modelConsentTitle": "{name} का उपयोग करें?",
+  "modelConsentText": "ऐसे मॉडलों में आपके प्रश्न और इस्तेमाल की गई फ़ाइलों की सामग्री मुख्यभूमि चीन के बाहर प्रोसेस हो सकती है।",
+  "modelConsentAccept": "सहमत हों और उपयोग करें",
+  "modelConsentUseMainland": "मुख्यभूमि मॉडल का उपयोग करें",
+  "modelConsentSwitched": "{name} पर बदल दिया गया। सामग्री मुख्यभूमि चीन में रहती है।",
+  "modelConsentOnce": "केवल एक बार पूछा जाता है। इसे खाता मेनू में वापस ले सकते हैं।",
   "consentWithdraw": "सहमति वापस लें"
 }

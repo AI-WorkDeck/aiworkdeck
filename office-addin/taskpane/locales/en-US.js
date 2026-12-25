@@ -221,6 +221,7 @@ export const EN = {
   defaultModelOption: 'Default model',
   modelSelectTitle: 'Model for this turn',
   modelNoVisionTag: 'No image reading',
+  modelNoteLongFiles: 'Good for long case files',
   visionDowngradeTag: 'will be read as text',
   visionModelPicked: 'This model cannot read images directly; images will be processed as recognized text.',
   visionImagesDowngraded: 'The current model cannot read images directly; attached images will be processed as recognized text.',
@@ -585,6 +586,14 @@ export const EN = {
   consentAccept: 'Agree and continue',
   consentFailed: 'Could not save that. Please try again.',
   consentAt: 'Consented on {time}',
+  modelsStayMainland: 'Content stays in mainland China',
+  modelsMayLeaveMainland: 'Content may leave mainland China',
+  modelConsentTitle: 'Use {name}?',
+  modelConsentText: 'With models like this, your questions and the file content they use may be processed outside mainland China.',
+  modelConsentAccept: 'Agree and use',
+  modelConsentUseMainland: 'Use a mainland model',
+  modelConsentSwitched: 'Switched to {name}. Content stays in mainland China.',
+  modelConsentOnce: 'Asked only once. You can withdraw this in the account menu.',
   consentWithdraw: 'Withdraw consent',
 }
 export default EN

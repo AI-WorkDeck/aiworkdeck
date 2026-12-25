@@ -101,6 +101,8 @@ export default {
   consentTitle: 'Separate consent to providing personal information overseas',
   consentCheckLabel: 'I have read the notice above and consent to transferring the relevant content to the overseas recipient for processing',
   consentAt: 'Consented on {time}',
+  leaveModelsTitle: 'Models that may leave mainland China',
+  leaveModelsMissing: 'Not agreed. These models are unavailable; all others work as usual.',
   consentMissing: 'There is no consent now, so platform AI is off. Check the box to use it again',
   consentPrivacyLink: 'View the "Cross-border Transfer of Personal Information" section of the Privacy Policy',
   modelSelectionTitle: 'Model Selection',

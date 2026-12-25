@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Standardmodell",
   "modelSelectTitle": "Modell für diesen Durchgang",
   "modelNoVisionTag": "Keine Bilderkennung",
+  "modelNoteLongFiles": "Gut für lange Akten",
   "visionDowngradeTag": "wird als Text gelesen",
   "visionModelPicked": "Dieses Modell kann Bilder nicht direkt lesen; Bilder werden als erkannter Text verarbeitet.",
   "visionImagesDowngraded": "Das aktuelle Modell kann Bilder nicht direkt lesen; angehängte Bilder werden als erkannter Text verarbeitet.",
@@ -529,5 +530,13 @@ export default {
   "consentAccept": "Zustimmen und fortfahren",
   "consentFailed": "Konnte nicht gespeichert werden. Bitte erneut versuchen.",
   "consentAt": "Eingewilligt am {time}",
+  "modelsStayMainland": "Inhalte bleiben in Festlandchina",
+  "modelsMayLeaveMainland": "Inhalte können Festlandchina verlassen",
+  "modelConsentTitle": "{name} verwenden?",
+  "modelConsentText": "Bei solchen Modellen können Ihre Fragen und die verwendeten Dateiinhalte außerhalb Festlandchinas verarbeitet werden.",
+  "modelConsentAccept": "Zustimmen und verwenden",
+  "modelConsentUseMainland": "Festland-Modell verwenden",
+  "modelConsentSwitched": "Gewechselt zu {name}. Inhalte bleiben in Festlandchina.",
+  "modelConsentOnce": "Wird nur einmal gefragt. Widerruf im Kontomenü.",
   "consentWithdraw": "Einwilligung widerrufen"
 }

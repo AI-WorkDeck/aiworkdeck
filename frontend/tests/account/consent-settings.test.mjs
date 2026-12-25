@@ -92,7 +92,7 @@ test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉�
   for (const name of ['loadConfig', 'loadConsent']) {
     let answer
     const slow = () => new Promise(r => { answer = r })
-    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k }
+    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k, loadCloudConsent() {} }
     const load = new Function('getAdminConfig', 'getCrossBorderConsent', 'uni', `return async function () ${method(`async ${name}()`)}`)(slow, slow, { showToast() {} })
     const reply = { ai: { crossBorderConsentAt: 'old' }, consentAt: 'old' }
     const late = load.call(vm)

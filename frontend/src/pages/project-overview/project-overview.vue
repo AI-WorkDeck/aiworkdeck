@@ -2612,6 +2612,7 @@
       <CloudTransferStatus v-if="collabLinked" :project-id="projectId" />
       <BackendHealthStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
+      <CloudAiConsentDialog v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
       <view class="status-spacer"></view>
       <view v-if="activeFileLeft" class="status-item status-file">
@@ -2924,6 +2925,7 @@ import MobileReceiveStatus from '@/components/MobileReceiveStatus.vue'
 import CloudTransferStatus from '@/components/collab/CloudTransferStatus.vue'
 import BackendHealthStatus from '@/components/BackendHealthStatus.vue'
 import MobileBackupConsent from '@/components/MobileBackupConsent.vue'
+import CloudAiConsentDialog from '@/components/account/CloudAiConsentDialog.vue'
 import {
   shouldPromptOptionalComponents,
   mergePromptedPackIds,
@@ -3030,6 +3032,7 @@ export default {
     MobileReceiveStatus,
     CloudTransferStatus,
     MobileBackupConsent,
+    CloudAiConsentDialog,
     LibreOfficeEditor,
     BrowserPane,
     QuickOpenPanel,

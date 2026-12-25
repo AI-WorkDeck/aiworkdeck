@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "預設模型",
   "modelSelectTitle": "本輪使用的模型",
   "modelNoVisionTag": "不支援讀圖",
+  "modelNoteLongFiles": "適合長篇案卷",
   "visionDowngradeTag": "將按文字識別處理",
   "visionModelPicked": "該模型不支援直接讀圖，圖片將按文字識別處理。",
   "visionImagesDowngraded": "目前模型不支援直接讀圖，已附的圖片將按文字識別處理。",
@@ -529,5 +530,13 @@ export default {
   "consentAccept": "同意並繼續",
   "consentFailed": "沒有記上，請再點一次",
   "consentAt": "已於 {time} 同意",
+  "modelsStayMainland": "內容留在中國內地",
+  "modelsMayLeaveMainland": "內容可能離開中國內地",
+  "modelConsentTitle": "使用 {name}？",
+  "modelConsentText": "使用這類模型時，你的問題和用到的檔案內容可能會傳到中國內地以外處理。",
+  "modelConsentAccept": "同意並使用",
+  "modelConsentUseMainland": "改用內地模型",
+  "modelConsentSwitched": "已改用 {name}，內容留在中國內地。",
+  "modelConsentOnce": "只問這一次，可在帳戶選單中撤回。",
   "consentWithdraw": "撤回同意"
 }

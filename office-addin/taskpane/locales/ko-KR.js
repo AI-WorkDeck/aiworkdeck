@@ -191,6 +191,7 @@ export default {
   "defaultModelOption": "Default model",
   "modelSelectTitle": "Model for this turn",
   "modelNoVisionTag": "No image reading",
+  "modelNoteLongFiles": "긴 사건 기록에 적합",
   "visionDowngradeTag": "will be read as text",
   "visionModelPicked": "This model cannot read images directly; images will be processed as recognized text.",
   "visionImagesDowngraded": "The current model cannot read images directly; attached images will be processed as recognized text.",
@@ -529,5 +530,13 @@ export default {
   "consentAccept": "동의하고 계속",
   "consentFailed": "저장하지 못했습니다. 다시 시도해 주세요",
   "consentAt": "동의 일시: {time}",
+  "modelsStayMainland": "콘텐츠가 중국 본토에 남음",
+  "modelsMayLeaveMainland": "콘텐츠가 중국 본토를 벗어날 수 있음",
+  "modelConsentTitle": "{name}을(를) 사용할까요?",
+  "modelConsentText": "이런 모델을 사용하면 질문과 사용된 파일 내용이 중국 본토 밖에서 처리될 수 있습니다.",
+  "modelConsentAccept": "동의하고 사용",
+  "modelConsentUseMainland": "본토 모델 사용",
+  "modelConsentSwitched": "{name}(으)로 변경했습니다. 콘텐츠가 중국 본토에 남습니다.",
+  "modelConsentOnce": "한 번만 묻습니다. 계정 메뉴에서 철회할 수 있습니다.",
   "consentWithdraw": "동의 철회"
 }

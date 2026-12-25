@@ -711,7 +711,7 @@
           class="config-scroll"
         >
           <!-- 隐私与数据：跨境传输同意 / 匿名使用统计开关 / 文档属性 / 本地使用统计 都收在这一页 -->
-          <SettingsSection v-if="crossBorderApplies" :title="$t(isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic' : 'admin.consentTitle')">
+          <SettingsSection v-if="crossBorderApplies" :title="$t(modelsLabelled ? 'admin.leaveModelsTitle' : isCnSite ? 'onboarding.unlock.crossBorderNoticeTitleDomestic' : 'admin.consentTitle')">
               <!-- 跨境传输的单独同意（个保法第三十九条）。官方通道会把内容送往境外，
                  所以征求同意的站点上它恒显示（站点表 cross-border-consent: false 的站点不显示）。
                  绝不预勾选——预勾选的同意是无效的。 -->
@@ -722,9 +722,13 @@
                 <text class="consent-check-label">{{ $t(isCnSite ? 'onboarding.unlock.crossBorderLabelDomestic' : 'admin.consentCheckLabel') }}</text>
               </view>
               <text v-if="crossBorderConsentAt" class="consent-meta">{{ $t('admin.consentAt', { time: formatConsentAt }) }}</text>
-              <text v-else class="consent-meta" role="status">{{ $t('admin.consentMissing') }}</text>
+              <text v-else class="consent-meta" role="status">{{ $t(modelsLabelled ? 'admin.leaveModelsMissing' : 'admin.consentMissing') }}</text>
               <text class="consent-link" @tap="openPrivacyCrossBorder">{{ $t('admin.consentPrivacyLink') }}</text>
             </view>
+          </SettingsSection>
+
+          <SettingsSection v-if="cloudConsentAnswer !== null" :title="$t('cloudConsent.setting')">
+            <view class="consent-box"><CloudAiConsentCard setting :answer="cloudConsentAnswer" /></view>
           </SettingsSection>
 
           <SettingsSection :title="$t('admin.telemetrySectionTitle')" :description="$t('admin.telemetrySubtitle')">
@@ -1127,6 +1131,8 @@ import { host } from '@/services/host.js'
 import { signOut } from '@/utils/signOut.js'
 import { requireAccount, requireSubscription, broadcastAccountChanged, ACCOUNT_CHANGED_EVENT } from '@/utils/requireAccount.js'
 import { recordAccountConsents } from '@/utils/accountConsent.js'
+import { cloudConsent, CLOUD_CONSENT_CHANGED_EVENT } from '@/services/cloudAiConsent.js'
+import CloudAiConsentCard from '@/components/account/CloudAiConsentCard.vue'
 import { refreshEntitlements, isEnabled, FEATURES } from '@/composables/useEntitlement.js'
 import { loadIdentityProfile, readNudgeRecords, markNudgeShown, PROFILE_SOURCE } from '@/services/accountProfile.js'
 import { shouldPromptNameNudge } from '@/utils/identityProfile.js'
@@ -1220,7 +1226,7 @@ export default {
     DocGeneratorSetting,
     VaultLocationSetting,
     OcrRoutingSettings,
-    UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
+    UnlockHint, RechargeDialog, AwdSelect, AwdSwitch, CloudAiConsentCard,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
     McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
     LanguagePicker, SettingsSection, SettingsRow,
@@ -1267,6 +1273,9 @@ export default {
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
       crossBorderConsentAt: '',
+      /** 云端功能的单独同意：'yes' | 'no' | ''；null = 不适用或查不到，不显示 */
+      cloudConsentAnswer: null,
+      modelsLabelled: false,
       crossBorderApplies: true,
       // 三组导航（个人 / 系统 / 我的工作）。group 只决定排版分组，可见性一律在 visibleNavItems 里判。
       navItems: [
@@ -1784,6 +1793,7 @@ export default {
       this.crossBorderConsentAt = at || ''
     }
     uni.$on('awd:consent-changed', this._onConsentChanged)
+    uni.$on(CLOUD_CONSENT_CHANGED_EVENT, this.showCloudConsent)
     if (this.isDesktop) {
       // AI 面板的「AI WorkDeck 云端」选项是否可选，取决于是否已连接账户。
       // status 是后端纯本地读盘，不打官网，可以随页面加载
@@ -1833,6 +1843,7 @@ export default {
       this._onAccountChanged = null
     }
     if (this._onConsentChanged) {
+      uni.$off(CLOUD_CONSENT_CHANGED_EVENT, this.showCloudConsent)
       uni.$off('awd:consent-changed', this._onConsentChanged)
       this._onConsentChanged = null
     }
@@ -3142,16 +3153,28 @@ export default {
         }
       }
     },
+    async loadCloudConsent() {
+      const seq = this._consentSeq
+      try { const status = await cloudConsent(); if (seq === this._consentSeq) this.showCloudConsent(status) } catch (e) { if (seq === this._consentSeq) this.cloudConsentAnswer = null }
+    },
+    /** 没有要问的、也没有回答过（模型留在内地、国际站）就不显示 */
+    showCloudConsent({ state, answer } = {}) {
+      this.cloudConsentAnswer = answer || state === 'ask' ? answer || '' : null
+    },
     // 登录、换账户后同意状态会变；读得慢时不许盖掉刚做的勾选
     async loadConsent() {
       const seq = this._consentSeq
+      this.loadCloudConsent()
       try {
         const res = await getCrossBorderConsent()
+        // 有留在内地的模型时，撤回只影响可能离开的那些（dev-board#2650）
+        this.modelsLabelled = !!(res && (res.data || res).mainlandModel)
         if (seq === this._consentSeq) this.crossBorderConsentAt = (res && (res.data || res).consentAt) || ''
       } catch (e) { /* 保留上次的状态 */ }
     },
     async loadConfig() {
       const consentSeq = this._consentSeq
+      this.loadCloudConsent()
       try {
         const data = await getAdminConfig()
         if (data && data.ai) {
