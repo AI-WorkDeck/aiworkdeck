@@ -97,4 +97,6 @@ export default {
     "closeAll": "全部關閉"
   },
   "rightPaneHint": "把分頁拖到這裡，或點一下這一側，再從檔案樹開啟檔案。",
+  "recordingActiveTipWeb": "你在檔案和網頁上花的時間會依專案記在伺服器上，保留 180 天，可匯入為工時。點按以查看記錄；要暫停，請用頂列的記錄按鈕。",
+  "recordingDefaultOnBodyWeb": "開啟檔案和網頁的時長會依專案記在伺服器上，保留 180 天，月底可匯入工時。",
 }
