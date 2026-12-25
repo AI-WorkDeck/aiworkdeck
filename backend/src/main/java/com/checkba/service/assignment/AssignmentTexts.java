@@ -309,4 +309,9 @@ public final class AssignmentTexts {
     public static String pausedNote() {
         return LangText.of("交办已暂停。", "The standing instruction is paused.");
     }
+
+    static String replacedModel(String model) {
+        return LangText.of("这次改用了 " + model + "：你还没有同意使用可能离开中国内地的模型。",
+                "This run used " + model + " instead: you have not agreed to models that may leave mainland China.");
+    }
 }

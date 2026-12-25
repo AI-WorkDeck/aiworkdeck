@@ -88,6 +88,8 @@ export default {
   "consentTitle": "Consentement distinct pour la communication d'informations personnelles à l'étranger",
   "consentCheckLabel": "J'ai lu l'avis ci-dessus et je consens au transfert du contenu concerné au destinataire à l'étranger pour traitement",
   "consentAt": "Consentement donné le {time}",
+  "leaveModelsTitle": "Modèles pouvant quitter la Chine continentale",
+  "leaveModelsMissing": "Non accepté. Ces modèles sont indisponibles, tous les autres fonctionnent normalement.",
   "consentMissing": "Il n’y a pas de consentement actuellement : l’IA de la plateforme est désactivée. Cochez la case pour la réutiliser",
   "consentPrivacyLink": "Consulter la section « Transfert transfrontalier de données personnelles » de la Politique de confidentialité",
   "modelSelectionTitle": "Sélection du modèle",

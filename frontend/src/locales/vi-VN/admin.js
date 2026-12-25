@@ -88,6 +88,8 @@ export default {
   "consentTitle": "Sự đồng ý riêng biệt về việc cung cấp thông tin cá nhân ra nước ngoài",
   "consentCheckLabel": "Tôi đã đọc thông báo trên và đồng ý chuyển nội dung liên quan cho bên nhận ở nước ngoài để xử lý",
   "consentAt": "Đã đồng ý lúc {time}",
+  "leaveModelsTitle": "Các mô hình có thể rời Trung Quốc đại lục",
+  "leaveModelsMissing": "Chưa đồng ý. Các mô hình này không dùng được; các mô hình khác vẫn hoạt động bình thường.",
   "consentMissing": "Hiện chưa có sự đồng ý này nên AI của nền tảng đang tắt. Đánh dấu vào ô để dùng lại",
   "consentPrivacyLink": "Xem mục \"Chuyển dữ liệu cá nhân xuyên biên giới\" trong Chính sách Quyền riêng tư",
   "modelSelectionTitle": "Chọn mô hình",

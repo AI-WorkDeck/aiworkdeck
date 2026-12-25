@@ -489,7 +489,7 @@
                @regenerate="openRegenerateDialog(index)"
                @retry-failed="retryFailedTurn(index)"
                @continue-answer="continueAnswer(msg)"
-               @consent-accepted="retryAfterConsent(index)"
+               @consent-accepted="retryAfterConsent(index)" @consent-use-mainland="m => { switchToMainland(m); retryAfterConsent(index) }"
                @stop-generation="handleAbort"
                @reading-interaction="followLatest = false"
              />
@@ -584,6 +584,7 @@
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
+          <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card centered-style" :class="{ 'is-drop-target': dragActive }">
                <!-- Image Thumbnails Preview (top-left) -->
                <view v-if="pastedImages.length > 0" class="input-images-preview">
@@ -850,6 +851,7 @@
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
+          <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card" :class="{ 'is-drop-target': dragActive }">
            <!-- Image Thumbnails Preview (top-left) -->
            <view v-if="pastedImages.length > 0" class="input-images-preview">
@@ -1094,6 +1096,8 @@ import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnde
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
+import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
+import { mayLeaveMainland, processingGroups } from '@/utils/modelProcessing.js'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
 import ReviewResultCard from './chat/ReviewResultCard.vue'
 import BatchScopeCard from './chat/BatchScopeCard.vue'
@@ -1111,7 +1115,7 @@ import { ICONS } from '@/config/icons.js'
 import OcrRoutingCard from '@/components/OcrRoutingCard.vue'
 import OcrConsentCard from '@/components/OcrConsentCard.vue'
 import { createOcrRoutingHandler } from '@/composables/useOcrRouting.js'
-import { chooseOcrRouting, cancelOcrRouting, chooseOcrConsent } from '@/services/api.js'
+import { chooseOcrRouting, cancelOcrRouting, chooseOcrConsent, getCrossBorderConsent } from '@/services/api.js'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import { componentDownloads } from '@/services/componentDownloads.js'
 import { createComponentRequiredHandler, shouldAutoResend } from '@/composables/useComponentRequired.js'
@@ -1154,7 +1158,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1955,6 +1959,8 @@ export default {
 
     // 按厂商分组；region=INTERNATIONAL 的组排在后面并标注「需国际网络」
     const modelGroups = computed(() => {
+      const byPlace = processingGroups(availableModels.value, t)
+      if (byPlace) return byPlace
       const groups = []
       const index = new Map()
       for (const m of availableModels.value) {
@@ -2022,7 +2028,37 @@ export default {
       uni.showToast({ title: t('chat.modelNoVisionToast'), icon: 'none', duration: 3000 })
     }
 
-    const selectModel = (m) => {
+    /** 选了可能离开内地的模型、又还没同意：先出同意卡，点了才换过去；输入框里写好的话不动 */
+    const pendingModel = ref(null)
+    const usePendingModel = () => {
+      const m = pendingModel.value
+      pendingModel.value = null
+      if (m) useModel(m)
+    }
+    const switchToMainland = (m) => {
+      pendingModel.value = null
+      if (!m) return
+      applyModelSelection(m.id)
+      persistModelId(m.id)
+      uni.showToast({ title: t('chat.modelConsentSwitched', { name: m.name }), icon: 'none', duration: 3000 })
+    }
+    let modelChoice = 0
+    const selectModel = async (m) => {
+      const choice = ++modelChoice
+      pendingModel.value = null
+      if (mayLeaveMainland(m, availableModels.value)) {
+        // 查不到状态就照样出卡：宁可多问一次，后端那道闸也会拦
+        const state = await getCrossBorderConsent().then(r => (r && (r.data || r)) || {}).catch(() => ({}))
+        if (choice !== modelChoice) return   // 等的时候又选了别的
+        if (!state.consentAt) {
+          pendingModel.value = m
+          return
+        }
+      }
+      useModel(m)
+    }
+
+    const useModel = (m) => {
       console.log('Switching model to:', m.name)
       applyModelSelection(m.id)
       persistModelId(m.id)
@@ -2202,7 +2238,12 @@ export default {
       })().finally(() => { aiRefreshPromise = null })
       return aiRefreshPromise
     }
-    const refreshChangedAiState = () => refreshAiState(true)
+    const refreshChangedAiState = () => {
+      // 上一个账户还没定下来的选择作废
+      modelChoice++
+      pendingModel.value = null
+      return refreshAiState(true)
+    }
 
     // All external AI requires an account, including legacy OPENROUTER settings.
     // Only explicit local Ollama can run without an account.
@@ -5778,6 +5819,9 @@ export default {
        currentModelId,
        currentModelName,
        selectModel,
+       pendingModel,
+       usePendingModel,
+       switchToMainland,
        modelGroups,
        modelsState,
        refreshChangedAiState,
@@ -6579,6 +6623,11 @@ export default {
 .models-unavailable-action::after { border: 0; }
 .models-unavailable-action:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 
+.composer-consent {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+}
 .input-card {
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
