@@ -91,6 +91,8 @@ final class ChineseNameRecognizer {
             + "|[已将应向由与及和的于在系是男女省市区县镇村路街]$|(?<!有)为$");
     private static final Pattern NON_PERSON_SUFFIX = Pattern.compile(
             "(?:省|市|区|县|镇|村|路|街|公司|集团|有限|股份|科技|实业|银行|医院|法院|事务所)");
+    private static final Pattern PERSONAL_DETAIL = Pattern.compile("\\s*[，,、（(]?\\s*(?:[男女](?=[，,。；;）)\\s]|$)|(?:公民)?身份证|身份号码|公民身份|护照|[12][0-9]{3}\\s*年|出生|[\\p{IsHan}]{1,3}族|住(?:址|所|于|在|[：:])|"
+            + "联系电话|电话|手机|(?:以下)?简称[：:“\"「]*[甲乙丙丁]方)");
     private static final Pattern PERSONAL_FIELD = Pattern.compile("(?:姓名|曾用名|[人告]|签[字名署])[）)]?\\s*[:：]?\\s*$");
     // 「转让方一」, 「公司独立董事」, 「康尼机电」
     private static final Pattern NOT_A_PERSON = Pattern.compile("方[一二三四五六七八九十]|[\\p{IsHan}]{1,2}独立|第五届|"
@@ -143,7 +145,7 @@ final class ChineseNameRecognizer {
     // Rare surnames that mostly begin ordinary words (官方, 晋升, 撒谎): two characters need more than a clause around them.
     private static final Pattern WORDY_SURNAME = Pattern.compile("[官晋楚撒揭敬漆麦鹿揣侍丘练尧綦祁矫亢迟苟帅]");
     private static final Pattern TITLE = Pattern.compile("先\\n?生|女\\n?士");
-    private static final Pattern NOT_BEFORE_TITLE = Pattern.compile("全体|任何|单位|相应|各位|两位|几位|多位|[这那该某]位|尊敬|上述|前述|所有|有关|相关|名[男女]?$|的$|位$|(?:主[席任持]|总[裁监]|经理|委员|董事|监事|律师|法官|代表|处长|局长|院长|会长|部长|书记|秘书|[甲乙丙丁]方)$");
+    private static final Pattern NOT_BEFORE_TITLE = Pattern.compile("的|长$|大使|总[统理]|参赞|领事|博士|教授|老师|同志|医生|诸位|贵客|来宾|全体|任何|单位|相应|各位|两位|几位|多位|[这那该某]位|尊敬|上述|前述|所有|有关|相关|名[男女]?$|的$|位$|(?:主[席任持]|总[裁监]|经理|委员|董事|监事|律师|法官|代表|处长|局长|院长|会长|部长|书记|秘书|[甲乙丙丁]方)$");
     private static final Pattern LINKING = Pattern.compile("[和与及同对向由经为系任应从于时]");
     private static final Pattern LIST_SEPARATOR = Pattern.compile("、|以及|[和与及]");
     private static final Pattern GIVEN_SECOND = Pattern.compile("[\\p{IsHan}](?:"
@@ -241,6 +243,16 @@ final class ChineseNameRecognizer {
         return result;
     }
 
+    /** 陈李美珍 (two surnames), 王林雅婷 (a given-name character), or any four characters with personal details after them. */
+    private static boolean isPersonOfFour(String text, int start, int end) {
+        String value = text.substring(start, end);
+        return PERSONAL_DETAIL.matcher(text).region(end, text.length()).lookingAt()
+                || !NOT_A_PERSON.matcher(value).matches() && !COMPANY_NEARBY.matcher(text).region(start, text.length()).lookingAt()
+                    && (isSurname(value.charAt(1)) || GIVEN_SECOND.matcher(value.substring(1, 3)).matches() || GIVEN_SECOND.matcher(value.substring(2)).matches());
+    }
+
+    private static boolean isSurname(char c) { return SensitiveType.CHINESE_NAME.isPlausible(c + "某"); }
+
     private static boolean endsCleanly(String text, int end) {
         return end == text.length() || !Character.isLetterOrDigit(text.charAt(end))
                 || AFTER_NAME.matcher(text).region(end, text.length()).lookingAt() || inClause(text, end);
@@ -307,6 +319,10 @@ final class ChineseNameRecognizer {
             // 「赵敏未到」: the second character is a given name already and a clause word follows.
             if (GIVEN_SECOND.matcher(text).region(start, end).lookingAt()
                     && (NOT_IN_NAMES.matcher(text).region(start + 2, text.length()).lookingAt() || inClause(text, start + 2))) end = start + 2;
+            // A whole item of four characters is listed whole, and not at all when the line breaks inside it.
+            if (end == start + 3 && end < text.length() && Character.UnicodeScript.of(text.charAt(end)) == Character.UnicodeScript.HAN
+                    && endsCleanly(text, end + 1)) end++;
+            else if (end + 1 < text.length() && text.charAt(end) == '\n' && Character.UnicodeScript.of(text.charAt(end + 1)) == Character.UnicodeScript.HAN) continue;
             String value = text.substring(start, end);
             if (GIVEN_NAME.matcher(value).lookingAt() && SensitiveType.CHINESE_NAME.isPlausible(value) && !startsWithAction(value)
                     && !ORDINARY.matcher(value).lookingAt() && !NON_NAME.matcher(value).find()
@@ -321,10 +337,13 @@ final class ChineseNameRecognizer {
                     && Character.UnicodeScript.of(text.charAt(run)) == Character.UnicodeScript.HAN) run++;
             if (run - start < 3) continue;
             // 「丁方：华峰华锦」: a whole value of four characters is for checking, see find().
-            if (run - start == 4 && prefix.group().matches("(?s).*[:：]\\s*") && (run == text.length() || !Character.isLetterOrDigit(text.charAt(run)))) continue;
+            if (run - start == 4 && prefix.group().matches("(?s).*[:：]\\s*") && endsCleanly(text, run)) continue;
             if (COMPANY_NEARBY.matcher(text).region(start, text.length()).lookingAt()
                     || NOT_A_PERSON.matcher(text).region(start, text.length()).lookingAt()) continue;
-            int end = start + (run - start == 4 && COMPOUND.matcher(text).region(start, run).lookingAt() ? 4 : 3);
+            // Never three characters of a name with four: 陈李美珍.
+            boolean four = run - start == 4 && (COMPOUND.matcher(text).region(start, run).lookingAt()
+                    || isSurname(text.charAt(start + 1)) && GIVEN_NAME.matcher(text.substring(start + 1, run)).lookingAt());
+            int end = start + (four ? 4 : 3);
             String value = text.substring(start, end);
             if (!SensitiveType.CHINESE_NAME.isPlausible(value)
                     || WORD_START.matcher(value).lookingAt() && !GIVEN_NAME.matcher(value).lookingAt() || ORDINARY.matcher(value).lookingAt()
@@ -359,8 +378,12 @@ final class ChineseNameRecognizer {
                 if (found > 0 || length > size) continue;
                 String value = before.substring(size - length);
                 if (NOT_BEFORE_TITLE.matcher(value).find() || NON_NAME.matcher(value).find()) continue;
-                // A whole item, or one after 和, is a name whatever the surname.
-                boolean certain = !linked && length == size || linked && length == 2 && "和与及".indexOf(before.charAt(size - 3)) >= 0;
+                // 「敬请王女士」「感谢刘女士」「应张先生要求」: a word and a surname alone, not a name.
+                if (length == 2 && isSurname(value.charAt(1)) && (LINKING.matcher(value).lookingAt()
+                        || value.charAt(0) == '谢' && size > 2 && "感致答多".indexOf(before.charAt(size - 3)) >= 0)) break;
+                // Between two marks of a list, or after 和, it is a name whatever the surname.
+                boolean certain = !linked && length == size && run > 0 && text.charAt(run - 1) == '、'
+                        || linked && length == 2 && "和与及".indexOf(before.charAt(size - 3)) >= 0;
                 if (certain || SensitiveType.CHINESE_NAME.isPlausible(value)) found = length;
             }
             if (found > 0 && !isProtected(text, at.get(size - found), end, protectedText)) result.add(new Span(at.get(size - found), end));
@@ -414,10 +437,10 @@ final class ChineseNameRecognizer {
                         && (WORD_START.matcher(value).lookingAt() || isAmbiguous(value.substring(0, 2)))) continue;
                 boolean secondModal = prefixed.get(start) && SECOND_MODAL.matcher(text).region(end, text.length()).lookingAt();
                 if (NOT_A_PERSON.matcher(value).matches()) continue;
-                if (value.length() == 4 && !COMPOUND.matcher(value).lookingAt()
+                if (value.length() == 4 && !COMPOUND.matcher(value).lookingAt() && !isPersonOfFour(text, start, end)
                         && !PERSONAL_FIELD.matcher(text.substring(Math.max(0, start - 16), start)).find()) {
                     // 「丁方：华峰华锦」 is a company's short name far more often than a person.
-                    if (valueStarts.get(start) && (end == text.length() || !Character.isLetterOrDigit(text.charAt(end)))) doubtful.add(new Span(start, end));
+                    if (valueStarts.get(start) && endsCleanly(text, end)) doubtful.add(new Span(start, end));
                     continue;
                 }
                 boolean labelled = valueStarts.get(start) || value.startsWith("自") && fieldStarts.get(start)

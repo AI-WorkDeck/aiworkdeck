@@ -87,16 +87,17 @@ public final class SensitiveTextEngine {
         }
     }
 
-    /** End of the value from this position when up to four blanks and two line ends may stand inside it, or -1. */
-    private static int brokenEnd(String text, int at, String value) {
-        int end = at + 1;
-        for (int i = 1; i < value.length(); i++) {
-            int blanks = 0, lines = 0;
-            while (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '\u3000') && blanks++ < 4) end++;
-            while (end < text.length() && text.charAt(end) == '\n' && lines++ < 2) end++;
-            if (end >= text.length() || text.charAt(end++) != value.charAt(i)) return -1;
+    /** The text without up to four blanks and two line ends between two Chinese characters; at[i] is the place of its character i. */
+    private static String withoutGaps(String text, int[] at) {
+        StringBuilder joined = new StringBuilder(text.length());
+        Matcher gap = BROKEN.matcher(text);
+        int from = 0;
+        while (gap.find(from)) {
+            for (int i = from; i <= gap.start(); i++) { at[joined.length()] = i; joined.append(text.charAt(i)); }
+            from = gap.end() - 1;
         }
-        return end;
+        for (int i = from; i < text.length(); i++) { at[joined.length()] = i; joined.append(text.charAt(i)); }
+        return joined.toString();
     }
 
     private static boolean isShortFormOf(String value, String company) {
@@ -234,16 +235,21 @@ public final class SensitiveTextEngine {
                 from = at + value.length();
             }
         });
-        // A PDF line may break inside a name (「周镇\n科先生」), and tables stretch short names (「林 斌」).
-        if (BROKEN.matcher(text).find()) known.forEach((value, code) -> {
-            if (!code.equals("CHINESE_NAME") || excluded.contains(value)) return;
-            for (int at = text.indexOf(value.charAt(0)); at >= 0; at = text.indexOf(value.charAt(0), at + 1)) {
-                int end = brokenEnd(text, at, value);
-                if (end - at > value.length() && ChineseNameRecognizer.allowsBroken(recognized, at, end, value.length(), protectedNames)) {
-                    hits.add(new Hit(at, end, code, text.substring(at, end)));
+        // A PDF line may break inside a name (「周镇\n科先生」), and tables stretch short names (「林 斌」):
+        // look for the names once more in the text without these gaps.
+        if (BROKEN.matcher(text).find()) {
+            int[] at = new int[text.length() + 1];
+            String joined = withoutGaps(text, at);
+            known.forEach((value, code) -> {
+                if (!code.equals("CHINESE_NAME") || excluded.contains(value)) return;
+                for (int i = joined.indexOf(value); i >= 0; i = joined.indexOf(value, i + 1)) {
+                    int start = at[i], end = at[i + value.length() - 1] + 1;
+                    if (end - start > value.length() && ChineseNameRecognizer.allowsBroken(recognized, start, end, value.length(), protectedNames)) {
+                        hits.add(new Hit(start, end, code, text.substring(start, end)));
+                    }
                 }
-            }
-        });
+            });
+        }
         if (strategies.contains("CHINESE_NAME")) {
             List<ChineseNameRecognizer.Span> doubtful = new ArrayList<>();
             var unclear = ChineseNameRecognizer.unclearEnds(recognized, protectedNames, doubtful);
