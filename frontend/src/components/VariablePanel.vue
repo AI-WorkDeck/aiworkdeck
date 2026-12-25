@@ -27,7 +27,7 @@
                     <div class="del-wrapper" style="position: relative;">
                       <button v-if="it.canDelete" class="var-act-btn danger" @click.stop="requestDelete(it)" :title="$t('editor.vars.delete')">×</button>
                       <!-- Inline Confirm Popup -->
-                      <div v-if="confirmDeleteKey === it.key" class="delete-popover" @click.stop>
+                      <div v-if="confirmDeleteKey === it.key" class="delete-popover awd-float" @click.stop>
                         <div class="pop-arrow"></div>
                         <div class="pop-text">{{ $t('editor.vars.confirmDelete') }}</div>
                         <div class="pop-row">
@@ -64,7 +64,7 @@
 
 
 
-    <div v-awd-modal="closeCreateModal" v-if="showCreateModal" class="modal-mask" @click="closeCreateModal">
+    <div v-awd-modal="closeCreateModal" v-if="showCreateModal" class="modal-mask awd-scrim" @click="closeCreateModal">
       <div class="modal" @click.stop>
         <div class="modal-title">{{ $t('editor.vars.modalTitle') }}</div>
         <div class="modal-subtitle">{{ $t('editor.vars.modalSubtitle') }}</div>
@@ -768,7 +768,7 @@ export default {
   position: fixed;
   left: 0; top: 0; right: 0; bottom: 0;
   background: var(--awd-overlay); /* Darker mask */
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(var(--awd-blur-scrim));
   display: flex;
   align-items: center;
   justify-content: center;

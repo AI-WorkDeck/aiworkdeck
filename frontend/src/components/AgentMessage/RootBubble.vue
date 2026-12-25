@@ -138,7 +138,7 @@
                   </svg>
                   <span>{{ $t('chat.useInDocument') }}</span>
                </div>
-               <div v-if="showActions" ref="actMenu" class="msg-act-menu" :class="{ below: actMenuBelow }" :style="actMenuStyle">
+               <div v-if="showActions" ref="actMenu" class="msg-act-menu awd-float" :class="{ below: actMenuBelow }" :style="actMenuStyle">
                   <div class="msg-act-item" @click="pickAction('insert')">{{ $t('chat.insertToDocument') }}</div>
                   <div class="msg-act-item" @click="pickAction('replace')">{{ $t('chat.replaceSelection') }}</div>
                   <div class="msg-act-item" @click="pickAction('export')">{{ $t('chat.exportAsWord') }}</div>

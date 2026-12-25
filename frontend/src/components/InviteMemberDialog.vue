@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view v-awd-modal="close" v-if="visible" class="workdeck-dialog-mask" :class="{ 'yield-to-login': loginLayerOpen }" @tap="close">
+  <view v-awd-modal="close" v-if="visible" class="workdeck-dialog-mask awd-scrim" :class="{ 'yield-to-login': loginLayerOpen }" @tap="close">
     <view class="workdeck-dialog" @tap.stop>
       <view class="workdeck-dialog-header">
         <text class="workdeck-dialog-title">{{ $t('version.addPeopleTitle') }}</text>
@@ -779,7 +779,7 @@ export default {
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(var(--awd-blur-scrim));
 }
 .yield-to-login {
   visibility: hidden;

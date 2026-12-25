@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <div class="project-exit-mask">
+  <div class="project-exit-mask awd-scrim">
     <section ref="panel" role="dialog" aria-modal="true" tabindex="-1" :aria-label="$t('version.exitProjectsTitle')">
       <h3>{{ $t('version.exitProjectsTitle') }}</h3>
       <p>{{ $t('version.exitProjectsHint') }}</p>

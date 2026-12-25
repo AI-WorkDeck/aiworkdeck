@@ -30,7 +30,7 @@
     />
     <template v-if="historyOpen">
       <div class="ast-history-mask" @click="historyOpen = false"></div>
-      <div class="ast-history" role="dialog" :aria-label="$t('workbench.historyConversations')" @keydown.esc.stop="historyOpen = false">
+      <div class="ast-history awd-float" role="dialog" :aria-label="$t('workbench.historyConversations')" @keydown.esc.stop="historyOpen = false">
         <AwdEmptyState v-if="!history.length" :title="$t('workbench.noHistory')" />
         <component :is="'button'" v-for="item in history" v-else :key="item.id" type="button" class="ast-history-row" :class="{ 'is-current': item.id === conversationId }" @click="openConversation(item)">
           <span class="ast-history-title"><span dir="auto">{{ item.title || $t('workbench.unnamedConversation') }}</span></span>

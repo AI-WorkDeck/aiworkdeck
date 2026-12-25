@@ -11,7 +11,7 @@
   贵贱层级靠价格数字的颜色深浅 + 字重 + 一个 4 格小条，档位名称放在悬停提示与脚注里。
 -->
 <template>
-  <view class="model-dropdown" :class="placement" role="listbox">
+  <view class="model-dropdown awd-float" :class="placement" role="listbox">
     <view v-if="groups.length"
           class="model-auto-option"
           :class="{ active: currentModelId === 'auto' }"

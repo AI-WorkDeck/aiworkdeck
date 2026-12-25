@@ -7,7 +7,7 @@
   不会悄悄处在「只回答」里。
 -->
 <template>
-  <view class="chat-more-menu" role="dialog" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
+  <view class="chat-more-menu awd-float" role="dialog" :aria-label="$t('chat.moreMenuTitle')" @keydown.esc.stop="$emit('close')">
     <template v-if="matterOptions">
     <view class="more-row">
       <text class="more-row-label">{{ $t('chat.moreModePlan') }}</text>

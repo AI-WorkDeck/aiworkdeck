@@ -29,7 +29,7 @@
       <button v-if="!importBatch.running && !importScanning" type="button" @click="importBatch = null">{{ $t('common.close') }}</button>
     </view>
     <!-- Upload File Modal (reused from FileTree pattern) -->
-    <view v-awd-modal="cancelUpload" v-if="showUploadDialog" class="awd-dialog-mask" @tap="cancelUpload">
+    <view v-awd-modal="cancelUpload" v-if="showUploadDialog" class="awd-dialog-mask awd-scrim" @tap="cancelUpload">
       <view class="awd-dialog awd-dialog-large" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row">
@@ -132,7 +132,7 @@
     </view>
 
     <!-- Folder Selector Popup (Nested) - Matching FileTree design -->
-    <view v-awd-modal="() => (showFolderSelector = false)" v-if="showFolderSelector" class="awd-dialog-mask" style="z-index: 3000;" @tap="showFolderSelector = false">
+    <view v-awd-modal="() => (showFolderSelector = false)" v-if="showFolderSelector" class="awd-dialog-mask awd-scrim" style="z-index: 3000;" @tap="showFolderSelector = false">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
           <view class="header-row folder-selector-header">
@@ -199,7 +199,7 @@
     </view>
 
     <!-- Rollback Confirmation Dialog -->
-    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog" class="awd-dialog-mask" style="z-index: 3100;" @tap="cancelRollback">
+    <view v-awd-modal="cancelRollback" v-if="showRollbackDialog" class="awd-dialog-mask awd-scrim" style="z-index: 3100;" @tap="cancelRollback">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header warning-header">
           <text class="awd-dialog-title warning-title">{{ rollbackResend ? $t('chat.regenerateConfirmTitle') : $t('chat.rollbackConfirmTitle') }}</text>
@@ -233,7 +233,7 @@
     </view>
 
     <!-- PPT Config Dialog -->
-    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog" class="awd-dialog-mask" style="z-index: 3200;" @tap="cancelPptConfig">
+    <view v-awd-modal="cancelPptConfig" v-if="showPptConfigDialog" class="awd-dialog-mask awd-scrim" style="z-index: 3200;" @tap="cancelPptConfig">
       <view class="awd-dialog" @tap.stop>
         <view class="awd-dialog-header">
            <text class="awd-dialog-title">{{ $t('chat.pptConfigTitle') }}</text>
@@ -649,7 +649,7 @@
                           <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                        </svg>
                        <text v-if="selectedSkillIds.length && !skillDisabledByMode" class="skill-count">{{ selectedSkillIds.length }}</text>
-                       <view v-if="showSkillDropdown" class="skill-dropdown down" role="listbox">
+                       <view v-if="showSkillDropdown" class="skill-dropdown down awd-float" role="listbox">
                           <view class="skill-builtin-section">
                              <view class="skill-builtin-head">
                                 <text class="skill-builtin-title">{{ $t('chat.builtinWorkflowsHeader') }}</text>
@@ -771,7 +771,7 @@
                         <svg class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                         <text class="status-btn-label">{{ $t('chat.modifiedCount', { count: modifiedFiles.length }) }}</text>
                     </view>
-                   <view v-if="showModifiedPopup" class="status-popup up">
+                   <view v-if="showModifiedPopup" class="status-popup up awd-float">
                        <view v-for="(f, i) in modifiedFiles" :key="i" class="status-popup-item" @tap.stop="handleOpenFile(f)">
                            <image src="/static/document.png" class="file-icon-mini"/>
                            <text class="file-name-text">{{ fileChangeLabel(f) }}</text>
@@ -786,7 +786,7 @@
                        <svg class="status-icon" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                        <text class="status-btn-label">{{ $t('chat.createdCount', { count: createdFiles.length }) }}</text>
                    </view>
-                   <view v-if="showNewPopup" class="status-popup up">
+                   <view v-if="showNewPopup" class="status-popup up awd-float">
                        <view v-for="(f, i) in createdFiles" :key="i" class="status-popup-item"
                              :draggable="canDragCreatedFile(f, projectId)"
                              @dragstart="handleCreatedFileDragStart($event, f)" @dragend="handleCreatedFileDragEnd"
@@ -800,7 +800,7 @@
                </view>
                <view v-if="legacyFileChanges.length" class="status-btn-wrapper">
                  <button type="button" class="status-btn" @click="showLegacyFilesPopup = !showLegacyFilesPopup">{{ $t('chat.earlierFiles') }}</button>
-                 <view v-if="showLegacyFilesPopup" class="status-popup up">
+                 <view v-if="showLegacyFilesPopup" class="status-popup up awd-float">
                    <button v-for="(file, i) in legacyFileChanges" :key="i" type="button" class="status-popup-item" @click="handleOpenFile(file); showLegacyFilesPopup = false">{{ fileChangeLabel(file) }}</button>
                  </view>
                </view>
@@ -915,7 +915,7 @@
                       <path v-for="(d, gi) in ICONS.skill" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                    </svg>
                    <text v-if="selectedSkillIds.length && !skillDisabledByMode" class="skill-count">{{ selectedSkillIds.length }}</text>
-                   <view v-if="showSkillDropdown" class="skill-dropdown up" role="listbox">
+                   <view v-if="showSkillDropdown" class="skill-dropdown up awd-float" role="listbox">
                       <view class="skill-builtin-section">
                          <view class="skill-builtin-head">
                             <text class="skill-builtin-title">{{ $t('chat.builtinWorkflowsHeader') }}</text>
@@ -1022,7 +1022,7 @@
           class="bw-context-mask"
           @tap="closeBuiltinWorkflowContextMenu"
           @contextmenu.prevent="closeBuiltinWorkflowContextMenu">
-      <view class="bw-context-menu"
+      <view class="bw-context-menu awd-float"
             :style="builtinWorkflowMenu.bottom
               ? { left: `${builtinWorkflowMenu.x}px`, bottom: `${builtinWorkflowMenu.bottom}px`, maxHeight: `calc(100vh - ${builtinWorkflowMenu.bottom + 12}px)` }
               : { left: `${builtinWorkflowMenu.x}px`, top: `${builtinWorkflowMenu.y}px`, maxHeight: `calc(100vh - ${builtinWorkflowMenu.y + 12}px)` }"
@@ -7776,7 +7776,7 @@ export default {
   right: 0;
   bottom: 0;
   background-color: var(--awd-overlay);
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(var(--awd-blur-scrim));
   display: flex;
   align-items: center;
   justify-content: center;

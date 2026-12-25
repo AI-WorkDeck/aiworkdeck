@@ -29,8 +29,9 @@ html[data-glass] {
   --awd-glass-float: color-mix(in srgb, var(--awd-surface) var(--awd-glass-float-tint), transparent);
   --awd-glass-filter: blur(var(--awd-glass-blur)) saturate(var(--awd-glass-saturate));
   /* Second and third text level come closer to the first: glass costs contrast, 4.5:1 must hold. */
-  --awd-glass-text-2: color-mix(in srgb, var(--awd-text) 80%, var(--awd-text-2));
-  --awd-glass-text-3: color-mix(in srgb, var(--awd-text) 60%, var(--awd-text-2));
+  --awd-glass-text-2: color-mix(in srgb, var(--awd-text) 85%, var(--awd-text-2));
+  --awd-glass-text-3: color-mix(in srgb, var(--awd-text) 70%, var(--awd-text-2));
+  --awd-glass-accent-text: color-mix(in srgb, var(--awd-accent-text) 35%, var(--awd-text));
   --awd-glass-hover: color-mix(in srgb, var(--awd-text) 8%, transparent);
   --awd-glass-press: color-mix(in srgb, var(--awd-text) 14%, transparent);
   /* The selected row: one solid light pill. */
@@ -53,8 +54,9 @@ html[data-glass] .awd-float.awd-float {
   --awd-surface-3: var(--awd-glass-press);
   --awd-border-subtle: var(--awd-glass-edge);
   --awd-border: var(--awd-glass-edge);
+  --awd-border-strong: color-mix(in srgb, var(--awd-text) 45%, transparent);
   --awd-accent-soft: var(--awd-glass-press);
-  --awd-accent-text: color-mix(in srgb, var(--awd-accent) 35%, var(--awd-text));
+  --awd-accent-text: var(--awd-glass-accent-text);
   --awd-workbench-divider: var(--awd-glass-edge);
   /* The panel tokens are resolved on <html>, so they have to be named again here. */
   --awd-panel-border: var(--awd-border);
@@ -86,6 +88,13 @@ html[data-glass-window] .sidebar-left .sidebar-header.sidebar-header {
   background: transparent;
 }
 
+html[data-glass-window] .left-rail.left-rail {
+  box-shadow: inset -1px 0 0 var(--awd-glass-edge);
+}
+html[data-glass-window][dir='rtl'] .left-rail.left-rail {
+  box-shadow: inset 1px 0 0 var(--awd-glass-edge);
+}
+
 /* Icon rail: the chosen area is a quiet pill instead of a full-width bar. */
 html[data-glass-window] .left-rail .rail-btn.active,
 html[data-glass-window] .left-rail .rail-btn:hover {
@@ -109,8 +118,8 @@ html[data-glass-window] .left-rail .rail-btn {
 }
 
 /* File tree: the selected row. */
-html[data-glass-window] .sidebar-left .tree-list .tree-item.tree-item-selected,
-html[data-glass-window] .sidebar-left .tree-list .tree-item.tree-item-multi-selected {
+html[data-glass-window] .sidebar-left.sidebar-left .tree-list.tree-list .tree-item.tree-item-selected,
+html[data-glass-window] .sidebar-left.sidebar-left .tree-list.tree-list .tree-item.tree-item-multi-selected {
   --awd-text: var(--awd-glass-pill-text);
   --awd-text-2: var(--awd-glass-pill-text);
   --awd-text-3: var(--awd-glass-pill-text);
@@ -129,6 +138,30 @@ html[data-glass] .awd-float.awd-float {
   backdrop-filter: var(--awd-glass-filter);
   border-color: var(--awd-glass-edge);
   box-shadow: var(--awd-glass-shadow);
+}
+
+/* A menu whose submenu is inside it: the blur sits on a layer of its own, because an element that blurs its backdrop
+   hides that backdrop from the elements inside it. Such a menu must not scroll by itself. */
+html[data-glass] .awd-float.awd-float.awd-float-parent {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-glass] .awd-float.awd-float-parent::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--awd-glass-float);
+  -webkit-backdrop-filter: var(--awd-glass-filter);
+  backdrop-filter: var(--awd-glass-filter);
+}
+
+/* Behind a dialog. The dialog itself is a form or a text and stays solid. */
+html[data-glass] .awd-scrim:not(.awd-dlg-mask--clear) {
+  -webkit-backdrop-filter: blur(var(--awd-glass-blur-scrim));
+  backdrop-filter: blur(var(--awd-glass-blur-scrim));
 }
 
 /* A fly-out from the title bar: the content steps back a little. */

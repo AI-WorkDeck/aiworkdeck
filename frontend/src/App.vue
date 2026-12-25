@@ -388,7 +388,7 @@ html[data-theme='light'] {
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-glass-window-frosted: 72%;
     --awd-glass-window-clear: 48%;
-    --awd-glass-float-frosted: 84%;
+    --awd-glass-float-frosted: 82%;
     --awd-glass-float-clear: 70%;
     --awd-glass-edge: rgba(11, 31, 28, 0.12);
     --awd-glass-shadow: 0 10px 30px rgba(11, 31, 28, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5);
@@ -491,8 +491,8 @@ html[data-theme='dark'] {
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-glass-window-frosted: 66%;
     --awd-glass-window-clear: 42%;
-    --awd-glass-float-frosted: 82%;
-    --awd-glass-float-clear: 68%;
+    --awd-glass-float-frosted: 90%;
+    --awd-glass-float-clear: 84%;
     --awd-glass-edge: rgba(255, 255, 255, 0.14);
     --awd-glass-shadow: 0 12px 34px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     --awd-glass-dim: rgba(0, 0, 0, 0.35);
@@ -561,6 +561,7 @@ html {
     /* 此段由 scripts/generate-tokens.mjs 生成，勿手改。来源：brand/aiworkdeck/theme.json */
     --awd-glass-blur-frosted: 28px;
     --awd-glass-blur-clear: 14px;
+    --awd-glass-blur-scrim: 6px;
     --awd-glass-saturate: 1.25;
     --awd-blur-scrim: 2px;
     --awd-blur-dialog: 3px;

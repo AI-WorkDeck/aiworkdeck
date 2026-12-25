@@ -436,7 +436,7 @@ export default {
 </script>
 
 <style scoped>
-.memory-mask { position: fixed; inset: 0; z-index: 3200; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--awd-overlay); backdrop-filter: blur(2px); }
+.memory-mask { position: fixed; inset: 0; z-index: 3200; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--awd-overlay); backdrop-filter: blur(var(--awd-blur-scrim)); }
 .memory-dialog { width: min(900px, 92vw); height: min(680px, 88vh); display: flex; flex-direction: column; overflow: hidden; border-radius: 12px; background: var(--awd-surface); box-shadow: 0 20px 50px rgba(0,0,0,.18); }
 /* 内嵌态：设置页「记忆」栏目直接嵌入，不是全屏浮层——不设遮罩、不设固定定位，
    高度随内容区自适应，只保证编辑器区域至少 360px 高（见 .memory-body-inline）。 */

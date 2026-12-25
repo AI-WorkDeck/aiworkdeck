@@ -548,7 +548,7 @@
               </view>
 
               <!-- Expanded Panel (Hover) -->
-              <view class="members-expand-panel-left">
+              <view class="members-expand-panel-left awd-float">
                   <scroll-view scroll-y class="expand-list">
                       <view v-for="group in groupedMembers" :key="group.label" class="member-group">
                           <view class="group-label">{{ group.label }}</view>
@@ -2112,7 +2112,7 @@
             <!-- So I need to keep the History Drawer (dropdown) here, assuming they are positioned ok. -->
 
             <!-- 3. History Dropdown (Unified style) -->
-            <view v-if="showHistoryDrawer" class="ai-dropdown-panel" @tap.stop>
+            <view v-if="showHistoryDrawer" class="ai-dropdown-panel awd-float" @tap.stop>
                 <view class="menu-item header">{{ $t('workbench.historyConversations') }}</view>
                 <!-- 过滤框（dev-board#796）：纯前端，列表本来就全量在 chatHistoryList 里。
                      案子跑上几十轮之后只靠自动起的标题和时间根本认不出来是哪一次。 -->
@@ -2188,7 +2188,7 @@
         @saved="onVaultSaved"
         @view="onVaultSavedView"
       />
-      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask" @tap="closeExportDialog">
+      <view v-awd-modal="closeExportDialog" v-if="showExportDialog" class="form-dialog-mask awd-scrim" @tap="closeExportDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.exportWordTitle') }}</text>
@@ -2270,7 +2270,7 @@
       </view>
 
       <!-- Screenshot Save Dialog -->
-      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask" @tap="closeScreenshotSaveDialog">
+      <view v-awd-modal="closeScreenshotSaveDialog" v-if="showScreenshotSaveDialog" class="form-dialog-mask awd-scrim" @tap="closeScreenshotSaveDialog">
         <view class="folder-modal" @tap.stop>
           <view class="form-dialog-header">
             <text class="form-dialog-title">{{ $t('workbench.saveScreenshotTitle') }}</text>
@@ -2397,7 +2397,7 @@
            时，点击超链接弹出选择：文件名 + 核查方法 + 定位摘要。
            独立一套 filelink-* 类，不复用下面导出/截图对话框共用的 form-dialog-mask/
            folder-modal（那组被三处对话框复用，风险面太大，见样式区注释）。 -->
-      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask" @tap="closeFileLinkPicker">
+      <view v-awd-modal="closeFileLinkPicker" v-if="fileLinkPicker.visible" class="filelink-mask awd-scrim" @tap="closeFileLinkPicker">
         <view class="filelink-dialog" @tap.stop>
           <view class="filelink-header">
             <text class="filelink-title">{{ $t('workbench.chooseFileToOpen') }}</text>
@@ -2504,7 +2504,7 @@
       />
 
       <!-- 平台 AI 同意已失效（告知改版 / 换账户 / 切站点）：启动时原地征求一次，别等用户提问撞上报错 -->
-      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask" @tap="showConsentPrompt = false">
+      <view v-awd-modal="() => (showConsentPrompt = false)" v-if="showConsentPrompt" class="awd-dialog-mask awd-scrim" @tap="showConsentPrompt = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-body">
             <CrossBorderConsentCard bare :site="consentPromptSite" @accepted="showConsentPrompt = false; _consentAskedAfterBlock = false" />
@@ -2516,7 +2516,7 @@
       </view>
 
       <!-- 试用版 / 宽限预警说明弹窗（同一个壳，文案与主按钮随 graceKind 切换） -->
-      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask" @tap="showTrialInfo = false">
+      <view v-awd-modal="() => (showTrialInfo = false)" v-if="showTrialInfo" class="awd-dialog-mask awd-scrim" @tap="showTrialInfo = false">
         <view class="awd-dialog" @tap.stop>
           <view class="awd-dialog-header">
             <text class="awd-dialog-title">{{ graceTitle }}</text>
@@ -2537,7 +2537,7 @@
     <view v-if="dockMenu.visible" class="dock-menu-mask" @tap="closeDockMenu" @contextmenu.prevent="closeDockMenu"></view>
     <view
       v-if="dockMenu.visible"
-      class="dock-menu"
+      class="dock-menu awd-float"
       :style="{ left: dockMenu.x + 'px', top: dockMenu.y + 'px' }"
       @tap.stop
     >
@@ -2559,7 +2559,7 @@
 
     <!-- 历史对话行的「⋯」菜单：重命名 / 置顶 / 删除（复用右键菜单的样式） -->
     <view v-if="convMenu.visible" class="dock-menu-mask" @tap="closeConvMenu" @contextmenu.prevent="closeConvMenu"></view>
-    <view v-if="convMenu.visible" class="dock-menu" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
+    <view v-if="convMenu.visible" class="dock-menu awd-float" :style="{ left: convMenu.x + 'px', top: convMenu.y + 'px' }" @tap.stop>
       <view class="dock-menu-item" @tap="runConvMenu('rename')"><text>{{ $t('workbench.conversationRename') }}</text></view>
       <view class="dock-menu-item" @tap="runConvMenu('pin')"><text>{{ convMenu.chat && convMenu.chat.pinned ? $t('workbench.conversationUnpin') : $t('workbench.conversationPin') }}</text></view>
       <view class="dock-menu-item conv-menu-danger" @tap="runConvMenu('delete')"><text>{{ $t('workbench.conversationDelete') }}</text></view>

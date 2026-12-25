@@ -114,7 +114,7 @@ test('TagSelector 有 inline prop，默认 false（不影响既有的浮层调�
 test('inline 时 .dropdown-menu 退回正常流（position:static），不再是浮层', () => {
   const src = read('components/TagSelector.vue')
   // 模板上把 is-inline 挂到 inline prop 上
-  assert.match(src, /class="dropdown-menu"\s+:class="\{\s*'is-inline':\s*inline\s*\}"/)
+  assert.match(src, /class="dropdown-menu"\s+:class="\{\s*'is-inline':\s*inline,\s*'awd-float':\s*!inline\s*\}"/)
   const cssBlock = extractBlock(stripComments(src), '.dropdown-menu.is-inline {')
   assert.match(cssBlock, /position:\s*static/, 'is-inline 必须把 position 改回 static，否则还是浮层，弹窗还是不会跟着长高')
   // 浮层专属的那套视觉（阴影、独立圆角卡片、限高裁切）在 inline 下都不该再生效——

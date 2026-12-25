@@ -500,8 +500,8 @@ export default {
 .glass-card {
   width: 440px;
   background: var(--awd-glass);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(var(--awd-blur-card));
+  -webkit-backdrop-filter: blur(var(--awd-blur-card));
   border: 1px solid var(--awd-glass-border);
   border-radius: var(--awd-radius-lg);
   padding: var(--awd-space-8);

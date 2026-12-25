@@ -224,7 +224,7 @@ function renderGlass({ theme, palette }, mode) {
 }
 
 const renderBlur = ({ glass }) => [...commentBlock(SHAPE_NOTE, 'css'),
-  ...['frosted', 'clear'].map((n) => `--awd-glass-blur-${n}: ${glass ? glass.blur[n] : 0}px;`),
+  ...['frosted', 'clear', 'scrim'].map((n) => `--awd-glass-blur-${n}: ${glass ? glass.blur[n] : 0}px;`),
   `--awd-glass-saturate: ${glass ? glass.saturate : 1};`,
   ...['scrim', 'dialog', 'strip', 'panel', 'card'].map((n) => `--awd-blur-${n}: ${glass ? glass.still[n] : 0}px;`)]
 

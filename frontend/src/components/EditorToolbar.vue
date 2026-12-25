@@ -98,7 +98,7 @@
             <text class="etb-field-t">{{ styleLabel }}</text>
             <text class="etb-caret">⌄</text>
           </view>
-          <scroll-view v-if="menu === 'style'" class="etb-menu w160" :style="popStyle(160)" scroll-y @tap.stop>
+          <scroll-view v-if="menu === 'style'" class="etb-menu w160 awd-float" :style="popStyle(160)" scroll-y @tap.stop>
             <view v-for="s in styleOptions" :key="s.name" class="etb-item"
                   :class="{ on: s.name === state.paragraph.styleName }" @tap.stop="applyStyle(s.name)">
               <text class="etb-item-t">{{ s.label }}</text>
@@ -112,7 +112,7 @@
             <text class="etb-field-t">{{ fontLabel }}</text>
             <text class="etb-caret">⌄</text>
           </view>
-          <scroll-view v-if="menu === 'font'" class="etb-menu w180" :style="popStyle(180)" scroll-y @tap.stop>
+          <scroll-view v-if="menu === 'font'" class="etb-menu w180 awd-float" :style="popStyle(180)" scroll-y @tap.stop>
             <view v-if="systemFontsSupported" class="etb-item etb-item-manage" @tap.stop="openSystemFonts">
               <text class="etb-item-t">{{ $t('editor.systemFonts.manageEntry') }}</text>
             </view>
@@ -132,7 +132,7 @@
             <text class="etb-step-v pick" @tap.stop="toggleMenu('size')">{{ sizeLabel }}</text>
             <text class="etb-step-b" @tap.stop="stepSize(1)">+</text>
           </view>
-          <scroll-view v-if="menu === 'size'" class="etb-menu w120" :style="popStyle(120)" scroll-y @tap.stop>
+          <scroll-view v-if="menu === 'size'" class="etb-menu w120 awd-float" :style="popStyle(120)" scroll-y @tap.stop>
             <template v-if="showCnSizes">
               <view v-for="s in CN_FONT_SIZES" :key="'cn' + s.pt" class="etb-item"
                     :class="{ on: sizeMatches(s.pt) }" @tap.stop="setSize(s.pt)">
@@ -163,7 +163,7 @@
             <text class="etb-tx">A</text>
             <view class="etb-swatch" :style="{ background: state.character.color === 'auto' ? 'var(--awd-text)' : state.character.color }"></view>
           </view>
-          <view v-if="menu === 'color'" class="etb-palette" :style="popStyle(128)" @tap.stop>
+          <view v-if="menu === 'color'" class="etb-palette awd-float" :style="popStyle(128)" @tap.stop>
             <view v-for="c in TEXT_COLORS" :key="c.v" class="etb-chip" :style="{ background: c.v === 'auto' ? 'var(--awd-text)' : c.v }"
                   :title="$t('editor.toolbar.colors.' + c.t)" @tap.stop="applyColor('color', c.v)"></view>
           </view>
@@ -173,7 +173,7 @@
             <svg class="etb-ico" viewBox="0 0 24 24" fill="none"><path v-for="(d,i) in ICONS.marker" :key="i" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <view class="etb-swatch" :style="{ background: state.character.highlight === 'none' ? 'transparent' : state.character.highlight }"></view>
           </view>
-          <view v-if="menu === 'hl'" class="etb-palette" :style="popStyle(128)" @tap.stop>
+          <view v-if="menu === 'hl'" class="etb-palette awd-float" :style="popStyle(128)" @tap.stop>
             <view v-for="c in HL_COLORS" :key="c.v" class="etb-chip" :class="{ none: c.v === 'none' }"
                   :style="{ background: c.v === 'none' ? '#fff' : c.v }" :title="$t('editor.toolbar.colors.' + c.t)" @tap.stop="applyColor('highlight', c.v)"></view>
           </view>
@@ -402,7 +402,7 @@
                     aria-haspopup="true" :disabled="!viewPrefsReady" :aria-expanded="menu === 'marks'" @tap.stop="toggleMenu('marks')">
               <text class="etb-tx">¶</text><text class="etb-caret">⌄</text>
             </button>
-            <view v-if="menu === 'marks'" class="etb-menu w200 etb-marks-menu" :style="popStyle(210, true)" @tap.stop>
+            <view v-if="menu === 'marks'" class="etb-menu w200 etb-marks-menu awd-float" :style="popStyle(210, true)" @tap.stop>
               <text class="etb-form-t">{{ $t('editor.toolbar.specialCharacters') }}</text>
               <button class="etb-item" :disabled="viewPrefsBusy" @tap.stop="setAllMarks(true)">{{ $t('editor.toolbar.showAllMarks') }}</button>
               <button class="etb-item" :disabled="viewPrefsBusy" @tap.stop="setAllMarks(false)">{{ $t('editor.toolbar.hideAllMarks') }}</button>

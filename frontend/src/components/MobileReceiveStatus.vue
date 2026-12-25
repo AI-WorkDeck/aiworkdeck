@@ -10,7 +10,7 @@
       <span class="receive-dot" :class="{ busy, failed: hasFailure, quiet }"></span>
       {{ inactive ? $t('workbench.mobileReceive.inactiveLabel') : $t('workbench.mobileReceive.title') + ' · ' + summary }}
     </button>
-    <view v-if="open" class="receive-panel" role="dialog" :aria-label="$t('workbench.mobileReceive.title')">
+    <view v-if="open" class="receive-panel awd-float" role="dialog" :aria-label="$t('workbench.mobileReceive.title')">
       <view class="receive-header">
         <strong>{{ $t('workbench.mobileReceive.title') }}</strong>
         <button :title="$t('workbench.mobileReceive.close')" class="receive-close" @click="open = false" :aria-label="$t('workbench.mobileReceive.close')">×</button>

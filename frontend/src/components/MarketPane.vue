@@ -1177,7 +1177,7 @@ $gray-light: var(--awd-surface-3);
 .tab-bar {
   flex-shrink: 0;
   background: var(--awd-surface);
-  backdrop-filter: blur(20px);
+  isolation: isolate;
   border-bottom: 1px solid var(--awd-border);
 }
 
@@ -1364,7 +1364,7 @@ $gray-light: var(--awd-surface-3);
   padding: 22px;
   border-radius: var(--awd-radius-dialog);
   background: var(--awd-surface);
-  backdrop-filter: blur(20px);
+  isolation: isolate;
   border: 1px solid var(--awd-border);
   transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
 

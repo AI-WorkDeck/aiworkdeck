@@ -3,7 +3,7 @@
 <!-- 新建助理（dev-board#2588）：一张表单。建好就打开它的标签，落在「对话」。 -->
 <template>
   <Teleport to="body">
-    <div v-awd-modal="close" class="acd-mask" @mousedown.self="close">
+    <div v-awd-modal="close" class="acd-mask awd-scrim" @mousedown.self="close">
       <div class="acd" role="dialog" aria-modal="true" aria-labelledby="acd-title">
         <h2 id="acd-title" class="acd-title">{{ $t('assistants.create') }}</h2>
         <div class="acd-body">

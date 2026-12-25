@@ -32,7 +32,8 @@ export const FILES = [
   [11, 'Supply agreement v3.docx', 1], [12, 'Supply agreement v3 – markup.docx', 1], [13, 'Price schedule.xlsx', 1], [14, 'Closing checklist.docx', 1],
   [21, 'Delivery notes 2025.pdf', 2], [22, 'Photos of the warehouse.png', 2], [31, 'Letter to the supplier.docx', null], [32, 'Timeline.md', null],
   [33, 'Summary for the client.docx', null], [34, 'Hearing slides.pptx', null], [35, 'Costs.xlsx', null], [36, 'Statement of claim.pdf', null],
-].map(([id, name, parentId]) => ({ id, name, parentId, isFolder: id < 10, projectId: 42, fileSize: 24000, updatedAt: '2026-12-20T09:00:00' }))
+].map(([id, name, parentId]) => ({ id, name, parentId, isFolder: id < 10, fileType: id < 10 ? null : name.split('.').pop(), projectId: 42, fileSize: 24000, updatedAt: '2026-12-20T09:00:00' }))
+const NOTE = '# Timeline\n\n- 3 March 2025: supply agreement signed\n- 14 June 2025: first late delivery\n- 2 September 2025: notice of defects\n- 20 October 2025: claim filed\n'
 const PROJECTS = ['Harbour Trading v. Northline', 'Lease review, Riverside 12', 'Orchid Capital, Series A', 'Data protection audit'].map((name, i) => ({ id: 42 + i, name, userId: 7, myRole: 'OWNER', projectType: 'BLANK', createdAt: '2026-10-27T12:00:00', localRoot: `/made-up/${i}` }))
 
 const browser = await puppeteer.launch({ executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--use-mock-keychain', '--password-store=basic'] })
@@ -59,6 +60,7 @@ async function open({ theme = 'light', glass = 'off', window: see = true, wallpa
     if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers })
     let body = []
     const p = url.pathname
+    if (/\/(content|raw|download|preview)$/.test(p)) return req.respond({ status: 200, headers, contentType: 'text/markdown', body: NOTE })
     if (p === '/api/projects/42/files') body = url.searchParams.get('tree') === 'true' ? FILES : FILES.filter((f) => String(f.parentId ?? '') === (url.searchParams.get('parentId') || ''))
     else if (p === '/api/projects/42') body = PROJECTS[0]
     else if (p === '/api/projects/my') body = PROJECTS
@@ -75,7 +77,6 @@ async function open({ theme = 'light', glass = 'off', window: see = true, wallpa
   })
   await page.goto(`${base}/#/pages/project-overview/project-overview?id=42`, { waitUntil: 'networkidle2', timeout: 60000 })
   await page.waitForSelector('.project-switcher', { visible: true })
-  await page.evaluate(() => { [...document.querySelectorAll('.rail-btn')].find((b) => /Files|资源管理器|文件/.test(b.textContent))?.click() })
   await page.evaluate((src) => {
     const ground = document.createElement('div')
     ground.id = 'stand-in'
@@ -98,6 +99,23 @@ await Promise.all([0, 1, 2].map(async (lane) => {
     assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-glass-window')), shot.glass !== 'off')
     const name = `${shot.theme}-${shot.glass}-${shot.i}`
     await page.screenshot({ path: `${out}/${name}.png` })
+    const row = await page.$$('.sidebar-left .tree-item')
+    assert.ok(row.length > 4, 'the file tree is there')
+    await row[9].click()
+    await new Promise((done) => setTimeout(done, 300))
+    await page.screenshot({ path: `${out}/${name}-row.png` })
+    if (shot.i === 0) {
+      await page.click('.theme-btn')
+      await new Promise((done) => setTimeout(done, 400))
+      await page.screenshot({ path: `${out}/${name}-appearance.png` })
+      await page.click('.theme-menu-mask')
+      await row[5].click({ button: 'right' })
+      await new Promise((done) => setTimeout(done, 400))
+      await page.screenshot({ path: `${out}/${name}-context.png` })
+      await page.keyboard.press('Escape')
+      await page.mouse.click(1000, 450)
+      await new Promise((done) => setTimeout(done, 200))
+    }
     await page.click('.project-switcher')
     await new Promise((done) => setTimeout(done, 400))
     await page.screenshot({ path: `${out}/${name}-menu.png` })
