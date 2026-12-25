@@ -38,5 +38,5 @@ await sleep(3000); shot('01-open')
 fs.writeFileSync(path.join(out, 'state.json'), JSON.stringify(await page.evaluate(() => ({ url: location.href, text: document.body.innerText.slice(0, 1500), keys: Object.keys(localStorage) })), null, 1))
 const { default: run } = await import('./shots.mjs')
 try { await run({ page, browser, out, sleep, wall, shot, execFileSync, execFile, spawn }) } catch (e) { console.log('FAILED', e.stack); shot('99-failed') }
-if (process.env.PERF) { try { console.log(execFileSync('node', ['frontend/tests/desktop-e2e/glass-frame-cost.mjs', '19567', path.join(out, 'cost.json'), '5', '客户摘要'], { encoding: 'utf8', timeout: 400000 })) } catch (e) { console.log('perf', e.stdout, e.stderr) } shot('perf-end') }
+if (process.env.PERF) { try { console.log(execFileSync('node', ['frontend/tests/desktop-e2e/glass-frame-cost.mjs', '19567', path.join(out, 'cost.json'), '7', '客户摘要'], { encoding: 'utf8', timeout: 400000 })) } catch (e) { console.log('perf', e.stdout, e.stderr) } shot('perf-end') }
 app.kill(); await sleep(3000); process.exit(0)

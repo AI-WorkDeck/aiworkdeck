@@ -28,10 +28,16 @@ export default async function ({ page, out, sleep, wall, shot, spawn, execFileSy
   // every kind of menu, filmed while it opens
   const film = async (name, theme, open, shut) => {
     await set(theme, '通透'); wall('valley.jpg'); await sleep(1200)
-    const rec = spawn('/usr/sbin/screencapture', ['-v', '-V', '4', `${out}/open-${theme === '浅色' ? 'light' : 'dark'}-${name}.mov`], { stdio: 'inherit' }); const done = new Promise((r) => rec.on('exit', r)); await sleep(2200)
+    execFileSync('cliclick', ['m:1500,700']); await sleep(500); const rec = spawn('/usr/sbin/screencapture', ['-v', '-V', '4', `${out}/open-${theme === '浅色' ? 'light' : 'dark'}-${name}.mov`], { stdio: 'inherit' }); const done = new Promise((r) => rec.on('exit', r)); await sleep(2200)
     try { await open() } catch (e) { console.log('film', name, e.message) } await done; shot(`open-${theme === '浅色' ? 'light' : 'dark'}-${name}`); try { await shut() } catch (e) { console.log('shut', name, e.message) } await sleep(400)
   }
+  for (const skin of ['暮光', '极光', '水墨', 'Twilight', 'Aurora', 'Ink']) {
+    await page.click('.theme-btn'); await sleep(300); const ok = await page.evaluate((t) => { const e = [...document.querySelectorAll('.theme-skin-item')].find((e) => e.textContent.includes(t)); if (e) e.click(); return !!e }, skin); await close('.theme-menu-mask'); if (!ok) continue
+    for (const theme of ['浅色', '深色']) { await set(theme, '通透'); await page.click('.project-switcher'); await sleep(700); shot(`skin-${skin}-${theme === '浅色' ? 'light' : 'dark'}`); await close('.switcher-mask'); await sleep(200) }
+  }
+  await page.click('.theme-btn'); await sleep(300); await page.evaluate(() => document.querySelectorAll('.theme-skin-item')[0].click()); await close('.theme-menu-mask'); await sleep(500)
   for (const theme of ['浅色', '深色']) {
+    if (theme === '浅色') console.log('page', JSON.stringify(await page.evaluate(() => document.querySelector('.header-lang-picker')?.outerHTML.slice(0, 200))))
     await film('project', theme, () => page.click('.project-switcher'), () => close('.switcher-mask'))
     await film('appearance', theme, () => page.click('.theme-btn'), () => close('.theme-menu-mask'))
     await film('language', theme, () => page.click('.header-lang-picker .awd-lang-trigger'), () => page.click('.header-lang-picker .awd-lang-trigger'))
