@@ -20,6 +20,7 @@
 
 <script>
 import { ICONS } from '@/config/icons.js'
+import { FIRST_TASK_LABEL } from './firstTasks.js'
 
 export default {
   name: 'FirstTasks',
@@ -28,9 +29,9 @@ export default {
   computed: {
     tasks() {
       return [
-        { kind: 'contract', label: 'welcome.firstContract', icon: ICONS.docText },
-        { kind: 'law', label: 'welcome.firstLaw', icon: ICONS.search },
-        { kind: 'scan', label: 'welcome.firstScan', icon: ICONS.filePlus },
+        { kind: 'contract', label: FIRST_TASK_LABEL.contract, icon: ICONS.docText },
+        { kind: 'law', label: FIRST_TASK_LABEL.law, icon: ICONS.search },
+        { kind: 'scan', label: FIRST_TASK_LABEL.scan, icon: ICONS.filePlus },
       ]
     },
   },

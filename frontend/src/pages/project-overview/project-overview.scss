@@ -5509,13 +5509,29 @@ $color-accent: var(--awd-mint); // Mint Green
 .first-task-next {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--awd-border-subtle);
 }
 
+.first-task-next-title {
+  flex: 1;
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  color: var(--awd-text);
+}
+
+.first-task-next-more {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
 .first-task-next-go,
+.first-task-next-other,
 .first-task-next-close {
   margin: 0;
   border: 0;
@@ -5536,6 +5552,17 @@ $color-accent: var(--awd-mint); // Mint Green
   font-weight: 500;
 
   &:hover { background: var(--awd-accent-hover); }
+}
+
+.first-task-next-other {
+  padding: 4px 0;
+  background: none;
+  color: var(--awd-accent-text);
+  font-size: var(--awd-panel-fs);
+  text-align: start;
+
+  &:hover:not(:disabled) { text-decoration: underline; }
+  &:disabled { opacity: 0.55; cursor: default; }
 }
 
 .first-task-next-close {

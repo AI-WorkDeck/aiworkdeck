@@ -127,7 +127,7 @@ export default {
   "createFreeAccount": "Create a free account",
   "welcomeFootnote": "Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app.",
   sampleContractLabel: 'ลองกับสัญญาตัวอย่าง',
-  sampleContractNote: 'ตัวอย่างจะถูกใส่ในเอกสารเปล่านี้ เนื้อหาเป็นเรื่องสมมติ',
+  sampleContractNote: 'ตัวอย่างจะถูกใส่ในเอกสารเปล่านี้ เนื้อหาเป็นเรื่องสมมติ การใช้ AI และการค้นหาข้อมูลกฎหมายคิดค่าบริการตามปกติ',
   sampleContractText: 'ฉันเป็นตัวแทนผู้ซื้อ (Buyer) โปรดหาสามจุดในสัญญานี้ที่เสียเปรียบต่อผู้ซื้อมากที่สุด แล้วแก้ไขในเอกสารโดยติดตามการเปลี่ยนแปลง ให้เหตุผลจุดละหนึ่งประโยค และอ้างแหล่งกฎหมายที่ตรงที่สุดเพียงแหล่งเดียว แนบลิงก์ไปยังมาตราที่ตรงกันของ UCC (law.cornell.edu/ucc/2) ไม่ต้องค้นคว้าเพิ่มเติม',
   reviewOpenLabel: 'ดูไฟล์ที่ฉันเปิดอยู่',
   reviewOpenText: 'โปรดดูไฟล์ที่ฉันเปิดอยู่ บอกในสองประโยคว่าเป็นเอกสารอะไร แล้วชี้สามจุดที่ควรระวังมากที่สุดพร้อมอ้างข้อความเดิม ยังไม่ต้องแก้ไขไฟล์',

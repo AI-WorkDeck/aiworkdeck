@@ -127,7 +127,7 @@ export default {
   "createFreeAccount": "Crea un account gratuito",
   "welcomeFootnote": "Installazione gratuita. L'uso dell'IA utilizza Credits dal tuo account AI WorkDeck, lo stesso account dell'app desktop.",
   sampleContractLabel: 'Prova con un contratto di esempio',
-  sampleContractNote: 'L’esempio viene inserito in questo documento vuoto. Il contenuto è inventato.',
+  sampleContractNote: 'L’esempio viene inserito in questo documento vuoto. Il contenuto è inventato. L’uso dell’IA e le ricerche giuridiche vengono addebitati come di consueto.',
   sampleContractText: 'Rappresento l’acquirente (Buyer). Trova i tre punti di questo contratto più sfavorevoli all’acquirente e correggili nel documento con le revisioni. Motiva ogni modifica in una frase e cita solo la fonte giuridica più pertinente. Aggiungi il link alla sezione corrispondente dello UCC (law.cornell.edu/ucc/2). Non servono altre ricerche.',
   reviewOpenLabel: 'Guarda il file che ho aperto',
   reviewOpenText: 'Guarda il file che ho aperto. Spiega in due frasi che cos’è, poi indica i tre punti che richiedono più attenzione citando il testo. Non modificare ancora il file.',

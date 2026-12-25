@@ -28,13 +28,13 @@ test('shown until closed, or until all three were tried', () => {
   assert.equal(firstTasksOver(broken), false)
 })
 
-test('the Welcome tab offers them only to somebody with no project, no client role and nothing open', async () => {
+test('the Welcome tab offers them only to somebody without projects, with nothing or the scratch workspace open', async () => {
   const src = readFileSync(new URL('../../src/components/welcome/WelcomePane.vue', import.meta.url), 'utf8')
   const rule = src.match(/showFirstTasks\(\) \{\s*return ([^\n]+)/)[1]
   const show = new Function(`return ${rule}`)
-  const base = { firstTasksOver: false, inProject: false, isClientUser: false, recentState: 'ready', allProjects: [] }
+  const base = { firstTasksOver: false, firstTasksHere: true, isClientUser: false, recentState: 'ready', allProjects: [] }
   assert.equal(show.call(base), true)
-  for (const change of [{ firstTasksOver: true }, { inProject: true }, { isClientUser: true }, { recentState: 'loading' }, { recentState: 'error' }, { allProjects: [{ id: 1 }] }]) {
+  for (const change of [{ firstTasksOver: true }, { firstTasksHere: false }, { isClientUser: true }, { recentState: 'loading' }, { recentState: 'error' }, { allProjects: [{ id: 1 }] }]) {
     assert.equal(show.call({ ...base, ...change }), false, JSON.stringify(change))
   }
 })
@@ -42,6 +42,7 @@ test('the Welcome tab offers them only to somebody with no project, no client ro
 test('both Welcome panes start the tasks', () => {
   const src = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
   assert.equal(src.match(/@start-first-task="startFirstTask"/g).length, 2)
+  assert.equal(src.match(/:first-tasks-here="firstTasksHere"/g).length, 2)
 })
 
 test('in every language the samples ask for links to the sources, and the add-in asks the same', async () => {
@@ -54,6 +55,7 @@ test('in every language the samples ask for links to the sources, and the add-in
     const { default: words } = await import(new URL(`${code}/welcome.js`, locales))
     assert.match(words.firstContractPrompt, link, code)
     assert.match(words.firstLawPrompt, link, code)
+    assert.match(words.firstOwnPrompt, link, code)
     if (!code.startsWith('zh')) assert.match(words.firstContractPrompt, /law\.cornell\.edu\/ucc\/2/, code)
     const addin = readFileSync(new URL(`../../../office-addin/taskpane/locales/${code}.js`, import.meta.url), 'utf8')
     assert.ok(addin.includes(words.firstContractPrompt), code)

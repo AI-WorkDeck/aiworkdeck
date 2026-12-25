@@ -159,18 +159,20 @@ export async function createProject({ serverUrl, token }, name) {
  * 我在本项目的历史会话列表（GET /api/ai/conversations?projectId=，user-scoped 裸数组）。
  * 每条：{conversationId, title, lastMessage, updatedAt, runStatus}（title 是 LLM 生成的，
  * 可能为空）。失败静默回空数组——历史列表拿不到不该打断当前对话（dev-board#148）。
+ * strict：失败抛错，给要分清「没有」和「没拿到」的调用方。
  */
-export async function fetchConversations({ serverUrl, token }, projectId) {
+export async function fetchConversations({ serverUrl, token }, projectId, { strict = false } = {}) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base || !projectId) return []
   try {
     const resp = await cloudFetch(
       `${base}/api/ai/conversations?projectId=${encodeURIComponent(projectId)}`,
       { headers: headers(token) })
-    if (!resp.ok) return []
+    if (!resp.ok) throw new Error(`conversations ${resp.status}`)
     const data = await resp.json()
     return Array.isArray(data) ? data : []
   } catch (e) {
+    if (strict) throw e
     return []
   }
 }

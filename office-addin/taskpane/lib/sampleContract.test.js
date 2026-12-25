@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test, { afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { insertSampleContract, wordDocumentIsBlank } from './sampleContract.js'
+import { insertSampleContract, isFirstUse, wordDocumentIsBlank } from './sampleContract.js'
 
 function word({ text = '', pictures = 0, tables = 0, mode = 'TrackAll' } = {}) {
   const log = []
@@ -46,4 +46,24 @@ test('a document with content is never touched', async () => {
   const log = word({ text: 'client text' })
   await assert.rejects(insertSampleContract(false))
   assert.deepEqual(log, [])
+})
+
+test('only the workspace of the add-in itself, without conversations, means a new user', async () => {
+  const asked = []
+  const list = items => async (options) => { asked.push(options); return items }
+  assert.equal(await isFirstUse(true, list([])), true)
+  assert.equal(await isFirstUse(true, list([{}])), false)
+  assert.deepEqual(asked, [{ strict: true }, { strict: true }])
+  // A matter of the user is never asked, and a list that did not load is not an empty one
+  assert.equal(await isFirstUse(false, list([])), null)
+  assert.equal(asked.length, 2)
+  assert.equal(await isFirstUse(true, async () => { throw new Error('offline') }), null)
+})
+
+test('a conversation list that did not load says so when asked to', async () => {
+  const { fetchConversations } = await import('./api.js')
+  const settings = { serverUrl: 'http://127.0.0.1:1', token: 'x' }
+  globalThis.fetch = async () => ({ ok: false, status: 500, headers: new Headers() })
+  assert.deepEqual(await fetchConversations(settings, 1), [])
+  await assert.rejects(fetchConversations(settings, 1, { strict: true }))
 })

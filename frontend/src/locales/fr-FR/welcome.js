@@ -44,12 +44,13 @@ export default {
   "firstContract": "Relire un contrat",
   "firstLaw": "Trouver les textes et la jurisprudence sur une question",
   "firstScan": "Transformer un scan en fichier Word modifiable",
-  "firstNote": "Les fichiers sont prêts et leur contenu est fictif. L’utilisation de l’IA est facturée comme d’habitude.",
+  "firstNote": "Les fichiers sont prêts et leur contenu est fictif. L’utilisation de l’IA et les recherches juridiques sont facturées comme d’habitude.",
   "firstClose": "Ne plus afficher",
   "firstNextFile": "Utiliser votre propre fichier",
   "firstNextQuestion": "Poser votre propre question",
   "firstFailed": "Impossible d’ouvrir l’exemple. Veuillez réessayer.",
+  "firstNotReady": "Le document n’est pas encore ouvert : rien n’a été envoyé ni facturé. Réessayez une fois qu’il est ouvert.",
   "firstContractPrompt": "Je représente l’acheteur (Buyer). Trouvez les trois points de ce contrat les plus défavorables à l’acheteur et corrigez-les dans le document en suivi des modifications. Justifiez chaque modification en une phrase et ne citez que la source juridique la plus pertinente. Ajoutez le lien vers l’article correspondant du UCC (law.cornell.edu/ucc/2). Aucune autre recherche n’est nécessaire.",
   "firstLawPrompt": "Un employeur peut-il faire appliquer une clause de non-concurrence à un ancien salarié en droit californien ? Citez seulement les deux textes les plus importants et une décision, avec un lien vers chaque source.",
-  "firstOwnPrompt": "Je représente (indiquez la partie). Trouvez les trois points de ce document les plus défavorables à mon client et corrigez-les dans le document en suivi des modifications. Expliquez ensuite chaque modification avec son fondement juridique et sa source."
+  "firstOwnPrompt": "Je représente (indiquez la partie). Trouvez les trois points de ce document les plus défavorables à mon client et corrigez-les dans le document en suivi des modifications. Expliquez ensuite chaque modification avec son fondement juridique et sa source. Appliquez le droit qui régit ce document. S’il n’en indique aucun, dites-le et demandez-moi. Ajoutez un lien vers chaque source."
 }

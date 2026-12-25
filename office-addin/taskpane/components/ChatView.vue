@@ -400,7 +400,7 @@ import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName, hos
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
 import { postDictate } from '../lib/api.js'
 import { t, currentLang } from '../lib/i18n.js'
-import { wordDocumentIsBlank, insertSampleContract } from '../lib/sampleContract.js'
+import { wordDocumentIsBlank, insertSampleContract, isFirstUse } from '../lib/sampleContract.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
 import { rechargeUrl, signUpUrl, openExternal } from '../lib/site.js'
@@ -451,6 +451,8 @@ function steerReceiptText(receipt) {
 const props = defineProps({
   settings: { type: Object, required: true },
   projectId: { type: String, default: '' },
+  /** The add-in's own workspace is selected, not a matter of the user */
+  defaultProject: { type: Boolean, default: false },
   configured: { type: Boolean, default: false }
 })
 const emit = defineEmits(['need-settings'])
@@ -789,12 +791,13 @@ async function refreshBlank() {
 
 async function checkFirstUse() {
   try { if (localStorage.getItem(FIRST_USE_KEY)) return } catch (e) { return }
+  const project = props.projectId
   blankDocument.value = await wordDocumentIsBlank()
   if (blankDocument.value === null) return
-  try {
-    if ((await loadConversationList()).length) return endFirstUse()
-  } catch (e) { /* offline: the person may still be new */ }
-  firstUse.value = true
+  const isNew = await isFirstUse(props.defaultProject, loadConversationList)
+  if (project !== props.projectId || messages.value.length) return
+  if (isNew === false) endFirstUse()
+  firstUse.value = isNew === true
 }
 
 function endFirstUse() {
@@ -803,7 +806,7 @@ function endFirstUse() {
 }
 
 async function startSample() {
-  if (sampleBusy.value) return
+  if (sampleBusy.value || !props.defaultProject) return
   sampleBusy.value = true
   try {
     await insertSampleContract(currentLang === 'zh')
@@ -816,8 +819,10 @@ async function startSample() {
   }
 }
 
-watch([() => props.configured, () => messages.value.length], ([ready, count]) => {
-  if (count) { if (firstUse.value) endFirstUse() } else if (ready) checkFirstUse()
+watch([() => props.configured, () => messages.value.length, () => props.projectId, () => props.defaultProject], ([ready, count, , ownWorkspace]) => {
+  if (count) { if (firstUse.value) endFirstUse(); return }
+  firstUse.value = false
+  if (ready && ownWorkspace) checkFirstUse()
 }, { immediate: true })
 
 async function sendQuick(text) {

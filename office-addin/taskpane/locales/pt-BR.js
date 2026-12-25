@@ -127,7 +127,7 @@ export default {
   "createFreeAccount": "Criar uma conta gratuita",
   "welcomeFootnote": "Instalação gratuita. O uso da IA consome Credits da sua conta AI WorkDeck, a mesma conta do aplicativo de desktop.",
   sampleContractLabel: 'Experimentar com um contrato de exemplo',
-  sampleContractNote: 'O exemplo é inserido neste documento em branco. O conteúdo é fictício.',
+  sampleContractNote: 'O exemplo é inserido neste documento em branco. O conteúdo é fictício. O uso de IA e as pesquisas jurídicas são cobrados normalmente.',
   sampleContractText: 'Represento o comprador (Buyer). Encontre os três pontos deste contrato mais prejudiciais ao comprador e corrija-os no documento com controle de alterações. Justifique cada alteração em uma frase e cite apenas a fonte jurídica mais relevante. Inclua o link da seção correspondente do UCC (law.cornell.edu/ucc/2). Não é preciso pesquisar mais nada.',
   reviewOpenLabel: 'Ver o arquivo que está aberto',
   reviewOpenText: 'Veja o arquivo que está aberto. Diga em duas frases o que ele é e aponte os três pontos que mais exigem atenção, citando o texto de cada um. Não altere o arquivo ainda.',

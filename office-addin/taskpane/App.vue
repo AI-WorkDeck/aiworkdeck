@@ -218,6 +218,7 @@
         v-else
         :settings="settings"
         :project-id="projectId"
+        :default-project="defaultProject"
         :configured="configured"
         @need-settings="view = 'settings'"
       />
@@ -310,6 +311,8 @@ const projectsError = ref(false)
 /** 该账号其它设备的项目目录（dev-board#250），供下拉渲染远程设备分组 */
 const remoteDevices = ref([])
 const projectId = ref(settings.projectId || '')
+// The workspace the add-in makes for itself (ensure-addin-default), not a matter of the user
+const defaultProject = computed(() => projects.value.find(p => String(p.id) === projectId.value)?.projectType === 'SCRATCH')
 /** 归档绑定映射（dev-board#297）：影子项目 id → {deviceId, projectKey, name, deviceName} */
 const archiveLinks = ref(loadArchiveLinks())
 const archiveHint = ref('')

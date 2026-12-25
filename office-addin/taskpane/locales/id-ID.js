@@ -127,7 +127,7 @@ export default {
   "createFreeAccount": "Buat akun gratis",
   "welcomeFootnote": "Gratis untuk dipasang. Penggunaan AI menggunakan Credits dari akun AI WorkDeck Anda, akun yang sama dengan aplikasi desktop.",
   sampleContractLabel: 'Coba dengan kontrak contoh',
-  sampleContractNote: 'Contoh dimasukkan ke dokumen kosong ini. Isinya rekaan.',
+  sampleContractNote: 'Contoh dimasukkan ke dokumen kosong ini. Isinya rekaan. Penggunaan AI dan pencarian hukum dikenai biaya seperti biasa.',
   sampleContractText: 'Saya mewakili pembeli (Buyer). Temukan tiga hal dalam kontrak ini yang paling merugikan pembeli dan perbaiki langsung di dokumen sebagai perubahan terlacak. Beri alasan satu kalimat untuk setiap perubahan dan kutip hanya satu sumber hukum yang paling relevan. Sertakan tautan ke pasal UCC yang sesuai (law.cornell.edu/ucc/2). Tidak perlu riset lain.',
   reviewOpenLabel: 'Lihat berkas yang sedang saya buka',
   reviewOpenText: 'Lihat berkas yang sedang saya buka. Jelaskan dalam dua kalimat apa isinya, lalu tunjukkan tiga hal yang paling perlu diperhatikan beserta kutipannya. Jangan ubah berkasnya dulu.',

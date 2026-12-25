@@ -44,12 +44,13 @@ export default {
   "firstContract": "Een contract beoordelen",
   "firstLaw": "Wetgeving en rechtspraak bij een vraag vinden",
   "firstScan": "Van een scan een bewerkbaar Word-bestand maken",
-  "firstNote": "De bestanden staan klaar en de inhoud is verzonnen. AI-gebruik wordt zoals gewoonlijk in rekening gebracht.",
+  "firstNote": "De bestanden staan klaar en de inhoud is verzonnen. AI-gebruik en juridische zoekopdrachten worden zoals gewoonlijk in rekening gebracht.",
   "firstClose": "Niet meer tonen",
   "firstNextFile": "Gebruik uw eigen bestand",
   "firstNextQuestion": "Stel uw eigen vraag",
   "firstFailed": "Het voorbeeld kon niet worden geopend. Probeer het opnieuw.",
+  "firstNotReady": "Het document is nog niet geopend. Er is niets verzonden of in rekening gebracht. Probeer het opnieuw zodra het open is.",
   "firstContractPrompt": "Ik treed op voor de koper (Buyer). Zoek de drie punten in dit contract die het nadeligst zijn voor de koper en verbeter ze in het document als bijgehouden wijzigingen. Geef per wijziging één zin uitleg en noem alleen de belangrijkste rechtsbron. Voeg een link toe naar het bijbehorende artikel van de UCC (law.cornell.edu/ucc/2). Verder onderzoek is niet nodig.",
   "firstLawPrompt": "Kan een werkgever naar Californisch recht een concurrentiebeding afdwingen tegen een voormalige werknemer? Noem alleen de twee belangrijkste wetsartikelen en één uitspraak, elk met een link naar de bron.",
-  "firstOwnPrompt": "Ik treed op voor (noem de partij). Zoek de drie punten in dit document die het nadeligst zijn voor mijn cliënt en verbeter ze in het document als bijgehouden wijzigingen. Licht daarna elke wijziging toe met de rechtsgrond en de bron."
+  "firstOwnPrompt": "Ik treed op voor (noem de partij). Zoek de drie punten in dit document die het nadeligst zijn voor mijn cliënt en verbeter ze in het document als bijgehouden wijzigingen. Licht daarna elke wijziging toe met de rechtsgrond en de bron. Pas het recht toe dat op dit document van toepassing is. Noemt het er geen, zeg dat dan en vraag het mij. Voeg een link naar elke bron toe."
 }

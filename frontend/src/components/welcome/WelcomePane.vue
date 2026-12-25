@@ -33,7 +33,7 @@
         <text class="welcome-reviews-open">{{ $t('workbench.reviewsOpen') }}</text>
       </view>
 
-      <FirstTasks v-if="showFirstTasks" :busy="firstTaskBusy" @start="$emit('start-first-task', $event)" @close="endFirstTasks" />
+      <FirstTasks v-if="showFirstTasks" :busy="firstTaskBusy" @start="$emit('start-first-task', $event, quickPrompt)" @close="endFirstTasks" />
 
       <!-- 项目已打开时只留右侧 AI 面板一个提问框；这里退成一排快捷按钮（dev-board#2460 owner 定） -->
       <view v-if="!isClientUser" class="welcome-quick-chat" :class="{ 'is-tools-only': inProject }" @keydown.esc="showModelDropdown = false">
@@ -249,6 +249,8 @@ export default {
     reviewCount: { type: Number, default: null },
     /** A first task is being opened: no second click */
     firstTaskBusy: { type: Boolean, default: false },
+    /** No project open, or the scratch workspace, where the samples are kept */
+    firstTasksHere: { type: Boolean, default: false },
   },
   emits: ['start-first-task', 'new-project', 'open-folder', 'open-file', 'open-url', 'activate-current-project', 'project-renamed', 'open-client-workspace', 'update:show-on-startup', 'create-project', 'open-local-folder', 'open-loose-files', 'open-project', 'start-chat', 'quick-create-doc', 'start-recording', 'open-components', 'dismiss-components', 'open-reviews'],
   data() {
@@ -272,7 +274,7 @@ export default {
   },
   computed: {
     showFirstTasks() {
-      return !this.firstTasksOver && !this.inProject && !this.isClientUser && this.recentState === 'ready' && !this.allProjects.length
+      return !this.firstTasksOver && this.firstTasksHere && !this.isClientUser && this.recentState === 'ready' && !this.allProjects.length
     },
     inProject() {
       return this.currentProjectId != null

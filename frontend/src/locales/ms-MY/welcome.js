@@ -44,12 +44,13 @@ export default {
   "firstContract": "Semak kontrak",
   "firstLaw": "Cari undang-undang dan kes bagi satu soalan",
   "firstScan": "Tukar imbasan kepada fail Word yang boleh diedit",
-  "firstNote": "Fail sudah sedia dan kandungannya rekaan. Penggunaan AI dicaj seperti biasa.",
+  "firstNote": "Fail sudah sedia dan kandungannya rekaan. Penggunaan AI dan carian undang-undang dicaj seperti biasa.",
   "firstClose": "Jangan tunjukkan lagi",
   "firstNextFile": "Gunakan fail anda sendiri",
   "firstNextQuestion": "Tanya soalan anda sendiri",
   "firstFailed": "Contoh tidak dapat dibuka. Sila cuba lagi.",
+  "firstNotReady": "Dokumen belum dibuka, jadi tiada apa-apa dihantar atau dicaj. Cuba lagi selepas dokumen dibuka.",
   "firstContractPrompt": "Saya mewakili pembeli (Buyer). Cari tiga perkara dalam kontrak ini yang paling merugikan pembeli dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Beri alasan satu ayat bagi setiap perubahan dan petik hanya satu sumber undang-undang yang paling berkaitan. Sertakan pautan ke seksyen UCC yang sepadan (law.cornell.edu/ucc/2). Tiada penyelidikan lain diperlukan.",
   "firstLawPrompt": "Di bawah undang-undang California, bolehkah majikan menguatkuasakan klausa larangan bersaing terhadap bekas pekerja? Petik hanya dua peruntukan paling penting dan satu kes, dengan pautan ke setiap sumber.",
-  "firstOwnPrompt": "Saya mewakili (nyatakan pihak). Cari tiga perkara dalam dokumen ini yang paling merugikan klien saya dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Kemudian terangkan setiap perubahan berserta asas undang-undang dan sumbernya."
+  "firstOwnPrompt": "Saya mewakili (nyatakan pihak). Cari tiga perkara dalam dokumen ini yang paling merugikan klien saya dan betulkan terus dalam dokumen sebagai perubahan yang dijejaki. Kemudian terangkan setiap perubahan berserta asas undang-undang dan sumbernya. Gunakan undang-undang yang mengawal dokumen ini. Jika tiada dinyatakan, beritahu saya dan tanya saya. Sertakan pautan ke setiap sumber."
 }

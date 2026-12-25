@@ -127,7 +127,7 @@ export default {
   "createFreeAccount": "Kostenloses Konto erstellen",
   "welcomeFootnote": "Kostenlose Installation. Die KI-Nutzung entnimmt Credits Ihrem AI WorkDeck-Konto – demselben Konto wie die Desktop-App.",
   sampleContractLabel: 'Mit einem Mustervertrag ausprobieren',
-  sampleContractNote: 'Das Muster wird in dieses leere Dokument eingefügt. Der Inhalt ist erfunden.',
+  sampleContractNote: 'Das Muster wird in dieses leere Dokument eingefügt. Der Inhalt ist erfunden. KI-Nutzung und juristische Recherchen werden wie üblich berechnet.',
   sampleContractText: 'Ich vertrete den Käufer (Buyer). Finden Sie die drei Punkte in diesem Vertrag, die für den Käufer am nachteiligsten sind, und korrigieren Sie sie im Dokument als nachverfolgte Änderungen. Begründen Sie jede Änderung in einem Satz und nennen Sie jeweils nur die wichtigste Rechtsquelle. Verlinken Sie den passenden Abschnitt des UCC (law.cornell.edu/ucc/2). Weitere Recherche ist nicht nötig.',
   reviewOpenLabel: 'Meine geöffnete Datei ansehen',
   reviewOpenText: 'Sehen Sie sich meine geöffnete Datei an. Sagen Sie in zwei Sätzen, was sie ist, und nennen Sie dann die drei wichtigsten Punkte jeweils mit Zitat. Ändern Sie die Datei noch nicht.',

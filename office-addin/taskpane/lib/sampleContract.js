@@ -20,6 +20,19 @@ export async function wordDocumentIsBlank() {
   }
 }
 
+/**
+ * Is this person new? Only the add-in's own workspace can say so: a matter without conversations is
+ * still a matter, and the sample must not be saved in it. null = not known, so nothing is offered.
+ */
+export async function isFirstUse(defaultProject, loadConversations) {
+  if (!defaultProject) return null
+  try {
+    return !(await loadConversations({ strict: true })).length
+  } catch (e) {
+    return null
+  }
+}
+
 /** Adds the sample to a blank document. Throws when the document is not blank any more. */
 export async function insertSampleContract(chinese) {
   if (await wordDocumentIsBlank() !== true) throw new Error('document is not blank')

@@ -7,35 +7,57 @@ import { createSampleFile } from '@/services/api.js'
 import { requireAccount } from '@/utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
 import { uniStorage } from '@/utils/uniStorage.js'
-import { closeFirstTasks, noteFirstTaskTried } from '@/components/welcome/firstTasks.js'
+import { closeFirstTasks, FIRST_TASK_LABEL, firstTasksLeft, noteFirstTaskTried } from '@/components/welcome/firstTasks.js'
 
-const ACCEPT = { contract: '.docx,.doc,.pdf', scan: '.pdf,.jpg,.jpeg,.png' }
+// The own contract is changed with tracked changes, which only the document editor can make: no PDF
+const ACCEPT = { contract: '.docx,.doc', scan: '.pdf,.jpg,.jpeg,.png' }
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 export default {
   data() {
     return {
       firstTaskBusy: false,
-      /** { kind, sawRun, done } while a sample is on screen; null = none */
+      /**
+       * The sample on screen; null = none. fileId: the contract; sawRun: the AI has started, in `conversation`;
+       * done: there is a result; failed: it ended without one; left: the samples still to try.
+       */
       firstTask: null,
     }
   },
+  computed: {
+    /** Samples never go into a project or the loose files of the user, only into the scratch workspace */
+    firstTasksHere() { return !this.hasProject || this.isScratchWorkspace },
+    firstTaskLabels: () => FIRST_TASK_LABEL,
+  },
+  beforeUnmount() { this.firstTask = null }, // ends a wait for the editor
   methods: {
-    async startFirstTask(kind) {
-      if (this.firstTaskBusy) return
+    async startFirstTask(kind, typed = '') {
+      if (this.firstTaskBusy || !this.firstTasksHere) return
+      if (this.$refs.chatInterface?.menuState?.().aiRunning) {
+        uni.showToast({ title: this.$t('chat.busyToast'), icon: 'none' })
+        return
+      }
       this.firstTaskBusy = true
+      let task = null
       try {
         if (!(await requireAccount({ reason: 'ai' }))) return
-        const file = await this.openFirstTaskChat(kind !== 'law', async () => {
-          if (kind === 'law') return null
+        if (!(await this.openFirstTaskChat(kind !== 'law', typed))) return
+        this.firstTask = { kind, fileId: null, conversation: null, sawRun: false, done: false, failed: false, left: [] }
+        task = this.firstTask
+        let file = null
+        if (kind !== 'law') {
           const res = await createSampleFile(this.projectId, kind)
-          return (res && res.data) || res
-        })
-        if (file === false) return
-        this.firstTask = { kind, sawRun: false, done: false }
-        noteFirstTaskTried(uniStorage, kind)
-        await this.runFirstTask(kind, file, kind === 'contract' ? 'welcome.firstContractPrompt' : 'welcome.firstLawPrompt')
+          file = (res && res.data) || res
+          task.fileId = String(file.id)
+          await this.loadChatWorkspaceFiles()
+          if (this.$refs.fileTree?.loadFiles) await this.$refs.fileTree.loadFiles()
+        }
+        if (this.firstTask !== task) return
+        if (kind === 'scan') await this.runScanSample(task, file)
+        else if (kind === 'contract') await this.runContractSample(task, file)
+        else await this.sendFirstTask(task, this.$t('welcome.firstLawPrompt'))
       } catch (error) {
-        this.firstTask = null
+        if (task) this.settleFirstTask(task, false)
         uni.showToast({ title: errorText(error, this.$t('welcome.firstFailed')), icon: 'none' })
       } finally {
         this.firstTaskBusy = false
@@ -43,65 +65,106 @@ export default {
     },
 
     /** Chat view on the scratch workspace with an empty conversation. false = could not open. */
-    async openFirstTaskChat(openCanvas, makeFile) {
+    async openFirstTaskChat(openCanvas, typed) {
       if (!(await this.switchViewMode('chat', { openCanvas }))) return false
+      if (!this.isScratchWorkspace) return false
       await this.$nextTick()
-      for (let i = 0; i < 50 && !this.$refs.chatInterface?.sendQuickPrompt; i++) {
-        await new Promise(resolve => setTimeout(resolve, 100))
-      }
+      for (let i = 0; i < 50 && !this.$refs.chatInterface?.sendQuickPrompt; i++) await pause(100)
       this.restoredLastConversation = true
       this.handleChatSidebarNewChat()
-      const file = await makeFile()
-      if (file) {
-        await this.loadChatWorkspaceFiles()
-        if (this.$refs.fileTree?.loadFiles) await this.$refs.fileTree.loadFiles()
-      }
-      return file
+      // What was typed on the Welcome tab moves to the chat box, next to anything already there
+      const chat = this.$refs.chatInterface
+      // An unsent sample request from an earlier try is not the user's text
+      if (chat?.composerText?.() === this.$t('welcome.firstContractPrompt')) chat.fillComposer('')
+      if (typed.trim()) chat?.fillComposer?.([chat.composerText(), typed.trim()].filter(Boolean).join('\n'))
+      return true
     },
 
-    async runFirstTask(kind, file, promptKey) {
-      if (kind === 'scan') {
-        const before = this.chatWorkspaceFiles.length
-        await this.onExplorerOcr({ action: 'layoutDocx', items: [file] })
-        await this.loadChatWorkspaceFiles()
-        // Declined or failed: nothing was made, and the recognition dialog has said why
-        if (this.firstTask && this.chatWorkspaceFiles.length > before) this.firstTask.done = true
+    async runScanSample(task, file) {
+      const before = this.chatWorkspaceFiles.length
+      await this.onExplorerOcr({ action: 'layoutDocx', items: [file] })
+      await this.loadChatWorkspaceFiles()
+      // Declined or failed: nothing was made, and the recognition dialog has said why
+      this.settleFirstTask(task, this.chatWorkspaceFiles.length > before)
+    },
+
+    async runContractSample(task, file) {
+      const chat = this.$refs.chatInterface
+      const prompt = this.$t('welcome.firstContractPrompt')
+      this.openFile(file)
+      // An empty box shows what is about to happen while the editor starts. The user's own words stay.
+      const shown = !chat.composerText()
+      if (shown) chat.fillComposer(prompt)
+      const ready = await this.editorReadyFor(task)
+      if (this.firstTask !== task || task.sawRun) return // left, closed, or already sent by hand
+      if (chat.currentConversationId || !this.sampleInFront(task)) { this.firstTask = null; return } // moved on
+      if (shown && chat.composerText() !== prompt) return // changed or deleted: theirs to send
+      if (!ready) {
+        this.settleFirstTask(task, false)
+        uni.showToast({ title: this.$t('welcome.firstNotReady'), icon: 'none', duration: 5000 })
         return
       }
+      await this.sendFirstTask(task, prompt, shown)
+    },
+
+    /** A box with the user's own words in it is not touched: the request then goes out beside it. */
+    async sendFirstTask(task, prompt, shown = false) {
       const chat = this.$refs.chatInterface
-      if (file) {
-        this.openFile(file)
-        chat?.fillComposer?.(this.$t(promptKey)) // shows what is about to happen while the editor starts
-        await this.editorReadyFor(file)
-        if (chat?.menuState?.().aiRunning) return // already sent by hand
+      if (shown || !chat.composerText()) return chat.sendQuickPrompt(prompt)
+      const sent = await chat.sendExternalPrompt(prompt, task.fileId ? { fileId: task.fileId } : {})
+      if (!sent && !task.sawRun) this.settleFirstTask(task, false)
+    },
+
+    /** The document the chat would hand to the AI now is the sample */
+    sampleInFront(task) {
+      return !!task.fileId && String(this.currentActiveTab?.id) === task.fileId
+    },
+
+    /** true once the sample can be read and changed; false when it did not open in the editor's own time */
+    async editorReadyFor(task) {
+      const started = Date.now()
+      let limit = 90000
+      const open = () => [...this.leftFiles, ...this.rightFiles].some(tab => String(tab.id) === task.fileId)
+      while (this.firstTask === task && open()) {
+        const map = this.getLibreExecutorMap()
+        const key = Object.keys(map).find(k => k.endsWith(`:${task.fileId}`))
+        if (key) return !this.libreLoadFailureOf(map[key])
+        const booting = this.libreBootingInstances().find(editor => String(editor.fileId) === task.fileId)
+        if (booting) limit = Math.max(limit, booting.budgetMs)
+        if (Date.now() - started > limit) return false
+        await pause(250)
       }
-      // The user may have moved on while the editor was starting
-      if (this.firstTask?.kind !== kind || (file && !this.fileStillOpen(file))) { this.firstTask = null; return }
-      chat?.sendQuickPrompt?.(this.$t(promptKey))
+      return false
     },
 
-    fileStillOpen(file) {
-      return [...this.leftFiles, ...this.rightFiles].some(tab => String(tab.id) === String(file.id))
+    settleFirstTask(task, ok) {
+      if (this.firstTask !== task) return
+      if (ok) noteFirstTaskTried(uniStorage, task.kind)
+      task.done = ok
+      task.failed = !ok
+      task.left = firstTasksLeft(uniStorage)
     },
 
-    /** The first start of the editor takes a while; asked too early, the AI finds no document to read. */
-    async editorReadyFor(file) {
-      if (!this.libreOfficePreferred) return
-      const ready = () => Object.keys(this.getLibreExecutorMap()).some(key => key.endsWith(`:${file.id}`))
-      for (let i = 0; i < 360 && !ready() && this.fileStillOpen(file); i++) {
-        await new Promise(resolve => setTimeout(resolve, 250))
-      }
-    },
-
-    /** The chat panel reports start and stop; the next step appears after an answer, not after an error. */
+    /** The chat panel reports start and stop. Only a finished answer is a result, an error is not. */
     async noteFirstTaskProgress() {
-      const state = () => this.$refs.chatInterface?.menuState?.() || {}
+      const chat = this.$refs.chatInterface
       const task = this.firstTask
-      if (!task || task.done || task.kind === 'scan') return
-      if (state().aiRunning) { task.sawRun = true; return }
+      if (!task || task.done || task.kind === 'scan' || !chat?.menuState) return
+      if (chat.menuState().aiRunning) {
+        if (!task.sawRun) {
+          // Another question, asked while the sample was still opening
+          if (task.kind === 'contract' && !this.sampleInFront(task)) { this.firstTask = null; return }
+          task.sawRun = true
+          task.conversation = chat.currentConversationId
+        }
+        task.failed = false
+        return
+      }
       if (!task.sawRun) return
       await this.$nextTick()
-      if (state().lastAnswerOk) task.done = true
+      const { aiRunning, lastAnswer } = chat.menuState()
+      if (aiRunning || chat.currentConversationId !== task.conversation || lastAnswer === 'waiting') return
+      this.settleFirstTask(task, lastAnswer === 'finished')
     },
 
     /** 「换成你自己的文件」 / 「问你自己的问题」 */
@@ -135,8 +198,9 @@ export default {
       if (kind === 'scan') return this.onExplorerOcr({ action: 'layoutDocx', items: [file] })
       this.openFile(file)
       // The side the user acts for is theirs to say, so this one waits in the box
-      this.$refs.chatInterface?.fillComposer?.(this.$t('welcome.firstOwnPrompt'))
-      this.$refs.chatInterface?.focusComposer?.()
+      const chat = this.$refs.chatInterface
+      if (chat && !chat.composerText()) chat.fillComposer(this.$t('welcome.firstOwnPrompt'))
+      chat?.focusComposer?.()
     },
 
     endFirstTask() {

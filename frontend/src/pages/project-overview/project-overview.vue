@@ -1530,6 +1530,7 @@
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
                       :first-task-busy="firstTaskBusy"
+                      :first-tasks-here="firstTasksHere"
                       @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
@@ -1840,6 +1841,7 @@
                       @update:show-on-startup="setShowWelcomeOnStartup"
                       @start-chat="handleWelcomeStartChat"
                       :first-task-busy="firstTaskBusy"
+                      :first-tasks-here="firstTasksHere"
                       @start-first-task="startFirstTask"
                       @quick-create-doc="handleWelcomeQuickCreateDoc"
                       :can-start-recording="permissionUserLoaded && !isClientView && (!hasProject || canWriteProject)"
@@ -2031,9 +2033,13 @@
               </view>
             </view>
 
-            <view v-if="firstTask && firstTask.done && rightPaneKey === 'ai' && !showAssignmentsDrawer" class="first-task-next" role="status">
-              <component :is="'button'" type="button" class="first-task-next-go" @click="startOwnTask">{{ $t(firstTask.kind === 'law' ? 'welcome.firstNextQuestion' : 'welcome.firstNextFile') }}</component>
+            <view v-if="firstTask && (firstTask.done || firstTask.failed) && rightPaneKey === 'ai' && !showAssignmentsDrawer" class="first-task-next" role="status">
+              <component v-if="firstTask.done" :is="'button'" type="button" class="first-task-next-go" @click="startOwnTask">{{ $t(firstTask.kind === 'law' ? 'welcome.firstNextQuestion' : 'welcome.firstNextFile') }}</component>
+              <text v-else class="first-task-next-title">{{ $t('welcome.firstTitle') }}</text>
               <component :is="'button'" type="button" class="first-task-next-close" :title="$t('welcome.firstClose')" :aria-label="$t('welcome.firstClose')" @click="endFirstTask">×</component>
+              <view v-if="firstTask.left.length" class="first-task-next-more">
+                <component :is="'button'" v-for="kind in firstTask.left" :key="kind" type="button" class="first-task-next-other" :data-first-task="kind" :disabled="firstTaskBusy" @click="startFirstTask(kind)">{{ $t(firstTaskLabels[kind]) }}</component>
+              </view>
             </view>
 
             <!-- ChatInterface Integration -->

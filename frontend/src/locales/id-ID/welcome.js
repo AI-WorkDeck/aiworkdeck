@@ -44,12 +44,13 @@ export default {
   "firstContract": "Tinjau kontrak",
   "firstLaw": "Cari peraturan dan putusan untuk suatu pertanyaan",
   "firstScan": "Ubah hasil pindaian menjadi Word yang bisa diedit",
-  "firstNote": "Berkas sudah siap dan isinya rekaan. Penggunaan AI dikenai biaya seperti biasa.",
+  "firstNote": "Berkas sudah siap dan isinya rekaan. Penggunaan AI dan pencarian hukum dikenai biaya seperti biasa.",
   "firstClose": "Jangan tampilkan lagi",
   "firstNextFile": "Gunakan berkas Anda sendiri",
   "firstNextQuestion": "Ajukan pertanyaan Anda sendiri",
   "firstFailed": "Contoh tidak dapat dibuka. Silakan coba lagi.",
+  "firstNotReady": "Dokumen belum terbuka, jadi tidak ada yang dikirim atau dikenai biaya. Coba lagi setelah dokumen terbuka.",
   "firstContractPrompt": "Saya mewakili pembeli (Buyer). Temukan tiga hal dalam kontrak ini yang paling merugikan pembeli dan perbaiki langsung di dokumen sebagai perubahan terlacak. Beri alasan satu kalimat untuk setiap perubahan dan kutip hanya satu sumber hukum yang paling relevan. Sertakan tautan ke pasal UCC yang sesuai (law.cornell.edu/ucc/2). Tidak perlu riset lain.",
   "firstLawPrompt": "Menurut hukum California, dapatkah pemberi kerja memberlakukan klausul nonkompetisi terhadap mantan karyawan? Kutip hanya dua ketentuan terpenting dan satu putusan, dengan tautan ke setiap sumber.",
-  "firstOwnPrompt": "Saya mewakili (sebutkan pihaknya). Temukan tiga hal dalam dokumen ini yang paling merugikan klien saya dan perbaiki langsung di dokumen sebagai perubahan terlacak. Lalu jelaskan setiap perubahan beserta dasar hukum dan sumbernya."
+  "firstOwnPrompt": "Saya mewakili (sebutkan pihaknya). Temukan tiga hal dalam dokumen ini yang paling merugikan klien saya dan perbaiki langsung di dokumen sebagai perubahan terlacak. Lalu jelaskan setiap perubahan beserta dasar hukum dan sumbernya. Gunakan hukum yang mengatur dokumen ini. Jika tidak disebutkan, katakan demikian dan tanyakan kepada saya. Sertakan tautan ke setiap sumber."
 }

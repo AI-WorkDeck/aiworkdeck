@@ -127,7 +127,7 @@ export default {
   "createFreeAccount": "Ücretsiz hesap oluşturun",
   "welcomeFootnote": "Kurulum ücretsizdir. AI kullanımı, masaüstü uygulamasıyla aynı olan AI WorkDeck hesabınızdan Credits harcar.",
   sampleContractLabel: 'Örnek bir sözleşmeyle deneyin',
-  sampleContractNote: 'Örnek bu boş belgeye eklenir. İçeriği kurgudur.',
+  sampleContractNote: 'Örnek bu boş belgeye eklenir. İçeriği kurgudur. Yapay zekâ kullanımı ve hukuki aramalar her zamanki gibi ücretlendirilir.',
   sampleContractText: 'Alıcıyı (Buyer) temsil ediyorum. Bu sözleşmede alıcının en çok aleyhine olan üç noktayı bulun ve belgede değişiklikleri izleyerek düzeltin. Her değişikliği bir cümleyle gerekçelendirin ve yalnızca en ilgili hukuki kaynağı gösterin. İlgili UCC maddesinin bağlantısını ekleyin (law.cornell.edu/ucc/2). Başka araştırma gerekmez.',
   reviewOpenLabel: 'Açık olan dosyama bakın',
   reviewOpenText: 'Açık olan dosyama bakın. Ne olduğunu iki cümleyle söyleyin, ardından en çok dikkat gerektiren üç noktayı metinden alıntılayarak belirtin. Dosyayı henüz değiştirmeyin.',

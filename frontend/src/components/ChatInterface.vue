@@ -5579,12 +5579,14 @@ export default {
     const menuState = () => ({
       aiRunning: !!isStreaming.value || runningTasks.value.length > 0,
       aiMode: currentModeId.value,
-      lastAnswerOk: lastAnswerOk(),
+      lastAnswer: lastAnswer(),
     })
-    /** 最后一条是写完了、没有报错的回答（欢迎页示例据此给出下一步） */
-    const lastAnswerOk = () => {
+    /** 最后一条回答的终态（欢迎页示例据此给出下一步）：只认后端说的 finished，报错、停止、断线都不算 */
+    const lastAnswer = () => {
       const last = bubbles.value[bubbles.value.length - 1]
-      return !!last && last.role !== 'USER' && !last.errorNotice && !!String(last.content || '').trim()
+      if (!last || last.role === 'USER') return ''
+      if (last.status === 'finished' && !last.errorNotice) return 'finished'
+      return String(last.status || '').startsWith('awaiting') ? 'waiting' : 'failed'
     }
 
     // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这两个信号走。

@@ -127,7 +127,7 @@ export default {
   "createFreeAccount": "Maak een gratis account aan",
   "welcomeFootnote": "Gratis te installeren. AI-gebruik trekt Credits van uw AI WorkDeck-account, hetzelfde account als de desktopapp.",
   sampleContractLabel: 'Probeer het met een voorbeeldcontract',
-  sampleContractNote: 'Het voorbeeld komt in dit lege document. De inhoud is verzonnen.',
+  sampleContractNote: 'Het voorbeeld komt in dit lege document. De inhoud is verzonnen. AI-gebruik en juridische zoekopdrachten worden zoals gewoonlijk in rekening gebracht.',
   sampleContractText: 'Ik treed op voor de koper (Buyer). Zoek de drie punten in dit contract die het nadeligst zijn voor de koper en verbeter ze in het document als bijgehouden wijzigingen. Geef per wijziging één zin uitleg en noem alleen de belangrijkste rechtsbron. Voeg een link toe naar het bijbehorende artikel van de UCC (law.cornell.edu/ucc/2). Verder onderzoek is niet nodig.',
   reviewOpenLabel: 'Bekijk het bestand dat ik open heb',
   reviewOpenText: 'Bekijk het bestand dat ik open heb. Zeg in twee zinnen wat het is en noem dan de drie punten die de meeste aandacht vragen, met een citaat bij elk punt. Wijzig het bestand nog niet.',
