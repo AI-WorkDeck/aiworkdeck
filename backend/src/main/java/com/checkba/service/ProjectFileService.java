@@ -1632,7 +1632,9 @@ public class ProjectFileService {
     }
 
     private ProjectFile moveSingleFileWithPhysical(ProjectFile file, String oldFilePath, Long oldParentId) {
-        if (StringUtils.hasText(oldFilePath)) {
+        // 文件的实际位置可以和文件夹名不一致（托管项目的文件夹改名不动磁盘）：按名字算出的位置被另一份在用文件占着时只更新登记
+        if (StringUtils.hasText(oldFilePath)
+                && !diskNameUsedByLiveRow(file.getProjectId(), file.getParentId(), file.getName(), file.getId())) {
             String newFilePath = buildPhysicalPath(file.getProjectId(), file.getParentId(), file.getName());
             file.setFilePath(newFilePath);
             try {
