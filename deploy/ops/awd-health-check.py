@@ -5,9 +5,9 @@
 
 Runs from awd-health-check.timer (every minute). Reads each instance's loopback
 management port (application-ops.yml): /actuator/health and /actuator/prometheus,
-plus local disk usage. Alerts through the existing ops channel (Aliyun SMS
-notification template SMS_512065498 "站点${name}于${time}探测失败", the same one
-site-probe uses; optional Resend e-mail). Stdlib only.
+plus local disk usage and, when configured, the website AI gateway's nginx access log.
+Alerts through the existing ops channel (Aliyun SMS notification template SMS_512065498
+"站点${name}于${time}探测失败", the same one site-probe uses; optional Resend e-mail). Stdlib only.
 
 Alert policy: a check alerts after N consecutive failures, then stays quiet until it
 recovers (recovery is e-mailed + logged; the SMS template only says "failed") or until
@@ -21,6 +21,7 @@ See deploy/cloud/README.md (运维监控) for configuration.
 """
 import base64
 import datetime
+import glob
 import hashlib
 import hmac
 import json
@@ -49,8 +50,15 @@ HEAP_RATIO = env_float("AWD_HC_HEAP_RATIO", "0.90")
 DISK_FREE_RATIO = env_float("AWD_HC_DISK_FREE_RATIO", "0.10")
 DISK_FREE_MIN = env_float("AWD_HC_DISK_FREE_MIN_GB", "5") * 1024 ** 3
 REPEAT_SECONDS = env_float("AWD_HC_REPEAT_HOURS", "6") * 3600
-# consecutive failures before alerting (heap and pool waits are noisy by nature)
-NEEDED = {"health": 2, "5xx": 2, "heap": 3, "dbpool": 3, "disk": 2}
+# Website AI gateway (dev-board#1783): label=nginx-access-log, one per site on this box. Empty = check off.
+AI_SITES = [s.split("=", 1) for s in ENV.get("AWD_HC_AI_SITES", "").split()]
+AI_PATHS = re.compile(ENV.get("AWD_HC_AI_PATHS", r"^/api/account/ai/v1/chat/completions$"))
+AI_FAIL_STATUS = re.compile(ENV.get("AWD_HC_AI_FAIL_STATUS", r"^(5\d\d|429)$"))  # platform-side refusals; 4xx are per user
+AI_WINDOW = env_float("AWD_HC_AI_WINDOW_MINUTES", "15") * 60
+AI_MIN_FAILS = env_float("AWD_HC_AI_MIN_FAILS", "3")
+AI_RECOVER = env_float("AWD_HC_AI_RECOVER_MINUTES", "180") * 60
+# consecutive failures before alerting (heap and pool waits are noisy by nature; the AI window debounces itself)
+NEEDED = {"health": 2, "5xx": 2, "heap": 3, "dbpool": 3, "disk": 2, "ai": 1, "ailog": 2}
 
 SAMPLE = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{(.*)\})?\s+(\S+)')
 LABEL = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
@@ -135,6 +143,68 @@ def check_disk(label, path):
     free, size = st.f_bavail * st.f_frsize, st.f_blocks * st.f_frsize
     ok = free >= DISK_FREE_MIN and (size == 0 or free / size >= DISK_FREE_RATIO)
     return label + "-disk", "disk", ok, f"{path} free {free / 1024 ** 3:.1f}GB ({free / max(size, 1):.0%})"
+
+
+# nginx "combined": ... [24/Dec/2026:18:40:54 +0800] "POST /path?q HTTP/1.1" 200 ...
+ACCESS = re.compile(r'\[(\d\d)/(\w{3})/(\d{4}):(\d\d):(\d\d):(\d\d) ([+-])(\d\d)(\d\d)\] "(\S+) ([^" ?]+)[^"]*" (\d{3}) ')
+MONTHS = {m: i + 1 for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
+
+
+def access_lines(path, since):
+    """(epoch, path, status) for log lines at or after `since`, reading the file backwards from its end."""
+    out = []
+    with open(path, "rb") as f:
+        pos, carry = f.seek(0, 2), b""
+        while pos > 0:
+            step = min(pos, 1 << 18)
+            pos -= step
+            f.seek(pos)
+            lines = (f.read(step) + carry).split(b"\n")
+            carry = lines.pop(0) if pos > 0 else b""  # possibly cut mid-line; finished on the next block
+            older = False
+            for line in reversed(lines):
+                m = ACCESS.search(line.decode("utf-8", "replace"))
+                if not m:
+                    continue
+                d, mon, y, hh, mm, ss, sign, oh, om, _method, url, status = m.groups()
+                offset = (int(oh) * 3600 + int(om) * 60) * (1 if sign == "+" else -1)
+                ts = datetime.datetime(int(y), MONTHS.get(mon, 1), int(d), int(hh), int(mm), int(ss),
+                                       tzinfo=datetime.timezone(datetime.timedelta(seconds=offset))).timestamp()
+                if ts < since:
+                    older = True  # finish this block, then stop: the log is written in time order
+                else:
+                    out.append((ts, url, status))
+            if older:
+                break
+    return out
+
+
+def check_ai_site(label, log, alerted, now):
+    """Requests reach the AI gateway but none succeed: >= AI_MIN_FAILS refusals and no 2xx in AI_WINDOW.
+    Once alerted it stays failed until a 2xx appears or AI_RECOVER passes with no refusal: users who are
+    refused tend to give up and retry an hour later, and that must not read as a recovery (11-17 replay)."""
+    key, since = label + "-ai", now - (max(AI_WINDOW, AI_RECOVER) if alerted else AI_WINDOW)
+    # the day's rotated file (logrotate dateext/delaycompress, BT -YYYYMMDD) still covers the window after midnight
+    files = [log] + [p for p in glob.glob(glob.escape(log) + "-*") + [log + ".1"]
+                     if not p.endswith(".gz") and os.path.isfile(p) and os.path.getmtime(p) >= since]
+    try:
+        rows = [r for p in files for r in access_lines(p, since)]
+    except OSError as e:
+        return key, "ailog", False, f"{log}: {e.__class__.__name__}"
+    ok_n = fail_n = fail_long = 0
+    for ts, url, status in rows:
+        if not AI_PATHS.search(url):
+            continue
+        recent = ts >= now - AI_WINDOW
+        if status.startswith("2"):
+            ok_n += recent
+        elif AI_FAIL_STATUS.search(status):
+            fail_n += recent
+            fail_long += 1
+    detail = f"AI gateway {ok_n} ok / {fail_n} refused in {AI_WINDOW / 60:.0f}min"
+    if alerted:
+        return key, "ai", ok_n > 0 or fail_long == 0, detail + f", {fail_long} refused in {AI_RECOVER / 60:.0f}min"
+    return key, "ai", not (fail_n >= AI_MIN_FAILS and ok_n == 0), detail
 
 
 # ---- alert channels (same as site-probe) ----
@@ -223,6 +293,8 @@ def main(argv):
             results.append(check_disk(label, path))
         except OSError as e:
             results.append((label + "-disk", "disk", False, f"{path}: {e.strerror}"))
+    for label, log in AI_SITES:
+        results.append(check_ai_site(label, log, bool(checks.get(label + "-ai", {}).get("alerted_at")), time.time()))
 
     now = time.time()
     for key, kind, ok, detail in results:
