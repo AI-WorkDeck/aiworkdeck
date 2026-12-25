@@ -24,15 +24,16 @@
 # 2026-12-18 dev-board#2509 走查 W1：create_assignment 描述加「照用户原话、不加后续步骤」等说明（下发交办工具的桌面宿主 +112），save_memory 描述去掉交办工具名、改成「没存成功不说已记下」（各宿主 -2）；工具数不变
 # 2026-12-19 dev-board#2557（Track B）：新增 tabular 类目（按关键词/list_tools 披露，不进核心集），只读的 tabular_list_tables / tabular_query_table 加入 ASK_READ_TOOLS（ask 档 +2 工具、+408 token）
 # 2026-12-20 dev-board#2509（Slice 2）：create_assignment 新增 DATE_APPROACHING 参数（targetDate/leadDays/targetLabel/sourceTaskId）与 outputMode（NEW_DRAFT/PROPOSE_REVISION）；下发交办工具的桌面宿主与 none 档各 +256 token，工具数不变，Office 与 ask 档不变
+# 2026-12-25 0.99.0：slide_add_page / slide_set_shape_text / slide_add_text_box 描述加「只用给定材料、计算与推断要注明」（lowa-pptx 三行 +261 token）
 lowa-docx,neutral,35,8795
 lowa-docx,typical,44,11884
 lowa-docx,worst,37,9132
 lowa-xlsx,neutral,36,9546
 lowa-xlsx,typical,56,14814
 lowa-xlsx,worst,38,9883
-lowa-pptx,neutral,37,10084
-lowa-pptx,typical,42,12085
-lowa-pptx,worst,39,10421
+lowa-pptx,neutral,37,10345
+lowa-pptx,typical,42,12346
+lowa-pptx,worst,39,10682
 lowa-nofile,neutral,25,6456
 lowa-nofile,typical,29,8254
 lowa-nofile,worst,27,6793

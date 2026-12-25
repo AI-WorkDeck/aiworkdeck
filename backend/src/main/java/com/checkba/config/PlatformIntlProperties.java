@@ -31,6 +31,12 @@ public class PlatformIntlProperties {
     private String fallbackModel = "x-ai/grok-4.3";
     /** Helper calls (titles, memory, summaries, suggestions) on intl. */
     private String helperModel = "deepseek/deepseek-v4-flash";
+    /**
+     * AI PPT / image-asset model on intl. Closed-weight image models are refused on the intl workspace, and
+     * google/gemini-3-pro-image-preview has no zero-retention endpoint (2026-12-25), so intl uses an open model
+     * with a ZDR endpoint. cn (Bailian) and BYOK keep their own models.
+     */
+    private String pptImageModel = "microsoft/mai-image-2.7-flash";
     /** Providers never used on intl (mainland-China hosts, including the model makers' own APIs). */
     private List<String> ignoreProviders = new ArrayList<>(List.of(
             "DeepSeek", "Moonshot AI", "Alibaba", "Baidu", "SiliconFlow", "StreamLake"));
@@ -50,6 +56,8 @@ public class PlatformIntlProperties {
     public void setFallbackModel(String v) { this.fallbackModel = v; }
     public String getHelperModel() { return helperModel; }
     public void setHelperModel(String v) { this.helperModel = v; }
+    public String getPptImageModel() { return pptImageModel; }
+    public void setPptImageModel(String v) { this.pptImageModel = v; }
     public List<String> getIgnoreProviders() { return ignoreProviders; }
     public void setIgnoreProviders(List<String> v) { this.ignoreProviders = v; }
     public Map<String, List<String>> getOnlyProviders() { return onlyProviders; }
