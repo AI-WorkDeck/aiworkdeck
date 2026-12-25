@@ -636,7 +636,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (in.cancelled) in.call.cancel();
             return true;
         };
-        // Two refusals are answered by a resend, each at most once per generation, so three requests at the most:
+        // Two refusals are answered by a resend, each at most once per generation (moving to another provider, below, is
+        // separate: once before the first byte and once for a stall):
         // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front) with a cap just under N,
         // and "no provider" for a price cap, which may be out of date (see afterRefusal). Nothing was generated or
         // charged. Not for the platform gateway (awdai_), which does its own billing.

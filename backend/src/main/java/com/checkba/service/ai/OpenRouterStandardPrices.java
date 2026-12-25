@@ -70,6 +70,8 @@ public class OpenRouterStandardPrices {
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     /** How long a request waits for a read it started; a slower answer still serves the next request. */
     long waitMs = 3_000;
+    /** A read is given up after this long: the transport's own timeout ends with the response headers, not the body. */
+    long readLimitMs = 10_000;
 
     private volatile Snapshot current;
     private long nextReadAt = Long.MIN_VALUE;
@@ -183,7 +185,15 @@ public class OpenRouterStandardPrices {
     /** The only way to the price list. One read at a time. */
     private synchronized CompletableFuture<Void> read() {
         if (intl.isPriceListRefresh() && reading.isDone()) {
-            reading = CompletableFuture.runAsync(this::fetch, OpenRouterStandardPrices::startDaemon);
+            CompletableFuture<Void> read = new CompletableFuture<>();
+            Thread thread = new Thread(() -> {
+                try { fetch(); } finally { read.complete(null); }
+            }, "openrouter-standard-prices");
+            thread.setDaemon(true);
+            // Done either way, so the next read can start; a thread still waiting for the body is let go.
+            read.completeOnTimeout(null, readLimitMs, TimeUnit.MILLISECONDS).thenRun(thread::interrupt);
+            thread.start();
+            reading = read;
         }
         return reading;
     }
@@ -196,12 +206,6 @@ public class OpenRouterStandardPrices {
         } catch (Exception e) {
             log.warn("Standard price list not ready: {}", e.getClass().getSimpleName());
         }
-    }
-
-    private static void startDaemon(Runnable task) {
-        Thread t = new Thread(task, "openrouter-standard-prices");
-        t.setDaemon(true);
-        t.start();
     }
 
     private void fetch() {

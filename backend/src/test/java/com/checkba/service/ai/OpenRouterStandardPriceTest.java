@@ -91,6 +91,9 @@ class OpenRouterStandardPriceTest {
     /** Every path asked for other than chat completions, the price list included. */
     private final List<String> otherPaths = new CopyOnWriteArrayList<>();
     private volatile int listStatus = 200, chatStatus = 200;
+    /** The list is answered with headers and the start of the body, then nothing. */
+    private volatile boolean listBodyStalls;
+    private final CountDownLatch serverStops = new CountDownLatch(1);
     private volatile String chatReply = OK_STREAM, listReply = LIST;
     /** Requests refused with 404 "No endpoints found", whatever {@link #chatStatus} says. */
     private volatile java.util.function.Predicate<JsonNode> refuse = r -> false;
@@ -116,6 +119,14 @@ class OpenRouterStandardPriceTest {
             listReads.incrementAndGet();
             listAuthorization.set(ex.getRequestHeaders().getFirst("Authorization"));
             byte[] out = listReply.getBytes(StandardCharsets.UTF_8);
+            if (listBodyStalls) {
+                ex.sendResponseHeaders(200, out.length);
+                ex.getResponseBody().write(out, 0, 20);
+                ex.getResponseBody().flush();
+                try { serverStops.await(60, TimeUnit.SECONDS); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+                ex.close();
+                return;
+            }
             ex.sendResponseHeaders(listStatus, out.length);
             try (OutputStream os = ex.getResponseBody()) { os.write(out); }
         });
@@ -156,6 +167,7 @@ class OpenRouterStandardPriceTest {
 
     @AfterEach
     void stop() {
+        serverStops.countDown();
         server.stop(0);
     }
 
@@ -637,7 +649,7 @@ class OpenRouterStandardPriceTest {
     }
 
     @Test
-    @DisplayName("no provider, then 402: sent without the cap, then with fewer max_tokens as well; three requests at the most")
+    @DisplayName("no provider, then 402: sent without the cap, then with fewer max_tokens as well; each resend once")
     void bothResendsAtMostOnceEach() throws Exception {
         listStatus = 503;
         refuse = r -> r.path("provider").has("max_price");
@@ -787,6 +799,30 @@ class OpenRouterStandardPriceTest {
         var read = new OpenRouterStandardPrices.Price(1.74, 3.48);
         for (int i = 0; i < 200 && !read.equals(prices.of(PRO)); i++) Thread.sleep(10);
         assertEquals(read, prices.of(PRO));
+    }
+
+    @Test
+    @DisplayName("a list whose body stops half way is given up: its thread ends, and the next read goes out when due")
+    void aStalledListIsReadAgain() throws Exception {
+        AtomicLong now = new AtomicLong(1_000);
+        OpenRouterStandardPrices prices = prices();
+        prices.clock = now::get;
+        prices.waitMs = 2_000;
+        prices.readLimitMs = 200;
+        listBodyStalls = true;
+        assertEquals(new OpenRouterStandardPrices.Price(SHIPPED[0], SHIPPED[1]), prices.of(PRO));
+        assertEquals(1, listReads.get());
+        listBodyStalls = false;
+        now.addAndGet(600_000);
+        assertEquals(new OpenRouterStandardPrices.Price(1.74, 3.48), prices.of(PRO));
+        assertEquals(2, listReads.get());
+        long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (listThreads() > 0 && System.nanoTime() < until) Thread.sleep(20);
+        assertEquals(0, listThreads(), "threads still waiting for the first list");
+    }
+
+    private static long listThreads() {
+        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.getName().equals("openrouter-standard-prices")).count();
     }
 
     // ---------------- platform.intl.price-list-refresh off (the default) ----------------
