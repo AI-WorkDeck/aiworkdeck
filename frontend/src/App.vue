@@ -394,7 +394,7 @@ html[data-theme='light'] {
     --awd-glass-float-clear: 64%;
     --awd-glass-edge: rgba(11, 31, 28, 0.12);
     --awd-glass-shadow: 0 10px 30px rgba(11, 31, 28, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.5);
-    --awd-glass-dim: rgba(11, 31, 28, 0.1);
+    --awd-glass-dim: rgba(11, 31, 28, 0.07);
     /* AWD-TOKENS:END app-shape glass-light */
     color-scheme: light;
 }
