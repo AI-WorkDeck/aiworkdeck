@@ -34,7 +34,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 
 /**
@@ -79,8 +78,6 @@ class ProjectFileServicePurgeSameNameTest {
                 .filter(r -> r.getId().equals(inv.getArgument(0))).findFirst());
         when(repo.findByProjectIdAndParentId(anyLong(), anyLong())).thenAnswer(inv -> rows.stream()
                 .filter(r -> inv.getArgument(1).equals(r.getParentId())).toList());
-        when(repo.findByFilePathIgnoringCase(anyLong(), anyString())).thenAnswer(inv -> rows.stream()
-                .filter(r -> ((String) inv.getArgument(1)).equalsIgnoreCase(r.getFilePath())).toList());
         when(repo.findByProjectId(anyLong())).thenAnswer(inv -> List.copyOf(rows));
         org.mockito.Mockito.doAnswer(inv -> rows.removeIf(r -> r.getId().equals(inv.getArgument(0))))
                 .when(repo).deleteById(any());

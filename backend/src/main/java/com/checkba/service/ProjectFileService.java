@@ -590,7 +590,7 @@ public class ProjectFileService {
      * <p>除了字节来源，其余一律与「一次传完的上传」等同：行由 {@link #createFile} 建
      * （filePath 服务端生成、同名仍是 FAIL、signalChange 照发），随后覆盖模板落盘并回写
      * 大小与修改时间。落盘失败或事务回滚时把这次新建的文件删掉——用户目录里不留空白占位。
-     * 与现有文件只差大小写时按同名处理，加序号另存（{@link #importName}），返回行里是实际名字。
+     * 位置已被别的文件占着时加序号另存（{@link #importName}），返回行里是实际名字。
      */
     @Transactional
     public ProjectFile importLocalFile(Long projectId, Long parentId, String sourcePath, Long userId) {
@@ -637,12 +637,14 @@ public class ProjectFileService {
         return projectFileRepository.save(created);
     }
 
-    /** 导入时用的名字：与现有活文件（夹）只差大小写时加序号，其余原样（完全同名仍由 createFile / createFolder 拒绝）。 */
+    /**
+     * 导入时用的名字。活着的完全同名项原样返回，由 createFile / createFolder 照旧拒绝；其余一律按 RENAME 规则取一个
+     * 空着的名字：回收站里的、磁盘上的（含只差大小写或 Unicode 写法、磁盘认作同一个的）都算占用，导入不写到已有文件上。
+     */
     private String importName(Long projectId, Long parentId, String sourceName) {
         String name = sourceName.trim();
-        boolean differsOnlyInCase = projectFileRepository.existsLiveByNameIgnoringCase(projectId, parentId, name)
-                && !projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, name, -1L);
-        return differsOnlyInCase ? resolveConflictingName(projectId, parentId, name) : name;
+        return projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, name, -1L)
+                ? name : resolveConflictingName(projectId, parentId, name);
     }
 
     /** 这个位置现在磁盘上没有东西时登记一次撤销：事务回滚就删掉这次新建的文件（或空文件夹）。返回是否登记了。 */
@@ -795,7 +797,7 @@ public class ProjectFileService {
      * <p>三条与单文件路径对齐的规矩：
      * <ul>
      * <li><b>顶层同名报错</b>——用的就是 {@link #createFolder} 那道同名查重，不改名不覆盖；
-     *     与现有文件夹只差大小写时加序号，规则同单个文件（{@link #importName}）；</li>
+     *     位置已被占着时加序号，规则同单个文件（{@link #importName}）；</li>
      * <li><b>额度先算后拷</b>——先摊平整棵树、把普通文件的字节加总，与
      *     {@code sumSizeByProjectId} 一起过项目总量闸，拦住时一行不建、一个字节不落盘；</li>
      * <li><b>跳过而不是报错</b>——树里的符号链接（跟随了等于把项目目录外的文件复制进来）、
@@ -1253,7 +1255,8 @@ public class ProjectFileService {
         collectSubtree(file, purging);
         java.util.Set<Long> ids = new java.util.HashSet<>();
         for (ProjectFile f : purging) ids.add(f.getId());
-        for (ProjectFile f : purging) collectPhysicalTarget(f, ids, out);
+        OtherRows others = otherRows(file.getProjectId(), ids);
+        for (ProjectFile f : purging) collectPhysicalTarget(f, others, out);
         return out;
     }
 
@@ -1267,12 +1270,12 @@ public class ProjectFileService {
         out.add(file);
     }
 
-    private void collectPhysicalTarget(ProjectFile file, java.util.Set<Long> purging, List<String> out) {
+    private void collectPhysicalTarget(ProjectFile file, OtherRows others, List<String> out) {
         String filePath = physicalKey(file);
         // 根级文件缓存区：回收站里的旧缓存区与活着的缓存区同名同位置，物理目录是同一个——
         // 按目录删会把活着的缓存区里的文件字节一起删掉。子文件已按各自 filePath 收进来了。
         if (StringUtils.hasText(filePath) && !isRootStagingFolder(file)
-                && !physicalPathUsedByOtherRow(file, filePath, purging)) {
+                && !physicalPathUsedByOtherRow(file, filePath, others)) {
             out.add(filePath);
         }
     }
@@ -1317,32 +1320,43 @@ public class ProjectFileService {
     }
 
     /**
+     * 这次彻底删除之外的全部登记（含回收站里的，还原要用那份字节）占着哪些磁盘位置。键是 {@link #foldPath} 归一后的写法。
+     * occupied 收每个文件的路径和它的各级目录；文件夹自己的路径要现算，先按名字分组，用到时再算。
+     */
+    private record OtherRows(java.util.Map<String, java.util.Set<String>> occupied,
+                             java.util.Map<String, List<ProjectFile>> foldersByName) {}
+
+    private OtherRows otherRows(Long projectId, java.util.Set<Long> purging) {
+        OtherRows others = new OtherRows(new java.util.HashMap<>(), new java.util.HashMap<>());
+        if (projectId == null) return others;
+        for (ProjectFile r : projectFileRepository.findByProjectId(projectId)) {
+            if (purging.contains(r.getId())) continue;
+            if (Boolean.TRUE.equals(r.getIsFolder())) {
+                if (r.getName() != null) others.foldersByName().computeIfAbsent(foldPath(r.getName()), k -> new ArrayList<>()).add(r);
+                continue;
+            }
+            for (String path = r.getFilePath(); StringUtils.hasText(path);
+                 path = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : null) {
+                // 这个目录登记过，它的上级也都登记过
+                if (!others.occupied().computeIfAbsent(foldPath(path), k -> new java.util.HashSet<>()).add(path)) break;
+            }
+        }
+        return others;
+    }
+
+    /**
      * 这个物理路径是否还有别的登记指着（dev-board#1020）：有就只删行、不碰磁盘。软删除不动磁盘，所以回收站里的
-     * 旧 A 与后来新建的 A 可以是同一个目录或同一个文件；不分大小写的磁盘上，只差大小写的两个路径也是同一个。
-     * 回收站里的登记同样算（还原要用那份字节），这次一起删掉的（purging）不算。
+     * 旧 A 与后来新建的 A 可以是同一个目录或同一个文件；只差大小写或 Unicode 写法的两个路径，由磁盘说是不是同一个。
      * 文件夹另看有没有别的登记的文件放在这个目录里——桌面端是把整个目录送进废纸篓的。
      */
-    private boolean physicalPathUsedByOtherRow(ProjectFile file, String filePath, java.util.Set<Long> purging) {
-        Long projectId = file.getProjectId();
-        if (projectId == null) return false;
+    private boolean physicalPathUsedByOtherRow(ProjectFile file, String filePath, OtherRows others) {
         var storage = storageServiceFactory.getStorageService();
-        boolean inUse;
-        if (Boolean.TRUE.equals(file.getIsFolder())) {
-            int len = filePath.length();
-            inUse = projectFileRepository.findByProjectId(projectId).stream()
-                    .filter(r -> !purging.contains(r.getId()))
-                    .anyMatch(r -> {
-                        if (Boolean.TRUE.equals(r.getIsFolder())) {
-                            return file.getName() != null && file.getName().equalsIgnoreCase(r.getName())
-                                    && samePhysicalPath(storage, filePath, buildPhysicalPath(projectId, r.getParentId(), r.getName()));
-                        }
-                        String path = r.getFilePath();
-                        return path != null && path.length() > len && path.charAt(len) == '/'
-                                && samePhysicalPath(storage, filePath, path.substring(0, len));
-                    });
-        } else {
-            inUse = projectFileRepository.findByFilePathIgnoringCase(projectId, filePath).stream()
-                    .anyMatch(r -> !purging.contains(r.getId()) && samePhysicalPath(storage, filePath, r.getFilePath()));
+        boolean inUse = others.occupied().getOrDefault(foldPath(filePath), java.util.Set.of()).stream()
+                .anyMatch(path -> storage.isSameFile(filePath, path));
+        if (!inUse && Boolean.TRUE.equals(file.getIsFolder()) && file.getName() != null) {
+            inUse = others.foldersByName().getOrDefault(foldPath(file.getName()), List.of()).stream()
+                    .map(r -> buildPhysicalPath(r.getProjectId(), r.getParentId(), r.getName()))
+                    .anyMatch(path -> foldPath(path).equals(foldPath(filePath)) && storage.isSameFile(filePath, path));
         }
         if (inUse) {
             log.info("彻底删除：物理路径还有别的登记指着，只删记录不删磁盘 fileId={}, path={}", file.getId(), LogSafe.chars(filePath));
@@ -1350,8 +1364,10 @@ public class ProjectFileService {
         return inUse;
     }
 
-    private static boolean samePhysicalPath(com.checkba.storage.StorageService storage, String a, String b) {
-        return a.equals(b) || a.equalsIgnoreCase(b) && storage.isSameFile(a, b);
+    /** 挑出「可能是同一个磁盘位置」的写法：不分大小写、不分 Unicode 组合形式，与系统语言无关。只用来挑候选，以磁盘为准。 */
+    private static String foldPath(String path) {
+        return java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC)
+                .toLowerCase(java.util.Locale.ROOT).toUpperCase(java.util.Locale.ROOT);
     }
 
     private List<ProjectFile> getAllChildrenIncludingDeleted(Long projectId, Long parentId) {
@@ -1813,7 +1829,8 @@ public class ProjectFileService {
         java.nio.file.Path newDir = localFolderDir(folder.getProjectId(), folder.getParentId(), folder.getName());
         if (newDir == null) return;
         try {
-            if (!oldDir.equals(newDir) && java.nio.file.Files.isDirectory(oldDir)) {
+            // 比字符串：Windows 的 Path.equals 不分大小写，只改大小写会被当成没有变化
+            if (!oldDir.toString().equals(newDir.toString()) && java.nio.file.Files.isDirectory(oldDir)) {
                 java.nio.file.Files.createDirectories(newDir.getParent());
                 moveDirectory(oldDir, newDir);
                 onRollback(() -> {
@@ -1823,6 +1840,11 @@ public class ProjectFileService {
             } else {
                 java.nio.file.Files.createDirectories(newDir);
             }
+        } catch (DirectoryLeftAsideException e) {
+            log.error("本地文件夹项目：改名没有完成，目录留在临时名 {} folderId={}", e.leftAs, folder.getId(), LogSafe.trace(e));
+            throw new IllegalArgumentException(LangText.of(
+                    "文件夹改名没有完成。里面的文件都在，文件夹现在的名字是“" + e.leftAs + "”（隐藏文件夹），请在访达或资源管理器里把它改回原来的名字",
+                    "The folder could not be renamed. Its files are all there, but the folder is now called “" + e.leftAs + "” (a hidden folder). Change it back to its original name in Finder or File Explorer"));
         } catch (Exception e) {
             log.warn("本地文件夹项目：搬目录失败 {} -> {} ({})", LogSafe.chars(oldDir), LogSafe.chars(newDir), e.getMessage());
             throw new IllegalArgumentException(LangText.of(
@@ -1832,7 +1854,20 @@ public class ProjectFileService {
         rewriteDescendantFilePaths(folder);
     }
 
-    /** 搬一个目录；目标已存在时失败。任何一步失败，目录都还在原来的名字下。 */
+    /** 只改大小写时两步都没走完：目录停在临时名 leftAs 下，内容完整。 */
+    static class DirectoryLeftAsideException extends java.io.IOException {
+        final String leftAs;
+
+        DirectoryLeftAsideException(String leftAs, Exception cause) {
+            super(cause);
+            this.leftAs = leftAs;
+        }
+    }
+
+    /**
+     * 搬一个目录；目标已存在时失败，目录留在原来的名字下。只改大小写时要借临时名走两步，第二步失败会搬回原名；
+     * 连搬回也失败时，目录停在 {@code .awd-rename-<UUID>}，抛 {@link DirectoryLeftAsideException} 说明。
+     */
     static void moveDirectory(java.nio.file.Path from, java.nio.file.Path to) throws java.io.IOException {
         boolean caseOnly = from.getParent().equals(to.getParent())
                 && from.getFileName().toString().equalsIgnoreCase(to.getFileName().toString());
@@ -1846,7 +1881,12 @@ public class ProjectFileService {
         try {
             java.nio.file.Files.move(hop, to);
         } catch (java.io.IOException | RuntimeException e) {
-            java.nio.file.Files.move(hop, from);
+            try {
+                java.nio.file.Files.move(hop, from);
+            } catch (java.io.IOException | RuntimeException stuck) {
+                e.addSuppressed(stuck);
+                throw new DirectoryLeftAsideException(hop.getFileName().toString(), e);
+            }
             throw e;
         }
     }
