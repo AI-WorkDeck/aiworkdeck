@@ -4,49 +4,28 @@ on:
     branches: [zeweihan/glass-probe]
 permissions: { contents: read, actions: read }
 jobs:
-  mac:
-    runs-on: macos-latest
-    timeout-minutes: 25
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: cat .probe/run-id
-      - name: Test build and pictures
+      - name: Unpack the installer, nothing is installed
+        shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          cd "$RUNNER_TEMP"
-          gh run download "$(cat "$GITHUB_WORKSPACE/.probe/run-id")" -R "$GITHUB_REPOSITORY" -p '*mac*' -D dl || gh run download "$(cat "$GITHUB_WORKSPACE/.probe/run-id")" -R "$GITHUB_REPOSITORY" -p '*macos*' -D dl
-          find dl -type f | head; DMG=$(find dl -name '*.dmg' | head -1); hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/m" "$DMG"
-          mkdir app && cp -R "$RUNNER_TEMP/m/AI WorkDeck.app" app/ && hdiutil detach "$RUNNER_TEMP/m"
-          mkdir walls && cd walls
-          B=https://thumb.wikimedia.org/wikipedia/commons/thumb
-          curl -fsSL -A 'wallpaper/1.0' -o valley.jpg "$B/5/52/Forested_mountain_valley_%28Unsplash%29.jpg/1920px-Forested_mountain_valley_%28Unsplash%29.jpg"
-          curl -fsSL -A 'wallpaper/1.0' -o dunes.jpg "$B/4/49/Desert_Dunes_%28Unsplash%29.jpg/1920px-Desert_Dunes_%28Unsplash%29.jpg"
-          node -e "
-          const z=require('zlib'),fs=require('fs');const crc=b=>{let c,t=[];for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^c>>>1:c>>>1;t[n]=c>>>0}c=~0;for(const x of b)c=t[(c^x)&255]^c>>>8;return (~c)>>>0};
-          const png=(f,fn)=>{const w=1920,h=1080,r=Buffer.alloc((w*3+1)*h);for(let y=0;y<h;y++)for(let x=0;x<w;x++)fn(x,y).forEach((v,i)=>r[y*(w*3+1)+1+x*3+i]=v);const ch=(t,d)=>{const b=Buffer.concat([Buffer.from(t),d]),o=Buffer.alloc(8);o.writeUInt32BE(d.length);const e=Buffer.alloc(4);e.writeUInt32BE(crc(b));return Buffer.concat([o.subarray(0,4),b,e])};const H=Buffer.alloc(13);H.writeUInt32BE(w);H.writeUInt32BE(h,4);H[8]=8;H[9]=2;fs.writeFileSync(f,Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),ch('IHDR',H),ch('IDAT',z.deflateSync(r)),ch('IEND',Buffer.alloc(0))]))};
-          png('white.png',()=>[255,255,255]);png('black.png',()=>[0,0,0]);const P=[[230,30,40],[250,210,20],[20,160,70],[30,80,220],[240,120,20],[255,255,255],[10,10,10],[0,190,210]];png('busy.png',(x,y)=>P[((x/90|0)*7+(y/70|0)*13+((x/90|0)*(y/70|0)))%8])"
-          ls -la
-      - name: Screen
-        run: |
-          defaults read com.apple.universalaccess || true
-          defaults write com.apple.universalaccess reduceTransparency -bool false || true
-          defaults read com.apple.universalaccess reduceTransparency || true
-          defaults write com.apple.universalaccess reduceMotion -bool false; defaults write com.apple.dock autohide -bool true; killall Dock || true
-          brew install -q cliclick displayplacer && displayplacer list | tail -60
-          ID=$(displayplacer list | awk '/Persistent screen id/{print $4; exit}')
-          for r in "1920x1200 scaling:on" "1920x1080 scaling:on" "1920x1200" "1920x1080" "1680x1050" "1600x1200"; do set -- $r; displayplacer "id:$ID res:$1 ${2:+$2 }origin:(0,0) degree:0" && break; done; displayplacer list | grep -i "resolution:\|scaling" | head
-      - run: swiftc -o .probe/wall .probe/wall.swift && cd frontend && npm install --no-save --ignore-scripts --no-audit --no-fund puppeteer-core@25 --prefix /tmp/pp >/dev/null && ln -sfn /tmp/pp/node_modules node_modules
-      - name: New screens and main process into the test copy
-        run: |
-          R="$RUNNER_TEMP/app/AI WorkDeck.app/Contents/Resources"
-          rm frontend/node_modules; (cd frontend && npm ci --no-audit --no-fund >/dev/null && npx uni build --outDir "$RUNNER_TEMP/h5" | tail -1)
-          rm -rf "$R/frontend/dist/build/h5" && cp -R "$RUNNER_TEMP/h5" "$R/frontend/dist/build/h5"
-          npx --yes @electron/asar extract "$R/app.asar" "$RUNNER_TEMP/asar" && cp desktop/main/window-glass.js desktop/main/main.js "$RUNNER_TEMP/asar/main/" && npx --yes @electron/asar pack "$RUNNER_TEMP/asar" "$R/app.asar" --unpack '*.node'
-          codesign --force --deep -s - "$RUNNER_TEMP/app/AI WorkDeck.app" 2>&1 | tail -1
-      - env: { PERF: '1' }
-        run: node .probe/drive.mjs "$RUNNER_TEMP/app/AI WorkDeck.app/Contents/MacOS/AI WorkDeck" "$RUNNER_TEMP/out" "$RUNNER_TEMP/walls"
+          [System.Environment]::OSVersion.Version
+          gh run download (Get-Content .probe/run-id) -R $env:GITHUB_REPOSITORY -n aiworkdeck-windows-latest -D "$env:RUNNER_TEMP/dl"
+          $e = Get-ChildItem "$env:RUNNER_TEMP/dl" -Recurse -Filter *.exe | Select-Object -First 1
+          7z x $e.FullName "-o$env:RUNNER_TEMP/x" -y | Select-Object -Last 3
+          $a = Get-ChildItem "$env:RUNNER_TEMP/x" -Recurse -Filter app-*.7z | Select-Object -First 1
+          if ($a) { 7z x $a.FullName "-o$env:RUNNER_TEMP/app" -y | Select-Object -Last 3 } else { Move-Item "$env:RUNNER_TEMP/x" "$env:RUNNER_TEMP/app" }
+          Get-ChildItem "$env:RUNNER_TEMP/app" | Select-Object -First 30 Name
+      - run: npm install --no-save --ignore-scripts --no-audit --no-fund puppeteer-core@25 --prefix "$RUNNER_TEMP/pp" && cp -r "$RUNNER_TEMP/pp/node_modules" frontend/node_modules
+        shell: bash
+      - run: node .probe/win.mjs "$RUNNER_TEMP/app/AI WorkDeck.exe" "$RUNNER_TEMP/out"
+        shell: bash
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: glass-probe, path: '${{ runner.temp }}/out', retention-days: 3 }
