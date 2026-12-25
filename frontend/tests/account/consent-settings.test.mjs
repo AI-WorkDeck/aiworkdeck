@@ -72,6 +72,23 @@ test('非管理员：能给同意，已给的同意是灰的、点了不发请�
   assert.equal(asked, 1)
 })
 
+test('灰掉的同意框下写明撤回找管理员：只给服务器上的非管理员看，20 个语种都有', async () => {
+  const line = /<text v-if="([^"]+)" class="consent-meta">\{\{ \$t\('platform\.consentWithdrawByAdmin'\) \}\}<\/text>/.exec(admin)
+  assert.ok(line)
+  const locked = new Function(`return function () ${method('consentLocked()')}`)()
+  const shown = (vm) => new Function('consentLocked', 'isDesktop', `return ${line[1]}`)(locked.call(vm), vm.isDesktop)
+  assert.equal(shown({ crossBorderConsented: true, isAdminUser: false, isDesktop: false }), true)
+  assert.equal(shown({ crossBorderConsented: false, isAdminUser: false, isDesktop: false }), false, '还没同意时没有可撤回的')
+  assert.equal(shown({ crossBorderConsented: true, isAdminUser: true, isDesktop: false }), false)
+  for (const isAdminUser of [true, false]) assert.equal(shown({ crossBorderConsented: true, isAdminUser, isDesktop: true }), false)
+  const texts = new Set()
+  for (const d of readdirSync(new URL('../../src/locales/', import.meta.url)).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))) texts.add((await import(`../../src/locales/${d}/platform.js`)).default.consentWithdrawByAdmin || '')
+  assert.equal(texts.size, 20)
+  assert.ok(!texts.has(''))
+  assert.ok(texts.has('这台服务器由管理员统一管理，撤回请联系管理员。'))
+  assert.ok(texts.has('This server is managed by an administrator. To withdraw consent, contact them.'))
+})
+
 test('国内站用已发布的国内文案；没有同意时写明平台 AI 已停用', () => {
   const box = admin.slice(admin.indexOf("admin.consentTitle'"), admin.indexOf('admin.consentPrivacyLink'))
   for (const key of ['crossBorderNoticeBodyDomestic', 'crossBorderLabelDomestic', 'admin.consentMissing']) assert.ok(box.includes(key), key)

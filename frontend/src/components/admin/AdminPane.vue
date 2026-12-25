@@ -725,6 +725,7 @@
               </view>
               <text v-if="crossBorderConsentAt" class="consent-meta">{{ $t('admin.consentAt', { time: formatConsentAt }) }}</text>
               <text v-else class="consent-meta" role="status">{{ $t('admin.consentMissing') }}</text>
+              <text v-if="consentLocked && !isDesktop" class="consent-meta">{{ $t('platform.consentWithdrawByAdmin') }}</text>
               <text class="consent-link" @tap="openPrivacyCrossBorder">{{ $t('admin.consentPrivacyLink') }}</text>
             </view>
           </SettingsSection>
@@ -1120,7 +1121,7 @@ import {
   packUninstall,
   firmCloudAction,
 } from '@/services/api.js'
-import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
+import { cachedIsAdmin, getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { isReferencePrice, isolateAmount, usageCost, usageOtherAmount } from '@/utils/modelPricing.js'
 import { effectiveModelSetting, modelFieldsToSave } from '@/utils/modelSettings.js'
@@ -1185,18 +1186,6 @@ const NAV_LABEL_KEYS = {
   capabilities: 'admin.navCapabilities',
   telemetry: 'admin.navTelemetry',
   feedback: 'admin.navFeedback',
-}
-
-/**
- * 缓存里的登录用户是不是管理员。isAdmin 由 /api/auth/me 下发（桌面单机=全员管理员；
- * 云端=仅 admin 账号），username==='admin' 兜底兼容缓存的旧 userInfo（无 isAdmin 字段）。
- * **读不到用户时按管理员处理**：桌面单机免登下本来就没有会话缓存，按 false 起步会让
- * 整个「系统」组在首帧消失、默认面板也落空。真值在 loadUserInfo() 里覆盖。
- */
-function cachedIsAdmin() {
-  const u = getCurrentUser()
-  if (!u) return true
-  return u.isAdmin === true || u.username === 'admin'
 }
 
 export function resolveAdminNavKey(key) {

@@ -48,5 +48,6 @@ export default {
   "aiRowName": "Chat e Redação com IA",
   "aiRowDesc": "A IA não usa este caminho: as requisições aos modelos vão diretamente deste dispositivo para o provedor escolhido e nunca passam pelos servidores do AI WorkDeck. Provedor, modelo e saldo da conta são configurados em Configurações de IA.",
   "goAiSettings": "Abrir Configurações de IA",
-  "localAsrPending": "O modelo de transcrição local ainda não foi baixado, por isso a opção \"Neste dispositivo\" ainda não está disponível. Ative \"Manter gravações neste dispositivo\" no painel de reunião para baixá-lo lá (cerca de 1,5 GB) ou baixe-o em Componentes."
+  "localAsrPending": "O modelo de transcrição local ainda não foi baixado, por isso a opção \"Neste dispositivo\" ainda não está disponível. Ative \"Manter gravações neste dispositivo\" no painel de reunião para baixá-lo lá (cerca de 1,5 GB) ou baixe-o em Componentes.",
+  "consentWithdrawByAdmin": "Este servidor é gerenciado por um administrador. Para revogar o consentimento, entre em contato com o administrador.",
 }
