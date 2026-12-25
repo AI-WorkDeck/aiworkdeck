@@ -71,7 +71,7 @@ export default {
       await this.$nextTick()
       for (let i = 0; i < 50 && !this.$refs.chatInterface?.sendQuickPrompt; i++) await pause(100)
       this.restoredLastConversation = true
-      this.handleChatSidebarNewChat()
+      await this.keepTypedText(() => this.handleChatSidebarNewChat())
       // What was typed on the Welcome tab moves to the chat box, next to anything already there
       const chat = this.$refs.chatInterface
       // An unsent sample request from an earlier try is not the user's text
@@ -111,8 +111,19 @@ export default {
     async sendFirstTask(task, prompt, shown = false) {
       const chat = this.$refs.chatInterface
       if (shown || !chat.composerText()) return chat.sendQuickPrompt(prompt)
-      const sent = await chat.sendExternalPrompt(prompt, task.fileId ? { fileId: task.fileId } : {})
+      const sent = await this.keepTypedText(() => chat.sendExternalPrompt(prompt, task.fileId ? { fileId: task.fileId } : {}))
       if (!sent && !task.sawRun) this.settleFirstTask(task, false)
+    },
+
+    /** An empty chat and one with messages have separate boxes: carry the text over when they swap. */
+    async keepTypedText(change) {
+      const chat = this.$refs.chatInterface
+      const words = chat?.composerText?.() || ''
+      const result = await change()
+      await this.$nextTick()
+      const now = chat?.composerText?.() || ''
+      if (words && !now.includes(words)) chat.fillComposer([words, now].filter(Boolean).join('\n'))
+      return result
     },
 
     /** The document the chat would hand to the AI now is the sample */
@@ -173,8 +184,7 @@ export default {
       if (!kind) return
       if (kind === 'law') {
         this.endFirstTask()
-        this.handleChatSidebarNewChat()
-        this.$nextTick(() => this.$refs.chatInterface?.focusComposer?.())
+        this.keepTypedText(() => this.handleChatSidebarNewChat()).then(() => this.$refs.chatInterface?.focusComposer?.())
         return
       }
       const picker = document.createElement('input')
@@ -186,8 +196,7 @@ export default {
 
     async runOwnTask(kind, localFile) {
       this.endFirstTask()
-      this.handleChatSidebarNewChat()
-      await this.$nextTick()
+      await this.keepTypedText(() => this.handleChatSidebarNewChat())
       const before = new Set(this.chatWorkspaceFiles.map(f => String(f.id)))
       await this.$refs.chatInterface?.uploadLocalFilesAndAddContext?.([localFile])
       await this.loadChatWorkspaceFiles()

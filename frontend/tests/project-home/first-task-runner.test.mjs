@@ -30,7 +30,7 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
     begin() { chat.currentConversationId = 'c1'; chat.running = true; return page.noteFirstTaskProgress() },
     end(answer) { chat.running = false; chat.answer = answer; return page.noteFirstTaskProgress() },
     sendQuickPrompt: (x) => { log.push(['send', x]); chat.text = ''; chat.begin() },
-    sendExternalPrompt: async (x, options) => { log.push(['send beside', x, options.fileId]); chat.begin(); return 'c1' },
+    sendExternalPrompt: async (x, options) => { log.push(['send beside', x, options.fileId]); chat.text = chat.typedMeanwhile || ''; chat.begin(); return 'c1' } /* the panel swaps its input box */,
     uploadLocalFilesAndAddContext: async ([f]) => { page.chatWorkspaceFiles.push({ id: 9, name: f.name }) },
   }
   const page = {
@@ -38,7 +38,7 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
     $t: k => k, $nextTick: async () => {}, $refs: { chatInterface: chat },
     leftFiles: [], rightFiles: [], chatWorkspaceFiles: [], currentActiveTab: null, ready, failed: false,
     switchViewMode: async () => { page.switched = true; if (!page.hasProject) { page.hasProject = true; page.isScratchWorkspace = scratch } return true },
-    handleChatSidebarNewChat: () => { chat.currentConversationId = null; chat.answer = '' },
+    handleChatSidebarNewChat: () => { chat.currentConversationId = null; chat.answer = ''; chat.text = '' }, // swaps the box too
     loadChatWorkspaceFiles: async () => {},
     openFile: (f) => { page.leftFiles.push(f); page.currentActiveTab = f; log.push(['open', f.name]) },
     onExplorerOcr: async () => { if (page.ready) page.chatWorkspaceFiles.push({ id: 8, name: 'x.docx' }) },
@@ -161,6 +161,10 @@ test('4: words in the chat box or the Welcome box are kept, and the request goes
   const law = workbench()
   await law.page.startFirstTask('law', 'my question')
   assert.deepEqual([law.chat.text, law.sends()[0][0]], ['my question', 'send beside'])
+  const busy = workbench()
+  busy.chat.typedMeanwhile = 'one more'
+  await busy.page.startFirstTask('law', 'my question')
+  assert.equal(busy.chat.text, 'my question\none more')
 })
 
 test('4: a request left over from an earlier try is not taken for the user\'s words', async () => {
