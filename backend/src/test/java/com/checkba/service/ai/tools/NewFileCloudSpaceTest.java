@@ -702,4 +702,236 @@ class NewFileCloudSpaceTest {
             Files.delete(file);
         });
     }
+
+    // ---- 并发新建同名：额度开启（官方云）与关闭（自托管 / 桌面）----
+
+    private static final int ROUNDS = 25;
+
+    /** 各在自己的线程里同时起跑；返回每一个的结果，抛了就是那个异常。 */
+    @SafeVarargs
+    private List<Object> together(java.util.concurrent.Callable<Object>... jobs) throws Exception {
+        var gate = new java.util.concurrent.CyclicBarrier(jobs.length);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(jobs.length);
+        try {
+            var running = new java.util.ArrayList<java.util.concurrent.Future<Object>>();
+            for (var job : jobs) running.add(pool.submit(() -> {
+                ProjectContextHolder.setProjectId(String.valueOf(project));
+                try {
+                    gate.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                    return job.call();
+                } catch (Exception e) {
+                    return e;
+                } finally { ProjectContextHolder.clear(); }
+            }));
+            var results = new java.util.ArrayList<Object>();
+            for (var r : running) results.add(r.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            return results;
+        } finally { pool.shutdownNow(); }
+    }
+
+    /** 额度关闭时没有人排队：两个新建都写完盘才放行提交，保证真的重叠。 */
+    private void bothWriteBeforeEitherCommits() {
+        var written = new java.util.concurrent.CyclicBarrier(2);
+        doAnswer(i -> written.await(30, java.util.concurrent.TimeUnit.SECONDS)).when(sessions).onChangeSignal(anyLong(), anyLong(), any());
+    }
+
+    private Object create(String name, String content, ProjectFileService.ConflictPolicy policy) {
+        return service.createFileWithContent(project, null, name, "txt", 1L, policy, content.getBytes(StandardCharsets.UTF_8), null);
+    }
+
+    /** 每行登记各有自己的路径，磁盘上正好是这些文件。 */
+    private void assertEveryRowHasItsOwnFile() throws Exception {
+        var paths = rows().stream().map(ProjectFile::getFilePath).toList();
+        assertEquals(paths.size(), new java.util.HashSet<>(paths).size(), "两行登记指向同一个文件：" + paths);
+        for (String path : paths) assertTrue(storage.exists(path), "登记了却没有文件：" + path);
+        assertEquals(paths.size(), onDisk().size());
+    }
+
+    private void clearFiles() throws Exception {
+        reset(sessions);
+        files.deleteAll(rows());
+        for (Path f : onDisk()) Files.delete(f);
+    }
+
+    @Test
+    @DisplayName("四个同时新建同名文件：各占各的名字与内容，两种部署都是")
+    void parallelCreatesKeepEveryContent() throws Exception {
+        inBothDeployments(() -> {
+            for (int k = 0; k < ROUNDS; k++) {
+                List<Object> made = together(() -> create("同名.txt", "0", ProjectFileService.ConflictPolicy.RENAME),
+                        () -> create("同名.txt", "1", ProjectFileService.ConflictPolicy.RENAME),
+                        () -> create("同名.txt", "2", ProjectFileService.ConflictPolicy.RENAME),
+                        () -> create("同名.txt", "3", ProjectFileService.ConflictPolicy.RENAME));
+                for (int n = 0; n < 4; n++) {
+                    ProjectFile one = assertInstanceOf(ProjectFile.class, made.get(n), "第 " + k + " 轮：" + made.get(n));
+                    assertEquals("" + n, new String(service.getFileBytes(one.getId()), StandardCharsets.UTF_8), "第 " + k + " 轮内容被盖掉");
+                }
+                assertEquals(4, rows().size());
+                assertEveryRowHasItsOwnFile();
+                clearFiles();
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @EnumSource(Route.class)
+    @DisplayName("两个工具调用同时写同名文件：都说成功时，两份内容都在")
+    void parallelToolCallsKeepBothTexts(Route route) throws Exception {
+        inBothDeployments(() -> {
+            for (int k = 0; k < ROUNDS; k++) {
+                boolean overlapping = !quotaService.isEnabled();
+                if (overlapping) bothWriteBeforeEitherCommits();
+                List<Object> out = together(() -> write(route, "MARK0"), () -> write(route, "MARK1"));
+                for (Object o : out) assertTrue(o instanceof String text && success(text), "第 " + k + " 轮：" + o);
+                assertEveryRowHasItsOwnFile();
+                var all = new StringBuilder();
+                for (ProjectFile f : rows()) all.append(new com.checkba.service.DocumentTextService(storages).extractText(f));
+                // 官方云里 write_file 可能排在前一个提交之后才开始：那是对同一份文件的更新，不是并发新建
+                if (overlapping || route.file.endsWith(".docx")) assertEquals(2, rows().size());
+                if (rows().size() == 2) assertTrue(all.toString().contains("MARK0") && all.toString().contains("MARK1"), "第 " + k + " 轮少了一份：" + all);
+                clearFiles();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("同名同内容同时新建，一个提交失败：清理不碰另一个的文件，失败的名字随后可用")
+    void aFailedCreateNeverRemovesTheOtherOnesFile() throws Exception {
+        inBothDeployments(() -> {
+            for (int k = 0; k < ROUNDS; k++) {
+                boolean overlapping = !quotaService.isEnabled();
+                var written = new java.util.concurrent.CyclicBarrier(2);
+                var cleanedUp = new java.util.concurrent.CountDownLatch(1);
+                ThreadLocal<Boolean> fails = ThreadLocal.withInitial(() -> false);
+                doAnswer(i -> {
+                    if (overlapping) written.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                    if (fails.get()) {
+                        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                                new org.springframework.transaction.support.TransactionSynchronization() {
+                                    @Override public void beforeCommit(boolean readOnly) { throw new IllegalStateException("commit refused"); }
+                                });
+                    } else if (overlapping) {
+                        // 对方回滚清理完，这边才提交
+                        assertTrue(cleanedUp.await(30, java.util.concurrent.TimeUnit.SECONDS));
+                    }
+                    return null;
+                }).when(sessions).onChangeSignal(anyLong(), anyLong(), any());
+                List<Object> out = together(() -> {
+                    fails.set(true);
+                    try { return create("同名.txt", "一样", ProjectFileService.ConflictPolicy.RENAME); }
+                    finally { cleanedUp.countDown(); }
+                }, () -> create("同名.txt", "一样", ProjectFileService.ConflictPolicy.RENAME));
+                assertInstanceOf(IllegalStateException.class, out.get(0));
+                ProjectFile good = assertInstanceOf(ProjectFile.class, out.get(1), "第 " + k + " 轮：" + out.get(1));
+                assertEquals("一样", new String(service.getFileBytes(good.getId()), StandardCharsets.UTF_8));
+                assertEquals(1, rows().size());
+                assertEveryRowHasItsOwnFile();
+                reset(sessions);
+                String free = "同名.txt".equals(good.getName()) ? "同名 (1).txt" : "同名.txt";
+                assertInstanceOf(ProjectFile.class, create(free, "再来", ProjectFileService.ConflictPolicy.FAIL));
+                clearFiles();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("同名就报错的新建同时来两个：只成一个，另一个说已存在")
+    void parallelStrictCreatesLetExactlyOneThrough() throws Exception {
+        inBothDeployments(() -> {
+            for (int k = 0; k < ROUNDS; k++) {
+                List<Object> out = together(() -> create("同名.txt", "0", ProjectFileService.ConflictPolicy.FAIL),
+                        () -> create("同名.txt", "1", ProjectFileService.ConflictPolicy.FAIL));
+                assertEquals(1, out.stream().filter(ProjectFile.class::isInstance).count(), "第 " + k + " 轮：" + out);
+                assertTrue(out.stream().anyMatch(o -> o instanceof IllegalArgumentException e && e.getMessage().contains("已存在同名文件")), "" + out);
+                assertEquals("" + (out.get(0) instanceof ProjectFile ? 0 : 1), Files.readString(root.resolve("同名.txt")));
+                assertEveryRowHasItsOwnFile();
+                clearFiles();
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("额度关闭：同时把两份同名文件复制到根目录，两份内容都在")
+    void parallelCopiesKeepBothContents() throws Exception {
+        space(CloudStorageQuotaService.PRO_BYTES);
+        Long other = service.createFolder(project, null, "另一处", 1L).getId();
+        quotaOff(() -> {
+            for (int k = 0; k < ROUNDS; k++) {
+                var sources = new java.util.ArrayList<Long>();
+                for (Long parent : List.of(folder, other)) sources.add(service.createFileWithContent(project, parent, "同名.txt", "txt", 1L,
+                        ProjectFileService.ConflictPolicy.FAIL, ("来自" + parent).getBytes(StandardCharsets.UTF_8), null).getId());
+                bothWriteBeforeEitherCommits();
+                List<Object> out = together(() -> copyToRoot(sources.get(0)), () -> copyToRoot(sources.get(1)));
+                for (int n = 0; n < 2; n++) {
+                    ProjectFile copy = assertInstanceOf(ProjectFile.class, out.get(n), "" + out.get(n));
+                    assertArrayEquals(service.getFileBytes(sources.get(n)), service.getFileBytes(copy.getId()), "第 " + k + " 轮内容被盖掉");
+                }
+                assertEveryRowHasItsOwnFile();
+                clearFiles();
+            }
+        });
+    }
+
+    private Object copyToRoot(Long id) {
+        var request = new com.checkba.model.dto.ProjectFileBatchRequest();
+        request.setFileIds(List.of(id));
+        return service.batchCopy(project, request, 1L).get(0);
+    }
+
+    @Test
+    @DisplayName("额度关闭：同一线程里嵌套的新事务也不用外层还没提交的名字；外层自己再用不受影响")
+    void aNestedTransactionPicksAnotherName() throws Exception {
+        quotaOff(() -> {
+            var outer = new org.springframework.transaction.support.TransactionTemplate(transactions);
+            var nested = new org.springframework.transaction.support.TransactionTemplate(transactions);
+            nested.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            outer.executeWithoutResult(status -> {
+                create("同名.txt", "外", ProjectFileService.ConflictPolicy.RENAME);
+                nested.executeWithoutResult(s -> create("同名.txt", "内", ProjectFileService.ConflictPolicy.RENAME));
+                nested.executeWithoutResult(s -> {
+                    s.setRollbackOnly();
+                    var e = assertThrows(IllegalArgumentException.class, () -> create("同名.txt", "内二", ProjectFileService.ConflictPolicy.FAIL));
+                    assertTrue(e.getMessage().contains("已存在同名文件"), e.getMessage());
+                });
+                create("同名.txt", "外二", ProjectFileService.ConflictPolicy.RENAME);
+            });
+            assertEquals(3, rows().size());
+            assertEveryRowHasItsOwnFile();
+            assertEquals("外", Files.readString(root.resolve("同名.txt")));
+            assertEquals("内", Files.readString(root.resolve("同名 (1).txt")));
+        });
+    }
+
+    @Test
+    @DisplayName("额度关闭：回滚清理做完之前名字一直占着，别人写不进正要删的路径")
+    void theNameStaysTakenUntilTheCleanupIsDone() throws Exception {
+        quotaOff(() -> {
+            commitFails();
+            var meanwhile = new java.util.ArrayList<Object>();
+            doAnswer(i -> {
+                meanwhile.addAll(together(() -> create("占.txt", "一样", ProjectFileService.ConflictPolicy.FAIL)));
+                return i.callRealMethod();
+            }).when(storage).delete(anyString());
+            assertThrows(IllegalStateException.class, () -> create("占.txt", "一样", ProjectFileService.ConflictPolicy.RENAME));
+            assertEquals(1, meanwhile.size());
+            assertTrue(meanwhile.get(0) instanceof IllegalArgumentException e && e.getMessage().contains("已存在同名文件"), "" + meanwhile);
+            assertEquals(List.of(), onDisk());
+        });
+    }
+
+    @Test
+    @DisplayName("额度关闭：事务一结束名字就放开，提交、回滚都是，别的线程马上能用")
+    void aNameIsFreeOnceTheTransactionEnds() throws Exception {
+        quotaOff(() -> {
+            for (boolean fails : new boolean[]{false, true, false, true}) {
+                if (fails) commitFails();
+                if (fails) assertThrows(IllegalStateException.class, () -> create("占.txt", "一", ProjectFileService.ConflictPolicy.RENAME));
+                else create("占.txt", "一", ProjectFileService.ConflictPolicy.RENAME);
+                clearFiles();
+                Object next = together(() -> create("占.txt", "二", ProjectFileService.ConflictPolicy.FAIL)).get(0);
+                assertInstanceOf(ProjectFile.class, next, "" + next);
+                clearFiles();
+            }
+        });
+    }
 }

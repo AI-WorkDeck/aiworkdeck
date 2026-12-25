@@ -394,7 +394,8 @@ public class ProjectFileService {
         String finalName = name.trim();
         if (policy == ConflictPolicy.RENAME) {
             finalName = resolveConflictingName(projectId, parentId, finalName);
-        } else if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, finalName, -1L)) {
+        } else if (!StringUtils.hasText(filePath) && !claimPath(buildPhysicalPath(projectId, parentId, finalName))
+                || projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, finalName, -1L)) {
             // 检查同名文件是否存在（与 RENAME 对称：按 trim 后的名字查，落库的也是 trim 后的名字）
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
@@ -508,6 +509,8 @@ public class ProjectFileService {
         if (transactional) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 清理排在释放路径占用之前，见 claimPath。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCommit() {
                             // afterCommit 仍绑定已提交的 EntityManager；工作段写入必须另开事务。
                             try {
@@ -886,7 +889,7 @@ public class ProjectFileService {
      * </ul>
      */
     private String resolveConflictingName(Long projectId, Long parentId, String name) {
-        if (!conflictingNameTaken(projectId, parentId, name)) {
+        if (claimPath(buildPhysicalPath(projectId, parentId, name)) && !conflictingNameTaken(projectId, parentId, name)) {
             return name;
         }
         String base = name;
@@ -898,7 +901,7 @@ public class ProjectFileService {
         }
         for (int i = 1; i <= 1000; i++) {
             String candidate = base + " (" + i + ")" + ext;
-            if (!conflictingNameTaken(projectId, parentId, candidate)) {
+            if (claimPath(buildPhysicalPath(projectId, parentId, candidate)) && !conflictingNameTaken(projectId, parentId, candidate)) {
                 return candidate;
             }
         }
@@ -1652,14 +1655,54 @@ public class ProjectFileService {
         return saved;
     }
 
+    /** 正在被某个未结束的事务使用的新文件路径 → 占用它的事务。 */
+    private final java.util.concurrent.ConcurrentMap<String, PathClaims> pathClaims = new java.util.concurrent.ConcurrentHashMap<>();
+
     /**
-     * 回滚时删掉本次新写的文件。written 非空时，磁盘内容还等于它才删：自托管与桌面没有所有者锁，同名文件可能已被
-     * 另一个还没提交的新建、或用户自己的文件换掉，那时登记里查不到它。null = 官方云的模板与复制，全程持有所有者锁。
+     * 新建文件先占住存储路径，再查登记与磁盘，占到事务结束（含回滚清理）为止。返回 false = 另一个还没提交的事务正在用它，
+     * 登记里查不到，按「名字已被占用」处理；不等待，所以不会与数据库锁、版本锁互相等死，也不占着连接排队。
+     * 官方云由所有者行锁排队，不走这里。只在本进程内有效：自托管与桌面都是一个后端进程、文件在本机磁盘。
+     */
+    private boolean claimPath(String path) {
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()
+                || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return true;
+        PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
+        if (mine == null) {
+            mine = new PathClaims();
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
+            mine.resume();
+        }
+        PathClaims holder = pathClaims.putIfAbsent(path, mine);
+        if (holder == null) mine.paths.add(path);
+        return holder == null || holder == mine;
+    }
+
+    /** 一个事务占住的路径。嵌套的新事务是另一个占用者，所以挂起时要解绑。 */
+    private final class PathClaims implements org.springframework.transaction.support.TransactionSynchronization {
+        private final List<String> paths = new ArrayList<>();
+
+        @Override public void resume() {
+            org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(ProjectFileService.this, this);
+        }
+        @Override public void suspend() {
+            org.springframework.transaction.support.TransactionSynchronizationManager.unbindResourceIfPossible(ProjectFileService.this);
+        }
+        @Override public void afterCompletion(int status) {
+            suspend();
+            paths.forEach(path -> pathClaims.remove(path, this));
+        }
+    }
+
+    /**
+     * 回滚时删掉本次新写的文件。written 非空时，磁盘内容还等于它才删：自托管与桌面上用户可能已用自己的文件换掉它。
+     * 别的新建不会用到同一路径（见 {@link #claimPath}）。null = 官方云的模板与复制，全程持有所有者锁。
      */
     private void removeNewCloudFileOnRollback(Long projectId, String path, byte[] written) {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization() {
+                    /** 排在释放路径占用之前。 */
+                    @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                     @Override public void afterCompletion(int status) {
                         if (status == STATUS_COMMITTED) return;
                         try {
@@ -1715,7 +1758,8 @@ public class ProjectFileService {
         }
         String candidate = base + ext;
         int i = 1;
-        while (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, candidate, -1L)) {
+        while (!claimPath(buildPhysicalPath(projectId, parentId, candidate))
+                || projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, candidate, -1L)) {
             candidate = base + " (" + i + ")" + ext;
             i++;
             if (i > 1000) {
@@ -2411,6 +2455,9 @@ public class ProjectFileService {
         String ext = dot > 0 ? name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
         if (ext.length() > 32) ext = ext.substring(0, 32);
         String target = requireProjectScopedPath(projectId, buildPhysicalPath(projectId, parentId, name));
+        if (!claimPath(target)) {
+            throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + name);
+        }
         String staging = "projects/" + projectId + "/.awd/archive-" + UUID.randomUUID() + ".tmp";
         var storage = storageServiceFactory.getStorageService();
         boolean[] published = {false};
@@ -2418,6 +2465,8 @@ public class ProjectFileService {
         if (transactional) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 清理排在释放路径占用之前，见 claimPath。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCommit() {
                             try {
                                 if (transactionManager == null) { signalChange(projectId, userId); return; }
