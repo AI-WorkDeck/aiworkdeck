@@ -290,8 +290,6 @@ public final class AssignmentTexts {
     private static final String RECEIPT_ZH = "文中写到已发出、送达、提交或付款，或据此计算期限的，请先以回执或原件为准。";
     private static final String RECEIPT_EN =
             "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
-    /** 正文里的汉字多于这么多个就算中文稿；英文稿里带个中文文件名不算。 */
-    private static final int ZH_BODY_CHARS = 20;
 
     /**
      * 正文说到已经发出、送达、提交或付款时接在文末的那一句；没说到、或文末已经是这一句（哪种语言都算）时为空串。
@@ -301,7 +299,10 @@ public final class AssignmentTexts {
         if (body == null) return "";
         String text = body.stripTrailing(), lower = text.toLowerCase(Locale.ROOT);
         if (text.endsWith(RECEIPT_ZH) || text.endsWith(RECEIPT_EN) || DONE_PHRASES.stream().noneMatch(lower::contains)) return "";
-        return text.chars().filter(c -> c >= 0x4E00 && c <= 0x9FFF).count() > ZH_BODY_CHARS ? RECEIPT_ZH : RECEIPT_EN;
+        // 汉字与拉丁字母比多少：英文正文里夹几个中文文件名仍算英文，很短的中文正文也算中文
+        long zh = text.chars().filter(c -> c >= 0x4E00 && c <= 0x9FFF).count();
+        long latin = text.chars().filter(c -> c < 128 && Character.isLetter(c)).count();
+        return zh * 4 > latin ? RECEIPT_ZH : RECEIPT_EN;
     }
 
     /** 「未能读取：丁，本稿未包含其内容。」 */
