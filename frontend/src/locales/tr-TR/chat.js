@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "Yeniden oluşturma sona erdi. Sonucu aşağıda görebilirsiniz.",
   "pptFileCreated": "Oluşturuldu:",
   "pptFileOpen": "Dosyayı aç",
+  "pptRetryConfirmTitle": "Yalnızca eksik slaytları yeniden oluştur",
+  "pptRetryConfirmBody": "Resmi olmayan slaytlar yeniden çizilir (bu slaytlar yeniden ücretlendirilir). Tamamlanan sunu, adına \"(completed)\" eklenmiş yeni bir dosya olarak kaydedilir. Özgün dosya değiştirilmez.",
+  "pptRetrySavedAsNew": "Yeni dosya olarak kaydedildi; özgün \"{original}\" değiştirilmedi.",
   "pptRetryStartFailed": "Yeniden oluşturma başlatılamadı: {message}"
 }

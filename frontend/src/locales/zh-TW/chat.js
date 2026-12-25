@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "重新產生已結束，結果見下方。",
   "pptFileCreated": "已建立：",
   "pptFileOpen": "開啟檔案",
+  "pptRetryConfirmTitle": "只重新產生缺少的頁",
+  "pptRetryConfirmBody": "會把缺圖的頁重新出圖（這幾頁會再計費一次），補好的整份另存為一個新檔案，檔名後加「補全」。原檔案不會被改動。",
+  "pptRetrySavedAsNew": "已另存為新檔案，原檔案「{original}」沒有改動。",
   "pptRetryStartFailed": "未能開始重新產生：{message}"
 }

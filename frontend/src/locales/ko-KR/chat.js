@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "다시 생성이 끝났습니다. 결과는 아래를 확인하세요.",
   "pptFileCreated": "생성됨:",
   "pptFileOpen": "파일 열기",
+  "pptRetryConfirmTitle": "누락된 슬라이드만 다시 생성",
+  "pptRetryConfirmBody": "그림이 없는 슬라이드를 다시 그립니다(해당 슬라이드는 다시 과금됩니다). 완성된 프레젠테이션은 이름에 \"(completed)\"를 붙인 새 파일로 저장되며 원본 파일은 변경되지 않습니다.",
+  "pptRetrySavedAsNew": "새 파일로 저장했습니다. 원본 \"{original}\"은(는) 변경되지 않았습니다.",
   "pptRetryStartFailed": "다시 생성을 시작하지 못했습니다: {message}"
 }

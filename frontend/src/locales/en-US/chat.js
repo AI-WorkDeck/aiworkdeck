@@ -718,5 +718,8 @@ export default {
   pptRetryEnded: 'Regeneration has ended. See the result below.',
   pptFileCreated: 'Created:',
   pptFileOpen: 'Open the file',
+  pptRetryConfirmTitle: 'Regenerate the missing slides',
+  pptRetryConfirmBody: 'The slides without a picture are drawn again (those slides are charged again). The completed deck is saved as a new file with "(completed)" added to its name. The original file is not changed.',
+  pptRetrySavedAsNew: 'Saved as a new file; the original “{original}” was not changed.',
   pptRetryStartFailed: 'Could not start regenerating: {message}',
 }

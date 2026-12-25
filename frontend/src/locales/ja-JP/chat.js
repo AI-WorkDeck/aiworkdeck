@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "再生成が終了しました。結果は下に表示されています。",
   "pptFileCreated": "作成しました：",
   "pptFileOpen": "ファイルを開く",
+  "pptRetryConfirmTitle": "欠けたページだけを再生成",
+  "pptRetryConfirmBody": "画像のないページを描き直します（そのページは再度課金されます）。完成したデッキは名前に「(completed)」を付けた新しいファイルとして保存され、元のファイルは変更されません。",
+  "pptRetrySavedAsNew": "新しいファイルとして保存しました。元のファイル「{original}」は変更されていません。",
   "pptRetryStartFailed": "再生成を開始できませんでした：{message}"
 }

@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "Penjanaan semula telah tamat. Lihat hasilnya di bawah.",
   "pptFileCreated": "Dicipta:",
   "pptFileOpen": "Buka fail",
+  "pptRetryConfirmTitle": "Jana semula slaid yang tiada sahaja",
+  "pptRetryConfirmBody": "Slaid tanpa gambar akan dilukis semula (slaid tersebut dicaj sekali lagi). Persembahan yang lengkap disimpan sebagai fail baharu dengan \"(completed)\" pada namanya. Fail asal tidak diubah.",
+  "pptRetrySavedAsNew": "Disimpan sebagai fail baharu; fail asal \"{original}\" tidak diubah.",
   "pptRetryStartFailed": "Penjanaan semula tidak dapat dimulakan: {message}"
 }

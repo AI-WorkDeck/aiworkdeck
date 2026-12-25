@@ -36,23 +36,40 @@ public final class PptOutcome {
 
     /** First lines of the tool text for a deck with missing pages; empty when every page has its picture. */
     public static String partialHeader(PptxServiceClient.PptxGenerationResult r) {
+        if (!r.isPartial()) return "";
         List<Integer> missing = r.getMissingPages();
-        if (missing == null || missing.isEmpty()) return "";
-        String list = String.join("、", missing.stream().map(String::valueOf).toList());
-        int planned = r.getPlannedPages() > 0 ? r.getPlannedPages() : r.getPagesCount() + missing.size();
-        return PARTIAL_PREFIX + "：计划 " + planned + " 页，其中 " + missing.size() + " 页没做出来（第 " + list
-                + " 页），文件里实际 " + r.getPagesCount() + " 页。可以只重新生成缺的页，已有的页不重做。\n"
+        int count = missing.isEmpty() ? r.getMissingUnknown() : missing.size();
+        int planned = r.getPlannedPages() > 0 ? r.getPlannedPages() : r.getPagesCount() + count;
+        String which = missing.isEmpty() ? "" : "（第 " + String.join("、", missing.stream().map(String::valueOf).toList()) + " 页）";
+        return PARTIAL_PREFIX + "：计划 " + planned + " 页，其中 " + count + " 页没做出来" + which
+                + "，文件里实际 " + r.getPagesCount() + " 页。可以只重新生成缺的页，已有的页不重做。\n"
                 + "- 计划页数: " + planned + "\n"
-                + "- 缺失页: " + String.join(",", missing.stream().map(String::valueOf).toList()) + "\n";
+                + (missing.isEmpty() ? "" : "- 缺失页: " + String.join(",", missing.stream().map(String::valueOf).toList()) + "\n");
+    }
+
+    /** Retry outcome line: the completed deck is a new file; the original (named after the colon) is unchanged. */
+    public static final String SAVED_AS_NEW_LINE = "- 另存为新文件，原文件未改: ";
+
+    /** The user-facing sentence stored in the history for a partial deck (the tool text is for the model). */
+    public static String partialDisplay(String outcome) {
+        Map<String, Object> p = payload(outcome, null);
+        Integer planned = (Integer) p.get("plannedPages");
+        Integer slides = (Integer) p.get("slideCount");
+        @SuppressWarnings("unchecked") List<Integer> missing = (List<Integer>) p.get("missingPages");
+        int count = !missing.isEmpty() ? missing.size() : planned != null && slides != null ? Math.max(planned - slides, 0) : 0;
+        String zhList = missing.isEmpty() ? "" : "：第 " + String.join("、", missing.stream().map(String::valueOf).toList()) + " 页";
+        String enList = missing.isEmpty() ? "" : " (slide numbers: " + String.join(", ", missing.stream().map(String::valueOf).toList()) + ")";
+        return com.checkba.service.LangText.of(
+                (planned == null ? "" : planned + " 页里") + "有 " + count + " 页没做出来" + zhList + "。文件已保存，现在共 "
+                        + (slides == null ? "?" : slides) + " 页；可以只重新生成缺的页。",
+                count + (planned == null ? "" : " of " + planned) + " slides could not be made" + enList
+                        + ". The file was saved with " + (slides == null ? "?" : slides)
+                        + " slides; you can regenerate only the missing ones.");
     }
 
     /** Tool text when the run could not start (AI not set up, component missing/old/not answering). */
     public static String notStarted(String feature, String message) {
         return NOT_STARTED_PREFIX + "（" + (feature == null ? "unknown" : feature) + "）: " + message;
-    }
-
-    public static boolean isSuccess(String outcome) {
-        return outcome != null && (outcome.startsWith("PPTX 生成成功") || outcome.startsWith(PARTIAL_PREFIX));
     }
 
     /** The SSE payload for this outcome (conversation id, task id and request fields added by the caller). */
@@ -71,6 +88,9 @@ public final class PptOutcome {
         p.put("fileId", ok ? longOf(FILE_ID, text) : null);
         Matcher name = FILE_NAME.matcher(text);
         p.put("fileName", ok && name.find() ? name.group(1).trim() : null);
+        int saved = text.indexOf(SAVED_AS_NEW_LINE);
+        p.put("savedAsNewOf", ok && saved >= 0
+                ? text.substring(saved + SAVED_AS_NEW_LINE.length()).split("\n", 2)[0].trim() : null);
         return p;
     }
 

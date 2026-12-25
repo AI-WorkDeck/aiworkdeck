@@ -677,6 +677,31 @@ class AiAgentControllerTest {
     }
 
     @Test
+    @DisplayName("部分生成：历史里那句是按界面语言写的缺页说明，不是给模型看的工具原文")
+    void partialDeckHistoryLineIsTheLocalisedSentence() {
+        String tool = "PPTX 部分生成：计划 5 页，其中 3 页没做出来（第 1、2、5 页），文件里实际 2 页。可以只重新生成缺的页，已有的页不重做。\n"
+                + "- 计划页数: 5\n- 缺失页: 1,2,5\n- 文件名: 汇报.pptx\n- 页数: 2\n- 文件 ID: 88\n";
+        when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), anyBoolean())).thenReturn(tool);
+        AiAgentController.PptGenerationRequest req = new AiAgentController.PptGenerationRequest();
+        req.setProjectId(42L);
+        req.setConversationId("conv-3");
+        req.setTopic("t");
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(7L);
+            when(projectMemberService.hasWritePermission(eq(42L), anyLong())).thenReturn(true);
+            controller.performPptGeneration(req, "s");
+            ArgumentCaptor<String> display = ArgumentCaptor.forClass(String.class);
+            verify(messageService, timeout(5000)).saveMessage(eq("42"), eq(7L), eq("conv-3"),
+                    eq("ASSISTANT"), eq(tool), display.capture());
+            assertEquals(com.checkba.service.ai.PptOutcome.partialDisplay(tool), display.getValue());
+            ArgumentCaptor<String> data = ArgumentCaptor.forClass(String.class);
+            verify(sse, timeout(5000)).send(eq("conv-3"), eq("ppt_generation_result"), data.capture());
+            assertEquals("partial", cn.hutool.json.JSONUtil.parseObj(data.getValue()).getStr("status"));
+        }
+    }
+
+    @Test
     @DisplayName("PPT 生成中途抛异常：也推 failed，界面不能停在「正在生成」")
     void pptCrashIsStillPushed() {
         when(pptxTools.performPptGenerationWithProgress(any(), any(), any(), any(), any(), any(), any(),

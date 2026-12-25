@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "Die Neuerstellung ist beendet. Das Ergebnis finden Sie unten.",
   "pptFileCreated": "Erstellt:",
   "pptFileOpen": "Datei öffnen",
+  "pptRetryConfirmTitle": "Nur fehlende Folien neu erzeugen",
+  "pptRetryConfirmBody": "Die Folien ohne Bild werden neu gezeichnet (diese Folien werden erneut berechnet). Die vervollständigte Präsentation wird als neue Datei mit „(completed)“ im Namen gespeichert. Die Originaldatei bleibt unverändert.",
+  "pptRetrySavedAsNew": "Als neue Datei gespeichert; das Original „{original}“ wurde nicht geändert.",
   "pptRetryStartFailed": "Neuerstellung konnte nicht gestartet werden: {message}"
 }

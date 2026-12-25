@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "Quá trình tạo lại đã kết thúc. Xem kết quả bên dưới.",
   "pptFileCreated": "Đã tạo:",
   "pptFileOpen": "Mở tệp",
+  "pptRetryConfirmTitle": "Chỉ tạo lại các trang chiếu còn thiếu",
+  "pptRetryConfirmBody": "Các trang chiếu chưa có hình sẽ được vẽ lại (các trang đó sẽ bị tính phí lại). Bản trình bày hoàn chỉnh được lưu thành tệp mới có thêm \"(completed)\" trong tên. Tệp gốc không bị thay đổi.",
+  "pptRetrySavedAsNew": "Đã lưu thành tệp mới; tệp gốc \"{original}\" không bị thay đổi.",
   "pptRetryStartFailed": "Không bắt đầu tạo lại được: {message}"
 }

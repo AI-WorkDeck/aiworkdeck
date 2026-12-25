@@ -916,6 +916,10 @@ public class PptxServiceClient {
                 // 页数以文件里实际的幻灯片为准：没出图的页不会进文件，计划页数会多报
                 int slides = countSlides(Paths.get(savedPath));
                 if (slides >= 0) result.setPagesCount(slides);
+                // 页面清单没读到时，用计划页数对照文件里的页数：少了就不报成功
+                if (slides >= 0 && result.getMissingPages().isEmpty() && result.getPlannedPages() > slides) {
+                    result.setMissingUnknown(result.getPlannedPages() - slides);
+                }
             }
             
             result.setSuccess(true);
@@ -1161,7 +1165,7 @@ public class PptxServiceClient {
     }
 
     /** "Image generation failed[ (kind=busy)][: detail]" — PptOutcome reads the kind. */
-    static String imageFailure(String kind, String detail) {
+    public static String imageFailure(String kind, String detail) {
         return "Image generation failed" + (kind != null ? " (kind=" + kind + ")" : "") + (detail != null ? ": " + detail : "");
     }
 
@@ -1235,8 +1239,8 @@ public class PptxServiceClient {
     }
 
     /**
-     * Draws the pictures of the pages that have none, then exports and saves the whole deck again (dev-board:
-     * partial decks). Only the missing pages are drawn, so pages that already have a picture are not billed again.
+     * Draws the pictures of the pages that have none, then exports the whole deck again. Only the missing pages get a
+     * new slide picture; an editable export runs over every page again (its clean-background step calls the image model).
      */
     public PptxGenerationResult regenerateMissingPages(String projectId, String language, String localSavePath,
                                                        ModelConfig modelConfig, boolean exportEditable,
@@ -1334,6 +1338,12 @@ public class PptxServiceClient {
         public void setMissingPages(List<Integer> missingPages) {
             this.missingPages = missingPages == null ? List.of() : List.copyOf(missingPages);
         }
+        /** Slides missing from the file when the page list could not be read (planned minus slides in the file). */
+        private int missingUnknown;
+        public int getMissingUnknown() { return missingUnknown; }
+        public void setMissingUnknown(int missingUnknown) { this.missingUnknown = missingUnknown; }
+        /** Some pages are not in the file (listed or only counted). */
+        public boolean isPartial() { return !missingPages.isEmpty() || missingUnknown > 0; }
         public String getFailureKind() { return failureKind; }
         public void setFailureKind(String failureKind) { this.failureKind = failureKind; }
     }

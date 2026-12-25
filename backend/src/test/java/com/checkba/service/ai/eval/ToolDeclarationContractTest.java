@@ -139,7 +139,6 @@ class ToolDeclarationContractTest {
             "LitigationTimelineTools.java", 1, // litigation_timeline_render
             "LitigationVisualTools.java", 1,   // litigation_render
             "PdfTools.java", 4,                // pdf_to_word 三个分支 + finishModification
-            "PptxMissingPagesService.java", 1, // 只补缺的页：REST 入口（/ppt/retry-missing），不是模型工具
             "PptxTools.java", 1,               // pptx_generate
             "TextFileEditTools.java", 1));     // writeBack（text_write_file 与 text_find_replace 共用）
 

@@ -76,7 +76,7 @@ test('partial: lists the missing pages, uses slideCount, offers the retry button
   assert.ok(notice.content.includes('现在共 2 页'), notice.content)
   assert.ok(!/已生成，共/.test(notice.content), 'partial must not read as success')
   assert.ok(!GENERATING.test(bubbles[0].content), bubbles[0].content)
-  assert.deepEqual(notice.pptRetry, { state: 'idle', error: '', body: { conversationId: 'c1', projectId: 45, fileId: 123, exportEditable: false } })
+  assert.deepEqual(notice.pptRetry, { state: 'idle', error: '', body: { conversationId: 'c1', projectId: 45, fileId: 123, exportEditable: false, language: 'ja' } })
 })
 
 test('partial in English uses the locale list format and the file slide count', () => {
@@ -96,8 +96,26 @@ test('partial without a saved file has no retry button', () => {
 })
 
 test('retry request body', () => {
-  assert.deepEqual(buildRetryMissingBody({ ...base, fileId: 123, exportEditable: true, extra: 1 }),
-    { conversationId: 'c1', projectId: 45, fileId: 123, exportEditable: true })
+  assert.deepEqual(buildRetryMissingBody({ ...base, fileId: 123, exportEditable: true, extra: 1 }, 'en-US'),
+    { conversationId: 'c1', projectId: 45, fileId: 123, exportEditable: true, language: 'en' })
+  assert.equal(buildRetryMissingBody({ ...base, fileId: 1 }, 'zh-TW').language, 'zh')
+  assert.equal(buildRetryMissingBody({ ...base, fileId: 1 }, 'ja-JP').language, 'ja')
+})
+
+test('a retry saved as a new file says the original was not changed and links the new file', () => {
+  const bubbles = []
+  applyPptResult(bubbles, { ...base, retryOf: true, status: 'succeeded', slideCount: 5, missingPages: [], fileId: 9,
+    fileName: '汇报 (补全).pptx', savedAsNewOf: '汇报.pptx' }, { t: tZh, locale: 'zh-CN' })
+  assert.match(bubbles[0].content, /缺的页已补上/)
+  assert.match(bubbles[0].content, /原文件“汇报\.pptx”没有改动/)
+  assert.deepEqual(bubbles[0].pptFile, { fileId: 9, fileName: '汇报 (补全).pptx' })
+})
+
+test('the retry link asks for confirmation that says a new file is made', () => {
+  const vue = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  assert.match(vue, /uni\.showModal\(\{[\s\S]*?chat\.pptRetryConfirmBody/)
+  assert.match(zh.pptRetryConfirmBody, /新文件/)
+  assert.match(en.pptRetryConfirmBody, /new file/)
 })
 
 test('succeeded rewrites the starting note into a done line with the slide count, no extra bubble', () => {

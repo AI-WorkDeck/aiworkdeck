@@ -139,6 +139,14 @@ class HealthCheckTest(unittest.TestCase):
         self.assertIn("recovered", self.run_zdr())
         self.assertEqual(FAKE["zdr_hits"], 2)
 
+    def test_zdr_sms_name_fits_the_template(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("hc", SCRIPT)
+        hc = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hc)
+        self.assertLessEqual(len(hc.sms_name("zdr-microsoft/mai-image-2.7-flash")), 20)
+        self.assertEqual(hc.sms_name("addin-heap"), "addin-heap")
+
     def test_zdr_disabled_by_default(self):
         out = self.run_check(AWD_HC_ZDR_URL=f"http://127.0.0.1:{self.server.server_port}/zdr")
         self.assertNotIn("zdr-", out)

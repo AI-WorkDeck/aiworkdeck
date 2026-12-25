@@ -734,6 +734,7 @@ public class AiAgentController {
                 try {
                     String outcome = pptxMissingPagesService.retry(request.getProjectId(), request.getFileId(),
                             request.getConversationId(), effectiveUserId, request.isExportEditable(), request.getLanguage());
+                    persistPptRetryOutcome(request, effectiveUserId, outcome);
                     notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
                             outcome, true, null);
                 } catch (com.checkba.service.account.AccountException e) {
@@ -750,6 +751,24 @@ public class AiAgentController {
                 }
             }), pptExecutor());
         return ResponseEntity.ok().body("{\"status\":\"ok\"}");
+    }
+
+    /** 补页结果也落一条消息：重开对话能看到结果，模型下一轮也知道新文件（契约 D）。 */
+    private void persistPptRetryOutcome(PptRetryRequest request, Long userId, String outcome) {
+        if (request.getConversationId() == null || outcome == null || outcome.isBlank()) return;
+        try {
+            var p = com.checkba.service.ai.PptOutcome.payload(outcome, null);
+            String display = "partial".equals(p.get("status"))
+                    ? com.checkba.service.ai.PptOutcome.partialDisplay(outcome)
+                    : "succeeded".equals(p.get("status"))
+                    ? LangText.of("缺的页已补上，另存为“" + p.get("fileName") + "”，原文件没有改动。",
+                            "The missing slides were added and saved as “" + p.get("fileName") + "”; the original file was not changed.")
+                    : outcome.split("\n", 2)[0].trim();
+            messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
+                    request.getConversationId(), "ASSISTANT", outcome, display);
+        } catch (Exception e) {
+            log.warn("PPT 补页结果落库失败（不影响已生成的文件）: {}", LogSafe.why(e));
+        }
     }
 
     private static String pptError(String message) {
@@ -814,6 +833,8 @@ public class AiAgentController {
                     : ok
                     ? LangText.of("已生成 PPT：" + label + "。文件已放入项目文件树，可以直接打开，也可以让我继续修改。",
                             "PPT generated: " + label + ". The file has been added to the project file tree — you can open it directly, or ask me to keep editing it.")
+                    : outcome.startsWith("PPTX 部分生成")
+                    ? com.checkba.service.ai.PptOutcome.partialDisplay(outcome)
                     : outcome.split("\n", 2)[0].trim();
             messageService.saveMessage(String.valueOf(request.getProjectId()), userId,
                     request.getConversationId(), "ASSISTANT", outcome, display);

@@ -51,7 +51,32 @@ class PptOutcomeTest {
         assertEquals(List.of(1, 2, 5), p.get("missingPages"));
         assertEquals(42L, p.get("fileId"));
         assertEquals("汇报.pptx", p.get("fileName"));
-        assertTrue(PptOutcome.isSuccess(text), "a partial deck still has a file");
+    }
+
+    /** The page list could not be read but the file has fewer slides than planned: still partial, never success. */
+    @Test
+    void fewerSlidesThanPlannedWithoutAPageListIsPartial() {
+        var r = result(6, 4, List.of());
+        r.setMissingUnknown(2);
+        String text = successText(r);
+        assertFalse(text.startsWith("PPTX 生成成功"), text);
+        assertTrue(text.contains("计划 6 页，其中 2 页没做出来，文件里实际 4 页"), text);
+        Map<String, Object> p = PptOutcome.payload(text, OUTDATED);
+        assertEquals("partial", p.get("status"));
+        assertEquals(6, p.get("plannedPages"));
+        assertEquals(4, p.get("slideCount"));
+        assertEquals(List.of(), p.get("missingPages"));
+    }
+
+    /** The history line for a partial deck follows the app language (the tool text stays as the model reads it). */
+    @Test
+    void partialHistoryLineIsLocalised() {
+        String text = successText(result(5, 2, List.of(1, 2, 5)));
+        assertEquals("5 页里有 3 页没做出来：第 1、2、5 页。文件已保存，现在共 2 页；可以只重新生成缺的页。",
+                PptOutcome.partialDisplay(text));
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> PptOutcome.partialDisplay(text));
+        assertEquals("3 of 5 slides could not be made (slide numbers: 1, 2, 5). The file was saved with 2 slides;"
+                + " you can regenerate only the missing ones.", en);
     }
 
     @Test

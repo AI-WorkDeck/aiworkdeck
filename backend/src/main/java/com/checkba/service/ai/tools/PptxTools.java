@@ -90,13 +90,22 @@ public class PptxTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
 
+    /** 生成时的输出语言（zh/en/ja）：只补缺的页时照它出图，不退回中文。 */
+    static final String LANGUAGE_META = "pptxLanguage";
+
     private void rememberServiceProject(String serviceProjectId, Long projectId, com.checkba.model.entity.ProjectFile file) {
+        rememberServiceProject(serviceProjectId, projectId, file, null);
+    }
+
+    private void rememberServiceProject(String serviceProjectId, Long projectId, com.checkba.model.entity.ProjectFile file,
+                                        String language) {
         if (serviceProjectId == null || serviceProjectId.isBlank() || projectId == null) return;
         serviceProjects.put(serviceProjectId, projectId);
         if (file == null) return;
         cn.hutool.json.JSONObject meta = file.getMetaJson() == null || file.getMetaJson().isBlank()
                 ? new cn.hutool.json.JSONObject() : cn.hutool.json.JSONUtil.parseObj(file.getMetaJson());
         meta.set(SERVICE_PROJECT_META, serviceProjectId);
+        if (language != null && !language.isBlank()) meta.set(LANGUAGE_META, language.trim());
         file.setMetaJson(meta.toString());
         projectFileRepository.save(file);
     }
@@ -408,7 +417,7 @@ public class PptxTools implements AgentToolComponent {
                 );
                 registered = true;
                 
-                rememberServiceProject(result.getProjectId(), projectId, pf);
+                rememberServiceProject(result.getProjectId(), projectId, pf, language != null ? language : "zh");
                 log.info("PPTX registered to database: id={}, name={}, parentId={}", 
                         pf.getId(), LogSafe.chars(finalFileName), parentId);
                 
@@ -418,7 +427,7 @@ public class PptxTools implements AgentToolComponent {
                 // 有页没出图时不报成功：说清缺哪几页（页数是文件里实际的幻灯片数）
                 successMsg.append(com.checkba.service.ai.PptOutcome.partialHeader(result));
                 successMsg.append(String.format(
-                        (result.getMissingPages().isEmpty() ? "PPTX 生成成功！\n" : "") +
+                        (!result.isPartial() ? "PPTX 生成成功！\n" : "") +
                         "- 文件名: %s\n" +
                         "- 页数: %d\n" +
                         "- 文件 ID: %d\n" +
@@ -542,6 +551,27 @@ public class PptxTools implements AgentToolComponent {
                 Files.deleteIfExists(target);
                 throw e;
             }
+        }
+    }
+
+    /**
+     * 补好缺页的整份演示文稿存成一个新文件（同一文件夹、不占用已有名字），原文件不动：
+     * 原文件生成后可能被用户或 AI 改过，编辑器里也可能有没保存的修改，整份覆盖会把这些改动冲掉。
+     */
+    com.checkba.model.entity.ProjectFile saveRegeneratedDeck(Path temp, Long projectId, Long parentId, String name,
+                                                              String serviceProjectId, String language) throws java.io.IOException {
+        long size = Files.size(temp);
+        ProjectFileService.NewFilePlace place = publish(temp, projectId, parentId, name);
+        Path localPath = storageResolver.resolve(place.filePath());
+        String wpsId = "pptx_" + System.currentTimeMillis() + "_" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        try {
+            ProjectFile pf = projectFileService.createOrUpdateFile(projectId, parentId, place.name(), "pptx",
+                    size, place.filePath(), wpsId, AGENT_USER_ID);
+            rememberServiceProject(serviceProjectId, projectId, pf, language);
+            return pf;
+        } catch (RuntimeException e) {
+            removeUnregistered(projectId, parentId, place.name(), localPath);
+            throw e;
         }
     }
 

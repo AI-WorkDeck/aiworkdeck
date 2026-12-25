@@ -725,5 +725,8 @@ export default {
   pptRetryEnded: '重新生成已结束，结果见下方。',
   pptFileCreated: '已创建：',
   pptFileOpen: '打开文件',
+  pptRetryConfirmTitle: '只重新生成缺的页',
+  pptRetryConfirmBody: '会把缺图的页重新出图（这几页会再计费一次），补好的整份另存为一个新文件，文件名后加“补全”。原文件不会被改动。',
+  pptRetrySavedAsNew: '已另存为新文件，原文件“{original}”没有改动。',
   pptRetryStartFailed: '没能开始重新生成：{message}',
 }

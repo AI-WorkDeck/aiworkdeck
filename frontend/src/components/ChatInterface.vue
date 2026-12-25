@@ -516,8 +516,9 @@
              <view v-if="msg.pptRetry" class="ppt-retry-row">
                 <text v-if="msg.pptRetry.state === 'started'" class="ppt-retry-note">{{ $t('chat.pptRetryStarted') }}</text>
                 <text v-else-if="msg.pptRetry.state === 'ended'" class="ppt-retry-note">{{ $t('chat.pptRetryEnded') }}</text>
-                <button v-else type="button" class="awd-btn awd-btn-secondary ppt-retry-btn" :disabled="msg.pptRetry.state === 'running'"
-                        @click="retryMissingPages(msg)">{{ msg.pptRetry.state === 'running' ? $t('chat.pptRetryRunning') : $t('chat.pptRetryMissing') }}</button>
+                <text v-else class="ppt-retry-link" :class="{ 'is-running': msg.pptRetry.state === 'running' }" role="button" tabindex="0"
+                      :aria-disabled="msg.pptRetry.state === 'running'"
+                      @click="retryMissingPages(msg)" @keydown.enter="retryMissingPages(msg)">{{ msg.pptRetry.state === 'running' ? $t('chat.pptRetryRunning') : $t('chat.pptRetryMissing') }}</text>
                 <text v-if="msg.pptRetry.error" class="ppt-retry-error">{{ $t('chat.pptRetryStartFailed', { message: msg.pptRetry.error }) }}</text>
              </view>
              <!-- 撤销本次 AI 修改（用户控制 3/4）：只挂在最后一条、改过文档且快照仍在的气泡下 -->
@@ -3224,6 +3225,15 @@ export default {
        const msg = reactive(bubble)
        const retry = msg.pptRetry
        if (!retry || retry.state === 'running') return
+       // 先说清会发生什么：另存一份新文件、原文件不动，缺的页会再出一次图
+       const confirmed = await new Promise(resolve => uni.showModal({
+          title: t('chat.pptRetryConfirmTitle'),
+          content: t('chat.pptRetryConfirmBody'),
+          confirmText: t('chat.pptRetryMissing'),
+          success: (res) => resolve(!!(res && res.confirm)),
+          fail: () => resolve(false),
+       }))
+       if (!confirmed) return
        msg.pptRetry = { ...retry, state: 'running', error: '' }
        try {
           await retryMissingPptPages(retry.body)
@@ -6918,8 +6928,8 @@ export default {
 /* PPT 只做出一部分：只重新生成缺的页 */
 .ppt-retry-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 4px 12px; font-size: var(--awd-panel-fs-meta); text-align: start; }
 .ppt-retry-note { color: var(--awd-text-2); }
-.ppt-retry-btn { font-size: var(--awd-panel-fs-meta); padding: 4px 10px; line-height: 1.4; min-height: 0; margin: 0; }
-.ppt-retry-btn[disabled] { opacity: 0.6; cursor: default; }
+.ppt-retry-link { color: var(--awd-accent); text-decoration: underline; cursor: pointer; }
+.ppt-retry-link.is-running { color: var(--awd-text-2); text-decoration: none; cursor: default; }
 .ppt-retry-error { color: var(--awd-danger-text); flex-basis: 100%; }
 .ppt-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 4px 8px; font-size: var(--awd-panel-fs-meta); text-align: start; }
 .ppt-file-link { color: var(--awd-accent); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }

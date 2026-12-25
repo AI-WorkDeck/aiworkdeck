@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "Pembuatan ulang telah selesai. Lihat hasilnya di bawah.",
   "pptFileCreated": "Dibuat:",
   "pptFileOpen": "Buka file",
+  "pptRetryConfirmTitle": "Buat ulang hanya slide yang kurang",
+  "pptRetryConfirmBody": "Slide tanpa gambar digambar ulang (slide tersebut ditagih lagi). Presentasi yang sudah lengkap disimpan sebagai file baru dengan \"(completed)\" pada namanya. File asli tidak diubah.",
+  "pptRetrySavedAsNew": "Disimpan sebagai file baru; file asli \"{original}\" tidak diubah.",
   "pptRetryStartFailed": "Pembuatan ulang tidak dapat dimulai: {message}"
 }

@@ -198,10 +198,16 @@ def send_email(subject, text):
         return f"email: {e.code}"
 
 
+def sms_name(key):
+    """The SMS template variable is cut at 20 characters: a model id would be truncated past recognition.
+    The zero-retention check gets a short fixed name; the e-mail and the log carry the model."""
+    return "AI-PPT配图模型无零留存" if key.startswith("zdr-") else key
+
+
 def notify(key, detail, recovered=False):
     host = os.uname().nodename
     subject = f"[{host}] {key} {'recovered' if recovered else 'FAILED'}"
-    out = [] if recovered else [send_sms(key)]
+    out = [] if recovered else [send_sms(sms_name(key))]
     out.append(send_email(subject, f"{subject}\n{detail}\n{datetime.datetime.now().isoformat(timespec='seconds')}"))
     return "; ".join(out)
 

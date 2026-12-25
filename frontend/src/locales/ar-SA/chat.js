@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "انتهت إعادة الإنشاء. انظر النتيجة أدناه.",
   "pptFileCreated": "تم الإنشاء:",
   "pptFileOpen": "فتح الملف",
+  "pptRetryConfirmTitle": "إعادة إنشاء الشرائح الناقصة فقط",
+  "pptRetryConfirmBody": "ستُرسم الشرائح التي لا صورة لها من جديد (وتُحتسب تكلفتها مرة أخرى). يُحفظ العرض المكتمل في ملف جديد يُضاف إلى اسمه \"(completed)\". لا يتغير الملف الأصلي.",
+  "pptRetrySavedAsNew": "حُفظ في ملف جديد؛ لم يتغير الملف الأصلي \"{original}\".",
   "pptRetryStartFailed": "تعذر بدء إعادة الإنشاء: {message}"
 }

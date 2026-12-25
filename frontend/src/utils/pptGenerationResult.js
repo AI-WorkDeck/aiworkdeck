@@ -53,12 +53,15 @@ export function formatPageList(pages, locale, separator = ', ') {
 }
 
 /** 「只重新生成缺的页」的请求体（POST /api/agent/ppt/retry-missing）。 */
-export function buildRetryMissingBody(evt) {
+export function buildRetryMissingBody(evt, locale) {
+  // 后端优先用生成时记下的语言；这里只给 0.99.0 以前生成、没记语言的文件兜底
+  const lang = String(locale || '').toLowerCase()
   return {
     conversationId: evt.conversationId,
     projectId: evt.projectId,
     fileId: evt.fileId,
     exportEditable: !!evt.exportEditable,
+    language: lang.startsWith('zh') ? 'zh' : lang.startsWith('ja') ? 'ja' : 'en',
   }
 }
 
@@ -77,7 +80,9 @@ export function describePptResult(evt) {
     const key = slideCount == null
       ? (retryOf ? 'chat.pptRetryDoneNoCount' : 'chat.pptResultDoneNoCount')
       : (retryOf ? 'chat.pptRetryDone' : 'chat.pptResultDone')
-    return { kind: 'succeeded', code: null, retryOf, missingPages: [], canRetry: false, lines: [{ key, params: { count: slideCount } }] }
+    const lines = [{ key, params: { count: slideCount } }]
+    if (evt?.savedAsNewOf) lines.push({ key: 'chat.pptRetrySavedAsNew', params: { original: evt.savedAsNewOf } })
+    return { kind: 'succeeded', code: null, retryOf, missingPages: [], canRetry: false, lines }
   }
 
   if (status === 'partial') {
@@ -89,6 +94,7 @@ export function describePptResult(evt) {
     else head = { key: 'chat.pptPartialSomeMissing', params: {} }
     const lines = [head]
     if (slideCount != null) lines.push({ key: 'chat.pptPartialSaved', params: { count: slideCount } })
+    if (evt?.savedAsNewOf) lines.push({ key: 'chat.pptRetrySavedAsNew', params: { original: evt.savedAsNewOf } })
     const canRetry = evt?.fileId != null && evt?.projectId != null
     return { kind: 'partial', code: evt?.code || null, retryOf, missingPages, canRetry, lines }
   }
@@ -134,7 +140,7 @@ export function noticeBubble(content, extra = {}) {
  * - 还挂着的「开始生成」提示改写成结束语（成功时就是完成语，不再另加一条）；
  * - 「正在重新生成缺的页」（请求中 / 已开始）的那一行收成「已结束」；
  * - 失败 / 部分成功（以及没有开始提示可改写的成功）追加一条结果气泡，部分成功带重试入口。
- * 不往气泡上放任何文件卡：失败时没有文件，部分成功的文件由后端的 file_change 照常送达。
+ * 有文件（成功、部分成功）时挂 pptFile，渲染成「已创建：文件名」可点开的一行；失败时没有文件，不挂。
  */
 export function applyPptResult(bubbles, evt, { t, locale }) {
   const desc = describePptResult(evt)
@@ -155,7 +161,7 @@ export function applyPptResult(bubbles, evt, { t, locale }) {
   bubbles.push(noticeBubble(text, {
     pptResult: { kind: desc.kind, code: desc.code },
     pptFile,
-    pptRetry: desc.canRetry ? { state: 'idle', error: '', body: buildRetryMissingBody(evt) } : null,
+    pptRetry: desc.canRetry ? { state: 'idle', error: '', body: buildRetryMissingBody(evt, locale) } : null,
   }))
   return desc
 }

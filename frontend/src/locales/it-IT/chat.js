@@ -673,5 +673,8 @@ export default {
   "pptRetryEnded": "La rigenerazione è terminata. Il risultato è qui sotto.",
   "pptFileCreated": "Creato:",
   "pptFileOpen": "Apri il file",
+  "pptRetryConfirmTitle": "Rigenera solo le diapositive mancanti",
+  "pptRetryConfirmBody": "Le diapositive senza immagine vengono ridisegnate (queste diapositive vengono addebitate di nuovo). La presentazione completata viene salvata come nuovo file con «(completed)» nel nome. Il file originale non viene modificato.",
+  "pptRetrySavedAsNew": "Salvato come nuovo file; l’originale «{original}» non è stato modificato.",
   "pptRetryStartFailed": "Impossibile avviare la rigenerazione: {message}"
 }
