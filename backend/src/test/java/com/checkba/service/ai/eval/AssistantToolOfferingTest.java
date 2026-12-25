@@ -173,6 +173,19 @@ class AssistantToolOfferingTest {
         }
     }
 
+    /** 案件对话的收尾提醒一点没变：长消息后半句的「请记住」照样提醒 save_memory；助理对话才用新的判断。 */
+    @Test
+    void theReminderInAMatterChatIsUnchanged() {
+        String message = "对方的合同条款如下。" + "买方应当按期付款。".repeat(30) + "另外请记住客户都用全称。";
+        assertFalse(com.checkba.service.assistant.RememberRequest.asks(message), "the new rule would not count this one");
+        EvalCase c = chat("AGENT", null, null, null, "<final>好的</final>", "<final>好的</final>");
+        c.userInput = message;
+        assertTrue(String.join("\n", EvalHarness.run(c).promptTexts()).contains("本轮尚未调用 save_memory"));
+        EvalCase preference = chat("AGENT", null, null, null, "<final>好的</final>");
+        preference.userInput = "以后给我的摘要都不要超过一页";
+        assertFalse(String.join("\n", EvalHarness.run(preference).promptTexts()).contains("本轮尚未调用"));
+    }
+
     private static final String NOT_SAVED = "这条没有存进记忆。要我长期记住，请说“记住：…”，或在「记忆」页添加。";
 
     /** 说了记住却没存：如实补一句。存了、没这么说、还等着律师答问题卡、到点运行、案件对话都不补。 */

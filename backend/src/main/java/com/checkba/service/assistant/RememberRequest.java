@@ -18,6 +18,10 @@ public final class RememberRequest {
 
     /** 更长或分段的消息多半带着粘贴的材料，只认开头第一句。 */
     static final int MAX_TYPED_LENGTH = 200;
+    /** 律师的话最多看这么多字：先截短再匹配，粘贴几万字也不会拖住这一轮。 */
+    static final int MAX_READ = 600;
+    /** 截短之前要先去掉的外壳（问题卡、附件标记）只在这么多字里找。 */
+    private static final int MAX_RAW = 4000;
     private static final int CI = Pattern.CASE_INSENSITIVE;
 
     /** 引号里的是引述；尖括号里的是标签。 */
@@ -27,7 +31,7 @@ public final class RememberRequest {
     private static final Pattern SENTENCE = Pattern.compile("(?<=[。！？!?；;\\n])|" + FULL_STOP);
     private static final Pattern SENTENCE_END = Pattern.compile("[。！？!?\\n]|" + FULL_STOP);
     private static final Pattern TAG_QUESTION = Pattern.compile("[，,]\\s*(?:好吗|可以吗|行吗|好不好|ok|okay|please)\\s*(?:[？?]|$)", CI);
-    private static final Pattern QUESTION = Pattern.compile("(?:[？?]|吗|么|没有)\\s*[。.]?\\s*$");
+    private static final Pattern QUESTION = Pattern.compile("(?:[？?]|吗|么|没有)\\s{0,3}[。.]?\\s{0,3}$");
     private static final Pattern POLITE = Pattern.compile(
             "(?:能|可以|可否|能否|能不能|可不可以)(?:请你|麻烦你)?(?:帮我|替我)(?:记住|记一下|记下)"
                     + "|\\b(?:can|could|would|will) you (?:please )?(?:remember|note|keep in mind) that (?=(?:I|we|my|our|the|all|this)\\b)", CI);
@@ -41,7 +45,7 @@ public final class RememberRequest {
             + ")");
     private static final Pattern ZH_FROM_NOW = Pattern.compile(
             "(?:^|[，,：:])\\s*(?:请你?|你|那|我们?|麻烦你?)?(?:以后|今后|往后|从现在起|从今以后)"
-                    + "(?!.*(?:双方|甲方|乙方|被告|原告|当事人|对方)(?!名称|的)).{0,20}?(?:都|一律|统一|不要|别|按)"
+                    + "(?!.{0,60}(?:双方|甲方|乙方|被告|原告|当事人|对方)(?!名称|的)).{0,20}?(?:都|一律|统一|不要|别|按)"
                     + "|^(?:请你?|你|麻烦你?)?每次.{0,20}?都");
     private static final Pattern ZH_DONT = Pattern.compile("(?:不用|不要(?!忘)|(?<![特分区])别(?!忘)|不必|无需|不需要|先不|没让你|没要你|不许)[^，,]{0,6}?(?:记(?!录|载)|存)");
 
@@ -52,24 +56,30 @@ public final class RememberRequest {
                     + "|^(?:please )?(?:note (?:that|down)\\b|make a note\\b|save (?:this|that|it) (?:to|as|in) (?:your |my |a )?memory\\b)"
                     + "|" + EN_START + "(?:don't|do not|never) forget\\s*(?:that\\b|[:,]|(?:I|my|we|our)\\b)", CI);
     private static final Pattern EN_FROM_NOW = Pattern.compile(
-            "^(?:please )?(?:from now on|going forward|always)\\b(?!.*\\b(?:part(?:y|ies)|shall|defendant|plaintiff|tenant|landlord)\\b)", CI);
+            "^(?:please )?(?:from now on|going forward|always)\\b(?!.{0,120}\\b(?:part(?:y|ies)|shall|defendant|plaintiff|tenant|landlord)\\b)", CI);
     private static final Pattern EN_DONT = Pattern.compile(
             "\\b(?:don't|do not|no need to|needn't|never|stop)\\s+(?:remember|sav(?:e|ing)|memori[sz]e|note)", CI);
 
+    /** 转述别人的话：「对方函件内容如下：记住，……」。冒号后面的不是对助理说的。 */
+    private static final Pattern REPORTED = Pattern.compile(
+            "^[^：:]{0,80}?(?:说|写道|写着|称|表示|内容|如下|原文|来函|函件|邮件|短信|条款|约定|\\b(?:says?|said|writes?|wrote|reads?|reading|states?|email|letter|clause|message)\\b)[^：:]{0,20}[：:]", CI);
+
     /** 回答里说「已经长期记住」的话；「记下了」单说多半只是听懂了这次的要求，后面接着「以后……」才算。 */
     private static final Pattern CLAIM = Pattern.compile(
-            "(?<![他她它们人方户员没未])(?:已(?:经)?记住|记住了(?!吗|什么|哪|以下|下面|\\s*[一二两三四五六七八九十\\d]+\\s*[条件])|已(?:经)?记下[：:])"
+            "(?<![他她它们人方户员没未])(?:已(?:经)?记住|记住了(?!吗|什么|哪|以下|下面|\\s{0,3}[一二两三四五六七八九十\\d]{1,3}\\s{0,3}[条件])|已(?:经)?记下[：:])"
                     + "|已(?:经)?存[入进](?:了)?记忆|(?:我会|会一直|会长期)记住"
-                    + "|(?<![他她它们人方户员没未])记下了[。，,！!]\\s*(?:以后|今后|往后|下次|每次)"
+                    + "|(?<![他她它们人方户员没未])记下了[。，,！!]\\s{0,3}(?:以后|今后|往后|下次|每次)"
                     + "|\\bI(?:'ll| will) (?:always )?remember\\b(?! to\\b)|\\bI(?:'ve| have) (?:now )?remembered\\b"
-                    + "|\\bI(?:'ve| have) (?:now )?(?:saved|added|noted) [^.!?\\n]{0,80}?\\b(?:to|in) (?:my |your )?memory\\b|(?m:^)\\s*Remembered(?::| that\\b)", CI);
+                    + "|\\bI(?:'ve| have) (?:now )?(?:saved|added|noted) [^.!?\\n]{0,80}?\\b(?:to|in) (?:my |your )?memory\\b|(?m:^)[ \\t]{0,3}Remembered(?::| that\\b)", CI);
 
     /** 回答是不是声称已经记住 / 存进记忆。引述不算；律师问的就是记得什么时，不算。 */
     public static boolean claimsSaved(String asked, String answer) {
         if (answer == null) return false;
         String q = asked == null ? "" : typed(asked);
         if (QUESTION.matcher(q).find() && Pattern.compile("记住|记得|记忆|\\bremember|\\bmemor", CI).matcher(q).find()) return false;
-        return CLAIM.matcher(QUOTED.matcher(answer.replace('’', '\'')).replaceAll(" ")).find();
+        // 很长的回答（整篇草稿）只看开头和结尾：要说「记住了」就在这两处
+        String a = answer.length() <= 2 * MAX_RAW ? answer : answer.substring(0, MAX_RAW) + "\n" + answer.substring(answer.length() - MAX_RAW);
+        return CLAIM.matcher(QUOTED.matcher(a.replace('’', '\'')).replaceAll(" ")).find();
     }
 
     /** 这一轮律师说过的话（开头那条与中途插话，按先后）：最后一条表了态的算数，「不用记了」收回前面的。 */
@@ -83,6 +93,7 @@ public final class RememberRequest {
     }
 
     private static boolean takesBack(String message) {
+        if (AskUserQuestion.isAnswerMessage(message) && DECLINED.matcher(own(message)).find()) return true;
         return message != null && (ZH_DONT.matcher(typed(message)).find() || EN_DONT.matcher(typed(message)).find()) && !asks(message);
     }
 
@@ -123,10 +134,23 @@ public final class RememberRequest {
             words += (english ? ", " : "，") + picked;
         }
         if (matter != null && !words.contains(matter)) words = matter + (english ? ": " : "：") + words;
-        return words.length() <= AssistantService.MAX_MEMORY ? words : words.substring(0, AssistantService.MAX_MEMORY - 1) + "…";
+        return fit(words);
     }
 
-    private static final Pattern YES = Pattern.compile("(?:是的?|对|好的?|要|可以|确认|yes|ok|okay|sure)", CI);
+    /** 超过上限时停在最后一个完整的句子；一句就超过的停在逗号，再没有才硬截。 */
+    private static String fit(String words) {
+        if (words.length() <= AssistantService.MAX_MEMORY) return words;
+        String cut = words.substring(0, AssistantService.MAX_MEMORY);
+        for (String marks : List.of("。！？!?；;\n", "，,、")) {
+            for (int i = cut.length() - 1; i > 0; i--) if (marks.indexOf(cut.charAt(i)) >= 0) return tidy(cut.substring(0, i));
+        }
+        return cut;
+    }
+
+    /** 卡上选了「好」「保存这条」一类：只是同意，不是要记的内容。 */
+    private static final Pattern YES = Pattern.compile("(?:是的?|对|好的?|要|可以|确认|(?:保存|存|记)[^，,]{0,4}|yes\\b.{0,12}|ok|okay|sure|save\\b.{0,12}|remember\\b.{0,12})", CI);
+    /** 卡上选了不要的：说法不一，拿不准时不存。 */
+    private static final Pattern DECLINED = Pattern.compile("(?m)^(?:不|别|无需|取消|算了|暂不|先不|no\\b|not\\b|don't|don’t|do not|never|cancel|skip)", CI);
     private static final Pattern PERSONAL = Pattern.compile("我|以后|今后|往后|从现在起|从今以后|每次|\\b(?:I|my|me|from now on|going forward|always)\\b", CI);
     /** 「下面这几条：」后面整段都是要记的。 */
     private static final Pattern LIST_INTRO = Pattern.compile("^\\s*(?:(?:下面|以下|如下|这几)[^：:\\n]{0,8}|the following[^:\\n]{0,20}|these[^:\\n]{0,12})?[：:]\\s*(?=\\S)", CI);
@@ -135,6 +159,7 @@ public final class RememberRequest {
     /** 去掉这些还剩下字，才算说清了记什么。 */
     private static final Pattern POINTER = Pattern.compile("[这那]一?(?:条|个|点|些|件事|句话?|几[条点句])|以上|上面|刚才|前面|你说|结论|内容|要点|的|话|哦|啊|吧|了|它"
             + "|\\b(?:this|that|it|these|those|the|above|for me|please)\\b|[\\s\\p{P}]", CI);
+    private static final Pattern WHOLLY_QUOTED = Pattern.compile("(?s)“[^“”]+”|「[^「」]+」|『[^『』]+』|\"[^\"]+\"");
     private static final Pattern TASK = Pattern.compile("起草|帮我|写一|改一|\\b(?:draft|write)\\b", CI);
 
     private static String named(String text, List<String> matters) {
@@ -167,6 +192,7 @@ public final class RememberRequest {
                 words = tidy(words);   // 「客户都用全称，请记住」
             }
             done = end;
+            if (WHOLLY_QUOTED.matcher(words).matches()) words = words.substring(1, words.length() - 1).strip();
             if (POINTER.matcher(words).replaceAll("").isEmpty()) continue;
             if (out.length() > 0) out.append(out.toString().matches("(?s).*\\p{IsHan}.*") ? "；" : "; ");
             out.append(words);
@@ -195,6 +221,9 @@ public final class RememberRequest {
             String sentence = (tag.find() ? s.substring(0, tag.start()) : s).strip();
             if (sentence.isEmpty()) continue;
             int[] at = requestIn(sentence);
+            var reported = REPORTED.matcher(sentence);
+            boolean othersWords = reported.find() && (at == null || reported.end() - 1 <= at[0]);
+            if (othersWords) break;   // 冒号后面都是别人的话
             if (at != null) found.add(new int[] {start, start + at[1], start + at[0]});
             if (pasted || firstOnly && at != null) break;
         }
@@ -229,18 +258,22 @@ public final class RememberRequest {
 
     /** 律师自己说的那部分，照原字：问题卡的回答只留所选项与补充（问题是模型写的）。 */
     private static String own(String message) {
-        String t = message.strip().replaceAll("\\R", "\n");
+        String t = message.strip();
+        t = FILE_MARK.matcher(t.substring(0, Math.min(t.length(), MAX_RAW)).replaceAll("\\R", "\n")).replaceAll(" ").strip();
         if (AskUserQuestion.isAnswerMessage(t)) {
             t = t.replaceAll("(?m)^Question:.*$", "").replaceAll("(?m)^(?:Selected:|Other:|- )[ \\t]*", "")
                     .replaceAll("</?ask_user_answer[^>]*>", "").strip().replaceAll("\\n{2,}", "\n");
         }
-        return t;
+        return t.substring(0, Math.min(t.length(), MAX_READ));
     }
+
+    /** 输入框里 @ 的文件：发给模型时是 {@code @{"fileId":"12","name":"…"}}。 */
+    private static final Pattern FILE_MARK = Pattern.compile("\\s?@\\{\"(?:fileId|folderId)\":[^}]{0,400}(?:}|$)\\s?");
 
     /** 判断时引述换成同样长的空格、繁体归一：长度不变，位置与 {@link #own} 一一对应。 */
     private static String mask(String own) {
         String t = QUOTED.matcher(own.replace('’', '\'')).replaceAll(m -> " ".repeat(m.group().length()));
         return t.replace('記', '记').replace('後', '后').replace('從', '从').replace('現', '现').replace('別', '别')
-                .replace('幫', '帮').replace('請', '请').replace('來', '来').replace('們', '们').replace('統', '统');
+                .replace('錄', '录').replace('載', '载').replace('賬', '账').replace('帳', '账').replace('過', '过').replace('幫', '帮').replace('請', '请').replace('來', '来').replace('們', '们').replace('統', '统');
     }
 }

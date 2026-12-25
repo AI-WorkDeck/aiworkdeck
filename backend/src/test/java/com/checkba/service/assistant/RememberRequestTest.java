@@ -34,7 +34,8 @@ class RememberRequestTest {
             "起草一封催告函，要求对方十日内付款", "帮我起草催告函，写明付款期限", "你记得上次说的付款日吗", "还记得上次那份合同吗？", "你都记住了什么",
             "你记住的事有哪些", "我已经记下了", "我要记住这个教训", "证人记住了车牌号", "记不住就算了", "不用记住", "不用记住这些", "这个不要记下来", "别记这个",
             "对方来函写道：“请记住付款期限”", "对方说「以后都按月付款」，怎么回", "在函里写明：请记住付款期限", "提醒客户记住开庭日期", "合同里注明，双方请记住各自义务",
-            "别忘了附上证据清单", "别忘了写付款期限", "请记录今天的会议内容", "以后双方都按月结算，这样写行不行", "以后每周一都给我发一份汇总", "对方拖了三次，每次都说下周付", "他每次都迟到", "每次收到新文件都给我出摘要",
+            "别忘了附上证据清单", "别忘了写付款期限", "请记录今天的会议内容", "請記錄今天的會議內容", "請幫我記錄一下會議", "對方記住了", "对方函件内容如下：记住，你方须于十日内付款", "对方函件内容如下：\n记住，你方须于十日内付款",
+            "他来电说：以后都按月付款", "The email says: remember that payment is due", "以后双方都按月结算，这样写行不行", "以后每周一都给我发一份汇总", "对方拖了三次，每次都说下周付", "他每次都迟到", "每次收到新文件都给我出摘要",
             "这件事需要记住吗？", "函发出以后都有哪些期限？",
             "Do you remember the hearing date?", "I remember that the letter was sent", "Draft a letter and note that the payment is overdue",
             "Remember to attach the exhibits", "Don't forget to file the reply", "The witness cannot remember the date", "Don't remember this",
@@ -92,7 +93,7 @@ class RememberRequestTest {
     @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
             "另外记住：对方财务姓周|对方财务姓周", "帮我起草催告函，另外记住对方财务姓周|对方财务姓周", "记住：我习惯先看结论再看依据|我习惯先看结论再看依据",
             "以后给我的摘要都不要超过一页|以后给我的摘要都不要超过一页", "帮我记一下，这个客户只接受邮件沟通|这个客户只接受邮件沟通", "能帮我记住我只用简体吗？|我只用简体",
-            "客户都用全称，请记住。|客户都用全称", "請記住張三要用全稱|張三要用全稱", "请记住：「客户都用全称」|「客户都用全称」",
+            "客户都用全称，请记住。|客户都用全称", "請記住張三要用全稱|張三要用全稱", "请记住：「客户都用全称」|客户都用全称",
             "记住：客户用全称；函件用繁体。帮我起草函。|客户用全称；函件用繁体", "记住客户用全称。另外记住函件用繁体。|客户用全称；函件用繁体",
             "记住下面这几条：1. 客户用全称；2. 不写客套话。|1. 客户用全称；2. 不写客套话",
             "Remember that I prefer short summaries|I prefer short summaries", "From now on use British spelling|From now on use British spelling",
@@ -131,7 +132,53 @@ class RememberRequestTest {
         assertNull(RememberRequest.next(said, java.util.Set.of(1, 2), List.of()));
         assertEquals("1. 客户用全称\n2. 不写客套话", next(null, "记住下面这几条：\n1. 客户用全称\n2. 不写客套话"));
         String longest = next(null, "记住：" + "长".repeat(600));
-        assertTrue(longest.length() == AssistantService.MAX_MEMORY && longest.endsWith("…"));
+        assertTrue(longest.length() == AssistantService.MAX_MEMORY);
+    }
+
+    /** 超过上限停在句子边界；附件标记、问题卡外壳不进记忆。 */
+    @Test
+    void onlyWholeSentencesOfTheLawyerAreStored() {
+        String line = "客户的名称一律写工商登记的全称，不写简称";
+        String kept = next(null, "记住下面这几条：\n" + (line + "。\n").repeat(40));
+        assertTrue(kept.length() <= AssistantService.MAX_MEMORY && kept.endsWith("不写简称"), kept);
+        String mark = " @{\"fileId\":\"12\",\"name\":\"起诉状.docx\"} ";
+        assertEquals("对方财务姓周", next(null, "看一下" + mark + "，另外记住" + mark + "对方财务姓周"));
+        assertEquals("客户 只收邮件", next(null, "记住：客户" + mark + "只收邮件"));
+        String card = next("帮我记一下，这个客户只接受邮件沟通", pick("王总"));
+        assertFalse(card.contains("ask_user") || card.contains("Question") || card.contains("Selected"), card);
+    }
+
+    /** 引出这张卡的那条要求记住：选项怎么写都算同意，只有拒绝的不存。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"记住这条", "保存这条", "是", "好的", "Yes", "Yes, save it", "Save it", "Remember this"})
+    void anyWordingOfYesOnTheCardKeepsTheRequest(String option) {
+        assertEquals("这个客户只接受邮件沟通", next("帮我记一下，这个客户只接受邮件沟通", pick(option)));
+        assertTrue(RememberRequest.in(Arrays.asList("帮我记一下，这个客户只接受邮件沟通", pick(option))));
+        String unasked = next("起草一封催告函", pick(option));
+        assertTrue(unasked == null || unasked.isEmpty(), "the card itself is not a request");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"不用记", "不保存", "不用了", "取消", "算了", "No", "Don't save it", "Don’t save", "Cancel"})
+    void decliningOnTheCardSavesNothing(String option) {
+        assertNull(next("帮我记一下，这个客户只接受邮件沟通", pick(option)));
+        assertFalse(RememberRequest.in(Arrays.asList("帮我记一下，这个客户只接受邮件沟通", pick(option))));
+    }
+
+    /** 粘贴几万字也不拖住这一轮：先截短再匹配。 */
+    @Test
+    void longInputTakesNoTime() {
+        List<String> inputs = List.of("以后，".repeat(30_000), "吗" + " ".repeat(50_000) + "x", "“".repeat(90_000), "<".repeat(90_000), "\n".repeat(50_000) + "x",
+                "a\n".repeat(45_000), "记住：" + "下面".repeat(45_000), "@{\"fileId\":".repeat(9_000), "<ask_user_answer".repeat(6_000), "Remembered ".repeat(9_000),
+                "I've saved ".repeat(9_000), "From now on, ".repeat(8_000), "对方说".repeat(30_000), "please remember ".repeat(6_000), "记住了 ".repeat(30_000));
+        long start = System.nanoTime();
+        for (String s : inputs) {
+            RememberRequest.in(List.of(s, s));
+            RememberRequest.next(Arrays.asList(s, pick(s)), java.util.Set.of(), List.of(MATTER));
+            RememberRequest.claimsSaved(s, s);
+        }
+        long ms = (System.nanoTime() - start) / 1_000_000;
+        assertTrue(ms < 3_000, ms + " ms for " + inputs.size() + " inputs");
     }
 
     /** 问题卡的回答：问题是模型写的，不算；律师选的、补充的才算。 */
