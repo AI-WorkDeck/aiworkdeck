@@ -74,11 +74,9 @@ class ProjectFileServiceTrashPurgeTest {
                 .filter(r -> r.getId().equals(inv.getArgument(0))).findFirst());
         when(repo.findByProjectIdAndParentId(anyLong(), anyLong())).thenAnswer(inv -> rows.stream()
                 .filter(r -> inv.getArgument(1).equals(r.getParentId())).toList());
-        when(repo.findByProjectIdAndFilePathAndIsDeletedFalse(anyLong(), anyString())).thenAnswer(inv -> rows.stream()
-                .filter(r -> !Boolean.TRUE.equals(r.getIsDeleted()) && inv.getArgument(1).equals(r.getFilePath()))
-                .toList());
-        when(repo.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(anyLong())).thenAnswer(inv -> rows.stream()
-                .filter(r -> !Boolean.TRUE.equals(r.getIsDeleted())).toList());
+        when(repo.findByFilePathIgnoringCase(anyLong(), anyString())).thenAnswer(inv -> rows.stream()
+                .filter(r -> ((String) inv.getArgument(1)).equalsIgnoreCase(r.getFilePath())).toList());
+        when(repo.findByProjectId(anyLong())).thenAnswer(inv -> List.copyOf(rows));
         org.mockito.Mockito.doAnswer(inv -> rows.removeIf(r -> r.getId().equals(inv.getArgument(0))))
                 .when(repo).deleteById(any());
     }
