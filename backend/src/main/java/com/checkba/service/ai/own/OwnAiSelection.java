@@ -5,6 +5,7 @@ package com.checkba.service.ai.own;
 
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -50,7 +51,14 @@ public class OwnAiSelection {
                               List<OwnAiProvider.ModelOption> models) {
     }
 
-    public record Snapshot(String active, boolean ready, Map<String, AccountView> accounts) {
+    public record Snapshot(
+            String active,
+            boolean ready,
+            Map<String, AccountView> accounts,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String activeProblem) {
+        public Snapshot(String active, boolean ready, Map<String, AccountView> accounts) {
+            this(active, ready, accounts, null);
+        }
     }
 
     private final OwnAiAccounts accounts;
@@ -79,12 +87,36 @@ public class OwnAiSelection {
     }
 
     /**
-     * Currently active own-AI provider, or empty when using official AI (or in server mode).
+     * Raw trimmed value of {@code ai.own.active} in local mode, or empty string when using official AI
+     * (or in server mode). Non-blank values include provider IDs unrecognized by this version.
+     */
+    public String rawActive() {
+        if (!localMode) return "";
+        return clean(settings.get(KEY_ACTIVE, ""));
+    }
+
+    /**
+     * True whenever a personal AI account is selected — including when {@code ai.own.active} holds a
+     * provider ID unrecognized by this version (must never silently fall back to official AI).
+     */
+    public boolean isActive() {
+        return !rawActive().isEmpty();
+    }
+
+    /** True when {@code ai.own.active} is non-blank but unrecognized by this version. */
+    public boolean hasUnknownActive() {
+        String raw = rawActive();
+        return !raw.isEmpty() && OwnAiProvider.fromId(raw).isEmpty();
+    }
+
+    /**
+     * Currently active known own-AI provider, or empty when using official AI, in server mode,
+     * or when the stored provider ID is unknown (check {@link #isActive()} / {@link #hasUnknownActive()}).
      * Never silently clears itself when the key disappears; callers fail explicitly with {@code no_key}.
      */
     public Optional<OwnAiProvider> activeProvider() {
-        if (!localMode) return Optional.empty();
-        String raw = settings.get(KEY_ACTIVE, "");
+        String raw = rawActive();
+        if (raw.isEmpty()) return Optional.empty();
         return OwnAiProvider.fromId(raw);
     }
 
@@ -136,11 +168,15 @@ public class OwnAiSelection {
                     p.models()
             ));
         }
-        return new Snapshot(
-                activeProvider().map(OwnAiProvider::id).orElse(null),
-                accounts.received(),
-                views
-        );
+        String raw = rawActive();
+        if (raw.isEmpty()) {
+            return new Snapshot(null, accounts.received(), views, null);
+        }
+        Optional<OwnAiProvider> known = OwnAiProvider.fromId(raw);
+        if (known.isPresent()) {
+            return new Snapshot(known.get().id(), accounts.received(), views, null);
+        }
+        return new Snapshot(raw, accounts.received(), views, REASON_UNKNOWN_PROVIDER);
     }
 
     public Snapshot setActive(String rawProvider) {

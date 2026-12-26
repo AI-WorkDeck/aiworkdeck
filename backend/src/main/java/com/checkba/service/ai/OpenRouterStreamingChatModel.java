@@ -822,6 +822,16 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                         session.fail(new IOException("empty response body from " + endpoint));
                         return;
                     }
+                    if (ownAccount) {
+                        String ct = r.header("Content-Type", "");
+                        if (ct != null) {
+                            String lowerCt = ct.toLowerCase(java.util.Locale.ROOT);
+                            if (lowerCt.contains("application/json") && !lowerCt.contains("text/event-stream")) {
+                                session.fail(new OpenAiHttpException(r.code(), rb0.string()));
+                                return;
+                            }
+                        }
+                    }
                     // 部分情况下 OpenRouter 在响应头里就带了供应商名（多数流式响应要等首个分片）
                     session.noteProvider(r.header("X-Provider-Name"));
                     completed = session.consume(rb0.source());

@@ -70,13 +70,31 @@ public class OwnAiController {
     @PutMapping("/active")
     public ResponseEntity<Map<String, Object>> setActive(
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
-            @RequestBody(required = false) ActiveRequest request) {
+            @RequestBody(required = false) Map<String, Object> body) {
         if (requireAdmin(sessionId) == null) return forbidden();
+        if (body == null || !body.containsKey("provider")) {
+            return badRequest(OwnAiSelection.REASON_UNKNOWN_PROVIDER,
+                    LangText.of("请明确指定要切换的 AI 账户类型", "Specify the target AI provider explicitly"));
+        }
+        Object rawProvider = body.get("provider");
+        if (rawProvider != null && !(rawProvider instanceof String)) {
+            return badRequest(OwnAiSelection.REASON_UNKNOWN_PROVIDER,
+                    LangText.of("不支持的 AI 账户类型", "Unsupported AI provider"));
+        }
         try {
-            return ok(selection.setActive(request == null ? null : request.provider()));
+            return ok(selection.setActive((String) rawProvider));
         } catch (OwnAiSelection.SelectionException e) {
             return badRequest(e.reason(), e.getMessage());
         }
+    }
+
+    ResponseEntity<Map<String, Object>> setActive(String sessionId, ActiveRequest request) {
+        if (request == null) {
+            return setActive(sessionId, (Map<String, Object>) null);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("provider", request.provider());
+        return setActive(sessionId, body);
     }
 
     @PutMapping("/{provider}/models")

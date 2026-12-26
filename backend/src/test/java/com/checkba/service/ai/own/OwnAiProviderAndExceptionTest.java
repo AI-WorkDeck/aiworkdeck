@@ -112,17 +112,22 @@ class OwnAiProviderAndExceptionTest {
     }
 
     @Test
-    void networkErrorsMapToUnreachableWhileCancelAndEmptyPassThroughUnwrapped() {
+    void networkErrorsMapToUnreachableWhileTimeoutMapsToBusyAndCancelAndEmptyPassThroughUnwrapped() {
         for (Throwable net : List.of(
                 new UnknownHostException("api.openai.com"),
                 new ConnectException("Connection refused"),
-                new SocketTimeoutException("Read timed out"),
                 new SSLHandshakeException("handshake failed"))) {
             Throwable translated = OwnAiException.translate(OwnAiProvider.OPENAI, net);
             assertInstanceOf(OwnAiException.class, translated);
             assertEquals(Reason.UNREACHABLE, ((OwnAiException) translated).reason());
             assertNull(translated.getCause());
         }
+
+        Throwable timeoutTranslated = OwnAiException.translate(OwnAiProvider.OPENAI,
+                new SocketTimeoutException("Read timed out"));
+        assertInstanceOf(OwnAiException.class, timeoutTranslated);
+        assertEquals(Reason.BUSY, ((OwnAiException) timeoutTranslated).reason());
+        assertNull(timeoutTranslated.getCause());
 
         Throwable httpTranslated = OwnAiException.translate(OwnAiProvider.DEEPSEEK,
                 new OpenAiHttpException(401, "bad key sk-leak-123"));

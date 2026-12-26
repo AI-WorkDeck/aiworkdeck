@@ -7,6 +7,7 @@ import com.checkba.service.ai.CancellableStreamingChatModel;
 import com.checkba.service.ai.StreamBackedChatModel;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -24,26 +25,41 @@ import java.util.Optional;
 @Service
 public class OwnAiRouting {
 
-    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(120);
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(600);
 
     private final OwnAiAccounts accounts;
     private final OwnAiSelection selection;
     private final Map<OwnAiProvider, String> baseUrlOverrides;
+    private final Duration defaultChatTimeout;
 
     @Autowired
+    public OwnAiRouting(OwnAiAccounts accounts,
+                        OwnAiSelection selection,
+                        @Value("${ai.model.open-router.timeout:600s}") Duration defaultChatTimeout) {
+        this(accounts, selection, Map.of(), defaultChatTimeout);
+    }
+
+    /** Convenience constructor using the default 600s chat timeout. */
     public OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection) {
-        this(accounts, selection, Map.of());
+        this(accounts, selection, Map.of(), DEFAULT_TIMEOUT);
     }
 
     /** Test-only constructor allowing local fake server URLs for named providers. */
     OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection, Map<OwnAiProvider, String> baseUrlOverrides) {
+        this(accounts, selection, baseUrlOverrides, DEFAULT_TIMEOUT);
+    }
+
+    OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection,
+                 Map<OwnAiProvider, String> baseUrlOverrides, Duration defaultChatTimeout) {
         this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.selection = Objects.requireNonNull(selection, "selection");
         this.baseUrlOverrides = baseUrlOverrides == null ? Map.of() : Map.copyOf(baseUrlOverrides);
+        this.defaultChatTimeout = (defaultChatTimeout == null || defaultChatTimeout.isZero() || defaultChatTimeout.isNegative())
+                ? DEFAULT_TIMEOUT : defaultChatTimeout;
     }
 
     public boolean active() {
-        return selection.activeProvider().isPresent();
+        return selection.isActive();
     }
 
     public Optional<OwnAiProvider> activeProvider() {
@@ -112,7 +128,7 @@ public class OwnAiRouting {
     }
 
     public CancellableStreamingChatModel streaming(String model) {
-        return streaming(model, DEFAULT_TIMEOUT);
+        return streaming(model, defaultChatTimeout);
     }
 
     public CancellableStreamingChatModel streaming(String model, Duration timeout) {
@@ -120,7 +136,7 @@ public class OwnAiRouting {
         String resolvedModel = modelFor(model);
         OwnAiAccounts.Account account = requireAccount(provider);
         Duration effectiveTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
-                ? DEFAULT_TIMEOUT : timeout;
+                ? defaultChatTimeout : timeout;
         String baseUrl = resolveBaseUrl(provider, account);
         String apiKey = account.apiKey() == null ? "" : account.apiKey();
 
@@ -135,17 +151,20 @@ public class OwnAiRouting {
     }
 
     public ChatLanguageModel blocking(String model) {
-        return blocking(model, DEFAULT_TIMEOUT, null);
+        return blocking(model, defaultChatTimeout, null);
     }
 
     public ChatLanguageModel blocking(String model, Duration timeout, Integer maxOutputTokens) {
         Duration effectiveTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
-                ? DEFAULT_TIMEOUT : timeout;
+                ? defaultChatTimeout : timeout;
         CancellableStreamingChatModel delegate = streaming(model, effectiveTimeout);
         return new StreamBackedChatModel(delegate, effectiveTimeout, maxOutputTokens, 1);
     }
 
     private OwnAiProvider requireActiveProvider() {
+        if (selection.hasUnknownActive()) {
+            throw OwnAiException.unknownAccount(selection.rawActive());
+        }
         return selection.activeProvider().orElseThrow(() ->
                 new IllegalStateException("Own AI account is not active"));
     }
