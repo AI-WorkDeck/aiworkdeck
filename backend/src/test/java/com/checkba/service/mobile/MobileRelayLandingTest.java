@@ -107,6 +107,11 @@ class MobileRelayLandingTest {
     private final AtomicInteger downloads = new AtomicInteger();
     private final List<String> acked = new CopyOnWriteArrayList<>();
 
+    private static final String CLOUD_PROJECT = "11111111-1111-4111-8111-111111111111";
+    private static final String CLOUD_FILE = "22222222-2222-4222-8222-222222222222";
+    /** 取回的那条传输在云端的状态。 */
+    private volatile String transferStatus = "STAGED";
+
     private interface FailedRegistration { void before(Object[] args) throws Exception; }
 
     @AfterEach
@@ -142,7 +147,11 @@ class MobileRelayLandingTest {
         proxy.setProxyTargetClass(true);
         proxy.addAdvice((org.aopalliance.intercept.MethodInterceptor) call -> {
             FailedRegistration failing = failedRegistration;
-            if (failing == null || !"registerFile".equals(call.getMethod().getName())) return call.proceed();
+            String method = call.getMethod().getName();
+            // 带路径的 createFile 与 registerFile 前六个入参相同，都是「登记已写好的文件」
+            boolean registers = "registerFile".equals(method)
+                    || "createFile".equals(method) && call.getArguments().length > 5 && call.getArguments()[5] != null;
+            if (failing == null || !registers) return call.proceed();
             failedRegistration = null;
             failing.before(call.getArguments());
             throw new IllegalStateException("registration refused");
@@ -185,6 +194,10 @@ class MobileRelayLandingTest {
                 case "/api/mobile/inbox" -> inbox;
                 case "/api/mobile/transfer/commands" -> "{\"code\":0,\"commands\":" + commands + ",\"hot\":false}";
                 case "/api/mobile/conversations" -> "[]";
+                case "/api/mobile/transfer/5" -> "{\"code\":0,\"transfer\":{\"status\":\"" + transferStatus
+                        + "\",\"fileName\":\"合同.docx\",\"fileSize\":" + offered.length + "}}";
+                case "/api/mobile/catalog/" + CLOUD_PROJECT + "/files" -> "{\"files\":[{\"uid\":\"" + CLOUD_FILE
+                        + "\",\"source\":\"cloud\",\"name\":\"合同.docx\",\"size\":" + offered.length + "}]}";
                 default -> path.endsWith("/ack") && ackRefused ? "{\"code\":1}" : "{\"code\":0}";
             };
             body = json.getBytes(StandardCharsets.UTF_8);
@@ -770,5 +783,150 @@ class MobileRelayLandingTest {
         assertEquals(1, allFiles().size());
         assertEquals(meta, allFiles().get(0).getMetaJson());
         assertEquals(text(RECEIVED), text(Files.readAllBytes(place(capture))));
+    }
+
+    // ==================== 从云端目录或传输取回一份（importCatalogFile） ====================
+
+    /** 取回一份，返回登记的那一行。 */
+    private ProjectFile fetch(boolean transfer) {
+        Object id = relay.importCatalogFile(projectId, transfer ? "" : CLOUD_PROJECT, transfer ? "" : CLOUD_FILE,
+                transfer ? 5L : null, relay.catalogAccountScope()).get("fileId");
+        return files.findById((Long) id).orElseThrow();
+    }
+
+    private static String fetchedName(boolean transfer) {
+        return "合同-" + (transfer ? "transfer-5" : CLOUD_FILE) + ".docx";
+    }
+
+    private Path fetchedPlace(boolean transfer) {
+        return resolver.resolve("projects/" + projectId + "/云端文件/" + fetchedName(transfer));
+    }
+
+    private long unfinishedFetches() throws IOException {
+        try (var walk = Files.walk(temp)) {
+            return walk.filter(p -> p.getFileName().toString().endsWith(".tmp")).count();
+        }
+    }
+
+    @ParameterizedTest(name = "本机文件夹项目={0}, 传输={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("取回过的一份改过并删进回收站后再取回：回收站里那份逐字节不变，新取回的另存")
+    void aFileFetchedAgainKeepsTheRecycledCopy(boolean localFolder, boolean transfer) throws Exception {
+        setUp(localFolder);
+        ProjectFile first = fetch(transfer);
+        assertEquals(text(RECEIVED), content(first));
+        Files.write(resolver.resolve(first.getFilePath()), OTHER);
+        service.delete(first.getId(), USER);
+
+        ProjectFile second = fetch(transfer);
+
+        assertNotEquals(first.getId(), second.getId());
+        ProjectFile recycled = files.findById(first.getId()).orElseThrow();
+        assertTrue(recycled.getIsDeleted());
+        assertAll(
+                () -> assertEquals(text(OTHER), content(recycled), "the recycled file must keep its bytes"),
+                () -> assertEquals(text(RECEIVED), content(second)),
+                () -> assertEquals(0, unfinishedFetches()));
+        assertEquals(second.getId(), fetch(transfer).getId(), "the copy just fetched is recognised");
+    }
+
+    @ParameterizedTest(name = "本机文件夹项目={0}, 传输={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("取回的位置上已有没登记的同名文件：那份内容不变，取回的另存")
+    void aFetchKeepsAnUnregisteredFileInItsPlace(boolean localFolder, boolean transfer) throws Exception {
+        setUp(localFolder);
+        hold("云端文件", fetchedName(transfer), OTHER);
+        ProjectFile row = fetch(transfer);
+        assertAll(
+                () -> assertEquals(text(OTHER), text(Files.readAllBytes(fetchedPlace(transfer))),
+                        "the unregistered file must keep its bytes"),
+                () -> assertEquals(text(RECEIVED), content(row)),
+                () -> assertEquals(0, unfinishedFetches()));
+        assertEquals(row.getId(), fetch(transfer).getId(), "the copy just fetched is recognised");
+    }
+
+    @ParameterizedTest(name = "传输={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("取回后账户核对不过：位置上原有的文件还在")
+    void anAccountChangeAfterTheDownloadKeepsTheFileInItsPlace(boolean transfer) throws Exception {
+        setUp(true);
+        hold("云端文件", fetchedName(transfer), OTHER);
+        when(account.accountFingerprintOrNull()).thenAnswer(call -> {
+            try (var walk = Files.walk(temp.resolve("matter"))) {
+                boolean placed = walk.filter(Files::isRegularFile).filter(p -> p.toString().endsWith(".docx"))
+                        .anyMatch(p -> { try { return text(Files.readAllBytes(p)).equals(text(RECEIVED)); } catch (IOException e) { return false; } });
+                return placed ? "fp-other" : "fp-1234";
+            }
+        });
+        assertThrows(RuntimeException.class, () -> fetch(transfer));
+        assertEquals(List.of(), acked);
+        assertTrue(Files.exists(fetchedPlace(transfer)), "the file already there must not be deleted");
+        assertEquals(text(OTHER), text(Files.readAllBytes(fetchedPlace(transfer))));
+        for (ProjectFile row : allFiles()) assertEquals(text(RECEIVED), content(row));
+    }
+
+    @ParameterizedTest(name = "传输={0}, 监听已登记={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("取回后登记失败、位置上已换成别的内容：不删")
+    void aFetchedFileReplacedBeforeTheRegistrationFailedIsLeftAlone(boolean transfer, boolean registered) throws Exception {
+        setUp(true);
+        failedRegistration = args -> {
+            Files.write(fetchedPlace(transfer), OTHER);
+            if (registered) registeredByWatcher(args, null);
+        };
+        assertThrows(IllegalStateException.class, () -> fetch(transfer));
+        assertEquals(List.of(), acked);
+        assertTrue(Files.exists(fetchedPlace(transfer)), "content that is not the fetched one must not be deleted");
+        assertEquals(text(OTHER), text(Files.readAllBytes(fetchedPlace(transfer))));
+        assertEquals(registered ? 1 : 0, allFiles().size());
+    }
+
+    @ParameterizedTest(name = "传输={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("取回后登记失败、位置上原有没登记的文件：原有的不删不改")
+    void aFailedRegistrationKeepsTheFileAlreadyInThePlace(boolean transfer) throws Exception {
+        setUp(true);
+        hold("云端文件", fetchedName(transfer), OTHER);
+        failedRegistration = args -> { };
+        assertThrows(IllegalStateException.class, () -> fetch(transfer));
+        assertEquals(List.of(), acked);
+        assertTrue(Files.exists(fetchedPlace(transfer)), "the file already there must not be deleted");
+        assertEquals(text(OTHER), text(Files.readAllBytes(fetchedPlace(transfer))));
+        assertEquals(1, diskFiles().size());
+    }
+
+    @ParameterizedTest(name = "传输={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("取回后登记失败、监听已登记同一份：那一行的文件还在")
+    void aFetchedFileRegisteredByTheWatcherKeepsItsBytes(boolean transfer) throws Exception {
+        setUp(true);
+        failedRegistration = args -> registeredByWatcher(args, null);
+        try { fetch(transfer); } catch (IllegalStateException allowed) { }
+        assertEquals(1, allFiles().size());
+        assertTrue(Files.exists(resolver.resolve(allFiles().get(0).getFilePath())), "a registered file must keep its bytes");
+        assertEquals(text(RECEIVED), content(allFiles().get(0)));
+        assertEquals(allFiles().get(0).getId(), fetch(transfer).getId());
+        assertEquals(1, allFiles().size());
+    }
+
+    @ParameterizedTest(name = "内容一致={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("在用的同名文件没有编号：内容一致才算取回过，不一致就另存，之后才补回执")
+    void aSameNamedFileWithoutAnIdIsMatchedByContent(boolean same) throws Exception {
+        setUp(true);
+        ProjectFile earlier = fetch(true);
+        earlier.setMetaJson(null);
+        files.saveAndFlush(earlier);
+        if (!same) Files.write(resolver.resolve(earlier.getFilePath()), OTHER);
+        ProjectFile row = fetch(true);
+        assertEquals(2, acked.size());
+        assertEquals(same, earlier.getId().equals(row.getId()));
+        assertEquals(text(same ? RECEIVED : OTHER), content(earlier));
+        assertEquals(text(RECEIVED), content(row));
+        assertNotNull(row.getMetaJson());
+        assertEquals(0, unfinishedFetches());
+        transferStatus = "DELIVERED";
+        assertEquals(row.getId(), fetch(true).getId());
+        assertEquals(2, downloads.get());
     }
 }
