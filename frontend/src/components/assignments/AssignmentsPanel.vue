@@ -34,7 +34,7 @@
             <p class="as-text" @mouseenter="syncOverflowTitle($event, item.title || item.instruction)">{{ item.title || item.instruction }}</p>
             <p class="as-meta as-meta-run">
               <span class="as-line">
-                <span v-for="part in lineOf(item)" :key="part.key" class="as-item" :class="{ 'is-failed': part.failed }"><component :is="'button'" v-if="part.entryId" type="button" class="as-link" @click="$emit('open-entry', part.entryId)">{{ part.text }}</component><template v-else>{{ part.text }}</template></span>
+                <span v-for="part in lineOf(item)" :key="part.key" class="as-item" :class="{ 'is-failed': part.failed }"><component :is="'button'" v-if="part.entryId" type="button" class="as-link" @click="$emit('open-entry', part.entryId)">{{ part.text }}</component><template v-else>{{ part.text }}<bdi v-if="part.name">{{ part.name }}</bdi></template></span>
               </span>
             </p>
           </div>
@@ -64,9 +64,13 @@
               <span class="as-item">{{ $t('assignments.lastRun.waitingPaused', { count: pausedWaiting(item) }, pausedWaiting(item)) }}</span>
             </template>
           </p>
-          <p v-if="item.assistantName || monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
+          <p v-if="item.assistantName || modelOf(item).text || monthText(item) || unconfirmedText(item)" class="as-meta as-meta-cost">
             <template v-if="item.assistantName">
               <span class="as-item"><component :is="'button'" v-if="canOpenAssistant" type="button" class="as-link" @click="$emit('open-assistant', item.assistantId)">{{ assistantLabel(item) }}</component><template v-else>{{ assistantLabel(item) }}</template></span>
+              <span v-if="modelOf(item).text || monthText(item)" class="as-sep" aria-hidden="true">·</span>
+            </template>
+            <template v-if="modelOf(item).text">
+              <span class="as-item">{{ modelOf(item).text }}<bdi v-if="modelOf(item).name">{{ modelOf(item).name }}</bdi></span>
               <span v-if="monthText(item)" class="as-sep" aria-hidden="true">·</span>
             </template>
             <span v-if="monthText(item)" class="as-item as-keep">{{ monthText(item) }}</span>
@@ -295,12 +299,18 @@ export default {
       if (waiting > 0) return { text: this.$t('assignments.lastRun.waiting', { count: waiting }, waiting), failed: false }
       return lastRunText(item.lastRun, this.$t.bind(this), getAppLanguage())
     },
-    // 助理页的一行：案件 · 触发 · 上次结果（暂停的写为什么停）· 已花/上限
+    // 这件交办按哪个模型运行（dev-board#2817）。没有指定具体模型的旧交办：auto 到点再选，空的用默认模型
+    modelOf(item) {
+      if (!item || item.modelId === undefined) return { text: '' }
+      if (item.modelName) return { text: this.$t('chat.moreModel') + ' ', name: item.modelName }
+      return { text: this.$t(item.modelId ? 'chat.autoModelName' : 'admin.defaultModelLabel') }
+    },
+    // 助理页的一行：案件 · 触发 · 上次结果（暂停的写为什么停）· 模型 · 已花/上限
     lineOf(item) {
       const trigger = item.trigger && item.trigger.type === 'NEW_FILE' ? this.$t('assistants.triggerNewFile') : this.triggerText(item)
       const why = this.pausedWhy(item)
       const last = { key: 'last', ...(why ? { text: why } : this.lastRun(item)), entryId: this.entryIdOf(item) }
-      return [{ key: 'place', text: item.projectName }, { key: 'trigger', text: trigger }, last, { key: 'spend', text: this.monthText(item) }].filter(part => part.text)
+      return [{ key: 'place', text: item.projectName }, { key: 'trigger', text: trigger }, last, { key: 'model', ...this.modelOf(item) }, { key: 'spend', text: this.monthText(item) }].filter(part => part.text)
     },
     // 分组标题已经写了「已暂停」，行里只留原因；自己按的暂停没有原因
     pausedWhy(item) {

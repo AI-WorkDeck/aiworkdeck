@@ -2874,6 +2874,7 @@ export function useAgentStream() {
                         // 确认关卡落的标记带 other="false"：不给「其他」（同 SSE 载荷的 allowOther:false）
                         allowOther: attributes.other !== 'false',
                         confirmKind: attributes.confirm ? decodeAttr(attributes.confirm) : '',
+                        modelName: decodeAttr(attributes.modelName || ''),
                         descriptions: [],
                         answer: null
                     })

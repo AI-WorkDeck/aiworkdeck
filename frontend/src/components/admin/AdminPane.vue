@@ -154,6 +154,8 @@
                 />
               </SettingsRow>
 
+              <text v-if="catalogModels.some(isReferencePrice)" class="field-note">{{ $t('chat.modelPriceReference') }} · {{ $t('chat.modelPriceReferenceHint') }}</text>
+
               <view class="section-divider"></view>
               <view class="section-header-inline">
                   <text class="section-title-sm">{{ $t('chat.builtinWorkflowsFoldEntry') }}</text>
@@ -1120,7 +1122,8 @@ import {
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
-import { usageCostLabel } from '@/utils/modelPricing.js'
+import { isReferencePrice, usageCostLabel } from '@/utils/modelPricing.js'
+import { effectiveModelSetting, modelFieldsToSave } from '@/utils/modelSettings.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -1363,6 +1366,8 @@ export default {
           // 绝不初始化为 true——预勾选的同意在个保法下无效。
         },
       },
+      // 库里存着的三个模型值（loadConfig / 保存成功时更新）：保存时只写与它不同的
+      storedModels: { defaultModel: '', auxModel: '', subagentModel: '' },
       // 模型目录（GET /api/ai/models）：模型清单 + 区域判定结果与依据。
       // 前端不许再自己硬编码任何模型清单。
       modelCatalog: null,
@@ -1846,6 +1851,7 @@ export default {
     }
   },
   methods: {
+    isReferencePrice,
     scrollToOcr() {
       this.$nextTick(() => setTimeout(() => {
         const c = this.$refs.ocrRouting
@@ -2571,9 +2577,12 @@ export default {
           : this.$t('admin.catalogLoadFailedRetry')
       }
     },
+    effectiveModel(field) {
+      return effectiveModelSetting(field, this.form.ai[field], this.modelCatalog)
+    },
     // 某个模型字段的可选项。第一项是「跟随内置默认 / 继承辅助模型」（空串）；
-    // 已保存但当前区域不可用的模型如实列出并标注——静默换成别的模型，
-    // 会让设置页显示的与实际发出去的不一致。
+    // 已保存但清单里没有的模型如实列出并标注；国际站平台通道例外：后端已改用站点默认，
+    // 这里显示实际生效的那个（effectiveModel），再列旧模型反而与发出去的不一致。
     modelOptionsFor(field) {
       const options = [{
         value: '',
@@ -2586,14 +2595,14 @@ export default {
         options.push({
           value: m.id,
           label: this.$t('admin.modelOption', { name: m.name, vendor: m.vendor })
-            + price + (m.tiered ? this.$t('admin.tieredSuffix') : '')
+            + price + (price && isReferencePrice(m) ? ' · ' + this.$t('chat.modelPriceReference') : '') + (m.tiered ? this.$t('admin.tieredSuffix') : '')
             // 只有默认模型会接到用户贴的图，辅助模型与子 Agent 这两档拿不到图片附件——
             // 给它们也标视觉，只会让人以为那两档的选择会影响读图。
             // 严格判 false：缺字段是「未知」（旧后端 / 清单没读到），不许标成不支持。
             + (field === 'defaultModel' && m.vision === false ? this.$t('admin.noVisionSuffix') : ''),
         })
       })
-      const current = this.form.ai[field] || ''
+      const current = this.effectiveModel(field)
       if (current && !this.catalogModels.some((m) => m.id === current)) {
         // 清单没读到时不要说成「区域不可用」，那是两回事
         options.push({
@@ -2607,7 +2616,7 @@ export default {
       return this.modelOptionsFor(field).map((o) => o.label)
     },
     modelIndex(field) {
-      const current = this.form.ai[field] || ''
+      const current = this.effectiveModel(field)
       const idx = this.modelOptionsFor(field).findIndex((o) => o.value === current)
       return idx < 0 ? 0 : idx
     },
@@ -3160,6 +3169,11 @@ export default {
           this.form.ai.defaultModel = data.ai.defaultModel || ''
           this.form.ai.auxModel = data.ai.auxModel || ''
           this.form.ai.subagentModel = data.ai.subagentModel || ''
+          this.storedModels = {
+            defaultModel: this.form.ai.defaultModel,
+            auxModel: this.form.ai.auxModel,
+            subagentModel: this.form.ai.subagentModel,
+          }
           this.form.ai.networkRegion = data.ai.networkRegion || 'auto'
           if (consentSeq === this._consentSeq) this.crossBorderConsentAt = data.ai.crossBorderConsentAt || ''
           // 站点表 cross-border-consent: false 的站点不征求跨境同意，同意区与相关闸一并隐藏
@@ -3177,7 +3191,14 @@ export default {
       if (this.saving) return false
       this.saving = true
       try {
-        await saveAdminConfig(this.form)
+        // 没动过的模型不带上，后端对缺省字段不写：因地区暂时不显示的模型不能被一次无关的保存换掉（dev-board#2835）
+        const { defaultModel, auxModel, subagentModel, ...ai } = this.form.ai
+        const models = modelFieldsToSave({ defaultModel, auxModel, subagentModel }, this.storedModels, this.modelCatalog)
+        const picked = { defaultModel, auxModel, subagentModel }
+        await saveAdminConfig({ ...this.form, ai: { ...ai, ...models } })
+        // 请求在飞时又改了选择的，不拿这次写入的值盖回去；它与已存的不同，下次保存照常写入
+        for (const field of Object.keys(models)) if (this.form.ai[field] === picked[field]) this.form.ai[field] = models[field]
+        Object.assign(this.storedModels, models)
         uni.$emit?.('awd:ai-config-changed')
         uni.showToast({ title: this.$t('admin.saveSuccess'), icon: 'success' })
         // 区域一改，可用模型清单跟着变；默认模型也可能因此落到清单外，

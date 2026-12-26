@@ -55,6 +55,8 @@ export const normalizeAskUserEvent = (payload) => {
     // Confirmation gates (create a standing instruction, irreversible tools) send allowOther:false: only the options.
     allowOther: !(payload.allowOther === false && options.length > 0),
     confirmKind: str(payload.confirmKind).trim(),
+    // The model a standing instruction will run on, as written on its card (dev-board#2817).
+    modelName: str(payload.modelName).trim(),
     answered: false,
     answer: null
   }
