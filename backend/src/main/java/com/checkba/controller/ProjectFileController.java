@@ -426,7 +426,7 @@ public class ProjectFileController {
         return created;
     }
 
-    /** 欢迎页「先试一件事」的示例文件（全部虚构）。POST /api/projects/{projectId}/files/sample {kind: contract|scan} */
+    /** 欢迎页「先试一件事」的示例文件（全部虚构）。POST /api/projects/{projectId}/files/sample {kind: contract|scan, reuse?: 上次建的文件编号} */
     @PostMapping("/sample")
     public ProjectFile createSample(
             @PathVariable Long projectId,
@@ -435,19 +435,9 @@ public class ProjectFileController {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) throw new UnauthorizedException("请先登录");
         checkFileWriteAccess(projectId, userId);
-        return projectFileService.createSample(projectId, com.checkba.storage.SampleDocuments.of(body.get("kind")), userId);
-    }
-
-    /** 示例没做成（取消或失败）：删掉刚放进去的那份，只删内容一字未动的示例文件。DELETE /api/projects/{projectId}/files/sample/{fileId} */
-    @DeleteMapping("/sample/{fileId}")
-    public Map<String, Object> removeSample(
-            @PathVariable Long projectId,
-            @PathVariable Long fileId,
-            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        Long userId = getUserIdFromSession(sessionId);
-        if (userId == null) throw new UnauthorizedException("请先登录");
-        checkFileWriteAccess(projectId, userId);
-        return Map.of("code", 0, "removed", projectFileService.removeUntouchedSample(projectId, fileId, userId));
+        String reuse = body.get("reuse");
+        return projectFileService.createSample(projectId, com.checkba.storage.SampleDocuments.of(body.get("kind")),
+                reuse != null && reuse.matches("\\d{1,18}") ? Long.valueOf(reuse) : null, userId);
     }
 
     /** 已完成的 DOCX 比对稿一次性入库；绝不创建空白占位文件。 */

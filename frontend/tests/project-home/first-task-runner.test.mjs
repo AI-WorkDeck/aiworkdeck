@@ -16,8 +16,7 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
   const uniStorage = { getStorageSync: k => store.get(k) ?? '', setStorageSync: (k, v) => store.set(k, v) }
   const deps = {
     ...firstTasks, uniStorage,
-    createSampleFile: async (id, kind) => { log.push(['sample', id, kind]); const file = { id: 7, name: `${kind}.docx` }; if (!page.chatWorkspaceFiles.some(f => f.id === 7)) page.chatWorkspaceFiles.push(file); return { data: file } },
-    removeSampleFile: async (id, fileId) => { log.push(['remove', id, fileId]); page.chatWorkspaceFiles = page.chatWorkspaceFiles.filter(f => f.id !== fileId); return { code: 0, removed: true } },
+    createSampleFile: async (id, kind, reuse) => { log.push(['sample', id, kind, reuse]); const file = { id: 7, name: `${kind}.docx` }; if (!page.chatWorkspaceFiles.some(f => f.id === 7)) page.chatWorkspaceFiles.push(file); return { data: file } },
     requireAccount: async () => account, errorText: (e, text) => text,
     uni: { showToast: ({ title }) => log.push(['toast', title]) },
     Date: { now: () => clock.now },
@@ -41,7 +40,6 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
     switchViewMode: async () => { page.switched = true; if (!page.hasProject) { page.hasProject = true; page.isScratchWorkspace = scratch } return true },
     handleChatSidebarNewChat: () => { chat.currentConversationId = null; chat.answer = ''; chat.text = '' }, // swaps the box too
     loadChatWorkspaceFiles: async () => {},
-    handleFileDeleted: ({ ids }) => { log.push(['close', ...ids]) },
     openFile: (f) => { page.leftFiles.push(f); page.currentActiveTab = f; log.push(['open', f.name]) },
     onExplorerOcr: async () => { if (page.ready) page.chatWorkspaceFiles.push({ id: 8, name: 'x.docx' }) },
     getLibreExecutorMap: () => (page.ready ? { 'left:7': 'editor' } : {}),
@@ -49,8 +47,14 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
     libreLoadFailureOf: () => (page.failed ? { code: 'x' } : null),
   }
   for (const [name, fn] of Object.entries(mixin.methods)) page[name] = fn.bind(page)
+  // Vue watches the tab in front; here a plain setter stands in for it
+  let front = null
+  Object.defineProperty(page, 'currentActiveTab', {
+    get: () => front,
+    set: (tab) => { const before = front?.id; front = tab; if (tab?.id !== before) mixin.watch?.['currentActiveTab.id']?.call(page, tab?.id, before) },
+  })
   Object.defineProperty(page, 'firstTasksHere', { get: () => mixin.computed.firstTasksHere.call(page) })
-  return { page, chat, log, clock, leave: () => mixin.beforeUnmount.call(page), left: () => firstTasks.firstTasksLeft(uniStorage), over: () => firstTasks.firstTasksOver(uniStorage), sends: () => log.filter(x => x[0].startsWith('send')), toasts: () => log.filter(x => x[0] === 'toast').map(x => x[1]) }
+  return { page, chat, log, clock, leave: () => mixin.beforeUnmount.call(page), left: () => firstTasks.firstTasksLeft(uniStorage), over: () => firstTasks.firstTasksOver(uniStorage), sends: () => log.filter(x => x[0].startsWith('send')), samples: () => log.filter(x => x[0] === 'sample').map(x => x[3] || null), toasts: () => log.filter(x => x[0] === 'toast').map(x => x[1]) }
 }
 const opening = (change) => workbench({ ready: false, onTick: (page, n) => { if (n === 3) change(page, page.$refs.chatInterface); if (n === 6) page.ready = true } })
 
@@ -232,35 +236,76 @@ test('10: the own contract must be a Word file; a scan may be a PDF', () => {
   assert.deepEqual([accept.contract, accept.scan.includes('.pdf')], ['.docx,.doc', true])
 })
 
-test('a scan without a result takes its own sample back, and nothing else', async () => {
-  const removed = w => w.log.filter(x => x[0] === 'remove')
+test('a scan without a result leaves every file where it is; a retry uses the sample it made', async () => {
   const scan = workbench({ ready: false })
-  scan.page.chatWorkspaceFiles.push({ id: 5, name: 'own.pdf' })
-  for (let i = 1; i <= 2; i++) {
-    await scan.page.startFirstTask('scan')
-    assert.deepEqual([scan.page.firstTask.done, scan.page.firstTask.failed], [false, true])
-    assert.deepEqual(removed(scan), Array(i).fill(['remove', 3, 7]))
-    assert.deepEqual(scan.page.chatWorkspaceFiles.map(f => f.id), [5])
+  scan.page.chatWorkspaceFiles.push({ id: 5, name: 'scan.docx' }) // the user's own, with the sample's name
+  await scan.page.startFirstTask('scan')
+  assert.deepEqual([scan.page.firstTask.done, scan.page.firstTask.failed], [false, true])
+  await scan.page.startFirstTask('scan')
+  assert.deepEqual(scan.samples(), [null, '7'])
+  assert.deepEqual(scan.page.chatWorkspaceFiles.map(f => f.id), [5, 7])
+  assert.doesNotMatch(source, /removeSample|DELETE|handleFileDeleted/)
+})
+
+test('a retry makes a new sample when the last one may be the user\'s by now', async () => {
+  const cases = {
+    'open in a tab': page => page.leftFiles.push({ id: 7 }),
+    'open on the right': page => page.rightFiles.push({ id: 7 }),
+    'still held by an editor': page => { page.getLibreExecutorMap = () => ({ 'spare:7': 'editor' }) },
+    renamed: page => { page.chatWorkspaceFiles[0].name = 'mine.pdf' },
+    gone: page => { page.chatWorkspaceFiles = [] },
+    'another project': page => { page.projectId = 4 },
   }
-  const good = workbench()
-  await good.page.startFirstTask('scan')
-  assert.deepEqual([good.page.firstTask.done, removed(good)], [true, []])
-  // A sample that was there before this click may have been worked with
-  const older = workbench({ ready: false })
-  older.page.chatWorkspaceFiles.push({ id: 7, name: 'scan.docx' })
-  await older.page.startFirstTask('scan')
-  assert.deepEqual(removed(older), [])
-  // The result came out while another file was removed: still a result
+  for (const [name, change] of Object.entries(cases)) {
+    const w = workbench()
+    w.page.onExplorerOcr = async () => {}
+    await w.page.startFirstTask('scan')
+    change(w.page)
+    await w.page.startFirstTask('scan')
+    assert.deepEqual(w.samples(), [null, null], name)
+  }
+})
+
+test('a scan result counts when files changed meanwhile, but not from another project', async () => {
   const swapped = workbench()
   swapped.page.chatWorkspaceFiles.push({ id: 5, name: 'own.pdf' })
   swapped.page.onExplorerOcr = async () => { swapped.page.chatWorkspaceFiles = [{ id: 7 }, { id: 8 }] }
   await swapped.page.startFirstTask('scan')
-  assert.deepEqual([swapped.page.firstTask.done, removed(swapped)], [true, []])
-  // Gone to another project meanwhile: its files say nothing about the scan
+  assert.equal(swapped.page.firstTask.done, true)
+  // The result opens beside the sample: that is not moving on to another file
+  const beside = workbench()
+  beside.page.onExplorerOcr = async () => { beside.page.openFile({ id: 7 }); beside.page.chatWorkspaceFiles.push({ id: 8 }); beside.page.openFile({ id: 8 }) }
+  await beside.page.startFirstTask('scan')
+  assert.equal(beside.page.firstTask?.done, true)
   const away = workbench()
   away.page.onExplorerOcr = async () => { away.page.projectId = 4 }
   await away.page.startFirstTask('scan')
-  assert.deepEqual([away.page.firstTask.done, removed(away)], [false, []])
+  assert.equal(away.page.firstTask.done, false)
+})
+
+test('1: another file in front clears the unsent request at once, before the editor is ready', async () => {
+  for (const [typed, left] of [[null, ''], ['I act for the Seller', 'I act for the Seller']]) {
+    let atOnce
+    const w = opening((page, chat) => {
+      if (typed) chat.text = typed
+      page.openFile({ id: 99, name: 'own.docx' })
+      atOnce = chat.text
+    })
+    await w.page.startFirstTask('contract')
+    assert.deepEqual([atOnce, w.chat.text, w.sends(), w.page.firstTask], [left, left, [], null])
+  }
+  // The sample did not open and its request is still in the box
+  const late = workbench({ ready: false })
+  await late.page.startFirstTask('contract')
+  assert.equal(late.chat.text, PROMPT)
+  late.page.openFile({ id: 99, name: 'own.docx' })
+  assert.deepEqual([late.chat.text, late.page.firstTask.failed], ['', true])
+  // A sample that is already being answered is left alone
+  const sent = workbench()
+  await sent.page.startFirstTask('contract')
+  sent.page.openFile({ id: 99, name: 'own.docx' })
+  await sent.chat.end('finished')
+  assert.equal(sent.page.firstTask.done, true)
 })
 
 test('a cancelled sign-in leaves nothing behind', async () => {

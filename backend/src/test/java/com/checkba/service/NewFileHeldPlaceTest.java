@@ -322,48 +322,25 @@ class NewFileHeldPlaceTest {
 
     @ParameterizedTest
     @EnumSource(Kind.class)
-    @DisplayName("示例文件：没动过的那份再用一次，改过的留着、另建一份")
-    void anUntouchedSampleIsUsedAgain(Kind kind) throws Exception {
-        setUp(kind, false);
-        var contract = com.checkba.storage.SampleDocuments.CONTRACT;
-        ProjectFile first = tx(() -> service.createSample(projectId, contract, USER));
-        assertEquals(first.getId(), tx(() -> service.createSample(projectId, contract, USER)).getId());
-        assertEquals(1, liveFiles().size());
-
-        storage.save(first.getFilePath(), new ByteArrayInputStream(OLD_TEXT));
-        ProjectFile second = tx(() -> service.createSample(projectId, contract, USER));
-        assertEquals(numbered(contract.fileName()), second.getName());
-        assertArrayEquals(OLD_TEXT, bytes(first.getFilePath()), "the user's changes stay");
-        assertEquals(second.getId(), tx(() -> service.createSample(projectId, contract, USER)).getId(), "a numbered one counts too");
-
-        // The same bytes under a name of the user's own are the user's
-        tx(() -> service.rename(second.getId(), "我的合同.docx", USER));
-        assertNotEquals(second.getId(), tx(() -> service.createSample(projectId, contract, USER)).getId());
-    }
-
-    @ParameterizedTest
-    @EnumSource(Kind.class)
-    @DisplayName("没做成的示例文件：只收走一字未动的那份，再来一次还是原名；用户的文件一律不删")
-    void onlyAnUntouchedSampleIsRemoved(Kind kind) throws Exception {
+    @DisplayName("示例文件：只认给出的编号，还在本项目且一字未动才再用；其余一律另建，用户的文件都留着")
+    void onlyTheGivenUntouchedSampleIsUsedAgain(Kind kind) throws Exception {
         setUp(kind, false);
         var scan = com.checkba.storage.SampleDocuments.SCAN;
-        for (int i = 0; i < 2; i++) {
-            ProjectFile sample = tx(() -> service.createSample(projectId, scan, USER));
-            assertEquals(scan.fileName(), sample.getName());
-            assertFalse(tx(() -> service.removeUntouchedSample(projectId + 1, sample.getId(), USER)), "another project");
-            assertTrue(tx(() -> service.removeUntouchedSample(projectId, sample.getId(), USER)));
-            assertNull(bytes(sample.getFilePath()));
-            assertTrue(liveFiles().isEmpty());
-            assertFalse(tx(() -> service.removeUntouchedSample(projectId, sample.getId(), USER)), "already gone");
-        }
-        ProjectFile own = seed("合同.pdf", "pdf", scan.content());
-        ProjectFile changed = tx(() -> service.createSample(projectId, scan, USER));
-        storage.save(changed.getFilePath(), new ByteArrayInputStream(OLD_TEXT));
-        for (ProjectFile file : List.of(own, changed)) {
-            assertFalse(tx(() -> service.removeUntouchedSample(projectId, file.getId(), USER)), file.getName());
-            assertNotNull(bytes(file.getFilePath()));
-        }
+        ProjectFile own = seed(scan.fileName(), "pdf", scan.content());
+        ProjectFile first = tx(() -> service.createSample(projectId, scan, null, USER));
+        assertEquals(numbered(scan.fileName()), first.getName(), "the user's file of the same name and content is not the sample");
+        assertEquals(first.getId(), tx(() -> service.createSample(projectId, scan, first.getId(), USER)).getId());
         assertEquals(2, liveFiles().size());
+
+        Long elsewhere = tx(() -> service.createSample(projectId + 100_000, scan, first.getId(), USER)).getId();
+        assertNotEquals(first.getId(), elsewhere, "another project");
+        assertNotEquals(elsewhere, tx(() -> service.createSample(projectId, scan, elsewhere, USER)).getId());
+        assertNotNull(tx(() -> service.createSample(projectId, scan, 987654321L, USER)).getId(), "no such file");
+
+        storage.save(first.getFilePath(), new ByteArrayInputStream(OLD_TEXT));
+        assertNotEquals(first.getId(), tx(() -> service.createSample(projectId, scan, first.getId(), USER)).getId(), "changed");
+        assertArrayEquals(OLD_TEXT, bytes(first.getFilePath()), "the user's changes stay");
+        assertArrayEquals(scan.content(), bytes(own.getFilePath()));
     }
 
     static Stream<Arguments> failedCreations() {

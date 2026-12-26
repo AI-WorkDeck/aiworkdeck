@@ -361,39 +361,21 @@ public class ProjectFileService {
     }
 
     /**
-     * 欢迎页的示例文件落在根目录。上次那份（原名或加过编号）还一字未动就直接给回去，改过才另建一份，
-     * 用户改过的内容不会被盖掉（dev-board#2750）。
+     * 欢迎页的示例文件，落在根目录。reuseId 是上次点示例时建的那份：还在本项目且内容一字未动就给回去，
+     * 其余情况一律另建。不按名称或内容去找，也从不删除示例文件（dev-board#2750）。
      */
     @Transactional
-    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long userId) {
-        for (ProjectFile file : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(projectId, null)) {
-            if (isUntouchedSample(file, sample)) return file;
-        }
+    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long reuseId, Long userId) {
+        ProjectFile last = reuseId == null ? null : projectFileRepository.findById(reuseId).orElse(null);
+        if (last != null && isUntouchedSample(last, projectId, sample)) return last;
         return createFileWithContent(projectId, null, sample.fileName(), sample.fileType(), userId,
                 ConflictPolicy.RENAME, sample.content(), null);
     }
 
-    /** 没做成的示例文件不留下。内容改过、改了名或已经不在的一律不动。返回是否删了。 */
-    @Transactional
-    public boolean removeUntouchedSample(Long projectId, Long fileId, Long userId) {
-        ProjectFile file = projectFileRepository.findById(fileId).orElse(null);
-        if (file == null || !Objects.equals(projectId, file.getProjectId()) || file.getParentId() != null
-                || Boolean.TRUE.equals(file.getIsDeleted())
-                || java.util.Arrays.stream(com.checkba.storage.SampleDocuments.values()).noneMatch(s -> isUntouchedSample(file, s))) {
-            return false;
-        }
-        permDelete(fileId, userId);
-        signalChange(projectId, userId);
-        return true;
-    }
-
-    private boolean isUntouchedSample(ProjectFile file, com.checkba.storage.SampleDocuments sample) {
-        if (Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getFilePath())
+    private boolean isUntouchedSample(ProjectFile file, Long projectId, com.checkba.storage.SampleDocuments sample) {
+        if (!Objects.equals(projectId, file.getProjectId()) || Boolean.TRUE.equals(file.getIsDeleted())
+                || Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getFilePath())
                 || StringUtils.hasText(file.getExternalPath())) return false;
-        String name = sample.fileName();
-        int dot = name.lastIndexOf('.');
-        if (!file.getName().matches(java.util.regex.Pattern.quote(name.substring(0, dot)) + "( \\(\\d+\\))?"
-                + java.util.regex.Pattern.quote(name.substring(dot)))) return false;
         try {
             return contentEquals(file.getFilePath(), sample.content());
         } catch (java.io.IOException | RuntimeException e) {
