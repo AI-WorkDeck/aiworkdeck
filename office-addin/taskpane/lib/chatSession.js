@@ -26,7 +26,7 @@ import {
 } from './askUser.js'
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
-import { setTrackingChoice } from './trackingChoice.js'
+import { setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
  * 本窗格的宿主标签，用作会话 ID 存储键的一层作用域（settings.loadConversationId）。
@@ -53,6 +53,7 @@ let docScopeCache = null
 let documentChangedDuringTurn = false
 let forceDocumentRebind = false
 let pendingOfficeResults = 0
+// 本窗格与别的窗格发来的命令共用一条队：修订开关是整份文档的，交错执行会让其中一处落在关着的时候
 let localCommandQueue = Promise.resolve()
 
 function rejectChangedDocument() {
@@ -1433,7 +1434,7 @@ async function handleClientAction(dataStr) {
   if (action.origin) {
     pendingOfficeResults++
     const run = () => handleCrossDocAction(action, scope)
-    crossDocQueue = crossDocQueue.then(run, run).finally(() => {
+    localCommandQueue = localCommandQueue.then(run, run).finally(() => {
       pendingOfficeResults--
       rebindAfterOfficeResults()
     })
@@ -1496,8 +1497,8 @@ async function handleLocalAction(action, scope) {
   chip.status = result.ok ? 'done' : 'failed'
   if (!result.ok) chip.error = result.error || ''
   else if (result.data?.textChanged === false) chip.command = 'add_comment'
-  chip.tracked = result.data?.tracked === true
-  if (result.ok && result.data?.tracked === false) assistant.untracked = true
+  chip.tracked = result.data?.tracked === true && !wroteNothing(result.data)
+  if (result.wroteUntracked || (result.ok && result.data?.tracked === false && !wroteNothing(result.data))) assistant.untracked = true
   // 文档镜像触发条件（dev-board#299）：本轮有成功的写入类命令。读命令不算——
   // 不在只读名单里的一律按写处理（多拍无害：内容哈希不变时上传会被跳过）
   if (scope.generation === generation && result.ok && !documentChangedDuringTurn && !isReadOnlyCommand(action.command)) turnHadWrite = true
@@ -1556,10 +1557,8 @@ export async function answerTrackingAsk(answer) {
 /**
  * 跨文档命令逐条串行执行：「取改前值 → 执行 → 读回改后值」必须是一个整体，两条命令
  * 交错的话后一条记下的改前值会是前一条改到一半的状态，撤销就会写回错的东西。
- */
-let crossDocQueue = Promise.resolve()
-
-/**
+ * （队列就是 localCommandQueue。）
+ *
  * 执行别的窗格发来的命令（SSE client_action 带 origin）。与本会话自己的命令三点不同：
  *   - 这是**别的会话**的动作，不往本窗格当前会话的气泡里挂工具 chip；
  *   - 写入走 runCrossDocWrite：Word 强制修订（标不了就拒绝）、Excel/PPT 记改前值；
@@ -1836,6 +1835,9 @@ function beginSteeredSegment(userBubble) {
   if (parser) parser.flush()
   const prev = currentAssistant
   const list = messages.value
+  // 还没回答的「要不要直接改」跟到新的一段：只有最末一条上的卡片点得动
+  const openAsk = prev && prev.trackingAsk && !prev.trackingAsk.answered ? prev.trackingAsk : null
+  if (openAsk) prev.trackingAsk = null
   if (prev) {
     if (prev.text) prev.text = prev.text.replace(/\s+$/, '')
     prev.streaming = false
@@ -1855,6 +1857,7 @@ function beginSteeredSegment(userBubble) {
   streaming.value = true
   queuePaused = false
   notice.value = ''
+  if (openAsk) ensureAssistantBubble().trackingAsk = openAsk
   bumpScroll()
 }
 
@@ -2150,6 +2153,7 @@ export function newConversation() {
   // 换会话 = 换会话身份：in-flight 的旧预连（连同它已经签发的 ID）就此作废，
   // 不能被下面这次 preconnect 复用，也不该再把结果写回来（dev-board#764）
   generation++
+  clearTrackingChoices(docScope())
   closeConnection()
   rememberConversation('')
   setConversationId(null)

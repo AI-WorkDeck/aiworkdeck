@@ -182,6 +182,18 @@ function truncate(text) {
  */
 let forcedTrackingDepth = 0
 
+/** 不留痕直改：中途失败时核对正文，已经写进去的要让窗格说明白 */
+async function writeUntracked(context, reason, fn) {
+  requireUntracked(reason)
+  const before = await readBodyText(context)
+  try {
+    return untrackedResult(await fn())
+  } catch (e) {
+    if (await readBodyText(context) !== before) e.wroteUntracked = true
+    throw e
+  }
+}
+
 /**
  * 在开启 Word 原生修订（TrackAll）的前提下执行 fn，结束后恢复原模式。
  * 返回 fn 的结果并附 tracked 标记。标不了修订时，律师没同意直接改就不落笔（dev-board#2839）。
@@ -189,8 +201,7 @@ let forcedTrackingDepth = 0
 async function withTracking(context, fn) {
   if (!trackingSupported()) {
     if (forcedTrackingDepth > 0) throw new Error(t('officeCrossDocNoTracking'))
-    requireUntracked('version')
-    return untrackedResult(await fn())
+    return writeUntracked(context, 'version', fn)
   }
   const doc = context.document
   doc.load('changeTrackingMode')
@@ -202,8 +213,7 @@ async function withTracking(context, fn) {
   await context.sync()
   if (!doc.changeTrackingMode || doc.changeTrackingMode === 'Off') {
     if (forcedTrackingDepth > 0) throw new Error(t('officeCrossDocNoTracking'))
-    requireUntracked('document')
-    return untrackedResult(await fn())
+    return writeUntracked(context, 'document', fn)
   }
   try {
     const data = await fn()
@@ -900,7 +910,11 @@ const HANDLERS = {
 
   async apply_style_profile(args) {
     validateWordStyleProfile(args, 'office')
-    return Word.run(context => withTracking(context, () => applyOfficeWordStyleProfile(context, args)))
+    return Word.run(async context => {
+      // 改的是样式定义，Word 不记修订；段落上的改动仍开着修订做
+      requireUntracked(trackingSupported() ? 'step' : 'version')
+      return untrackedResult(await withTracking(context, () => applyOfficeWordStyleProfile(context, args)))
+    })
   },
   async get_paragraphs(args) { return Word.run(async context => {
     const result = await readWordStructure(context, args || {})
@@ -4701,7 +4715,8 @@ export async function executeOfficeCommand(command, args) {
     console.warn('[Addin] office_command 执行失败', command, e)
     return { ok: false, error: await describeExecutionError(e, command, cleanArgs),
       ...(e?.partialResult ? { partialResult: e.partialResult } : {}),
-      ...(e?.untracked ? { untracked: e.untracked } : {}) }
+      ...(e?.untracked ? { untracked: e.untracked } : {}),
+      ...(e?.wroteUntracked ? { wroteUntracked: true } : {}) }
   } finally {
     if (forceTracking) forcedTrackingDepth--
   }

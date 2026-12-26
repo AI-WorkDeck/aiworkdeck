@@ -27,6 +27,11 @@ export function setTrackingChoice(docKey, reason, choice) {
   if (docKey) choices.set(keyOf(docKey, reason), choice)
 }
 
+/** 新对话 = 收回这份文档的回答，下次要改时重新问（改主意的出口） */
+export function clearTrackingChoices(docKey) {
+  for (const reason of ['version', 'document', 'step']) choices.delete(keyOf(docKey, reason))
+}
+
 /** 'direct' | 'comments' | ''（没问过） */
 export function trackingChoice(reason, docKey = activeKey) {
   if (!docKey) return ''
@@ -41,12 +46,13 @@ const NOT_CHANGED_ASKING = 'NOT CHANGED: this edit cannot be recorded as a track
   + 'The task pane is asking the lawyer now whether to edit directly. Stop here: call no more tools, do not ask the same '
   + 'question yourself, do not say that anything was changed, and end with one short sentence. '
   + 'The lawyer\'s answer arrives as the next message.'
+const CHANGED_MIND = ' If the lawyer now asks for direct edits, tell them to start a new chat; the pane will then ask again.'
 const NOT_CHANGED_COMMENTS = 'NOT CHANGED: this edit cannot be recorded as a tracked change, and the lawyer chose not to '
   + 'edit this document directly. Put the proposed wording into a comment at the place (office_add_comment); if that fails, '
-  + 'write it in your answer. Do not say that the text was changed.'
+  + 'write it in your answer. Do not say that the text was changed.' + CHANGED_MIND
 const UNTRACKED_NOTE = 'Written WITHOUT a tracked change. Say so in your closing summary and never call it tracked.'
 const COMMENTED_NOTE = 'The lawyer chose not to edit this document directly. The proposed wording was put into a comment; '
-  + 'the text itself is unchanged. Say so, and do not repeat this edit.'
+  + 'the text itself is unchanged. Say so, and do not repeat this edit.' + CHANGED_MIND
 
 export class UntrackedError extends Error {
   constructor(reason) {
@@ -60,7 +66,13 @@ export function requireUntracked(reason) {
   if (trackingChoice(reason) !== 'direct') throw new UntrackedError(reason)
 }
 
+/** 一处都没写（没命中，或新旧文字相同）：既不能说「已修订」，也不能说「没留痕迹」 */
+export function wroteNothing(data) {
+  return !!data && (data.replaced === 0 || (data.edits === 0 && !data.fallbacks))
+}
+
 export function untrackedResult(data) {
+  if (wroteNothing(data)) return { ...data, tracked: false }
   return { ...data, tracked: false, trackingNote: UNTRACKED_NOTE }
 }
 

@@ -517,7 +517,7 @@ public class OfficeEditTools implements AgentToolComponent {
 
     @Tool("在当前 Word 文档中查找并替换文本，以 Word 原生修订（Track Changes）呈现。\n"
             + "何时用：单处或几处修改；整篇、成批修改用 office_replace_batch 或 office_pass_step。searchText 须与文档精确一致；replaceAll=false 只改第一处。replaceText 必须是纯文本，不要带 Markdown 记号（---、**、# 等）。")
-    @ToolMeta(displayName = "替换文本", category = "office", fileEffect = "MODIFIED")
+    @ToolMeta(displayName = "替换文本（修订）", category = "office", fileEffect = "MODIFIED")
     public String office_replace_text(
             @P("会话ID（系统自动注入）") String conversationId,
             @P("要查找的原文（须与文档精确一致）") String searchText,
@@ -552,7 +552,7 @@ public class OfficeEditTools implements AgentToolComponent {
             + MAX_BATCH_EDITS
             + " 处；searchText 须与文档精确一致、不跨段落、不超 255 字，各条之间不得重复或互相包含（会改两遍）；replaceText 为纯文本，不带 Markdown 记号。\n"
             + "回执 replaced 是成功处数，failed 逐条列出没定位到的条目：只对 failed 换锚点重试，不要整批重发（会写入两遍）。")
-    @ToolMeta(displayName = "批量替换", category = "office", fileEffect = "MODIFIED")
+    @ToolMeta(displayName = "批量替换（修订）", category = "office", fileEffect = "MODIFIED")
     public String office_replace_batch(
             @P("会话ID（系统自动注入）") String conversationId,
             @P("修改清单，JSON 数组：[{\"searchText\":\"原文\",\"replaceText\":\"新文\",\"reason\":\"修改理由（可选）\"}, ...]") String editsJson
@@ -711,8 +711,9 @@ public class OfficeEditTools implements AgentToolComponent {
             applied.put("replaced", replaced);
             applied.put("requested", node.path("requested").asInt(parsed.items().size()));
             applied.put("failed", failed);
-            if (node.has("requestedEditReasons")) {
-                applied.put("requestedEditReasons", node.get("requestedEditReasons"));
+            // 没留修订痕迹、或改成了批注时，窗格附的说明要原样给到模型（dev-board#2839）
+            for (String key : java.util.List.of("requestedEditReasons", "tracked", "trackingNote", "textChanged", "commented", "note")) {
+                if (node.has(key)) applied.put(key, node.get(key));
             }
         }
 
@@ -854,7 +855,7 @@ public class OfficeEditTools implements AgentToolComponent {
 
     @Tool("在当前 Word 文档中插入文本，以 Word 原生修订（Track Changes）呈现。\n"
             + "给 anchorText（须与文档精确一致）则插在该锚点前/后，position 取 before 或 after（默认 after）；不给则插在用户当前光标/选区处。text 必须是纯文本，不要带 Markdown 记号（---、**、# 等，会变成文档里的字面字符），排版请用格式化工具。")
-    @ToolMeta(displayName = "插入文本", category = "office", fileEffect = "MODIFIED")
+    @ToolMeta(displayName = "插入文本（修订）", category = "office", fileEffect = "MODIFIED")
     public String office_insert_text(
             @P("会话ID（系统自动注入）") String conversationId,
             @P("要插入的文本") String text,

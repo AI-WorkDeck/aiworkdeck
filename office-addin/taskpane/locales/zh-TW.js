@@ -358,7 +358,7 @@ export default {
   "trackAskDocument": "這份文件無法留下修訂痕跡。要直接改嗎？",
   "trackAskStep": "這一步無法留下修訂痕跡。要直接改嗎？",
   "trackDirect": "直接改",
-  "trackComments": "只寫註解",
+  "trackComments": "只寫批註",
   "trackChatOnly": "只寫在對話裡",
   "untrackedDone": "有改動沒有留下修訂痕跡。",
   "proposeReplace": "建議改為：{text}",

@@ -467,9 +467,10 @@ const inputPlaceholder = computed(() => {
 /** 官网充值页（仅官方云后端有；私有部署/桌面本机为空串，入口隐藏） */
 const siteRecharge = computed(() => rechargeUrl(props.settings.serverUrl))
 
-/** 官网注册页（同上白名单；空串时欢迎卡不渲染注册按钮） */
 // 标不了修订的旧 Word 上，不说「改动以修订形式写进文档」
 const tracklessWord = hostFamily() === 'office' && detectHost() === 'word' && !crossDocTrackingOk()
+
+/** 官网注册页（同上白名单；空串时欢迎卡不渲染注册按钮） */
 const siteSignUp = computed(() => signUpUrl(props.settings.serverUrl))
 
 /**

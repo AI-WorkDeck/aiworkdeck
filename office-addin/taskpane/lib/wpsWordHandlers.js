@@ -223,8 +223,10 @@ export function wpsTrackingSupported() {
   try {
     const doc = activeDoc()
     const prev = doc.TrackRevisions
+    doc.TrackRevisions = true
+    const on = !!doc.TrackRevisions // 受限文档可能写了不生效
     doc.TrackRevisions = prev
-    return true
+    return on
   } catch (e) {
     return false
   }
@@ -249,7 +251,14 @@ function withTracking(doc, fn) {
   if (!trackable) {
     if (forcedTrackingDepth > 0) throw new Error(CROSS_DOC_NO_TRACKING)
     requireUntracked('document')
-    return untrackedResult(fn())
+    // 中途失败时核对正文：已经写进去的要让窗格说明白
+    const before = bodyText(doc)
+    try {
+      return untrackedResult(fn())
+    } catch (e) {
+      if (bodyText(doc) !== before) e.wroteUntracked = true
+      throw e
+    }
   }
   try {
     return { ...fn(), tracked: true }
@@ -1068,7 +1077,9 @@ export const WPS_WORD_HANDLERS = {
   async apply_style_profile(args) {
     validateWordStyleProfile(args, 'wps')
     const doc = activeDoc()
-    return withTracking(doc, () => applyWpsWordStyleProfile(doc, app(), args))
+    // 改的是样式定义，不进修订；段落上的改动仍开着修订做
+    requireUntracked(wpsTrackingSupported() ? 'step' : 'document')
+    return untrackedResult(withTracking(doc, () => applyWpsWordStyleProfile(doc, app(), args)))
   },
   async get_paragraphs(args) {
     const result = readWordParagraphs(activeDoc(), args || {})

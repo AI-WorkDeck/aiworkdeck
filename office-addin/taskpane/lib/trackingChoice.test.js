@@ -19,7 +19,8 @@ globalThis.localStorage = {
 
 const S = await import('./chatSession.js')
 const { t } = await import('./i18n.js')
-const { executeCommand, commandDisplayName } = await import('./hostBridge.js')
+const { setTrackingChoice } = await import('./trackingChoice.js')
+const { executeCommand, commandDisplayName, documentKey } = await import('./hostBridge.js')
 
 /* ==================== 宿主 ==================== */
 
@@ -55,13 +56,16 @@ function word(name, text, tracking) {
       }
     }
     const table = {
-      load() {}, get rowCount() { return doc.rows }, deleteRows(p, n) { doc.modes.push('delete'); doc.rows -= n }
+      load() {}, columns: { load() {}, items: [1, 2, 3] }, deleteColumns() { doc.modes.push('delete') }, get rowCount() { return doc.rows }, deleteRows(p, n) { doc.modes.push('delete'); doc.rows -= n }
     }
+    // delays：第 n 次 Word.run 里每次 sync 的耗时；gate：按住不返回
+    let runs = 0
+    const sync = () => { const ms = doc.delays?.[runs++] ?? 0; return () => doc.gate || new Promise((r) => setTimeout(r, ms)) }
     globalThis.Word = {
       InsertLocation: { replace: 'Replace', before: 'Before', after: 'After' },
       ChangeTrackingMode: { trackAll: 'TrackAll' },
       run: async (cb) => cb({
-        sync: async () => {},
+        sync: sync(),
         document: {
           load() {},
           get changeTrackingMode() { return doc.mode },
@@ -96,6 +100,7 @@ function wpsDoc(name, text, track) {
   const native = {
     Name: name, FullName: `C:\\cases\\${name}`,
     Range: (s, e) => (s == null ? range(0, doc.text.length) : range(s, e)),
+    PageSetup: {}, Tables: { Count: 0 },
     Comments: { Add: (r, c) => doc.comments.push([r.Text, c]) },
     get TrackRevisions() { if (track === 'throws') throw new Error('restricted'); return doc.on },
     set TrackRevisions(v) { if (track === 'throws') throw new Error('restricted'); if (track !== 'ignored') doc.on = v }
@@ -123,10 +128,10 @@ function server(turns) {
     say: (content) => push('text_delta', { content }),
     end: (status = 'finished') => push('bubble_end', { status }),
     push,
-    async command(command, args) {
+    async command(command, args, extra = {}) {
       const requestId = 'r' + (++requestSeq)
       const got = new Promise((resolve) => results.set(requestId, resolve))
-      push('client_action', { tool: 'office_command', requestId, command, args })
+      push('client_action', { tool: 'office_command', requestId, command, args, ...extra })
       return got
     }
   }
@@ -154,7 +159,7 @@ function server(turns) {
       results.get(body.requestId)(body)
       return reply({ code: 0 })
     }
-    if (url.includes('/api/agent/cancel/')) { setTimeout(() => push('cancelled', {}), 0); return reply({ cancelled: true }) }
+    if (url.includes('/api/agent/cancel/')) { if (api.noCancelHit) return { ok: false, status: 404, json: async () => ({}), text: async () => '' }; setTimeout(() => push('cancelled', {}), 0); return reply({ cancelled: true }) }
     return reply({ code: 0, data: [] })
   }
   return { chats, api }
@@ -195,7 +200,11 @@ for (const [kind, label] of [['no', '没有修订接口的 Word'], ['throws', '�
     const doc = word('旧版' + kind, '应在三十日内付款。乙方负责。', kind).install()
     const got = []
     const srv = server([
-      async (s) => { got.push(await s.command(...EDIT)); got.push(await s.command(...EDIT)); s.say('等你决定。'); s.end() },
+      async (s) => {
+        got.push(await s.command(...EDIT)); const first = last().trackingAsk.id
+        got.push(await s.command(...EDIT)); assert.equal(last().trackingAsk.id, first, '一条消息只问一次')
+        s.say('等你决定。'); s.end()
+      },
       async (s) => {
         got.push(await s.command(...EDIT))
         got.push(await s.command('insert_text', { anchorText: '乙方负责', text: '赔偿', position: 'after' }))
@@ -342,6 +351,21 @@ test('半途停止：没问完的收回，不改；停止后才到的命令也�
   assert.equal(doc.text, '应在三十日内付款。')
 })
 
+test('停止时命令还在执行：执行完也不弹问题', async () => {
+  const doc = word('停止中', '应在三十日内付款。', 'stuck').install()
+  let reply, release
+  doc.gate = new Promise((r) => { release = r })
+  const srv = server([async () => {}])
+  srv.api.noCancelHit = true
+  await open('8b'); await S.send('改'); await until(() => srv.chats.length === 1, '发出')
+  srv.api.command(...EDIT).then((r) => { reply = r })
+  await until(() => last().tools.length === 1, '开始执行')
+  await S.stop()
+  release(); doc.gate = null; await until(() => reply, '回执')
+  assert.equal(last().trackingAsk ?? null, null)
+  assert.equal(doc.text, '应在三十日内付款。')
+})
+
 test('能留修订的文档里删表格行：这一步留不下痕迹，也先问；同意后别的改动照旧留痕', async () => {
   const doc = word('删行', '应在三十日内付款。', 'yes').install()
   const got = []
@@ -360,5 +384,115 @@ test('能留修订的文档里删表格行：这一步留不下痕迹，也先�
   assert.equal(last().untracked, true)
 })
 
-// 停掉最后一轮的 SSE 与心跳，否则测试进程不退出
-test.after(() => S.stop())
+const STYLE = { scope: 'styles-only', profile: { schemaVersion: 1, name: 'QA', body: { alignment: 'justify' } } }
+
+test('这些步骤宿主从不记修订：每一个都先问，同意前什么都不动', async () => {
+  const doc = word('步骤', '应在三十日内付款。', 'yes').install()
+  assert.equal((await executeCommand('table_delete_col', { tableIndex: 0, position: 1 })).untracked, 'step')
+  assert.equal((await executeCommand('table_delete_row', { tableIndex: 0, position: 1 })).untracked, 'step')
+  assert.equal((await executeCommand('apply_style_profile', STYLE)).untracked, 'step')
+  assert.deepEqual(doc.modes, [])
+  for (const [track, reason] of [['yes', 'step'], ['ignored', 'document']]) {
+    wpsDoc(`步骤${track}.docx`, '付款。', track).install()
+    for (const [command, args] of [
+      ['table_delete_row', { position: 1 }], ['table_delete_col', { position: 1 }],
+      ['set_page_setup', { marginTopPt: 72 }], ['apply_style_profile', STYLE]
+    ]) assert.equal((await executeCommand(command, args)).untracked, reason, `${track} ${command}`)
+  }
+})
+
+test('整份文档已经同意不留痕：删行不再单独问', async () => {
+  const doc = word('全同意', '应在三十日内付款。', 'stuck').install()
+  setTrackingChoice(documentKey(), 'document', 'direct')
+  assert.equal((await executeCommand('table_delete_row', { tableIndex: 0, position: 1 })).ok, true)
+  assert.equal(doc.rows, 4)
+})
+
+test('运行中又发了一句：问题跟到新的一段，仍然点得动', async () => {
+  const doc = word('插话', '应在三十日内付款。', 'no').install()
+  const got = []
+  let steerId
+  const srv = server([
+    async (s) => { got.push(await s.command(...EDIT)) },
+    async (s) => { steerId = srv.chats[1].clientRequestId; s.push('input_applied', { inputId: steerId, clientRequestId: steerId }); s.say('好的'); s.end() },
+    async (s) => { got.push(await s.command(...EDIT)); s.end() }
+  ])
+  await open('10'); await S.send('改'); await until(() => got.length === 1 && last().trackingAsk, '一')
+  await S.send('第二条也看看'); await until(() => steerId, '插话送到'); await idle()
+  assert.equal(last().role, 'assistant')
+  assert.ok(last().trackingAsk, '问题要在最末一条上')
+  assert.equal(S.messages.value.filter((m) => m.trackingAsk).length, 1)
+  assert.equal(S.notice.value, t('awaitingAnswer'))
+  await pick(0); await until(() => got.length === 2, '二'); await idle()
+  assert.equal(doc.text, '应在十五日内付款。')
+})
+
+test('改主意：新对话收回这份文档的回答，再改时重新问', async () => {
+  word('改主意', '应在三十日内付款。', 'no').install()
+  server([])
+  await open('11')
+  setTrackingChoice(documentKey(), 'version', 'comments')
+  S.newConversation()
+  await new Promise((r) => setTimeout(r, 20)) // 新会话的预连建完，免得留下没人关的连接
+  assert.equal((await executeCommand(...EDIT)).untracked, 'version')
+  assert.match((await executeCommand(...EDIT)).error, /is asking the lawyer/)
+})
+
+test('一处都没写：不说「已修订」，也不说「没留痕迹」', async () => {
+  for (const kind of ['yes', 'no']) {
+    word('没命中' + kind, '应在三十日内付款。', kind).install()
+    let got
+    server([async (s) => { got = await s.command('replace_batch', { items: [{ searchText: '没有这句', replaceText: 'x' }] }); s.say('没找到'); s.end() }])
+    await open('12' + kind); setTrackingChoice(documentKey(), 'version', 'direct')
+    await S.send('改'); await until(() => got, '回执'); await idle()
+    assert.equal(got.data.replaced, 0)
+    assert.equal(last().tools[0].tracked, false)
+    assert.equal(last().untracked, undefined)
+  }
+})
+
+test('不留痕直改到一半失败：已经写进去的，窗格要说明白；一个字没写的不说', async () => {
+  const doc = wpsDoc('半截.docx', '付款。', 'throws').install()
+  const got = []
+  const srv = server([
+    async (s) => { got.push(await s.command('insert_toc', { title: '目录', position: 'start' })); s.end() },
+    async (s) => { got.push(await s.command('insert_text', { anchorText: '没有这句', text: 'x' })); s.end() }
+  ])
+  await open('13'); setTrackingChoice(documentKey(), 'document', 'direct')
+  await S.send('加目录'); await until(() => got.length === 1, '一'); await idle()
+  assert.equal(got[0].ok, false)
+  assert.match(doc.text, /目录/)
+  assert.equal(last().untracked, true)
+  await S.send('再改'); await until(() => got.length === 2, '二'); await idle()
+  assert.equal(got[1].ok, false)
+  assert.equal(last().untracked, undefined)
+  assert.equal(srv.chats.length, 2)
+})
+
+test('别的窗格的写入与本窗格的写入不交错：两处都在修订开着时落笔，开关最后还是关的', async () => {
+  const doc = word('交错', '应在三十日内付款。乙方负责。', 'yes').install()
+  doc.delays = [8, 5]
+  let got
+  server([async (s) => {
+    got = await Promise.all([
+      s.command(...EDIT),
+      s.command('insert_text', { anchorText: '乙方负责', text: '赔偿' }, { origin: { paneId: 'p', docName: 'A.docx', conversationId: 'c' } })
+    ])
+    s.end()
+  }])
+  await open('14'); await S.send('改'); await until(() => got, '两条回执'); await idle()
+  assert.ok(got.every((r) => r.ok && r.data.tracked))
+  assert.deepEqual(doc.modes, ['TrackAll', 'TrackAll'])
+  assert.equal(doc.mode, 'Off')
+})
+
+test('跨文档写入遇到开不了修订的文档：拒绝，也不问本窗格的律师', async () => {
+  const doc = word('跨文档', '应在三十日内付款。', 'stuck').install()
+  const r = await executeCommand(...[EDIT[0], { ...EDIT[1], __forceTracking: true }])
+  assert.equal(r.ok, false)
+  assert.equal(r.untracked, undefined)
+  assert.equal(doc.text, '应在三十日内付款。')
+})
+
+// 关掉最后一条连接，否则测试进程不退出（stop 会因为换过文档而重新建连，不能用）
+test.after(() => S.activateSession({ settings: null, projectId: '' }))
