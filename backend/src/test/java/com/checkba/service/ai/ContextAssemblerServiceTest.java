@@ -1742,6 +1742,48 @@ class ContextAssemblerServiceTest {
     }
 
     @Test
+    @DisplayName("#2844 接下来一周 = 今天起七天、下周 = 周一至周日：对话与交办运行拿到同一段，按用户时区算今天")
+    void theComingWeekIsTheSameInChatAndInStandingTasks() {
+        com.checkba.model.entity.AssistantAssignment task = new com.checkba.model.entity.AssistantAssignment();
+        task.setTitle("未来七天的期限");
+        task.setInstruction("列出未来七天要盯的日期");
+        task.setTriggerType(com.checkba.model.entity.AssistantAssignment.SCHEDULE);
+        task.setFrequency("DAILY");
+        task.setTimeOfDay("09:00");
+        String[][] cases = {
+                // 时刻（UTC）, 站点, 接下来一周（中 / 英）, 下周（中 / 英）, 今天是周五至周日
+                {"2026-12-23T04:00:00Z", "cn", "2026-12-23（周三）至2026-12-29（周二）", "2026-12-23 (Wed) to 2026-12-29 (Tue)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", ""},
+                {"2026-12-25T04:00:00Z", "cn", "2026-12-25（周五）至2026-12-31（周四）", "2026-12-25 (Fri) to 2026-12-31 (Thu)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                {"2026-12-26T04:00:00Z", "cn", "2026-12-26（周六）至2027-01-01（周五）", "2026-12-26 (Sat) to 2027-01-01 (Fri)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                {"2026-12-27T04:00:00Z", "cn", "2026-12-27（周日）至2027-01-02（周六）", "2026-12-27 (Sun) to 2027-01-02 (Sat)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"},
+                // 同一时刻：UTC 还是周日，上海已是周一 —— 两段日子都不同
+                {"2026-12-27T17:30:00Z", "cn", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "2027-01-04（周一）至2027-01-10（周日）", "2027-01-04 (Mon) to 2027-01-10 (Sun)", ""},
+                {"2026-12-27T17:30:00Z", "intl", "2026-12-27（周日）至2027-01-02（周六）", "2026-12-27 (Sun) to 2027-01-02 (Sat)", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "y"}};
+        for (boolean standingTask : new boolean[] {false, true}) {
+            when(messageService.conversationScopeOf("conv-1")).thenReturn(standingTask ? ConversationIssuanceService.ASSIGNMENT_SCOPE : null);
+            for (boolean english : new boolean[] {false, true}) {
+                when(appLanguageService.isEnglish()).thenReturn(english);
+                for (String[] c : cases) {
+                    assembler.setUserClockForTest(new com.checkba.service.UserClock(false, c[1],
+                            java.time.Clock.fixed(java.time.Instant.parse(c[0]), java.time.ZoneOffset.UTC)));
+                    String asked = standingTask
+                            ? com.checkba.service.assignment.AssignmentPrompt.build(task, null, "2026-12-26 09:00", List.of())
+                            : english ? "What dates do I need to watch over the next week?" : "接下来一周，我有哪些要盯的日期？";
+                    String prompt = ((SystemMessage) assembler.assemble("conv-1", "run-1", asked, null, null, null, null, "88",
+                            standingTask ? AgentMode.ASK : AgentMode.AGENT, 1L, null).get(0)).text();
+                    String dates = prompt.substring(prompt.indexOf(ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR));
+                    String where = standingTask + " " + english + " " + c[0] + " " + c[1] + "\n" + dates;
+                    assertTrue(dates.contains(english ? "means seven days starting today: " + c[3] + "." : "指今天起的七天：" + c[2] + "；"), where);
+                    assertTrue(dates.contains(english ? "; next week " + c[5] + "." : "；下周 " + c[4] + "。"), where);
+                    assertTrue(dates.contains(english ? "State the dates of the range you used in the answer." : "回答里写明所用的起止日期。"), where);
+                    assertEquals(!c[6].isEmpty(), dates.contains(english ? "name anything due before 2026-12-28 (Mon) in one line"
+                            : "问「下周」时从今天查起：2026-12-28（周一）之前有到期的"), where);
+                }
+            }
+        }
+    }
+
+    @Test
     @DisplayName("#2588 请求体里硬塞 timeZone：忽略，服务器的日期段仍按站点规则")
     void aTimeZoneForcedIntoTheRequestChangesNothing() throws Exception {
         java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);

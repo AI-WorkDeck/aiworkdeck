@@ -45,14 +45,34 @@ public final class DateContext {
                     + "; this week " + week(monday, true) + "; next week " + week(monday.plusWeeks(1), true) + "."
                     + "\n  - Calendar (one week per line, Monday to Sunday):\n" + table(today, true)
                     + "\n  - Take weekdays and \"tomorrow / this week / next week\" from these lines; never work them out yourself."
-                    + "\n  - \"This week\" means only the days on the \"This week\" line; for any later day say \"next week\" or \"not this week\". \"Next week\" is only for the \"Next week\" line.";
+                    + "\n  - \"This week\" means only the days on the \"This week\" line; for any later day say \"next week\" or \"not this week\". \"Next week\" is only for the \"Next week\" line."
+                    + comingWeek(today, monday.plusWeeks(1), true);
         }
         return "\n  - 今天 " + day(today, false) + "；明天 " + day(today.plusDays(1), false)
                 + "；后天 " + day(today.plusDays(2), false)
                 + "；本周 " + week(monday, false) + "；下周 " + week(monday.plusWeeks(1), false) + "。"
                 + "\n  - 日期与星期对照（每行一周，周一到周日）：\n" + table(today, false)
                 + "\n  - 说到星期与「明天 / 本周 / 下周」一律按上面这几行，不要自己推算。"
-                + "\n  - 「本周」只指本周这一行里的日子，之后的日子提到时写明「下周X」或「不在本周」；「下周X」只用于下周那一行。";
+                + "\n  - 「本周」只指本周这一行里的日子，之后的日子提到时写明「下周X」或「不在本周」；「下周X」只用于下周那一行。"
+                + comingWeek(today, monday.plusWeeks(1), false);
+    }
+
+    /**
+     * 「接下来一周」与「下周」是两段日子（dev-board#2844，负责人裁定）：前者从今天起七天，后者是下一个周一至周日。
+     * 周五、周六、周日问「下周」，那个周一之前到期的也要点出来，所以只在这三天多一句。
+     * 中文段带上英文说法：手机个人助理不论提问语言都用中文段。
+     */
+    private static String comingWeek(LocalDate today, LocalDate nextMonday, boolean english) {
+        boolean weekendAhead = today.getDayOfWeek().getValue() >= DayOfWeek.FRIDAY.getValue();
+        String range = day(today, english) + (english ? " to " : "至") + day(today.plusDays(6), english);
+        if (english) {
+            return "\n  - \"The next week / the next 7 days / the coming week\" means seven days starting today: " + range
+                    + ". \"Next week\" without \"the\" is the Monday to Sunday above. State the dates of the range you used in the answer."
+                    + (weekendAhead ? " Asked about \"next week\", look from today on: name anything due before " + day(nextMonday, true) + " in one line, if there is something." : "");
+        }
+        return "\n  - 「接下来一周 / 未来一周 / 未来七天 / 这几天往后一周」（the next week / next 7 days / coming week）指今天起的七天：" + range
+                + "；「下周」（next week）指上面那个周一至周日。回答里写明所用的起止日期。"
+                + (weekendAhead ? "问「下周」时从今天查起：" + day(nextMonday, false) + "之前有到期的，另用一句话点出，没有就不提。" : "");
     }
 
     /** 每周一行：行首标上周 / 本周 / 下周 / 更晚，今天、明天、后天直接标在那一天上；年份写在每行第一格与跨年那一格。 */
