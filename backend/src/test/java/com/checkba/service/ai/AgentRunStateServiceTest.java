@@ -66,4 +66,15 @@ class AgentRunStateServiceTest {
         assertEquals(1, service.statesSize(), "未超过过期窗口的记录不该被误删");
         assertEquals(AgentRunStateService.RunStatus.RUNNING.name(), service.statusName("conv-fresh"));
     }
+
+    /** dev-board#2821：当前文档只留最近几个会话的，正文有上限。 */
+    @Test
+    void turnDocumentsAreBounded() {
+        var runs = new AgentRunStateService(null, null);
+        for (int i = 0; i < 6; i++) runs.noteTurnDocument("c" + i, "合同.docx", "x".repeat(SuggestionGrounding.MAX_SCAN + 5));
+        assertNull(runs.turnDocument("c0"));
+        assertEquals(SuggestionGrounding.MAX_SCAN, runs.turnDocument("c5").text().length());
+        runs.noteTurnDocument("c5", null, null);
+        assertNull(runs.turnDocument("c5"));
+    }
 }
