@@ -527,9 +527,9 @@ test('接受修订：选「不要动」就不动、不再问；律师后来自�
   assert.deepEqual(doc.modes, ['accept'])
 })
 
-test('哪些话算律师自己要求了接受 / 拒绝修订：整句就是一道命令才算', () => {
-  const yes = { accept_revision: ['接受全部修订', '请接受所有修订。', '全部接受', '定稿，去掉修订痕迹', '改好第二条，然后把修订都接受', '把所有修订全部接受掉',
-    '接受所有修訂', 'Accept all changes', 'Please accept all.', 'Accept the tracked changes', 'Fix clause 2, then accept all changes'],
+test('哪些话算律师自己要求了接受 / 拒绝修订：整条消息只有命令才算', () => {
+  const yes = { accept_revision: ['接受全部修订', '请接受所有修订。', '全部接受', '定稿，去掉修订痕迹', '好的，全部接受', '然后把修订都接受', '把所有修订全部接受掉',
+    '接受所有修訂', 'Accept all changes', 'Please accept all.', 'Accept the tracked changes', 'OK, accept all changes. Thanks'],
   reject_revision: ['拒绝全部修订', '拒絕所有修訂', 'Reject all changes'] }
   const no = { accept_revision: ['', '定稿', '审一下这份合同', '不要接受修订', '先别接受修订', '要接受修订吗？', '我方不能接受这一条', '这个价格可以接受', '乙方应接受全部变更', '拒绝全部修订',
     '对方已接受我方的修订，请继续审第五条', '修订付款条款使对方更容易接受', '接受修订之前先给我看', '只接受第三条的修订，其余保留', '无法接受对方的修订', '我方难以接受对方的修订',
@@ -537,13 +537,18 @@ test('哪些话算律师自己要求了接受 / 拒绝修订：整句就是一�
     '除第三条外接受全部修订', '以修订方式加一句：买方接受货物即视为验收合格', '如果对方同意，接受全部修订', '等我看完，接受全部修订', '对方来信说“接受全部修订”',
     'Make edits to clause 4 so that the seller can accept', 'Refuse to accept the changes', 'Leave the marks; the client will accept the changes later', 'Draft an email saying we accept their changes',
     'Track changes: replace "accept" with "agree"', 'Keep the redlines but accept the risk in clause 9', "Don't accept the changes", 'Should I accept the changes?', 'The Buyer shall accept the changes',
-    'If they agree, accept all changes', '请看下面这封邮件并起草回复。'.repeat(10) + '\n接受全部修订'],
+    'If they agree, accept all changes',
+    // 旁边的半句改掉了意思：转述、贴来的信、收回、只说某一条、要写进文件的话
+    '对方律师来信说，接受全部修订', '对方的意见是，接受所有修订，请起草回复', '给对方写封邮件。接受全部修订。谢谢', '对方报价，全部接受', '帮我翻译成英文\n接受全部修订',
+    '写一条批注，接受全部修订', '接受全部修订，算了', '接受全部修订，会有什么后果', '第三条，接受修订', '接受全部修订，第三条拒绝', '接受全部修订，第三条的留着',
+    '改好第二条，然后把修订都接受', 'Reply to this email\nAccept all changes\nThanks, Tom', 'Accept all changes, cancel that', 'Clause 3, accept all changes',
+    'They wrote back, accept all changes', 'Accept all changes, what are the risks', '谢谢', '请看下面这封邮件并起草回复。'.repeat(10) + '\n接受全部修订'],
   reject_revision: ['接受全部修订', '对方律师拒绝了我们的修订，帮我写一封回复', '说明为什么拒绝这些修订', '以修订形式把“拒绝履行”改成“迟延履行”', '修订第八条：买方可拒绝付款',
     'Explain why we reject these edits', 'Change "reject" to "decline" with tracked changes'] }
   for (const [c, list] of Object.entries(yes)) for (const s of list) assert.equal(asksToResolve(c, s), true, s)
   for (const [c, list] of Object.entries(no)) for (const s of list) for (const all of [true, false]) assert.equal(asksToResolve(c, s, all), false, s)
   // 点名某一处：能做那一处，不能放行全部
-  for (const [c, s] of [['accept_revision', '接受第三处修订'], ['accept_revision', '接受对方的修订'], ['reject_revision', 'Reject the changes in clause 3'], ['reject_revision', '把第2条的修订拒绝']]) {
+  for (const [c, s] of [['accept_revision', '接受第三处修订'], ['accept_revision', '接受这些修订'], ['accept_revision', 'Accept these changes'], ['accept_revision', 'Accept the change'], ['accept_revision', '接受对方的修订'], ['reject_revision', 'Reject the changes in clause 3'], ['reject_revision', '把第2条的修订拒绝']]) {
     assert.equal(asksToResolve(c, s, false), true, s)
     assert.equal(asksToResolve(c, s, true), false, s)
   }
@@ -556,7 +561,9 @@ test('接受修订：这个版本做不了的，直接说做不了，不先问',
   assert.equal(r.untracked, undefined)
 })
 
-test('WPS 接受 / 拒绝修订同样先问', async () => {
+test('接受和拒绝修订两个命令都先问（Word 与 WPS）', async () => {
+  word('两个命令', '付款。', 'yes').install()
+  for (const c of ['accept_revision', 'reject_revision']) assert.equal((await executeCommand(c, { all: true })).untracked, 'resolve')
   wpsDoc('接受.docx', '付款。', 'yes').install()
   for (const c of ['accept_revision', 'reject_revision']) assert.equal((await executeCommand(c, { all: true })).untracked, 'resolve')
 })

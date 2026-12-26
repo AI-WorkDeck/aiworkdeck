@@ -67,50 +67,49 @@ const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as
 /**
  * 律师最后一句话是不是自己下了「接受 / 拒绝修订」这道命令（中英文；其余语言一律先问）。
  *
- * **整个分句必须就是一道命令**，不是「话里提到接受」：在句子里找词、再排除否定，永远排不干净
- * （「对方已接受我方的修订」「修订条款使对方更容易接受」）。认不出的就问——多问一次只是多点一下，
- * 认错了痕迹就没了。只许加完整的命令句式，不许改成找词。
+ * **整条消息必须只有命令**（外加「好的」「谢谢」这类客套），不是「话里提到接受」，也不是「有一个分句是命令」：
+ * 旁边那半句会改掉意思（「对方律师来信说，接受全部修订」「接受全部修订，算了」「第三条，接受修订」）。
+ * 认不出的就问——多问一次只是多点一下，认错了痕迹就没了。只许加完整的命令句式，不许改成找词。
  * 点名了某一处的（第三处、clause 3）不能放行「全部」。
  */
 const ZH_LEAD = '(?:请|請|麻烦|麻煩|帮我|幫我|然后|然後|最后|最後|现在|現在|直接|再)*'
 const ZH_MARKS = '(?:修[订訂]痕[迹跡]|修[订訂]|痕[迹跡])'
-const ZH_ALL = '(?:全部|所有|全文|文中|文档里|文件裡|这些|這些|的)*'
-const ZH_ONE = '(?:对方的?|對方的?|我方的?|第?[0-9一二三四五六七八九十、和到至-]+[处條条段个個](?:的)?)+'
+const ZH_ALL = '(?:全部|所有|全文|文中|文档里|文件裡|的)*'
+const ZH_ONE = '(?:这些|這些|对方的?|對方的?|我方的?|第?[0-9一二三四五六七八九十、和到至-]+[处條条段个個](?:的)?)+'
 const EN_LEAD = '(?:(?:please|then|now|and) )*'
-const EN_MARKS = '(?:(?:tracked )?(?:changes?|revisions?|edits?)|redlines?|markups?)'
+const EN_MARKS = '(?:(?:tracked )?(?:changes|revisions|edits)|redlines|markups?)'
+const EN_MARK = '(?:(?:tracked )?(?:changes?|revisions?|edits?)|redlines?)'
 const EN_END = '(?: please)?'
 const zhOrder = (verb, which) => [
   `${ZH_LEAD}${verb}${which}${ZH_MARKS}`,
   `${ZH_LEAD}[把将將]${which}${ZH_MARKS}(?:全部|都|全都|全)?${verb}(?:掉|了)?`
 ]
-const enOrder = (verb, which, where) => `${EN_LEAD}${verb} ${which}${EN_MARKS}${where}${EN_END}`
+const enOrder = (verb, which, where, marks = EN_MARKS) => `${EN_LEAD}${verb} ${which}${marks}${where}${EN_END}`
 const wholeClause = (forms) => new RegExp(`^(?:${forms.join('|')})$`, 'i')
 const orders = (zh, en, extra = []) => ({
   all: wholeClause([
     ...zhOrder(zh, ZH_ALL), `${ZH_LEAD}(?:全部|都|全都)${zh}`, `${ZH_LEAD}${zh}(?:全部|所有)`,
-    enOrder(en, '(?:(?:all|the|these|of) )*', '(?: in (?:the|this) (?:document|contract|file))?'),
+    enOrder(en, '(?:(?:all|the|of) )*', '(?: in (?:the|this) (?:document|contract|file))?'),
     `${EN_LEAD}${en} (?:all|them all|all of them|everything)${EN_END}`, ...extra
   ]),
   one: wholeClause([
-    ...zhOrder(zh, ZH_ONE + ZH_ALL), enOrder(en, '(?:(?:all|the|their|our|this|that|first|second|third|last) )*',
-      '(?: [0-9]+)?(?: in (?:clause|section|article|paragraph) [0-9.]+)?')
+    ...zhOrder(zh, ZH_ONE + ZH_ALL), enOrder(en, '(?:(?:all|the|these|those|their|our|this|that|first|second|third|last) )*',
+      '(?: [0-9]+)?(?: in (?:clause|section|article|paragraph) [0-9.]+)?', EN_MARK)
   ])
 })
 const RESOLVE_ORDERS = {
   accept_revision: orders('接受', 'accept', zhOrder('(?:去掉|去除|清除)', ZH_ALL)),
   reject_revision: orders('拒[绝絕]', 'reject')
 }
-/** 整条消息里有否定、条件、发问、引用、保留，就不当命令；长消息多半贴了别人的话，也不当 */
-const HESITATION = /不|别|別|勿|未|没|沒|无|無|除|只|仅|僅|暂|暫|先|等|如果|若|之前|之后|之後|保留|吗|嗎|[?？:：「『“"]|\b(?:not|never|no|without|cannot|if|unless|until|before|after|when|once|only|except|but|keep|leave|first|later|whether|should)\b|n['’]t\b/i
+const COURTESY = /^(?:好|好的|可以|行|定稿|[谢謝]{2}|ok|okay|yes|thanks|thank you)$/i
 
 export function asksToResolve(command, text, all = true) {
   const forms = RESOLVE_ORDERS[command]
-  const said = String(text || '').trim()
-  if (!forms || !said || said.length > 120 || HESITATION.test(said)) return false
-  return said.split(/[，,。；;！!\n]+|\.(?=\s|$)/).some((part) => {
-    const clause = part.trim().replace(/吧$/, '').replace(/\s+/g, ' ')
-    return forms.all.test(clause) || (!all && forms.one.test(clause))
-  })
+  if (!forms) return false
+  const clauses = String(text || '').split(/[，,。；;！!\n]+|\.(?=\s|$)/)
+    .map((part) => part.trim().replace(/吧$/, '').replace(/\s+/g, ' '))
+    .filter((clause) => clause && !COURTESY.test(clause))
+  return clauses.length > 0 && clauses.every((clause) => forms.all.test(clause) || (!all && forms.one.test(clause)))
 }
 
 /** 接受 / 拒绝修订之前必须过这一关；没过就抛错，什么都没动 */
