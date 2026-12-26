@@ -519,8 +519,9 @@ def generate_from_description(project_id):
         
         project.description_text = description_text
         
-        # Get singleton AI service instance
-        ai_service = get_ai_service()
+        # Get AI service instance using the request's explicit model_config (never reuse a prior account's config)
+        model_config = data.get('model_config')
+        ai_service = get_ai_service(model_config=model_config)
         
         # Get reference files content and create project context
         reference_files_content = _get_project_reference_files_content(project_id)
@@ -866,8 +867,9 @@ def refine_outline(project_id):
         else:
             current_outline = _reconstruct_outline_from_pages(pages)
         
-        # Get singleton AI service instance
-        ai_service = get_ai_service()
+        # Get AI service instance using the request's explicit model_config (never reuse a prior account's config)
+        model_config = data.get('model_config')
+        ai_service = get_ai_service(model_config=model_config)
         
         # Get reference files content and create project context
         reference_files_content = _get_project_reference_files_content(project_id)
@@ -1035,8 +1037,9 @@ def refine_descriptions(project_id):
                 'description_content': desc_content if desc_content else ''
             })
         
-        # Get singleton AI service instance
-        ai_service = get_ai_service()
+        # Get AI service instance using the request's explicit model_config (never reuse a prior account's config)
+        model_config = data.get('model_config')
+        ai_service = get_ai_service(model_config=model_config)
         
         # Get reference files content and create project context
         reference_files_content = _get_project_reference_files_content(project_id)

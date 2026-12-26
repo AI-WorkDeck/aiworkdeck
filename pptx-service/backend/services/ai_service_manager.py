@@ -113,19 +113,12 @@ def _model_config_key(model_config: Dict[str, Any]) -> tuple:
 
 def set_active_model_config(model_config: Optional[Dict[str, Any]]) -> None:
     """
-    [checkba] 记下主后端下发的 model_config，供拿不到请求体的深层调用点兜底。
-
-    空值不覆盖：refine/tasks 这类不带 model_config 的请求不该把已有配置清掉。
+    [checkba] 兼容旧调用方的空操作：不再在进程级缓存上一次请求的 model_config，
+    避免切换账户后后续请求误沿用旧账户密钥（dev-board#2863）。
     """
     global _active_model_config
-    if not model_config:
-        return
     with _cache_lock:
-        _active_model_config = dict(model_config)
-    logger.info(
-        "[checkba] active model_config updated: provider=%s, text_model=%s, image_model=%s",
-        model_config.get('provider'), model_config.get('text_model'), model_config.get('image_model')
-    )
+        _active_model_config = None
 
 
 def create_ai_service_with_config(model_config: Dict[str, Any]) -> AIService:
@@ -204,13 +197,12 @@ def get_ai_service(force_new: bool = False, model_config: Optional[Dict[str, Any
     """
     global _ai_service_instance
 
-    # [checkba] 动态配置优先于本服务自己的 GOOGLE_API_KEY/TEXT_MODEL
-    effective_config = model_config or _active_model_config
-    if effective_config:
+    # [checkba] 每次请求显式传入 model_config，绝不沿用上一次请求的配置（dev-board#2863）
+    if model_config:
         if force_new:
             with _cache_lock:
-                _dynamic_service_cache.pop(_model_config_key(effective_config), None)
-        return create_ai_service_with_config(effective_config)
+                _dynamic_service_cache.pop(_model_config_key(model_config), None)
+        return create_ai_service_with_config(model_config)
 
     if force_new:
         with _lock:
