@@ -133,7 +133,7 @@ def run(*_):
 
     try:
         all_plans = json.load(open(root + '/plans.json'))
-        plans = [p for i, p in enumerate(all_plans) if i < int(os.environ.get('DOCX_GUARD_NATIVE_CASES', '106')) or p['id'].startswith(('sequence-', 'toc-', 'unusual-'))]
+        plans = [p for i, p in enumerate(all_plans) if i < int(os.environ.get('DOCX_GUARD_NATIVE_CASES', '106')) or p['id'].startswith(('sequence-', 'toc-', 'unusual-', 'carried-'))]
         if stage == 'timing':
             plans = []
         if stage == 'reopen':

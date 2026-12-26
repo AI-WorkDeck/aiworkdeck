@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import JSZip from 'jszip'
-import { guardDocxExport, INVALID_DOCX, repairDeletedFieldStart, repairCrossedDeletionEnd } from '../../src/utils/docxSaveGuard.js'
+import { guardDocxExport, readDocxBaseline, INVALID_DOCX, repairDeletedFieldStart, repairCrossedDeletionEnd } from '../../src/utils/docxSaveGuard.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -36,18 +36,54 @@ for (const [name, xml] of [
   ['word/comments.xml', '<a>&unknown;</a>'],
   ['word/footnotes.xml', '<a>'],
   ['word/_rels/document.xml.rels', '<Relationships></Relationship>'],
-  ['word/drawing.vml', '<x:r xmlns:x="urn:x"><x:c></x:r>'],
+  ['word/styles.xml', '<bad>'],
+  ['word/settings.xml', '<bad>'],
+  ['word/numbering.xml', '<bad>'],
+  ['word/endnotes.xml', '<bad>'],
+  ['word/footer2.xml', '<bad>'],
   ['[Content_Types].xml', '<Types>'],
 ]) test('blocks malformed XML in ' + name + ' without returning publishable bytes', async () => {
-  const result = await guardDocxExport(await exported({ [name]: xml }))
+  const input = await exported({ [name]: xml })
+  const result = await guardDocxExport(input)
   assert.equal(result.success, false)
   assert.equal(result.code, INVALID_DOCX)
   assert.equal(result.bytes, undefined)
+  const baseline = await readDocxBaseline(input.bytes)
+  assert.equal(await guardDocxExport(input, { baseline, log() {} }), input, 'already malformed on opening must not block')
 })
 
-test('content types identify XML parts with arbitrary extensions', async () => {
-  const result = await guardDocxExport(await exported({ 'custom/data.weird': '<bad>' }, '<Override PartName="/custom/data.weird" ContentType="application/example+xml"/>'))
-  assert.equal(result.code, INVALID_DOCX)
+for (const [name, xml] of [
+  ['customXml/space.xml', ' <?xml version="1.0"?><a/>'],
+  ['customXml/prefix.xml', '<x:a/>'], ['customXml/empty.xml', ''],
+  ['word/drawings/vml1.vml', '<xml><br></xml>'],
+  ['custom/data.weird', '<bad>'],
+  ['word/webSettings.xml', '<bad>'],
+]) test('carried malformed part logs and saves unchanged: ' + name, async () => {
+  const input = await exported({ [name]: xml }, '<Override PartName="/custom/data.weird" ContentType="application/example+xml"/>')
+  const logs = []
+  assert.equal(await guardDocxExport(input, { log: m => logs.push(m) }), input)
+  assert.equal(logs.length, 1); assert.ok(logs[0].includes(name))
+})
+
+test('only new core damage blocks; opened-file damage and an unavailable baseline do not', async () => {
+  const source = await exported({ 'word/styles.xml': '<bad>' })
+  const baseline = await readDocxBaseline(source.bytes)
+  assert.deepEqual([...baseline], ['word/styles.xml'])
+  assert.equal(await guardDocxExport(source, { baseline, log() {} }), source)
+  const changed = await exported({ 'word/styles.xml': '<bad>', 'word/comments.xml': '<bad>' })
+  assert.equal((await guardDocxExport(changed, { baseline, log() {} })).code, INVALID_DOCX)
+  const logs = []
+  assert.equal(await readDocxBaseline(source.bytes, { budgetMs: -1, log: m => logs.push(m) }), null)
+  assert.equal(await guardDocxExport(changed, { baseline: null, log: m => logs.push(m) }), changed)
+  assert.equal(logs.length, 3)
+})
+
+test('a later carried-part check failure never undoes an already proven repair', async () => {
+  const input = await exported({ 'word/document.xml': brokenField, 'customXml/item.xml': '<!DOCTYPE a><a/>' })
+  const logs = [], checked = await guardDocxExport(input, { log: m => logs.push(m) })
+  assert.equal(checked.success, true)
+  assert.equal(await (await JSZip.loadAsync(checked.bytes)).file('word/document.xml').async('string'), repairDeletedFieldStart(brokenField))
+  assert.equal(logs.length, 1)
 })
 
 test('the proven deleted PAGE defect closes the wrapper and preserves following text outside the field code', async () => {
@@ -129,7 +165,7 @@ test('XML encodings preserve legal legacy text and reject malformed encoded byte
   const legacy = Buffer.from('<?xml version="1.0" encoding="ISO-8859-1"?><a>caf\u00e9</a>', 'latin1')
   const good = await exported({ 'customXml/item.xml': legacy })
   assert.equal(await guardDocxExport(good), good)
-  const bad = await exported({ 'customXml/item.xml': Uint8Array.from([60, 97, 62, 255, 60, 47, 97, 62]) })
+  const bad = await exported({ 'word/settings.xml': Uint8Array.from([60, 97, 62, 255, 60, 47, 97, 62]) })
   assert.equal((await guardDocxExport(bad)).code, INVALID_DOCX)
 })
 
@@ -164,3 +200,58 @@ test('relay byte representations repair without mutating the original ZIP', asyn
     await JSZip.loadAsync(result.bytes)
   }
 })
+
+
+test('relay baseline follows the opened document, survives author updates, and rolls back a failed load', async () => {
+  const inherited = await exported({ 'word/styles.xml': '<bad>' }), clean = await exported()
+  let receive, nextResult = { success: true }
+  const executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: msg => {
+    const result = nextResult
+    queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result }))
+  } })
+  try {
+    await executor.executeCommand('load_document', { bytes: inherited.bytes })
+    await executor.executeCommand('load_document', { author: 'Reviewer' })
+    nextResult = inherited
+    assert.equal(await executor.executeCommand('export_document', { name: 'a.docx' }), inherited)
+    nextResult = { success: false }
+    await executor.executeCommand('load_document', { bytes: clean.bytes })
+    nextResult = inherited
+    assert.equal(await executor.executeCommand('export_document', { name: 'a.docx' }), inherited)
+    nextResult = { success: true }
+    await executor.executeCommand('load_document', { bytes: clean.bytes })
+    nextResult = inherited
+    assert.equal((await executor.executeCommand('export_document', { name: 'a.docx' })).code, INVALID_DOCX)
+  } finally { executor.dispose() }
+})
+
+test('both exact repairs work beyond 1 MiB and respect an expired budget', async () => {
+  const padding = '<w:p><w:r><w:t>' + 'contract '.repeat(140000) + '</w:t></w:r></w:p>'
+  const large = brokenField.replace('<w:body>', '<w:body>' + padding)
+  const crossed = document.replace('<w:p>', '<w:p><w:hyperlink w:anchor="A">' + deletion(3)).replace('</w:p>', '</w:hyperlink></w:del></w:p>').replace('<w:body>', '<w:body>' + padding)
+  for (const [repair, xml] of [[repairDeletedFieldStart, large], [repairCrossedDeletionEnd, crossed]]) {
+    assert.equal(repair(xml, Date.now() - 1), null)
+    assert.ok(repair(xml))
+    assert.equal((await guardDocxExport(await exported({ 'word/document.xml': xml }))).success, true)
+  }
+  assert.equal(repairCrossedDeletionEnd(document.replace('<w:body>', '<w:body><!--'.repeat(10000))), null)
+})
+
+
+for (const [action, keys] of [['build_comparison_document', ['baseBytes', 'revisedBytes']], ['build_merge_draft', ['baseBytes', 'otherBytes', 'mainBytes']]]) {
+  test(action + ' captures every input baseline instead of reusing the previous document', async () => {
+    const damaged = await exported({ 'word/settings.xml': '<bad>' }), clean = await exported()
+    for (const inheritedKey of keys) {
+      let receive, output = { success: true }
+      const executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: msg => {
+        queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result: output }))
+      } })
+      try {
+        await executor.executeCommand('load_document', { bytes: clean.bytes })
+        await executor.executeCommand(action, Object.fromEntries(keys.map(k => [k, k === inheritedKey ? damaged.bytes : clean.bytes])))
+        output = damaged
+        assert.equal(await executor.executeCommand('export_document', { name: 'draft.docx' }), damaged)
+      } finally { executor.dispose() }
+    }
+  })
+}
