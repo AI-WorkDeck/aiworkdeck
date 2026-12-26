@@ -4717,7 +4717,8 @@ function impressTextEditing() {
   return impressTextEditState() === true;
 }
 // true / false when the engine answered, null when it did not (the status lookup threw or gave no status). Only the
-// closing settle needs to tell unknown from "not editing" (#2657 B2); other callers treat unknown as not editing.
+// closing settle and impressEditEnded tell unknown from "not editing" (#2657 B2, finding 6); other callers treat
+// unknown as not editing.
 function impressTextEditState() {
   if (!isImpressDoc()) return false;
   try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
@@ -4896,9 +4897,11 @@ function impressSaveDone(before) {
   if (!checkTypedShapeTexts(before)) reportImpressChange();
 }
 // A text edit that an export read part-way has ended: report a change so the committed text is saved.
+// Only a positive "not editing" counts (#2657 finding 6): when the engine does not say, the edit may still be going
+// on, so the flag stays and the next selection change, save or settle asks again.
 function impressEditEnded() {
   impressSaveStateFor();
-  if (!impressEditSaved || impressTextEditing()) return;
+  if (!impressEditSaved || impressTextEditState() !== false) return;
   impressEditSaved = false;
   reportImpressChange();
 }

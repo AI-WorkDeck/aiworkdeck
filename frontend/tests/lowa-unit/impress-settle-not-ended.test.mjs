@@ -163,3 +163,33 @@ test('finding 4: postNativeKeys marks the PPT edit typed only for keys that may 
   assert.equal(typedAfter([{ key: 'ESCAPE' }]), false)
   assert.equal(typedAfter([{ key: 'LEFT' }, { key: 'HOME', shift: true }, { key: 'PAGEDOWN' }]), false)
 })
+
+// finding 6: impressEditEnded asked "still editing?" through impressTextEditing, which folds "the engine did not say"
+// into "not editing". An unknown state then cleared impressEditSaved and reported a change while the edit may still
+// be going on: the save that follows reads the text part-way again, and the real end of the edit reports nothing.
+// Unknown keeps the flag (checked again on the next selection change, save or settle) and reports nothing yet.
+const endedSrc = cut('function impressEditEnded()', 'function reportImpressChange()')
+function editEnded(statuses) {
+  const st = { calls: 0, reported: 0 }
+  const env = {
+    st, isImpressDoc: () => true, impressSaveStateFor() {}, reportImpressChange: () => { st.reported++ },
+    unoCommandStatus: () => { const a = statuses[Math.min(st.calls++, statuses.length - 1)]; if (a === 'throw') throw new Error('x'); return a === 'none' ? null : { enabled: a } },
+  }
+  const f = new Function(...Object.keys(env), 'let impressEditSaved = true;\n' + editingSrc + '\n' + endedSrc +
+    '\nreturn { end() { impressEditEnded(); return impressEditSaved; } };')(...Object.values(env))
+  return { st, f }
+}
+test('finding 6: the edit state unknown: the flag stays, no change reported yet; a later "not editing" reports it once', () => {
+  for (const unknown of ['throw', 'none']) {
+    const { st, f } = editEnded([unknown, false])
+    assert.equal(f.end(), true, unknown + ': still waiting for the end of the edit')
+    assert.equal(st.reported, 0)
+    assert.equal(f.end(), false)
+    assert.equal(st.reported, 1)
+  }
+})
+test('finding 6: still editing keeps the flag; not editing reports once', () => {
+  const { st, f } = editEnded([true, false])
+  assert.equal(f.end(), true); assert.equal(st.reported, 0)
+  assert.equal(f.end(), false); assert.equal(st.reported, 1)
+})

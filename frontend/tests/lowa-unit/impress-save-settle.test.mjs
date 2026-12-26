@@ -19,7 +19,7 @@ function harness({ current = 0, editing = false, texts = [['t0'], ['t1'], ['t2']
   st.model = model
   const env = {
     ctrl: { getCurrentPage: () => ({ getPropertyValue: () => st.current + 1 }) },
-    impressTextEditing: () => st.editing,
+    impressTextEditing: () => st.editing, impressTextEditState: () => st.editing,
     shapeText: sh => { st.reads.push(sh.page + ':' + sh.k); return st.texts[sh.page][sh.k] },
     releaseUno() {}, log() {}, post: m => st.posts.push(m), isImpressDoc: () => true,
   }
