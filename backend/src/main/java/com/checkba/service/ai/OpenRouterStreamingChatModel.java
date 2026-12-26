@@ -1752,11 +1752,7 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                                 if (tc instanceof ObjectNode tcObj) {
                                     JsonNode typeNode = tcObj.get("type");
                                     if (typeNode != null && !typeNode.isNull()) {
-                                        if (!typeNode.isTextual() || !"function".equalsIgnoreCase(typeNode.asText())) {
-                                            tcObj.put("type", "function");
-                                        } else {
-                                            tcObj.put("type", "function");
-                                        }
+                                        tcObj.put("type", "function");
                                     }
                                 }
                             }
