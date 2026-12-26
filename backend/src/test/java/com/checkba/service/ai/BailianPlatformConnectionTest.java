@@ -59,12 +59,39 @@ class BailianPlatformConnectionTest {
         };
         PlatformModelCatalog catalog = new PlatformModelCatalog(channel, transport, "https://openrouter.ai/api/v1");
         assertEquals("qwen3.8-flash", catalog.resolve("qwen/qwen3.7-flash"));
+        assertEquals("Flash", catalog.knownName("qwen/qwen3.7-flash"), "dev-board#2817: named after the model that really runs");
         assertTrue(catalog.model("qwen3.8-flash").tiered());
         assertThrows(AccountException.class, () -> catalog.resolve("unknown-model"));
         assertEquals(1, calls.size());
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("awdai_b", "b", null, "bailian", BASE, "qwen3.8-flash"));
         catalog.current();
         assertEquals(List.of(BASE + "/models:awdai_a", BASE + "/models:awdai_b"), calls);
+    }
+    /** dev-board#2817: with Auto, a standing instruction's card names the site's deep model, read from the real catalogues. */
+    @Test void anAssignmentCardUsesTheDeepModelOfTheSite() {
+        String row = "{\"id\":\"%s\",\"name\":\"%s\",\"supportsTools\":true,\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}";
+        String cn = "{\"models\":[" + String.format(row, "qwen3.8-flash", "Flash") + "," + String.format(row, "qwen3.8-max", "Max") + "]}";
+        String open = "{\"id\":\"%s\",\"name\":\"%s\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},"
+                + "\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"0.000001\",\"completion\":\"0.000002\"}}";
+        String intl = "{\"data\":[" + String.format(open, "deepseek/deepseek-v4-pro", "Pro") + "," + String.format(open, "moonshotai/kimi-k3", "Kimi") + "]}";
+        for (boolean domestic : new boolean[] {true, false}) {
+            PlatformAiChannel channel = mock(PlatformAiChannel.class);
+            when(channel.connection()).thenReturn(domestic
+                    ? new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", BASE, "qwen3.8-flash")
+                    : new PlatformAiKeyService.Resolved("sk-or-test", "intl", null));
+            PlatformModelCatalog catalog = new PlatformModelCatalog(channel, (method, url, key, body) ->
+                    new AccountTransport.Reply(200, domestic ? cn : intl), "https://openrouter.ai/api/v1");
+            ChatModelFactory models = mock(ChatModelFactory.class);
+            when(models.usesProviderCatalog()).thenReturn(true);
+            when(models.isDomesticPlatform()).thenReturn(domestic);
+            when(models.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(i -> catalog.adapt(i.getArgument(0), i.getArgument(1)));
+            when(models.resolveEffectiveModelId(any())).thenAnswer(i -> catalog.resolve(i.getArgument(0)));
+            when(models.knownModelName(any())).thenAnswer(i -> catalog.knownName(i.getArgument(0)));
+            assertEquals(domestic ? new AskUserQuestion.CardModel("qwen3.8-max", "Max") : new AskUserQuestion.CardModel("moonshotai/kimi-k3", "Kimi"),
+                    com.checkba.service.assignment.AssignmentModels.forCard("auto", models));
+            String picked = domestic ? "qwen3.8-flash" : "deepseek/deepseek-v4-pro";
+            assertEquals(picked, com.checkba.service.assignment.AssignmentModels.forCard(picked, models).id());
+        }
     }
     @Test void internationalFailoverUsesActualCatalogueWithoutNationalityFiltering() {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);

@@ -186,6 +186,21 @@ public class PlatformModelCatalog {
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }
     public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
 
+    /**
+     * 按这个编号实际会运行的模型的显示名：看最近读到的目录（过期的也算），不联网；没见过返回 null。
+     * {@link #resolve} 会悄悄换成默认模型的两种（地区不提供的闭源模型、国内站的旧 OpenRouter 编号）写默认模型的名字，两处要一起改。
+     */
+    String knownName(String requested) {
+        Catalog catalog = cache.values().stream().max(java.util.Comparator.comparingLong(Snapshot::expiresAt))
+                .map(Snapshot::catalog).orElse(null);
+        if (catalog == null) return null;
+        String id = AllowedModels.canonicalModelId(requested);
+        boolean replaced = catalog.models().stream().noneMatch(m -> m.id().equals(id))
+                && ("bailian".equals(catalog.provider()) ? AllowedModels.isAllowed(requested) : !region().allowsPlatform(id));
+        String runs = replaced ? catalog.defaultModel() : id;
+        return catalog.models().stream().filter(m -> m.id().equals(runs)).map(Model::name).findFirst().orElse(null);
+    }
+
     public String resolve(String requested) {
         Catalog catalog = current();
         String id = AllowedModels.canonicalModelId(requested);

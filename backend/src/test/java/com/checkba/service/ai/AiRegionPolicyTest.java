@@ -187,4 +187,23 @@ class AiRegionPolicyTest {
         assertEquals("anthropic/claude-sonnet-5.5",
                 catalog(AiRegionFixtures.observed("US", "anthropic")).resolve("anthropic/claude-sonnet-5.5"));
     }
+
+    @Test
+    @DisplayName("catalogue: display names come from what was already read, without a request (dev-board#2817)")
+    void knownNameNeverFetches() {
+        PlatformModelCatalog catalog = catalog(AiRegionFixtures.observed("US", "anthropic"));
+        org.junit.jupiter.api.Assertions.assertNull(catalog.knownName("deepseek/deepseek-v4-pro"), "nothing read yet");
+        String name = catalog.model("deepseek/deepseek-v4-pro").name();
+        assertEquals(name, catalog.knownName("deepseek/deepseek-v4-pro"));
+        assertEquals(catalog.model("anthropic/claude-sonnet-5.5").name(), catalog.knownName("anthropic/claude-sonnet-5.5"));
+        org.junit.jupiter.api.Assertions.assertNull(catalog.knownName("vendor/gone"), "a model that is gone is not replaced");
+    }
+
+    @Test
+    @DisplayName("catalogue: a pick this region denies is shown under the name of the model that really runs (dev-board#2817)")
+    void knownNameFollowsTheSilentReplacement() {
+        PlatformModelCatalog catalog = catalog(AiRegionFixtures.observed("HK", "anthropic"));
+        String runs = catalog.resolve("anthropic/claude-sonnet-5.5");
+        assertEquals(catalog.model(runs).name(), catalog.knownName("anthropic/claude-sonnet-5.5"));
+    }
 }

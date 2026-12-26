@@ -9,6 +9,7 @@ import * as format from '../../src/utils/assignmentFormat.js'
 import * as notice from '../../src/utils/assignmentNotice.js'
 import * as useInDoc from '../../src/utils/useInDocumentVisibility.js'
 import { normalizeAskUserEvent } from '../../src/utils/askUserAnswer.mjs'
+import chat from '../../src/locales/zh-CN/chat.js'
 import zh from '../../src/locales/zh-CN/assignments.js'
 import en from '../../src/locales/en-US/assignments.js'
 import common from '../../src/locales/zh-CN/common.js'
@@ -292,6 +293,31 @@ test('SF-2: markAnsweredQuestions preserves confirmed/cancelled on reload even w
     { role: 'ASSISTANT', content: '网络波动，请稍后再试。' },
   ])
   assert.equal(unrelatedThread[0].question.answer, null, 'unrelated assistant text must not default to options[0] (confirmed)')
+})
+
+test('dev-board#2817: the confirmation card names the model the instruction will run on, before and after confirming', t => {
+  const sfc = parse(read('components/AgentMessage/QuestionCard.vue')).descriptor
+  const compiled = compileScript(sfc, { id: 'model-qcard-test', inlineTemplate: true }).content
+    .replace(/^import \{([^}]*)\} from ['"]vue['"]$/gm, (_, names) => `const {${names.replace(/ as /g, ': ')}} = Vue`)
+    .replace(/^import .*$/gm, '')
+    .replace('export default', 'return')
+  const Card = new Function('Vue', 'MarkdownPreview', 'humanizeToolNames', compiled)(
+    Vue, { props: ['content'], template: '<div class="md">{{ content }}</div>' }, s => s
+  )
+  const mountCard = props => {
+    const host = document.createElement('div'); document.body.append(host)
+    const app = Vue.createApp({ render: () => Vue.h(Card, props) })
+    app.config.globalProperties.$t = key => (key === 'chat.moreModel' ? chat.moreModel : key)
+    app.mount(host)
+    t.after(() => { app.unmount(); host.remove() })
+    return host
+  }
+  const q = normalizeAskUserEvent({ v: 1, id: 'ask-1', header: '交办', question: '出摘要', options: [{ label: '确认' }, { label: '取消' }], allowOther: false, confirmKind: 'assignment', modelId: 'deepseek/deepseek-v4-pro', modelName: 'DeepSeek: DeepSeek V4 Pro' })
+  const props = { kind: q.kind, text: q.text, options: q.options, allowOther: q.allowOther, confirmKind: q.confirmKind, modelName: q.modelName }
+  assert.equal(mountCard({ ...props, actionable: true }).querySelector('.q-model').textContent, '模型 DeepSeek: DeepSeek V4 Pro')
+  assert.equal(mountCard({ ...props, answered: true, answer: { selected: ['确认'], other: '' } }).querySelector('.q-model').textContent, '模型 DeepSeek: DeepSeek V4 Pro')
+  assert.equal(mountCard({ ...props, modelName: '', actionable: true }).querySelector('.q-model'), null, 'other cards say nothing about a model')
+  assert.match(read('components/AgentMessage/RootBubble.vue'), /:model-name="bubble\.question\.modelName \|\| ''"/)
 })
 
 test('SF-3: QuestionCard suppresses redundant 已回答 badge on confirmed/cancelled cards while keeping it when bypassed', t => {

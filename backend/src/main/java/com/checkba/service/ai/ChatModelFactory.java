@@ -81,6 +81,13 @@ public class ChatModelFactory {
     }
 
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
+    /** 模型的显示名（与模型选择器同一来源），不联网；都没有返回 null。 */
+    public String knownModelName(String id) {
+        String name = platformModelCatalog == null ? null : platformModelCatalog.knownName(id);
+        if (name != null) return name;
+        AllowedModels known = AllowedModels.fromId(id);
+        return known == null ? null : known.getDisplayName();
+    }
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);
         // Existing legal OpenRouter selections remain saveable during domestic migration.

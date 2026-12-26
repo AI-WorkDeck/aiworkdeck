@@ -174,7 +174,8 @@ public class AssignmentController {
     /**
      * 交办确认卡的确定性确认 / 取消（dev-board#2509 Round-2 P0）：
      * 零 LLM 调用、$0.00 额外费用、不触发版本脏标记，双击幂等。
-     * body: {conversationId, projectId, questionId, decision: CONFIRM | CANCEL, modelId?}
+     * body: {conversationId, projectId, questionId, decision: CONFIRM | CANCEL, modelId?}；
+     * modelId 只在卡上没写模型时用（dev-board#2817）
      */
     @PostMapping("/api/assignments/confirm-card")
     public ResponseEntity<Map<String, Object>> confirmCard(@RequestBody(required = false) Map<String, Object> body,

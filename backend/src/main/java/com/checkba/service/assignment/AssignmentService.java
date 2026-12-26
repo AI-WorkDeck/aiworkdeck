@@ -67,6 +67,14 @@ public class AssignmentService {
         this.pendingRevisions = pendingRevisions;
     }
 
+    /** 模型显示名的来源；为空（单测）时显示编号。 */
+    private com.checkba.service.ai.ChatModelFactory models;
+
+    @Autowired(required = false)
+    public void setModels(com.checkba.service.ai.ChatModelFactory models) {
+        this.models = models;
+    }
+
     /** 归属的助理（dev-board#2588）。两个服务互相要用，这一侧惰性注入；为空（单测）时不写归属。 */
     private AssistantService assistants;
 
@@ -701,6 +709,9 @@ public class AssignmentService {
         trigger.put("sourceTaskId", a.getSourceTaskId());
         m.put("trigger", trigger);
         m.put("outputMode", a.isProposeRevision() ? AssistantAssignment.OUTPUT_PROPOSE_REVISION : AssistantAssignment.OUTPUT_NEW_DRAFT);
+        // 按哪个模型运行（dev-board#2817）；名字为 null = 没有指定具体模型：auto 到点再选，空的用默认模型
+        m.put("modelId", a.getModelId());
+        m.put("modelName", AssignmentModels.nameOf(a.getModelId(), models));
         m.put("state", a.getState());
         m.put("pausedReason", a.getPausedReason());
         m.put("capCents", a.getCapCents());

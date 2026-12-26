@@ -748,6 +748,22 @@ class DesktopAssistantRelayServiceTest {
         assertEquals("assistant:好，已交给诉讼助理：摘要。", texts(done).get(2));
     }
 
+    /** dev-board#2817：手机上确认也按卡上写的模型存，不看电脑上最近用的；手机收到的卡片文字不变。 */
+    @Test
+    void aCardConfirmedOnThePhoneKeepsTheModelWrittenOnIt() {
+        String args = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\",\"matterId\":" + covered + "}";
+        String conversation = send("req-1", null, "以后每来新文件先出摘要");
+        AskUserQuestion plain = AssignmentConfirmation.question(args, "ask-1", "¥20.00");
+        AskUserQuestion card = plain.withModel(new AskUserQuestion.CardModel("x-ai/grok-4.3", "xAI: Grok 4.3"));
+        inbox.rememberPendingCall(active.get(conversation), card.id(),
+                new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args, "x-ai/grok-4.3"));
+        finish(conversation, card.toMarkup(), AgentRunStateService.RunStatus.AWAITING_INPUT);
+
+        assertEquals(plain.question(), data("CHAT_HISTORY", "conversationId", conversation).path("question").path("text").asText());
+        assertTrue(data("CHAT_ANSWER", "conversationId", conversation, "questionId", "ask-1", "optionId", "approve").path("accepted").asBoolean());
+        assertEquals("x-ai/grok-4.3", assignmentRows.findAll().get(0).getModelId());
+    }
+
     @Test
     void cancellingSetsNothingAndTypingSomethingElseDoesNotApprove() {
         String args = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\",\"matterId\":" + covered + "}";
