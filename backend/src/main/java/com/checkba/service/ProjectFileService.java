@@ -311,14 +311,17 @@ public class ProjectFileService {
 
     /** 新建文件遇到同名时的处置策略。 */
     public enum ConflictPolicy {
-        /** 同名直接抛异常（既有行为，前端 REST 路径走这条，不改语义）。 */
+        /**
+         * 同名文件在用时抛异常（前端 REST 路径走这条）。名字只被旧内容占着（回收站里的，或磁盘上没登记的）时
+         * 自动加 "(n)"，旧内容不动；调用方给了 filePath 的是登记那个位置已有的文件，不改名。
+         */
         FAIL,
         /** 同名自动改名 "name (n).ext" 直到不冲突（后端内部落盘调用点，如导出/OCR 批量保存）。 */
         RENAME
     }
 
     /**
-     * 创建文件（同名报错，既有行为不变）
+     * 创建文件（同名文件在用时报错，见 {@link ConflictPolicy#FAIL}）；返回的名字可能带编号，以返回值为准
      */
     @Transactional
     public ProjectFile createFile(Long projectId, Long parentId, String name, String fileType,
@@ -327,7 +330,7 @@ public class ProjectFileService {
     }
 
     /**
-     * 创建文件，可选同名冲突策略：FAIL（默认，同名报错）或 RENAME（自动加 "(n)" 直到不冲突）。
+     * 创建文件，可选同名冲突策略：FAIL（默认，同名文件在用时报错）或 RENAME（自动加 "(n)" 直到不冲突）。
      */
     @Transactional
     public ProjectFile createFile(Long projectId, Long parentId, String name, String fileType,
@@ -403,6 +406,11 @@ public class ProjectFileService {
         if (policy == ConflictPolicy.FAIL && !StringUtils.hasText(filePath)
                 && diskNameUsedByLiveRow(projectId, parentId, finalName, null)) {
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
+        }
+        // 名字只被旧内容占着：加编号另放，旧内容不动
+        if (policy == ConflictPolicy.FAIL && !StringUtils.hasText(filePath)
+                && nameHeldByOldContent(projectId, parentId, finalName)) {
+            finalName = resolveConflictingName(projectId, parentId, finalName);
         }
 
         // 获取当前父文件夹下的最大排序序号（单条聚合查询，见 ProjectFileRepository.maxSortOrder）
@@ -976,6 +984,13 @@ public class ProjectFileService {
         parentId = resolveParentId(projectId, parentId);
         String free = resolveConflictingName(projectId, parentId, name.trim());
         return new NewFilePlace(free, buildPhysicalPath(projectId, parentId, free));
+    }
+
+    /** 新建的文件会不会落在旧内容身上：同一文件夹的回收站里有同名的，或磁盘上那个位置已经有东西。要在排除在用的同名文件之后问。 */
+    private boolean nameHeldByOldContent(Long projectId, Long parentId, String name) {
+        return storageServiceFactory.getStorageService().exists(buildPhysicalPath(projectId, parentId, name))
+                || getAllChildrenIncludingDeleted(projectId, parentId).stream()
+                        .anyMatch(r -> Boolean.TRUE.equals(r.getIsDeleted()) && name.equals(r.getName()));
     }
 
     private boolean conflictingNameTaken(Long projectId, Long parentId, String candidate) {
