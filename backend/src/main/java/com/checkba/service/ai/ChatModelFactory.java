@@ -795,6 +795,7 @@ public class ChatModelFactory {
                 aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), reviewModel != null ? (AllowedModels.KIMI_K3.getModelId().equals(reviewModel) ? "high" : "low") : automatic ? reasoningEffortFor(target.modelId()) : null,
                 platform && connection.bailian() ? null : forEndpoint(baseUrl, automatic ? providerRoutingFor(target.modelId(), platform)
                         : zdrRoutingFor(target.modelId(), platform)));
+        if (platform && !connection.bailian()) model.withPlatformChannel();
         atStandardPrice(model, baseUrl, platform && !connection.bailian());
         return platform ? model.withBeforeSend(consentGate()) : model;
     }
@@ -949,7 +950,7 @@ public class ChatModelFactory {
         if (routing == null) return null;
         OpenRouterStreamingChatModel transport = new OpenRouterStreamingChatModel(apiKey, baseUrl, modelId,
                 timeout, aiModelProperties.getOpenRouter().getMaxRequestsPerHost(), zdrHelperReasoningEffort(modelId), routing);
-        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP);   // bailian/awdai_ returned null above
+        if (platform) transport.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel();   // bailian/awdai_ returned null above
         atStandardPrice(transport, baseUrl, platform);
         return DsmlSafeChatModel.of(new StreamBackedChatModel(transport, timeout, maxOutputTokens, maxAttempts), modelId);
     }
@@ -1299,12 +1300,12 @@ public class ChatModelFactory {
     }
 
     /**
-     * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#NON_STREAMED}），
+     * Q24：国际平台通道（非 awdai_）的非流式模型挂上生成 id 记录器（{@link TurnGenerations#nonStreamed}），
      * 国内站靠请求头记账，不挂。
      */
     static java.util.List<dev.langchain4j.model.chat.listener.ChatModelListener> turnListeners(String apiKey) {
         return apiKey != null && !apiKey.startsWith("awdai_")
-                ? java.util.List.of(TurnGenerations.NON_STREAMED) : java.util.List.of();
+                ? java.util.List.of(TurnGenerations.nonStreamed(apiKey)) : java.util.List.of();
     }
 
     /** 缓存 key 带密钥指纹：官网撤销重发后指纹变化，旧实例自然作废。 */
@@ -1558,7 +1559,7 @@ public class ChatModelFactory {
                 atStandardPrice(or, baseUrl, !connection.bailian());
             }
             return !connection.bailian() && model instanceof OpenRouterStreamingChatModel or
-                    ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP) : model;
+                    ? or.withDefaultOutputCap(INTL_PLATFORM_OUTPUT_CAP).withPlatformChannel() : model;
         });
     }
 

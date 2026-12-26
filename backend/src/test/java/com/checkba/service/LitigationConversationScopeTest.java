@@ -53,7 +53,7 @@ class LitigationConversationScopeTest {
         em.flush(); em.clear();
         assertEquals(List.of(ordinary), ids(repository.findConversationSummaries(42L, 7L)));
         assertTrue(service.listByProjectAndUser(42L, 7L).stream().allMatch(m -> ordinary.equals(m.getConversationId())));
-        assertEquals(List.of(ordinary), ids(repository.findProjectConversationSummaries(42L, null, null)));
+        assertEquals(List.of(ordinary), ids(repository.findProjectConversationSummaries(42L)));
         assertEquals(List.of(dedicated), ids(repository.findScopedConversationSummaries(42L, 7L, SCOPE)));
         var restarted = service(new ConversationIssuanceService(false, false));
         assertEquals(SCOPE, restarted.conversationScopeOf(dedicated));

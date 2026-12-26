@@ -88,7 +88,7 @@ export default {
   rollbackWarning: '将先把当前对话存为分支，再回退到这条消息并编辑重发。',
   rollbackArchiveNote: '存档会出现在“近期对话”里，名字是原标题加“· 回退前存档”，随时可以回去看。',
   rollbackDocTip: '如果助手在后续对话中修改了文档（Word/PPT），文件内容不会自动回退。',
-  rollbackDocTipLink: 'AI 的文档修改以修订痕迹记录，可在编辑器中“拒绝修订”恢复原文。',
+  rollbackDocTipLink: 'AI 改的文字多数留有修订痕迹，可以在编辑器里拒绝。删除表格行、列等不留痕迹的改动，要在关闭文档前用“撤销”恢复。',
   rollbackPreviewLabel: '将回退到并编辑：',
   rollbackBtn: '回退',
   // 两个按钮的差别必须在 title 里说清：回退改当前对话，分叉不改（dev-board#779 K18）

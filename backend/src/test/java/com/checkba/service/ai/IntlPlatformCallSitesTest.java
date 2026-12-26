@@ -314,7 +314,7 @@ class IntlPlatformCallSitesTest {
     private static final Map<String, Map<String, Integer>> NO_CONTENT = Map.of(
             "service/ai/PlatformModelCatalog.java", Map.of("platform key", 2),
             "service/ai/PlatformUsageAccountant.java", Map.of("platform key", 3),
-            "service/ai/TurnCostService.java", Map.of("platform key", 1));
+            "service/ai/TurnCostService.java", Map.of("platform key", 2));
 
     @Test
     @DisplayName("源码里取平台密钥、建模型请求的地方必须都登记过；新增一处即红")
