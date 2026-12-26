@@ -71,7 +71,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>logRequests/logResponses 这类请求体物化的坑在本类不存在：请求体在本进程里走一遍
  * {@link #compact} 去掉缩进就直接发出（从不写进日志），响应按行消费不落整段字符串。
  */
-public final class OpenRouterStreamingChatModel implements StreamingChatLanguageModel {
+public final class OpenRouterStreamingChatModel implements CancellableStreamingChatModel {
 
     private static final Logger log = LoggerFactory.getLogger(OpenRouterStreamingChatModel.class);
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
@@ -105,6 +105,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * 断点只会让 Anthropic 按 1.25 倍收一笔没人读的缓存写入。报文与原来的 OpenAiChatModel 同形（摘掉分界标记）。
      */
     private volatile boolean oneShot;
+    /** User's own AI account mode: disables platform billing tags and runs an optional final body rewriter. */
+    private volatile boolean ownAccount;
+    private volatile java.util.function.UnaryOperator<String> ownAccountRewriter;
     /**
      * Output cap sent when the caller sets none (the agent turn). Null = none (OpenRouter then reserves its fixed
      * per-request cap, 131072 for DeepSeek V4, against the balance before the request reaches a provider).
@@ -326,6 +329,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return client;
     }
 
+    @Override
     public String modelName() {
         return modelName;
     }
@@ -386,9 +390,21 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      * 首字节前换家重发（dev-board#1061）之后，第一次拿到的 {@link Call} 已经作废，
      * 编排器的「停止」必须打到重发出去的那一次上。
      */
+    @Override
     public Runnable generateWithCanceller(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                           StreamingResponseHandler<AiMessage> handler) {
         return send(messages, toolSpecifications, null, handler)::cancel;
+    }
+
+    /**
+     * Marks this model as running on the user's own AI account: disables official billing/turn tags,
+     * omits the Authorization header when the key is blank, and runs {@code rewriter} after all
+     * built-in request body rewrites.
+     */
+    public OpenRouterStreamingChatModel withOwnAccount(java.util.function.UnaryOperator<String> rewriter) {
+        this.ownAccount = true;
+        this.ownAccountRewriter = rewriter;
+        return this;
     }
 
     /** Output cap for requests that set none (see {@link #defaultOutputCap}); returns itself. */
@@ -465,15 +481,23 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     }
 
     /** 标成一次性后台调用（见 {@link #oneShot}）；返回自身。 */
-    OpenRouterStreamingChatModel oneShot() {
+    @Override
+    public OpenRouterStreamingChatModel oneShot() {
         this.oneShot = true;
         return this;
     }
 
     /** {@link StreamBackedChatModel} 用：同一条路，输出上限可选（null = 不带），交回取消句柄。 */
-    Runnable generateForBlocking(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
-                                 Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler) {
+    @Override
+    public Runnable generateForBlocking(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
+                                        Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler) {
         return send(messages, toolSpecifications, maxOutputTokens, handler)::cancel;
+    }
+
+    @Override
+    public Runnable consultRound(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
+                                 String toolChoice, StreamingResponseHandler<AiMessage> handler) {
+        return generateConsultRound(messages, toolSpecifications, toolChoice, handler)::cancel;
     }
 
     /**
@@ -596,14 +620,18 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 body = LENIENT.writeValueAsString(writing);
             } catch (IOException e) { throw new IllegalStateException("Cannot encode writing request", e); }
         }
+        java.util.function.UnaryOperator<String> rewriter = ownAccountRewriter;
+        if (rewriter != null) {
+            body = rewriter.apply(body);
+        }
 
         StreamSession session = new StreamSession(handler, maxOutputTokens != null);
         session.modelForLog = modelName;
         session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
-        final String generationTag = apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
+        final String generationTag = !ownAccount && apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
         session.generationTag = generationTag;
-        session.providerCost = providerCostChannel;
+        session.providerCost = !ownAccount && providerCostChannel;
         // Explicit paid writing requests do not transparently retry a failed connection.
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
         OkHttpClient transport = maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
@@ -611,7 +639,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         // Q19：平台通道（awdai_ 账户 Key）的网关按 X-Request-Id 幂等预扣——同一个 id 重发要么被受理
         // （第一次根本没到网关），要么被拒成 request_already_submitted，绝不重复扣费。
         // 所以这条通道上「连接层失败、还没拿到任何响应」可以用同一个 id 安全重发一次。
-        final String requestId = apiKey != null && apiKey.startsWith("awdai_") ? java.util.UUID.randomUUID().toString() : null;
+        final String requestId = !ownAccount && apiKey != null && apiKey.startsWith("awdai_") ? java.util.UUID.randomUUID().toString() : null;
         // Q24：平台通道把本轮计费标记带给网关（官网据此汇总这一轮的实扣金额）；BYOK 与国际通道从不带
         final String turnTag = requestId != null ? turnTagOf(handler) : null;
         // Set right after the first enqueue. A connection that fails instantly (RST on accept) can reach the
@@ -645,7 +673,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         final AtomicBoolean capRetryUsed = new AtomicBoolean(false);
         // `sent` is the body of the request that was refused: the live one, or that of a requeue to another provider.
         final java.util.function.BiFunction<StreamSession, java.util.concurrent.atomic.AtomicReference<String>,
-                java.util.function.BiPredicate<Integer, String>> refusals = (of, sent) -> requestId != null ? null
+                java.util.function.BiPredicate<Integer, String>> refusals = (of, sent) -> requestId != null || ownAccount ? null
                 : new java.util.function.BiPredicate<>() {
             @Override public boolean test(Integer status, String errBody) {
                 Integer afford = status == 402 ? affordRetryCap(errBody) : null;
@@ -758,10 +786,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                          java.util.function.BiPredicate<Integer, String> onRefusal) {
         Request.Builder rb = new Request.Builder()
                 .url(endpoint)
-                .header("Authorization", "Bearer " + (apiKey == null ? "" : apiKey))
                 .header("Accept", "text/event-stream")
                 .header("User-Agent", ProductIdentity.userAgent("ai-gateway"))
                 .post(RequestBody.create(body, JSON));
+        if (!ownAccount || (apiKey != null && !apiKey.isBlank())) {
+            rb.header("Authorization", "Bearer " + (apiKey == null ? "" : apiKey));
+        }
         if (requestId != null) rb.header("X-Request-Id", requestId);
         if (turnTag != null) rb.header("X-AWD-Turn", turnTag);
         Request request = rb.build();
