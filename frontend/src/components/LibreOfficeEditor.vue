@@ -401,6 +401,10 @@ function autoSaveGate(lastExportMs, cmdBusy) {
 // while a mouse button is down or within 300 ms of a press; a press with no release is ignored after 30 s.
 const POINTER_SAVE_HOLD_MS = 300
 const POINTER_STUCK_MS = 30000
+// #2657 finding 7: a composition with no IME event (start, update) for this long is taken as ended: its compositionend
+// was lost (the guest reloaded, the box lost focus mid-composition), and it must not block settle and save for good.
+// A phrase committed later still reports a change and saves.
+const IME_LOST_END_MS = 15000
 function pointerHoldsSave(downAt, upAt, now) {
   if (!downAt) return false
   if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
@@ -1754,6 +1758,7 @@ export default {
       // （boot 失败后的重试）本来这两位就是 false，写在这里对它是恒等操作；
       // 崩溃自愈与 relay 超时自愈则必须靠它把加载面板重新亮出来。
       this._endpointUp = false
+      this._imeComposing = false // the guest that was composing is gone; its compositionend never comes (finding 7)
       this.ready = false
       this.chromeInitialized = false
       this.chromeInitFailed = false
@@ -2029,6 +2034,7 @@ export default {
         } else if (msg.type === 'ime-composing') {
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
+          if (this._imeComposing) this._imeComposingAt = this._lastInteractionAt
         } else if (msg.type === 'engine-failed') {
           this.$emit('engine-failed')
           // 已装着文档的实例：引擎中止后画布还停在最后一帧，看着能编辑其实已经死了（R-086）。
@@ -3491,10 +3497,20 @@ export default {
     },
     // The browser still composing (IME): its phrase is not in the document yet. Waits up to 1.5 s for it to commit.
     async waitImeCommitted() {
-      if (!this._imeComposing) return true
+      if (!this.imeComposingNow()) return true
       const until = Date.now() + 1500
-      while (this._imeComposing && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
-      return !this._imeComposing
+      while (this.imeComposingNow() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+      return !this.imeComposingNow()
+    },
+    // Composing, unless its end was lost: no IME event for IME_LOST_END_MS (finding 7) ends it here. Every save and
+    // settle asks through waitImeCommitted, so the first one after the loss also unblocks the engine renew checks.
+    imeComposingNow() {
+      if (!this._imeComposing) return false
+      if (!this._imeComposingAt) this._imeComposingAt = Date.now()
+      if (Date.now() - this._imeComposingAt < IME_LOST_END_MS) return true
+      this._imeComposing = false
+      this.appendLog('IME: no composition event for ' + Math.round((Date.now() - this._imeComposingAt) / 1000) + ' s; its end was lost, taken as ended')
+      return false
     },
     // #2657 R3: the latest input could not be confirmed saved (the engine did not answer the settle, or a composition
     // did not commit). Never left showing "saved": the bar says the latest

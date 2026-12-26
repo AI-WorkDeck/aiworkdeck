@@ -415,3 +415,43 @@ test('finding 3: still not applied on the second export (nothing to read back ei
   assert.equal(vm.dirty, true)
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
 })
+
+// finding 7: the guest reports compositionstart and compositionend; when the end is lost (guest reloaded or the box lost
+// focus mid-composition) the host stayed "composing" for good: every settle waited 1.5 s and failed, so no Cmd+S or
+// close could confirm a save again. A composition with no IME event for 15 s is taken as ended.
+test('finding 7: a composition whose end was lost long ago does not block settle and save forever', async () => {
+  const calls = []
+  const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, msg.action === 'export_document' ? { success: true, bytes: [1] } : { success: true, settled: true })) },
+    { _imeComposing: true, _imeComposingAt: Date.now() - 60000 })
+  assert.equal(await vm.flushSave(), true)
+  assert.deepEqual(calls, ['get_doc_kind'])
+  assert.equal(vm._imeComposing, false, 'the lost end is recovered')
+  vm.dirty = true; vm._imeComposing = true; vm._imeComposingAt = Date.now() - 60000
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(!!vm.latestUnsaved, false)
+})
+
+test('finding 7: a composition with a recent IME event still blocks settle', async () => {
+  const calls = []
+  const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, { success: true, settled: true })) },
+    { _imeComposing: true, _imeComposingAt: Date.now() - 2000 })
+  assert.equal(await vm.flushSave(), false)
+  assert.deepEqual(calls, [])
+  assert.equal(vm._imeComposing, true)
+})
+
+test('finding 7: the guest reporting a composition update keeps it alive; its end ends it', async () => {
+  const vm = makeVm(() => {})
+  const listeners = []
+  vm.subscribeHostEvents({ send() {}, subscribe: (fn) => { listeners.push(fn); return () => {} } })
+  for (const fn of listeners) fn({ __lo: 'lo-relay', type: 'ime-composing', composing: true })
+  assert.equal(vm._imeComposing, true)
+  assert.ok(Date.now() - vm._imeComposingAt < 1000, 'each composing report refreshes the time')
+  for (const fn of listeners) fn({ __lo: 'lo-relay', type: 'ime-composing', composing: false })
+  assert.equal(vm._imeComposing, false)
+})
+
+test('finding 7: editor-main relays compositionupdate as still composing', () => {
+  const main = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+  assert.match(main, /addEventListener\('compositionupdate', \(\) => hostTransport\.send\(\{ __lo: 'lo-relay', type: 'ime-composing', composing: true \}\)\)/)
+})
