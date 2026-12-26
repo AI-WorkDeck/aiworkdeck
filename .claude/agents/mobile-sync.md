@@ -479,7 +479,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
    已验证的** phone/verifiedEmail 向官网 resolve 换来的。**绝不接受请求体传入**——
    否则等于对外开了手机号枚举/任意建号的口子（做法同
    `MobileTransferService.requireAccountId`）。资料字段 `email` 不算，只认 `verifiedEmail`。
-3. **User 既无手机号也无已验证邮箱 → 报错，不回落任何机器级账户**（licensing-billing.md
+3. **User 既无手机号也无已验证邮箱 → 报错，不回落任何机器级账户**（ref/licensing-billing/platform-ai.md
    第 17 条的口径，充值比 AI 额度更不能有回落分支）。
 4. **审核账号（`ReviewAccountGate`，`auth.review-account.identity`）不许桥接、不许充值**，
    且判定排在绑定查询**之前**——放它去 resolve 等于按审核员的手机号/邮箱在官网建出一个真

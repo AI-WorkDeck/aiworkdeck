@@ -55,7 +55,7 @@ PR#797 当时只改了 `VersionController`，自动存档（`ProjectFileService.
 `CloudSyncService.proxyMembers` 透传不改。
 护栏测试：`service/ProjectMemberAvatarSourceTest`（真 service + 真 controller 跑 getMembers 四条）、
 `service/account/AwdkLoginServiceTest` 的展示名三条、`service/collab/CollaboratorAdmissionTest` 的刷新两条。
-桌面侧的编辑入口与同步落点见 licensing-billing.md「身份展示」一节。
+桌面侧的编辑入口与同步落点见 ref/licensing-billing/identity-display.md「身份展示」一节。
 
 ## 协作历史（2026-09-14，dev-board#623/#624/#625，spec `docs/superpowers/specs/2026-09-14-collab-history-git-parity-design.md`）
 

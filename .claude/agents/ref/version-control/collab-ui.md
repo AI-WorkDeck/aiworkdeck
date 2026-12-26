@@ -45,7 +45,7 @@
   状态里的 `myRole` 是内存缓存，重启后为空，所以先 `check` 一次。
   协作弹窗「案件参与人」里负责人另有显式的「从团队案件库移除」。
   `refreshDisplayName` 改名重桥**不换令牌**（见下方「展示名跟官网走」）。
-  两个弹窗在登录层开着时加 `.yield-to-login` 让路，见 licensing-billing.md `accountLoginOpen`。
+  两个弹窗在登录层开着时加 `.yield-to-login` 让路，见 ref/licensing-billing/login-in-place.md `accountLoginOpen`。
 - `InviteMemberDialog.vue`（`frontend/src/components/`，成员堆栈「+」与项目列表卡片「+」打开的「把人加进这份案卷」）
   ——**dev-board#527（2026-09-09）起「所里同事」tab 按 `localMode x linked` 三轨**（判定在
   `utils/memberLookup.js` 的 `resolveTrack`）：`localMode=false`（自建多用户服务器）走本机轨
