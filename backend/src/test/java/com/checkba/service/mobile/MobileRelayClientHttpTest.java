@@ -1009,12 +1009,15 @@ class MobileRelayClientHttpTest {
     void pollInboxSkipsAlreadyLanded() {
         ProjectFile root = addNode(null, "现场影像", true);
         ProjectFile day = addNode(root.getId(), "2026-08-19", true);
-        addNode(day.getId(), "IMG_0001-0a1b2c3d.jpg", false).setMetaJson("{\"mobileCaptureId\":\"" + MEDIA_ID + "\"}");
+        MobileRelayClientService relay = service();
+        addNode(day.getId(), "IMG_0001-0a1b2c3d.jpg", false).setMetaJson("{\"mobileCaptureId\":\"" + MEDIA_ID
+                + "\",\"mobileCaptureSource\":\""
+                + org.springframework.test.util.ReflectionTestUtils.invokeMethod(relay, "documentOrigin") + "\"}");
 
         inboxJson = "[{\"id\":9,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
                 + "\"fileName\":\"IMG_0001.jpg\",\"mediaType\":\"image\",\"fileSize\":10,"
                 + "\"capturedAt\":\"2026-08-19T21:00:00\"}]";
-        service().pollInbox();
+        relay.pollInbox();
 
         assertTrue(savedBytes.isEmpty(), "不该再写一份字节");
         assertEquals(List.of("/api/mobile/inbox/9/ack"), acked, "但必须补 ACK");

@@ -232,9 +232,10 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
 - `GET /api/mobile/media/usage` → `{usedBytes, quotaBytes}`（裸对象）；
   `/media/status` 未投递件带 `expiresAt`（createdAt+TTL，ISO 字符串）供手机端做到期提醒。
 - 桌面落盘文件名 = 原名 + clientMediaId 前 8 位（`landedFileName`），只为便于辨认；位置被占时还会再带 ` (1)`。
-  **重收靠登记行 metaJson 里的编号认，不靠文件名**（dev-board#2858）：影像 `mobileCaptureId` = 完整 clientMediaId，
+  **重收靠登记行 metaJson 里的编号认，不靠文件名**（dev-board#2858）：影像 `mobileCaptureId` = 完整 clientMediaId
+  加 `mobileCaptureSource` = `documentOrigin()`（手机给的编号只在同一云端账号内唯一，两项都相同才算收过），
   投送 `mobileTransferId` = `documentOrigin():命令 id`（命令 id 只在同一云端账号内唯一）。查找范围含回收站；
-  编号相同就只补 ACK，不下载不写盘。早期登记没有编号：同一根目录下同名且内容逐字节一致才算同一份并补上编号。
+  编号相同就只补 ACK，不下载不写盘。早期登记没有编号（同一根目录下同名）或有影像编号没有来源：内容一致才算同一份并补齐；来源不同一律另存。
   认不准一律另存——ACK 后云端即删原件，误补等于丢掉新内容。
 - 客户端换账号守卫：state 里的账户指纹与 `AccountService.accountFingerprintOrNull()`
   不一致即作废令牌重桥接（平台 AI key 在 PR#334 栽过同形状的坑）。
@@ -266,7 +267,8 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
    `landReceived`：先完整写进同目录的 `~$awd-receive-*.tmp`，再 `moveNew` 无覆盖地移到
    `availablePlace` 给的位置，最后 `registerFile` 带编号登记；位置上原有的文件（回收站里的、
    没登记的、另一份的）一个字节都不动，没登记但内容一致的直接登记它（dev-board#2858，护栏
-   `MobileRelayLandingTest`）。之后的 rememberCapture / 标签 / 转写都用返回的那一行，别再按名字找。
+   `MobileRelayLandingTest`）。移到位后登记失败，先核那个位置的 SHA-256 仍是刚收到的：有行指着它（含回收站）
+   且能补上并读回编号才认下，没有任何行指着它才删，其余什么都不动、不发 ACK——不能只凭路径删或认。之后的 rememberCapture / 标签 / 转写都用返回的那一行，别再按名字找。
    新增任何"先建库拿到路径、再写字节"的
    两段式落地路径都要检查这条顺序。护栏 `MobileRelayClientHttpTest.
    pollInboxFailedSaveLeavesNoOrphanRowAndRedownloadsNextRound`。

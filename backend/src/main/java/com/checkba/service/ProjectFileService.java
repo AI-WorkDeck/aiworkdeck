@@ -495,7 +495,8 @@ public class ProjectFileService {
                 throw e;
             }
             // 带内容建文件（交办结果）写不进去就整笔回滚：不留一行没有文件的记录
-            if (content != null) throw new IllegalStateException("文件写入失败: " + e.getMessage(), e);
+            if (content != null) throw new IllegalStateException(
+                    LangText.of("文件写入失败: ", "Failed to write file: ") + e.getMessage(), e);
             log.warn("物理文件创建失败（首次保存时会重新写入）: {}", LogSafe.chars(filePath), e);
         }
 

@@ -421,6 +421,25 @@ class NewFileHeldPlaceTest {
                 () -> assertEquals(Map.of(), addedSizes(diskBefore, diskAfter), "no file may be added"));
     }
 
+    @org.junit.jupiter.api.Test
+    @DisplayName("带内容建文件写不进去：提示跟着界面语言走")
+    void aFailedWriteIsReportedInTheInterfaceLanguage() throws Exception {
+        setUp(Kind.LOCAL_FOLDER, false);
+        storage.broken = true;
+        try {
+            for (var expected : Map.of("en-US", "Failed to write file: ", "zh-CN", "文件写入失败: ").entrySet()) {
+                AppLanguageScope.run(expected.getKey(), () -> {
+                    String message = assertThrows(IllegalStateException.class, () -> serviceWithTransactions()
+                            .createFileWithContent(projectId, null, "a.txt", "txt", USER,
+                                    ProjectFileService.ConflictPolicy.FAIL, OLD_TEXT, null)).getMessage();
+                    assertTrue(message.startsWith(expected.getValue()), message);
+                });
+            }
+        } finally {
+            storage.broken = false;
+        }
+    }
+
     /** 多出来的文件与它的字节数。 */
     private static Map<String, Integer> addedSizes(Map<String, String> before, Map<String, String> after) {
         Map<String, Integer> added = new TreeMap<>();

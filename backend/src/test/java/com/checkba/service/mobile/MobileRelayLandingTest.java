@@ -21,8 +21,10 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -53,6 +55,8 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -95,8 +99,12 @@ class MobileRelayLandingTest {
     private volatile boolean ackRefused;
     /** 云端这一次给的内容。 */
     private volatile byte[] offered = RECEIVED;
+    /** 不为空时：下一次登记不成功，抛错前先做这一步（参数是登记的入参）。 */
+    private volatile FailedRegistration failedRegistration;
     private final AtomicInteger downloads = new AtomicInteger();
     private final List<String> acked = new CopyOnWriteArrayList<>();
+
+    private interface FailedRegistration { void before(Object[] args) throws Exception; }
 
     @AfterEach
     void tearDown() {
@@ -129,6 +137,13 @@ class MobileRelayLandingTest {
         // 与应用里一样按方法上的 @Transactional 开事务
         ProxyFactory proxy = new ProxyFactory(target);
         proxy.setProxyTargetClass(true);
+        proxy.addAdvice((org.aopalliance.intercept.MethodInterceptor) call -> {
+            FailedRegistration failing = failedRegistration;
+            if (failing == null || !"registerFile".equals(call.getMethod().getName())) return call.proceed();
+            failedRegistration = null;
+            failing.before(call.getArguments());
+            throw new IllegalStateException("registration refused");
+        });
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
         service = (ProjectFileService) proxy.getProxy();
 
@@ -263,9 +278,12 @@ class MobileRelayLandingTest {
     /** 收下一次但回执没被认；本机这份改过内容后删进回收站；云端再给同一份。 */
     private void assertRecycledCopySurvivesResend(ProjectFile landed) throws Exception {
         assertEquals(1, acked.size());
+        assertEquals(1, downloads.get());
         Path place = resolver.resolve(landed.getFilePath());
         Files.write(place, OTHER);
         service.delete(landed.getId(), USER);
+        List<Long> rowsBefore = rowIds();
+        List<String> diskBefore = diskFiles();
         ackRefused = false;
 
         relay.pollInbox();
@@ -275,6 +293,22 @@ class MobileRelayLandingTest {
         assertTrue(recycled.getIsDeleted());
         assertEquals(text(OTHER), text(Files.readAllBytes(resolver.resolve(recycled.getFilePath()))),
                 "the recycled file must keep its bytes");
+        assertAll(
+                () -> assertEquals(1, downloads.get(), "the second round only acknowledges"),
+                () -> assertEquals(rowsBefore, rowIds(), "no row may be added"),
+                () -> assertEquals(diskBefore, diskFiles(), "no file may be added"));
+    }
+
+    /** 全部登记行，含文件夹与回收站里的。 */
+    private List<Long> rowIds() {
+        return files.findByProjectId(projectId).stream().map(ProjectFile::getId).sorted().toList();
+    }
+
+    private List<String> diskFiles() throws IOException {
+        try (var walk = Files.walk(temp)) {
+            return walk.filter(Files::isRegularFile).filter(p -> !p.startsWith(temp.resolve("state")))
+                    .map(Path::toString).sorted().toList();
+        }
     }
 
     /** 接收位置上先放一份没有登记的同名文件，再收。 */
@@ -407,7 +441,7 @@ class MobileRelayLandingTest {
         assertAll(
                 () -> assertNotEquals(first.getFilePath(), second.getFilePath()),
                 () -> assertEquals(text(RECEIVED), content(first)),
-                () -> assertEquals(text(OTHER), content(second)));
+                () -> assertEquals(text(offered), content(second)));
     }
 
     @ParameterizedTest(name = "先到的在回收站={0}")
@@ -508,7 +542,7 @@ class MobileRelayLandingTest {
     }
 
     @ParameterizedTest(name = "内容一致={0}, 在回收站={1}")
-    @org.junit.jupiter.params.provider.CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
     @DisplayName("早期登记没有编号：内容一致才算同一份并补上编号，不一致就另存")
     void anEarlierRowWithoutAnIdIsMatchedByContent(boolean same, boolean recycled) throws Exception {
         setUp(true);
@@ -532,7 +566,198 @@ class MobileRelayLandingTest {
         assertEquals(1, allFiles().size());
         ProjectFile row = allFiles().get(0);
         assertEquals(recycled, row.getIsDeleted());
-        assertEquals("{\"kept\":1,\"mobileCaptureId\":\"" + MEDIA_ID + "\"}", row.getMetaJson());
+        assertEquals("{\"kept\":1,\"mobileCaptureId\":\"" + MEDIA_ID + "\",\"mobileCaptureSource\":\"" + source() + "\"}",
+                row.getMetaJson());
         assertEquals(0, temporaryFiles());
+    }
+
+    @Test
+    @DisplayName("早期登记内容一致、编号却补不上：另存一份，不凭那一行补回执；再收一次认得出")
+    void anEarlierRowThatCannotCarryTheIdGetsASeparateCopy() throws Exception {
+        setUp(true);
+        offerCapture();
+        relay.pollInbox();
+        ProjectFile earlier = assertCapture();
+        earlier.setMetaJson("[]");
+        files.saveAndFlush(earlier);
+
+        relay.pollInbox();
+        assertEquals(2, allFiles().size());
+        relay.pollInbox();
+        assertEquals(2, allFiles().size());
+        assertEquals(2, downloads.get());
+        assertEquals("[]", files.findById(earlier.getId()).orElseThrow().getMetaJson());
+        for (ProjectFile row : allFiles()) {
+            assertEquals(text(RECEIVED), text(Files.readAllBytes(resolver.resolve(row.getFilePath()))));
+        }
+    }
+
+    private String source() { return ReflectionTestUtils.invokeMethod(relay, "documentOrigin"); }
+
+    @ParameterizedTest(name = "先到的在回收站={0}, 内容一致={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("另一个账号的影像编号相同：两份都在，各记各的来源")
+    void aCaptureWithTheSameIdFromAnotherAccountIsKept(boolean recycled, boolean same) throws Exception {
+        setUp(true);
+        offerCapture();
+        relay.pollInbox();
+        ProjectFile first = assertCapture();
+        String firstMeta = first.getMetaJson();
+        if (recycled) service.delete(first.getId(), USER);
+        if (!same) offered = OTHER;
+        when(account.currentAccountIdOrNull()).thenReturn("acct-2");
+        assertBothKept(first);
+        assertEquals(2, downloads.get());
+        for (ProjectFile row : allFiles()) {
+            if (row.getId().equals(first.getId())) assertEquals(firstMeta, row.getMetaJson());
+            else assertEquals("{\"mobileCaptureId\":\"" + MEDIA_ID + "\",\"mobileCaptureSource\":\"" + source() + "\"}",
+                    row.getMetaJson());
+        }
+    }
+
+    @ParameterizedTest(name = "内容一致={0}, 在回收站={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("早期登记有影像编号没有来源、已改过名：内容一致才算同一份并补上来源，不一致就另存")
+    void anEarlierRowWithoutASourceIsMatchedByContent(boolean same, boolean recycled) throws Exception {
+        setUp(true);
+        offerCapture();
+        relay.pollInbox();
+        ProjectFile landed = assertCapture();
+        service.rename(landed.getId(), "现场照片.jpg", USER);
+        ProjectFile earlier = files.findById(landed.getId()).orElseThrow();
+        String earlierMeta = "{\"mobileCaptureId\":\"" + MEDIA_ID + "\"}";
+        earlier.setMetaJson(earlierMeta);
+        files.saveAndFlush(earlier);
+        if (recycled) service.delete(earlier.getId(), USER);
+        if (!same) {
+            offered = OTHER;
+            assertBothKept(earlier);
+            assertEquals(earlierMeta, files.findById(earlier.getId()).orElseThrow().getMetaJson());
+            return;
+        }
+        relay.pollInbox();
+        relay.pollInbox();
+        assertEquals(3, acked.size());
+        assertEquals(2, downloads.get(), "once matched, the row is recognised by its id and source");
+        assertEquals(1, allFiles().size());
+        ProjectFile row = allFiles().get(0);
+        assertEquals(recycled, row.getIsDeleted());
+        assertEquals("{\"mobileCaptureId\":\"" + MEDIA_ID + "\",\"mobileCaptureSource\":\"" + source() + "\"}",
+                row.getMetaJson());
+    }
+
+    private void offer(boolean capture) {
+        if (capture) offerCapture(); else offerTransfer();
+    }
+
+    /** 收到的那一份本来要放的位置。 */
+    private Path place(boolean capture) {
+        return resolver.resolve("projects/" + projectId + "/" + (capture ? "现场影像/2026-10-10/" + CAPTURE_NAME
+                : "跨设备文件/" + LocalDate.now() + "/报告-t3.docx"));
+    }
+
+    /** 按 registerFile 的入参登记，元数据换成给定的：文件夹监听抢先登记时就是这样。 */
+    private ProjectFile registeredByWatcher(Object[] args, String meta) {
+        return service.registerFile((Long) args[0], (Long) args[1], (String) args[2], (String) args[3], (Long) args[4],
+                (String) args[5], meta, USER);
+    }
+
+    @ParameterizedTest(name = "影像={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("登记失败、没有任何一行指着刚放好的文件：删掉它、不补回执，下一轮重新收下")
+    void aFailedRegistrationLeavesNoFileBehind(boolean capture) throws Exception {
+        setUp(true);
+        offer(capture);
+        List<Path> placed = new CopyOnWriteArrayList<>();
+        failedRegistration = args -> placed.add(Files.exists(place(capture)) ? place(capture) : temp);
+        relay.pollInbox();
+        assertEquals(List.of(place(capture)), placed, "the file was in place when the registration failed");
+        assertEquals(List.of(), acked);
+        assertEquals(List.of(), allFiles());
+        assertEquals(List.of(), diskFiles());
+
+        relay.pollInbox();
+        assertEquals(1, acked.size());
+        if (capture) assertCapture(); else assertTransfer();
+        assertEquals(1, diskFiles().size());
+    }
+
+    @ParameterizedTest(name = "影像={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("登记失败、监听已登记且内容一致：认下那一行并补上编号，重收不再多一份")
+    void aFileRegisteredByTheWatcherIsClaimed(boolean capture) throws Exception {
+        setUp(true);
+        offer(capture);
+        failedRegistration = args -> registeredByWatcher(args, "{\"kept\":1}");
+        relay.pollInbox();
+        ProjectFile row = capture ? assertCapture() : assertTransfer();
+        assertEquals(1, acked.size());
+        assertEquals(capture ? "{\"kept\":1,\"mobileCaptureId\":\"" + MEDIA_ID + "\",\"mobileCaptureSource\":\"" + source() + "\"}"
+                : "{\"kept\":1,\"mobileTransferId\":\"" + source() + ":3\"}", row.getMetaJson());
+        relay.pollInbox();
+        assertEquals(1, downloads.get());
+        assertEquals(1, allFiles().size());
+        assertEquals(1, diskFiles().size());
+    }
+
+    @ParameterizedTest(name = "影像={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("登记失败、监听登记后又删进回收站：字节保留，只补回执，不做后续步骤")
+    void aFileRecycledAfterTheWatcherRegisteredItKeepsItsBytes(boolean capture) throws Exception {
+        setUp(true);
+        MobileCaptureMoveFiles moves = mock(MobileCaptureMoveFiles.class);
+        ReflectionTestUtils.setField(relay, "captureMoveFiles", moves);
+        offer(capture);
+        failedRegistration = args -> service.delete(registeredByWatcher(args, null).getId(), USER);
+        relay.pollInbox();
+        assertEquals(1, allFiles().size());
+        ProjectFile row = allFiles().get(0);
+        assertTrue(row.getIsDeleted());
+        assertEquals(text(RECEIVED), content(row));
+        assertEquals(1, acked.size());
+        verify(moves, never()).rememberCapture(any(), any(), any());
+        relay.pollInbox();
+        assertEquals(1, downloads.get());
+        assertEquals(1, allFiles().size());
+    }
+
+    @ParameterizedTest(name = "影像={0}, 监听已登记={1}")
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @DisplayName("登记失败、位置上已换成别的内容：不删、不认、不补回执，下一轮另存")
+    void aFileReplacedBeforeTheRegistrationFailedIsLeftAlone(boolean capture, boolean registered) throws Exception {
+        setUp(true);
+        offer(capture);
+        failedRegistration = args -> {
+            Files.write(place(capture), OTHER);
+            if (registered) registeredByWatcher(args, null);
+        };
+        relay.pollInbox();
+        assertEquals(List.of(), acked);
+        assertEquals(text(OTHER), text(Files.readAllBytes(place(capture))));
+        assertEquals(registered ? 1 : 0, allFiles().size());
+        if (registered) assertNull(allFiles().get(0).getMetaJson());
+
+        relay.pollInbox();
+        assertEquals(1, acked.size());
+        assertEquals(text(OTHER), text(Files.readAllBytes(place(capture))));
+        assertEquals(registered ? 2 : 1, allFiles().size());
+        assertEquals(1, allFiles().stream().filter(f -> f.getMetaJson() != null).count());
+        assertEquals(text(RECEIVED), content(allFiles().stream().filter(f -> f.getMetaJson() != null).findFirst().orElseThrow()));
+        assertEquals(2, diskFiles().size());
+    }
+
+    @ParameterizedTest(name = "影像={0}, 元数据={1}")
+    @CsvSource(delimiter = '|', value = {"true|{\"mobileCaptureId\":\"another\"}", "false|{\"mobileTransferId\":\"another:3\"}",
+            "true|[]", "false|[]"})
+    @DisplayName("登记失败、那一行写着别的编号，或编号补不上：不删、不认、不补回执")
+    void aRowThatCannotCarryTheIdIsNotClaimed(boolean capture, String meta) throws Exception {
+        setUp(true);
+        offer(capture);
+        failedRegistration = args -> registeredByWatcher(args, meta);
+        relay.pollInbox();
+        assertEquals(List.of(), acked);
+        assertEquals(1, allFiles().size());
+        assertEquals(meta, allFiles().get(0).getMetaJson());
+        assertEquals(text(RECEIVED), text(Files.readAllBytes(place(capture))));
     }
 }
