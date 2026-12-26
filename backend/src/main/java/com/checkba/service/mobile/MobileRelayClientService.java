@@ -322,8 +322,14 @@ public class MobileRelayClientService {
         ProjectFile folder = projectFileService.getFilesByParent(targetProjectId, null).stream()
                 .filter(f -> Boolean.TRUE.equals(f.getIsFolder()) && "云端文件".equals(f.getName())).findFirst()
                 .orElseGet(() -> projectFileService.createFolder(targetProjectId, null, "云端文件", userId));
-        ProjectFile existing = projectFileService.getFilesByParent(targetProjectId, folder.getId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landed.equals(f.getName())).findFirst().orElse(null);
+        Map<String, String> ids = Map.of("cloudFetchId", documentOrigin() + ":" + marker);
+        List<ProjectFile> fetched = projectFileService.getFilesByParent(targetProjectId, folder.getId()).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+        // 早期取回的没有编号，只有名字
+        ProjectFile sameName = fetched.stream().filter(f -> landed.equals(f.getName()) && mayBeSame(f, ids)).findFirst().orElse(null);
+        ProjectFile existing = fetched.stream().filter(f -> sameIds(f, ids)).findFirst().orElse(null);
+        // 回执一发云端即删传输原件：只凭名字不补回执，下载后内容一致才算同一份
+        if (existing == null && (transferId == null || alreadyDelivered)) existing = sameName;
         if (existing != null) {
             requireCatalogAccountScope(scope);
             if (projectCatalog != null) projectCatalog.preserveImportedFileUid(existing, fileUid);
@@ -334,26 +340,33 @@ public class MobileRelayClientService {
         String storagePath = "projects/" + targetProjectId + "/云端文件/" + landed;
         String temp = "projects/" + targetProjectId + "/.catalog-" + UUID.randomUUID() + ".tmp";
         var store = storageServiceFactory.getStorageService();
-        boolean moved = false;
+        boolean handedOver = false;
         ProjectFile landedFile;
         try {
             requireCatalogAccountScope(scope);
+            MessageDigest digest = newSha256();
             HttpRequest request = request(session.token(), path, Duration.ofMinutes(10)).header("X-Session-Id", session.token()).GET().build();
             HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
             try (InputStream content = response.body()) {
                 if (response.statusCode() != 200 || !response.headers().firstValue("Content-Type").orElse("").startsWith("application/octet-stream")) throw new IOException("Invalid file response");
-                store.save(temp, content);
+                store.save(temp, new java.security.DigestInputStream(content, digest));
                 if (store.load(temp).contentLength() != size) throw new IOException("File length mismatch");
             }
+            String received = HexFormat.of().formatHex(digest.digest());
+            // 核对账户放在移到位之前：不通过时项目里什么都没变
             requireCatalogAccountScope(scope);
-            store.move(temp, storagePath); moved = true;
-            requireCatalogAccountScope(scope);
-            landedFile = projectFileService.createFile(targetProjectId, folder.getId(), landed,
-                    fileTypeOf(landed, "bin"), size, storagePath, null, userId);
+            landedFile = sameName != null && holds(store, sameName.getFilePath(), received)
+                    ? claim(targetProjectId, sameName, ids) : null;
+            if (landedFile == null) {
+                handedOver = true;
+                landedFile = placeAndRegister(store, targetProjectId, folder.getId(), landed, storagePath,
+                        fileTypeOf(landed, "bin"), size, ids, temp, received, userId);
+            }
         } catch (IOException | InterruptedException | RuntimeException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            try { store.delete(moved ? storagePath : temp); } catch (Exception ignored) {}
             throw new IllegalStateException(LangText.of("取回失败，请重试", "Download failed; please retry"), e);
+        } finally {
+            if (!handedOver) deleteTemporary(store, temp);
         }
         requireCatalogAccountScope(scope);
         if (projectCatalog != null) projectCatalog.preserveImportedFileUid(landedFile, fileUid);
@@ -1544,7 +1557,7 @@ public class MobileRelayClientService {
         // 可能只需补回执时先不建文件夹：用户已把整个日期文件夹删进回收站，不替他再建一个
         ProjectFile day = unsure.isEmpty() ? ensureDayFolder(projectId, rootName, dateStr, userId) : null;
         String temp = rootPath + dateStr + "/~$awd-receive-" + UUID.randomUUID() + ".tmp";
-        boolean moved = false;
+        boolean handedOver = false;
         try {
             MessageDigest digest = newSha256();
             store.save(temp, new java.security.DigestInputStream(content, digest));
@@ -1555,16 +1568,33 @@ public class MobileRelayClientService {
                 if (claimed != null) return claimed;   // 编号没补上就另存，不凭它补回执
             }
             if (day == null) day = ensureDayFolder(projectId, rootName, dateStr, userId);
+            handedOver = true;
+            return placeAndRegister(store, projectId, day.getId(), name, wanted, fileType, fileSize, ids, temp, received, userId);
+        } finally {
+            if (!handedOver) deleteTemporary(store, temp);
+        }
+    }
+
+    /**
+     * 临时文件已写完整：无覆盖地移到位，再带着编号登记，返回登记的那一行。位置上原有的文件不动（规则见
+     * {@link #landReceived}）。不论成败，临时文件都由这里收走。
+     */
+    private ProjectFile placeAndRegister(StorageService store, long projectId, Long folderId, String name, String wanted,
+                                         String fileType, long fileSize, Map<String, String> ids, String temp,
+                                         String received, Long userId) throws IOException {
+        boolean moved = false;
+        try {
             String meta = numbered(ids) ? mapper.writeValueAsString(ids) : null;
-            ProjectFileService.NewFilePlace place = projectFileService.availablePlace(projectId, day.getId(), name);
-            if (!name.equals(place.name()) && files.stream().noneMatch(f -> samePath(wanted, f.getFilePath()))
+            ProjectFileService.NewFilePlace place = projectFileService.availablePlace(projectId, folderId, name);
+            if (!name.equals(place.name())
+                    && projectFileService.filesIncludingRecycled(projectId).stream().noneMatch(f -> samePath(wanted, f.getFilePath()))
                     && holds(store, wanted, received)) {
-                return projectFileService.registerFile(projectId, day.getId(), name, fileType, fileSize, wanted, meta, userId);
+                return projectFileService.registerFile(projectId, folderId, name, fileType, fileSize, wanted, meta, userId);
             }
             store.moveNew(temp, place.filePath());
             moved = true;
             try {
-                return projectFileService.registerFile(projectId, day.getId(), place.name(), fileType, fileSize,
+                return projectFileService.registerFile(projectId, folderId, place.name(), fileType, fileSize,
                         place.filePath(), meta, userId);
             } catch (RuntimeException e) {
                 ProjectFile claimed = null;
@@ -1577,13 +1607,15 @@ public class MobileRelayClientService {
                 return claimed;
             }
         } finally {
-            if (!moved) {
-                try {
-                    store.delete(temp);
-                } catch (RuntimeException e) {
-                    log.warn("手机同步：接收用的临时文件没有删掉（~$ 开头，不进文件列表与版本记录）", e);
-                }
-            }
+            if (!moved) deleteTemporary(store, temp);
+        }
+    }
+
+    private static void deleteTemporary(StorageService store, String temp) {
+        try {
+            store.delete(temp);
+        } catch (RuntimeException e) {
+            log.warn("手机同步：接收用的临时文件没有删掉（名字以 ~$ 或点开头，不进文件列表与版本记录）", e);
         }
     }
 
@@ -1617,13 +1649,13 @@ public class MobileRelayClientService {
     }
 
     /** 只差大小写或 Unicode 写法的路径，在 Mac 与 Windows 上通常是同一个文件。 */
-    private static boolean samePath(String a, String b) {
+    static boolean samePath(String a, String b) {
         return b != null && java.text.Normalizer.normalize(a, java.text.Normalizer.Form.NFC)
                 .equalsIgnoreCase(java.text.Normalizer.normalize(b, java.text.Normalizer.Form.NFC));
     }
 
     /** 这个位置现在的内容是不是刚收到的那一份；读不到就当不是（调用方会另存或重试，不丢内容）。 */
-    private static boolean holds(StorageService store, String path, String sha256) {
+    static boolean holds(StorageService store, String path, String sha256) {
         try {
             if (!store.exists(path)) return false;
             MessageDigest digest = newSha256();
@@ -1636,7 +1668,7 @@ public class MobileRelayClientService {
         }
     }
 
-    private static MessageDigest newSha256() {
+    static MessageDigest newSha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
         } catch (java.security.NoSuchAlgorithmException e) {
