@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "Het huidige gesprek wordt eerst als vertakking opgeslagen en vervolgens teruggezet naar dit bericht, zodat u het kunt bewerken en opnieuw kunt verzenden.",
   "rollbackArchiveNote": "Het archief verschijnt onder recente chats met de oorspronkelijke titel plus \" · before rollback\" (vóór de rollback) en blijft beschikbaar.",
   "rollbackDocTip": "Als de assistent in latere beurten documenten (Word/PPT) heeft gewijzigd, worden de bestandsinhouden niet automatisch teruggezet.",
-  "rollbackDocTipLink": "AI-documentbewerkingen worden geregistreerd als wijzigingen met bijhouden; gebruik Wijzigingen afwijzen in de editor om de originele tekst te herstellen.",
+  "rollbackDocTipLink": "De meeste tekstwijzigingen van de AI worden bijgehouden en kunt u in de editor weigeren. Wijzigingen die geen spoor achterlaten, zoals verwijderde tabelrijen of -kolommen, herstelt u met Ongedaan maken voordat u het document sluit.",
   "rollbackPreviewLabel": "Terugzetten naar en bewerken:",
   "rollbackBtn": "Terugzetten",
   "rollbackBtnTitle": "Zet terug naar dit bericht en bewerk het — dit bericht en alles erna verdwijnt uit het huidige gesprek (het origineel wordt als aftakking bewaard)",

@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "La conversazione attuale verrà prima salvata come ramo, poi verrà ripristinata a questo messaggio per consentirne la modifica e il reinvio.",
   "rollbackArchiveNote": "L'archivio appare nelle chat recenti con il titolo originale più \" · before rollback\" (prima del rollback) e rimane disponibile.",
   "rollbackDocTip": "Se l'assistente ha modificato documenti (Word/PPT) nei turni successivi, il contenuto dei file non verrà ripristinato automaticamente.",
-  "rollbackDocTipLink": "Le modifiche ai documenti da parte dell'IA vengono registrate come revisioni; usa Rifiuta revisioni nell'editor per ripristinare il testo originale.",
+  "rollbackDocTipLink": "La maggior parte delle modifiche al testo fatte dall'IA è tracciata e puoi rifiutarla nell'editor. Quelle che non lasciano traccia, come l'eliminazione di righe o colonne di una tabella, si ripristinano con Annulla prima di chiudere il documento.",
   "rollbackPreviewLabel": "Verrà ripristinato e modificato:",
   "rollbackBtn": "Ripristina",
   "rollbackBtnTitle": "Ripristina a questo messaggio e modificalo: questo messaggio e tutti i successivi lasciano la conversazione corrente (l'originale viene salvato come ramo)",

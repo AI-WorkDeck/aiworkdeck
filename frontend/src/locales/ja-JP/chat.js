@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "現在の会話はまずブランチとして保存され、その後このメッセージにロールバックされるため、編集して再送信できます。",
   "rollbackArchiveNote": "アーカイブは、元のタイトルに「 · before rollback」を付けた名前で最近のチャットに表示され、引き続き利用できます。",
   "rollbackDocTip": "アシスタントが後のターンでドキュメント（Word/PPT）を変更した場合、ファイルの内容は自動的にはロールバックされません。",
-  "rollbackDocTipLink": "AIによるドキュメントの編集は変更履歴（tracked changes）として記録されます。エディターの「Reject Changes」を使用して元のテキストに戻してください。",
+  "rollbackDocTipLink": "AIによる文字の変更の多くは変更履歴に残り、エディターで拒否できます。表の行や列の削除など履歴に残らない変更は、文書を閉じる前に「元に戻す」で復元してください。",
   "rollbackPreviewLabel": "次のメッセージに戻って編集します:",
   "rollbackBtn": "ロールバック",
   "rollbackBtnTitle": "このメッセージに戻って編集します — このメッセージ以降のすべてが現在の会話から外れます(元の会話はブランチとして保存されます)",
