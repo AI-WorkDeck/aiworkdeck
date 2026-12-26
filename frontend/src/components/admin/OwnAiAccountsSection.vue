@@ -541,7 +541,7 @@ export default {
 .own-ai-card {
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);
-  border-radius: 10px;
+  border-radius: var(--awd-radius-dialog, 8px);
   overflow: hidden;
 }
 
@@ -613,7 +613,7 @@ export default {
   padding: 0 10px;
   border: 1px solid var(--awd-border);
   border-radius: 6px;
-  background: var(--awd-surface-elevated, var(--awd-surface));
+  background: var(--awd-surface);
   color: var(--awd-text);
   font-size: 12.5px;
   box-sizing: border-box;
@@ -691,9 +691,9 @@ export default {
 /* Frosted glass skin (aurora-glass): translucent glass cards with crisp border */
 :global(html[data-skin-texture='frosted-glass']) .own-ai-card {
   background: var(--awd-glass);
-  border-color: var(--awd-glass-border, var(--awd-border));
+  border-color: var(--awd-border);
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
-  box-shadow: var(--awd-shadow-sm);
+  box-shadow: inset 0 1px 0 var(--awd-glass-border), var(--awd-shadow-sm);
 }
 </style>

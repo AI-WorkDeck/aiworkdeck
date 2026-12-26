@@ -602,7 +602,7 @@ export default {
   margin: 0;
   border-radius: 6px;
   border: 1px solid var(--awd-border);
-  background: var(--awd-surface-elevated, var(--awd-surface));
+  background: var(--awd-surface);
   color: var(--awd-text);
   font-size: 12px;
   font-weight: 500;
@@ -695,7 +695,7 @@ export default {
 
 .own-ai-editor {
   padding: 14px 16px;
-  background: var(--awd-surface-elevated, var(--awd-bg));
+  background: var(--awd-surface-2);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -749,7 +749,7 @@ export default {
   }
 
   &.is-selected {
-    background: var(--awd-surface-elevated, var(--awd-surface));
+    background: var(--awd-surface);
     color: var(--awd-text);
     box-shadow: var(--awd-shadow-sm);
   }
@@ -898,15 +898,5 @@ export default {
   .own-ai-field-row .own-ai-input {
     flex-basis: 100%;
   }
-}
-
-/* Dark theme: ensure expanded editor subtly contrasts with card surface */
-:global(html[data-theme='dark']) .own-ai-editor {
-  background: var(--awd-surface-2);
-}
-
-/* Frosted glass skin (aurora-glass): layered translucent surface without harsh boxes */
-:global(html[data-skin-texture='frosted-glass']) .own-ai-editor {
-  background: var(--awd-glass);
 }
 </style>
