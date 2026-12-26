@@ -13,6 +13,10 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 
 这轮只调整入口与列表承载，不迁移文件、记忆或项目 ID。项目切换继续经过原保存出口；当前项目选择不重建工作台。回归入口：`folder-entry-shell.test.mjs`、`welcome-tab.test.mjs`、`loose-files-workspace.test.mjs` 与 `check:nav:full`；下方旧日期实测记录保留为历史证据，旧 projects 面板描述以本节为准。
 
+## 视频教程入口（dev-board#2657）
+
+官网 `/<语言>/videos` 是唯一的视频合集，应用里只放链接。地址只由 `utils/videoGuides.js` 拼（当前站点 + 应用语言的官网语言段；国际站带 `?site=intl`，否则境内访客会被转去国内站），一律在系统浏览器打开。入口：`help.videos` 命令、欢迎页「视频教程」卡，以及 `VideoGuideLink` 四处——设置的手机端同步、录音列表空态、底稿空态、版本列表末尾。只在有一集正好回答那个问题时才加；`VIDEO_GUIDES` 的集号对应官网仓 `lib/videos.ts`。
+
 ## 团队知识库标签（dev-board#1895）
 
 `tabType:'vault'` 是全局单例（id `'vault'`），开在聚焦栏，`vaultTab.js` 零依赖方法组；已登记 `NON_FILE_TAB_TYPES`、`SINGLETON_TAB_TYPES`、`SERIALIZERS`、`LOCALIZED_NAME_KEYS`、图标 `GLYPHS.bookSearch`，左右两栏各一条 `<VaultWorkspace v-else-if>`。rail 键 `vault` 是**启动器**：`toggleLeftPane('vault')` 在无项目闸之后直接 `openVaultTab()` 并返回，不改左栏面板；因而进了 `NO_PROJECT_PANE_KEYS`。另有命令 `go.vault`（`wb:goVault`）与深链 `?tab=vault`。领域细节见 `team-vault.md`。

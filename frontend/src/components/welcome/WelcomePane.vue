@@ -6,7 +6,7 @@
     品牌标题 + tagline / lead（文案全部取 design/copy/brand-copy.json 已有的 onboarding.unlock.brand.*，不自创）
     开始：新建项目文件夹 / 打开已有文件夹 / 从团队案件库取一份案卷 / 加入或创建团队 / 凭访问码进入案卷（客户）
     最近：最多 8 条（最近打开优先，不足时按最近活动补齐，规则见 welcomeRecent.js）；「更多…」在本页展开全部目录
-    上手指南：三张卡，指向官网现有页面，在工作台内置浏览器标签里打开
+    上手指南：三张卡，指向官网现有页面，在工作台内置浏览器标签里打开（视频教程在系统浏览器里打开）
     底部：「启动时显示欢迎页」（本机记忆，默认开）+ 匿名使用统计的一行非阻塞提示（关掉后不再出现）
 
   动作的归宿：
@@ -160,7 +160,7 @@
               :key="g.key"
               class="welcome-guide-card"
               :data-guide="g.key"
-              @tap="$emit('open-url', g.url)"
+              @tap="openGuide(g)"
             >
               <text class="welcome-guide-title">{{ g.title }}</text>
               <text class="welcome-guide-desc">{{ g.desc }}</text>
@@ -204,6 +204,7 @@ import { getRecentProjectIds } from '@/utils/recentProjects.js'
 import { getCurrentUser } from '@/utils/auth.js'
 import { isDesktopHost, host } from '@/services/host.js'
 import { siteBaseUrl } from '@/utils/siteLinks.js'
+import { openVideoGuide } from '@/utils/videoGuides.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { ICONS } from '@/config/icons.js'
 import { buildRecentProjects } from './welcomeRecent.js'
@@ -306,7 +307,7 @@ export default {
       const base = siteBaseUrl() + '/' + (String(locale).toLowerCase().startsWith('zh') ? 'zh' : 'en')
       return [
         { key: 'start', title: this.$t('welcome.guideStart'), desc: this.$t('welcome.guideStartDesc'), url: base + '/start' },
-        { key: 'ai-edit', title: this.$t('welcome.guideAiEdit'), desc: this.$t('welcome.guideAiEditDesc'), url: base + '/videos' },
+        { key: 'videos', title: this.$t('welcome.guideVideos'), desc: this.$t('welcome.guideVideosDesc') },
         { key: 'plugin', title: this.$t('welcome.guidePlugin'), desc: this.$t('welcome.guidePluginDesc'), url: base + '/marketplace/plugins' },
       ]
     },
@@ -387,6 +388,11 @@ export default {
         console.warn('[WelcomePane] Model catalog unavailable', error)
         if (this.modelsState === 'failed' && this._modelsRetry) this._modelsRetry.failed()
       }
+    },
+    // The videos open in the browser, to be watched next to the app; the other two in a workbench tab
+    openGuide(guide) {
+      if (guide.key === 'videos') openVideoGuide()
+      else this.$emit('open-url', guide.url)
     },
     toggleModels() {
       this.showModelDropdown = !this.showModelDropdown

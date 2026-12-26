@@ -103,6 +103,8 @@
       </view>
     </template>
 
+    <view v-if="!loadError" class="timeline-guide"><VideoGuideLink guide="versions" /></view>
+
     <VersionNodeDetail
       v-if="selected"
       :project-id="projectId"
@@ -120,11 +122,12 @@
 import { versionAuthorLabel } from '@/utils/versionAuthor.js'
 import { getVersionTimeline, getDraftTimeline } from '@/services/api.js'
 import VersionNodeDetail from './VersionNodeDetail.vue'
+import VideoGuideLink from '@/components/VideoGuideLink.vue'
 import { formatDateTime } from '@/utils/projectHomeFormat.js'
 
 export default {
   name: 'VersionTimeline',
-  components: { VersionNodeDetail },
+  components: { VersionNodeDetail, VideoGuideLink },
   props: {
     projectId: { type: [String, Number], required: true },
     fileFilter: { type: Object, default: null },
@@ -290,6 +293,7 @@ $rail-draft-line: rgba(137, 168, 160, .45);
 
 .timeline { flex: 1; padding: 12rpx 0; }
 .timeline-empty { padding: 24rpx; color: var(--awd-text-3); font-size: 26rpx; }
+.timeline-guide { padding: 24rpx; }
 .timeline-error { padding: 24rpx; display: flex; align-items: center; gap: 16rpx; }
 .timeline-error-desc { font-size: 26rpx; color: var(--awd-danger-text); }
 .timeline-error-retry { font-size: 26rpx; color: var(--awd-text); text-decoration: underline; }

@@ -20,6 +20,7 @@ import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, isEnabled, labelOf } from '@
 import { getAppLanguage, getAppLanguagePreference, setAppLanguage, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { t, applyI18nLocale } from '@/i18n'
 import { runMenuUndoRedo } from '@/utils/undoRouting.js'
+import { openVideoGuide } from '@/utils/videoGuides.js'
 
 /** 工作台命令的事件名。project-overview 侧监听，自带活跃实例守卫。 */
 export const COMMAND_EVENT = 'awd:command'
@@ -202,6 +203,9 @@ async function runAppCommand(verb, arg) {
       return
     case 'openUrl':
       if (arg && host.shell && host.shell.openExternal) host.shell.openExternal(arg)
+      return
+    case 'openVideoGuides':
+      await openVideoGuide()
       return
     case 'viewLogs': {
       if (!(host.shell && host.shell.revealLogs)) return

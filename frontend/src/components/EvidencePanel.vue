@@ -38,6 +38,7 @@
       <view v-else-if="!links.length" class="ep-empty">
         <text class="ep-empty-t">{{ $t('evidence.empty') }}</text>
         <text class="ep-empty-s">{{ $t('evidence.emptyHint') }}</text>
+        <VideoGuideLink guide="evidence" />
       </view>
       <view v-else-if="!rows.length" class="ep-empty">
         <text class="ep-empty-t">{{ $t('evidence.emptyFiltered') }}</text>
@@ -121,6 +122,7 @@ import { WPS_INTERNAL_HTTP_LINK_BASE } from '@/config/workbenchActions.js'
 import { EVIDENCE_CHANGED_EVENT } from '@/utils/evidenceEvents.js'
 import { DOC_MUTATED_EVENT } from '@/utils/docEvents.js'
 import EvidenceTagPicker from './EvidenceTagPicker.vue'
+import VideoGuideLink from '@/components/VideoGuideLink.vue'
 import { evidenceTagLabel } from '@/utils/evidenceTags.js'
 import { resolveKeepText } from '@/composables/useEvidenceAnchors.js'
 
@@ -129,7 +131,7 @@ const STATUSES = ['all', ...STATUS_KEYS]
 
 export default {
   name: 'EvidencePanel',
-  components: { EvidenceTagPicker },
+  components: { EvidenceTagPicker, VideoGuideLink },
   emits: ['locate', 'count', 'changed'],
   props: {
     executor: { type: Object, default: null },
