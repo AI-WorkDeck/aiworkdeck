@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-22
+更新日期：2026-12-26
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -127,6 +127,8 @@
 **手机与助理对话、查看交办（实时转发，不落库）。** 你在手机端查看助理列表与交办状态，或与某个助理对话时，你发的话、助理的回答，以及助理与交办的名称、内容、所属案件名称、进展、花费和正在处理的文件名，经我们的云端在你的手机与你当前在线的电脑之间实时转发；对话由电脑处理并保存在电脑本机，云端只在内存中中转，不写入数据库、不存磁盘、不记录内容；电脑不在线时手机上只提示未在线。
 
 助理的设定与记忆只保存在你的电脑上；与该助理对话或它执行交办时，会作为上下文发给你选用的 AI 模型。
+
+AI 在案件里记住的习惯和事项，存在你的电脑上；项目在团队服务器上的，存在那台服务器上。对话时会发给你选用的 AI 模型。你可以随时查看、修改和删除。
 
 以上除案件库、明确开启的文件云端备份、手机日程和个人助理外，中转区里的文件都是「送达即删」：云端只做暂存，不做长期归档。
 
@@ -267,7 +269,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-22
+Last updated: 2026-12-26
 
 ## Part 1 — Platform services
 
@@ -363,6 +365,8 @@ The personal assistant additionally requires file backup consent and explicit cl
 **Talking to assistants and viewing standing instructions from mobile (live relay, no cloud storage).** When you view your assistants and the status of standing instructions on your phone, or chat with an assistant, what you say, the assistant's answers, and the names, content, matter names, progress and spend of assistants and standing instructions, as well as the name of the file being worked on, are relayed live through our cloud between your phone and your computer that is currently online. The conversation is handled by your computer and saved on it; the cloud only relays it in memory and does not write it to a database, store it on disk, or record its content. When your computer is offline, your phone only shows that it is offline.
 
 An assistant's profile and memories are saved only on your computer. When you chat with that assistant, or it carries out a standing instruction, they are sent as context to the AI model you have chosen.
+
+The habits and matter details the AI remembers in a matter are stored on your computer; for projects on a team server, on that server. They are sent to the AI model you chose when you chat. You can view, change and delete them at any time.
 
 Apart from the case library, explicitly enabled cloud file backups, mobile calendar snapshots and personal assistant data, files in the relay area are deleted on delivery: the cloud only stages them and is not a long-term archive.
 
