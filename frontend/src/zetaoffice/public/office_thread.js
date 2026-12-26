@@ -4967,8 +4967,18 @@ function scheduleNativeKeySelectionRefresh() {
   }, 60);
 }
 // keys: [{key:'RETURN'|..., shift, ch}]；key 缺省 = 纯字符（KeyCode 0）。
+// #2657 second block, failure 3: LibreOffice marks the document modified when a text edit of an EMPTY placeholder
+// (a click into it, nothing typed) handles a navigation key or ends on Esc (measured r16: 2 modified events on the
+// closing settle's Esc, 4 more for arrows, Home, End; the worker had reported no edit). A writable file was then saved
+// again on close and a read-only one asked about unsaved changes. Only while such keys are applied in a text edit of a
+// clean document nothing was typed into, the modify listener reports nothing and the flag is cleared again.
+let impressQuietKeys = 0;
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
+  let quiet = false;
+  if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
+    try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
+  }
   const source = ctrl.getFrame().getComponentWindow();
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -4986,7 +4996,11 @@ function postNativeKeys(keys) {
   // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
   // text box, another cell) or a command right behind could be handled first and the last key went nowhere
   // (headless r16: "HelloNo" saved for "HelloNow"). Measured about 2-5 ms a key.
-  drainNativeKeys();
+  if (quiet) impressQuietKeys++;
+  try {
+    drainNativeKeys();
+    if (quiet) { try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {} }
+  } finally { if (quiet) impressQuietKeys--; }
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
@@ -7118,6 +7132,7 @@ function installModifyListener(model) {
       // 所以在途只有读命令（白名单）或没有命令时：未修改 = 没有编辑，保留；已修改再按正文比对。
       // 在途有写命令（或认不出的命令）照旧立即作废。isModified 本来就要读（下面决定是否上报），不多花一次调用。
       if (exportInFlight || viewChangeInFlight) { invalidateParaIndex(); return; } // 视图切换/导出：原样作废（只读失效），不上报
+      if (impressQuietKeys) return; // a click-only PPT text edit handling navigation keys or Esc (see postNativeKeys)
       let modifiedNow = true;
       try { modifiedNow = !!model.isModified(); } catch (e) { modifiedNow = true; }
       try { keep = onlyReadsInFlight() && (!modifiedNow || indexStillMatchesBody()); } catch (e) { keep = false; }

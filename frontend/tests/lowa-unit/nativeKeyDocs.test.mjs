@@ -93,6 +93,8 @@ function build(kind, opts = {}) {
     noteImpressTyping: () => { seen.typedNotes = (seen.typedNotes || 0) + 1 },   // the export reads typed slides once (#2657)
     noteCalcTyping: () => { seen.calcNotes = (seen.calcNotes || 0) + 1 },   // the save checks the cell typed into last (#2657)
     drainNativeKeys: () => { seen.drains = (seen.drains || 0) + 1 },   // posted keys are applied inside the command (#2657)
+    impressTextEditState: () => false,
+
     Module: { resumeMainLoop() {
       assert.equal(seen.refreshScheduled, seen.wakes + 1, 'wake once after scheduling each complete input batch')
       seen.wakes++
@@ -102,7 +104,7 @@ function build(kind, opts = {}) {
     untrackedFinal: () => false, cellTextSelection: () => null,   // body text, changes recorded (review of #2320)
     acrossHiddenMark: (fn) => fn(),   // dev-board#2234 detour: final-view-joined-delete.test.mjs
   }
-  const body = consts + '\nlet keyRobot = null;\n' + HELPERS.map(topLevel).join('\n')
+  const body = consts + '\nlet keyRobot = null;\nlet impressEditTyped = false;\nlet impressQuietKeys = 0;\n' + HELPERS.map(topLevel).join('\n')
     + '\nconst EXEC = {\n' + ACTIONS.map(method).join('\n') + '\n};\nreturn EXEC;'
   const EXEC = new Function(...Object.keys(deps), body)(...Object.values(deps))
   return { EXEC, seen, componentWindow }
