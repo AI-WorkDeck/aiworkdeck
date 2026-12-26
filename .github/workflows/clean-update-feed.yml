@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Sign the update list of the clean (enterprise) edition (dev-board#1941).
+# Manual only. Publishes nothing: the signed manifest.json and .sig are left as a run artifact,
+# and putting them on the update server is a separate, deliberate step.
+# The private key stays in the Actions secret; no one handles it.
+name: Clean update list
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Latest clean version to announce (X.Y.Z)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build and sign the list
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          FEED_VERSION: ${{ inputs.version }}
+        run: node desktop/scripts/build-clean-feed.js --version "$FEED_VERSION" --out clean-feed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clean-update-feed
+          path: clean-feed/
+          if-no-files-found: error

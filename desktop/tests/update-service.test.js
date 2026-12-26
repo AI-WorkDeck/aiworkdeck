@@ -889,12 +889,12 @@ test('clean build: only the stamped feed, never the commercial one; no stamp = u
   assert.ok(!manifestUrls('cn').includes(url))
 })
 
-async function profileCheck(t, { stamp, manifestProfile, signWith = privateKey, keyFile = true }) {
+async function profileCheck(t, { stamp, manifestProfile, signWith = privateKey, keyFile = true, routes }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'upd-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const manifest = { schema: 1, latestMajor: '0.11', channels: { '0.11': { latest: '0.11.0', components: [] } } }
   if (manifestProfile) manifest.profile = manifestProfile
-  const { server, origin } = await serve(signedManifestRoutes(manifest, {}, signWith))
+  const { server, origin } = await serve(routes || signedManifestRoutes(manifest, {}, signWith))
   t.after(() => server.close())
   testEnv(t, origin, pubPem)
   if (!keyFile) delete process.env.CHECKBA_UPDATE_PUBKEY_FILE
@@ -917,6 +917,63 @@ test('clean build rejects a signed standard manifest; standard rejects a clean o
 
   s = await profileCheck(t, { stamp: {} })
   assert.notEqual(s.phase, 'error', String(s.error))
+})
+
+// The lists as CI writes them, not hand-made ones: clean (build-clean-feed) against public (build-patch-assets).
+const testKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' })
+const listRoutes = (dir) => ({
+  '/manifest.json': fs.readFileSync(path.join(dir, 'manifest.json')),
+  '/manifest.json.sig': fs.readFileSync(path.join(dir, 'manifest.json.sig'))
+})
+function tmpDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feed-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+test('clean list from CI: says only that 0.98.0 is the latest; clean build takes it, public build rejects it', async (t) => {
+  const { buildCleanFeed } = require('../scripts/build-clean-feed')
+  const out = tmpDir(t)
+  buildCleanFeed({ version: '0.98.0', outDir: out, signingKey: testKeyPem, publicKeyPem: pubPem })
+  const list = JSON.parse(fs.readFileSync(path.join(out, 'manifest.json'), 'utf8'))
+  delete list.generatedAt
+  assert.deepStrictEqual(list, {
+    schema: 1,
+    profile: 'clean',
+    latestMajor: '0.98',
+    majorDownloadPage: 'https://www.aiworkdeck.com/about',
+    channels: { '0.98': { latest: '0.98.0', components: [] } }
+  })
+
+  let s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' }, routes: listRoutes(out) })
+  assert.notEqual(s.phase, 'error', String(s.error))
+  s = await profileCheck(t, { stamp: {}, routes: listRoutes(out) })
+  assert.equal(s.phase, 'error')
+  assert.match(String(s.error), /profile clean != standard/)
+})
+
+test('public list from CI: clean build rejects it', async (t) => {
+  const dir = tmpDir(t)
+  for (const [rel, text] of [['app.jar', 'jar'], ['h5/index.html', '<html></html>'], ['zeta/editor.html', '<html></html>']]) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true })
+    fs.writeFileSync(path.join(dir, rel), text)
+  }
+  const built = spawnSync(process.execPath, [path.join(__dirname, '../scripts/build-patch-assets.js'),
+    '--version', '0.98.0', '--backend', path.join(dir, 'app.jar'), '--h5', path.join(dir, 'h5'),
+    '--zeta', path.join(dir, 'zeta'), '--out', path.join(dir, 'out')],
+  { env: { ...process.env, UPDATE_SIGNING_KEY: testKeyPem }, encoding: 'utf8' })
+  assert.equal(built.status, 0, built.stderr)
+
+  const s = await profileCheck(t, { stamp: { awdBuildProfile: 'clean' }, routes: listRoutes(path.join(dir, 'out')) })
+  assert.equal(s.phase, 'error')
+  assert.match(String(s.error), /profile standard != clean/)
+})
+
+test('clean list is not written when the key does not match the key in the app', (t) => {
+  const { buildCleanFeed } = require('../scripts/build-clean-feed')
+  const out = path.join(tmpDir(t), 'feed')
+  assert.throws(() => buildCleanFeed({ version: '0.98.0', outDir: out, signingKey: testKeyPem }), /不匹配/)
+  assert.ok(!fs.existsSync(out))
 })
 
 test('clean build verifies with the stamped key, not the built-in one', async (t) => {
