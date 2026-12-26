@@ -642,9 +642,8 @@ public class FileTools implements AgentToolComponent {
 
     /**
      * write_file 的新建分支：项目根目录与子文件夹（dev-board#1065，审计 T-07）同一条路。
-     * 文件夹必须属于当前项目；行由 {@link ProjectFileService#createOrUpdateFile} 建（物理路径服务端
-     * 按文件夹生成、同名在用即更新、名字只被旧内容占着时加编号），字节由 {@link ProjectFileService#overwriteTextContent} 落盘
-     *（回写大小、发版本信号）。
+     * 文件夹必须属于当前项目；登记与字节由 {@link ProjectFileService#writeFileContent} 一起写（物理路径服务端
+     * 按文件夹生成、同名在用即更新、名字只被旧内容占着时加编号，写不进去不留登记）。
      */
     private String writeProjectTextFile(String fileName, String content, Long projectId, Long parentFolderId) {
         if (projectId == null) {
@@ -661,14 +660,11 @@ public class FileTools implements AgentToolComponent {
                         + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";
             }
         }
-        String text = content == null ? "" : content;
         try {
-            ProjectFile pf = projectFileService.createOrUpdateFile(projectId, parentFolderId, fileName.trim(),
-                    getFileType(fileName), (long) text.getBytes(StandardCharsets.UTF_8).length,
-                    null, null, AGENT_USER_ID);
-            ProjectFile written = projectFileService.overwriteTextContent(projectId, pf.getId(), text, AGENT_USER_ID);
+            ProjectFile written = projectFileService.writeFileContent(projectId, parentFolderId, fileName.trim(),
+                    getFileType(fileName), (content == null ? "" : content).getBytes(StandardCharsets.UTF_8), AGENT_USER_ID);
             editorBridgeService.sendRefreshFilesAction();
-            return GeneratedFileLocation.createdResult(written != null ? written : pf, null);
+            return GeneratedFileLocation.createdResult(written, null);
         } catch (Exception e) {
             log.warn("write_file failed for {} (folder={})", LogSafe.chars(fileName), parentFolderId, e);
             return "Error writing file: " + e.getMessage();

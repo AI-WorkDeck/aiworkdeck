@@ -15,6 +15,7 @@ import com.checkba.service.mobile.CloudStorageQuotaService;
 import com.checkba.service.plugin.PluginHostFactory;
 import com.checkba.storage.LocalFileStorageService;
 import com.checkba.storage.ProjectStorageResolver;
+import com.checkba.storage.StorageException;
 import com.checkba.storage.StorageProperties;
 import com.checkba.storage.StorageServiceFactory;
 import com.checkba.version.WorkSessionService;
@@ -28,23 +29,31 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -107,7 +116,7 @@ class NewFileHeldPlaceTest {
     private TransactionTemplate transaction;
     private ProjectFileService service;
     private ProjectFileContentService content;
-    private LocalFileStorageService storage;
+    private BreakableStorage storage;
     private ProjectStorageResolver resolver;
     private FileTools tools;
     private PluginHostFactory plugins;
@@ -138,7 +147,7 @@ class NewFileHeldPlaceTest {
         properties.getLocal().setRootPath(temp.resolve("storage").toString());
         properties.getLocal().setTemplatePath(temp.resolve("missing.docx").toString());
         resolver = new ProjectStorageResolver(properties, projects);
-        storage = new LocalFileStorageService(resolver);
+        storage = new BreakableStorage(resolver);
         StorageServiceFactory factory = mock(StorageServiceFactory.class);
         when(factory.getStorageService()).thenReturn(storage);
         WorkSessionService sessions = mock(WorkSessionService.class);
@@ -274,6 +283,157 @@ class NewFileHeldPlaceTest {
         assertArrayEquals(OLD_TEXT, bytes(key("合同A.txt")));
         assertArrayEquals(expected(Action.UPLOAD), bytes(outcome.file.getFilePath()));
         assertArrayEquals(OLD_TEXT, restore(oldId, outcome.file));
+    }
+
+    @ParameterizedTest(name = "{0} / {1}")
+    @MethodSource("oldAndKinds")
+    @DisplayName("AI 计划稿的名字只被旧内容占着：加编号另存，旧内容不变，回收站里的能原样还原")
+    void aPlanNextToOldContentIsNumbered(Old old, Kind kind) throws Exception {
+        setUp(kind, false);
+        String otherPath = savePlan("Other", "another plan").getFilePath();
+        String folder = otherPath.substring(0, otherPath.lastIndexOf('/') + 1);
+        assertEquals("Other.md", otherPath.substring(folder.length()), "a free name is kept");
+        String oldPlan = "OLD-旧计划\n保留原字节";
+        Long oldId = null;
+        if (old == Old.RECYCLED) {
+            Long recycled = savePlan("Plan", oldPlan).getId();
+            tx(() -> { service.delete(recycled, USER); return null; });
+            oldId = recycled;
+        } else {
+            storage.save(folder + "Plan.md", new ByteArrayInputStream(oldPlan.getBytes(StandardCharsets.UTF_8)));
+        }
+
+        ProjectFile created = savePlan("Plan", NEW_TEXT);
+
+        byte[] oldBytes = oldPlan.getBytes(StandardCharsets.UTF_8);
+        byte[] newBytes = NEW_TEXT.getBytes(StandardCharsets.UTF_8);
+        byte[] oldAfter = bytes(folder + "Plan.md");
+        byte[] createdBytes = bytes(row(created.getId()).getFilePath());
+        byte[] restored = oldId == null ? null : restore(oldId, created);
+        Long recycledId = oldId;
+        assertAll(
+                () -> assertEquals("Plan (1).md", created.getName()),
+                () -> assertEquals(folder + "Plan (1).md", created.getFilePath()),
+                () -> assertEquals((long) newBytes.length, created.getFileSize()),
+                () -> assertArrayEquals(newBytes, createdBytes, "the new plan holds the new text"),
+                () -> assertArrayEquals(oldBytes, oldAfter, "the old bytes must not change"),
+                () -> { if (recycledId != null) assertArrayEquals(oldBytes, restored, "the restored plan holds the old bytes"); });
+    }
+
+    static Stream<Arguments> failedCreations() {
+        return Stream.of(Action.WRITE_FILE, Action.WRITE_FILE_IN_FOLDER).flatMap(action ->
+                Stream.of(null, Old.RECYCLED, Old.UNREGISTERED).flatMap(old ->
+                        Stream.of(Kind.values()).map(kind -> Arguments.of(action, old, kind))));
+    }
+
+    // 下面两条不包外层事务：工具在产品里就是这样调用服务的，回滚范围由服务自己的事务决定。
+    @ParameterizedTest(name = "{0} / {1} / {2}")
+    @MethodSource("failedCreations")
+    @DisplayName("write_file 新建时正文写不进去：不留登记、不留文件，旧内容不变；之后重试能写成")
+    void aFailedNewFileLeavesNothingBehind(Action action, Old old, Kind kind) throws Exception {
+        setUp(kind, action.inFolder);
+        if (old != null) hold(action.name, action.type(), old, OLD_TEXT);
+        List<Long> rowsBefore = allRowIds();
+        Map<String, String> diskBefore = disk();
+        FileTools production = toolsWithServiceTransactions();
+
+        storage.broken = true;
+        String result = production.write_file(action.name, NEW_TEXT, projectId, parentId, "create", null);
+        storage.broken = false;
+        List<Long> rowsAfter = allRowIds();
+        Map<String, String> diskAfter = disk();
+
+        assertAll(
+                () -> assertTrue(result.startsWith("Error"), result),
+                () -> assertEquals(1, storage.failures, "the content write must have been reached and failed"),
+                () -> assertEquals(rowsBefore, rowsAfter, "no row may be added"),
+                () -> assertEquals(diskBefore, diskAfter, "nothing on disk may change"));
+        var retried = new ObjectMapper().readTree(
+                production.write_file(action.name, NEW_TEXT, projectId, parentId, "create", null));
+        assertEquals(old == null ? action.name : numbered(action.name), retried.path("file_name").asText());
+        assertArrayEquals(expected(action), bytes(row(retried.path("db_id").asLong()).getFilePath()));
+    }
+
+    @ParameterizedTest(name = "{0} / {1}")
+    @MethodSource("writeFileAndKinds")
+    @DisplayName("write_file 更新在用的同名文件时正文写不进去：原文件的内容与登记的大小都不变")
+    void aFailedUpdateKeepsTheFileAndItsSize(Action action, Kind kind) throws Exception {
+        setUp(kind, action.inFolder);
+        ProjectFile live = seed(action.name, action.type(), OLD_TEXT);
+        List<Long> rowsBefore = allRowIds();
+        Map<String, String> diskBefore = disk();
+
+        storage.broken = true;
+        String result = toolsWithServiceTransactions().write_file(action.name, NEW_TEXT, projectId, parentId, "create", null);
+        List<Long> rowsAfter = allRowIds();
+        Map<String, String> diskAfter = disk();
+
+        assertAll(
+                () -> assertTrue(result.startsWith("Error"), result),
+                () -> assertEquals(1, storage.failures, "the content write must have been reached and failed"),
+                () -> assertEquals((long) OLD_TEXT.length, row(live.getId()).getFileSize()),
+                () -> assertArrayEquals(OLD_TEXT, bytes(live.getFilePath())),
+                () -> assertEquals(rowsBefore, rowsAfter),
+                () -> assertEquals(diskBefore, diskAfter));
+    }
+
+    static Stream<Arguments> writeFileAndKinds() {
+        return Stream.of(Action.WRITE_FILE, Action.WRITE_FILE_IN_FOLDER)
+                .flatMap(action -> Stream.of(Kind.values()).map(kind -> Arguments.of(action, kind)));
+    }
+
+    private ProjectFile savePlan(String name, String text) {
+        return tx(() -> service.saveArtifactFile(projectId, "conv-plan", name, text, USER));
+    }
+
+    /** 服务方法上的 @Transactional 在这里真的生效（本类里的 service 是直接 new 的，没有代理）。 */
+    private FileTools toolsWithServiceTransactions() {
+        ProxyFactory proxy = new ProxyFactory(service);
+        proxy.setProxyTargetClass(true);
+        proxy.addAdvice(new TransactionInterceptor((TransactionManager) transactions, new AnnotationTransactionAttributeSource()));
+        return new FileTools((ProjectFileService) proxy.getProxy(), files, mock(EditorBridgeService.class), null, resolver,
+                null, null, null, null);
+    }
+
+    /** 含回收站里的。 */
+    private List<Long> allRowIds() {
+        return files.findByProjectId(projectId).stream().map(ProjectFile::getId).sorted().toList();
+    }
+
+    /** 磁盘上全部文件（含临时文件）的路径与内容。 */
+    private Map<String, String> disk() throws Exception {
+        Map<String, String> out = new TreeMap<>();
+        try (Stream<Path> paths = Files.walk(temp)) {
+            for (Path path : paths.filter(Files::isRegularFile).toList()) {
+                out.put(temp.relativize(path).toString(), java.util.Base64.getEncoder().encodeToString(Files.readAllBytes(path)));
+            }
+        }
+        return out;
+    }
+
+    /** broken 时正文写到第 5 个字节报错，走真实的落盘代码。 */
+    private static final class BreakableStorage extends LocalFileStorageService {
+        private boolean broken;
+        private int failures;
+
+        private BreakableStorage(ProjectStorageResolver resolver) { super(resolver); }
+
+        @Override
+        public String save(String fileId, InputStream content) throws StorageException {
+            if (!broken) return super.save(fileId, content);
+            try {
+                return super.save(fileId, new InputStream() {
+                    private int left = 4;
+                    @Override public int read() throws IOException {
+                        if (left-- > 0) return content.read();
+                        throw new IOException("no space left");
+                    }
+                });
+            } catch (StorageException e) {
+                failures++;
+                throw e;
+            }
+        }
     }
 
     /** 让旧内容占住这个名字；在回收站里的返回它的 id，没登记的返回 null。 */

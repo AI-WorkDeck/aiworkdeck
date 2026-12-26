@@ -353,6 +353,23 @@ public class ProjectFileService {
                 content, metaJson);
     }
 
+    /**
+     * write_file：同名文件在用就就地覆盖内容（先写正文、写成了才改大小），否则一次建好带内容的文件，
+     * 名字只被旧内容占着时加编号。正文写不进去时整笔回滚，不留登记。
+     */
+    @Transactional
+    public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
+                                        Long userId) {
+        parentId = resolveParentId(projectId, parentId);
+        Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
+                projectId, parentId, name.trim());
+        if (existing.isPresent()) {
+            requireManagedFile(existing.get());
+            return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
+        }
+        return createFileWithContent(projectId, parentId, name, fileType, userId, ConflictPolicy.FAIL, content, null);
+    }
+
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
                                            Long fileSize, String filePath, String wpsFileId, Long userId,
                                            ConflictPolicy policy, byte[] content, String metaJson) {
@@ -2305,6 +2322,10 @@ public class ProjectFileService {
             // 创建新文件
             if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId,
                     content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+            // 名字只被旧内容占着：加编号另放，旧内容不动
+            if (nameHeldByOldContent(projectId, convFolder.getId(), finalName)) {
+                finalName = resolveConflictingName(projectId, convFolder.getId(), finalName);
+            }
             String logicalPath = "AI Assistant Files/" + convFolder.getName() + "/" + finalName;
             String physicalPath = buildPhysicalPath(projectId, convFolder.getId(), finalName);
             
