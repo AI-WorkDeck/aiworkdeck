@@ -198,29 +198,29 @@ test('R2: the engine says the text edit did not end: the close keeps the documen
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
 })
 
-test('R3: Cmd+S with an engine that does not answer: the bar does not keep saying saved; no export, no retry loop', async () => {
+test('R3/finding 1: Cmd+S on a clean editor with an engine that does not answer: false, but no failure state; no export, no retry loop', async () => {
   let exports = 0, sends = 0
   const vm = makeVm((msg) => { sends++; if (msg.action === 'export_document') exports++ /* never answers */ }, { savedThisSession: true })
   assert.equal(vm.saveStateText, 'editor.status.saved')
   const t0 = Date.now()
   assert.equal(await vm.retrySave(), false)
   assert.ok(Date.now() - t0 >= 4900)
-  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
-  assert.equal(vm.statusKey, 'saveFailed', 'the retry link shows')
+  assert.equal(!!vm.latestUnsaved, false, 'a harmless timeout on a clean editor is not "latest not saved"')
+  assert.equal(vm.statusKey, 'ready', 'checkpoint restore is not blocked by it')
   assert.equal(exports, 0)
   assert.equal(vm._saveRetryTimer || null, null, 'no automatic retry')
   await new Promise(r => setTimeout(r, 50))
   assert.equal(sends, 1)
 })
 
-test('F5: after a Cmd+S whose settle timed out, a settled retry with nothing unsaved clears "not saved"', async () => {
+test('F5: after a closing flush whose settle timed out, a settled retry with nothing unsaved clears "not saved"', async () => {
   let settles = 0, exports = 0
   const vm = makeVm((msg, emit) => {
     if (msg.action === 'export_document') exports++
     if (isSettle(msg) && ++settles === 1) return // the first settle never answers (relay times out)
     emit(result(msg, isSettle(msg) ? { success: true, kind: 'impress', settled: true } : { success: true, bytes: [1] }))
   }, { savedThisSession: true })
-  assert.equal(await vm.retrySave(), false)
+  assert.equal(await vm.flushSave({ final: true }), false)
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
   assert.equal(await vm.retrySave(), true)
   assert.equal(vm.latestUnsaved, false)
@@ -242,7 +242,7 @@ test('F5: a retry that settles but still has a failed upload keeps the failure',
   assert.equal(vm.dirty, true)
 })
 
-test('B1: Cmd+S settle timeout → checkpoint restore refused; a settled clean retry → status and checkpoint restore corrected', async () => {
+test('B1/finding 1: a clean Cmd+S settle timeout does not refuse checkpoint restore', async () => {
   let settles = 0, exports = 0
   const vm = makeVm((msg, emit) => {
     if (msg.action === 'export_document') exports++
@@ -250,14 +250,35 @@ test('B1: Cmd+S settle timeout → checkpoint restore refused; a settled clean r
     emit(result(msg, isSettle(msg) ? { success: true, kind: 'writer', settled: true } : { success: true, bytes: [1] }))
   }, { savedThisSession: true })
   assert.equal(await vm.retrySave(), false)
-  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
-  assert.equal(await vm.prepareCheckpointRestore('r-timeout'), false, 'refused while the latest input is not known to be saved')
-  vm._reloading = false; vm._checkpointRestoreId = null
-  assert.equal(await vm.retrySave(), true)
-  assert.equal(vm.saveStateText, 'editor.status.saved')
   assert.equal(vm.statusKey, 'ready')
-  assert.equal(await vm.prepareCheckpointRestore('r-after-retry'), true, 'no export or upload happened: nothing uncertain left')
+  assert.equal(await vm.prepareCheckpointRestore('r-timeout'), true, 'nothing was dirty and no upload happened')
   assert.equal(exports, 0)
+})
+
+test('finding 1: an LRU-style flush with a wait budget on a clean editor times out: not marked failed, not reloadFailed by a checkpoint restore', async () => {
+  const vm = makeVm(() => { /* never answers */ }, { savedThisSession: true })
+  assert.equal(await vm.flushSave({ timeoutMs: 200 }), false)
+  await new Promise(r => setTimeout(r, 5200)) // let the settle itself time out behind the budget
+  assert.equal(vm.statusKey, 'ready')
+  assert.equal(!!vm.latestUnsaved, false)
+  assert.equal(await vm.prepareCheckpointRestore('r-after-evict'), true)
+  assert.equal(vm.statusKey === 'reloadFailed', false)
+})
+
+test('finding 1: a closing flush whose settle times out still says the latest is not saved', async () => {
+  const vm = makeVm(() => { /* never answers */ }, { savedThisSession: true })
+  assert.equal(await vm.flushSave({ final: true }), false)
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(vm.statusKey, 'saveFailed')
+  assert.equal(await vm.prepareCheckpointRestore('r-after-close-timeout'), false)
+})
+
+test('finding 1: a dirty editor whose composition does not commit still says the latest is not saved', async () => {
+  const vm = makeVm((msg, emit) => emit(result(msg, msg.action === 'export_document' ? { success: true, bytes: [1] } : { success: true, settled: true })),
+    { dirty: true, _imeComposing: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(vm.statusKey, 'saveFailed')
 })
 
 test('B1: an upload that failed stays protected: a settled retry does not let checkpoint restore through', async () => {

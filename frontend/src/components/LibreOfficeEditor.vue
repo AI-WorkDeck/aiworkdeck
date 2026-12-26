@@ -3553,6 +3553,7 @@ export default {
       if (this._saveDiscarded) return false
       // a clean-looking editor asks the engine first (Cmd+S right after the click that committed the typing); a final
       // flush always does, dirty or not; a dirty ordinary flush still waits for a composition to commit
+      const wasDirty = this.dirty
       let settled = true
       if (final || !this.dirty) settled = await this.settleEngineInput({ final })
       else settled = await this.waitImeCommitted()
@@ -3565,7 +3566,10 @@ export default {
         if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
         if (!ok || this.dirty) return false
       }
-      if (!settled) { this.markLatestUnsaved(); return false }
+      // a clean editor's ordinary flush (Cmd+S, LRU eviction, insight prep) that could not confirm the engine's input
+      // only reports false: a harmless timeout there must not turn the bar failed and block checkpoint restore (input
+      // that does arrive later reports modified and saves as usual). Closing or a dirty editor stays protected.
+      if (!settled) { if (final || wasDirty) this.markLatestUnsaved(); return false }
       if (this._saveDiscarded) return false
       // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
       // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved
