@@ -33,14 +33,14 @@ test('e2e 锚点：根类名 profile-header + 输入框类名 profile-field-inpu
 
 test('props 契约', () => {
   assert.match(SRC, /projectId:\s*\{\s*type:\s*Number,\s*required:\s*true\s*\}/)
-  assert.match(SRC, /projectName:\s*\{\s*type:\s*String,\s*default:\s*''\s*\}/)
+  assert.ok(!SRC.includes('projectName'), '项目名在顶栏，这里不重复')
   assert.match(SRC, /fields:\s*\{\s*type:\s*Array,\s*default:\s*\(\)\s*=>\s*\[\]\s*\}/)
   assert.match(SRC, /canEdit:\s*\{\s*type:\s*Boolean,\s*default:\s*false\s*\}/)
 })
 
-test('emits save 已声明且 payload 是 {fieldKey, value}', () => {
+test('emits save 已声明且 payload 是 {projectId, fieldKey, value}', () => {
   assert.match(SRC, /emits:\s*\['save'\]/)
-  assert.match(SRC, /\$emit\('save',\s*\{\s*fieldKey:[^}]*value:[^}]*\}\s*\)/)
+  assert.match(SRC, /\$emit\('save',\s*\{\s*projectId: this\.editingProject,\s*fieldKey:[^}]*value:[^}]*\}\s*\)/)
 })
 
 test('labels follow the UI language by fieldKey; the server label is only the fallback (D4)', () => {
@@ -66,10 +66,10 @@ test('every locale names all five profile fields; zh-CN matches the backend labe
   }
 })
 
-test('不自己补齐或排序 fields（服务端保证恒 5 条顺序固定）', () => {
-  assert.match(SRC, /v-for="f in fields"/)
-  assert.ok(!SRC.includes('.sort('), '不许排序')
-  assert.ok(!SRC.includes('FIELD_ORDER'), '不许在前端复制一份字段顺序表')
+test('不自己补齐 fields；顺序只有 overviewNext.js 一个出处', () => {
+  assert.match(SRC, /v-for="f in editFields"/)
+  assert.ok(SRC.includes('PROFILE_EDIT_ORDER'))
+  assert.ok(!SRC.includes('FIELD_ORDER = '), '组件里不许再写一份顺序表')
 })
 
 test('行内编辑而不是弹窗（awd-* 样式没有集中定义）', () => {
@@ -81,14 +81,9 @@ test('行内编辑而不是弹窗（awd-* 样式没有集中定义）', () => {
   assert.ok(!SRC.includes('uni.showModal'))
 })
 
-test('值没变就不发请求（blur 与 confirm 会各触发一次）', () => {
-  assert.ok(SRC.includes('if (value === beforeValue) return'))
-})
-
-test('A 期不渲染「重新分析」死按钮，且标注了 Plan 2 要改回 AI 引导', () => {
+test('不渲染「重新分析」死按钮', () => {
   assert.ok(!CODE.includes('重新分析'))
   assert.ok(!CODE.includes('analyze'))
-  assert.ok(SRC.includes('Plan 2 上线 AI 抽取后'), '空态文案是切片裁剪的有意偏离，必须留标注')
 })
 
 test('ai / default 都弱化标记，走 profileFieldHint', () => {
@@ -96,11 +91,11 @@ test('ai / default 都弱化标记，走 profileFieldHint', () => {
   assert.match(SRC, /profile-field-weak/)
 })
 
-test('空态引导 + 事项类型下拉用 MATTER_TYPES', () => {
+test('没填的不逐行写「未填写」，只给一个入口；事项类型下拉用 MATTER_TYPES', () => {
   assert.match(SRC, /import\s*\{\s*MATTER_TYPES\s*\}\s*from\s*'@\/config\/matterTypes\.js'/)
-  assert.match(SRC, /isProfileEmpty/)
-  assert.ok(ZH.includes('这份案卷的档案还是空的'), '文案已迁 locale')
-  assert.ok(SRC.includes('profileEmptyGuideDesc'), '组件要引用该 key')
+  assert.ok(!SRC.includes('notFilled') && !SRC.includes('profileEmptyGuideDesc'))
+  assert.match(SRC, /v-if="canEdit && !stale" type="button" class="profile-link profile-edit-btn"/)
+  assert.ok(ZH.includes("fillProfile: '补充案件信息'") && ZH.includes("editProfile: '编辑案件信息'"))
 })
 
 test('禁 emoji + 浅色', () => {
@@ -108,15 +103,9 @@ test('禁 emoji + 浅色', () => {
   assert.ok(!SRC.includes('#212629'))
 })
 
-// 修复轮 1：commitEdit 是乐观退出（emit 后立刻清空编辑态），保存失败时草稿会
-// 随之丢失。restoreEdit 是父级容器在保存失败 catch 里的恢复入口。
-test('保存失败时的恢复入口：restoreEdit(fieldKey, value) 存在，重新进入该字段编辑态、draft 是传入的失败值', () => {
-  const m = SRC.match(/restoreEdit\(fieldKey,\s*value\)\s*\{([\s\S]*?)\n\s*\},/)
-  assert.ok(m, 'restoreEdit(fieldKey, value) 方法应存在')
-  assert.match(m[1], /this\.editingKey\s*=\s*fieldKey/)
-  assert.match(m[1], /this\.draft\s*=\s*value/)
-})
-
-test('留了路标注释：父级容器必须在保存失败的 catch 里调用 restoreEdit，否则用户输入会丢', () => {
-  assert.ok(SRC.includes('父级容器必须在保存失败的 catch 里调用它，否则用户输入会丢'))
+test('两种输入框都收得下后端那一列的长度：uni 的 input 不写 maxlength 只收 140 字，多出来的悄悄截掉', () => {
+  const java = readFileSync(new URL('../../../backend/src/main/java/com/checkba/model/entity/ProjectProfileField.java', import.meta.url), 'utf8')
+  const column = java.match(/@Column\(length = (\d+)\)\s+private String fieldValue;/)[1]
+  const boxes = [...CODE.matchAll(/class="profile-field-input[^>]*?maxlength="(\d+)"/g)].map((m) => m[1])
+  assert.deepEqual(boxes, [column, column])
 })

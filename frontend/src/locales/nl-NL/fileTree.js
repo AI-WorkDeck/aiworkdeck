@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "Verplaatst naar de hoofdmap",
   "importSuccessCount": "{count} item(s) geïmporteerd",
   "importPartialResult": "{success} geslaagd, {fail} mislukt",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "In totaal {count} bestanden niet geïmporteerd",
   "importFileFailedRetry": "Bestand importeren mislukt, probeer het opnieuw",
   "importFailed": "Importeren mislukt",
   "importDropUnreadable": "De bron leverde geen leesbaar bestand. Sla het op uw computer op en sleep het vanuit de map.",

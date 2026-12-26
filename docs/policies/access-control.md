@@ -19,7 +19,7 @@
 - **口令**：BCrypt 哈希（`UserService`）；早期明文口令在登录时原地升级。
 - **双因素认证**：支持 TOTP（RFC 6238，`TotpService`、`SecondFactorService`），用户自愿开启；管理员可重置他人 TOTP（`/api/auth/totp/reset/{targetUserId}`）。【待确认】是否对管理员账户强制开启。
 - **单点登录**：不支持 SAML / OIDC / LDAP。
-- **防暴力破解**：`AuthAbuseGuard`，登录失败 5 次锁定 10 分钟，并限制注册、验证码发送与成员查询的频率。计数在单实例内存中，多实例部署需要在 nginx 层另加 `limit_req`。
+- **防暴力破解**：`AuthAbuseGuard`，登录失败 5 次锁定 10 分钟，并限制注册、验证码发送与成员查询的频率。计数在后端进程的内存中，重启后清零；目前只支持单个后端进程。nginx 层可另加 `limit_req` 作为前置限频。
 - **角色**：
   - 全局角色：`USER`、`ADMIN`、`CLIENT`。
   - 项目角色（`ProjectMember.role`）：负责人 OWNER、案件管理员 ADMIN、协作人 PARTICIPANT、只读 READ_ONLY、客户 CLIENT_NAMED / CLIENT_GENERIC。逻辑在 `ProjectMemberService`；删除项目仅限创建者。

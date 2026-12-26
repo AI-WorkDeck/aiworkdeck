@@ -1,64 +1,54 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="activity-feed">
-    <view v-if="loading" class="activity-hint">{{ $t('projects.activityLoadingHint') }}</view>
-
-    <view v-else-if="unavailable" class="activity-guide">
-      <text class="activity-guide-title">{{ $t('projects.noVersionHistoryTitle') }}</text>
-      <text class="activity-guide-desc">{{ $t('projects.noVersionHistoryDesc') }}</text>
+  <view v-if="rows.length" class="activity-feed">
+    <text class="activity-heading" role="heading" aria-level="2">{{ $t('projects.activitySectionTitle') }}</text>
+    <view v-for="row in rows" :key="row.key" class="activity-row">
+      <view class="activity-dot" :class="row.dotClass"></view>
+      <component
+        :is="row.conversationId ? 'button' : 'div'"
+        :type="row.conversationId ? 'button' : null"
+        class="activity-body"
+        :class="{ 'is-link': row.conversationId }"
+        @click="row.conversationId && $emit('open-conversation', row.conversationId)"
+      >
+        <span class="activity-title">{{ row.title }}</span>
+        <span class="activity-time">{{ row.time }}</span>
+      </component>
     </view>
-
-    <view v-else-if="!rows.length" class="activity-guide">
-      <text class="activity-guide-title">{{ $t('projects.noActivityTitle') }}</text>
-      <text class="activity-guide-desc">{{ $t('projects.noActivityDesc') }}</text>
-    </view>
-
-    <view v-else class="activity-rows">
-      <view v-for="row in rows" :key="row.key" class="activity-row" :class="{ 'is-link': row.conversationId }"
-        :role="row.conversationId ? 'button' : undefined" :tabindex="row.conversationId ? 0 : undefined"
-        @tap="row.conversationId && $emit('open-conversation', row.conversationId)"
-        @keydown.enter="row.conversationId && $emit('open-conversation', row.conversationId)">
-        <view class="activity-dot" :class="row.dotClass"></view>
-        <view class="activity-body">
-          <text class="activity-title">{{ row.title }}</text>
-          <text class="activity-time">{{ row.time }}</text>
-        </view>
-      </view>
-    </view>
+    <component :is="'button'" v-if="merged.more" type="button" class="activity-more" @click="$emit('view-all')">{{ $t('projects.next.viewAll') }}</component>
   </view>
 </template>
 
 <script>
-// 概览页动态块。主源是版本时间线，副源是后台 AI 任务。
+// 概览左栏的「动态」：版本时间线、后台 AI 任务、已完成的任务，按时间倒序合成一条，最多 5 行。
+// 一条都没有（含客户身份、没开版本记录）整组不渲染，不放引导。
 //
-// 两条硬约束：
-// 1) 不标注 AI/人：authorName 的 "AI WorkDeck" 有两个语义相反的来源，
-//    VersionEntry 也不带 email，拿它区分只会误导。
-// 2) unavailable=true 不是防御性编程：VersionController.requireMember:562-564 在
-//    hasReadPermission 通过后还显式拒 CLIENT，客户身份进概览页一定拿到 {code:1}；
-//    另外若后端仍未做「未开仓早退回空 versions」那条修复，未开启版本记录的项目
-//    也会走这里。两种情况都必须是中性引导态而不是报错。
+// 不标注 AI/人：版本作者名里的 "AI WorkDeck" 有两个语义相反的来源，拿它区分只会误导。
 //
 // 标题原样渲染，能容纳时间线的 6 种文案形状（含带空格的「8 月 8 日下午的工作」）。
 import { versionTitle, formatActivityTime, runStatusLabel, runStatusDotClass } from '@/utils/projectHomeFormat.js'
+import { mergeActivity } from '@/components/project-home/overviewNext.js'
 
 export default {
   name: 'ActivityFeed',
   props: {
     versions: { type: Array, default: () => [] },
     backgroundRuns: { type: Array, default: () => [] },
-    loading: { type: Boolean, default: false },
-    unavailable: { type: Boolean, default: false },
+    // 项目任务（taskStore 的缓存原样传入），只有已完成的会出现
+    tasks: { type: Array, default: () => [] },
     // 概览页已加载的 AI 对话：后台任务按 conversationId 对上标题，可点开（巡检 1203-0510）。
     // 对不上的（诉讼可视化等专属会话不进普通历史）保持原样、不可点，不能交给普通 AI 面板接管。
     conversations: { type: Array, default: () => [] },
   },
-  emits: ['open-conversation'],
+  emits: ['open-conversation', 'view-all'],
   computed: {
+    merged() {
+      return mergeActivity({ versions: this.versions, runs: this.backgroundRuns, tasks: this.tasks })
+    },
     rows() {
       const titles = new Map((this.conversations || []).map((c) => [String(c.conversationId), c.title]))
-      const runs = (this.backgroundRuns || []).map((r) => {
+      const runRow = (r) => {
         if (r.kind === 'assignment') {
           const status = runStatusLabel(r.status)
           const name = typeof r.title === 'string' ? r.title.trim() : ''
@@ -88,68 +78,59 @@ export default {
           dotClass: runStatusDotClass(r.status),
           conversationId: convName ? r.conversationId : null,
         }
+      }
+      return this.merged.rows.map(({ kind, item }) => {
+        if (kind === 'run') return runRow(item)
+        const done = kind === 'done'
+        return {
+          key: done ? 'done-' + item.id : 'ver-' + item.sha,
+          title: done ? this.$t('projects.next.completedActivity', { title: item.title || '' }) : versionTitle(item),
+          time: formatActivityTime(done ? item.updatedAt : item.when),
+          dotClass: '',
+          conversationId: null,
+        }
       })
-      const vers = (this.versions || []).map((v) => ({
-        key: 'ver-' + v.sha,
-        title: versionTitle(v),
-        time: formatActivityTime(v.when),
-        dotClass: '',
-      }))
-      return runs.concat(vers)
     },
   },
 }
 </script>
 
 <style scoped>
-.activity-hint {
-  font-size: 13px;
-  color: var(--awd-text-2);
+.activity-feed {
+  padding: var(--awd-space-2) var(--awd-panel-pad-x) var(--awd-space-3);
 }
 
-.activity-guide-title {
+/* 上面有案件信息才需要分隔线 */
+* + .activity-feed {
+  border-top: 1px solid var(--awd-border-subtle);
+}
+
+.activity-heading {
   display: block;
-  font-size: 13px;
-  font-weight: 600;
   color: var(--awd-text);
-}
-
-.activity-guide-desc {
-  display: block;
-  margin-top: 4px;
-  font-size: 12px;
-  line-height: 19px;
-  color: var(--awd-text-2);
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  line-height: var(--awd-control-sm);
 }
 
 .activity-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--awd-border-subtle);
+  gap: var(--awd-space-2);
+  padding: 6px 0;
 }
 
-.activity-row.is-link {
-  cursor: pointer;
-}
-
-.activity-row.is-link:hover .activity-title,
-.activity-row.is-link:focus-visible .activity-title {
-  color: var(--awd-accent);
-}
-
-.activity-row:last-child {
-  border-bottom: none;
+.activity-row + .activity-row {
+  border-top: 1px solid var(--awd-border-subtle);
 }
 
 .activity-dot {
-  width: 7px;
-  height: 7px;
-  margin-top: 6px;
-  border-radius: 50%;
-  background: var(--awd-surface-3);
   flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--awd-border-strong);
 }
 
 .activity-dot.dot-running {
@@ -169,37 +150,53 @@ export default {
   min-width: 0;
 }
 
+.activity-body.is-link,
+.activity-more {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 /* 标题一律不压缩空白：未命名工作的默认名带空格，压掉就成错别字 */
 .activity-title {
   display: block;
-  font-size: 13px;
-  line-height: 20px;
   color: var(--awd-text);
+  font-size: var(--awd-font-size-body);
+  line-height: var(--awd-line-height-ui);
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.activity-body.is-link:hover .activity-title {
+  color: var(--awd-accent-text);
 }
 
 .activity-time {
   display: block;
-  margin-top: 2px;
-  font-size: 11px;
   color: var(--awd-text-2);
+  font-size: var(--awd-panel-fs);
+  line-height: var(--awd-line-height-ui);
 }
 
-/* 响应祖先 .project-home-pane 的实际渲染宽度，见 project-home-pane.scss 的注释 */
-@container home-pane (max-width: 359px) {
-  .activity-row {
-    gap: 8px;
-    padding: 6px 0;
-  }
+.activity-more {
+  min-height: var(--awd-control-sm);
+  color: var(--awd-accent-text);
+  font-size: var(--awd-font-size-body);
+}
 
-  .activity-title {
-    font-size: 12px;
-    line-height: 18px;
-  }
+.activity-more:hover {
+  text-decoration: underline;
+}
 
-  .activity-time {
-    font-size: 10px;
-  }
+.activity-body.is-link:focus-visible,
+.activity-more:focus-visible {
+  outline: var(--awd-focus-width) solid var(--awd-accent-text);
+  outline-offset: var(--awd-focus-offset);
+  border-radius: var(--awd-radius-sm);
 }
 </style>

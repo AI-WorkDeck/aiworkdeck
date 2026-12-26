@@ -4,12 +4,16 @@
 package com.checkba.repository;
 
 import com.checkba.model.entity.ProjectTask;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 任务仓储（dev-board #49）。
@@ -59,6 +63,23 @@ public interface ProjectTaskRepository extends JpaRepository<ProjectTask, Long> 
     List<ProjectTask> findByProjectIdInAndStatus(
             @Param("projectIds") List<Long> projectIds,
             @Param("status") String status);
+
+    /** 这个 uid 的任务在哪里：行为 [id, projectId]，不限项目。uid 列没有索引，只在完成 / 撤销下一步时查。 */
+    @Query("SELECT t.id, t.projectId FROM ProjectTask t WHERE t.uid = :uid")
+    List<Object[]> findIdAndProjectIdByUid(@Param("uid") String uid);
+
+    /** 按主键锁一行（不按 uid 锁：没有索引的条件在 MySQL 上会锁住扫过的每一行）。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM ProjectTask t WHERE t.id = :id")
+    Optional<ProjectTask> lockById(@Param("id") Long id);
+
+    /**
+     * 让两个时间在库里完全相同：插入时它们各取一次当前时间，会差几微秒。此后任何一次修改都会推进 updatedAt，
+     * 于是「updatedAt 等于 createdAt」就是「建出后没有再改过」。
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("UPDATE ProjectTask t SET t.updatedAt = t.createdAt WHERE t.id = :id")
+    int markUntouched(@Param("id") Long id);
 
     /** 律所客户档案「最近往来」：每个项目在 today 及以前最后一次会议/开庭日程，行为 [projectId, max(dueDate)]。 */
     @Query("SELECT t.projectId, MAX(t.dueDate) FROM ProjectTask t WHERE t.projectId IN :projectIds "

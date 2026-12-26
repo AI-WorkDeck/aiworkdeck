@@ -211,6 +211,8 @@ class PptxToolsTest {
         org.junit.jupiter.api.Assertions.assertDoesNotThrow(() -> pptxTools.buildModelConfig(null));
     }
 
+    private EditorBridgeService editorBridgeService;
+
     @TempDir
     Path tmp;
 
@@ -218,12 +220,11 @@ class PptxToolsTest {
     void setUp() {
         pptxServiceClient = mock(PptxServiceClient.class);
         projectFileService = mock(ProjectFileService.class);
-        when(projectFileService.availablePlace(any(), any(), anyString())).thenAnswer(call ->
-                new ProjectFileService.NewFilePlace(call.getArgument(2), "projects/" + call.getArgument(0) + "/" + call.getArgument(2)));
+        stubAvailablePlace();
         projectFileRepository = mock(ProjectFileRepository.class);
         when(projectFileRepository.findByProjectIdOrderBySortOrderAsc(anyLong()))
                 .thenReturn(Collections.emptyList());
-        EditorBridgeService editorBridgeService = mock(EditorBridgeService.class);
+        editorBridgeService = mock(EditorBridgeService.class);
         StorageServiceFactory storageServiceFactory = mock(StorageServiceFactory.class);
         com.checkba.config.AiModelProperties aiModelProperties = mock(AiModelProperties.class);
         when(aiModelProperties.getOpenRouter()).thenReturn(new AiModelProperties.OpenRouter());
@@ -241,6 +242,11 @@ class PptxToolsTest {
                 editorBridgeService, storageServiceFactory, aiModelProperties, backgroundTaskService,
                 chatModelFactory, platformAiChannel, storageResolver,
                 mock(com.checkba.service.pack.NativePackService.class));
+    }
+
+    private void stubAvailablePlace() {
+        when(projectFileService.availablePlace(any(), any(), anyString())).thenAnswer(call ->
+                new ProjectFileService.NewFilePlace(call.getArgument(2), "projects/" + call.getArgument(0) + "/" + call.getArgument(2)));
     }
 
     @Test
@@ -324,5 +330,56 @@ class PptxToolsTest {
         assertTrue(result.contains("PPTX 生成过程中出错"), result);
         verify(backgroundTaskService, never()).failTask(any(), any());
         verify(backgroundTaskService, never()).registerTask(any(), any(), any(), any());
+    }
+
+    /** 生成服务把文件写到调用方给的临时文件，定名后落在 out.pptx；登记返回 registered（null 表示登记抛错）。 */
+    private String generateInto(com.checkba.model.entity.ProjectFile registered) throws Exception {
+        PptxServiceClient.PptxGenerationResult ok = new PptxServiceClient.PptxGenerationResult();
+        ok.setSuccess(true);
+        ok.setProjectId("proj-1");
+        ok.setPagesCount(5);
+        when(pptxServiceClient.isHealthy()).thenReturn(true);
+        when(backgroundTaskService.registerTask(any(), any(), any(), any())).thenReturn("task-9");
+        // doAnswer：本方法会被同一条测试调两次，when(...) 的写法在第二次打桩时会先执行上一次的应答
+        org.mockito.Mockito.doAnswer(i -> { Files.write(Path.of((String) i.getArgument(3)), new byte[]{1, 2, 3}); return ok; })
+                .when(pptxServiceClient).generatePptxWithProgress(anyString(), anyString(), any(), anyString(), any(), anyBoolean(), any());
+        var saving = when(projectFileService.createOrUpdateFile(any(), any(), anyString(), anyString(), any(), anyString(), anyString(), any()));
+        if (registered == null) saving.thenThrow(new RuntimeException("/Users/x/Application Support/data/out.pptx: DB 写入失败"));
+        else saving.thenReturn(registered);
+        return pptxTools.performPptGenerationWithProgress("尽调汇报", 42L, null, "报告", null, "zh",
+                "deepseek/deepseek-v4", "conv-1", 7L, false);
+    }
+
+    @Test
+    @DisplayName("登记成功后收尾出错：生成的 PPT 不许删，也不说成失败")
+    void aFailureAfterRegistrationKeepsTheFile() throws Exception {
+        org.mockito.Mockito.doThrow(new RuntimeException("SSE closed")).when(editorBridgeService)
+                .sendClientAction(eq("refresh_files"), any(), any());
+        var row = new com.checkba.model.entity.ProjectFile();
+        row.setId(77L);
+        row.setName("报告.pptx");
+        String result = generateInto(row);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(tmp.resolve("out.pptx")));
+        assertTrue(result.contains("77") && !result.startsWith("错误"), result);
+        verify(editorBridgeService).sendClientAction(eq("refresh_files"), any(), any());
+        var shown = com.checkba.service.ai.PptOutcome.payload(result, null);
+        org.junit.jupiter.api.Assertions.assertEquals("succeeded", shown.get("status"), "界面收到的结果也不能是失败");
+        org.junit.jupiter.api.Assertions.assertEquals(77L, shown.get("fileId"));
+        verify(backgroundTaskService, never()).failTask(any(), any());
+    }
+
+    @Test
+    @DisplayName("登记没成功：删掉自己生成的；路径已被别的登记占着（含回收站）就不删；文案不带路径")
+    void onlyAnUnreferencedFileIsRemoved() throws Exception {
+        String result = generateInto(null);
+        assertTrue(!Files.exists(tmp.resolve("out.pptx")), "没人登记的要清掉");
+        assertTrue(result.startsWith("错误") && result.contains("DB 写入失败") && !result.contains("Support"), result);
+        verify(backgroundTaskService).failTask(eq("task-9"), org.mockito.ArgumentMatchers.argThat(m -> !m.contains("Support")));
+
+        when(projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(42L, null, "报告.pptx")).thenReturn(true);
+        org.mockito.Mockito.reset(projectFileService);
+        stubAvailablePlace();
+        generateInto(null);
+        assertTrue(Files.exists(tmp.resolve("out.pptx")));
     }
 }

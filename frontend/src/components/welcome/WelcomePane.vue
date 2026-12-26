@@ -34,7 +34,7 @@
       </view>
 
       <!-- 项目已打开时只留右侧 AI 面板一个提问框；这里退成一排快捷按钮（dev-board#2460 owner 定） -->
-      <view class="welcome-quick-chat" :class="{ 'is-tools-only': inProject }" @keydown.esc="showModelDropdown = false">
+      <view v-if="!isClientUser" class="welcome-quick-chat" :class="{ 'is-tools-only': inProject }" @keydown.esc="showModelDropdown = false">
         <textarea
           v-if="!inProject"
           v-model="quickPrompt"

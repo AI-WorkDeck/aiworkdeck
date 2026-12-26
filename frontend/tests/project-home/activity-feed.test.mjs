@@ -6,11 +6,11 @@ import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { localeValuesOf } from './_locale-text.mjs'
+import { mergeActivity } from '../../src/components/project-home/overviewNext.js'
 
 const SRC = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), '../../src/components/project-home/ActivityFeed.vue'),
   'utf8')
-const ZH = readFileSync(new URL('../../src/locales/zh-CN/projects.js', import.meta.url), 'utf8')
 
 // 只在「实际代码」里做禁字断言：注释里必须能写清楚为什么不做某件事，
 // 那些说明性文字不该把断言判红。
@@ -34,24 +34,12 @@ test('e2e 锚点：根节点类名是 activity-feed', () => {
   assert.ok(SRC.includes('class="activity-feed"'))
 })
 
-test('四个 props 齐全且都有默认值', () => {
-  assert.match(SRC, /versions:\s*\{\s*type:\s*Array,\s*default:\s*\(\)\s*=>\s*\[\]\s*\}/)
-  assert.match(SRC, /backgroundRuns:\s*\{\s*type:\s*Array,\s*default:\s*\(\)\s*=>\s*\[\]\s*\}/)
-  assert.match(SRC, /loading:\s*\{\s*type:\s*Boolean,\s*default:\s*false\s*\}/)
-  assert.match(SRC, /unavailable:\s*\{\s*type:\s*Boolean,\s*default:\s*false\s*\}/)
-})
-
-test('unavailable 走中性引导态而不是错误态', () => {
-  assert.match(SRC, /v-else-if="unavailable"/)
-  assert.ok(ZH.includes('这份案卷还没有版本记录'), '文案已迁 locale')
-  assert.ok(SRC.includes('noVersionHistoryTitle'), '组件要引用该 key')
-  for (const bad of ['读取失败', '加载失败', '出错了', '请重试'])
-    assert.ok(!CODE_TEXT.includes(bad), 'unavailable 不许是错误文案: ' + bad)
-})
-
-test('空列表另有一条空态文案，与 unavailable 分开', () => {
-  assert.ok(ZH.includes('还没有动态'), '文案已迁 locale')
-  assert.ok(SRC.includes('noActivityTitle'), '组件要引用该 key')
+test('props 齐全且都有默认值；没有加载态与引导态', () => {
+  for (const name of ['versions', 'backgroundRuns', 'tasks', 'conversations'])
+    assert.match(SRC, new RegExp(name + ':\\s*\\{\\s*type:\\s*Array,\\s*default:\\s*\\(\\)\\s*=>\\s*\\[\\]\\s*\\}'))
+  assert.match(SRC, /<view v-if="rows\.length" class="activity-feed">/, '一条都没有时整组不渲染')
+  for (const gone of ['activityLoadingHint', 'noVersionHistory', 'noActivity']) assert.ok(!SRC.includes(gone), gone)
+  for (const bad of ['读取失败', '加载失败', '出错了', '请重试']) assert.ok(!CODE_TEXT.includes(bad))
 })
 
 test('不标注 AI/人', () => {
@@ -78,32 +66,36 @@ test('禁 emoji + 浅色', () => {
 function feedRows(props) {
   const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '')
-  const component = new Function('versionTitle', 'formatActivityTime', 'runStatusLabel', 'runStatusDotClass',
-    script.replace('export default', 'return'))(v => v.message, t => t, s => (s === 'FINISHED' ? '' : s), () => '')
+  const component = new Function('versionTitle', 'formatActivityTime', 'runStatusLabel', 'runStatusDotClass', 'mergeActivity',
+    script.replace('export default', 'return'))(v => v.message, t => t, s => (s === 'FINISHED' ? '' : s), () => '', mergeActivity)
   const vm = {
     backgroundRuns: [],
     versions: [],
+    tasks: [],
     conversations: [],
     ...props,
     $t: (k, p = {}) => (p.title ? `${k}(${p.status || ''}:${p.title})` : `${k}(${p.status || ''})`),
   }
+  vm.merged = component.computed.merged.call(vm)
   return component.computed.rows.call(vm)
 }
 
 test('AI task rows name their conversation and can be opened; standing assignments show their title', () => {
   const rows = feedRows({
     backgroundRuns: [
-      { conversationId: 'c1', status: '已完成' },
-      { conversationId: 'chart-9', status: '已完成' },
+      { conversationId: 'c1', status: 'RUNNING' },
+      { conversationId: 'chart-9', status: 'ERROR' },
+      { conversationId: 'c2', status: 'FINISHED' },
       { conversationId: 'asg-1', status: 'FINISHED', kind: 'assignment', title: '新文件摘要与风险清单' },
     ],
-    conversations: [{ conversationId: 'c1', title: '合同审查' }],
+    conversations: [{ conversationId: 'c1', title: '合同审查' }, { conversationId: 'c2', title: '已经聊完的' }],
   })
-  assert.equal(rows[0].title, 'projects.aiTaskLabel(已完成) · 合同审查')
+  assert.equal(rows.length, 3, '已结束的普通对话不进动态，它就在「最近对话」里')
+  assert.equal(rows[0].title, 'projects.aiTaskLabel(RUNNING) · 合同审查')
   assert.equal(rows[0].conversationId, 'c1')
-  assert.equal(rows[1].title, 'projects.aiTaskLabel(已完成)')
+  assert.equal(rows[1].title, 'projects.aiTaskLabel(ERROR)')
   assert.equal(rows[1].conversationId, null)
   assert.equal(rows[2].title, 'projects.assignmentTaskDoneTitle(:新文件摘要与风险清单)')
   assert.equal(rows[2].conversationId, null)
-  assert.match(SRC, /@tap="row\.conversationId && \$emit\('open-conversation', row\.conversationId\)"/)
+  assert.match(SRC, /@click="row\.conversationId && \$emit\('open-conversation', row\.conversationId\)"/)
 })
