@@ -411,6 +411,7 @@ class AgentOrchestratorInboxTest {
 
     /** 一轮普通对话，模型依次回 replies；返回发出去的全部事件。matter 为 null：案件文件查不了。 */
     private String lateChargeTurn(String key, String said, com.checkba.service.assignment.MatterAmounts matter, AiMessage... replies) {
+        if (FileReadLedger.given(CONV) != null) FileReadLedger.given(CONV).clear();   // 账本是静态的：别的测试在同一个对话里说过的数不算
         orchestrator.matterAmounts = matter;
         sseEvents.clear();
         when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(replies));

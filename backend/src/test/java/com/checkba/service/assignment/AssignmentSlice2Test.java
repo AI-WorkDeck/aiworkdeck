@@ -404,6 +404,7 @@ class AssignmentSlice2Test {
     /** 一次修订建议运行。返回收尾后的运行行，存下的改动取自待审修订。 */
     private AssistantAssignmentRun revisionRun(String key, String find, String replace, String reason, String did, String remarks) {
         String text = "第四条 乙方逾期付款的，每逾期一日，按未付金额186万元的千分之三支付违约金。单方解除的，另付违约金50,000元。";
+        assignments.deleteAll();   // 前一轮的交办不再被这份新文件触发
         ProjectFile contract = saveWordFile(key + ".docx", 512, text, "sha-" + key);
         MatterAmounts matter = mock(MatterAmounts.class);
         java.util.NavigableSet<java.math.BigDecimal> written = new java.util.TreeSet<>();
