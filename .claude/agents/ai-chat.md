@@ -2351,6 +2351,7 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - **建议语里不出现日期、星期或「明天」这类词**（`SuggestionDates.mentionsADay`）：含有就整条不要，提示词也这么要求；不再给它日历。语言按用户最近那句（`AgentOrchestrator.inLanguageOf`），不对也不要。
 - **别的闸别把对的日期改没了**：`relistNudgeIfNeeded` 认 `task_list` 与助理对话的 `list_matter_tasks`，重查提示要求保留从文件读到的期限；`Arithmetic.findMismatches` 不管推算星期的「÷ 7」（商取整或进一、句子没说到钱）与写对的整除商 / 余数，「≈」按舍入容差算。给模型的内部提醒写明「不要在回答里复述」，回答里没有代码过滤。
 - **案件对话问日期**：易变段日期那几行后面有一条「先日程、再近期文件（最多 10 份）、没看文件不说没有」（`matterDatesRule`；问答模式只留后半）；助理对话在 `AssistantPrompt`，Office 会话与交办运行不挂。
+- **「接下来一周」与「下周」**（负责人裁定，dev-board#2844）：接下来一周 / 未来一周 / 未来七天 / 这几天往后一周、the next week / next 7 days / coming week 是今天起七天；下周、不带 the 的 next week 是下一个周一至周日。起止日期由 `DateContext.comingWeek` 写在对照表末尾，对话、助理、交办运行、Office/WPS 窗格、手机个人助理都经 `DateContext.calendar` 拿到同一份；周五、周六、周日另有一句：问「下周」也从今天查起，今天到周日到期的每一项都点出来（真模型实测：只写「周一之前有到期的」会漏掉今天到期的；手机 `read_calendar` 从周一查起时，今天到周日的事项不会出现在结果里）。「本周 / 下周 / 接下来一周」这些说法同时会放回日程工具（`ToolDisclosurePolicy` 的 task 关键词）。钉子：`DateContextTest`、`ContextAssemblerServiceTest`、`MobileAssistantServiceTest`、`ToolDisclosurePolicyTest`。
 
 ## 日期的事实由代码给，回答不被代码碰（dev-board#2588，2026-12-22）
 
