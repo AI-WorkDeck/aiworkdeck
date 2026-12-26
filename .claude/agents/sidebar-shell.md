@@ -840,7 +840,7 @@ dev-board#1062 起入口回到顶栏右上角。）
 长会话（律师一轮尽调常有二三十问）靠 `components/AgentMessage/ChatTurnRail.vue` 变成可寻址的：
 贴在 AI 面板消息区右缘的一列 12px 刻度，每轮一格，hover / 键盘聚焦展开成 200px 浮层逐轮列出提问。
 **它在 AI 面板内部，不是工作台的第五列**——面板默认 360px、下限 240px，再切一列会把正文压到 200 以下。
-数据与跳转契约见 `.claude/agents/ref/ai-chat/chat-ui-input.md` 的前端消费段，外壳这一侧只有三条：
+数据与跳转契约见 `.claude/agents/ref/ai-chat/chat-ui-rendering.md` 的「钢琴键会话导航」，外壳这一侧只有三条：
 
 - **它需要一个可定位的容器，而滚动容器自己给不了**：`.message-list` 没有 `position: relative`
   且 `overflow-y:auto` + `overflow-x:hidden`，`.message-list-content` 再叠一层 `overflow:hidden`——

@@ -1,6 +1,6 @@
 # ai-chat / 工具可见性：客户端、文档类型、skill 与运行期
 
-从 `.claude/agents/ai-chat.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+从 `.claude/agents/ai-chat.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。五层闸里的 ②b（活跃文档类目裁剪）与 ⑤（渐进披露）在 `tool-disclosure.md`。
 
 - **工具可见性是五层闸（外加两道子闸 ①b / ②b），判据分别在不同地方**（改任一层前先分清是哪一层）：
   ① **会话客户端能力**（`ClientCapabilityService.isToolVisible`）：LOWA 会话只见 doc_/sheet_/slide_，

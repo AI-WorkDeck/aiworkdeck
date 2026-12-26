@@ -12,12 +12,13 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 本文件只留每个任务都用得上的内容：完整链路、配置、已知地雷、验证、跨主题契约。文件地图、清单和单个功能的说明在 `.claude/agents/ref/ai-chat/` 下，**动手前先打开对应的那一份**（跨主题就开两三份，不必全读）。
 
 - 别处写「见 ai-chat.md 某一节」而这里没有时，用小节名或类名搜：`grep -rn "关键词" .claude/agents/ref/ai-chat/`。
+- 本文件下文说的「关键文件」一节（契约 D 的定义）现在在 `conversations-and-runs.md`，「工具规格瘦身与渐进披露」在 `tool-disclosure.md`。
 - **新功能的说明写进对应的参考文件**，不写进本文件；只有每个任务都要知道的契约或地雷才加到这里。新增一条红线时，在下面那份文件的条目里用一句话点名。
 - 参考文件不带 frontmatter（带 `name:` 会被当成 agent 加载）。本文件的大小由 `scripts/check-readme-links.mjs` 限制。
 
 **对话与运行**
 
-- `conversations-and-runs.md`：`AiAgentController` / `AiChatController`、会话列表与权限、`displayContent`、运行状态、任务清单、runId / `RunGuard` 轮次隔离、inbox 与运行中插话、断线恢复与思考记录、重启接续、线程池。红线：模型只看 `content`，不读 `displayContent` 与 `reasoning`；skill 由 `skillRouter.activeSkills` 取，组装器不再 match 一次；新增停机/终止状态同步四处；推正文一律经 `sendTextDelta`；正文权限不放开。
+- `conversations-and-runs.md`：`AiAgentController` / `AiChatController`、会话列表与权限、`displayContent`、运行状态、任务清单、runId / `RunGuard` 轮次隔离、inbox 与运行中插话、断线恢复与思考记录、重启接续、线程池。红线：模型只看 `content`，不读 `displayContent` 与 `reasoning`；skill 由 `skillRouter.activeSkills` 取，组装器不再 match 一次；新增停机/终止状态同步四处；推正文一律经 `sendTextDelta`；正文权限不放开；旧 inbox 项起跑前按原项目、原用户重查成员权限与 `isClient`。
 - `run-control.md`：自动压缩、步数预算与批量原语、轮数提醒、写后核对、StuckDetector、取消 / 暂停 / 撤销本次修改。红线：压缩保留段不以工具结果打头；批量失败只重试 FAILED、不整批重发；新增工具循环必须带取消检查点，`trackInflight` 登记后再查一次取消；提示词不承诺暂停或步数上限。
 - `rollback-and-undo.md`：回退（edit-and-resend）、自动存档、从此分叉、用户撤回 AI 修改后的提醒。红线：回退连目标消息一起删，前后端同源；服务器上不落盘撤回记录；父会话正文不当标题显示。
 - `sse-events.md`：**SSE 事件名清单**与各载荷、`SseEmitterService`、续传游标、检查点判据、`context_notice`。红线：新增事件必须写进那份清单（`SseEventNameDocContractTest` 对拍）；载荷由调用方自己序列化；`bubble_end` 走 `bubbleEndPayload`；八个 `context_notice` kind 不合并；不许出现 `"Current Document"`。
@@ -26,20 +27,20 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 **提示词与上下文**
 
 - `prompt-context.md`：`ContextAssemblerService`、system_prompt 与能力片段、enforcement、提示缓存、首 token 准备链、耗时口径 `TurnTimings`。红线：每轮会变的内容一律放到 `SYSTEM_VOLATILE_SEPARATOR` 之后（放错不报错，只是缓存全废）；中英两版协议面逐条一致；基底提示与 enforcement 不点名挑客户端的工具；新的停机/输出形态必须同时改 enforcement；线程池里重放并清掉 ThreadLocal；读路径不同步写。
-- `attachments-and-images.md`：附件、当前文档 chip、跨轮携带、配额与截断、图片视觉直送与 OCR 降级、逐份读一批文件、采集预读。红线：同一张图不许既进视觉又进 OCR；降级必须明示；读字节过 `ToolFileGuard.rejectIfOutsideProject`；能不能看图只看后端目录下发的值；图片 token 不按 base64 长度算；不自动重放在途 OCR。
-- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考。
+- `attachments-and-images.md`：附件、当前文档 chip、跨轮携带、配额与截断、图片视觉直送与 OCR 降级、逐份读一批文件、采集预读。红线：同一张图不许既进视觉又进 OCR；降级必须明示；读字节过 `ToolFileGuard.rejectIfOutsideProject`；能不能看图只看后端目录下发的值；图片 token 不按 base64 长度算；不自动重放在途 OCR；`ProjectContextHolder` 必须在 `assemble` 最开头设置（否则可能拿到上一个项目的 id，不报错）。
+- `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆。
 
 **模型与供应商**
 
-- `models-and-providers.md`：`ChatModelFactory`、平台通道、模型目录、区域判定、价格显示、Ollama、百炼、支出准入、模拟模型。红线：判定顺序不变；平台通道取不到 key 绝不回退 BYOK；两套费用分开标注；账户类失败不带 `code=4010`；前端不硬编码模型清单、不自取 `models[0]`；价格测试红了不放宽容差；不编造汇率，自备 Key 不乘平台汇率。
-- `smart-routing.md`：智能模式（Auto）、价格上限、Jev / 决策辅助、辅助模型与子 Agent 的模型和身份作用域。红线：预选不等于授权，不放回无权工具；不把整份 messages、工具参数或文档内容传给判断模型；`PlatformAiUserScope` 跨线程必须带过去；记账带模型 ID。
+- `models-and-providers.md`：`ChatModelFactory`、平台通道、模型目录、区域判定、价格显示、Ollama、百炼、支出准入、模拟模型。红线：判定顺序不变；平台通道取不到 key 绝不回退 BYOK；两套费用分开标注；账户类失败不带 `code=4010`；前端不硬编码模型清单、不自取 `models[0]`；价格测试红了不放宽容差；不编造汇率，自备 Key 不乘平台汇率；账户指纹在入执行队列前写入 `RunGuard`；connect / disconnect 必须 `resetBaseline()`。
+- `smart-routing.md`：智能模式（Auto）、价格上限、Jev / 决策辅助、辅助模型与子 Agent 的模型和身份作用域。红线：预选不等于授权，不放回无权工具；不把整份 messages、工具参数或文档内容传给判断模型；`PlatformAiUserScope` 跨线程必须带过去；记账带模型 ID；国际平台通道的请求都带 `service_tier:"default"`，价目表里有的模型并带 `max_price`；平台累计差额与 Jev 的 cost 不叠加。
 - `provider-streaming-and-errors.md`：`OpenRouterStreamingChatModel`、思考强度、供应商路由与换家、零留存、看门狗、失败分类、故障转移、预算基数、代理端口。红线：不整体放宽 403；故障转移只换 modelId、通道不变、候选必须在白名单；零留存模型只转移到零留存模型，对用户不提零留存；有 token 流出就不重放；历史可用预算不低于 79000。
 
 **工具**
 
-- `tool-registry.md`：`ToolRegistry` 执行与绑定、`tools/` 全表、权限与编号核对、破坏性确认、PLAN 只读、工具合并与旧名、XML 兜底、审计。红线：新工具必须在权限表登记一行；`LEGACY_DEFAULTS` 只给可选参数；可不传的参数显式 `@P(required = false)`；按路径读磁盘的工具必须过统一核对；模型自写的工具结果不放行；下发顺序不引入 HashMap 迭代；事项的项目由服务端核对用户原话。
-- `tool-visibility.md`：会话能力（LOWA / Office / WEB / none）、`requiresHost`、活跃文档类型、skill 白名单、账户可用性、一轮内工具集。红线：新增内置工具必须在 `WebClientToolSurface` 归类；网页会话不许回落 LOWA；声明层只收窄不放宽；文档类型判不准倒向全集；任一 passthrough skill 生效就整轮不裁；一轮内工具只增不减。
-- `tool-disclosure.md`：渐进披露、核心集、类目裁剪、`list_tools` / `use_skill`、关键词放回、规格体量、提示点名即首轮下发。红线：常驻提示点名的工具必须首轮下发；中途生效只加不减；放回集不写进提示的稳定段；类目规则顺序是契约；`offerToModel = false` 的工具 skill 放不回来。
+- `tool-registry.md`：`ToolRegistry` 执行与绑定、`tools/` 全表、权限与编号核对、破坏性确认、PLAN 只读、工具合并与旧名、XML 兜底、审计。红线：新工具必须在权限表登记一行；`LEGACY_DEFAULTS` 只给可选参数；可不传的参数显式 `@P(required = false)`；按路径读磁盘的工具必须过统一核对；模型自写的工具结果不放行；下发顺序不引入 HashMap 迭代；事项的项目由服务端核对用户原话；审计绝不记参数值与输出。
+- `tool-visibility.md`：会话能力（LOWA / Office / WEB / none）、`requiresHost`、活跃文档类型、skill 白名单、账户可用性、一轮内工具集。红线：新增内置工具必须在 `WebClientToolSurface` 归类；网页会话不许回落 LOWA；声明层只收窄不放宽；文档类型判不准倒向全集；任一 passthrough skill 生效就整轮不裁；一轮内工具只增不减；skill 白名单放不回 `offerToModel = false` 的工具。
+- `tool-disclosure.md`：渐进披露、核心集、类目裁剪、`list_tools` / `use_skill`、关键词放回、规格体量、提示点名即首轮下发。红线：常驻提示点名的工具必须首轮下发；中途生效只加不减；放回集不写进提示的稳定段；类目规则顺序是契约；声明式插件工具所需权限必须都在 manifest 里，`HostServiceRegistry` 每次重核成员权限。
 - `file-and-pdf-tools.md`：找文件、正文搜索、复制、写文件、PDF 合并/拆分/提页/页码/续读。红线：PDF 页级操作只产出新文件，原件一个字节不动、同名不覆盖；页码范围越界直接报错、不就近夹取；回执不承诺「已打开」「会自动刷新」。
 - `mcp-and-subagents.md`：本机 MCP 服务器与能力目录、用户自配 MCP 连接、`dispatch_subtask`、记忆与证据组件。红线：手工精修的 MCP 工具必须登记 `DEFINITIONS` 且只读；配置变更必须带 `X-MCP-Scope`；不放开保留地址。
 
@@ -47,10 +48,10 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 - `document-output.md`：新建文件落点、`write_docx`、批量文书、`doc_start_stream`、等待组件、`EDITOR_BOOTING`、修订边界、法律意见书与收尾补检、AI 版本操作。红线：要用户下载组件的工具必须走 `sendComponentRequiredAction`；没写成绝不回成功；`file_change` 不按名字反查文件；失败提示不写「停止当前思路 / 换条路」；缺证时正文本身要限定。
 - `legal-sources.md`：法规与案例检索、法宝失败处置、法源不可用收口、企业数据、CourtListener、期限计算。红线：日历只放确定日期（`dateBasis` + `dateSource`，COMPUTED 必须真算过）；覆盖不全写下限或「无法确定」、不写 0%；法源失败不许说成已核实。
-- `reference-sources.md`：`ref_*` 参考来源、跨窗格下发、随手工作区跨项目只读调取。红线：参考材料正文一个字不进日志；OCR 失败不当正文；跨窗格写入必须带 origin；只改用户要求的那一份。
+- `reference-sources.md`：`ref_*` 参考来源、跨窗格下发、随手工作区跨项目只读调取。红线：参考材料正文一个字不进日志；OCR 失败不当正文；跨窗格写入必须带 origin；窗格心跳里的 `conversationId` 必须过 `canUseConversation`；只改用户要求的那一份。
 - `ppt.md`：AI PPT 生成流程、出图模型、失败与缺页提示。红线：只做结构回读不得声称已视觉验收。
 - `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`。
-- `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`。
+- `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`。
 - `self-healing.md`：Harness² 自愈、证据挑战、自进化。红线：运行期噪音不写进用户记忆；`payloadJson` 不加 `@Lob`；隐藏的技能目录不被导入覆盖。
 
 **聊天界面**

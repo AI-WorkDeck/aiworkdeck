@@ -1,6 +1,6 @@
 # ai-chat / AI PPT 生成
 
-从 `.claude/agents/ai-chat.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+从 `.claude/agents/ai-chat.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。「AI PPT 的模型与密钥不走上面这套」里的「上面这套」指 `models-and-providers.md` 的模型目录。
 
 ## AI PPT 出图模型、失败与缺页（0.99.0，2026-12-25）
 
