@@ -395,12 +395,16 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
   captchaEmbed: {
     getConfig: () => ipcRenderer.invoke('checkba:captcha-embed')
   },
-  // The user's own AI accounts (dev-board#2863). A saved key can be replaced or removed, never read back.
-  // status() -> { ok, accounts: { deepseek: { saved, problem? }, ... }, legacy: 'none'|'moved'|'kept' } or { ok: false, code }
+  // The user's own AI accounts and ChatGPT / Claude plans (dev-board#2863).
+  // A saved key can be replaced or removed, never read back; plan sign-ins run official CLIs in isolated folders.
   ownAi: {
     status: () => ipcRenderer.invoke('checkba:own-ai-status'),
     save: (provider, { apiKey, baseUrl } = {}) => ipcRenderer.invoke('checkba:own-ai-save', { provider, apiKey, baseUrl }),
-    clear: (provider) => ipcRenderer.invoke('checkba:own-ai-clear', { provider })
+    clear: (provider) => ipcRenderer.invoke('checkba:own-ai-clear', { provider }),
+    planSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-in', { provider }),
+    planCancelSignIn: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-cancel-sign-in', { provider }),
+    planSignOut: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-sign-out', { provider }),
+    planRecheck: (provider) => ipcRenderer.invoke('checkba:own-ai-plan-recheck', { provider })
   },
   // macOS 系统权限引导与拖拽授权浮窗（dev-board#1433）：
   // 排查完全磁盘访问（微信沙盒容器拖入必需）、屏幕录制、麦克风、辅助功能，

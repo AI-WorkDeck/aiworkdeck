@@ -202,7 +202,15 @@ test('IPC answers only the main window, with codes and without keys', async (t) 
   const { accounts, secretStore } = setup(t)
   const handlers = {}
   registerOwnAiIpc({ handle: (name, fn) => { handlers[name] = fn } }, () => accounts, (event) => event.main)
-  assert.deepStrictEqual(Object.keys(handlers).sort(), ['checkba:own-ai-clear', 'checkba:own-ai-save', 'checkba:own-ai-status'])
+  assert.deepStrictEqual(Object.keys(handlers).sort(), [
+    'checkba:own-ai-clear',
+    'checkba:own-ai-plan-cancel-sign-in',
+    'checkba:own-ai-plan-recheck',
+    'checkba:own-ai-plan-sign-in',
+    'checkba:own-ai-plan-sign-out',
+    'checkba:own-ai-save',
+    'checkba:own-ai-status',
+  ])
   for (const handler of Object.values(handlers)) {
     assert.deepStrictEqual(await handler({ main: false }, { provider: 'deepseek', apiKey: KEY }), { ok: false, code: 'denied' })
   }

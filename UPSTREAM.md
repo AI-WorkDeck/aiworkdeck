@@ -148,15 +148,24 @@ checked against msoffcrypto-tool as an independent implementation.
 | Upstream Project | Orca by Lovecast Inc. |
 | Upstream Repository | `https://github.com/stablyai/orca` (commit `a976dd5a0f49b003dd15ee8c0f565bb45d609e12`) |
 | Upstream License | `MIT` |
-| Local Paths | `desktop/main/own-ai/credential-file-io.js`, `desktop/main/own-ai/encrypted-api-key-file-store.js`, `frontend/src/utils/ownAiAccounts.js`, `frontend/src/components/admin/OwnAiAccountsSection.vue`, `frontend/src/components/admin/OwnAiAccountRow.vue` |
+| Local Paths | `desktop/main/own-ai/credential-file-io.js`, `desktop/main/own-ai/encrypted-api-key-file-store.js`, `desktop/main/own-ai/plan-programs.js`, `desktop/main/own-ai/plan-sign-in.js`, `frontend/src/utils/ownAiAccounts.js`, `frontend/src/components/admin/OwnAiAccountsSection.vue`, `frontend/src/components/admin/OwnAiAccountRow.vue` |
 
 JavaScript ports of `src/main/credentials/credential-file-io.ts`,
-`encrypted-api-key-file-store.ts` and the small helpers named in each file header, where
-the full MIT notice is kept (`SPDX-License-Identifier: AGPL-3.0-or-later AND MIT`).
-Local changes: the plaintext fallback is removed, so nothing is written when system
-encryption is unavailable; the stat-signature cache is left out because keys are read
-only at backend start and after a change; the Windows ACL step, which needs Orca's native
-add-on, is left out (DPAPI and the user profile's own permissions protect the file).
+`encrypted-api-key-file-store.ts`, `src/main/codex-cli/command.ts`,
+`src/shared/shell/command-resolution/*`, `src/packages/process-host/src/windows-cmd-shim-{parser,resolution}.ts`,
+`src/shared/shell/launch/windows-batch-spawn.ts`, `src/main/codex-accounts/login/codex-{login-session,copy-login,login-auth-url}.ts`,
+`src/main/codex/app-server/codex-app-server-{handshake,session}.ts`,
+`src/main/claude-accounts/sign-in/claude-{login-session,command-process,login-process-termination}.ts`,
+and the small helpers named in each file header, where the full MIT notice is kept
+(`SPDX-License-Identifier: AGPL-3.0-or-later AND MIT`).
+Local changes: for API-key storage, the plaintext fallback is removed so nothing is written
+when system encryption is unavailable, the stat-signature cache is left out, and the Windows
+ACL native add-on step is omitted (DPAPI and user-profile permissions protect the file).
+For subscription plan CLI discovery and sign-in (`plan-programs.js`, `plan-sign-in.js`), WSL
+support, managed CLI downloads, automatic account switching, and direct credential-file readers
+(`auth.json` / `.credentials.json`) are omitted; sign-in status is queried strictly through the
+official Codex `app-server` JSON-RPC (`account/read`) and `claude auth status --json` inside
+isolated per-app directories.
 
 The Vue settings components (`OwnAiAccountsSection.vue`, `OwnAiAccountRow.vue`) and
 pure helper (`ownAiAccounts.js`) rewrite the account directory, provider row, inline key

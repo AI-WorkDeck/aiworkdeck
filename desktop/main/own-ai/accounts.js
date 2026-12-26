@@ -10,6 +10,7 @@
 // Shape follows Orca's src/main/deepseek/deepseek-credential-commands.ts (status / save / clear).
 const path = require('path')
 const { createEncryptedApiKeyFileStore } = require('./encrypted-api-key-file-store')
+const { PLAN_REPORTED_CODES } = require('./plans-bridge')
 
 // The four named providers have fixed addresses in the backend. Only `custom` carries its own, sealed together with
 // its key so that nobody can redirect a saved key to another host without entering the key again.
@@ -51,7 +52,7 @@ function isOpenRouter(baseUrl) {
  * @param {(method: string, route: string, body?: object) => Promise<{status: number, body: any}|null>} control
  *        request to the backend child this shell owns; null when it cannot be reached
  */
-function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000 }) {
+function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, plans = null }) {
   const stores = Object.fromEntries(PROVIDERS.map((provider) => [provider, createEncryptedApiKeyFileStore({
     path: path.join(dir, `own-ai-${provider}.enc`),
     envelopePrefix: `awd-own-ai-${provider}:v1:`,
@@ -122,14 +123,26 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000 })
     if (cleared?.status === 204) legacy = 'moved'
   }
 
-  async function status() {
+  async function status(planSnap = null) {
     const accounts = {}
     for (const provider of PROVIDERS) {
       // eslint-disable-next-line no-await-in-loop
       const saved = await stores[provider].has()
       accounts[provider] = { saved, ...(saved ? details[provider] : {}) }
     }
-    return { accounts, legacy, delivered }
+    if (!plans) return { accounts, legacy, delivered }
+    const resolvedPlans = planSnap || await plans.status()
+    return {
+      accounts,
+      legacy,
+      delivered: delivered && resolvedPlans.delivered !== false,
+      plans: resolvedPlans.plans,
+    }
+  }
+
+  function requirePlans() {
+    if (!plans) throw fail('unknown-provider')
+    return plans
   }
 
   return {
@@ -151,21 +164,46 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000 })
       await deliver()
       return status()
     }),
-    /** Call for every backend child that becomes fully ready: it starts with no keys. */
+    planSignIn: async (provider) => {
+      const planSnap = await requirePlans().planSignIn(provider)
+      return exclusive(() => status(planSnap))
+    },
+    planCancelSignIn: async (provider) => {
+      const planSnap = await requirePlans().planCancelSignIn(provider)
+      return exclusive(() => status(planSnap))
+    },
+    planSignOut: async (provider) => {
+      const planSnap = await requirePlans().planSignOut(provider)
+      return exclusive(() => status(planSnap))
+    },
+    planRecheck: async (provider) => {
+      const planSnap = await requirePlans().planRecheck(provider)
+      return exclusive(() => status(planSnap))
+    },
+    /** Call for every backend child that becomes fully ready: it starts with no keys or plan paths. */
     backendReady: () => exclusive(async () => {
       try { await migrateLegacyKey() } catch (e) { /* the old key stays where it was; status says 'kept' */ }
+      let accountsOk = false
       for (let attempt = 0; attempt < 3; attempt++) {
         // eslint-disable-next-line no-await-in-loop
-        if (await deliver()) return true
+        if (await deliver()) { accountsOk = true; break }
         // eslint-disable-next-line no-await-in-loop
         await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
       }
-      return false
+      if (!plans) return accountsOk
+      const plansOk = await plans.backendReady()
+      return accountsOk && plansOk
     }),
+    dispose: async () => {
+      if (plans) await plans.dispose()
+    },
   }
 }
 
-const REPORTED = ['invalid-key', 'invalid-url', 'unknown-provider', 'encryption-unavailable', 'undecryptable', 'unreadable']
+const REPORTED = [
+  'invalid-key', 'invalid-url', 'unknown-provider', 'encryption-unavailable', 'undecryptable', 'unreadable',
+  ...PLAN_REPORTED_CODES,
+]
 
 /** IPC: only the main window, only codes back (the renderer owns the wording in 20 languages). */
 function registerOwnAiIpc(ipcMain, getAccounts, isMainWindow) {
@@ -180,6 +218,10 @@ function registerOwnAiIpc(ipcMain, getAccounts, isMainWindow) {
   handle('checkba:own-ai-status', () => getAccounts().status())
   handle('checkba:own-ai-save', ({ provider, apiKey, baseUrl }) => getAccounts().save(provider, { apiKey, baseUrl }))
   handle('checkba:own-ai-clear', ({ provider }) => getAccounts().clear(provider))
+  handle('checkba:own-ai-plan-sign-in', ({ provider }) => getAccounts().planSignIn(provider))
+  handle('checkba:own-ai-plan-cancel-sign-in', ({ provider }) => getAccounts().planCancelSignIn(provider))
+  handle('checkba:own-ai-plan-sign-out', ({ provider }) => getAccounts().planSignOut(provider))
+  handle('checkba:own-ai-plan-recheck', ({ provider }) => getAccounts().planRecheck(provider))
 }
 
 /** Electron safeStorage, minus the Linux fallback that only obfuscates with a fixed password. */

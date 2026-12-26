@@ -1839,16 +1839,26 @@ ipcMain.handle('checkba:prefs-set', async (_evt, payload) => {
   }
 })
 
-// The user's own AI accounts (dev-board#2863): encrypted on this computer, handed to our backend child in memory.
+// The user's own AI accounts & plans (dev-board#2863): encrypted keys + official plan CLIs, handed to our backend child.
 let ownAi = null
 function ownAiAccounts() {
   if (!ownAi) {
     const { createOwnAiAccounts, systemSecretStore } = require('./own-ai/accounts')
+    const { createOwnAiPlansBridge } = require('./own-ai/plans-bridge')
     const { requestOwnedBackend } = require('./services/backend-service')
+    const dataDir = require('./awd-home').dataDir()
+    const control = (method, route, body) => requestOwnedBackend(services, method, route, body)
+    const plans = createOwnAiPlansBridge({
+      dataDir,
+      control,
+      openExternal: (url) => shell.openExternal(url),
+      appVersion: app.getVersion()
+    })
     ownAi = createOwnAiAccounts({
-      dir: path.join(require('./awd-home').dataDir(), 'credentials'),
+      dir: path.join(dataDir, 'credentials'),
       secretStore: systemSecretStore(),
-      control: (method, route, body) => requestOwnedBackend(services, method, route, body)
+      control,
+      plans
     })
   }
   return ownAi
@@ -2499,8 +2509,14 @@ async function finishServicesShutdownAndExit({ signal = null } = {}) {
           : nativeEditorManager.closeAll())
       } catch (error) { logDesktopEvent('native-editor-stop-error', { message: String(error.message || error) }) }
     }
-    // 先终止进行中的模型下载子进程，否则退出时它们会变孤儿继续占用资源
+    // 先终止进行中的模型下载子进程与套餐登录子进程，否则退出时它们会变孤儿继续占用资源
     if (modelManager) modelManager.killAllActive()
+    if (ownAi && typeof ownAi.dispose === 'function') {
+      await Promise.race([
+        ownAi.dispose().catch(() => {}),
+        new Promise((r) => setTimeout(r, 1500)),
+      ])
+    }
     // ③ 停服务带总墙钟上限：到点就走，不再无限等；SIGTERM 走紧边界 (<5s) 确保不留孤儿进程
     const stopOpts = isSignal ? { maxGraceMs: SIGNAL_QUIT_GRACE_MS } : undefined
     const stopTimeoutMs = isSignal ? SIGNAL_QUIT_STOP_TIMEOUT_MS : QUIT_STOP_TIMEOUT_MS
