@@ -14,6 +14,7 @@ import { isPaneAllowedWithoutProject } from '../../src/pages/project-overview/no
 import { AVATAR_TONES, parseAvatar, formatAvatar } from '../../src/utils/assistantAvatar.js'
 import { COMMANDS, isEnabled } from '../../src/config/commands/index.js'
 import { createRestartRecovery } from '../../src/pages/project-overview/restartRecovery.js'
+import { isSwitchAccountChoice } from '../../src/utils/officialImageConfirm.js'
 import { normalizeMessageTarget } from '../../src/utils/messageTargets.js'
 import { beginChatSubmission, failChatSubmission, shouldClearChatDraft } from '../../src/composables/chatSubmissionState.mjs'
 
@@ -503,7 +504,7 @@ function chatSender(props) {
   const sent = []
   const scope = {
     props, sendAgentMessage: async options => { sent.push(options); return { status: 'accepted', messageId: 'm' } },
-    decisionAssistState: {}, syncDecisionAssistPreference: () => false, beginPptTurn: id => id, t: key => key, uni: { showToast() {}, $emit() {} }, emit() {},
+    decisionAssistState: {}, syncDecisionAssistPreference: () => false, beginPptTurn: id => id, isSwitchAccountChoice, t: key => key, uni: { showToast() {}, $emit() {} }, emit() {},
     isStreaming: { value: false }, currentModelId: { value: 'auto' }, currentModeId: { value: 'AGENT' }, currentConversationId: { value: 'c' },
     currentSkillIds: () => [], scrollToBottom() {}, bubbles: { value: [] }, activeDocChip: { value: null }, isContextEligibleTab, isEnglish: () => false,
     formatAskUserAnswer: option => ({ prompt: 'answer', displayText: option.selected[0] }), console: { log() {}, warn() {} },
