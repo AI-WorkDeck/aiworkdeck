@@ -36,7 +36,7 @@ test('LibreOfficeEditor 两条装载路径都带上这份判定', () => {
   for (const call of loads) assert.match(call, /\.\.\.draftOptions/, call)
 })
 
-function workerHarness({ recordChanges = false, writer = true } = {}) {
+function workerHarness({ recordChanges = false, writer = true, broken = null } = {}) {
   const source = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
   const makeModel = (initial) => {
     let rec = initial
@@ -44,8 +44,11 @@ function workerHarness({ recordChanges = false, writer = true } = {}) {
     return {
       writes,
       get value() { return rec },
-      getPropertyValue(name) { if (name === 'RecordChanges') return rec; throw new Error(name) },
-      setPropertyValue(name, val) { if (name === 'RecordChanges') { rec = val; writes.push(val) } },
+      getPropertyValue(name) { if (name === 'RecordChanges' && broken !== 'read') return rec; throw new Error(name) },
+      setPropertyValue(name, val) {
+        if (broken === 'write') throw new Error('locked')
+        if (name === 'RecordChanges') { writes.push(val); if (broken !== 'ignored') rec = val }
+      },
     }
   }
   let mode = 'all'
@@ -53,7 +56,7 @@ function workerHarness({ recordChanges = false, writer = true } = {}) {
   const model = makeModel(recordChanges)
   const ctx = vm.createContext({
     xModel: model, docSeq: 1, INFLIGHT: {}, CANCELLED: {}, AI_AUTHOR: 'AI WorkDeck', humanAuthor: 'Editor',
-    setRedlineAuthor() {}, log() {}, errStr: String,
+    hasParagraphSpanningDeletion: () => false, setRedlineAuthor() {}, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => writer, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true,
     noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {},
@@ -146,4 +149,67 @@ test('runTracked: 排队中被取消的 AI 命令不碰 RecordChanges；异步�
   for (let i = 0; i < 10; i++) await Promise.resolve()
   assert.equal(nextModel.value, true, '旧文档异步命令收尾不能关掉新打开文档的 RecordChanges')
   assert.deepEqual(nextModel.writes, [])
+})
+
+// dev-board#2839: when tracked changes cannot be switched on, the AI writes nothing until the lawyer has chosen.
+for (const broken of ['write', 'read', 'ignored']) {
+  test(`tracked changes cannot be switched on (${broken}): an AI edit writes nothing and says so`, () => {
+    const h = workerHarness({ broken })
+    let ran = 0
+    for (const action of ['insert_at_cursor', 'find_replace', 'stream_insert', 'format_text', 'table_set_cell', 'a_future_write']) {
+      h.actions[action] = () => { ran++; return { success: true } }
+      h.dispatch(action, action, { __agent: true })
+      const { result } = h.results.find(r => r.reqId === action)
+      assert.equal(result.success, false, action)
+      assert.equal(result.code, 'TRACKING_UNAVAILABLE', action)
+      assert.ok(result.message, action)
+    }
+    assert.equal(ran, 0)
+  })
+}
+
+test('tracked changes cannot be switched on: reading, comments, the confirmed table deletion and the lawyer\'s own typing still work', () => {
+  const h = workerHarness({ broken: 'write' })
+  const allowed = ['get_document_text', 'table_read', 'set_selection', 'find_text_locations', 'add_comment', 'add_comment_at_selection', 'reply_comment', 'table_delete_row', 'table_delete_col']
+  for (const action of allowed) {
+    h.actions[action] = () => ({ success: true })
+    h.dispatch(action, action, { __agent: true })
+    assert.equal(h.results.find(r => r.reqId === action).result.success, true, action)
+  }
+  h.actions.insert_at_cursor = () => ({ success: true })
+  h.dispatch('human', 'insert_at_cursor', {})
+  assert.equal(h.results.find(r => r.reqId === 'human').result.success, true)
+})
+
+test('the lawyer\'s answer: "direct" writes and marks the receipt, "comments" allows only comments, "stop" allows only reading', async () => {
+  const h = workerHarness({ broken: 'write' })
+  const ran = []
+  for (const action of ['insert_at_cursor', 'add_comment', 'get_paragraph', 'table_delete_row']) h.actions[action] = () => { ran.push(action); return { success: true } }
+  h.actions.find_replace = async () => { ran.push('find_replace'); return { success: true } }
+  const send = (id, action, choice) => { h.dispatch(id, action, { __agent: true, __untracked: choice }) }
+  const got = id => h.results.find(r => r.reqId === id).result
+
+  send('d1', 'insert_at_cursor', 'direct')
+  send('d2', 'find_replace', 'direct')
+  for (let i = 0; i < 6; i++) await Promise.resolve()
+  assert.equal(got('d1').untracked, true)
+  assert.equal(got('d2').untracked, true)
+  assert.deepEqual(ran.splice(0), ['insert_at_cursor', 'find_replace'])
+
+  for (const action of ['insert_at_cursor', 'table_delete_row', 'add_comment', 'get_paragraph']) send('c-' + action, action, 'comments')
+  assert.deepEqual(ran.splice(0), ['add_comment', 'get_paragraph'])
+  assert.equal(got('c-insert_at_cursor').code, 'TRACKING_DECLINED')
+
+  for (const action of ['insert_at_cursor', 'table_delete_row', 'add_comment', 'get_paragraph']) send('s-' + action, action, 'stop')
+  assert.deepEqual(ran.splice(0), ['get_paragraph'])
+  assert.equal(got('s-add_comment').code, 'TRACKING_DECLINED')
+})
+
+test('"direct" does not switch tracking off where it works: the edit is tracked and the receipt is not marked', () => {
+  const h = workerHarness({ recordChanges: false })
+  let seen = null
+  h.actions.insert_at_cursor = () => { seen = h.model.value; return { success: true } }
+  h.dispatch('x', 'insert_at_cursor', { __agent: true, __untracked: 'direct' })
+  assert.equal(seen, true)
+  assert.equal(h.results[0].result.untracked, undefined)
 })

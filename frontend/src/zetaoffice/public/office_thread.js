@@ -16382,7 +16382,9 @@ function execCommand(reqId, action, params) {
       // author at execution time, not while that other command is still editing.
       try { setRedlineAuthor(p.__agent ? agentAuthor(p) : humanAuthor); }
       catch (e) { log('修订作者设置失败 / redline author failed: ' + errStr(e)); }
-      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }) : fn(p); };
+      const refused = p.__agent ? refusedByLawyer(action, p.__untracked) : null;
+      if (refused) return refused;
+      const body = function () { return trackWrite ? runTracked(function () { return fn(p); }, action, p.__untracked) : fn(p); };
       return SINGLE_EDIT_ACTIONS.has(action) && isWriterDoc() ? withModifySuspended(body, TEXT_ONLY_CAPABLE_ACTIONS.has(action), keepsSpanningAnswer(action, p, trackWrite)) : body();
     };
     const finalPlan = fn ? bulkFinalTextPlan(action, p) : null;
@@ -16435,24 +16437,60 @@ function withModifySuspended(fn, mayBeTextOnly, keepsSpanning) {
 // AI 命令里不需要强制留痕的：修订开关本身（用户叫 AI 关修订要生效）、撤销重做、保存类。
 const AGENT_UNTRACKED_ACTIONS = new Set(['set_track_changes', 'undo', 'redo', 'save_document', 'clear_anchors', 'set_chrome', 'set_view_options', 'set_revision_view']);
 
+// dev-board#2839: AI commands that only read or move the view. Anything not listed counts as an edit, so a new
+// command is refused rather than run without a mark when tracked changes cannot be switched on.
+const AGENT_VIEW_ACTIONS = new Set([
+  'table_read', 'var_list', 'check_link_anchors', 'debug_revisions', 'probe_modules', 'capture_writing_context',
+  'find_navigate', 'goto', 'goto_revision', 'goto_comment', 'goto_bookmark', 'goto_review_range', 'select_paragraph',
+  'set_selection', 'collapse_selection', 'move_cursor', 'clear_anchors', 'stash_selection_for_drag',
+  'office_get_navigation', 'office_activate_item', 'restore_view_position', 'set_zoom', 'set_app_theme', 'set_chrome',
+  'set_view_options', 'set_revision_view', 'set_review_balloons', 'save_document', 'warm_engine',
+]);
+function agentOnlyReads(action) {
+  return AGENT_VIEW_ACTIONS.has(action) || FINAL_TEXT_READ_ACTIONS.has(action) || /^(get_|list_|find_text|export_|load_)/.test(action);
+}
+function agentOnlyComments(action) { return /(^|_)comment(_|$)/.test(action); }
+// Deleting a table row or column never leaves a mark; its own confirmation card says so before the lawyer agrees.
+const NEVER_TRACKED_ACTIONS = new Set(['table_delete_row', 'table_delete_col']);
+
+// The lawyer's answer for this document, sent by the host with each command: 'comments' = the text stays as it is,
+// 'stop' = nothing is written at all.
+function refusedByLawyer(action, choice) {
+  if ((choice !== 'comments' && choice !== 'stop') || !isWriterDoc() || agentOnlyReads(action)) return null;
+  if (choice === 'comments' && agentOnlyComments(action)) return null;
+  return { success: false, code: 'TRACKING_DECLINED', message: '按你的选择，文档没有改动' };
+}
+
 // 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
 // 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）；切走文档时不碰新文档。
-function runTracked(fn) {
+// 开不了修订（读写抛错，或写了没生效）就一字不写，回 TRACKING_UNAVAILABLE 让后端先问律师（dev-board#2839）；
+// 律师答了「直接改」（choice = 'direct'）才照写，回执带 untracked。
+function runTracked(fn, action, choice) {
   if (!isWriterDoc()) return fn();
   const model = xModel;
-  let was = true;
-  try { was = !!model.getPropertyValue('RecordChanges'); } catch (e) { return fn(); }
+  const recording = function () { return !!model.getPropertyValue('RecordChanges'); };
+  let was = false;
+  let on = false;
+  try {
+    was = recording();
+    if (!was) { model.setPropertyValue('RecordChanges', true); on = recording(); }
+  } catch (e) { log('修订打不开 / tracked changes unavailable: ' + errStr(e)); }
   if (was) return fn();
-  try { model.setPropertyValue('RecordChanges', true); } catch (e) { return fn(); }
+  if (!on && (agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action))) return fn();
+  if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，没有改动' };
   const restore = function () {
     if (model !== xModel) return;
     try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
   };
+  const done = function (v) {
+    restore();
+    if (!on && v && typeof v === 'object' && v.success !== false) v.untracked = true;
+    return v;
+  };
   let r;
   try { r = fn(); } catch (e) { restore(); throw e; }
-  if (r && typeof r.then === 'function') return r.then(function (v) { restore(); return v; }, function (e) { restore(); throw e; });
-  restore();
-  return r;
+  if (r && typeof r.then === 'function') return r.then(done, function (e) { restore(); throw e; });
+  return done(r);
 }
 
 // Impress 的不少 UNO 写入（备注、字符格式等）不置 modified、也不发修改事件：宿主收不到「有改动」，

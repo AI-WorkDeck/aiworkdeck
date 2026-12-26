@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush gagal",
   "docStreamReasonBlocked": "konten tidak dapat ditulis ke dalam dokumen",
   "docStreamReasonNoBody": "model tidak mengeluarkan isi dokumen apa pun",
+  "docStreamReasonNoTracking": "dokumen ini tidak dapat melacak perubahan, jadi tidak ada yang ditulis",
   "docStreamReasonNothingReceived": "dokumen tidak menerima konten apa pun",
   "missingFileIdError": "ID file tidak ada",
   "fileNotFoundError": "File tidak ditemukan",
