@@ -11,6 +11,8 @@ import com.checkba.service.ai.own.OwnAiAccounts;
 import com.checkba.service.ai.own.OwnAiProvider;
 import com.checkba.service.ai.own.OwnAiRouting;
 import com.checkba.service.ai.own.OwnAiSelection;
+import com.checkba.service.ai.own.plan.PlanPrograms;
+import com.checkba.service.ai.own.plan.PlanProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
@@ -148,6 +150,47 @@ class WritingSuggestionOwnAiTest {
         assertEquals(candidateText, view.advice().get(0).text());
         assertEquals(List.of("deepseek-v4-pro", "deepseek-v4-pro", "deepseek-flash"), calledModels);
         verifyNoInteractions(factory, usage);
+    }
+
+    @Test
+    void subscriptionPlanBlocksAutocompleteByDefaultAndAllowsWhenExplicitlyEnabled() {
+        PlanPrograms planPrograms = new PlanPrograms();
+        planPrograms.replaceAll(Map.of(
+                PlanProvider.CLAUDE_PLAN,
+                new PlanPrograms.ProgramInfo(List.of("/usr/local/bin/claude"), "/tmp/ignored-home", "2.1.355", PlanPrograms.PlanState.OK)
+        ));
+        SystemSettingService settings = mock(SystemSettingService.class);
+        when(settings.get(anyString(), any())).thenAnswer(inv -> db.getOrDefault(inv.getArgument(0), inv.getArgument(1)));
+        doAnswer(inv -> { db.put(inv.getArgument(0), inv.getArgument(1)); return null; })
+                .when(settings).set(anyString(), anyString());
+
+        OwnAiSelection planSelection = new OwnAiSelection(accounts, settings, true, planPrograms, null);
+        planSelection.setActive("claude-plan");
+
+        // Spy on routing so we prove ZERO model calls are even attempted when plan autocomplete is off
+        OwnAiRouting routing = spy(new OwnAiRouting(accounts, planSelection, Map.of(), Duration.ofSeconds(10), planPrograms, null));
+        service = new WritingSuggestionService(contexts, factory, usage, JSON, routing);
+
+        // Default off: backend blocks autocomplete without calling streaming() or official factory
+        assertTrue(routing.isPlanAutocompleteBlocked());
+        WritingSuggestionService.View blocked = service.start(1L, 10L,
+                new WritingSuggestionService.Input("autocomplete", snapshot.request()));
+        assertEquals("EMPTY", blocked.status());
+        assertTrue(blocked.advice().isEmpty());
+        verify(routing, never()).streaming(any(), any());
+        verifyNoInteractions(factory, usage);
+
+        // Switching back to API-key provider restores normal autocomplete (plan toggle does not interfere)
+        accounts.replaceAll(Map.of("deepseek", new OwnAiAccounts.Account("sk-ds", null)));
+        planSelection.setActive("deepseek");
+        assertFalse(routing.isPlanAutocompleteBlocked());
+
+        // Switching back to claude-plan remembers default off; enabling it unblocks dual review
+        planSelection.setActive("claude-plan");
+        assertTrue(routing.isPlanAutocompleteBlocked());
+        planSelection.setPlanAutocompleteEnabled(true);
+        assertFalse(routing.isPlanAutocompleteBlocked());
+        assertEquals(List.of("claude-opus-5-6", "claude-haiku-5-5"), routing.automaticReviewModels());
     }
 
     private static CancellableStreamingChatModel stubModel(String name, String output, List<String> recorder) {

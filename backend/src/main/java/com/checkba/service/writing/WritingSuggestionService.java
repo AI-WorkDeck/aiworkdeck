@@ -11,6 +11,7 @@ import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
 import com.checkba.service.ai.own.OwnAiException;
 import com.checkba.service.ai.own.OwnAiRouting;
+import com.checkba.service.ai.own.plan.PlanErrorException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.message.*;
@@ -125,6 +126,7 @@ public class WritingSuggestionService {
         synchronized(jobs) {
             expire();
             if(automatic) {
+                if(ownAiRouting!=null && ownAiRouting.isPlanAutocompleteBlocked()) return empty(j);
                 if(clean(s.context().before()).length()<12 || s.facts().stream().noneMatch(f -> Set.of("DOCUMENT_STATES","CONTRACT_TERM").contains(f.status()))
                         || jobs.values().stream().anyMatch(x -> x.snapshot.userId().equals(uid) && !x.mode.equals("autocomplete")
                         && Set.of("RUNNING","READY").contains(x.view().status()))) return empty(j);
@@ -201,12 +203,14 @@ public class WritingSuggestionService {
                             }); } catch(Exception ignored) { synchronized(j) {j.usageStatus="reporting_failed";} }
                         }
                         if(e instanceof OwnAiException own) { fail(j,own.userMessage()); return; }
+                        if(e instanceof PlanErrorException planErr) { fail(j,planErr.userMessage()); return; }
                         fail(j,LangText.of("本次写作请求未完成，请检查模型设置或额度后重试", "Writing request could not be completed; please check model settings or quota and retry"));
                     }
                 });
                 synchronized(j) { j.call=call; if(!j.status.equals("RUNNING")) call.run(); }
             });
         } catch(OwnAiException own) { fail(j,own.userMessage()); }
+        catch(PlanErrorException planErr) { fail(j,planErr.userMessage()); }
         catch(Exception e) { fail(j,LangText.of("写作模型暂不可用，请检查辅助模型设置与额度；本地补全仍可使用", "Writing model is temporarily unavailable; please check auxiliary model settings and quota (local completion remains available)")); }
         return j.view();
     }
@@ -219,6 +223,10 @@ public class WritingSuggestionService {
         try {
             boolean ownAccount=ownAiActive();
             if(ownAccount) {
+                if(ownAiRouting.isPlanAutocompleteBlocked()) {
+                    finish(j,List.of());
+                    return;
+                }
                 List<String> reviewers=ownAiRouting.automaticReviewModels();
                 if(reviewers.size()<2) {
                     String note=LangText.of(
@@ -256,6 +264,9 @@ public class WritingSuggestionService {
             });
         } catch(OwnAiException own) {
             synchronized(j) { j.extraWarnings.add(own.userMessage()); j.error=own.userMessage(); }
+            finish(j,List.of());
+        } catch(PlanErrorException planErr) {
+            synchronized(j) { j.extraWarnings.add(planErr.userMessage()); j.error=planErr.userMessage(); }
             finish(j,List.of());
         } catch(Exception e) { finish(j,List.of()); }
     }
