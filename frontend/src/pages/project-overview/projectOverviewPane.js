@@ -9,7 +9,8 @@ import { SLOW_MS, adoptProjectFiles, clearProjectTreeSource, expireOverviewPart,
 import { t } from '@/i18n'
 import { errorText } from '@/utils/errorToast.js'
 import { getCurrentUser, getSessionId, onSessionChanged } from '@/utils/auth.js'
-import { isDesktopHost } from '@/services/host.js'
+import { host, isDesktopHost } from '@/services/host.js'
+import { createLocalServiceRetry } from '@/utils/localServiceRetry.js'
 import { OVERVIEW_ACCESS_KEY, isRefusal, overviewAudience, overviewCenterMode, overviewProvisional, recallAccess, rememberAccess } from './overviewAudience.js'
 
 export function projectOverviewPaneData() {
@@ -61,7 +62,7 @@ export const projectOverviewPaneComputed = {
     return this.leftPaneKey === 'home' && !this.sidebarCollapsed && !this.isChatMode
   },
   showProjectNext() {
-    return this.overviewSettled && (this.overviewRefused || overviewCenterMode({
+    return this.overviewSettled && (this.overviewRefused || this.overviewIdentityFailed || overviewCenterMode({
       audience: this.overviewAudience,
       homeOpen: this.overviewHomeOpen,
     }) === 'overview')
@@ -144,6 +145,21 @@ export const projectOverviewPaneComputed = {
     if (this.overviewRemembered && this.overviewRemembered.userId != null) return this.overviewRemembered.userId
     return this.permissionUserSettled || this.overviewIdentityLate ? '' : null
   },
+  /** 项目信息或当前用户没读到：项目名、能不能写都没有着落，概览里要有「重试」可点（打不开的项目另有说明） */
+  overviewIdentityFailed() {
+    return this.hasNamedProject && !this.overviewRefused && (this.projectInfoFailed || this.permissionUserFailed)
+  },
+  /** 项目信息或当前用户第一次还没有结论 */
+  overviewIdentityReading() {
+    return (!this.projectInfoLoaded && !this.projectInfoFailed) || (!this.permissionUserLoaded && !this.permissionUserFailed)
+  },
+  /** 打开时要的东西有哪几样没读到，'' = 都读到了（打不开的项目不算）。还有在读的也记进来：读完了这个值会变，watch 据此再看一次 */
+  overviewUnread() {
+    if (!this.hasNamedProject || this.overviewRefused) return ''
+    const missing = ['projectInfoFailed', 'permissionUserFailed', 'projectMembersFailed'].filter((name) => this[name])
+      .concat(['profile', 'files'].filter((name) => (overviewPart(this.projectId, name) || {}).error))
+    return missing.length ? missing.concat(this.overviewIdentityReading ? 'reading' : []).join() : ''
+  },
   /** 确认过的结论变了就记下来，下次进这份案卷首帧就用得上 */
   overviewAccessToRemember() {
     const id = this.currentUser && this.currentUser.id
@@ -185,7 +201,19 @@ export const projectOverviewPaneMethods = {
   startOverviewEarly(query) {
     if (!this.hasNamedProject) return
     this.armIdentityDeadline()
-    this._overviewWake = () => { if (document.visibilityState !== 'hidden') this.retryCurrentUser() }
+    this._overviewWake = () => {
+      if (document.visibilityState === 'hidden') return
+      this.retryCurrentUser()
+      this.retryProjectInfo()
+    }
+    // 本机服务恢复正常时自己重读一遍，不用他点「重试」。网页端没有 host.backend，什么都不做
+    this._overviewService = createLocalServiceRetry({
+      backend: host.backend,
+      isFailed: () => !this._collabDisposed && !!this.overviewUnread,
+      // 还有请求挂着：这一次机会先留着，等它有了结论再用
+      isBusy: () => this.overviewIdentityReading || !!this._projectRetrying || !!this._userRetrying,
+      retry: () => this.onOverviewRetry(),
+    })
     window.addEventListener('focus', this._overviewWake)
     document.addEventListener('visibilitychange', this._overviewWake)
     const plainOpen = Object.keys(query || {}).every((k) => k === 'id' || (k === 'pane' && query.pane !== 'projects'))
@@ -225,7 +253,32 @@ export const projectOverviewPaneMethods = {
       await this.loadRealUserInfo()
     } finally {
       this._userRetrying = false
+      this.onOverviewUnread(this.overviewUnread)
     }
+  },
+  /**
+   * 项目信息上次没读到就再读一次。它只在 onLoad 读一次，读不到时项目名、能不能写、成员名单都没有着落
+   * （loadProjectMembers 要等它），光重取案件信息和任务是回不来的。
+   */
+  async retryProjectInfo() {
+    if (!this.projectInfoFailed || this.overviewRefused || this._projectRetrying) return
+    this._projectRetrying = true
+    try {
+      await this.loadProjectInfo()
+    } finally {
+      this._projectRetrying = false
+      this.onOverviewUnread(this.overviewUnread)
+    }
+  },
+  /** 点了「重试」，或本机服务恢复了：两块面板的内容与「这是哪个项目、我是谁」一起重读，已经读到的不重复要 */
+  async onOverviewRetry() {
+    this.refreshOverviewPanes()
+    await Promise.all([this.retryProjectInfo(), this.retryCurrentUser()])
+    if (this.projectMembersFailed) await this.loadProjectMembers()
+  },
+  /** 又有一样没读到（页面 watch overviewUnread）：服务此刻若是好的，只再试一次 */
+  onOverviewUnread(unread) {
+    if (unread && this._overviewService) this._overviewService.failed()
   },
   rememberOverviewAccess(signature) {
     if (signature) this.overviewIdentityLate = false
@@ -252,6 +305,7 @@ export const projectOverviewPaneMethods = {
    */
   refreshProjectOverview() {
     this.retryCurrentUser()
+    this.retryProjectInfo()
     if (!this.$refs.projectNext && !this.$refs.projectHome) return
     this._overviewRefreshDue = true
     if (this.overviewCertainLawyer) this.flushOverviewRefresh()
@@ -298,6 +352,7 @@ export const projectOverviewPaneMethods = {
     if (this._overviewOffSession) this._overviewOffSession()
     clearProjectTreeSource(this._overviewTree)
     clearTimeout(this._overviewLateTimer)
+    if (this._overviewService) this._overviewService.dispose()
     if (this._overviewWake) {
       window.removeEventListener('focus', this._overviewWake)
       document.removeEventListener('visibilitychange', this._overviewWake)

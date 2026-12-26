@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Concurso de acreedores y reestructuración",
   "matterTypeOtherLegal": "Otros asuntos legales",
   "matterTypeNonLegal": "Asuntos no legales",
+  "quitErrors": {
+    "saveFailedProfile": "Los datos del asunto no se pudieron guardar. La aplicación permanece abierta; revise los datos del asunto en Resumen del proyecto e inténtelo de nuevo.",
+    "saveFailedBoth": "Algunos documentos y los datos del asunto no se pudieron guardar. La aplicación permanece abierta; revise sus documentos y los datos del asunto e inténtelo de nuevo."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Todos los proyectos · Vencen hoy: {count}, atrasadas: {overdue}",
     "todayOnly": "Todos los proyectos · Vencen hoy: {count}",

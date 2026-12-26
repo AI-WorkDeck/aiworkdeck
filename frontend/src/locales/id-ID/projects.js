@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Kebangkrutan & Restrukturisasi",
   "matterTypeOtherLegal": "Perkara Hukum Lainnya",
   "matterTypeNonLegal": "Perkara Non-Hukum",
+  quitErrors: {
+    saveFailedProfile: 'Info perkara tidak dapat disimpan. Aplikasi tetap terbuka; periksa info perkara di Ringkasan Proyek dan coba lagi.',
+    saveFailedBoth: 'Beberapa dokumen dan info perkara tidak dapat disimpan. Aplikasi tetap terbuka; periksa dokumen Anda dan info perkara, lalu coba lagi.',
+  },
   dailyDigest: {
     todayAndOverdue: 'Semua Proyek · Jatuh tempo hari ini: {count}, terlambat: {overdue}',
     todayOnly: 'Semua Proyek · Jatuh tempo hari ini: {count}',

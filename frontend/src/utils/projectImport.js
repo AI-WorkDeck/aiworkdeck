@@ -12,22 +12,31 @@ import { importDroppedFile } from '@/utils/fileTreeExternalDrop.js'
 import { errorText } from '@/utils/errorToast.js'
 import { t } from '@/i18n'
 
-/** 逐个导入；返回成功的个数。失败原因就地提示。 */
+/** 提示里最多点名几份 */
+const NAMED = 3
+/** source：拖进来的 File，或选择框给的本机路径 */
+const nameOf = (source) => String((source && source.name) || source).split(/[\\/]/).pop()
+const reasonOf = (error) => (error.dropCode ? t('fileTree.' + error.dropCode) : errorText(error, t('fileTree.importFileFailedRetry')))
+
+/** 逐个导入；返回成功的个数。失败原因就地提示：只有一部分没进来时，写明是哪几份、为什么。 */
 async function importEach(sources, importOne) {
   let done = 0
-  let lastError = null
+  const lost = []
   for (const source of sources) {
     try {
       await importOne(source)
       done++
     } catch (e) {
-      lastError = e
+      lost.push({ name: nameOf(source), error: e })
     }
   }
-  const failed = sources.length - done
+  const failed = lost.length
   if (!failed) uni.showToast({ title: t('fileTree.importSuccessCount', { count: done }), icon: 'success' })
-  else if (done) uni.showToast({ title: t('fileTree.importPartialResult', { success: done, fail: failed }), icon: 'none', duration: 2500 })
-  else uni.showToast({ title: lastError.dropCode ? t('fileTree.' + lastError.dropCode) : errorText(lastError, t('fileTree.importFileFailedRetry')), icon: 'none', duration: 4000 })
+  else if (done) {
+    const lines = lost.slice(0, NAMED).map(({ name, error }) => t('fileTree.importFailedItem', { name, reason: reasonOf(error) }))
+    if (failed > NAMED) lines.push(t('fileTree.importFailedMore', { count: failed }))
+    uni.showToast({ title: [t('fileTree.importPartialResult', { success: done, fail: failed }), ...lines].join('\n'), icon: 'none', duration: 8000 })
+  } else uni.showToast({ title: reasonOf(lost[failed - 1].error), icon: 'none', duration: 4000 })
   return done
 }
 
