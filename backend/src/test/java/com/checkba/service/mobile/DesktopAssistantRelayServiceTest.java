@@ -639,15 +639,17 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(conversation, data("CHAT_HISTORY").path("conversationId").asText(), "without an id: the latest one");
     }
 
-    /** dev-board#2810: the phone has no place of its own for the note, so it follows the answer; the stored answer stays clean. */
+    /** dev-board#2810: the phone has no place of its own for the note yet, so nothing of it is sent there, least of all inside the answer text. */
     @Test
-    void theAmountNoteFollowsTheAnswerOnThePhone() {
+    void theAmountNoteIsNotSentToThePhone() {
         String conversation = send("req-1", null, "违约金多少？");
         messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null,
                 "<final>违约金2,265元。</final>", null, null, "请核对");
         states.mark(conversation, AgentRunStateService.RunStatus.FINISHED);
         active.remove(conversation);
-        assertEquals("assistant:违约金2,265元。\n\n请核对", texts(data("CHAT_HISTORY", "conversationId", conversation)).get(1));
+        JsonNode history = data("CHAT_HISTORY", "conversationId", conversation);
+        assertEquals("assistant:违约金2,265元。", texts(history).get(1));
+        assertFalse(history.toString().contains("请核对"), "nowhere in what the phone gets");
         assertTrue(messageRows.findAll().stream().noneMatch(m -> m.getContent().contains("请核对")));
     }
 
