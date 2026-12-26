@@ -598,6 +598,7 @@ export default {
     "auxTaskHint": "起标题、整理记忆等，也用当前账户",
     "officialBillingFooter": "联网搜索、扫描识别、语音听写，以及手机助理、群里的沟通助手和客户问答助手，仍由官方提供，照原价从余额扣费。",
     "preparingNotice": "正在准备本机 AI 账户，请稍候…",
+    "activeUnsupportedNotice": "你选用的 AI 账户在当前版本里用不了，请在下面选一个。选好之前 AI 不会工作，也不会自动改用官方 AI。",
     "legacyKeptNotice": "旧版里保存的密钥未能自动迁入加密存储，原记录已保留；如需使用，请在这里重新添加。",
     "pendingDeliveryNotice": "已加密保存在这台电脑上，本机服务就绪后会自动生效。",
     "removeActivePrompt": "当前正在使用 {provider}。移除前，请先选择要切换到的账户：",

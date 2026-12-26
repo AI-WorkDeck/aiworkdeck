@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Pembuatan judul, pengelolaan memori, dan tugas serupa juga menggunakan akun saat ini",
     "officialBillingFooter": "Pencarian web, pengenalan OCR, dikte suara, serta asisten seluler, asisten obrolan grup, dan asisten tanya jawab klien tetap disediakan secara resmi dan dipotong dari saldo Anda sesuai tarif normal.",
     "preparingNotice": "Menyiapkan akun AI lokal, harap tunggu…",
+    "activeUnsupportedNotice": "Akun AI yang Anda pilih tidak dapat digunakan di versi ini. Pilih salah satu di bawah. Sebelum itu, AI tidak akan berjalan dan tidak akan beralih sendiri ke AI resmi.",
     "legacyKeptNotice": "Kunci yang tersimpan di versi lama tidak dapat dipindahkan secara otomatis ke penyimpanan terenkripsi; catatan lama tetap dipertahankan. Jika masih diperlukan, tambahkan ulang di sini.",
     "pendingDeliveryNotice": "Tersimpan terenkripsi di komputer ini dan akan aktif otomatis setelah layanan lokal siap.",
     "removeActivePrompt": "{provider} sedang digunakan. Sebelum menghapusnya, pilih dulu akun tujuan untuk beralih:",

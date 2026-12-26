@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "제목 생성, 기억 정리 등도 현재 계정을 사용합니다",
     "officialBillingFooter": "웹 검색, OCR, 음성 받아쓰기 및 모바일 어시스턴트, 그룹 대화 어시스턴트, 고객 Q&A 어시스턴트는 계속 공식 제공되며 표준 요금으로 잔액에서 차감됩니다.",
     "preparingNotice": "로컬 AI 계정을 준비하는 중입니다…",
+    "activeUnsupportedNotice": "선택한 AI 계정은 이 버전에서 사용할 수 없습니다. 아래에서 하나를 선택하세요. 선택하기 전에는 AI가 작동하지 않으며 공식 AI로 자동 전환되지도 않습니다.",
     "legacyKeptNotice": "이전 버전에 저장된 키를 암호화 저장소로 자동 이전하지 못해 기존 기록을 유지했습니다. 필요하면 여기에서 다시 추가해 주세요.",
     "pendingDeliveryNotice": "이 컴퓨터에 암호화되어 저장되었습니다. 로컬 서비스가 준비되면 자동으로 적용됩니다.",
     "removeActivePrompt": "현재 {provider} 계정을 사용 중입니다. 제거하기 전에 전환할 계정을 선택해 주세요:",

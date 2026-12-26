@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Titel erstellen, Erinnerungen ordnen usw. nutzen ebenfalls das aktuelle Konto",
     "officialBillingFooter": "Websuche, Texterkennung (OCR), Spracheingabe sowie der mobile Assistent, der Gruppenchat-Assistent und der Mandanten-FAQ-Assistent werden weiterhin offiziell bereitgestellt und zum regulären Preis über Ihr Guthaben abgerechnet.",
     "preparingNotice": "Lokale KI-Konten werden vorbereitet, bitte warten…",
+    "activeUnsupportedNotice": "Das gewählte KI-Konto kann in dieser Version nicht verwendet werden. Wählen Sie unten eines aus. Bis dahin arbeitet die KI nicht und wechselt auch nicht von selbst zur offiziellen KI.",
     "legacyKeptNotice": "Ein in einer älteren Version gespeicherter Schlüssel konnte nicht automatisch in den verschlüsselten Speicher übernommen werden; der alte Eintrag wurde behalten. Fügen Sie ihn bei Bedarf hier erneut hinzu.",
     "pendingDeliveryNotice": "Verschlüsselt auf diesem Computer gespeichert. Wird automatisch wirksam, sobald der lokale Dienst bereit ist.",
     "removeActivePrompt": "{provider} wird derzeit verwendet. Wählen Sie vor dem Entfernen zuerst das Konto aus, zu dem gewechselt werden soll:",

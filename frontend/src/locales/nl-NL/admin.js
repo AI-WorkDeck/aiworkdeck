@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Titels maken, geheugen ordenen en vergelijkbare taken gebruiken ook het huidige account",
     "officialBillingFooter": "Zoeken op het web, OCR-herkenning, spraakdictee, evenals de mobiele assistent, de groepschat-assistent en de klant-Q&A-assistent blijven officieel beschikbaar en worden tegen het standaardtarief van je saldo afgeschreven.",
     "preparingNotice": "Lokale AI-accounts worden voorbereid, even geduld…",
+    "activeUnsupportedNotice": "Het gekozen AI-account kan in deze versie niet worden gebruikt. Kies er hieronder een. Tot die tijd werkt de AI niet en schakelt deze ook niet vanzelf over naar de officiële AI.",
     "legacyKeptNotice": "Een eerder opgeslagen sleutel kon niet automatisch naar versleutelde opslag worden overgezet; de oude vermelding is behouden. Voeg de sleutel hier opnieuw toe als je die nog nodig hebt.",
     "pendingDeliveryNotice": "Versleuteld opgeslagen op deze computer. Wordt automatisch actief zodra de lokale dienst gereed is.",
     "removeActivePrompt": "{provider} is momenteel in gebruik. Kies eerst naar welk account je wilt wisselen voordat je het verwijdert:",

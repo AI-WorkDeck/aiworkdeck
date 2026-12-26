@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Başlık oluşturma, bellek düzenleme ve benzeri görevler de mevcut hesabı kullanır",
     "officialBillingFooter": "Web araması, OCR tanıma, sesli dikte ile mobil asistan, grup sohbet asistanı ve müşteri soru-cevap asistanı resmî olarak sunulmaya devam eder ve standart tarifeden bakiyenizden düşülür.",
     "preparingNotice": "Yerel AI hesapları hazırlanıyor, lütfen bekleyin…",
+    "activeUnsupportedNotice": "Seçtiğiniz AI hesabı bu sürümde kullanılamıyor. Aşağıdan bir hesap seçin. Seçene kadar AI çalışmaz ve kendiliğinden resmî AI'ye geçmez.",
     "legacyKeptNotice": "Eski sürümde kayıtlı bir anahtar şifreli depolamaya otomatik olarak taşınamadı; eski kayıt korundu. Hâlâ gerekiyorsa buradan yeniden ekleyin.",
     "pendingDeliveryNotice": "Bu bilgisayarda şifrelenerek kaydedildi. Yerel hizmet hazır olduğunda otomatik olarak etkinleşecektir.",
     "removeActivePrompt": "{provider} şu anda kullanımda. Kaldırmadan önce geçmek istediğiniz hesabı seçin:",

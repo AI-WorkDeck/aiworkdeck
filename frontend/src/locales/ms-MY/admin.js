@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Mencipta tajuk, menyusun memori dan tugasan serupa juga menggunakan akaun semasa",
     "officialBillingFooter": "Carian web, pengecaman OCR, imlak suara, serta pembantu mudah alih, pembantu sembang kumpulan dan pembantu soal jawab pelanggan masih disediakan secara rasmi dan ditolak daripada baki anda mengikut kadar biasa.",
     "preparingNotice": "Menyediakan akaun AI tempatan, sila tunggu…",
+    "activeUnsupportedNotice": "Akaun AI yang anda pilih tidak boleh digunakan dalam versi ini. Pilih satu di bawah. Sebelum itu, AI tidak akan berfungsi dan tidak akan bertukar sendiri kepada AI rasmi.",
     "legacyKeptNotice": "Kunci yang disimpan dalam versi lama tidak dapat dipindahkan secara automatik ke storan tersulit; rekod asal dikekalkan. Jika masih diperlukan, tambah semula di sini.",
     "pendingDeliveryNotice": "Disimpan secara tersulit pada komputer ini dan akan berkuat kuasa secara automatik sebaik sahaja perkhidmatan tempatan sedia.",
     "removeActivePrompt": "{provider} sedang digunakan. Sebelum membuangnya, sila pilih akaun yang hendak ditukar dahulu:",
