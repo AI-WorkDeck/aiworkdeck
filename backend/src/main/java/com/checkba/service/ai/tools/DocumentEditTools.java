@@ -1663,6 +1663,7 @@ public class DocumentEditTools implements AgentToolComponent {
                     return found.path("count").asInt();
                 });
                 if (place.error() != null) return place.error();
+                if (!place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());
                 anchorId = id[0];
             }
             return doc_add_comment(anchorId, CommentBatch.text(item, "comment"));

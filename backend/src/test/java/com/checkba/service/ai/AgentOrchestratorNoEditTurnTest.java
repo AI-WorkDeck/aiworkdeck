@@ -402,8 +402,9 @@ class AgentOrchestratorNoEditTurnTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"审一下这份合同，把问题标出来。", "审查合同，只加批注，不要改正文", "审一下这份补充协议，把风险标注出来",
-            "帮我审合同，把问题标出来，修改建议写在旁边", "Review this contract and flag the problems.",
-            "Review the contract, comments only, don't change the text"})
+            "审一下这份合同，标出需要修改的地方", "审查合同，标出风险，不要做任何修改", "帮我审合同，指出问题，不要对正文做任何改动",
+            "审一下，标出补偿条款和价格调整条款的风险", "Review this contract and flag the problems.",
+            "Review the contract, comments only, don't change the text", "Point out anything that needs to be changed. Do not amend."})
     @DisplayName("只要求标出问题：认得出来，回答问题卡之后仍然算")
     void markOnlyIsRecognised(String message) {
         assertTrue(AgentOrchestrator.asksOnlyToMark(List.of(message)), message);
@@ -412,7 +413,11 @@ class AgentOrchestratorNoEditTurnTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"审一下这份合同", "审查合同，用修订标出来", "审一下这份合同，把问题标出来并直接改掉", "审查合同，看看对方的批注",
-            "把问题标出来，错别字顺手改了", "Review this agreement and mark up the changes", "Flag the issues and fix the typos"})
+            "把问题标出来，错别字顺手改了", "Review this agreement and mark up the changes", "Flag the issues and fix the typos",
+            // 认不出的分句一律当成还要别的事：宁可照旧，不拒掉律师真要的修改
+            "标出问题，并把甲方名称换成华兴公司", "标出风险，再增加一条管辖条款", "标出问题，违约金降到10%", "指出问题，能优化的直接优化",
+            "Please mark it up for the buyer", "Flag the risks and add a governing law clause", "Flag issues and tighten the indemnity",
+            "标出问题，不合理的改掉", "标出问题，不需要的条款改一下", "标出问题，别处的错字改过来", "审一下招标文件的合同", "审查合同的付款标准"})
     @DisplayName("没有限定方式、或提到改动：不算只标注")
     void anyWishToChangeIsNotMarkOnly(String message) {
         assertFalse(AgentOrchestrator.asksOnlyToMark(List.of(message)), message);
@@ -442,6 +447,14 @@ class AgentOrchestratorNoEditTurnTest {
         assertTrue(model.offered.get(0).contains("doc_add_comments"));
         verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
         verify(toolRegistry).execute(eq("doc_add_comments"), any(), any());
+    }
+
+    @Test
+    @DisplayName("只标注的合同审查：不派子任务（子任务的工具不受本轮限制）")
+    void markOnlyReviewSendsNoSubtask() {
+        contractReviewActive();
+        run("c-sub", "审一下这份合同，把问题标出来。", call("dispatch_subtask", "{}"), AiMessage.from("<final>已标注</final>"));
+        verify(toolRegistry, never()).execute(eq("dispatch_subtask"), any(), any());
     }
 
     @Test

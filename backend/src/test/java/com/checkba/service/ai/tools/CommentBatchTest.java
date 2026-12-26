@@ -196,6 +196,19 @@ class CommentBatchTest {
         assertEquals(1, r.path("added").asInt());
         assertEquals("甲方：某某公司（盖章）", sent.get(0).getValue().get("anchorText"));
         assertTrue(r.has("note"));
+        assertTrue(r.path("placed").get(0).asText().contains("甲方：某某公司（盖章）"));
+    }
+
+    @Test
+    @DisplayName("批注里的英文双引号没有转义：照样逐条写入；结构对不上的仍然拒绝")
+    void unescapedQuotesAreRead() throws Exception {
+        OfficeEditTools tools = office(Map.of());
+        JsonNode r = JSON.readTree(tools.office_add_comments("c",
+                "[{\"anchorText\":\"甲\",\"comment\":\"此处为\"某某公司\"，应统一\"}, {\"anchorText\":\"乙\",\"comment\":\"第一行\\n第二行\"}]"));
+        assertEquals(2, r.path("added").asInt());
+        assertEquals("此处为\"某某公司\"，应统一", sent.get(0).getValue().get("comment"));
+        assertEquals("第一行\n第二行", sent.get(1).getValue().get("comment"));
+        assertTrue(tools.office_add_comments("c", "[{\"anchorText\":\"甲\",\"comment\":\"此\"处\"},{\"x\":1}]").startsWith("Error"));
     }
 
     @Test

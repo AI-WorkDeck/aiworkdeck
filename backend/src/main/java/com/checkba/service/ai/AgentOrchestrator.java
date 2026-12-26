@@ -2254,24 +2254,56 @@ public class AgentOrchestrator {
                 && skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> "contract-review".equals(s.definition().getId()));
     }
 
-    private static final java.util.regex.Pattern ASKS_TO_MARK = java.util.regex.Pattern.compile(
-            "标出|标注|标记|标一下|圈出|指出|(?:加|写|用|以|只|做)(?:上|成)?批注|批注(?:出|即可|就行)"
-                    + "|\\b(?:mark(?!\\s*-?up)|flag|annotate|comment on|(?:add|only|with) comments?|comments? only|point out)\\b",
+    /** 一句话切成分句：标点、以及「并 / 再 / 顺便」这类连接词（后面常跟着另一件要做的事）。 */
+    private static final String CLAUSE_BREAK = "[，,。；;！!？?、：:\\n]+|\\.(?=\\s|$)|并且|并|然后|再|顺便|顺手|同时|\\b(?:and|then|but|also)\\b";
+    private static final java.util.regex.Pattern MARK_CLAUSE = java.util.regex.Pattern.compile(
+            "(?<![招投商目中指坐])标(?!的|准|题|签|红|黄|底|书|志|段|价)|圈出|指出|(?:加|写|用|以|只|做|添加)(?:上|成)?批注|批注(?:出|即可|就行)"
+                    + "|\\b(?:mark(?!\\s*(?:it|this|them)?\\s*-?up)|flag|annotate|point out|comments? only|(?:comment on|only comment|add comments?))\\b",
             java.util.regex.Pattern.CASE_INSENSITIVE);
-    /** 作名词用的「修改建议」、以及「不要改」：都不是叫你改。 */
-    private static final java.util.regex.Pattern NOT_AN_EDIT_ORDER = java.util.regex.Pattern.compile(
-            "(?:修改|修订|改动|调整|完善)(?:的)?(?:建议|意见|方案|思路)|(?:不要|不用|别|勿|无需|不必|先不|暂不|不)(?:直接|先)?(?:改动|修改|修订|改|动)"
-                    + "|\\b(?:don'?t|do not|without|no)\\s+(?:any\\s+)?(?:edit|chang|modify|revis|redlin)\\w*", java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static final java.util.regex.Pattern ORDERS_EDIT = java.util.regex.Pattern.compile(
-            "改|修订(?!稿|版)|修正|更正|替换|删|调整|补(?!充协议)|加上|插入|润色|完善|重写|落实|标红|标黄|高亮|加粗"
-                    + "|\\b(?:edit|chang|revis|redlin|fix|replac|delet|remov|rewrit|correct|amend|insert|mark\\s*-?up|highlight|track)\\w*",
+    /** 标注的分句里仍是要改：「用修订标出来」「改掉后标出来」。 */
+    private static final java.util.regex.Pattern MARK_BY_EDITING = java.util.regex.Pattern.compile(
+            "(?:用|以|按)[^，。]{0,4}修订|修订(?:模式|痕迹|方式)|直接改|改掉|改好|改成|改为|改完|\\b(?:redlin|track)\\w*",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern DO_NOT_CHANGE_CLAUSE = java.util.regex.Pattern.compile(
+            "(?:不要|不用|别(?!处|的)|勿|无需|不必|不需要|不能|不许|先不|暂不|不(?=改|动|修|编辑|做|作|对))[^，。的]{0,12}(?:改|动|修订|编辑)"
+                    + "|\\b(?:don'?t|do not|without|no)\\b.*\\b(?:edit|chang|modif|amend|revis|alter|touch)\\w*",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 审查本身，以及交代立场、重点的分句。 */
+    private static final java.util.regex.Pattern REVIEW_CLAUSE = java.util.regex.Pattern.compile(
+            "审|我方|我们(?:是|代表)|我是|代表|立场|按你的判断|重点(?:看|关注)|谢谢|辛苦"
+                    + "|\\b(?:review|we are|we act|we represent|i represent|on behalf|for the (?:buyer|seller|client)|thanks?|thank you)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern MENTIONS_EDIT = java.util.regex.Pattern.compile(
+            "改|修订(?!稿|版)|修正|更正|替换|换成|删|补(?!充协议)|加|增|降|调整|润色|完善|优化|重写"
+                    + "|\\b(?:edit|chang|revis|redlin|fix|replac|delet|remov|rewrit|correct|amend|insert|add|tighten|mark\\s*(?:it|this|them)?\\s*-?up)\\w*",
             java.util.regex.Pattern.CASE_INSENSITIVE);
 
-    /** 律师到现在为止的全部指令（原请求、对问题卡的回答、插话）只要求标出问题。提到任何改动就不算，按原来的办。 */
+    /**
+     * 律师到现在为止的全部指令（原请求、对问题卡的回答、插话）只要求标出问题。
+     *
+     * <p><b>每一个分句都要认得出来才算</b>（审查 / 标注 / 不要改 / 交代立场）；有一句认不出，就当他还要别的，按原来的办。
+     * 误判的代价不对称：漏判只是回到原来的行为，误判会把律师真要的修改拒掉。
+     */
     static boolean asksOnlyToMark(List<String> instructions) {
-        // 问题卡回答里的 Question 一行是模型写的，不是律师的话
-        String said = NOT_AN_EDIT_ORDER.matcher(String.join("\n", instructions).replaceAll("(?m)^Question:.*$", "")).replaceAll(" ");
-        return ASKS_TO_MARK.matcher(said).find() && !ORDERS_EDIT.matcher(said).find();
+        boolean marks = false;
+        for (String instruction : instructions) {
+            for (String line : instruction.split("\\R")) {
+                String said = line.strip();
+                // 问题卡的回答：标签与 Question 一行不是律师的话；选项只看有没有提到改
+                if (said.startsWith("<ask_user_answer") || said.startsWith("</ask_user_answer") || said.startsWith("Question:")
+                        || said.equals("Selected:")) continue;
+                if (said.startsWith("- ")) {
+                    if (MENTIONS_EDIT.matcher(said).find()) return false;
+                    continue;
+                }
+                for (String clause : said.replaceFirst("^Other:", "").split(CLAUSE_BREAK)) {
+                    if (clause.isBlank() || DO_NOT_CHANGE_CLAUSE.matcher(clause).find()) continue;
+                    if (MARK_CLAUSE.matcher(clause).find() && !MARK_BY_EDITING.matcher(clause).find()) marks = true;
+                    else if (!REVIEW_CLAUSE.matcher(clause).find() || MENTIONS_EDIT.matcher(clause).find()) return false;
+                }
+            }
+        }
+        return marks;
     }
 
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */

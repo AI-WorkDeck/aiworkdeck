@@ -73,14 +73,24 @@ Review or revision does not authorize formal issuance: without user instructions
 
 ## Step 3: apply (in batches of 6-10 per turn)
 
-- **Hand in all comments at once**: when the six passes are done and the comments are ready, write them with one
-  `doc_add_comments` call (`office_add_comments` in the Word / WPS pane), at most 20 per call. Copy `anchorText` straight
-  from the text you read, an unbroken passage that occurs only once (no ellipsis); **do not search for each place first**. If the receipt lists
-  items under `failed`, resend only those.
+- **Submit comments in batches, in two passes**, with `doc_add_comments` (`office_add_comments` in the Word / WPS pane), at most 20
+  per call, never one per call.
+  - First pass (A, C, D, E), from the first clause to the last: **compare what different clauses say about the same thing**: parties and
+    addresses, the rate and cap of every penalty, when periods start, numbers of attempts and thresholds, the order of payment and
+    delivery, body against schedules. Submit one batch.
+  - Second pass (B, F), again from the first clause to the last; ask of every clause: does our side pay or perform first, is silence
+    taken as consent ("deemed ..."), is a period too short to keep, does security or retention end before the risk does, does delay or
+    breach by the other side have no consequence, are our remedies excluded or capped, how is money returned on termination. Write only
+    what the first pass did not, and submit a second batch.
+  - Check each comment: write nothing where the check found no problem; one comment per problem; rates and clause numbers as in the text;
+    where two clauses differ, suggest the one that is **better for our side**.
+  - Copy `anchorText` straight from the text you read, an unbroken passage that occurs only once (no ellipsis); **do not search for
+    each place first**. If the receipt lists items under `failed`, resend only those.
 - Changes to the body: collect several anchorIds with `doc_find_text` in one turn, then output several
   `doc_replace_at_anchor` calls **in the same turn**; in the Word / WPS pane submit them with one `office_replace_batch`
   call, no search first. One change per turn burns time and money on round trips.
-- The text stays in the context once read; do not read it again. Write the task list once at the start and tick it off
+- **After the user has answered a question, read the text again before you write comments**: what you read before asking is not
+  carried over, and text written from memory is not in the contract. Within one turn the text stays in the context; do not read it again. Write the task list once at the start and tick it off
   once at the end; do not spend a turn on ticking (every turn resends all the material).
 - An anchorId covers only matches[].text; paragraph/context are only for locating it. Do not copy text outside the anchor into newText. For a whole-paragraph rewrite, obtain a complete paragraph anchor or use `doc_modify_paragraph`. Copy unchanged text **verbatim** within the replacement range (the engine diffs character by character; incidental polishing turns a
   sentence into a delete-and-rewrite).

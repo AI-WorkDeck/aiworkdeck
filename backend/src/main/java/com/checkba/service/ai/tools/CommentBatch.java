@@ -29,6 +29,34 @@ final class CommentBatch {
     /** 真收到时放行到这么多：参数已经完整到达，整批拒绝只会让模型把同样的内容再写一遍。 */
     private static final int ACCEPTED = 40;
 
+    private static final java.util.regex.Pattern PLAIN_ITEM = java.util.regex.Pattern.compile(
+            "\\{\\s*\"anchorText\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"comment\"\\s*:\\s*\"(.*?)\"\\s*}(?=\\s*(?:,\\s*\\{|]\\s*$))", java.util.regex.Pattern.DOTALL);
+
+    /**
+     * 模型在批注里直接写英文双引号、忘了转义时，JSON 解析不了，重写整批要再付一遍输出。
+     * 只在整串严格是「anchorText + comment」条目的排列时按字段边界取出，有一点对不上就返回 null。
+     */
+    private static List<Map<String, Object>> unescapedQuotes(String raw) {
+        if (raw == null) return null;
+        java.util.regex.Matcher m = PLAIN_ITEM.matcher(raw);
+        List<Map<String, Object>> items = new java.util.ArrayList<>();
+        int end = 0;
+        while (m.find()) {
+            if (!raw.substring(end, m.start()).strip().equals(items.isEmpty() ? "[" : ",")) return null;
+            if (m.group(1).contains("\"anchorText\"") || m.group(2).contains("\"anchorText\"")) return null;
+            items.add(new java.util.LinkedHashMap<>(Map.of("anchorText", plain(m.group(1)), "comment", plain(m.group(2)))));
+            end = m.end();
+        }
+        return !items.isEmpty() && raw.substring(end).strip().equals("]") ? items : null;
+    }
+
+    private static String plain(String s) {
+        return s.replace("\\n", "\n").replace("\\\"", "\"");
+    }
+
+    /** 没用整串、改用其中一段时，把实际用的原文记在条目里，回执据此说明挂在哪。 */
+    static final String USED = "usedText";
+
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String EXAMPLE = "[{\"anchorText\":\"原文\",\"comment\":\"批注\"}]";
 
@@ -43,7 +71,8 @@ final class CommentBatch {
         try {
             items = JSON.readValue(commentsJson == null ? "" : commentsJson, new TypeReference<>() {});
         } catch (Exception e) {
-            return "Error: " + LangText.of("commentsJson 不是合法的 JSON 数组，示例：", "commentsJson is not a valid JSON array. Example: ") + EXAMPLE;
+            items = unescapedQuotes(commentsJson);
+            if (items == null) return "Error: " + LangText.of("commentsJson 不是合法的 JSON 数组，示例：", "commentsJson is not a valid JSON array. Example: ") + EXAMPLE;
         }
         if (items == null || items.isEmpty()) {
             return "Error: " + LangText.of("commentsJson 至少要有一条批注，示例：", "commentsJson needs at least one comment. Example: ") + EXAMPLE;
@@ -55,6 +84,7 @@ final class CommentBatch {
 
         int added = 0;
         ArrayNode failed = JSON.createArrayNode();
+        ArrayNode placed = JSON.createArrayNode();
         Integer unknown = null;
         String stopped = null;
         int next = 0;
@@ -73,6 +103,8 @@ final class CommentBatch {
             String error = error(receipt(raw));
             if (error == null) {
                 added++;
+                if (item.containsKey(USED)) placed.add(LangText.of("第 " + (next + 1) + " 条挂在「", "Item " + (next + 1) + " is on \"")
+                        + text(item, USED) + LangText.of("」", "\""));
                 continue;
             }
             if (EditorBridgeService.isEditorBootingOutput(raw)) {
@@ -97,6 +129,7 @@ final class CommentBatch {
         }
         out.put("added", added).put("requested", items.size());
         out.set("failed", failed);
+        if (!placed.isEmpty()) out.set("placed", placed);
         if (added == items.size()) out.put("note", LangText.of("全部写入，不要再提交一遍", "All written; do not submit them again"));
         if (stopped != null) out.put("stopped", stopped);
         if (unknown != null) {

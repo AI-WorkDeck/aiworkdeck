@@ -925,6 +925,7 @@ public class OfficeEditTools implements AgentToolComponent {
             });
             // 一处都没找到时仍交给 add_comment：它自己还会按引号、空格的写法差异再找一次
             if (place.missing()) return office_add_comment(conversationId, anchorText, CommentBatch.text(item, "comment"));
+            if (place.text() != null && !place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());
             return place.error() != null ? place.error()
                     : office_add_comment(conversationId, place.text(), CommentBatch.text(item, "comment"));
         });
