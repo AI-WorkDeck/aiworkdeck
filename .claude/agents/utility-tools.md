@@ -12,7 +12,7 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 ## 分组清单（前端组件 / desktop 宿主 / 后端 API 三层）
 
 **浏览器**：`frontend/src/components/BrowserPane.vue`；desktop `desktop/main/browser-views.js`（BrowserView 注册表）+ `desktop/main/main.js`（`makeBrowserView` 建 view 并接事件、window.open 拦截转工作区新 tab → 事件 `checkba:browser-open-new-tab`、全屏/黑屏兜底恢复、IPC handlers）；后端 `controller/BrowserProxyController.java`（GET /api/browser/proxy）。
-浏览器面板的 view 没有 preload，保留 WebRTC（`webrtc-policy.js` 的 `default_public_interface_only`，不暴露局域网地址）；用户网站真做 ICE 收集时 macOS 防火墙可能弹窗，这是有意的。本应用其它界面拿掉了 RTCPeerConnection，见 eng-infra.md「启动不在网卡上开端口」。
+浏览器面板的 view 没有 preload，保留 WebRTC（`webrtc-policy.js` 的 `default_public_interface_only`，不暴露局域网地址）；用户网站真做 ICE 收集时 macOS 防火墙可能弹窗，这是有意的。本应用其它界面拿掉了 RTCPeerConnection，见 ref/eng-infra/webrtc-ports.md「启动不在网卡上开端口」。
 
 **工具栏设计与输入（dev-board#1217）**：沿用共享颜色/尺寸令牌与 `ICONS`，导航、地址、页面动作分组；按面板容器宽度换行（480px 以下动作另行，360px 以下地址独行），不裁掉按钮。粗指针命中区为48px。工具栏仍参与文档流，加载线留在工具栏；原生 BrowserView 的边界仍取 mount 的真实尺寸。uni-h5 对 `v-model` 更新有100ms节流，快速输入后 `confirm` 先到，不能直接把旧 `inputUrl` 作为导航地址：确认读 `$event.detail.value`，失焦也以完整事件值回填，确保点击打开按钮时地址不截断。验收用隔离 QA 的真实工作台入口与合成代理页；Chrome 键盘 Enter/Space、地址快速输入确认/点击、前进后退刷新及明暗/窄栏通过，触摸模拟用真实 touch 事件而非鼠标 click。此证据不代替 Electron 原生 BrowserView 或用户安装版本验收。
 
@@ -638,7 +638,7 @@ FilePickerDialog :298 / EasyVoicePane :537 / DesensitizePane :543 / SearchPanel 
 
 ## 已知地雷
 
-- **server 模式按用户限频（2026-11-12）**：`/api/browser/proxy` 按票据 userId 计 `browser-proxy-per-minute`（默认 120，超限回纯文本 429 给 iframe）；`/api/ocr/recognize` 与资源管理器「识别文字」`/api/projects/{p}/files/{f}/ocr` 共用 `ocr-per-minute`（默认 20，桶容量 20、之后每 3 秒一个；资源管理器批量识别 `explorerOcr.js` 遇 429 按 `retryAfterSeconds` 等待后重试同一文件，最多 5 次、取消即停；其余调用由 `request()` 显示后端 message）。local-mode 旁路。契约见 eng-infra.md「部署与其它」。
+- **server 模式按用户限频（2026-11-12）**：`/api/browser/proxy` 按票据 userId 计 `browser-proxy-per-minute`（默认 120，超限回纯文本 429 给 iframe）；`/api/ocr/recognize` 与资源管理器「识别文字」`/api/projects/{p}/files/{f}/ocr` 共用 `ocr-per-minute`（默认 20，桶容量 20、之后每 3 秒一个；资源管理器批量识别 `explorerOcr.js` 遇 429 按 `retryAfterSeconds` 等待后重试同一文件，最多 5 次、取消即停；其余调用由 `request()` 显示后端 message）。local-mode 旁路。契约见 ref/eng-infra/server-ops.md「部署与其它」。
 
 - **commons-compress 1.26+ 依赖 commons-lang3 ≥3.14（ArrayFill）**：Spring Boot 3.2 BOM 曾钉 3.13，
   PR#435 起 pom 属性覆盖；升 Boot 3.5.16 后覆盖为 `<commons-lang3.version>3.18.0</commons-lang3.version>`

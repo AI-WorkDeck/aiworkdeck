@@ -1,0 +1,48 @@
+# eng-infra / 服务器健康指标、限频与引擎上架
+
+从 `.claude/agents/eng-infra.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## 部署与其它（节选）
+
+- **服务器健康与指标（`application-ops.yml` + `deploy/ops/`，说明在 deploy/cloud/README.md「运维监控」）**：
+  cloud/case/prod 经 `application.yml` 的 `spring.profiles.group` 自动带 `ops` profile；新增服务器 profile 要同样加进 group。
+  `application.yml` 默认 Actuator 全关（`management.server.port=-1`、端点全禁、`metrics/observations.enable.all=false`），
+  桌面版靠这组默认值保持零暴露、不采指标——`DesktopContextSmokeTest` 断言 `-1`。ops 开**只绑 127.0.0.1 的独立管理端口**
+  （默认 `"1"+server.port`：19696/19797，同机两实例不撞），只暴露 health + prometheus；公网只有
+  `OpsReadinessController` 的 `GET /api/health/ready`（readiness 组 = readinessState+db+diskSpace，回 UP/DOWN 不带明细；
+  无 ops 时 404）。**地雷**：① 本应用对未映射路径回 HTTP 200 `{"code":1}`（GlobalExceptionHandler，管理端口子上下文也继承），
+  所以「端点不存在」不能用 404 判，测试比对与未知路径同响应；② `@SpringBootTest` 默认把指标导出换成空实现，
+  测 prometheus 要 `@AutoConfigureObservability`；③ actuator 的 `additional-path` 只认单段路径，不能挂 `/api/...`，
+  所以公网探针是自写控制器；④ 业务 gauge（`OpsMetrics`）在抓取时才经 ObjectProvider 取 bean，别改成构造注入
+  `AgentOrchestrator`（构造器一动要同步 EvalHarness）。⑤ micrometer 跟 Boot 3.5.16 BOM 为 1.15.12（CVE-2026-40984 的修复版；Boot 3.2 的 1.12.4 受影响，
+  所以本功能排在 Boot 升级之后合并），不要在 pom 里单独钉回旧版。
+  回归：`mvn test -Dtest=OpsHealthMetricsTest,DesktopContextSmokeTest`；巡检脚本 `python3 -I deploy/ops/awd-health-check_test.py`。
+  pom 加了依赖 → 只能随大版本（`patch-gate`）。
+- **`deploy/publish-lowa-engine.sh` — 换 LOWA 引擎必须走它，别手工传**（issue #310）。
+  `check-build <目录>` 只在本地验产物；`publish <目录> <版本号>` 发到两台机；`verify <版本号>` 切指针前必跑。
+  它把三件必须同时做对的事绑在一起：按形态判定该压不该压、**两台机都同步**（新加坡是本地镜像直出、
+  不回源北京，而 CI 从境外解析走新加坡——只传北京会让境内 curl 全 200 而 CI 报 404）、
+  以及内容级终验。校验不走「自己算的哈希对自己」这种闭环：wasm 断言解压后是 `\0asm`，
+  data 断言解压后字节数等于 metadata 里的 `remote_package_size`（emscripten 自带真值，
+  下游 fetch-lowa-assets.js 对 data 只查「长度 ≥1024」，兜不住双重压缩）。
+  落盘先落 web root 之外的暂存区、校验通过再 rename 换入，旧版本自动备份到 `/root/lowa-engine-backup/`。
+- **server 模式按用户限频与单次上传上限（S2，2026-11-12）**：`service/UserRateLimiter`（令牌桶，桶容量 =
+  每分钟额度，按额度/60 每秒回填；按 (类别, userId) 分桶；`security.local-mode=true` 整体旁路，所以桌面/dev 零变化）。
+  配置 `security.rate-limit.*`（application.yml，`<=0` 关闭该项）：`chat-per-minute: 30`（`POST /api/agent/chat`
+  含插话、`/api/agent/ppt/generate`）、`upload-per-minute: 300`（`/api/files/{id}/upload` 只计 offset 缺省/0 的「上传开头」，
+  录音等分片续传不计；浏览器拖入文件夹逐个串行上传、编辑器 3 秒防抖自动保存都走这条）、`ocr-per-minute: 20`
+  （`/api/ocr/recognize` + `/api/projects/{p}/files/{f}/ocr`）、`browser-proxy-per-minute: 120`（`/api/browser/proxy`，
+  按票据里的 userId；只有导航走代理，子资源靠 `<base>` 直连原站）。超限 → **真 HTTP 429** + `Retry-After` +
+  `{code:4290, reason:"RATE_LIMITED", message, retryAfterSeconds}`（`RateLimitedException` → `GlobalExceptionHandler`；
+  上传与代理在控制器内直接回，代理回纯文本给 iframe）。文案不得含「登录/未授权/请先」。前端：`request()` 对非 200
+  直接用 body.message；`useAgentStream` 与 `ChatInterface.uploadFileContent` 的 429 → `common.tooManyRequests`；
+  Office 加载项 `postChat` 429 → `apiChatRateLimited`。资源管理器批量 OCR 遇 429 按 `retryAfterSeconds` 等待重试（`explorerOcrHost.test.mjs`）。**进程内计数**：重启归零、多实例各算各的——多实例时以 nginx
+  `limit_req` 为准（与 `AuthAbuseGuard` 同一立场）。控制器里都是 `@Autowired(required=false)` 字段注入并判空，手工装配的测试不用改。
+  **单次上传上限 `storage.max-upload-size`**：默认 `${storage.project-size-limit:20GB}`（桌面不变），multipart 的
+  `max-file-size/max-request-size` 引用它；裸 octet-stream（浏览器/桌面/Office 的主上传路径，Spring multipart 管不到）
+  由 `FileController.uploadFile` 按 Content-Length 拦，413 `UPLOAD_TOO_LARGE`。cloud / prod = 200MB（对齐
+  `deploy/cloud/nginx-addin.conf.example`、`deploy/web/nginx.conf.example` 的 `client_max_body_size 200m`），case = 2GB
+  （对齐 `deploy/case/nginx-case*.conf.example` 里 `/api/` 的 2g；整段案卷历史走 `/git/` 的 4g，不受此限）。
+  改任一侧要两处同改；接线由 `ProjectStorageResolverTest.profilesWireTheSizeLimit` 钉住。
+  回归：`UserRateLimiterTest`、`FileControllerUploadLimitsTest`、`AiAgentControllerTest`、`BrowserProxyControllerTest`、
+  `FileOcrControllerTest`、前端 `tests/project-home/server-rate-limit-429.test.mjs`、加载项 `postChatRateLimit.test.js`。

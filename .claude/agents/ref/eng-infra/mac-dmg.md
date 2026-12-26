@@ -1,0 +1,9 @@
+# eng-infra / Mac DMG：压缩、窗口视觉与 dmg-builder 补丁
+
+从 `.claude/agents/eng-infra.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## 发版链路（节选）
+
+4.4. **Mac DMG 压缩（dev-board#1335）**：桌面打包完成后、上传 artifact 前运行 `bash desktop/scripts/compress-mac-dmg.sh <DMG>`，把默认 UDZO 转为 ULMO（LZMA，macOS 10.15+；产品仅 Apple Silicon/macOS 11+）。electron-builder 24 的 schema 不接受 ULMO，不能直接填 `dmg.format`；其默认 UDZO 已用 zlib-level=9，继续提高等级无收益。脚本先转临时件、校验，再仅在变小时原子替换；失败保留原件。当前公证/装订的是内部 `.app`；脚本拒绝处理外层已签名或装订的 DMG，未来若改为容器签名须调整顺序。`dmg.writeUpdateInfo=false` 避免重压缩后留下旧 blockmap/更新元数据；本产品更新走自有签名 manifest，不发布 electron-updater 的 latest-mac.yml。0.64.1 同一卷实测630045735→591992141字节（约6%），不裁剪组件。更换压缩格式后必须挂载、逐文件/权限/符号链接对比，并核验应用签名、Gatekeeper、装订与隔离启动；旧macOS真机兼容仍按实测范围说明。
+6. DMG 安装窗口视觉（PR#204）：`build.dmg` 里的 `contents` 坐标是**图标中心、原点在窗口内容区左上角（不含标题栏）**；默认窗口尺寸由 `build.dmg.window` 显式钉在 660x420（**外框**，含约 32pt 标题栏，dmgbuild 写进 `.DS_Store` 的 `bwsp.WindowBounds`；不写就拿背景图 1x 尺寸当窗口）。**背景图刻意比窗口大（dev-board#580）**：Finder 按原尺寸把背景贴在左上角、不拉伸，图外是白底，用户拉大窗口就露白；所以画布 3840x2160（2x 7680x4320），设计主体只占左上 660x420，其余是同一组渐变的 px 锚定延续（DMG 只多约 1.5MB，代价是打开时 Finder 多吃约 140MB 解码内存）。Office 插件 DMG（`office-addin/installer/art/dmg-background.html`，`render-art.mjs` 的 `DMG_CANVAS`）同一做法。背景图 `desktop/build/background.png` + `background@2x.png` 由 electron-builder 自动合成 hidpi TIFF，源文件是 `desktop/build/dmg-background.html`（顶部注释有 headless Chrome 重新生成命令）。改图标落位必须同步改 HTML 里的光晕/箭头位置，否则错位；改 HTML 的渐变别写回百分比（会随画布尺寸漂移，主体区跟着变）。
+6.6. **`dmg-builder` 补丁（`desktop/scripts/patch-dmg-builder.js` + package.json `postinstall`，安装器 UI 重设计新增）**：macOS 26.2+ 起 Finder 拒读 dmgbuild 写入 `.DS_Store` 的 `pBBk` 背景书签，导致桌面端主 DMG 背景不显示（electron-builder#9072 / dmgbuild#273，同版 Obsidian/Podman Desktop 同期中招）。`npm ci`/`npm install` 后自动对 `node_modules/dmg-builder/vendor/dmgbuild/core.py` 做定点补丁（跳过 Bookmark 生成，`icvp` 里的 alias 通道保留，老系统照常工作）。**升级 electron-builder 后若补丁脚本报「结构已变」**：先确认新版是否已自带该修复，再决定要不要删掉本补丁，不要盲目跳过。
