@@ -19,7 +19,7 @@ public class TelemetrySettings {
 
     public static final String KEY_ROLLUP = "telemetry.rollup.enabled";
     public static final String KEY_EVENTS = "telemetry.events.enabled";
-    /** Tier 2 事件上报游标：已成功上报到的最后一条事件时间（ISO-8601）。 */
+    /** Tier 2 事件上报游标，每站点一个（键后加 .站点）：该站点已成功上报到的最后一条事件时间（ISO-8601）。 */
     public static final String KEY_EVENTS_CURSOR = "telemetry.events.cursor";
 
     private final SystemSettingService settings;
@@ -37,16 +37,16 @@ public class TelemetrySettings {
     }
 
     /** 缺省或无法解析时回到 EPOCH（调用方再与「最近一天」取较大者）。 */
-    public Instant eventsCursor() {
+    public Instant eventsCursor(String site) {
         try {
-            return Instant.parse(settings.get(KEY_EVENTS_CURSOR, ""));
+            return Instant.parse(settings.get(KEY_EVENTS_CURSOR + "." + site, ""));
         } catch (Exception e) {
             return Instant.EPOCH;
         }
     }
 
-    public void setEventsCursor(Instant ts) {
-        settings.set(KEY_EVENTS_CURSOR, ts.toString());
+    public void setEventsCursor(String site, Instant ts) {
+        settings.set(KEY_EVENTS_CURSOR + "." + site, ts.toString());
     }
 
     public void setRollupEnabled(boolean v) {

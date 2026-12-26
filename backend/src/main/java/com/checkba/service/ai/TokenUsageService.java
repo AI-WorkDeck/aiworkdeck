@@ -24,6 +24,19 @@ public class TokenUsageService {
     private final TokenUsageRepository tokenUsageRepository;
     private final ChatModelFactory chatModelFactory;
     private final PlatformUsageAccountant platformUsageAccountant;
+    private com.checkba.service.site.SiteProfileService sites;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setSites(com.checkba.service.site.SiteProfileService sites) {
+        this.sites = sites;
+    }
+
+    /** 一条新用量，记着此刻所在的站点（匿名统计只发往那里）。 */
+    private com.checkba.model.entity.TokenUsage newUsage() {
+        com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
+        if (sites != null) entity.setSite(sites.statisticsSite());
+        return entity;
+    }
 
     /**
      * 记录 Token 使用情况和成本。
@@ -77,7 +90,7 @@ public class TokenUsageService {
         if (usage == null) return null;
 
         try {
-            com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
+            com.checkba.model.entity.TokenUsage entity = newUsage();
             entity.setProjectId(projectId);
             entity.setUserId(userId);
             // model 列非空约束：空 modelId（走供应商默认模型的请求）落 "default"，
@@ -144,7 +157,7 @@ public class TokenUsageService {
     @Transactional
     public void recordDecisionUsage(Long projectId, Long userId, String conversationId, String model,
                                     int inputTokens, int outputTokens, BigDecimal providerCost, boolean platform) {
-        com.checkba.model.entity.TokenUsage entity = new com.checkba.model.entity.TokenUsage();
+        com.checkba.model.entity.TokenUsage entity = newUsage();
         entity.setProjectId(projectId);
         entity.setUserId(userId);
         entity.setConversationId(conversationId);

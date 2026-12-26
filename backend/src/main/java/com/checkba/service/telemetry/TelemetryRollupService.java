@@ -53,14 +53,14 @@ public class TelemetryRollupService {
         this.telemetryService = telemetryService;
     }
 
-    /** 聚合指定日期并 upsert 本地 rollup 表；当日无事件时不产生条目。幂等。 */
+    /** 聚合某站点在指定日期收集的数据并 upsert 本地 rollup 表；当日无事件时不产生条目。幂等。 */
     @Transactional
-    public void rollupFor(LocalDate date) {
+    public void rollupFor(String site, LocalDate date) {
         try {
             ZoneId zone = ZoneId.systemDefault();
             Instant from = date.atStartOfDay(zone).toInstant();
             Instant to = date.plusDays(1).atStartOfDay(zone).toInstant();
-            List<TelemetryEvent> events = eventRepository.findByTsBetween(from, to);
+            List<TelemetryEvent> events = eventRepository.findBySiteAndTsBetween(site, from, to);
             if (events.isEmpty()) return;
 
             Map<String, Long> counters = new LinkedHashMap<>();
@@ -109,13 +109,14 @@ public class TelemetryRollupService {
             payload.put("byTool", byTool);
             payload.put("bySkill", bySkill);
             payload.put("byMatterCategory", byMatter);
-            payload.put("tokens", tokensFor(date, zone));
+            payload.put("tokens", tokensFor(site, date));
             payload.put("activeMinutes", activeMinutes.size());
 
             String json = mapper.writeValueAsString(payload);
-            TelemetryDailyRollup row = rollupRepository.findByDate(date)
+            TelemetryDailyRollup row = rollupRepository.findBySiteAndDate(site, date)
                     .orElseGet(TelemetryDailyRollup::new);
             // 重算覆盖旧值并复位上传标记（当日追加的事件要重新上报）
+            row.setSite(site);
             row.setDate(date);
             row.setPayload(json);
             row.setUploaded(false);
@@ -127,11 +128,11 @@ public class TelemetryRollupService {
     }
 
     /** token 用量按 costSource 分口径（platform/estimate 两套口径不得合并的既有契约） */
-    private Map<String, Map<String, Object>> tokensFor(LocalDate date, ZoneId zone) {
+    private Map<String, Map<String, Object>> tokensFor(String site, LocalDate date) {
         Map<String, Map<String, Object>> bySource = new LinkedHashMap<>();
         LocalDateTime from = date.atStartOfDay();
         for (TokenUsage u : tokenUsageRepository.findByCreatedAtAfter(from)) {
-            if (u.getCreatedAt() == null || !u.getCreatedAt().toLocalDate().equals(date)) continue;
+            if (!site.equals(u.getSite()) || u.getCreatedAt() == null || !u.getCreatedAt().toLocalDate().equals(date)) continue;
             String src = u.getCostSource() == null ? "estimate" : u.getCostSource();
             Map<String, Object> agg = bySource.computeIfAbsent(src, k -> {
                 Map<String, Object> m = new HashMap<>();

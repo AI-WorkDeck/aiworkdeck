@@ -33,6 +33,9 @@ import java.util.Map;
  * 启动守护线程一次 + 每 24 小时一次；5 秒超时；失败静默、uploaded 标记留待下轮补传
  * （最多回溯 30 天）。开关语义：rollup 开关关 = 零外发；events 开关（Tier 2）
  * 单独控制脱敏事件流批量上报。
+ *
+ * <p>每条数据都记着收集时的站点，只在用户处在那个站点时发往那个站点：切站后留在本机，切回来再发，
+ * 过了 30 天的窗口就删掉。没有站点的旧数据不发（TelemetryStaysOnItsSiteTest）。
  */
 @Slf4j
 @Service
@@ -50,7 +53,8 @@ public class TelemetryUploadService {
     private final String ingestBaseUrl;
     private final HttpTransport transport;
     private com.checkba.service.site.SiteProfileService siteProfileService;
-    private String startupSite;
+    /** 上报地址所属的站点；测试不给站点服务时为国内站。 */
+    private String startupSite = "cn";
 
     /** 可注入的传输层（测试替身用）；生产走 java.net.http */
     public interface HttpTransport {
@@ -85,11 +89,15 @@ public class TelemetryUploadService {
                            HttpTransport transport, com.checkba.service.site.SiteProfileService sites) {
         this(rollupRepository, eventRepository, rollupService, settings, identity, ingestBaseUrl, transport);
         this.siteProfileService = sites;
-        this.startupSite = sites.currentSite();
+        this.startupSite = sites.statisticsSite();
+    }
+
+    private String ingestUrl() {
+        return siteProfileService == null ? ingestBaseUrl : siteProfileService.statisticsAddress(ingestBaseUrl);
     }
 
     private boolean uploadSiteUnchanged() {
-        return siteProfileService == null || java.util.Objects.equals(startupSite, siteProfileService.currentSite());
+        return siteProfileService == null || java.util.Objects.equals(startupSite, siteProfileService.statisticsSite());
     }
 
     TelemetryUploadService(TelemetryDailyRollupRepository rollupRepository,
@@ -141,10 +149,11 @@ public class TelemetryUploadService {
     /** 聚合昨日（及漏算日）并上报未传的 rollup；Tier 2 开时批量上报事件。全程静默失败。 */
     public void sync() {
         try {
+            rollupRepository.deleteByUploadedFalseAndDateBefore(LocalDate.now().minusDays(BACKFILL_DAYS));
             backfillMissingRollups();
             if (!settings.rollupEnabled() || !uploadSiteUnchanged()) return;
             // 0.91.0：全新安装还没选站时不上报（默认站是国内站，海外用户的第一次统计不能先发到大陆）
-            if (siteProfileService != null && !siteProfileService.mayContact(ingestBaseUrl)) return;
+            if (siteProfileService != null && !siteProfileService.mayContact(ingestUrl())) return;
             uploadPendingRollups();
             if (settings.eventsEnabled()) {
                 uploadRecentEvents();
@@ -165,22 +174,22 @@ public class TelemetryUploadService {
      */
     private void backfillMissingRollups() {
         LocalDate today = LocalDate.now();
-        rollupService.rollupFor(today.minusDays(1));
+        rollupService.rollupFor(startupSite, today.minusDays(1));
         for (int i = 2; i <= BACKFILL_DAYS; i++) {
             LocalDate day = today.minusDays(i);
-            if (rollupRepository.findByDate(day).isEmpty()) {
-                rollupService.rollupFor(day);
+            if (rollupRepository.findBySiteAndDate(startupSite, day).isEmpty()) {
+                rollupService.rollupFor(startupSite, day);
             }
         }
     }
 
     private void uploadPendingRollups() {
         List<TelemetryDailyRollup> pending =
-                rollupRepository.findByUploadedFalseAndDateAfter(LocalDate.now().minusDays(30));
+                rollupRepository.findBySiteAndUploadedFalseAndDateAfter(startupSite, LocalDate.now().minusDays(BACKFILL_DAYS));
         for (TelemetryDailyRollup row : pending) {
             try {
                 if (!uploadSiteUnchanged()) return;
-                int status = transport.post(ingestBaseUrl + "/rollup", row.getPayload());
+                int status = transport.post(ingestUrl() + "/rollup", row.getPayload());
                 if (status >= 200 && status < 300) {
                     row.setUploaded(true);
                     row.setUploadedAt(Instant.now());
@@ -197,9 +206,9 @@ public class TelemetryUploadService {
         try {
             // 游标：只传上次成功之后的新事件，否则每次启动/每天都会把最近 24h 重复入库
             Instant dayAgo = Instant.now().minus(1, ChronoUnit.DAYS);
-            Instant cursor = settings.eventsCursor();
+            Instant cursor = settings.eventsCursor(startupSite);
             List<TelemetryEvent> events =
-                    eventRepository.findByTsAfterOrderByTsAsc(cursor.isAfter(dayAgo) ? cursor : dayAgo);
+                    eventRepository.findBySiteAndTsAfterOrderByTsAsc(startupSite, cursor.isAfter(dayAgo) ? cursor : dayAgo);
             if (events.isEmpty()) return;
             if (events.size() > EVENT_BATCH_LIMIT) {
                 events = events.subList(0, EVENT_BATCH_LIMIT);
@@ -217,9 +226,9 @@ public class TelemetryUploadService {
             }
             Map<String, Object> body = Map.of("installId", identity.installId(), "events", items);
             if (!uploadSiteUnchanged()) return;
-            int status = transport.post(ingestBaseUrl + "/events", mapper.writeValueAsString(body));
+            int status = transport.post(ingestUrl() + "/events", mapper.writeValueAsString(body));
             if (status >= 200 && status < 300) {
-                settings.setEventsCursor(events.get(events.size() - 1).getTs());
+                settings.setEventsCursor(startupSite, events.get(events.size() - 1).getTs());
             }
         } catch (Exception e) {
             log.debug("事件流上报失败（静默）: {}", e.toString());
