@@ -12,7 +12,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { preflight, startServer, launchBrowser, loadPuppeteer, openEditor, here } from './_boot.mjs'
-import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
 const TEMPLATE = path.resolve(here, '../../../backend/src/main/resources/new-document/blank-16x9.pptx')
 const WORKER = process.env.PPT_SAVE_WORKER || path.resolve(here, '../../src/zetaoffice/public/office_thread.js')
 preflight([['blank-16x9.pptx', TEMPLATE], ['office_thread.js', WORKER]])
@@ -70,19 +69,8 @@ try {
   const books = () => exec('debug_save_books')
   const dirty = async () => { const b = await books(); return b.posts > b.snapPosts }
   const exportStart = () => page.evaluate(id => window.__loExecutor.executeCommand('export_document', { name: 'New presentation.pptx', saveSnapshotId: id })
-    .then(r => { if (!r.success) throw Error(JSON.stringify(r)); return { bytes: Array.from(r.bytes), verify: r.verify || null } }), ++snapId)
-  // the host's check of each save (LibreOfficeEditor.saveDocument, savedInputCheck.js): the text typed last must be in
-  // the bytes; it must never say "missing" when the file is right (that would stop a good save)
-  let verified = 0
-  const save = async () => {
-    const r = await exportStart(); disk = r.bytes
-    if (r.verify) {
-      const has = await exportHasLatestInput(new Uint8Array(disk), r.verify)
-      verified++
-      if (has === false) results.push(['save check found the latest input missing: ' + JSON.stringify(r.verify) + ' disk=' + JSON.stringify(slideText(disk)), false])
-    }
-    return disk
-  }
+    .then(r => { if (!r.success) throw Error(JSON.stringify(r)); return Array.from(r.bytes) }), ++snapId)
+  const save = async () => { disk = await exportStart(); return disk }
   // Cmd+S, closing the tab and quitting: LibreOfficeEditor.flushSave asks the engine to settle its input first
   // (get_doc_kind settle; an older worker ignores the flag), then exports only when dirty.
   // final: closing the tab or quitting (closeFile / flushDirtyEditors pass it): a text still being edited is ended first.
@@ -220,5 +208,5 @@ try {
       for (const [name, run] of Object.entries(cases)) if (!ONLY || ONLY.has(name)) { readsOn = reads; console.log('-- ' + name + (reads ? '' : ' (no reads)') + ' round ' + round); await run() }
   const failed = results.filter(r => !r[1])
   assert.equal(failed.length, 0, failed.length + ' of ' + results.length + ' checks failed:\n' + failed.map(f => f[0] + ': ' + JSON.stringify(f[2]) + ' want ' + JSON.stringify(f[3])).join('\n'))
-  console.log('PASS PPT text typed in a box reaches the saved file after clicking outside (' + results.length + ' checks, ' + verified + ' saves checked by savedInputCheck)')
+  console.log('PASS PPT text typed in a box reaches the saved file after clicking outside (' + results.length + ' checks)')
 } finally { await browser.close(); await new Promise(r => server.close(r)) }

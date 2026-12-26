@@ -347,15 +347,3 @@ function sameBytes(a, aOff, b, bOff, len) {
   for (let i = 0; i < len; i++) if (a[aOff + i] !== b[bOff + i]) return false
   return true
 }
-
-/** One part of an OOXML package as text (#2657 savedInputCheck); null when the part is missing or unreadable. */
-export async function readZipEntryText(bytes, entryName) {
-  try {
-    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
-    const cd = readCentral(b)
-    const entry = cd && cd.entries.find((e) => e.name === entryName)
-    return entry ? await readEntryText(b, entry) : null
-  } catch (e) {
-    return null
-  }
-}

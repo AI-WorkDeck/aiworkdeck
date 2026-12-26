@@ -91,7 +91,6 @@ function build(kind, opts = {}) {
     ensureFullScreen: () => { seen.fullScreen = true },
     scheduleNativeKeySelectionRefresh: () => { seen.refreshScheduled++ },
     noteImpressTyping: () => { seen.typedNotes = (seen.typedNotes || 0) + 1 },   // the export reads typed slides once (#2657)
-    noteCalcTyping: () => { seen.calcNotes = (seen.calcNotes || 0) + 1 },   // the save checks the cell typed into last (#2657)
     drainNativeKeys: () => { seen.drains = (seen.drains || 0) + 1 },   // posted keys are applied inside the command (#2657)
     Module: { resumeMainLoop() {
       assert.equal(seen.refreshScheduled, seen.wakes + 1, 'wake once after scheduling each complete input batch')

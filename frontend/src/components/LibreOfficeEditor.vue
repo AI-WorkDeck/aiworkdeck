@@ -306,7 +306,6 @@ let slidePreviewCacheInstance = null
 const slidePreviewCache = () => slidePreviewCacheInstance || (slidePreviewCacheInstance = createSlidePreviewCache())
 import { isEnglish, getAppLanguage } from '@/utils/appLanguage.js'
 import { stampApplication } from '@/utils/docxAppProps.js'
-import { exportHasLatestInput } from '@/utils/savedInputCheck.js'
 import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
@@ -445,8 +444,8 @@ export default {
       // 本次打开后真存过一笔（导出并确认落盘）。保存栏只在这之后才说「已保存」——打开、定位、只看
       // 不改的原件不能让人以为被写过（表格审阅 film round 2 #11）。响应式，与 _savedOnce 同时置位。
       savedThisSession: false,
-      // #2657: the last save could not be shown to hold the latest input (its text missing from the export, or the engine
-      // did not confirm it applied the input). Shown instead of "saved" until a save succeeds.
+      // #2657: the last save could not be shown to hold the latest input (the engine did not confirm it applied the
+      // input, or a composition did not commit). Shown instead of "saved" until a save or a settled retry succeeds.
       latestUnsaved: false,
       // Round-9 #7b: 记录本次打开后是否已有用户/AI 编辑（autosave 会清 dirty，不能仅靠 !dirty 抑制内联审校浮球）
       editedThisSession: false,
@@ -3486,8 +3485,8 @@ export default {
       while (this._imeComposing && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
       return !this._imeComposing
     },
-    // #2657 R3: the latest input could not be confirmed saved (the engine did not answer the settle, a composition did
-    // not commit, or the export lacks the text typed last). Never left showing "saved": the bar says the latest
+    // #2657 R3: the latest input could not be confirmed saved (the engine did not answer the settle, or a composition
+    // did not commit). Never left showing "saved": the bar says the latest
     // changes are not saved yet, with the retry link. No automatic retry (no export loop); the next edit saves again.
     markLatestUnsaved() {
       this.latestUnsaved = true
@@ -3544,7 +3543,14 @@ export default {
         if (!ok || this.dirty) return false
       }
       if (!settled) { this.markLatestUnsaved(); return false }
-      return !this._saveDiscarded
+      if (this._saveDiscarded) return false
+      // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
+      // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved
+      if (this.latestUnsaved && !this.dirty && !this.saving) {
+        this.latestUnsaved = false
+        if (this.statusKey === 'saveFailed') this.statusKey = 'ready'
+      }
+      return true
     },
     // ================= 逐段溯源（dev-board#632） =================
     // 数据流：后端按历史算好「每个单元最后是哪一版改的」→ 这里对到画布此刻的段序
@@ -3729,16 +3735,6 @@ export default {
           return { res, bytes }
         }
         let { res, bytes: u8 } = await exportOnce()
-        // #2657 owner floor: the text typed last (the engine names it after the export) must be in the bytes. Missing:
-        // export once more; still missing: save what there is but do not report it saved (markLatestUnsaved below).
-        let latestMissing = false
-        if (res.verify && (await exportHasLatestInput(u8, res.verify)) === false) {
-          this.appendLog('save check: the latest input is missing from the export; exporting again')
-          if (this._reloading || this._saveDiscarded) return false
-          ;({ res, bytes: u8 } = await exportOnce())
-          latestMissing = !!res.verify && (await exportHasLatestInput(u8, res.verify)) === false
-          if (latestMissing) this.appendLog('save check: still missing after a second export')
-        }
         // dev-board#2262: the loaded document's session and edit generation at export — what these bytes contain.
         // Sent with the upload so the backend can tell whether this save covers the AI's last write.
         const edit = typeof res.editSession === 'string' && res.editSession && Number.isSafeInteger(res.editGen) && res.editGen >= 0
@@ -3823,11 +3819,6 @@ export default {
         this._exportUnsettled = false
         this.statusKey = prevStatusKey
         this.latestUnsaved = false
-        if (latestMissing) {
-          // the bytes went out (they hold everything else), the document stays dirty and the bar says so
-          this.markLatestUnsaved()
-          return false
-        }
         // 这一笔落到后端之后才会被防抖的 commitNow 收成一版——溯源等它一会儿再重拉。
         this.scheduleProvenanceReload()
         return true

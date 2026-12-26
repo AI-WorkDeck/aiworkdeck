@@ -4675,10 +4675,13 @@ let keyRobot = null;
 // store the model before the text is in it; the keys then land during/after the export and, with the modified
 // flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
 let nativeKeysPending = false;
+// Returns false when the keys could not be applied; they stay pending, so the next drain tries again and a settle
+// does not report them applied (#2657 B2).
 function drainNativeKeys() {
-  if (!nativeKeysPending) return;
+  if (!nativeKeysPending) return true;
   nativeKeysPending = false;
-  try { css.awt.Toolkit.create(context).processEventsToIdle(); } catch (e) { log('drainNativeKeys: ' + errStr(e)); }
+  try { css.awt.Toolkit.create(context).processEventsToIdle(); return true; }
+  catch (e) { nativeKeysPending = true; log('drainNativeKeys: ' + errStr(e)); return false; }
 }
 // Impress text editing and saving (0.98.0 walks C1, Windows 12-26 A/B/C, Mac 12-25). While a shape's text is being
 // edited, the typed text lives in the edit view; a UNO read of that shape's text (shape.getText(), getString, a text
@@ -4709,8 +4712,13 @@ function unoCommandStatus(name) {
 // Inserting a soft hyphen is only available while text is being edited (measured r16: off with no selection, with a
 // shape selected and after Esc; on in an empty or typed title being edited).
 function impressTextEditing() {
+  return impressTextEditState() === true;
+}
+// true / false when the engine answered, null when it did not (the status lookup threw or gave no status). Only the
+// closing settle needs to tell unknown from "not editing" (#2657 B2); other callers treat unknown as not editing.
+function impressTextEditState() {
   if (!isImpressDoc()) return false;
-  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return !!(st && st.enabled); } catch (e) { return false; }
+  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
 }
 // A UNO shape reference the worker keeps after a read keeps that shape's UNO text cache alive: while its text is
 // being edited, every later read through it, the export's included, returns the text of its first read (measured
@@ -4750,7 +4758,6 @@ function impressSaveStateFor() {
 // typed on, so the next save reads every slide (execCommand, structure_changed).
 function noteImpressStructureChanged() {
   impressSaveStateFor();
-  if (lastEdited && lastEdited.kind === 'impress') lastEdited = null; // its position no longer names the slide
   if (impressTypedPages.size || impressEditSaved) impressTypedAll = true;
 }
 function currentSlideIndex0() {
@@ -4760,50 +4767,6 @@ function noteImpressTyping() {
   impressSaveStateFor();
   const i = currentSlideIndex0();
   if (i >= 0) impressTypedPages.add(i);
-  lastEdited = i >= 0 ? { model: xModel, kind: 'impress', slide: i } : null;
-}
-// The place typed into last (a slide, a cell): after a save the host looks for its text in the saved bytes and, when
-// it is missing, exports again or tells the user (#2657, savedInputCheck.js).
-let lastEdited = null;
-function noteCalcTyping() {
-  try {
-    const sheet = ctrl.getActiveSheet();
-    const sel = ctrl.getSelection();
-    let a = null;
-    if (sel && typeof sel.getCellAddress === 'function') a = sel.getCellAddress();
-    let idx = -1;
-    try { const n = String(sheet.getName()); const names = xModel.getSheets().getElementNames(); idx = names.indexOf(n); } catch (e) {}
-    lastEdited = a && idx >= 0 ? { model: xModel, kind: 'calc', sheet: idx, col: a.Column, row: a.Row } : null;
-    releaseUno(sel, sheet);
-  } catch (e) { lastEdited = null; }
-}
-// What the saved bytes must hold for the place typed into last, read from the model after the export. null: nothing
-// to check (no typing, a formula, an empty cell, a PPT text still being edited, slides moved since).
-function lastEditedExpectation() {
-  const le = lastEdited;
-  if (!le || le.model !== xModel) return null;
-  try {
-    if (le.kind === 'impress') {
-      if (!isImpressDoc() || impressTextEditing()) return null;
-      const texts = readSlideShapeTexts([le.slide]).filter(function (t) { return typeof t === 'string' && t.trim(); });
-      return texts.length ? { kind: 'impress', slide: le.slide, texts: texts } : null;
-    }
-    if (le.kind === 'calc') {
-      if (!isCalcDoc()) return null;
-      const sheets = xModel.getSheets();
-      const sheet = sheets.getByIndex(le.sheet);
-      const cell = sheet.getCellByPosition(le.col, le.row);
-      const type = unoEnumVal(cell.getType());
-      const T = css.table.CellContentType;
-      let out = null;
-      const ref = colLetterOf(le.col) + (le.row + 1);
-      if (enumEq(type, T.VALUE)) out = { kind: 'calc', sheet: le.sheet, cell: ref, value: Number(cell.getValue()) };
-      else if (enumEq(type, T.TEXT)) out = { kind: 'calc', sheet: le.sheet, cell: ref, text: String(cell.getString()) };
-      releaseUno(cell, sheet, sheets);
-      return out;
-    }
-  } catch (e) { log('lastEditedExpectation: ' + errStr(e)); }
-  return null;
 }
 // One read of every shape's text on the given slides.
 function readSlideShapeTexts(indexes) {
@@ -4874,18 +4837,27 @@ function reportImpressChange() {
 // ended: applied and reported now (get_doc_kind settle).
 // endTextEdit (the editor is about to close: tab closed, app quitting): a PPT text being edited is ended the way Esc
 // ends it, so the box's text is committed to the slide before the save reads it.
-// Returns false when the text edit asked to end is still going on (#2657 R2): its text is not committed, so the
-// closing save cannot be taken as holding it; the host keeps the document.
+// Returns null when settled, else a code: the posted keys could not be applied (INPUT_NOT_APPLIED, #2657 B2), the
+// text edit asked to end is still going on (TEXT_EDIT_NOT_ENDED, R2) or the engine did not say whether it is
+// (TEXT_EDIT_UNKNOWN, B2). Its text is then not known to be committed, so the save cannot be taken as holding it; the
+// host keeps the document. Only a positive answer counts as settled.
 function settleInput(endTextEdit) {
-  if (nativeKeyDoc()) { nativeKeysPending = true; drainNativeKeys(); }
-  let ended = true;
-  if (endTextEdit && isImpressDoc() && impressTextEditing()) {
-    postNativeKeys([{ key: 'ESCAPE' }]);
-    impressEditSaved = true; // report the change below, so the closing save writes the committed text
-    if (impressTextEditing()) { log('settle: the text edit did not end'); ended = false; }
+  let code = null;
+  if (nativeKeyDoc()) { nativeKeysPending = true; if (!drainNativeKeys()) code = 'INPUT_NOT_APPLIED'; }
+  if (endTextEdit && isImpressDoc()) {
+    const editing = impressTextEditState();
+    if (editing === null) { log('settle: the text edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+    else if (editing) {
+      postNativeKeys([{ key: 'ESCAPE' }]);
+      impressEditSaved = true; // report the change below, so the closing save writes the committed text
+      const after = impressTextEditState();
+      if (after === true) { log('settle: the text edit did not end'); code = code || 'TEXT_EDIT_NOT_ENDED'; }
+      else if (after === null) { log('settle: the text edit state after Esc is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+      else if (nativeKeysPending) { log('settle: Esc was not applied'); code = code || 'INPUT_NOT_APPLIED'; }
+    }
   }
   if (impressEditSaved) impressEditEnded();
-  return ended;
+  return code;
 }
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
@@ -4911,7 +4883,6 @@ function postNativeKeys(keys) {
   }
   nativeKeysPending = true;
   if (isImpressDoc()) noteImpressTyping();
-  else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
   // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
   // text box, another cell) or a command right behind could be handled first and the last key went nowhere
   // (headless r16: "HelloNo" saved for "HelloNow"). Measured about 2-5 ms a key.
@@ -10438,7 +10409,6 @@ const EXEC = {
       exportInFlight = false;
     }
     impressSaveDone(typedTexts);
-    const verify = Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0 ? lastEditedExpectation() : null;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
     let u8 = new Uint8Array(total);
@@ -10446,7 +10416,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {});
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {
@@ -16344,7 +16314,8 @@ const EXEC = {
   // this answer and reaches the host ahead of it.
   get_doc_kind(p) {
     if (p && p.settle) {
-      if (!settleInput(!!p.endTextEdit)) return { success: true, kind: docKindOf(), settled: false, code: 'TEXT_EDIT_NOT_ENDED' };
+      const code = settleInput(!!p.endTextEdit);
+      if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
       return { success: true, kind: docKindOf(), settled: true };
     }
     return { success: true, kind: docKindOf() };

@@ -9,8 +9,6 @@
 import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
-import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
-import { storedZip } from '../_lib/stored-zip.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -23,8 +21,8 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
   const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
-    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', body)(...Object.values(barriers),
-    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput)
+    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', body)(...Object.values(barriers),
+    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout)
   const subscribers = new Set()
   const queue = []
   let draining = false
@@ -213,25 +211,61 @@ test('R3: Cmd+S with an engine that does not answer: the bar does not keep sayin
   assert.equal(sends, 1)
 })
 
-const pptx = text => storedZip({ 'ppt/slides/slide1.xml': '<p:sld><a:p><a:r><a:t>' + text + '</a:t></a:r></a:p></p:sld>' })
-test('owner floor: the export lacks the text typed last: one more export; it holds it now: saved', async () => {
-  const bytes = [pptx('Hel'), pptx('Hello')]
-  let n = 0
-  const vm = makeVm((msg, emit) => emit(result(msg, msg.action === 'export_document'
-    ? { success: true, bytes: bytes[n++], verify: { kind: 'impress', slide: 0, texts: ['Hello'] } } : { success: true, settled: true })), { dirty: true })
-  assert.equal(await vm.flushSave(), true)
-  assert.equal(n, 2)
+test('F5: after a Cmd+S whose settle timed out, a settled retry with nothing unsaved clears "not saved"', async () => {
+  let settles = 0, exports = 0
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') exports++
+    if (isSettle(msg) && ++settles === 1) return // the first settle never answers (relay times out)
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'impress', settled: true } : { success: true, bytes: [1] }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  assert.equal(await vm.retrySave(), true)
+  assert.equal(vm.latestUnsaved, false)
+  assert.equal(vm.statusKey, 'ready', 'checkpoint restore is no longer blocked by saveFailed')
   assert.equal(vm.saveStateText, 'editor.status.saved')
+  assert.equal(exports, 0)
 })
 
-test('owner floor: still missing after the second export: not reported saved, stays dirty, no third export', async () => {
-  let n = 0
-  const vm = makeVm((msg, emit) => emit(result(msg, msg.action === 'export_document'
-    ? (n++, { success: true, bytes: pptx('Hel'), verify: { kind: 'impress', slide: 0, texts: ['Hello'] } }) : { success: true, settled: true })), { dirty: true })
-  assert.equal(await vm.flushSave(), false)
-  assert.equal(n, 2)
+test('F5: a retry that settles but still has a failed upload keeps the failure', async () => {
+  let settles = 0
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg) && ++settles === 1) return
+    if (isSettle(msg)) { emit({ type: 'modified' }); emit(result(msg, { success: true, kind: 'calc', settled: true })) }
+    else emit(result(msg, { success: false, message: 'boom' }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(vm.statusKey, 'saveFailed')
   assert.equal(vm.dirty, true)
+})
+
+test('B1: Cmd+S settle timeout → checkpoint restore refused; a settled clean retry → status and checkpoint restore corrected', async () => {
+  let settles = 0, exports = 0
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') exports++
+    if (isSettle(msg) && ++settles === 1) return // the first settle never answers (relay times out)
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'writer', settled: true } : { success: true, bytes: [1] }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
-  await new Promise(r => setTimeout(r, 50))
-  assert.equal(n, 2, 'no export loop')
+  assert.equal(await vm.prepareCheckpointRestore('r-timeout'), false, 'refused while the latest input is not known to be saved')
+  vm._reloading = false; vm._checkpointRestoreId = null
+  assert.equal(await vm.retrySave(), true)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+  assert.equal(vm.statusKey, 'ready')
+  assert.equal(await vm.prepareCheckpointRestore('r-after-retry'), true, 'no export or upload happened: nothing uncertain left')
+  assert.equal(exports, 0)
+})
+
+test('B1: an upload that failed stays protected: a settled retry does not let checkpoint restore through', async () => {
+  let settles = 0
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg) && ++settles === 1) return
+    if (isSettle(msg)) { emit({ type: 'modified' }); emit(result(msg, { success: true, kind: 'calc', settled: true })) }
+    else emit(result(msg, { success: false, message: 'boom' }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(await vm.prepareCheckpointRestore('r-failed-upload'), false)
 })
