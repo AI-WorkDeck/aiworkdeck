@@ -171,7 +171,7 @@ test('repeated undos while a report is on its way become one more report; a fail
 
 test('a version rollback, a discarded session and an abandoned draft raise the signal; other version operations do not', async () => {
   const withdrawn = [], emitted = []
-  const script = path => { const s = read(path); return (s.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? s).replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '') }
+  const script = path => { const s = read(path); return s.split('<script>').pop().split('</script>')[0].replace(/^import\s[\s\S]*?from\s+'[^']+'\s*;?\s*$/gm, '') }
   const saved = globalThis.uni
   globalThis.uni = { showToast() {}, showModal: options => options.success({ confirm: true }) }
   let ids = [4], fails = false
