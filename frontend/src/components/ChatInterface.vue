@@ -597,7 +597,7 @@
        <!-- Center: Input -->
        <view class="empty-middle-section">
           <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
-          <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+          <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
@@ -863,7 +863,7 @@
           <view class="audio-transcribe-btn" @tap="handleTranscribeAudio(pendingAudioFiles[0])">{{ $t('chat.audioTranscribeAction') }}</view>
        </view>
        <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
-       <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+       <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
@@ -6631,6 +6631,12 @@ export default {
   background: var(--awd-danger-soft);
   border: 1px solid var(--awd-danger, var(--awd-border));
   border-radius: var(--awd-radius-md);
+}
+/* 没登录不是错误：平静样式，失败态才用危险色（dev-board#2641）。 */
+.models-unavailable.is-signin {
+  color: var(--awd-text);
+  background: var(--awd-surface-2);
+  border-color: var(--awd-border);
 }
 .models-unavailable-action {
   flex-shrink: 0; margin: 0; padding: 2px 10px; font: inherit;

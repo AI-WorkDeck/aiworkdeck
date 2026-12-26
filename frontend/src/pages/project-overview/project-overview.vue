@@ -43,8 +43,8 @@
               <svg class="switcher-arrow" :class="{ 'is-open': projectSwitcherOpen }" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
             <view v-if="projectSwitcherOpen" class="switcher-mask" @tap.stop="projectSwitcherOpen = false"></view>
-            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop>
-              <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" @keydown.esc="projectSwitcherOpen = false" />
+            <view v-if="projectSwitcherOpen" class="switcher-menu" @tap.stop @keydown="onSwitcherMenuKeydown">
+              <input v-model="projectSwitcherQuery" class="switcher-search" :placeholder="$t('projects.searchPlaceholder')" :aria-label="$t('projects.searchPlaceholder')" />
               <view class="switcher-title"><text>{{ $t('projects.allProjects') }}</text></view>
               <view v-if="!switcherLoading" class="switcher-list awd-hairline-scroll">
                 <view
@@ -63,20 +63,23 @@
               <view v-else-if="!filteredSwitcherProjects.length" class="switcher-item switcher-empty">
                 <text>{{ $t('projects.noMatch') }}</text>
               </view>
-              <view v-if="hasNamedProject" class="switcher-item switcher-home" @tap="goProjectHome">
+              <view v-if="hasNamedProject" class="switcher-item switcher-home" role="button" tabindex="0" @tap="goProjectHome">
                 <text>{{ $t('workbench.projectHome') }}</text>
               </view>
-              <view v-if="hasNamedProject && !isClientView" class="switcher-item" @tap="openMatterArchive('export')">
+              <view v-if="hasNamedProject" class="switcher-item switcher-welcome" role="button" tabindex="0" @tap="projectSwitcherOpen = false; openWelcomeTab()">
+                <text>{{ $t('welcome.openWelcome') }}</text>
+              </view>
+              <view v-if="hasNamedProject && !isClientView" class="switcher-item switcher-archive" role="button" tabindex="0" @tap="openMatterArchive('export')">
                 <text>{{ $t('version.archiveMenuExport') }}</text>
               </view>
-              <view v-if="!isClientView" class="switcher-item" @tap="openMatterArchive('verify')">
+              <view v-if="!isClientView" class="switcher-item switcher-archive" role="button" tabindex="0" @tap="openMatterArchive('verify')">
                 <text>{{ $t('version.archiveMenuVerify') }}</text>
               </view>
-              <view class="switcher-item switcher-all" @tap="goAllProjects">
+              <view class="switcher-item switcher-all" role="button" tabindex="0" @tap="goAllProjects">
                 <text>{{ $t('workbench.allProjects') }}</text>
               </view>
               <!-- 问题 14：切换器里也能关项目，执行与菜单「文件 > 关闭项目」同一条 app:closeProject -->
-              <view v-if="hasNamedProject" class="switcher-item switcher-close" @tap="closeProjectFromSwitcher">
+              <view v-if="hasNamedProject" class="switcher-item switcher-close" role="button" tabindex="0" @tap="closeProjectFromSwitcher">
                 <text>{{ $t('workbench.closeProject') }}</text>
               </view>
             </view>
@@ -102,7 +105,7 @@
           <view v-if="hasNamedProject && !isScratchWorkspace" class="project-meta">
             <!-- C43 follow-up: name first in the DOM, laid out row-reverse + wrap in a one-line box, so when room runs out
                  the 「负责人：」 label wraps onto the hidden line and the name stays (never 「负责人：…」) -->
-            <view v-if="!soloLocalProject" class="meta-item meta-lead" :title="leadParts.full">
+            <view v-if="!soloLocalProject && !overviewIsClient" class="meta-item meta-lead" :title="leadParts.full">
               <text class="meta-lead-name">{{ leadParts.name }}</text>
               <text class="meta-lead-label">{{ leadParts.label }}</text>
             </view>
@@ -122,7 +125,7 @@
 
       <!-- Center Logo -->
       <view class="header-center">
-        <view class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
+        <view v-if="!isClientView" class="mode-switch-capsule" role="tablist" :aria-label="$t('workbench.chatMode.modeSwitchLabel')">
           <view class="mode-switch-item" :class="{ active: viewMode === 'chat' }" :title="$t('workbench.chatMode.modeChatTitle')" role="tab" :aria-selected="viewMode === 'chat' ? 'true' : 'false'" @click="switchViewMode('chat')">
             <text class="mode-switch-label">{{ $t('workbench.chatMode.modeChat') }}</text>
           </view>
@@ -858,15 +861,21 @@
             :current-user="currentUser"
             @start-verification="handleShareholderMeetingStart"
           />
-          <!-- 项目概览：2026-08-19 起在左栏展示（此前是中栏标签）。
-               同一个 ProjectHomePane，薄壳页那个宿主一行没改。 -->
+          <!-- 项目概览的左栏：案件信息与动态；任务 / 文件 / 对话在中栏的 ProjectNextPane（dev-board#2641） -->
           <ProjectHomePane
             v-else-if="leftPaneKey === 'home'"
+            ref="projectHome"
             :project-id="Number(projectId)"
-            :shared-member-count="collabLinked && projectMembers && projectMembers.length ? projectMembers.length : null"
+            :shared-member-count="overviewSharedMemberCount"
             compact
+            :can-edit="overviewCanEdit"
+            :is-client="overviewIsClient"
+            :access-ready="overviewAccessReady && !overviewProvisional"
+            :identity-failed="overviewIdentityFailed && !showProjectNext"
+            @access-refused="onOverviewAccessRefused"
+            @retry="onOverviewRetry"
             @open-conversation="openConversationInPanel"
-            @open-task-file="onTaskOpenFile"
+            @view-versions="toggleLeftPane('version')"
           />
           <!-- 语音：语音合成 + 会议录音合并成一个入口，面板内部两个 tab。
                两个组件本身一行没改，这里只做宿主（tab 条 + v-if）。
@@ -1033,8 +1042,9 @@
         <view class="workbench-main">
           <!-- 中间内容区 -->
           <view class="content-area">
-            <!-- 顶部 Tab 栏 -->
-            <view class="tabs-bar">
+            <!-- 顶部 Tab 栏：中间是律师的项目概览（一个标签都没有）时不占一条空带，见 overviewHidesTabs。
+                 用 v-show：标签条上挂着滚轮监听（rebindTabsWheel），拆掉重建会丢 -->
+            <view v-show="!overviewHidesTabs" class="tabs-bar">
               <!-- 左侧窗格的 Tabs -->
               <view class="tabs-pane tabs-pane-left" :class="{ 'half-width': splitMode }">
                 <scroll-view class="tabs-scroll awd-hairline-scroll" scroll-x scroll-with-animation
@@ -1157,8 +1167,38 @@
                   :can-write="canWriteTab(sp.file)"
                 />
               </view>
+              <!-- 命名项目、一个标签都没开：项目概览的主列（dev-board#2641）。和空态同一层，只盖住下面的常驻网格 -->
+              <view v-if="overviewCenter" class="project-next-host">
+                <ProjectNextPane
+                  v-if="showProjectNext"
+                  ref="projectNext"
+                  :project-id="Number(projectId)"
+                  :user-id="overviewUserId"
+                  :can-edit="overviewCanEdit"
+                  :is-client="overviewIsClient"
+                  :access-ready="overviewAccessReady"
+                  :provisional="overviewProvisional"
+                  :identity-failed="overviewIdentityFailed"
+                  :home-open="overviewHomeOpen"
+                  :dialog-open="!!(taskDialog && taskDialog.visible)"
+                  :importing="projectImporting"
+                  :hide-conversations="overviewHideConversations"
+                  @open-task="openTaskDialog({ mode: $event ? 'edit' : 'create', task: $event })"
+                  @open-file="onTaskOpenFile"
+                  @open-conversation="openConversationInPanel"
+                  @view-all="onOverviewViewAll"
+                  @new-document="onOverviewNewDocument"
+                  @choose-files="onOverviewChooseFiles"
+                  @import-files="onOverviewImportFiles"
+                  @ready-change="overviewReady = $event"
+                  @access-refused="onOverviewAccessRefused"
+                  @retry="onOverviewRetry"
+                />
+                <!-- 客户的首屏：一行标题。任务要他自己打开左栏「项目概览」才出现（overviewAudience.js） -->
+                <view v-else-if="overviewSettled" class="client-quiet"><text class="empty-title">{{ $t('workbench.emptyWorkspace') }}</text></view>
+              </view>
               <!-- 初始空状态 (仅当左侧也没有文件时) -->
-              <view v-if="leftFiles.length === 0 && !splitMode" class="empty-workspace">
+              <view v-if="!overviewCenter && leftFiles.length === 0 && !splitMode" class="empty-workspace">
                 <view class="empty-content">
                   <view class="empty-logo-tile">
                     <image src="/static/iconmark_v2.png" class="empty-state-img" mode="aspectFit" />
@@ -1525,7 +1565,7 @@
                       :project-id="tabProjectId(activeFileLeft)"
                     />
                     <FilePreview
-                      :recording-actions-enabled="true"
+                      :recording-actions-enabled="!isClientView"
                       @ai-prompt="handleMeetingMinutesStart"
                       v-else
                       :file="activeFileLeft"
@@ -1828,7 +1868,7 @@
                       :project-id="tabProjectId(activeFileRight)"
                     />
                     <FilePreview
-                      :recording-actions-enabled="true"
+                      :recording-actions-enabled="!isClientView"
                       @ai-prompt="handleMeetingMinutesStart"
                       v-else
                       :file="activeFileRight"
@@ -1941,11 +1981,12 @@
           </view>
 
           <!-- 右侧 AI 面板（可拖拽宽度） -->
+          <!-- 客户成员没有这块面板，也没有对话模式：客户的 AI 助手在「客户协作」标签里，与这里无关。 -->
           <!-- 懒挂载 + v-show（v0.49.0 BUG-20）：第一次打开才挂，之后开关只切显隐。
                原来整块挂在 v-if="showAiPanel" 上，关一下右栏就把 ChatInterface 连同
                当前会话、消息和进行中的流一起卸掉，再打开是空白新对话。 -->
           <view
-            v-if="aiPanelMounted && (hasProject || activeRightDynamicPlugin)"
+            v-if="aiPanelMounted && !isClientView && (hasProject || activeRightDynamicPlugin)"
             v-show="showAiPanel"
             ref="aiPanel"
             class="side-panel side-panel-ai"
@@ -2613,6 +2654,10 @@
       <BackendHealthStatus />
       <MobileBackupConsent v-if="isDesktopApp" />
       <MobileReceiveStatus v-if="isDesktopApp" :project-id="hasNamedProject ? projectId : null" @received="$refs.fileTree && $refs.fileTree.loadFiles()" />
+      <view v-if="dailyDigest" class="status-item status-digest" role="status" :title="dailyDigest">
+        <view class="status-dot amber"></view>
+        <text class="status-digest-text">{{ dailyDigest }}</text>
+      </view>
       <view class="status-spacer"></view>
       <view v-if="activeFileLeft" class="status-item status-file">
         <text>{{ getTabDisplayName(activeFileLeft) }}</text>
@@ -2696,6 +2741,7 @@ import { pluginUpdates, startPluginUpdateChecks } from '@/composables/usePluginU
 import { startMarketAutoUpdates } from '@/composables/useMarketAutoUpdate.js'
 import MarketDetailPane from '@/components/MarketDetailPane.vue'
 import ProjectHomePane from '@/components/project-home/ProjectHomePane.vue'
+import ProjectNextPane from '@/components/project-home/ProjectNextPane.vue'
 import AdminPane from '@/components/admin/AdminPane.vue'
 // 正文 Cmd/Ctrl 点中实体后的浮窗 + 它的「在新标签页打开」落点（dev-board#541）。
 // 浮窗必须挂在页面根节点才叠得上编辑器 <webview>，所以宿主持有它而不是面板。
@@ -2905,6 +2951,7 @@ import { fileCheckTabMethods } from './fileCheckTab.js'
 import { insightEntityTabMethods } from './insightEntityTab.js'
 import { welcomeTabMethods, WELCOME_TAB_ID, loadShowWelcomeOnStartup, saveShowWelcomeOnStartup } from './welcomeTab.js'
 import { calendarTabMethods } from './calendarTab.js'
+import { projectOverviewPaneData, projectOverviewPaneComputed, projectOverviewPaneMethods } from './projectOverviewPane.js'
 import { pluginWorkspaceTabMethods } from './pluginWorkspaceTabs.js'
 import { contextPluginOf, shellSideFor, railActiveKey, isContextPaneKey, touchSidePool } from './shellContext.js'
 import { loadRailPluginCache, saveRailPluginCache } from './railPluginCache.js'
@@ -3080,6 +3127,7 @@ export default {
     MarketSidebarPanel,
     MarketDetailPane,
     ProjectHomePane,
+    ProjectNextPane,
     AdminPane,
     CompareDocDialog,
     DocDiffViewer,
@@ -3133,6 +3181,7 @@ export default {
       localProjectMembers: [],
       localProjectMembersLoaded: false,
       localProjectMembersProjectId: null,
+      ...projectOverviewPaneData(),
       localMode: null, // 装机形态（local-mode），只用来判「单人本机项目」隐藏负责人一行
       isRenamingProject: false,
       // File Picker
@@ -3539,6 +3588,7 @@ export default {
     projectClientCount() {
       return (this.projectMembers || []).filter(m => typeof m?.role === 'string' && m.role.startsWith('CLIENT')).length
     },
+    ...projectOverviewPaneComputed,
     // C13：手头有没存成版本的改动——进行中的工作段，或者在访达里直接改名/新增/删掉的文件
     // （没有工作段，changedCount > 0）。后者原来被当成「一致」，交稿也什么都交不上去。
     versionUnsaved() {
@@ -4441,6 +4491,9 @@ export default {
     this._relativeTimeTimer = null
     this.stopVersionStatusUpdates()
     this.stopMessageCenterBadge()
+    this.unregisterOverviewTree?.()
+    this.trapSwitcherTab?.(false)
+    clearTimeout(this._dailyDigestTimer)
     this.stopAssistants()
     this._stopPluginUpdateChecks?.()
     this._stopMarketAutoUpdates?.()
@@ -4650,6 +4703,9 @@ export default {
   onLoad(query) {
     this.initializeChatViewMode?.(query || {})
     this.startShellFirst?.()
+    this.registerOverviewTree?.()
+    // 客户成员不做工作记录：挂起采集，下面三处也不再开启
+    if (this.isClientView) activityTracker.stop()
     this.initRestartRecovery(query || {})
     this._restartProjectReady = Promise.resolve()
     this._collabDisposed = false
@@ -4661,6 +4717,7 @@ export default {
     loadSiteLinks()
     if (query && query.id) {
       this.projectId = Number(query.id)
+      this.recallOverviewAccess?.()
       this.looseWorkspaceHint = query.loose === '1'
       // 以服务端类型决定项目侧初始化，独立文件工作区不进最近项目。
       this._deepLinkConversation = query.conversationId || query.restartConversation || ''
@@ -4761,6 +4818,7 @@ export default {
     // 的旧记忆）。恢复完再决定要不要开欢迎页、要不要开日程深链——
     // 无项目态启动时「启动时显示欢迎页」只在什么都没恢复出来时生效（同 VS Code 的 startupEditor：
     // 恢复了编辑器就不另开欢迎页；快照里本来就有欢迎标签则照恢复）。
+    this.startOverviewEarly?.(query)
     this.restoreTabSnapshot().then(async (restored) => {
       if (!this.hasProject && !this.isChatMode && this.showWelcomeOnStartup && !restored) this.openWelcomeTab()
       // 兼容旧项目列表直链，等快照恢复后再激活欢迎页目录。
@@ -4787,6 +4845,7 @@ export default {
     }).finally(() => {
       this._openWorkbenchRestored = true
       this.maybeRegisterOpenWorkbench()
+      this.tabsRestored = true
       Promise.resolve(this._restartProjectReady).then(() => this._restartRecovery?.start(query || {}))
     })
     if (typeof window !== 'undefined') {
@@ -4834,11 +4893,12 @@ export default {
     this.loadWalletBalance()
 
     // Sync UI state
-    this.isRecording = this.hasNamedProject && activityTracker.getRecordingState()
+    this.isRecording = this.hasNamedProject && !this.isClientView && activityTracker.getRecordingState()
 
     // Reload members to ensure up-to-date list
     if (this.projectId) {
         this.loadProjectMembers()
+        this.refreshProjectOverview?.()
     }
 
     // Start/Resume Activity Tracking
@@ -4919,9 +4979,10 @@ export default {
     this.startAssistants()
     // 本机事项提醒（dev-board#899）：模块级单例、幂等
     startTaskReminders()
-    // 当日事项摘要 toast（每天一次，顺带写入 taskStore.global.summary，左栏「项目」面板的概览条读它）。
+    // 当日事项摘要（每天一次，顺带写入 taskStore.global.summary，左栏「项目」面板的概览条读它）。
     // 原挂在项目列表页 mounted，启动落点换成工作台外壳之后搬来（dev-board#1047）。CLIENT 看不到事项。
-    if (!this.isClientView) todayDigest().catch((e) => console.warn('[project-overview] 事项摘要读取失败', e))
+    // 显示在底部状态栏：全局 toast 的位置正好盖住项目概览的主角（dev-board#2641）
+    if (!this.isClientView) todayDigest({ show: (text) => this.showDailyDigest(text) }).catch((e) => console.warn('[project-overview] 事项摘要读取失败', e))
     readLocalMode().then((v) => { this.localMode = v })
     // 标签栏的滚轮横滚：只能原生挂（模板 @wheel 收到的是 uni 重建过的普通对象，
     // 见 utils/horizontalWheel.js），所以 DOM 就绪后挂一次，beforeUnmount 摘掉。
@@ -5007,8 +5068,9 @@ export default {
     // 的名字（id 不变），但这条路不经过应用内的 file-renamed 广播。文件树每次重载（聚焦兜底、
     // SSE refresh_files、用户增删改）都经 awd:files-changed 汇聚，重载完按 id 把已开标签、
     // 状态栏与窗口标题对齐到新名。只让活跃实例对齐（页面栈多实例地雷）。
-    this._onFilesChangedSyncTabs = () => {
+    this._onFilesChangedSyncTabs = (event) => {
       if (!this.isActiveOverviewInstance()) return
+      this.syncOverviewFiles?.(event)
       this.syncOpenTabsFromFileTree()
       this.scheduleVersionStatusRefresh()
     }
@@ -5313,6 +5375,11 @@ export default {
       if (p && p.sidebarView) this.sidePluginLru = touchSidePool(this.sidePluginLru, p.key)
     },
     shellActiveTabKey() { this.syncShellToActiveTab() },
+    projectSwitcherOpen: 'trapSwitcherTab',
+    overviewIsClient(client) { if (client) this.closeTaskDialog() },
+    overviewAccessToRemember(signature) { this.rememberOverviewAccess(signature) },
+    overviewUnread(unread) { this.onOverviewUnread(unread) },
+    overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {
       clearTimeout(this._historySearchTimer)
@@ -5479,6 +5546,7 @@ export default {
       const request = this._permissionUserRequest = (this._permissionUserRequest || 0) + 1
       this.permissionUserLoaded = false
       this.localProjectMembersLoaded = false
+      this.armIdentityDeadline?.()
       this._permissionMembersRequest = (this._permissionMembersRequest || 0) + 1
       try {
         const res = await getCurrentUserApi()
@@ -5487,6 +5555,7 @@ export default {
           this.currentUser = { ...this.currentUser, ...res.data }
           this.permissionUserLoaded = res.data.id != null && res.data.id !== ''
             && ['USER', 'ADMIN', 'CLIENT'].includes(String(res.data.role || '').toUpperCase())
+          this.permissionUserFailed = !this.permissionUserLoaded
           this.userDisplayName = this.currentUser.displayName || this.userDisplayName
           // 身份刷新已作废旧成员请求；确认新身份后补齐同一项目的本机权限快照。
           if (this.permissionUserLoaded) await this.loadProjectMembers()
@@ -5494,6 +5563,11 @@ export default {
       } catch (e) {
         // 缓存仍可显示头像，但身份未确认时不授予文档写权限。
         console.error('获取用户信息失败:', e)
+      } finally {
+        if (request === this._permissionUserRequest) {
+          this.permissionUserSettled = true
+          this.permissionUserFailed = !this.permissionUserLoaded
+        }
       }
     },
     // 授权标识：桌面端查授权模式与账户连接状态
@@ -5626,6 +5700,7 @@ export default {
       return this.leaveWorkbench(`/pages/project-overview/project-overview?id=${encodeURIComponent(projectId)}&openFileId=${encodeURIComponent(fileId)}`)
     },
     ...calendarTabMethods,
+    ...projectOverviewPaneMethods,
     ...pluginWorkspaceTabMethods,
     ...tmeetTabMethods,
     ...builtinWorkflowTabMethods,
@@ -5795,6 +5870,46 @@ export default {
       this.projectSwitcherOpen = false
       this.toggleLeftPane('home')
     },
+    /** 下拉里的动作项：回车 / 空格等于点它；Esc 收起下拉，焦点还给切换器按钮 */
+    onSwitcherMenuKeydown(event) {
+      // uni 会把事件换成普通对象，落在哪一项上要从原生事件取
+      const e = window.event && window.event.type === 'keydown' ? window.event : event
+      if (e.isComposing || e.keyCode === 229) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        this.projectSwitcherOpen = false
+        document.querySelector('.project-switcher')?.focus()
+        return
+      }
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      const item = e.target.closest('.switcher-item[tabindex]')
+      if (!item) return
+      e.preventDefault()
+      if (!e.repeat) item.click()
+    },
+    /**
+     * 下拉开着时 Tab 在它里面循环（同 AssignmentsPanel.onTab）。桌面端后面压着编辑器框体，
+     * utils/modalFocusGuard.js 会把 Tab 圈进盖住框体的那层遮罩，而菜单是遮罩的兄弟节点、不在里面，
+     * 焦点就停在空遮罩上。挂在 window 捕获段先接住，守卫看到已处理就让路。
+     */
+    trapSwitcherTab(open) {
+      if (this._switcherKeydown) window.removeEventListener('keydown', this._switcherKeydown, true)
+      this._switcherKeydown = open ? (event) => this.onSwitcherTab(event) : null
+      if (open) window.addEventListener('keydown', this._switcherKeydown, true)
+    },
+    onSwitcherTab(event) {
+      if (event.isComposing || event.keyCode === 229) return
+      const menu = document.querySelector('.switcher-menu')
+      if (!menu) return
+      if (event.key === 'Escape' && !menu.contains(document.activeElement)) return this.onSwitcherMenuKeydown(event)
+      if (event.key !== 'Tab') return
+      event.preventDefault()
+      event.stopPropagation()
+      const stops = [...menu.querySelectorAll('input, [tabindex="0"]')]
+      const at = stops.indexOf(document.activeElement)
+      const next = event.shiftKey ? stops[(at <= 0 ? stops.length : at) - 1] : stops[(at + 1) % stops.length]
+      next?.focus()
+    },
     openMatterArchive(mode = 'export') {
       if (this.isClientView) return
       this.projectSwitcherOpen = false
@@ -5870,6 +5985,7 @@ export default {
     },
     // ---------- 事项（dev-board#899）：工作台唯一的 TaskDialog ----------
     openTaskDialog({ mode = 'create', task = null, presetFileIds = [] } = {}) {
+      if (this.isClientView) return
       // 无项目态（dev-board#1047）：日程面板读的是全部项目的事项，新建走全局形态——
       // TaskDialog 不锁项目、给一个项目下拉（候选拉一次项目清单）
       if (!this.hasNamedProject) this.loadTaskDialogProjects()
@@ -7114,6 +7230,8 @@ export default {
       const tree = this.$refs.fileTree
       const all = [...((tree && tree.allFiles) || []), ...((tree && tree.files) || [])]
       const used = new Set(all.filter((f) => f && (f.parentId == null)).map((f) => String(f.name || '').toLocaleLowerCase()))
+      // 左栏收起时资源管理器没挂载，根目录的名字从概览那份清单里取
+      for (const known of this.overviewRootNames?.() || []) used.add(known.toLocaleLowerCase())
       let name = base + ext
       let n = 2
       while (used.has(name.toLocaleLowerCase())) name = `${base} (${n++})${ext}`
@@ -7371,7 +7489,7 @@ export default {
     // OCR 帧处理与动作方法组已外置（Phase 3b） → ./ocrActions.js
     // 录制开关是全局持久化的（activityTracker 自己存），这里只管本页恢复 / 挂起计时
     startActivityTracking() {
-        if (!this.hasNamedProject) return
+        if (!this.hasNamedProject || this.isClientView) return
         activityTracker.start()
         this.isRecording = activityTracker.getRecordingState()
         if (this.isRecording) this.trackCurrentTab()
@@ -7413,7 +7531,7 @@ export default {
     },
 
     toggleRecording() {
-        if (!this.hasNamedProject) return
+        if (!this.hasNamedProject || this.isClientView) return
         const newState = activityTracker.toggleRecording()
         this.isRecording = newState
 
@@ -7665,6 +7783,7 @@ export default {
         if (data.projectType === 'ASSISTANT') { this.leaveHiddenWorkspace(this._deepLinkConversation); return }
         this.project = data
         this.projectInfoLoaded = true
+        this.projectInfoFailed = false
         if (this.isLooseWorkspace) {
           this.projectSwitcherOpen = false
           this.projectMembers = []
@@ -7692,6 +7811,7 @@ export default {
         this.ensureStagingFolder().then(() => this.loadStagingFiles())
       } catch (e) {
         console.error('加载项目详情失败', e)
+        if (projectId === this.projectId && request === this._permissionProjectRequest && !this.projectInfoLoaded) this.projectInfoFailed = true
       }
     },
     /**
@@ -7719,6 +7839,8 @@ export default {
         const current = () => !this._collabDisposed && projectId === this.projectId
           && request === this._permissionMembersRequest
         this.localProjectMembersLoaded = false
+        this.armIdentityDeadline?.()
+        // 上一次读失败的结论留到这次有结果再改：先清掉的话，客户的左栏会在重查期间闪出动态
         let local = []
         try {
             const res = await getProjectMembers(projectId)
@@ -7727,11 +7849,18 @@ export default {
             local = res.data
         } catch (e) {
             console.error('Failed to load project members', e)
+            if (current()) {
+              this.projectMembersFailed = true
+              this.forgetOverviewAccess?.(e)
+              this.onMembersConcluded?.()
+            }
             return
         }
         this.localProjectMembers = local.map(member => ({ ...member }))
         this.localProjectMembersProjectId = projectId
         this.localProjectMembersLoaded = true
+        this.projectMembersFailed = false
+        this.onMembersConcluded?.()
         // 本机名单先落地；云端网络结果只更新展示，不改变本机权限快照。
         this.projectMembers = local
         this._membersMissingCloud = !(this.collabCloud && this.collabCloud.linked)
@@ -8040,6 +8169,7 @@ export default {
     toggleAiPanel() {
       // 无项目态右栏 AI 不渲染（会话按项目隔离，spec 2026-09-29 §4），菜单 / 快捷键进来也不开
       if (!this.hasProject) return
+      if (this.isClientView) return // 客户成员没有这块面板
       // 对话模式下主屏就是对话，关闭按钮不收起 AI 面板
       if (this.isChatMode) return
       this.showAiPanel = !this.showAiPanel
@@ -9394,7 +9524,7 @@ export default {
           uni.$emit('awd:plugin-sidebar-command', payload)
         }, 80)
       }
-      if (payload.aiPrompt) {
+      if (payload.aiPrompt && !this.isClientView) {
         this.showAiPanel = true
         this.aiPanelMounted = true
         this.$nextTick(() => {
@@ -9961,7 +10091,7 @@ export default {
         }
     },
     initializeChatViewMode(query = {}) {
-      this.viewMode = resolveInitialViewMode({
+      this.viewMode = this.isClientView ? 'ide' : resolveInitialViewMode({
         queryMode: query.mode,
         startupEntryMode: uni.getStorageSync(STARTUP_ENTRY_MODE_KEY),
         lastViewMode: uni.getStorageSync(VIEW_MODE_STORAGE_KEY),
@@ -10030,6 +10160,7 @@ export default {
 
     async switchViewMode(targetMode, options = {}) {
       const mode = normalizeViewMode(targetMode)
+      if (mode === 'chat' && this.isClientView) return false
       if (mode === 'chat') {
         try {
           if (!this.hasProject) await this.ensureScratchWorkspaceLoaded()

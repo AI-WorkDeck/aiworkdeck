@@ -23,6 +23,8 @@ import { typeMeta, dueReminders, localDateKey, addDaysKey, timeOf, formatMonthDa
 
 const NOTIFIED_KEY = 'awd_task_notified'
 const DIGEST_KEY = 'awd_task_digest_date'
+/** 当日摘要显示多久 */
+export const DIGEST_MS = 5000
 const TICK_MS = 5 * 60 * 1000
 const CHANGE_DEBOUNCE_MS = 1500
 /** 已通知表里超过这个天数的条目清掉，免得 localStorage 无限长 */
@@ -179,9 +181,12 @@ export function startTaskReminders() {
 
 /**
  * 当日摘要：返回 { overdue, today }（取自 GET /api/calendar/summary）。
- * 有事项且今天还没提示过时弹一次 toast（localStorage 记日期）；options.toast=false 只取数。
+ * 有事项且今天还没提示过时提示一次（localStorage 记日期）；options.toast=false 只取数。
+ * options.show(title) 由宿主决定显示在哪：工作台放在底部状态栏，不盖住内容；不给就弹全局 toast。
+ * 数的是全部项目，文案里要写明（projects.dailyDigest.*；calendar 命名空间打进了日历插件包，不在那里加键）。
  */
-export async function todayDigest({ toast = true } = {}) {
+const showDigestToast = (title) => uni.showToast({ title, icon: 'none', duration: DIGEST_MS })
+export async function todayDigest({ toast = true, show = showDigestToast } = {}) {
   let summary = null
   try {
     summary = await loadSummary()
@@ -196,10 +201,10 @@ export async function todayDigest({ toast = true } = {}) {
     try { shown = window.localStorage.getItem(DIGEST_KEY) } catch (e) { /* ignore */ }
     if (shown !== dateKey) {
       let title
-      if (today > 0 && overdue > 0) title = t('calendar.digestTodayAndOverdue', { count: today, overdue })
-      else if (today > 0) title = t('calendar.digestTodayOnly', { count: today })
-      else title = t('calendar.digestOverdueOnly', { overdue })
-      uni.showToast({ title, icon: 'none', duration: 5000 })
+      if (today > 0 && overdue > 0) title = t('projects.dailyDigest.todayAndOverdue', { count: today, overdue })
+      else if (today > 0) title = t('projects.dailyDigest.todayOnly', { count: today })
+      else title = t('projects.dailyDigest.overdueOnly', { overdue })
+      show(title)
       try { window.localStorage.setItem(DIGEST_KEY, dateKey) } catch (e) { /* ignore */ }
     }
   }

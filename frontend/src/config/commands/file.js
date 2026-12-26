@@ -32,7 +32,7 @@ export const FILE_COMMANDS = [
     id: 'task.new',
     label: { zh: '新建事项…', 'zh-TW': '新增事項…', en: 'New Task…' },
     menu: 'file', group: 3,
-    when: ['workbench', 'project'],
+    when: ['workbench', 'project', 'notClient'],
     run: 'wb:newTask',
   },
   {
