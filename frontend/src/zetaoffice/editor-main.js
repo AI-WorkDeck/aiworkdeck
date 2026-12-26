@@ -28,6 +28,7 @@ import { startEditorEndpoint } from '../composables/zetaOfficeEditorEndpoint.js'
 import { attachDocumentLinkClicks } from '../composables/zetaOfficeLinkClick.js'
 import { placeCaretAtDrop } from '../composables/zetaOfficeEvidenceDrop.js'
 import { attachSelectionDrag } from '../composables/zetaOfficeSelectionDrag.js'
+import { installFocusGuard } from '../composables/zetaOfficeFocusGuard.js'
 import { attachImeOverlay } from '../composables/zetaOfficeImeOverlay.js'
 import { attachWritingAssistance } from '../composables/zetaOfficeCompletion.js'
 import { attachSemanticWritingPanel } from '../composables/semanticWritingPanel.js'
@@ -200,6 +201,9 @@ function wireVerifyPanel(executor) {
 
 // One transport instance, reused to both serve the host AND signal readiness.
 const hostTransport = pickTransport()
+
+// Embedded only: opened on its own (dev harness) the page has no host whose keyboard it could take.
+const focusGuard = window.zetaHostBridge || getIpcRenderer() || window.parent !== window ? installFocusGuard(window) : null
 
 // (#79) Hyperlink clicks: when LO opens a document hyperlink it lands on the
 // page's window.open. Inside the isolated <webview> a popup can't open anything
@@ -384,7 +388,8 @@ try {
     if (msg.type === 'cover-right') { setCoverRight(msg.px); return }
     if (msg.type === 'focus-editor') {
       try { window.focus() } catch (_) {}
-      try { activeOverlay?.focus?.() } catch (_) {}
+      const take = () => activeOverlay?.focus?.()
+      try { focusGuard ? focusGuard.allow(take) : take() } catch (_) {}
       return
     }
     if (msg.type === 'paint-sync') {
