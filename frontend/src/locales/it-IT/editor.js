@@ -1159,9 +1159,9 @@ export default {
     "TitleandVerticalText": "Titolo e testo verticale",
     "VerticalTitleandText": "Titolo verticale e testo",
   },
-  "noEditorTitle": "L’editor non è installato. Solo anteprima.",
-  "noEditorNoPreviewTitle": "L’editor non è installato. Questo tipo di file non può essere visualizzato in anteprima nel browser.",
-  "noEditorHow": "Per modificare i documenti, scarica l’app desktop. Se ospiti in proprio la versione web, installa l’editor seguendo la guida al self-hosting e ricarica questa pagina.",
+  "noEditorTitle": "Nessun editor web trovato. Per ora solo anteprima.",
+  "noEditorNoPreviewTitle": "Nessun editor web trovato. Per ora questo tipo di file non può essere visualizzato in anteprima nel browser.",
+  "noEditorHow": "Se non hai mai installato l’editor del browser, installalo con la guida qui sotto oppure scarica l’app desktop per modificare i documenti. Se l’hai già installato, ricarica questa pagina e riprova.",
   "noEditorDownload": "Scarica l’app desktop",
   "noEditorGuide": "Guida all’installazione",
 }

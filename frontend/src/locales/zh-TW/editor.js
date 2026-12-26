@@ -1159,9 +1159,9 @@ export default {
     "TitleandVerticalText": "標題及直排文字",
     "VerticalTitleandText": "直排標題及文字",
   },
-  "noEditorTitle": "編輯器未安裝，現在只能預覽",
-  "noEditorNoPreviewTitle": "編輯器未安裝，這類檔案暫時不能在網頁中預覽",
-  "noEditorHow": "要編輯文件，請下載桌面版。自行部署網頁版的，依自架指南裝好瀏覽器編輯器後重新整理本頁。",
+  "noEditorTitle": "未找到網頁編輯器，現在只能預覽",
+  "noEditorNoPreviewTitle": "未找到網頁編輯器，這類檔案暫時不能在網頁中預覽",
+  "noEditorHow": "如果從未裝過瀏覽器編輯器，請依下方安裝說明安裝，或下載桌面版來編輯文件；如果已經裝過，請重新整理本頁再試。",
   "noEditorDownload": "下載桌面版",
   "noEditorGuide": "安裝說明",
 }

@@ -1128,9 +1128,9 @@ export default {
     TitleandVerticalText: 'Title and Vertical Text',
     VerticalTitleandText: 'Vertical Title and Text',
   },
-  noEditorTitle: 'The editor is not installed. Preview only.',
-  noEditorNoPreviewTitle: 'The editor is not installed. This file type cannot be previewed in the browser.',
-  noEditorHow: 'To edit documents, download the desktop app. If you host the web version yourself, install the browser editor by following the self-hosting guide, then reload this page.',
+  noEditorTitle: 'No web editor found. Preview only for now.',
+  noEditorNoPreviewTitle: 'No web editor found. This file type cannot be previewed in the browser for now.',
+  noEditorHow: 'If you have never installed the browser editor, install it with the guide below, or download the desktop app to edit documents. If you have installed it, refresh this page and try again.',
   noEditorDownload: 'Download desktop app',
   noEditorGuide: 'Installation guide',
 }

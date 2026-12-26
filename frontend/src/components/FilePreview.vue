@@ -24,7 +24,7 @@
         </view>
       </view>
 
-      <!-- Web 版没装浏览器编辑器（dev-board#1940）：直说只能预览以及怎么装，不让人对着进度条等 -->
+      <!-- Web 版没探到浏览器编辑器（dev-board#1940）：探测分不清「没装」与登录页、维护页、临时 404，所以只说「没找到」、现在只能预览，没装过就去装、装过就刷新再试；不让人对着进度条等 -->
       <view v-if="editorMissing && isOffice" class="preview-no-editor" role="status">
         <text class="preview-no-editor-title">{{ $t(officeHasPreview ? 'editor.noEditorTitle' : 'editor.noEditorNoPreviewTitle') }}</text>
         <text class="preview-no-editor-how">{{ $t('editor.noEditorHow') }}</text>

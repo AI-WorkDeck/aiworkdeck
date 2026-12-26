@@ -1159,9 +1159,9 @@ export default {
     "TitleandVerticalText": "Judul dan Teks Vertikal",
     "VerticalTitleandText": "Judul Vertikal dan Teks",
   },
-  "noEditorTitle": "Editor belum terpasang. Saat ini hanya bisa pratinjau.",
-  "noEditorNoPreviewTitle": "Editor belum terpasang. Jenis file ini tidak dapat dipratinjau di browser.",
-  "noEditorHow": "Untuk mengedit dokumen, unduh aplikasi desktop. Jika Anda menghosting versi web sendiri, pasang editor browser sesuai panduan hosting mandiri, lalu muat ulang halaman ini.",
+  "noEditorTitle": "Editor web tidak ditemukan. Untuk saat ini hanya bisa pratinjau.",
+  "noEditorNoPreviewTitle": "Editor web tidak ditemukan. Untuk saat ini jenis file ini tidak dapat dipratinjau di browser.",
+  "noEditorHow": "Jika Anda belum pernah memasang editor browser, pasang dengan panduan di bawah, atau unduh aplikasi desktop untuk mengedit dokumen. Jika sudah memasangnya, muat ulang halaman ini lalu coba lagi.",
   "noEditorDownload": "Unduh aplikasi desktop",
   "noEditorGuide": "Panduan pemasangan",
 }
