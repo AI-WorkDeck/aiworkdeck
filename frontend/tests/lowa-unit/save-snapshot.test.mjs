@@ -17,14 +17,16 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
         events.push('store')
         props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1, 2]))
       } },
-      withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, isWriterDoc: () => true, layoutHidesChanges: () => false,
+      withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, isWriterDoc: () => true,
+      // dev-board#2881: before the bytes are written; an error there never stops the save.
+      withoutModifyListener: fn => fn(), joinSplitLinks() { events.push('join'); throw Error('cannot join') }, errStr: String, layoutHidesChanges: () => false,
       post: (cmd, payload) => events.push({ cmd, ...payload }), standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 's', editGen: 0 }),
     }
     const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
     const result = run({ name: 'test.docx', saveSnapshotId })
     assert.deepEqual([...result.bytes], [1, 2])
-    assert.deepEqual(events, saveSnapshotId === 1 ? [{ cmd: 'save-snapshot', saveSnapshotId: 1 }, 'store'] : ['store'])
+    assert.deepEqual(events, saveSnapshotId === 1 ? [{ cmd: 'save-snapshot', saveSnapshotId: 1 }, 'join', 'store'] : ['join', 'store'])
   })
 }
 
@@ -36,7 +38,7 @@ test('a docx saved from the Final view is stored as it is, and the result says t
       IMPORT_FILTERS: {}, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (key, value) => ({ name: key, value }), post() {},
       xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
-      withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},
+      withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, withoutModifyListener: fn => fn(), joinSplitLinks() {}, log() {},
       isWriterDoc: () => true, layoutHidesChanges: () => hidden, standInScriptFonts: {}, statedDocx: null,
       editReceipt: () => ({ editSession: 'doc-session', editGen: 0 }),
     }

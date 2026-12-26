@@ -12,6 +12,7 @@ import re
 from urllib.parse import unquote
 from native_document_uno import final_text, paragraphs, utf16_slice
 from native_document_edit_uno import final_view, mutation
+from native_links_uno import links
 
 READ_ACTIONS = frozenset(('get_bookmark_context', 'check_link_anchors', 'goto_bookmark', 'get_selection_hyperlink'))
 WRITE_ACTIONS = frozenset(('bookmark_selection', 'set_selection_hyperlink', 'adopt_legacy_links'))
@@ -222,4 +223,5 @@ def write_action(action, params, model, uno_mod, context):
             cursor.setPropertyValue('HyperLinkURL', url)
             if cursor.getPropertyValue('HyperLinkURL') != url or cursor.getString() != text:
                 raise RuntimeError('Evidence hyperlink write was not confirmed')
+            links.made(model, cursor)
     return dict(success=True, text=text, url=url, bookmarkMutations=0, hyperlinkMutations=int(changed), changed=changed)

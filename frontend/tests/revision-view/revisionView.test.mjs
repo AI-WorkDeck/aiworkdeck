@@ -181,7 +181,7 @@ test('export_document 走 withInlineMarkupForExport：导出期间强制内联�
   // 页边会把 docx 导错位（dev-board#367），最终稿可能把隐藏态写进文件——两种非默认
   // 显示态都必须在导出期间临时切成内联全显。这是导出保真的唯一闸。
   // dev-board#2194：里层 withoutAiAnchors 摘掉 AI 锚点书签再存，存完挂回
-  assert.match(WORKER_SRC, /const store = function \(\) \{ withoutAiAnchors\(function \(\) \{[^{}]*xModel\.storeToURL\('private:stream', props\); \}\); \};/)
+  assert.match(WORKER_SRC, /const store = function \(\) \{ withoutAiAnchors\(function \(\) \{(?:(?!\n    \} finally)[\s\S])*xModel\.storeToURL\('private:stream', props\);\s*\}\); \};/)
   // dev-board#2237: only a docx saved from the user's Final view skips the switch, and says so to the client
   assert.match(WORKER_SRC, /if \(revisionsHiddenInSettings\) store\(\); else withInlineMarkupForExport\(store\);/)
   assert.match(WORKER_SRC, /revisionsHiddenInSettings = ext === 'docx' && isWriterDoc\(\) && layoutHidesChanges\(\) && !\(p && p\.showChanges\)/)

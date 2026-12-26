@@ -126,7 +126,7 @@ test('现有 WASM 两条真实方法兼容额外 expectedText 参数，保留实
     createTextCursorByRange: () => ({ setPropertyValue: (key, value) => mutations.push([key, value]) }),
   }) }
   const actions = vm.runInNewContext(`({${methods.join('\n')}})`, {
-    isWriterDoc: () => true, selectionRange: () => range,
+    isWriterDoc: () => true, selectionRange: () => range, setLinkOn: (cursor, url) => cursor.setPropertyValue('HyperLinkURL', url),
     // 建链在修订关闭下写（教程反馈 75）：包装器被调用即记一笔。
     withRecordChangesOff: fn => { mutations.push(['recordChangesOff']); return fn() },
     bmFail: message => ({ success: false, message }), errStr: String,

@@ -24,6 +24,7 @@ import native_evidence_uno as evidence
 import native_export_uno as export
 import native_completion_uno as completion
 import native_ruler_uno as ruler
+from native_links_uno import links
 
 document_commands = document.NativeDocumentCommands()
 input_undo = native_input.NativeInputUndo()
@@ -103,6 +104,8 @@ def apply_revision_view(model, ctrl, mode, internal, uno_mod, refresh=False):
                 and geometry_supported
                 and ctrl.getPropertyValue('AwdReviewSidebarWidth') != 280):
             ctrl.setPropertyValue('AwdReviewSidebarWidth', 280)
+        if mode != 'all':
+            links.hiding(model)
         if mode in ('balloons', 'margin'):
             if in_margin is not True:
                 ctrl.getViewSettings().setPropertyValue('ShowChangesInMargin', True)
@@ -301,6 +304,10 @@ def dispatch(method, params, model, uno_mod, context=None):
         content = all(before[key] == state[key] for key in ('body', 'undo', 'recording', 'modified', 'display'))
         selected = all(before[key] == state[key] for key in ('text', 'start', 'selected', 'story'))
         return dict(contentUnchanged=content, selectionUnchanged=selected)
+    if method == 'links_opened':
+        return links.opened(model, uno_mod.fileUrlToSystemPath(params['documentUrl']))
+    if method == 'join_links':
+        return links.join(model)
     if method == 'export_pdf':
         return export.export_pdf(model, uno_mod, params.get('nativeOutputPath'))
     if method in ('get_ruler_state', 'set_ruler_state'):

@@ -13,6 +13,7 @@ import math
 import re
 import uuid
 from urllib.parse import quote, unquote
+from native_links_uno import links
 
 ACTIONS = frozenset(('get_document_text', 'get_paragraph', 'get_outline',
                      'find_text_locations', 'set_selection', 'clear_anchors',
@@ -278,6 +279,7 @@ def final_text(model, uno_mod, enabled):
         model.disableSetModified()
     try:
         try:
+            links.hiding(model)
             uno_mod.invoke(model, 'setPropertyValue', ('RedlineDisplayType', uno_mod.Any('short', 0)))
             if model.getPropertyValue('ShowChanges') is not False:
                 raise RuntimeError('FINAL_TEXT_UNAVAILABLE: final view was not applied')

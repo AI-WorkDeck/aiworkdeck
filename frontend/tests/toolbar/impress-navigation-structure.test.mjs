@@ -8,6 +8,7 @@ import vm from 'node:vm'
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
 const worker = read('../../src/zetaoffice/public/office_thread.js')
 const exec = worker.slice(worker.indexOf('function execCommand('), worker.indexOf('// ---- message loop'))
+const linkMaking = worker.match(/^const LINK_MAKING_ACTION = .*\n/m)[0]
 const guest = read('../../src/zetaoffice/editor-main.js')
 const relay = guest.slice(guest.indexOf('function relayModified(d) {'), guest.indexOf('// Only real input resets the save idle window'))
 const host = read('../../src/components/LibreOfficeEditor.vue')
@@ -32,9 +33,10 @@ function harness(kind = 'impress', operation = () => ({ success: true })) {
     humanAuthor: 'Test', AI_AUTHOR: 'Test AI', setRedlineAuthor() {}, errStr: String, log() {}, noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
     runAgentCommandInMarginView: (_action, run) => run(),
     isImpressDoc: () => editor.docKind === 'impress',
+    isWriterDoc: () => editor.docKind === 'writer', linkStateOf: () => ({}),
     post(cmd, payload) { const event = { cmd, ...payload }; messages.push(event); relayEvent(event) },
   }
-  vm.createContext(state); vm.runInContext(exec, state)
+  vm.createContext(state); vm.runInContext(linkMaking + exec, state)
   return { state, editor, messages, relayed, receive, relayEvent }
 }
 

@@ -11,6 +11,7 @@ with paragraph breaks or surrogate pairs uses Writer's whole-range path.
 from contextlib import contextmanager
 import re
 import native_document_uno as document
+from native_links_uno import links
 
 ACTIONS = frozenset(('replace_at_position', 'replace_selection', 'insert_at_cursor',
                      'modify_paragraph', 'collapse_selection', 'apply_review_edit'))
@@ -158,6 +159,7 @@ def set_display(model, uno_mod, value, expected_show):
     if enabled:
         model.disableSetModified()
     try:
+        links.hiding(model)
         uno_mod.invoke(model, 'setPropertyValue', ('RedlineDisplayType', uno_mod.Any('short', value)))
         if model.getPropertyValue('ShowChanges') is not expected_show:
             raise RuntimeError('Display write was not confirmed')
