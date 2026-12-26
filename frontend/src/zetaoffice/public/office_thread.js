@@ -10032,7 +10032,7 @@ const EXEC = {
     // 派发层 runTracked 逐条开修订。别人来的文档宿主不传，照旧开。
     const recordOnLoad = !(p && p.recordChanges === false);
     const name = String(p && p.name || 'document.docx');
-    const ext = officeFileExtension(name, p && p.fileType) || 'docx';
+    const ext = officeFileExtension(name, p && p.fileType);
 
     // Normalize the transported bytes. The host sends a Uint8Array; structured
     // clone across the relay/worker hops may surface it as Uint8Array /
@@ -10233,7 +10233,7 @@ const EXEC = {
   },
   export_document(p) {
     const name = String(p && p.name || 'document.docx');
-    const ext = officeFileExtension(name, p && p.fileType) || 'docx';
+    const ext = officeFileExtension(name, p && p.fileType);
     if (formatReadOnlyModel && formatReadOnlyModel === xModel) return { success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason };
     // Word 2007 导出会将 compatibilityMode 15 降为 12；现代过滤器保留旧文档的较低模式。
     const filter = ext === 'docx' ? 'Office Open XML Text' : IMPORT_FILTERS[ext];

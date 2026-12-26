@@ -45,6 +45,8 @@ test('unsupported export names never reach storeToURL', () => {
     assert.equal(run({name:'sample.'+ext}).code,'UNSUPPORTED_EXPORT_FORMAT',ext)
   assert.equal(run({name:'sample.docx'}).success,true)
   assert.equal(run({name:'Contract.docx.bak',fileType:'docx'}).success,true)
+  assert.equal(run({name:'Contract',fileType:'docx'}).success,true)
+  assert.equal(run({name:'Contract'}).code,'UNSUPPORTED_EXPORT_FORMAT')
 })
 
 test('known lossy embedded stories are identified before loading; ordinary and chart packages stay editable', () => {

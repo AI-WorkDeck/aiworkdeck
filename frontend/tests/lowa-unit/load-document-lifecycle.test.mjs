@@ -140,3 +140,12 @@ test('failed reload and author-only updates retain the current read-only guard',
     assert.equal(h.context.formatReadOnlyReason,'embedded')
   }
 })
+
+test('a name without an extension needs known DOCX metadata to stay editable', () => {
+  for(const fileType of [undefined,'docx']) {
+    const h=harness()
+    const r=h.run({bytes:[1],name:'Contract',fileType})
+    assert.equal(r.readOnlyReason,fileType?'':'format')
+    assert.equal(h.calls.find(c=>c[0]==='args')[1].find(p=>p.Name==='ReadOnly').Value,!fileType)
+  }
+})
