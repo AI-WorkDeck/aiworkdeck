@@ -50,4 +50,14 @@ class ReviewSecondPassTest {
         assertNull(ReviewSecondPass.of(from -> "{\"text\":\"" + "长".repeat(ReviewSecondPass.MAX_CHARS + 1) + "\"}").afterBatch("doc_add_comments", false));
         assertEquals(List.of("甲\n乙\n"), ReviewSecondPass.split("甲\r\n\n乙"));
     }
+
+    @Test
+    @DisplayName("桌面正文不含表格内容：在原位置写明有表格、用什么读；文末的表格也写")
+    void tablesAreNamedWhereTheyStand() {
+        String text = ReviewSecondPass.of(from -> "{\"totalParagraphs\":2,\"paragraphs\":[{\"index\":0,\"text\":\"付款计划\"},{\"index\":1,\"text\":\"交付\"}],"
+                + "\"tables\":[{\"beforeParagraph\":1,\"firstRow\":\"期数 | 比例\",\"more\":\"doc_table_read(1)\"},{\"beforeParagraph\":2,\"firstRow\":\"附件\",\"more\":\"doc_table_read(2)\"}]}")
+                .afterBatch("doc_add_comments", false);
+        assertTrue(text.indexOf("付款计划") < text.indexOf("doc_table_read(1)") && text.indexOf("doc_table_read(1)") < text.indexOf("交付"));
+        assertTrue(text.indexOf("交付") < text.indexOf("doc_table_read(2)"));
+    }
 }

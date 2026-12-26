@@ -1661,9 +1661,7 @@ public class DocumentEditTools implements AgentToolComponent {
                     com.fasterxml.jackson.databind.JsonNode found = CommentBatch.receipt(raw);
                     if (CommentBatch.error(found) != null) return raw;
                     id[0] = found.path("matches").path(0).path("anchorId").asText();
-                    java.util.List<String> lines = new java.util.ArrayList<>();
-                    found.path("matches").forEach(m -> lines.add(m.path("paragraph").asText()));
-                    return CommentBatch.sameWholeLine(text, found.path("count").asInt(), lines) ? 1 : found.path("count").asInt();
+                    return found.path("count").asInt();
                 });
                 if (place.error() != null) return place.error();
                 if (!place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());

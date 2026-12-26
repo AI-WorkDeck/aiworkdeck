@@ -459,6 +459,61 @@ class AgentOrchestratorNoEditTurnTest {
         verify(toolRegistry).execute(eq("doc_add_comments"), any(), any());
     }
 
+    /** 正文五段；每次批注提交依次返回给定回执。 */
+    private void secondPassOver(String... receipts) {
+        contractReviewActive();
+        String body = java.util.stream.IntStream.range(0, 5).mapToObj(i -> "段" + i + "条".repeat(3000)).collect(java.util.stream.Collectors.joining("\\n"));
+        when(toolRegistry.execute(eq("doc_get_document_text"), any(), any()))
+                .thenReturn(new ToolRegistry.ToolResult("{\"text\":\"" + body + "\"}", null, true));
+        AtomicInteger n = new AtomicInteger();
+        when(toolRegistry.execute(eq("doc_add_comments"), any(), any())).thenAnswer(inv ->
+                new ToolRegistry.ToolResult(receipts[Math.min(n.getAndIncrement(), receipts.length - 1)], null, true));
+    }
+
+    private static final String WRITTEN = "{\"added\":1,\"requested\":1,\"failed\":[]}";
+    private static final String NOTHING_NEW = ToolRegistry.ToolResult.UNCHANGED_PREFIX + "清单是空的";
+
+    @Test
+    @DisplayName("第二遍：连着几段都没有新问题也走到最后一段，不当成原地打转")
+    void emptyPartsAreNotALoop() {
+        secondPassOver(WRITTEN, NOTHING_NEW);
+        AiMessage empty = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
+        ScriptModel model = run("c-parts", "审一下这份合同，把问题标出来。", call("doc_add_comments", "{}"),
+                empty, empty, empty, empty, empty, AiMessage.from("<final>已标注</final>"));
+        assertEquals(7, model.calls.get());
+        assertTrue(model.lastMessages.toString().contains("5/5"));
+        assertTrue(model.lastMessages.toString().contains("第二遍已经过完全文"));
+    }
+
+    @Test
+    @DisplayName("第二遍：一批中途断了，不说「前面的已经写入」，也不往下翻")
+    void brokenBatchDoesNotAdvance() {
+        secondPassOver("{\"added\":2,\"requested\":10,\"failed\":[],\"stopped\":\"没有回应\",\"unknown\":3,\"outcomeUnknown\":true,\"notWritten\":\"4-10\"}");
+        ScriptModel model = run("c-broken", "审一下这份合同，把问题标出来。", call("doc_add_comments", "{}"), AiMessage.from("<final>已标注</final>"));
+        assertFalse(model.lastMessages.toString().contains("第二遍审查"));
+    }
+
+    @Test
+    @DisplayName("第二遍：清单格式不对、一条都没执行，再错一次也不往下翻")
+    void rejectedListDoesNotAdvance() {
+        secondPassOver(WRITTEN, "Error: commentsJson 不是合法的 JSON 数组");
+        ScriptModel model = run("c-rejected", "审一下这份合同，把问题标出来。", call("doc_add_comments", "{}"),
+                call("doc_add_comments", "{\"a\":1}"), call("doc_add_comments", "{\"a\":2}"), AiMessage.from("<final>已标注</final>"));
+        assertTrue(model.lastMessages.toString().contains("1/5"));
+        assertFalse(model.lastMessages.toString().contains("2/5"));
+    }
+
+    @Test
+    @DisplayName("第二遍：同一轮里批注之后还调了别的工具，照样给出下一段")
+    void otherToolInTheSameRoundKeepsThePass() {
+        secondPassOver(WRITTEN);
+        AiMessage both = AiMessage.from(List.of(
+                ToolExecutionRequest.builder().id("1").name("doc_add_comments").arguments("{}").build(),
+                ToolExecutionRequest.builder().id("2").name(READ).arguments("{}").build()));
+        ScriptModel model = run("c-both", "审一下这份合同，把问题标出来。", both, AiMessage.from("<final>已标注</final>"));
+        assertTrue(model.lastMessages.toString().contains("1/5"));
+    }
+
     @Test
     @DisplayName("只标注的合同审查：不派子任务（子任务的工具不受本轮限制）")
     void markOnlyReviewSendsNoSubtask() {

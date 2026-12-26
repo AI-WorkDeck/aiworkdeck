@@ -647,7 +647,10 @@ public class AgentOrchestrator {
         volatile String opinionTargetFileName;
         java.util.List<String> clarificationSkillIds = java.util.List.of();
         /** 合同审查第二遍的进度；第一批批注写入后才建（dev-board#2826）。 */
-        ReviewSecondPass secondPass;
+        /** 第二遍按文件各走各的：键是当时开着的文件（Office 窗格没有，为 null）。 */
+        final Map<Long, ReviewSecondPass> secondPasses = new java.util.HashMap<>();
+
+        ReviewSecondPass secondPass() { return secondPasses.get(activeFileId); }
         /** 直接打字回答合同审查里的提问（没有点问题卡）时的那条消息；其余为 null（dev-board#2826）。 */
         volatile String typedReply;
         /** dev-board#1481：本轮运行期触发过的 Harness 自愈记录与待配对的回退信号。 */
@@ -2276,25 +2279,38 @@ public class AgentOrchestrator {
         return skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> CONTRACT_REVIEW_SKILL.equals(s.definition().getId()));
     }
 
+    private static final Set<String> COMMENT_BATCH_TOOLS = Set.of("office_add_comments", "doc_add_comments");
+
     /** 合同审查里刚提交过一批批注：给出第二遍的下一段正文（{@link ReviewSecondPass}）；其余情况返回 null。 */
     private String secondPassReminder(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages,
                                       String projectId, Long userId, String modelId) {
-        if (messages.isEmpty() || !(messages.stream().filter(dev.langchain4j.data.message.ToolExecutionResultMessage.class::isInstance)
-                .reduce((a, b) -> b).orElse(null) instanceof dev.langchain4j.data.message.ToolExecutionResultMessage last)
-                || !Set.of("office_add_comments", "doc_add_comments").contains(last.toolName())
-                || !contractReviewActive(guard)) return null;
-        String output = last.text() == null ? "" : last.text();
-        boolean failed = !new ToolRegistry.ToolResult(output, null, true).success() || !output.contains("\"failed\":[]")
-                && !output.startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX);
-        if (guard.secondPass == null) {
-            if (failed && !output.contains("\"added\":")) return null;
-            boolean office = last.toolName().startsWith("office_");
+        // 这一轮里的全部批注提交（同一轮可能还有别的工具，也可能分了两批）
+        List<dev.langchain4j.data.message.ToolExecutionResultMessage> batches = new java.util.ArrayList<>();
+        for (int i = messages.size() - 1; i >= 0 && !(messages.get(i) instanceof dev.langchain4j.data.message.AiMessage); i--) {
+            if (messages.get(i) instanceof dev.langchain4j.data.message.ToolExecutionResultMessage r && COMMENT_BATCH_TOOLS.contains(r.toolName())) batches.add(r);
+        }
+        if (batches.isEmpty() || !contractReviewActive(guard)) return null;
+        String tool = batches.get(0).toolName();
+        boolean failed = false;
+        boolean submitted = false;
+        for (var batch : batches) {
+            String output = batch.text() == null ? "" : batch.text();
+            // 停止、窗口没回应：有的没写、有的结局未知，不能说「前面的已经写入」
+            if (output.contains("\"stopped\":") || output.contains("\"outcomeUnknown\":true")) return null;
+            boolean unchanged = output.startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX);
+            submitted |= unchanged || output.contains("\"added\":");
+            failed |= !unchanged && !output.contains("\"failed\":[]");
+        }
+        // 一条都没执行（清单格式不对、编辑器还在启动）：这一段还没交结果
+        if (!submitted) return null;
+        if (guard.secondPass() == null) {
+            boolean office = tool.startsWith("office_");
             var ctx = new com.checkba.service.ai.tools.ToolContext(Long.parseLong(projectId), guard.conversationId, userId, modelId,
                     List.of(), null, guard.runId, null, guard::isCancelled, null, guard.activeFileId, null, null);
-            guard.secondPass = ReviewSecondPass.of(from -> toolRegistry.execute(office ? "office_get_text" : "doc_get_document_text",
-                    office ? "{\"startChar\":" + from + ",\"maxChars\":50000}" : "{\"startParagraph\":" + from + ",\"maxParagraphs\":200}", ctx).output());
+            guard.secondPasses.put(guard.activeFileId, ReviewSecondPass.of(from -> toolRegistry.execute(office ? "office_get_text" : "doc_get_document_text",
+                    office ? "{\"startChar\":" + from + ",\"maxChars\":50000}" : "{\"startParagraph\":" + from + ",\"maxParagraphs\":200}", ctx).output()));
         }
-        return guard.secondPass.afterBatch(last.toolName(), failed);
+        return guard.secondPass().afterBatch(tool, failed);
     }
 
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
@@ -5032,7 +5048,10 @@ public class AgentOrchestrator {
                     }
                     // 编辑器还在启动（dev-board#1017）：这一步没执行但不算失败，等就绪重试同一步
                     boolean editorBooting = !success && EditorBridgeService.isEditorBootingOutput(result);
-                    StuckDetector.Verdict verdict = guard.stuck.record(
+                    // 第二遍里连着几段都没有新问题：调用和回执逐字相同，但每次看的是下一段
+                    boolean emptyPart = guard.secondPass() != null && guard.secondPass().running() && COMMENT_BATCH_TOOLS.contains(req.name())
+                            && result.startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX);
+                    StuckDetector.Verdict verdict = emptyPart ? StuckDetector.Verdict.OK : guard.stuck.record(
                             req.name(), req.arguments(), result, success);
                     guard.budget.noteCall(req.name());
                     boolean pauseForNoProgress = verdict == StuckDetector.Verdict.CIRCUIT_BREAK;

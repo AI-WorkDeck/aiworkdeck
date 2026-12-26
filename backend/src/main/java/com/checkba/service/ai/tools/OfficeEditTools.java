@@ -923,12 +923,15 @@ public class OfficeEditTools implements AgentToolComponent {
                 String raw = office_search(conversationId, text);
                 com.fasterxml.jackson.databind.JsonNode found = CommentBatch.receipt(raw);
                 if (CommentBatch.error(found) != null) return raw;
-                java.util.List<String> lines = new java.util.ArrayList<>();
-                found.path("matches").forEach(m -> lines.add(m.path("context").asText()));
-                return CommentBatch.sameWholeLine(text, found.path("count").asInt(), lines) ? 1 : found.path("count").asInt();
+                return found.path("count").asInt();
             });
-            // 一处都没找到时仍交给 add_comment：它自己还会按引号、空格的写法差异再找一次
-            if (place.missing()) return office_add_comment(conversationId, anchorText, CommentBatch.text(item, "comment"));
+            if (place.missing()) {
+                String read = office_get_text(conversationId, 0, GET_TEXT_MAX_CHARS);
+                com.fasterxml.jackson.databind.JsonNode body = CommentBatch.receipt(read);
+                if (CommentBatch.error(body) != null) return read;
+                // 正文没读全就数不准处数，按找不到处理
+                if (!body.has("nextStart") && !body.path("truncated").asBoolean()) place = CommentBatch.placeLoosely(anchorText, body.path("text").asText());
+            }
             if (place.text() != null && !place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());
             return place.error() != null ? place.error()
                     : office_add_comment(conversationId, place.text(), CommentBatch.text(item, "comment"));

@@ -104,7 +104,8 @@ final class CommentBatch {
                 continue;
             }
             String raw = place.apply(item);
-            String error = error(receipt(raw));
+            JsonNode receipt = receipt(raw);
+            String error = error(receipt);
             if (error == null) {
                 added++;
                 if (item.containsKey(USED)) placed.add(LangText.of("第 " + (next + 1) + " 条挂在「", "Item " + (next + 1) + " is on \"")
@@ -117,9 +118,10 @@ final class CommentBatch {
                 stopped = error;
                 break;
             }
-            if (error.startsWith(OfficeBridgeService.TIMEOUT_PREFIX)) {
+            if (error.startsWith(OfficeBridgeService.TIMEOUT_PREFIX) || receipt.path("outcomeUnknown").asBoolean()) {
                 // 执行端没有回应：剩下的逐条再等只会白等；这一条可能已经写入，不能放进「请重发」的 failed
-                stopped = LangText.of("文档窗口没有回应", "The document window did not answer");
+                stopped = ctx != null && ctx.isCancelled() ? LangText.of("用户已停止", "Stopped by the user")
+                        : LangText.of("文档窗口没有回应", "The document window did not answer");
                 unknown = ++next;
                 break;
             }
@@ -187,8 +189,7 @@ final class CommentBatch {
             if (n == 1) return new Place(text, null, false);
             most = Math.max(most, n);
         }
-        return new Place(null, most > 1 ? notUnique(most) : "Error: " + LangText.of("文档里没有找到这段原文，请照抄正文或换一段更短的原文",
-                "This text is not in the document. Copy it exactly, or use a shorter piece of it"), most == 0);
+        return new Place(null, most > 1 ? notUnique(most) : notFound(), most == 0);
     }
 
     /** missing = 一处都没找到（区别于不唯一、执行端报错）。 */
@@ -196,12 +197,43 @@ final class CommentBatch {
     }
 
     /**
-     * 每一处都是一模一样的整行（签署栏里两方的签署日期、签字行）：说的是同一件事，挂在第一处即可，不算位置不明。
-     *
-     * @param paragraphs 各处所在段落的全文；没有拿全时不算
+     * 逐字找不到时，按引号、全半角、空白、大小写的写法差异在正文里再找一次，返回文档里的原文。
+     * 不交给执行端去宽松匹配：WPS 端有多处时会直接取第一处。
      */
-    static boolean sameWholeLine(String text, int count, List<String> paragraphs) {
-        return count > 1 && paragraphs.size() == count && paragraphs.stream().allMatch(p -> p.strip().equals(text.strip()));
+    static Place placeLoosely(String anchorText, String body) {
+        List<Integer> at = new java.util.ArrayList<>();
+        String haystack = fold(body, at);
+        String needle = fold(anchorText, new java.util.ArrayList<>());
+        int first = needle.isEmpty() ? -1 : haystack.indexOf(needle);
+        if (first < 0) return new Place(null, notFound(), true);
+        int count = 0;
+        for (int i = first; i >= 0; i = haystack.indexOf(needle, i + 1)) count++;
+        if (count > 1) return new Place(null, notUnique(count), false);
+        String text = body.substring(at.get(first), at.get(first + needle.length() - 1) + 1);
+        // 跨了段落：Word 查找不跨段，插件会退到其中一行的第一处，可能落到另一方名下
+        if (text.indexOf('\r') >= 0 || text.indexOf('\n') >= 0) {
+            return new Place(null, "Error: " + LangText.of("这段原文跨了两段，请只引其中一段", "This text runs over two paragraphs; quote only one of them"), false);
+        }
+        return new Place(text, null, false);
+    }
+
+    /** @param at 折叠后每个字符在原文里的下标 */
+    private static String fold(String s, List<Integer> at) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            String c = java.text.Normalizer.normalize(s.substring(i, i + 1), java.text.Normalizer.Form.NFKC).toLowerCase(java.util.Locale.ROOT);
+            for (char k : c.toCharArray()) {
+                if (Character.isWhitespace(k) || Character.isSpaceChar(k) || Character.isISOControl(k) || Character.getType(k) == Character.FORMAT) continue;
+                out.append("“”„«»「」『』".indexOf(k) >= 0 ? '"' : "‘’".indexOf(k) >= 0 ? '\'' : "‐‑–—−".indexOf(k) >= 0 ? '-' : k);
+                at.add(i);
+            }
+        }
+        return out.toString();
+    }
+
+    private static String notFound() {
+        return "Error: " + LangText.of("文档里没有找到这段原文，请照抄正文或换一段更短的原文",
+                "This text is not in the document. Copy it exactly, or use a shorter piece of it");
     }
 
     /** 原文必须全文唯一，不猜位置。{@code count} 是文档里的处数。 */

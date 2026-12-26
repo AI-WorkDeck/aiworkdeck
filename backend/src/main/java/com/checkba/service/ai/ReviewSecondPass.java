@@ -47,13 +47,30 @@ final class ReviewSecondPass {
             if (r == null || !r.isObject()) return new ReviewSecondPass(List.of());
             text.append(r.path("text").asText(""));
             for (JsonNode p : r.path("paragraphs")) {
+                tables(r, p.path("index").asInt(-1), text);
                 String label = p.path("numbering").path("label").asText("");
                 text.append(label.isEmpty() ? "" : label + " ").append(p.path("text").asText("")).append('\n');
             }
+            if (!r.path("truncated").asBoolean()) tables(r, r.path("totalParagraphs").asInt(-2), text);
             int following = r.path("nextStart").asInt(r.path("nextStartParagraph").asInt(-1));
             from = r.path("truncated").asBoolean() && following > from ? Integer.valueOf(following) : null;
         }
         return new ReviewSecondPass(text.length() > MAX_CHARS ? List.of() : split(text.toString()));
+    }
+
+    /** 桌面编辑器的正文不含表格内容：在原位置写明有表格、用什么读，付款计划这类表才不会漏看。 */
+    private static void tables(JsonNode page, int before, StringBuilder text) {
+        for (JsonNode t : page.path("tables")) {
+            if (t.path("beforeParagraph").asInt(-1) != before) continue;
+            text.append(LangText.of("[此处有表格，内容没有列出，先用 ", "[A table stands here; its content is not shown. Read it first with "))
+                    .append(t.path("more").asText("doc_table_read")).append(LangText.of(" 读全再判断；首行：", "; first row: "))
+                    .append(t.path("firstRow").asText("").replaceAll("[\\r\\n]+", " ")).append("]\n");
+        }
+    }
+
+    /** 还在逐段进行：各段都答「没有新问题」时，调用与回执一模一样，不是原地打转。 */
+    boolean running() {
+        return next > 0 && next <= segments.size();
     }
 
     static List<String> split(String text) {

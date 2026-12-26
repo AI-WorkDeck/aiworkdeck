@@ -215,20 +215,52 @@ class CommentBatchTest {
         assertTrue(tools.office_add_comments("c", "[{\"anchorText\":\"甲\",\"comment\":\"此\"处\"},{\"x\":1}]").startsWith("Error"));
     }
 
-    @Test
-    @DisplayName("几处都是同样的整行（两方的签署日期）：挂第一处；同样的字出现在不同条款里仍然拒绝")
-    void identicalWholeLinesTakeTheFirst() throws Exception {
+    /** 正文与引文只差引号写法；search 逐字找，所以数到 0。 */
+    private JsonNode loose(String body, String... batch) throws Exception {
         OfficeBridgeService bridge = mock(OfficeBridgeService.class);
-        when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> {
-            if ("add_comment".equals(call.getArgument(1))) return "{\"commented\":true}";
-            boolean date = "签署日期：三月十八日".equals(((Map<?, ?>) call.getArgument(2)).get("query"));
-            return date ? "{\"count\":2,\"matches\":[{\"context\":\"签署日期：三月十八日\"},{\"context\":\"签署日期：三月十八日 \"}]}"
-                    : "{\"count\":2,\"matches\":[{\"context\":\"3.6 每日万分之三\"},{\"context\":\"每日万分之三\"}]}";
+        when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> switch ((String) call.getArgument(1)) {
+            case "search" -> "{\"count\":0}";
+            case "get_text" -> JSON.writeValueAsString(Map.of("text", body));
+            default -> {
+                sent.add(Map.entry(call.getArgument(1), call.getArgument(2)));
+                yield "{\"commented\":true}";
+            }
         });
-        JsonNode r = JSON.readTree(new OfficeEditTools(bridge, JSON, null, null, null, null, null)
-                .office_add_comments("c", batch("签署日期：三月十八日", "一", "每日万分之三", "二")));
-        assertEquals(1, r.path("added").asInt());
-        assertEquals(2, r.path("failed").get(0).path("index").asInt());
+        return JSON.readTree(new OfficeEditTools(bridge, JSON, null, null, null, null, null).office_add_comments("c", batch(batch)));
+    }
+
+    @Test
+    @DisplayName("引号、全半角、空格写法不同：用文档里的原文写入；这样找到多处的拒绝，不挂第一处")
+    void looseMatchUsesTheDocumentTextAndStaysUnique() throws Exception {
+        assertEquals(1, loose("一、“货物” （见附件）应合格。", "\"货物\"(见附件)", "一").path("added").asInt());
+        assertEquals("“货物” （见附件）", sent.get(0).getValue().get("anchorText"));
+        sent.clear();
+        assertEquals(1, loose("“货物”合格。\n“货物”完好。", "\"货物\"", "一").path("failed").size());
+        // 漏了换行：跨两段的不下发，Word 会退到签署日期那一行的第一处（甲方名下）
+        assertEquals(1, loose("甲方：\n签署日期：  年\n乙方：\n签署日期：  年", "乙方：签署日期：  年", "一").path("failed").size());
+        assertEquals(1, loose("别的合同", "\"货物\"", "一").path("failed").size());
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    @DisplayName("乙方的签署日期与甲方那行一模一样：不许挂到甲方那一行上")
+    void repeatedLineIsNeverTakenAsTheFirst() throws Exception {
+        String block = "乙方（盖章）：\n签署日期：    年 月 日";
+        occurrences.put(block, 0);
+        occurrences.put("签署日期：    年 月 日", 2);
+        office(Map.of()).office_add_comments("c", batch(block, "一", "签署日期：    年 月 日", "二"));
+        assertEquals(List.of("乙方（盖章）："), sent.stream().map(e -> e.getValue().get("anchorText")).toList());
+    }
+
+    @Test
+    @DisplayName("桌面端回执说结局未知（停止时已发出的那条）：不进「请重发」的 failed，后面的不再写")
+    void unknownOutcomeIsNotOfferedForResending() throws Exception {
+        String out = office(Map.of("乙", "{\"error\":\"已停止\",\"outcomeUnknown\":true}"))
+                .office_add_comments("c", batch("甲", "一", "乙", "二", "丙", "三"));
+        JsonNode r = JSON.readTree(out);
+        assertEquals(0, r.path("failed").size());
+        assertEquals(2, r.path("unknown").asInt());
+        assertEquals("3-3", r.path("notWritten").asText());
     }
 
     @Test
