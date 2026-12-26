@@ -1090,6 +1090,17 @@ public class PptxTools implements AgentToolComponent {
             com.checkba.service.ai.PlatformTurnScope.markUntaggedSpend();
             // 平台凭据只发送到官方通道地址，不使用用户 BYOK 的自定义地址。
             apiBase = platformAiChannel.baseUrl(orConfig.getBaseUrl());
+        } else if (provider == AiModelProperties.Provider.OWN_ACCOUNT) {
+            // The user's own account; using official AI once instead was asked and allowed before this thread was
+            // marked official, and then the branch above runs.
+            String own = ownAiRouting.activeProviderId();
+            if (!com.checkba.service.ai.own.OwnAiProvider.hasImageModel(own)) {
+                throw new com.checkba.exception.FeatureNotConfiguredException("ai-ppt",
+                        com.checkba.service.ai.own.OfficialImageConfirmation.nonInteractiveRefusal(own));
+            }
+            var connection = ownAiRouting.connection();
+            apiKey = connection.apiKey();
+            apiBase = connection.baseUrl();
         } else if (provider == AiModelProperties.Provider.OPENROUTER) {
             // 走工厂的解析入口，不在这里复制一份「读 DB、空白回退 yml」——
             // 密钥解析有两处口径是本仓反复踩过的坑（改了一处、另一处继续读旧键）
@@ -1118,8 +1129,11 @@ public class PptxTools implements AgentToolComponent {
                 .build();
         // 零留存 / 优先供应商（#2274 评审 M1）：pptx-service 自己调 OpenRouter，名单内模型的 provider 对象随配置下发
         boolean bailian = provider == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
-        config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));
-        config.setImageProviderRouting(chatModelFactory.privacyProviderJson(imageModel, apiKey, apiBase, bailian));
+        // 用户自己的账户不加：按用户与对方的约定处理
+        if (provider != AiModelProperties.Provider.OWN_ACCOUNT) {
+            config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));
+            config.setImageProviderRouting(chatModelFactory.privacyProviderJson(imageModel, apiKey, apiBase, bailian));
+        }
         // dev-board#2266：只有「要求零留存」的模型（zdr-models，且确实要带 provider 对象）才必须由组件转发；
         // 只是「优先某家供应商」的模型（如 kimi-k3 优先 Wafer）在旧组件上照常发送，丢掉的只是优先级。
         boolean zdrRequired = (config.getTextProviderRouting() != null && chatModelFactory.isZdrForced(textModel))

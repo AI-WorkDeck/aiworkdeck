@@ -96,6 +96,30 @@ public class OwnAiRouting {
         return fallback;
     }
 
+    /** Models the user can pick on the active account; a custom service has only the ones the user typed in. */
+    public List<OwnAiProvider.ModelOption> selectableModels() {
+        OwnAiProvider provider = selection.activeProvider().orElse(null);
+        if (provider == null) return List.of();
+        if (provider != OwnAiProvider.CUSTOM) return provider.models();
+        return java.util.stream.Stream.of(selection.modelOf(provider), selection.auxModelOf(provider))
+                .filter(m -> m != null && !m.isBlank()).distinct()
+                .map(m -> new OwnAiProvider.ModelOption(m, m, false)).toList();
+    }
+
+    /** Key and address of the active account, for the PPT component, which calls the provider itself. */
+    public Connection connection() {
+        OwnAiProvider provider = requireActiveProvider();
+        OwnAiAccounts.Account account = requireAccount(provider);
+        return new Connection(account.apiKey(), resolveBaseUrl(provider, account));
+    }
+
+    public record Connection(String apiKey, String baseUrl) {
+        @Override
+        public String toString() {
+            return "Connection[apiKey=***, baseUrl=" + baseUrl + "]";
+        }
+    }
+
     public String auxModel() {
         OwnAiProvider provider = requireActiveProvider();
         String aux = selection.auxModelOf(provider);

@@ -667,6 +667,9 @@ public class AiAgentController {
                             request.getFileName(),
                             request.getStyle(),
                             request.getLanguage());
+            // Before the permit is used up: a sign-in or balance problem must not cost the user the permission
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
             if (officialImagePermits == null
                     || !officialImagePermits.consume(request.getOfficialPermit(), expected)) {
                 return ResponseEntity.status(409).body(java.util.Map.of(
@@ -679,7 +682,7 @@ public class AiAgentController {
             authorizedOfficial = false;
         }
 
-        chatModelFactory.ensurePaidAccess(userId);
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
 
         log.info("Received PPT Generation Request: topic={}, editable={}", LogSafe.chars(request.getTopic()), request.isExportEditable());
         
@@ -790,6 +793,9 @@ public class AiAgentController {
                 body.put("message", com.checkba.service.ai.own.OfficialImageConfirmation.retryImageRequiredMessage(providerId));
                 return ResponseEntity.status(409).body(body);
             }
+            // Before the permit is used up: a sign-in or balance problem must not cost the user the permission
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
             if (officialImagePermits == null
                     || !officialImagePermits.consume(request.getOfficialPermit(), retryScope)) {
                 return ResponseEntity.status(409).body(java.util.Map.of(
@@ -802,7 +808,7 @@ public class AiAgentController {
             authorizedOfficial = false;
         }
 
-        chatModelFactory.ensurePaidAccess(userId);
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
         final Long effectiveUserId = userId;
         java.util.concurrent.CompletableFuture.runAsync(() ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {

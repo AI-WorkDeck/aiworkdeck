@@ -46,6 +46,51 @@ public class ChatModelFactory {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CrossBorderConsentService crossBorderConsent;
 
+    /** The user's own AI account (dev-board#2863). Field-injected: tests build this class by hand; null = official only. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
+
+    void setOwnAiRoutingForTest(com.checkba.service.ai.own.OwnAiRouting routing) { this.ownAiRouting = routing; }
+
+    private boolean ownAccountSelected() {
+        return ownAiRouting != null && ownAiRouting.active();
+    }
+
+    /**
+     * Requests made now go to the user's own AI account. False inside {@link #official}: a feature that always
+     * uses official AI, or one the user has just allowed to use it once.
+     */
+    public boolean usesOwnAccount() {
+        return resolveProvider() == AiModelProperties.Provider.OWN_ACCOUNT;
+    }
+
+    /** The own account can only answer questions (a model service on this computer): no tools. */
+    public boolean ownAccountAskOnly() {
+        return usesOwnAccount() && ownAiRouting.askOnly();
+    }
+
+    /** Id of the selected own account; also for one this version does not know. */
+    public String ownAccountProviderId() { return ownAiRouting.activeProviderId(); }
+
+    public String ownAccountDisplayName() {
+        return ownAiRouting.activeProvider().map(com.checkba.service.ai.own.OwnAiProvider::displayName).orElse("");
+    }
+
+    /** Models the user can pick on the own account; empty for an unknown account. */
+    public java.util.List<com.checkba.service.ai.own.OwnAiProvider.ModelOption> ownAccountModels() {
+        return ownAiRouting.selectableModels();
+    }
+
+    /** Runs {@code action} against official AI whatever account is selected. Only for features that always bill official AI. */
+    private static <T> T official(java.util.function.Supplier<T> action) {
+        return com.checkba.service.ai.own.OfficialImagePermits.callAuthorizedOfficial(action);
+    }
+
+    /** May this model be saved as the official default/helper model; the own account in use does not matter. */
+    public boolean isSavableOfficialModel(String id) {
+        return official(() -> usesProviderCatalog() ? isAvailableModel(id) : AllowedModels.isAllowed(id));
+    }
+
     public boolean isDomesticPlatform() {
         return resolveProvider() == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
     }
@@ -128,6 +173,7 @@ public class ChatModelFactory {
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
     /** May this model be picked and saved in the settings. */
     public boolean isAvailableModel(String id) {
+        if (usesOwnAccount()) return ownAiRouting.activeProvider().map(p -> p.supportsModel(id)).orElse(false);
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);
         if (notOffered(id)) return false;
         // Existing legal OpenRouter selections remain saveable during domestic migration.
@@ -198,6 +244,11 @@ public class ChatModelFactory {
 
     /** 埋点：模型实际使用（含缓存命中，反映每次调用的真实分布） */
     private void recordModelUse(String provider, String model, boolean streaming) {
+        // a custom service's model name is the user's own text: never recorded
+        if (AiModelProperties.Provider.OWN_ACCOUNT.name().equals(provider) && ownAiRouting != null
+                && ownAiRouting.activeProvider().filter(p -> p != com.checkba.service.ai.own.OwnAiProvider.CUSTOM).isEmpty()) {
+            model = "custom";
+        }
         telemetryService.record("ai.model", java.util.Map.of(
                 "provider", provider,
                 "targetModel", model == null ? "" : model,
@@ -229,15 +280,21 @@ public class ChatModelFactory {
      */
     public AiModelProperties.Provider resolveProvider() {
         if (mockAi) return AiModelProperties.Provider.MOCK;
+        // The user's own account comes first, also when it is unknown or has no key: calls then fail and say why,
+        // they never move to official AI. The one exception is a call explicitly marked official on this thread.
+        if (ownAccountSelected()) {
+            return com.checkba.service.ai.own.OfficialImagePermits.isOfficialAuthorizedOnThread()
+                    ? AiModelProperties.Provider.AWD_CLOUD : AiModelProperties.Provider.OWN_ACCOUNT;
+        }
         // Official desktop cloud calls must use the signed-in account, never an old DB/env key.
         if (localMode && !isExplicitLocalProvider()) return AiModelProperties.Provider.AWD_CLOUD;
         String configured = systemSettingService.get("ai.activeProvider", null);
         if (configured != null && !configured.isBlank()) {
             try {
                 AiModelProperties.Provider stored = AiModelProperties.Provider.valueOf(configured.trim().toUpperCase());
-                // 模拟档只认 ai.mock.enabled，库里存的值不算数
-                if (stored != AiModelProperties.Provider.MOCK) return stored;
-                log.warn("Ignoring ai.activeProvider=MOCK; the mock model is enabled only by ai.mock.enabled");
+                // 模拟档只认 ai.mock.enabled、自己的账户只认 ai.own.active，库里存的值不算数
+                if (stored.storable()) return stored;
+                log.warn("Ignoring ai.activeProvider={}; it cannot be chosen by this setting", stored);
             } catch (IllegalArgumentException e) {
                 log.warn("Unknown ai.activeProvider value '{}', falling back to static config", configured);
             }
@@ -351,6 +408,7 @@ public class ChatModelFactory {
      * 只有前端下拉的默认选项变了、后端回落路径还钉在 yml 上（两份口径的老毛病）。
      */
     public String resolveDefaultModel() {
+        if (usesOwnAccount()) return ownAiRouting.modelFor(null);
         String configured = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
         return canResolvePlatformCatalog() ? offeredOrDefault(platformModelCatalog.resolve(configured)) : configured;
     }
@@ -405,6 +463,7 @@ public class ChatModelFactory {
     }
 
     private boolean underZeroRetention(String keyModel) {
+        if (usesOwnAccount()) return false; // the provider the user chose, under the user's own agreement with it
         com.checkba.config.AiProviderRoutingProperties r = providerRoutingProperties;
         if (r == null || keyModel == null || keyModel.isBlank()) return false;
         // 没解析成具体模型的 "auto"：路由可能选到名单内的模型，宁可按零留存走（fail closed）
@@ -422,6 +481,7 @@ public class ChatModelFactory {
         ResolvedTarget target = resolveTarget(modelId, false);
         return switch (target.channel()) {
             case OLLAMA, MOCK -> true;
+            case OWN_ACCOUNT -> false;
             case AWD_CLOUD -> !platformAiChannel.isBailian() && isZdrForced(target.modelId())
                     && acceptsProviderRouting(aiModelProperties.getOpenRouter().getBaseUrl());
             case OPENROUTER -> {
@@ -457,6 +517,7 @@ public class ChatModelFactory {
 
     /** 替 {@code keyModel} 干活的文字辅助调用用哪个模型：零留存会话 → 零留存辅助模型，否则辅助模型。 */
     public String helperModelId(String keyModel) {
+        if (usesOwnAccount()) return ownAiRouting.auxModel();
         String zdr = zdrHelperFor(keyModel);
         return zdr != null ? zdr : auxModelResolver.auxModelId();
     }
@@ -472,6 +533,12 @@ public class ChatModelFactory {
      * 不属于某个会话的看图调用见 {@link #standaloneVisionModelId()}。
      */
     public String visionHelperModelId(String keyModel) {
+        if (usesOwnAccount()) {
+            String aux = ownAiRouting.auxModel();
+            if (effectiveModelSupportsVision(aux)) return aux;
+            String main = ownAiRouting.modelFor(concreteModel(keyModel) ? keyModel : null);
+            return effectiveModelSupportsVision(main) ? main : null;
+        }
         if (zdrHelperFor(keyModel) == null) return validatedHelperModelId(keyModel);
         if (!concreteModel(keyModel)) return null;
         String main = AllowedModels.canonicalModelId(keyModel.trim());
@@ -498,6 +565,7 @@ public class ChatModelFactory {
 
     private String validatedHelperModelId(String keyModel) {
         String auxModel = helperModelId(keyModel);
+        if (usesOwnAccount()) return auxModel;
         if (usesProviderCatalog()) return platformModelCatalog.resolve(auxModel);
         if (!AllowedModels.isAllowed(auxModel)) {
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-aux-model",
@@ -525,6 +593,10 @@ public class ChatModelFactory {
         ResolvedTarget target = resolveTarget(modelId, true);
         recordModelUse(target.channel().name(), target.modelId(), false);
         if (target.channel() == AiModelProperties.Provider.MOCK) return MockChatModel.INSTANCE;
+        if (target.channel() == AiModelProperties.Provider.OWN_ACCOUNT) {
+            return DsmlSafeChatModel.of(ownAiRouting.blocking(target.modelId(), remainingTimeout(timeout, started),
+                    maxOutputTokens), target.modelId());
+        }
         if (target.channel() == AiModelProperties.Provider.OLLAMA) {
             return DsmlSafeChatModel.of(OllamaChatModel.builder().baseUrl(resolveOllamaBaseUrl()).modelName(target.modelId())
                     .temperature(aiModelProperties.getOllama().getTemperature()).numPredict(maxOutputTokens)
@@ -546,6 +618,10 @@ public class ChatModelFactory {
 
     /** Explicit account-billed server work must never inherit the server's BYOK/local default. */
     public PlatformChatModel getPlatformChatModel(java.time.Duration timeout, Integer maxOutputTokens) {
+        return official(() -> platformChatModel(timeout, maxOutputTokens));
+    }
+
+    private PlatformChatModel platformChatModel(java.time.Duration timeout, Integer maxOutputTokens) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("Platform request deadline expired");
         }
@@ -581,6 +657,11 @@ public class ChatModelFactory {
     /** Optional capture organization: exact auxiliary model, account credits, no provider/model fallback. */
     public PlatformChatModel getPlatformAuxChatModel(java.time.Duration timeout, Integer maxOutputTokens,
                                                     boolean requiresVision) {
+        return official(() -> platformAuxChatModel(timeout, maxOutputTokens, requiresVision));
+    }
+
+    private PlatformChatModel platformAuxChatModel(java.time.Duration timeout, Integer maxOutputTokens,
+                                                   boolean requiresVision) {
         if (timeout == null || timeout.isZero() || timeout.isNegative())
             throw new IllegalArgumentException("Platform auxiliary request deadline expired");
         long started = System.nanoTime();
@@ -740,17 +821,28 @@ public class ChatModelFactory {
             java.util.Map.entry("ar-SA", "لا يستطيع اتصال الذكاء الاصطناعي الحالي تطبيق إعدادات معالجة البيانات التي يحتاجها نموذجك الافتراضي (مثلًا عند استخدام عنوان API مخصص)، لذلك لم يُجرَ فحص التخطيط ولم يُرسَل أي شيء. اختر في الإعدادات «نموذجًا افتراضيًا» آخر، أو تواصل مع المسؤول."));
 
     /** One explicit writing request: bounded transport, no cache, no provider fallback. */
-    public OpenRouterStreamingChatModel getWritingModel(java.time.Duration timeout) {
+    public CancellableStreamingChatModel getWritingModel(java.time.Duration timeout) {
         return createWritingModel(timeout, false, null);
     }
 
     /** Automatic generation retains the selected main model and its configured reasoning. */
-    public OpenRouterStreamingChatModel getAutomaticWritingModel(java.time.Duration timeout) {
+    public CancellableStreamingChatModel getAutomaticWritingModel(java.time.Duration timeout) {
         return createWritingModel(timeout, true, null);
     }
 
     /** Two independent writing reviewers; their reasoning does not inherit the chat model's setting. */
-    public OpenRouterStreamingChatModel getAutomaticWritingReviewModel(java.time.Duration timeout, int reviewer) {
+    public CancellableStreamingChatModel getAutomaticWritingReviewModel(java.time.Duration timeout, int reviewer) {
+        if (reviewer != 0 && reviewer != 1) throw new IllegalArgumentException("Unknown automatic writing reviewer");
+        if (usesOwnAccount()) {
+            java.util.List<String> reviewers = ownAiRouting.automaticReviewModels();
+            if (reviewers.size() < 2) {
+                throw new com.checkba.exception.FeatureNotConfiguredException("writing-model",
+                        com.checkba.service.LangText.of(
+                                "自动补全需要两个不同的模型互相核对；当前 AI 账户只有一个",
+                                "Automatic completion needs two different models to check each other; this AI account has only one"));
+            }
+            return createWritingModel(timeout, true, reviewers.get(reviewer));
+        }
         String model = switch (reviewer) {
             case 0 -> AllowedModels.KIMI_K3.getModelId();
             case 1 -> AllowedModels.QWEN_3_8_MAX.getModelId();
@@ -774,6 +866,10 @@ public class ChatModelFactory {
      * (patrol 20261202-2010: the China platform was told "Kimi K3", which it never uses).
      */
     public java.util.List<String> automaticWritingReviewModelNames() {
+        if (usesOwnAccount()) {
+            return ownAiRouting.activeProvider().map(p -> ownAiRouting.automaticReviewModels().stream()
+                    .map(p::modelDisplayName).toList()).orElse(java.util.List.of());
+        }
         return bailianWritingReview() ? java.util.List.of("Qwen3.8 Max", "Qwen3.8 Flash")
                 : java.util.List.of("Kimi K3", "Qwen3.8 Max");
     }
@@ -788,14 +884,20 @@ public class ChatModelFactory {
      * 经 /api/ai/config 的 decisionAssistAvailable 下发，界面据此禁用开关，编排器据此不建决策上下文。
      */
     public boolean decisionAssistAvailable() {
-        return !bailianWritingReview();
+        return !bailianWritingReview() && !usesOwnAccount();
     }
 
-    private OpenRouterStreamingChatModel createWritingModel(java.time.Duration timeout, boolean automatic, String reviewModel) {
+    private CancellableStreamingChatModel createWritingModel(java.time.Duration timeout, boolean automatic, String reviewModel) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             throw new IllegalArgumentException("Writing request deadline expired");
         }
         long started = System.nanoTime();
+        if (usesOwnAccount()) {
+            String own = reviewModel != null ? reviewModel : automatic ? resolveDefaultModel() : ownAiRouting.auxModel();
+            CancellableStreamingChatModel ownModel = ownAiRouting.streaming(own, timeout);
+            recordModelUse(AiModelProperties.Provider.OWN_ACCOUNT.name(), ownModel.modelName(), true);
+            return ownModel;
+        }
         String requestedModel = reviewModel != null ? reviewModel : automatic ? resolveDefaultModel() : validatedAuxModelId();
         if (usesProviderCatalog()) requestedModel = platformModelCatalog.resolve(requestedModel);
         // the platform catalogue was checked just above; the reviewer may be a model the lists leave out (notOffered)
@@ -980,6 +1082,11 @@ public class ChatModelFactory {
             return new ResolvedTarget(AiModelProperties.Provider.MOCK, MockChatModel.MODEL_ID);
         }
 
+        // Own account: an older conversation may carry another provider's model; it becomes this account's default
+        if (provider == AiModelProperties.Provider.OWN_ACCOUNT) {
+            return new ResolvedTarget(AiModelProperties.Provider.OWN_ACCOUNT, ownAiRouting.modelFor(isAuto ? null : modelId));
+        }
+
         // 平台通道必须先于白名单短路判定：白名单模型走的是 BYOK 的 OpenRouter key，
         // 而平台通道用的是官网 provision 的 key，两者不能混
         if (provider == AiModelProperties.Provider.AWD_CLOUD) {
@@ -1058,6 +1165,9 @@ public class ChatModelFactory {
      */
     public boolean effectiveModelSupportsVision(String modelId) {
         ResolvedTarget target = resolveTarget(modelId, false);
+        if (target.channel() == AiModelProperties.Provider.OWN_ACCOUNT) {
+            return ownAiRouting.activeProvider().map(p -> p.supportsVision(target.modelId())).orElse(false);
+        }
         if (target.channel() == AiModelProperties.Provider.AWD_CLOUD && platformModelCatalog != null) {
             PlatformModelCatalog.Model model = platformModelCatalog.model(target.modelId());
             return model != null && model.supportsVision();
@@ -1078,6 +1188,7 @@ public class ChatModelFactory {
     }
 
     public boolean effectiveModelSupportsTools(String modelId) {
+        if (usesOwnAccount()) return !ownAiRouting.askOnly();
         if (!usesProviderCatalog()) return true;
         PlatformModelCatalog.Model model = platformModelCatalog.model(resolveEffectiveModelId(modelId));
         return model != null && model.supportsTools();
@@ -1087,7 +1198,7 @@ public class ChatModelFactory {
      * 哪些通道的系统提示只讲原生工具协议（gap P2）。逗号分隔的 {@link AiModelProperties.Provider} 名，
      * 留空 = 全部沿用 XML 文本协议的提示。OLLAMA 不在默认值里：本地模型的原生工具调用不可靠。
      */
-    @org.springframework.beans.factory.annotation.Value("${ai.prompt.native-protocol:AWD_CLOUD,OPENROUTER}")
+    @org.springframework.beans.factory.annotation.Value("${ai.prompt.native-protocol:AWD_CLOUD,OPENROUTER,OWN_ACCOUNT}")
     private String nativeProtocolProviders;
 
     /** 本轮实际生效的通道与模型是否只用原生工具协议（提示里不再教 XML 文本调用；解析器仍兜底）。 */
@@ -1123,7 +1234,11 @@ public class ChatModelFactory {
             case AWD_CLOUD -> getOrCreatePlatformModel(target.modelId());
             case OLLAMA -> getOrCreateOllamaModel(target.modelId());
             case MOCK -> MockChatModel.INSTANCE;
-            default -> getOrCreateOpenRouterModel(target.modelId());
+            case OWN_ACCOUNT -> {
+                recordModelUse(target.channel().name(), target.modelId(), false);
+                yield DsmlSafeChatModel.of(ownAiRouting.blocking(target.modelId()), target.modelId());
+            }
+            case OPENROUTER -> getOrCreateOpenRouterModel(target.modelId());
         };
     }
 
@@ -1574,7 +1689,12 @@ public class ChatModelFactory {
             case AWD_CLOUD -> getOrCreatePlatformStreamingModel(target.modelId(), reasoningEffortOverride);
             case OLLAMA -> getOrCreateOllamaStreamingModel(target.modelId());
             case MOCK -> MockChatModel.INSTANCE;
-            default -> getOrCreateOpenRouterStreamingModel(target.modelId(), reasoningEffortOverride);
+            // built per call and never cached: the key may be replaced or removed at any time
+            case OWN_ACCOUNT -> {
+                recordModelUse(target.channel().name(), target.modelId(), true);
+                yield ownAiRouting.streaming(target.modelId());
+            }
+            case OPENROUTER -> getOrCreateOpenRouterStreamingModel(target.modelId(), reasoningEffortOverride);
         };
     }
 

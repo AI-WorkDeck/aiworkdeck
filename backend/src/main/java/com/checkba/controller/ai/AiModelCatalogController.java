@@ -78,6 +78,9 @@ public class AiModelCatalogController {
             return ResponseEntity.status(401).body(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
         }
 
+        if (chatModelFactory.usesOwnAccount()) {
+            return ownAccountModels();
+        }
         if (chatModelFactory.usesProviderCatalog()) {
             return com.checkba.service.ai.PlatformAiUserScope.call(userId, () -> providerModels());
         }
@@ -144,6 +147,32 @@ public class AiModelCatalogController {
         return ResponseEntity.ok(body);
     }
 
+    /**
+     * The user's own AI account (dev-board#2863): only that account's models, and no price — the provider bills
+     * the user directly. An account this version does not know gives an empty list, never the official one.
+     */
+    private ResponseEntity<?> ownAccountModels() {
+        List<Map<String, Object>> models = new ArrayList<>();
+        for (var m : chatModelFactory.ownAccountModels()) {
+            Map<String, Object> dto = new LinkedHashMap<>();
+            dto.put("id", m.id());
+            dto.put("aliases", List.of());
+            dto.put("name", m.name());
+            dto.put("vendor", chatModelFactory.ownAccountDisplayName());
+            dto.put("region", "GLOBAL");
+            dto.put("vision", m.vision());
+            models.add(dto);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("networkRegion", "GLOBAL");
+        body.put("networkRegionMode", "provider");
+        body.put("networkRegionBasis", "");
+        body.put("defaultModel", models.isEmpty() ? "" : chatModelFactory.resolveDefaultModel());
+        body.put("priceDisplay", priceDisplay(AiModelProperties.Provider.OWN_ACCOUNT, null));
+        body.put("models", models);
+        return ResponseEntity.ok(body);
+    }
+
     private ResponseEntity<?> providerModels() {
         com.checkba.service.ai.PlatformModelCatalog.Catalog catalog = chatModelFactory.platformCatalog();
         boolean domestic = "bailian".equals(catalog.provider());
@@ -204,7 +233,7 @@ public class AiModelCatalogController {
         pd.put("basis", rate != null ? "charged" : "list");
         String channel = "unknown";
         if (provider == AiModelProperties.Provider.AWD_CLOUD) channel = "platform";
-        else if (provider == AiModelProperties.Provider.OPENROUTER) channel = "byok";
+        else if (provider == AiModelProperties.Provider.OPENROUTER || provider == AiModelProperties.Provider.OWN_ACCOUNT) channel = "byok";
         else if (provider == AiModelProperties.Provider.OLLAMA) channel = "local";
         pd.put("channel", channel);
         pd.put("currency", rate != null ? rate.currency() : "USD");
