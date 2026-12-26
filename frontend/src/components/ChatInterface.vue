@@ -4440,7 +4440,7 @@ export default {
     const { ask: keepAsk, finished: keepFinished, save: saveKeep, skip: skipKeep, undo: undoKeep } = useKeepAsk({
       conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving, input: richInput,
     })
-    const viewKept = (file) => { memoryToOpen.value = { scope: file.space, path: file.path }; emit('open-settings', { nav: 'memory' }) }
+    const viewKept = (saved) => { memoryToOpen.value = saved; emit('open-settings', { nav: 'memory' }) }
     let suggestAfterTurn = null
     // 一轮最多问一件事：要问「以后都这样」时，不再给下一句建议
     onTurnFinished((end) => (end?.keepAsk ? keepFinished() : suggestAfterTurn?.()))

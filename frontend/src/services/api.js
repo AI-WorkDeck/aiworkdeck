@@ -604,6 +604,16 @@ export function undoKeepAsk(conversationId, saved) {
   return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}/undo`, method: 'POST', data: { saved }, logBody: false });
 }
 
+/** 「AI 记住的」页：本案与所有案件两组；没有这个接口（网页版）时是 404。 */
+export function getKeptLines(projectId) {
+  return request({ url: '/api/ai/kept', method: 'GET', data: projectId ? { projectId } : {}, logBody: false });
+}
+
+/** action：edit / move / delete / restore */
+export function changeKeptLine(action, data) {
+  return request({ url: `/api/ai/kept/${action}`, method: 'POST', data, timeout: 40000, logBody: false });
+}
+
 export function recordChatSuggestionFeedback(id, feedback) {
   return request({ url: `/api/ai/suggestions/${encodeURIComponent(id)}/feedback`, method: 'POST', data: feedback, logBody: false, accountPrompt: false });
 }

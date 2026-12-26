@@ -1033,10 +1033,7 @@
         </scroll-view>
 
         <scroll-view v-else-if="activeNav === 'memory'" scroll-y class="config-scroll">
-          <SettingsSection :title="$t('chat.memoryTitle')" :description="$t('chat.memorySubtitle')">
-              <!-- 内嵌编辑，不再是「点一个按钮才弹窗」——设置页打开即可直接改（dev-board#879）。 -->
-              <MemoryBrowser inline :open="true" :project-id="projectId" />
-          </SettingsSection>
+          <KeptMemory :project-id="projectId" />
         </scroll-view>
         <scroll-view v-else-if="activeNav === 'workflows'" scroll-y class="config-scroll">
           <SettingsSection :title="$t('chat.builtinWorkflowsFoldEntry')" :description="$t('chat.builtinWorkflowModalSubtitle')">
@@ -1148,7 +1145,7 @@ import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import McpConnectionsPanel from '@/components/admin/McpConnectionsPanel.vue'
 import ExternalDependenciesPanel from '@/components/admin/ExternalDependenciesPanel.vue'
 import PluginPacksPanel from '@/components/admin/PluginPacksPanel.vue'
-import MemoryBrowser from '@/components/MemoryBrowser.vue'
+import KeptMemory from '@/components/KeptMemory.vue'
 import BuiltinWorkflowEditor from '@/components/BuiltinWorkflowEditor.vue'
 import LanguagePicker from '@/components/LanguagePicker.vue'
 import SettingsSection from '@/components/settings/SettingsSection.vue'
@@ -1222,7 +1219,7 @@ export default {
     OcrRoutingSettings,
     UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
-    McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
+    McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, KeptMemory, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
     LanguagePicker, SettingsSection, SettingsRow,
   },
   /**
