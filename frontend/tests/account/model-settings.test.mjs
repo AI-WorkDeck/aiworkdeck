@@ -45,7 +45,7 @@ test('while the list hides models for the region, an untouched stored model is n
 })
 
 /** handleSave as written in the page, run against a fake page. */
-async function save(form, storedModels, modelCatalog) {
+async function save(form, storedModels, modelCatalog, whileSaving = () => {}) {
   const pane = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
   const from = pane.indexOf('async handleSave() {')
   const body = pane.slice(from + 'async handleSave() {'.length, pane.indexOf('\n    },', from))
@@ -53,7 +53,7 @@ async function save(form, storedModels, modelCatalog) {
   const page = { form: { ai: form }, storedModels: { ...storedModels }, modelCatalog, $t: (k) => k, loadModelCatalog() {} }
   const AsyncFunction = (async () => {}).constructor
   const ok = await new AsyncFunction('saveAdminConfig', 'modelFieldsToSave', 'uni', 'errorText', body)
-    .call(page, async (p) => { sent.push(p) }, modelFieldsToSave, { showToast() {} }, String)
+    .call(page, async (p) => { sent.push(p); whileSaving(page) }, modelFieldsToSave, { showToast() {} }, String)
   return { ok, sent, page }
 }
 
@@ -68,6 +68,17 @@ test('the settings page sends no untouched model, and keeps form and stored valu
   assert.deepEqual(gone.sent, [{ ai: { ...other, auxModel: '' } }])
   assert.deepEqual(gone.page.storedModels, { ...stored, auxModel: '' })
   assert.equal(gone.page.form.ai.auxModel, '')
+})
+
+test('a model chosen while a save is under way is not put back by that save, and the next save writes it', async () => {
+  const saved = { defaultModel: 'deepseek/deepseek-v4-pro', auxModel: '', subagentModel: '' }
+  const other = { activeProvider: 'AWD_CLOUD' }
+  const first = await save({ ...other, ...saved, defaultModel: 'moonshotai/kimi-k3' }, saved, intl,
+    (page) => { page.form.ai.defaultModel = 'x-ai/grok-4.3' })
+  assert.deepEqual(first.sent, [{ ai: { ...other, defaultModel: 'moonshotai/kimi-k3' } }])
+  assert.equal(first.page.form.ai.defaultModel, 'x-ai/grok-4.3')
+  assert.equal(first.page.storedModels.defaultModel, 'moonshotai/kimi-k3')
+  assert.deepEqual(modelFieldsToSave(first.page.form.ai, first.page.storedModels, intl), { defaultModel: 'x-ai/grok-4.3' })
 })
 
 test('the settings page shows the value in effect and remembers what is stored', () => {

@@ -3194,8 +3194,10 @@ export default {
         // 没动过的模型不带上，后端对缺省字段不写：因地区暂时不显示的模型不能被一次无关的保存换掉（dev-board#2835）
         const { defaultModel, auxModel, subagentModel, ...ai } = this.form.ai
         const models = modelFieldsToSave({ defaultModel, auxModel, subagentModel }, this.storedModels, this.modelCatalog)
+        const picked = { defaultModel, auxModel, subagentModel }
         await saveAdminConfig({ ...this.form, ai: { ...ai, ...models } })
-        Object.assign(this.form.ai, models)
+        // 请求在飞时又改了选择的，不拿这次写入的值盖回去；它与已存的不同，下次保存照常写入
+        for (const field of Object.keys(models)) if (this.form.ai[field] === picked[field]) this.form.ai[field] = models[field]
         Object.assign(this.storedModels, models)
         uni.$emit?.('awd:ai-config-changed')
         uni.showToast({ title: this.$t('admin.saveSuccess'), icon: 'success' })
