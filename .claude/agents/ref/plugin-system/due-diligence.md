@@ -1,0 +1,11 @@
+# plugin-system / 尽调清单与客户材料
+
+从 `.claude/agents/plugin-system.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## 现有插件清单（节选）
+
+**尽调清单与客户协作（dev-board#1421）**：`DdFilesPanel.vue` + `DdRequestEditor.vue` 现承载律师侧清单导入、草稿要求、AI 示例、发布、版本化提交复核、申诉与底稿/报告入口。`services/ddWorkflow.js` 独立封装新 API；`utils/ddWorkflow.js` 的状态汇总把 AI 结果与律师决定分开，异步任务按真实 job 状态轮询，网络失败仅继续查询同一任务。“补齐示例”仅叶项缺图参与，串行生成（最多一项在途），真实完成后再推进；失败保留当前项，明确终态失败才允许用户重试新任务。发布后冻结要求，复制新草稿再改；审核必须带 `submissionId` 和 `revision`，409 保留意见并要求刷新。归档只读。有子项且没有当前提交或旧上传的父节点按分类展示，不计入收件进度；已有父项历史材料仍保留审核。`components/dd/DdClientWorkspace.vue` 在完整 App 独立标签中连接受邀项目，不切主账号；旧 CLIENT 路径由 `DdClientChecklist.vue` 兼容。律师清单入口仍仅云端轨道开放。底稿导入走本机 `/api/projects/{pid}/dd-materials/import`，报告走 `/report`，两者异步任务查询 `/dd-materials/jobs/{id}`；来源文件与报告勾稽由后端维护。新增双语文案在 `locales/*/ddWorkflow.js`。
+
+**客户材料宽窄窗口（dev-board#1475）**：`DdClientChecklist.vue` 按材料区实际容器宽度显示列表/详情双栏或单栏；窄屏返回只隐藏详情，不销毁已选材料表单，保留逐项草稿与文件。`DdClientWorkspace.vue` 在空间不足时将项目/清单改为顶部选择；材料提交期间由 `busy-change` 锁定切换，异步提交捕获原 scope，并以 `operationGeneration` 拒绝重置或卸载后的回调。验收用 `frontend/tests/dd-workflow/client-responsive-fixture.mjs` 的本地合成数据，检查 382/430/620/900 宽度及上传中连续缩放；它不等于真实客户后端或真机相机验收。
+
+以下为旧尽调模块的历史布局，报告联通以本段新增接口为准：前端 `frontend/src/components/DdFilesPanel.vue` + `DdRequestEditor.vue`；后端 `controller/DdController.java`（/api/dd）+ `service/DdService.java`；实体 DdRequest/DdItem/DdComment + 对应 Repository。无 skill。此前与尽调报告模块（dev-board#100，EvidenceLink 驱动的底稿驱动起草）分离；现通过上述底稿导入与报告接口联通。新模块的交付件导出（底稿目录/查验计划/缺口清单，`service/DdExportService.java` + `controller/DdExportController.java` + `service/ai/tools/DdExportTools.java`）内置在主仓、不是插件，详见 `.claude/agents/ref/ai-doc-bridge/evidence-delivery.md`「P2 交付件导出」小节；尽调插件本体（`dd_ingest`/句式库/表格模板/skill）仍按 P1 设计（`docs/superpowers/specs/2026-08-21-dd-p1-drafting-design.md`）规划在私有仓 `aiworkdeck-dd-plugin`，尚未落地。P3 的网核 zip 接入（`service/evidence/webverify/`，SPI `WebVerifyProvider` + 离线实现 `ManualWebVerifyProvider` + `WebVerifyImportService` + `controller/WebVerifyController.java` + `service/ai/tools/WebVerifyTools.java`）同样内置在主仓、不门控——原方案 §7 把「网核适配层」划给尽调插件，落地时按 EvidenceLink 的分层口径改为内置：它只是往 EvidenceLink 里塞 target 的又一个来源。**红线**：网核只留接口，不做自动爬取、不碰验证码与合规风险（维护者 2026-08-21 拍板），任何联网抓取的实现都不许进这个包，详见 `.claude/agents/ref/ai-doc-bridge/evidence-delivery.md`「P3 网核 zip 接入」节。

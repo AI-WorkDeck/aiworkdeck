@@ -129,4 +129,4 @@ config/commands/{app,file,edit,document,ai,view,go,tools,help}.js  纯数据，�
 
 同批：脱敏面板的「浏览」现在要求工作台同步回执（`handleDesensitizeSelectFile(callback, ack)`
 里的 `ack()`），拿不到回执面板就报 `panels.deBrowseUnavailable`，不再静默。
-面板侧契约细节见 `.claude/agents/plugin-system.md`。
+面板侧契约细节见 `.claude/agents/ref/plugin-system/desensitize-files.md`。
