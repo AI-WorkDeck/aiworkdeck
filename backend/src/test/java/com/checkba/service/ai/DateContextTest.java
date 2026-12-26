@@ -43,7 +43,8 @@ class DateContextTest {
                 更晚：2027-01-04(一) 01-05(二) 01-06(三) 01-07(四) 01-08(五) 01-09(六) 01-10(日)
                 更晚：2027-01-11(一) 01-12(二) 01-13(三) 01-14(四) 01-15(五) 01-16(六) 01-17(日)
                   - 说到星期与「明天 / 本周 / 下周」一律按上面这几行，不要自己推算。
-                  - 「本周」只指本周这一行里的日子，之后的日子提到时写明「下周X」或「不在本周」；「下周X」只用于下周那一行。""",
+                  - 「本周」只指本周这一行里的日子，之后的日子提到时写明「下周X」或「不在本周」；「下周X」只用于下周那一行。
+                  - 「接下来一周 / 未来一周 / 未来七天 / 这几天往后一周」（the next week / next 7 days / coming week）指今天起的七天：2026-12-23（周三）至2026-12-29（周二）；「下周」（next week）指上面那个周一至周日。回答里写明所用的起止日期。""",
                 DateContext.calendar(LocalDate.of(2026, 12, 23), false));
     }
 
@@ -126,5 +127,38 @@ class DateContextTest {
         assertTrue(!en.contains(" file") && !en.contains("verified"), en);
         assertTrue(zh.contains("说到星期与「明天 / 本周 / 下周」一律按上面这几行，不要自己推算。") && en.contains("from these lines; never work them out yourself."), "this one stays");
         assertTrue(en.codePoints().noneMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN), en);
+    }
+
+    /** dev-board#2844：接下来一周 = 今天起七天，下周 = 下一个周一至周日；日期与星期都写死，不拿被测代码算。 */
+    @Test
+    void theComingWeekStartsTodayAndNextWeekIsMondayToSunday() {
+        String[][] cases = {
+                // 今天, 接下来一周（中 / 英）, 下周（中 / 英）, 周五至周日才有的「今天到周日」（中 / 英）
+                {"2026-12-23", "2026-12-23（周三）至2026-12-29（周二）", "2026-12-23 (Wed) to 2026-12-29 (Tue)",
+                        "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", null, null},
+                {"2026-12-24", "2026-12-24（周四）至2026-12-30（周三）", "2026-12-24 (Thu) to 2026-12-30 (Wed)",
+                        "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", null, null},
+                {"2026-12-25", "2026-12-25（周五）至2026-12-31（周四）", "2026-12-25 (Fri) to 2026-12-31 (Thu)",
+                        "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "2026-12-25（周五）到2026-12-27（周日）", "2026-12-25 (Fri) to 2026-12-27 (Sun)"},
+                {"2026-12-26", "2026-12-26（周六）至2027-01-01（周五）", "2026-12-26 (Sat) to 2027-01-01 (Fri)",
+                        "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "2026-12-26（周六）到2026-12-27（周日）", "2026-12-26 (Sat) to 2026-12-27 (Sun)"},
+                {"2026-12-27", "2026-12-27（周日）至2027-01-02（周六）", "2026-12-27 (Sun) to 2027-01-02 (Sat)",
+                        "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)", "2026-12-27（周日）", "2026-12-27 (Sun)"},
+                {"2026-12-28", "2026-12-28（周一）至2027-01-03（周日）", "2026-12-28 (Mon) to 2027-01-03 (Sun)",
+                        "2027-01-04（周一）至2027-01-10（周日）", "2027-01-04 (Mon) to 2027-01-10 (Sun)", null, null}};
+        for (String[] c : cases) {
+            LocalDate today = LocalDate.parse(c[0]);
+            String zh = DateContext.calendar(today, false), en = DateContext.calendar(today, true);
+            assertTrue(zh.contains("「接下来一周 / 未来一周 / 未来七天 / 这几天往后一周」（the next week / next 7 days / coming week）指今天起的七天：" + c[1] + "；"), zh);
+            assertTrue(en.contains("\"The next week / the next 7 days / the coming week\" means seven days starting today: " + c[2] + ". "), en);
+            assertTrue(zh.contains("；下周 " + c[3] + "。") && zh.contains("「下周」（next week）指上面那个周一至周日。回答里写明所用的起止日期。"), zh);
+            assertTrue(en.contains("; next week " + c[4] + ".") && en.contains("\"Next week\" without \"the\" is the Monday to Sunday above. State the dates of the range you used in the answer."), en);
+            if (c[5] == null) {
+                assertFalse(zh.contains("问「下周」时从今天查起") || en.contains("look from today on"), c[0]);
+            } else {
+                assertTrue(zh.endsWith("问「下周」时从今天查起：今天 " + c[5] + "到期的，每一项都另用一句话点出，没有就不提。"), zh);
+                assertTrue(en.endsWith("look from today on: also name every item due from today, " + c[6] + ", in one line, if there are any."), en);
+            }
+        }
     }
 }

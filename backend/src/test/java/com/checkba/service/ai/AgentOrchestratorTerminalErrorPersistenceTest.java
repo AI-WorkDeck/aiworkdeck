@@ -115,7 +115,6 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 failoverProperties, compactor,
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
     }
 

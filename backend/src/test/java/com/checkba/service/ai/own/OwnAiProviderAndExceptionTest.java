@@ -23,7 +23,7 @@ class OwnAiProviderAndExceptionTest {
 
     @Test
     void providerTableMatchesInterfaceContract() {
-        assertEquals(List.of("deepseek", "claude", "openai", "openrouter", "custom"),
+        assertEquals(List.of("deepseek", "claude", "openai", "openrouter", "custom", "chatgpt-plan", "claude-plan"),
                 java.util.Arrays.stream(OwnAiProvider.values()).map(OwnAiProvider::id).toList());
 
         assertEquals("https://api.deepseek.com", OwnAiProvider.DEEPSEEK.defaultBaseUrl());

@@ -230,6 +230,9 @@ public final class LlmErrorClassifier {
     static com.checkba.service.ai.own.OwnAiException findOwnAi(Throwable err) {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
             if (t instanceof com.checkba.service.ai.own.OwnAiException own) return own;
+            if (t instanceof com.checkba.service.ai.own.plan.PlanErrorException planErr) {
+                return com.checkba.service.ai.own.OwnAiException.fromPlanError(planErr);
+            }
         }
         return null;
     }
@@ -240,10 +243,11 @@ public final class LlmErrorClassifier {
             case BUSY -> Kind.TRANSIENT;
             case UNREACHABLE -> Kind.NETWORK_UNREACHABLE;
             case CONTEXT -> Kind.CONTEXT_OVERFLOW;
-            case NO_BALANCE -> Kind.QUOTA_EXHAUSTED;
+            case NO_BALANCE, USAGE_LIMIT -> Kind.QUOTA_EXHAUSTED;
             case REGION -> Kind.REGION_BLOCKED;
             case MODEL_UNAVAILABLE -> Kind.MODEL_UNAVAILABLE;
-            case NO_KEY, NOT_READY, INVALID_KEY, NO_ACCESS, REFUSED, OTHER -> Kind.FATAL;
+            case NO_KEY, NOT_READY, INVALID_KEY, NO_ACCESS, SIGNED_OUT,
+                 NOT_INSTALLED, OUTDATED, BROKEN, REFUSED, OTHER -> Kind.FATAL;
         };
     }
 
@@ -337,6 +341,9 @@ public final class LlmErrorClassifier {
         for (Throwable t = err; t != null; t = (t.getCause() == t ? null : t.getCause())) {
             if (t instanceof com.checkba.service.ai.own.OwnAiException own) {
                 return classifyOwnAi(own.reason());
+            }
+            if (t instanceof com.checkba.service.ai.own.plan.PlanErrorException planErr) {
+                return classifyOwnAi(com.checkba.service.ai.own.OwnAiException.fromPlanError(planErr).reason());
             }
             // 结构化状态码优先：OpenAI 兼容通道（含 OpenRouter）的 message 是原始响应体，
             // 里面不一定出现「status code: NNN」字样，靠文本匹配会把 429 当未知错误直接终局

@@ -60,6 +60,9 @@ public class OwnAiController {
     public record ModelsRequest(String model, String auxModel) {
     }
 
+    public record PlanAutocompleteRequest(Boolean enabled) {
+    }
+
     @GetMapping
     public ResponseEntity<Map<String, Object>> status(
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
@@ -112,6 +115,14 @@ public class OwnAiController {
         } catch (OwnAiSelection.SelectionException e) {
             return badRequest(e.reason(), e.getMessage());
         }
+    }
+
+    @PutMapping("/plan-autocomplete")
+    public ResponseEntity<Map<String, Object>> setPlanAutocomplete(
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId,
+            @RequestBody(required = false) PlanAutocompleteRequest request) {
+        if (requireAdmin(sessionId) == null) return forbidden();
+        return ok(selection.setPlanAutocompleteEnabled(request != null && Boolean.TRUE.equals(request.enabled())));
     }
 
     private User requireAdmin(String sessionId) {

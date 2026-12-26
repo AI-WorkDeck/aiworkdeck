@@ -36,7 +36,7 @@ async function fixture(initial = { id: 1, fileType: 'pdf', wpsFileId: 'a' }, ini
   }
   const values = {
     getFileBytesUrl: id => '/synthetic/' + id + '/download',
-    getAuthHeaders: () => ({}), host: {}, MediaPlayer: {}, ArchiveEntriesPane: {},
+    getAuthHeaders: () => ({}), host: {}, isDesktopHost: () => false, isClientPortalBuild: () => false, MediaPlayer: {}, ArchiveEntriesPane: {},
     previewKindOf: () => '', shouldGrabMediaFocus: () => false,
     ...locator, ...zoom,
     console: { log() {}, warn() {}, error() {} }, XMLHttpRequest: Xhr,

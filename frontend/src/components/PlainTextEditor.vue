@@ -87,6 +87,7 @@ import { css } from '@codemirror/lang-css'
 import MarkdownIt from 'markdown-it'
 import { withExternalLinkAttrs } from '@/utils/markdownRenderer.js'
 import { taskListPlugin } from '@/utils/markdownTaskList.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { handleRenderedLinkClick } from '@/utils/externalLink.js'
 import { getFileBytesUrl, getFileWriteUrl, getCloudWriteHeaders } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
@@ -424,6 +425,7 @@ export default {
           }
           if (!update.docChanged) return
           if (!this._applyingRemote) this.onUserEdit()
+          if (update.transactions.some(tr => tr.isUserEvent('undo'))) announceAiChangesWithdrawn()
           if (this.reviewActive) this.scheduleReviewStats()
         }),
         // 全部走 --awd-* 令牌：背景/文字/gutter 天然跟随 html[data-theme]，
@@ -854,6 +856,7 @@ export default {
           try { await this._inflight } catch (e) { /* 失败已在 save 里记账 */ }
         }
         await fileReview.discardReview(this.projectId, this.file.id)
+        announceAiChangesWithdrawn()
         this._discarding = false
         await this.reloadFromBackend()
         this.exitReviewMode('discarded')

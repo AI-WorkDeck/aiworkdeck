@@ -816,6 +816,9 @@ export async function postChat({ serverUrl, token }, payload) {
       err.code = detail.code
       err.retryWithInlineContent = detail.retryWithInlineContent === true
     }
+    if (detail && typeof detail.message === 'string' && detail.message.includes('AI_OWN_ACCOUNT:')) {
+      err.ownAiRaw = detail.message
+    }
     throw err
   }
   // 受理回执（AgentInboxService.Receipt：messageId/state/submissionMode）。插话靠它挂「尚未读取/已送达」；

@@ -10,15 +10,16 @@ import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEd
 
 const source = readFileSync(new URL('../../src/pages/project-overview/agentClientActions.js', import.meta.url), 'utf8')
 let sequence = 0
-function harness() {
-  const calls = [], receipts = []
+function harness({ operation = 'commit', outcome = { status: 'succeeded', result: { success: true } }, status = {} } = {}) {
+  const calls = [], receipts = [], withdrawn = []
   let session = 'session', executed = false
   const env = {
     createProjectVersionActionRunner, createProjectVersionMergeApi, versionActionMayWrite, protectProjectVersionEditors, pendingDocumentSaveFileIds, flushDirtyEditors,
     setGlobalOverlay: active => calls.push(active ? 'block' : 'unblock'),
     getApiBaseUrl: () => 'local', getSessionId: () => session, getCurrentUser: () => ({ id: 4 }), getCloudAccountGeneration: () => 1,
-    getProjectVersionActionState: async () => ({ data: { valid: !executed, status: executed ? 'succeeded' : 'prepared', projectId: vm.projectId, operation: 'commit', result: { success: true }, canContinue: true } }),
-    executeProjectVersionAction: async () => { executed = true; calls.push('execute'); return { data: { status: 'succeeded', result: { success: true } } } },
+    getProjectVersionActionState: async () => ({ data: { valid: !executed, status: 'prepared', projectId: vm.projectId, operation, canContinue: true, ...(executed ? outcome : status) } }),
+    executeProjectVersionAction: async () => { executed = true; calls.push('execute'); return { data: outcome } },
+    announceAiChangesWithdrawn: id => withdrawn.push(id),
     getVersionStatus: async () => ({ data: { enabled: true } }),
     sendEditorResult: async (...args) => receipts.push(args),
     uni: { showLoading() {}, hideLoading() {}, $emit() {} },
@@ -34,8 +35,8 @@ function harness() {
   }
   for (const [name, fn] of Object.entries(methods)) vm[name] = fn.bind(vm)
   const action = { tool: 'editor_command', action: 'project_version_action', requestId: 'request', conversationId: 'conversation',
-    params: { operationId: 'operation', projectId: vm.projectId, operation: 'commit' } }
-  return { vm, calls, receipts, action, switchAccount: () => { session = 'another' } }
+    params: { operationId: 'operation', projectId: vm.projectId, operation } }
+  return { vm, calls, receipts, withdrawn, action, switchAccount: () => { session = 'another' } }
 }
 
 test('无活动文档的项目指令走真实宿主路由并保留结构化回执', async () => {
@@ -80,5 +81,38 @@ test('会话不匹配和未关闭流程图都在保存前拒绝', async () => {
     await h.vm.handleClientAction(h.action)
     assert.deepEqual(h.calls, [])
     assert.equal(h.receipts[0][3].success, false)
+  }
+})
+
+test('dev-board#2793: a restore the lawyer confirmed reports the withdrawal once, for its own matter', async () => {
+  const restored = { status: 'succeeded', result: { success: true, affectedFileIds: [4, 5] } }
+  const h = harness({ operation: 'restore', outcome: restored })
+  await h.vm.handleClientAction(h.action)
+  await h.vm.handleClientAction(h.action) // the same command replayed after a reconnect
+  assert.deepEqual(h.withdrawn, [h.vm.projectId])
+  assert.equal(h.receipts[0][3].success, true)
+
+  // the files are rewritten even if this window cannot load them again
+  const stale = harness({ operation: 'restore', outcome: restored })
+  stale.vm._plainTextRefs.left = { file: { id: 4 }, dirty: false, prepareCheckpointRestore: async () => true,
+    reloadFromBackend: async () => false, failCheckpointRestore() {} }
+  await stale.vm.handleClientAction(stale.action)
+  assert.equal(stale.receipts[0][3].success, false)
+  assert.deepEqual(stale.withdrawn, [stale.vm.projectId])
+})
+
+test('dev-board#2793: a restore that was not carried out, changed nothing, or is another operation reports nothing', async () => {
+  const files = { success: true, affectedFileIds: [4] }
+  for (const [name, options, executed] of [
+    ['never approved or stopped: the server holds no prepared action', { operation: 'restore', status: { valid: false, status: 'cancelled' } }, false],
+    ['cancelled by the server', { operation: 'restore', outcome: { status: 'cancelled' } }, true],
+    ['failed', { operation: 'restore', outcome: { status: 'failed', result: { success: false } } }, true],
+    ['no file affected', { operation: 'restore', outcome: { status: 'succeeded', result: { success: true, affectedFileIds: [] } } }, true],
+    ['commit', { operation: 'commit', outcome: { status: 'succeeded', result: files } }, true],
+    ['pull', { operation: 'pull', outcome: { status: 'succeeded', result: files } }, true]]) {
+    const h = harness(options)
+    await h.vm.handleClientAction(h.action)
+    assert.equal(h.calls.includes('execute'), executed, name)
+    assert.deepEqual(h.withdrawn, [], name)
   }
 })

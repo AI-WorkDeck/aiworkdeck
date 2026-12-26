@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "跟隨系統",
   "languageSearchPlaceholder": "搜尋語言…",
   "languageNoMatch": "無匹配語言",
-  "pausedByUser": "（已依你的要求暫停。直接傳送一則「繼續」即可接著做同一個任務。）"
+  "pausedByUser": "（已依你的要求暫停。直接傳送一則「繼續」即可接著做同一個任務。）",
+  "ownAiProviderCustom": "其他服務",
+  "ownAiProviderOllama": "本機 Ollama",
+  "ownAiProviderGeneric": "目前 AI",
+  "ownAiNoKey": "還沒有儲存 {provider} 的 API 金鑰，這一輪沒有發出去。請先去設定新增，或換一個帳戶。",
+  "ownAiNotReady": "{provider} 帳戶剛啟動還沒準備好，請稍等幾秒後重試。",
+  "ownAiKeyInvalid": "{provider} 拒絕了目前的 API 金鑰，這一輪沒有發出去。請核對或更換金鑰，或換一個帳戶。",
+  "ownAiNoAccess": "{provider} 帳戶沒有使用該服務的權限，這一輪沒有繼續。請檢查帳戶權限，或換一個帳戶。",
+  "ownAiRegionBlocked": "{provider} 不支援目前所在地區，這一輪沒有發出去。請檢查網路環境，或換一個帳戶。",
+  "ownAiBalanceLow": "{provider} 帳戶餘額不足，這一輪沒有繼續。請前往 {provider} 儲值，或換一個帳戶。",
+  "ownAiRateLimited": "{provider} 目前請求過於頻繁，暫時限流。請稍後再試，或換一個帳戶。",
+  "ownAiBusy": "{provider} 服務目前繁忙，暫時無法回應。請稍後重試，或換一個帳戶。",
+  "ownAiNetworkError": "連不上 {provider} 服務，請檢查網路後重試，或換一個帳戶。",
+  "ownAiContextTooLong": "內容超過了 {provider} 目前模型的長度上限。請換一個更長上下文的模型，或開新對話。",
+  "ownAiModelUnavailable": "{provider} 暫時無法使用目前所選模型。請換一個模型再試。",
+  "ownAiRefused": "{provider} 拒絕了這次回答。可以調整問題後重試，或換一個帳戶。",
+  "ownAiOther": "{provider} 暫時沒有完成這次回答。請重試，或換一個帳戶。",
+  "ownAiSwitchInDesktop": "請到 AI WorkDeck 桌面端的設定裡更換"
 }

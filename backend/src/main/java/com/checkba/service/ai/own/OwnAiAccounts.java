@@ -104,7 +104,7 @@ public class OwnAiAccounts {
         return changed;
     }
 
-    private static boolean sameAccount(Account a, Account b) {
+    static boolean sameAccount(Account a, Account b) {
         if (a == b) return true;
         if (a == null || b == null) return false;
         return Objects.equals(emptyIfNull(a.apiKey()), emptyIfNull(b.apiKey()))

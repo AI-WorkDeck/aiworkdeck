@@ -88,7 +88,7 @@ export default {
   rollbackWarning: '将先把当前对话存为分支，再回退到这条消息并编辑重发。',
   rollbackArchiveNote: '存档会出现在“近期对话”里，名字是原标题加“· 回退前存档”，随时可以回去看。',
   rollbackDocTip: '如果助手在后续对话中修改了文档（Word/PPT），文件内容不会自动回退。',
-  rollbackDocTipLink: 'AI 的文档修改以修订痕迹记录，可在编辑器中“拒绝修订”恢复原文。',
+  rollbackDocTipLink: 'AI 改的文字多数留有修订痕迹，可以在编辑器里拒绝。删除表格行、列等不留痕迹的改动，要在关闭文档前用“撤销”恢复。',
   rollbackPreviewLabel: '将回退到并编辑：',
   rollbackBtn: '回退',
   // 两个按钮的差别必须在 title 里说清：回退改当前对话，分叉不改（dev-board#779 K18）
@@ -282,6 +282,7 @@ export default {
   modelPriceChargedSplitCny: '实付价 = 厂商美元标价 × 汇率 {rate} × 平台系数 {margin}',
   modelPriceChargedSplitUsd: '实付价 = 厂商美元标价 × 平台系数 {margin}',
   modelPriceChargedSplitCnyList: '实付价 = 厂商人民币标价 × 平台系数 {margin}',
+  modelPriceFeeIncluded: '价格已包含平台加收的 {margin}%。按实际用量收费，一般不高于显示的价格；标“参考价”的可能更高。',
   modelPriceWithMeta: '{main}（{meta}）',
   modelPriceMetaSep: '，',
   modelPriceSourceLive: '即时汇率',
@@ -299,6 +300,8 @@ export default {
   modelPriceLevel4: '旗舰',
   modelPriceLevelTitle: '价格档位：{name}',
   modelPriceAria: '输入 {input}，输出 {output}，每百万 tokens',
+  modelPriceReference: '参考价',
+  modelPriceReferenceHint: '实际按用量结算，可能更高。',
   modelUnavailableSwitch: '上次选择的模型不再可用，已切换为“{name}”',
   vendorOther: '其他',
   // ---- 模式选择 ----
@@ -729,4 +732,11 @@ export default {
   pptRetryConfirmBody: '会把缺图的页重新出图（这几页会再计费一次），补好的整份另存为一个新文件，文件名后加“补全”。原文件不会被改动。',
   pptRetrySavedAsNew: '已另存为新文件，原文件“{original}”没有改动。',
   pptRetryStartFailed: '没能开始重新生成：{message}',
+  officialImageRetryTitle: "用官方 AI 补齐缺页",
+  officialImageRetryBody: "用你自己的 {provider} 账户，暂时不能在这里生成图片。要改用官方 AI 补齐这份 PPT 缺的页吗？",
+  officialImageUseOnceLabel: "用官方 AI 做这一次（从余额扣费）",
+  officialImageUseOnceDesc: "这次的内容会发给官方 AI；只对这一次有效",
+  officialImageSwitchLabel: "换账户",
+  officialImageSwitchDesc: "打开设置，由你来选；现在什么都不会改",
+  officialImagePermitInvalid: "这次的官方 AI 许可已失效，请重新发起生成。",
 }

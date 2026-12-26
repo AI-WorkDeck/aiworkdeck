@@ -239,6 +239,12 @@ public class AccountService {
         return state.accountId == null || state.accountId.isBlank() ? null : state.accountId;
     }
 
+    /** Who pays for platform calls right now: site and stable account id; null when either is unknown. */
+    public synchronized String billingAccountOrNull() {
+        String accountId = currentAccountIdOrNull();
+        return accountId == null ? null : (domesticAiPlatform() ? "cn:" : "intl:") + accountId;
+    }
+
     /**
      * 已连接账户在官网侧的展示名；未连接、或官网还没给过名字时返回 null。
      *

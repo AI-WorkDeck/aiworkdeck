@@ -131,6 +131,30 @@ class PptxToolsTest {
         verify(chatModelFactory, never()).intlPptImageModel();
     }
 
+    /** dev-board#2863: only the user's own account forbids redirects; every other channel's request stays as it was. */
+    @Test
+    void onlyTheOwnAccountForbidsRedirects() {
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(chatModelFactory.resolveOpenRouterApiKey()).thenReturn("sk-or-synthetic");
+        when(chatModelFactory.resolveOpenRouterBaseUrl()).thenReturn("https://openrouter.ai/api/v1");
+        when(chatModelFactory.intlPptImageModel()).thenReturn("microsoft/mai-image-2.7-flash");
+        when(pptxServiceClient.imageModalitiesSupport()).thenReturn(true);
+        when(platformAiChannel.apiKey()).thenReturn("synthetic-openrouter-key");
+        when(platformAiChannel.baseUrl(anyString())).thenReturn("https://openrouter.ai/api/v1");
+        var routing = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(routing.activeProviderId()).thenReturn("openrouter");
+        when(routing.connection()).thenReturn(
+                new com.checkba.service.ai.own.OwnAiRouting.Connection("https://openrouter.ai/api/v1", "own-synthetic"));
+        org.springframework.test.util.ReflectionTestUtils.setField(pptxTools, "ownAiRouting", routing);
+        for (var provider : java.util.List.of(AiModelProperties.Provider.AWD_CLOUD,
+                AiModelProperties.Provider.OPENROUTER, AiModelProperties.Provider.OWN_ACCOUNT)) {
+            when(chatModelFactory.resolveProvider()).thenReturn(provider);
+            Object flag = pptxTools.buildModelConfig(null).toJson().get("no_redirects");
+            org.junit.jupiter.api.Assertions.assertEquals(
+                    provider == AiModelProperties.Provider.OWN_ACCOUNT ? Boolean.TRUE : null, flag, provider.name());
+        }
+    }
+
     /** An image-only model on a pack that still asks for text+image output would fail every slide: refuse first. */
     @Test
     void imageOnlyModelOnAnOldComponentIsRefused() {
@@ -154,6 +178,8 @@ class PptxToolsTest {
         when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
         when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.eq("anthropic/claude-sonnet-5.5"),
                 anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("{\"zdr\":true}");
+        when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.eq(com.checkba.service.ai.PptxServiceClient.IMAGE_MODEL),
+                anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("{\"data_collection\":\"deny\"}");
         when(chatModelFactory.isZdrForced("anthropic/claude-sonnet-5.5")).thenReturn(true);
         long before = PptxTools.UNFILTERED_PPT_SENDS.get();
         when(pptxServiceClient.providerRoutingSupport()).thenReturn(false);
@@ -165,6 +191,7 @@ class PptxToolsTest {
         when(pptxServiceClient.providerRoutingSupport()).thenReturn(true);
         var config = pptxTools.buildModelConfig(null);
         org.junit.jupiter.api.Assertions.assertEquals("{\"zdr\":true}", config.getTextProviderRouting(), "a current component gets the filter");
+        org.junit.jupiter.api.Assertions.assertEquals("{\"data_collection\":\"deny\"}", config.getImageProviderRouting(), "the image model's settings are handed over too");
         org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "new component not counted");
     }
 

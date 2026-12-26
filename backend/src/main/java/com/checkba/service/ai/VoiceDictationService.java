@@ -230,6 +230,7 @@ public class VoiceDictationService {
     private SampleDictation send(Long userId, PlatformAiKeyService.Resolved resolved, String effectiveModel, ObjectNode body,
                                  java.util.List<String> onlyProviders, Duration timeout, long started, boolean capture) {
         HttpRequest request;
+        Object payer;
         OpenRouterStandardPrices.Price priceCap = standardPriceFor(effectiveModel, resolved, baseUrl);
         String sent;
         try {
@@ -251,10 +252,11 @@ public class VoiceDictationService {
         HttpResponse<String> response;
         boolean capDropped = false;
         try {
+            payer = resolved.bailian() ? null : TurnGenerations.payerNow(resolved.apiKey());
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (onOpenRouter(resolved, baseUrl)) OpenRouterStandardPrices.logRefusal(effectiveModel, response.statusCode(), response.body());
             // Refused because of the cap sent: it may be out of date, see OpenRouterStandardPrices.afterRefusal
-            if (priceCap != null && OpenRouterStandardPrices.refusedForPrice(response.statusCode(), response.body())) {
+            if (OpenRouterStandardPrices.mayResend(effectiveModel, priceCap, response.statusCode(), response.body())) {
                 OpenRouterStandardPrices.Price newCap = standardPrices.afterRefusal(effectiveModel, priceCap);
                 requireConsent(userId);
                 capDropped = newCap == null;
@@ -315,6 +317,11 @@ public class VoiceDictationService {
                     && tokens.path("completion_tokens").canConvertToInt()
                     ? new dev.langchain4j.model.output.TokenUsage(Math.max(0, tokens.path("prompt_tokens").asInt()),
                             Math.max(0, tokens.path("completion_tokens").asInt())) : null;
+            if (!resolved.bailian()) {   // paid by the account: reported like every other platform call (dev-board#2632)
+                String tag = TurnGenerations.tagOrNew(PlatformTurnScope.current());
+                TurnGenerations.platformCall(tag, root.path("id").textValue(), payer);
+                TurnGenerations.finished(tag, tokenUsage);
+            }
             return new SampleDictation(text, effectiveModel, tokenUsage, root.path("provider").asText(""));
         } catch (Exception e) {
             throw new IllegalStateException(LangText.of("听写响应无法解析", "Dictation response could not be parsed"));

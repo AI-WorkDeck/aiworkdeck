@@ -250,6 +250,30 @@ class LitigationVisualFlowTest {
     }
 
     @Test
+    @DisplayName("文件夹或里面的产物名字只被旧内容占着（回收站里的，或磁盘上没登记的）：整套换到「名称 (2)」")
+    void aFolderOrArtifactHeldByOldContentIsNotReused() {
+        com.checkba.service.ProjectFileService files = org.mockito.Mockito.mock(com.checkba.service.ProjectFileService.class);
+        com.checkba.repository.ProjectFileRepository repo =
+                org.mockito.Mockito.mock(com.checkba.repository.ProjectFileRepository.class);
+        LitigationVisualTools t = new LitigationVisualTools(svc, null, files, repo, null, null);
+        org.mockito.Mockito.when(files.resolveParentId(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(a -> a.getArgument(1));
+        org.mockito.Mockito.when(files.createFolder(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq(300L),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong()))
+                .thenAnswer(a -> pf("流程图".equals(a.getArgument(2)) ? 501L : 502L, a.getArgument(2), true));
+        java.util.List<String> names = java.util.List.of("流程图.svg", "流程图.drawio");
+
+        // 产物在回收站里：文件夹仍在用，里面的旧图不能被这一版写掉
+        org.mockito.Mockito.when(files.isNameTaken(7L, 501L, "流程图.svg")).thenReturn(true);
+        org.junit.jupiter.api.Assertions.assertEquals("流程图 (2)", t.diagramFolder(7L, 300L, "流程图", names).getName());
+
+        // 整个文件夹在回收站里
+        org.mockito.Mockito.when(files.isNameTaken(7L, 501L, "流程图.svg")).thenReturn(false);
+        org.mockito.Mockito.when(files.isNameTaken(7L, 300L, "流程图")).thenReturn(true);
+        org.junit.jupiter.api.Assertions.assertEquals("流程图 (2)", t.diagramFolder(7L, 300L, "流程图", names).getName());
+    }
+
+    @Test
     @DisplayName("格式问的「不回 =」等于不传 formats 时真正交付的格式（dev-board#2122）")
     void statedDefaultFormatsAreWhatIsDelivered() {
         requireRuntime();

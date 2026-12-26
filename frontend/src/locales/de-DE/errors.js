@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "Der Plugin-Marktplatz ist derzeit nicht erreichbar; installierte Plugins funktionieren weiterhin. Prüfen Sie Ihre Verbindung und wählen Sie dann „Aktualisieren“.",
   "pluginInstallFailed": "„{name}“ konnte nicht installiert werden; sonst wurde nichts geändert. Versuchen Sie es später erneut; schlägt es weiter fehl, senden Sie Feedback mit den Details.",
   "unknown": "Das hat nicht funktioniert. Versuchen Sie es erneut; tritt es weiterhin auf, senden Sie Feedback mit den Details.",
+  "ownAiNoKey": "Für {provider} ist noch kein API-Schlüssel gespeichert, daher wurde diese Nachricht nicht gesendet. Fügen Sie ihn in den Einstellungen hinzu oder wechseln Sie das Konto.",
+  "ownAiNotReady": "Ihr {provider}-Konto ist nach dem Start noch nicht bereit. Warten Sie einige Sekunden und versuchen Sie es erneut.",
+  "ownAiKeyInvalid": "{provider} hat den aktuellen API-Schlüssel abgelehnt, daher wurde diese Nachricht nicht gesendet. Prüfen oder ersetzen Sie den Schlüssel oder wechseln Sie das Konto.",
+  "ownAiNoAccess": "Ihr {provider}-Konto hat keine Berechtigung für diesen Dienst; dieser Durchlauf wurde nicht fortgesetzt. Prüfen Sie Ihre Kontoberechtigungen oder wechseln Sie das Konto.",
+  "ownAiRegionBlocked": "{provider} unterstützt Ihre aktuelle Region nicht, daher wurde diese Nachricht nicht gesendet. Prüfen Sie Ihre Netzwerkumgebung oder wechseln Sie das Konto.",
+  "ownAiBalanceLow": "Das Guthaben Ihres {provider}-Kontos reicht nicht aus; dieser Durchlauf wurde gestoppt. Laden Sie bei {provider} Guthaben auf oder wechseln Sie das Konto.",
+  "ownAiRateLimited": "Bei {provider} gehen derzeit zu viele Anfragen ein und das Tempo wird begrenzt. Versuchen Sie es später erneut oder wechseln Sie das Konto.",
+  "ownAiBusy": "Der Dienst von {provider} ist derzeit ausgelastet und kann nicht antworten. Versuchen Sie es gleich erneut oder wechseln Sie das Konto.",
+  "ownAiNetworkError": "Verbindung zu {provider} nicht möglich. Prüfen Sie Ihre Netzwerkverbindung und versuchen Sie es erneut, oder wechseln Sie das Konto.",
+  "ownAiContextTooLong": "Der Inhalt überschreitet das Kontextlimit des aktuellen {provider}-Modells. Wechseln Sie zu einem Modell mit längerem Kontext oder starten Sie einen neuen Chat.",
+  "ownAiModelUnavailable": "Das ausgewählte Modell ist bei {provider} derzeit nicht verfügbar. Wählen Sie ein anderes Modell und versuchen Sie es erneut.",
+  "ownAiRefused": "{provider} hat diese Antwort abgelehnt. Passen Sie Ihre Frage an und versuchen Sie es erneut, oder wechseln Sie das Konto.",
+  "ownAiOther": "{provider} konnte diese Antwort derzeit nicht abschließen. Versuchen Sie es erneut oder wechseln Sie das Konto.",
   "actions": {
     "retry": "Erneut versuchen",
     "details": "Details",
@@ -45,6 +58,9 @@ export default {
     "signIn": "Anmelden",
     "reconnect": "Erneut anmelden",
     "topUp": "Aufladen",
-    "feedback": "Feedback"
+    "feedback": "Feedback",
+    "openAiSettings": "Einstellungen öffnen",
+    "switchAccount": "Konto wechseln",
+    "switchModel": "Modell wechseln",
   }
 }

@@ -20,6 +20,7 @@ import { isSameFileChange } from '../../src/utils/chatFileChange.js'
 import { isAccountRequired, isCreditsRequired } from '../../src/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '../../src/utils/bqtBilling.js'
 import { toUserMessage } from '../../src/utils/userMessage.js'
+import { parseOwnAiError } from '../../src/utils/ownAiAccounts.js'
 import { cutTail, trimRestart } from '../../src/utils/continueSeam.js'
 import { newConversationId } from '../../src/utils/conversationId.js'
 import { PPT_RESULT_EVENT, isPptResultForConversation } from '../../src/utils/pptGenerationResult.js'
@@ -74,6 +75,7 @@ const DEPS = {
   isAccountRequired,
   isCreditsRequired,
   toUserMessage,
+  parseOwnAiError,
   cutTail,
   trimRestart,
   bqtErrorCode,

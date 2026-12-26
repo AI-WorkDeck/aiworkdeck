@@ -88,7 +88,7 @@
 - **`TelemetryAttrWhitelist`**：每个事件名对应允许的字段集与类型（枚举/数值/布尔）。白名单外字段**静默丢弃并计数**（`telemetry.dropped` 自监控指标）。单元测试锁定：塞入 fileName/message 等字段必须被丢弃。
 - **`TelemetryRollupService`**：每日聚合 + 启动时补算昨日。
 - **`TelemetryUploadService`**：24h 调度上报，Tier 1 rollup 必传（开关开时），Tier 2 事件流仅在独立开关开启时批量传（单批上限 5000 条，本地压缩）。
-- **`MatterClassifierService`**：事项类型分类，见 5.6。
+- ~~`MatterClassifierService`~~：已删（dev-board#2787），事项类型只从 skill 来，见 5.6。
 
 ### 5.4 事件分类法 v1（12 个收口点）
 
@@ -138,7 +138,7 @@ token/成本**不新埋**：`token_usage` 表已有，rollup 直接聚合查询�
 两级判定，结果写在会话首轮的 `ai.turn` 事件上：
 
 1. **skill 命中即类型**：`skill.yml` 新增可选字段 `category:`（内置 skill 全部补齐：股东大会核查/上市路径 → 资本市场证券 等）；`SkillDefinition` 加字段。官网 registry 契约同步加 `category`（可选，缺省归「其他法律事务」）。
-2. **AI 意图分类兜底**：会话首轮未命中 skill 时，`MatterClassifierService` 异步用最平价模型对**首条用户消息**做单标签分类（严格输出枚举之一）。仅标签落库，原文不留副本、不进事件、不上传。因分类会消耗用户 token，**仅在「分享匿名使用统计」开关开启时运行**；关闭时本地统计页的事项分布仅来自 skill category。分类失败归「其他法律事务」。成本控制：每会话最多一次。
+2. ~~AI 意图分类兜底~~：已删（dev-board#2787）。未命中 skill 的会话不打标签，不为此调用模型，也不产生费用。
 
 ### 5.7 设置与用户可见价值
 

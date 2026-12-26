@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs'
 import { isAccountRequired, isCreditsRequired } from '../../src/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '../../src/utils/bqtBilling.js'
 import { toUserMessage } from '../../src/utils/userMessage.js'
+import { parseOwnAiError } from '../../src/utils/ownAiAccounts.js'
 import zh from '../../src/locales/zh-CN/agentStream.js'
 import en from '../../src/locales/en-US/agentStream.js'
 
@@ -59,9 +60,9 @@ function parseAccountPayload(dataStr) {
 
 function renderError(dataStr, prompts = [], bubble = { value: { content: '' } }) {
   const run = new Function('dataStr', 'currentAssistantBubble', 't', 'accountPayload',
-    'isAccountRequired', 'isCreditsRequired', 'promptAccountAction', 'bqtErrorCode', 'bqtErrorMessage', 'toUserMessage', BRANCH)
+    'isAccountRequired', 'isCreditsRequired', 'promptAccountAction', 'bqtErrorCode', 'bqtErrorMessage', 'toUserMessage', 'parseOwnAiError', BRANCH)
   // This suite tests rendered error copy; the account dialog is verified in paid-service.mjs.
-  run(dataStr, bubble, (k, args) => k + (args?.message ? ' ' + args.message : ''), parseAccountPayload(dataStr), isAccountRequired, isCreditsRequired, payload => prompts.push(payload), bqtErrorCode, bqtErrorMessage, toUserMessage)
+  run(dataStr, bubble, (k, args) => k + (args?.message ? ' ' + args.message : ''), parseAccountPayload(dataStr), isAccountRequired, isCreditsRequired, payload => prompts.push(payload), bqtErrorCode, bqtErrorMessage, toUserMessage, parseOwnAiError)
   lastNotice = bubble.value.errorNotice || null
   return bubble.value.content
 }

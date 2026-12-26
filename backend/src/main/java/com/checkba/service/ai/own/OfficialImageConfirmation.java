@@ -240,6 +240,16 @@ public final class OfficialImageConfirmation {
                 "This confirmation is no longer valid; image generation was NOT run. Do not retry or switch to Official AI.");
     }
 
+    /** The user did say yes, but the card had ended in the meantime; the AI must not call that a cancellation. */
+    public static String cardNoLongerValidNote() {
+        return LangText.of(
+                "用户点了同意，但这张确认卡已经失效：对话停止过、账户变了，或者应用重启过。这次没有执行，也没有扣费。"
+                        + "这不是用户取消，不要说成用户取消了。用户还要做，就重新调用这个工具，会再出一张确认卡。",
+                "The user agreed, but this confirmation card is no longer valid: the conversation was stopped, the account "
+                        + "changed, or the app was restarted. Nothing was run or charged. The user did NOT cancel, so do not say "
+                        + "they did. If the user still wants it, call this tool again; it shows a new confirmation card.");
+    }
+
     public static String nonInteractiveRefusal(String providerId) {
         String providerName = providerDisplayName(providerId);
         return LangText.of(
@@ -278,12 +288,6 @@ public final class OfficialImageConfirmation {
         if (conversationId != null) {
             APPROVED_REPLAYS.remove(conversationId);
         }
-    }
-
-    static void withdrawReplayIfPermit(String conversationId, Set<String> revokedPermitIds) {
-        if (conversationId == null || revokedPermitIds == null || revokedPermitIds.isEmpty()) return;
-        APPROVED_REPLAYS.computeIfPresent(conversationId,
-                (k, v) -> revokedPermitIds.contains(v.permitId()) ? null : v);
     }
 
     static void withdrawReplaysByPermitIds(Set<String> revokedPermitIds) {

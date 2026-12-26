@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.own;
 
+import com.checkba.service.ai.own.plan.PlanPrograms;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -16,10 +17,13 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -30,6 +34,10 @@ import java.util.function.Supplier;
  * {@link #consume(String, Scope)} atomically removes the entry before comparing expiry and scope,
  * so replays, concurrent races, expirations, and mismatched requests all fail closed and invalidate
  * the permit.
+ *
+ * <p>The cards waiting for the user's answer are kept here too. Stopping the conversation, any account
+ * change and an app restart end a card; {@link #approveCard} takes it and stages its permit under the same
+ * lock, so whichever comes first wins. A new message ends only permits: the answer itself is a new message.
  */
 @Service
 public class OfficialImagePermits {
@@ -114,32 +122,59 @@ public class OfficialImagePermits {
     private final Duration ttl;
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
 
+    /** A card the user has not answered yet; providerId is the account named on it. */
+    private record Card(Long userId, String conversationId, String providerId) {
+        Card {
+            conversationId = conversationId == null ? "" : conversationId.trim();
+            providerId = providerId == null ? "" : providerId.trim().toLowerCase(Locale.ROOT);
+        }
+    }
+
+    /** Guards {@link #cards} and every issue / revoke. Nothing called under it may call back into the account classes. */
+    private final Object lock = new Object();
+    private final Map<String, Card> cards = new LinkedHashMap<>();
+
     @Autowired
     public OfficialImagePermits(@Autowired(required = false) OwnAiAccounts ownAiAccounts,
-                                @Autowired(required = false) OwnAiSelection ownAiSelection) {
-        this(Clock.systemUTC(), DEFAULT_TTL, ownAiAccounts, ownAiSelection);
+                                @Autowired(required = false) OwnAiSelection ownAiSelection,
+                                @Autowired(required = false) PlanPrograms planPrograms) {
+        this(Clock.systemUTC(), DEFAULT_TTL, ownAiAccounts, ownAiSelection, planPrograms);
     }
 
     public OfficialImagePermits() {
-        this(Clock.systemUTC(), DEFAULT_TTL, null, null);
+        this(Clock.systemUTC(), DEFAULT_TTL, null, null, null);
     }
 
     public OfficialImagePermits(Clock clock) {
-        this(clock, DEFAULT_TTL, null, null);
+        this(clock, DEFAULT_TTL, null, null, null);
+    }
+
+    public OfficialImagePermits(Clock clock, PlanPrograms planPrograms) {
+        this(clock, DEFAULT_TTL, null, null, planPrograms);
     }
 
     public OfficialImagePermits(Clock clock, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection) {
-        this(clock, DEFAULT_TTL, ownAiAccounts, ownAiSelection);
+        this(clock, DEFAULT_TTL, ownAiAccounts, ownAiSelection, null);
+    }
+
+    public OfficialImagePermits(Clock clock, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection,
+                                PlanPrograms planPrograms) {
+        this(clock, DEFAULT_TTL, ownAiAccounts, ownAiSelection, planPrograms);
     }
 
     OfficialImagePermits(Clock clock, Duration ttl) {
-        this(clock, ttl, null, null);
+        this(clock, ttl, null, null, null);
     }
 
     OfficialImagePermits(Clock clock, Duration ttl, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection) {
+        this(clock, ttl, ownAiAccounts, ownAiSelection, null);
+    }
+
+    OfficialImagePermits(Clock clock, Duration ttl, OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection,
+                         PlanPrograms planPrograms) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.ttl = (ttl == null || ttl.isZero() || ttl.isNegative()) ? DEFAULT_TTL : ttl;
-        bindAccountChangeSources(ownAiAccounts, ownAiSelection);
+        bindAccountChangeSources(ownAiAccounts, ownAiSelection, planPrograms);
     }
 
     /**
@@ -148,29 +183,77 @@ public class OfficialImagePermits {
      * {@link #invalidateProvider(String)}, while switching the active provider revokes all permits.
      */
     public void bindAccountChangeSources(OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection) {
+        bindAccountChangeSources(ownAiAccounts, ownAiSelection, null);
+    }
+
+    /**
+     * Subscribes to API-key account changes, active-provider switches, and subscription plan state
+     * changes using the single {@link #invalidateProvider(String)} / {@link #revokeAll()} path.
+     */
+    public void bindAccountChangeSources(OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection,
+                                         PlanPrograms planPrograms) {
         if (ownAiAccounts != null) {
             ownAiAccounts.addProviderChangeListener(this::invalidateProvider);
         }
         if (ownAiSelection != null) {
             ownAiSelection.addActiveChangeListener(this::revokeAll);
         }
+        if (planPrograms != null) {
+            planPrograms.addProviderInvalidationListener(provider -> invalidateProvider(provider.id()));
+        }
     }
 
-    /** Invalidates every outstanding permit and staged replay bound to {@code providerId}. */
+    /** Invalidates every waiting card, outstanding permit and staged replay bound to {@code providerId}. */
     public void invalidateProvider(String providerId) {
         if (providerId == null || providerId.isBlank()) return;
         String needle = providerId.trim().toLowerCase(Locale.ROOT);
-        Set<String> revokedIds = new HashSet<>();
-        entries.entrySet().removeIf(e -> {
-            if (needle.equals(e.getValue().scope().providerId())) {
-                revokedIds.add(e.getKey());
-                return true;
-            }
-            return false;
-        });
-        if (!revokedIds.isEmpty()) {
-            OfficialImageConfirmation.withdrawReplaysByPermitIds(revokedIds);
+        synchronized (lock) {
+            cards.values().removeIf(c -> needle.equals(c.providerId()));
+            revokePermits(s -> needle.equals(s.providerId()));
         }
+    }
+
+    /** Remembers a card shown to the user; without this record its answer runs nothing. */
+    public void registerCard(String cardId, Long userId, String conversationId, String providerId) {
+        synchronized (lock) {
+            cards.put(cardId, new Card(userId, conversationId, providerId));
+            if (cards.size() > MAX_ENTRIES) {
+                var oldest = cards.keySet().iterator();
+                oldest.next();
+                oldest.remove();
+            }
+        }
+    }
+
+    /**
+     * The user answered "official AI, this once": takes the card, then issues its permit and stages the replay.
+     *
+     * @return false when the card has already ended; then {@code issue} is not called
+     */
+    public boolean approveCard(String cardId, Long userId, String conversationId, String providerId,
+                               Action action, Supplier<String> issue) {
+        synchronized (lock) {
+            if (cardId == null || !cards.remove(cardId, new Card(userId, conversationId, providerId))) return false;
+            OfficialImageConfirmation.approveReplay(conversationId, action, issue.get());
+            return true;
+        }
+    }
+
+    /** The user stopped this conversation (callers have checked access): its cards and permits are over. */
+    public void stopConversation(String conversationId) {
+        if (conversationId == null || conversationId.isBlank()) return;
+        String conv = conversationId.trim();
+        synchronized (lock) {
+            cards.values().removeIf(c -> conv.equals(c.conversationId()));
+            revokePermits(s -> conv.equals(s.conversationId()));
+        }
+    }
+
+    private int revokePermits(Predicate<Scope> which) {
+        Set<String> revokedIds = new HashSet<>();
+        entries.entrySet().removeIf(e -> which.test(e.getValue().scope()) && revokedIds.add(e.getKey()));
+        OfficialImageConfirmation.withdrawReplaysByPermitIds(revokedIds);
+        return revokedIds.size();
     }
 
     /**
@@ -182,34 +265,27 @@ public class OfficialImagePermits {
         return (folderId == null || folderId == 0L) ? null : folderId;
     }
 
-    /** Revokes all unconsumed permits and staged replay approvals (e.g. when accounts or active provider change). */
+    /** Ends all waiting cards, unconsumed permits and staged replay approvals (the active account changed). */
     public void revokeAll() {
-        entries.clear();
-        OfficialImageConfirmation.clearAllReplays();
+        synchronized (lock) {
+            cards.clear();
+            entries.clear();
+            OfficialImageConfirmation.clearAllReplays();
+        }
     }
 
     /**
-     * Revokes all unconsumed permits bound to {@code (userId, conversationId)} (e.g. on stop, new user
-     * message, or conversation switch) without affecting other users or conversations.
+     * Revokes all unconsumed permits bound to {@code (userId, conversationId)} on a new user message, without
+     * affecting other users or conversations. Waiting cards stay: the answer to a card is itself a new message.
      */
     public int revokeForConversation(Long userId, String conversationId) {
         if (userId == null || conversationId == null || conversationId.isBlank()) {
             return 0;
         }
         String normalizedConv = conversationId.trim();
-        Set<String> revokedIds = new HashSet<>();
-        entries.entrySet().removeIf(e -> {
-            Scope s = e.getValue().scope();
-            if (Objects.equals(s.userId(), userId) && normalizedConv.equals(s.conversationId())) {
-                revokedIds.add(e.getKey());
-                return true;
-            }
-            return false;
-        });
-        if (!revokedIds.isEmpty()) {
-            OfficialImageConfirmation.withdrawReplayIfPermit(normalizedConv, revokedIds);
+        synchronized (lock) {
+            return revokePermits(s -> Objects.equals(s.userId(), userId) && normalizedConv.equals(s.conversationId()));
         }
-        return revokedIds.size();
     }
 
     /** Issues a random 32-byte URL-safe token bound to {@code scope}. Never logged. */
@@ -219,11 +295,13 @@ public class OfficialImagePermits {
         if (scope.contentDigest().isBlank()) {
             throw new IllegalArgumentException("scope.contentDigest is required");
         }
-        evictExpiredIfNeeded();
         byte[] bytes = new byte[PERMIT_BYTES];
         RANDOM.nextBytes(bytes);
         String id = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        entries.put(id, new Entry(scope, clock.instant().plus(ttl)));
+        synchronized (lock) {
+            evictExpiredIfNeeded();
+            entries.put(id, new Entry(scope, clock.instant().plus(ttl)));
+        }
         return id;
     }
 
