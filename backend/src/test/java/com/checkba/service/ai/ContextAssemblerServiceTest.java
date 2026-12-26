@@ -352,6 +352,28 @@ class ContextAssemblerServiceTest {
         assertTrue(systemText.contains("topics/style.md"));
     }
 
+    /** dev-board#2816：律师点头记下的，全文给模型；说了「以后都这样」的一轮，告诉模型不要自己存、不要说已记住。 */
+    @Test
+    void whatTheLawyerDecidedIsGivenInFullAndTheTurnWithFromNowOnSaysTheAppAsks() {
+        com.checkba.service.ai.keep.KeepAskService keepAsk = mock(com.checkba.service.ai.keep.KeepAskService.class);
+        when(keepAsk.asksIn(88L, "conv-1")).thenReturn(true);
+        when(memoryDocumentService.kept(1L, 88L)).thenReturn(List.of(new MemoryDocumentService.Kept("写函一律用“贵公司”", true)));
+        java.util.function.Function<String, String> system = said -> ((SystemMessage) assembler.assemble("conv-1", "run-1", said, null, null,
+                null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text();
+
+        var all = assembler.assemble("conv-1", "run-1", "写一封函", null, null, null, null, "88", AgentMode.AGENT, 1L, null);
+        String asked = ((dev.langchain4j.data.message.UserMessage) all.get(all.size() - 1)).singleText();
+        assertTrue(asked.startsWith("写一封函") && asked.contains("\n- 写函一律用“贵公司”\n"), asked);
+        String text = system.apply("以后写函都用贵公司");
+        assertFalse(text.contains("软件会问律师要不要记"), "only where the app really asks");
+
+        assembler.setKeepAsk(keepAsk);
+        assertTrue(system.apply("以后写函都用贵公司").contains("软件会问律师要不要记"));
+        assertFalse(system.apply("把贵司改成贵公司").contains("软件会问律师要不要记"));
+        when(keepAsk.asksIn(88L, "conv-1")).thenReturn(false);
+        assertFalse(system.apply("以后写函都用贵公司").contains("软件会问律师要不要记"));
+    }
+
     @Test
     void askModeAllowsOnlyReadOnlyMarkdownMemoryToolsInBothLanguages() {
         for (boolean english : new boolean[] {false, true}) {

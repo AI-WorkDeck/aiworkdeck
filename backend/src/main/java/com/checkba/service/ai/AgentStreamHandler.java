@@ -322,6 +322,8 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             if (!token.isBlank()) contentCharsSeen.addAndGet(token.strip().length());
         }
         if (token != null) {
+            if (forms != null) token = forms.feed(token);
+            if (token.isEmpty()) return;
             // 模型自己写的 <tool_output> 与写在调用之后的 <final> 不进聊天流与快照（dev-board#1975/#1981）；
             // 编辑器流本来就隐藏这些标签，照旧吃原始 token
             String visible = resultFilter.feed(token);
@@ -335,6 +337,25 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
             
             if (!visible.isEmpty()) processBuffer(visible);
         }
+    }
+
+    /** 律师记下的字面写法（dev-board#2816）：在最前面改好，屏幕、存档、写进文档的和回给模型的都是同一份字。 */
+    private com.checkba.service.ai.keep.KeptForms keptForms = com.checkba.service.ai.keep.KeptForms.NONE;
+    private com.checkba.service.ai.keep.KeptForms.Stream forms;
+
+    public void setKeptForms(com.checkba.service.ai.keep.KeptForms keptForms) {
+        if (keptForms == null || keptForms.isEmpty()) return;
+        this.keptForms = keptForms;
+        this.forms = keptForms.stream();
+    }
+
+    private Response<AiMessage> inKeptForms(Response<AiMessage> response) {
+        AiMessage said = response == null ? null : response.content();
+        if (forms == null || said == null || said.text() == null) return response;
+        String text = keptForms.apply(said.text());
+        if (text.equals(said.text())) return response;
+        return new Response<>(said.hasToolExecutionRequests() ? AiMessage.from(text, said.toolExecutionRequests()) : AiMessage.from(text),
+                response.tokenUsage(), response.finishReason());
     }
 
     private final ModelAuthoredResultFilter resultFilter = new ModelAuthoredResultFilter();
@@ -1001,7 +1022,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：看门狗可能已抢先终止本轮
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
-        String filterTail = resultFilter.flush();
+        String formsTail = forms == null ? "" : forms.flush();
+        if (!formsTail.isEmpty()) processEditorStream(formsTail);
+        String filterTail = resultFilter.feed(formsTail) + resultFilter.flush();
+        response = inKeptForms(response);
         if (!filterTail.isEmpty()) {
             if (onToken != null) onToken.accept(filterTail);
             processBuffer(filterTail);

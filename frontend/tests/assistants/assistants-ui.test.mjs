@@ -916,7 +916,7 @@ test('A6 开场句：输入框空着才发，有字就不动它，只把光标�
 
 test('A12 助理对话里粘贴图片：说一句收不了；连着文字一起贴的照常贴文字，不提示；案件对话不受影响', () => {
   const toasts = [], inserted = []
-  const make = assistantMode => new Function('props', 'uni', 't', 'document', 'admitPastedImage', 'pastedImages', 'contextFiles', 'contextLimits', 'FileReader', cut('const handlePaste =', 'const chatSuggestions') + '\nreturn handlePaste')(
+  const make = assistantMode => new Function('props', 'uni', 't', 'document', 'admitPastedImage', 'pastedImages', 'contextFiles', 'contextLimits', 'FileReader', cut('const handlePaste =', 'const { ask: keepAsk') + '\nreturn handlePaste')(
     { assistantMode }, { showToast: options => toasts.push(options.title) }, $t, { execCommand: (_, __, text) => inserted.push(text) }, () => ({ ok: true }), { value: [] }, { value: [] }, { value: {} }, class { readAsDataURL() {} })
   const event = (text, ...types) => ({ preventDefault() {}, clipboardData: { items: types.map(kind => ({ type: kind, getAsFile: () => ({ size: 1 }) })), getData: () => text } })
   make(true)(event('', 'image/png'))

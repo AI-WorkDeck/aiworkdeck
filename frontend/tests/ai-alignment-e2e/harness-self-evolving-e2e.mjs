@@ -363,7 +363,7 @@ try {
   await page.waitForSelector('.side-panel-ai .chat-input-rich', { visible: true, timeout: 30000 })
 
   // 5. 发送指令；AI 还在写的时候再补一句
-  const said = '以后所有「对外担保」的函一律先写明股东会决议'
+  const said = '「对外担保」这一段先写明股东会决议'
   const send = async (text) => {
     const typed = () => page.$eval('.side-panel-ai .chat-input-rich', (el) => el.innerText)
     await until(async () => {

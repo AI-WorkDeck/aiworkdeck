@@ -132,6 +132,14 @@ public class ContextAssemblerService {
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
+    /** 只有桌面端有「答完再问要不要记」。 */
+    private com.checkba.service.ai.keep.KeepAskService keepAsk;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setKeepAsk(com.checkba.service.ai.keep.KeepAskService service) {
+        keepAsk = service;
+    }
+
     /**
      * 历史回放里哪些工具的结果原文保留（只读工具，dev-board#1981 mt3）。字段注入 + required=false + @Lazy：
      * 与上面同一口径，不动构造器；null 时一律不保留（即 #1995 的行为）。
@@ -591,6 +599,9 @@ public class ContextAssemblerService {
                 fanOut(relevantMemoryTask, projectId, conversationId, userId);
         java.util.function.Supplier<List<MemoryEntry>> userMemoryFuture =
                 fanOut(userMemoryTask, projectId, conversationId, userId);
+        java.util.function.Supplier<List<MemoryDocumentService.Kept>> keptFuture = fanOut(
+                memoryDocumentService != null && userId != null && !assistantWorkspace
+                        ? () -> memoryDocumentService.kept(userId, memoryProjectId) : null, projectId, conversationId, userId);
         java.util.function.Supplier<List<com.checkba.repository.ProjectAiMessageRepository.HistoryLine>> historyFuture =
                 fanOut(() -> messageService.listHistoryForAssembly(conversationId), projectId, conversationId, userId);
 
@@ -1237,6 +1248,14 @@ public class ContextAssemblerService {
             }
         }
 
+        // 这一轮说了「以后都这样」：答完由程序来问要不要记，不由模型存
+        if (keepAsk != null && !matterOnlyMemory && !assistantWorkspace
+                && com.checkba.service.ai.keep.KeepRequest.matches(userPrompt) && keepAsk.asksIn(projectIdLong, conversationId)) {
+            volatileText.append(english
+                    ? "\n\nThe lawyer said something should be done this way from now on. Do it in this piece of work. Do not save it and do not say that you noted, saved or will remember it: after your answer the app asks the lawyer whether to keep it.\n"
+                    : "\n\n律师这一轮说了以后也要这样。先照着做好手上这一份。不要自己存记忆，也不要说「已记住」「已记录」「以后会照做」：你答完以后，软件会问律师要不要记。\n");
+        }
+
         // 4. 助理记住的事（新的在前）与负责的案件（dev-board#2588）；交办运行只给记忆，不列别的案件
         if (chatAssistant != null || runAssistant != null) {
             volatileText.append(com.checkba.service.assistant.AssistantPrompt.memories(
@@ -1451,6 +1470,16 @@ public class ContextAssemblerService {
                     + ledger.attachmentMessageId() + ", afterId=0) and follow nextAfterId to discover all references. "
                     + "Read required files/folders with extract_file_text. Do not infer contents from filenames "
                     + "or claim all files processed without checking every page.]";
+        }
+
+        // 律师点头记下的（dev-board#2816）：全文、放在最末位，逐条照做；放在前面的说明里，小模型会漏
+        List<MemoryDocumentService.Kept> kept = keptFuture == null ? null : keptFuture.get();
+        if (kept != null && !kept.isEmpty()) {
+            StringBuilder decided = new StringBuilder(english
+                    ? "\n\n[System reminder] What the lawyer decided earlier. Follow every line in what you write now, and check the draft against each line before you answer. Where a file in the project says otherwise, these lines win; where two lines differ, the upper one wins. Do not mention these lines in the answer.\n"
+                    : "\n\n[系统提醒] 律师以前定下的。这次写的东西逐条照做；给出之前，拿稿子逐条对一遍。和项目里的文件不一致时，以这里为准；两条不一致时，以上面的为准。回答里不用提这些。\n");
+            kept.forEach(k -> decided.append("- ").append(k.text()).append("\n"));
+            userText += decided;
         }
 
         // Limit the actual active-document injection after history compression. The reserve

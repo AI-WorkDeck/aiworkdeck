@@ -102,6 +102,7 @@ import {
   getMemorySpaces,
   saveMemoryFile,
 } from '@/services/api.js'
+import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import { joinManagedBlock, markdownFileLinks, memoryReasonText, splitManagedBlock } from '@/composables/memoryBrowserState.mjs'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 
@@ -136,6 +137,7 @@ export default {
     }
   },
   computed: {
+    wantedFile() { return memoryToOpen.value },
     canWrite() {
       return !!(this.activeSpace && this.activeSpace.writable && this.current
         && this.currentSpaceId === this.activeSpace.id && this.current.writable !== false)
@@ -166,6 +168,9 @@ export default {
     },
     projectId() {
       if (this.open) this.loadSpaces()
+    },
+    wantedFile(file) {
+      if (file && this.open) this.loadSpaces()
     },
   },
   mounted() {
@@ -223,9 +228,15 @@ export default {
         const data = await getMemorySpaces(this.projectId || undefined)
         if (!this.isActiveRequest(null, generation)) return
         this.spaces = Array.isArray(data) ? data : []
-        const preferred = this.spaces.find((space) => space.available && space.id === this.activeSpace?.id)
+        const wanted = memoryToOpen.value
+        const preferred = (wanted && this.spaces.find((space) => space.available && space.scope === wanted.scope))
+          || this.spaces.find((space) => space.available && space.id === this.activeSpace?.id)
           || this.spaces.find((space) => space.available)
         if (preferred) await this.selectSpace(preferred, generation)
+        if (wanted && preferred?.scope === wanted.scope) {
+          memoryToOpen.value = null
+          if (this.files.some((file) => file.path === wanted.path)) await this.openFile(wanted.path)
+        }
       } catch (e) {
         if (this.isActiveRequest(null, generation)) {
           this.loadError = e.message || this.$t('chat.memoryLoadFailed')

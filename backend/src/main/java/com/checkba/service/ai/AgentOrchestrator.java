@@ -666,6 +666,23 @@ public class AgentOrchestrator {
         boolean assignmentRun;
         /** 助理自己的对话（dev-board#2588，按项目类型判，{@link #enterAssistantChat}）：只有名单里的工具，不归类、不写项目记忆、不自进化。 */
         boolean assistantChat;
+        /** 这个对话里，个人习惯由律师点头才记（桌面端的案件对话）。 */
+        volatile boolean asksToKeep;
+        /** 续写中断的回答时，被打断的那条用户消息。 */
+        volatile String keepBefore;
+        /** 律师记下的话，和他在这个对话里先前说过的（新的在前）：两种字面写法由程序写对。 */
+        volatile java.util.List<String> keptLines = java.util.List.of();
+        volatile java.util.List<String> saidBefore = java.util.List.of();
+
+        com.checkba.service.ai.keep.KeptForms keptForms() {
+            if (keptLines.isEmpty()) return com.checkba.service.ai.keep.KeptForms.NONE;
+            java.util.List<String> said = new java.util.ArrayList<>(opinionInstructions);
+            java.util.Collections.reverse(said);
+            said.addAll(saidBefore);
+            return com.checkba.service.ai.keep.KeptForms.of(keptLines, said);
+        }
+        /** 这一轮正常结束、律师说了「以后都这样」：随 bubble_end 告诉前端来问。 */
+        boolean keepAsked;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
         boolean assignmentOffered;
         /** 交办运行到了单次花费上限（第一级花费闸）：不再读文件，用已读到的写完。 */
@@ -1671,6 +1688,7 @@ public class AgentOrchestrator {
         }
         return sb.append(",\"documentEdited\":")
                 .append(guard != null && guard.documentEdited())
+                .append(guard != null && guard.keepAsked ? ",\"keepAsk\":true" : "")
                 .append('}').toString();
     }
 
@@ -2406,7 +2424,7 @@ public class AgentOrchestrator {
      * 本轮又没成功落盘记忆时，返回一次性纠正提醒并置位；其余返回 null。每轮最多一次，不会循环。
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
-        if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
+        if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved || keepWanted(guard)
                 || !isExplicitRememberRequest(guard.userMessage)) {
             return null;
         }
@@ -2773,9 +2791,10 @@ public class AgentOrchestrator {
                 && !projectMemberService.isClient(file.getProjectId(), userId);
     }
 
-    private ToolRegistry.ToolResult dispatchTool(String toolName, String argsJson,
+    private ToolRegistry.ToolResult dispatchTool(String toolName, String rawArgs,
                                                  Long projectId, String conversationId,
                                                  Long userId, String modelId, RunGuard guard) {
+        String argsJson = guard == null || guard.keptLines.isEmpty() ? rawArgs : guard.keptForms().applyToToolArgs(toolName, rawArgs);
         // 助理对话名单以外的工具：在建检查点等分发前的动作之前就停（真正的闸在 ToolRegistry.doExecute，子 Agent 也过那里）
         String outsideAssistantList = assistantChatRefusal(guard, toolName, projectId);
         if (outsideAssistantList != null) {
@@ -2788,6 +2807,10 @@ public class AgentOrchestrator {
         String standingRefusal = standingMemoryRefusal(guard, toolName, argsJson);
         if (standingRefusal != null) {
             return new ToolRegistry.ToolResult(standingRefusal, toolRegistry.resolve(toolName).orElse(null), true);
+        }
+        String keepRefusal = keepRefusal(guard, toolName, argsJson);
+        if (keepRefusal != null) {
+            return new ToolRegistry.ToolResult(keepRefusal, toolRegistry.resolve(toolName).orElse(null), true);
         }
         // 第一级花费闸：到了单次上限，读取一律回一句白话（模型照常写完）
         if (guard != null && guard.assignmentRun && guard.assignmentReadingClosed && ASSIGNMENT_READ_TOOLS.contains(toolName)) {
@@ -3800,6 +3823,8 @@ public class AgentOrchestrator {
             if (clientCapabilities != null) clientCapabilities.record(conversationId, request.getClientCapability(),
                     request.getOfficeHost(), request.getOfficeFamily());
             enterAssistantChat(guard, projectId, request);
+            guard.asksToKeep = asksToKeep(guard, projectId);
+            rememberKeptLines(guard, projectId, userId);
             agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.RUNNING, projectId, userId);
             sendRunEvent(guard, "run_state", "{\"status\":\"RUNNING\"}");
             sendRunEvent(guard, "state_recovery", guard.trace.recoveryPayload(guard.streamSnapshot()));
@@ -4383,6 +4408,13 @@ public class AgentOrchestrator {
             // 活跃文档类目裁剪与渐进披露（dev-board#1064）：起跑时一次算定要不要按类目裁，并把本轮
             // 用户输入的关键词与生效 skill 的白名单涉及的类目预先放回（写进同一份展开集，只增不减）。
             guard.userMessage = request.getMessage();
+            guard.asksToKeep = asksToKeep(guard, request.getProjectId());
+            rememberKeptLines(guard, request.getProjectId(), userId);
+            if (guard.asksToKeep && request.isContinueTurn()) {
+                guard.keepBefore = messageService.listByConversationIdPage(conversationId, null, 6).stream()
+                        .filter(m -> "USER".equals(m.getRole())).reduce((a, b) -> b).map(com.checkba.model.entity.ProjectAiMessage::getContent).orElse(null);
+            }
+            if (keepAsk != null) keepAsk.turnStarted(conversationId);
             guard.lawSourceFirstAllowed = LawSourceDownPolicy.allowsSourceFirst(messages, conversationMessageCount);
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
@@ -4543,6 +4575,8 @@ public class AgentOrchestrator {
         // Q24：平台通道请求带本轮计费标记；runId 随 token_usage 给前端，用来查这一轮的实扣金额
         handler.setRunId(guard.runId);
         if (installIdentity != null) handler.setTurnTag(installIdentity.turnTag(conversationId, guard.runId));
+
+        handler.setKeptForms(guard.keptForms());
 
         // 实时更新当前生成的内容 (用于断线重连恢复)
         // C34：正文在流式途中按节流写回答行，后端被杀时已显示的正文不丢
@@ -4900,7 +4934,8 @@ public class AgentOrchestrator {
                             && agentMode != AgentMode.PLAN
                             && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
                             && confirmRefusal == null;
-                    boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
+                    boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null
+                            || keepRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
                         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                                 displayName.replace("\"", "'"), req.name(),
@@ -5757,7 +5792,15 @@ public class AgentOrchestrator {
             } catch (Exception vEx) {
                 log.warn("AI 轮次版本落档失败: project={}", projectId, LogSafe.trace(vEx));
             }
-            emitTurnEvolutionIfApplicable(guard, conversationId, projectId, userId);
+            if (keepWanted(guard)) {
+                // 要问律师的这一轮，程序也不自己学
+                if (!userVisibleText(content).isBlank()) {
+                    keepAsk.turnEnded(conversationId, userId, Long.parseLong(projectId), PlatformTurnScope.current(), keepSaid(guard));
+                    guard.keepAsked = true;
+                }
+            } else {
+                emitTurnEvolutionIfApplicable(guard, conversationId, projectId, userId);
+            }
             markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
             // 发送 bubble_end 表示整个循环真正结束
             sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "finished"));
@@ -8275,6 +8318,75 @@ public class AgentOrchestrator {
                 "这是以后反复要做的事，不存为记忆；请改为设置交办（确认卡会弹出）。",
                 "This is something to do again and again from now on, so it is not saved as a memory; "
                         + "set it up as a standing instruction instead (a confirmation card will appear).");
+    }
+
+    /**
+     * 案件对话里，个人习惯由律师点头才记（dev-board#2816）：律师说了「以后都这样」的一轮，模型什么都不存，答完由程序来问；
+     * 别的轮次，模型也不自己往个人记忆里写。团队与律所的规矩照旧。返回给模型的回执；不拦为 null。
+     */
+    static String keepRefusal(RunGuard guard, String toolName, String argsJson) {
+        if (!("save_memory".equals(toolName) || "memory_write".equals(toolName) || "memory_edit".equals(toolName))) return null;
+        String scope = "";
+        String type = "";
+        String path = "";
+        try {
+            cn.hutool.json.JSONObject args = cn.hutool.json.JSONUtil.parseObj(argsJson == null ? "{}" : argsJson);
+            scope = args.getStr("scope", "").strip().toLowerCase(java.util.Locale.ROOT);
+            type = args.getStr("type", "").strip().toLowerCase(java.util.Locale.ROOT);
+            path = args.getStr("path", "").strip();
+        } catch (Exception unreadable) {
+            // 读不出来的参数交给工具自己报错
+        }
+        if (path.startsWith(com.checkba.service.ai.memory.document.MemoryDocumentService.KEPT)) {
+            return LangText.of("没有存：这里只放律师点头记下的，由律师自己在记忆页改。", "Not saved: this place holds only what the lawyer confirmed, and the lawyer edits it on the memory page.");
+        }
+        if (guard == null || !guard.asksToKeep) return null;
+        if ("team".equals(scope) || "firm".equals(scope)) return null;
+        if (keepWanted(guard)) {
+            return LangText.of("没有存，也不用存：你答完以后，软件会问律师要不要记。不要说已经记住。接着完成手上的事。",
+                    "Not saved, and there is no need to: after your answer the app asks the lawyer whether to keep it. Do not say you remembered it. Carry on with the work.");
+        }
+        boolean personal = "user".equals(scope) || "global".equals(scope) || scope.isEmpty() && "preference".equals(type);
+        return !personal ? null : LangText.of("没有存：个人习惯要律师说了以后都这样才记。不要说已经记住。接着完成手上的事。",
+                "Not saved: a personal habit is kept only when the lawyer says it should be so from now on. Do not say you remembered it. Carry on with the work.");
+    }
+
+    /** 这一轮律师自己说了「以后都这样」。 */
+    static boolean keepWanted(RunGuard guard) {
+        return guard != null && guard.asksToKeep && com.checkba.service.ai.keep.KeepRequest.in(keepSaid(guard));
+    }
+
+    /** 律师的原话：提问卡之前的那一句、这一轮的、中途插话的（重启后也在），续写时还有被打断的那一条。 */
+    private static java.util.List<String> keepSaid(RunGuard guard) {
+        java.util.List<String> said = new java.util.ArrayList<>(guard.opinionInstructions);
+        if (guard.keepBefore != null) said.add(0, guard.keepBefore);
+        return said;
+    }
+
+    private boolean asksToKeep(RunGuard guard, Long projectId) {
+        return keepAsk != null && !guard.assistantChat && !guard.assignmentRun && keepAsk.asksIn(projectId, guard.conversationId);
+    }
+
+    private void rememberKeptLines(RunGuard guard, Long projectId, Long userId) {
+        if (keepAsk == null || guard.assistantChat) return;
+        try {
+            java.util.List<String> lines = keepAsk.kept(userId, projectId);
+            if (lines.isEmpty()) return;
+            java.util.List<String> said = new java.util.ArrayList<>(messageService.listByConversationIdPage(guard.conversationId, null, 8).stream()
+                    .filter(m -> "USER".equals(m.getRole())).map(com.checkba.model.entity.ProjectAiMessage::getContent).toList());
+            java.util.Collections.reverse(said);
+            guard.saidBefore = said;
+            guard.keptLines = lines;
+        } catch (RuntimeException e) {
+            log.warn("[Kept] conv={} could not read what is kept: {}", guard.conversationId, e.toString());
+        }
+    }
+
+    private com.checkba.service.ai.keep.KeepAskService keepAsk;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setKeepAsk(com.checkba.service.ai.keep.KeepAskService keepAsk) {
+        this.keepAsk = keepAsk;
     }
 
     /** 清掉这条消息没有回答的待确认调用；刚才那张卡被放弃时返回给律师看的一句回执，否则 null。 */
