@@ -307,6 +307,7 @@ let slidePreviewCacheInstance = null
 const slidePreviewCache = () => slidePreviewCacheInstance || (slidePreviewCacheInstance = createSlidePreviewCache())
 import { isEnglish, getAppLanguage } from '@/utils/appLanguage.js'
 import { stampApplication } from '@/utils/docxAppProps.js'
+import { exportHasLatestInput } from '@/utils/savedInputCheck.js'
 import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
@@ -401,6 +402,10 @@ function autoSaveGate(lastExportMs, cmdBusy) {
 // while a mouse button is down or within 300 ms of a press; a press with no release is ignored after 30 s.
 const POINTER_SAVE_HOLD_MS = 300
 const POINTER_STUCK_MS = 30000
+// #2657 finding 7: a composition with no IME event (start, update) for this long is taken as ended: its compositionend
+// was lost (the guest reloaded, the box lost focus mid-composition), and it must not block settle and save for good.
+// A phrase committed later still reports a change and saves.
+const IME_LOST_END_MS = 15000
 function pointerHoldsSave(downAt, upAt, now) {
   if (!downAt) return false
   if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
@@ -445,6 +450,15 @@ export default {
       // 本次打开后真存过一笔（导出并确认落盘）。保存栏只在这之后才说「已保存」——打开、定位、只看
       // 不改的原件不能让人以为被写过（表格审阅 film round 2 #11）。响应式，与 _savedOnce 同时置位。
       savedThisSession: false,
+      // #2657: the last save could not be shown to hold the latest input (the engine did not confirm it applied the
+      // input, or a composition did not commit). Shown instead of "saved" until a save or a settled retry succeeds.
+      latestUnsaved: false,
+      // #2657 block 2: the last save could not be read back (the bytes could not be compared): never shown as saved.
+      saveUnconfirmed: false,
+      // #2657 second block, failure 2: the last settle found a Calc cell still being typed into (Calc reports no change
+      // while a cell is typed into, so a clean sheet would look saved): "press Enter, then save again". Not a save
+      // failure (nothing was exported); cleared by the engine's next change, a settled flush or a successful save.
+      calcCellEditing: false,
       // Round-9 #7b: 记录本次打开后是否已有用户/AI 编辑（autosave 会清 dirty，不能仅靠 !dirty 抑制内联审校浮球）
       editedThisSession: false,
       chromeInitialized: false,
@@ -616,8 +630,13 @@ export default {
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
+      // 版本操作忙、服务已恢复这两句说的是「为什么没存、该做什么」，要排在
+      // 「刚改的内容还没有保存」之前，否则被它盖住（dev-board#2657 复核发现 5）
       if (this.statusKey === 'saveFailed' && this.versionSaveBusy) return this.$t('editor.status.versionSaveBusy')
       if (this.statusKey === 'saveFailed' && this.backendSaveRetryReady()) return this.$t('workbench.backendHealth.saveRetryReady')
+      if (this.calcCellEditing && (this.statusKey === 'ready' || this.statusKey === 'saveFailed')) return this.$t('editor.status.calcCellEditing')
+      if (this.statusKey === 'saveFailed' && this.latestUnsaved) return this.$t('editor.status.latestUnsaved')
+      if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
       if (this.dirty) return this.$t('editor.status.pendingSave')
@@ -1745,6 +1764,7 @@ export default {
       // （boot 失败后的重试）本来这两位就是 false，写在这里对它是恒等操作；
       // 崩溃自愈与 relay 超时自愈则必须靠它把加载面板重新亮出来。
       this._endpointUp = false
+      this._imeComposing = false // the guest that was composing is gone; its compositionend never comes (finding 7)
       this.ready = false
       this.chromeInitialized = false
       this.chromeInitFailed = false
@@ -1981,6 +2001,8 @@ export default {
         } else if (msg.type === 'modified') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           if (this.inputError) this.inputError = ''
+          // the cell being typed into was committed (Enter, another cell): the hint no longer applies
+          if (this.calcCellEditing) this.calcCellEditing = false
           this.announceDocActivity()
           this.onDocModified()
         } else if (msg.type === 'changes-withdrawn') {
@@ -2022,6 +2044,7 @@ export default {
         } else if (msg.type === 'ime-composing') {
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
+          if (this._imeComposing) this._imeComposingAt = this._lastInteractionAt
         } else if (msg.type === 'engine-failed') {
           this.$emit('engine-failed')
           // 已装着文档的实例：引擎中止后画布还停在最后一帧，看着能编辑其实已经死了（R-086）。
@@ -3402,6 +3425,11 @@ export default {
       this.dirty = false
       this._dirtySince = 0
       const ok = await this.saveDocument({ trackSnapshot: true })
+      if (!ok && !this._saveDiscarded && this._savePending) {
+        // #2657: input still being typed in: stays dirty, saved again when the edit ends (that reports a change)
+        this.dirty = true
+        return
+      }
       if (!ok && !this._saveDiscarded) {
         // 失败后停掉打字防抖的排程，改由 armSaveRetry 按退避重试（只对安全的失败类别）；
         // 引擎超时要先等在途导出结清，不能每 15 秒再堆一笔导出。
@@ -3459,38 +3487,138 @@ export default {
       this.saveRetryDelaySec = 0
       if (this._saveXhr) this._saveXhr.abort()
     },
+    // #2657: the engine reports a change one hop after it happens (worker → editor page → here). Cmd+S, closing the tab
+    // or quitting right after a click that commits the typing (another Excel cell, outside a PPT text box) could find
+    // the editor still clean, save nothing and report it saved. One round trip to the engine first: the engine applies
+    // input it has not handled yet, and every 'modified' it sent before answering has been handled here (one channel,
+    // in order) by the time the answer arrives.
+    // Returns true only when the engine has answered that it settled (or there is nothing to ask: no engine yet, a
+    // failed load, the native engine, which has no such request). A timeout, an error or an unknown outcome is false:
+    // the caller keeps the editor (close and quit then stop or offer to discard) instead of taking clean as proven.
+    // final (the tab closes, the app quits): a PPT text still being edited is ended first so its text is committed.
+    // _settleCode keeps the engine's reason when it answered not settled (CELL_EDIT_NOT_ENDED, TEXT_EDIT_UNKNOWN, ...),
+    // else null.
+    async settleEngineInput({ final = false } = {}) {
+      this._settleCode = null
+      if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
+      // a composition that has not been committed yet would arrive after the answer
+      if (!(await this.waitImeCommitted())) return false
+      try {
+        const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final }, { background: true, timeoutMs: 5000 })
+        if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
+        return !!(r && r.success === true && r.settled === true)
+      } catch (e) { return false }
+    },
+    // The browser still composing (IME): its phrase is not in the document yet. Waits up to 1.5 s for it to commit.
+    async waitImeCommitted() {
+      if (!this.imeComposingNow()) return true
+      const until = Date.now() + 1500
+      while (this.imeComposingNow() && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+      return !this.imeComposingNow()
+    },
+    // Composing, unless its end was lost: no IME event for IME_LOST_END_MS (finding 7) ends it here. Every save and
+    // settle asks through waitImeCommitted, so the first one after the loss also unblocks the engine renew checks.
+    imeComposingNow() {
+      if (!this._imeComposing) return false
+      if (!this._imeComposingAt) this._imeComposingAt = Date.now()
+      if (Date.now() - this._imeComposingAt < IME_LOST_END_MS) return true
+      this._imeComposing = false
+      this.appendLog('IME: no composition event for ' + Math.round((Date.now() - this._imeComposingAt) / 1000) + ' s; its end was lost, taken as ended')
+      return false
+    },
+    // #2657 R3: the latest input could not be confirmed saved (the engine did not answer the settle, or a composition
+    // did not commit). Never left showing "saved": the bar says the latest
+    // changes are not saved yet, with the retry link. No automatic retry (no export loop); the next edit saves again.
+    markLatestUnsaved() {
+      this.latestUnsaved = true
+      if (this.statusKey === 'ready' || this.statusKey === 'saving') this.statusKey = 'saveFailed'
+    },
+    // #2657 block 2: the save could not be read back: "could not confirm it was saved", never "saved".
+    markSaveUnconfirmed() {
+      this.saveUnconfirmed = true
+      if (this.statusKey === 'ready' || this.statusKey === 'saving') this.statusKey = 'saveFailed'
+    },
+    // Reads the latest input back from exported bytes: 'ok' | 'missing' | 'unknown' | 'pending' | 'none' (nothing to
+    // check: no verify, e.g. nothing typed, or a Word document).
+    async savedInputCheck(bytes, verify) {
+      if (!verify) return 'none'
+      if (verify.pending) return 'pending'
+      const has = await exportHasLatestInput(bytes, verify)
+      return has === true ? 'ok' : has === false ? 'missing' : 'unknown'
+    },
     // Flush before unmount. 关闭方可给等待预算；超时返回 false，不自动丢文档。
-    async flushSave({ timeoutMs } = {}) {
+    // final (closing the tab, quitting, leaving): the engine's input is settled and a PPT text edit ended even when the
+    // editor is already dirty (#2657 R1), and a final caller never settles for an ordinary flush already running: its
+    // own final flush runs after that one.
+    async flushSave({ timeoutMs, final = false } = {}) {
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
-      if (!this._flushPromise) {
-        this._flushPromise = (async () => {
-          while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
-          if (this._saveDiscarded) return false
-          if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
-          if (this._saveDiscarded) return false
-          if (this.dirty) {
-            this.dirty = false
-            this._dirtySince = 0
-            const ok = await this.saveDocument({ trackSnapshot: true })
-            if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
-            return ok && !this.dirty
-          }
-          return !this._saveDiscarded
+      if (!this._flushPromise || (final && !this._flushFinal)) {
+        const prev = this._flushPromise
+        const mine = (async () => {
+          if (prev) { try { await prev } catch (e) { /* its own caller reports it */ } }
+          return this.runFlush(final)
         })().finally(() => {
+          if (this._flushPromise !== mine) return
           this._flushPromise = null
+          this._flushFinal = false
           // flush 等待期间的新输入曾被闸挡住排程；保留标签后必须补排。
           if (this.dirty) this.scheduleAutoSave()
         })
+        this._flushPromise = mine
+        this._flushFinal = !!final
       }
-      if (!(timeoutMs > 0)) return this._flushPromise
+      const pending = this._flushPromise
+      if (!(timeoutMs > 0)) return pending
       let timer
       try {
         return await Promise.race([
-          this._flushPromise,
+          pending,
           new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs) }),
         ])
       } finally { clearTimeout(timer) }
+    },
+    async runFlush(final) {
+      while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
+      if (this._saveDiscarded) return false
+      if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
+      if (this._saveDiscarded) return false
+      // a clean-looking editor asks the engine first (Cmd+S right after the click that committed the typing); a final
+      // flush always does, dirty or not; a dirty ordinary flush still waits for a composition to commit
+      const wasDirty = this.dirty
+      let settled = true, settleCode = null
+      if (final || !this.dirty) { settled = await this.settleEngineInput({ final }); settleCode = this._settleCode }
+      else settled = await this.waitImeCommitted()
+      if (this._saveDiscarded) return false
+      if (this.dirty) {
+        this.dirty = false
+        this._dirtySince = 0
+        const ok = await this.saveDocument({ trackSnapshot: true })
+        if (!ok && !this._saveDiscarded && this._savePending) { this.dirty = true; return false }
+        if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
+        if (!ok || this.dirty) return false
+      }
+      // a clean editor's ordinary flush (Cmd+S, LRU eviction, insight prep) that could not confirm the engine's input
+      // only reports false: a harmless timeout there must not turn the bar failed and block checkpoint restore (input
+      // that does arrive later reports modified and saves as usual). Closing or a dirty editor stays protected.
+      if (!settled) {
+        // #2657 second block, failure 2: a Calc cell still being typed into (Calc sends no change while it is): its
+        // input is not in the model, so nothing it holds is saved, even on a clean sheet. Not committed for the user
+        // (Enter is theirs): the bar says so; closing or quitting keeps the editor (false) and is not silently lost.
+        if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = true
+        // the engine could not say whether a cell or text is being typed into: never left showing saved
+        if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN') this.markLatestUnsaved()
+        return false
+      }
+      if (this.calcCellEditing) this.calcCellEditing = false
+      if (this._saveDiscarded) return false
+      // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
+      // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved
+      if (this.latestUnsaved && !this._latestMismatch && !this.dirty && !this.saving) {
+        this.latestUnsaved = false
+        if (this.statusKey === 'saveFailed') this.statusKey = 'ready'
+      }
+      return true
     },
     // ================= 逐段溯源（dev-board#632） =================
     // 数据流：后端按历史算好「每个单元最后是哪一版改的」→ 这里对到画布此刻的段序
@@ -3594,6 +3722,7 @@ export default {
       this._dirtySince = 0
     },
     async saveDocument({ trackSnapshot = false } = {}) {
+      this._savePending = false
       const f = this.file
       if (!f || !this.executor || this.saving || this._saveDiscarded || this._pendingReload) return false
       // 带密码的旧格式只读（O14b），Office 97 之前的格式同样只读（B10）：不写回原文件，修改走「另存为副本」
@@ -3651,26 +3780,47 @@ export default {
         const name = f.name || (String(fileId) + '.' + String(f.fileType || 'docx'))
         this.appendLog('▶ export_document「' + name + '」…')
         const tExp = Date.now()
-        const params = { name }
-        if (trackSnapshot) {
-          params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
-          this._saveSnapshot = { id: params.saveSnapshotId, fileId, projectId: saveProjectId,
-            context: saveContext, generation, acknowledged: false }
+        const exportOnce = async () => {
+          const params = { name }
+          if (trackSnapshot) {
+            params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
+            this._saveSnapshot = { id: params.saveSnapshotId, fileId, projectId: saveProjectId,
+              context: saveContext, generation, acknowledged: false }
+          }
+          const res = await this.executor.executeCommand('export_document', params)
+          this._lastExportMs = Date.now() - tExp
+          this.appendLog('  ← export ' + this._lastExportMs + 'ms')
+          if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code })
+          // Structured clone across the relay hops may surface bytes as
+          // Uint8Array / ArrayBuffer / plain array — normalize (mirror of the
+          // worker's load_document normalization).
+          const raw = res.bytes
+          let bytes = null
+          if (raw instanceof Uint8Array) bytes = raw
+          else if (raw instanceof ArrayBuffer) bytes = new Uint8Array(raw)
+          else if (raw && raw.buffer instanceof ArrayBuffer) bytes = new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
+          else if (Array.isArray(raw)) bytes = new Uint8Array(raw)
+          if (!bytes || bytes.length === 0) throw new Error('export produced no bytes')
+          return { res, bytes }
         }
-        const res = await this.executor.executeCommand('export_document', params)
-        this._lastExportMs = Date.now() - tExp
-        this.appendLog('  ← export ' + this._lastExportMs + 'ms')
-        if (!res || !res.success) throw Object.assign(new Error((res && res.message) || 'export_document returned no success'), { code: res?.code })
-        // Structured clone across the relay hops may surface bytes as
-        // Uint8Array / ArrayBuffer / plain array — normalize (mirror of the
-        // worker's load_document normalization).
-        const raw = res.bytes
-        let u8 = null
-        if (raw instanceof Uint8Array) u8 = raw
-        else if (raw instanceof ArrayBuffer) u8 = new Uint8Array(raw)
-        else if (raw && raw.buffer instanceof ArrayBuffer) u8 = new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
-        else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
-        if (!u8 || u8.length === 0) throw new Error('export produced no bytes')
+        let { res, bytes: u8 } = await exportOnce()
+        // #2657 block 2 (owner rule): "saved" only when the latest input is read back from the bytes. Missing: export
+        // once more. Once an export was found missing, only a later positive read clears it (_latestMismatch): a
+        // second export without anything to check, or one that cannot be read, does not.
+        // #2657 finding 3: the engine could not apply typed keys before the export: the latest input is not in these
+        // bytes whatever they read back — treated like a missing read (one more export, then "not saved").
+        const checkOf = r => r.inputNotApplied ? 'missing' : this.savedInputCheck(u8, r.verify)
+        let check = await checkOf(res)
+        if (check === 'missing') {
+          this._latestMismatch = true
+          this.appendLog('save check: the latest input is missing from the export; exporting again')
+          if (this._reloading || this._saveDiscarded) return false
+          ;({ res, bytes: u8 } = await exportOnce())
+          check = await checkOf(res)
+        }
+        if (check === 'ok') this._latestMismatch = false
+        else if (this._latestMismatch && check !== 'pending') check = 'missing'
+        if (check !== 'ok' && check !== 'none') this.appendLog('save check: ' + check)
         // dev-board#2262: the loaded document's session and edit generation at export — what these bytes contain.
         // Sent with the upload so the backend can tell whether this save covers the AI's last write.
         const edit = typeof res.editSession === 'string' && res.editSession && Number.isSafeInteger(res.editGen) && res.editGen >= 0
@@ -3754,6 +3904,18 @@ export default {
         this._saveRetryAttempt = 0
         this._exportUnsettled = false
         this.statusKey = prevStatusKey
+        this.latestUnsaved = false
+        this.saveUnconfirmed = false
+        // a Calc cell still being typed in: the same "press Enter" hint as a settle that found it (failure 2)
+        this.calcCellEditing = check === 'pending' && !!(res.verify && res.verify.kind === 'calc')
+        if (check === 'pending') {
+          // input not handed to the model yet (a PPT text or a Calc cell still being typed in): the bytes went out, the
+          // document stays dirty; the end of the edit reports a change and the next save reads it back
+          this._savePending = true
+          return false
+        }
+        if (check === 'missing') { this.markLatestUnsaved(); return false }
+        if (check === 'unknown') { this.markSaveUnconfirmed(); return false }
         // 这一笔落到后端之后才会被防抖的 commitNow 收成一版——溯源等它一会儿再重拉。
         this.scheduleProvenanceReload()
         return true

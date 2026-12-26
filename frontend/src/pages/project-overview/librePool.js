@@ -593,7 +593,8 @@ export const librePoolMethods = {
         if (inst && inst.ready && !inst.docLoadFailed && inst.file) {
             const timeoutMs = Math.max(10000, Math.min(30000, this.libreWeightOf(key) * 10000))
             try {
-                if ((await inst.flushSave({ timeoutMs })) === false) {
+                // final: unloading follows, so an open PPT text edit and pending keys are collected first (#2657)
+                if ((await inst.flushSave({ timeoutMs, final: true })) === false) {
                     this.scheduleLibreEvictRetry(key)
                     return
                 }

@@ -609,6 +609,8 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
     activeOverlay = overlay
     // 宿主只在输入法组字之外给引擎换新（R-086）：组字开合报给宿主，别把候选窗里的字连引擎一起丢了。
     overlay.element.addEventListener('compositionstart', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: true }))
+    // each update says the composition is still open (#2657 finding 7: the host takes one silent for 15 s as ended)
+    overlay.element.addEventListener('compositionupdate', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: true }))
     overlay.element.addEventListener('compositionend', () => hostTransport.send({ __lo: 'lo-relay', type: 'ime-composing', composing: false }))
     writingAssistance = attachWritingAssistance({
       canvas: document.getElementById('qtcanvas'), input: overlay.element,
