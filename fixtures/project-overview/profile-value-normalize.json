@@ -1,0 +1,130 @@
+{
+  "description": "项目档案字段比对用的归一化：去掉首尾空白（空白的范围 = JavaScript String.prototype.trim），去完是空的就是 null，中间不动。后端 ProjectProfileService.normalizeValue 与前端跑同一组用例。",
+  "cases": [
+    {
+      "name": "null",
+      "input": null,
+      "expected": null
+    },
+    {
+      "name": "空字符串",
+      "input": "",
+      "expected": null
+    },
+    {
+      "name": "只有空格",
+      "input": "   ",
+      "expected": null
+    },
+    {
+      "name": "只有换行与制表",
+      "input": " \t\r\n",
+      "expected": null
+    },
+    {
+      "name": "只有全角空格",
+      "input": "\u3000\u3000",
+      "expected": null
+    },
+    {
+      "name": "只有不换行空格",
+      "input": "\u00a0",
+      "expected": null
+    },
+    {
+      "name": "首尾空格",
+      "input": " 北京某某公司 ",
+      "expected": "北京某某公司"
+    },
+    {
+      "name": "首尾换行",
+      "input": "\n补交证据\r\n",
+      "expected": "补交证据"
+    },
+    {
+      "name": "首尾全角空格",
+      "input": "\u3000约客户谈调解\u3000",
+      "expected": "约客户谈调解"
+    },
+    {
+      "name": "首尾不换行空格",
+      "input": "\u00a0Acme Ltd\u00a0",
+      "expected": "Acme Ltd"
+    },
+    {
+      "name": "首尾其他 Unicode 空格",
+      "input": "\u1680\u2000\u2007\u200a\u202f\u205fx\u2028\u2029",
+      "expected": "x"
+    },
+    {
+      "name": "开头的 BOM",
+      "input": "\ufeffabc",
+      "expected": "abc"
+    },
+    {
+      "name": "垂直制表与换页",
+      "input": "\u000b\fabc\u000b\f",
+      "expected": "abc"
+    },
+    {
+      "name": "中间的空格不动",
+      "input": "张 三  李四",
+      "expected": "张 三  李四"
+    },
+    {
+      "name": "中间的换行不动",
+      "input": " 第一行\n\n  第二行 ",
+      "expected": "第一行\n\n  第二行"
+    },
+    {
+      "name": "中间的全角空格不动",
+      "input": "甲\u3000乙",
+      "expected": "甲\u3000乙"
+    },
+    {
+      "name": "零宽空格不是空白",
+      "input": "\u200babc\u200b",
+      "expected": "\u200babc\u200b"
+    },
+    {
+      "name": "控制字符不是空白",
+      "input": "\u0001abc\u001f",
+      "expected": "\u0001abc\u001f"
+    },
+    {
+      "name": "U+0085 不是空白",
+      "input": "\u0085abc",
+      "expected": "\u0085abc"
+    },
+    {
+      "name": "U+180E 不是空白",
+      "input": "\u180eabc",
+      "expected": "\u180eabc"
+    },
+    {
+      "name": "大小写不动",
+      "input": " Abc ",
+      "expected": "Abc"
+    },
+    {
+      "name": "表情不动",
+      "input": " 开庭\u2696\ufe0f\ud83d\udc69\u200d\u2696\ufe0f ",
+      "expected": "开庭\u2696\ufe0f\ud83d\udc69\u200d\u2696\ufe0f"
+    },
+    {
+      "name": "字面上的 null 是文字",
+      "input": "null",
+      "expected": "null"
+    },
+    {
+      "name": "数字文字",
+      "input": "0",
+      "expected": "0"
+    },
+    {
+      "name": "日期",
+      "input": "2026-12-24",
+      "expected": "2026-12-24"
+    }
+  ]
+}

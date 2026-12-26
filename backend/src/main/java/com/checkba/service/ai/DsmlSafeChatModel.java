@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -12,6 +13,7 @@ import dev.langchain4j.model.output.Response;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * 非流式模型的 DSML 兜底（dev-board#2224）：与流式通道 {@link OpenRouterStreamingChatModel} 同一规则——
@@ -21,16 +23,50 @@ import java.util.Set;
  */
 public final class DsmlSafeChatModel implements ChatLanguageModel {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(DsmlSafeChatModel.class);
+
     private final ChatLanguageModel delegate;
 
-    private DsmlSafeChatModel(ChatLanguageModel delegate) {
+    /** 每次发送前执行，抛异常即不发（平台通道的同意闸）；没有为 null。 */
+    private final Runnable beforeSend;
+
+    /** 失败日志里的模型名；没给就不记。 */
+    private final String modelForLog;
+
+    private DsmlSafeChatModel(ChatLanguageModel delegate, Runnable beforeSend, String modelForLog) {
         this.delegate = delegate;
+        this.beforeSend = beforeSend;
+        this.modelForLog = modelForLog;
+    }
+
+    /** 同一个模型，每次发送前先过 {@code gate}：长任务会一直拿着同一个实例，只在取模型时查一次不够。 */
+    static ChatLanguageModel gated(ChatLanguageModel model, Runnable gate) {
+        return gate == null || model == null ? model : new DsmlSafeChatModel(unwrap(model), gate,
+                model instanceof DsmlSafeChatModel d ? d.modelForLog : null);
+    }
+
+    private Response<AiMessage> send(Function<ChatLanguageModel, Response<AiMessage>> call) {
+        if (beforeSend != null) beforeSend.run();
+        long started = System.nanoTime();
+        try {
+            return call.apply(delegate);
+        } catch (RuntimeException e) {
+            if (modelForLog != null) {
+                log.warn("Background model call failed: model={} kind={} ms={} {}", modelForLog, LlmErrorClassifier.classify(e),
+                        (System.nanoTime() - started) / 1_000_000L, LogSafe.why(e));
+            }
+            throw e;
+        }
     }
 
     public static ChatLanguageModel of(ChatLanguageModel delegate) {
+        return of(delegate, null);
+    }
+
+    public static ChatLanguageModel of(ChatLanguageModel delegate, String modelForLog) {
         // 脚本模型（MOCK 通道）不出 DSML，且测试按实例比对它：原样返回
         if (delegate == null || delegate instanceof DsmlSafeChatModel || delegate instanceof MockChatModel) return delegate;
-        return new DsmlSafeChatModel(delegate);
+        return new DsmlSafeChatModel(delegate, null, modelForLog);
     }
 
     /** 去掉本层，拿到实际的通道模型（路由断言用：本地供应商必须真的是本地模型）。 */
@@ -40,17 +76,17 @@ public final class DsmlSafeChatModel implements ChatLanguageModel {
 
     @Override
     public Response<AiMessage> generate(List<ChatMessage> messages) {
-        return guard(delegate.generate(messages), Set.of());
+        return guard(send(m -> m.generate(messages)), Set.of());
     }
 
     @Override
     public Response<AiMessage> generate(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications) {
-        return guard(delegate.generate(messages, toolSpecifications), names(toolSpecifications));
+        return guard(send(m -> m.generate(messages, toolSpecifications)), names(toolSpecifications));
     }
 
     @Override
     public Response<AiMessage> generate(List<ChatMessage> messages, ToolSpecification toolSpecification) {
-        return guard(delegate.generate(messages, toolSpecification),
+        return guard(send(m -> m.generate(messages, toolSpecification)),
                 toolSpecification == null ? Set.of() : Set.of(toolSpecification.name()));
     }
 

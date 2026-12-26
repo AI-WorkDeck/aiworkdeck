@@ -570,7 +570,7 @@ export default {
   archiveDialogTitle: 'Manipulationssicheres Aktenarchiv',
   archiveTabExport: 'Exportieren',
   archiveTabVerify: 'Prüfen',
-  archiveExportSummary: 'Verpackt aktuelle Dateien, Versionsverlauf (einschließlich Löschungen) und ein geschwärztes Aktivitätsprotokoll in eine prüfbare ZIP-Datei.',
+  archiveExportSummary: 'Verpackt aktuelle Dateien, Versionsverlauf (einschließlich Löschungen) und ein geschwärztes Aktivitätsprotokoll in eine prüfbare ZIP-Datei. Die Ereignisliste im Aktivitätsprotokoll enthält keine Zeitaufzeichnungen zu geöffneten Dateien und Webseiten und nur Ereignisse innerhalb der Aufbewahrungsfrist des Systems.',
   archiveSigningLabel: 'Akten-Ed25519-Signatur',
   archiveCheckingKey: 'Signaturschlüssel wird geprüft…',
   archiveKeyReady: 'Signaturschlüssel bereit ({keyId})',

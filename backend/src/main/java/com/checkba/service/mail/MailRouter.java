@@ -59,7 +59,7 @@ public class MailRouter {
         String normalized = normalize(to);
         MailGateway gateway = gatewayFor(normalized);
         gateway.send(normalized, subject, text);
-        log.info("[mail] 已发送 to={} via={}", SmtpMailGateway.mask(normalized), gateway.name());
+        log.info("[mail] 已发送 via={}", gateway.name());
     }
 
     /**

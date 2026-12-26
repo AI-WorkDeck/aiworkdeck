@@ -3,6 +3,8 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.EvalTranscript;
+import com.checkba.util.LogSafe;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.data.message.AiMessage;
 
@@ -192,7 +194,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
                 if (started && checkStallRequeue(idleSec)) return;
                 log.warn("Stream {} for {}s (limit {}s) for {} (provider={}, content chars={}), terminating round via watchdog",
                         started ? "stalled" : "produced no token", idleSec, limitSec, conversationId,
-                        providerForLog(), contentCharsSeen.get());
+                        LogSafe.provider(providerForLog()), contentCharsSeen.get());
                 onError(new java.util.concurrent.TimeoutException(started
                         ? com.checkba.service.LangText.of(
                                 "流式响应停滞超过 " + limitSec + " 秒",
@@ -222,7 +224,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         if (ttftLogged || roundStartNanos == 0L) return;
         ttftLogged = true;
         log.info("Stream TTFT conv={} model={} provider={} kind={} ms={}",
-                conversationId, modelId, providerForLog(), kind, (now() - roundStartNanos) / 1_000_000L);
+                conversationId, modelId, LogSafe.provider(providerForLog()), kind, (now() - roundStartNanos) / 1_000_000L);
     }
 
     private void cancelWatchdog() {
@@ -314,7 +316,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
 
     @Override
     public void onNext(String token) {
-        log.trace("Token for {}: [{}]", conversationId, token);
+        log.trace("Token for {}: {}", conversationId, LogSafe.chars(token));
         // 终态后到达的迟到 token 丢弃（看门狗已终止本轮时，底层流可能还在吐）；
         // 用户停止之后同理——在途缓冲里那几段不该再往前端、快照与文档里走
         if (terminated.get() || cancelled()) return;
@@ -480,7 +482,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         this.cachedTokens = cachedTokens;
         this.cacheWriteTokens = cacheWriteTokens;
         log.info("Prompt cache conv={} model={} provider={} promptTokens={} cachedTokens={} cacheWriteTokens={}",
-                conversationId, modelId, providerForLog(), promptTokens, cachedTokens, cacheWriteTokens);
+                conversationId, modelId, LogSafe.provider(providerForLog()), promptTokens, cachedTokens, cacheWriteTokens);
     }
 
     /** 本轮上游回报的缓存读/写 token 数；null = 上游没回缓存字段。handler 每轮新建，不需跨轮清零。 */
@@ -1055,7 +1057,8 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 注意：如果有回调，说明可能还有后续循环（工具调用），不要在这里发送 bubble_end
         // bubble_end 应该在整个循环真正结束时由 AgentOrchestrator 发送
         if (onCompleteCallback != null) {
-            log.info("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder.toString());
+            log.info("Response completed for {} ({} chars)", conversationId, fullContentBuilder.length());
+            EvalTranscript.write("Response completed for {}. Full content:\n{}", conversationId, fullContentBuilder);
             flushPendingText();
             onCompleteCallback.accept(response);
         } else {
@@ -1082,7 +1085,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
-        log.error("Stream error for {}", conversationId, error);
+        log.error("Stream error for {} model={} provider={}", conversationId, modelId, LogSafe.provider(providerForLog()), LogSafe.trace(error));
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。
         if (onErrorCallback != null) {

@@ -7,10 +7,19 @@ import com.checkba.controller.AuthController;
 import com.checkba.service.DeviceTokenService;
 import com.checkba.service.LocalIdentityService;
 import com.checkba.service.UserSessionService;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.Ordered;
 import org.springframework.test.context.TestContext;
 import org.springframework.test.context.support.AbstractTestExecutionListener;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Collections;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * 把 {@link AuthController} 的 JVM 级 static 服务指针钉回**当前测试上下文**的 bean。
@@ -25,8 +34,17 @@ import org.springframework.test.context.support.AbstractTestExecutionListener;
  * 每个测试方法开跑前重新注册一次，Spring 系测试从此与顺序无关。
  * 非 Spring 的纯单元测试不经过 TestContext，触碰这些 static 时自行钉住
  * （见 DeviceTokenServiceTest）。
+ *
+ * 上下文关闭时（{@code @DirtiesContext}、缓存满了淘汰）把仍指着它的指针清掉：排在后面的纯单元测试
+ * 要么没有会话服务，要么拿到活着的那个，不会用到已关闭上下文里的仓储（LocalIdentityServiceTest 曾因此
+ * 随类执行顺序偶发失败）。
  */
 public class StaticAuthPointerResetListener extends AbstractTestExecutionListener {
+
+    private static final String[] POINTERS = {
+            "staticUserService", "staticDeviceTokenService", "staticLocalIdentityService", "staticUserSessionService"};
+    /** 已经挂上关闭监听的上下文，每个只挂一次。 */
+    private static final Set<ApplicationContext> WATCHED = Collections.newSetFromMap(new WeakHashMap<>());
 
     @Override
     public int getOrder() {
@@ -37,6 +55,7 @@ public class StaticAuthPointerResetListener extends AbstractTestExecutionListene
     @Override
     public void beforeTestMethod(TestContext testContext) {
         ApplicationContext ctx = testContext.getApplicationContext();
+        clearWhenClosed(ctx);
         LocalIdentityService localIdentity = ctx.getBeanProvider(LocalIdentityService.class).getIfAvailable();
         if (localIdentity != null) {
             AuthController.registerLocalIdentityService(localIdentity);
@@ -48,6 +67,24 @@ public class StaticAuthPointerResetListener extends AbstractTestExecutionListene
         DeviceTokenService deviceToken = ctx.getBeanProvider(DeviceTokenService.class).getIfAvailable();
         if (deviceToken != null) {
             AuthController.registerDeviceTokenService(deviceToken);
+        }
+    }
+
+    private static synchronized void clearWhenClosed(ApplicationContext ctx) {
+        if (ctx instanceof ConfigurableApplicationContext closable && WATCHED.add(ctx)) closable.addApplicationListener(new ClearOnClose(ctx));
+    }
+
+    private record ClearOnClose(ApplicationContext ctx) implements ApplicationListener<ContextClosedEvent> {
+        @Override
+        public void onApplicationEvent(ContextClosedEvent closed) {
+            if (closed.getApplicationContext() != ctx) return; // 子上下文的关闭事件也会传到这里
+            // 事件在销毁 bean 之前发出，这时还查得到
+            for (String pointer : POINTERS) {
+                Object current = ReflectionTestUtils.getField(AuthController.class, pointer);
+                if (current != null && ctx.getBeansOfType(AopUtils.getTargetClass(current), false, false).containsValue(current)) {
+                    ReflectionTestUtils.setField(AuthController.class, pointer, null);
+                }
+            }
         }
     }
 }

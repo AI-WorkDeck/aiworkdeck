@@ -310,7 +310,8 @@ class WritingModelTransportTest {
             logs.list.clear();
             Collector normal = new Collector(); m.generate(List.of(UserMessage.from("synthetic")), normal); normal.await();
             assertNull(normal.error.get());
-            assertTrue(logs.list.stream().anyMatch(event -> event.getFormattedMessage().contains(secret)), "Existing normal chat diagnostics remain unchanged");
+            assertEquals(2, logs.list.size(), "normal chat still reports both bad chunks");
+            assertTrue(logs.list.stream().noneMatch(event -> event.getFormattedMessage().contains(secret)), "by length only");
         } finally { logger.detachAppender(logs); logs.stop(); }
     }
 

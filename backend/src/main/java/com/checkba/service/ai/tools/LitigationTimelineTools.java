@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
@@ -662,7 +663,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             if (!Files.isRegularFile(scope)) return text;
             sentences = Files.readString(scope, StandardCharsets.UTF_8).strip();
         } catch (Exception e) {
-            log.warn("scope.txt unreadable in {}", workdir, e);
+            log.warn("scope.txt unreadable in {}", LogSafe.chars(workdir), e);
             return text;
         }
         if (sentences.isEmpty() || sentences.length() > MAX_SENTENCE_CHARS) return text;
@@ -760,7 +761,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
                 return out;
             }
         } catch (Exception e) {
-            log.warn("溯源索引 docx 生成失败（不影响出图交付）: {}", traceJson, e);
+            log.warn("溯源索引 docx 生成失败（不影响出图交付）: {}", LogSafe.chars(traceJson), e);
             return null;
         }
     }
@@ -834,7 +835,7 @@ public class LitigationTimelineTools implements AgentToolComponent {
             s.renderSeq = 0;
         }
         SESSIONS.put(key, s);
-        log.info("litigation timeline session restored from {}", dir);
+        log.info("litigation timeline session restored from {}", LogSafe.chars(dir));
         return s;
     }
 

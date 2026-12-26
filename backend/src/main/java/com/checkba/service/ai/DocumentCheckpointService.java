@@ -35,6 +35,27 @@ public class DocumentCheckpointService {
     private final StorageServiceFactory storageServiceFactory;
     private final EditorBridgeService editorBridgeService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final com.checkba.service.ProjectMemberService members;
+
+    /** 这个人此刻能不能改这份文件：建快照、列清单、写回，三处各问一次——权限可能在快照之后变过。 */
+    private boolean mayEdit(ProjectFile file, Long userId) {
+        return file != null && !Boolean.TRUE.equals(file.getIsDeleted()) && mayEditProjectOf(file, userId);
+    }
+
+    private boolean mayEditProjectOf(ProjectFile file, Long userId) {
+        return userId != null && members.hasWritePermission(file.getProjectId(), userId) && !members.isClient(file.getProjectId(), userId);
+    }
+
+    private ProjectFile fileOrNull(Long fileId) {
+        try {
+            return projectFileService.getFile(fileId);
+        } catch (IllegalArgumentException gone) {
+            return null;
+        }
+    }
+
+    /** 写回途中不能再改这份文件了：这一份从结果里略去，不带名字也不带编号。 */
+    private static final class NoLongerEditable extends RuntimeException {}
 
     /**
      * conversationId -> (fileId -> 本轮快照信息)。
@@ -109,13 +130,13 @@ public class DocumentCheckpointService {
      * 为指定文件创建本轮快照（幂等：同一会话同一文件已有快照则跳过；不同文件各自独立）。
      * 任何失败只记日志、不阻断工具执行——快照是保险，不是主流程。
      */
-    public void ensureCheckpoint(String conversationId, Long fileId) {
+    public void ensureCheckpoint(String conversationId, Long fileId, Long userId) {
         if (conversationId == null || fileId == null) return;
         Map<Long, Checkpoint> perFile = checkpoints.computeIfAbsent(conversationId, k -> new ConcurrentHashMap<>());
         if (perFile.containsKey(fileId)) return;
         try {
             ProjectFile file = projectFileService.getFile(fileId);
-            if (file == null || file.getFilePath() == null) return;
+            if (!mayEdit(file, userId) || file.getFilePath() == null) return;
             byte[] bytes = projectFileService.getFileBytes(fileId);
             if (bytes == null || bytes.length == 0) return;
 
@@ -171,14 +192,14 @@ public class DocumentCheckpointService {
         }
     }
 
-    /** 本会话当前快照覆盖的文件（fileId + 文件名），给「撤销本次 AI 修改」的确认框列清单用。 */
-    public java.util.List<Map<String, Object>> describeCheckpoint(String conversationId) {
+    /** 本会话当前快照覆盖、且这个人此刻还能改的文件（fileId + 文件名），给「撤销本次 AI 修改」的确认框列清单用。 */
+    public java.util.List<Map<String, Object>> describeCheckpoint(String conversationId, Long userId) {
         Map<Long, Checkpoint> perFile = checkpoints.get(conversationId);
         if (perFile == null || perFile.isEmpty()) return java.util.List.of();
         java.util.List<Map<String, Object>> files = new java.util.ArrayList<>();
         for (Checkpoint cp : perFile.values()) {
-            ProjectFile file = projectFileService.getFile(cp.fileId());
-            if (file == null) continue;
+            ProjectFile file = fileOrNull(cp.fileId());
+            if (!mayEdit(file, userId)) continue;
             files.add(Map.of("fileId", cp.fileId(), "name", file.getName() == null ? "" : file.getName()));
         }
         return files;
@@ -188,8 +209,8 @@ public class DocumentCheckpointService {
      * 恢复本轮快照：把本轮碰过的<b>全部</b>文件的快照内容写回原存储路径，并逐个通知编辑器重载。
      * 返回给模型的结果描述（多文件时合并成一条，个别文件失败不影响其余文件继续恢复）。
      */
-    public String restore(String conversationId) {
-        RestoreOutcome outcome = restoreAll(conversationId);
+    public String restore(String conversationId, Long userId) {
+        RestoreOutcome outcome = restoreAll(conversationId, userId);
         if (outcome == null) {
             return "Error: 本轮没有可恢复的文档快照（本轮尚未执行过修改类工具，或快照创建失败）。请改用 doc_undo 逐步撤销。";
         }
@@ -231,8 +252,8 @@ public class DocumentCheckpointService {
      * <p>全部文件恢复成功后清掉本会话快照：再点一次会把此后的手动修改也一并抹掉，
      * 那不是用户想要的「撤销」。有失败时保留，便于重试失败的那几份。
      */
-    public UserRestoreResult restoreForUser(String conversationId) {
-        if (!hasCheckpoint(conversationId)) return new UserRestoreResult(UserRestoreStatus.NO_CHECKPOINT, null);
+    public UserRestoreResult restoreForUser(String conversationId, Long userId) {
+        if (!anythingToRestore(conversationId, userId)) return new UserRestoreResult(UserRestoreStatus.NO_CHECKPOINT, null);
         if (!userRestores.add(conversationId)) return new UserRestoreResult(UserRestoreStatus.IN_PROGRESS, null);
         // 指令经本会话的 SSE 送到编辑器；没有连接时发出去也没人执行（dev-board#1963：干等 2×180 秒）。
         // 直接拒绝，不动文件、不清快照，前端重连后可以重试。
@@ -243,7 +264,7 @@ public class DocumentCheckpointService {
         String previous = editorBridgeService.getCurrentConversationId();
         try {
             editorBridgeService.setCurrentConversationId(conversationId);
-            RestoreOutcome outcome = restoreAll(conversationId);
+            RestoreOutcome outcome = restoreAll(conversationId, userId);
             if (outcome == null) return new UserRestoreResult(UserRestoreStatus.NO_CHECKPOINT, null);
             if (outcome.failures().isEmpty()) clearForNewRun(conversationId);
             return new UserRestoreResult(UserRestoreStatus.DONE, outcome);
@@ -254,10 +275,17 @@ public class DocumentCheckpointService {
         }
     }
 
-    /** 恢复全部快照文件；本会话没有快照时返回 null。 */
-    RestoreOutcome restoreAll(String conversationId) {
+    /** 快照里至少有一份文件不是「这个人改不了」（已删除的也算：要如实告诉用户它不在了）。 */
+    private boolean anythingToRestore(String conversationId, Long userId) {
         Map<Long, Checkpoint> perFile = checkpoints.get(conversationId);
-        if (perFile == null || perFile.isEmpty()) {
+        return perFile != null && perFile.values().stream().map(cp -> fileOrNull(cp.fileId()))
+                .anyMatch(f -> f == null || mayEditProjectOf(f, userId));
+    }
+
+    /** 恢复全部快照文件（此刻改不了的略去，不提名字与编号）；没有可恢复的快照时返回 null。 */
+    RestoreOutcome restoreAll(String conversationId, Long userId) {
+        Map<Long, Checkpoint> perFile = checkpoints.get(conversationId);
+        if (perFile == null || !anythingToRestore(conversationId, userId)) {
             return null;
         }
         StorageService storage = storageServiceFactory.getStorageService();
@@ -269,8 +297,9 @@ public class DocumentCheckpointService {
             boolean needsAbort = false;
             String name = null;
             try {
-                ProjectFile file = projectFileService.getFile(cp.fileId());
-                if (file == null || file.getFilePath() == null) {
+                ProjectFile file = fileOrNull(cp.fileId());
+                if (file != null && !mayEditProjectOf(file, userId)) continue;
+                if (file == null || Boolean.TRUE.equals(file.getIsDeleted()) || file.getFilePath() == null) {
                     failures.add(new RestoreFailure(cp.fileId(), null, null, true));
                     continue;
                 }
@@ -293,6 +322,9 @@ public class DocumentCheckpointService {
                 try {
                     checkpointAction(cp.fileId(), restoreId, "prepare");
                     try (InputStream in = storage.load(cp.checkpointKey()).getInputStream()) {
+                        // 编辑器应答可能等很久：紧挨着写回再问一次，路径也取此刻的
+                        file = fileOrNull(cp.fileId());
+                        if (!mayEdit(file, userId)) throw new NoLongerEditable();
                         storage.save(file.getFilePath(), in);
                     }
                 } finally {
@@ -306,9 +338,14 @@ public class DocumentCheckpointService {
                 restoredIds.add(cp.fileId());
                 log.info("Document checkpoint restored: conv={}, fileId={}, key={}",
                         conversationId, cp.fileId(), cp.checkpointKey());
+            } catch (NoLongerEditable e) {
+                log.info("Checkpoint not restored, no longer editable: conv={}, fileId={}", conversationId, cp.fileId());
             } catch (Exception e) {
                 log.error("Failed to restore document checkpoint for conv={}, fileId={}", conversationId, cp.fileId(), e);
-                failures.add(new RestoreFailure(cp.fileId(), name, e.getMessage(), false));
+                ProjectFile now = fileOrNull(cp.fileId());
+                if (now != null && mayEditProjectOf(now, userId)) {
+                    failures.add(new RestoreFailure(cp.fileId(), name, e.getMessage(), false));
+                }
             } finally {
                 if (needsAbort) {
                     try { checkpointAction(cp.fileId(), restoreId, "abort"); }
@@ -316,6 +353,7 @@ public class DocumentCheckpointService {
                 }
             }
         }
+        if (restoredNames.isEmpty() && failures.isEmpty()) return null;
         return new RestoreOutcome(restoredNames, failures, restoredIds);
     }
 

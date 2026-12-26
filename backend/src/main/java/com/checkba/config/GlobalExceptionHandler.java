@@ -6,12 +6,14 @@ package com.checkba.config;
 import com.checkba.exception.FeatureNotConfiguredException;
 import com.checkba.exception.UnauthorizedException;
 import com.checkba.service.LangText;
+import com.checkba.util.LogSafe;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.util.UrlPathHelper;
 
 import java.util.HashMap;
@@ -237,6 +239,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** The account has no cloud space at all: same wording as before plus reason NO_CLOUD_SPACE, so clients can say so. */
+    @ExceptionHandler(com.checkba.service.mobile.CloudNoSpaceException.class)
+    public ResponseEntity<Map<String, Object>> handleCloudNoSpace(com.checkba.service.mobile.CloudNoSpaceException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.mobile.CloudNoSpaceException.REASON);
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     /** dev-board#1980: a task edit from a stale copy: the usual shape plus reason TASK_CHANGED, so the UI reloads. */
     @ExceptionHandler(com.checkba.service.task.TaskChangedException.class)
     public ResponseEntity<Map<String, Object>> handleTaskChanged(com.checkba.service.task.TaskChangedException e) {
@@ -245,6 +257,26 @@ public class GlobalExceptionHandler {
         result.put("reason", e.getReason());
         result.put("message", e.getMessage());
         return ResponseEntity.ok().body(result);
+    }
+
+    /** dev-board#2641: 档案字段已被改过：没有写入，带上该字段的现状。 */
+    @ExceptionHandler(com.checkba.service.ProfileChangedException.class)
+    public ResponseEntity<Map<String, Object>> handleProfileChanged(com.checkba.service.ProfileChangedException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.ProfileChangedException.REASON);
+        result.put("message", e.getMessage());
+        result.put("data", Map.of("field", e.getField()));
+        return ResponseEntity.ok().body(result);
+    }
+
+    /** dev-board#2641: 没有项目读或写权限：与原来的回包相同，多带 reason=FORBIDDEN。 */
+    @ExceptionHandler({com.checkba.exception.ProjectWriteForbiddenException.class,
+            com.checkba.exception.ProjectReadForbiddenException.class})
+    public ResponseEntity<Map<String, Object>> handleProjectForbidden(IllegalArgumentException e) {
+        ResponseEntity<Map<String, Object>> response = handleIllegalArgumentException(e);
+        response.getBody().put("reason", com.checkba.exception.ProjectWriteForbiddenException.REASON);
+        return response;
     }
 
     /** dev-board#2588: assistants answer with a real HTTP status (404 not yours, 409 default one) in the usual shape. */
@@ -280,10 +312,17 @@ public class GlobalExceptionHandler {
                 && UrlPathHelper.defaultInstance.getPathWithinApplication(current.getRequest()).startsWith("/api/mobile/");
     }
 
+    /** 日志用：请求方法与路径模板（/api/files/{fileId}）。原始路径与查询串可能带文件名，不写；没匹配到控制器就是 "-"。 */
+    private static String route() {
+        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes current)) return "-";
+        Object pattern = current.getRequest().getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        return current.getRequest().getMethod() + " " + (pattern == null ? "-" : pattern);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalArgumentException(IllegalArgumentException e) {
         if (phoneRequest()) log.warn("Phone request refused: {}", e.getClass().getSimpleName());
-        else log.warn("GlobalExceptionHandler caught IllegalArgumentException: {}", e.getMessage());
+        else log.warn("GlobalExceptionHandler caught IllegalArgumentException: {} message={} {}", route(), LogSafe.chars(e.getMessage()), LogSafe.why(e));
         Map<String, Object> result = new HashMap<>();
         // 全站 ~100 处鉴权失败写的是 throw new IllegalArgumentException("未登录")，
         // 判定收敛在这一处：message 恰为这两个字面量时视为未登录，回 4010。
@@ -351,7 +390,7 @@ public class GlobalExceptionHandler {
             return null;
         }
         if (phoneRequest()) log.error("Phone request failed: {}", e.getClass().getName());
-        else log.error("GlobalExceptionHandler caught Exception: ", e);
+        else log.error("GlobalExceptionHandler caught Exception: {} {}", route(), LogSafe.why(e), LogSafe.trace(e));
         Map<String, Object> result = new HashMap<>();
         result.put("code", 1);
         // 不回显内部异常 message（可能含 SQL/表名/文件路径/SDK 细节等），统一通用文案；详情仅进日志

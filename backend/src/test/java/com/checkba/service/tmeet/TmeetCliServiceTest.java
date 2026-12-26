@@ -4,6 +4,7 @@
 package com.checkba.service.tmeet;
 
 import com.checkba.service.tmeet.dto.TmeetAuthStatus;
+import com.checkba.util.CapturedLogs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -164,6 +165,23 @@ class TmeetCliServiceTest {
         }
     }
 
+    @Test
+    void nonZeroExitLogsSubcommandAndArgumentLengthsOnly() throws Exception {
+        Process process = mock(Process.class);
+        when(process.waitFor(60, TimeUnit.SECONDS)).thenReturn(true);
+        when(process.exitValue()).thenReturn(1);
+        when(process.getInputStream()).thenReturn(new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)));
+        when(process.getErrorStream()).thenReturn(new ByteArrayInputStream(new byte[0]));
+        try (var logs = new CapturedLogs(TmeetCliService.class.getName());
+             var builders = mockConstruction(ProcessBuilder.class, (builder, context) -> {
+                 when(builder.environment()).thenReturn(new HashMap<>());
+                 when(builder.start()).thenReturn(process);
+             })) {
+            service().getTranscript(CapturedLogs.MARK, CapturedLogs.ENGLISH);
+            logs.assertClean("tmeet record transcript-get 退出码非零 (1)", "参数 10 个");
+        }
+    }
+
     private TmeetCliService service() {
         TmeetCliService service = spy(new TmeetCliService(""));
         doReturn(CLI_PATH).when(service).resolveCliPath();
@@ -202,5 +220,13 @@ class TmeetCliServiceTest {
             when(builder.environment()).thenReturn(new HashMap<>());
             when(builder.start()).thenReturn(processes[index]);
         });
+    }
+
+    @Test
+    void onlyTheErrorCodeOfAFailedCommandIsLoggable() {
+        assertEquals("190303", TmeetCliService.errorCode("{\"error\":{\"code\":190303,\"message\":\"Zhangsan 的会议\"}}"));
+        assertEquals("invalid_token", TmeetCliService.errorCode("{\"error\":\"invalid_token\"}"));
+        assertEquals("格式不符", TmeetCliService.errorCode("{\"error\":\"Zhangsan\"}"));
+        assertEquals("-", TmeetCliService.errorCode("Zhangsan 的会议不存在"));
     }
 }

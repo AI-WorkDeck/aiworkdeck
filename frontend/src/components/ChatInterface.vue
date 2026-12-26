@@ -385,7 +385,8 @@
                    turn.user && turn.user.bubble.contextFiles,
                    turn.user && turn.user.bubble.contextFiles && turn.user.bubble.contextFiles.length,
                    turn.user && turn.user.bubble.contextNotices,
-                   turn.user && turn.user.bubble.contextNotices && turn.user.bubble.contextNotices.length]"
+                   turn.user && turn.user.bubble.contextNotices && turn.user.bubble.contextNotices.length,
+                   pptRetryMemo(turn)]"
           :data-turn-key="turn.key"
           class="conversation-turn"
         >
@@ -504,6 +505,22 @@
                                @adopt="i => adoptDecision(turn, i)" @keep="i => keepDecision(turn, i)"
                                @copy="copyDecisionsForClient(turn)" @export="openReviewExport(turn)"
                                @open-file="f => $emit('open-file', { name: f.name, fileId: f.id })" />
+             <!-- PPT 生成出文件：「已创建：文件名」，点文件名打开 -->
+             <view v-if="msg.pptFile" class="ppt-file-row">
+                <text class="ppt-retry-note">{{ $t('chat.pptFileCreated') }}</text>
+                <text class="ppt-file-link" role="link" tabindex="0"
+                      @click="$emit('open-file', { name: msg.pptFile.fileName, fileId: msg.pptFile.fileId })"
+                      @keydown.enter="$emit('open-file', { name: msg.pptFile.fileName, fileId: msg.pptFile.fileId })">{{ msg.pptFile.fileName || $t('chat.pptFileOpen') }}</text>
+             </view>
+             <!-- PPT 只做出一部分：只重新生成缺的页。出错原因写在这一行里，不用会被关掉的轻提示 -->
+             <view v-if="msg.pptRetry" class="ppt-retry-row">
+                <text v-if="msg.pptRetry.state === 'started'" class="ppt-retry-note">{{ $t('chat.pptRetryStarted') }}</text>
+                <text v-else-if="msg.pptRetry.state === 'ended'" class="ppt-retry-note">{{ $t('chat.pptRetryEnded') }}</text>
+                <text v-else class="ppt-retry-link" :class="{ 'is-running': msg.pptRetry.state === 'running' }" role="button" tabindex="0"
+                      :aria-disabled="msg.pptRetry.state === 'running'"
+                      @click="retryMissingPages(msg)" @keydown.enter="retryMissingPages(msg)">{{ msg.pptRetry.state === 'running' ? $t('chat.pptRetryRunning') : $t('chat.pptRetryMissing') }}</text>
+                <text v-if="msg.pptRetry.error" class="ppt-retry-error">{{ $t('chat.pptRetryStartFailed', { message: msg.pptRetry.error }) }}</text>
+             </view>
              <!-- 撤销本次 AI 修改（用户控制 3/4）：只挂在最后一条、改过文档且快照仍在的气泡下 -->
              <view v-if="showRunUndo(msg, index)" class="run-undo-row">
                 <text v-if="runUndo.state === 'done'" class="run-undo-done">{{ $t('chat.undoRunDoneLabel') }}</text>
@@ -580,7 +597,7 @@
        <!-- Center: Input -->
        <view class="empty-middle-section">
           <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
-          <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+          <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
@@ -846,7 +863,7 @@
           <view class="audio-transcribe-btn" @tap="handleTranscribeAudio(pendingAudioFiles[0])">{{ $t('chat.audioTranscribeAction') }}</view>
        </view>
        <text v-if="assistantMode && localModeNotice" class="input-images-note assistant-mode-note">{{ localModeNotice }}</text>
-       <view v-if="modelsUnavailable" class="models-unavailable" role="alert">
+       <view v-if="modelsUnavailable" class="models-unavailable" :class="{ 'is-signin': modelsState === 'signin' }" :role="modelsState === 'signin' ? 'status' : 'alert'">
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
@@ -1085,12 +1102,12 @@ import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
 import { stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
-import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath } from '@/services/api.js'
+import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
-import { captureDroppedFiles, importDroppedFile, isPreImportReadError } from '@/utils/fileTreeExternalDrop.js'
+import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
@@ -1106,6 +1123,7 @@ import { batchCopyFiles, renameFile, getFileText, cleanCopyFile } from '@/servic
 import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
+import { applyPptResult } from '@/utils/pptGenerationResult.js'
 import { t } from '@/i18n'
 import { ICONS } from '@/config/icons.js'
 import OcrRoutingCard from '@/components/OcrRoutingCard.vue'
@@ -1264,6 +1282,7 @@ export default {
       parseAssistantHistory,
       onClientAction,
       onTitleUpdate,
+      onPptGenerationResult,
       onTurnFinished,
       backgroundTasks,
       dismissBackgroundTask,
@@ -2285,9 +2304,9 @@ export default {
         s => s.source === 'auto' && !selectedSkillIds.value.includes(s.id)
       )
     )
-    // chip 行：手动在前（可移除），自动在后（新出现的会闪一下）
+    // chip 行：手动在前（可移除），自动在后（新出现的会闪一下）。助理对话里没有技能入口，自动命中的也不列：摘不掉、也没处看说明
     const skillChips = computed(() =>
-      skillDisabledByMode.value ? [] : [...selectedSkills.value, ...autoSkills.value]
+      skillDisabledByMode.value || props.assistantMode ? [] : [...selectedSkills.value, ...autoSkills.value]
     )
 
     // 已安装 Skill 为 0 时不显示选择器，避免输入区堆无用控件。
@@ -3159,9 +3178,12 @@ export default {
        // Close dialog immediately
        showPptConfigDialog.value = false
 
+       // 结果可能比这次请求的回执先到（任务还没登记就失败）：那时不能再补一条「开始生成」
+       const resultSeqAtStart = pptResultSeq
        try {
           // Call backend API
           await performPptGeneration(params)
+          if (pptResultSeq !== resultSeqAtStart) return
 
           // Add a system bubble saying "Starting generation..."
           // 同上：字段少了这条提示会被 Vue 的渲染错误兜底吞成空节点。
@@ -3176,12 +3198,48 @@ export default {
              question: null,
              isStreaming: false,
              content: t('chat.pptStarting', { variant: pptExportEditable.value ? t('chat.pptVariantEditable') : t('chat.pptVariantImage') }),
-             timestamp: new Date().toLocaleTimeString()
+             timestamp: new Date().toLocaleTimeString(),
+             // 结果到达时据此把这条改写掉，不让「开始生成」一直挂着
+             pptStarting: true
           })
 
        } catch (err) {
           console.error("Failed to start PPT generation:", err)
           uni.showToast({ title: t('chat.pptStartFailed'), icon: 'none' })
+       }
+    }
+
+    // PPT 生成结果（SSE ppt_generation_result，useAgentStream 已按会话过滤）
+    let pptResultSeq = 0
+    onPptGenerationResult((evt) => {
+       pptResultSeq += 1
+       applyPptResult(bubbles.value, evt, { t, locale: getAppLanguage() })
+    })
+
+    // 「只重新生成缺的页」这一行直接写在 v-memo 的轮次模板里（不在 RootBubble 内）：状态变了要让 memo 失效
+    const pptRetryMemo = (turn) => turn.assistants.map(a => (a.bubble.pptRetry ? a.bubble.pptRetry.state + ':' + a.bubble.pptRetry.error : '')
+       + (a.bubble.pptFile ? ':f' + a.bubble.pptFile.fileId : '')).join('|')
+
+    const retryMissingPages = async (bubble) => {
+       // 模板里拿到的可能是原始对象（chatTurns 不经代理）：改它界面不会更新，取同一气泡的响应式代理
+       const msg = reactive(bubble)
+       const retry = msg.pptRetry
+       if (!retry || retry.state === 'running') return
+       // 先说清会发生什么：另存一份新文件、原文件不动，缺的页会再出一次图
+       const confirmed = await new Promise(resolve => uni.showModal({
+          title: t('chat.pptRetryConfirmTitle'),
+          content: t('chat.pptRetryConfirmBody'),
+          confirmText: t('chat.pptRetryMissing'),
+          success: (res) => resolve(!!(res && res.confirm)),
+          fail: () => resolve(false),
+       }))
+       if (!confirmed) return
+       msg.pptRetry = { ...retry, state: 'running', error: '' }
+       try {
+          await retryMissingPptPages(retry.body)
+          if (msg.pptRetry.state === 'running') msg.pptRetry = { ...msg.pptRetry, state: 'started' }
+       } catch (err) {
+          msg.pptRetry = { ...msg.pptRetry, state: 'idle', error: (err && err.message) || t('chat.pptStartFailed') }
        }
     }
 
@@ -5254,6 +5312,9 @@ export default {
             item.skippedCount = Number(result?.skippedCount) || 0
             imported = result?.data
             if (!imported?.id) throw new Error('importFailed')
+            if (savedUnderAnotherName(item.fileObject?.name, imported.name)) {
+              uni.showToast({ title: t('editor.copySavedPlain', { name: imported.name }), icon: 'none', duration: 4000 })
+            }
           } else {
             // Reuse a created row on explicit retry; never create a duplicate after upload failure.
             if (!item.created) item.created = await createFile(batch.projectId, parentId, item.name, getFileTypeFromName(item.name), item.size, null).catch(importFailure)
@@ -6004,6 +6065,8 @@ export default {
        pptConfigData,
        cancelPptConfig,
        confirmPptGeneration,
+       retryMissingPages,
+       pptRetryMemo,
        // File Changes Status
        fileChanges,
        // 步数超限 / 进程中断的一键继续
@@ -6569,6 +6632,12 @@ export default {
   border: 1px solid var(--awd-danger, var(--awd-border));
   border-radius: var(--awd-radius-md);
 }
+/* 没登录不是错误：平静样式，失败态才用危险色（dev-board#2641）。 */
+.models-unavailable.is-signin {
+  color: var(--awd-text);
+  background: var(--awd-surface-2);
+  border-color: var(--awd-border);
+}
 .models-unavailable-action {
   flex-shrink: 0; margin: 0; padding: 2px 10px; font: inherit;
   color: var(--awd-accent-text); background: transparent; border: 1px solid var(--awd-accent); border-radius: var(--awd-radius-sm); cursor: pointer;
@@ -6862,6 +6931,14 @@ export default {
 /* 暂停：与停止同尺寸的中性圆钮，不抢停止键的颜色 */
 .pause-btn { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: var(--awd-surface-2); color: var(--awd-text); font-size: var(--awd-panel-fs-meta); letter-spacing: -2px; cursor: pointer; }
 .pause-btn.is-pending { opacity: 0.5; cursor: default; }
+/* PPT 只做出一部分：只重新生成缺的页 */
+.ppt-retry-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 4px 12px; font-size: var(--awd-panel-fs-meta); text-align: start; }
+.ppt-retry-note { color: var(--awd-text-2); }
+.ppt-retry-link { color: var(--awd-accent); text-decoration: underline; cursor: pointer; }
+.ppt-retry-link.is-running { color: var(--awd-text-2); text-decoration: none; cursor: default; }
+.ppt-retry-error { color: var(--awd-danger-text); flex-basis: 100%; }
+.ppt-file-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 4px 8px; font-size: var(--awd-panel-fs-meta); text-align: start; }
+.ppt-file-link { color: var(--awd-accent); text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }
 /* 撤销本次 AI 修改：气泡下一行安静的文字操作 */
 .run-undo-row { padding: 0 4px 12px; font-size: var(--awd-panel-fs-meta); text-align: start; }
 .run-undo-link { color: var(--awd-text-2); text-decoration: underline; cursor: pointer; }

@@ -280,7 +280,7 @@ public final class EvalHarness {
         doAnswer(inv -> {
             checkpointFileIds.add(inv.getArgument(1));
             return null;
-        }).when(checkpointService).ensureCheckpoint(any(), any());
+        }).when(checkpointService).ensureCheckpoint(any(), any(), any());
         // 条件核心 doc_restore_checkpoint（tool-system-v2 V2）：本轮建过检查点之后 hasCheckpoint 才为真
         when(checkpointService.hasCheckpoint(any())).thenAnswer(inv -> !checkpointFileIds.isEmpty());
         com.checkba.version.WorkSessionService workSessionService = mock(com.checkba.version.WorkSessionService.class);
@@ -345,6 +345,7 @@ public final class EvalHarness {
                     new com.checkba.service.ai.harness.HarnessEvolutionService(null, skillRegistry, skillProperties);
             orchestrator.setHarnessDiagnosticService(diagnosticService);
             orchestrator.setVerificationHarness(verificationHarness);
+            org.springframework.test.util.ReflectionTestUtils.setField(evolutionService, "localMode", true);
             orchestrator.setHarnessEvolutionService(evolutionService);
         }
 
@@ -409,6 +410,11 @@ public final class EvalHarness {
         com.checkba.service.assistant.AssistantService assistants = mock(com.checkba.service.assistant.AssistantService.class);
         when(assistants.findByHomeProject(assistant.getHomeProjectId())).thenReturn(Optional.of(assistant));
         when(assistants.covers(assistant, 21L)).thenReturn(true);
+        when(assistants.remember(any(), any(), any(), any())).thenAnswer(inv -> {
+            var saved = new com.checkba.model.entity.UserAssistantMemory();
+            saved.setText(inv.getArgument(2));
+            return saved;
+        });
         when(assistants.findForMatter(7L, 1L)).thenReturn(Optional.of(assistant));
         var policy = new com.checkba.service.assistant.AssistantChatPolicy(assistants, projects, null, null, true);
         assignmentTools.setTargets(new com.checkba.service.assistant.AssignmentTargets(policy, assistants, projects));

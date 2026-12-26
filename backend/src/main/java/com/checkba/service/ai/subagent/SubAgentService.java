@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.subagent;
 
+import com.checkba.util.LogSafe;
 import cn.hutool.json.JSONUtil;
 import com.checkba.dto.ai.TaskProgressEvent;
 import com.checkba.service.LangText;
@@ -334,7 +335,7 @@ public class SubAgentService {
                             + "tell the user it stopped and ask how to proceed.",
                     progress.toolsUsedSnapshot(), progress.roundsCompleted());
         } catch (Exception e) {
-            log.error("Sub-agent {} failed unexpectedly", subtaskId, e);
+            log.error("Sub-agent {} failed unexpectedly", subtaskId, LogSafe.trace(e));
             result = SubAgentResult.failure(subtaskId,
                     "sub-agent failed: " + e.getMessage(),
                     progress.toolsUsedSnapshot(), progress.roundsCompleted());
@@ -466,7 +467,7 @@ public class SubAgentService {
                     response = specs.isEmpty() ? model.generate(messages) : model.generate(messages, specs);
                 }
             } catch (Exception e) {
-                log.warn("Sub-agent {} LLM call failed at round {}", subtaskId, round, e);
+                log.warn("Sub-agent {} LLM call failed at round {}", subtaskId, round, LogSafe.trace(e));
                 return SubAgentResult.failure(subtaskId,
                         "sub-agent LLM call failed: " + e.getMessage(), toolsUsed, round - 1);
             }
@@ -652,7 +653,7 @@ public class SubAgentService {
                         cachedTokens, cacheWriteTokens);
             }
         } catch (Exception e) {
-            log.warn("子 Agent token 记账失败（不影响子任务结果）: {}", e.getMessage());
+            log.warn("子 Agent token 记账失败（不影响子任务结果）: {}", LogSafe.why(e));
         }
     }
 
@@ -682,6 +683,8 @@ public class SubAgentService {
         }
         toolsUsed.add(resolved);
         ToolRegistry.ToolResult result = toolRegistry.execute(rawName, argsJson, subCtx);
+        com.checkba.service.ai.DateSources.noteText(subCtx.conversationId(), resolved, argsJson, result.output(), subCtx.activeFileId(),
+                toolRegistry.runsPluginCode(resolved));
         if (result.success() && READ_FILE_TOOLS.contains(resolved)) {
             try {
                 var id = new com.fasterxml.jackson.databind.ObjectMapper().readTree(argsJson).path("fileId");
@@ -726,7 +729,7 @@ public class SubAgentService {
         // May finish after dispatch timed out: the listener owns the original assistant segment.
         if (context.fileChangeListener() != null) {
             try { context.fileChangeListener().accept(fileId, kind); }
-            catch (RuntimeException error) { log.warn("Could not report completed subtask file {}", fileId, error); }
+            catch (RuntimeException error) { log.warn("Could not report completed subtask file {}", fileId, LogSafe.trace(error)); }
         }
     }
 
@@ -807,7 +810,7 @@ public class SubAgentService {
                     .build();
             sseEmitterService.send(ctx.conversationId(), "subtask_progress", JSONUtil.toJsonStr(event));
         } catch (Exception e) {
-            log.warn("Failed to send subtask_progress for {}", subtaskId, e);
+            log.warn("Failed to send subtask_progress for {}", subtaskId, LogSafe.trace(e));
         }
     }
 

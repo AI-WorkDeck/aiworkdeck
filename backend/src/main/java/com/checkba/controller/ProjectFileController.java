@@ -3,6 +3,7 @@
 
 package com.checkba.controller;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.model.entity.Tag;
 import com.checkba.model.dto.ProjectFileBatchRequest;
@@ -197,6 +198,7 @@ public class ProjectFileController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = getUserIdFromSession(sessionId);
         if (userId == null) throw new UnauthorizedException("请先登录");
+        if (!projectMemberService.hasReadPermission(projectId, userId)) throw new com.checkba.service.ProjectFileAccessService.FileAccessDeniedException();
         checkFileInProject(fileId, projectId);
         if (!(request.get("clientVisible") instanceof Boolean visible)) {
             return ResponseEntity.badRequest().body(Map.of("code", 400, "message", com.checkba.service.LangText.of("clientVisible 必须为布尔值", "clientVisible must be a boolean")));
@@ -398,6 +400,14 @@ public class ProjectFileController {
         // 存储键一律由服务端按 projectId + 目录结构生成：请求体里的 filePath 曾被原样落库，
         // 可指向他人项目的文件，再借这条记录下载/覆盖对方的文档。
         // wpsFileId 同理由服务端生成（dev-board#1035）：客户端传的一律忽略，免得撞号或冒用会话文件夹的标记
+        // uniqueName：同名自动加序号，新文件不与任何已有文件（含回收站里的、磁盘上没登记的）共用存储路径
+        if (request.isUniqueName()) {
+            ProjectFile unique = projectFileService.createFile(projectId, request.getParentId(), request.getName(),
+                    request.getFileType(), request.getFileSize(), null, projectFileService.generateWpsFileId(projectId),
+                    userId, ProjectFileService.ConflictPolicy.RENAME);
+            unique.setUniquePath(true);
+            return unique;
+        }
         ProjectFile created = projectFileService.createFile(
                 projectId,
                 request.getParentId(),
@@ -435,9 +445,9 @@ public class ProjectFileController {
             // 与普通上传完成后同源；service 返回时事务和最终字节已提交。
             java.util.concurrent.CompletableFuture.runAsync(() -> {
                 try { projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), created.getFilePath()); }
-                catch (Exception e) { log.warn("比对稿索引失败 fileId={}", created.getId(), e); }
+                catch (Exception e) { log.warn("比对稿索引失败 fileId={}", created.getId(), LogSafe.trace(e)); }
                 try { autoTaggingService.autoTagFile(projectId, created.getId(), created.getFilePath(), userId); }
-                catch (Exception e) { log.warn("比对稿自动标签失败 fileId={}", created.getId(), e); }
+                catch (Exception e) { log.warn("比对稿自动标签失败 fileId={}", created.getId(), LogSafe.trace(e)); }
             });
             return ResponseEntity.ok(created);
         } catch (ProjectFileService.ComparisonSourceChangedException e) {
@@ -499,12 +509,12 @@ public class ProjectFileController {
                 try {
                     projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), storagePath);
                 } catch (Exception e) {
-                    log.error("导入本机文件后 RAG 索引失败: {}", storagePath, e);
+                    log.error("导入本机文件后 RAG 索引失败: fileId={}", imported.getId(), LogSafe.trace(e));
                 }
                 try {
                     autoTaggingService.autoTagFile(projectId, imported.getId(), storagePath, userId);
                 } catch (Exception e) {
-                    log.error("导入本机文件后自动打标签失败: {}", storagePath, e);
+                    log.error("导入本机文件后自动打标签失败: fileId={}", imported.getId(), LogSafe.trace(e));
                 }
             }
         });
@@ -762,14 +772,14 @@ public class ProjectFileController {
                 try {
                     projectRagService.refreshProjectKnowledgeIncremental(String.valueOf(projectId), created.getFilePath());
                 } catch (Exception e) {
-                    log.warn("生成 PDF 后 RAG 索引失败 fileId={}", created.getId(), e);
+                    log.warn("生成 PDF 后 RAG 索引失败 fileId={}", created.getId(), LogSafe.trace(e));
                 }
             }
             if (autoTaggingService != null) {
                 try {
                     autoTaggingService.autoTagFile(projectId, created.getId(), created.getFilePath(), userId);
                 } catch (Exception e) {
-                    log.warn("生成 PDF 后自动标签失败 fileId={}", created.getId(), e);
+                    log.warn("生成 PDF 后自动标签失败 fileId={}", created.getId(), LogSafe.trace(e));
                 }
             }
         });
@@ -945,7 +955,10 @@ public class ProjectFileController {
         private String name;
         private String fileType;
         private Long fileSize;
+        private boolean uniqueName;
 
+        public boolean isUniqueName() { return uniqueName; }
+        public void setUniqueName(boolean uniqueName) { this.uniqueName = uniqueName; }
         public Long getParentId() { return parentId; }
         public void setParentId(Long parentId) { this.parentId = parentId; }
         public String getName() { return name; }

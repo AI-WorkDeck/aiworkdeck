@@ -89,6 +89,13 @@ export default {
     create: "Novo caso",
   },
   template: "Modelo",
+  templates: {
+    blank: "Em branco",
+    litigation: "Assistente de contencioso",
+    nonlitigation: "Assistente de transações",
+    contract: "Revisão de contratos",
+  },
+  defaultName: "Meu assistente",
   createScope: "Cuida de todos os casos. Você pode mudar isso depois.",
   createAction: "Criar",
 }

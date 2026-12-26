@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.EditorBridgeService;
 import com.checkba.service.LangText;
 import dev.langchain4j.agent.tool.P;
@@ -172,6 +173,15 @@ public class SlideEditTools implements AgentToolComponent {
             "要点写法：「- 」开头的行是真项目符号，每级子要点在「- 」前多缩进两个空格（正文占位按主题显示多级符号）；" +
             "不带「- 」的行是普通文字、无项目符号。回包 paragraphs 给出每段实际的 level（0 起）与 bullet，向用户总结时以它为准。";
 
+    /**
+     * 律师的演示文稿不能多出资料里没有的事实（巡检：一份案件简报的「争议焦点」页被补上了双方立场）。
+     * 挂在所有写文字的 slide_* 工具末尾，模型每次写字都看得到。
+     */
+    static final String SOURCE_ONLY_NOTE =
+            "写进页面的事实（当事人、各方立场、日期、金额、数字、结论）只能来自用户给的文件和对话，资料里没有的不要写，"
+            + "不凭常识补全；算出来的数（如差额）注明「计算」，推断的内容注明「推断」及依据。"
+            + "Use only the provided material; mark calculated figures and anything inferred.";
+
     private static final String NO_REVISION_NOTE =
             "PPT 没有修订机制，改动直接生效，无法像 Word 那样在审阅面板里逐条撤销；" +
             "误改请用 doc_restore_checkpoint 回滚到本轮开始前的快照。";
@@ -249,7 +259,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P("页码，1 开始") Integer slideNumber,
             @P(value = "要一并选中的形状名（可选，来自 slide_get_page 返回的 shapeName）", required = false) String shapeName
     ) {
-        log.info("Tool: slide_goto called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_goto called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -266,13 +276,13 @@ public class SlideEditTools implements AgentToolComponent {
 
     @ToolMeta(displayName = "设置形状文字", category = "document", fileEffect = "MODIFIED")
     @Tool("【幻灯片·写】整体覆盖指定形状（文本框/标题/占位符）的文字（不是追加）。形状用 slide_get_page " +
-          "返回的 shapeName 定位——改之前建议先调 slide_get_page 看清该页有哪些形状。" + BULLET_NOTE + NO_REVISION_NOTE)
+          "返回的 shapeName 定位——改之前建议先调 slide_get_page 看清该页有哪些形状。" + BULLET_NOTE + SOURCE_ONLY_NOTE + NO_REVISION_NOTE)
     public String slide_set_shape_text(
             @P("页码，1 开始") Integer slideNumber,
             @P("形状名，来自 slide_get_page 返回的 shapeName") String shapeName,
             @P("新文字，整体覆盖该形状原有文字") String text
     ) {
-        log.info("Tool: slide_set_shape_text called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_set_shape_text called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -304,7 +314,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "限定形状名（可选，须同时给 slideNumber；来自 slide_get_page）", required = false) String shapeName,
             @P(value = "目标形状完整原文（可选，须同时给 slideNumber 与 shapeName；已变化则拒绝写入）", required = false) String expectedText
     ) {
-        log.info("Tool: slide_replace_text called searchText={}, slideNumber={}, all={}", searchText, slideNumber, all);
+        log.info("Tool: slide_replace_text called searchText={}, slideNumber={}, all={}", LogSafe.chars(searchText), slideNumber, all);
         if (searchText == null || searchText.isEmpty()) {
             return "Error: 缺少 searchText 参数";
         }
@@ -343,7 +353,7 @@ public class SlideEditTools implements AgentToolComponent {
             + "方向要小心：本工具插在第 N 页之后，Office 任务窗格的 office_ppt_add_slide 插在第 N 页之前；同一句「插在第 3 页」两族差一页且不报错，按页码插入前先用 slide_get_overview 核对页序。\n"
             + "title/body 可选，写进新页版式自带的标题/正文占位（与用户手动新增的页一样跟随主题的字体和项目符号）：有正文默认「标题+内容」版式，只有标题默认「仅标题」版式。"
             + "正文每行一个要点，子要点用「- 」开头并每级缩进两个空格。layout（版式常量）可选，给了就用它并填它的占位；多页文档上谨慎使用，前后用 slide_get_overview 核对。\n"
-            + NO_REVISION_NOTE)
+            + SOURCE_ONLY_NOTE + NO_REVISION_NOTE)
     public String slide_add_page(
             @P(value = "【已弃用，等价于 insertAfterPage】插到第 N 页之后，1 开始", required = false) Integer position,
             @P(value = "版式常量（可选；不传时有正文用标题+内容版式，只有标题用仅标题版式；见工具说明）", required = false) Integer layout,
@@ -352,7 +362,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "新页插到第几页**之后**（页码 1 开始）；不传则插到末尾", required = false) Integer insertAfterPage
     ) {
         Integer after = insertAfterPage != null ? insertAfterPage : position;
-        log.info("Tool: slide_add_page called insertAfterPage={}, layout={}", after, layout);
+        log.info("Tool: slide_add_page called insertAfterPage={}, layout={}", after, LogSafe.chars(layout));
         try {
             Map<String, Object> params = new HashMap<>();
             if (after != null) params.put("position", after);
@@ -423,7 +433,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "母版名（可选，按名字匹配演示文稿现有母版）", required = false) String masterName,
             @P(value = "页面纯色背景（可选，#RRGGBB；不改变布局或形状）", required = false) String backgroundColor
     ) {
-        log.info("Tool: slide_set_layout called slideNumber={}, layout={}, masterName={}", slideNumber, layout, masterName);
+        log.info("Tool: slide_set_layout called slideNumber={}, layout={}, masterName={}", slideNumber, LogSafe.chars(layout), LogSafe.chars(masterName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -449,7 +459,7 @@ public class SlideEditTools implements AgentToolComponent {
 
     @ToolMeta(displayName = "插入文本框", category = "document", fileEffect = "MODIFIED")
     @Tool("【幻灯片·写】在指定页插入一个新文本框。位置尺寸单位为磅（pt），不传则用默认值" +
-          "（left/top=100, width=300, height=80）。可选设置字号/加粗/颜色。" + BULLET_NOTE + NO_REVISION_NOTE)
+          "（left/top=100, width=300, height=80）。可选设置字号/加粗/颜色。" + BULLET_NOTE + SOURCE_ONLY_NOTE + NO_REVISION_NOTE)
     public String slide_add_text_box(
             @P("页码，1 开始") Integer slideNumber,
             @P("文本框文字") String text,
@@ -497,7 +507,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "形状内文字（可选）", required = false) String text,
             @P(value = "填充色，形如 #RRGGBB（可选）", required = false) String fillColor
     ) {
-        log.info("Tool: slide_add_shape called slideNumber={}, shapeType={}", slideNumber, shapeType);
+        log.info("Tool: slide_add_shape called slideNumber={}, shapeType={}", slideNumber, LogSafe.choice(shapeType));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -529,7 +539,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P("页码，1 开始") Integer slideNumber,
             @P("要删除的形状名，来自 slide_get_page 返回的 shapeName") String shapeName
     ) {
-        log.info("Tool: slide_delete_shape called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_delete_shape called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -559,7 +569,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "宽度（磅，可选）", required = false) Double width,
             @P(value = "高度（磅，可选）", required = false) Double height
     ) {
-        log.info("Tool: slide_set_shape_geometry called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_set_shape_geometry called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -614,7 +624,7 @@ public class SlideEditTools implements AgentToolComponent {
             return "Error: " + LangText.of("当前 PPTX 引擎无法保存非零段落右缩进，本次未应用任何格式。请省略 rightIndentPt 或设为0",
                     "The current PPTX engine cannot persist nonzero paragraph right indents. No formatting was applied; omit rightIndentPt or set it to zero");
         }
-        log.info("Tool: slide_format_text called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_format_text called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -673,7 +683,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "边框粗细，磅（可选）", required = false) Double lineWidthPt,
             @P(value = "填充透明度，0-100（可选，0=不透明）", required = false) Integer fillTransparency
     ) {
-        log.info("Tool: slide_format_shape called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_format_shape called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -752,7 +762,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "最多读多少行，默认 50", required = false) Integer maxRows,
             @P(value = "最多读多少列，默认 20", required = false) Integer maxCols
     ) {
-        log.info("Tool: slide_table_read called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_table_read called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -823,7 +833,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P(value = "Cell paragraph alignment: left/center/right/justify", required = false) String alignment,
             @P(value = "Row heights as a JSON array of positive point values, indexed from row 0; text may enforce a larger actual height", required = false) String rowHeightsJson
     ) {
-        log.info("Tool: slide_table_set_style called slideNumber={}, shapeName={}", slideNumber, shapeName);
+        log.info("Tool: slide_table_set_style called slideNumber={}, shapeName={}", slideNumber, LogSafe.chars(shapeName));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }
@@ -897,7 +907,7 @@ public class SlideEditTools implements AgentToolComponent {
             @P("要加超链接的文字") String searchText,
             @P("链接地址，仅支持 http/https") String url
     ) {
-        log.info("Tool: slide_set_hyperlink called slideNumber={}, searchText={}", slideNumber, searchText);
+        log.info("Tool: slide_set_hyperlink called slideNumber={}, searchText={}", slideNumber, LogSafe.chars(searchText));
         if (slideNumber == null) {
             return "Error: 缺少 slideNumber 参数（1 开始）";
         }

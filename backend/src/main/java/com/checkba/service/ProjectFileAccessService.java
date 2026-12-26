@@ -63,6 +63,11 @@ public class ProjectFileAccessService {
         if (!canRead(file, userId)) throw new FileAccessDeniedException();
     }
 
+    /** 可以往这个项目里加文件的人：有写权限的律师侧成员。 */
+    public boolean canAddFiles(Long projectId, Long userId) {
+        return projectId != null && userId != null && !isClient(projectId, userId) && members.hasWritePermission(projectId, userId);
+    }
+
     public boolean canManageAccess(ProjectFile file, Long userId) {
         return canRead(file, userId) && !Boolean.TRUE.equals(file.getIsFolder())
                 && !isClient(file.getProjectId(), userId)

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectFileService;
@@ -173,12 +174,10 @@ public class DocumentEditTools implements AgentToolComponent {
     ) {
         log.info("Tool: doc_open_file called for fileId={}", fileId);
         try {
-            ProjectFile file = projectFileService.getFile(fileId);
+            ProjectFile file = ToolFileGuard.inProject(projectFileService, fileId);
             if (file == null) {
-                return "Error: 文件不存在，ID=" + fileId;
+                return ToolFileGuard.notInProject(fileId);
             }
-            String denied = ToolFileGuard.rejectIfOutsideProject(file);
-            if (denied != null) return denied;
 
             if (!isEditableDocument(file.getName())) {
                 // 纯文本不进文档编辑器（dev-board#37 起走轻量文本编辑器），给模型指对路
@@ -263,15 +262,22 @@ public class DocumentEditTools implements AgentToolComponent {
                 projectId, parentId, trimmed, fileType, null, null, wpsId, AGENT_USER_ID,
                 ProjectFileService.ConflictPolicy.RENAME);
 
-        java.nio.file.Path projectDataDir = storageResolver.projectRoot(projectId).normalize();
-        java.nio.file.Path targetPath = storageResolver.resolve(file.getFilePath()).normalize();
-        if (!targetPath.startsWith(projectDataDir)) {
-            throw new IllegalArgumentException("非法文件名，路径越出项目目录: " + file.getFilePath());
+        java.nio.file.Path targetPath;
+        try {
+            java.nio.file.Path projectDataDir = storageResolver.projectRoot(projectId).normalize();
+            targetPath = storageResolver.resolve(file.getFilePath()).normalize();
+            if (!targetPath.startsWith(projectDataDir)) {
+                throw new IllegalArgumentException("非法文件名，路径越出项目目录: " + file.getFilePath());
+            }
+            if (targetPath.getParent() != null) {
+                java.nio.file.Files.createDirectories(targetPath.getParent());
+            }
+            writer.write(targetPath);
+        } catch (Exception e) {
+            // 行已建好、内容没写成：别在项目里留一份空模板
+            NewFileFailure.discard(projectFileService, file, AGENT_USER_ID);
+            throw e;
         }
-        if (targetPath.getParent() != null) {
-            java.nio.file.Files.createDirectories(targetPath.getParent());
-        }
-        writer.write(targetPath);
 
         // createFile 建行时还没有字节，大小在这里补回（否则文件树显示 0 字节）
         try {
@@ -282,6 +288,11 @@ public class DocumentEditTools implements AgentToolComponent {
             log.warn("回写新建文件大小失败: fileId={}", file.getId(), e);
         }
         return file;
+    }
+
+    /** 空间不够说清楚；其余原因照旧原样回给模型（不带服务器路径）。 */
+    private static String newFileError(Exception e) {
+        return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
     }
 
     /**
@@ -297,7 +308,8 @@ public class DocumentEditTools implements AgentToolComponent {
             return null;
         }
         ProjectFile folder = projectFileRepository.findById(parentFolderId).orElse(null);
-        if (folder == null || Boolean.TRUE.equals(folder.getIsDeleted())) {
+        if (folder == null || Boolean.TRUE.equals(folder.getIsDeleted())
+                || projectId != null && !projectId.equals(folder.getProjectId())) {
             throw new IllegalArgumentException("目标文件夹不存在：parentFolderId=" + parentFolderId
                     + "。请调用 doc_list_project_files(foldersOnly=true) 取正确的文件夹 ID；确实没有这个文件夹就问用户，不要凭空填。");
         }
@@ -305,10 +317,6 @@ public class DocumentEditTools implements AgentToolComponent {
             throw new IllegalArgumentException("parentFolderId=" + parentFolderId
                     + " 指向的是文件而不是文件夹：" + folder.getName()
                     + "。文件夹 ID 用 doc_list_project_files(foldersOnly=true) 取。");
-        }
-        if (projectId != null && !projectId.equals(folder.getProjectId())) {
-            throw new IllegalArgumentException("目标文件夹 " + parentFolderId
-                    + " 不属于项目 " + projectId + "，拒绝在跨项目的文件夹里建文件。");
         }
         return folder.getId();
     }
@@ -326,7 +334,7 @@ public class DocumentEditTools implements AgentToolComponent {
                required = false) Long parentFolderId
     ) {
         log.info("Tool: doc_start_stream called fileId={}, fileName={}, projectId={}, parentFolderId={}",
-                fileId, fileName, projectId, parentFolderId);
+                fileId, LogSafe.chars(fileName), projectId, parentFolderId);
         try {
             String conversationId = editorBridgeService.getCurrentConversationId();
             if (conversationId == null) {
@@ -345,7 +353,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 Long active = activeDocumentNamed(fileName, parentFolderId);
                 if (active != null) {
                     log.info("doc_start_stream: fileName {} is the active document, streaming into id={}",
-                            fileName, active);
+                            LogSafe.chars(fileName), active);
                     fileId = active;
                 }
             }
@@ -389,17 +397,15 @@ public class DocumentEditTools implements AgentToolComponent {
 
                 createdHere = file;
                 log.info("Created new docx file for streaming: id={}, name={}, parentId={}",
-                        file.getId(), file.getName(), file.getParentId());
+                        file.getId(), LogSafe.chars(file.getName()), file.getParentId());
                 
                 // 通知前端刷新文件列表
                 editorBridgeService.sendRefreshFilesAction();
             } else {
-                file = projectFileService.getFile(fileId);
+                file = ToolFileGuard.inProject(projectFileService, fileId);
                 if (file == null) {
-                    return "Error: 文件不存在，ID=" + fileId;
+                    return ToolFileGuard.notInProject(fileId);
                 }
-                String denied = ToolFileGuard.rejectIfOutsideProject(file);
-                if (denied != null) return denied;
             }
 
             // 2. 同步打开文件 (Wait for Ready)
@@ -437,7 +443,7 @@ public class DocumentEditTools implements AgentToolComponent {
             return createdHere == null ? message : GeneratedFileLocation.createdResult(file, message);
         } catch (Exception e) {
             log.error("Failed to start doc stream", e);
-            return "Error: " + e.getMessage();
+            return newFileError(e);
         }
     }
 
@@ -475,7 +481,7 @@ public class DocumentEditTools implements AgentToolComponent {
             projectFileService.permDelete(created.getId(), AGENT_USER_ID);
             editorBridgeService.sendRefreshFilesAction();
             log.info("Discarded empty stream target after open failure: id={}, name={}",
-                    created.getId(), created.getName());
+                    created.getId(), LogSafe.chars(created.getName()));
         } catch (Exception e) {
             log.warn("Failed to discard empty stream target id={}", created.getId(), e);
         }
@@ -496,7 +502,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("要查找的文本") String keyword,
             @P(value = "是否区分大小写，默认 false", required = false) Boolean matchCase
     ) {
-        log.info("Tool: doc_find_text called keyword={}", keyword);
+        log.info("Tool: doc_find_text called keyword={}", LogSafe.chars(keyword));
         // 模型可能从注入正文整段照抄，带上 ⟦⟧ 修订标记；编辑器正文是最终文本，按最终文本找
         keyword = com.checkba.service.DocxPendingRevisionText.stripMarkers(keyword);
         try {
@@ -543,7 +549,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("替换为的文本") String replaceText,
             @P(value = "是否替换全部匹配项；不传即替换全部。只想改第一处必须显式传 false", required = false) Boolean replaceAll
     ) {
-        log.info("Tool: doc_find_replace called find={}, replace={}", findText, replaceText);
+        log.info("Tool: doc_find_replace called find={}, replace={}", LogSafe.chars(findText), LogSafe.chars(replaceText));
         if (findText == null || findText.isEmpty() || replaceText == null) {
             return "Error: 缺少必填参数 findText/replaceText。请用命名参数重新调用，例如 doc_find_replace(findText=\"原文\", replaceText=\"新文\", replaceAll=true)。";
         }
@@ -611,7 +617,7 @@ public class DocumentEditTools implements AgentToolComponent {
                     Boolean newParagraph
     ) {
         log.info("Tool: doc_insert_at_cursor called, text length={}, anchor={}, position={}, newParagraph={}",
-                text == null ? -1 : text.length(), anchorId, position, newParagraph);
+                text == null ? -1 : text.length(), LogSafe.id(anchorId), LogSafe.choice(position), newParagraph);
         if (text == null) {
             return "Error: 缺少必填参数 text。";
         }
@@ -776,7 +782,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("标题文本，用于定位插入位置") String headingText,
             @P("要插入的内容") String content
     ) {
-        log.info("Tool: doc_insert_under_heading called heading={}", headingText);
+        log.info("Tool: doc_insert_under_heading called heading={}", LogSafe.chars(headingText));
         try {
             return editorBridgeService.executeEditorCommand("insert_under_heading", 
                     java.util.Map.of("headingText", headingText, "content", content));
@@ -806,7 +812,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_export_pdf(
             @P(value = "导出文件名（可选；默认与原文档同名，扩展名自动改为 .pdf）", required = false) String fileName
     ) {
-        log.info("Tool: doc_export_pdf called fileName={}", fileName);
+        log.info("Tool: doc_export_pdf called fileName={}", LogSafe.chars(fileName));
         String raw;
         try {
             raw = editorBridgeService.executeEditorCommand("export_pdf", java.util.Map.of());
@@ -854,12 +860,13 @@ public class DocumentEditTools implements AgentToolComponent {
         }
         String name = exportPdfName(fileName, source.getName());
         java.nio.file.Path temp = null;
+        ProjectFile created = null;
         try {
             java.nio.file.Path projectRoot = storageResolver.projectRoot(source.getProjectId());
             java.nio.file.Files.createDirectories(projectRoot);
             temp = projectRoot.resolve(".export-pdf-" + System.nanoTime() + ".pdf");
             java.nio.file.Files.write(temp, bytes);
-            ProjectFile created = projectFileService.createFile(
+            created = projectFileService.createFile(
                     source.getProjectId(), source.getParentId(), name, "pdf",
                     (long) bytes.length, null,
                     "project_" + source.getProjectId() + "_ai_" + System.currentTimeMillis(),
@@ -874,14 +881,17 @@ public class DocumentEditTools implements AgentToolComponent {
             return GeneratedFileLocation.createdResult(created, String.format("已把『%s』导出为 PDF『%s』（文件 ID: %d，%d KB），放在原文档所在的文件夹；原文档没有改动。",
                     source.getName(), created.getName(), created.getId(), Math.max(1, bytes.length / 1024)));
         } catch (Exception e) {
-            log.error("Failed to save exported pdf: {}", name, e);
-            return "Error: 导出 PDF 失败：保存到项目时出错：" + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+            log.error("Failed to save exported pdf: {}", LogSafe.chars(name), e);
+            // temp 还在 = 字节没搬进位：刚登记的那一行只有占位内容，一起撤掉
+            if (created != null && temp != null) NewFileFailure.discard(projectFileService, created, AGENT_USER_ID);
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e)
+                    : "Error: 导出 PDF 失败：保存到项目时出错：" + NewFileFailure.detail(e);
         } finally {
             if (temp != null) {
                 try {
                     java.nio.file.Files.deleteIfExists(temp);
                 } catch (Exception ignore) {
-                    log.warn("清理临时文件失败: {}", temp);
+                    log.warn("清理临时文件失败: {}", LogSafe.chars(temp));
                 }
             }
         }
@@ -968,7 +978,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "段落号（0 开始），仅 target=paragraph 用", required = false) Integer index,
             @P(value = "结束段落号（0 开始，可选），仅 target=paragraph 用", required = false) Integer endIndex
     ) {
-        log.info("Tool: doc_select called target={}, anchor={}, index={}, endIndex={}", target, anchorId, index, endIndex);
+        log.info("Tool: doc_select called target={}, anchor={}, index={}, endIndex={}", LogSafe.choice(target), LogSafe.id(anchorId), index, endIndex);
         String t = target == null ? "" : target.trim().toLowerCase(java.util.Locale.ROOT);
         try {
             switch (t) {
@@ -1012,7 +1022,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("doc_find_text 返回的 anchorId") String anchorId,
             @P("仅替换该锚点 matches[].text 的新文本；不要拼回锚点外的周边文字，空字符串表示删除该匹配") String newText
     ) {
-        log.info("Tool: doc_replace_at_anchor called anchor={}", anchorId);
+        log.info("Tool: doc_replace_at_anchor called anchor={}", LogSafe.id(anchorId));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("anchor", anchorId != null ? anchorId : "");
@@ -1120,7 +1130,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "结束段落号（0 开始，可选；缺省等于 startParagraph）", required = false) Integer endParagraph
     ) {
         log.info("Tool: doc_set_paragraph_format called alignment={}, headingLevel={}, lineSpacing={}/{}, range={}..{}",
-                alignment, headingLevel, lineSpacingMode, lineSpacingValue, startParagraph, endParagraph);
+                LogSafe.choice(alignment), headingLevel, LogSafe.choice(lineSpacingMode), lineSpacingValue, startParagraph, endParagraph);
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (alignment != null && !alignment.isEmpty()) params.put("alignment", alignment);
@@ -1156,7 +1166,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("编号类型：bullet/decimal/chinese/clause/paren_chinese/multilevel/none") String preset,
             @P(value = "编号层级 1-9，默认 1", required = false) Integer level
     ) {
-        log.info("Tool: doc_set_numbering called preset={}, level={}", preset, level);
+        log.info("Tool: doc_set_numbering called preset={}, level={}", LogSafe.choice(preset), level);
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (preset != null && !preset.isEmpty()) params.put("preset", preset);
@@ -1316,7 +1326,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "最多读多少行，默认 200", required = false) Integer maxRows,
             @P(value = "最多读多少列，默认 30", required = false) Integer maxCols
     ) {
-        log.info("Tool: doc_table_read called tableIndex={}, tableName={}", tableIndex, tableName);
+        log.info("Tool: doc_table_read called tableIndex={}, tableName={}", tableIndex, LogSafe.chars(tableName));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (tableIndex != null) params.put("tableIndex", tableIndex);
@@ -1341,7 +1351,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "表格序号（0 开始），不传则用光标所在表格", required = false) Integer tableIndex,
             @P("表名，一般不用传") String tableName
     ) {
-        log.info("Tool: doc_table_set_cell called cell={}, tableIndex={}", cell, tableIndex);
+        log.info("Tool: doc_table_set_cell called cell={}, tableIndex={}", LogSafe.chars(cell), tableIndex);
         if (cell == null || cell.isBlank()) {
             return "Error: 缺少 cell 参数（单元格坐标，如 B2）";
         }
@@ -1371,7 +1381,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "表格序号（0 开始），不传则用光标所在表格", required = false) Integer tableIndex,
             @P(value = "表名，一般不用传", required = false) String tableName
     ) {
-        log.info("Tool: doc_table_insert called axis={}, before={}, count={}, tableIndex={}", axis, before, count, tableIndex);
+        log.info("Tool: doc_table_insert called axis={}, before={}, count={}, tableIndex={}", LogSafe.choice(axis), LogSafe.choice(before), count, tableIndex);
         String ax = axis == null ? "" : axis.trim().toLowerCase(java.util.Locale.ROOT);
         String pos = before == null || before.isBlank() ? null : before.trim();
         if ("row".equals(ax)) {
@@ -1403,7 +1413,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "表格序号（0 开始），不传则用光标所在表格", required = false) Integer tableIndex,
             @P(value = "表名，一般不用传", required = false) String tableName
     ) {
-        log.info("Tool: doc_table_delete called axis={}, target={}, count={}, tableIndex={}", axis, target, count, tableIndex);
+        log.info("Tool: doc_table_delete called axis={}, target={}, count={}, tableIndex={}", LogSafe.choice(axis), LogSafe.choice(target), count, tableIndex);
         String ax = axis == null ? "" : axis.trim().toLowerCase(java.util.Locale.ROOT);
         String pos = target == null || target.isBlank() ? null : target.trim();
         if ("row".equals(ax)) {
@@ -1519,7 +1529,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_apply_style_profile(
             @P(value = "document=全文（默认）/ selection=选区 / styles-only=只改样式定义", required = false) String scope
     ) {
-        log.info("Tool: doc_apply_style_profile called scope={}", scope);
+        log.info("Tool: doc_apply_style_profile called scope={}", LogSafe.choice(scope));
         try {
             Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
             com.checkba.util.style.StyleProfile profile = resolveStyleProfile(projectId);
@@ -1545,7 +1555,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "目录标题文本，默认 '目录'", required = false) String title,
             @P(value = "插入位置（不是序号、不是页码）：cursor=光标处（默认）/ start=文首", required = false) String position
     ) {
-        log.info("Tool: doc_insert_toc called levels={}, title={}", levels, title);
+        log.info("Tool: doc_insert_toc called levels={}, title={}", levels, LogSafe.chars(title));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (levels != null) params.put("levels", levels);
@@ -1570,7 +1580,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "左边距（毫米），不改则不传", required = false) Double marginLeftMm,
             @P(value = "右边距（毫米），不改则不传", required = false) Double marginRightMm
     ) {
-        log.info("Tool: doc_set_page_setup called w={}, h={}, orientation={}", widthMm, heightMm, orientation);
+        log.info("Tool: doc_set_page_setup called w={}, h={}, orientation={}", widthMm, heightMm, LogSafe.choice(orientation));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (widthMm != null) params.put("width", widthMm);
@@ -1631,7 +1641,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("doc_find_text 返回的 anchorId（批注附着的目标文本）") String anchorId,
             @P("批注内容（解释/说明/修改理由）") String comment
     ) {
-        log.info("Tool: doc_add_comment called anchor={}, comment length={}", anchorId, comment != null ? comment.length() : 0);
+        log.info("Tool: doc_add_comment called anchor={}, comment length={}", LogSafe.id(anchorId), comment != null ? comment.length() : 0);
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("anchor", anchorId != null ? anchorId : "");
@@ -1665,7 +1675,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("reply=回复 / resolve=标记已解决 / reopen=取消已解决") String action,
             @P(value = "回复内容，仅 action=reply 用", required = false) String text
     ) {
-        log.info("Tool: doc_update_comment called commentId={}, action={}", commentId, action);
+        log.info("Tool: doc_update_comment called commentId={}, action={}", LogSafe.id(commentId), LogSafe.choice(action));
         if (commentId == null || commentId.isBlank()) {
             return "Error: 缺少 commentId 参数（来自 doc_get_comments 返回的 id）";
         }
@@ -1694,7 +1704,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_delete_comment(
             @P("批注 id（来自 doc_get_comments）") String commentId
     ) {
-        log.info("Tool: doc_delete_comment called commentId={}", commentId);
+        log.info("Tool: doc_delete_comment called commentId={}", LogSafe.id(commentId));
         if (commentId == null || commentId.isBlank()) {
             return "Error: 缺少 commentId 参数（来自 doc_get_comments 返回的 id）";
         }
@@ -1731,7 +1741,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("accept=接受一条 / reject=拒绝一条 / accept_all=接受全部 / reject_all=拒绝全部") String action,
             @P(value = "修订序号，0 开始（来自 doc_list_revisions）；accept/reject 必填，*_all 不用", required = false) Integer index
     ) {
-        log.info("Tool: doc_revisions called action={} index={}", action, index);
+        log.info("Tool: doc_revisions called action={} index={}", LogSafe.choice(action), index);
         String a = action == null ? "" : action.trim().toLowerCase(java.util.Locale.ROOT);
         switch (a) {
             case "accept", "reject" -> {
@@ -1795,7 +1805,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "字体名，不改则不传", required = false) String fontName,
             @P(value = "字号（磅），不改则不传", required = false) Double fontSize
     ) {
-        log.info("Tool: doc_edit_header_footer called target={}", target);
+        log.info("Tool: doc_edit_header_footer called target={}", LogSafe.choice(target));
         if (text == null && (pageNumberPattern == null || pageNumberPattern.isBlank())) {
             return "Error: 缺少 text 参数（页眉/页脚文本，清空传空字符串；只放页码可改传 pageNumberPattern）";
         }
@@ -1820,7 +1830,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String doc_insert_break(
             @P("page=分页符，sectionNext=分节符（下一页）") String breakType
     ) {
-        log.info("Tool: doc_insert_break called breakType={}", breakType);
+        log.info("Tool: doc_insert_break called breakType={}", LogSafe.choice(breakType));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("breakType", breakType != null && !breakType.isBlank() ? breakType : "page");
@@ -1839,7 +1849,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("注释正文内容") String text,
             @P(value = "doc_find_text 返回的 anchorId，插入位置；不传则用当前光标", required = false) String anchorId
     ) {
-        log.info("Tool: doc_insert_note called kind={} anchor={}", kind, anchorId);
+        log.info("Tool: doc_insert_note called kind={} anchor={}", LogSafe.choice(kind), LogSafe.id(anchorId));
         String k = kind == null ? "" : kind.trim().toLowerCase(java.util.Locale.ROOT);
         if ("footnote".equals(k)) return dispatchInsertNote("insert_footnote", anchorId, text);
         if ("endnote".equals(k)) return dispatchInsertNote("insert_endnote", anchorId, text);
@@ -1868,7 +1878,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("doc_find_text 返回的 anchorId（要加链接的目标文本）") String anchorId,
             @P("链接地址，http:// 或 https:// 开头（证据链接用 https://checkba-internal.local/open?u=checkba://filelink 包装）") String url
     ) {
-        log.info("Tool: doc_set_hyperlink called anchor={}, url={}", anchorId, url);
+        log.info("Tool: doc_set_hyperlink called anchor={}, url={}", LogSafe.id(anchorId), LogSafe.chars(url));
         if (anchorId == null || anchorId.isBlank()) {
             return "Error: 缺少 anchorId 参数（先用 doc_find_text 定位目标文本）";
         }
@@ -1916,7 +1926,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "默认关系 supports（默认）/contradicts/partial（单条 target 可覆盖）", required = false) String relation,
             @P(value = "默认备注，可不传", required = false) String note
     ) {
-        log.info("Tool: doc_link_evidence called docFileId={}, anchorId={}, quote={}", docFileId, anchorId, anchorQuote);
+        log.info("Tool: doc_link_evidence called docFileId={}, anchorId={}, quote={}", docFileId, LogSafe.id(anchorId), LogSafe.chars(anchorQuote));
         Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
         Long userId = com.checkba.service.ai.context.ProjectContextHolder.getUserId();
         if (projectId == null || userId == null) {
@@ -1986,7 +1996,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "状态过滤 active/unverified/stale/orphan，可不传", required = false) String status,
             @P(value = "最多返回多少条，默认 100，上限 500；超出时 truncated=true，用 sectionPath/status 缩小范围", required = false) Integer limit
     ) {
-        log.info("Tool: doc_list_evidence called docFileId={}, fileId={}, sectionPath={}, status={}, limit={}", docFileId, fileId, sectionPath, status, limit);
+        log.info("Tool: doc_list_evidence called docFileId={}, fileId={}, sectionPath={}, status={}, limit={}", docFileId, fileId, LogSafe.chars(sectionPath), LogSafe.choice(status), limit);
         Long projectId = com.checkba.service.ai.context.ProjectContextHolder.getProjectIdAsLong();
         Long userId = com.checkba.service.ai.context.ProjectContextHolder.getUserId();
         if (projectId == null || userId == null) {
@@ -2040,11 +2050,8 @@ public class DocumentEditTools implements AgentToolComponent {
     /** 报告文件预校验：存在、属于本项目、未删除、不是文件夹、是 Writer 文档。不通过返回给模型的错误串。 */
     private String rejectDocFile(Long projectId, Long docFileId) {
         ProjectFile doc = projectFileRepository.findById(docFileId).orElse(null);
-        if (doc == null || Boolean.TRUE.equals(doc.getIsDeleted())) {
-            return "Error: 报告文件不存在，docFileId=" + docFileId;
-        }
-        if (!projectId.equals(doc.getProjectId())) {
-            return "Error: 报告文件不属于当前项目，docFileId=" + docFileId;
+        if (doc == null || Boolean.TRUE.equals(doc.getIsDeleted()) || !projectId.equals(doc.getProjectId())) {
+            return "Error: 本项目里没有这份报告文件，docFileId=" + docFileId;
         }
         if (Boolean.TRUE.equals(doc.getIsFolder())) {
             return "Error: docFileId 指向的是文件夹，不是报告文档";
@@ -2063,7 +2070,7 @@ public class DocumentEditTools implements AgentToolComponent {
         try {
             editorBridgeService.executeEditorCommand("clear_anchors", java.util.Map.of());
         } catch (Exception e) {
-            log.debug("clear_anchors failed: {}", e.getMessage());
+            log.debug("clear_anchors failed: {}", LogSafe.why(e));
         }
     }
 
@@ -2191,12 +2198,10 @@ public class DocumentEditTools implements AgentToolComponent {
         if (fileId == null) {
             return new String[] {"Error: 缺少 fileId 参数", null};
         }
-        ProjectFile file = projectFileService.getFile(fileId);
+        ProjectFile file = ToolFileGuard.inProject(projectFileService, fileId);
         if (file == null) {
-            return new String[] {"Error: 文件不存在，ID=" + fileId, null};
+            return new String[] {ToolFileGuard.notInProject(fileId), null};
         }
-        String denied = ToolFileGuard.rejectIfOutsideProject(file);
-        if (denied != null) return new String[] {denied, null};
         if (!isImageFile(file.getName())) {
             return new String[] {"Error: 该文件不是支持的图片格式（jpg/jpeg/png/gif/bmp/webp）: " + file.getName(), null};
         }
@@ -2226,7 +2231,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 return new String[] {"Error: 图片过大（原始 " + size + " 字节，上限 " + maxImageBytes
                     + " 字节），等比压缩后仍超限，请换一张更小的图: " + file.getName(), null};
             }
-            log.info("Tool: insert image 压缩 {} 从 {} 字节到 {} 字节", file.getName(), size, bytes.length);
+            log.info("Tool: insert image 压缩 {} 从 {} 字节到 {} 字节", LogSafe.chars(file.getName()), size, bytes.length);
         }
         return new String[] {null, java.util.Base64.getEncoder().encodeToString(bytes)};
     }
@@ -2239,7 +2244,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("样式名，如 'Heading 1'、'Quotations'（引擎内部样式名，不是中文标题）") String styleName,
             @P(value = "paragraph=段落样式（默认），character=字符样式", required = false) String kind
     ) {
-        log.info("Tool: doc_set_style called styleName={}, kind={}", styleName, kind);
+        log.info("Tool: doc_set_style called styleName={}, kind={}", LogSafe.chars(styleName), LogSafe.choice(kind));
         if (styleName == null || styleName.isBlank()) {
             return "Error: 缺少 styleName 参数";
         }
@@ -2306,7 +2311,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet,
             @P(value = "是否同时返回格式摘要（字体/字号/对齐/数字格式/边框/底色等），默认 false", required = false) Boolean withFormat
     ) {
-        log.info("Tool: sheet_read_range called range={}, sheet={}, withFormat={}", range, sheet, withFormat);
+        log.info("Tool: sheet_read_range called range={}, sheet={}, withFormat={}", LogSafe.chars(range), LogSafe.chars(sheet), withFormat);
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (range != null && !range.isBlank()) params.put("range", range);
@@ -2333,7 +2338,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "追加到表格下方时是否沿用上一行格式，默认 true；只有明确不要沿用时才传 false", required = false) Boolean inheritFormat
     ) {
         log.info("Tool: sheet_write_cells called startCell={}, json length={}, inheritFormat={}",
-                startCell, rowsJson != null ? rowsJson.length() : 0, inheritFormat);
+                LogSafe.chars(startCell), rowsJson != null ? rowsJson.length() : 0, inheritFormat);
         if (startCell == null || startCell.isBlank()) {
             return "Error: 缺少 startCell 参数（如 'A1'）";
         }
@@ -2368,7 +2373,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("区域，如 'A1:D20' 或单个单元格 'B3'") String range,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_select_range called range={}, sheet={}", range, sheet);
+        log.info("Tool: sheet_select_range called range={}, sheet={}", LogSafe.chars(range), LogSafe.chars(sheet));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2400,7 +2405,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "数字格式码，如 '#,##0.00'、'0.00%'、'yyyy-mm-dd'，不改则不传", required = false) String numberFormat,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_format_cells called range={}", range);
+        log.info("Tool: sheet_format_cells called range={}", LogSafe.chars(range));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2433,7 +2438,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "边框颜色 #RRGGBB，默认黑色", required = false) String color,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_set_borders called range={}, preset={}", range, preset);
+        log.info("Tool: sheet_set_borders called range={}, preset={}", LogSafe.chars(range), LogSafe.choice(preset));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2459,7 +2464,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "列宽自动适应内容 true，不改则不传", required = false) Boolean autoFitCols,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_set_row_col called range={}", range);
+        log.info("Tool: sheet_set_row_col called range={}", LogSafe.chars(range));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2478,6 +2483,7 @@ public class DocumentEditTools implements AgentToolComponent {
     @ToolMeta(displayName = "新建演示文稿", category = "slides", fileEffect = "ADDED")
     @Tool("新建一个原生可编辑的 16:9 PPTX（含一页空白）并打开；已有 Word 参考文档时也在这里新建。\n"
             + "何时用：用户要做 PPT。slide_* 工具在创建成功前可能不可见，不要等它们出现再建。有参考文档时先看结构和实际渲染（doc_export_pdf 后 pdf_inspect_visual purpose=reference），只有结构化文字不能确定外观。\n"
+            + "内容只用用户给的材料：资料里没有的事实（当事人、各方立场、日期、金额、结论）不要写，推断或计算出的内容在页面上注明。"
             + "内容、背景、格式用 slide_* 原语编排，不需要图像生成服务。指定目标文件夹时先用 doc_list_project_files(foldersOnly=true) 取 ID；已有文件不会被覆盖；省略 parentFolderId 沿用源文档目录，0 表示根目录。")
     public String slide_create_file(
             @P("文件名，可省略 .pptx 后缀") String fileName,
@@ -2502,7 +2508,7 @@ public class DocumentEditTools implements AgentToolComponent {
             return GeneratedFileLocation.createdResult(file, com.checkba.service.LangText.of(
                     "已创建可编辑演示文稿，含1张空白页。打开后先读取页面尺寸，再组合幻灯片工具制作。",
                     "Created an editable presentation with one blank slide. Read its dimensions after opening, then compose it with slide tools."));
-        } catch (Exception e) { return "Error: " + e.getMessage(); }
+        } catch (Exception e) { return newFileError(e); }
     }
 
     @ToolMeta(displayName = "新建表格文件", category = "document", fileEffect = "ADDED")
@@ -2515,7 +2521,7 @@ public class DocumentEditTools implements AgentToolComponent {
                required = false) Long parentFolderId
     ) {
         log.info("Tool: sheet_create_file called fileName={}, projectId={}, parentFolderId={}",
-                fileName, projectId, parentFolderId);
+                LogSafe.chars(fileName), projectId, parentFolderId);
         if (fileName == null || fileName.isBlank()) {
             return "Error: 缺少 fileName 参数";
         }
@@ -2537,7 +2543,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 }
             });
             log.info("Created new xlsx file: id={}, name={}, parentId={}",
-                    file.getId(), file.getName(), file.getParentId());
+                    file.getId(), LogSafe.chars(file.getName()), file.getParentId());
 
             editorBridgeService.sendRefreshFilesAction();
             editorBridgeService.sendOpenFileAction(file);
@@ -2545,7 +2551,7 @@ public class DocumentEditTools implements AgentToolComponent {
                     "请等待编辑器加载完成后，用 sheet_write_cells 写入内容。", file.getId(), file.getName()));
         } catch (Exception e) {
             log.error("Failed to create xlsx file", e);
-            return "Error: " + e.getMessage();
+            return newFileError(e);
         }
     }
 
@@ -2559,7 +2565,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "新名称，仅 rename 需要", required = false) String newName,
             @P(value = "工作表序号，**0 开始**（第一张表 = 0），add/move 用；add 不传则加在最后", required = false) Integer position
     ) {
-        log.info("Tool: sheet_manage_sheets called op={}, name={}", op, name);
+        log.info("Tool: sheet_manage_sheets called op={}, name={}", LogSafe.choice(op), LogSafe.chars(name));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("op", op != null ? op : "");
@@ -2585,7 +2591,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet,
             @P(value = "插入位置：before（默认，插在 start 前面）/ after（插在 start 后面）；删除时不用传", required = false) String position
     ) {
-        log.info("Tool: sheet_edit_rows_cols called op={}, start={}, count={}, position={}", op, start, count, position);
+        log.info("Tool: sheet_edit_rows_cols called op={}, start={}, count={}, position={}", LogSafe.choice(op), LogSafe.choice(start), count, LogSafe.choice(position));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("op", op != null ? op : "");
@@ -2624,7 +2630,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "true=合并（默认），false=取消合并", required = false) Boolean merge,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_merge_cells called range={}, merge={}", range, merge);
+        log.info("Tool: sheet_merge_cells called range={}, merge={}", LogSafe.chars(range), merge);
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2648,7 +2654,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "首行是表头 true（默认）/false", required = false) Boolean hasHeader,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_sort_range called range={}, byColumn={}, asc={}", range, byColumn, ascending);
+        log.info("Tool: sheet_sort_range called range={}, byColumn={}, asc={}", LogSafe.chars(range), LogSafe.choice(byColumn), ascending);
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2670,7 +2676,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "true=开启（默认），false=关闭", required = false) Boolean enabled,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_set_autofilter called range={}, enabled={}", range, enabled);
+        log.info("Tool: sheet_set_autofilter called range={}, enabled={}", LogSafe.chars(range), enabled);
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (range != null && !range.isBlank()) params.put("range", range);
@@ -2719,7 +2725,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("true=清除该区域全部条件格式（忽略其他参数）") Boolean clear,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_conditional_format called range={}, rule={}", range, rule);
+        log.info("Tool: sheet_conditional_format called range={}, rule={}", LogSafe.chars(range), LogSafe.choice(rule));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2751,7 +2757,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("批注内容") String text,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_add_comment called cell={}", cell);
+        log.info("Tool: sheet_add_comment called cell={}", LogSafe.chars(cell));
         if (cell == null || cell.isBlank()) {
             return "Error: 缺少 cell 参数";
         }
@@ -2776,7 +2782,7 @@ public class DocumentEditTools implements AgentToolComponent {
     public String sheet_get_comments(
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_get_comments called sheet={}", sheet);
+        log.info("Tool: sheet_get_comments called sheet={}", LogSafe.chars(sheet));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             if (sheet != null && !sheet.isBlank()) params.put("sheet", sheet);
@@ -2794,7 +2800,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("单元格，如 'B2'") String cell,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_delete_comment called cell={}", cell);
+        log.info("Tool: sheet_delete_comment called cell={}", LogSafe.chars(cell));
         if (cell == null || cell.isBlank()) {
             return "Error: 缺少 cell 参数";
         }
@@ -2830,7 +2836,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("true=清除该区域数据验证，忽略其他参数") Boolean clear,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_set_data_validation called range={}, type={}", range, type);
+        log.info("Tool: sheet_set_data_validation called range={}, type={}", LogSafe.chars(range), LogSafe.choice(type));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("range", range != null ? range : "");
@@ -2865,7 +2871,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "图表名称，不传自动生成", required = false) String name,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_add_chart called range={}, chartType={}", range, chartType);
+        log.info("Tool: sheet_add_chart called range={}, chartType={}", LogSafe.chars(range), LogSafe.choice(chartType));
         if (range == null || range.isBlank()) {
             return "Error: 缺少 range 参数";
         }
@@ -2892,7 +2898,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "左上角所在单元格，如 'B3'；不传用当前选中的单元格", required = false) String cell,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_add_image called fileId={}, cell={}, sheet={}", fileId, cell, sheet);
+        log.info("Tool: sheet_add_image called fileId={}, cell={}, sheet={}", fileId, LogSafe.chars(cell), LogSafe.chars(sheet));
         try {
             String[] loaded = loadImageBase64(fileId);
             if (loaded[0] != null) return loaded[0];
@@ -2918,7 +2924,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "区分大小写，默认不区分", required = false) Boolean matchCase,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_search called query={}", query);
+        log.info("Tool: sheet_search called query={}", LogSafe.chars(query));
         if (query == null || query.isBlank()) {
             return "Error: 缺少 query 参数";
         }
@@ -2958,7 +2964,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "最多替换多少格，不传按上限；命中更多时提前停下并在返回值里标 truncated", required = false) Integer maxReplacements,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_find_replace called find={}, maxReplacements={}", find, maxReplacements);
+        log.info("Tool: sheet_find_replace called find={}, maxReplacements={}", LogSafe.chars(find), maxReplacements);
         if (find == null || find.isBlank()) {
             return "Error: 缺少 find 参数";
         }
@@ -2998,7 +3004,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P("区域，如 'A1:C10'，仅 add 需要") String range,
             @P(value = "工作表名称或序号（0 开始），仅 add 需要；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_define_name called op={}, name={}", op, name);
+        log.info("Tool: sheet_define_name called op={}, name={}", LogSafe.choice(op), LogSafe.chars(name));
         try {
             java.util.Map<String, Object> params = new java.util.HashMap<>();
             params.put("op", op != null && !op.isBlank() ? op : "list");
@@ -3019,7 +3025,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "密码，可选", required = false) String password,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_protect_sheet called action={}", action);
+        log.info("Tool: sheet_protect_sheet called action={}", LogSafe.choice(action));
         if (action == null || action.isBlank()) {
             return "Error: 缺少 action 参数（protect/unprotect）";
         }
@@ -3044,7 +3050,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "方向：rows（默认）/cols，仅 group/ungroup 需要", required = false) String orient,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_group_rows_cols called op={}, range={}", op, range);
+        log.info("Tool: sheet_group_rows_cols called op={}, range={}", LogSafe.choice(op), LogSafe.chars(range));
         if (range == null || range.isBlank()) {
             return "Error: 缺少 range 参数";
         }
@@ -3074,7 +3080,7 @@ public class DocumentEditTools implements AgentToolComponent {
             @P(value = "透视表名称，不传自动生成", required = false) String name,
             @P(value = "工作表名称或序号（0 开始）；不传用当前活动工作表", required = false) String sheet
     ) {
-        log.info("Tool: sheet_add_pivot_table called sourceRange={}, rowFields={}, dataField={}", sourceRange, rowFields, dataField);
+        log.info("Tool: sheet_add_pivot_table called sourceRange={}, rowFields={}, dataField={}", LogSafe.chars(sourceRange), LogSafe.chars(rowFields), LogSafe.chars(dataField));
         if (sourceRange == null || sourceRange.isBlank()) {
             return "Error: 缺少 sourceRange 参数";
         }

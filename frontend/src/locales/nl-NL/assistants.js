@@ -89,6 +89,13 @@ export default {
     create: "Nieuw dossier",
   },
   template: "Sjabloon",
+  templates: {
+    blank: "Leeg",
+    litigation: "Procesassistent",
+    nonlitigation: "Transactieassistent",
+    contract: "Contractbeoordeling",
+  },
+  defaultName: "Mijn assistent",
   createScope: "Behandelt alle dossiers. U kunt dit later wijzigen.",
   createAction: "Aanmaken",
 }

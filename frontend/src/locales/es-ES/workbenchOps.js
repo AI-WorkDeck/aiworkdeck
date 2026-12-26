@@ -97,4 +97,6 @@ export default {
     "closeAll": "Cerrar todas"
   },
   "rightPaneHint": "Arrastre una pestaña aquí, o haga clic en este panel y abra un archivo desde el Explorador.",
+  "recordingActiveTipWeb": "Tu tiempo en archivos y páginas web se registra por proyecto en el servidor y se conserva durante 180 días, listo para importarlo como entradas de tiempo. Haz clic para ver el registro; para pausarlo, usa el botón de grabación de la barra superior.",
+  "recordingDefaultOnBodyWeb": "El tiempo en archivos y páginas web se registra por proyecto en el servidor y se conserva durante 180 días. Puedes importarlo a tu registro de horas a fin de mes.",
 }

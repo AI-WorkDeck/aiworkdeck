@@ -278,7 +278,7 @@ class AgentOrchestratorFileChangeTargetTest {
                 AiMessage.from("<final>已改写。</final>"));
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(checkpointService, toolRegistry);
-        order.verify(checkpointService).ensureCheckpoint("conv-2087-a", 31L);
+        order.verify(checkpointService).ensureCheckpoint("conv-2087-a", 31L, 7L);
         order.verify(toolRegistry).execute(any(), any(), any());
         order.verify(checkpointService).noteAiWrite("conv-2087-a", 31L);
     }
@@ -298,7 +298,7 @@ class AgentOrchestratorFileChangeTargetTest {
                 call("text_find_replace", "{\"fileId\":32,\"find\":\"甲\",\"replace\":\"乙\",\"replaceAll\":true}"),
                 AiMessage.from("<final>没有找到。</final>"));
 
-        verify(checkpointService).ensureCheckpoint("conv-2087-b", 32L);
+        verify(checkpointService).ensureCheckpoint("conv-2087-b", 32L, 7L);
         verify(checkpointService, org.mockito.Mockito.never()).noteAiWrite(any(), any());
     }
 
@@ -340,8 +340,8 @@ class AgentOrchestratorFileChangeTargetTest {
                 AiMessage.from("<final>已替换。</final>"));
 
         assertTrue(bubbleEndDocumentEdited(), "bubble_end：" + eventDataAll("bubble_end"));
-        verify(checkpointService).ensureCheckpoint("conv-2087-d", 45L);
-        verify(checkpointService, org.mockito.Mockito.never()).ensureCheckpoint("conv-2087-d", 44L);
+        verify(checkpointService).ensureCheckpoint("conv-2087-d", 45L, 7L);
+        verify(checkpointService, org.mockito.Mockito.never()).ensureCheckpoint("conv-2087-d", 44L, 7L);
     }
 
     @Test
@@ -564,9 +564,9 @@ class AgentOrchestratorFileChangeTargetTest {
             assertEquals(99L, json(change).path("fileId").asLong());
             assertEquals(created.getName(), json(change).path("fileName").asText());
         }
-        verify(checkpointService).ensureCheckpoint("conv-created-active", 99L);
+        verify(checkpointService).ensureCheckpoint("conv-created-active", 99L, 7L);
         org.mockito.Mockito.verify(checkpointService, org.mockito.Mockito.never())
-                .ensureCheckpoint(anyString(), org.mockito.ArgumentMatchers.eq(42L));
+                .ensureCheckpoint(anyString(), org.mockito.ArgumentMatchers.eq(42L), any());
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -598,7 +598,22 @@ class AgentOrchestratorFileChangeTargetTest {
         var last = json(changes.get(changes.size() - 1));
         assertEquals(42L, last.path("fileId").asLong());
         assertEquals("reference.docx", last.path("fileName").asText());
-        verify(checkpointService).ensureCheckpoint("conv-not-created-active", 42L);
+        verify(checkpointService).ensureCheckpoint("conv-not-created-active", 42L, 7L);
+    }
+
+    @ToolMeta(displayName = "生成PPT演示文稿", category = "pptx", fileEffect = "ADDED", fileArg = "fileName")
+    public void fakePptxGenerate() {}
+
+    /** pptx_generate only opens the options dialog; no 「已创建」 card until the deck really exists. */
+    @Test
+    void pptOptionsDialogIsNotReportedAsACreatedFile() throws Exception {
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已唤起 PPT 生成配置界面，请在界面上选择生成选项（可编辑版/纯图片版）并确认。等待用户操作...",
+                tool("fakePptxGenerate", "pptx_generate"), true));
+        run("conv-ppt-dialog", null, null, call("pptx_generate", "{\"topic\":\"x\",\"fileName\":\"汇报\"}"),
+                AiMessage.from("请在弹窗里确认"));
+        assertTrue(eventDataAll("file_change").isEmpty(), "the deck is made later, in the background");
+        org.mockito.Mockito.verifyNoInteractions(fileChangeService);
     }
 
     @ToolMeta(displayName = "Generate litigation diagram", category = "litigation-visual",

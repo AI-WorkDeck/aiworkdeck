@@ -37,7 +37,7 @@ import { openExternalUrl } from '@/utils/externalLink.js'
 import { purchaseFeatureSku } from '@/services/api.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 import { requireRecharge, requireSubscription } from '@/utils/requireAccount.js'
-import { siteLinks } from '@/utils/siteLinks.js'
+import { activeSite } from '@/utils/siteLinks.js'
 import { t } from '@/i18n'
 
 export default {
@@ -70,7 +70,7 @@ export default {
   },
   computed: {
     isCnSite() {
-      return siteLinks().current === 'cn'
+      return activeSite() === 'cn'
     },
   },
   methods: {

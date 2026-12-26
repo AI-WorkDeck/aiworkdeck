@@ -97,4 +97,6 @@ export default {
     "closeAll": "Tutup semua"
   },
   "rightPaneHint": "Seret tab ke sini, atau klik anak tetingkap ini dan buka fail daripada Penjelajah.",
+  "recordingActiveTipWeb": "Masa anda dalam fail dan halaman web direkodkan mengikut projek pada pelayan dan disimpan selama 180 hari, sedia diimport sebagai entri masa. Klik untuk melihat log; untuk menjeda, gunakan butang rakam pada bar atas.",
+  "recordingDefaultOnBodyWeb": "Masa dalam fail dan halaman web direkodkan mengikut projek pada pelayan dan disimpan selama 180 hari. Anda boleh mengimportnya ke dalam rekod jam kerja pada akhir bulan.",
 }

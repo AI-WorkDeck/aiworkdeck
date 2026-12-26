@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.util;
+
+import com.checkba.service.platform.GatewayException;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpServerErrorException;
+
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
+import java.sql.SQLException;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** 常见故障去掉说明文字后仍查得出原因：类型、固定字段、逐层原因都在，文件名与自由文字不在。 */
+class LogSafeTest {
+
+    private static final String MARK = "独特字串QX7319";
+
+    private static void both(Throwable t, String... expected) {
+        java.io.StringWriter stack = new java.io.StringWriter();
+        LogSafe.trace(t).printStackTrace(new java.io.PrintWriter(stack));
+        for (String out : new String[]{LogSafe.why(t), stack.toString()}) {
+            for (String e : expected) assertTrue(out.contains(e), e + " | " + out);
+            assertFalse(out.contains(MARK), out);
+        }
+    }
+
+    @Test
+    void commonFailuresStayDiagnosable() {
+        both(new RuntimeException("保存 " + MARK + " 失败", new SQLException("dup " + MARK, "23505", 7)), "SQLState=23505 code=7");
+        both(new RuntimeException(MARK, new SQLException(MARK, "08001")), "SQLState=08001");
+        both(new IOException(MARK + ".docx: No space left on device"), "IOException (No space left on device)");
+        both(new FileSystemException(MARK, null, "No space left on device"), "FileSystemException (No space left on device)");
+        both(new FileNotFoundException("/x/" + MARK + " (Permission denied)"), "(Permission denied)");
+        both(new AccessDeniedException("/x/" + MARK), "AccessDeniedException");
+        both(new IllegalStateException(MARK, new ConnectException("Connection refused")), "ConnectException (Connection refused)");
+        both(new IllegalStateException(MARK, new SocketTimeoutException("Read timed out")), "SocketTimeoutException (Read timed out)");
+        both(new IOException("unexpected end of stream on http://" + MARK), "(unexpected end of stream)");
+        both(new IOException("Canceled"), "(Canceled)");
+        both(new FileSystemException(MARK, null, "磁盘空间不足。"), "(磁盘空间不足)");
+        both(new FileSystemException(MARK, null, "另一个程序正在使用此文件，进程无法访问。"), "(另一个程序正在使用此文件)");
+        both(new RuntimeException("status code: 404; body: " + MARK), "(status code: 404)");
+        both(new HttpServerErrorException(HttpStatus.BAD_GATEWAY, MARK), "HTTP 502");
+        both(new GatewayException(GatewayException.Kind.UPSTREAM_FAILED, MARK), "kind=UPSTREAM_FAILED");
+        assertTrue(LogSafe.why(new IllegalStateException(MARK)).contains(" at LogSafeTest.java:"));
+    }
+
+    @Test
+    void errorCodesPassAndContentShapedValuesDoNot() {
+        for (String ok : List.of("invalid_request_error", "rate_limit_exceeded", "insufficient_quota", "context_length_exceeded", "model_not_found",
+                "InvalidParameter", "InvalidApiKey", "Throttling.RateQuota", "DataInspectionFailed", "NoSuchKey", "Arrearage", "server_error",
+                "openrouter_credits", "UPSTREAM_FAILED", "error_403", "429", "336003")) {
+            assertEquals(ok, LogSafe.token(ok));
+        }
+        for (String bad : List.of("Zhangsan", "Acme-will-sue-Beta", "11010519491231002X", "91110108MA01ABCD2E", "sk-abc123DEF456",
+                "sk-or-v1-0123456789abcdef", "13800138000", "1234567", "2026-12-23", "张三", "invalid Zhangsan", "")) {
+            assertEquals("格式不符", LogSafe.token(bad), bad);
+            assertEquals("格式不符", LogSafe.requestId(bad), bad);
+        }
+        for (String ok : List.of("req_7f-3", "req_011CSHoEeqs5C35K2UUqR7Fy", "gen-1727000000-a1B2c3D4e5", "chatcmpl-9x8y7z", "as-4xbq6ek2zv",
+                "0f8fad5b-d9cb-469f-a165-70867728950e", "8f1a2b3c4d5e6f70-SJC")) {
+            assertEquals(ok, LogSafe.requestId(ok));
+        }
+        for (String bad : List.of("req_Zhangsan", "req-Acme-will-sue-Beta-1", "req_13800138000", "req_张三1")) {
+            assertEquals("格式不符", LogSafe.requestId(bad), bad);
+        }
+        assertEquals("Together-AI", LogSafe.provider("Together AI"));
+        assertEquals("Z.AI", LogSafe.provider("Z.AI"));
+        assertEquals("未知供应商", LogSafe.provider("Zhangsan"));
+    }
+
+    @Test
+    void toolParametersAreWrittenOnlyWhenTheyAreWhatTheyShouldBe() {
+        assertEquals("accept_all", LogSafe.choice("accept_all"));
+        assertEquals("DEADLINE", LogSafe.choice("DEADLINE"));
+        assertEquals("[8 chars]", LogSafe.choice("Zhangsan"));
+        assertEquals("null", LogSafe.choice(null));
+        assertEquals("__ai_anchor_12", LogSafe.id("__ai_anchor_12"));
+        assertEquals("[8 chars]", LogSafe.id("Zhangsan"));
+        assertEquals("[11 chars]", LogSafe.id("13800138000"));
+        assertEquals("2026-12-23", LogSafe.date("2026-12-23"));
+        assertEquals("[14 chars]", LogSafe.date("the day we met"));
+    }
+}

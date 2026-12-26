@@ -14,7 +14,7 @@ try {
   const page = await browser.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
-  let language = 'zh-CN'
+  let language = 'zh-CN', projectType = 'BLANK'
   await page.setRequestInterception(true)
   page.on('request', async req => {
     const url = new URL(req.url())
@@ -24,7 +24,7 @@ try {
     }
     const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS' }
     if (req.method() === 'OPTIONS') return req.respond({ status: 204, headers })
-    const project = { id: 42, name: language === 'zh-CN' ? '15-合成诉讼项目' : '15-Synthetic Litigation Project', userId: 7, myRole: 'OWNER', projectType: 'BLANK', createdAt: '2026-10-27T12:00:00', manager: 'Synthetic Owner' }
+    const project = { id: 42, name: language !== 'en-US' ? '15-合成诉讼项目' : '15-Synthetic Litigation Project', userId: 7, myRole: 'OWNER', projectType, createdAt: '2026-10-27T12:00:00', manager: 'Synthetic Owner' }
     let body = []
     if (url.pathname === '/api/projects/42') body = project
     else if (url.pathname === '/api/projects/my') body = [project]
@@ -38,13 +38,17 @@ try {
     else if (url.pathname.includes('/telemetry/settings')) body = { enabled: false }
     return req.respond({ status: 200, headers, contentType: 'application/json', body: JSON.stringify(body) })
   })
-  for (const lang of ['zh-CN', 'en-US']) {
+  // The temporary (SCRATCH) project adds two buttons to the left section, which must not cover the switch at narrow widths.
+  for (const [lang, type] of [['zh-CN', 'BLANK'], ['en-US', 'BLANK'], ['ar-SA', 'BLANK'], ['zh-CN', 'SCRATCH'], ['ar-SA', 'SCRATCH']]) {
     language = lang
+    projectType = type
     await page.evaluateOnNewDocument(lang => {
       localStorage.setItem('checkba_user', JSON.stringify({ type: 'object', data: { id: 7, username: 'synthetic', role: 'USER' } }))
       localStorage.setItem('app_language', lang)
       localStorage.setItem('awd_app_language', lang)
       localStorage.setItem('awd_theme', 'light')
+      // Work log already set: skip its one-time first-run notice dialog, which covers the header.
+      localStorage.setItem('awd_work_log_recording', JSON.stringify({ type: 'boolean', data: true }))
     }, lang)
     await page.setViewport({ width: 1920, height: 900 })
     await page.goto(base + '/?titlebarLanguage=' + lang + '#/pages/project-overview/project-overview?id=42', { waitUntil: 'networkidle0', timeout: 90000 })
@@ -55,7 +59,7 @@ try {
         for (const name of ['is-mac', 'is-win', 'is-desktop', 'is-fullscreen']) classes.remove(name)
         if (platform !== 'web') classes.add('is-desktop', 'is-' + platform)
       }, platform)
-      for (const width of [1920, 1440, 1024, 720]) {
+      for (const width of [1920, 1440, 1024, 760, 720]) {
         await page.setViewport({ width, height: 900 })
         await page.waitForFunction(width => document.querySelector('.page-project-overview').classList.contains('compact-mode') === (width <= 1360), {}, width)
         // Existing size transitions must settle before measuring final layout.
@@ -75,19 +79,45 @@ try {
             items[selector] = { ...box(element), textCenterY: r.height ? r.y + r.height / 2 : null, lineHeight: getComputedStyle(element).lineHeight, display: getComputedStyle(element).display }
           }
           const header = box(document.querySelector('.project-header'))
-          return { header, items }
+          const regions = {}
+          for (const selector of ['.project-header', '.mode-switch-item']) {
+            const element = document.querySelector(selector)
+            if (element) regions[selector] = getComputedStyle(element).getPropertyValue('-webkit-app-region') || getComputedStyle(element).webkitAppRegion || ''
+          }
+          // Each switch item must receive a click at its center (nothing in the header may sit on top of it).
+          const switchHits = [...document.querySelectorAll('.project-header .mode-switch-item')].map(item => {
+            const r = item.getBoundingClientRect()
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+            return item.contains(hit) ? 'ok' : String(hit && hit.className)
+          })
+          return { header, items, regions, switchHits }
         })
-        const name = `${lang}-${platform}-${width}`
+        const name = `${lang}${projectType === 'SCRATCH' ? '-scratch' : ''}-${platform}-${width}`
         results.push({ name, ...geometry })
         for (const selector of ['.project-name-edit', '.project-switcher']) {
           const item = geometry.items[selector]
           if (Math.abs(item.textCenterY - item.centerY) > 2) failures.push(`${name} ${selector}: text center differs by ${(item.textCenterY - item.centerY).toFixed(2)}px`)
         }
         const leftContent = ['.project-title-row', '.project-meta'].map(selector => geometry.items[selector]).filter(Boolean)
-        const leftEnd = Math.max(...leftContent.map(item => item.x + item.width))
-        const groups = [{ x: geometry.items['.header-left'].x, width: leftEnd - geometry.items['.header-left'].x }, ...['.header-center', '.header-right'].map(selector => geometry.items[selector]).filter(Boolean)]
+        // Direction-agnostic (Arabic is RTL): the left group is the span of its content, then groups are compared in x order.
+        const leftStart = Math.min(...leftContent.map(item => item.x)), leftEnd = Math.max(...leftContent.map(item => item.x + item.width))
+        const groups = [{ x: leftStart, width: leftEnd - leftStart }, ...['.header-center', '.header-right'].map(selector => geometry.items[selector]).filter(Boolean)].sort((a, b) => a.x - b.x)
         for (let index = 1; index < groups.length; index++) {
           if (groups[index - 1].x + groups[index - 1].width > groups[index].x + 0.5) failures.push(`${name}: header groups overlap`)
+        }
+        // The chat/workbench switch is the only direct toggle between the two views: it must show on every platform.
+        const capsule = geometry.items['.mode-switch-capsule']
+        if (!capsule || capsule.width < 40) failures.push(`${name}: chat/workbench switch is not visible`)
+        for (const hit of geometry.switchHits) if (hit !== 'ok') failures.push(`${name}: switch item is covered by ${hit}`)
+        if (platform === 'win') {
+          // Native minimize/maximize/close overlay: top-right, 148px wide (App.vue safe area), 42px tall (main.js TITLE_BAR_OVERLAY).
+          for (const [selector, item] of Object.entries(geometry.items)) {
+            if (item.width && item.x + item.width > width - 148 + 0.5 && item.y < 42) failures.push(`${name} ${selector}: under the Windows window buttons`)
+          }
+        }
+        if (platform !== 'web') {
+          if (geometry.regions['.project-header'] !== 'drag') failures.push(`${name}: header is not a window drag region (${geometry.regions['.project-header']})`)
+          if (geometry.regions['.mode-switch-item'] !== 'no-drag') failures.push(`${name}: mode switch is inside the drag region (${geometry.regions['.mode-switch-item']})`)
         }
         const title = geometry.items['.project-name-edit'], status = geometry.items['.status-text']
         if (title.width < 20) failures.push(`${name}: project title has no usable text width`)
@@ -98,6 +128,19 @@ try {
           if (item && Math.abs(item.centerY - rowCenter) > 1) failures.push(`${name} ${selector}: row center differs by ${(item.centerY - rowCenter).toFixed(2)}px`)
         }
         if (width === 1920 || width === 720) await page.screenshot({ path: `${out}/${name}.png`, clip: { x: 0, y: 0, width, height: 130 } })
+        if (width === 1440 || width === 720) {
+          // Switch chat -> workbench -> chat -> workbench by clicking the header switch.
+          for (const mode of ['chat', 'ide', 'chat', 'ide']) {
+            const items = await page.$$('.project-header .mode-switch-item')
+            const target = items[mode === 'chat' ? 0 : 1]
+            if (!target) { failures.push(`${name}: mode switch item missing`); break }
+            try {
+              await target.click()
+              await page.waitForFunction(chat => document.querySelector('.page-project-overview').classList.contains('chat-mode') === chat, { timeout: 5000 }, mode === 'chat')
+            } catch { failures.push(`${name}: clicking the switch did not enter ${mode}`) }
+            if (mode === 'chat' && (width === 1440)) await page.screenshot({ path: `${out}/${name}-chat.png`, clip: { x: 0, y: 0, width, height: 130 } })
+          }
+        }
         if (width === 720) {
           await page.click('.project-switcher')
           await page.waitForSelector('.switcher-menu', { visible: true })

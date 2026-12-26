@@ -90,7 +90,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         org.junit.jupiter.api.Assertions.fail("run " + conversationId + " did not settle: " + model.calls.get() + " requests");
     }
 
-    private static final class ScriptModel implements StreamingChatLanguageModel {
+    private static class ScriptModel implements StreamingChatLanguageModel {
         private final List<AiMessage> script;
         final AtomicInteger calls = new AtomicInteger();
         volatile List<ChatMessage> lastMessages = List.of();
@@ -319,6 +319,21 @@ class AgentOrchestratorDestructiveConfirmTest {
 
     // ---------------------------------------------------------------- 交办（dev-board#2509 P1-1）
 
+    /** dev-board#2588：「目标日期不能早于今天」按用户的今天判。北京 24 日凌晨 = UTC 23 日。 */
+    @Test
+    void assignmentTargetDateIsJudgedByTheUsersToday() {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String args = "{\"title\":\"举证核查\",\"instruction\":\"核查证据\",\"triggerType\":\"DATE_APPROACHING\",\"targetDate\":\"2026-12-23\",\"leadDays\":3}";
+        java.time.Clock at = java.time.Clock.fixed(java.time.Instant.parse("2026-12-23T17:30:00Z"), java.time.ZoneOffset.UTC);
+        orchestrator.userClock = new com.checkba.service.UserClock(false, "cn", at);
+        ScriptModel past = run("conv-day-cn", "23 日前核查证据", assignmentCall(args), AiMessage.from("好的"));
+        org.junit.jupiter.api.Assertions.assertTrue(anyMessageContains(past, "目标日期不能早于今天"));
+        orchestrator.userClock = new com.checkba.service.UserClock(false, "intl", at);
+        ScriptModel sameDay = run("conv-day-intl", "23 日前核查证据", assignmentCall(args), AiMessage.from("好的"));
+        org.junit.jupiter.api.Assertions.assertFalse(anyMessageContains(sameDay, "目标日期不能早于今天"));
+        org.junit.jupiter.api.Assertions.assertEquals(1, sameDay.calls.get(), "确认卡弹出，停下来等律师");
+    }
+
     private static AiMessage assignmentCall(String args) {
         return AiMessage.from(List.of(ToolExecutionRequest.builder()
                 .id("a1").name("create_assignment").arguments(args).build()));
@@ -360,9 +375,9 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"team", "firm", "user", ""})
-    @DisplayName("交办运行（复审 12c）：记忆工具只读本项目；team / firm / 个人空间的读取一律拒绝，不执行")
-    void anAssignmentRunCannotReadMemoryOutsideTheMatter(String scope) {
+    @ValueSource(strings = {"project", "team", "firm", "user", ""})
+    @DisplayName("交办运行：记忆文档一律不读，本项目的也不读，不执行")
+    void anAssignmentRunCannotReadMemoryDocuments(String scope) {
         String args = "{\"scope\":\"" + scope + "\",\"path\":\"remember.md\"}";
         ScriptModel model = run("assign-run-" + (scope.isEmpty() ? "blank" : scope), "交办运行",
                 AiMessage.from(List.of(ToolExecutionRequest.builder().id("m1").name("memory_read").arguments(args).build())),
@@ -371,16 +386,6 @@ class AgentOrchestratorDestructiveConfirmTest {
         // 拍摄走查 B：拒绝回给模型的是一句白话（按运行语言），不带工具名、模式名
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
                 && plainRefusal(t.text(), false)), "refused, with a plain reason the model can read");
-    }
-
-    @Test
-    @DisplayName("交办运行：本项目的记忆照常可读")
-    void anAssignmentRunCanReadThisMattersMemory() {
-        String args = "{\"scope\":\"project\",\"path\":\"remember.md\"}";
-        run("assign-run-project", "交办运行",
-                AiMessage.from(List.of(ToolExecutionRequest.builder().id("m2").name("memory_read").arguments(args).build())),
-                AiMessage.from("好的"));
-        verify(toolRegistry, times(1)).execute(eq("memory_read"), eq(args), any());
     }
 
     // ---------------------------------------------------------------- 交办运行的花费闸（dev-board#2509）
@@ -778,7 +783,7 @@ class AgentOrchestratorDestructiveConfirmTest {
 
     private static long notes(List<ChatMessage> messages) {
         return messages.stream().filter(m -> m instanceof dev.langchain4j.data.message.UserMessage u
-                && u.singleText().equals(AgentOrchestrator.standingRequestNote())).count();
+                && u.singleText().startsWith(AgentOrchestrator.standingRequestNote())).count();
     }
 
     private static final String NEW_FILE_ARGS = "{\"title\":\"新文件摘要\",\"instruction\":\"先出摘要和风险清单\",\"triggerType\":\"NEW_FILE\"}";
@@ -799,6 +804,198 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertEquals(1, model.calls.get());
         assertEquals(1, notes(model.sent.get(0)), "exactly one note, next to the user's message");
         assertNotNull(askUserEvent());
+    }
+
+    @Test
+    @DisplayName("重复词 + 钟点：提示末尾带上程序读出的频率与时间，并要求没设成时明说（中英）")
+    void theNoteCarriesTheScheduleReadFromTheMessage() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-clock", "AGENT", "每天 02:56 把〈泊舟建材诉临川置业买卖合同纠纷〉这周要办的事列给我",
+                AiMessage.from("这周要办的事：……"));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertTrue(anyMessageContains(model, "频率是每天、时间是 02:56（frequency=DAILY, timeOfDay=02:56）"));
+        assertTrue(AgentOrchestrator.standingRequestNote().contains("没有设成定时")
+                && AgentOrchestrator.standingRequestNote().contains("绝不能说已经设好"));
+        String en = com.checkba.service.AppLanguageScope.call("en-US", AgentOrchestrator::standingRequestNote);
+        assertTrue(en.contains("nothing was set to repeat") && en.contains("Never tell the user it is set unless"), en);
+    }
+
+    private static final String CLOCK_ASK = "每天早上 9 点把〈衡川重工〉这周要办的事列给我";
+    private static final String CLOCK_ARGS = "{\"title\":\"本周待办\",\"instruction\":\"列出这周要办的事\",\"triggerType\":\"SCHEDULE\",\"frequency\":\"DAILY\",\"timeOfDay\":\"09:00\"}";
+
+    private static AiMessage readFile(String id) {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id(id).name("extract_file_text").arguments("{\"fileId\":3}").build()));
+    }
+
+    /** 一次请求里，除律师那句话之外给模型看的提示。 */
+    private static List<String> hints(List<ChatMessage> messages) {
+        return messages.stream().filter(m -> m instanceof dev.langchain4j.data.message.UserMessage)
+                .map(m -> ((dev.langchain4j.data.message.UserMessage) m).singleText())
+                .filter(t -> t.startsWith("[系统提示]")).toList();
+    }
+
+    @Test
+    @DisplayName("先读两轮文件、第三轮才设交办：第三轮只剩频率与时间那一句，主提示一个字都不在；出卡后没有下一次请求，下一条消息也不带")
+    void theScheduleSentenceIsStillThereInRoundThree() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("extract_file_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("正文", null, true));
+        ScriptModel model = runAs("conv-round3", "AGENT", CLOCK_ASK, readFile("r1"), readFile("r2"),
+                assignmentCall(CLOCK_ARGS), AiMessage.from("不该用到"));
+        String sentence = com.checkba.service.assignment.StandingRequest.scheduleNote(CLOCK_ASK);
+        assertTrue(sentence.contains("frequency=DAILY, timeOfDay=09:00"), sentence);
+        assertEquals(1, notes(model.sent.get(0)));
+        assertEquals(List.of(AgentOrchestrator.standingRequestNote(), sentence), hints(model.sent.get(0)));
+        assertEquals(List.of(sentence), hints(model.sent.get(1)));
+        assertEquals(List.of(sentence), hints(model.sent.get(2)), "round three: that one sentence and nothing else of the note");
+        assertFalse(model.sent.get(2).stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.UserMessage
+                && String.valueOf(m).contains("create_assignment")), "no instruction to call the tool");
+        assertNotNull(askUserEvent());
+        assertEquals(3, model.calls.get(), "the card ends the turn: no further request can carry the sentence");
+
+        ScriptModel next = runAs("conv-round3", "AGENT", "好的，谢谢", AiMessage.from("不客气。"));
+        assertEquals(List.of(), hints(next.sent.get(0)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"以后对方每发来新文件，先出摘要和风险清单", "每个工作日下午 6 点，告诉我三个案件明天有什么安排", "每天 3 点和 5 点各提醒我一次"})
+    @DisplayName("没读出频率、或这种频率设不了：第一轮之后什么提示都不留")
+    void nothingStaysWhenNoScheduleWasRead(String ask) {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("extract_file_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("正文", null, true));
+        ScriptModel model = runAs("conv-nosched-" + Math.abs(ask.hashCode()), "AGENT", ask, readFile("r1"), AiMessage.from("回答。"));
+        assertEquals(1, hints(model.sent.get(0)).size());
+        assertEquals(List.of(), hints(model.sent.get(1)));
+    }
+
+    @Test
+    @DisplayName("给了提示、整轮没出确认卡：回答末尾补一次「还没有设成定时」并存进历史；出卡、反问、没给提示都不补")
+    void aHintedTurnWithoutACardSaysNothingWasSet() {
+        offerAssignments(true);
+        String ask = "每天 02:56 把这周要办的事列给我";
+        runAs("conv-notset", "AGENT", ask, AiMessage.from("这周要办的事：……"));
+        String line = "这次还没有设成定时。想让我每天 02:56 自动做，回一句“设成交办，每天 02:56”就行。";
+        assertEquals(2, streamedText().split("这次还没有设成定时", -1).length, "exactly once: " + streamedText());
+        assertTrue(streamedText().contains(line), streamedText());
+        verify(messageService).upsertAssistantMessage(any(), any(), eq("conv-notset"), any(), org.mockito.ArgumentMatchers.contains(line));
+    }
+
+    private static final String NOT_SET_ASK = "每天 06:56 把这周要办的事列给我";
+
+    /** 流出的和存下来的都没有「没有设成」那句。 */
+    private void assertNoNotSetSentence() {
+        assertFalse(streamedText().contains("还没有设成") || streamedText().contains("Nothing was set"), streamedText());
+        verify(messageService, never()).upsertAssistantMessage(any(), any(), any(), any(), org.mockito.ArgumentMatchers.contains("还没有设成"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "每天 9 点开庭的案子有哪些",
+            "被告每月 5 日 10:00 付款，算一下欠多少",
+            "合同约定每月 5 日 10:00 前付款，逾期怎么算",
+            "他每天早上 8 点到岗，算加班吗",
+            "法院一般每周几上午 9 点开庭",
+            "〈衡川重工诉沐禾贸易买卖合同纠纷〉的传票写的是几点开庭",
+            "Which hearings start at 9:00 every day?",
+            "The tenant pays every month on the 5th at 10:00; how much is overdue?",
+            "Is it legal to require staff to clock in at 8:30 every weekday?",
+            "这周我有哪些要盯的日期？",
+            "每周一都要开庭，帮我看看这份传票",
+            "每月租金怎么算",
+            "我每天 9:00 那条交办现在是什么状态",
+            "把每天 9:00 那条交办改成 10:00",
+            "把每天 9:00 那条交办停掉",
+            "每月 5 日付款，提醒函怎么写",
+            "每天早上 9 点我都在开庭，今天下午帮我看一下对方来函",
+            "对方每周五下午 5 点前要回复，帮我算一下还剩几天",
+            "上周你每天给我的清单里漏了什么",
+            "Every Monday at 9 am we have a team meeting; what should I prepare for this week's?",
+            "以后对方每发来新文件，先出摘要和风险清单"})
+    @DisplayName("(a) 不是重复词 + 钟点的请求（没给提示，或提示是旧规则给的）：正常答完也不补那句")
+    void notSetSentenceNeedsTheClockHint(String text) {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-a-" + Math.abs(text.hashCode()), "AGENT", text, AiMessage.from("回答。"));
+        System.out.println("[HINT] " + (notes(model.sent.get(0)) == 0 ? "none" : "old rule") + " | " + text);
+        assertEquals("{\"content\":\"回答。\"}", streamedText());
+        assertNoNotSetSentence();
+    }
+
+    private void runModel(String conversationId, StreamingChatLanguageModel model) {
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
+        AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+        request.setProjectId(1L);
+        request.setConversationId(conversationId);
+        request.setMessage(NOT_SET_ASK);
+        request.setModel(MODEL);
+        request.setMode("AGENT");
+        orchestrator.handleUserMessage(request, 7L);
+    }
+
+    @Test
+    @DisplayName("(b) 给了提示、律师中途停止：不补那句")
+    void notSetSentenceIsNotAddedToACancelledTurn() {
+        offerAssignments(true);
+        runModel("conv-b-cancel", new ScriptModel(List.of()) {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                assertEquals(1, notes(messages));
+                handler.onNext("这周要办的事");
+                orchestrator.setCancelled("conv-b-cancel");
+                handler.onComplete(Response.from(AiMessage.from("这周要办的事")));
+            }
+        });
+        assertTrue(sseEvents.contains("cancelled"), sseEvents.toString());
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("(b) 给了提示、这一轮出错：不补那句")
+    void notSetSentenceIsNotAddedToAFailedTurn() {
+        offerAssignments(true);
+        runModel("conv-b-fail", new ScriptModel(List.of()) {
+            @Override
+            public void generate(List<ChatMessage> messages, StreamingResponseHandler<AiMessage> handler) {
+                assertEquals(1, notes(messages));
+                handler.onNext("这周要办的事");
+                handler.onError(new IllegalStateException("boom"));
+            }
+        });
+        assertTrue(sseEvents.contains("error"), sseEvents.toString());
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("(c) 给了提示、出了确认卡：不补那句")
+    void notSetSentenceIsNotAddedWhenACardCameOut() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-c-card", "AGENT", NOT_SET_ASK, assignmentCall(CLOCK_ARGS));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertNotNull(askUserEvent());
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("(d) 给了提示、模型用 ask_user 或 <question> 反问，等律师回答：不补那句")
+    void notSetSentenceIsNotAddedWhileAQuestionIsPending() {
+        offerAssignments(true);
+        when(toolRegistry.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        ScriptModel model = runAs("conv-d-ask", "AGENT", NOT_SET_ASK, AiMessage.from(List.of(ToolExecutionRequest.builder().id("q1")
+                .name("ask_user").arguments("{\"question\":\"要列哪个案件的？\"}").build())), AiMessage.from("不该用到"));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertEquals(1, model.calls.get());
+        assertNotNull(askUserEvent());
+        runAs("conv-d-tag", "AGENT", NOT_SET_ASK, AiMessage.from("<question>要列哪个案件的？</question>"));
+        assertNoNotSetSentence();
+    }
+
+    @Test
+    @DisplayName("照那句话回「设成交办，每天 06:56」：下一轮给提示、带上读出的频率与时间，能出确认卡")
+    void theSuggestedReplyLeadsToACardWithTheSameSchedule() {
+        offerAssignments(true);
+        ScriptModel model = runAs("conv-reply", "AGENT", "设成交办，每天 06:56", assignmentCall(CLOCK_ARGS.replace("09:00", "06:56")));
+        assertEquals(1, notes(model.sent.get(0)));
+        assertTrue(anyMessageContains(model, "frequency=DAILY, timeOfDay=06:56"));
+        assertTrue(askUserEvent().contains("06:56"), askUserEvent());
+        assertNoNotSetSentence();
     }
 
     @ParameterizedTest

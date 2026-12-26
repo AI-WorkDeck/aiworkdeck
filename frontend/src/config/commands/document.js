@@ -39,7 +39,7 @@ export const DOCUMENT_COMMANDS = [
     label: { zh: 'AI 审校', 'zh-TW': 'AI 審校', en: 'AI Review' },
     menu: 'document', group: 1,
     type: 'checkbox', checked: 'aiReview',
-    when: ['workbench', 'docTab'],
+    when: ['workbench', 'docTab', 'notClient'],
     run: 'wb:toggleAiReview',
   },
 

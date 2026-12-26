@@ -80,10 +80,10 @@ class HostServiceRegistryTest {
         var e = assertThrows(IllegalArgumentException.class,
                 () -> registry.invoke("calendar", "list", 7L, 5L, Map.of("projectId", 9)));
         assertTrue(e.getMessage().contains("项目") || e.getMessage().contains("project"));
-        verify(tasks, never()).listByProject(any(), any(), any());
+        verify(tasks, never()).listByProjectFor(any(), any(), any(), any(), any());
 
         when(members.hasReadPermission(5L, 7L)).thenReturn(true);
-        when(tasks.listByProject(5L, null, null)).thenReturn(List.of(Map.of("id", 1)));
+        when(tasks.listByProjectFor(any(), eq(5L), any(), any(), any())).thenReturn(List.of(Map.of("id", 1)));
         assertTrue(registry.invoke("calendar", "list", 7L, 5L, Map.of()).contains("\"id\":1"));
     }
 
@@ -206,6 +206,20 @@ class HostServiceRegistryTest {
         doReturn(org.springframework.http.ResponseEntity.ok(Map.of("counts", Map.of(), "warnings", List.of())))
                 .when(controller).executeAs(any(), eq(7L), any());
         assertNull(com.checkba.service.ai.ToolRegistryNoticeAccess.userNoticeOf(reg.invoke("sensitive", "redact", 7L, null, Map.of("fileId", 3))));
+    }
+
+    /** The list behind the panel's buttons stays in the panel (dev-board#2801). */
+    @Test
+    void sensitivePreviewAnswersWithoutThePanelList() {
+        var controller = mock(com.checkba.controller.SensitiveController.class);
+        doReturn(org.springframework.http.ResponseEntity.ok(Map.of("counts", Map.of(), "warnings", List.of(), "text", "masked",
+                "suspects", Map.of("ID_CARD", 1), "suspectItems", List.of(Map.of("type", "ID_CARD", "value", "sample-value")))))
+                .when(controller).executeAs(any(), eq(7L), any());
+        for (String op : List.of("redact", "preview")) {
+            String out = withSensitive(controller).invoke("sensitive", op, 7L, null, Map.of("fileId", 3));
+            assertFalse(out.contains("sample-value") || out.contains("suspectItems"), op + ": " + out);
+            assertTrue(out.contains("ID_CARD"), op + " still reports the count");
+        }
     }
 
     @Test

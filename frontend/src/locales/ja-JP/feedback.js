@@ -7,6 +7,8 @@ export default {
   "back": "戻る",
   "close": "閉じる",
   "kindBug": "不具合",
+  "priorityReview": "優先して確認",
+  "reviewOverdue": "30日超過",
   "kindIdea": "提案",
   "placeholderBug": "どのような問題が起きましたか？どのような操作をしていましたか？（スクリーンショットを直接貼り付けられます）",
   "placeholderIdea": "どのような機能や改善をご希望ですか？（スクリーンショットを直接貼り付けられます）",

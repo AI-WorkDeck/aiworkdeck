@@ -41,6 +41,7 @@ class DocumentCheckpointServiceTest {
     private StorageService storage;
     private EditorBridgeService editorBridgeService;
     private DocumentCheckpointService service;
+    private com.checkba.service.ProjectMemberService members;
 
     private ProjectFile fileOf(Long id, String name, String path) {
         ProjectFile f = new ProjectFile();
@@ -59,7 +60,9 @@ class DocumentCheckpointServiceTest {
         editorBridgeService = mock(EditorBridgeService.class);
         when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenReturn("{\"success\":true}");
         when(editorBridgeService.isEditorConnected(anyString())).thenReturn(true);
-        service = new DocumentCheckpointService(projectFileService, storageServiceFactory, editorBridgeService, new com.fasterxml.jackson.databind.ObjectMapper());
+        members = mock(com.checkba.service.ProjectMemberService.class);
+        when(members.hasWritePermission(any(), any())).thenReturn(true);
+        service = new DocumentCheckpointService(projectFileService, storageServiceFactory, editorBridgeService, new com.fasterxml.jackson.databind.ObjectMapper(), members);
     }
 
     @Test
@@ -74,12 +77,12 @@ class DocumentCheckpointServiceTest {
         when(storage.load(org.mockito.ArgumentMatchers.contains("2_")))
                 .thenReturn(new ByteArrayResource("内容B".getBytes()));
 
-        service.ensureCheckpoint("conv-1", 1L);
-        service.ensureCheckpoint("conv-1", 2L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        service.ensureCheckpoint("conv-1", 2L, 7L);
 
         // 两个文件的快照都要存在——用 restore() 的行为反向验证：应同时覆盖 A 与 B，
         // 而不是只覆盖第一个文件（这正是修复前的故障现象）
-        String result = service.restore("conv-1");
+        String result = service.restore("conv-1", 7L);
 
         assertTrue(result.contains("A.docx"), "应包含第一个文件：" + result);
         assertTrue(result.contains("B.docx"), "应包含第二个文件，修复前这里会漏掉：" + result);
@@ -97,7 +100,7 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFile(1L)).thenReturn(file);
         when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
         when(storage.load(anyString())).thenReturn(new ByteArrayResource("baseline".getBytes()));
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         java.util.List<String> order = new java.util.ArrayList<>();
         doAnswer(inv -> { order.add("store"); return null; }).when(storage).save(eq(file.getFilePath()), any());
         when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv -> {
@@ -106,7 +109,7 @@ class DocumentCheckpointServiceTest {
             assertEquals(1L, params.get("fileId"));
             return "{\"success\":true}";
         });
-        assertTrue(service.restore("conv-1").contains("已将"));
+        assertTrue(service.restore("conv-1", 7L).contains("已将"));
         assertEquals(java.util.List.of("prepare", "store", "reload"), order);
     }
 
@@ -116,10 +119,10 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFile(1L)).thenReturn(file);
         when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
         when(storage.load(anyString())).thenReturn(new ByteArrayResource("baseline".getBytes()));
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any()))
                 .thenReturn("{\"error\":\"editor unavailable\"}");
-        assertTrue(service.restore("conv-1").startsWith("Error:"));
+        assertTrue(service.restore("conv-1", 7L).startsWith("Error:"));
         verify(storage, never()).save(eq(file.getFilePath()), any());
         var phases = org.mockito.ArgumentCaptor.forClass(java.util.Map.class);
         verify(editorBridgeService, times(2)).executeEditorCommand(eq("doc_checkpoint_restore"), phases.capture());
@@ -134,12 +137,12 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFile(1L)).thenReturn(file);
         when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
         when(storage.load(anyString())).thenReturn(new ByteArrayResource("baseline".getBytes()));
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv -> {
             java.util.Map<?, ?> params = inv.getArgument(1);
             return "reload".equals(params.get("phase")) ? "{\"error\":\"load failed\"}" : "{\"success\":true}";
         });
-        String result = service.restore("conv-1");
+        String result = service.restore("conv-1", 7L);
         assertTrue(result.startsWith("Error:"), result);
         assertFalse(result.contains("已完成重新加载"));
     }
@@ -150,9 +153,9 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("v1".getBytes());
 
-        service.ensureCheckpoint("conv-1", 1L);
-        service.ensureCheckpoint("conv-1", 1L); // 重复调用（同一文件的下一个修改类工具执行前也会调）
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        service.ensureCheckpoint("conv-1", 1L, 7L); // 重复调用（同一文件的下一个修改类工具执行前也会调）
+        service.ensureCheckpoint("conv-1", 1L, 7L);
 
         verify(projectFileService, times(1)).getFileBytes(1L);
         verify(storage, times(1)).save(any(), any());
@@ -165,12 +168,12 @@ class DocumentCheckpointServiceTest {
 
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("v1".getBytes());
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         assertTrue(service.hasCheckpoint("conv-1"));
 
         service.clearForNewRun("conv-1");
         assertFalse(service.hasCheckpoint("conv-1"), "新一轮开始应清空上一轮全部文件的快照");
-        assertTrue(service.restore("conv-1").startsWith("Error"), "清空后 restore 应回落到既有的无快照提示");
+        assertTrue(service.restore("conv-1", 7L).startsWith("Error"), "清空后 restore 应回落到既有的无快照提示");
     }
 
     @Test
@@ -178,7 +181,7 @@ class DocumentCheckpointServiceTest {
     void clearForNewRunDeletesUnderlyingStorageBlob() throws Exception {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("v1".getBytes());
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
 
         org.mockito.ArgumentCaptor<String> savedKey = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(storage).save(savedKey.capture(), any());
@@ -193,7 +196,7 @@ class DocumentCheckpointServiceTest {
     void clearForNewRunToleratesStorageDeleteFailure() throws Exception {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("v1".getBytes());
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         org.mockito.Mockito.doThrow(new RuntimeException("存储抖动"))
                 .when(storage).delete(any());
 
@@ -209,8 +212,8 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFileBytes(1L)).thenReturn("内容".getBytes());
         when(storage.load(any())).thenReturn(new ByteArrayResource("内容".getBytes()));
 
-        service.ensureCheckpoint("conv-1", 1L);
-        String result = service.restore("conv-1");
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        String result = service.restore("conv-1", 7L);
 
         assertTrue(result.contains("已将《合同.docx》恢复到本轮开始前的快照"), result);
         assertTrue(result.contains("编辑器已完成重新加载。这些文件的本轮修改（含修订）已丢弃"), result);
@@ -222,7 +225,7 @@ class DocumentCheckpointServiceTest {
             when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
             when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
             when(storage.load(anyString())).thenReturn(new ByteArrayResource("baseline".getBytes()));
-            service.ensureCheckpoint("conv-1", 1L);
+            service.ensureCheckpoint("conv-1", 1L, 7L);
             var token = new java.util.concurrent.atomic.AtomicReference<String>();
             doAnswer(inv -> {
                 assertTrue(service.restoreMayWrite("conv-1", 1L, token.get()), "storage call is still in flight");
@@ -245,7 +248,7 @@ class DocumentCheckpointServiceTest {
                 assertFalse(service.restoreMayWrite("conv-1", 1L, id), "lost editor ACK cannot retain a storage-write lock");
                 return "{\"error\":\"SSE disconnected\"}";
             });
-            assertTrue(service.restore("conv-1").startsWith("Error"));
+            assertTrue(service.restore("conv-1", 7L).startsWith("Error"));
             assertFalse(service.restoreMayWrite("conv-1", 1L, token.get()));
         }
     }
@@ -255,7 +258,7 @@ class DocumentCheckpointServiceTest {
     void cleanupExpiredCheckpointsRemovesOnlyExpiredOnes() throws Exception {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("v1".getBytes());
-        service.ensureCheckpoint("conv-old", 1L);
+        service.ensureCheckpoint("conv-old", 1L, 7L);
         org.mockito.ArgumentCaptor<String> savedKey = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(storage).save(savedKey.capture(), any());
 
@@ -274,7 +277,7 @@ class DocumentCheckpointServiceTest {
         // 未过期的另一会话不受影响
         when(projectFileService.getFile(2L)).thenReturn(fileOf(2L, "B.docx", "projects/1/B.docx"));
         when(projectFileService.getFileBytes(2L)).thenReturn("v2".getBytes());
-        service.ensureCheckpoint("conv-new", 2L);
+        service.ensureCheckpoint("conv-new", 2L, 7L);
         assertEquals(0, service.cleanupExpiredCheckpoints(System.currentTimeMillis()));
         assertTrue(service.hasCheckpoint("conv-new"));
         verify(storage, never()).delete(org.mockito.ArgumentMatchers.contains("conv-new"));
@@ -285,7 +288,7 @@ class DocumentCheckpointServiceTest {
     void cleanupToleratesStorageDeleteFailure() throws Exception {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("v1".getBytes());
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         org.mockito.Mockito.doThrow(new RuntimeException("存储抖动")).when(storage).delete(any());
 
         long expiredNow = System.currentTimeMillis() + DocumentCheckpointService.CHECKPOINT_TTL_MS + 1000;
@@ -296,11 +299,11 @@ class DocumentCheckpointServiceTest {
     @Test
     @DisplayName("用户撤销：没有快照直接报 NO_CHECKPOINT，不碰存储与编辑器")
     void userRestoreWithoutCheckpointTouchesNothing() throws Exception {
-        var result = service.restoreForUser("conv-none");
+        var result = service.restoreForUser("conv-none", 7L);
         assertEquals(DocumentCheckpointService.UserRestoreStatus.NO_CHECKPOINT, result.status());
         verify(storage, never()).save(anyString(), any());
         verify(editorBridgeService, never()).executeEditorCommand(anyString(), any());
-        assertTrue(service.describeCheckpoint("conv-none").isEmpty());
+        assertTrue(service.describeCheckpoint("conv-none", 7L).isEmpty());
     }
 
     @Test
@@ -310,11 +313,11 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFile(2L)).thenReturn(fileOf(2L, "B.docx", "projects/1/B.docx"));
         when(projectFileService.getFileBytes(anyLong())).thenReturn("baseline".getBytes());
         when(storage.load(anyString())).thenReturn(new ByteArrayResource("baseline".getBytes()));
-        service.ensureCheckpoint("conv-1", 1L);
-        service.ensureCheckpoint("conv-1", 2L);
-        assertEquals(2, service.describeCheckpoint("conv-1").size());
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        service.ensureCheckpoint("conv-1", 2L, 7L);
+        assertEquals(2, service.describeCheckpoint("conv-1", 7L).size());
 
-        var result = service.restoreForUser("conv-1");
+        var result = service.restoreForUser("conv-1", 7L);
 
         assertEquals(DocumentCheckpointService.UserRestoreStatus.DONE, result.status());
         assertEquals(java.util.Set.of("A.docx", "B.docx"), new java.util.HashSet<>(result.outcome().restored()));
@@ -332,7 +335,7 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
         when(storage.load(anyString())).thenReturn(new ByteArrayResource("baseline".getBytes()));
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv -> {
             java.util.Map<?, ?> params = inv.getArgument(1);
             return "prepare".equals(params.get("phase"))
@@ -340,7 +343,7 @@ class DocumentCheckpointServiceTest {
                     : "{\"success\":true}";
         });
 
-        var result = service.restoreForUser("conv-1");
+        var result = service.restoreForUser("conv-1", 7L);
 
         assertEquals(DocumentCheckpointService.UserRestoreStatus.DONE, result.status());
         assertTrue(result.outcome().restored().isEmpty());
@@ -357,10 +360,10 @@ class DocumentCheckpointServiceTest {
     void userRestoreWithoutConnectedEditorFailsFastAndTouchesNothing() throws Exception {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         when(editorBridgeService.isEditorConnected("conv-1")).thenReturn(false);
 
-        var result = service.restoreForUser("conv-1");
+        var result = service.restoreForUser("conv-1", 7L);
 
         assertEquals(DocumentCheckpointService.UserRestoreStatus.EDITOR_DISCONNECTED, result.status());
         verify(editorBridgeService, never()).executeEditorCommand(anyString(), any());
@@ -373,11 +376,11 @@ class DocumentCheckpointServiceTest {
     void editorTimeoutBecomesAUserFacingMessage() throws Exception {
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", "projects/1/A.docx"));
         when(projectFileService.getFileBytes(1L)).thenReturn("baseline".getBytes());
-        service.ensureCheckpoint("conv-1", 1L);
+        service.ensureCheckpoint("conv-1", 1L, 7L);
         when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any()))
                 .thenReturn(EditorBridgeService.TIMEOUT_RESULT_JSON);
 
-        var result = service.restoreForUser("conv-1");
+        var result = service.restoreForUser("conv-1", 7L);
 
         String error = result.outcome().failures().get(0).error();
         assertFalse(error.contains("不要重发") || error.contains("连锁超时"), error);
@@ -408,11 +411,11 @@ class DocumentCheckpointServiceTest {
         byte[] original = "\uFEFF# 案件笔记\r\n- 第一次开庭：12 月 3 日\r\n结尾没有换行".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         java.util.Map<String, byte[]> blobs = fakeStorage(7L, path, original);
 
-        service.ensureCheckpoint("conv-md", 7L);
+        service.ensureCheckpoint("conv-md", 7L, 7L);
         blobs.put(path, "# AI 改写后的笔记\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)); // write_file overwrite
         service.noteAiWrite("conv-md", 7L);
 
-        DocumentCheckpointService.UserRestoreResult r = service.restoreForUser("conv-md");
+        DocumentCheckpointService.UserRestoreResult r = service.restoreForUser("conv-md", 7L);
 
         assertEquals(DocumentCheckpointService.UserRestoreStatus.DONE, r.status());
         assertTrue(r.outcome().failures().isEmpty(), r.outcome().failures().toString());
@@ -428,13 +431,13 @@ class DocumentCheckpointServiceTest {
         when(projectFileService.getFile(7L)).thenReturn(fileOf(7L, "notes.md", path));
         java.util.Map<String, byte[]> blobs = fakeStorage(7L, path, "原文".getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
-        service.ensureCheckpoint("conv-md", 7L);
+        service.ensureCheckpoint("conv-md", 7L, 7L);
         blobs.put(path, "AI 写的".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         service.noteAiWrite("conv-md", 7L);
         byte[] userEdited = "AI 写的\n用户接着补的一段".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         blobs.put(path, userEdited); // 编辑器自动保存了用户的修改
 
-        DocumentCheckpointService.UserRestoreResult r = service.restoreForUser("conv-md");
+        DocumentCheckpointService.UserRestoreResult r = service.restoreForUser("conv-md", 7L);
 
         assertEquals(DocumentCheckpointService.UserRestoreStatus.DONE, r.status());
         assertTrue(r.outcome().restored().isEmpty(), r.outcome().restored().toString());
@@ -452,9 +455,9 @@ class DocumentCheckpointServiceTest {
         String path = "projects/1/A.docx";
         when(projectFileService.getFile(1L)).thenReturn(fileOf(1L, "A.docx", path));
         java.util.Map<String, byte[]> blobs = fakeStorage(1L, path, "before".getBytes());
-        service.ensureCheckpoint("conv-docx", 1L);
+        service.ensureCheckpoint("conv-docx", 1L, 7L);
         blobs.put(path, "autosaved after the AI edit".getBytes());
-        assertEquals(java.util.List.of("A.docx"), service.restoreForUser("conv-docx").outcome().restored());
+        assertEquals(java.util.List.of("A.docx"), service.restoreForUser("conv-docx", 7L).outcome().restored());
         org.junit.jupiter.api.Assertions.assertArrayEquals("before".getBytes(), blobs.get(path));
     }
 }

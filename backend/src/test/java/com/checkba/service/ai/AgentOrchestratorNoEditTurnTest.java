@@ -210,7 +210,7 @@ class AgentOrchestratorNoEditTurnTest {
             assertTrue(round.contains(READ), "只读工具照常下发：" + round);
         }
         verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
-        verify(checkpoints, never()).ensureCheckpoint(any(), any());
+        verify(checkpoints, never()).ensureCheckpoint(any(), any(), any());
         assertTrue(model.lastMessages.stream().anyMatch(m -> m instanceof dev.langchain4j.data.message.ToolExecutionResultMessage t
                 && t.text().equals(AgentOrchestrator.NO_EDIT_TOOL_REFUSAL)), "拒绝说明交回模型");
     }
@@ -311,18 +311,20 @@ class AgentOrchestratorNoEditTurnTest {
             return current.get() == null
                     ? "{\"error\": \"No active conversation. Please ensure a document is open.\"}" : "{\"success\":true}";
         });
+        var members = mock(com.checkba.service.ProjectMemberService.class);
+        when(members.hasWritePermission(any(), any())).thenReturn(true);
         DocumentCheckpointService real = new DocumentCheckpointService(files, factory, bridge,
-                new com.fasterxml.jackson.databind.ObjectMapper());
+                new com.fasterxml.jackson.databind.ObjectMapper(), members);
         orchestrator = build(real, bridge);
         List<String> results = new CopyOnWriteArrayList<>();
         when(toolRegistry.execute(eq("doc_restore_checkpoint"), any(), any())).thenAnswer(inv -> {
-            String out = real.restore("conv-real");
+            String out = real.restore("conv-real", 7L);
             results.add(out);
             return new ToolRegistry.ToolResult(out, null, !out.startsWith("Error"));
         });
         String args = "{\"confirmation\":\"discard_current_turn_changes\",\"reason\":\"用户要求不改\"}";
         run("conv-real", "把第3条地域补上越南", call("doc_restore_checkpoint", args));
-        real.ensureCheckpoint("conv-real", 1L); // 本轮第一次修改前建的快照
+        real.ensureCheckpoint("conv-real", 1L, 7L); // 本轮第一次修改前建的快照
         String card = null;
         for (int i = 0; i < sseEvents.size(); i++) if ("ask_user".equals(sseEvents.get(i))) card = sseData.get(i);
         String id = cn.hutool.json.JSONUtil.parseObj(card).getStr("id");
@@ -390,5 +392,133 @@ class AgentOrchestratorNoEditTurnTest {
             withDoc.userMessage = msg;
             assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(withDoc, AgentMode.AGENT), "开着文档也照样催查（复审 4）：" + msg);
         }
+    }
+
+    // ------------------------------------------------------------------ dev-board#2826：只要求标出问题的合同审查
+
+    /** 问题卡的回答：Question 一行是模型写的，里面的「修改」不算律师要求修改。 */
+    private static final String CARD_ANSWER = "<ask_user_answer id=\"ask-1\">\nQuestion: 立场不同，修改建议会不同。代表哪一方？\n"
+            + "Selected:\n- 代表甲方（买方）\nOther: 按你的判断直接审，直接在合同里标。\n</ask_user_answer>";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"审一下这份合同，把问题标出来。", "审查合同，只加批注，不要改正文", "审一下这份补充协议，把风险标注出来",
+            "帮我审合同，把问题标出来，修改建议写在批注", "审一下这份合同，标出需要修改的地方", "审查合同，标出风险，不要做任何修改",
+            "帮我审合同，指出问题，不要对正文做任何改动", "审一下这份增资协议，把问题标出来", "审查《股权补偿协议》，标出风险点",
+            "审一下 增补协议-改定版.docx，把问题标出来", "审查这份办公用房租赁合同，标出问题", "审查合同，只批注", "我们是买方，审一下这份合同，标出对我方不利的条款",
+            "Review this contract and flag the problems.", "Review the contract, comments only, don't change the text",
+            "Please review the attached agreement for the buyer and point out all risks. Do not amend.", "Check this lease and mark any issues for us"})
+    @DisplayName("只要求标出问题：认得出来，回答问题卡之后仍然算")
+    void markOnlyIsRecognised(String message) {
+        assertTrue(MarkOnlyRequest.matches(List.of(message), null), message);
+        assertTrue(MarkOnlyRequest.matches(List.of(message, CARD_ANSWER), null), message);
+    }
+
+    /** 任何一处多出来的话都要让律师拿到修改；这些句子大多来自复审时的试验。 */
+    @ParameterizedTest
+    @ValueSource(strings = {"审一下这份合同", "审查合同，用修订标出来", "审一下这份合同，把问题标出来并直接改掉", "审查合同，看看对方的批注",
+            "把问题标出来，错别字顺手改了", "标出问题，并把甲方名称换成华兴公司", "标出风险，再增加一条管辖条款", "标出问题，违约金降到10%",
+            "指出问题，能优化的直接优化", "指出问题后帮我修", "标出问题后修改", "标出问题后直接修正", "把违约金调到5%标出来", "做批注和修订",
+            "标出问题，发现不对直接改", "有问题别客气直接改，标出来", "标出问题，不合理的改掉", "标出问题，不需要的条款改一下", "标出问题，别处的错字改过来",
+            "标出问题，加条款", "标出问题，划掉第8条", "标出问题，管辖弄成上海", "标出问题，违约金定为5%", "审一下，标出问题，出个修订版",
+            "Review this agreement and mark up the changes", "Flag the issues and fix the typos", "Please mark it up for the buyer",
+            "Flag the risks and add a governing law clause", "Flag issues and tighten the indemnity", "Fix any issues you flag",
+            "Review this contract and mark your changes", "annotate your edits", "resolve every issue you flag", "Flag the issues and draft the clauses",
+            "Flag the issues, don't hesitate to change the wording", "Flag problems and strike clause 8",
+            "标出问题，这个改成对我方有利的条款", "标出问题，把这个违约金降低一半写进合同", "标出问题，这份帮我重写成有利于我方的合同",
+            "标出问题后直接修改股权转让协议.docx", "标出问题，补充合同条款", "标出问题，请补充协议条款", "标出问题，直接补充协议内容", "标出问题 修订股权转让协议.docx", "标出问题，把修改意见直接上正文", "标出问题，把风险都给对方", "标出问题，把甲方标为乙方", "标出问题，修改建议放在正文里",
+            "Flag the issues and act on them", "Flag the issues and comment out the clauses"})
+    @DisplayName("没有限定方式、或还有任何别的要求：不算只标注")
+    void anythingElseIsNotMarkOnly(String message) {
+        assertFalse(MarkOnlyRequest.matches(List.of(message), null), message);
+    }
+
+    @Test
+    @DisplayName("先只要求标注、后来又要求改：从那时起可以改")
+    void laterWishToChangeCounts() {
+        assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来", CARD_ANSWER, "第三条改成30天"), null));
+    }
+
+    private void contractReviewActive() {
+        var skill = new com.checkba.service.ai.skill.SkillDefinition();
+        skill.setId("contract-review");
+        when(skillRouter.activeSkills(any())).thenReturn(List.of(new SkillRouter.ActiveSkill(skill, "合同审查", SkillRouter.SOURCE_AUTO)));
+        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(java.util.stream.Stream.of(READ, WRITE, "doc_add_comment")
+                .map(n -> ToolSpecification.builder().name(n).description(n).build()).toList());
+        when(toolRegistry.changesExistingFiles("doc_add_comment")).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("只标注的合同审查：改正文的工具不下发、点名也不执行；批注照写")
+    void markOnlyReviewKeepsTheText() {
+        contractReviewActive();
+        ScriptModel model = run("c-mark", "审一下这份合同，把问题标出来。", call(WRITE, "{}"), call("doc_add_comment", "{}"), AiMessage.from("<final>已标注</final>"));
+        assertFalse(model.offered.get(0).contains(WRITE));
+        assertTrue(model.offered.get(0).contains("doc_add_comment"));
+        assertTrue(model.lastMessages.toString().contains("按批注修改"), "要告诉律师怎么拿到修改");
+        verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
+        verify(toolRegistry).execute(eq("doc_add_comment"), any(), any());
+    }
+
+    @Test
+    @DisplayName("只标注的合同审查：不派子任务（子任务的工具不受本轮限制）")
+    void markOnlyReviewSendsNoSubtask() {
+        contractReviewActive();
+        run("c-sub", "审一下这份合同，把问题标出来。", call("dispatch_subtask", "{}"), AiMessage.from("<final>已标注</final>"));
+        verify(toolRegistry, never()).execute(eq("dispatch_subtask"), any(), any());
+    }
+
+    @Test
+    @DisplayName("没有限定方式的合同审查：照旧可以修订")
+    void openReviewMayStillRevise() {
+        contractReviewActive();
+        ScriptModel model = run("c-open", "审一下这份合同", call(WRITE, "{}"), AiMessage.from("<final>已修订</final>"));
+        assertTrue(model.offered.get(0).contains(WRITE));
+        verify(toolRegistry).execute(eq(WRITE), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"买方", "代表甲方", "甲", "上海那家", "恒嘉供应链管理有限公司", "我们是买方，重点看风险", "买方，不要改正文", "中立", "都行",
+            "The buyer", "party A, thanks", "We represent the landlord."})
+    @DisplayName("直接打字回答「代表哪一方」：原来的只标注仍然算数")
+    void typedReplyKeepsMarkOnly(String reply) {
+        assertTrue(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"买方，有问题的直接改", "买方，违约金统一到万分之五", "甲方名称换成华兴公司", "按你的建议处理", "甲方，违约金定为5%", "把管辖弄成上海",
+            "划掉第8条", "把第3条的地域写上越南", "都行，出个修订版", "按你说的改", "Buyer. Please fix the typos too", "The buyer, and update clause 5",
+            "Buyer, and set the term to five years", "Buyer. Make the cap 10%", "strike clause 8", "reduce the penalty to 5%", "直接改合同.docx", "帮我修订偏向我们这边", "责任全推给对方公司", "直接redline给我们公司", "乙方应为华兴公司", "更正为华兴有限公司",
+            "变更为华兴有限公司", "乙方更名华兴有限公司", "补上担保人华兴有限公司", "风险转移至华兴有限公司", "重拟一版保护华兴有限公司", "起草一版有利于华兴有限公司",
+            "丙方也列上华兴有限公司", "放宽期限支持华兴那家", "管辖挪到华兴那家", "乙方名称少了有限两字应是华兴有限公司", "Now translate it into English"})
+    @DisplayName("回答里还有别的要求：照做")
+    void typedReplyWithAnythingElseLiftsIt(String reply) {
+        assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
+    }
+
+    /** 上一轮停在「代表哪一方」上，这一轮直接打字；技能不会因为这句话重新生效。 */
+    private ScriptModel typedAnswer(String conversationId, String reply, List<String> askedInstructions) {
+        contractReviewActive();
+        when(skillRouter.activeSkills(any())).thenReturn(List.of());
+        AgentInboxService inbox = mock(AgentInboxService.class);
+        when(inbox.openQuestion(eq(conversationId), eq(1L), eq(7L), any())).thenReturn(
+                new AgentInboxService.Clarification(askedInstructions, List.of("contract-review"), null, null));
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "inboxService", inbox);
+        return run(conversationId, reply, call(WRITE, "{}"), AiMessage.from("<final>完成</final>"));
+    }
+
+    @Test
+    @DisplayName("没点问题卡、直接打「买方」：改正文的工具仍不下发、不执行")
+    void typedAnswerKeepsTheText() {
+        ScriptModel model = typedAnswer("c-typed", "买方", List.of("审一下这份合同，把问题标出来。"));
+        assertFalse(model.offered.get(0).contains(WRITE));
+        verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
+    }
+
+    @Test
+    @DisplayName("打字回答里要求改、或原来就要求改：照改")
+    void typedAnswerMayAskForChanges() {
+        assertTrue(typedAnswer("c-typed-2", "买方，有问题的直接改", List.of("审一下这份合同，把问题标出来。")).offered.get(0).contains(WRITE));
+        assertTrue(typedAnswer("c-typed-3", "买方", List.of("审一下这份合同，有问题就修订")).offered.get(0).contains(WRITE));
+        verify(toolRegistry, times(2)).execute(eq(WRITE), any(), any());
     }
 }

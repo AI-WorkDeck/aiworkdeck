@@ -3,9 +3,12 @@
 
 package com.checkba.controller;
 
+import com.checkba.exception.ProjectReadForbiddenException;
+import com.checkba.exception.ProjectWriteForbiddenException;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
 import com.checkba.service.ProjectMemberService;
+import com.checkba.service.ProjectNextStepService;
 import com.checkba.service.ProjectOverviewService;
 import com.checkba.service.ProjectProfileService;
 import com.checkba.service.task.ProjectTaskService;
@@ -13,6 +16,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -55,17 +59,20 @@ public class ProjectOverviewController {
     private final ProjectProfileService projectProfileService;
     private final ProjectAiMessageService projectAiMessageService;
     private final ProjectTaskService projectTaskService;
+    private final ProjectNextStepService nextStepService;
 
     public ProjectOverviewController(ProjectMemberService projectMemberService,
                                      ProjectOverviewService overviewService,
                                      ProjectProfileService projectProfileService,
                                      ProjectAiMessageService projectAiMessageService,
-                                     ProjectTaskService projectTaskService) {
+                                     ProjectTaskService projectTaskService,
+                                     ProjectNextStepService nextStepService) {
         this.projectMemberService = projectMemberService;
         this.overviewService = overviewService;
         this.projectProfileService = projectProfileService;
         this.projectAiMessageService = projectAiMessageService;
         this.projectTaskService = projectTaskService;
+        this.nextStepService = nextStepService;
     }
 
     /**
@@ -82,7 +89,7 @@ public class ProjectOverviewController {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
         if (projectId == null || !projectMemberService.hasReadPermission(projectId, userId)) {
-            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You don't have permission to access this project"));
+            throw new ProjectReadForbiddenException();
         }
         return userId;
     }
@@ -96,7 +103,7 @@ public class ProjectOverviewController {
         if (projectId == null
                 || !projectMemberService.hasWritePermission(projectId, userId)
                 || projectMemberService.isClient(projectId, userId)) {
-            throw new IllegalArgumentException(LangText.of("无权修改该项目", "You don't have permission to modify this project"));
+            throw new ProjectWriteForbiddenException();
         }
         return userId;
     }
@@ -106,14 +113,16 @@ public class ProjectOverviewController {
     public ResponseEntity<Map<String, Object>> overviewStats(
             @PathVariable Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
-        return ok(overviewService.stats(projectId));
+        Long userId = requireRead(projectId, sessionId);
+        return ok(overviewService.stats(projectId, userId));
     }
 
     /**
      * 日程与任务。B 期实现：换真查询，路径与响应形状一行不改，前端零改动。
      * 任务 CRUD 在 TaskController(/api/tasks)，这条列表端点仍留在
      * /api/projects/{projectId}/tasks，不迁移。
+     *
+     * 不拒 CLIENT，但客户只见标题、状态、日期（用户 2026-12-23 决定，过滤在 ProjectTaskService.forViewer）。
      *
      * from/to 可选（ISO 日期区间过滤），缺省不限，按 dueDate asc（dueTime asc nulls first）排序。
      */
@@ -132,7 +141,7 @@ public class ProjectOverviewController {
 
     /**
      * 单项目事项概览计数（dev-board#895）：{overdue, today, week, nextDue}，形状同 GET /api/calendar/summary。
-     * 工作台 rail「日程」徽标用。读权限，不拒 CLIENT（与 /tasks 同口径）。
+     * 工作台 rail「日程」徽标用。读权限，不拒 CLIENT（与 /tasks 同口径：客户只见标题、状态、日期，看不到由「下一步」记下的事项）。
      */
     @GetMapping("/tasks/summary")
     public ResponseEntity<Map<String, Object>> tasksSummary(
@@ -144,17 +153,22 @@ public class ProjectOverviewController {
 
     // ==================== 项目档案 ====================
 
-    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT。 */
+    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT，但「下一步」只给律师（给客户的回包里没有这一项）。 */
     @GetMapping("/profile")
     public ResponseEntity<Map<String, Object>> getProfile(
             @PathVariable Long projectId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
-        requireRead(projectId, sessionId);
-        List<Map<String, Object>> fields = projectProfileService.getProfile(projectId);
+        Long userId = requireRead(projectId, sessionId);
+        List<Map<String, Object>> fields = projectProfileService.getProfileFor(userId, projectId);
         return ok(Map.of("fields", fields));
     }
 
-    /** 档案手填单字段（A 期唯一的写入通道）。value 为空即清空该字段。 */
+    /**
+     * 档案手填单字段（A 期唯一的写入通道）。value 为空即清空该字段。
+     *
+     * body 里出现 expected 这个键（值可为 null = 我看到的是没填过）就先比对库里的值，不同则不写，
+     * 回 reason=PROFILE_CHANGED 与该字段的现状；不带这个键的是旧客户端，照原样直接写。
+     */
     @PutMapping("/profile/{fieldKey}")
     public ResponseEntity<Map<String, Object>> saveProfileField(
             @PathVariable Long projectId,
@@ -163,13 +177,38 @@ public class ProjectOverviewController {
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         requireWrite(projectId, sessionId);
         String value = body == null ? null : body.get("value");
+        if (body != null && body.containsKey("expected")) {
+            return ok(projectProfileService.saveUserFieldIfUnchanged(projectId, fieldKey, value, body.get("expected")));
+        }
         return ok(projectProfileService.saveUserField(projectId, fieldKey, value));
+    }
+
+    /** 手填的下一步标为完成。body: {expected, taskUid}；taskUid 由客户端生成，重发同一个不会记第二条。返回 {field, task}。 */
+    @PostMapping("/profile/nextStep/complete")
+    public ResponseEntity<Map<String, Object>> completeNextStep(
+            @PathVariable Long projectId,
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = requireWrite(projectId, sessionId);
+        Map<String, String> b = body == null ? Map.of() : body;
+        return ok(nextStepService.complete(projectId, userId, b.get("expected"), b.get("taskUid")));
+    }
+
+    /** 撤销上一条。body: {taskUid, value}，value 是原文。返回 {field, taskKept}。 */
+    @PostMapping("/profile/nextStep/restore")
+    public ResponseEntity<Map<String, Object>> restoreNextStep(
+            @PathVariable Long projectId,
+            @RequestBody(required = false) Map<String, String> body,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        requireWrite(projectId, sessionId);
+        Map<String, String> b = body == null ? Map.of() : body;
+        return ok(nextStepService.restore(projectId, b.get("taskUid"), b.get("value")));
     }
 
     // ==================== 会话列表 ====================
 
     /**
-     * 项目级 AI 对话历史（列表层，项目全员可见）。
+     * 项目级 AI 对话历史（列表层，项目里的律师都可见，客户不可见）。
      *
      * 与 user-scoped 的 GET /api/ai/conversations 是两条独立通道，后者一行不改。
      * 那条在无 session 时静默返回空数组（会被误诊成前端 bug）；这条必须抛「未登录」。
@@ -188,6 +227,10 @@ public class ProjectOverviewController {
             @RequestParam(required = false) String beforeId,
             @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
         Long userId = requireRead(projectId, sessionId);
+        // 客户不使用工作台的 AI，也不看律师的对话标题
+        if (projectMemberService.isClient(projectId, userId)) {
+            throw new IllegalArgumentException(LangText.of("无权访问该项目", "You don't have permission to access this project"));
+        }
         return ok(projectAiMessageService.listProjectConversations(projectId, before, beforeId, limit, userId));
     }
 

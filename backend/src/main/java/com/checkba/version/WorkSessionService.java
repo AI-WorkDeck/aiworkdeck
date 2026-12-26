@@ -3,6 +3,7 @@
 
 package com.checkba.version;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.AppLanguageScope;
@@ -1470,7 +1471,7 @@ public class WorkSessionService {
                 sessionRepository.save(s);
                 deleteMergedBranchQuietly(projectId, s.getBranchName());
                 log.info("结束一段工作: project={}, branch={}, title={}",
-                        projectId, s.getBranchName(), finalTitle);
+                        projectId, s.getBranchName(), LogSafe.chars(finalTitle));
                 retryPendingIngest(projectId);
                 publishMainlineMerged(projectId);
                 return new SessionEndResult(outcome.mergeSha(), null, null);
@@ -1535,7 +1536,7 @@ public class WorkSessionService {
             return new SessionEndResult(null, LangText.of("本次工作没有任何改动，未生成版本", "This work session had no changes, so no version was created"), null);
         }
         log.info("在稿上结束一段工作: project={}, branch={}, title={}",
-                projectId, draft.map(WorkSession::getBranchName).orElse("?"), finalTitle);
+                projectId, draft.map(WorkSession::getBranchName).orElse("?"), LogSafe.chars(finalTitle));
         return new SessionEndResult(sha, null, null);
     }
 
@@ -1568,7 +1569,7 @@ public class WorkSessionService {
         sessionRepository.save(s);
         deleteMergedBranchQuietly(projectId, s.getBranchName());
         retryPendingIngest(projectId);
-        log.info("结束一段工作（真合并）: project={}, title={}", projectId, s.getTitle());
+        log.info("结束一段工作（真合并）: project={}, title={}", projectId, LogSafe.chars(s.getTitle()));
         publishMainlineMerged(projectId);
         return new SessionEndResult(sha, null, null);
     }
@@ -1871,7 +1872,7 @@ public class WorkSessionService {
             s.setTitle(draftName);
             s.setUserId(userId);
             WorkSession saved = sessionRepository.save(s);
-            log.info("另起一稿: project={}, branch={}, name={}", projectId, branch, draftName);
+            log.info("另起一稿: project={}, branch={}, name={}", projectId, branch, LogSafe.chars(draftName));
 
             return new DraftCreateResult(saved, new LineSwitchResult(branch, affected));
         } finally {
@@ -2026,7 +2027,7 @@ public class WorkSessionService {
                 // 这不是「有冲突等着律师三选一」——既没有 MERGE_HEAD 也没有冲突索引，
                 // 后面的自裁/裁决路径一步都走不通，必须显式失败，不能误当自裁路径。
                 log.warn("采纳没能开始: project={}, branch={}, conflicts={}",
-                        projectId, draft.getBranchName(), outcome.conflictingPaths());
+                        projectId, draft.getBranchName(), outcome.conflictingPaths().size());
                 throw VersionException.userFacing(LangText.of("这次采纳没能开始，请稍后重试", "This adoption couldn't get started — please try again later"));
             }
             if (conflicts.isEmpty()) {
@@ -2150,7 +2151,7 @@ public class WorkSessionService {
             draft.setEndedAt(LocalDateTime.now());
             sessionRepository.save(draft);
             log.info("放弃一稿: project={}, branch={}, name={}",
-                    projectId, draft.getBranchName(), draft.getTitle());
+                    projectId, draft.getBranchName(), LogSafe.chars(draft.getTitle()));
             return result;
         } finally {
             lock.unlock();
@@ -2205,7 +2206,7 @@ public class WorkSessionService {
         List<Long> affected = mergeAffected(projectId, extraAffected, mainTipBefore, "HEAD");
 
         log.info("采纳一稿: project={}, branch={}, name={}, sha={}",
-                projectId, draft.getBranchName(), draft.getTitle(), sha);
+                projectId, draft.getBranchName(), LogSafe.chars(draft.getTitle()), sha);
         return new AdoptOutcome(true, sha, List.of(), affected, null);
     }
 
@@ -2221,7 +2222,7 @@ public class WorkSessionService {
         sessionRepository.save(draft);
         repoService.deleteBranch(projectId, draft.getBranchName(), true);
         log.info("采纳一稿但没有实质内容，未生成版本: project={}, branch={}, name={}",
-                projectId, draft.getBranchName(), draft.getTitle());
+                projectId, draft.getBranchName(), LogSafe.chars(draft.getTitle()));
         return new AdoptOutcome(true, null, List.of(), List.of(),
                 LangText.of("这一稿没有任何改动，未生成版本", "This draft had no changes, so no version was created"));
     }

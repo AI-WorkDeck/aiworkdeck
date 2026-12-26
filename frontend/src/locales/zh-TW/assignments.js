@@ -55,10 +55,10 @@ export default {
   },
   month: {
     ofCap: "本月已花 {spent} / 上限 {cap}",
-    aboutOfCap: "本月約已花 {spent} / 上限 {cap}",
+    aboutOfCap: "本月已花約 {spent} / 上限 {cap}",
     capOnly: "每月上限 {cap}",
     spent: "本月已花 {spent}",
-    spentAbout: "本月約已花 {spent}",
+    spentAbout: "本月已花約 {spent}",
     unknownOfCap: "本月花費結算中 / 上限 {cap}",
     unconfirmed: "含 {count} 次未確認的運行，暫按估算計",
     matterTotal: "本月交辦花費 {spent}",

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
@@ -34,7 +35,7 @@ public class DynamicContentRetriever implements ContentRetriever {
     public List<Content> retrieve(Query query) {
         String projectId = ProjectContextHolder.getProjectId();
         if (projectId != null) {
-            log.debug("Retrieving content for project: {} query: {}", projectId, query.text());
+            log.debug("Retrieving content for project: {} query: {}", projectId, LogSafe.chars(query.text()));
             ContentRetriever retriever = projectRagService.getRetrieverForProject(projectId);
             return retriever.retrieve(query);
         }

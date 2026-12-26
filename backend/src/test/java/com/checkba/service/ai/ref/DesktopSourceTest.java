@@ -85,6 +85,10 @@ class DesktopSourceTest {
                 .isInstanceOf(RefSourceException.class)
                 .hasMessageContaining("离线")
                 .hasMessageContaining("最后在线 2026-09-18 10:05");
+        // 与对话里的「现在」同一个时区（dev-board#2588）
+        org.springframework.test.util.ReflectionTestUtils.setField(src, "userClock",
+                new com.checkba.service.UserClock(false, "intl"));
+        assertThatThrownBy(() -> src.read(q, "dev1:42:合同/A.docx", null)).hasMessageContaining("最后在线 2026-09-18 02:05");
         verifyNoInteractions(store);
     }
 

@@ -4,13 +4,13 @@
   <div
     class="process-card"
     :class="{
-      'is-expanded': (isExpanded || isHeadless),
+      'is-expanded': (isExpanded || noHeader),
       'is-system-actions': isSystemActions,
       'headless-process': isHeadless
     }"
   >
     <!-- Header Area -->
-    <div class="process-header" @click="toggle" v-if="!isHeadless">
+    <div class="process-header" @click="toggle" v-if="!noHeader">
       <div class="left">
         <div class="header-icon-wrapper">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="header-action-icon">
@@ -33,7 +33,7 @@
       </div>
     </div>
 
-    <div class="process-body" v-if="isExpanded || isHeadless">
+    <div class="process-body" v-if="isExpanded || noHeader">
       <!-- Items List -->
       <div class="items-list" v-if="renderItems.length > 0">
         <div v-for="(item, idx) in renderItems" :key="idx" class="process-item">
@@ -102,7 +102,7 @@
                                </svg>
                             </div>
                          </div>
-                         <div class="tool-status">
+                         <div v-if="noHeader || !soleTool" class="tool-status">
                               <span v-if="item.status === 'loading'" class="status-loading">{{ $t('chat.toolCalling') }}</span>
                               <span v-else-if="item.status === 'success'" class="status-success">{{ $t('chat.done') }}</span>
                               <span v-else class="status-error">{{ $t('chat.statusError') }}</span>
@@ -192,6 +192,13 @@ const processTitle = computed(() => {
     }
     return title
 })
+
+// 只有一次工具调用的卡（思考不算）：标题就是那个工具名时不要头部，只留那一行；标题不同时状态只在头部写一次
+const soleTool = computed(() => {
+    const items = (props.process.items || []).filter(item => item.type !== 'thinking')
+    return items.length === 1 && items[0].type === 'tool' ? items[0] : null
+})
+const noHeader = computed(() => isHeadless.value || (!!soleTool.value && formatToolLabel(soleTool.value) === processTitle.value))
 
 const isFinished = computed(() => {
     // 有任何条目仍在进行中（步骤 doing / 工具 loading / 思考 thinking）都算未完成

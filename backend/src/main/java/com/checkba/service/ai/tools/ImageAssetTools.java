@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package com.checkba.service.ai.tools;
 
+import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ImageAssetGeneration;
 import com.checkba.repository.ImageAssetGenerationRepository;
 import com.checkba.service.LangText;
@@ -160,6 +161,8 @@ public class ImageAssetTools implements AgentToolComponent {
             return new org.springframework.transaction.support.TransactionTemplate(transactions)
                     .execute(status -> importGeneration(generationId));
         } catch (Exception e) {
+            // 图已生成，只是存不进项目：说清原因，任务记录仍在，有空间后再查同一个任务即可
+            if (NewFileFailure.outOfSpace(e)) return NewFileFailure.error(e);
             return error();
         }
     }
@@ -243,7 +246,7 @@ public class ImageAssetTools implements AgentToolComponent {
                                             if (status == STATUS_COMMITTED) return;
                                             try { quota.removeRolledBackFile(projectId, key); }
                                             catch (Exception cleanupError) {
-                                                log.error("Asset rollback could not remove new file: {}", key, cleanupError);
+                                                log.error("Asset rollback could not remove new file: {}", LogSafe.chars(key), cleanupError);
                                             }
                                         }
                                     });

@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.service.ai.tools.AgentToolComponent;
@@ -643,7 +644,7 @@ public class ToolRegistry {
                     .description(pluginService.localize(pluginId, tool.getDescription()))
                     .parameters(declaredParameters(tool)).build());
         } catch (RuntimeException invalid) {
-            log.warn("Declared tool {} of plugin {} skipped: {}", tool.getName(), pluginId, invalid.getMessage());
+            log.warn("Declared tool {} of plugin {} skipped: {}", tool.getName(), pluginId, LogSafe.chars(invalid.getMessage()));
             return null;
         }
     }
@@ -925,7 +926,7 @@ public class ToolRegistry {
         try {
             return isAssistantChat(projectId) ? com.checkba.service.assistant.AssistantChatPolicy.refusalFor(resolved) : null;
         } catch (RuntimeException e) {
-            log.warn("Could not tell whether project {} is an assistant workspace; tool '{}' not run", projectId, resolved, e);
+            log.warn("Could not tell whether project {} is an assistant workspace; tool '{}' not run", projectId, resolved, LogSafe.trace(e));
             return scopeUnknown();
         }
     }
@@ -946,7 +947,7 @@ public class ToolRegistry {
             if (inAssistantList(spec.name()) && builtinTools.containsKey(spec.name())) specs.put(spec.name(), assistantSpec(spec));
         }
         for (String name : new java.util.TreeSet<>(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS)) {
-            if (builtinTools.containsKey(name)) resolve(name, conversationId).ifPresent(t -> specs.put(name, t.spec()));
+            if (inAssistantList(name) && builtinTools.containsKey(name)) resolve(name, conversationId).ifPresent(t -> specs.put(name, t.spec()));
         }
         return new ArrayList<>(specs.values());
     }
@@ -1023,7 +1024,7 @@ public class ToolRegistry {
             return bean.isAvailable();
         } catch (Exception e) {
             log.warn("isAvailable() threw for {}, treating the component as available",
-                    bean.getClass().getSimpleName(), e);
+                    bean.getClass().getSimpleName(), LogSafe.trace(e));
             return true;
         }
     }
@@ -1250,7 +1251,7 @@ public class ToolRegistry {
                 }
             } catch (Exception e) {
                 log.warn("currentlyUnusableTools() threw for {}, ignoring it",
-                        bean.getClass().getSimpleName(), e);
+                        bean.getClass().getSimpleName(), LogSafe.trace(e));
             }
         }
         return all;
@@ -1361,7 +1362,7 @@ public class ToolRegistry {
                         pluginToolCache.put(name, registered);
                         return Optional.of(registered);
                     } catch (Exception e) {
-                        log.error("Failed to resolve plugin tool {}: {}", name, e.getMessage());
+                        log.error("Failed to resolve plugin tool {}: {}", name, LogSafe.why(e));
                     }
                 }
             }
@@ -1390,6 +1391,11 @@ public class ToolRegistry {
         } finally {
             audit(dispatchName(name), argsJson, ctx, source, result, started);
         }
+    }
+
+    /** 插件自己的代码（能经宿主读项目文件，读了哪些看不出来）。 */
+    public boolean runsPluginCode(String name) {
+        return resolve(name).map(RegisteredTool::fromPlugin).orElse(false);
     }
 
     // 审计（agent-app-control C8）：只记工具名与参数摘要，绝不记参数值/输出（律师保密）。
@@ -1437,11 +1443,11 @@ public class ToolRegistry {
                 try {
                     activityLogService.logActivity(userId, "ai_tool", null, name, durationMs, metaJson, projectId);
                 } catch (Exception e) {
-                    log.warn("Tool audit write failed for '{}': {}", name, e.toString());
+                    log.warn("Tool audit write failed for '{}': {}", name, LogSafe.why(e));
                 }
             });
         } catch (Exception e) {
-            log.warn("Tool audit failed for '{}': {}", name, e.toString());
+            log.warn("Tool audit failed for '{}': {}", name, LogSafe.why(e));
         }
     }
 
@@ -1461,6 +1467,44 @@ public class ToolRegistry {
         return renamed != null ? renamed : resolved;
     }
 
+    private com.checkba.service.ProjectMemberService projectMembers;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProjectMembers(com.checkba.service.ProjectMemberService projectMembers) {
+        this.projectMembers = projectMembers;
+    }
+
+    /** 会话项目的工作成员（项目角色里的客户不算）。没有项目或没有用户的调用由工具自己处理。 */
+    private boolean worksOnProject(ToolContext ctx) {
+        if (projectMembers == null || ctx == null || ctx.projectId() == null || ctx.userId() == null) return true;
+        return projectMembers.hasReadPermission(ctx.projectId(), ctx.userId())
+                && !projectMembers.isClient(ctx.projectId(), ctx.userId());
+    }
+
+    /** 每个工具要的权限与编号参数的核对，按 {@link com.checkba.service.ai.tools.ToolAccessTable} 执行。手工 new 的测试可不给。 */
+    private com.checkba.service.ai.tools.ToolAccessPolicy accessPolicy;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public void setAccessPolicy(com.checkba.service.ai.tools.ToolAccessPolicy accessPolicy) {
+        this.accessPolicy = accessPolicy;
+    }
+
+    /**
+     * 这个人在这个项目里能不能用这个工具；null = 能。内置工具与插件 JAR 工具在这里判；
+     * 声明式插件工具与 MCP 按各自的目标项目判（HostServiceRegistry / PluginMcpService / UserMcpConnectionService）。
+     */
+    public String accessRefusal(String name, String conversationId, Long projectId, Long userId) {
+        if (accessPolicy == null) return null;
+        String resolved = dispatchName(name);
+        return resolve(resolved, conversationId).map(t -> accessRefusal(resolved, t, projectId, userId)).orElse(null);
+    }
+
+    private String accessRefusal(String resolvedName, RegisteredTool tool, Long projectId, Long userId) {
+        if (accessPolicy == null || tool.bean() instanceof com.checkba.service.ai.mcp.PluginMcpService
+                || tool.bean() instanceof com.checkba.service.plugin.HostServiceRegistry) return null;
+        return accessPolicy.refusal(tool.fromPlugin() ? null : resolvedName, projectId, userId);
+    }
+
     private ToolResult doExecute(String name, String argsJson, ToolContext ctx) {
         String resolvedName = TOOL_NAME_ALIASES.getOrDefault(name, name);
         String sameArgsTarget = com.checkba.service.ai.tools.ToolShims.sameArgsTarget(resolvedName);
@@ -1469,6 +1513,10 @@ public class ToolRegistry {
             return r.found()
                     ? new ToolResult(com.checkba.service.ai.tools.ToolShims.hint(r.output(), resolvedName), r.tool(), true)
                     : r;
+        }
+        // 所有工具共用的一道项目闸：新工具不必自己记得查。每次调用现查，对话中途移出或改了角色立即生效
+        if (!worksOnProject(ctx)) {
+            return new ToolResult("Error: " + LangText.of("这个项目当前不可用。", "This project is not available."), null, true);
         }
         // 助理对话：在 MCP、声明工具、插件各条分支之前判，名单以外一律到此为止
         String outsideAssistantList = ctx == null ? null : assistantChatRefusal(resolvedName, ctx.projectId());
@@ -1479,7 +1527,7 @@ public class ToolRegistry {
                 return new ToolResult(unknownToolMessage(resolvedName), null, false);
             RegisteredTool registered = new RegisteredTool(userMcpService, null, binding.specification(), null, false);
             try {
-                return new ToolResult(userMcpService.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(argsJson)), ctx), registered, true);
+                return new ToolResult(userMcpService.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(resolvedName, argsJson)), ctx), registered, true);
             } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
                 return new ToolResult("Error: " + e.code() + ": " + e.getMessage(), registered, true);
             } catch (IllegalArgumentException e) {
@@ -1498,7 +1546,7 @@ public class ToolRegistry {
         RegisteredTool tool = toolOpt.get();
         if (tool.bean() instanceof com.checkba.service.ai.mcp.PluginMcpService mcp) {
             try {
-                return new ToolResult(mcp.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(argsJson)), ctx), tool, true);
+                return new ToolResult(mcp.callAgent(resolvedName, new java.util.LinkedHashMap<>(parseArgs(resolvedName, argsJson)), ctx), tool, true);
             } catch (com.checkba.service.ai.mcp.PluginMcpException e) {
                 return new ToolResult("Error: " + e.code() + ": " + e.getMessage(), tool, true);
             } catch (IllegalArgumentException e) {
@@ -1509,6 +1557,9 @@ public class ToolRegistry {
         if (tool.bean() instanceof com.checkba.service.plugin.HostServiceRegistry) {
             return executeDeclared(resolvedName, argsJson, ctx, tool);
         }
+
+        String refused = ctx == null ? null : accessRefusal(resolvedName, tool, ctx.projectId(), ctx.userId());
+        if (refused != null) return new ToolResult(refused, tool, true);
 
         // 插件工具权限校验（规范 v2）：所需权限未在 manifest permissions 中声明即拒绝
         if (tool.fromPlugin()) {
@@ -1532,10 +1583,12 @@ public class ToolRegistry {
             readable = assistantChatPolicy == null || ctx == null ? null
                     : assistantChatPolicy.readableProjects(ctx.projectId(), ctx.userId());
         } catch (RuntimeException e) {
-            log.warn("Could not resolve the readable projects for tool '{}'", resolvedName, e);
+            log.warn("Could not resolve the readable projects for tool '{}'", resolvedName, LogSafe.trace(e));
             return new ToolResult(scopeUnknown(), tool, true);
         }
 
+        // 工具执行途中还能在同一线程上再调别的工具：里层结束时还原外层的上下文，最外层结束时清空
+        Runnable leave = ToolContextHolder.get() == null ? this::clearCallContext : outerCallContext();
         try {
             // 宿主 SPI 的调用上下文（projectId/userId 以服务端为准，模型传的参数不可信）
             if (tool.fromPlugin() && pluginHostFactory != null) {
@@ -1565,14 +1618,35 @@ public class ToolRegistry {
                     ? invokeTool(resolvedName, tool, argsJson, ctx)
                     : PlatformAiUserScope.call(scopedUser, () -> invokeTool(resolvedName, tool, argsJson, ctx));
         } finally {
-            ToolContextHolder.clear();
-            // 同时清理 ProjectContextHolder：装填时设置了它（见上），此前只清 ToolContextHolder，
-            // 池化回调线程复用会残留上个会话的 projectId/userId，导致记忆作用域串号。
-            ProjectContextHolder.clear();
-            if (pluginHostFactory != null) {
-                pluginHostFactory.clear();
-            }
+            leave.run();
         }
+    }
+
+    /** 最外层工具结束：上面装填的几项全部清空，池化线程上不留给下一个任务。 */
+    private void clearCallContext() {
+        ToolContextHolder.clear();
+        ProjectContextHolder.clear();
+        if (pluginHostFactory != null) {
+            pluginHostFactory.clear();
+        }
+    }
+
+    /** 记下外层工具此刻的上下文，返回还原它的动作。doExecute 多装填一项，这里和 {@link #clearCallContext} 都要加上。 */
+    private Runnable outerCallContext() {
+        ToolContext call = ToolContextHolder.get();
+        String projectId = ProjectContextHolder.getProjectId();
+        String conversationId = ProjectContextHolder.getConversationId();
+        Long userId = ProjectContextHolder.getUserId();
+        java.util.function.LongPredicate readable = ProjectContextHolder.getReadableProjects();
+        Runnable pluginCall = pluginHostFactory == null ? () -> { } : pluginHostFactory.savedCall();
+        return () -> {
+            ToolContextHolder.set(call);
+            ProjectContextHolder.setProjectId(projectId);
+            ProjectContextHolder.setConversationId(conversationId);
+            ProjectContextHolder.setUserId(userId);
+            ProjectContextHolder.setReadableProjects(readable);
+            pluginCall.run();
+        };
     }
 
     /**
@@ -1611,7 +1685,7 @@ public class ToolRegistry {
                     + required + " not declared in the plugin manifest \"permissions\".", tool, true);
         }
         try {
-            Map<String, Object> args = new java.util.LinkedHashMap<>(parseArgs(argsJson));
+            Map<String, Object> args = new java.util.LinkedHashMap<>(parseArgs(name, argsJson));
             args.remove("userId");
             args.remove("conversationId");
             String out = hostServices.invoke(handler.getService(), handler.getOperation(),
@@ -1620,7 +1694,7 @@ public class ToolRegistry {
         } catch (IllegalArgumentException e) {
             return new ToolResult("Error: " + e.getMessage(), tool, true);
         } catch (RuntimeException e) {
-            log.error("Declared tool '{}' failed", name, e);
+            log.error("Declared tool '{}' failed", name, LogSafe.trace(e));
             return new ToolResult("Error executing tool: " + e.getMessage(), tool, true);
         }
     }
@@ -1628,9 +1702,9 @@ public class ToolRegistry {
     /** 实际反射调用（参数解析 → 绑定 → invoke），异常一律转成可回喂模型的工具结果。 */
     private ToolResult invokeTool(String resolvedName, RegisteredTool tool, String argsJson, ToolContext ctx) {
         try {
-            cn.hutool.json.JSONObject args;
+            final cn.hutool.json.JSONObject args;
             try {
-                args = parseArgs(argsJson);
+                args = parseArgs(resolvedName, argsJson);
             } catch (IllegalArgumentException badArgs) {
                 // 参数 JSON 解析失败不能静默降级成空参执行（F-16）：工具会拿着一堆
                 // null/默认值跑出无意义结果甚至误改文档。返回可行动错误让模型自纠。
@@ -1638,6 +1712,10 @@ public class ToolRegistry {
                         + "Please re-emit the call to '" + resolvedName
                         + "' with a well-formed JSON object of named arguments. Parse error: "
                         + badArgs.getMessage(), tool, true);
+            }
+            if (accessPolicy != null && ctx != null) {
+                String refused = accessPolicy.argumentRefusal(resolvedName, tool.fromPlugin(), p -> rawArg(args, p), ctx.userId());
+                if (refused != null) return new ToolResult(refused, tool, true);
             }
             String parentParameter = com.checkba.service.ai.tools.GeneratedFileLocation.parentParameter(
                     resolvedName, rawArg(args, "fileId"));
@@ -1661,10 +1739,10 @@ public class ToolRegistry {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             ToolResult accountResult = accountActionResult(cause, tool, ctx);
             if (accountResult != null) return accountResult;
-            log.error("Tool '{}' execution failed", resolvedName, cause);
+            log.error("Tool '{}' execution failed", resolvedName, LogSafe.trace(cause));
             return new ToolResult("Error executing tool: " + cause.getMessage(), tool, true);
         } catch (Exception e) {
-            log.error("Tool '{}' dispatch failed", resolvedName, e);
+            log.error("Tool '{}' dispatch failed", resolvedName, LogSafe.trace(e));
             return new ToolResult("Error executing tool: " + e.getMessage(), tool, true);
         }
     }
@@ -1703,15 +1781,15 @@ public class ToolRegistry {
                 ". This operation was skipped. Continue using the available information without retrying it."), tool, true);
     }
 
-    private cn.hutool.json.JSONObject parseArgs(String argsJson) {
+    private cn.hutool.json.JSONObject parseArgs(String toolName, String argsJson) {
         if (argsJson == null || argsJson.isBlank()) {
             return new cn.hutool.json.JSONObject();
         }
         try {
             return cn.hutool.json.JSONUtil.parseObj(argsJson);
         } catch (Exception e) {
-            log.warn("Failed to parse tool args as JSON: {}",
-                    argsJson.length() > 200 ? argsJson.substring(0, 200) + "..." : argsJson);
+            log.warn("Failed to parse the args of tool '{}' as JSON: {}, {}, endsWithBrace={}", toolName,
+                    LogSafe.chars(argsJson), e.getClass().getSimpleName(), argsJson.stripTrailing().endsWith("}"));
             // 交给 execute() 转成可行动的工具错误回喂模型，而不是空参硬跑（F-16）
             throw new IllegalArgumentException(e.getMessage(), e);
         }
@@ -1810,7 +1888,7 @@ public class ToolRegistry {
      * 容错类型转换：处理 LLM 生成的 "null"/"None" 字符串、数字字符串、字符串布尔值等。
      * 转换失败返回 null（与旧 safeParseXxx 行为一致：记录日志、不抛异常）。
      */
-    Object convert(Object raw, Class<?> targetType) {
+    public static Object convert(Object raw, Class<?> targetType) {
         // JSON 字面量 null（{"fileId": null}）解析成 JSONNull，不是缺省也不是转换失败（dev-board#2238）
         if (raw == null || raw instanceof cn.hutool.json.JSONNull) {
             return null;
@@ -1846,7 +1924,7 @@ public class ToolRegistry {
             }
             return raw;
         } catch (Exception e) {
-            log.warn("Failed to convert tool arg '{}' to {}", raw, targetType.getSimpleName());
+            log.warn("Failed to convert tool arg '{}' to {}", LogSafe.chars(raw), targetType.getSimpleName());
             return null;
         }
     }

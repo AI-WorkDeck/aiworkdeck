@@ -30,23 +30,51 @@ public final class FileReadLedger {
 
     /**
      * 一次运行的读取结果：read 读到了正文（含只读了一部分的，按第一次读到的先后），partial 是其中没读到文末的，
-     * failed 读过但没读到、之后也没读到。
+     * failed 读过但没读到、之后也没读到。schedule：本案的日程和待办（同一张表、一次查询）——TRUE 至少查成过一次，
+     * FALSE 查过但都没查成，null 没查。scheduleRanges：查成的那几次各自的日期范围（空 = 没有记到范围，按不限日期算）。
      */
-    public record Reads(Set<Long> read, Set<Long> failed, Set<Long> partial) {
+    public record Reads(Set<Long> read, Set<Long> failed, Set<Long> partial, Boolean schedule, Set<DateRange> scheduleRanges) {
+        public Reads(Set<Long> read, Set<Long> failed, Set<Long> partial, Boolean schedule) {
+            this(read, failed, partial, schedule, Set.of());
+        }
+
+        public Reads(Set<Long> read, Set<Long> failed, Set<Long> partial) {
+            this(read, failed, partial, null);
+        }
+
         public Reads(Set<Long> read, Set<Long> failed) {
             this(read, failed, Set.of());
         }
     }
 
+    /** 查日程用的日期范围（两端都含）；null = 那一端不限。 */
+    public record DateRange(java.time.LocalDate from, java.time.LocalDate to) {
+    }
+
     private static final class Book {
+        final Set<DateRange> scheduleRanges = new LinkedHashSet<>();
         final Set<Long> read = new LinkedHashSet<>();
         final Set<Long> failed = new LinkedHashSet<>();
         final Set<Long> partial = new LinkedHashSet<>();
         final Set<Long> whole = new LinkedHashSet<>();
         volatile boolean stopped;
+        volatile Boolean schedule;
+        /** 只对普通对话有用：从这个对话的第一句起就在记（应用重启过、换过进程的对话不是），才说得出哪份「没打开」。 */
+        volatile boolean tracked;
+        /** 经别的工具（按路径读、参考资料、编辑器、子任务……）给过模型内容的文件：读了多少说不准，一律不点名。 */
+        final Set<Long> touched = new LinkedHashSet<>();
+        final Set<String> names = new LinkedHashSet<>();
     }
 
     private static final Map<String, Book> BOOKS = Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, false) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Book> eldest) { return size() > MAX_CONVERSATIONS; }
+    });
+
+    /**
+     * 普通对话与助理对话读过的文件（dev-board#2588）：只用来在日期问题里点名没读、没能读、只读了一部分的文件。
+     * 与交办运行的 {@link #BOOKS} 分开——{@link #armed} 会改读取工具的范围，普通对话绝不能被当成交办运行。
+     */
+    private static final Map<String, Book> CHATS = Collections.synchronizedMap(new LinkedHashMap<>(64, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Book> eldest) { return size() > MAX_CONVERSATIONS; }
     });
 
@@ -57,19 +85,19 @@ public final class FileReadLedger {
         if (conversationId != null) BOOKS.computeIfAbsent(conversationId, k -> new Book());
     }
 
-    /** 一份文件读完了：ok = 读到了全文。没登记的会话不记。 */
+    /** 一份文件读完了：ok = 读到了全文。没登记的会话记在 {@link #chatReads}。 */
     public static void record(String conversationId, Long fileId, boolean ok) {
         record(conversationId, fileId, ok ? Outcome.READ : Outcome.FAILED);
     }
 
     /**
      * 一份文件这一次读的结果。读到过的不会再被记成没读到；读到过文末的不会再被记成只读了一部分
-     * （分页读到最后一页就算读全）。没登记的会话不记。
+     * （分页读到最后一页就算读全）。没登记成交办运行的会话记在另一本账上，见 {@link #chatReads}。
      */
     public static void record(String conversationId, Long fileId, Outcome outcome) {
         if (conversationId == null || fileId == null || outcome == null) return;
         Book book = BOOKS.get(conversationId);
-        if (book == null) return;
+        if (book == null) book = CHATS.computeIfAbsent(conversationId, k -> new Book());
         synchronized (book) {
             if (outcome == Outcome.FAILED) {
                 if (!book.read.contains(fileId) && book.failed.size() < MAX_FILES) book.failed.add(fileId);
@@ -94,12 +122,74 @@ public final class FileReadLedger {
 
     /** 这条会话记下的读取结果；没登记过（或应用重启过）返回 null。 */
     public static Reads of(String conversationId) {
-        Book book = conversationId == null ? null : BOOKS.get(conversationId);
+        return readsOf(conversationId == null ? null : BOOKS.get(conversationId));
+    }
+
+    /** 普通对话 / 助理对话读过的文件（整个对话，不只这一轮）；没读过任何文件时为空的一份。 */
+    public static Reads chatReads(String conversationId) {
+        Reads reads = readsOf(conversationId == null ? null : CHATS.get(conversationId));
+        return reads == null ? new Reads(Set.of(), Set.of()) : reads;
+    }
+
+    /** 普通对话里关于「哪些文件读过」所知道的一切；tracked 为 false 时没有记录不等于没读过。 */
+    public record Chat(Reads reads, boolean tracked, Set<Long> touched, Set<String> names) {
+    }
+
+    /** 一轮普通对话开始：整个对话的第一句才算从头记起。 */
+    public static void openChat(String conversationId, boolean firstMessage) {
+        if (conversationId == null || !firstMessage || armed(conversationId)) return;
+        CHATS.computeIfAbsent(conversationId, k -> new Book()).tracked = true;
+    }
+
+    public static Chat chat(String conversationId) {
+        Book book = conversationId == null ? null : CHATS.get(conversationId);
+        if (book == null) return new Chat(new Reads(Set.of(), Set.of()), false, Set.of(), Set.of());
+        synchronized (book) {
+            return new Chat(readsOf(book), book.tracked, Set.copyOf(book.touched), Set.copyOf(book.names));
+        }
+    }
+
+    /** 模型经别的途径拿到过这份文件的内容（ID 或文件名，知道哪个记哪个）。 */
+    public static void touch(String conversationId, Long fileId, String fileName) {
+        if (conversationId == null || armed(conversationId)) return;
+        Book book = CHATS.computeIfAbsent(conversationId, k -> new Book());
+        synchronized (book) {
+            if (fileId != null && book.touched.size() < MAX_FILES) book.touched.add(fileId);
+            if (fileName != null && !fileName.isBlank() && book.names.size() < MAX_FILES) book.names.add(fileName.strip().toLowerCase(java.util.Locale.ROOT));
+        }
+    }
+
+    /** 跑过说不清读了哪些文件的工具（脚本、插件、全卷宗核对）：这个对话以后不再说哪份「没打开」。 */
+    public static void loseTrack(String conversationId) {
+        if (conversationId == null || armed(conversationId)) return;
+        CHATS.computeIfAbsent(conversationId, k -> new Book()).tracked = false;
+    }
+
+    private static Reads readsOf(Book book) {
         if (book == null) return null;
         synchronized (book) {
             return new Reads(Collections.unmodifiableSet(new LinkedHashSet<>(book.read)),
                     Collections.unmodifiableSet(new LinkedHashSet<>(book.failed)),
-                    Collections.unmodifiableSet(new LinkedHashSet<>(book.partial)));
+                    Collections.unmodifiableSet(new LinkedHashSet<>(book.partial)), book.schedule,
+                    Collections.unmodifiableSet(new LinkedHashSet<>(book.scheduleRanges)));
+        }
+    }
+
+    /** 查成的这一次查的是哪段日期。 */
+    public static void recordScheduleRange(String conversationId, java.time.LocalDate from, java.time.LocalDate to) {
+        Book book = conversationId == null ? null : BOOKS.get(conversationId);
+        if (book == null) return;
+        synchronized (book) {
+            book.scheduleRanges.add(new DateRange(from, to));
+        }
+    }
+
+    /** 交办运行查了一次本案的日程和待办。查成过的不会再被记成没查成。 */
+    public static void recordSchedule(String conversationId, boolean ok) {
+        Book book = conversationId == null ? null : BOOKS.get(conversationId);
+        if (book == null) return;
+        synchronized (book) {
+            if (ok || book.schedule == null) book.schedule = ok;
         }
     }
 

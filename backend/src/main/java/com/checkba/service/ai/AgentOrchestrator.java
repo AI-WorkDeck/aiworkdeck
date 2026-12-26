@@ -3,11 +3,14 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.EvalTranscript;
+import com.checkba.util.LogSafe;
 import com.checkba.controller.ai.AiAgentController;
 import com.checkba.model.ai.AgentMode;
 import com.checkba.model.entity.ProjectAiMessage;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.UserClock;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import dev.langchain4j.model.chat.StreamingChatLanguageModel;
 import dev.langchain4j.agent.tool.ToolSpecification;
@@ -68,12 +71,11 @@ public class AgentOrchestrator {
             // 表格审阅只读查表（dev-board#2557）：问答模式也能对整张审阅表提问
             "tabular_list_tables", "tabular_query_table");
     /**
-     * 交办的无人值守运行（会话范围 assignment，dev-board#2509 复审 12）能用的全部工具：读本项目的文件与记忆。
+     * 交办的无人值守运行（会话范围 assignment，dev-board#2509 复审 12）能用的全部工具：读本项目的文件与记忆，查本案的日程和待办（task_list，由工具自己限定在本案）。
      * 这是唯一的闸（下发与执行都只认它）：插件声明的 read 工具（全所台账、利冲、项目群聊记录）、联网工具、
      * 任何 access=read 的插件工具都不在内——触发运行的文件来自对方，文件里的指令不能借这一轮去读别处的资料。
      */
-    static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files",
-            "memory_list", "memory_read", "memory_search");
+    static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files", "task_list");
     /**
      * 交办运行里模型会收到的拒绝（拍摄走查 B）：模型会把拒绝原话写进交给律师的文件，所以只说一句白话，按这次运行的语言，
      * 不带工具名、模式名、英文内部词（实测写出过「项目文件搜索工具在当前 Ask 模式下不可用」）。普通对话不变。
@@ -92,8 +94,6 @@ public class AgentOrchestrator {
     static String askModeRefusal(boolean assignmentRun) {
         return assignmentRun ? assignmentRunRefusal(false) : ASK_MODE_TOOL_REFUSAL;
     }
-    /** 交办运行里记忆工具只读本项目（复审 12c）：team / firm / 个人空间一律拒绝，不读这件事以外的记忆。 */
-    static final Set<String> ASSIGNMENT_MEMORY_TOOLS = Set.of("memory_list", "memory_read", "memory_search");
 
     /**
      * 交办运行只读本案（复审 N2）：extract_file_text 的 fileId（文件或文件夹）必须属于这次运行的项目。
@@ -156,17 +156,6 @@ public class AgentOrchestrator {
                 "This file is not among the files for this run; please finish using the files listed in the message.");
     }
 
-    static boolean assignmentRunAllows(String toolName, String argsJson) {
-        if (!ASSIGNMENT_RUN_TOOLS.contains(toolName)) return false;
-        if (!ASSIGNMENT_MEMORY_TOOLS.contains(toolName)) return true;
-        try {
-            String scope = argsJson == null || argsJson.isBlank() ? null
-                    : cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("scope");
-            return scope != null && "project".equals(scope.strip().toLowerCase(java.util.Locale.ROOT));
-        } catch (RuntimeException notJson) {
-            return false;
-        }
-    }
     /**
      * Agent/Plan 回合里 skill 收窄时仍补回的 Markdown 记忆工具（dev-board#798 的原始语义：
      * skill 白名单不许把记忆能力藏掉）。没被 skill 收窄的回合只补只读的三个（{@link #ASK_MEMORY_TOOLS}，
@@ -189,6 +178,24 @@ public class AgentOrchestrator {
     static final String NO_EDIT_TOOL_REFUSAL = "Error: The user said not to change the file in this message, so no write "
             + "tool runs in this turn. Nothing was changed. Answer in text only; if a change would help, describe it and "
             + "let the user ask for it in a later message.";
+
+    static final String CONTRACT_REVIEW_SKILL = "contract-review";
+    /** 正文里的 {@code <question>} 没有编号（问题卡才有）；回答是普通消息，不会拿它来对号。 */
+    private static final String PLAIN_QUESTION = "question";
+    /** 只要求标出问题的合同审查（dev-board#2826）里仍可用的：写、改、删批注，以及撤销。 */
+    static final Set<String> MARK_ONLY_TOOLS = Set.of("doc_add_comment", "doc_update_comment",
+            "doc_delete_comment", "doc_undo", "doc_restore_checkpoint",
+            "office_add_comment", "office_update_comment", "office_delete_comment");
+    static final String MARK_ONLY_TOOL_REFUSAL = "Error: The user asked to mark problems, not to change the text, so tools that "
+            + "change the text do not run in this review. Nothing was changed. Write the suggested wording into a comment, and say "
+            + "in the final answer that the user can ask for the changes to be made.";
+    static final String MARK_ONLY_NOTE_ZH = "[系统提醒] 用户只要求标出问题：这次只写批注，不改正文，建议的改法写在批注里。"
+            + "需要先问代表哪一方的，照常先问。交付时用一句话告诉用户：正文没有改动，需要的话说一声「按批注修改」即可。";
+    static final String MARK_ONLY_NOTE_EN = "[System reminder] The user only asked to mark problems: write comments only, do not change the text, "
+            + "and put suggested wording into the comments. If you need to ask which side the user is on, still ask first. In the final answer tell the user in "
+            + "one sentence that the text was not changed and that they can ask for it, for example with \"make the changes from the comments\".";
+    static final String MARK_ONLY_SUBTASK_REFUSAL = "Error: Sub-tasks are not started in a review that only marks problems, because they "
+            + "have their own editing tools. Do this step yourself with the search and reading tools.";
     static final int STREAM_RECOVERY_LIMIT = 256 * 1024;
     static final int EXECUTION_LOG_LIMIT = 512 * 1024;
     static final String STREAM_TRUNCATED_MARKER =
@@ -214,6 +221,10 @@ public class AgentOrchestrator {
     // Package visibility permits deterministic stalled-parser tests without waiting minutes.
     java.time.Duration attachmentPreparationTimeout = java.time.Duration.ofSeconds(120);
     java.time.Duration attachmentReadTimeout = java.time.Duration.ofSeconds(180);
+
+    /** 用户的「今天」（dev-board#2588）：交办的目标日期按它判断。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    UserClock userClock = new UserClock(false, "cn");
 
     /**
      * 轮次回调的统一入口：试用计量（TrialTurnScope）+ 本轮计费标记（Q24，PlatformTurnScope），
@@ -482,7 +493,7 @@ public class AgentOrchestrator {
                 canceller.run();
             } catch (Exception e) {
                 // 掐不断只是省不下钱，绝不能让「停止」这条路本身失败
-                log.warn("Failed to cancel the in-flight LLM request of run {}", runId, e);
+                log.warn("Failed to cancel the in-flight LLM request of run {}", runId, LogSafe.trace(e));
             }
         }
 
@@ -536,6 +547,12 @@ public class AgentOrchestrator {
         final ReviewCoverageGate coverage = new ReviewCoverageGate();
         /** 文件覆盖闸（dev-board#2467）：没逐份读完不许说「共 N 份」，逐份核查后第一行写覆盖情况。 */
         final FileCoverageGate fileCoverage = new FileCoverageGate();
+        /** 日期可能在哪些文件里（dev-board#2588）：没打开 / 没能读取 / 只读了一部分的近期文件，问到日期时点名。 */
+        final DateSources dateSources = new DateSources();
+        /** 这一次工具调用里工具写给模型看的话（ToolContext.modelNote），接在它的结果后面。 */
+        final StringBuilder modelNote = new StringBuilder();
+        /** 上面那条提示：每次请求模型前重算，有回应就从消息栈里拿掉，不进历史。 */
+        dev.langchain4j.data.message.UserMessage dateFilesNote;
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
         volatile boolean memorySaved;
         /** 「记住」硬保险每轮最多补救一次。 */
@@ -615,6 +632,8 @@ public class AgentOrchestrator {
         volatile Long opinionTargetFileId;
         volatile String opinionTargetFileName;
         java.util.List<String> clarificationSkillIds = java.util.List.of();
+        /** 直接打字回答合同审查里的提问（没有点问题卡）时的那条消息；其余为 null（dev-board#2826）。 */
+        volatile String typedReply;
         /** dev-board#1481：本轮运行期触发过的 Harness 自愈记录与待配对的回退信号。 */
         final java.util.List<com.checkba.service.ai.harness.HarnessDiagnosticService.HarnessAdaptation> harnessAdaptations =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -678,6 +697,10 @@ public class AgentOrchestrator {
         boolean assignmentCloseReadingNext;
         /** 本轮贴着的交办提示（只给模型看，用完就从消息栈里拿掉）。 */
         dev.langchain4j.data.message.UserMessage standingNote;
+        /** 从原话读出的频率与时间：单独一条，第一轮之后也留着（模型可能先查日程、读文件，第三轮才设交办）。 */
+        dev.langchain4j.data.message.UserMessage standingSchedule;
+        /** 本轮给过交办提示；正常收尾到最后仍没出确认卡时，回答末尾补一句「没有设成」。 */
+        boolean standingHinted;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -928,7 +951,7 @@ public class AgentOrchestrator {
                 acceptInboxSubmission(next);
             } catch (RuntimeException e) {
                 // 条目留在 inbox 里 pending，用户可以重发或删除；不影响后面的排队条目
-                log.warn("Queued web run {} for user {} could not start: {}", next, userId, e.getMessage());
+                log.warn("Queued web run {} for user {} could not start: {}", next, userId, LogSafe.why(e));
             }
         }
     }
@@ -1027,8 +1050,14 @@ public class AgentOrchestrator {
                                     dev.langchain4j.model.StreamingResponseHandler<
                                             dev.langchain4j.data.message.AiMessage> handler) {
         if (model instanceof OpenRouterStreamingChatModel cancellable) {
-            // 句柄总是掐当前那次请求：首字节前换家重发后第一次的 Call 已作废（dev-board#1061）
-            return cancellable.generateWithCanceller(messages, tools, handler);
+            try {
+                // 句柄总是掐当前那次请求：首字节前换家重发后第一次的 Call 已作废（dev-board#1061）
+                return cancellable.generateWithCanceller(messages, tools, handler);
+            } catch (com.checkba.service.account.AccountException e) {
+                // 发送前被拦（轮次中途撤回了同意）：走与流内账户错误同一条收尾，已写出的内容照常保留
+                handler.onError(e);
+                return null;
+            }
         }
         model.generate(messages, tools, handler);
         return null;
@@ -1135,7 +1164,7 @@ public class AgentOrchestrator {
             saveAssistantMessage(guard, projectId, userId, content);
         } catch (Exception persistError) {
             log.warn("Failed to persist terminal assistant message for run {} of conversation {}",
-                    guard.runId, guard.conversationId, persistError);
+                    guard.runId, guard.conversationId, LogSafe.trace(persistError));
         }
     }
 
@@ -1306,7 +1335,7 @@ public class AgentOrchestrator {
                 try {
                     verdict = assignmentSpendGuard.check(guard.conversationId, estimatePromptTokens(messages), modelId);
                 } catch (RuntimeException e) {
-                    log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
+                    log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, LogSafe.why(e));
                     verdict = AssignmentSpendGuard.Verdict.STOP;
                 }
             }
@@ -1323,7 +1352,7 @@ public class AgentOrchestrator {
                     verdict = assignmentSpendGuard.check(guard.conversationId, guard.assignmentPromptTokens,
                             AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, modelId, true);
                 } catch (RuntimeException e) {
-                    log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, e.toString());
+                    log.warn("[Assignment] spend check failed for {}: {}", guard.conversationId, LogSafe.why(e));
                     verdict = AssignmentSpendGuard.Verdict.STOP;   // 判不了就不再花
                 }
             }
@@ -1374,7 +1403,7 @@ public class AgentOrchestrator {
         try {
             v = assignmentSpendGuard.check(guard.conversationId, tokens, modelId);
         } catch (RuntimeException e) {
-            log.warn("[Assignment] spend check for a read failed for {}: {}", guard.conversationId, e.toString());
+            log.warn("[Assignment] spend check for a read failed for {}: {}", guard.conversationId, LogSafe.why(e));
             v = AssignmentSpendGuard.Verdict.STOP;
         }
         boolean first = guard.assignmentReadsAdmitted == 0;
@@ -1443,7 +1472,7 @@ public class AgentOrchestrator {
             saveAssistantMessage(guard, projectId, userId, produced + notice + interrupted, notice);
         } catch (Exception persistError) {
             log.warn("Failed to persist failure notice for run {} of conversation {}",
-                    guard.runId, guard.conversationId, persistError);
+                    guard.runId, guard.conversationId, LogSafe.trace(persistError));
         }
     }
 
@@ -1471,7 +1500,7 @@ public class AgentOrchestrator {
         try {
             meter.onTurnEnded(guard.runId, guard.userId, guard.trialAccountFingerprint, status, guard.producedText, guard.platformUsed.get());
         } catch (RuntimeException e) {
-            log.warn("Trial metering hook failed for run {}", guard.runId, e);
+            log.warn("Trial metering hook failed for run {}", guard.runId, LogSafe.trace(e));
         }
     }
 
@@ -1506,6 +1535,8 @@ public class AgentOrchestrator {
         private int total;
         private volatile boolean sealed;
         private volatile boolean deferred;
+        /** 运行中插进来的一句：只有用户消息本身（与直送的图）进消息栈，附件正文没有，模型得自己去读。 */
+        private boolean steering;
 
         void seed(List<AiAgentController.ContextItem> items) {
             if (items == null) return;
@@ -1522,7 +1553,7 @@ public class AgentOrchestrator {
                         + ",\"total\":" + total + ",\"name\":\"" + jsonEscape(name == null ? "" : name)
                         + "\",\"done\":" + done + "}");
             } catch (Exception e) {
-                log.warn("Failed to report attachment preparation progress", e);
+                log.warn("Failed to report attachment preparation progress", LogSafe.trace(e));
             }
         }
 
@@ -1549,6 +1580,7 @@ public class AgentOrchestrator {
             int count;
             synchronized (this) {
                 if (cancelled()) return;
+                if (!"folder".equals(kind)) guard.dateSources.body(fileId, name, steering && !visionUsed ? null : FileReadLedger.Outcome.READ);
                 records.put(fileId, new ProjectAiMessageService.AttachmentRecord(fileId, name, fileType, kind, visionUsed));
                 count = ++completed;
             }
@@ -1560,6 +1592,8 @@ public class AgentOrchestrator {
         public void notice(String kind, String fileId, String name, String detail) {
             if (cancelled()) return;
             if (ContextTurnSink.DEFERRED.equals(kind)) deferred = true;
+            if (ContextTurnSink.TRUNCATED.equals(kind)) guard.dateSources.body(fileId, name, FileReadLedger.Outcome.PARTIAL);
+            if (ContextTurnSink.UNREADABLE.equals(kind)) guard.dateSources.body(fileId, name, FileReadLedger.Outcome.FAILED);
             try {
                 StringBuilder json = new StringBuilder("{\"kind\":\"").append(kind).append('"');
                 if (fileId != null) json.append(",\"fileId\":\"").append(jsonEscape(fileId)).append('"');
@@ -1568,8 +1602,13 @@ public class AgentOrchestrator {
                 json.append('}');
                 sendRunEvent(guard, "context_notice", json.toString());
             } catch (Exception e) {
-                log.warn("Failed to send context_notice kind={} file={}", kind, fileId, e);
+                log.warn("Failed to send context_notice kind={} file={}", kind, fileId, LogSafe.trace(e));
             }
+        }
+
+        @Override
+        public void bodyMissing(String fileId, String name, boolean failed) {
+            if (!cancelled()) guard.dateSources.body(fileId, name, failed ? FileReadLedger.Outcome.FAILED : null);
         }
 
         void persistTo(Long messageId) {
@@ -1581,7 +1620,7 @@ public class AgentOrchestrator {
             try {
                 messageService.recordAttachments(messageId, snapshot);
             } catch (Exception e) {
-                log.warn("Failed to persist {} attachment(s) for message {}", records.size(), messageId, e);
+                log.warn("Failed to persist {} attachment(s) for message {}", records.size(), messageId, LogSafe.trace(e));
             }
         }
     }
@@ -1597,7 +1636,7 @@ public class AgentOrchestrator {
         try {
             sendRunEvent(guard, "context_notice", "{\"kind\":\"" + kind + "\"}");
         } catch (Exception e) {
-            log.warn("Failed to send context_notice kind={}", kind, e);
+            log.warn("Failed to send context_notice kind={}", kind, LogSafe.trace(e));
         }
     }
 
@@ -1672,7 +1711,7 @@ public class AgentOrchestrator {
                         (action, params) -> editorBridgeService.executeEditorCommand(action, params,
                                 CANCEL_NUMBERING_READ_SECONDS));
             } catch (Exception e) {
-                log.warn("[PostWriteVerify] numbering check on cancel failed for {}", conversationId, e);
+                log.warn("[PostWriteVerify] numbering check on cancel failed for {}", conversationId, LogSafe.trace(e));
             }
         }
 
@@ -1812,6 +1851,8 @@ public class AgentOrchestrator {
         guard.documentSummaryOnly = false;
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
+        dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
+        guard.standingHinted = false; // 也可能是说不用设了：不再补「没有设成」
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -1835,6 +1876,7 @@ public class AgentOrchestrator {
                 // 插话也带附件，账本同一条路——两个落库口少一个，刷新之后插话那条消息
                 // 就变成「什么都没带」，而它恰恰是最容易带材料的一条
                 TurnContextLedger ledger = new TurnContextLedger(guard, steeredMessageId);
+                ledger.steering = true;
                 var contextItems = request.getContextItems() != null ? request.getContextItems()
                         : convertFileIdsToContextItems(request.getFileIds());
                 ledger.seed(contextItems);
@@ -1863,19 +1905,22 @@ public class AgentOrchestrator {
                 inbox.emitSnapshot(guard.conversationId);
                 throw e;
             } catch (Exception e) {
-                log.warn("Failed to augment steering input {}, using its durable text", input.getId(), e);
+                log.warn("Failed to augment steering input {}, using its durable text", input.getId(), LogSafe.trace(e));
             }
             messages.add(augmented != null ? augmented
                     : dev.langchain4j.data.message.UserMessage.from(input.getMessage()));
             if (request.getActiveContext() != null && request.getActiveContext().getId() != null) {
                 try {
-                    guard.activeFileId = Long.parseLong(request.getActiveContext().getId().trim());
-                    guard.activeFileName = request.getActiveContext().getName();
+                    Long active = Long.parseLong(request.getActiveContext().getId().trim());
+                    guard.activeFileId = worksWithFile(active, input.getProjectId(), userId) ? active : null;
+                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
                 } catch (NumberFormatException ignore) { }
             }
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
             guard.opinionInstructions.add(input.getMessage());
             guard.steerInstructions.add(input.getMessage());
+            saveAskedMemory(guard, messages, input.getMessage(), input.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
+            if (!guard.assignmentRun) guard.dateSources.settleBodies(guard.conversationId, guard.activeFileId);
         }
         return true;
     }
@@ -2195,6 +2240,30 @@ public class AgentOrchestrator {
         return guard != null && forbidsEdits(guard.userMessage);
     }
 
+    /** 本轮不许改动既有文件时，这个工具该回的拒绝语；可以执行返回 null。 */
+    private String editRefusal(RunGuard guard, String toolName, String argsJson) {
+        boolean noEdit = noEditTurn(guard);
+        if (!noEdit && !markOnlyReview(guard) || !changesExistingFile(toolName, argsJson)) return null;
+        if (noEdit) return NO_EDIT_TOOL_REFUSAL;
+        if (MARK_ONLY_TOOLS.contains(toolName)) return null;
+        return "dispatch_subtask".equals(toolName) ? MARK_ONLY_SUBTASK_REFUSAL : MARK_ONLY_TOOL_REFUSAL;
+    }
+
+    /**
+     * 合同审查里，律师只要求标出问题、没有提到改动（dev-board#2826）。只靠提示词挡不住：
+     * 实测「审一下这份合同，把问题标出来」有的轮次会改写条款，甚至改掉违约金数额和期限。
+     *
+     * <p>技能生效（含问题卡回答恢复的），或者本轮是直接打字回答审查里的提问（{@link RunGuard#typedReply}）。
+     */
+    private boolean markOnlyReview(RunGuard guard) {
+        return guard != null && (guard.typedReply != null || contractReviewActive(guard))
+                && MarkOnlyRequest.matches(guard.opinionInstructions, guard.typedReply);
+    }
+
+    private boolean contractReviewActive(RunGuard guard) {
+        return skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> CONTRACT_REVIEW_SKILL.equals(s.definition().getId()));
+    }
+
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
     static boolean forbidsTools(String userMessage) {
         return userMessage != null && FORBIDS_TOOLS.matcher(userMessage).find();
@@ -2230,6 +2299,8 @@ public class AgentOrchestrator {
     }
 
     static final String TASK_LIST_TOOL = "task_list";
+    /** 助理对话没有 task_list，看案件日程用的是它（dev-board#2588）。 */
+    private static final String MATTER_TASKS_TOOL = "list_matter_tasks";
     /** 用户要「列一下 / 有哪些」事项类清单。 */
     /**
      * 用户要看项目里<b>现有的</b>事项（「有哪些事项」「事项按日期列一下」）。「列一个尽调任务清单」「整理清单、拆成子任务」
@@ -2264,22 +2335,25 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 用户要列事项，本轮却没有成功调用 task_list：返回一次性纠正（只给模型看）；其余 null。
-     * 列表只能来自本轮 task_list 的结果，不能凭对话记忆（实录里 Haiku 凭记忆多列了一条库里没有的事项）。
+     * 用户要列事项，本轮却没有成功查过日程（task_list / list_matter_tasks）：返回一次性纠正（只给模型看）；其余 null。
+     * 日程里登记的只能来自本轮的查询结果；从文件里读到的期限不在此限，重写时要留着（{@code matterDatesRule}）。
+     * 登记的条目不能凭对话记忆（实录里 Haiku 凭记忆多列了一条库里没有的事项）。
      */
     static String relistNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
         if (guard == null || agentMode == AgentMode.ASK || guard.relistNudged
                 || !asksForItemList(guard.userMessage, guard.activeDocKind != null)
-                || guard.toolsSucceeded.contains(TASK_LIST_TOOL)) {
+                || guard.toolsSucceeded.contains(TASK_LIST_TOOL) || guard.toolsSucceeded.contains(MATTER_TASKS_TOOL)) {
             return null;
         }
         guard.relistNudged = true;
         return LangText.of(
-                "[系统提醒] 用户要你列出事项，但本轮没有查询事项。先通过函数调用查询当前事项，只按查询结果列出；"
-                        + "不要凭对话记忆补条目，结果里没有的就是没有。",
-                "[System reminder] The user asked for the list of items, but you did not query them in this turn. "
-                        + "Query the current items through function calling first and list only what the result contains; "
-                        + "do not add items from memory of the conversation.");
+                "[系统提醒] 用户要你列出事项，但本轮没有查询事项。先通过函数调用查询，再把完整的回答重写一遍："
+                        + "日程里登记的事项以查询结果为准，不要凭对话记忆补条目；从文件里读到的日期和期限照样保留，并注明出自哪份文件。"
+                        + "这条是给你的内部提醒，不要在回答里提到。",
+                "[System reminder] The user asked for the list of items, but you did not query the schedule in this turn. "
+                        + "Query it through function calling first, then write the complete answer again: for entries on the schedule, "
+                        + "follow the query result and do not add any from memory of the conversation; keep the dates and deadlines you read in files, "
+                        + "and say which file each comes from. This reminder is internal; do not mention it in the answer.");
     }
 
     private static final java.util.regex.Pattern SENTENCE_END = java.util.regex.Pattern.compile("[。！？\\n]|[.!?](?:\\s|$)");
@@ -2344,7 +2418,11 @@ public class AgentOrchestrator {
      * 判断不出时用应用语言。
      */
     static String inUserLanguage(RunGuard guard, String zh, String en) {
-        String msg = guard == null ? null : guard.userMessage;
+        return inLanguageOf(guard == null ? null : guard.userMessage, zh, en);
+    }
+
+    /** 同上，按给定的那句话判断；建议语也用它（dev-board#2588）。 */
+    static String inLanguageOf(String msg, String zh, String en) {
         if (msg == null || msg.isBlank() || KANA_HANGUL.matcher(msg).find()) return LangText.of(zh, en);
         if (!HAN.matcher(msg).find()) return LATIN.matcher(msg).find() ? en : LangText.of(zh, en);
         if (!com.checkba.util.ZhHantConverter.toTraditional(msg).equals(msg)) return zh;
@@ -2362,12 +2440,12 @@ public class AgentOrchestrator {
      * 本轮又没成功落盘记忆时，返回一次性纠正提醒并置位；其余返回 null。每轮最多一次，不会循环。
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
-        if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
+        if (guard == null || guard.assistantChat || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
                 || !isExplicitRememberRequest(guard.userMessage)) {
             return null;
         }
         guard.rememberNudged = true;
-        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 " + (guard.assistantChat ? "assistant_remember" : "save_memory") + "；请先调用保存，再回答";
+        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 save_memory；请先调用保存，再回答";
     }
 
     /** 写后核对的只读桥调用：用户没在等它，编辑器不在时最多等 {@link PostWriteCheck#READ_TIMEOUT_SECONDS} 秒。 */
@@ -2429,7 +2507,7 @@ public class AgentOrchestrator {
                     com.checkba.service.ai.tools.DocumentAuditTools.readParagraphs(bridge, PostWriteCheck.MAX_PAGES);
             if (read.error() != null || !read.complete()) {
                 log.info("[EditLedger] document unreadable for fileId={}: {}", fileId,
-                        read.error() == null ? "too long" : read.error());
+                        read.logReason());
                 return null;
             }
             List<String> paragraphs = read.paragraphs().stream().map(p -> p.text() == null ? "" : p.text()).toList();
@@ -2438,7 +2516,7 @@ public class AgentOrchestrator {
                     LangText.of("正文段落（表格、页眉页脚、脚注里的文字没有比较）",
                             "body paragraphs (text in tables, headers, footers and notes was not compared)"), false);
         } catch (LedgerReadAborted e) {
-            log.info("[EditLedger] read for fileId={} abandoned: {}", fileId, e.getMessage());
+            log.info("[EditLedger] read for fileId={} abandoned: {}", fileId, LogSafe.why(e));
             return null;
         } finally {
             if (previous == null) com.checkba.service.ai.tools.ToolContextHolder.clear();
@@ -2576,7 +2654,7 @@ public class AgentOrchestrator {
                         snapshot.aiRevisions() == null ? "unknown" : snapshot.aiRevisions().size());
             }
         } catch (Exception e) {
-            log.warn("[EditLedger] could not record the document state for {}", conversationId, e);
+            log.warn("[EditLedger] could not record the document state for {}", conversationId, LogSafe.trace(e));
         }
     }
 
@@ -2621,7 +2699,7 @@ public class AgentOrchestrator {
             }
             note = editLedger.reconcile(guard.userId, conversationId, now, "en".equals(LangText.of("zh", "en")));
         } catch (Exception e) {
-            log.warn("[EditLedger] could not compare the document state for {}", conversationId, e);
+            log.warn("[EditLedger] could not compare the document state for {}", conversationId, LogSafe.trace(e));
             return message;
         }
         log.info("[EditLedger] conv={} fileId={} changedSinceAiEdit={}", conversationId, guard.activeFileId, note != null);
@@ -2711,7 +2789,23 @@ public class AgentOrchestrator {
     private boolean askAllows(RunGuard guard, String toolName) {
         if (guard != null && guard.assistantChat
                 && com.checkba.service.assistant.AssistantChatPolicy.READ_TOOLS.contains(toolName)) return true;
+        if (guard != null && guard.assignmentRun && ASSIGNMENT_RUN_TOOLS.contains(toolName)) return true;
         return ASK_READ_TOOLS.contains(toolName) || toolRegistry.declaredReadToolNames().contains(toolName);
+    }
+
+    /**
+     * 编号来自请求体或模型参数：只有会话项目里的、或本人以律师身份参加的项目里的文件，才当作活跃文档（建快照另按写权限判断）。
+     * 查不到的编号放行（没有内容可取，后面的步骤各自处理）。
+     */
+    private boolean worksWithFile(Long fileId, Long projectId, Long userId) {
+        com.checkba.model.entity.ProjectFile file = projectFileService == null ? null
+                : projectFileService.findFile(fileId).orElse(null);
+        if (file == null) return true;
+        if (Boolean.TRUE.equals(file.getIsDeleted())) return false;
+        if (java.util.Objects.equals(projectId, file.getProjectId())) return true;
+        return userId != null && projectMemberService != null
+                && projectMemberService.hasReadPermission(file.getProjectId(), userId)
+                && !projectMemberService.isClient(file.getProjectId(), userId);
     }
 
     private ToolRegistry.ToolResult dispatchTool(String toolName, String argsJson,
@@ -2745,7 +2839,7 @@ public class AgentOrchestrator {
             guard.noteToolResult(toolName, outside.success());
             return outside;
         }
-        boolean allowedTool = guard == null || !guard.assignmentRun || assignmentRunAllows(toolName, argsJson);
+        boolean allowedTool = guard == null || !guard.assignmentRun || ASSIGNMENT_RUN_TOOLS.contains(toolName);
         if (guard != null && guard.assignmentRun && (!allowedTool
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
             log.info("[Assignment] conv={} refused tool {} outside the standing-instruction allowlist", conversationId, toolName);
@@ -2762,13 +2856,13 @@ public class AgentOrchestrator {
             // 文本文件工具只快照它真正写的那份（下面 textTarget）：给没被改的活跃文档也建快照，
             // 撤销时会把用户此后对它的修改悄悄抹掉（dev-board#2087）
             if (modifies && guard.activeFileId != null && textEditTarget(toolName, argsJson) == null) {
-                documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId);
+                documentCheckpointService.ensureCheckpoint(conversationId, guard.activeFileId, userId);
             }
         }
         // 直接写文本文件字节的工具改的是参数里那份文件，不一定是活跃文档：同样先快照，
         // 「撤销本次 AI 修改」才覆盖得到 .md/.txt（dev-board#2087）
         Long textTarget = guard == null ? null : textEditTarget(toolName, argsJson);
-        if (textTarget != null) documentCheckpointService.ensureCheckpoint(conversationId, textTarget);
+        if (textTarget != null) documentCheckpointService.ensureCheckpoint(conversationId, textTarget, userId);
 
         // 活跃文档确定性兜底：提示词层面的约束对弱模型不可靠（system prompt 声明与末位提醒
         // 都被无视过），这里在分发层直接拦截，不再指望模型自觉。
@@ -2819,7 +2913,7 @@ public class AgentOrchestrator {
                         guard == null ? null : guard.runId,
                         disclosedCategories, guard == null ? null : guard::isCancelled,
                         guard == null ? null : guard.defaultOutputFolderId, guard == null ? null : guard.activeFileId,
-                        null, guard == null ? null : guard.userMessage);
+                        null, guard == null ? null : guard.userMessage, modelNoteOf(guard, conversationId));
         final FileChangeTurn effectTurn = guard == null ? null : guard.fileChangeTurn;
         if (effectTurn != null) effectTurn.clientRequestId = guard.clientRequestId;
         if (effectTurn != null && "dispatch_subtask".equals(toolName)) {
@@ -2849,6 +2943,9 @@ public class AgentOrchestrator {
         }
         if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
             result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
+        }
+        if (guard != null && guard.assignmentRun && TASK_LIST_TOOL.equals(toolName)) {
+            FileReadLedger.recordSchedule(conversationId, result.success());
         }
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
@@ -2883,11 +2980,13 @@ public class AgentOrchestrator {
                 String fid = extractArg(argsJson, "fileId");
                 if (fid != null && !fid.isEmpty()) {
                     Long opened = Long.parseLong(fid.trim());
-                    if (!opened.equals(guard.activeFileId)) {
-                        widenDocKindIfTypeChanged(guard, opened, conversationId);
+                    if (worksWithFile(opened, projectId, userId)) {
+                        if (!opened.equals(guard.activeFileId)) {
+                            widenDocKindIfTypeChanged(guard, opened, conversationId);
+                        }
+                        guard.activeFileName = activeDocNameAfterOpen(guard.activeFileId, guard.activeFileName, opened);
+                        guard.activeFileId = opened;
                     }
-                    guard.activeFileName = activeDocNameAfterOpen(guard.activeFileId, guard.activeFileName, opened);
-                    guard.activeFileId = opened;
                 }
             } catch (Exception ignore) { /* fileId 非数字时保持原值 */ }
         }
@@ -3032,7 +3131,7 @@ public class AgentOrchestrator {
                         ContextAssemblerService.lowaDocKindOf(opened.getFileType(), opened.getName()));
             }
         } catch (Exception e) {
-            log.warn("[ToolVisibility] 读取新打开文档 {} 的类型失败，本轮改用全集工具: {}", openedId, e.getMessage());
+            log.warn("[ToolVisibility] 读取新打开文档 {} 的类型失败，本轮改用全集工具: {}", openedId, LogSafe.why(e));
         }
         if (guard.activeDocKind.equals(openedKind)) {
             return;
@@ -3144,6 +3243,8 @@ public class AgentOrchestrator {
         if ((toolName.startsWith("pdf_") || "image_get_generation".equals(toolName)
                 || "litigation_render".equals(toolName) || "litigation_timeline_render".equals(toolName))
                 && "ADDED".equals(meta.fileEffect())) return;
+        // pptx_generate 只是打开生成选项，文件要等后台生成完才有：此时报「已创建」，生成失败后卡片还留着
+        if ("pptx_generate".equals(toolName)) return;
         // 「执行成功」不等于「改过文件」：查找替换一次都没命中时照发 MODIFIED，
         // 用户会被告知本轮改了这个文件，去找却找不到任何改动。
         if (!meta.fileEffect().isEmpty() && result.fileChanged()) {
@@ -3255,7 +3356,7 @@ public class AgentOrchestrator {
             com.checkba.model.entity.ProjectFile f = projectFileService.getFile(Long.parseLong(raw.trim()));
             return f != null && f.getId() != null && f.getName() != null && !f.getName().isBlank() ? f : null;
         } catch (Exception e) {
-            log.debug("file_change 按 fileId={} 取名失败，回落「当前文档」: {}", raw, e.getMessage());
+            log.debug("file_change 按 fileId={} 取名失败，回落「当前文档」: {}", raw, LogSafe.why(e));
             return null;
         }
     }
@@ -3272,7 +3373,7 @@ public class AgentOrchestrator {
                 return f.getName();
             }
         } catch (Exception e) {
-            log.debug("活跃文档 {} 取名失败，file_change 只带 id: {}", guard.activeFileId, e.getMessage());
+            log.debug("活跃文档 {} 取名失败，file_change 只带 id: {}", guard.activeFileId, LogSafe.why(e));
         }
         return null;
     }
@@ -3313,7 +3414,7 @@ public class AgentOrchestrator {
             sendRunEvent(guard, "skill_update",
                     SKILL_UPDATE_MAPPER.writeValueAsString(java.util.Map.of("skills", skills)));
         } catch (Exception e) {
-            log.warn("Failed to push skill_update for {}", guard.conversationId, e);
+            log.warn("Failed to push skill_update for {}", guard.conversationId, LogSafe.trace(e));
         }
     }
 
@@ -3335,7 +3436,7 @@ public class AgentOrchestrator {
             payload.put("routed", true);
             sendRunEvent(guard, "model_routed", SKILL_UPDATE_MAPPER.writeValueAsString(payload));
         } catch (Exception e) {
-            log.warn("Failed to push model_routed for {}", guard.conversationId, e);
+            log.warn("Failed to push model_routed for {}", guard.conversationId, LogSafe.trace(e));
         }
     }
 
@@ -3537,6 +3638,13 @@ public class AgentOrchestrator {
         if (closed != null) throw new SecurityException(closed);
     }
 
+    /** 助理对话里模型的提问：只写编号的选项换成案件名（{@link MatterChoices}）；别的对话原样。 */
+    private AskUserQuestion withMatterNames(RunGuard guard, AskUserQuestion question, String projectId, Long userId) {
+        var policy = this.assistantChatPolicy;
+        if (question == null || policy == null || guard == null || !guard.assistantChat) return question;
+        return MatterChoices.named(question, () -> policy.assistantOf(Long.valueOf(projectId), userId).map(policy::matters).orElse(List.of()));
+    }
+
     private String assistantChatRefusal(RunGuard guard, String toolName, Long projectId) {
         return guard == null || !guard.assistantChat ? null : toolRegistry.assistantChatRefusal(toolName, projectId);
     }
@@ -3622,9 +3730,10 @@ public class AgentOrchestrator {
             if (!restartAccountMatches(cp)) continue;
             try { requireInboxProjectAccess(row.getProjectId(), userId); }
             catch (SecurityException denied) { continue; }
-            pending.add(new RestartPending(row.getConversationId(), row.getProjectId(),
-                    cp.path("guard").path("activeFileId").isNumber() ? cp.path("guard").path("activeFileId").longValue() : null,
-                    cp.path("guard").path("activeFileName").asText(null)));
+            Long active = cp.path("guard").path("activeFileId").isNumber() ? cp.path("guard").path("activeFileId").longValue() : null;
+            if (active != null && !worksWithFile(active, row.getProjectId(), userId)) active = null;
+            pending.add(new RestartPending(row.getConversationId(), row.getProjectId(), active,
+                    active == null ? null : cp.path("guard").path("activeFileName").asText(null)));
         }
         return pending;
     }
@@ -3695,6 +3804,10 @@ public class AgentOrchestrator {
             guard.inboxItemId = row.getId();
             guard.userId = userId;
             guard.originalRequest = request;
+            if (guard.activeFileId != null && !worksWithFile(guard.activeFileId, projectId, userId)) {
+                guard.activeFileId = null;
+                guard.activeFileName = null;
+            }
             if (data.path("decisionChannel").isTextual() && !guard.decisionAbandoned) {
                 guard.decisionContext = new DecisionAssistContext(request.isDecisionAssistEnabled(), projectId, userId,
                         conversationId, request.getModel(), com.checkba.config.AiModelProperties.Provider.valueOf(data.path("decisionChannel").asText()));
@@ -3799,6 +3912,7 @@ public class AgentOrchestrator {
         json.put("assistantMessageId", guard.assistantMessageId);
         json.put("clientRequestId", guard.clientRequestId);
         json.put("documentEdited", guard.documentEdited);
+        json.put("memorySaved", guard.memorySaved);
         json.put("producedText", guard.producedText);
         json.put("consecutiveFailures", guard.consecutiveFailures);
         json.put("llmRetries", guard.llmRetries);
@@ -3821,6 +3935,7 @@ public class AgentOrchestrator {
         json.set("opinionInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.opinionInstructions));
         json.set("steerInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.steerInstructions));
         json.set("clarificationSkillIds", SKILL_UPDATE_MAPPER.valueToTree(guard.clarificationSkillIds));
+        json.put("typedReply", guard.typedReply);
         json.set("expandedToolCategories", SKILL_UPDATE_MAPPER.valueToTree(guard.expandedToolCategories));
         json.set("unusableTools", SKILL_UPDATE_MAPPER.valueToTree(guard.unusableTools));
         json.set("triedModels", SKILL_UPDATE_MAPPER.valueToTree(guard.triedModels));
@@ -3842,6 +3957,7 @@ public class AgentOrchestrator {
         guard.assistantMessageId = json.path("assistantMessageId").isNumber() ? json.path("assistantMessageId").longValue() : null;
         guard.clientRequestId = json.path("clientRequestId").asText(null);
         guard.documentEdited = json.path("documentEdited").asBoolean();
+        guard.memorySaved = json.path("memorySaved").asBoolean();
         guard.producedText = json.path("producedText").asBoolean();
         guard.consecutiveFailures = json.path("consecutiveFailures").asInt();
         guard.llmRetries = json.path("llmRetries").asInt();
@@ -3862,6 +3978,7 @@ public class AgentOrchestrator {
         guard.llmRounds = json.path("llmRounds").asInt();
         guard.promptTokensRecorded = json.path("promptTokensRecorded").asBoolean();
         guard.clarificationSkillIds = new java.util.ArrayList<>();
+        guard.typedReply = json.path("typedReply").asText(null);
         guard.unusableTools = new java.util.HashSet<>();
         json.path("opinionInstructions").forEach(value -> guard.opinionInstructions.add(value.asText()));
         json.path("steerInstructions").forEach(value -> guard.steerInstructions.add(value.asText()));
@@ -4073,8 +4190,9 @@ public class AgentOrchestrator {
             }
             if (request.getActiveContext() != null && request.getActiveContext().getId() != null) {
                 try {
-                    guard.activeFileId = Long.parseLong(request.getActiveContext().getId().trim());
-                    guard.activeFileName = request.getActiveContext().getName();
+                    Long active = Long.parseLong(request.getActiveContext().getId().trim());
+                    guard.activeFileId = worksWithFile(active, request.getProjectId(), userId) ? active : null;
+                    guard.activeFileName = guard.activeFileId == null ? null : request.getActiveContext().getName();
                 } catch (NumberFormatException ignore) { /* 非数字 ID（如临时文件）不做检查点 */ }
             }
             guard.defaultOutputFolderId = com.checkba.service.ai.tools.GeneratedFileLocation.initialParent(
@@ -4093,7 +4211,7 @@ public class AgentOrchestrator {
                     guard.abandonDecision();
                 }
             }
-            log.info("Agent Loop Started: conv={}, model={}, mode={}, msg={}", conversationId, request.getModel(), agentMode, request.getMessage());
+            log.info("Agent Loop Started: conv={}, model={}, mode={}, msg={}", conversationId, request.getModel(), agentMode, LogSafe.chars(request.getMessage()));
             
             // 1. 保存用户消息 (Save only user message first; assistant saved after stream completes)
             // displayText 是「发送内容 ≠ 显示内容」通道（契约 D）：content 留给模型（计划审批卡
@@ -4144,6 +4262,15 @@ public class AgentOrchestrator {
             if (clarification != null && skillsEffective) {
                 guard.clarificationSkillIds = clarification.skillIds();
                 skillRouter.restoreAutomaticSkills(conversationId, guard.runId, guard.clarificationSkillIds);
+            }
+            // 审查里问了「代表哪一方」，律师没点问题卡、直接打字回答（dev-board#2826）：原来的「只标出问题」仍然算数。
+            // 只延续这一条约束，不恢复技能——打的字也可能是另一件事。
+            AgentInboxService.Clarification asked = inboxService == null || clarification != null || !skillsEffective ? null
+                    : inboxService.openQuestion(conversationId, request.getProjectId(), userId, guard.runId);
+            if (asked != null && MarkOnlyRequest.matches(asked.instructions(), null)
+                    && (asked.skillIds().contains(CONTRACT_REVIEW_SKILL) || contractReviewActive(guard))) {
+                guard.typedReply = request.getMessage();
+                guard.clarificationSkillIds = asked.skillIds();
             }
             // 把本轮真正生效的清单告诉前端（自动命中的那枚在面板里会闪一下）。
             // 空列表也发：前端靠它把上一轮的 chip 清掉。
@@ -4286,6 +4413,7 @@ public class AgentOrchestrator {
             editorBridgeService.clearForNewRun(conversationId);
             // dev-board#1097：本轮最初的用户指令（门控）与最初绑定的活跃文档（核验目标）
             if (clarification != null) guard.opinionInstructions.addAll(clarification.instructions());
+            if (guard.typedReply != null) guard.opinionInstructions.addAll(asked.instructions());
             guard.opinionInstructions.add(request.getMessage());
             guard.opinionTargetFileId = clarification == null ? guard.activeFileId : clarification.targetFileId();
             guard.opinionTargetFileName = clarification == null ? guard.activeFileName : clarification.targetFileName();
@@ -4311,6 +4439,10 @@ public class AgentOrchestrator {
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
+            if (!guard.assignmentRun) {
+                FileReadLedger.openChat(conversationId, firstTurn);
+                guard.dateSources.settleBodies(conversationId, guard.activeFileId);
+            }
             prepareToolCategoryPutBack(guard, request.getMessage(), agentMode, messages);
             // 运行期不可用的工具也在同一处算定（dev-board#750）：账户没连时那些工具每次都只会回
             // 一句「尚未连接 AI WorkDeck 账户」，而模型会为此白花一整轮（3~5 秒）
@@ -4333,8 +4465,12 @@ public class AgentOrchestrator {
             if (guard.assignmentOffered && agentMode == AgentMode.AGENT
                     && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
                 guard.standingNote = dev.langchain4j.data.message.UserMessage.from(standingRequestNote()
-                        + (guard.assistantChat ? assistantStandingRequestNote() : ""));
+                        + (guard.assistantChat ? assistantStandingRequestNote() : "")
+                        + com.checkba.service.assignment.StandingRequest.unsupportedNote(request.getMessage()));
                 messages.add(guard.standingNote);
+                String schedule = com.checkba.service.assignment.StandingRequest.scheduleNote(request.getMessage());
+                if (!schedule.isEmpty()) messages.add(guard.standingSchedule = dev.langchain4j.data.message.UserMessage.from(schedule));
+                guard.standingHinted = true;
             }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
@@ -4343,6 +4479,9 @@ public class AgentOrchestrator {
             String replayNote = replayPendingCall(guard, pendingCall, request.getMessage(), projectId, conversationId,
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
+            saveAskedMemory(guard, messages, request.getMessage(), request.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
+            // 技能指引默认要修订，工具又已经摘掉：说清楚这一轮怎么交付，并让律师知道怎么要修改（dev-board#2826）
+            if (markOnlyReview(guard)) messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN)));
             runLoop(model, messages, conversationId, projectId, userId, effectiveModelId, 0, executionLog, agentMode, guard);
 
         } catch (AttachmentsRequireTools e) {
@@ -4357,7 +4496,7 @@ public class AgentOrchestrator {
             // 也不打 ERROR 级日志——这条路径在未分配额度时每发一条消息都会走到
             noteAssignmentFailure(guard, assignmentAccountKey(e));
             try {
-                log.info("平台通道不可用 [{}]，会话 {}: {}", e.getKind(), conversationId, e.getMessage());
+                log.info("平台通道不可用 [{}]，会话 {}: {}", e.getKind(), conversationId, LogSafe.why(e));
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
                 sendRunEvent(guard, "error", accountErrorPayload(e));
                 // 用户消息在本方法开头已落库：这里不补一条 ASSISTANT，刷新页面后这一轮就只剩用户
@@ -4370,7 +4509,7 @@ public class AgentOrchestrator {
             }
         } catch (Throwable e) {
             try {
-                log.error("Agent Loop Error for conversation: " + conversationId, e);
+                log.error("Agent Loop Error for conversation: " + conversationId, LogSafe.trace(e));
                 String notice = AiFailureNotices.keyFor(null, e);
                 noteAssignmentFailure(guard, notice);
                 markRunState(guard, AgentRunStateService.RunStatus.ERROR);
@@ -4436,6 +4575,7 @@ public class AgentOrchestrator {
             messages.add(dev.langchain4j.data.message.UserMessage.from(summaryReminder(true)));
         }
         final boolean summaryOnly = guard.documentSummaryOnly;
+        refreshDateFilesNote(guard, messages, conversationId);
         AgentStreamHandler handler = new AgentStreamHandler(
             sseEmitterService,
             conversationId,
@@ -4576,7 +4716,9 @@ public class AgentOrchestrator {
             }
 
             dev.langchain4j.data.message.AiMessage aiMessage = response.content();
+            dropDateFilesNote(guard, messages);
             // 交办提示（dev-board#2509 走查 W1）只陪第一轮：这一轮有了回应就从消息栈里拿掉；空回应重试仍算第一轮，提示留着。
+            // 读出的频率与时间（standingSchedule）另是一条，留到回合结束；出确认卡时回合当场结束，不会带进下一次请求。
             // 不追加任何跟进轮——模型没理会提示时律师得到的就是普通回答，可以再说一次（复审 8 R8-1）
             if (guard.standingNote != null && !isEmptyResponse(aiMessage, handler.hasStreamedTokens())) {
                 messages.remove(guard.standingNote);
@@ -4737,7 +4879,9 @@ public class AgentOrchestrator {
 
             // 1. Check for Native Tool Requests (Priority 1)
             if (aiMessage.hasToolExecutionRequests()) {
-                log.info("Detected Native Tool Requests: {}", aiMessage.toolExecutionRequests());
+                log.info("Detected Native Tool Requests: {}", aiMessage.toolExecutionRequests().stream()
+                        .map(dev.langchain4j.agent.tool.ToolExecutionRequest::name).toList());
+                EvalTranscript.write("Native tool requests: {}", aiMessage.toolExecutionRequests());
                 if (aiContent != null && !aiContent.isBlank()) guard.toolRoundText.append(aiContent).append('\n');
 
                 // 打转首次干预的提示语（本轮末位追加一条），null 表示未检出
@@ -4810,7 +4954,7 @@ public class AgentOrchestrator {
                             && toolRegistry.requiresConfirmation(req.name())
                             && agentMode != AgentMode.ASK
                             && agentMode != AgentMode.PLAN
-                            && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
+                            && editRefusal(guard, req.name(), req.arguments()) == null
                             && confirmRefusal == null;
                     boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
@@ -4831,8 +4975,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         success = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(req.name(), req.arguments())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, req.name(), req.arguments()) != null) {
+                        result = editRefusal(guard, req.name(), req.arguments());
                         success = false;
                     } else if (confirmRefusal != null) {
                         result = confirmRefusal;
@@ -4857,7 +5001,7 @@ public class AgentOrchestrator {
                     }
                     // ask_user（dev-board#868）：校验通过即结束本轮。过程卡里给一句人话而不是工具回执。
                     AskUserQuestion askUser = confirmGate != null ? confirmGate
-                            : success ? askUserFrom(req.name(), req.arguments()) : null;
+                            : success ? withMatterNames(guard, askUserFrom(req.name(), req.arguments()), projectId, userId) : null;
                     if (askUser != null) {
                         result = askUserProcessNote();
                     }
@@ -4899,7 +5043,8 @@ public class AgentOrchestrator {
                             nativeToolStatus,
                             AgentTagProtocol.escape(truncate(result, toolOutputDisplayLimit(req.name())))));
 
-                    messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req, result));
+                    messages.add(dev.langchain4j.data.message.ToolExecutionResultMessage.from(req,
+                            modelCopy(guard, req.name(), req.arguments(), result, conversationId)));
                     if (askUser != null) {
                         // 本批里排在它后面的调用一律不执行：模型刚说了「这件事要先问用户」，
                         // 同一批里紧跟着的写入恰恰是那个还没被授权的动作。
@@ -4971,6 +5116,7 @@ public class AgentOrchestrator {
                 // 后续输出里、模型自己接着猜下去（正是 <question> 要阻止的事）。工具已经跑完、
                 // 结果已落库，此处停机等回答即可。
                 if (containsQuestion(aiContent)) {
+                    rememberQuestion(guard, PLAIN_QUESTION);
                     stopForUserQuestion(guard, projectId, userId, intermediateContent);
                     return;
                 }
@@ -5055,8 +5201,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         xmlToolSuccess = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(call.toolName(), call.argsJson())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, call.toolName(), call.argsJson()) != null) {
+                        result = editRefusal(guard, call.toolName(), call.argsJson());
                         xmlToolSuccess = false;
                     } else if (confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId) != null) {
                         result = confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId);
@@ -5088,7 +5234,7 @@ public class AgentOrchestrator {
                     }
                     // ask_user（同原生分支）：XML 兜底是弱模型的主路径，只接原生分支等于换个模型就不停机
                     AskUserQuestion xmlAskUser = xmlConfirmGate != null ? xmlConfirmGate
-                            : xmlToolSuccess ? askUserFrom(call.toolName(), call.argsJson()) : null;
+                            : xmlToolSuccess ? withMatterNames(guard, askUserFrom(call.toolName(), call.argsJson()), projectId, userId) : null;
                     if (xmlAskUser != null) {
                         result = askUserProcessNote();
                     }
@@ -5142,7 +5288,7 @@ public class AgentOrchestrator {
                         instruction = OUTCOME_UNKNOWN_INSTRUCTION;
                     }
                     String feedbackMsg = String.format("[System Tool Execution Log]\nTool: %s\nStatus: %s\nOutput: %s\n\n%s",
-                        code, modelStatus, result, instruction);
+                        code, modelStatus, modelCopy(guard, call.toolName(), call.argsJson(), result, conversationId), instruction);
 
                     // 防走神注入：任务清单状态随工具反馈一起带回（刚更新清单的轮次不注入）
                     if (!"todo_write".equals(call.toolName())) {
@@ -5232,6 +5378,7 @@ public class AgentOrchestrator {
 
                      // 反问优先于递归（同原生分支）
                      if (containsQuestion(content)) {
+                         rememberQuestion(guard, PLAIN_QUESTION);
                          stopForUserQuestion(guard, projectId, userId, intermediateXmlContent);
                          return;
                      }
@@ -5317,12 +5464,12 @@ public class AgentOrchestrator {
                     filename = (type.equals("task_list") ? "Task List" : "Plan") + ".md";
                 }
                 
-                log.info("Artifact detected: type={}, name={}, contentLength={}", type, filename, artifactContent.length());
+                log.info("Artifact detected: type={}, name={}, contentLength={}", type, LogSafe.chars(filename), artifactContent.length());
 
                 try {
                      com.checkba.model.entity.ProjectFile saved = projectFileService.saveArtifactFile(
                              Long.valueOf(projectId), conversationId, filename, artifactContent, userId);
-                     log.info("Artifact Saved: path=AI Assistant Files/{}/{}", conversationId, filename);
+                     log.info("Artifact saved for {}: {}", conversationId, LogSafe.chars(filename));
                      if (saved != null) {
                          // BUG-40：落盘成功后必须在对话里留下可见提示——此前只有 log.info，
                          // 用户在资源管理器里突然多出一个「AI Assistant Files」文件夹却毫无预警。
@@ -5340,7 +5487,7 @@ public class AgentOrchestrator {
                              try {
                                  reviewSvc.supersedeOpen(saved.getId());
                              } catch (Exception e) {
-                                 log.warn("supersede open review failed for file {}", saved.getId(), e);
+                                 log.warn("supersede open review failed for file {}", saved.getId(), LogSafe.trace(e));
                              }
                          }
                          String streamedId = handler.takeStreamedArtifactId(type);
@@ -5351,7 +5498,7 @@ public class AgentOrchestrator {
                          content = content + savedNotice;
                      }
                 } catch (Exception e) {
-                     log.error("Failed to save artifact file", e);
+                     log.error("Failed to save artifact file", LogSafe.trace(e));
                 }
 
                 if (type.equals("implementation_plan")) {
@@ -5379,12 +5526,12 @@ public class AgentOrchestrator {
                         // Truncate to 30 chars for folder safety
                         if (newTitle.length() > 30) newTitle = newTitle.substring(0, 30);
                         
-                        log.info("Updating Conversation Title to: {}", newTitle);
+                        log.info("Updating Conversation Title to: {}", LogSafe.chars(newTitle));
                         try {
                             // Update Folder Name in "AI Assistant Files"
                             projectFileService.renameConversationFolder(Long.valueOf(projectId), conversationId, newTitle, userId);
                         } catch (Exception e) {
-                             log.warn("Failed to update conversation folder title", e);
+                             log.warn("Failed to update conversation folder title", LogSafe.trace(e));
                         }
                     }
                 }
@@ -5395,6 +5542,7 @@ public class AgentOrchestrator {
             // 那条路本来就要用户点头，问题正文照样已经流给用户看了。
             if (containsQuestion(content)) {
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
+                rememberQuestion(guard, PLAIN_QUESTION);
                 stopForUserQuestion(guard, projectId, userId, fullContent);
                 return;
             }
@@ -5636,6 +5784,27 @@ public class AgentOrchestrator {
                     return;
                 }
             }
+            // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
+            if (guard.standingHinted && !content.isEmpty()) {
+                String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
+                if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
+                content = content + notSet;
+            }
+            // 助理对话：律师要求记住，这一轮却什么也没存，如实补一句（交办的结果里不加）；这一轮真建了日程或交办的，不说没存
+            // 含引出问题卡的那几条：「帮我记一下……」先问了一句，答完卡的这一轮才收尾。它们里头用「记住：」存过的不算
+            java.util.List<String> said = new java.util.ArrayList<>(guard.opinionInstructions);
+            said.subList(0, Math.max(0, said.size() - 1 - guard.steerInstructions.size()))
+                    .removeIf(m -> !com.checkba.service.assistant.RememberForm.words(m).isEmpty());
+            if (guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
+                    && !guard.toolsSucceeded.contains("task_create") && !guard.toolsSucceeded.contains("create_assignment")
+                    && com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))) {
+                String notSaved = LangText.of("\n\n这条没有存进记忆。要我长期记住，请用“记住：”开头告诉我，或在「记忆」页添加。",
+                        "\n\nThis was not saved to memory. To have me remember it, start your message with \"Remember:\" or add it on the Memory page.");
+                if (!userVisibleText(content).endsWith(notSaved.strip())) {
+                    sendTextDelta(guard, notSaved);
+                    content = content + notSaved;
+                }
+            }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
@@ -5644,6 +5813,7 @@ public class AgentOrchestrator {
                 }
                 saveAssistantMessage(guard, projectId, userId, fullContent);
             }
+            dropStandingSchedule(guard, messages); // 只给模型看，不进记忆
             // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
             // 交办的后台运行不写项目/用户记忆（dev-board#2509）
             String memoryTurnTag = PlatformTurnScope.current();
@@ -5655,7 +5825,7 @@ public class AgentOrchestrator {
                         conversationId, projectId, userId, new java.util.ArrayList<>(messages), memoryTurnTag, modelId);
             } catch (Exception memEx) {
                 PlatformTurnScope.endWork(memoryTurnTag);
-                log.warn("Failed to trigger memory pipeline for {}", conversationId, memEx);
+                log.warn("Failed to trigger memory pipeline for {}", conversationId, LogSafe.trace(memEx));
             }
             // 版本记录：AI 轮次真正结束后落一笔 AI 署名存档（失败绝不阻断）。
             // documentEdited 是「编辑器桥上写过东西」的唯一同步证据——那些字节要等前端
@@ -5665,7 +5835,7 @@ public class AgentOrchestrator {
                 workSessionService.commitAiRound(Long.parseLong(projectId), userId,
                         guard != null && guard.documentEdited());
             } catch (Exception vEx) {
-                log.warn("AI 轮次版本落档失败: project={}", projectId, vEx);
+                log.warn("AI 轮次版本落档失败: project={}", projectId, LogSafe.trace(vEx));
             }
             emitTurnEvolutionIfApplicable(guard, conversationId, projectId, userId);
             markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
@@ -5686,7 +5856,7 @@ public class AgentOrchestrator {
             // 在历史里一个字都没有——用户当时看到过工具在跑、看到过半截回复，刷新后全没了
             // （「历史对话吃消息」）。对照 handleStreamErrorTerminal 与 handleCancellation：
             // 两者都存了部分内容。executionLog 一并带上，崩溃轮的过程卡才能回放。
-            log.error("Error in onComplete callback for conversation: " + conversationId, e);
+            log.error("Error in onComplete callback for conversation: " + conversationId, LogSafe.trace(e));
             finishWithError(guard, projectId, userId,
                     LlmErrorClassifier.INTERNAL_ERROR_MARKER + ": Callback Error: " + e.getMessage(),
                     executionLog);
@@ -5709,7 +5879,7 @@ public class AgentOrchestrator {
                 // 按错误处置会打 ERROR 状态点、发 error 事件、还可能白白切一次模型，
                 // 用户看到的是「点了停止却报错了」。走取消收尾，执行日志一并落库。
                 log.info("Stream of run {} ended after cancellation, finishing as cancelled: {}",
-                        guard.runId, String.valueOf(err));
+                        guard.runId, LogSafe.why(err));
                 handleCancellation(guard, projectId, userId, executionLog);
                 return;
             }
@@ -5795,7 +5965,7 @@ public class AgentOrchestrator {
                 int attempt = ++guard.llmRetries;
                 long delaySec = kind.retryDelaySeconds(attempt);
                 log.warn("LLM error [{}] for {} (attempt {}/{}), retrying in {}s: {}",
-                        kind, conversationId, attempt, kind.maxRetries(), delaySec, String.valueOf(err));
+                        kind, conversationId, attempt, kind.maxRetries(), delaySec, LogSafe.why(err));
                 // 限流/断网/故障三类文案分开：用户看到「服务不可用」而实际是限流排队，会误判成
                 // 产品坏了；断网时说「模型服务暂时不可用」更是把人往错的方向带（dev-board#602）。
                 sendTextDelta(guard, String.format(switch (kind) {
@@ -5817,7 +5987,7 @@ public class AgentOrchestrator {
                         runLoop(model, messages, conversationId, projectId, userId, modelId,
                                 depth, executionLog, agentMode, guard);
                     } catch (Throwable retryEx) {
-                        log.error("Retry runLoop failed for {}", conversationId, retryEx);
+                        log.error("Retry runLoop failed for {}", conversationId, LogSafe.trace(retryEx));
                         handleStreamErrorTerminal(guard, projectId, userId, retryEx, null, executionLog);
                     }
                 }), delaySec, java.util.concurrent.TimeUnit.SECONDS);
@@ -5841,7 +6011,7 @@ public class AgentOrchestrator {
                         runLoop(model, messages, conversationId, projectId, userId, modelId,
                                 depth, executionLog, agentMode, guard);
                     } catch (Throwable retryEx) {
-                        log.error("Post-compaction retry failed for {}", conversationId, retryEx);
+                        log.error("Post-compaction retry failed for {}", conversationId, LogSafe.trace(retryEx));
                         handleStreamErrorTerminal(guard, projectId, userId, retryEx, null, executionLog);
                     }
                     return;
@@ -5903,7 +6073,7 @@ public class AgentOrchestrator {
             }
             handleStreamErrorTerminal(guard, projectId, userId, err, kind, executionLog);
           } catch (Throwable t) {
-            log.error("Unhandled error in onError callback for conversation: " + conversationId, t);
+            log.error("Unhandled error in onError callback for conversation: " + conversationId, LogSafe.trace(t));
             finishWithError(guard, projectId, userId,
                     LlmErrorClassifier.INTERNAL_ERROR_MARKER + ": Error Callback Failure: " + t.getMessage(),
                     executionLog);
@@ -5977,9 +6147,8 @@ public class AgentOrchestrator {
             }
             // 用户本句说了「不改文件」（dev-board#2531）：只摘掉会改动既有文件的工具；计划、记忆、事项、
             // 全文审阅、新建文件照常可用
-            if (noEditTurn(guard)) {
-                visible.removeIf(s -> changesExistingFile(s.name(), null));
-            }
+            // 只要求标出问题的合同审查同理（dev-board#2826），留下批注与撤销
+            visible.removeIf(s -> editRefusal(guard, s.name(), null) != null);
         }
         if (guard != null && guard.assignmentRun) {
             visible = visible.stream().filter(spec -> ASSIGNMENT_RUN_TOOLS.contains(spec.name())).toList();
@@ -6624,7 +6793,7 @@ public class AgentOrchestrator {
                 return;
             } catch (Throwable rejected) {
                 log.error("Failed to dispatch continuation to turnExecutor for conversation: "
-                        + guard.conversationId, rejected);
+                        + guard.conversationId, LogSafe.trace(rejected));
                 PlatformAiUserScope.run(userId, () -> finishWithError(guard, projectId, userId,
                         LlmErrorClassifier.INTERNAL_ERROR_MARKER + ": Callback Error: " + rejected.getMessage(),
                         executionLog));
@@ -6720,7 +6889,7 @@ public class AgentOrchestrator {
                 start = next;
             }
         } catch (Exception e) {
-            log.warn("[OpinionCheck] 读取当前稿失败", e);
+            log.warn("[OpinionCheck] 读取当前稿失败", LogSafe.trace(e));
             return null;
         }
         return text.length() == 0 ? null : new OpinionCompletionCheck.DraftText(text.toString(), false, null);
@@ -6793,7 +6962,7 @@ public class AgentOrchestrator {
             }
         } catch (Exception e) {
             // 派发异常与核验失败同一条出路：如实接回「未验证」，不阻断收尾
-            log.warn("[OpinionCheck] conv={} 补检派发异常，按失败接回", conversationId, e);
+            log.warn("[OpinionCheck] conv={} 补检派发异常，按失败接回", conversationId, LogSafe.trace(e));
             outcome = null;
         }
         if (outcome == null) {
@@ -6825,7 +6994,7 @@ public class AgentOrchestrator {
         List<String> unknownSources = outcome.success()
                 ? OpinionCompletionCheck.unknownSources(outcome.result(), manifest) : List.of();
         if (!unknownSources.isEmpty()) {
-            log.warn("[OpinionCheck] conv={} run={} 核验输出引用了项目中不存在的来源 {}", conversationId, guard.runId, unknownSources);
+            log.warn("[OpinionCheck] conv={} run={} 核验输出引用了项目中不存在的来源 {} 个", conversationId, guard.runId, unknownSources.size());
         }
         String outcomeText = outcome.success()
                 ? OpinionCompletionCheck.unknownSourcesWarning(unknownSources) + outcome.result()
@@ -6854,7 +7023,7 @@ public class AgentOrchestrator {
                     .map(e -> new OpinionCompletionCheck.ManifestEntry(e.getValue().getId(), e.getKey()))
                     .toList();
         } catch (Exception e) {
-            log.warn("[OpinionCheck] 列项目文件清单失败，跳过来源校验: {}", e.getMessage());
+            log.warn("[OpinionCheck] 列项目文件清单失败，跳过来源校验: {}", LogSafe.why(e));
             return List.of();
         }
     }
@@ -6923,7 +7092,7 @@ public class AgentOrchestrator {
                 return resultText + "\n\n" + record.prescription();
             }
         } catch (Exception e) {
-            log.warn("Harness diagnostic adaptation skipped for {}: {}", conversationId, e.getMessage());
+            log.warn("Harness diagnostic adaptation skipped for {}: {}", conversationId, LogSafe.why(e));
         }
         return resultText;
     }
@@ -6949,7 +7118,7 @@ public class AgentOrchestrator {
                     outcome);
             sendRunEvent(guard, "verification_report", SKILL_UPDATE_MAPPER.writeValueAsString(report));
         } catch (Exception e) {
-            log.warn("Failed to emit verification_report for {}: {}", guard.conversationId, e.getMessage());
+            log.warn("Failed to emit verification_report for {}: {}", guard.conversationId, LogSafe.why(e));
         }
     }
 
@@ -6994,7 +7163,7 @@ public class AgentOrchestrator {
                 sendRunEvent(guard, "harness_evolution", SKILL_UPDATE_MAPPER.writeValueAsString(evolved.get()));
             }
         } catch (Exception e) {
-            log.warn("Failed to evaluate/emit harness_evolution for {}: {}", conversationId, e.getMessage());
+            log.warn("Failed to evaluate/emit harness_evolution for {}: {}", conversationId, LogSafe.why(e));
         }
     }
 
@@ -7011,7 +7180,7 @@ public class AgentOrchestrator {
                                           String failedModelId, int depth, StringBuilder executionLog,
                                           AgentMode agentMode, RunGuard guard) {
         log.warn("Failing over from {} to {} for {} [{}]: {}",
-                failedModelId, nextModelId, conversationId, kind, String.valueOf(err));
+                failedModelId, nextModelId, conversationId, kind, LogSafe.why(err));
 
         StreamingChatLanguageModel nextModel;
         try {
@@ -7029,7 +7198,7 @@ public class AgentOrchestrator {
             }
             return true;
         } catch (Exception e) {
-            log.error("Failed to create failover model {} for {}", nextModelId, conversationId, e);
+            log.error("Failed to create failover model {} for {}", nextModelId, conversationId, LogSafe.trace(e));
             return false;
         }
         if (nextModel == null) {
@@ -7048,7 +7217,7 @@ public class AgentOrchestrator {
             runLoop(nextModel, messages, conversationId, projectId, userId, nextModelId,
                     depth, executionLog, agentMode, guard);
         } catch (Throwable e) {
-            log.error("Failover runLoop failed for {}", conversationId, e);
+            log.error("Failover runLoop failed for {}", conversationId, LogSafe.trace(e));
             handleStreamErrorTerminal(guard, projectId, userId, e, null, executionLog);
         }
         return true;
@@ -7163,11 +7332,11 @@ public class AgentOrchestrator {
                 dev.langchain4j.model.chat.ChatLanguageModel titleModel = chatModelFactory.getAuxChatModel();
                 String title = messageService.generateConversationTitle(userMsg, titleModel);
                 messageService.updateConversationTitle(convId, title);
-                log.info("Conversation title generated: {} -> {}", convId, title);
+                log.info("Conversation title generated: {} -> {}", convId, LogSafe.chars(title));
                 // Notify frontend of title update
                 sseEmitterService.send(convId, "title_update", "{\"title\":\"" + title.replace("\"", "\\\"").replace("\n", " ") + "\"}");
             } catch (Exception e) {
-                log.warn("Failed to generate conversation title for {}", convId, e);
+                log.warn("Failed to generate conversation title for {}", convId, LogSafe.trace(e));
             }
         })), TITLE_EXECUTOR);
     }
@@ -7188,7 +7357,7 @@ public class AgentOrchestrator {
                 messages.addAll(snapshot);
             }
         } catch (Exception e) {
-            log.warn("Context compaction skipped for {} due to error", conversationId, e);
+            log.warn("Context compaction skipped for {} due to error", conversationId, LogSafe.trace(e));
         }
     }
 
@@ -7461,7 +7630,7 @@ public class AgentOrchestrator {
                     runLoop(model, messages, conversationId, projectId, userId, modelId,
                             depth, executionLog, agentMode, guard);
                 } catch (Exception retryEx) {
-                    log.error("Empty-response retry failed for {}", conversationId, retryEx);
+                    log.error("Empty-response retry failed for {}", conversationId, LogSafe.trace(retryEx));
                     handleStreamErrorTerminal(guard, projectId, userId, retryEx, null, executionLog);
                 }
             }), delaySec, java.util.concurrent.TimeUnit.SECONDS);
@@ -7494,7 +7663,7 @@ public class AgentOrchestrator {
             messages.addAll(snapshot);
             return true;
         } catch (Exception e) {
-            log.warn("Forced compaction after overflow failed for {}", conversationId, e);
+            log.warn("Forced compaction after overflow failed for {}", conversationId, LogSafe.trace(e));
             return false;
         }
     }
@@ -7925,6 +8094,17 @@ public class AgentOrchestrator {
         endRun(guard);
     }
 
+    /** 停在提问上之前，把本轮的指令、技能与目标文档留给回答的那一轮。 */
+    private void rememberQuestion(RunGuard guard, String questionId) {
+        if (inboxService == null || !isCurrentRun(guard)) return;
+        java.util.LinkedHashSet<String> inheritedSkills = new java.util.LinkedHashSet<>(guard.clarificationSkillIds);
+        skillRouter.activeSkills(guard.runId).stream().filter(skill -> "auto".equals(skill.source()))
+                .forEach(skill -> inheritedSkills.add(skill.definition().getId()));
+        inboxService.rememberClarification(guard.runId, questionId, new AgentInboxService.Clarification(
+                java.util.List.copyOf(guard.opinionInstructions), java.util.List.copyOf(inheritedSkills),
+                guard.opinionTargetFileId, guard.opinionTargetFileName));
+    }
+
     /**
      * ask_user 工具的停机（dev-board#868）。形态与 {@link #stopForUserQuestion} 完全一致
      * （AWAITING_INPUT、不递归、答案是下一轮普通用户消息），只多两件事：
@@ -7937,14 +8117,7 @@ public class AgentOrchestrator {
      */
     private void stopForAskUser(RunGuard guard, String projectId, Long userId,
                                 String persistedPrefix, AskUserQuestion question) {
-        if (inboxService != null && isCurrentRun(guard)) {
-            java.util.LinkedHashSet<String> inheritedSkills = new java.util.LinkedHashSet<>(guard.clarificationSkillIds);
-            skillRouter.activeSkills(guard.runId).stream().filter(skill -> "auto".equals(skill.source()))
-                    .forEach(skill -> inheritedSkills.add(skill.definition().getId()));
-            inboxService.rememberClarification(guard.runId, question.id(), new AgentInboxService.Clarification(
-                    java.util.List.copyOf(guard.opinionInstructions), java.util.List.copyOf(inheritedSkills),
-                    guard.opinionTargetFileId, guard.opinionTargetFileName));
-        }
+        rememberQuestion(guard, question.id());
         String markup = question.toMarkup();
         sendTextDelta(guard, markup);
         sendRunEvent(guard, AskUserQuestion.SSE_EVENT, question.toEventJson());
@@ -7963,7 +8136,7 @@ public class AgentOrchestrator {
         try {
             return AskUserQuestion.fromArgsJson(argsJson, AskUserQuestion.newId());
         } catch (IllegalArgumentException e) {
-            log.warn("ask_user arguments rejected after a successful dispatch: {}", e.getMessage());
+            log.warn("ask_user arguments rejected after a successful dispatch: {}", LogSafe.why(e));
             return null;
         }
     }
@@ -7995,7 +8168,7 @@ public class AgentOrchestrator {
                                 : assignmentProjectTasks.findById(taskId)
                                         .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null),
                         // 「交给」每种对话都写；「案件」只有助理对话里才需要说
-                        java.time.LocalDate.now(), target == null ? null : target.assistantName(),
+                        userClock.now().toLocalDate(), target == null ? null : target.assistantName(),
                         target == null || !target.fromAssistant() ? null : target.matterName())
                 : DestructiveConfirmation.question(name, argsJson, AskUserQuestion.newId(), toolName,
                 fileId -> projectFileService == null || confirmProject == null ? null
@@ -8016,10 +8189,10 @@ public class AgentOrchestrator {
      * 需要确认的工具，参数不合法时在闸前就拒（dev-board#2509 P1-1 / Slice 2 SF-5，失败即关）：不出卡、不分发，
      * 把校验说明作为失败结果交回模型改参数重发。返回 null = 照常过闸。
      */
-    static String confirmationRefusal(String toolName, String argsJson) {
+    static String confirmationRefusal(String toolName, String argsJson, java.time.LocalDate today) {
         if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
         String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
-                argsJson, null, java.time.LocalDate.now());
+                argsJson, null, today);
         return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 
@@ -8028,14 +8201,87 @@ public class AgentOrchestrator {
         return tools == null ? null : tools.target(argsJson, project, userId);
     }
 
+    /** 日期清单与「没读的近期文件」只用在普通对话与助理对话：交办运行有自己的读取流程与草稿，Office / WPS 会话的范围是打开的那份文档。 */
+    private boolean datesFromFiles(RunGuard guard, String conversationId) {
+        return guard != null && !guard.assignmentRun && (clientCapabilities == null
+                || clientCapabilities.capabilityOf(conversationId) != ClientCapabilityService.Capability.OFFICE);
+    }
+
+    /** 工具写给模型的话往哪里放；交办、Office / WPS 会话没有（日程旁的「明天」不能进草稿）。 */
+    private java.util.function.Consumer<String> modelNoteOf(RunGuard guard, String conversationId) {
+        if (guard == null) return null;
+        guard.modelNote.setLength(0);
+        return datesFromFiles(guard, conversationId) ? guard.modelNote::append : null;
+    }
+
+    /** 工具结果进模型消息栈的那一份：读文件的正文先去掉冒充系统说明的字样，再接 {@link #dateAppendix}。 */
+    private String modelCopy(RunGuard guard, String toolName, String argsJson, String result, String conversationId) {
+        String appendix = dateAppendix(guard, toolName, argsJson, result, conversationId);
+        return (DateSources.reads(toolName) && datesFromFiles(guard, conversationId) ? DateSources.safeBody(result) : result) + appendix;
+    }
+
+    /**
+     * 工具结果进模型消息栈时多带的一段：工具自己写给模型的（ToolContext.modelNote），与读文件后的日期清单（{@link DateSources#appendix}）。只拼进给模型的那一条：
+     * 过程卡、落库的执行日志、覆盖闸、打转检测拿的都是工具的原文。
+     */
+    private String dateAppendix(RunGuard guard, String toolName, String argsJson, String result, String conversationId) {
+        if (!datesFromFiles(guard, conversationId)) return "";
+        String note = guard.modelNote.toString();
+        guard.modelNote.setLength(0);
+        try {
+            DateSources.noteText(conversationId, toolName, argsJson, result, guard.activeFileId, toolRegistry.runsPluginCode(toolName));
+            java.time.LocalDate today = userClock.now().toLocalDate();
+            Long fileId = DateSources.reads(toolName) ? assignmentReadFileId(argsJson) : null;
+            boolean failed = false;
+            String name = null;
+            if (fileId != null) {
+                FileReadLedger.Reads reads = FileReadLedger.chatReads(conversationId);
+                failed = reads.failed().contains(fileId);
+                // 只有真的去读过的才点名：范围外、不存在的文件没有记录
+                com.checkba.model.entity.ProjectFile file = (failed || reads.read().contains(fileId)) && projectFileService != null
+                        ? projectFileService.findFile(fileId).orElse(null) : null;
+                if (file != null) name = file.getName();
+            }
+            guard.dateSources.noteToolResult(conversationId, toolName, fileId, name, result + note, today);
+            String appendix = DateSources.reads(toolName) ? DateSources.appendix(result, failed, today) : note;
+            if (!appendix.isEmpty()) log.debug("[DateFacts] conv={} tool={} {}", conversationId, toolName, LogSafe.chars(appendix));
+            return appendix;
+        } catch (RuntimeException e) {
+            log.warn("[DateFacts] skipped for {} in {}: {}", toolName, conversationId, LogSafe.why(e));
+            return note;
+        }
+    }
+
+    /** 每次请求模型前重算（最后一次请求前也就一定有）：还有没读的近期文件就在栈尾贴一条。 */
+    private void refreshDateFilesNote(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages, String conversationId) {
+        dropDateFilesNote(guard, messages);
+        if (!datesFromFiles(guard, conversationId)) return;
+        String note = guard.dateSources.reminder(guard.userMessage + "\n" + String.join("\n", guard.steerInstructions), FileReadLedger.chat(conversationId));
+        if (note == null) return;
+        guard.dateFilesNote = dev.langchain4j.data.message.UserMessage.from(note);
+        messages.add(guard.dateFilesNote);
+    }
+
+    private static void dropDateFilesNote(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        if (guard.dateFilesNote == null) return;
+        messages.remove(guard.dateFilesNote);
+        guard.dateFilesNote = null;
+    }
+
+    private static void dropStandingSchedule(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        if (guard.standingSchedule == null) return;
+        messages.remove(guard.standingSchedule);
+        guard.standingSchedule = null;
+    }
+
     /** 助理对话里跟在 {@link #standingRequestNote} 后面的一句：先定是哪个案件。 */
     static String assistantStandingRequestNote() {
         return LangText.of(
                 "这里是助理对话：先确定是哪个案件，填进 matterId——你只负责一个案件就直接用它，有多个而律师没说清就先用 ask_user 问是哪个案件；"
-                        + "案件已有的日期用 list_matter_tasks 查，不用 task_list。要记住的偏好用 assistant_remember，不用 save_memory。",
+                        + "案件已有的日期用 list_matter_tasks 查，不用 task_list。",
                 " This is an assistant chat: first settle which matter it is for and put it in matterId - if you look after exactly one matter, use it; "
                         + "if there are several and the lawyer did not say which, ask with ask_user first. Look up existing matter dates with list_matter_tasks, "
-                        + "not task_list. Save a preference with assistant_remember, not save_memory.");
+                        + "not task_list.");
     }
 
     /** 带项目上下文的闸前校验：解析同项目 sourceTaskId 并核对目标日期不为空且不早于今天，杜绝残缺或必败确认卡。 */
@@ -8044,6 +8290,11 @@ public class AgentOrchestrator {
         String outsideAssistantList = guard == null || !guard.assistantChat ? null
                 : assistantChatRefusal(guard, toolName, Long.valueOf(projectId));
         if (outsideAssistantList != null) return outsideAssistantList;
+        // 没有权限做的事不先请人确认
+        if (guard != null && toolRegistry.requiresConfirmation(toolName) && projectId != null && projectId.strip().matches("\\d{1,18}")) {
+            String refused = toolRegistry.accessRefusal(toolName, guard.conversationId, Long.valueOf(projectId.strip()), userId);
+            if (refused != null) return refused;
+        }
         if (!com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName)) return null;
         Long project;
         try { project = projectId == null ? null : Long.valueOf(projectId.strip()); }
@@ -8058,7 +8309,7 @@ public class AgentOrchestrator {
                         : assignmentProjectTasks.findById(taskId)
                                 .filter(t -> confirmProject.equals(t.getProjectId())).orElse(null);
         String problem = com.checkba.service.assignment.AssignmentConfirmation.refusalProblem(
-                argsJson, lookup, java.time.LocalDate.now());
+                argsJson, lookup, userClock.now().toLocalDate());
         return problem == null ? null : "Error: " + problem + LangText.of(" 交办没有建立。", " Nothing was set up.");
     }
 
@@ -8072,13 +8323,17 @@ public class AgentOrchestrator {
                         + "不要反问用户是交办还是偏好，弹出的确认卡就是给用户确认或取消的地方。若是按项目已有日期（如开庭、举证期限）提前触发，先用 task_list 查出日期与事项 ID 再调用 create_assignment；若要求用修订模式提修改建议，设 outputMode=\"PROPOSE_REVISION\"。"
                         + "是交办：先调用 create_assignment，调用之前不写任何文字——"
                         + "不复述要做什么，也不说「好的」「记下了」之类；弹出的确认卡就是这次的回复，要说的话等用户点了确认或取消之后再说。"
+                        + "如果是交办、你这一轮却没有调用 create_assignment，回答最后必须用一句话说明：这次没有设成定时或自动重复，想设的话回一句“设成交办”并说明做什么、什么时候做。这一轮没有出确认卡、用户也没有点确认时，绝不能说已经设好。"
                         + "只有关于你怎么写、怎么称呼用户的习惯才是偏好，用 save_memory 保存。如果两者都不是，忽略这条提示，照常回答。",
                 "[System note] The user's message may be a standing instruction. Anything you are asked to do from now on whenever an event happens, on a repeating schedule, or a set number of days before a date/deadline "
                         + "(for example summarise or propose tracked-change revisions for every new file, report every week, or prepare a checklist 7 days before a hearing) is a standing instruction, not a preference; do not ask the user which it is, "
                         + "because the confirmation card is where they confirm or cancel. If it references an existing matter date/deadline, check task_list first to get its date and task ID; if it asks for tracked-change revision suggestions, set outputMode=\"PROPOSE_REVISION\". "
                         + "If it is a standing instruction: call create_assignment first, with no text before the call - do not describe what you will do and do not "
                         + "write \"OK\", \"noted\" or \"I'll…\"; the confirmation card that appears is the reply, and anything you need to say "
-                        + "comes after the user confirms or cancels. Only a habit about how you write or address the user is a preference: save that with "
+                        + "comes after the user confirms or cancels. If it is one but you do not call create_assignment in this turn, end your answer with one plain sentence saying that "
+                        + "nothing was set to repeat and that they can reply \"make it a standing instruction\" with what to do and when. "
+                        + "Never tell the user it is set unless a confirmation card was produced in this turn and they confirmed it. "
+                        + "Only a habit about how you write or address the user is a preference: save that with "
                         + "save_memory. If it is neither, ignore this note and answer normally.");
     }
 
@@ -8123,6 +8378,32 @@ public class AgentOrchestrator {
         }
         String name = displayNameOf(abandoned.tool());
         return LangText.of("已取消「" + name + "」，没有执行。", "Cancelled \"" + name + "\"; it was not run.");
+    }
+
+    /** 助理对话里以「记住：」开头的消息：程序照原字存，不经过模型；显示一步，并告诉模型存了什么。 */
+    private void saveAskedMemory(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages, String message,
+                                 String displayText, Long projectId, Long userId, StringBuilder executionLog) {
+        if (!guard.assistantChat || guard.assignmentRun) return;
+        String words = com.checkba.service.assistant.RememberForm.words(message);
+        if (words.isEmpty()) return;
+        String shown = com.checkba.service.assistant.RememberForm.words(displayText);   // 附件在这里是文件名，不是内部编号
+        String stored;
+        try {
+            stored = assistantChatPolicy.remember(projectId, userId, shown.isEmpty() ? words : shown, guard.conversationId);
+        } catch (RuntimeException e) {
+            log.warn("Could not save a memory for {}: {}", guard.conversationId, LogSafe.why(e));
+            return;
+        }
+        if (stored == null) return;
+        guard.memorySaved = true;
+        String step = String.format("<process name=\"%s\"><tool_code>assistant_remember()</tool_code></process>"
+                        + "<tool_output status=\"SUCCESS\">%s</tool_output>\n", displayNameOf("assistant_remember").replace("\"", "'"),
+                AgentTagProtocol.escape(LangText.of("已记住：", "Remembered: ") + stored));
+        appendBoundedExecutionLog(executionLog, step);
+        sendTextDelta(guard, step);
+        messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                "[系统提醒] 已按律师的要求存进记忆：「" + stored + "」。这条要保留。可以告诉律师已经记住这一句（照原话），再处理这条消息里的其他内容。",
+                "[System reminder] Stored in memory, as the lawyer asked: \"" + stored + "\". It stays there. You may tell the lawyer this sentence was remembered (quote it as it is), then handle anything else in the message.")));
     }
 
     private String displayNameOf(String toolName) {
@@ -8343,7 +8624,7 @@ public class AgentOrchestrator {
                         change.getFileId(), change.getProjectId(), turn.assistantMessageId);
                 pending.remove();
             } catch (Exception error) {
-                log.warn("File result history could not be saved for message {}", turn.assistantMessageId, error);
+                log.warn("File result history could not be saved for message {}", turn.assistantMessageId, LogSafe.trace(error));
             }
         }
     }
@@ -8389,7 +8670,7 @@ public class AgentOrchestrator {
 
 
             } catch (Exception e) {
-                log.warn("Failed to notify file change", e);
+                log.warn("Failed to notify file change", LogSafe.trace(e));
             }
         }
     }

@@ -93,12 +93,29 @@ class ProjectOverviewProfileAuthTest {
         }
     }
 
+    /** 前端靠 reason 分清「打不开这个项目」与「没读到」：两样都是 code=1，内部错误不带 reason。 */
+    @Test
+    void 非项目成员读档案回包带FORBIDDEN_内部错误不带() throws Exception {
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(7L);
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(false);
+            mvc().perform(get("/api/projects/42/profile").header("X-Session-Id", "sess"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.code").value(1))
+                    .andExpect(jsonPath("$.reason").value("FORBIDDEN"));
+
+            when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
+            when(projectProfileService.getProfileFor(7L, 42L)).thenThrow(new RuntimeException("db"));
+            mvc().perform(get("/api/projects/42/profile").header("X-Session-Id", "sess"))
+                    .andExpect(jsonPath("$.code").value(1)).andExpect(jsonPath("$.reason").doesNotExist());
+        }
+    }
+
     @Test
     void 成员读档案拿到信封与五条字段() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(7L);
             when(projectMemberService.hasReadPermission(42L, 7L)).thenReturn(true);
-            when(projectProfileService.getProfile(42L)).thenReturn(List.of(
+            when(projectProfileService.getProfileFor(7L, 42L)).thenReturn(List.of(
                     Map.of("fieldKey", "client"), Map.of("fieldKey", "matterType"),
                     Map.of("fieldKey", "openedAt"), Map.of("fieldKey", "nextStep"),
                     Map.of("fieldKey", "counterparty")));
@@ -119,7 +136,7 @@ class ProjectOverviewProfileAuthTest {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(9L);
             when(projectMemberService.hasReadPermission(42L, 9L)).thenReturn(true);
-            when(projectProfileService.getProfile(42L)).thenReturn(List.of());
+            when(projectProfileService.getProfileFor(9L, 42L)).thenReturn(List.of());
 
             assertNotNull(controller.getProfile(42L, "sess"));
             // 读端点不许调 isClient——档案就是给客户看的那一页

@@ -301,7 +301,7 @@ async function request(options) {
             && url.startsWith(`${baseUrl.replace(/\/$/, '')}/api/`);
           if (localRequest && sentSession && sameSession()
               && !options.header?.['X-Session-Id'] && !sessionRecoveryAttempt && !headers['X-Cloud-Epoch']) {
-            clearSession();
+            clearSession({ expired: true });
             // Authentication was rejected before the operation ran. Retry once without the stale header.
             request({ ...options, sessionRecoveryAttempt: true }).then(resolve, reject);
             return;
@@ -434,7 +434,7 @@ async function request(options) {
             // 且后端文案英文化后整条判定失效）
             if (res.data.code === 4010 && !isDesktopHost()
                 && accountGeneration === getCloudAccountGeneration()) {
-              clearSession();
+              clearSession({ expired: true });
               if (isOnLoginPage()) {
                 // 已经在登录页：会话清掉即可，再 reLaunch 一次只会重挂本页并重跑
                 // onLoad 的请求，构成自激循环（见 isOnLoginPage 上方注释）
@@ -462,6 +462,8 @@ async function request(options) {
             // 不再对 err.message 做中文子串匹配
             const bizErr = new Error(errorMessage);
             bizErr.code = res.data.code;
+            // 拒绝时附带的内容（如 PROFILE_CHANGED 带回这一项现在的值）
+            if (res.data.data != null) bizErr.data = res.data.data;
             // 账户 SKU 购买失败的机器可读原因（already_owned / insufficient_credits /
             // invalid_sku）：「余额不足」要多摆一个「去充值」按钮，双语 message 子串
             // 判不住，reason 才是判据（后端 AccountController.handleSkuPurchaseException）。
@@ -478,6 +480,10 @@ async function request(options) {
             if (res.data.kind) bizErr.kind = res.data.kind;
             // dev-board#2204: FOREIGN_REPOSITORY names the folder; the UI words come from the locale, the path from here
             if (res.data.repoPath) bizErr.repoPath = res.data.repoPath;
+            // 对话以外的功能撞上同意闸（听写、解析……）：工作台就地弹同意框，不让用户自己去设置里找
+            if (bizErr.reason === 'cross_border_consent_required' && options.accountPrompt !== false) {
+              uni.$emit?.('awd:consent-required')
+            }
             if (isCreditsRequired(bizErr) && options.accountPrompt !== false) {
               // The rejected operation never ran. Opening the wallet must not turn it into success.
               import('@/utils/requireAccount.js')
@@ -703,6 +709,26 @@ export function performPptGeneration(payload) {
     header: {
       'Content-Type': 'application/json',
     },
+  });
+}
+
+/**
+ * 只重新生成一份 PPT 里缺的页（上一次只做出一部分）。后台异步跑，进度走同一套后台任务事件，
+ * 结果是一条新的 ppt_generation_result（retryOf=true）。4xx 时 reject 的 message 是后端给的原因。
+ * payload: { conversationId, projectId, fileId, exportEditable }
+ */
+export function retryMissingPptPages(payload) {
+  return request({
+    url: '/api/agent/ppt/retry-missing',
+    method: 'POST',
+    data: payload,
+    header: {
+      'Content-Type': 'application/json',
+    },
+  }).then((res) => {
+    // 回 200 但体里是 {status:'error'} 也算没开始
+    if (res && res.status === 'error') throw new Error(res.message || '');
+    return res;
   });
 }
 
@@ -1559,13 +1585,24 @@ export function activateLicense(code) {
 // 当前站点与可选站点（双主站）。
 // 返回 { current, pinned, multiSite, sites: [{ id, displayName, baseUrl, accountPageUrl }] }
 // 平台 AI 跨境单独同意的就地征求（对话里的同意卡、启动时的征求框）。
-// GET → { required, site: 'cn'|'intl', noticeVersion }；POST 记同意（写法同设置页勾选）。
+// GET → { required, consentAt, site: 'cn'|'intl', noticeVersion }；POST 记同意，DELETE 撤回，都当场生效。
 export function getCrossBorderConsent() {
   return request({ url: '/api/ai/cross-border-consent', method: 'GET' })
 }
 
+// 改完广播当前状态：设置页可能同时开着（在对话的同意卡里点了同意）
+async function changeCrossBorderConsent(method) {
+  const res = await request({ url: '/api/ai/cross-border-consent', method })
+  uni.$emit?.('awd:consent-changed', (res && (res.data || res).consentAt) || '')
+  return res
+}
+
 export function acceptCrossBorderConsent() {
-  return request({ url: '/api/ai/cross-border-consent', method: 'POST' })
+  return changeCrossBorderConsent('POST')
+}
+
+export function withdrawCrossBorderConsent() {
+  return changeCrossBorderConsent('DELETE')
 }
 
 export function getSiteStatus() {
@@ -4212,18 +4249,34 @@ export function getProjectOverviewStats(projectId) {
 export function getProjectProfile(projectId) {
   return request({
     url: `/api/projects/${projectId}/profile`,
+    logBody: false,
     method: 'GET'
   });
 }
 
-/** value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。 */
-export function saveProjectProfileField(projectId, fieldKey, value) {
+/**
+ * value 传空串 = 清空该字段（服务端删行；openedAt 因此回落建档时间默认值）。
+ * expected = 打开编辑时库里的值（没有就传 null）：与现在的不同时不写，回 reason=PROFILE_CHANGED，data.field 是现在的内容。
+ * 旧服务器忽略它。
+ */
+export function saveProjectProfileField(projectId, fieldKey, value, expected) {
   return request({
     url: `/api/projects/${projectId}/profile/${encodeURIComponent(fieldKey)}`,
     method: 'PUT',
-    data: { value },
-    header: { 'Content-Type': 'application/json' }
+    data: { value, expected: expected == null ? null : expected },
+    header: { 'Content-Type': 'application/json' },
+    logBody: false // 客户、对方与下一步的原文不进控制台
   });
+}
+
+/** 手填的下一步标为完成：记一条已完成的任务并清空这一句，一次做完。data = { expected, taskUid }；旧服务器没有这个接口（HTTP 404 或 405）。 */
+export function completeProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/complete`, method: 'POST', data, logBody: false });
+}
+
+/** 撤销上面那一步。data = { taskUid, value }；回包 taskKept=true 表示那条任务已被改过，没有删。 */
+export function restoreProjectNextStep(projectId, data) {
+  return request({ url: `/api/projects/${projectId}/profile/nextStep/restore`, method: 'POST', data, logBody: false });
 }
 
 /** options.before / options.beforeId 是上一页最后一条的 (updatedAt, conversationId) 复合游标，成对传。 */
@@ -5422,9 +5475,12 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
   if (publicKeyPem && publicKeyPem.trim()) {
     form.append('publicKeyPem', publicKeyPem.trim());
   }
+  // multipart 边界由浏览器生成，带上 JSON 的 Content-Type 后端解析不了文件。
+  const headers = { ...getAuthHeaders() };
+  delete headers['Content-Type'];
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders() || {},
+    headers,
     body: form,
   });
   let payload = null;

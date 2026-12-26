@@ -203,7 +203,7 @@ public class HostServiceRegistry {
 
     private Object calendarList(Call call) {
         Long projectId = requireProject(call, false);
-        return tasks.listByProject(projectId, date(call.args(), "from"), date(call.args(), "to"));
+        return tasks.listByProjectFor(call.userId(), projectId, date(call.args(), "from"), date(call.args(), "to"), null);
     }
 
     private Object calendarListForUser(Call call) {
@@ -310,10 +310,10 @@ public class HostServiceRegistry {
         if (!(body instanceof Map<?, ?> map)) return body;
         boolean termsSkipped = Boolean.TRUE.equals(map.get("mappingTermsNotApplied"));
         if ("preview".equals(action)) {
-            if (!termsSkipped) return body;
             Map<String, Object> preview = new LinkedHashMap<>();
             map.forEach((k, v) -> preview.put(String.valueOf(k), v));
-            noteMappingTermsSkipped(preview);
+            preview.remove("suspectItems"); // for the panel only
+            if (termsSkipped) noteMappingTermsSkipped(preview);
             return preview;
         }
         Map<String, Object> safe = new LinkedHashMap<>();

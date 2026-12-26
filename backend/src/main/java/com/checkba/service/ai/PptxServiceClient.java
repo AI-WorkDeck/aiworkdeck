@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai;
 
+import com.checkba.util.LogSafe;
 import com.checkba.service.pack.OptionalComponents;
 import cn.hutool.http.HttpRequest;
 import cn.hutool.http.HttpResponse;
@@ -126,7 +127,7 @@ public class PptxServiceClient {
                     .execute();
             return resp.getStatus() == 200;
         } catch (Exception e) {
-            log.warn("PPTX service health check failed: {}", e.getMessage());
+            log.warn("PPTX service health check failed: {}", LogSafe.why(e));
             return false;
         }
     }
@@ -146,13 +147,31 @@ public class PptxServiceClient {
      * read {@code null} as "too old".
      */
     public Boolean providerRoutingSupport() {
+        return capability("provider_routing");
+    }
+
+    /**
+     * The running component asks image-only models (microsoft/mai-image-*) for image output alone. Older packs ask
+     * for ["text", "image"], which OpenRouter refuses for those models (404), so every slide would fail. Same
+     * three states as {@link #providerRoutingSupport()}.
+     */
+    public Boolean imageModalitiesSupport() {
+        return capability("image_modalities");
+    }
+
+    /** Image models that only produce images (no text part); see {@link #imageModalitiesSupport()}. */
+    public static boolean isImageOnlyModel(String model) {
+        return model != null && model.startsWith("microsoft/mai-image");
+    }
+
+    private Boolean capability(String name) {
         if (OptionalComponents.byService("pptx-service").excluded()) return Boolean.FALSE;
         try (HttpResponse resp = HttpRequest.get(baseUrl + "/health").timeout(5000).execute()) {
             if (resp.getStatus() != 200) return null;
             JSONObject caps = JSONUtil.parseObj(resp.body()).getJSONObject("capabilities");
-            return caps != null && caps.getBool("provider_routing", false);
+            return caps != null && caps.getBool(name, false);
         } catch (Exception e) {
-            log.warn("PPTX service capability check failed: {}", e.getMessage());
+            log.warn("PPTX service capability check failed: {}", LogSafe.why(e));
             return null;
         }
     }
@@ -168,7 +187,7 @@ public class PptxServiceClient {
     }
 
     public String createProject(String topic, String templateStyle) {
-        log.info("Creating PPTX project with topic: {}", topic.length() > 50 ? topic.substring(0, 50) + "..." : topic);
+        log.info("Creating PPTX project with topic: {}", LogSafe.chars(topic));
         
         JSONObject body = new JSONObject();
         body.set("creation_type", "idea");
@@ -290,12 +309,18 @@ public class PptxServiceClient {
      * @return 任务 ID
      */
     public String startGenerateImages(String projectId, String language, String templateStyle, ModelConfig modelConfig) {
+        return startGenerateImages(projectId, language, modelConfig, null);
+    }
+
+    /** Draws slide pictures; {@code pageIds} limits it to those pages (null = all). */
+    public String startGenerateImages(String projectId, String language, ModelConfig modelConfig, List<String> pageIds) {
         log.info("Starting image generation for project: {}", projectId);
         
         JSONObject body = new JSONObject();
         body.set("language", language != null ? language : "zh");
         body.set("max_workers", 8);
         body.set("use_template", true);
+        if (pageIds != null && !pageIds.isEmpty()) body.set("page_ids", pageIds);
         
         // 添加模型配置（如果提供）
         if (modelConfig != null) {
@@ -412,7 +437,7 @@ public class PptxServiceClient {
                 // 跳过这一轮，POLL_INTERVAL_MS 后再试；连续失败到耗尽 MAX_POLL_ATTEMPTS
                 // 会走既有的超时兜底（return null），不会无限重试（审计条目）。
                 log.warn("Task {} status poll failed transiently (attempt {}/{}), will retry: {}",
-                        taskId, i + 1, MAX_POLL_ATTEMPTS, e.getMessage());
+                        taskId, i + 1, MAX_POLL_ATTEMPTS, LogSafe.why(e));
                 continue;
             }
             String taskStatus = status.getStr("status");
@@ -437,7 +462,7 @@ public class PptxServiceClient {
                 return status;
             } else if ("FAILED".equals(taskStatus)) {
                 String error = status.getStr("error_message");
-                log.error("Task {} failed: {}", taskId, error);
+                log.error("Task {} failed: {}", taskId, LogSafe.chars(error));
                 // 此前这里返回 null，error_message 只进日志——调用方拿到 null 就只能硬编码
                 // "Description generation failed" / "Image generation failed" 这类通用文案，
                 // "api key 无效" "配额用尽" "模型 id 写错" 在用户眼里全长一个样，无从自救。
@@ -485,7 +510,7 @@ public class PptxServiceClient {
         
         JSONObject result = JSONUtil.parseObj(resp.body());
         String downloadUrl = result.getJSONObject("data").getStr("download_url");
-        log.info("PPTX exported, download URL: {}", downloadUrl);
+        log.info("PPTX exported, download URL: {}", LogSafe.chars(downloadUrl));
         return downloadUrl;
         } finally { inUse.decrementAndGet(); }
     }
@@ -508,7 +533,7 @@ public class PptxServiceClient {
             throw new RuntimeException("Failed to download PPTX: task response is missing download_url "
                     + "(the export/conversion task may not have finished writing its result yet)");
         }
-        log.info("Downloading PPTX from {} to {}", downloadUrl, localPath);
+        log.info("Downloading PPTX from {} to {}", LogSafe.chars(downloadUrl), LogSafe.chars(localPath));
 
         String fullUrl = baseUrl + downloadUrl;
         
@@ -540,7 +565,7 @@ public class PptxServiceClient {
                 fos.write(bytes);
             }
 
-            log.info("PPTX downloaded to: {}", localPath);
+            log.info("PPTX downloaded to: {}", LogSafe.chars(localPath));
             return localPath;
         } catch (Exception e) {
             throw new RuntimeException("Failed to save PPTX: " + e.getMessage(), e);
@@ -606,7 +631,7 @@ public class PptxServiceClient {
                                                   ModelConfig modelConfig, boolean exportEditable) {
         inUse.incrementAndGet(); try {
         log.info("Starting synchronous PPTX generation: {}, exportEditable={}", 
-                topic.length() > 50 ? topic.substring(0, 50) + "..." : topic, exportEditable);
+                LogSafe.chars(topic), exportEditable);
         if (modelConfig != null) {
             log.info("Using model config: provider={}, textModel={}, imageModel={}", 
                     modelConfig.getProvider(), modelConfig.getTextModel(), modelConfig.getImageModel());
@@ -675,7 +700,7 @@ public class PptxServiceClient {
                                 filename = exportedFilename;
                             }
                             result.setEditable(true);
-                            log.info("Editable PPTX export completed: {}", downloadUrl);
+                            log.info("Editable PPTX export completed: {}", LogSafe.chars(downloadUrl));
                         } else {
                             // 可编辑导出失败，回退到纯图片版本
                             log.warn("Editable export task completed but no progress info, falling back to image-only export");
@@ -688,13 +713,13 @@ public class PptxServiceClient {
                         // 为什么好端端的可编辑版本又回退了，而不是让用户和支持一起去猜）
                         String detail = taskFailureDetail(editableTaskResult);
                         log.warn("Editable export failed{}, falling back to image-only export",
-                                detail != null ? ": " + detail : "");
+                                LogSafe.chars(detail != null ? ": " + detail : ""));
                         downloadUrl = exportPptx(projectId, filename);
                         result.setEditable(false);
                     }
                 } catch (Exception e) {
                     // 可编辑导出异常，回退到纯图片版本
-                    log.warn("Editable export exception: {}, falling back to image-only export", e.getMessage());
+                    log.warn("Editable export exception: {}, falling back to image-only export", LogSafe.why(e));
                     downloadUrl = exportPptx(projectId, filename);
                     result.setEditable(false);
                 }
@@ -713,10 +738,10 @@ public class PptxServiceClient {
             }
             
             result.setSuccess(true);
-            log.info("PPTX generation completed successfully: {}, editable={}", result.getLocalPath(), result.isEditable());
+            log.info("PPTX generation completed successfully: {}, editable={}", LogSafe.chars(result.getLocalPath()), result.isEditable());
             
         } catch (Exception e) {
-            log.error("PPTX generation failed", e);
+            log.error("PPTX generation failed", LogSafe.trace(e));
             result.setSuccess(false);
             result.setError(e.getMessage());
         }
@@ -751,7 +776,7 @@ public class PptxServiceClient {
                                                           ProgressCallback progressCallback) {
         inUse.incrementAndGet(); try {
         log.info("Starting PPTX generation with progress: {}, exportEditable={}", 
-                topic.length() > 50 ? topic.substring(0, 50) + "..." : topic, exportEditable);
+                LogSafe.chars(topic), exportEditable);
         if (modelConfig != null) {
             log.info("Using model config: provider={}, textModel={}, imageModel={}", 
                     modelConfig.getProvider(), modelConfig.getTextModel(), modelConfig.getImageModel());
@@ -765,7 +790,7 @@ public class PptxServiceClient {
                 try {
                     progressCallback.onProgress(progress, stageMsg[0], stageMsg[1]);
                 } catch (Exception e) {
-                    log.warn("Progress callback failed: {}", e.getMessage());
+                    log.warn("Progress callback failed: {}", LogSafe.why(e));
                 }
             }
         };
@@ -808,13 +833,16 @@ public class PptxServiceClient {
             String imgTaskId = startGenerateImages(projectId, language, templateStyle, modelConfig);
             JSONObject imgTaskResult = waitForTaskWithProgress(projectId, imgTaskId, 25, 70,
                     "generating_images",
-                    LangText.of("正在生成幻灯片图片", "Generating slide images"), progressCallback);
-            if (imgTaskResult == null || isTaskFailed(imgTaskResult)) {
+                    LangText.of("正在生成幻灯片图片", "Generating slide images"), progressCallback, true);
+            if (imgTaskResult == null || isTaskFailed(imgTaskResult) || noneSucceeded(imgTaskResult)) {
                 result.setSuccess(false);
+                result.setFailureKind(mainFailureKind(imgTaskResult));
                 String detail = taskFailureDetail(imgTaskResult);
-                result.setError(detail != null ? "Image generation failed: " + detail : "Image generation failed");
+                result.setError(imageFailure(result.getFailureKind(), detail));
                 return result;
             }
+            result.setPlannedPages(pages.size());
+            result.setMissingPages(missingPagesQuietly(projectId));
             
             // 提取警告信息
             if (imgTaskResult.containsKey("progress")) {
@@ -861,12 +889,12 @@ public class PptxServiceClient {
                     } else {
                         String detail = taskFailureDetail(editableTaskResult);
                         log.warn("Editable export failed{}, falling back to image-only export",
-                                detail != null ? ": " + detail : "");
+                                LogSafe.chars(detail != null ? ": " + detail : ""));
                         downloadUrl = exportPptx(projectId, filename);
                         result.setEditable(false);
                     }
                 } catch (Exception e) {
-                    log.warn("Editable export exception: {}, falling back", e.getMessage());
+                    log.warn("Editable export exception: {}, falling back", LogSafe.why(e));
                     downloadUrl = exportPptx(projectId, filename);
                     result.setEditable(false);
                 }
@@ -885,15 +913,22 @@ public class PptxServiceClient {
                         LangText.of("正在保存文件到本地...", "Saving the file locally...")});
                 String savedPath = downloadPptx(downloadUrl, localSavePath);
                 result.setLocalPath(savedPath);
+                // 页数以文件里实际的幻灯片为准：没出图的页不会进文件，计划页数会多报
+                int slides = countSlides(Paths.get(savedPath));
+                if (slides >= 0) result.setPagesCount(slides);
+                // 页面清单没读到时，用计划页数对照文件里的页数：少了就不报成功
+                if (slides >= 0 && result.getMissingPages().isEmpty() && result.getPlannedPages() > slides) {
+                    result.setMissingUnknown(result.getPlannedPages() - slides);
+                }
             }
             
             result.setSuccess(true);
             reportProgress.accept(100, new String[]{"completed",
                     LangText.of("PPTX 生成完成！", "PPTX generation completed.")});
-            log.info("PPTX generation with progress completed: {}, editable={}", result.getLocalPath(), result.isEditable());
+            log.info("PPTX generation with progress completed: {}, editable={}", LogSafe.chars(result.getLocalPath()), result.isEditable());
             
         } catch (Exception e) {
-            log.error("PPTX generation failed", e);
+            log.error("PPTX generation failed", LogSafe.trace(e));
             result.setSuccess(false);
             result.setError(e.getMessage());
         }
@@ -919,6 +954,15 @@ public class PptxServiceClient {
                                                 int startProgress, int endProgress,
                                                 String stage, String baseMessage,
                                                 ProgressCallback progressCallback) {
+        return waitForTaskWithProgress(projectId, taskId, startProgress, endProgress, stage, baseMessage,
+                progressCallback, false);
+    }
+
+    /** {@code keepEmpty}: return the status of a COMPLETED task with no successful item too (callers check it). */
+    private JSONObject waitForTaskWithProgress(String projectId, String taskId,
+                                                int startProgress, int endProgress,
+                                                String stage, String baseMessage,
+                                                ProgressCallback progressCallback, boolean keepEmpty) {
         log.info("Waiting for task {} with progress reporting ({} -> {})", taskId, startProgress, endProgress);
         
         for (int i = 0; i < MAX_POLL_ATTEMPTS; i++) {
@@ -935,7 +979,7 @@ public class PptxServiceClient {
             } catch (Exception e) {
                 // 同 waitForTask：单次瞬时网络错误不该掀翻整条多阶段生成，跳过这一轮再试。
                 log.warn("Task {} status poll failed transiently (attempt {}/{}), will retry: {}",
-                        taskId, i + 1, MAX_POLL_ATTEMPTS, e.getMessage());
+                        taskId, i + 1, MAX_POLL_ATTEMPTS, LogSafe.why(e));
                 continue;
             }
             String taskStatus = status.getStr("status");
@@ -954,7 +998,7 @@ public class PptxServiceClient {
                 try {
                     progressCallback.onProgress(currentProgress, stage, message);
                 } catch (Exception e) {
-                    log.warn("Progress callback failed: {}", e.getMessage());
+                    log.warn("Progress callback failed: {}", LogSafe.why(e));
                 }
             }
             
@@ -965,14 +1009,14 @@ public class PptxServiceClient {
                     
                     if (completed == 0 && total > 0) {
                         log.error("Task {} marked as COMPLETED but no items succeeded (0/{})", taskId, total);
-                        return null;
+                        return keepEmpty ? status : null;
                     }
                     log.info("Task {} completed successfully: {}/{}", taskId, completed, total);
                 }
                 return status;
             } else if ("FAILED".equals(taskStatus)) {
                 String error = status.getStr("error_message");
-                log.error("Task {} failed: {}", taskId, error);
+                log.error("Task {} failed: {}", taskId, LogSafe.chars(error));
                 // 同 waitForTask：返回 status 而不是 null，让调用方能读到 error_message
                 return status;
             }
@@ -1014,7 +1058,7 @@ public class PptxServiceClient {
      */
     public JSONObject inspectPptx(String pptxFilePath) {
         inUse.incrementAndGet(); try {
-        log.info("Inspecting PPTX format: {}", pptxFilePath);
+        log.info("Inspecting PPTX format: {}", LogSafe.chars(pptxFilePath));
 
         JSONObject body = new JSONObject();
         body.set("pptx_path", pptxFilePath);
@@ -1044,7 +1088,7 @@ public class PptxServiceClient {
     public JSONObject refineOutline(String projectId, String userRequirement, String language) {
         inUse.incrementAndGet(); try {
         log.info("Refining outline: projectId={}, requirement={}", 
-                projectId, userRequirement.length() > 50 ? userRequirement.substring(0, 50) + "..." : userRequirement);
+                projectId, LogSafe.chars(userRequirement));
         
         JSONObject body = new JSONObject();
         body.set("user_requirement", userRequirement);
@@ -1090,7 +1134,7 @@ public class PptxServiceClient {
      */
     public String startExportEditable(String projectId, String filename, ModelConfig modelConfig) {
         log.info("Starting editable PPTX export: projectId={}, filename={}, hasModelConfig={}", 
-                projectId, filename, modelConfig != null);
+                projectId, LogSafe.chars(filename), modelConfig != null);
         
         JSONObject body = new JSONObject();
         if (filename != null && !filename.isEmpty()) {
@@ -1120,6 +1164,138 @@ public class PptxServiceClient {
         return taskId;
     }
 
+    /** "Image generation failed[ (kind=busy)][: detail]" — PptOutcome reads the kind. */
+    public static String imageFailure(String kind, String detail) {
+        return "Image generation failed" + (kind != null ? " (kind=" + kind + ")" : "") + (detail != null ? ": " + detail : "");
+    }
+
+    /** A COMPLETED task whose items all failed (0 of n). */
+    static boolean noneSucceeded(JSONObject status) {
+        JSONObject progress = status == null ? null : status.getJSONObject("progress");
+        return progress != null && progress.getInt("total", 0) > 0 && progress.getInt("completed", 0) == 0;
+    }
+
+    /** The most frequent content-free reason in progress.failure_kinds (packs from this release on), else null. */
+    static String mainFailureKind(JSONObject status) {
+        JSONObject progress = status == null ? null : status.getJSONObject("progress");
+        JSONObject kinds = progress == null ? null : progress.getJSONObject("failure_kinds");
+        if (kinds == null || kinds.isEmpty()) return null;
+        String best = null;
+        int most = 0;
+        for (String key : kinds.keySet()) {
+            int n = kinds.getInt(key, 0);
+            if (n > most) { most = n; best = key; }
+        }
+        return best;
+    }
+
+    /** Outline positions (1-based, in order) whose page has no picture, from the project's page list. */
+    static List<Integer> missingPages(JSONObject project) {
+        List<Integer> missing = new java.util.ArrayList<>();
+        JSONArray pages = project == null ? null : project.getJSONArray("pages");
+        if (pages == null) return missing;
+        List<JSONObject> sorted = new java.util.ArrayList<>();
+        for (int i = 0; i < pages.size(); i++) sorted.add(pages.getJSONObject(i));
+        sorted.sort(java.util.Comparator.comparingInt(p -> p.getInt("order_index", 0)));
+        for (int i = 0; i < sorted.size(); i++) {
+            String url = sorted.get(i).getStr("generated_image_url");
+            if (url == null || url.isBlank()) missing.add(i + 1);
+        }
+        return missing;
+    }
+
+    /** Page ids (outline order) whose page has no picture. */
+    static List<String> missingPageIds(JSONObject project) {
+        List<String> ids = new java.util.ArrayList<>();
+        JSONArray pages = project == null ? null : project.getJSONArray("pages");
+        if (pages == null) return ids;
+        List<JSONObject> sorted = new java.util.ArrayList<>();
+        for (int i = 0; i < pages.size(); i++) sorted.add(pages.getJSONObject(i));
+        sorted.sort(java.util.Comparator.comparingInt(p -> p.getInt("order_index", 0)));
+        for (JSONObject page : sorted) {
+            String url = page.getStr("generated_image_url");
+            if (url == null || url.isBlank()) ids.add(page.getStr("page_id"));
+        }
+        return ids;
+    }
+
+    private List<Integer> missingPagesQuietly(String projectId) {
+        try {
+            return missingPages(getProjectWithPages(projectId));
+        } catch (Exception e) {
+            log.warn("Could not list missing slides: {}", LogSafe.why(e));
+            return List.of();
+        }
+    }
+
+    /** Slides in a saved .pptx (ppt/slides/slideN.xml entries); -1 when the file cannot be read. */
+    public static int countSlides(Path pptx) {
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(pptx.toFile())) {
+            java.util.regex.Pattern slide = java.util.regex.Pattern.compile("ppt/slides/slide\\d+\\.xml");
+            return (int) zip.stream().filter(e -> slide.matcher(e.getName()).matches()).count();
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Draws the pictures of the pages that have none, then exports the whole deck again. Only the missing pages get a
+     * new slide picture; an editable export runs over every page again (its clean-background step calls the image model).
+     */
+    public PptxGenerationResult regenerateMissingPages(String projectId, String language, String localSavePath,
+                                                       ModelConfig modelConfig, boolean exportEditable,
+                                                       ProgressCallback progressCallback) {
+        inUse.incrementAndGet(); try {
+        PptxGenerationResult result = new PptxGenerationResult();
+        result.setProjectId(projectId);
+        try {
+            JSONObject project = getProjectWithPages(projectId);
+            JSONArray all = project.getJSONArray("pages");
+            List<String> pageIds = missingPageIds(project);
+            result.setPlannedPages(all == null ? 0 : all.size());
+            if (!pageIds.isEmpty()) {
+                String taskId = startGenerateImages(projectId, language, modelConfig, pageIds);
+                JSONObject status = waitForTaskWithProgress(projectId, taskId, 5, 80, "generating_images",
+                        LangText.of("正在补画缺的页", "Drawing the missing slides"), progressCallback, true);
+                if (status == null || isTaskFailed(status) || noneSucceeded(status)) {
+                    result.setSuccess(false);
+                    result.setFailureKind(mainFailureKind(status));
+                    result.setMissingPages(missingPagesQuietly(projectId));
+                    result.setError(imageFailure(result.getFailureKind(), taskFailureDetail(status)));
+                    return result;
+                }
+            }
+            result.setMissingPages(missingPagesQuietly(projectId));
+            String filename = "presentation_" + projectId + ".pptx";
+            String downloadUrl = null;
+            if (exportEditable) {
+                try {
+                    String editableTaskId = startExportEditable(projectId, filename, modelConfig);
+                    JSONObject editable = waitForTaskWithProgress(projectId, editableTaskId, 80, 95, "exporting_pptx",
+                            LangText.of("正在导出可编辑版本", "Exporting the editable version"), progressCallback);
+                    JSONObject progress = editable == null || isTaskFailed(editable) ? null : editable.getJSONObject("progress");
+                    if (progress != null && progress.getStr("download_url") != null) {
+                        downloadUrl = progress.getStr("download_url");
+                        result.setEditable(true);
+                    }
+                } catch (Exception e) {
+                    log.warn("Editable export after missing-page retry failed, using the picture deck: {}", LogSafe.why(e));
+                }
+            }
+            if (downloadUrl == null) downloadUrl = exportPptx(projectId, filename);
+            String saved = downloadPptx(downloadUrl, localSavePath);
+            result.setLocalPath(saved);
+            result.setPagesCount(Math.max(0, countSlides(Paths.get(saved))));
+            result.setSuccess(true);
+        } catch (Exception e) {
+            log.error("Missing-page retry failed", LogSafe.trace(e));
+            result.setSuccess(false);
+            result.setError(e.getMessage());
+        }
+        return result;
+        } finally { inUse.decrementAndGet(); }
+    }
+
     /**
      * PPTX 生成结果
      */
@@ -1133,6 +1309,12 @@ public class PptxServiceClient {
         private List<String> warnings;
         /** 是否为可编辑版本（true=文字/表格可编辑，false=纯图片版本） */
         private boolean editable;
+        /** Pages in the outline (0 = not known); {@link #pagesCount} is the slides actually in the file. */
+        private int plannedPages;
+        /** 1-based outline positions whose picture is missing (not in the file). */
+        private List<Integer> missingPages = List.of();
+        /** Main content-free reason when no picture was made: busy / model_unavailable / account / other / null. */
+        private String failureKind;
 
         public boolean isSuccess() { return success; }
         public void setSuccess(boolean success) { this.success = success; }
@@ -1150,6 +1332,20 @@ public class PptxServiceClient {
         public void setWarnings(List<String> warnings) { this.warnings = warnings; }
         public boolean isEditable() { return editable; }
         public void setEditable(boolean editable) { this.editable = editable; }
+        public int getPlannedPages() { return plannedPages; }
+        public void setPlannedPages(int plannedPages) { this.plannedPages = plannedPages; }
+        public List<Integer> getMissingPages() { return missingPages; }
+        public void setMissingPages(List<Integer> missingPages) {
+            this.missingPages = missingPages == null ? List.of() : List.copyOf(missingPages);
+        }
+        /** Slides missing from the file when the page list could not be read (planned minus slides in the file). */
+        private int missingUnknown;
+        public int getMissingUnknown() { return missingUnknown; }
+        public void setMissingUnknown(int missingUnknown) { this.missingUnknown = missingUnknown; }
+        /** Some pages are not in the file (listed or only counted). */
+        public boolean isPartial() { return !missingPages.isEmpty() || missingUnknown > 0; }
+        public String getFailureKind() { return failureKind; }
+        public void setFailureKind(String failureKind) { this.failureKind = failureKind; }
     }
 
     /**
@@ -1164,7 +1360,7 @@ public class PptxServiceClient {
      */
     public JSONObject convertPdfToDocx(String pdfFilePath, String outputDocxPath) {
         inUse.incrementAndGet(); try {
-        log.info("Converting PDF to docx (layout-level): {} -> {}", pdfFilePath, outputDocxPath);
+        log.info("Converting PDF to docx (layout-level): {} -> {}", LogSafe.chars(pdfFilePath), LogSafe.chars(outputDocxPath));
 
         JSONObject body = new JSONObject();
         body.set("pdf_path", pdfFilePath);
@@ -1197,7 +1393,7 @@ public class PptxServiceClient {
         if (OptionalComponents.byService("pptx-service").excluded()) {
             return mineruOcr().ocrPdf(pdfFilePath, false).getStr("markdown");
         }
-        log.info("OCR PDF via MinerU: {}", pdfFilePath);
+        log.info("OCR PDF via MinerU: {}", LogSafe.chars(pdfFilePath));
 
         JSONObject body = new JSONObject();
         body.set("pdf_path", pdfFilePath);

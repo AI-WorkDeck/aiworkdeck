@@ -320,4 +320,33 @@ class AgentOrchestratorQuestionStopTest {
         assertEquals(4000, AgentOrchestrator.toolOutputDisplayLimit("doc_replace_text"));
         assertEquals(4000, AgentOrchestrator.toolOutputDisplayLimit(null));
     }
+
+    /** 走查（dev-board#2588）：助理问哪个案件，选项只写了「案件ID 5」。只有助理对话里换成案件名。 */
+    @Test
+    @DisplayName("ask_user 选项只有案件编号：助理对话里显示案件名、编号留在落库标记里；普通对话原样")
+    void matterIdLabelsAreNamedOnlyInAnAssistantChat() {
+        var policy = mock(com.checkba.service.assistant.AssistantChatPolicy.class);
+        var assistant = new com.checkba.model.entity.UserAssistant();
+        var matter = new com.checkba.model.entity.Project();
+        matter.setId(5L);
+        matter.setName("衡川重工案");
+        when(policy.assistantOf(1L, 7L)).thenReturn(java.util.Optional.of(assistant));
+        when(policy.matters(assistant)).thenReturn(List.of(matter));
+        orchestrator.setAssistantChatPolicy(policy);
+        AiMessage ask = AiMessage.from(List.of(ToolExecutionRequest.builder().id("1").name("ask_user")
+                .arguments("{\"question\":\"哪个案件？\",\"options\":[\"案件ID 5\",\"案件ID 6\"]}").build()));
+
+        when(policy.isAssistantWorkspace(1L)).thenReturn(false);
+        run("conv-matter-chat", ask);
+        assertTrue(lastQuestion().contains("\"label\":\"案件ID 5\""), lastQuestion());
+
+        when(policy.isAssistantWorkspace(1L)).thenReturn(true);
+        run("conv-assistant-chat", ask);
+        assertTrue(lastQuestion().contains("\"label\":\"衡川重工案\"") && lastQuestion().contains("\"label\":\"案件ID 6\""), lastQuestion());
+        verify(messageService).upsertAssistantMessage(any(), any(), any(), any(), contains("<option matter=\"5\">衡川重工案</option>"));
+    }
+
+    private String lastQuestion() {
+        return sseData.get(sseEvents.lastIndexOf("ask_user"));
+    }
 }
