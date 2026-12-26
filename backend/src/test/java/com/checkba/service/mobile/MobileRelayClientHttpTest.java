@@ -419,8 +419,8 @@ class MobileRelayClientHttpTest {
         var result = svc.importCatalogFile(42L, uid, fileUid, null, svc.catalogAccountScope());
         verify(identities).preserveImportedFileUid(any(ProjectFile.class), eq(fileUid));
         assertNotNull(result.get("fileId")); assertArrayEquals("ORIGINAL".getBytes(StandardCharsets.UTF_8), savedBytes.get(0));
-        assertTrue(callOrder.get(0).startsWith("save:")); assertTrue(callOrder.get(1).startsWith("move:"));
-        assertTrue(callOrder.get(2).startsWith("createFile:")); assertTrue(transferAcked.isEmpty());
+        assertTrue(callOrder.get(0).startsWith("save:")); assertTrue(callOrder.get(1).startsWith("moveNew:"));
+        assertTrue(callOrder.get(2).startsWith("registerFile:")); assertTrue(transferAcked.isEmpty());
         svc.importCatalogFile(42L, uid, fileUid, null, svc.catalogAccountScope());
         assertEquals(1, savedBytes.size(), "Retry reuses the successful local copy");
     }
@@ -435,7 +435,7 @@ class MobileRelayClientHttpTest {
         when(storageService.load(anyString())).thenAnswer(inv -> new ByteArrayResource(savedBytes.get(savedBytes.size()-1)));
         MobileRelayClientService svc = service();
         assertThrows(IllegalStateException.class, () -> svc.importCatalogFile(42L,"","",900L,svc.catalogAccountScope()));
-        verify(projectFileService,never()).createFile(anyLong(),any(),anyString(),anyString(),anyLong(),any(),any(),anyLong());
+        verify(projectFileService,never()).registerFile(anyLong(),any(),anyString(),anyString(),anyLong(),any(),any(),anyLong());
         assertTrue(transferAcked.isEmpty()); verify(storageService).delete(contains(".catalog-"));
     }
 
@@ -455,7 +455,7 @@ class MobileRelayClientHttpTest {
         MobileRelayClientService svc=service();String scope=svc.catalogAccountScope();
         assertThrows(IllegalStateException.class,()->svc.importCatalogFile(42L,"","",901L,scope));
         assertEquals(List.of("awdt_test_token","awdt_test_token"),tokens);
-        verify(projectFileService,never()).createFile(anyLong(),any(),anyString(),anyString(),anyLong(),any(),any(),anyLong());
+        verify(projectFileService,never()).registerFile(anyLong(),any(),anyString(),anyString(),anyLong(),any(),any(),anyLong());
         assertTrue(transferAcked.isEmpty());assertEquals(1,bridgeBodies.size(),"No new-account rebind during download");
         verify(storageService).delete(contains(".catalog-"));
     }
