@@ -66,6 +66,7 @@ const MATRIX = [
   ['插入脚注尾注', 'doc_insert_note', 'office_insert_note'],
   ['插入图片', 'doc_insert_image', 'office_insert_image'],
   ['添加批注', 'doc_add_comment', 'office_add_comment'],
+  ['添加多条批注', 'doc_add_comments', 'office_add_comments'],
   ['读取批注', 'doc_get_comments', 'office_get_comments'],
   ['回复/解决批注', 'doc_update_comment', 'office_update_comment'],
   ['删除批注', 'doc_delete_comment', 'office_delete_comment'],

@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Pratonton suntingan pukal",
     "tabular_batch_apply": "Gunakan suntingan pukal",
     "tabular_batch_undo": "Buat asal suntingan pukal",
+    "doc_add_comments": "Tambah ulasan",
+    "office_add_comments": "Tambah ulasan",
     "tabular_generate_dd_report": "Jana laporan DD Word"
 },
   notApplied: {

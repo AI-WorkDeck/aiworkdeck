@@ -133,6 +133,8 @@ class OfficeBridgeTimeoutCoverageTest {
         while (m.find()) {
             String method = m.group(1);
             if (!JSON_PARAM.matcher(paramsOf(src, m.end())).find()) continue;
+            // office_add_comments 逐条下发 add_comment（dev-board#2826）：每条各自计时，没有「一条命令做 N 件事」。
+            if ("office_add_comments".equals(method)) continue;
             seen++;
             // office_pass_step 不是自己一条 command：它切块后转调 replace_batch 落笔，
             // 预算跟着 replace_batch 走，所以这里查的就是 replace_batch。

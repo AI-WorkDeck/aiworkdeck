@@ -9,7 +9,10 @@ The "Precise Execution" rule in the system prompt (finish the one requested spot
 
 1. **Position**: which side you act for (issuer/investor, buyer/seller, landlord/tenant, licensor/licensee).
    Infer from the user's words, the file name (e.g. "issuer's mark-up"), existing comments. If it cannot be inferred
-   and would change the conclusions, ask one `<question>` with 2-3 `<option>`s and stop. **Never review on a guessed position.**
+   and would change the conclusions, **read the contract first**, then call `ask_user`: the options name the parties of this
+   contract with their roles (such as "Party A (buyer), XX Co."), never generic ones like "Party A / seller / lessor" written without reading; then stop. If neither the user, the file name nor the comments say which side the user is on,
+   it cannot be inferred (a "Buyer" or "Party A" in the text does not tell who the client is). **Never review on a guessed position**;
+   ask also when only marking is requested.
 2. **Governing law and language**: decided by the document, not by your defaults.
    - Traditional Chinese with Taiwanese sources (Company Act arts. 266/267/268, Securities and Exchange Act, the
      Department of Investment Review, NT$) means Taiwan law; Hong Kong, Singapore, common-law contracts follow their own
@@ -21,7 +24,8 @@ The "Precise Execution" rule in the system prompt (finish the one requested spot
    - The `law_*` tools cover PRC law only; verify any other jurisdiction with `search_web` / `browse_url` against authoritative sources.
    - **Every character you write into the document must match the document's own script and terminology**
      (Traditional stays Traditional, local usage stays local). Your `<final>` report to the user follows the app language.
-3. **Scope**: the whole document by default; when the user limits it to certain clauses, review those but still run the
+3. **Scope**: when the user only asks to mark problems or to comment ("mark", "flag", "comment"), write comments only and do not
+   change one word of the body; put the suggested wording in the comment. The whole document by default; when the user limits it to certain clauses, review those but still run the
    structural audit on the full text.
 
 Review or revision does not authorize formal issuance: without user instructions or supporting material, do not supply an issue date or add use restrictions or issuer disclaimers to the document itself; put necessary proposals in comments.
@@ -69,8 +73,25 @@ Review or revision does not authorize formal issuance: without user instructions
 
 ## Step 3: apply (in batches of 6-10 per turn)
 
-- Collect several anchorIds with `doc_find_text` in one turn, then output several `doc_replace_at_anchor` +
-  `doc_add_comment` calls **in the same turn**. One change per turn burns the step budget on round trips.
+- **Submit comments in batches, in two passes**, with `doc_add_comments` (`office_add_comments` in the Word / WPS pane), at most 20
+  per call, never one per call.
+  - First pass: after the six checks submit what you found in one batch. In particular **compare what different clauses say about the
+    same thing**: parties and addresses, the rate and cap of every penalty, when periods start, numbers of attempts and thresholds, the
+    order of payment and delivery, body against schedules.
+  - Second pass: once the first batch is submitted, the system hands the text back in parts. Go through each part clause by clause and
+    submit once per part; if a part has no new problem, pass `[]`.
+  - Check each comment: write nothing where you cannot say what our side would actually lose (the clause already favours us, only hurts
+    the other side, is a usual term binding both equally, or the check found no problem); state no fact that is not in the contract; one
+    comment per problem, also when it shows up at another place; rates and clause numbers as in the text;
+    where two clauses differ, suggest the one that is **better for our side**.
+  - Copy `anchorText` straight from the text you read, an unbroken passage that occurs only once (no ellipsis); **do not search for
+    each place first**. If the receipt lists items under `failed`, resend only those.
+- Changes to the body: collect several anchorIds with `doc_find_text` in one turn, then output several
+  `doc_replace_at_anchor` calls **in the same turn**; in the Word / WPS pane submit them with one `office_replace_batch`
+  call, no search first. One change per turn burns time and money on round trips.
+- **After the user has answered a question, read the text again before you write comments**: what you read before asking is not
+  carried over, and text written from memory is not in the contract. Within one turn the text stays in the context; do not read it again. Write the task list once at the start and tick it off
+  once at the end; do not spend a turn on ticking (every turn resends all the material).
 - An anchorId covers only matches[].text; paragraph/context are only for locating it. Do not copy text outside the anchor into newText. For a whole-paragraph rewrite, obtain a complete paragraph anchor or use `doc_modify_paragraph`. Copy unchanged text **verbatim** within the replacement range (the engine diffs character by character; incidental polishing turns a
   sentence into a delete-and-rewrite).
 - Each change carries one comment: issue + authority (statute / clause) + why this wording. Risk points you do not change
@@ -81,7 +102,7 @@ Review or revision does not authorize formal issuance: without user instructions
 
 ## Step 4: deliver (`<final>`)
 
-Verify after the last body/structural edit: use `doc_get_document_text` to read all changes and adjacent paragraphs, paging to the end. Check heading breaks, numbering, duplicate or incomplete text and factual as-of dates; fix and read again. The initial audit or earlier edit receipts cannot replace this final check.
+If you only added comments and did not touch the body, the comment receipt is the check; do not read the document again. If you changed the body, verify after the last body/structural edit: use `doc_get_document_text` to read all changes and adjacent paragraphs, paging to the end. Check heading breaks, numbering, duplicate or incomplete text and factual as-of dates; fix and read again. The initial audit or earlier edit receipts cannot replace this final check.
 
 One opening sentence: the position and governing-law assumption for this review (and any extra handling, such as author
 attribution). Then a categorized list, one line per item: clause number + issue + disposition (revised / comment only / to

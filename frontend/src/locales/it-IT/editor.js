@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Anteprima modifica in blocco",
     "tabular_batch_apply": "Applica modifica in blocco",
     "tabular_batch_undo": "Annulla modifica in blocco",
+    "doc_add_comments": "Aggiungi commenti",
+    "office_add_comments": "Aggiungi commenti",
     "tabular_generate_dd_report": "Genera report DD Word"
 },
   notApplied: {

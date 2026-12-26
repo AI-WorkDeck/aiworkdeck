@@ -29,7 +29,7 @@ allowed_tools:
   - doc_modify_paragraph
   - doc_insert_at_cursor
   - doc_insert_under_heading
-  - doc_add_comment
+  - doc_add_comments
   - doc_link_evidence
   - doc_update_comment
   - doc_select
@@ -42,7 +42,7 @@ allowed_tools:
   - office_replace_batch
   - office_pass_step
   - office_insert_text
-  - office_add_comment
+  - office_add_comments
   - office_update_comment
   - office_get_comments
   - office_get_revisions

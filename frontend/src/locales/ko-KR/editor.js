@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "일괄 편집 미리보기",
     "tabular_batch_apply": "일괄 편집 적용",
     "tabular_batch_undo": "일괄 편집 실행 취소",
+    "doc_add_comments": "메모 여러 개 추가",
+    "office_add_comments": "메모 여러 개 추가",
     "tabular_generate_dd_report": "Word 실사 보고서 생성"
   },
   notApplied: {

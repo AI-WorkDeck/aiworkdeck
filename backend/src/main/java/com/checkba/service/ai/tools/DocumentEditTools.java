@@ -6,6 +6,7 @@ package com.checkba.service.ai.tools;
 import com.checkba.util.LogSafe;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
+import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.SseEmitterService;
 import com.checkba.service.ai.EditorBridgeService;
@@ -1651,6 +1652,40 @@ public class DocumentEditTools implements AgentToolComponent {
             log.error("Failed to add comment", e);
             return "Error: " + e.getMessage();
         }
+    }
+
+    @ToolMeta(displayName = "添加多条批注", category = "document", fileEffect = "MODIFIED")
+    @Tool("【批注】添加多条 Word 批注，一次写完，署名 AI WorkDeck。\n"
+            + "何时用：把已经想好的批注放进一次调用（只有一条也用它），不要逐条调 doc_add_comment（每条多一次往返，又慢又贵）。\n"
+            + "commentsJson 是数组 [{\"anchorText\":\"原文\",\"comment\":\"批注内容\"}]，一批最多 " + CommentBatch.MAX
+            + " 条；anchorText 直接照抄正文里的原文（不用先 doc_find_text），须全文唯一、不用省略号；已经有 anchorId 的用 \"anchorId\" 代替 anchorText。\n"
+            + "回执 added 是写入条数，failed 逐条列出没写成的：只重发 failed 里的，不要整批重发。")
+    public String doc_add_comments(
+            @P("批注清单，JSON 数组：[{\"anchorText\":\"原文\",\"comment\":\"批注内容\"}, ...]") String commentsJson
+    ) {
+        log.info("Tool: doc_add_comments called");
+        return CommentBatch.run(commentsJson, item -> {
+            String anchorId = CommentBatch.text(item, "anchorId");
+            if (anchorId.isBlank()) {
+                String anchorText = com.checkba.service.DocxPendingRevisionText.stripMarkers(CommentBatch.text(item, "anchorText"));
+                if (anchorText == null || anchorText.isBlank()) {
+                    return "Error: " + LangText.of("缺少 anchorText", "anchorText is missing");
+                }
+                String[] id = new String[1];
+                CommentBatch.Place place = CommentBatch.place(anchorText, text -> {
+                    String raw = doc_find_text(text, true);
+                    com.fasterxml.jackson.databind.JsonNode found = CommentBatch.receipt(raw);
+                    if (CommentBatch.error(found) != null) return raw;
+                    id[0] = found.path("matches").path(0).path("anchorId").asText();
+                    return found.path("count").asInt();
+                });
+                if (place.error() != null) return place.error();
+                if (!place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());
+                anchorId = id[0];
+            }
+            item.put(CommentBatch.SENT, true);
+            return doc_add_comment(anchorId, CommentBatch.text(item, "comment"));
+        });
     }
 
     @ToolMeta(displayName = "查看批注", category = "document")

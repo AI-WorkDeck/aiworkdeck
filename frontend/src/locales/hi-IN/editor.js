@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "बैच संपादन पूर्वावलोकन",
     "tabular_batch_apply": "बैच संपादन लागू करें",
     "tabular_batch_undo": "बैच संपादन पूर्ववत करें",
+    "doc_add_comments": "टिप्पणियाँ जोड़ें",
+    "office_add_comments": "टिप्पणियाँ जोड़ें",
     "tabular_generate_dd_report": "Word DD रिपोर्ट बनाएँ"
 },
   notApplied: {

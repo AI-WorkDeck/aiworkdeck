@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "一括編集をプレビュー",
     "tabular_batch_apply": "一括編集を適用",
     "tabular_batch_undo": "一括編集を取り消し",
+    "doc_add_comments": "コメントをまとめて追加",
+    "office_add_comments": "コメントをまとめて追加",
     "tabular_generate_dd_report": "Word DD報告書を生成"
 },
   notApplied: {

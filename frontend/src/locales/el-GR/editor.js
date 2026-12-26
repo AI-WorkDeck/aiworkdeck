@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Προεπισκόπηση μαζικής επεξεργασίας",
     "tabular_batch_apply": "Εφαρμογή μαζικής επεξεργασίας",
     "tabular_batch_undo": "Αναίρεση μαζικής επεξεργασίας",
+    "doc_add_comments": "Προσθήκη σχολίων",
+    "office_add_comments": "Προσθήκη σχολίων",
     "tabular_generate_dd_report": "Δημιουργία αναφοράς DD Word"
 },
   notApplied: {

@@ -30,6 +30,8 @@ export default {
     "tabular_batch_preview": "Preview batch table edit",
     "tabular_batch_apply": "Apply batch table edit",
     "tabular_batch_undo": "Undo batch table edit",
+    "doc_add_comments": "Add comments",
+    "office_add_comments": "Add comments",
     "tabular_generate_dd_report": "Generate Word DD report"
 },
   notApplied: {

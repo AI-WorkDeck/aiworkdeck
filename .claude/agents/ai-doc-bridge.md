@@ -7,6 +7,15 @@ description: AI↔文档编辑桥接领域。任务涉及 doc_*/sheet_*/slide_* 
 
 职责边界：AI 侧发出编辑指令 → 编辑器执行 的整条链路。不含编辑器内核本身（那是 doc-editor 领域），不含对话编排（ai-chat 领域）。
 
+## 一次写入多条批注（dev-board#2826，2026-12-26）
+
+- `office_add_comments` / `doc_add_comments`（`commentsJson` = `[{anchorText, comment}]`，一批最多 20 条）省的是**模型往返**：后端 `CommentBatch` 收到整批后仍逐条下发原有的单条命令 `add_comment`。所以没有新的插件/编辑器命令，旧版插件照常可用；批注一条条出现；停止在两条之间生效，已写的都是完整批注；一条失败只算它自己。**不要改成一条新的批量 command**，那样旧插件会报不支持。
+- 批注的原文必须全文唯一，**不猜第一处**（签署栏里两方的签署日期一模一样，猜第一处会把说乙方的批注挂到甲方名下）；引号、全半角写法不同时由 `CommentBatch.placeLoosely` 在正文里找到唯一一处，再用文档里的原文下发，跨段的拒绝；原文超过 Word 查找的 255 字、或模型多写了几个字时，`placeByPart` 取与正文连续相同的最长一段（占六成以上或本身够长，仍须全文唯一）。合同审查第一批交上后，`ReviewSecondPass` 把正文逐段交回再审一遍（只在原生工具调用路径；重启后从第一段重来；超过 4 万字不做；中文约 3500 字一段、外文约 9000 字符一段；每段最多补 3 条，盲评里后面补的有三成是错的或空的，第一批只有一成）。模型把某一段的结果写成了文字（只回一个 `[]`）时由 `goOnAfterText` 当作这一段的结果收下、接着给下一段，不算收尾。整批停止或结局未知时不翻到下一段。**只标注的审查里批注先收着不写**（`AgentOrchestrator.holdComments`，回执 `held`）：最后一段交完后 `ReviewListCheck` 把整张清单对照正文核对（每次最多 11 条，最多三次并行；只能删、改字，不能加；没核成就照原清单写）。**删不删由程序判**：模型只答每条说得对不对、多重要、合同里已有的原话、跟哪条重复；要删的几条单独再问一次、两次都站不住才删（没答成就留）；重要的只有指明留下的那条说的是同一件事才删，点到两处不一致的一律按重要算，说不准就留。数字另查：`ReviewFigures` 让模型只抄数、程序来算（合计、同一笔钱两处写得不同、应收应付、期间漏掉的月份），算出来的告诉写批注的模型，也给核对用，再一次写入，删改在回执 `removedByCheck` / `correctedByCheck`，没写成的整条在 `resend`。提前收尾、换文件前先写；用户按停止则不写（文档里一条都没有）。**收尾由程序写**（`ReviewClosing`）：收着批注时模型的正文不外发，写完后读回文档里的批注，只报真有的；没写成的、没能确认的分开说；律师还要求了别的，才让模型补答那一部分。律师要只标注、可修订还是没说清，由 `MarkOnlyRequest.decide` 判（问题卡里点的选项算数，最后一次表态为准）：没说清就不下发改正文的工具，提醒 AI 用问题卡问一次；测试句在 `mark-only-sentences.json`。文字协议模型、超长合同仍随交随写。只标注的审查不下发 `todo_write`（省 3–5 次只改清单的调用）；回答提问后没重读正文就交的第一批不收（`UNREAD_LIST_REFUSAL`，没有清单催着时模型会凭印象编），交付只列最要紧的八条以内。
+- 窗口没有回应时（回执以 `OfficeBridgeService.TIMEOUT_PREFIX` 开头）整批停下：那一条可能已经写入，放在 `unknown` 而不是「请重发」的 `failed` 里，没写的在 `notWritten`。桌面编辑器还在启动（`EDITOR_BOOTING`）第一条就停，回执原样交回。
+- 位置不猜：原文 0 处或多处都让这一条失败。桌面侧用 `find_text_locations` 定位，Word / WPS 侧先下发 `search` 数处数再写（单条 `add_comment` 自己只会挂第一处）。模型不用先查找。整串找不到时（省略号缩写、引了相邻几行）改用其中连续、唯一、最长的一段。
+- 撤销：一条批注一步（Word / WPS / 桌面都是），桌面「撤销本次 AI 修改」一次撤回整轮。
+- 提示词同样是成本：合同审查 skill 的第 3 步原先只写了桌面的「先查找拿 anchorId」，Word 会话里模型照做，每条批注先单独 `office_search` 一轮。写步骤时两个宿主都要写清楚。
+
 ## PPT/Excel 工具面（office-tier1，2026-11-12）
 
 - 评测：`scripts/eval/model-matrix.mjs` 支持 `hostState: pptx:<夹具>` / `xlsx:<夹具>`（默认宿主 案件汇报.pptx / 案件台账.xlsx），outcomeCheck 里 `ctx.pptx(buf)` / `ctx.xlsx(buf)`（`scripts/eval/office-xml.mjs`）、`ctx.hostBytes(name)`；句集 `scripts/eval/sentences/office-18.json`，夹具由 `fixtures/make_office_fixtures.py` 生成。基线（Bailian cn cheap，每句 4 次）：origin/master DeepSeek 52/72、Qwen 42/72 → 本分支 62/72、63/72。

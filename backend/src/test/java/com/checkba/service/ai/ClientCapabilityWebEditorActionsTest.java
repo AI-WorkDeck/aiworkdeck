@@ -94,6 +94,7 @@ class ClientCapabilityWebEditorActionsTest {
             Map.entry("doc_table_set_cell", Set.of("table_set_cell")),
             Map.entry("doc_table_delete", Set.of("table_delete_row", "table_delete_col")),
             Map.entry("doc_add_comment", Set.of("add_comment")),
+            Map.entry("doc_add_comments", Set.of("find_text_locations", "add_comment")),
             Map.entry("doc_update_comment", Set.of("reply_comment", "set_comment_resolved")),
             Map.entry("doc_delete_comment", Set.of("delete_comment")),
             Map.entry("doc_revisions", Set.of("list_revisions", "resolve_revision", "resolve_all_revisions")),

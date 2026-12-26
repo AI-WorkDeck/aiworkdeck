@@ -992,7 +992,15 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         sendTextDeltaNow(merged);
     }
 
+    /** 这一轮的正文不往外发（思考与其余事件照发）：只标注的合同审查，收尾由程序写（dev-board#2826）。 */
+    private volatile boolean textMuted = false;
+
+    public void muteText() {
+        textMuted = true;
+    }
+
     private void sendTextDeltaNow(String text) {
+        if (textMuted) return;
         sendSse("text_delta", "{\"content\":\"" + escapeJson(text) + "\"}");
     }
 

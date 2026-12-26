@@ -42,6 +42,8 @@ const LOCALIZED_NAMES = {
   "tabular_batch_preview": "editor.officeToolNames.tabular_batch_preview",
   "tabular_batch_apply": "editor.officeToolNames.tabular_batch_apply",
   "tabular_batch_undo": "editor.officeToolNames.tabular_batch_undo",
+  "doc_add_comments": "editor.officeToolNames.doc_add_comments",
+  "office_add_comments": "editor.officeToolNames.office_add_comments",
   "tabular_generate_dd_report": "editor.officeToolNames.tabular_generate_dd_report"
 }
 

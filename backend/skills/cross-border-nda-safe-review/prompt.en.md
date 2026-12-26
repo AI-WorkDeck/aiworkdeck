@@ -105,7 +105,7 @@ This is a whole-document review: the "finish the one requested spot, then stop" 
   edits land as tracked changes. It is not an in-app tool – do not try to call it here.
 - **Never** rewrite whole paragraphs, regenerate the document, save a clean copy, or turn tracking off. If no tracked-change
   tool is visible in this session, do not edit: give the proposed wording in the findings list instead.
-- Each change gets one comment (`doc_add_comment` / `office_add_comment`) starting with the checklist code, e.g.
+- Each change gets one comment (write several at once with `doc_add_comments` / `office_add_comments`) starting with the checklist code, e.g.
   `[L2] Cash-out multiple deviates from the YC baseline (greater of Purchase Amount or Conversion Amount). DRAFT – for lawyer review.`
 - Commercial points (valuation cap, discount, amount, term length) are flagged in comments, not changed, unless the user
   instructs otherwise.

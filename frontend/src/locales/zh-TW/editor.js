@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "預覽批次改表",
     "tabular_batch_apply": "執行批次改表",
     "tabular_batch_undo": "復原批次改表",
+    "doc_add_comments": "新增多則批註",
+    "office_add_comments": "新增多則批註",
     "tabular_generate_dd_report": "產生 Word 盡調報告"
 },
   notApplied: {

@@ -99,8 +99,8 @@ class CrossBorderNdaSafeReviewSkillTest {
     @Test
     void editsGoOnlyThroughTrackedCharacterLevelPrimitives() {
         SkillDefinition s = skill();
-        assertTrue(s.getAllowedTools().containsAll(List.of("doc_find_text", "doc_replace_at_anchor", "doc_add_comment",
-                "office_search", "office_replace_text", "office_replace_batch", "office_add_comment")), s.getAllowedTools().toString());
+        assertTrue(s.getAllowedTools().containsAll(List.of("doc_find_text", "doc_replace_at_anchor", "doc_add_comments",
+                "office_search", "office_replace_text", "office_replace_batch", "office_add_comments")), s.getAllowedTools().toString());
         for (String tool : OVERWRITING_TOOLS) {
             assertFalse(s.getAllowedTools().contains(tool), tool + " must not be visible to this skill");
         }
@@ -118,7 +118,7 @@ class CrossBorderNdaSafeReviewSkillTest {
         Fixture f = fixture(false);
         f.router().activateForTurn("nda", "run", "帮我审查这份保密协议", null);
         List<ToolSpecification> candidates = new ArrayList<>();
-        for (String name : List.of("doc_find_text", "doc_replace_at_anchor", "doc_add_comment", "office_replace_text")) {
+        for (String name : List.of("doc_find_text", "doc_replace_at_anchor", "doc_add_comments", "office_replace_text")) {
             candidates.add(ToolSpecification.builder().name(name).description(name).build());
         }
         for (String name : OVERWRITING_TOOLS) {
@@ -126,7 +126,7 @@ class CrossBorderNdaSafeReviewSkillTest {
         }
         Set<String> visible = f.router().visibleTools("run", candidates).stream()
                 .map(ToolSpecification::name).collect(Collectors.toSet());
-        assertTrue(visible.containsAll(List.of("doc_find_text", "doc_replace_at_anchor", "doc_add_comment", "office_replace_text")), visible.toString());
+        assertTrue(visible.containsAll(List.of("doc_find_text", "doc_replace_at_anchor", "doc_add_comments", "office_replace_text")), visible.toString());
         for (String tool : OVERWRITING_TOOLS) {
             assertFalse(visible.contains(tool), tool + " leaked into the review turn: " + visible);
         }

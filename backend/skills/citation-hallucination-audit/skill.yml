@@ -51,7 +51,7 @@ allowed_tools:
   - doc_get_outline
   - doc_audit_structure
   - doc_find_text
-  - doc_add_comment
+  - doc_add_comments
   - doc_get_comments
   - doc_table_read
   - doc_insert_table
@@ -62,7 +62,7 @@ allowed_tools:
   - office_get_outline
   - office_audit_structure
   - office_search
-  - office_add_comment
+  - office_add_comments
   - office_get_comments
   - office_table_read
   - office_insert_table

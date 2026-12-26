@@ -30,6 +30,8 @@ export default {
     "tabular_batch_preview": "预览批量操表",
     "tabular_batch_apply": "执行批量操表",
     "tabular_batch_undo": "撤销批量操表",
+    "doc_add_comments": "添加多条批注",
+    "office_add_comments": "添加多条批注",
     "tabular_generate_dd_report": "生成 Word 尽调报告"
 },
   notApplied: {

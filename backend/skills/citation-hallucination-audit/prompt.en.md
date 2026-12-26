@@ -37,7 +37,7 @@ You are assisting a practicing lawyer in auditing a legal draft for **citation a
   1. **Audit Summary**: target file, scope, source files inspected, counts (`Total / Verified / Mismatch / Unverified`), and research limitations.
   2. **Priority Findings**: all `Mismatch` items and high-impact `Unverified` items highlighted first.
   3. **Complete Verification Schedule**: six fixed columns (`# | Category | Draft Location & Excerpt | Status | Exact Source Anchor | Audit Note & Suggested Action`).
-- If the user asked to annotate the draft, attach concise Word comments (`doc_add_comment` / `office_add_comment`) on each `Mismatch` and `Unverified` passage.
+- If the user asked to annotate the draft, attach concise Word comments (all in one `doc_add_comments` / `office_add_comments` call) on each `Mismatch` and `Unverified` passage.
 
 ### Step 4: Chat Summary & Compliance Notice
 - Report the summary counts, highlight top Mismatch/Unverified items, and state the exact file path created.
