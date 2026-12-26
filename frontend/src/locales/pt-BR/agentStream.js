@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "falha em stream_flush",
   "docStreamReasonBlocked": "o conteúdo não pôde ser gravado no documento",
   "docStreamReasonNoBody": "o modelo não emitiu nenhum corpo de documento",
+  "docStreamReasonNoTracking": "este documento não permite o controle de alterações, por isso nada foi escrito",
   "docStreamReasonNothingReceived": "o documento não recebeu nenhum conteúdo",
   "missingFileIdError": "ID do arquivo ausente",
   "fileNotFoundError": "Arquivo não encontrado",

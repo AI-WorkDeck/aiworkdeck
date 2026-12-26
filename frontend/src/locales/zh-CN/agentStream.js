@@ -46,6 +46,7 @@ export default {
   docStreamReasonFlushFailed: 'stream_flush 失败',
   docStreamReasonBlocked: '内容没能写进文档',
   docStreamReasonNoBody: '模型没有向文档输出任何正文',
+  docStreamReasonNoTracking: '这份文档不能留修订痕迹，所以没有写入',
   docStreamReasonNothingReceived: '文档没有收到任何内容',
   missingFileIdError: '缺少文件ID',
   fileNotFoundError: '文件不存在',

@@ -292,6 +292,20 @@ public class EditorBridgeService {
         componentWaits.remove(conversationId);
         ocrRouteWaits.remove(conversationId);
         ocrConsentWaits.remove(conversationId);
+        untrackedEdits.clearForNewRun(conversationId);
+    }
+
+    /** 留不下修订痕迹时律师的答复（dev-board#2839）。 */
+    private final UntrackedEdits untrackedEdits = new UntrackedEdits();
+
+    /** 刚才那一步因为留不下修订而没写：要问律师的问题，读后即清；没有则 null。 */
+    AskUserQuestion takeUntrackedQuestion(String conversationId) {
+        return untrackedEdits.takeQuestion(conversationId);
+    }
+
+    /** 本轮消息若是对上面那个问题的答复，记住选择并返回写给模型的现状；否则 null。要排在 {@link #clearForNewRun} 之后。 */
+    String applyUntrackedAnswer(String conversationId, String message) {
+        return untrackedEdits.applyAnswer(conversationId, message);
     }
 
     /**
@@ -885,6 +899,8 @@ public class EditorBridgeService {
             payloadMap.put("conversationId", conversationId);
             payloadMap.put("tool", "editor_command");
             attachEditorIdentity(payloadMap, conversationId, true);
+            Map<String, String> untrackedChoices = untrackedEdits.choices(conversationId);
+            if (!untrackedChoices.isEmpty()) payloadMap.put("untrackedChoices", untrackedChoices);
             sseEmitterService.send(conversationId, "client_action", objectMapper.writeValueAsString(payloadMap));
             log.info("Sent editor command: action={}, requestId={}", action, requestId);
 
@@ -908,9 +924,12 @@ public class EditorBridgeService {
                 forgetBulkInsert(conversationId, action, params);
                 return editorBootingResultJson();
             } else {
-                recordBridge(action, "error", conversationId, bridgeStartMs);
+                // 这份文档留不下修订痕迹、一个字都没写时，refusal 是给模型的说明（dev-board#2839）
+                String refusal = untrackedRefusal(conversationId, result);
+                recordBridge(action, refusal != null ? "untracked" : "error", conversationId, bridgeStartMs);
                 // 编辑器明确报错 = 这段确实没写进去，撤掉去重登记（超时不撤，结局未知）
                 forgetBulkInsert(conversationId, action, params);
+                if (refusal != null) return refusal;
                 return errorJson(result.getError(), action != null && action.startsWith("slide_") ? result.getData() : null);
             }
 
@@ -951,6 +970,26 @@ public class EditorBridgeService {
                         + "The editor may still be executing it and the content may already be written. "
                         + "Do not resend it; tell the user this step was stopped and its outcome is unknown.")
                 + "\", \"code\": \"EDITOR_RESULT_CANCELLED\", \"outcomeUnknown\": true, \"retryable\": false}";
+    }
+
+    /** 前端回执是不是「留不下修订所以没写」：是就返回给模型的说明，并在需要时记下要问律师；不是返回 null。 */
+    private String untrackedRefusal(String conversationId, EditorActionResult result) {
+        if (!(result.getData() instanceof Map<?, ?> data)) return null;
+        String code = String.valueOf(data.get("code"));
+        String message;
+        if (UntrackedEdits.UNAVAILABLE.equals(code)) {
+            if (data.get("fileId") != null) untrackedEdits.noteRefused(conversationId, String.valueOf(data.get("fileId")));
+            message = LangText.of("这份文档不能留修订痕迹，所以这一步没有写入。要先由律师决定怎么办，不要换别的工具去改。",
+                    "This document can't track changes, so this step was not written. "
+                            + "The lawyer has to decide first; do not make the edit with another tool.");
+        } else if (UntrackedEdits.DECLINED.equals(code)) {
+            message = LangText.of("律师选择了不直接改这份文档，所以这一步没有写入。不要重试，如实告诉律师这一步没有做。",
+                    "The lawyer chose not to have this document edited directly, so this step was not written. "
+                            + "Do not retry; tell the lawyer that this step was not done.");
+        } else {
+            return null;
+        }
+        return objectMapper.createObjectNode().put("error", message).put("code", code).put("retryable", false).toString();
     }
 
     // ==================== 编辑器启动中（dev-board#1017） ====================

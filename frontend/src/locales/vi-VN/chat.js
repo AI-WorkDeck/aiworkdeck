@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "Cuộc trò chuyện hiện tại sẽ được lưu thành một nhánh trước, sau đó hoàn tác về tin nhắn này để bạn chỉnh sửa và gửi lại.",
   "rollbackArchiveNote": "Bản lưu trữ sẽ xuất hiện trong Trò chuyện gần đây với tiêu đề gốc kèm \" · before rollback\" và vẫn khả dụng.",
   "rollbackDocTip": "Nếu trợ lý đã chỉnh sửa tài liệu (Word/PPT) ở các lượt sau, nội dung tệp sẽ không được hoàn tác tự động.",
-  "rollbackDocTipLink": "Các chỉnh sửa tài liệu của AI được ghi lại dưới dạng theo dõi thay đổi (tracked changes); dùng Reject Changes trong trình chỉnh sửa để khôi phục văn bản gốc.",
+  "rollbackDocTipLink": "Phần lớn thay đổi văn bản của AI được theo dõi và bạn có thể từ chối trong trình chỉnh sửa. Những thay đổi không để lại dấu, như xóa hàng hoặc cột của bảng, được khôi phục bằng Hoàn tác trước khi đóng tài liệu.",
   "rollbackPreviewLabel": "Sẽ quay lại và chỉnh sửa:",
   "rollbackBtn": "Quay lại",
   "rollbackBtnTitle": "Quay lại tin nhắn này và chỉnh sửa — tin nhắn này và mọi thứ sau đó sẽ rời khỏi cuộc trò chuyện hiện tại (bản gốc được lưu thành nhánh)",

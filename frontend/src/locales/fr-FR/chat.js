@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "La conversation actuelle sera d'abord enregistrée en tant que branche, puis restaurée à ce message pour que vous puissiez le modifier et le renvoyer.",
   "rollbackArchiveNote": "L'archive apparaît dans les discussions récentes sous le titre d'origine suivi de \" · before rollback\" (avant restauration) et reste disponible.",
   "rollbackDocTip": "Si l'assistant a modifié des documents (Word/PPT) lors des tours suivants, le contenu des fichiers ne sera pas automatiquement restauré.",
-  "rollbackDocTipLink": "Les modifications de documents par l'IA sont enregistrées sous forme de modifications suivies ; utilisez Rejeter les modifications dans l'éditeur pour rétablir le texte d'origine.",
+  "rollbackDocTipLink": "La plupart des modifications de texte de l'IA sont suivies et vous pouvez les refuser dans l'éditeur. Celles qui ne laissent pas de trace, comme la suppression de lignes ou de colonnes d'un tableau, se rétablissent avec Annuler avant la fermeture du document.",
   "rollbackPreviewLabel": "Reviendra à ce message pour le modifier :",
   "rollbackBtn": "Revenir en arrière",
   "rollbackBtnTitle": "Revenir à ce message et le modifier — ce message et les suivants quitteront la conversation actuelle (l’original est conservé comme branche)",

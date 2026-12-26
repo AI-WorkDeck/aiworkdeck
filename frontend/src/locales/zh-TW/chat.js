@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "將先把目前對話存為分支，再回退到這條訊息並編輯重發。",
   "rollbackArchiveNote": "存檔會出現在「近期對話」裡，名字是原標題加「· 回退前存檔」，隨時可以回去看。",
   "rollbackDocTip": "如果助手在後續對話中修改了文件（Word/PPT），檔案內容不會自動回退。",
-  "rollbackDocTipLink": "AI 的文件修改以修訂痕跡記錄，可在編輯器中「拒絕修訂」恢復原文。",
+  "rollbackDocTipLink": "AI 改的文字多數留有修訂痕跡，可以在編輯器中拒絕。刪除表格列、欄等不留痕跡的改動，要在關閉文件前用「復原」還原。",
   "rollbackPreviewLabel": "將回退到並編輯：",
   "rollbackBtn": "回退",
   "rollbackBtnTitle": "回退到此訊息並修改重發——這條及之後的內容會從目前對話移除（原對話自動存為分支）",

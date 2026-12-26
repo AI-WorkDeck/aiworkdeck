@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "A conversa atual será salva primeiro como um ramal e, em seguida, revertida para esta mensagem para que você possa editá-la e reenviá-la.",
   "rollbackArchiveNote": "O arquivo aparecerá em Conversas recentes com o título original acrescido de \" · antes da reversão\" e permanecerá disponível.",
   "rollbackDocTip": "Se o assistente modificou documentos (Word/PPT) em turnos posteriores, o conteúdo dos arquivos não será revertido automaticamente.",
-  "rollbackDocTipLink": "As edições de documentos feitas pela IA são registradas como alterações controladas; use Rejeitar Alterações no editor para restaurar o texto original.",
+  "rollbackDocTipLink": "A maioria das alterações de texto feitas pela IA fica registrada e pode ser rejeitada no editor. As que não deixam marca, como a exclusão de linhas ou colunas de uma tabela, são recuperadas com Desfazer antes de fechar o documento.",
   "rollbackPreviewLabel": "Reverter para e editar:",
   "rollbackBtn": "Reverter",
   "rollbackBtnTitle": "Reverter para esta mensagem e editá-la — esta mensagem e tudo após ela sairão da conversa atual (o original é salvo como um ramal)",

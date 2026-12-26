@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush thất bại",
   "docStreamReasonBlocked": "không thể ghi nội dung vào tài liệu",
   "docStreamReasonNoBody": "mô hình không xuất ra nội dung tài liệu nào",
+  "docStreamReasonNoTracking": "tài liệu này không thể theo dõi thay đổi nên chưa ghi gì",
   "docStreamReasonNothingReceived": "tài liệu không nhận được nội dung nào",
   "missingFileIdError": "Thiếu ID tệp",
   "fileNotFoundError": "Không tìm thấy tệp",
