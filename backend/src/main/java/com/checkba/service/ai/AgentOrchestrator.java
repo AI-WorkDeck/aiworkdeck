@@ -192,6 +192,13 @@ public class AgentOrchestrator {
     static final String NO_EDIT_TOOL_REFUSAL = "Error: The user said not to change the file in this message, so no write "
             + "tool runs in this turn. Nothing was changed. Answer in text only; if a change would help, describe it and "
             + "let the user ask for it in a later message.";
+
+    /** 只要求标出问题的合同审查（dev-board#2826）里仍可用的：写、改、删批注，以及撤销。 */
+    static final Set<String> MARK_ONLY_TOOLS = Set.of("doc_add_comments", "doc_add_comment", "doc_update_comment",
+            "doc_delete_comment", "doc_undo", "doc_restore_checkpoint",
+            "office_add_comments", "office_add_comment", "office_update_comment", "office_delete_comment");
+    static final String MARK_ONLY_TOOL_REFUSAL = "Error: The user asked to mark problems, not to change the text, so tools that "
+            + "change the text do not run in this review. Nothing was changed. Write the suggested wording into a comment.";
     static final int STREAM_RECOVERY_LIMIT = 256 * 1024;
     static final int EXECUTION_LOG_LIMIT = 512 * 1024;
     static final String STREAM_TRUNCATED_MARKER =
@@ -2228,6 +2235,43 @@ public class AgentOrchestrator {
     /** 本轮用户说了不改文件。 */
     static boolean noEditTurn(RunGuard guard) {
         return guard != null && forbidsEdits(guard.userMessage);
+    }
+
+    /** 本轮不许改动既有文件时，这个工具该回的拒绝语；可以执行返回 null。 */
+    private String editRefusal(RunGuard guard, String toolName, String argsJson) {
+        boolean noEdit = noEditTurn(guard);
+        if (!noEdit && !markOnlyReview(guard) || !changesExistingFile(toolName, argsJson)) return null;
+        if (noEdit) return NO_EDIT_TOOL_REFUSAL;
+        return MARK_ONLY_TOOLS.contains(toolName) ? null : MARK_ONLY_TOOL_REFUSAL;
+    }
+
+    /**
+     * 合同审查技能生效，而律师只要求标出问题、没有提到改动（dev-board#2826）。只靠提示词挡不住：
+     * 实测「审一下这份合同，把问题标出来」有的轮次会改写当事人名称、重排全部条款编号。
+     */
+    private boolean markOnlyReview(RunGuard guard) {
+        return guard != null && asksOnlyToMark(guard.opinionInstructions)
+                && skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> "contract-review".equals(s.definition().getId()));
+    }
+
+    private static final java.util.regex.Pattern ASKS_TO_MARK = java.util.regex.Pattern.compile(
+            "标出|标注|标记|标一下|圈出|指出|(?:加|写|用|以|只|做)(?:上|成)?批注|批注(?:出|即可|就行)"
+                    + "|\\b(?:mark(?!\\s*-?up)|flag|annotate|comment on|(?:add|only|with) comments?|comments? only|point out)\\b",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** 作名词用的「修改建议」、以及「不要改」：都不是叫你改。 */
+    private static final java.util.regex.Pattern NOT_AN_EDIT_ORDER = java.util.regex.Pattern.compile(
+            "(?:修改|修订|改动|调整|完善)(?:的)?(?:建议|意见|方案|思路)|(?:不要|不用|别|勿|无需|不必|先不|暂不|不)(?:直接|先)?(?:改动|修改|修订|改|动)"
+                    + "|\\b(?:don'?t|do not|without|no)\\s+(?:any\\s+)?(?:edit|chang|modify|revis|redlin)\\w*", java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern ORDERS_EDIT = java.util.regex.Pattern.compile(
+            "改|修订(?!稿|版)|修正|更正|替换|删|调整|补(?!充协议)|加上|插入|润色|完善|重写|落实|标红|标黄|高亮|加粗"
+                    + "|\\b(?:edit|chang|revis|redlin|fix|replac|delet|remov|rewrit|correct|amend|insert|mark\\s*-?up|highlight|track)\\w*",
+            java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 律师到现在为止的全部指令（原请求、对问题卡的回答、插话）只要求标出问题。提到任何改动就不算，按原来的办。 */
+    static boolean asksOnlyToMark(List<String> instructions) {
+        // 问题卡回答里的 Question 一行是模型写的，不是律师的话
+        String said = NOT_AN_EDIT_ORDER.matcher(String.join("\n", instructions).replaceAll("(?m)^Question:.*$", "")).replaceAll(" ");
+        return ASKS_TO_MARK.matcher(said).find() && !ORDERS_EDIT.matcher(said).find();
     }
 
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
@@ -4898,7 +4942,7 @@ public class AgentOrchestrator {
                             && toolRegistry.requiresConfirmation(req.name())
                             && agentMode != AgentMode.ASK
                             && agentMode != AgentMode.PLAN
-                            && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
+                            && editRefusal(guard, req.name(), req.arguments()) == null
                             && confirmRefusal == null;
                     boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
@@ -4919,8 +4963,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         success = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(req.name(), req.arguments())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, req.name(), req.arguments()) != null) {
+                        result = editRefusal(guard, req.name(), req.arguments());
                         success = false;
                     } else if (confirmRefusal != null) {
                         result = confirmRefusal;
@@ -5144,8 +5188,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         xmlToolSuccess = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(call.toolName(), call.argsJson())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, call.toolName(), call.argsJson()) != null) {
+                        result = editRefusal(guard, call.toolName(), call.argsJson());
                         xmlToolSuccess = false;
                     } else if (confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId) != null) {
                         result = confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId);
@@ -6067,9 +6111,7 @@ public class AgentOrchestrator {
             }
             // 用户本句说了「不改文件」（dev-board#2531）：只摘掉会改动既有文件的工具；计划、记忆、事项、
             // 全文审阅、新建文件照常可用
-            if (noEditTurn(guard)) {
-                visible.removeIf(s -> changesExistingFile(s.name(), null));
-            }
+            visible.removeIf(s -> editRefusal(guard, s.name(), null) != null);
         }
         if (guard != null && guard.assignmentRun) {
             visible = visible.stream().filter(spec -> ASSIGNMENT_RUN_TOOLS.contains(spec.name())).toList();

@@ -393,4 +393,58 @@ class AgentOrchestratorNoEditTurnTest {
             assertNotNull(AgentOrchestrator.relistNudgeIfNeeded(withDoc, AgentMode.AGENT), "开着文档也照样催查（复审 4）：" + msg);
         }
     }
+
+    // ------------------------------------------------------------------ dev-board#2826：只要求标出问题的合同审查
+
+    /** 问题卡的回答：Question 一行是模型写的，里面的「修改」不算律师要求修改。 */
+    private static final String CARD_ANSWER = "<ask_user_answer id=\"ask-1\">\nQuestion: 立场不同，修改建议会不同。代表哪一方？\n"
+            + "Selected:\n- 代表甲方（买方）\nOther: 按你的判断直接审，直接在合同里标。\n</ask_user_answer>";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"审一下这份合同，把问题标出来。", "审查合同，只加批注，不要改正文", "审一下这份补充协议，把风险标注出来",
+            "帮我审合同，把问题标出来，修改建议写在旁边", "Review this contract and flag the problems.",
+            "Review the contract, comments only, don't change the text"})
+    @DisplayName("只要求标出问题：认得出来，回答问题卡之后仍然算")
+    void markOnlyIsRecognised(String message) {
+        assertTrue(AgentOrchestrator.asksOnlyToMark(List.of(message)), message);
+        assertTrue(AgentOrchestrator.asksOnlyToMark(List.of(message, CARD_ANSWER)), message);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"审一下这份合同", "审查合同，用修订标出来", "审一下这份合同，把问题标出来并直接改掉", "审查合同，看看对方的批注",
+            "把问题标出来，错别字顺手改了", "Review this agreement and mark up the changes", "Flag the issues and fix the typos"})
+    @DisplayName("没有限定方式、或提到改动：不算只标注")
+    void anyWishToChangeIsNotMarkOnly(String message) {
+        assertFalse(AgentOrchestrator.asksOnlyToMark(List.of(message)), message);
+        assertFalse(AgentOrchestrator.asksOnlyToMark(List.of("审一下，把问题标出来", message.contains("审一下这份合同") ? "第三条改成30天" : message)));
+    }
+
+    private void contractReviewActive() {
+        var skill = new com.checkba.service.ai.skill.SkillDefinition();
+        skill.setId("contract-review");
+        when(skillRouter.activeSkills(any())).thenReturn(List.of(new SkillRouter.ActiveSkill(skill, "合同审查", SkillRouter.SOURCE_AUTO)));
+        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(java.util.stream.Stream.of(READ, WRITE, "doc_add_comments")
+                .map(n -> ToolSpecification.builder().name(n).description(n).build()).toList());
+        when(toolRegistry.changesExistingFiles("doc_add_comments")).thenReturn(true);
+    }
+
+    @Test
+    @DisplayName("只标注的合同审查：改正文的工具不下发、点名也不执行；批注照写")
+    void markOnlyReviewKeepsTheText() {
+        contractReviewActive();
+        ScriptModel model = run("c-mark", "审一下这份合同，把问题标出来。", call(WRITE, "{}"), call("doc_add_comments", "{}"), AiMessage.from("<final>已标注</final>"));
+        assertFalse(model.offered.get(0).contains(WRITE));
+        assertTrue(model.offered.get(0).contains("doc_add_comments"));
+        verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
+        verify(toolRegistry).execute(eq("doc_add_comments"), any(), any());
+    }
+
+    @Test
+    @DisplayName("没有限定方式的合同审查：照旧可以修订")
+    void openReviewMayStillRevise() {
+        contractReviewActive();
+        ScriptModel model = run("c-open", "审一下这份合同", call(WRITE, "{}"), AiMessage.from("<final>已修订</final>"));
+        assertTrue(model.offered.get(0).contains(WRITE));
+        verify(toolRegistry).execute(eq(WRITE), any(), any());
+    }
 }
