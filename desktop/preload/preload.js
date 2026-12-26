@@ -104,6 +104,8 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
       return () => ipcRenderer.removeListener('checkba:app-open-internal', listener)
     },
     confirm: (payload) => ipcRenderer.invoke('checkba:ui-confirm', payload),
+    // 点系统通知后把主窗口叫到前面（最小化时 window.focus() 叫不回来）
+    focusWindow: () => ipcRenderer.invoke('checkba:app-focus-window'),
     // 工作记录空闲判定：{ focused, idleSeconds }
     getPresence: () => ipcRenderer.invoke('checkba:app-presence')
   },

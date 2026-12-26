@@ -35,6 +35,10 @@ Electron 44 起最低 macOS **13 Ventura**，`build.mac.minimumSystemVersion` �
 
 安装包云端回归：`.github/workflows/electron-cloud-regression.yml` 在全新 GitHub hosted macOS ARM64 / Windows x64 上运行同一四格式脚本（`AWD_TEST_INSTALLED=1`），通过候选构建 run/SHA/版本锁定并验签真实安装包，使用随包 JRE/JAR、H5 和 LOWA，不替换源码或签名包。`installed-electron-helper.mjs` 负责安装/身份/普通退出重开，`installed-desktop-interactions.mjs` 检查生产 BrowserView、下载、剪贴板采集及卡片、关于窗口。它会操作系统剪贴板，只能在一次性托管用户运行；证据根目录必须在 RUNNER_TEMP 内。四格式文件先正常自动保存再关闭重开，并再核对整应用重启后内容；PDF 截图仍需人工复核。CDP IME 合成输入不代表系统候选窗，DownloadItem.setSavePath 不代表原生文件选择框；硬件权限、macOS 13 最低系统及 Windows ARM64 单列未验证。工作流仅手动触发，必须明确输入被测安装包 run/SHA/版本；不以历史固定包的绿灯代表新 PR 产品已通过。
 
+## Windows AppUserModelID(通知与任务栏)
+
+`desktop/main/windows-app-id.js`:打包态 win32 启动即 `setAppUserModelId(build.appId)`;`windows-app-id.test.js` 对拍 package.json 与 NSIS 模板,**不要改 appId**。地雷:① 没设时 Electron 45 用 `electron.app.AI WorkDeck`,首条通知时会按它**重写开始菜单快捷方式**(0.97.2 及以前);② 升级安装(keepShortcuts)不动已有快捷方式,所以 whenReady 里把指向本 exe、AUMID 为空或 `electron.app.*` 的任务栏固定/开始菜单/桌面快捷方式改回 appId。点通知经 `checkba:app-focus-window` 把主窗口叫到前面(`window.focus()` 叫不回最小化窗口)。只能用安装包在 Windows 实机验收。
+
 ## CI（.github/workflows/）
 
 `runtime-compat.electron.cjs` 在 BrowserView 历史导航后先等订阅交付首张非空帧，随即结束订阅；只插入一次合成标记，两个 rAF 仅作调度准备，最后调用一次生产截图 API `capturePage`，严格核新标记和页面背景像素。首帧等待、标记调度和截图共用 10 秒总期限，不重置、不重试；到期后禁止继续发起截图或写入成功证据。失败保留回调、窗口状态及首末图，正式构建上传全部合成 JSON/PNG。`did-finish-load` / DOM / rAF 不等于画面已绘制，不得用固定等待、重试截图、强制前台或关闭 GPU/sandbox 代替像素断言。#1643 的0.75.3正式Mac、0.75.4正式Windows均出现只交付旧首帧而无后续标记帧；产品本身不使用持续视频订阅，截图正确性以单次实际捕获的新像素为准，不能据此宣称底层视频帧中断或原生遮挡根因已修复。
