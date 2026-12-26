@@ -102,9 +102,34 @@ public class ChatModelFactory {
         return intlProps().getDefaultModel();
     }
 
+    /**
+     * No host the international platform may use serves this model: it is left out of the model lists and never the default
+     * (dev-board#2835). Own key, China site and firm gateway are not affected; neither are internal calls that name a model.
+     * A stored choice of such a model falls back to the site default in chat; a standing assignment keeps the stored id.
+     */
+    public boolean notOffered(String modelId) {
+        return intlProps().isUnserved(modelId) && intlPlatform() && !firmGateway();
+    }
+
+    /** A firm account goes through the website gateway on either site; {@link #intlPlatform()} only looks at the site. */
+    private boolean firmGateway() {
+        try {
+            var connection = platformAiChannel.connection();
+            return connection != null && connection.bailian();
+        } catch (RuntimeException e) {
+            return false; // no account or no key yet: the public list applies
+        }
+    }
+
+    private String offeredOrDefault(String resolved) {
+        return notOffered(resolved) ? platformModelCatalog.current().defaultModel() : resolved;
+    }
+
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
+    /** May this model be picked and saved in the settings. */
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);
+        if (notOffered(id)) return false;
         // Existing legal OpenRouter selections remain saveable during domestic migration.
         if (isDomesticPlatform() && AllowedModels.isAllowed(id)) {
             return platformModelCatalog.model(platformModelCatalog.resolve(id)) != null;
@@ -120,10 +145,18 @@ public class ChatModelFactory {
     public String platformFailover(java.util.List<String> candidates, String current, java.util.Set<String> tried, boolean vision) {
         return platformModelCatalog.failover(candidates, current, tried, vision);
     }
+    /** Chat: a saved or picked model this site no longer offers becomes the site default, as in the picker. */
     public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision) {
+        return adaptPlatformRoute(route, vision, false);
+    }
+
+    /** @param assignmentRun a standing assignment's run: its stored model is never replaced because we do not offer it */
+    public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision,
+                                                             boolean assignmentRun) {
         if (!usesProviderCatalog()) return route;
         if (route.routed()) return platformModelCatalog.adapt(route, vision);
-        String resolved = platformModelCatalog.resolve(route.effectiveModelId());
+        String resolved = !assignmentRun && notOffered(route.effectiveModelId())
+                ? platformModelCatalog.current().defaultModel() : platformModelCatalog.resolve(route.effectiveModelId());
         var model = platformModelCatalog.model(resolved);
         return new SmartModelRouter.RouteDecision(route.requestedModel(), resolved, model.name(),
                 route.tier(), route.reasoningEffort(), false);
@@ -319,7 +352,7 @@ public class ChatModelFactory {
      */
     public String resolveDefaultModel() {
         String configured = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
-        return canResolvePlatformCatalog() ? platformModelCatalog.resolve(configured) : configured;
+        return canResolvePlatformCatalog() ? offeredOrDefault(platformModelCatalog.resolve(configured)) : configured;
     }
 
     /**
@@ -778,7 +811,8 @@ public class ChatModelFactory {
         long started = System.nanoTime();
         String requestedModel = reviewModel != null ? reviewModel : automatic ? resolveDefaultModel() : validatedAuxModelId();
         if (usesProviderCatalog()) requestedModel = platformModelCatalog.resolve(requestedModel);
-        if (automatic && !isAvailableModel(requestedModel)) {
+        // the platform catalogue was checked just above; the reviewer may be a model the lists leave out (notOffered)
+        if (automatic && !usesProviderCatalog() && !AllowedModels.isAllowed(requestedModel)) {
             throw new com.checkba.exception.FeatureNotConfiguredException("ai-default-model",
                     "当前主模型不在可用模型清单内，请在设置中重新选择；未改用辅助模型");
         }
@@ -1190,9 +1224,9 @@ public class ChatModelFactory {
     /** Explicit platform consumers also use the site catalogue when the desktop default is BYOK/local. */
     private String resolvePlatformModel(String targetModel, boolean logFallback) {
         if (platformModelCatalog != null && platformAiChannel.availableFor(PlatformAiUserScope.current())) {
-            String requested = "default".equals(targetModel)
-                    ? getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()) : targetModel;
-            return platformModelCatalog.resolve(requested);
+            if (!"default".equals(targetModel)) return platformModelCatalog.resolve(targetModel);
+            return offeredOrDefault(platformModelCatalog.resolve(
+                    getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel())));
         }
         // intl: never send a closed-weight id the region rule denies, even without a catalogue (item 302)
         if (AiRegionPolicy.isClosedWeight(targetModel) && !regionPolicy().allowsPlatform(targetModel)

@@ -280,6 +280,7 @@ export default {
   modelPriceChargedSplitCny: 'Charged price = vendor USD list price × exchange rate {rate} × platform multiplier {margin}',
   modelPriceChargedSplitUsd: 'Charged price = vendor USD list price × platform multiplier {margin}',
   modelPriceChargedSplitCnyList: 'Charged price = vendor CNY list price × platform multiplier {margin}',
+  modelPriceFeeIncluded: 'Prices include our {margin}% fee. You pay for what you use, usually no more than the price shown; models marked Reference price can cost more.',
   modelPriceWithMeta: '{main} ({meta})',
   modelPriceMetaSep: ', ',
   modelPriceSourceLive: 'live rate',
@@ -297,6 +298,8 @@ export default {
   modelPriceLevel4: 'Flagship',
   modelPriceLevelTitle: 'Price tier: {name}',
   modelPriceAria: 'Input {input}, output {output}, per 1M tokens',
+  modelPriceReference: 'Reference price',
+  modelPriceReferenceHint: 'You are charged for actual use, which can be higher.',
   modelUnavailableSwitch: 'Your last selected model is no longer available. Switched to "{name}".',
   vendorOther: 'Other',
   // ---- Mode selector ----

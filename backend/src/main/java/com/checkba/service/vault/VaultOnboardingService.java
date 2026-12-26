@@ -7,6 +7,7 @@ import com.checkba.util.LogSafe;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AllowedModels;
+import com.checkba.service.ai.IntlPlatformPrices;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.ModelPriceDisplayService;
 import com.checkba.service.ai.PlatformAiUserScope;
@@ -226,7 +227,8 @@ public class VaultOnboardingService {
         if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0, "local");
         AllowedModels model = AllowedModels.fromId(models.auxModelIdInEffect());
         if (model == null) model = AllowedModels.QWEN_3_7_FLASH;
-        AllowedModels.PriceTier tier = model.priceTierFor(0);
+        AllowedModels.PriceTier platform = models.intlPlatform() ? IntlPlatformPrices.tier(model.getModelId(), 0) : null;
+        AllowedModels.PriceTier tier = platform != null ? platform : model.priceTierFor(0);
         double inTokens = chars + files * 1050.0;
         double outTokens = files * 650.0;
         double usd = (inTokens * tier.inputPricePerM() + outTokens * tier.outputPricePerM()) / 1_000_000d;

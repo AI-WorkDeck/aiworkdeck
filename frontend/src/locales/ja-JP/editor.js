@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "タイトルと縦書きテキスト",
     "VerticalTitleandText": "縦書きタイトルと縦書きテキスト",
   },
+  "noEditorTitle": "Web エディターが見つからないため、現在はプレビューのみです",
+  "noEditorNoPreviewTitle": "Web エディターが見つからないため、この形式のファイルは現在ブラウザーでプレビューできません",
+  "noEditorHow": "ブラウザーエディターをインストールしたことがない場合は、下のインストール手順に従ってインストールするか、デスクトップ版をダウンロードして編集してください。インストール済みの場合は、このページを再読み込みしてもう一度お試しください。",
+  "noEditorDownload": "デスクトップ版をダウンロード",
+  "noEditorGuide": "インストール手順",
 }

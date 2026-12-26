@@ -1128,4 +1128,9 @@ export default {
     TitleandVerticalText: 'Title and Vertical Text',
     VerticalTitleandText: 'Vertical Title and Text',
   },
+  noEditorTitle: 'No web editor found. Preview only for now.',
+  noEditorNoPreviewTitle: 'No web editor found. This file type cannot be previewed in the browser for now.',
+  noEditorHow: 'If you have never installed the browser editor, install it with the guide below, or download the desktop app to edit documents. If you have installed it, refresh this page and try again.',
+  noEditorDownload: 'Download desktop app',
+  noEditorGuide: 'Installation guide',
 }
