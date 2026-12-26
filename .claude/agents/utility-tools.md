@@ -29,7 +29,7 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 
 - `search-and-tags.md`：全文搜索、索引缓存、标签检索、标签类型。红线：写缓存判据与 `ProjectFileTextExtractor` 一致；逐文件核对权限，不跨请求缓存；全文未完成时明确写出结果不完整；手工标签一律不碰；类型判断只走 `normalizeTagType()`。
 - `staging-and-storage.md`：文件暂存区与额度、文件存储位置、回收站送系统废纸篓。红线：暂存额度在移入时拦截，已有文件一律不动；`folderId` 必须过 `checkFileInProject`；迁移后原目录保留，绝不删；嵌套判断在 `toRealPath()` 之后做；拖放必须回落到 `window.event`；权益失效后自选存储位置照常可读写。
-- `file-preview.md`：文件预览与插入、Office 转 PDF、底稿定位（EvidenceLink `locator`）、PDF 保活与页级操作、图片缩放、音视频播放器。红线：locator 口径不许在前端改，缺字段只打开文件，绝不补默认值凑高亮；带定位绝不自动播放；模板里不出现 `<video>`/`<audio>`；图片滚轮与双击不写回模板；`commons-lang3` 不降到 3.18 以下；转换重试不能提前清保存闸；PDF 更新失败不得报成功。
+- `file-preview.md`：文件预览与插入、Office 转 PDF、底稿定位（EvidenceLink `locator`）、PDF 保活与页级操作、图片缩放、音视频播放器。红线：locator 口径不许在前端改，缺字段只打开文件，绝不补默认值凑高亮；带定位绝不自动播放；模板里不出现 `<video>`/`<audio>`；图片滚轮与双击不写回模板；`commons-lang3` 不降到 3.14 以下（现覆盖为 3.18.0）；转换重试不能提前清保存闸；PDF 更新失败不得报成功。
 - `archive-preview.md`：压缩包内文件预览与原生拖出。红线：zip/rar/7z 必须在 wpsFileId 兜底之前排除；临时文件不在 dragend 删除；启动失败必须结束本次拖出身份。
 
 **语音与其他面板**
