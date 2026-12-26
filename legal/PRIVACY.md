@@ -1,6 +1,6 @@
 # AI WorkDeck 隐私说明
 
-更新日期：2026-12-22
+更新日期：2026-12-27
 
 本说明描述 AI WorkDeck 桌面应用及 Office/WPS 插件的两件事：
 
@@ -267,7 +267,7 @@ CourtListener（Free Law Project）在收到请求时会获知来源 IP 地址�
 
 # AI WorkDeck Privacy Note
 
-Last updated: 2026-12-22
+Last updated: 2026-12-27
 
 ## Part 1 — Platform services
 
