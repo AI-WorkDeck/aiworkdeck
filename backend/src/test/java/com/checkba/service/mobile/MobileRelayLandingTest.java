@@ -43,6 +43,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -535,10 +538,18 @@ class MobileRelayLandingTest {
             hold("跨设备文件/" + LocalDate.now(), "报告-t3.docx", RECEIVED);
             offerTransfer();
         }
+        Path place = resolver.resolve("projects/" + projectId + "/" + (capture
+                ? "现场影像/2026-10-10/" + CAPTURE_NAME : "跨设备文件/" + LocalDate.now() + "/报告-t3.docx"));
+        FileTime written = FileTime.from(Instant.parse("2026-01-02T03:04:05Z"));
+        Files.setLastModifiedTime(place, written);
+        Object identity = Files.readAttributes(place, BasicFileAttributes.class).fileKey();
         relay.pollInbox();
         if (capture) assertCapture(); else assertTransfer();
         assertEquals(1, acked.size());
         assertEquals(0, temporaryFiles());
+        assertEquals(written, Files.getLastModifiedTime(place), "the file already there must not be written again");
+        assertEquals(identity, Files.readAttributes(place, BasicFileAttributes.class).fileKey(),
+                "the file already there must not be replaced");
     }
 
     @ParameterizedTest(name = "内容一致={0}, 在回收站={1}")
