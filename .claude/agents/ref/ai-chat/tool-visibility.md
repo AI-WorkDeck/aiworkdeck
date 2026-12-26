@@ -96,7 +96,7 @@
      `doc_start_stream` / `doc_apply_standard_format` 仍在白名单外」；新增
      `skill-meeting-recorder-doc-editing-surface-visible` 与
      `skill-listing-pathway-office-editing-surface-visible` 各守一族（后者靠用例新字段
-     `clientCapability: office` 让 `EvalHarness` 登记 Word 任务窗格会话）。详见 plugin-system.md。
+     `clientCapability: office` 让 `EvalHarness` 登记 Word 任务窗格会话）。详见 ref/plugin-system/skill-tool-policy.md。
   ④ **运行期可用性**（dev-board#750）：账户没连时那些必然回「尚未连接 AI WorkDeck 账户」的工具不下发。
      判据链是 `AgentToolComponent.currentlyUnusableTools()` → `ToolRegistry.unusableToolNames()`
      → 起跑时存进 `RunGuard.unusableTools` → **在编排器里**做最后一道过滤（与 skill 白名单、

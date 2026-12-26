@@ -62,13 +62,13 @@ for (const name of entries('.claude/agents/ref')) {
   if (size > MAIN_DOC_MAX_BYTES) problems.push(`.claude/agents/${name}.md: ${size} bytes, limit ${MAIN_DOC_MAX_BYTES}; move feature notes to .claude/agents/ref/${name}/`);
   for (const m of main.matchAll(/^- `([\w-]+\.md)`：/gm)) if (!existsSync(resolve(root, `.claude/agents/ref/${name}/${m[1]}`))) problems.push(`.claude/agents/${name}.md: names missing ref/${name}/${m[1]}`);
   for (const ref of entries(`.claude/agents/ref/${name}`)) {
-    if (!main.includes(`\`${ref}\``)) problems.push(`.claude/agents/${name}.md: does not name ref/${name}/${ref}`);
+    if (!main.includes(`\n- \`${ref}\`：`)) problems.push(`.claude/agents/${name}.md: no index entry for ref/${name}/${ref}`);
     // frontmatter would make Claude Code load the reference file as an agent
     if (readFileSync(resolve(root, `.claude/agents/ref/${name}/${ref}`), 'utf8').startsWith('---')) problems.push(`ref/${name}/${ref}: must not start with frontmatter`);
   }
 }
 
-for (const doc of ['CLAUDE.md', 'AGENTS.md', ...entries('.claude/agents').filter((n) => n.endsWith('.md')).map((n) => `.claude/agents/${n}`)]) {
+for (const doc of ['CLAUDE.md', 'AGENTS.md', ...readdirSync(resolve(root, '.claude/agents'), { recursive: true }).filter((n) => n.endsWith('.md')).map((n) => `.claude/agents/${n}`)]) {
   for (const [path] of readFileSync(resolve(root, doc), 'utf8').matchAll(/\bref\/[\w-]+\/[\w-]+\.md/g)) if (!existsSync(resolve(root, '.claude/agents', path))) problems.push(`${doc}: missing file ${path}`);
 }
 

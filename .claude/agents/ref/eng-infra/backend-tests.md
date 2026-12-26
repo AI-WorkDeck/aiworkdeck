@@ -1,0 +1,39 @@
+# eng-infra / 后端测试与 JPA/H2 的坑
+
+从 `.claude/agents/eng-infra.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+## 已知地雷（节选）
+
+- **`@ActiveProfiles("desktop")` 的 `@SpringBootTest` 必须同时把 `spring.datasource.url` 覆盖成
+  `jdbc:h2:mem:`**（写法照 IdorAuthIntegrationTest / DesktopContextSmokeTest）：desktop profile
+  的默认数据源是 `~/.aiworkdeck/local` 文件库。原来带 `AUTO_SERVER=TRUE` 时，开发机上测试会直接附着到
+  **正在运行的桌面应用的真实数据库**读写；S2b（dev-board#2075）起改为 `AUTO_SERVER=FALSE`，
+  第二个 JVM 会因文件锁启动失败，但仍不得指向真实库。ChangeSignalWiringTest 曾漏掉这条——它在幽灵项目 7 里
+  建「新建文件夹*」再 permDelete，运行中途崩一次就永久残留垃圾行，此后同名检查让本机所有运行
+  deterministically 红，还查不出所以然（2026-08-20 实测，dev-board#57）。同病残留的清理配方：
+  先退出桌面应用，再用 H2 Shell 带同一 URL 只读核对 name/created_at/user_id 再删（AUTO_SERVER=FALSE
+  后不能再附着活库）。
+- **桌面 H2 不开 AUTO_SERVER（S2b，dev-board#2075，安全 + 冷启动）**：TRUE 会在所有网卡上开 H2 TCP 端口
+  （sa、空密码），异常退出后还要等 `local.lock.db` 老化约 2.5–3.5 s。现在只靠 `local.mv.db` 的系统文件锁，
+  `DesktopDatabaseLockGuard`（Spring 环境就绪、任何连接池之前）处理占用：记录在 `local.backend`
+  的本应用后端且其桌面壳已死 → SIGTERM 优雅退出；其他占用者等 15 s 后明确报错。绝不退回 TRUE。
+  探测锁只能在本 JVM 打开库之前做：POSIX 下关闭同文件的任一 channel 会释放本进程在该文件上的全部锁。
+  H2 提交由后台写线程约 0.5–1 s 落盘，kill -9 会丢最近约 1 s 的已提交数据（与 AUTO_SERVER 无关）。
+- **改跨类 `public static final String` 常量的值必须 `mvn clean test`**：这类常量在编译期被内联进
+  调用方的字节码，maven 增量编译不重编未改动的测试类，于是出现「源码一致、字节码不一致」的假失败
+  （2026-08 改 Ollama 设置键时踩过：测试报 expected qwen3:14b but was qwen3-vl:8b，`javap` 确认
+  测试类里内联的还是老键名）。CI 是 clean build 所以只坑本地。
+- **删「零引用」的 Spring bean 前先想有没有 `@ConditionalOnMissingBean` 角色**：
+  2026-08 清理 `service/ai/DynamicContentRetriever` 时，langchain4j `RagAutoConfig` 因缺少该 bean
+  自造 `contentRetriever`，但项目有两个 `EmbeddingStore<TextSegment>`，导致16个 context
+  因 NoUniqueBeanDefinition 起不来。当前启动候选已移除通用 starter，保留显式检索器；
+  重新引入自动装配时仍须核对这项依赖。`DesktopContextSmokeTest` 保留为容器装配护栏。
+- **`@Table` 的 `indexes` / `uniqueConstraints` 里必须写 snake_case 物理列名**：这两处不参与
+  PhysicalNamingStrategy 的驼峰转换（本仓没配自定义策略，用 Spring Boot 默认的
+  CamelCaseToUnderscoresNamingStrategy，字段 `projectId` 落成列 `project_id`）。
+  Hibernate 6.4.4 会先把它当**逻辑名**查一次，所以写驼峰往往侥幸能解析、索引其实建对了；
+  但一旦查不到就把字符串原样塞进 DDL，而 `@UniqueConstraint` 是内联在 `create table` 里的，
+  整条建表语句失败、Hibernate 只打一行 WARN（`GenerationTarget encountered exception`）
+  就继续启动——**表根本没建出来，启动看着正常，第一次查询才炸**。
+  `EntityIndexColumnNamingTest` 是这条的护栏：反射扫全部 `@Entity`，对着 H2 的
+  INFORMATION_SCHEMA 逐条对账列名与索引，新实体写错驼峰会自动红。

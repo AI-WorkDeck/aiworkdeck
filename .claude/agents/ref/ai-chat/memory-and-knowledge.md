@@ -12,7 +12,7 @@ OfficeConversationPrivacy在ProjectAiMessageService保存助手消息前移除to
 原始载荷（含中断未闭合片段）；模型当前轮内存仍可消费完整工具结果，最终回复和用户主动输入照常保存。
 MemoryPipelineService对OFFICE跳过自动摘要及后台同步，避免将SystemMessage活跃正文和ToolResult
 另行转成长期记忆。用户显式写入的项目记忆仍是独立功能。删会话同步清Inbox/摘要/正文缓存；
-启动迁移与hash缺失重传契约见office-addin.md。不要把清历史在线行称为擦除运维备份。
+启动迁移与hash缺失重传契约见ref/office-addin/privacy-and-context.md。不要把清历史在线行称为擦除运维备份。
 
 ## 主动项目取材（dev-board#1076，2026-09-30）
 

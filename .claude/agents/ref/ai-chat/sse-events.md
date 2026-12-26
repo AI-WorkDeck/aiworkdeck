@@ -30,7 +30,7 @@ connected / bubble_start / **model_routed**（智能模式 Auto 下后端 0ms �
 （`LlmErrorClassifier` 那几个 `AI_*` 标记照旧 includes 判定）。桌面 `useAgentStream` 在 `const errMsg = dataStr` 锚点之前
 用 `parseAccountErrorPayload` 先试 JSON——`tests/project-home/network-unreachable-notice.test.mjs` 按这个锚点把分支抠出来真跑，
 改这段要连同那里的 `accountPayload` 参数一起改。插件 `chatSession.js` 本来就 `JSON.parse(data).message`，不用动。
-落库的 ASSISTANT 消息仍是那句纯文案，不是 JSON。4011 契约全貌见 licensing-billing.md「就地登录与 4011」。
+落库的 ASSISTANT 消息仍是那句纯文案，不是 JSON。4011 契约全貌见 ref/licensing-billing/login-in-place.md「就地登录与 4011」。
 
 **载荷一律由调用方自己序列化成字符串**：`SseEmitterService.send(cid, event, data)` 里是 `String.valueOf(data)`，**不替谁转 JSON**。传裸 `Map.of(...)` 出来的是 Java 的 `toString()`（`{content=正文}`），客户端 `JSON.parse` 当场抛错——而抛错往往被 catch 吞成一行 console.error，于是表现为「功能整条静默失效、前后端都不报错」。#663（2026-08-30）把 `send` 从 `SseEmitter.event().data(Object)`（Spring 用 Jackson 转换器序列化）改成 `String.valueOf` 时，全仓只有 `doc_stream_data` / `wps_stream_data` 两行传的是裸 Map，AI 流式写入新建文档的正文因此三周多一个字都没到过编辑器（dev-board#465 描述的症状）。现已改用既有的 `AgentOrchestrator.jsonContentEnvelope(token)`（与 `text_delta` 同一个信封，转义交给 Jackson）。护栏 `SseEventPayloadJsonContractTest` 扫源码，任何 `sseEmitterService.send` 传裸容器即红；前端侧 `useAgentStream` 的 `doc_stream_data` 分支**先 parse 成功再置 `isEditorStreaming` 与占位符**（反过来会让坏载荷表现成「看起来正在写」），护栏 `tests/project-home/doc-stream-bad-payload.test.mjs`。
 
