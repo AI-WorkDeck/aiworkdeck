@@ -158,6 +158,34 @@ class LateChargeAmountsTest {
     }
 
     @Test
+    @DisplayName("科学记数写的金额：整笔点出或不说，绝不点其中一截；文件里有同一个数就不点")
+    void scientificAmountsAreNamedWhole() {
+        for (String amount : List.of("人民币3.5e+4", "3.5e+4元", "3.5E4元", "1.2×10^4元", "1.2 x 10^4 元", "$1.2*10^4", "人民币1.2×10^4"))
+            assertEquals(List.of(amount), named("本金41元", "违约金为" + amount + "。"));
+        assertTrue(named("利息35,000元", "利息为人民币3.5e+4。").isEmpty());
+        assertTrue(named("利息12000元", "违约金为1.2×10^4元。").isEmpty());
+        assertEquals(List.of("1.2×10^4元"), named("利息15,000元", "违约金为1.2×10^4元。"));
+        for (String odd : List.of("1.2×10^4万元", "3.5e+4万元", "人民币3.5e+4万", "3.5e+123元", "1.2×10^123元", "10^4元", "1.2×10**4元", "1.2×10^−4元"))
+            assertEquals(List.of(), named("", "违约金为" + odd + "。"), odd);
+        assertEquals(List.of("900元"), named("", "违约金 = 90,000 × 10^-4 × 100 = 900元"));
+        assertEquals(List.of("4,500"), named("", "违约金 = 90,000 × 5×10^-4 × 100 = 4,500"));
+        assertEquals(List.of("9,000"), named("", "违约金 = 90,000 × 10^-1 = 9,000"));
+    }
+
+    @Test
+    @DisplayName("大写或小写的角分：连角分整笔点出，与文件里的数比的也是整笔；「三角债」「一分不少」不是角分")
+    void amountsWithJiaoAndFenAreNamedWhole() {
+        for (String amount : List.of("人民币壹佰贰拾叁元肆角伍分", "壹佰贰拾叁元零伍分", "123元4角5分", "123元零5分", "123元5分"))
+            assertEquals(List.of(amount), named("本金123元", "利息为" + amount + "。"));
+        for (String file : List.of("利息123.45元", "利息壹佰贰拾叁元肆角伍分", "利息123元4角5分"))
+            assertTrue(named(file, "利息为人民币壹佰贰拾叁元肆角伍分。").isEmpty(), file);
+        for (String file : List.of("利息123.05元", "利息壹佰贰拾叁元零伍分整", "利息123元零5分"))
+            assertTrue(named(file, "利息为123元5分。").isEmpty(), file);
+        for (String said : List.of("违约金3,000元一分不少", "违约金3,000元三角债", "违约金3,000元5分之一"))
+            assertTrue(named("违约金3,000元", said).isEmpty(), said);
+    }
+
+    @Test
     @DisplayName("点出的金额：不含「约」、不加币种，同一个数一次，最多四个（第四个只表示还有），太长的只留数字与单位")
     void amountsAreNamedAsWritten() {
         assertEquals(List.of("22,650元"), named("", "违约金约22,650元，即违约金 22,650 元"));

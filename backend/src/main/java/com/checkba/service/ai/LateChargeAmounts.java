@@ -37,6 +37,10 @@ public final class LateChargeAmounts {
     private static final String SPACED = "\\d{1,3}(?:[ \\u00A0\\u2009\\u202F]\\d{3})++(?!\\d)(?:\\.\\d++|,\\d{1,2}(?!\\d))?|\\d{1,3}(?:\\.\\d{3})++,\\d{1,2}(?!\\d)";
     /** 「贰万贰仟陆佰伍拾」「三万五千」；「数百万」「3万五千」不在内。 */
     private static final String HAN_AMOUNT = "(?<![\\d零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟数几幾上第.])[一二两三四五六七八九十壹贰叁肆伍陆柒捌玖拾][零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]{1,24}";
+    /** 「3.5e+4」「1.2×10^4」：整个数一起认；后面还跟着数字或单位的不认（由 {@link #partOfANumber} 拦下，一截也不点）。 */
+    private static final String POW = NUM + "(?:[eE][+-]?\\d{1,2}|\\s?[×xX*]\\s?10\\s?\\^\\s?[+-]?\\d{1,2})(?!\\d|[.,]\\d|\\s?(?:" + UNIT + "))";
+    /** 「4角5分」「肆角伍分」「零5分」；「三角债」「一分不少」不是。 */
+    private static final Pattern JIAO = Pattern.compile("(?:([\\d零〇一二两三四五六七八九壹贰叁肆伍陆柒捌玖])\\s?角(?!债)(?:零?([\\d一二三四五六七八九壹贰叁肆伍陆柒捌玖])\\s?分)?|([\\d一二三四五六七八九壹贰叁肆伍陆柒捌玖])\\s?分(?=整|\\s|\\p{P}|[|和及与或]|\\z))");
     private static final String CHARGE_WORDS = "(?:[违違][约約]金|[滞滯][纳納]金|利息|[罚罰]息)(?:[损損]失)?"
             + "|(?i:\\b(?:late (?:charge|fee|payment (?:charge|fee))s?|penalt(?:y|ies)|(?:liquidated|delay) damages|(?<!equity |ownership )interest(?! in\\b))\\b)";
     private static final Pattern CHARGE = Pattern.compile(CHARGE_WORDS);
@@ -56,7 +60,7 @@ public final class LateChargeAmounts {
             + "|(?<open>[（(])|(?<close>[）)])|(?<times>×|(?<=[\\d%％天日元)）]\\s?)[xX*](?=\\s?[\\d.(（]))|(?<equals>[=＝≈])"
             + "|(?<about>大?[约約近逾]\\s?|超[过過]\\s?|(?i:\\b(?:about|around|roughly|approximately|approx\\.?|nearly|over|some) ))?"
             + "(?:(?<cur>人民[币幣]\\s?|(?<![A-Za-z])" + CODE + "\\s?|(?:(?<![A-Za-z])(?:US|HK|S|A|C))?\\$\\s?|[¥￥€£]\\s?)|(?<![\\d.,A-Za-z]))"
-            + "(?:(?<odd>" + SPACED + ")|(?<num>" + MIXED + ")|(?<han>" + HAN_AMOUNT + ")(?=[余多]?\\s?(?:" + CURRENCY + "|整)))(?<more>[余多])?(?<yuan>\\s?(?:" + CURRENCY + ")(?:\\s?\\d角(?:\\d分)?)?)?(?<nearly>左右|上下)?");
+            + "(?:(?<pow>" + POW + ")|(?<odd>" + SPACED + ")|(?<num>" + MIXED + ")|(?<han>" + HAN_AMOUNT + ")(?=[余多]?\\s?(?:" + CURRENCY + "|整)))(?<more>[余多])?(?<yuan>\\s?(?:" + CURRENCY + ")(?:\\s?零?" + JIAO.pattern() + ")?)?(?<nearly>左右|上下)?");
     /** 过了逗号之后，金额前面只有这些字：说的还是前面那笔（「利息：按年利率 5% 计算 100 天，为 X 元」）。 */
     private static final String LEAD_ZH = "(?:[\\s*：:]|本次|最[终終后後]|[经經]|[据據依按由](?:此|[约約]|合同)|[约約]|故|[则則]|因此|每[日天]|[计計测測核]算(?:[后後出]|所得)?(?:的)?(?:金[额額]|[数數][额額])?|[结結]果|得出?|[共合总總暂暫][计計]?|[应應](?=[为為])|[为為是即]|等[于於]|折合)++";
     private static final String LEAD_EN = "(?i)[\\s*]*(?:(?:and|so|then|thus|therefore|which|that|it|now|currently) )*(?:is|was|are|were|equals?|totals?|totall?ing|amount(?:s|ed|ing)? to|comes? to|came to|works? out (?:to|at)|stands? at"
@@ -190,14 +194,15 @@ public final class LateChargeAmounts {
                     equals = m.end();
                 }
             } else {
-                String odd = m.group("odd"), han = m.group("han"), num = m.group("num");
-                int end = m.end(odd != null ? "odd" : han != null ? "han" : "num");
+                String pow = m.group("pow"), odd = m.group("odd"), han = m.group("han"), num = m.group("num");
+                int end = m.end(pow != null ? "pow" : odd != null ? "odd" : han != null ? "han" : "num");
                 if (end - m.start() > 60) continue;
                 boolean base = !cell && (BASE_AFTER.matcher(s).region(m.end(), s.length()).lookingAt()
                         || BASE_BEFORE.matcher(s.substring(Math.max(0, m.start() - 8), m.start())).find());
                 if (!cell && m.group("cur") == null && m.group("yuan") == null) {   // 没写币种的不说：可能是比率、天数、期数；算式的结果除外
                     boolean result = equals >= 0 && s.substring(equals, m.start()).isBlank() && num != null && num.matches("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{4,12}(?:\\.\\d+)?");
                     if (!result || !LIST_END.matcher(s).region(m.end(), s.length()).lookingAt()) {
+                        times |= pow != null && pow.contains("^");   // 「90,000 × 10^-2 = 900」：乘号在这个数里面
                         if (OPERAND.matcher(s).region(m.end(), s.length()).lookingAt()) other = owed = false;
                         continue;
                     }
@@ -210,14 +215,14 @@ public final class LateChargeAmounts {
                 boolean named = THEN_CHARGE.matcher(s).region(m.end(), s.length()).lookingAt();
                 listed = false;
                 if ((on && !other || still || next || named) && !base && !partOfANumber(s, m, end)) {
-                    BigDecimal value = odd != null ? odd(odd) : han != null ? han(han) : mixed(num);
-                    BigDecimal ulp = odd != null ? BigDecimal.ONE.movePointLeft(Math.max(0, value.scale())) : han != null ? BigDecimal.ONE : ulp(num);
+                    BigDecimal value = pow != null ? pow(pow) : odd != null ? odd(odd) : han != null ? han(han) : mixed(num);
+                    BigDecimal ulp = pow != null ? BigDecimal.ONE.scaleByPowerOfTen(-value.scale()) : odd != null ? BigDecimal.ONE.movePointLeft(Math.max(0, value.scale())) : han != null ? BigDecimal.ONE : ulp(num);
                     if (cell) {
                         value = value.multiply(cellUnit);
                         ulp = ulp.multiply(cellUnit);
                     }
                     String tail = m.group("yuan");
-                    if (tail != null && tail.contains("角")) {
+                    if (tail != null && (tail.contains("角") || tail.contains("分"))) {
                         value = value.add(jiao(tail));
                         ulp = new BigDecimal("0.01");
                     }
@@ -233,18 +238,23 @@ public final class LateChargeAmounts {
     }
 
     private static final Pattern OPERAND = Pattern.compile("\\s?(?:×|[xX*](?=\\s?\\d))");
-    private static final Pattern PART_BEFORE = Pattern.compile("\\d[ \\u00A0\\u2009\\u202F]\\z");
-    private static final Pattern PART_AFTER = Pattern.compile("[,.']\\d|[ \\u00A0\\u2009\\u202F]\\d{3}(?!\\d)");
+    private static final Pattern PART_BEFORE = Pattern.compile("(?:\\d[ \\u00A0\\u2009\\u202F]|(?:\\d[eE]|[\\^＾]\\s?)[+−-]|[\\^＾]\\s?|\\b10\\*\\*)\\z");
+    private static final Pattern PART_AFTER = Pattern.compile("[,.']\\d|[eE][+−-]?\\d|[ \\u00A0\\u2009\\u202F]\\d{3}(?!\\d)");
 
-    /** 认到的只是一个更长的数的一截（「1,00,000」「2026 650 元」）：点出来就是错的数，不说。 */
+    /** 认到的只是一个更长的数的一截（「1,00,000」「2026 650 元」「1.2×10^4万元」）：点出来就是错的数，不说。 */
     private static boolean partOfANumber(String s, Matcher m, int end) {
-        return PART_BEFORE.matcher(s.substring(Math.max(0, m.start() - 2), m.start())).find() || m.group("yuan") == null && PART_AFTER.matcher(s).region(end, s.length()).lookingAt();
+        return PART_BEFORE.matcher(s.substring(Math.max(0, m.start() - 5), m.start())).find() || m.group("yuan") == null && PART_AFTER.matcher(s).region(end, s.length()).lookingAt();
     }
 
     private static String written(String s, Matcher m) {
-        int number = m.start(m.group("odd") != null ? "odd" : m.group("han") != null ? "han" : "num"), end = m.group("nearly") == null ? m.end() : m.start("nearly");
+        int number = m.start(m.group("pow") != null ? "pow" : m.group("odd") != null ? "odd" : m.group("han") != null ? "han" : "num"), end = m.group("nearly") == null ? m.end() : m.start("nearly");
         String all = s.substring(m.group("cur") != null ? m.start("cur") : number, end).replaceAll("\\s+", " ").strip();
         return all.length() <= 20 ? all : s.substring(number, end).replaceAll("\\s+", " ").strip();   // 太长就只留数字与单位
+    }
+
+    private static BigDecimal pow(String n) {
+        String[] p = n.replaceAll("[\\s,]", "").split("[eE]|[×xX*]10\\^");
+        return new BigDecimal(p[0]).scaleByPowerOfTen(Integer.parseInt(p[1]));
     }
 
     private static BigDecimal odd(String n) {
@@ -309,11 +319,10 @@ public final class LateChargeAmounts {
         return ulp;
     }
 
-    private static final Pattern JIAO = Pattern.compile("([\\d零〇一二两三四五六七八九壹贰叁肆伍陆柒捌玖])\\s?角(?:零?([\\d一二三四五六七八九壹贰叁肆伍陆柒捌玖])\\s?分)?");
-
     private static BigDecimal jiao(String tail) {
         Matcher m = JIAO.matcher(tail);
         if (!m.find()) return BigDecimal.ZERO;
+        if (m.group(3) != null) return BigDecimal.valueOf(digit(m.group(3).charAt(0)), 2);
         return BigDecimal.valueOf(digit(m.group(1).charAt(0)) * 10L + (m.group(2) == null ? 0 : digit(m.group(2).charAt(0))), 2);
     }
 

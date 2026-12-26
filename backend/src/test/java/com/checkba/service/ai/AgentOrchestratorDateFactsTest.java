@@ -296,12 +296,43 @@ class AgentOrchestratorDateFactsTest {
             run(conversation, userText, call("extract_file_text", "{\"fileId\":2}"), AiMessage.from("好"));
             var given = FileReadLedger.given(conversation);
             assertTrue(given.contains(new java.math.BigDecimal("4321")), conversation);
-            assertEquals(conversation.startsWith("assign"), given.contains(new java.math.BigDecimal("5432")), "a run also counts what the assistant was told to remember");
+            assertFalse(given.contains(new java.math.BigDecimal("5432")), "what the assistant remembers is never a source: " + conversation);
             assertEquals(!conversation.endsWith("draft"), given.contains(new java.math.BigDecimal("6789")), "the open document counts, unless it is the assistant's own draft: " + conversation);
             assertEquals(!conversation.endsWith("draft"), given.contains(new java.math.BigDecimal("30")), conversation + given);
         }
         FileReadLedger.forget("assign-run-given");
         org.junit.jupiter.api.Assertions.assertNull(FileReadLedger.given("assign-run-given"), "gone after a restart");
+    }
+
+    @Test
+    @DisplayName("到点运行：「你记住的事」里的金额不算出处（dev-board#2810）")
+    void whatARunRemembersIsNotASource() {
+        assertEquals(List.of(), givenToARun("# 你记住的事\n- 对方认可违约金 5,432 元", "核对欠租", AiMessage.from("好"), "5432"));
+    }
+
+    @Test
+    @DisplayName("到点运行：律师写在交办里的金额算出处（dev-board#2810）")
+    void whatTheLawyerWroteInTheTaskIsASource() {
+        assertEquals(List.of("4321"), givenToARun("# 你记住的事\n- 对方认可违约金 5,432 元", "律师的交办：违约金 4,321 元，按此催告", AiMessage.from("好"), "4321", "5432"));
+    }
+
+    @Test
+    @DisplayName("到点运行：新到的文件里的金额算出处，内联给的、用工具读回来的都算（dev-board#2810）")
+    void newFilesHandedToARunAreASource() {
+        assertEquals(List.of("6789"), givenToARun("<file id=\"2\" name=\"来函.docx\"><![CDATA[违约金 6,789 元]]></file>", "看新文件", AiMessage.from("好"), "6789"));
+        assertEquals(List.of("30"), givenToARun("规则", "看新文件", call("extract_file_text", "{\"fileId\":2}"), "30"));
+    }
+
+    /** 一次到点运行里，wanted 中有哪些数记进了账本。 */
+    private List<String> givenToARun(String system, String task, AiMessage first, String... wanted) {
+        when(toolRegistry.isReadOnlyTool(any())).thenReturn(true);
+        orchestrator.matterAmounts = org.mockito.Mockito.mock(com.checkba.service.assignment.MatterAmounts.class);
+        systemText = system;
+        userText = task;
+        run("assign-run-source", task, first, AiMessage.from("好"));
+        var given = FileReadLedger.given("assign-run-source");
+        FileReadLedger.forget("assign-run-source");
+        return java.util.Arrays.stream(wanted).filter(n -> given.contains(new java.math.BigDecimal(n))).toList();
     }
 
     private static void attach(ContextTurnSink sink, int id) {

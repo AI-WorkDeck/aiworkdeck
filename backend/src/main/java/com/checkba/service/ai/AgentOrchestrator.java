@@ -143,8 +143,13 @@ public class AgentOrchestrator {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     com.checkba.service.assignment.MatterAmounts matterAmounts;
 
-    /** 这些只读工具的结果可能是算出来的或模型转述的，里面的数不算出处（dev-board#2810）。 */
-    private static final Set<String> NOT_A_SOURCE = Set.of("calculate", "run_python", "review_files", "dispatch_subtask");
+    /** 这些只读工具的结果可能是算出来的、模型转述的或以前存下的记忆，里面的数不算出处（dev-board#2810）。 */
+    private static final Set<String> NOT_A_SOURCE = Set.of("calculate", "run_python", "review_files", "dispatch_subtask",
+            "memory_list", "memory_read", "memory_search", "query_memory");
+    /** 结果里可能混着记忆的只读工具：团队记忆就是知识库的 AI Memory/ 文件夹，证据检索的记忆条目编号是 memory:。只去掉这些条目。 */
+    private static final Set<String> MAY_HOLD_MEMORY = Set.of("vault_read", "vault_search", "retrieve_evidence");
+    private static final java.util.regex.Pattern STORED_MEMORY = java.util.regex.Pattern.compile(
+            "(?ms)\\Apath=AI Memory/.*|^- AI Memory/.*?(?=^- |\\z)|^\\d+\\. \\[memory:.*?(?=^\\d+\\. \\[|\\z)");
 
     /** 读回来的材料里写着的数记进账本；助理自己以前写的草稿不算。 */
     private void noteGivenAmounts(RunGuard guard, String conversationId, String toolName, String argsJson, ToolRegistry.ToolResult result) {
@@ -155,7 +160,9 @@ public class AgentOrchestrator {
         } catch (RuntimeException e) {
             return;
         }
-        FileReadLedger.noteGiven(conversationId, result.output());
+        String given = result.output();
+        if (given != null && MAY_HOLD_MEMORY.contains(toolName)) given = STORED_MEMORY.matcher(given).replaceAll("");
+        FileReadLedger.noteGiven(conversationId, given);
     }
 
     /** 随系统提示给模型的文件正文：打开着的文档、随消息附上的文件。 */
@@ -4450,15 +4457,12 @@ public class AgentOrchestrator {
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
-            // 律师的话、随它带进来的附件与打开着的文档里写着的数，都算有出处（dev-board#2810）；运行里连同整段系统提示（「你记住的事」）
+            // 律师的话、随它带进来的附件与打开着的文档里写着的数，都算有出处（dev-board#2810）；「你记住的事」不算，到点运行也一样
             for (dev.langchain4j.data.message.ChatMessage m : messages) {
                 if (m instanceof dev.langchain4j.data.message.UserMessage u) u.contents().forEach(c -> {
                     if (c instanceof dev.langchain4j.data.message.TextContent t) FileReadLedger.noteGiven(conversationId, t.text());
                 });
-                else if (m instanceof dev.langchain4j.data.message.SystemMessage s) {
-                    if (guard.assignmentRun) FileReadLedger.noteGiven(conversationId, s.text());
-                    else noteInlinedFiles(conversationId, s.text());
-                }
+                else if (m instanceof dev.langchain4j.data.message.SystemMessage s) noteInlinedFiles(conversationId, s.text());
             }
             if (!guard.assignmentRun) {
                 FileReadLedger.openChat(conversationId, firstTurn);
