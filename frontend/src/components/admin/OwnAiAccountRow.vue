@@ -429,7 +429,10 @@ export default {
       }
     },
     'row.active'(active) {
-      if (!active) {
+      if (active) {
+        // The plain confirmation offers no replacement account, so it no longer applies.
+        this.confirmingRemove = false
+      } else {
         this.removingActive = false
         this.selectedReplacement = undefined
       }

@@ -788,12 +788,18 @@ export function getAiConfig() {
 
 // 用户自己的 AI 账户（dev-board#2863，INTERFACE.md §2）。
 // 仅桌面本地模式存在；服务端返回 404 时由调用方隐藏整块。密钥绝不经过这些 HTTP 接口。
+// 后端拒绝时回 HTTP 400 + { reason }（INTERFACE.md §2）；页面按 reason 说明原因。
+function ownAiReason(err) {
+  if (err && !err.reason && err.data && err.data.reason) err.reason = err.data.reason;
+  throw err;
+}
+
 export function getOwnAiAccount() {
   return request({
     url: '/api/ai/own-account',
     method: 'GET',
     accountPrompt: false,
-  }).then(unwrapEnvelope);
+  }).then(unwrapEnvelope, ownAiReason);
 }
 
 export function setOwnAiActive(provider) {
@@ -803,7 +809,7 @@ export function setOwnAiActive(provider) {
     data: { provider: provider || null },
     header: { 'Content-Type': 'application/json' },
     accountPrompt: false,
-  }).then(unwrapEnvelope);
+  }).then(unwrapEnvelope, ownAiReason);
 }
 
 export function saveOwnAiModels(provider, { model, auxModel } = {}) {
@@ -813,7 +819,7 @@ export function saveOwnAiModels(provider, { model, auxModel } = {}) {
     data: { model: model || '', auxModel: auxModel || '' },
     header: { 'Content-Type': 'application/json' },
     accountPrompt: false,
-  }).then(unwrapEnvelope);
+  }).then(unwrapEnvelope, ownAiReason);
 }
 
 /**

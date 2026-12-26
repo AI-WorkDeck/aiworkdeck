@@ -238,3 +238,22 @@ test('keys are sent only to the bound child this shell owns, with its control to
   assert.strictEqual(await requestOwnedBackend(null, 'GET', '/api/x'), null)
   assert.strictEqual(seen.length, 1)
 })
+
+test('a key the backend did not receive is handed over again when the page asks for the status', async (t) => {
+  const { accounts, backend } = setup(t)
+  await accounts.save('deepseek', { apiKey: KEY })
+  backend.up = false
+  assert.strictEqual((await accounts.save('deepseek', { apiKey: OTHER })).delivered, false)
+  assert.strictEqual((await accounts.status()).delivered, false)
+  backend.up = true
+  assert.strictEqual((await accounts.status()).delivered, true)
+  assert.deepStrictEqual(backend.held, { deepseek: { apiKey: OTHER } })
+  const { posts } = backend
+  await accounts.status()
+  assert.strictEqual(backend.posts, posts, 'nothing is sent again once it arrived')
+  backend.up = false
+  assert.strictEqual((await accounts.clear('deepseek')).delivered, false)
+  backend.up = true
+  assert.strictEqual((await accounts.status()).delivered, true)
+  assert.deepStrictEqual(backend.held, {}, 'a removed key leaves the backend too')
+})

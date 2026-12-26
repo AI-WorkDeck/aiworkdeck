@@ -759,6 +759,7 @@ test('Review #3: half-failed active removal explains both accounts; unmount mid-
   })
   await new Promise((r) => setTimeout(r, 15))
   const pendingRemove = m2.sec.onRemoveProvider({ provider: 'claude', switchTo: null })
+  for (let i = 0; i < 50 && !resolveSwitch; i++) await new Promise((r) => setTimeout(r, 1))
   // User navigates away before switch resolves
   m2.cleanup()
   resolveSwitch()
@@ -1065,5 +1066,200 @@ test('all 20 locales include every ownAi error key and action, and zh-CN states 
   const secSrc = readSrc('components/admin/OwnAiAccountsSection.vue')
   for (const src of [secSrc, rowSrc]) {
     assert.doesNotMatch(src, /ChatGPT\s*套餐|Claude\s*套餐|Sign in with ChatGPT/i)
+  }
+})
+
+// ---- 4c. Round-2 review regressions (REVIEW-FRONTEND-2.md A–E) ----
+
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+const snapshot = (active, ready = true) => ({
+  active,
+  ready,
+  accounts: {
+    claude: { model: 'm1', auxModel: '', models: [{ id: 'm1', name: 'M1' }, { id: 'm2', name: 'M2' }] },
+    deepseek: { model: 'd1', auxModel: '', models: [] },
+  },
+})
+const bothSaved = { claude: { saved: true }, deepseek: { saved: true } }
+
+test('Round 2 A: the backend answers a refused PUT with HTTP 400 + reason; the reason reaches the page', async () => {
+  const source = readSrc('services/api.js')
+  const start = source.indexOf('export function getOwnAiAccount()')
+  const helperStart = source.indexOf('function ownAiReason(')
+  const end = source.indexOf('\n}', source.indexOf('export function saveOwnAiModels')) + 2
+  assert.ok(start > 0 && helperStart > 0, 'api.js must lift the reason out of the rejected response')
+  const body = source.slice(Math.min(start, helperStart), end).replace(/export function/g, 'function')
+  // Exactly what request() rejects with on a non-200 answer.
+  const request = async () => {
+    throw Object.assign(new Error('x'), { status: 400, data: { code: 1, message: 'x', reason: 'not_ready' } })
+  }
+  const api = new Function('request', 'unwrapEnvelope', `${body}; return { getOwnAiAccount, setOwnAiActive, saveOwnAiModels }`)(request, (r) => r.data)
+  for (const call of [() => api.getOwnAiAccount(), () => api.setOwnAiActive('claude'), () => api.saveOwnAiModels('custom', { model: 'm' })]) {
+    await assert.rejects(call, (err) => err.reason === 'not_ready' && err.status === 400
+      && backendReasonToErrorKey(err.reason) === 'admin.ownAi.errNotReady')
+  }
+})
+
+test('Round 2 B: an account that became active after "confirm removal" opened is never removed without a chosen replacement', async () => {
+  const calls = []
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  let active = 'deepseek'
+  const m = mountOwnAiSection({
+    host: { ownAi: {
+      status: async () => ({ ok: true, accounts: bothSaved, legacy: 'none' }),
+      clear: async (p) => { calls.push(`clear:${p}`); return { ok: true, accounts: {}, legacy: 'none', delivered: true } },
+    } },
+    getOwnAiAccount: async () => snapshot(active),
+    setOwnAiActive: async (p) => { calls.push(`active:${p}`); active = p; return snapshot(p) },
+    saveOwnAiModels: async () => snapshot(active),
+  })
+  try {
+    await tick(15)
+    // Changed elsewhere (another window): the page still believes DeepSeek is active.
+    active = 'claude'
+    let asked = 0
+    await m.sec.onRemoveProvider({ provider: 'claude', switchTo: undefined, onNeedsSwitch: () => { asked++ } })
+    assert.equal(asked, 1, 'must ask which account to switch to')
+    assert.deepEqual(calls, [], 'must neither switch to Official nor delete the key')
+    // Already known as active: same answer.
+    await m.sec.onRemoveProvider({ provider: 'claude', switchTo: undefined, onNeedsSwitch: () => { asked++ } })
+    assert.equal(asked, 2)
+    assert.deepEqual(calls, [])
+    // An explicit choice of Official (null) still works.
+    await m.sec.onRemoveProvider({ provider: 'claude', switchTo: null })
+    assert.deepEqual(calls, ['active:null', 'clear:claude'])
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Round 2 C: a refresh answered after the user switched does not bring the old account back', async () => {
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  let answerPoll
+  let gets = 0
+  const m = mountOwnAiSection({
+    host: { ownAi: { status: async () => ({ ok: true, accounts: bothSaved, legacy: 'none', delivered: true }) } },
+    getOwnAiAccount: () => {
+      gets++
+      if (gets === 2) return new Promise((r) => { answerPoll = () => r(snapshot('claude', false)) })
+      return Promise.resolve(gets === 1 ? snapshot('claude', false) : snapshot(null, true))
+    },
+    setOwnAiActive: async (p) => snapshot(p, false),
+    saveOwnAiModels: async () => snapshot('claude'),
+    props: { pollIntervalMs: 10 },
+  })
+  try {
+    for (let i = 0; i < 50 && !answerPoll; i++) await tick(5)
+    assert.ok(answerPoll, 'a refresh must be in flight')
+    await m.sec.onSwitchProvider(null)
+    assert.equal(m.sec.activeProvider, null)
+    answerPoll()
+    await tick(1)
+    assert.equal(m.sec.activeProvider, null, 'the stale answer must be dropped')
+    await tick(60)
+    assert.equal(m.sec.backendReady, true, 'refreshing continues after a dropped answer')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Round 2 C: changing the model and switching account do not run at the same time', async () => {
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  const calls = []
+  let finishModel
+  const m = mountOwnAiSection({
+    host: { ownAi: { status: async () => ({ ok: true, accounts: bothSaved, legacy: 'none' }) } },
+    getOwnAiAccount: async () => snapshot('claude'),
+    setOwnAiActive: async (p) => { calls.push('active'); return snapshot(p) },
+    saveOwnAiModels: () => { calls.push('models'); return new Promise((r) => { finishModel = () => r(snapshot('claude')) }) },
+  })
+  try {
+    await tick(15)
+    const saving = m.sec.onPickOwnModel('model', 1)
+    await m.sec.onSwitchProvider(null)
+    assert.deepEqual(calls, ['models'])
+    finishModel()
+    await saving
+    await m.sec.onSwitchProvider(null)
+    assert.deepEqual(calls, ['models', 'active'])
+    assert.equal(m.sec.activeProvider, null)
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Round 2 D: an active account this version does not know is not shown as Official', async () => {
+  const rows = buildOwnAiRows({ desktopAccounts: bothSaved, activeProvider: 'chatgpt-plan' })
+  assert.equal(rows.some((r) => r.active), false)
+  assert.equal(rows[0].canSwitch, true, 'the user can still switch to Official')
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  const m = mountOwnAiSection({
+    host: { ownAi: { status: async () => ({ ok: true, accounts: bothSaved, legacy: 'none' }) } },
+    getOwnAiAccount: async () => snapshot('chatgpt-plan'),
+    setOwnAiActive: async (p) => snapshot(p),
+    saveOwnAiModels: async () => snapshot(null),
+  })
+  try {
+    await tick(15)
+    await Vue.nextTick()
+    assert.equal(m.sec.rows.some((r) => r.active), false)
+    assert.equal(m.root.querySelector('.official-slot'), null, 'Official model pickers belong to Official only')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Round 2 E: "not handed over yet" stays until the desktop says the key arrived', async () => {
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  let delivered = true
+  const m = mountOwnAiSection({
+    host: { ownAi: {
+      status: async () => ({ ok: true, accounts: bothSaved, legacy: 'none', delivered }),
+      save: async () => { delivered = false; return { ok: true, accounts: bothSaved, legacy: 'none', delivered } },
+    } },
+    getOwnAiAccount: async () => snapshot('claude', true),
+    setOwnAiActive: async (p) => snapshot(p),
+    saveOwnAiModels: async () => snapshot('claude'),
+    props: { pollIntervalMs: 10 },
+  })
+  try {
+    await tick(15)
+    await m.sec.onSaveProvider({ provider: 'claude', apiKey: 'new-key' })
+    await tick(60)
+    assert.equal(m.sec.pendingDelivery, true, 'ready=true speaks of the earlier key, not this one')
+    delivered = true
+    await tick(60)
+    assert.equal(m.sec.pendingDelivery, false)
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Round 2 F: a background refresh does not wipe the model name being typed', async () => {
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  let gets = 0
+  const m = mountOwnAiSection({
+    host: { ownAi: { status: async () => ({ ok: true, accounts: { custom: { saved: true, baseUrl: 'https://api.example.com/v1' } }, legacy: 'none' }) } },
+    getOwnAiAccount: async () => { gets++; return { active: 'custom', ready: false, accounts: { custom: { model: 'old', auxModel: '', models: [] } } } },
+    setOwnAiActive: async (p) => snapshot(p),
+    saveOwnAiModels: async () => snapshot('custom'),
+    props: { pollIntervalMs: 10 },
+  })
+  try {
+    await tick(8)
+    assert.equal(m.sec.customModelDraft, 'old')
+    m.sec.customModelDraft = 'half-typed'
+    const before = gets
+    await tick(60)
+    assert.ok(gets > before)
+    assert.equal(m.sec.customModelDraft, 'half-typed')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
   }
 })

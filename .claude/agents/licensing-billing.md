@@ -9,7 +9,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 
 - 只在桌面版。密钥由主进程 `desktop/main/own-ai/accounts.js` 管：`<dataDir>/credentials/own-ai-<provider>.enc`，Electron `safeStorage` 加密（解密钥匙在 macOS 钥匙串 / Windows DPAPI）。系统加密不可用（含 Linux `basic_text`）就拒绝保存，**没有明文分支**。存储代码移植自 Orca，见根 `UPSTREAM.md` 第 7 节。
 - provider 固定五个：`deepseek` / `claude` / `openai` / `openrouter` / `custom`。前四个地址由后端写死；`custom` 的地址与密钥封在同一份密文里，换地址必须重填密钥。地址只收 https 或回环 http。
-- 渲染层只有 `checkbaDesktop.ownAi.{status,save,clear}`，**任何返回值都不含密钥**，失败只回代码，文案归前端。
+- 渲染层只有 `checkbaDesktop.ownAi.{status,save,clear}`，**任何返回值都不含密钥**，三个都带 `delivered`（后端是否已收到当前这套密钥；没收到时每次 `status()` 会再送一次，界面据此收起提示，不能拿后端 `ready` 代替），失败只回代码，文案归前端。
 - 后端只在内存里拿（`service/ai/own/OwnAiAccounts`），每次后端变健康、每次保存或移除后，由 `requestOwnedBackend` 用本次子进程的控制令牌整表推送 `POST /api/desktop/own-ai/accounts`。端口上不是自己的子进程时一个字节都不发。不得写进数据库、日志、设置接口或反馈包。
 - 旧版明文存在 `system_setting` 的 `external.openrouter.apiKey`：后端就绪时迁入加密文件，**读回一致后**才经 `legacy-key/clear` 清掉；迁不了（系统加密不可用、地址不合格、已另存了不同的密钥）就原样保留，`status().legacy = 'kept'`。没登记过账户的用户全程不触碰系统钥匙串。
 - 登记了还不等于在用：聊天路由尚未接入（后续 PR）。

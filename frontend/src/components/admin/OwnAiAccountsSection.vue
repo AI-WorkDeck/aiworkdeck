@@ -75,7 +75,7 @@
                   class="own-ai-select"
                   :range="ownModelLabels"
                   :value="ownModelIndex('model')"
-                  :disabled="modelSaving || !ownModelOptions.length"
+                  :disabled="modelSaving || !!busyProvider || !ownModelOptions.length"
                   @change="onPickOwnModel('model', $event)"
                 />
               </view>
@@ -90,7 +90,7 @@
                   class="own-ai-select"
                   :range="ownModelLabels"
                   :value="ownModelIndex('auxModel')"
-                  :disabled="modelSaving || !ownModelOptions.length"
+                  :disabled="modelSaving || !!busyProvider || !ownModelOptions.length"
                   @change="onPickOwnModel('auxModel', $event)"
                 />
               </view>
@@ -152,7 +152,7 @@
         </view>
 
         <!-- Official AI active: keep existing official model pickers from AdminPane -->
-        <view v-else class="own-ai-official-models">
+        <view v-else-if="!activeProvider" class="own-ai-official-models">
           <slot name="official-models" />
         </view>
       </view>
@@ -257,8 +257,10 @@ export default {
     },
     activeOwnRow: {
       immediate: true,
-      handler(row) {
-        if (row && row.provider === 'custom') {
+      handler(row, old) {
+        // Refreshing rebuilds the rows; only a real change may replace what is being typed.
+        if (row && row.provider === 'custom'
+            && !(old && old.provider === 'custom' && old.model === row.model && old.auxModel === row.auxModel)) {
           this.customModelDraft = row.model || ''
           this.customAuxModelDraft = row.auxModel || ''
         }
@@ -308,26 +310,36 @@ export default {
         this.pollTick()
       }, Math.max(10, Number(this.pollIntervalMs) || 2500))
     },
+    /** Every write starts here: a refresh already in flight describes the state before it. */
+    beginWrite() {
+      this._writes = (this._writes || 0) + 1
+    },
     async pollTick() {
       if (this._disposed || !this.needsPoll()) return
+      if (this.busyProvider || this.modelSaving) {
+        this.schedulePoll()
+        return
+      }
+      const writes = this._writes
       const [deskSettled, backSettled] = await Promise.allSettled([
-        this.pendingDelivery && host.ownAi && typeof host.ownAi.status === 'function'
-          ? host.ownAi.status()
-          : Promise.resolve(null),
+        // Also makes the desktop hand over keys the backend has not received yet.
+        host.ownAi.status(),
         getOwnAiAccount(),
       ])
       if (this._disposed) return
+      if (writes !== this._writes) {
+        this.schedulePoll()
+        return
+      }
       if (deskSettled.status === 'fulfilled' && deskSettled.value && deskSettled.value.ok) {
         this.desktopAccounts = deskSettled.value.accounts || this.desktopAccounts
         this.legacyStatus = deskSettled.value.legacy || this.legacyStatus
+        this.pendingDelivery = deskSettled.value.delivered === false
       }
       if (backSettled.status === 'fulfilled' && backSettled.value) {
         const wasLoadErr = this.sectionError === this.$t('admin.ownAi.errLoadFailed')
         this.applyBackendSnapshot(backSettled.value)
-        if (this.backendReady) {
-          this.pendingDelivery = false
-          if (wasLoadErr) this.sectionError = ''
-        }
+        if (this.backendReady && wasLoadErr) this.sectionError = ''
       }
       if (this.needsPoll()) {
         this.schedulePoll()
@@ -338,7 +350,7 @@ export default {
     applyBackendSnapshot(data) {
       if (!data || typeof data !== 'object') return
       this.activeKnown = true
-      this.activeProvider = OWN_AI_PROVIDERS.includes(data.active) ? data.active : null
+      this.activeProvider = data.active || null
       this.backendReady = data.ready !== false
       this.backendAccounts = (data.accounts && typeof data.accounts === 'object') ? data.accounts : {}
       this.$emit('active-changed', {
@@ -366,6 +378,7 @@ export default {
         if (deskRes && deskRes.ok) {
           this.desktopAccounts = deskRes.accounts || {}
           this.legacyStatus = deskRes.legacy || 'none'
+          this.pendingDelivery = deskRes.delivered === false
         } else if (deskRes && deskRes.code) {
           this.sectionError = this.$t(desktopCodeToErrorKey(deskRes.code))
         }
@@ -414,7 +427,8 @@ export default {
       this.rowError = ''
     },
     async onSaveProvider({ provider, apiKey, baseUrl, model, keyUnchanged = false, clearDraft }) {
-      if (this.busyProvider) return
+      if (this.busyProvider || this.modelSaving) return
+      this.beginWrite()
       this.busyProvider = provider
       this.rowError = ''
       this.sectionError = ''
@@ -424,7 +438,6 @@ export default {
           // 1. Encrypt and save via Electron main process only — key NEVER hits backend HTTP.
           const payload = provider === 'custom' ? { apiKey, baseUrl } : { apiKey }
           const saved = await host.ownAi.save(provider, payload)
-          if (this._disposed) return
           if (!saved || !saved.ok) {
             this.rowError = this.$t(desktopCodeToErrorKey(saved && saved.code))
             return
@@ -478,7 +491,8 @@ export default {
       }
     },
     async onSwitchProvider(provider) {
-      if (this.busyProvider) return
+      if (this.busyProvider || this.modelSaving) return
+      this.beginWrite()
       this.busyProvider = provider || 'official'
       this.sectionError = ''
       this.modelError = ''
@@ -510,39 +524,34 @@ export default {
       }
     },
     async onRemoveProvider({ provider, switchTo, onDone, onNeedsSwitch }) {
-      if (this.busyProvider) return
+      if (this.busyProvider || this.modelSaving) return
+      this.beginWrite()
       this.busyProvider = provider
       this.sectionError = ''
       let switched = false
       const targetProvider = switchTo ?? null
       try {
-        // REVIEW-FRONTEND-1 #1: if active state is unknown, re-fetch before deleting anything
-        // so we never blindly clear the currently active account's key.
-        if (!this.activeKnown) {
-          try {
-            const fresh = await getOwnAiAccount()
-            if (this._disposed) return
-            this.applyBackendSnapshot(fresh)
-          } catch (_) {
-            if (!this._disposed) {
-              this.sectionError = this.$t('admin.ownAi.errRemoveNeedStatus')
-            }
-            return
-          }
-          if (this.activeProvider === provider && switchTo === undefined) {
-            if (typeof onNeedsSwitch === 'function') {
-              onNeedsSwitch()
-            } else if (!this._disposed) {
-              this.sectionError = this.$t('admin.ownAi.errRemoveIsActive')
-            }
-            return
-          }
+        // Always ask the backend which account is active right now: the page may be behind, and the key
+        // in use must not be deleted, nor Official AI chosen, without the user picking a replacement.
+        let active
+        try {
+          const fresh = await getOwnAiAccount()
+          active = fresh.active
+          if (!this._disposed) this.applyBackendSnapshot(fresh)
+        } catch (_) {
+          this.sectionError = this.$t('admin.ownAi.errRemoveNeedStatus')
+          return
+        }
+        if (active === provider && switchTo === undefined) {
+          if (typeof onNeedsSwitch === 'function') onNeedsSwitch()
+          else this.sectionError = this.$t('admin.ownAi.errRemoveIsActive')
+          return
         }
 
         // INTERFACE.md §2 rule #2: when removing the active account, switch active first and only
         // clear the saved key after PUT active succeeds. Once the user confirmed and switch succeeds,
         // still emit config-changed and finish clearing even if the component unmounts mid-flight.
-        if (this.activeProvider === provider) {
+        if (active === provider) {
           const next = await setOwnAiActive(targetProvider)
           switched = true
           uni.$emit?.('awd:ai-config-changed')
@@ -602,18 +611,19 @@ export default {
     async onPickOwnModel(field, idx) {
       const row = this.activeOwnRow
       const picked = this.ownModelOptions[Number(idx)]
-      if (!row || !picked || this.modelSaving) return
+      if (!row || !picked || this.modelSaving || this.busyProvider) return
       const payload = {
         model: field === 'model' ? picked.id : (row.model || this.ownModelOptions[0]?.id || ''),
         auxModel: field === 'auxModel' ? picked.id : (row.auxModel || ''),
       }
+      this.beginWrite()
       this.modelSaving = true
       this.modelError = ''
       try {
         const next = await saveOwnAiModels(row.provider, payload)
+        uni.$emit?.('awd:ai-config-changed')
         if (this._disposed) return
         this.applyBackendSnapshot(next)
-        uni.$emit?.('awd:ai-config-changed')
       } catch (err) {
         if (!this._disposed) {
           this.modelError = this.$t(backendReasonToErrorKey(err && err.reason))
@@ -624,15 +634,16 @@ export default {
     },
     async onSaveCustomModels() {
       const model = (this.customModelDraft || '').trim()
-      if (!model || this.modelSaving) return
+      if (!model || this.modelSaving || this.busyProvider) return
       const auxModel = (this.customAuxModelDraft || '').trim()
+      this.beginWrite()
       this.modelSaving = true
       this.modelError = ''
       try {
         const next = await saveOwnAiModels('custom', { model, auxModel })
+        uni.$emit?.('awd:ai-config-changed')
         if (this._disposed) return
         this.applyBackendSnapshot(next)
-        uni.$emit?.('awd:ai-config-changed')
         uni.showToast({ title: this.$t('admin.saveSuccess'), icon: 'none' })
       } catch (err) {
         if (!this._disposed) {

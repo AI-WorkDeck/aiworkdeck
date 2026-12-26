@@ -145,10 +145,11 @@ export function backendReasonToErrorKey(reason) {
  * Merge desktop credential status (`host.ownAi.status()`) and backend account metadata
  * (`GET /api/ai/own-account`) into ordered display rows (Official AI + 5 own providers).
  * Keys never appear here — only booleans and non-secret metadata.
- * When `activeKnown` is false (backend state could not be read), no row is marked active.
+ * When `activeKnown` is false (backend state could not be read), or the active account is one this
+ * version does not know, no row is marked active: it must never look like Official AI.
  */
 export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, activeProvider = null, ready = true, activeKnown = true } = {}) {
-  const active = activeKnown && OWN_AI_PROVIDERS.includes(activeProvider) ? activeProvider : null
+  const active = (activeKnown && activeProvider) || null
   const officialRow = {
     id: 'official',
     provider: null,

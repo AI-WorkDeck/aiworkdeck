@@ -620,7 +620,7 @@ export default {
     "errModelRequired": "请填写模型名称。",
     "errSwitchFailed": "操作没有完成，请重试。",
     "errLoadFailed": "暂时无法读取本机 AI 账户状态，请稍后再试。",
-    "removeConfirmPrompt": "确定移除 {provider} 的已保存密钥吗？移除后无法找回，需要重新填写。",
+    "removeConfirmPrompt": "确定移除已保存的 {provider} 密钥吗？移除后无法找回，需要重新填写。",
     "confirmRemove": "确认移除",
     "apiKeyKeepExistingLabel": "API 密钥（留空保留原密钥）",
     "keyKeepExistingPlaceholder": "留空则继续使用已保存的密钥",
