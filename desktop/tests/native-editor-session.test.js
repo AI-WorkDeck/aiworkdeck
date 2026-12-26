@@ -1168,7 +1168,7 @@ test('already-inline export saves real bytes without waiting for the review read
   session.run = await fs.mkdtemp(path.join(os.tmpdir(), 'awd-inline-export-'))
   session.reviewRead = { owner: session.model, revision: session.revision, promise: waiting.promise }
   const views = []
-  session.unoCall = async (action, params) => { views.push([action, params]); assert.equal(action, 'view'); assert.equal(params, undefined); return { mode: 'all' } }
+  session.unoCall = async (action, params) => { if (action === 'join_links') return { joined: 0 }; views.push([action, params]); assert.equal(action, 'view'); assert.equal(params, undefined); return { mode: 'all' } }
   session.engine.call = async (action, params) => {
     calls.push({ action, params })
     if (action === 'save') await fs.writeFile(params.path, 'saved-current-docx')
@@ -1230,6 +1230,38 @@ test('non-inline export retains full preparation and restores the actual revisio
   }
 })
 
+test('links are joined before the save: revisions Writer reports as modified meanwhile are no edit, real edits still are', async () => {
+  for (const boundary of ['modify', 'join-fails', 'add', 'text']) {
+    const { session, events } = opened(), order = []
+    session.run = await fs.mkdtemp(path.join(os.tmpdir(), 'awd-join-links-'))
+    const report = (callbackType, action) => session.event({ type: 'callback', documentEpoch: 7, viewId: 3, callbackType, payload: JSON.stringify({ redline: { action, index: 1 } }) })
+    session.unoCall = async action => {
+      if (action === 'view') return { mode: 'all' }
+      assert.equal(action, 'join_links'); order.push(action)
+      if (boundary === 'join-fails') throw Error('no joining')
+      if (boundary === 'add') report(30, 'Add')
+      return { joined: 2 }
+    }
+    session.engine.call = async (action, params) => {
+      order.push(action)
+      if (order.length === 2 && boundary === 'modify') report(31, 'Modify')
+      if (action === 'save') {
+        await fs.writeFile(params.path, 'joined-docx')
+        if (boundary === 'text') report(31, 'Modify') // after the joining it counts again
+      }
+      return { success: true }
+    }
+    try {
+      if (['add', 'text'].includes(boundary)) await assert.rejects(session.execute('export_document'), /STALE_DOCUMENT_EXPORT/, boundary)
+      else {
+        assert.equal(Buffer.from((await session.execute('export_document')).bytes).toString(), 'joined-docx')
+        assert.deepEqual(order, boundary === 'modify' ? ['join_links', 'selected_text', 'save', 'selected_text'] : ['join_links', 'save', 'selected_text'])
+        assert.equal(session.revision, 0); assert.equal(events.filter(e => e.type === 'review-changed').length, 0)
+      }
+      assert.equal(session.joiningLinks, false)
+    } finally { await fs.rm(session.run, { recursive: true, force: true }) }
+  }
+})
 
 test('inline export rejects a stale caller revision before saving', async () => {
   const { session, calls } = opened()

@@ -83,6 +83,7 @@
     "test:lowa-no-webgl": "node tests/lowa-e2e/no-webgl.mjs",
     "test:lowa-load-hang": "node tests/lowa-e2e/load-hang.mjs",
     "test:lowa-locator-no-write": "node tests/lowa-e2e/locator-no-write.mjs",
+    "test:lowa-link-on-save": "node tests/lowa-e2e/link-kept-on-save.mjs",
     "test:lowa-default-font-size": "node tests/lowa-e2e/default-font-size.mjs",
     "test:lowa-document-protection": "node tests/lowa-e2e/document-protection.mjs",
     "test:lowa-ppt-move-hidden-chrome": "node tests/lowa-e2e/ppt-move-hidden-chrome.mjs",

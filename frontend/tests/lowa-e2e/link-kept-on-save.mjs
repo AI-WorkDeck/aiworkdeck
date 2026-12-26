@@ -113,12 +113,14 @@ debug_select(q) { const d = xModel.createSearchDescriptor(); d.setSearchString(q
 debug_caret_before(q) { const d = xModel.createSearchDescriptor(); d.setSearchString(q.find); ctrl.getViewCursor().gotoRange(xModel.findFirst(d).getStart(), false); return { success: true }; },
 debug_state() { return { success: true, pending: typeof linkState === 'undefined' ? false : !!linkState.pending, state: { modified: xModel.isModified(), recording: xModel.getPropertyValue('RecordChanges'), locked: xModel.getUndoManager().isLocked(),
   undo: xModel.getUndoManager().getAllUndoActionTitles().length, revisions: countRedlines() } }; },
-debug_break_join(q) { breakJoin = !!q.on; return { success: true }; },`
+debug_break_join(q) { breakJoin = !!q.on; return { success: true }; },
+debug_break_look(q) { breakLook = !!q.on; return { success: true }; },`
 preflight()
 const server = await startServer({ patchServed(url, bytes) {
-  if (url === '/office_thread.js') return Buffer.from('let breakJoin = false;\n' + bytes.toString().replace('const EXEC = {', () => 'const EXEC = {\n' + DEBUG)
-    .replace('function joinSplitLinks() {', m => m + '\n  if (breakJoin) throw new Error("test: no joining");'))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_type_over","debug_state","debug_select","debug_caret_before","debug_break_join"'))
+  if (url === '/office_thread.js') return Buffer.from('let breakJoin = false, breakLook = false;\n' + bytes.toString().replace('const EXEC = {', () => 'const EXEC = {\n' + DEBUG)
+    .replace('function joinSplitLinks() {', m => m + '\n  if (breakJoin) throw new Error("test: no joining");')
+    .replace('function forEachLinkRun(fn) {', m => m + '\n  if (breakLook) throw new Error("test: no looking");'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_type_over","debug_state","debug_select","debug_caret_before","debug_break_join","debug_break_look"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -204,6 +206,15 @@ try {
       assert.deepEqual((await exec('debug_state')).state, before)
     } finally { await exec('debug_break_join', { on: false }) }
     assert.deepEqual(await lines(), [edited], 'the next save makes it good')
+  })
+  await check('looking for touching links fails: nothing is joined, the text is untouched', async () => {
+    await exec('debug_break_look', { on: true })
+    try { await load(await docx({ body: twoLinks(link(run('Buyer')), link(run('Seller'))) })) } finally { await exec('debug_break_look', { on: false }) }
+    await type([['BuyerSeller', 4, 2, 'o']]); await aiRead()
+    const [line] = await lines()
+    // Two links as before; the piece without its link is what the docx filter drops when nothing is joined.
+    assert.equal(line, 'The <a:Buye><a:[-r-]><a:[-S-]><a:{+o+}>eller pays.')
+    assert.ok(logs.some(l => l.includes('noteLinkSeams: ') && l.includes('no looking')), 'nothing in the log')
   })
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')

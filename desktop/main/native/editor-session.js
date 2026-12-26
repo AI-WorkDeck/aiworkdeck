@@ -29,6 +29,8 @@ const revisionFields = ['index', 'identifier', 'type', 'text', 'author', 'timest
 const revisionDTO = (item, index) => ({ index, identifier: item.identifier, type: item.type,
   text: item.text, author: item.author, timestamp: item.dateTime })
 
+const isModifyOnly = event => { try { return JSON.parse(event.payload).redline.action === 'Modify' } catch { return false } }
+
 // One owned process/profile per editor. Only exported bytes leave this class;
 // publication, ACL, version leases and CAS remain in the existing save pipeline.
 class NativeEditorSession {
@@ -76,6 +78,7 @@ class NativeEditorSession {
         this.model.widthTwips = size[0]; this.model.heightTwips = size[1]
       }
     }
+    if (event.callbackType === 31 && this.joiningLinks && isModifyOnly(event)) return
     if ([30, 31].includes(event.callbackType)) {
       if (event.callbackType === 31 && this.deferViewRevision(event)) return
       this.invalidateReview('review-changed', event.documentEpoch)
@@ -232,9 +235,21 @@ class NativeEditorSession {
     return this.uno.call(method, { ...params, documentUrl: this.model.documentUrl, nativeReadOnly: this.readOnly,
       nativeDocumentEpoch: this.model.documentEpoch, nativeRevision: this.revision, nativePermissionSeq: this.permissionSeq })
   }
+  // dev-board#2881: hiding deletions cut links in pieces; only the link is set again. Writer reports the touched
+  // revisions as modified, which is no edit and must not make this save stale. A failure never stops the save.
+  async joinSplitLinks() {
+    this.joiningLinks = true
+    try {
+      const { joined } = await this.unoCall('join_links')
+      if (joined) await this.engine.call('selected_text', { documentEpoch: this.model.documentEpoch })
+    } catch (error) {
+      console.warn('[native-editor] links not joined before saving:', error.message)
+    } finally { this.joiningLinks = false }
+  }
   async saveBytes() {
     const local = path.join(this.run, 'export.docx')
     this.assertWrite()
+    await this.joinSplitLinks()
     const result = await this.engine.call('save', { documentEpoch: this.model.documentEpoch, path: local })
     if (result.success !== true) throw Error('Native export failed')
     return { success: true, bytes: new Uint8Array(await fs.readFile(local)) }
@@ -295,6 +310,8 @@ class NativeEditorSession {
       const tracking = await this.unoCall(this.readOnly ? 'tracking_state' : 'tracking', this.readOnly ? {} : { enabled: true, initialize: true })
       if (typeof tracking.enabled !== 'boolean' || (!this.readOnly && (tracking.enabled !== true || tracking.modified !== false))) throw Error('Native tracking initialization not confirmed')
       this.model.trackingInitialized = !this.readOnly
+      if (!this.readOnly && bytes.length) await this.unoCall('links_opened')
+        .catch(error => console.warn('[native-editor] links not checked:', error.message))
       if (params.viewOptions !== undefined) await this.unoCall('set_view_options', params.viewOptions)
       this.model.view = await this.unoCall('view_settings')
       this.model.layout = await this.unoCall('view_metrics')

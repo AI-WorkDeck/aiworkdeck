@@ -351,6 +351,9 @@ jobs:
       - name: Opening Word/Excel/PPT at a quote never marks the file modified; later edits still do (dev-board#2506)
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-locator-no-write
+      - name: A link edited with tracked changes is still one link after save and reopen (dev-board#2881)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-link-on-save
 
   frontend:
     name: Frontend (build:h5)

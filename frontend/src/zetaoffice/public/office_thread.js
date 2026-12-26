@@ -6431,9 +6431,9 @@ function repairMoveRangeBookmarks() {
 // the last character of the left link and the first of the right one: both move with the text.
 const LINK_PROPS = ['HyperLinkURL', 'HyperLinkName', 'HyperLinkTarget'];
 const LINK_MAKING_ACTION = /link|paste|undo|redo|stream_insert|insert_under_heading|replace|markdown|restore/;
-const linkState = { model: null, cut: false, rescan: false, pending: false, touching: false, seams: [] };
+const linkState = { model: null, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [] };
 function linkStateOf() {
-  if (linkState.model !== xModel) Object.assign(linkState, { model: xModel, cut: false, rescan: false, pending: false, touching: false, seams: [] });
+  if (linkState.model !== xModel) Object.assign(linkState, { model: xModel, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [] });
   return linkState;
 }
 // Every text of the document: body, table cells (nested and in headers too), headers, footers, notes, frames, text boxes.
@@ -6566,7 +6566,7 @@ function setLinkOn(cur, url) {
         linkState.seams.push({ key: keyOf(left), left: left, right: right });
       } else releaseUno(left, right);
     }
-  } catch (e) { log('setLinkOn: ' + errStr(e)); }
+  } catch (e) { linkStateOf().unsure = true; log('setLinkOn: ' + errStr(e)); }
 }
 // Unlike suspendModifyListener: what runs here is no edit, so nothing is reported or invalidated afterwards.
 function withoutModifyListener(fn) {
@@ -6578,6 +6578,8 @@ function withoutModifyListener(fn) {
 // at a deletion are our own cuts, except the ones already remembered.
 function noteLinkSeams(fresh) {
   const st = linkStateOf(), t0 = performance.now(), added = [];
+  const unsure = !fresh && st.unsure; // a first look that failed cannot be made up for later
+  st.unsure = true; // until the look is complete nothing may be joined
   st.rescan = false;
   if (!fresh) st.touching = true;
   // Looking is not an edit: laying out a file that was just opened broadcasts "modified", and the app must not hear it.
@@ -6596,6 +6598,7 @@ function noteLinkSeams(fresh) {
     if (!wasModified && xModel.isModified()) xModel.setModified(false);
   });
   st.seams = st.seams.concat(added);
+  st.unsure = unsure;
   if (added.length) log('相邻同址链接 / touching links to one address: ' + st.seams.length + ' (' + Math.round(performance.now() - t0) + 'ms)');
 }
 // Before deletions leave the model. A failure here must not stop the command that asked for the view.
@@ -6652,7 +6655,7 @@ function watchLinksOf(u8, ext) {
 // modified flag back). If anything fails the file is saved as it is.
 function joinSplitLinks() {
   const st = linkStateOf();
-  if ((!st.cut && !st.touching) || countRedlines() === 0) return;
+  if (st.unsure || (!st.cut && !st.touching) || countRedlines() === 0) return;
   const t0 = performance.now(), joins = [];
   const rangeOf = function (first, last) {
     const range = first.range.getText().createTextCursorByRange(first.range);
