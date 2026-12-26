@@ -392,6 +392,9 @@ class MemoryStaysInItsMatterTest {
         java.util.Set<String> out = new java.util.LinkedHashSet<>();
         for (String text : List.of("甲方为人和投资有限公司", "人和投资有限公司", "北京为民科技有限公司", "对方向雾港物流有限公司")) MatterNames.addFromText(out, text);
         assertTrue(out.containsAll(List.of("人和", "为民", "雾港")), out.toString());
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> MatterNames.addParty(new java.util.HashSet<>(), "文化传媒".repeat(60) + "店"));
+        MatterNames.addParty(out, "星桥文化传媒有限公司");
+        assertTrue(out.contains("星桥"));
         java.util.Set<String> none = new java.util.LinkedHashSet<>();
         for (String text : List.of("公司性质为有限责任公司", "甲方为一家有限责任公司", "依法设立的有限责任公司", "投资有限公司", "诚信集团")) MatterNames.addFromText(none, text);
         for (String habit : List.of("有限责任公司的章程先看表决条款", "一家公司一份函", "写诚信原则时引用原文", "投资条款单独成节")) {
