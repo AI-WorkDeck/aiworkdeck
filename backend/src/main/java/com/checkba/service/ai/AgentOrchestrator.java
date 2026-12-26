@@ -834,7 +834,6 @@ public class AgentOrchestrator {
     // 埋点（隐私红线与字段白名单见 service/telemetry；构造器变更需同步 EvalHarness）
     private final com.checkba.service.telemetry.TelemetryService telemetryService;
     private final com.checkba.service.telemetry.TelemetryTurnTracker telemetryTurnTracker;
-    private final com.checkba.service.telemetry.MatterClassifierService matterClassifierService;
     // 整篇分段过卷的游标状态（dev-board#422）：编排器只读它算本轮步数预算，取消时顺手清掉
     private final OfficePassStateStore officePassStateStore;
     private volatile AgentInboxService inboxService;
@@ -4344,8 +4343,8 @@ public class AgentOrchestrator {
                 return;
             }
 
-            // 1.3 事项类型 AI 兜底分类：仅会话首轮且未命中 skill（skill 命中由 SkillRouter 产出类别）；
-            // 异步、开关关闭时 no-op，绝不阻塞对话主链路
+            // 1.3 事项类型只从带 category 的 skill 记（SkillRouter.recordActivation）；
+            // 未命中 skill 不打标签、不另调模型猜（dev-board#2787）
             timings.mark("skills");
 
             // 1.4 智能模式（auto）零延迟确定性路由（dev-board#1434）：
@@ -4376,10 +4375,6 @@ public class AgentOrchestrator {
             String effectiveModelId = routeDecision.effectiveModelId();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
-            }
-            if (firstTurn && !guard.assignmentRun && !guard.assistantChat) {
-                matterClassifierService.classifyAsync(conversationId, request.getMessage(),
-                        skillRouter.activeSkill(guard.runId).isPresent(), effectiveModelId);
             }
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);

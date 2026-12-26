@@ -651,8 +651,6 @@ telemetry:
   ingest-url: https://www.aiworkdeck.com/api/telemetry
   # 应用版本（桌面壳经 AWD_APP_VERSION 注入；单一来源 desktop/package.json）
   app-version: ${AWD_APP_VERSION:dev}
-  # 事项分类兜底用的平价模型
-  classifier-model: deepseek/deepseek-v4-flash
 
 # 内容安全检查记录（user_activity_log 里的 mobile_assistant_content）与系统发起的复核单保存多少天，
 # 见 SafetyRecordRetention。检查记录自写入日起算，复核单自结案起算；低于 180 按 180。
