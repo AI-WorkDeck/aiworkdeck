@@ -22,12 +22,12 @@ import java.util.function.Function;
  * <p>模型一次给出整批，省掉每条批注一次的模型往返；落笔仍是逐条下发现有的单条命令 {@code add_comment}。
  * 所以旧版插件照常可用，律师看得到批注一条条出现，按停止时已写的都是完整批注，一条失败不影响其余。
  */
-final class CommentBatch {
+public final class CommentBatch {
 
     /** 上限是模型侧约束：参数太长会撞单次输出长度上限，整轮工具调用被丢弃。 */
     static final int MAX = 20;
-    /** 真收到时放行到这么多：参数已经完整到达，整批拒绝只会让模型把同样的内容再写一遍。 */
-    private static final int ACCEPTED = 40;
+    /** 真收到时放行到这么多：参数已经完整到达，整批拒绝只会让模型把同样的内容再写一遍；审查收齐核对后也是一次写完。 */
+    private static final int ACCEPTED = 100;
 
     private static final java.util.regex.Pattern PLAIN_ITEM = java.util.regex.Pattern.compile(
             "\\{\\s*\"anchorText\"\\s*:\\s*\"(.*?)\"\\s*,\\s*\"comment\"\\s*:\\s*\"(.*?)\"\\s*}(?=\\s*(?:,\\s*\\{|]\\s*$))", java.util.regex.Pattern.DOTALL);
@@ -65,23 +65,26 @@ final class CommentBatch {
     private CommentBatch() {
     }
 
+    /** 清单里的条目；格式不对返回 null。 */
+    public static List<Map<String, Object>> items(String commentsJson) {
+        try {
+            return JSON.readValue(commentsJson == null ? "" : commentsJson, new TypeReference<>() {});
+        } catch (Exception e) {
+            return unescapedQuotes(commentsJson);
+        }
+    }
+
     /**
      * @param place 写入一条，返回执行端回执（JSON 或 {@code Error:} 串）
      */
     static String run(String commentsJson, Function<Map<String, Object>, String> place) {
-        List<Map<String, Object>> items;
-        try {
-            items = JSON.readValue(commentsJson == null ? "" : commentsJson, new TypeReference<>() {});
-        } catch (Exception e) {
-            items = unescapedQuotes(commentsJson);
-            if (items == null) return "Error: " + LangText.of("commentsJson 不是合法的 JSON 数组，示例：", "commentsJson is not a valid JSON array. Example: ") + EXAMPLE;
-        }
+        List<Map<String, Object>> items = items(commentsJson);
         // 合同审查第二遍里这一段没有新问题时传 []（ReviewSecondPass）
         if (items != null && items.isEmpty()) {
             return com.checkba.service.ai.ToolRegistry.ToolResult.UNCHANGED_PREFIX + LangText.of("清单是空的，没有写入批注", "the list is empty, no comment was written");
         }
         if (items == null) {
-            return "Error: " + LangText.of("commentsJson 至少要有一条批注，示例：", "commentsJson needs at least one comment. Example: ") + EXAMPLE;
+            return "Error: " + LangText.of("commentsJson 不是合法的 JSON 数组，示例：", "commentsJson is not a valid JSON array. Example: ") + EXAMPLE;
         }
         if (items.size() > ACCEPTED) {
             return "Error: " + LangText.of("一批最多 " + MAX + " 条，本次给了 " + items.size() + " 条，一条都没有写入，请拆成多批",

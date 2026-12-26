@@ -176,7 +176,7 @@ class CommentBatchTest {
         OfficeEditTools tools = office(Map.of("甲", "{\"error\":\"没有找到\"}"));
         assertFalse(success(tools.office_add_comments("c", batch("甲", "一"))));
         sent.clear();
-        String[] many = new String[2 * 41];
+        String[] many = new String[2 * 101];
         java.util.Arrays.fill(many, "甲");
         for (String bad : new String[]{null, "", "{", batch(many)}) {
             assertTrue(tools.office_add_comments("c", bad).startsWith("Error"), bad);

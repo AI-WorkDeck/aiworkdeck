@@ -78,9 +78,11 @@ Review or revision does not authorize formal issuance: without user instructions
   - First pass: after the six checks submit what you found in one batch. In particular **compare what different clauses say about the
     same thing**: parties and addresses, the rate and cap of every penalty, when periods start, numbers of attempts and thresholds, the
     order of payment and delivery, body against schedules.
-  - Second pass: once the first batch is written, the system hands the text back in parts. Go through each part clause by clause and
+  - Second pass: once the first batch is submitted, the system hands the text back in parts. Go through each part clause by clause and
     submit once per part; if a part has no new problem, pass `[]`.
-  - Check each comment: write nothing where the check found no problem; one comment per problem; rates and clause numbers as in the text;
+  - Check each comment: write nothing where you cannot say what our side would actually lose (the clause already favours us, only hurts
+    the other side, is a usual term binding both equally, or the check found no problem); state no fact that is not in the contract; one
+    comment per problem, also when it shows up at another place; rates and clause numbers as in the text;
     where two clauses differ, suggest the one that is **better for our side**.
   - Copy `anchorText` straight from the text you read, an unbroken passage that occurs only once (no ellipsis); **do not search for
     each place first**. If the receipt lists items under `failed`, resend only those.

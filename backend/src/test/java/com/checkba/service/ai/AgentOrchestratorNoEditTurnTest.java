@@ -442,7 +442,7 @@ class AgentOrchestratorNoEditTurnTest {
         var skill = new com.checkba.service.ai.skill.SkillDefinition();
         skill.setId("contract-review");
         when(skillRouter.activeSkills(any())).thenReturn(List.of(new SkillRouter.ActiveSkill(skill, "合同审查", SkillRouter.SOURCE_AUTO)));
-        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(java.util.stream.Stream.of(READ, WRITE, "doc_add_comments")
+        when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(java.util.stream.Stream.of(READ, WRITE, "doc_add_comments", "todo_write")
                 .map(n -> ToolSpecification.builder().name(n).description(n).build()).toList());
         when(toolRegistry.changesExistingFiles("doc_add_comments")).thenReturn(true);
     }
@@ -454,6 +454,7 @@ class AgentOrchestratorNoEditTurnTest {
         ScriptModel model = run("c-mark", "审一下这份合同，把问题标出来。", call(WRITE, "{}"), call("doc_add_comments", "{}"), AiMessage.from("<final>已标注</final>"));
         assertFalse(model.offered.get(0).contains(WRITE));
         assertTrue(model.offered.get(0).contains("doc_add_comments"));
+        assertFalse(model.offered.get(0).contains("todo_write"), "只标注的审查不建任务清单");
         assertTrue(model.lastMessages.toString().contains("按批注修改"), "要告诉律师怎么拿到修改");
         verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
         verify(toolRegistry).execute(eq("doc_add_comments"), any(), any());
@@ -526,6 +527,117 @@ class AgentOrchestratorNoEditTurnTest {
         verify(toolRegistry, never()).execute(eq("doc_get_document_text"), any(), any());
     }
 
+    private static AiMessage read() {
+        return call("doc_get_document_text", "{}");
+    }
+
+    private static AiMessage batch(String... comments) {
+        String items = java.util.Arrays.stream(comments).map(c -> "{\\\"anchorText\\\":\\\"原" + c + "\\\",\\\"comment\\\":\\\"" + c + "\\\"}")
+                .collect(java.util.stream.Collectors.joining(","));
+        return call("doc_add_comments", "{\"commentsJson\":\"[" + items + "]\"}");
+    }
+
+    /** 核对那一次调用的回答；null = 调不通。返回它收到的提示词。 */
+    private List<String> checkAnswers(String answer) {
+        when(chatModelFactory.nativeToolProtocol(any())).thenReturn(true);
+        List<String> prompts = new ArrayList<>();
+        var checker = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
+        when(checker.generate(any(ChatMessage.class))).thenAnswer(inv -> {
+            prompts.add(((UserMessage) inv.getArgument(0)).singleText());
+            if (answer == null) throw new IllegalStateException("timeout");
+            return dev.langchain4j.model.output.Response.from(AiMessage.from(answer));
+        });
+        when(chatModelFactory.getChatModel(eq(MODEL), any(java.time.Duration.class), any())).thenReturn(checker);
+        return prompts;
+    }
+
+    private List<String> written() {
+        var args = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(toolRegistry, org.mockito.Mockito.atLeast(0)).execute(eq("doc_add_comments"), args.capture(), any());
+        return args.getAllValues();
+    }
+
+    @Test
+    @DisplayName("只标注的审查：全文看完、整张清单核对过，才一次写入；删掉的告诉模型不要再提")
+    void commentsAreHeldCheckedAndWrittenOnce() {
+        secondPassOver(WRITTEN);
+        List<String> prompts = checkAnswers("[{\"n\":1,\"do\":\"keep\"},{\"n\":2,\"do\":\"drop\",\"same\":1},{\"n\":3,\"do\":\"fix\",\"comment\":\"丙改\"}]");
+        AiMessage empty = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
+        ScriptModel model = run("c-held", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), empty, batch("丙"), empty, empty, empty,
+                AiMessage.from("<final>已标注</final>"));
+        assertEquals(1, prompts.size());
+        assertTrue(prompts.get(0).contains("段4") && prompts.get(0).contains("3. 挂在：原丙"), "核对要拿到全文和整张清单");
+        assertEquals(1, written().size());
+        assertTrue(written().get(0).contains("甲") && written().get(0).contains("丙改") && !written().get(0).contains("乙"), written().get(0));
+        String last = model.lastMessages.toString();
+        assertTrue(last.contains("removedByCheck") && last.contains("第二遍已经过完全文"));
+    }
+
+    @Test
+    @DisplayName("回答提问之后没重读正文就交批注：不收，让它先读；读过再交照收")
+    void commentsWithoutReadingAreNotAccepted() {
+        secondPassOver(WRITTEN);
+        checkAnswers(null);
+        ScriptModel model = run("c-unread", "审一下这份合同，把问题标出来。", batch("编"), read(), batch("甲"), AiMessage.from("<final>已标注</final>"));
+        assertTrue(model.lastMessages.toString().contains(AgentOrchestrator.UNREAD_LIST_REFUSAL));
+        assertEquals(1, written().size());
+        assertTrue(written().get(0).contains("甲") && !written().get(0).contains("编"), written().get(0));
+    }
+
+    @Test
+    @DisplayName("核对没有成功：原清单照写，一条不少")
+    void failedCheckKeepsEveryComment() {
+        secondPassOver(WRITTEN);
+        checkAnswers(null);
+        AiMessage empty = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
+        run("c-nocheck", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), empty, empty, empty, empty, empty, AiMessage.from("<final>已标注</final>"));
+        assertEquals(1, written().size());
+        assertTrue(written().get(0).contains("甲") && written().get(0).contains("乙"));
+    }
+
+    @Test
+    @DisplayName("模型没看完就收尾：收着的批注照样核对、写入")
+    void heldCommentsSurviveAnEarlyEnd() {
+        secondPassOver(WRITTEN);
+        List<String> prompts = checkAnswers("[{\"n\":1,\"do\":\"keep\"}]");
+        run("c-early", "审一下这份合同，把问题标出来。", read(), batch("甲"), AiMessage.from("<final>已标注</final>"));
+        assertEquals(1, prompts.size());
+        assertEquals(1, written().size());
+    }
+
+    @Test
+    @DisplayName("换文件之前先把收着的写进原来那份")
+    void heldCommentsAreWrittenBeforeAnotherFileOpens() {
+        secondPassOver(WRITTEN);
+        checkAnswers(null);
+        run("c-switch", "审一下这份合同，把问题标出来。", read(), batch("甲"), call("doc_open_file", "{\"fileId\":\"12\"}"), AiMessage.from("<final>已标注</final>"));
+        var order = org.mockito.Mockito.inOrder(toolRegistry);
+        order.verify(toolRegistry).execute(eq("doc_add_comments"), any(), any());
+        order.verify(toolRegistry).execute(eq("doc_open_file"), any(), any());
+    }
+
+    @Test
+    @DisplayName("最后一次写入有没写成的：把整条交回去，模型才能重发")
+    void failedItemsComeBackWhole() {
+        secondPassOver("{\"added\":1,\"requested\":2,\"failed\":[{\"index\":2,\"anchorText\":\"原乙\",\"error\":\"没有找到\"}]}", WRITTEN);
+        checkAnswers(null);
+        AiMessage empty = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
+        ScriptModel model = run("c-resend", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), empty, empty, empty, empty, empty, batch("乙"),
+                AiMessage.from("<final>已标注</final>"));
+        assertTrue(model.lastMessages.toString().contains("\"resend\":[{\"anchorText\":\"原乙\",\"comment\":\"乙\"}]"), model.lastMessages.toString());
+        assertEquals(2, written().size(), "补发的直接写");
+    }
+
+    @Test
+    @DisplayName("没有限定只标注的审查：批注照旧随交随写")
+    void openReviewWritesAtOnce() {
+        secondPassOver(WRITTEN);
+        List<String> prompts = checkAnswers("[]");
+        run("c-open-comments", "审一下这份合同", batch("甲"), AiMessage.from("<final>已标注</final>"));
+        assertEquals(1, written().size());
+        assertTrue(prompts.isEmpty());
+    }
+
     @Test
     @DisplayName("只标注的合同审查：不派子任务（子任务的工具不受本轮限制）")
     void markOnlyReviewSendsNoSubtask() {
@@ -540,6 +652,7 @@ class AgentOrchestratorNoEditTurnTest {
         contractReviewActive();
         ScriptModel model = run("c-open", "审一下这份合同", call(WRITE, "{}"), AiMessage.from("<final>已修订</final>"));
         assertTrue(model.offered.get(0).contains(WRITE));
+        assertTrue(model.offered.get(0).contains("todo_write"));
         verify(toolRegistry).execute(eq(WRITE), any(), any());
     }
 

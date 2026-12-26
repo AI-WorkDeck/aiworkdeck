@@ -30,6 +30,13 @@ final class ReviewSecondPass {
     private int next = 0;
     private int resends = 0;
 
+    /** 只标注的审查里先收着、还没写进文档的批注；全文看完、整张清单核对过才一次写入。 */
+    final List<java.util.Map<String, Object>> held = new ArrayList<>();
+    /** 已经写过一次：之后补发的直接写。 */
+    boolean written = false;
+    /** 提前收尾时由编排器把收着的写进去；参数 = 要不要先核对。 */
+    java.util.function.Consumer<Boolean> writer;
+
     private ReviewSecondPass(List<String> segments) {
         this.segments = segments;
     }
@@ -73,6 +80,20 @@ final class ReviewSecondPass {
         return next > 0 && next <= segments.size();
     }
 
+    /** 读不到正文或太长时没有第二遍，也就不收着。 */
+    boolean available() {
+        return !segments.isEmpty();
+    }
+
+    /** 正在等最后一段的结果：这次提交之后全文就看完了。 */
+    boolean onLastPart() {
+        return next == segments.size();
+    }
+
+    String contract() {
+        return String.join("", segments);
+    }
+
     static List<String> split(String text) {
         List<String> out = new ArrayList<>();
         StringBuilder current = new StringBuilder();
@@ -103,16 +124,16 @@ final class ReviewSecondPass {
                     "[System reminder] The second pass has covered the whole text. Do not read it again or submit comments again; deliver <final> now.");
         }
         String segment = segments.get(next++);
-        return LangText.of("[系统提醒] 第二遍审查，第 " + next + "/" + segments.size() + " 段。前面的批注已经写入。下面是合同正文的这一段，请逐条看，"
+        return LangText.of("[系统提醒] 第二遍审查，第 " + next + "/" + segments.size() + " 段。前面交的批注不用再交。下面是合同正文的这一段，请逐条看，"
                         + "始终站在用户所代表的一方，每一条都问：① 是不是要我方先付钱、先履行或先承担风险；② 有没有「视为」「逾期即」这类不作声就算同意的约定；"
                         + "③ 期限、通知方式、起算点我方是否做得到；④ 押金、担保、尾款、保险是否在风险结束之前就没了；⑤ 对方拖延或违约有没有后果，我方的救济是否被排除、封顶或附了条件；"
                         + "⑥ 解除或到期之后，钱和东西怎么退；⑦ 这里的数字、比例、次数、日期、定义和引用的条款号，与全文其他条款是否一致。\n"
-                        + "把还没有写过的问题用 " + tool + " 一次提交；这一段没有新问题就传 []。不要重复已经写过的，核对无误的不写，不要为了凑数写。提交后系统会给出下一段。\n\n",
-                "[System reminder] Second pass, part " + next + " of " + segments.size() + ". The earlier comments are written. Below is this part of the contract. Go through it clause by clause, "
+                        + "把还没有交过的问题用 " + tool + " 一次提交；这一段没有新问题就传 []。不要重复已经交过的，换个说法、换个位置再说也是重复。每条都要说得出我方会具体损失什么：条款本来对我方有利的、只是对方吃亏的、双方对等的通常约定、核对无误的，都不写。写之前对照原文，合同里没有的事实不写。没有就是没有，不要凑数。提交后系统会给出下一段。\n\n",
+                "[System reminder] Second pass, part " + next + " of " + segments.size() + ". Do not submit the earlier comments again. Below is this part of the contract. Go through it clause by clause, "
                         + "always on the side the user represents, and ask of every clause: (1) must our side pay, perform or bear the risk first; (2) is silence taken as consent (\"deemed\", \"failing which\"); "
                         + "(3) can our side keep the periods, forms of notice and starting dates; (4) do deposit, security, retention or insurance end before the risk does; (5) does delay or breach by the other side have a consequence, and are our remedies excluded, capped or made conditional; "
                         + "(6) how are money and goods returned after termination or expiry; (7) do the figures, rates, numbers of attempts, dates, definitions and clause references here agree with the rest of the contract.\n"
-                        + "Submit the problems not yet written with one " + tool + " call; if this part has none, pass []. Do not repeat what is written, write nothing where the check found no problem, do not pad. The next part follows after you submit.\n\n")
+                        + "Submit the problems not yet submitted with one " + tool + " call; if this part has none, pass []. Do not repeat what you submitted; saying it in other words or at another place is a repeat. Every comment must say what our side would actually lose: write nothing about a clause that already favours us, that only hurts the other side, that is a usual term binding both sides equally, or where the check found no problem. Look at the text before you write; state no fact that is not in the contract. No problem means [], do not pad. The next part follows after you submit.\n\n")
                 + segment;
     }
 }
