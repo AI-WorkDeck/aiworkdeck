@@ -541,6 +541,246 @@ test('api.js performPptGeneration and retryMissingPptPages propagate 409 reason/
   )
 })
 
+test('R1: both PPT endpoints suppress request/response body logs (including first 409 permit) while keeping error metadata in memory', async () => {
+  const api = readSrc('services/api.js')
+  const requestBlock = api.slice(api.indexOf('async function request(options) {'), api.indexOf('// 查询公司基础信息'))
+  const retryStart = api.indexOf('export function retryMissingPptPages(')
+  const retryEnd = api.indexOf('\n}\n', retryStart) + 3
+  const functions = api.slice(api.indexOf('function pptErrorMeta('), retryEnd).replaceAll('export function', 'function')
+
+  const logs = []
+  const consoleStub = Object.fromEntries(['log', 'warn', 'error'].map((k) => [k, (...v) => logs.push(v)]))
+  let nextResponse = null
+  const uni = {
+    request: (opts) => {
+      queueMicrotask(() => {
+        if (nextResponse.fail) opts.fail(nextResponse.fail)
+        else opts.success(nextResponse)
+      })
+      return {}
+    },
+  }
+  const { performPptGeneration, retryMissingPptPages } = new Function(
+    'uni', 'console', 'getCloudAccountGeneration', 'getApiBaseUrl', 'getAuthHeaders', 'needsCloudEpoch', 't',
+    `${requestBlock}\n${functions}\nreturn { performPptGeneration, retryMissingPptPages }`
+  )(uni, consoleStub, () => 1, () => 'http://localhost:9999', () => ({}), () => false, (k) => k)
+
+  // 1) First retryMissingPptPages (NO officialPermit in request) gets 409 carrying issued permit
+  nextResponse = {
+    statusCode: 409,
+    data: {
+      reason: 'official_image_required',
+      officialPermit: 'SYNTHETIC_RETRY_409_PERMIT',
+      provider: 'deepseek',
+      message: 'Confirm once',
+    },
+    header: {},
+  }
+  await assert.rejects(
+    retryMissingPptPages({ conversationId: 'SYNTHETIC_RETRY_CONV', projectId: 100, fileId: 555 }),
+    (e) => e.status === 409 && e.reason === 'official_image_required' && e.officialPermit === 'SYNTHETIC_RETRY_409_PERMIT' && e.provider === 'deepseek'
+  )
+  const logTextAfterRetry = JSON.stringify(logs)
+  assert.equal(logTextAfterRetry.includes('SYNTHETIC_RETRY_409_PERMIT'), false, 'first 409 response permit must NEVER be logged')
+  assert.equal(logTextAfterRetry.includes('SYNTHETIC_RETRY_CONV'), false, 'retry request body must NEVER be logged')
+
+  // 2) performPptGeneration (without permit AND with permit) must also never log request or response body
+  logs.length = 0
+  nextResponse = {
+    statusCode: 409,
+    data: {
+      reason: 'official_image_required',
+      officialPermit: 'SYNTHETIC_DECK_409_PERMIT',
+      provider: 'openai',
+      message: 'Confirm once',
+    },
+    header: {},
+  }
+  await assert.rejects(
+    performPptGeneration({ topic: 'SYNTHETIC_DECK_TOPIC', projectId: 100 }),
+    (e) => e.status === 409 && e.reason === 'official_image_required' && e.officialPermit === 'SYNTHETIC_DECK_409_PERMIT'
+  )
+  const logTextAfterDeck = JSON.stringify(logs)
+  assert.equal(logTextAfterDeck.includes('SYNTHETIC_DECK_409_PERMIT'), false, 'deck 409 response permit must NEVER be logged')
+  assert.equal(logTextAfterDeck.includes('SYNTHETIC_DECK_TOPIC'), false, 'deck request body must NEVER be logged')
+})
+
+test('R2: Stop, conversation switch, new message, and unmount clear both dialogs/permits and block late client_action and late 409 responses', async () => {
+  const { extractOfficialImageRetryRequired, isOfficialPermitInvalid } = await import('../../src/utils/officialImageConfirm.js')
+  const chat = readSrc('components/ChatInterface.vue')
+
+  const pptStart = chat.indexOf('    // --- PPT Config Logic ---')
+  const pptEnd = chat.indexOf('    // --- Rollback Functions ---', pptStart)
+  assert.ok(pptStart > 0 && pptEnd > pptStart, 'must locate PPT config + retry block')
+  const abortStart = chat.indexOf('    const handleAbort = () => {')
+  const abortEnd = chat.indexOf('\n    }', abortStart) + 6
+  assert.ok(abortStart > 0 && abortEnd > abortStart, 'must locate handleAbort')
+  const sendStart = chat.indexOf('    const sendMessage = (options) => {')
+  const sendEnd = chat.indexOf('\n    const refreshDecisionAssistPreference =', sendStart)
+  assert.ok(sendStart > 0 && sendEnd > sendStart, 'must locate sendMessage')
+  const clientActionStart = chat.indexOf('    onClientAction((action) => {')
+  const clientActionEnd = chat.indexOf('\n    // Bridge Title Update Event', clientActionStart)
+  assert.ok(clientActionStart > 0 && clientActionEnd > clientActionStart, 'must locate onClientAction')
+
+  const deckCalls = []
+  const retryCalls = []
+  let retryDeferred = null
+  let clientActionCb = null
+  const unmountCbs = []
+  const currentConversationId = Vue.ref('conv-a')
+  const isStreaming = Vue.ref(true)
+  const bubbles = Vue.ref([])
+
+  const h = new Function(
+    'ref', 'reactive', 'watch', 'nextTick', 'onBeforeUnmount',
+    'bubbles', 'currentConversationId', 'isStreaming', 'props',
+    'performPptGeneration', 'retryMissingPptPages', 'openAiAccountSettings',
+    'onPptGenerationResult', 'applyPptResult', 'getAppLanguage',
+    'onClientAction', 'loadAvailableSkills', 'ocrRouteHandler', 'ocrConsentHandler',
+    'componentRequiredHandler', 'closeComponentGate', 'releaseComponentClaim', 'emit',
+    'sendAgentMessage', 'decisionAssistState', 'syncDecisionAssistPreference', 'lastRunMode',
+    't', 'uni', 'console',
+    'extractOfficialImageRetryRequired', 'isOfficialPermitInvalid', 'ownAiProviderDisplayName',
+    'abort',
+    [
+      chat.slice(pptStart, pptEnd),
+      chat.slice(abortStart, abortEnd),
+      chat.slice(sendStart, sendEnd),
+      chat.slice(clientActionStart, clientActionEnd),
+      'return { showPptConfigDialog, pptConfigData, officialImageRetryDialog, confirmPptGeneration, retryMissingPages, confirmOfficialImageRetry, handleAbort, sendMessage }',
+    ].join('\n')
+  )(
+    Vue.ref, Vue.reactive, Vue.watch, Vue.nextTick, (fn) => unmountCbs.push(fn),
+    bubbles, currentConversationId, isStreaming, { assistantFileOpen: false },
+    async (p) => { deckCalls.push(p); return { status: 'started' } },
+    async (body) => {
+      retryCalls.push(body)
+      if (retryDeferred) return retryDeferred.promise
+      return { status: 'started' }
+    },
+    () => {},
+    () => {}, () => {}, () => 'zh-CN',
+    (cb) => { clientActionCb = cb }, () => {}, { onAction() {} }, { onAction() {} },
+    { onAction: async () => ({ duplicate: true }) }, () => {}, () => {}, () => {},
+    async () => ({ status: 'sent' }), { ownerStillCurrent: () => true }, () => false, null,
+    (k) => k, { showToast() {}, showModal: (o) => o.success({ confirm: true }), $emit() {} }, { error() {}, log() {} },
+    extractOfficialImageRetryRequired, isOfficialPermitInvalid, ownAiProviderDisplayName,
+    async () => { isStreaming.value = false }
+  )
+
+  const makeDeferred = () => {
+    let reject
+    const promise = new Promise((_, rej) => { reject = rej })
+    return { promise, reject }
+  }
+  const makeRetry409 = (permit) => Object.assign(new Error('need official'), {
+    status: 409, reason: 'official_image_required', officialPermit: permit, provider: 'deepseek',
+  })
+
+  // --- Scenario A: Stop (handleAbort) ---
+  h.pptConfigData.value = { action: 'ppt_config_required', topic: 'T', projectId: 1, officialPermit: 'permit-stop-deck' }
+  h.showPptConfigDialog.value = true
+  h.officialImageRetryDialog.value = { msg: Vue.reactive({ pptRetry: { state: 'idle', body: { fileId: 1 } } }), retry: { body: { fileId: 1 } }, officialPermit: 'permit-stop-retry' }
+  // Also start an in-flight retryMissingPages whose 409 will arrive AFTER Stop
+  const bubbleStop = Vue.reactive({ pptRetry: { state: 'idle', error: '', body: { conversationId: 'conv-a', fileId: 11 } } })
+  retryDeferred = makeDeferred()
+  const pendingStopRetry = h.retryMissingPages(bubbleStop)
+  await Vue.nextTick()
+
+  await h.handleAbort()
+  assert.equal(h.showPptConfigDialog.value, false, 'Stop must close PPT config dialog')
+  assert.equal(h.pptConfigData.value, null, 'Stop must discard PPT config permit')
+  assert.equal(h.officialImageRetryDialog.value, null, 'Stop must close retry modal and discard permit')
+
+  // Calling confirm handlers after Stop must send 0 permit requests
+  await h.confirmPptGeneration()
+  await h.confirmOfficialImageRetry()
+  assert.equal(deckCalls.length, 0, 'Stop must prevent PPT config permit submission')
+  assert.equal(retryCalls.filter((c) => c.officialPermit).length, 0, 'Stop must prevent retry permit submission')
+
+  // Late client_action after Stop must NOT re-open config dialog
+  clientActionCb({ action: 'ppt_config_required', topic: 'Late', officialPermit: 'permit-late-stop' })
+  assert.equal(h.showPptConfigDialog.value, false, 'late client_action after Stop must not re-open config dialog')
+  assert.equal(h.pptConfigData.value, null, 'late client_action after Stop must not store permit')
+
+  // Late 409 after Stop must NOT re-open retry modal
+  retryDeferred.reject(makeRetry409('permit-late-409-stop'))
+  await pendingStopRetry
+  assert.equal(h.officialImageRetryDialog.value, null, 'late 409 after Stop must not re-open retry modal')
+  assert.equal(bubbleStop.pptRetry.state, 'idle')
+
+  // --- Scenario B: New message (sendMessage) ---
+  // Re-open via new turn first: sendMessage clears stale dialogs & re-allows new turn's client_action
+  h.pptConfigData.value = { action: 'ppt_config_required', topic: 'Old', officialPermit: 'permit-old-msg' }
+  h.showPptConfigDialog.value = true
+  h.officialImageRetryDialog.value = { msg: bubbleStop, retry: { body: { fileId: 11 } }, officialPermit: 'permit-old-retry' }
+  const bubbleMsg = Vue.reactive({ pptRetry: { state: 'idle', error: '', body: { conversationId: 'conv-a', fileId: 12 } } })
+  retryDeferred = makeDeferred()
+  const pendingMsgRetry = h.retryMissingPages(bubbleMsg)
+  await Vue.nextTick()
+
+  await h.sendMessage({ prompt: 'new turn', mode: 'AGENT' })
+  assert.equal(h.showPptConfigDialog.value, false, 'sendMessage must close stale PPT config dialog')
+  assert.equal(h.pptConfigData.value, null, 'sendMessage must discard stale PPT config permit')
+  assert.equal(h.officialImageRetryDialog.value, null, 'sendMessage must close stale retry modal')
+
+  // Late 409 from before sendMessage must NOT open retry modal
+  retryDeferred.reject(makeRetry409('permit-late-409-msg'))
+  await pendingMsgRetry
+  assert.equal(h.officialImageRetryDialog.value, null, 'late 409 from before sendMessage must not open retry modal')
+
+  // Legitimate client_action from the NEW turn MUST work
+  clientActionCb({ action: 'ppt_config_required', topic: 'Fresh Turn', officialPermit: 'permit-fresh-turn' })
+  assert.equal(h.showPptConfigDialog.value, true, 'new turn client_action must open PPT config dialog')
+  assert.equal(h.pptConfigData.value?.officialPermit, 'permit-fresh-turn')
+
+  // --- Scenario C: Conversation switch ---
+  h.officialImageRetryDialog.value = { msg: bubbleMsg, retry: { body: { fileId: 12 } }, officialPermit: 'permit-switch-retry' }
+  const bubbleSwitch = Vue.reactive({ pptRetry: { state: 'idle', error: '', body: { conversationId: 'conv-a', fileId: 13 } } })
+  retryDeferred = makeDeferred()
+  const pendingSwitchRetry = h.retryMissingPages(bubbleSwitch)
+  await Vue.nextTick()
+
+  currentConversationId.value = 'conv-b'
+  await Vue.nextTick()
+  assert.equal(h.showPptConfigDialog.value, false, 'switching conversation must close PPT config dialog')
+  assert.equal(h.pptConfigData.value, null, 'switching conversation must discard PPT config permit')
+  assert.equal(h.officialImageRetryDialog.value, null, 'switching conversation must close retry modal')
+
+  // Late client_action & late 409 after conversation switch must NOT open dialogs
+  clientActionCb({ action: 'ppt_config_required', topic: 'Stale Conv A', officialPermit: 'permit-late-switch' })
+  assert.equal(h.showPptConfigDialog.value, false, 'late client_action after conversation switch must not open config dialog')
+  retryDeferred.reject(makeRetry409('permit-late-409-switch'))
+  await pendingSwitchRetry
+  assert.equal(h.officialImageRetryDialog.value, null, 'late 409 after conversation switch must not open retry modal')
+
+  // --- Scenario D: Page close / unmount (onBeforeUnmount) ---
+  await h.sendMessage({ prompt: 'turn on conv-b', mode: 'AGENT' })
+  clientActionCb({ action: 'ppt_config_required', topic: 'Before Close', officialPermit: 'permit-unmount-deck' })
+  assert.equal(h.showPptConfigDialog.value, true)
+  h.officialImageRetryDialog.value = { msg: bubbleSwitch, retry: { body: { fileId: 13 } }, officialPermit: 'permit-unmount-retry' }
+  const bubbleUnmount = Vue.reactive({ pptRetry: { state: 'idle', error: '', body: { conversationId: 'conv-b', fileId: 14 } } })
+  retryDeferred = makeDeferred()
+  const pendingUnmountRetry = h.retryMissingPages(bubbleUnmount)
+  await Vue.nextTick()
+
+  for (const fn of unmountCbs) fn()
+  assert.equal(h.showPptConfigDialog.value, false, 'unmount must close PPT config dialog')
+  assert.equal(h.pptConfigData.value, null, 'unmount must discard PPT config permit')
+  assert.equal(h.officialImageRetryDialog.value, null, 'unmount must close retry modal')
+
+  clientActionCb({ action: 'ppt_config_required', topic: 'After Close', officialPermit: 'permit-late-unmount' })
+  assert.equal(h.showPptConfigDialog.value, false, 'late client_action after unmount must not open config dialog')
+  retryDeferred.reject(makeRetry409('permit-late-409-unmount'))
+  await pendingUnmountRetry
+  assert.equal(h.officialImageRetryDialog.value, null, 'late 409 after unmount must not open retry modal')
+
+  await h.confirmPptGeneration()
+  await h.confirmOfficialImageRetry()
+  assert.equal(deckCalls.length, 0, 'no deck permit request should have been sent across all invalidated scenarios')
+  assert.equal(retryCalls.filter((c) => c.officialPermit).length, 0, 'no retry permit request should have been sent across all invalidated scenarios')
+})
+
 // ---- 5. Copy & 20-locale guardrail ----
 
 test('all 20 locales define officialImage* chat keys with real translations and exact INTERFACE.md §7.2 wording', () => {

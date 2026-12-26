@@ -1541,10 +1541,8 @@ export default {
     // Bridge Stream Events to Component Events
     onClientAction((action) => {
         if (action.action === 'ppt_config_required') {
-           // Show PPT config dialog
-           pptConfigData.value = action
-           pptExportEditable.value = false // Default to safe option
-           showPptConfigDialog.value = true
+           // Show PPT config dialog (guarded against late events after Stop / switch / unmount)
+           handlePptConfigAction(action)
         } else if (action.action === 'skill_created') {
            // 一句话写 Skill 落盘后：刷新本输入框的可选 Skill（好让 @ 立刻点得到），
            // 并通知插件广场左栏 / 详情页与工作台入口刷新（与广场自己安装后发的两个事件一致）。
@@ -1615,7 +1613,13 @@ export default {
     // 计划卡「执行」以 AGENT 起跑，输入框仍停在 PLAN，而 PLAN 不下发写入工具（dev-board#1978）
     let lastRunMode = null
     const continuationMode = () => lastRunMode || currentModeId.value
-    const sendMessage = (options) => { lastRunMode = options.mode || lastRunMode; return sendAgentMessage({
+    const sendMessage = (options) => {
+      // Sending a new message discards any pending PPT config / retry dialog and old permit,
+      // and opens acceptance for the new turn's own client_action events.
+      invalidateOfficialImagePrompts()
+      pptConfigAccepting = true
+      lastRunMode = options.mode || lastRunMode
+      return sendAgentMessage({
       // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
       assistantFileOpen: props.assistantFileOpen,
       ...options,
@@ -3249,9 +3253,30 @@ export default {
     }
 
     // --- PPT Config Logic ---
+    // Any Stop / conversation switch / new message / unmount invalidates pending dialogs and permits,
+    // and advances the epoch so late responses or late `ppt_config_required` events cannot re-open them.
+    let officialImagePromptEpoch = 0
+    let pptConfigAccepting = true
     const showPptConfigDialog = ref(false)
     const pptConfigData = ref(null)
     const pptExportEditable = ref(false)
+
+    const invalidateOfficialImagePrompts = ({ blockLateClientAction = false } = {}) => {
+       officialImagePromptEpoch += 1
+       if (blockLateClientAction) pptConfigAccepting = false
+       showPptConfigDialog.value = false
+       pptConfigData.value = null
+       if (typeof officialImageRetryDialog !== 'undefined') officialImageRetryDialog.value = null
+    }
+
+    const handlePptConfigAction = (action) => {
+       if (!pptConfigAccepting || !currentConversationId.value) return false
+       if (action && action.conversationId && String(action.conversationId) !== String(currentConversationId.value)) return false
+       pptConfigData.value = action
+       pptExportEditable.value = false // Default to safe option
+       showPptConfigDialog.value = true
+       return true
+    }
 
     const cancelPptConfig = () => {
        showPptConfigDialog.value = false
@@ -3281,6 +3306,7 @@ export default {
        if (!pptConfigData.value) return
 
        // Snapshot and clear immediately so any one-time `officialPermit` is sent at most once (INTERFACE.md §7.4).
+       const epoch = officialImagePromptEpoch
        const snapshot = pptConfigData.value
        pptConfigData.value = null
        showPptConfigDialog.value = false
@@ -3296,7 +3322,7 @@ export default {
        try {
           // Call backend API
           await performPptGeneration(params)
-          if (pptResultSeq !== resultSeqAtStart) return
+          if (officialImagePromptEpoch !== epoch || pptResultSeq !== resultSeqAtStart) return
 
           // Add a system bubble saying "Starting generation..."
           // 同上：字段少了这条提示会被 Vue 的渲染错误兜底吞成空节点。
@@ -3317,7 +3343,12 @@ export default {
           })
 
        } catch (err) {
-          console.error("Failed to start PPT generation:", err)
+          console.error("Failed to start PPT generation:", {
+             status: err && err.status,
+             reason: err && err.reason,
+             message: err && err.message,
+          })
+          if (officialImagePromptEpoch !== epoch) return
           const title = isOfficialPermitInvalid(err)
              ? t('chat.officialImagePermitInvalid')
              : t('chat.pptStartFailed')
@@ -3338,6 +3369,7 @@ export default {
 
     const officialImageRetryDialog = ref(null)
     const officialImageRetryCancelBtn = ref(null)
+    const currentOfficialImageEpoch = () => (typeof officialImagePromptEpoch === 'number' ? officialImagePromptEpoch : 0)
 
     // Always place initial focus on Cancel when opening so Enter/Esc can never trigger a paid action.
     watch(officialImageRetryDialog, (val) => {
@@ -3348,6 +3380,22 @@ export default {
           if (el && typeof el.focus === 'function') el.focus()
        })
     })
+
+    if (typeof currentConversationId !== 'undefined' && typeof invalidateOfficialImagePrompts === 'function') {
+       watch(currentConversationId, () => {
+          invalidateOfficialImagePrompts({ blockLateClientAction: true })
+       }, { flush: 'sync' })
+    }
+    if (typeof isStreaming !== 'undefined') {
+       watch(isStreaming, (streaming, was) => {
+          if (streaming && !was) pptConfigAccepting = true
+       }, { flush: 'sync' })
+    }
+    if (typeof onBeforeUnmount === 'function' && typeof invalidateOfficialImagePrompts === 'function') {
+       onBeforeUnmount(() => {
+          invalidateOfficialImagePrompts({ blockLateClientAction: true })
+       })
+    }
 
     const cancelOfficialImageRetry = () => {
        officialImageRetryDialog.value = null
@@ -3362,13 +3410,22 @@ export default {
        const pending = officialImageRetryDialog.value
        if (!pending) return
        // Clear immediately so the one-time officialPermit is sent at most once (INTERFACE.md §7.4).
+       const epoch = currentOfficialImageEpoch()
        officialImageRetryDialog.value = null
        const { msg, retry, officialPermit } = pending
        msg.pptRetry = { ...retry, state: 'running', error: '' }
        try {
           await retryMissingPptPages({ ...retry.body, officialPermit })
+          if (currentOfficialImageEpoch() !== epoch) {
+             if (msg.pptRetry.state === 'running') msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
           if (msg.pptRetry.state === 'running') msg.pptRetry = { ...msg.pptRetry, state: 'started' }
        } catch (err) {
+          if (currentOfficialImageEpoch() !== epoch) {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
           const message = isOfficialPermitInvalid(err)
              ? t('chat.officialImagePermitInvalid')
              : ((err && err.message) || t('chat.pptStartFailed'))
@@ -3381,6 +3438,7 @@ export default {
        const msg = reactive(bubble)
        const retry = msg.pptRetry
        if (!retry || retry.state === 'running') return
+       const epoch = currentOfficialImageEpoch()
        // 先说清会发生什么：另存一份新文件、原文件不动，缺的页会再出一次图
        const confirmed = await new Promise(resolve => uni.showModal({
           title: t('chat.pptRetryConfirmTitle'),
@@ -3389,12 +3447,20 @@ export default {
           success: (res) => resolve(!!(res && res.confirm)),
           fail: () => resolve(false),
        }))
-       if (!confirmed) return
+       if (!confirmed || currentOfficialImageEpoch() !== epoch) return
        msg.pptRetry = { ...retry, state: 'running', error: '' }
        try {
           await retryMissingPptPages(retry.body)
+          if (currentOfficialImageEpoch() !== epoch) {
+             if (msg.pptRetry.state === 'running') msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
           if (msg.pptRetry.state === 'running') msg.pptRetry = { ...msg.pptRetry, state: 'started' }
        } catch (err) {
+          if (currentOfficialImageEpoch() !== epoch) {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             return
+          }
           const retryRequired = extractOfficialImageRetryRequired(err)
           if (retryRequired) {
              msg.pptRetry = { ...retry, state: 'idle', error: '' }
@@ -4017,6 +4083,7 @@ export default {
     // 返回 abort 的 promise：菜单栏那条「停止当前任务」要等它真发完取消请求再去收
     // 后台任务，两个入口必须是同一条路（menuStop 复用本函数）。
     const handleAbort = () => {
+      invalidateOfficialImagePrompts({ blockLateClientAction: true })
       uni.showToast({ title: t('chat.abortToast'), icon: 'none' })
       return abort()
     }
