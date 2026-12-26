@@ -1,316 +1,261 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!--
-  项目概览的内容本体（一页纸卷轴：档案头 / 统计条 / 动态 / 日程 / 对话）。
+  项目概览的左栏：案件信息与动态。「现在该做什么」（任务、文件、对话）在中间主列 ProjectNextPane，
+  这里不重复（dev-board#2641）。
 
-  从 pages/project-home/project-home.vue 整体抽出来，为的是**同一份内容有两个宿主**：
-   · 工作台**左栏**的「项目概览」面板（主用法，rail 第一个按钮；2026-08-19 之前
-     是中栏标签，维护者认为「rail 点了开中栏标签」与其余 rail 项语义不一致）；
-   · pages/project-home 独立页（只留给直链与深链，产品流程里不再经过）。
+  两个宿主：工作台左栏的「项目概览」面板（compact：铺满并自己滚动），以及 pages/project-home 直链页的左列。
+  权限与身份由宿主传入，本组件不为它们发请求；数据读 projectOverviewStore 与 taskStore，与中间主列共用。
 
-  左栏那个宿主传 compact：260px 起步的窄栏，一页纸的两列布局在那里全会折行，
-  统一收成单列并压掉一档字号与间距（样式在 project-home-pane.scss）。
-
-  取数与轮询纪律原样搬来，一条没改：只在挂载与宿主显式调 refresh() 时各刷一次，
-  不起定时器；**绝不调 /version/status** —— 它在 enabled 时会一路跑两次 git add，
-  工作台已有 7 处触发点在喂同一份状态，这里再打一次是纯浪费且会争 per-project 锁。
-
-  「打开某条对话」不在本组件里决定去向：独立页要 reLaunch 进工作台，工作台里则是
-  就地切会话。组件只 emit，宿主自己接。
+  取数纪律：只在挂载、换项目与宿主显式 refresh() 时各取一次，不起定时器；
+  **绝不调 /version/status** —— 它在 enabled 时会一路跑两次 git add，且会争 per-project 锁。
 -->
 <template>
   <view class="project-home-pane" :class="{ 'is-compact': compact }">
-    <view class="home-column">
+    <!-- 没有写权限而没存成的字：那一格已经打不开了，原样摆着让他复制走 -->
+    <view v-if="leftovers.length" class="home-leftovers" role="status">
+      <view v-for="item in leftovers" :key="item.fieldKey" class="home-leftover">
+        <text class="home-leftover-title">{{ $t('projects.profileField.' + item.fieldKey) }} · {{ $t('projects.saveFailed') }}</text>
+        <text class="home-leftover-text" selectable dir="auto">{{ item.value }}</text>
+      </view>
+    </view>
+    <!-- 打不开这个项目：之前读到过的也一并撤下 -->
+    <text v-if="refused" class="home-refused" role="status">{{ $t('projects.next.cannotOpen') }}</text>
+    <view v-else class="home-column">
       <ProfileHeader
+        v-if="profileRead"
         ref="profileHeader"
-        :class="{ 'is-sidebar': compact }"
         :project-id="projectId"
-        :project-name="projectName"
         :fields="profileFields"
-        :can-edit="canEdit"
+        :can-edit="!!access && access.canEdit"
+        :stale="!!profileError"
+        :member-count="memberCount"
         @save="onProfileSave"
       />
+
+      <!-- 读不到就说读不到：画成「补充案件信息」会让律师以为没填过，填了就盖掉原来的 -->
+      <view v-if="profileError" class="home-template-line home-error-line">
+        <AwdInlineError :error="profileError" :message-text="loadErrorText(profileError, $t)" @action="retryProfile" />
+      </view>
 
       <view v-if="templateLine" class="home-template-line">
         <text class="home-template-line-text">{{ templateLine }}</text>
       </view>
 
-      <OverviewStatsBar :class="{ 'is-sidebar': compact }" :stats="statsShown" :loading="statsLoading" />
-
-      <view class="home-section">
-        <text class="home-section-title">{{ $t('projects.activitySectionTitle') }}</text>
-        <ActivityFeed
-          :versions="versions"
-          :background-runs="backgroundRuns"
-          :loading="activityLoading"
-          :unavailable="activityUnavailable"
-          :conversations="conversations"
-          @open-conversation="$emit('open-conversation', $event)"
-        />
-      </view>
-
-      <view class="home-section">
-        <text class="home-section-title">{{ $t('projects.taskSectionTitle') }}</text>
-        <TaskSchedule
-          ref="taskSchedule"
-          :project-id="projectId"
-          :compact="compact"
-          @open-file="$emit('open-task-file', $event)"
-        />
-      </view>
-
-      <view class="home-section">
-        <text class="home-section-title">{{ $t('projects.conversationSectionTitle') }}</text>
-        <ConversationList
-          :conversations="conversations"
-          :loading="conversationsLoading"
-          :has-more="!!nextBefore"
-          @open="$emit('open-conversation', $event)"
-          @load-more="onLoadMoreConversations"
-        />
-      </view>
+      <!-- 动态是律师一方的工作记录，客户身份下整组没有。版本时间线一回来就画，不等档案、统计和任务 -->
+      <ActivityFeed
+        v-if="isLawyer"
+        :versions="versions"
+        :background-runs="backgroundRuns"
+        :tasks="tasks"
+        :conversations="conversations"
+        @open-conversation="$emit('open-conversation', $event)"
+        @view-all="$emit('view-versions')"
+      />
     </view>
   </view>
 </template>
 
 <script>
-import { errorText } from '@/utils/errorToast.js'
+import { keepDraft, refusedDrafts, saveField, saySaveFailed } from '@/components/project-home/profileWrites.js'
+import AwdInlineError from '@/components/AwdInlineError.vue'
+import { dropHeldKey } from '@/components/project-home/actionGuard.js'
 import ProfileHeader from '@/components/project-home/ProfileHeader.vue'
-import OverviewStatsBar from '@/components/project-home/OverviewStatsBar.vue'
 import ActivityFeed from '@/components/project-home/ActivityFeed.vue'
-import TaskSchedule from '@/components/project-home/TaskSchedule.vue'
-import ConversationList from '@/components/project-home/ConversationList.vue'
-import {
-  getMyProjects,
-  getProjectOverviewStats,
-  getProjectProfile,
-  saveProjectProfileField,
-  getProjectConversations,
-  getVersionTimeline,
-  getProjectFiles,
-  getFileText,
-} from '@/services/api.js'
-import { canEditProfile, summarizeTemplateProfile, templateProfileLine } from '@/utils/projectHomeFormat.js'
-
-/** 模板画像的权威存放处（spec 2026-08-21-dd-p1-drafting-design §3.3）：根级 `_模板/画像.json`。 */
-const TEMPLATE_FOLDER_NAME = '_模板'
-const TEMPLATE_PROFILE_FILE = '画像.json'
+import { isLiveRun, loadErrorText } from '@/components/project-home/overviewNext.js'
+import { templateProfileLine } from '@/utils/projectHomeFormat.js'
+import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
+import { onSessionChanged } from '@/utils/auth.js'
+import { loadOverview, loadOverviewPart, overviewPart, projectRefused } from '@/utils/projectOverviewStore.js'
 
 export default {
   name: 'ProjectHomePane',
-  components: { ProfileHeader, OverviewStatsBar, ActivityFeed, TaskSchedule, ConversationList },
+  components: { AwdInlineError, ProfileHeader, ActivityFeed },
   props: {
     projectId: { type: Number, required: true },
-    /** true = 嵌在工作台左栏里（窄栏形态：铺满并自己滚动，内容收成单列） */
+    /** true = 嵌在工作台左栏里（铺满并自己滚动） */
     compact: { type: Boolean, default: false },
+    canEdit: { type: Boolean, default: false },
+    isClient: { type: Boolean, default: false },
+    /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
+    accessReady: { type: Boolean, default: true },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
-  // open-task-file：日程块里点了事项关联的文件芯片（{task, fileId}），由宿主决定怎么打开
-  emits: ['open-conversation', 'open-task-file'],
+  // access-refused：后端说我不能改这份案卷，请宿主重新认一次我是谁
+  emits: ['open-conversation', 'view-versions', 'access-refused'],
   data() {
-    return {
-      projectName: '',
-      canEdit: false,
-      profileFields: [],
-      stats: {},
-      statsLoading: true,
-      versions: [],
-      activityLoading: true,
-      activityUnavailable: false,
-      conversations: [],
-      conversationsLoading: true,
-      nextBefore: null,
-      nextBeforeId: null,
-      // `_模板/画像.json` 的四个数（summarizeTemplateProfile 的返回）；没学过模板 = null，整行不渲染
-      templateProfile: null,
-      // 请求代：每轮 loadAll() 自增一次。挡的是同一实例内两轮 loadAll() 之间的乱序——
-      // 弱网下第一轮的慢请求可能在第二轮已经刷新完之后才姗姗来迟地 resolve，
-      // 用旧数据覆盖刚刷新的新数据。各 loadX 进方法体第一行记下当时的代号，
-      // 写回 data 之前比对是否还是当前代，不是就丢弃这次响应。
-      loadGeneration: 0,
-    }
+    // 最近一次确认过的身份 { canEdit, isClient }；null = 还没确认。重查期间沿用，两边都不闪
+    return { access: null, /** 没有写权限而没存成的字 */ unsaved: [] }
   },
   computed: {
+    isLawyer() {
+      return !!this.access && !this.access.isClient
+    },
+    /** 又能写了就不必摆着：打开那一格会还给他。成了客户的不摆 */
+    leftovers() {
+      return this.refused || (this.access && !this.access.canEdit && !this.access.isClient) ? this.unsaved : []
+    },
+    refused() {
+      return projectRefused(this.projectId)
+    },
+    /** 读到过（五项都空也算读到：那才是真的没填过） */
+    profileRead() {
+      return !!this.data('profile')
+    },
+    /** 最近一次没读到。只对律师说；客户与身份没确认时不打扰 */
+    profileError() {
+      const part = this.isLawyer ? overviewPart(this.projectId, 'profile') : null
+      return (part && part.error) || null
+    },
+    profileFields() {
+      return this.data('profile') || []
+    },
+    stats() {
+      // 律师一方的统计；缓存里可能还有上一个身份取来的
+      return (this.isLawyer && this.data('stats')) || {}
+    },
     // C16：共享案卷的参与人以案件库为准（含客户），本机统计只知道本机这几位
-    statsShown() {
-      return this.sharedMemberCount == null ? this.stats : { ...this.stats, memberCount: this.sharedMemberCount }
+    // 参与人数只给律师看，不管数字从哪来
+    memberCount() {
+      if (!this.isLawyer) return 0
+      return this.sharedMemberCount == null ? Number(this.stats.memberCount) || 0 : this.sharedMemberCount
     },
     backgroundRuns() {
       return Array.isArray(this.stats.backgroundRuns) ? this.stats.backgroundRuns : []
     },
+    versions() {
+      return this.data('versions') || []
+    },
+    conversations() {
+      return (this.data('conversations') || {}).rows || []
+    },
+    tasks() {
+      const entry = this.isLawyer ? taskStore.byProject[String(this.projectId)] : null
+      return (entry && entry.list) || []
+    },
+    /** 只有要给进行中的 AI 任务配上对话名时，才需要对话清单 */
+    needsTitles() {
+      return this.backgroundRuns.some((r) => r.kind !== 'assignment' && isLiveRun(r))
+    },
+    templateFileId() {
+      return !this.isLawyer ? null : (this.data('files') || {}).templateFileId || null
+    },
     templateLine() {
-      return templateProfileLine(this.templateProfile)
+      return this.templateFileId ? templateProfileLine(this.data('template')) : ''
     },
   },
   watch: {
-    // 工作台里换项目不会重建组件（tab 复用），换了 id 就整轮重取
-    projectId() {
-      this.loadAll()
+    // 编辑入口要收起时焦点正在它上面：交给错误行的「重试」
+    async profileError(error) {
+      if (!error || !document.activeElement?.classList.contains('profile-edit-btn') || !this.$el.contains(document.activeElement)) return
+      await this.$nextTick()
+      this.$el.querySelector('.awd-inline-error [tabindex="0"]')?.focus()
     },
+    // 工作台里换项目不会重建组件，换了 id 就整轮重取
+    projectId() {
+      this.access = null
+      this.unsaved = refusedDrafts(this.projectId)
+      this.syncAccess()
+      this.load()
+    },
+    // 打字途中失去写权限：编辑框那边刚把字留下
+    access: { flush: 'post', handler() { this.unsaved = refusedDrafts(this.projectId) } },
+    accessReady: 'syncAccess',
+    canEdit: 'syncAccess',
+    isClient: 'syncAccess',
+    needsTitles: {
+      immediate: true,
+      handler(needed) {
+        if (needed) loadOverviewPart(this.projectId, 'conversations')
+      },
+    },
+    // 画像文件找到了才取它的正文
+    templateFileId: {
+      immediate: true,
+      handler(id) {
+        if (id) loadOverviewPart(this.projectId, 'template', { restart: true })
+      },
+    },
+  },
+  created() {
+    this.loadHeld = false
+    this.unsaved = refusedDrafts(this.projectId)
+    this.syncAccess()
   },
   mounted() {
-    this.loadAll()
+    this.$el.addEventListener('keydown', dropHeldKey, true)
+    this.load()
+    // 换了身份：身份重新确认之前（宿主会让本面板 refresh）按「还不知道」处理
+    this.offSession = onSessionChanged((event) => {
+      // 上一个人写到一半的不留；只是会话过期就留着，说一声
+      if (this.$refs.profileHeader && this.$refs.profileHeader.discard(event)) saySaveFailed({ code: 4010 })
+      this.unsaved = []
+      this.access = null
+    })
+  },
+  beforeUnmount() {
+    if (this.offSession) this.offSession()
   },
   methods: {
-    /** 宿主显式刷新的入口（独立页的 onShow、工作台切回该 tab） */
+    data(part) {
+      const cached = overviewPart(this.projectId, part)
+      return cached ? cached.data : null
+    },
+    loadErrorText,
+    async retryProfile() {
+      const row = this.$el.querySelector('.awd-inline-error')
+      const held = !!row && row.contains(document.activeElement)
+      await loadOverviewPart(this.projectId, 'profile', { force: true })
+      await this.$nextTick()
+      // 错误行撤掉了，键盘焦点交给恢复出来的编辑入口
+      if (!held || this.profileError || document.activeElement !== document.body) return
+      const next = this.$el.querySelector('.profile-edit-btn') || this.$el.querySelector('button, [tabindex="0"]')
+      if (next) next.focus()
+    },
+    /** 宿主显式刷新（页面重新可见） */
     refresh() {
-      this.loadAll()
+      if (!this.access) this.syncAccess()
+      this.load({ force: true })
     },
-    loadAll() {
-      if (!this.projectId) return
-      // 每轮取数递增请求代，配合各 loadX 里的比对丢弃过期响应
-      this.loadGeneration++
-      this.loadProjectCard()
-      this.loadProfile()
-      this.loadStats()
-      this.loadActivity()
-      // 日程块自己读 taskStore（挂载与换项目时自取）；这里只在宿主显式刷新时让它强制重拉
-      if (this.$refs.taskSchedule) this.$refs.taskSchedule.reload()
-      this.loadConversations({ reset: true })
-      this.loadTemplateProfile()
+    syncAccess() {
+      if (!this.accessReady) return
+      const wasLawyer = this.isLawyer
+      this.access = { canEdit: this.canEdit && !this.isClient, isClient: this.isClient }
+      if (this.$el && (this.loadHeld || (this.isLawyer && !wasLawyer))) this.load()
     },
-    /**
-     * 「已学习模板」一行：根级 `_模板` 文件夹下的 `画像.json`。两级目录列表 + 文本接口三次请求；
-     * 任何一步失败（没有该文件夹 / 没有该文件 / 不是合法 JSON / 无权限）都静默——
-     * 没学过模板是新项目的常态，不是错误，不 toast、不 warn。
-     */
-    async loadTemplateProfile() {
-      const gen = this.loadGeneration
-      let summary = null
-      try {
-        // GET /api/projects/{id}/files 返回裸数组（与 FileTree 的用法一致）
-        const root = await getProjectFiles(this.projectId)
-        const folder = (Array.isArray(root) ? root : []).find(
-          (f) => f && f.isFolder && f.name === TEMPLATE_FOLDER_NAME && f.parentId == null)
-        if (folder) {
-          const children = await getProjectFiles(this.projectId, folder.id)
-          const file = (Array.isArray(children) ? children : []).find(
-            (f) => f && !f.isFolder && f.name === TEMPLATE_PROFILE_FILE)
-          if (file) {
-            const res = await getFileText(file.id)
-            const text = res && typeof res.data === 'string' ? res.data : ''
-            summary = summarizeTemplateProfile(JSON.parse(text))
-          }
-        }
-      } catch (e) {
-        summary = null
+    load(options) {
+      // 身份还没确认、缓存里又已经有档案：先不重取。新内容写进共用缓存，中间主列会照着旧身份画出来
+      const cached = overviewPart(this.projectId, 'profile')
+      this.loadHeld = !this.access && !!(cached && cached.data)
+      if (this.loadHeld) return
+      // 版本记录、统计、文件树都是律师一方的，身份没确认不发，客户永远不发。宿主在本机就能确定是律师时
+      // （overviewAudience.js）accessReady 一开始就为真，时间线仍与档案在挂载的同一拍发出，排在最前
+      loadOverview(this.projectId, this.isLawyer ? ['profile', 'versions', 'stats', 'files'] : ['profile'], options)
+      if (!this.isLawyer) return
+      loadProjectTasks(this.projectId, options).catch((e) => console.warn('[ProjectHomePane] 读取任务失败', e))
+    },
+    /** pid 只认事件里的：发出这次保存的那一格属于哪个项目，不是现在显示的哪个 */
+    async onProfileSave({ projectId: pid, fieldKey, value, expected }) {
+      const result = await saveField(pid, fieldKey, value, expected)
+      if (['saved', 'superseded', 'gone'].includes(result.state)) return
+      const header = () => (pid === this.projectId ? this.$refs.profileHeader : null)
+      const say = () => saySaveFailed(result.error)
+      if (result.state === 'expired') return say() // 字已经留好；页面马上去登录页
+      if (result.state === 'forbidden') {
+        keepDraft(pid, fieldKey, { value, expected: result.expected, refused: true }, { who: result.who, seq: result.seq })
+        if (pid === this.projectId) this.unsaved = refusedDrafts(pid)
+        if (header()) header().leaveEdit()
+        this.$emit('access-refused')
+        return say()
       }
-      if (gen !== this.loadGeneration) return
-      this.templateProfile = summary
-    },
-    async loadProjectCard() {
-      const gen = this.loadGeneration
-      try {
-        // GET /api/projects/my 返回**裸数组**（ProjectController 直接返 List<ProjectCardDTO>），
-        // 不是信封。写 res.data 会恒空 —— admin.vue 就是这么坏掉的，别照抄。
-        const res = await getMyProjects()
-        const list = Array.isArray(res) ? res : []
-        const card = list.find((p) => Number(p.id) === this.projectId)
-        if (gen !== this.loadGeneration) return
-        this.projectName = (card && card.name) || ''
-        this.canEdit = canEditProfile(card && card.myRole)
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取项目卡片失败', e)
-      }
-    },
-    async loadProfile() {
-      const gen = this.loadGeneration
-      try {
-        const res = await getProjectProfile(this.projectId)
-        if (gen !== this.loadGeneration) return
-        this.profileFields = (res && res.data && res.data.fields) || []
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取项目档案失败', e)
-      }
-    },
-    async loadStats() {
-      const gen = this.loadGeneration
-      this.statsLoading = true
-      try {
-        const res = await getProjectOverviewStats(this.projectId)
-        if (gen !== this.loadGeneration) return
-        this.stats = (res && res.data) || {}
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取统计失败', e)
-        // 过期代的失败响应不许清掉后来那轮已经写好的新数据
-        if (gen !== this.loadGeneration) return
-        this.stats = {}
-      } finally {
-        this.statsLoading = false
-      }
-    },
-    async loadActivity() {
-      const gen = this.loadGeneration
-      this.activityLoading = true
-      this.activityUnavailable = false
-      try {
-        const res = await getVersionTimeline(this.projectId, 5)
-        if (gen !== this.loadGeneration) return
-        this.versions = (res && res.data && res.data.versions) || []
-      } catch (e) {
-        // VersionController.requireMember 显式拒 CLIENT，客户身份一定走到这里；
-        // 未开启版本记录的项目也走这里。新建项目十有八九没开版本记录，
-        // 一进概览就弹错是最差的第一印象：落成引导态，不弹 toast。
-        if (gen !== this.loadGeneration) return
-        this.versions = []
-        this.activityUnavailable = true
-      } finally {
-        this.activityLoading = false
-      }
-    },
-    async loadConversations(options) {
-      const reset = !!(options && options.reset)
-      // 翻页（reset=false）不自增代号，只记下发起时的代号：响应回来时代号变了，
-      // 说明中途整页被 loadAll() 重刷过，这次翻页追加的结果确实该丢，
-      // 否则会拼出一份一半新一半旧的列表。
-      const gen = this.loadGeneration
-      this.conversationsLoading = true
-      try {
-        // 复合游标成对传：只带 before 会让服务端退化成严格小于，
-        // 同一时刻落库的两个会话仍然会丢一条。
-        const before = reset ? null : this.nextBefore
-        const beforeId = reset ? null : this.nextBeforeId
-        const res = await getProjectConversations(this.projectId, { limit: 20, before, beforeId })
-        if (gen !== this.loadGeneration) return
-        const data = (res && res.data) || {}
-        const page = data.conversations || []
-        this.conversations = reset ? page : this.conversations.concat(page)
-        this.nextBefore = data.nextBefore || null
-        this.nextBeforeId = data.nextBeforeId || null
-      } catch (e) {
-        console.warn('[ProjectHomePane] 读取对话历史失败', e)
-        if (gen !== this.loadGeneration) return
-        if (reset) this.conversations = []
-        this.nextBefore = null
-        this.nextBeforeId = null
-      } finally {
-        this.conversationsLoading = false
-      }
-    },
-    onLoadMoreConversations() {
-      if (!this.nextBefore) {
-        // 没有下一页了，第二维游标也不许留在手里
-        this.nextBeforeId = null
-        return
-      }
-      this.loadConversations()
-    },
-    async onProfileSave(payload) {
-      try {
-        const res = await saveProjectProfileField(this.projectId, payload.fieldKey, payload.value)
-        const row = (res && res.data) || null
-        if (!row) return
-        this.profileFields = this.profileFields.map((f) => (f.fieldKey === row.fieldKey ? row : f))
-      } catch (e) {
-        // ProfileHeader.commitEdit 是乐观退出：emit('save') 后立刻清空编辑态回退显示旧值。
-        // 请求真失败时必须把编辑态和刚敲的字还给用户，否则律师改完「下一步」失焦后
-        // 请求一失败，输入就静默消失，界面只回退显示旧值，他不会知道自己丢了什么。
-        if (this.$refs.profileHeader) {
-          this.$refs.profileHeader.restoreEdit(payload.fieldKey, payload.value)
-        }
-        uni.showToast({ title: errorText(e, this.$t('projects.saveFailed')), icon: 'none' })
-      }
+      // 没存成：先把字留下（面板可能已经不在了），面板还在就放回输入框
+      const changed = result.state === 'changed'
+      keepDraft(pid, fieldKey, { value, expected: result.expected, changed: changed && !result.known }, { who: result.who, seq: result.seq })
+      await this.$nextTick() // 现在的内容先传进去
+      const back = !!header() && header().restoreEdit(fieldKey)
+      // 放回去了、旁边又写着「被改过」，就不必再说一遍
+      if (!back || !changed) say()
     },
   },
 }

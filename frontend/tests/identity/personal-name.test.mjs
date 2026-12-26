@@ -80,7 +80,7 @@ test('db#2167: masked identifiers never name anyone in shared or outgoing text',
   for (const f of ['components/version/VersionTimeline.vue', 'components/version/VersionNodeDetail.vue']) {
     assert.match(src(f), /versionAuthorLabel\(e, /, f)
   }
-  assert.match(src('components/project-home/ConversationList.vue'), /personalName\(c\.ownerName\)/)
+  assert.match(src('components/project-home/ProjectNextPane.vue'), /personalName\(task\.assigneeName\)/)
   assert.match(src('components/VariablePanel.vue'), /personalName\(it\.creatorName\)/)
 })
 

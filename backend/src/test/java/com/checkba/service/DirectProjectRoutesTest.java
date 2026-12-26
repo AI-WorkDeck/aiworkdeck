@@ -133,7 +133,7 @@ class DirectProjectRoutesTest {
 
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> taskRoute(Long id, Long fileId) {
-        var controller = new com.checkba.controller.ProjectOverviewController(members, null, null, null, tasks());
+        var controller = new com.checkba.controller.ProjectOverviewController(members, null, null, null, tasks(), null);
         try (var auth = Mockito.mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(id);
             return (List<Map<String, Object>>) ((Map<String, Object>) controller.tasks(project, null, null, fileId, "s").getBody().get("data")).get("tasks");
