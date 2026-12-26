@@ -545,12 +545,14 @@ export const fileOpenTabsMethods = {
       if (file && this.useLibreEditor(file)) {
         const inst = (this._libreRefs || {})[pane + ':' + fileId]
         if (inst && inst._closePending) return
-        if (inst && inst.ready && !inst.docLoadFailed && inst.file && (inst.dirty || inst.saving)) {
+        // also when it looks clean: flushSave first collects a change the engine has not reported yet (#2657)
+        // a clean editor waiting to reload from disk has nothing of its own to save (flushSave answers false for it)
+        if (inst && inst.ready && !inst.docLoadFailed && inst.file && !(inst._pendingReload && !inst.dirty && !inst.saving)) {
           inst._closePending = true
           try {
             let saved = false, failed = false
             // 交互关闭等真实保存结果，不沿用后台 LRU 的十秒预算把慢保存报成失败。
-            try { saved = (await inst.flushSave()) !== false } catch (e) { failed = true; console.warn('[ProjectOverview] close flush-save failed:', e) }
+            try { saved = (await inst.flushSave({ final: true })) !== false } catch (e) { failed = true; console.warn('[ProjectOverview] close flush-save failed:', e) }
             if (!saved || inst.dirty || inst.saving) {
               if (!failed && !inst.isError && !inst._savePaused && (inst.dirty || inst.saving)) {
                 uni.showToast({ title: this.$t('editor.closeNewChanges'), icon: 'none' })

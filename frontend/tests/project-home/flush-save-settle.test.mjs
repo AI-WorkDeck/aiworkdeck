@@ -1,0 +1,271 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// #2657 (0.98.0 Windows walk, Excel: type in a cell, click another cell, Ctrl+S → saved once, once only on the next
+// save): the engine reports a change one hop after it happens, so Cmd+S, closing the tab or quitting right after the
+// click found the editor clean and saved nothing. flushSave first asks the engine to settle (get_doc_kind settle) and
+// only takes "clean" from a successful answer. Real component methods, the real relay executor (zetaOfficeRelay) and
+// the component's real host-event subscription; only the guest page is faked: it answers like editor-main.js does,
+// 'modified' first and the command result after it, on the same channel.
+import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
+import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
+import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+const source = readFileSync(process.env.LIBRE_EDITOR_SOURCE || new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
+const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
+  .replace(/^import OfficeNavigation .*$/m, 'const OfficeNavigation = {}')
+  .replace(/^import .*$/gm, '').replace(/export default \{/, 'return {')
+
+// guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
+function makeVm(guest, extra = {}) {
+  const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
+    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', body)(...Object.values(barriers),
+    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout)
+  const subscribers = new Set()
+  const queue = []
+  let draining = false
+  const emit = (m) => { queue.push({ __lo: 'lo-relay', ...m }); if (!draining) { draining = true; setTimeout(flush, 0) } }
+  const flush = () => { while (queue.length) { const m = queue.shift(); for (const s of [...subscribers]) s(m) } draining = false }
+  const transport = { send: (msg) => { if (msg.type === 'exec') guest(msg, emit) }, subscribe: (fn) => { subscribers.add(fn); return () => subscribers.delete(fn) } }
+  const vm = {
+    ready: true, file: { id: 7, name: 'Book.xlsx' }, statusKey: 'ready', dirty: false, saving: false, _dirtySince: 0,
+    appendLog() {}, scheduleAnchorCheck() {}, $t: k => k, $emit() {},
+  }
+  for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
+  Object.defineProperty(vm, 'saveStateText', { get: () => options.computed.saveStateText.call(vm) })
+  Object.defineProperty(vm, 'loadingOverlayVisible', { get: () => false })
+  Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {}, scheduleAutoSave() {} }, extra)
+  vm.executor = createRelayExecutor(transport)
+  vm.subscribeHostEvents(transport)
+  return vm
+}
+const result = (msg, r) => ({ type: 'result', reqId: msg.reqId, result: r })
+const isSettle = msg => msg.action === 'get_doc_kind' && msg.params && msg.params.settle
+
+test('a change the engine reports while settling (sent before the answer) is saved by that flush', async () => {
+  const calls = []
+  const vm = makeVm((msg, emit) => {
+    calls.push(msg.action + (isSettle(msg) ? ':settle' : ''))
+    if (isSettle(msg)) { emit({ type: 'modified' }); emit(result(msg, { success: true, kind: 'calc', settled: true })) }
+    else emit(result(msg, { success: true, bytes: [1, 2, 3] }))
+  })
+  assert.equal(await vm.flushSave(), true)
+  assert.deepEqual(calls.filter(c => c !== 'get_engine_heap'), ['get_doc_kind:settle', 'export_document'])
+  assert.equal(vm.dirty, false)
+})
+
+test('nothing changed: one question to the engine, no export', async () => {
+  const calls = []
+  const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, { success: true, kind: 'calc', settled: true })) })
+  assert.equal(await vm.flushSave(), true)
+  assert.deepEqual(calls, ['get_doc_kind'])
+})
+
+test('closing or quitting asks the engine to end a PPT text edit; an ordinary save does not', async () => {
+  const params = []
+  const vm = makeVm((msg, emit) => { params.push(msg.params); emit(result(msg, { success: true, kind: 'impress', settled: true })) })
+  await vm.flushSave()
+  await vm.flushSave({ final: true })
+  assert.deepEqual(params.map(p => p.endTextEdit), [false, true])
+})
+
+test('an engine without the settle answer (older worker) is not taken as settled', async () => {
+  const vm = makeVm((msg, emit) => emit(result(msg, { success: true, kind: 'calc' })))
+  assert.equal(await vm.flushSave(), false, 'no settled:true in the answer: clean is not proven')
+})
+
+test('a failed answer or an error: the flush does not report success, nothing is exported', async () => {
+  for (const answer of [{ success: false, message: 'boom' }, { success: false, code: 'EDITOR_RESULT_TIMEOUT', outcomeUnknown: true }]) {
+    let exports = 0
+    const vm = makeVm((msg, emit) => { if (msg.action === 'export_document') exports++; emit(result(msg, answer)) })
+    assert.equal(await vm.flushSave(), false, JSON.stringify(answer))
+    assert.equal(exports, 0)
+  }
+  const vm = makeVm(() => { throw new Error('send failed') })
+  assert.equal(await vm.flushSave(), false, 'a send that throws')
+})
+
+test('no answer within the wait: not clean; the change that arrives late makes the next flush save it', async () => {
+  let pendingSettle = null, exports = 0
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg) && !pendingSettle) { pendingSettle = () => { emit({ type: 'modified' }); emit(result(msg, { success: true, settled: true })) }; return }
+    if (msg.action === 'export_document') exports++
+    emit(result(msg, isSettle(msg) ? { success: true, settled: true } : { success: true, bytes: [1] }))
+  })
+  const t0 = Date.now()
+  assert.equal(await vm.flushSave(), false)
+  assert.ok(Date.now() - t0 >= 4900, 'waited for the engine')
+  pendingSettle()
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm.dirty, true, 'the late change reached the host')
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(exports, 1)
+})
+
+test('an IME composition still open: waits for it, and is not clean while it stays open', async () => {
+  const calls = []
+  const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, { success: true, settled: true })) }, { _imeComposing: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.deepEqual(calls, [], 'the engine is not asked while the composition is open')
+  setTimeout(() => { vm._imeComposing = false }, 200)
+  assert.equal(await vm.flushSave(), true)
+  assert.deepEqual(calls, ['get_doc_kind'])
+})
+
+test('already dirty (ordinary save), not ready, failed to load, or the native engine: no settle question', async () => {
+  for (const extra of [{ dirty: true }, { ready: false }, { docLoadFailed: true }, { _nativeSurface: {} }]) {
+    const calls = []
+    const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, { success: true, bytes: [1] })) }, extra)
+    await vm.flushSave()
+    assert.equal(calls.includes('get_doc_kind'), false, JSON.stringify(Object.keys(extra)))
+  }
+})
+
+// ---- round 3 (#2657 R1-R3, owner floor) ----
+
+test('R1: closing or quitting while already dirty still ends the PPT text edit before the save', async () => {
+  const calls = []
+  const vm = makeVm((msg, emit) => {
+    calls.push(msg.action + (isSettle(msg) ? ':settle:' + msg.params.endTextEdit : ''))
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'impress', settled: true } : { success: true, bytes: [1, 2, 3] }))
+  }, { dirty: true })
+  assert.equal(await vm.flushSave({ final: true }), true)
+  assert.deepEqual(calls.filter(c => c !== 'get_engine_heap'), ['get_doc_kind:settle:true', 'export_document'])
+})
+
+test('R1: a composition that does not commit is not saved-and-done, even on a dirty editor', async () => {
+  for (const final of [true, false]) {
+    let exports = 0
+    const vm = makeVm((msg, emit) => {
+      if (msg.action === 'export_document') exports++
+      emit(result(msg, isSettle(msg) ? { success: true, settled: true } : { success: true, bytes: [1] }))
+    }, { dirty: true, _imeComposing: true })
+    assert.equal(await vm.flushSave({ final }), false, 'final=' + final)
+    assert.equal(exports, 1, 'what the engine has is still saved')
+    assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  }
+})
+
+test('R1: a dirty save waits for a composition to commit before exporting', async () => {
+  const order = []
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') order.push('export composing=' + vm._imeComposing)
+    emit(result(msg, { success: true, bytes: [1] }))
+  }, { dirty: true, _imeComposing: true })
+  setTimeout(() => { order.push('committed'); vm._imeComposing = false }, 200)
+  assert.equal(await vm.flushSave(), true)
+  assert.deepEqual(order, ['committed', 'export composing=false'])
+})
+
+test('R1: a final flush joining an ordinary one in flight gets its own final settle', async () => {
+  const ends = []
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg)) ends.push(msg.params.endTextEdit)
+    setTimeout(() => emit(result(msg, { success: true, kind: 'impress', settled: true })), 30)
+  })
+  const [a, b] = await Promise.all([vm.flushSave(), vm.flushSave({ final: true })])
+  assert.deepEqual([a, b], [true, true])
+  assert.deepEqual(ends, [false, true])
+  // two ordinary callers still share one flush
+  ends.length = 0
+  await Promise.all([vm.flushSave(), vm.flushSave()])
+  assert.deepEqual(ends, [false])
+})
+
+test('R2: the engine says the text edit did not end: the close keeps the document and says it is not saved', async () => {
+  let exports = 0
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') exports++
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'impress', settled: false, code: 'TEXT_EDIT_NOT_ENDED' } : { success: true, bytes: [1] }))
+  }, { savedThisSession: true })
+  // the real closeFile owner (fileOpenTabs.js) with this real editor instance
+  const src = readFileSync(new URL('../../src/pages/project-overview/fileOpenTabs.js', import.meta.url), 'utf8')
+    .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
+  const modals = []
+  const methods = new Function(...Object.keys(barriers), 'uni', 'activityTracker', src)(...Object.values(barriers),
+    { showModal: o => { modals.push(o); o.success({ confirm: false }) }, showToast() {} }, { stopActivity() {} })
+  const host = { leftFiles: [{ id: 7 }], rightFiles: [], activeFileIdLeft: 7, pdfKeepAliveKeys: [], _libreRefs: { 'left:7': vm },
+    useLibreEditor: () => true, isBrowserTab: () => false, $t: k => k, lastActiveIdsByMode: { left: {} }, saveActiveIdsByMode() {} }
+  host.evictPdfKeepAlive = methods.evictPdfKeepAlive.bind(host)
+  await methods.closeFile.call(host, 7, 'left')
+  assert.equal(host.leftFiles.length, 1, 'the tab stays')
+  assert.equal(modals.length, 1, 'the user is asked (keep editing / discard)')
+  assert.equal(exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+})
+
+test('R3: Cmd+S with an engine that does not answer: the bar does not keep saying saved; no export, no retry loop', async () => {
+  let exports = 0, sends = 0
+  const vm = makeVm((msg) => { sends++; if (msg.action === 'export_document') exports++ /* never answers */ }, { savedThisSession: true })
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+  const t0 = Date.now()
+  assert.equal(await vm.retrySave(), false)
+  assert.ok(Date.now() - t0 >= 4900)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  assert.equal(vm.statusKey, 'saveFailed', 'the retry link shows')
+  assert.equal(exports, 0)
+  assert.equal(vm._saveRetryTimer || null, null, 'no automatic retry')
+  await new Promise(r => setTimeout(r, 50))
+  assert.equal(sends, 1)
+})
+
+test('F5: after a Cmd+S whose settle timed out, a settled retry with nothing unsaved clears "not saved"', async () => {
+  let settles = 0, exports = 0
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') exports++
+    if (isSettle(msg) && ++settles === 1) return // the first settle never answers (relay times out)
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'impress', settled: true } : { success: true, bytes: [1] }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  assert.equal(await vm.retrySave(), true)
+  assert.equal(vm.latestUnsaved, false)
+  assert.equal(vm.statusKey, 'ready', 'checkpoint restore is no longer blocked by saveFailed')
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+  assert.equal(exports, 0)
+})
+
+test('F5: a retry that settles but still has a failed upload keeps the failure', async () => {
+  let settles = 0
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg) && ++settles === 1) return
+    if (isSettle(msg)) { emit({ type: 'modified' }); emit(result(msg, { success: true, kind: 'calc', settled: true })) }
+    else emit(result(msg, { success: false, message: 'boom' }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(vm.statusKey, 'saveFailed')
+  assert.equal(vm.dirty, true)
+})
+
+test('B1: Cmd+S settle timeout → checkpoint restore refused; a settled clean retry → status and checkpoint restore corrected', async () => {
+  let settles = 0, exports = 0
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') exports++
+    if (isSettle(msg) && ++settles === 1) return // the first settle never answers (relay times out)
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'writer', settled: true } : { success: true, bytes: [1] }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  assert.equal(await vm.prepareCheckpointRestore('r-timeout'), false, 'refused while the latest input is not known to be saved')
+  vm._reloading = false; vm._checkpointRestoreId = null
+  assert.equal(await vm.retrySave(), true)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+  assert.equal(vm.statusKey, 'ready')
+  assert.equal(await vm.prepareCheckpointRestore('r-after-retry'), true, 'no export or upload happened: nothing uncertain left')
+  assert.equal(exports, 0)
+})
+
+test('B1: an upload that failed stays protected: a settled retry does not let checkpoint restore through', async () => {
+  let settles = 0
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg) && ++settles === 1) return
+    if (isSettle(msg)) { emit({ type: 'modified' }); emit(result(msg, { success: true, kind: 'calc', settled: true })) }
+    else emit(result(msg, { success: false, message: 'boom' }))
+  }, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(await vm.prepareCheckpointRestore('r-failed-upload'), false)
+})

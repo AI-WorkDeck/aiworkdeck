@@ -142,6 +142,7 @@ export default {
     "versionSaveBusy": "La cronologia delle versioni è occupata; le modifiche non sono ancora salvate. Riprova tra poco.",
     "localVersionSaveBusy": "La cronologia delle versioni è occupata; l'esito del salvataggio non è confermato. Riprova tra poco.",
     "saveRetryScheduled": "Salvataggio non riuscito; nuovo tentativo automatico tra {seconds} s",
+    "latestUnsaved": "Le ultime modifiche non sono ancora state salvate",
     "contentSaveReloadRequired": "Il salvataggio precedente è stato interrotto. Salva una copia delle modifiche, quindi ricarica il file.",
     "contentSaveConflict": "Il file è stato modificato altrove. Salva una copia delle modifiche, quindi riapri il file.",
     "desktopOnly": "Solo app desktop"

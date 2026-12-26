@@ -2925,11 +2925,13 @@ function calcScriptKind(selInfo) {
 }
 // Impress：工具栏的字体作用于整个形状的文字（format_selection → slide_format_text 不带 anchorText），按形状文字的头尾判定。
 function impressScriptKind(shape, textRange) {
-  let selected = '';
+  let selected = '', t = null;
   try {
-    if (shape) selected = textEnds(shape.getText());
-    else if (textRange) selected = textEnds(textRange.getText());
+    t = shape ? shape.getText() : textRange ? textRange.getText() : null;
+    if (t) selected = textEnds(t);
   } catch (err) { selected = { text: '', partial: true }; }
+  // a kept reference keeps the shape's text cache (releaseImpressRead)
+  if (t && t !== shape && t !== textRange) releaseUno(t);
   return engineScriptKind(selected, '', '');
 }
 // 中文字号名 → 磅值映射（兼容「小四」「小四号」「四号」「五号」「三号」「小三」等律师常用口令）
@@ -4668,12 +4670,203 @@ function nativeKeyDoc() { return isCalcDoc() || isImpressDoc(); }
 const NATIVE_ARROWS = { left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN' };
 const NATIVE_UI_KEYS = { line_start: 'HOME', line_end: 'END', line_start_sel: 'HOME', line_end_sel: 'END', page_up: 'PAGEUP', page_down: 'PAGEDOWN', escape: 'ESCAPE' };
 let keyRobot = null;
+// Keys posted through keyRobot are applied when Qt next runs its event loop, not inside the command that posted
+// them. An export queued right behind them (Cmd+S just after an IME commit in a PPT title or a Calc cell) would
+// store the model before the text is in it; the keys then land during/after the export and, with the modified
+// flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
+let nativeKeysPending = false;
+// Returns false when the keys could not be applied; they stay pending, so the next drain tries again and a settle
+// does not report them applied (#2657 B2).
+function drainNativeKeys() {
+  if (!nativeKeysPending) return true;
+  nativeKeysPending = false;
+  try { css.awt.Toolkit.create(context).processEventsToIdle(); return true; }
+  catch (e) { nativeKeysPending = true; log('drainNativeKeys: ' + errStr(e)); return false; }
+}
+// Impress text editing and saving (0.98.0 walks C1, Windows 12-26 A/B/C, Mac 12-25). While a shape's text is being
+// edited, the typed text lives in the edit view; a UNO read of that shape's text (shape.getText(), getString, a text
+// cursor) through the model fills the shape's UNO text cache with the text of that moment and can leave the model
+// short of the last keys when editing ends (measured headless r16: title "Hell" on disk and in the model while the
+// screen showed "Hello"). And after a text edit that an export read part-way, the first read once editing has ended
+// still returns the text of that export: the next save stores the old text, the second one the new (one save late).
+// So: the toolbar reads the format through command states while text is being edited (impressEditCharFormat), never
+// the shape's text; exports read every shape typed into since the last export once before storing (that read brings
+// the cache to the model's text) and read it again afterwards; a text edit that an export read part-way reports a
+// change when it ends, so the host saves the committed text.
+function unoCommandStatus(name) {
+  const u = new css.util.URL({ Complete: name });
+  const h = { val: u };
+  css.util.URLTransformer.create(context).parseStrict(h);
+  const url = h.val && h.val.Complete ? h.val : u;
+  const d = ctrl.getFrame().queryDispatch(url, '', 0);
+  if (!d) return null;
+  let out = null;
+  const l = zetajs.unoObject([css.frame.XStatusListener], {
+    statusChanged(e) { let v; try { v = zetajs.fromAny(e.State); } catch (x) {} out = { enabled: !!e.IsEnabled, state: v }; },
+    disposing() {},
+  });
+  d.addStatusListener(l, url);
+  d.removeStatusListener(l, url);
+  return out;
+}
+// Inserting a soft hyphen is only available while text is being edited (measured r16: off with no selection, with a
+// shape selected and after Esc; on in an empty or typed title being edited).
+function impressTextEditing() {
+  return impressTextEditState() === true;
+}
+// true / false when the engine answered, null when it did not (the status lookup threw or gave no status). Only the
+// closing settle needs to tell unknown from "not editing" (#2657 B2); other callers treat unknown as not editing.
+function impressTextEditState() {
+  if (!isImpressDoc()) return false;
+  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
+}
+// A UNO shape reference the worker keeps after a read keeps that shape's UNO text cache alive: while its text is
+// being edited, every later read through it, the export's included, returns the text of its first read (measured
+// headless r16: with the toolbar's references kept, three saves with the caret in the box all stored the same empty
+// title; with none kept each save had the text typed so far). The toolbar's read lets go of the references it took.
+function releaseImpressRead(ctx) {
+  if (!ctx) return;
+  releaseUno(ctx.selectedShape, ctx.textRange, ctx.selectedRawShape, ctx.fallbackShape, ctx.page);
+}
+// The character format at the caret of the text being edited, from the same command states LibreOffice's own toolbar
+// shows. Same fields as shapeCharFormat.
+function impressEditCharFormat() {
+  const out = {};
+  const on = function (name) { try { const st = unoCommandStatus(name); return !!(st && st.state === true); } catch (e) { return false; } };
+  out.bold = on('.uno:Bold');
+  out.italic = on('.uno:Italic');
+  out.underline = on('.uno:Underline');
+  out.strikethrough = on('.uno:Strikeout');
+  try { const st = unoCommandStatus('.uno:CharFontName'); if (st && st.state && st.state.Name) out.fontName = String(st.state.Name); } catch (e) {}
+  try { const st = unoCommandStatus('.uno:FontHeight'); if (st && st.state && Number(st.state.Height) > 0) out.fontSize = Number(st.state.Height); } catch (e) {}
+  try {
+    const st = unoCommandStatus('.uno:Color');
+    if (st && typeof st.state === 'number') out.color = st.state === -1 ? 'auto' : '#' + ('000000' + (st.state >>> 0).toString(16)).slice(-6);
+  } catch (e) {}
+  out.alignment = on('.uno:CenterPara') ? 'center' : on('.uno:RightPara') ? 'right' : on('.uno:JustifyPara') ? 'justify' : 'left';
+  return out;
+}
+// Slides (0-based) typed into since the last export, and whether an export read the text being edited.
+const impressTypedPages = new Set();
+let impressEditSaved = false, impressTypedModel = null, impressTypedAll = false;
+// all of this belongs to one loaded document
+function impressSaveStateFor() {
+  if (impressTypedModel === xModel) return;
+  impressTypedModel = xModel; impressTypedPages.clear(); impressEditSaved = false; impressTypedAll = false;
+}
+// Slides were added, deleted, moved, or an undo/redo may have done so: the positions noted no longer name the slides
+// typed on, so the next save reads every slide (execCommand, structure_changed).
+function noteImpressStructureChanged() {
+  impressSaveStateFor();
+  if (impressTypedPages.size || impressEditSaved) impressTypedAll = true;
+}
+function currentSlideIndex0() {
+  try { return Number(ctrl.getCurrentPage().getPropertyValue('Number')) - 1; } catch (e) { return -1; }
+}
+function noteImpressTyping() {
+  impressSaveStateFor();
+  const i = currentSlideIndex0();
+  if (i >= 0) impressTypedPages.add(i);
+}
+// One read of every shape's text on the given slides.
+function readSlideShapeTexts(indexes) {
+  const out = [];
+  let pages = null; try { pages = xModel.getDrawPages(); } catch (e) { return out; }
+  for (const i of indexes) {
+    let page = null; try { page = pages.getByIndex(i); } catch (e) { continue; }
+    let n = 0; try { n = page.getCount(); } catch (e) { n = 0; }
+    for (let k = 0; k < n; k++) {
+      let shape = null;
+      try { shape = page.getByIndex(k); out.push(shapeText(shape)); } catch (e) { out.push(null); }
+      releaseUno(shape);
+    }
+    releaseUno(page);
+  }
+  releaseUno(pages);
+  return out;
+}
+// Before an Impress export: read the slides typed into, except the one whose text is being edited (the export reads
+// that once; the end of the edit then reports a change, see impressEditEnded). Returns what to check afterwards.
+function primeTypedShapeTexts() {
+  impressSaveStateFor();
+  if (!impressTypedPages.size) return null;
+  let skip = -1;
+  if (impressTextEditing()) { impressEditSaved = true; skip = currentSlideIndex0(); }
+  let all = [];
+  if (impressTypedAll) { let n = 0; try { n = xModel.getDrawPages().getCount(); } catch (e) {} for (let i = 0; i < n; i++) all.push(i); }
+  const pages = (impressTypedAll ? all : Array.from(impressTypedPages)).filter(function (i) { return i !== skip; });
+  return pages.length ? { pages: pages, all: impressTypedAll, skip: skip, texts: readSlideShapeTexts(pages) } : null;
+}
+// After the export the same slides must read the same. If one does not, the export may hold the older text: the
+// document reports a change and the host saves again. Otherwise those slides are settled.
+function checkTypedShapeTexts(before) {
+  if (!before) return true;
+  const after = readSlideShapeTexts(before.pages);
+  const same = after.length === before.texts.length && after.every(function (t, i) { return t === before.texts[i]; });
+  if (same) {
+    before.pages.forEach(function (i) { impressTypedPages.delete(i); });
+    // after a structural change only the slide being edited (if any) stays to be read
+    if (before.all) { impressTypedAll = false; if (before.skip >= 0) impressTypedPages.add(before.skip); }
+  }
+  else log('impress export: shape text changed while saving; saving again');
+  return same;
+}
+// export_document: before storing (returns what to check afterwards) and after.
+function impressSaveStart() {
+  if (!isImpressDoc()) return null;
+  if (impressEditSaved) impressEditEnded();
+  return primeTypedShapeTexts();
+}
+function impressSaveDone(before) {
+  if (!checkTypedShapeTexts(before)) reportImpressChange();
+}
+// A text edit that an export read part-way has ended: report a change so the committed text is saved.
+function impressEditEnded() {
+  impressSaveStateFor();
+  if (!impressEditSaved || impressTextEditing()) return;
+  impressEditSaved = false;
+  reportImpressChange();
+}
+function reportImpressChange() {
+  let was = true;
+  try { was = !!xModel.isModified(); if (!was) xModel.setModified(true); } catch (e) {}
+  // false -> true is reported by the modify listener; a flag that was already set reports nothing by itself
+  if (was) { editGen++; post('modified'); }
+}
+// Input the engine has not applied yet (posted keys, an Enter that commits a Calc cell) and a PPT text edit that has
+// ended: applied and reported now (get_doc_kind settle).
+// endTextEdit (the editor is about to close: tab closed, app quitting): a PPT text being edited is ended the way Esc
+// ends it, so the box's text is committed to the slide before the save reads it.
+// Returns null when settled, else a code: the posted keys could not be applied (INPUT_NOT_APPLIED, #2657 B2), the
+// text edit asked to end is still going on (TEXT_EDIT_NOT_ENDED, R2) or the engine did not say whether it is
+// (TEXT_EDIT_UNKNOWN, B2). Its text is then not known to be committed, so the save cannot be taken as holding it; the
+// host keeps the document. Only a positive answer counts as settled.
+function settleInput(endTextEdit) {
+  let code = null;
+  if (nativeKeyDoc()) { nativeKeysPending = true; if (!drainNativeKeys()) code = 'INPUT_NOT_APPLIED'; }
+  if (endTextEdit && isImpressDoc()) {
+    const editing = impressTextEditState();
+    if (editing === null) { log('settle: the text edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+    else if (editing) {
+      postNativeKeys([{ key: 'ESCAPE' }]);
+      impressEditSaved = true; // report the change below, so the closing save writes the committed text
+      const after = impressTextEditState();
+      if (after === true) { log('settle: the text edit did not end'); code = code || 'TEXT_EDIT_NOT_ENDED'; }
+      else if (after === null) { log('settle: the text edit state after Esc is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+      else if (nativeKeysPending) { log('settle: Esc was not applied'); code = code || 'INPUT_NOT_APPLIED'; }
+    }
+  }
+  if (impressEditSaved) impressEditEnded();
+  return code;
+}
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
   if (typeof setTimeout !== 'function') return;
   if (nativeKeyRefreshTimer) clearTimeout(nativeKeyRefreshTimer);
   nativeKeyRefreshTimer = setTimeout(function () {
     nativeKeyRefreshTimer = 0;
+    // Esc (or Tab out) can end a text edit without changing the selection
+    if (impressEditSaved) { try { impressEditEnded(); } catch (e) {} }
     try { post('sel_changed', { cursorRectRaw: EXEC.get_cursor_rect(), documentSeq: docSeq }); } catch (e) {}
   }, 60);
 }
@@ -4688,6 +4881,12 @@ function postNativeKeys(keys) {
     keyRobot.keyPress(ev);
     keyRobot.keyRelease(ev);
   }
+  nativeKeysPending = true;
+  if (isImpressDoc()) noteImpressTyping();
+  // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
+  // text box, another cell) or a command right behind could be handled first and the last key went nowhere
+  // (headless r16: "HelloNo" saved for "HelloNow"). Measured about 2-5 ms a key.
+  drainNativeKeys();
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
@@ -5024,7 +5223,9 @@ function ensureShapeNames(page) {
 // 形状文字：大多数形状（文本框/标题/占位符）实现 drawing.Text；线条/连接符/表格
 // 外壳等不实现，统一 try/catch 归零而非抛错，读取面据此判断"这个形状没有文字"。
 function shapeText(shape) {
-  try { return shape.getText().getString() || ''; } catch (e) { return ''; }
+  let t = null;
+  try { t = shape.getText(); return t.getString() || ''; } catch (e) { return ''; }
+  finally { if (t && t !== shape) releaseUno(t); } // a kept reference keeps the shape's text cache (releaseImpressRead)
 }
 // 鸭子类型表格判定：真机实测（r4，e2e 组 23）——刚用
 // createInstance('com.sun.star.drawing.TableShape') + page.add() 建出来的表格
@@ -5160,7 +5361,9 @@ function shapeCharFormat(shape) {
     catch (e) { cur = null; }
   }
   const src = cur || shape;
-  if (!src || typeof src.getPropertyValue !== 'function') return null;
+  // a kept reference keeps the shape's text cache (releaseImpressRead)
+  const done = function (r) { releaseUno(cur); if (xText !== shape) releaseUno(xText); return r; };
+  if (!src || typeof src.getPropertyValue !== 'function') return done(null);
   const out = {};
   try { out.fontName = src.getPropertyValue('CharFontName'); } catch (e) {}
   try { out.fontNameAsian = src.getPropertyValue('CharFontNameAsian'); } catch (e) {}
@@ -5182,7 +5385,7 @@ function shapeCharFormat(shape) {
     out.alignment = enumEq(a, A.CENTER) ? 'center' : enumEq(a, A.RIGHT) ? 'right'
       : (enumEq(a, A.BLOCK) || enumEq(a, A.STRETCH)) ? 'justify' : 'left';
   } catch (e) {}
-  return out;
+  return done(out);
 }
 
 // Pane configuration is view-only and belongs to one loaded document.
@@ -5603,10 +5806,15 @@ function activeImpressSelection() {
   }
   let name = '';
   try { if (shape && shape.getName) name = String(shape.getName() || ''); } catch (e) {}
-  return { slideNumber: slideNumber, currentSlideIndex: slideNumber - 1, slideCount: pages.getCount(),
+  const out = { slideNumber: slideNumber, currentSlideIndex: slideNumber - 1, slideCount: pages.getCount(),
     shapeCount: page.getCount(), selectedShape: shape, selectedShapeIndex: -1, selectedShapeName: name, textRange: textRange };
+  // a kept reference keeps the edited shape's UNO text cache alive (see releaseImpressRead)
+  if (selection !== textRange && selection !== shape) releaseUno(selection);
+  releaseUno(page, pages);
+  return out;
 }
-function activeImpressContext(wantShapeName) {
+// editing: text is being edited in the selected shape; its text is not read (see impressEditCharFormat).
+function activeImpressContext(wantShapeName, editing) {
   let page = null, pageShapes = null;
   try { if (ctrl && ctrl.getCurrentPage) page = ctrl.getCurrentPage(); } catch (e) {}
   let pages = null, slideCount = 0;
@@ -5662,6 +5870,7 @@ function activeImpressContext(wantShapeName) {
     if (cand && (!page || !unoSameDrawPage(cand, page)) && (typeof cand.getPosition === 'function' || typeof cand.getSize === 'function')) {
       selectedRawShape = cand;
     }
+    if (editing && sel && sel !== selectedRawShape) releaseUno(sel); // see releaseImpressRead
   } catch (e) {}
   const shapes = [];
   let fallbackShape = null, fallbackIndex = -1, selectedShapeIndex = -1, selectedShapeName = '';
@@ -5675,7 +5884,8 @@ function activeImpressContext(wantShapeName) {
       if (!s) continue;
       let nm = ''; try { nm = s.getName ? String(s.getName() || '') : ''; } catch (e) {}
       const kind = shapeKind(s);
-      const txt = shapeText(s);
+      // while text is being edited no shape's text is read here: the selection may be a text range that names no shape
+      const txt = editing ? '' : shapeText(s);
       let pos = null, size = null;
       try { pos = s.getPosition(); } catch (e) {}
       try { size = s.getSize(); } catch (e) {}
@@ -5719,6 +5929,8 @@ function activeImpressContext(wantShapeName) {
       selectedShapeName = rs.name;
     }
   }
+  // the toolbar's read while text is being edited keeps only what it returns (see releaseImpressRead)
+  if (editing && pageShapes) for (const sh of pageShapes) if (sh !== selectedRawShape && sh !== fallbackShape && sh !== targetShape) releaseUno(sh);
   return {
     page: page,
     slideNumber: slideNumber,
@@ -5743,7 +5955,8 @@ function activeImpressContext(wantShapeName) {
     shapes: shapes,
   };
 }
-function impressShapeDetail(shape, index0) {
+// noText: the shape's text is being edited; its text is left out (see impressEditCharFormat).
+function impressShapeDetail(shape, index0, noText) {
   if (!shape) return null;
   let name = ''; try { name = shape.getName ? String(shape.getName() || '') : ''; } catch (e) {}
   const kind = shapeKind(shape);
@@ -5763,7 +5976,7 @@ function impressShapeDetail(shape, index0) {
     width: size ? hmmToPt(size.Width) : 0,
     height: size ? hmmToPt(size.Height) : 0,
     isTable: kind === 'table',
-    text: shapeText(shape),
+    text: noText ? '' : shapeText(shape),
   };
   if (detail.isTable) {
     try {
@@ -6849,6 +7062,8 @@ let suppressSelectionEvent = false;
 function installSelectionListener(controller) {
   const listener = zetajs.unoObject([css.view.XSelectionChangeListener], {
     selectionChanged() {
+      // clicking outside the text being edited ends the edit; checked after the engine has finished the click
+      if (impressEditSaved && typeof setTimeout === 'function') setTimeout(function () { try { impressEditEnded(); } catch (e) {} }, 0);
       if (suppressSelectionEvent) return;
       try { post('sel_changed'); } catch (e) { /* ignore */ }
     },
@@ -9279,9 +9494,13 @@ const EXEC = {
     }
     if (isImpressDoc()) {
       const selectionOnly = p.scope === 'selection';
-      const ctx = selectionOnly ? activeImpressSelection() : activeImpressContext();
+      if (impressEditSaved) impressEditEnded();
+      // while text is being edited, nothing here may read the shape's text (see impressEditCharFormat)
+      const editing = impressTextEditing();
+      if (editing) noteImpressTyping();
+      const ctx = selectionOnly ? activeImpressSelection() : activeImpressContext(undefined, editing);
       const shape = ctx.selectedShape;
-      const sf = (shape ? shapeCharFormat(shape) : null) || {};
+      const sf = (editing ? impressEditCharFormat() : shape ? shapeCharFormat(shape) : null) || {};
       out.character = {
         bold: !!sf.bold,
         italic: !!sf.italic,
@@ -9291,6 +9510,7 @@ const EXEC = {
         subscript: false,
         font: sf.fontName || '',
         fontAsian: sf.fontNameAsian || sf.fontName || '',
+        // one read whose references are all let go at once (impressScriptKind, releaseImpressRead), like the export's
         script: impressScriptKind(shape, ctx.textRange),
         sizePt: sf.fontSize || 18,
         color: sf.color || 'auto',
@@ -9306,7 +9526,7 @@ const EXEC = {
       const view = { zoom: 100 };
       try { view.zoom = Number(ctrl.getPropertyValue('ZoomValue')) || 100; } catch (e) {}
       out.view = view;
-      const detail = shape ? impressShapeDetail(shape, ctx.selectedShapeIndex) : null;
+      const detail = shape ? impressShapeDetail(shape, ctx.selectedShapeIndex, editing) : null;
       if (selectionOnly && detail) { delete detail.index; detail.shapeIndex = -1; }
       out.selection = {
         collapsed: ctx.textRange ? !String(ctx.textRange.getString() || '').length : !shape,
@@ -9338,6 +9558,7 @@ const EXEC = {
         shapes: ctx.shapes || [],
       };
       if (selectionOnly) out.scope = 'selection';
+      releaseImpressRead(ctx);
       out.formatPainter = false; // PPT 不支持格式刷（见 setFormatPainter）；给 false 让编辑页把刷子光标收掉
       readUndo();
       return out;
@@ -10158,6 +10379,8 @@ const EXEC = {
     // 既要在导出期间闭掉上报，也要把标志恢复成导出前的值。
     // 导出是同步的、跑在这条 office 线程上，期间不可能有用户编辑挤进来，
     // 复原不会吃掉真实修改；宿主侧的 dirty 是另一套独立记账，也不受影响。
+    drainNativeKeys(); // before the modified flag, the edit receipt and the save snapshot
+    const typedTexts = impressSaveStart(); // likewise: it may report the end of a text edit
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
     // dev-board#2262: what these bytes contain — every edit up to this generation (export is synchronous).
     const edit = editReceipt();
@@ -10185,6 +10408,7 @@ const EXEC = {
       } catch (e) { /* 只读文档等场景可能拒绝，忽略 */ }
       exportInFlight = false;
     }
+    impressSaveDone(typedTexts);
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
     let u8 = new Uint8Array(total);
@@ -10215,6 +10439,8 @@ const EXEC = {
   export_pdf(p) {
     const filter = { writer: 'writer_pdf_Export', calc: 'calc_pdf_Export', impress: 'impress_pdf_Export' }[docKindOf()];
     if (!filter) return { success: false, error: '当前文档类型不支持导出 PDF', message: '当前文档类型不支持导出 PDF' };
+    drainNativeKeys();
+    const typedTexts = impressSaveStart(); // the slides typed on read afresh, as for a save (#2657)
     const chunks = [];
     let total = 0;
     const sink = zetajs.unoObject([css.io.XOutputStream], {
@@ -10263,6 +10489,7 @@ const EXEC = {
       try { if (!!xModel.isModified() !== wasModified) xModel.setModified(wasModified); } catch (e) { /* ignore */ }
       exportInFlight = false;
     }
+    impressSaveDone(typedTexts);
     if (total === 0) return { success: false, error: 'PDF 导出结果为空', message: 'PDF 导出结果为空' };
     const u8 = new Uint8Array(total);
     let off = 0;
@@ -13327,6 +13554,8 @@ const EXEC = {
   },
   office_activate_item(p) {
     if (!p || p.documentSeq !== docSeq) return { success: false, message: '文档已切换，请重试' };
+    // keys typed just before the slide panel click belong to the text being edited on this slide (#2657)
+    drainNativeKeys();
     try {
       if (isCalcDoc()) {
         const sheets = xModel.getSheets();
@@ -16080,7 +16309,15 @@ const EXEC = {
   // [诊断] 当前文档内核类型——host UI（审阅按钮等）按 kind 隐藏的判据。常规打开
   // 路径优先用 load_document 返回值里的 kind（省一次往返），本 action 供换文档
   // 之外的场景（如 e2e 探针）直接查询。
-  get_doc_kind() {
+  // settle:true (LibreOfficeEditor.flushSave before it decides nothing needs saving, #2657): first apply the input the
+  // engine has not handled yet and report the end of a text edit, so each change they make posts 'modified' before
+  // this answer and reaches the host ahead of it.
+  get_doc_kind(p) {
+    if (p && p.settle) {
+      const code = settleInput(!!p.endTextEdit);
+      if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
+      return { success: true, kind: docKindOf(), settled: true };
+    }
     return { success: true, kind: docKindOf() };
   },
   // housekeeping: drop the hidden anchor bookmarks.
@@ -16352,7 +16589,12 @@ function execCommand(reqId, action, params) {
     // Host toolbar and guest IME undo/redo share this completion path. Page
     // order can change without a count change, independently of save/typing.
     if (result && result.success && ['slide_add_page', 'slide_delete_page', 'slide_move_page', 'undo', 'redo'].includes(action)
-        && commandDocSeq === docSeq && isImpressDoc()) post('structure_changed', { documentSeq: docSeq });
+        && commandDocSeq === docSeq && isImpressDoc()) { noteImpressStructureChanged(); post('structure_changed', { documentSeq: docSeq }); }
+    // #2657: a slide command (an AI read or write) that ran while the user's text was being edited read that text
+    // through references it may keep until the next GC: saves while that edit stays open may hold the older text, so
+    // the end of the edit reports a change and the next save reads the slide afresh.
+    if (/^slide_/.test(action) && action !== 'slide_get_thumbnail' && action !== 'slide_show_control'
+        && commandDocSeq === docSeq && isImpressDoc() && impressTextEditing()) { noteImpressTyping(); impressEditSaved = true; }
     post('result', { reqId: reqId, result: result });
     if (!Object.keys(INFLIGHT).length) releaseRetiredParaRanges();
   };

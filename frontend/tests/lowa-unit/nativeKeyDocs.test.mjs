@@ -90,6 +90,8 @@ function build(kind, opts = {}) {
     setFormatPainter: (mode) => { seen.painter = mode; return { success: true, name: 'format_painter_' + mode, formatPainter: mode !== 'off' } },
     ensureFullScreen: () => { seen.fullScreen = true },
     scheduleNativeKeySelectionRefresh: () => { seen.refreshScheduled++ },
+    noteImpressTyping: () => { seen.typedNotes = (seen.typedNotes || 0) + 1 },   // the export reads typed slides once (#2657)
+    drainNativeKeys: () => { seen.drains = (seen.drains || 0) + 1 },   // posted keys are applied inside the command (#2657)
     Module: { resumeMainLoop() {
       assert.equal(seen.refreshScheduled, seen.wakes + 1, 'wake once after scheduling each complete input batch')
       seen.wakes++
@@ -114,6 +116,9 @@ for (const kind of ['calc', 'impress']) {
     assert.ok(seen.posted.every((k) => k.source === componentWindow && k.code === 0 && k.mod === 0))
     assert.deepEqual(seen.writerInserts, [])
     assert.equal(seen.wakes, 1, 'a multi-character batch wakes the Qt idle loop once (Impress and Calc; office-tier1 O8: Calc bursts painted only after the last key)')
+    // #2657: the batch is applied inside this command, and an Impress slide typed on is noted for the next save
+    assert.equal(seen.drains, 1, 'the posted keys are applied before the command returns')
+    assert.equal(seen.typedNotes || 0, kind === 'impress' ? 1 : 0)
   })
 
   test(kind + '：文本里的换行投递回车键，不当字符插入（否则被引擎静默吞掉，success:true 但内容少一段）', () => {
