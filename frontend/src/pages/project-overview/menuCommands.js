@@ -190,6 +190,13 @@ export const menuCommandsMethods = {
       case 'openSettings': this.openSettingsTab(arg ? { nav: arg } : {}); break
 
       // —— 文件 / 标签
+      case 'leaveWorkbench': await this.leaveWorkbench(arg); break
+      case 'reloadWorkbench': {
+        arg('started')
+        let saved = false
+        try { saved = await this.flushBeforeLeaving() } finally { arg(saved ? 'saved' : 'blocked') }
+        break
+      }
       case 'closeProject': await this.leaveWorkbench('/pages/project-list/project-list'); break
       case 'closeTab':
         if (this.activeFileIdLeft) this.closeFile(this.activeFileIdLeft, 'left')

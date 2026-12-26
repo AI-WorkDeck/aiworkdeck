@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  invalidDocxSave: "저장하지 못했습니다. 이전 파일은 변경되지 않았습니다. 문서를 열어 둔 채 마지막 편집을 취소한 후 다시 저장하거나 내용을 새 문서에 복사하세요.",
+  invalidDocxSave: "저장하지 못했습니다. 이전 파일은 변경되지 않았습니다. 문서를 열어 두세요. 최근 편집을 하나씩 실행 취소하고 매번 저장을 다시 시도하세요. 저장될 때까지 반복하세요.",
   officeToolNames: {
     "deadline_compute": "법정 기한 계산",
     "listAttachedFiles": "이번 첨부 목록",

@@ -255,3 +255,32 @@ for (const [action, keys] of [['build_comparison_document', ['baseBytes', 'revis
     }
   })
 }
+
+for (const name of ['Contract.修订稿', 'Contract', 'Contract.DOCX', 'Contract.docx.bak']) {
+  test('relay checks actual DOCX bytes regardless of export name: ' + name, async () => {
+    let receive, returned = await exported({ 'word/document.xml': '<broken>' })
+    const executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: msg => {
+      queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result: returned }))
+    } })
+    try {
+      assert.equal((await executor.executeCommand('export_document', { name })).code, INVALID_DOCX)
+      returned = await exported({ 'word/document.xml': brokenField })
+      const repaired = await executor.executeCommand('export_document', { name })
+      assert.equal(repaired.success, true)
+      assert.equal(await (await JSZip.loadAsync(repaired.bytes)).file('word/document.xml').async('string'), repairDeletedFieldStart(brokenField))
+    } finally { executor.dispose() }
+  })
+}
+
+for (const [name, part] of [['a.xlsx', 'xl/workbook.xml'], ['a.pptx', 'ppt/presentation.xml']]) {
+  test('relay leaves actual non-DOCX ZIP bytes identical: ' + name, async () => {
+    const zip = new JSZip().file(part, '<part/>')
+    const returned = { success: true, bytes: await zip.generateAsync({ type: 'uint8array' }) }
+    let receive
+    const executor = createRelayExecutor({ subscribe: fn => { receive = fn; return () => {} }, send: msg => {
+      queueMicrotask(() => receive({ __lo: 'lo-relay', type: 'result', reqId: msg.reqId, result: returned }))
+    } })
+    try { assert.equal(await executor.executeCommand('export_document', { name }), returned) }
+    finally { executor.dispose() }
+  })
+}
