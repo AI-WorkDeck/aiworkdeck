@@ -4,6 +4,8 @@
 package com.checkba.service.ai.tools;
 
 import com.checkba.service.LangText;
+import com.checkba.service.ai.EditorBridgeService;
+import com.checkba.service.ai.OfficeBridgeService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -51,7 +53,7 @@ final class CommentBatch {
 
         int added = 0;
         ArrayNode failed = JSON.createArrayNode();
-        ArrayNode notes = JSON.createArrayNode();
+        Integer unknown = null;
         String stopped = null;
         int next = 0;
         for (; next < items.size(); next++) {
@@ -65,38 +67,41 @@ final class CommentBatch {
                 fail(failed, next, item, LangText.of("批注内容不能为空", "The comment is empty"));
                 continue;
             }
-            JsonNode receipt = receipt(place.apply(item));
-            String error = error(receipt);
+            String raw = place.apply(item);
+            String error = error(receipt(raw));
             if (error == null) {
                 added++;
-                if (receipt.path("totalMatches").asInt(1) > 1) {
-                    notes.add(LangText.of(
-                            "第 " + (next + 1) + " 条的原文在文档中有 " + receipt.path("totalMatches").asInt() + " 处，批注挂在第 1 处，请核对是不是这一处",
-                            "Item " + (next + 1) + ": the text occurs " + receipt.path("totalMatches").asInt() + " times; the comment is on the first one. Check that this is the right place"));
-                }
                 continue;
             }
-            fail(failed, next, item, error);
-            if (error.startsWith(com.checkba.service.ai.OfficeBridgeService.TIMEOUT_PREFIX)) {
-                // 执行端没有回应：剩下的逐条再等只会白等，而且这一条可能已经写入
-                stopped = LangText.of("文档窗口没有回应", "The document window did not answer");
-                next++;
+            if (EditorBridgeService.isEditorBootingOutput(raw)) {
+                // 编辑器还在启动，这一条没有执行：编排器靠回执里的码让模型等一等再试，原样交回
+                if (added == 0 && failed.isEmpty()) return raw;
+                stopped = error;
                 break;
             }
+            if (error.startsWith(OfficeBridgeService.TIMEOUT_PREFIX)) {
+                // 执行端没有回应：剩下的逐条再等只会白等；这一条可能已经写入，不能放进「请重发」的 failed
+                stopped = LangText.of("文档窗口没有回应", "The document window did not answer");
+                unknown = ++next;
+                break;
+            }
+            fail(failed, next, item, error);
         }
 
         ObjectNode out = JSON.createObjectNode();
         // 一条都没写成时整体按失败回报（ToolResult 认以 error 开头的 JSON）
         if (added == 0) {
-            out.put("error", stopped != null && failed.isEmpty() ? stopped : LangText.of("没有写入任何批注", "No comment was written"));
+            out.put("error", stopped != null ? stopped : LangText.of("没有写入任何批注", "No comment was written"));
         }
         out.put("added", added).put("requested", items.size());
         out.set("failed", failed);
-        if (stopped != null && next < items.size()) {
-            out.put("stopped", stopped);
-            out.put("notWritten", (next + 1) + "-" + items.size());
+        if (stopped != null) out.put("stopped", stopped);
+        if (unknown != null) {
+            out.put("unknown", unknown).put("outcomeUnknown", true);
+            out.put("note", LangText.of("第 " + unknown + " 条可能已经写入：先读批注核对，不要直接重发",
+                    "Item " + unknown + " may already be written: read the comments first, do not simply resend it"));
         }
-        if (!notes.isEmpty()) out.set("notes", notes);
+        if (stopped != null && next < items.size()) out.put("notWritten", (next + 1) + "-" + items.size());
         return out.toString();
     }
 
@@ -121,6 +126,23 @@ final class CommentBatch {
         if (receipt.hasNonNull("error")) return receipt.get("error").asText();
         if (receipt.has("success") && !receipt.get("success").asBoolean()) return receipt.path("message").asText("failed");
         return null;
+    }
+
+    /**
+     * 模型引长句时会用省略号缩写（「4.2 ……逾期未签署的，视为已签收」），整串在文档里找不到。
+     * 取其中最长的一段连续原文再找；没有省略号返回 null。是否唯一仍由调用方核对。
+     */
+    static String longestPiece(String anchorText) {
+        String longest = "";
+        String[] pieces = anchorText.split("…+|\\.{3,}");
+        for (String piece : pieces) if (piece.strip().length() > longest.length()) longest = piece.strip();
+        return pieces.length > 1 && longest.length() >= 6 ? longest : null;
+    }
+
+    /** 原文必须全文唯一，不猜位置。{@code count} 是文档里的处数。 */
+    static String notUnique(int count) {
+        return "Error: " + LangText.of("这段原文在文档中有 " + count + " 处，请换成全文唯一的原文（更长一些，或相邻的一句）",
+                "This text occurs " + count + " times. Use a text that occurs only once (a longer piece, or the sentence next to it)");
     }
 
     private static void fail(ArrayNode failed, int at, Map<String, Object> item, String error) {

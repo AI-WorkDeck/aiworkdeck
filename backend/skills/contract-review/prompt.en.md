@@ -9,7 +9,8 @@ The "Precise Execution" rule in the system prompt (finish the one requested spot
 
 1. **Position**: which side you act for (issuer/investor, buyer/seller, landlord/tenant, licensor/licensee).
    Infer from the user's words, the file name (e.g. "issuer's mark-up"), existing comments. If it cannot be inferred
-   and would change the conclusions, ask one `<question>` with 2-3 `<option>`s and stop. **Never review on a guessed position.**
+   and would change the conclusions, ask one `<question>` with 2-3 `<option>`s and stop. **Never review on a guessed position**; ask also when
+   only marking is requested.
 2. **Governing law and language**: decided by the document, not by your defaults.
    - Traditional Chinese with Taiwanese sources (Company Act arts. 266/267/268, Securities and Exchange Act, the
      Department of Investment Review, NT$) means Taiwan law; Hong Kong, Singapore, common-law contracts follow their own
@@ -21,7 +22,8 @@ The "Precise Execution" rule in the system prompt (finish the one requested spot
    - The `law_*` tools cover PRC law only; verify any other jurisdiction with `search_web` / `browse_url` against authoritative sources.
    - **Every character you write into the document must match the document's own script and terminology**
      (Traditional stays Traditional, local usage stays local). Your `<final>` report to the user follows the app language.
-3. **Scope**: the whole document by default; when the user limits it to certain clauses, review those but still run the
+3. **Scope**: when the user only asks to mark problems or to comment ("mark", "flag", "comment"), write comments only and do not
+   change one word of the body; put the suggested wording in the comment. The whole document by default; when the user limits it to certain clauses, review those but still run the
    structural audit on the full text.
 
 Review or revision does not authorize formal issuance: without user instructions or supporting material, do not supply an issue date or add use restrictions or issuer disclaimers to the document itself; put necessary proposals in comments.
@@ -69,12 +71,9 @@ Review or revision does not authorize formal issuance: without user instructions
 
 ## Step 3: apply (in batches of 6-10 per turn)
 
-- **Check whether the user asked for marking or for changes**: if they only said "mark", "flag", "comment" or "point out",
-  write comments only and do not change one word of the body; put the suggested wording in the comment. Change the body when
-  they said "revise", "redline" or "fix", or asked for a review without limiting how.
 - **Hand in all comments at once**: when the six passes are done and the comments are ready, write them with one
   `doc_add_comments` call (`office_add_comments` in the Word / WPS pane), at most 20 per call. Copy `anchorText` straight
-  from the text you read, a passage that occurs only once; **do not search for each place first**. If the receipt lists
+  from the text you read, an unbroken passage that occurs only once (no ellipsis); **do not search for each place first**. If the receipt lists
   items under `failed`, resend only those.
 - Changes to the body: collect several anchorIds with `doc_find_text` in one turn, then output several
   `doc_replace_at_anchor` calls **in the same turn**; in the Word / WPS pane submit them with one `office_replace_batch`

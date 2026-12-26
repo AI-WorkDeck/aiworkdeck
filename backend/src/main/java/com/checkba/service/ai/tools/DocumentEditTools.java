@@ -1641,7 +1641,7 @@ public class DocumentEditTools implements AgentToolComponent {
     @ToolMeta(displayName = "添加多条批注", category = "document", fileEffect = "MODIFIED")
     @Tool("【批注】一次添加多条 Word 批注，署名 AI WorkDeck。把已经想好的批注放进一次调用（只有一条也用它），不要逐条调 doc_add_comment（每条多一次往返，又慢又贵）。\n"
             + "commentsJson 是数组 [{\"anchorText\":\"原文\",\"comment\":\"批注内容\"}]，一批最多 " + CommentBatch.MAX
-            + " 条；anchorText 直接照抄正文里的原文（不用先 doc_find_text），须不跨段落且全文唯一；已经有 anchorId 的用 \"anchorId\" 代替 anchorText。\n"
+            + " 条；anchorText 直接照抄正文里的原文（不用先 doc_find_text），须不跨段落、全文唯一、不用省略号；已经有 anchorId 的用 \"anchorId\" 代替 anchorText。\n"
             + "回执 added 是写入条数，failed 逐条列出没写成的：只重发 failed 里的，不要整批重发。")
     public String doc_add_comments(
             @P("批注清单，JSON 数组：[{\"anchorText\":\"原文\",\"comment\":\"批注内容\"}, ...]") String commentsJson
@@ -1658,13 +1658,19 @@ public class DocumentEditTools implements AgentToolComponent {
                 com.fasterxml.jackson.databind.JsonNode found = CommentBatch.receipt(raw);
                 if (CommentBatch.error(found) != null) return raw;
                 int count = found.path("count").asInt();
+                String piece = count == 0 ? CommentBatch.longestPiece(anchorText) : null;
+                if (piece != null) {
+                    raw = doc_find_text(piece, true);
+                    found = CommentBatch.receipt(raw);
+                    if (CommentBatch.error(found) != null) return raw;
+                    count = found.path("count").asInt();
+                }
                 if (count == 0) {
                     return "Error: " + LangText.of("文档里没有找到这段原文，请照抄正文或换一段更短的原文",
                             "This text is not in the document. Copy it exactly, or use a shorter piece of it");
                 }
                 if (count > 1) {
-                    return "Error: " + LangText.of("这段原文在文档中有 " + count + " 处，请换成全文唯一的更长原文",
-                            "This text occurs " + count + " times. Use a longer piece that occurs only once");
+                    return CommentBatch.notUnique(count);
                 }
                 anchorId = found.path("matches").path(0).path("anchorId").asText();
             }

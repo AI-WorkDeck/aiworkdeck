@@ -906,7 +906,7 @@ public class OfficeEditTools implements AgentToolComponent {
 
     @Tool("一次添加多条批注（Word 原生批注）。把已经想好的批注放进一次调用（只有一条也用它），不要逐条调 office_add_comment（每条多一次往返，又慢又贵）。\n"
             + "commentsJson 是数组 [{\"anchorText\":\"原文\",\"comment\":\"批注内容\"}]，一批最多 " + CommentBatch.MAX
-            + " 条；anchorText 须与文档精确一致、不跨段落、不超 255 字，并且全文唯一（条款太长就截取其中一段）。\n"
+            + " 条；anchorText 须与文档精确一致、不跨段落、不超 255 字，并且全文唯一（条款太长就截取其中连续的一段，不要用省略号）。\n"
             + "回执 added 是写入条数，failed 逐条列出没写成的：只重发 failed 里的，不要整批重发。")
     @ToolMeta(displayName = "插入多条批注", category = "office", fileEffect = "MODIFIED")
     public String office_add_comments(
@@ -914,8 +914,23 @@ public class OfficeEditTools implements AgentToolComponent {
             @P("批注清单，JSON 数组：[{\"anchorText\":\"原文\",\"comment\":\"批注内容\"}, ...]") String commentsJson
     ) {
         log.info("Tool: office_add_comments called");
-        return CommentBatch.run(commentsJson, item -> office_add_comment(conversationId,
-                CommentBatch.text(item, "anchorText"), CommentBatch.text(item, "comment")));
+        return CommentBatch.run(commentsJson, item -> {
+            String anchorText = CommentBatch.text(item, "anchorText");
+            // add_comment 挂在第一处：原文不唯一时会挂错地方，先用各版本插件都有的 search 数一遍
+            for (String text = anchorText; text != null && !text.isBlank() && text.length() <= 255; ) {
+                String raw = office_search(conversationId, text);
+                com.fasterxml.jackson.databind.JsonNode found = CommentBatch.receipt(raw);
+                if (CommentBatch.error(found) != null) return raw;
+                int count = found.path("count").asInt();
+                if (count > 1) return CommentBatch.notUnique(count);
+                if (count == 1) {
+                    anchorText = text;
+                    break;
+                }
+                text = CommentBatch.longestPiece(text);
+            }
+            return office_add_comment(conversationId, anchorText, CommentBatch.text(item, "comment"));
+        });
     }
 
     // ==================== 格式（Word 原生修订） ====================

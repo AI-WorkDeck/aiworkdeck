@@ -578,13 +578,6 @@ test('add_comment：Comments.Add 收到锚点 Range 与批注内容', async () =
   assert.equal(call.text, '此处建议补充管辖约定')
 })
 
-test('add_comment：原文有多处时回报处数，批注挂在第一处', async () => {
-  const { state } = installWps({ text: '乙方负责。乙方付款。\r' })
-  const data = await H.add_comment({ anchorText: '乙方', comment: '核对' })
-  assert.deepEqual(data, { commented: true, totalMatches: 2 })
-  assert.equal(state.calls.find((c) => c.name === 'Comments.Add').start, 0)
-})
-
 /* ==================== set_paragraph_format ==================== */
 
 test('set_paragraph_format：lineSpacing 落成最小值行距（rule=3 两件套）', async () => {

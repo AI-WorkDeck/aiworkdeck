@@ -33,6 +33,8 @@ class CommentBatchTest {
     /** 收到的命令，按顺序：命令名 + 参数。 */
     private final List<Map.Entry<String, Map<String, Object>>> sent = new ArrayList<>();
     private Boolean cancelled = false;
+    /** Word 文档里各段原文出现的次数，缺省 1。 */
+    private final Map<Object, Integer> occurrences = new java.util.HashMap<>();
 
     @AfterEach
     void clear() {
@@ -44,11 +46,12 @@ class CommentBatchTest {
                 null, null, null, null, null));
     }
 
-    /** 旧版插件：只认单条命令 add_comment，别的一律报「不支持」。 */
+    /** 旧版插件：只认 search 与单条命令 add_comment，别的一律报「不支持」。 */
     private OfficeEditTools office(Map<String, String> replies) {
         OfficeBridgeService bridge = mock(OfficeBridgeService.class);
         when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> {
             Map<String, Object> args = call.getArgument(2);
+            if ("search".equals(call.getArgument(1))) return "{\"count\":" + occurrences.getOrDefault(args.get("query"), 1) + "}";
             sent.add(Map.entry(call.getArgument(1), args));
             if (!"add_comment".equals(call.getArgument(1))) return "{\"error\":\"不支持的命令\"}";
             return replies.getOrDefault(String.valueOf(args.get("anchorText")), "{\"commented\":true}");
@@ -116,6 +119,7 @@ class CommentBatchTest {
         cancellable();
         OfficeBridgeService bridge = mock(OfficeBridgeService.class);
         when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> {
+            if ("search".equals(call.getArgument(1))) return "{\"count\":1}";
             sent.add(Map.entry(call.getArgument(1), call.getArgument(2)));
             if (sent.size() == 2) cancelled = true;
             return "{\"commented\":true}";
@@ -135,7 +139,10 @@ class CommentBatchTest {
         JsonNode r = JSON.readTree(out);
         assertEquals(2, sent.size());
         assertEquals("3-3", r.path("notWritten").asText());
-        assertEquals(2, r.path("failed").get(0).path("index").asInt());
+        // 可能已经写入的那一条不许出现在「请重发」的 failed 里
+        assertEquals(0, r.path("failed").size());
+        assertEquals(2, r.path("unknown").asInt());
+        assertTrue(r.path("outcomeUnknown").asBoolean());
     }
 
     @Test
@@ -153,12 +160,42 @@ class CommentBatchTest {
     }
 
     @Test
-    @DisplayName("原文有多处：Word 挂在第一处并提示核对")
-    void ambiguousPlaceIsReported() throws Exception {
-        JsonNode r = JSON.readTree(office(Map.of("甲", "{\"commented\":true,\"totalMatches\":3}"))
-                .office_add_comments("c", batch("甲", "一", "乙", "二")));
-        assertEquals(2, r.path("added").asInt());
-        assertEquals(1, r.path("notes").size());
+    @DisplayName("Word：原文不唯一时不猜位置，这一条失败、不下发")
+    void ambiguousPlaceIsRefused() throws Exception {
+        occurrences.put("甲", 2);
+        JsonNode r = JSON.readTree(office(Map.of()).office_add_comments("c", batch("甲", "一", "乙", "二")));
+        assertEquals(1, r.path("added").asInt());
+        assertEquals(1, r.path("failed").get(0).path("index").asInt());
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    @DisplayName("原文用省略号缩写：改用其中最长的一段连续原文，仍须唯一")
+    void ellipsisFallsBackToTheLongestExactPiece() throws Exception {
+        String quoted = "4.2 ……逾期未签署的，视为已签收…";
+        occurrences.put(quoted, 0);
+        assertEquals(1, JSON.readTree(office(Map.of()).office_add_comments("c", batch(quoted, "一"))).path("added").asInt());
+        assertEquals("逾期未签署的，视为已签收", sent.get(0).getValue().get("anchorText"));
+
+        occurrences.put("逾期未签署的，视为已签收", 2);
+        sent.clear();
+        assertEquals(1, JSON.readTree(office(Map.of()).office_add_comments("c", batch(quoted, "一"))).path("failed").size());
+        assertTrue(sent.isEmpty());
+
+        assertEquals(1, JSON.readTree(desktop(Map.of("逾期未签署的，视为已签收", 1)).doc_add_comments(batch(quoted, "一")))
+                .path("added").asInt());
+    }
+
+    @Test
+    @DisplayName("桌面编辑器还在启动：第一条就停，回执原样交回，编排器认得出来")
+    void bootingEditorEndsTheBatch() throws Exception {
+        EditorBridgeService bridge = mock(EditorBridgeService.class);
+        String booting = "{\"error\":\"编辑器仍在启动\",\"code\":\"EDITOR_BOOTING\",\"retryable\":true}";
+        when(bridge.executeEditorCommand(anyString(), any())).thenReturn(booting);
+        String out = new DocumentEditTools(null, null, bridge, null, null, null, null, null)
+                .doc_add_comments(batch("甲", "一", "乙", "二"));
+        assertEquals(booting, out);
+        org.mockito.Mockito.verify(bridge, org.mockito.Mockito.times(1)).executeEditorCommand(anyString(), any());
     }
 
     @Test
