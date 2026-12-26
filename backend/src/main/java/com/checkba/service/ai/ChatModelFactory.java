@@ -899,12 +899,14 @@ public class ChatModelFactory {
 
     /**
      * Model for feedback triage (our own optimizer process). International platform channel: only a model with a host
-     * list. Own OpenRouter key: always data_collection=deny (legal/PRIVACY.md: feedback is not used for training), plus
-     * zdr where the model is known to have a zero-retention host; without these settings nothing is sent. Every other
-     * own-key call is unchanged.
+     * list; a partner firm's awdai_ gateway key goes to the gateway as before. Own OpenRouter key: always
+     * data_collection=deny (legal/PRIVACY.md: feedback is not used for training), plus zdr where the
+     * model is known to have a zero-retention host; without these settings nothing is sent. Every other own-key call
+     * is unchanged.
      */
     public ChatLanguageModel getFeedbackTriageModel(String modelId) {
-        if (intlPlatform()) requireIntlRouting(resolveEffectiveModelId(modelId), aiModelProperties.getOpenRouter().getBaseUrl());
+        if (intlPlatform() && !platformConnection().apiKey().startsWith("awdai_"))
+            requireIntlRouting(resolveEffectiveModelId(modelId), aiModelProperties.getOpenRouter().getBaseUrl());
         ResolvedTarget target = resolveTarget(modelId, true);
         if (target.channel() != AiModelProperties.Provider.OPENROUTER) return getChatModel(modelId);
         String id = target.modelId(), apiKey = resolveOpenRouterApiKey(), baseUrl = resolveOpenRouterBaseUrl();

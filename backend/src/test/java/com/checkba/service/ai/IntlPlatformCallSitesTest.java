@@ -248,7 +248,7 @@ class IntlPlatformCallSitesTest {
     }
 
     @Test
-    @DisplayName("百炼与合作律所网关：分诊照发且不带 provider，工具预选与参考图照旧不发")
+    @DisplayName("国内站（百炼、合作律所网关）：分诊照发且不带 provider，工具预选与参考图照旧不发")
     void domesticAndGatewayAreUnchanged() {
         when(channel.isBailian()).thenReturn(true);
         for (String key : List.of("sk-cn", "awdai_firm")) {
@@ -258,6 +258,23 @@ class IntlPlatformCallSitesTest {
             assertEquals(List.of(), sentBy(() -> assertTrue(choose().isEmpty())), key);
             assertEquals(List.of(), sentBy(() -> assertThrows(DdProcessingException.class, this::referenceImage)), key);
         }
+    }
+
+    @Test
+    @DisplayName("国际站合作律所账户（awdai_ 网关密钥）：分诊照旧交给网关、不带 provider；工具预选照旧不发；参考图不提供")
+    void partnerFirmOnTheIntlSiteIsUnchanged() {
+        assertTrue(factory.intlPlatform());
+        // the only shape PlatformAiKeyService.parseConnection accepts for an awdai_ key
+        when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("awdai_firm", "fp", null, "bailian", base, null));
+        assertAll(
+                () -> {
+                    JsonNode body = only(sentBy(() -> triage(UNLISTED)), "feedback triage");
+                    assertEquals(UNLISTED, body.path("model").asText());
+                    assertFalse(body.has("provider"), body.toString());
+                },
+                () -> assertEquals(List.of(), sentBy(() -> assertTrue(choose().isEmpty())), "tool preselection"),
+                () -> assertFalse(factory.referenceImagesAvailable()),
+                () -> assertEquals(List.of(), sentBy(() -> assertThrows(DdProcessingException.class, this::referenceImage))));
     }
 
     private static class HostLists extends LinkedHashMap<String, List<String>> { }
@@ -279,7 +296,7 @@ class IntlPlatformCallSitesTest {
      */
     private static final Map<String, Map<String, Integer>> REGISTERED = new TreeMap<>(Map.of(
             // builds every chat / background / writing / capture model
-            "service/ai/ChatModelFactory.java", Map.of("platform key", 10, "model client", 12),
+            "service/ai/ChatModelFactory.java", Map.of("platform key", 11, "model client", 12),
             // the /chat/completions transport itself
             "service/ai/OpenRouterStreamingChatModel.java", Map.of("model endpoint", 1),
             "service/ai/DecisionAssistService.java", Map.of("platform key", 1, "model endpoint", 1, "settings on a direct request", 1),
