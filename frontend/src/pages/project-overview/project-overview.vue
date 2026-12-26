@@ -3239,6 +3239,8 @@ export default {
       sidebarOverlay: false,
       aiPanelOverlay: false,
       panelAutoCollapsed: { tree: false, ai: false },
+      // 左栏是用户在放不下两栏时亲手点开的：AI 面板给它让位（dev-board#2884）
+      panelTreeFirst: false,
       // 窄窗时显示宽的上限（0 = 不限）；sidebarWidth / aiPanelWidth 仍是用户宽，窗口变宽后还原
       narrowWidthCap: { tree: 0, ai: 0 },
       narrowLayoutApplying: false,

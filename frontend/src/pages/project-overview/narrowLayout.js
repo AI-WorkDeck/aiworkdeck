@@ -5,7 +5,10 @@
 // 规则在 panelWidthLimits.planPanels（纯函数，有单测）；这里只是接线：
 //   - 窗口变窄：左栏先缩后收，再轮到 AI 面板；被「自动」收起的记一笔 autoCollapsed，
 //     窗口变宽（带回差）时只把这些自动打开——用户自己关的面板永不自动打开；
-//   - 放不下时用户主动打开一个面板（任何入口：顶栏开关、rail、菜单、「问 AI」）：
+//   - 放不下时用户主动打开左栏（任何入口：rail、顶栏开关、菜单）：AI 面板先让位（记作自动
+//     收起，窗口变宽或左栏关掉后自己回来），左栏独自还放不下才作浮层；之后的规划都不许
+//     为了 AI 面板把它收掉（treeFirst，dev-board#2884）；
+//   - 放不下时用户主动打开 AI 面板（顶栏开关、菜单、「问 AI」）：
 //     以浮层抽屉打开，压在文档上、不挤它；Esc、点文档（焦点进编辑器）或再点开关关掉；
 //   - 自动收起不写入「左栏收起」的持久化偏好（那是用户的选择，不是窗口的）。
 // 审阅面板本来就是编辑器里的浮层（LibreOfficeEditor .libre-review-overview），文档列
@@ -24,16 +27,16 @@ export const narrowLayoutMethods = {
   applyNarrowLayout(geometry) {
     const auto = this.panelAutoCollapsed
     const aiManaged = !this.isChatMode && !!this.hasProject
+    // 左栏浮层开着、窗口又放得下了：落回停靠（AI 面板会给它让位，所以只看左栏自己）
+    if (this.sidebarOverlay && !openAsOverlay({ ...geometry, otherWidth: 0, min: TREE_MIN_WIDTH })) this.sidebarOverlay = false
     const plan = planPanels({
       ...geometry,
+      treeFirst: this.panelTreeFirst,
       tree: { open: !this.sidebarCollapsed, width: this.sidebarWidth, auto: auto.tree, overlay: this.sidebarOverlay },
       ai: aiManaged ? { open: this.showAiPanel, width: this.aiPanelWidth, auto: auto.ai, overlay: this.aiPanelOverlay } : null,
     })
     this.narrowLayoutApplying = true
-    if (this.sidebarOverlay) {
-      // 浮层打开着、窗口又放得下了：落回停靠
-      if (!openAsOverlay({ ...geometry, otherWidth: this.showAiPanel && !this.aiPanelOverlay ? this.aiPanelWidth : 0, min: Math.min(this.sidebarWidth, TREE_MIN_WIDTH) })) this.sidebarOverlay = false
-    } else {
+    if (!this.sidebarOverlay) {
       this.narrowWidthCap.tree = plan.tree.open && plan.tree.width < this.sidebarWidth ? plan.tree.width : 0
       if (this.sidebarCollapsed === plan.tree.open) this.sidebarCollapsed = !plan.tree.open
       auto.tree = plan.tree.auto
@@ -57,6 +60,8 @@ export const narrowLayoutMethods = {
     if (this.narrowLayoutApplying) return
     if (which === 'tree') this.panelAutoCollapsed.tree = false
     else this.panelAutoCollapsed.ai = false
+    // 用户自己关左栏、或打开 AI 面板，就回到平常的让位顺序（只是关 AI 面板不算改主意）
+    if (which === 'tree' || open) this.panelTreeFirst = false
     if (!open) {
       if (which === 'tree') this.sidebarOverlay = false
       else this.aiPanelOverlay = false
@@ -65,17 +70,24 @@ export const narrowLayoutMethods = {
     if (which === 'ai' && (this.isChatMode || !this.hasProject)) return
     const geometry = this.narrowLayoutGeometry()
     if (!geometry) return
-    const overlay = which === 'tree'
-      ? openAsOverlay({ ...geometry, otherWidth: this.showAiPanel && !this.aiPanelOverlay ? this.aiPanelWidth : 0, min: Math.min(this.sidebarWidth, TREE_MIN_WIDTH) })
-      : openAsOverlay({ ...geometry, otherWidth: this.sidebarCollapsed || this.sidebarOverlay ? 0 : this.sidebarWidth, min: Math.min(this.aiPanelWidth, AI_MIN_WIDTH) })
     if (which === 'tree') {
-      this.sidebarOverlay = overlay
-      // 同时只开一个抽屉
-      if (overlay && this.aiPanelOverlay) { this.narrowLayoutApplying = true; this.showAiPanel = false; this.aiPanelOverlay = false; this.$nextTick(() => { this.narrowLayoutApplying = false }) }
-    } else {
-      this.aiPanelOverlay = overlay
-      if (overlay && this.sidebarOverlay) { this.narrowLayoutApplying = true; this.sidebarCollapsed = true; this.sidebarOverlay = false; this.$nextTick(() => { this.narrowLayoutApplying = false }) }
+      const aiManaged = !this.isChatMode && !!this.hasProject
+      // 按平常的顺序这一栏会被收掉，就改成 AI 面板先让
+      this.panelTreeFirst = aiManaged && !planPanels({
+        ...geometry,
+        tree: { open: true, width: this.sidebarWidth },
+        ai: { open: true, width: this.aiPanelWidth },
+      }).tree.open
+      this.sidebarOverlay = openAsOverlay({ ...geometry, otherWidth: 0, min: TREE_MIN_WIDTH })
+      // AI 浮层也让：当作停靠的一起重排，放不下就自动收起
+      if (this.panelTreeFirst) this.aiPanelOverlay = false
+      this.applyNarrowLayout(geometry)
+      return
     }
+    const overlay = openAsOverlay({ ...geometry, otherWidth: this.sidebarCollapsed || this.sidebarOverlay ? 0 : this.sidebarWidth, min: Math.min(this.aiPanelWidth, AI_MIN_WIDTH) })
+    this.aiPanelOverlay = overlay
+    // 同时只开一个抽屉
+    if (overlay && this.sidebarOverlay) { this.narrowLayoutApplying = true; this.sidebarCollapsed = true; this.sidebarOverlay = false; this.$nextTick(() => { this.narrowLayoutApplying = false }) }
   },
   closePanelOverlays() {
     if (this.sidebarOverlay) { this.sidebarCollapsed = true; this.sidebarOverlay = false }
