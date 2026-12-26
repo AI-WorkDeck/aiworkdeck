@@ -17,9 +17,9 @@ cd aiworkdeck
 ./scripts/quickstart.sh
 ```
 
-**What this command shows, and what it cannot do.** It takes about 5 minutes with empty caches (timed on one mainland China network; slower connections take longer) and opens the workbench with a demo project and **read-only previews** of its four documents. **You cannot edit documents in it, by hand or with AI**: the quickstart does not install the browser document editor, and the file preview says so. To edit, [download the desktop app](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest).
+**What this command shows, and what it cannot do.** It takes about 6 to 10 minutes (measured on one Apple-silicon Mac mini, on one mainland China network, with empty caches; slower networks or clone retries take longer) and opens the workbench with a demo project and **read-only previews** of its four documents. **You cannot edit documents in it, by hand or with AI**: the quickstart does not install the browser document editor, and the file preview says so. To edit, [download the desktop app](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest).
 
-**这条命令能看到什么、做不了什么。**空缓存下约 5 分钟（按中国大陆一条网络实测，网速慢会更久），打开后是工作台、一个演示项目和四份文档的**只读预览**。**这里不能编辑文档，手动和 AI 都不行**：一键演示不安装浏览器文档编辑器，预览页会直接说明。要编辑请[下载桌面版](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)。
+**这条命令能看到什么、做不了什么。**约 6 到 10 分钟（在一台 Apple 芯片 Mac mini、一条中国大陆网络、空缓存下实测；网速更慢或克隆重试会更久），打开后是工作台、一个演示项目和四份文档的**只读预览**。**这里不能编辑文档，手动和 AI 都不行**：一键演示不安装浏览器文档编辑器，预览页会直接说明。要编辑请[下载桌面版](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)。
 
 The shallow clone (`--depth 1`) downloads only the latest version, which is all the demo needs. **If the clone fails** (timeout, `502`, or `HTTP2 framing layer`, common on mainland China networks), run the same command again; several attempts may be needed. If it keeps failing with an HTTP/2 error, try `git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/AI-WorkDeck/aiworkdeck.git`. 克隆失败时直接重跑同一条命令，可能要试几次。If `quickstart.sh` itself stops on a download error, run it again as well.
 
