@@ -104,7 +104,7 @@ class AgentOrchestratorAttachmentWaitTest {
                 new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class), new OfficePassStateStore());
+                new OfficePassStateStore());
         modelScript.set(List.of(AiMessage.from("<final>Done</final>")));
         StreamingChatLanguageModel model = new StreamingChatLanguageModel() {
             @Override public void generate(List<ChatMessage> input, StreamingResponseHandler<AiMessage> handler) {

@@ -119,7 +119,7 @@ class AgentOrchestratorInboxTest {
                 new RunLoopCompactor(props, new ContextCompressor(null, null, props)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class), new OfficePassStateStore());
+                new OfficePassStateStore());
         created.setInboxService(inbox);
         org.springframework.test.util.ReflectionTestUtils.setField(created, "projectMemberService", members);
         return created;
