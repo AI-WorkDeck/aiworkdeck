@@ -115,7 +115,7 @@ await new Promise(r=>server.listen(PORT,'127.0.0.1',r))
 const browser=await launchBrowser(await loadPuppeteer(),{args:CHROME_ARGS}), rows=[]
 async function payloads(b){const zip=await JSZip.loadAsync(b);const result=[];for(const name of Object.keys(zip.files).filter(n=>/\/embeddings\/[^/]+$/.test(n)))result.push(Buffer.from(await zip.file(name).async('nodebuffer')).toString('base64'));return result}
 async function waitFor(fn,ms=30000){const end=Date.now()+ms;while(Date.now()<end){if(await fn())return;await new Promise(r=>setTimeout(r,100))}throw Error('condition did not settle')}
-const selected=(process.env.EMBEDDED_OFFICE_CASES||'xlsx-body.docx,docx-body.docx,renamed.docx.bak,docx-footnote.docx,macro-container.docm,cross.pptx').split(',')
+const selected=(process.env.EMBEDDED_OFFICE_CASES||'xlsx-body.docx,docx-body.docx,renamed.docx.bak,docx-footnote.docx,macro-container.docm,cross.pptx,docx-custom-notes-space.docx,xlsx-custom-notes-space.docx,cross.xlsx,format.pptm,xlsx-grouped-textbox.docx').split(',')
 try{for(const name of selected){await step(name,async()=>{
  currentName=name;bytes=fs.readFileSync(path.join(fixtures,name));uploads=[];const original=Buffer.from(bytes),before=await payloads(bytes),page=await browser.newPage(),logs=[]
  page.on('console',m=>logs.push(m.text()));page.on('pageerror',e=>logs.push('PAGEERROR '+e.message));const row={name,rounds:[]};rows.push(row)
@@ -124,20 +124,46 @@ try{for(const name of selected){await step(name,async()=>{
   await page.goto(ORIGIN+'/?name='+encodeURIComponent(name)+'&type='+type+'&size='+bytes.length+'#/pages/host/index',{waitUntil:'domcontentloaded'})
   await page.waitForFunction(()=>window.__editor?.ready&&!window.__editor.loadingOverlayVisible,{timeout:90000});row.openMs=Date.now()-openAt
   row.readOnly=await page.evaluate(()=>window.__editor.formatReadOnly)
-  const expectedReadOnly=/(footnote|endnote|no-preview)/.test(name)||['cross.xlsx','cross-xlsx.xlsx','cross-pptx.xlsx','macro-container.docm'].includes(name)||name.startsWith('format.')
+  const expectedReadOnly=/(footnote|endnote|custom-notes|grouped-textbox|no-preview)/.test(name)||['cross.xlsx','cross-xlsx.xlsx','cross-pptx.xlsx','macro-container.docm'].includes(name)||name.startsWith('format.')
   assert.equal(row.readOnly,expectedReadOnly,'only the unsupported cases open read-only')
   await page.screenshot({path:path.join(out,name+'.opened.png')})
   assert.equal(uploads.length,0,'opening alone does not overwrite the original')
   if(row.readOnly){
    const readText=()=>page.evaluate(async()=>{const ed=window.__editor;return ed.docKind==='writer'?(await ed.executor.executeCommand('get_document_text')).paragraphs.map(p=>p.text):null})
+   const readings=await page.evaluate(async()=>{
+    const ed=window.__editor, results=[]
+    const run=async(action,params={})=>{const result=await ed.executor.executeCommand(action,params);results.push({action,params,result});return result}
+    for(const name of ['select_all','page_down','page_up','line_start','line_end','line_start_sel','line_end_sel','word_left','word_right','word_left_sel','word_right_sel','escape'])await run('ui_command',{name})
+    if(ed.docKind==='calc')await run('sheet_select_range',{range:'A1'})
+    for(const action of ['get_ui_state','get_selection','office_get_navigation','get_context_menu_context'])await run(action)
+    await run('set_zoom',{percent:110})
+    for(const direction of ['next','previous'])await run('find_navigate',{keyword:'Synthetic',direction})
+    if(ed.docKind==='writer'){await run('list_comments');await run('list_revisions')}
+    if(ed.docKind==='calc'){
+      const nav=await run('office_get_navigation')
+      await run('sheet_select_range',{range:'A1'});await run('sheet_search',{query:'Synthetic'})
+      if(nav.items?.[0])await run('sheet_manage_sheets',{action:'activate',name:nav.items[0].name||nav.items[0].label})
+      await run('tab_key',{})
+    }
+    if(ed.docKind==='impress')for(const operation of ['start','state','next','previous','end'])await run('slide_show_control',{operation})
+    return results
+   })
+   for(const r of readings)assert.notEqual(r.result.code,'FORMAT_READ_ONLY','reading refused: '+r.action)
+   for(const r of readings.filter(r=>r.action==='slide_show_control'||r.action==='sheet_manage_sheets'))assert.equal(r.result.success,true,JSON.stringify(r))
+   row.readings=readings
    const textBefore=await readText()
    const frame=page.frames().find(f=>f.url().includes('/zetaoffice/editor.html'))
    await frame.evaluate(()=>document.querySelector('input[data-lo-ime]').focus())
+   await page.keyboard.down('Meta');await page.keyboard.press('KeyA');await page.keyboard.up('Meta')
+   await page.waitForFunction(()=>!window.__editor.inputError)
+   if(await page.evaluate(()=>window.__editor.docKind==='writer'))assert.ok((await page.evaluate(()=>window.__editor.executor.executeCommand('get_selection'))).text,'Cmd+A selects text in the actual host')
    await (await page.createCDPSession()).send('Input.insertText',{text:'Z'})
    await new Promise(r=>setTimeout(r,3000))
    assert.deepEqual(await readText(),textBefore,'native read-only mode rejects typed text')
+   assert.equal(await page.evaluate(()=>window.__editor.inputError),'','refused input leaves only the localized read-only line')
    const result=await page.evaluate(async()=>{const ed=window.__editor;return {message:ed.saveStateText,save:await ed.saveDocument(),ai:await ed.executor.executeCommand('insert_at_cursor',{text:'Z',__agent:true}),export:await ed.executor.executeCommand('export_document',{name:ed.file.name})}})
    assert.equal(result.save,false);assert.equal(result.ai.code,'FORMAT_READ_ONLY');assert.equal(result.export.code,'FORMAT_READ_ONLY');assert.ok(result.ai.message);assert.equal(uploads.length,0);assert.deepEqual(bytes,original);row.protection=result
+   if(name.includes('custom-notes')){await page.evaluate(()=>window.__editor.reloadFromBackend());await page.waitForFunction(()=>window.__editor.ready&&!window.__editor.loadingOverlayVisible);assert.equal(await page.evaluate(()=>window.__editor.formatReadOnly),true);assert.equal(uploads.length,0);assert.deepEqual(await payloads(bytes),before,'second open cannot lose the first/second-save regression payload')}
   }else{
    for(let i=0;i<5;i++){
     const frame=page.frames().find(f=>f.url().includes('/zetaoffice/editor.html'));assert.ok(frame)

@@ -127,31 +127,62 @@ function officeFileExtension(name, fileType) {
   return !office.test(ext) && /^(docx?|xlsx?|pptx?|rtf|txt|odt|ods|odp)$/.test(stored) ? stored : ext || stored || 'docx';
 }
 function inspectEmbeddedOfficeParts(names, readPart, allEmbedded) {
-  const noteRels = new Set();
+  const attr = (tag, name) => ((tag.match(new RegExp('(?:^|\\s)(?:[^\\s:]+:)?' + name + '\\s*=\\s*(["\'])(.*?)\\1')) || [])[2] || '').replace(/&amp;/g, '&');
+  const tags = (xml, name) => xml.match(new RegExp('<(?:[^\\s<>:/]+:)?' + name + '\\b[^>]*>', 'g')) || [];
+  const resolve = (source, target) => {
+    const parts = [];
+    for (const part of (target.startsWith('/') ? target : source.slice(0, source.lastIndexOf('/') + 1) + target).split('/')) {
+      if (part === '..') parts.pop(); else if (part && part !== '.') parts.push(part);
+    }
+    return parts.join('/');
+  };
+  const partTypes = new Map(), defaults = new Map(), riskyParts = new Set();
   const types = names.includes('[Content_Types].xml') ? readPart('[Content_Types].xml') : '';
-  for (const tag of types.match(/<(?:\w+:)?Override\b[^>]*>/g) || []) {
-    if (!/\bContentType=["'][^"']*wordprocessingml\.(footnotes|endnotes|comments)\+xml["']/.test(tag)) continue;
-    const part = ((tag.match(/\bPartName=["']\/?([^"']+)["']/) || [])[1] || '');
-    const slash = part.lastIndexOf('/');
-    if (part) noteRels.add(part.slice(0, slash + 1) + '_rels/' + part.slice(slash + 1) + '.rels');
+  for (const tag of tags(types, 'Default')) defaults.set(attr(tag, 'Extension').toLowerCase(), attr(tag, 'ContentType'));
+  for (const tag of tags(types, 'Override')) {
+    const part = resolve('', attr(tag, 'PartName')), type = attr(tag, 'ContentType');
+    partTypes.set(part, type);
   }
-  const objectParts = [];
-  // Relationships are small and establish both risky stories and which XML
-  // parts actually need an object scan. ZIP entry order must not set priority.
+  const contentType = part => partTypes.get(part) || defaults.get((part.match(/\.([^/.]+)$/) || [])[1]?.toLowerCase()) || '';
+  for (const part of new Set([...names, ...partTypes.keys()])) {
+    const type = contentType(part);
+    if (/(?:wordprocessingml\.(?:footnotes|endnotes|comments)|spreadsheetml\.worksheet)\+xml$/.test(type)) riskyParts.add(part);
+  }
+  const relationships = [], objectParts = new Set();
+  // Read all small relationship parts before any object XML: ZIP order cannot
+  // make a large body hide a known lossy story or a nonstandard worksheet path.
   for (const name of names.filter(name => name.endsWith('.rels'))) {
-    const relationships = readPart(name).match(/<(?:\w+:)?Relationship\b[^>]*>/g) || [];
-    if (!relationships.some(rel => /\bType\s*=\s*["'][^"']*\/(package|oleObject)["']/.test(rel)
-        && !/\bTargetMode\s*=\s*["']External["']/i.test(rel))) continue;
-    if (allEmbedded || noteRels.has(name) || /^(word\/_rels\/(footnotes|endnotes|comments)\.xml|xl\/worksheets\/_rels\/[^/]+\.xml)\.rels$/.test(name)) return 'embedded';
-    if (/^word\/_rels\/[^/]+\.xml\.rels$/.test(name)) objectParts.push(name.replace('/_rels/', '/').slice(0, -5));
+    const source = name === '_rels/.rels' ? '' : name.replace(/(^|\/)_rels\/([^/]+)\.rels$/, '$1$2');
+    for (const tag of tags(readPart(name), 'Relationship')) {
+      if (/^External$/i.test(attr(tag, 'TargetMode'))) continue;
+      const type = attr(tag, 'Type'), target = resolve(source, attr(tag, 'Target'));
+      if (/\/(footnotes|endnotes|comments|worksheet)$/.test(type)) riskyParts.add(target);
+      if (/\/(package|oleObject)$/.test(type)) relationships.push({ source, target });
+    }
+  }
+  for (const { source, target } of relationships) {
+    if (riskyParts.has(source) || /^(word\/(footnotes|endnotes|comments)\.xml|xl\/worksheets\/[^/]+\.xml)$/.test(source)) return 'embedded';
+    const type = contentType(target);
+    const affected = /\.(docx|docm|dotx|dotm|xlsx|xlsm|xltx|xltm)$/i.test(target) || /(?:wordprocessingml|spreadsheetml)\.|vnd\.ms-(?:word|excel)\./i.test(type);
+    const chart = /\/charts\//.test(source) || /drawingml\.chart\+xml$/.test(contentType(source));
+    if (allEmbedded && affected && !chart) return 'embedded';
+    if (/^word\/[^/]+\.xml$/.test(source)) objectParts.add(source);
   }
   for (const name of objectParts) {
     if (!names.includes(name)) continue;
-    const objects = readPart(name).match(/<(?:\w+:)?object\b[^>]*>[\s\S]*?<\/(?:\w+:)?object>/g) || [];
-    if (objects.some(object => /<(?:\w+:)?OLEObject\b/.test(object) && !/<(?:\w+:)?imagedata\b/.test(object))) return 'embedded';
+    const xml = readPart(name);
+    let groupDepth = 0;
+    for (const tag of xml.match(/<\/?(?:[^\s<>:/]+:)?(?:group|wgp|wpc|OLEObject)\b[^>]*>/g) || []) {
+      if (/<\/?(?:[^\s<>:/]+:)?OLEObject\b/.test(tag)) { if (groupDepth) return 'embedded'; }
+      else if (/<\/(?:[^\s<>:/]+:)?(?:group|wgp|wpc)\b/.test(tag)) groupDepth--;
+      else if (!/\/\s*>$/.test(tag)) groupDepth++;
+    }
+    const objects = xml.match(/<(?:[^\s<>:/]+:)?object\b[^>]*>[\s\S]*?<\/(?:[^\s<>:/]+:)?object>/g) || [];
+    if (objects.some(object => /<(?:[^\s<>:/]+:)?OLEObject\b/.test(object) && !/<(?:[^\s<>:/]+:)?imagedata\b/.test(object))) return 'embedded';
   }
   return '';
 }
+
 function embeddedOfficeReadOnlyReason(url) {
   const allEmbedded = !prepareEmbeddedOfficeImports();
   let zip;
@@ -16454,6 +16485,17 @@ function runRevisionResolution(fn, p, action) {
   return record(result);
 }
 
+function formatReadOnlyAllows(action, params) {
+  if (action === 'ui_command') return [
+    'select_all', 'page_up', 'page_down', 'line_start', 'line_end', 'line_start_sel', 'line_end_sel',
+    'word_left', 'word_right', 'word_left_sel', 'word_right_sel', 'escape', 'formatting_marks',
+  ].includes(params && params.name);
+  if (action === 'tab_key') return nativeKeyDoc();
+  if (action === 'sheet_manage_sheets') return String(params && (params.op || params.action) || '').toLowerCase() === 'activate';
+  return agentOnlyReads(action) || SLIDE_READ_ACTION_RE.test(action) || /^sheet_(get_|read_|list_)/.test(action)
+    || ['sheet_select_range', 'sheet_search', 'set_host_context_menu', 'set_style_profile', 'cancel'].includes(action);
+}
+
 function execCommand(reqId, action, params) {
   // 原语可以是 async（分批的 find_replace / apply_house_style）：返回 Promise 就等它，
   // 期间 worker 事件循环继续处理别的命令；同步原语路径与从前完全一样。
@@ -16481,9 +16523,7 @@ function execCommand(reqId, action, params) {
     finish({ success: false, code: 'DOCUMENT_NOT_READY', message: 'Document is not loaded yet' });
     return;
   }
-  if (formatReadOnlyModel && formatReadOnlyModel === xModel && !agentOnlyReads(action)
-      && !SLIDE_READ_ACTION_RE.test(action) && !/^sheet_(get_|read_|list_)/.test(action)
-      && !['set_host_context_menu', 'set_style_profile'].includes(action)) {
+  if (formatReadOnlyModel && formatReadOnlyModel === xModel && !formatReadOnlyAllows(action, params)) {
     finish({ success: false, code: 'FORMAT_READ_ONLY', readOnlyReason: formatReadOnlyReason });
     return;
   }

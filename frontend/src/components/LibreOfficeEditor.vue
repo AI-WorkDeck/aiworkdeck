@@ -3291,6 +3291,8 @@ export default {
       this.$emit('open-evidence-target', payload)
     },
     showEditNotApplied(result, opts) {
+      // The persistent localized read-only line already explains this refusal.
+      if (result?.code === 'FORMAT_READ_ONLY') { this.inputError = ''; this.inputErrorTitle = ''; return }
       if (result?.undone === 0 || result?.redone === 0) return // 没有可撤销 / 重做的步骤，不是修改失败
       const notice = editNotAppliedNotice(result, opts, { t: this.$t, te: this.$te, locale: this.$i18n.locale })
       this.inputErrorTitle = notice.title
