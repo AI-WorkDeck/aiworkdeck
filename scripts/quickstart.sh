@@ -96,6 +96,20 @@ if [ ! -f "$ROOT/frontend/node_modules/.package-lock.json" ]; then
   PIDS+=("$NPM_PID")
 fi
 
+# npm ci 一旦失败就当场停下，不陪着 Maven 跑完（bash 3.2 没有 wait -n，只能轮询）
+check_npm() {
+  [ -n "$NPM_PID" ] && ! kill -0 "$NPM_PID" 2>/dev/null || return 0
+  wait "$NPM_PID" || { tail -30 "$DATA/npm-ci.log"; die "前端依赖安装失败，见 .quickstart/npm-ci.log / npm ci failed; see .quickstart/npm-ci.log"; }
+  NPM_PID=
+}
+run_mvn() {
+  mvn "$@" &
+  local pid=$!
+  PIDS+=("$pid")
+  while kill -0 "$pid" 2>/dev/null; do check_npm; sleep 1; done
+  wait "$pid"
+}
+
 cd "$ROOT/backend"
 if [ "${AWD_SKIP_BUILD:-0}" != "1" ] || ! ls target/backend-*.jar >/dev/null 2>&1; then
   say "构建后端（首次需要下载依赖，可能要几分钟）"
@@ -107,8 +121,8 @@ if [ "${AWD_SKIP_BUILD:-0}" != "1" ] || ! ls target/backend-*.jar >/dev/null 2>&
     Linux-aarch64) PLATFORM=linux-arm64 ;;
     *) PLATFORM= ;;
   esac
-  mvn -q -B -f plugin-api/pom.xml -DskipTests install
-  mvn -q -B -DskipTests ${PLATFORM:+-Djavacpp.platform=$PLATFORM} package
+  run_mvn -q -B -f plugin-api/pom.xml -DskipTests install
+  run_mvn -q -B -DskipTests ${PLATFORM:+-Djavacpp.platform=$PLATFORM} package
 fi
 JAR="$(ls target/backend-*.jar | head -1)"
 
@@ -128,6 +142,7 @@ for i in $(seq 1 120); do
   curl -sf "http://127.0.0.1:$BACKEND_PORT/api/site" >/dev/null 2>&1 && break
   kill -0 "$BACKEND_PID" 2>/dev/null || { tail -30 "$DATA/backend.log"; die "后端启动失败，见 .quickstart/backend.log"; }
   [ "$i" = 120 ] && die "后端 240 秒内未就绪，见 .quickstart/backend.log"
+  check_npm
   sleep 2
 done
 
@@ -139,9 +154,7 @@ DEMO_ID="$(printf '%s\n' "$SEED_OUT" | tail -1)"
 
 # ---- 4. 前端 ----
 cd "$ROOT/frontend"
-if [ -n "$NPM_PID" ]; then
-  wait "$NPM_PID" || { tail -30 "$DATA/npm-ci.log"; die "前端依赖安装失败，见 .quickstart/npm-ci.log"; }
-fi
+while [ -n "$NPM_PID" ]; do check_npm; sleep 1; done
 printf '[quickstart] frontend_dependencies_ready_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 say "启动前端（日志 .quickstart/frontend.log）"
 node node_modules/@dcloudio/vite-plugin-uni/bin/uni.js --port "$WEB_PORT" > "$DATA/frontend.log" 2>&1 &
