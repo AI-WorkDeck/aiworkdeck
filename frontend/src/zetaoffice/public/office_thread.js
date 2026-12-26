@@ -83,7 +83,7 @@ function setRedlineAuthor(name) {
 // Keep embedded Office payloads as their original package streams. Converting them
 // to Calc/Writer subdocuments loses them on the outer document's OOXML export.
 let embeddedOfficeImportsReady = false;
-function loadOfficeComponent(url, target, flags, args) {
+function prepareEmbeddedOfficeImports() {
   if (!embeddedOfficeImportsReady) {
     let provider, access;
     try {
@@ -98,10 +98,13 @@ function loadOfficeComponent(url, target, flags, args) {
         throw new Error('Embedded Office import settings were not applied');
       embeddedOfficeImportsReady = true;
     } catch (e) {
-      log('Embedded Office preservation unavailable; document load stopped: ' + errStr(e));
-      throw e;
+      log('Embedded Office preservation unavailable; retrying on next load: ' + errStr(e));
     } finally { releaseUno(access, provider); }
   }
+  return embeddedOfficeImportsReady;
+}
+function loadOfficeComponent(url, target, flags, args) {
+  prepareEmbeddedOfficeImports();
   return desktop.loadComponentFromURL(url, target, flags, args);
 }
 
@@ -115,14 +118,15 @@ const IMPORT_FILTERS = {
   odt: 'writer8', ods: 'calc8', odp: 'impress8',
 };
 
-// A known renamed Word file still exports DOCX; explicit Office formats keep
-// their own meaning (in particular, DOCM must not be treated as a renamed DOCX).
+// Known renamed files keep their stored format; explicit Office extensions win.
+// Without either an extension or a stored format, keep the legacy DOCX default.
 function officeFileExtension(name, fileType) {
   const ext = ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase();
   const office = /^(wps|wpt|docx?|dotx?|docm|dotm|rtf|odt|et|ett|ets|xlsx?|xltx?|xlsm|xltm|xlsb|csv|pptx?|pptm|potx?|potm|ppsx?|ppsm|odp|ods|txt)$/;
-  return String(fileType || '').toLowerCase() === 'docx' && !office.test(ext) ? 'docx' : ext;
+  const stored = String(fileType || '').toLowerCase();
+  return !office.test(ext) && /^(docx?|xlsx?|pptx?|rtf|txt|odt|ods|odp)$/.test(stored) ? stored : ext || stored || 'docx';
 }
-function inspectEmbeddedOfficeParts(names, readPart) {
+function inspectEmbeddedOfficeParts(names, readPart, allEmbedded) {
   const noteRels = new Set();
   const types = names.includes('[Content_Types].xml') ? readPart('[Content_Types].xml') : '';
   for (const tag of types.match(/<(?:\w+:)?Override\b[^>]*>/g) || []) {
@@ -131,20 +135,25 @@ function inspectEmbeddedOfficeParts(names, readPart) {
     const slash = part.lastIndexOf('/');
     if (part) noteRels.add(part.slice(0, slash + 1) + '_rels/' + part.slice(slash + 1) + '.rels');
   }
-  for (const name of names) {
-    if (noteRels.has(name) || /^(word\/_rels\/(footnotes|endnotes|comments)\.xml|xl\/worksheets\/_rels\/[^/]+\.xml)\.rels$/.test(name)) {
-      const relationships = readPart(name).match(/<(?:\w+:)?Relationship\b[^>]*>/g) || [];
-      if (relationships.some(rel => /\bType\s*=\s*["'][^"']*\/(package|oleObject)["']/.test(rel)
-          && !/\bTargetMode\s*=\s*["']External["']/i.test(rel))) return 'embedded';
-    }
-    if (/^word\/[^/]+\.xml$/.test(name)) {
-      const objects = readPart(name).match(/<(?:\w+:)?object\b[^>]*>[\s\S]*?<\/(?:\w+:)?object>/g) || [];
-      if (objects.some(object => /<(?:\w+:)?OLEObject\b/.test(object) && !/<(?:\w+:)?imagedata\b/.test(object))) return 'embedded';
-    }
+  const objectParts = [];
+  // Relationships are small and establish both risky stories and which XML
+  // parts actually need an object scan. ZIP entry order must not set priority.
+  for (const name of names.filter(name => name.endsWith('.rels'))) {
+    const relationships = readPart(name).match(/<(?:\w+:)?Relationship\b[^>]*>/g) || [];
+    if (!relationships.some(rel => /\bType\s*=\s*["'][^"']*\/(package|oleObject)["']/.test(rel)
+        && !/\bTargetMode\s*=\s*["']External["']/i.test(rel))) continue;
+    if (allEmbedded || noteRels.has(name) || /^(word\/_rels\/(footnotes|endnotes|comments)\.xml|xl\/worksheets\/_rels\/[^/]+\.xml)\.rels$/.test(name)) return 'embedded';
+    if (/^word\/_rels\/[^/]+\.xml\.rels$/.test(name)) objectParts.push(name.replace('/_rels/', '/').slice(0, -5));
+  }
+  for (const name of objectParts) {
+    if (!names.includes(name)) continue;
+    const objects = readPart(name).match(/<(?:\w+:)?object\b[^>]*>[\s\S]*?<\/(?:\w+:)?object>/g) || [];
+    if (objects.some(object => /<(?:\w+:)?OLEObject\b/.test(object) && !/<(?:\w+:)?imagedata\b/.test(object))) return 'embedded';
   }
   return '';
 }
 function embeddedOfficeReadOnlyReason(url) {
+  const allEmbedded = !prepareEmbeddedOfficeImports();
   let zip;
   try {
     zip = css.packages.zip.ZipFileAccess.createWithURL(context, url);
@@ -166,7 +175,7 @@ function embeddedOfficeReadOnlyReason(url) {
         }
         return text;
       } finally { if (stream) try { stream.closeInput(); } catch (e) {} releaseUno(stream); }
-    });
+    }, allEmbedded);
   } catch (e) {
     // Inspection is best-effort: a damaged/large package keeps the existing open
     // behavior, with a diagnostic. It is never presented as verified preservation.

@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Installationsanleitung",
   formatReadOnly: {
     embedded: "Diese Datei enthält eine eingebettete Datei, die beim Speichern hier nicht erhalten bleibt. Sie können sie hier lesen und in Word oder Excel bearbeiten.",
-    macros: "Dateien mit Makros können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
-    other: "Dateien in diesem Format können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
+    macros: "Diese Datei enthält Makros und kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten öffnen Sie sie in Word, Excel oder PowerPoint.",
+    other: "Dieses Format kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten speichern Sie es zuerst mit Office oder WPS als .docx, .xlsx oder .pptx.",
   },
 }

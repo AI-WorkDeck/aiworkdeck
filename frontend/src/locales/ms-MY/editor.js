@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Panduan pemasangan",
   formatReadOnly: {
     embedded: "Fail ini mengandungi fail terbenam yang tidak dapat dikekalkan apabila disimpan di sini. Anda boleh membacanya di sini dan menyuntingnya dalam Word atau Excel.",
-    macros: "Fail yang mengandungi makro boleh dibaca di sini, tetapi tidak boleh disunting atau disimpan.",
-    other: "Fail dalam format ini boleh dibaca di sini, tetapi tidak boleh disunting atau disimpan.",
+    macros: "Fail ini mengandungi makro dan hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, buka dalam Word, Excel atau PowerPoint.",
+    other: "Format ini hanya boleh dibaca di sini, bukan disimpan. Untuk menyuntingnya, gunakan Office atau WPS dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
   },
 }

@@ -141,11 +141,11 @@ test('failed reload and author-only updates retain the current read-only guard',
   }
 })
 
-test('a name without an extension needs known DOCX metadata to stay editable', () => {
+test('a name without an extension keeps the legacy editable DOCX default', () => {
   for(const fileType of [undefined,'docx']) {
     const h=harness()
     const r=h.run({bytes:[1],name:'Contract',fileType})
-    assert.equal(r.readOnlyReason,fileType?'':'format')
-    assert.equal(h.calls.find(c=>c[0]==='args')[1].find(p=>p.Name==='ReadOnly').Value,!fileType)
+    assert.equal(r.readOnlyReason,'')
+    assert.equal(h.calls.find(c=>c[0]==='args')[1].find(p=>p.Name==='ReadOnly').Value,false)
   }
 })

@@ -4,6 +4,8 @@
 export function isOfficeSaveSupported(name, fileType) {
   if (/\.(docx?|xlsx?|pptx?|rtf|txt|odt|ods|odp)$/i.test(String(name || ''))) return true
   const ext = ((String(name || '').match(/\.([A-Za-z0-9]+)$/) || [])[1] || '').toLowerCase()
-  return String(fileType || '').toLowerCase() === 'docx'
-    && !/^(wps|wpt|docx?|dotx?|docm|dotm|rtf|odt|et|ett|ets|xlsx?|xltx?|xlsm|xltm|xlsb|csv|pptx?|pptm|potx?|potm|ppsx?|ppsm|odp|ods|txt)$/.test(ext)
+  const stored = String(fileType || '').toLowerCase()
+  const office = /^(wps|wpt|docx?|dotx?|docm|dotm|rtf|odt|et|ett|ets|xlsx?|xltx?|xlsm|xltm|xlsb|csv|pptx?|pptm|potx?|potm|ppsx?|ppsm|odp|ods|txt)$/
+  const resolved = !office.test(ext) && /^(docx?|xlsx?|pptx?|rtf|txt|odt|ods|odp)$/.test(stored) ? stored : ext || stored || 'docx'
+  return /^(docx?|xlsx?|pptx?|rtf|txt|odt|ods|odp)$/.test(resolved)
 }

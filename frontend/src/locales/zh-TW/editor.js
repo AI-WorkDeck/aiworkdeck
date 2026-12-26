@@ -1165,8 +1165,8 @@ export default {
   "noEditorDownload": "下載桌面版",
   "noEditorGuide": "安裝說明",
   formatReadOnly: {
-    embedded: "此檔案含有在這裡儲存時無法保留的嵌入檔案，可在這裡閱讀，請用 Word 或 Excel 編輯。",
-    macros: "含巨集的檔案可在此閱讀，不能編輯或儲存。",
-    other: "此格式的檔案可在此閱讀，不能編輯或儲存。",
+    embedded: "這個檔案裡嵌入的檔案在這裡儲存會遺失，所以只能閱讀。要修改，請用 Word 或 Excel 開啟。",
+    macros: "這個檔案帶有巨集，在這裡只能閱讀，不能儲存。要修改，請用 Word、Excel 或 PowerPoint 開啟。",
+    other: "這種格式在這裡只能閱讀，不能儲存。要修改，請先用 Office 或 WPS 另存為 .docx、.xlsx 或 .pptx。",
   },
 }

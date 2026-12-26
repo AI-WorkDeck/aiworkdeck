@@ -1135,7 +1135,7 @@ export default {
   noEditorGuide: 'Installation guide',
   formatReadOnly: {
     embedded: "This file contains an embedded file that cannot be kept when saving here. You can read it here and edit it in Word or Excel.",
-    macros: "Files with macros can be read here, but cannot be edited or saved.",
-    other: "This file format can be read here, but cannot be edited or saved.",
+    macros: "This file has macros and can only be read here, not saved. To edit it, open it in Word, Excel or PowerPoint.",
+    other: "This format can only be read here, not saved. To edit it, first use Office or WPS to save it as .docx, .xlsx or .pptx.",
   },
 }

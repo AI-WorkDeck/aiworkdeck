@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "설치 안내",
   formatReadOnly: {
     embedded: "이 파일에는 여기서 저장할 때 유지할 수 없는 포함된 파일이 있습니다. 여기서 읽고 Word 또는 Excel에서 편집할 수 있습니다.",
-    macros: "매크로가 포함된 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
-    other: "이 형식의 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
+    macros: "이 파일에는 매크로가 있어 여기서는 읽기만 가능하며 저장할 수 없습니다. 편집하려면 Word, Excel 또는 PowerPoint에서 여세요.",
+    other: "이 형식은 여기서 읽기만 가능하며 저장할 수 없습니다. 편집하려면 먼저 Office 또는 WPS에서 .docx, .xlsx 또는 .pptx로 저장하세요.",
   },
 }

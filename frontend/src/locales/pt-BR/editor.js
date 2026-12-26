@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Guia de instalação",
   formatReadOnly: {
     embedded: "Este arquivo contém um arquivo incorporado que não pode ser mantido ao salvar aqui. Você pode lê-lo aqui e editá-lo no Word ou Excel.",
-    macros: "Arquivos com macros podem ser lidos aqui, mas não podem ser editados nem salvos.",
-    other: "Arquivos neste formato podem ser lidos aqui, mas não podem ser editados nem salvos.",
+    macros: "Este arquivo contém macros e aqui só pode ser lido, não salvo. Para editá-lo, abra-o no Word, Excel ou PowerPoint.",
+    other: "Este formato aqui só pode ser lido, não salvo. Para editá-lo, primeiro use o Office ou WPS para salvá-lo como .docx, .xlsx ou .pptx.",
   },
 }

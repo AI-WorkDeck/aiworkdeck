@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Panduan pemasangan",
   formatReadOnly: {
     embedded: "File ini berisi file tertanam yang tidak dapat dipertahankan saat disimpan di sini. Anda dapat membacanya di sini dan mengeditnya di Word atau Excel.",
-    macros: "File dengan makro dapat dibaca di sini, tetapi tidak dapat diedit atau disimpan.",
-    other: "File dalam format ini dapat dibaca di sini, tetapi tidak dapat diedit atau disimpan.",
+    macros: "File ini berisi makro dan hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, buka di Word, Excel atau PowerPoint.",
+    other: "Format ini hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, gunakan Office atau WPS terlebih dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
   },
 }

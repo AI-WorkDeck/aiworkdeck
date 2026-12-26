@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Guide d’installation",
   formatReadOnly: {
     embedded: "Ce fichier contient un fichier incorporé qui ne peut pas être conservé lors de l’enregistrement ici. Vous pouvez le lire ici et le modifier dans Word ou Excel.",
-    macros: "Les fichiers contenant des macros peuvent être consultés ici, mais pas modifiés ni enregistrés.",
-    other: "Les fichiers de ce format peuvent être consultés ici, mais pas modifiés ni enregistrés.",
+    macros: "Ce fichier contient des macros. Vous pouvez le lire ici, mais pas l’enregistrer. Pour le modifier, ouvrez-le dans Word, Excel ou PowerPoint.",
+    other: "Ce format est accessible ici en lecture seule, sans enregistrement. Pour le modifier, utilisez d’abord Office ou WPS pour l’enregistrer au format .docx, .xlsx ou .pptx.",
   },
 }

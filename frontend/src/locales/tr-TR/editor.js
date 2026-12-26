@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Kurulum kılavuzu",
   formatReadOnly: {
     embedded: "Bu dosya, burada kaydedildiğinde korunamayan bir gömülü dosya içeriyor. Dosyayı burada okuyabilir, Word veya Excel’de düzenleyebilirsiniz.",
-    macros: "Makro içeren dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
-    other: "Bu biçimdeki dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
+    macros: "Bu dosya makro içeriyor ve burada yalnızca okunabilir, kaydedilemez. Düzenlemek için Word, Excel veya PowerPoint ile açın.",
+    other: "Bu biçim burada yalnızca okunabilir, kaydedilemez. Düzenlemek için önce Office veya WPS ile .docx, .xlsx veya .pptx olarak kaydedin.",
   },
 }

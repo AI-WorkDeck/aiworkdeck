@@ -11,7 +11,7 @@ function setup({ fail = false, ignored = false } = {}) {
   const calls = [], config = { ExcelToCalc: true, WinWordToWriter: true }
   const scope = { context: { getServiceManager: () => ({ createInstanceWithContext: () => ({
     createInstanceWithArguments(service, args) {
-      calls.push(['config', args[0].Value]); if (fail) throw Error('configuration unavailable')
+      calls.push(['config', args[0].Value]); if (fail === true || fail === 'once' && calls.filter(x => x[0] === 'config').length === 1) throw Error('configuration unavailable')
       return { replaceByName(k,v) { calls.push(['set',k,v]); if (!ignored) config[k] = v }, commitChanges() { calls.push(['commit']) }, getByName: k => config[k] }
     }
   }) }) }, mkProp: (Name,Value) => ({Name,Value}), log: m => calls.push(['log',m]), errStr: String,
@@ -31,10 +31,12 @@ test('every component load sets both import flags before opening, then reuses th
   assert.equal(h.calls.filter(x => x[0] === 'commit').length,1)
   assert.equal((source.match(/desktop\.loadComponentFromURL\(/g)||[]).length,1, 'no load may bypass the common initialization')
 })
-for (const option of [{fail:true},{ignored:true}]) test(`configuration failure cannot open an unsafe editable document: ${JSON.stringify(option)}`, () => {
+for (const option of [{fail:true},{ignored:true},{fail:'once'}]) test(`failed settings log, open and retry on the next load: ${JSON.stringify(option)}`, () => {
   const h=setup(option)
-  assert.throws(() => h.scope.loadOfficeComponent('file:///one.docx','_default',0,[]))
-  assert.equal(h.calls.some(x => x[0] === 'load'),false)
+  assert.equal(h.scope.loadOfficeComponent('private:factory/swriter','_default',0,[]),'model')
+  assert.equal(h.scope.loadOfficeComponent('file:///ordinary.docx','_default',0,[]),'model')
+  assert.equal(h.calls.filter(x => x[0] === 'config').length,2)
+  assert.equal(h.calls.filter(x => x[0] === 'load').length,2)
   assert.ok(h.calls.some(x => x[0] === 'log'))
 })
 test('unsupported export names never reach storeToURL', () => {
@@ -46,7 +48,7 @@ test('unsupported export names never reach storeToURL', () => {
   assert.equal(run({name:'sample.docx'}).success,true)
   assert.equal(run({name:'Contract.docx.bak',fileType:'docx'}).success,true)
   assert.equal(run({name:'Contract',fileType:'docx'}).success,true)
-  assert.equal(run({name:'Contract'}).code,'UNSUPPORTED_EXPORT_FORMAT')
+  assert.equal(run({name:'Contract'}).success,true)
 })
 
 test('known lossy embedded stories are identified before loading; ordinary and chart packages stay editable', () => {
@@ -59,8 +61,8 @@ test('known lossy embedded stories are identified before loading; ordinary and c
   assert.equal(check({'word/_rels/footnotes.xml.rels':rel.replace('Target=', 'TargetMode="External" Target=')}),'','external links are not embedded packages')
   for(const part of ['word/_rels/document.xml.rels','word/_rels/header1.xml.rels','word/_rels/footer1.xml.rels','ppt/slides/_rels/slide1.xml.rels','xl/charts/_rels/chart1.xml.rels']) assert.equal(check({[part]:rel}),'',part)
   assert.equal(check({'[Content_Types].xml':'<Types><Override PartName="/custom/notes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>', 'custom/_rels/notes.xml.rels':rel}),'embedded','note part names come from package content types')
-  assert.equal(check({'word/document.xml':'<w:object><v:shape/><o:OLEObject/></w:object>'}),'embedded')
-  assert.equal(check({'word/document.xml':'<w:object><v:shape><v:imagedata r:id="p"/></v:shape><o:OLEObject/></w:object>'}),'')
+  assert.equal(check({'word/_rels/document.xml.rels':rel,'word/document.xml':'<w:object><v:shape/><o:OLEObject/></w:object>'}),'embedded')
+  assert.equal(check({'word/_rels/document.xml.rels':rel,'word/document.xml':'<w:object><v:shape><v:imagedata r:id="p"/></v:shape><o:OLEObject/></w:object>'}),'')
 })
 
 test('a renamed Word file keeps its known fileType, but explicit macro/template extensions stay read-only', async () => {
@@ -80,7 +82,7 @@ test('inspection failures and entry/time limits keep existing open behavior with
   for(const mode of ['failure','entries','time']) {
     const messages=[];let clock=0
     const run=vm.runInNewContext('('+fn+')', {
-      context:{}, css:{packages:{zip:{ZipFileAccess:{createWithURL(){
+      prepareEmbeddedOfficeImports:()=>true, context:{}, css:{packages:{zip:{ZipFileAccess:{createWithURL(){
         if(mode==='failure')throw Error('cannot inspect')
         return {getElementNames:()=>mode==='entries'?Array(20001).fill('x'):['word/document.xml']}
       }}}}},
@@ -90,5 +92,55 @@ test('inspection failures and entry/time limits keep existing open behavior with
     assert.equal(run('file:///document.docx'),'')
     assert.match(messages[0],/inspection skipped/)
     assert.match(messages[0],mode==='failure'?/cannot inspect/:mode==='entries'?/entry limit/:/time limit/)
+  }
+})
+
+test('relationship checks precede object XML and ordinary contracts do not read document.xml', () => {
+  const { inspectEmbeddedOfficeParts: inspect }=loadWorkerFunctions(['inspectEmbeddedOfficeParts'])
+  const rel='<Relationships><Relationship Type="x/package" Target="embeddings/a.xlsx"/></Relationships>'
+  for (const names of [['word/document.xml','word/_rels/document.xml.rels','word/_rels/footnotes.xml.rels'], ['word/document.xml','word/_rels/document.xml.rels']]) {
+    const reads=[]
+    const result=inspect(names,n=>{reads.push(n); if(n==='word/document.xml') throw Error('over 16 MiB'); return names.length===3?rel:'<Relationships/>'})
+    assert.equal(result,names.length===3?'embedded':'')
+    assert.ok(!reads.includes('word/document.xml'))
+  }
+  for(const part of ['word/_rels/document.xml.rels','word/_rels/header1.xml.rels','ppt/slides/_rels/slide1.xml.rels']) {
+    assert.equal(inspect([part],()=>rel,true),'embedded','failed settings protect every embedded location')
+    assert.equal(inspect([part],()=>rel.replace('Target=', 'TargetMode="External" Target='),true),'')
+  }
+})
+test('extensionless defaults and known renamed formats match host and worker', async () => {
+  const {isOfficeSaveSupported}=await import('../../src/utils/officeSaveFormat.js')
+  for(const type of ['docx','doc','xlsx','xls','pptx','ppt','rtf','txt','odt','ods','odp',undefined]) {
+    for(const name of ['Contract','Contract.bak']) {
+      const expected=type || (name.includes('.')?'bak':'docx')
+      assert.equal(officeFileExtension(name,type),expected)
+      assert.equal(isOfficeSaveSupported(name,type),expected!=='bak')
+    }
+  }
+})
+test('all format notices give an editing route in every locale', async () => {
+  const locales=fs.readdirSync(new URL('../../src/locales/',import.meta.url)).filter(n=>fs.existsSync(new URL('../../src/locales/'+n+'/editor.js',import.meta.url)))
+  assert.equal(locales.length,20)
+  for(const locale of locales) {
+    const {default:strings}=await import('../../src/locales/'+locale+'/editor.js')
+    assert.match(strings.formatReadOnly.macros,/Word.*Excel.*PowerPoint/,locale)
+    assert.match(strings.formatReadOnly.other,/Office.*WPS.*\.docx.*\.xlsx.*\.pptx/,locale)
+    assert.match(strings.formatReadOnly.embedded,/Word.*Excel/,locale)
+  }
+})
+
+test('package inspection passes settings failure through to the all-embedded policy', () => {
+  const fn=loadWorkerFunctions(['embeddedOfficeReadOnlyReason']).embeddedOfficeReadOnlyReason.toString()
+  for(const ready of [false,true]) {
+    let checked
+    const run=vm.runInNewContext('('+fn+')', {
+      prepareEmbeddedOfficeImports:()=>ready,context:{},
+      css:{packages:{zip:{ZipFileAccess:{createWithURL:()=>({getElementNames:()=>[]})}}}},
+      inspectEmbeddedOfficeParts(names,read,allEmbedded){checked=allEmbedded;return allEmbedded?'embedded':''},
+      releaseUno(){},log(){},errStr:String
+    })
+    assert.equal(run('file:///body.docx'),ready?'':'embedded')
+    assert.equal(checked,!ready)
   }
 })

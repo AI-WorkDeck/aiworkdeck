@@ -1139,8 +1139,8 @@ export default {
   noEditorDownload: '下载桌面版',
   noEditorGuide: '安装说明',
   formatReadOnly: {
-    embedded: "此文件含有在这里保存时无法保留的嵌入文件，可在这里阅读，请用 Word 或 Excel 编辑。",
-    macros: "含宏文件可在此阅读，不能编辑或保存。",
-    other: "此格式文件可在此阅读，不能编辑或保存。",
+    embedded: "这个文件里嵌着的文件在这里保存会丢失，所以只能阅读。要修改，请用 Word 或 Excel 打开。",
+    macros: "这个文件带宏，在这里只能阅读，不能保存。要修改，请用 Word、Excel 或 PowerPoint 打开。",
+    other: "这种格式在这里只能阅读，不能保存。要修改，请先用 Office 或 WPS 另存为 .docx、.xlsx 或 .pptx。",
   },
 }

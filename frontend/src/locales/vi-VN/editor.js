@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Hướng dẫn cài đặt",
   formatReadOnly: {
     embedded: "Tệp này chứa một tệp nhúng không thể giữ lại khi lưu tại đây. Bạn có thể đọc tệp tại đây và chỉnh sửa bằng Word hoặc Excel.",
-    macros: "Có thể đọc tệp chứa macro tại đây nhưng không thể chỉnh sửa hoặc lưu.",
-    other: "Có thể đọc tệp ở định dạng này tại đây nhưng không thể chỉnh sửa hoặc lưu.",
+    macros: "Tệp này có macro nên chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, hãy mở bằng Word, Excel hoặc PowerPoint.",
+    other: "Định dạng này chỉ có thể đọc tại đây, không thể lưu. Để chỉnh sửa, trước tiên hãy dùng Office hoặc WPS để lưu thành .docx, .xlsx hoặc .pptx.",
   },
 }

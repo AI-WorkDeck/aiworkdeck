@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Installatiehandleiding",
   formatReadOnly: {
     embedded: "Dit bestand bevat een ingesloten bestand dat bij het opslaan hier niet behouden kan blijven. U kunt het hier lezen en in Word of Excel bewerken.",
-    macros: "Bestanden met macro’s kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
-    other: "Bestanden in dit formaat kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
+    macros: "Dit bestand bevat macro’s en kan hier alleen worden gelezen, niet opgeslagen. Open het in Word, Excel of PowerPoint om het te bewerken.",
+    other: "Dit formaat kan hier alleen worden gelezen, niet opgeslagen. Gebruik eerst Office of WPS om het op te slaan als .docx, .xlsx of .pptx om het te bewerken.",
   },
 }

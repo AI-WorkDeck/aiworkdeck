@@ -1166,7 +1166,7 @@ export default {
   "noEditorGuide": "Guía de instalación",
   formatReadOnly: {
     embedded: "Este archivo contiene un archivo incrustado que no se puede conservar al guardarlo aquí. Puede leerlo aquí y editarlo en Word o Excel.",
-    macros: "Los archivos con macros se pueden leer aquí, pero no editar ni guardar.",
-    other: "Los archivos de este formato se pueden leer aquí, pero no editar ni guardar.",
+    macros: "Este archivo contiene macros y aquí solo se puede leer, no guardar. Para editarlo, ábralo en Word, Excel o PowerPoint.",
+    other: "Este formato aquí solo se puede leer, no guardar. Para editarlo, primero use Office o WPS para guardarlo como .docx, .xlsx o .pptx.",
   },
 }
