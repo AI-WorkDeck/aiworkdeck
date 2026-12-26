@@ -503,11 +503,11 @@ async function request(options) {
           return;
         }
         // 完整打印网络请求失败的错误信息
-        console.error('网络请求失败:', err)
+        console.error('网络请求失败:', options.logBody === false ? ((err && err.errMsg) || '[request error omitted]') : err)
         console.error('错误详情:', {
           errMsg: err.errMsg,
           statusCode: err.statusCode,
-          data: err.data,
+          data: options.logBody === false ? '[document content omitted]' : err.data,
           header: err.header,
           cookies: err.cookies,
           requestUrl: url,
@@ -715,7 +715,8 @@ export function performPptGeneration(payload) {
     url: '/api/agent/ppt/generate',
     method: 'POST',
     data: payload,
-    logBody: payload && payload.officialPermit ? false : undefined,
+    // Always suppress request & response body logs so officialPermit can never appear in console logs.
+    logBody: false,
     header: {
       'Content-Type': 'application/json',
     },
@@ -732,7 +733,8 @@ export function retryMissingPptPages(payload) {
     url: '/api/agent/ppt/retry-missing',
     method: 'POST',
     data: payload,
-    logBody: payload && payload.officialPermit ? false : undefined,
+    // Always suppress request & response body logs: even the first 409 response carries an issued officialPermit.
+    logBody: false,
     header: {
       'Content-Type': 'application/json',
     },
