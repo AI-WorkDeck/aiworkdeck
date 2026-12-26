@@ -343,7 +343,7 @@
         "doc_get_comments",
         "doc_find_text",
         "doc_replace_at_anchor",
-        "doc_add_comment",
+        "doc_add_comments",
         "doc_undo",
         "law_search",
         "search_web",
@@ -392,7 +392,7 @@
       "offeredToolsInclude": [
         "doc_find_replace",
         "doc_get_document_text",
-        "doc_add_comment",
+        "doc_add_comments",
         "doc_undo",
         "extract_file_text",
         "todo_write",

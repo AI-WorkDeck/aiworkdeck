@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Предпросмотр пакетного изменения",
     "tabular_batch_apply": "Применить пакетное изменение",
     "tabular_batch_undo": "Отменить пакетное изменение",
+    "doc_add_comments": "Добавить примечания",
+    "office_add_comments": "Добавить примечания",
     "tabular_generate_dd_report": "Создать отчет DD в Word"
 },
   notApplied: {

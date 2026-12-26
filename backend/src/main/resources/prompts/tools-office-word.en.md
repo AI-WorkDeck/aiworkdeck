@@ -46,7 +46,8 @@ Revisions left by an earlier round: list them with `office_get_revisions`, then 
 
 ### Explanations belong in comments, never in the body
 To explain why you changed something, or to flag a spot that needs a human decision, attach
-`office_add_comment` to the relevant text; never insert explanatory prose into the body (the body
+`office_add_comments` to the relevant text, all comments in one call and without searching for each
+place first; never insert explanatory prose into the body (the body
 carries only what the document itself should say).
 Comments left by others: read with `office_get_comments`, answer with `office_update_comment` (action=reply),
 close with `office_update_comment` (action=resolve).

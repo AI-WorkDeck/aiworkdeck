@@ -102,7 +102,7 @@ class ToolDisclosurePolicyTest {
         assertTrue(docx.containsAll(List.of("doc_get_document_text", "doc_find_text", "doc_find_replace",
                         "doc_replace_at_anchor", "doc_insert_at_cursor", "doc_undo")),
                 "「通读当前文档并改两处措辞」这条链断了：" + docx);
-        assertTrue(docx.containsAll(List.of("doc_audit_structure", "doc_get_clauses", "doc_add_comment")),
+        assertTrue(docx.containsAll(List.of("doc_audit_structure", "doc_get_clauses", "doc_add_comments")),
                 "「审查合同并留批注」这条链断了：" + docx);
         assertTrue(docx.containsAll(List.of("law_search", "get_law_article", "search_web", "browse_url")),
                 "「查法条 / 查公网」这条链断了：" + docx);
@@ -335,7 +335,7 @@ class ToolDisclosurePolicyTest {
                 "slide_replace_text", "slide_set_shape_text", "slide_add_page")),
                 "pptx：" + core.get("pptx"));
         assertTrue(core.get("Word 窗格").containsAll(List.of("office_get_text", "office_search",
-                "office_replace_text", "office_replace_batch", "office_insert_text", "office_add_comment",
+                "office_replace_text", "office_replace_batch", "office_insert_text", "office_add_comments",
                 "office_pass_step")), "Word 窗格：" + core.get("Word 窗格"));
         assertTrue(core.get("Excel 窗格").containsAll(List.of("office_excel_get_overview", "office_excel_get_range",
                 "office_excel_search", "office_excel_replace", "office_excel_set_values")), "Excel 窗格：" + core.get("Excel 窗格"));

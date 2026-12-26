@@ -120,7 +120,7 @@ allowed_tools:
   - doc_delete_selection
   - doc_table_set_cell
   # 批注：说明与风险提示的唯一去处
-  - doc_add_comment
+  - doc_add_comments
   - doc_update_comment
   # 标记改过的法律用语（与 office_format_text 成对，dev-board#806）
   - doc_format_selection
@@ -132,7 +132,7 @@ allowed_tools:
   - office_search
   - office_replace_text
   - office_insert_text
-  - office_add_comment
+  - office_add_comments
   - office_get_comments
   - office_get_revisions
   - office_table_read

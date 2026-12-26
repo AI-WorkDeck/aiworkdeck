@@ -154,6 +154,7 @@ public final class ToolAccessTable {
             doc_replace_at_anchor anchorId=DATA
             doc_insert_table rowsJson=DATA
             doc_add_comment anchorId=DATA
+            doc_add_comments commentsJson=DATA
             doc_update_comment commentId=DATA
             doc_delete_comment commentId=DATA
             doc_insert_note anchorId=DATA
@@ -184,6 +185,7 @@ public final class ToolAccessTable {
             office_ppt_format_chart seriesColorsJson=DATA showGrid=DATA
             office_file fileId=FILE
             office_replace_batch editsJson=DATA
+            office_add_comments commentsJson=DATA
             office_pass_step editsJson=DATA
             office_insert_table rowsJson=DATA
             office_update_comment commentId=DATA

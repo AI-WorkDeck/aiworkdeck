@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Batchbewerking voorvertonen",
     "tabular_batch_apply": "Batchbewerking toepassen",
     "tabular_batch_undo": "Batchbewerking ongedaan maken",
+    "doc_add_comments": "Opmerkingen toevoegen",
+    "office_add_comments": "Opmerkingen toevoegen",
     "tabular_generate_dd_report": "Word DD-rapport genereren"
 },
   notApplied: {

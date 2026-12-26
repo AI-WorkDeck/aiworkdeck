@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Prévisualiser la modification en lot",
     "tabular_batch_apply": "Appliquer la modification en lot",
     "tabular_batch_undo": "Annuler la modification en lot",
+    "doc_add_comments": "Ajouter des commentaires",
+    "office_add_comments": "Ajouter des commentaires",
     "tabular_generate_dd_report": "Générer le rapport DD Word"
 },
   notApplied: {

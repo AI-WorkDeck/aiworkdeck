@@ -52,7 +52,7 @@ public final class WebClientToolSurface {
             // 表格
             "doc_table_insert", "doc_table_set_cell", "doc_table_delete",
             // 批注与修订
-            "doc_add_comment", "doc_update_comment", "doc_delete_comment", "doc_revisions",
+            "doc_add_comment", "doc_add_comments", "doc_update_comment", "doc_delete_comment", "doc_revisions",
             // 证据链接（经 EvidenceAnchorService 在编辑器里套书签与超链接）
             "doc_link_evidence");
 

@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "معاينة التعديل الجماعي",
     "tabular_batch_apply": "تطبيق التعديل الجماعي",
     "tabular_batch_undo": "التراجع عن التعديل الجماعي",
+    "doc_add_comments": "إضافة تعليقات",
+    "office_add_comments": "إضافة تعليقات",
     "tabular_generate_dd_report": "إنشاء تقرير الفحص القانوني Word"
 },
   notApplied: {

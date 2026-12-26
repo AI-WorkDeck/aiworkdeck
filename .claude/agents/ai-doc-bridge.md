@@ -7,6 +7,14 @@ description: AI↔文档编辑桥接领域。任务涉及 doc_*/sheet_*/slide_* 
 
 职责边界：AI 侧发出编辑指令 → 编辑器执行 的整条链路。不含编辑器内核本身（那是 doc-editor 领域），不含对话编排（ai-chat 领域）。
 
+## 一次写入多条批注（dev-board#2826，2026-12-26）
+
+- `office_add_comments` / `doc_add_comments`（`commentsJson` = `[{anchorText, comment}]`，一批最多 20 条）省的是**模型往返**：后端 `CommentBatch` 收到整批后仍逐条下发原有的单条命令 `add_comment`。所以没有新的插件/编辑器命令，旧版插件照常可用；批注一条条出现；停止在两条之间生效，已写的都是完整批注；一条失败只算它自己。**不要改成一条新的批量 command**，那样旧插件会报不支持。
+- 窗口没有回应时（回执以 `OfficeBridgeService.TIMEOUT_PREFIX` 开头）整批停下并在 `notWritten` 写明没写的序号，不逐条干等。
+- 桌面侧按 `anchorText` 自己定位：0 处或多处都让这一条失败（不猜位置），模型不用先 `doc_find_text`。Word / WPS 侧挂在第一处，回执 `totalMatches` 大于 1 时在 `notes` 提示核对；旧版插件没有这个字段，视为 1。
+- 撤销：一条批注一步（Word / WPS / 桌面都是），桌面「撤销本次 AI 修改」一次撤回整轮。
+- 提示词同样是成本：合同审查 skill 的第 3 步原先只写了桌面的「先查找拿 anchorId」，Word 会话里模型照做，每条批注先单独 `office_search` 一轮。写步骤时两个宿主都要写清楚。
+
 ## PPT/Excel 工具面（office-tier1，2026-11-12）
 
 - 评测：`scripts/eval/model-matrix.mjs` 支持 `hostState: pptx:<夹具>` / `xlsx:<夹具>`（默认宿主 案件汇报.pptx / 案件台账.xlsx），outcomeCheck 里 `ctx.pptx(buf)` / `ctx.xlsx(buf)`（`scripts/eval/office-xml.mjs`）、`ctx.hostBytes(name)`；句集 `scripts/eval/sentences/office-18.json`，夹具由 `fixtures/make_office_fixtures.py` 生成。基线（Bailian cn cheap，每句 4 次）：origin/master DeepSeek 52/72、Qwen 42/72 → 本分支 62/72、63/72。

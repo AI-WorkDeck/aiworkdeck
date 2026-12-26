@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "ดูตัวอย่างการแก้ไขแบบกลุ่ม",
     "tabular_batch_apply": "ใช้การแก้ไขแบบกลุ่ม",
     "tabular_batch_undo": "เลิกทำการแก้ไขแบบกลุ่ม",
+    "doc_add_comments": "เพิ่มความคิดเห็น",
+    "office_add_comments": "เพิ่มความคิดเห็น",
     "tabular_generate_dd_report": "สร้างรายงาน DD ไฟล์ Word"
 },
   notApplied: {

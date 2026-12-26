@@ -69,8 +69,15 @@ Review or revision does not authorize formal issuance: without user instructions
 
 ## Step 3: apply (in batches of 6-10 per turn)
 
-- Collect several anchorIds with `doc_find_text` in one turn, then output several `doc_replace_at_anchor` +
-  `doc_add_comment` calls **in the same turn**. One change per turn burns the step budget on round trips.
+- **Hand in all comments at once**: when the six passes are done and the comments are ready, write them with one
+  `doc_add_comments` call (`office_add_comments` in the Word / WPS pane), at most 20 per call. Copy `anchorText` straight
+  from the text you read, a passage that occurs only once; **do not search for each place first**. If the receipt lists
+  items under `failed`, resend only those.
+- Changes to the body: collect several anchorIds with `doc_find_text` in one turn, then output several
+  `doc_replace_at_anchor` calls **in the same turn**; in the Word / WPS pane submit them with one `office_replace_batch`
+  call, no search first. One change per turn burns time and money on round trips.
+- The text stays in the context once read; do not read it again. Write the task list once at the start and tick it off
+  once at the end; do not spend a turn on ticking (every turn resends all the material).
 - An anchorId covers only matches[].text; paragraph/context are only for locating it. Do not copy text outside the anchor into newText. For a whole-paragraph rewrite, obtain a complete paragraph anchor or use `doc_modify_paragraph`. Copy unchanged text **verbatim** within the replacement range (the engine diffs character by character; incidental polishing turns a
   sentence into a delete-and-rewrite).
 - Each change carries one comment: issue + authority (statute / clause) + why this wording. Risk points you do not change
@@ -81,7 +88,7 @@ Review or revision does not authorize formal issuance: without user instructions
 
 ## Step 4: deliver (`<final>`)
 
-Verify after the last body/structural edit: use `doc_get_document_text` to read all changes and adjacent paragraphs, paging to the end. Check heading breaks, numbering, duplicate or incomplete text and factual as-of dates; fix and read again. The initial audit or earlier edit receipts cannot replace this final check.
+If you only added comments and did not touch the body, the comment receipt is the check; do not read the document again. If you changed the body, verify after the last body/structural edit: use `doc_get_document_text` to read all changes and adjacent paragraphs, paging to the end. Check heading breaks, numbering, duplicate or incomplete text and factual as-of dates; fix and read again. The initial audit or earlier edit receipts cannot replace this final check.
 
 One opening sentence: the position and governing-law assumption for this review (and any extra handling, such as author
 attribution). Then a categorized list, one line per item: clause number + issue + disposition (revised / comment only / to

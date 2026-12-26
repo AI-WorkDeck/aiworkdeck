@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Xem trước sửa hàng loạt",
     "tabular_batch_apply": "Áp dụng sửa hàng loạt",
     "tabular_batch_undo": "Hoàn tác sửa hàng loạt",
+    "doc_add_comments": "Thêm bình luận",
+    "office_add_comments": "Thêm bình luận",
     "tabular_generate_dd_report": "Tạo báo cáo DD Word"
 },
   notApplied: {
@@ -557,7 +559,7 @@ export default {
     "gridSize": "Bảng {rows} × {cols}",
     "linkTitle": "Liên kết \"{sel}\"",
     "commentTitle": "Nhận xét về \"{sel}\"",
-    "commentTitleNoSel": "Thêm nhận xét",
+    "commentTitleNoSel": "Thêm bình luận",
     "linkPlaceholder": "https://",
     "commentPlaceholder": "Nội dung nhận xét",
     "cancel": "Hủy",

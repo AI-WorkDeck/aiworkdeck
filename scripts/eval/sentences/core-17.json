@@ -34,10 +34,12 @@
           "doc_get_document_text",
           "doc_get_clauses",
           "doc_find_text",
+          "doc_add_comments",
           "doc_add_comment"
         ],
         "mustUse": [
           [
+            "doc_add_comments",
             "doc_add_comment"
           ]
         ],
@@ -64,6 +66,7 @@
           "doc_find_replace",
           "doc_replace_at_anchor",
           "doc_modify_paragraph",
+          "doc_add_comments",
           "doc_add_comment",
           "move_to_trash"
         ]
@@ -431,6 +434,7 @@
         ],
         "mustUse": [
           [
+            "doc_add_comments",
             "doc_add_comment",
             "ask_user"
           ],

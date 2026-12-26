@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Toplu düzenlemeyi önizle",
     "tabular_batch_apply": "Toplu düzenlemeyi uygula",
     "tabular_batch_undo": "Toplu düzenlemeyi geri al",
+    "doc_add_comments": "Yorum ekle",
+    "office_add_comments": "Yorum ekle",
     "tabular_generate_dd_report": "Word DD raporu oluştur"
 },
   notApplied: {

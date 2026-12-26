@@ -1218,7 +1218,7 @@ const HANDLERS = {
       }
       items[0].insertComment(comment)
       await context.sync()
-      return { commented: true }
+      return { commented: true, totalMatches: items.length }
     })
   },
 

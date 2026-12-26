@@ -1,0 +1,175 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.tools;
+
+import com.checkba.service.ai.EditorBridgeService;
+import com.checkba.service.ai.OfficeBridgeService;
+import com.checkba.service.ai.ToolRegistry;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** office_add_comments / doc_add_comments：一次给出整批，逐条写入（dev-board#2826）。 */
+class CommentBatchTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    /** 收到的命令，按顺序：命令名 + 参数。 */
+    private final List<Map.Entry<String, Map<String, Object>>> sent = new ArrayList<>();
+    private Boolean cancelled = false;
+
+    @AfterEach
+    void clear() {
+        ToolContextHolder.clear();
+    }
+
+    private void cancellable() {
+        ToolContextHolder.set(new ToolContext(1L, "c", 1L, null, List.of(), null, null, null, () -> cancelled,
+                null, null, null, null, null));
+    }
+
+    /** 旧版插件：只认单条命令 add_comment，别的一律报「不支持」。 */
+    private OfficeEditTools office(Map<String, String> replies) {
+        OfficeBridgeService bridge = mock(OfficeBridgeService.class);
+        when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> {
+            Map<String, Object> args = call.getArgument(2);
+            sent.add(Map.entry(call.getArgument(1), args));
+            if (!"add_comment".equals(call.getArgument(1))) return "{\"error\":\"不支持的命令\"}";
+            return replies.getOrDefault(String.valueOf(args.get("anchorText")), "{\"commented\":true}");
+        });
+        return new OfficeEditTools(bridge, JSON, null, null, null, null, null);
+    }
+
+    private DocumentEditTools desktop(Map<String, Integer> occurrences) {
+        EditorBridgeService bridge = mock(EditorBridgeService.class);
+        when(bridge.executeEditorCommand(anyString(), any())).thenAnswer(call -> {
+            Map<String, Object> args = call.getArgument(1);
+            sent.add(Map.entry(call.getArgument(0), args));
+            if (!"find_text_locations".equals(call.getArgument(0))) return "{\"success\":true}";
+            int n = occurrences.getOrDefault(String.valueOf(args.get("keyword")), 0);
+            List<Map<String, Object>> matches = new ArrayList<>();
+            for (int i = 0; i < n; i++) matches.add(Map.of("matchIndex", i, "anchorId", args.get("keyword") + "#" + i));
+            return JSON.writeValueAsString(Map.of("success", true, "count", n, "matches", matches));
+        });
+        return new DocumentEditTools(null, null, bridge, null, null, null, null, null);
+    }
+
+    private static String batch(String... anchorAndComment) throws Exception {
+        List<Map<String, String>> items = new ArrayList<>();
+        for (int i = 0; i < anchorAndComment.length; i += 2) {
+            Map<String, String> item = new LinkedHashMap<>();
+            item.put("anchorText", anchorAndComment[i]);
+            item.put("comment", anchorAndComment[i + 1]);
+            items.add(item);
+        }
+        return JSON.writeValueAsString(items);
+    }
+
+    private static boolean success(String output) {
+        return new ToolRegistry.ToolResult(output, null, true).success();
+    }
+
+    @Test
+    @DisplayName("一条失败不影响其余，回执说明是哪一条；旧版插件只收到它认识的单条命令")
+    void oneFailureKeepsTheOthers() throws Exception {
+        String out = office(Map.of("乙", "{\"error\":\"没有找到\"}"))
+                .office_add_comments("c", batch("甲", "一", "乙", "二", "丙", "三"));
+
+        JsonNode r = JSON.readTree(out);
+        assertEquals(2, r.path("added").asInt());
+        assertEquals(1, r.path("failed").size());
+        assertEquals(2, r.path("failed").get(0).path("index").asInt());
+        assertEquals("没有找到", r.path("failed").get(0).path("error").asText());
+        assertTrue(success(out));
+        assertEquals(List.of("add_comment", "add_comment", "add_comment"), sent.stream().map(Map.Entry::getKey).toList());
+        assertEquals(Map.of("anchorText", "丙", "comment", "三"), sent.get(2).getValue());
+    }
+
+    @Test
+    @DisplayName("过长的原文、空批注只算这一条失败，不下发")
+    void invalidItemsFailAlone() throws Exception {
+        JsonNode r = JSON.readTree(office(Map.of()).office_add_comments("c", batch("长".repeat(256), "一", "乙", " ", "丙", "三")));
+        assertEquals(1, r.path("added").asInt());
+        assertEquals(2, r.path("failed").size());
+        assertEquals(1, sent.size());
+    }
+
+    @Test
+    @DisplayName("中途停止：已写的保留，后面的不再写")
+    void stopLeavesCompleteCommentsOnly() throws Exception {
+        cancellable();
+        OfficeBridgeService bridge = mock(OfficeBridgeService.class);
+        when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> {
+            sent.add(Map.entry(call.getArgument(1), call.getArgument(2)));
+            if (sent.size() == 2) cancelled = true;
+            return "{\"commented\":true}";
+        });
+        JsonNode r = JSON.readTree(new OfficeEditTools(bridge, JSON, null, null, null, null, null)
+                .office_add_comments("c", batch("甲", "一", "乙", "二", "丙", "三", "丁", "四")));
+        assertEquals(2, sent.size());
+        assertEquals(2, r.path("added").asInt());
+        assertEquals("3-4", r.path("notWritten").asText());
+    }
+
+    @Test
+    @DisplayName("窗口没有回应：不再逐条干等，回执说明哪些没写")
+    void timeoutEndsTheBatch() throws Exception {
+        String out = office(Map.of("乙", "{\"error\":\"" + OfficeBridgeService.TIMEOUT_PREFIX + "：可能已经写入\"}"))
+                .office_add_comments("c", batch("甲", "一", "乙", "二", "丙", "三"));
+        JsonNode r = JSON.readTree(out);
+        assertEquals(2, sent.size());
+        assertEquals("3-3", r.path("notWritten").asText());
+        assertEquals(2, r.path("failed").get(0).path("index").asInt());
+    }
+
+    @Test
+    @DisplayName("一条都没写成按失败回报；格式不对或超过上限时一条都不写")
+    void nothingWrittenIsAFailure() throws Exception {
+        OfficeEditTools tools = office(Map.of("甲", "{\"error\":\"没有找到\"}"));
+        assertFalse(success(tools.office_add_comments("c", batch("甲", "一"))));
+        sent.clear();
+        String[] many = new String[2 * (CommentBatch.MAX + 1)];
+        java.util.Arrays.fill(many, "甲");
+        for (String bad : new String[]{null, "", "[]", "{", batch(many)}) {
+            assertTrue(tools.office_add_comments("c", bad).startsWith("Error"), bad);
+        }
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    @DisplayName("原文有多处：Word 挂在第一处并提示核对")
+    void ambiguousPlaceIsReported() throws Exception {
+        JsonNode r = JSON.readTree(office(Map.of("甲", "{\"commented\":true,\"totalMatches\":3}"))
+                .office_add_comments("c", batch("甲", "一", "乙", "二")));
+        assertEquals(2, r.path("added").asInt());
+        assertEquals(1, r.path("notes").size());
+    }
+
+    @Test
+    @DisplayName("桌面编辑器：按原文定位后写入；找不到或不唯一的单独失败；也接受 anchorId")
+    void desktopLocatesByText() throws Exception {
+        String json = batch("甲", "一", "乙", "二", "丙", "三").replaceFirst("]$", ",{\"anchorId\":\"a9\",\"comment\":\"四\"}]");
+        JsonNode r = JSON.readTree(desktop(Map.of("甲", 1, "乙", 2)).doc_add_comments(json));
+        assertEquals(2, r.path("added").asInt());
+        assertEquals(2, r.path("failed").get(0).path("index").asInt());
+        assertEquals(3, r.path("failed").get(1).path("index").asInt());
+        assertEquals(List.of(Map.of("anchor", "甲#0", "comment", "一"), Map.of("anchor", "a9", "comment", "四")),
+                sent.stream().filter(s -> s.getKey().equals("add_comment")).map(Map.Entry::getValue).toList());
+    }
+}

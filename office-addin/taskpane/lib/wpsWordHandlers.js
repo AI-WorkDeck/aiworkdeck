@@ -1343,11 +1343,11 @@ export const WPS_WORD_HANDLERS = {
     if (!anchorText) throw new Error('批注目标文本不能为空')
     if (!comment) throw new Error('批注内容不能为空')
     const doc = activeDoc()
-    const { range } = anchorRange(doc, anchorText, {
+    const { range, total } = anchorRange(doc, anchorText, {
       message: '未找到批注目标文本，请确认 anchorText 与文档内容精确一致'
     })
     doc.Comments.Add(range, comment)
-    return { commented: true }
+    return { commented: true, totalMatches: total }
   },
 
   // ==================== 格式（走 WPS 原生修订） ====================

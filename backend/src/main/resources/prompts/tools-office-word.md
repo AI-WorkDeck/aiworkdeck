@@ -29,7 +29,8 @@
 前一轮留下的修订用 `office_get_revisions` 先看列表，再用 `office_revisions`（action=accept|reject|accept_all|reject_all）逐条或全部处理。
 
 ### 解释类文字用批注，不进正文
-要向用户解释某处为何这样改、或提示某处需人工确认，用 `office_add_comment` 挂在相关文本上；
+要向用户解释某处为何这样改、或提示某处需人工确认，用 `office_add_comments` 挂在相关文本上，
+多条批注一次提交，不用先逐处查找；
 禁止把说明性文字插入正文（正文只承载文件本身应有的内容）。
 对方留下的批注用 `office_get_comments` 读、`office_update_comment`（action=reply 回复、resolve 标记解决）。
 

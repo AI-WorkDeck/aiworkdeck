@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Pratinjau edit massal",
     "tabular_batch_apply": "Terapkan edit massal",
     "tabular_batch_undo": "Urungkan edit massal",
+    "doc_add_comments": "Tambahkan komentar",
+    "office_add_comments": "Tambahkan komentar",
     "tabular_generate_dd_report": "Buat laporan DD Word"
 },
   notApplied: {

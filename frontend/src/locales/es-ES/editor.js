@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Previsualizar edición por lotes",
     "tabular_batch_apply": "Aplicar edición por lotes",
     "tabular_batch_undo": "Deshacer edición por lotes",
+    "doc_add_comments": "Añadir comentarios",
+    "office_add_comments": "Añadir comentarios",
     "tabular_generate_dd_report": "Generar informe DD en Word"
 },
   notApplied: {

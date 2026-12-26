@@ -154,10 +154,11 @@ public class ToolDisclosurePolicy {
             "doc_find_replace", "doc_replace_at_anchor", "doc_insert_at_cursor", "doc_start_stream",
             "doc_insert_table",
             // —— 批注与后悔药 ——
+            // 单条的 doc_add_comment / office_add_comment 不常驻：整批命令给一条也行（dev-board#2826），少占一个名额。
             // doc_get_comments 退到 revision 类目（与回复 / 解决 / 删除批注同类；「批注」「修订」等关键词会预先放回）。
             // Impress 上 doc_undo 是空操作（引擎不记撤销栈，lowa-e2e undo-redo-kinds 实测），
             // pptx 会话里 doc_restore_checkpoint 是唯一的后悔药，所以 pptx 常驻（条件核心）。
-            "doc_add_comment", "doc_undo",
+            "doc_add_comments", "doc_undo",
             // office-tier1：看真实画面（Word/PPT/Excel 通用，ClientCapabilityService 列为 kind 无关）
             "doc_view_pages",
             // V2：doc_restore_checkpoint 改为条件核心（本轮已有检查点、或 pptx 会话时由编排器补）；
@@ -182,9 +183,9 @@ public class ToolDisclosurePolicy {
             "slide_write_notes", "slide_table_set_cell",
 
             // ==================== Office 任务窗格·Word 段：7 个（T-18）====================
-            // office_pass_step 是 Word 窗格整篇大改的入口（分段过卷，dev-board#422）；office_add_comment 是审查的交付物。
+            // office_pass_step 是 Word 窗格整篇大改的入口（分段过卷，dev-board#422）；office_add_comments 是审查的交付物。
             "office_get_text", "office_search", "office_insert_text", "office_replace_text",
-            "office_replace_batch", "office_add_comment", "office_pass_step",
+            "office_replace_batch", "office_add_comments", "office_pass_step",
 
             // ==================== Office 任务窗格·Excel 段：5 个（T-18）====================
             // 三类宿主的执行器互不相通，Word 面的 office_* 在 Excel 窗格里一个都不可见，
@@ -225,7 +226,7 @@ public class ToolDisclosurePolicy {
     static {
         CATEGORIES.put("table", List.of("doc_table_", "name:doc_insert_table"));
         CATEGORIES.put("revision", List.of(
-                "name:doc_restore_checkpoint", "name:doc_get_comments", "name:doc_list_revisions", "name:doc_revisions", "name:doc_update_comment",
+                "name:doc_restore_checkpoint", "name:doc_add_comment", "name:doc_get_comments", "name:doc_list_revisions", "name:doc_revisions", "name:doc_update_comment",
                 "name:doc_delete_comment"));
         CATEGORIES.put("evidence", List.of(
                 "name:doc_link_evidence", "name:doc_list_evidence",

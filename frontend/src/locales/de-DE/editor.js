@@ -29,6 +29,8 @@ export default {
     "tabular_batch_preview": "Stapeländerung vorschauen",
     "tabular_batch_apply": "Stapeländerung anwenden",
     "tabular_batch_undo": "Stapeländerung rückgängig machen",
+    "doc_add_comments": "Kommentare hinzufügen",
+    "office_add_comments": "Kommentare hinzufügen",
     "tabular_generate_dd_report": "Word-DD-Bericht erstellen"
 },
   notApplied: {
