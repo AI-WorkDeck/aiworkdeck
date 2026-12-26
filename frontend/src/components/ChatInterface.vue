@@ -2597,6 +2597,7 @@ export default {
             (name) => renameFile(props.projectId, copy.id, name),
             reviewTask.outputName,
             (refused) => reviewOutputName(file.name, [...reviewSiblingNames(file), ...refused], reviewSuffixFor(file.name)),
+            cancelled,
           )
           copy.renamed = true
           emit('files-imported', { projectId: props.projectId })

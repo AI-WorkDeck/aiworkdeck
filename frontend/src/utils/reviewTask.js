@@ -79,9 +79,9 @@ export const isNameTaken = (e) => /已存在同名|with this name already exists
 
 /**
  * 改名；名字被占（回收站里的旧稿、磁盘上没登记的文件也算）就换 nextName(已被拒的名字) 再试，最多 10 次。
- * 返回实际得到的名字；其他失败，或次数用完，抛出最后一个错。
+ * 返回实际得到的名字；其他失败、次数用完，或 stopped() 为真（这一轮已被取消，不再发改名），抛出最后一个错。
  */
-export async function renameToFreeVersion(rename, firstName, nextName) {
+export async function renameToFreeVersion(rename, firstName, nextName, stopped = () => false) {
   const refused = []
   let name = firstName
   for (;;) {
@@ -90,7 +90,7 @@ export async function renameToFreeVersion(rename, firstName, nextName) {
       return res?.data?.name || res?.name || name
     } catch (e) {
       refused.push(name)
-      if (!isNameTaken(e) || refused.length >= 10) throw e
+      if (!isNameTaken(e) || refused.length >= 10 || stopped()) throw e
       name = nextName(refused)
     }
   }
