@@ -65,6 +65,17 @@ const NOT_RESOLVED_ASKING = 'NOT DONE: no tracked change was accepted or rejecte
 const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as they are. Do not accept or reject any; go on without it. If the lawyer later says to accept or reject the tracked changes, it will run.'
 
 /**
+ * 随律师的回答一起发给模型的一行现状（律师看不到：气泡只显示所选）。上一轮的工具回执不会带进下一轮，
+ * 不写这行，模型只看到「要继续吗？——继续」，会以为窗格已经替它接受了修订，没做就说做了。
+ */
+export function answerStatus(reason, choice) {
+  if (reason !== 'resolve') return 'Status: nothing has been written to the document yet, and the task pane does not write it itself. Only say that something was changed after a tool has reported success.'
+  return choice === 'direct'
+    ? 'Status: no tracked change has been accepted or rejected yet, and the task pane does not do it itself. Call the accept or reject tool again now, then go on with the rest of the request. Only say that it was done after the tool has reported success.'
+    : 'Status: no tracked change was accepted or rejected, and they must stay as they are. Go on with the rest of the request, and say that the tracked changes are still there.'
+}
+
+/**
  * 律师最后一句话是不是自己下了「接受 / 拒绝修订」这道命令（中英文；其余语言一律先问）。
  *
  * **整条消息必须只有命令**（外加「好的」「谢谢」这类客套），不是「话里提到接受」，也不是「有一个分句是命令」：

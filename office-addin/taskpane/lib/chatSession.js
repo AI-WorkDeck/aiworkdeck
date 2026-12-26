@@ -26,7 +26,7 @@ import {
 } from './askUser.js'
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
-import { setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
+import { answerStatus, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
  * 本窗格的宿主标签，用作会话 ID 存储键的一层作用域（settings.loadConversationId）。
@@ -1545,11 +1545,12 @@ export async function answerTrackingAsk(answer) {
     banner.value = t('fileOperationStale')
     return { needSettings: false }
   }
+  const choice = index === 0 ? 'direct' : 'comments'
   const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
-  return send(formatted.prompt, {
+  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice)}\n`), {
     displayText: formatted.displayText,
     onAccepted: () => {
-      setTrackingChoice(ask.docKey, ask.reason, index === 0 ? 'direct' : 'comments')
+      setTrackingChoice(ask.docKey, ask.reason, choice)
       ask.answered = true
       ask.answer = { selected: [picked], other: '' }
     }

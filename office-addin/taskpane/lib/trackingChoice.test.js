@@ -19,7 +19,8 @@ globalThis.localStorage = {
 
 const S = await import('./chatSession.js')
 const { t } = await import('./i18n.js')
-const { setTrackingChoice, asksToResolve, wroteNothing } = await import('./trackingChoice.js')
+const { answerStatus, setTrackingChoice, asksToResolve, wroteNothing } = await import('./trackingChoice.js')
+const { parseAskUserAnswer } = await import('./askUser.js')
 const { executeCommand, commandDisplayName, documentKey } = await import('./hostBridge.js')
 
 /* ==================== 宿主 ==================== */
@@ -525,6 +526,29 @@ test('接受修订：选「不要动」就不动、不再问；律师后来自�
   assert.equal(last().tools.length, 0)
   await S.send('接受全部修订'); await until(() => got.length === 3, '三'); await idle()
   assert.deepEqual(doc.modes, ['accept'])
+})
+
+test('律师的回答带着现状一起发出：模型看得到什么都还没做，律师只看到所选', async () => {
+  const sent = async (n, host, first, i) => {
+    word('现状' + n, '应在三十日内付款。', host).install()
+    let done = 0
+    const turn = async (s) => { await s.command(...first); done++; s.end() }
+    const srv = server([turn, turn])
+    await open('3' + n); await S.send('处理一下'); await until(() => done === 1, '一'); await idle()
+    const label = last().trackingAsk.options[i]
+    await pick(i); await until(() => done === 2, '二'); await idle()
+    const { message, displayText } = srv.chats[1]
+    assert.equal(displayText, label)
+    assert.deepEqual(parseAskUserAnswer(message).selected, [label])
+    assert.match(message, /<\/ask_user_answer>$/)
+    return message
+  }
+  assert.ok((await sent(1, 'yes', ACCEPT_ALL, 0)).includes(answerStatus('resolve', 'direct')))
+  assert.ok((await sent(2, 'yes', ACCEPT_ALL, 1)).includes(answerStatus('resolve', 'comments')))
+  assert.ok((await sent(3, 'no', EDIT, 0)).includes(answerStatus('version', 'direct')))
+  assert.match(answerStatus('resolve', 'direct'), /no tracked change has been accepted or rejected yet.*Call the accept or reject tool again/)
+  assert.match(answerStatus('resolve', 'comments'), /must stay as they are/)
+  assert.match(answerStatus('version', 'direct'), /nothing has been written/)
 })
 
 test('哪些话算律师自己要求了接受 / 拒绝修订：整条消息只有命令才算', () => {
