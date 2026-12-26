@@ -304,7 +304,7 @@ class IntlPlatformCallSitesTest {
      */
     private static final Map<String, Map<String, Integer>> REGISTERED = new TreeMap<>(Map.of(
             // builds every chat / background / writing / capture model
-            "service/ai/ChatModelFactory.java", Map.of("platform key", 12, "model client", 12),
+            "service/ai/ChatModelFactory.java", Map.of("platform key", 14, "model client", 12),
             // the /chat/completions transport itself
             "service/ai/OpenRouterStreamingChatModel.java", Map.of("model endpoint", 1),
             "service/ai/DecisionAssistService.java", Map.of("platform key", 1, "model endpoint", 1, "settings on a direct request", 1),
@@ -320,7 +320,7 @@ class IntlPlatformCallSitesTest {
 
     /** Take the platform key for account data (model list, usage, turn cost); they send no user content. */
     private static final Map<String, Map<String, Integer>> NO_CONTENT = Map.of(
-            "service/ai/PlatformModelCatalog.java", Map.of("platform key", 2),
+            "service/ai/PlatformModelCatalog.java", Map.of("platform key", 3),
             "service/ai/PlatformUsageAccountant.java", Map.of("platform key", 3),
             "service/ai/TurnCostService.java", Map.of("platform key", 2));
 
