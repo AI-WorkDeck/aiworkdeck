@@ -335,6 +335,7 @@
         :accept="uploadAccept"
         @change="onFilesPicked"
       />
+      <ConsentCard v-if="consentRequired" />
       <div class="input-row">
         <textarea
           v-model="input"
@@ -379,7 +380,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, TransitionGroup } from 'vue'
 import {
-  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, notice, includeDocument, scrollSignal,
+  messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, consentRequired, askConsent, notice, includeDocument, scrollSignal,
   activateSession, send as sendMessage, stop as stopRun, newConversation,
   answerQuestion, answerAskUser, answerTrackingAsk, modelCatalog, selectedModel, chooseModel, skillList, selectedSkillIds,
   toggleSkill, loadConversationList, switchConversation, attachedFiles, toggleAttachedFile,
@@ -390,10 +391,11 @@ import {
 import { isAskUserQuestion } from '../lib/askUser.js'
 import { extractCitations } from '../lib/citations.js'
 import AskUserCard from './AskUserCard.vue'
+import ConsentCard from './ConsentCard.vue'
 import { openTransfer } from '../lib/transfer.js'
 import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName, hostFamily, crossDocTrackingOk } from '../lib/hostBridge.js'
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
-import { postDictate } from '../lib/api.js'
+import { postDictate, CONSENT_REASON } from '../lib/api.js'
 import { t } from '../lib/i18n.js'
 import { errorText } from '../lib/errorText.js'
 import { renderMarkdown } from '../lib/markdown.js'
@@ -684,6 +686,8 @@ const micAvailable = micSupported()
 /** '' | 'recording' | 'transcribing' */
 const dictState = ref('')
 let recorder = null
+let recordingFor = null
+const stillMine = (owner) => owner && owner.token === props.settings.token && owner.serverUrl === props.settings.serverUrl
 let recordTimer = null
 
 async function toggleDictation() {
@@ -693,6 +697,8 @@ async function toggleDictation() {
     return
   }
   banner.value = ''
+  // 录音属于按下麦克风的那个人：录着的时候换了账户，这段声音就不上传
+  recordingFor = { ...props.settings }
   try {
     recorder = await startRecording()
   } catch (e) {
@@ -709,14 +715,27 @@ async function finishDictation() {
   if (!recorder) { dictState.value = ''; return }
   if (recordTimer) { clearTimeout(recordTimer); recordTimer = null }
   const active = recorder
+  const owner = recordingFor
   recorder = null
   dictState.value = 'transcribing'
   try {
     const result = await active.stop()
     if (!result || result.durationMs < 300) { dictState.value = ''; return }
-    const text = await postDictate(props.settings, {
+    await transcribe(result, owner)
+  } catch (e) {
+    banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
+  } finally {
+    dictState.value = ''
+  }
+}
+
+async function transcribe(result, owner) {
+  if (!stillMine(owner)) return
+  try {
+    const text = await postDictate(owner, {
       audioBase64: result.base64, format: 'wav', durationMs: result.durationMs
     })
+    if (!stillMine(owner)) return
     if (text) {
       input.value = input.value ? input.value + text : text
       focusInput()
@@ -724,9 +743,15 @@ async function finishDictation() {
       banner.value = t('dictateEmpty')
     }
   } catch (e) {
-    banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
-  } finally {
-    dictState.value = ''
+    if (!stillMine(owner)) return
+    if (e && e.reason === CONSENT_REASON) {
+      // 同意后接着转写这段录音，不用重录
+      askConsent(async () => {
+        dictState.value = 'transcribing'
+        await transcribe(result, owner)
+        dictState.value = ''
+      })
+    } else banner.value = t('dictateFailed', { message: errorText(e, t('networkError')) })
   }
 }
 

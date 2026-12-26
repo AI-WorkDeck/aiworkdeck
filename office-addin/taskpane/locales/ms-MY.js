@@ -534,5 +534,15 @@ export default {
   "languageFollowSystem": "Ikut sistem",
   "languageSearchPlaceholder": "Cari bahasa…",
   "languageNoMatch": "Tiada bahasa yang sepadan",
-  "pausedByUser": "(Dijeda atas permintaan anda. Hantar “teruskan” untuk menyambung tugas yang sama.)"
+  "pausedByUser": "(Dijeda atas permintaan anda. Hantar “teruskan” untuk menyambung tugas yang sama.)",
+  "consentCardTitle": "Sebelum menggunakan AI platform, sila sahkan satu persetujuan pemprosesan data",
+  "consentLabel": "Persetujuan berasingan: kandungan yang dihantar kepada AI mungkin diproses di luar tanah besar China",
+  "consentNoticeTitle": "Persetujuan terhadap kemungkinan pemprosesan di luar tanah besar China",
+  "consentNoticeBody": "Laman China bersambung ke Alibaba Cloud Bailian melalui pelayan AI WorkDeck. Teks dan petikan fail yang dihantar kepada AI digunakan untuk inferens dan pengebilan; bergantung pada model yang dipilih, kandungan itu mungkin diproses di luar tanah besar China. Anda boleh menarik balik persetujuan dalam Tetapan, yang akan melumpuhkan saluran AI platform.",
+  "consentView": "Lihat notis",
+  "consentHide": "Sembunyikan notis",
+  "consentAccept": "Setuju dan teruskan",
+  "consentFailed": "Tidak dapat disimpan. Sila cuba lagi.",
+  "consentAt": "Bersetuju pada {time}",
+  "consentWithdraw": "Tarik balik persetujuan"
 }

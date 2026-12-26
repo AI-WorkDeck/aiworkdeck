@@ -534,5 +534,15 @@ export default {
   "languageFollowSystem": "Sistemi takip et",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(İsteğiniz üzerine duraklatıldı. Aynı görevi sürdürmek için “devam” yazıp gönderin.)"
+  "pausedByUser": "(İsteğiniz üzerine duraklatıldı. Aynı görevi sürdürmek için “devam” yazıp gönderin.)",
+  "consentCardTitle": "Platform yapay zekâsını kullanmadan önce bir veri işleme onayını doğrulayın",
+  "consentLabel": "Ayrı onay: Yapay zekâya gönderilen içerik Çin anakarası dışında işlenebilir",
+  "consentNoticeTitle": "Çin anakarası dışında olası işlemeye onay",
+  "consentNoticeBody": "Çin sitesi, AI WorkDeck sunucuları üzerinden Alibaba Cloud Bailian’a bağlanır. Yapay zekâya gönderilen metin ve dosya parçaları çıkarım ve faturalandırma için kullanılır; seçilen modele bağlı olarak Çin anakarası dışında işlenebilir. Onayınızı Ayarlar’dan geri çekebilirsiniz; bu durumda platformun yapay zekâ kanalı devre dışı kalır.",
+  "consentView": "Bildirimi görüntüle",
+  "consentHide": "Bildirimi gizle",
+  "consentAccept": "Kabul et ve devam et",
+  "consentFailed": "Kaydedilemedi. Lütfen tekrar deneyin.",
+  "consentAt": "Onay tarihi: {time}",
+  "consentWithdraw": "Onayı geri çek"
 }

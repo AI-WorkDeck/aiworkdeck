@@ -1,0 +1,69 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!--
+  平台 AI 跨境单独同意（dev-board#2650）：云后端拒绝发送时出现在输入框上方，文案与桌面端登录窗口同文。
+  同意绝不预设，只有用户点「同意并继续」才记；用户写好的话留在输入框里，同意后由 chatSession 接着发。
+-->
+<template>
+  <div class="consent-card" role="group" :aria-label="t('consentCardTitle')">
+    <div class="consent-title">{{ t('consentCardTitle') }}</div>
+    <div class="consent-text">{{ t('consentLabel') }}</div>
+    <div v-if="noticeOpen" class="consent-text consent-notice">{{ t('consentNoticeBody') }}</div>
+    <div class="consent-actions">
+      <button type="button" class="consent-accept" :disabled="busy" @click="accept">{{ t('consentAccept') }}</button>
+      <button type="button" class="consent-link" :aria-expanded="noticeOpen ? 'true' : 'false'" @click="noticeOpen = !noticeOpen">{{ noticeOpen ? t('consentHide') : t('consentView') }}</button>
+    </div>
+    <div v-if="failed" class="consent-error" role="alert">{{ t('consentFailed') }}</div>
+  </div>
+</template>
+
+<script setup>
+import { ref } from 'vue'
+import { t } from '../lib/i18n.js'
+import { acceptConsent } from '../lib/chatSession.js'
+
+const noticeOpen = ref(false)
+const busy = ref(false)
+const failed = ref(false)
+
+async function accept() {
+  if (busy.value) return
+  busy.value = true
+  failed.value = false
+  failed.value = !(await acceptConsent())
+  busy.value = false
+}
+</script>
+
+<style scoped>
+.consent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 10px;
+  border: 1px solid var(--awd-border);
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-surface);
+}
+.consent-title { font-size: 12.5px; font-weight: 600; color: var(--awd-text); }
+.consent-text { font-size: 12px; line-height: 1.55; color: var(--awd-text-secondary); }
+.consent-notice { padding: 8px; border-radius: var(--awd-radius-sm); background: var(--awd-bone); }
+.consent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 2px; }
+.consent-accept {
+  min-height: 28px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--awd-radius-sm);
+  background: var(--awd-primary);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.consent-accept:hover { background: var(--awd-primary-hover); }
+.consent-accept:disabled { opacity: 0.6; cursor: default; }
+.consent-link { min-height: 28px; padding: 0; border: 0; background: none; color: var(--awd-accent); font: inherit; font-size: 12px; cursor: pointer; }
+.consent-error { font-size: 12px; color: var(--awd-danger); }
+</style>
