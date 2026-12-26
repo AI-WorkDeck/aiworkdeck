@@ -316,13 +316,24 @@ class VoiceDictationServiceTest {
 
     @Test
     void bothAnswersAreReportedAsPlatformCallsOfTheTurnAndAMainlandOneIsNot() {
-        for (String site : new String[]{"overseas", "mainland"}) {
-            String tag = java.util.UUID.randomUUID().toString().replace("-", "");
-            PlatformTurnScope.run(tag, () -> {
-                try { dictate(site, "", "Meeting at nine."); } catch (Exception mainlandIsNotAskedAgain) { }
-            });
-            assertEquals(site.equals("overseas") ? java.util.List.of("gen-dictation-1", "gen-dictation-2") : java.util.List.of(),
-                    TurnGenerations.idsFor(tag), site);
+        TurnGenerations.Listener before = TurnGenerations.listener;   // a cached Spring context may have left its own
+        TurnGenerations.listener = new TurnGenerations.Listener() {
+            @Override public void keyObtained(String apiKey, String owner) { }
+            @Override public Object payerNow(String apiKey) { return "payer of " + apiKey; }
+            @Override public boolean paidBy(String tag, Object payer) { return "payer of t".equals(payer); }
+            @Override public void onPlatformCall(String tag) { }
+        };
+        try {
+            for (String site : new String[]{"overseas", "mainland"}) {
+                String tag = java.util.UUID.randomUUID().toString().replace("-", "");
+                PlatformTurnScope.run(tag, () -> {
+                    try { dictate(site, "", "Meeting at nine."); } catch (Exception mainlandIsNotAskedAgain) { }
+                });
+                assertEquals(site.equals("overseas") ? java.util.List.of("gen-dictation-1", "gen-dictation-2") : java.util.List.of(),
+                        TurnGenerations.idsFor(tag), site);
+            }
+        } finally {
+            TurnGenerations.listener = before;
         }
     }
 
