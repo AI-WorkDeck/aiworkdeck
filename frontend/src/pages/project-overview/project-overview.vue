@@ -2687,6 +2687,7 @@
 import { personalName } from '@/utils/editorAuthor.js'
 import { showLargeFileBackupBlock, OPEN_BACKUP_CONSENT_EVENT } from '@/utils/largeFileBackup.js'
 import { errorText } from '@/utils/errorToast.js'
+import { revealFailedKey } from '@/utils/windowChrome.js'
 import { showActionToast } from '@/utils/toast.js'
 import { workerText } from '@/utils/editNotApplied.js'
 import { readEditorChatContext } from '@/utils/chatEditorContext.js'
@@ -6082,7 +6083,7 @@ export default {
         }
         if (path) await host.fs.showItemInFolder(path)
       } catch (e) {
-        uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+        uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
       }
     },
     // 文件树右键「发送…」/ 菜单「文件 > 发送…」（dev-board#382）：后端解析物理路径，

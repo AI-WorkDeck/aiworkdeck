@@ -45,6 +45,12 @@ export const FILE_COMMANDS = [
   {
     id: 'file.revealInFinder',
     label: { zh: '在访达中显示', 'zh-TW': '在 Finder 中顯示', en: 'Reveal in Finder' },
+    // 访达是 mac 的叫法：Windows 叫资源管理器，Linux 叫文件管理器（dev-board#2610）。
+    // 按 state.platform 取；没给平台时沿用上面 mac 文案。
+    labelByPlatform: {
+      win32: { zh: '在资源管理器中显示', 'zh-TW': '在檔案總管中顯示', en: 'Show in Explorer' },
+      linux: { zh: '在文件管理器中显示', 'zh-TW': '在檔案管理員中顯示', en: 'Show in File Manager' },
+    },
     menu: 'file', group: 3,
     when: ['workbench', 'project'],
     run: 'wb:revealInFinder',

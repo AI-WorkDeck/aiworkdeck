@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Dateiverlauf",
   "revealInFinder": "Im Finder anzeigen",
   "revealInExplorer": "Im Explorer anzeigen",
+  "revealInFileManager": "Im Dateimanager anzeigen",
   "sendFile": "Senden…",
   "addToAiChat": "Zum AI-Chat hinzufügen",
   "delete": "Löschen",

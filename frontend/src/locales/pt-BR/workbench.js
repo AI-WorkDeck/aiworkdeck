@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Arquivo não encontrado",
   "fileNotOnDisk": "Este arquivo não está no disco",
   "revealFailed": "Não é possível mostrar no Finder",
+  "revealFailedExplorer": "Não é possível mostrar no Explorer",
+  "revealFailedFileManager": "Não é possível mostrar no gerenciador de arquivos",
   "shareFailed": "Não é possível enviar este arquivo",
   "shareUnsupported": "O envio não é compatível com este sistema",
   "shareClipboardHint": "Arquivo copiado. Alterne para o WeChat, escolha uma conversa e pressione Ctrl+V para enviar",

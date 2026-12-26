@@ -359,6 +359,8 @@ export default {
   "fileMissing": "لم يتم العثور على الملف",
   "fileNotOnDisk": "هذا الملف غير موجود على القرص",
   "revealFailed": "يتعذر العرض في Finder",
+  "revealFailedExplorer": "يتعذر العرض في Explorer",
+  "revealFailedFileManager": "يتعذر العرض في مدير الملفات",
   "shareFailed": "يتعذر إرسال هذا الملف",
   "shareUnsupported": "الإرسال غير مدعوم على هذا النظام",
   "shareClipboardHint": "تم نسخ الملف. انتقل إلى WeChat، واختر محادثة واضغط Ctrl+V للإرسال",

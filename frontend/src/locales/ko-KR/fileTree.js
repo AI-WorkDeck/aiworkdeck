@@ -66,6 +66,7 @@ export default {
   "fileHistory": "파일 기록",
   "revealInFinder": "Finder에서 보기",
   "revealInExplorer": "탐색기에서 보기",
+  "revealInFileManager": "파일 관리자에서 보기",
   "sendFile": "보내기…",
   "addToAiChat": "AI 채팅에 추가",
   "delete": "삭제",

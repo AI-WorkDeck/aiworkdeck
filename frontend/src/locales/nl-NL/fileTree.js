@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Bestandsgeschiedenis",
   "revealInFinder": "Toon in Finder",
   "revealInExplorer": "Toon in Verkenner",
+  "revealInFileManager": "Toon in bestandsbeheer",
   "sendFile": "Verzenden…",
   "addToAiChat": "Toevoegen aan AI-chat",
   "delete": "Verwijderen",

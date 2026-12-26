@@ -66,6 +66,7 @@ export default {
   "fileHistory": "這份檔案的歷史",
   "revealInFinder": "在Finder中顯示",
   "revealInExplorer": "在檔案總管中顯示",
+  "revealInFileManager": "在檔案管理員中顯示",
   "sendFile": "傳送…",
   "addToAiChat": "加入 AI 對話",
   "delete": "刪除",

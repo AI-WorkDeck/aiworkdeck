@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Không tìm thấy tệp",
   "fileNotOnDisk": "Tệp này không có trên đĩa",
   "revealFailed": "Không thể hiển thị trong Finder",
+  "revealFailedExplorer": "Không thể hiển thị trong Explorer",
+  "revealFailedFileManager": "Không thể hiển thị trong trình quản lý tệp",
   "shareFailed": "Không thể gửi tệp này",
   "shareUnsupported": "Hệ thống này không hỗ trợ gửi",
   "shareClipboardHint": "Đã sao chép tệp. Chuyển sang WeChat, chọn cuộc trò chuyện và nhấn Ctrl+V để gửi",
