@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Titel en verticale tekst",
     "VerticalTitleandText": "Verticale titel en tekst",
   },
+  "noEditorTitle": "De editor is niet geïnstalleerd. Alleen voorbeeldweergave.",
+  "noEditorNoPreviewTitle": "De editor is niet geïnstalleerd. Dit bestandstype kan niet in de browser worden weergegeven.",
+  "noEditorHow": "Download de desktop-app om documenten te bewerken. Host u de webversie zelf, installeer dan de browsereditor volgens de handleiding voor zelfhosting en laad deze pagina opnieuw.",
+  "noEditorDownload": "Desktop-app downloaden",
+  "noEditorGuide": "Installatiehandleiding",
 }

@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Titel und vertikaler Text",
     "VerticalTitleandText": "Vertikaler Titel und Text",
   },
+  "noEditorTitle": "Der Editor ist nicht installiert. Nur Vorschau möglich.",
+  "noEditorNoPreviewTitle": "Der Editor ist nicht installiert. Dieser Dateityp kann im Browser nicht angezeigt werden.",
+  "noEditorHow": "Zum Bearbeiten laden Sie die Desktop-App herunter. Wenn Sie die Webversion selbst betreiben, installieren Sie den Browser-Editor nach der Anleitung zum Selbsthosting und laden Sie diese Seite neu.",
+  "noEditorDownload": "Desktop-App herunterladen",
+  "noEditorGuide": "Installationsanleitung",
 }

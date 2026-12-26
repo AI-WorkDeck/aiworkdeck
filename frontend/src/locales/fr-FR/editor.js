@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Titre et texte vertical",
     "VerticalTitleandText": "Titre vertical et texte",
   },
+  "noEditorTitle": "L’éditeur n’est pas installé. Aperçu uniquement.",
+  "noEditorNoPreviewTitle": "L’éditeur n’est pas installé. Ce type de fichier ne peut pas être prévisualisé dans le navigateur.",
+  "noEditorHow": "Pour modifier des documents, téléchargez l’application de bureau. Si vous hébergez vous-même la version web, installez l’éditeur en suivant le guide d’auto-hébergement, puis rechargez cette page.",
+  "noEditorDownload": "Télécharger l’application de bureau",
+  "noEditorGuide": "Guide d’installation",
 }

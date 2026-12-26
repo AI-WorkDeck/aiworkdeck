@@ -50,11 +50,21 @@ function webEditorDescriptor() {
 let webEditorProbe = null
 function probeWebEditor() {
   if (!webEditorProbe) {
-    webEditorProbe = fetch(webEditorDescriptor().url, { method: 'HEAD' })
-      .then((r) => r.ok)
-      .catch(() => false)
+    webEditorProbe = checkWebEditor().catch(() => {
+      webEditorProbe = null // 请求本身失败不代表没部署，下次再探
+      return false
+    })
   }
   return webEditorProbe
+}
+// 只看状态码会误判：dev server 和 SPA 回退对不存在的路径一律回 200 + 应用首页
+// （dev-board#1940，浏览器里卡在「启动文档引擎 12%」）。编辑器页要认出画布元素，
+// 引擎文件要在且不是 HTML。
+async function checkWebEditor() {
+  const page = await fetch(webEditorDescriptor().url)
+  if (!page.ok || !(await page.text()).includes('id="qtcanvas"')) return false
+  const engine = await fetch(WEB_EDITOR_BASE + 'lowa/soffice.js', { method: 'HEAD' })
+  return engine.ok && !/text\/html/i.test(engine.headers.get('content-type') || '')
 }
 
 // Web 态的 draw.io：与 zetaoffice 同一套「探一次、缓存结果」的思路。资源是否部署

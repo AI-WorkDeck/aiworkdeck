@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Başlık ve Dikey Metin",
     "VerticalTitleandText": "Dikey Başlık ve Metin",
   },
+  "noEditorTitle": "Düzenleyici kurulu değil. Şu anda yalnızca önizleme yapılabilir.",
+  "noEditorNoPreviewTitle": "Düzenleyici kurulu değil. Bu dosya türü tarayıcıda önizlenemez.",
+  "noEditorHow": "Belgeleri düzenlemek için masaüstü uygulamasını indirin. Web sürümünü kendiniz barındırıyorsanız, kendi sunucunda barındırma kılavuzuna göre tarayıcı düzenleyicisini kurup bu sayfayı yenileyin.",
+  "noEditorDownload": "Masaüstü uygulamasını indir",
+  "noEditorGuide": "Kurulum kılavuzu",
 }

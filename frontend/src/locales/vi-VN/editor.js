@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Tiêu đề và Văn bản Dọc",
     "VerticalTitleandText": "Tiêu đề Dọc và Văn bản",
   },
+  "noEditorTitle": "Chưa cài trình soạn thảo. Hiện chỉ xem trước được.",
+  "noEditorNoPreviewTitle": "Chưa cài trình soạn thảo. Không xem trước được loại tệp này trên trình duyệt.",
+  "noEditorHow": "Để chỉnh sửa tài liệu, hãy tải ứng dụng máy tính. Nếu bạn tự lưu trữ bản web, hãy cài trình soạn thảo trên trình duyệt theo hướng dẫn tự lưu trữ rồi tải lại trang.",
+  "noEditorDownload": "Tải ứng dụng máy tính",
+  "noEditorGuide": "Hướng dẫn cài đặt",
 }

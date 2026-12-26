@@ -1133,4 +1133,9 @@ export default {
     TitleandVerticalText: '标题和竖排文字',
     VerticalTitleandText: '竖排标题与文本',
   },
+  noEditorTitle: '编辑器未安装，现在只能预览',
+  noEditorNoPreviewTitle: '编辑器未安装，这类文件暂时不能在网页里预览',
+  noEditorHow: '要编辑文档，请下载桌面版。自己部署网页版的，按自托管指南装好浏览器编辑器后刷新本页。',
+  noEditorDownload: '下载桌面版',
+  noEditorGuide: '安装说明',
 }
