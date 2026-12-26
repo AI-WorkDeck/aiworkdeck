@@ -258,10 +258,11 @@ public class AdminConfigController {
         defaults.put(KEY_OPENROUTER_BASE_URL, defaultOpenRouterBaseUrl);
 
         // AI 默认值
+        // 没人选过供应商时回空串：设置页把 AWD_CLOUD 以外的值都当成「以前选过的旧供应商」，
+        // yml 的静态默认值不是谁的选择（dev-board#2654）。平台通道照旧回报
         defaults.put(KEY_AI_ACTIVE_PROVIDER,
-                aiModelProperties.getProvider() != null
-                        ? aiModelProperties.getProvider().name()
-                        : AiModelProperties.Provider.OLLAMA.name());
+                aiModelProperties.getProvider() == AiModelProperties.Provider.AWD_CLOUD
+                        ? AiModelProperties.Provider.AWD_CLOUD.name() : "");
         // 三个模型键的默认值刻意是空串：空 = 跟随内置默认（defaultModel 回退 yml、
         // subagentModel 回退辅助模型）。这里回填 yml 的具体模型 id 会让「跟随默认」
         // 这个选项在设置页保存一次之后永久消失。
@@ -493,7 +494,8 @@ public class AdminConfigController {
                 updates.put(KEY_AI_CROSS_BORDER_CONSENT_AT, "");
                 updates.put(KEY_AI_CROSS_BORDER_CONSENT_VERSION, "");
             }
-            if (ai.getActiveProvider() != null) {
+            // 空串 = 没选过，设置页会原样送回来，不写库
+            if (ai.getActiveProvider() != null && !ai.getActiveProvider().isBlank()) {
                 // 供应商收敛成三档后要挡住旧客户端/手工请求写回已下线的档位（如 GEMINI）：
                 // 启动期迁移只在启动时跑一次，运行期写进去的坏值会一直生效到下次重启，
                 // 而 resolveProvider() 对认不出的值只 warn 一句就静默回落 yml。

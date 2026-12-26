@@ -49,6 +49,7 @@ SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:55432/checkba \
 DB_PASSWORD="$DB_PASSWORD" \
 AI_SKILLS_BUILTIN_DIR="$PWD/skills" \
 AI_PLUGINS_BUNDLED_DIR="$PWD/../official-plugins" \
+AI_MODEL_PROVIDER=awd-cloud \
   java -jar target/backend-*.jar
 cd ..
 
@@ -93,17 +94,18 @@ this folder together with the backend.
   再给同事开账号（见 [`deploy/web/README.md`](../deploy/web/README.md)）。
   The default profile runs in server mode. On first start it creates an `admin` account and prints a random initial
   password once in the startup log. Change it right away.
-- AI 在设置页里配置供应商。自备模型接口（bring-your-own-key）这条路在服务器上**不需要**登录 AI WorkDeck 账户，
-  只需要你自己服务器的用户账号。注意：这一点 2026-12-22 的实测只用**模拟模型**验证过（走通了自备接口的调用链），
-  没有用真实的模型供应商和真实密钥测过；用平台提供的模型通道、计费或账户额度仍然要登录 AI WorkDeck 账户。
+- AI 用哪种方式由后端的环境变量决定，设置页里没有这一项。上面的启动命令用的是 `AI_MODEL_PROVIDER=awd-cloud`：
+  AI 走 AI WorkDeck 账户，管理员在设置页连接账户后可用，费用从账户额度扣。
+  要用自己的 OpenRouter Key，就去掉这一行，改设 `OPENROUTER_API_KEY`，这条路不需要 AI WorkDeck 账户；
+  2026-12-22 的实测只用**模拟模型**走通过这条调用链，没有用真实的供应商和密钥测过。
+  两个都不设时，AI 不能回答，会提示管理员设置 `OPENROUTER_API_KEY`。改了环境变量要重启后端。
   服务器上不要开 `ai.mock.enabled`：它只允许 dev profile，与 prod/cloud/case/desktop 同开时后端拒绝启动。
-  没配任何模型时，AI 只回「没成功，请重试」，不会提示去配置——先到设置页配好供应商。
-  Configure the AI provider in Settings. The bring-your-own-key path does **not** require signing in to an AI WorkDeck
-  account on your server, only a user account on your own server. Caveat: this was verified on 2026-12-22 with the mock
-  model only (it exercises the bring-your-own-key call path), not with a real provider and real key. Platform-provided
-  model channels and billing still need an AI WorkDeck account. Do not enable the mock model on a server; it is
-  restricted to the `dev` profile. With no model configured the AI only says "it did not succeed, retry", without
-  pointing to Settings.
+  Environment variables of the backend decide how AI works; Settings has no field for it. The start command above uses
+  `AI_MODEL_PROVIDER=awd-cloud`: AI goes through an AI WorkDeck account, which the administrator connects in Settings, and is
+  paid from its Credits. To use your own OpenRouter key, leave that line out and set `OPENROUTER_API_KEY`; this needs no
+  AI WorkDeck account. On 2026-12-22 that path was verified with the mock model only, not with a real provider and key.
+  With neither, the AI cannot answer and asks the administrator to set `OPENROUTER_API_KEY`. Restart the backend after a
+  change. Do not enable the mock model on a server; it is restricted to the `dev` profile.
 
 ## 升级 / Updating
 
