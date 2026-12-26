@@ -605,7 +605,7 @@ launch（**启动页**）/ unlock / identity / login / newproject / **project-li
 
 **文件「发送…」（dev-board#382，2026-09-02）**：FileTree 右键（仅文件）`share-file` → overview `onShareFile` → 同一个 `/local-path` 端点 → `host.fs.shareFile(path)`（`fs:shareFile` IPC，`desktop/main/file-service.js` 的 `shareFile(platform, path, win)`）；菜单「文件 > 发送…」（`file.share` → `wb:shareFile` → `menuShareFile`）复用同一条。分平台：macOS `new ShareMenu({filePaths})` 弹系统分享面板（隔空投送/信息/邮件/微信/QQ/钉钉……都在里面，选微信后由微信自己弹对话选择器）；Windows 微信没有任何第三方接口也不是系统分享目标，退化为 PowerShell `Set-Clipboard -LiteralPath` 放剪贴板 + 按注册表拉起微信 + toast 提示 Ctrl+V；其他平台返回 `unsupported`。两个地雷：(1) 第三方分享扩展要用户在「系统设置 > 通用 > 登录项与扩展 > 共享」里勾选后才出现在面板里，未勾选时面板只有苹果自家项；(2) 被 WeChatTweak 之类 ad-hoc 重签过的微信，其 WeChatMacShare.appex 无法向 pluginkit 登记，面板里永远没有微信——排查用 `pluginkit -m -v -p com.apple.share-services`。测试 `desktop/tests/share-file.test.js`。
 
-**文件右键「加入 AI 对话」（dev-board#794 K15，2026-09-22）**：FileTree 右键（文件与文件夹都给）`add-to-ai` → overview `onAddFileToAiContext` → **先 `await this.resolveChatInterface()`** → 既有的 `addDraggedFileToAiContext`。那一步 await 是必须的：AI 面板此刻可能根本没开（或右侧停在别的面板上），`$refs.chatInterface` 不在就等于「点了菜单什么都没发生」——拖拽那条路没有这个问题是因为用户正拖在面板上。文件夹的 10 文件上限判据已收进 `frontend/src/utils/aiContextFiles.js`（`countDescendantFiles` + `AI_CONTEXT_FOLDER_FILE_LIMIT`），overview 里那段手写递归删了；同一份判据还服务 AI 输入框的 `@` 引用与「+」对话框的「从项目选择」页签，见 ai-chat.md。
+**文件右键「加入 AI 对话」（dev-board#794 K15，2026-09-22）**：FileTree 右键（文件与文件夹都给）`add-to-ai` → overview `onAddFileToAiContext` → **先 `await this.resolveChatInterface()`** → 既有的 `addDraggedFileToAiContext`。那一步 await 是必须的：AI 面板此刻可能根本没开（或右侧停在别的面板上），`$refs.chatInterface` 不在就等于「点了菜单什么都没发生」——拖拽那条路没有这个问题是因为用户正拖在面板上。文件夹的 10 文件上限判据已收进 `frontend/src/utils/aiContextFiles.js`（`countDescendantFiles` + `AI_CONTEXT_FOLDER_FILE_LIMIT`），overview 里那段手写递归删了；同一份判据还服务 AI 输入框的 `@` 引用与「+」对话框的「从项目选择」页签，见 ref/ai-chat/chat-ui-input.md。
 
 **隐藏系统文件夹的单一名单**：`frontend/src/utils/fileTreeBuild.js` 的 `HIDDEN_SYSTEM_FOLDER_NAMES`（`.stagezone` / `__staging_area__`）。文件树只要不展示那个文件夹就够了（`groupByParent` 跳过它，子树自然到不了），但**凡是扁平清单都必须连子树一起剔**——`aiContextFiles.excludeSystemFolders` 干这件事，Cmd+P 快速打开与 AI 的两个「挑一份文件」入口都过它。不这么做的话暂存区里的文件会一条条列出来（真机实测：「从项目选择」页签第一行就是 `__staging_area__`）。
 
@@ -840,7 +840,7 @@ dev-board#1062 起入口回到顶栏右上角。）
 长会话（律师一轮尽调常有二三十问）靠 `components/AgentMessage/ChatTurnRail.vue` 变成可寻址的：
 贴在 AI 面板消息区右缘的一列 12px 刻度，每轮一格，hover / 键盘聚焦展开成 200px 浮层逐轮列出提问。
 **它在 AI 面板内部，不是工作台的第五列**——面板默认 360px、下限 240px，再切一列会把正文压到 200 以下。
-数据与跳转契约见 `.claude/agents/ai-chat.md` 的前端消费段，外壳这一侧只有三条：
+数据与跳转契约见 `.claude/agents/ref/ai-chat/chat-ui-input.md` 的前端消费段，外壳这一侧只有三条：
 
 - **它需要一个可定位的容器，而滚动容器自己给不了**：`.message-list` 没有 `position: relative`
   且 `overflow-y:auto` + `overflow-x:hidden`，`.message-list-content` 再叠一层 `overflow:hidden`——
@@ -1113,7 +1113,7 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
 后端 `read_document` 对 `artifact-12` 走 `Long.parseLong` 抛异常，把
 `Error reading document: For input string: "artifact-12"` 当返回值交回来；那个串非空，
 通过了 `ContextAssemblerService` 只判 `isBlank()` 的守卫，被当成文档正文写进
-`<active_document>` CDATA。后端同批补了第二道（`isToolFailureText`，见 ai-chat.md）。
+`<active_document>` CDATA。后端同批补了第二道（`isToolFailureText`，见 ref/ai-chat/prompt-context.md）。
 
 ## 欢迎页侧栏缺省与展开（dev-board#1374，2026-10-21）
 
@@ -1432,7 +1432,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   仍把关）。`handleSave` 因此返回布尔值，失败时把 activeProvider 还原。
   **`form` 不再带 `external` 与 `ollama*` 字段**——`AdminConfigController.toSettingsUpdates`
   对 null/缺省字段跳过不写（`putIfPresent`），老用户库里的 key 不会被清空；空串才是「显式清空」。
-  契约与键名见 ai-chat.md 与 licensing-billing.md。
+  契约与键名见 ref/ai-chat/models-and-providers.md 与 licensing-billing.md。
 - admin 的「平台服务」面板（nav key `platform`，**非 desktopOnly**）是七项外部服务的档位入口
   （平台服务网关 P5）。**2026-08-21 起只有官方版：「使用自己的 Key（高级）」折叠区与七家 21 个
   BYOK 凭证表单整个删掉**（`platformByokOpen` / `togglePlatformByok` / `hasByokCredentials` 一并走），
@@ -1732,7 +1732,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 
 `restartRecovery.js` 只在桌面冷启动且没有外部打开意图时自动接续一个安全检查点；先导航原项目，等待项目资料/标签快照，再打开原会话和文件。Office 文件必须由相同 fileId 的 LOWA 实例与 executor 报 ready，预览或加载失败不算就绪。其余待恢复任务保留提示条供选择，不轮流切换用户编辑器。用户导航、指针/键盘操作、账户变化和外部打开取消迟到恢复。
 
-`App.vue` 的宿主退出回调先取消启动恢复，经 `desktopQuitGuard.js` 等后端安全暂停，再对所有已注册工作台执行 `flushDirtyEditors` 与标签快照。保存失败或退出取消恢复原任务；恢复条件已变时保留检查点并明确提示。成功 ACK 后保持输入遮罩直到主进程隐藏窗口，只有主进程确认取消才解除退出屏障。正常退出契约与安装边界见 ai-chat.md / eng-infra.md。回归为 desktop-quit(-app)、restart-recovery、restart-resume；合成行为测试不代替正式安装包与真实 LOWA 跨升级验收。
+`App.vue` 的宿主退出回调先取消启动恢复，经 `desktopQuitGuard.js` 等后端安全暂停，再对所有已注册工作台执行 `flushDirtyEditors` 与标签快照。保存失败或退出取消恢复原任务；恢复条件已变时保留检查点并明确提示。成功 ACK 后保持输入遮罩直到主进程隐藏窗口，只有主进程确认取消才解除退出屏障。正常退出契约与安装边界见 ref/ai-chat/conversations-and-runs.md / eng-infra.md。回归为 desktop-quit(-app)、restart-recovery、restart-resume；合成行为测试不代替正式安装包与真实 LOWA 跨升级验收。
 
 
 ## 多选移动与磁盘状态刷新（dev-board#1381/#1383）

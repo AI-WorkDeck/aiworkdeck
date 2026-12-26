@@ -1,0 +1,34 @@
+# ai-chat / 文件读取工具与 PDF 页级操作
+
+从 `.claude/agents/ai-chat.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
+
+**文件与读取工具面（dev-board#1065 批次一，审计 T-01~T-07 / T-25 / T-27）**
+
+- **一句话**：同一件事只留一个下发的入口，缺的「按正文找」「复制」两样补上；被合并掉的旧名一律 `@ToolMeta(offerToModel = false)`——**只裁 spec、不裁 resolve/execute**，老会话回放、XML 兜底、上下文组装与 run_python 的 `default_api` 照常调得到。清单钉在 `ToolDeclarationContractTest.EXPECTED_NOT_OFFERED`。
+- **本批新增的只登记不下发**：`read_document`（与 `extract_file_text` 同一个抽取器，T-05）、`move_file`（`move_files_batch` 的单条形态，两者共用 `moveOnePath`，T-06）、`scan_files`（只为 `write_file` 写不进子文件夹而存在，而它只扫项目根，那一步其实补不上，T-07）、`doc_search_related_docs`（自称搜内容、实现只比文件名，无命中还拿「前 10 个文档」冒充结果，T-03）、`pdf_list_files` / `pptx_list_files` / `pptx_search_files`（权威清单的按类型子集，T-27）。
+- **`search_project_content(query, useRegex?, wholeWord?, fileTypes?)`**：新组件 `tools/ContentSearchTools`，包的是界面搜索面板早就在用的 `ContentSearchService.searchContent`（落库缓存 + 有界线程池，一行搜索逻辑不重写），核心集常驻。回执每行 `文件名 (fileId=N) [项目内路径] 第 L 行：片段`，最多 50 处、片段 ≤200 字，其余只报个数；没命中回 `No matches:` 开头的一句话。**坏正则在工具里先编译一次、直接回 `Error:`**——服务层遇到坏正则会静默退回字面匹配，对界面是体贴，对模型是误导。描述写清三个「找」的分工：按文件名 `search_project_files`（Glob），按正文本工具（Grep），在打开的那一份里 `doc_find_text` / `office_search`。扫描件与图片只有被读过一次（OCR 结果进了缓存）才搜得到。
+- **`copy_files(fileIds, targetFolderId?)`**（T-25）：直通 `ProjectFileService.batchCopy`（资源管理器「复制 / 粘贴」同一条路：文件夹递归、同层加「【副本】」、目标同名加序号、绝不覆盖）。≤50 项，`[1,2]` 与 `1,2` 都认；**归属校验前置**（不存在 / 已删除 / 别的项目回同一句话，整批不动手）。`@ToolMeta(refreshFiles = true)`，**刻意不声明 fileEffect**（没有哪一份文件被改动；ADDED 在没有 fileArg 时会报成「当前文档」）。归 `files` 类目（`name:copy_files`）。
+- **`write_file` 多一个可选 `parentFolderId`**（与 `write_docx` 同义）：走 `createOrUpdateFile`（父文件夹经 `resolveParentId` 校验、同名即更新）+ `overwriteTextContent`（落盘、回写大小、发版本信号）。**名字里带路径直接拒绝**并指向 parentFolderId——原来是写到磁盘、不登记、再请模型去调 scan_files，结果是一份文件树里看不见的孤儿文件。
+- **纯文本解码并进抽取器**（T-05）：`FileContentExtractorService.decodeText(byte[])`（UTF-8 严格解码、失败回退 GBK、去 BOM）是全仓唯一一份，`ProjectFileTextExtractor` 对 `isTextFile` 且非 OCR 的扩展名**在查缓存之前**直接按字节解码（缓存里可能躺着一条早先 Tika 抽坏的结果）。实测病灶：一份 GBK 编码的中文 txt，改动前 `read_document` 读得出、`extract_file_text` 走 Tika **抽回空串**（回的是「no text extracted」）；`GbkPlainTextParityTest` 用真 Tika 钉住两个入口逐字相同。附件注入与文件夹上下文因此也换成了同一口径。
+- **`ai.skills.base-tools` 改成 `[extract_file_text, list_files, query_memory]`**（`EvalHarness` 的字面量同步；六个 skill.yml 的注释同步）。回放用例里断言 `read_document` 被下发的，改成断言 `extract_file_text`；`cases-capability-prompt.json` 里「none 会话调 doc_list_project_files 白烧一轮」那例改用 `doc_open_file` 记录同一笔代价（前者现在三档都可见了）。
+- **描述修正**：`search_project_files` 曾写着「Returns paths only, NO database fileId」，实现却逐条附 `(fileId=N)`——#807 在 `list_files` 上修过的同一个病，这次补上并进 `ToolChoiceSurfaceTest`；示例换成律师会搜的名字。`move_files_batch` 不再说「单个文件继续用 move_file」。`write_docx` / `doc_start_stream` 各加一句取舍判据（长篇、要让用户看着写 → stream；一次性落盘或非编辑器会话 → write_docx）。提示词：基底 prompt §4/§5、四个 Office 片段与 none 片段、LOWA 片段里点名这几个旧名的地方全部换掉（none 片段不许出现 `doc_`，所以那里只描述「工具清单里有一个一次列全的项目文件清单工具」、不点名）。
+- **没动的**：`ToolDisclosurePolicy.CORE` 里的 `read_document` 还留着（本批只往里插了 `search_project_content` 一行；它已不下发，留在核心集里不产生任何规格，清理与核心集瘦身一起做）。`ContextAssemblerService` 的附件与活跃文档注入仍调 `LegalTools.read_document`（方法本身没删）。
+- 验证：`mvn test -Dtest='ToolChoiceSurfaceTest,ToolDeclarationContractTest,SystemPromptToolVisibilityContractTest,ClientCapability*Test,OrchestratorReplayEvalTest,ToolDisclosurePolicyTest,*FileTools*,*ContentSearch*,GbkPlainTextParityTest,ExtractFileTextPagingTest,WriteFileRegistrationTest'`。
+**PDF 页级操作（dev-board#805，审计 A17 / B-12 / B-13）**
+
+- **一句话**：证据卷宗的组织动作（合卷 / 拆分 / 提页 / 删页 / 转正 / 编页码与贝茨号）现在有了六个工具，`PdfTools` 里 `// ==================== 页级组织` 那一段，底层在 `PdfEditService` 同名段。全部是 PDFBox，没有新增依赖、没有新增出站请求。
+- **契约只有一条，但它是全部**：**产出项目内的新 PDF，原件一个字节都不动**。PDF 没有修订痕迹、项目里也没有针对 PDF 的检查点——页级操作一旦做成原位修改，用户丢的就是证据原件，没有任何东西能把它捞回来。这与「PDF 大范围修改不做原位编辑、统一引导 `pdf_to_word`」那条刻意设计**不冲突**：那条说的是改**内容**，这里做的是组织**页面**。
+- **与原位标注组的分界**：`pdf_highlight` / `pdf_annotate` / `pdf_redact` / `pdf_replace_text` 改的是那份 PDF 本身、收尾发 `sendReloadFileAction`，所以声明 `requiresHost=LOWA`；页级组织组收尾只有「建文件 + 刷文件树」（`@ToolMeta(refreshFiles=true)`，**不自己调 `sendRefreshFilesAction`**，由编排器的 `applyToolSideEffects` 发），按 K19 判据标 `Host.NONE`。**返回文案因此一个字都不许承诺「预览会自动刷新」「已在编辑器中打开」**——那正是审计 A9 的病灶形态。`ToolDeclarationContractTest` 里 `PdfTools.java` 的文档级 UI 指令调用点仍是 **4**，新增这六个工具不该让它变。
+- **ranges 是 1 基，`pdf_inspect` 的 `pageIndex` 是 0 基**——同一族工具里两套基数，是本卡最容易出错的地方（K27/A12 要统一的就是这类，届时别忘了这里）。今天的缓解是三处都写明：`PdfTools.RANGES_DOC` 常量、`pdf_inspect` 的工具描述、以及越界/0 页的报错文案本身。
+- **解析口径只有一处**：`PdfEditService.parsePageRanges`（展平、去重、升序）与 `parsePageRangeSegments`（保留逗号分段，`pdf_split` 一段产出一份）。语法 `N` / `N-M` / `N-`，全角逗号与各种破折号归一。**越界、倒序（5-3）、0 页、空串一律报错，绝不就近夹取**——夹取会静默产出一份看着正常、内容却少一页的卷宗，而工具返回的仍是「成功」。
+- **提页/删页走「加载 → 删掉其余页 → 另存」，不是 importPage 重组**：前者把注释、书签、表单域原样带过去。代价是**不支持重排**，产物永远保持原文档页序（与工具名一致；要重排是另一件事）。
+- **旋转是相对当前角度叠加的**，不是设绝对值：同一份扫描件里各页当前角度常常不一样，设绝对值会把本来就正的页转歪。当前角度从 `pdf_inspect` 的 `rotation` 字段读。
+- **页码跟着页面的显示方向走**：`/Rotate` 非 0 的页（`pdf_rotate_pages` 之后就是这样）如果按未旋转坐标画，页码会横着印在纸的侧边——而「先转正、再编页码」恰恰是这套工具最常见的连用方式。换算在 `PdfEditService.stampPageNumber`，四档旋转各一行。
+- **页码模板**：`{n}` 本页号、`{total}` 总页数、`{n:6}` 零填充到 6 位（**贝茨编号要靠它才排得了序**）。模板里没有 `{n}` 直接报错——整册印同一个数不是页码。
+- **CJK 字体探测「存在」不等于「能用」**（本卡顺手修的既有 bug）：`resolveCjkFontFile()` 原先只判 `isFile()`，而仓内 `pptx-service/backend/fonts/NotoSansSC-Regular.ttf` 其实是 **CFF 轮廓的 OpenType**（sfnt 标签 `OTTO`，扩展名骗人），PDFBox 只能子集嵌入 glyf 轮廓的 TrueType。于是在没有 LOWA 字体产物的机器上，**带中文的 `pdf_replace_text` 会把 PDFBox 那句英文原文「True Type fonts using CFF outlines are not supported」直接甩给用户**。现在按 sfnt 标签跳过 CFF 候选，继续找下一个。
+- **已知取舍**：PDF 文本抽取的 ToUnicode 不保证与显示一致——macOS STHeiti 把「页」的字形映射到康熙部首 U+2EDA，抽回来是「⻚」。**显示是对的，差异只在抽取这一侧**，但想在产物里 grep 页码要当心（`PdfPageOpsTest.chinesePageNumberTemplateWorks` 的注释里记着这条）。
+- **`PdfTools.errorOf` 的兜底分支补上了 `Error:` 前缀**（本卡顺手修的既有 bug，与上文「工具失败判据只认前缀」那条地雷同一族）：它原先返回的是「读取 PDF 失败: …」，而 `ToolResult.success()` 只认 `Error` / 「错误」前缀与 `{"error"` JSON——于是 PdfTools 全部工具的**非 PdfEditException 失败**都被判成 SUCCESS：过程卡给失败调用打绿勾、`consecutiveFailures` 被清零（模型能对着同一个错误重试到步数上限）、埋点也记 `success=true`。`PdfToolsPageOpsTest.everyFailurePathStartsWithTheErrorPrefix` 守这条。
+- **`getPdfFile` 补上了 `ToolFileGuard.rejectIfOutsideProject`**（此前 `PdfTools` 是少数几个没有这道围栏的组件）。`fileId` 是模型自由填写的普通参数，而 `pdf_merge` 尤其经不起漏——合并会把另一个项目那份 PDF 的全部内容复制进本项目，一次调用就是一次完整的跨项目搬运。这道围栏覆盖全部 13 个 pdf_* 工具。
+- **闸**：合并 ≤50 份（`PdfEditService.MAX_MERGE_SOURCES`）、拆分 ≤50 份（`PdfTools.MAX_SPLIT_PARTS`）、不能删光全部页。产出落在**原件所在的文件夹**（证据卷宗都在文件夹里，扔到项目根目录等于让用户再搬一次），同名走 `ConflictPolicy.RENAME` 加 `(n)`、**绝不覆盖**——覆盖掉的可能正是上一次的合卷成果。失败路径会删掉临时文件（留一个不在文件树里的孤儿文件，用户既看不见也删不掉）。
+- **`pdf_inspect` 续读**（B-13）：第三个可选参数 `offset`，截断时返回 `next_offset`，原样传回即可接着读同一页。`char_count` 始终是**整页**字数而不是本次返回那一段。每页单次上限仍是 3000（`INSPECT_MAX_CHARS_PER_PAGE`）。`offset > 0` 必须同时给 `pageIndex`（续读位点是按页算的）。
+- 验证：`mvn -B test -Dtest='*Pdf*,*ToolMeta*,ToolDeclarationContractTest'`。四个用例文件：`PdfPageRangeTest`（ranges 语法）、`PdfPageOpsTest`（PDFBox 层逐个操作 + 页码 + 续读）、`PdfToolsPageOpsTest`（工具接线：文件树登记、落点、原件不动、围栏、失败不留临时文件）、`PdfToolsToolMetaContractTest`（六个工具 ADDED + refreshFiles + 不许声明 LOWA）。

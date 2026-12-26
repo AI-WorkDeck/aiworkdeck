@@ -4,9 +4,11 @@
 // README link guard: the READMEs are the repo's front page. Every relative link,
 // image and #anchor in them must resolve (file exists; anchor matches a heading
 // or an explicit id in the target Markdown file). External URLs are not fetched.
+// Also guards the agent docs split into .claude/agents/ref/<name>/: the main file is
+// loaded whole at every start, so it stays small and names each of its reference files.
 // Usage: node scripts/check-readme-links.mjs [file.md ...]  (default: both READMEs)
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const root = resolve(dirname(new URL(import.meta.url).pathname), '..');
@@ -48,6 +50,19 @@ for (const file of files) {
     const target = pathPart ? resolve(dirname(abs), pathPart.split('?')[0]) : abs;
     if (!existsSync(target)) { problems.push(`${file}: missing file ${raw}`); continue; }
     if (hash && target.endsWith('.md') && !anchorsOf(target).has(hash)) problems.push(`${file}: missing anchor ${raw}`);
+  }
+}
+
+const entries = (dir) => readdirSync(resolve(root, dir)).filter((n) => !n.startsWith('.'));
+const MAIN_DOC_MAX_BYTES = 85_000; // about 65,000 tokens at the start of a session
+for (const name of entries('.claude/agents/ref')) {
+  const main = readFileSync(resolve(root, `.claude/agents/${name}.md`), 'utf8');
+  const size = Buffer.byteLength(main);
+  if (size > MAIN_DOC_MAX_BYTES) problems.push(`.claude/agents/${name}.md: ${size} bytes, limit ${MAIN_DOC_MAX_BYTES}; move feature notes to .claude/agents/ref/${name}/`);
+  for (const ref of entries(`.claude/agents/ref/${name}`)) {
+    if (!main.includes(`\`${ref}\``)) problems.push(`.claude/agents/${name}.md: does not name ref/${name}/${ref}`);
+    // frontmatter would make Claude Code load the reference file as an agent
+    if (readFileSync(resolve(root, `.claude/agents/ref/${name}/${ref}`), 'utf8').startsWith('---')) problems.push(`ref/${name}/${ref}: must not start with frontmatter`);
   }
 }
 
