@@ -798,6 +798,13 @@ test('Screenshot-review copy rules: API-key disambiguation, no duplicate status/
   assert.equal(zhAdmin.ownAi.planUsageLimitDetail, '官方 AI 不会自动接手。请稍后再试，或换一个账户。')
   assert.equal(zhAdmin.ownAi.planUsageLimitDetailUntil, undefined)
 
+  // Chinese + English name: 1 space before {provider} (starts with English); no space after {provider} (ends with Chinese)
+  for (const loc of ['zh-CN', 'zh-TW']) {
+    const a = new Function(readSrc(`locales/${loc}/admin.js`).replace(/^\s*export\s+default\s*/m, 'return '))()
+    assert.match(a.ownAi.planInstallGuide, /使用 \{provider\}需/, `${loc} planInstallGuide must keep space before English name and none after Chinese`)
+    assert.match(a.ownAi.privacyNotePlan, /您自己的 \{provider\}[额額]度/, `${loc} privacyNotePlan must keep space before English name and none after Chinese`)
+  }
+
   // No space after {provider} before CJK/kana in zh-CN, zh-TW, ja-JP
   for (const loc of ['zh-CN', 'zh-TW', 'ja-JP']) {
     const a = new Function(readSrc(`locales/${loc}/admin.js`).replace(/^\s*export\s+default\s*/m, 'return '))()
@@ -929,11 +936,11 @@ test('Item 7 (Modal): retryMissingPages 409 official_image_required resolves Cha
       })
     }
     const hZh = new Function(
-      'ref', 'reactive', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
+      'ref', 'reactive', 'watch', 'nextTick', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
       'extractOfficialImageRetryRequired', 'isOfficialPermitInvalid', 'ownAiProviderDisplayName',
       `${blockSrc}\nreturn { retryMissingPages, officialImageRetryDialog, confirmOfficialImageRetry, switchAccountFromOfficialImageRetry, cancelOfficialImageRetry }`
     )(
-      Vue.ref, Vue.reactive,
+      Vue.ref, Vue.reactive, Vue.watch, Vue.nextTick,
       { showModal: (o) => o.success({ confirm: true }), showToast: () => {} },
       translateZh,
       async (body) => { retryCalls.push(JSON.parse(JSON.stringify(body))); return nextHandler(body) },
@@ -963,11 +970,11 @@ test('Item 7 (Modal): retryMissingPages 409 official_image_required resolves Cha
 
     // en-US modal resolution + Switch account does not POST
     const hEn = new Function(
-      'ref', 'reactive', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
+      'ref', 'reactive', 'watch', 'nextTick', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
       'extractOfficialImageRetryRequired', 'isOfficialPermitInvalid', 'ownAiProviderDisplayName',
       `${blockSrc}\nreturn { retryMissingPages, officialImageRetryDialog, confirmOfficialImageRetry, switchAccountFromOfficialImageRetry, cancelOfficialImageRetry }`
     )(
-      Vue.ref, Vue.reactive,
+      Vue.ref, Vue.reactive, Vue.watch, Vue.nextTick,
       { showModal: (o) => o.success({ confirm: true }), showToast: () => {} },
       translateEn,
       async () => {
