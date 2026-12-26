@@ -65,6 +65,14 @@ def test_generate_json_returns_first_complete_outline(text):
     json.dumps(PAGES[:2], ensure_ascii=False) + ", " + json.dumps(PAGES[2], ensure_ascii=False) + "]",
     # 后面又跟一份数组：分不清哪份是大纲，按丢页处理，重试
     OUTLINE + "\n" + json.dumps([{"title": "另一份", "points": []}], ensure_ascii=False),
+    # 字符串数组（页面描述）多出的 ] 落在中间：只取第一份会悄悄丢掉第三页
+    '["页1描述", "页2描述"], "页3描述"]',
+    '["页1", "页2"]\n["页3"]',
+    # 说明文字里的方括号本身是合法 JSON：不能把它当成结果
+    '共 [3] 页，如下：\n```json\n["页1", "页2", "页3"]\n```',
+    '参考资料 [] 之后：["a", "b"]',
+    # 中间多一个 ] 又恰好在逗号后截断
+    '["页1", "页2"],\n',
     "抱歉，无法生成大纲。",
     "",
 ])
@@ -81,6 +89,11 @@ def test_generate_json_with_image_uses_same_parsing():
     with pytest.raises(json.JSONDecodeError):
         svc.generate_json_with_image("p", "x.png")
     assert svc.text_provider.calls == 3
+
+
+def test_parse_first_json_string_array_with_extra_bracket():
+    assert parse_first_json('["页1", "页2", "页3"]]') == ["页1", "页2", "页3"]
+    assert parse_first_json('```json\n["页1", "页2"]\n```\n共两页。') == ["页1", "页2"]
 
 
 def test_parse_first_json_object_and_nested_values():
