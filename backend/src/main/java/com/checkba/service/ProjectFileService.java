@@ -361,13 +361,15 @@ public class ProjectFileService {
     }
 
     /**
-     * 欢迎页的示例文件，落在根目录。reuseId 是上次点示例时建的那份：还在本项目且内容一字未动就给回去，
+     * 欢迎页的示例文件，落在根目录。reuseId、reuseName 是上次点示例时建的那份：还在本项目、没改名且内容一字未动就给回去，
      * 其余情况一律另建。不按名称或内容去找，也从不删除示例文件（dev-board#2750）。
      */
     @Transactional
-    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long reuseId, Long userId) {
+    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long reuseId,
+                                    String reuseName, Long userId) {
         ProjectFile last = reuseId == null ? null : projectFileRepository.findById(reuseId).orElse(null);
-        if (last != null && isUntouchedSample(last, projectId, sample)) return last;
+        if (last != null && Objects.equals(reuseName, last.getName())
+                && isUntouchedSample(last, projectId, sample)) return last;
         return createFileWithContent(projectId, null, sample.fileName(), sample.fileType(), userId,
                 ConflictPolicy.RENAME, sample.content(), null);
     }

@@ -1175,7 +1175,7 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
   （不写时 AI 实测给纽约州法合同引了中国民法典）。改文案要拿真模型重跑一遍，看时间、花费和出处。
   示例文件在 `backend/src/main/resources/samples/`（内容全部虚构），由 `scripts/samples/` 生成，`POST /api/projects/{id}/files/sample` 落进工作区。
   **示例文件从不自动删**（取消识别、没出结果也留着；识别的上传提示要服务端先读到文件才知道问不问，所以做不到先问后放）。重试只认上次自己建的编号
-  （`madeSamples`，本窗口内存）：没打开、没改名、还在原项目，服务端再核对内容一字未动才复用（`reuse`），任一项不确定就另建一份。不按名称或内容去认。
+  （`madeSamples`，本窗口内存）：没打开、没改名、还在原项目，服务端再核对名称和内容都没动才复用（`reuse` + `reuseName`）；回包到了前端用同一组条件再核一次，任一项不确定就另建一份。不按名称或内容去认。
   换到别的文件时，没改过的示例要求当场从输入框清掉（`watch 'currentActiveTab.id'`），用户改过的字不动。
 - 「启动时显示欢迎页」本机键 `awd_welcome_show_on_startup`（默认开）；匿名统计提示只在 `/api/telemetry/settings` 任一开关为真时出现，
   点击开设置的 `telemetry` 栏，「×」关掉后写 `awd_welcome_telemetry_notice_dismissed` 不再出现。

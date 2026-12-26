@@ -60,12 +60,18 @@ export default {
         if (kind !== 'law') {
           await this.loadChatWorkspaceFiles()
           const projectId = String(this.projectId)
-          const res = await createSampleFile(projectId, kind, this.sampleToReuse(kind))
-          file = (res && res.data) || res
+          const make = async (reuse) => {
+            const res = await createSampleFile(projectId, kind, reuse)
+            await this.loadChatWorkspaceFiles()
+            if (this.$refs.fileTree?.loadFiles) await this.$refs.fileTree.loadFiles()
+            return (res && res.data) || res
+          }
+          const last = this.sampleToReuse(kind)
+          file = await make(last)
+          // Renamed, opened or moved on from while the request was on its way: it is the user's now
+          if (last && String(file.id) === last.id && !this.sampleToReuse(kind)) file = await make(null)
           task.fileId = String(file.id)
           madeSamples.set(kind, { projectId, id: task.fileId, name: file.name })
-          await this.loadChatWorkspaceFiles()
-          if (this.$refs.fileTree?.loadFiles) await this.$refs.fileTree.loadFiles()
         }
         if (this.firstTask !== task) return
         if (kind === 'scan') await this.runScanSample(task, file)
@@ -113,7 +119,7 @@ export default {
       // Open, or still held by an editor: there may be changes that are not saved yet
       const open = [...this.leftFiles, ...this.rightFiles].some(tab => String(tab.id) === made.id)
         || Object.keys(this.getLibreExecutorMap()).some(k => k.endsWith(`:${made.id}`))
-      return open ? null : made.id
+      return open ? null : made
     },
 
     async runContractSample(task, file) {

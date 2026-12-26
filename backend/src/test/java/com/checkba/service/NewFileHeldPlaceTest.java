@@ -322,23 +322,33 @@ class NewFileHeldPlaceTest {
 
     @ParameterizedTest
     @EnumSource(Kind.class)
-    @DisplayName("示例文件：只认给出的编号，还在本项目且一字未动才再用；其余一律另建，用户的文件都留着")
+    @DisplayName("示例文件：只认给出的编号，还在本项目、没改名且一字未动才再用；其余一律另建，用户的文件都留着")
     void onlyTheGivenUntouchedSampleIsUsedAgain(Kind kind) throws Exception {
         setUp(kind, false);
         var scan = com.checkba.storage.SampleDocuments.SCAN;
         ProjectFile own = seed(scan.fileName(), "pdf", scan.content());
-        ProjectFile first = tx(() -> service.createSample(projectId, scan, null, USER));
+        ProjectFile first = tx(() -> service.createSample(projectId, scan, null, null, USER));
         assertEquals(numbered(scan.fileName()), first.getName(), "the user's file of the same name and content is not the sample");
-        assertEquals(first.getId(), tx(() -> service.createSample(projectId, scan, first.getId(), USER)).getId());
+        assertEquals(first.getId(), tx(() -> service.createSample(projectId, scan, first.getId(), first.getName(), USER)).getId());
         assertEquals(2, liveFiles().size());
 
-        Long elsewhere = tx(() -> service.createSample(projectId + 100_000, scan, first.getId(), USER)).getId();
+        Long elsewhere = tx(() -> service.createSample(projectId + 100_000, scan, first.getId(), first.getName(), USER)).getId();
         assertNotEquals(first.getId(), elsewhere, "another project");
-        assertNotEquals(elsewhere, tx(() -> service.createSample(projectId, scan, elsewhere, USER)).getId());
-        assertNotNull(tx(() -> service.createSample(projectId, scan, 987654321L, USER)).getId(), "no such file");
+        assertNotEquals(elsewhere, tx(() -> service.createSample(projectId, scan, elsewhere, scan.fileName(), USER)).getId());
+        assertNotNull(tx(() -> service.createSample(projectId, scan, 987654321L, scan.fileName(), USER)).getId(), "no such file");
+
+        for (String name : List.of("我保留的扫描件.pdf", scan.fileName().replace(".pdf", " (7).pdf"))) {
+            ProjectFile renamed = tx(() -> service.createSample(projectId, scan, null, null, USER));
+            String before = renamed.getName();
+            tx(() -> service.rename(renamed.getId(), name, USER));
+            Long next = tx(() -> service.createSample(projectId, scan, renamed.getId(), before, USER)).getId();
+            assertNotEquals(renamed.getId(), next, "renamed to " + name);
+        }
+
+        assertNotEquals(first.getId(), tx(() -> service.createSample(projectId, scan, first.getId(), null, USER)).getId(), "no name given");
 
         storage.save(first.getFilePath(), new ByteArrayInputStream(OLD_TEXT));
-        assertNotEquals(first.getId(), tx(() -> service.createSample(projectId, scan, first.getId(), USER)).getId(), "changed");
+        assertNotEquals(first.getId(), tx(() -> service.createSample(projectId, scan, first.getId(), first.getName(), USER)).getId(), "changed");
         assertArrayEquals(OLD_TEXT, bytes(first.getFilePath()), "the user's changes stay");
         assertArrayEquals(scan.content(), bytes(own.getFilePath()));
     }

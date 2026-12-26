@@ -11,12 +11,20 @@ const source = readFileSync(new URL('../../src/pages/project-overview/firstTaskR
 const PROMPT = 'welcome.firstContractPrompt'
 
 /** onTick runs while the runner waits; every wait moves the clock 250 ms */
-function workbench({ onTick = () => {}, scratch = true, hasProject = false, box = '', ready = true, account = true } = {}) {
+function workbench({ onTick = () => {}, scratch = true, hasProject = false, box = '', ready = true, account = true, ids = [7], onSampleRequest = async () => {} } = {}) {
   const log = [], store = new Map(), clock = { now: 0, ticks: 0 }
   const uniStorage = { getStorageSync: k => store.get(k) ?? '', setStorageSync: (k, v) => store.set(k, v) }
   const deps = {
     ...firstTasks, uniStorage,
-    createSampleFile: async (id, kind, reuse) => { log.push(['sample', id, kind, reuse]); const file = { id: 7, name: `${kind}.docx` }; if (!page.chatWorkspaceFiles.some(f => f.id === 7)) page.chatWorkspaceFiles.push(file); return { data: file } },
+    createSampleFile: async (projectId, kind, reuse) => {
+      const last = reuse?.id || reuse // the file number
+      log.push(['sample', projectId, kind, last])
+      await onSampleRequest(page, last)
+      const id = last ? Number(last) : ids.length > 1 ? ids.shift() : ids[0]
+      const file = { id, name: page.chatWorkspaceFiles.find(f => f.id === id)?.name || `${kind}.docx` }
+      if (!page.chatWorkspaceFiles.some(f => f.id === id)) page.chatWorkspaceFiles.push(file)
+      return { data: file }
+    },
     requireAccount: async () => account, errorText: (e, text) => text,
     uni: { showToast: ({ title }) => log.push(['toast', title]) },
     Date: { now: () => clock.now },
@@ -313,3 +321,22 @@ test('a cancelled sign-in leaves nothing behind', async () => {
   await out.page.startFirstTask('contract')
   assert.deepEqual([out.log, out.page.firstTask, out.page.firstTaskBusy], [[], null, false])
 })
+
+for (const action of ['renamed', 'opened and edited', 'held by an editor', 'project changed']) {
+  test(`a sample ${action} while the retry is on its way is not used again`, async () => {
+    const w = workbench({ ready: false, ids: [7, 17], onSampleRequest: async (page, reuse) => {
+      if (!reuse) return
+      const file = page.chatWorkspaceFiles.find(f => String(f.id) === reuse)
+      if (action === 'renamed') file.name = 'mine.pdf'
+      else if (action === 'opened and edited') page.openFile(file)
+      else if (action === 'held by an editor') page.getLibreExecutorMap = () => ({ 'left:7': 'editor' })
+      else page.projectId = 4
+    } })
+    const used = []
+    w.page.onExplorerOcr = async ({ items }) => used.push(items[0].id)
+    await w.page.startFirstTask('scan')
+    await w.page.startFirstTask('scan')
+    assert.deepEqual([w.samples(), used], [[null, '7', null], [7, 17]])
+    assert.ok(w.page.chatWorkspaceFiles.some(f => f.id === 7), 'the first file stays')
+  })
+}

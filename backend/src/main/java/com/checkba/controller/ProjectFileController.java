@@ -437,7 +437,8 @@ public class ProjectFileController {
         checkFileWriteAccess(projectId, userId);
         String reuse = body.get("reuse");
         return projectFileService.createSample(projectId, com.checkba.storage.SampleDocuments.of(body.get("kind")),
-                reuse != null && reuse.matches("\\d{1,18}") ? Long.valueOf(reuse) : null, userId);
+                reuse != null && reuse.matches("\\d{1,18}") ? Long.valueOf(reuse) : null,
+                body.get("reuseName"), userId);
     }
 
     /** 已完成的 DOCX 比对稿一次性入库；绝不创建空白占位文件。 */
