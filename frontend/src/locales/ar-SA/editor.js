@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "لم تنجح عملية الحفظ. لم يتغير الملف السابق. أبقِ المستند مفتوحًا وتراجع عن آخر تعديل قبل إعادة الحفظ، أو انسخ المحتوى إلى مستند جديد.",
   officeToolNames: {
     "deadline_compute": "حساب المهلة",
     "listAttachedFiles": "عرض مرفقات هذه الجولة",
