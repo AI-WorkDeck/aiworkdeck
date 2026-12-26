@@ -47,19 +47,19 @@ export function trackingChoice(reason, docKey = activeKey) {
 }
 
 // 下面几句只给模型看（窗格不显示），用英文；模型按对话语言回答律师。
-const NOT_CHANGED_ASKING = 'NOT CHANGED: this edit cannot be recorded as a tracked change, so nothing was written. '
+const NOT_CHANGED_ASKING = 'NOT CHANGED: this edit cannot be recorded as a tracked change, so this step was not written. '
   + 'The task pane is asking the lawyer now whether to edit directly. Stop here: call no more tools, do not ask the same '
-  + 'question yourself, do not say that anything was changed, and end with one short sentence. '
+  + 'question yourself, do not say that this step was done, and end with one short sentence. '
   + 'The lawyer\'s answer arrives as the next message.'
 const CHANGED_MIND = ' If the lawyer now asks for direct edits, tell them to start a new chat; the pane will then ask again.'
 const NOT_CHANGED_COMMENTS = 'NOT CHANGED: this edit cannot be recorded as a tracked change, and the lawyer chose not to '
   + 'edit this document directly. Put the proposed wording into a comment at the place (office_add_comment); if that fails, '
-  + 'write it in your answer. Do not say that the text was changed.' + CHANGED_MIND
+  + 'write it in your answer. Do not say that this edit was made in the text.' + CHANGED_MIND
 const UNTRACKED_NOTE = 'Written WITHOUT a tracked change. Say so in your closing summary and never call it tracked.'
 const COMMENTED_NOTE = 'The lawyer chose not to edit this document directly. The proposed wording was put into a comment; '
-  + 'the text itself is unchanged. Say so, and do not repeat this edit.' + CHANGED_MIND
+  + 'this edit was not made in the text. Say so, and do not repeat this edit.' + CHANGED_MIND
 
-const NOT_RESOLVED_ASKING = 'NOT DONE: no tracked change was accepted or rejected, because that removes the marks and the lawyer '
+const NOT_RESOLVED_ASKING = 'NOT DONE: this step did not accept or reject any tracked change, because that removes the marks and the lawyer '
   + 'did not ask for it in the last message. The task pane is asking the lawyer now. Stop here: call no more tools, do not ask the '
   + 'same question yourself, and end with one short sentence. The lawyer\'s answer arrives as the next message.'
 const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as they are. Do not accept or reject any; go on without it. If the lawyer later says to accept or reject the tracked changes, it will run.'
@@ -67,12 +67,14 @@ const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as
 /**
  * 随律师的回答一起发给模型的一行现状（律师看不到：气泡只显示所选）。上一轮的工具回执不会带进下一轮，
  * 不写这行，模型只看到「要继续吗？——继续」，会以为窗格已经替它接受了修订，没做就说做了。
+ * 只说停下的那一步：同一个请求里前面的步骤可能已经写进文档、已经接受过修订，不能说成整份文档都没动。
  */
+const EARLIER = 'Earlier steps of the same request may already be in the document: look at the document before you repeat one.'
 export function answerStatus(reason, choice) {
-  if (reason !== 'resolve') return 'Status: nothing has been written to the document yet, and the task pane does not write it itself. Only say that something was changed after a tool has reported success.'
+  if (reason !== 'resolve') return `Status: the step that stopped has not been written, and the task pane does not write it itself. ${EARLIER} Only say that this step was done after a tool has reported success.`
   return choice === 'direct'
-    ? 'Status: no tracked change has been accepted or rejected yet, and the task pane does not do it itself. Call the accept or reject tool again now, then go on with the rest of the request. Only say that it was done after the tool has reported success.'
-    : 'Status: no tracked change was accepted or rejected, and they must stay as they are. Go on with the rest of the request, and say that the tracked changes are still there.'
+    ? `Status: the accept or reject step that stopped has not been done, and the task pane does not do it itself. Call the accept or reject tool again now, then go on with the rest of the request. ${EARLIER} Only say that it was done after the tool has reported success.`
+    : `Status: the accept or reject step that stopped was not done. The tracked changes that are in the document now must stay as they are. Go on with the rest of the request, and say that these tracked changes are still there. ${EARLIER}`
 }
 
 /**
