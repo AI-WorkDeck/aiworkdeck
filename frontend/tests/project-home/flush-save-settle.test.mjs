@@ -9,6 +9,8 @@
 import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
+import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
+import { storedZip } from '../_lib/stored-zip.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -21,8 +23,8 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
   const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
-    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', body)(...Object.values(barriers),
-    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout)
+    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', body)(...Object.values(barriers),
+    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput)
   const subscribers = new Set()
   const queue = []
   let draining = false
@@ -34,6 +36,8 @@ function makeVm(guest, extra = {}) {
     appendLog() {}, scheduleAnchorCheck() {}, $t: k => k, $emit() {},
   }
   for (const [k, fn] of Object.entries(options.methods)) vm[k] = fn.bind(vm)
+  Object.defineProperty(vm, 'saveStateText', { get: () => options.computed.saveStateText.call(vm) })
+  Object.defineProperty(vm, 'loadingOverlayVisible', { get: () => false })
   Object.assign(vm, { appendLog() {}, scheduleAnchorCheck() {}, uploadBytes: async () => {}, noteViewPosition() {}, scheduleAutoSave() {} }, extra)
   vm.executor = createRelayExecutor(transport)
   vm.subscribeHostEvents(transport)
@@ -112,11 +116,122 @@ test('an IME composition still open: waits for it, and is not clean while it sta
   assert.deepEqual(calls, ['get_doc_kind'])
 })
 
-test('already dirty, not ready, failed to load, or the native engine: no settle question', async () => {
+test('already dirty (ordinary save), not ready, failed to load, or the native engine: no settle question', async () => {
   for (const extra of [{ dirty: true }, { ready: false }, { docLoadFailed: true }, { _nativeSurface: {} }]) {
     const calls = []
     const vm = makeVm((msg, emit) => { calls.push(msg.action); emit(result(msg, { success: true, bytes: [1] })) }, extra)
     await vm.flushSave()
     assert.equal(calls.includes('get_doc_kind'), false, JSON.stringify(Object.keys(extra)))
   }
+})
+
+// ---- round 3 (#2657 R1-R3, owner floor) ----
+
+test('R1: closing or quitting while already dirty still ends the PPT text edit before the save', async () => {
+  const calls = []
+  const vm = makeVm((msg, emit) => {
+    calls.push(msg.action + (isSettle(msg) ? ':settle:' + msg.params.endTextEdit : ''))
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'impress', settled: true } : { success: true, bytes: [1, 2, 3] }))
+  }, { dirty: true })
+  assert.equal(await vm.flushSave({ final: true }), true)
+  assert.deepEqual(calls.filter(c => c !== 'get_engine_heap'), ['get_doc_kind:settle:true', 'export_document'])
+})
+
+test('R1: a composition that does not commit is not saved-and-done, even on a dirty editor', async () => {
+  for (const final of [true, false]) {
+    let exports = 0
+    const vm = makeVm((msg, emit) => {
+      if (msg.action === 'export_document') exports++
+      emit(result(msg, isSettle(msg) ? { success: true, settled: true } : { success: true, bytes: [1] }))
+    }, { dirty: true, _imeComposing: true })
+    assert.equal(await vm.flushSave({ final }), false, 'final=' + final)
+    assert.equal(exports, 1, 'what the engine has is still saved')
+    assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  }
+})
+
+test('R1: a dirty save waits for a composition to commit before exporting', async () => {
+  const order = []
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') order.push('export composing=' + vm._imeComposing)
+    emit(result(msg, { success: true, bytes: [1] }))
+  }, { dirty: true, _imeComposing: true })
+  setTimeout(() => { order.push('committed'); vm._imeComposing = false }, 200)
+  assert.equal(await vm.flushSave(), true)
+  assert.deepEqual(order, ['committed', 'export composing=false'])
+})
+
+test('R1: a final flush joining an ordinary one in flight gets its own final settle', async () => {
+  const ends = []
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg)) ends.push(msg.params.endTextEdit)
+    setTimeout(() => emit(result(msg, { success: true, kind: 'impress', settled: true })), 30)
+  })
+  const [a, b] = await Promise.all([vm.flushSave(), vm.flushSave({ final: true })])
+  assert.deepEqual([a, b], [true, true])
+  assert.deepEqual(ends, [false, true])
+  // two ordinary callers still share one flush
+  ends.length = 0
+  await Promise.all([vm.flushSave(), vm.flushSave()])
+  assert.deepEqual(ends, [false])
+})
+
+test('R2: the engine says the text edit did not end: the close keeps the document and says it is not saved', async () => {
+  let exports = 0
+  const vm = makeVm((msg, emit) => {
+    if (msg.action === 'export_document') exports++
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'impress', settled: false, code: 'TEXT_EDIT_NOT_ENDED' } : { success: true, bytes: [1] }))
+  }, { savedThisSession: true })
+  // the real closeFile owner (fileOpenTabs.js) with this real editor instance
+  const src = readFileSync(new URL('../../src/pages/project-overview/fileOpenTabs.js', import.meta.url), 'utf8')
+    .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
+  const modals = []
+  const methods = new Function(...Object.keys(barriers), 'uni', 'activityTracker', src)(...Object.values(barriers),
+    { showModal: o => { modals.push(o); o.success({ confirm: false }) }, showToast() {} }, { stopActivity() {} })
+  const host = { leftFiles: [{ id: 7 }], rightFiles: [], activeFileIdLeft: 7, pdfKeepAliveKeys: [], _libreRefs: { 'left:7': vm },
+    useLibreEditor: () => true, isBrowserTab: () => false, $t: k => k, lastActiveIdsByMode: { left: {} }, saveActiveIdsByMode() {} }
+  host.evictPdfKeepAlive = methods.evictPdfKeepAlive.bind(host)
+  await methods.closeFile.call(host, 7, 'left')
+  assert.equal(host.leftFiles.length, 1, 'the tab stays')
+  assert.equal(modals.length, 1, 'the user is asked (keep editing / discard)')
+  assert.equal(exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+})
+
+test('R3: Cmd+S with an engine that does not answer: the bar does not keep saying saved; no export, no retry loop', async () => {
+  let exports = 0, sends = 0
+  const vm = makeVm((msg) => { sends++; if (msg.action === 'export_document') exports++ /* never answers */ }, { savedThisSession: true })
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+  const t0 = Date.now()
+  assert.equal(await vm.retrySave(), false)
+  assert.ok(Date.now() - t0 >= 4900)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  assert.equal(vm.statusKey, 'saveFailed', 'the retry link shows')
+  assert.equal(exports, 0)
+  assert.equal(vm._saveRetryTimer || null, null, 'no automatic retry')
+  await new Promise(r => setTimeout(r, 50))
+  assert.equal(sends, 1)
+})
+
+const pptx = text => storedZip({ 'ppt/slides/slide1.xml': '<p:sld><a:p><a:r><a:t>' + text + '</a:t></a:r></a:p></p:sld>' })
+test('owner floor: the export lacks the text typed last: one more export; it holds it now: saved', async () => {
+  const bytes = [pptx('Hel'), pptx('Hello')]
+  let n = 0
+  const vm = makeVm((msg, emit) => emit(result(msg, msg.action === 'export_document'
+    ? { success: true, bytes: bytes[n++], verify: { kind: 'impress', slide: 0, texts: ['Hello'] } } : { success: true, settled: true })), { dirty: true })
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(n, 2)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('owner floor: still missing after the second export: not reported saved, stays dirty, no third export', async () => {
+  let n = 0
+  const vm = makeVm((msg, emit) => emit(result(msg, msg.action === 'export_document'
+    ? (n++, { success: true, bytes: pptx('Hel'), verify: { kind: 'impress', slide: 0, texts: ['Hello'] } }) : { success: true, settled: true })), { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(n, 2)
+  assert.equal(vm.dirty, true)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  await new Promise(r => setTimeout(r, 50))
+  assert.equal(n, 2, 'no export loop')
 })

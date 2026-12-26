@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { preflight, startServer, launchBrowser, loadPuppeteer, openEditor, here } from './_boot.mjs'
+import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
 const TEMPLATE = path.resolve(here, '../../../backend/src/main/resources/new-document/blank-a4.xlsx')
 const WORKER = process.env.PPT_SAVE_WORKER || path.resolve(here, '../../src/zetaoffice/public/office_thread.js')
 preflight([['blank-a4.xlsx', TEMPLATE], ['office_thread.js', WORKER]])
@@ -74,11 +75,22 @@ try {
   const B3 = [125, 66], D6 = [250, 126]
   let snapId = 0, disk = null
   const dirty = async () => { const b = await exec('debug_save_books'); return b.posts > b.snapPosts }
+  // each save is checked the way LibreOfficeEditor.saveDocument does (savedInputCheck.js): it must find the value
+  // typed last, and never call a right file wrong
+  let verified = 0
   const save = async () => {
-    disk = await page.evaluate(id => window.__loExecutor.executeCommand('export_document', { name: 'Book.xlsx', saveSnapshotId: id })
-      .then(r => { if (!r.success) throw Error(JSON.stringify(r)); return Array.from(r.bytes) }), ++snapId)
+    const r = await page.evaluate(id => window.__loExecutor.executeCommand('export_document', { name: 'Book.xlsx', saveSnapshotId: id })
+      .then(r => { if (!r.success) throw Error(JSON.stringify(r)); return { bytes: Array.from(r.bytes), verify: r.verify || null } }), ++snapId)
+    disk = r.bytes
+    if (r.verify) {
+      verified++
+      if ((await exportHasLatestInput(new Uint8Array(disk), r.verify)) === false)
+        results.push(['save check found the latest input missing: ' + JSON.stringify(r.verify) + ' B3=' + JSON.stringify(cellValue(disk, 'B3')), false])
+    }
   }
+  // Cmd+S on a dirty editor exports straight away; a clean one settles first (LibreOfficeEditor.runFlush)
   const saveIfDirty = async () => {
+    if (await dirty()) { await save(); return }
     const r = await exec('get_doc_kind', { settle: true })
     // OLD_WORKER=1: negative control against a worker without the settle answer (its result has no settled flag)
     if (!process.env.OLD_WORKER) assert.equal(r.settled, true, 'the engine answers that it settled')
@@ -125,5 +137,5 @@ try {
     for (const [name, run] of Object.entries(cases)) { console.log('-- ' + name + ' round ' + round); await run() }
   const failed = results.filter(r => !r[1])
   assert.equal(failed.length, 0, failed.length + ' of ' + results.length + ' checks failed:\n' + failed.map(f => f[0] + ': ' + JSON.stringify(f[2]) + ' want ' + JSON.stringify(f[3])).join('\n'))
-  console.log('PASS Excel cell typing reaches the saved file after leaving the cell (' + results.length + ' checks)')
+  console.log('PASS Excel cell typing reaches the saved file after leaving the cell (' + results.length + ' checks, ' + verified + ' saves checked by savedInputCheck)')
 } finally { await browser.close(); await new Promise(r => server.close(r)) }

@@ -142,6 +142,7 @@ export default {
     "versionSaveBusy": "正在整理版本，改動尚未儲存，請稍後重試",
     "localVersionSaveBusy": "正在整理版本，儲存結果待確認，請稍後重試",
     "saveRetryScheduled": "儲存失敗，{seconds} 秒後自動重試",
+    "latestUnsaved": "剛改的內容還沒有儲存",
     "contentSaveReloadRequired": "舊儲存已停止，請先另存目前改動，再重新載入檔案",
     "contentSaveConflict": "檔案已在別處更新，請先另存目前改動，再重新開啟",
     "desktopOnly": "僅桌面版可用"
