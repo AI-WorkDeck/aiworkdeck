@@ -662,3 +662,22 @@ test('modelPricing normalizes channel=plan and ChatInterface/ChatMoreMenu hide D
   const moreSrc = readSrc('components/chat/ChatMoreMenu.vue')
   assert.match(moreSrc, /hideDecisionAssist/)
 })
+
+test('Screenshot-review copy rules: API-key disambiguation, no duplicate status/usage-limit text, no extra CJK spaces, short region notice', () => {
+  assert.equal(zhAdmin.ownAi.providerApiKeyName, '{provider}（API 密钥）')
+  assert.equal(zhAdmin.ownAi.statusSaved, '已保存')
+  assert.doesNotMatch(zhAdmin.ownAi.statusSaved, /API/)
+  assert.equal(zhAdmin.ownAi.regionRestrictedNote, '{provider}不支持在中国大陆、香港和澳门使用。')
+  assert.doesNotMatch(zhAdmin.ownAi.regionRestrictedNote, /网络/)
+  assert.equal(zhAdmin.ownAi.planUsageLimitDetail, '官方 AI 不会自动接手。请稍后再试，或换一个账户。')
+  assert.equal(zhAdmin.ownAi.planUsageLimitDetailUntil, undefined)
+
+  // No space after {provider} before CJK/kana in zh-CN, zh-TW, ja-JP
+  for (const loc of ['zh-CN', 'zh-TW', 'ja-JP']) {
+    const a = new Function(readSrc(`locales/${loc}/admin.js`).replace(/^\s*export\s+default\s*/m, 'return '))()
+    const e = new Function(readSrc(`locales/${loc}/errors.js`).replace(/^\s*export\s+default\s*/m, 'return '))()
+    assert.doesNotMatch(a.ownAi.regionRestrictedNote, /\{provider\}\s+[\u3040-\u9fff]/, `${loc} regionRestrictedNote has extra space`)
+    assert.doesNotMatch(e.ownAiPlanUsageLimit, /\{provider\}\s+[\u3040-\u9fff]/, `${loc} ownAiPlanUsageLimit has extra space`)
+    assert.doesNotMatch(e.ownAiPlanSignedOut, /\{provider\}\s+[\u3040-\u9fff]/, `${loc} ownAiPlanSignedOut has extra space`)
+  }
+})

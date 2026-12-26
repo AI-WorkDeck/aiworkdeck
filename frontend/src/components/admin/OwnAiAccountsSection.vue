@@ -343,7 +343,9 @@ export default {
       if (provider === null || provider === undefined) return this.$t('admin.ownAi.officialName')
       if (provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
       if (provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
-      if (PROVIDER_FIXED_NAMES[provider]) return PROVIDER_FIXED_NAMES[provider]
+      if (PROVIDER_FIXED_NAMES[provider]) {
+        return this.$t('admin.ownAi.providerApiKeyName', { provider: PROVIDER_FIXED_NAMES[provider] })
+      }
       return this.$t('admin.ownAi.providerCustomShort')
     },
     targetsFor(provider) {
