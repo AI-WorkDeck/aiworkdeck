@@ -92,7 +92,7 @@ async function runStart({ rename, siblings = [] }) {
     reviewSiblingNames: () => siblings, reviewSuffixFor: () => '我方修订',
     ensureAiAccount: async () => true, getProjectFiles: async () => [],
     batchCopyFiles: async () => ({ files: [{ id: 9, name: '【副本】合同.docx' }] }),
-    renameFile: async (projectId, id, name) => { tried.push(name); return rename(name) },
+    renameFile: async (projectId, id, name) => { tried.push(name); return rename(name, reviewTask) },
     emit: (event, payload) => { if (event === 'open-file') opened.push(payload.name) },
     waitForActiveTab: async () => true, switchToAgentForTask: () => {}, saveReviewRuns: () => {},
     handleSubmit: async () => { sent = pendingTaskMessage.value; return 'r1' },
@@ -124,6 +124,13 @@ test('renaming stops after ten taken names and reports the failure', async () =>
   assert.match(r.reviewTask.error, /reviewStartFailed/)
   assert.equal(r.sent, null)
   await assert.rejects(reviewTaskUtils.renameToFreeVersion(async (name) => { throw nameTaken(name) }, 'v1', (refused) => `v${refused.length + 1}`), /v10$/)
+})
+
+test('closing the card while a rename is refused sends no further rename', async () => {
+  const r = await runStart({ rename: (name, reviewTask) => { reviewTask.open = false; throw nameTaken(name) } })
+  assert.equal(r.tried.length, 1)
+  assert.equal(r.reviewTask.error, '')
+  assert.equal(r.sent, null)
 })
 
 test('only a name that is taken moves on; any other rename failure is reported at once', async () => {
