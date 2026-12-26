@@ -2432,6 +2432,10 @@ public class ProjectFileService {
             // 创建新文件
             if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId,
                     content.getBytes(java.nio.charset.StandardCharsets.UTF_8).length);
+            // 名字只被旧内容占着：加编号另放，旧内容不动
+            if (nameHeldByOldContent(projectId, convFolder.getId(), finalName)) {
+                finalName = resolveConflictingName(projectId, convFolder.getId(), finalName);
+            }
             String logicalPath = "AI Assistant Files/" + convFolder.getName() + "/" + finalName;
             String physicalPath = buildPhysicalPath(projectId, convFolder.getId(), finalName);
             
