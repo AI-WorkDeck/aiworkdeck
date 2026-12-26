@@ -34,10 +34,6 @@ public class ContractWritingProfile implements WritingProfile {
     private static final Pattern PERFORMANCE = Pattern.compile("(?:已经|已)(?:支付|付清|付款|支|交付|验收|履行|完成交付|完成验收)");
     private static final Pattern NUMERIC = Pattern.compile(NUMBER + "(?:万)?(?:元|[%％]|个工作日|工作日|天|日|个月|月|年)");
 
-    private static final Pattern CONTRACT_NAME = Pattern.compile("合同|协议|合约");
-    // A report or opinion about a contract. 「采购合同及验收报告」 or a contract with an attached report stays a contract, and so does a 备忘录, which can bind the parties.
-    private static final Pattern ABOUT_CONTRACT = Pattern.compile("(?:合同|协议|合约)(?![及与和暨并附])(?:(?!合同|协议|合约)[\\p{IsHan}A-Za-z0-9])*(?:报告|周报|月报|意见书)$");
-
     public String id() { return "contract"; }
     public String label() { return "合同起草与审查"; }
 
@@ -45,8 +41,7 @@ public class ContractWritingProfile implements WritingProfile {
         String type = WritingTypes.clean(context.documentType());
         if (Set.of("contract", "合同", "协议").contains(type)) return 100;
         if (!type.isEmpty() && !type.equals("auto")) return 0;
-        String title = WritingTypes.clean(context.title()).replaceFirst("(?i)\\.(?:docx?|wps|odt|rtf|txt|md|pdf)$", "");
-        return CONTRACT_NAME.matcher(title).find() && !ABOUT_CONTRACT.matcher(title).find() ? 80 : 0;
+        return Pattern.compile("合同|协议|合约").matcher(WritingTypes.clean(context.title())).find() ? 80 : 0;
     }
 
     public List<Fact> facts(Context context, List<Source> sources) {
