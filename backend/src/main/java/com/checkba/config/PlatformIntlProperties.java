@@ -115,6 +115,8 @@ public class PlatformIntlProperties {
                 "DeepInfra", "Parasail", "BaseTen"));
         p.onlyProviders.put("x-ai/grok-4.3", List.of("xAI"));
         p.onlyProviders.put("deepseek/deepseek-v4-flash", List.of("DeepInfra", "Azure"));
+        p.onlyProviders.put("microsoft/mai-image-2.7-flash", List.of("Azure"));
+        p.onlyProviders.put("typesafe/jev-1.13", List.of("TypeSafe"));
         return p;
     }
 }

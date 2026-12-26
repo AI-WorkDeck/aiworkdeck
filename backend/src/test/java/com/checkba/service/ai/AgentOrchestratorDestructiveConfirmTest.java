@@ -952,7 +952,6 @@ class AgentOrchestratorDestructiveConfirmTest {
             "每月租金怎么算",
             "我每天 9:00 那条交办现在是什么状态",
             "把每天 9:00 那条交办改成 10:00",
-            "把每天 9:00 那条交办停掉",
             "每月 5 日付款，提醒函怎么写",
             "每天早上 9 点我都在开庭，今天下午帮我看一下对方来函",
             "对方每周五下午 5 点前要回复，帮我算一下还剩几天",
@@ -966,6 +965,42 @@ class AgentOrchestratorDestructiveConfirmTest {
         System.out.println("[HINT] " + (notes(model.sent.get(0)) == 0 ? "none" : "old rule") + " | " + text);
         assertEquals("{\"content\":\"回答。\"}", streamedText());
         assertNoNotSetSentence();
+    }
+
+    private static final String UNCLEAR = "这次没有新设定时任务，已有的也没有改动。";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"把每天 9:00 那条交办停掉", "每天 9:00 提醒我看期限，请停止", "每天 9:00 把待办列给我，利息不用算", "Cancel the daily 9:00 reminder"})
+    @DisplayName("dev-board#2811：像定时又有「不要」的字眼、没出确认卡：末尾补一次「没有新设，已有的也没改」并存进历史，不与「没有设成」同时出现")
+    void anUnclearTurnSaysNothingWasSetOrChanged(String text) {
+        offerAssignments(true);
+        String conv = "conv-unclear-" + Math.abs(text.hashCode());
+        runAs(conv, "AGENT", text, AiMessage.from("好的。"));
+        assertEquals(2, streamedText().split(UNCLEAR, -1).length, "exactly once: " + streamedText());
+        assertNoNotSetSentence();
+        verify(messageService).upsertAssistantMessage(any(), any(), eq(conv), any(), org.mockito.ArgumentMatchers.contains(UNCLEAR));
+    }
+
+    @Test
+    @DisplayName("dev-board#2811：补了「没有设成」、出了卡、反问、建了日程、交办自己的运行、问答模式、没有交办入口、刚作废一张确认卡：都不补这一句")
+    void theUnclearSentenceStaysOutOtherwise() {
+        String unclear = "每天 9:00 把待办列给我，利息不用算";
+        offerAssignments(true);
+        runAs("conv-un-hinted", "AGENT", "每天 9:00 把待办列给我，别的不用算", AiMessage.from("好的。"));
+        assertTrue(streamedText().contains("这次还没有设成定时"), streamedText());
+        runAs("conv-un-card", "AGENT", unclear, assignmentCall(CLOCK_ARGS));
+        assertNotNull(askUserEvent());
+        runAs("conv-un-card", "AGENT", "每天 9:00 把待办列给我，不用定时了", AiMessage.from("好的。"));
+        runAs("conv-un-question", "AGENT", unclear, AiMessage.from("<question>要列哪个案件的？</question>"));
+        when(toolRegistry.execute(eq("task_create"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        runAs("conv-un-task", "AGENT", unclear, AiMessage.from(List.of(ToolExecutionRequest.builder().id("t1")
+                .name("task_create").arguments("{}").build())), AiMessage.from("记进日程了。"));
+        runAs("assign-run-unclear", "AGENT", unclear, AiMessage.from("好的。"));
+        runAs("conv-un-ask", "ASK", unclear, AiMessage.from("好的。"));
+        offerAssignments(false);
+        runAs("conv-un-none", "AGENT", unclear, AiMessage.from("好的。"));
+        assertFalse(streamedText().contains(UNCLEAR), streamedText());
+        verify(messageService, never()).upsertAssistantMessage(any(), any(), any(), any(), org.mockito.ArgumentMatchers.contains(UNCLEAR));
     }
 
     private void runModel(String conversationId, StreamingChatLanguageModel model) {

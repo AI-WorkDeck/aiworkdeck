@@ -293,13 +293,29 @@ class ProjectDeleteCascadeTest {
         Long otherProjectId = seedProject();
         String suggestionId = saveSuggestion(projectId);
         String otherSuggestionId = saveSuggestion(otherProjectId);
+        String markId = saveWithdrawalMark(projectId);
+        String otherMarkId = saveWithdrawalMark(otherProjectId);
 
         projectService.deleteProject(projectId);
 
         assertFalse(chatSuggestionRepository.existsById(suggestionId), "已删项目的建议与修改反馈不应残留");
         assertTrue(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(projectId).isEmpty());
         assertTrue(chatSuggestionRepository.existsById(otherSuggestionId), "其他项目的建议不应被删除");
+        assertFalse(chatSuggestionRepository.existsById(markId), "已删项目的撤回标记不应残留");
+        assertTrue(chatSuggestionRepository.existsById(otherMarkId), "其他项目的撤回标记不应被删除");
         assertFalse(aiMessageRepository.findByProjectIdOrderByCreatedAtAsc(otherProjectId).isEmpty());
+    }
+
+    /** 撤回标记按案件记（dev-board#2793）：conversation_id 是 project-<id>，不是任何一条会话的 id。 */
+    private String saveWithdrawalMark(Long projectId) {
+        ChatSuggestion mark = new ChatSuggestion();
+        mark.setId(UUID.randomUUID().toString());
+        mark.setUserId(9000L);
+        mark.setConversationId("project-" + projectId);
+        mark.setSourceMessageId(1L);
+        mark.setOutcome("withdrawn");
+        mark.setCreatedAt(LocalDateTime.now());
+        return chatSuggestionRepository.save(mark).getId();
     }
 
     private String saveSuggestion(Long projectId) {

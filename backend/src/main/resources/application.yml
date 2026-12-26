@@ -425,6 +425,8 @@ ai:
     zdr-helper-model: deepseek/deepseek-v4-flash
     # 优先、不保证（GM 2026-12-11）：先试零留存供应商（provider.order），挂了照常换到其它家，不带 zdr 硬过滤。
     # kimi-k3 / kimi-k3.1-pro 只有 Wafer 的 ZDR 端点不加价；不能对用户宣称这两个模型零留存。
+    # 以上只说自建服务器用自己的 OpenRouter key 的通道。国际站平台通道按下方 platform.intl 走（强制零留存）：
+    # 有 only 名单的模型（kimi-k3）不用这里的顺序；没有名单的（kimi-k3.1-pro）仍先试 Wafer，但只在零留存端点里选。
     preferred-providers:
       "[moonshotai/kimi-k3]": [wafer]
       "[moonshotai/kimi-k3.1-pro]": [wafer]
@@ -943,7 +945,14 @@ litviz:
 # 国际站 OpenRouter 账户只能用开放权重模型：闭源权重（Anthropic/Google/OpenAI）一律以
 # "violation of provider Terms Of Service" 403 拒绝。默认 DeepSeek V4 Pro，高档 Kimi K3，辅助调用 DeepSeek V4 Flash。
 # 国内站（百炼）不读这一段。闭源权重模型族是否提供由 ai.region（下方）与官网 aiRegion 决定（item 302），不再是固定前缀表。
-# 国际站每个请求都带：provider.zdr=true、data_collection=deny、only（下表，按模型）、ignore（中国大陆主机，含模型厂商自家 API）。
+# 国际站平台通道发给 OpenRouter 的模型请求都带 provider.zdr=true、data_collection=deny；另带 only（下表，按模型）与
+# ignore（中国大陆主机，含模型厂商自家 API）。例外：
+# - 表里没有的模型不带 only，其余三项照带（自动补全审读二 qwen3.8-max、用户另选的模型）；
+# - 反馈分诊、工具预选（Jev）更严：模型不在表里就不发，按各自原来的失败方式退回；尽调参考图在这条通道不提供，不发；
+# - 语音听写：默认模型 mimo 的 only 写在 VoiceDictationService（两家），不带 ignore；换成别的听写模型只看 ai.provider-routing；
+# - 平台地址改成 OpenRouter 与官方中转以外的地址时，这些字段都不带（分诊、工具预选则不发）；
+# - 合作律所账户经官网网关转发，本应用不带这些字段，由网关补。
+# 新增调用点由 IntlPlatformCallSitesTest 守着。
 # only 名单 2026-12-17 按 OpenRouter /api/v1/endpoints/zdr 核对（每家都有 ZDR 端点）。
 platform:
   intl:
@@ -952,7 +961,7 @@ platform:
     fallback-model: x-ai/grok-4.3
     helper-model: deepseek/deepseek-v4-flash
     # AI PPT 与图片素材的出图模型（只管国际站；国内站百炼、自备 Key 不读这一行）。要求 OpenRouter 上有零留存端点；
-    # gemini-3-pro-image-preview 2026-12-25 起没有零留存端点，闭源图像模型又被国际站 Workspace 拒。换模型只改这一行，
+    # gemini-3-pro-image-preview 2026-12-25 起没有零留存端点，闭源图像模型又被国际站 Workspace 拒。换模型改这一行和下面 only-providers，
     # 并同步 deploy/ops/health-check.env.example 的 AWD_HC_ZDR_MODELS（每日零留存巡检）。
     ppt-image-model: microsoft/mai-image-2.7-flash
     ignore-providers: [DeepSeek, Moonshot AI, Alibaba, Baidu, SiliconFlow, StreamLake]
@@ -961,6 +970,9 @@ platform:
       "[moonshotai/kimi-k3]": [Together, Fireworks, Amazon Bedrock, Nebius, DeepInfra, Parasail, BaseTen]
       "[x-ai/grok-4.3]": [xAI]
       "[deepseek/deepseek-v4-flash]": [DeepInfra, Azure]
+      # 下面两行 2026-12-26 核对，每家都有 ZDR 端点；两个接口（/images、/api/alpha/decisions）都实测认 only
+      "[microsoft/mai-image-2.7-flash]": [Azure]
+      "[typesafe/jev-1.13]": [TypeSafe]
     # 请求带 service_tier=default 与价格上限（provider.max_price）。上限默认只用随包的价目表
     # （resources/ai/openrouter-standard-prices.json），不发任何读取请求；打开后每天读一次 OpenRouter 公开的价目表
     # （不带密钥、不含内容），读不到沿用上次的或随包那份。

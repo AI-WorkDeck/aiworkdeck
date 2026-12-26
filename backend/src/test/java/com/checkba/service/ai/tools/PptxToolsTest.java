@@ -178,6 +178,8 @@ class PptxToolsTest {
         when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("anthropic/claude-sonnet-5.5");
         when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.eq("anthropic/claude-sonnet-5.5"),
                 anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("{\"zdr\":true}");
+        when(chatModelFactory.privacyProviderJson(org.mockito.ArgumentMatchers.eq(com.checkba.service.ai.PptxServiceClient.IMAGE_MODEL),
+                anyString(), anyString(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn("{\"data_collection\":\"deny\"}");
         when(chatModelFactory.isZdrForced("anthropic/claude-sonnet-5.5")).thenReturn(true);
         long before = PptxTools.UNFILTERED_PPT_SENDS.get();
         when(pptxServiceClient.providerRoutingSupport()).thenReturn(false);
@@ -189,6 +191,7 @@ class PptxToolsTest {
         when(pptxServiceClient.providerRoutingSupport()).thenReturn(true);
         var config = pptxTools.buildModelConfig(null);
         org.junit.jupiter.api.Assertions.assertEquals("{\"zdr\":true}", config.getTextProviderRouting(), "a current component gets the filter");
+        org.junit.jupiter.api.Assertions.assertEquals("{\"data_collection\":\"deny\"}", config.getImageProviderRouting(), "the image model's settings are handed over too");
         org.junit.jupiter.api.Assertions.assertEquals(before + 1, PptxTools.UNFILTERED_PPT_SENDS.get(), "new component not counted");
     }
 
