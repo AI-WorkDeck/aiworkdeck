@@ -105,12 +105,12 @@ class CommentBatchTest {
     }
 
     @Test
-    @DisplayName("过长的原文、空批注只算这一条失败，不下发")
+    @DisplayName("过长又读不到正文的原文、空批注只算这一条失败，不下发")
     void invalidItemsFailAlone() throws Exception {
         JsonNode r = JSON.readTree(office(Map.of()).office_add_comments("c", batch("长".repeat(256), "一", "乙", " ", "丙", "三")));
         assertEquals(1, r.path("added").asInt());
         assertEquals(2, r.path("failed").size());
-        assertEquals(1, sent.size());
+        assertEquals(1, sent.stream().filter(e -> "add_comment".equals(e.getKey())).count());
     }
 
     @Test
@@ -264,6 +264,24 @@ class CommentBatchTest {
         // 漏了换行：跨两段的不下发，Word 会退到签署日期那一行的第一处（甲方名下）
         assertEquals(1, loose("甲方：\n签署日期：  年\n乙方：\n签署日期：  年", "乙方：签署日期：  年", "一").path("failed").size());
         assertEquals(1, loose("别的合同", "\"货物\"", "一").path("failed").size());
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    @DisplayName("引文超过 Word 查找上限、或前后多写了几个字：挂在其中全文唯一的一段；对得上的太少、有多处的不猜")
+    void longOrPaddedTextUsesAUniquePiece() throws Exception {
+        String sentence = "The Supplier shall keep records of the services and give the Customer a copy within ten days of a request. ";
+        String clause = "16.4 " + sentence + sentence.replace("Supplier", "Customer") + sentence.replace("records", "accounts");
+        assertEquals(1, loose("Heading\n" + clause + "\nEnd", clause, "一").path("added").asInt());
+        String used = (String) sent.get(0).getValue().get("anchorText");
+        assertTrue(used.length() > 200 && used.length() <= 255 && clause.startsWith(used) && clause.charAt(used.length()) == ' ', used);
+        sent.clear();
+        assertEquals(1, loose("乙方违约的：\n逾期付款超过三十日且经催告仍未支付；\n其他", "乙方逾期付款超过三十日且经催告仍未支付", "一").path("added").asInt());
+        assertEquals("逾期付款超过三十日且经催告仍未支付", sent.get(0).getValue().get("anchorText"));
+        sent.clear();
+        assertEquals(1, loose("甲方逾期付款超过三十日的。\n丙方逾期付款超过三十日的。", "乙方逾期付款超过三十日的", "一").path("failed").size());
+        assertEquals(1, loose("本合同一式两份，双方各执一份。", "本合同一式两份，由登记机关留存其中一份备查归档", "一").path("failed").size());
+        assertEquals(1, loose(sentence + "\n" + sentence, (sentence + sentence + sentence).strip(), "一").path("failed").size());
         assertTrue(sent.isEmpty());
     }
 

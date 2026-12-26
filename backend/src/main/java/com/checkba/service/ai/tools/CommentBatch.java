@@ -74,6 +74,12 @@ public final class CommentBatch {
         }
     }
 
+    /** 模型没调工具、把清单直接写成了文字时，从里面读出来；整段话就是一个清单才算，读不出返回 null。 */
+    public static List<Map<String, Object>> itemsInText(String text) {
+        String s = text == null ? "" : text.replaceAll("```(?:json)?|</?final>", "").strip();
+        return s.startsWith("[") && s.endsWith("]") ? items(s) : null;
+    }
+
     /**
      * @param place 写入一条，返回执行端回执（JSON 或 {@code Error:} 串）
      */
@@ -220,6 +226,50 @@ public final class CommentBatch {
             return new Place(null, "Error: " + LangText.of("这段原文跨了两段，请只引其中一段", "This text runs over two paragraphs; quote only one of them"), false);
         }
         return new Place(text, null, false);
+    }
+
+    /** Word 查找一次最多这么长；更长的不用去找，直接取其中一段。 */
+    static final int SEARCH_LIMIT = 255;
+
+    static Place tooLong() {
+        return new Place(null, "Error: " + LangText.of("这段原文超过 " + SEARCH_LIMIT + " 字，请截取其中全文唯一的一段", "This text is longer than " + SEARCH_LIMIT + " characters; use a piece of it that occurs only once"), true);
+    }
+
+    /**
+     * 整串挂不上（太长，或者模型在原文前后多写了几个字）时，取它与正文连续相同的最长一段。
+     * 要占引文的六成、或者本身就够长，并且全文只有这一处，否则按找不到处理，不猜位置。
+     */
+    static Place placeByPart(String anchorText, String body) {
+        String needle = fold(anchorText, new java.util.ArrayList<>());
+        String best = "", raw = "";
+        StringBuilder all = new StringBuilder();
+        for (String line : body.split("[\\r\\n\\t\\x07]+")) {
+            List<Integer> at = new java.util.ArrayList<>();
+            String hay = fold(line, at);
+            all.append(hay).append('\n');
+            int[] run = new int[needle.length() + 1];
+            for (int i = 0; i < hay.length(); i++) {
+                for (int j = needle.length(); j > 0; j--) {
+                    run[j] = hay.charAt(i) == needle.charAt(j - 1) ? run[j - 1] + 1 : 0;
+                    if (run[j] <= best.length()) continue;
+                    best = needle.substring(j - run[j], j);
+                    raw = line.substring(at.get(i - run[j] + 1), at.get(i) + 1);
+                }
+            }
+        }
+        // 汉字一个字顶外文三个字母
+        int unit = best.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN) ? 1 : 3;
+        if (best.length() < 8 * unit || best.length() * 10 < needle.length() * 6 && best.length() < 40 * unit) return new Place(null, notFound(), true);
+        if (raw.length() > SEARCH_LIMIT) {
+            raw = raw.substring(0, SEARCH_LIMIT);
+            // 外文不切在词中间
+            if (unit > 1 && raw.lastIndexOf(' ') > 0) raw = raw.substring(0, raw.lastIndexOf(' '));
+            raw = raw.strip();
+            best = fold(raw, new java.util.ArrayList<>());
+        }
+        int count = 0;
+        for (int i = all.indexOf(best); i >= 0; i = all.indexOf(best, i + 1)) count++;
+        return count == 1 ? new Place(raw, null, false) : new Place(null, notUnique(count), false);
     }
 
     /** @param at 折叠后每个字符在原文里的下标 */

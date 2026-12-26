@@ -19,8 +19,9 @@ import java.util.function.IntFunction;
  */
 final class ReviewSecondPass {
 
-    /** 一段约三四条合同条款，小到能逐条看。 */
+    /** 一段约三四条合同条款，小到能逐条看。外文同样的内容字符数多得多，按汉字的长度切会碎成两三倍的段。 */
     static final int SEGMENT_CHARS = 3500;
+    static final int SEGMENT_CHARS_LATIN = 9000;
     /** 更长的合同走技能里的长文档逐段审查，这里不再逐段重发。 */
     static final int MAX_CHARS = 40_000;
 
@@ -29,6 +30,7 @@ final class ReviewSecondPass {
     private final List<String> segments;
     private int next = 0;
     private int resends = 0;
+    private int wordsOnly = 0;
 
     /** 只标注的审查里先收着、还没写进文档的批注；全文看完、整张清单核对过才一次写入。 */
     final List<java.util.Map<String, Object>> held = new ArrayList<>();
@@ -133,9 +135,11 @@ final class ReviewSecondPass {
     static List<String> split(String text) {
         List<String> out = new ArrayList<>();
         StringBuilder current = new StringBuilder();
+        long han = text.codePoints().filter(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN).count();
+        int limit = han * 5 > text.length() ? SEGMENT_CHARS : SEGMENT_CHARS_LATIN;
         for (String line : text.split("[\\r\\n]+")) {
             if (line.isBlank()) continue;
-            if (current.length() > 0 && current.length() + line.length() > SEGMENT_CHARS) {
+            if (current.length() > 0 && current.length() + line.length() > limit) {
                 out.add(current.toString());
                 current.setLength(0);
             }
@@ -143,6 +147,19 @@ final class ReviewSecondPass {
         }
         if (current.length() > 0) out.add(current.toString());
         return out;
+    }
+
+    /**
+     * 等着这一段的批注，模型却只回了一段文字：空清单、直接写成文字的清单都当作这一段的结果，接着给下一段。
+     * 说的是别的（多半以为已经写完了）只再给一次机会，免得它一直说、一直空转。
+     *
+     * @param items 文字里读得出的清单；读不出为 null
+     */
+    boolean goOnAfterText(List<java.util.Map<String, Object>> items) {
+        if (!running() || written || onLastPart() && items == null) return false;
+        if (items == null) return wordsOnly++ == 0;
+        items.stream().filter(item -> item != null && item.get("comment") != null && !String.valueOf(item.get("comment")).isBlank()).forEach(held::add);
+        return !onLastPart();
     }
 
     /**
@@ -164,12 +181,12 @@ final class ReviewSecondPass {
                         + "始终站在用户所代表的一方，每一条都问：① 是不是要我方先付钱、先履行或先承担风险；② 有没有「视为」「逾期即」这类不作声就算同意的约定；"
                         + "③ 期限、通知方式、起算点我方是否做得到；④ 押金、担保、尾款、保险是否在风险结束之前就没了；⑤ 对方拖延或违约有没有后果，我方的救济是否被排除、封顶或附了条件；"
                         + "⑥ 解除或到期之后，钱和东西怎么退；⑦ 这里的数字、比例、次数、日期、定义和引用的条款号，与全文其他条款是否一致。\n"
-                        + "把还没有交过的问题用 " + tool + " 一次提交；这一段没有新问题就传 []。不要重复已经交过的，换个说法、换个位置再说也是重复。每条都要说得出我方会具体损失什么：条款本来对我方有利的、只是对方吃亏的、双方对等的通常约定、核对无误的，都不写。写之前对照原文，合同里没有的事实不写。没有就是没有，不要凑数。提交后系统会给出下一段。\n\n",
+                        + "把还没有交过的问题用 " + tool + " 一次提交；这一段没有新问题就传 []。不要重复已经交过的，换个说法、换个位置再说也是重复。每条都要说得出我方会具体损失什么：条款本来对我方有利的、只是对方吃亏的、双方对等的通常约定、核对无误的，都不写。写之前对照原文，合同里没有的事实不写。这一段最多交 3 条，只留我方损失最大的；没有就是没有，不要凑数。提交后系统会给出下一段。\n\n",
                 "[System reminder] Second pass, part " + next + " of " + segments.size() + ". Do not submit the earlier comments again. Below is this part of the contract. Go through it clause by clause, "
                         + "always on the side the user represents, and ask of every clause: (1) must our side pay, perform or bear the risk first; (2) is silence taken as consent (\"deemed\", \"failing which\"); "
                         + "(3) can our side keep the periods, forms of notice and starting dates; (4) do deposit, security, retention or insurance end before the risk does; (5) does delay or breach by the other side have a consequence, and are our remedies excluded, capped or made conditional; "
                         + "(6) how are money and goods returned after termination or expiry; (7) do the figures, rates, numbers of attempts, dates, definitions and clause references here agree with the rest of the contract.\n"
-                        + "Submit the problems not yet submitted with one " + tool + " call; if this part has none, pass []. Do not repeat what you submitted; saying it in other words or at another place is a repeat. Every comment must say what our side would actually lose: write nothing about a clause that already favours us, that only hurts the other side, that is a usual term binding both sides equally, or where the check found no problem. Look at the text before you write; state no fact that is not in the contract. No problem means [], do not pad. The next part follows after you submit.\n\n")
+                        + "Submit the problems not yet submitted with one " + tool + " call; if this part has none, pass []. Do not repeat what you submitted; saying it in other words or at another place is a repeat. Every comment must say what our side would actually lose: write nothing about a clause that already favours us, that only hurts the other side, that is a usual term binding both sides equally, or where the check found no problem. Look at the text before you write; state no fact that is not in the contract. Submit at most 3 for this part, those that would cost our side most; no problem means [], do not pad. The next part follows after you submit.\n\n")
                 + segment;
     }
 }

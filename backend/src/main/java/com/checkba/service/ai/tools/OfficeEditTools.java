@@ -917,9 +917,9 @@ public class OfficeEditTools implements AgentToolComponent {
         log.info("Tool: office_add_comments called");
         return CommentBatch.run(commentsJson, item -> {
             String anchorText = CommentBatch.text(item, "anchorText");
-            if (anchorText.isBlank() || anchorText.length() > 255) return office_add_comment(conversationId, anchorText, CommentBatch.text(item, "comment"));
+            if (anchorText.isBlank()) return office_add_comment(conversationId, anchorText, CommentBatch.text(item, "comment"));
             // add_comment 挂在第一处：原文不唯一时会挂错地方，先用各版本插件都有的 search 数一遍
-            CommentBatch.Place place = CommentBatch.place(anchorText, text -> {
+            CommentBatch.Place place = anchorText.length() > CommentBatch.SEARCH_LIMIT ? CommentBatch.tooLong() : CommentBatch.place(anchorText, text -> {
                 String raw = office_search(conversationId, text);
                 com.fasterxml.jackson.databind.JsonNode found = CommentBatch.receipt(raw);
                 if (CommentBatch.error(found) != null) return raw;
@@ -930,7 +930,10 @@ public class OfficeEditTools implements AgentToolComponent {
                 com.fasterxml.jackson.databind.JsonNode body = CommentBatch.receipt(read);
                 if (CommentBatch.error(body) != null) return read;
                 // 正文没读全就数不准处数，按找不到处理
-                if (!body.has("nextStart") && !body.path("truncated").asBoolean()) place = CommentBatch.placeLoosely(anchorText, body.path("text").asText());
+                if (!body.has("nextStart") && !body.path("truncated").asBoolean()) {
+                    if (anchorText.length() <= CommentBatch.SEARCH_LIMIT) place = CommentBatch.placeLoosely(anchorText, body.path("text").asText());
+                    if (place.missing()) place = CommentBatch.placeByPart(anchorText, body.path("text").asText());
+                }
             }
             if (place.text() != null && !place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());
             if (place.error() != null) return place.error();

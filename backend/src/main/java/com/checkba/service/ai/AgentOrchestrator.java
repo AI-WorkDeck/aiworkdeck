@@ -5867,6 +5867,16 @@ public class AgentOrchestrator {
                     handleCancellation(guard, projectId, userId, executionLog);
                     return;
                 }
+                // 这一段的结果没用工具交、写成了一句文字（常见的是只回一个 []）：不能当成全文看完了
+                ReviewSecondPass open = guard.secondPass();
+                if (open != null && java.util.Objects.equals(guard.commentedFileId, guard.activeFileId)
+                        && open.goOnAfterText(com.checkba.service.ai.tools.CommentBatch.itemsInText(content))) {
+                    String next = open.afterBatch(open.office ? "office_add_comments" : "doc_add_comments", false);
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(open.onLastPart() ? next + figuresOf(open).forReview() : next));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
                 // 没走完各段就停了：收着的先核对、写入，再按文档里的实际情况收尾
                 writeHeldComments(guard, true);
                 boolean onlyReview = MarkOnlyRequest.onlyReview(guard.opinionInstructions, guard.typedReply);

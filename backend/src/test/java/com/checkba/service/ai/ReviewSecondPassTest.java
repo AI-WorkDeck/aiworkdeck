@@ -32,6 +32,15 @@ class ReviewSecondPassTest {
     }
 
     @Test
+    @DisplayName("外文按更长的段切")
+    void latinTextIsCutIntoLongerParts() {
+        String clause = "The Supplier shall deliver the goods. ".repeat(80);
+        String text = java.util.stream.IntStream.range(0, 9).mapToObj(i -> i + " " + clause).collect(java.util.stream.Collectors.joining("\n"));
+        assertEquals(5, ReviewSecondPass.split(text).size());
+        assertEquals(9, ReviewSecondPass.split(text.replace("Supplier shall deliver", "供方应当按时交付全部货物并承担运输途中的风险")).size());
+    }
+
+    @Test
     @DisplayName("有没写成的：先让模型补发一次，不翻段；再失败也继续往下")
     void failuresAreResentFirst() {
         ReviewSecondPass pass = ReviewSecondPass.of(from -> "{\"text\":\"甲\"}");

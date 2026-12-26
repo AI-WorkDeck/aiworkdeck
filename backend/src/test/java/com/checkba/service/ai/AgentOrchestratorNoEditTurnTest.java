@@ -699,6 +699,34 @@ class AgentOrchestratorNoEditTurnTest {
     }
 
     @Test
+    @DisplayName("某一段的结果没用工具交、写成了文字：[] 当没有新问题，写出来的清单照收，全文照样看完再写")
+    void resultsTypedAsTextDoNotEndTheReview() {
+        secondPassOver(WRITTEN);
+        inDocument("甲", "乙", "丙");
+        checkAnswers(null);
+        AiMessage none = AiMessage.from("[]"), typed = AiMessage.from("```json\n[{\"anchorText\":\"原乙\",\"comment\":\"乙\"}]\n```");
+        ScriptModel model = run("c-astext", "审一下这份合同，把问题标出来。", read(), batch("甲"), none, typed, none, none, batch("丙"));
+        assertEquals(7, model.calls.get());
+        assertTrue(model.lastMessages.toString().contains("5/5"));
+        assertEquals(1, written().size());
+        assertTrue(written().get(0).contains("甲") && written().get(0).contains("乙") && written().get(0).contains("丙"), written().get(0));
+        assertTrue(said().contains("写了 3 条批注") && !said().contains("anchorText") && !said().contains("[]"), said());
+    }
+
+    @Test
+    @DisplayName("最后一段的结果写成了文字：一样收下、核对、写入、收尾")
+    void lastResultTypedAsText() {
+        secondPassOver(WRITTEN);
+        checkAnswers(null);
+        AiMessage none = AiMessage.from("<final>[]</final>");
+        ScriptModel model = run("c-lasttext", "审一下这份合同，把问题标出来。", read(), batch("甲"), none, none, none, none,
+                AiMessage.from("[{\"anchorText\":\"原乙\",\"comment\":\"乙\"}]"));
+        assertEquals(7, model.calls.get());
+        assertEquals(1, written().size());
+        assertTrue(written().get(0).contains("乙"), written().get(0));
+    }
+
+    @Test
     @DisplayName("换文件之前先把收着的写进原来那份")
     void heldCommentsAreWrittenBeforeAnotherFileOpens() {
         secondPassOver(WRITTEN);
