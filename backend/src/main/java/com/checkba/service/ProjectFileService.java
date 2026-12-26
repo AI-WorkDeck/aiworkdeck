@@ -371,6 +371,11 @@ public class ProjectFileService {
             // 检查同名文件是否存在（与 RENAME 对称：按 trim 后的名字查，落库的也是 trim 后的名字）
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
+        // 调用方给了路径的不查：那是登记磁盘上已有的文件，不是要往这个位置写新内容
+        if (policy == ConflictPolicy.FAIL && !StringUtils.hasText(filePath)
+                && diskNameUsedByLiveRow(projectId, parentId, finalName, null)) {
+            throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
+        }
 
         if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
 
@@ -1042,6 +1047,9 @@ public class ProjectFileService {
 
         // 如果是文件（非文件夹），需要更新 filePath 并重命名物理文件
         if (!file.getIsFolder() && StringUtils.hasText(oldFilePath)) {
+            if (diskNameUsedByLiveRow(file.getProjectId(), file.getParentId(), finalNewName, fileId)) {
+                throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件/文件夹: ", "A file or folder with this name already exists: ") + finalNewName);
+            }
             // 构建新的文件路径
             String newFilePath = buildPhysicalPath(file.getProjectId(), file.getParentId(), finalNewName);
             file.setFilePath(newFilePath);
@@ -1372,6 +1380,32 @@ public class ProjectFileService {
         return java.text.Normalizer.normalize(folded, java.text.Normalizer.Form.NFD);
     }
 
+    /**
+     * 往这个文件夹里放一个叫 name 的文件（夹），会不会落在另一个没删除的文件（夹）身上：磁盘上已经有它，
+     * 而且另一条活着的登记指着同一个。精确查重只比名字，不分大小写的磁盘上还要问这一句。
+     */
+    private boolean diskNameUsedByLiveRow(Long projectId, Long parentId, String name, Long selfId) {
+        var storage = storageServiceFactory.getStorageService();
+        String path = buildPhysicalPath(projectId, parentId, name);
+        if (!storage.exists(path)) return false;
+        return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
+                .filter(r -> !r.getId().equals(selfId))
+                .anyMatch(r -> {
+                    boolean folder = Boolean.TRUE.equals(r.getIsFolder());
+                    if (folder && !foldPath(name).equals(foldPath(r.getName()))) return false;
+                    String other = folder ? buildPhysicalPath(projectId, r.getParentId(), r.getName()) : r.getFilePath();
+                    return other != null && foldPath(path).equals(foldPath(other)) && storage.isSameFile(path, other);
+                });
+    }
+
+    /** 往这个位置写会不会落在另一份在用的文件身上。完全同名的那条登记不算：调用方把它当作更新同一份。 */
+    public boolean nameHeldByAnotherLiveFile(Long projectId, Long parentId, String name) {
+        Long parent = parentId == null || parentId == 0L ? null : parentId;
+        Long same = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(projectId, parent, name)
+                .map(ProjectFile::getId).orElse(null);
+        return diskNameUsedByLiveRow(projectId, parent, name, same);
+    }
+
     private List<ProjectFile> getAllChildrenIncludingDeleted(Long projectId, Long parentId) {
         return projectFileRepository.findByProjectIdAndParentId(projectId, parentId);
     }
@@ -1474,8 +1508,10 @@ public class ProjectFileService {
         // 检查目标文件夹下是否存在同名文件
         // 注意：newParentId 为 null 表示移动到根目录
         Long targetParentId = newParentId;
+        boolean changesFolder = !Objects.equals(file.getParentId(), targetParentId);
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(
-                file.getProjectId(), targetParentId, file.getName(), fileId)) {
+                file.getProjectId(), targetParentId, file.getName(), fileId)
+                || changesFolder && diskNameUsedByLiveRow(file.getProjectId(), targetParentId, file.getName(), fileId)) {
             throw new IllegalArgumentException(LangText.of("目标文件夹下已存在同名文件/文件夹: ", "A file or folder with this name already exists in the target folder: ") + file.getName());
         }
 
@@ -1604,7 +1640,9 @@ public class ProjectFileService {
     }
 
     private ProjectFile moveSingleFileWithPhysical(ProjectFile file, String oldFilePath, Long oldParentId) {
-        if (StringUtils.hasText(oldFilePath)) {
+        // 文件的实际位置可以和文件夹名不一致（托管项目的文件夹改名不动磁盘）：按名字算出的位置被另一份在用文件占着时只更新登记
+        if (StringUtils.hasText(oldFilePath)
+                && !diskNameUsedByLiveRow(file.getProjectId(), file.getParentId(), file.getName(), file.getId())) {
             String newFilePath = buildPhysicalPath(file.getProjectId(), file.getParentId(), file.getName());
             file.setFilePath(newFilePath);
             try {
@@ -1635,6 +1673,8 @@ public class ProjectFileService {
             if (!StringUtils.hasText(oldPath)) continue;
             String newPath = buildPhysicalPath(child.getProjectId(), child.getParentId(), child.getName());
             if (oldPath.equals(newPath)) continue;
+            // 那个位置是另一份文件：这一份留在原处，登记不变
+            if (diskNameUsedByLiveRow(child.getProjectId(), child.getParentId(), child.getName(), child.getId())) continue;
             try {
                 movePhysicalFile(oldPath, newPath);
                 child.setFilePath(newPath);
@@ -1738,7 +1778,8 @@ public class ProjectFileService {
         }
         String candidate = base + ext;
         int i = 1;
-        while (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, candidate, -1L)) {
+        while (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, candidate, -1L)
+                || diskNameUsedByLiveRow(projectId, parentId, candidate, null)) {
             candidate = base + " (" + i + ")" + ext;
             i++;
             if (i > 1000) {
@@ -2193,6 +2234,9 @@ public class ProjectFileService {
 
         // 3. 保存文件
         String finalName = filename.endsWith(".md") ? filename : filename + ".md";
+        if (nameHeldByAnotherLiveFile(projectId, convFolder.getId(), finalName)) {
+            throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
+        }
         
         // 检查是否存在
         Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
