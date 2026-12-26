@@ -91,7 +91,7 @@ class PlatformModelCatalogTest {
 
     @Test
     void onlyAModelWithApprovedHostsHasAVerifiedPrice() {
-        var approved = com.checkba.config.PlatformIntlProperties.defaults().getOnlyProviders().keySet();
+        var approved = answering(com.checkba.config.PlatformIntlProperties.defaults());
         assertEquals(approved, IntlPlatformPrices.models());
         List<String> ids = new ArrayList<>(approved);
         for (AllowedModels m : AllowedModels.values()) if (!ids.contains(m.getModelId())) ids.add(m.getModelId());
@@ -119,7 +119,7 @@ class PlatformModelCatalogTest {
                 (method, url, key, body) -> { throw new AssertionError("no request for prices"); }, BASE, intl);
         String overPrice = "{\"error\":{\"metadata\":{\"failed_routing_step\":\"Filter by max price\"}}}";
         List<String> aboveTheLimit = new ArrayList<>();
-        for (String model : intl.getOnlyProviders().keySet()) {
+        for (String model : answering(intl)) {
             OpenRouterStandardPrices.Price limit = limits.of(model);
             boolean kept = !OpenRouterStandardPrices.mayResend(model, limit, 404, overPrice);   // else it is dropped after a refusal
             double input = 0, output = 0;
@@ -146,6 +146,13 @@ class PlatformModelCatalogTest {
             assertEquals(output, shown.outputPricePerM(), 1e-9, model + " output");
         }
         assertEquals(List.of("Fireworks 4.5 / 22.5", "Together 3.75 / 18.75"), aboveTheLimit);
+    }
+
+    /** The models with approved hosts that answer in a chat; the picture and the decision model are never offered there. */
+    private static java.util.Set<String> answering(com.checkba.config.PlatformIntlProperties intl) {
+        var models = new java.util.HashSet<>(intl.getOnlyProviders().keySet());
+        models.removeAll(java.util.Set.of(intl.getPptImageModel(), DecisionAssistService.MODEL));
+        return models;
     }
 
     private static double perMillion(com.fasterxml.jackson.databind.JsonNode perToken) {

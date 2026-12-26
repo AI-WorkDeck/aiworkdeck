@@ -18,7 +18,9 @@ import {
   chargedFormula,
   hasModelPrice,
   isReferencePrice,
-  usageCostLabel,
+  isolateAmount,
+  usageCost,
+  usageOtherAmount,
 } from '../../src/utils/modelPricing.js'
 
 test('数字格式：小于 1 两位有效数字，小于 100 一位小数，否则取整', () => {
@@ -255,13 +257,91 @@ test('脚注文案：20 种语言都用自己的「参考价」标记原词和 {
   }
 })
 
-// dev-board#2027：国内站用量明细此前一律 $（多数显示 $0.00），钱包和对话都是 ¥。
-test('用量明细：有站点币种实扣额就按它显示（≈¥0.04），没有才退回美元', () => {
-  assert.equal(usageCostLabel({ cost: 0.0042, costSource: 'platform', chargedAmount: 0.04, chargedCurrency: 'CNY' }), '≈¥0.04')
-  assert.equal(usageCostLabel({ cost: '0.0042', costSource: 'platform', chargedAmount: '0.04', chargedCurrency: 'USD' }), '≈$0.04')
-  assert.equal(usageCostLabel({ cost: 0.0042, costSource: 'platform' }), '$0.00')
-  assert.equal(usageCostLabel({ cost: 0.012, costSource: 'estimate' }), '≈$0.01')
-  assert.equal(usageCostLabel({ cost: null, costSource: 'platform' }), null, '待结算由调用方显示')
+// dev-board#2632：已结算的写官网实扣额，估算的带 ≈，没有金额的不顶成 0，也不逐行进位到 0.01。
+test('用量明细：实扣额原样写，估算带 ≈，没有金额返回 null', () => {
+  const row = { costSource: 'platform', currency: 'USD' }
+  assert.deepEqual(usageCost({ ...row, state: 'charged', micros: 36800 }), { amount: '$0.04', exactAmount: '$0.0368' })
+  assert.deepEqual(usageCost({ ...row, state: 'estimate', micros: 3480 }), { amount: '<$0.01', exactAmount: '≈$0.0035' })
+  assert.deepEqual(usageCost({ ...row, state: 'charged', micros: 170000, currency: 'CNY' }), { amount: '¥0.17', exactAmount: '' })
+  assert.deepEqual(usageCost({ ...row, state: 'charged', micros: 0 }), { amount: '$0.00', exactAmount: '' })
+  assert.equal(usageCost({ ...row, state: 'settling', micros: null }), null)
+  assert.equal(usageCost({ costSource: 'platform', cost: 0.0042 }), null, '没有加价的厂商价不许显示成扣费')
+  assert.deepEqual(usageCost({ costSource: 'estimate', cost: 0.012 }), { amount: '≈$0.01', exactAmount: '' })
+  assert.equal(usageCost({ costSource: 'estimate', cost: null }), null)
+})
+
+test('用量明细：每种状态各有说法，只有刚结束的写「待结算」', () => {
   const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
-  assert.match(admin, /usageCostLabel\(/, '设置页用量明细要走 usageCostLabel')
+  const body = name => {
+    const from = admin.indexOf(`    ${name}(row) {`)
+    return admin.slice(from + `    ${name}(row) `.length, admin.indexOf('\n    },', from) + 6)
+  }
+  const $t = (key, p) => (p ? `${key}:${p.amount}` : key)
+  const call = (name, row) => new Function('usageCost', 'usageOtherAmount', 'isolateAmount', 'row', body(name)).call(
+    { $t, usageSourceLabel: r => call('usageSourceLabel', r) }, usageCost, usageOtherAmount, isolateAmount, row)
+  const row = { costSource: 'platform', currency: 'USD', micros: 20000, nonWalletMicros: 0, paidBy: null }
+  const iso = s => `\u2066${s}\u2069`
+  const shown = r => [call('usageCostText', r), call('usageNotes', r)]
+  assert.deepEqual(shown({ ...row, state: 'charged' }), [iso('$0.02'), ' · admin.usagePlatform'])
+  assert.deepEqual(shown({ ...row, state: 'estimate' }), [iso('≈$0.02'), ' · admin.usagePlatformEstimate'])
+  assert.deepEqual(shown({ ...row, state: 'settling', micros: null }), ['admin.pendingSettlement', ''])
+  assert.deepEqual(shown({ ...row, state: 'unavailable', micros: null }), ['admin.usageNoAmount', ''])
+  // 整笔由订阅额度付 + 不含演示文稿：两件事都要写
+  assert.deepEqual(shown({ ...row, state: 'charged', paidBy: 'subscription', nonWalletMicros: 20000, partial: true }),
+    [iso('$0.02'), ' · admin.usagePaidSubscription · admin.usageNoPresentation'])
+  // ¥1.00 里 ¥0.60 是订阅额度：金额列只写钱包付的 ¥0.40
+  assert.deepEqual(shown({ ...row, currency: 'CNY', state: 'charged', micros: 1000000, nonWalletMicros: 600000 }),
+    [iso('¥0.40'), ` · admin.usagePlatform · admin.usagePlusOther:${iso('¥0.60')}`])
+  assert.equal(call('usageCostText', { costSource: 'estimate', cost: null }), '—')
+})
+
+test('用量明细：迟到的回包不覆盖新账户，只有停在账户页时才为「待结算」再读', async () => {
+  const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
+  const from = admin.indexOf('    async loadAccountUsage(again) {')
+  const body = admin.slice(from + '    async loadAccountUsage(again) '.length, admin.indexOf('\n    },', from) + 6)
+  const replies = []
+  let timer = null, delay = 0
+  const pane = {
+    activeNav: 'account', accountUsage: null,
+    get accountUsageRows() { return this.accountUsage?.rows || [] },
+    loadAccountUsage(again) {
+      return new Function('getAccountUsage', 'setTimeout', 'clearTimeout', 'again', `return (async function () ${body}).call(this)`)
+        .call(this, () => new Promise(r => replies.push(r)), (fn, ms) => { timer = fn; delay = ms; return 1 }, () => { timer = null }, again)
+    },
+  }
+  const a = pane.loadAccountUsage(), b = pane.loadAccountUsage()
+  replies[1]({ owner: 'B', rows: [{ state: 'settling' }] }); await b
+  replies[0]({ owner: 'A', rows: [] }); await a
+  assert.equal(pane.accountUsage.owner, 'B')
+  assert.ok(timer)
+  const again = timer
+  pane.activeNav = 'ai'; again()
+  assert.equal(replies.length, 2, '离开账户页就不再读')
+  pane.activeNav = 'account'; again()
+  assert.equal(replies.length, 3)
+  replies[2]({ owner: 'B', rows: [{ state: 'unavailable' }] }); await new Promise(r => setImmediate(r))
+  assert.equal(timer, null)
+  // 官网的回答没到齐：4 秒后补读一次，只补一次
+  pane.loadAccountUsage()
+  replies[3]({ rows: [{ state: 'estimate' }], local: { chargesOnTheWay: true } }); await new Promise(r => setImmediate(r))
+  assert.equal(delay, 4000)
+  timer()
+  replies[4]({ rows: [{ state: 'estimate' }], local: { chargesOnTheWay: true } }); await new Promise(r => setImmediate(r))
+  assert.equal(timer, null)
+})
+
+test('用量明细：重读账户状态时先清掉上一个账户的用量', async () => {
+  const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
+  const method = (head, ...names) => {
+    const from = admin.indexOf(`    ${head} {`)
+    return new Function(...names, `return (async function () ${admin.slice(from + `    ${head} `.length, admin.indexOf('\n    },', from) + 6)}).call(this)`)
+  }
+  const pane = {
+    account: { connected: true, keyMasked: 'awdk_****1234' }, accountUsage: { owner: 'A' },
+    clearAccountUsage() { method('clearAccountUsage()', 'clearTimeout').call(this, () => {}) },
+    loadAccountUsage() {}, loadTeamLine() {}, loadAccountProfile() {},
+  }
+  const load = () => method('async loadAccount()', 'getAccountStatus').call(pane, async () => ({ connected: true, keyMasked: 'awdk_****1234' })) // 末四位相同的另一把 Key
+  await load()
+  assert.equal(pane.accountUsage, null)
 })
