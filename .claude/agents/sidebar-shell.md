@@ -1463,7 +1463,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
   物理目录），子文件按各自 `filePath` 删。护栏 `ProjectFileServiceRecycleBinGhostTest`、
   `tests/project-home/file-tree-recycle.test.mjs`。
 - **彻底删除不碰被活着的同名行占用的物理路径（dev-board#1020）**：软删除不动磁盘，
-  `createFolder` / `createFile(FAIL)` 的同名查重只看活着的行，于是「删 A → 再建 A」后回收站里的旧 A
+  `createFolder` 的同名查重只看活着的行（`createFile(FAIL)` 遇到名字只被旧内容占着时加编号，见 `NewFileHeldPlaceTest`），于是「删 A → 再建 A」后回收站里的旧 A
   与新 A 是同一个目录，两边同名子文件的 `filePath` 逐字相同。`purgeRecursive` 删磁盘前过
   `physicalPathUsedByOtherRow`：文件看有无别的登记指着同一个磁盘文件，文件夹看有无别的文件夹算出同一目录、
   或别的登记的文件放在这个目录里；路径不分大小写、不分 Unicode 写法比较（`foldPath`，与系统语言无关，不用 SQL 的 LOWER），再用 `StorageService.isSameFile` 向磁盘核对；一次彻底删除只取一遍登记（`otherRows`）。
