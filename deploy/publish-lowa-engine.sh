@@ -34,10 +34,10 @@
 
 set -euo pipefail
 
-BJ_HOST="${BJ_HOST:-root@8.152.169.44}"       # 必须是新加坡也能解析到的地址（SG 侧 rsync 要用）
-SG_HOST="${SG_HOST:-root@8.222.164.103}"
+BJ_HOST="${BJ_HOST:-}"                        # 必须是新加坡也能解析到的地址（SG 侧 rsync 要用）
+SG_HOST="${SG_HOST:-}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
-SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj}"  # 存放在**新加坡**机器上
+SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj_release}"  # 存放在**新加坡**机器上
 ENGINE_ROOT="${ENGINE_ROOT:-/www/wwwroot/lowa-engine}"
 STAGE_ROOT="${STAGE_ROOT:-/root/lowa-stage}"          # web root 之外
 BACKUP_ROOT="${BACKUP_ROOT:-/root/lowa-engine-backup}"
@@ -56,6 +56,11 @@ trap 'rm -rf "${stage:-}"' EXIT
 
 die() { echo "错误：$*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
+# 服务器地址不入库：BJ_HOST / SG_HOST（形如 root@<地址>）由环境变量给出，见私有手册 EXTERNAL_SERVICES.md
+require_hosts() {
+  [ -n "${BJ_HOST:-}" ] || die "BJ_HOST is not set; see the private handbook EXTERNAL_SERVICES.md"
+  [ -n "${SG_HOST:-}" ] || die "SG_HOST is not set; see the private handbook EXTERNAL_SERVICES.md"
+}
 
 # macOS 没有 sha256sum（只有 shasum）；xxd 也不保证存在，统一用 od
 if command -v sha256sum >/dev/null 2>&1; then sha256() { sha256sum; }
@@ -407,7 +412,7 @@ REMOTE
 [ $# -ge 1 ] || usage
 case "${1:-}" in
   check-build) [ $# -eq 2 ] || usage; cmd_check_build "$2";;
-  publish)     [ $# -eq 3 ] || usage; cmd_publish "$2" "$3";;
-  verify)      [ $# -eq 2 ] || usage; cmd_verify "$2";;
+  publish)     [ $# -eq 3 ] || usage; require_hosts; cmd_publish "$2" "$3";;
+  verify)      [ $# -eq 2 ] || usage; require_hosts; cmd_verify "$2";;
   *) usage;;
 esac

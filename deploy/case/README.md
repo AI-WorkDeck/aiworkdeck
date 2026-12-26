@@ -34,7 +34,7 @@ dev-board#441。「案件库」= 团队服务器 = **另一个完整的 AI WorkD
 
 | 决策项 | 结论 |
 |---|---|
-| 机器 | 先不买新 ECS。落在既有北京 ECS `8.152.169.44`（4c8G），与官网 Next.js、插件云后端、PG14、MySQL、宝塔共机 |
+| 机器 | 落在北京 ECS（公富账号，4c16G；地址见私有手册 EXTERNAL_SERVICES.md），与官网 Next.js、插件云后端、PG14 共机；item 322 自旧机迁来，新机没有宝塔和 MySQL |
 | 域名 | `case.aiworkdeck.com`（专用，certbot 本机独立签，不进新加坡续期主控） |
 | 数据库 | 既有 PostgreSQL 14 新建独立库 `aiworkdeck_case` + 同名账号 |
 | 端口 | `127.0.0.1:9797`（9696 已被插件云后端占用） |
@@ -126,8 +126,9 @@ CREATE EXTENSION vector;   -- .so 在装插件云后端时已源码编译过，�
 ### 3. 上传产物
 
 ```bash
-scp backend/target/backend-*.jar root@8.152.169.44:/opt/aiworkdeck/case/backend.jar
-scp docs/template.docx           root@8.152.169.44:/data/aiworkdeck-case/store/template.docx
+# BJ_HOST=root@<北京 ECS>，地址见私有手册 EXTERNAL_SERVICES.md
+scp backend/target/backend-*.jar "$BJ_HOST":/opt/aiworkdeck/case/backend.jar
+scp docs/template.docx           "$BJ_HOST":/data/aiworkdeck-case/store/template.docx
 chown aiworkdeck-case:aiworkdeck-case /data/aiworkdeck-case/store/template.docx
 ```
 
@@ -183,7 +184,7 @@ journalctl -u aiworkdeck-case -f
 ### 7. nginx + 证书
 
 ```bash
-# DNS：case.aiworkdeck.com A -> 8.152.169.44，生效后
+# DNS：case.aiworkdeck.com A -> 北京 ECS（地址见私有手册 EXTERNAL_SERVICES.md），生效后
 certbot certonly --webroot -w /opt/aiworkdeck/case/acme -d case.aiworkdeck.com \
   --server https://acme-v02.api.letsencrypt.org/directory \
   --account dc142203f2ccc978150941001d83e226   # 北京机 certbot 有两个账号，不指定会报 Please choose an account；
@@ -433,8 +434,9 @@ cd frontend && npm run build:client-portal
 **同步**（只有北京这一台，与 jar 一起发）：
 
 ```bash
-rsync -av --delete frontend/dist/build/client-portal/ root@8.152.169.44:/opt/aiworkdeck/case/web/client/
-ssh root@8.152.169.44 'nginx -t && nginx -s reload'   # 仅首次加 location 时需要
+# BJ_HOST=root@<北京 ECS>，地址见私有手册 EXTERNAL_SERVICES.md
+rsync -av --delete frontend/dist/build/client-portal/ "$BJ_HOST":/opt/aiworkdeck/case/web/client/
+ssh "$BJ_HOST" 'nginx -t && nginx -s reload'   # 仅首次加 location 时需要
 ```
 
 2026-09-29 首次上线实录：jar 先传成 `backend.jar.new` 再原子换名，旧 jar 留 `.bak-日期`；静态包先传到 `web/client.new` 再换名；
