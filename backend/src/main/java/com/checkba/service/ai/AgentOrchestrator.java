@@ -650,6 +650,9 @@ public class AgentOrchestrator {
         /** 第二遍按文件各走各的：键是当时开着的文件（Office 窗格没有，为 null）。 */
         final Map<Long, ReviewSecondPass> secondPasses = new java.util.HashMap<>();
 
+        /** 最近一批批注写进的文件。 */
+        Long commentedFileId;
+
         ReviewSecondPass secondPass() { return secondPasses.get(activeFileId); }
         /** 直接打字回答合同审查里的提问（没有点问题卡）时的那条消息；其余为 null（dev-board#2826）。 */
         volatile String typedReply;
@@ -2290,6 +2293,8 @@ public class AgentOrchestrator {
             if (messages.get(i) instanceof dev.langchain4j.data.message.ToolExecutionResultMessage r && COMMENT_BATCH_TOOLS.contains(r.toolName())) batches.add(r);
         }
         if (batches.isEmpty() || !contractReviewActive(guard)) return null;
+        // 写完批注又打开了别的文件：现在开着的不是刚批注的那份，不接着翻
+        if (!java.util.Objects.equals(guard.commentedFileId, guard.activeFileId)) return null;
         String tool = batches.get(0).toolName();
         boolean failed = false;
         boolean submitted = false;
@@ -2973,6 +2978,7 @@ public class AgentOrchestrator {
         if (guard != null && isLowaSession(conversationId)) {
             guard.writeCheck.beforeTool(toolName, guard.activeFileId, this::harnessEditorRead);
         }
+        if (guard != null && COMMENT_BATCH_TOOLS.contains(toolName)) guard.commentedFileId = guard.activeFileId;
         long toolStartMs = System.currentTimeMillis();
         final com.checkba.service.ai.tools.ToolContext readContext = ctx;
         // 交办运行读取前记下这份文件在读取账上的样子：读回来却因花费不交给模型时退回去（G3）

@@ -1667,6 +1667,7 @@ public class DocumentEditTools implements AgentToolComponent {
                 if (!place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());
                 anchorId = id[0];
             }
+            item.put(CommentBatch.SENT, true);
             return doc_add_comment(anchorId, CommentBatch.text(item, "comment"));
         });
     }

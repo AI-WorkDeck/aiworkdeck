@@ -56,6 +56,8 @@ final class CommentBatch {
 
     /** 没用整串、改用其中一段时，把实际用的原文记在条目里，回执据此说明挂在哪。 */
     static final String USED = "usedText";
+    /** 写入命令已经发出。没有它时，超时出在找位置，这一条肯定没有写入。 */
+    static final String SENT = "sent";
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String EXAMPLE = "[{\"anchorText\":\"原文\",\"comment\":\"批注\"}]";
@@ -122,7 +124,7 @@ final class CommentBatch {
                 // 执行端没有回应：剩下的逐条再等只会白等；这一条可能已经写入，不能放进「请重发」的 failed
                 stopped = ctx != null && ctx.isCancelled() ? LangText.of("用户已停止", "Stopped by the user")
                         : LangText.of("文档窗口没有回应", "The document window did not answer");
-                unknown = ++next;
+                if (item.containsKey(SENT)) unknown = ++next;
                 break;
             }
             fail(failed, next, item, error);

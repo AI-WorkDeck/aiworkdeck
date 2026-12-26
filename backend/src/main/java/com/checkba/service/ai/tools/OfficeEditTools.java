@@ -933,8 +933,9 @@ public class OfficeEditTools implements AgentToolComponent {
                 if (!body.has("nextStart") && !body.path("truncated").asBoolean()) place = CommentBatch.placeLoosely(anchorText, body.path("text").asText());
             }
             if (place.text() != null && !place.text().equals(anchorText)) item.put(CommentBatch.USED, place.text());
-            return place.error() != null ? place.error()
-                    : office_add_comment(conversationId, place.text(), CommentBatch.text(item, "comment"));
+            if (place.error() != null) return place.error();
+            item.put(CommentBatch.SENT, true);
+            return office_add_comment(conversationId, place.text(), CommentBatch.text(item, "comment"));
         });
     }
 

@@ -515,6 +515,18 @@ class AgentOrchestratorNoEditTurnTest {
     }
 
     @Test
+    @DisplayName("第二遍：写完批注又打开了别的文件，不拿那份文件接着翻")
+    void openingAnotherFileAfterTheBatchHoldsThePass() {
+        secondPassOver(WRITTEN);
+        AiMessage both = AiMessage.from(List.of(
+                ToolExecutionRequest.builder().id("1").name("doc_add_comments").arguments("{}").build(),
+                ToolExecutionRequest.builder().id("2").name("doc_open_file").arguments("{\"fileId\":\"12\"}").build()));
+        ScriptModel model = run("c-other", "审一下这份合同，把问题标出来。", both, AiMessage.from("<final>已标注</final>"));
+        assertFalse(model.lastMessages.toString().contains("第二遍审查"));
+        verify(toolRegistry, never()).execute(eq("doc_get_document_text"), any(), any());
+    }
+
+    @Test
     @DisplayName("只标注的合同审查：不派子任务（子任务的工具不受本轮限制）")
     void markOnlyReviewSendsNoSubtask() {
         contractReviewActive();

@@ -146,6 +146,31 @@ class CommentBatchTest {
     }
 
     @Test
+    @DisplayName("找位置时窗口没有回应：这一条没有发出过，算没写，不说「可能已经写入」")
+    void timeoutBeforeSendingIsNotAPossibleWrite() throws Exception {
+        for (String silent : List.of("search", "get_text")) {
+            sent.clear();
+            OfficeBridgeService bridge = mock(OfficeBridgeService.class);
+            when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> {
+                String command = call.getArgument(1);
+                Map<String, Object> args = call.getArgument(2);
+                if (command.equals(silent) && (silent.equals("get_text") || "乙".equals(args.get("query")))) {
+                    return "{\"error\":\"" + OfficeBridgeService.TIMEOUT_PREFIX + "\"}";
+                }
+                if ("search".equals(command)) return "{\"count\":" + ("乙".equals(args.get("query")) ? 0 : 1) + "}";
+                sent.add(Map.entry(command, args));
+                return "{\"commented\":true}";
+            });
+            JsonNode r = JSON.readTree(new OfficeEditTools(bridge, JSON, null, null, null, null, null)
+                    .office_add_comments("c", batch("甲", "一", "乙", "二", "丙", "三")));
+            assertEquals(1, sent.size(), silent);
+            assertFalse(r.has("unknown"), silent);
+            assertTrue(r.has("stopped"), silent);
+            assertEquals("2-3", r.path("notWritten").asText(), silent);
+        }
+    }
+
+    @Test
     @DisplayName("一条都没写成按失败回报；格式不对或超过上限时一条都不写")
     void nothingWrittenIsAFailure() throws Exception {
         OfficeEditTools tools = office(Map.of("甲", "{\"error\":\"没有找到\"}"));
