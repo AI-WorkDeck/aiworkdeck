@@ -3,6 +3,7 @@
 // 文档编辑器域：LibreOfficeEditor / ReviewPanel / DocDiffViewer /
 // CompareDocDialog / VariablePanel / DrawioEditor 的用户可见文案。
 export default {
+  invalidDocxSave: "此次保存未成功，原文件未被改动。请保持文档打开，撤销最近一次编辑后重试保存，或将内容复制到新文档。",
   officeToolNames: {
     "deadline_compute": "计算法定期限",
     "listAttachedFiles": "列出本轮附件",

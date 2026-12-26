@@ -106,6 +106,7 @@ export async function runDocxComparison(deps) {
       clearTimeout(exportTimer)
     }
     const bytes = exported && (exported.bytes || exported.data)
+    if (exported?.code === 'DOCX_INVALID_XML') throw new Error(t('editor.invalidDocxSave'))
     if (!exported || exported.success === false || !bytes || !(bytes.byteLength || bytes.length)) {
       throw new Error(t('editor.compare.failExport'))
     }

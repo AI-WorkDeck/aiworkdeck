@@ -140,7 +140,7 @@
       <view class="libre-author-prompt-btn" role="button" @tap="dismissAuthorPrompt"><text>{{ $t('editor.authorPrompt.later') }}</text></view>
       <text v-if="authorPromptError" class="libre-author-prompt-error">{{ authorPromptError }}</text>
     </view>
-    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
+    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet, 'invalid-docx': localSaveReason === 'DOCX_INVALID_XML' }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
@@ -577,6 +577,7 @@ export default {
     },
     localContentSaveText() {
       if (!this.statusKey.endsWith('Failed')) return ''
+      if (this.localSaveReason === 'DOCX_INVALID_XML') return this.$t('editor.invalidDocxSave')
       if (this.localSaveReason === 'OPERATION_CANCELLED') return this.$t('editor.status.contentSaveReloadRequired')
       if (this.localSaveReason === 'CONTENT_CONFLICT') return this.$t('editor.status.contentSaveConflict')
       if (this.localSaveReason === 'VERSION_BUSY') return this.$t('editor.status.localVersionSaveBusy')
@@ -612,6 +613,7 @@ export default {
     // 不用浮动胶囊提示保存，固定细栏在防抖等待期间也明确显示未落盘状态。
     saveStateText() {
       if (!this.ready || !this.file || this.loadingOverlayVisible || this.docLoadFailed) return ''
+      if (!this.saving && this.localSaveReason === 'DOCX_INVALID_XML') return this.localContentSaveText
       if (this.legacyProtected) return this.$t(this.dirty ? 'editor.legacyProtected.edited' : (this.legacyImport ? 'editor.legacyProtected.readOnlyOldFormat' : 'editor.legacyProtected.readOnly'), { ext: this.legacyProtected })
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
@@ -3767,7 +3769,8 @@ export default {
         // Only the server's explicit pre-publication busy response proves this upload
         // cannot arrive later. Network failures and other statuses retain the write guard.
         const notPublished = uploadRecoverySeq !== null && e?.saveNotPublished === true
-        this.localSaveReason = this._localContentPending ? e?.reason || null : null
+        this.localSaveReason = e?.code === 'DOCX_INVALID_XML' ? e.code : this._localContentPending ? e?.reason || null : null
+        if (e?.code === 'DOCX_INVALID_XML') this.noteInvalidDocxSave()
         if (notPublished || (e?.operationFinished === true && e.operationId === this._localContentPending?.operationId)) safeToOverwrite = true
         this.versionSaveBusy = (notPublished || e?.reason === 'VERSION_BUSY') && saveContext === (this._backendSaveContext || 0) &&
           this.projectId === saveProjectId && this.file?.id === fileId
@@ -3826,6 +3829,14 @@ export default {
         this._localContentPending = null
       }
     },
+    noteInvalidDocxSave() {
+      this.localSaveReason = 'DOCX_INVALID_XML'
+      this.statusKey = 'saveFailed'
+      this.dirty = true
+      if (!this._dirtySince) this._dirtySince = Date.now()
+      this._savePaused = true
+      this._saveRetryKind = null
+    },
     // 「另存为…」（BUG-14）：目标文件已被外部移走 / 改名且对账认不出新位置时，重试保存
     // 永远 409。导出当前内容，走与 exportPdf 同一条下载链路（桌面主进程接管成系统
     // 「另存为」对话框，用户自选位置）；绝不上传——旧路径已不存在。项目里那份没有更新，
@@ -3837,7 +3848,7 @@ export default {
       const name = f.name || 'document.' + String(f.fileType || 'docx')
       let res = null, reason = ''
       try { res = await this.executor.executeCommand('export_document', { name }) }
-      catch (e) { reason = (e && e.message) || String(e) }
+      catch (e) { reason = (e && e.message) || String(e); if (e?.code === 'DOCX_INVALID_XML') res = { code: e.code } }
       const raw = res && res.success ? res.bytes : null
       let u8 = null
       if (raw instanceof Uint8Array) u8 = raw
@@ -3846,6 +3857,7 @@ export default {
       else if (Array.isArray(raw)) u8 = new Uint8Array(raw)
       if (!u8 || !u8.length) {
         this._copyExporting = false
+        if (res?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(); return false }
         reason = reason || (res && (res.message || res.error)) || 'empty'
         this.appendLog('save copy failed: ' + reason)
         uni.showToast({ title: this.$t('editor.saveCopyAsFailed', { reason }), icon: 'none' })
@@ -3895,7 +3907,7 @@ export default {
         let u8 = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw)
           : raw && raw.buffer instanceof ArrayBuffer ? new Uint8Array(raw.buffer, raw.byteOffset || 0, raw.byteLength)
             : Array.isArray(raw) ? new Uint8Array(raw) : null
-        if (!u8 || !u8.length) throw new Error((res && (res.message || res.error)) || 'export failed')
+        if (!u8 || !u8.length) throw Object.assign(new Error((res && (res.message || res.error)) || 'export failed'), { code: res?.code })
         u8 = await this.stampGeneratorMetadata(u8)
         const { createEncryptionSession, encryptOoxml, handOffSession } = await import('@/utils/officeEncryption.js')
         const session = plain ? null : await createEncryptionSession(c.password)
@@ -3918,6 +3930,7 @@ export default {
         return true
       } catch (e) {
         this.appendLog('protected copy failed: ' + (e && e.message ? e.message : e))
+        if (e?.code === 'DOCX_INVALID_XML') { this.noteInvalidDocxSave(); return false }
         uni.showToast({ title: this.$t('editor.legacyProtected.copyFailed', { reason: errorText(e) }), icon: 'none' })
         return false
       } finally {
@@ -4123,6 +4136,8 @@ export default {
 .libre-save-bar.is-quiet { display: none; }
 .libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; line-height: 1.2; color: var(--awd-text-2); }
 .libre-save-label { min-width: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.libre-save-bar.invalid-docx { height: auto; min-height: 28px; }
+.libre-save-bar.invalid-docx .libre-save-label { white-space: normal; line-height: 1.5; }
 .libre-save-state .libre-save-retry { flex-shrink: 0; }
 .libre-save-state.error { color: var(--awd-danger); }
 

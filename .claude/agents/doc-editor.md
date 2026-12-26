@@ -7,6 +7,14 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 
 职责边界：编辑器内核与宿主集成。AI 发编辑指令的链路属 ai-doc-bridge 领域。引擎 = LibreOffice 24.2.8 自建 zh-CN 版（LO core 分支 distro/allotropia/zeta-24-2）。
 
+## DOCX 保存前的 XML 检查（dev-board#2889）
+
+- `zetaOfficeRelay.createRelayExecutor` 是宿主接收 LOWA、原生 Writer 导出结果的共同边界。`export_document` 的 DOCX 字节先经 `utils/docxSaveGuard.js`，再交自动保存、手动保存、另存副本及比对稿调用方；不要把检查移到上传之后。
+- SAX 流式检查包内 XML（含关系、VML 及内容类型声明的 XML）。正常文件保持字节相同；检查异常、超时或不支持的 DTD/编码只记录日志并沿用原导出。已经证实 XML 损坏时，修复不成功则返回 `DOCX_INVALID_XML`，不返回可发布字节。
+- 修复只处理两类已验证结构：链接开头 PAGE 域被删除时漏掉的删除结束标记（还必须把错放在域代码前的后续文字放回域后）；以及开元素栈证明次序颠倒、且中间没有内容的相邻 hyperlink/del 结束标记。后者不移动任何内容。其他结构不推测；修复后须重新通过 XML 检查。
+- 引擎的保存快照事件可能先清除宿主 dirty。检查拒绝时 `LibreOfficeEditor.noteInvalidDocxSave` 恢复 dirty、暂停自动重试，并显示二十种语言的原文件未动及恢复操作说明；手动重试沿用既有保存路径。
+- 回归：`tests/lowa-unit/docx-save-guard.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`；真实引擎入口 `tests/lowa-e2e/docx-save-integrity.mjs`，原生宏 `desktop/tests/native-docx-save-roundtrip.py` 与 `docx-save-native-guard.mjs`。17 组历史合成输入及操作保存在 `tests/lowa-e2e/fixtures/docx-save/`；必须逐次检查中间保存，不能只检查最终稿。另有无链接对照、Word 结构目录、交叉引用和脚注段落操作。
+
 ## Desktop text comparison isolation (dev-board2446)
 
 The desktop main application forbids workers because Chromium can attribute their requests to the privileged owner frame. `DocDiffViewer.vue` keeps its toolbar but sends text/options through `desktopDiffFrame.js` to an owned, separate loopback iframe served by `zetaoffice-server.js`. Monaco runs there with no preload/backend authority; messages bind source, origin, lifecycle and revision. Document text remains in memory. H5/server comparison is unchanged. The exact Monaco worker HTTP path is the only canvas worker source, with restrictive response CSP. File-worker exceptions are unsafe because Electron does not deliver their response policy reliably. `desktop/tests/doc-diff-worker-policy.electron.cjs` covers actual changed documents, controls, multiple panes, lifecycle, worker attacks and responsiveness; LOWA remains in its existing editor partition.

@@ -37,6 +37,30 @@ afterEach(() => { for (const vm of liveVms.splice(0)) { vm._backendHealthDispose
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
+test('invalid DOCX never uploads, restores dirty after snapshot acknowledgement and blocks closing', async () => {
+  let uploads = 0
+  const vm = makeVm({
+    executor: { executeCommand: async (action, params) => {
+      vm.onSaveSnapshot({ saveSnapshotId: params.saveSnapshotId })
+      return { success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML' }
+    } },
+    uploadBytes: async () => { uploads++ },
+  })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(uploads, 0); assert.equal(vm.dirty, true)
+  assert.equal(vm.statusKey, 'saveFailed'); assert.equal(vm.localSaveReason, 'DOCX_INVALID_XML')
+  assert.equal(vm._savePaused, true); assert.equal(vm._saveRetryKind, null)
+  assert.equal(await vm.saveCopyAs(), false)
+  assert.equal(vm._copyExporting, false); assert.equal(uploads, 0)
+  vm.legacyImport = true; vm.legacyProtected = 'docx'
+  assert.equal(await vm.saveProtectedCopy(), false)
+  assert.equal(vm.legacyCopyBusy, false); assert.equal(uploads, 0)
+  vm.legacyImport = false; vm.legacyProtected = null
+  vm.executor.executeCommand = async () => ({ success: true, bytes: [1, 2, 3] })
+  assert.equal(await vm.retrySave(), true)
+  assert.equal(vm.localSaveReason, null); assert.equal(vm.dirty, false)
+})
+
 test('不能确认可安全重试的保存失败留脏并暂停自动重试；继续输入也不重新排队，手动重试恢复', async () => {
   let exports = 0
   const vm = makeVm({
