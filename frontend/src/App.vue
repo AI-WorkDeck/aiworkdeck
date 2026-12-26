@@ -117,7 +117,8 @@ export default {
           setGlobalOverlay(!awaitingChoice, 'desktop-quit')
           return reportQuitStage(stage)
         },
-        errorText: key => this.$t('admin.quitErrors.' + key),
+        // 提到案件信息的两句在 projects 里：admin 词条打进了语音插件包，改它要重建插件
+        errorText: key => this.$t((['saveFailedProfile', 'saveFailedBoth'].includes(key) ? 'projects' : 'admin') + '.quitErrors.' + key),
       })
       let preparing = false
       const releaseQuitOverlay = () => {
@@ -191,9 +192,9 @@ export default {
       window.addEventListener('drop', (e) => {
         try {
           // 落点在文件树里的一律让给文件树（dev-board#363：拖文件夹进目录节点 = 上传进去，
-          // 不是「打开为项目」）；窗口其余位置照旧接管。
+          // 不是「打开为项目」）；项目概览的主列接文件时同理（data-awd-file-drop）。窗口其余位置照旧接管。
           const t = e.target
-          if (t && typeof t.closest === 'function' && t.closest('.file-tree')) return
+          if (t && typeof t.closest === 'function' && t.closest('.file-tree, [data-awd-file-drop]')) return
           const items = e.dataTransfer && e.dataTransfer.items
           if (!items || items.length !== 1) return
           const entry = items[0].webkitGetAsEntry && items[0].webkitGetAsEntry()

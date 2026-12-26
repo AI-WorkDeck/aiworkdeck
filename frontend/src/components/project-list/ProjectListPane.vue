@@ -130,7 +130,7 @@
               <text class="ptable-col col-client">{{ $t('projects.clientColumn') }}</text>
               <text class="ptable-col col-time col-created is-sortable" :class="{ 'is-sorted': sort.key === 'created' }" @tap="toggleSort('created')">{{ $t('projects.createdColumn') }}{{ sortArrow('created') }}</text>
               <text class="ptable-col col-time col-updated is-sortable" :class="{ 'is-sorted': sort.key === 'updated' }" @tap="toggleSort('updated')">{{ $t('projects.updatedColumn') }}{{ sortArrow('updated') }}</text>
-              <text class="ptable-col col-members">{{ $t('projects.membersColumn') }}</text>
+              <text v-if="!isClientUser" class="ptable-col col-members">{{ $t('projects.membersColumn') }}</text>
               <text class="ptable-col col-ops"></text>
             </view>
             <!-- 外层 .ptable-item 挂悬停与下边框，.ptable-row 只管一行内容的排布 -->
@@ -167,7 +167,7 @@
               </view>
               <text class="ptable-col col-time col-created ptable-sub">{{ formatTime(project.createdAt) || '—' }}</text>
               <text class="ptable-col col-time col-updated ptable-sub">{{ formatTime(project.lastActivityAt) || '—' }}</text>
-              <view class="ptable-col col-members">
+              <view v-if="!isClientUser" class="ptable-col col-members">
                 <view class="manager-avatar-wrapper" v-if="project.managerId && !isSoloLocal(project)" :title="$t('projects.managerLabel', { name: project.managerName || $t('projects.unknown') })">
                   <image v-if="project.managerAvatarUrl" :src="project.managerAvatarUrl" class="manager-avatar-img" />
                   <view v-else class="manager-avatar-placeholder">{{ project.managerName?.charAt(0) || 'M' }}</view>

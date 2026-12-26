@@ -20,7 +20,7 @@ description: 用户反馈闭环领域。任务涉及右下角反馈浮窗、反�
 
 **存储与接口（后端 `com.checkba`）**
 - `model/entity/UserFeedback` / `FeedbackAttachment` / `FeedbackHandlingEvent`，`repository/UserFeedbackRepository` /
-  `FeedbackHandlingEventRepository` 等；处置事件 append-only，JPA 拒绝更新和删除
+  `FeedbackHandlingEventRepository` 等；处置事件 append-only，JPA 拒绝更新和删除（唯一例外是系统复核单到期清理的批量语句 `deleteForExpiredReviews`）
 - `service/feedback/FeedbackService` — 一次 multipart 落库 + 落盘；`FeedbackContextCollector` — 版本/环境/日志尾巴；
   `VoiceTranscriptionService` — 可选 OpenAI 兼容转写；`FeedbackAiReportService` — AI 举报人工进展/结案、版本校验与历史
 - `controller/FeedbackController` — `/api/feedback`（提交登录用户；查看要管理员；`/{id}/ai-report-resolution` 仅管理员会话写 AI 举报）
@@ -87,7 +87,7 @@ optimizer.*」——普通用户永远 enabled=false，只看得到下面的「�
 
 ## 不变式（改之前先读）
 
-1. **反馈行与处置历史永不删除**，附件同理。用户报过的问题永远留痕；人工处置只能追加事件，
+1. **用户提交的反馈行与处置历史永不删除**，附件同理；系统发起的复核单连同处置历史在结案满期限后由 `SafetyRecordRetention` 删除（见文末）。用户报过的问题永远留痕；人工处置只能追加事件，
    当前结案摘要可写 `UserFeedback`，不能覆盖历史。
 2. **优化者永不合并**：只出现 `gh pr create`，没有任何 merge 路径；
    工作分支名必须以前缀开头且不等于 baseBranch，否则在发命令之前就失败。
@@ -157,3 +157,11 @@ optimizer.*」——普通用户永远 enabled=false，只看得到下面的「�
 - `OptimizerAgentService` 在模型分诊之前直接转人工通知，跳过模型、代码修复与NOISE自动跳过；演练不发通知，失败保持原重试。EMAILED/handledAt仅证明通知环节，不代表投诉结案。
 - `FeedbackAiReportService` + `FeedbackHandlingEvent` 提供 append-only 人工进展/结案历史；`RESOLVED` 必须有人工结论和实际措施，答复可为空。处理人/时间由服务端生成，`UserFeedback.version` 防并发覆盖；优化者密钥不能结案或改写已结案 AI 举报。
 - 既有控制台显示历史与进展/结案表单。非空答复发布到同一反馈记录，经 `/mine` 仅对举报人本人可见；这只是记录内发布，不是推送、送达或已读证明。云端答复由既有回执同步回本机。操作边界见 `docs/operations/mobile-ai-content-reports.md`。
+
+## 系统发起的复核单（个人助理内容安全检查）
+
+- 判定只有一个口径：`UserFeedback.isSystemReview()` 与 JPQL 片段 `UserFeedbackRepository.SYSTEM_REVIEW`（source=CLOUD、userId 非空、platform、installId、clientRef 五项一起看），改一处要改两处；用户提交或上传的行写同名 platform 也不算。上传与查回执接口拒绝 `mobile-assistant-` 开头的 installId；建单按幂等键复用时也只认系统复核单（编号由客户端定，可能被别的行先占）。
+- 需人工判断的命中一律记 `general_risk`（检查记录与复核单同值），记录、通知、界面都不写具体类别。
+- 列表 `GET /api/feedback` 把未结案的排最前并回 `priorityReview`，其中建单满 30 天的另回 `reviewOverdue`（与每日提醒同一个天数）；`/mine` 不带这两个字段。`/pending` 带 `systemReview`，优化者据此写通知文字。
+- `SafetyRecordRetention`：期限 `safety-records.retention-days`（env `AWD_SAFETY_RECORD_RETENTION_DAYS`，默认 184、最低 180，国际站配 180）。起算点只写在 `UserFeedbackRepository.REVIEW_EXPIRED`（自结案起算，没结案不删）；满 30 天没结案每天 09:00 记 WARN（云端没有配管理员通知通道）。
+- `FeedbackAiReportService.record` 先锁反馈行再写处置事件，与到期清理互斥。回归 `SafetyRecordRetentionTest` / `SafetyRecordRetentionPostgresTest`。

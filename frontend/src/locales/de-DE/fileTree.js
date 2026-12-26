@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "In das Stammverzeichnis verschoben",
   "importSuccessCount": "{count} Element(e) importiert",
   "importPartialResult": "{success} erfolgreich, {fail} fehlgeschlagen",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "Insgesamt {count} Dateien nicht importiert",
   "importFileFailedRetry": "Datei konnte nicht importiert werden, bitte versuchen Sie es erneut",
   "importFailed": "Import fehlgeschlagen",
   "importDropUnreadable": "Die Quelle hat keine lesbare Datei bereitgestellt. Speichern Sie sie auf Ihrem Computer und ziehen Sie sie dann aus dem Ordner.",

@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "루트 디렉터리로 이동됨",
   "importSuccessCount": "{count}개 항목을 가져왔습니다",
   "importPartialResult": "{success}개 성공, {fail}개 실패",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "등 총 {count}개를 가져오지 못했습니다",
   "importFileFailedRetry": "파일을 가져오지 못했습니다. 다시 시도해 주세요",
   "importFailed": "가져오기 실패",
   "importDropUnreadable": "원본에서 읽을 수 있는 파일을 제공하지 않았습니다. 컴퓨터에 저장한 후 해당 폴더에서 드래그해 주세요.",

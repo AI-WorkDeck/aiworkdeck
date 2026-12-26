@@ -12,10 +12,10 @@ const TEMPLATE = VUE.slice(0, VUE.indexOf('<script>'))
 
 test('隐藏实例的 v-for 在空态 v-if 之前（即 .editors-grid 之外），左栏没开文档也会 mount', () => {
   const hidden = TEMPLATE.indexOf('v-for="sp in libreHiddenSpares"')
-  const emptyState = TEMPLATE.indexOf('v-if="leftFiles.length === 0 && !splitMode"')
+  const emptyState = TEMPLATE.indexOf('class="empty-workspace"')
   const container = TEMPLATE.indexOf('<view class="editors-container">')
   assert.ok(hidden > 0, '模板里没有 libreHiddenSpares 的 v-for')
-  assert.ok(emptyState > 0, '找不到空态 v-if 锚点')
+  assert.ok(emptyState > 0, '找不到空态锚点')
   assert.ok(container > 0 && hidden > container, '隐藏实例要在 .editors-container 里')
   assert.ok(hidden < emptyState, '隐藏实例的 v-for 落在了空态 v-if 之后——那在 v-else 的 .editors-grid 里，左栏空着时不渲染')
 })
@@ -23,7 +23,7 @@ test('隐藏实例的 v-for 在空态 v-if 之前（即 .editors-grid 之外）�
 test('隐藏实例桶与可见备胎桶分开渲染，且都以 .libre-spare-standby 隐形占位（不能 display:none）', () => {
   assert.match(TEMPLATE, /v-for="sp in libreVisibleSpares"/, '左窗格里的备胎 v-for 要改用 libreVisibleSpares，否则隐藏实例会渲染两份')
   assert.ok(!/v-for="sp in libreSpares"/.test(TEMPLATE), '不许再直接遍历 libreSpares')
-  const block = TEMPLATE.slice(TEMPLATE.indexOf('v-for="sp in libreHiddenSpares"'), TEMPLATE.indexOf('v-if="leftFiles.length === 0 && !splitMode"'))
+  const block = TEMPLATE.slice(TEMPLATE.indexOf('v-for="sp in libreHiddenSpares"'), TEMPLATE.indexOf('class="empty-workspace"'))
   assert.match(block, /class="pane-content libre-spare-standby"/, '隐藏实例要用 .libre-spare-standby（绝对定位 + visibility:hidden）')
   assert.match(block, /@ready="onLibreSpareReady\(sp, \$event\)"/, 'ready 回调要接到 onLibreSpareReady，acquire 才拿得到 executor')
   assert.ok(!/v-show=/.test(block), '不能用 v-show 藏隐藏实例')

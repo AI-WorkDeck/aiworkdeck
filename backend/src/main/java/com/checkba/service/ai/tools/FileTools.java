@@ -9,8 +9,6 @@ import com.checkba.service.LangText;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ProjectFileService;
-import com.vladsch.flexmark.docx.converter.DocxRenderer;
-import com.vladsch.flexmark.parser.Parser;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import lombok.RequiredArgsConstructor;
@@ -144,7 +142,8 @@ public class FileTools implements AgentToolComponent {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     String pathStr = file.toAbsolutePath().toString();
-                    if (pathStr.contains("/.git/") || pathStr.contains("/target/") || pathStr.contains("/node_modules/")) {
+                    if (pathStr.contains("/.git/") || pathStr.contains("/target/") || pathStr.contains("/node_modules/")
+                            || file.getFileName().toString().startsWith("~$")) {
                         return FileVisitResult.CONTINUE;
                     }
 
@@ -301,6 +300,7 @@ public class FileTools implements AgentToolComponent {
             // Stream and sort: Directories first, then files
             try (var stream = Files.list(dir)) {
                 stream.filter(p -> !p.getFileName().toString().startsWith(".")) // ignore hidden, incl. .awd/
+                        .filter(p -> !p.getFileName().toString().startsWith("~$")) // Office lock files and files being saved
                         .filter(p -> !trashed.test(p)) // 回收站里的条目磁盘上还在，但对 Agent 不可见
                         .sorted((p1, p2) -> {
                     boolean d1 = Files.isDirectory(p1);
@@ -606,6 +606,10 @@ public class FileTools implements AgentToolComponent {
         if (fileName == null || fileName.isBlank()) {
             return "Error: fileName is required.";
         }
+        if (projectId != null && projectFileService.nameHeldByAnotherLiveFile(projectId, parentFolderId, fileName)) {
+            return LangText.of("Error: 已存在同名文件：“" + fileName + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
+                    "Error: a file with this name already exists: \"" + fileName + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name.");
+        }
         // 名字里带目录：以前是写到磁盘上、不登记，再请模型去调 scan_files 补登记——而 scan_files
         // 只扫项目根目录，那一步根本补不上（dev-board#1065，审计 T-07）。现在子文件夹一律走
         // parentFolderId，名字里的路径直接拒绝，不留一份文件树里看不见的孤儿文件。
@@ -613,44 +617,7 @@ public class FileTools implements AgentToolComponent {
             return "Error: fileName must be a bare file name, not a path. To write into a subfolder pass "
                     + "parentFolderId (folder IDs come from doc_list_project_files(foldersOnly=true), or create_folder for a new one).";
         }
-        if (parentFolderId != null) {
-            return writeFileIntoFolder(fileName, content, projectId, parentFolderId);
-        }
-        try {
-             Path path = resolvePath(fileName);
-             if (!Files.exists(path.getParent())) {
-                 Files.createDirectories(path.getParent());
-             }
-
-             Files.writeString(path, content == null ? "" : content,
-                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-
-             // 落库。此前这里只有一段「Register in DB so Agent "owns" it」的注释，
-             // 底下一行代码都没有——而工具描述与参数说明都白纸黑字写着会注册。
-             // 后果：文件躺在项目目录里但没有 project_file 行，文件树看不见、编辑器打不开、
-             // 后续工具也拿不到 fileId，模型却已经向用户报告「文件已创建」。
-             // 注册方式与 write_docx 完全一致（createOrUpdateFile 幂等：同名已存在就更新）。
-             if (projectId == null) {
-                 return "File written to " + path.toAbsolutePath()
-                         + " but NOT registered in the project (no projectId): it will not appear in the file tree.";
-             }
-             try {
-                 ProjectFile pf = projectFileService.createOrUpdateFile(
-                         projectId, null, fileName, getFileType(fileName), Files.size(path),
-                         "projects/" + projectId + "/" + fileName, null, AGENT_USER_ID);
-                 editorBridgeService.sendRefreshFilesAction();
-                 return GeneratedFileLocation.createdResult(pf, null);
-             } catch (Exception e) {
-                 log.warn("write_file DB register failed for {}", LogSafe.chars(fileName), e);
-                 // 补救路径不再指 scan_files（它已不下发，dev-board#1065）：同名再写一次，
-                 // createOrUpdateFile 幂等，会把这一行补登记上
-                 return "File written to " + path.toAbsolutePath()
-                         + " but DB registration failed (it will not appear in the file tree): "
-                         + e.getMessage() + " - call write_file again with the same name to retry the registration.";
-             }
-        } catch (Exception e) {
-            return "Error writing file: " + e.getMessage();
-        }
+        return writeNewTextFile(fileName, content, projectId, parentFolderId);
     }
 
     /** 新建文本文件的便捷重载（非工具入口）。 */
@@ -659,35 +626,33 @@ public class FileTools implements AgentToolComponent {
     }
 
     /**
-     * write_file 的子文件夹分支（dev-board#1065，审计 T-07）：与 write_docx 的 parentFolderId 同口径——
-     * 文件夹必须属于当前项目；行由 {@link ProjectFileService#createOrUpdateFile} 建（物理路径服务端
-     * 按文件夹生成、同名即更新），字节由 {@link ProjectFileService#overwriteTextContent} 落盘
-     *（回写大小、发版本信号）。
+     * write_file 的新建分支：项目根目录与子文件夹（dev-board#1065，审计 T-07）同一条路。
+     * 文件夹必须属于当前项目；空间检查、登记、落盘由 {@link ProjectFileService#writeFileContent} 在一个事务里做，
+     * 失败时磁盘与项目里都不留东西。
      */
-    private String writeFileIntoFolder(String fileName, String content, Long projectId, Long parentFolderId) {
+    private String writeNewTextFile(String fileName, String content, Long projectId, Long parentFolderId) {
         if (projectId == null) {
-            return "Error: no project context; cannot write into folder " + parentFolderId + ".";
+            return "Error: no project context; nothing was written.";
         }
-        ProjectFile folder = projectFileService.findFile(parentFolderId).orElse(null);
-        if (folder == null || ToolFileGuard.rejectIfOutsideProject(folder) != null) {
-            return "Error: target folder " + parentFolderId
-                    + " does not exist (folder IDs come from doc_list_project_files(foldersOnly=true)).";
+        if (parentFolderId != null) {
+            ProjectFile folder = projectFileService.findFile(parentFolderId).orElse(null);
+            if (folder == null || ToolFileGuard.rejectIfOutsideProject(folder) != null) {
+                return "Error: target folder " + parentFolderId
+                        + " does not exist (folder IDs come from doc_list_project_files(foldersOnly=true)).";
+            }
+            if (!Boolean.TRUE.equals(folder.getIsFolder()) && !"folder".equalsIgnoreCase(folder.getFileType())) {
+                return "Error: parentFolderId " + parentFolderId + " is a file ('" + folder.getName()
+                        + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";
+            }
         }
-        if (!Boolean.TRUE.equals(folder.getIsFolder()) && !"folder".equalsIgnoreCase(folder.getFileType())) {
-            return "Error: parentFolderId " + parentFolderId + " is a file ('" + folder.getName()
-                    + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";
-        }
-        String text = content == null ? "" : content;
         try {
-            ProjectFile pf = projectFileService.createOrUpdateFile(projectId, parentFolderId, fileName.trim(),
-                    getFileType(fileName), (long) text.getBytes(StandardCharsets.UTF_8).length,
-                    null, null, AGENT_USER_ID);
-            ProjectFile written = projectFileService.overwriteTextContent(projectId, pf.getId(), text, AGENT_USER_ID);
+            ProjectFile written = projectFileService.writeFileContent(projectId, parentFolderId, fileName.trim(),
+                    getFileType(fileName), (content == null ? "" : content).getBytes(StandardCharsets.UTF_8), AGENT_USER_ID);
             editorBridgeService.sendRefreshFilesAction();
-            return GeneratedFileLocation.createdResult(written != null ? written : pf, null);
+            return GeneratedFileLocation.createdResult(written, null);
         } catch (Exception e) {
-            log.warn("write_file into folder {} failed for {}", parentFolderId, LogSafe.chars(fileName), e);
-            return "Error writing file into folder " + parentFolderId + ": " + e.getMessage();
+            log.warn("write_file failed for {} (folder={})", LogSafe.chars(fileName), parentFolderId, LogSafe.trace(e));
+            return NewFileFailure.writingError(e);
         }
     }
 
@@ -778,9 +743,9 @@ public class FileTools implements AgentToolComponent {
         } catch (Exception e) {
             log.warn("write_docx rewrite of run-generated file {} failed", id, e);
             return LangText.of(
-                    "Error: 重写本轮生成的『" + name + "』（文件 ID: " + id + "）失败，文件保持上一次的内容：" + e.getMessage(),
+                    "Error: 重写本轮生成的『" + name + "』（文件 ID: " + id + "）失败，文件保持上一次的内容：" + NewFileFailure.detail(e),
                     "Error: rewriting \"" + name + "\" (file ID: " + id + ") from this run failed; the file keeps its "
-                            + "previous content: " + e.getMessage());
+                            + "previous content: " + NewFileFailure.detail(e));
         }
         editorBridgeService.noteGeneratedDocx(runKey, id, next, profileJson);
         editorBridgeService.sendRefreshFilesAction();
@@ -842,7 +807,7 @@ public class FileTools implements AgentToolComponent {
                 return GeneratedFileLocation.createdResult(pf, null);
             } catch (Exception e) {
                 log.error("write_docx to folder failed", e);
-                return "Error creating DOCX in folder " + parentFolderId + ": " + e.getMessage();
+                return NewFileFailure.writingError(e);
             }
         }
         return writeDocxAtRoot(fileName, markdownContent, projectId, styleProfileJson);
@@ -869,61 +834,28 @@ public class FileTools implements AgentToolComponent {
 
         try {
             Path projectDataDir = storageResolver.projectRoot(projectId).normalize();
-            if (!Files.exists(projectDataDir)) Files.createDirectories(projectDataDir);
-            Path targetPath = projectDataDir.resolve(fileName).normalize();
             // fileName 由 LLM 自由填写，"../42/协议.docx" 会把伪造文书落进别的租户目录
-            if (!targetPath.startsWith(projectDataDir)) {
+            if (!projectDataDir.resolve(fileName).normalize().startsWith(projectDataDir)) {
                 return "Error: Access denied. Path escapes project directory.";
             }
-
-            if (Files.exists(targetPath)) {
+            // 名字就是名字（同 write_file）：带路径会在文件树里登记出一个名字含斜杠的文件
+            if (fileName.contains("/") || fileName.contains("\\")) {
+                return "Error: fileName must be a bare file name, not a path. To write into a subfolder pass parentFolderId "
+                        + "(folder IDs come from doc_list_project_files(foldersOnly=true), or create_folder for a new one).";
+            }
+            // 只看有登记的文件；磁盘上没有登记的同名文件不算「已存在」，由建文件那一步换序号绕开
+            if (projectFileService.findByRelativePath(projectId, fileName).isPresent()) {
                 return "Error: File '" + fileName + "' already exists. Please use 'doc_open_file' and editing tools to modify the existing document instead of overwriting it.";
             }
-            
-            com.vladsch.flexmark.util.data.MutableDataSet options =
-                    com.checkba.service.ai.AiDocxExportService.markdownOptions();
-            Parser parser = Parser.builder(options).build();
-            // XML 1.0 不允许的控制字符原样进 document.xml 会让整份 docx 打不开（dev-board#1018）
-            com.vladsch.flexmark.util.ast.Document document = parser.parse(
-                    com.checkba.service.ai.AiDocxExportService.markPageBreaks(
-                            com.checkba.service.ai.AiDocxExportService.stripXmlInvalidChars(
-                                    markdownContent == null ? "" : markdownContent)));
-            com.checkba.service.ai.DocxImagePolicy.apply(document);
 
-            // Flexmark docx-converter usage pattern:
-            File file = targetPath.toFile();
-            DocxRenderer renderer = DocxRenderer.builder(options).build();
-
-            // Create Package -> Add missing styles -> Render -> Save
-            org.docx4j.openpackaging.packages.WordprocessingMLPackage wordDoc = org.docx4j.openpackaging.packages.WordprocessingMLPackage.createPackage();
-            com.checkba.util.DocxStyleHelper.addMissingStyles(wordDoc);
-            renderer.render(document, wordDoc);
-            // 样式画像：显式 styleProfileJson / 项目画像 / 系统默认 / house-default（律所标准格式）
-            com.checkba.util.DocxStyleHelper.applyProfile(wordDoc, profile);
-            com.checkba.service.ai.AiDocxExportService.applyPageBreaks(wordDoc);
-            wordDoc.save(file);
-            
-            // Register with AGENT_USER_ID
-            String wpsId = "gen_" + System.currentTimeMillis();
-            String storageRelativePath = "projects/" + projectId + "/" + fileName;
-            
-            try {
-                ProjectFile pf = projectFileService.createOrUpdateFile(
-                        projectId, null, fileName, "docx", file.length(), 
-                        storageRelativePath, wpsId, AGENT_USER_ID
-                );
-                
-                // 通知前端刷新文件列表
-                editorBridgeService.sendRefreshFilesAction();
-                
-                return GeneratedFileLocation.createdResult(pf, null);
-            } catch (Exception e) {
-                return "File created at " + targetPath + " but DB register failed (Ownership lost): " + e.getMessage();
-            }
-
+            ProjectFile pf = aiDocxExportService.exportMarkdownToDocx(
+                    projectId, null, AGENT_USER_ID, fileName, markdownContent, profile);
+            // 通知前端刷新文件列表
+            editorBridgeService.sendRefreshFilesAction();
+            return GeneratedFileLocation.createdResult(pf, null);
         } catch (Exception e) {
             log.error("Failed to write docx", e);
-            return "Error creating DOCX: " + e.getMessage();
+            return NewFileFailure.writingError(e);
         }
     }
 
@@ -1339,11 +1271,9 @@ public class FileTools implements AgentToolComponent {
             sb.append("目标位置：").append(targetFolderId == null ? "项目根目录" : "文件夹 " + targetFolderId)
                     .append("。原文件保持不变。");
             return sb.toString();
-        } catch (IllegalArgumentException e) {
-            return "Error: " + e.getMessage();
         } catch (Exception e) {
             log.warn("copy_files failed ids={} target={}", ids, targetFolderId, e);
-            return "Error copying files: " + e.getMessage();
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
         }
     }
 
