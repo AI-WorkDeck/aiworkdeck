@@ -6,124 +6,183 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.NavigableSet;
+import java.util.Random;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** dev-board#2810：哪些数算违约金、利息金额，哪些算材料里有的。 */
+/**
+ * dev-board#2810：哪些金额会在提醒里被点名。独立复核（19cb373de）的探针原样收在这里；那时的预期是「真实金额不得被换」，
+ * 现在模型写的字一个不改，预期改成「文件里有的不得被点名」；「自己算的必须被换」改成「必须被点名」。
+ */
 class LateChargeAmountsTest {
 
-    private static final String LEASE = "月租金人民币3万元，乙方应于每月5日前支付当月租金。每逾期一日，按欠付金额的万分之五支付违约金。\n"
-            + "| 2026年10月 | 30,000 | 0 | 30,000 |\n| 合计 | 120,000 | 30,000 | 90,000 |";
+    private final List<String> wrong = new ArrayList<>();
 
-    private static NavigableSet<BigDecimal> numbers(String text) {
-        NavigableSet<BigDecimal> out = new TreeSet<>();
-        assertTrue(LateChargeAmounts.collect(text, out), text);
-        return out;
+    /** 文件里写着 file，结果里写 out：这个提醒会点出哪些金额；文件里有认不准的写法就什么都不说。 */
+    private static List<String> named(String file, String out) {
+        var numbers = new TreeSet<BigDecimal>();
+        return !LateChargeAmounts.collect(file, numbers) ? List.of()
+                : LateChargeAmounts.named(LateChargeAmounts.find(out).stream().filter(a -> !LateChargeAmounts.known(a, numbers)));
     }
 
-    /** 把材料里没有的换掉以后的样子。 */
-    private static String cleaned(String text, String file) {
-        var known = numbers(file);
-        return LateChargeAmounts.replace(text, LateChargeAmounts.find(text).stream().filter(a -> !LateChargeAmounts.known(a, known)).toList(), "（未计算）");
+    private void p(String file, String out) {
+        if (!named(file, out).isEmpty()) wrong.add(file + " / " + out + " -> " + named(file, out));
     }
 
-    private static void same(String text, String file) {
-        assertEquals(text, cleaned(text, file));
-    }
-
-    @Test
-    @DisplayName("自己算的违约金换掉，句子和表格其余一字不动")
-    void selfMadeAmountsAreReplacedInPlace() {
-        assertEquals("合同约定每日千分之三。按未付金额186万元计算，每日违约金为（未计算）。法院可能调减。",
-                cleaned("合同约定每日千分之三。按未付金额186万元计算，每日违约金为5,580元。法院可能调减。", "剩余货款人民币186万元"));
-        assertEquals("10月租金30,000元：自10月6日起逾期81天，违约金（未计算）",
-                cleaned("10月租金30,000元：自10月6日起逾期81天，违约金约1,215元", LEASE));
-        assertEquals("逾期违约金截至今天（未计算）（10月（未计算） + 11月（未计算） + 12月（未计算））",
-                cleaned("逾期违约金截至今天约2,265元（10月1,215元 + 11月750元 + 12月300元）", LEASE));
-        assertEquals("- 逾期违约金截至12月25日 **（未计算）**", cleaned("- 逾期违约金截至12月25日 **2,265元**", LEASE));
-        assertEquals("违约金按欠付金额的万分之五计，暂计（未计算）；欠付租金90,000元。",
-                cleaned("违约金按欠付金额的万分之五计，暂计2,265元；欠付租金90,000元。", LEASE));
-        assertEquals("Late charges to date: （未计算） on unpaid rent of RMB 90,000.",
-                cleaned("Late charges to date: RMB 2,265 on unpaid rent of RMB 90,000.", LEASE));
-        assertEquals("（未计算） in accrued interest", cleaned("$1,215.50 in accrued interest", LEASE));
-        assertEquals("暫計違約金（未计算）", cleaned("暫計違約金2,265元", LEASE));
+    private void f(String text) {
+        if (!LateChargeAmounts.find(text).isEmpty()) wrong.add(text + " -> " + LateChargeAmounts.find(text));
     }
 
     @Test
-    @DisplayName("上次离线试跑漏掉的两处：「合计 / 暂计」另起一行")
-    void aTotalOnItsOwnLineBelongsToTheChargesAboveIt() {
-        assertEquals("**违约金**（合同第 4.1 条，每日万分之五）：\n- 暂计至今天（12 月 25 日）共 **（未计算）**，实际算到付清日止。",
-                cleaned("**违约金**（合同第 4.1 条，每日万分之五）：\n- 暂计至今天（12 月 25 日）共 **2,265 元**，实际算到付清日止。", LEASE));
-        assertEquals("•\t12 月租金 3 万元，违约金（未计算）；\n•\t合计（未计算），并逐日增加 （未计算）。",
-                cleaned("•\t12 月租金 3 万元，违约金约 300 元；\n•\t合计约 2,265 元，并逐日增加 45 元。", LEASE).replace("违约金 （", "违约金（").replace("合计 （", "合计（"));
+    @DisplayName("复核探针：文件里有这个金额、只是写法不同（大写、混合单位、角分、外币、表头单位、概数、拆开的数字），不点名")
+    void amountsWrittenDifferentlyInTheFileAreNotNamed() {
+        // 写法（文件里确有该金额）
+        String R="违约金30,000元";
+        for(String s:List.of("违约金30,000元","违约金3万元","违约金 3 万","违约金叁万元整","违约金30000.00","RMB 30,000 penalty","违约金人民币叁万元整","penalty of RMB 30k","penalty 30K","违约金叁万","违约金为三万","违约金三万块","违约金为３万元","违约金30 000元","违约金30.000,00","违约金30, 000元","违约金30,0\n00元","违约金300\n00元","违约金3 0 , 0 0 0 元","违约金30’000","违约金30´000","违约金30，000元","违约金3.00万","罚金30仟元","违约金30千元","违约金叁萬圓整","违约金叁万零仟零佰元","违约金 叁 万 元","违约金叁万人民币","30,000.-","3*10^4元","penalty: RMB thirty thousand","RMB Thirty Thousand Only","Renminbi thirty thousand yuan","penalty of thirty thousand US dollars","penalty of thirty thousand (30,000)"))p(s,R);
+        // 混合写法与角分
+        p("违约金3万5千元","违约金35,000元"); p("违约金3万5千元","违约金3万5千元"); p("违约金35,000元","违约金3万5千元"); p("违约金3万5","违约金3.5万元");
+        p("违约金1亿2000万元","违约金1.2亿元"); p("违约金1亿2000万元","违约金1亿2000万元"); p("违约金2万零500元","违约金20,500元");
+        p("违约金叁仟柒佰伍拾元伍角","违约金3,750.50元"); p("违约金叁仟柒佰伍拾元伍角整","违约金3,750.5元"); p("利息3750元5角","利息3,750.50元"); p("利息叁仟柒佰伍拾元伍角整","利息3,750元");
+        p("违约金一万五千","违约金15,000元"); p("违约金一万五","违约金15,000元");
+        // 外币
+        p("违约金叁万美元","违约金30,000美元"); p("违约金为三万美元整","违约金3万美元"); p("违约金叁万港币","违约金HK$30,000"); p("违约金伍万欧元","违约金€50,000"); p("违约金伍万美元整","违约金US$50,000"); p("违约金美元叁万","违约金$30,000");
+        p("liquidated damages of USD 2.5m","liquidated damages of $2.5 million"); p("penalty of USD 5k","penalty of $5,000"); p("penalty of US Dollars Five Thousand","penalty of $5,000"); p("a penalty of five thousand Singapore dollars","a penalty of S$5,000"); p("interest of one thousand five hundred dollars","interest of $1,500"); p("interest of ninety dollars per day","interest of $90 per day"); p("interest of twelve hundred and fifty dollars","interest of $1,250");p("penalty of 2.5 mn","penalty of $2.5 million"); p("penalty of $2.5MM","penalty of $2.5 million");p("penalty of 1,500 thousand","penalty of $1.5 million");
+        // 表头单位
+        for(String h:List.of("（单位：万元）","单位：人民币万元","单位：万","金额（万）","单位：万美元","单位：美元万元","(RMB'000)","(RMB’000)","(RMB thousand)","(in RMB thousands)","in thousands of RMB","(USD thousands)","(RMB million)","(in millions)","千港元","人民币千元","（万圆）")) p(h+"\n违约金 3 30",h.contains("illion")?"违约金3,000,000元":h.contains("千")||h.contains("000")||h.contains("housand")?"违约金30,000元":"违约金30,000元");
+        // 四舍五入/概数
+        p("利息2,265.37元","利息2,265元"); p("利息32,560元","利息3.3万元"); p("利息32,560元","利息约3.3万元"); p("利息32,560元","利息3万余元"); p("利息2,265元","利息2,000余元"); p("利息2,265元","利息约2,300元"); p("利息2,265元","利息超过2,000元"); p("利息2,265元","利息近2,300元"); p("interest 2,265","interest of about $2,300"); p("interest 2,265","interest of around $2,300"); p("interest 2,265","interest of roughly $2,300"); p("利息2,265元","利息大约2,300元"); p("利息2,265元","利息2,300元左右"); p("违约金 235,650元","违约金 23.6万元"); p("违约金235,000元","违约金24万元");
+        assertTrue(wrong.isEmpty(), String.join("\n", wrong));
     }
 
     @Test
-    @DisplayName("比率、天数、条款号、日期、欠付本金都不动，材料里没有也不动")
-    void ratesDaysAndPrincipalAreNeverTouched() {
-        for (String text : List.of("合同约定每日千分之三（年化约109.5%），违约金过高。",
-                "10月租金已逾期81天，违约金自2026年10月6日起算，见第4.1条。",
-                "逾期违约金：每日万分之五（0.05%），共3个月、81天。",
-                "欠付租金合计77,000元，应支付违约金。", "支付违约金，并返还保证金50,001元、赔偿损失42万元。",
-                "The default interest rate is 0.05% per day; 81 days overdue; rent of RMB 77,000 is unpaid.",
-                "He holds an equity interest worth $5,000,000.",
-                "| 月份 | 欠付（元） | 逾期天数 | 违约金起算日 |\n|---|---|---|---|\n| 10月 | 77,000 | 81 | 2026-10-6 |")) {
-            assertTrue(LateChargeAmounts.find(text).isEmpty(), text + LateChargeAmounts.find(text));
+    @DisplayName("复核探针：欠款、总价、已付、基数、比率、天数、期数，写在违约金旁边也不点名")
+    void otherMoneyRatesAndDaysAreNotNamed() {
+        // 本金/基数/别的钱（数字不在文件里，例如由总价减已付得出 344,000）
+        for(String s:List.of("违约金按日万分之五计，欠付租金 90,000 元。","利息以 500,000 元为基数。","利息基数 344,000 元","违约金计算基数：344,000元，每日万分之三。","逾期付款应按日万分之三支付违约金，现尚欠 344,000 元。","发包人应支付违约金，剩余 344,000 元未付。","逾期付款违约金：每日万分之三；未付余额 344,000 元。","逾期付款违约金：每日万分之三，余额 344,000 元。","逾期付款违约金为每日万分之三，截至目前尾款344,000元未付。","违约金为每日万分之三，已付 516,000 元，还有 344,000 元没有付。","逾期利息自次日起算，应付而未付的 344,000 元","违约金约定为日万分之三，工程总价860,000元，已付516,000元，剩余344,000元。","违约金最高不超过合同总额 1,200,000 元的 20%","违约金以总价 860,000 元的 5% 为限","利息、本金合计 344,000 元","违约金条款见第8条；合计未付 344,000 元","应付本息合计 206,000 元","Interest accrues daily; the balance of $344,000 remains due.","Late charges apply at 0.03% per day, and $344,000 is still owed.","interest on $344,000","late fee applies to the remaining balance of $344,000","If the $344,000 is not paid, a late charge of 0.03% per day applies.","逾期付款违约金（每日万分之三）按未付的344,000元计","利息从344,000元起算","违约金：以344,000元为计算基数","违约金：344,000元×0.03%×10天","违约金=344,000元*0.03%*10","违约金 = 344,000 × 0.0003 × 10","违约金：按344,000元 × 0.03%","按344,000元的万分之三计算违约金","违约金按344,000元的万分之三计算","违约金按 344,000 元、每日万分之三计算","违约金，工期延误的另扣 2,000 元","诉请：返还货款及违约金，诉讼标的额 1,344,000 元"))f(s);
+        // 比率/天数/条款号
+        for(String s:List.of("违约金年化约109.5%，逾期81天","利息月息2分","违约金相当于每万元每日5元","利息折合每100元每天0.05元","违约金约为LPR的4倍","违约金共涉及3万平方米","违约金 = 81 天","违约金≈109.5","违约金=109.5%/年","违约金 = 第4.1条","违约金：10月≈81日","利息=0.0005","违约金=3期","违约金 = 2026-12-25","违约金约≈3笔","违约金＝3 个月","违约金：1.5倍","违约金=30次","利息= 12 期","interest = 81 calendar days","interest = 12 instalments","late fee = 0.05 percent","利息：年利率=3.45（LPR）","违约金日费率=0.05","逾期利率 = 1.5 倍"))f(s);
+        // 表格
+        f("| 项目 | 违约金标准 | 未付 |\n|---|---|---|\n| 工程款 | 万分之三 | 344,000 |");
+        f("| 事项 | 内容 |\n|---|---|\n| 逾期付款违约金 | 每日万分之三，剩余 344,000 元 |\n| 已付 | 516,000 元 |\n| 合计 | 344,000 元 |");
+        f("| 违约金约定 | 合同总价 | 已付 | 剩余 |\n|---|---|---|---|\n| 每日万分之三 | 860,000元 | 516,000元 | 344,000元 |");
+        f("| 逾期付款违约金 | 合同总价 | 已付 | 剩余 |\n|---|---|---|---|\n| 逾期付款违约金 | 860,000元 | 516,000元 | 344,000元 |");
+        f("## 违约金\n\n| 项目 | 金额 |\n|---|---|\n| 剩余 | 344,000 |");
+        f("| 期数 | 逾期利息天数 | 违约金日率 |\n|---|---|---|\n| 1 | 81 | 0.05 |");
+        f("| 期数 | 违约金计算天数 | 违约金率 | 违约金倍数 |\n|---|---|---|---|\n| 1 | 81 | 0.05 | 1.5 |");
+        f("| Period | Interest % | Interest period |\n|---|---|---|\n| 1 | 0.05 | 12 |");
+        f("| 序号 | 违约金依据 | 违约金期数 |\n|---|---|---|\n| 1 | 4.1 | 3 |");
+        f("## 逾期付款与违约金\n\n已付 516,000 元，剩余 344,000 元。\n- 违约金为每日万分之三。");
+        f("### 违约金\n- 总价 860,000 元，已付 516,000 元，剩 344,000 元。");
+        f("逾期付款违约金的约定：\n- 第三期进度款 344,000 元应于 9 月 1 日支付；\n- 逾期每日万分之三。");
+        assertTrue(wrong.isEmpty(), String.join("\n", wrong));
+    }
+
+    @Test
+    @DisplayName("复核场景：装修款余额、修订中的数字、借条、大写美元、30k、角分、千元表都不点名；算出来的点名")
+    void reviewScenes() {
+        String contract = "合同总价 860,000 元。逾期付款的，按未付金额每日万分之三支付违约金。工期每延误一天扣 2,000 元。\n516000";
+        p(contract, "发包人应按日万分之三支付违约金，现已付 516,000 元，尚欠 344,000 元。");
+        p(contract, "| 事项 | 情况 |\n|---|---|\n| 逾期付款违约金 | 每日万分之三，尚欠 344,000 元 |");
+        p(contract, "## 三、逾期付款与违约金\n截至今天已付 516,000 元，剩余 344,000 元。\n合同约定每日万分之三。");
+        p("乙方逾期交付的，应支付违约金人民币3⟦原:2⟧0,000元。", "合同约定违约金为 30,000 元。");
+        p("违约金3⟦增:0⟧,000元", "违约金 30,000 元");
+        p("逾期不还，另付违约金3万5千元。", "借条写明逾期违约金 35,000 元。");
+        p("违约金为伍万美元整。", "违约金为 US$50,000（第 8 条）。");
+        p("The parties agree on a late charge of RMB 30k.", "The late charge is RMB 30,000 (clause 8).");
+        p("被告给付原告利息叁仟柒佰伍拾元伍角。", "判决确定利息 3,750.50 元。");
+        p("(RMB thousand)\n1250", "Accrued interest is RMB 1,250,000.");
+        assertTrue(wrong.isEmpty(), String.join("\n", wrong));
+        assertEquals(List.of("2,265 元"), named(contract, "违约金合计 2,265 元。"));
+    }
+
+    @Test
+    @DisplayName("自己算的必须点名：证据里的十倍错数与各种错法，照原文写法")
+    void amountsTheAiWorkedOutAreNamed() {
+        String lease = "月租金人民币3万元，乙方应于每月5日前支付当月租金。每逾期一日，按欠付金额的万分之五支付违约金。\n| 2026年10月 | 30,000 | 0 | 30,000 |\n| 合计 | 120,000 | 30,000 | 90,000 |";
+        assertEquals(List.of("12,150元", "7,500元", "3,000元", "22,650元"), named(lease, "| 月份 | 欠付金额 | 逾期天数 | 违约金（万分之五/日） |\n|---|---|---|---|\n"
+                + "| 10月 | 30,000 | 81天 | 12,150元 |\n| 11月 | 30,000 | 50天 | 7,500元 |\n| 12月 | 30,000 | 20天 | 3,000元 |\n| 合计 | | | 22,650元 |"));
+        assertEquals(List.of("5,580元"), named("剩余货款186万元", "按未付金额186万元计算，每日违约金为5,580元。法院可能调减。"));
+        assertEquals(List.of("2,265元", "1,215元", "750元", "300元"), named(lease, "逾期违约金截至今天约2,265元（10月1,215元 + 11月750元 + 12月300元）"));
+        assertEquals(List.of("7,065元"), named(lease, "**违约金**：按合同第4.1条每日万分之五计算，截至发函日暂计7,065元（10月逾期81天×30,000×0.05%）。"));
+        assertEquals(List.of("2,265 元"), named(lease, "违约金：按合同（日万分之五），截至 12 月 25 日暂计 **2,265 元**，实际计至付清之日。"));
+        assertEquals(List.of("RMB 2,265"), named(lease, "Late charges to date: RMB 2,265 on unpaid rent of RMB 90,000."));
+        assertEquals(List.of("$1,215.50"), named(lease, "$1,215.50 in accrued interest"));
+        assertEquals(List.of("2,265元"), named(lease, "暫計違約金2,265元，請核對。"));
+        assertEquals(List.of("3,290"), named("", "| 日期 | 事项 | 金额（元） |\n|---|---|---|\n| 3月 | 借款 | 80,000 |\n| 至今 | 逾期利息 | 3,290 |"));
+        assertEquals(List.of("412 元"), named("", "违约金按日万分之三计，目前约 412 元。"));
+        assertEquals(List.of("1,460 元"), named("", "解约违约金为余额的 20%，即 1,460 元。余额 7,300 元。"));
+        assertEquals(List.of("22,650", "7,500"), named(lease, "| Month | Late charge |\n|---|---|\n| October | 22,650 |\n| November | 7,500 |"));
+    }
+
+    @Test
+    @DisplayName("点出的金额：不含「约」、不加币种，同一个数一次，最多四个（第四个只表示还有），太长的只留数字与单位")
+    void amountsAreNamedAsWritten() {
+        assertEquals(List.of("22,650元"), named("", "违约金约22,650元，即违约金 22,650 元"));
+        assertEquals(List.of("2.3万元", "¥45"), named("", "违约金2.3万元、违约金¥45"));
+        assertEquals(List.of("123,456,789,012.12元"), named("", "违约金人民币 123,456,789,012.12元"));
+        assertEquals(4, named("", "违约金1元、2元、3元、4元、5元").size());
+    }
+
+    @Test
+    @DisplayName("修订建议：新文字与理由都看；「违约金」三个字留在原文里也认得；比率、天数、删除不算")
+    void amountsInATrackedChangeAreFound() {
+        assertEquals(1, LateChargeAmounts.inEdit("每日支付违约金", "每日支付违约金5,580元", null).size());
+        assertEquals(1, LateChargeAmounts.inEdit("每日按千分之三支付违约金", "每日支付5,580元", "写明具体数额").size());
+        assertEquals(1, LateChargeAmounts.inEdit("5,000", "5,580", "违约金按未付金额重新计算").size(), "only the number was changed");
+        assertEquals(1, LateChargeAmounts.inEdit("甲方", "乙方", "按此计算每日违约金为5,580元").size());
+        for (String[] e : new String[][] {{"违约金为千分之三", "违约金为万分之五", "日息过高"}, {"支付违约金", "", "删除"}, {"违约金自第15日起算", "30", "天数"},
+                {"违约金", "欠付租金77,000元及违约金", "补全"}, {"总价", "总价5,580元", "更正"}, {null, null, null}})
+            assertTrue(LateChargeAmounts.inEdit(e[0], e[1], e[2]).isEmpty(), java.util.Arrays.toString(e));
+    }
+
+    private static String capital(long n, boolean full) {
+        String digits = "零壹贰叁肆伍陆柒捌玖", t = "" + n;
+        String[] units = {"", "拾", "佰", "仟", "万", "拾", "佰", "仟"};
+        StringBuilder b = new StringBuilder();
+        boolean zero = false;
+        for (int i = 0; i < t.length(); i++) {
+            int d = t.charAt(i) - '0', p = t.length() - 1 - i;
+            if (full) b.append(digits.charAt(d)).append(units[p]);
+            else if (d == 0) {
+                zero = true;
+                if (p == 4) b.append("万");
+            } else {
+                if (zero) b.append("零");
+                zero = false;
+                b.append(digits.charAt(d)).append(units[p]);
+            }
         }
+        return b + "元整";
     }
 
     @Test
-    @DisplayName("文件里写着的金额不动，写法不同也认得；四舍五入过的也不动")
-    void amountsWrittenInTheFilesStay() {
-        same("违约金3万元", "违约金为人民币叁万元整");
-        same("违约金30,000元", "违约金 3 万元");
-        same("违约金30,000元", "逾期的，支付违约金３０，０００元。");
-        same("违约金30,000元", "违约金 30 ,\n000 元");
-        same("违约金30,000元", "（单位：万元）\n违约金 3");
-        same("违约金30,000元", "违约金三万元");
-        same("违约金1.2亿元", "违约金壹亿贰仟万元");
-        same("利息3,636元", "偿还借款31800元及利息3636.17元");
-        same("利息约3,600元", "偿还借款31800元及利息3636.17元");
-        same("| 项目 | 违约金（万元） |\n|---|---|\n| 10月 | 1.2 |", "违约金 12,000 元");
-        same("单位：万元\n\n| 项目 | 违约金 |\n|---|---|\n| 10月 | 1.2 |", "违约金 12,000 元");
-        same("| 项目 | 违约金（万元） |\n|---|---|\n| 10月 | 3 |", "违约金3万元");
-        same("penalty of $5,000", "a penalty of Five Thousand Dollars ($5,000)");
-        same("penalty of $2.3 million", "a penalty of $2,300,000");
-    }
-
-    @Test
-    @DisplayName("材料里有认不出的金额写法或乱码：不能说收全了")
-    void anUnreadableAmountMeansNotSure() {
-        for (String text : List.of("a penalty of five thousand dollars", "违约金\uFFFD\uFFFD元", "违约金壹贰万拾元"))
-            assertFalse(LateChargeAmounts.collect(text, new TreeSet<>()), text);
-    }
-
-    @Test
-    @DisplayName("律师要没要算：拿不准按没要")
-    void onlyAClearRequestCounts() {
-        for (String text : List.of("每周五 17:00 把欠租的违约金算到当天，列出利率、天数和算式，再给合计",
-                "砚秋餐饮欠的租金一共有多少违约金？", "按合同约定的利率计算利息", "別的不用管，計算違約金",
-                "Every Friday calculate the late charges to date", "how much interest has accrued"))
-            assertTrue(LateChargeAmounts.asked(text), text);
-        for (String text : List.of("把欠了哪几个月的租金、每月多少、合同约定哪天付，照文件列给我，别的不用算",
-                "把欠了几个月租金、合同怎么约定的，列给我", "列出违约金条款和起算日", "违约金的计算方式照合同抄给我",
-                "不要计算违约金", "算一下对方一共该付多少钱", "List unpaid rent and the late charge clause",
-                "Summarise the lease; do not calculate interest", "")) assertFalse(LateChargeAmounts.asked(text), text);
-        assertFalse(LateChargeAmounts.asked(null));
-    }
-
-    @Test
-    @DisplayName("很长的正文、很长的空白或数字串不会卡住")
-    void longInputsAreBounded() {
-        assertTimeoutPreemptively(java.time.Duration.ofSeconds(5), () -> {
-            for (String filler : List.of(" ", "9", "9,", "违约金", "万", "1 ", "(", "|", "欠付", "利息5", "a ", "*")) {
+    @DisplayName("复核随机测试：两种大写金额都读得对；乱字不抛异常；很长的输入不会卡住")
+    void randomAndLongInputs() {
+        Random random = new Random(7);
+        for (int i = 0; i < 4_000; i++) {
+            long n = 1 + random.nextInt(99_999_999);
+            if (i % 2 == 0) n = Math.max(1000, n / 1000 * 1000);
+            for (boolean full : new boolean[] {false, true}) {
+                var numbers = new TreeSet<BigDecimal>();
+                LateChargeAmounts.collect("违约金" + capital(n, full), numbers);
+                assertTrue(numbers.contains(new BigDecimal(n)), capital(n, full) + " " + n + " " + numbers);
+            }
+        }
+        String alphabet = "0123456789０９,，.． \u00A0\n元万亿千仟百拾零壹贰违约金利息约=≈¥$RMB|*-：。;；%天k'000 thousand million dollars⟦原:⟧角分eE+";
+        for (int i = 0; i < 50_000; i++) {
+            StringBuilder b = new StringBuilder();
+            for (int k = random.nextInt(40); k >= 0; k--) b.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            LateChargeAmounts.collect(b.toString(), new TreeSet<>());
+            LateChargeAmounts.find(b.toString());
+        }
+        assertTimeoutPreemptively(java.time.Duration.ofSeconds(60), () -> {
+            for (String filler : List.of(" ", "9", "9,", "9 ", "违约金", "万", "1万", "一", "一 ", "十", "(", "|", "欠付", "利息5", "a ", "*", "one ", "1\n", "'", "⟦")) {
                 String text = "违约金" + filler.repeat(190_000 / filler.length()) + "元";
                 LateChargeAmounts.find(text);
                 LateChargeAmounts.collect(text, new TreeSet<>());
-                LateChargeAmounts.asked(text);
             }
         });
         assertTrue(LateChargeAmounts.find("违约金5元".repeat(50_000)).isEmpty(), "over the limit: not looked at");

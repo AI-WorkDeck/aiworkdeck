@@ -320,22 +320,18 @@ public final class AssignmentTexts {
         return tw > cn ? inTw : inZh;
     }
 
-    /** 没要求算、已把数字换掉时文末的那一句（dev-board#2810）。与 {@link #lateChargeUnverified} 不会同时出现。 */
-    static String lateChargeReplaced(String body) {
-        return inTextLanguage(body, "这次没有要求计算违约金或利息，AI 自己算出的金额已换成“（未计算）”。需要计算，请在交办内容里写明。",
-                "這次沒有要求計算違約金或利息，AI 自己算出的金額已換成“（未計算）”。需要計算，請在交辦內容裡寫明。",
-                "This task did not ask for late charges or interest, so amounts the AI worked out itself were replaced with \"(not calculated)\". If you need them, say so in the task.");
-    }
-
-    /** 数字留着、但文件里没有找到时文末的那一句：交办结果与对话回答共用。 */
-    public static String lateChargeUnverified(String body) {
-        return inTextLanguage(body, "文中有的违约金或利息金额在文件里没有找到，是 AI 算的，请自行核算后再用。",
-                "文中有的違約金或利息金額在文件裡沒有找到，是 AI 算的，請自行核算後再用。",
-                "Some late charge or interest amounts here were not found in the files; the AI worked them out. Please calculate them yourself before use.");
-    }
-
-    static String notCalculated(String body) {
-        return inTextLanguage(body, "（未计算）", "（未計算）", "(not calculated)");
+    /**
+     * 结果里有文件里找不到的违约金、利息金额时给律师的那一句（dev-board#2810），句末点出最多三个金额。用哪种语言看 text。
+     * 只进回报与对话，**绝不写进草稿文件或修订建议的改动**：那些律师可能直接发出去。
+     */
+    public static String lateChargeNotice(String text, java.util.List<String> named) {
+        boolean more = named.size() > 3;
+        java.util.List<String> shown = more ? named.subList(0, 3) : named;
+        String zh = "（指：" + String.join("、", shown) + (more ? "等）" : "）");
+        return inTextLanguage(text, "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。" + zh,
+                "文中有的違約金或利息金額，在能讀到的文件裡沒有找到，可能是 AI 算的，請核對後再用。" + zh,
+                "Some penalty or interest amounts were not found in the files that could be read and may have been calculated by AI. Please check them before use."
+                        + " (Amounts: " + String.join("; ", shown) + (more ? "; and others.)" : ".)"));
     }
 
     /** 「未能读取：丁，本稿未包含其内容。」 */

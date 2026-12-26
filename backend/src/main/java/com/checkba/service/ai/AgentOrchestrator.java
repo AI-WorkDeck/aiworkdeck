@@ -160,22 +160,24 @@ public class AgentOrchestrator {
 
     /** 回答里有文件里找不到的违约金、利息金额：文末补的那一句；没有就是空串（dev-board#2810）。 */
     private String lateChargeNotice(String conversationId, String projectId, List<String> said, String answer) {
-        List<LateChargeAmounts.Amount> amounts = LateChargeAmounts.find(answer);
+        List<LateChargeAmounts.Amount> amounts = new java.util.ArrayList<>(LateChargeAmounts.find(answer));
         if (amounts.isEmpty()) return "";
         said.forEach(s -> FileReadLedger.noteGiven(conversationId, s));
         var given = FileReadLedger.given(conversationId);
-        amounts = amounts.stream().filter(a -> !LateChargeAmounts.known(a, given)).toList();
+        amounts.removeIf(a -> LateChargeAmounts.known(a, given));
         if (!amounts.isEmpty() && matterAmounts != null) try {
             Set<Long> projects = new java.util.LinkedHashSet<>(List.of(Long.valueOf(projectId)));
             FileReadLedger.chatReads(conversationId).read().stream().limit(50)
                     .forEach(id -> projectFileService.findFile(id).ifPresent(f -> projects.add(f.getProjectId())));
-            var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5)).numbers();
-            amounts = amounts.stream().filter(a -> !LateChargeAmounts.known(a, found)).toList();
+            var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5));
+            if (!found.clear()) return "";
+            amounts.removeIf(a -> LateChargeAmounts.known(a, found.numbers()));
         } catch (RuntimeException e) {
             log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就照补那一句，不影响收尾
         }
-        String note = com.checkba.service.assignment.AssignmentTexts.lateChargeUnverified(answer);
-        return amounts.isEmpty() || answer.endsWith(note) ? "" : "\n\n" + note;
+        if (amounts.isEmpty()) return "";
+        String note = com.checkba.service.assignment.AssignmentTexts.lateChargeNotice(answer, LateChargeAmounts.named(amounts.stream()));
+        return answer.endsWith(note) ? "" : "\n\n" + note;
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)

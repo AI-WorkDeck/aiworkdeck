@@ -401,6 +401,50 @@ class AssignmentSlice2Test {
         assertEquals(0, runs.updateDecision(done.getId(), AssistantAssignmentRun.PENDING));
     }
 
+    /** 一次修订建议运行。返回收尾后的运行行，存下的改动取自待审修订。 */
+    private AssistantAssignmentRun revisionRun(String key, String find, String replace, String reason, String did, String remarks) {
+        String text = "第四条 乙方逾期付款的，每逾期一日，按未付金额186万元的千分之三支付违约金。单方解除的，另付违约金50,000元。";
+        ProjectFile contract = saveWordFile(key + ".docx", 512, text, "sha-" + key);
+        MatterAmounts matter = mock(MatterAmounts.class);
+        java.util.NavigableSet<java.math.BigDecimal> written = new java.util.TreeSet<>();
+        com.checkba.service.ai.LateChargeAmounts.collect(text, written);
+        when(matter.of(any(), any())).thenReturn(new MatterAmounts.Found(written, true));
+        engine.setMatterAmounts(matter);
+        AssistantAssignment a = service.create(AssignmentDraft.fromArgsJson("{\"title\":\"合同修订建议\",\"instruction\":\"标出违约金条款的修改建议\","
+                + "\"triggerType\":\"NEW_FILE\",\"outputMode\":\"PROPOSE_REVISION\"}"), PROJECT, USER, "conv-" + key, "deepseek/v4", "zh-CN");
+        a.setFileWatermark(contract.getId() - 1);
+        assignments.save(a);
+        clock.set(contract.getCreatedAt().plusSeconds(30));
+        engine.sweepNewFiles();
+        engine.dispatch();
+        AssistantAssignmentRun running = runs.findAll().stream().filter(r -> r.getAssignmentId().equals(a.getId())).findFirst().orElseThrow();
+        String tag = running.getEntryTag();
+        runner.finish(running.getConversationId(), AssignmentPrompt.revisionsBlock(tag, "{\"targetFileId\":" + contract.getId() + ",\"edits\":[{\"find\":\"" + find
+                + "\",\"replace\":\"" + replace + "\",\"reason\":\"" + reason + "\"}]}") + "\n<" + tag + "><title>修订建议</title><did>" + did
+                + "</did><needs>请审阅。</needs>" + (remarks == null ? "" : "<remarks>" + remarks + "</remarks>") + "</" + tag + ">");
+        engine.dispatch();
+        AssistantAssignmentRun done = runs.findById(running.getId()).orElseThrow();
+        assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
+        String edits = pendingRevisionRepo.findById(done.getPendingRevisionId()).orElseThrow().getEditsJson();
+        assertTrue(edits.contains(replace) && edits.contains(reason) && !edits.contains("可能是 AI"), "the change itself is never touched: " + edits);
+        return done;
+    }
+
+    @Test
+    @DisplayName("修订建议里有 AI 自己算的违约金：改动原样不动，提醒放在回报最前面；改动里的金额文件里有就不提醒（dev-board#2810）")
+    void aLateChargeInsideATrackedChangeIsPointedOutAndNeverRewritten() {
+        String notice = "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。（指：5,580元）\n";
+        String find = "按未付金额186万元的千分之三支付违约金", did = "提出 1 处修订建议。";
+        AssistantAssignmentRun one = revisionRun("r1", find, "每日支付违约金5,580元", "写明数额", did, "按中立视角梳理。");
+        assertEquals(notice + did, one.getDid());
+        assertEquals("按中立视角梳理。", one.getRemarks());
+        assertEquals(notice + did, revisionRun("r2", find, "每日支付5,580元", "写明数额", did, null).getDid(), "the words 违约金 are only in the replaced text");
+        assertEquals(notice + did, revisionRun("r3", find, "按未付金额的万分之五支付违约金", "现约定每日违约金达5,580元", did, null).getDid(), "the reason is read too");
+        assertEquals(notice + "现约定每日违约金5,580元，建议下调。", revisionRun("r4", find, "按未付金额的万分之五支付违约金", "日息过高", "现约定每日违约金5,580元，建议下调。", null).getDid());
+        assertEquals(did, revisionRun("r5", "另付违约金50,000元", "另付违约金5万元", "统一写法", did, null).getDid());
+        assertEquals(did, revisionRun("r6", find, "按未付金额186万元的万分之五支付违约金", "日息过高", did, null).getDid());
+    }
+
     @Test
     @DisplayName("PROPOSE_REVISION 忽略链路：在消息中心点忽略一并丢弃 PendingRevision，不碰原文件且禁止恢复已废弃提案")
     void ignoreRevisionProposalDiscardsPendingRevisionWithoutTouchingFile() {
@@ -730,6 +774,9 @@ class AssignmentSlice2Test {
             startedPrompts.add(prompt);
             states.put(conversation, Poll.running());
             return new Started(conversation, "agent-" + seq);
+        }
+        @Override public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
+            return new java.util.TreeSet<>();
         }
         @Override public Poll poll(AssistantAssignmentRun run) {
             return states.getOrDefault(run.getConversationId(), Poll.running());
