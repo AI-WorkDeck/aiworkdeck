@@ -13,7 +13,7 @@ from utils import (
     parse_page_ids_from_query, parse_page_ids_from_body, get_filtered_pages
 )
 from services import ExportService, FileService
-from services.ai_service_manager import get_ai_service, set_active_model_config
+from services.ai_service_manager import get_ai_service
 
 logger = logging.getLogger(__name__)
 
@@ -237,9 +237,9 @@ def export_editable_pptx(project_id):
             filename += '.pptx'
 
         # [checkba] 主后端下发的模型配置。可编辑导出要调 AI 生成干净背景图，而递归分析链路
-        # （services/image_editability/factories.py）自己去取 AIService，拿不到请求体，
-        # 只能先记成进程级口径再交给后台任务。
-        set_active_model_config(data.get('model_config'))
+        # （services/image_editability/factories.py）拿不到请求体，所以随后台任务一路显式传下去，
+        # 不记成进程级口径——换了账户会误用上一个账户的密钥（dev-board#2863）。
+        model_config = data.get('model_config')
 
         # 递归分析参数
         # max_depth 语义：1=只处理表层不递归，2=递归一层（处理图片/图表中的子元素）
@@ -279,7 +279,7 @@ def export_editable_pptx(project_id):
         export_inpaint_method = project.export_inpaint_method or 'hybrid'
         logger.info(f"Export settings: extractor={export_extractor_method}, inpaint={export_inpaint_method}")
         
-        # 使用递归分析任务（不需要 ai_service，使用 ImageEditabilityService）
+        # 使用递归分析任务（AIService 由任务按 model_config 自取）
         task_manager.submit_task(
             task.id,
             export_editable_pptx_with_recursive_analysis_task,
@@ -291,7 +291,8 @@ def export_editable_pptx(project_id):
             max_workers=max_workers,
             export_extractor_method=export_extractor_method,
             export_inpaint_method=export_inpaint_method,
-            app=app
+            app=app,
+            model_config=model_config
         )
         
         logger.info(f"Submitted recursive export task {task.id} to task manager")

@@ -147,7 +147,9 @@ const emit = defineEmits(['answer'])
 const options = computed(() => (Array.isArray(props.options) ? props.options : []))
 const descriptions = computed(() => (Array.isArray(props.descriptions) ? props.descriptions : []))
 const isAskUser = computed(() => props.kind === 'ask_user')
-const isConfirmCard = computed(() => !props.allowOther && !props.multiSelect && options.value.length === 2)
+// INTERFACE.md §7.5: confirmKind === 'official_image' with 2 options must use normal option-list style
+// (so option #2 "Switch account" is never mislabeled as "Cancelled").
+const isConfirmCard = computed(() => !props.allowOther && !props.multiSelect && options.value.length === 2 && props.confirmKind !== 'official_image')
 const chosenLabel = computed(() => (props.answer && Array.isArray(props.answer.selected) && props.answer.selected[0]) || '')
 const isConfirmedAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[0])
 const isCancelledAnswer = computed(() => !!chosenLabel.value && chosenLabel.value === options.value[1])

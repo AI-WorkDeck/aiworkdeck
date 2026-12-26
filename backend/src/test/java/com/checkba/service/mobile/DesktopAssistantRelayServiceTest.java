@@ -519,6 +519,15 @@ class DesktopAssistantRelayServiceTest {
         assertNotEquals(conversation, send("req-3", null, "新开一段"));
     }
 
+    /** dev-board#2863: a model service on this computer may not support tools, so it only answers questions. */
+    @Test
+    void anOwnModelServiceWithoutToolsOnlyAnswersQuestions() {
+        when(models.ownAccountAskOnly()).thenReturn(true);
+        send("req-1", null, "这周有哪些日期？");
+        AgentInboxItem item = inboxRows.findFirstByUserIdAndProjectIdAndClientRequestId(alice, assistant.getHomeProjectId(), "mobile-req-1").orElseThrow();
+        assertEquals("ASK", inbox.requestMetadataOf(item).getMode());
+    }
+
     @Test
     void accountTroubleOnTheComputerIsPassedOnAndNothingIsSubmitted() {
         Map<AccountException, String> refusals = new LinkedHashMap<>();

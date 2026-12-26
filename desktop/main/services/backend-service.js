@@ -32,8 +32,10 @@ function requestBackendJson(port, route, timeoutMs, options = {}) {
       req.destroy()
       resolve(value)
     }
-    const { authenticate = true, ...requestOptions } = options
+    const { authenticate = true, json, ...requestOptions } = options
     const headers = { ...(options.headers || {}) }
+    const payload = json === undefined ? null : Buffer.from(JSON.stringify(json))
+    if (payload) Object.assign(headers, { 'Content-Type': 'application/json', 'Content-Length': payload.length })
     if (authenticate) headers[accessToken.TOKEN_HEADER] = accessToken.LAUNCH_TOKEN
     const req = http.request({ host: '127.0.0.1', port, path: route, method: 'GET', ...requestOptions, headers }, (res) => {
       let body = ''
@@ -51,7 +53,19 @@ function requestBackendJson(port, route, timeoutMs, options = {}) {
     req.on('error', () => finish(null))
     // 总墙钟超时覆盖“连上后缓慢发数据”，不能只依赖 socket idle timeout。
     timer = setTimeout(() => finish(null), timeoutMs)
-    req.end()
+    req.end(payload || undefined)
+  })
+}
+
+/**
+ * Request only the backend child this shell started may answer: it alone knows the control token, and nothing is
+ * sent while another process could be listening on the port. Null when there is no such child right now.
+ */
+async function requestOwnedBackend(services, method, route, json) {
+  const token = services?.getLaunch('backend')?.controlToken
+  if (!token || !services.isOwned('backend') || !services.isBound('backend')) return null
+  return requestBackendJson(services.ports.backend, route, 5000, {
+    method, json, headers: { 'X-AWD-Backend-Control-Token': token }
   })
 }
 
@@ -385,7 +399,7 @@ function createBackendDescriptor() {
 }
 
 module.exports = {
-  isReleaseBuild, spawnEnv,
+  isReleaseBuild, spawnEnv, requestOwnedBackend,
   createBackendDescriptor, backendLayout, javaLaunchArgs,
   // Authenticated health-probe surface (backend-reuse-gate.test.js).
   probeBackend, probeBackendHealth, probeBackendStartupHealth, probeExternalBackendHealth, backendBuildId,

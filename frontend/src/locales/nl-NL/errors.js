@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "De Plugin-marktplaats is nu niet bereikbaar; geïnstalleerde plugins blijven werken. Controleer je verbinding en kies dan “Vernieuwen”.",
   "pluginInstallFailed": "“{name}” kon niet worden geïnstalleerd; er is verder niets gewijzigd. Probeer het later opnieuw; mislukt het nog steeds, stuur dan feedback met de details.",
   "unknown": "Dat is niet gelukt. Probeer het opnieuw; blijft het gebeuren, stuur dan feedback met de details.",
+  "ownAiNoKey": "Er is nog geen API-sleutel opgeslagen voor {provider}, dus dit bericht is niet verzonden. Voeg die toe in Instellingen of wissel van account.",
+  "ownAiNotReady": "Je {provider}-account is na het opstarten nog niet gereed. Wacht een paar seconden en probeer het opnieuw.",
+  "ownAiKeyInvalid": "{provider} heeft de huidige API-sleutel geweigerd, dus dit bericht is niet verzonden. Controleer of vervang de sleutel, of wissel van account.",
+  "ownAiNoAccess": "Je {provider}-account heeft geen toestemming voor deze dienst en deze beurt is gestopt. Controleer je accountrechten of wissel van account.",
+  "ownAiRegionBlocked": "{provider} ondersteunt je huidige regio niet, dus dit bericht is niet verzonden. Controleer je netwerk of wissel van account.",
+  "ownAiBalanceLow": "Het saldo van je {provider}-account is onvoldoende en deze beurt is gestopt. Waardeer op bij {provider} of wissel van account.",
+  "ownAiRateLimited": "Er zijn momenteel te veel verzoeken naar {provider} en het tempo wordt tijdelijk beperkt. Probeer het later opnieuw of wissel van account.",
+  "ownAiBusy": "De dienst van {provider} is momenteel druk en kon niet antwoorden. Probeer het zo meteen opnieuw of wissel van account.",
+  "ownAiNetworkError": "Kan geen verbinding maken met {provider}. Controleer je verbinding en probeer het opnieuw, of wissel van account.",
+  "ownAiContextTooLong": "De inhoud overschrijdt de lengtelimiet van het huidige {provider}-model. Kies een model met langere context of start een nieuwe chat.",
+  "ownAiModelUnavailable": "{provider} kan het geselecteerde model momenteel niet gebruiken. Kies een ander model en probeer het opnieuw.",
+  "ownAiRefused": "{provider} heeft geweigerd deze vraag te beantwoorden. Pas je vraag aan en probeer het opnieuw, of wissel van account.",
+  "ownAiOther": "{provider} kon dit antwoord nu niet voltooien. Probeer het opnieuw of wissel van account.",
   "actions": {
     "retry": "Opnieuw proberen",
     "details": "Details",
@@ -45,6 +58,9 @@ export default {
     "signIn": "Inloggen",
     "reconnect": "Opnieuw aanmelden",
     "topUp": "Opwaarderen",
-    "feedback": "Meldingen"
+    "feedback": "Meldingen",
+    "openAiSettings": "Instellingen openen",
+    "switchAccount": "Account wisselen",
+    "switchModel": "Model wisselen",
   }
 }

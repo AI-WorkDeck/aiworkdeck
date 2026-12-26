@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "Marketplace Plugin tidak dapat dijangkau saat ini; plugin yang sudah terpasang tetap berfungsi. Periksa koneksi, lalu pilih “Segarkan”.",
   "pluginInstallFailed": "Tidak dapat memasang “{name}”; tidak ada hal lain yang berubah. Coba lagi nanti; jika tetap gagal, kirim masukan beserta detailnya.",
   "unknown": "Tindakan tidak berhasil. Coba lagi; jika terus terjadi, kirim masukan beserta detailnya.",
+  "ownAiNoKey": "Belum ada kunci API yang disimpan untuk {provider}, sehingga pesan ini tidak terkirim. Tambahkan di Pengaturan atau ganti akun.",
+  "ownAiNotReady": "Akun {provider} Anda masih bersiap setelah aplikasi dimulai. Tunggu beberapa detik lalu coba lagi.",
+  "ownAiKeyInvalid": "{provider} menolak kunci API saat ini, sehingga pesan ini tidak terkirim. Periksa atau ganti kunci, atau ganti akun.",
+  "ownAiNoAccess": "Akun {provider} Anda tidak memiliki izin untuk layanan ini, sehingga giliran ini dihentikan. Periksa izin akun atau ganti akun.",
+  "ownAiRegionBlocked": "{provider} tidak mendukung wilayah Anda saat ini, sehingga pesan ini tidak terkirim. Periksa jaringan Anda atau ganti akun.",
+  "ownAiBalanceLow": "Saldo akun {provider} Anda tidak mencukupi, sehingga giliran ini dihentikan. Isi ulang di {provider} atau ganti akun.",
+  "ownAiRateLimited": "Permintaan ke {provider} terlalu sering saat ini dan dibatasi sementara. Coba lagi nanti atau ganti akun.",
+  "ownAiBusy": "Layanan {provider} sedang sibuk dan tidak dapat merespons. Coba lagi sebentar lagi atau ganti akun.",
+  "ownAiNetworkError": "Tidak dapat terhubung ke layanan {provider}. Periksa jaringan Anda lalu coba lagi, atau ganti akun.",
+  "ownAiContextTooLong": "Isi percakapan melebihi batas panjang model {provider} saat ini. Ganti ke model dengan konteks lebih panjang atau mulai obrolan baru.",
+  "ownAiModelUnavailable": "{provider} sedang tidak dapat menggunakan model yang dipilih. Ganti ke model lain lalu coba lagi.",
+  "ownAiRefused": "{provider} menolak menjawab permintaan ini. Sesuaikan pertanyaan Anda lalu coba lagi, atau ganti akun.",
+  "ownAiOther": "{provider} belum dapat menyelesaikan jawaban ini. Coba lagi atau ganti akun.",
   "actions": {
     "retry": "Coba lagi",
     "details": "Detail",
@@ -45,6 +58,9 @@ export default {
     "signIn": "Masuk",
     "reconnect": "Masuk lagi",
     "topUp": "Isi ulang",
-    "feedback": "Masukan"
+    "feedback": "Masukan",
+    "openAiSettings": "Buka Pengaturan",
+    "switchAccount": "Ganti akun",
+    "switchModel": "Ganti model",
   }
 }

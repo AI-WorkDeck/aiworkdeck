@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "暂时连不上插件市场，已安装的插件不受影响。请检查网络后点“刷新”。",
   "pluginInstallFailed": "插件“{name}”没能安装，你现有的内容没有变化。请稍后重试；如果仍失败，请点“反馈”并附上详情。",
   "unknown": "操作没有完成。请重试；如果反复出现，请点“反馈”并附上详情。",
+  "ownAiNoKey": "还没有保存 {provider} 的 API 密钥，这一轮没有发出去。请先去设置添加，或换一个账户。",
+  "ownAiNotReady": "{provider} 账户刚启动还没准备好，请稍等几秒后重试。",
+  "ownAiKeyInvalid": "{provider} 拒绝了当前的 API 密钥，这一轮没有发出去。请核对或更换密钥，或换一个账户。",
+  "ownAiNoAccess": "{provider} 账户没有使用该服务的权限，这一轮没有继续。请检查账户权限，或换一个账户。",
+  "ownAiRegionBlocked": "{provider} 不支持当前所在地区，这一轮没有发出去。请检查网络环境，或换一个账户。",
+  "ownAiBalanceLow": "{provider} 账户余额不足，这一轮没有继续。请前往 {provider} 充值，或换一个账户。",
+  "ownAiRateLimited": "{provider} 当前请求过于频繁，暂时限流。请稍后再试，或换一个账户。",
+  "ownAiBusy": "{provider} 服务当前繁忙，暂时无法响应。请稍后重试，或换一个账户。",
+  "ownAiNetworkError": "连不上 {provider} 服务，请检查网络后重试，或换一个账户。",
+  "ownAiContextTooLong": "内容超过了 {provider} 当前模型的长度上限。请换一个更长上下文的模型，或开新对话。",
+  "ownAiModelUnavailable": "{provider} 暂时无法使用当前所选模型。请换一个模型再试。",
+  "ownAiRefused": "{provider} 拒绝了这次回答。可以调整问题后重试，或换一个账户。",
+  "ownAiOther": "{provider} 暂时没有完成这次回答。请重试，或换一个账户。",
   "actions": {
     "retry": "重试",
     "details": "详情",
@@ -45,6 +58,9 @@ export default {
     "signIn": "登录",
     "reconnect": "重新登录",
     "topUp": "充值",
-    "feedback": "反馈"
+    "feedback": "反馈",
+    "openAiSettings": "去设置",
+    "switchAccount": "换账户",
+    "switchModel": "换模型",
   }
 }

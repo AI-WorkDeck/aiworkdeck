@@ -503,11 +503,11 @@ async function request(options) {
           return;
         }
         // 完整打印网络请求失败的错误信息
-        console.error('网络请求失败:', err)
+        console.error('网络请求失败:', options.logBody === false ? ((err && err.errMsg) || '[request error omitted]') : err)
         console.error('错误详情:', {
           errMsg: err.errMsg,
           statusCode: err.statusCode,
-          data: err.data,
+          data: options.logBody === false ? '[document content omitted]' : err.data,
           header: err.header,
           cookies: err.cookies,
           requestUrl: url,
@@ -703,39 +703,56 @@ export function forkAiConversation(conversationId, until) {
   }).then(unwrapEnvelope);
 }
 
+function pptErrorMeta(err) {
+  if (err && err.data && typeof err.data === 'object') {
+    if (!err.reason && err.data.reason) err.reason = err.data.reason;
+    if (!err.officialPermit && err.data.officialPermit) err.officialPermit = err.data.officialPermit;
+    if (!err.provider && err.data.provider) err.provider = err.data.provider;
+  }
+  throw err;
+}
+
 /**
  * 执行 PPT 生成
- * payload: { topic, projectId, parentId, fileName, style, language, modelId, conversationId, exportEditable }
+ * payload: { topic, projectId, parentId, fileName, style, language, modelId, conversationId, exportEditable, officialPermit? }
  */
 export function performPptGeneration(payload) {
   return request({
     url: '/api/agent/ppt/generate',
     method: 'POST',
     data: payload,
+    // Always suppress request & response body logs so officialPermit can never appear in console logs.
+    logBody: false,
     header: {
       'Content-Type': 'application/json',
     },
-  });
+  }).catch(pptErrorMeta);
 }
 
 /**
  * 只重新生成一份 PPT 里缺的页（上一次只做出一部分）。后台异步跑，进度走同一套后台任务事件，
  * 结果是一条新的 ppt_generation_result（retryOf=true）。4xx 时 reject 的 message 是后端给的原因。
- * payload: { conversationId, projectId, fileId, exportEditable }
+ * payload: { conversationId, projectId, fileId, exportEditable, officialPermit? }
  */
 export function retryMissingPptPages(payload) {
   return request({
     url: '/api/agent/ppt/retry-missing',
     method: 'POST',
     data: payload,
+    // Always suppress request & response body logs: even the first 409 response carries an issued officialPermit.
+    logBody: false,
     header: {
       'Content-Type': 'application/json',
     },
   }).then((res) => {
     // 回 200 但体里是 {status:'error'} 也算没开始
-    if (res && res.status === 'error') throw new Error(res.message || '');
+    if (res && res.status === 'error') {
+      const err = new Error(res.message || '');
+      if (res.reason) err.reason = res.reason;
+      throw err;
+    }
     return res;
-  });
+  }, pptErrorMeta);
 }
 
 /**
@@ -790,6 +807,42 @@ export function getAiConfig() {
     url: '/api/ai/config',
     method: 'GET'
   });
+}
+
+// 用户自己的 AI 账户（dev-board#2863，INTERFACE.md §2）。
+// 仅桌面本地模式存在；服务端返回 404 时由调用方隐藏整块。密钥绝不经过这些 HTTP 接口。
+// 后端拒绝时回 HTTP 400 + { reason }（INTERFACE.md §2）；页面按 reason 说明原因。
+function ownAiReason(err) {
+  if (err && !err.reason && err.data && err.data.reason) err.reason = err.data.reason;
+  throw err;
+}
+
+export function getOwnAiAccount() {
+  return request({
+    url: '/api/ai/own-account',
+    method: 'GET',
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
+export function setOwnAiActive(provider) {
+  return request({
+    url: '/api/ai/own-account/active',
+    method: 'PUT',
+    data: { provider: provider || null },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
+export function saveOwnAiModels(provider, { model, auxModel } = {}) {
+  return request({
+    url: `/api/ai/own-account/${encodeURIComponent(provider)}/models`,
+    method: 'PUT',
+    data: { model: model || '', auxModel: auxModel || '' },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
 }
 
 /**
@@ -4146,6 +4199,9 @@ export default {
   getUserActivityHistory,
   getAdminConfig,
   saveAdminConfig,
+  getOwnAiAccount,
+  setOwnAiActive,
+  saveOwnAiModels,
   getAdminUsers,
   getPlatformServices,
   getPlatformServiceRemote,

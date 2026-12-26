@@ -3,17 +3,21 @@
 package com.checkba.service.writing;
 
 import com.checkba.service.LangText;
+import com.checkba.service.ai.CancellableStreamingChatModel;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.OpenRouterStreamingChatModel;
 import com.checkba.service.ai.OpenRouterStreamingChatModel.EmptyResponseException;
 import com.checkba.service.ai.PlatformAiUserScope;
 import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.own.OwnAiException;
+import com.checkba.service.ai.own.OwnAiRouting;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.data.message.*;
 import dev.langchain4j.model.StreamingResponseHandler;
 import dev.langchain4j.model.output.Response;
 import okhttp3.Call;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
@@ -31,6 +35,7 @@ public class WritingSuggestionService {
     private final ChatModelFactory models;
     private final TokenUsageService usage;
     private final ObjectMapper json;
+    private final OwnAiRouting ownAiRouting;
     private final Map<String,Job> jobs=new LinkedHashMap<>();
     private final Map<Long,Deque<Long>> admissions=new HashMap<>();
     private final Map<Long,AutomaticAdmission> automaticAdmissions=new HashMap<>();
@@ -40,8 +45,22 @@ public class WritingSuggestionService {
     }
     private final ScheduledExecutorService clock=Executors.newSingleThreadScheduledExecutor(r -> { Thread t=new Thread(r,"writing-expiry"); t.setDaemon(true); return t; });
     public WritingSuggestionService(WritingContextService contexts,ChatModelFactory models,TokenUsageService usage,ObjectMapper json) {
-        this.contexts=contexts; this.models=models; this.usage=usage; this.json=json;
+        this(contexts,models,usage,json,null);
+    }
+    @Autowired
+    public WritingSuggestionService(WritingContextService contexts,ChatModelFactory models,TokenUsageService usage,ObjectMapper json,
+                                    @Autowired(required=false) OwnAiRouting ownAiRouting) {
+        this.contexts=contexts; this.models=models; this.usage=usage; this.json=json; this.ownAiRouting=ownAiRouting;
         clock.scheduleAtFixedRate(this::expire,30,30,TimeUnit.SECONDS);
+    }
+    private boolean ownAiActive() { return ownAiRouting!=null && ownAiRouting.active(); }
+    private static Runnable startBounded(CancellableStreamingChatModel model,List<ChatMessage> messages,int maxTokens,
+                                         StreamingResponseHandler<AiMessage> handler) {
+        if(model instanceof OpenRouterStreamingChatModel or) {
+            Call call=or.generateCancellable(messages,maxTokens,handler);
+            return call==null?() -> {}:call::cancel;
+        }
+        return model.generateForBlocking(messages,null,maxTokens,handler);
     }
     public record Input(String mode,Request context) {}
     public record Accept(int index,String revision) {}
@@ -53,17 +72,22 @@ public class WritingSuggestionService {
         final String id=UUID.randomUUID().toString(), mode;
         final Snapshot snapshot; final long started=System.currentTimeMillis();
         String status="RUNNING",error="",modelId="",usageStatus="not_requested";
-        Integer inputTokens,outputTokens; List<Advice> advice=List.of(); Call call; int received; long finished;
+        Integer inputTokens,outputTokens; List<Advice> advice=List.of(); Runnable call; int received; long finished;
+        final List<String> extraWarnings=new ArrayList<>();
         // Pin generation and two independent reviewers for the lifetime of this request.
-        final Call[] automaticCalls=new Call[3];
-        final OpenRouterStreamingChatModel[] automaticModels=new OpenRouterStreamingChatModel[3];
+        final Runnable[] automaticCalls=new Runnable[3];
+        final CancellableStreamingChatModel[] automaticModels=new CancellableStreamingChatModel[3];
         final boolean[] reviewApproved=new boolean[2];
         int automaticRequests,automaticUsageReports;
         boolean automaticMissingUsage;
+        /** Fixed when the automatic request starts: switching accounts midway must not move its usage. */
+        volatile boolean automaticOwnAccount;
+        /** The account all three models were chosen for; after a change this request ends without advice. */
+        volatile Object automaticAccount;
         ScheduledFuture<?> deadline;
         Job(String mode,Snapshot snapshot) { this.mode=mode; this.snapshot=snapshot; }
         void cancel(String state) {
-            List<Call> pending=new ArrayList<>();
+            List<Runnable> pending=new ArrayList<>();
             synchronized(this) {
                 if(!status.equals("RUNNING") && !status.equals("READY")) return;
                 status=state; finished=System.currentTimeMillis(); advice=List.of();
@@ -74,12 +98,14 @@ public class WritingSuggestionService {
                     automaticCalls[i]=null;
                 }
             }
-            pending.forEach(Call::cancel);
+            pending.forEach(Runnable::run);
         }
         synchronized View view() {
             var p=snapshot.profile();
+            List<String> allWarnings=extraWarnings.isEmpty()?snapshot.warnings()
+                    :java.util.stream.Stream.concat(snapshot.warnings().stream(),extraWarnings.stream()).toList();
             return new View(id,status,p==null?"":p.id(),p==null?LangText.of("未识别", "Unrecognized"):p.label(),snapshot.facts(),snapshot.sources(),advice,
-                    snapshot.warnings(),error,modelId,inputTokens,outputTokens,usageStatus,(finished==0?System.currentTimeMillis():finished)-started);
+                    allWarnings,error,modelId,inputTokens,outputTokens,usageStatus,(finished==0?System.currentTimeMillis():finished)-started);
         }
     }
     public View start(Long uid,Long pid,Input input) {
@@ -140,24 +166,30 @@ public class WritingSuggestionService {
         }
         if(automatic) { startAutomatic(j); return j.view(); }
         try {
+            boolean ownAccount=ownAiActive();
             PlatformAiUserScope.run(uid,() -> {
-                var model=models.getWritingModel(Duration.ofSeconds(automatic?12:25));
+                Duration timeout=Duration.ofSeconds(automatic?12:25);
+                CancellableStreamingChatModel model=ownAccount
+                        ? ownAiRouting.streaming(ownAiRouting.auxModel(),timeout)
+                        : models.getWritingModel(timeout);
                 synchronized(j) {
                     if(!j.status.equals("RUNNING")) return;
                     j.modelId=model.modelName(); j.usageStatus="pending_or_unreported";
                 }
                 var messages=List.<ChatMessage>of(SystemMessage.from(instructions(s,j.mode)),UserMessage.from(payload(s,j.mode)));
-                Call call=model.generateCancellable(messages,automatic?512:j.mode.equals("sentence")?768:j.mode.equals("rewrite")?4096:1600,new StreamingResponseHandler<AiMessage>() {
+                Runnable call=startBounded(model,messages,automatic?512:j.mode.equals("sentence")?768:j.mode.equals("rewrite")?4096:1600,new StreamingResponseHandler<AiMessage>() {
                     public void onNext(String token) { synchronized(j) { j.received+=token.length(); if(j.received>16000) { j.error=LangText.of("建议超出长度限制，请缩小写作范围", "Suggestion exceeded length limit; please narrow the writing scope"); j.cancel("FAILED"); } } }
                     public void onComplete(Response<AiMessage> response) {
                         try { PlatformAiUserScope.run(uid,() -> {
                             if(response==null) { fail(j,LangText.of("模型未返回可用正文，请重试或调整辅助模型", "Model returned no usable text; please retry or adjust the auxiliary model")); return; }
                             if(response.tokenUsage()!=null) {
-                                try { usage.recordUsage(pid,uid,j.modelId,response.tokenUsage(),null); }
-                                catch(Exception e) {
-                                    synchronized(j) { j.usageStatus="reporting_failed"; }
-                                    fail(j,LangText.of("本次写作请求的用量记录未完成，请稍后重试", "Token usage recording failed for this writing request; please try again later"));
-                                    return;
+                                if(!ownAccount) {
+                                    try { usage.recordUsage(pid,uid,j.modelId,response.tokenUsage(),null); }
+                                    catch(Exception e) {
+                                        synchronized(j) { j.usageStatus="reporting_failed"; }
+                                        fail(j,LangText.of("本次写作请求的用量记录未完成，请稍后重试", "Token usage recording failed for this writing request; please try again later"));
+                                        return;
+                                    }
                                 }
                                 synchronized(j) { j.inputTokens=response.tokenUsage().inputTokenCount(); j.outputTokens=response.tokenUsage().outputTokenCount(); j.usageStatus="reported"; }
                             }
@@ -168,16 +200,18 @@ public class WritingSuggestionService {
                     public void onError(Throwable e) {
                         if(e instanceof EmptyResponseException empty && empty.tokenUsage()!=null) {
                             try { PlatformAiUserScope.run(uid,() -> {
-                                usage.recordUsage(pid,uid,j.modelId,empty.tokenUsage(),null);
+                                if(!ownAccount) usage.recordUsage(pid,uid,j.modelId,empty.tokenUsage(),null);
                                 synchronized(j) {j.inputTokens=empty.tokenUsage().inputTokenCount(); j.outputTokens=empty.tokenUsage().outputTokenCount(); j.usageStatus="reported";}
                             }); } catch(Exception ignored) { synchronized(j) {j.usageStatus="reporting_failed";} }
                         }
+                        if(e instanceof OwnAiException own) { fail(j,own.userMessage()); return; }
                         fail(j,LangText.of("本次写作请求未完成，请检查模型设置或额度后重试", "Writing request could not be completed; please check model settings or quota and retry"));
                     }
                 });
-                synchronized(j) { j.call=call; if(!j.status.equals("RUNNING")) call.cancel(); }
+                synchronized(j) { j.call=call; if(!j.status.equals("RUNNING")) call.run(); }
             });
-        } catch(Exception e) { fail(j,LangText.of("写作模型暂不可用，请检查辅助模型设置与额度；本地补全仍可使用", "Writing model is temporarily unavailable; please check auxiliary model settings and quota (local completion remains available)")); }
+        } catch(OwnAiException own) { fail(j,own.userMessage()); }
+        catch(Exception e) { fail(j,LangText.of("写作模型暂不可用，请检查辅助模型设置与额度；本地补全仍可使用", "Writing model is temporarily unavailable; please check auxiliary model settings and quota (local completion remains available)")); }
         return j.view();
     }
     private void startAutomatic(Job j) {
@@ -187,12 +221,31 @@ public class WritingSuggestionService {
                     Math.max(1,30000-(System.currentTimeMillis()-j.started)),TimeUnit.MILLISECONDS);
         }
         try {
-            PlatformAiUserScope.run(j.snapshot.userId(),() -> {
+            j.automaticAccount=accountState();   // before anything is chosen, so a switch in between is noticed too
+            boolean ownAccount=ownAiActive();
+            j.automaticOwnAccount=ownAccount;
+            if(ownAccount) {
+                List<String> reviewers=ownAiRouting.automaticReviewModels();
+                if(reviewers.size()<2) {
+                    String note=LangText.of(
+                            "当前自定义 AI 仅配置了一种模型，自动补全需要同账户下的两种不同模型进行两路审读，已跳过自动补全",
+                            "Automatic completion requires two distinct models on the same account for dual review; only one model is configured, so automatic completion was skipped");
+                    synchronized(j) { j.extraWarnings.add(note); j.error=note; }
+                    finish(j,List.of());
+                    return;
+                }
                 Duration timeout=Duration.ofMillis(Math.max(1,30000-(System.currentTimeMillis()-j.started)));
-                j.automaticModels[0]=models.getAutomaticWritingModel(timeout);
-                j.automaticModels[1]=models.getAutomaticWritingReviewModel(timeout,0);
-                j.automaticModels[2]=models.getAutomaticWritingReviewModel(timeout,1);
-            });
+                j.automaticModels[0]=ownAiRouting.streaming(ownAiRouting.modelFor(null),timeout);
+                j.automaticModels[1]=ownAiRouting.streaming(reviewers.get(0),timeout);
+                j.automaticModels[2]=ownAiRouting.streaming(reviewers.get(1),timeout);
+            } else {
+                PlatformAiUserScope.run(j.snapshot.userId(),() -> {
+                    Duration timeout=Duration.ofMillis(Math.max(1,30000-(System.currentTimeMillis()-j.started)));
+                    j.automaticModels[0]=models.getAutomaticWritingModel(timeout);
+                    j.automaticModels[1]=models.getAutomaticWritingReviewModel(timeout,0);
+                    j.automaticModels[2]=models.getAutomaticWritingReviewModel(timeout,1);
+                });
+            }
             if(j.automaticModels[1].modelName().equals(j.automaticModels[2].modelName())) {
                 finish(j,List.of()); return;
             }
@@ -207,6 +260,9 @@ public class WritingSuggestionService {
                     }
                 } catch(Exception e) { finish(j,List.of()); }
             });
+        } catch(OwnAiException own) {
+            synchronized(j) { j.extraWarnings.add(own.userMessage()); j.error=own.userMessage(); }
+            finish(j,List.of());
         } catch(Exception e) { finish(j,List.of()); }
     }
     private void reviewAutomatic(Job j,Advice candidate,int reviewer) throws Exception {
@@ -272,6 +328,12 @@ public class WritingSuggestionService {
             finish(j,automaticAdvice(j.snapshot,candidate) && valid(j.snapshot,candidate,100)?List.of(displayed):List.of());
         }
     }
+    private Object accountState() { return ownAiRouting==null?null:ownAiRouting.accountState(); }
+    /** Quietly ends the request once the user is on another account, or on the same one with a new key. */
+    private boolean endedByAccountChange(Job j) {
+        if(Objects.equals(j.automaticAccount,accountState())) return false;
+        finish(j,List.of()); return true;
+    }
     private void runAutomaticStage(Job j,int stage,List<ChatMessage> messages,int maxTokens,java.util.function.Consumer<String> completed) {
         PlatformAiUserScope.run(j.snapshot.userId(),() -> {
             final long remaining;
@@ -280,6 +342,7 @@ public class WritingSuggestionService {
                 if(!j.status.equals("RUNNING")) return;
             }
             if(remaining<=0) { finish(j,List.of()); return; }
+            if(endedByAccountChange(j)) return;
             boolean admitted=true;
             if(stage>0) synchronized(jobs) {
                 // Each review or proofreading request shares the existing model-call allowance.
@@ -291,7 +354,7 @@ public class WritingSuggestionService {
             }
             if(!admitted) { finish(j,List.of()); return; }
             try {
-                var model=j.automaticModels[stage];
+                CancellableStreamingChatModel model=j.automaticModels[stage];
                 String modelId=model.modelName();
                 synchronized(j) {
                     if(!j.status.equals("RUNNING")) return;
@@ -300,7 +363,7 @@ public class WritingSuggestionService {
                     j.usageStatus=j.automaticUsageReports>0?"partial_or_unreported":"pending_or_unreported";
                 }
                 AtomicBoolean settled=new AtomicBoolean();
-                Call call=model.generateCancellable(messages,maxTokens,new StreamingResponseHandler<AiMessage>() {
+                Runnable call=startBounded(model,messages,maxTokens,new StreamingResponseHandler<AiMessage>() {
                     int received;
                     public void onNext(String token) {
                         boolean overflow;
@@ -315,6 +378,7 @@ public class WritingSuggestionService {
                         synchronized(j) { j.automaticCalls[stage]=null; }
                         PlatformAiUserScope.run(j.snapshot.userId(),() -> {
                             if(!recordAutomaticUsage(j,modelId,response==null?null:response.tokenUsage())) return;
+                            if(endedByAccountChange(j)) return;
                             synchronized(j) { if(!j.status.equals("RUNNING")) return; }
                             if(response==null || response.content()==null) { finish(j,List.of()); return; }
                             try { completed.accept(response.content().text()); } catch(Exception e) { finish(j,List.of()); }
@@ -334,12 +398,12 @@ public class WritingSuggestionService {
                     cancel=settled.get() || !j.status.equals("RUNNING");
                     if(!cancel) j.automaticCalls[stage]=call;
                 }
-                if(cancel) call.cancel();
+                if(cancel) call.run();
             } catch(Exception e) { finish(j,List.of()); }
         });
     }
     private boolean recordAutomaticUsage(Job j,String modelId,dev.langchain4j.model.output.TokenUsage tokens) {
-        if(tokens!=null) try {
+        if(tokens!=null && !j.automaticOwnAccount) try {
             usage.recordUsage(j.snapshot.projectId(),j.snapshot.userId(),modelId,tokens,null);
         } catch(Exception e) {
             synchronized(j) { j.usageStatus="reporting_failed"; }
@@ -361,7 +425,7 @@ public class WritingSuggestionService {
     }
     private static View empty(Job j) { finish(j,List.of()); return j.view(); }
     private static void finish(Job j,List<Advice> advice) {
-        List<Call> pending=new ArrayList<>();
+        List<Runnable> pending=new ArrayList<>();
         synchronized(j) {
             if(!j.status.equals("RUNNING"))return;
             j.advice=List.copyOf(advice); j.status=advice.isEmpty()?"EMPTY":"READY"; j.finished=System.currentTimeMillis();
@@ -371,7 +435,7 @@ public class WritingSuggestionService {
                 j.automaticCalls[i]=null;
             }
         }
-        pending.forEach(Call::cancel);
+        pending.forEach(Runnable::run);
     }
     private static void fail(Job j,String error) { synchronized(j) { if(!j.status.equals("RUNNING"))return; j.error=error; j.status="FAILED"; j.finished=System.currentTimeMillis(); } }
     /** Called only under jobs lock; insertion order is request age. Never evict in-flight work. */

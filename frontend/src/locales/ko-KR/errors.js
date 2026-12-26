@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "지금은 플러그인 마켓플레이스에 연결할 수 없습니다. 설치된 플러그인은 계속 작동합니다. 연결을 확인한 뒤 “새로고침”을 선택하세요.",
   "pluginInstallFailed": "“{name}” 설치에 실패했습니다. 다른 것은 변경되지 않았습니다. 나중에 다시 시도하세요. 계속 실패하면 상세 내용과 함께 피드백을 보내 주세요.",
   "unknown": "작동하지 않았습니다. 다시 시도하세요. 계속되면 상세 내용과 함께 피드백을 보내 주세요.",
+  "ownAiNoKey": "{provider} API 키가 저장되어 있지 않아 전송되지 않았습니다. 설정에서 추가하거나 다른 계정으로 전환하세요.",
+  "ownAiNotReady": "{provider} 계정이 시작 직후 아직 준비 중입니다. 잠시 후 다시 시도하세요.",
+  "ownAiKeyInvalid": "{provider}에서 현재 API 키를 거부하여 전송되지 않았습니다. 키를 확인·변경하거나 다른 계정으로 전환하세요.",
+  "ownAiNoAccess": "{provider} 계정에 이 요청에 대한 권한이 없습니다. 계정 권한을 확인하거나 다른 계정으로 전환하세요.",
+  "ownAiRegionBlocked": "{provider}는 현재 지역을 지원하지 않아 전송되지 않았습니다. 네트워크를 확인하거나 다른 계정으로 전환하세요.",
+  "ownAiBalanceLow": "{provider} 계정의 잔액이 부족하여 계속할 수 없습니다. {provider}에서 충전하거나 다른 계정으로 전환하세요.",
+  "ownAiRateLimited": "{provider} 요청이 너무 많아 일시적으로 제한되었습니다. 잠시 후 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiBusy": "{provider} 서비스가 혼잡하여 응답하지 못했습니다. 잠시 후 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiNetworkError": "{provider}에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiContextTooLong": "대화 내용이 {provider} 현재 모델의 길이 한도를 초과했습니다. 다른 모델로 전환하거나 새 대화를 시작하세요.",
+  "ownAiModelUnavailable": "선택한 모델을 현재 {provider}에서 사용할 수 없습니다. 다른 모델로 전환해 보세요.",
+  "ownAiRefused": "{provider}에서 답변을 거부했습니다. 질문을 수정해 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiOther": "{provider}가 응답을 완료하지 못했습니다. 다시 시도하거나 다른 계정으로 전환하세요.",
   "actions": {
     "retry": "재시도",
     "details": "상세 정보",
@@ -45,6 +58,9 @@ export default {
     "signIn": "로그인",
     "reconnect": "다시 로그인",
     "topUp": "충전",
-    "feedback": "피드백"
+    "feedback": "피드백",
+    "openAiSettings": "설정으로",
+    "switchAccount": "계정 전환",
+    "switchModel": "모델 전환",
   }
 }

@@ -324,6 +324,16 @@ class IntlPlatformCallSitesTest {
             "service/ai/PlatformUsageAccountant.java", Map.of("platform key", 3),
             "service/ai/TurnCostService.java", Map.of("platform key", 2));
 
+    /**
+     * The user's own AI account (dev-board#2863): requests go from this computer straight to the provider the user
+     * registered, with the user's own key. None of them takes the platform key, so platform.intl does not apply; a
+     * "platform key" count appearing here means official credentials reached the own-account path.
+     */
+    private static final Map<String, Map<String, Integer>> OWN_ACCOUNT = Map.of(
+            "service/ai/own/OpenAiFormatChatModel.java", Map.of("model client", 1),
+            "service/ai/own/OpenAiResponsesChatModel.java", Map.of("model endpoint", 1),
+            "service/ai/own/OwnAiRouting.java", Map.of("model client", 2));
+
     @Test
     @DisplayName("源码里取平台密钥、建模型请求的地方必须都登记过；新增一处即红")
     void newCallSitesMustBeRegistered() throws Exception {
@@ -341,6 +351,7 @@ class IntlPlatformCallSitesTest {
         }
         Map<String, Map<String, Integer>> expected = new TreeMap<>(REGISTERED);
         expected.putAll(NO_CONTENT);
+        expected.putAll(OWN_ACCOUNT);
         List<String> differences = new ArrayList<>();
         Stream.concat(expected.keySet().stream(), found.keySet().stream()).distinct().sorted().forEach(file -> {
             Map<String, Integer> want = new TreeMap<>(expected.getOrDefault(file, Map.of()));

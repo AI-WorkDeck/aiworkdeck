@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "Según el sistema",
   "languageSearchPlaceholder": "Buscar idiomas…",
   "languageNoMatch": "No hay idiomas coincidentes",
-  "pausedByUser": "(Pausado a petición tuya. Envía «continuar» para reanudar la misma tarea.)"
+  "pausedByUser": "(Pausado a petición tuya. Envía «continuar» para reanudar la misma tarea.)",
+  "ownAiProviderCustom": "Otro servicio",
+  "ownAiProviderOllama": "Ollama local",
+  "ownAiProviderGeneric": "IA actual",
+  "ownAiNoKey": "Aún no se ha guardado una clave API para {provider}, así que este mensaje no se envió. Añádela en Ajustes o cambia de cuenta.",
+  "ownAiNotReady": "Tu cuenta de {provider} todavía se está preparando tras el inicio. Espera unos segundos y reintenta.",
+  "ownAiKeyInvalid": "{provider} rechazó la clave API actual, así que este mensaje no se envió. Revisa o reemplaza la clave, o cambia de cuenta.",
+  "ownAiNoAccess": "Tu cuenta de {provider} no tiene permiso para usar este servicio, así que este turno no continuó. Revisa los permisos de tu cuenta o cambia de cuenta.",
+  "ownAiRegionBlocked": "{provider} no es compatible con tu región actual, así que este mensaje no se envió. Comprueba tu red o cambia de cuenta.",
+  "ownAiBalanceLow": "Tu saldo en {provider} es insuficiente y este turno no continuó. Recarga en {provider} o cambia de cuenta.",
+  "ownAiRateLimited": "{provider} está limitando el ritmo por exceso de solicitudes ahora mismo. Inténtalo de nuevo más tarde o cambia de cuenta.",
+  "ownAiBusy": "El servicio de {provider} está ocupado en este momento y no pudo responder. Reintenta en unos instantes o cambia de cuenta.",
+  "ownAiNetworkError": "No se pudo conectar con {provider}. Comprueba tu conexión y reintenta, o cambia de cuenta.",
+  "ownAiContextTooLong": "El contenido supera el límite de longitud del modelo actual de {provider}. Cambia a un modelo con más contexto o inicia una nueva conversación.",
+  "ownAiModelUnavailable": "{provider} no puede usar el modelo seleccionado ahora mismo. Cambia a otro modelo e inténtalo de nuevo.",
+  "ownAiRefused": "{provider} rechazó responder a esta solicitud. Ajusta tu pregunta y reintenta, o cambia de cuenta.",
+  "ownAiOther": "{provider} no pudo completar esta respuesta. Reintenta o cambia de cuenta.",
+  "ownAiSwitchInDesktop": "Cambia de cuenta en los Ajustes de la aplicación de escritorio de AI WorkDeck."
 }

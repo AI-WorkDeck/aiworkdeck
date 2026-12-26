@@ -679,5 +679,12 @@ export default {
   "pptRetryConfirmTitle": "누락된 슬라이드만 다시 생성",
   "pptRetryConfirmBody": "그림이 없는 슬라이드를 다시 그립니다(해당 슬라이드는 다시 과금됩니다). 완성된 프레젠테이션은 이름에 \"(completed)\"를 붙인 새 파일로 저장되며 원본 파일은 변경되지 않습니다.",
   "pptRetrySavedAsNew": "새 파일로 저장했습니다. 원본 \"{original}\"은(는) 변경되지 않았습니다.",
-  "pptRetryStartFailed": "다시 생성을 시작하지 못했습니다: {message}"
+  "pptRetryStartFailed": "다시 생성을 시작하지 못했습니다: {message}",
+  officialImageRetryTitle: "공식 AI로 누락된 페이지 채우기",
+  officialImageRetryBody: "직접 연결한 {provider} 계정으로는 아직 여기에서 이미지를 생성할 수 없습니다. 이번 한 번만 공식 AI로 이 PPT의 누락된 페이지를 채울까요?",
+  officialImageUseOnceLabel: "이번 한 번만 공식 AI 사용(잔액 차감)",
+  officialImageUseOnceDesc: "이번 요청 내용이 공식 AI로 전송되며 이번 한 번만 유효합니다",
+  officialImageSwitchLabel: "계정 전환",
+  officialImageSwitchDesc: "설정을 열어 직접 선택합니다. 지금은 아무것도 변경되지 않습니다",
+  officialImagePermitInvalid: "이번 공식 AI 일회성 허가가 만료되었습니다. 다시 생성해 주세요.",
 }

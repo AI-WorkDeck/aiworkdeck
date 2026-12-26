@@ -28,7 +28,7 @@ import static org.mockito.Mockito.*;
 /** Recent Usage, one line per turn (dev-board#2632): the website's charge, else a marked estimate, never pending for good. */
 class RecentUsageServiceTest {
 
-    private static final String TAG = "0123456789abcdef0123456789abcdef";
+    private static final String TAG = "2632000000000000000000000000bbbb"; // TurnGenerations is static: a tag no other test uses
     private static final Duration WAIT = Duration.ofSeconds(5);
 
     private final Map<String, PlatformTurnCharge> stored = new HashMap<>();
