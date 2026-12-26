@@ -1231,34 +1231,77 @@ test('non-inline export retains full preparation and restores the actual revisio
 })
 
 test('links are joined before the save: revisions Writer reports as modified meanwhile are no edit, real edits still are', async () => {
-  for (const boundary of ['modify', 'join-fails', 'add', 'text']) {
+  for (const boundary of ['modify', 'join-fails', 'cut-fails', 'save-fails', 'nothing', 'add', 'text']) {
     const { session, events } = opened(), order = []
     session.run = await fs.mkdtemp(path.join(os.tmpdir(), 'awd-join-links-'))
     const report = (callbackType, action) => session.event({ type: 'callback', documentEpoch: 7, viewId: 3, callbackType, payload: JSON.stringify({ redline: { action, index: 1 } }) })
     session.unoCall = async action => {
       if (action === 'view') return { mode: 'all' }
-      assert.equal(action, 'join_links'); order.push(action)
+      order.push(action)
+      if (action === 'cut_links_again') { if (boundary === 'cut-fails') throw Error('no cutting'); report(31, 'Modify'); return { success: true } }
+      assert.equal(action, 'join_links')
       if (boundary === 'join-fails') throw Error('no joining')
       if (boundary === 'add') report(30, 'Add')
-      return { joined: 2 }
+      return { joined: boundary === 'nothing' ? 0 : 2 }
     }
     session.engine.call = async (action, params) => {
       order.push(action)
       if (order.length === 2 && boundary === 'modify') report(31, 'Modify')
       if (action === 'save') {
         await fs.writeFile(params.path, 'joined-docx')
+        if (boundary === 'save-fails') throw Error('no saving')
         if (boundary === 'text') report(31, 'Modify') // after the joining it counts again
       }
       return { success: true }
     }
     try {
       if (['add', 'text'].includes(boundary)) await assert.rejects(session.execute('export_document'), /STALE_DOCUMENT_EXPORT/, boundary)
-      else {
+      else if (boundary === 'save-fails') {
+        await assert.rejects(session.execute('export_document'), /no saving/)
+        assert.deepEqual(order.slice(0, 4), ['join_links', 'selected_text', 'save', 'cut_links_again'])
+      } else {
         assert.equal(Buffer.from((await session.execute('export_document')).bytes).toString(), 'joined-docx')
-        assert.deepEqual(order, boundary === 'modify' ? ['join_links', 'selected_text', 'save', 'selected_text'] : ['join_links', 'save', 'selected_text'])
+        assert.deepEqual(order, { // joined for the file only: cut again right after it is written
+          modify: ['join_links', 'selected_text', 'save', 'cut_links_again', 'selected_text', 'selected_text'],
+          'join-fails': ['join_links', 'save', 'cut_links_again', 'selected_text', 'selected_text'],
+          'cut-fails': ['join_links', 'selected_text', 'save', 'cut_links_again', 'selected_text'],
+          nothing: ['join_links', 'save', 'selected_text'] }[boundary])
         assert.equal(session.revision, 0); assert.equal(events.filter(e => e.type === 'review-changed').length, 0)
       }
       assert.equal(session.joiningLinks, false)
+    } finally { await fs.rm(session.run, { recursive: true, force: true }) }
+  }
+})
+
+test('typing and an AI edit that arrive while a save runs wait until the links are put back, also when writing fails', async () => {
+  for (const fails of [false, true]) {
+    const { session } = opened(), order = []
+    session.run = await fs.mkdtemp(path.join(os.tmpdir(), 'awd-join-links-'))
+    let typed, edited
+    session.unoCall = async (action, params) => {
+      order.push(action)
+      if (action === 'input_undo_begin') return { ...params, grouped: false }
+      return action === 'join_links' ? { joined: 1 } : { success: true, mode: 'all' }
+    }
+    session.engine.call = async (action, params) => {
+      order.push(action)
+      if (action === 'input_text') return { applied: true, documentEpoch: 7, lastInputSeq: params.inputSeq }
+      if (action !== 'save') return { success: true }
+      typed = session.execute('native_input', { action: 'input_text', params: { documentEpoch: 7, inputSeq: 1, text: 'x' } }).catch(() => {})
+      edited = session.task(() => session.unoCall('replace_text')) // every AI edit enters the document through task()
+      await new Promise(resolve => setTimeout(resolve, 20))
+      await fs.writeFile(params.path, 'docx')
+      if (fails) throw Error('no saving')
+      return { success: true }
+    }
+    try {
+      const saved = session.execute('export_document')
+      if (fails) await assert.rejects(saved, /no saving/)
+      else await saved
+      await Promise.all([typed, edited])
+      const cut = order.indexOf('cut_links_again')
+      assert.ok(cut > order.indexOf('save'))
+      assert.ok(order.indexOf('input_text') > cut, order.join()); assert.ok(order.indexOf('replace_text') > cut, order.join())
     } finally { await fs.rm(session.run, { recursive: true, force: true }) }
   }
 })

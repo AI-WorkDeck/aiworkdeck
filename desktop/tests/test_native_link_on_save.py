@@ -123,6 +123,8 @@ CASES = {
     'two addresses': [two(link(run('Buyer')), link(run('Seller'), 'rIdB')), [['Buyer', 4, 1, ''], ['Seller', 0, 1, '']],
                       ['The <a:Buye><b:eller> pays.'], ['The <a:Buyer><b:S><b:eller> pays.']],
 }
+WORDS_GONE = [two(link(run('Buyer')) + DEL.replace('>r<', '> and <'), link(run('Seller now'))),
+              [['Seller', 2, 1, 'z']], None, None]
 
 
 def write_docx(target, body, header=None, footer=None, footnote=None, endnote=None):
@@ -162,6 +164,30 @@ def write_docx(target, body, header=None, footer=None, footnote=None, endnote=No
     with zipfile.ZipFile(target, 'w') as package:
         for name, xml in parts.items():
             package.writestr(name, xml)
+
+
+# An accepted deletion leaves a link without text, which joining would remove for good; the pieces may meet at a note or a
+# field, or at the start of the paragraph. [offset in the document, letters struck, letters typed]
+STEPS = [[[4, 1, 'z']], [[0, 1, 'Q'], [5, 0, 'J']], [[0, 0, 'W'], [2, 1, '']], [[1, 1, 'X'], [0, 1, '']],
+         [[0, 0, 'Z'], [7, 1, 'K']]]
+INNER = [[[11, 1, '']], [[11, 0, 'Q']], [[10, 2, 'W']], [[12, 1, ''], [6, 0, 'J']]]
+ROUNDS = {
+    'inside a sentence': (p(sentence('Contractual')),
+                          [[[8, 1, '']], [[8, 0, 'Q'], [11, 1, '']], [[7, 2, 'W']], [[9, 1, ''], [6, 0, 'J']]]),
+    'the whole paragraph a link': (p(link(run('Contractual duties'))), STEPS),
+    'the whole paragraph a link, struck at its start': (p(link(run('Contractual duties'))), [[[0, 1, '']]] + STEPS[1:]),
+    'a letter typed right before a note': (
+        p(run('The ') + link(run('Contract') + NOTE + run('ual duties')) + run(' pays.')),
+        [[[19, 1, 'Z']], [[6, 1, 'Q'], [13, 1, '']], [[9, 1, 'W'], [12, 0, 'J']], [[12, 1, 'X'], [11, 1, '']]]),
+    'two links from the start of the paragraph': (p(link(run('Buyer')) + link(run('Seller now'))), STEPS),
+    'a note inside the link': (p(run('The ') + link(run('Contract') + NOTE + run('ual duties')) + run(' pays.')), INNER),
+    'a field inside the link': (p(run('The ') + link(run('Contract') + FIELD + run('ual duties')) + run(' pays.')), INNER),
+    'a letter struck right before a field': (
+        p(run('The ') + link(run('Contract ') + FIELD + run(' duties')) + run(' pays.')),
+        [[[17, 1, 'Z']], [[6, 1, 'Q'], [13, 1, '']], [[9, 1, 'W'], [12, 0, 'J']], [[12, 1, 'X'], [11, 1, '']]]),
+    'a field at the start of the link': (p(run('The ') + link(FIELD + run('Contractual duties')) + run(' pays.')),
+                                         [[[6, 1, 'z']], [[8, 1, 'Q']], [[7, 2, 'W']], [[9, 1, ''], [6, 0, 'J']]]),
+}
 
 
 def read_links(path):
@@ -205,6 +231,22 @@ def read_links(path):
     return lines, details
 
 
+def linked(lines):
+    """Per line its letters, and for each whether it is in a link."""
+    result = []
+    for line in lines:
+        letters, on = [], False
+        for mark in re.findall(r'<\w+:|>|\{\+|\+\}|\[-|-\]|.', line, re.S):
+            if mark[0] == '<':
+                on = True
+            elif mark == '>':
+                on = False
+            elif len(mark) == 1:
+                letters.append((mark, on))
+        result.append(letters)
+    return result
+
+
 def drive(remote, folder):
     import uno
     sys.path.insert(0, str(SOURCE))
@@ -242,7 +284,7 @@ def drive(remote, folder):
 
         def type(self, edits):
             for find, offset, struck, typed in edits:
-                hit = self.find(find)
+                hit = self.find(find) if find else self.model.getText()
                 cursor = hit.getText().createTextCursorByRange(hit.getStart())
                 cursor.goRight(offset, False)
                 cursor.goRight(struck, True)
@@ -257,28 +299,94 @@ def drive(remote, folder):
 
         def state(self):
             undo = self.model.getUndoManager()
+            caret = self.model.getCurrentController().getViewCursor()
+            ahead = caret.getText().createTextCursorByRange(caret.getStart())
+            ahead.gotoStart(True)
             return [self.model.isModified(), self.model.isSetModifiedEnabled(), undo.isLocked(),
-                    self.model.getPropertyValue('RecordChanges'), len(undo.getAllUndoActionTitles()),
-                    self.model.getRedlines().getCount() if hasattr(self.model.getRedlines(), 'getCount') else 0,
-                    self.model.getText().getString()]
+                    self.model.getPropertyValue('RecordChanges'), undo.getAllUndoActionTitles(),
+                    undo.getAllRedoActionTitles(), ahead.getString(), caret.getString(), self.raw()]
 
-        def save(self, name):
+        def raw(self):
+            """The open document as Writer itself writes it, nothing joined: every link piece, revision, comment and
+            bookmark."""
+            return self.write(folder / 'raw.docx')
+
+        def write(self, path):
+            self.model.storeToURL(uno.systemPathToFileUrl(str(path)), values(FilterName='Office Open XML Text'))
+            with zipfile.ZipFile(path) as parts:
+                return {name: parts.read(name) for name in parts.namelist()
+                        if re.match(r'word/.*(xml|rels)$', name) and name != 'word/settings.xml'}
+
+        def save(self, name, again=0):
             path = folder / (name + '.docx')
             before = self.state()
             joined = self.call('join_links')
-            clean = self.state() == before
-            self.model.storeToURL(uno.systemPathToFileUrl(str(path)), values(FilterName='Office Open XML Text'))
+            clean = self.state()[:-1] == before[:-1]
+            first = self.write(path)
+            self.call('cut_links_again')
+            for _ in range(again):
+                self.call('join_links')
+                clean = clean and self.write(path) == first
+                self.call('cut_links_again')
+            clean = clean and self.state() == before
             lines, details = read_links(path)
             return dict(path=str(path), lines=lines, details=details, clean=clean, joined=joined['joined'])
 
-    out = {}
+    out = dict(open={})
+    for name, (document, edits, _, _) in dict(CASES, **{'words between two links': WORDS_GONE}).items():
+        write_docx(folder / 'source.docx', **document)
+        for action in ('Accept', 'Reject'):
+            got = []
+            for saves in (0, 2):
+                doc = Document(folder / 'source.docx')
+                doc.save('untouched')  # laid out: only then a footnote is found
+                doc.type(edits)
+                doc.ai_read()
+                for _ in range(saves):
+                    doc.save('open')
+                doc.ui(action + 'AllTrackedChanges')
+                got.append(doc.save('open')['lines'])
+                doc.model.close(True)
+            out['open'][name + ': ' + action] = got
+    # Edited, saved, accepted or rejected, over and over: see ROUNDS.
+    out['rounds'] = {}
+    for name, (body, steps) in ROUNDS.items():
+        write_docx(folder / 'source.docx', body=body)
+        for start in (0, 1):
+            seen, wrong = [], []
+            for saves in (0, 2):
+                doc, states = Document(folder / 'source.docx'), []
+                doc.save('untouched')  # laid out: only then a footnote is found
+                for number, edits in enumerate(steps):
+                    doc.type([[''] + edit for edit in edits])
+                    doc.ai_read()
+                    for half in (0, 1):
+                        # typed twice, so the times differ; a save leaves them alone, see doc.save()
+                        states.append(re.sub(rb'w:date="[^"]*"', b'', doc.raw()['word/document.xml']))
+                        had = linked(read_links(folder / 'raw.docx')[0]) if saves else []
+                        for _ in range(saves):
+                            lines = doc.save('round')['lines']
+                            got = linked(lines)
+                            if ([[c for c, _ in line] for line in got] != [[c for c, _ in line] for line in had]
+                                    or any(on and not new for old, line in zip(had, got)
+                                           for (_, on), (_, new) in zip(old, line))):
+                                wrong.append([number, half, read_links(folder / 'raw.docx')[0], lines])
+                        if not half:
+                            doc.ui(('Accept', 'Reject')[(number + start) % 2] + 'AllTrackedChanges')
+                doc.model.close(True)
+                seen.append(states)
+            out['rounds'][name + ': ' + ('Accept', 'Reject')[start]] = [seen[0] == seen[1], wrong]
     for name, (document, edits, _, _) in CASES.items():
         write_docx(folder / 'source.docx', **document)
         doc = Document(folder / 'source.docx')
         untouched = doc.save('untouched')
         doc.type(edits)
         doc.ai_read()
-        saved = doc.save('saved')
+        saved = doc.save('saved', 9)
+        doc.model.getUndoManager().undo()
+        doc.ai_read()
+        redo = len(doc.model.getUndoManager().getAllRedoActionTitles())
+        saved['clean'] = saved['clean'] and redo and doc.save('undone')['clean']
         doc.model.close(True)
         out[name] = dict(untouched=untouched, saved=saved)
         for action in ('Accept', 'Reject'):
@@ -311,6 +419,31 @@ def drive(remote, folder):
     doc.ai_read()
     out['unsure'] = doc.save('unsure')
     doc.model.close(True)
+    # Setting a link fails: [while joining, while putting back, once more]. Once put back, the next save joins again.
+    write_docx(folder / 'two.docx', body=p(sentence('Buyer')) + p(sentence('Other')))
+    whole, out['fails'] = host.links._set, []
+
+    def breaking(model, spans):
+        fail = calls.pop(0) if calls else 0
+        whole(model, spans[:1] if fail else spans)
+        if fail:
+            raise RuntimeError('test')
+    for calls in ([1], [1, 1], [0, 1], [0, 1, 1]):
+        broken = Document(folder / 'two.docx')
+        broken.type([['Buyer', 1, 1, 'o'], ['Other', 1, 1, 'z']])
+        broken.ai_read()
+        before = broken.state()
+        host.links._set = breaking
+        try:
+            for method in ('join_links', 'cut_links_again'):
+                try:
+                    broken.call(method)
+                except RuntimeError:
+                    pass
+        finally:
+            host.links._set = whole
+        out['fails'].append([broken.state() == before, broken.save('broken')['joined'], calls])
+        broken.model.close(True)
     # An edit across the border of two links, saved, undone, redone: nobody knows the border any more, hands off.
     write_docx(folder / 'chain.docx', **two(link(run('Contractual')), link(run('Seller rights'))))
     doc = Document(folder / 'chain.docx')
@@ -334,6 +467,22 @@ def drive(remote, folder):
     doc.ai_read()
     out['made'] = doc.save('made')['lines']
     doc.model.close(True)
+    # Typed between writing the file and putting the links back: the new letters are treated as without the save.
+    out['typed'] = []
+    for edits in ([[' pays', 0, 0, 'Y']], [['oyer', 1, 0, 'Y']], [['yer now', 0, 7, '']], [['oyer', 0, 3, 'Y']]):
+        for saving in (False, True):
+            write_docx(folder / 'one.docx', **ONE)
+            doc = Document(folder / 'one.docx')
+            doc.type([['Buyer', 1, 1, 'o']])
+            doc.ai_read()
+            if saving:
+                doc.call('join_links')
+            doc.type(edits)
+            if saving:
+                doc.call('cut_links_again')
+            doc.write(folder / 'typed.docx')
+            out['typed'].append([read_links(folder / 'typed.docx')[0], doc.save('typed')['lines']])
+            doc.model.close(True)
     (folder / 'out.json').write_text(json.dumps(out))
 
 
@@ -389,8 +538,26 @@ class LinkOnSave(unittest.TestCase):
         self.assertEqual(self.out['again'], [[edited]] * 6)
         self.assertEqual(self.out['view'], [edited])
         self.assertEqual(self.out['reopened'], ['The <a:B[-u-]{+o+}yer n[-o-]{+i+}w> pays.'])
-        self.assertEqual(self.out['Undo'], ['The <a:Buyer now> pays.'])
-        self.assertEqual(self.out['Redo'], [edited])
+        self.assertEqual(self.out['Undo'], ['The <a:B><a:u><a:yer now> pays.'])  # cut as without the save
+        self.assertEqual(self.out['Redo'], ['The <a:B[-u-]>{+o+}<a:yer now> pays.'])  # Writer brings the o back without a link
+
+    def test_accepted_and_rejected_in_the_open_document_after_a_save(self):
+        for name, (unsaved, saved) in self.out['open'].items():
+            with self.subTest(name):
+                self.assertEqual(saved, unsaved)
+
+    def test_round_after_round(self):
+        for name, (same, wrong) in self.out['rounds'].items():
+            with self.subTest(name):
+                self.assertEqual(wrong, [], 'a letter of a link is missing that is there when nothing is joined')
+                self.assertTrue(same, 'the open document is not as it is without the saves')
+
+    def test_typed_while_the_file_is_written(self):
+        for unsaved, saved in zip(self.out['typed'][::2], self.out['typed'][1::2]):
+            self.assertEqual(saved, unsaved)
+
+    def test_setting_a_link_fails(self):
+        self.assertEqual(self.out['fails'], [[True, 2, []]] * 3 + [[False, 0, []]])
 
     def test_a_link_made_next_to_one_stays_its_own(self):
         # edited at the border, both are saved as Writer does it

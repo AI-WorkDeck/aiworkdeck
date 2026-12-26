@@ -242,21 +242,37 @@ class NativeEditorSession {
   }
   // dev-board#2881: hiding deletions cut links in pieces; only the link is set again. Writer reports the touched
   // revisions as modified, which is no edit and must not make this save stale. A failure never stops the save.
+  // Joined for the file only: afterwards cutLinksAgain() puts the links back as they were.
   async joinSplitLinks() {
+    let joined = true // no answer: they may have been joined
     this.joiningLinks = true
     try {
-      const { joined, complete } = await this.unoCall('join_links')
+      const result = await this.unoCall('join_links'), complete = result.complete
+      joined = result.joined
       if (complete === false) console.warn('[native-editor] links not all joined before saving: out of time')
       if (joined) await this.engine.call('selected_text', { documentEpoch: this.model.documentEpoch })
     } catch (error) {
       console.warn('[native-editor] links not joined before saving:', error.message)
     } finally { this.joiningLinks = false }
+    return joined
+  }
+  async cutLinksAgain() {
+    this.joiningLinks = true
+    try {
+      await this.unoCall('cut_links_again')
+      await this.engine.call('selected_text', { documentEpoch: this.model.documentEpoch })
+    } catch (error) {
+      console.warn('[native-editor] links not put back after saving:', error.message)
+    } finally { this.joiningLinks = false }
   }
   async saveBytes() {
     const local = path.join(this.run, 'export.docx')
     this.assertWrite()
-    await this.joinSplitLinks()
-    const result = await this.engine.call('save', { documentEpoch: this.model.documentEpoch, path: local })
+    const joined = await this.joinSplitLinks()
+    let result
+    try {
+      result = await this.engine.call('save', { documentEpoch: this.model.documentEpoch, path: local })
+    } finally { if (joined) await this.cutLinksAgain() }
     if (result.success !== true) throw Error('Native export failed')
     return { success: true, bytes: new Uint8Array(await fs.readFile(local)) }
   }

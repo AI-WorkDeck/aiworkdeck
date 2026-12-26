@@ -6424,7 +6424,8 @@ function repairMoveRangeBookmarks() {
 // ---- One link stays one link in the saved docx (dev-board#2881) -----------
 // Taking deletions out of the model (RedlineDisplayType, every AI read does it) and putting them back cuts a link in
 // pieces at each end of a deletion inside it; the docx filter then writes only the first pieces as a link. Before a
-// docx is written, joinSplitLinks() sets the pieces' own link over their whole range again.
+// docx is written, joinSplitLinks() sets the pieces' own link over their whole range again, and cuts them where they were
+// once the file is written: left joined, a link that later touches the one before it would lose more text than its pieces.
 // Two links to one address that stand side by side look exactly like such pieces, so their borders ("seams") are
 // remembered while they can still be told apart: right after loading, if the file has touching links at all, and
 // before deletions are hidden again after a command that can make a link. A seam is kept as two one-character cursors,
@@ -6473,7 +6474,7 @@ function forEachStory(fn) {
 // follows: another link ends right where this one starts; crowded: only notes, fields or
 // comments stand between this one and the next. A comment, bookmark, note or field inside a link ends nothing;
 // all but the bookmark take a place in the text and have the link too: tail is the end of those behind a piece, and lead
-// says that the link starts with one. broken: a note or field in or beside the link was deleted; written as one link the
+// says that the link starts with one; inner: where each of them starts. broken: a note or field in or beside the link was deleted; written as one link the
 // engine nests the tags wrongly and the file does not open again. marked: a bookmark starts or ends before this piece.
 // Only paragraphs that hold a link are enumerated (getPropertyState asks a whole paragraph at once): the engine never
 // gives back what an enumerated paragraph costs. It must be asked on a text cursor; on a paragraph it breaks the engine.
@@ -6518,7 +6519,7 @@ function linkRunsOf(para, fn) {
       if (next !== key) flush();
       if (!next) follows = false;
       if (next && !pieces.length && follows && between) runs[runs.length - 1].crowded = true;
-      if (next) { key = next; pieces.push({ range: portion, struck: struck > 0, edges: edges, values: values, lead: lead, tail: null, broken: broken, marked: marked }); }
+      if (next) { key = next; pieces.push({ range: portion, struck: struck > 0, edges: edges, values: values, lead: lead, tail: null, inner: [], broken: broken, marked: marked }); }
       edges = []; lead = false; broken = false; marked = false; between = false;
       if (next) continue; // released with its piece
     } else if (type === 'Bookmark') marked = true;
@@ -6529,14 +6530,14 @@ function linkRunsOf(para, fn) {
       if (struck > 0 && type !== 'Annotation') { broken = true; if (pieces.length) pieces[0].broken = true; }
       if (pieces.length && pieces[0].values[0] !== url) { flush(); edges = []; }
       const last = pieces[pieces.length - 1];
-      if (last) { releaseUno(last.tail); last.tail = portion.getEnd(); }
+      if (last) { releaseUno(last.tail); last.tail = portion.getEnd(); last.inner.push(portion.getStart()); }
       else lead = !!url;
     }
     releaseUno(portion);
   }
   flush();
   releaseUno(portions);
-  for (const run of runs) { fn(run.pieces, run.follows, run.crowded); for (const p of run.pieces) releaseUno(p.range, p.tail); }
+  for (const run of runs) { fn(run.pieces, run.follows, run.crowded); for (const p of run.pieces) releaseUno.apply(null, [p.range, p.tail].concat(p.inner)); }
 }
 // Which borders can still be trusted?
 function checkSeams() {
@@ -6670,16 +6671,57 @@ function watchLinksOf(u8, ext) {
   };
   (ext === 'docx' ? docxHasTouchingLinks(u8) : Promise.resolve(true)).then(settle, function (e) { log('docxHasTouchingLinks: ' + errStr(e)); settle(true); });
 }
+function setLinks(links) {
+  const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked();
+  if (ownsUndoLock) undo.lock();
+  try {
+    withRecordChangesOff(function () {
+      for (const link of links) LINK_PROPS.forEach(function (name, i) { if (i === 0 || link.values[i]) link.range.setPropertyValue(name, link.values[i]); });
+    });
+  } finally { if (ownsUndoLock) undo.unlock(); }
+  for (const link of links) releaseUno(link.range);
+}
 // Only the link itself is set again: no revision, no undo step, not a change of the document (the caller puts the
-// modified flag back). If anything fails the file is saved as it is.
+// modified flag back). If anything fails the file is saved as it is. Returns what puts the links back as they were.
 function joinSplitLinks() {
   const st = linkStateOf();
   if (st.unsure || (!st.cut && !st.touching) || countRedlines() === 0) return;
-  const t0 = performance.now(), joins = [];
+  const t0 = performance.now(), joins = [], before = [];
   const rangeOf = function (first, last) {
     const range = first.range.getText().createTextCursorByRange(first.range);
     range.gotoRange(last.tail || last.range.getEnd(), true);
     return range;
+  };
+  const linkAt = function (cur) { return String(cur.getPropertyValue('HyperLinkURL') || '') !== ''; };
+  // Remembers the links as they are now: one ends where a position has no link. False if there is a link without any text,
+  // which a deletion that was accepted leaves behind: joining removes it, and nobody can put it back. There the position
+  // has a link, but the characters on both sides of it do not have one and the same. At the start of a paragraph it cannot
+  // be seen (a position there always has the link), so a link that starts there is never joined.
+  const remember = function (part) {
+    const whole = rangeOf(part[0], part[part.length - 1]), text = whole.getText(), links = [];
+    const starts = [].concat.apply([], part.map(function (p, i) { return (i ? [p.range.getStart()] : []).concat(p.inner); }));
+    const cur = text.createTextCursorByRange(whole.getEnd());
+    const first = whole.getStart();
+    let known = !linkAt(cur), from = first;
+    cur.gotoRange(first, false);
+    if (linkAt(cur)) known = false;
+    for (const at of known ? starts.concat(whole.getEnd()) : []) {
+      cur.gotoRange(at, false);
+      if (linkAt(cur)) {
+        cur.goLeft(1, false); cur.goRight(2, true);
+        const state = cur.getPropertyState('HyperLinkURL');
+        if (Number(state && state.value != null ? state.value : state) === 0) continue; // DIRECT_VALUE: one link over both
+        known = false;
+        break;
+      }
+      const range = text.createTextCursorByRange(from);
+      range.gotoRange(at, true);
+      links.push({ range: range, values: part[0].values });
+      from = at;
+    }
+    releaseUno.apply(null, [cur, whole, first].concat(starts));
+    if (known) for (const link of links) before.push(link);
+    return known;
   };
   checkSeams();
   forEachLinkRun(function (pieces, follows, crowded) {
@@ -6696,26 +6738,26 @@ function joinSplitLinks() {
         // The docx filter drops the rest of a link that starts right where another link ended if a tracked change
         // begins or ends inside it. Written piece by piece, all of its text stays a link; with a comment, note or field
         // in it that would only cut it once more.
-        if (part.some(function (p, k) { return k > 0 && p.edges.length; }) && !part.some(function (p) { return p.lead || p.tail; }))
-          for (let k = from; k < i; k++) joins.push({ range: rangeOf(pieces[k], pieces[k]), values: pieces[0].values });
+        if (part.some(function (p, k) { return k > 0 && p.edges.length; }) && !part.some(function (p) { return p.lead || p.tail; })) {
+          if (remember(part)) for (let k = from; k < i; k++) joins.push({ range: rangeOf(pieces[k], pieces[k]), values: pieces[0].values });
+        }
       } else if (!part[0].lead && part.some(function (p, k) { return k > 0 && p.edges.indexOf('Delete') >= 0; })) {
-        joins.push({ range: rangeOf(pieces[from], pieces[i - 1]), values: pieces[0].values });
+        if (remember(part)) joins.push({ range: rangeOf(pieces[from], pieces[i - 1]), values: pieces[0].values });
       }
       from = i;
     }
   });
-  if (joins.length) {
-    const undo = xModel.getUndoManager(), ownsUndoLock = !undo.isLocked();
-    if (ownsUndoLock) undo.lock();
-    try {
-      withRecordChangesOff(function () {
-        for (const join of joins) LINK_PROPS.forEach(function (name, i) { if (i === 0 || join.values[i]) join.range.setPropertyValue(name, join.values[i]); });
-      });
-    } finally { if (ownsUndoLock) undo.unlock(); }
-    for (const join of joins) releaseUno(join.range);
-    log('存盘前并回链接 / links joined before saving: ' + joins.length + ' (' + Math.round(performance.now() - t0) + 'ms)');
+  if (!joins.length) {
+    if (!st.pending) st.cut = false; // still unknown which touching links are real: look again at the next save
+    return;
   }
-  if (!st.pending) st.cut = false; // still unknown which touching links are real: look again at the next save
+  // Fails twice: this document is not joined any more.
+  const back = function () {
+    try { setLinks(before); } catch (e) { const known = st.unsure; st.unsure = true; setLinks(before); st.unsure = known; }
+  };
+  try { setLinks(joins); } catch (e) { back(); throw e; }
+  log('存盘前并回链接 / links joined before saving: ' + joins.length + ' (' + Math.round(performance.now() - t0) + 'ms)');
+  return back;
 }
 
 // 导出期间**强制切成「全部修订」内联视图**（dev-board#367 的 withMarginOff + #368 三态）。
@@ -10487,8 +10529,10 @@ const EXEC = {
     try {
       const store = function () { withoutAiAnchors(function () {
         if (ext === 'docx') repairMoveRangeBookmarks();
-        if (ext === 'docx' && isWriterDoc()) { try { withoutModifyListener(joinSplitLinks); } catch (e) { log('joinSplitLinks: ' + errStr(e)); } }
-        xModel.storeToURL('private:stream', props);
+        let cutLinksAgain = null;
+        if (ext === 'docx' && isWriterDoc()) { try { cutLinksAgain = withoutModifyListener(joinSplitLinks); } catch (e) { log('joinSplitLinks: ' + errStr(e)); } }
+        try { xModel.storeToURL('private:stream', props); }
+        finally { if (cutLinksAgain) { try { withoutModifyListener(cutLinksAgain); } catch (e) { log('cutLinksAgain: ' + errStr(e)); } } }
       }); };
       if (revisionsHiddenInSettings) store(); else withInlineMarkupForExport(store);
     } finally {

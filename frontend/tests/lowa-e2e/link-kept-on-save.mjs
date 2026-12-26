@@ -129,8 +129,23 @@ const CASES = [
     ['The <a:Buye><b:eller> pays.'], ['The <a:Buyer><b:S><b:eller> pays.']],
 ]
 
+// [offset in the document, letters struck, letters typed]
+const STEPS = [[[4, 1, 'z']], [[0, 1, 'Q'], [5, 0, 'J']], [[0, 0, 'W'], [2, 1, '']], [[1, 1, 'X'], [0, 1, '']], [[0, 0, 'Z'], [7, 1, 'K']]]
+const ROUNDS = [
+  ['inside a sentence', { body: p(sentence('Contractual')) }, [[[8, 1, '']], [[8, 0, 'Q'], [11, 1, '']], [[7, 2, 'W']], [[9, 1, ''], [6, 0, 'J']]]],
+  ['the whole paragraph a link', { body: p(link(run('Contractual duties'))) }, STEPS],
+  ['the whole paragraph a link, struck at its start', { body: p(link(run('Contractual duties'))) }, [[[0, 1, '']], ...STEPS.slice(1)]],
+  ['a letter typed right before a note', around(run('Contract') + note + run('ual duties')), [[[19, 1, 'Z']], [[6, 1, 'Q'], [13, 1, '']], [[9, 1, 'W'], [12, 0, 'J']], [[12, 1, 'X'], [11, 1, '']]]],
+  ['two links from the start of the paragraph', { body: p(link(run('Buyer')) + link(run('Seller now'))) }, STEPS],
+  ['a note inside the link', around(run('Contract') + note + run('ual duties')), [[[11, 1, '']], [[11, 0, 'Q']], [[10, 2, 'W']], [[12, 1, ''], [6, 0, 'J']]]],
+  ['a field inside the link', around(run('Contract') + field + run('ual duties')), [[[11, 1, '']], [[11, 0, 'Q']], [[10, 2, 'W']], [[12, 1, ''], [6, 0, 'J']]]],
+  ['a letter struck right before a field', around(run('Contract ') + field + run(' duties')), [[[17, 1, 'Z']], [[6, 1, 'Q'], [13, 1, '']], [[9, 1, 'W'], [12, 0, 'J']], [[12, 1, 'X'], [11, 1, '']]]],
+  ['a field at the start of the link', around(field + run('Contractual duties')), [[[6, 1, 'z']], [[8, 1, 'Q']], [[7, 2, 'W']], [[9, 1, ''], [6, 0, 'J']]]],
+]
+
+const parts = async bytes => { const zip = await JSZip.loadAsync(bytes); return Object.fromEntries(await Promise.all(Object.keys(zip.files).filter(n => /^word\/.*(xml|rels)$/.test(n)).sort().map(async n => [n, await zip.file(n).async('string')]))) }
 const DEBUG = `debug_type_over(q) { // strike and type at the caret like a person, in whatever part of the document the text is
-  const d = xModel.createSearchDescriptor(); d.setSearchString(q.find); const hit = xModel.findFirst(d); if (!hit) return { success: false, message: 'not found ' + q.find };
+  const d = xModel.createSearchDescriptor(); d.setSearchString(q.find); const hit = q.find ? xModel.findFirst(d) : xModel.getText(); if (!hit) return { success: false, message: 'not found ' + q.find };
   const c = hit.getText().createTextCursorByRange(hit.getStart()); c.goRight(q.at, false); c.goRight(q.cut, true);
   xModel.setPropertyValue('RecordChanges', true); ctrl.getViewCursor().gotoRange(c, false);
   if (q.cut) dispatchUno('.uno:Delete');
@@ -139,15 +154,24 @@ const DEBUG = `debug_type_over(q) { // strike and type at the caret like a perso
 debug_select(q) { const d = xModel.createSearchDescriptor(); d.setSearchString(q.find); ctrl.select(xModel.findFirst(d)); return { success: true }; },
 debug_caret_before(q) { const d = xModel.createSearchDescriptor(); d.setSearchString(q.find); ctrl.getViewCursor().gotoRange(xModel.findFirst(d).getStart(), false); return { success: true }; },
 debug_state() { return { success: true, pending: typeof linkState === 'undefined' ? false : !!linkState.pending, state: { modified: xModel.isModified(), recording: xModel.getPropertyValue('RecordChanges'), locked: xModel.getUndoManager().isLocked(),
-  undo: xModel.getUndoManager().getAllUndoActionTitles().length, revisions: countRedlines() } }; },
+  undo: xModel.getUndoManager().getAllUndoActionTitles(), redo: xModel.getUndoManager().getAllRedoActionTitles(), revisions: countRedlines(), caret: debugCaret() } }; },
+debug_portions() { const out = [], p = xModel.getText().createEnumeration().nextElement(), it = p.createEnumeration(); while (it.hasMoreElements()) { const x = it.nextElement();
+  out.push(x.getPropertyValue('TextPortionType') + '[' + x.getString() + ']' + (x.getPropertyValue('HyperLinkURL') ? '*' : '')); } return { success: true, portions: out.join(' ') }; },
 debug_break_join(q) { breakJoin = !!q.on; return { success: true }; },
-debug_break_look(q) { breakLook = !!q.on; return { success: true }; },`
+debug_break_look(q) { breakLook = !!q.on; return { success: true }; },
+debug_break_store(q) { breakStore = !!q.on; return { success: true }; },
+debug_break_set(q) { breakSet = q.calls; return { success: true }; },`
+// What is selected, and what stands before it.
+const CARET = `function debugCaret() { const v = ctrl.getViewCursor(), c = v.getText().createTextCursorByRange(v.getStart()); c.gotoStart(true); return [c.getString(), v.getString()]; }`
 preflight()
+let patched = false
 const server = await startServer({ patchServed(url, bytes) {
-  if (url === '/office_thread.js') return Buffer.from('let breakJoin = false, breakLook = false;\n' + bytes.toString().replace('const EXEC = {', () => 'const EXEC = {\n' + DEBUG)
+  if (url === '/office_thread.js') return Buffer.from('let breakJoin = false, breakLook = false, breakStore = false, breakSet = [];\n' + CARET + '\n' + bytes.toString().replace('const EXEC = {', () => 'const EXEC = {\n' + DEBUG)
     .replace('function joinSplitLinks() {', m => m + '\n  if (breakJoin) throw new Error("test: no joining");')
+    .replace('for (const link of links) LINK_PROPS.forEach(', m => 'const breaks = breakSet.shift(); for (const link of links) if (breaks && link !== links[0]) throw new Error("test: no setting"); else LINK_PROPS.forEach(')
+    .replace("try { xModel.storeToURL('private:stream', props); }\n        finally", m => { patched = true; return m.replace('{ ', '{ if (breakStore) throw new Error("test: no storing"); ') })
     .replace('function forEachLinkRun(fn) {', m => m + '\n  if (breakLook) throw new Error("test: no looking");'))
-  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_type_over","debug_state","debug_select","debug_caret_before","debug_break_join","debug_break_look"'))
+  if (/^\/assets\/editor-.*\.js$/.test(url)) return Buffer.from(bytes.toString().replace(/(['"])get_hyperlink_at_cursor\1/, m => m + ',"debug_type_over","debug_state","debug_portions","debug_select","debug_caret_before","debug_break_join","debug_break_look","debug_break_store","debug_break_set"'))
   return bytes
 } })
 const browser = await launchBrowser(await loadPuppeteer())
@@ -169,15 +193,26 @@ try {
   const save = async () => Object.values((await exec('export_document', { name: 'link.docx' })).bytes)
   const type = async edits => { for (const [find, at, cut, text] of edits) await exec('debug_type_over', { find, at, cut, text }) }
   const aiRead = () => exec('get_document_text', { __agent: true })
+  // The open document as the engine itself writes it, nothing joined: every link piece, revision, comment and bookmark.
+  const raw = async () => {
+    await exec('debug_break_join', { on: true })
+    try { const bytes = await save(); return { bytes, parts: await parts(bytes) } } finally { await exec('debug_break_join', { on: false }) }
+  }
+  const whole = async () => ({ ...(await exec('debug_state')).state, parts: (await raw()).parts })
   const resolved = async (bytes, action) => { await load(bytes); await exec('resolve_all_revisions', { action }); return linkLines(await save()) }
 
   for (const [name, doc, edits, accepted, rejected] of CASES) await check(name, async () => {
     await load(await docx(doc))
     await type(edits)
     await aiRead()
-    const before = (await exec('debug_state')).state
-    const saved = await save()
-    assert.deepEqual((await exec('debug_state')).state, before, 'saving left a trace in the open document')
+    await exec('debug_select', { find: edits[0][0].slice(0, edits[0][1]) || 'pays' })
+    let before = await whole()
+    const saved = await save(), first = await parts(saved)
+    for (let i = 0; i < 9; i++) assert.deepEqual(await parts(await save()), first, 'save ' + (i + 2) + ' differs from the first')
+    assert.deepEqual(await whole(), before, 'saving left a trace in the open document')
+    await exec('undo'); await aiRead(); before = await whole(); await save()
+    assert.ok(before.redo.length)
+    assert.deepEqual(await whole(), before, 'saving left a trace in the open document after an undo')
     const after = { accept: await resolved(saved, 'accept'), reject: await resolved(saved, 'reject') }
     if (process.env.SHOW) console.log(JSON.stringify({ saved: (await linkLines(saved)).lines, accept: after.accept, reject: after.reject }, null, 1))
     assert.deepEqual(after.accept.lines.slice().sort(), accepted.slice().sort(), 'accept all')
@@ -185,6 +220,44 @@ try {
     if (!name.startsWith('name,')) return
     await load(await docx(doc)) // name, target and styles come out as they do from the untouched document
     assert.deepEqual(after.reject.details, (await linkLines(await save())).details)
+  })
+  // Joined for the file only: what is accepted or rejected in the open document after a save is saved as if there had
+  // been no save. Left joined, a link that then touches the one before it would lose more letters than before.
+  const WORDS_GONE = ['the words between two links struck out in the file', { body: twoLinks(link(run('Buyer')) + del(' and '), link(run('Seller now'))) }, [['Seller', 2, 1, 'z']]]
+  for (const [name, doc, edits] of [...CASES, WORDS_GONE]) await check('accepted and rejected after a save, ' + name, async () => {
+    const got = {}
+    for (const action of ['accept', 'reject']) for (const saves of [0, 2]) {
+      await load(await docx(doc)); await type(edits); await aiRead()
+      for (let i = 0; i < saves; i++) await save()
+      await exec('resolve_all_revisions', { action })
+      got[action + saves] = (await linkLines(await save())).lines
+    }
+    if (process.env.SHOW) console.log(JSON.stringify(got, null, 1))
+    assert.deepEqual([got.accept2, got.reject2], [got.accept0, got.reject0])
+  })
+  // Edited, saved, accepted or rejected, over and over. An accepted deletion leaves a link without text, which joining
+  // would remove for good; the pieces may meet at a comment, a note or a field, or at the start of the paragraph.
+  // The open document must stay as it is without any save, and no letter of a link may be missing in a saved file that
+  // is there when nothing is joined.
+  const linked = lines => lines.map(line => { let on = false; const out = []; for (const m of line.matchAll(/<\w+:|>|\{\+|\+\}|\[-|-\]|[^]/g)) if (m[0].startsWith('<')) on = true; else if (m[0] === '>') on = false; else if (m[0].length === 1) out.push([m[0], on]); return out })
+  for (const [name, doc, steps] of ROUNDS) for (const first of ['accept', 'reject']) await check('round after round, ' + first + ' first, ' + name, async () => {
+    const seen = []
+    for (const joining of [false, true]) {
+      await load(await docx(doc)); assert.match((await exec('debug_portions')).portions, /\]\*/); await save(); let action = first; const states = []
+      const twice = async () => { for (let i = 0; i < 2; i++) states.push({ lines: (await linkLines(joining ? await save() : (await raw()).bytes)).lines, open: (await exec('debug_portions')).portions }) }
+      for (const edits of steps) {
+        await type(edits.map(edit => ['', ...edit])); await aiRead(); await twice()
+        await exec('resolve_all_revisions', { action }); await twice()
+        action = action === 'accept' ? 'reject' : 'accept'
+      }
+      seen.push(states)
+    }
+    seen[0].forEach((plain, step) => {
+      const had = linked(plain.lines), got = linked(seen[1][step].lines), show = 'save ' + (step + 1) + ': ' + plain.lines + ' -> ' + seen[1][step].lines
+      assert.equal(seen[1][step].open, plain.open, 'the open document is not as it is without joining, save ' + (step + 1))
+      assert.equal(JSON.stringify(got.map(l => l.map(c => c[0]))), JSON.stringify(had.map(l => l.map(c => c[0]))), 'the text differs, ' + show)
+      had.forEach((l, n) => l.forEach(([, on], k) => assert.ok(!on || got[n][k][1], 'a letter lost its link, ' + show)))
+    })
   })
   const one = () => docx({ body: p(sentence('Buyer')) }), edited = 'The <a:B[-u-]{+o+}yer now> pays.'
   const lines = async () => (await linkLines(await save())).lines
@@ -200,9 +273,9 @@ try {
   await check('undo and redo after saving', async () => {
     await load(await one()); await type([['Buyer', 1, 1, 'o']]); await aiRead(); await save()
     for (let i = 0; i < 2; i++) await exec('undo')
-    await aiRead(); assert.deepEqual(await lines(), ['The <a:Buyer now> pays.'])
+    await aiRead(); assert.deepEqual(await lines(), ['The <a:B><a:u><a:yer now> pays.']) // the cuts are as they would be without the save
     for (let i = 0; i < 2; i++) await exec('redo')
-    await aiRead(); assert.deepEqual(await lines(), [edited])
+    await aiRead(); assert.deepEqual(await lines(), ['The <a:B[-u-]>{+o+}<a:yer now> pays.']) // the engine brings the o back without a link
   })
   await check('the border of two links edited, saved, undone and redone', async () => { // nobody knows the border any more: hands off
     await load(await docx({ body: twoLinks(link(run('Contractual')), link(run('Seller rights'))) }))
@@ -244,6 +317,32 @@ try {
     } finally { await exec('debug_break_join', { on: false }) }
     assert.deepEqual(await lines(), [edited], 'the next save makes it good')
   })
+  // [which calls of setLinks() fail: joining, putting back, putting back once more], does writing fail?
+  for (const [name, calls, store] of [
+    ['writing the file fails', [], true], ['joining fails half way', [1], false],
+    ['joining and putting back once fail', [1, 1], false], ['putting back fails once', [0, 1], false],
+    ['writing and putting back once fail', [0, 1], true]]) await check(name + ': the open document is as before', async () => {
+    await load(await docx({ body: p(sentence('Buyer')) + p(sentence('Other')) })); await type([['Buyer', 1, 1, 'o'], ['Other', 1, 1, 'z']]); await aiRead()
+    const before = await whole()
+    await exec('debug_break_store', { on: store }); await exec('debug_break_set', { calls })
+    try {
+      const r = await page.evaluate(() => window.__loExecutor.executeCommand('export_document', { name: 'link.docx' })).catch(() => ({ success: false }))
+      assert.equal(r.success !== false, !store)
+    } finally { await exec('debug_break_store', { on: false }); await exec('debug_break_set', { calls: [] }) }
+    assert.deepEqual(await whole(), before)
+    assert.deepEqual(await lines(), [edited, 'The <a:O[-t-]{+z+}her now> pays.'], 'the next save')
+  })
+  await check('putting back fails twice: this document is not joined any more', async () => {
+    await load(await one()); await type([['Buyer', 1, 1, 'o']]); await aiRead()
+    await exec('debug_break_set', { calls: [0, 1, 1] })
+    assert.deepEqual(await lines(), [edited])
+    await type([['now', 1, 1, 'i']]); await aiRead()
+    const before = (await raw()).parts, sets = logs.filter(l => l.includes('links joined before saving')).length
+    assert.deepEqual(await parts(await save()), before)
+    assert.equal(logs.filter(l => l.includes('links joined before saving')).length, sets)
+    await load(await one()); await type([['Buyer', 1, 1, 'o']]); await aiRead()
+    assert.deepEqual(await lines(), [edited], 'the next document is joined again')
+  })
   await check('looking for touching links fails: nothing is joined, the text is untouched', async () => {
     await exec('debug_break_look', { on: true })
     try { await load(await docx({ body: twoLinks(link(run('Buyer')), link(run('Seller'))) })) } finally { await exec('debug_break_look', { on: false }) }
@@ -253,6 +352,7 @@ try {
     assert.equal(line, 'The <a:Buye><a:[-r-]><a:[-S-]><a:{+o+}>eller pays.')
     assert.ok(logs.some(l => l.includes('noteLinkSeams: ') && l.includes('no looking')), 'nothing in the log')
   })
+  assert.ok(patched, 'the store patch did not match')
 } finally { await browser.close(); server.close() }
 console.log(failed ? failed + ' failed' : 'all passed')
 process.exit(failed ? 1 : 0)

@@ -204,6 +204,44 @@ def inside(text, outer, range):
         return False  # another part of the document
 
 
+def empty_link_at(at):
+    """Did a deletion that was accepted leave a link without any text here? Then the position has a link, but the
+    characters on both sides of it do not have one and the same."""
+    cursor = at.getText().createTextCursorByRange(at)
+    if not link_over(cursor):
+        return False
+    cursor.goLeft(1, False)
+    cursor.goRight(2, True)
+    return not link_over(cursor)
+
+
+def links_in(part):
+    """The links as they are now in a cursor over linked text: one ends where a position has no link. None if there is a
+    link without text: joining removes it, and nobody can put it back. At the start of a paragraph it cannot be seen (a
+    position there always has the link), so a link that starts there is never joined."""
+    text, borders = part.getText(), [part.getStart()]
+    if any(link_over(text.createTextCursorByRange(at)) for at in (borders[0], part.getEnd())):
+        return None
+    portions = part.createEnumeration().nextElement().createEnumeration()
+    while portions.hasMoreElements():
+        portion = portions.nextElement()
+        at, kind = portion.getStart(), portion.getPropertyValue('TextPortionType')
+        if text.compareRegionStarts(borders[-1], at) <= 0:
+            if len(borders) == 1 and kind in ('TextField', 'Footnote'):
+                return None  # Writer puts a field that a link starts with behind the first piece of its text
+            continue
+        if not link_over(text.createTextCursorByRange(at)):
+            borders.append(at)
+        elif empty_link_at(at):
+            return None
+    cursors = []
+    for start, end in zip(borders, borders[1:] + [part.getEnd()]):
+        cursor = text.createTextCursorByRange(start)
+        cursor.gotoRange(end, True)
+        cursors.append(cursor)
+    return cursors
+
+
 class Seam:
     """A border between two links with the same address: the character before it and the one behind it."""
     def __init__(self, at):
@@ -238,6 +276,7 @@ class NativeLinks:
         # cut: deletions were hidden since the last join. touching: links stand side by side in this document.
         # lost: links with a border that can no longer be trusted.
         self.model, self.seams, self.lost, self.unsure, self.cut, self.touching = model, [], set(), False, False, False
+        self.before = []  # ([cursors], link) as they were before join()
 
     def _remember(self, at):
         seam = Seam(at)
@@ -318,11 +357,15 @@ class NativeLinks:
                 spans = [] if mixed else [(index, index) for index in range(start, end)]
             else:
                 spans = [(start, end - 1)] if 'Delete' in edges and not pieces[start]['lead'] else []
-            for first, last in spans:
-                cursor = pieces[first]['range'].getText().createTextCursorByRange(pieces[first]['range'].getStart())
-                cursor.gotoRange(pieces[last]['tail'] or pieces[last]['range'].getEnd(), True)
-                joins.append((cursor, pieces[0]['link']))
+            if spans:
+                over = lambda first, last: self._over(pieces[first], pieces[last])
+                joins.append((over(start, end - 1), pieces[0]['link'], [over(*span) for span in spans]))
             start = end
+
+    def _over(self, first, last):
+        cursor = first['range'].getText().createTextCursorByRange(first['range'].getStart())
+        cursor.gotoRange(last['tail'] or last['range'].getEnd(), True)
+        return cursor
 
     def _whole_link(self, at, text, right, left, forward, marks):
         """The link of the character after (before) this position: a cursor over all of it, and whether its paragraph
@@ -360,8 +403,11 @@ class NativeLinks:
         return False
 
     def join(self, model):
-        """Sets the link only: no revision, no undo step, not a change of the document."""
+        """Sets the link only: no revision, no undo step, not a change of the document. Once the file is written,
+        cut_again() must follow: left joined, a link that later touches the one before it loses more text than its pieces."""
         self._own(model)
+        if self.before:  # could not be put back after an earlier save: this document is not joined any more
+            self.unsure = True
         if self.unsure or not (self.cut or self.touching):
             return dict(success=True, joined=0, unsure=self.unsure)
         deadline, joins, complete = time.monotonic() + BUDGET_SECONDS, [], True
@@ -385,7 +431,7 @@ class NativeLinks:
                 if whole and inside(text, whole, at):
                     if kind == 'Delete':
                         if not queued:
-                            joins.append((whole, link))
+                            joins.append((whole, link, [whole]))
                             queued = True
                         if marks and deletes_a_mark(change, name):
                             joins[-1] = None  # hands off this link, whatever else was deleted in it
@@ -407,29 +453,62 @@ class NativeLinks:
                     break
                 queued = kind == 'Delete'
                 if queued:
-                    joins.append((whole, link) if not (marks and deletes_a_mark(change, name)) else None)
-        joins = [join for join in joins if join]
-        if joins:
-            undo, recording = model.getUndoManager(), model.getPropertyValue('RecordChanges')
-            modified = model.isSetModifiedEnabled()
-            if modified:
-                model.disableSetModified()
-            undo.lock()
+                    joins.append((whole, link, [whole]) if not (marks and deletes_a_mark(change, name)) else None)
+        ready, before = [], []
+        for join in joins:
+            if join and time.monotonic() > deadline:
+                complete = False
+                break
+            if join:
+                part, link, cursors = join
+                pieces = links_in(part)
+                if pieces:
+                    before.append((pieces, link))
+                    ready.append((cursors, link))
+        if ready:
+            self.before = before
             try:
-                if recording:
-                    model.setPropertyValue('RecordChanges', False)
-                for cursor, link in joins:
+                self._set(model, ready)
+            except Exception:
+                self.cut_again(model)
+                raise
+        self.cut = bool(ready) or not complete
+        return dict(success=True, joined=sum(len(cursors) for cursors, _ in ready), complete=complete)
+
+    def cut_again(self, model):
+        self._own(model)
+        # No edit gets in between. If one did: a piece that is no longer one link all over is left alone.
+        before = [([cursor for cursor in pieces if not cursor.isCollapsed() and '\n' not in cursor.getString()
+                    and link_over(cursor) == link], link) for pieces, link in self.before]
+        if before:
+            try:
+                self._set(model, before)
+            except Exception:
+                self._set(model, before)
+            self.before = []  # not reached if it failed twice: see join()
+        return dict(success=True, cut=len(before))
+
+    @staticmethod
+    def _set(model, spans):
+        undo, recording = model.getUndoManager(), model.getPropertyValue('RecordChanges')
+        modified = model.isSetModifiedEnabled()
+        if modified:
+            model.disableSetModified()
+        undo.lock()
+        try:
+            if recording:
+                model.setPropertyValue('RecordChanges', False)
+            for cursors, link in spans:
+                for cursor in cursors:
                     for name, value in zip(LINK_PROPS, link):
                         if value:
                             cursor.setPropertyValue(name, value)
-            finally:
-                if recording:
-                    model.setPropertyValue('RecordChanges', True)
-                undo.unlock()
-                if modified:
-                    model.enableSetModified()
-        self.cut = not complete
-        return dict(success=True, joined=len(joins), complete=complete)
+        finally:
+            if recording:
+                model.setPropertyValue('RecordChanges', True)
+            undo.unlock()
+            if modified:
+                model.enableSetModified()
 
 
 links = NativeLinks()
