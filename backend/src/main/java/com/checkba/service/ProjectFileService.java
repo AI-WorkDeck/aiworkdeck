@@ -345,9 +345,33 @@ public class ProjectFileService {
     @Transactional
     public ProjectFile createFileWithContent(Long projectId, Long parentId, String name, String fileType, Long userId,
                                              ConflictPolicy policy, byte[] content, String metaJson) {
+        return createFileWithContent(projectId, parentId, name, fileType, userId, policy, content, metaJson, null);
+    }
+
+    /** 同上，另带调用方的 wpsFileId（AI 导出的 Word 用）。 */
+    @Transactional
+    public ProjectFile createFileWithContent(Long projectId, Long parentId, String name, String fileType, Long userId,
+                                             ConflictPolicy policy, byte[] content, String metaJson, String wpsFileId) {
         if (content == null) throw new IllegalArgumentException("content must not be null");
-        return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, null, userId, policy,
+        return createFileInternal(projectId, parentId, name, fileType, (long) content.length, null, wpsFileId, userId, policy,
                 content, metaJson);
+    }
+
+    /**
+     * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
+     * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。
+     */
+    @Transactional
+    public ProjectFile writeFileContent(Long projectId, Long parentId, String name, String fileType, byte[] content,
+                                        Long userId) {
+        parentId = resolveParentId(projectId, parentId);
+        Optional<ProjectFile> existing = projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(
+                projectId, parentId, name.trim());
+        if (existing.isPresent()) {
+            requireManagedFile(existing.get());
+            return overwriteBinaryContent(projectId, existing.get().getId(), content, userId);
+        }
+        return createFileWithContent(projectId, parentId, name, fileType, userId, ConflictPolicy.RENAME, content, null);
     }
 
     private ProjectFile createFileInternal(Long projectId, Long parentId, String name, String fileType,
@@ -364,10 +388,14 @@ public class ProjectFileService {
             throw new IllegalArgumentException(LangText.of("用户 ID 不能为空", "User ID must not be empty"));
         }
 
+        // 先查空间再定名：官方云在这里取得所有者锁，两个同名新建排队，后来的看得到先来的名字与磁盘文件
+        if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
+
         String finalName = name.trim();
         if (policy == ConflictPolicy.RENAME) {
             finalName = resolveConflictingName(projectId, parentId, finalName);
-        } else if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, finalName, -1L)) {
+        } else if (!StringUtils.hasText(filePath) && !claimPath(buildPhysicalPath(projectId, parentId, finalName))
+                || projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, finalName, -1L)) {
             // 检查同名文件是否存在（与 RENAME 对称：按 trim 后的名字查，落库的也是 trim 后的名字）
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
@@ -376,8 +404,6 @@ public class ProjectFileService {
                 && diskNameUsedByLiveRow(projectId, parentId, finalName, null)) {
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + finalName);
         }
-
-        if (cloudStorageQuota != null) cloudStorageQuota.requireProjectCapacity(projectId, fileSize == null ? 0 : fileSize);
 
         // 获取当前父文件夹下的最大排序序号（单条聚合查询，见 ProjectFileRepository.maxSortOrder）
         Integer maxSortOrder = projectFileRepository.maxSortOrder(projectId, parentId);
@@ -409,8 +435,10 @@ public class ProjectFileService {
         // 于是读路径也被迫保留那个副作用，任何一份正文丢失的文档都会被静默读成空白模板。
         // 建与读拆开后，这里明确表达「创建」，load() 得以回归纯读（文件不存在就报错）。
         boolean officialCloud = cloudStorageQuota != null && cloudStorageQuota.isEnabled();
-        boolean existedBeforeTemplate = officialCloud && storageServiceFactory.getStorageService().exists(filePath);
-        if (officialCloud && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath);
+        // 带内容建文件在自托管与桌面也清理：提交失败时不留没有登记的文件。原先就在的文件一律不删。
+        boolean cleansUp = officialCloud || content != null && cloudStorageQuota != null;
+        boolean existedBeforeTemplate = cleansUp && storageServiceFactory.getStorageService().exists(filePath);
+        if (cleansUp && !existedBeforeTemplate) removeNewCloudFileOnRollback(projectId, filePath, content);
         try {
             if (content != null) {
                 storageServiceFactory.getStorageService().save(filePath, new java.io.ByteArrayInputStream(content));
@@ -486,6 +514,8 @@ public class ProjectFileService {
         if (transactional) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 清理排在释放路径占用之前，见 claimPath。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCommit() {
                             // afterCommit 仍绑定已提交的 EntityManager；工作段写入必须另开事务。
                             try {
@@ -911,7 +941,7 @@ public class ProjectFileService {
      * </ul>
      */
     private String resolveConflictingName(Long projectId, Long parentId, String name) {
-        if (!conflictingNameTaken(projectId, parentId, name)) {
+        if (claimPath(buildPhysicalPath(projectId, parentId, name)) && !conflictingNameTaken(projectId, parentId, name)) {
             return name;
         }
         String base = name;
@@ -923,7 +953,7 @@ public class ProjectFileService {
         }
         for (int i = 1; i <= 1000; i++) {
             String candidate = base + " (" + i + ")" + ext;
-            if (!conflictingNameTaken(projectId, parentId, candidate)) {
+            if (claimPath(buildPhysicalPath(projectId, parentId, candidate)) && !conflictingNameTaken(projectId, parentId, candidate)) {
                 return candidate;
             }
         }
@@ -1808,7 +1838,7 @@ public class ProjectFileService {
         // copy physical
         if (StringUtils.hasText(source.getFilePath())) {
             boolean officialCloud = cloudStorageQuota != null && cloudStorageQuota.isEnabled();
-            if (officialCloud) removeNewCloudFileOnRollback(projectId, newPath);
+            if (officialCloud) removeNewCloudFileOnRollback(projectId, newPath, null);
             try {
                 copyPhysicalFile(source.getFilePath(), newPath);
             } catch (Exception e) {
@@ -1819,16 +1849,98 @@ public class ProjectFileService {
         return saved;
     }
 
-    private void removeNewCloudFileOnRollback(Long projectId, String path) {
+    /** 正在被某个未结束的事务使用的新文件路径（归一后的键）→ 占用它的事务。 */
+    private final java.util.concurrent.ConcurrentMap<String, PathClaims> pathClaims = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * 新建文件先占住存储路径，再查登记与磁盘，占到事务结束（含回滚清理）为止。返回 false = 另一个还没提交的事务正在用它，
+     * 登记里查不到，按「名字已被占用」处理；不等待，所以不会与数据库锁、版本锁互相等死，也不占着连接排队。
+     * 官方云由所有者行锁排队，不走这里。只在本进程内有效：自托管与桌面都是一个后端进程、文件在本机磁盘。
+     */
+    private boolean claimPath(String path) {
+        if (cloudStorageQuota != null && cloudStorageQuota.isEnabled()
+                || !org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return true;
+        PathClaims mine = (PathClaims) org.springframework.transaction.support.TransactionSynchronizationManager.getResource(this);
+        if (mine == null) {
+            mine = new PathClaims();
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(mine);
+            mine.resume();
+        }
+        // 只差大小写或 Unicode 组合写法的名字，在 Mac 与 Windows 上通常是同一个磁盘文件：占用时算同一个，实际路径与名字不变
+        String key = java.text.Normalizer.normalize(path, java.text.Normalizer.Form.NFC).toLowerCase(java.util.Locale.ROOT);
+        PathClaims holder = pathClaims.putIfAbsent(key, mine);
+        if (holder == null) mine.keys.add(key);
+        return holder == null || holder == mine;
+    }
+
+    /** 一个事务占住的路径。嵌套的新事务是另一个占用者，所以挂起时要解绑。 */
+    private final class PathClaims implements org.springframework.transaction.support.TransactionSynchronization {
+        private final List<String> keys = new ArrayList<>();
+
+        @Override public void resume() {
+            org.springframework.transaction.support.TransactionSynchronizationManager.bindResource(ProjectFileService.this, this);
+        }
+        @Override public void suspend() {
+            org.springframework.transaction.support.TransactionSynchronizationManager.unbindResourceIfPossible(ProjectFileService.this);
+        }
+        @Override public void afterCompletion(int status) {
+            suspend();
+            keys.forEach(key -> pathClaims.remove(key, this));
+        }
+    }
+
+    /**
+     * 回滚时删掉本次新写的文件。written 非空时，磁盘内容还等于它才删：自托管与桌面上用户可能已用自己的文件换掉它。
+     * 别的新建不会用到同一路径（见 {@link #claimPath}）。null = 官方云的模板与复制，全程持有所有者锁。
+     */
+    private void removeNewCloudFileOnRollback(Long projectId, String path, byte[] written) {
         if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) return;
         org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                 new org.springframework.transaction.support.TransactionSynchronization() {
+                    /** 排在释放路径占用之前。 */
+                    @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                     @Override public void afterCompletion(int status) {
                         if (status == STATUS_COMMITTED) return;
-                        try { cloudStorageQuota.removeRolledBackFile(projectId, path); }
+                        try {
+                            if (written != null && !contentEquals(path, written)) return;
+                            cloudStorageQuota.removeRolledBackFile(projectId, path);
+                        }
                         catch (Exception e) { log.error("Cloud rollback could not remove new file: {}", LogSafe.chars(path), e); }
                     }
                 });
+    }
+
+    /** 覆盖前的内容；不在事务里（没有回滚可言）或原先没有文件时为 null。 */
+    private byte[] bytesToRestore(String key) {
+        var storage = storageServiceFactory.getStorageService();
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()
+                || !storage.exists(key)) return null;
+        try (var in = storage.load(key).getInputStream()) {
+            return in.readAllBytes();
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** 覆盖后事务回滚：把原内容写回去，免得登记说没改、磁盘上却已经改了。期间被别人再写过就不动。 */
+    private void restoreContentOnRollback(String key, byte[] before, byte[] written) {
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCompletion(int status) {
+                        if (status != STATUS_ROLLED_BACK) return;
+                        try {
+                            if (contentEquals(key, written))
+                                storageServiceFactory.getStorageService().save(key, new java.io.ByteArrayInputStream(before));
+                        } catch (Exception e) { log.error("Rollback could not restore the previous content: {}", LogSafe.chars(key), LogSafe.trace(e)); }
+                    }
+                });
+    }
+
+    /** 磁盘上现在的内容是否就是 written；文件不在时为 false。 */
+    private boolean contentEquals(String key, byte[] written) throws java.io.IOException {
+        var storage = storageServiceFactory.getStorageService();
+        if (!storage.exists(key)) return false;
+        try (var in = storage.load(key).getInputStream()) { return java.util.Arrays.equals(in.readAllBytes(), written); }
     }
 
     public String generateWpsFileId(Long projectId) {
@@ -2121,7 +2233,9 @@ public class ProjectFileService {
             cloudStorageQuota.requireFileCapacity(file, bytes.length, false);
             key = StringUtils.hasText(file.getFilePath()) ? file.getFilePath() : file.getWpsFileId();
         }
+        byte[] before = bytesToRestore(key);
         storageServiceFactory.getStorageService().save(key, new java.io.ByteArrayInputStream(bytes));
+        if (before != null) restoreContentOnRollback(key, before, bytes);
         file.setFileSize((long) bytes.length);
         file.setUpdatedAt(LocalDateTime.now());
         ProjectFile saved = projectFileRepository.save(file);
@@ -2549,6 +2663,9 @@ public class ProjectFileService {
         String ext = dot > 0 ? name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT) : "";
         if (ext.length() > 32) ext = ext.substring(0, 32);
         String target = requireProjectScopedPath(projectId, buildPhysicalPath(projectId, parentId, name));
+        if (!claimPath(target)) {
+            throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件: ", "A file with this name already exists: ") + name);
+        }
         String staging = "projects/" + projectId + "/.awd/archive-" + UUID.randomUUID() + ".tmp";
         var storage = storageServiceFactory.getStorageService();
         boolean[] published = {false};
@@ -2556,6 +2673,8 @@ public class ProjectFileService {
         if (transactional) {
             org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
                     new org.springframework.transaction.support.TransactionSynchronization() {
+                        /** 清理排在释放路径占用之前，见 claimPath。 */
+                        @Override public int getOrder() { return LOWEST_PRECEDENCE - 1; }
                         @Override public void afterCommit() {
                             try {
                                 if (transactionManager == null) { signalChange(projectId, userId); return; }
