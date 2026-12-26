@@ -47,6 +47,8 @@ class PlanProgramsAndControllerTest {
                   "plans": {
                     "chatgpt-plan": {
                       "command": ["/opt/homebrew/bin/codex"],
+                      "env": {"NODE_PATH": "/opt/node/lib"},
+                      "batch": false,
                       "home": "/data/ai-plans/codex",
                       "version": "0.177.4",
                       "state": "ok",
@@ -54,6 +56,8 @@ class PlanProgramsAndControllerTest {
                     },
                     "claude-plan": {
                       "command": ["/opt/homebrew/bin/claude"],
+                      "env": {},
+                      "batch": true,
                       "home": "/data/ai-plans/claude",
                       "version": "2.1.300",
                       "state": "outdated",
@@ -77,10 +81,13 @@ class PlanProgramsAndControllerTest {
 
         PlanPrograms.ProgramInfo codex = programs.requireReady(PlanProvider.CHATGPT_PLAN);
         assertEquals(List.of("/opt/homebrew/bin/codex"), codex.command());
+        assertEquals(Map.of("NODE_PATH", "/opt/node/lib"), codex.env());
+        assertFalse(codex.batch());
         assertEquals("/data/ai-plans/codex", codex.home());
         assertEquals("0.177.4", codex.version());
         assertEquals(PlanPrograms.PlanState.OK, codex.state());
         assertFalse(codex.toString().contains("/data/ai-plans/codex"));
+        assertTrue(programs.find(PlanProvider.CLAUDE_PLAN).orElseThrow().batch());
 
         PlanErrorException outdated = assertThrows(PlanErrorException.class,
                 () -> programs.requireReady(PlanProvider.CLAUDE_PLAN));
@@ -104,9 +111,15 @@ class PlanProgramsAndControllerTest {
             assertEquals(Optional.of(tc.getValue()), programs.unusableReason(PlanProvider.CHATGPT_PLAN));
         }
 
-        // State "ok" with empty command must fail closed as BROKEN
+        // State "ok" with empty command or relative path must fail closed as BROKEN
         assertEquals(204, controller.replacePlans("valid-control", new PlanDesktopController.PlansRequest(Map.of(
                 "chatgpt-plan", new PlanDesktopController.PlanEntry(List.of(), "/h", "0.177.4", "ok")
+        ))).getStatusCode().value());
+        assertEquals(PlanErrorReason.BROKEN,
+                assertThrows(PlanErrorException.class, () -> programs.requireReady(PlanProvider.CHATGPT_PLAN)).reason());
+
+        assertEquals(204, controller.replacePlans("valid-control", new PlanDesktopController.PlansRequest(Map.of(
+                "chatgpt-plan", new PlanDesktopController.PlanEntry(List.of("node_modules/.bin/codex"), "/h", "0.177.4", "ok")
         ))).getStatusCode().value());
         assertEquals(PlanErrorReason.BROKEN,
                 assertThrows(PlanErrorException.class, () -> programs.requireReady(PlanProvider.CHATGPT_PLAN)).reason());
@@ -117,7 +130,7 @@ class PlanProgramsAndControllerTest {
     }
 
     @Test
-    void changeListenersFireOnlyForChangedOrRemovedProviders() {
+    void changeListenersFireOnEveryDeliveredProviderEvenWhenIdenticalAndOnRemoval() {
         PlanPrograms programs = new PlanPrograms();
         List<PlanProvider> notified = new ArrayList<>();
         programs.addChangeListener(notified::add);
@@ -131,20 +144,21 @@ class PlanProgramsAndControllerTest {
         assertEquals(List.of(PlanProvider.CHATGPT_PLAN, PlanProvider.CLAUDE_PLAN), notified);
         notified.clear();
 
-        // Identical hand-over must not trigger spurious kills
+        // Identical hand-over MUST still notify so re-login / account switches kill old processes!
         programs.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, codexOk, PlanProvider.CLAUDE_PLAN, claudeOk));
-        assertTrue(notified.isEmpty());
-
-        // Signing out Claude notifies only CLAUDE_PLAN
-        PlanPrograms.ProgramInfo claudeSignedOut = new PlanPrograms.ProgramInfo(
-                List.of("/bin/claude"), "/h/claude", "2.1.355", PlanPrograms.PlanState.SIGNED_OUT);
-        programs.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, codexOk, PlanProvider.CLAUDE_PLAN, claudeSignedOut));
-        assertEquals(List.of(PlanProvider.CLAUDE_PLAN), notified);
+        assertEquals(List.of(PlanProvider.CHATGPT_PLAN, PlanProvider.CLAUDE_PLAN), notified);
         notified.clear();
 
-        // Removing ChatGPT notifies only CHATGPT_PLAN
+        // Removing ChatGPT while sending only Claude notifies both (removed ChatGPT + delivered Claude)
+        PlanPrograms.ProgramInfo claudeSignedOut = new PlanPrograms.ProgramInfo(
+                List.of("/bin/claude"), "/h/claude", "2.1.355", PlanPrograms.PlanState.SIGNED_OUT);
         programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, claudeSignedOut));
-        assertEquals(List.of(PlanProvider.CHATGPT_PLAN), notified);
+        assertEquals(List.of(PlanProvider.CHATGPT_PLAN, PlanProvider.CLAUDE_PLAN), notified);
+        notified.clear();
+
+        // Sending only Claude again notifies ONLY Claude (ChatGPT is absent from both snapshots)
+        programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, claudeSignedOut));
+        assertEquals(List.of(PlanProvider.CLAUDE_PLAN), notified);
     }
 
     @Test

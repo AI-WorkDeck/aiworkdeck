@@ -47,7 +47,18 @@ public class PlanDesktopController {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PlanEntry(List<String> command, String home, String version, String state) {
+    public record PlanEntry(
+            List<String> command,
+            Map<String, String> env,
+            Boolean batch,
+            String home,
+            String version,
+            String state) {
+
+        public PlanEntry(List<String> command, String home, String version, String state) {
+            this(command, Map.of(), Boolean.FALSE, home, version, state);
+        }
+
         @Override
         public String toString() {
             return "PlanEntry[redacted]";
@@ -77,6 +88,8 @@ public class PlanDesktopController {
                     if (raw != null) {
                         next.put(provider, new PlanPrograms.ProgramInfo(
                                 raw.command(),
+                                raw.env(),
+                                Boolean.TRUE.equals(raw.batch()),
                                 raw.home(),
                                 raw.version(),
                                 PlanPrograms.PlanState.fromWire(raw.state())

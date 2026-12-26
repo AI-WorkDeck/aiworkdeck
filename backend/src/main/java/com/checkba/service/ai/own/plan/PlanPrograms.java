@@ -54,23 +54,49 @@ public class PlanPrograms {
         }
     }
 
-    public record ProgramInfo(List<String> command, String home, String version, PlanState state) {
+    public record ProgramInfo(
+            List<String> command,
+            Map<String, String> env,
+            boolean batch,
+            String home,
+            String version,
+            PlanState state) {
+
+        public ProgramInfo(List<String> command, String home, String version, PlanState state) {
+            this(command, Map.of(), false, home, version, state);
+        }
+
         public ProgramInfo {
             command = command == null
                     ? List.of()
                     : command.stream().filter(Objects::nonNull).map(String::trim).filter(s -> !s.isEmpty()).toList();
+            if (env == null || env.isEmpty()) {
+                env = Map.of();
+            } else {
+                Map<String, String> copy = new java.util.LinkedHashMap<>();
+                for (Map.Entry<String, String> e : env.entrySet()) {
+                    if (e.getKey() != null && !e.getKey().isBlank() && e.getValue() != null) {
+                        copy.put(e.getKey().trim(), e.getValue());
+                    }
+                }
+                env = copy.isEmpty() ? Map.of() : Map.copyOf(copy);
+            }
             home = home == null ? "" : home.trim();
             version = version == null ? "" : version.trim();
             state = state == null ? PlanState.BROKEN : state;
         }
 
         public boolean isUsable() {
-            return state == PlanState.OK && !command.isEmpty() && !home.isEmpty();
+            return state == PlanState.OK
+                    && !command.isEmpty()
+                    && PlanProcessSupport.isAbsoluteExecutablePath(command.get(0))
+                    && !home.isEmpty();
         }
 
         @Override
         public String toString() {
-            return "ProgramInfo[state=" + state.wire() + ", version=" + version + ", commandCount=" + command.size() + "]";
+            return "ProgramInfo[state=" + state.wire() + ", version=" + version
+                    + ", batch=" + batch + ", commandCount=" + command.size() + "]";
         }
     }
 
@@ -102,11 +128,13 @@ public class PlanPrograms {
     }
 
     /**
-     * Replaces the entire plan program snapshot and notifies listeners for every provider whose
-     * state, command, home directory, or version changed.
+     * Replaces the entire plan program snapshot and notifies listeners for every provider included
+     * in {@code next} (even when fields are identical, because re-login / account switching keeps
+     * the same path/state and still requires terminating old processes) as well as any provider
+     * removed since the previous snapshot.
      */
     public void replaceAll(Map<PlanProvider, ProgramInfo> next) {
-        Set<PlanProvider> changed = EnumSet.noneOf(PlanProvider.class);
+        Set<PlanProvider> affected = EnumSet.noneOf(PlanProvider.class);
         synchronized (updateLock) {
             Map<PlanProvider, ProgramInfo> previous = this.programs;
             Map<PlanProvider, ProgramInfo> normalized = new EnumMap<>(PlanProvider.class);
@@ -118,16 +146,14 @@ public class PlanPrograms {
                 }
             }
             for (PlanProvider provider : PlanProvider.values()) {
-                ProgramInfo before = previous.get(provider);
-                ProgramInfo after = normalized.get(provider);
-                if (!Objects.equals(before, after)) {
-                    changed.add(provider);
+                if (normalized.containsKey(provider) || previous.containsKey(provider)) {
+                    affected.add(provider);
                 }
             }
             this.programs = normalized.isEmpty() ? Map.of() : Map.copyOf(normalized);
             this.received = true;
         }
-        for (PlanProvider provider : changed) {
+        for (PlanProvider provider : affected) {
             for (Consumer<PlanProvider> listener : changeListeners) {
                 try {
                     listener.accept(provider);
@@ -154,7 +180,7 @@ public class PlanPrograms {
         }
         return switch (info.state()) {
             case OK -> {
-                if (info.command().isEmpty() || info.home().isEmpty()) {
+                if (!info.isUsable()) {
                     throw new PlanErrorException(provider, PlanErrorReason.BROKEN);
                 }
                 yield info;
