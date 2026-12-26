@@ -3,6 +3,7 @@
 // 待审修订的模块级响应式缓存：文件树角标与编辑器顶栏共用一份，接受/拒绝后就地更新。
 import { reactive } from 'vue'
 import { listPendingRevisions, acceptPendingRevision, markPendingRevisionApplied, recordPendingRevisionProgress, rejectPendingRevision, getMcpServerStatus } from '@/services/api.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { STALE_CODE, applyPendingRevision, proposalAuthor } from '@/utils/pendingRevision.js'
 
 export const pendingRevisionStore = reactive({
@@ -133,6 +134,7 @@ export async function rejectRevision(rev) {
   const res = await rejectPendingRevision(rev.id)
   if (res && res.code === 0) {
     drop(rev.projectId, rev.id)
+    announceAiChangesWithdrawn(rev.projectId)
     if (typeof uni !== 'undefined' && typeof uni.$emit === 'function') {
       uni.$emit('awd:message-center-changed')
     }
