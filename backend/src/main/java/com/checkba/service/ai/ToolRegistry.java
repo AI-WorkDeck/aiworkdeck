@@ -388,10 +388,10 @@ public class ToolRegistry {
             Map.entry("office_apply_style_profile", "Apply document style profile"),
             Map.entry("office_get_selection", "Read selection"),
             Map.entry("office_search", "Find in document"),
-            Map.entry("office_replace_text", "Replace text (tracked)"),
-            Map.entry("office_replace_batch", "Batch replace (tracked)"),
+            Map.entry("office_replace_text", "Replace text"),
+            Map.entry("office_replace_batch", "Batch replace"),
             Map.entry("office_pass_step", "Section-by-section pass"),
-            Map.entry("office_insert_text", "Insert text (tracked)"),
+            Map.entry("office_insert_text", "Insert text"),
             Map.entry("office_add_comment", "Add comment"),
             Map.entry("office_format_text", "Format text"),
             Map.entry("office_set_paragraph_format", "Set paragraph format"),
@@ -1587,6 +1587,8 @@ public class ToolRegistry {
             return new ToolResult(scopeUnknown(), tool, true);
         }
 
+        // 工具执行途中还能在同一线程上再调别的工具：里层结束时还原外层的上下文，最外层结束时清空
+        Runnable leave = ToolContextHolder.get() == null ? this::clearCallContext : outerCallContext();
         try {
             // 宿主 SPI 的调用上下文（projectId/userId 以服务端为准，模型传的参数不可信）
             if (tool.fromPlugin() && pluginHostFactory != null) {
@@ -1616,14 +1618,35 @@ public class ToolRegistry {
                     ? invokeTool(resolvedName, tool, argsJson, ctx)
                     : PlatformAiUserScope.call(scopedUser, () -> invokeTool(resolvedName, tool, argsJson, ctx));
         } finally {
-            ToolContextHolder.clear();
-            // 同时清理 ProjectContextHolder：装填时设置了它（见上），此前只清 ToolContextHolder，
-            // 池化回调线程复用会残留上个会话的 projectId/userId，导致记忆作用域串号。
-            ProjectContextHolder.clear();
-            if (pluginHostFactory != null) {
-                pluginHostFactory.clear();
-            }
+            leave.run();
         }
+    }
+
+    /** 最外层工具结束：上面装填的几项全部清空，池化线程上不留给下一个任务。 */
+    private void clearCallContext() {
+        ToolContextHolder.clear();
+        ProjectContextHolder.clear();
+        if (pluginHostFactory != null) {
+            pluginHostFactory.clear();
+        }
+    }
+
+    /** 记下外层工具此刻的上下文，返回还原它的动作。doExecute 多装填一项，这里和 {@link #clearCallContext} 都要加上。 */
+    private Runnable outerCallContext() {
+        ToolContext call = ToolContextHolder.get();
+        String projectId = ProjectContextHolder.getProjectId();
+        String conversationId = ProjectContextHolder.getConversationId();
+        Long userId = ProjectContextHolder.getUserId();
+        java.util.function.LongPredicate readable = ProjectContextHolder.getReadableProjects();
+        Runnable pluginCall = pluginHostFactory == null ? () -> { } : pluginHostFactory.savedCall();
+        return () -> {
+            ToolContextHolder.set(call);
+            ProjectContextHolder.setProjectId(projectId);
+            ProjectContextHolder.setConversationId(conversationId);
+            ProjectContextHolder.setUserId(userId);
+            ProjectContextHolder.setReadableProjects(readable);
+            pluginCall.run();
+        };
     }
 
     /**

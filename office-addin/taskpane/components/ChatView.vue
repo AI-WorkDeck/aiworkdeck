@@ -10,7 +10,7 @@
           <!-- AppSource 1100.1.5 首次使用体验：首屏先讲清能做什么，再给登录与注册两个入口 -->
           <div class="welcome-title">{{ t('welcomeTitle') }}</div>
           <ul class="welcome-benefits">
-            <li>{{ t(detectHost() === 'word' ? 'welcomeBenefit1' : 'welcomeBenefit1Sheet') }}</li>
+            <li v-if="!tracklessWord">{{ t(detectHost() === 'word' ? 'welcomeBenefit1' : 'welcomeBenefit1Sheet') }}</li>
             <li>{{ t('welcomeBenefit2') }}</li>
             <li>{{ t('welcomeBenefit3') }}</li>
           </ul>
@@ -49,7 +49,7 @@
               :title="tool.error || ''"
             >
               <span v-if="tool.status === 'running'" class="chip-spinner"></span>
-              {{ commandDisplayName(tool.command) }}<span v-if="tool.status === 'failed'">{{ t('toolFailedSuffix') }}</span>
+              {{ commandDisplayName(tool.command, tool.tracked) }}<span v-if="tool.status === 'failed'">{{ t('toolFailedSuffix') }}</span>
             </span>
           </div>
           <!-- 失败详情不能只回传给模型：用户要看得到哪一步、为什么失败（dev-board#147/#149） -->
@@ -75,7 +75,7 @@
                renderMarkdown 先整体 HTML 转义再套标签，v-html 无注入面。
                ask_user 的正文在问题卡里（解析器不把它并进主文本），模型没说别的话时
                不留一个空气泡在卡片上面 -->
-          <div v-else-if="msg.text || !isAskUserQuestion(msg.question)" class="bubble assistant-bubble">
+          <div v-else-if="msg.text || !(isAskUserQuestion(msg.question) || msg.trackingAsk)" class="bubble assistant-bubble">
             <div class="md" :class="{ 'md-streaming': msg.streaming }" v-html="renderMarkdown(msg.text)"></div>
             <div v-if="msg.streaming && toolPrep" class="prep-line">{{ t('preparingDocumentContent') }}</div>
             <div v-else-if="msg.streaming && runningToolName(msg)" class="prep-line">{{ t('runningTool', { name: runningToolName(msg) }) }}</div>
@@ -95,6 +95,15 @@
             <template v-if="msg.durationMs">{{ t('doneWithDuration', { seconds: Math.round(msg.durationMs / 1000) }) }}</template>
             <template v-else>{{ t('done') }}</template>
           </div>
+          <!-- 有改动没留痕迹时，不靠 AI 的收尾来说（dev-board#2839） -->
+          <div v-if="msg.untracked && !msg.streaming" class="msg-notice">{{ t('untrackedDone') }}</div>
+          <!-- 留不下修订痕迹的第一处改动之前问一次 -->
+          <AskUserCard
+            v-if="msg.trackingAsk && !msg.streaming"
+            :question="msg.trackingAsk"
+            :actionable="!msg.trackingAsk.answered && !streaming && i === messages.length - 1"
+            @answer="answerTrackingAsk"
+          />
           <!-- 反问选项：正文已在上面的气泡里（解析器把 <question> 正文并进主文本），
                选项刻意不进正文以免显示两遍，所以必须在这里渲染成按钮，否则用户
                看得到问题、看不到备选项。窄栏纵向堆叠；选项之间不分主次——它们是
@@ -373,7 +382,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, T
 import {
   messages, input, streaming, stopping, toolPrep, passProgress, reconnecting, banner, sendFailed, notice, includeDocument, scrollSignal,
   activateSession, send as sendMessage, stop as stopRun, newConversation,
-  answerQuestion, answerAskUser, modelCatalog, selectedModel, chooseModel, skillList, selectedSkillIds,
+  answerQuestion, answerAskUser, answerTrackingAsk, modelCatalog, selectedModel, chooseModel, skillList, selectedSkillIds,
   toggleSkill, loadConversationList, switchConversation, attachedFiles, toggleAttachedFile,
   loadProjectFiles, removeConversation, retitleConversation,
   uploadingFiles, uploadLocalFiles, removeUpload, retryUpload,
@@ -383,7 +392,7 @@ import { isAskUserQuestion } from '../lib/askUser.js'
 import { extractCitations } from '../lib/citations.js'
 import AskUserCard from './AskUserCard.vue'
 import { openTransfer } from '../lib/transfer.js'
-import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName } from '../lib/hostBridge.js'
+import { readDocumentMeta, detectHost, locateInDocument, commandDisplayName, hostFamily, crossDocTrackingOk } from '../lib/hostBridge.js'
 import { micSupported, startRecording, MAX_RECORD_MS } from '../lib/wavRecorder.js'
 import { postDictate } from '../lib/api.js'
 import { t } from '../lib/i18n.js'
@@ -458,6 +467,9 @@ const inputPlaceholder = computed(() => {
 
 /** 官网充值页（仅官方云后端有；私有部署/桌面本机为空串，入口隐藏） */
 const siteRecharge = computed(() => rechargeUrl(props.settings.serverUrl))
+
+// 标不了修订的旧 Word 上，不说「改动以修订形式写进文档」
+const tracklessWord = hostFamily() === 'office' && detectHost() === 'word' && !crossDocTrackingOk()
 
 /** 官网注册页（同上白名单；空串时欢迎卡不渲染注册按钮） */
 const siteSignUp = computed(() => signUpUrl(props.settings.serverUrl))

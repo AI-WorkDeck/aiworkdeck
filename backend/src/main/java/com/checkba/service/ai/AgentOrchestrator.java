@@ -245,6 +245,24 @@ public class AgentOrchestrator {
     static final String NO_EDIT_TOOL_REFUSAL = "Error: The user said not to change the file in this message, so no write "
             + "tool runs in this turn. Nothing was changed. Answer in text only; if a change would help, describe it and "
             + "let the user ask for it in a later message.";
+
+    static final String CONTRACT_REVIEW_SKILL = "contract-review";
+    /** 正文里的 {@code <question>} 没有编号（问题卡才有）；回答是普通消息，不会拿它来对号。 */
+    private static final String PLAIN_QUESTION = "question";
+    /** 只要求标出问题的合同审查（dev-board#2826）里仍可用的：写、改、删批注，以及撤销。 */
+    static final Set<String> MARK_ONLY_TOOLS = Set.of("doc_add_comment", "doc_update_comment",
+            "doc_delete_comment", "doc_undo", "doc_restore_checkpoint",
+            "office_add_comment", "office_update_comment", "office_delete_comment");
+    static final String MARK_ONLY_TOOL_REFUSAL = "Error: The user asked to mark problems, not to change the text, so tools that "
+            + "change the text do not run in this review. Nothing was changed. Write the suggested wording into a comment, and say "
+            + "in the final answer that the user can ask for the changes to be made.";
+    static final String MARK_ONLY_NOTE_ZH = "[系统提醒] 用户只要求标出问题：这次只写批注，不改正文，建议的改法写在批注里。"
+            + "需要先问代表哪一方的，照常先问。交付时用一句话告诉用户：正文没有改动，需要的话说一声「按批注修改」即可。";
+    static final String MARK_ONLY_NOTE_EN = "[System reminder] The user only asked to mark problems: write comments only, do not change the text, "
+            + "and put suggested wording into the comments. If you need to ask which side the user is on, still ask first. In the final answer tell the user in "
+            + "one sentence that the text was not changed and that they can ask for it, for example with \"make the changes from the comments\".";
+    static final String MARK_ONLY_SUBTASK_REFUSAL = "Error: Sub-tasks are not started in a review that only marks problems, because they "
+            + "have their own editing tools. Do this step yourself with the search and reading tools.";
     static final int STREAM_RECOVERY_LIMIT = 256 * 1024;
     static final int EXECUTION_LOG_LIMIT = 512 * 1024;
     static final String STREAM_TRUNCATED_MARKER =
@@ -683,6 +701,8 @@ public class AgentOrchestrator {
         volatile Long opinionTargetFileId;
         volatile String opinionTargetFileName;
         java.util.List<String> clarificationSkillIds = java.util.List.of();
+        /** 直接打字回答合同审查里的提问（没有点问题卡）时的那条消息；其余为 null（dev-board#2826）。 */
+        volatile String typedReply;
         /** dev-board#1481：本轮运行期触发过的 Harness 自愈记录与待配对的回退信号。 */
         final java.util.List<com.checkba.service.ai.harness.HarnessDiagnosticService.HarnessAdaptation> harnessAdaptations =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -2295,6 +2315,30 @@ public class AgentOrchestrator {
         return guard != null && forbidsEdits(guard.userMessage);
     }
 
+    /** 本轮不许改动既有文件时，这个工具该回的拒绝语；可以执行返回 null。 */
+    private String editRefusal(RunGuard guard, String toolName, String argsJson) {
+        boolean noEdit = noEditTurn(guard);
+        if (!noEdit && !markOnlyReview(guard) || !changesExistingFile(toolName, argsJson)) return null;
+        if (noEdit) return NO_EDIT_TOOL_REFUSAL;
+        if (MARK_ONLY_TOOLS.contains(toolName)) return null;
+        return "dispatch_subtask".equals(toolName) ? MARK_ONLY_SUBTASK_REFUSAL : MARK_ONLY_TOOL_REFUSAL;
+    }
+
+    /**
+     * 合同审查里，律师只要求标出问题、没有提到改动（dev-board#2826）。只靠提示词挡不住：
+     * 实测「审一下这份合同，把问题标出来」有的轮次会改写条款，甚至改掉违约金数额和期限。
+     *
+     * <p>技能生效（含问题卡回答恢复的），或者本轮是直接打字回答审查里的提问（{@link RunGuard#typedReply}）。
+     */
+    private boolean markOnlyReview(RunGuard guard) {
+        return guard != null && (guard.typedReply != null || contractReviewActive(guard))
+                && MarkOnlyRequest.matches(guard.opinionInstructions, guard.typedReply);
+    }
+
+    private boolean contractReviewActive(RunGuard guard) {
+        return skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> CONTRACT_REVIEW_SKILL.equals(s.definition().getId()));
+    }
+
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
     static boolean forbidsTools(String userMessage) {
         return userMessage != null && FORBIDS_TOOLS.matcher(userMessage).find();
@@ -3275,6 +3319,8 @@ public class AgentOrchestrator {
         if ((toolName.startsWith("pdf_") || "image_get_generation".equals(toolName)
                 || "litigation_render".equals(toolName) || "litigation_timeline_render".equals(toolName))
                 && "ADDED".equals(meta.fileEffect())) return;
+        // pptx_generate 只是打开生成选项，文件要等后台生成完才有：此时报「已创建」，生成失败后卡片还留着
+        if ("pptx_generate".equals(toolName)) return;
         // 「执行成功」不等于「改过文件」：查找替换一次都没命中时照发 MODIFIED，
         // 用户会被告知本轮改了这个文件，去找却找不到任何改动。
         if (!meta.fileEffect().isEmpty() && result.fileChanged()) {
@@ -3965,6 +4011,7 @@ public class AgentOrchestrator {
         json.set("opinionInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.opinionInstructions));
         json.set("steerInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.steerInstructions));
         json.set("clarificationSkillIds", SKILL_UPDATE_MAPPER.valueToTree(guard.clarificationSkillIds));
+        json.put("typedReply", guard.typedReply);
         json.set("expandedToolCategories", SKILL_UPDATE_MAPPER.valueToTree(guard.expandedToolCategories));
         json.set("unusableTools", SKILL_UPDATE_MAPPER.valueToTree(guard.unusableTools));
         json.set("triedModels", SKILL_UPDATE_MAPPER.valueToTree(guard.triedModels));
@@ -4007,6 +4054,7 @@ public class AgentOrchestrator {
         guard.llmRounds = json.path("llmRounds").asInt();
         guard.promptTokensRecorded = json.path("promptTokensRecorded").asBoolean();
         guard.clarificationSkillIds = new java.util.ArrayList<>();
+        guard.typedReply = json.path("typedReply").asText(null);
         guard.unusableTools = new java.util.HashSet<>();
         json.path("opinionInstructions").forEach(value -> guard.opinionInstructions.add(value.asText()));
         json.path("steerInstructions").forEach(value -> guard.steerInstructions.add(value.asText()));
@@ -4291,6 +4339,15 @@ public class AgentOrchestrator {
                 guard.clarificationSkillIds = clarification.skillIds();
                 skillRouter.restoreAutomaticSkills(conversationId, guard.runId, guard.clarificationSkillIds);
             }
+            // 审查里问了「代表哪一方」，律师没点问题卡、直接打字回答（dev-board#2826）：原来的「只标出问题」仍然算数。
+            // 只延续这一条约束，不恢复技能——打的字也可能是另一件事。
+            AgentInboxService.Clarification asked = inboxService == null || clarification != null || !skillsEffective ? null
+                    : inboxService.openQuestion(conversationId, request.getProjectId(), userId, guard.runId);
+            if (asked != null && MarkOnlyRequest.matches(asked.instructions(), null)
+                    && (asked.skillIds().contains(CONTRACT_REVIEW_SKILL) || contractReviewActive(guard))) {
+                guard.typedReply = request.getMessage();
+                guard.clarificationSkillIds = asked.skillIds();
+            }
             // 把本轮真正生效的清单告诉前端（自动命中的那枚在面板里会闪一下）。
             // 空列表也发：前端靠它把上一轮的 chip 清掉。
             List<com.checkba.service.ai.skill.SkillRouter.ActiveSkill> effectiveSkills =
@@ -4432,6 +4489,7 @@ public class AgentOrchestrator {
             editorBridgeService.clearForNewRun(conversationId);
             // dev-board#1097：本轮最初的用户指令（门控）与最初绑定的活跃文档（核验目标）
             if (clarification != null) guard.opinionInstructions.addAll(clarification.instructions());
+            if (guard.typedReply != null) guard.opinionInstructions.addAll(asked.instructions());
             guard.opinionInstructions.add(request.getMessage());
             guard.opinionTargetFileId = clarification == null ? guard.activeFileId : clarification.targetFileId();
             guard.opinionTargetFileName = clarification == null ? guard.activeFileName : clarification.targetFileName();
@@ -4505,6 +4563,15 @@ public class AgentOrchestrator {
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
             saveAskedMemory(guard, messages, request.getMessage(), request.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
+            AskUserQuestion untracked = editorBridgeService.takeUntrackedQuestion(conversationId);
+            if (untracked != null) {
+                stopForAskUser(guard, projectId, userId, executionLog.toString(), untracked);
+                return;
+            }
+            String untrackedNote = editorBridgeService.applyUntrackedAnswer(conversationId, request.getMessage());
+            if (untrackedNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(untrackedNote));
+            // 技能指引默认要修订，工具又已经摘掉：说清楚这一轮怎么交付，并让律师知道怎么要修改（dev-board#2826）
+            if (markOnlyReview(guard)) messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN)));
             runLoop(model, messages, conversationId, projectId, userId, effectiveModelId, 0, executionLog, agentMode, guard);
 
         } catch (AttachmentsRequireTools e) {
@@ -4977,7 +5044,7 @@ public class AgentOrchestrator {
                             && toolRegistry.requiresConfirmation(req.name())
                             && agentMode != AgentMode.ASK
                             && agentMode != AgentMode.PLAN
-                            && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
+                            && editRefusal(guard, req.name(), req.arguments()) == null
                             && confirmRefusal == null;
                     boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
@@ -4998,8 +5065,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         success = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(req.name(), req.arguments())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, req.name(), req.arguments()) != null) {
+                        result = editRefusal(guard, req.name(), req.arguments());
                         success = false;
                     } else if (confirmRefusal != null) {
                         result = confirmRefusal;
@@ -5013,6 +5080,9 @@ public class AgentOrchestrator {
                                 Long.parseLong(projectId), conversationId, userId, modelId, guard);
                         result = toolResult.output();
                         success = toolResult.success();
+                        // 这份文档留不下修订痕迹，编辑器没写（dev-board#2839）：问律师，本轮到此为止
+                        confirmGate = editorBridgeService.takeUntrackedQuestion(conversationId);
+                        if (confirmGate != null) success = true;
                     }
                     // 空输出归一：langchain4j 的 ToolExecutionResultMessage.from 对空白 text 抛
                     // ensureNotBlank，一个返回空串的工具就能掀翻整轮对话（用户看到
@@ -5139,6 +5209,7 @@ public class AgentOrchestrator {
                 // 后续输出里、模型自己接着猜下去（正是 <question> 要阻止的事）。工具已经跑完、
                 // 结果已落库，此处停机等回答即可。
                 if (containsQuestion(aiContent)) {
+                    rememberQuestion(guard, PLAIN_QUESTION);
                     stopForUserQuestion(guard, projectId, userId, intermediateContent);
                     return;
                 }
@@ -5223,8 +5294,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         xmlToolSuccess = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(call.toolName(), call.argsJson())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, call.toolName(), call.argsJson()) != null) {
+                        result = editRefusal(guard, call.toolName(), call.argsJson());
                         xmlToolSuccess = false;
                     } else if (confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId) != null) {
                         result = confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId);
@@ -5246,6 +5317,8 @@ public class AgentOrchestrator {
                                 && writeBodyAfterStreamCall(guard, conversationId, content, call.rawCode())) {
                             result += "\n\n" + DOC_STREAM_BODY_WRITTEN;
                         }
+                        xmlConfirmGate = editorBridgeService.takeUntrackedQuestion(conversationId);
+                        if (xmlConfirmGate != null) xmlToolSuccess = true;
                     }
                     // 空输出归一（与原生分支同口径，见上）：XML 兜底路径不会因空白抛
                     // ensureNotBlank（feedbackMsg 有模板包裹），但「Output: 空」配上下面那句
@@ -5400,6 +5473,7 @@ public class AgentOrchestrator {
 
                      // 反问优先于递归（同原生分支）
                      if (containsQuestion(content)) {
+                         rememberQuestion(guard, PLAIN_QUESTION);
                          stopForUserQuestion(guard, projectId, userId, intermediateXmlContent);
                          return;
                      }
@@ -5563,6 +5637,7 @@ public class AgentOrchestrator {
             // 那条路本来就要用户点头，问题正文照样已经流给用户看了。
             if (containsQuestion(content)) {
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
+                rememberQuestion(guard, PLAIN_QUESTION);
                 stopForUserQuestion(guard, projectId, userId, fullContent);
                 return;
             }
@@ -6171,9 +6246,8 @@ public class AgentOrchestrator {
             }
             // 用户本句说了「不改文件」（dev-board#2531）：只摘掉会改动既有文件的工具；计划、记忆、事项、
             // 全文审阅、新建文件照常可用
-            if (noEditTurn(guard)) {
-                visible.removeIf(s -> changesExistingFile(s.name(), null));
-            }
+            // 只要求标出问题的合同审查同理（dev-board#2826），留下批注与撤销
+            visible.removeIf(s -> editRefusal(guard, s.name(), null) != null);
         }
         if (guard != null && guard.assignmentRun) {
             visible = visible.stream().filter(spec -> ASSIGNMENT_RUN_TOOLS.contains(spec.name())).toList();
@@ -8119,6 +8193,17 @@ public class AgentOrchestrator {
         endRun(guard);
     }
 
+    /** 停在提问上之前，把本轮的指令、技能与目标文档留给回答的那一轮。 */
+    private void rememberQuestion(RunGuard guard, String questionId) {
+        if (inboxService == null || !isCurrentRun(guard)) return;
+        java.util.LinkedHashSet<String> inheritedSkills = new java.util.LinkedHashSet<>(guard.clarificationSkillIds);
+        skillRouter.activeSkills(guard.runId).stream().filter(skill -> "auto".equals(skill.source()))
+                .forEach(skill -> inheritedSkills.add(skill.definition().getId()));
+        inboxService.rememberClarification(guard.runId, questionId, new AgentInboxService.Clarification(
+                java.util.List.copyOf(guard.opinionInstructions), java.util.List.copyOf(inheritedSkills),
+                guard.opinionTargetFileId, guard.opinionTargetFileName));
+    }
+
     /**
      * ask_user 工具的停机（dev-board#868）。形态与 {@link #stopForUserQuestion} 完全一致
      * （AWAITING_INPUT、不递归、答案是下一轮普通用户消息），只多两件事：
@@ -8131,14 +8216,7 @@ public class AgentOrchestrator {
      */
     private void stopForAskUser(RunGuard guard, String projectId, Long userId,
                                 String persistedPrefix, AskUserQuestion question) {
-        if (inboxService != null && isCurrentRun(guard)) {
-            java.util.LinkedHashSet<String> inheritedSkills = new java.util.LinkedHashSet<>(guard.clarificationSkillIds);
-            skillRouter.activeSkills(guard.runId).stream().filter(skill -> "auto".equals(skill.source()))
-                    .forEach(skill -> inheritedSkills.add(skill.definition().getId()));
-            inboxService.rememberClarification(guard.runId, question.id(), new AgentInboxService.Clarification(
-                    java.util.List.copyOf(guard.opinionInstructions), java.util.List.copyOf(inheritedSkills),
-                    guard.opinionTargetFileId, guard.opinionTargetFileName));
-        }
+        rememberQuestion(guard, question.id());
         String markup = question.toMarkup();
         sendTextDelta(guard, markup);
         sendRunEvent(guard, AskUserQuestion.SSE_EVENT, question.toEventJson());

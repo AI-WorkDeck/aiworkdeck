@@ -83,12 +83,13 @@ test('Word：强制修订在 TrackAll 下落笔，之后恢复原开关；强制
     assert.equal(w.state.breaks[0].modeAtWrite, 'TrackAll')
     assert.equal(w.state.mode, 'Off', '用户原来的修订开关要恢复')
   } finally { w.restore() }
-  // 同一个模块实例上，下一条不带强制标记的命令在标不了修订的宿主上照旧降级直改
+  // 同一个模块实例上，下一条不带强制标记的命令回到「先问律师」，不是「拒绝跨文档修改」
   const w2 = installWord({ tracking: false })
   try {
     const r = await executeOfficeCommand('insert_break', {})
-    assert.equal(r.ok, true)
-    assert.equal(r.data.tracked, false)
+    assert.equal(r.ok, false)
+    assert.equal(r.untracked, 'version')
+    assert.equal(w2.state.breaks.length, 0)
   } finally { w2.restore() }
 })
 

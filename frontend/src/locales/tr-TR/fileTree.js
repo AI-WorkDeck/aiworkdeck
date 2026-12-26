@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "Kök dizine taşındı",
   "importSuccessCount": "{count} öğe içe aktarıldı",
   "importPartialResult": "{success} başarılı, {fail} başarısız",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "Toplam {count} dosya içe aktarılmadı",
   "importFileFailedRetry": "Dosya içe aktarılamadı, lütfen tekrar deneyin",
   "importFailed": "İçe aktarma başarısız oldu",
   "importDropUnreadable": "Kaynak okunabilir bir dosya sağlamadı. Bunu bilgisayarınıza kaydedin, ardından klasöründen sürükleyin.",

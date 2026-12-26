@@ -345,7 +345,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         if (maxOutputTokens < 256 || maxOutputTokens > 8192) {
             throw new IllegalArgumentException("Writing output limit must be between 256 and 8192 tokens");
         }
-        return send(messages, null, maxOutputTokens, handler).firstCall;
+        return send(messages, null, maxOutputTokens, handler);
     }
 
     @Override
@@ -378,7 +378,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      */
     public Call generateTracked(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                 StreamingResponseHandler<AiMessage> handler) {
-        return send(messages, toolSpecifications, null, handler).firstCall;
+        return send(messages, toolSpecifications, null, handler);
     }
 
     /**
@@ -394,6 +394,22 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     /** Output cap for requests that set none (see {@link #defaultOutputCap}); returns itself. */
     OpenRouterStreamingChatModel withDefaultOutputCap(int cap) {
         this.defaultOutputCap = cap > 0 ? cap : null;
+        return this;
+    }
+
+    /** Price caps, looked up on every send (instances are cached, prices are not). Null = the channel has none. */
+    private volatile OpenRouterStandardPrices standardPrices;
+
+    OpenRouterStreamingChatModel withStandardPrices(OpenRouterStandardPrices prices) {
+        this.standardPrices = prices;
+        return this;
+    }
+
+    /** Ask for the standard tier by name ({@code service_tier: "default"}). */
+    private volatile boolean standardTier;
+
+    OpenRouterStreamingChatModel withStandardTier() {
+        this.standardTier = true;
         return this;
     }
 
@@ -460,24 +476,32 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         return send(messages, toolSpecifications, maxOutputTokens, handler)::cancel;
     }
 
-    /** 一轮生成的在途请求：换家重发会把 call/session 换成新的一份。 */
-    private static final class Inflight {
-        final Call firstCall;
+    /**
+     * 一轮生成的在途请求：换家重发会把 call/session 换成新的一份。交给调用方的就是它：
+     * {@link #cancel} 总是掐<b>当前</b>那次，重发出去的也掐得到，之后也不再重发。
+     */
+    private static final class Inflight implements Call {
         volatile Call call;
         volatile StreamSession session;
         volatile boolean cancelled;
 
         Inflight(Call call, StreamSession session) {
-            this.firstCall = call;
             this.call = call;
             this.session = session;
         }
 
-        void cancel() {
+        @Override public void cancel() {
             cancelled = true;
-            Call c = call;
-            if (c != null) c.cancel();
+            call.cancel();
         }
+
+        @Override public boolean isCanceled() { return cancelled || call.isCanceled(); }
+        @Override public boolean isExecuted() { return true; }
+        @Override public Request request() { return call.request(); }
+        @Override public okio.Timeout timeout() { return call.timeout(); }
+        @Override public Response execute() { throw new IllegalStateException("Already Executed"); }
+        @Override public void enqueue(Callback callback) { throw new IllegalStateException("Already Executed"); }
+        @Override public Call clone() { return call.clone(); }
     }
 
     private Inflight send(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
@@ -493,7 +517,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      */
     public Call generateConsultRound(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                      String toolChoice, StreamingResponseHandler<AiMessage> handler) {
-        return send(messages, toolSpecifications, null, handler, toolChoice).firstCall;
+        return send(messages, toolSpecifications, null, handler, toolChoice);
     }
 
     /**
@@ -556,6 +580,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         if (providerRouting != null) {
             body = withProviderRouting(body, providerRouting);
         }
+        if (standardTier) {
+            body = withStandardTier(body);
+        }
+        final OpenRouterStandardPrices prices = standardPrices;
+        final OpenRouterStandardPrices.Price priceCap = prices == null ? null : prices.of(modelName);
+        body = withMaxPrice(body, priceCap);
         // Default Flash writing keeps its small budget for output; explicit model reasoning is preserved.
         // The verified DeepSeek Flash disable control uses enabled=false, not an unsupported effort tier.
         if (maxOutputTokens != null && (reasoningEffort == null && "qwen/qwen3.7-flash".equals(modelName)
@@ -606,21 +636,47 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (in.cancelled) in.call.cancel();
             return true;
         };
-        // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front): retry once with a cap
-        // just under N. Nothing was generated or charged; not for the platform gateway (awdai_), which does its own billing.
+        // Two refusals are answered by a resend, each at most once per generation (moving to another provider, below, is
+        // separate: once before the first byte and once for a stall):
+        // 402 "can only afford N" (OpenRouter reserves max_tokens against the balance up front) with a cap just under N,
+        // and a refusal because of the price cap, which may be out of date (see afterRefusal). Nothing was generated or
+        // charged. Not for the platform gateway (awdai_), which does its own billing.
         final AtomicBoolean affordRetryUsed = new AtomicBoolean(false);
-        java.util.function.Predicate<String> affordRetry = requestId != null ? null : errBody -> {
-            Inflight in = holder.get();
-            Integer cap = affordRetryCap(errBody);
-            if (in == null || in.cancelled || cap == null || in.session != session
-                    || !affordRetryUsed.compareAndSet(false, true)) return false;
-            log.warn("{}: OpenRouter can only afford part of max_tokens; retrying once with max_tokens={}", modelName, cap);
-            liveBody.set(withMaxTokens(liveBody.get(), cap));
-            in.call = enqueue(transport, liveBody.get(), session, null, turnTag, null, null);
-            if (in.cancelled) in.call.cancel();
-            return true;
+        final AtomicBoolean capRetryUsed = new AtomicBoolean(false);
+        // `sent` is the body of the request that was refused: the live one, or that of a requeue to another provider.
+        final java.util.function.BiFunction<StreamSession, java.util.concurrent.atomic.AtomicReference<String>,
+                java.util.function.BiPredicate<Integer, String>> refusals = (of, sent) -> requestId != null ? null
+                : new java.util.function.BiPredicate<>() {
+            @Override public boolean test(Integer status, String errBody) {
+                Integer afford = status == 402 ? affordRetryCap(errBody) : null;
+                boolean forPrice = priceCap != null && OpenRouterStandardPrices.refusedForPrice(status, errBody);
+                if (afford == null && !forPrice) return false;
+                if (!(forPrice ? capRetryUsed : affordRetryUsed).compareAndSet(false, true)) return false;
+                OpenRouterStandardPrices.Price newCap = forPrice ? prices.afterRefusal(modelName, priceCap) : null;
+                Inflight in = holder.get();
+                for (int i = 0; in == null && i < 200; i++) {   // an instant refusal can get here before the assignment
+                    try { Thread.sleep(10); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); return false; }
+                    in = holder.get();
+                }
+                if (in == null || in.cancelled || in.session != of) return false;
+                java.util.function.UnaryOperator<String> change;
+                if (forPrice) {
+                    RuntimeException refused = refusedNow();
+                    if (refused != null) { of.fail(refused); return true; }
+                    change = b -> withMaxPrice(withoutMaxPrice(b), newCap);
+                    if (newCap == null) of.onAnswer = () -> prices.resendWorked(modelName, priceCap);
+                } else {
+                    log.warn("{}: OpenRouter can only afford part of max_tokens; retrying once with max_tokens={}", modelName, afford);
+                    change = b -> withMaxTokens(b, afford);
+                }
+                sent.updateAndGet(change);
+                if (sent != liveBody) liveBody.updateAndGet(change);
+                in.call = enqueue(transport, sent.get(), of, null, turnTag, null, this);
+                if (in.cancelled) in.call.cancel();
+                return true;
+            }
         };
-        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce, affordRetry), session);
+        Inflight inflight = new Inflight(enqueue(transport, body, session, requestId, turnTag, retryOnce, refusals.apply(session, liveBody)), session);
         holder.set(inflight);
 
         // 首字节前排队换家（dev-board#1061）：判定交给 handler 的看门狗（它手里有「保活 vs 真字节」
@@ -641,11 +697,12 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 next.offerTools(toolSpecifications);
                 next.generationTag = generationTag;
                 next.providerCost = session.providerCost;
-                String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting.sort());
+                next.onAnswer = old.onAnswer;
+                var retryBody = new java.util.concurrent.atomic.AtomicReference<>(withProviderRequeue(liveBody.get(), from, providerRouting.sort()));
                 log.warn("Requeueing {} on another provider (was {}): only keep-alive before first byte",
                         modelName, from == null ? "unknown" : from);
                 inflight.session = next;
-                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null, null);
+                inflight.call = enqueue(transport, retryBody.get(), next, null, turnTag, null, refusals.apply(next, retryBody));
                 if (inflight.cancelled) inflight.call.cancel();   // 停止恰好落在换家这一刻
                 return true;
             });
@@ -668,10 +725,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 // 估算退回对账差分或 token 全价，绝不少算第一家
                 next.providerCost = false;
                 srh.onProviderCost(null);
-                String retryBody = withProviderRequeue(liveBody.get(), from, providerRouting == null ? null : providerRouting.sort());
+                var retryBody = new java.util.concurrent.atomic.AtomicReference<>(withProviderRequeue(liveBody.get(), from,
+                        providerRouting == null ? null : providerRouting.sort()));
                 log.warn("Requeueing {} on another provider (was {}): stream stalled after the first token", modelName, from);
                 inflight.session = next;
-                inflight.call = enqueue(transport, retryBody, next, null, turnTag, null, null);
+                inflight.call = enqueue(transport, retryBody.get(), next, null, turnTag, null, refusals.apply(next, retryBody));
                 if (inflight.cancelled) inflight.call.cancel();
                 return true;
             });
@@ -693,11 +751,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
      *
      * @param requestId     非 null 时带 {@code X-Request-Id}（平台网关的幂等键，Q19）
      * @param onConnFailure 非 null 且返回 true = 已接手重发，这次失败不交给 session
-     * @param onAffordRefusal 非 null：402 的响应体交给它，返回 true = 已接手重发（较小的 max_tokens），这次失败不交给 session
+     * @param onRefusal     非 null：非 2xx 的状态码与响应体交给它，返回 true = 已接手重发，这次失败不交给 session
      */
     private Call enqueue(OkHttpClient transport, String body, StreamSession session, String requestId,
                          String turnTag, java.util.function.Predicate<IOException> onConnFailure,
-                         java.util.function.Predicate<String> onAffordRefusal) {
+                         java.util.function.BiPredicate<Integer, String> onRefusal) {
         Request.Builder rb = new Request.Builder()
                 .url(endpoint)
                 .header("Authorization", "Bearer " + (apiKey == null ? "" : apiKey))
@@ -725,7 +783,8 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                     session.responseId = r.header("X-Request-Id", requestId);
                     if (!r.isSuccessful()) {
                         String errBody = rb0 == null ? "" : rb0.string();
-                        if (r.code() == 402 && onAffordRefusal != null && !call.isCanceled() && onAffordRefusal.test(errBody)) return;
+                        if (standardTier) OpenRouterStandardPrices.logRefusal(modelName, r.code(), errBody);
+                        if (onRefusal != null && !call.isCanceled() && onRefusal.test(r.code(), errBody)) return;
                         session.fail(new OpenAiHttpException(r.code(), errBody));
                         return;
                     }
@@ -821,6 +880,43 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             // 零留存是硬承诺：加不进去就不发，绝不退回不带过滤的原报文；排序/优先供应商只是偏好，照旧放行
             if (routing.zdr() || routing.denyDataCollection() || !routing.ignore().isEmpty()) throw new IllegalStateException("Cannot add the zero-data-retention filter to the request", e);
             log.warn("Could not add provider routing to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    /** Adds {@code provider.max_price} (USD per million tokens) to whatever the provider object already holds. */
+    static String withMaxPrice(String body, OpenRouterStandardPrices.Price price) {
+        if (price == null) return body;
+        try {
+            ObjectNode root = (ObjectNode) LENIENT.readTree(body);
+            ObjectNode p = root.get("provider") instanceof ObjectNode o ? o : root.putObject("provider");
+            p.putObject("max_price").put("prompt", price.prompt()).put("completion", price.completion());
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the price cap to request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    static String withoutMaxPrice(String body) {
+        try {
+            JsonNode root = LENIENT.readTree(body);
+            if (root.get("provider") instanceof ObjectNode p) p.remove("max_price");
+            return LENIENT.writeValueAsString(root);
+        } catch (IOException e) {
+            log.warn("Could not remove the price cap from request body: {}", e.getClass().getSimpleName());
+            return body;
+        }
+    }
+
+    /**
+     * Standard tier only. Without it OpenRouter also routes open-weight models to endpoints of other tiers.
+     */
+    static String withStandardTier(String body) {
+        try {
+            return LENIENT.writeValueAsString(((ObjectNode) LENIENT.readTree(body)).put("service_tier", "default"));
+        } catch (IOException | ClassCastException e) {
+            log.warn("Could not add the service tier to request body: {}", e.getClass().getSimpleName());
             return body;
         }
     }
@@ -1284,6 +1380,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             if (reasoningHandler != null) reasoningHandler.onProvider(provider);
         }
 
+        /** Run once, when the first part of an answer arrives (a provider took the request). */
+        volatile Runnable onAnswer;
+
         /** Q24 国际：OpenRouter 的生成 id 记到本轮标记下（只在内存里），之后按 id 查实扣金额。null = 不记。 */
         volatile String generationTag;
         /** 这条流来自直连 OpenRouter：读 usage.cost（dev-board#2512）。 */
@@ -1382,6 +1481,11 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
             }
             List<ChatCompletionChoice> choices = chunk.choices();
             if (choices != null && !choices.isEmpty()) {
+                Runnable answered = onAnswer;
+                if (answered != null) {
+                    onAnswer = null;
+                    answered.run();
+                }
                 Delta delta = choices.get(0).delta();
                 if (delta != null && delta.content() != null) {
                     if (!delta.content().isEmpty()) sawContent = true;

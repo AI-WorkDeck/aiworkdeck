@@ -25,12 +25,19 @@ public interface UserActivityLogRepository extends JpaRepository<UserActivityLog
             Long userId, LocalDateTime from, LocalDateTime to, Pageable pageable);
 
     // 保留窗口清理：该表此前没有 TTL/归档/@Scheduled 清理，行数随全量历史使用单调增长。
-    // 见 UserActivityLogService.purgeOld()。定时任务外层没有事务，事务开在这里；
-    // 一条语句直接删，不把到期行读进内存。
+    // 定时任务外层没有事务，事务开在这里；一条语句直接删，不把到期行读进内存。
+    /** 一般类型的到期行，见 UserActivityLogService.purgeOld()；{@code keptActionType} 另有期限，不在这里删。 */
     @Transactional
     @Modifying
-    @Query("delete from UserActivityLog a where a.timestamp < :cutoff")
-    int deleteByTimestampBefore(@Param("cutoff") LocalDateTime cutoff);
+    @Query("delete from UserActivityLog a where a.timestamp < :cutoff"
+            + " and (a.actionType is null or a.actionType <> :keptActionType)")
+    int deleteExpiredExcept(@Param("cutoff") LocalDateTime cutoff, @Param("keptActionType") String keptActionType);
+
+    /** 单独一种类型的到期行，见 SafetyRecordRetention.purgeCheckRecords()。 */
+    @Transactional
+    @Modifying
+    @Query("delete from UserActivityLog a where a.timestamp < :cutoff and a.actionType = :actionType")
+    int deleteExpired(@Param("cutoff") LocalDateTime cutoff, @Param("actionType") String actionType);
 
     /** 注销账号用：删本人的行，某一类动作除外。事务由注销流程提供。 */
     @Modifying

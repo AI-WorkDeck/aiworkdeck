@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import { createDesktopQuitGuard, registerQuitSave, unregisterQuitSave, flushQuitWorkbenches } from '../../src/utils/desktopQuitGuard.js'
 
 function setup(overrides = {}) {
@@ -120,4 +121,39 @@ test('registered workbench saves are removed on unregister', async t => {
   unregisterQuitSave(owner)
   assert.deepEqual(await flushQuitWorkbenches(), { failed: 0 })
   assert.deepEqual(calls, ['save'])
+})
+
+test('the quit message names what was not saved: documents, matter details, or both', async t => {
+  const documents = {}, matter = {}
+  t.after(() => { unregisterQuitSave(documents); unregisterQuitSave(matter) })
+  const say = async (docs, details) => {
+    registerQuitSave(documents, async () => ({ failed: docs }))
+    registerQuitSave(matter, async () => ({ failed: details }), { profile: true })
+    return (await setup({ flush: flushQuitWorkbenches }).guard.prepare()).error
+  }
+  assert.equal(await say(1, 0), 'saveFailed')
+  assert.equal(await say(0, 1), 'saveFailedProfile')
+  assert.equal(await say(0, 2), 'saveFailedProfile')
+  assert.equal(await say(2, 1), 'saveFailedBoth')
+  assert.equal(await say(0, 0), undefined)
+  // the second save, after the user confirmed, uses the same wording
+  let saves = 0
+  const late = setup({ flush: async () => (++saves === 2 ? { failed: 1, profile: 1 } : { failed: 0 }), confirm: async () => true })
+  assert.equal((await late.guard.prepare()).error, 'saveFailedProfile')
+  // a save that throws counts as its own kind
+  registerQuitSave(documents, async () => ({ failed: 0 }))
+  registerQuitSave(matter, async () => { throw new Error('x') }, { profile: true })
+  assert.equal((await setup({ flush: flushQuitWorkbenches }).guard.prepare()).error, 'saveFailedProfile')
+})
+
+test('all 20 languages carry the three wordings, each different', async () => {
+  const dir = new URL('../../src/locales/', import.meta.url)
+  const locales = readdirSync(dir).filter(d => /^[a-z]{2}-[A-Z]{2}$/.test(d))
+  assert.equal(locales.length, 20)
+  for (const locale of locales) {
+    const load = async name => (await import(new URL(`${locale}/${name}.js`, dir).href)).default.quitErrors
+    const q = { ...await load('admin'), ...await load('projects') }
+    assert.ok(q.saveFailed && q.saveFailedProfile && q.saveFailedBoth, locale)
+    assert.equal(new Set([q.saveFailed, q.saveFailedProfile, q.saveFailedBoth]).size, 3, locale)
+  }
 })

@@ -146,6 +146,18 @@ class PluginDevServiceTest {
     }
 
     @Test
+    void scaffoldIntoAPlaceHeldByAnOldFolderIsRefusedAndLeavesNothingHalfBuilt() {
+        when(projectFileService.isNameTaken(eq(PROJECT), any(), eq("demo-plugin"))).thenReturn(true);
+
+        String message = assertThrows(IllegalArgumentException.class,
+                () -> service.scaffold(PROJECT, USER, "demo-plugin", "演示插件")).getMessage();
+
+        assertTrue(message.contains("demo-plugin") && message.contains("回收站"), message);
+        assertEquals(List.of("插件开发"), nodes.values().stream().map(ProjectFile::getName).toList());
+        assertTrue(blobs.isEmpty());
+    }
+
+    @Test
     void scaffoldRejectsInvalidId() {
         assertThrows(IllegalArgumentException.class, () -> service.scaffold(PROJECT, USER, "Bad_ID", "x"));
         assertThrows(IllegalArgumentException.class, () -> service.scaffold(PROJECT, USER, "../evil", "x"));
