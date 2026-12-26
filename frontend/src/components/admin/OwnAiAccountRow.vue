@@ -22,7 +22,7 @@
     <view v-if="!expanded" class="own-ai-row">
       <view class="own-ai-name-col">
         <text class="own-ai-name">{{ displayName }}</text>
-        <text v-if="row.regionRestricted && !row.saved" class="own-ai-region-pill">
+        <text v-if="row.regionRestricted" class="own-ai-region-pill">
           {{ $t('admin.ownAi.regionTag') }}
         </text>
       </view>
@@ -531,7 +531,7 @@ export default {
 }
 
 .own-ai-name-col {
-  width: 180px;
+  width: 224px;
   flex-shrink: 0;
   min-width: 0;
   display: flex;
@@ -762,7 +762,7 @@ export default {
 }
 
 .own-ai-input {
-  flex: 1;
+  width: 100%;
   min-width: 0;
   height: 30px;
   padding: 0 10px;
@@ -771,6 +771,7 @@ export default {
   background: var(--awd-surface);
   color: var(--awd-text);
   font-size: 13px;
+  line-height: 28px;
   box-sizing: border-box;
 
   &:focus {
@@ -781,6 +782,11 @@ export default {
   &::placeholder {
     color: var(--awd-text-3);
   }
+}
+
+.own-ai-field-row .own-ai-input {
+  flex: 1;
+  width: auto;
 }
 
 .own-ai-custom-fields {

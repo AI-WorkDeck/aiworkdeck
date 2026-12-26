@@ -246,6 +246,16 @@ try {
   await page.screenshot({ path: path.join(OUT, 'settings-frosted.png'), fullPage: false })
 
   // Interactive verification: save a fake DeepSeek key, verify cleared & not leaked & not auto-switched
+  // First return to default Light theme for all follow-up light screenshots.
+  await page.evaluate((skin) => {
+    const el = document.documentElement
+    el.setAttribute('data-theme', 'light')
+    el.removeAttribute('data-skin')
+    el.removeAttribute('data-skin-texture')
+    for (const k of Object.keys(skin.roles.light)) el.style.removeProperty('--awd-' + k)
+  }, auroraSkin)
+  await new Promise((r) => setTimeout(r, 150))
+
   const fakeKey = 'sk-synthetic-ui-test-key-0001'
   await page.type('[data-own-ai-provider="deepseek"] .own-ai-input', fakeKey)
   await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="save"]')
@@ -265,18 +275,32 @@ try {
   assert.equal(afterSave.officialHasTag, true, 'saving a key must NOT auto-switch active account')
   assert.equal(afterSave.calls.length, 1)
 
+  const waitToastsClear = async () => {
+    await page.evaluate(() => {
+      document.querySelectorAll('.awd-toast-item, .awd-toast-container, .awd-toast, uni-toast').forEach((el) => el.remove())
+    })
+    await new Promise((r) => setTimeout(r, 150))
+  }
+
   // Switch to DeepSeek -> Models section updates to DeepSeek models
   await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="switch"]')
   await page.waitForFunction(() => document.querySelector('[data-own-ai-provider="deepseek"]').textContent.includes('当前使用'))
   assert.match(await page.$eval('.own-ai-root', (el) => el.textContent), /DeepSeek V4 Pro/)
+  await waitToastsClear()
 
-  // Clicking Remove on active DeepSeek shows replacement target bar first
+  // Screenshot 4: Full page while DeepSeek is active
+  await page.screenshot({ path: path.join(OUT, 'settings-deepseek-active.png'), fullPage: false })
+
+  // Screenshot 5: Removing the currently active account (shows replacement target picker)
   await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="remove"]')
   await page.waitForSelector('[data-own-ai-provider="deepseek"] .own-ai-remove-bar')
+  await waitToastsClear()
+  await page.screenshot({ path: path.join(OUT, 'settings-remove-active.png'), fullPage: false })
+
   await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="confirm-remove-active"]')
   await page.waitForFunction(() => document.querySelector('[data-own-ai-provider="official"]').textContent.includes('当前使用'))
 
-  // Open custom/Ollama row and verify Ollama Q&A-only notice appears
+  // Screenshot 6: Custom / Local Ollama expanded form (Ollama tab selected, Q&A-only note visible)
   await page.click('[data-own-ai-provider="custom"] [data-own-ai-action="add"]')
   await page.waitForSelector('[data-own-ai-provider="custom"] .own-ai-mode-tabs')
   await page.evaluate(() => {
@@ -284,6 +308,65 @@ try {
     tabs[1].click()
   })
   await page.waitForFunction(() => document.querySelector('[data-own-ai-provider="custom"]').textContent.includes('只能问答'))
+  await waitToastsClear()
+  await page.screenshot({ path: path.join(OUT, 'settings-custom-form.png'), fullPage: false })
+
+  // Close custom editor before narrow-window capture
+  await page.click('[data-own-ai-provider="custom"] [data-own-ai-action="cancel"]')
+  await page.waitForFunction(() => !document.querySelector('[data-own-ai-provider="custom"] .own-ai-editor'))
+
+  // Screenshot 7: Narrowest desktop window width (minWidth = 760px in desktop/main/main.js)
+  await page.setViewport({ width: 760, height: 900, deviceScaleFactor: 2 })
+  await waitToastsClear()
+  await page.screenshot({ path: path.join(OUT, 'settings-narrow.png'), fullPage: false })
+
+  // Screenshot 8: Real AwdInlineError + real toUserMessage + real zh-CN i18n in chat panel layout
+  // showing both "余额不足" (DeepSeek) and "密钥错误" (Claude).
+  await page.setViewport({ width: 520, height: 640, deviceScaleFactor: 2 })
+  await page.evaluate(async () => {
+    const vueUrl = performance.getEntriesByType('resource')
+      .map((r) => r.name)
+      .find((u) => /uni-h5-vue\/dist\/vue\.runtime\.esm\.js|\/vue\.js/.test(u))
+      || '/node_modules/@dcloudio/uni-h5-vue/dist/vue.runtime.esm.js'
+    const Vue = await import(vueUrl)
+    const [{ default: AwdInlineError }, { toUserMessage }, { i18n, t }] = await Promise.all([
+      import('/src/components/AwdInlineError.vue'),
+      import('/src/utils/userMessage.js'),
+      import('/src/i18n/index.js'),
+    ])
+    const host = document.createElement('div')
+    host.id = 'own-ai-chat-error-stage'
+    host.style.cssText = 'position:fixed;inset:0;z-index:99999;background:var(--awd-bg);padding:24px;display:flex;justify-content:center;align-items:flex-start;overflow:auto;font-family:var(--awd-font-sans);'
+    document.body.appendChild(host)
+
+    const balanceErr = toUserMessage('Stream Error: AI_OWN_ACCOUNT:deepseek:no_balance: DeepSeek 账户余额不足', { translate: t })
+    const keyErr = toUserMessage('Stream Error: AI_OWN_ACCOUNT:claude:invalid_key: Claude 拒绝了当前 API 密钥', { translate: t })
+
+    const app = Vue.createApp({
+      render() {
+        const bubble = (question, err) => Vue.h('div', {
+          style: 'display:flex;flex-direction:column;gap:10px;padding:16px;background:var(--awd-surface);border:1px solid var(--awd-border);border-radius:10px;',
+        }, [
+          Vue.h('div', {
+            style: 'align-self:flex-end;max-width:85%;padding:8px 12px;border-radius:10px;background:var(--awd-accent-soft);color:var(--awd-text);font-size:13px;line-height:1.5;',
+          }, question),
+          Vue.h(AwdInlineError, { error: err, actionable: true }),
+        ])
+        return Vue.h('div', {
+          style: 'width:380px;display:flex;flex-direction:column;gap:16px;',
+        }, [
+          Vue.h('div', { style: 'font-size:13px;font-weight:600;color:var(--awd-text-2);' }, '对话出错提示（余额不足 / 密钥错误）'),
+          bubble('请帮我核查这份股权转让协议的违约金条款。', balanceErr),
+          bubble('把刚才的审查意见整理成给客户的邮件。', keyErr),
+        ])
+      },
+    })
+    app.use(i18n)
+    app.mount(host)
+  })
+  await page.waitForSelector('#own-ai-chat-error-stage .awd-inline-error')
+  await new Promise((r) => setTimeout(r, 250))
+  await page.screenshot({ path: path.join(OUT, 'chat-own-ai-errors.png'), fullPage: false })
 
   assert.deepEqual(pageErrors, [], `unexpected page errors: ${pageErrors.join('; ')}`)
   fs.writeFileSync(
@@ -291,14 +374,27 @@ try {
     JSON.stringify({
       ok: true,
       pageErrors,
-      screenshots: ['settings-light.png', 'settings-dark.png', 'settings-frosted.png'],
+      screenshots: [
+        'settings-light.png',
+        'settings-dark.png',
+        'settings-frosted.png',
+        'settings-deepseek-active.png',
+        'settings-remove-active.png',
+        'settings-custom-form.png',
+        'settings-narrow.png',
+        'chat-own-ai-errors.png',
+      ],
       verified: [
         'Light, dark, and frosted-glass visual renders',
+        '2-row Models section (默认模型 / 后台小任务) with 自动 and human-readable model name',
+        'Region pill 服务地区不含中国大陆 visible on both Claude (even after save) and OpenAI',
         'Inline DeepSeek key save -> immediate clear, not in DOM/localStorage, shows 已保存 only',
         'Save does not auto-switch active account',
         'Switch to DeepSeek updates Models card to DeepSeek models',
         'Remove active account prompts replacement target, switches first, then clears',
         'Local Ollama preset shows Q&A-only notice',
+        'Narrowest desktop window width (760px) responsive layout',
+        'Real AwdInlineError chat cards for own-AI no_balance and invalid_key',
       ],
     }, null, 2)
   )

@@ -511,13 +511,27 @@ test('all 20 locales include every ownAi error key and action, and zh-CN states 
 
   const zhAdminSrc = fs.readFileSync(path.join(localesRoot, 'zh-CN/admin.js'), 'utf8').replace(/^\s*export\s+default\s*/m, 'return ')
   const zhAdmin = new Function(zhAdminSrc)()
+  assert.equal(zhAdmin.followBuiltIn, '自动')
+  assert.equal(zhAdmin.inheritAux, '自动')
+  assert.equal(zhAdmin.effectiveDefaultModel, '现在用 {model}')
+  assert.equal(zhAdmin.ownAi.regionTag, '服务地区不含中国大陆')
   assert.match(zhAdmin.ownAi.ollamaAskOnlyNote, /只能问答.*不能.*改文件/)
   assert.match(zhAdmin.ownAi.regionRestrictedNote, /中国大陆/)
   assert.match(zhAdmin.ownAi.officialBillingFooter, /联网搜索.*扫描识别.*语音听写.*手机助理.*沟通助手.*客户问答助手/)
 
+  // Region pill stays visible on Claude even after saving a key
+  const rowSrc = readSrc('components/admin/OwnAiAccountRow.vue')
+  assert.match(rowSrc, /v-if="row\.regionRestricted" class="own-ai-region-pill"/)
+
+  // Official models card shows only 2 rows (defaultModel + auxTask), while keeping subagentModel persisted in form.ai
+  const adminSrc = readSrc('components/admin/AdminPane.vue')
+  const officialSlot = adminSrc.slice(adminSrc.indexOf('<template #official-models>'), adminSrc.indexOf('</template>', adminSrc.indexOf('<template #official-models>')))
+  assert.equal((officialSlot.match(/<SettingsRow /g) || []).length, 2, 'Models section must have exactly 2 rows')
+  assert.ok(!officialSlot.includes('subagentModelLabel'), 'subagentModel row must not be shown separately')
+  assert.ok(adminSrc.includes('this.form.ai.subagentModel = data.ai.subagentModel'), 'existing subagentModel must be preserved')
+
   // Scope guardrail: no ChatGPT plan or Claude plan sign-in entry in our new UI
   const secSrc = readSrc('components/admin/OwnAiAccountsSection.vue')
-  const rowSrc = readSrc('components/admin/OwnAiAccountRow.vue')
   for (const src of [secSrc, rowSrc]) {
     assert.doesNotMatch(src, /ChatGPT\s*套餐|Claude\s*套餐|Sign in with ChatGPT/i)
   }

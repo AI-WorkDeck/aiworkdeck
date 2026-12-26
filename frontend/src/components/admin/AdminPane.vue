@@ -134,20 +134,13 @@
                       @change="onModelPick('defaultModel', $event)"
                     />
                   </SettingsRow>
-                  <SettingsRow :label="$t('admin.auxModelLabel')" :hint="$t('admin.auxModelNote')">
+                  <!-- 收成「默认模型」与「后台小任务」两行；已保存的 form.ai.subagentModel 仍随 loadConfig/handleSave 原样保留生效 -->
+                  <SettingsRow :label="$t('admin.ownAi.auxTaskLabel')" :hint="$t('admin.ownAi.auxTaskHint')">
                     <AwdSelect
                       class="mode-picker"
                       :range="modelLabels('auxModel')"
                       :value="modelIndex('auxModel')"
                       @change="onModelPick('auxModel', $event)"
-                    />
-                  </SettingsRow>
-                  <SettingsRow :label="$t('admin.subagentModelLabel')" :hint="$t('admin.subagentModelNote')">
-                    <AwdSelect
-                      class="mode-picker"
-                      :range="modelLabels('subagentModel')"
-                      :value="modelIndex('subagentModel')"
-                      @change="onModelPick('subagentModel', $event)"
                     />
                   </SettingsRow>
               </SettingsSection>
@@ -1682,7 +1675,10 @@ export default {
     // 两者不一致时把对话框的实际选择一并写出来，看设置页核对费用的人才拿得到真话。
     defaultModelHint() {
       const lines = []
-      if (this.catalogDefaultModel) lines.push(this.$t('admin.effectiveDefaultModel', { model: this.catalogDefaultModel }))
+      if (this.catalogDefaultModel) {
+        const defHit = this.catalogModels.find((m) => m.id === this.catalogDefaultModel)
+        lines.push(this.$t('admin.effectiveDefaultModel', { model: (defHit && defHit.name) || this.catalogDefaultModel }))
+      }
       const picked = this.composerModelId
       if (picked === 'auto') {
         lines.push(this.$t('admin.composerAutoOverride'))

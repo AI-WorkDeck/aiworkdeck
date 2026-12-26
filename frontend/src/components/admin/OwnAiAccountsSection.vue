@@ -590,8 +590,8 @@ export default {
 }
 
 .own-ai-model-control {
-  flex: 0 1 280px;
-  min-width: 180px;
+  flex: 0 1 380px;
+  min-width: 200px;
   display: flex;
   align-items: center;
   justify-content: flex-end;
