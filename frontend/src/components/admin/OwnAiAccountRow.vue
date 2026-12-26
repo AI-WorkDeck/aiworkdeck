@@ -213,7 +213,7 @@
           autocomplete="new-password"
           autocapitalize="off"
           :spellcheck="false"
-          dir="ltr"
+          :dir="draftKey ? 'ltr' : 'auto'"
           :disabled="busy"
           :value="draftKey"
           :placeholder="keyPlaceholder"
@@ -252,7 +252,7 @@
             autocomplete="off"
             autocapitalize="off"
             :spellcheck="false"
-            dir="ltr"
+            :dir="draftBaseUrl ? 'ltr' : 'auto'"
             :disabled="busy"
             :value="draftBaseUrl"
             :placeholder="customMode === 'ollama' ? defaultOllamaUrl : $t('admin.ownAi.baseUrlPlaceholder')"
@@ -268,7 +268,7 @@
             autocomplete="off"
             autocapitalize="off"
             :spellcheck="false"
-            dir="ltr"
+            :dir="draftModel ? 'ltr' : 'auto'"
             :disabled="busy"
             :value="draftModel"
             :placeholder="customMode === 'ollama' ? $t('admin.ownAi.ollamaModelPlaceholder') : $t('admin.ownAi.customModelPlaceholder')"
@@ -287,7 +287,7 @@
             autocomplete="new-password"
             autocapitalize="off"
             :spellcheck="false"
-            dir="ltr"
+            :dir="draftKey ? 'ltr' : 'auto'"
             :disabled="busy"
             :value="draftKey"
             :placeholder="isLoopbackDraft ? $t('admin.ownAi.keyOptionalPlaceholder') : (canReuseCustomKey ? $t('admin.ownAi.keyKeepExistingPlaceholder') : $t('admin.ownAi.keyCustomPlaceholder'))"
@@ -611,7 +611,7 @@ export default {
 }
 
 .own-ai-name-col {
-  width: 224px;
+  width: 252px;
   flex-shrink: 0;
   min-width: 0;
   display: flex;
@@ -861,6 +861,7 @@ export default {
 
   &::placeholder {
     color: var(--awd-text-3);
+    unicode-bidi: plaintext;
   }
 }
 
