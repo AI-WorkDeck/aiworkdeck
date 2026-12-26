@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { JSDOM } from 'jsdom'
-import { compileTemplate, parse as parseSfc } from 'vue/compiler-sfc'
+import { compileScript, compileTemplate, parse as parseSfc } from 'vue/compiler-sfc'
 
 const sharedDom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>')
 globalThis.window = sharedDom.window
@@ -34,6 +34,7 @@ import {
   buildOwnAiRows,
   removalReplacementTargets,
   parseOwnAiError,
+  ownAiProviderDisplayName,
   desktopCodeToErrorKey,
   backendReasonToErrorKey,
   isLoopbackBaseUrl,
@@ -75,11 +76,22 @@ function compileSfcComponent(relPath, deps = {}) {
 // Load real zh-CN translations so UI assertions check actual plain-language copy
 const zhAdmin = new Function(readSrc('locales/zh-CN/admin.js').replace(/^\s*export\s+default\s*/m, 'return '))()
 const zhErrors = new Function(readSrc('locales/zh-CN/errors.js').replace(/^\s*export\s+default\s*/m, 'return '))()
+const zhChat = new Function(readSrc('locales/zh-CN/chat.js').replace(/^\s*export\s+default\s*/m, 'return '))()
 const zhCommon = new Function(readSrc('locales/zh-CN/common.js').replace(/^\s*export\s+default\s*/m, 'return '))()
+const enAdmin = new Function(readSrc('locales/en-US/admin.js').replace(/^\s*export\s+default\s*/m, 'return '))()
+const enChat = new Function(readSrc('locales/en-US/chat.js').replace(/^\s*export\s+default\s*/m, 'return '))()
 
 function translateZh(key, params = {}) {
   const parts = String(key).split('.')
-  let cur = parts[0] === 'admin' ? zhAdmin : parts[0] === 'errors' ? zhErrors : parts[0] === 'common' ? zhCommon : null
+  let cur = parts[0] === 'admin' ? zhAdmin : parts[0] === 'errors' ? zhErrors : parts[0] === 'chat' ? zhChat : parts[0] === 'common' ? zhCommon : null
+  for (let i = 1; cur && i < parts.length; i++) cur = cur[parts[i]]
+  if (typeof cur !== 'string') return key
+  return cur.replace(/\{(\w+)\}/g, (_, k) => (params && params[k] != null ? String(params[k]) : `{${k}}`))
+}
+
+function translateEn(key, params = {}) {
+  const parts = String(key).split('.')
+  let cur = parts[0] === 'admin' ? enAdmin : parts[0] === 'chat' ? enChat : null
   for (let i = 1; cur && i < parts.length; i++) cur = cur[parts[i]]
   if (typeof cur !== 'string') return key
   return cur.replace(/\{(\w+)\}/g, (_, k) => (params && params[k] != null ? String(params[k]) : `{${k}}`))
@@ -679,5 +691,193 @@ test('Screenshot-review copy rules: API-key disambiguation, no duplicate status/
     assert.doesNotMatch(a.ownAi.regionRestrictedNote, /\{provider\}\s+[\u3040-\u9fff]/, `${loc} regionRestrictedNote has extra space`)
     assert.doesNotMatch(e.ownAiPlanUsageLimit, /\{provider\}\s+[\u3040-\u9fff]/, `${loc} ownAiPlanUsageLimit has extra space`)
     assert.doesNotMatch(e.ownAiPlanSignedOut, /\{provider\}\s+[\u3040-\u9fff]/, `${loc} ownAiPlanSignedOut has extra space`)
+  }
+})
+
+// ---- 5. Item 7 (INTERFACE.md §7): ChatGPT Plan & Claude Plan names in official_image card and retry modal ----
+
+function compileQuestionCardForPlans() {
+  const relPath = 'components/AgentMessage/QuestionCard.vue'
+  const source = readSrc(relPath)
+  const { descriptor } = parseSfc(source, { filename: relPath })
+  const compiledScript = compileScript(descriptor, { id: 'qcard-plans-test', inlineTemplate: false })
+  const tpl = compileTemplate({
+    source: descriptor.template.content,
+    filename: relPath,
+    id: 'qcard-plans-test',
+    compilerOptions: { bindingMetadata: compiledScript.bindings },
+  })
+  assert.deepEqual(tpl.errors, [], 'QuestionCard template compile errors')
+  const renderBody = tpl.code
+    .replace(/^import \{([\s\S]*?)\} from "vue"$/m, 'const {$1} = Vue')
+    .replace(/import \{([\s\S]*?)\} from "vue"/g, 'const {$1} = Vue')
+    .replace(/\bas\b/g, ':')
+    .replace('export function render', 'function render')
+  const render = new Function('Vue', renderBody + '\nreturn render')(Vue)
+  const scriptBody = compiledScript.content
+    .replace(/^\s*import[\s\S]*?from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
+    .replace(/export\s+default\s+/, 'return ')
+  const MarkdownPreview = { name: 'MarkdownPreview', props: ['content'], template: '<div class="md-stub">{{ content }}</div>' }
+  const comp = new Function(
+    'computed', 'nextTick', 'ref', 'watch', 'MarkdownPreview', 'humanizeToolNames',
+    scriptBody
+  )(Vue.computed, Vue.nextTick, Vue.ref, Vue.watch, MarkdownPreview, (s) => s)
+  comp.render = render
+  return comp
+}
+
+test('Item 7 (Card): official_image QuestionCard displays ChatGPT 套餐 and Claude 套餐 accurately for 2-button and 3-button flows', async () => {
+  const QCard = compileQuestionCardForPlans()
+  const cases = [
+    {
+      provider: 'chatgpt-plan',
+      expectedName: 'ChatGPT 套餐',
+      options: ['用官方 AI 做这一次（从余额扣费）', '换账户'],
+      descriptions: ['这次的内容会发给官方 AI；只对这一次有效', '打开设置，由你来选；现在什么都不会改'],
+    },
+    {
+      provider: 'claude-plan',
+      expectedName: 'Claude 套餐',
+      options: ['用官方 AI 做这一次（从余额扣费）', '换账户', '让 AI 在打开的 PPT 里逐页写'],
+      descriptions: ['这次的内容会发给官方 AI；只对这一次有效', '打开设置，由你来选；现在什么都不会改', '用你自己的账户，没有 AI 配图'],
+    },
+  ]
+
+  for (const c of cases) {
+    const planLabel = ownAiProviderDisplayName(c.provider, translateZh)
+    assert.equal(planLabel, c.expectedName)
+    const root = sharedDom.window.document.createElement('div')
+    sharedDom.window.document.body.appendChild(root)
+    const answers = []
+    const app = Vue.createApp({
+      render() {
+        return Vue.h(QCard, {
+          kind: 'ask_user',
+          questionId: `ask-${c.provider}`,
+          header: '图片生成',
+          text: `用你自己的 ${planLabel} 账户，暂时不能在这里生成图片。要怎么做？`,
+          options: c.options,
+          descriptions: c.descriptions,
+          allowOther: false,
+          multiSelect: false,
+          confirmKind: 'official_image',
+          actionable: true,
+          answered: false,
+          answer: null,
+          onAnswer: (payload) => answers.push(payload),
+        })
+      },
+    })
+    app.config.globalProperties.$t = (k) => (k === 'assignments.confirmCard.cancelled' ? '已取消' : k)
+    app.config.warnHandler = () => {}
+    app.mount(root)
+    await Vue.nextTick()
+
+    assert.equal(root.querySelector('.q-confirm-actions'), null, `${c.provider} card must use normal option layout`)
+    assert.ok(root.textContent.includes(c.expectedName), `card must display ${c.expectedName}`)
+    assert.ok(!root.textContent.includes(c.provider), `card must not leak raw provider id ${c.provider}`)
+    const choices = [...root.querySelectorAll('.q-choice')]
+    assert.equal(choices.length, c.options.length)
+    choices[1].click()
+    await Vue.nextTick()
+    assert.equal(answers.length, 1)
+    assert.equal(answers[0].confirmKind, 'official_image')
+    assert.deepEqual(answers[0].selected, ['换账户'])
+
+    app.unmount()
+    root.remove()
+  }
+})
+
+test('Item 7 (Modal): retryMissingPages 409 official_image_required resolves ChatGPT 套餐 and Claude 套餐 in zh-CN and en-US', async () => {
+  const { extractOfficialImageRetryRequired, isOfficialPermitInvalid } = await import('../../src/utils/officialImageConfirm.js')
+  const chat = readSrc('components/ChatInterface.vue')
+  const start = chat.indexOf('    const officialImageRetryDialog = ref(null)')
+  const end = chat.indexOf('    // --- Rollback Functions ---', start)
+  assert.ok(start > 0 && end > start, 'must locate retryMissingPages block')
+  const blockSrc = chat.slice(start, end)
+
+  const planCases = [
+    { provider: 'chatgpt-plan', zhName: 'ChatGPT 套餐', enName: 'ChatGPT Plan', permit: 'permit-gpt-plan-1' },
+    { provider: 'claude-plan', zhName: 'Claude 套餐', enName: 'Claude Plan', permit: 'permit-claude-plan-1' },
+  ]
+
+  for (const pc of planCases) {
+    // zh-CN modal resolution + one-shot permit delivery
+    const retryCalls = []
+    const openedSettings = []
+    let nextHandler = async () => {
+      throw Object.assign(new Error('official image required'), {
+        status: 409,
+        reason: 'official_image_required',
+        officialPermit: pc.permit,
+        provider: pc.provider,
+      })
+    }
+    const hZh = new Function(
+      'ref', 'reactive', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
+      'extractOfficialImageRetryRequired', 'isOfficialPermitInvalid', 'ownAiProviderDisplayName',
+      `${blockSrc}\nreturn { retryMissingPages, officialImageRetryDialog, confirmOfficialImageRetry, switchAccountFromOfficialImageRetry, cancelOfficialImageRetry }`
+    )(
+      Vue.ref, Vue.reactive,
+      { showModal: (o) => o.success({ confirm: true }), showToast: () => {} },
+      translateZh,
+      async (body) => { retryCalls.push(JSON.parse(JSON.stringify(body))); return nextHandler(body) },
+      (p) => openedSettings.push(p ?? ''),
+      extractOfficialImageRetryRequired,
+      isOfficialPermitInvalid,
+      ownAiProviderDisplayName
+    )
+
+    const bubble = Vue.reactive({
+      pptRetry: { state: 'idle', error: '', body: { conversationId: 'c-plan', projectId: 'p1', fileId: 99, exportEditable: false } },
+    })
+    await hZh.retryMissingPages(bubble)
+    assert.ok(hZh.officialImageRetryDialog.value, `409 must open modal for ${pc.provider}`)
+    assert.equal(hZh.officialImageRetryDialog.value.providerName, pc.zhName)
+    const renderedZh = translateZh('chat.officialImageRetryBody', { provider: hZh.officialImageRetryDialog.value.providerName })
+    assert.ok(renderedZh.includes(pc.zhName), `zh-CN modal body must include ${pc.zhName}, got: ${renderedZh}`)
+    assert.ok(!renderedZh.includes(pc.provider), `zh-CN modal body must not leak raw id ${pc.provider}`)
+
+    // Confirm once -> sends permit at most once
+    retryCalls.length = 0
+    nextHandler = async () => ({ status: 'started' })
+    await Promise.all([hZh.confirmOfficialImageRetry(), hZh.confirmOfficialImageRetry()])
+    assert.equal(retryCalls.length, 1)
+    assert.equal(retryCalls[0].officialPermit, pc.permit)
+    assert.equal(hZh.officialImageRetryDialog.value, null)
+
+    // en-US modal resolution + Switch account does not POST
+    const hEn = new Function(
+      'ref', 'reactive', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
+      'extractOfficialImageRetryRequired', 'isOfficialPermitInvalid', 'ownAiProviderDisplayName',
+      `${blockSrc}\nreturn { retryMissingPages, officialImageRetryDialog, confirmOfficialImageRetry, switchAccountFromOfficialImageRetry, cancelOfficialImageRetry }`
+    )(
+      Vue.ref, Vue.reactive,
+      { showModal: (o) => o.success({ confirm: true }), showToast: () => {} },
+      translateEn,
+      async () => {
+        throw Object.assign(new Error('official image required'), {
+          status: 409,
+          reason: 'official_image_required',
+          officialPermit: pc.permit,
+          provider: pc.provider,
+        })
+      },
+      (p) => openedSettings.push(p ?? ''),
+      extractOfficialImageRetryRequired,
+      isOfficialPermitInvalid,
+      ownAiProviderDisplayName
+    )
+    const bubbleEn = Vue.reactive({
+      pptRetry: { state: 'idle', error: '', body: { conversationId: 'c-plan', projectId: 'p1', fileId: 99, exportEditable: false } },
+    })
+    await hEn.retryMissingPages(bubbleEn)
+    assert.equal(hEn.officialImageRetryDialog.value.providerName, pc.enName)
+    const renderedEn = translateEn('chat.officialImageRetryBody', { provider: hEn.officialImageRetryDialog.value.providerName })
+    assert.ok(renderedEn.includes(pc.enName), `en-US modal body must include ${pc.enName}, got: ${renderedEn}`)
+    hEn.switchAccountFromOfficialImageRetry()
+    assert.equal(hEn.officialImageRetryDialog.value, null)
+    assert.deepEqual(openedSettings, [''])
   }
 })

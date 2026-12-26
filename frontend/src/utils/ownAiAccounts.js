@@ -419,7 +419,7 @@ export function parseOwnAiError(rawText) {
 
 /** Resolve a human-readable provider name using optional translator `tr`. */
 export function ownAiProviderDisplayName(provider, tr) {
-  const p = String(provider || '').toLowerCase()
+  const p = String(provider || '').trim().toLowerCase()
   if (p === 'chatgpt-plan') return typeof tr === 'function' ? tr('admin.ownAi.providerChatgptPlan') : 'ChatGPT Plan'
   if (p === 'claude-plan') return typeof tr === 'function' ? tr('admin.ownAi.providerClaudePlan') : 'Claude Plan'
   if (PROVIDER_FIXED_NAMES[p]) return PROVIDER_FIXED_NAMES[p]
