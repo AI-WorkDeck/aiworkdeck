@@ -360,6 +360,48 @@ public class ProjectFileService {
                 content, metaJson);
     }
 
+    /**
+     * 欢迎页的示例文件落在根目录。上次那份（原名或加过编号）还一字未动就直接给回去，改过才另建一份，
+     * 用户改过的内容不会被盖掉（dev-board#2750）。
+     */
+    @Transactional
+    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long userId) {
+        for (ProjectFile file : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(projectId, null)) {
+            if (isUntouchedSample(file, sample)) return file;
+        }
+        return createFileWithContent(projectId, null, sample.fileName(), sample.fileType(), userId,
+                ConflictPolicy.RENAME, sample.content(), null);
+    }
+
+    /** 没做成的示例文件不留下。内容改过、改了名或已经不在的一律不动。返回是否删了。 */
+    @Transactional
+    public boolean removeUntouchedSample(Long projectId, Long fileId, Long userId) {
+        ProjectFile file = projectFileRepository.findById(fileId).orElse(null);
+        if (file == null || !Objects.equals(projectId, file.getProjectId()) || file.getParentId() != null
+                || Boolean.TRUE.equals(file.getIsDeleted())
+                || java.util.Arrays.stream(com.checkba.storage.SampleDocuments.values()).noneMatch(s -> isUntouchedSample(file, s))) {
+            return false;
+        }
+        permDelete(fileId, userId);
+        signalChange(projectId, userId);
+        return true;
+    }
+
+    private boolean isUntouchedSample(ProjectFile file, com.checkba.storage.SampleDocuments sample) {
+        if (Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getFilePath())
+                || StringUtils.hasText(file.getExternalPath())) return false;
+        String name = sample.fileName();
+        int dot = name.lastIndexOf('.');
+        if (!file.getName().matches(java.util.regex.Pattern.quote(name.substring(0, dot)) + "( \\(\\d+\\))?"
+                + java.util.regex.Pattern.quote(name.substring(dot)))) return false;
+        try {
+            return contentEquals(file.getFilePath(), sample.content());
+        } catch (java.io.IOException | RuntimeException e) {
+            log.warn("Sample file could not be compared, treating it as changed: fileId={}", file.getId(), LogSafe.trace(e));
+            return false;
+        }
+    }
+
     /** 登记一份已经写在 filePath 上的文件；metaJson 与文件行同一次保存（手机影像、跨设备投送落盘用）。 */
     @Transactional
     public ProjectFile registerFile(Long projectId, Long parentId, String name, String fileType, Long fileSize,

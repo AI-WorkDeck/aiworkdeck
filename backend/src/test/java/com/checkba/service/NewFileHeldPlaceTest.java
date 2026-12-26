@@ -320,6 +320,52 @@ class NewFileHeldPlaceTest {
                 () -> { if (recycledId != null) assertArrayEquals(oldBytes, restored, "the restored plan holds the old bytes"); });
     }
 
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("示例文件：没动过的那份再用一次，改过的留着、另建一份")
+    void anUntouchedSampleIsUsedAgain(Kind kind) throws Exception {
+        setUp(kind, false);
+        var contract = com.checkba.storage.SampleDocuments.CONTRACT;
+        ProjectFile first = tx(() -> service.createSample(projectId, contract, USER));
+        assertEquals(first.getId(), tx(() -> service.createSample(projectId, contract, USER)).getId());
+        assertEquals(1, liveFiles().size());
+
+        storage.save(first.getFilePath(), new ByteArrayInputStream(OLD_TEXT));
+        ProjectFile second = tx(() -> service.createSample(projectId, contract, USER));
+        assertEquals(numbered(contract.fileName()), second.getName());
+        assertArrayEquals(OLD_TEXT, bytes(first.getFilePath()), "the user's changes stay");
+        assertEquals(second.getId(), tx(() -> service.createSample(projectId, contract, USER)).getId(), "a numbered one counts too");
+
+        // The same bytes under a name of the user's own are the user's
+        tx(() -> service.rename(second.getId(), "我的合同.docx", USER));
+        assertNotEquals(second.getId(), tx(() -> service.createSample(projectId, contract, USER)).getId());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Kind.class)
+    @DisplayName("没做成的示例文件：只收走一字未动的那份，再来一次还是原名；用户的文件一律不删")
+    void onlyAnUntouchedSampleIsRemoved(Kind kind) throws Exception {
+        setUp(kind, false);
+        var scan = com.checkba.storage.SampleDocuments.SCAN;
+        for (int i = 0; i < 2; i++) {
+            ProjectFile sample = tx(() -> service.createSample(projectId, scan, USER));
+            assertEquals(scan.fileName(), sample.getName());
+            assertFalse(tx(() -> service.removeUntouchedSample(projectId + 1, sample.getId(), USER)), "another project");
+            assertTrue(tx(() -> service.removeUntouchedSample(projectId, sample.getId(), USER)));
+            assertNull(bytes(sample.getFilePath()));
+            assertTrue(liveFiles().isEmpty());
+            assertFalse(tx(() -> service.removeUntouchedSample(projectId, sample.getId(), USER)), "already gone");
+        }
+        ProjectFile own = seed("合同.pdf", "pdf", scan.content());
+        ProjectFile changed = tx(() -> service.createSample(projectId, scan, USER));
+        storage.save(changed.getFilePath(), new ByteArrayInputStream(OLD_TEXT));
+        for (ProjectFile file : List.of(own, changed)) {
+            assertFalse(tx(() -> service.removeUntouchedSample(projectId, file.getId(), USER)), file.getName());
+            assertNotNull(bytes(file.getFilePath()));
+        }
+        assertEquals(2, liveFiles().size());
+    }
+
     static Stream<Arguments> failedCreations() {
         return Stream.of(Action.WRITE_FILE, Action.WRITE_FILE_IN_FOLDER).flatMap(action ->
                 Stream.of(null, Old.RECYCLED, Old.UNREGISTERED).flatMap(old ->

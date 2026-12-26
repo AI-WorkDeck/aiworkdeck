@@ -3,7 +3,7 @@
 // Runs the first tasks of the Welcome tab (components/welcome/firstTasks.js) in the user's scratch
 // workspace, with the same chat, editor and text recognition as any other work. When the result is
 // there, one line offers the same thing with the user's own file. `this` is the workbench page.
-import { createSampleFile } from '@/services/api.js'
+import { createSampleFile, removeSampleFile } from '@/services/api.js'
 import { requireAccount } from '@/utils/requireAccount.js'
 import { errorText } from '@/utils/errorToast.js'
 import { uniStorage } from '@/utils/uniStorage.js'
@@ -45,7 +45,10 @@ export default {
         this.firstTask = { kind, fileId: null, conversation: null, sawRun: false, done: false, failed: false, left: [] }
         task = this.firstTask
         let file = null
+        let had = null
         if (kind !== 'law') {
+          await this.loadChatWorkspaceFiles()
+          had = new Set(this.chatWorkspaceFiles.map(f => String(f.id)))
           const res = await createSampleFile(this.projectId, kind)
           file = (res && res.data) || res
           task.fileId = String(file.id)
@@ -53,7 +56,7 @@ export default {
           if (this.$refs.fileTree?.loadFiles) await this.$refs.fileTree.loadFiles()
         }
         if (this.firstTask !== task) return
-        if (kind === 'scan') await this.runScanSample(task, file)
+        if (kind === 'scan') await this.runScanSample(task, file, !had.has(task.fileId))
         else if (kind === 'contract') await this.runContractSample(task, file)
         else await this.sendFirstTask(task, this.$t('welcome.firstLawPrompt'))
       } catch (error) {
@@ -80,12 +83,27 @@ export default {
       return true
     },
 
-    async runScanSample(task, file) {
-      const before = this.chatWorkspaceFiles.length
+    async runScanSample(task, file, isNew) {
+      const { projectId } = this
+      const before = new Set(this.chatWorkspaceFiles.map(f => String(f.id)))
       await this.onExplorerOcr({ action: 'layoutDocx', items: [file] })
+      if (String(this.projectId) !== String(projectId)) return this.settleFirstTask(task, false)
       await this.loadChatWorkspaceFiles()
-      // Declined or failed: nothing was made, and the recognition dialog has said why
-      this.settleFirstTask(task, this.chatWorkspaceFiles.length > before)
+      const made = this.chatWorkspaceFiles.some(f => !before.has(String(f.id)))
+      // Cancelled, declined or failed: nothing was made, so the sample put in for it goes too
+      if (!made && isNew) await this.takeBackSample(projectId, file)
+      this.settleFirstTask(task, made)
+    },
+
+    /** The server removes it only while it is still exactly the sample. Left behind, the next try uses it again. */
+    async takeBackSample(projectId, file) {
+      try {
+        const res = await removeSampleFile(projectId, file.id)
+        if (!(res?.data || res)?.removed || String(this.projectId) !== String(projectId)) return
+        this.handleFileDeleted({ ids: [file.id] })
+        await this.loadChatWorkspaceFiles()
+        if (this.$refs.fileTree?.loadFiles) await this.$refs.fileTree.loadFiles()
+      } catch (e) { console.warn('[FirstTask] The sample could not be removed', e) }
     },
 
     async runContractSample(task, file) {

@@ -1174,6 +1174,7 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
   ③ 请求文案刻意不含 contract-review 的触发词（整份审查要好几分钟）、只要最关键的几条出处（每次查法条都是付费调用），非中文版写明准据法
   （不写时 AI 实测给纽约州法合同引了中国民法典）。改文案要拿真模型重跑一遍，看时间、花费和出处。
   示例文件在 `backend/src/main/resources/samples/`（内容全部虚构），由 `scripts/samples/` 生成，`POST /api/projects/{id}/files/sample` 落进工作区。
+  上次那份一字未动就直接再用，改过才另建；扫描件没出结果时 `DELETE …/files/sample/{fileId}` 收走这次放进去的那份，服务端比对字节，动过的不删。
 - 「启动时显示欢迎页」本机键 `awd_welcome_show_on_startup`（默认开）；匿名统计提示只在 `/api/telemetry/settings` 任一开关为真时出现，
   点击开设置的 `telemetry` 栏，「×」关掉后写 `awd_welcome_telemetry_notice_dismissed` 不再出现。
 - 入口：无项目态启动自动开；菜单「帮助 → 欢迎」（`help.welcome` → `wb:openWelcome` → `menuCommands` 的 `openWelcome`）；空态链接。

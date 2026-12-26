@@ -2866,6 +2866,11 @@ export function createSampleFile(projectId, kind) {
   return request({ url: `/api/projects/${projectId}/files/sample`, method: 'POST', data: { kind } })
 }
 
+// 示例没做成时收走刚放进去的那份；服务端只删内容没动过的示例文件 → { removed }
+export function removeSampleFile(projectId, fileId) {
+  return request({ url: `/api/projects/${projectId}/files/sample/${fileId}`, method: 'DELETE' })
+}
+
 // 取消本批识别：服务端在下一页上传前停下，取消后不再落盘
 export function cancelProjectFileOcr(projectId, jobId) {
   return request({

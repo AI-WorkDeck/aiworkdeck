@@ -16,7 +16,8 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
   const uniStorage = { getStorageSync: k => store.get(k) ?? '', setStorageSync: (k, v) => store.set(k, v) }
   const deps = {
     ...firstTasks, uniStorage,
-    createSampleFile: async (id, kind) => { log.push(['sample', id, kind]); return { data: { id: 7, name: `${kind}.docx` } } },
+    createSampleFile: async (id, kind) => { log.push(['sample', id, kind]); const file = { id: 7, name: `${kind}.docx` }; if (!page.chatWorkspaceFiles.some(f => f.id === 7)) page.chatWorkspaceFiles.push(file); return { data: file } },
+    removeSampleFile: async (id, fileId) => { log.push(['remove', id, fileId]); page.chatWorkspaceFiles = page.chatWorkspaceFiles.filter(f => f.id !== fileId); return { code: 0, removed: true } },
     requireAccount: async () => account, errorText: (e, text) => text,
     uni: { showToast: ({ title }) => log.push(['toast', title]) },
     Date: { now: () => clock.now },
@@ -40,6 +41,7 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
     switchViewMode: async () => { page.switched = true; if (!page.hasProject) { page.hasProject = true; page.isScratchWorkspace = scratch } return true },
     handleChatSidebarNewChat: () => { chat.currentConversationId = null; chat.answer = ''; chat.text = '' }, // swaps the box too
     loadChatWorkspaceFiles: async () => {},
+    handleFileDeleted: ({ ids }) => { log.push(['close', ...ids]) },
     openFile: (f) => { page.leftFiles.push(f); page.currentActiveTab = f; log.push(['open', f.name]) },
     onExplorerOcr: async () => { if (page.ready) page.chatWorkspaceFiles.push({ id: 8, name: 'x.docx' }) },
     getLibreExecutorMap: () => (page.ready ? { 'left:7': 'editor' } : {}),
@@ -230,10 +232,38 @@ test('10: the own contract must be a Word file; a scan may be a PDF', () => {
   assert.deepEqual([accept.contract, accept.scan.includes('.pdf')], ['.docx,.doc', true])
 })
 
-test('a declined scan and a cancelled sign-in leave nothing behind', async () => {
+test('a scan without a result takes its own sample back, and nothing else', async () => {
+  const removed = w => w.log.filter(x => x[0] === 'remove')
   const scan = workbench({ ready: false })
-  await scan.page.startFirstTask('scan')
-  assert.deepEqual([scan.page.firstTask.done, scan.page.firstTask.failed], [false, true])
+  scan.page.chatWorkspaceFiles.push({ id: 5, name: 'own.pdf' })
+  for (let i = 1; i <= 2; i++) {
+    await scan.page.startFirstTask('scan')
+    assert.deepEqual([scan.page.firstTask.done, scan.page.firstTask.failed], [false, true])
+    assert.deepEqual(removed(scan), Array(i).fill(['remove', 3, 7]))
+    assert.deepEqual(scan.page.chatWorkspaceFiles.map(f => f.id), [5])
+  }
+  const good = workbench()
+  await good.page.startFirstTask('scan')
+  assert.deepEqual([good.page.firstTask.done, removed(good)], [true, []])
+  // A sample that was there before this click may have been worked with
+  const older = workbench({ ready: false })
+  older.page.chatWorkspaceFiles.push({ id: 7, name: 'scan.docx' })
+  await older.page.startFirstTask('scan')
+  assert.deepEqual(removed(older), [])
+  // The result came out while another file was removed: still a result
+  const swapped = workbench()
+  swapped.page.chatWorkspaceFiles.push({ id: 5, name: 'own.pdf' })
+  swapped.page.onExplorerOcr = async () => { swapped.page.chatWorkspaceFiles = [{ id: 7 }, { id: 8 }] }
+  await swapped.page.startFirstTask('scan')
+  assert.deepEqual([swapped.page.firstTask.done, removed(swapped)], [true, []])
+  // Gone to another project meanwhile: its files say nothing about the scan
+  const away = workbench()
+  away.page.onExplorerOcr = async () => { away.page.projectId = 4 }
+  await away.page.startFirstTask('scan')
+  assert.deepEqual([away.page.firstTask.done, removed(away)], [false, []])
+})
+
+test('a cancelled sign-in leaves nothing behind', async () => {
   const out = workbench({ account: false })
   await out.page.startFirstTask('contract')
   assert.deepEqual([out.log, out.page.firstTask, out.page.firstTaskBusy], [[], null, false])
