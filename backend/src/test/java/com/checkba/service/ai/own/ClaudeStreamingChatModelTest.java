@@ -49,6 +49,7 @@ class ClaudeStreamingChatModelTest {
     private final List<String> bodies = new CopyOnWriteArrayList<>();
     private final List<String> betaHeaders = new CopyOnWriteArrayList<>();
     private final List<String> apiKeyHeaders = new CopyOnWriteArrayList<>();
+    private final List<String> versionHeaders = new CopyOnWriteArrayList<>();
     private final AtomicReference<HandlerAction> action = new AtomicReference<>();
 
     @FunctionalInterface
@@ -68,6 +69,7 @@ class ClaudeStreamingChatModelTest {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             bodies.add(body);
             betaHeaders.add(exchange.getRequestHeaders().getFirst("anthropic-beta"));
+            versionHeaders.add(exchange.getRequestHeaders().getFirst("anthropic-version"));
             String xApiKey = exchange.getRequestHeaders().getFirst("x-api-key");
             String auth = exchange.getRequestHeaders().getFirst("Authorization");
             apiKeyHeaders.add(xApiKey != null ? xApiKey : auth);
@@ -411,6 +413,147 @@ class ClaudeStreamingChatModelTest {
         assertInstanceOf(IOException.class, t);
         assertEquals("Canceled", t.getMessage());
         assertEquals(1, errorCount.get());
+    }
+
+    @Test
+    void splitUtf8MultibyteCharacterAcrossChunksAndSplitTextDeltasReassembleCleanly() throws Exception {
+        action.set((exchange, body) -> {
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, 0);
+            OutputStream out = exchange.getResponseBody();
+            // Split the 3-byte UTF-8 character '法' (E6 B3 95) across two flushed writes
+            String prefix = "event: message_start\n"
+                    + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_utf8\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"stop_reason\":null,\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n"
+                    + "event: content_block_start\n"
+                    + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+                    + "event: content_block_delta\n"
+                    + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"";
+            byte[] faBytes = "法".getBytes(StandardCharsets.UTF_8);
+            assertEquals(3, faBytes.length);
+            out.write(prefix.getBytes(StandardCharsets.UTF_8));
+            out.write(faBytes, 0, 2); // first 2 bytes of '法'
+            out.flush();
+            out.write(faBytes, 2, 1); // remaining 1 byte of '法'
+            out.write("律\"}}\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            String tail = "event: content_block_delta\n"
+                    + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"文书\"}}\n\n"
+                    + "event: content_block_stop\n"
+                    + "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                    + "event: message_delta\n"
+                    + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":4}}\n\n"
+                    + "event: message_stop\n"
+                    + "data: {\"type\":\"message_stop\"}\n\n";
+            out.write(tail.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            exchange.close();
+        });
+
+        ClaudeStreamingChatModel model = new ClaudeStreamingChatModel(
+                "sk-ant-utf8", baseUrl, "claude-opus-5-6", Duration.ofSeconds(5));
+        Response<AiMessage> res = awaitComplete(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+        assertEquals("法律文书", res.content().text());
+        assertFalse(res.content().text().contains("\uFFFD"));
+        assertEquals(FinishReason.STOP, res.finishReason());
+        assertEquals("2023-06-01", versionHeaders.get(0));
+        assertEquals("sk-ant-utf8", apiKeyHeaders.get(0));
+    }
+
+    @Test
+    void unknownEventsBlocksDeltasAndExtraFieldsAreIgnoredWithoutError() throws Exception {
+        action.set((exchange, body) -> sendSse(exchange, """
+                event: message_start
+                data: {"type":"message_start","future_top_field":123,"message":{"id":"m_unk","type":"message","role":"assistant","model":"claude-opus-5-6","content":[],"stop_reason":null,"extra_meta":{"a":1},"usage":{"input_tokens":10,"output_tokens":1,"server_tool_use":{"web_search_requests":2}}}}
+
+                event: future_telemetry_event
+                data: {"type":"future_telemetry_event","metrics":{"latency_ms":42}}
+
+                event: content_block_start
+                data: {"type":"content_block_start","index":0,"content_block":{"type":"future_block_type","payload":{"k":"v"}}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"title":"doc"}}}
+
+                event: content_block_stop
+                data: {"type":"content_block_stop","index":0}
+
+                event: content_block_start
+                data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":"","unknown_field":true}}
+
+                event: content_block_delta
+                data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"clean answer","extra":99}}
+
+                event: content_block_stop
+                data: {"type":"content_block_stop","index":1}
+
+                event: message_delta
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null,"new_delta_flag":true},"usage":{"output_tokens":5}}
+
+                event: message_stop
+                data: {"type":"message_stop"}
+
+                """));
+
+        ClaudeStreamingChatModel model = new ClaudeStreamingChatModel(
+                "sk-ant-unk", baseUrl, "claude-opus-5-6", Duration.ofSeconds(5));
+        AtomicInteger keepAlives = new AtomicInteger();
+        CompletableFuture<Response<AiMessage>> done = new CompletableFuture<>();
+        model.generateWithCanceller(List.of(UserMessage.from("hi")), null, new ReasoningStreamingHandler() {
+            @Override public void onNext(String token) {}
+            @Override public void onKeepAlive() { keepAlives.incrementAndGet(); }
+            @Override public void onComplete(Response<AiMessage> r) { done.complete(r); }
+            @Override public void onError(Throwable e) { done.completeExceptionally(e); }
+        });
+        Response<AiMessage> res = done.get(5, TimeUnit.SECONDS);
+        assertEquals("clean answer", res.content().text());
+        assertEquals(FinishReason.STOP, res.finishReason());
+        assertTrue(keepAlives.get() >= 5, "unknown/lifecycle events must still report keep-alive");
+    }
+
+    @Test
+    void halfJsonBeforeDisconnectNeverExecutesToolsAndFailsOrMarksTruncated() throws Exception {
+        ClaudeStreamingChatModel model = new ClaudeStreamingChatModel(
+                "sk-ant-half", baseUrl, "claude-opus-5-6", Duration.ofSeconds(5));
+
+        // Case A: half-JSON before any usable text -> EmptyResponseException (never STOP)
+        action.set((exchange, body) -> {
+            byte[] cut = ("event: message_start\n"
+                    + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_h1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n"
+                    + "event: content_block_delta\n"
+                    + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_de").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, cut.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(cut);
+            }
+        });
+        Throwable errA = awaitError(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+        assertInstanceOf(OpenRouterStreamingChatModel.EmptyResponseException.class, errA);
+
+        // Case B: partial text + open tool_use + half-JSON disconnect -> FinishReason.LENGTH, 0 tools executed
+        action.set((exchange, body) -> {
+            byte[] cut = ("event: message_start\n"
+                    + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_h2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n"
+                    + "event: content_block_start\n"
+                    + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+                    + "event: content_block_delta\n"
+                    + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"开始\"}}\n\n"
+                    + "event: content_block_stop\n"
+                    + "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                    + "event: content_block_start\n"
+                    + "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_half\",\"name\":\"edit_doc\",\"input\":{}}}\n\n"
+                    + "event: content_block_delta\n"
+                    + "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"p\\\":\\\"cut").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, cut.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(cut);
+            }
+        });
+        Response<AiMessage> resB = awaitComplete(h -> model.generateWithCanceller(List.of(UserMessage.from("edit")), null, h));
+        assertEquals("开始", resB.content().text());
+        assertFalse(resB.content().hasToolExecutionRequests(), "half-JSON disconnect must never execute tools");
+        assertEquals(FinishReason.LENGTH, resB.finishReason());
     }
 
     private Response<AiMessage> awaitComplete(java.util.function.Consumer<StreamingResponseHandler<AiMessage>> call) throws Exception {
