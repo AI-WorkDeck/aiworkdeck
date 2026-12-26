@@ -4,7 +4,7 @@
 
 ## 编号与可选版面检查（dev-board#1176/#1177，2026-10-10）
 
-段落正文不包含自动编号。`get_document_text` / `get_paragraph` / `get_review_context` 返回独立的 `numbering` 元数据；不能为了让 AI 看见编号而往正文拼标签，否则字符偏移与修订定位会失真。原生项目符号可能有 listId、hasLabel 而没有可读 label，不能当作数字编号。文本审阅检测见 ai-doc-bridge 的编号契约。
+段落正文不包含自动编号。`get_document_text` / `get_paragraph` / `get_review_context` 返回独立的 `numbering` 元数据；不能为了让 AI 看见编号而往正文拼标签，否则字符偏移与修订定位会失真。原生项目符号可能有 listId、hasLabel 而没有可读 label，不能当作数字编号。文本审阅检测见 `ref/ai-doc-bridge/structure-audit.md` 的编号契约。
 
 工具栏「版面检查」由用户选连续 1–6 页、确认耗时和用量后才导出当前编辑器 PDF；`documentVisualReview.mjs` 在导出前后及返回结果时核对 revision 和当前编辑器，变化则丢弃旧结果。后端 `DocumentVisualReviewService` 校验项目权限和文档归属，用 PDFBox 将选页转成图片，调用支持视觉的辅助模型一次（默认模型在零留存名单上时改用默认模型自己，它不能看图就拒绝）；不支持视觉即提示，不暗中降级 OCR。每次 PDF 上限 12MB，报告说明实际页码和是否覆盖全文。它不自动运行、不自动改文档，也不能把文本读取检查称为视觉验收。
 

@@ -56,7 +56,7 @@ PPT 内容修改立即失效缩略图，但全篇导航清单等宿主允许后�
 
 ### Impress 进阶视觉验收（dev-board#1578/#1581）
 
-原生图片/图表/过渡入口与安全边界见 ai-doc-bridge 的同名章节。`slide_show_control` 为宿主只读动作（start/next/previous/end/state），不向AI注册；EditorToolbar 提供放映及退出，放映过程不触发文档changed/保存。工具栏只在播放时串行查询状态，卸载/切换executor清理，原生结束同步按钮状态。静态PDF不证明动画播放；UNO页码改变也不证明Qt/WASM画面已推进，须查看真实中间帧及退出后的可编辑状态。
+原生图片/图表/过渡入口与安全边界见 `ref/ai-doc-bridge/slide-tools.md`「PPT 进阶素材与原生图表」。`slide_show_control` 为宿主只读动作（start/next/previous/end/state），不向AI注册；EditorToolbar 提供放映及退出，放映过程不触发文档changed/保存。工具栏只在播放时串行查询状态，卸载/切换executor清理，原生结束同步按钮状态。静态PDF不证明动画播放；UNO页码改变也不证明Qt/WASM画面已推进，须查看真实中间帧及退出后的可编辑状态。
 
 Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循环可能仍暂停。`slide_show_control` 在 start/next/previous 且 running 后调用 **office worker** 的 `Module.resumeMainLoop()` 唤醒；主页面的 Module 无已注册 scheduler，不能调用。state 不唤醒，end 不手动 pause，Qt 空闲时自行暂停。mouse.move 能唤醒画面只是定位证据，产品不合成鼠标输入。
 
