@@ -28,7 +28,12 @@ class AssignmentModelNameTest {
     private final AtomicLong now = new AtomicLong(1_000_000);
     boolean domestic;
     private String provider;
-    private PlatformModelCatalog catalog;
+    /** 模型目录读不到（没登录、离线）。 */
+    boolean offline;
+    final java.util.Map<String, String> stored = new java.util.HashMap<>();
+    final SystemSettingService settings = mock(SystemSettingService.class);
+    PlatformAiChannel channel;
+    PlatformModelCatalog catalog;
     ChatModelFactory models;
 
     private static String body(boolean domestic, String... ids) {
@@ -44,7 +49,7 @@ class AssignmentModelNameTest {
 
     @BeforeEach
     void setUp() {
-        PlatformAiChannel channel = mock(PlatformAiChannel.class);
+        channel = mock(PlatformAiChannel.class);
         when(channel.connection()).thenAnswer(i -> domestic
                 ? new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", CN, "qwen3.8-flash")
                 : new PlatformAiKeyService.Resolved("sk-or-x", "x", null));
@@ -52,12 +57,14 @@ class AssignmentModelNameTest {
         when(channel.availableFor(any())).thenReturn(true);
         catalog = new PlatformModelCatalog(channel, (method, url, key, sent) -> {
             calls.incrementAndGet();
+            if (offline) return new AccountTransport.Reply(503, "");
             return new AccountTransport.Reply(200, url.startsWith(CN) ? body(true, "qwen3.8-flash", "qwen3.8-max") : body(false, V4, KIMI, CLAUDE));
         }, "https://openrouter.ai/api/v1");
         catalog.clock = now::incrementAndGet;
-        SystemSettingService settings = mock(SystemSettingService.class);
-        when(settings.get(anyString(), any())).thenAnswer(i ->
-                "ai.activeProvider".equals(i.getArgument(0)) && provider != null ? provider : i.getArgument(1));
+        catalog.retryDelayMs = 1;
+        when(settings.get(anyString(), any())).thenAnswer(i -> "ai.activeProvider".equals(i.getArgument(0)) && provider != null
+                ? provider : stored.getOrDefault((String) i.getArgument(0), i.getArgument(1)));
+        doAnswer(i -> stored.put(i.getArgument(0), i.getArgument(1))).when(settings).set(anyString(), anyString());
         AiModelProperties props = new AiModelProperties();
         props.getOllama().setModelName("local-llama");
         models = new ChatModelFactory(props, settings, channel, mock(PlatformCreditsGate.class), mock(PlatformUsageAccountant.class),

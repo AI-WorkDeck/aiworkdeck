@@ -97,9 +97,11 @@ public class ChatModelFactory {
     /**
      * 交办运行前：国际站建的交办到了国内站，不悄悄换成默认模型，按「模型已不可用」停下（dev-board#2817）。
      * 反方向 {@link PlatformModelCatalog#resolve} 本来就会抛。auto 与空照旧；普通对话不走这里。
+     * 旧交办的升级改动（AssignmentModelUpgrade）还没做完时不拦，照旧换默认模型：不许因升级暂停。
      */
     public void requireAssignmentModel(String id) {
-        if (platformModelCatalog != null && isDomesticPlatform() && AllowedModels.isAllowed(id)) platformModelCatalog.requireOffered(id);
+        if (platformModelCatalog != null && isDomesticPlatform() && AllowedModels.isAllowed(id)
+                && systemSettingService.get(com.checkba.service.assignment.AssignmentModelUpgrade.DONE_KEY, null) != null) platformModelCatalog.requireOffered(id);
     }
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);

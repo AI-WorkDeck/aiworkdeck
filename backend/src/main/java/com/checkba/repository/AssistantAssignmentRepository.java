@@ -164,6 +164,16 @@ public interface AssistantAssignmentRepository extends JpaRepository<AssistantAs
     int saveIfUnchanged(@Param("x") AssistantAssignment changed, @Param("expected") long expectedVersion,
                         @Param("now") LocalDateTime now);
 
+    /** 有没有指定了具体模型的交办（dev-board#2817 升级改动）。 */
+    @Query("select count(a) from AssistantAssignment a where a.state<>'DELETED' and a.modelId<>'' and lower(a.modelId)<>'auto'")
+    long countWithNamedModel();
+
+    /** 模型编号不在 offered 里的清空（= 用默认模型）；只改模型，不动状态与别的字段。空与 auto 不动。 */
+    @Modifying(clearAutomatically = true, flushAutomatically = true) @Transactional
+    @Query("update AssistantAssignment a set a.modelId=null, a.version=coalesce(a.version, 0) + 1 "
+            + "where a.state<>'DELETED' and a.modelId<>'' and lower(a.modelId)<>'auto' and a.modelId not in :offered")
+    int clearUnofferedModels(@Param("offered") List<String> offered);
+
     /** 入队前在同一事务里复核：仍是 ACTIVE 才写运行行。 */
     @Query("select a.state from AssistantAssignment a where a.id=:id")
     String stateOf(@Param("id") Long id);

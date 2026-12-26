@@ -62,19 +62,19 @@ class AssignmentCardModelTest {
     private static final String ARGS = "{\"title\":\"摘要\",\"instruction\":\"先出摘要\",\"triggerType\":\"NEW_FILE\"}";
     private static final String ASK = "以后对方每发来新文件，先出摘要";
     /** 到点运行的提示：超过 1200 字，「智能」会按高档选。 */
-    private static final String RUN_PROMPT = "读新文件，写摘要。".repeat(200);
+    static final String RUN_PROMPT = "读新文件，写摘要。".repeat(200);
 
-    private final List<String> modelsUsed = new CopyOnWriteArrayList<>();
+    final List<String> modelsUsed = new CopyOnWriteArrayList<>();
     private final List<String> events = new CopyOnWriteArrayList<>();
     private final Map<String, AgentInboxService.PendingCall> pending = new ConcurrentHashMap<>();
     private final List<AssistantAssignment> saved = new CopyOnWriteArrayList<>();
     private ChatModelFactory models;
     private AgentInboxService inbox;
     private AssignmentService assignments;
-    private AgentOrchestrator orchestrator;
+    AgentOrchestrator orchestrator;
     private AiMessage reply;
     /** 非空时按真实的模型目录判定（换站的用例）。 */
-    private ChatModelFactory site;
+    ChatModelFactory site;
 
     @BeforeEach
     void setUp() {
@@ -183,7 +183,7 @@ class AssignmentCardModelTest {
         };
     }
 
-    private void turn(String conversation, String message, String model, String mode, AiMessage scripted) {
+    void turn(String conversation, String message, String model, String mode, AiMessage scripted) {
         reply = scripted;
         AgentChatRequest r = new AgentChatRequest();
         r.setProjectId(7L);
@@ -320,6 +320,7 @@ class AssignmentCardModelTest {
         AssignmentModelNameTest real = new AssignmentModelNameTest();
         real.setUp();
         real.domestic = domestic;
+        real.stored.put(com.checkba.service.assignment.AssignmentModelUpgrade.DONE_KEY, "done");
         site = real.models;
         turn("assign-run-moved", RUN_PROMPT, stored, "ASK", AiMessage.from("草稿"));
         assertEquals(List.of(), modelsUsed);
