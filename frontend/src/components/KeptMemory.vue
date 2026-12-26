@@ -31,7 +31,7 @@
               @input="write(row, $event.target.value)" @blur="edit(row)"
               @keydown.enter.prevent="$event.isComposing || $event.target.blur()" @keydown.esc="cancel(row, $event)" />
             <div class="kept-foot">
-              <span class="kept-date">{{ day(row.date) }}</span>
+              <span data-kept-date>{{ day(row.date) }}</span>
               <span v-if="row.writable" class="kept-acts">
                 <component :is="'button'" v-if="matter" type="button" class="kept-btn" data-move :aria-label="named(row.space === HERE ? 'chat.keptMoveAll' : 'chat.keepOnlyHere', row)" @click="move(row)">{{ $t(row.space === HERE ? 'chat.keptMoveAll' : 'chat.keepOnlyHere') }}</component>
                 <component :is="'button'" type="button" class="kept-btn" :aria-label="named('chat.memoryDelete', row)" @click="remove(row)">{{ $t('chat.memoryDelete') }}</component>

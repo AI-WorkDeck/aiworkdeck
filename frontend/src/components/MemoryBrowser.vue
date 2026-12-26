@@ -215,7 +215,7 @@ export default {
     },
     formatUpdated(value) {
       if (!value) return this.$t('chat.memoryUnknownTime')
-      try { return new Date(value).toLocaleString() } catch (e) { return String(value) }
+      try { return new Intl.DateTimeFormat(this.$i18n?.locale || 'zh-CN', { calendar: 'gregory', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) } catch (e) { return String(value) }
     },
     listed(data) {
       const files = Array.isArray(data) ? data : []

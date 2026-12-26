@@ -58,7 +58,7 @@ const conflict = () => Object.assign(new Error('changed'), { status: 409 })
 test('two groups, one sentence each with its date; no file names, versions or Markdown', async () => {
   const p = await open()
   assert.deepEqual(p.order(), ['本案', A.text, '所有案件', B.text, OLD.text])
-  assert.equal(p.line('a1.md').querySelector('.kept-date').textContent, formatDay(A.date))
+  assert.equal(p.line('a1.md').querySelector('[data-kept-date]').textContent, formatDay(A.date))
   assert.doesNotMatch(p.host.textContent, /\.md|kept|markdown|版本|undefined/i)
   assert.equal(p.host.querySelector('h2').textContent, 'AI 记住的')
   assert.equal(formatDay('2026-12-27T10:00:00', new Date(2026, 11, 28), 'zh-CN'), '12月27日')
@@ -83,7 +83,7 @@ test('changed in place: saved on leaving it; Escape or nothing written changes n
   p.write('a1.md', ' 函末写明\n三日内回复 ').blur(); await tick()
   assert.deepEqual(p.calls.at(-1), ['edit', { projectId: 7, space: 'project', path: A.path, revision: 1, text: '函末写明 三日内回复' }])
   assert.equal(p.line('a1.md').querySelector('textarea').value, '函末写明 三日内回复')
-  assert.equal(p.line('a1.md').querySelector('.kept-date').textContent, formatDay('2025-12-25T08:00:00'))
+  assert.equal(p.line('a1.md').querySelector('[data-kept-date]').textContent, formatDay('2025-12-25T08:00:00'))
   const before = p.calls.length
   const t = p.write('a1.md', '写到一半')
   let outside = 0; const count = () => { outside++ }; document.addEventListener('keydown', count)
