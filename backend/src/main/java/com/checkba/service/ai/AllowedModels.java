@@ -85,11 +85,11 @@ public enum AllowedModels {
 
     DEEPSEEK_V4_PRO("deepseek/deepseek-v4-pro", "DeepSeek V4 Pro",
             Vendor.DEEPSEEK, Region.GLOBAL, 1_048_576,
-            tier(0, 0.888188, 1.5463)),
+            tier(0, 1.3, 2.6)),   // DeepInfra, checked 2026-12-26; all recorded platform calls ran there (Azure lists 1.91 / 3.83)
 
     GLM_5_2("z-ai/glm-5.2", "GLM-5.2",
             Vendor.ZHIPU, Region.GLOBAL, 1_048_576,
-            tier(0, 0.007, 5.8)),   // OpenRouter headline (Wafer), checked 2026-12-11; 7/8 live probes routed there
+            tier(0, 1.4, 4.4)),   // most common price among zero-retention hosts, checked 2026-12-26
 
     KIMI_K2_6("moonshotai/kimi-k2.6", "Kimi K2.6",
             Vendor.MOONSHOT, Region.GLOBAL, 262_144,
@@ -100,12 +100,12 @@ public enum AllowedModels {
     KIMI_K3("moonshotai/kimi-k3", "Kimi K3",
             Vendor.MOONSHOT, Region.GLOBAL, 1_048_576,
             true,
-            tier(0, 0.192, 16.0)),
+            tier(0, 3.0, 15.0)),   // standard price of the approved hosts (cached input 0.3, not modelled), checked 2026-12-26
 
     KIMI_K3_1_PRO("moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro",
             Vendor.MOONSHOT, Region.GLOBAL, 1_048_576,
             true,
-            tier(0, 0.253, 8.1)),   // OpenRouter headline, checked 2026-12-11
+            tier(0, 2.0, 10.0)),   // most common price among zero-retention hosts, checked 2026-12-26
 
     // The unversioned ID is no longer listed; retain the enum name for existing router references.
     QWEN_3_8_MAX("qwen/qwen3.8-max-0902", "Qwen3.8 Max (0902)",
@@ -304,13 +304,13 @@ public enum AllowedModels {
      * {@code < 3.0} 高端、其余旗舰。<b>按美元标价算</b>，不按折算后的站点币种：
      * 两站看到的档位必须一致，而折算系数随汇率与站点变。
      *
-     * <p>阈值依据 2026-09 白名单的实际分布（首档，0.8×输入 + 0.2×输出）：
-     * 千问 3.7 Flash 0.05、DeepSeek V4 Flash 0.10 ｜ MiniMax M3 0.48、Seed 2.0 Lite 0.60、
-     * DeepSeek V4 Pro 0.85 ｜ Gemini 3.6 Flash 1.35、Kimi K2.6 1.56、GLM-5.2 1.70、
-     * Claude Haiku 4.5 1.80、千问 3.8 Max 2.80、Grok 4.5 2.80 ｜ Claude Sonnet 5 3.60、
-     * GPT-5.6 Terra 4.00、Kimi K3 5.40。
-     * 相邻阈值约差 3 倍（对数等距），落在分布里自然的断层上；关键约束是<b>境内只剩 GLOBAL 9 条时
-     * 四档仍然都有模型</b>（2/3/3/1），否则境内用户看到的就只有三档，档位失去意义。
+     * <p>阈值依据 2026-12-26 白名单的实际分布（首档，0.8×输入 + 0.2×输出）：
+     * 千问 3.7 Flash 0.05、DeepSeek V4 Flash 0.11 ｜ MiniMax M3 0.48、Seed 2.0 Lite 0.60 ｜
+     * Gemini 3.6 Flash 1.35、DeepSeek V4 Pro 1.56、Kimi K2.6 1.56、Claude Haiku 4.5 1.80、
+     * GLM-5.2 2.00、千问 3.8 Max 2.80、Grok 4.5 2.80 ｜ Kimi K3.1 Pro 3.60、
+     * Claude Sonnet 5 / 5.5 3.60、GPT-5.6 Terra 4.00、Kimi K3 5.40。
+     * 相邻阈值约差 3 倍（对数等距），落在分布里自然的断层上；关键约束是<b>境内只剩 GLOBAL 10 条时
+     * 四档仍然都有模型</b>（2/2/4/2），否则境内用户看到的就只有三档，档位失去意义。
      * 改价或加模型后由 {@code AllowedModelsTest} 的档位用例守住这条。
      */
     static final double[] PRICE_LEVEL_UPPER_BOUNDS = {0.3, 1.0, 3.0};

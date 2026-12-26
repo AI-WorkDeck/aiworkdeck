@@ -21,9 +21,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * ② 区域过滤的集合规模（境内清单里混进 INTERNATIONAL 模型，用户点了必然 403）。
  * 单价是否与 OpenRouter 一致由联网对拍测试 {@link AllowedModelsLiveContractTest} 守，
  * 这里刻意不写死具体价格——否则每次上游调价都要改两处，反而降低了对拍测试的可信度。
+ * 例外是 Kimi K3 与 DeepSeek V4 Pro（dev-board#2830）：对拍只查区间，挡不住改回目录价。
  */
 @DisplayName("模型白名单与分档计价")
 class AllowedModelsTest {
+
+    @Test
+    @DisplayName("Kimi K3 与 DeepSeek V4 Pro 按批准主机的标准价计，不取 OpenRouter 目录价（那是未批准主机的低价，估算会偏低）")
+    void approvedHostPricesArePinned() {
+        assertEquals(List.of(new AllowedModels.PriceTier(0, 3.0, 15.0)), AllowedModels.KIMI_K3.getPriceTiers());
+        assertEquals(List.of(new AllowedModels.PriceTier(0, 1.3, 2.6)), AllowedModels.DEEPSEEK_V4_PRO.getPriceTiers());
+    }
 
     // ==================== priceTierFor ====================
 
