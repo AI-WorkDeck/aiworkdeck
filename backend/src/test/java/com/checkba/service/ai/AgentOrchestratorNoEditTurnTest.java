@@ -488,7 +488,8 @@ class AgentOrchestratorNoEditTurnTest {
     @ValueSource(strings = {"买方，有问题的直接改", "买方，违约金统一到万分之五", "甲方名称换成华兴公司", "按你的建议处理", "甲方，违约金定为5%", "把管辖弄成上海",
             "划掉第8条", "把第3条的地域写上越南", "都行，出个修订版", "按你说的改", "Buyer. Please fix the typos too", "The buyer, and update clause 5",
             "Buyer, and set the term to five years", "Buyer. Make the cap 10%", "strike clause 8", "reduce the penalty to 5%", "直接改合同.docx", "帮我修订偏向我们这边", "责任全推给对方公司", "直接redline给我们公司", "乙方应为华兴公司", "更正为华兴有限公司",
-            "变更为华兴有限公司", "乙方更名华兴有限公司", "补上担保人华兴有限公司", "风险转移至华兴有限公司", "重拟一版保护华兴有限公司", "Now translate it into English"})
+            "变更为华兴有限公司", "乙方更名华兴有限公司", "补上担保人华兴有限公司", "风险转移至华兴有限公司", "重拟一版保护华兴有限公司", "起草一版有利于华兴有限公司",
+            "丙方也列上华兴有限公司", "放宽期限支持华兴那家", "管辖挪到华兴那家", "乙方名称少了有限两字应是华兴有限公司", "Now translate it into English"})
     @DisplayName("回答里还有别的要求：照做")
     void typedReplyWithAnythingElseLiftsIt(String reply) {
         assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);

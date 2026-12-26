@@ -55,7 +55,7 @@ final class MarkOnlyRequest {
             + "margin potential important key main neutral either both s").split(" "));
     /** 直接打字回答「哪一方」时写的公司名：「上海那家」「某某公司」。带人称、动作的不算。 */
     private static final Pattern PARTY_NAME = Pattern.compile(
-            "(?!.*(?:我|你|他|们|帮|给|把|将|让|按|请|都|全|推|偏|直接|处理|改|换|删|加|减|定|写|成|划|弄|出|为|更|修|正|补|拟|护|归|移|免|照|由|转|替|去|用|按|不))"
+            "(?!.*(?:我|你|他|们|帮|给|把|将|让|按|请|都|全|推|偏|直接|处理|改|换|删|加|减|定|写|成|划|弄|出|为|更|修|正|补|拟|护|归|移|免|照|由|转|替|去|用|按|不|于|也|列|放|挪|到|是|了|一版|名称|支持))"
                     + "(?:[\\u4e00-\\u9fa5（）()]{2,30}(?:有限公司|有限责任公司|股份公司)|[\\u4e00-\\u9fa5]{1,8}(?:那家|这家))");
     private static final Pattern EDIT_IN_OPTION = Pattern.compile("改|修订|修正|替换|删|\\b(?:edit|chang|revis|redlin|fix)\\w*", F);
 
