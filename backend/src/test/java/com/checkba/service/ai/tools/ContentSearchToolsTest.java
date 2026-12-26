@@ -9,6 +9,7 @@ import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.service.ContentSearchService;
 import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.util.CapturedLogs;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -116,6 +117,17 @@ class ContentSearchToolsTest {
         ProjectContextHolder.clear();
         assertTrue(tools.search_project_content("违约金", null, null, null).startsWith("Error:"));
         verify(search, never()).searchContent(any(), any());
+    }
+
+    @Test
+    void searchFailureIsLoggedWithoutTheExceptionText() {
+        ProjectContextHolder.setProjectId("7");
+        when(search.searchContent(eq(7L), any()))
+                .thenThrow(new IllegalStateException("/案件/" + CapturedLogs.MARK + ".docx"));
+        try (var logs = new CapturedLogs(ContentSearchTools.class.getName())) {
+            tools.search_project_content("违约金", null, null, null);
+            logs.assertClean("search_project_content failed", "java.lang.IllegalStateException");
+        }
     }
 
     @Test

@@ -16,12 +16,22 @@ from PIL import Image
 from openai.types.chat import ChatCompletion
 
 
+def image_policy_module():
+    import importlib.util
+    path = Path(__file__).parents[2] / 'services/ai_providers/image/image_policy.py'
+    spec = importlib.util.spec_from_file_location('image_policy_under_test', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def provider_type():
     source = Path(__file__).parents[2] / 'services/ai_providers/image/openai_provider.py'
     tree = ast.parse(source.read_text())
     cls = next(n for n in tree.body if isinstance(n, ast.ClassDef))
     cls.bases = []
-    scope = dict(Image=Image, Optional=Optional, List=List, BytesIO=BytesIO,
+    scope = dict(image_policy=image_policy_module(), time=__import__('time'),
+                 Image=Image, Optional=Optional, List=List, BytesIO=BytesIO,
                  base64=base64, re=re, logger=logging.getLogger('fixture'),
                  requests=Mock(), OpenAI=Mock(), get_config=lambda: SimpleNamespace(OPENAI_TIMEOUT=30))
     exec(compile(ast.Module(body=[cls], type_ignores=[]), str(source), 'exec'), scope)

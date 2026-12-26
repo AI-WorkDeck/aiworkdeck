@@ -181,7 +181,18 @@ public class ProjectFile {
      */
     @jakarta.persistence.Transient
     private java.util.List<Tag> tags;
-    
+
+    /**
+     * 只在新建接口的回执里出现（非持久化）：这一条的存储路径在建行时没有别的文件，包括回收站里的和没登记的。
+     * 客户端据此判断能不能撤掉它而不伤到别人的内容。
+     */
+    @jakarta.persistence.Transient
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Boolean uniquePath;
+
+    public Boolean getUniquePath() { return uniquePath; }
+    public void setUniquePath(Boolean uniquePath) { this.uniquePath = uniquePath; }
+
     // Getters and Setters
 
     public Long getId() {

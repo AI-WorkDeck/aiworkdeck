@@ -89,7 +89,12 @@ class CloudStorageQuotaServiceTest {
         assertEquals(used, body.get("usedBytes"));
         assertEquals(quota, body.get("quotaBytes"));
         pro(Instant.now().minusSeconds(1));
-        assertEquals(IllegalArgumentException.class, assertThrows(IllegalArgumentException.class, () -> service.requirePersistentCapacity(7L, 1)).getClass());
+        // An ended or missing plan is not "full": its own type and reason, same wording as before.
+        CloudNoSpaceException none = assertThrows(CloudNoSpaceException.class, () -> service.requirePersistentCapacity(7L, 1));
+        assertEquals(CloudBillingText.get("storageLimit"), none.getMessage());
+        var refused = new com.checkba.config.GlobalExceptionHandler().handleCloudNoSpace(none).getBody();
+        assertEquals("NO_CLOUD_SPACE", refused.get("reason"));
+        assertEquals(1, refused.get("code"));
     }
 
     @Test void unavailableEntitlementsRemainUnknownAndNeverGrantStorage() {

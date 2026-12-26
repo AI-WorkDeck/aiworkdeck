@@ -355,8 +355,9 @@ export async function fetchProjectFiles({ serverUrl, token }, projectId) {
  * 参数对齐桌面端 createFile（frontend/src/services/api.js）：body 是
  * {parentId, name, fileType, fileSize}，存储键与 wpsFileId 都由服务端生成（dev-board#1035，不上送）。
  * 服务端直接返回 ProjectFile 对象本体（无 {code,data} 信封）；失败抛错由界面提示。
+ * uniqueName：同名自动加序号，回执带 uniquePath:true（旧服务端不认，不带）。
  */
-export async function createProjectFile({ serverUrl, token }, projectId, { name, fileType, size }) {
+export async function createProjectFile({ serverUrl, token }, projectId, { name, fileType, size, uniqueName }) {
   const base = normalizeBaseUrl(serverUrl)
   if (!base) throw new Error(t('apiServerUrlEmpty'))
   let resp
@@ -364,7 +365,7 @@ export async function createProjectFile({ serverUrl, token }, projectId, { name,
     resp = await cloudFetch(`${base}/api/projects/${encodeURIComponent(projectId)}/files/file`, {
       method: 'POST',
       headers: headers(token),
-      body: JSON.stringify({ parentId: null, name, fileType, fileSize: size })
+      body: JSON.stringify({ parentId: null, name, fileType, fileSize: size, ...(uniqueName ? { uniqueName: true } : {}) })
     })
   } catch (e) {
     if (e?.cloudAccessChanged) throw e
@@ -374,7 +375,26 @@ export async function createProjectFile({ serverUrl, token }, projectId, { name,
   let data = null
   try { data = await resp.json() } catch (e) { throw new Error(t('apiBadResponseFormat')) }
   if (data && data.id != null) return data
-  throw new Error(t('apiBadResponseFormat'))
+  throw projectFileRefusal(data, t('apiBadResponseFormat'))
+}
+
+/** 服务端拒绝写入项目时的说法：没有云端空间单独说清，其余用服务端自己的说明，都没有才用兜底。 */
+function projectFileRefusal(data, fallback) {
+  if (data?.reason === 'NO_CLOUD_SPACE') return new Error(t('projectSaveNoCloudSpace'))
+  return new Error(data?.message ? String(data.message) : fallback)
+}
+
+/**
+ * 彻底删除一条项目文件（DELETE /api/projects/{pid}/files/{fid}/permanent）。只用来撤掉本次刚建、
+ * 字节却没传上去、且回执带 uniquePath 的那一条：否则它可能与回收站里的同名文件共用存储，删它会删掉别人的内容。
+ * 返回是否真的删掉了，从不抛。
+ */
+export async function discardProjectFile({ serverUrl, token }, projectId, fileId) {
+  try {
+    const resp = await cloudFetch(`${normalizeBaseUrl(serverUrl)}/api/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}/permanent`,
+      { method: 'DELETE', headers: headers(token) })
+    return resp.ok && (await resp.json())?.code === 0
+  } catch (e) { return false }
 }
 
 /**

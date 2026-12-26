@@ -226,7 +226,7 @@ public class ContentSearchService {
                     futures.forEach(f -> f.cancel(true));
                     break;
                 } catch (ExecutionException e) {
-                    log.warn("Failed to search file {}: {}", files.get(i).getId(), e.getMessage());
+                    log.warn("Failed to search file {}: {}", files.get(i).getId(), LogSafe.why(e));
                     continue;
                 }
                 if (fileResult != null) {
@@ -278,7 +278,7 @@ public class ContentSearchService {
             }
         } catch (Throwable e) {
             // 解析库的 Error（如 NoSuchMethodError）也只影响正文，不能丢掉已匹配的文件名。
-            log.warn("Failed to search file content {}: {}", file.getId(), e.getMessage(), e);
+            log.warn("Failed to search file content {}", file.getId(), LogSafe.trace(e));
         }
 
         // 3. 如果文件名匹配或内容匹配，或者没有查询词（纯标签过滤），都加入结果
@@ -335,7 +335,7 @@ public class ContentSearchService {
             // 缓存与 AI 共用「最终文本 + ⟦⟧ 修订标记」；检索按最终文本匹配，「15 日」不被标记隔开
             return DocxPendingRevisionText.stripMarkers(extracted);
         } catch (Exception e) {
-            log.warn("Failed to extract content from {}: {}", file.getId(), e.getMessage());
+            log.warn("Failed to extract content from {}: {}", file.getId(), LogSafe.why(e));
             return null;
         }
     }

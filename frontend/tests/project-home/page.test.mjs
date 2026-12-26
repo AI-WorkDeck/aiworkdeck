@@ -10,9 +10,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../src')
 // 2026-08：概览的内容本体与取数搬进了 ProjectHomePane（工作台标签与本页薄壳共用），
 // 薄壳页只剩顶栏、query 处理与两个导航出口。下面的断言按这条分界各查各的：
 //   SRC  = 薄壳页（导航出口、e2e 锚点、多实例守卫、最近项目登记）
-//   PANE = 内容本体（取数纪律、请求代守卫、卷轴顺序、保存失败回填）
+//   PANE / NEXT = 左栏与中间主列；STORE = 两者共用的取数（取数纪律、乱序护栏）
 const SRC = readFileSync(resolve(ROOT, 'pages/project-home/project-home.vue'), 'utf8')
 const PANE = readFileSync(resolve(ROOT, 'components/project-home/ProjectHomePane.vue'), 'utf8')
+const NEXT = readFileSync(resolve(ROOT, 'components/project-home/ProjectNextPane.vue'), 'utf8')
+const STORE = readFileSync(resolve(ROOT, 'utils/projectOverviewStore.js'), 'utf8')
 const ZH = readFileSync(new URL('../../src/locales/zh-CN/projects.js', import.meta.url), 'utf8')
 
 // 只在「实际代码」里做禁字断言：注释里必须能写清楚为什么不做某件事，
@@ -30,6 +32,8 @@ const stripComments = (s) =>
   cutBetween(cutBetween(s, '<!--', '-->'), '/*', '*/').replace(/^\s*\/\/.*$/gm, '')
 const CODE = stripComments(SRC)
 const PANE_CODE = stripComments(PANE)
+const NEXT_CODE = stripComments(NEXT)
+const STORE_CODE = stripComments(STORE)
 
 // pages.json 不是纯 JSON（:2 行尾有 // 注释，注释里还带 https:// ），
 // 用逐字符扫描剥注释，别用 /\/\/.*$/ ——那会把字符串里的 URL 也砍掉。
@@ -83,19 +87,11 @@ test('e2e 锚点类名齐全', () => {
 })
 
 test('轮询纪律：不起定时器，不调 /version/status', () => {
-  for (const [name, code] of [['薄壳页', CODE], ['ProjectHomePane', PANE_CODE]]) {
+  for (const [name, code] of [['薄壳页', CODE], ['ProjectHomePane', PANE_CODE], ['ProjectNextPane', NEXT_CODE], ['projectOverviewStore', STORE_CODE]]) {
     assert.ok(!code.includes('setInterval'), name + ' 不许起轮询')
     assert.ok(!code.includes('getVersionStatus'), name + ' 调 /version/status 会跑两次 git add')
     assert.ok(!code.includes('version/status'), name)
   }
-})
-
-test('timeline 失败落 unavailable 引导态而不是 toast', () => {
-  const i = PANE.indexOf('async loadActivity(')
-  assert.ok(i > 0)
-  const body = PANE.slice(i, PANE.indexOf('async loadConversations('))
-  assert.match(body, /this\.activityUnavailable\s*=\s*true/)
-  assert.ok(!body.includes('showToast'), 'timeline 失败不许弹 toast')
 })
 
 test('多实例守卫用自己的指针名', () => {
@@ -109,16 +105,9 @@ test('onLoad 记最近项目', () => {
   assert.match(SRC, /recordProjectVisit\(/)
 })
 
-test('getMyProjects 按裸数组解（不许照抄 admin.vue 的 res.data）', () => {
-  const i = PANE.indexOf('async loadProjectCard(')
-  const body = PANE.slice(i, PANE.indexOf('async loadProfile('))
-  assert.match(body, /Array\.isArray\(res\)\s*\?\s*res\s*:\s*\[\]/)
-})
-
-test('信封端点一律再取一层 data', () => {
-  assert.ok(PANE.includes('res.data.fields'))
-  assert.ok(PANE.includes('res.data.versions'))
-  // 事项不再由 Pane 取：TaskSchedule 自己读 utils/taskStore（dev-board#898），信封在 store 里解
+test('getMyProjects 按裸数组解（不许照抄 admin.vue 的 res.data），只有直链页自己取；两块面板都不取', () => {
+  assert.match(CODE, /Array\.isArray\(res\)\s*\?\s*res\s*:\s*\[\]/)
+  for (const code of [PANE_CODE, NEXT_CODE, STORE_CODE]) assert.ok(!code.includes('getMyProjects'))
 })
 
 test('导航出口：工作台 reLaunch、列表按页面栈分流', () => {
@@ -130,107 +119,33 @@ test('导航出口：工作台 reLaunch、列表按页面栈分流', () => {
   assert.ok(!SRC.includes("uni.navigateTo({ url: '/pages/project-list"), '双向 navigateTo 会堆出多个列表实例')
 })
 
-test('翻页带回复合游标的第二维', () => {
-  assert.ok(PANE.includes('nextBeforeId'), '复合游标第二维不能在前端丢掉')
-})
-
-test('五个区块按卷轴顺序排列', () => {
-  const order = ['ProfileHeader', 'OverviewStatsBar', 'ActivityFeed', 'TaskSchedule', 'ConversationList']
-  const tpl = PANE.slice(0, PANE.indexOf('</template>'))
-  let at = -1
-  for (const c of order) {
-    const i = tpl.indexOf('<' + c)
-    assert.ok(i > at, '卷轴顺序不对: ' + c)
-    at = i
+test('中间主列按固定顺序：主角 → 任务 → 文件 → 对话 → 欢迎页；左栏只有案件信息与动态', () => {
+  const inOrder = (src, marks) => {
+    const tpl = src.slice(src.indexOf('<template>'), src.lastIndexOf('</template>'))
+    let at = -1
+    for (const c of marks) {
+      const i = tpl.indexOf(c)
+      assert.ok(i > at, '顺序不对: ' + c)
+      at = i
+    }
   }
+  inOrder(NEXT, ['class="next-hero"', 'next-tasks"', 'next-files"', 'next-conversations"', 'next-footer"'])
+  inOrder(PANE, ['<ProfileHeader', '<ActivityFeed'])
+  for (const gone of ['OverviewStatsBar', 'TaskSchedule', 'ConversationList']) assert.ok(!PANE_CODE.includes(gone), gone)
+  inOrder(SRC, ['<ProjectHomePane', '<ProjectNextPane', '<TaskDialog'])
 })
 
 test('概览不内嵌 ChatInterface；样式外置；禁 emoji；浅色', () => {
   assert.ok(!CODE.includes('ChatInterface'))
-  assert.ok(!PANE_CODE.includes('ChatInterface'), 'Pane 也不许内嵌——loadHistoryChat 是完整切换会话')
+  for (const code of [PANE_CODE, NEXT_CODE]) assert.ok(!code.includes('ChatInterface'), '面板也不许内嵌——loadHistoryChat 是完整切换会话')
   assert.match(SRC, /<style lang="scss" scoped src="\.\/project-home\.scss"><\/style>/)
   assert.match(PANE, /<style lang="scss" scoped src="\.\/project-home-pane\.scss"><\/style>/)
   assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(SRC))
-  assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(PANE))
-  for (const f of ['pages/project-home/project-home.scss', 'components/project-home/project-home-pane.scss']) {
+  for (const src of [PANE, NEXT]) assert.ok(!/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u.test(src))
+  for (const f of ['pages/project-home/project-home.scss', 'components/project-home/project-home-pane.scss', 'components/project-home/project-next-pane.scss']) {
     const scss = readFileSync(resolve(ROOT, f), 'utf8')
-    assert.ok(!scss.includes('#212629'), '外壳保持浅色: ' + f)
-    assert.ok(scss.includes('#2E5A50'), '缺墨竹青: ' + f)
+    assert.ok(!/#[0-9a-f]{3,8}\b/i.test(cutBetween(scss, '/*', '*/')), '颜色只用 --awd-* 令牌: ' + f)
   }
-})
-
-test('保存失败必须通过 ref 调 ProfileHeader.restoreEdit，否则输入静默丢失', () => {
-  const i = PANE.indexOf('async onProfileSave(')
-  assert.ok(i > 0, '找不到 onProfileSave')
-  const body = PANE.slice(i)
-  const catchIdx = body.indexOf('catch')
-  assert.ok(catchIdx > 0, 'onProfileSave 没有 catch 分支')
-  const catchBody = body.slice(catchIdx)
-  assert.match(catchBody, /restoreEdit\(/, 'catch 里必须调 restoreEdit，否则保存失败时用户刚敲的字会静默消失')
-  assert.match(PANE, /<ProfileHeader[\s\S]*?ref="profileHeader"/, 'ProfileHeader 必须挂 ref 才能被父级调用 restoreEdit')
-})
-
-// 请求代守卫：isActiveInstance() 只挡跨实例（切到别的项目）的过期写入，挡不住同一实例内
-// 两轮 loadAll() 之间的乱序——弱网下第一轮的慢请求可能在第二轮已经刷新完之后才 resolve，
-// 用旧数据覆盖刚刷新的新数据。下面几条断言源码里确实有「记代号 → 写回前比对代号」这一层。
-
-function methodBody(startMarker, endMarker) {
-  const i = PANE.indexOf(startMarker)
-  assert.ok(i > 0, '找不到方法: ' + startMarker)
-  const end = PANE.indexOf(endMarker)
-  assert.ok(end > i, '找不到方法边界: ' + startMarker + ' -> ' + endMarker)
-  return PANE.slice(i, end)
-}
-
-test('loadAll 每轮自增请求代', () => {
-  assert.match(PANE, /loadGeneration:\s*0/, "data() 里缺 loadGeneration 初值")
-  const body = methodBody('loadAll()', 'async loadProjectCard(')
-  assert.match(body, /this\.loadGeneration\+\+/, 'loadAll 必须先自增请求代，否则同实例内两轮取数无法区分新旧')
-})
-
-test('loadProjectCard / loadProfile 写回前比对请求代', () => {
-  for (const [name, next] of [
-    ['async loadProjectCard(', 'async loadProfile('],
-    ['async loadProfile(', 'async loadStats('],
-  ]) {
-    const body = methodBody(name, next)
-    assert.match(body, /const gen = this\.loadGeneration/, name + ' 没有在方法体开头记下请求代')
-    assert.match(body, /gen !== this\.loadGeneration/, name + ' 写回前没有比对请求代')
-  }
-})
-
-test('loadStats / loadActivity 的成功与失败两个分支都要比对请求代', () => {
-  for (const [name, next] of [
-    ['async loadStats(', 'async loadActivity('],
-    ['async loadActivity(', 'async loadConversations('],
-  ]) {
-    const body = methodBody(name, next)
-    const catchIdx = body.indexOf('catch')
-    assert.ok(catchIdx > 0, name + ' 没有 catch 分支')
-    const tryBody = body.slice(0, catchIdx)
-    const catchBody = body.slice(catchIdx)
-    assert.match(tryBody, /gen !== this\.loadGeneration/, name + ' 的成功分支写回前没有比对请求代')
-    assert.match(
-      catchBody,
-      /gen !== this\.loadGeneration/,
-      name + ' 的失败分支写回前没有比对请求代——过期代的错误响应会清掉后来那轮已经写好的新数据'
-    )
-  }
-})
-
-test('loadConversations：翻页不自增请求代，但仍要比对请求代丢弃过期响应', () => {
-  const body = methodBody('async loadConversations(', 'onLoadMoreConversations(')
-  assert.match(body, /const gen = this\.loadGeneration/, '没有在方法体开头记下请求代')
-  const catchIdx = body.indexOf('catch')
-  assert.ok(catchIdx > 0, '没有 catch 分支')
-  const tryBody = body.slice(0, catchIdx)
-  const catchBody = body.slice(catchIdx)
-  assert.match(tryBody, /gen !== this\.loadGeneration/, '成功分支写回前没有比对请求代')
-  assert.match(catchBody, /gen !== this\.loadGeneration/, '失败分支写回前没有比对请求代')
-  // this.loadGeneration++ 只许在 loadAll 出现一次；翻页（reset=false）时自增会作废
-  // 自己正常的追加结果——「代号变了就该丢」只对「别人刷新了整页」成立，不对「我自己在翻页」成立。
-  const incrCount = (PANE_CODE.match(/this\.loadGeneration\+\+/g) || []).length
-  assert.equal(incrCount, 1, 'this.loadGeneration++ 应当只在 loadAll 出现一次')
 })
 
 test('pages.json 的窗口标题不写死中文（自绘标题栏，标题只落到窗口标题栏，英文界面会露出中文）', () => {

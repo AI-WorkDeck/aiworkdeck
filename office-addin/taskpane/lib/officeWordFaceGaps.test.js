@@ -10,6 +10,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { setActiveDocument, setTrackingChoice } from './trackingChoice.js'
 
 const HostType = { Word: 'Word', Excel: 'Excel', PowerPoint: 'PowerPoint' }
 
@@ -219,6 +220,20 @@ test('insert_toc：宿主没有 WordApi 1.5 时明确报错', async () => {
 })
 
 /* ==================== set_page_setup ==================== */
+
+// 以下用例测落笔口径，律师已同意不留痕
+setTrackingChoice('page', 'step', 'direct')
+setActiveDocument('page')
+
+test('set_page_setup：页面设置从不进修订，律师没同意就不落笔（dev-board#2839）', async () => {
+  const w = installWord()
+  setActiveDocument('')
+  try {
+    const r = await executeOfficeCommand('set_page_setup', { marginTopPt: 56.7 })
+    assert.equal(r.untracked, 'step')
+    assert.deepEqual(w.state.pageSetupWrites, [])
+  } finally { w.restore(); setActiveDocument('page') }
+})
 
 test('set_page_setup：只改给了的那几项，回读宿主真正生效的值', async () => {
   const w = installWord()

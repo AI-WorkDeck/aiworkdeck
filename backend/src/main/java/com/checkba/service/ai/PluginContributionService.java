@@ -6,13 +6,11 @@ package com.checkba.service.ai;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.SystemSettingService;
-import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.style.StyleProfiles;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -45,7 +43,6 @@ public class PluginContributionService {
     private final PluginService pluginService;
     private final SystemSettingService systemSettingService;
     private final ProjectFileService projectFileService;
-    private final StorageServiceFactory storageServiceFactory;
 
     // ==================== 文书模板 ====================
 
@@ -89,13 +86,8 @@ public class PluginContributionService {
                 ? nameOverride.trim()
                 : String.valueOf(pluginService.localize(pluginId, decl.getName()));
         String name = base.toLowerCase().endsWith("." + ext) ? base : base + "." + ext;
-        ProjectFile file = projectFileService.createFile(projectId, parentId, name, ext,
-                (long) bytes.length, null, null, userId, ProjectFileService.ConflictPolicy.RENAME);
-        try {
-            storageServiceFactory.getStorageService().save(file.getFilePath(), new ByteArrayInputStream(bytes));
-        } catch (Exception e) {
-            throw new IllegalStateException(com.checkba.service.LangText.of("模板内容写入失败: ", "Failed to write template content: ") + e.getMessage(), e);
-        }
+        ProjectFile file = projectFileService.createFileWithContent(projectId, parentId, name, ext, userId,
+                ProjectFileService.ConflictPolicy.RENAME, bytes, null);
         log.info("plugin {} template {} -> project {} file {}", pluginId, templateId, projectId, file.getId());
         return file;
     }

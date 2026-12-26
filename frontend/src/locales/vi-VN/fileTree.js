@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "Đã chuyển đến thư mục gốc",
   "importSuccessCount": "Đã nhập {count} mục",
   "importPartialResult": "{success} thành công, {fail} thất bại",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "Tổng cộng {count} tệp chưa được nhập",
   "importFileFailedRetry": "Không thể nhập tệp, vui lòng thử lại",
   "importFailed": "Nhập thất bại",
   "importDropUnreadable": "Nguồn không cung cấp tệp có thể đọc được. Hãy lưu tệp vào máy tính của bạn, sau đó kéo tệp từ thư mục đó.",
