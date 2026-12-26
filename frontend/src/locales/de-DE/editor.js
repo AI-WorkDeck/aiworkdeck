@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "Diese Datei enthält eine eingebettete Datei, die beim Speichern hier nicht erhalten bleibt. Sie können sie hier lesen und in Word oder Excel bearbeiten.",
+    macros: "Dateien mit Makros können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
+    other: "Dateien in diesem Format können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
+  },
   officeToolNames: {
     "deadline_compute": "Frist berechnen",
     "listAttachedFiles": "Anhänge dieses Durchlaufs auflisten",

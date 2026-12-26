@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "Bu dosya, burada kaydedildiğinde korunamayan bir gömülü dosya içeriyor. Dosyayı burada okuyabilir, Word veya Excel’de düzenleyebilirsiniz.",
+    macros: "Makro içeren dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
+    other: "Bu biçimdeki dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
+  },
   officeToolNames: {
     "deadline_compute": "Süre hesapla",
     "listAttachedFiles": "Bu turun eklerini listele",

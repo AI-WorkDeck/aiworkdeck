@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "Fail ini mengandungi fail terbenam yang tidak dapat dikekalkan apabila disimpan di sini. Anda boleh membacanya di sini dan menyuntingnya dalam Word atau Excel.",
+    macros: "Fail yang mengandungi makro boleh dibaca di sini, tetapi tidak boleh disunting atau disimpan.",
+    other: "Fail dalam format ini boleh dibaca di sini, tetapi tidak boleh disunting atau disimpan.",
+  },
   officeToolNames: {
     "deadline_compute": "Kira tarikh akhir",
     "listAttachedFiles": "Senaraikan lampiran giliran ini",

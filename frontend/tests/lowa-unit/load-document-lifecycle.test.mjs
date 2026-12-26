@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { loadWorkerFunctions } from './_workerFns.mjs'
+const { officeFileExtension } = loadWorkerFunctions(['officeFileExtension'])
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import vm from 'node:vm'
 const worker = fs.readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
 const method = worker.slice(worker.indexOf('  load_document(p) {'), worker.indexOf('  // [Track E] export the current document'))
-function harness({ failLoad = false, same = false, failClose = false, failFileLoad = false, failWrite = false } = {}) {
+function harness({ failLoad = false, same = false, failClose = false, failFileLoad = false, failWrite = false, embedded = false } = {}) {
   const calls = []
   const old = { getCurrentController: () => 'old-controller', setPropertyValue() {},
     setModified: value => calls.push(['modified', value]),
@@ -14,11 +16,11 @@ function harness({ failLoad = false, same = false, failClose = false, failFileLo
   }
   const loaded = same ? old : { getCurrentController: () => 'new-controller', setPropertyValue() {} }
   const context = {
-    xModel: old, ctrl: 'old-controller', docSeq: 0, slideShowViewState: null, humanAuthor: '', IMPORT_FILTERS: { docx: 'docx' },
+    formatReadOnlyModel: null, formatReadOnlyReason: '', officeFileExtension, embeddedOfficeReadOnlyReason: () => embedded ? 'embedded' : '', xModel: old, ctrl: 'old-controller', docSeq: 0, slideShowViewState: null, humanAuthor: '', IMPORT_FILTERS: { docx: 'docx' },
     standInScriptFonts: { eastAsia: ['CharFontNameAsian', 'old-stand-in'] }, statedDocx: { of: 'old' },
     css: { ucb: { SimpleFileAccess: { create: () => ({ exists: () => false, writeFile() { if (failWrite) throw Error('memfs') } }) } },
       io: { SequenceInputStream: { createStreamFromSequence: () => ({ closeInput() {} }) } } },
-    context: {}, desktop: { loadComponentFromURL: (url) => { calls.push(['load']); return failLoad || (failFileLoad && url !== 'private:stream') ? null : loaded } },
+    context: {}, desktop: { loadComponentFromURL: (url, target, flags, args) => { calls.push(['load']); calls.push(['args', args]); return failLoad || (failFileLoad && url !== 'private:stream') ? null : loaded } },
     mkProp: (Name, Value) => ({ Name, Value }), errStr: String, log: text => calls.push(['log', text]),
     docKindOf: () => 'writer', isWriterDoc: () => true, docxMissingWordDefaults: () => null, docxHasStyles: () => true,
     applyWordDefaults: (m) => calls.push(['defaults', m === loaded]),
@@ -27,6 +29,7 @@ function harness({ failLoad = false, same = false, failClose = false, failFileLo
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, paintViewFrame() {},
     resetRevisionView: () => calls.push(['ready', context.xModel === loaded]),
   }
+  context.loadOfficeComponent = (...args) => context.desktop.loadComponentFromURL(...args)
   const run = vm.runInNewContext(`({ ${method} }).load_document`, context)
   return { run, old, loaded, context, calls }
 }
@@ -110,4 +113,30 @@ test('a non-docx load clears the previous docx record', () => {
   assert.equal(h.run({ bytes: [1], name: 'new.xlsx' }).success, true)
   assert.equal(h.context.statedDocx, null)
   assert.deepEqual(Object.keys(h.context.standInScriptFonts), [])
+})
+
+for (const failFileLoad of [false, true]) test(`read-only native import and model guard agree on both load routes: ${failFileLoad}`, () => {
+  for (const embedded of [false, true]) {
+    const h = harness({ failFileLoad, embedded })
+    const result = h.run({ bytes: [80,75,1], name: embedded ? 'notes.docx' : 'macro.docm' })
+    assert.equal(result.success,true)
+    assert.equal(result.readOnlyReason,embedded ? 'embedded' : 'format')
+    assert.equal(h.context.formatReadOnlyModel,h.loaded)
+    for (const [, args] of h.calls.filter(c=>c[0]==='args')) {
+      assert.equal(args.find(p=>p.Name==='ReadOnly').Value,true)
+      assert.equal(args.find(p=>p.Name==='AsTemplate').Value,false)
+    }
+    h.context.embeddedOfficeReadOnlyReason = () => ''
+    h.run({bytes:[80,75,1],name:'normal.docx'})
+    assert.equal(h.context.formatReadOnlyModel,null,'opening a safe file clears protection')
+  }
+})
+test('failed reload and author-only updates retain the current read-only guard', () => {
+  const h=harness({failLoad:true})
+  h.context.formatReadOnlyModel=h.old;h.context.formatReadOnlyReason='embedded'
+  for(const params of [{bytes:[80,75,1],name:'new.docx'}, {authorName:'New author'}, {bytes:[]}]) {
+    h.run(params)
+    assert.equal(h.context.formatReadOnlyModel,h.old)
+    assert.equal(h.context.formatReadOnlyReason,'embedded')
+  }
 })

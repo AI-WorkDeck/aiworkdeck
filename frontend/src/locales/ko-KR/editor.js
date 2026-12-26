@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "이 파일에는 여기서 저장할 때 유지할 수 없는 포함된 파일이 있습니다. 여기서 읽고 Word 또는 Excel에서 편집할 수 있습니다.",
+    macros: "매크로가 포함된 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
+    other: "이 형식의 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
+  },
   officeToolNames: {
     "deadline_compute": "법정 기한 계산",
     "listAttachedFiles": "이번 첨부 목록",

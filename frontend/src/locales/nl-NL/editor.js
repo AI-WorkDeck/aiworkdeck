@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "Dit bestand bevat een ingesloten bestand dat bij het opslaan hier niet behouden kan blijven. U kunt het hier lezen en in Word of Excel bewerken.",
+    macros: "Bestanden met macro’s kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
+    other: "Bestanden in dit formaat kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
+  },
   officeToolNames: {
     "deadline_compute": "Termijn berekenen",
     "listAttachedFiles": "Bijlagen van deze beurt tonen",

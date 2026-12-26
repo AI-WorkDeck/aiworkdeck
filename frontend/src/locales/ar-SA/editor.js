@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "يحتوي هذا الملف على ملف مضمن لا يمكن الاحتفاظ به عند الحفظ هنا. يمكنك قراءته هنا وتعديله في Word أو Excel.",
+    macros: "يمكن قراءة الملفات التي تحتوي على وحدات ماكرو هنا، ولكن لا يمكن تعديلها أو حفظها.",
+    other: "يمكن قراءة الملفات بهذا التنسيق هنا، ولكن لا يمكن تعديلها أو حفظها.",
+  },
   officeToolNames: {
     "deadline_compute": "حساب المهلة",
     "listAttachedFiles": "عرض مرفقات هذه الجولة",

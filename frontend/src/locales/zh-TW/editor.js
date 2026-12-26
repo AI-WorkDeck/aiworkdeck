@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "此檔案含有在這裡儲存時無法保留的嵌入檔案，可在這裡閱讀，請用 Word 或 Excel 編輯。",
+    macros: "含巨集的檔案可在此閱讀，不能編輯或儲存。",
+    other: "此格式的檔案可在此閱讀，不能編輯或儲存。",
+  },
   officeToolNames: {
     "deadline_compute": "計演算法定期限",
     "listAttachedFiles": "列出本輪附件",

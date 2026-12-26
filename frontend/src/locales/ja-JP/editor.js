@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "このファイルには、ここで保存すると保持できない埋め込みファイルが含まれています。ここでは閲覧でき、編集には Word または Excel を使用できます。",
+    macros: "マクロを含むファイルはここで閲覧できますが、編集や保存はできません。",
+    other: "この形式のファイルはここで閲覧できますが、編集や保存はできません。",
+  },
   officeToolNames: {
     "deadline_compute": "法定期限を計算",
     "listAttachedFiles": "このターンの添付一覧",

@@ -140,7 +140,7 @@
       <view class="libre-author-prompt-btn" role="button" @tap="dismissAuthorPrompt"><text>{{ $t('editor.authorPrompt.later') }}</text></view>
       <text v-if="authorPromptError" class="libre-author-prompt-error">{{ authorPromptError }}</text>
     </view>
-    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
+    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet, 'is-readonly': formatReadOnly }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
@@ -256,7 +256,7 @@
       v-if="ready && file && !loadingOverlayVisible && docKind === 'calc'"
       :key="'sheets-' + file.id" :executor="executor" kind="calc"
       :refresh-key="uiRefreshKey" :content-key="navigationContentKey" :active="active"
-        :current-item="navigationCurrentItem" :structure-key="navigationStructureKey" :can-background-work="canRunNavigationWork" :writable="canWrite"
+        :current-item="navigationCurrentItem" :structure-key="navigationStructureKey" :can-background-work="canRunNavigationWork" :writable="canWrite && !formatReadOnly"
       @navigate="onOfficeNavigate" @add-sheet="$refs.toolbar && $refs.toolbar.addCalcSheet()"
       @rename-sheet="(name, newName) => $refs.toolbar && $refs.toolbar.renameCalcSheet(name, newName)"
       @delete-sheet="name => $refs.toolbar && $refs.toolbar.deleteCalcSheet(name)"
@@ -265,6 +265,7 @@
 </template>
 
 <script>
+import { isOfficeSaveSupported } from '@/utils/officeSaveFormat.js'
 import { errorText } from '@/utils/errorToast.js'
 import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 // LibreOfficeEditor.vue — HOST-side embed of the LibreOffice editor as an
@@ -549,6 +550,7 @@ export default {
       passwordState: '',
       passwordAttempts: 0,
       // 带密码的旧格式已打开（只读）：另存副本的目标扩展名 docx/xlsx/pptx，否则 ''
+      embeddedReadOnly: false,
       legacyProtected: '',
       binRestoreBusy: false,
       // Office 97 之前的格式（Word 2/6/95、Excel 5/95，台账 B10）：只读打开，修改另存为副本，原件不写
@@ -571,9 +573,18 @@ export default {
     }
   },
   computed: {
+    formatReadOnly() {
+      return this.embeddedReadOnly || (!!this.file && !isOfficeSaveSupported(this.file.name || this.file.fileName, this.file.fileType))
+    },
+    formatReadOnlyText() {
+      if (this.embeddedReadOnly) return this.$t('editor.formatReadOnly.embedded')
+      const name = this.file?.name || this.file?.fileName || ''
+      return this.$t(/\.(docm|dotm|xlsm|xltm|pptm|potm|ppsm)$/i.test(name)
+        ? 'editor.formatReadOnly.macros' : 'editor.formatReadOnly.other')
+    },
     /** 待审修订接受用：文档就绪且可写时才给执行器，经同一条 executeCommand（EDITOR_ACTIONS 闸）落修订。 */
     pendingRevisionExecutor() {
-      return this.ready && this.canWrite && this.executor ? (a, p) => this.executor.executeCommand(a, p) : null
+      return this.ready && this.canWrite && !this.formatReadOnly && this.executor ? (a, p) => this.executor.executeCommand(a, p) : null
     },
     localContentSaveText() {
       if (!this.statusKey.endsWith('Failed')) return ''
@@ -612,6 +623,7 @@ export default {
     // 不用浮动胶囊提示保存，固定细栏在防抖等待期间也明确显示未落盘状态。
     saveStateText() {
       if (!this.ready || !this.file || this.loadingOverlayVisible || this.docLoadFailed) return ''
+      if (this.formatReadOnly) return this.formatReadOnlyText
       if (this.legacyProtected) return this.$t(this.dirty ? 'editor.legacyProtected.edited' : (this.legacyImport ? 'editor.legacyProtected.readOnlyOldFormat' : 'editor.legacyProtected.readOnly'), { ext: this.legacyProtected })
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
@@ -628,7 +640,7 @@ export default {
     // 未编辑过的新开文档保持安静，隐藏冗余的「无待保存更改」条；一旦发生编辑/保存/异常或受保护只读则立刻显示
     saveBarQuiet() {
       return this.ready && !!this.file && !this.loadingOverlayVisible && !this.docLoadFailed
-        && !this.legacyProtected && !this.saving && !this.localContentSaveText
+        && !this.formatReadOnly && !this.legacyProtected && !this.saving && !this.localContentSaveText
         && this.statusKey === 'ready' && !this.dirty && !this.inputError && !this.savedThisSession
     },
     displayStatus() {
@@ -2053,7 +2065,14 @@ export default {
         // 避开活跃期（export_document 会冻结 office 线程上的 Qt 事件循环）。
         this._cmdBusy = 0
         this._lastCmdAt = 0
-        const innerExec = this.executor.executeCommand.bind(this.executor)
+        const relayExec = this.executor.executeCommand.bind(this.executor)
+        const innerExec = async (...args) => {
+          const result = await relayExec(...args)
+          if (['FORMAT_READ_ONLY', 'UNSUPPORTED_EXPORT_FORMAT'].includes(result?.code)) {
+            return { ...result, message: result.readOnlyReason === 'embedded' ? this.$t('editor.formatReadOnly.embedded') : this.formatReadOnlyText }
+          }
+          return result
+        }
         this.executor.executeCommand = async (action, params, callOpts) => {
           if ((action === 'slide_show_control' && params?.operation === 'state') || action === 'export_document' || ['get_ui_state', 'office_get_navigation', 'slide_get_thumbnail', 'list_fonts', 'list_styles'].includes(action) || (callOpts && callOpts.background)) return innerExec(action, params, callOpts) // 保存自身与后台只读溯源不算「活跃编辑」
           this._cmdBusy++
@@ -2126,6 +2145,7 @@ export default {
       if (!this.docLoadFailed) return
       if (this._loadGen !== this._loadGenAtFailure) return
       if (result && result.success) {
+        this.embeddedReadOnly = result.readOnlyReason === 'embedded'
         this.docLoadFailed = false
         this.openFailCode = ''
         this.statusKey = 'ready'
@@ -2569,10 +2589,10 @@ export default {
       this._writingHost = createWritingAssistanceHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
-        writable: this.canWrite, active: this.active !== false,
+        writable: this.canWrite && !this.formatReadOnly, active: this.active !== false,
         onState: (state) => this.onAutocompleteState(state),
         semantic: createSemanticWritingHost({
-          projectId: Number(this.projectId), fileId: this.file.id, title: this.file.name || this.file.fileName || '', writable: this.canWrite,
+          projectId: Number(this.projectId), fileId: this.file.id, title: this.file.name || this.file.fileName || '', writable: this.canWrite && !this.formatReadOnly,
           execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
           api: { settings: getSemanticWritingSettings, saveSettings: saveSemanticWritingSettings, suggest: createSemanticWritingSuggestion,
             get: getSemanticWritingSuggestion, cancel: cancelSemanticWritingSuggestion, accept: acceptSemanticWritingSuggestion },
@@ -2592,7 +2612,7 @@ export default {
       this._inlineReviewHost = createInlineReviewHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
-        writable: this.canWrite, review: (pid, data, meta) => reviewDocInsight(pid, data, meta && meta.auto ? { accountPrompt: false } : {}), active: this.active !== false,
+        writable: this.canWrite && !this.formatReadOnly, review: (pid, data, meta) => reviewDocInsight(pid, data, meta && meta.auto ? { accountPrompt: false } : {}), active: this.active !== false,
         ballSuppressed: this.shouldSuppressInlineReviewBall(),
         storage: { get: (key) => uni.getStorageSync(key), set: (key, value) => uni.setStorageSync(key, value) },
         // 正文浮球只是入口：清单在右栏审阅面板的「AI 审校」标签里。
@@ -2843,6 +2863,7 @@ export default {
         this._docCrypto = null
         this.legacyProtected = ''
         this.legacyImport = false
+        this.embeddedReadOnly = false
         this._localContentMetadata = this._contentSnapshots?.get(buf) || null
         this._checkpointGeneration = generation
         this._checkpointInvalidated = false
@@ -2906,7 +2927,7 @@ export default {
       const initialViewOptions = typeof getWriterViewOptions === 'function' ? getWriterViewOptions() : null
       let res
       try {
-        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
+        res = await this.executor.executeCommand('load_document', { bytes, name, authorName, fileType: this.file?.fileType, ...draftOptions, ...(initialViewOptions ? { initialViewOptions } : {}) }, { timeoutMs: loadBudgetMs(bytes.length) })
       } finally {
         if (this._loadInFlight === inflight) this._loadInFlight = null
       }
@@ -2917,6 +2938,7 @@ export default {
       this._localContentMetadata = this._contentSnapshots?.get(buf) || null
       this._checkpointGeneration = generation
       this._checkpointInvalidated = false
+      this.embeddedReadOnly = res.readOnlyReason === 'embedded'
       if (res.kind) this.docKind = res.kind
       // 之后每一笔保存都按它重新加密（sealForStorage）；明文文件清空。旧格式进只读（legacyProtected）
       this._docCrypto = crypt
@@ -3338,7 +3360,7 @@ export default {
     },
     onDocModified() {
       // docLoadFailed：画布上是空白 boot 文档，标脏会引发空文档覆盖真文件
-      if (!this.ready || !this.file || this.docLoadFailed || this._checkpointInvalidated) return
+      if (!this.ready || !this.file || this.docLoadFailed || this._checkpointInvalidated || this.formatReadOnly) return
       // 重载窗口期（版本退回 / 检查点恢复正在换文档）里的 modified 一律丢弃：
       // 它描述的是即将被替换掉的旧文档，标脏只会让 autosave 把旧内容传回去。
       if (this._reloading || this._saveDiscarded) return
@@ -3367,7 +3389,7 @@ export default {
     },
     scheduleAutoSave() {
       clearTimeout(this._saveTimer)
-      if (this._docCrypto?.legacy || this.legacyImport) return
+      if (this._docCrypto?.legacy || this.legacyImport || this.formatReadOnly) return
       if (this._savePaused || this._saveDiscarded || this._flushPromise || this._pendingReload) return
       const elapsed = Date.now() - this._dirtySince
       const delay = Math.max(200, Math.min(2500, 15000 - elapsed))
@@ -3597,7 +3619,7 @@ export default {
       const f = this.file
       if (!f || !this.executor || this.saving || this._saveDiscarded || this._pendingReload) return false
       // 带密码的旧格式只读（O14b），Office 97 之前的格式同样只读（B10）：不写回原文件，修改走「另存为副本」
-      if (this._docCrypto?.legacy || this.legacyImport) return false
+      if (this._docCrypto?.legacy || this.legacyImport || this.formatReadOnly) return false
       // 一笔保存开始，之前排的退避重试与「N 秒后重试」文案都作废；只有 catch 里认定的安全失败类别才再排。
       this._saveRetryKind = null
       clearTimeout(this._saveRetryTimer)
@@ -3651,7 +3673,7 @@ export default {
         const name = f.name || (String(fileId) + '.' + String(f.fileType || 'docx'))
         this.appendLog('▶ export_document「' + name + '」…')
         const tExp = Date.now()
-        const params = { name }
+        const params = { name, fileType: f.fileType }
         if (trackSnapshot) {
           params.saveSnapshotId = this._saveSnapshotSeq = (this._saveSnapshotSeq || 0) + 1
           this._saveSnapshot = { id: params.saveSnapshotId, fileId, projectId: saveProjectId,
@@ -3836,7 +3858,7 @@ export default {
       this._copyExporting = true
       const name = f.name || 'document.' + String(f.fileType || 'docx')
       let res = null, reason = ''
-      try { res = await this.executor.executeCommand('export_document', { name }) }
+      try { res = await this.executor.executeCommand('export_document', { name, fileType: f.fileType }) }
       catch (e) { reason = (e && e.message) || String(e) }
       const raw = res && res.success ? res.bytes : null
       let u8 = null
@@ -4121,6 +4143,8 @@ export default {
   background: var(--awd-bg); border-bottom: 1px solid var(--awd-border-subtle);
 }
 .libre-save-bar.is-quiet { display: none; }
+.libre-save-bar.is-readonly { height: auto; min-height: 26px; }
+.libre-save-bar.is-readonly .libre-save-label { white-space: normal; line-height: 1.4; }
 .libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; line-height: 1.2; color: var(--awd-text-2); }
 .libre-save-label { min-width: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .libre-save-state .libre-save-retry { flex-shrink: 0; }

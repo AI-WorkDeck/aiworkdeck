@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  formatReadOnly: {
+    embedded: "Ce fichier contient un fichier incorporé qui ne peut pas être conservé lors de l’enregistrement ici. Vous pouvez le lire ici et le modifier dans Word ou Excel.",
+    macros: "Les fichiers contenant des macros peuvent être consultés ici, mais pas modifiés ni enregistrés.",
+    other: "Les fichiers de ce format peuvent être consultés ici, mais pas modifiés ni enregistrés.",
+  },
   officeToolNames: {
     "deadline_compute": "Calculer le délai",
     "listAttachedFiles": "Lister les pièces jointes du tour",

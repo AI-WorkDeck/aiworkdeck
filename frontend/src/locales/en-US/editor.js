@@ -3,6 +3,11 @@
 // Document editor domain: user-visible copy for LibreOfficeEditor / ReviewPanel /
 // DocDiffViewer / CompareDocDialog / VariablePanel / DrawioEditor.
 export default {
+  formatReadOnly: {
+    embedded: "This file contains an embedded file that cannot be kept when saving here. You can read it here and edit it in Word or Excel.",
+    macros: "Files with macros can be read here, but cannot be edited or saved.",
+    other: "This file format can be read here, but cannot be edited or saved.",
+  },
   officeToolNames: {
     "deadline_compute": "Compute deadline",
     "listAttachedFiles": "List turn attachments",
