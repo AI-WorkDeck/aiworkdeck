@@ -402,7 +402,8 @@ run('退出时才发现已被别人改过，或正提示着：不盖掉、不悄
     const { w, me } = await quitting(ctx, 'workbench', 'client')
     w.db.fields.client = '同事的'
     if (shown) { await me.press('Enter'); await me.pass(1500) }
-    assert.deepEqual([(await quit(me)).ok, w.db.fields.client, me.input().value], [false, '同事的', '我写的'], String(shown))
+    const reply = await quit(me)
+    assert.deepEqual([reply.ok, reply.error, w.db.fields.client, me.input().value], [false, 'saveFailedProfile', '同事的', '我写的'], String(shown))
     assert.equal(me.home.$('.profile-conflict-text').textContent, '同事的')
     await me.pass(1500); window.HTMLElement.prototype.focus.call(me.input()); await me.press('Escape')
     assert.equal((await quit(me)).ok, true)
