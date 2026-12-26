@@ -155,7 +155,8 @@ public class MemoryDocumentService {
         MemoryFileView saved = required(FirstCreate.run(transactions, () -> {
             before.clear();
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
-            documents.findBySpaceIdAndPath(spaceId, path).flatMap(this::cardSource).ifPresent(before::add);
+            legacyEntries.findCardSource(spaceId, path).forEach(row -> before.add(MemoryEntry.builder()
+                    .projectId((Long) row[0]).memoryKey((String) row[1]).memoryValue((String) row[2]).build()));
             return writeLocal(access.space(), userId, path, content, expectedRevision, null);
         }));
         before.forEach(this::takeOutOfCoreCard); // 同样的内容还在时，那边不动
@@ -185,9 +186,28 @@ public class MemoryDocumentService {
             if (document.getSourceMemoryUid() != null) {
                 legacyEntries.findFirstByUid(document.getSourceMemoryUid()).ifPresent(legacyEntries::delete);
             }
+            if (!gone.isEmpty()) gone.addAll(deleteEarlierVersions(access.space(), document.getTitle()));
             refreshIndex(access.space(), userId, true);
         });
         gone.forEach(this::takeOutOfCoreCard);
+    }
+
+    /**
+     * 同一名称存过几次时，页面上只有最后一份，早先几条记忆还在库里、还会进上下文。这个名称的页面都删了，它们也一起删；
+     * 还有一份页面在就不动。返回删掉的那几条。
+     */
+    public List<MemoryEntry> deleteEarlierVersions(MemoryDocumentSpace space, String title) {
+        Long projectId = "project".equals(space.getScope()) ? parseLong(space.getOwnerKey()) : null;
+        if (projectId == null || title == null || title.isBlank()) return List.of();
+        List<MemoryEntry> found = new ArrayList<>();
+        for (MemoryEntry e : legacyEntries.findProjectLevelByKeys(projectId, Set.of(title.trim()))) {
+            Optional<MemoryDocument> page = e.getUid() == null ? Optional.empty() : documents.findBySourceMemoryUid(e.getUid());
+            if (page.isEmpty()) continue; // 没有页面的老记忆，不是用户删的
+            if (!page.get().isDeleted()) return List.of();
+            found.add(e);
+        }
+        found.forEach(legacyEntries::delete);
+        return found.stream().map(e -> MemoryEntry.builder().projectId(projectId).memoryKey(e.getMemoryKey()).memoryValue(e.getMemoryValue()).build()).toList();
     }
 
     /** 这份文件背后那条项目级记忆（改动前的样子）；它在核心信息卡上抄过一份。 */

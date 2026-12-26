@@ -21,6 +21,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -299,6 +300,17 @@ class HarnessEvolutionServiceTest {
         assertTrue(evolutionService.evaluateTurnEvolution("c", 7L, 10L, "写一封信", null, List.of("用小四号"), List.of()).isEmpty());
         assertTrue(evolutionService.evaluateTurnEvolution("c", 7L, null, "写一封信", null, List.of("用小四号"), List.of()).isEmpty());
         verify(memoryDocumentService, never()).write(anyLong(), anyString(), anyString(), anyString(), anyLong());
+    }
+
+    /** 换范围：新的地方存不进去，原来那条要还在。 */
+    @Test
+    void aRuleIsNotLostWhenItsNewPlaceCannotBeWritten() {
+        String id = evolutionService.evaluateTurnEvolution("c", 7L, 10L, "写一封信", null, List.of("用小四号"), List.of()).orElseThrow().id();
+        when(memoryDocumentService.listSpaces(eq(7L), eq(10L))).thenReturn(List.of(
+                new MemorySpaceView("project:10", "project", "当前项目记忆", true, true, true, null)));
+        assertThrows(IllegalArgumentException.class, () -> evolutionService.switchScope(7L, id, "user"));
+        verify(memoryDocumentService, never()).delete(anyLong(), anyString(), anyString(), anyLong());
+        assertEquals("project", evolutionService.getEvolution(id).orElseThrow().scope());
     }
 
     /** 本案存不进去时不改存个人记忆，也不出「已记入」的卡片。 */

@@ -67,6 +67,7 @@ class MemoryStaysInItsMatterTest {
     @Autowired private ProjectProfileFieldRepository profiles;
     @Autowired private ProjectFileRepository files;
     @Autowired private ProjectFileTextCacheRepository texts;
+    @Autowired private org.springframework.transaction.support.TransactionTemplate transactions;
     @MockBean private ProjectMemberService members;
     @MockBean private MemoryOrganizationGateway organizations;
     @MockBean private com.checkba.service.UserClock clock;
@@ -173,7 +174,7 @@ class MemoryStaysInItsMatterTest {
         assertFalse(card().toCoreContext().contains("61,000"), "filtered on reading, even before the cleanup ran");
 
         SystemSettingService settings = mock(SystemSettingService.class);
-        CoreCardCleanup cleanup = new CoreCardCleanup(settings, cards, spaces, documents, manager);
+        CoreCardCleanup cleanup = cleanup(settings, documents);
         cleanup.run(null);
 
         ProjectMemory now = cards.findByProjectId(matter.getId()).orElseThrow();
@@ -185,8 +186,70 @@ class MemoryStaysInItsMatterTest {
 
         when(settings.get(CoreCardCleanup.DONE, null)).thenReturn("true");
         MemoryDocumentRepository untouched = mock(MemoryDocumentRepository.class);
-        new CoreCardCleanup(settings, cards, spaces, untouched, manager).run(null);
+        cleanup(settings, untouched).run(null);
         verifyNoInteractions(untouched);
+    }
+
+    /** 同一名称存过两次，页面上只有后一份；删了页面，前一份也不能再用。 */
+    @Test
+    void deletingAPageAlsoRemovesTheEarlierVersionsOfThatName() {
+        tools.save_memory("reference", "解除", "《民法典》第五百六十三条", false, "project", null);
+        tools.save_memory("decision", "解除", "暂不解除", false, "project", null);
+        assertTrue(card().toCoreContext().contains("第五百六十三条") && card().toCoreContext().contains("暂不解除"));
+        delete("解除");
+        assertEquals("", card().toCoreContext());
+        assertTrue(manager.retrieveMemories(matter.getId(), "解除", null, 5).isEmpty());
+    }
+
+    @Test
+    void earlierVersionsLeftByAnOlderAppAreRemovedAfterTheUpdateButNotWhileAPageIsThere() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        tools.save_memory("fact", "对接人", "钱二", false, "project", null);
+        tools.save_memory("fact", "办公地点", "三楼", false, "project", null);
+        tools.save_memory("fact", "办公地点", "五楼", false, "project", null);
+        MemoryFileView page = page("对接人");
+        MemoryDocument record = documents.findBySpaceIdAndPath(space("project").id(), page.path()).orElseThrow();
+        entries.delete(entries.findFirstByUid(record.getSourceMemoryUid()).orElseThrow()); // 旧版本删页面时只做了这两步
+        record.setDeleted(true);
+        documents.save(record);
+        assertEquals(1, manager.retrieveMemories(matter.getId(), "对接人", null, 5).size());
+        cleanup(mock(SystemSettingService.class), documents).run(null);
+        assertTrue(manager.retrieveMemories(matter.getId(), "对接人", null, 5).isEmpty());
+        assertEquals(2, manager.retrieveMemories(matter.getId(), "办公地点", null, 5).size(), "its page is still there");
+        assertTrue(card().toCoreContext().contains("办公地点: 五楼"));
+    }
+
+    /** 两处同时保存同一版：只能有一处成功，另一处要看到冲突，不能悄悄盖掉。 */
+    @Test
+    void twoSavesOfTheSameVersionCannotOverwriteEachOther() throws Exception {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        MemoryFileView page = page("对接人");
+        String id = space("project").id();
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            for (int round = 0; round < 25; round++) {
+                long revision = pages.read(user, id, page.path()).revision();
+                var gate = new java.util.concurrent.CyclicBarrier(2);
+                var saves = new java.util.ArrayList<java.util.concurrent.Future<Boolean>>();
+                for (String text : List.of("甲写的", "乙写的")) {
+                    String body = "# 对接人\n\n" + text + round;
+                    saves.add(pool.submit(() -> {
+                        gate.await();
+                        try {
+                            pages.write(user, id, page.path(), body, revision);
+                            return true;
+                        } catch (RuntimeException conflict) {
+                            return false;
+                        }
+                    }));
+                }
+                int saved = 0;
+                for (var save : saves) if (save.get()) saved++;
+                assertEquals(1, saved, "round " + round);
+            }
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     /** 0.38.2 及以前由对话抽取写的几行没有来源可对，留着，不猜。 */
@@ -195,7 +258,7 @@ class MemoryStaysInItsMatterTest {
         cards.save(ProjectMemory.builder().projectId(matter.getId()).projectName("旧名").transactionAmount(new BigDecimal("100"))
                 .keyDates(Map.of("日期1", "2026年1月5日")).legalRefs(List.of("《公司法》第十六条"))
                 .parties(List.of(Map.of("role", "甲方", "name", "旧甲方"))).build());
-        new CoreCardCleanup(mock(SystemSettingService.class), cards, spaces, documents, manager).run(null);
+        cleanup(mock(SystemSettingService.class), documents).run(null);
         String kept = card().toCoreContext();
         for (String line : List.of("旧名", "交易金额: 100", "2026年1月5日", "《公司法》第十六条", "旧甲方")) assertTrue(kept.contains(line), kept);
     }
@@ -314,10 +377,33 @@ class MemoryStaysInItsMatterTest {
     @Test
     void namesAreTakenApartSensibly() {
         assertTrue(of("Acme v. Globex Ltd").containsAll(List.of("Acme", "Globex")));
+        assertTrue(of("Smith Acquisition").contains("Smith"));
         assertTrue(of("北京远山科技有限公司与上海明河贸易有限公司买卖合同纠纷").containsAll(List.of("远山", "明河")));
-        for (String general : List.of("合同审查", "劳动争议", "法律意见书", "新建项目", "Contract review", "股权转让项目")) {
-            assertTrue(of(general).stream().allMatch(general::equals), general + " → " + of(general));
+        assertTrue(of("张伟与王芳离婚纠纷").containsAll(List.of("张伟", "王芳")));
+        for (String general : List.of("合同审查", "劳动争议", "法律意见书", "新建项目", "房屋租赁合同纠纷", "客户投诉处理", "股权转让项目", "银行贷款合同审查",
+                "公司章程模板", "2026年度常年法律顾问", "Contract review", "Employee Handbook update", "Supply Agreement", "Master Services Agreement")) {
+            assertEquals(java.util.Set.of(), of(general).stream().filter(n -> n.chars().anyMatch(Character::isLetter) && !n.matches("2026年?"))
+                    .collect(java.util.stream.Collectors.toSet()), general);
         }
+    }
+
+    @Test
+    void companyNamesInFilesAreReadBothWays() {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        for (String text : List.of("甲方为人和投资有限公司", "人和投资有限公司", "北京为民科技有限公司", "对方向雾港物流有限公司")) MatterNames.addFromText(out, text);
+        assertTrue(out.containsAll(List.of("人和", "为民", "雾港")), out.toString());
+        java.util.Set<String> none = new java.util.LinkedHashSet<>();
+        for (String text : List.of("公司性质为有限责任公司", "甲方为一家有限责任公司", "依法设立的有限责任公司", "投资有限公司", "诚信集团")) MatterNames.addFromText(none, text);
+        for (String habit : List.of("有限责任公司的章程先看表决条款", "一家公司一份函", "写诚信原则时引用原文", "投资条款单独成节")) {
+            assertTrue(none.stream().noneMatch(habit::contains), habit + " " + none);
+        }
+    }
+
+    /** 随手对话、独立文件不是案件：那里没有「本案」，用户要记的习惯照样是个人的。 */
+    @Test
+    void aQuickChatHasNoMatterToKeepItIn() {
+        in(project("临时对话 蓝橙文化", "SCRATCH"));
+        assertTrue(tools.save_memory("preference", "称谓", "蓝橙文化的函用贵公司", false, "user", null).contains("作用域: user"));
     }
 
     private static java.util.Set<String> of(String matterName) {
@@ -339,6 +425,10 @@ class MemoryStaysInItsMatterTest {
     private void in(Project p) {
         ProjectContextHolder.setUserId(user);
         ProjectContextHolder.setProjectId(String.valueOf(p.getId()));
+    }
+
+    private CoreCardCleanup cleanup(SystemSettingService settings, MemoryDocumentRepository records) {
+        return new CoreCardCleanup(settings, cards, spaces, records, manager, pages, transactions);
     }
 
     private ProjectMemory card() {

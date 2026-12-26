@@ -1048,18 +1048,6 @@ public class MemoryManager {
                 memoryEntryRepository.findProjectLevelByKeys(projectId, Set.of(name))));
     }
 
-    /** 启动时清理用：没有来源的行从库里去掉。 */
-    void dropLinesWithoutSource(Long projectId) {
-        updateCard(projectId, pm -> {
-            ProjectMemory now = CoreCard.current(pm, sourcesOf(pm));
-            pm.setKeyVariables(now.getKeyVariables());
-            pm.setKeyDates(now.getKeyDates());
-            pm.setCheckConclusions(now.getCheckConclusions());
-            pm.setLegalRefs(now.getLegalRefs());
-            return true;
-        });
-    }
-
     private void updateCard(Long projectId, java.util.function.Predicate<ProjectMemory> change) {
         synchronized (projectMemorySaveLock) {
             inNewTx(() -> {

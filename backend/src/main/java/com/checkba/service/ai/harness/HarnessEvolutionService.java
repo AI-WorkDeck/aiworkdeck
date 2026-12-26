@@ -657,9 +657,6 @@ public class HarnessEvolutionService {
             return existing;
         }
         Long effectiveUser = userId != null ? userId : existing.userId();
-        // 先删除旧空间里的记忆文件
-        deleteFromMemorySpace(effectiveUser, existing.memorySpaceId(), existing.memoryPath(), existing.memoryRevision());
-
         String markdown = buildMemoryMarkdown(
                 existing.title(),
                 existing.signalType(),
@@ -669,6 +666,13 @@ public class HarnessEvolutionService {
                 existing.actionableRule());
         MemoryWriteOutcome writeOutcome = writeToMemorySpace(
                 effectiveUser, existing.projectId(), normalizedScope, existing.memoryPath(), markdown, 0L);
+        if (memoryDocumentService != null && writeOutcome.spaceId().startsWith("local-")) {
+            throw new IllegalArgumentException(LangText.of("现在存不到选的范围，规则留在原处", "It can't be saved there right now; the rule stays where it was"));
+        }
+        // 新的存好了才删旧的
+        if (!STATUS_REVERTED.equals(existing.status())) {
+            deleteFromMemorySpace(effectiveUser, existing.memorySpaceId(), existing.memoryPath(), existing.memoryRevision());
+        }
 
         HarnessEvolutionRecord updated = new HarnessEvolutionRecord(
                 existing.id(),
