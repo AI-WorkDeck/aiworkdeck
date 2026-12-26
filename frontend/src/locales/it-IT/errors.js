@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Il tuo credito AI si è esaurito durante questo turno. Il passaggio che ha raggiunto il limite non è stato addebitato; i passaggi precedenti sono nel costo di questo turno qui sotto. Ricaricalo in Impostazioni → Account e saldo.",
   "balanceTooLowForRequest": "Il tuo saldo AI non basta per questa richiesta; non è stata addebitata. Ricaricalo in Impostazioni → Account e saldo.",
   "platformCreditsUnavailable": "Il servizio AI non può accettare richieste in questo momento per un problema da parte nostra. Non dipende dal tuo saldo e non è stato addebitato nulla. Riprova più tardi.",
+  "modelNotConfigured": "Su questo server non è ancora configurato alcun modello di IA, quindi riprovare non servirà. Chiedi all’amministratore del server di impostare la variabile d’ambiente OPENROUTER_API_KEY (la tua chiave API OpenRouter) e di riavviare il backend, poi invia di nuovo questo messaggio.",
   "rateLimited": "Troppe richieste in questo momento: il servizio del modello sta limitando il traffico. Attendi un minuto e riprova.",
   "modelUnavailable": "Il modello selezionato non è disponibile al momento. Riprova più tardi oppure scegli un altro modello sotto la casella del messaggio.",
   "modelKeyInvalid": "Il fornitore del modello ha rifiutato la chiave che questo dispositivo usa ancora da una vecchia configurazione. Accedi per usare invece l’AI di AI WorkDeck.",

@@ -1380,6 +1380,10 @@ class ChatModelFactoryTest {
                     "BYOK 未配置的文案不得含「" + forbidden + "」，否则会被当成掉线：" + message);
         }
         assertTrue(message.contains("API Key"), "文案要点名缺的是什么：" + message);
+        // dev-board#2611：这不是「重试一下」能好的失败。用户当场看到、历史里落下的是「还没配置模型、去哪里配」，
+        // 不是通用的「操作没有完成，请重试」
+        assertEquals("modelNotConfigured", AiFailureNotices.keyFor(null, e));
+        assertEquals("modelNotConfigured", AiFailureNotices.keyFor(LlmErrorClassifier.classify(e), e));
     }
 
     @Test

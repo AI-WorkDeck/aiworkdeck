@@ -215,7 +215,7 @@
     "2fb7504e58645a460fe9afa7c712114b8ac34f0affc9d8418296a32509b8347a  frontend/src/utils/ttsSystemReader.js",
     "57d698aa7ca81bdaea05c7cb166835b3c3c11b7857a4402b2730ab37096b8422  frontend/src/utils/ttsText.js",
     "6d7ac18b247a0665148683afb15a12a1409f0df5c803067c829de9973b5a2f45  frontend/src/utils/ttsWav.js",
-    "da34888355803dfc9ff7b8f61fc93700b1265f58f80d50183b21493d3f3e3f1a  frontend/src/utils/userMessage.js",
+    "e07fae26eb56b8f1c1c7ebc73a388e5c461f68b71af34bdbc2468ee652459a56  frontend/src/utils/userMessage.js",
     "550e91f2748bc5f0cb6fb8c3d74c3b881ee477b769c47af9604fb321a0040f41  frontend/vite.business-plugins.config.js",
     "55ee63c020009de54a5a5da6c24dcf557c33e3b3c1b29ef5f4c0edaa9dc6c561  sdk/plugin-sdk/awd-plugin-sdk.js"
   ],
@@ -233,12 +233,12 @@
     "node_modules/vue-router": "4.4.4"
   },
   "outputs": [
-    "39c63d57336a479e282a329cd48fe196d7570b73f9b160f51d125ff4989974fd  official-plugins/voice/web/assets/index-DkKvaijr.css",
-    "fd15d1b4465bf36d268444727683b2b679d56179df9c9d525540efa9c24e93c5  official-plugins/voice/web/assets/index-m0Iq5A6Y.js",
-    "114270e1c1822d76e49655849e7757dfc7173b347cd0e2efcdc70ed8b16647f9  official-plugins/voice/web/assets/pages-panel.C949O0Wl.js",
-    "2340eb768b24843452df3913af33931c9a91422fb05f97570b3774bc92039e4d  official-plugins/voice/web/assets/panel-ClzXmEAk.css",
+    "e91cbe41a12d52448619129cf0f3d0dad477be5d86f3a64b91f5e7fb8a2e0555  official-plugins/voice/web/assets/index-BLvz1LEL.js",
+    "add4d4bececdf876748c4bdc7f33edc97126102252a60931ff339d85839734ca  official-plugins/voice/web/assets/index-dd0BotuL.css",
+    "fb7fbfede3ec6cc21a96f27444e173dcbdf505cad34244d97052e670bc506ced  official-plugins/voice/web/assets/pages-panel.Cyag81_O.js",
+    "da2ab903439a57e2bb6c817d515b841ca3ce36c6c840f6df1220cb13f9944dc8  official-plugins/voice/web/assets/panel-Cfh5Mlt2.css",
     "f018971312b7d872b368202f6fa190567df9aaf1bc2906317fb6e834037a46bd  official-plugins/voice/web/assets/uni.96623763.css",
-    "99e65eb2ca94ce0784a03f6dab4198a54b40a670e552e0397ed0874e00db0220  official-plugins/voice/web/index.html",
+    "62f1ae0eac60776e02035163d5063bd060428b63e407b0ae4f505d4784ae473d  official-plugins/voice/web/index.html",
     "be6ff3648d4af257c95c5255738f697ef30e6c91169e8fe80c288dc6d6d69b44  official-plugins/voice/web/static/iconmark_v2.png"
   ]
 }

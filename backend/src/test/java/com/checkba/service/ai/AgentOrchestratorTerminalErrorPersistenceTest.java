@@ -186,6 +186,20 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
         assertEquals(AgentRunStateService.RunStatus.ERROR, runState.get("conv-generic").status());
     }
 
+    @Test
+    @DisplayName("服务器没配模型：当场与历史里都是「还没配置模型、去哪里配」，不是「请重试」（dev-board#2611）")
+    void noModelConfiguredSaysSoInsteadOfRetry() {
+        when(chatModelFactory.getStreamingChatModel(MODEL))
+                .thenThrow(new ChatModelFactory.ModelNotConfiguredException("no BYOK key"));
+
+        run("conv-no-model");
+
+        assertEquals("Internal Error: no BYOK key" + AiFailureNotices.tag("modelNotConfigured"), errorPayload());
+        String expected = AiFailureNotices.text("modelNotConfigured");
+        assertTrue(expected.contains("OPENROUTER_API_KEY"), expected);
+        assertArrayEquals(new String[]{expected, expected}, persistedNotice("conv-no-model"));
+    }
+
     /** 落库的最后一条 ASSISTANT 正文（有工具的轮次中途还有一次增量保存，所以不能断言只写一次）。 */
     private String lastPersistedAssistantText(String conversationId) {
         ArgumentCaptor<String> content = ArgumentCaptor.forClass(String.class);
@@ -521,7 +535,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
     void everyNoticeHasEveryLanguage() throws Exception {
         try (var in = getClass().getResourceAsStream("/i18n/ai-failure-notices.json")) {
             var root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in);
-            assertEquals(14, root.size());   // +balanceTooLowForRequest, platformCreditsUnavailable (0.95.2)
+            assertEquals(15, root.size());   // +balanceTooLowForRequest, platformCreditsUnavailable (0.95.2), modelNotConfigured (dev-board#2611)
             root.fields().forEachRemaining(e -> {
                 for (com.checkba.util.AppLocale locale : com.checkba.util.AppLocale.values()) {
                     assertFalse(e.getValue().path(locale.code()).asText().isBlank(), e.getKey() + " " + locale.code());

@@ -1617,6 +1617,9 @@ template :1-539；script :541-1879（模式/模型选择 :648-766、文件变更
   后续任何一次正常保存（`upsertAssistantMessage` 不带提示）会清掉标记。
   **续写失败**存成「半段 + 提示 + `\n\n[生成出错，已中断]`」：仍可「继续」，模型读到半段 + 中断标记（`withoutNotice` 只去提示）；
   再次续写时 `prepareContinuation` 先去掉提示与标记再接着写。
+  **没配模型不是「请重试」（dev-board#2611）**：`ChatModelFactory.requireByokKey` 抛 `ChatModelFactory.ModelNotConfiguredException`（仍是 `IllegalStateException`），
+  `keyFor` 沿异常链先认它 → `modelNotConfigured`（「这台服务器还没有配置 AI 模型…设置 `OPENROUTER_API_KEY` 并重启后端」）；前端 `ACTION.modelNotConfigured = ''`，不给「重试」按钮。
+  自建服务器首次启动（默认 profile、`ai.activeProvider` 未写、静态供应商 open-router、没有 Key）就走这条。回归 `ChatModelFactoryTest.blankByokKeyFailsFastOnStreamingPath`、`AgentOrchestratorTerminalErrorPersistenceTest.noModelConfiguredSaysSoInsteadOfRetry`。
 - **XML 兜底路径的工具反馈不许谎报成功**：`<tool_code>` 分支回喂模型的
   「[System Tool Execution Log]」文案里，"The tool executed successfully." 曾是**无条件**拼进去的，
   与同一条消息里的 `Status: FAILURE` 直接打架，紧跟着还催「output `<final>` IMMEDIATELY」。
