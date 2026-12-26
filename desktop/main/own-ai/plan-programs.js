@@ -121,10 +121,16 @@ const UNSAFE_WINDOWS_BATCH_SYNTAX = new RegExp(
 )
 const WINDOWS_BATCH_UNSAFE_ARGUMENTS_ERROR = 'UNSAFE_WINDOWS_BATCH_ARGUMENTS'
 
-const STRIPPED_ENV_PREFIXES = ['ANTHROPIC_', 'CLAUDE_CODE_', 'CODEX_']
+const STRIPPED_ENV_PREFIXES = ['ANTHROPIC_', 'CLAUDE_CODE_', 'OPENAI_', 'CODEX_']
+const PRESERVED_ENV_EXACT = new Set([
+  'CODEX_CA_CERTIFICATE',
+  'CLAUDE_CODE_GIT_BASH_PATH',
+])
 const STRIPPED_ENV_EXACT = new Set([
   'CLAUDE_CONFIG_DIR',
+  'CLAUDE_SECURESTORAGE_CONFIG_DIR',
   'OPENAI_API_KEY',
+  'NODE_OPTIONS',
   'CLAUDECODE',
   'CLAUDE_ENTRYPOINT',
   'CLAUDE_PID',
@@ -223,8 +229,10 @@ function buildCleanPlanEnv(baseEnv = process.env, overrides = {}, platform = pro
   for (const [key, value] of Object.entries(baseEnv || {})) {
     if (value === undefined) continue
     const upper = key.toUpperCase()
-    if (STRIPPED_ENV_EXACT.has(upper)) continue
-    if (STRIPPED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) continue
+    if (!PRESERVED_ENV_EXACT.has(upper)) {
+      if (STRIPPED_ENV_EXACT.has(upper)) continue
+      if (STRIPPED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) continue
+    }
     out[key] = value
   }
   for (const [key, value] of Object.entries(overrides || {})) {
@@ -251,12 +259,26 @@ function normalizePathEntry(platform, entry) {
   return platform === 'win32' ? stripWindowsPathQuotes(entry.trim()).trim() : entry
 }
 
+function isStrictAbsolutePath(platform, entry) {
+  if (typeof entry !== 'string' || !entry) return false
+  if (platform === 'win32') {
+    // Reject ".", "./node_modules/.bin", drive-relative "C:foo", and root-relative "\foo".
+    return isLocalWindowsDrivePath(entry) || /^\\\\[^\\]+\\[^\\]+/.test(entry)
+  }
+  return posix.isAbsolute(entry)
+}
+
 function splitPath(pathEnv, platform, pathDelimiter = platform === 'win32' ? ';' : ':') {
   if (!pathEnv) return []
   return String(pathEnv)
     .split(pathDelimiter)
     .map((entry) => normalizePathEntry(platform, entry.trim()))
     .filter(Boolean)
+}
+
+/** Strict PATH split: only absolute directories are ever searched (rejects ".", "./node_modules/.bin", "C:foo"). */
+function splitAbsolutePath(pathEnv, platform, pathDelimiter = platform === 'win32' ? ';' : ':') {
+  return splitPath(pathEnv, platform, pathDelimiter).filter((entry) => isStrictAbsolutePath(platform, entry))
 }
 
 function getExecutableNames(platform, commandName) {
@@ -710,8 +732,7 @@ async function probeWindowsShimNodeAsync(directory, env, fsOps) {
     .map((e) => e.trim().toLowerCase())
     .filter((e) => e.startsWith('.'))
 
-  for (const entry of splitPath(pathValue, 'win32', ';')) {
-    if (!isAbsoluteForPlatform('win32', entry)) continue
+  for (const entry of splitAbsolutePath(pathValue, 'win32', ';')) {
     for (const extension of extensions) {
       const candidate = joinForPlatform('win32', entry, `node${extension}`)
       if (!(await statFileAsync(candidate, fsOps))) continue
@@ -783,7 +804,7 @@ async function resolveNodeBinaryPosixAsync(scriptPath, { platform, homePath, env
   const sibling = await firstRunnableAsync(platform, [scriptDir], ['node'], fsOps)
   if (sibling) return sibling
 
-  const pathDirs = splitPath(pathEnv ?? env?.PATH ?? null, platform)
+  const pathDirs = splitAbsolutePath(pathEnv ?? env?.PATH ?? null, platform)
   const fromPath = await firstRunnableAsync(platform, pathDirs, ['node'], fsOps)
   if (fromPath) return fromPath
 
@@ -815,8 +836,8 @@ async function resolvePlanExecutable(provider, options = {}) {
       : readEnvValue(env, ['PATH', 'Path']) ?? ''
   const names = getExecutableNames(platform, spec.cli)
 
-  // 1. PATH
-  let foundPath = await firstRunnableAsync(platform, splitPath(pathEnv, platform), names, fsOps)
+  // 1. PATH (strictly absolute entries only — never search cwd or relative folders like ./node_modules/.bin).
+  let foundPath = await firstRunnableAsync(platform, splitAbsolutePath(pathEnv, platform), names, fsOps)
 
   // 2. Version managers, package managers, and system install dirs (Dock/GUI apps miss terminal PATH).
   if (!foundPath) {
@@ -991,7 +1012,139 @@ function buildPlanSpawnArgs(resolved, extraArgs = []) {
   }
 }
 
-function runShortProcess(spawnCmd, spawnArgs, { env, timeoutMs = DEFAULT_PROBE_TIMEOUT_MS, spawnImpl = spawn } = {}) {
+function isProcessGroupAlive(pgid) {
+  if (!pgid || !Number.isInteger(pgid) || pgid <= 0) return false
+  try {
+    process.kill(-pgid, 0)
+    return true
+  } catch (err) {
+    return err?.code === 'EPERM'
+  }
+}
+
+/**
+ * Create and verify the isolated per-plan home directory.
+ * Rejects symlinks (without touching symlink targets) and enforces 0o700 on POSIX.
+ */
+async function ensureIsolatedHome(dir, platform = process.platform) {
+  if (!dir || typeof dir !== 'string') {
+    throw Object.assign(new Error('own AI plan: broken'), { code: 'broken' })
+  }
+  const parentDir = path.dirname(dir)
+  for (const checkPath of [parentDir, dir]) {
+    try {
+      const info = await fsp.lstat(checkPath)
+      if (info.isSymbolicLink() || !info.isDirectory()) {
+        throw Object.assign(new Error('own AI plan: broken'), { code: 'broken' })
+      }
+    } catch (err) {
+      if (err?.code === 'broken') throw err
+      if (err?.code !== 'ENOENT') {
+        throw Object.assign(new Error('own AI plan: broken'), { code: 'broken' })
+      }
+    }
+  }
+  await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+  const info = await fsp.lstat(dir)
+  if (info.isSymbolicLink() || !info.isDirectory()) {
+    throw Object.assign(new Error('own AI plan: broken'), { code: 'broken' })
+  }
+  if (platform !== 'win32') {
+    await fsp.chmod(dir, 0o700)
+    const after = await fsp.lstat(dir)
+    if ((after.mode & 0o777) !== 0o700) {
+      throw Object.assign(new Error('own AI plan: broken'), { code: 'broken' })
+    }
+  }
+}
+
+/**
+ * Stop a spawned child and its entire process group (POSIX) or tree (Windows).
+ * On POSIX, checks the process group even if the leader already exited, escalates to SIGKILL
+ * after graceMs if any member survived SIGTERM, and waits until the group is confirmed gone (ESRCH).
+ */
+async function terminateProcessTree(
+  target,
+  platform = process.platform,
+  { spawnImpl = spawn, graceMs = 350, killWaitMs = 1000 } = {}
+) {
+  if (!target) return
+  const child = target.child || target
+  const pid = target.pid ?? child?.pid ?? null
+  const pgid = target.pgid ?? (platform !== 'win32' ? pid : null)
+
+  if (platform === 'win32') {
+    if (pid) {
+      await new Promise((resolve) => {
+        try {
+          const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows'
+          const killer = spawnImpl(
+            win32.join(systemRoot, 'System32', 'taskkill.exe'),
+            ['/pid', String(pid), '/T', '/F'],
+            { stdio: 'ignore', windowsHide: true }
+          )
+          killer.on('error', () => resolve())
+          killer.on('close', () => resolve())
+        } catch {
+          resolve()
+        }
+      })
+    }
+    try { child?.kill?.() } catch { /* already exited */ }
+    return
+  }
+
+  const leaderAlive = Boolean(child && child.exitCode === null && child.signalCode === null)
+  const groupAlive = () => (pgid ? isProcessGroupAlive(pgid) : (child && child.exitCode === null && child.signalCode === null))
+
+  if (!leaderAlive && !groupAlive()) return
+
+  const sendSignal = (sig) => {
+    if (pgid) {
+      try {
+        process.kill(-pgid, sig)
+        return
+      } catch {
+        // Process group already gone or not a group leader; fall back to direct child.
+      }
+    }
+    try { child?.kill?.(sig) } catch { /* already exited */ }
+  }
+
+  sendSignal('SIGTERM')
+
+  const waitUntilDead = async (maxMs) => {
+    const deadline = Date.now() + maxMs
+    while (Date.now() < deadline) {
+      if (!groupAlive() && (!child || child.exitCode !== null || child.signalCode !== null)) return true
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    return !groupAlive() && (!child || child.exitCode !== null || child.signalCode !== null)
+  }
+
+  if (await waitUntilDead(graceMs)) return
+
+  sendSignal('SIGKILL')
+  await waitUntilDead(killWaitMs)
+}
+
+function runShortProcess(
+  spawnCmd,
+  spawnArgs,
+  {
+    env,
+    cwd,
+    timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
+    spawnImpl = spawn,
+    platform = process.platform,
+    signal = null,
+    onTrackProcess = null,
+  } = {}
+) {
+  if (signal?.aborted) {
+    return Promise.resolve({ code: null, stdout: '', stderr: '', aborted: true })
+  }
   return new Promise((resolvePromise) => {
     let settled = false
     let stdout = ''
@@ -1000,37 +1153,51 @@ function runShortProcess(spawnCmd, spawnArgs, { env, timeoutMs = DEFAULT_PROBE_T
     try {
       child = spawnImpl(spawnCmd, spawnArgs, {
         env,
+        ...(cwd ? { cwd } : {}),
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-        detached: process.platform !== 'win32',
+        detached: platform !== 'win32',
       })
     } catch (error) {
       resolvePromise({ code: null, stdout: '', stderr: '', error })
       return
     }
-    const finish = (result) => {
+    const entry = { child, pid: child.pid ?? null, pgid: platform !== 'win32' ? (child.pid ?? null) : null }
+    const untrack = onTrackProcess ? onTrackProcess(entry) : null
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+
+    const finish = async (result, shouldKill = false) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      if (shouldKill || (entry.pgid && isProcessGroupAlive(entry.pgid))) {
+        await terminateProcessTree(entry, platform, { spawnImpl })
+      }
+      untrack?.()
       resolvePromise(result)
     }
+
+    const onAbort = () => {
+      void finish({ code: null, stdout, stderr, aborted: true }, true)
+    }
+
     const timer = setTimeout(() => {
-      try {
-        if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGKILL')
-        else child.kill()
-      } catch {
-        try { child.kill() } catch { /* ignore */ }
-      }
-      finish({ code: null, stdout, stderr, timedOut: true })
+      void finish({ code: null, stdout, stderr, timedOut: true }, true)
     }, timeoutMs)
+
     child.stdout?.on('data', (chunk) => {
-      if (stdout.length < 8192) stdout += chunk.toString('utf8')
+      if (stdout.length < 8192) stdout += chunk
     })
     child.stderr?.on('data', (chunk) => {
-      if (stderr.length < 8192) stderr += chunk.toString('utf8')
+      if (stderr.length < 8192) stderr += chunk
     })
-    child.on('error', (error) => finish({ code: null, stdout, stderr, error }))
-    child.on('close', (code) => finish({ code, stdout, stderr }))
+    child.on('error', (error) => { void finish({ code: null, stdout, stderr, error }, true) })
+    child.on('close', (code) => { void finish({ code, stdout, stderr }, false) })
+
+    if (signal?.aborted) onAbort()
+    else signal?.addEventListener('abort', onAbort, { once: true })
   })
 }
 
@@ -1080,9 +1247,27 @@ async function probePlanProgram(provider, options = {}) {
     }
   }
 
+  if (home) {
+    try {
+      await ensureIsolatedHome(home, platform)
+    } catch {
+      return {
+        provider,
+        program: 'broken',
+        minVersion: spec.minVersion,
+        command: [],
+        home,
+      }
+    }
+  }
+
+  const isolatedOverride = home
+    ? (provider === 'chatgpt-plan' ? { CODEX_HOME: home } : { CLAUDE_CONFIG_DIR: home })
+    : {}
   const baseEnv = buildCleanPlanEnv(options.env ?? process.env, {
     ...(resolved.envPatch || {}),
     ...(options.pathEnv !== undefined ? { [platform === 'win32' ? 'Path' : 'PATH']: options.pathEnv } : {}),
+    ...isolatedOverride,
   }, platform)
   const probeEnv = await withCliRuntimeOnPathAsync(resolved.foundPath, baseEnv, {
     platform,
@@ -1092,11 +1277,18 @@ async function probePlanProgram(provider, options = {}) {
   const runVersion = options.runVersion || ((cmd, args, env) =>
     runShortProcess(cmd, args, {
       env,
+      cwd: home || undefined,
       timeoutMs: options.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS,
       spawnImpl: options.spawnImpl,
+      platform,
+      signal: options.signal,
+      onTrackProcess: options.onTrackProcess,
     }))
 
   const result = await runVersion(spawnCmd, spawnArgs, probeEnv)
+  if (result.aborted) {
+    throw Object.assign(new Error('own AI plan: cancelled'), { code: 'cancelled' })
+  }
   if (result.error || result.timedOut || result.code !== 0) {
     return {
       provider,
@@ -1124,6 +1316,7 @@ async function probePlanProgram(provider, options = {}) {
     program,
     version,
     minVersion: spec.minVersion,
+    foundPath: resolved.foundPath,
     command: resolved.command,
     home,
     ...(resolved.envPatch && Object.keys(resolved.envPatch).length ? { envPatch: resolved.envPatch } : {}),
@@ -1146,7 +1339,9 @@ module.exports = {
   getPlanSpec,
   getPlanHomeDir,
   buildCleanPlanEnv,
+  isStrictAbsolutePath,
   splitPath,
+  splitAbsolutePath,
   getExecutableNames,
   parseWindowsCmdShim,
   getSpawnArgsForWindows,
@@ -1157,6 +1352,9 @@ module.exports = {
   sortWindowsCodexPackageFullNames,
   parseWindowsAppModelFamilySubkeys,
   parseWindowsPackageRootFolder,
+  isProcessGroupAlive,
+  ensureIsolatedHome,
+  terminateProcessTree,
   resolvePlanExecutable,
   buildPlanSpawnArgs,
   probePlanProgram,

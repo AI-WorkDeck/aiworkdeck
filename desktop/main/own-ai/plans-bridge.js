@@ -3,7 +3,7 @@
 // plans-bridge.js — coordinates ChatGPT / Claude plan CLI status, sign-in, and delivery to the owned backend (dev-board#2863).
 //
 // Emails and plan names stay inside the desktop process and settings UI; PUT /api/desktop/own-ai/plans carries only
-// `{ command, home, version, state }` and never any email, token, or user content.
+// `{ command, env, batch, home, version, state }` and never any email, token, or user content.
 const { createPlanSignInManager } = require('./plan-sign-in')
 
 const PLANS_ROUTE = '/api/desktop/own-ai/plans'
@@ -13,6 +13,7 @@ const PLAN_REPORTED_CODES = Object.freeze([
   'broken',
   'sign_in_failed',
   'sign_in_timeout',
+  'status_check_failed',
   'busy',
   'unknown-provider',
 ])
@@ -28,6 +29,7 @@ function createOwnAiPlansBridge({
 } = {}) {
   let delivered = false
   let probedOnce = false
+  let initialProbing = false
   let initialProbePromise = null
   let deliverQueue = Promise.resolve()
 
@@ -53,19 +55,25 @@ function createOwnAiPlansBridge({
       openExternal,
       appVersion,
       ...signInOptions,
-      onStateChange: () => deliverPlans(),
+      // INTERFACE-PLANS §4: deliver after every sign-in (even when payload matches), sign-out, or changed recheck.
+      onStateChange: () => {
+        if (initialProbing) return undefined
+        return deliverPlans()
+      },
     })
   }
 
   async function ensureProbed() {
     if (probedOnce) return
     if (!initialProbePromise) {
+      initialProbing = true
       initialProbePromise = manager
         .recheckAll({ checkAuth: true })
         .then(() => {
           probedOnce = true
         })
         .finally(() => {
+          initialProbing = false
           initialProbePromise = null
         })
     }
@@ -89,13 +97,14 @@ function createOwnAiPlansBridge({
     },
     async planSignOut(provider) {
       const plans = await manager.signOut(provider)
-      await deliverPlans()
+      if (!delivered) await deliverPlans()
       return { plans, delivered }
     },
     async planRecheck(provider) {
       const plans = await manager.recheck(provider)
       probedOnce = true
-      await deliverPlans()
+      // INTERFACE-PLANS §4: only deliver on recheck if state changed (handled by onStateChange) or never delivered yet.
+      if (!delivered) await deliverPlans()
       return { plans, delivered }
     },
     async backendReady() {

@@ -162,10 +162,12 @@ Local changes: for API-key storage, the plaintext fallback is removed so nothing
 when system encryption is unavailable, the stat-signature cache is left out, and the Windows
 ACL native add-on step is omitted (DPAPI and user-profile permissions protect the file).
 For subscription plan CLI discovery and sign-in (`plan-programs.js`, `plan-sign-in.js`), WSL
-support, managed CLI downloads, automatic account switching, and direct credential-file readers
-(`auth.json` / `.credentials.json`) are omitted; sign-in status is queried strictly through the
-official Codex `app-server` JSON-RPC (`account/read`) and `claude auth status --json` inside
-isolated per-app directories.
+support, managed CLI downloads, automatic account switching, direct credential-file readers
+(`auth.json` / `.credentials.json`), Orca's POSIX supervisor process (监护进程), and Windows
+interactive login console windows (`windows-interactive-login-spawn.ts`) are omitted; sign-in
+status is queried strictly through the official Codex `app-server` JSON-RPC (`account/read`)
+and `claude auth status --json` inside isolated per-app directories. Relative `PATH` entries
+are stripped for all lookups (`codex`, `claude`, and `node`).
 
 The Vue settings components (`OwnAiAccountsSection.vue`, `OwnAiAccountRow.vue`) and
 pure helper (`ownAiAccounts.js`) rewrite the account directory, provider row, inline key

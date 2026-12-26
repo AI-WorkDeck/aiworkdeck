@@ -84,6 +84,8 @@ function makeFakeSignInManager(initial = {}) {
           p,
           {
             command: s.program === 'ok' ? [...s.command] : [],
+            env: s.program === 'ok' ? { ...(s.env || {}) } : {},
+            batch: s.program === 'ok' ? Boolean(s.batch) : false,
             home: s.home,
             version: s.version || '',
             state: s.program === 'ok' ? (s.signedIn ? 'ok' : 'signed_out') : s.program,
@@ -273,6 +275,8 @@ test('email never enters backend requests or logs, and backend restart re-delive
 
   const latestPut = backend.planPuts.at(-1)
   assert.strictEqual(latestPut.plans['chatgpt-plan'].state, 'ok')
+  assert.deepStrictEqual(latestPut.plans['chatgpt-plan'].env, {})
+  assert.strictEqual(latestPut.plans['chatgpt-plan'].batch, false)
   assert.ok(!JSON.stringify(backend.planPuts).includes(SECRET_EMAIL), 'email must never enter backend PUT')
   assert.ok(!JSON.stringify(backend.planPuts).includes('"email"'), 'email field must not exist in backend PUT')
   assert.ok(!logs.join('\n').includes(SECRET_EMAIL), 'email must never enter console logs')

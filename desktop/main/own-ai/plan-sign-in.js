@@ -40,16 +40,17 @@
 // Never reads auth.json / .credentials.json or touches ~/.codex / ~/.claude; always queries official CLIs
 // inside isolated directories under <dataDir>/ai-plans/{codex,claude}.
 const { spawn } = require('node:child_process')
-const fsp = require('node:fs/promises')
-const path = require('node:path')
 const {
   PLAN_PROVIDERS,
   PLAN_SPECS,
   buildCleanPlanEnv,
   buildPlanSpawnArgs,
+  ensureIsolatedHome,
   getPlanHomeDir,
   isPlanProvider,
+  isProcessGroupAlive,
   probePlanProgram,
+  terminateProcessTree,
 } = require('./plan-programs')
 
 const CODEX_AUTH_HOST = 'auth.openai.com'
@@ -61,6 +62,7 @@ const CANCEL_RPC_TIMEOUT_MS = 2_000
 const MAX_JSONL_LINE_BYTES = 1024 * 1024
 const MAX_OUTPUT_CHARS = 32 * 1024
 const CODEX_APP_SERVER_ARGS = Object.freeze(['-c', 'features.plugins=false', 'app-server'])
+const NON_SUBSCRIPTION_CLAUDE_AUTH_RE = /api[_-]?key|^console$|^bedrock$|^vertex$|^foundry$|^none$/i
 
 function fail(code) {
   return Object.assign(new Error(`own AI plan: ${code}`), { code })
@@ -83,100 +85,63 @@ function isAllowedCodexAuthUrl(raw) {
   )
 }
 
-/** Stop a spawned child and its process group (POSIX) or tree (Windows). */
-async function terminateProcessTree(child, platform = process.platform, { spawnImpl = spawn, graceMs = 400 } = {}) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return
-  if (platform === 'win32') {
-    if (child.pid) {
-      await new Promise((resolve) => {
-        try {
-          const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows'
-          const killer = spawnImpl(path.win32.join(systemRoot, 'System32', 'taskkill.exe'), [
-            '/pid',
-            String(child.pid),
-            '/T',
-            '/F',
-          ], { stdio: 'ignore', windowsHide: true })
-          killer.on('error', () => resolve())
-          killer.on('close', () => resolve())
-        } catch {
-          resolve()
-        }
-      })
-    }
-    try { child.kill() } catch { /* already exited */ }
-    return
-  }
-
-  const sendSignal = (sig) => {
-    if (child.pid) {
-      try {
-        process.kill(-child.pid, sig)
-        return
-      } catch {
-        // Process may not be a group leader; fall back to direct child.
-      }
-    }
-    try { child.kill(sig) } catch { /* already exited */ }
-  }
-
-  sendSignal('SIGTERM')
-  if (child.exitCode !== null || child.signalCode !== null) return
-  await new Promise((resolve) => {
-    let done = false
-    const finish = () => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      child.off('close', finish)
-      child.off('exit', finish)
-      resolve()
-    }
-    const timer = setTimeout(() => {
-      sendSignal('SIGKILL')
-      finish()
-    }, graceMs)
-    timer.unref?.()
-    child.once('close', finish)
-    child.once('exit', finish)
-  })
-}
-
-async function ensureIsolatedHome(dir, platform = process.platform) {
-  await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
-  if (platform !== 'win32') {
-    await fsp.chmod(dir, 0o700).catch(() => {})
-  }
-}
-
+/** Codex subscription check: only `account.type === 'chatgpt'` counts as signed in with a ChatGPT plan. */
 function parseCodexAccountReply(reply) {
   const account = reply && typeof reply === 'object' ? reply.account : null
-  if (!account || typeof account !== 'object') return { signedIn: false }
-  if (account.type === 'apiKey') return { signedIn: false }
+  if (!account || typeof account !== 'object') return { status: 'signed_out', signedIn: false }
+  if (account.type !== 'chatgpt') return { status: 'signed_out', signedIn: false }
   const email = typeof account.email === 'string' && account.email.trim() ? account.email.trim() : undefined
   const planName = typeof account.planType === 'string' && account.planType.trim() ? account.planType.trim() : undefined
-  return { signedIn: true, email, planName }
+  return { status: 'signed_in', signedIn: true, email, planName }
 }
 
-function parseClaudeStatusOutput(stdout, code) {
+/**
+ * Claude subscription check: parses `claude auth status --json`.
+ * Rejects API-key or third-party cloud (`apiProvider !== 'firstParty'`) auth so billing stays on subscription.
+ * Exact subscription `authMethod` value will be tightened once confirmed by real sign-in before release.
+ * Invalid / missing JSON returns `unknown` so transient failures never overwrite a signed-in state.
+ */
+function parseClaudeStatusOutput(stdout, _code) {
   const trimmed = String(stdout || '').trim()
-  if (trimmed) {
-    try {
-      const parsed = JSON.parse(trimmed)
-      if (parsed && typeof parsed === 'object' && typeof parsed.loggedIn === 'boolean') {
-        if (!parsed.loggedIn) return { ok: true, signedIn: false }
-        const email = typeof parsed.email === 'string' && parsed.email.trim() ? parsed.email.trim() : undefined
-        const rawPlan = parsed.subscriptionType || parsed.planName || parsed.plan
-        const planName = typeof rawPlan === 'string' && rawPlan.trim() ? rawPlan.trim() : undefined
-        return { ok: true, signedIn: true, email, planName }
-      }
-    } catch {
-      // Fall through to non-JSON handling below.
-    }
+  if (!trimmed) return { ok: false, status: 'unknown', signedIn: false }
+  let parsed
+  try {
+    parsed = JSON.parse(trimmed)
+  } catch {
+    return { ok: false, status: 'unknown', signedIn: false }
   }
-  // INTERFACE-PLANS §2: exit code 1 when not logged in is normal, not an error.
-  if (code === 1) return { ok: true, signedIn: false }
-  return { ok: false, signedIn: false }
+  if (!parsed || typeof parsed !== 'object' || typeof parsed.loggedIn !== 'boolean') {
+    return { ok: false, status: 'unknown', signedIn: false }
+  }
+  if (!parsed.loggedIn) return { ok: true, status: 'signed_out', signedIn: false }
+
+  const authMethod = typeof parsed.authMethod === 'string' ? parsed.authMethod.trim() : ''
+  const apiProvider = typeof parsed.apiProvider === 'string' ? parsed.apiProvider.trim() : ''
+  if (authMethod && NON_SUBSCRIPTION_CLAUDE_AUTH_RE.test(authMethod)) {
+    return { ok: true, status: 'signed_out', signedIn: false }
+  }
+  if (apiProvider && apiProvider.toLowerCase() !== 'firstparty') {
+    return { ok: true, status: 'signed_out', signedIn: false }
+  }
+
+  const email = typeof parsed.email === 'string' && parsed.email.trim() ? parsed.email.trim() : undefined
+  const rawPlan = parsed.subscriptionType || parsed.planName || parsed.plan
+  const planName = typeof rawPlan === 'string' && rawPlan.trim() ? rawPlan.trim() : undefined
+  return { ok: true, status: 'signed_in', signedIn: true, email, planName }
+}
+
+function linkSignals(primary, secondary) {
+  if (!primary) return secondary
+  if (!secondary) return primary
+  const controller = new AbortController()
+  const onAbort = () => controller.abort()
+  if (primary.aborted || secondary.aborted) {
+    controller.abort()
+  } else {
+    primary.addEventListener('abort', onAbort, { once: true })
+    secondary.addEventListener('abort', onAbort, { once: true })
+  }
+  return controller.signal
 }
 
 /**
@@ -197,10 +162,11 @@ function createPlanSignInManager({
   platform = process.platform,
   onStateChange = () => {},
 } = {}) {
-  const activeChildren = new Set()
+  const activeProcesses = new Set() // Set<{ child, pid, pgid }>
   const activeCancels = new Map() // provider -> async () => void
   const activeSignInPromises = new Map() // provider -> Promise<void>
   const busyOps = new Set() // provider currently running signOut/recheck
+  const disposeController = new AbortController()
   let disposed = false
 
   const states = Object.fromEntries(
@@ -210,11 +176,13 @@ function createPlanSignInManager({
         program: 'not_installed',
         version: undefined,
         minVersion: PLAN_SPECS[provider].minVersion,
+        foundPath: undefined,
         command: [],
         envPatch: {},
         isBatchWrapper: false,
         home: dataDir ? getPlanHomeDir(dataDir, provider, platform) : '',
         signedIn: false,
+        authStatus: 'signed_out', // 'signed_in' | 'signed_out' | 'unknown'
         signingIn: false,
         email: undefined,
         planName: undefined,
@@ -235,7 +203,15 @@ function createPlanSignInManager({
   }
 
   function backendSignatureOf(state) {
-    return JSON.stringify([state.program, state.version || '', state.command, state.home, state.signedIn])
+    return JSON.stringify([
+      state.program,
+      state.version || '',
+      state.command,
+      state.envPatch || {},
+      Boolean(state.isBatchWrapper),
+      state.home,
+      state.signedIn,
+    ])
   }
 
   function uiSnapshotOf(state) {
@@ -246,9 +222,11 @@ function createPlanSignInManager({
       signingIn: state.signingIn,
     }
     if (state.version) out.version = state.version
+    if (state.program === 'outdated' && state.foundPath) out.programPath = state.foundPath
     if (state.signedIn && state.email) out.email = state.email
     if (state.signedIn && state.planName) out.planName = state.planName
     if (state.lastError) out.lastError = state.lastError
+    if (state.authStatus === 'unknown') out.authStatus = 'unknown'
     return out
   }
 
@@ -261,8 +239,11 @@ function createPlanSignInManager({
     const plans = {}
     for (const provider of PLAN_PROVIDERS) {
       const s = states[provider]
+      const usable = s.program === 'ok'
       plans[provider] = {
-        command: s.program === 'ok' ? [...s.command] : [],
+        command: usable ? [...s.command] : [],
+        env: usable ? { ...(s.envPatch || {}) } : {},
+        batch: usable ? Boolean(s.isBatchWrapper) : false,
         home: s.home,
         version: s.version || '',
         state: backendStateOf(s),
@@ -278,29 +259,53 @@ function createPlanSignInManager({
     return buildCleanPlanEnv(baseEnv, { ...(state.envPatch || {}), ...isolatedOverride }, platform)
   }
 
-  function trackChild(child) {
-    activeChildren.add(child)
-    const untrack = () => activeChildren.delete(child)
-    child.once('exit', untrack)
-    child.once('close', untrack)
-    child.once('error', untrack)
-    return child
+  function trackProcessEntry(entry) {
+    activeProcesses.add(entry)
+    return () => {
+      if (!entry.pgid || !isProcessGroupAlive(entry.pgid)) {
+        activeProcesses.delete(entry)
+      }
+    }
   }
 
-  /** Run a short-lived or login-lived Codex app-server JSON-RPC session with clean teardown. */
-  async function runCodexRpcSession(state, { timeoutMs, signal, onNotification }, body) {
-    if (disposed || signal?.aborted) throw fail('cancelled')
+  function spawnTracked(spawnCmd, spawnArgs, spawnOpts) {
+    const child = spawnImpl(spawnCmd, spawnArgs, spawnOpts)
+    const entry = {
+      child,
+      pid: child.pid ?? null,
+      pgid: platform !== 'win32' ? (child.pid ?? null) : null,
+    }
+    activeProcesses.add(entry)
+    return entry
+  }
+
+  async function cleanupTracked(entry) {
+    await terminateProcessTree(entry, platform, { spawnImpl })
+    activeProcesses.delete(entry)
+  }
+
+  /** Run a short-lived or login-lived Codex app-server JSON-RPC session with clean process-group teardown. */
+  async function runCodexRpcSession(state, { timeoutMs, signal, onNotification, onClose }, body) {
+    const effectiveSignal = linkSignals(signal, disposeController.signal)
+    if (disposed || effectiveSignal?.aborted) throw fail('cancelled')
     await ensureIsolatedHome(state.home, platform)
     const { spawnCmd, spawnArgs } = buildPlanSpawnArgs(state, CODEX_APP_SERVER_ARGS)
     const childEnv = buildProviderEnv('chatgpt-plan', state)
-    const child = trackChild(
-      spawnImpl(spawnCmd, spawnArgs, {
+
+    let entry
+    try {
+      entry = spawnTracked(spawnCmd, spawnArgs, {
         env: childEnv,
+        cwd: state.home,
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
         detached: platform !== 'win32',
       })
-    )
+    } catch {
+      throw fail('broken')
+    }
+    const { child } = entry
+    child.stdout?.setEncoding('utf8')
 
     let nextId = 1
     let exited = false
@@ -314,15 +319,18 @@ function createPlanSignInManager({
       pending.clear()
     }
 
-    child.stdin?.on('error', (err) => failPending(err))
-    child.on('error', (err) => {
-      spawnError = err
+    child.stdin?.on('error', () => failPending(fail('sign_in_failed')))
+    child.on('error', () => {
+      // Never propagate raw OS spawn error messages containing local paths.
+      spawnError = fail('broken')
       exited = true
-      failPending(err)
+      failPending(spawnError)
+      try { onClose?.() } catch { /* ignore */ }
     })
     child.on('close', () => {
       exited = true
       failPending(fail('sign_in_failed'))
+      try { onClose?.() } catch { /* ignore */ }
     })
 
     const handleLine = (line) => {
@@ -344,13 +352,13 @@ function createPlanSignInManager({
         try {
           onNotification?.(msg.method, msg.params)
         } catch {
-          // Notification handler must not crash the stdout listener.
+          // Notification handler must not crash stdout listener.
         }
       }
     }
 
     child.stdout?.on('data', (chunk) => {
-      lineBuf += chunk.toString('utf8')
+      lineBuf += chunk
       let newlineIdx = lineBuf.indexOf('\n')
       while (newlineIdx !== -1) {
         const line = lineBuf.slice(0, newlineIdx)
@@ -363,7 +371,6 @@ function createPlanSignInManager({
         failPending(fail('sign_in_failed'))
       }
     })
-    // Drain stderr without logging or storing user-sensitive content.
     child.stderr?.resume()
 
     const sendLine = (payload) => {
@@ -404,9 +411,9 @@ function createPlanSignInManager({
         }
         try {
           sendLine({ id, method, params })
-        } catch (err) {
+        } catch {
           pending.delete(id)
-          done(reject, err)
+          done(reject, fail('sign_in_failed'))
         }
       })
     }
@@ -429,7 +436,7 @@ function createPlanSignInManager({
       failPending(fail('cancelled'))
       rejectSession(fail('cancelled'))
     }
-    signal?.addEventListener('abort', onAbort, { once: true })
+    effectiveSignal?.addEventListener('abort', onAbort, { once: true })
 
     try {
       const work = (async () => {
@@ -443,28 +450,36 @@ function createPlanSignInManager({
       return await Promise.race([work, sessionAbortPromise])
     } finally {
       if (deadlineTimer) clearTimeout(deadlineTimer)
-      signal?.removeEventListener('abort', onAbort)
+      effectiveSignal?.removeEventListener('abort', onAbort)
       try { child.stdin?.end() } catch { /* ignore */ }
       try { child.stdout?.destroy() } catch { /* ignore */ }
       try { child.stderr?.destroy() } catch { /* ignore */ }
-      await terminateProcessTree(child, platform, { spawnImpl })
+      await cleanupTracked(entry)
     }
   }
 
   /** Run a Claude CLI command (`auth status --json`, `auth login --claudeai`, `auth logout`). */
   async function runClaudeProcess(state, args, { timeoutMs, signal, keepStdinOpen = false } = {}) {
-    if (disposed || signal?.aborted) throw fail('cancelled')
+    const effectiveSignal = linkSignals(signal, disposeController.signal)
+    if (disposed || effectiveSignal?.aborted) throw fail('cancelled')
     await ensureIsolatedHome(state.home, platform)
     const { spawnCmd, spawnArgs } = buildPlanSpawnArgs(state, args)
     const childEnv = buildProviderEnv('claude-plan', state)
-    const child = trackChild(
-      spawnImpl(spawnCmd, spawnArgs, {
+
+    let entry
+    try {
+      entry = spawnTracked(spawnCmd, spawnArgs, {
         env: childEnv,
+        cwd: state.home,
         stdio: [keepStdinOpen ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         windowsHide: true,
         detached: platform !== 'win32',
       })
-    )
+    } catch {
+      throw fail('broken')
+    }
+    const { child } = entry
+    child.stdout?.setEncoding('utf8')
 
     if (keepStdinOpen && child.stdin) {
       child.stdin.on('error', () => { /* ignore EPIPE during exit */ })
@@ -476,9 +491,9 @@ function createPlanSignInManager({
       let timedOut = false
       let cancelled = false
 
-      const cleanup = () => {
+      const cleanupStreams = () => {
         clearTimeout(timer)
-        signal?.removeEventListener('abort', onAbort)
+        effectiveSignal?.removeEventListener('abort', onAbort)
         if (keepStdinOpen) {
           try { child.stdin?.destroy() } catch { /* ignore */ }
         }
@@ -487,35 +502,28 @@ function createPlanSignInManager({
       const finish = (fn, value) => {
         if (settled) return
         settled = true
-        cleanup()
-        fn(value)
-      }
-
-      const stopAndFinish = (err) => {
-        if (settled) return
-        settled = true
-        cleanup()
-        void terminateProcessTree(child, platform, { spawnImpl }).finally(() => reject(err))
+        cleanupStreams()
+        // Always clean up any grandchildren remaining in the process group even after leader exits.
+        void cleanupTracked(entry).finally(() => fn(value))
       }
 
       const onAbort = () => {
         cancelled = true
-        stopAndFinish(fail('cancelled'))
+        finish(reject, fail('cancelled'))
       }
 
       const timer = setTimeout(() => {
         timedOut = true
-        stopAndFinish(fail('sign_in_timeout'))
+        finish(reject, fail('sign_in_timeout'))
       }, timeoutMs)
 
       child.stdout?.on('data', (chunk) => {
-        if (stdout.length < MAX_OUTPUT_CHARS) stdout += chunk.toString('utf8')
+        if (stdout.length < MAX_OUTPUT_CHARS) stdout += chunk
       })
-      // Drain stderr without leaking raw text into logs or errors.
       child.stderr?.resume()
 
       child.on('error', () => {
-        if (!cancelled && !timedOut) finish(reject, fail('sign_in_failed'))
+        if (!cancelled && !timedOut) finish(reject, fail('broken'))
       })
 
       child.on('close', (code) => {
@@ -523,33 +531,38 @@ function createPlanSignInManager({
         finish(resolve, { code, stdout })
       })
 
-      if (signal?.aborted) onAbort()
-      else signal?.addEventListener('abort', onAbort, { once: true })
+      if (effectiveSignal?.aborted) onAbort()
+      else effectiveSignal?.addEventListener('abort', onAbort, { once: true })
     })
   }
 
-  async function queryAuthStatus(provider, state) {
+  async function queryAuthStatus(provider, state, signal = null) {
     if (provider === 'chatgpt-plan') {
       try {
-        const reply = await runCodexRpcSession(state, { timeoutMs: statusTimeoutMs }, async (rpc) =>
+        const reply = await runCodexRpcSession(state, { timeoutMs: statusTimeoutMs, signal }, async (rpc) =>
           rpc.request('account/read', {}, { timeoutMs: statusTimeoutMs })
         )
         return parseCodexAccountReply(reply)
       } catch {
-        return { signedIn: false }
+        return { status: 'unknown', signedIn: false }
       }
     }
     try {
       const { code, stdout } = await runClaudeProcess(state, ['auth', 'status', '--json'], {
         timeoutMs: statusTimeoutMs,
+        signal,
         keepStdinOpen: false,
       })
       const parsed = parseClaudeStatusOutput(stdout, code)
-      return parsed.ok
-        ? { signedIn: parsed.signedIn, email: parsed.email, planName: parsed.planName }
-        : { signedIn: false }
+      if (!parsed.ok) return { status: 'unknown', signedIn: false }
+      return {
+        status: parsed.status,
+        signedIn: parsed.signedIn,
+        email: parsed.email,
+        planName: parsed.planName,
+      }
     } catch {
-      return { signedIn: false }
+      return { status: 'unknown', signedIn: false }
     }
   }
 
@@ -557,6 +570,7 @@ function createPlanSignInManager({
     state.program = probe.program
     state.version = probe.version
     state.minVersion = probe.minVersion
+    state.foundPath = probe.foundPath
     state.command = Array.isArray(probe.command) ? [...probe.command] : []
     state.envPatch = probe.envPatch ? { ...probe.envPatch } : {}
     state.isBatchWrapper = Boolean(probe.isBatchWrapper)
@@ -564,42 +578,61 @@ function createPlanSignInManager({
     state.probed = true
   }
 
+  async function runProgramProbe(provider, signal = null) {
+    return probeProgram(provider, {
+      ...probeOptions,
+      dataDir,
+      env: typeof env === 'function' ? env() : env,
+      platform,
+      signal: linkSignals(signal, disposeController.signal),
+      onTrackProcess: trackProcessEntry,
+    })
+  }
+
   async function recheck(provider, { checkAuth = true } = {}) {
     const state = requireProvider(provider)
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
     busyOps.add(provider)
     const before = backendSignatureOf(state)
+    let authCheckUnknown = false
     try {
-      const probe = await probeProgram(provider, {
-        ...probeOptions,
-        dataDir,
-        env: typeof env === 'function' ? env() : env,
-        platform,
-      })
+      const probe = await runProgramProbe(provider)
       applyProgramResult(state, probe)
-      state.lastError = undefined
       if (state.program === 'ok' && checkAuth) {
         const auth = await queryAuthStatus(provider, state)
-        state.signedIn = auth.signedIn
-        state.email = auth.signedIn ? auth.email : undefined
-        state.planName = auth.signedIn ? auth.planName : undefined
+        if (auth.status === 'unknown') {
+          // INTERFACE-PLANS §2: keep previous signedIn/email/planName and do not tell backend signed_out.
+          authCheckUnknown = true
+          state.authStatus = 'unknown'
+          state.lastError = 'status_check_failed'
+        } else {
+          state.authStatus = auth.status
+          state.signedIn = auth.signedIn
+          state.email = auth.signedIn ? auth.email : undefined
+          state.planName = auth.signedIn ? auth.planName : undefined
+          state.lastError = undefined
+        }
       } else if (state.program !== 'ok') {
         state.signedIn = false
+        state.authStatus = 'signed_out'
         state.email = undefined
         state.planName = undefined
+        state.lastError = undefined
+      } else {
+        state.lastError = undefined
       }
     } finally {
       busyOps.delete(provider)
     }
-    if (backendSignatureOf(state) !== before) {
-      await Promise.resolve(onStateChange(provider)).catch(() => {})
+    if (!authCheckUnknown && backendSignatureOf(state) !== before) {
+      await Promise.resolve(onStateChange(provider, { forceDeliver: false, reason: 'recheck' })).catch(() => {})
     }
     return getPlansStatus()
   }
 
   async function recheckAll({ checkAuth = true } = {}) {
     for (const provider of PLAN_PROVIDERS) {
-      if (states[provider].signingIn || busyOps.has(provider)) continue
+      if (disposed || states[provider].signingIn || busyOps.has(provider)) continue
       // eslint-disable-next-line no-await-in-loop
       await recheck(provider, { checkAuth })
     }
@@ -610,6 +643,7 @@ function createPlanSignInManager({
     let loginId = null
     let cancelled = false
     let rpcRef = null
+    let succeeded = false
 
     let resolveCompletion
     const completionPromise = new Promise((resolve) => {
@@ -630,7 +664,6 @@ function createPlanSignInManager({
       resolveCompletion({ cancelled: true })
     })
 
-    const before = backendSignatureOf(state)
     try {
       const auth = await runCodexRpcSession(
         state,
@@ -643,6 +676,9 @@ function createPlanSignInManager({
             // INTERFACE-PLANS §2: ignore the trailing success:false sent after account/login/cancel.
             if (cancelled) return
             resolveCompletion({ success: params.success === true })
+          },
+          onClose: () => {
+            if (!cancelled) resolveCompletion({ exited: true })
           },
         },
         async (rpc) => {
@@ -669,9 +705,11 @@ function createPlanSignInManager({
       )
       if (!cancelled) {
         state.signedIn = true
+        state.authStatus = 'signed_in'
         state.email = auth.email
         state.planName = auth.planName
         state.lastError = undefined
+        succeeded = true
       }
     } catch (err) {
       if (cancelled || err?.code === 'cancelled') {
@@ -685,21 +723,22 @@ function createPlanSignInManager({
       rpcRef = null
       activeCancels.delete('chatgpt-plan')
       state.signingIn = false
-      if (backendSignatureOf(state) !== before) {
-        await Promise.resolve(onStateChange('chatgpt-plan')).catch(() => {})
+      // INTERFACE-PLANS §4: ALWAYS deliver on successful sign-in (even if payload matches previous signed-in state).
+      if (succeeded) {
+        await Promise.resolve(onStateChange('chatgpt-plan', { forceDeliver: true, reason: 'sign_in' })).catch(() => {})
       }
     }
   }
 
   async function runClaudeSignInBackground(state, controller) {
     let cancelled = false
+    let succeeded = false
     activeCancels.set('claude-plan', async () => {
       if (cancelled) return
       cancelled = true
       controller.abort()
     })
 
-    const before = backendSignatureOf(state)
     try {
       const { code } = await runClaudeProcess(state, ['auth', 'login', '--claudeai'], {
         timeoutMs: claudeTimeoutMs,
@@ -708,13 +747,15 @@ function createPlanSignInManager({
       })
       if (cancelled || controller.signal.aborted) throw fail('cancelled')
       if (code !== 0) throw fail('sign_in_failed')
-      const auth = await queryAuthStatus('claude-plan', state)
+      const auth = await queryAuthStatus('claude-plan', state, controller.signal)
       if (cancelled || controller.signal.aborted) throw fail('cancelled')
-      if (!auth.signedIn) throw fail('sign_in_failed')
+      if (auth.status !== 'signed_in') throw fail('sign_in_failed')
       state.signedIn = true
+      state.authStatus = 'signed_in'
       state.email = auth.email
       state.planName = auth.planName
       state.lastError = undefined
+      succeeded = true
     } catch (err) {
       if (cancelled || err?.code === 'cancelled') {
         state.lastError = undefined
@@ -726,8 +767,9 @@ function createPlanSignInManager({
     } finally {
       activeCancels.delete('claude-plan')
       state.signingIn = false
-      if (backendSignatureOf(state) !== before) {
-        await Promise.resolve(onStateChange('claude-plan')).catch(() => {})
+      // INTERFACE-PLANS §4: ALWAYS deliver on successful sign-in (even if payload matches previous signed-in state).
+      if (succeeded) {
+        await Promise.resolve(onStateChange('claude-plan', { forceDeliver: true, reason: 'sign_in' })).catch(() => {})
       }
     }
   }
@@ -738,14 +780,43 @@ function createPlanSignInManager({
     if (disposed) throw fail('sign_in_failed')
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
 
-    if (!state.probed || state.program !== 'ok') {
-      await recheck(provider, { checkAuth: false })
-    }
-    if (state.program !== 'ok') throw fail(state.program)
-
+    // Reserve the slot and register cancellation BEFORE probing so an early cancel stops everything.
+    const controller = new AbortController()
     state.signingIn = true
     state.lastError = undefined
-    const controller = new AbortController()
+    activeCancels.set(provider, async () => {
+      controller.abort()
+    })
+
+    try {
+      if (!state.probed || state.program !== 'ok') {
+        const probe = await runProgramProbe(provider, controller.signal)
+        if (controller.signal.aborted || disposed) {
+          state.signingIn = false
+          activeCancels.delete(provider)
+          return getPlansStatus()
+        }
+        applyProgramResult(state, probe)
+      }
+      if (controller.signal.aborted || disposed) {
+        state.signingIn = false
+        activeCancels.delete(provider)
+        return getPlansStatus()
+      }
+      if (state.program !== 'ok') {
+        state.signingIn = false
+        activeCancels.delete(provider)
+        throw fail(state.program)
+      }
+    } catch (err) {
+      state.signingIn = false
+      activeCancels.delete(provider)
+      if (err?.code === 'cancelled' || controller.signal.aborted || disposed) {
+        return getPlansStatus()
+      }
+      throw err
+    }
+
     const runner =
       provider === 'chatgpt-plan'
         ? runCodexSignInBackground(state, controller)
@@ -775,40 +846,36 @@ function createPlanSignInManager({
     const state = requireProvider(provider)
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
     busyOps.add(provider)
-    const before = backendSignatureOf(state)
     try {
-      if (!state.probed) {
-        const probe = await probeProgram(provider, {
-          ...probeOptions,
-          dataDir,
-          env: typeof env === 'function' ? env() : env,
-          platform,
-        })
+      if (!state.probed || !state.command.length) {
+        const probe = await runProgramProbe(provider)
         applyProgramResult(state, probe)
       }
-      if (state.program === 'ok') {
-        if (provider === 'chatgpt-plan') {
-          await runCodexRpcSession(state, { timeoutMs: logoutTimeoutMs }, async (rpc) => {
-            await rpc.request('account/logout', {}, { timeoutMs: logoutTimeoutMs })
-          })
-        } else {
-          const { code } = await runClaudeProcess(state, ['auth', 'logout'], {
-            timeoutMs: logoutTimeoutMs,
-            keepStdinOpen: false,
-          })
-          if (code !== 0) throw fail('sign_in_failed')
-        }
+      if (state.program === 'not_installed') throw fail('not_installed')
+      if (state.program === 'broken' || !state.command.length) throw fail('broken')
+
+      // Run official logout for both 'ok' and 'outdated' CLIs; never silently fake logout.
+      if (provider === 'chatgpt-plan') {
+        await runCodexRpcSession(state, { timeoutMs: logoutTimeoutMs }, async (rpc) => {
+          await rpc.request('account/logout', {}, { timeoutMs: logoutTimeoutMs })
+        })
+      } else {
+        const { code } = await runClaudeProcess(state, ['auth', 'logout'], {
+          timeoutMs: logoutTimeoutMs,
+          keepStdinOpen: false,
+        })
+        if (code !== 0) throw fail('sign_in_failed')
       }
+
       state.signedIn = false
+      state.authStatus = 'signed_out'
       state.email = undefined
       state.planName = undefined
       state.lastError = undefined
     } finally {
       busyOps.delete(provider)
     }
-    if (backendSignatureOf(state) !== before) {
-      await Promise.resolve(onStateChange(provider)).catch(() => {})
-    }
+    await Promise.resolve(onStateChange(provider, { forceDeliver: true, reason: 'sign_out' })).catch(() => {})
     return getPlansStatus()
   }
 
@@ -819,14 +886,15 @@ function createPlanSignInManager({
     return getPlansStatus()
   }
 
-  /** Terminate all processes spawned by this manager (call on app before-quit / will-quit). */
+  /** Terminate all processes and process groups spawned by this manager (including active --version probes). */
   async function dispose() {
     disposed = true
+    disposeController.abort()
     await Promise.allSettled([...activeCancels.values()].map((cancel) => cancel()))
     await Promise.allSettled(
-      [...activeChildren].map((child) => terminateProcessTree(child, platform, { spawnImpl }))
+      [...activeProcesses].map((entry) => cleanupTracked(entry))
     )
-    activeChildren.clear()
+    activeProcesses.clear()
     await Promise.allSettled([...activeSignInPromises.values()])
   }
 
@@ -840,7 +908,7 @@ function createPlanSignInManager({
     signOut,
     waitForSignIn,
     dispose,
-    activeProcessCount: () => activeChildren.size,
+    activeProcessCount: () => activeProcesses.size,
   }
 }
 
