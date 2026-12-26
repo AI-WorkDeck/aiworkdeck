@@ -36,11 +36,10 @@
             @keydown.enter.stop="onOptionKey($event, m)"
             @keydown.space.stop="onOptionKey($event, m)"
             @tap.stop="$emit('select', m)">
-        <view class="model-option-row" :class="{ 'has-reference': isReferencePrice(m) }">
+        <view class="model-option-row">
           <text class="model-option-name">{{ m.name }}</text>
           <view v-if="hasModelPrice(m, display)" class="model-option-price" :class="'lv-' + priceLevelOf(m)"
                 :title="levelTitle(m)" :aria-label="priceAria(m)">
-            <text v-if="isReferencePrice(m)" class="model-reference-tag" :title="$t('chat.modelPriceReferenceHint')">{{ $t('chat.modelPriceReference') }}</text>
             <view v-if="priceLevelOf(m)" class="model-level-bar" aria-hidden="true">
               <text v-for="i in levelCount" :key="i" class="model-level-cell" :class="{ on: i <= priceLevelOf(m) }"></text>
             </view>
@@ -49,7 +48,8 @@
             <text class="model-price-num">{{ priceOf(m).output }}</text>
           </view>
         </view>
-        <view v-if="m.tiered || m.vision === false" class="model-option-tags">
+        <view v-if="isReferencePrice(m) || m.tiered || m.vision === false" class="model-option-tags">
+          <text v-if="isReferencePrice(m)" class="model-reference-tag" :title="$t('chat.modelPriceReferenceHint')">{{ $t('chat.modelPriceReference') }}</text>
           <text v-if="m.tiered" class="model-tier-tag">{{ $t('chat.tieredPricing') }}</text>
           <!-- 严格判 false：vision 缺字段是「未知」，标出来等于造谣 -->
           <text v-if="m.vision === false" class="model-novision-tag">{{ $t('chat.noVisionTag') }}</text>
@@ -315,18 +315,8 @@ export default {
   padding: 1px 4px;
 }
 
-/* 参考价标记在数字前面，数字仍对齐；窄面板或长译文放不下时，价格连同标记换到第二行靠行尾 */
-.model-reference-tag {
+.model-footnote .model-reference-tag {
   margin-inline-end: 4px;
-}
-.model-option-row.has-reference {
-  flex-wrap: wrap;
-}
-.model-option-row.has-reference .model-option-name {
-  flex: 1 1 110px;
-}
-.model-option-row.has-reference .model-option-price {
-  margin-inline-start: auto;
 }
 
 /* ===== 价格列：两个数，等宽数字，右对齐成一列 ===== */
