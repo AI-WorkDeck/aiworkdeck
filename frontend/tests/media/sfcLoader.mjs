@@ -42,6 +42,9 @@ const STUBS = {
   '@/utils/paidTranscribeGate.js': `
     export const confirmPaidTranscription = async () => true
   `,
+  '@/utils/asrNoticeGate.js': `
+    export const ensureAsrNotice = async () => true
+  `,
 }
 
 const cache = new Map()
