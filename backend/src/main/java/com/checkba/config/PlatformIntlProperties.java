@@ -74,8 +74,14 @@ public class PlatformIntlProperties {
         return com.checkba.service.ai.AiRegionPolicy.isClosedWeight(modelId);
     }
 
+    /** The approved hosts of the model; a variant ({@code moonshotai/kimi-k3:tee}) without its own entry has the model's. */
     public List<String> only(String modelId) {
         if (modelId == null || onlyProviders == null) return List.of();
+        List<String> own = onlyOf(modelId);
+        return own.isEmpty() ? onlyOf(modelId.split(":", 2)[0]) : own;
+    }
+
+    private List<String> onlyOf(String modelId) {
         return onlyProviders.entrySet().stream()
                 .filter(e -> e.getKey() != null && e.getKey().trim().equalsIgnoreCase(modelId.trim()))
                 .map(e -> e.getValue() == null ? List.<String>of() : List.copyOf(e.getValue()))
