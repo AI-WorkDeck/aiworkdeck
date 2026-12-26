@@ -13,7 +13,7 @@ import java.util.Map;
  * different hosts), so neither is below what a request can be charged. The channel's model list and every cost estimate
  * use these numbers. They do not decide what a user is charged.
  *
- * <p>Exactly the models of {@code platform.intl.only-providers}. For any other model the host is not fixed, so no price is
+ * <p>Exactly the models of {@code platform.intl.only-providers} that answer in a chat. For any other model the host is not fixed, so no price is
  * verified: the public list price is shown, marked as a reference price. Source: {@code ai/openrouter-standard-prices.json};
  * a test fails when an approved host there is dearer. Kimi K3 is the price limit set for its requests (dev-board#2831):
  * hosts that ask more are not to be used at their price.
