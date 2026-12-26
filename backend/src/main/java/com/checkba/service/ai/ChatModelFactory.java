@@ -105,7 +105,7 @@ public class ChatModelFactory {
     /**
      * No host the international platform may use serves this model: it is left out of the model lists and never the default
      * (dev-board#2835). Own key, China site and firm gateway are not affected; neither are internal calls that name a model.
-     * A stored choice of such a model falls back to the site default in chat; a standing assignment keeps the stored id.
+     * A stored choice of such a model falls back to the site default in chat; a standing assignment is paused instead ({@link #requireAssignmentModel}).
      */
     public boolean notOffered(String modelId) {
         return intlProps().isUnserved(modelId) && intlPlatform() && !firmGateway();
@@ -132,36 +132,36 @@ public class ChatModelFactory {
             String name = platformModelCatalog.knownName(id);
             if (name != null) return name;
             // 目录还没读到，而这个编号会被换成默认模型：不写一个不会运行的名字
-            if (!platformAiChannel.isBailian() && !regionPolicy().allowsPlatform(id)) return null;
+            var read = platformModelCatalog.known();
+            boolean gateway = read == null ? platformAiChannel.isBailian() : "bailian".equals(read.provider());
+            if (!gateway && !regionPolicy().allowsPlatform(id)) return null;
         } else {
             id = resolveEffectiveModelId(id);   // 本地模型等：不看编号，跑的是这个
         }
         AllowedModels known = AllowedModels.fromId(id);
         return known == null ? id : known.getDisplayName();
     }
-    /**
-     * 国际站不再提供的型号（dev-board#2835）。那条改动里的判断是 {@code notOffered(String)}；
-     * 两边都到 master 后把这一行接成 {@code this::notOffered}，别处不用动。
-     */
-    java.util.function.Predicate<String> unservedHere = id -> false;
 
     /**
-     * 交办存的模型本站不提供（dev-board#2817）：国内站看目录里有没有，国际站看 {@link #unservedHere}。
-     * 升级时的一次性清空与运行前的暂停共用这一处。空与 auto 不算；用本地模型时都不算。
+     * 交办存的模型确定不提供（dev-board#2817）。按账户实际走的网关判断，不看站点：百炼网关（国内站、任一站点的团队账户）
+     * 看它自己的目录，国际站平台通道看 {@link #notOffered}。升级时的一次性清空与运行前的暂停共用这一处。
+     * 空与 auto 不算；用本地模型或自备 Key 时都不算。没登录、目录读不到或读不全时抛出，不猜。
      */
     public boolean assignmentModelNotOffered(String id) {
-        if (id == null || id.isBlank() || SmartModelRouter.isAutoModel(id)) return false;
-        return unservedHere.test(id) || platformModelCatalog != null && isDomesticPlatform()
-                && !platformModelCatalog.contains(AllowedModels.canonicalModelId(id));
+        if (id == null || id.isBlank() || SmartModelRouter.isAutoModel(id) || !usesProviderCatalog()) return false;
+        return platformAiChannel.connection().bailian()
+                ? platformModelCatalog.gatewayLacks(AllowedModels.canonicalModelId(id)) : notOffered(id);
     }
 
     /**
-     * 交办运行前：本站不提供的不悄悄换成默认模型、也不发请求，按「模型已不可用」停下。普通对话不走这里。
-     * 旧交办的升级改动（AssignmentModelUpgrade）还没做完时不拦：不许因升级暂停。
+     * 交办运行前：不提供的不悄悄换成默认模型、也不发请求，按「模型已不可用」停下。普通对话不走这里。
+     *
+     * @return true：旧交办的升级改动（AssignmentModelUpgrade）还没做完，不许因升级暂停，这一次用默认模型
      */
-    public void requireAssignmentModel(String id) {
-        if (systemSettingService.get(com.checkba.service.assignment.AssignmentModelUpgrade.DONE_KEY, null) != null
-                && assignmentModelNotOffered(id)) throw PlatformModelCatalog.unavailable();
+    public boolean requireAssignmentModel(String id) {
+        if (!assignmentModelNotOffered(id)) return false;
+        if (systemSettingService.get(com.checkba.service.assignment.AssignmentModelUpgrade.DONE_KEY, null) == null) return true;
+        throw PlatformModelCatalog.unavailable();
     }
     /** May this model be picked and saved in the settings. */
     public boolean isAvailableModel(String id) {

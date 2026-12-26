@@ -27,7 +27,8 @@ public class PlatformModelCatalog {
     private final Map<String, Snapshot> cache = new ConcurrentHashMap<>();
     long retryDelayMs = 500;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
-    private record Snapshot(long expiresAt, Catalog catalog) {}
+    /** @param stale kept because a refresh failed: good enough to run on, not to decide that a model is gone */
+    private record Snapshot(long expiresAt, Catalog catalog, boolean stale) {}
     /**
      * @param priceKnown false: the model has no approved-host list. The two prices are then only OpenRouter's list price, often
      *                   that of a host we do not use: show it marked as a reference price; a spending limit must not trust it alone.
@@ -41,11 +42,14 @@ public class PlatformModelCatalog {
                     inputPricePerMillion, outputPricePerMillion, tiered, true);
         }
     }
-    /** @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice */
+    /**
+     * @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice
+     * @param unreadable   gateway rows we had to drop: their ids, "" for a row without one (dev-board#2817)
+     */
     public record Catalog(String provider, String currency, String defaultModel,
-                          double marginMultiplier, List<Model> models, int regionHidden) {
+                          double marginMultiplier, List<Model> models, int regionHidden, Set<String> unreadable) {
         public Catalog(String provider, String currency, String defaultModel, double marginMultiplier, List<Model> models) {
-            this(provider, currency, defaultModel, marginMultiplier, models, 0);
+            this(provider, currency, defaultModel, marginMultiplier, models, 0, Set.of());
         }
     }
 
@@ -98,11 +102,10 @@ public class PlatformModelCatalog {
             if (previous != null) {
                 log.warn("Model catalogue refresh failed (status={}), serving stale snapshot", reply.status());
                 // A failed refresh must not make every subsequent file repeat the same network wait.
-                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
+                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog(), true));
                 return previous.catalog();
             }
-            throw new AccountException(AccountException.Kind.NETWORK,
-                    LangText.of("模型目录暂时不可用，请稍后重试", "The model catalogue is temporarily unavailable. Retry shortly"));
+            throw notReadable();
         }
         Catalog catalog;
         try { catalog = parse(reply.body(), connection.bailian(), connection.defaultModel()); }
@@ -110,14 +113,14 @@ public class PlatformModelCatalog {
             if (previous != null) {
                 log.warn("Model catalogue response unparseable, serving stale snapshot");
                 // A failed refresh must not make every subsequent file repeat the same network wait.
-                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog()));
+                cache.replace(key, previous, new Snapshot(clock.getAsLong() + 30_000, previous.catalog(), true));
                 return previous.catalog();
             }
             throw new AccountException(AccountException.Kind.MALFORMED,
                     LangText.of("模型目录数据不完整，请稍后重试", "The model catalogue is incomplete. Retry shortly"));
         }
         if (cache.size() >= 256) cache.clear();
-        cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog));
+        cache.put(key, new Snapshot(clock.getAsLong() + 60_000, catalog, false));
         return catalog;
     }
 
@@ -139,11 +142,18 @@ public class PlatformModelCatalog {
         if (!(raw instanceof List<?> items)) throw new IllegalArgumentException("models");
         List<Model> models = new ArrayList<>();
         int regionHidden = 0;
+        Set<String> unreadable = new HashSet<>();
         for (Object item : items) {
-            if (!(item instanceof Map<?, ?> row) || !(row.get("id") instanceof String id) || id.isBlank()) continue;
+            if (!(item instanceof Map<?, ?> row) || !(row.get("id") instanceof String id) || id.isBlank()) {
+                unreadable.add("");
+                continue;
+            }
             String name = row.get("name") instanceof String value ? value : id;
             if (bailian) {
-                if (!validPrice(row.get("inputPricePerMillion")) || !validPrice(row.get("outputPricePerMillion"))) continue;
+                if (!validPrice(row.get("inputPricePerMillion")) || !validPrice(row.get("outputPricePerMillion"))) {
+                    unreadable.add(id);
+                    continue;
+                }
                 models.add(new Model(id, name, row.get("vendor") instanceof String value ? value : "Alibaba Cloud",
                         integer(row.get("contextLength")), integer(row.get("maxOutputTokens")),
                         Boolean.TRUE.equals(row.get("supportsTools")), Boolean.TRUE.equals(row.get("supportsVision")),
@@ -186,7 +196,7 @@ public class PlatformModelCatalog {
                         .map(Model::id).findFirst().orElse(models.get(0).id()));
         double margin = validPrice(body.get("marginMultiplier")) ? number(body.get("marginMultiplier")) : 1;
         String currency = body.get("currency") instanceof String c && !c.isBlank() ? c : (bailian ? "CNY" : "USD");
-        return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden);
+        return new Catalog(bailian ? "bailian" : "openrouter", currency, defaultModel, margin, List.copyOf(models), regionHidden, Set.copyOf(unreadable));
     }
 
     /** 国际站平台 AI 在官网未指定默认模型时的默认（开放权重 DeepSeek V4 Pro，配置见 platform.intl）。 */
@@ -201,20 +211,38 @@ public class PlatformModelCatalog {
     public boolean international() { return !channel.isBailian(); }
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }
-    public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
 
     /**
-     * 按这个编号实际会运行的模型的显示名：看当前站点最近读到的目录（过期的也算），不联网；没见过返回 null。
+     * The gateway's own list does not have this model, for certain. In doubt (list kept after a failed refresh, the model's
+     * row unreadable, account changed meanwhile) it throws like an unreadable catalogue: a stored choice must not be lost.
+     */
+    boolean gatewayLacks(String id) {
+        Catalog catalog = current();
+        if (catalog.models().stream().anyMatch(m -> m.id().equals(id))) return false;
+        if (!"bailian".equals(catalog.provider()) || catalog.unreadable().contains(id) || catalog.unreadable().contains("")
+                || cache.values().stream().noneMatch(s -> s.catalog() == catalog && !s.stale())) throw notReadable();
+        return true;
+    }
+
+    public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
+
+    /** 当前账户的密钥最近读到的目录（过期的也算），不联网；没读过返回 null。看密钥不看站点：国际站的团队账户走百炼网关。 */
+    Catalog known() {
+        String key = ":" + channel.keyFingerprint();
+        return cache.entrySet().stream().filter(e -> e.getKey().endsWith(key)).map(Map.Entry::getValue)
+                .max(java.util.Comparator.comparingLong(Snapshot::expiresAt)).map(Snapshot::catalog).orElse(null);
+    }
+
+    /**
+     * 按这个编号实际会运行的模型的显示名，来自 {@link #known}；没见过返回 null。
      * {@link #resolve} 会悄悄换成默认模型的地区不提供的闭源模型，写默认模型的名字，两处要一起改；
-     * 国内站没有的编号不换名字：交办不会换模型跑，会暂停（{@link ChatModelFactory#requireAssignmentModel}）。
+     * 百炼网关（国内站、团队账户）没有的编号不换名字：交办不会换模型跑，会暂停（{@link ChatModelFactory#requireAssignmentModel}）。
      */
     String knownName(String requested) {
-        boolean bailian = channel.isBailian();
-        Catalog catalog = cache.values().stream().filter(s -> bailian == "bailian".equals(s.catalog().provider())).max(java.util.Comparator.comparingLong(Snapshot::expiresAt))
-                .map(Snapshot::catalog).orElse(null);
+        Catalog catalog = known();
         if (catalog == null) return null;
         String id = AllowedModels.canonicalModelId(requested);
-        boolean replaced = !bailian && catalog.models().stream().noneMatch(m -> m.id().equals(id)) && !region().allowsPlatform(id);
+        boolean replaced = !"bailian".equals(catalog.provider()) && catalog.models().stream().noneMatch(m -> m.id().equals(id)) && !region().allowsPlatform(id);
         String runs = replaced ? catalog.defaultModel() : id;
         return catalog.models().stream().filter(m -> m.id().equals(runs)).map(Model::name).findFirst().orElse(null);
     }
@@ -234,6 +262,11 @@ public class PlatformModelCatalog {
             return catalog.defaultModel();
         }
         throw unavailable();
+    }
+
+    private static AccountException notReadable() {
+        return new AccountException(AccountException.Kind.NETWORK,
+                LangText.of("模型目录暂时不可用，请稍后重试", "The model catalogue is temporarily unavailable. Retry shortly"));
     }
 
     static AccountException unavailable() {

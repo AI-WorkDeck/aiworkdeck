@@ -79,12 +79,14 @@ class AssignmentCardModelTest {
     @BeforeEach
     void setUp() {
         models = mock(ChatModelFactory.class, i -> {
-            if (site != null && "requireAssignmentModel".equals(i.getMethod().getName())) site.requireAssignmentModel(i.getArgument(0));
+            if (site != null && "requireAssignmentModel".equals(i.getMethod().getName())) return site.requireAssignmentModel(i.getArgument(0));
             return RETURNS_DEFAULTS.answer(i);
         });
         when(models.usesProviderCatalog()).thenReturn(true);
         when(models.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(i -> site == null || i.getArgument(0) == null
                 ? i.getArgument(0) : site.adaptPlatformRoute(i.getArgument(0), i.getArgument(1)));
+        when(models.adaptPlatformRoute(any(), anyBoolean(), anyBoolean())).thenAnswer(i -> site == null || i.getArgument(0) == null
+                ? i.getArgument(0) : site.adaptPlatformRoute(i.getArgument(0), i.getArgument(1), i.getArgument(2)));
         when(models.platformContextBudget(any(), anyInt(), anyDouble())).thenAnswer(i -> i.getArgument(1));
         when(models.effectiveModelSupportsTools(any())).thenReturn(true);
         when(models.getStreamingChatModel(any())).thenAnswer(i -> model(i.getArgument(0)));
@@ -337,7 +339,7 @@ class AssignmentCardModelTest {
     @Test
     @DisplayName("存的模型目录里没有了：不发模型请求、不换模型，记「模型已不可用」")
     void aModelThatIsGoneStopsTheRunWithoutSwitching() {
-        when(models.adaptPlatformRoute(any(), anyBoolean())).thenThrow(new AccountException(AccountException.Kind.CONFLICT,
+        when(models.adaptPlatformRoute(any(), anyBoolean(), eq(true))).thenThrow(new AccountException(AccountException.Kind.CONFLICT,
                 "所选模型已不可用", PlatformModelCatalog.MODEL_UNAVAILABLE_REASON));
         turn("assign-run-gone", RUN_PROMPT, GROK, "ASK", AiMessage.from("草稿"));
         assertEquals(List.of(), modelsUsed);

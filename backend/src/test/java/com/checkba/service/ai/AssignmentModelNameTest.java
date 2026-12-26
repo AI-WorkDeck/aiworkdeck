@@ -22,11 +22,17 @@ import static org.mockito.Mockito.*;
 
 /** 交办卡与交办行写的名字就是实际会运行的模型（dev-board#2817）：真的 ChatModelFactory 与模型目录，只有 HTTP 回包是假的。 */
 class AssignmentModelNameTest {
-    private static final String CN = "https://www.aiworkdeck.com/api/account/ai/v1";
+    private static final String CN = "https://www.aiworkdeck.com/api/account/ai/v1", FIRM = "https://www.workdeck.ai/api/account/ai/v1";
     private static final String CLAUDE = "anthropic/claude-sonnet-5.5", KIMI = "moonshotai/kimi-k3", V4 = "deepseek/deepseek-v4-pro";
     final AtomicInteger calls = new AtomicInteger();
     private final AtomicLong now = new AtomicLong(1_000_000);
     boolean domestic;
+    /** 国际站的团队账户：站点是国际站，密钥走百炼网关，目录是团队自己的。 */
+    boolean firm;
+    /** 非空时百炼网关回这份原文（读不全的目录）。 */
+    String gatewayBody;
+    /** 没登录：取不到密钥。 */
+    boolean signedOut;
     String provider;
     /** 模型目录读不到（没登录、离线）。 */
     boolean offline;
@@ -47,24 +53,29 @@ class AssignmentModelNameTest {
         return "{\"" + (domestic ? "models" : "data") + "\":[" + rows + "]}";
     }
 
-    /** #2835 的 notOffered 的替身（那条分支还没合进来）：只在国际站，三个型号，别名、后缀与大小写不论。 */
-    void removeTheThreeModels() {
-        models.unservedHere = id -> !domestic && models.usesProviderCatalog() && java.util.Set.of("qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash",
-                "bytedance-seed/seed-2.0-lite").contains(AllowedModels.canonicalModelId(id.trim().toLowerCase().split(":", 2)[0]));
+    private PlatformAiKeyService.Resolved connection() {
+        if (signedOut) throw new com.checkba.service.account.AccountException(com.checkba.service.account.AccountException.Kind.NOT_CONNECTED, "signed out");
+        if (domestic) return new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", CN, "qwen3.8-flash");
+        if (firm) return new PlatformAiKeyService.Resolved("awdai_f", "f", null, "bailian", FIRM, "qwen3.8-flash");
+        return new PlatformAiKeyService.Resolved("sk-or-x", "x", null);
+    }
+
+    private String gatewayReply(String url) {
+        if (gatewayBody != null) return gatewayBody;
+        return url.startsWith(CN) ? body(true, "qwen3.8-flash", "qwen3.8-max") : body(true, "qwen3.8-flash", "qwen/qwen3.7-flash");
     }
 
     @BeforeEach
     void setUp() {
         channel = mock(PlatformAiChannel.class);
-        when(channel.connection()).thenAnswer(i -> domestic
-                ? new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", CN, "qwen3.8-flash")
-                : new PlatformAiKeyService.Resolved("sk-or-x", "x", null));
+        when(channel.connection()).thenAnswer(i -> connection());
+        when(channel.keyFingerprint()).thenAnswer(i -> signedOut ? "none" : connection().fingerprint());
         when(channel.isBailian()).thenAnswer(i -> domestic);
         when(channel.availableFor(any())).thenReturn(true);
         catalog = new PlatformModelCatalog(channel, (method, url, key, sent) -> {
             calls.incrementAndGet();
             if (offline) return new AccountTransport.Reply(503, "");
-            return new AccountTransport.Reply(200, url.startsWith(CN) ? body(true, "qwen3.8-flash", "qwen3.8-max") : body(false, V4, KIMI, CLAUDE, "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
+            return new AccountTransport.Reply(200, url.startsWith(CN) || url.startsWith(FIRM) ? gatewayReply(url) : body(false, V4, KIMI, CLAUDE, "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
         }, "https://openrouter.ai/api/v1");
         catalog.clock = now::incrementAndGet;
         catalog.retryDelayMs = 1;
@@ -81,6 +92,8 @@ class AssignmentModelNameTest {
         catalog.setRegionPolicyForTest(hongKong);
         models.setAiRegionPolicyForTest(hongKong);
     }
+
+    void clockForward(long ms) { now.addAndGet(ms); }
 
     @Test
     @DisplayName("选了本地模型：卡上写本地模型，不写云端的（智能与手选都一样）")
@@ -108,6 +121,22 @@ class AssignmentModelNameTest {
         assertEquals(0, calls.get(), "no request for a name");
         assertEquals(V4, models.resolveEffectiveModelId(CLAUDE));
         assertEquals("CAT " + V4, AssignmentModels.nameOf(CLAUDE, models));
+    }
+
+    @Test
+    @DisplayName("国际站的团队账户：名字来自团队自己的目录；团队没有的写它自己的名字，不写默认模型的，也不留空")
+    void aFirmAccountOnTheInternationalSiteReadsItsOwnCatalogue() {
+        catalog.current();   // 同一台机器先前用的是国际站平台通道
+        firm = true;
+        now.addAndGet(10);
+        catalog.current();
+        assertEquals("CAT qwen/qwen3.7-flash", catalog.knownName("qwen/qwen3.7-flash"));
+        assertEquals("CAT qwen/qwen3.7-flash", AssignmentModels.nameOf("qwen/qwen3.7-flash", models));
+        assertEquals("Kimi K3", AssignmentModels.nameOf(KIMI, models), "not in the firm's list: it will pause, its own name stays");
+        assertEquals(AllowedModels.fromId(CLAUDE).getDisplayName(), AssignmentModels.nameOf(CLAUDE, models), "not replaced on this gateway");
+        assertEquals("vendor/gone", AssignmentModels.nameOf("vendor/gone", models));
+        firm = false;
+        assertEquals("CAT " + V4, AssignmentModels.nameOf(CLAUDE, models), "back on the platform channel it is replaced");
     }
 
     @Test

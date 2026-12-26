@@ -15,11 +15,12 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * 升级到 0.99.0 的一次性改动（dev-board#2817）：存着本站不提供的模型编号的旧交办清空模型（= 用默认模型），
- * 不因升级被暂停。两个站点一样，「不提供」只看 {@link ChatModelFactory#assignmentModelNotOffered}。
- * 只跑一次（{@value #DONE_KEY} 落库，同 DuplicateAutoTagCleanup）。国内站的模型目录读不到（没登录、离线），
- * 或正在用本地模型（说不准平台提供什么）时，什么都不改、也不记，每分钟再试；记下之前
- * {@link ChatModelFactory#requireAssignmentModel} 不拦。
+ * 升级到 0.99.0 的一次性改动（dev-board#2817）：存着不提供的模型编号的旧交办清空模型（= 用默认模型），
+ * 不因升级被暂停。「不提供」只看 {@link ChatModelFactory#assignmentModelNotOffered}。
+ * 只做一次（{@value #DONE_KEY} 落库，同 DuplicateAutoTagCleanup）。说不准提供什么时（没登录、百炼网关的目录读不到或
+ * 读不全、正在用本地模型），什么都不改、也不记，每分钟再试；记下之前 {@link ChatModelFactory#requireAssignmentModel}
+ * 不拦，那次用默认模型。清空过的那一轮不记，下一轮没有要清的才记：清空前就带着旧编号开跑的那次也不会被暂停；
+ * 两步之间退出，下次启动再查一遍，不会多改。
  */
 @Component
 @ConditionalOnProperty(name = "security.local-mode", havingValue = "true")
@@ -43,6 +44,7 @@ public class AssignmentModelUpgrade {
                 if (!gone.isEmpty()) {
                     log.info("[Assignment] {} standing instructions named a model this site does not offer; they now use the default model",
                             assignments.clearModels(gone));
+                    return;
                 }
                 settings.set(DONE_KEY, LocalDateTime.now().toString());
             }

@@ -88,11 +88,33 @@ class AssignmentModelUpgradeTest {
         return out;
     }
 
-    /** 应用启动一次：新的实例，同一个库、同一份设置。 */
+    /** 应用启动一次并开着几分钟：新的实例，同一个库、同一份设置。 */
     private AssignmentModelUpgrade start() {
-        AssignmentModelUpgrade upgrade = new AssignmentModelUpgrade(assignments, site.settings, site.models);
-        upgrade.run();
+        AssignmentModelUpgrade upgrade = fresh();
+        minutes(upgrade);
         return upgrade;
+    }
+
+    private AssignmentModelUpgrade fresh() {
+        return new AssignmentModelUpgrade(assignments, site.settings, site.models);
+    }
+
+    private static void minutes(AssignmentModelUpgrade upgrade) {
+        for (int i = 0; i < 3; i++) upgrade.run();
+    }
+
+    /** 带着这个编号跑一次；返回实际用的模型，暂停时是 [] 且记「模型已不可用」。 */
+    private List<String> runOnce(String model) {
+        AssignmentCardModelTest app = new AssignmentCardModelTest();
+        app.setUp();
+        app.site = site.models;
+        app.turn("assign-run-once", AssignmentCardModelTest.RUN_PROMPT, model, "ASK", AiMessage.from("草稿"));
+        assertEquals(app.modelsUsed.isEmpty() ? AgentOrchestrator.ASSIGNMENT_MODEL_GONE : null, app.orchestrator.takeAssignmentFailureKey("assign-run-once"), model);
+        return app.modelsUsed;
+    }
+
+    private String model(String title) {
+        return assignments.findAll().stream().filter(a -> title.equals(a.getTitle())).findFirst().orElseThrow().getModelId();
     }
 
     private boolean recorded() {
@@ -148,7 +170,7 @@ class AssignmentModelUpgradeTest {
         assertFalse(recorded());
         site.offline = false;
         assertEquals("qwen3.8-flash", runActive().get("old id"), "until then it runs on the default model, as in 0.98.0");
-        upgrade.run();
+        minutes(upgrade);
         assertTrue(rows().get("old id").startsWith("null ACTIVE"), rows().toString());
         assertTrue(recorded());
     }
@@ -157,7 +179,6 @@ class AssignmentModelUpgradeTest {
     @DisplayName("国际站：本站提供的一条都不改，不读目录；以后换到国内站也不补改")
     void theInternationalSiteIsLeftAlone() {
         site.domestic = false;
-        site.removeTheThreeModels();
         Map<String, String> before = rows();
         start();
         assertEquals(before, rows());
@@ -184,7 +205,6 @@ class AssignmentModelUpgradeTest {
     @DisplayName("国际站撤下的型号：首次启动清空一次，改用默认模型；第二次启动没有变化；之后新建的写着它就暂停，不发请求")
     void aModelRemovedFromTheInternationalSiteIsClearedOnceAndLaterPaused(String removed) {
         site.domestic = false;
-        site.removeTheThreeModels();
         add("removed", removed, AssistantAssignment.ACTIVE, null);
         add("removed, paused", removed, AssistantAssignment.PAUSED, "USER");
         Map<String, String> before = rows();
@@ -214,7 +234,6 @@ class AssignmentModelUpgradeTest {
     @DisplayName("首次启动时正用本地模型：不改、不记；切回平台后补做，不会直接暂停")
     void nothingIsRecordedWhileALocalModelIsInUse() {
         site.domestic = false;
-        site.removeTheThreeModels();
         add("removed", "qwen/qwen3.7-flash", AssistantAssignment.ACTIVE, null);
         site.provider = "OLLAMA";
         Map<String, String> before = rows();
@@ -222,8 +241,143 @@ class AssignmentModelUpgradeTest {
         assertEquals(before, rows());
         assertFalse(recorded());
         site.provider = null;
-        upgrade.run();
+        minutes(upgrade);
         assertTrue(rows().get("removed").startsWith("null ACTIVE"), rows().toString());
+        assertTrue(recorded());
+    }
+
+    private static final String REMOVED = "qwen/qwen3.7-flash";
+
+    @Test
+    @DisplayName("国际站平台通道：先清空，后记「做完」；清空前就带着旧编号开跑的那次用默认模型，记下之后才暂停")
+    void theRemovedModelIsClearedBeforeTheMarkIsWritten() {
+        site.domestic = false;
+        add("removed", REMOVED, AssistantAssignment.ACTIVE, null);
+        AssignmentModelUpgrade upgrade = fresh();
+        upgrade.run();
+        assertNull(model("removed"));
+        assertFalse(recorded(), "a run that took the old id just before the clearing must not meet the mark");
+        assertEquals(List.of(OLD), runOnce(REMOVED));
+        upgrade.run();
+        assertTrue(recorded());
+        assertEquals(List.of(), runOnce(REMOVED));
+    }
+
+    @Test
+    @DisplayName("升级改动还没做完就到点：撤下的型号这一次用默认模型跑一遍，不暂停，存的不动")
+    void aRunBeforeTheClearingUsesTheDefaultModel() {
+        site.domestic = false;
+        for (String removed : List.of(REMOVED, "qwen/qwen3.8-max")) assertEquals(List.of(OLD), runOnce(removed));
+        assertEquals(List.of("moonshotai/kimi-k3"), runOnce("moonshotai/kimi-k3"), "an offered one keeps its model");
+        site.firm = true;
+        assertEquals(List.of("qwen3.8-flash"), runOnce("vendor/gone"), "through a gateway too");
+        assertFalse(recorded());
+    }
+
+    @Test
+    @DisplayName("国际站的团队账户（百炼网关）：按团队自己的目录。有的不清空、不暂停；没有的升级时清空，之后暂停，不悄悄用默认模型")
+    void aFirmAccountOnTheInternationalSiteIsJudgedByItsOwnCatalogue() {
+        site.domestic = false;
+        site.firm = true;
+        add("firm has it", REMOVED, AssistantAssignment.ACTIVE, null);
+        add("firm lacks it", "moonshotai/kimi-k3", AssistantAssignment.ACTIVE, null);
+        start();
+        assertEquals(REMOVED, model("firm has it"));
+        assertNull(model("firm lacks it"));
+        assertTrue(recorded());
+        assertEquals(List.of(REMOVED), runOnce(REMOVED));
+        assertEquals(List.of(), runOnce("moonshotai/kimi-k3"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"OLLAMA", "OPENROUTER"})
+    @DisplayName("本地模型、自备 Key：从不算「不提供」，由判断自己查")
+    void aLocalModelOrOwnKeyNeverCountsAsNotOffered(String provider) {
+        org.springframework.test.util.ReflectionTestUtils.setField(site.models, "localMode", "OLLAMA".equals(provider));
+        site.stored.put(AssignmentModelUpgrade.DONE_KEY, "done");
+        site.provider = provider;
+        for (boolean firm : new boolean[] {false, true}) {
+            site.domestic = false;
+            site.firm = firm;
+            for (String id : List.of(REMOVED, "vendor/gone")) {
+                assertFalse(site.models.assignmentModelNotOffered(id), id);
+                assertFalse(site.models.requireAssignmentModel(id), id);
+            }
+        }
+        assertEquals(0, site.calls.get());
+    }
+
+    @Test
+    @DisplayName("没登录：不知道账户走哪条通道，不改、不记")
+    void nothingIsClearedWhileSignedOut() {
+        site.domestic = false;
+        add("removed", REMOVED, AssistantAssignment.ACTIVE, null);
+        Map<String, String> before = rows();
+        site.signedOut = true;
+        AssignmentModelUpgrade upgrade = start();
+        assertEquals(before, rows());
+        assertFalse(recorded());
+        site.signedOut = false;
+        site.firm = true;   // 登录的是团队账户，团队有这个型号
+        minutes(upgrade);
+        assertEquals(REMOVED, model("removed"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"id\":\"qwen3.8-max\",\"supportsTools\":true}",
+            "{\"name\":\"no id\"}",
+            "\"?\""})
+    @DisplayName("目录有读不出的行：说不准的不清空、不记、也不暂停；读全后补做")
+    void anIncompleteCatalogueClearsNothing(String badRow) {
+        String good = "{\"id\":\"qwen3.8-flash\",\"supportsTools\":true,\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}";
+        add("max", "qwen3.8-max", AssistantAssignment.ACTIVE, null);
+        Map<String, String> before = rows();
+        site.gatewayBody = "{\"models\":[" + good + "," + badRow + "]}";
+        AssignmentModelUpgrade upgrade = start();
+        assertEquals(before, rows());
+        assertFalse(recorded());
+        var e = assertThrows(com.checkba.service.account.AccountException.class, () -> site.models.requireAssignmentModel("qwen3.8-max"));
+        assertNotEquals(PlatformModelCatalog.MODEL_UNAVAILABLE_REASON, e.getReason(), "a passing failure, not a pause");
+        site.gatewayBody = null;
+        site.clockForward(61_000);
+        minutes(upgrade);
+        assertEquals("qwen3.8-max", model("max"));
+        assertNull(model("old id"));
+        assertTrue(recorded());
+    }
+
+    @Test
+    @DisplayName("刷新失败沿用的旧目录：没有的也不清空、不记、不暂停；刷新成功后补做")
+    void aStaleCatalogueClearsNothing() {
+        site.catalog.current();
+        site.clockForward(61_000);
+        site.offline = true;
+        Map<String, String> before = rows();
+        AssignmentModelUpgrade upgrade = start();
+        assertEquals(before, rows());
+        assertFalse(recorded());
+        var e = assertThrows(com.checkba.service.account.AccountException.class, () -> site.models.requireAssignmentModel(OLD));
+        assertNotEquals(PlatformModelCatalog.MODEL_UNAVAILABLE_REASON, e.getReason());
+        assertFalse(site.models.requireAssignmentModel("qwen3.8-max"), "an old list is enough to say yes");
+        site.offline = false;
+        site.clockForward(31_000);
+        minutes(upgrade);
+        assertNull(model("old id"));
+        assertTrue(recorded());
+    }
+
+    @Test
+    @DisplayName("清空后、记下前退出：下次启动再查一遍，已清空的与还提供的都不变，然后记下")
+    void aSecondPassAfterACrashIsHarmless() {
+        fresh().run();
+        Map<String, String> cleared = rows();
+        assertNull(model("old id"));
+        assertFalse(recorded());
+        add("picked since", "qwen3.8-max", AssistantAssignment.ACTIVE, null);
+        cleared.put("picked since", "qwen3.8-max ACTIVE null v0");
+        start();
+        assertEquals(cleared, rows());
         assertTrue(recorded());
     }
 }

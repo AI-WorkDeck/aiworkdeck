@@ -149,6 +149,7 @@ class AiRegionPolicyTest {
     private static PlatformModelCatalog catalog(AiRegionPolicy policy) {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("sk-or-a", "fp-a", null));
+        when(channel.keyFingerprint()).thenReturn("fp-a");
         AccountTransport transport = (m, u, k, b) -> new AccountTransport.Reply(200, FULL);
         PlatformModelCatalog c = new PlatformModelCatalog(channel, transport, "https://openrouter.ai/api/v1");
         c.retryDelayMs = 0;
