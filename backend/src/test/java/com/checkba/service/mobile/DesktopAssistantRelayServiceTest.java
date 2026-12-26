@@ -639,6 +639,18 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(conversation, data("CHAT_HISTORY").path("conversationId").asText(), "without an id: the latest one");
     }
 
+    /** dev-board#2810: the phone has no place of its own for the note, so it follows the answer; the stored answer stays clean. */
+    @Test
+    void theAmountNoteFollowsTheAnswerOnThePhone() {
+        String conversation = send("req-1", null, "违约金多少？");
+        messages.upsertAssistantMessage(String.valueOf(assistant.getHomeProjectId()), alice, conversation, null,
+                "<final>违约金2,265元。</final>", null, null, "请核对");
+        states.mark(conversation, AgentRunStateService.RunStatus.FINISHED);
+        active.remove(conversation);
+        assertEquals("assistant:违约金2,265元。\n\n请核对", texts(data("CHAT_HISTORY", "conversationId", conversation)).get(1));
+        assertTrue(messageRows.findAll().stream().noneMatch(m -> m.getContent().contains("请核对")));
+    }
+
     @Test
     void aStoppedAnswerIsAFieldNotAWordInTheText() {
         String marker = AgentOrchestrator.CANCEL_MARKERS.get(0);

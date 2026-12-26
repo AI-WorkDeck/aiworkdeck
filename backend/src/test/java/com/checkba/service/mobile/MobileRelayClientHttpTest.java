@@ -1325,7 +1325,7 @@ class MobileRelayClientHttpTest {
     @DisplayName("对话镜像：可导入的行导入并 ACK，项目缺失的行留置不 ACK，标题以云端下发为准")
     void conversationSyncImportsAcksAndLeavesOrphans() {
         convSyncJson = "[{\"id\":1,\"projectKey\":\"42\",\"conversationId\":\"conv-1-abc\","
-                + "\"sourceMessageId\":11,\"role\":\"USER\",\"content\":\"问\",\"sourceChannel\":\"wps-word\","
+                + "\"sourceMessageId\":11,\"role\":\"USER\",\"content\":\"问\",\"amountNote\":\"请核对\",\"sourceChannel\":\"wps-word\","
                 + "\"title\":\"合同审查\",\"messageCreatedAt\":\"2026-08-30T10:00:00\"},"
                 + "{\"id\":2,\"projectKey\":\"999\",\"conversationId\":\"conv-2-def\","
                 + "\"sourceMessageId\":12,\"role\":\"USER\",\"content\":\"孤儿\",\"sourceChannel\":\"office-word\","
@@ -1333,15 +1333,15 @@ class MobileRelayClientHttpTest {
         com.checkba.model.entity.ProjectAiMessage saved = new com.checkba.model.entity.ProjectAiMessage();
         saved.setConversationId("conv-1-abc");
         when(projectAiMessageService.importExternalMessage(anyLong(), anyLong(), anyString(), anyString(),
-                anyString(), any(), any(), any(), any())).thenReturn(saved);
+                anyString(), any(), any(), any(), any(), any())).thenReturn(saved);
 
         service().pollInbox();
 
         verify(projectAiMessageService).importExternalMessage(eq(42L), eq(7L), eq("conv-1-abc"),
                 eq("USER"), eq("问"), any(), eq("wps-word"), eq(11L),
-                eq(java.time.LocalDateTime.of(2026, 8, 30, 10, 0, 0)));
+                eq(java.time.LocalDateTime.of(2026, 8, 30, 10, 0, 0)), eq("请核对"));
         verify(projectAiMessageService, never()).importExternalMessage(eq(999L), anyLong(), anyString(),
-                anyString(), anyString(), any(), any(), any(), any());
+                anyString(), anyString(), any(), any(), any(), any(), any());
         verify(projectAiMessageService).updateConversationTitle("conv-1-abc", "合同审查");
         assertEquals(1, convAckBodies.size());
         assertTrue(convAckBodies.get(0).contains("[1]"),

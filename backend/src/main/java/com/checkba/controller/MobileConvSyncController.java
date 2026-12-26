@@ -54,6 +54,7 @@ public class MobileConvSyncController {
             m.put("role", row.getRole());
             m.put("content", row.getContent());
             m.put("displayContent", row.getDisplayContent());
+            m.put("amountNote", row.getAmountNote());
             m.put("sourceChannel", row.getSourceChannel());
             m.put("title", titleByConversation.get(cid));
             m.put("messageCreatedAt", row.getMessageCreatedAt() != null ? row.getMessageCreatedAt().toString() : null);

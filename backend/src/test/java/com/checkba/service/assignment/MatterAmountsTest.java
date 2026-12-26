@@ -59,14 +59,22 @@ class MatterAmountsTest {
     }
 
     @Test
-    @DisplayName("有认不准的金额写法：clear 为假，调用方什么都不说")
-    void anUnclearAmountSilencesTheNotice() throws Exception {
-        add("合同.docx", "违约金 3*10^4 元");
+    @DisplayName("一份文件里有一个认不准的数：只跳过它，不让整个案件闭嘴")
+    void oneOddNumberDoesNotSilenceTheMatter() throws Exception {
+        add("检测报告.docx", "强度 3×10^2 MPa，偏差 1e999");
+        add("合同.docx", "违约金 3 万元");
+        assertTrue(read().clear() && has("30000"));
+    }
+
+    @Test
+    @DisplayName("一份文件里不同的数超过 30 万个：记不全，clear 为假，调用方什么都不说")
+    void tooManyNumbersSilenceTheNotice() throws Exception {
+        add("流水.csv", java.util.stream.IntStream.range(1, 300_010).mapToObj(String::valueOf).collect(java.util.stream.Collectors.joining("\n")));
         assertFalse(read().clear());
     }
 
     @Test
-    @DisplayName("到时限就停，已经找到的照样返回")
+    @DisplayName("到时限就停；没看完就说不准，clear 为假，调用方什么都不说")
     void theTimeLimitIsKept() throws Exception {
         add("合同.docx", "违约金 3 万元");
         ProjectFile slow = add("大.xlsx", null);
@@ -74,7 +82,7 @@ class MatterAmountsTest {
         long t0 = System.nanoTime();
         MatterAmounts.Found found = amounts.of(List.of(7L), Duration.ofMillis(500));
         assertTrue(System.nanoTime() - t0 < 3_000_000_000L);
-        assertTrue(found.numbers().contains(new BigDecimal("30000")));
+        assertFalse(found.clear());
     }
 
     @Test

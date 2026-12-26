@@ -213,6 +213,8 @@
              isReady/hasContent 判定——它不是模型正文，不该让空产出的回合长出
              「用到文档」操作 chip（dev-board#212）。 -->
         <div v-if="bubble.stopNotice" class="stop-notice">{{ bubble.stopNotice }}</div>
+        <!-- 金额提醒（dev-board#2810）：只给律师看，不在 content 里，所以不会进文档、导出、复制与知识库 -->
+        <div v-if="bubble.amountNote" class="amount-note">{{ bubble.amountNote }}</div>
         <!-- X7：这一轮失败了——目录文案 + 重试/登录 + 详情；原始错误只在详情里 -->
         <!-- X39：长回答中途断开（非停止、非工具半途、文档没变、续写没连败两次）时多一个「继续」 -->
         <AwdInlineError v-if="bubble.errorNotice" class="bubble-error-notice" :error="errorShown"
@@ -593,7 +595,7 @@ function isApprovalPending(art) {
 }
 
 .bubble-error-notice { margin-top: 8px; margin-bottom: 0; }
-.stop-notice {
+.stop-notice, .amount-note {
   font-size: var(--awd-panel-fs);
   color: var(--awd-text-2);
   padding: 2px 4px 0;

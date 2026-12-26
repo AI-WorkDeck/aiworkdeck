@@ -21,7 +21,7 @@ class LateChargeAmountsTest {
 
     private final List<String> wrong = new ArrayList<>();
 
-    /** 文件里写着 file，结果里写 out：这个提醒会点出哪些金额；文件里有认不准的写法就什么都不说。 */
+    /** 文件里写着 file，结果里写 out：这个提醒会点出哪些金额；文件里数太多、没法全记下时什么都不说。 */
     private static List<String> named(String file, String out) {
         var numbers = new TreeSet<BigDecimal>();
         return !LateChargeAmounts.collect(file, numbers) ? List.of()
@@ -115,6 +115,46 @@ class LateChargeAmountsTest {
         assertEquals(List.of("412 元"), named("", "违约金按日万分之三计，目前约 412 元。"));
         assertEquals(List.of("1,460 元"), named("", "解约违约金为余额的 20%，即 1,460 元。余额 7,300 元。"));
         assertEquals(List.of("22,650", "7,500"), named(lease, "| Month | Late charge |\n|---|---|\n| October | 22,650 |\n| November | 7,500 |"));
+    }
+
+    @Test
+    @DisplayName("自拟的 78 条措辞：该点的点出原文写着的金额且只点它，该安静的一个不点")
+    void ownPhrases() throws Exception {
+        String all = new String(getClass().getResourceAsStream("/late-charge-phrases.txt").readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        int count = 0;
+        for (String block : all.split("(?m)^@@ ")) {
+            if (block.startsWith("#")) continue;
+            count++;
+            String head = block.substring(0, block.indexOf('\n')), rest = block.substring(block.indexOf('\n') + 1), want = head.split("\\|")[1];
+            int cut = rest.indexOf("\n--\n");
+            List<String> got = named(rest.substring(cut + 4), rest.substring(0, cut));
+            boolean right = want.equals("-") ? got.isEmpty() : got.size() == want.split(";").length && java.util.Arrays.stream(want.split(";")).allMatch(w -> got.stream().anyMatch(g -> squeezed(g).contains(squeezed(w))));
+            if (!right) wrong.add(head + " -> " + got);
+        }
+        assertEquals(78, count);
+        assertTrue(wrong.isEmpty(), String.join("\n", wrong));
+    }
+
+    private static String squeezed(String s) {
+        return s.replace(",", "").replace(" ", "");
+    }
+
+    @Test
+    @DisplayName("空格隔开的千分位：点出原文整个金额，绝不点其中一截")
+    void spacedThousandsAreOneAmount() {
+        for (String amount : List.of("22 650 元", "22\u00A0650元", "1 222 650元", "22 650.50元"))
+            assertEquals(List.of(amount), named("", "违约金约 " + amount + "。"));
+        assertTrue(named("违约金22,650元", "违约金约 22 650 元。").isEmpty());
+        assertEquals(List.of("$22 650"), named("", "Late charges come to $22 650."));
+    }
+
+    @Test
+    @DisplayName("一个认不准的数只跳过它自己；科学记数照数值收；全角与大写照原文点名")
+    void oneOddNumberDoesNotSilenceTheRest() {
+        assertEquals(List.of("2,265元"), named("面积 3×10^2 平方米，编号 1e999，系数 2*10^-3。", "违约金2,265元"));
+        assertTrue(named("违约金 3×10^2 元", "违约金300元").isEmpty());
+        assertEquals(List.of("２２，６５０元"), named("", "违约金为２２，６５０元。"));
+        assertEquals(List.of("人民币贰万贰仟陆佰伍拾元"), named("", "违约金为人民币贰万贰仟陆佰伍拾元整。"));
     }
 
     @Test

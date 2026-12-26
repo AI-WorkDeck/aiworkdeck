@@ -331,6 +331,7 @@ public class DesktopAssistantRelayService {
             if (text.isEmpty() && !stopped) continue;
             boolean truncated = text.length() > MAX_SHOWN_CHARS;
             if (truncated) text = cut(text);
+            if (!user && row.getAmountNote() != null) text = text + "\n\n" + row.getAmountNote();   // 手机没有单独的位置，接在回答后面
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", String.valueOf(row.getId()));
             m.put("role", user ? "user" : "assistant");

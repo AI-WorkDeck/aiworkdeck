@@ -3,6 +3,7 @@
 package com.checkba.service.ai;
 
 import java.math.BigDecimal;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -32,21 +33,46 @@ public final class LateChargeAmounts {
     private static final String UNIT = "百万|百萬|千万|千萬|[十拾]万|万|萬|亿|億|千|仟|百|佰|(?i:billion|million|thousand|hundred|bn|mn|mm|[km])(?![A-Za-z])";
     /** 「3万5千」「1亿2000万」「2万零500」「3万5」。 */
     private static final String MIXED = NUM + "(?:\\s?(?:" + UNIT + ")零?" + NUM + "){0,3}(?:\\s?(?:" + UNIT + "))?";
-    private static final String CHARGE_WORDS = "[违違][约約]金|[滞滯][纳納]金|利息|[罚罰]息"
-            + "|(?i:\\b(?:late (?:charge|fee|payment (?:charge|fee))s?|penalt(?:y|ies)|liquidated damages|(?<!equity |ownership )interest(?! in\\b))\\b)";
+    /** 「22 650」「22.650,00」：空格或点分的千分位，整个数一起认。 */
+    private static final String SPACED = "\\d{1,3}(?:[ \\u00A0\\u2009\\u202F]\\d{3})++(?!\\d)(?:\\.\\d++|,\\d{1,2}(?!\\d))?|\\d{1,3}(?:\\.\\d{3})++,\\d{1,2}(?!\\d)";
+    /** 「贰万贰仟陆佰伍拾」「三万五千」；「数百万」「3万五千」不在内。 */
+    private static final String HAN_AMOUNT = "(?<![\\d零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟数几幾上第.])[一二两三四五六七八九十壹贰叁肆伍陆柒捌玖拾][零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]{1,24}";
+    private static final String CHARGE_WORDS = "(?:[违違][约約]金|[滞滯][纳納]金|利息|[罚罰]息)(?:[损損]失)?"
+            + "|(?i:\\b(?:late (?:charge|fee|payment (?:charge|fee))s?|penalt(?:y|ies)|(?:liquidated|delay) damages|(?<!equity |ownership )interest(?! in\\b))\\b)";
     private static final Pattern CHARGE = Pattern.compile(CHARGE_WORDS);
     /** 后面的钱是别的钱；说的是计算口径（「按欠付金额的万分之五」）时不算。 */
     private static final String OTHER = "(?:[欠剩]|未付|未还|租金|[货貨]款|本金|[价價]款|工程款|[进進]度款|借款|[贷貸]款|保[证證]金|押金|定金|[损損]失|[赔賠][偿償]|[费費]|[税稅]|工[资資]"
             + "|余[额額款]|[余餘]额|尾款|[总總][价價额額款]|[标標]的|已[付还還支]|基[数數]|[扣减減])"
-            + "|(?i:\\b(?:rent|principal|arrears|unpaid|outstanding|deposit|price|fees?|costs?|damages|loss(?:es)?|balance|remaining|paid|contract sum)\\b)";
+            + "|(?i:\\b(?:rent|principal|arrears|unpaid|outstanding|deposit|price|fees?|costs?|damages|loss(?:es)?|balance|remaining|paid|owes|contract sum)\\b)";
     private static final String OTHER_MONEY = "(?:" + OTHER + ")(?![^，,。；;\\n]{0,8}(?:[万萬千百]分之|\\d%|每日|按日|逐日))";
-    private static final String CURRENCY = "[人][民][币幣]|[美港欧歐日英][元圆圓镑鎊]|美金|港[币幣]|新加坡元|[元圆圓块塊]|(?i:yuan|(?:US |Singapore |Hong Kong )?dollars?|euros?|pounds?)\\b";
-    private static final Pattern TOKEN = Pattern.compile("(?<charge>" + CHARGE_WORDS + ")|(?<other>" + OTHER_MONEY + ")|(?<stop>[。；;\\n]|\\.(?=\\s))|(?<comma>，|,(?!\\d))|(?<sum>[暂暫累合共总總][计計]|截至|至今|目前|[现現][时時]|即|折合)"
-            + "|(?<about>大?[约約近逾]\\s?|超[过過]\\s?|(?i:\\b(?:about|around|roughly|approximately|nearly|over|some) ))?"
-            + "(?<cur>人民[币幣]\\s?|(?i:\\b(?:RMB|CNY|USD|HKD|SGD|EUR|GBP)\\s?)|(?:\\b(?:US|HK|S|A|C))?\\$\\s?|[¥￥€£]\\s?)?"
-            + "(?<![\\d.,A-Za-z])(?<num>" + MIXED + ")(?<more>[余多])?(?<yuan>\\s?(?:" + CURRENCY + ")(?:\\s?\\d角(?:\\d分)?)?)?(?<nearly>左右|上下)?");
+    private static final String CODE = "(?i:RMB|CNY|USD|HKD|SGD|EUR|GBP)";
+    private static final String CURRENCY = CODE + "\\b(?!\\s?\\d)|[人][民][币幣]|[美港欧歐日英][元圆圓镑鎊]|美金|港[币幣]|新加坡元|[元圆圓块塊]|(?i:yuan|(?:US |Singapore |Hong Kong )?dollars?|euros?|pounds?)\\b";
+    private static final String MONTH = "\\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]{0,6}\\.?";
+    /** 「Interest on the unpaid rent: 」「Late fees for overdue rent are 」：on 后面的是计算对象，这一项说的仍是利息。 */
+    private static final String CHARGED_ON = "(?i: (?:on|for|against) [a-z' -]{1,40}(?=\\s?[:：(]|, (?!which)| (?:is|are|was|were|totals?|amounts?|comes?)\\b))?";
+    private static final Pattern TOKEN = Pattern.compile("(?<charge>(?:" + CHARGE_WORDS + ")" + CHARGED_ON + ")|(?<other>" + OTHER_MONEY + ")"
+            + "|(?<stop>[。；;\\n]|(?<!\\b(?i:i\\.e|e\\.g|approx|est|no|sec|art|cl|inc|ltd|co))\\.(?=\\s))"
+            + "|(?<comma>，|(?<!" + MONTH + "\\s?\\d{1,2}(?:st|nd|rd|th)?),(?!\\d)|,(?!\\d|\\s?(?:19|20)\\d\\d\\b))|(?<sum>[暂暫累合共总總][计計]|截至|至今|目前|[现現][时時]|即|折合)"
+            + "|(?<open>[（(])|(?<close>[）)])|(?<times>×|(?<=[\\d%％天日元)）]\\s?)[xX*](?=\\s?[\\d.(（]))|(?<equals>[=＝≈])"
+            + "|(?<about>大?[约約近逾]\\s?|超[过過]\\s?|(?i:\\b(?:about|around|roughly|approximately|approx\\.?|nearly|over|some) ))?"
+            + "(?:(?<cur>人民[币幣]\\s?|(?<![A-Za-z])" + CODE + "\\s?|(?:(?<![A-Za-z])(?:US|HK|S|A|C))?\\$\\s?|[¥￥€£]\\s?)|(?<![\\d.,A-Za-z]))"
+            + "(?:(?<odd>" + SPACED + ")|(?<num>" + MIXED + ")|(?<han>" + HAN_AMOUNT + ")(?=[余多]?\\s?(?:" + CURRENCY + "|整)))(?<more>[余多])?(?<yuan>\\s?(?:" + CURRENCY + ")(?:\\s?\\d角(?:\\d分)?)?)?(?<nearly>左右|上下)?");
+    /** 过了逗号之后，金额前面只有这些字：说的还是前面那笔（「利息：按年利率 5% 计算 100 天，为 X 元」）。 */
+    private static final String LEAD_ZH = "(?:[\\s*：:]|本次|最[终終后後]|[经經]|[据據依按由](?:此|[约約]|合同)|[约約]|故|[则則]|因此|每[日天]|[计計测測核]算(?:[后後出]|所得)?(?:的)?(?:金[额額]|[数數][额額])?|[结結]果|得出?|[共合总總暂暫][计計]?|[应應](?=[为為])|[为為是即]|等[于於]|折合)++";
+    private static final String LEAD_EN = "(?i)[\\s*]*(?:(?:and|so|then|thus|therefore|which|that|it|now|currently) )*(?:is|was|are|were|equals?|totals?|totall?ing|amount(?:s|ed|ing)? to|comes? to|came to|works? out (?:to|at)|stands? at"
+            + "|i\\.e\\.,?|for a total of|equal to|equivalent to|giving|yielding|resulting in|(?:the )?(?:result|calculation)(?: is| comes to| gives))(?: (?:a total of|currently|now|therefore))?[\\s*]*";
+    private static final Pattern LEAD = Pattern.compile(LEAD_ZH + "|" + LEAD_EN);
+    private static final Pattern RESULT = Pattern.compile("[计計测測核]算|[结結]果|(?i:result|works? out)");
+    /** 一串里的下一笔：金额前面只有月份、期次（「3月8,000元，4月22,650元」）。 */
+    private static final Pattern LABEL = Pattern.compile("(?:[\\s*：:为為、]|以?及|和|第?\\s?[\\d一二三四五六七八九十][\\d一二三四五六七八九十至到~–—-]{0,8}\\s?(?:年度?|月份?|期|季度|[个個]月|[笔筆]))*+(?i:(?:and )?(?:for )?(?:" + MONTH + "(?: (?:19|20)\\d\\d)?|Q[1-4])?[\\s:]*)");
+    private static final Pattern LIST_END = Pattern.compile("[\\s*]*(?:[，,、。；;)）]|\\.(?:\\s|\\z)|[和及]|(?:and|accrued|are|were|respectively)\\b|\\z)");
+    private static final Pattern NO_LABEL = Pattern.compile("(?i)[\\s*、和及以]*(?:and )?");
+    /** 「accrues on the unpaid balance」：是计算对象；「, which is $X」说的是它，「, totals $X」说的是利息。 */
+    private static final Pattern ON_OBJECT = Pattern.compile("(?i)\\bon (?:(?:the|any|all|unpaid|outstanding|overdue|remaining) )*\\z"), WHICH = Pattern.compile("(?i)\\b(?:which|that|it)\\b");
+    /** 紧跟在金额后面的是别的钱：「30,000元租金」「$90,000 in unpaid rent」。 */
+    private static final Pattern THEN_OTHER = Pattern.compile("\\s?(?:的|(?i:(?:in|of|as) (?:the )?))?(?:" + OTHER + ")");
     /** 金额前面紧挨着这些：是计算的基数。 */
-    private static final Pattern BASE_BEFORE = Pattern.compile("(?:[以按从從就每]|(?i:\\bon|\\bagainst|\\bfrom))\\s?\\z");
+    private static final Pattern BASE_BEFORE = Pattern.compile("(?:[以按从從就每×]|(?<=[\\d%％天日])\\s?[xX*]|(?i:\\bon|\\bagainst|\\bfrom))\\s?\\z");
     /** 金额后面紧跟这些：是基数、是没付的钱、或只是一个比率。 */
     private static final Pattern BASE_AFTER = Pattern.compile("\\s?(?:[×xX]|\\*(?!\\*)|[为為]?(?:[计計]算)?(?:基[数數]|本金)|起算|[计計]算?[，,]|未|[没沒]|的?\\s?(?:[万萬千百]分之|\\d+(?:\\.\\d+)?\\s?[%％])"
             + "|(?i:(?:is|are|was|were|remains?) (?:still |not )?(?:owed|due|unpaid|outstanding|paid|remaining)|(?:remains?|unpaid|outstanding)\\b))");
@@ -106,33 +132,86 @@ public final class LateChargeAmounts {
         return out;
     }
 
+    /** 括号外面的状态，括号关上时恢复。 */
+    private record Outside(boolean on, boolean carry, boolean other, boolean owed, boolean listed, int at) {}
+
+    private static final Pattern LEFT_OUT = Pattern.compile("[含另除加]|包括|(?i:\\b(?:ex|in)clu|\\bplus\\b|\\bwith)");
+
     /** hot：这一段说的就是违约金（表格里那一行或那一列）；cellUnit：整格就是一个数（不要求写着「元」）时，表头写的单位；别的情形为 null。 */
-    private static void scan(String s, boolean hot, BigDecimal cellUnit, List<Amount> out) {
-        boolean on = hot, carry = false, other = false, cell = cellUnit != null;
+    private static void scan(String original, boolean hot, BigDecimal cellUnit, List<Amount> out) {
+        String s = answer(original);
+        // carry：这句前面的分句说过违约金；owed：之后又说起了别的钱（object：只是作为计算对象说起）；listed：刚点过一笔，后面可能是一串；after：上一句说的是违约金
+        boolean on = hot, carry = false, other = false, owed = false, listed = false, after = false, times = false, object = false, cell = cellUnit != null;
+        int from = 0, equals = -1, charge = -1;   // from：这个分句从哪里开始；equals：算式的等号；charge：最近一个「违约金」到哪里
+        ArrayDeque<Outside> outside = new ArrayDeque<>();
         if (PER_UNIT.matcher(s).find()) return;
         Matcher m = TOKEN.matcher(s);
         while (m.find()) {
             if (m.group("charge") != null) {
                 on = true;
-                other = false;
+                other = owed = false;
+                charge = m.end();
             } else if (m.group("stop") != null) {
+                boolean semicolon = "；;".contains(m.group());
+                after = !semicolon && !m.group().equals("\n") && (on || carry) && !owed;
                 on = hot;
-                carry = other = false;
-            } else if (m.group("comma") != null) {   // 过了逗号就不算同一分句，只有「……违约金，暂计 X 元」这种合计还算
+                carry = other = owed = times = false;
+                listed &= semicolon;
+                if (!semicolon) outside.clear();
+                from = m.end();
+            } else if (m.group("comma") != null) {   // 过了逗号就不算同一分句，只有「……违约金，暂计 X 元」「……，为 X 元」这种还算
                 carry |= on;
                 on = hot;
-                other = false;
+                other = times = false;
+                after &= m.start() - from <= 40 && LEAD.matcher(s.substring(from, m.start())).matches();   // 「……计算。经测算，结果为 X 元」
+                from = m.end();
             } else if (m.group("sum") != null) {
                 on |= carry;
             } else if (m.group("other") != null) {
                 other = true;
+                object = (!owed || object) && ON_OBJECT.matcher(s.substring(Math.max(from, m.start() - 40), m.start())).find();
+                owed = !m.group().matches("基[数數]");   // 「以欠付租金为基数」说的是怎么算
+            } else if (m.group("open") != null) {
+                outside.push(new Outside(on, carry, other, owed, listed, m.end()));
+            } else if (m.group("close") != null) {
+                if (outside.isEmpty()) continue;
+                Outside o = outside.pop();
+                boolean label = charge == m.start() && !LEFT_OUT.matcher(s.substring(o.at(), m.start())).find();   // 「每日应付（违约金）5,580元」
+                on = o.on() || label && !o.other();
+                carry = o.carry();
+                other = o.other();
+                owed = o.owed();
+                listed = o.listed();
+            } else if (m.group("times") != null) {
+                times = true;
+            } else if (m.group("equals") != null) {
+                if (times) {   // 等号后面是算出来的，不再是前面的基数
+                    other = owed = false;
+                    equals = m.end();
+                }
             } else {
-                if (m.group("num").length() > 40 || !cell && m.group("cur") == null && m.group("yuan") == null) continue;   // 没写币种的不说：可能是比率、天数、期数
+                String odd = m.group("odd"), han = m.group("han"), num = m.group("num");
+                int end = m.end(odd != null ? "odd" : han != null ? "han" : "num");
+                if (end - m.start() > 60) continue;
                 boolean base = !cell && (BASE_AFTER.matcher(s).region(m.end(), s.length()).lookingAt()
                         || BASE_BEFORE.matcher(s.substring(Math.max(0, m.start() - 8), m.start())).find());
+                if (!cell && m.group("cur") == null && m.group("yuan") == null) {   // 没写币种的不说：可能是比率、天数、期数；算式的结果除外
+                    boolean result = equals >= 0 && s.substring(equals, m.start()).isBlank() && num != null && num.matches("\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d{4,12}(?:\\.\\d+)?");
+                    if (!result || !LIST_END.matcher(s).region(m.end(), s.length()).lookingAt()) {
+                        if (OPERAND.matcher(s).region(m.end(), s.length()).lookingAt()) other = owed = false;
+                        continue;
+                    }
+                }
+                String lead = m.start() - from > 40 ? "?" : s.substring(from, m.start());
+                boolean ends = !cell && THEN_OTHER.matcher(s).region(m.end(), s.length()).lookingAt();
+                boolean still = !ends && !other && (!owed || object && !WHICH.matcher(lead).find()) && (carry ? LEAD.matcher(lead).matches() || lead.isBlank() && m.group("about") != null
+                        : after && LEAD.matcher(lead).matches() && RESULT.matcher(lead).find());
+                boolean next = !ends && listed && !other && LABEL.matcher(lead).matches() && (!NO_LABEL.matcher(lead).matches() || LIST_END.matcher(s).region(m.end(), s.length()).lookingAt());
                 boolean named = THEN_CHARGE.matcher(s).region(m.end(), s.length()).lookingAt();
-                if ((on && !other || named) && !base) {
-                    BigDecimal value = mixed(m.group("num")), ulp = ulp(m.group("num"));
+                listed = false;
+                if ((on && !other || still || next || named) && !base && !partOfANumber(s, m, end)) {
+                    BigDecimal value = odd != null ? odd(odd) : han != null ? han(han) : mixed(num);
+                    BigDecimal ulp = odd != null ? BigDecimal.ONE.movePointLeft(Math.max(0, value.scale())) : han != null ? BigDecimal.ONE : ulp(num);
                     if (cell) {
                         value = value.multiply(cellUnit);
                         ulp = ulp.multiply(cellUnit);
@@ -144,17 +223,41 @@ public final class LateChargeAmounts {
                     }
                     if (m.group("about") != null || m.group("more") != null || m.group("nearly") != null)
                         ulp = ulp.max(BigDecimal.ONE.scaleByPowerOfTen(-value.stripTrailingZeros().scale()));
-                    if (value.signum() > 0) out.add(new Amount(value, ulp, written(s, m)));
+                    if (value.signum() > 0) out.add(new Amount(value, ulp, written(original, m)));
+                    listed = true;
+                    from = m.end();
                 }
-                other = false;
+                other = owed = false;
             }
         }
     }
 
+    private static final Pattern OPERAND = Pattern.compile("\\s?(?:×|[xX*](?=\\s?\\d))");
+    private static final Pattern PART_BEFORE = Pattern.compile("\\d[ \\u00A0\\u2009\\u202F]\\z");
+    private static final Pattern PART_AFTER = Pattern.compile("[,.']\\d|[ \\u00A0\\u2009\\u202F]\\d{3}(?!\\d)");
+
+    /** 认到的只是一个更长的数的一截（「1,00,000」「2026 650 元」）：点出来就是错的数，不说。 */
+    private static boolean partOfANumber(String s, Matcher m, int end) {
+        return PART_BEFORE.matcher(s.substring(Math.max(0, m.start() - 2), m.start())).find() || m.group("yuan") == null && PART_AFTER.matcher(s).region(end, s.length()).lookingAt();
+    }
+
     private static String written(String s, Matcher m) {
-        int end = m.group("nearly") == null ? m.end() : m.start("nearly");
-        String all = s.substring(m.start(m.group("cur") != null ? "cur" : "num"), end).replaceAll("\\s+", " ").strip();
-        return all.length() <= 20 ? all : s.substring(m.start("num"), end).replaceAll("\\s+", " ").strip();   // 太长就只留数字与单位
+        int number = m.start(m.group("odd") != null ? "odd" : m.group("han") != null ? "han" : "num"), end = m.group("nearly") == null ? m.end() : m.start("nearly");
+        String all = s.substring(m.group("cur") != null ? m.start("cur") : number, end).replaceAll("\\s+", " ").strip();
+        return all.length() <= 20 ? all : s.substring(number, end).replaceAll("\\s+", " ").strip();   // 太长就只留数字与单位
+    }
+
+    private static BigDecimal odd(String n) {
+        String d = n.replaceAll("[ \\u00A0\\u2009\\u202F]", "");
+        return new BigDecimal(d.indexOf(',') >= 0 ? d.replace(".", "").replace(',', '.') : d);
+    }
+
+    /** 结果里的写法归一，长度不变；全角的「２２，６５０」连逗号一起换。 */
+    private static String answer(String text) {
+        StringBuilder b = new StringBuilder(plain(text));
+        for (int i = 1; i + 3 < b.length(); i++)
+            if (b.charAt(i) == '，' && text.substring(i - 1, i + 4).matches("[０-９]，[０-９]{3}")) b.setCharAt(i, ',');
+        return b.toString();
     }
 
     /** 提醒里点出的金额：按先后，同一个数只列一次；最多四个，第四个只表示「还有」。 */
@@ -228,18 +331,19 @@ public final class LateChargeAmounts {
     /** 表头或说明里的单位：「（万元）」「单位：万」「(RMB thousand)」「RMB'000」「in millions」。 */
     private static final Pattern STATED_UNIT = Pattern.compile("(?:[（(：:]|[（(：:]\\s?(?:人民币|美元|港币|港元|欧元))\\s?([百千]?万|[亿千])(?=[元美港欧圆)）\\s]|$)"
             + "|(?<![\\d零一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]\\s?)([百千]?万|[亿千])(?:[元圆]|[美港欧]元)|('000)|\\b(?i:(thousand|million)s?)\\b");
-    /** 认得出是金额、但算不准的写法：整份材料里有这种，就什么都不说。 */
-    private static final Pattern UNCLEAR = Pattern.compile("\\d\\s?[*×]\\s?10\\s?\\^");
+    /** 「3×10^4」：照数值收下；认不出的跳过，不影响别的数（dev-board#2810 复核发现 8）。 */
+    private static final Pattern POWER = Pattern.compile("(?<![\\d.,])(" + NUM + ")\\s?[*×xX]\\s?10\\s?\\^\\s?([+-]?\\d{1,2})(?!\\d)");
 
-    /** 一段材料里写着的数全部收进 numbers，各种写法都换算成数值；多收无妨。返回 false：里面有认不准的写法。 */
+    /** 一段材料里写着的数全部收进 numbers，各种写法都换算成数值；多收无妨。返回 false：不同的数超过 {@link #MAX_NUMBERS} 个，认不全。 */
     public static boolean collect(String text, NavigableSet<BigDecimal> numbers) {
         if (text == null || text.isEmpty()) return true;
         String s = plain(text), accepted = com.checkba.service.DocxPendingRevisionText.stripMarkers(s);   // 修订标记夹在数字中间：「3⟦原:2⟧0,000」
-        boolean sure = collectPlain(s, numbers);
-        return (accepted.equals(s) || collectPlain(accepted, numbers)) && sure && numbers.size() <= MAX_NUMBERS;
+        collectPlain(s, numbers);
+        if (!accepted.equals(s)) collectPlain(accepted, numbers);
+        return numbers.size() <= MAX_NUMBERS;
     }
 
-    private static boolean collectPlain(String s, NavigableSet<BigDecimal> numbers) {
+    private static void collectPlain(String s, NavigableSet<BigDecimal> numbers) {
         List<BigDecimal> raw = new ArrayList<>();
         Matcher m = FILE_NUM.matcher(s);
         while (m.find()) {
@@ -260,6 +364,8 @@ public final class LateChargeAmounts {
                 if (n.matches("\\d{1,30}(?:\\.\\d{1,10})?")) raw.add(new BigDecimal(n));
             }
         }
+        m = POWER.matcher(s);
+        while (m.find()) if (m.end() - m.start() <= 60) numbers.add(new BigDecimal(m.group(1).replace(",", "")).scaleByPowerOfTen(Integer.parseInt(m.group(2))));
         m = SCIENTIFIC.matcher(s);
         while (m.find()) numbers.add(new BigDecimal(m.group()));
         m = HAN_NUM.matcher(s);
@@ -279,7 +385,6 @@ public final class LateChargeAmounts {
         while (m.find()) scales.add(m.group(3) != null ? new BigDecimal("1000") : scale(m.group(1) != null ? m.group(1) : m.group(2) != null ? m.group(2) : m.group(4)));
         numbers.addAll(raw);
         for (BigDecimal scale : scales) for (BigDecimal n : raw) numbers.add(n.multiply(scale));
-        return !UNCLEAR.matcher(s).find();
     }
 
     /** 长度不变：全角数字与标点、各种撇号、大写与繁体数字换成一种写法。 */

@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 @Service
 @Slf4j
 public class MatterAmounts {
-    /** clear 为假：有文件里写着认不准的金额，不能说没找到。 */
+    /** clear 为假：没有找完（到时限、出错，或某份文件里的数太多），不能说没找到。 */
     public record Found(NavigableSet<BigDecimal> numbers, boolean clear) {}
 
     private final ProjectFileRepository files;
@@ -38,7 +38,7 @@ public class MatterAmounts {
         this.extractor = extractor;
     }
 
-    /** 到时限就停，已经找到的照样返回。 */
+    /** 到时限就停：没看完就说不准，clear 为假。 */
     public Found of(Collection<Long> projectIds, Duration limit) {
         NavigableSet<BigDecimal> numbers = new ConcurrentSkipListSet<>();
         FutureTask<Boolean> task = new FutureTask<>(() -> {
@@ -55,7 +55,7 @@ public class MatterAmounts {
             task.cancel(true);
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.info("[LateCharge] stopped before every file was looked at: {}", LogSafe.why(e));
-            return new Found(numbers, true);
+            return new Found(numbers, false);
         }
     }
 
@@ -68,7 +68,7 @@ public class MatterAmounts {
         Set<Long> assistant = AiAssistantFiles.subtreeIds(projectId, files);
         boolean clear = true;
         for (ProjectFile f : files.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId)) {
-            if (Thread.currentThread().isInterrupted()) return clear;
+            if (Thread.currentThread().isInterrupted()) return false;
             if (AssignmentRunFiles.excluded(f, assistant) || AssignmentOutputs.hasRunId(f.getMetaJson())) continue;
             try {
                 clear &= LateChargeAmounts.collect(extractor.extract(f), numbers);

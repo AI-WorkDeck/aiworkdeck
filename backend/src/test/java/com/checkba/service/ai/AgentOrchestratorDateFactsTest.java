@@ -289,7 +289,7 @@ class AgentOrchestratorDateFactsTest {
         when(toolRegistry.isReadOnlyTool(any())).thenReturn(true);
         var matter = org.mockito.Mockito.mock(com.checkba.service.assignment.MatterAmounts.class);
         orchestrator.matterAmounts = matter;
-        systemText = "你记住的事：对方已付违约金 5,432 元";
+        systemText = "你记住的事：对方已付违约金 5,432 元\n<active_document id=\"2\" name=\"合同.docx\"><![CDATA[另付违约金 6,789 元]]></active_document>";
         userText = "律师说违约金 4,321 元";
         for (String conversation : List.of("assign-run-given", "conv-given", "conv-given-draft")) {
             when(matter.draft(any())).thenReturn(conversation.endsWith("draft"));
@@ -297,6 +297,7 @@ class AgentOrchestratorDateFactsTest {
             var given = FileReadLedger.given(conversation);
             assertTrue(given.contains(new java.math.BigDecimal("4321")), conversation);
             assertEquals(conversation.startsWith("assign"), given.contains(new java.math.BigDecimal("5432")), "a run also counts what the assistant was told to remember");
+            assertEquals(!conversation.endsWith("draft"), given.contains(new java.math.BigDecimal("6789")), "the open document counts, unless it is the assistant's own draft: " + conversation);
             assertEquals(!conversation.endsWith("draft"), given.contains(new java.math.BigDecimal("30")), conversation + given);
         }
         FileReadLedger.forget("assign-run-given");
