@@ -130,3 +130,11 @@ test('normal cancelled quit reports recovery failure once through the existing g
   assert.equal(h.modals.length, 1)
   assert.match(h.modals[0].content, /admin.quitErrors.recoveryPending/)
 })
+
+test('the not-saved dialog says matter details when that is what was not saved', async () => {
+  for (const [result, key] of [[{ failed: 1 }, 'admin.quitErrors.saveFailed'], [{ failed: 1, profile: 1 }, 'projects.quitErrors.saveFailedProfile'], [{ failed: 2, profile: 1 }, 'projects.quitErrors.saveFailedBoth']]) {
+    const h = harness({ flush: async () => result })
+    assert.equal((await h.handlers.prepare()).ok, false)
+    assert.deepEqual(h.modals.map(modal => modal.content), [key])
+  }
+})

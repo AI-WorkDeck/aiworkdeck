@@ -103,7 +103,9 @@ public class FeedbackIngestGuard {
     /** 不通过就抛：配额类抛 {@link QuotaExceededException}，其余抛 IllegalArgumentException。 */
     public void check(String installId, List<MultipartFile> files) {
         if (!enabled) throw new IllegalStateException(LangText.of("本实例未开启反馈收件箱", "The feedback inbox is not enabled on this instance"));
-        if (installId == null || installId.isBlank() || installId.length() > 64) {
+        // 这个前缀留给系统发起的复核单，上传方不能用
+        if (installId == null || installId.isBlank() || installId.length() > 64
+                || installId.trim().startsWith(com.checkba.model.entity.UserFeedback.SYSTEM_REVIEW_INSTALL_PREFIX)) {
             throw new IllegalArgumentException(LangText.of("缺少或非法的 installId", "Missing or invalid installId"));
         }
         List<MultipartFile> safe = files == null ? List.of() : files;
