@@ -484,12 +484,12 @@
                     <text class="usage-model">{{ row.model || $t('admin.unknownModel') }}</text>
                     <text class="usage-time">
                       {{ formatUsageTime(row.createdAt) }}
-                      <text v-if="usageSourceLabel(row)"> · {{ usageSourceLabel(row) }}</text>
+                      <text v-if="usageNotes(row)">{{ usageNotes(row) }}</text>
                     </text>
                   </view>
                   <view class="usage-numbers">
-                    <text class="usage-tokens">{{ row.totalTokens || 0 }} tokens</text>
-                    <text class="usage-cost">{{ usageCostText(row) }}</text>
+                    <text v-if="row.totalTokens || row.model" class="usage-tokens">{{ row.totalTokens || 0 }} tokens</text>
+                    <text class="usage-cost" :title="usageCostExact(row)">{{ usageCostText(row) }}</text>
                   </view>
                 </view>
             </SettingsSection>
@@ -1120,7 +1120,7 @@ import {
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
-import { usageCostLabel } from '@/utils/modelPricing.js'
+import { isolateAmount, usageCost, usageOtherAmount } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -1813,6 +1813,8 @@ export default {
     }
   },
   beforeUnmount() {
+    this.usageRequest = (this.usageRequest || 0) + 1
+    clearTimeout(this.usageTimer)
     this._modelCatalogDisposed = true
     if (this._permissionsUnsub) {
       this._permissionsUnsub()
@@ -2716,6 +2718,8 @@ export default {
         if (requestId !== this._accountRequestId) return
         if (!s || typeof s.connected !== 'boolean') throw new Error('Invalid account status')
         this.platformAiAvailable = !!(s && s.platformAiAvailable)
+        // 可能换了账户：新账户的名字下面不能先挂着上一个账户的扣费（keyMasked 只有末四位，认不出是不是同一个）
+        this.clearAccountUsage()
         this.account = {
           connected: !!(s && s.connected),
           displayName: (s && s.displayName) || '',
@@ -2733,7 +2737,7 @@ export default {
         this.loadTeamLine()
         this.loadAccountProfile()
       } else {
-        this.accountUsage = null
+        this.clearAccountUsage()
         this.teamLine = { loaded: false, teamName: '', firmName: '' }
       }
     },
@@ -2755,12 +2759,32 @@ export default {
         this.teamLine = { loaded: false, teamName: '', firmName: '' }
       }
     },
-    async loadAccountUsage() {
+    /** 清掉用量，并让还在路上的读取作废。 */
+    clearAccountUsage() {
+      this.usageRequest = (this.usageRequest || 0) + 1
+      clearTimeout(this.usageTimer)
+      this.accountUsage = null
+    },
+    async loadAccountUsage(again) {
+      const request = this.usageRequest = (this.usageRequest || 0) + 1
+      clearTimeout(this.usageTimer)
+      let usage = null
       try {
-        this.accountUsage = await getAccountUsage()
+        usage = await getAccountUsage()
       } catch (e) {
         // 账户已连但 Credits 为空时后端会报错，此处按「无额度」展示
-        this.accountUsage = null
+      }
+      // 换账户、断开、关页或更晚的一次读取之后，迟到的回包不算数
+      if (request !== this.usageRequest) return
+      this.accountUsage = usage
+      // 页面一直开着时「待结算」也要自己更新；后端 20 分钟后不再给这个状态，所以会停
+      // 官网的回答还在路上：几秒后只补读一次
+      const soon = !again && !!(usage && usage.local && usage.local.chargesOnTheWay)
+      if (soon || this.accountUsageRows.some(row => row.state === 'settling')) {
+        this.usageTimer = setTimeout(() => {
+          if (this.activeNav !== 'account') return
+          this.loadAccountUsage(soon)
+        }, soon ? 4000 : 60000)
       }
     },
     // 会员钱包卡（dev-board#183）：余额与会员数据分开取、分开失败——
@@ -3046,17 +3070,40 @@ export default {
     // 费用口径标注（Spec §3：本地估算与平台结算两套数字必须分得开）
     usageSourceLabel(row) {
       const src = row && row.costSource
-      if (src === 'platform') return this.$t('admin.usagePlatform')
+      if (src === 'platform') {
+        if (row.state === 'charged') {
+          return this.$t(row.paidBy === 'subscription' ? 'admin.usagePaidSubscription'
+            : row.paidBy === 'bqt' ? 'admin.usagePaidBqt' : 'admin.usagePlatform')
+        }
+        return row.state === 'estimate' ? this.$t('admin.usagePlatformEstimate') : ''
+      }
       if (src === 'estimate') return this.$t('admin.usageEstimate')
       return ''
     },
-    // 平台通道在对账完成前 cost 为 null——显示「待结算」，
+    // 一行是一轮对话（dev-board#2632）。状态由后端按时间算：刚结束还没有数的写「待结算」，过后写「暂无金额」，
     // 绝不能拿 $0.00 顶替，那会让用户以为这次调用不花钱
-    // 有站点币种实扣额（国内站 ¥）就按它显示，否则美元；估算值带约等号（dev-board#2027，usageCostLabel）
     usageCostText(row) {
-      const label = usageCostLabel(row)
-      if (label !== null) return label
-      return row && row.costSource === 'platform' ? this.$t('admin.pendingSettlement') : '—'
+      const cost = usageCost(row)
+      if (!cost) {
+        if (!row || row.costSource !== 'platform') return '—'
+        return this.$t(row.state === 'settling' ? 'admin.pendingSettlement' : 'admin.usageNoAmount')
+      }
+      return isolateAmount(cost.amount)
+    },
+    // 金额之外要说清的两件事：不是钱包付的部分，以及没算进来的演示文稿生成
+    usageNotes(row) {
+      const label = this.usageSourceLabel(row)
+      const notes = label ? [label] : []
+      if (row && row.costSource === 'platform') {
+        const other = usageOtherAmount(row)
+        if (other) notes.push(this.$t('admin.usagePlusOther', { amount: isolateAmount(other) }))
+        if (row.partial) notes.push(this.$t('admin.usageNoPresentation'))
+      }
+      return notes.map(note => ' · ' + note).join('')
+    },
+    usageCostExact(row) {
+      const cost = usageCost(row)
+      return (cost && cost.exactAmount) || ''
     },
     // 后端 LocalDateTime 序列化成 "2026-08-05T12:34:56"，只取到分钟。
     // 刻意不过 Date 解析：无时区后缀的串在不同实现下会被当本地/UTC，反而错位。

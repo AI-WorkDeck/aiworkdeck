@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush başarısız oldu",
   "docStreamReasonBlocked": "içerik belgeye yazılamadı",
   "docStreamReasonNoBody": "model herhangi bir belge gövdesi üretmedi",
+  "docStreamReasonNoTracking": "bu belgede değişiklikler izlenemediği için hiçbir şey yazılmadı",
   "docStreamReasonNothingReceived": "belge hiçbir içerik almadı",
   "missingFileIdError": "Dosya kimliği eksik",
   "fileNotFoundError": "Dosya bulunamadı",

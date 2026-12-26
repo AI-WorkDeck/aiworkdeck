@@ -726,7 +726,7 @@ class ProjectFileNameCaseTest {
     }
 
     @Test
-    @DisplayName("分大小写的盘：只差大小写的两个名字是两份文件，上传、移动、复制、改名各自独立")
+    @DisplayName("分大小写的盘：只差大小写的两个名字是两份文件，上传、移动、改名各自独立；复制按导入的口径加编号")
     void onACaseSensitiveDiskBothNamesAreSeparateFiles() throws Exception {
         assumeTrue(!ignoresCase, "needs a case-sensitive disk");
         ProjectFile old = file(null, "Report.docx", "old");
@@ -735,13 +735,14 @@ class ProjectFileNameCaseTest {
         Long from = folder(null, "F").getId();
         ProjectFile moving = file(from, "REPORT.docx", "moved");
         tx(() -> service.move(moving.getId(), null, null, 1L));
-        assertEquals("rePORT.docx", copyTo(null, file(from, "rePORT.docx", "copied").getId()).getName());
+        // 复制的取名与导入、新建同一口径：只差大小写也算同名（项目会在不分大小写的系统之间同步），加编号
+        assertEquals("rePORT (1).docx", copyTo(null, file(from, "rePORT.docx", "copied").getId()).getName());
         ProjectFile other = file(null, "other.docx", "renamed");
         tx(() -> service.rename(other.getId(), "reporT.docx", 1L));
         assertEquals("old", content(old.getId()));
         assertEquals("moved", content(moving.getId()));
         assertEquals("renamed", content(other.getId()));
-        assertEquals("copied", Files.readString(root.resolve("rePORT.docx")));
+        assertEquals("copied", Files.readString(root.resolve("rePORT (1).docx")));
     }
 
     @Test

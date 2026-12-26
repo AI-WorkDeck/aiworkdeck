@@ -39,8 +39,10 @@ import java.util.concurrent.Executors;
  * worker 也从单线程改为按指纹分片的固定线程池——同一把 key 仍严格串行（差分正确性不变），
  * 不同用户并行，否则多租户下「待结算」会被排队拖成分钟级。
  *
- * <p>取舍（已知且可接受）：同一把 key 的并发轮次之间归属可能串位，但**总额始终精确**
- * （差分自洽）。per-user 化之后这个串位被收敛在用户自己的并发轮次内，不再跨租户。
+ * <p>取舍：同一把 key 的并发轮次之间归属可能串位，用户在别的设备上的花费也会落进差分里。
+ *
+ * <p>基线只升不降（dev-board#2632）：OpenRouter 偶尔回一个稍旧、偏低的累计值，存下来会让同一笔花费被记两次。
+ * 设置页「最近用量」不读这里写的 cost，见 {@link RecentUsageService}。
  *
  * <h3>兼做吊销探测</h3>
  * 探针拿到 401/403 = 这把 key 已在官网侧被禁用或重发，立刻让 {@link PlatformAiChannel}
@@ -176,7 +178,7 @@ public class PlatformUsageAccountant {
                 if (again == null) return;
                 observed = again;
             }
-            baselines.put(fingerprint, observed);
+            baselines.put(fingerprint, observed.max(previous));
 
             BigDecimal delta = observed.subtract(previous);
             if (delta.signum() <= 0) {

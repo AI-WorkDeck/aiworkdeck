@@ -29,7 +29,7 @@ function loader(getAccountStatus) {
   const method = source.slice(start, source.indexOf('\n    },', start) + 6)
   return new Function('getAccountStatus', `return ({${method}}).loadAccount`)(getAccountStatus)
 }
-function state() { return { account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', loadAccountUsage: async () => {}, loadTeamLine() {}, loadAccountProfile() {} } }
+function state() { return { account: { connected: true, displayName: 'Signed In' }, accountLoadState: 'ready', loadAccountUsage: async () => {}, clearAccountUsage() {}, loadTeamLine() {}, loadAccountProfile() {} } }
 test('signed-in desktop shows account and balance alongside mobile sync, without login prompt', async () => {
   const output = await html(true)
   assert.match(output, /admin.walletCardTitle/)

@@ -77,7 +77,7 @@ class ProjectConversationSummaryQueryTest {
 
     @Test
     void 列出项目全部会话_不按发起人过滤_按最近活跃与会话id倒序() {
-        List<Object[]> rows = messageRepository.findProjectConversationSummaries(1L, null, null);
+        List<Object[]> rows = messageRepository.findProjectConversationSummaries(1L);
 
         assertEquals(4, rows.size(), "项目 1 有四个会话，且不该按 userId 过滤掉别人发起的那些");
         assertEquals("c-tie-b", rows.get(0)[0], "同时刻的两个会话按 conversationId 倒序，b 在 a 前");
@@ -88,7 +88,7 @@ class ProjectConversationSummaryQueryTest {
 
     @Test
     void 行形状与类型固定为七列() {
-        Object[] row = messageRepository.findProjectConversationSummaries(1L, null, null).get(3); // c-old
+        Object[] row = messageRepository.findProjectConversationSummaries(1L).get(3); // c-old
 
         // 第七列 sourceChannel 是 dev-board#298（插件对话镜像）加的：首条消息的来源通道，
         // 本地会话恒 null。列宽护栏跟着升——服务层按下标取值，加列只许追加在尾部。
@@ -106,18 +106,18 @@ class ProjectConversationSummaryQueryTest {
 
     @Test
     void 无标题会话的标题列为空_由服务层回退到清洗后的正文() {
-        Object[] row = messageRepository.findProjectConversationSummaries(1L, null, null).get(2); // c-new
+        Object[] row = messageRepository.findProjectConversationSummaries(1L).get(2); // c-new
         assertNull(row[3], "c-new 没有 conversationTitle");
         assertEquals(9L, row[5], "发起人是 9 号，不是当前登录用户");
     }
 
     @Test
     void 复合游标_两个会话最后活跃时间完全相同时翻页一条都不丢() {
-        List<Object[]> page1 = messageRepository.findProjectConversationSummaries(1L, null, null);
+        List<Object[]> page1 = messageRepository.findProjectConversationSummaries(1L);
         LocalDateTime cursorAt = (LocalDateTime) page1.get(0)[1];
         String cursorId = (String) page1.get(0)[0];   // c-tie-b
 
-        List<Object[]> page2 = messageRepository.findProjectConversationSummaries(1L, cursorAt, cursorId);
+        List<Object[]> page2 = messageRepository.findProjectConversationSummariesBefore(1L, cursorAt, cursorId);
 
         assertEquals(3, page2.size(), "只应排除游标行本身");
         assertEquals("c-tie-a", page2.get(0)[0],
@@ -128,7 +128,7 @@ class ProjectConversationSummaryQueryTest {
 
     @Test
     void 只传时间游标不传会话id时退化成严格小于_向后兼容() {
-        List<Object[]> page = messageRepository.findProjectConversationSummaries(1L, BASE.plusHours(2), null);
+        List<Object[]> page = messageRepository.findProjectConversationSummariesBefore(1L, BASE.plusHours(2), null);
 
         assertEquals(2, page.size(), "beforeId 缺失时第三个分支恒不成立，等于老的单字段行为");
         assertEquals("c-new", page.get(0)[0]);
@@ -137,7 +137,7 @@ class ProjectConversationSummaryQueryTest {
 
     @Test
     void 游标过滤_只回严格早于before的会话() {
-        List<Object[]> page = messageRepository.findProjectConversationSummaries(1L, BASE.plusMinutes(30), null);
+        List<Object[]> page = messageRepository.findProjectConversationSummariesBefore(1L, BASE.plusMinutes(30), null);
 
         assertEquals(1, page.size());
         assertEquals("c-old", page.get(0)[0], "c-new 与两个 tie 会话的最后活跃时间都晚于游标，应被排除");
