@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { cutTail, trimRestart } from '@/utils/continueSeam.js'
 import { newConversationId } from '@/utils/conversationId.js'
+import { PPT_RESULT_EVENT, isPptResultForConversation } from '@/utils/pptGenerationResult.js'
 import { toUserMessage } from '@/utils/userMessage.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
 import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
@@ -1754,6 +1755,25 @@ export function useAgentStream() {
             return
         }
 
+        // PPT 生成的最终结果：每次运行一条，跟在 background_task_complete 之后；任务还没登记就失败时
+        // （组件没就绪、AI 没配置）也会单独到达。与气泡无关，必须在气泡守卫之前；只认当前会话。
+        if (evt === PPT_RESULT_EVENT) {
+            try {
+                const d = JSON.parse(dataStr)
+                if (!isPptResultForConversation(d, currentConversationId.value)) return
+                // 失败的任务在浮窗里不能像成功（最小化的圆环原来照样显示 100%）
+                const task = d.taskId && backgroundTasks.value[d.taskId]
+                if (task && d.status === 'failed') {
+                    if (task.status === 'completed') task.message = t('agentStream.taskFailed')
+                    task.status = 'failed'
+                }
+                if (pptResultHandler.value) pptResultHandler.value(d)
+            } catch (e) {
+                console.error('Failed to parse ppt_generation_result', e)
+            }
+            return
+        }
+
         // 心跳：与气泡无关（重连判活依据），必须在气泡守卫之前处理
         if (evt === 'heartbeat') {
             try {
@@ -3125,6 +3145,7 @@ export function useAgentStream() {
 
     const clientActionHandler = ref(null)
     const titleUpdateHandler = ref(null)
+    const pptResultHandler = ref(null)
     const turnFinishedHandler = ref(null)
 
     /**
@@ -3231,6 +3252,7 @@ export function useAgentStream() {
         // Background task tracking
         onClientAction: (cb) => { clientActionHandler.value = cb },
         onTitleUpdate: (cb) => { titleUpdateHandler.value = cb },
+        onPptGenerationResult: (cb) => { pptResultHandler.value = cb },
         onTurnFinished: (cb) => { turnFinishedHandler.value = cb },
         tokenUsage,
         fileChanges,

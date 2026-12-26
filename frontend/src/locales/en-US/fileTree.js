@@ -187,6 +187,8 @@ export default {
   moveToRootSuccess: 'Moved to the root directory',
   importSuccessCount: 'Imported {count} item(s)',
   importPartialResult: '{success} succeeded, {fail} failed',
+  importFailedItem: '{name}: {reason}',
+  importFailedMore: '{count} files not imported in total',
   importFileFailedRetry: 'Failed to import the file, please try again',
   importFailed: 'Import failed',
   importDropUnreadable: 'The source did not provide a readable file. Save it to your computer, then drag it from its folder.',

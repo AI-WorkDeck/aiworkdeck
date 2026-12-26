@@ -23,7 +23,7 @@ test('the top-bar control is labelled for what it does and exposes its state', (
 test('the status-bar logging item explains itself and opens Activity Log settings', () => {
   const item = /<view v-if="isRecording" class="status-item status-recording[^>]*>/.exec(page)[0]
   assert.match(item, /status-clickable/)
-  assert.match(item, /:title="\$t\('workbench\.recordingActiveTip'\)"/)
+  assert.match(item, /:title="\$t\(isDesktopApp \? 'workbench\.recordingActiveTip' : 'workbenchOps\.recordingActiveTipWeb'\)"/)
   assert.match(item, /@tap="openSettingsTab\(\{ nav: 'work_log' \}\)"/)
 })
 

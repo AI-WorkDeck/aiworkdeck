@@ -97,4 +97,45 @@ class PptxEditableExportSaveTest {
         assertFalse(out.contains("下载"));
         verify(client, never()).downloadPptx(anyString(), anyString());
     }
+
+    @Test
+    void failedRegistrationLeavesNoFileAndNoServerPath(@TempDir Path root) {
+        ProjectFileService files = mock(ProjectFileService.class);
+        when(files.createOrUpdateFile(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("cannot save " + root.resolve("projects/5/报告.pptx")));
+        ProjectFileRepository repo = mock(ProjectFileRepository.class);
+        when(repo.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(anyLong(), any(), anyString()))
+                .thenReturn(Optional.empty());
+        ToolContextHolder.set(new ToolContext(5L, "conv-1", 1L, null));
+
+        String out = tools(root, writingClient(), files, repo, mock(EditorBridgeService.class))
+                .saveEditableExportToProject("/files/x/报告.pptx", "报告.pptx", null);
+
+        assertTrue(out.startsWith("错误："), out);
+        assertFalse(out.contains(root.toString()), out);
+        assertFalse(Files.exists(root.resolve("projects/5/报告.pptx")));
+    }
+
+    @Test
+    void aFileThatAppearsDuringTheDownloadIsNeverOverwrittenOrDeleted(@TempDir Path root) throws Exception {
+        Path target = root.resolve("projects/5/报告.pptx");
+        PptxServiceClient client = mock(PptxServiceClient.class);
+        when(client.downloadPptx(anyString(), anyString())).thenAnswer(inv -> {
+            Files.write(Path.of((String) inv.getArgument(1)), new byte[] {'P', 'K', 3, 4});
+            Files.write(target, new byte[] {9});
+            return "ok";
+        });
+        ProjectFileService files = mock(ProjectFileService.class);
+        when(files.createOrUpdateFile(any(), any(), any(), any(), any(), any(), any(), any())).thenThrow(new IllegalStateException("db"));
+        ProjectFileRepository repo = mock(ProjectFileRepository.class);
+        when(repo.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(anyLong(), any(), anyString())).thenReturn(Optional.empty());
+        ToolContextHolder.set(new ToolContext(5L, "conv-1", 1L, null));
+
+        String out = tools(root, client, files, repo, mock(EditorBridgeService.class))
+                .saveEditableExportToProject("/files/x/报告.pptx", "报告.pptx", null);
+
+        assertTrue(out.startsWith("错误："), out);
+        assertArrayEquals(new byte[] {9}, Files.readAllBytes(target));
+        try (var left = Files.list(target.getParent())) { assertEquals(1, left.count()); }
+    }
 }

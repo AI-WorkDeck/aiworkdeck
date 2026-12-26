@@ -447,7 +447,8 @@ class AIService:
     
     def generate_image(self, prompt: str, ref_image_path: Optional[str] = None, 
                       aspect_ratio: str = "16:9", resolution: str = "2K",
-                      additional_ref_images: Optional[List[Union[str, Image.Image]]] = None) -> Optional[Image.Image]:
+                      additional_ref_images: Optional[List[Union[str, Image.Image]]] = None,
+                      reference_required: bool = False) -> Optional[Image.Image]:
         """
         Generate image using configured image provider
         Based on gemini_genai.py gen_image()
@@ -527,13 +528,17 @@ class AIService:
             
             # 使用 image_provider 生成图片
             # 根据 enable_image_reasoning 配置控制图像生成的思考模式
+            # [checkba] edits pass reference_required: the OpenAI provider then never drops the slide picture
+            extra = {'reference_required': True} if reference_required and getattr(
+                self.image_provider, 'supports_reference_fallback', False) else {}
             return self.image_provider.generate_image(
                 prompt=prompt,
                 ref_images=ref_images if ref_images else None,
                 aspect_ratio=aspect_ratio,
                 resolution=resolution,
                 enable_thinking=self.enable_image_reasoning,
-                thinking_budget=self._get_image_thinking_budget()
+                thinking_budget=self._get_image_thinking_budget(),
+                **extra
             )
             
         except Exception as e:
@@ -565,7 +570,8 @@ class AIService:
             edit_instruction=prompt,
             original_description=original_description
         )
-        return self.generate_image(edit_instruction, current_image_path, aspect_ratio, resolution, additional_ref_images)
+        return self.generate_image(edit_instruction, current_image_path, aspect_ratio, resolution, additional_ref_images,
+                                   reference_required=True)
     
     def parse_description_to_outline(self, project_context: ProjectContext, language='zh') -> List[Dict]:
         """

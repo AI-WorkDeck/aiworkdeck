@@ -106,6 +106,18 @@ def _format_reference_files_xml(reference_files_content: Optional[List[Dict[str,
     return '\n'.join(xml_parts)
 
 
+# [checkba] Lawyers' decks: no facts beyond the supplied material; anything inferred is marked on the slide.
+SOURCE_ONLY_RULE = (
+    "When the request or the reference files contain source material, use only that material for facts "
+    "(parties, each side's position, dates, amounts, figures, conclusions). Do not add facts it does not state "
+    "and do not fill gaps from general knowledge. Mark worked-out figures (such as a balance) as calculated "
+    "(中文写「计算」). If something has to be inferred, mark it on the slide as inferred (中文写「推断」) "
+    "together with its basis.\n"
+    "请求或参考文件里有资料时，事实（当事人、各方立场、日期、金额、数字、结论）只能来自这些资料；资料里没有的不要写，"
+    "不凭常识补全；算出来的数注明「计算」；确需推断的，在页面上标明「推断」及依据。"
+)
+
+
 def get_outline_generation_prompt(project_context: 'ProjectContext', language: str = None) -> str:
     """
     生成 PPT 大纲的 prompt
@@ -149,6 +161,8 @@ You can organize the content in two ways:
 Choose the format that best fits the content. Use parts when the PPT has clear major sections.
 Unless otherwise specified, the first page should be kept simplest, containing only the title, subtitle, and presenter information.
 Do NOT use markdown formatting symbols (such as **, *, `, #, - list prefixes) inside titles or points; write plain text only.
+
+{SOURCE_ONLY_RULE}
 
 The user's request: {idea_prompt}. Now generate the outline, don't include any other text.
 {get_language_instruction(language)}
@@ -265,6 +279,7 @@ def get_page_description_prompt(project_context: 'ProjectContext', outline: list
 3. 避免冗长的句子和复杂的表述
 4. 确保内容可读性强，适合在演示时展示
 5. 不要包含任何额外的说明性文字或注释
+6. {SOURCE_ONLY_RULE}
 
 输出格式示例：
 页面标题：原始社会：与自然共生
@@ -286,6 +301,18 @@ def get_page_description_prompt(project_context: 'ProjectContext', outline: list
     final_prompt = files_xml + prompt
     logger.debug(f"[get_page_description_prompt] Final prompt:\n{final_prompt}")
     return final_prompt
+
+
+# [checkba] Slide pictures: no readable words beyond the page description (models add taglines, captions and
+# made-up facts otherwise). Used by every image model, the international ones and qwen-image alike.
+IMAGE_TEXT_ONLY_RULE = (
+    "- 页面上只允许出现“页面描述”里给出的标题、要点和数字，一个字都不要多加：不加副标题、口号、标语、说明小字、"
+    "总结句、页脚、页码以外的任何文字。\n"
+    "- 图标、插画和装饰里不能有可读的文字：画出来的文档、屏幕、便签、图表只用无字的线条和色块表示。\n"
+    "- The slide may show only the title, bullet points and numbers given in the page description, not one word "
+    "more: no subtitles, taglines, captions, summaries or footers. Icons, illustrations and decorations must "
+    "contain no readable words or sentences; draw documents, screens and notes with wordless lines.\n"
+)
 
 
 def get_image_generation_prompt(page_desc: str, outline_text: str, 
@@ -348,7 +375,7 @@ def get_image_generation_prompt(page_desc: str, outline_text: str,
 - 根据内容自动设计最完美的构图，不重不漏地渲染"页面描述"中的文本。
 - 如非必要，禁止出现 markdown 格式符号（如 # 和 * 等）。
 {forbidden_template_text_guidline}- 使用大小恰当的装饰性图形或插画对空缺位置进行填补。
-</design_guidelines>
+{IMAGE_TEXT_ONLY_RULE}</design_guidelines>
 {get_ppt_language_instruction(language)}
 {material_images_note}{extra_req_text}
 
@@ -381,10 +408,10 @@ def get_image_edit_prompt(edit_instruction: str, original_description: str = Non
 
 现在，根据以下指令修改这张PPT页面：{edit_instruction}
 
-要求维持原有的文字内容和设计风格，只按照指令进行修改。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。
+要求维持原有的文字内容和设计风格，只按照指令进行修改，不要新增指令没有要求的任何文字。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。
 """)
     else:
-        prompt = f"根据以下指令修改这张PPT页面：{edit_instruction}\n保持原有的内容结构和设计风格，只按照指令进行修改。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。"
+        prompt = f"根据以下指令修改这张PPT页面：{edit_instruction}\n保持原有的内容结构和设计风格，只按照指令进行修改。提供的参考图中既有新素材，也有用户手动框选出的区域，请你根据原图和参考图的关系智能判断用户意图。不要新增指令没有要求的任何文字。"
     
     logger.debug(f"[get_image_edit_prompt] Final prompt:\n{prompt}")
     return prompt

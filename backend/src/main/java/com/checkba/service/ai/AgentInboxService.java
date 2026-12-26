@@ -294,6 +294,26 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
     }
 
     /**
+     * 上一轮停在一个提问上、还没有被回答时，那一轮的请求（dev-board#2826）。只读，不消费——问题卡随后仍可回答。
+     *
+     * @param runId 本轮；它自己的那条消息跳过
+     */
+    public Clarification openQuestion(String conversationId, Long projectId, Long userId, String runId) {
+        synchronized (conversationLock(conversationId)) {
+            AgentInboxItem previous = repository.findByConversationIdOrderByPositionAscCreatedAtAsc(conversationId).stream()
+                    .filter(row -> APPLIED.equals(row.getState()) && !Objects.equals(runId, row.getRunId()))
+                    .max(Comparator.comparing(AgentInboxItem::getUpdatedAt)).orElse(null);
+            if (previous == null || !Objects.equals(projectId, previous.getProjectId()) || !Objects.equals(userId, previous.getUserId())) return null;
+            try {
+                var context = mapper.readTree(previous.getRequestJson()).path("_clarification");
+                return context.isMissingNode() ? null : mapper.treeToValue(context, Clarification.class);
+            } catch (Exception e) {
+                throw new IllegalStateException("Could not read clarification context", e);
+            }
+        }
+    }
+
+    /**
      * 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。
      * modelId：交办确认卡上写的模型（dev-board#2817）；别的工具、升级前出的卡为 null。
      */

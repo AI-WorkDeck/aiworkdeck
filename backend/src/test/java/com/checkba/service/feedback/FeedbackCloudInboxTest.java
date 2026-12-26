@@ -140,6 +140,7 @@ class FeedbackCloudInboxTest {
         assertThrows(IllegalArgumentException.class, () -> guard.check("", List.of()));
         assertFalse(assertThrows(IllegalArgumentException.class, () -> guard.check("", List.of()))
                 instanceof FeedbackIngestGuard.QuotaExceededException, "缺 installId 不是配额问题");
+        assertThrows(IllegalArgumentException.class, () -> guard.check("mobile-assistant-7", List.of()), "系统复核单专用的前缀");
         assertThrows(IllegalArgumentException.class, () -> guard.check("i", List.of(
                 new MockMultipartFile("files", "a.png", "image/png", new byte[]{1}),
                 new MockMultipartFile("files", "b.png", "image/png", new byte[]{1}),

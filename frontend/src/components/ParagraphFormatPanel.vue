@@ -71,6 +71,7 @@
         <text class="pfp-b" @tap.stop="houseStyle">{{ $t('editor.format.houseStyle') }}</text>
         <text class="pfp-hint">{{ $t('editor.format.houseStyleHint') }}</text>
       </view>
+      <template v-if="!isClientUser">
       <textarea class="pfp-ta" v-model="aiText" :placeholder="$t('editor.format.aiPlaceholder')" @click.stop />
       <view class="pfp-presets">
         <text v-for="k in AI_CHIPS" :key="k" class="pfp-chip sm" @tap.stop="aiText = $t('editor.format.aiChips.' + k)">{{ $t('editor.format.aiChipLabels.' + k) }}</text>
@@ -78,6 +79,7 @@
       <view class="pfp-acts">
         <text class="pfp-b ai" @tap.stop="askAi">{{ $t('editor.format.askAi') }}</text>
       </view>
+      </template>
     </view>
   </view>
 </template>
@@ -90,6 +92,7 @@
 // 修订开着时同样记格式修订）。单位换算与预设全在 utils/paragraphFormat.js（纯函数，有单测）。
 // 「全文」一节：apply_house_style（所内标准，确定性原语，可撤销）与「交给 AI」——后者
 // 只把需求拼成一句话交给宿主发到 AI 对话（AI 用 doc_set_paragraph_format 等工具落地）。
+import { getCurrentUser } from '@/utils/auth.js'
 import { editNotAppliedNotice } from '@/utils/editNotApplied.js'
 import {
   ALIGNMENTS, INDENT_MODES, LINE_MODES, PARAGRAPH_PRESETS,
@@ -113,6 +116,11 @@ export default {
     ALIGNMENTS: () => ALIGNMENTS, INDENT_MODES: () => INDENT_MODES,
     PRESETS: () => PARAGRAPH_PRESETS, AI_CHIPS: () => AI_CHIPS,
     LINE_MODES: () => LINE_MODES,
+    // 客户成员没有 AI 面板，「交给 AI」一节不显示（与工作台 isClientView 同一个判断）
+    isClientUser() {
+      const user = getCurrentUser()
+      return !!(user && user.role === 'CLIENT')
+    },
     lineNeedsValue() { return ['multiple', 'atLeast', 'exactly'].includes(this.form.lineMode) },
   },
   mounted() { this.load() },
