@@ -286,6 +286,7 @@ class DdExportServiceTest {
                 .thenReturn(Optional.empty());
         ProjectFile created = new ProjectFile();
         created.setId(300L);
+        created.setName("底稿目录.docx");
         created.setFilePath("projects/1/_交付件/底稿目录.docx");
         when(projectFileService.createFile(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.docx"), eq("docx"),
                 anyLong(), isNull(), isNull(), eq(USER_ID))).thenReturn(created);
@@ -325,6 +326,7 @@ class DdExportServiceTest {
                 .thenReturn(Optional.empty());
         ProjectFile created = new ProjectFile();
         created.setId(301L);
+        created.setName("底稿目录.xlsx");
         created.setFilePath("projects/1/_交付件/底稿目录.xlsx");
         when(projectFileService.createFile(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.xlsx"), eq("xlsx"),
                 anyLong(), isNull(), isNull(), eq(USER_ID))).thenReturn(created);
@@ -360,6 +362,7 @@ class DdExportServiceTest {
                 .thenReturn(folder);
         ProjectFile existing = new ProjectFile();
         existing.setId(400L);
+        existing.setName("底稿目录.docx");
         existing.setFilePath("projects/1/_交付件/底稿目录.docx");
         when(projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT_ID, FOLDER_ID, "底稿目录.docx"))
                 .thenReturn(Optional.of(existing));
@@ -371,9 +374,38 @@ class DdExportServiceTest {
 
         assertEquals(400L, r1.fileId());
         assertEquals(400L, r2.fileId());
+        assertEquals("_交付件/底稿目录.docx", r2.path());
         verify(projectFileService, never()).createFile(anyLong(), anyLong(), anyString(), anyString(),
                 anyLong(), any(), any(), anyLong());
         verify(storageService, times(2)).save(eq(existing.getFilePath()), any(InputStream.class));
+    }
+
+    // ------------------------------------------------------------ 名字被旧内容占着
+
+    @Test
+    @DisplayName("名字被旧内容占着、登记成带编号的名字：回执的 id 与路径都是实际登记的那一份")
+    void reportsTheNumberedNameItWasSavedUnder() throws Exception {
+        when(projectMemberService.hasWritePermission(PROJECT_ID, USER_ID)).thenReturn(true);
+        when(projectFileRepository.findById(DOC_FILE_ID)).thenReturn(Optional.of(reportFile()));
+        when(evidenceLinkService.listByDoc(USER_ID, PROJECT_ID, DOC_FILE_ID, null, null)).thenReturn(List.of());
+        ProjectFile folder = folder();
+        when(projectFileService.ensureFolderPath(PROJECT_ID, USER_ID, List.of(DdExportService.DELIVERABLE_FOLDER)))
+                .thenReturn(folder);
+        when(projectFileRepository.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(PROJECT_ID, FOLDER_ID, "底稿目录.xlsx"))
+                .thenReturn(Optional.empty());
+        ProjectFile created = new ProjectFile();
+        created.setId(302L);
+        created.setName("底稿目录 (1).xlsx");
+        created.setFilePath("projects/1/_交付件/底稿目录 (1).xlsx");
+        when(projectFileService.createFile(eq(PROJECT_ID), eq(FOLDER_ID), eq("底稿目录.xlsx"), eq("xlsx"),
+                anyLong(), isNull(), isNull(), eq(USER_ID))).thenReturn(created);
+        when(storageServiceFactory.getStorageService()).thenReturn(storageService);
+
+        DdExportService.ExportResult result = service().export(USER_ID, PROJECT_ID, DOC_FILE_ID, "docket", "xlsx");
+
+        assertEquals(302L, result.fileId());
+        assertEquals("_交付件/底稿目录 (1).xlsx", result.path());
+        verify(storageService).save(eq("projects/1/_交付件/底稿目录 (1).xlsx"), any(InputStream.class));
     }
 
     // ------------------------------------------------------------ 跨项目访问被拒

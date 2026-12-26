@@ -246,6 +246,28 @@ class MobileRelayClientHttpTest {
                     return f;
                 });
 
+        // 影像与投送的落盘：位置都空着，登记时把路径与编号原样记下
+        when(projectFileService.filesIncludingRecycled(anyLong())).thenAnswer(inv ->
+                tree.stream().filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList());
+        when(projectFileService.availablePlace(anyLong(), any(), anyString())).thenAnswer(inv -> {
+            StringBuilder path = new StringBuilder(inv.getArgument(2, String.class));
+            for (Long id = inv.getArgument(1); id != null; ) {
+                ProjectFile folder = projectFileService.getFile(id);
+                path.insert(0, folder.getName() + "/");
+                id = folder.getParentId();
+            }
+            return new ProjectFileService.NewFilePlace(inv.getArgument(2), "projects/42/" + path);
+        });
+        when(projectFileService.registerFile(anyLong(), any(), anyString(), anyString(), anyLong(), anyString(), any(), anyLong()))
+                .thenAnswer(inv -> {
+                    callOrder.add("registerFile:" + inv.getArgument(2));
+                    ProjectFile f = addNode(inv.getArgument(1), inv.getArgument(2), false);
+                    f.setFileType(inv.getArgument(3));
+                    f.setFilePath(inv.getArgument(5));
+                    f.setMetaJson(inv.getArgument(6));
+                    return f;
+                });
+
         storageService = mock(StorageService.class);
         when(storageService.exists(anyString())).thenReturn(true);
         when(storageService.save(anyString(), any(InputStream.class))).thenAnswer(inv -> {
@@ -260,6 +282,10 @@ class MobileRelayClientHttpTest {
             callOrder.add("move:" + inv.getArgument(0) + "->" + inv.getArgument(1));
             return null;
         }).when(storageService).move(anyString(), anyString());
+        doAnswer(inv -> {
+            callOrder.add("moveNew:" + inv.getArgument(0) + "->" + inv.getArgument(1));
+            return null;
+        }).when(storageService).moveNew(anyString(), anyString());
         when(projectFileService.createOrUpdateFile(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), anyLong()))
                 .thenAnswer(inv -> {
                     callOrder.add("createOrUpdateFile:" + inv.getArgument(2));
@@ -898,7 +924,7 @@ class MobileRelayClientHttpTest {
     }
 
     @Test
-    @DisplayName("取件全链路：下载→现场影像/日期两级目录→createFile+写字节→ACK")
+    @DisplayName("取件全链路：下载→现场影像/日期两级目录→写字节+登记→ACK")
     void pollInboxLandsAndAcks() {
         inboxJson = "[{\"id\":9,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
                 + "\"fileName\":\"IMG_0001.jpg\",\"mediaType\":\"image\",\"fileSize\":10,"
@@ -911,6 +937,8 @@ class MobileRelayClientHttpTest {
                 && "IMG_0001-0a1b2c3d.jpg".equals(f.getName())));
         assertEquals(1, savedBytes.size());
         assertEquals("JPEG-BYTES", new String(savedBytes.get(0), StandardCharsets.UTF_8));
+        assertTrue(callOrder.contains("moveNew:" + savedStorageKeys.get(0)
+                + "->projects/42/现场影像/2026-08-19/IMG_0001-0a1b2c3d.jpg"), callOrder.toString());
         assertEquals(List.of("/api/mobile/inbox/9/ack"), acked);
     }
 
@@ -977,16 +1005,19 @@ class MobileRelayClientHttpTest {
     }
 
     @Test
-    @DisplayName("幂等：同名已落盘（上轮 ACK 丢失）不重复建文件，直接补 ACK")
+    @DisplayName("幂等：同一编号已落盘（上轮 ACK 丢失）不重复建文件，直接补 ACK")
     void pollInboxSkipsAlreadyLanded() {
         ProjectFile root = addNode(null, "现场影像", true);
         ProjectFile day = addNode(root.getId(), "2026-08-19", true);
-        addNode(day.getId(), "IMG_0001-0a1b2c3d.jpg", false);
+        MobileRelayClientService relay = service();
+        addNode(day.getId(), "IMG_0001-0a1b2c3d.jpg", false).setMetaJson("{\"mobileCaptureId\":\"" + MEDIA_ID
+                + "\",\"mobileCaptureSource\":\""
+                + org.springframework.test.util.ReflectionTestUtils.invokeMethod(relay, "documentOrigin") + "\"}");
 
         inboxJson = "[{\"id\":9,\"projectKey\":\"42\",\"clientMediaId\":\"" + MEDIA_ID + "\","
                 + "\"fileName\":\"IMG_0001.jpg\",\"mediaType\":\"image\",\"fileSize\":10,"
                 + "\"capturedAt\":\"2026-08-19T21:00:00\"}]";
-        service().pollInbox();
+        relay.pollInbox();
 
         assertTrue(savedBytes.isEmpty(), "不该再写一份字节");
         assertEquals(List.of("/api/mobile/inbox/9/ack"), acked, "但必须补 ACK");
@@ -1179,7 +1210,7 @@ class MobileRelayClientHttpTest {
     }
 
     @Test
-    @DisplayName("传输命令 PUSH：落两级目录、字节先落盘后 createFile、成功后 ACK")
+    @DisplayName("传输命令 PUSH：落两级目录、字节先落盘后登记、成功后 ACK")
     void transferPushCommandLandsFileThenAcks() {
         pushContentType = "application/octet-stream";
         pushContentBody = "PUSH-BYTES";
@@ -1199,9 +1230,11 @@ class MobileRelayClientHttpTest {
         assertEquals(List.of("/api/mobile/transfer/3/ack"), transferAcked);
 
         int saveIdx = callOrder.indexOf("save:" + savedStorageKeys.get(0));
-        int createIdx = callOrder.indexOf("createFile:report-t3.docx");
-        assertTrue(saveIdx >= 0 && createIdx >= 0 && saveIdx < createIdx,
-                "字节必须先落盘再 createFile，实际顺序: " + callOrder);
+        int moveIdx = callOrder.indexOf("moveNew:" + savedStorageKeys.get(0)
+                + "->projects/42/跨设备文件/" + today + "/report-t3.docx");
+        int createIdx = callOrder.indexOf("registerFile:report-t3.docx");
+        assertTrue(saveIdx >= 0 && saveIdx < moveIdx && moveIdx < createIdx,
+                "字节必须先落盘、移到位再登记，实际顺序: " + callOrder);
     }
 
     @Test

@@ -1142,7 +1142,10 @@ public class ProjectAiMessageService {
 
         // limit 只能在 Java 层做：那条 JPQL 有 4 个标量子查询 + GROUP BY + HAVING，
         // 套 Pageable 会逼出手写 countQuery 或两段式。多取一条用来判有没有下一页。
-        List<Object[]> rows = repository.findProjectConversationSummaries(projectId, before, beforeId).stream()
+        List<Object[]> summaries = before == null
+                ? repository.findProjectConversationSummaries(projectId)
+                : repository.findProjectConversationSummariesBefore(projectId, before, beforeId);
+        List<Object[]> rows = summaries.stream()
                 .filter(row -> row[0] != null)
                 .limit(pageSize + 1L)
                 .collect(java.util.stream.Collectors.toList());

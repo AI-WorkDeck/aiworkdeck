@@ -88,7 +88,7 @@ export default {
   rollbackWarning: '将先把当前对话存为分支，再回退到这条消息并编辑重发。',
   rollbackArchiveNote: '存档会出现在“近期对话”里，名字是原标题加“· 回退前存档”，随时可以回去看。',
   rollbackDocTip: '如果助手在后续对话中修改了文档（Word/PPT），文件内容不会自动回退。',
-  rollbackDocTipLink: 'AI 的文档修改以修订痕迹记录，可在编辑器中“拒绝修订”恢复原文。',
+  rollbackDocTipLink: 'AI 改的文字多数留有修订痕迹，可以在编辑器里拒绝。删除表格行、列等不留痕迹的改动，要在关闭文档前用“撤销”恢复。',
   rollbackPreviewLabel: '将回退到并编辑：',
   rollbackBtn: '回退',
   // 两个按钮的差别必须在 title 里说清：回退改当前对话，分叉不改（dev-board#779 K18）
@@ -282,6 +282,7 @@ export default {
   modelPriceChargedSplitCny: '实付价 = 厂商美元标价 × 汇率 {rate} × 平台系数 {margin}',
   modelPriceChargedSplitUsd: '实付价 = 厂商美元标价 × 平台系数 {margin}',
   modelPriceChargedSplitCnyList: '实付价 = 厂商人民币标价 × 平台系数 {margin}',
+  modelPriceFeeIncluded: '价格已包含平台加收的 {margin}%。按实际用量收费，一般不高于显示的价格；标“参考价”的可能更高。',
   modelPriceWithMeta: '{main}（{meta}）',
   modelPriceMetaSep: '，',
   modelPriceSourceLive: '即时汇率',
@@ -299,6 +300,8 @@ export default {
   modelPriceLevel4: '旗舰',
   modelPriceLevelTitle: '价格档位：{name}',
   modelPriceAria: '输入 {input}，输出 {output}，每百万 tokens',
+  modelPriceReference: '参考价',
+  modelPriceReferenceHint: '实际按用量结算，可能更高。',
   modelUnavailableSwitch: '上次选择的模型不再可用，已切换为“{name}”',
   vendorOther: '其他',
   // ---- 模式选择 ----
