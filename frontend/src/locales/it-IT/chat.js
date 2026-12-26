@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Ammiraglia",
   "modelPriceLevelTitle": "Livello di prezzo: {name}",
   "modelPriceAria": "Input {input}, output {output}, per 1M di token",
+  "modelPriceReference": "Prezzo indicativo",
+  "modelPriceReferenceHint": "L’addebito si basa sull’utilizzo effettivo e può essere più alto.",
   "modelUnavailableSwitch": "L'ultimo modello selezionato non è più disponibile. Passato a \"{name}\".",
   "vendorOther": "Altro",
   "modeAgentName": "Agente",

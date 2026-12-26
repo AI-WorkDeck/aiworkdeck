@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "رائد",
   "modelPriceLevelTitle": "مستوى السعر: {name}",
   "modelPriceAria": "إدخال {input}، إخراج {output}، لكل مليون رمز",
+  "modelPriceReference": "سعر استرشادي",
+  "modelPriceReferenceHint": "تُحتسب الرسوم وفق الاستخدام الفعلي، وقد تكون أعلى.",
   "modelUnavailableSwitch": "النموذج الذي اخترته آخر مرة لم يعد متاحًا. تم التبديل إلى \"{name}\".",
   "vendorOther": "أخرى",
   "modeAgentName": "وكيل",

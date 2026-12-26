@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Spitzenklasse",
   "modelPriceLevelTitle": "Preisstufe: {name}",
   "modelPriceAria": "Eingabe {input}, Ausgabe {output}, pro 1 Mio. Token",
+  "modelPriceReference": "Richtpreis",
+  "modelPriceReferenceHint": "Abgerechnet wird nach tatsächlicher Nutzung; der Betrag kann höher sein.",
   "modelUnavailableSwitch": "Ihr zuletzt ausgewähltes Modell ist nicht mehr verfügbar. Es wurde auf „{name}“ umgestellt.",
   "vendorOther": "Sonstiges",
   "modeAgentName": "KI-Agent",

@@ -41,6 +41,53 @@ class PlatformModelCatalogTest {
         catalog.clock = () -> now;
     }
 
+    private static String listed(String id, String prompt, String completion) {
+        return "{\"id\":\"" + id + "\",\"architecture\":{\"input_modalities\":[\"text\"],\"output_modalities\":[\"text\"]},"
+                + "\"supported_parameters\":[\"tools\"],\"pricing\":{\"prompt\":\"" + prompt + "\",\"completion\":\"" + completion + "\"}}";
+    }
+
+    @Test
+    void noPriceInThePlatformTableIsAboveTheCapItsRequestsCarry() {
+        OpenRouterStandardPrices caps = new OpenRouterStandardPrices(
+                (method, url, key, body) -> { throw new AssertionError("no request for prices"); }, BASE,
+                com.checkba.config.PlatformIntlProperties.defaults());
+        for (String id : IntlPlatformPrices.models()) {
+            OpenRouterStandardPrices.Price cap = caps.of(id);
+            assertNotNull(cap, id);
+            assertTrue(IntlPlatformPrices.tier(id, 0).inputPricePerM() <= cap.prompt(), id);
+            assertTrue(IntlPlatformPrices.tier(id, 0).outputPricePerM() <= cap.completion(), id);
+        }
+        assertEquals(1.25, IntlPlatformPrices.tier("x-ai/grok-4.3", 199_999).inputPricePerM());
+        assertEquals(2.5, IntlPlatformPrices.tier("x-ai/grok-4.3", 200_000).inputPricePerM());
+        assertNull(IntlPlatformPrices.tier("qwen/qwen3.7-flash", 0));
+        assertNull(IntlPlatformPrices.tier(null, 0));
+    }
+
+    @Test
+    void internationalPricesAreThoseOfTheApprovedHostsNotTheListPrice() {
+        // OpenRouter's own prices on 2026-12-26; grok and the last two are made up
+        replies.add(new AccountTransport.Reply(200, "{\"data\":[" + String.join(",",
+                listed("moonshotai/kimi-k3", "0.000000192", "0.0000159"),
+                listed("deepseek/deepseek-v4-pro", "0.00000089", "0.0000015069"),
+                listed("x-ai/grok-4.3", "0.0000001", "0.0000002"),
+                listed("deepseek/deepseek-v4-flash", "0.00000007", "0.00000014"),
+                listed("z-ai/glm-5.2", "0.00000062", "0.00000242"),
+                listed("moonshotai/kimi-k3.1-pro", "0.0000003", "0.000008"),
+                listed("maker/unverified", "0.0000005", "0.000001"),
+                listed("maker/unverified:free", "0", "0")) + "]}"));
+        java.util.Map<String, List<Double>> known = new java.util.LinkedHashMap<>();
+        List<String> unknown = new ArrayList<>();
+        for (PlatformModelCatalog.Model m : catalog.current().models()) {
+            if (m.priceKnown()) known.put(m.id(), List.of(m.inputPricePerMillion(), m.outputPricePerMillion()));
+            else unknown.add(m.id());
+        }
+        assertEquals(java.util.Map.of(
+                "moonshotai/kimi-k3", List.of(3.0, 15.0), "deepseek/deepseek-v4-pro", List.of(1.3, 2.6),
+                "x-ai/grok-4.3", List.of(1.25, 2.5), "deepseek/deepseek-v4-flash", List.of(0.09, 0.18),
+                "z-ai/glm-5.2", List.of(1.4, 4.4), "moonshotai/kimi-k3.1-pro", List.of(2.0, 10.0)), known);
+        assertEquals(List.of("maker/unverified", "maker/unverified:free"), unknown, "still offered, without a price");
+    }
+
     @Test
     void transientFailureIsRetriedOnce() {
         replies.add(new AccountTransport.Reply(AccountTransport.Reply.NETWORK_FAILURE, null));

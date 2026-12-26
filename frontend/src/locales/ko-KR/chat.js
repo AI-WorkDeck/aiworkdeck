@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "플래그십",
   "modelPriceLevelTitle": "가격 등급: {name}",
   "modelPriceAria": "입력 {input}, 출력 {output}, 백만 토큰당",
+  "modelPriceReference": "참고 가격",
+  "modelPriceReferenceHint": "실제 사용량에 따라 청구되며, 이보다 높을 수 있습니다.",
   "modelUnavailableSwitch": "마지막으로 선택한 모델을 더 이상 사용할 수 없습니다. \"{name}\"(으)로 전환했습니다.",
   "vendorOther": "기타",
   "modeAgentName": "에이전트",

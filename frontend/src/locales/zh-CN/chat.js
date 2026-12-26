@@ -299,6 +299,8 @@ export default {
   modelPriceLevel4: '旗舰',
   modelPriceLevelTitle: '价格档位：{name}',
   modelPriceAria: '输入 {input}，输出 {output}，每百万 tokens',
+  modelPriceReference: '参考价',
+  modelPriceReferenceHint: '实际按用量结算，可能更高。',
   modelUnavailableSwitch: '上次选择的模型不再可用，已切换为“{name}”',
   vendorOther: '其他',
   // ---- 模式选择 ----

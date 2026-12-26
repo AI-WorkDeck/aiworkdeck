@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Флагман",
   "modelPriceLevelTitle": "Ценовой уровень: {name}",
   "modelPriceAria": "Ввод {input}, вывод {output}, за 1 млн токенов",
+  "modelPriceReference": "Ориентировочная цена",
+  "modelPriceReferenceHint": "Оплата начисляется за фактическое использование и может быть выше.",
   "modelUnavailableSwitch": "Ваша последняя выбранная модель больше недоступна. Выполнено переключение на «{name}».",
   "vendorOther": "Другое",
   "modeAgentName": "Агент",

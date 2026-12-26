@@ -6,7 +6,7 @@
 // 用文件末尾的 source 断言守——判据对了而没接上去是最典型的静默失效。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import {
   formatPriceNumber,
   formatFactor,
@@ -15,6 +15,8 @@ import {
   normalizePriceDisplay,
   priceLevelOf,
   chargedFormula,
+  hasModelPrice,
+  isReferencePrice,
   usageCostLabel,
 } from '../../src/utils/modelPricing.js'
 
@@ -68,6 +70,39 @@ test('两个数：实付价读 display*，标价读美元字段，旧后端缺 d
   assert.deepEqual(modelPriceTexts({ inputPricePerM: 0.03, outputPricePerM: 0.13 }, undefined), { input: '$0.030', output: '$0.13' })
   // 实付价口径下缺 display* 说明后端出错：显示 '-'，不拿美元数冒充人民币
   assert.deepEqual(modelPriceTexts({ inputPricePerM: 3, outputPricePerM: 15 }, { basis: 'charged', currency: 'CNY', factor: 8.52 }), { input: '-', output: '-' })
+})
+
+test('参考价与核实价：数字都显示，只有参考价带标记；完全没有数字才不显示', () => {
+  const usd = { basis: 'charged', currency: 'USD', factor: 1.2 }
+  const reference = { displayInputPerM: 0.12, displayOutputPerM: 0.24, priceBasis: 'reference' }
+  assert.equal(hasModelPrice(reference, usd), true)
+  assert.equal(isReferencePrice(reference), true)
+  assert.equal(isReferencePrice({ displayInputPerM: 3.6, displayOutputPerM: 18, priceBasis: 'standard' }), false)
+  for (const m of [{}, null, undefined]) assert.equal(isReferencePrice(m), false, '国内站 / 旧后端没有这个字段：不标')
+  for (const d of [usd, { basis: 'list' }, undefined]) {
+    assert.equal(hasModelPrice({ id: 'x/unknown' }, d), false)
+    assert.equal(hasModelPrice({ inputPricePerM: null, outputPricePerM: null, displayInputPerM: null, displayOutputPerM: null }, d), false)
+  }
+  assert.equal(hasModelPrice({ displayInputPerM: 0, displayOutputPerM: 0 }, usd), true)
+  const dropdown = readFileSync(new URL('../../src/components/ModelSelectorDropdown.vue', import.meta.url), 'utf8')
+  assert.match(dropdown, /v-if="hasModelPrice\(m, display\)" class="model-option-price"/)
+  assert.match(dropdown, /v-if="isReferencePrice\(m\)" class="model-reference-tag" :title="\$t\('chat\.modelPriceReferenceHint'\)"/)
+  const admin = readFileSync(new URL('../../src/components/admin/AdminPane.vue', import.meta.url), 'utf8')
+  assert.match(admin, /isReferencePrice\(m\) \? ' · ' \+ this\.\$t\('chat\.modelPriceReference'\)/)
+})
+
+test('参考价的标记与提示：20 个语种都有，且不是照抄英文', async () => {
+  const root = new URL('../../src/locales/', import.meta.url)
+  const codes = readdirSync(root, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)
+  assert.equal(codes.length, 20)
+  const en = (await import(new URL('en-US/chat.js', root))).default
+  for (const code of codes) {
+    const words = (await import(new URL(`${code}/chat.js`, root))).default
+    for (const key of ['modelPriceReference', 'modelPriceReferenceHint']) {
+      assert.ok(words[key], `${code} 缺 ${key}`)
+      if (code !== 'en-US') assert.notEqual(words[key], en[key], `${code} ${key}`)
+    }
+  }
 })
 
 test('档位：只认后端下发的 1..4，缺字段不自己算', () => {

@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Insignia",
   "modelPriceLevelTitle": "Nivel de precio: {name}",
   "modelPriceAria": "Entrada {input}, salida {output}, por 1M de tokens",
+  "modelPriceReference": "Precio de referencia",
+  "modelPriceReferenceHint": "Se cobra según el uso real, que puede ser más alto.",
   "modelUnavailableSwitch": "El último modelo seleccionado ya no está disponible. Se cambió a «{name}».",
   "vendorOther": "Otros",
   "modeAgentName": "Agente",

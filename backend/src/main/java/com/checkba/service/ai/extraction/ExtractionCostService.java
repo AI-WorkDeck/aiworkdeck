@@ -72,12 +72,13 @@ public class ExtractionCostService {
         return new Rate("platform", "USD", 1.0);
     }
 
-    /** 单价（美元 / 百万 token）：平台目录优先，否则用内置白名单。拿不到返回 null。 */
+    /** 单价（美元 / 百万 token）：平台通道先用平台目录，否则用内置白名单。拿不到返回 null。 */
     double[] pricePerMillion(String modelId, int promptTokens) {
         try {
-            if (catalog != null && modelId != null) {
+            // 平台目录的价只对平台通道成立；自备 Key 走的主机不同，按内置白名单
+            if (catalog != null && modelId != null && tokenUsageService != null && tokenUsageService.isPlatformChannel()) {
                 PlatformModelCatalog.Model m = catalog.model(modelId);
-                if (m != null && (m.inputPricePerMillion() > 0 || m.outputPricePerMillion() > 0)) {
+                if (m != null && m.priceKnown() && (m.inputPricePerMillion() > 0 || m.outputPricePerMillion() > 0)) {
                     return new double[]{m.inputPricePerMillion(), m.outputPricePerMillion()};
                 }
             }

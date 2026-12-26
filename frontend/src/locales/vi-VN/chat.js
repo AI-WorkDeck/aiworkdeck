@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Đầu bảng",
   "modelPriceLevelTitle": "Cấp giá: {name}",
   "modelPriceAria": "Đầu vào {input}, đầu ra {output}, mỗi 1M token",
+  "modelPriceReference": "Giá tham khảo",
+  "modelPriceReferenceHint": "Bạn được tính phí theo mức sử dụng thực tế, có thể cao hơn.",
   "modelUnavailableSwitch": "Mô hình bạn đã chọn lần cuối không còn khả dụng. Đã chuyển sang \"{name}\".",
   "vendorOther": "Khác",
   "modeAgentName": "Tác tử AI",

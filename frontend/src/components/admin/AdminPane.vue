@@ -154,6 +154,8 @@
                 />
               </SettingsRow>
 
+              <text v-if="catalogModels.some(isReferencePrice)" class="field-note">{{ $t('chat.modelPriceReference') }} · {{ $t('chat.modelPriceReferenceHint') }}</text>
+
               <view class="section-divider"></view>
               <view class="section-header-inline">
                   <text class="section-title-sm">{{ $t('chat.builtinWorkflowsFoldEntry') }}</text>
@@ -1120,7 +1122,7 @@ import {
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
-import { usageCostLabel } from '@/utils/modelPricing.js'
+import { isReferencePrice, usageCostLabel } from '@/utils/modelPricing.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -1846,6 +1848,7 @@ export default {
     }
   },
   methods: {
+    isReferencePrice,
     scrollToOcr() {
       this.$nextTick(() => setTimeout(() => {
         const c = this.$refs.ocrRouting
@@ -2586,7 +2589,7 @@ export default {
         options.push({
           value: m.id,
           label: this.$t('admin.modelOption', { name: m.name, vendor: m.vendor })
-            + price + (m.tiered ? this.$t('admin.tieredSuffix') : '')
+            + price + (price && isReferencePrice(m) ? ' · ' + this.$t('chat.modelPriceReference') : '') + (m.tiered ? this.$t('admin.tieredSuffix') : '')
             // 只有默认模型会接到用户贴的图，辅助模型与子 Agent 这两档拿不到图片附件——
             // 给它们也标视觉，只会让人以为那两档的选择会影响读图。
             // 严格判 false：缺字段是「未知」（旧后端 / 清单没读到），不许标成不支持。

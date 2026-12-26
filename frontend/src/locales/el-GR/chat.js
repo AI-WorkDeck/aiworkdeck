@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Ναυαρχίδα",
   "modelPriceLevelTitle": "Επίπεδο τιμής: {name}",
   "modelPriceAria": "Είσοδος {input}, έξοδος {output}, ανά 1 εκατ. tokens",
+  "modelPriceReference": "Ενδεικτική τιμή",
+  "modelPriceReferenceHint": "Η χρέωση γίνεται με βάση την πραγματική χρήση και μπορεί να είναι υψηλότερη.",
   "modelUnavailableSwitch": "Το τελευταίο μοντέλο που επιλέξατε δεν είναι πλέον διαθέσιμο. Έγινε μετάβαση στο «{name}».",
   "vendorOther": "Άλλο",
   "modeAgentName": "Πράκτορας",

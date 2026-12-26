@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "फ्लैगशिप",
   "modelPriceLevelTitle": "मूल्य स्तर: {name}",
   "modelPriceAria": "इनपुट {input}, आउटपुट {output}, प्रति 1 मिलियन टोकन",
+  "modelPriceReference": "संदर्भ मूल्य",
+  "modelPriceReferenceHint": "शुल्क वास्तविक उपयोग के अनुसार लिया जाता है, जो इससे अधिक हो सकता है।",
   "modelUnavailableSwitch": "आपका अंतिम चयनित मॉडल अब उपलब्ध नहीं है। \"{name}\" पर स्विच किया गया।",
   "vendorOther": "अन्य",
   "modeAgentName": "एजेंट",

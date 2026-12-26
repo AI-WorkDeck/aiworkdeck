@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Unggulan",
   "modelPriceLevelTitle": "Tingkat harga: {name}",
   "modelPriceAria": "Input {input}, output {output}, per 1M token",
+  "modelPriceReference": "Harga referensi",
+  "modelPriceReferenceHint": "Anda ditagih sesuai penggunaan sebenarnya, yang bisa lebih tinggi.",
   "modelUnavailableSwitch": "Model yang terakhir Anda pilih tidak lagi tersedia. Beralih ke \"{name}\".",
   "vendorOther": "Lainnya",
   "modeAgentName": "Agen",

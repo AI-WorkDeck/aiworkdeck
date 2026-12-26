@@ -360,6 +360,51 @@ class AssignmentCostTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("平台目录取不到时，平台通道按批准主机的价目表估，不按自备 Key 的内置表（dev-board#2835）")
+    void withoutTheCatalogueThePlatformFallsBackToTheApprovedHostPrices() {
+        com.checkba.service.ai.PlatformModelCatalog catalog = mock(com.checkba.service.ai.PlatformModelCatalog.class);
+        when(catalog.current()).thenThrow(new IllegalStateException("unavailable"));
+        cost.setCatalog(catalog);
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        // kimi-k3 3 / 15: (0.1M x 3 x 1.25 + 0.01M x 15) x 1.1 = $0.5775
+        assertEquals(577_500L, cost.nextRequestMicros(100_000, 10_000, "moonshotai/kimi-k3", "USD").longValue());
+        // grok 4.5 from 200k input on: 4 / 12
+        assertEquals(1_232_000L, cost.nextRequestMicros(200_000, 10_000, "x-ai/grok-4.5", "USD").longValue());
+        AssistantAssignmentRun pending = run(303, AssistantAssignmentRun.COST_PENDING, null, null);
+        pending.setFinishedAt(null);
+        when(usage.findByConversationId("conv-303")).thenReturn(List.of(row("moonshotai/kimi-k3", "platform", null, 100_000, 10_000)));
+        assertEquals(50, cost.monthSpent(assignment("USD", 500), NOW).cents(), "(0.3 + 0.15) x 1.1, rounded up");
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("平台目录里没有核实过价钱的模型：上限按最贵的单价估，不当免费、不放行，也不因算不出而停掉交办（dev-board#2835）")
+    void aModelWithoutAKnownPriceIsHeldToTheCapAtTheHighestPrice() {
+        com.checkba.service.ai.PlatformModelCatalog catalog = mock(com.checkba.service.ai.PlatformModelCatalog.class);
+        when(catalog.current()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog("openrouter", "USD", "x/free", 1.0, List.of(
+                new com.checkba.service.ai.PlatformModelCatalog.Model("x/free", "F", "x", 1000, 100, true, false, 0, 0, false, false),
+                new com.checkba.service.ai.PlatformModelCatalog.Model("x/dear", "D", "x", 1000, 100, true, false, 30, 60, false, false))));
+        cost.setCatalog(catalog);
+        when(prices.currentRate()).thenReturn(USD_MARGIN);
+        // highest built-in price 4 / 18 (long-context tier): (1M x 4 x 1.25 + 0.1M x 18) x 1.1 = $7.48
+        assertEquals(7_480_000L, cost.nextRequestMicros(1_000_000, 100_000, "x/free", "USD").longValue());
+        // its own list price is higher: (1M x 30 x 1.25 + 0.1M x 60) x 1.1 = $47.85
+        assertEquals(47_850_000L, cost.nextRequestMicros(1_000_000, 100_000, "x/dear", "USD").longValue());
+
+        AssistantAssignment a = assignment("USD", 500);
+        AssistantAssignmentRun fresh = running(301, List.of());
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP, spendGuard(a, fresh).check("conv-301", 1_000_000, "x/free"));
+        assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO, spendGuard(a, fresh).check("conv-301", 10_000, "x/free"));
+
+        monthRuns.clear();
+        AssistantAssignmentRun pending = run(302, AssistantAssignmentRun.COST_PENDING, null, null);
+        pending.setFinishedAt(null);
+        when(usage.findByConversationId("conv-302")).thenReturn(List.of(row("x/free", "platform", null, 100_000, 10_000)));
+        AssignmentCost.Money m = cost.monthSpent(a, NOW);
+        assertFalse(m.unknown());
+        assertEquals(64, m.cents(), "(0.4 + 0.18) x 1.1, rounded up; not 0");
+    }
+
+    @Test
     @org.junit.jupiter.api.DisplayName("复审 9 R9-4：命中缓存的输入按全价估——缓存读价是输入价 0.5 倍、1.0 倍的模型，估算都不低于实扣")
     void cachedInputIsEstimatedAtTheFullInputPriceSoTheEstimateIsNeverLow() {
         com.checkba.service.ai.PlatformModelCatalog catalog = mock(com.checkba.service.ai.PlatformModelCatalog.class);

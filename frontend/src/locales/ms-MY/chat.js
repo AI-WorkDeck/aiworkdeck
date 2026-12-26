@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Terbaik",
   "modelPriceLevelTitle": "Tahap harga: {name}",
   "modelPriceAria": "Input {input}, output {output}, setiap 1M token",
+  "modelPriceReference": "Harga rujukan",
+  "modelPriceReferenceHint": "Anda dicaj mengikut penggunaan sebenar, yang mungkin lebih tinggi.",
   "modelUnavailableSwitch": "Model terakhir yang anda pilih tidak lagi tersedia. Ditukar ke \"{name}\".",
   "vendorOther": "Lain-lain",
   "modeAgentName": "Ejen",

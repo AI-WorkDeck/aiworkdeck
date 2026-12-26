@@ -102,6 +102,16 @@ public class ChatModelFactory {
         return intlProps().getDefaultModel();
     }
 
+    /**
+     * No host the international platform may use serves this model: it is left out of the model lists and never the default
+     * (dev-board#2835). Own key, China site and firm gateway are not affected; neither are internal calls that name a model.
+     */
+    public boolean notOffered(String modelId) { return intlPlatform() && intlProps().isUnserved(modelId); }
+
+    private String offeredOrDefault(String resolved) {
+        return notOffered(resolved) ? platformModelCatalog.current().defaultModel() : resolved;
+    }
+
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);
@@ -319,7 +329,7 @@ public class ChatModelFactory {
      */
     public String resolveDefaultModel() {
         String configured = AllowedModels.canonicalModelId(getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()));
-        return canResolvePlatformCatalog() ? platformModelCatalog.resolve(configured) : configured;
+        return canResolvePlatformCatalog() ? offeredOrDefault(platformModelCatalog.resolve(configured)) : configured;
     }
 
     /**
@@ -1128,9 +1138,9 @@ public class ChatModelFactory {
     /** Explicit platform consumers also use the site catalogue when the desktop default is BYOK/local. */
     private String resolvePlatformModel(String targetModel, boolean logFallback) {
         if (platformModelCatalog != null && platformAiChannel.availableFor(PlatformAiUserScope.current())) {
-            String requested = "default".equals(targetModel)
-                    ? getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel()) : targetModel;
-            return platformModelCatalog.resolve(requested);
+            if (!"default".equals(targetModel)) return platformModelCatalog.resolve(targetModel);
+            return offeredOrDefault(platformModelCatalog.resolve(
+                    getSetting("ai.defaultModel", aiModelProperties.getOpenRouter().getDefaultModel())));
         }
         // intl: never send a closed-weight id the region rule denies, even without a catalogue (item 302)
         if (AiRegionPolicy.isClosedWeight(targetModel) && !regionPolicy().allowsPlatform(targetModel)

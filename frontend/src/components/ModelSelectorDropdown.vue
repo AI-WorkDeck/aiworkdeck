@@ -36,10 +36,11 @@
             @keydown.enter.stop="onOptionKey($event, m)"
             @keydown.space.stop="onOptionKey($event, m)"
             @tap.stop="$emit('select', m)">
-        <view class="model-option-row">
+        <view class="model-option-row" :class="{ 'has-reference': isReferencePrice(m) }">
           <text class="model-option-name">{{ m.name }}</text>
-          <view class="model-option-price" :class="'lv-' + priceLevelOf(m)"
+          <view v-if="hasModelPrice(m, display)" class="model-option-price" :class="'lv-' + priceLevelOf(m)"
                 :title="levelTitle(m)" :aria-label="priceAria(m)">
+            <text v-if="isReferencePrice(m)" class="model-reference-tag" :title="$t('chat.modelPriceReferenceHint')">{{ $t('chat.modelPriceReference') }}</text>
             <view v-if="priceLevelOf(m)" class="model-level-bar" aria-hidden="true">
               <text v-for="i in levelCount" :key="i" class="model-level-cell" :class="{ on: i <= priceLevelOf(m) }"></text>
             </view>
@@ -67,6 +68,10 @@
         <text class="model-footnote-line">{{ unitLine }}</text>
         <text class="model-footnote-line">{{ basisLine }}</text>
         <text class="model-footnote-line">{{ $t('chat.modelPriceLevelLegend') }}</text>
+        <view v-if="hasReferencePrice" class="model-footnote-line">
+          <text class="model-reference-tag">{{ $t('chat.modelPriceReference') }}</text>
+          <text>{{ $t('chat.modelPriceReferenceHint') }}</text>
+        </view>
       </template>
       <text v-if="networkRegionBasis" class="model-footnote-line">{{ $t('chat.networkBasis', { basis: networkRegionBasis }) }}</text>
       <text v-if="regionLimited" class="model-footnote-line model-region-note">{{ $t('chat.modelsRegionLimited') }}</text>
@@ -79,6 +84,8 @@ import {
   PRICE_LEVEL_COUNT,
   chargedFormula,
   formatRateDate,
+  hasModelPrice,
+  isReferencePrice,
   modelPriceTexts,
   normalizePriceDisplay,
   priceLevelOf,
@@ -112,6 +119,9 @@ export default {
         vision: true,
       }
     },
+    hasReferencePrice() {
+      return this.groups.some(g => g.models.some(isReferencePrice))
+    },
     display() {
       return normalizePriceDisplay(this.priceDisplay)
     },
@@ -141,6 +151,8 @@ export default {
     signIn() {
       return requireAccount({ reason: 'ai' })
     },
+    hasModelPrice,
+    isReferencePrice,
     priceLevelOf,
     priceOf(m) {
       return modelPriceTexts(m, this.display)
@@ -151,7 +163,8 @@ export default {
     },
     priceAria(m) {
       const p = this.priceOf(m)
-      return this.$t('chat.modelPriceAria', { input: p.input, output: p.output })
+      const text = this.$t('chat.modelPriceAria', { input: p.input, output: p.output })
+      return isReferencePrice(m) ? `${text} · ${this.$t('chat.modelPriceReference')}` : text
     },
     onOptionKey(e, m) {
       e.preventDefault()
@@ -291,6 +304,7 @@ export default {
   gap: 4px;
 }
 .model-tier-tag,
+.model-reference-tag,
 .model-novision-tag {
   /* 同一档中性灰，刻意不用告警色：读不了图会自动降级 OCR、长上下文涨价是计价差异，都不是错误 */
   font-size: 10px;
@@ -299,6 +313,20 @@ export default {
   background: var(--awd-surface-3);
   border-radius: 3px;
   padding: 1px 4px;
+}
+
+/* 参考价标记在数字前面，数字仍对齐；窄面板或长译文放不下时，价格连同标记换到第二行靠行尾 */
+.model-reference-tag {
+  margin-inline-end: 4px;
+}
+.model-option-row.has-reference {
+  flex-wrap: wrap;
+}
+.model-option-row.has-reference .model-option-name {
+  flex: 1 1 110px;
+}
+.model-option-row.has-reference .model-option-price {
+  margin-inline-start: auto;
 }
 
 /* ===== 价格列：两个数，等宽数字，右对齐成一列 ===== */

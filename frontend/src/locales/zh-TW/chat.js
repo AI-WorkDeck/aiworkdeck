@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "旗艦",
   "modelPriceLevelTitle": "價格檔位：{name}",
   "modelPriceAria": "輸入 {input}，輸出 {output}，每百萬 tokens",
+  "modelPriceReference": "參考價",
+  "modelPriceReferenceHint": "實際按用量結算，可能更高。",
   "modelUnavailableSwitch": "上次選擇的模型不再可用，已切換為「{name}」",
   "vendorOther": "其他",
   "modeAgentName": "智慧體",

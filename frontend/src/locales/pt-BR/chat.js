@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Topo de linha",
   "modelPriceLevelTitle": "Faixa de preço: {name}",
   "modelPriceAria": "Entrada {input}, saída {output}, por 1M de tokens",
+  "modelPriceReference": "Preço de referência",
+  "modelPriceReferenceHint": "A cobrança é feita pelo uso real e pode ser mais alta.",
   "modelUnavailableSwitch": "O último modelo selecionado não está mais disponível. Alternado para \"{name}\".",
   "vendorOther": "Outros",
   "modeAgentName": "Agente",

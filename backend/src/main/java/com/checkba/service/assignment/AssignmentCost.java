@@ -8,6 +8,7 @@ import com.checkba.model.entity.TokenUsage;
 import com.checkba.repository.AssistantAssignmentRunRepository;
 import com.checkba.repository.TokenUsageRepository;
 import com.checkba.service.ai.AllowedModels;
+import com.checkba.service.ai.IntlPlatformPrices;
 import com.checkba.service.ai.ModelPriceDisplayService;
 import com.checkba.service.ai.PlatformUsageAccountant;
 import com.checkba.service.ai.TokenUsageService;
@@ -273,6 +274,10 @@ public class AssignmentCost {
         int out = (int) Math.min(Integer.MAX_VALUE, Math.max(0, outputTokens));
         BigDecimal input = catalogUsd(modelId, tokens, 0);
         BigDecimal output = catalogUsd(modelId, 0, out);
+        if (input == null || output == null) {
+            input = platformTableUsd(modelId, tokens, tokens, 0);
+            output = platformTableUsd(modelId, tokens, 0, out);
+        }
         if ((input == null || output == null) && tokenUsage != null && modelId != null && AllowedModels.fromId(modelId) != null) {
             input = tokenUsage.calculateCost(modelId, tokens, 0);
             output = tokenUsage.calculateCost(modelId, tokens, out).subtract(input);   // 分档按这次的输入取
@@ -628,10 +633,14 @@ public class AssignmentCost {
         int completion = t.getCompletionTokens() == null ? 0 : t.getCompletionTokens();
         if (prompt == 0 && completion == 0) return BigDecimal.ZERO;
         BigDecimal share = inputShare(t, prompt);
-        // 待对账的平台行先按平台目录的价钱估（桌面上能选的模型目录里都有价；复审 B），其次静态价目表，都没有才算不出
+        // 待对账的平台行先按平台目录的价钱估（桌面上能选的模型目录里都有价；复审 B），其次平台通道的价目表、静态价目表，都没有才算不出
         if (platform) {
             BigDecimal input = catalogUsd(t.getModel(), prompt, 0);
             BigDecimal output = catalogUsd(t.getModel(), 0, completion);
+            if (input == null || output == null) {
+                input = platformTableUsd(t.getModel(), prompt, prompt, 0);
+                output = platformTableUsd(t.getModel(), prompt, 0, completion);
+            }
             if (input != null && output != null) return input.multiply(share).add(output);
         }
         // 价目表里没有的模型：TokenUsageService 会回 0，这里不能信
@@ -659,7 +668,16 @@ public class AssignmentCost {
         return weighted.divide(BigDecimal.valueOf(prompt), 12, RoundingMode.HALF_UP);
     }
 
-    /** 平台目录里这个模型的价钱折成美元（目录按人民币标价时用账户汇率换算）；目录里没有、或换算不了返回 null。 */
+    /** 内置价目表里最贵的单价（含长上下文档）：平台目录里没有核实过价钱的模型按它估。 */
+    private static final double HIGHEST_INPUT = java.util.Arrays.stream(AllowedModels.values())
+            .flatMap(m -> m.getPriceTiers().stream()).mapToDouble(AllowedModels.PriceTier::inputPricePerM).max().orElseThrow();
+    private static final double HIGHEST_OUTPUT = java.util.Arrays.stream(AllowedModels.values())
+            .flatMap(m -> m.getPriceTiers().stream()).mapToDouble(AllowedModels.PriceTier::outputPricePerM).max().orElseThrow();
+
+    /**
+     * 平台目录里这个模型的价钱折成美元（目录按人民币标价时用账户汇率换算）；目录里没有、或换算不了返回 null。
+     * 价钱没核实过的（priceKnown=false）按最贵的内置单价与公开标价中较高的估：上限闸只能偏严，不能放行也不能当免费（dev-board#2835）。
+     */
     private BigDecimal catalogUsd(String modelId, int prompt, int completion) {
         com.checkba.service.ai.PlatformModelCatalog c = catalog;
         if (c == null || modelId == null) return null;
@@ -668,8 +686,10 @@ public class AssignmentCost {
             com.checkba.service.ai.PlatformModelCatalog.Model m = current.models().stream()
                     .filter(x -> modelId.equals(x.id())).findFirst().orElse(null);
             if (m == null) return null;
-            BigDecimal amount = BigDecimal.valueOf(m.inputPricePerMillion()).multiply(BigDecimal.valueOf(prompt))
-                    .add(BigDecimal.valueOf(m.outputPricePerMillion()).multiply(BigDecimal.valueOf(completion)))
+            double in = m.priceKnown() ? m.inputPricePerMillion() : Math.max(m.inputPricePerMillion(), HIGHEST_INPUT);
+            double out = m.priceKnown() ? m.outputPricePerMillion() : Math.max(m.outputPricePerMillion(), HIGHEST_OUTPUT);
+            BigDecimal amount = BigDecimal.valueOf(in).multiply(BigDecimal.valueOf(prompt))
+                    .add(BigDecimal.valueOf(out).multiply(BigDecimal.valueOf(completion)))
                     .divide(BigDecimal.valueOf(1_000_000), 12, RoundingMode.HALF_UP);
             if (!"CNY".equals(current.currency())) return amount;
             ModelPriceDisplayService.ChargedRate rate = rate();
@@ -678,6 +698,14 @@ public class AssignmentCost {
         } catch (RuntimeException unavailable) {
             return null;
         }
+    }
+
+    /** 平台目录取不到时，国际站平台通道的价目表（{@link IntlPlatformPrices}）；档位按整段输入取。表里没有返回 null。 */
+    private static BigDecimal platformTableUsd(String modelId, int tierTokens, int prompt, int completion) {
+        AllowedModels.PriceTier tier = IntlPlatformPrices.tier(modelId, tierTokens);
+        return tier == null ? null : BigDecimal.valueOf(tier.inputPricePerM()).multiply(BigDecimal.valueOf(prompt))
+                .add(BigDecimal.valueOf(tier.outputPricePerM()).multiply(BigDecimal.valueOf(completion)))
+                .divide(BigDecimal.valueOf(1_000_000), 12, RoundingMode.HALF_UP);
     }
 
     private static List<TokenUsage> platformRows(List<TokenUsage> rows) {

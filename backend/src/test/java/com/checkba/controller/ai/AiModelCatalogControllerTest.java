@@ -328,4 +328,86 @@ class AiModelCatalogControllerTest {
             assertEquals(14.4, ((Number) model.get("displayInputPerM")).doubleValue(), 1e-9);
         }
     }
+
+    private static com.checkba.service.ai.PlatformModelCatalog.Model priced(String id, double in, double out, boolean known) {
+        return new com.checkba.service.ai.PlatformModelCatalog.Model(id, id, "V", 1000, 100, true, true, in, out, false, known);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> platformModels(String provider, String currency, double margin, ModelPriceDisplayService price,
+                                                      com.checkba.service.ai.PlatformModelCatalog.Model... models) {
+        ChatModelFactory factory = mock(ChatModelFactory.class);
+        when(factory.usesProviderCatalog()).thenReturn(true);
+        when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog(
+                provider, currency, models[0].id(), margin, List.of(models)));
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
+            return (Map<String, Object>) new AiModelCatalogController(mock(NetworkRegionService.class), factory, price)
+                    .listModels("session-ok").getBody();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("国际站普通账户：核实价与参考价都 × 加价，并标明是哪一种")
+    void standardAndReferencePricesAreTold() {
+        Map<String, Object> body = platformModels("openrouter", "USD", 1, rateService(new ModelPriceDisplayService.ChargedRate(
+                "USD", 1, 1.2, "reported", "live", null)), priced("moonshotai/kimi-k3", 3, 15, true), priced("x/unverified", 0.1, 0.2, false));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) body.get("models");
+        assertEquals(3.6, ((Number) rows.get(0).get("displayInputPerM")).doubleValue(), 1e-9);
+        assertEquals(18.0, ((Number) rows.get(0).get("displayOutputPerM")).doubleValue(), 1e-9);
+        assertEquals(4, rows.get(0).get("priceLevel"));
+        assertEquals("x/unverified", rows.get(1).get("id"));
+        assertEquals("standard", rows.get(0).get("priceBasis"));
+        assertEquals("reference", rows.get(1).get("priceBasis"));
+        assertEquals(0.12, ((Number) rows.get(1).get("displayInputPerM")).doubleValue(), 1e-9);
+        assertEquals(0.24, ((Number) rows.get(1).get("displayOutputPerM")).doubleValue(), 1e-9);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("国际站律所账户：官网下发的美元价目按美元显示与分档")
+    void firmAccountOnTheInternationalSiteIsInDollars() {
+        Map<String, Object> body = platformModels("bailian", "USD", 1.2, null, priced("moonshotai/kimi-k3", 3, 15, true));
+        Map<String, Object> pd = (Map<String, Object>) body.get("priceDisplay");
+        assertEquals("USD", pd.get("currency"));
+        assertEquals("charged", pd.get("basis"));
+        assertNull(pd.get("listCurrency"));
+        Map<String, Object> kimi = ((List<Map<String, Object>>) body.get("models")).get(0);
+        assertEquals(3.6, ((Number) kimi.get("displayInputPerM")).doubleValue(), 1e-9);
+        assertEquals(4, kimi.get("priceLevel"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("国内站不变：人民币、价格、档位、顺序")
+    void chinaSiteIsUnchanged() {
+        Map<String, Object> body = platformModels("bailian", "CNY", 1.2, null, priced("b", 12, 36, true), priced("a", 1, 2, true), priced("c", 3, 15, true));
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) body.get("models");
+        assertEquals(List.of("b", "a", "c"), rows.stream().map(r -> r.get("id")).toList());
+        assertEquals(List.of(3, 1, 2), rows.stream().map(r -> r.get("priceLevel")).toList());
+        assertEquals(List.of(14.4, 1.2, 3.6), rows.stream().map(r -> r.get("displayInputPerM")).toList());
+        assertEquals(List.of(12.0, 1.0, 3.0), rows.stream().map(r -> r.get("inputPricePerM")).toList());
+        Map<String, Object> pd = (Map<String, Object>) body.get("priceDisplay");
+        assertEquals("CNY", pd.get("currency"));
+        assertEquals("CNY", pd.get("listCurrency"));
+        assertTrue(rows.stream().noneMatch(r -> r.containsKey("priceBasis")));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    @DisplayName("平台通道不提供的模型不进列表，其余顺序不变")
+    void modelsThatAreNotOfferedAreLeftOut() {
+        ChatModelFactory factory = mock(ChatModelFactory.class);
+        when(factory.usesProviderCatalog()).thenReturn(true);
+        when(factory.notOffered("qwen/qwen3.7-flash")).thenReturn(true);
+        when(factory.platformCatalog()).thenReturn(new com.checkba.service.ai.PlatformModelCatalog.Catalog("openrouter", "USD", "a", 1,
+                List.of(priced("b", 1, 2, true), priced("qwen/qwen3.7-flash", 1, 2, true), priced("a", 1, 2, true))));
+        try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
+            auth.when(() -> AuthController.getUserIdFromSession("session-ok")).thenReturn(1L);
+            Map<String, Object> body = (Map<String, Object>) new AiModelCatalogController(mock(NetworkRegionService.class), factory, null)
+                    .listModels("session-ok").getBody();
+            assertEquals(List.of("b", "a"), ((List<Map<String, Object>>) body.get("models")).stream().map(r -> r.get("id")).toList());
+        }
+    }
 }

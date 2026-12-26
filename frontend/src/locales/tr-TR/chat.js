@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Amiral",
   "modelPriceLevelTitle": "Fiyat seviyesi: {name}",
   "modelPriceAria": "Giriş {input}, çıkış {output}, 1 milyon token başına",
+  "modelPriceReference": "Referans fiyat",
+  "modelPriceReferenceHint": "Ücret, gerçek kullanıma göre alınır ve daha yüksek olabilir.",
   "modelUnavailableSwitch": "Son seçtiğiniz model artık kullanılamıyor. \"{name}\" modeline geçildi.",
   "vendorOther": "Diğer",
   "modeAgentName": "Ajan",

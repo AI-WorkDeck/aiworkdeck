@@ -91,6 +91,17 @@ export function modelPriceTexts(model, display) {
   }
 }
 
+/** 参考价（dev-board#2835）：后端只有公开标价、没有核实过实际主机的价，界面要标出来。缺字段 = 不标。 */
+export function isReferencePrice(model) {
+  return model?.priceBasis === 'reference'
+}
+
+/** 有没有价格可显示：完全没有数字时整栏不显示，不写成 0 或「-」。 */
+export function hasModelPrice(model, display) {
+  const p = modelPriceTexts(model, display)
+  return p.input !== '-' && p.output !== '-'
+}
+
 /**
  * 实付价脚注用哪条文案、带哪些参数（basis='charged' 时）。
  * 人民币标价（国内站）只有平台系数，不能写成「美元标价 × 汇率 1.00」（dev-board#2027）。

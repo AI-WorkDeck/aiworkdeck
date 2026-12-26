@@ -28,9 +28,19 @@ public class PlatformModelCatalog {
     long retryDelayMs = 500;
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     private record Snapshot(long expiresAt, Catalog catalog) {}
+    /**
+     * @param priceKnown false: no approved host's price is known. The two prices are then only OpenRouter's list price, often
+     *                   that of a host we do not use: show it marked as a reference price, never build an estimate on it alone.
+     */
     public record Model(String id, String name, String vendor, int contextLength, int maxOutputTokens,
                         boolean supportsTools, boolean supportsVision, double inputPricePerMillion,
-                        double outputPricePerMillion, boolean tiered) {}
+                        double outputPricePerMillion, boolean tiered, boolean priceKnown) {
+        public Model(String id, String name, String vendor, int contextLength, int maxOutputTokens, boolean supportsTools,
+                     boolean supportsVision, double inputPricePerMillion, double outputPricePerMillion, boolean tiered) {
+            this(id, name, vendor, contextLength, maxOutputTokens, supportsTools, supportsVision,
+                    inputPricePerMillion, outputPricePerMillion, tiered, true);
+        }
+    }
     /** @param regionHidden closed-weight models left out for region reasons (item 302), drives the picker notice */
     public record Catalog(String provider, String currency, String defaultModel,
                           double marginMultiplier, List<Model> models, int regionHidden) {
@@ -151,10 +161,13 @@ public class PlatformModelCatalog {
                 if (!validPrice(price.get("prompt")) || !validPrice(price.get("completion"))) continue;
                 boolean tools = row.get("supported_parameters") instanceof List<?> parameters && parameters.contains("tools");
                 boolean vision = architecture.get("input_modalities") instanceof List<?> inputs && inputs.contains("image");
+                AllowedModels.PriceTier approved = IntlPlatformPrices.tier(id, 0);
                 Map<?, ?> top = row.get("top_provider") instanceof Map<?, ?> map ? map : Map.of();
                 models.add(new Model(id, name, id.contains("/") ? id.substring(0, id.indexOf('/')) : "OpenRouter",
                         integer(row.get("context_length")), integer(top.get("max_completion_tokens")), tools, vision,
-                        number(price.get("prompt")) * 1_000_000, number(price.get("completion")) * 1_000_000, price.get("overrides") instanceof List<?> tiers && !tiers.isEmpty()));
+                        approved != null ? approved.inputPricePerM() : number(price.get("prompt")) * 1_000_000,
+                        approved != null ? approved.outputPricePerM() : number(price.get("completion")) * 1_000_000,
+                        price.get("overrides") instanceof List<?> tiers && !tiers.isEmpty(), approved != null));
             }
         }
         if (models.isEmpty()) throw new IllegalArgumentException("empty catalogue");

@@ -188,6 +188,29 @@ class PlatformIntlPolicyTest {
     }
 
     @Test
+    @DisplayName("没有任何可用主机的三个模型：国际站平台通道不提供，保存成默认时回到真正的默认模型；国内站、自备 Key 不受影响")
+    void modelsWithoutAnUsableHostAreNotOfferedOnIntlOnly() {
+        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.8-max", "qwen/qwen3.8-max-0902:batch", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite");
+        for (String id : gone) assertTrue(factory.notOffered(id), id);
+        for (String id : List.of("qwen/qwen3.8-max-prime", "deepseek/deepseek-v4-pro", "moonshotai/kimi-k3", "x-ai/grok-4.3")) assertFalse(factory.notOffered(id), id);
+
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogServing(FULL));
+        when(channel.availableFor(any())).thenReturn(true);
+        when(settings.get(eq("ai.defaultModel"), any())).thenReturn("qwen/qwen3.7-flash");
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveDefaultModel());
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveTarget(null, false).modelId());
+        assertEquals("deepseek/deepseek-v4-pro", factory.resolveTarget("auto", false).modelId());
+        when(settings.get(eq("ai.defaultModel"), any())).thenReturn("moonshotai/kimi-k3");
+        assertEquals("moonshotai/kimi-k3", factory.resolveDefaultModel(), "any other saved default is kept");
+
+        when(channel.isBailian()).thenReturn(true);   // China site and firm gateway
+        for (String id : gone) assertFalse(factory.notOffered(id), id);
+        when(channel.isBailian()).thenReturn(false);
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");   // own key
+        for (String id : gone) assertFalse(factory.notOffered(id), id);
+    }
+
+    @Test
     @DisplayName("intl 每个请求：zdr、data_collection=deny、按模型 only、ignore 大陆主机（流式对话路径）")
     void intlStreamingRequestsCarryTheFullProviderPolicy() throws Exception {
         assertTrue(factory.intlPlatform());

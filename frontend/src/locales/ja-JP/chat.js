@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "フラッグシップ",
   "modelPriceLevelTitle": "価格帯: {name}",
   "modelPriceAria": "入力 {input}、出力 {output}、100万トークンあたり",
+  "modelPriceReference": "参考価格",
+  "modelPriceReferenceHint": "実際の使用量に基づいて請求されるため、これより高くなる場合があります。",
   "modelUnavailableSwitch": "最後に選択したモデルは利用できなくなりました。「{name}」に切り替えました。",
   "vendorOther": "その他",
   "modeAgentName": "エージェント",

@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "เรือธง",
   "modelPriceLevelTitle": "ระดับราคา: {name}",
   "modelPriceAria": "อินพุต {input}, เอาต์พุต {output}, ต่อ 1M โทเค็น",
+  "modelPriceReference": "ราคาอ้างอิง",
+  "modelPriceReferenceHint": "ระบบคิดค่าบริการตามการใช้งานจริง ซึ่งอาจสูงกว่านี้",
   "modelUnavailableSwitch": "โมเดลล่าสุดที่คุณเลือกไม่พร้อมใช้งานอีกต่อไป สลับไปที่ \"{name}\" แล้ว",
   "vendorOther": "อื่น ๆ",
   "modeAgentName": "เอเจนต์",

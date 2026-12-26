@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Vlaggenschip",
   "modelPriceLevelTitle": "Prijsklasse: {name}",
   "modelPriceAria": "Invoer {input}, uitvoer {output}, per 1M tokens",
+  "modelPriceReference": "Richtprijs",
+  "modelPriceReferenceHint": "U betaalt voor het werkelijke gebruik; dat kan hoger uitvallen.",
   "modelUnavailableSwitch": "Uw laatst geselecteerde model is niet meer beschikbaar. Overgeschakeld naar \"{name}\".",
   "vendorOther": "Overige",
   "modeAgentName": "AI-agent",

@@ -280,6 +280,8 @@ export default {
   "modelPriceLevel4": "Prestige",
   "modelPriceLevelTitle": "Palier tarifaire : {name}",
   "modelPriceAria": "Entrée {input}, sortie {output}, par million de jetons",
+  "modelPriceReference": "Prix indicatif",
+  "modelPriceReferenceHint": "Vous êtes facturé selon l’utilisation réelle, qui peut coûter plus cher.",
   "modelUnavailableSwitch": "Le dernier modèle sélectionné n’est plus disponible. Basculement vers « {name} ».",
   "vendorOther": "Autres",
   "modeAgentName": "Agent IA",
