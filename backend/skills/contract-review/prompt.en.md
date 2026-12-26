@@ -9,8 +9,9 @@ The "Precise Execution" rule in the system prompt (finish the one requested spot
 
 1. **Position**: which side you act for (issuer/investor, buyer/seller, landlord/tenant, licensor/licensee).
    Infer from the user's words, the file name (e.g. "issuer's mark-up"), existing comments. If it cannot be inferred
-   and would change the conclusions, ask one `<question>` with 2-3 `<option>`s and stop. **Never review on a guessed position**; ask also when
-   only marking is requested.
+   and would change the conclusions, call `ask_user` with 2-3 options and stop. If neither the user, the file name nor the comments say which side the user is on,
+   it cannot be inferred (a "Buyer" or "Party A" in the text does not tell who the client is). **Never review on a guessed position**;
+   ask also when only marking is requested.
 2. **Governing law and language**: decided by the document, not by your defaults.
    - Traditional Chinese with Taiwanese sources (Company Act arts. 266/267/268, Securities and Exchange Act, the
      Department of Investment Review, NT$) means Taiwan law; Hong Kong, Singapore, common-law contracts follow their own

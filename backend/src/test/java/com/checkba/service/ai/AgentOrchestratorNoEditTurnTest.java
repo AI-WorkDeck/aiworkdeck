@@ -416,7 +416,12 @@ class AgentOrchestratorNoEditTurnTest {
     @DisplayName("没有限定方式、或提到改动：不算只标注")
     void anyWishToChangeIsNotMarkOnly(String message) {
         assertFalse(AgentOrchestrator.asksOnlyToMark(List.of(message)), message);
-        assertFalse(AgentOrchestrator.asksOnlyToMark(List.of("审一下，把问题标出来", message.contains("审一下这份合同") ? "第三条改成30天" : message)));
+    }
+
+    @Test
+    @DisplayName("先只要求标注、后来又要求改：从那时起可以改")
+    void laterWishToChangeCounts() {
+        assertFalse(AgentOrchestrator.asksOnlyToMark(List.of("审一下这份合同，把问题标出来", CARD_ANSWER, "第三条改成30天")));
     }
 
     private void contractReviewActive() {
