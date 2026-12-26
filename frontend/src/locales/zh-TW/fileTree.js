@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "移動到根目錄成功",
   "importSuccessCount": "成功匯入 {count} 個檔案",
   "importPartialResult": "成功 {success} 個，失敗 {fail} 個",
+  "importFailedItem": "{name}：{reason}",
+  "importFailedMore": "等 {count} 個沒有匯入",
   "importFileFailedRetry": "檔案匯入失敗，請重試",
   "importFailed": "匯入失敗",
   "importDropUnreadable": "來源未提供可讀取的檔案，請先儲存到本機，再從資料夾拖入",

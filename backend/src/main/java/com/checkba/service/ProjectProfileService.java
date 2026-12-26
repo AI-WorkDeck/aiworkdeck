@@ -21,6 +21,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -76,16 +77,14 @@ public class ProjectProfileService {
         this.members = members;
     }
 
-    /** 只给律师看的字段（用户 2026-12-23 决定）：对客户按未填返回，形状不变。 */
-    static final java.util.Set<String> STAFF_ONLY_KEYS = java.util.Set.of("nextStep");
+    /** 只给律师看的字段（用户 2026-12-23 决定）：给客户的回包里没有这一项。 */
+    public static final java.util.Set<String> STAFF_ONLY_KEYS = java.util.Set.of("nextStep");
 
     /** 给某个人看的档案。接口与手机同步一律用这个。 */
     public List<Map<String, Object>> getProfileFor(Long viewerId, Long projectId) {
         List<Map<String, Object>> fields = getProfile(projectId);
         if (!members.isClient(projectId, viewerId)) return fields;
-        Project project = projectRepository.findById(projectId).orElse(null);
-        return fields.stream().map(f -> STAFF_ONLY_KEYS.contains(String.valueOf(f.get("fieldKey")))
-                ? render(String.valueOf(f.get("fieldKey")), null, project) : f).toList();
+        return fields.stream().filter(f -> !STAFF_ONLY_KEYS.contains(String.valueOf(f.get("fieldKey")))).toList();
     }
 
     /** 概览页档案头一次渲染完：五个字段全量返回，未填的也返回、值为 null。含只给律师看的字段。 */
@@ -154,7 +153,89 @@ public class ProjectProfileService {
 
         ProjectProfileField row = repository.findByProjectIdAndFieldKey(projectId, fieldKey)
                 .orElseGet(() -> newRow(projectId, fieldKey));
-        row.setFieldValue(trimmed);
+        return writeUserValue(row, fieldKey, trimmed, project);
+    }
+
+    /**
+     * 带原值比对的手填（dev-board#2641）：库里现在的值与 expected 相同才写，不同抛 {@link ProfileChangedException}。
+     * 当前值已经等于要写的值也算成功（重发）。expected 为 null 表示「我看到的是没填过」；openedAt 的推算值不在库里，也按 null 比对。
+     *
+     * <p>重试的理由同 {@link #saveUserField}：不带 expected 的旧写法不锁项目行，可能抢先插入同一字段。重试时按那时的值重新比对。
+     */
+    public Map<String, Object> saveUserFieldIfUnchanged(Long projectId, String fieldKey, String value, String expected) {
+        try {
+            return self.saveUserFieldIfUnchangedTx(projectId, fieldKey, value, expected);
+        } catch (DataIntegrityViolationException | UnexpectedRollbackException e) {
+            return self.saveUserFieldIfUnchangedTx(projectId, fieldKey, value, expected);
+        }
+    }
+
+    /** {@link #saveUserFieldIfUnchanged} 的事务体，只经 {@link #self} 调用。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Map<String, Object> saveUserFieldIfUnchangedTx(Long projectId, String fieldKey, String value, String expected) {
+        requireKnownKey(fieldKey);
+        Project project = lockProject(projectId);
+        ProjectProfileField row = lockField(projectId, fieldKey);
+        String current = currentValue(row);
+        if (!sameValue(current, expected) && !sameValue(current, value)) {
+            throw new ProfileChangedException(render(fieldKey, row, project));
+        }
+        return writeLocked(row, projectId, fieldKey, normalizeValue(value), project);
+    }
+
+    /**
+     * 比对用的归一化，前后端同一套（用例 fixtures/project-overview/profile-value-normalize.json，两边都跑）：
+     * 去掉首尾空白，去完是空的就是 null，中间一个字不动。空白的范围 = JavaScript 的 String.prototype.trim，
+     * 不是 Java 的 trim()（不认全角空格）也不是 strip()（不认不换行空格）。
+     */
+    public static String normalizeValue(String value) {
+        if (value == null) return null;
+        int from = 0;
+        int to = value.length();
+        while (from < to && isJsWhitespace(value.charAt(from))) from++;
+        while (to > from && isJsWhitespace(value.charAt(to - 1))) to--;
+        return from == to ? null : value.substring(from, to);
+    }
+
+    private static boolean isJsWhitespace(char c) {
+        return (c >= 0x09 && c <= 0x0D) || c == 0xFEFF || c == 0x2028 || c == 0x2029
+                || Character.getType(c) == Character.SPACE_SEPARATOR;
+    }
+
+    static boolean sameValue(String a, String b) {
+        return Objects.equals(normalizeValue(a), normalizeValue(b));
+    }
+
+    static String currentValue(ProjectProfileField row) {
+        return row == null ? null : normalizeValue(row.getFieldValue());
+    }
+
+    /**
+     * 锁住项目那一行，直到事务结束：字段没填过时没有字段行可锁。必须是事务里的第一条语句——
+     * MySQL 的快照在第一次普通读时定下，先读后锁会看不到刚提交的值。
+     */
+    public Project lockProject(Long projectId) {
+        return projectRepository.lockForImWrite(projectId)
+                .orElseThrow(() -> new IllegalArgumentException(LangText.of("项目不存在", "Project not found")));
+    }
+
+    /** 该字段的行，已锁；没填过为 null。锁它是为了挡住不锁项目行的旧写法。 */
+    public ProjectProfileField lockField(Long projectId, String fieldKey) {
+        return repository.findIdByProjectIdAndFieldKey(projectId, fieldKey).flatMap(repository::lockById).orElse(null);
+    }
+
+    /** 写入已锁住的字段（row 为 null 即新建）；normalized 为 null 则删行。 */
+    public Map<String, Object> writeLocked(ProjectProfileField row, Long projectId, String fieldKey,
+                                           String normalized, Project project) {
+        if (normalized == null) {
+            if (row != null) repository.delete(row);
+            return render(fieldKey, null, project);
+        }
+        return writeUserValue(row == null ? newRow(projectId, fieldKey) : row, fieldKey, normalized, project);
+    }
+
+    private Map<String, Object> writeUserValue(ProjectProfileField row, String fieldKey, String value, Project project) {
+        row.setFieldValue(value);
         row.setSource(SOURCE_USER);
         // 改成手填就把 AI 那次判断的痕迹清掉——留着会让 UI 把手填值标成「模型猜的」
         row.setConfidence(null);
@@ -248,7 +329,7 @@ public class ProjectProfileService {
      *
      * 用 LinkedHashMap 不用 Map.of——Map.of 不接受 null value，而未填的字段五个值全是 null。
      */
-    Map<String, Object> render(String fieldKey, ProjectProfileField row, Project project) {
+    public Map<String, Object> render(String fieldKey, ProjectProfileField row, Project project) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("fieldKey", fieldKey);
         out.put("label", LABELS.get(fieldKey));

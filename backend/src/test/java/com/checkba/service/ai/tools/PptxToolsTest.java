@@ -74,15 +74,59 @@ class PptxToolsTest {
         verify(chatModelFactory, never()).resolveOpenRouterApiKey();
     }
 
+    /** Intl site: the configured open image model (platform.intl.ppt-image-model), not the closed default. */
     @Test
-    void internationalPptKeepsExistingImageProvider() {
+    void internationalPptUsesTheConfiguredIntlImageModel() {
         when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.AWD_CLOUD);
         when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(chatModelFactory.intlPptImageModel()).thenReturn("microsoft/mai-image-2.7-flash");
+        when(pptxServiceClient.imageModalitiesSupport()).thenReturn(true);
         when(platformAiChannel.apiKey()).thenReturn("synthetic-openrouter-key");
         when(platformAiChannel.baseUrl(anyString())).thenReturn("https://openrouter.ai/api/v1");
         var config = pptxTools.buildModelConfig(null);
-        org.junit.jupiter.api.Assertions.assertEquals(PptxServiceClient.IMAGE_MODEL, config.getImageModel());
+        org.junit.jupiter.api.Assertions.assertEquals("microsoft/mai-image-2.7-flash", config.getImageModel());
         org.junit.jupiter.api.Assertions.assertEquals("https://openrouter.ai/api/v1", config.getApiBase());
+    }
+
+    /** China site (Bailian) keeps qwen-image-3.0 and never asks for the intl model. */
+    @Test
+    void chinaSiteImageModelIsUnchanged() {
+        when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("qwen3.8-flash");
+        when(platformAiChannel.apiKey()).thenReturn("awdai_synthetic");
+        when(platformAiChannel.isBailian()).thenReturn(true);
+        when(platformAiChannel.baseUrl(anyString())).thenReturn("https://www.aiworkdeck.com/api/account/ai/v1");
+        org.junit.jupiter.api.Assertions.assertEquals("qwen-image-3.0", pptxTools.buildModelConfig(null).getImageModel());
+        verify(chatModelFactory, never()).intlPptImageModel();
+        verify(pptxServiceClient, never()).imageModalitiesSupport();
+    }
+
+    /** Own OpenRouter key (either site): the image model is unchanged. */
+    @Test
+    void ownKeyImageModelIsUnchanged() {
+        when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(chatModelFactory.resolveOpenRouterApiKey()).thenReturn("sk-or-synthetic");
+        when(chatModelFactory.resolveOpenRouterBaseUrl()).thenReturn("https://openrouter.ai/api/v1");
+        org.junit.jupiter.api.Assertions.assertEquals(PptxServiceClient.IMAGE_MODEL, pptxTools.buildModelConfig(null).getImageModel());
+        verify(chatModelFactory, never()).intlPptImageModel();
+    }
+
+    /** An image-only model on a pack that still asks for text+image output would fail every slide: refuse first. */
+    @Test
+    void imageOnlyModelOnAnOldComponentIsRefused() {
+        when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.AWD_CLOUD);
+        when(chatModelFactory.resolveEffectiveModelId(null)).thenReturn("deepseek/deepseek-v4");
+        when(chatModelFactory.intlPptImageModel()).thenReturn("microsoft/mai-image-2.7-flash");
+        when(platformAiChannel.apiKey()).thenReturn("synthetic-openrouter-key");
+        when(platformAiChannel.baseUrl(anyString())).thenReturn("https://openrouter.ai/api/v1");
+        when(pptxServiceClient.imageModalitiesSupport()).thenReturn(false);
+        var refused = org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
+        org.junit.jupiter.api.Assertions.assertEquals("ai-ppt-component", refused.getFeature());
+        when(pptxServiceClient.imageModalitiesSupport()).thenReturn(null);
+        org.junit.jupiter.api.Assertions.assertThrows(com.checkba.exception.FeatureNotConfiguredException.class,
+                () -> pptxTools.buildModelConfig(null));
     }
 
     @Test
@@ -176,6 +220,7 @@ class PptxToolsTest {
     void setUp() {
         pptxServiceClient = mock(PptxServiceClient.class);
         projectFileService = mock(ProjectFileService.class);
+        stubAvailablePlace();
         projectFileRepository = mock(ProjectFileRepository.class);
         when(projectFileRepository.findByProjectIdOrderBySortOrderAsc(anyLong()))
                 .thenReturn(Collections.emptyList());
@@ -197,6 +242,11 @@ class PptxToolsTest {
                 editorBridgeService, storageServiceFactory, aiModelProperties, backgroundTaskService,
                 chatModelFactory, platformAiChannel, storageResolver,
                 mock(com.checkba.service.pack.NativePackService.class));
+    }
+
+    private void stubAvailablePlace() {
+        when(projectFileService.availablePlace(any(), any(), anyString())).thenAnswer(call ->
+                new ProjectFileService.NewFilePlace(call.getArgument(2), "projects/" + call.getArgument(0) + "/" + call.getArgument(2)));
     }
 
     @Test
@@ -240,9 +290,6 @@ class PptxToolsTest {
     @Test
     @DisplayName("修复：文件已生成但 DB 注册失败（内层 catch）时同样标记后台任务失败")
     void innerCatchFailsRegisteredTaskWhenDbRegistrationThrows() throws Exception {
-        Path localPath = tmp.resolve("out.pptx");
-        Files.write(localPath, "fake pptx bytes".getBytes()); // 模拟 pptx-service 已经把文件写到本地
-
         PptxServiceClient.PptxGenerationResult ok = new PptxServiceClient.PptxGenerationResult();
         ok.setSuccess(true);
         ok.setProjectId("proj-1");
@@ -253,7 +300,10 @@ class PptxToolsTest {
         when(backgroundTaskService.registerTask(eq("conv-1"), eq(7L),
                 eq(TaskInfo.TaskType.PPTX_GENERATE), any())).thenReturn("task-2");
         when(pptxServiceClient.generatePptxWithProgress(anyString(), anyString(), any(), anyString(),
-                any(), anyBoolean(), any())).thenReturn(ok);
+                any(), anyBoolean(), any())).thenAnswer(call -> {
+            Files.write(Path.of((String) call.getArgument(3)), "fake pptx bytes".getBytes()); // pptx-service 已经写到本地
+            return ok;
+        });
         when(projectFileService.createOrUpdateFile(any(), any(), anyString(), anyString(),
                 any(), anyString(), anyString(), any()))
                 .thenThrow(new RuntimeException("DB 写入失败"));
@@ -282,7 +332,7 @@ class PptxToolsTest {
         verify(backgroundTaskService, never()).registerTask(any(), any(), any(), any());
     }
 
-    /** 生成服务把文件写到 out.pptx；登记返回 registered（null 表示登记抛错）。 */
+    /** 生成服务把文件写到调用方给的临时文件，定名后落在 out.pptx；登记返回 registered（null 表示登记抛错）。 */
     private String generateInto(com.checkba.model.entity.ProjectFile registered) throws Exception {
         PptxServiceClient.PptxGenerationResult ok = new PptxServiceClient.PptxGenerationResult();
         ok.setSuccess(true);
@@ -291,7 +341,7 @@ class PptxToolsTest {
         when(pptxServiceClient.isHealthy()).thenReturn(true);
         when(backgroundTaskService.registerTask(any(), any(), any(), any())).thenReturn("task-9");
         when(pptxServiceClient.generatePptxWithProgress(anyString(), anyString(), any(), anyString(), any(), anyBoolean(), any()))
-                .thenAnswer(i -> { Files.write(tmp.resolve("out.pptx"), new byte[]{1, 2, 3}); return ok; });
+                .thenAnswer(i -> { Files.write(Path.of((String) i.getArgument(3)), new byte[]{1, 2, 3}); return ok; });
         var saving = when(projectFileService.createOrUpdateFile(any(), any(), anyString(), anyString(), any(), anyString(), anyString(), any()));
         if (registered == null) saving.thenThrow(new RuntimeException("/Users/x/Application Support/data/out.pptx: DB 写入失败"));
         else saving.thenReturn(registered);
@@ -302,13 +352,18 @@ class PptxToolsTest {
     @Test
     @DisplayName("登记成功后收尾出错：生成的 PPT 不许删，也不说成失败")
     void aFailureAfterRegistrationKeepsTheFile() throws Exception {
-        org.mockito.Mockito.doThrow(new RuntimeException("SSE closed")).when(editorBridgeService).sendRefreshFilesAction();
+        org.mockito.Mockito.doThrow(new RuntimeException("SSE closed")).when(editorBridgeService)
+                .sendClientAction(eq("refresh_files"), any(), any());
         var row = new com.checkba.model.entity.ProjectFile();
         row.setId(77L);
         row.setName("报告.pptx");
         String result = generateInto(row);
         org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(tmp.resolve("out.pptx")));
         assertTrue(result.contains("77") && !result.startsWith("错误"), result);
+        verify(editorBridgeService).sendClientAction(eq("refresh_files"), any(), any());
+        var shown = com.checkba.service.ai.PptOutcome.payload(result, null);
+        org.junit.jupiter.api.Assertions.assertEquals("succeeded", shown.get("status"), "界面收到的结果也不能是失败");
+        org.junit.jupiter.api.Assertions.assertEquals(77L, shown.get("fileId"));
         verify(backgroundTaskService, never()).failTask(any(), any());
     }
 
@@ -320,11 +375,9 @@ class PptxToolsTest {
         assertTrue(result.startsWith("错误") && result.contains("DB 写入失败") && !result.contains("Support"), result);
         verify(backgroundTaskService).failTask(eq("task-9"), org.mockito.ArgumentMatchers.argThat(m -> !m.contains("Support")));
 
-        var other = new com.checkba.model.entity.ProjectFile();
-        other.setFilePath("projects/42/报告.pptx");
-        other.setIsDeleted(true);
-        when(projectFileRepository.findByProjectId(42L)).thenReturn(java.util.List.of(other));
+        when(projectFileRepository.existsByProjectIdAndParentIdAndNameIncludingDeleted(42L, null, "报告.pptx")).thenReturn(true);
         org.mockito.Mockito.reset(projectFileService);
+        stubAvailablePlace();
         generateInto(null);
         assertTrue(Files.exists(tmp.resolve("out.pptx")));
     }

@@ -87,14 +87,14 @@ export default {
     onKey(event) {
       const items = Array.from(this.$refs.menu.querySelectorAll('[role=menuitem]'))
       const index = items.indexOf(document.activeElement)
-      if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape', 'Enter', ' '].includes(event.key)) event.preventDefault()
+      if (['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape', 'Enter', ' ', 'Tab'].includes(event.key)) event.preventDefault()
       if ((event.key === 'Enter' || event.key === ' ') && items[index]) this.choose(items[index].dataset.key)
       else if (event.key === 'ArrowDown') this.focusItem((index + 1) % items.length)
       else if (event.key === 'ArrowUp') this.focusItem((index + items.length - 1) % items.length)
       else if (event.key === 'Home') this.focusItem(0)
       else if (event.key === 'End') this.focusItem(items.length - 1)
       else if (event.key === 'Escape') this.close()
-      else if (event.key === 'Tab') this.close(false)
+      else if (event.key === 'Tab') this.close() // 焦点还给触发按钮，再按一次 Tab 从那里往后走
     },
   },
 }

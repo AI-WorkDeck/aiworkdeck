@@ -142,7 +142,8 @@ public class FileTools implements AgentToolComponent {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     String pathStr = file.toAbsolutePath().toString();
-                    if (pathStr.contains("/.git/") || pathStr.contains("/target/") || pathStr.contains("/node_modules/")) {
+                    if (pathStr.contains("/.git/") || pathStr.contains("/target/") || pathStr.contains("/node_modules/")
+                            || file.getFileName().toString().startsWith("~$")) {
                         return FileVisitResult.CONTINUE;
                     }
 
@@ -299,6 +300,7 @@ public class FileTools implements AgentToolComponent {
             // Stream and sort: Directories first, then files
             try (var stream = Files.list(dir)) {
                 stream.filter(p -> !p.getFileName().toString().startsWith(".")) // ignore hidden, incl. .awd/
+                        .filter(p -> !p.getFileName().toString().startsWith("~$")) // Office lock files and files being saved
                         .filter(p -> !trashed.test(p)) // 回收站里的条目磁盘上还在，但对 Agent 不可见
                         .sorted((p1, p2) -> {
                     boolean d1 = Files.isDirectory(p1);
@@ -603,6 +605,10 @@ public class FileTools implements AgentToolComponent {
         }
         if (fileName == null || fileName.isBlank()) {
             return "Error: fileName is required.";
+        }
+        if (projectId != null && projectFileService.nameHeldByAnotherLiveFile(projectId, parentFolderId, fileName)) {
+            return LangText.of("Error: 已存在同名文件：“" + fileName + "”与另一个在用的文件只差大小写或写法，这次没有写入，原来的文件没有改动。请换一个文件名。",
+                    "Error: a file with this name already exists: \"" + fileName + "\" differs from another file only in letter case or spelling. Nothing was written and that file was not changed. Use another file name.");
         }
         // 名字里带目录：以前是写到磁盘上、不登记，再请模型去调 scan_files 补登记——而 scan_files
         // 只扫项目根目录，那一步根本补不上（dev-board#1065，审计 T-07）。现在子文件夹一律走

@@ -2483,6 +2483,7 @@ public class DocumentEditTools implements AgentToolComponent {
     @ToolMeta(displayName = "新建演示文稿", category = "slides", fileEffect = "ADDED")
     @Tool("新建一个原生可编辑的 16:9 PPTX（含一页空白）并打开；已有 Word 参考文档时也在这里新建。\n"
             + "何时用：用户要做 PPT。slide_* 工具在创建成功前可能不可见，不要等它们出现再建。有参考文档时先看结构和实际渲染（doc_export_pdf 后 pdf_inspect_visual purpose=reference），只有结构化文字不能确定外观。\n"
+            + "内容只用用户给的材料：资料里没有的事实（当事人、各方立场、日期、金额、结论）不要写，推断或计算出的内容在页面上注明。"
             + "内容、背景、格式用 slide_* 原语编排，不需要图像生成服务。指定目标文件夹时先用 doc_list_project_files(foldersOnly=true) 取 ID；已有文件不会被覆盖；省略 parentFolderId 沿用源文档目录，0 表示根目录。")
     public String slide_create_file(
             @P("文件名，可省略 .pptx 后缀") String fileName,

@@ -131,7 +131,7 @@ def create_app():
     @app.route('/health')
     def health_check():
         # [checkba] capabilities: the main backend checks provider_routing before sending zero-retention decks
-        return {'status': 'ok', 'message': 'Banana Slides API is running', 'capabilities': {'provider_routing': True}}
+        return {'status': 'ok', 'message': 'Banana Slides API is running', 'capabilities': {'provider_routing': True, 'image_modalities': True}}
     
     # Output language endpoint
     @app.route('/api/output-language', methods=['GET'])

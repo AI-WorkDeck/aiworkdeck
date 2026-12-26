@@ -259,6 +259,26 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** dev-board#2641: 档案字段已被改过：没有写入，带上该字段的现状。 */
+    @ExceptionHandler(com.checkba.service.ProfileChangedException.class)
+    public ResponseEntity<Map<String, Object>> handleProfileChanged(com.checkba.service.ProfileChangedException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.ProfileChangedException.REASON);
+        result.put("message", e.getMessage());
+        result.put("data", Map.of("field", e.getField()));
+        return ResponseEntity.ok().body(result);
+    }
+
+    /** dev-board#2641: 没有项目读或写权限：与原来的回包相同，多带 reason=FORBIDDEN。 */
+    @ExceptionHandler({com.checkba.exception.ProjectWriteForbiddenException.class,
+            com.checkba.exception.ProjectReadForbiddenException.class})
+    public ResponseEntity<Map<String, Object>> handleProjectForbidden(IllegalArgumentException e) {
+        ResponseEntity<Map<String, Object>> response = handleIllegalArgumentException(e);
+        response.getBody().put("reason", com.checkba.exception.ProjectWriteForbiddenException.REASON);
+        return response;
+    }
+
     /** dev-board#2588: assistants answer with a real HTTP status (404 not yours, 409 default one) in the usual shape. */
     @ExceptionHandler(com.checkba.service.assistant.AssistantException.class)
     public ResponseEntity<Map<String, Object>> handleAssistant(com.checkba.service.assistant.AssistantException e) {
