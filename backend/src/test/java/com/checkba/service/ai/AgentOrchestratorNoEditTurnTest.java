@@ -425,7 +425,7 @@ class AgentOrchestratorNoEditTurnTest {
             "Review this contract and mark your changes", "annotate your edits", "resolve every issue you flag", "Flag the issues and draft the clauses",
             "Flag the issues, don't hesitate to change the wording", "Flag problems and strike clause 8",
             "标出问题，这个改成对我方有利的条款", "标出问题，把这个违约金降低一半写进合同", "标出问题，这份帮我重写成有利于我方的合同",
-            "标出问题后直接修改股权转让协议.docx", "标出问题，补充合同条款", "标出问题，把风险都给对方", "标出问题，把甲方标为乙方", "标出问题，修改建议放在正文里",
+            "标出问题后直接修改股权转让协议.docx", "标出问题，补充合同条款", "标出问题，请补充协议条款", "标出问题，直接补充协议内容", "标出问题 修订股权转让协议.docx", "标出问题，把修改意见直接上正文", "标出问题，把风险都给对方", "标出问题，把甲方标为乙方", "标出问题，修改建议放在正文里",
             "Flag the issues and act on them", "Flag the issues and comment out the clauses"})
     @DisplayName("没有限定方式、或还有任何别的要求：不算只标注")
     void anythingElseIsNotMarkOnly(String message) {
@@ -487,7 +487,9 @@ class AgentOrchestratorNoEditTurnTest {
     @ParameterizedTest
     @ValueSource(strings = {"买方，有问题的直接改", "买方，违约金统一到万分之五", "甲方名称换成华兴公司", "按你的建议处理", "甲方，违约金定为5%", "把管辖弄成上海",
             "划掉第8条", "把第3条的地域写上越南", "都行，出个修订版", "按你说的改", "Buyer. Please fix the typos too", "The buyer, and update clause 5",
-            "Buyer, and set the term to five years", "Buyer. Make the cap 10%", "strike clause 8", "reduce the penalty to 5%", "直接改合同.docx", "帮我修订偏向我们这边", "责任全推给对方公司", "直接redline给我们公司", "Now translate it into English"})
+            "Buyer, and set the term to five years", "Buyer. Make the cap 10%", "strike clause 8", "reduce the penalty to 5%", "直接改合同.docx", "帮我修订偏向我们这边", "责任全推给对方公司", "直接redline给我们公司", "乙方应为华兴公司", "更正为华兴有限公司",
+            "变更为华兴有限公司", "乙方更名华兴有限公司", "补上担保人华兴有限公司", "风险转移至华兴有限公司", "重拟一版保护华兴有限公司", "起草一版有利于华兴有限公司",
+            "丙方也列上华兴有限公司", "放宽期限支持华兴那家", "管辖挪到华兴那家", "乙方名称少了有限两字应是华兴有限公司", "Now translate it into English"})
     @DisplayName("回答里还有别的要求：照做")
     void typedReplyWithAnythingElseLiftsIt(String reply) {
         assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
