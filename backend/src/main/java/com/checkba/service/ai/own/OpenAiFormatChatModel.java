@@ -171,13 +171,16 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
             try {
                 Runnable nextCancel = starter.apply(self);
                 activeCancel.set(nextCancel);
+                // A cancel that landed while the resend was starting only stopped the first request.
+                if (nextCancel != null && self instanceof OwnHandler own && own.cancelled.get()) nextCancel.run();
             } finally {
                 currentCall.remove();
             }
         });
         currentCall.set(options);
         try {
-            activeCancel.set(starter.apply(wrapped));
+            // The resend may already have stored its own canceller: never overwrite it with the first one.
+            activeCancel.compareAndSet(null, starter.apply(wrapped));
         } catch (Throwable t) {
             wrapped.deliverError(t);
             return () -> {};

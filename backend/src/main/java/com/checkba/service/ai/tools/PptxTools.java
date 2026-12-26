@@ -812,7 +812,8 @@ public class PptxTools implements AgentToolComponent {
             cn.hutool.json.JSONObject result = pptxServiceClient.refineOutline(
                     serviceProjectId, 
                     userRequirement, 
-                    language != null ? language : "zh"
+                    language != null ? language : "zh",
+                    buildModelConfig(ToolContextHolder.currentModelId())
             );
             
             cn.hutool.json.JSONArray pages = result.getJSONArray("pages");

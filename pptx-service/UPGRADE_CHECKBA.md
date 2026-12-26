@@ -80,20 +80,20 @@ a9a5c36 这一版新进来的）。本项目自己的 CLA 在 `legal/CLA.md`、�
 
 | 文件 | 改动 |
 |---|---|
-| `backend/services/ai_service_manager.py` | 新增 `create_ai_service_with_config()`（按配置指纹缓存 AIService）、`set_active_model_config()` / `_active_model_config`（进程级兜底）、`get_ai_service()` 增加 `model_config` 形参且**动态配置优先于本服务单例**；`clear_ai_service_cache()` 连带清动态实例缓存 |
-| `backend/controllers/project_controller.py` | `generate_outline` / `generate_descriptions` / `generate_images` 三个端点从 body 取 `model_config`，先 `set_active_model_config()` 再 `get_ai_service(model_config=...)` |
-| `backend/controllers/export_controller.py` | `export_editable_pptx` 取 `model_config` 并 `set_active_model_config()`（干净背景图由递归分析链路自行取 AIService，只能靠进程级口径） |
+| `backend/services/ai_service_manager.py` | 新增 `create_ai_service_with_config()`（按配置指纹缓存 AIService）、`get_ai_service()` 增加 `model_config` 形参且**动态配置优先于本服务单例**，只对本次调用有效；`clear_ai_service_cache()` 连带清动态实例缓存 |
+| `backend/controllers/project_controller.py` | `generate_outline` / `generate_descriptions` / `generate_images` / `refine_outline` 四个端点从 body 取 `model_config`，调 `get_ai_service(model_config=...)` |
+| `backend/controllers/export_controller.py` | `export_editable_pptx` 取 `model_config`，随 `submit_task` 传给后台任务 |
+| `backend/services/task_manager.py` | `export_editable_pptx_with_recursive_analysis_task` 增加 `model_config` 形参，取好 AIService 后传给文字样式识别和 `ExportService` |
+| `backend/services/export_service.py` | `create_editable_pptx_with_recursive_analysis` 增加 `ai_service` 形参，传给 `ServiceConfig.from_defaults`（干净背景图） |
 
-**为什么需要进程级兜底而不是纯参数透传**：`services/task_manager.py` 的子线程与
-`services/image_editability/factories.py` 的 `create_*` 工厂都自己调无参 `get_ai_service()`，
-拿不到请求体。因此 `set_active_model_config()` 记下最近一次下发的配置。
-代价是**本服务必须保持「单用户本机进程」形态**（桌面端就是；多用户共享一个 pptx-service 时，
-按用户 provision 的平台密钥会有串用风险）。
+**不许记住上一次的配置**（dev-board#2863）：早先有一层进程级兜底（`set_active_model_config()`），
+给拿不到请求体的深层调用点用。用户能换 AI 账户以后，它会让换账户后的请求继续用上一个账户的密钥、扣上一家的钱，
+所以已删除。子线程和 `services/image_editability/factories.py` 的 `create_*` 工厂需要 AI 时，一律由调用方
+把取好的 `ai_service` 传进去；re-vendor 时不要把兜底加回来。
 
-**不带 model_config 的端点**：`/refine/outline`、`/pages/{id}/edit/image` 主后端目前不下发配置，
-靠上面的进程级兜底工作——正常流程它们一定跟在生成之后，配置已经在。
-只有「pptx-service 在生成之后重启、再单独调修改类端点」这一种情形会退回本服务自己的配置并报缺 key，
-要彻底闭合就在 `PptxServiceClient.refineOutline` / `editPageImage` 也带上 `model_config`。
+**不带 model_config 的端点**：`/pages/{id}/edit/image` 等单页修改、PPT 翻新和风格提取仍无参调
+`get_ai_service()`，走本服务自己的配置（产品内没有配置入口，会报缺 key）。主后端目前不调用这些端点；
+要接入时必须同时下发并消费 `model_config`。
 
 **丢掉这层定制的表现**：大纲阶段直接 `ValueError: GOOGLE_API_KEY ... is required`
 （`backend/services/ai_providers/__init__.py` 的 `_get_provider_config`，默认 provider 见 `config.py` 的

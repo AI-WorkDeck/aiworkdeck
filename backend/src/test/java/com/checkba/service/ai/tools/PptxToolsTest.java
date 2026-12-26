@@ -59,6 +59,25 @@ class PptxToolsTest {
                 pptxTools.buildModelConfig("qwen/qwen3.8-max").getTextModel());
     }
 
+    /** Refining an outline must run on the account that is active now, so its config goes with the request. */
+    @Test
+    void refineOutlineSendsTheCurrentModelConfig() throws Exception {
+        when(chatModelFactory.resolveEffectiveModelId("model-now")).thenReturn("model-now");
+        when(projectFileRepository.existsByProjectIdAndMetaJsonContaining(eq(1L), contains("svc-1"))).thenReturn(true);
+        when(pptxServiceClient.refineOutline(anyString(), anyString(), anyString(), any()))
+                .thenReturn(new cn.hutool.json.JSONObject().set("pages", new cn.hutool.json.JSONArray()));
+        ToolContextHolder.set(new ToolContext(1L, "c", 1L, "model-now"));
+        try {
+            pptxTools.pptx_outline("refine", null, "zh", "svc-1", "add a page");
+        } finally {
+            ToolContextHolder.clear();
+        }
+        var config = org.mockito.ArgumentCaptor.forClass(PptxServiceClient.ModelConfig.class);
+        verify(pptxServiceClient).refineOutline(eq("svc-1"), eq("add a page"), eq("zh"), config.capture());
+        org.junit.jupiter.api.Assertions.assertEquals("model-now", config.getValue().getTextModel());
+        org.junit.jupiter.api.Assertions.assertEquals("sk-test", config.getValue().getApiKey());
+    }
+
     @Test
     void domesticPptUsesScopedGatewayAndBailianImageModel() {
         when(chatModelFactory.resolveProvider()).thenReturn(AiModelProperties.Provider.AWD_CLOUD);

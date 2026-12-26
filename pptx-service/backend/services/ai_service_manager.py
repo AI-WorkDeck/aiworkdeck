@@ -53,11 +53,6 @@ _cache_lock = Lock()
 # 逐页取，不缓存等于每页新建一个 OpenAI 客户端。
 _dynamic_service_cache: Dict[tuple, AIService] = {}
 
-# 最近一次收到的 model_config。深层调用点（task_manager 子线程、
-# image_editability/factories.py 的 create_* 工厂）拿不到请求体，只能靠这个进程级兜底。
-# 也正因为它是进程级的，pptx-service 必须保持「单用户本机进程」形态（桌面端就是如此）。
-_active_model_config: Optional[Dict[str, Any]] = None
-
 
 def _get_cached_text_provider(model: str) -> TextProvider:
     """
@@ -109,16 +104,6 @@ def _model_config_key(model_config: Dict[str, Any]) -> tuple:
         json.dumps(model_config.get('image_provider_routing'), sort_keys=True),
         json.dumps(model_config.get('image_modalities')),
     )
-
-
-def set_active_model_config(model_config: Optional[Dict[str, Any]]) -> None:
-    """
-    [checkba] 兼容旧调用方的空操作：不再在进程级缓存上一次请求的 model_config，
-    避免切换账户后后续请求误沿用旧账户密钥（dev-board#2863）。
-    """
-    global _active_model_config
-    with _cache_lock:
-        _active_model_config = None
 
 
 def create_ai_service_with_config(model_config: Dict[str, Any]) -> AIService:
@@ -185,8 +170,8 @@ def get_ai_service(force_new: bool = False, model_config: Optional[Dict[str, Any
 
     Args:
         force_new: If True, forces creation of a new instance (useful for testing)
-        model_config: [checkba] 主后端下发的动态模型配置。请求没带时用最近一次下发的
-            配置兜底（见 _active_model_config），两者都没有才走本服务自己的单例配置。
+        model_config: [checkba] 主后端下发的动态模型配置。只对本次调用有效，
+            绝不沿用上一次的；没带就走本服务自己的单例配置。
 
     Returns:
         AIService singleton instance with cached providers
@@ -263,8 +248,7 @@ def clear_ai_service_cache():
         with _cache_lock:
             _text_provider_cache.clear()
             _image_provider_cache.clear()
-            # [checkba] 动态实例也要清（密钥/地址改了旧客户端还在用）；
-            # 但 _active_model_config 保留——它是主后端的下发口径，不是本服务的缓存。
+            # [checkba] 动态实例也要清（密钥/地址改了旧客户端还在用）
             _dynamic_service_cache.clear()
             logger.info("Provider cache cleared")
 

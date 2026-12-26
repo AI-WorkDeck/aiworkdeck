@@ -77,7 +77,8 @@ public class OwnAiController {
                     LangText.of("请明确指定要切换的 AI 账户类型", "Specify the target AI provider explicitly"));
         }
         Object rawProvider = body.get("provider");
-        if (rawProvider != null && !(rawProvider instanceof String)) {
+        // Only an explicit null means Official AI; a blank string must not switch who pays.
+        if (rawProvider != null && !(rawProvider instanceof String s && !s.isBlank())) {
             return badRequest(OwnAiSelection.REASON_UNKNOWN_PROVIDER,
                     LangText.of("不支持的 AI 账户类型", "Unsupported AI provider"));
         }

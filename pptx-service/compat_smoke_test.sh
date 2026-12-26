@@ -126,9 +126,9 @@ custom_grep() {
 
 MC_HINT="re-vendor 漏移植，AI PPT 会在大纲阶段抛 GOOGLE_API_KEY is required，详见 UPGRADE_CHECKBA.md"
 custom_grep "model_config → AIService 工厂"       "def create_ai_service_with_config" backend/services/ai_service_manager.py 1 "$MC_HINT"
-custom_grep "进程级模型配置兜底"                   "def set_active_model_config"       backend/services/ai_service_manager.py 1 "$MC_HINT"
-custom_grep "大纲/描述/图片三端点消费 model_config" "set_active_model_config"           backend/controllers/project_controller.py 3 "$MC_HINT"
-custom_grep "可编辑导出消费 model_config"          "set_active_model_config"           backend/controllers/export_controller.py 1 "$MC_HINT"
+custom_grep "大纲/描述/图片/改大纲消费 model_config" "get_ai_service(model_config=model_config)" backend/controllers/project_controller.py 4 "$MC_HINT"
+custom_grep "可编辑导出下发 model_config"          "model_config=model_config"         backend/controllers/export_controller.py 1 "$MC_HINT"
+custom_grep "可编辑导出任务消费 model_config"      "get_ai_service(model_config=model_config)" backend/services/task_manager.py 1 "$MC_HINT"
 
 # 以下四项在 2026-09-09 之前不在定制清单里，也没有任何源码级防线（dev-board 上游许可备忘
 # 第 1.3 节点名）。补进来，避免下一次 re-vendor 再静默丢掉。

@@ -60,11 +60,11 @@ class OwnAiErrorClassifierTest {
 
     @Test
     void aiFailureNoticesMapsEveryOwnAiReasonToValidExistingNoticeKey() {
-        assertEquals("modelKeyInvalid", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.DEEPSEEK, Reason.NO_KEY)));
-        assertEquals("modelKeyInvalid", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.DEEPSEEK, Reason.INVALID_KEY)));
-        assertEquals("modelKeyInvalid", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.CLAUDE, Reason.NO_ACCESS)));
-        assertEquals("regionBlocked", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.OPENAI, Reason.REGION)));
-        assertEquals("quotaExhausted", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.DEEPSEEK, Reason.NO_BALANCE)));
+        assertEquals("unknown", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.DEEPSEEK, Reason.NO_KEY)));
+        assertEquals("unknown", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.DEEPSEEK, Reason.INVALID_KEY)));
+        assertEquals("unknown", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.CLAUDE, Reason.NO_ACCESS)));
+        assertEquals("unknown", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.OPENAI, Reason.REGION)));
+        assertEquals("unknown", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.DEEPSEEK, Reason.NO_BALANCE)));
         assertEquals("rateLimited", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.OPENAI, Reason.RATE_LIMITED)));
         assertEquals("serverError", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.CLAUDE, Reason.BUSY)));
         assertEquals("networkUnreachable", AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.CUSTOM, Reason.UNREACHABLE)));
@@ -77,6 +77,10 @@ class OwnAiErrorClassifierTest {
         for (Reason reason : Reason.values()) {
             String key = AiFailureNotices.keyFor(null, new OwnAiException(OwnAiProvider.DEEPSEEK, reason));
             assertNotNull(AiFailureNotices.text(key), "Notice text must exist for key: " + key);
+            assertFalse(AiFailureNotices.isQuotaKey(key), "own balance is not the official balance: " + reason);
+            for (String text : AiFailureNotices.everyForm(key)) {
+                assertFalse(text.contains("AI WorkDeck"), reason + " must not point to the official AI: " + text);
+            }
         }
     }
 }

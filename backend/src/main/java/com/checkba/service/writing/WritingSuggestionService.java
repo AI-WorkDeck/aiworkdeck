@@ -80,6 +80,8 @@ public class WritingSuggestionService {
         final boolean[] reviewApproved=new boolean[2];
         int automaticRequests,automaticUsageReports;
         boolean automaticMissingUsage;
+        /** Fixed when the automatic request starts: switching accounts midway must not move its usage. */
+        volatile boolean automaticOwnAccount;
         ScheduledFuture<?> deadline;
         Job(String mode,Snapshot snapshot) { this.mode=mode; this.snapshot=snapshot; }
         void cancel(String state) {
@@ -218,6 +220,7 @@ public class WritingSuggestionService {
         }
         try {
             boolean ownAccount=ownAiActive();
+            j.automaticOwnAccount=ownAccount;
             if(ownAccount) {
                 List<String> reviewers=ownAiRouting.automaticReviewModels();
                 if(reviewers.size()<2) {
@@ -389,7 +392,7 @@ public class WritingSuggestionService {
         });
     }
     private boolean recordAutomaticUsage(Job j,String modelId,dev.langchain4j.model.output.TokenUsage tokens) {
-        if(tokens!=null && !ownAiActive()) try {
+        if(tokens!=null && !j.automaticOwnAccount) try {
             usage.recordUsage(j.snapshot.projectId(),j.snapshot.userId(),modelId,tokens,null);
         } catch(Exception e) {
             synchronized(j) { j.usageStatus="reporting_failed"; }
