@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Không lưu được. Tệp trước đó không bị thay đổi. Hãy giữ tài liệu đang mở và hoàn tác chỉnh sửa cuối cùng trước khi lưu lại, hoặc sao chép nội dung sang tài liệu mới.",
   officeToolNames: {
     "deadline_compute": "Tính thời hạn",
     "listAttachedFiles": "Liệt kê tệp đính kèm lượt này",

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Не удалось сохранить. Предыдущий файл не изменён. Оставьте документ открытым и отмените последнее изменение перед повторным сохранением или скопируйте содержимое в новый документ.",
   officeToolNames: {
     "deadline_compute": "Рассчитать срок",
     "listAttachedFiles": "Список вложений текущего запроса",

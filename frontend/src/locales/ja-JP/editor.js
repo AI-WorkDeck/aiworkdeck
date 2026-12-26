@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "保存できませんでした。以前のファイルは変更されていません。文書を開いたまま、直前の編集を元に戻して再度保存するか、内容を新しい文書にコピーしてください。",
   officeToolNames: {
     "deadline_compute": "法定期限を計算",
     "listAttachedFiles": "このターンの添付一覧",

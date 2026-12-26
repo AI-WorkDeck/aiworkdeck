@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "सहेजा नहीं जा सका। पिछली फ़ाइल में कोई बदलाव नहीं हुआ है। दस्तावेज़ खुला रखें और दोबारा सहेजने से पहले अंतिम संपादन पूर्ववत करें, या सामग्री को नए दस्तावेज़ में कॉपी करें।",
   officeToolNames: {
     "deadline_compute": "समय-सीमा की गणना",
     "listAttachedFiles": "इस चरण के संलग्नक सूचीबद्ध करें",
