@@ -356,9 +356,18 @@ public class MemoryDocumentService {
 
     /** 本人在这个案件里要照做的：本案的在前，新的在前。律师在记忆页改过的，以改过的为准。 */
     public List<Kept> kept(Long userId, Long projectId) {
+        return keptPages(userId, projectId).stream().map(p -> new Kept(p.text(), "project".equals(p.scope())))
+                .collect(java.util.stream.Collectors.toMap(Kept::text, k -> k, (a, b) -> a, LinkedHashMap::new)).values().stream().limit(MAX_KEPT).toList();
+    }
+
+    /** 「AI 记住的」页上的一条，连同它在哪、哪一版。 */
+    public record KeptPage(String spaceId, String scope, String path, long revision, String text, LocalDateTime date, boolean writable) {}
+
+    /** 全部，不去重：页面上要看得到、删得掉每一份。本案的在前，新的在前。 */
+    public List<KeptPage> keptPages(Long userId, Long projectId) {
         if (userId == null) return List.of();
         return required(FirstCreate.run(transactions, () -> {
-            List<Kept> out = new ArrayList<>();
+            List<KeptPage> out = new ArrayList<>();
             List<MemorySpaceView> spacesHere = new ArrayList<>(listLocalSpaces(userId, projectId));
             Collections.reverse(spacesHere);
             for (MemorySpaceView space : spacesHere) {
@@ -367,12 +376,48 @@ public class MemoryDocumentService {
                 documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.id()).stream()
                         .filter(d -> d.getPath().startsWith(KEPT))
                         .sorted(Comparator.comparing(MemoryDocument::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
-                        .map(d -> new Kept(com.checkba.service.ai.memory.MemoryManager.cleanMemoryValue(d.getContent())
-                                .replaceFirst("^#\\s+", "").strip(), "project".equals(space.scope())))
+                        .map(d -> keptPage(d, space))
                         .filter(k -> !k.text().isEmpty()).forEach(out::add);
             }
-            return out.stream().collect(java.util.stream.Collectors.toMap(Kept::text, k -> k, (a, b) -> a, LinkedHashMap::new)).values().stream().limit(MAX_KEPT).toList();
+            return out;
         }));
+    }
+
+    private static KeptPage keptPage(MemoryDocument d, MemorySpaceView space) {
+        return new KeptPage(space.id(), space.scope(), d.getPath(), d.getRevision(),
+                com.checkba.service.ai.memory.MemoryManager.cleanMemoryValue(d.getContent()).replaceFirst("^#\\s+", "").strip(), d.getUpdatedAt(), space.writable());
+    }
+
+    /** 本人的空间与本案的空间；不问团队 / 律所，不出网。 */
+    public List<MemorySpaceView> localSpaces(Long userId, Long projectId) {
+        requireUser(userId);
+        return required(FirstCreate.run(transactions, () -> listLocalSpaces(userId, projectId)));
+    }
+
+    /** 挪到另一个空间：那边写好、这边删掉，要么都成要么都不成。date 为空就算今天说的。 */
+    public MemoryFileView moveKept(Long userId, KeptPage from, String toSpaceId, String content, LocalDateTime date) {
+        return required(FirstCreate.run(transactions, () -> {
+            delete(userId, from.spaceId(), from.path(), from.revision());
+            return dated(write(userId, toSpaceId, from.path(), content, 0), toSpaceId, date);
+        }));
+    }
+
+    /** 撤销删除：原来的字、原来的日期。之后又变过的不动。 */
+    public MemoryFileView restoreKept(Long userId, String spaceId, String path, long revision, LocalDateTime date) {
+        return required(FirstCreate.run(transactions, () -> {
+            requireLocalAccess(userId, spaceId, true);
+            MemoryDocument gone = documents.findLockedBySpaceIdAndPath(spaceId, path)
+                    .filter(d -> d.isDeleted() && d.getRevision() == revision && path.startsWith(KEPT))
+                    .orElseThrow(() -> conflict(LangText.of("记忆文件已发生变化，请刷新后重试", "Memory file has changed; please refresh and try again")));
+            return dated(write(userId, spaceId, path, gone.getContent(), 0), spaceId, date);
+        }));
+    }
+
+    private MemoryFileView dated(MemoryFileView written, String spaceId, LocalDateTime date) {
+        if (date == null) return written;
+        MemoryDocument document = documents.findBySpaceIdAndPath(spaceId, written.path()).orElseThrow();
+        document.setUpdatedAt(date);
+        return toView(documents.saveAndFlush(document), true, true);
     }
 
     /** 每轮注入的索引快照；组织列表只请求一次，详细主题文件仍由工具按需读取。 */

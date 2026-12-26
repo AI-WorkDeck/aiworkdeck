@@ -98,6 +98,24 @@ export function formatProfileDate(value, localeOverride) {
   }
 }
 
+/** 只到哪一天：「12月27日」，跨年带年份；各语言都按公历。 */
+export function formatDay(value, now = new Date(), localeOverride) {
+  const d = value instanceof Date ? value : parseLocalOrIsoDate(value)
+  if (!d) return ''
+  const locale = currentUiLocale(localeOverride)
+  if (locale.toLowerCase().startsWith('zh')) {
+    return d.getFullYear() === now.getFullYear()
+      ? `${d.getMonth() + 1}月${d.getDate()}日`
+      : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+  }
+  try {
+    const options = { calendar: 'gregory', month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }
+    return new Intl.DateTimeFormat(locale, options).format(d)
+  } catch (_) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+  }
+}
+
 /**
  * 项目概览「动态」与「AI 对话」时间：本机自然格式（「今天 22:31」「昨天 09:05」「12月20日 22:31」），
  * 与「消息中心」「交办」一致，不露原始 ISO 时间戳（Round-6 P1 #2）。
@@ -114,20 +132,7 @@ export function formatActivityTime(value, now = new Date(), localeOverride) {
   if (sameDay(d, yesterday)) {
     return tr('assignments.time.yesterday', { time }, `昨天 ${time}`)
   }
-  const locale = currentUiLocale(localeOverride)
-  let day
-  if (locale.toLowerCase().startsWith('zh')) {
-    day = d.getFullYear() === now.getFullYear()
-      ? `${d.getMonth() + 1}月${d.getDate()}日`
-      : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
-  } else {
-    try {
-      const options = { month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }
-      day = new Intl.DateTimeFormat(locale, options).format(d)
-    } catch (_) {
-      day = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
-    }
-  }
+  const day = formatDay(d, now, localeOverride)
   return tr('assignments.time.dateTime', { date: day, time }, `${day} ${time}`)
 }
 
