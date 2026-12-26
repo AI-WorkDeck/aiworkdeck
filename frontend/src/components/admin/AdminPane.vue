@@ -102,62 +102,52 @@
           scroll-y
           class="config-scroll"
         >
-          <SettingsSection :title="$t('admin.aiSectionTitle')" >
-              <!-- 2026-08-21 起产品只有官方版：AI 一律走平台 Credits 通道（AWD_CLOUD），
-                   供应商单选、OpenRouter 自备 Key、本地 Ollama 三块都不再在界面上出现
-                   （后端三档枚举与设置键原样保留）。老用户以前切过别的档位时，
-                   这里给一条提示 + 一键切回；否则整块不渲染。 -->
-              <view v-if="legacyProvider" class="awd-set-note warn">
-                <text class="awd-set-note-title">{{ $t('admin.legacyProviderTitle') }}</text>
-                <text>{{ $t('admin.legacyProviderBody') }}</text>
-                <text class="platform-link" @tap="switchToOfficialChannel">{{ $t('admin.switchToOfficialChannel') }}</text>
-              </view>
+          <OwnAiAccountsSection
+            :focus-provider="ownAiFocusProvider"
+            @active-changed="onOwnAiActiveChanged"
+            @availability-changed="ownAiAvailable = $event"
+          >
+            <template #official-models>
+              <SettingsSection :title="ownAiAvailable ? '' : $t('admin.aiSectionTitle')">
+                  <!-- 老用户以前切过旧版供应商时，这里给一条提示 + 一键切回；否则整块不渲染。 -->
+                  <view v-if="legacyProvider" class="awd-set-note warn">
+                    <text class="awd-set-note-title">{{ $t('admin.legacyProviderTitle') }}</text>
+                    <text>{{ $t('admin.legacyProviderBody') }}</text>
+                    <text class="platform-link" @tap="switchToOfficialChannel">{{ $t('admin.switchToOfficialChannel') }}</text>
+                  </view>
 
-              <!-- 模型选择。清单唯一来源是后端模型目录（GET /api/ai/models）——
-                   历史上前端硬编码过两份互不同步的清单，结果是「后端加模型用户看不到、
-                   前端加模型被工厂静默回落默认模型」。
-                   系统提示词的 OLLAMA / GEMINI 两个 tab 已随 v1 对话通道移除：
-                   唯一读者是已删的 AiChatService，对四条通道本来就全部失效。
-                   模型下拉是官方版里用户唯一还能选的 AI 参数。 -->
-              <view v-if="legacyProvider" class="section-divider"></view>
-              <view class="section-header-inline">
-                  <text class="section-title-sm">{{ $t('admin.modelSelectionTitle') }}</text>
-              </view>
-              <!-- Q3：没登录时就地给「登录」，不再让人去找不存在的「右上角」 -->
-              <view v-if="modelCatalogNeedsSignIn" class="field-note field-note-warn catalog-signin">
-                <text>{{ $t('admin.catalogNeedsSignIn') }}</text>
-                <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
-              </view>
-              <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
-              <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('defaultModel')"
-                  :value="modelIndex('defaultModel')"
-                  @change="onModelPick('defaultModel', $event)"
-                />
-              </SettingsRow>
-              <SettingsRow :label="$t('admin.auxModelLabel')" :hint="$t('admin.auxModelNote')">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('auxModel')"
-                  :value="modelIndex('auxModel')"
-                  @change="onModelPick('auxModel', $event)"
-                />
-              </SettingsRow>
-              <SettingsRow :label="$t('admin.subagentModelLabel')" :hint="$t('admin.subagentModelNote')">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('subagentModel')"
-                  :value="modelIndex('subagentModel')"
-                  @change="onModelPick('subagentModel', $event)"
-                />
-              </SettingsRow>
+                  <view v-if="legacyProvider" class="section-divider"></view>
+                  <view v-if="!ownAiAvailable" class="section-header-inline">
+                      <text class="section-title-sm">{{ $t('admin.modelSelectionTitle') }}</text>
+                  </view>
+                  <!-- Q3：没登录时就地给「登录」，不再让人去找不存在的「右上角」 -->
+                  <view v-if="modelCatalogNeedsSignIn" class="field-note field-note-warn catalog-signin">
+                    <text>{{ $t('admin.catalogNeedsSignIn') }}</text>
+                    <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
+                  </view>
+                  <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
+                  <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('defaultModel')"
+                      :value="modelIndex('defaultModel')"
+                      @change="onModelPick('defaultModel', $event)"
+                    />
+                  </SettingsRow>
+                  <!-- 收成「默认模型」与「后台小任务」两行；已保存的 form.ai.subagentModel 仍随 loadConfig/handleSave 原样保留生效 -->
+                  <SettingsRow :label="$t('admin.ownAi.auxTaskLabel')" :hint="$t('admin.ownAi.auxTaskHint')">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('auxModel')"
+                      :value="modelIndex('auxModel')"
+                      @change="onModelPick('auxModel', $event)"
+                    />
+                  </SettingsRow>
+              </SettingsSection>
+            </template>
+          </OwnAiAccountsSection>
 
-              <view class="section-divider"></view>
-              <view class="section-header-inline">
-                  <text class="section-title-sm">{{ $t('chat.builtinWorkflowsFoldEntry') }}</text>
-              </view>
+          <SettingsSection :title="$t('chat.builtinWorkflowsFoldEntry')">
               <text class="field-note">
                 {{ $t('chat.builtinWorkflowsSub') }}
               </text>
@@ -169,8 +159,8 @@
           <!-- 扫描件识别（OCR）：属于 AI 功能，原先误放在「账户与余额」里 -->
           <OcrRoutingSettings ref="ocrRouting" :key="'ocr-routing-' + identityCurrentId" />
 
-          <!-- 保存按钮 -->
-          <view class="fixed-footer">
+          <!-- 保存按钮（仅在官方 AI 模式下需要保存官方模型下拉；自备账户模型即时保存） -->
+          <view v-if="!ownAiActiveProvider" class="fixed-footer">
             <button
               class="btn-save"
               type="primary"
@@ -1144,6 +1134,7 @@ import PersonalSettingsPanel from '@/components/userprofile/PersonalSettingsPane
 import TeamPanel from '@/components/admin/TeamPanel.vue'
 import FirmAuditLogPanel from '@/components/admin/FirmAuditLogPanel.vue'
 import OcrRoutingSettings from '@/components/admin/OcrRoutingSettings.vue'
+import OwnAiAccountsSection from '@/components/admin/OwnAiAccountsSection.vue'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import McpConnectionsPanel from '@/components/admin/McpConnectionsPanel.vue'
 import ExternalDependenciesPanel from '@/components/admin/ExternalDependenciesPanel.vue'
@@ -1220,6 +1211,7 @@ export default {
     DocGeneratorSetting,
     VaultLocationSetting,
     OcrRoutingSettings,
+    OwnAiAccountsSection,
     UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
     McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
@@ -1367,6 +1359,8 @@ export default {
       // 前端不许再自己硬编码任何模型清单。
       modelCatalog: null,
       modelCatalogError: '',
+      ownAiAvailable: false,
+      ownAiActiveProvider: null,
       // 对话框在本机选的模型（ai_selected_model）。聊天每轮按它发，优先于默认模型（巡检 1203-1530）
       composerModelId: '',
       modelCatalogNeedsSignIn: false,
@@ -1566,11 +1560,15 @@ export default {
         month: usage.month || '',
       })
     },
-    // 后端回来的 activeProvider 不是官方通道（老用户以前切过 OLLAMA / OPENROUTER）。
+    // 后端回来的 activeProvider 不是官方通道也不是用户自己的 AI 账户（dev-board#2863）。
     // '' 是还没拉到，不算旧设置。
     legacyProvider() {
       const p = this.form.ai.activeProvider
-      return !!p && p !== 'AWD_CLOUD'
+      return !!p && p !== 'AWD_CLOUD' && p !== 'OWN_ACCOUNT'
+    },
+    ownAiFocusProvider() {
+      const svc = String(this.initialService || '')
+      return svc.startsWith('own-ai:') ? svc.slice('own-ai:'.length) : ''
     },
     // 已同意 = 本次刚勾选，或服务端有记录且本次没撤回
     crossBorderConsented() {
@@ -1677,7 +1675,10 @@ export default {
     // 两者不一致时把对话框的实际选择一并写出来，看设置页核对费用的人才拿得到真话。
     defaultModelHint() {
       const lines = []
-      if (this.catalogDefaultModel) lines.push(this.$t('admin.effectiveDefaultModel', { model: this.catalogDefaultModel }))
+      if (this.catalogDefaultModel) {
+        const defHit = this.catalogModels.find((m) => m.id === this.catalogDefaultModel)
+        lines.push(this.$t('admin.effectiveDefaultModel', { model: (defHit && defHit.name) || this.catalogDefaultModel }))
+      }
       const picked = this.composerModelId
       if (picked === 'auto') {
         lines.push(this.$t('admin.composerAutoOverride'))
@@ -1854,6 +1855,14 @@ export default {
         const el = c && (c.$el || c)
         if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: 'smooth' })
       }, 120))
+    },
+    onOwnAiActiveChanged({ active } = {}) {
+      const prev = this.ownAiActiveProvider
+      this.ownAiActiveProvider = active || null
+      if (prev !== this.ownAiActiveProvider) {
+        this.loadConfig()
+        this.loadModelCatalog()
+      }
     },
     // 自己的名字：邮箱、手机号、免登占位名都不当名字显示，与顶栏同一条规则、同一个兜底（dev-board#2054）
     shownName(name) {

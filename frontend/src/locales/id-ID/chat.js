@@ -676,5 +676,12 @@ export default {
   "pptRetryConfirmTitle": "Buat ulang hanya slide yang kurang",
   "pptRetryConfirmBody": "Slide tanpa gambar digambar ulang (slide tersebut ditagih lagi). Presentasi yang sudah lengkap disimpan sebagai file baru dengan \"(completed)\" pada namanya. File asli tidak diubah.",
   "pptRetrySavedAsNew": "Disimpan sebagai file baru; file asli \"{original}\" tidak diubah.",
-  "pptRetryStartFailed": "Pembuatan ulang tidak dapat dimulai: {message}"
+  "pptRetryStartFailed": "Pembuatan ulang tidak dapat dimulai: {message}",
+  officialImageRetryTitle: "Lengkapi slide yang kurang dengan AI resmi",
+  officialImageRetryBody: "Dengan akun {provider} Anda sendiri, pembuatan gambar di sini belum didukung. Gunakan AI resmi kali ini saja untuk melengkapi slide yang kurang pada presentasi ini?",
+  officialImageUseOnceLabel: "Gunakan AI resmi kali ini (dipotong dari saldo)",
+  officialImageUseOnceDesc: "Konten permintaan ini akan dikirim ke AI resmi; hanya berlaku untuk kali ini",
+  officialImageSwitchLabel: "Ganti akun",
+  officialImageSwitchDesc: "Membuka Pengaturan agar Anda memilih sendiri; belum ada yang diubah sekarang",
+  officialImagePermitInvalid: "Izin sekali pakai untuk AI resmi sudah tidak berlaku. Silakan mulai lagi.",
 }

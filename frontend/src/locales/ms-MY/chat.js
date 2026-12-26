@@ -676,5 +676,12 @@ export default {
   "pptRetryConfirmTitle": "Jana semula slaid yang tiada sahaja",
   "pptRetryConfirmBody": "Slaid tanpa gambar akan dilukis semula (slaid tersebut dicaj sekali lagi). Persembahan yang lengkap disimpan sebagai fail baharu dengan \"(completed)\" pada namanya. Fail asal tidak diubah.",
   "pptRetrySavedAsNew": "Disimpan sebagai fail baharu; fail asal \"{original}\" tidak diubah.",
-  "pptRetryStartFailed": "Penjanaan semula tidak dapat dimulakan: {message}"
+  "pptRetryStartFailed": "Penjanaan semula tidak dapat dimulakan: {message}",
+  officialImageRetryTitle: "Lengkapkan slaid yang hilang dengan AI rasmi",
+  officialImageRetryBody: "Dengan akaun {provider} anda sendiri, penjanaan imej di sini belum disokong buat masa ini. Gunakan AI rasmi kali ini sahaja untuk melengkapkan slaid yang hilang?",
+  officialImageUseOnceLabel: "Gunakan AI rasmi kali ini (ditolak daripada baki)",
+  officialImageUseOnceDesc: "Kandungan permintaan ini akan dihantar ke AI rasmi; sah untuk kali ini sahaja",
+  officialImageSwitchLabel: "Tukar akaun",
+  officialImageSwitchDesc: "Membuka Tetapan supaya anda pilih sendiri; tiada apa yang diubah sekarang",
+  officialImagePermitInvalid: "Kebenaran sekali guna untuk AI rasmi ini tidak lagi sah. Sila mulakan semula.",
 }

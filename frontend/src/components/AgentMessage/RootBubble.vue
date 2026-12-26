@@ -216,9 +216,10 @@
         <!-- X7：这一轮失败了——目录文案 + 重试/登录 + 详情；原始错误只在详情里 -->
         <!-- X39：长回答中途断开（非停止、非工具半途、文档没变、续写没连败两次）时多一个「继续」 -->
         <AwdInlineError v-if="bubble.errorNotice" class="bubble-error-notice" :error="errorShown"
-          :actionable="isLatest || bubble.errorNotice.action === 'signIn' || bubble.errorNotice.action === 'reconnect' || bubble.errorNotice.action === 'topUp'"
+          :actionable="isLatest || bubble.errorNotice.action === 'signIn' || bubble.errorNotice.action === 'reconnect' || bubble.errorNotice.action === 'topUp' || bubble.errorNotice.action === 'openAiSettings' || bubble.errorNotice.action === 'switchAccount' || bubble.errorNotice.action === 'switchModel' || !!bubble.errorNotice.secondaryAction"
           :lead-action="continueOffered ? { key: 'continue', title: $t('errors.actions.continueTooltip') } : null"
-          @lead="$emit('continue-answer')" @retry="$emit('retry-failed')" @sign-in="signInForAi" @reconnect="reconnectForAi" />
+          @lead="$emit('continue-answer')" @retry="$emit('retry-failed')" @sign-in="signInForAi" @reconnect="reconnectForAi"
+          @open-ai-settings="p => $emit('open-ai-settings', p)" @switch-account="p => $emit('switch-account', p)" @switch-model="$emit('switch-model')" />
     </div>
   </div>
 </template>
@@ -268,7 +269,7 @@ const props = defineProps({
   reviewStates: { type: Object, default: () => ({}) }
 })
 
-const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action'])
+const emit = defineEmits(['open-artifact-tab', 'approve', 'message-action', 'answer-question', 'regenerate', 'retry-failed', 'continue-answer', 'open-review', 'stop-generation', 'open-file', 'reading-interaction', 'consent-accepted', 'file-action', 'open-ai-settings', 'switch-account', 'switch-model'])
 const fileAction = (action, file, event) => emit('file-action', { action, file: { fileId: file.fileId, name: file.fileName }, anchor: event.currentTarget })
 
 // X39：「继续」是否出现，以及断开提示用哪一句（可续写 / 又断开了 / 普通）

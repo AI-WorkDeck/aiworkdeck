@@ -676,5 +676,12 @@ export default {
   "pptRetryConfirmTitle": "إعادة إنشاء الشرائح الناقصة فقط",
   "pptRetryConfirmBody": "ستُرسم الشرائح التي لا صورة لها من جديد (وتُحتسب تكلفتها مرة أخرى). يُحفظ العرض المكتمل في ملف جديد يُضاف إلى اسمه \"(completed)\". لا يتغير الملف الأصلي.",
   "pptRetrySavedAsNew": "حُفظ في ملف جديد؛ لم يتغير الملف الأصلي \"{original}\".",
-  "pptRetryStartFailed": "تعذر بدء إعادة الإنشاء: {message}"
+  "pptRetryStartFailed": "تعذر بدء إعادة الإنشاء: {message}",
+  officialImageRetryTitle: "استكمال الشرائح الناقصة بالذكاء الاصطناعي الرسمي",
+  officialImageRetryBody: "باستخدام حساب {provider} الخاص بك، لا يمكن إنشاء الصور هنا حاليًا. هل تريد استخدام الذكاء الاصطناعي الرسمي هذه المرة لاستكمال الشرائح الناقصة في هذا العرض؟",
+  officialImageUseOnceLabel: "استخدام الذكاء الاصطناعي الرسمي هذه المرة (يُخصم من الرصيد)",
+  officialImageUseOnceDesc: "سيُرسل محتوى هذا الطلب إلى الذكاء الاصطناعي الرسمي؛ صالح لهذه المرة فقط",
+  officialImageSwitchLabel: "تبديل الحساب",
+  officialImageSwitchDesc: "يفتح الإعدادات لتختار بنفسك؛ لن يتغير شيء الآن",
+  officialImagePermitInvalid: "انتهت صلاحية إذن الذكاء الاصطناعي الرسمي لهذه المرة. يُرجى البدء من جديد.",
 }

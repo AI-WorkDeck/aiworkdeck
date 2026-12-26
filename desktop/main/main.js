@@ -145,6 +145,7 @@ function configureBackendSupervision(startupFailed = false) {
   if (startupFailed && (!services.isOwned('backend') || !services.ports.backend)) return
   backendSupervisor = new BackendSupervisor(services, (health, verifiedLaunch) => {
     if (health.ok && verifiedLaunch) recordBackendBoot(true, verifiedLaunch)
+    if (health.ok && verifiedLaunch) ownAiAccounts().backendReady().catch((e) => console.error('[own-ai]', e.code || e.name))
     logDesktopEvent('backend-health', health)
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('checkba:backend-health-changed', health)
@@ -1837,6 +1838,23 @@ ipcMain.handle('checkba:prefs-set', async (_evt, payload) => {
     return { ok: false, message: String(e && e.message ? e.message : e) }
   }
 })
+
+// The user's own AI accounts (dev-board#2863): encrypted on this computer, handed to our backend child in memory.
+let ownAi = null
+function ownAiAccounts() {
+  if (!ownAi) {
+    const { createOwnAiAccounts, systemSecretStore } = require('./own-ai/accounts')
+    const { requestOwnedBackend } = require('./services/backend-service')
+    ownAi = createOwnAiAccounts({
+      dir: path.join(require('./awd-home').dataDir(), 'credentials'),
+      secretStore: systemSecretStore(),
+      control: (method, route, body) => requestOwnedBackend(services, method, route, body)
+    })
+  }
+  return ownAi
+}
+require('./own-ai/accounts').registerOwnAiIpc(ipcMain, ownAiAccounts,
+  (event) => !!mainWindow && event.senderFrame === mainWindow.webContents.mainFrame)
 
 // 剪贴板「暂停记录」（dev-board#1713）：停掉系统轮询 + 应用内 copy 推送，并落 prefs
 ipcMain.handle('checkba:clipboard-get-paused', () => ({ ok: true, paused: clipboardCapturePaused === true }))
