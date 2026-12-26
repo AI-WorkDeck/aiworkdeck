@@ -151,10 +151,15 @@ public class MemoryDocumentService {
         if (organizations.handles(spaceId)) {
             return organizations.write(requireUser(userId), spaceId, path, content, expectedRevision);
         }
-        return required(FirstCreate.run(transactions, () -> {
+        List<MemoryEntry> before = new ArrayList<>(1);
+        MemoryFileView saved = required(FirstCreate.run(transactions, () -> {
+            before.clear();
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
+            documents.findBySpaceIdAndPath(spaceId, path).flatMap(this::cardSource).ifPresent(before::add);
             return writeLocal(access.space(), userId, path, content, expectedRevision, null);
         }));
+        before.forEach(this::takeOutOfCoreCard); // 同样的内容还在时，那边不动
+        return saved;
     }
 
     public void delete(Long userId, String spaceId, String path, long expectedRevision) {
@@ -164,12 +169,14 @@ public class MemoryDocumentService {
             organizations.delete(requireUser(userId), spaceId, path, expectedRevision);
             return;
         }
+        List<MemoryEntry> gone = new ArrayList<>(1);
         transactions.executeWithoutResult(status -> {
             LocalAccess access = requireLocalAccess(userId, spaceId, true);
             beginReduction(access.space());
             MemoryDocument document = documents.findLockedBySpaceIdAndPath(spaceId, path)
                     .filter(d -> !d.isDeleted()).orElseThrow(() -> bad(LangText.of("记忆文件不存在", "Memory file not found")));
             checkRevision(document, expectedRevision);
+            cardSource(document).ifPresent(gone::add);
             document.setDeleted(true);
             document.setRevision(document.getRevision() + 1);
             document.setModifiedBy(userId);
@@ -180,6 +187,28 @@ public class MemoryDocumentService {
             }
             refreshIndex(access.space(), userId, true);
         });
+        gone.forEach(this::takeOutOfCoreCard);
+    }
+
+    /** 这份文件背后那条项目级记忆（改动前的样子）；它在核心信息卡上抄过一份。 */
+    private Optional<MemoryEntry> cardSource(MemoryDocument document) {
+        if (document.isDeleted() || document.getSourceMemoryUid() == null) return Optional.empty();
+        return legacyEntries.findFirstByUid(document.getSourceMemoryUid())
+                .filter(e -> e.getProjectId() != null && (e.getScope() == null || MemoryEntry.MemoryScope.PROJECT.equals(e.getScope())))
+                .map(e -> MemoryEntry.builder().projectId(e.getProjectId()).memoryKey(e.getMemoryKey()).memoryValue(e.getMemoryValue()).build());
+    }
+
+    private void takeOutOfCoreCard(MemoryEntry before) {
+        com.checkba.service.ai.memory.MemoryManager manager = memoryManager == null ? null : memoryManager.getIfAvailable();
+        if (manager != null) manager.takeOutOfCoreCard(before.getProjectId(), before.getMemoryKey(), before.getMemoryValue());
+    }
+
+    private org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.memory.MemoryManager> memoryManager;
+
+    /** MemoryManager 也依赖本服务：用到时才取，断开环。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setMemoryManager(org.springframework.beans.factory.ObjectProvider<com.checkba.service.ai.memory.MemoryManager> memoryManager) {
+        this.memoryManager = memoryManager;
     }
 
     public String download(Long userId, String spaceId, String path) {
@@ -271,6 +300,7 @@ public class MemoryDocumentService {
             Long key=personal?entry.getUserId():entry.getProjectId();
             if(key!=null)beginReduction(personal?"user":"project",String.valueOf(key));
         });
+        Optional<MemoryEntry> gone = documents.findBySourceMemoryUid(sourceMemoryUid).flatMap(this::cardSource);
         documents.findBySourceMemoryUid(sourceMemoryUid).filter(d -> !d.isDeleted()).ifPresent(d -> {
             MemoryDocumentSpace space=spaces.findById(d.getSpaceId()).orElseThrow();
             beginReduction(space);
@@ -281,6 +311,19 @@ public class MemoryDocumentService {
             refreshIndex(space, null, true);
         });
         legacyEntries.findFirstByUid(sourceMemoryUid).ifPresent(legacyEntries::delete);
+        gone.ifPresent(before -> afterCommit(() -> takeOutOfCoreCard(before)));
+    }
+
+    /** 核心信息卡在自己的事务里改：要等这里的删除提交了，才看得出来源没有了。 */
+    private static void afterCommit(Runnable work) {
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            work.run();
+            return;
+        }
+        org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { work.run(); }
+                });
     }
 
     /** 每轮注入的索引快照；组织列表只请求一次，详细主题文件仍由工具按需读取。 */

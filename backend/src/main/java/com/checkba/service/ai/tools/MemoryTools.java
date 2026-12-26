@@ -65,6 +65,24 @@ public class MemoryTools implements AgentToolComponent {
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
+    private com.checkba.service.ai.memory.MatterNames matterNames;
+
+    @Autowired(required = false)
+    public void setMatterNames(com.checkba.service.ai.memory.MatterNames matterNames) {
+        this.matterNames = matterNames;
+    }
+
+    /** 要写进个人记忆的话里属于本案的词（dev-board#2816）；没有就是空。 */
+    private java.util.Optional<String> onlyThisMatter(String text, String before) {
+        return matterNames == null ? java.util.Optional.empty()
+                : matterNames.foundIn(ProjectContextHolder.getProjectIdAsLong(), text, before);
+    }
+
+    private static String keptInMatter(String word) {
+        return "\n内容里有本案的「" + word + "」，所以没有存进个人记忆，改存在本案：只在本案有效，别的案件不会用到。"
+                + "告诉用户时照此说，不要说以后所有案件都这样。如果其中也有对所有案件都成立的写法，去掉本案的名称与编号后另存一条。";
+    }
+
     /**
      * 保存结构化记忆
      */
@@ -101,6 +119,11 @@ public class MemoryTools implements AgentToolComponent {
         // 用户级/通用知识不强依赖项目上下文，其余作用域必须有项目ID
         boolean projectFree = MemoryEntry.MemoryScope.USER.equals(normalizedScope)
                 || MemoryEntry.MemoryScope.GLOBAL.equals(normalizedScope);
+        String matterWord = projectFree ? onlyThisMatter(key + "\n" + value, null).orElse(null) : null;
+        if (matterWord != null) {
+            normalizedScope = MemoryEntry.MemoryScope.PROJECT;
+            projectFree = false;
+        }
         if (projectId == null && !projectFree) {
             return "错误：无法获取当前项目ID，请确保在项目上下文中使用此工具。";
         }
@@ -139,7 +162,8 @@ public class MemoryTools implements AgentToolComponent {
             MemoryTier tier = MemoryTier.fromScopeAndType(normalizedScope, type);
 
             return String.format("✓ 记忆已保存\n- 层级: %s (%s)\n- 类型: %s\n- 作用域: %s\n- 关键词: %s\n- 受保护: %s",
-                    tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否");
+                    tier.code(), tier.labelZh(), type, normalizedScope, key, isProtected ? "是" : "否")
+                    + (matterWord == null ? "" : keptInMatter(matterWord));
         } catch (Exception e) {
             log.error("Failed to save memory: {}", LogSafe.why(e), LogSafe.trace(e));
             return "错误：保存记忆时出错: " + e.getMessage();
@@ -417,8 +441,15 @@ public class MemoryTools implements AgentToolComponent {
         try {
             MemorySpaceView space = resolveDocumentSpace(scope);
             requireWritable(space);
+            String word = "user".equals(space.scope()) ? onlyThisMatter(path + "\n" + content, currentText(space, path)).orElse(null) : null;
+            if (word != null) {
+                space = resolveDocumentSpace("project");
+                requireWritable(space);
+                path = freePath(space, path);
+                expectedRevision = 0;
+            }
             MemoryFileView file = memoryDocumentService.write(currentUser(), space.id(), path, content, expectedRevision);
-            return "✓ 记忆已保存: " + file.path() + " revision=" + file.revision();
+            return "✓ 记忆已保存: " + file.path() + " revision=" + file.revision() + (word == null ? "" : keptInMatter(word));
         } catch (Exception e) {
             return documentError("写入记忆文件", e);
         }
@@ -446,6 +477,11 @@ public class MemoryTools implements AgentToolComponent {
             String replacement = newText == null ? "" : newText;
             String content = current.content().substring(0, first) + replacement
                     + current.content().substring(first + oldText.length());
+            String word = "user".equals(space.scope()) ? onlyThisMatter(replacement, current.content()).orElse(null) : null;
+            if (word != null) {
+                return "错误：没有修改。新文字里有本案的「" + word + "」，不能写进个人记忆（所有案件都会用到）。"
+                        + "这一条用 save_memory(scope=project) 存到本案。";
+            }
             MemoryFileView updated = memoryDocumentService.write(
                     currentUser(), space.id(), path, content, expectedRevision);
             return "✓ 记忆已编辑: " + updated.path() + " revision=" + updated.revision();
@@ -485,6 +521,26 @@ public class MemoryTools implements AgentToolComponent {
                     }
                     return space;
                 }).orElseThrow(() -> new IllegalStateException("该记忆空间暂不可用"));
+    }
+
+    /** 这个路径现在的正文；没有就是空串。 */
+    private String currentText(MemorySpaceView space, String path) {
+        try {
+            String text = memoryDocumentService.read(currentUser(), space.id(), path).content();
+            return text == null ? "" : text;
+        } catch (RuntimeException notFound) {
+            return "";
+        }
+    }
+
+    /** 本案里同名的已经有了就换个名字，不覆盖原来的。 */
+    private String freePath(MemorySpaceView space, String path) {
+        java.util.Set<String> taken = memoryDocumentService.listFiles(currentUser(), space.id()).stream()
+                .map(f -> f.path().toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
+        String stem = path.toLowerCase(java.util.Locale.ROOT).endsWith(".md") ? path.substring(0, path.length() - 3) : path;
+        String free = path;
+        for (int n = 2; taken.contains(free.toLowerCase(java.util.Locale.ROOT)); n++) free = stem + "-" + n + ".md";
+        return free;
     }
 
     private static void requireWritable(MemorySpaceView space) {

@@ -19,6 +19,11 @@ public interface ProjectFileTextCacheRepository extends JpaRepository<ProjectFil
 
     void deleteByFileId(Long fileId);
 
+    /** 一个项目里读过的文件正文。 */
+    @Query("SELECT c.textContent FROM ProjectFileTextCache c WHERE c.fileId IN "
+            + "(SELECT f.id FROM ProjectFile f WHERE f.projectId = :projectId AND f.isDeleted = false) ORDER BY c.id DESC")
+    List<String> findTextsOfProject(@org.springframework.data.repository.query.Param("projectId") Long projectId, Pageable pageable);
+
     /**
      * 总量超限时的淘汰候选：最旧的若干行。
      *

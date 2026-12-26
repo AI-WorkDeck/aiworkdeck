@@ -145,6 +145,15 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
     List<MemoryEntry> findByProjectIdAndMemoryKeyIn(@Param("projectId") Long projectId,
                                                      @Param("memoryKeys") java.util.Collection<String> memoryKeys);
 
+    /** 项目级（不含文件、对话）的记忆，按名称找：核心信息卡逐行对来源用（dev-board#2816）。 */
+    @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND TRIM(m.memoryKey) IN :keys " +
+           "AND (m.scope IS NULL OR m.scope = 'project')")
+    List<MemoryEntry> findProjectLevelByKeys(@Param("projectId") Long projectId, @Param("keys") java.util.Collection<String> keys);
+
+    @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND m.memoryType = 'reference' " +
+           "AND (m.scope IS NULL OR m.scope = 'project')")
+    List<MemoryEntry> findProjectLevelReferences(@Param("projectId") Long projectId);
+
     /** Markdown 文档派生索引与 Git 同步按跨机器稳定 uid 对接。 */
     java.util.Optional<MemoryEntry> findFirstByUid(String uid);
 

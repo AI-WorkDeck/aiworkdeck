@@ -1,0 +1,362 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.memory;
+
+import com.checkba.model.entity.MemoryDocument;
+import com.checkba.model.entity.MemoryEntry;
+import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectFile;
+import com.checkba.model.entity.ProjectFileTextCache;
+import com.checkba.model.entity.ProjectMemory;
+import com.checkba.model.entity.ProjectProfileField;
+import com.checkba.repository.MemoryDocumentRepository;
+import com.checkba.repository.MemoryDocumentSpaceRepository;
+import com.checkba.repository.MemoryEntryRepository;
+import com.checkba.repository.ProjectFileRepository;
+import com.checkba.repository.ProjectFileTextCacheRepository;
+import com.checkba.repository.ProjectMemoryRepository;
+import com.checkba.repository.ProjectProfileFieldRepository;
+import com.checkba.repository.ProjectRepository;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.ai.context.ProjectContextHolder;
+import com.checkba.service.ai.memory.document.MemoryDocumentService;
+import com.checkba.service.ai.memory.document.MemoryFileView;
+import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
+import com.checkba.service.ai.memory.document.MemorySpaceView;
+import com.checkba.service.ai.tools.MemoryTools;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
+import dev.langchain4j.store.embedding.EmbeddingStore;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/** dev-board#2816：一个案件里的事留在那个案件；删掉或改掉的记忆不再使用。真 H2，不套外层事务。 */
+@DataJpaTest(properties = "spring.jpa.database-platform=org.hibernate.dialect.H2Dialect")
+@Import({MemoryDocumentService.class, MemoryManager.class, MatterNames.class})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class MemoryStaysInItsMatterTest {
+
+    private static final AtomicLong USERS = new AtomicLong(8160);
+
+    @Autowired private MemoryManager manager;
+    @Autowired private MemoryDocumentService pages;
+    @Autowired private MatterNames names;
+    @Autowired private ProjectRepository projects;
+    @Autowired private MemoryEntryRepository entries;
+    @Autowired private MemoryDocumentRepository documents;
+    @Autowired private MemoryDocumentSpaceRepository spaces;
+    @Autowired private ProjectMemoryRepository cards;
+    @Autowired private ProjectProfileFieldRepository profiles;
+    @Autowired private ProjectFileRepository files;
+    @Autowired private ProjectFileTextCacheRepository texts;
+    @MockBean private ProjectMemberService members;
+    @MockBean private MemoryOrganizationGateway organizations;
+    @MockBean private com.checkba.service.UserClock clock;
+    @MockBean private EmbeddingModel embeddings;
+    @MockBean(name = "memoryEmbeddingStore") private EmbeddingStore<TextSegment> store;
+
+    private Long user;
+    private Project matter;
+    private MemoryTools tools;
+
+    @BeforeEach
+    void aLawyerWithOneMatter() {
+        when(organizations.listSpaces(anyLong())).thenReturn(List.of());
+        when(members.hasReadPermission(any(), any())).thenReturn(true);
+        when(members.hasWritePermission(any(), any())).thenReturn(true);
+        user = USERS.incrementAndGet();
+        matter = project("蓝橙文化诉前沟通（远帆印务）", "BLANK");
+        matter.setListedCompanyName("委托客户"); // 律所收案没填客户时的占位
+        matter = projects.saveAndFlush(matter);
+        tools = new MemoryTools(manager, mock(ProjectMemoryExtractor.class), mock(AgenticRetriever.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(tools, "memoryDocumentService", pages);
+        tools.setMatterNames(names);
+        in(matter);
+    }
+
+    @AfterEach
+    void clear() {
+        ProjectContextHolder.clear();
+    }
+
+    // ---- 删掉、改掉的不再使用 ----
+
+    @Test
+    void aDeletedMemoryLeavesTheCard() {
+        tools.save_memory("decision", "付款方案", "分三期，首期 61,000 元", true, "project", null);
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        tools.save_memory("fact", "交货日期", "2026年12月24日", false, "project", null);
+        tools.save_memory("reference", "定作人解除权", "《民法典》第七百八十七条", false, "project", null);
+        tools.save_memory("fact", "交易金额", "215000元", false, "project", null);
+        assertEquals(4, card().toCoreContext().lines().filter(l -> l.startsWith("  - ")).count(), card().toCoreContext());
+        assertTrue(card().toCoreContext().contains("第七百八十七条") && card().toCoreContext().contains("交易金额: 215000"));
+
+        for (String title : List.of("付款方案", "对接人", "交货日期", "定作人解除权", "交易金额")) delete(title);
+
+        assertEquals("", card().toCoreContext());
+        assertEquals("", cards.findByProjectId(matter.getId()).orElseThrow().toCoreContext(), "not only hidden: gone from the database");
+    }
+
+    @Test
+    void aChangedMemoryLeavesTheCardAndTheOthersStay() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        tools.save_memory("fact", "办公地点", "三楼", false, "project", null);
+        MemoryFileView page = page("对接人");
+        pages.write(user, space("project").id(), page.path(), page.content().replace("赵一", "钱二"), page.revision());
+
+        assertFalse(card().toCoreContext().contains("赵一"), card().toCoreContext());
+        assertTrue(card().toCoreContext().contains("办公地点: 三楼"));
+        assertFalse(cards.findByProjectId(matter.getId()).orElseThrow().toCoreContext().contains("赵一"));
+    }
+
+    @Test
+    void savingAPageWithoutAChangeKeepsTheCard() {
+        tools.save_memory("decision", "付款方案", "分三期，首期 61,000 元", true, "project", null);
+        MemoryFileView page = page("付款方案");
+        pages.write(user, space("project").id(), page.path(), page.content(), page.revision());
+        assertTrue(card().toCoreContext().contains("61,000"));
+    }
+
+    @Test
+    void theSameFactInAnotherMemoryStays() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        MemoryEntry again = MemoryEntry.builder().projectId(matter.getId()).userId(user).memoryType("fact")
+                .memoryKey("对接人").memoryValue("赵一").scope("project").build();
+        entries.save(again);
+        delete("对接人");
+        assertTrue(card().toCoreContext().contains("赵一"));
+    }
+
+    @Test
+    void aDeletionFromAnotherComputerLeavesTheCard() {
+        tools.save_memory("decision", "付款方案", "分三期，首期 61,000 元", true, "project", null);
+        tools.save_memory("fact", "交易金额", "215000元", false, "project", null);
+        for (String title : List.of("付款方案", "交易金额")) {
+            pages.tombstoneSourceAndDeleteLegacy(documents.findBySpaceIdAndPath(space("project").id(), page(title).path()).orElseThrow().getSourceMemoryUid());
+        }
+        assertEquals("", cards.findByProjectId(matter.getId()).orElseThrow().toCoreContext());
+    }
+
+    /** 以前的版本删掉记忆时没有动核心信息卡：更新后第一次启动清掉，启动前读到的也已经滤掉。 */
+    @Test
+    void whatWasDeletedBeforeTheUpdateIsGoneAfterIt() {
+        tools.save_memory("decision", "付款方案", "分三期，首期 61,000 元", true, "project", null);
+        tools.save_memory("fact", "交易金额", "215000元", false, "project", null);
+        tools.save_memory("reference", "解除", "《民法典》第七百八十七条", false, "project", null);
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        ProjectMemory before = cards.findByProjectId(matter.getId()).orElseThrow();
+        for (String title : List.of("付款方案", "交易金额", "解除")) delete(title);
+        ProjectMemory old = cards.findByProjectId(matter.getId()).orElseThrow();
+        old.setCheckConclusions(before.getCheckConclusions());
+        old.setKeyVariables(before.getKeyVariables());
+        old.setLegalRefs(before.getLegalRefs());
+        old.setTransactionAmount(before.getTransactionAmount());
+        cards.save(old);
+        assertFalse(card().toCoreContext().contains("61,000"), "filtered on reading, even before the cleanup ran");
+
+        SystemSettingService settings = mock(SystemSettingService.class);
+        CoreCardCleanup cleanup = new CoreCardCleanup(settings, cards, spaces, documents, manager);
+        cleanup.run(null);
+
+        ProjectMemory now = cards.findByProjectId(matter.getId()).orElseThrow();
+        assertTrue(now.getCheckConclusions().isEmpty());
+        assertTrue(now.getLegalRefs().isEmpty());
+        assertNull(now.getTransactionAmount());
+        assertEquals(Map.of("对接人", "赵一"), now.getKeyVariables());
+        verify(settings).set(CoreCardCleanup.DONE, "true");
+
+        when(settings.get(CoreCardCleanup.DONE, null)).thenReturn("true");
+        MemoryDocumentRepository untouched = mock(MemoryDocumentRepository.class);
+        new CoreCardCleanup(settings, cards, spaces, untouched, manager).run(null);
+        verifyNoInteractions(untouched);
+    }
+
+    /** 0.38.2 及以前由对话抽取写的几行没有来源可对，留着，不猜。 */
+    @Test
+    void linesThatNeverHadASourceStay() {
+        cards.save(ProjectMemory.builder().projectId(matter.getId()).projectName("旧名").transactionAmount(new BigDecimal("100"))
+                .keyDates(Map.of("日期1", "2026年1月5日")).legalRefs(List.of("《公司法》第十六条"))
+                .parties(List.of(Map.of("role", "甲方", "name", "旧甲方"))).build());
+        new CoreCardCleanup(mock(SystemSettingService.class), cards, spaces, documents, manager).run(null);
+        String kept = card().toCoreContext();
+        for (String line : List.of("旧名", "交易金额: 100", "2026年1月5日", "《公司法》第十六条", "旧甲方")) assertTrue(kept.contains(line), kept);
+    }
+
+    // ---- 程序自己学到的 ----
+
+    @Test
+    void whatTheProgramLearnedCanBeSeenChangedAndDeletedOnThePageOfTheMatter() {
+        com.checkba.service.ai.harness.HarnessEvolutionService learner =
+                new com.checkba.service.ai.harness.HarnessEvolutionService(pages, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(learner, "localMode", true);
+        var learned = learner.evaluateTurnEvolution("c", user, matter.getId(), "写一封信", null,
+                List.of("以后都用小四号，页边距两厘米"), List.of()).orElseThrow();
+        Project other = project("青禾食品运输争议", "BLANK");
+        String matterSpace = space("project").id();
+
+        MemoryFileView page = pages.listFiles(user, matterSpace).stream().filter(f -> f.path().equals(learned.memoryPath())).findFirst().orElseThrow();
+        assertTrue(page.writable());
+        assertTrue(pages.read(user, matterSpace, page.path()).content().contains("页边距两厘米"));
+        assertTrue(pages.contextIndexes(user, matter.getId(), 16_000).contains(page.path()));
+        assertFalse(pages.contextIndexes(user, other.getId(), 16_000).contains(page.path()));
+
+        MemoryFileView changed = pages.write(user, matterSpace, page.path(), "# 字号\n\n用小四号", page.revision());
+        assertEquals("# 字号\n\n用小四号", pages.read(user, matterSpace, page.path()).content());
+        assertTrue(pages.contextIndexes(user, matter.getId(), 16_000).contains("用小四号"));
+
+        pages.delete(user, matterSpace, page.path(), changed.revision());
+        assertTrue(pages.listFiles(user, matterSpace).stream().noneMatch(f -> f.path().equals(page.path())));
+        assertFalse(pages.contextIndexes(user, matter.getId(), 16_000).contains("小四号"));
+        assertTrue(manager.retrieveMemories(matter.getId(), "小四号", null, 5).isEmpty());
+    }
+
+    // ---- 带本案名称的不进个人记忆 ----
+
+    @Test
+    void aRuleNamingTheClientIsKeptInTheMatter() {
+        for (String rule : List.of("蓝橙文化的函都要有编号行", "编号写「蓝橙函〔 〕号」", "给远帆印务有限公司的信用贵公司")) {
+            String answer = tools.save_memory("preference", "函件写法", rule, false, "user", null);
+            assertTrue(answer.contains("作用域: project") && answer.contains("只在本案有效") && answer.contains("没有存进个人记忆"), answer);
+        }
+        assertTrue(entries.findByUserIdAndScopeIn(user, List.of("user", "global")).stream().allMatch(MemoryManager::isIndexDocumentEntry));
+        Project other = project("青禾食品运输争议", "BLANK");
+        assertFalse(pages.contextIndexes(user, other.getId(), 16_000).contains("蓝橙"));
+        assertTrue(pages.contextIndexes(user, matter.getId(), 16_000).contains("蓝橙"));
+    }
+
+    @Test
+    void aHabitWithoutNamesStaysPersonal() {
+        for (String rule : List.of("函件一律用「贵公司」", "金额后写大写，例如 5,000 元（大写：伍仟元整）", "合同审查先看违约责任", "法律意见书末尾写保留条款", "写给委托客户的信先说结论")) {
+            String answer = tools.save_memory("preference", rule, rule, false, "user", null);
+            assertTrue(answer.contains("作用域: user") && !answer.contains("本案"), answer);
+        }
+        ProjectContextHolder.setProjectId(null);
+        assertTrue(tools.save_memory("preference", "称谓", "蓝橙文化的函用贵公司", false, "user", null).contains("作用域: user"),
+                "outside a matter there is no matter to keep it in");
+    }
+
+    @Test
+    void namesComeFromTheProfileAndFromFilesToo() {
+        Project unnamed = project("新项目", "BLANK");
+        ProjectProfileField client = new ProjectProfileField();
+        client.setProjectId(unnamed.getId());
+        client.setFieldKey("client");
+        client.setFieldValue("山栀科技有限公司");
+        client.setSource("user");
+        client.setUid(java.util.UUID.randomUUID().toString());
+        profiles.save(client);
+        ProjectFile file = new ProjectFile();
+        file.setProjectId(unnamed.getId());
+        file.setName("概要.txt");
+        file.setIsFolder(false);
+        file.setSortOrder(0);
+        file.setUserId(user);
+        file.setFileType("txt");
+        file.setIsDeleted(false);
+        file = files.save(file);
+        ProjectFileTextCache text = new ProjectFileTextCache();
+        text.setFileId(file.getId());
+        text.setSource(ProjectFileTextCache.SOURCE_TEXT);
+        text.setTextContent("我方客户：某某。对方：雾港物流有限公司。");
+        text.setTextChars(20);
+        text.setFileMtime(1L);
+        text.setFileSize(1L);
+        text.setCreatedAt(java.time.LocalDateTime.now());
+        texts.save(text);
+        in(unnamed);
+        assertTrue(tools.save_memory("preference", "用语", "山栀不让写违约", false, "user", null).contains("作用域: project"));
+        assertTrue(tools.save_memory("preference", "用语2", "写给雾港的函语气客气", false, "global", null).contains("作用域: project"));
+        assertTrue(tools.save_memory("preference", "案号", "引用时写（2026）京01民初123号", false, "user", null).contains("作用域: project"));
+        assertTrue(tools.save_memory("preference", "引用", "引用司法解释写法释〔2020〕17号", false, "user", null).contains("作用域: user"));
+    }
+
+    @Test
+    void aPageForPersonalMemoryIsRedirectedAndNothingIsOverwritten() {
+        tools.memory_write("project", "topics/style.md", "# 本案原有的", 0);
+        String answer = tools.memory_write("user", "topics/style.md", "# 写法\n\n蓝橙文化的函都要有编号行", 0);
+        assertTrue(answer.contains("只在本案有效"), answer);
+        assertEquals("# 本案原有的", pages.read(user, space("project").id(), "topics/style.md").content());
+        assertTrue(pages.read(user, space("project").id(), "topics/style-2.md").content().contains("编号行"));
+        assertTrue(pages.listFiles(user, space("user").id()).stream().noneMatch(f -> f.path().startsWith("topics/")));
+    }
+
+    /** 用户以前学到的规则不动：里面本来就有名称的个人页照样能改别处，但不能再加进新的本案名称。 */
+    @Test
+    void personalPagesWrittenEarlierAreLeftAlone() {
+        MemoryFileView page = pages.write(user, space("user").id(), "topics/old.md", "# 旧规则\n\n蓝橙的函写编号。用贵司", 0);
+        assertTrue(tools.memory_edit("user", "topics/old.md", "用贵司", "用贵公司", page.revision()).startsWith("✓"));
+        String refused = tools.memory_edit("user", "topics/old.md", "用贵公司", "给远帆用贵公司", page.revision() + 1);
+        assertTrue(refused.startsWith("错误") && refused.contains("scope=project"), refused);
+        assertEquals("# 旧规则\n\n蓝橙的函写编号。用贵公司", pages.read(user, space("user").id(), "topics/old.md").content());
+        String whole = tools.memory_write("user", "topics/old.md", "# 旧规则\n\n蓝橙的函写编号。先说结论", page.revision() + 1);
+        assertTrue(whole.startsWith("✓") && !whole.contains("本案"), whole);
+        assertTrue(pages.read(user, space("user").id(), "topics/old.md").content().endsWith("先说结论"));
+    }
+
+    @Test
+    void namesAreTakenApartSensibly() {
+        assertTrue(of("Acme v. Globex Ltd").containsAll(List.of("Acme", "Globex")));
+        assertTrue(of("北京远山科技有限公司与上海明河贸易有限公司买卖合同纠纷").containsAll(List.of("远山", "明河")));
+        for (String general : List.of("合同审查", "劳动争议", "法律意见书", "新建项目", "Contract review", "股权转让项目")) {
+            assertTrue(of(general).stream().allMatch(general::equals), general + " → " + of(general));
+        }
+    }
+
+    private static java.util.Set<String> of(String matterName) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        MatterNames.addMatterName(out, matterName);
+        return out;
+    }
+
+    private Project project(String name, String type) {
+        Project p = new Project();
+        p.setName(name);
+        p.setProjectType(type);
+        p.setUserId(user);
+        p.setListedCompanyName("");
+        p.setTargetCompanyName("");
+        return projects.saveAndFlush(p);
+    }
+
+    private void in(Project p) {
+        ProjectContextHolder.setUserId(user);
+        ProjectContextHolder.setProjectId(String.valueOf(p.getId()));
+    }
+
+    private ProjectMemory card() {
+        return manager.getProjectMemory(matter.getId()).orElseThrow();
+    }
+
+    private MemorySpaceView space(String scope) {
+        return pages.listSpaces(user, ProjectContextHolder.getProjectIdAsLong()).stream().filter(s -> scope.equals(s.scope())).findFirst().orElseThrow();
+    }
+
+    private MemoryFileView page(String title) {
+        MemoryDocument found = documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space("project").id()).stream()
+                .filter(d -> title.equals(d.getTitle())).findFirst().orElseThrow();
+        return pages.read(user, space("project").id(), found.getPath());
+    }
+
+    private void delete(String title) {
+        MemoryFileView page = page(title);
+        pages.delete(user, space("project").id(), page.path(), page.revision());
+    }
+}

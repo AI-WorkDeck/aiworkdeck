@@ -58,11 +58,10 @@ import java.util.regex.Pattern;
  *     区分 {@code INVARIANT}（工具/格式/范围不变式）与 {@code DOMAIN}（法律/业务领域规则），自动写入
  *     {@link MemoryDocumentService} 的 {@code topics/harness-evo-<id>.md}，通过 frontmatter
  *     {@code description:} 挂接至 {@code remember.md} 索引钩子，下一轮起自动注入上下文尾部。</li>
- *   <li><b>静默自动判定与升格（Autonomous Scope &amp; Skill Promotion）</b>：
- *     不在聊天气泡中弹出打扰用户的三选一卡片；由后端自动判定规则属于当前项目专属（{@code project}）
- *     还是跨项目个人全局（{@code user}），并在满足领域可复用条件时自动升格为专属 Skill（写入
- *     {@code skills/user-evo-<id>/{skill.yml, prompt.md, prompt.en.md}} 并触发 {@link SkillRegistry#rescan()}），
- *     同时保留管理接口与记忆面板供事后查阅或回滚。</li>
+ *   <li><b>只留在当前案件（dev-board#2816）</b>：自动学到的一律写进当前项目的记忆，不判断「是不是通用」。
+ *     要用到所有案件、要变成专属 Skill（写入 {@code skills/user-evo-<id>/{skill.yml, prompt.md, prompt.en.md}}
+ *     并触发 {@link SkillRegistry#rescan()}），只由律师自己选（{@link #switchScope}、{@link #promoteToSkill}）。
+ *     不在案件里的对话不学。</li>
  * </ol>
  */
 @Service
@@ -145,6 +144,13 @@ public class HarnessEvolutionService {
 
     /** true only on the desktop, where one person uses the instance; elsewhere nothing is learned. */
     private boolean localMode;
+
+    private com.checkba.repository.ProjectRepository projects;
+
+    @Autowired(required = false)
+    void setProjects(com.checkba.repository.ProjectRepository projects) {
+        this.projects = projects;
+    }
 
     @Autowired
     void decideMode(org.springframework.core.env.Environment environment) {
@@ -343,10 +349,15 @@ public class HarnessEvolutionService {
         if (!localMode || conversationId == null) {
             return Optional.empty();
         }
+        // 程序自己学到的只留在当前案件（dev-board#2816）；不在案件里的对话没有地方留，就不存
+        if (projectId == null || (projects != null
+                && projects.findById(projectId).map(com.checkba.model.entity.Project::isHiddenWorkspace).orElse(false))) {
+            return Optional.empty();
+        }
 
         // 优先级 1：回退重发对比信号（用户最明确的显式纠偏）
         if (isRollbackCorrection(rollbackSignal, initialUserInstruction)) {
-            return Optional.of(createFromRollback(
+            return Optional.ofNullable(createFromRollback(
                     conversationId, userId, projectId, rollbackSignal, initialUserInstruction.trim()));
         }
 
@@ -357,7 +368,7 @@ public class HarnessEvolutionService {
                     .map(String::trim)
                     .toList();
             if (!nonBlank.isEmpty()) {
-                return Optional.of(createFromSteer(
+                return Optional.ofNullable(createFromSteer(
                         conversationId, userId, projectId, initialUserInstruction, nonBlank));
             }
         }
@@ -369,7 +380,7 @@ public class HarnessEvolutionService {
                     .filter(a -> a != null && isEvolvableSelfHealing(a, initialUserInstruction))
                     .toList();
             if (!domainAdaptations.isEmpty()) {
-                return Optional.of(createFromSelfHealing(
+                return Optional.ofNullable(createFromSelfHealing(
                         conversationId, userId, projectId, initialUserInstruction, domainAdaptations));
             }
         }
@@ -454,7 +465,7 @@ public class HarnessEvolutionService {
                 userId,
                 SIGNAL_ROLLBACK_CORRECTION,
                 category,
-                inferOptimalScope(correctiveInstruction, category, projectId),
+                SCOPE_PROJECT,
                 title,
                 beforeSummary,
                 afterSummary,
@@ -496,7 +507,7 @@ public class HarnessEvolutionService {
                 userId,
                 SIGNAL_STEER_INTERJECTION,
                 category,
-                inferOptimalScope(combinedContext, category, projectId),
+                SCOPE_PROJECT,
                 title,
                 beforeSummary,
                 afterSummary,
@@ -535,7 +546,7 @@ public class HarnessEvolutionService {
                 userId,
                 SIGNAL_SELF_HEALING_RECOVERY,
                 category,
-                inferOptimalScope(initialInstruction, category, projectId),
+                SCOPE_PROJECT,
                 title,
                 beforeSummary,
                 afterSummary,
@@ -566,6 +577,9 @@ public class HarnessEvolutionService {
         String path = "topics/harness-evo-" + id.substring(4) + ".md";
         String markdown = buildMemoryMarkdown(title, signalType, category, beforeSummary, afterSummary, actionableRule);
         MemoryWriteOutcome writeOutcome = writeToMemorySpace(userId, projectId, scope, path, markdown, 0L);
+        if (memoryDocumentService != null && userId != null && writeOutcome.spaceId().startsWith("local-")) {
+            return null; // 本案存不进去就不学：不改存个人记忆，也不出「已记入」的卡片
+        }
 
         HarnessEvolutionRecord record = new HarnessEvolutionRecord(
                 id,
@@ -592,35 +606,7 @@ public class HarnessEvolutionService {
                 CURRENT_ASSISTANT_MESSAGE.get());
         store(record);
 
-        // 自动判断并升格技能：无需打扰用户手动点击按钮，当规则判定为跨项目全局（user）且属于可复用领域规范（DOMAIN）时，
-        // 自动沉淀并注册到 SkillRegistry。
-        if (shouldAutoPromoteToSkill(record)) {
-            try {
-                return promoteToSkill(
-                        userId,
-                        record.id(),
-                        record.suggestedSkillName(),
-                        record.suggestedSkillTriggers(),
-                        record.actionableRule(),
-                        record.verificationPolicy());
-            } catch (Exception e) {
-                log.warn("Auto-promote skill skipped for evolution {}: {}", record.id(), e.getMessage());
-            }
-        }
         return record;
-    }
-
-    private boolean shouldAutoPromoteToSkill(HarnessEvolutionRecord record) {
-        if (skillRegistry == null || record == null) {
-            return false;
-        }
-        // 自愈信号的规则是 Harness 固定处方模板（如「停止盲目重试，调用 ask_user」），不是用户给的领域知识：
-        // 只留记忆记录（面板里可查、可手动升格），不自动注册成会按触发词激活的技能
-        return !SIGNAL_SELF_HEALING_RECOVERY.equals(record.signalType())
-                && SCOPE_USER.equalsIgnoreCase(record.scope())
-                && CATEGORY_DOMAIN.equalsIgnoreCase(record.category())
-                && record.suggestedSkillTriggers() != null
-                && !record.suggestedSkillTriggers().isEmpty();
     }
 
     /**
@@ -856,11 +842,6 @@ public class HarnessEvolutionService {
             Optional<MemorySpaceView> target = spaces.stream()
                     .filter(s -> effectiveScope.equalsIgnoreCase(s.scope()) && s.available() && s.writable() && s.id() != null)
                     .findFirst();
-            if (target.isEmpty()) {
-                target = spaces.stream()
-                        .filter(s -> SCOPE_USER.equalsIgnoreCase(s.scope()) && s.available() && s.writable() && s.id() != null)
-                        .findFirst();
-            }
             if (target.isPresent()) {
                 MemorySpaceView space = target.get();
                 long revToUse = expectedRevision;
@@ -919,47 +900,6 @@ public class HarnessEvolutionService {
             }
         }
         dir.delete();
-    }
-
-    /**
-     * 自动判断进化规则的最佳作用域（{@code user} 跨项目全局 vs {@code project} 当前项目专属），无需打扰用户手动选择：
-     * <ul>
-     *   <li>若指令包含显式全局/跨项目/通用规范标记（如「所有项目」「以后所有」「一律」「默认」「专项规范」「审查规范」），自动归入 {@code user}；</li>
-     *   <li>若指令绑定当前项目的具体案件材料或当事主体（如《…》具体文件名、扩展名、「本案」「这份」「补充协议」「甲方」「乙方」等），自动归入 {@code project}；</li>
-     *   <li>其余通用表述、排版、工作流与领域审查习惯，默认归入 {@code user} 跨项目全局生效。</li>
-     * </ul>
-     */
-    static String inferOptimalScope(@Nullable String text, String category, @Nullable Long projectId) {
-        if (projectId == null) {
-            return SCOPE_USER;
-        }
-        if (text == null || text.isBlank()) {
-            return SCOPE_PROJECT;
-        }
-        String normalized = text.toLowerCase(Locale.ROOT);
-        List<String> globalMarkers = List.of(
-                "所有项目", "跨项目", "全局", "以后所有", "以后每次", "以后一律",
-                "每次都", "一律", "默认", "专项规范", "审查规范", "工作流规范",
-                "all projects", "across projects", "globally", "by default");
-        for (String marker : globalMarkers) {
-            if (normalized.contains(marker)) {
-                return SCOPE_USER;
-            }
-        }
-        if (normalized.matches(".*《[^》]+》.*")
-                || normalized.matches(".*\\.(docx|doc|pdf|xlsx|xls|pptx|ppt)\\b.*")) {
-            return SCOPE_PROJECT;
-        }
-        List<String> projectBoundMarkers = List.of(
-                "本案", "这个案子", "该案", "本合同", "这份", "该份", "该项目", "当前项目", "这个项目",
-                "补充协议", "附件", "甲方", "乙方", "原告", "被告", "目标公司", "标的公司",
-                "this case", "this contract", "this project");
-        for (String marker : projectBoundMarkers) {
-            if (normalized.contains(marker)) {
-                return SCOPE_PROJECT;
-            }
-        }
-        return SCOPE_USER;
     }
 
     static String classifyCategory(String text) {
