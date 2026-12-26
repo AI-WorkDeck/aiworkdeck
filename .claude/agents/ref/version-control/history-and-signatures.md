@@ -181,4 +181,4 @@ userId 未知时的纯 ref 快照，`remoteAheadBySelf` 恒 false（不谎称是
 
 **前端「提交历史」标签页**：`frontend/src/components/version/CommitHistoryTab.vue` +
 三个纯函数模块（`utils/historyRows.js` 说人话、`utils/historyGraph.js` 画泳道、`utils/mergeMembers.js` 去重），
-标签管道见 `sidebar-shell.md` 的 `commit-history` 一条。
+标签管道见 `ref/sidebar-shell/workbench-tabs.md` 的 `commit-history` 一条。

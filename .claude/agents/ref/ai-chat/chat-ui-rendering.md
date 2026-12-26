@@ -51,7 +51,7 @@
       后者每个 token 都重算，跟着它重挂 200 个 observer 等于把这条纪律从另一头丢掉。
       回调里现读 rect 而不是用 entry 里那份快照：仍在屏的条目不会再来回调，存下来的坐标滚两下就过期。
     ④ 文案键 `chat.railLabel` / `chat.railTurnIndex` / `chat.railUntitled`（两语成对）。
-      容器定位（`.message-area`）与 12px 列不覆盖滚动条的理由见 `sidebar-shell.md` 同名段。
+      容器定位（`.message-area`）与 12px 列不覆盖滚动条的理由见 `ref/sidebar-shell/chat-panel.md` 同名段。
     实测（`tests/chat-presentation-ui`，200 轮夹具 `window.loadManyTurns(200)`）：单次跳转 0.3–0.5ms，
     滚动跟随最坏一帧 17.5ms。
   - **两个函数就是全部契约**。`captureChatTimeline(bubble)` 只在 **useAgentStream 的解析器边界**调用（标签开/闭前后、尾部 flush、flushRemainingBuffer、artifact、plan_update、step、reasoning 增量、以及每次新建助手段），只往 `bubble.timeline` **追加**——记录时机放在渲染期就会让后到的正文跑到先发生的工具上面去。`visibleChatTimeline(bubble)` 派生渲染列表：相邻 process 条目并成一个 `execution` 组（RootBubble 渲成可折叠的 `.activity-summary` / `.activity-details`）、空 thinking 与空 plan 过滤掉、末尾按 `content.length` 补一条 `key:'tail'` 的正文条目（错误提示与编辑器状态行是绕过解析器直接追加到 `content` 的）。`isTimelineEntryActive` 只让「最后一条非 plan/title 条目」有活动态。

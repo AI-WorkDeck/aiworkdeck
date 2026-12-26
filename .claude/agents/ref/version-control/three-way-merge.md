@@ -14,7 +14,7 @@
 - 记录类型：`Unit`（单元键 + 原文 + 归一）、`Chunk`（一侧的一处改动，**坐标永远落在基线上**）、`Overlap`（三栏文字）、`Analysis`、`MergePlan`、`MergeKind`、`MergeDecision`、`MergeReason`、`Decision`（`key`/`side`/`action`，逐字进用户产物）、`MergeRecord`、`Slide`、`ProvenanceUnit`。
 
 - `AdoptConflictDialog.vue` —— 第 3 期新增，`/status` 带 `adoptConflict` 时由 `VersionPanel` 自动弹出（含崩溃恢复后重开面板的场景，见下方「MERGING 态即冲突态」）。**v2 加了 `mode` prop（`'adopt'`默认/`'cloud'`/`'session-end'`）**，三语境共用同一套模板（`.adopt-dialog`/`.adopt-row-name`/`.radio-item`/`.adopt-collapsed-bar`），只有标题/选项标签/退出按钮文案/调用的 API 函数按 `mode` 分支（`choiceOptions`/`compareLabels`/`abortLabel` 三个 computed；确认按钮三语境同为「就按我选的来」，PR-E 起直接写在模板里不再过 computed），方向表见下方核心契约；`session-end` 语境额外需要 `session-id` prop（`resolveSessionEnd` 必填参数）。逐文件三选一（`.radio-item`），每行可选「对比」（仅 `mainlineTip`/`draftTip` 都在时渲染，`newRef=draftTip, oldRef=mainlineTip`，标签按 `mode` 换）；「对比」会先收起弹窗（`.adopt-collapsed-bar`，不销毁已选状态）避免全屏遮罩挡住编辑区的对比标签；`draftId` 为 null（仅 `adopt` 语境下反查失败的异常残局；`cloud`/`session-end` 不依赖 `draftId` 这个概念）时只给「先不采纳」逃生门，不渲染选择区。全部选完才能点确认按钮（`allChosen` 校验）。根类名 `.adopt-dialog`/行选择器 `.adopt-row-name` 是 e2e 断言认组件真渲染的独有选择器。
-- `MergeReviewTab.vue` —— 三方合并新增（dev-board#630），**可编辑**的合并比对稿宿主：主线那份文件原样载入（台账 B13 起不再与共同的上一版做原生比较），另一侧不重叠的改动被逐段重放成合并自己的修订（署名带 U+2060 标记），同一段两边都改了的那几处刻意没重放、交给右栏 `ReviewPanel`（`mode="merge"`）三选一。与 `VersionCompareTab` 一样**没有 upload 路径**（导出字节只走 `POST /version/merge/resolve-file`，绝不写回 `ProjectFile`）、不进保活池、不派发 `.uno:EditDoc`（spike A5 实测 r5 上不生效，只读靠的是「没有保存路径」）。标签管道见 `sidebar-shell.md` 的 `merge-review` 一条。
+- `MergeReviewTab.vue` —— 三方合并新增（dev-board#630），**可编辑**的合并比对稿宿主：主线那份文件原样载入（台账 B13 起不再与共同的上一版做原生比较），另一侧不重叠的改动被逐段重放成合并自己的修订（署名带 U+2060 标记），同一段两边都改了的那几处刻意没重放、交给右栏 `ReviewPanel`（`mode="merge"`）三选一。与 `VersionCompareTab` 一样**没有 upload 路径**（导出字节只走 `POST /version/merge/resolve-file`，绝不写回 `ProjectFile`）、不进保活池、不派发 `.uno:EditDoc`（spike A5 实测 r5 上不生效，只读靠的是「没有保存路径」）。标签管道见 `ref/sidebar-shell/workbench-tabs.md` 的 `merge-review` 一条。
 - **三方合并的前端纯函数与编排**：`composables/useDocumentMerge.js`（自动合并编排，纯工厂）、`services/mergeDraft.js`（`fetchMergeInputs` + `buildMergeDraft`，自动合并与比对稿标签页共用）、`utils/mergeRows.js`（裁决总览行态与文案）、`utils/mergeReviewDecisions.js`（`collectDecisions`）、`utils/historyMerges.js`（把两条新尾注翻成人话）、`utils/provenanceAlign.js`（溯源 LCS 对齐 + 自带同步 sha256）、`utils/mergeSideNames.js`（两侧的称呼与喂给引擎的署名 = 修订分桶键，见下方「两侧的称呼与分桶键」）。后五个是纯函数，`node --test` 直接跑（`mergeSideNames` 只 import `historyMerges`，其余零依赖）。
 
 ## 三方合并与逐段溯源（2026-09-14，dev-board#630/#631/#632，spec `docs/superpowers/specs/2026-09-14-docx-three-way-merge-design.md`）
@@ -159,7 +159,7 @@ xlsx 是无序集合，按单元格键比交集（`analyzeCells` :228），公�
 再显示成「正在合并」会让律师等一个永远不来的结果；把「整份文件」排在「非桌面端」前面是因为 pdf 在桌面端也只能整份选，
 说成「去桌面端就能逐处合」是假承诺。`needsEngine` 只认 `DOCX`（:24）——判据错了 Web 端会把表格行也白白降级成整份三选一。
 两个前端组件：裁决总览是既有的 `AdoptConflictDialog.vue`（三语境共用，加了逐处合并那几行与「打开合并比对稿」「重试自动合并」
-两个动作），合并比对稿是新标签页 `components/version/MergeReviewTab.vue`（标签管道见 `sidebar-shell.md` 的 `merge-review` 一条）。
+两个动作），合并比对稿是新标签页 `components/version/MergeReviewTab.vue`（标签管道见 `ref/sidebar-shell/workbench-tabs.md` 的 `merge-review` 一条）。
 
 **两侧的称呼与分桶键：人分不开时一律退到线上（`utils/mergeSideNames.js`，桌面端 v0.44.1 真机 A3）**——
 `resolveMergeSideNames(t, sides, {mode, draftName})` 是这件事的**唯一**判定点，
