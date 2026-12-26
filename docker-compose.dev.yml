@@ -6,8 +6,9 @@
 # OCR / ASR / PPT 等旁路服务不在这里，需要时用根目录 docker-compose.yml。
 services:
   postgres:
-    # 按固定 digest 引用（pg16），与 scripts/quickstart.sh 的 DB_DIGEST 一致；quickstart 从镜像站拉到时经 AWD_DB_IMAGE 传入镜像站的同 digest 引用
-    image: ${AWD_DB_IMAGE:-pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30}
+    # 按固定 digest 引用（pg16），与 scripts/quickstart.sh 的 DB_DIGEST 一致。digest 写死在这里，环境变量只能换仓库
+    # （AWD_DB_REPO，例如镜像站），换不了内容：写成 repo:tag 时 docker 也按后面的 digest 取
+    image: ${AWD_DB_REPO:-pgvector/pgvector}@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     environment:
       POSTGRES_DB: checkba
       POSTGRES_USER: checkba

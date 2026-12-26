@@ -61,8 +61,8 @@ test('画布 id 的引号/空格写法不同也认得', async () => {
     assert.ok(page.includes(variant), variant)
     assert.equal((await probe(installed(page))).ok, true, variant)
   }
-  // 相近但不是这个 id 的不算
-  assert.equal((await probe(installed('<div id="qtcanvas-wrap"></div>'))).ok, false)
+  // 相近但不是这个 id 的不算装了；它也不是本应用首页，所以是说不准
+  assert.equal((await probe(installed('<div id="qtcanvas-wrap"></div>'))).ok, 'unknown')
 })
 
 test('5xx / 429：说不准，不判没装、不缓存，恢复后重探为已装', async () => {
@@ -103,11 +103,35 @@ test('响应迟迟不来：超时后判说不准，并且之后能重探', async
   assert.equal(await verdict(host), true)
 })
 
-test('已判没装的结论缓存，不重复请求', async () => {
-  const r = await probe(() => reply('', 'text/plain', 404))
+test('没装的结论只缓存 60 秒：期间不重复请求，过期后重探，站点恢复了就判已装', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+  let missing = true
+  const healthy = installed()
+  const r = await probe((url, opts) => missing ? reply('', 'text/plain', 404) : healthy(url, opts))
   assert.equal(r.ok, false)
+  t.mock.timers.tick(59_000)
   assert.equal(await verdict(r.host), false)
-  assert.equal(r.asked.length, 1)
+  assert.equal(r.asked.length, 1, '60 秒内不重探')
+  missing = false
+  t.mock.timers.tick(1_000)
+  assert.equal(await verdict(r.host), true, '过期后重探')
+  assert.equal(r.asked.length, 3)
+  // 判为已装的结论一直有效
+  t.mock.timers.tick(600_000)
+  assert.equal(await verdict(r.host), true)
+  assert.equal(r.asked.length, 3)
+})
+
+test('认不出是本应用首页的 HTML（登录页、维护页、网关错误页）：说不准，不判没装', async () => {
+  const pages = ['<html><body><form action="/login">登录</form></body></html>', '<!doctype html><h1>502 Bad Gateway</h1>', '<html><title>Maintenance</title></html>']
+  for (const page of pages) {
+    assert.equal((await probe(() => html(page))).ok, 'unknown', 'editor.html → ' + page)
+    assert.equal((await probe((url) => url.includes('editor.html') ? html(EDITOR_HTML) : html(page))).ok, 'unknown', 'soffice.js → ' + page)
+  }
+  // 本应用首页（dev server / SPA 回退）才算没装
+  assert.match(APP_INDEX, /<div id="app">/)
+  assert.equal((await probe(() => html(APP_INDEX))).ok, false)
+  assert.equal((await probe(() => html('<!doctype html><div id=app></div><script src="/assets/index-abc.js"></script>'))).ok, false, '构建后压缩过的首页')
 })
 
 test('预览还在渲染时组件被卸载（this.$t 已删除）：安静收场，不抛错', async () => {
