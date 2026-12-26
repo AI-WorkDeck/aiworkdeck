@@ -1315,7 +1315,7 @@ function handleEvent(evt, dataStr) {
     if (currentAssistant) {
       // dev-board#2863 (INTERFACE.md §4): 自有 AI 账户报错最先识别，排在官方配额/余额不足之前，
       // 绝不挂官方充值按钮（不设 errorKind='quota'），也不把 AI_OWN_ACCOUNT 原样显示给用户。
-      const ownAiError = formatOwnAiError(msg, t)
+      const ownAiError = formatOwnAiError(msg, t, getLangTag())
       if (ownAiError) {
         currentAssistant.error = ownAiError
       } else if (msg.includes('AI_QUOTA_EXHAUSTED')) {
@@ -2073,7 +2073,7 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
 function sendErrorText(e) {
   const status = e && e.status
   if (e && e.authExpired) return t('sessionExpired')
-  const ownAiError = formatOwnAiError((e && (e.ownAiRaw || e.message)) || e, t)
+  const ownAiError = formatOwnAiError((e && (e.ownAiRaw || e.message)) || e, t, getLangTag())
   if (ownAiError) return ownAiError
   if (status === 403 || status === 404) {
     return conversationPersisted ? t('conversationDenied') : t('conversationExpiredRetryFailed')

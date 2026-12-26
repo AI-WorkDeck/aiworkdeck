@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Utilizzo stimato dell’IA: circa {amount}, addebitato in base al consumo effettivo.',
   obCostUnder: 'Utilizzo stimato dell’IA: meno di {amount}, addebitato in base al consumo effettivo.',
   obCostFree: 'Usa il modello di IA di questo computer; non viene consumato alcun credito IA.',
+  obCostOwn: 'Usa il tuo account IA; il costo ti viene addebitato da quel fornitore e il saldo AI WorkDeck non viene usato.',
   obStart: 'Inizia a organizzare',
   obChooseAnother: 'Scegli un’altra cartella',
   obNothingTitle: 'In questa cartella non c’è nulla da organizzare',

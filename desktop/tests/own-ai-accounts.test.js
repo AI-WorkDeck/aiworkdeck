@@ -117,6 +117,15 @@ test('only the custom account carries an address, sealed with its key', async (t
   assert.ok(!fs.readFileSync(file('custom'), 'utf8').includes('11434'))
 })
 
+test('only a model service on this computer may be saved without a key', async (t) => {
+  const { accounts, backend } = setup(t)
+  const { accounts: list } = await accounts.save('custom', { apiKey: ' ', baseUrl: 'http://localhost:11434/v1' })
+  assert.deepStrictEqual(list.custom, { saved: true, baseUrl: 'http://localhost:11434/v1' })
+  assert.deepStrictEqual(backend.held, { custom: { apiKey: '', baseUrl: 'http://localhost:11434/v1' } })
+  await assert.rejects(accounts.save('custom', { apiKey: '', baseUrl: 'https://example.com/v1' }), { code: 'invalid-key' })
+  await assert.rejects(accounts.save('custom', { apiKey: 'two words', baseUrl: 'http://localhost:11434/v1' }), { code: 'invalid-key' })
+})
+
 test('removing an account deletes its file and takes it away from the backend', async (t) => {
   const { accounts, backend, file } = setup(t)
   await accounts.save('deepseek', { apiKey: KEY })
@@ -202,7 +211,15 @@ test('IPC answers only the main window, with codes and without keys', async (t) 
   const { accounts, secretStore } = setup(t)
   const handlers = {}
   registerOwnAiIpc({ handle: (name, fn) => { handlers[name] = fn } }, () => accounts, (event) => event.main)
-  assert.deepStrictEqual(Object.keys(handlers).sort(), ['checkba:own-ai-clear', 'checkba:own-ai-save', 'checkba:own-ai-status'])
+  assert.deepStrictEqual(Object.keys(handlers).sort(), [
+    'checkba:own-ai-clear',
+    'checkba:own-ai-plan-cancel-sign-in',
+    'checkba:own-ai-plan-recheck',
+    'checkba:own-ai-plan-sign-in',
+    'checkba:own-ai-plan-sign-out',
+    'checkba:own-ai-save',
+    'checkba:own-ai-status',
+  ])
   for (const handler of Object.values(handlers)) {
     assert.deepStrictEqual(await handler({ main: false }, { provider: 'deepseek', apiKey: KEY }), { ok: false, code: 'denied' })
   }

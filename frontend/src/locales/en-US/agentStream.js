@@ -48,6 +48,7 @@ export default {
   docStreamReasonFlushFailed: 'stream_flush failed',
   docStreamReasonBlocked: 'the content could not be written into the document',
   docStreamReasonNoBody: 'the model did not emit any document body',
+  docStreamReasonNoTracking: 'this document can\'t track changes, so nothing was written',
   docStreamReasonNothingReceived: 'the document received no content',
   missingFileIdError: 'Missing file ID',
   fileNotFoundError: 'File not found',

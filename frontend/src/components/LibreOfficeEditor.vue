@@ -266,6 +266,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 // LibreOfficeEditor.vue — HOST-side embed of the LibreOffice editor as an
 // Electron <webview partition="persist:zetaoffice"> inside the MAIN renderer.
 // Epic #43.
@@ -311,10 +312,11 @@ import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
 import { createWritingAssistanceHost } from '@/composables/writingAssistanceHost.js'
 import { loadWritingReviewModels, writingReviewersText } from '@/utils/writingReviewModels.js'
+import { isOwnAiPlanProvider } from '@/utils/planAutocompletePreference.js'
 import { createSemanticWritingHost } from '@/composables/semanticWritingHost.js'
 import { createSlidePreviewCache, fingerprint as previewFingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
 import { getSemanticWritingSettings, saveSemanticWritingSettings, createSemanticWritingSuggestion, getSemanticWritingSuggestion, cancelSemanticWritingSuggestion, acceptSemanticWritingSuggestion } from '@/services/api.js'
-import { getProvenance, reviewDocInsight, listWritingCompletions, learnWritingCompletions, deleteWritingCompletion, clearWritingCompletions, lookupWritingSelection, getDocInsightEntity, getWritingCompletionDetail } from '@/services/api.js'
+import { getProvenance, saveOwnAiPlanAutocomplete, reviewDocInsight, listWritingCompletions, learnWritingCompletions, deleteWritingCompletion, clearWritingCompletions, lookupWritingSelection, getDocInsightEntity, getWritingCompletionDetail } from '@/services/api.js'
 import { guestPointToHost } from '@/utils/insightPopup.js'
 import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
@@ -808,6 +810,10 @@ export default {
     this._onDocMutated = (p) => this.onDocMutatedEvent(p)
     uni.$on(DOC_MUTATED_EVENT, this._onDocMutated)
     uni.$on(DOC_EDIT_FAILED_EVENT, this.onDocEditFailed)
+    this._onAiConfigChangedForWriting = () => this.syncWritingPlanAccount()
+    this._onWritingPrefsChanged = () => { this._writingHost?.reloadPreferences?.() }
+    uni.$on('awd:ai-config-changed', this._onAiConfigChangedForWriting)
+    uni.$on('awd:writing-preferences-changed', this._onWritingPrefsChanged)
     // 修订署名：本地缓存里没有展示名时问一次后端，拿到就补给引擎——空名字会让
     // 引擎按自己的兜底把用户本人的修订全署成「未知作者」。不 await：解析慢了也
     // 不该拖住 boot，loadDocument 到点会用那一刻已知的名字。
@@ -838,6 +844,9 @@ export default {
     clearTimeout(this._slidePreviewTimer)
     this.revokeSlidePreviewUrls()
     if (this._onIdentityUpdated) uni.$off('awd:identity-updated', this._onIdentityUpdated)
+    if (this._onAiConfigChangedForWriting) uni.$off('awd:ai-config-changed', this._onAiConfigChangedForWriting)
+    clearTimeout(this._writingPlanTimer)
+    if (this._onWritingPrefsChanged) uni.$off('awd:writing-preferences-changed', this._onWritingPrefsChanged)
     this._nativeSurface?.dispose()?.catch(error => this.appendLog('native close failed: ' + error.message))
     this._nativeSurface = null
     this._backendHealthDisposed = true
@@ -1982,6 +1991,8 @@ export default {
           if (this.inputError) this.inputError = ''
           this.announceDocActivity()
           this.onDocModified()
+        } else if (msg.type === 'changes-withdrawn') {
+          announceAiChangesWithdrawn()
         } else if (msg.type === 'structure-changed') {
           if (this.ready && this.docKind === 'impress' && msg.documentSeq != null
               && msg.documentSeq === this.$refs.toolbar?.state?.documentSeq) this.navigationStructureKey++
@@ -2567,6 +2578,8 @@ export default {
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
         writable: this.canWrite, active: this.active !== false,
+        isPlanAccount: host.ownAi ? null : false,
+        savePlanAutocomplete: saveOwnAiPlanAutocomplete,
         onState: (state) => this.onAutocompleteState(state),
         semantic: createSemanticWritingHost({
           projectId: Number(this.projectId), fileId: this.file.id, title: this.file.name || this.file.fileName || '', writable: this.canWrite,
@@ -2586,6 +2599,7 @@ export default {
         onRevise: (payload) => this.onWritingRevise(payload),
       })
       this._writingHost.start()
+      this.syncWritingPlanAccount()
       this._inlineReviewHost = createInlineReviewHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
@@ -2597,6 +2611,24 @@ export default {
         onState: (state) => { this.inlineReviewState = state },
       })
       this._inlineReviewHost.start()
+    },
+    // 套餐账户的自动补全默认关。没查到用的是哪个账户之前先不自动补全，免得悄悄占用套餐额度；
+    // 查不到就隔几秒再查。自己的账户只有桌面端有，网页端不受影响。
+    async syncWritingPlanAccount() {
+      clearTimeout(this._writingPlanTimer)
+      const writingHost = this._writingHost
+      if (!host.ownAi || !writingHost) return
+      const seq = this._writingPlanSeq = (this._writingPlanSeq || 0) + 1
+      const current = () => writingHost === this._writingHost && seq === this._writingPlanSeq
+      writingHost.setPlanAccount(null)
+      try {
+        const cfg = await getAiConfig()
+        if (!current()) return
+        writingHost.setPlanAccount(String(cfg?.activeProvider || '').toUpperCase() === 'OWN_ACCOUNT'
+          && isOwnAiPlanProvider(cfg?.ownAccountProvider))
+      } catch (_) {
+        if (current()) this._writingPlanTimer = setTimeout(() => this.syncWritingPlanAccount(), 3000)
+      }
     },
     // Kick off the (authed) document download without waiting for the engine.
     // loadDocument() awaits this promise; on failure it falls back to a fresh

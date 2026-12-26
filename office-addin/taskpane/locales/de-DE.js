@@ -551,5 +551,13 @@ export default {
   "ownAiModelUnavailable": "Das ausgewählte Modell ist bei {provider} derzeit nicht verfügbar. Wählen Sie ein anderes Modell und versuchen Sie es erneut.",
   "ownAiRefused": "{provider} hat diese Antwort abgelehnt. Passen Sie Ihre Frage an und versuchen Sie es erneut, oder wechseln Sie das Konto.",
   "ownAiOther": "{provider} konnte diese Antwort derzeit nicht abschließen. Versuchen Sie es erneut oder wechseln Sie das Konto.",
-  "ownAiSwitchInDesktop": "Wechseln Sie das Konto in den Einstellungen der AI WorkDeck-Desktop-App."
+  "ownAiProviderChatgptPlan": "ChatGPT-Abo",
+  "ownAiProviderClaudePlan": "Claude-Abo",
+  "ownAiPlanSignedOut": "Die Anmeldung bei {provider} ist abgelaufen. Öffnen Sie AI WorkDeck auf dem Desktop zur erneuten Anmeldung oder wechseln Sie das Konto.",
+  "ownAiPlanUsageLimit": "Das Nutzungslimit von {provider} ist erreicht. Die offizielle KI übernimmt nicht automatisch; versuchen Sie es später erneut oder wechseln Sie das Konto.",
+  "ownAiPlanUsageLimitUntil": "Das Nutzungslimit von {provider} ist erreicht und wird voraussichtlich gegen {resetAt} zurückgesetzt. Die offizielle KI übernimmt nicht automatisch; versuchen Sie es später erneut oder wechseln Sie das Konto.",
+  "ownAiPlanNotInstalled": "Das für {provider} benötigte offizielle Programm {program} wurde nicht gefunden. Offizielle Installationsseite: {installUrl}",
+  "ownAiPlanOutdated": "Das installierte {program} ist für {provider} zu alt. Bitte über die offizielle Seite aktualisieren: {installUrl}",
+  "ownAiPlanBroken": "Das offizielle Programm {program} konnte nicht gestartet werden (oft fehlt Node), daher ist {provider} nicht nutzbar. Offizielle Installationsseite: {installUrl}",
+  "ownAiSwitchInDesktop": "Wechseln Sie das Konto in den Einstellungen der AI WorkDeck-Desktop-App.",
 }

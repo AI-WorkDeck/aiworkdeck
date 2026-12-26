@@ -30,6 +30,8 @@ class DdAiGatewayTest {
             when(models.resolveProvider()).thenReturn(AiModelProperties.Provider.OPENROUTER);
             when(models.decisionCredentials(null, AiModelProperties.Provider.OPENROUTER)).thenReturn(
                     new ChatModelFactory.DecisionCredentials("synthetic-key", "http://127.0.0.1:" + server.getAddress().getPort(), false));
+            when(models.referenceImagesAvailable()).thenReturn(true);
+            when(models.withPlatformRouting(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
             var gateway = new DdAiGateway(models, usage, new ObjectMapper());
             assertArrayEquals(new byte[]{1, 2, 3}, gateway.example(1L, 2L, "组织架构图", "仅合成数据"));
             assertEquals(1, requests.get());

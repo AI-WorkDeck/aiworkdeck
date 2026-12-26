@@ -78,6 +78,9 @@ public class AiModelCatalogController {
             return ResponseEntity.status(401).body(com.checkba.service.LangText.of("请先登录", "Please sign in first"));
         }
 
+        if (chatModelFactory.usesOwnAccount()) {
+            return ownAccountModels();
+        }
         if (chatModelFactory.usesProviderCatalog()) {
             return com.checkba.service.ai.PlatformAiUserScope.call(userId, () -> providerModels());
         }
@@ -144,13 +147,42 @@ public class AiModelCatalogController {
         return ResponseEntity.ok(body);
     }
 
+    /**
+     * The user's own AI account (dev-board#2863): only that account's models, and no price — the provider bills
+     * the user directly. An account this version does not know gives an empty list, never the official one.
+     */
+    private ResponseEntity<?> ownAccountModels() {
+        List<Map<String, Object>> models = new ArrayList<>();
+        for (var m : chatModelFactory.ownAccountModels()) {
+            Map<String, Object> dto = new LinkedHashMap<>();
+            dto.put("id", m.id());
+            dto.put("aliases", List.of());
+            dto.put("name", m.name());
+            dto.put("vendor", chatModelFactory.ownAccountDisplayName());
+            dto.put("region", "GLOBAL");
+            dto.put("vision", m.vision());
+            models.add(dto);
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("networkRegion", "GLOBAL");
+        body.put("networkRegionMode", "provider");
+        body.put("networkRegionBasis", "");
+        body.put("defaultModel", models.isEmpty() ? "" : chatModelFactory.resolveDefaultModel());
+        body.put("priceDisplay", priceDisplay(AiModelProperties.Provider.OWN_ACCOUNT, null));
+        body.put("models", models);
+        return ResponseEntity.ok(body);
+    }
+
     private ResponseEntity<?> providerModels() {
         com.checkba.service.ai.PlatformModelCatalog.Catalog catalog = chatModelFactory.platformCatalog();
         boolean domestic = "bailian".equals(catalog.provider());
+        // The gateway also serves firm accounts on the international site, whose list is in USD (dev-board#2835)
+        boolean cny = "CNY".equals(catalog.currency());
         ModelPriceDisplayService.ChargedRate rate = domestic || priceDisplayService == null ? null : priceDisplayService.currentRate();
         double factor = domestic ? catalog.marginMultiplier() : rate == null ? 1 : rate.factor();
         List<Map<String, Object>> models = new ArrayList<>();
         for (var m : catalog.models()) {
+            if (chatModelFactory.notOffered(m.id())) continue;
             Map<String, Object> dto = new LinkedHashMap<>();
             dto.put("id", m.id()); dto.put("name", m.name()); dto.put("vendor", m.vendor());
             dto.put("aliases", List.of()); dto.put("region", "GLOBAL");
@@ -161,17 +193,20 @@ public class AiModelCatalogController {
             dto.put("displayInputPerM", roundPrice(m.inputPricePerMillion() * factor));
             dto.put("displayOutputPerM", roundPrice(m.outputPricePerMillion() * factor));
             double weighted = (m.inputPricePerMillion() * .8 + m.outputPricePerMillion() * .2);
-            dto.put("priceLevel", domestic ? (weighted <= 2 ? 1 : weighted <= 7 ? 2 : weighted <= 21 ? 3 : 4)
+            dto.put("priceLevel", cny ? (weighted <= 2 ? 1 : weighted <= 7 ? 2 : weighted <= 21 ? 3 : 4)
                     : (weighted <= .3 ? 1 : weighted <= 1 ? 2 : weighted <= 3 ? 3 : 4));
+            // standard = what our hosts charge at most, with the account's factor; reference = the charge can be higher: OpenRouter's
+            // list price, or any price while the account's factor cannot be read (dev-board#2835)
+            if (!domestic) dto.put("priceBasis", m.priceKnown() && rate != null ? "standard" : "reference");
             models.add(dto);
         }
         Map<String, Object> display = new LinkedHashMap<>(priceDisplay(AiModelProperties.Provider.AWD_CLOUD, rate));
         if (domestic) {
-            display.put("currency", "CNY"); display.put("basis", "charged"); display.put("factor", factor);
+            display.put("currency", cny ? "CNY" : "USD"); display.put("basis", "charged"); display.put("factor", factor);
             display.put("exchangeRate", 1); display.put("marginMultiplier", factor);
             // dev-board#2027: the vendor prices are already CNY; the footnote must not read "USD list × rate 1.00".
             // exchangeRate stays 1 for older desktops that read it.
-            display.put("listCurrency", "CNY");
+            if (cny) display.put("listCurrency", "CNY");
         }
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("provider", catalog.provider()); body.put("networkRegion", "GLOBAL");
@@ -198,7 +233,7 @@ public class AiModelCatalogController {
         pd.put("basis", rate != null ? "charged" : "list");
         String channel = "unknown";
         if (provider == AiModelProperties.Provider.AWD_CLOUD) channel = "platform";
-        else if (provider == AiModelProperties.Provider.OPENROUTER) channel = "byok";
+        else if (provider == AiModelProperties.Provider.OPENROUTER || provider == AiModelProperties.Provider.OWN_ACCOUNT) channel = "byok";
         else if (provider == AiModelProperties.Provider.OLLAMA) channel = "local";
         pd.put("channel", channel);
         pd.put("currency", rate != null ? rate.currency() : "USD");

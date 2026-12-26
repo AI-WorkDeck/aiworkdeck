@@ -285,7 +285,7 @@ class SubAgentServiceTest {
             h.onComplete("none".equals(choice) ? textTurn("命题 1：有依据（fileId=55 引文「…」）")
                     : toolCallTurn("read_document", "{\"fileId\":55}"));
             return null;
-        }).when(streaming).generateConsultRound(anyList(), anyList(), any(),
+        }).when(streaming).consultRound(anyList(), anyList(), any(),
                 org.mockito.ArgumentMatchers.<dev.langchain4j.model.StreamingResponseHandler<AiMessage>>any());
 
         SubAgentResult result = newService().dispatch("核验", "清单",
@@ -307,13 +307,36 @@ class SubAgentServiceTest {
             com.checkba.service.ai.ReasoningStreamingHandler h = inv.getArgument(3);
             h.onComplete(toolCallTurn("read_document", "{\"fileId\":55}"));
             return null;
-        }).when(streaming).generateConsultRound(anyList(), anyList(), any(),
+        }).when(streaming).consultRound(anyList(), anyList(), any(),
                 org.mockito.ArgumentMatchers.<dev.langchain4j.model.StreamingResponseHandler<AiMessage>>any());
 
         SubAgentResult result = newService().dispatch("核验", "清单", List.of("read_document"), PARENT_CTX, null, true);
 
         assertFalse(result.success());
         assertEquals(4, result.toolsUsed().size(), "nothing executed after the read budget");
+    }
+
+    /** dev-board#2863: the configured sub-agent model is an official id; on the user's own account it must not be used. */
+    @Test
+    void ownAccountSubtasksRunOnTheAccountAndNeverOnTheConfiguredOfficialModel() {
+        when(modelFactory.usesOwnAccount()).thenReturn(true);
+        when(modelFactory.auxModelIdInEffect()).thenReturn("deepseek-flash");
+        when(modelFactory.resolveEffectiveModelId(any())).thenAnswer(inv -> inv.getArgument(0));
+        com.checkba.service.ai.CancellableStreamingChatModel streaming = mock(com.checkba.service.ai.CancellableStreamingChatModel.class);
+        when(modelFactory.getStreamingChatModel(any())).thenReturn(streaming);
+        org.mockito.Mockito.doAnswer(inv -> {
+            dev.langchain4j.model.StreamingResponseHandler<AiMessage> h = inv.getArgument(2);
+            h.onComplete(textTurn("done"));
+            return null;
+        }).when(streaming).generate(anyList(), anyList(), any());
+
+        assertTrue(newService().dispatch("look it up", "a line", null, PARENT_CTX).success());
+        assertTrue(newService().dispatch("verify", "a list", null, PARENT_CTX, "deepseek-v4-pro").success());
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(modelFactory);
+        order.verify(modelFactory).getStreamingChatModel("deepseek-flash");
+        order.verify(modelFactory).getStreamingChatModel("deepseek-v4-pro");
+        verify(auxModelResolver, never()).subAgentModelId(any());
     }
 
     @Test

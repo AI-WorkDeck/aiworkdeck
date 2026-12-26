@@ -28,9 +28,16 @@
       </view>
 
       <view class="own-ai-status-col">
-        <text class="own-ai-status" :class="{ 'is-warn': !!row.problem }">
+        <text v-if="!row.isPlan || !row.signedIn" class="own-ai-status" :class="{ 'is-warn': !!row.problem || row.usageLimited }">
           {{ statusText }}
         </text>
+        <view v-else class="own-ai-status-rich">
+          <text class="own-ai-status" :class="{ 'is-warn': row.usageLimited }">
+            {{ row.usageLimited ? planUsageLimitText : $t('admin.ownAi.planSignedIn') }}
+          </text>
+          <text v-if="row.email" class="own-ai-status-email" dir="ltr">{{ row.email }}</text>
+          <text v-if="formattedPlanName" class="own-ai-plan-pill" dir="ltr">{{ formattedPlanName }}</text>
+        </view>
       </view>
 
       <view class="own-ai-actions">
@@ -39,7 +46,7 @@
           <text v-if="row.active" class="own-ai-tag" role="status">
             {{ $t('admin.ownAi.inUse') }}
           </text>
-          <button
+          <component :is="'button'"
             v-else
             type="button"
             class="own-ai-btn"
@@ -48,15 +55,87 @@
             @tap="emitSwitch"
           >
             {{ $t('admin.ownAi.switchToIt') }}
-          </button>
+          </component>
         </template>
 
-        <!-- Own AI provider rows -->
+        <!-- ChatGPT / Claude subscription plan rows (INTERFACE-PLANS.md §§4, 6) -->
+        <template v-else-if="row.isPlan">
+          <text v-if="row.active" class="own-ai-tag" role="status">
+            {{ $t('admin.ownAi.inUse') }}
+          </text>
+          <component :is="'button'"
+            v-else-if="row.program === 'ok' && row.signedIn && !row.signingIn"
+            type="button"
+            class="own-ai-btn"
+            :disabled="busy || !ready"
+            data-own-ai-action="switch"
+            @tap="emitSwitch"
+          >
+            {{ $t('admin.ownAi.switchToIt') }}
+          </component>
+
+          <template v-if="row.program === 'checking'" />
+          <template v-else-if="row.program !== 'ok'">
+            <component :is="'button'"
+              type="button"
+              class="own-ai-btn"
+              :disabled="busy"
+              data-own-ai-action="plan-install-link"
+              @tap="emitOpenInstallUrl"
+            >
+              {{ row.program === 'outdated' ? $t('admin.ownAi.planOpenUpdatePage') : $t('admin.ownAi.planOpenInstallPage') }}
+            </component>
+            <component :is="'button'"
+              type="button"
+              class="own-ai-btn-quiet"
+              :disabled="busy"
+              data-own-ai-action="plan-recheck"
+              @tap="emitPlanRecheck"
+            >
+              {{ busy ? $t('admin.ownAi.planRechecking') : $t('admin.ownAi.planRecheck') }}
+            </component>
+          </template>
+          <template v-else-if="row.signingIn">
+            <component :is="'button'"
+              type="button"
+              class="own-ai-btn"
+              :disabled="busy"
+              data-own-ai-action="plan-cancel-signin"
+              @tap="emitPlanCancelSignIn"
+            >
+              {{ $t('admin.ownAi.planCancelSignIn') }}
+            </component>
+          </template>
+          <template v-else-if="!row.signedIn">
+            <component :is="'button'"
+              type="button"
+              class="own-ai-btn"
+              :disabled="busy"
+              data-own-ai-action="plan-open-signin"
+              @tap="openEditor"
+            >
+              {{ $t('admin.ownAi.planSignIn') }}
+            </component>
+          </template>
+          <template v-else>
+            <component :is="'button'"
+              type="button"
+              class="own-ai-btn-quiet own-ai-btn-remove"
+              :disabled="busy"
+              data-own-ai-action="plan-sign-out"
+              @tap="onRemoveTap"
+            >
+              {{ $t('admin.ownAi.planSignOut') }}
+            </component>
+          </template>
+        </template>
+
+        <!-- Own AI API-key provider rows -->
         <template v-else>
           <text v-if="row.active" class="own-ai-tag" role="status">
             {{ $t('admin.ownAi.inUse') }}
           </text>
-          <button
+          <component :is="'button'"
             v-else-if="row.saved && !row.problem"
             type="button"
             class="own-ai-btn"
@@ -65,9 +144,9 @@
             @tap="emitSwitch"
           >
             {{ $t('admin.ownAi.switchToIt') }}
-          </button>
+          </component>
 
-          <button
+          <component :is="'button'"
             v-if="!row.saved"
             type="button"
             class="own-ai-btn"
@@ -76,9 +155,9 @@
             @tap="openEditor"
           >
             {{ $t('admin.ownAi.add') }}
-          </button>
+          </component>
           <template v-else>
-            <button
+            <component :is="'button'"
               type="button"
               :class="row.problem ? 'own-ai-btn' : 'own-ai-btn-quiet'"
               :disabled="busy"
@@ -86,8 +165,8 @@
               @tap="openEditor"
             >
               {{ row.problem ? $t('admin.ownAi.reenter') : $t('admin.ownAi.replace') }}
-            </button>
-            <button
+            </component>
+            <component :is="'button'"
               type="button"
               class="own-ai-btn-quiet own-ai-btn-remove"
               :disabled="busy"
@@ -95,29 +174,72 @@
               @tap="onRemoveTap"
             >
               {{ $t('admin.ownAi.remove') }}
-            </button>
+            </component>
           </template>
         </template>
       </view>
     </view>
 
-    <!-- Non-active account removal confirmation bar -->
+    <!-- Plan inline guidance bar: not_installed / outdated / broken / signingIn / row error / usage limit -->
+    <view v-if="row.isPlan && showPlanGuide && !expanded" class="own-ai-plan-guide" role="region">
+      <text v-if="row.program === 'not_installed'" class="own-ai-note">
+        {{ $t('admin.ownAi.planInstallGuide', { provider: displayName, program: row.programName }) }}
+      </text>
+      <template v-else-if="row.program === 'outdated'">
+        <text class="own-ai-note own-ai-note-warn">
+          {{ $t('admin.ownAi.planOutdatedGuide', { program: row.programName, version: row.version || '-', minVersion: row.minVersion }) }}
+        </text>
+        <text v-if="row.programPath" class="own-ai-plan-path" dir="ltr">
+          {{ $t('admin.ownAi.planFoundAt', { path: row.programPath }) }}
+        </text>
+      </template>
+      <text v-else-if="row.program === 'broken'" class="own-ai-note own-ai-note-warn">
+        {{ $t('admin.ownAi.planBrokenGuide', { program: row.programName }) }}
+      </text>
+      <text v-else-if="row.signingIn" class="own-ai-note" role="status">
+        {{ $t('admin.ownAi.planSigningInGuide', { provider: displayName }) }}
+      </text>
+      <text v-else-if="row.usageLimited" class="own-ai-note own-ai-note-warn" role="status">
+        {{ planUsageLimitDetail }}
+      </text>
+      <text v-if="planInlineError" class="own-ai-inline-error" role="alert">
+        {{ planInlineError }}
+      </text>
+      <view v-if="row.lastError === 'status_check_failed' || row.usageLimited" class="own-ai-editor-actions">
+        <component :is="'button'"
+          type="button"
+          class="own-ai-btn"
+          :disabled="busy"
+          data-own-ai-action="plan-recheck"
+          @tap="emitPlanRecheck"
+        >
+          {{ busy ? $t('admin.ownAi.planRechecking') : $t('admin.ownAi.planRecheck') }}
+        </component>
+      </view>
+      <text v-if="row.program !== 'ok' || row.signingIn" class="own-ai-note">
+        {{ privacyNote }}
+      </text>
+    </view>
+
+    <!-- Non-active account removal / plan sign-out confirmation bar -->
     <view v-if="confirmingRemove && !expanded" class="own-ai-remove-bar" role="region">
       <text class="own-ai-remove-title">
-        {{ $t('admin.ownAi.removeConfirmPrompt', { provider: displayName }) }}
+        {{ row.isPlan
+          ? $t('admin.ownAi.planSignOutConfirmPrompt', { provider: displayName })
+          : $t('admin.ownAi.removeConfirmPrompt', { provider: displayName }) }}
       </text>
       <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
       <view class="own-ai-editor-actions">
-        <button
+        <component :is="'button'"
           type="button"
           class="own-ai-btn own-ai-btn-danger"
           :disabled="busy"
           data-own-ai-action="confirm-remove"
           @tap="confirmRemoveInactive"
         >
-          {{ $t('admin.ownAi.confirmRemove') }}
-        </button>
-        <button
+          {{ row.isPlan ? $t('admin.ownAi.planConfirmSignOut') : $t('admin.ownAi.confirmRemove') }}
+        </component>
+        <component :is="'button'"
           type="button"
           class="own-ai-btn-quiet"
           :disabled="busy"
@@ -125,17 +247,19 @@
           @tap="cancelRemoveInactive"
         >
           {{ $t('common.cancel') }}
-        </button>
+        </component>
       </view>
     </view>
 
-    <!-- Active-account removal bar (INTERFACE.md §2 rule #2: pick replacement before clearing) -->
+    <!-- Active-account removal / plan sign-out bar (pick replacement before clearing / signing out) -->
     <view v-if="removingActive && !expanded" class="own-ai-remove-bar" role="region">
       <text class="own-ai-remove-title">
-        {{ $t('admin.ownAi.removeActivePrompt', { provider: displayName }) }}
+        {{ row.isPlan
+          ? $t('admin.ownAi.planSignOutActivePrompt', { provider: displayName })
+          : $t('admin.ownAi.removeActivePrompt', { provider: displayName }) }}
       </text>
       <view class="own-ai-remove-targets" role="radiogroup">
-        <button
+        <component :is="'button'"
           v-for="target in replacementTargets"
           :key="target.id"
           type="button"
@@ -146,42 +270,77 @@
           @tap="selectedReplacement = target.provider"
         >
           {{ targetLabel(target) }}
-        </button>
+        </component>
       </view>
       <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
       <view class="own-ai-editor-actions">
-        <button
+        <component :is="'button'"
           type="button"
           class="own-ai-btn own-ai-btn-danger"
           :disabled="busy || selectedReplacement === undefined"
           data-own-ai-action="confirm-remove-active"
           @tap="confirmRemoveActive"
         >
-          {{ $t('admin.ownAi.switchAndRemove') }}
-        </button>
-        <button
+          {{ row.isPlan ? $t('admin.ownAi.planSwitchAndSignOut') : $t('admin.ownAi.switchAndRemove') }}
+        </component>
+        <component :is="'button'"
           type="button"
           class="own-ai-btn-quiet"
           :disabled="busy"
           @tap="cancelRemoveActive"
         >
           {{ $t('common.cancel') }}
-        </button>
+        </component>
       </view>
     </view>
 
-    <!-- Expanded inline add / replace editor -->
+    <!-- Expanded inline add / replace editor OR plan sign-in disclosure panel -->
     <view v-if="expanded" class="own-ai-editor" @keydown.esc.stop="closeEditor">
       <view class="own-ai-editor-head">
         <text class="own-ai-editor-title">{{ displayName }}</text>
-        <text v-if="row.saved" class="own-ai-editor-badge">
+        <text v-if="row.saved && !row.isPlan" class="own-ai-editor-badge">
           {{ $t('admin.ownAi.savedBadge') }}
         </text>
       </view>
 
+      <!-- Subscription plan sign-in panel: region + privacy/billing disclosure + Start Sign-In -->
+      <template v-if="row.isPlan">
+        <text class="own-ai-note own-ai-note-warn">
+          {{ $t('admin.ownAi.regionRestrictedNote', { provider: shortDisplayName }) }}
+        </text>
+        <text class="own-ai-note">
+          {{ privacyNote }}
+        </text>
+        <text v-if="localError || planInlineError" class="own-ai-inline-error" role="alert">
+          {{ localError || planInlineError }}
+        </text>
+        <view class="own-ai-editor-actions">
+          <component :is="'button'"
+            type="button"
+            class="own-ai-btn own-ai-btn-primary"
+            :disabled="busy"
+            data-own-ai-action="plan-start-signin"
+            @tap="emitPlanSignIn"
+          >
+            {{ $t('admin.ownAi.planSignInBrowser') }}
+          </component>
+          <component :is="'button'"
+            type="button"
+            class="own-ai-btn-quiet"
+            :disabled="busy"
+            data-own-ai-action="cancel"
+            @tap="closeEditor"
+          >
+            {{ $t('common.cancel') }}
+          </component>
+        </view>
+      </template>
+
+      <template v-else>
+
       <!-- Custom / Local Ollama preset switch -->
       <view v-if="row.provider === 'custom'" class="own-ai-mode-tabs" role="tablist">
-        <button
+        <component :is="'button'"
           type="button"
           role="tab"
           class="own-ai-mode-tab"
@@ -190,8 +349,8 @@
           @tap="setCustomMode('remote')"
         >
           {{ $t('admin.ownAi.customRemoteTab') }}
-        </button>
-        <button
+        </component>
+        <component :is="'button'"
           type="button"
           role="tab"
           class="own-ai-mode-tab"
@@ -200,7 +359,7 @@
           @tap="setCustomMode('ollama')"
         >
           {{ $t('admin.ownAi.customOllamaTab') }}
-        </button>
+        </component>
       </view>
 
       <!-- Named provider: single-line key field + Save + Cancel (matches settings.png) -->
@@ -221,7 +380,7 @@
           @input="onKeyInput"
           @keydown.enter.prevent="submitSave"
         />
-        <button
+        <component :is="'button'"
           type="button"
           class="own-ai-btn own-ai-btn-primary"
           :disabled="busy"
@@ -229,8 +388,8 @@
           @tap="submitSave"
         >
           {{ busy ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
-        </button>
-        <button
+        </component>
+        <component :is="'button'"
           type="button"
           class="own-ai-btn-quiet"
           :disabled="busy"
@@ -238,7 +397,7 @@
           @tap="closeEditor"
         >
           {{ $t('common.cancel') }}
-        </button>
+        </component>
       </view>
 
       <!-- Custom / Local Ollama fields -->
@@ -296,7 +455,7 @@
           />
         </view>
         <view class="own-ai-editor-actions">
-          <button
+          <component :is="'button'"
             type="button"
             class="own-ai-btn own-ai-btn-primary"
             :disabled="busy"
@@ -304,8 +463,8 @@
             @tap="submitSave"
           >
             {{ busy ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
-          </button>
-          <button
+          </component>
+          <component :is="'button'"
             type="button"
             class="own-ai-btn-quiet"
             :disabled="busy"
@@ -313,7 +472,7 @@
             @tap="closeEditor"
           >
             {{ $t('common.cancel') }}
-          </button>
+          </component>
         </view>
       </view>
 
@@ -322,7 +481,7 @@
 
       <!-- Region restriction notice for Claude & OpenAI (PLAN.md §3) -->
       <text v-if="row.regionRestricted" class="own-ai-note own-ai-note-warn">
-        {{ $t('admin.ownAi.regionRestrictedNote', { provider: displayName }) }}
+        {{ $t('admin.ownAi.regionRestrictedNote', { provider: shortDisplayName }) }}
       </text>
 
       <!-- Local Ollama Q&A-only notice (PLAN.md §3, task #4) -->
@@ -334,6 +493,7 @@
       <text class="own-ai-note">
         {{ privacyNote }}
       </text>
+      </template>
     </view>
   </view>
 </template>
@@ -343,6 +503,7 @@ import {
   DEFAULT_OLLAMA_BASE_URL,
   PROVIDER_FIXED_NAMES,
   desktopCodeToErrorKey,
+  formatPlanResetTime,
   isLoopbackBaseUrl,
   normalizeBaseUrl,
   validateOwnAiDraft,
@@ -358,7 +519,17 @@ export default {
     externalError: { type: String, default: '' },
     replacementTargets: { type: Array, default: () => [] },
   },
-  emits: ['open-editor', 'close-editor', 'save', 'switch', 'remove'],
+  emits: [
+    'open-editor',
+    'close-editor',
+    'save',
+    'switch',
+    'remove',
+    'plan-sign-in',
+    'plan-cancel-sign-in',
+    'plan-recheck',
+    'open-install-url',
+  ],
   data() {
     return {
       draftKey: '',
@@ -375,8 +546,41 @@ export default {
   computed: {
     displayName() {
       if (this.row.isOfficial) return this.$t('admin.ownAi.officialName')
-      if (PROVIDER_FIXED_NAMES[this.row.provider]) return PROVIDER_FIXED_NAMES[this.row.provider]
+      if (this.row.provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
+      if (this.row.provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
+      if (PROVIDER_FIXED_NAMES[this.row.provider]) {
+        return this.$t('admin.ownAi.providerApiKeyName', { provider: PROVIDER_FIXED_NAMES[this.row.provider] })
+      }
       return this.$t('admin.ownAi.providerCustomLabel')
+    },
+    shortDisplayName() {
+      if (PROVIDER_FIXED_NAMES[this.row.provider]) return PROVIDER_FIXED_NAMES[this.row.provider]
+      return this.displayName
+    },
+    formattedPlanName() {
+      const raw = String(this.row.planName || '').trim()
+      if (!raw) return ''
+      return raw.charAt(0).toUpperCase() + raw.slice(1)
+    },
+    planInlineError() {
+      if (!this.row.isPlan) return ''
+      if (this.externalError) return this.externalError
+      if (!this.row.lastError) return ''
+      return this.$t(desktopCodeToErrorKey(this.row.lastError))
+    },
+    planUsageLimitText() {
+      const locale = (this.$i18n && this.$i18n.locale) || undefined
+      const resetAt = this.row.usageLimitResetAt ? formatPlanResetTime(this.row.usageLimitResetAt, locale) : ''
+      if (resetAt) return this.$t('admin.ownAi.planUsageLimitUntil', { resetAt })
+      return this.$t('admin.ownAi.planUsageLimit')
+    },
+    planUsageLimitDetail() {
+      return this.$t('admin.ownAi.planUsageLimitDetail')
+    },
+    showPlanGuide() {
+      if (!this.row.isPlan) return false
+      if (this.row.program === 'checking') return Boolean(this.externalError)
+      return this.row.program !== 'ok' || this.row.signingIn || this.row.usageLimited || Boolean(this.row.lastError) || Boolean(this.externalError)
     },
     isLoopbackDraft() {
       return this.row.provider === 'custom' && isLoopbackBaseUrl(this.draftBaseUrl)
@@ -391,10 +595,23 @@ export default {
       return this.validationError || this.externalError || ''
     },
     keyPlaceholder() {
-      return this.$t('admin.ownAi.keyPlaceholder', { provider: this.displayName })
+      return this.$t('admin.ownAi.keyPlaceholder', { provider: this.shortDisplayName })
     },
     statusText() {
       if (this.row.isOfficial) return this.$t('admin.ownAi.officialStatus')
+      if (this.row.isPlan) {
+        if (this.row.program === 'checking') return this.$t('admin.ownAi.planRechecking')
+        if (this.row.program === 'not_installed') return this.$t('admin.ownAi.planNotInstalled')
+        if (this.row.program === 'outdated') {
+          return this.$t('admin.ownAi.planOutdated', { version: this.row.version || '-', minVersion: this.row.minVersion })
+        }
+        if (this.row.program === 'broken') return this.$t('admin.ownAi.planBroken')
+        if (this.row.signingIn) return this.$t('admin.ownAi.planSigningIn')
+        if (!this.row.signedIn) {
+          return this.row.active ? this.$t('admin.ownAi.planSignedOutActive') : this.$t('admin.ownAi.planNotSignedIn')
+        }
+        return this.$t('admin.ownAi.planSignedIn')
+      }
       if (!this.row.saved) return this.$t('admin.ownAi.notAdded')
       if (this.row.problem) return this.$t(desktopCodeToErrorKey(this.row.problem))
       if (this.row.provider === 'custom') {
@@ -410,13 +627,20 @@ export default {
       return this.$t('admin.ownAi.statusSaved')
     },
     privacyNote() {
+      if (this.row.isPlan) {
+        return this.$t('admin.ownAi.privacyNotePlan', {
+          provider: this.displayName,
+          program: this.row.programName,
+          vendor: this.row.vendorName,
+        })
+      }
       if (this.row.provider === 'custom') {
         if (this.customMode === 'ollama' || this.isLoopbackDraft) {
           return this.$t('admin.ownAi.privacyNoteLocal')
         }
         return this.$t('admin.ownAi.privacyNoteCustom')
       }
-      return this.$t('admin.ownAi.privacyNoteProvider', { provider: this.displayName })
+      return this.$t('admin.ownAi.privacyNoteProvider', { provider: this.shortDisplayName })
     },
   },
   watch: {
@@ -508,6 +732,18 @@ export default {
     emitSwitch() {
       this.$emit('switch', this.row.provider)
     },
+    emitPlanSignIn() {
+      this.$emit('plan-sign-in', this.row.provider)
+    },
+    emitPlanCancelSignIn() {
+      this.$emit('plan-cancel-sign-in', this.row.provider)
+    },
+    emitPlanRecheck() {
+      this.$emit('plan-recheck', this.row.provider)
+    },
+    emitOpenInstallUrl() {
+      if (this.row.installUrl) this.$emit('open-install-url', this.row.installUrl)
+    },
     submitSave() {
       if (this.busy) return
       const draft = this.row.provider === 'custom'
@@ -580,7 +816,11 @@ export default {
     },
     targetLabel(target) {
       if (target.provider === null) return this.$t('admin.ownAi.officialName')
-      if (PROVIDER_FIXED_NAMES[target.provider]) return PROVIDER_FIXED_NAMES[target.provider]
+      if (target.provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
+      if (target.provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
+      if (PROVIDER_FIXED_NAMES[target.provider]) {
+        return this.$t('admin.ownAi.providerApiKeyName', { provider: PROVIDER_FIXED_NAMES[target.provider] })
+      }
       return this.$t('admin.ownAi.providerCustomShort')
     },
   },
@@ -642,6 +882,50 @@ export default {
   min-width: 0;
 }
 
+.own-ai-status-rich {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.own-ai-status-email {
+  font-size: 12px;
+  color: var(--awd-text-2);
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
+.own-ai-plan-pill {
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--awd-surface-2);
+  border: 1px solid var(--awd-border-subtle);
+  color: var(--awd-text-2);
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.own-ai-plan-guide {
+  padding: 10px 16px 12px;
+  background: var(--awd-surface-2);
+  border-top: 1px solid var(--awd-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.own-ai-plan-path {
+  display: block;
+  font-family: var(--awd-font-mono);
+  font-size: 11.5px;
+  color: var(--awd-text-3);
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
 .own-ai-status {
   display: block;
   font-size: 12px;
@@ -684,16 +968,13 @@ export default {
   border: 1px solid var(--awd-border);
   background: var(--awd-surface);
   color: var(--awd-text);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 26px;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.14s ease, border-color 0.14s ease;
-
-  &::after {
-    border: 0;
-  }
 
   &:hover:not([disabled]) {
     border-color: var(--awd-border-strong);
@@ -742,15 +1023,12 @@ export default {
   border-radius: 6px;
   background: transparent;
   color: var(--awd-text-2);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 28px;
   cursor: pointer;
   white-space: nowrap;
-
-  &::after {
-    border: 0;
-  }
 
   &:hover:not([disabled]) {
     color: var(--awd-text);
@@ -819,14 +1097,11 @@ export default {
   border-radius: 4px;
   background: transparent;
   color: var(--awd-text-2);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 24px;
   cursor: pointer;
-
-  &::after {
-    border: 0;
-  }
 
   &.is-selected {
     background: var(--awd-surface);
@@ -942,13 +1217,10 @@ export default {
   border: 1px solid var(--awd-border);
   background: var(--awd-surface);
   color: var(--awd-text-2);
+  font-family: inherit;
   font-size: 12px;
   line-height: 26px;
   cursor: pointer;
-
-  &::after {
-    border: 0;
-  }
 
   &.is-selected {
     border-color: var(--awd-accent);

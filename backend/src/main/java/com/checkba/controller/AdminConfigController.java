@@ -365,7 +365,7 @@ public class AdminConfigController {
         Map<String, String> updates;
         try {
             updates = com.checkba.service.ai.PlatformAiUserScope.call(admin.getId(),
-                    () -> toSettingsUpdates(request, objectMapper, chatModelFactory.usesProviderCatalog() ? chatModelFactory::isAvailableModel : com.checkba.service.ai.AllowedModels::isAllowed));
+                    () -> toSettingsUpdates(request, objectMapper, chatModelFactory::isSavableOfficialModel));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(error(e.getMessage()));
         }
@@ -499,8 +499,8 @@ public class AdminConfigController {
                 // 而 resolveProvider() 对认不出的值只 warn 一句就静默回落 yml。
                 String provider = ai.getActiveProvider().trim().toUpperCase(java.util.Locale.ROOT);
                 try {
-                    // MOCK 只由 ai.mock.enabled 打开，不能从设置页写进库
-                    if (AiModelProperties.Provider.valueOf(provider) == AiModelProperties.Provider.MOCK) {
+                    // MOCK 只由 ai.mock.enabled 打开、OWN_ACCOUNT 只由 ai.own.active 决定，都不能从设置页写进库
+                    if (!AiModelProperties.Provider.valueOf(provider).storable()) {
                         throw new IllegalArgumentException(provider);
                     }
                 } catch (IllegalArgumentException e) {

@@ -85,8 +85,8 @@ test('real Vue parent ref exposes production model selection before welcome send
   const exposeSource = source.match(/\/\/ Expose methods for parent ref access\s*(expose\(\{[\s\S]*?\}\))/)[1]
   const selectSource = source.match(/const selectModel = \(m\) => \{([\s\S]*?)\n    \}/)[1]
   const selected = Vue.ref('model-a'), persisted = [], calls = []
-  const selectModel = new Function('applyModelSelection', 'persistModelId', 'showModelDropdown', 'noticeIfNoVision', `return m => {${selectSource}}`)(
-    id => { selected.value = id }, id => persisted.push(id), Vue.ref(true), noop,
+  const selectModel = new Function('applyModelSelection', 'persistModelId', 'showModelDropdown', 'noticeIfNoVision', 'modelPriceDisplay', `return m => {${selectSource}}`)(
+    id => { selected.value = id }, id => persisted.push(id), Vue.ref(true), noop, Vue.ref(null),
   )
   const bindings = Object.fromEntries(exposeSource.replace(/\/\/[^\n]*/g, '').match(/\b[a-zA-Z]\w*\b/g).filter(name => name !== 'expose').map(name => [name, noop]))
   Object.assign(bindings, { selectModel, currentConversationId: Vue.ref(null), sendQuickPrompt: prompt => calls.push([selected.value, prompt]) })

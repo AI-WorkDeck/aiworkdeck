@@ -11,10 +11,11 @@ export function onboardingStage(job) {
 
 const SYMBOLS = { CNY: '¥', USD: '$' }
 
-/** AI 费用估算：站点币种、向上取整到分，不足 0.01 写「不到 ¥0.01」，本地模型写「不计费」。 */
+/** AI 费用估算：站点币种、向上取整到分，不足 0.01 写「不到 ¥0.01」，本地模型写「不计费」，用户自己的 AI 账户不给金额（价格由那家定）。 */
 export function costText(estimate, t) {
   if (!estimate) return ''
   if (estimate.channel === 'local') return t('vault.obCostFree')
+  if (estimate.channel === 'own') return t('vault.obCostOwn')
   const symbol = SYMBOLS[estimate.currency] || '$'
   const amount = Number(estimate.amount || 0)
   const cents = Math.ceil(amount * 100 - 1e-9)

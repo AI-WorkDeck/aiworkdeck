@@ -69,6 +69,7 @@ class DecisionAssistServiceTest {
             return new ChatModelFactory.DecisionCredentials("synthetic-test-key",
                     "http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1", true);
         });
+        when(factory.withPlatformRouting(any(), any(), any())).thenAnswer(invocation -> invocation.getArgument(0));
         service = new DecisionAssistService(factory, usage, new ObjectMapper(), Duration.ofMillis(500));
     }
 

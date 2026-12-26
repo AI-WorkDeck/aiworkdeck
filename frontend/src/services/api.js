@@ -593,6 +593,12 @@ export function requestChatSuggestion(conversationId, modelId, runId = null) {
   return request({ url: '/api/ai/suggestions', method: 'POST', data: { conversationId, modelId, ...(runId ? { runId } : {}) }, timeout: 20000, logBody: false, accountPrompt: false });
 }
 
+/** The lawyer rejected, undid or rolled back AI changes: the local service voids the matter's earlier suggestions. No model call.
+ * scope: { conversationId } or, when no conversation is open, { projectId }. */
+export function withdrawChatSuggestions(scope) {
+  return request({ url: '/api/ai/suggestions/withdrawn', method: 'POST', data: scope, logBody: false, accountPrompt: false });
+}
+
 export function recordChatSuggestionFeedback(id, feedback) {
   return request({ url: `/api/ai/suggestions/${encodeURIComponent(id)}/feedback`, method: 'POST', data: feedback, logBody: false, accountPrompt: false });
 }
@@ -834,6 +840,17 @@ export function saveOwnAiModels(provider, { model, auxModel } = {}) {
     url: `/api/ai/own-account/${encodeURIComponent(provider)}/models`,
     method: 'PUT',
     data: { model: model || '', auxModel: auxModel || '' },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
+/** 套餐账户的自动补全开关：后端默认关着并会拦下请求，界面开了必须告诉它（INTERFACE-PLANS.md §4）。 */
+export function saveOwnAiPlanAutocomplete(enabled) {
+  return request({
+    url: '/api/ai/own-account/plan-autocomplete',
+    method: 'PUT',
+    data: { enabled: enabled === true },
     header: { 'Content-Type': 'application/json' },
     accountPrompt: false,
   }).then(unwrapEnvelope, ownAiReason);
@@ -1970,8 +1987,10 @@ export function deleteAccountAvatar() {
 // 用量：两套口径分开返回（Spec §3），前端不做合并。
 // {
 //   local:    { records, promptTokens, completionTokens, totalTokens,
-//               platformCostUsd, estimatedCostUsd,
-//               recent: [{ model, createdAt, totalTokens, cost, costSource }] },
+//               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount, chargesOnTheWay,
+//               estimatedCostUsd,
+//               recent: 一行一轮 [{ model, createdAt, totalTokens, costSource, cost（仅自带 Key）,
+//                         state: charged|estimate|settling|unavailable, micros, nonWalletMicros, currency, paidBy, partial }] },
 //   platform: { connected, available, message?,
 //               balanceCents, plan, allocations: [...],
 //               quotaAvailable, quotaMessage?, hasAiQuota, limitUsd, usageUsd, remainingUsd }

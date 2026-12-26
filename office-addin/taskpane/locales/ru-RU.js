@@ -551,5 +551,13 @@ export default {
   "ownAiModelUnavailable": "{provider} временно не может использовать выбранную модель. Выберите другую модель и повторите попытку.",
   "ownAiRefused": "{provider} отказался отвечать на этот запрос. Измените формулировку и повторите попытку, либо смените аккаунт.",
   "ownAiOther": "{provider} не смог завершить этот ответ. Повторите попытку или смените аккаунт.",
-  "ownAiSwitchInDesktop": "Смените аккаунт в Настройках настольного приложения AI WorkDeck."
+  "ownAiProviderChatgptPlan": "Подписка ChatGPT",
+  "ownAiProviderClaudePlan": "Подписка Claude",
+  "ownAiPlanSignedOut": "Вход в {provider} истёк. Откройте настольное приложение AI WorkDeck, чтобы войти снова, или смените аккаунт.",
+  "ownAiPlanUsageLimit": "Лимит {provider} исчерпан. Официальный AI не перехватит запрос автоматически — попробуйте позже или смените аккаунт.",
+  "ownAiPlanUsageLimitUntil": "Лимит {provider} исчерпан и ориентировочно восстановится около {resetAt}. Официальный AI не перехватит запрос автоматически — попробуйте позже или смените аккаунт.",
+  "ownAiPlanNotInstalled": "Не найдена официальная программа {program}, нужная для {provider}. Установите её на официальной странице: {installUrl}",
+  "ownAiPlanOutdated": "Версия {program} на этом компьютере устарела для {provider}. Обновите её на официальной странице: {installUrl}",
+  "ownAiPlanBroken": "Официальная программа {program} не запускается (часто отсутствует Node), поэтому {provider} недоступен. Проверьте официальную страницу: {installUrl}",
+  "ownAiSwitchInDesktop": "Смените аккаунт в Настройках настольного приложения AI WorkDeck.",
 }

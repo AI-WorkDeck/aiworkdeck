@@ -313,8 +313,21 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
         }
     }
 
-    /** 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。 */
-    public record PendingCall(String tool, String argsJson) {}
+    /** Returns the latest applied clientRequestId for {@code runId} (same source as file_change), or null if unavailable. */
+    public String activeClientRequestId(String runId) {
+        if (runId == null || runId.isBlank()) return null;
+        return repository.findByRunIdAndState(runId, APPLIED).stream()
+                .max(Comparator.comparingLong(row -> row.getAppliedSequence() == null ? 0L : row.getAppliedSequence()))
+                .map(AgentInboxItem::getClientRequestId)
+                .filter(id -> id != null && !id.isBlank())
+                .orElse(null);
+    }
+
+    /** 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。
+     *  ownAccount is set only on an "ask before official AI makes an image" card: the own AI account it was shown for (dev-board#2863). */
+    public record PendingCall(String tool, String argsJson, String ownAccount) {
+        public PendingCall(String tool, String argsJson) { this(tool, argsJson, null); }
+    }
 
     public void rememberPendingCall(String runId, String questionId, PendingCall call) {
         var latest = repository.findByRunIdAndState(runId, APPLIED).stream().max(Comparator.comparingLong(row ->

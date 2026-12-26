@@ -48,6 +48,12 @@ export default {
   "ownAiModelUnavailable": "{provider} ne peut pas utiliser le modèle sélectionné actuellement. Choisissez un autre modèle puis réessayez.",
   "ownAiRefused": "{provider} a refusé de répondre à cette demande. Reformulez votre question et réessayez, ou changez de compte.",
   "ownAiOther": "{provider} n’a pas pu terminer cette réponse. Réessayez ou changez de compte.",
+  "ownAiPlanSignedOut": "La connexion à {provider} a expiré. Veuillez vous reconnecter.",
+  "ownAiPlanUsageLimit": "Le quota de {provider} est épuisé. L’IA officielle ne prendra pas le relais automatiquement ; réessayez plus tard ou changez de compte.",
+  "ownAiPlanUsageLimitUntil": "Le quota de {provider} est épuisé et devrait se renouveler vers {resetAt}. L’IA officielle ne prendra pas le relais automatiquement ; réessayez plus tard ou changez de compte.",
+  "ownAiPlanNotInstalled": "Le programme officiel {program} requis pour {provider} est introuvable. Installez-le depuis la page officielle : {installUrl}",
+  "ownAiPlanOutdated": "La version de {program} sur cet ordinateur est trop ancienne pour {provider}. Mettez-la à jour depuis la page officielle : {installUrl}",
+  "ownAiPlanBroken": "Le programme officiel {program} n’a pas pu démarrer (souvent faute de Node), {provider} est donc indisponible. Consultez la page officielle : {installUrl}",
   "actions": {
     "retry": "Réessayer",
     "details": "Détails",
@@ -62,5 +68,6 @@ export default {
     "openAiSettings": "Ouvrir les paramètres",
     "switchAccount": "Changer de compte",
     "switchModel": "Changer de modèle",
+    "openInstallPage": "Page d’installation officielle",
   }
 }

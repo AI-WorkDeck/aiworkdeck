@@ -52,7 +52,7 @@ class ChatSuggestionServiceTest {
         assertNull(PlatformAiUserScope.current());
     }
     private void turn(String question, String answer, String suggestion) {
-        var user = new ProjectAiMessage(); user.setId(9L); user.setRole("USER"); user.setProjectId(1L); user.setContent(question);
+        var user = new ProjectAiMessage(); user.setId(9L); user.setRole("USER"); user.setProjectId(1L); user.setContent(question); user.setCreatedAt(LocalDateTime.now());
         assistant.setContent(answer);
         when(messages.listByConversationIdPage(eq("c"), isNull(), anyInt())).thenAnswer(inv -> inv.getArgument(2).equals(1) ? List.of(assistant) : List.of(user, assistant));
         when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(suggestion)));
@@ -76,18 +76,125 @@ class ChatSuggestionServiceTest {
         turn("哪天开庭？", "12月25日（周五）开庭。", "把开庭要用的材料清单列出来");
         assertEquals("把开庭要用的材料清单列出来", service.suggest(7L, "c", "chosen").text());
     }
+    /** dev-board#2821: these four were shown to users; no such person, company or case existed. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "根据王先生案卷宗，整理关键事实和争议焦点",
+            "Summarize the key issues in the Chen v. Riverstone matter",
+            "收到。请就信邦智能IPO问询函回复，先整理核心结论摘要，再附详细分析依据。",
+            "结论：请根据《刑事审判排期表》准备张三案开庭材料清单。"})
+    void inventedNamesAreDropped(String invented) {
+        boolean english = invented.startsWith("Sum");
+        turn(english ? "Remember: I like conclusions first" : "记住：我习惯先看结论再看依据", english ? "Noted." : "已记住。", invented);
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verify(repo, never()).save(any());
+    }
+    @Test void namesFromTheConversationTheMatterItsFilesAndTheOpenDocumentAreKept() {
+        turn("整理王先生案", "已整理。", "根据王先生案卷宗整理时间线");
+        assertNotNull(service.suggest(7L, "c", "chosen"));
+        var projects = mock(ProjectRepository.class); var files = mock(ProjectFileRepository.class);
+        var project = new Project(); project.setId(1L); project.setName("张三案");
+        when(projects.findById(1L)).thenReturn(Optional.of(project));
+        when(files.findNames(eq(1L), any())).thenReturn(List.of("排期表.xlsx"));
+        service.setMatterFacts(projects, files);
+        assistant.setConversationId("c");
+        when(runs.turnDocument("c")).thenReturn(new AgentRunStateService.TurnDocument("保密协议.docx", "甲方：信邦智能"));
+        for (String kept : List.of("准备张三案的开庭材料", "核对排期表.xlsx", "总结保密协议.docx的要点", "列出信邦智能的保密义务")) {
+            turn("还有什么要做", "没有了。", kept);
+            assertNotNull(service.suggest(7L, "c", "chosen"), kept);
+        }
+        // a store that cannot be read leaves the conversation as the only evidence
+        when(files.findNames(any(), any())).thenThrow(new RuntimeException("db"));
+        turn("还有什么要做", "没有了。", "准备张三案的开庭材料");
+        assertNull(service.suggest(7L, "c", "chosen"));
+    }
+    private void marked(long upTo) {
+        var mark = new ChatSuggestion(); mark.setSourceMessageId(upTo); mark.setOutcome("withdrawn"); mark.setCreatedAt(LocalDateTime.now().minusMinutes(1));
+        when(repo.findFirstByUserIdAndConversationIdAndOutcomeOrderBySourceMessageIdDesc(7L, "project-1", "withdrawn")).thenReturn(Optional.of(mark));
+    }
+    /** dev-board#2793: rejecting or undoing AI changes voids what was suggested in every conversation of the matter, without a model call. */
+    @Test void withdrawingAiChangesVoidsEarlierSuggestionsWithoutAModelCall() {
+        when(messages.latestMessageId(1L)).thenReturn(12L);
+        service.withdraw(7L, "c");
+        verify(repo).save(argThat(m -> m.getOutcome().equals("withdrawn") && m.getConversationId().equals("project-1") && m.getSourceMessageId() == 12L && m.getText() == null));
+        marked(12L);
+        turn("把违约金改成0.1%", "已改。", "列出修改建议");
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verifyNoInteractions(model);
+        assertThrows(ResponseStatusException.class, () -> service.withdraw(8L, "c"));
+    }
+    /** Rejected while the answer was still being written: the answer is stored later, but its turn began before. */
+    @Test void anAnswerWhoseTurnBeganBeforeTheWithdrawalIsNotBuiltOn() {
+        turn("把违约金改成0.1%", "已改为0.1%。", "列出修改建议");
+        marked(9L);   // the question is 9, the answer 10
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verifyNoInteractions(model);
+        marked(8L);
+        assertNotNull(service.suggest(7L, "c", "chosen"));
+    }
+    /** After a restart or New chat no conversation is open: the workbench reports the matter. */
+    @Test void withoutAnOpenConversationTheMatterIsMarked() {
+        when(messages.latestMessageId(1L)).thenReturn(12L);
+        assertThrows(ResponseStatusException.class, () -> service.withdrawMatter(7L, 1L));
+        var members = mock(com.checkba.service.ProjectMemberService.class); service.setMembers(members);
+        assertThrows(ResponseStatusException.class, () -> service.withdrawMatter(7L, 1L));
+        assertThrows(ResponseStatusException.class, () -> service.withdrawMatter(null, 1L));
+        verify(repo, never()).save(any());
+        when(members.hasReadPermission(1L, 7L)).thenReturn(true);
+        service.withdrawMatter(7L, 1L);
+        verify(repo).save(argThat(m -> m.getOutcome().equals("withdrawn") && m.getConversationId().equals("project-1") && m.getSourceMessageId() == 12L));
+        // nothing new since the last mark: repeated undos do not pile up rows
+        marked(12L); service.withdrawMatter(7L, 1L); service.withdraw(7L, "c");
+        verify(repo, times(1)).save(any());
+        verifyNoInteractions(model);
+    }
+    @Test void theEndpointTakesAConversationOrAMatter() {
+        var target = mock(ChatSuggestionService.class);
+        var controller = new com.checkba.controller.ai.ChatSuggestionController(target);
+        controller.withdrawn(new com.checkba.controller.ai.ChatSuggestionController.Request(null, null, null, 1L), null);
+        verify(target).withdrawMatter(any(), eq(1L));
+        controller.withdrawn(new com.checkba.controller.ai.ChatSuggestionController.Request("c", null, null, null), null);
+        verify(target).withdraw(any(), eq("c"));
+        verifyNoMoreInteractions(target);
+    }
+    @Test void aWithdrawalDuringGenerationDropsTheResult() {
+        var mark = new ChatSuggestion(); mark.setSourceMessageId(10L); mark.setCreatedAt(LocalDateTime.now());
+        when(repo.findFirstByUserIdAndConversationIdAndOutcomeOrderBySourceMessageIdDesc(7L, "project-1", "withdrawn"))
+                .thenReturn(Optional.empty(), Optional.of(mark));
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verify(repo, never()).save(any());
+    }
+    /** The case on the card: 0.05% -> 0.1% by AI, all rejected, next answer uses 0.05%, the chip still said 0.1%. */
+    @Test void afterAWithdrawalTheNextSuggestionDoesNotRestOnTheWithdrawnChange() {
+        var asked = msg("USER", "把违约金改成每日0.1%"); asked.setId(5L);
+        var changed = msg("ASSISTANT", "已把违约金由每日0.05%改为0.1%。"); changed.setId(6L);
+        var again = msg("USER", "按合同算一下违约金"); again.setId(9L); again.setCreatedAt(LocalDateTime.now());
+        assistant.setContent("按每日0.05%计算；0.1%的修改已被拒绝。"); assistant.setConversationId("c");
+        when(messages.listByConversationIdPage(eq("c"), isNull(), anyInt()))
+                .thenAnswer(inv -> inv.getArgument(2).equals(1) ? List.of(assistant) : List.of(asked, changed, again, assistant));
+        when(runs.turnDocument("c")).thenReturn(new AgentRunStateService.TurnDocument("合同.docx", "违约金为每日0.05%"));
+        marked(6L);
+        var old = item(); old.setSourceMessageId(6L); old.setOutcome("accepted"); old.setText("改成新比例后再算一遍");
+        when(repo.findTop3ByUserIdAndConversationIdAndOutcomeInOrderByCreatedAtDesc(eq(7L), eq("c"), any())).thenReturn(List.of(old));
+        when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("违约金比例已是0.1%，请重新计算")));
+        assertNull(service.suggest(7L, "c", "chosen"));
+        verify(model).generate(any(dev.langchain4j.data.message.SystemMessage.class), argThat(m ->
+                !m.toString().contains("改为0.1%") && !m.toString().contains("新比例") && m.toString().contains("按合同算一下")));
+        when(model.generate(any(dev.langchain4j.data.message.ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("按0.05%列出违约金的计算步骤")));
+        assertNotNull(service.suggest(7L, "c", "chosen"));
+    }
     /** Real-model run: 8 of 8 English questions got a Chinese suggestion. */
     @Test void suggestionIsInTheLanguageOfTheQuestion() {
         turn("When is the hearing?", "The hearing is on December 25.", "把12月25日开庭的材料整理出来");
         assertNull(service.suggest(7L, "c", "chosen"));
         assertTrue(systemSent().contains("Write it in English;"));
-        turn("When is the hearing?", "The hearing is on December 25.", "List the evidence for the hearing in 衡川重工诉沐禾贸易");
+        turn("When is the hearing?", "The hearing in 衡川重工诉沐禾贸易 is on December 25.", "List the evidence for the hearing in 衡川重工诉沐禾贸易");
         assertNotNull(service.suggest(7L, "c", "chosen"));
         turn("哪天开庭？", "12月25日开庭。", "List the evidence");
         assertNull(service.suggest(7L, "c", "chosen"));
         assertTrue(systemSent().contains("Write it in Simplified Chinese;"));
         com.checkba.service.AppLanguageScope.run("de-DE", () -> {
-            turn("Wann ist die Verhandlung?", "Am 25.", "Liste die Beweise auf");
+            turn("Wann ist die Verhandlung?", "Am 25. Die Beweise fehlen noch.", "Liste die Beweise auf");
             assertNotNull(service.suggest(7L, "c", "chosen"));
         });
         assertTrue(systemSent().contains("Write it in German;"), systemSent().substring(0, 200));

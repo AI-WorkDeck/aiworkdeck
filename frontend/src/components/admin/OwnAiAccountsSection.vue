@@ -12,7 +12,7 @@
   Hidden automatically outside desktop (no host.ownAi) or when GET /api/ai/own-account returns 404.
 -->
 <template>
-  <view class="own-ai-host">
+  <view>
     <view v-if="visible" class="own-ai-root">
       <!-- Section 1: Which AI to use -->
       <view class="own-ai-section">
@@ -49,7 +49,7 @@
             v-for="row in rows"
             :key="row.id"
             :row="row"
-            :expanded="openProvider === row.provider && !row.isOfficial"
+            :expanded="isRowExpanded(row)"
             :busy="busyProvider === row.provider || (busyProvider === 'official' && row.isOfficial)"
             :ready="backendReady"
             :external-error="openProvider === row.provider ? rowError : ''"
@@ -59,6 +59,10 @@
             @save="onSaveProvider"
             @switch="onSwitchProvider"
             @remove="onRemoveProvider"
+            @plan-sign-in="onPlanSignIn"
+            @plan-cancel-sign-in="onPlanCancelSignIn"
+            @plan-recheck="onPlanRecheck"
+            @open-install-url="onOpenInstallUrl"
           />
         </view>
       </view>
@@ -97,6 +101,21 @@
                   :value="ownModelIndex('auxModel')"
                   :disabled="modelSaving || !!busyProvider || !ownModelOptions.length"
                   @change="onPickOwnModel('auxModel', $event)"
+                />
+              </view>
+            </view>
+            <!-- PLANS-DECISIONS #1: Plan-scoped autocomplete switch (default off; separate from Official/API-key preference) -->
+            <view v-if="activeOwnRow.isPlan" class="own-ai-model-row" data-own-ai-plan-autocomplete>
+              <view class="own-ai-model-label-col">
+                <text class="own-ai-model-label">{{ $t('admin.ownAi.planAutocompleteLabel') }}</text>
+                <text class="own-ai-model-hint">{{ $t('admin.ownAi.planAutocompleteHint') }}</text>
+              </view>
+              <view class="own-ai-switch-control">
+                <AwdSwitch
+                  :checked="planAutocompleteEnabled"
+                  :disabled="modelSaving"
+                  :aria-label="$t('admin.ownAi.planAutocompleteLabel')"
+                  @change="onTogglePlanAutocomplete"
                 />
               </view>
             </view>
@@ -142,14 +161,14 @@
                   :placeholder="$t('admin.ownAi.customAuxPlaceholder')"
                   @input="e => { customAuxModelDraft = (e && e.target ? e.target.value : '') || '' }"
                 />
-                <button
+                <component :is="'button'"
                   type="button"
                   class="own-ai-save-model-btn"
                   :disabled="modelSaving || !customModelDraft.trim()"
                   @tap="onSaveCustomModels"
                 >
                   {{ modelSaving ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
-                </button>
+                </component>
               </view>
             </view>
           </view>
@@ -175,26 +194,41 @@
 
 <script>
 import { host } from '@/services/host.js'
-import { getOwnAiAccount, setOwnAiActive, saveOwnAiModels } from '@/services/api.js'
+import { getOwnAiAccount, setOwnAiActive, saveOwnAiModels, saveOwnAiPlanAutocomplete } from '@/services/api.js'
+import { getCurrentUser } from '@/utils/auth.js'
 import AwdSelect from '@/components/AwdSelect.vue'
+import AwdSwitch from '@/components/AwdSwitch.vue'
 import OwnAiAccountRow from './OwnAiAccountRow.vue'
 import {
-  OWN_AI_PROVIDERS,
+  ALL_OWN_AI_PROVIDERS,
+  OWN_AI_PLAN_PROVIDERS,
   PROVIDER_FIXED_NAMES,
   backendReasonToErrorKey,
   buildOwnAiRows,
   desktopCodeToErrorKey,
+  isPlanProvider,
   removalReplacementTargets,
 } from '@/utils/ownAiAccounts.js'
+import {
+  readWritingPreferences,
+  writeWritingPreferences,
+} from '@/utils/planAutocompletePreference.js'
+
+const ALLOWED_INSTALL_PREFIXES = [
+  'https://developers.openai.com/',
+  'https://code.claude.com/',
+]
 
 export default {
   name: 'OwnAiAccountsSection',
-  components: { OwnAiAccountRow, AwdSelect },
+  components: { OwnAiAccountRow, AwdSelect, AwdSwitch },
   props: {
     /** Optional provider to open immediately (e.g. from chat error "Go to Settings"). */
     focusProvider: { type: String, default: '' },
     /** Polling interval (ms) while backend is preparing or awaiting key delivery. */
     pollIntervalMs: { type: Number, default: 2500 },
+    /** Polling interval (ms) while a ChatGPT/Claude plan sign-in is in progress (INTERFACE-PLANS §4: 1s). */
+    planPollIntervalMs: { type: Number, default: 1000 },
   },
   emits: ['active-changed', 'availability-changed'],
   data() {
@@ -206,6 +240,7 @@ export default {
       activeProvider: null,
       activeProblem: '',
       desktopAccounts: {},
+      desktopPlans: null,
       backendAccounts: {},
       legacyStatus: 'none',
       pendingDelivery: false,
@@ -217,6 +252,7 @@ export default {
       modelError: '',
       customModelDraft: '',
       customAuxModelDraft: '',
+      planAutocompleteEnabled: false,
     }
   },
   computed: {
@@ -229,11 +265,19 @@ export default {
     rows() {
       return buildOwnAiRows({
         desktopAccounts: this.desktopAccounts,
+        desktopPlans: this.desktopPlans,
         backendAccounts: this.backendAccounts,
         activeProvider: this.activeProvider,
         ready: this.backendReady,
         activeKnown: this.activeKnown,
       })
+    },
+    anyPlanSigningIn() {
+      if (!this.desktopPlans || typeof this.desktopPlans !== 'object') return false
+      return OWN_AI_PLAN_PROVIDERS.some((p) => Boolean(this.desktopPlans[p]?.signingIn))
+    },
+    anyPlanChecking() {
+      return this.rows.some((r) => r.program === 'checking')
     },
     activeOwnRow() {
       if (!this.activeKnown || !this.activeProvider) return null
@@ -259,7 +303,7 @@ export default {
     focusProvider: {
       immediate: true,
       handler(p) {
-        if (p && OWN_AI_PROVIDERS.includes(p)) {
+        if (p && ALL_OWN_AI_PROVIDERS.includes(p)) {
           this.openProvider = p
           this.rowError = ''
         }
@@ -278,6 +322,7 @@ export default {
     },
   },
   mounted() {
+    this.syncPlanAutocompletePreference()
     this.load()
   },
   beforeUnmount() {
@@ -285,17 +330,69 @@ export default {
     this.stopPoll()
   },
   methods: {
+    writingStorage() {
+      return {
+        get: (k) => { try { return uni.getStorageSync(k) } catch (_) { return null } },
+        set: (k, v) => uni.setStorageSync(k, v),
+      }
+    },
+    currentUserId() {
+      try { return (getCurrentUser() || {}).id || 'local' } catch (_) { return 'local' }
+    },
+    syncPlanAutocompletePreference() {
+      const prefs = readWritingPreferences(this.writingStorage(), this.currentUserId(), { isPlan: true })
+      this.planAutocompleteEnabled = prefs.planEnabled
+    },
+    /** Open editors read the choice from this computer; tell them when it changes. */
+    rememberPlanAutocomplete(enabled) {
+      this.planAutocompleteEnabled = enabled
+      try {
+        if (readWritingPreferences(this.writingStorage(), this.currentUserId(), { isPlan: true }).planEnabled === enabled) return
+        writeWritingPreferences(this.writingStorage(), this.currentUserId(), { planEnabled: enabled }, { isPlan: true })
+        uni.$emit?.('awd:writing-preferences-changed', { planEnabled: enabled })
+      } catch (_) { /* the backend still holds the choice */ }
+    },
+    /** The backend refuses automatic completion on a plan until it is told otherwise, so it goes first. */
+    async onTogglePlanAutocomplete(next) {
+      if (this.modelSaving || this.busyProvider) return
+      const enabled = Boolean(next)
+      this.beginWrite()
+      this.modelSaving = true
+      this.modelError = ''
+      try {
+        const fresh = await saveOwnAiPlanAutocomplete(enabled)
+        this.rememberPlanAutocomplete(enabled)
+        if (!this._disposed) this.applyBackendSnapshot(fresh)
+      } catch (err) {
+        if (!this._disposed) this.modelError = this.$t(backendReasonToErrorKey(err && err.reason))
+      } finally {
+        if (!this._disposed) this.modelSaving = false
+      }
+    },
     providerDisplayName(provider) {
       if (provider === null || provider === undefined) return this.$t('admin.ownAi.officialName')
-      if (PROVIDER_FIXED_NAMES[provider]) return PROVIDER_FIXED_NAMES[provider]
+      if (provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
+      if (provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
+      if (PROVIDER_FIXED_NAMES[provider]) {
+        return this.$t('admin.ownAi.providerApiKeyName', { provider: PROVIDER_FIXED_NAMES[provider] })
+      }
       return this.$t('admin.ownAi.providerCustomShort')
     },
     targetsFor(provider) {
       return removalReplacementTargets({
         desktopAccounts: this.desktopAccounts,
+        desktopPlans: this.desktopPlans,
         backendAccounts: this.backendAccounts,
         removingProvider: provider,
       })
+    },
+    isRowExpanded(row) {
+      if (!row || row.isOfficial) return false
+      if (this.openProvider !== row.provider) return false
+      if (row.isPlan) {
+        return row.program === 'ok' && !row.signedIn && !row.signingIn
+      }
+      return true
     },
     isNotFound(err) {
       return !!(err && (Number(err.status) === 404 || Number(err.statusCode) === 404))
@@ -310,15 +407,37 @@ export default {
       return Boolean(
         this.visible
         && this.loaded
-        && (!this.backendReady || this.pendingDelivery || !this.activeKnown)
+        && (!this.backendReady || this.pendingDelivery || !this.activeKnown || this.anyPlanSigningIn || this.anyPlanChecking)
       )
     },
     schedulePoll() {
       if (this._disposed || this._pollTimer || !this.needsPoll()) return
+      const delay = this.anyPlanSigningIn || this.anyPlanChecking
+        ? Math.max(10, Number(this.planPollIntervalMs) || 1000)
+        : Math.max(10, Number(this.pollIntervalMs) || 2500)
       this._pollTimer = setTimeout(() => {
         this._pollTimer = null
         this.pollTick()
-      }, Math.max(10, Number(this.pollIntervalMs) || 2500))
+      }, delay)
+    },
+    applyDesktopSnapshot(deskRes) {
+      if (!deskRes || !deskRes.ok) return
+      const prevPlans = this.desktopPlans
+      this.desktopAccounts = deskRes.accounts || this.desktopAccounts
+      this.legacyStatus = deskRes.legacy || this.legacyStatus
+      this.pendingDelivery = deskRes.delivered === false
+      if (deskRes.plans && typeof deskRes.plans === 'object') {
+        this.desktopPlans = deskRes.plans
+        for (const p of OWN_AI_PLAN_PROVIDERS) {
+          const wasSigningIn = Boolean(prevPlans && prevPlans[p]?.signingIn)
+          const nowSignedIn = Boolean(deskRes.plans[p]?.signedIn)
+          const nowSigningIn = Boolean(deskRes.plans[p]?.signingIn)
+          if (wasSigningIn && !nowSigningIn && nowSignedIn) {
+            if (this.openProvider === p) this.openProvider = null
+            uni.showToast({ title: this.$t('admin.ownAi.planSignedInToast'), icon: 'none' })
+          }
+        }
+      }
     },
     /** Every write starts here: a refresh already in flight describes the state before it. */
     beginWrite() {
@@ -331,8 +450,9 @@ export default {
         return
       }
       const writes = this._writes
+      const wasSigningIn = this.anyPlanSigningIn
       const [deskSettled, backSettled] = await Promise.allSettled([
-        // Also makes the desktop hand over keys the backend has not received yet.
+        // Also makes the desktop hand over keys/plans the backend has not received yet.
         host.ownAi.status(),
         getOwnAiAccount(),
       ])
@@ -342,14 +462,19 @@ export default {
         return
       }
       if (deskSettled.status === 'fulfilled' && deskSettled.value && deskSettled.value.ok) {
-        this.desktopAccounts = deskSettled.value.accounts || this.desktopAccounts
-        this.legacyStatus = deskSettled.value.legacy || this.legacyStatus
-        this.pendingDelivery = deskSettled.value.delivered === false
+        this.applyDesktopSnapshot(deskSettled.value)
       }
       if (backSettled.status === 'fulfilled' && backSettled.value) {
         const wasLoadErr = this.sectionError === this.$t('admin.ownAi.errLoadFailed')
         this.applyBackendSnapshot(backSettled.value)
         if (this.backendReady && wasLoadErr) this.sectionError = ''
+      }
+      if (wasSigningIn && !this.anyPlanSigningIn) {
+        // Refresh backend snapshot once sign-in completes so model lists are current (never auto-switch).
+        try {
+          const fresh = await getOwnAiAccount()
+          if (!this._disposed) this.applyBackendSnapshot(fresh)
+        } catch (_) { /* keep existing snapshot */ }
       }
       if (this.needsPoll()) {
         this.schedulePoll()
@@ -364,6 +489,7 @@ export default {
       this.activeProblem = data.activeProblem || ''
       this.backendReady = data.ready !== false
       this.backendAccounts = (data.accounts && typeof data.accounts === 'object') ? data.accounts : {}
+      if (typeof data.planAutocompleteEnabled === 'boolean') this.rememberPlanAutocomplete(data.planAutocompleteEnabled)
       this.$emit('active-changed', {
         active: this.activeProvider,
         ready: this.backendReady,
@@ -387,9 +513,7 @@ export default {
       if (deskSettled.status === 'fulfilled') {
         const deskRes = deskSettled.value
         if (deskRes && deskRes.ok) {
-          this.desktopAccounts = deskRes.accounts || {}
-          this.legacyStatus = deskRes.legacy || 'none'
-          this.pendingDelivery = deskRes.delivered === false
+          this.applyDesktopSnapshot(deskRes)
         } else if (deskRes && deskRes.code) {
           this.sectionError = this.$t(desktopCodeToErrorKey(deskRes.code))
         }
@@ -534,16 +658,104 @@ export default {
         if (!this._disposed) this.busyProvider = ''
       }
     },
+    onOpenInstallUrl(url) {
+      if (typeof url !== 'string' || !ALLOWED_INSTALL_PREFIXES.some((p) => url.startsWith(p))) return
+      try {
+        if (host.shell && typeof host.shell.openExternal === 'function') {
+          host.shell.openExternal(url)
+        } else if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }
+      } catch (_) { /* ignore */ }
+    },
+    async onPlanSignIn(provider) {
+      if (!isPlanProvider(provider) || this.busyProvider || this.modelSaving) return
+      if (!host.ownAi || typeof host.ownAi.planSignIn !== 'function') return
+      this.beginWrite()
+      this.busyProvider = provider
+      this.rowError = ''
+      this.sectionError = ''
+      try {
+        const res = await host.ownAi.planSignIn(provider)
+        if (this._disposed) return
+        if (!res || !res.ok) {
+          this.rowError = this.$t(desktopCodeToErrorKey(res && res.code))
+          return
+        }
+        this.applyDesktopSnapshot(res)
+        this.openProvider = null
+        this.stopPoll()
+        if (this.needsPoll()) this.schedulePoll()
+      } catch (err) {
+        if (!this._disposed) {
+          this.rowError = this.$t(desktopCodeToErrorKey(err && err.code))
+        }
+      } finally {
+        if (!this._disposed) this.busyProvider = ''
+      }
+    },
+    async onPlanCancelSignIn(provider) {
+      if (!isPlanProvider(provider) || this.busyProvider || this.modelSaving) return
+      if (!host.ownAi || typeof host.ownAi.planCancelSignIn !== 'function') return
+      this.beginWrite()
+      this.busyProvider = provider
+      this.sectionError = ''
+      try {
+        const res = await host.ownAi.planCancelSignIn(provider)
+        if (this._disposed) return
+        if (res && res.ok) {
+          this.applyDesktopSnapshot(res)
+        } else if (res && res.code) {
+          this.sectionError = this.$t(desktopCodeToErrorKey(res.code))
+        }
+        if (this.needsPoll()) this.schedulePoll()
+        else this.stopPoll()
+      } catch (err) {
+        if (!this._disposed) {
+          this.sectionError = this.$t(desktopCodeToErrorKey(err && err.code))
+        }
+      } finally {
+        if (!this._disposed) this.busyProvider = ''
+      }
+    },
+    async onPlanRecheck(provider) {
+      if (!isPlanProvider(provider) || this.busyProvider || this.modelSaving) return
+      if (!host.ownAi || typeof host.ownAi.planRecheck !== 'function') return
+      this.beginWrite()
+      this.busyProvider = provider
+      this.sectionError = ''
+      try {
+        const res = await host.ownAi.planRecheck(provider)
+        if (this._disposed) return
+        if (!res || !res.ok) {
+          this.sectionError = this.$t(desktopCodeToErrorKey(res && res.code))
+          return
+        }
+        this.applyDesktopSnapshot(res)
+        try {
+          const fresh = await getOwnAiAccount()
+          if (!this._disposed) this.applyBackendSnapshot(fresh)
+        } catch (_) { /* keep existing snapshot */ }
+        if (this.needsPoll()) this.schedulePoll()
+      } catch (err) {
+        if (!this._disposed) {
+          this.sectionError = this.$t(desktopCodeToErrorKey(err && err.code))
+        }
+      } finally {
+        if (!this._disposed) this.busyProvider = ''
+      }
+    },
     async onRemoveProvider({ provider, switchTo, onDone, onNeedsSwitch }) {
       if (this.busyProvider || this.modelSaving) return
+      const plan = isPlanProvider(provider)
       this.beginWrite()
       this.busyProvider = provider
       this.sectionError = ''
       let switched = false
       const targetProvider = switchTo ?? null
       try {
-        // Always ask the backend which account is active right now: the page may be behind, and the key
-        // in use must not be deleted, nor Official AI chosen, without the user picking a replacement.
+        // Always ask the backend which account is active right now: the page may be behind, and the account
+        // in use must not be removed/signed out, nor Official AI chosen, without the user picking a replacement.
         let active
         try {
           const fresh = await getOwnAiAccount()
@@ -559,9 +771,8 @@ export default {
           return
         }
 
-        // INTERFACE.md §2 rule #2: when removing the active account, switch active first and only
-        // clear the saved key after PUT active succeeds. Once the user confirmed and switch succeeds,
-        // still emit config-changed and finish clearing even if the component unmounts mid-flight.
+        // Switch active first and only clear/sign out after PUT active succeeds. Once confirmed and switched,
+        // still emit config-changed and finish clear/sign-out even if the component unmounts mid-flight.
         if (active === provider) {
           const next = await setOwnAiActive(targetProvider)
           switched = true
@@ -571,46 +782,60 @@ export default {
           }
         }
 
-        const res = await host.ownAi.clear(provider)
+        const res = plan
+          ? await host.ownAi.planSignOut(provider)
+          : await host.ownAi.clear(provider)
         if (!res || !res.ok) {
           if (!this._disposed) {
             if (switched) {
               if (typeof onDone === 'function') onDone()
-              this.sectionError = this.$t('admin.ownAi.errRemovedPartial', {
-                target: this.providerDisplayName(targetProvider),
-                provider: this.providerDisplayName(provider),
-              })
+              this.sectionError = this.$t(
+                plan ? 'admin.ownAi.errPlanSignOutPartial' : 'admin.ownAi.errRemovedPartial',
+                {
+                  target: this.providerDisplayName(targetProvider),
+                  provider: this.providerDisplayName(provider),
+                }
+              )
             } else {
-              this.sectionError = this.$t(desktopCodeToErrorKey(res && res.code))
+              this.sectionError = this.$t(this.removeErrorKey(plan, res && res.code))
             }
           }
           return
         }
         if (this._disposed) return
-        this.desktopAccounts = res.accounts || this.desktopAccounts
-        this.legacyStatus = res.legacy || this.legacyStatus
-        this.pendingDelivery = res.delivered === false
+        this.applyDesktopSnapshot(res)
         if (this.openProvider === provider) this.openProvider = null
         if (typeof onDone === 'function') onDone()
         if (this.needsPoll()) this.schedulePoll()
-        uni.showToast({ title: this.$t('admin.ownAi.removedToast'), icon: 'none' })
+        uni.showToast({
+          title: this.$t(plan ? 'admin.ownAi.planSignedOutToast' : 'admin.ownAi.removedToast'),
+          icon: 'none',
+        })
       } catch (err) {
         if (!this._disposed) {
           if (switched) {
             if (typeof onDone === 'function') onDone()
-            this.sectionError = this.$t('admin.ownAi.errRemovedPartial', {
-              target: this.providerDisplayName(targetProvider),
-              provider: this.providerDisplayName(provider),
-            })
+            this.sectionError = this.$t(
+              plan ? 'admin.ownAi.errPlanSignOutPartial' : 'admin.ownAi.errRemovedPartial',
+              {
+                target: this.providerDisplayName(targetProvider),
+                provider: this.providerDisplayName(provider),
+              }
+            )
           } else {
             this.sectionError = this.$t(
-              err && err.reason ? backendReasonToErrorKey(err.reason) : desktopCodeToErrorKey(err && err.code)
+              err && err.reason ? backendReasonToErrorKey(err.reason) : this.removeErrorKey(plan, err && err.code)
             )
           }
         }
       } finally {
         if (!this._disposed) this.busyProvider = ''
       }
+    },
+    /** The desktop has one pair of codes for a program that did not finish; here it was signing out. */
+    removeErrorKey(plan, code) {
+      if (plan && (!code || code === 'sign_in_failed' || code === 'sign_in_timeout')) return 'admin.ownAi.errPlanSignOutFailed'
+      return desktopCodeToErrorKey(code)
     },
     ownModelIndex(field) {
       const row = this.activeOwnRow
@@ -763,6 +988,13 @@ export default {
   gap: 8px;
 }
 
+.own-ai-switch-control {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
 .own-ai-select {
   width: 100%;
 }
@@ -797,15 +1029,12 @@ export default {
   border: 1px solid var(--awd-accent);
   background: var(--awd-accent);
   color: var(--awd-text-on-accent);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 28px;
   cursor: pointer;
   white-space: nowrap;
-
-  &::after {
-    border: 0;
-  }
 
   &[disabled] {
     opacity: 0.5;

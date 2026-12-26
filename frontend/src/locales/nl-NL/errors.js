@@ -48,6 +48,12 @@ export default {
   "ownAiModelUnavailable": "{provider} kan het geselecteerde model momenteel niet gebruiken. Kies een ander model en probeer het opnieuw.",
   "ownAiRefused": "{provider} heeft geweigerd deze vraag te beantwoorden. Pas je vraag aan en probeer het opnieuw, of wissel van account.",
   "ownAiOther": "{provider} kon dit antwoord nu niet voltooien. Probeer het opnieuw of wissel van account.",
+  "ownAiPlanSignedOut": "De aanmelding bij {provider} is verlopen. Log opnieuw in.",
+  "ownAiPlanUsageLimit": "De gebruikslimiet van {provider} is bereikt. De officiële AI neemt niet automatisch over; probeer het later opnieuw of wissel van account.",
+  "ownAiPlanUsageLimitUntil": "De gebruikslimiet van {provider} is bereikt en wordt naar verwachting rond {resetAt} hersteld. De officiële AI neemt niet automatisch over; probeer het later opnieuw of wissel van account.",
+  "ownAiPlanNotInstalled": "Het officiële programma {program} voor {provider} is niet gevonden. Installeer het via de officiële pagina: {installUrl}",
+  "ownAiPlanOutdated": "De versie van {program} op deze computer is te oud voor {provider}. Werk bij via de officiële pagina: {installUrl}",
+  "ownAiPlanBroken": "Het officiële programma {program} kon niet starten (vaak ontbreekt Node), waardoor {provider} niet kan worden gebruikt. Zie de officiële pagina: {installUrl}",
   "actions": {
     "retry": "Opnieuw proberen",
     "details": "Details",
@@ -62,5 +68,6 @@ export default {
     "openAiSettings": "Instellingen openen",
     "switchAccount": "Account wisselen",
     "switchModel": "Model wisselen",
+    "openInstallPage": "Officiële installatiepagina",
   }
 }

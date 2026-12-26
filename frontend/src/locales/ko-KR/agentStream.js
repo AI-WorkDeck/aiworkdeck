@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush 실패",
   "docStreamReasonBlocked": "내용을 문서에 기록할 수 없습니다",
   "docStreamReasonNoBody": "모델이 문서 본문을 출력하지 않았습니다",
+  "docStreamReasonNoTracking": "이 문서에서는 변경 내용을 추적할 수 없어 아무것도 쓰지 않았습니다",
   "docStreamReasonNothingReceived": "문서가 아무 내용도 수신하지 못했습니다",
   "missingFileIdError": "파일 ID 누락",
   "fileNotFoundError": "파일을 찾을 수 없습니다",

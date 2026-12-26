@@ -371,6 +371,7 @@
                    :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
                    :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
                    :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
+                   :hide-decision-assist="hideDecisionAssist"
                    :initial-model-open="moreMenuModelOpen"
                    @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
@@ -883,9 +884,11 @@
                 低调一行、只在有数时出现：为 0 说明后端还没回 token_usage（Ollama 档不回），
                 挂一个 0 会像是「这一轮不要钱」。 -->
            <view v-if="showTurnUsage" class="status-bar-right">
+               <!-- INTERFACE-PLANS §5: subscription plans show "Using your plan" instead of a dollar/CNY amount. -->
+               <text v-if="isOwnPlanAccount" class="token-value">{{ $t('chat.turnCostUserPlan') }}</text>
                <!-- Q24 / Round-7 P1-2：平台通道的律师按实扣金额计费；后台结算期间保持安静留白（「后台处理尽量无感」），
                     实扣金额到达后安静显示，超时或不可查时回落「查看用量」，token 数留在悬停提示里。自带密钥（BYOK）的用户照旧看 token。 -->
-               <text v-if="tokenUsage.platform && turnCost && turnCost.amount && turnCost.partial" class="token-value token-usage-link" role="link" tabindex="0"
+               <text v-else-if="tokenUsage.platform && turnCost && turnCost.amount && turnCost.partial" class="token-value token-usage-link" role="link" tabindex="0"
                      :title="turnCost.exactAmount ? `${turnCost.exactAmount} · ${$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })}` : $t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })"
                      @tap="openUsageSettings" @keydown.enter.prevent="openUsageSettings">{{ $t('chat.turnCostPartial', { amount: turnCost.amount }) }}</text>
                <text v-else-if="tokenUsage.platform && turnCost && turnCost.amount" class="token-value"
@@ -1152,6 +1155,7 @@ import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
 import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
@@ -1176,7 +1180,8 @@ import ReviewExportDialog from './chat/ReviewExportDialog.vue'
 import { parseDecisions, countEdits, formatDuration, adoptPrompt, clientText, exportNames } from '@/utils/reviewResult.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { batchCopyFiles, renameFile, getFileText, cleanCopyFile } from '@/services/api.js'
-import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
+import { extractParties, guessOurParty, reviewOutputName, renameToFreeVersion, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
+import { isPlanProvider } from '@/utils/ownAiAccounts.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { applyPptResult } from '@/utils/pptGenerationResult.js'
@@ -2125,7 +2130,7 @@ export default {
 
     const selectModel = (m) => {
       console.log('Switching model to:', m.name)
-      const isOwn = modelPriceDisplay.value?.channel === 'byok'
+      const isOwn = modelPriceDisplay.value?.channel === 'byok' || modelPriceDisplay.value?.channel === 'plan'
       applyModelSelection(m.id)
       persistModelId(m.id, isOwn)
       // 只提示不换模型：静默改用户的计价对象是这个面板治理过一轮的老毛病
@@ -2144,8 +2149,8 @@ export default {
         const res = await fetchAiModels({ accountPrompt: false })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         const list = Array.isArray(res?.models) ? res.models : []
-        const prevIsOwnAccount = modelPriceDisplay.value?.channel === 'byok'
-        const isOwnAccountCatalog = res?.priceDisplay?.channel === 'byok'
+        const prevIsOwnAccount = modelPriceDisplay.value?.channel === 'byok' || modelPriceDisplay.value?.channel === 'plan'
+        const isOwnAccountCatalog = res?.priceDisplay?.channel === 'byok' || res?.priceDisplay?.channel === 'plan'
         modelsState.value = list.length ? 'signin' : 'failed'
         availableModels.value = list
         defaultModelId.value = res?.defaultModel || ''
@@ -2216,7 +2221,7 @@ export default {
         console.warn('[ChatInterface] 加载模型目录失败:', e)
         // D38：没登录才说「请登录」，已登录却拿不到就给「重试」
         modelsState.value = modelsSignedOut(e) ? 'signin' : 'failed'
-        const saved = readPersistedModelId(modelPriceDisplay.value?.channel === 'byok')
+        const saved = readPersistedModelId(modelPriceDisplay.value?.channel === 'byok' || modelPriceDisplay.value?.channel === 'plan')
         if (saved && !currentModelId.value) applyModelSelection(saved)
       }
     }
@@ -2232,6 +2237,13 @@ export default {
     const activeProvider = ref('')
     const ownAccountProvider = ref('')
     const ownAccountAskOnly = ref(false)
+    const isOwnPlanAccount = computed(() =>
+      String(activeProvider.value).toUpperCase() === 'OWN_ACCOUNT' && isPlanProvider(ownAccountProvider.value)
+    )
+    // INTERFACE-PLANS §5: smart tool preselection only exists on OpenRouter; hide switch on plans & non-OpenRouter own accounts.
+    const hideDecisionAssist = computed(() =>
+      String(activeProvider.value).toUpperCase() === 'OWN_ACCOUNT' && String(ownAccountProvider.value || '').toLowerCase() !== 'openrouter'
+    )
     // 本地 Ollama（或 INTERFACE.md §2 的 ownAccountAskOnly，如本机地址 custom）只支持 ASK：
     // 选 AGENT/PLAN 会报错或不能改文件，所以在选择器里收回到只问答
     const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA' || ownAccountAskOnly.value === true)
@@ -2698,7 +2710,6 @@ export default {
       const cancelled = () => run !== reviewRunSeq || !reviewTask.open
       reviewTask.busy = true
       reviewTask.error = ''
-      const outputName = reviewTask.outputName
       try {
         if (!(await ensureAiAccount()) || cancelled()) return
         // 树没读到（拿不到所在文件夹）就不复制：不然副本会落到项目根目录
@@ -2722,13 +2733,18 @@ export default {
           if (cancelled()) return
         }
         if (!copy.renamed) {
-          const renamed = await renameFile(props.projectId, copy.id, outputName)
-          copy.name = renamed?.data?.name || renamed?.name || outputName
+          copy.name = await renameToFreeVersion(
+            (name) => renameFile(props.projectId, copy.id, name),
+            reviewTask.outputName,
+            (refused) => reviewOutputName(file.name, [...reviewSiblingNames(file), ...refused], reviewSuffixFor(file.name)),
+            cancelled,
+          )
           copy.renamed = true
           emit('files-imported', { projectId: props.projectId })
           if (cancelled()) return
         }
         const finalName = copy.name
+        reviewTask.outputName = finalName
         emit('open-file', { name: finalName, fileId: copy.id })
         // 没切到副本就不发：否则 AI 会在对方稿上改
         const opened = await waitForActiveTab(copy.id)
@@ -2758,7 +2774,7 @@ export default {
         }
       } catch (e) {
         console.warn('[review-task] start failed', e)
-        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: outputName })
+        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: reviewTask.outputName })
       } finally {
         pendingTaskMessage.value = null
         if (run === reviewRunSeq) reviewTask.busy = false
@@ -2908,12 +2924,7 @@ export default {
           const res = await batchCopyFiles(props.projectId, [Number(run.copyId)], folder.id)
           const created = (res?.data?.files || res?.files || [])[0]
           if (!created || created.id == null) throw new Error('copy returned no file')
-          let name = created.name || reviewExport.names.redline
-          if (name !== reviewExport.names.redline) {
-            const renamed = await renameFile(props.projectId, created.id, reviewExport.names.redline)
-            name = renamed?.data?.name || renamed?.name || reviewExport.names.redline
-          }
-          out.push({ id: String(created.id), name })
+          out.push({ id: String(created.id), name: created.name || reviewExport.names.redline })
         }
         if (clean) {
           const res = await cleanCopyFile(props.projectId, run.copyId, folder.id, reviewExport.names.clean)
@@ -4223,6 +4234,7 @@ export default {
             let body = null
             try { body = await response.json() } catch (e) { /* 读不出来按状态码判 */ }
             view = undoResultView(response.status, body, t)
+            if (view.state === 'done' || body?.status === 'partial') announceAiChangesWithdrawn()
           } catch (e) {
             view = { state: 'idle', message: t('chat.undoRunFailed', { error: e.message || String(e) }) }
           }
@@ -6068,7 +6080,7 @@ export default {
        backgroundComponentGate,
        inputPrompt,
        richInput,
-       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
+       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable, hideDecisionAssist, isOwnPlanAccount,
        chatSuggestions, suggestionEnabled, visibleSuggestion,
        followUpMode,
        toggleFollowUpMode,

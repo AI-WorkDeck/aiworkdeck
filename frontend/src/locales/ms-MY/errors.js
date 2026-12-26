@@ -48,6 +48,12 @@ export default {
   "ownAiModelUnavailable": "{provider} tidak dapat menggunakan model yang dipilih buat masa ini. Tukar ke model lain dan cuba lagi.",
   "ownAiRefused": "{provider} menolak untuk menjawab permintaan ini. Laraskan soalan anda dan cuba lagi, atau tukar akaun.",
   "ownAiOther": "{provider} tidak dapat menyelesaikan jawapan ini buat masa ini. Cuba lagi atau tukar akaun.",
+  "ownAiPlanSignedOut": "Log masuk {provider} telah tamat tempoh. Sila log masuk semula.",
+  "ownAiPlanUsageLimit": "Had penggunaan {provider} telah habis. AI rasmi tidak akan mengambil alih secara automatik; cuba lagi nanti atau tukar akaun.",
+  "ownAiPlanUsageLimitUntil": "Had penggunaan {provider} telah habis dan dijangka pulih sekitar {resetAt}. AI rasmi tidak akan mengambil alih secara automatik; cuba lagi nanti atau tukar akaun.",
+  "ownAiPlanNotInstalled": "Program rasmi {program} untuk {provider} tidak ditemui. Pasang dari halaman rasmi: {installUrl}",
+  "ownAiPlanOutdated": "Versi {program} pada komputer ini terlalu lama untuk {provider}. Kemas kini dari halaman rasmi: {installUrl}",
+  "ownAiPlanBroken": "Program rasmi {program} tidak dapat dibuka (selalunya kerana Node tiada), jadi {provider} tidak dapat digunakan. Semak halaman rasmi: {installUrl}",
   "actions": {
     "retry": "Cuba lagi",
     "details": "Butiran",
@@ -62,5 +68,6 @@ export default {
     "openAiSettings": "Buka Tetapan",
     "switchAccount": "Tukar akaun",
     "switchModel": "Tukar model",
+    "openInstallPage": "Halaman pemasangan rasmi",
   }
 }

@@ -48,6 +48,12 @@ export default {
   "ownAiModelUnavailable": "لا يمكن لـ {provider} استخدام النموذج المحدد حاليًا. اختر نموذجًا آخر ثم أعد المحاولة.",
   "ownAiRefused": "رفض {provider} تقديم إجابة لهذا الطلب. عدّل سؤالك ثم أعد المحاولة، أو بدّل الحساب.",
   "ownAiOther": "لم يتمكّن {provider} من إكمال هذه الإجابة حاليًا. أعد المحاولة أو بدّل الحساب.",
+  "ownAiPlanSignedOut": "انتهت صلاحية تسجيل الدخول في {provider}. يرجى تسجيل الدخول مجددًا.",
+  "ownAiPlanUsageLimit": "انتهى حد استخدام {provider}. لن يتولى الذكاء الاصطناعي الرسمي المهمة تلقائيًا؛ حاول لاحقًا أو بدّل الحساب.",
+  "ownAiPlanUsageLimitUntil": "انتهى حد استخدام {provider}، ويُتوقع تجديده نحو {resetAt}. لن يتولى الذكاء الاصطناعي الرسمي المهمة تلقائيًا؛ حاول لاحقًا أو بدّل الحساب.",
+  "ownAiPlanNotInstalled": "لم يُعثر على برنامج {program} الرسمي اللازم لـ {provider}. ثبّته من الصفحة الرسمية: {installUrl}",
+  "ownAiPlanOutdated": "إصدار {program} على هذا الجهاز قديم جدًا لـ {provider}. حدّثه من الصفحة الرسمية: {installUrl}",
+  "ownAiPlanBroken": "تعذّر تشغيل برنامج {program} الرسمي (غالبًا لغياب بيئة Node)، لذا لا يمكن استخدام {provider}. راجع صفحة التثبيت الرسمية: {installUrl}",
   "actions": {
     "retry": "إعادة المحاولة",
     "details": "التفاصيل",
@@ -62,5 +68,6 @@ export default {
     "openAiSettings": "فتح الإعدادات",
     "switchAccount": "تبديل الحساب",
     "switchModel": "تبديل النموذج",
+    "openInstallPage": "صفحة التثبيت الرسمية",
   }
 }
