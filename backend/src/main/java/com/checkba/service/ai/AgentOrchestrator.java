@@ -141,6 +141,44 @@ public class AgentOrchestrator {
     private volatile com.checkba.repository.ProjectTaskRepository assignmentProjectTasks;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    com.checkba.service.assignment.MatterAmounts matterAmounts;
+
+    /** 这些只读工具的结果可能是算出来的或模型转述的，里面的数不算出处（dev-board#2810）。 */
+    private static final Set<String> NOT_A_SOURCE = Set.of("calculate", "run_python", "review_files", "dispatch_subtask");
+
+    /** 读回来的材料里写着的数记进账本；助理自己以前写的草稿不算。 */
+    private void noteGivenAmounts(RunGuard guard, String conversationId, String toolName, String argsJson, ToolRegistry.ToolResult result) {
+        if (guard == null || !result.success() || NOT_A_SOURCE.contains(toolName) || !toolRegistry.isReadOnlyTool(toolName)) return;
+        Long fileId = assignmentReadFileId(argsJson);
+        try {
+            if (fileId != null && matterAmounts != null && projectFileService.findFile(fileId).filter(matterAmounts::draft).isPresent()) return;
+        } catch (RuntimeException e) {
+            return;
+        }
+        FileReadLedger.noteGiven(conversationId, result.output());
+    }
+
+    /** 回答里有文件里找不到的违约金、利息金额：文末补的那一句；没有就是空串（dev-board#2810）。 */
+    private String lateChargeNotice(String conversationId, String projectId, List<String> said, String answer) {
+        List<LateChargeAmounts.Amount> amounts = LateChargeAmounts.find(answer);
+        if (amounts.isEmpty()) return "";
+        said.forEach(s -> FileReadLedger.noteGiven(conversationId, s));
+        var given = FileReadLedger.given(conversationId);
+        amounts = amounts.stream().filter(a -> !LateChargeAmounts.known(a, given)).toList();
+        if (!amounts.isEmpty() && matterAmounts != null) try {
+            Set<Long> projects = new java.util.LinkedHashSet<>(List.of(Long.valueOf(projectId)));
+            FileReadLedger.chatReads(conversationId).read().stream().limit(50)
+                    .forEach(id -> projectFileService.findFile(id).ifPresent(f -> projects.add(f.getProjectId())));
+            var found = matterAmounts.of(projects, java.time.Duration.ofSeconds(5)).numbers();
+            amounts = amounts.stream().filter(a -> !LateChargeAmounts.known(a, found)).toList();
+        } catch (RuntimeException e) {
+            log.warn("[LateCharge] could not check the files for {}: {}", conversationId, LogSafe.why(e));   // 查不了就照补那一句，不影响收尾
+        }
+        String note = com.checkba.service.assignment.AssignmentTexts.lateChargeUnverified(answer);
+        return amounts.isEmpty() || answer.endsWith(note) ? "" : "\n\n" + note;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentFileRows(com.checkba.repository.ProjectFileRepository rows) {
         this.assignmentFileRows = rows;
     }
@@ -2903,6 +2941,7 @@ public class AgentOrchestrator {
         if (guard != null && guard.assignmentRun && TASK_LIST_TOOL.equals(toolName)) {
             FileReadLedger.recordSchedule(conversationId, result.success());
         }
+        noteGivenAmounts(guard, conversationId, toolName, argsJson, result);
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
         if (guard != null && !result.success()) guard.restartUnsafe = true;
@@ -4381,6 +4420,13 @@ public class AgentOrchestrator {
             guard.hasAttachments = request.getContextItems() != null
                     ? !request.getContextItems().isEmpty()
                     : request.getFileIds() != null && !request.getFileIds().isEmpty();
+            // 律师的话与随它带进来的附件里写着的数，都算有出处（dev-board#2810）；运行里连同系统提示（「你记住的事」）
+            for (dev.langchain4j.data.message.ChatMessage m : messages) {
+                if (m instanceof dev.langchain4j.data.message.UserMessage u) u.contents().forEach(c -> {
+                    if (c instanceof dev.langchain4j.data.message.TextContent t) FileReadLedger.noteGiven(conversationId, t.text());
+                });
+                else if (guard.assignmentRun && m instanceof dev.langchain4j.data.message.SystemMessage s) FileReadLedger.noteGiven(conversationId, s.text());
+            }
             if (!guard.assignmentRun) {
                 FileReadLedger.openChat(conversationId, firstTurn);
                 guard.dateSources.settleBodies(conversationId, guard.activeFileId);
@@ -5741,6 +5787,11 @@ public class AgentOrchestrator {
                     sendTextDelta(guard, notSaved);
                     content = content + notSaved;
                 }
+            }
+            if (!guard.assignmentRun && !content.isEmpty()) {
+                String lateCharge = lateChargeNotice(conversationId, projectId, said, userVisibleText(content));
+                if (!lateCharge.isEmpty()) sendTextDelta(guard, lateCharge);
+                content = content + lateCharge;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence

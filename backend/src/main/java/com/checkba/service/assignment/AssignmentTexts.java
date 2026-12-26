@@ -304,16 +304,38 @@ public final class AssignmentTexts {
         String text = body.stripTrailing(), lower = text.toLowerCase(Locale.ROOT);
         if (text.endsWith(RECEIPT_ZH) || text.endsWith(RECEIPT_TW) || text.endsWith(RECEIPT_EN)
                 || DONE_PHRASES.stream().noneMatch(lower::contains)) return "";
+        return inTextLanguage(text, RECEIPT_ZH, RECEIPT_TW, RECEIPT_EN);
+    }
+
+    private static String inTextLanguage(String text, String inZh, String inTw, String inEn) {
         // 有假名或谚文的是日文、韩文，汉字再多也用英文
-        if (text.chars().anyMatch(c -> c >= 0x3040 && c <= 0x30FF || c >= 0xAC00 && c <= 0xD7AF)) return RECEIPT_EN;
+        if (text.chars().anyMatch(c -> c >= 0x3040 && c <= 0x30FF || c >= 0xAC00 && c <= 0xD7AF)) return inEn;
         // 汉字与拉丁字母比多少：英文正文里夹几个中文文件名仍算英文，很短的中文正文也算中文
         long zh = text.chars().filter(c -> c >= 0x4E00 && c <= 0x9FFF).count();
         long latin = text.chars().filter(c -> c < 128 && Character.isLetter(c)).count();
-        if (zh * 4 <= latin) return RECEIPT_EN;
+        if (zh * 4 <= latin) return inEn;
         // 繁体字多于简体字的正文用繁体
         long tw = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(ZhHantConverter::looksTraditional).count();
         long cn = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(s -> !ZhHantConverter.toTraditional(s).equals(s)).count();
-        return tw > cn ? RECEIPT_TW : RECEIPT_ZH;
+        return tw > cn ? inTw : inZh;
+    }
+
+    /** 没要求算、已把数字换掉时文末的那一句（dev-board#2810）。与 {@link #lateChargeUnverified} 不会同时出现。 */
+    static String lateChargeReplaced(String body) {
+        return inTextLanguage(body, "这次没有要求计算违约金或利息，AI 自己算出的金额已换成“（未计算）”。需要计算，请在交办内容里写明。",
+                "這次沒有要求計算違約金或利息，AI 自己算出的金額已換成“（未計算）”。需要計算，請在交辦內容裡寫明。",
+                "This task did not ask for late charges or interest, so amounts the AI worked out itself were replaced with \"(not calculated)\". If you need them, say so in the task.");
+    }
+
+    /** 数字留着、但文件里没有找到时文末的那一句：交办结果与对话回答共用。 */
+    public static String lateChargeUnverified(String body) {
+        return inTextLanguage(body, "文中有的违约金或利息金额在文件里没有找到，是 AI 算的，请自行核算后再用。",
+                "文中有的違約金或利息金額在文件裡沒有找到，是 AI 算的，請自行核算後再用。",
+                "Some late charge or interest amounts here were not found in the files; the AI worked them out. Please calculate them yourself before use.");
+    }
+
+    static String notCalculated(String body) {
+        return inTextLanguage(body, "（未计算）", "（未計算）", "(not calculated)");
     }
 
     /** 「未能读取：丁，本稿未包含其内容。」 */

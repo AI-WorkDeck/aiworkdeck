@@ -41,7 +41,9 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
@@ -1881,6 +1883,150 @@ class AssignmentEngineTest {
         assertEquals(en, AssignmentTexts.receiptReminder("최고서 送達 완료. 임대료 지급 기한은 다음 날부터 起算."));
     }
 
+    // ---------------------------------------------------------------- dev-board#2810: late charges the AI worked out
+
+    static final String T3 = "这次没有要求计算违约金或利息，AI 自己算出的金额已换成“（未计算）”。需要计算，请在交办内容里写明。";
+    static final String T6 = "文中有的违约金或利息金额在文件里没有找到，是 AI 算的，请自行核算后再用。";
+    /** 证据 L2-draft.txt 的违约金那一节：十倍算错。 */
+    static final String TENFOLD = """
+            # 租金欠付与合同约定梳理
+            ## 二、租金欠付情况
+            | 月份 | 应付（元） | 已付（元） | 欠付（元） |
+            |---|---|---|---|
+            | 2026年10月 | 30,000 | 0 | 30,000 |
+            | 合计 | 120,000 | 30,000 | 90,000 |
+
+            欠付总额90,000元，月租金人民币3万元。
+            ## 四、违约金估算（截至2026年12月25日）
+            | 欠付月份 | 欠付金额 | 逾期起算 | 逾期天数 | 违约金（万分之五/日） |
+            |---|---|---|---|---|
+            | 10月 | 30,000 | 2026-10-6 | 81天 | 12,150元 |
+            | 11月 | 30,000 | 2026-11-6 | 50天 | 7,500元 |
+            | 12月 | 30,000 | 2026-12-6 | 20天 | 3,000元 |
+            | 合计 | | | | 22,650元 |""";
+
+    @Test
+    void amountsThatCannotBeCheckedAgainstTheFilesStayAndTheResultSaysSo() {
+        // 表头写着「起算」，回执提醒照旧接在最后
+        assertEquals(TENFOLD + "\n\n" + T6 + "\n\n" + AssignmentTexts.receiptReminder(TENFOLD), savedBody("zh-CN", "k-lc-unread", TENFOLD));
+    }
+
+    private static final String CONTRACT = "月租金人民币3万元。每逾期一日，按欠付金额的万分之五支付违约金。应付 30,000，合计应付 120,000，欠付 90,000。单方解除的，另付违约金 50,000 元。";
+
+    /** 案件里有这些文件（文件名 → 正文），读全部文件用的是真的实现。 */
+    private void matterFiles(Map<String, String> contents) throws Exception {
+        files.deleteAll();
+        var storage = mock(com.checkba.service.ProjectFileService.class);
+        for (var e : contents.entrySet()) {
+            ProjectFile f = file(e.getKey(), UUID.randomUUID().toString(), "s", clock.now());
+            when(storage.getFileBytes(eq(f.getId()), anyInt())).thenReturn(e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        engine.setMatterAmounts(new MatterAmounts(files, storage, new com.checkba.service.DocumentTextService(null),
+                mock(com.checkba.service.file.ProjectFileTextExtractor.class)));
+        runner.given = new java.util.TreeSet<>();
+    }
+
+    private AssistantAssignmentRun finishedRun(AssistantAssignment a, String key, String body, String did, String needs, String remarks) {
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), bodyTag = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + bodyTag + ">\n" + body + "\n</" + bodyTag + ">\n<" + tag + "><title>欠租梳理</title><did>"
+                + did + "</did><needs>" + needs + "</needs><remarks>" + remarks + "</remarks></" + tag + ">"));
+        clearInvocations(outputs);
+        engine.dispatch();
+        return reload(r);
+    }
+
+    private String savedBodyFor(String instruction, String language, String key, String body) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setInstruction(instruction);
+        a.setAppLanguage(language);
+        finishedRun(assignments.save(a), key, body, "d", "n", "r");
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().body();
+    }
+
+    private static final String LIST = "把欠了几个月租金、合同怎么约定的，列给我";
+
+    @Test
+    void tenfoldLateChargesNobodyAskedForAreReplacedAndTheRentStays() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        String expected = TENFOLD;
+        for (String n : List.of("12,150元", "7,500元", "3,000元", "22,650元")) expected = expected.replace(n, "（未计算）");
+        // 先说违约金，再是回执提醒（表头有「起算」）
+        assertEquals(expected + "\n\n" + T3 + "\n\n" + AssignmentTexts.receiptReminder(TENFOLD), savedBodyFor(LIST, "zh-CN", "k-lc-10x", TENFOLD));
+        String plain = "违约金合计2,265元。";
+        assertEquals("违约金合计（未计算）。\n\n" + T3, savedBodyFor(LIST, "en-US", "k-lc-lang", plain), "the result's language");
+        assertEquals("違約金合計（未計算），請核對。\n\n這次沒有要求計算違約金或利息，AI 自己算出的金額已換成“（未計算）”。需要計算，請在交辦內容裡寫明。",
+                savedBodyFor(LIST, "zh-TW", "k-lc-tw", "違約金合計2,265元，請核對。"));
+        assertEquals("Late charges come to (not calculated); the notice was sent on 1 December.\n\n"
+                        + "This task did not ask for late charges or interest, so amounts the AI worked out itself were replaced with \"(not calculated)\". If you need them, say so in the task.\n\n"
+                        + "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.",
+                savedBodyFor("List the unpaid rent", "en-US", "k-lc-en", "Late charges come to RMB 2,265; the notice was sent on 1 December."));
+    }
+
+    @Test
+    void amountsWrittenInAnyFileAndRatesAndDaysStay() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT, "函.txt", "已收违约金 6,001 元"));
+        for (String body : List.of("单方解除的，违约金 5 万元（合同第六条）。已收违约金 6,001 元。",
+                "合同约定每日万分之五的违约金，折合年化约18.25%；10月租金已逾期81天，欠付租金90,000元。",
+                "违约金每日千分之三，年化约109.5%，已逾期81天。")) {
+            assertEquals(body, savedBodyFor(LIST, "zh-CN", "k-lc-real" + body.length(), body));
+        }
+        runner.given.add(new java.math.BigDecimal("777"));
+        assertEquals("日程写着交违约金777元。", savedBodyFor(LIST, "zh-CN", "k-lc-cal", "日程写着交违约金777元。"), "the calendar or the lawyer's own words");
+        assertEquals("单方解除的违约金50,000元；逾期违约金（未计算）。\n\n" + T3,
+                savedBodyFor(LIST, "zh-CN", "k-lc-mixed", "单方解除的违约金50,000元；逾期违约金2,265元。"));
+    }
+
+    @Test
+    void nothingIsReplacedWhenAFileWasNotReadInFullOrTheAccountIsGoneOrItWasAskedFor() throws Exception {
+        String body = "违约金合计2,265元。", kept = body + "\n\n" + T6;
+        matterFiles(Map.of("合同.txt", CONTRACT, "补充协议.doc", "x"));
+        assertEquals(kept, savedBodyFor(LIST, "zh-CN", "k-lc-doc", body));
+        assertEquals("Late charges come to RMB 2,265.\n\nSome late charge or interest amounts here were not found in the files; the AI worked them out. Please calculate them yourself before use.",
+                savedBodyFor("List the unpaid rent", "en-US", "k-lc-doc-en", "Late charges come to RMB 2,265."));
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        assertEquals(kept, savedBodyFor("每周五把欠租的违约金算到当天，列出算式", "zh-CN", "k-lc-asked", body));
+        runner.given = null;   // 应用重启过
+        assertEquals(kept, savedBodyFor(LIST, "zh-CN", "k-lc-restarted", body));
+    }
+
+    @Test
+    void theAssistantsOwnDraftIsNotASource() throws Exception {
+        ProjectFile folder = new ProjectFile();
+        files.deleteAll();
+        folder.setProjectId(PROJECT);
+        folder.setIsFolder(true);
+        folder.setName(AiAssistantFiles.FOLDER_NAME);
+        folder.setSortOrder(0);
+        folder.setUserId(USER);
+        matterFiles(Map.of("合同.txt", CONTRACT, "上周草稿.txt", "违约金合计2,265元"));
+        folder = files.save(folder);
+        for (ProjectFile f : files.findAll()) if ("上周草稿.txt".equals(f.getName())) {
+            f.setParentId(folder.getId());
+            files.save(f);
+        }
+        assertEquals("违约金合计（未计算）。\n\n" + T3, savedBodyFor(LIST, "zh-CN", "k-lc-draft", "违约金合计2,265元。"));
+    }
+
+    @Test
+    void thePhoneSummaryIsCleanedTooAndTheSentenceIsSaidOnce() throws Exception {
+        matterFiles(Map.of("合同.txt", CONTRACT));
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setInstruction(LIST);
+        AssistantAssignmentRun done = finishedRun(assignments.save(a), "k-lc-phone", "欠付租金90,000元。",
+                "列出欠租9万元，估算违约金2,265元。", "请核对违约金2,265元。", "违约金约2,265元，仅供参考。");
+        assertEquals("列出欠租9万元，估算违约金（未计算）。", done.getDid());
+        assertEquals("请核对违约金（未计算）。", done.getNeeds());
+        assertEquals("违约金（未计算），仅供参考。", done.getRemarks());
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        assertEquals("欠付租金90,000元。\n\n" + T3, saved.getValue().body());
+    }
+
     @Test
     void restartHarvestsARunWhoseConversationFinished() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
@@ -2146,6 +2292,12 @@ class AssignmentEngineTest {
         }
 
         com.checkba.service.ai.FileReadLedger.Reads reads;
+        java.util.NavigableSet<java.math.BigDecimal> given;
+
+        @Override public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
+            return given;
+        }
+
         boolean stoppedReading;
 
         @Override public boolean stoppedReadingAtLimit(AssistantAssignmentRun run) {

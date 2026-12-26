@@ -15,6 +15,7 @@ import com.checkba.repository.AssistantAssignmentSeenFileRepository;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectTaskRepository;
 import com.checkba.service.AiAssistantFiles;
+import com.checkba.service.ai.LateChargeAmounts;
 import com.checkba.service.AppLanguageScope;
 import com.checkba.service.LangText;
 import com.checkba.service.account.AccountException;
@@ -103,6 +104,12 @@ public class AssignmentEngine {
     private final Function<ProjectFile, String> hasher;
     private ProjectTaskRepository projectTasks;
     private PendingRevisionService pendingRevisions;
+    private MatterAmounts matterAmounts;
+
+    @Autowired(required = false)
+    void setMatterAmounts(MatterAmounts matterAmounts) {
+        this.matterAmounts = matterAmounts;
+    }
 
     @Autowired(required = false)
     void setProjectTasks(ProjectTaskRepository projectTasks) {
@@ -130,6 +137,9 @@ public class AssignmentEngine {
     private final Map<String, Instant> waitingSince = new ConcurrentHashMap<>();
     private final Map<String, Integer> hashFailures = new ConcurrentHashMap<>();
     private final Map<Long, Observation> observations = new ConcurrentHashMap<>();
+
+    /** 找一遍全部文件最多花这么久；到了就按没读全算。 */
+    private static final java.time.Duration LATE_CHARGE_CHECK = java.time.Duration.ofSeconds(20);
 
     private record Observation(LocalDateTime updatedAt, Long size, Instant since) {}
 
@@ -1042,6 +1052,28 @@ public class AssignmentEngine {
                 e.body().stripTrailing() + "\n\n" + reminder, e.remarks(), e.basis());
     }
 
+    /**
+     * 违约金、利息金额（dev-board#2810）：材料里没有的，就是 AI 自己算的。没要求算、且全部文件确实读全了，才换成「未计算」
+     * （正文与回报各栏一起换，文末说一句）；要求了、或拿不准读没读全，一个数都不动，文末请律师自行核算。
+     */
+    private AssignmentPrompt.Entry withLateChargesChecked(AssistantAssignment a, AssistantAssignmentRun run, AssignmentPrompt.Entry e) {
+        List<String> parts = java.util.Arrays.asList(e.title(), e.did(), e.needs(), e.body(), e.remarks());
+        if (parts.stream().allMatch(p -> LateChargeAmounts.find(p).isEmpty())) return e;
+        var given = runner.givenAmounts(run);
+        MatterAmounts.Found found = matterAmounts == null ? null : matterAmounts.of(List.of(a.getProjectId()), LATE_CHARGE_CHECK);
+        List<List<LateChargeAmounts.Amount>> own = parts.stream().map(p -> LateChargeAmounts.find(p).stream()
+                .filter(x -> !LateChargeAmounts.known(x, given) && (found == null || !LateChargeAmounts.known(x, found.numbers()))).toList()).toList();
+        if (own.stream().allMatch(List::isEmpty)) return e;
+        boolean replace = given != null && found != null && found.complete() && !LateChargeAmounts.asked(a.getInstruction());
+        String text = e.body() == null || e.body().isBlank() ? e.did() : e.body(), mark = AssignmentTexts.notCalculated(text);
+        String note = replace ? AssignmentTexts.lateChargeReplaced(text) : AssignmentTexts.lateChargeUnverified(text);
+        List<String> out = new ArrayList<>(parts);
+        if (replace) for (int i = 0; i < parts.size(); i++) if (!own.get(i).isEmpty()) out.set(i, LateChargeAmounts.replace(parts.get(i), own.get(i), mark));
+        int end = a.isProposeRevision() ? 4 : 3;   // 修订建议没有正文文件，写在助理说明里
+        out.set(end, out.get(end) == null || out.get(end).isBlank() ? note : out.get(end).stripTrailing() + "\n\n" + note);
+        return new AssignmentPrompt.Entry(out.get(0), out.get(1), out.get(2), out.get(3), out.get(4), e.basis());
+    }
+
     private void harvest(AssistantAssignmentRun r, String answer, LocalDateTime now) {
         if (closing) return;   // 退出中不存结果文件、不改运行行：留给下次启动的 recover
         AssistantAssignment a = assignments.findById(r.getAssignmentId()).orElse(null);
@@ -1053,8 +1085,8 @@ public class AssignmentEngine {
             AssistantAssignmentRun latest = runs.findById(r.getId()).orElse(r);
             if (!AssistantAssignmentRun.RUNNING.equals(latest.getStatus())) return;
             // 按开跑前存下的标签认回报块：重启后进程密钥换了也认得
-            AssignmentPrompt.Entry entry = AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
-                    .withBasis(basisLineFor(a, runner.fileReads(latest)));
+            AssignmentPrompt.Entry entry = withLateChargesChecked(a, latest, AssignmentPrompt.parse(answer, a.getTitle(), latest.getEntryTag())
+                    .withBasis(basisLineFor(a, runner.fileReads(latest))));
             if (a.isProposeRevision()) {
                 harvestRevisionProposal(a, latest, answer, entry, now);
                 return;
