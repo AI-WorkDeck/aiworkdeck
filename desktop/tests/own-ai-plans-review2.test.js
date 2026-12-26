@@ -30,6 +30,8 @@ const say = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 // A helper that keeps our stdout open after we are gone.
 const leaveHelper = () => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 20000)'], { stdio: ['ignore', 'inherit', 'ignore'] });
 if (args.includes('--version')) {
+  if (mode.versionHang) { setTimeout(() => {}, 20000); return; }
+  if (mode.versionExitCode) { process.exit(mode.versionExitCode); }
   setTimeout(() => {
     process.stdout.write(mode.version || (name === 'codex' ? 'codex-cli 0.177.4' : '2.1.355'));
     if (mode.versionHelper) leaveHelper();
@@ -342,4 +344,88 @@ test('R2-j: Windows does not taskkill a number whose program has already ended',
   assert.deepStrictEqual(calls, [])
   await terminateProcessTree({ child: { pid: 4242, exitCode: null, signalCode: null }, pid: 4242 }, 'win32', { spawnImpl })
   assert.strictEqual(calls.length, 1)
+})
+
+// ---- Version probe timeout on known-ok plan preserves state and skips backend PUT ----
+
+test('version probe timeout on known-ok plan keeps state, sets status_check_failed/unknown, sends no PUT/rechecked, and clears on recovery', async (t) => {
+  const s = setup(t, { codex: { read: 'in' }, claude: { status: 'out' } })
+  const { bridge, puts } = makeBridge(t, s, {
+    signInOptions: {
+      ...s.options,
+      probeOptions: { ...s.options.probeOptions, probeTimeoutMs: 1200 },
+    },
+  })
+
+  // 1. First check succeeds -> known ok + signedIn + email, delivered to backend
+  const initial = await bridge.status()
+  assert.strictEqual(initial.plans['chatgpt-plan'].program, 'ok')
+  assert.strictEqual(initial.plans['chatgpt-plan'].version, '0.177.4')
+  assert.strictEqual(initial.plans['chatgpt-plan'].signedIn, true)
+  assert.strictEqual(initial.plans['chatgpt-plan'].email, 'u@f.example')
+  assert.strictEqual(initial.plans['chatgpt-plan'].lastError, undefined)
+  assert.strictEqual(puts.length, 1)
+  assert.strictEqual(puts[0].plans['chatgpt-plan'].state, 'ok')
+
+  // 2. Fake program hangs on --version -> same executable timed out -> keep state, no PUT, no rechecked
+  s.setModes({ codex: { read: 'in', versionHang: true }, claude: { status: 'out' } })
+  const duringHang = await bridge.planRecheck('chatgpt-plan')
+  const gpt = duringHang.plans['chatgpt-plan']
+  assert.strictEqual(gpt.program, 'ok', 'known-ok plan must stay ok on --version timeout')
+  assert.strictEqual(gpt.version, '0.177.4', 'known version must be preserved')
+  assert.strictEqual(gpt.signedIn, true, 'signedIn must be preserved')
+  assert.strictEqual(gpt.email, 'u@f.example', 'email must be preserved')
+  assert.strictEqual(gpt.lastError, 'status_check_failed', 'must report status_check_failed')
+  assert.strictEqual(gpt.authStatus, 'unknown', 'must mark authStatus unknown')
+  assert.strictEqual(puts.length, 1, 'timeout on known-ok plan must NOT send PUT to backend')
+  assert.strictEqual(puts[0].rechecked, undefined, 'timeout must NOT count as rechecked')
+
+  // 3. Third recheck after program answers again -> clears lastError & unknown and delivers rechecked
+  s.setModes({ codex: { read: 'in' }, claude: { status: 'out' } })
+  const recovered = await bridge.planRecheck('chatgpt-plan')
+  assert.strictEqual(recovered.plans['chatgpt-plan'].program, 'ok')
+  assert.strictEqual(recovered.plans['chatgpt-plan'].signedIn, true)
+  assert.strictEqual(recovered.plans['chatgpt-plan'].lastError, undefined, 'recovery recheck must clear lastError')
+  assert.strictEqual(recovered.plans['chatgpt-plan'].authStatus, undefined, 'recovery recheck must clear unknown authStatus')
+  assert.strictEqual(puts.length, 2, 'recovery recheck must deliver PUT with rechecked')
+  assert.deepStrictEqual(puts[1].rechecked, ['chatgpt-plan'])
+  assert.strictEqual(puts[1].restart, undefined)
+})
+
+test('version probe timeout without an earlier ok still reports broken and delivers broken to backend', async (t) => {
+  const s = setup(t, { codex: { versionHang: true }, claude: { status: 'out' } })
+  const { bridge, puts } = makeBridge(t, s, {
+    signInOptions: {
+      ...s.options,
+      probeOptions: { ...s.options.probeOptions, probeTimeoutMs: 1200 },
+    },
+  })
+
+  const snap = await bridge.status()
+  assert.strictEqual(snap.plans['chatgpt-plan'].program, 'broken')
+  assert.strictEqual(snap.plans['chatgpt-plan'].signedIn, false)
+  assert.strictEqual(puts.length, 1)
+  assert.strictEqual(puts[0].plans['chatgpt-plan'].state, 'broken')
+})
+
+test('non-zero exit on --version after earlier ok still reports broken and delivers broken to backend', async (t) => {
+  const s = setup(t, { codex: { read: 'in' }, claude: { status: 'out' } })
+  const { bridge, puts } = makeBridge(t, s, {
+    signInOptions: {
+      ...s.options,
+      probeOptions: { ...s.options.probeOptions, probeTimeoutMs: 1200 },
+    },
+  })
+
+  const initial = await bridge.status()
+  assert.strictEqual(initial.plans['chatgpt-plan'].program, 'ok')
+  assert.strictEqual(initial.plans['chatgpt-plan'].signedIn, true)
+  assert.strictEqual(puts.length, 1)
+
+  s.setModes({ codex: { read: 'in', versionExitCode: 2 }, claude: { status: 'out' } })
+  const afterCrash = await bridge.planRecheck('chatgpt-plan')
+  assert.strictEqual(afterCrash.plans['chatgpt-plan'].program, 'broken')
+  assert.strictEqual(afterCrash.plans['chatgpt-plan'].signedIn, false)
+  assert.strictEqual(puts.length, 2)
+  assert.strictEqual(puts[1].plans['chatgpt-plan'].state, 'broken')
 })

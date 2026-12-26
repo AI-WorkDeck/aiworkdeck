@@ -1317,6 +1317,13 @@ async function probePlanProgram(provider, options = {}) {
       minVersion: spec.minVersion,
       command: [],
       home,
+      ...(result.timedOut && !result.error
+        ? {
+            timedOut: true,
+            foundPath: resolved.foundPath,
+            resolvedCommand: resolved.command,
+          }
+        : {}),
     }
   }
 

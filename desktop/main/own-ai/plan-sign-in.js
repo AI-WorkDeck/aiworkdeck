@@ -598,36 +598,57 @@ function createPlanSignInManager({
     })
   }
 
+  function sameCommand(a, b) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((part, i) => part === b[i])
+  }
+
   async function recheck(provider, { checkAuth = true } = {}) {
     const state = requireProvider(provider)
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
     busyOps.add(provider)
     try {
       const probe = await runProgramProbe(provider)
-      applyProgramResult(state, probe)
-      if (state.program === 'ok' && checkAuth) {
-        const auth = await queryAuthStatus(provider, state)
-        if (auth.status === 'unknown') {
-          // INTERFACE-PLANS §2: keep previous signedIn/email/planName and do not tell backend signed_out.
-          state.authStatus = 'unknown'
-          state.lastError = 'status_check_failed'
+      const sameKnownOkTimedOut = Boolean(
+        probe.timedOut
+        && state.program === 'ok'
+        && Array.isArray(state.command)
+        && state.command.length > 0
+        && probe.foundPath
+        && state.foundPath
+        && probe.foundPath === state.foundPath
+        && (!probe.resolvedCommand || sameCommand(probe.resolvedCommand, state.command))
+      )
+      if (sameKnownOkTimedOut) {
+        // Version probe timed out on the same already-known working executable: keep everything known
+        // before and report status_check_failed / authStatus unknown without sending a backend update.
+        state.authStatus = 'unknown'
+        state.lastError = 'status_check_failed'
+      } else {
+        applyProgramResult(state, probe)
+        if (state.program === 'ok' && checkAuth) {
+          const auth = await queryAuthStatus(provider, state)
+          if (auth.status === 'unknown') {
+            // INTERFACE-PLANS §2: keep previous signedIn/email/planName and do not tell backend signed_out.
+            state.authStatus = 'unknown'
+            state.lastError = 'status_check_failed'
+          } else {
+            state.authStatus = auth.status
+            state.authKnown = true
+            state.signedIn = auth.signedIn
+            state.email = auth.signedIn ? auth.email : undefined
+            state.planName = auth.signedIn ? auth.planName : undefined
+            state.lastError = undefined
+          }
+        } else if (state.program !== 'ok') {
+          state.signedIn = false
+          state.authKnown = false
+          state.authStatus = 'signed_out'
+          state.email = undefined
+          state.planName = undefined
+          state.lastError = undefined
         } else {
-          state.authStatus = auth.status
-          state.authKnown = true
-          state.signedIn = auth.signedIn
-          state.email = auth.signedIn ? auth.email : undefined
-          state.planName = auth.signedIn ? auth.planName : undefined
           state.lastError = undefined
         }
-      } else if (state.program !== 'ok') {
-        state.signedIn = false
-        state.authKnown = false
-        state.authStatus = 'signed_out'
-        state.email = undefined
-        state.planName = undefined
-        state.lastError = undefined
-      } else {
-        state.lastError = undefined
       }
     } finally {
       busyOps.delete(provider)
