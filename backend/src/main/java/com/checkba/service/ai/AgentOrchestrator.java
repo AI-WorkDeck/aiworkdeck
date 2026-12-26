@@ -350,6 +350,8 @@ public class AgentOrchestrator {
         final long connectionEpoch;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
+        /** 选择器里选的模型（可为 auto）：交办确认卡按它定模型（dev-board#2817）。 */
+        volatile String requestedModelId;
         /** X39：续写时被续上的那条回答的干净正文（去掉中断标记），作为本轮落库内容的前缀。 */
         String continuationPrefix;
         /** D34：最近一次工具调用是否失败（伪工具 final 无正文时据此决定重试还是收尾）。 */
@@ -3857,6 +3859,7 @@ public class AgentOrchestrator {
                         try {
                             requireInboxExecutionAccess(conversationId, row.getId(), userId);
                             if (!restartAccountMatches(cp)) throw new SecurityException("Account changed during restart");
+                            guard.requestedModelId = request.getModel();
                             runLoop(resolveStreamingModel(cp.path("modelId").asText(), guard), messages,
                                     conversationId, String.valueOf(projectId), userId, cp.path("modelId").asText(),
                                     cp.path("depth").asInt(), executionLog,
@@ -4319,6 +4322,7 @@ public class AgentOrchestrator {
             java.util.List<AiAgentController.ContextItem> resolvedContextItems = request.getContextItems() != null
                     ? request.getContextItems()
                     : convertFileIdsToContextItems(request.getFileIds());
+            if (guard.assignmentRun && chatModelFactory.requireAssignmentModel(request.getModel())) request.setModel(null);
             AllowedModels.Region networkRegion = AllowedModels.Region.INTERNATIONAL;
             SmartModelRouter.RouteDecision routeDecision =
                     (smartModelRouter != null ? smartModelRouter : new SmartModelRouter()).route(
@@ -4337,6 +4341,7 @@ public class AgentOrchestrator {
                         : chatModelFactory.adaptPlatformRoute(routeDecision, imageInput);
             }
             String effectiveModelId = routeDecision.effectiveModelId();
+            guard.requestedModelId = request.getModel();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
             }
@@ -8205,7 +8210,11 @@ public class AgentOrchestrator {
                         : projectFileService.findFile(fileId)
                                 .filter(f -> confirmProject.equals(f.getProjectId()) && !Boolean.TRUE.equals(f.getIsDeleted()))
                                 .map(com.checkba.model.entity.ProjectFile::getName).orElse(null));
-        AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson);
+        AskUserQuestion.CardModel cardModel = assignment
+                ? com.checkba.service.assignment.AssignmentModels.forCard(guard.requestedModelId, chatModelFactory) : null;
+        if (cardModel != null) question = question.withModel(cardModel);
+        AgentInboxService.PendingCall pending = new AgentInboxService.PendingCall(toolName, argsJson,
+                cardModel == null ? null : cardModel.id());
         if (inboxService != null) {
             if (isCurrentRun(guard)) inboxService.rememberPendingCall(guard.runId, question.id(), pending);
         } else {
@@ -8518,8 +8527,9 @@ public class AgentOrchestrator {
         editorBridgeService.setCurrentConversationId(conversationId);
         ToolRegistry.ToolResult r;
         try {
+            // 交办按卡上写的模型建（dev-board#2817），不是回答确认的这一轮的
             r = dispatchTool(pending.tool(), pending.argsJson(),
-                    Long.parseLong(projectId), conversationId, userId, modelId, guard);
+                    Long.parseLong(projectId), conversationId, userId, pending.modelIdOr(modelId), guard);
         } finally {
             if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.withdraw(conversationId);
         }

@@ -1191,6 +1191,7 @@ class AssignmentEngineTest {
         runner.polls.put(r.getId(), AssignmentRunner.Poll.failed(AssignmentTexts.MODEL_GONE, null));
         engine.dispatch();
         assertEquals(AssignmentTexts.MODEL_GONE, reload(a).getPausedReason());
+        assertEquals("PAUSED/MODEL_GONE", service.assignmentView(reload(a)).get("state") + "/" + service.assignmentView(reload(a)).get("pausedReason"));
         String body = service.entryBody(reload(r));
         assertTrue(body.contains("恢复") && !body.contains("模型列表"), body);
         assertTrue(reload(r).getPausedAssignment(), "the entry says the instruction is paused");

@@ -34,15 +34,19 @@ import java.util.regex.Pattern;
  * 反问停机同一套 AWAITING_INPUT 语义。
  */
 public record AskUserQuestion(String id, String question, String header,
-                              List<Option> options, boolean multiSelect, boolean allowOther, String confirmKind) {
+                              List<Option> options, boolean multiSelect, boolean allowOther, String confirmKind,
+                              CardModel model) {
+
+    /** 交办确认卡上写的模型（dev-board#2817）：交办按它运行。其他提问为 null。 */
+    public record CardModel(String id, String name) {}
 
     /** 普通提问：前端照旧给「其他」自由输入。 */
     public AskUserQuestion(String id, String question, String header, List<Option> options, boolean multiSelect) {
-        this(id, question, header, options, multiSelect, true, null);
+        this(id, question, header, options, multiSelect, true, null, null);
     }
 
     public AskUserQuestion(String id, String question, String header, List<Option> options, boolean multiSelect, boolean allowOther) {
-        this(id, question, header, options, multiSelect, allowOther, null);
+        this(id, question, header, options, multiSelect, allowOther, null, null);
     }
 
     /**
@@ -51,12 +55,16 @@ public record AskUserQuestion(String id, String question, String header,
      * 事件载荷带 {@code allowOther:false}、标记带 {@code other="false"}；普通提问两处都不带。
      */
     public AskUserQuestion withoutOther() {
-        return new AskUserQuestion(id, question, header, options, multiSelect, false, confirmKind);
+        return new AskUserQuestion(id, question, header, options, multiSelect, false, confirmKind, model);
     }
 
     /** 确认卡类型（如 {@code "assignment"}）：前端据此直连确定性保存接口，不重跑第二轮模型。 */
     public AskUserQuestion withConfirmKind(String kind) {
-        return new AskUserQuestion(id, question, header, options, multiSelect, allowOther, kind);
+        return new AskUserQuestion(id, question, header, options, multiSelect, allowOther, kind, model);
+    }
+
+    public AskUserQuestion withModel(CardModel cardModel) {
+        return new AskUserQuestion(id, question, header, options, multiSelect, allowOther, confirmKind, cardModel);
     }
 
     /** 工具名（{@code AskUserTools} 的方法名必须与它一致，ToolDeclarationContractTest 钉着）。 */
@@ -71,7 +79,7 @@ public record AskUserQuestion(String id, String question, String header,
     public static final String ANSWER_TAG = "ask_user_answer";
 
     AskUserQuestion withOptions(List<Option> named) {
-        return new AskUserQuestion(id, question, header, named, multiSelect, allowOther, confirmKind);
+        return new AskUserQuestion(id, question, header, named, multiSelect, allowOther, confirmKind, model);
     }
 
     static final int MIN_OPTIONS = 2;
@@ -239,6 +247,7 @@ public record AskUserQuestion(String id, String question, String header,
         if (multiSelect) sb.append(" multi=\"true\"");
         if (confirmKind != null && !confirmKind.isBlank()) sb.append(" confirm=\"").append(attr(confirmKind)).append('"');
         if (!allowOther) sb.append(" other=\"false\"");
+        if (model != null) sb.append(" model=\"").append(attr(model.id())).append("\" modelName=\"").append(attr(model.name())).append('"');
         sb.append('>').append(AgentTagProtocol.escape(question));
         for (Option o : options) {
             sb.append("\n<option");
@@ -270,6 +279,10 @@ public record AskUserQuestion(String id, String question, String header,
         payload.put("multiSelect", multiSelect);
         if (!allowOther) payload.put("allowOther", false);
         if (confirmKind != null && !confirmKind.isBlank()) payload.put("confirmKind", confirmKind);
+        if (model != null) {
+            payload.put("modelId", model.id());
+            payload.put("modelName", model.name());
+        }
         try {
             return MAPPER.writeValueAsString(payload);
         } catch (Exception e) {

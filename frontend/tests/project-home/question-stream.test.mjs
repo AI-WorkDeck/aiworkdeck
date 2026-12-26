@@ -69,6 +69,15 @@ for (const chunkSize of [1, 7, 9999]) {
   })
 }
 
+test('dev-board#2817：交办确认卡标记里的模型名读回卡上（历史回灌走同一条解析）', async () => {
+  const s = stream()
+  s.handleEvent('text_delta', JSON.stringify({ content: '<question kind="ask_user" id="ask-1" header="交办" confirm="assignment" other="false" model="v/m" modelName="A &amp; B: M 1">出摘要<option>确认</option><option>取消</option></question>' }))
+  s.handleEvent('bubble_end', JSON.stringify({ status: 'awaiting_input' }))
+  await nextTick()
+  const q = s.bubbles.value[0].question
+  assert.deepEqual([q.id, q.confirmKind, q.allowOther, q.modelName], ['ask-1', 'assignment', false, 'A & B: M 1'])
+})
+
 test('模型漏闭合 question 时，bubble_end 冲出缓冲，开放式问题仍完整可见', async () => {
   const s = stream()
   const questionText = computed(() => s.bubbles.value[0].question?.text || '')
