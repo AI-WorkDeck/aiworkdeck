@@ -99,7 +99,7 @@ class OfficialImageToolsTest {
         ));
         OwnAiSelection selection = new OwnAiSelection(accounts, settings, true);
         routing = new OwnAiRouting(accounts, selection);
-        permits = new OfficialImagePermits(clock);
+        permits = new OfficialImagePermits(clock, accounts, selection);
         memberService = mock(ProjectMemberService.class);
         when(memberService.hasWritePermission(PROJECT_ID, USER_ID)).thenReturn(true);
         chatModelFactory = mock(ChatModelFactory.class);
