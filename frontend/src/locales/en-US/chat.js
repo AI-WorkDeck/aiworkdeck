@@ -88,7 +88,7 @@ export default {
   rollbackWarning: 'The current conversation will be saved as a branch first, then rolled back to this message for you to edit and resend.',
   rollbackArchiveNote: 'The archive appears under Recent chats as the original title plus " · before rollback", and stays available.',
   rollbackDocTip: 'If the assistant modified documents (Word/PPT) in later turns, file contents will not be rolled back automatically.',
-  rollbackDocTipLink: 'AI document edits are recorded as tracked changes; use Reject Changes in the editor to restore the original text.',
+  rollbackDocTipLink: 'Most AI text edits are tracked, and you can reject them in the editor. Edits that leave no mark, such as deleted table rows or columns, can only be restored with Undo, before you close the document.',
   rollbackPreviewLabel: 'Will roll back to and edit:',
   rollbackBtn: 'Roll Back',
   // The two buttons must spell out the difference: rolling back changes this conversation, branching does not.

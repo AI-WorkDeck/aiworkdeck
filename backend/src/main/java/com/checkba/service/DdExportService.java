@@ -198,7 +198,7 @@ public class DdExportService {
 
         String fileName = baseName + "." + fmt;
         ProjectFile saved = saveIntoDeliverables(projectId, userId, fileName, fmt, bytes);
-        return new ExportResult(saved.getId(), DELIVERABLE_FOLDER + "/" + fileName, rowCount);
+        return new ExportResult(saved.getId(), DELIVERABLE_FOLDER + "/" + saved.getName(), rowCount);
     }
 
     // ==================================================================== 分组（纯函数，便于单测）

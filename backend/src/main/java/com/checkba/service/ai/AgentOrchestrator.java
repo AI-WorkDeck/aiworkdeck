@@ -4480,6 +4480,13 @@ public class AgentOrchestrator {
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
             saveAskedMemory(guard, messages, request.getMessage(), request.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
+            AskUserQuestion untracked = editorBridgeService.takeUntrackedQuestion(conversationId);
+            if (untracked != null) {
+                stopForAskUser(guard, projectId, userId, executionLog.toString(), untracked);
+                return;
+            }
+            String untrackedNote = editorBridgeService.applyUntrackedAnswer(conversationId, request.getMessage());
+            if (untrackedNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(untrackedNote));
             // 技能指引默认要修订，工具又已经摘掉：说清楚这一轮怎么交付，并让律师知道怎么要修改（dev-board#2826）
             if (markOnlyReview(guard)) messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN)));
             runLoop(model, messages, conversationId, projectId, userId, effectiveModelId, 0, executionLog, agentMode, guard);
@@ -4990,6 +4997,9 @@ public class AgentOrchestrator {
                                 Long.parseLong(projectId), conversationId, userId, modelId, guard);
                         result = toolResult.output();
                         success = toolResult.success();
+                        // 这份文档留不下修订痕迹，编辑器没写（dev-board#2839）：问律师，本轮到此为止
+                        confirmGate = editorBridgeService.takeUntrackedQuestion(conversationId);
+                        if (confirmGate != null) success = true;
                     }
                     // 空输出归一：langchain4j 的 ToolExecutionResultMessage.from 对空白 text 抛
                     // ensureNotBlank，一个返回空串的工具就能掀翻整轮对话（用户看到
@@ -5224,6 +5234,8 @@ public class AgentOrchestrator {
                                 && writeBodyAfterStreamCall(guard, conversationId, content, call.rawCode())) {
                             result += "\n\n" + DOC_STREAM_BODY_WRITTEN;
                         }
+                        xmlConfirmGate = editorBridgeService.takeUntrackedQuestion(conversationId);
+                        if (xmlConfirmGate != null) xmlToolSuccess = true;
                     }
                     // 空输出归一（与原生分支同口径，见上）：XML 兜底路径不会因空白抛
                     // ensureNotBlank（feedbackMsg 有模板包裹），但「Output: 空」配上下面那句

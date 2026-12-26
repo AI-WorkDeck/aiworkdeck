@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "Die aktuelle Unterhaltung wird zunächst als Zweig gespeichert und dann auf diese Nachricht zurückgesetzt, damit Sie sie bearbeiten und erneut senden können.",
   "rollbackArchiveNote": "Das Archiv erscheint unter den aktuellen Chats mit dem ursprünglichen Titel plus \" · before rollback\" (vor dem Rollback) und bleibt verfügbar.",
   "rollbackDocTip": "Wenn die KI in späteren Runden Dokumente (Word/PPT) geändert hat, werden die Dateiinhalte nicht automatisch zurückgesetzt.",
-  "rollbackDocTipLink": "KI-Dokumentänderungen werden als nachverfolgte Änderungen erfasst; verwenden Sie Änderungen ablehnen im Editor, um den ursprünglichen Text wiederherzustellen.",
+  "rollbackDocTipLink": "Die meisten Textänderungen der KI werden nachverfolgt und lassen sich im Editor ablehnen. Was keine Spur hinterlässt, etwa gelöschte Tabellenzeilen oder -spalten, stellen Sie mit Rückgängig wieder her, solange das Dokument geöffnet ist.",
   "rollbackPreviewLabel": "Wird zurückgesetzt auf und bearbeitet:",
   "rollbackBtn": "Zurücksetzen",
   "rollbackBtnTitle": "Auf diese Nachricht zurücksetzen und bearbeiten — diese Nachricht und alles danach wird aus dem aktuellen Gespräch entfernt (das Original wird als Zweig gespeichert)",
