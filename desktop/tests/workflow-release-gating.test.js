@@ -153,8 +153,11 @@ test('desktop-build.yml: sync-mirror runs only on a manual dispatch with mirror_
   const evaluate = new Function('github', 'inputs', `return (${sync.if})`)
   for (const event of ['push', 'workflow_dispatch', 'pull_request', 'schedule']) {
     for (const tag of ['', 'v0.98.0']) {
-      assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0' }, { mirror_sync_tag: tag })),
-        event === 'workflow_dispatch' && tag !== '', `${event} / '${tag}'`)
+      // dev-board#1941: a clean build never reaches the public mirror, same as the release job
+      for (const profile of [undefined, 'standard', 'clean']) {
+        assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0' }, { mirror_sync_tag: tag, build_profile: profile })),
+          event === 'workflow_dispatch' && tag !== '' && profile !== 'clean', `${event} / '${tag}' / ${profile}`)
+      }
     }
   }
   const steps = JSON.stringify(sync.steps)

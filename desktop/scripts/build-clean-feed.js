@@ -3,7 +3,7 @@
 //
 // build-clean-feed.js — 洁净版更新清单（dev-board#1941）。
 //
-// 清单只说一件事：「<version> 是最新版」。不带任何补丁组件和安装包（洁净版安装包按客户
+// 清单只说一件事：「<version> 是最新版」，<version> 必须是 X.Y.0。不带任何补丁组件和安装包（洁净版安装包按客户
 // 单独交付，不上公开镜像和下载页）。profile:"clean" 在签名内容里：公开版拒收这份清单，
 // 洁净版也拒收公开版清单。签名用现有发版私钥，只在 CI 里做（clean-update-feed.yml）。
 //
@@ -20,8 +20,12 @@ const { UPDATE_PUBKEY_PEM } = require('../main/services/update-service')
 const CONTACT_PAGE = 'https://www.aiworkdeck.com/about'
 
 function buildCleanFeed({ version, outDir, signingKey, publicKeyPem = UPDATE_PUBKEY_PEM }) {
-  const m = /^(\d+\.\d+)\.\d+$/.exec(String(version))
-  if (!m) throw new Error(`版本号不合法: ${version}`)
+  // 只收 X.Y.0。客户端对同大版本的更高小版本走补丁路径：清单里没有组件也会激活一个空
+  // overlay，把自己报成新版本（0.98.0 读到 0.98.1 清单就显示已更新到 0.98.1，复核 47417f7f）。
+  // 清单只是公告，latest 是 X.Y.0 时同大版本客户端比较结果不大于自身、不进补丁路径；
+  // 更低大版本的客户端照旧看到新大版本、被引到联系页。
+  const m = /^(\d+\.\d+)\.0$/.exec(String(version))
+  if (!m) throw new Error(`版本号不合法: ${version}（洁净版清单只发 X.Y.0）`)
   if (!signingKey) throw new Error('env UPDATE_SIGNING_KEY 缺失')
   const manifest = {
     schema: 1,
@@ -49,7 +53,7 @@ if (require.main === module) {
     return i > 0 ? process.argv[i + 1] : undefined
   }
   try {
-    if (!arg('--version') || !arg('--out')) throw new Error('用法: --version X.Y.Z --out <dir>')
+    if (!arg('--version') || !arg('--out')) throw new Error('用法: --version X.Y.0 --out <dir>')
     const manifest = buildCleanFeed({ version: arg('--version'), outDir: arg('--out'), signingKey: process.env.UPDATE_SIGNING_KEY })
     console.log(JSON.stringify(manifest, null, 2))
   } catch (e) {

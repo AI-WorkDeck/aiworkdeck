@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Latest clean version to announce (X.Y.Z)'
+        description: 'Latest clean version to announce (X.Y.0 only; dev-board#1941)'
         required: true
         type: string
 
