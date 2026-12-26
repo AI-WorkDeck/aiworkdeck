@@ -1,0 +1,187 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.own;
+
+import com.checkba.service.LangText;
+import com.checkba.service.ai.AllowedModels;
+
+import java.net.URI;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * Supported providers for the user's own AI accounts (dev-board#2863) and their curated model lists.
+ * Single source of truth for the backend API and model selector.
+ */
+public enum OwnAiProvider {
+
+    DEEPSEEK(
+            "deepseek",
+            "DeepSeek",
+            "https://api.deepseek.com",
+            "deepseek-v4-pro",
+            "deepseek-flash",
+            List.of(
+                    new ModelOption("deepseek-v4-pro", "DeepSeek V4 Pro", false),
+                    new ModelOption("deepseek-flash", "DeepSeek Flash", true)
+            )
+    ),
+
+    CLAUDE(
+            "claude",
+            "Claude",
+            null,
+            "claude-opus-5-6",
+            "claude-haiku-5-5",
+            List.of(
+                    new ModelOption("claude-opus-5-6", "Claude Opus 5.6", true),
+                    new ModelOption("claude-sonnet-5-6", "Claude Sonnet 5.6", true),
+                    new ModelOption("claude-haiku-5-5", "Claude Haiku 5.5", true)
+            )
+    ),
+
+    OPENAI(
+            "openai",
+            "OpenAI",
+            "https://api.openai.com/v1",
+            "gpt-6.2-sol",
+            "gpt-6-luna",
+            List.of(
+                    new ModelOption("gpt-6.2-sol", "GPT-6.2 Sol", true),
+                    new ModelOption("gpt-6.3-astra", "GPT-6.3 Astra", true),
+                    new ModelOption("gpt-6.1-terra", "GPT-6.1 Terra", true),
+                    new ModelOption("gpt-6-luna", "GPT-6 Luna", true)
+            )
+    ),
+
+    OPENROUTER(
+            "openrouter",
+            "OpenRouter",
+            "https://openrouter.ai/api/v1",
+            "deepseek/deepseek-v4-pro",
+            "qwen/qwen3.7-flash",
+            List.of()
+    ),
+
+    CUSTOM(
+            "custom",
+            null,
+            null,
+            "",
+            "",
+            List.of()
+    );
+
+    public record ModelOption(String id, String name, boolean vision) {
+    }
+
+    private final String id;
+    private final String fixedDisplayName;
+    private final String defaultBaseUrl;
+    private final String defaultModel;
+    private final String defaultAuxModel;
+    private final List<ModelOption> fixedModels;
+
+    OwnAiProvider(String id, String fixedDisplayName, String defaultBaseUrl,
+                  String defaultModel, String defaultAuxModel, List<ModelOption> fixedModels) {
+        this.id = id;
+        this.fixedDisplayName = fixedDisplayName;
+        this.defaultBaseUrl = defaultBaseUrl;
+        this.defaultModel = defaultModel;
+        this.defaultAuxModel = defaultAuxModel;
+        this.fixedModels = fixedModels;
+    }
+
+    public String id() {
+        return id;
+    }
+
+    public String displayName() {
+        if (fixedDisplayName != null) return fixedDisplayName;
+        return LangText.of("自定义 AI 服务", "Custom AI Service");
+    }
+
+    /** Fixed API base URL, or null for Claude (SDK default) and custom (user-supplied). */
+    public String defaultBaseUrl() {
+        return defaultBaseUrl;
+    }
+
+    public String defaultModel() {
+        return defaultModel;
+    }
+
+    public String defaultAuxModel() {
+        return defaultAuxModel;
+    }
+
+    public List<ModelOption> models() {
+        if (this == OPENROUTER) {
+            return Arrays.stream(AllowedModels.values())
+                    .map(m -> new ModelOption(m.getModelId(), m.getDisplayName(), m.isVision()))
+                    .toList();
+        }
+        return fixedModels;
+    }
+
+    public boolean supportsModel(String modelId) {
+        if (modelId == null || modelId.isBlank()) return false;
+        String trimmed = modelId.trim();
+        if (this == CUSTOM) return true;
+        if (this == OPENROUTER) return AllowedModels.isAllowed(trimmed);
+        return fixedModels.stream().anyMatch(m -> m.id().equals(trimmed));
+    }
+
+    public String canonicalModelId(String modelId) {
+        if (modelId == null) return "";
+        String trimmed = modelId.trim();
+        if (this == OPENROUTER) return AllowedModels.canonicalModelId(trimmed);
+        return trimmed;
+    }
+
+    public boolean supportsVision(String modelId) {
+        if (modelId == null || modelId.isBlank()) return false;
+        String trimmed = canonicalModelId(modelId);
+        if (this == OPENROUTER) return AllowedModels.supportsVision(trimmed);
+        return fixedModels.stream()
+                .filter(m -> m.id().equals(trimmed))
+                .map(ModelOption::vision)
+                .findFirst()
+                .orElse(false);
+    }
+
+    public String modelDisplayName(String modelId) {
+        if (modelId == null || modelId.isBlank()) return "";
+        String trimmed = canonicalModelId(modelId);
+        return models().stream()
+                .filter(m -> m.id().equals(trimmed))
+                .map(ModelOption::name)
+                .findFirst()
+                .orElse(trimmed);
+    }
+
+    public static Optional<OwnAiProvider> fromId(String raw) {
+        if (raw == null || raw.isBlank()) return Optional.empty();
+        String needle = raw.trim().toLowerCase(Locale.ROOT);
+        for (OwnAiProvider p : values()) {
+            if (p.id.equals(needle)) return Optional.of(p);
+        }
+        return Optional.empty();
+    }
+
+    /** Loopback addresses (localhost, 127.0.0.1, [::1]) are ask-only when used with {@link #CUSTOM}. */
+    public static boolean isLocalAddress(String baseUrl) {
+        if (baseUrl == null || baseUrl.isBlank()) return false;
+        try {
+            URI uri = URI.create(baseUrl.trim());
+            String host = uri.getHost();
+            if (host == null) return false;
+            String h = host.toLowerCase(Locale.ROOT);
+            return "localhost".equals(h) || "127.0.0.1".equals(h) || "::1".equals(h) || "[::1]".equals(h);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+}
