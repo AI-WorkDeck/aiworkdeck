@@ -25,9 +25,9 @@ import java.util.concurrent.TimeUnit;
  * standard price. Same price rule as the website ({@code lib/platform-ai/zero-retention.ts}); change both together.
  *
  * <p>The price of a model is the highest standard-tier price among the providers its requests may use (zero-retention
- * endpoints, {@code platform.intl} only/ignore lists), in USD per million tokens. For some models that is loose: a
- * provider can list several prices with no tier or variant to tell them apart (Kimi K3), and input and output can come
- * from different providers (GLM 5.2). What keeps a request on the standard tier is {@code service_tier}, not the cap.
+ * endpoints, {@code platform.intl} only/ignore lists), in USD per million tokens, but never above {@link #CEILINGS}. For
+ * some models that is loose: input and output can come from different providers (GLM 5.2). What keeps a request on the
+ * standard tier is {@code service_tier}; the ceiling is for dearer endpoints the list does not mark as another tier.
  * The {@code /models} price is not
  * usable here: the providers we are limited to can list above it (DeepSeek V4 Pro does), and a cap below them would
  * refuse every request.
@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
  * (the default dictation model {@code xiaomi/mimo-v2.6-flash} is not on the shipped list).
  *
  * <p>A cap can be out of date when a provider raises its price, so callers ask {@link #afterRefusal}
- * when a capped request is {@link #refusedForPrice}.
+ * when a capped request is {@link #refusedForPrice}, except for models with a ceiling.
  */
 @Service
 @Slf4j
@@ -58,6 +58,12 @@ public class OpenRouterStandardPrices {
     }
 
     static final String BUNDLED = "ai/openrouter-standard-prices.json";
+    /**
+     * Upper limit of the cap, whatever the list says. Kimi K3: Fireworks and Together also list US endpoints at 4.5 / 22.5
+     * and 3.75 / 18.75 with no service tier; every approved provider's standard price is at most 3.3 / 16.5 (dev-board#2831).
+     * A refused request for a model listed here is not sent again without the cap, see {@link #mayResend}.
+     */
+    private static final Map<String, Price> CEILINGS = Map.of("moonshotai/kimi-k3", new Price(3.3, 16.5));
     private static final long DAY_MS = 86_400_000;
     /** Between two attempts after a failed read, and between two reads forced by refusals. */
     private static final long RETRY_MS = 600_000;
@@ -99,10 +105,12 @@ public class OpenRouterStandardPrices {
     /**
      * Same, but only from a list read within the last day. For callers that cannot send a refused request again (AI PPT
      * runs in another process), where an out-of-date cap would block every call. Always null while the list is not read.
+     * A model with a ceiling is capped all the same (dev-board#2831).
      */
     public Price ofToday(String modelId) {
         readIfDue();
-        return outdated() || goesUncapped(modelId) ? null : price(modelId);
+        boolean always = modelId != null && ceiling(modelId) != null;
+        return !always && (outdated() || goesUncapped(modelId)) ? null : price(modelId);
     }
 
     /**
@@ -181,6 +189,14 @@ public class OpenRouterStandardPrices {
         return b.contains("no available model provider") || b.contains("routing requirements");
     }
 
+    /**
+     * Whether a request refused at {@code cap} is sent once more ({@link #afterRefusal}). Not for a model with a ceiling:
+     * without the cap it could reach the dearer endpoints, so it fails like any other request and the failover takes over.
+     */
+    static boolean mayResend(String modelId, Price cap, int status, String body) {
+        return cap != null && ceiling(modelId) == null && refusedForPrice(status, body);
+    }
+
     /** One line per 404 with the name of the failed step as sent, so a renamed step shows; nothing else of the answer. */
     static void logRefusal(String modelId, int status, String body) {
         if (status != 404) return;
@@ -201,8 +217,16 @@ public class OpenRouterStandardPrices {
         return name.asText("").trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /** A model with a ceiling always has a price: the ceiling itself when the list has no usable row for it. */
     private Price price(String modelId) {
-        return modelId == null ? null : current.prices().get(modelId);
+        if (modelId == null) return null;
+        Price listed = current.prices().get(modelId);
+        return listed != null ? listed : ceiling(modelId);
+    }
+
+    /** The ceiling of the model, also for its variants ({@code moonshotai/kimi-k3:tee}), or null. */
+    private static Price ceiling(String modelId) {
+        return modelId == null ? null : CEILINGS.get(key(modelId).split(":", 2)[0]);
     }
 
     private boolean outdated() {
@@ -295,6 +319,10 @@ public class OpenRouterStandardPrices {
             out.merge(id, new Price(prompt, completion), (a, b) -> new Price(
                     Math.max(a.prompt(), b.prompt()), Math.max(a.completion(), b.completion())));
         }
+        out.replaceAll((id, p) -> {
+            Price max = ceiling(id);
+            return max == null ? p : new Price(Math.min(p.prompt(), max.prompt()), Math.min(p.completion(), max.completion()));
+        });
         return out;
     }
 

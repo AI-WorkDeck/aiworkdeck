@@ -61,6 +61,11 @@ final class StandingClock {
     private static final Pattern ZH_THIRD = Pattern.compile("[他她它]|对方|被告|原告|[甲乙丙]方|员工|公司|法院|合同|协议|约定|规定|条款|租客|承租|出租|客户|证人|法官|昨天|上周");
     private static final Pattern ZH_NOT = Pattern.compile("取消|停掉|停止|关掉|删掉|暂停|改[成到为]|别再|不用|不要再"
             + "|我(?:发|列|写|出)?的(?:那|这|摘要|邮件|人)|(?:是谁|在哪里?|为什么|怎么[^，,。]{0,6}|多少|违[约法]|合法|算[^，,。]{0,6})[。！!]?$");
+    /** 只有列出来的「不用 + 写内容的动词」（别的不用算、不要写结论）不算不要定时（dev-board#2811）；这一小句里再有定时的说法、或以「了」收住，就不在此列。 */
+    private static final String ZH_CUT = "，,。；;！!：、（）()";
+    private static final Pattern ZH_LIMIT = Pattern.compile("(?<=^|[" + ZH_CUT + "])(?:[^" + ZH_CUT + "每提我后这那\\d]{0,12}(?:的|其他|其它|其余)(?:不用|不要|别)再?(?:算|写|附|列|加|管|引用|分析|解释|说明|总结)"
+            + "|(?:也|但|请)?(?:不用|不要|别)再?(?:解释|说明|分析|(?:算|写|附|列|加|引用|总结)(?=[^" + ZH_CUT + "])))"
+            + "(?:(?!每|\\d{1,2}[:点]|定时|定期|交办|提醒|推送|自动|任务|日程|日历|给我|取消)[^" + ZH_CUT + "设停发了啦吧它]){0,30}(?=$|[" + ZH_CUT + "])");
     private static final Pattern ZH_POLITE_END = Pattern.compile("[，,]?(?:好吗|可以吗|行吗|好不好|行不行)[？?]?$");
     private static final Pattern ZH_POLITE_START = Pattern.compile("^(?:请?你(?:能不能|能否|可不可以|可以|能)|(?:能不能|能否|可不可以)(?:请|让)?(?:你|帮我))");
     private static final Pattern ZH_QUESTION = Pattern.compile("[？?]|[吗呢][。！!]?$");
@@ -87,6 +92,9 @@ final class StandingClock {
             Pattern.compile("^" + EN_OPEN + "®[\\s,]*" + EN_OPEN + EN_ASK + EN_GAP + "©\\s*(?:$|,)"),
             Pattern.compile("^" + EN_OPEN + "(?:set up|create|schedule)\\s+an?\\s+®[^®©]{0,40}[:,]\\s*©[\\s,]*" + EN_ASK));
     private static final Pattern EN_NOT = Pattern.compile("\\b(?:stop|cancel|delete|pause|don't|do not|no longer|instead of)\\b");
+    private static final Pattern EN_LIMIT = Pattern.compile("(?<=^|[,.;:!?\\n(]|[,.;:!?\\n(] |and |but )(?:please )?(?:don't|do not) (?:calculate|include|add|list|write|attach|analy[sz]e|explain|quote) "
+            + "(?!(?:this|that|them|these|me|my|to)\\b)(?:(?!\\b(?:every|each|daily|weekly|monthly|at \\d|schedul|remind|send|recurring|standing|tasks?\\b|instructions?\\b|calendar|it\\b|any ?more|again|automat|stop|cancel))"
+            + "[^,.;:!?\\n]){1,80}(?=$|[,.;:!?\\n])");
     private static final Pattern EN_POLITE_START = Pattern.compile("^(?:can|could|would|will) you\\b");
 
     /** 说的是已有的那条交办（问状态、要改、要停），不是要新设：没有查改停的工具，模型只能用文字答，不能接「没有设成」。 */
@@ -203,7 +211,7 @@ final class StandingClock {
 
     private static Scan scanZh(String s) {
         s = ZH_POLITE_END.matcher(s).replaceAll("");
-        if (ZH_NOT.matcher(s).find() || ZH_QUESTION.matcher(s).find() && !ZH_POLITE_START.matcher(s).find()) return null;
+        if (ZH_NOT.matcher(ZH_LIMIT.matcher(s).replaceAll("§")).find() || ZH_QUESTION.matcher(s).find() && !ZH_POLITE_START.matcher(s).find()) return null;
         Set<String> kinds = new HashSet<>(), times = new HashSet<>();
         String marked = ZH_REPEAT.matcher(s).replaceAll(m -> {
             String w = m.group(2);
@@ -231,7 +239,7 @@ final class StandingClock {
     }
 
     private static Scan scanEn(String s) {
-        if (EN_NOT.matcher(s).find() || s.contains("?") && !EN_POLITE_START.matcher(s).find()) return null;
+        if (EN_NOT.matcher(EN_LIMIT.matcher(s).replaceAll("")).find() || s.contains("?") && !EN_POLITE_START.matcher(s).find()) return null;
         for (String sentence : s.split("[;!?\\n]|\\.(?=\\s|$)")) {
             Set<String> kinds = new HashSet<>(), times = new HashSet<>(), dayPart = new HashSet<>();
             String marked = EN_REPEAT.matcher(sentence.strip()).replaceAll(m -> {
