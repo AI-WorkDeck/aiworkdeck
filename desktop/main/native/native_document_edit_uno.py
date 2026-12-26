@@ -5,11 +5,12 @@
 The host supplies identity/permission, serializes with all native input, and
 wraps edits in its existing undo lineage guard. A failure after starting an
 edit is unknown: never replay it automatically. No transport/model is created.
-The Myers plan is a direct adaptation of office_thread.js minimalEdits; text
+The Myers plan is a direct adaptation of office_thread.js minimalEdits and wordEdits; text
 with paragraph breaks or surrogate pairs uses Writer's whole-range path.
 """
 from contextlib import contextmanager
 import re
+import unicodedata
 import native_document_uno as document
 
 ACTIONS = frozenset(('replace_at_position', 'replace_selection', 'insert_at_cursor',
@@ -96,6 +97,131 @@ def minimal_edits(old, new):
         else:
             index += 1
     return numeric_token_edits(old, new, edits)
+
+
+# Same rule as MINIMAL_EDITS_WORD in office_thread.js (dev-board#2866; the oracle test compares both): languages that
+# put spaces between words change a word whole. Han, Hiragana, Katakana, Bopomofo, Thai, Lao, Khmer and Myanmar
+# (Python's re has no script property, so their BMP ranges are listed) stay one character each.
+NO_SPACES = re.compile(
+    '['
+    '\u02ea-\u02eb\u0e01-\u0e3a\u0e40-\u0e5b\u0e81-\u0e82\u0e84\u0e86-\u0e8a\u0e8c-\u0ea3\u0ea5'
+    '\u0ea7-\u0ebd\u0ec0-\u0ec4\u0ec6\u0ec8-\u0ece\u0ed0-\u0ed9\u0edc-\u0edf\u1000-\u109f\u1780-\u17dd'
+    '\u17e0-\u17e9\u17f0-\u17f9\u19e0-\u19ff\u2e80-\u2e99\u2e9b-\u2ef3\u2f00-\u2fd5\u3005\u3007'
+    '\u3021-\u3029\u3038-\u303b\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3105-\u312f\u31a0-\u31bf'
+    '\u31f0-\u31ff\u32d0-\u32fe\u3300-\u3357\u3400-\u4dbf\u4e00-\u9fff\ua9e0-\ua9fe\uaa60-\uaa7f\uf900-\ufa6d'
+    '\ufa70-\ufad9\uff66-\uff6f\uff71-\uff9d'
+    ']')
+JS_SPACE = re.compile('[\t-\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')
+WORD = re.compile("d*w+(?:'w+)*")
+UNIT = re.compile("d*w+(?:'w+)*|d+|[^s]")
+
+
+def kinds(text):
+    """One letter per character: w in a word, d digit, ' apostrophe, s space, x anything else."""
+    def kind(char):
+        if char in '0123456789':
+            return 'd'
+        if char in "'\u2019":
+            return "'"
+        if JS_SPACE.match(char):
+            return 's'
+        return 'w' if unicodedata.category(char)[0] in 'LM' and not NO_SPACES.match(char) else 'x'
+    return ''.join(map(kind, text))
+
+
+def word_units(text, codes):
+    """The units of text as one code each, and where each begins."""
+    units, at, index = [], [], 0
+    for match in WORD.finditer(kinds(text)):
+        units.extend(text[index:match.start()])
+        units.append(text[match.start():match.end()])
+        index = match.end()
+    units.extend(text[index:])
+    index = 0
+    for unit in units:
+        at.append(index)
+        index += len(unit)
+    at.append(index)
+    return ''.join(chr(codes.setdefault(unit, len(codes))) for unit in units), at
+
+
+def word_edits(old, new):
+    codes = {}
+    old_code, old_at = word_units(old, codes)
+    new_code, _ = word_units(new, codes)
+    if len(codes) > 0xFFFF:
+        return [dict(start=0, delLen=len(old), insText=new)]
+    prefix, suffix = 0, 0
+    maximum = min(len(old_code), len(new_code))
+    while prefix < maximum and old_code[prefix] == new_code[prefix]:
+        prefix += 1
+    while suffix < maximum - prefix and old_code[len(old_code) - 1 - suffix] == new_code[len(new_code) - 1 - suffix]:
+        suffix += 1
+    old_middle, new_middle = old_code[prefix:len(old_code) - suffix], new_code[prefix:len(new_code) - suffix]
+    if not old_middle and not new_middle:
+        return []
+    edits = (old_middle and new_middle and myers_edits(old_middle, new_middle, MAX_DIFF_DISTANCE)) \
+        or [dict(start=0, delLen=len(old_middle), insText=new_middle)]
+    units = list(codes)
+    for item in edits:
+        first = prefix + item['start']
+        item['start'] = old_at[first]
+        item['delLen'] = old_at[first + item['delLen']] - item['start']
+        item['insText'] = ''.join(units[ord(code)] for code in item['insText'])
+    index = 0
+    while index + 1 < len(edits):
+        right, left = edits[index], edits[index + 1]
+        gap = right['start'] - left['start'] - left['delLen']
+        if 0 <= gap <= 1:
+            left['insText'] += old[left['start'] + left['delLen']:right['start']] + right['insText']
+            left['delLen'] += gap + right['delLen']
+            del edits[index]
+        else:
+            index += 1
+    return word_phrase_edits(old, numeric_token_edits(old, new, edits))
+
+
+def word_phrase_edits(old, edits):
+    """Same rule as wordPhraseEdits in office_thread.js: a rewritten phrase is one replacement."""
+    def size(text):
+        return len(UNIT.findall(kinds(text)))
+
+    def removed(item):
+        return old[item['start']:item['start'] + item['delLen']]
+
+    def longer(item):
+        return max(size(removed(item)), size(item['insText']))
+
+    def words(item):
+        return bool(WORD.search(kinds(removed(item) + item['insText'])))
+
+    def apart(text):
+        return any(char == '\ufffc' or unicodedata.category(char)[0] == 'C' or NO_SPACES.match(char) for char in text)
+
+    index = 0
+    while index + 1 < len(edits):
+        right, left = edits[index], edits[index + 1]
+        between = old[left['start'] + left['delLen']:right['start']]
+        gap = size(between)
+        if gap < 3 and gap < longer(left) and gap < longer(right) and words(left) and words(right) and not apart(between):
+            left['delLen'] = right['start'] + right['delLen'] - left['start']
+            left['insText'] += between + right['insText']
+            del edits[index]
+            index = max(index - 1, 0)
+        else:
+            index += 1
+    # A space both texts have at the edge of a change is not part of it.
+    for item in edits:
+        if not words(item):
+            continue
+        while item['delLen'] and old[item['start']] == ' ' and item['insText'][:1] == ' ':
+            item['start'] += 1
+            item['delLen'] -= 1
+            item['insText'] = item['insText'][1:]
+        while item['delLen'] and old[item['start'] + item['delLen'] - 1] == ' ' and item['insText'][-1:] == ' ':
+            item['delLen'] -= 1
+            item['insText'] = item['insText'][:-1]
+    return edits
 
 
 # Q23: same rule as numericTokenEdits in office_thread.js (the oracle test compares
@@ -307,6 +433,72 @@ def insert_text(cursor, text):
             story.insertString(cursor, part, False)
 
 
+def extend(cursor, count):
+    """Select count characters of the text. goRight also counts a comment anchor, which has no text, and counts a
+    field, which can have many characters, as one."""
+    begin, length = cursor.getText().createTextCursorByRange(cursor.getStart()), 0
+    while length < count and cursor.goRight(count - length, True):
+        length = len(cursor.getString())
+    if length != count:  # a field on the way: one step at a time
+        cursor.gotoRange(begin, False)
+        while len(cursor.getString()) < count and cursor.goRight(1, True):
+            pass
+        if len(cursor.getString()) != count:
+            raise RuntimeError('Native edit offset was not reached')
+
+
+def is_plain_piece(piece):
+    """Same rule as isPlainPiece in office_thread.js: true only when the portions of the piece and one character on
+    each side say it is part of ONE text portion with nothing else inside or touching it, and no edge of a link."""
+    text, first, last, home = piece.getText(), piece.getStart(), piece.getEnd(), 0
+    around, end = text.createTextCursorByRange(first), text.createTextCursorByRange(last)
+    around.goLeft(1, False)
+    end.goRight(1, False)
+    around.gotoRange(end, True)
+    paragraphs = around.createEnumeration()
+    while paragraphs.hasMoreElements():
+        portions = paragraphs.nextElement().createEnumeration()
+        while portions.hasMoreElements():
+            portion = portions.nextElement()
+            kind = portion.getPropertyValue('TextPortionType')
+            if kind == 'SoftPageBreak':
+                continue
+            begin, stop = portion.getStart(), portion.getEnd()
+            # compareRegionStarts(a, b): 1 = a begins before b, 0 = same place, -1 = after
+            left, right = text.compareRegionStarts(stop, first), text.compareRegionStarts(last, begin)
+            if left > 0 or right > 0:
+                continue
+            if kind != 'Text':
+                return False
+            link = portion.getPropertyValue('HyperLinkURL')
+            if left == 0 or right == 0:
+                if link:
+                    return False
+                continue
+            begins, ends = text.compareRegionStarts(begin, first), text.compareRegionStarts(last, stop)
+            if begins < 0 or ends < 0 or (link and (begins == 0 or ends == 0)):
+                return False
+            home += 1
+    return home == 1
+
+
+def replacement_plan(old, new, place):
+    """Whole words where the word is one plain piece of text, otherwise only the characters that differ."""
+    plan = []
+    for item in word_edits(old, new):
+        small = minimal_edits(old[item['start']:item['start'] + item['delLen']], item['insText'])
+        if item['delLen'] and not (len(small) == 1 and small[0]['delLen'] == item['delLen']):
+            try:
+                whole = is_plain_piece(place(item))
+            except Exception:  # any doubt: the small change
+                whole = False
+            if not whole:
+                plan.extend(dict(part, start=item['start'] + part['start']) for part in small)
+                continue
+        plan.append(item)
+    return plan
+
+
 def apply_replacement(range, new, tracked):
     old = range.getString()
     if old == new:
@@ -314,17 +506,29 @@ def apply_replacement(range, new, tracked):
     simple = not any(char in '\r\n' or 0xD800 <= ord(char) <= 0xDFFF or ord(char) > 0xFFFF
                      for char in old + new)
     if tracked and old and simple:
-        start = range.getText().createTextCursorByRange(range.getStart())
-        for item in minimal_edits(old, new):
-            cursor = range.getText().createTextCursorByRange(start.getStart())
-            if item['start'] and not cursor.goRight(item['start'], False):
-                raise RuntimeError('Native edit offset was not reached')
+        text = range.getText()
+        start = text.createTextCursorByRange(range.getStart())
+
+        def place(item):
+            cursor = text.createTextCursorByRange(start.getStart())
+            extend(cursor, item['start'])
+            cursor.collapseToEnd()
             if item['delLen']:
-                if not cursor.goRight(item['delLen'], True):
-                    raise RuntimeError('Native edit range was not reached')
+                probe = text.createTextCursorByRange(cursor)
+                while probe.goRight(1, True) and not probe.getString():  # a comment anchor before the text stays out
+                    probe.collapseToEnd()
+                    cursor.gotoRange(probe, False)
+                extend(cursor, item['delLen'])
+                if cursor.getString() != old[item['start']:item['start'] + item['delLen']]:
+                    raise RuntimeError('Native edit range is not the text to replace')
+            return cursor
+
+        # All places are found before the first write; right to left, so the text left of a later piece never moves
+        for item, cursor in [(item, place(item)) for item in replacement_plan(old, new, place)]:
+            if item['delLen']:
                 cursor.setString(item['insText'])
             elif item['insText']:
-                cursor.getText().insertString(cursor, item['insText'], False)
+                text.insertString(cursor, item['insText'], False)
         return
     # Native range APIs handle surrogate pairs. Newlines must use paragraph
     # control characters; insertString alone would produce a single paragraph.

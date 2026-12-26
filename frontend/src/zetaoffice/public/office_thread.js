@@ -2095,6 +2095,98 @@ function minimalEdits(oldStr, newStr) {
   }
   return numericTokenEdits(oldStr, newStr, edits);
 }
+// Languages that put spaces between words (dev-board#2866): a word is changed whole. By characters, "Either party"
+// → "Seller" came out as "EitheSeller party", struck and inserted letters mixed. A word (letters with their accents,
+// digits in front as in 10th, an apostrophe inside) counts as one unit in the diff; Chinese, Japanese, Thai and the
+// like, digits, spaces and punctuation stay one character each, so for them nothing changes.
+// Only applyMinimalRedline writes these, and only over a word that is one plain piece of text (isPlainPiece below).
+const MINIMAL_EDITS_WORD = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*/gu;
+// Returns the units of str as one code each (the same unit has the same code in both texts) and where each begins.
+function wordUnits(str, codes) {
+  let code = '', i = 0;
+  const at = [];
+  const add = function (unit) {
+    if (!codes.has(unit)) codes.set(unit, codes.size);
+    code += String.fromCharCode(codes.get(unit));
+    at.push(i);
+    i += unit.length;
+  };
+  for (const m of str.matchAll(MINIMAL_EDITS_WORD)) {
+    while (i < m.index) add(str.charAt(i));
+    add(m[0]);
+  }
+  while (i < str.length) add(str.charAt(i));
+  at.push(i);
+  return { code: code, at: at };
+}
+function wordEdits(oldStr, newStr) {
+  const codes = new Map(), oUnits = wordUnits(oldStr, codes), nUnits = wordUnits(newStr, codes);
+  if (codes.size > 0xFFFF) return [{ start: 0, delLen: oldStr.length, insText: newStr }]; // more than a code can hold
+  const o = oUnits.code, n = nUnits.code;
+  const oLen = o.length, nLen = n.length;
+  let p = 0;
+  const maxP = Math.min(oLen, nLen);
+  while (p < maxP && o.charCodeAt(p) === n.charCodeAt(p)) p++;
+  let s = 0;
+  while (s < maxP - p && o.charCodeAt(oLen - 1 - s) === n.charCodeAt(nLen - 1 - s)) s++;
+  const oMid = o.slice(p, oLen - s), nMid = n.slice(p, nLen - s);
+  if (!oMid && !nMid) return [];
+  // 纯插入/纯删除本身就是一条片段；差异步数超上限（面目全非）也退化成整块替换。
+  const edits = (oMid && nMid && myersEdits(oMid, nMid, MINIMAL_EDITS_MAX_D)) || [{ start: 0, delLen: oMid.length, insText: nMid }];
+  // From units back to characters.
+  const units = Array.from(codes.keys());
+  for (let k = 0; k < edits.length; k++) {
+    const e = edits[k], from = p + e.start;
+    e.start = oUnits.at[from];
+    e.delLen = oUnits.at[from + e.delLen] - e.start;
+    e.insText = e.insText.split('').map(function (c) { return units[c.charCodeAt(0)]; }).join('');
+  }
+  // Cleanup: a SINGLE stray equal char sandwiched between two edits (LCS 在中文
+  // 里常捞到巧合的"的/、"之类) makes choppy, confusing redlines — fold it into
+  // one combined edit. edits is descending; [k+1] is the LEFT neighbor.
+  for (let k = 0; k + 1 < edits.length; ) {
+    const right = edits[k], left = edits[k + 1];
+    const gap = right.start - (left.start + left.delLen);
+    if (gap >= 0 && gap <= 1) {
+      left.insText = left.insText + oldStr.slice(left.start + left.delLen, right.start) + right.insText;
+      left.delLen = left.delLen + gap + right.delLen;
+      edits.splice(k, 1);
+    } else k++;
+  }
+  return wordPhraseEdits(oldStr, numericTokenEdits(oldStr, newStr, edits));
+}
+// A phrase that was rewritten reads as one replacement, not as word by word with an unchanged "the" or "of" in
+// between: two changes become one when fewer than 3 unchanged words or marks part them AND both changes are longer
+// than what parts them. Two single words changed in a sentence (Buyer shall pay Seller) stay two changes.
+const MINIMAL_EDITS_UNIT = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*|[0-9]+|\S/gu;
+// Never taken into a phrase: characters of languages without spaces, objects in the text, control characters.
+const MINIMAL_EDITS_APART = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー\p{C}\uFFFC]/u;
+function wordPhraseEdits(oldStr, edits) {
+  const size = function (str) { return (str.match(MINIMAL_EDITS_UNIT) || []).length; };
+  const longer = function (e) { return Math.max(size(oldStr.substr(e.start, e.delLen)), size(e.insText)); };
+  const words = function (e) { return (oldStr.substr(e.start, e.delLen) + e.insText).search(MINIMAL_EDITS_WORD) >= 0; };
+  for (let k = 0; k + 1 < edits.length; ) {
+    const right = edits[k], left = edits[k + 1];
+    const between = oldStr.slice(left.start + left.delLen, right.start), gap = size(between);
+    if (gap < 3 && gap < longer(left) && gap < longer(right) && words(left) && words(right) && !MINIMAL_EDITS_APART.test(between)) {
+      left.delLen = right.start + right.delLen - left.start;
+      left.insText += between + right.insText;
+      edits.splice(k, 1);
+      if (k > 0) k--; // the longer change may now take in its right neighbour
+    } else k++;
+  }
+  // A space both texts have at the edge of a change is not part of it.
+  for (const e of edits) {
+    if (!words(e)) continue;
+    while (e.delLen && oldStr.charAt(e.start) === ' ' && e.insText.charAt(0) === ' ') {
+      e.start++; e.delLen--; e.insText = e.insText.slice(1);
+    }
+    while (e.delLen && oldStr.charAt(e.start + e.delLen - 1) === ' ' && e.insText.slice(-1) === ' ') {
+      e.delLen--; e.insText = e.insText.slice(0, -1);
+    }
+  }
+  return edits;
+}
 // Q23: a figure is redlined as a whole token. Char-level diff turned 70% → 30% into
 // struck 7 + inserted 3 + unchanged 0%, which reads as 730%. Any edit that touches a
 // number grows over the unchanged digits, numerals, separators and % around it, so the
@@ -2156,7 +2248,7 @@ function comparisonRefinePlan(oldText, newText) {
   const o = String(oldText == null ? '' : oldText), n = String(newText == null ? '' : newText);
   if (!o || !n || o === n) return null;
   if (/[\r\n]/.test(o) || /[\r\n]/.test(n)) return null; // 跨段改动不是这里的活
-  const edits = minimalEdits(o, n);
+  const edits = wordEdits(o, n);
   if (!edits.length) return null;
   let deleted = 0;
   for (let k = 0; k < edits.length; k++) deleted += edits[k].delLen;
@@ -2168,7 +2260,10 @@ function comparisonRefinePlan(oldText, newText) {
 // 整块替换；差异不止一块（甲方→乙方 与 三日→五日 两处）时整块替换会把两处之间没改的
 // 字一起删了重打，必须走逐命中的 applyMinimalRedline 路径。
 function replaceAllIsSingleBlock(findText, replaceText) {
-  return minimalEdits(String(findText == null ? '' : findText), String(replaceText == null ? '' : replaceText)).length <= 1;
+  const o = String(findText == null ? '' : findText), n = String(replaceText == null ? '' : replaceText);
+  const edits = minimalEdits(o, n);
+  // A change inside a word (Buyer → Seller) goes hit by hit: only there each word is checked for what it holds
+  return edits.length <= 1 && JSON.stringify(edits) === JSON.stringify(wordEdits(o, n));
 }
 // dev-board#2237: in the user's Final view the view cursor (getString, goRight, keys) counts only the text shown, while
 // every model cursor and range also counts the hidden deletions; and to goRight a comment anchor is a character that
@@ -2217,6 +2312,41 @@ function shownString(range) {
   releaseUno(...t.runs.map(function (r) { return r.range; }));
   return t.text;
 }
+// dev-board#2866 (review of #2716): setString over a whole word rebuilds it, so half-word bold, a link, a footnote, a
+// bookmark or the end of a comment in it was lost, and none of these show in the text (a footnote reads as "1").
+// True only when the editor's own portions of the piece and one character on each side say it is part of ONE text
+// portion, with nothing else inside or touching either end, and no edge of a link there. Any doubt is false.
+function isPlainPiece(piece) {
+  const own = [];
+  const keep = function (o) { own.push(o); return o; };
+  try {
+    const t = keep(piece.getText()), from = keep(piece.getStart()), to = keep(piece.getEnd());
+    const around = keep(t.createTextCursorByRange(from)), end = keep(t.createTextCursorByRange(to));
+    around.goLeft(1, false);
+    end.goRight(1, false);
+    around.gotoRange(end, true);
+    let home = 0;
+    const paras = keep(around.createEnumeration());
+    while (paras.hasMoreElements()) {
+      const portions = keep(keep(paras.nextElement()).createEnumeration());
+      while (portions.hasMoreElements()) {
+        const p = keep(portions.nextElement()), type = String(p.getPropertyValue('TextPortionType'));
+        if (type === 'SoftPageBreak') continue; // where the page happens to end, nothing in the text
+        const start = keep(p.getStart()), stop = keep(p.getEnd());
+        // compareRegionStarts(a, b): 1 = a begins before b, 0 = same place, -1 = after
+        const left = t.compareRegionStarts(stop, from), right = t.compareRegionStarts(to, start);
+        if (left > 0 || right > 0) continue; // ends before the piece, or begins behind it
+        if (type !== 'Text') return false;
+        const link = String(p.getPropertyValue('HyperLinkURL') || '');
+        if (left === 0 || right === 0) { if (link) return false; continue; } // a neighbour
+        const begins = t.compareRegionStarts(start, from), ends = t.compareRegionStarts(to, stop);
+        if (begins < 0 || ends < 0 || (link && (begins === 0 || ends === 0))) return false;
+        home++;
+      }
+    }
+    return home === 1;
+  } catch (e) { return false; } finally { releaseUno.apply(null, own); }
+}
 // Apply newText onto range as char-granular tracked edits. Returns true when
 // handled (caller must NOT also setString), false when the caller should fall
 // back to its existing whole-range path. Callers ensure RecordChanges is on.
@@ -2242,8 +2372,10 @@ function applyMinimalRedline(range, newText) {
     if (/[\r\n\uD800-\uDFFF]/.test(oldText) || /[\r\n\uD800-\uDFFF]/.test(txt)) return false;
     if (oldText === txt) return true; // 无差异：不留任何修订痕迹
     if (!oldText.length) return false; // pure insert — caller's path is fine
-    const edits = minimalEdits(oldText, txt);
-    if (edits.length === 1 && edits[0].delLen === oldText.length && edits[0].start === 0) return false; // 全量替换，没有更细的
+    const whole = function (list) { return list.length === 1 && list[0].delLen === oldText.length && list[0].start === 0; };
+    const words = wordEdits(oldText, txt);
+    if (whole(words) && whole(minimalEdits(oldText, txt))) return false; // 全量替换，没有更细的
+    const edits = [];
     t = range.getText();
     startCur = t.createTextCursorByRange(range.getStart());
     // Outside Final: does goRight count this range like oldText does? Not with a comment anchor or a field in it; then
@@ -2266,20 +2398,30 @@ function applyMinimalRedline(range, newText) {
       throw new Error('character ' + k + ' is not plain text');
     };
     const behind = function (k) { const c = before(k); if (!c.goRight(1, false)) throw new Error('goRight behind ' + k + ' failed'); return c; };
+    const place = function (e) {
+      let cur;
+      if (straight) {
+        cur = t.createTextCursorByRange(startCur);
+        if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
+        if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
+          throw new Error('the text at ' + e.start + ' is not the text to replace');
+      } else {
+        cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
+        if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
+      }
+      return cur;
+    };
+    const add = function (e) { plans.push(place(e)); edits.push(e); };
     try {
-      for (let k = 0; k < edits.length; k++) {   // right to left: text left of a later piece never moves
-        const e = edits[k];
-        let cur;
-        if (straight) {
-          cur = t.createTextCursorByRange(startCur);
-          if (e.start > 0 && !cur.goRight(e.start, false)) throw new Error('goRight(' + e.start + ') failed');
-          if (e.delLen > 0 && !(cur.goRight(e.delLen, true) && String(cur.getString()) === oldText.substr(e.start, e.delLen)))
-            throw new Error('the text at ' + e.start + ' is not the text to replace');
-        } else {
-          cur = e.delLen > 0 ? before(e.start) : e.start > 0 ? behind(e.start - 1) : t.createTextCursorByRange(startCur);
-          if (e.delLen > 0) { const end = behind(e.start + e.delLen - 1); try { cur.gotoRange(end, true); } finally { releaseUno(end); } }
-        }
-        plans.push(cur);
+      for (const e of words) {   // right to left: text left of a later piece never moves
+        const small = minimalEdits(oldText.substr(e.start, e.delLen), e.insText);
+        if (!e.delLen || (small.length === 1 && small[0].delLen === e.delLen)) { add(e); continue; }
+        // A change by whole words: only over plain text, otherwise the letters that differ
+        let cur = null;
+        try { cur = place(e); } catch (err) {}
+        if (cur && isPlainPiece(cur)) { plans.push(cur); edits.push(e); continue; }
+        releaseUno(cur);
+        for (const part of small) add({ start: e.start + part.start, delLen: part.delLen, insText: part.insText });
       }
     } catch (e) { log('applyMinimalRedline: ' + errStr(e) + ' (nothing written)'); return false; }
     let applied = 0;
