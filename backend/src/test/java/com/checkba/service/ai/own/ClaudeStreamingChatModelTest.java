@@ -455,7 +455,7 @@ class ClaudeStreamingChatModelTest {
         assertEquals("法律文书", res.content().text());
         assertFalse(res.content().text().contains("\uFFFD"));
         assertEquals(FinishReason.STOP, res.finishReason());
-        assertEquals("2023-06-01", versionHeaders.get(0));
+        assertEquals("2026-10-21", versionHeaders.get(0));
         assertEquals("sk-ant-utf8", apiKeyHeaders.get(0));
     }
 
@@ -554,6 +554,237 @@ class ClaudeStreamingChatModelTest {
         assertEquals("开始", resB.content().text());
         assertFalse(resB.content().hasToolExecutionRequests(), "half-JSON disconnect must never execute tools");
         assertEquals(FinishReason.LENGTH, resB.finishReason());
+    }
+
+    @Test
+    void redirect302DoesNotFollowAndNeverSendsKeyOrBodyToSecondServer() throws Exception {
+        assertClaudeBlocksRedirect(302);
+    }
+
+    @Test
+    void redirect307DoesNotFollowAndNeverSendsKeyOrBodyToSecondServer() throws Exception {
+        assertClaudeBlocksRedirect(307);
+    }
+
+    @Test
+    void redirect308DoesNotFollowAndNeverSendsKeyOrBodyToSecondServer() throws Exception {
+        assertClaudeBlocksRedirect(308);
+    }
+
+    private void assertClaudeBlocksRedirect(int statusCode) throws Exception {
+        String syntheticKey = "sk-ant-synthetic-redirect-" + statusCode;
+        String syntheticPrompt = "SYNTHETIC_REDIRECT_PROMPT_" + statusCode;
+        AtomicInteger secondHits = new AtomicInteger();
+        HttpServer secondServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        secondServer.createContext("/", exchange -> {
+            secondHits.incrementAndGet();
+            exchange.getRequestBody().readAllBytes();
+            sendSse(exchange, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n");
+        });
+        secondServer.start();
+        try {
+            String location = "http://localhost:" + secondServer.getAddress().getPort() + "/v1/messages";
+            action.set((exchange, body) -> {
+                exchange.getResponseHeaders().add("Location", location);
+                exchange.sendResponseHeaders(statusCode, -1);
+                exchange.close();
+            });
+
+            ClaudeStreamingChatModel model = new ClaudeStreamingChatModel(
+                    syntheticKey, baseUrl, "claude-opus-5-6", Duration.ofSeconds(5));
+            Throwable err = awaitError(h -> model.generateWithCanceller(
+                    List.of(UserMessage.from(syntheticPrompt)), null, h));
+
+            assertEquals(0, secondHits.get(), "Second server must receive 0 requests on HTTP " + statusCode);
+            OwnAiException own = assertInstanceOf(OwnAiException.class, err);
+            assertEquals(OwnAiProvider.CLAUDE, own.provider());
+            assertTrue(own.taggedMessage().startsWith(OwnAiException.MARKER + ":claude:"));
+            assertNull(own.getCause());
+            assertFalse(own.toString().contains(syntheticKey));
+            assertFalse(own.toString().contains(syntheticPrompt));
+        } finally {
+            secondServer.stop(0);
+        }
+    }
+
+    @Test
+    void otherOwnAiProvidersAlsoBlockRedirectsWithoutForwardingKeyOrBody() throws Exception {
+        String syntheticPrompt = "SYNTHETIC_MULTI_PROVIDER_REDIRECT_PROMPT";
+        AtomicInteger secondHits = new AtomicInteger();
+        HttpServer secondServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        secondServer.createContext("/", exchange -> {
+            secondHits.incrementAndGet();
+            exchange.getRequestBody().readAllBytes();
+            sendJson(exchange, 200, "{}");
+        });
+        secondServer.start();
+
+        HttpServer redirectServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        redirectServer.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().add("Location",
+                    "http://localhost:" + secondServer.getAddress().getPort() + exchange.getRequestURI().getPath());
+            exchange.sendResponseHeaders(307, -1);
+            exchange.close();
+        });
+        redirectServer.start();
+        String redirectBase = "http://127.0.0.1:" + redirectServer.getAddress().getPort() + "/v1";
+        try {
+            // OpenAI Responses API
+            OpenAiResponsesChatModel openai = new OpenAiResponsesChatModel(
+                    "sk-oai-synthetic-redirect", redirectBase, "gpt-5.4", Duration.ofSeconds(5));
+            Throwable oaiErr = awaitError(h -> openai.generateWithCanceller(
+                    List.of(UserMessage.from(syntheticPrompt)), null, h));
+            assertInstanceOf(OwnAiException.class, oaiErr);
+            assertEquals(0, secondHits.get(), "OpenAI Responses must not follow 307 redirects");
+
+            // DeepSeek / OpenRouter / Custom via OpenAiFormatChatModel -> OpenRouterStreamingChatModel.withOwnAccount
+            for (OwnAiProvider p : List.of(OwnAiProvider.DEEPSEEK, OwnAiProvider.OPENROUTER, OwnAiProvider.CUSTOM)) {
+                OpenAiFormatChatModel m = new OpenAiFormatChatModel(
+                        p, "sk-fmt-synthetic-" + p.id(), redirectBase, "test-model", Duration.ofSeconds(5));
+                Throwable err = awaitError(h -> m.generateWithCanceller(
+                        List.of(UserMessage.from(syntheticPrompt)), null, h));
+                assertInstanceOf(OwnAiException.class, err, p.id() + " must return OwnAiException on 307");
+                assertEquals(0, secondHits.get(), p.id() + " must not follow 307 redirects");
+            }
+        } finally {
+            redirectServer.stop(0);
+            secondServer.stop(0);
+        }
+    }
+
+    @Test
+    void malformedToolDeltaEventAbortsWithUnreachableAndNeverSynthesizesEmptyArgs() throws Exception {
+        ClaudeStreamingChatModel model = new ClaudeStreamingChatModel(
+                "sk-ant-malformed-tool", baseUrl, "claude-opus-5-6", Duration.ofSeconds(5));
+        ToolSpecification editDoc = ToolSpecification.builder()
+                .name("edit_doc")
+                .description("Edit")
+                .parameters(JsonObjectSchema.builder().addStringProperty("text").required("text").build())
+                .build();
+
+        // 1. Delimited malformed input_json_delta followed by valid content_block_stop + tool_use + message_stop
+        //    -> MUST abort immediately with OwnAiException(UNREACHABLE), NEVER execute tool with {}
+        action.set((exchange, body) -> sendSse(exchange,
+                "event: message_start\n"
+                        + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_bad1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_0\",\"name\":\"edit_doc\",\"input\":{}}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"abc\"}\n\n"
+                        + "event: content_block_stop\n"
+                        + "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                        + "event: message_delta\n"
+                        + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\n"
+                        + "event: message_stop\n"
+                        + "data: {\"type\":\"message_stop\"}\n\n"));
+
+        Throwable err = awaitError(h -> model.generateWithCanceller(
+                List.of(UserMessage.from("edit")), List.of(editDoc), h));
+        OwnAiException own = assertInstanceOf(OwnAiException.class, err);
+        assertEquals(OwnAiException.Reason.UNREACHABLE, own.reason());
+
+        // 2. Valid JSON input_json_delta with blank partial_json -> MUST NOT fall back to {}
+        action.set((exchange, body) -> sendSse(exchange,
+                "event: message_start\n"
+                        + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_empty_delta\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"edit_doc\",\"input\":{}}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"\"}}\n\n"
+                        + "event: content_block_stop\n"
+                        + "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                        + "event: message_delta\n"
+                        + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\n"
+                        + "event: message_stop\n"
+                        + "data: {\"type\":\"message_stop\"}\n\n"));
+        Throwable blankDeltaErr = awaitError(h -> model.generateWithCanceller(
+                List.of(UserMessage.from("edit")), List.of(editDoc), h));
+        assertInstanceOf(OpenRouterStreamingChatModel.EmptyResponseException.class, blankDeltaErr);
+
+        // 3. Legitimate zero-arg tool (explicit empty input:{} and zero input_json_delta events, cleanly stopped) -> valid "{}"
+        action.set((exchange, body) -> sendSse(exchange,
+                "event: message_start\n"
+                        + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_zero_arg\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"stop_reason\":null,\"stop_sequence\":null,\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_ok\",\"name\":\"check_service\",\"input\":{}}}\n\n"
+                        + "event: content_block_stop\n"
+                        + "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                        + "event: message_delta\n"
+                        + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\",\"stop_sequence\":null},\"usage\":{\"output_tokens\":5}}\n\n"
+                        + "event: message_stop\n"
+                        + "data: {\"type\":\"message_stop\"}\n\n"));
+        Response<AiMessage> okZeroArg = awaitComplete(h -> model.generateWithCanceller(
+                List.of(UserMessage.from("check")), null, h));
+        assertEquals(FinishReason.TOOL_EXECUTION, okZeroArg.finishReason());
+        assertEquals(1, okZeroArg.content().toolExecutionRequests().size());
+        assertEquals("{}", okZeroArg.content().toolExecutionRequests().get(0).arguments());
+    }
+
+    @Test
+    void delimitedMalformedJsonEventAbortsWithUnreachableAndPreservesStreamedText() throws Exception {
+        ClaudeStreamingChatModel model = new ClaudeStreamingChatModel(
+                "sk-ant-delim-bad", baseUrl, "claude-opus-5-6", Duration.ofSeconds(5));
+
+        // Case A: text already streamed + delimited malformed JSON -> onNext keeps text, terminal error is UNREACHABLE (not LENGTH)
+        action.set((exchange, body) -> sendSse(exchange,
+                "event: message_start\n"
+                        + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_d1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"法律 abc\"}}\n\n"
+                        + "event: content_block_stop\n"
+                        + "data: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\n\n"));
+
+        StringBuilder streamedText = new StringBuilder();
+        CompletableFuture<Response<AiMessage>> doneA = new CompletableFuture<>();
+        model.generateWithCanceller(List.of(UserMessage.from("hi")), null, new StreamingResponseHandler<>() {
+            @Override public void onNext(String token) { streamedText.append(token); }
+            @Override public void onComplete(Response<AiMessage> r) { doneA.complete(r); }
+            @Override public void onError(Throwable e) { doneA.completeExceptionally(e); }
+        });
+        ExecutionException exA = assertThrows(ExecutionException.class, () -> doneA.get(5, TimeUnit.SECONDS));
+        OwnAiException ownA = assertInstanceOf(OwnAiException.class, exA.getCause());
+        assertEquals(OwnAiException.Reason.UNREACHABLE, ownA.reason());
+        assertEquals("法律 abc", streamedText.toString(), "already streamed text must be preserved");
+
+        // Case B: no text + delimited malformed JSON -> UNREACHABLE (not EmptyResponseException)
+        action.set((exchange, body) -> sendSse(exchange,
+                "event: message_start\n"
+                        + "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m_d2\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"claude-opus-5-6\",\"content\":[],\"usage\":{\"input_tokens\":5,\"output_tokens\":1}}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\"\n\n"));
+        Throwable errB = awaitError(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+        OwnAiException ownB = assertInstanceOf(OwnAiException.class, errB);
+        assertEquals(OwnAiException.Reason.UNREACHABLE, ownB.reason());
+    }
+
+    @Test
+    void invalidHeaderKeyWithNewlineOrUnicodeDeliversSanitizedCallbackWithoutLeakingKey() throws Exception {
+        String keyBase = "SYNTHETIC_MALFORMED_KEY_77319";
+        for (String badKey : List.of(keyBase + "\nxx", keyBase + "中文")) {
+            ClaudeStreamingChatModel model = new ClaudeStreamingChatModel(
+                    badKey, baseUrl, "claude-opus-5-6", Duration.ofSeconds(3));
+            CompletableFuture<Throwable> callbackErr = new CompletableFuture<>();
+            assertDoesNotThrow(() -> model.generateWithCanceller(
+                    List.of(UserMessage.from("hello")), null, new StreamingResponseHandler<>() {
+                        @Override public void onNext(String token) {}
+                        @Override public void onComplete(Response<AiMessage> r) {
+                            callbackErr.completeExceptionally(new AssertionError("expected error"));
+                        }
+                        @Override public void onError(Throwable e) { callbackErr.complete(e); }
+                    }));
+            Throwable err = callbackErr.get(5, TimeUnit.SECONDS);
+            OwnAiException own = assertInstanceOf(OwnAiException.class, err);
+            assertEquals(OwnAiProvider.CLAUDE, own.provider());
+            assertNull(own.getCause(), "sanitized exception must have no cause chain");
+            java.io.StringWriter sw = new java.io.StringWriter();
+            own.printStackTrace(new java.io.PrintWriter(sw));
+            assertFalse(sw.toString().contains(keyBase), "stack trace/message must never contain raw key");
+        }
     }
 
     private Response<AiMessage> awaitComplete(java.util.function.Consumer<StreamingResponseHandler<AiMessage>> call) throws Exception {

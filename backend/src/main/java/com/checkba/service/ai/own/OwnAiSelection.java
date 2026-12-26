@@ -14,6 +14,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Manages the user's selected own-AI provider and per-provider model choices in {@code system_setting}.
@@ -64,6 +66,8 @@ public class OwnAiSelection {
     private final OwnAiAccounts accounts;
     private final SystemSettingService settings;
     private final boolean localMode;
+    private final AtomicLong activeChangeVersion = new AtomicLong(0);
+    private final CopyOnWriteArrayList<Runnable> activeChangeListeners = new CopyOnWriteArrayList<>();
 
     @Autowired
     public OwnAiSelection(OwnAiAccounts accounts,
@@ -72,6 +76,24 @@ public class OwnAiSelection {
         this.accounts = accounts;
         this.settings = settings;
         this.localMode = localMode;
+    }
+
+    public void addActiveChangeListener(Runnable listener) {
+        if (listener != null) {
+            activeChangeListeners.add(listener);
+        }
+    }
+
+    /** Monotonically increases only when {@code ai.own.active} changes to a different value. */
+    public long activeChangeVersion() {
+        return activeChangeVersion.get();
+    }
+
+    private void notifyActiveChanged() {
+        activeChangeVersion.incrementAndGet();
+        for (Runnable listener : activeChangeListeners) {
+            listener.run();
+        }
     }
 
     public static String modelKey(OwnAiProvider provider) {
@@ -180,8 +202,12 @@ public class OwnAiSelection {
     }
 
     public Snapshot setActive(String rawProvider) {
+        String previous = clean(settings.get(KEY_ACTIVE, ""));
         if (rawProvider == null || rawProvider.isBlank()) {
             settings.set(KEY_ACTIVE, "");
+            if (!previous.isEmpty()) {
+                notifyActiveChanged();
+            }
             return snapshot();
         }
         OwnAiProvider provider = OwnAiProvider.fromId(rawProvider).orElseThrow(() ->
@@ -200,6 +226,9 @@ public class OwnAiSelection {
                     LangText.of("请先填写自定义服务的模型名称", "Enter a model name for the custom service"));
         }
         settings.set(KEY_ACTIVE, provider.id());
+        if (!provider.id().equals(previous)) {
+            notifyActiveChanged();
+        }
         return snapshot();
     }
 
