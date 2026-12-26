@@ -711,8 +711,9 @@ public class OfficeEditTools implements AgentToolComponent {
             applied.put("replaced", replaced);
             applied.put("requested", node.path("requested").asInt(parsed.items().size()));
             applied.put("failed", failed);
-            if (node.has("requestedEditReasons")) {
-                applied.put("requestedEditReasons", node.get("requestedEditReasons"));
+            // 没留修订痕迹、或改成了批注时，窗格附的说明要原样给到模型（dev-board#2839）
+            for (String key : java.util.List.of("requestedEditReasons", "tracked", "trackingNote", "textChanged", "commented", "note")) {
+                if (node.has(key)) applied.put(key, node.get(key));
             }
         }
 
