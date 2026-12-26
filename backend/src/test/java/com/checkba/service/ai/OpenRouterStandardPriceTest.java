@@ -54,6 +54,7 @@ class OpenRouterStandardPriceTest {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String PRO = "deepseek/deepseek-v4-pro";
     private static final String FLASH = "deepseek/deepseek-v4-flash";
+    private static final String K3 = "moonshotai/kimi-k3";
     private static final String UNPRICED = "qwen/qwen3.7-flash";
     private static final String OK_STREAM = "data: {\"id\":\"g\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,"
             + "\"delta\":{\"role\":\"assistant\",\"content\":\"好的\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
@@ -685,6 +686,26 @@ class OpenRouterStandardPriceTest {
         assertNull(prices.ofToday(PRO));
     }
 
+    @ParameterizedTest(name = "refresh={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("AI PPT: a model with a ceiling is capped whether the list is read or not; others and other channels as before")
+    void pptIsCappedForAModelWithACeiling(boolean refresh) throws Exception {
+        PlatformIntlProperties intl = PlatformIntlProperties.defaults();
+        intl.setPriceListRefresh(refresh);
+        factory.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl));
+        runAs(true);
+        JsonNode ppt = JSON.readTree(factory.privacyProviderJson(K3, "sk-or-v1-platform", base, false));
+        assertCap(3.3, 16.5, ppt);
+        assertTrue(ppt.path("zdr").asBoolean());
+        assertEquals(refresh, JSON.readTree(factory.privacyProviderJson(PRO, "sk-or-v1-platform", base, false)).has("max_price"));
+        assertFalse(JSON.readTree(factory.privacyProviderJson("microsoft/mai-image-2.7-flash", "sk-or-v1-platform", base, false)).has("max_price"));
+        assertNull(factory.privacyProviderJson(K3, "awdai_x", base, false));
+        assertEquals(refresh ? 1 : 0, listReads.get());
+        when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");   // own key
+        String own = factory.privacyProviderJson(K3, "sk-or-own-key", base, false);
+        assertTrue(own == null || !JSON.readTree(own).has("max_price"), own);
+    }
+
     @Test
     @DisplayName("four requests refused together: one read, all four sent again with the new cap")
     void refusedTogetherWaitForOneRead() throws Exception {
@@ -782,10 +803,10 @@ class OpenRouterStandardPriceTest {
         assertTrue(requests.get(2).path("max_tokens").asInt() < requests.get(1).path("max_tokens").asInt());
     }
 
-    @ParameterizedTest(name = "stalled={0}, refused for the price={1}")
-    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    @ParameterizedTest(name = "stalled={0}, refused for the price={1}, {2}")
+    @CsvSource({"true,true," + PRO, "true,false," + PRO, "false,true," + PRO, "false,false," + PRO, "true,true," + K3, "false,true," + K3})
     @DisplayName("moved to another provider and refused: for the price, sent once more without the cap, the first provider still ignored; else reported")
-    void requeueRefusedAtTheCapIsResent(boolean stalled, boolean price) throws Exception {
+    void requeueRefusedAtTheCapIsResent(boolean stalled, boolean price, String modelId) throws Exception {
         listStatus = 503;
         neverEnds = r -> requests.size() == 1;
         refuse = r -> price && r.path("provider").has("max_price");
@@ -793,7 +814,7 @@ class OpenRouterStandardPriceTest {
             chatStatus = 404;
             chatReply = recorded("ignored-providers");
         }
-        var model = new OpenRouterStreamingChatModel("sk-or-v1-platform", base, PRO, Duration.ofSeconds(30), 32, null,
+        var model = new OpenRouterStreamingChatModel("sk-or-v1-platform", base, modelId, Duration.ofSeconds(30), 32, null,
                 new OpenRouterStreamingChatModel.ProviderRouting("latency", null, true, 30)).withStandardPrices(prices()).withStandardTier();
         AtomicReference<java.util.function.BooleanSupplier> requeue = new AtomicReference<>(), stall = new AtomicReference<>();
         AtomicReference<Throwable> error = new AtomicReference<>();
@@ -810,7 +831,7 @@ class OpenRouterStandardPriceTest {
         assertTrue((stalled ? stall : requeue).get().getAsBoolean());
         assertTrue(settled.await(10, TimeUnit.SECONDS));
         assertTrue(requests.get(1).path("provider").has("max_price"));
-        if (!price) {
+        if (!price || modelId.equals(K3)) {   // a ceiling is not dropped after the move either
             assertEquals(LlmErrorClassifier.Kind.MODEL_UNAVAILABLE, LlmErrorClassifier.classify(error.get()));
             assertEquals(2, requests.size());
             return;
@@ -871,6 +892,77 @@ class OpenRouterStandardPriceTest {
         assertEquals(java.util.Set.of("Fireworks 4.5", "Together 3.75"), shutOut);
     }
 
+    private static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> priceRefusals() {
+        return java.util.stream.Stream.of(
+                org.junit.jupiter.params.provider.Arguments.of("price step", 404, recorded("max-price")),
+                org.junit.jupiter.params.provider.Arguments.of("allowed providers after the price", 404, recorded("allowed-providers-after-price")),
+                org.junit.jupiter.params.provider.Arguments.of("503 no provider", 503,
+                        "{\"error\":{\"code\":503,\"message\":\"There is no available model provider that meets your routing requirements\"}}"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.MethodSource("priceRefusals")
+    @DisplayName("model with a ceiling, refused for the price: never sent without the cap; the error goes to the failover")
+    void ceilingIsNeverDropped(String name, int status, String body) throws Exception {
+        shippedCapIsTooLow();
+        refuse = r -> false;
+        chatStatus = status;
+        chatReply = body;
+        runAs(true);
+        Throwable error = stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(K3)));
+        assertEquals(1, requests.size());
+        assertTrue(LlmErrorClassifier.classify(error).failoverable(), String.valueOf(error));
+        assertThrows(Exception.class, () -> PlatformAiUserScope.call(8L, () -> factory.getChatModel(K3).generate("hi")));
+
+        when(channel.resolveFor(1L)).thenReturn(new PlatformAiKeyService.Resolved("sk-or-v1-platform", "fp", null));
+        VoiceDictationService dictation = new VoiceDictationService(channel, mock(PlatformCreditsGate.class), base, K3);
+        dictation.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, PlatformIntlProperties.defaults()));
+        dictation.openRouterEndpointForTest = base;
+        assertThrows(IllegalStateException.class, () -> dictation.transcribe(1L,
+                java.util.Base64.getEncoder().encodeToString(new byte[16]), "wav", 1000));
+        assertTrue(requests.size() >= 3);
+        for (JsonNode r : requests) assertCap(3.3, 16.5, r.path("provider"));
+    }
+
+    @Test
+    @DisplayName("model with a ceiling: requests after a refused one still carry the cap")
+    void ceilingStaysAfterARefusal() throws Exception {
+        shippedCapIsTooLow();
+        runAs(true);
+        stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(K3)));
+        refuse = r -> false;
+        requests.clear();
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(K3))));
+        assertEquals(1, requests.size());
+        assertCap(3.3, 16.5, requests.get(0).path("provider"));
+    }
+
+    @Test
+    @DisplayName("model with a ceiling, 402: still resent once with fewer max_tokens, and still capped")
+    void ceilingLeavesTheAffordabilityResendAlone() throws Exception {
+        shippedCapIsTooLow();
+        refuse = r -> false;
+        chatStatus = 402;
+        chatReply = afford(16226);
+        runAs(true);
+        stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(K3)));
+        assertEquals(2, requests.size());
+        assertTrue(requests.get(1).path("max_tokens").asInt() < requests.get(0).path("max_tokens").asInt());
+        for (JsonNode r : requests) assertCap(3.3, 16.5, r.path("provider"));
+    }
+
+    @Test
+    @DisplayName("model without a ceiling: resent without the cap as before, and later requests go out without it")
+    void withoutACeilingTheResendIsUnchanged() throws Exception {
+        shippedCapIsTooLow();
+        runAs(true);
+        ask(true);
+        ask(true);
+        assertEquals(3, requests.size());
+        assertCap(SHIPPED[0], SHIPPED[1], requests.get(0).path("provider"));
+        for (JsonNode r : requests.subList(1, 3)) assertUncappedOtherwiseTheSame(requests.get(0), r);
+    }
+
     @Test
     @DisplayName("dictation with its real default model: not on the shipped list, so the standard tier without a cap; not resent")
     void defaultDictationModelHasNoCap() throws Exception {
@@ -910,7 +1002,9 @@ class OpenRouterStandardPriceTest {
         OpenRouterStandardPrices prices = prices();
         assertEquals(new OpenRouterStandardPrices.Price(1.74, 3.48), prices.of(PRO));
         assertEquals(new OpenRouterStandardPrices.Price(4, 9), prices.of("a/mixed"));
-        for (String id : new String[]{UNPRICED, "moonshotai/kimi-k3", "a/priority-only", "a/broken", "a/unknown", null}) assertNull(prices.of(id), id);
+        assertEquals(new OpenRouterStandardPrices.Price(3.3, 16.5), prices.of(K3), "no usable row in the list: the ceiling itself");
+        assertEquals(new OpenRouterStandardPrices.Price(3.3, 16.5), prices.of(" Moonshotai/Kimi-K3 "));
+        for (String id : new String[]{UNPRICED, "a/priority-only", "a/broken", "a/unknown", null}) assertNull(prices.of(id), id);
         assertNull(listAuthorization.get(), "the public list is read without a key");
     }
 
