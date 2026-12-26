@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "파산 및 구조조정",
   "matterTypeOtherLegal": "기타 법률 사건",
   "matterTypeNonLegal": "법률 외 사건",
+  quitErrors: {
+    saveFailedProfile: '사건 정보를 저장하지 못했습니다. 앱은 열려 있으며, 프로젝트 개요에서 사건 정보를 확인한 후 다시 시도해 주세요.',
+    saveFailedBoth: '일부 문서와 사건 정보를 저장하지 못했습니다. 앱은 열려 있으며, 문서와 사건 정보를 확인한 후 다시 시도해 주세요.',
+  },
   dailyDigest: {
     todayAndOverdue: '모든 프로젝트 · 오늘 마감: {count}, 기한 초과: {overdue}',
     todayOnly: '모든 프로젝트 · 오늘 마감: {count}',

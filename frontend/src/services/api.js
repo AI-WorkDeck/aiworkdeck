@@ -5473,9 +5473,12 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
   if (publicKeyPem && publicKeyPem.trim()) {
     form.append('publicKeyPem', publicKeyPem.trim());
   }
+  // multipart 边界由浏览器生成，带上 JSON 的 Content-Type 后端解析不了文件。
+  const headers = { ...getAuthHeaders() };
+  delete headers['Content-Type'];
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders() || {},
+    headers,
     body: form,
   });
   let payload = null;

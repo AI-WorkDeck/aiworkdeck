@@ -191,7 +191,7 @@ public class TabularReviewTools implements AgentToolComponent {
             out.put("status", "created");
             return JSON.writeValueAsString(out);
         } catch (Exception e) {
-            return "Error: " + e.getMessage();
+            return NewFileFailure.outOfSpace(e) ? NewFileFailure.error(e) : "Error: " + NewFileFailure.detail(e);
         }
     }
 

@@ -50,7 +50,7 @@ class AssistantToolOfferingTest {
 
     /** 助理对话首轮实际下发的全部工具。没有任何编辑器工具：桌面上开着的可能是别的案件的文档。加减任何一个都要回来改这份清单。 */
     private static final List<String> FIRST_ROUND = List.of(
-            "ask_user", "assistant_forget", "assistant_remember", "browse_url", "case_search", "create_assignment",
+            "ask_user", "browse_url", "case_search", "create_assignment",
             "dispatch_subtask", "doc_list_project_files", "extract_file_text",
             "get_law_article", "law_search", "list_matter_files", "list_matter_tasks", "list_matters", "list_tools",
             "memory_list", "memory_read", "read_matter_file", "review_files", "search_project_content",
@@ -81,17 +81,74 @@ class AssistantToolOfferingTest {
         }
     }
 
+    private static EvalHarness.RunResult says(String scope, String projectType, String userInput, String... turns) {
+        EvalCase c = chat(scope == null ? "AGENT" : "ASK", scope == null ? null : "none", scope, projectType, turns);
+        c.userInput = userInput;
+        return EvalHarness.run(c);
+    }
+
+    private static final String NOT_SAVED = "这条没有存进记忆。要我长期记住，请用“记住：”开头告诉我，或在「记忆」页添加。";
+
+    /** 以「记住：」开头：程序照原字存，显示一步，告诉模型存了什么；不靠模型调工具。 */
     @Test
-    void theRememberReminderPointsAtTheAssistantsOwnTool() {
-        EvalCase forgot = chat("AGENT", null, null, Project.ASSISTANT, "<final>好的</final>", "<final>好的</final>");
-        forgot.userInput = "请记住：客户名称一律用全称";
-        assertTrue(String.join("\n", EvalHarness.run(forgot).promptTexts()).contains("本轮尚未调用 assistant_remember"));
-        EvalCase saved = chat("AGENT", null, null, Project.ASSISTANT,
-                "<process name=\"记一条\"><tool_code>assistant_remember(text=\"客户名称一律用全称\")</tool_code></process>", "<final>记住了</final>");
-        saved.userInput = forgot.userInput;
-        EvalHarness.RunResult r = EvalHarness.run(saved);
-        assertEquals("assistant_remember", r.dispatches().get(0).resolvedName());
-        assertFalse(String.join("\n", r.promptTexts()).contains("本轮尚未调用"));
+    void theFixedFormIsSavedByTheProgram() {
+        EvalHarness.RunResult r = says(null, Project.ASSISTANT, "记住：对方财务姓周\n再起草一封催告函", "<final>已记住。函写好了。</final>");
+        assertTrue(r.dispatches().isEmpty());
+        String shown = r.lastAssistantMessage().orElse("");
+        assertTrue(shown.startsWith("<process name=\"记一条\">") && shown.contains("<tool_output status=\"SUCCESS\">已记住：对方财务姓周</tool_output>"), shown);
+        assertTrue(r.sseEvents().toString().contains("已记住：对方财务姓周"));
+        assertTrue(r.promptTexts().get(0).contains("已按律师的要求存进记忆：「对方财务姓周」。这条要保留"), r.promptTexts().get(0));
+        assertFalse(shown.contains(NOT_SAVED), shown);
+    }
+
+    /** 别的说法都不存，也不催模型去存；回答声称记住了就如实补一句。 */
+    @Test
+    void anythingElseIsNotSavedAndAFalseClaimIsCorrected() {
+        for (String said : List.of("帮我记一下，这个客户只接受邮件沟通", "起草催告函，另外记住：对方财务姓周", "以后摘要都不超过一页", "记住：")) {
+            EvalHarness.RunResult r = says(null, Project.ASSISTANT, said, "<final>好的，已记下。</final>");
+            String shown = r.lastAssistantMessage().orElse("");
+            assertFalse(shown.contains("记一条") || r.promptTexts().get(0).contains("存进记忆：「"), said + shown);
+            assertTrue(shown.endsWith(NOT_SAVED) && r.sseEvents().toString().contains("这条没有存进记忆"), said + shown);
+        }
+    }
+
+    /** 走查：「帮我记一下」没有存，回答却说「已按您的要求记住」。律师明说要记，这一句就一定有，而且只有一次。 */
+    @Test
+    void anExplicitRequestThatWasNotStoredIsAlwaysCorrectedOnce() {
+        String[][] turns = {{"帮我记一下，客户只接受邮件", "已按您的要求记住：客户仅接受邮件联系，不使用电话、短信、微信等其他方式。"},
+                {"帮我记一下，客户只接受邮件", "这条我没法自己存，请在「记忆」页添加。"}, {"记一下：客户只接受邮件", "好的。"},
+                {"Please remember that the client only accepts email", "Noted — email only."},
+                {"帮我记一下，客户只接受邮件", "好的。\n\n" + NOT_SAVED}};
+        for (String[] turn : turns) {
+            String shown = says(null, Project.ASSISTANT, turn[0], "<final>" + turn[1] + "</final>").lastAssistantMessage().orElse("");
+            assertEquals(2, shown.split(java.util.regex.Pattern.quote(NOT_SAVED), -1).length, turn[0] + " → " + shown);
+        }
+        String stored = says(null, Project.ASSISTANT, "记住：客户都用全称", "<final>好的。</final>").lastAssistantMessage().orElse("");
+        assertTrue(stored.contains("已记住：客户都用全称") && !stored.contains(NOT_SAVED), stored);
+        assertFalse(says(null, null, "记一下案由，起草一封催告函", "<final>好的</final>", "<final>好的</final>").sseEvents().toString().contains("没有存进记忆"), "matter chat");
+    }
+
+    @Test
+    void theCorrectionStaysOutOfEverythingElse() {
+        String claim = "<final>已记住：催告函已发出。</final>", ask = "<process name=\"问\"><tool_code>ask_user(question=\"哪个客户？\", options='[\"张三\",\"李四\"]')</tool_code></process>";
+        for (EvalHarness.RunResult r : List.of(
+                says(null, Project.ASSISTANT, "起草一封催告函", "<final>草稿写好了。</final>"),
+                says(null, Project.ASSISTANT, "请记一下案由，起草一封催告函", "已记住。" + ask),
+                says(null, Project.ASSISTANT, "合同什么时候到期", "<final>已记下您的问题，下面逐条回答。</final>"),
+                says(null, Project.ASSISTANT, "你记住了吗？", "<final>记住了，你之前说过客户都用全称。</final>"),
+                says(ConversationIssuanceService.ASSIGNMENT_SCOPE, null, "记住：每次先看日程", claim),
+                says(ConversationIssuanceService.ASSIGNMENT_SCOPE, Project.ASSISTANT, "记住：每次先看日程", claim),
+                says(null, null, "起草一封催告函", claim))) {
+            assertFalse(r.sseEvents().toString().contains("没有存进记忆") || r.promptTexts().get(0).contains("存进记忆：「"), r.sseEvents().toString());
+        }
+    }
+
+    /** 案件对话不变：「记住」照样由 save_memory 存，没存照样提醒。 */
+    @Test
+    void aMatterChatStillRemindsTheModelToSave() {
+        EvalHarness.RunResult r = says(null, null, "记住：客户名称一律用全称", "<final>好的</final>", "<final>好的</final>");
+        assertTrue(r.promptTexts().get(1).contains("本轮尚未调用 save_memory"));
+        assertFalse(r.sseEvents().toString().contains("已记住："));
     }
 
     @Test
@@ -119,12 +176,12 @@ class AssistantToolOfferingTest {
     }
 
     private static final List<String> BUILTIN = List.of("meeting_list", "meeting_get_transcript", "doc_open_file", "doc_find_replace",
-            "read_file", "write_file", "move_files", "save_memory", "memory_write", "memory_delete", "run_python");
+            "read_file", "write_file", "move_files", "save_memory", "assistant_remember", "assistant_forget", "memory_write", "memory_delete", "run_python");
 
     /** 别的案件够得着的、会改东西的、插件与 MCP 的：目录里查不到，直接点名也不执行，不出确认卡，不建检查点。 */
     @ParameterizedTest
     @ValueSource(strings = {"desensitize_preview", "desensitize_redact", "meeting_list", "meeting_get_transcript", "doc_open_file",
-            "doc_find_replace", "read_file", "write_file", "move_files", "save_memory", "memory_write", "memory_delete", "run_python",
+            "doc_find_replace", "read_file", "write_file", "move_files", "save_memory", "assistant_remember", "assistant_forget", "memory_write", "memory_delete", "run_python",
             "lawfirm_management_overview", "project_im_read_messages", "plugin_mcp_x_y", "user_mcp_x_y"})
     void nothingOutsideTheListIsDisclosedOrRun(String tool) {
         EvalCase c = chat("AGENT", null, null, Project.ASSISTANT,

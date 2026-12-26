@@ -949,7 +949,7 @@ public class ToolRegistry {
             if (inAssistantList(spec.name()) && builtinTools.containsKey(spec.name())) specs.put(spec.name(), assistantSpec(spec));
         }
         for (String name : new java.util.TreeSet<>(com.checkba.service.assistant.AssistantChatPolicy.ONLY_TOOLS)) {
-            if (builtinTools.containsKey(name)) resolve(name, conversationId).ifPresent(t -> specs.put(name, t.spec()));
+            if (inAssistantList(name) && builtinTools.containsKey(name)) resolve(name, conversationId).ifPresent(t -> specs.put(name, t.spec()));
         }
         return new ArrayList<>(specs.values());
     }

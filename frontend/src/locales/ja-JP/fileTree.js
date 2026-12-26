@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "ルートディレクトリに移動しました",
   "importSuccessCount": "{count}件のアイテムをインポートしました",
   "importPartialResult": "成功{success}件、失敗{fail}件",
+  "importFailedItem": "{name}：{reason}",
+  "importFailedMore": "ほかを含め計{count}件を取り込めませんでした",
   "importFileFailedRetry": "ファイルのインポートに失敗しました。もう一度お試しください",
   "importFailed": "インポートに失敗しました",
   "importDropUnreadable": "ソースから読み取り可能なファイルが提供されませんでした。コンピュータに保存してから、そのフォルダからドラッグしてください。",

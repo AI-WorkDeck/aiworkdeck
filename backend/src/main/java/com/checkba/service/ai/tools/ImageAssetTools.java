@@ -161,6 +161,8 @@ public class ImageAssetTools implements AgentToolComponent {
             return new org.springframework.transaction.support.TransactionTemplate(transactions)
                     .execute(status -> importGeneration(generationId));
         } catch (Exception e) {
+            // 图已生成，只是存不进项目：说清原因，任务记录仍在，有空间后再查同一个任务即可
+            if (NewFileFailure.outOfSpace(e)) return NewFileFailure.error(e);
             return error();
         }
     }
