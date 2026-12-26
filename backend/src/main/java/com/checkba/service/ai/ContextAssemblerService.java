@@ -132,6 +132,10 @@ public class ContextAssemblerService {
     @Autowired(required = false)
     private MemoryDocumentService memoryDocumentService;
 
+    /** 记下本轮读到的当前文档，建议语核对名字时不必再读一遍（dev-board#2821）。口径同上。 */
+    @Autowired(required = false)
+    private AgentRunStateService agentRunStateService;
+
     /**
      * 历史回放里哪些工具的结果原文保留（只读工具，dev-board#1981 mt3）。字段注入 + required=false + @Lazy：
      * 与上面同一口径，不动构造器；null 时一律不保留（即 #1995 的行为）。
@@ -973,6 +977,7 @@ public class ContextAssemblerService {
         int activeBodyEnd = -1;
         String activeBody = null;
         boolean activeBodyTruncated = false;
+        if (agentRunStateService != null) agentRunStateService.noteTurnDocument(conversationId, activeContext == null ? null : activeContext.getName(), null);
         if (activeContext != null && activeContext.getId() != null && !activeContext.getId().isEmpty()) {
             log.info("[Context] Injecting active document: id={}, inline={}",
                      activeContext.getId(),
@@ -1120,6 +1125,7 @@ public class ContextAssemblerService {
                 activeBody = truncateAtCharBoundary(content, Math.min(content.length(), Math.max(0, maxChars)));
                 systemText.append("<active_document id=\"").append(activeContext.getId())
                           .append("\" name=\"").append(attrSafe(activeContext.getName())).append("\"><![CDATA[\n");
+                if (agentRunStateService != null) agentRunStateService.noteTurnDocument(conversationId, activeContext.getName(), activeBody);
                 activeBodyStart = systemText.length();
                 systemText.append(fenceSafe(activeBody));
                 activeBodyEnd = systemText.length();
