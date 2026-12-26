@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "대화 내용이 {provider} 현재 모델의 길이 한도를 초과했습니다. 다른 모델로 전환하거나 새 대화를 시작하세요.",
   "ownAiModelUnavailable": "선택한 모델을 현재 {provider}에서 사용할 수 없습니다. 다른 모델로 전환해 보세요.",
   "ownAiRefused": "{provider}에서 답변을 거부했습니다. 질문을 수정해 다시 시도하거나 다른 계정으로 전환하세요.",
-  "ownAiOther": "{provider}가 응답을 완료하지 못했습니다. 다시 시도하거나 다른 계정으로 전환하세요."
+  "ownAiOther": "{provider}가 응답을 완료하지 못했습니다. 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiSwitchInDesktop": "AI WorkDeck 데스크톱 앱의 설정에서 계정을 전환해 주세요."
 }

@@ -676,5 +676,12 @@ export default {
   "pptRetryConfirmTitle": "欠けたページだけを再生成",
   "pptRetryConfirmBody": "画像のないページを描き直します（そのページは再度課金されます）。完成したデッキは名前に「(completed)」を付けた新しいファイルとして保存され、元のファイルは変更されません。",
   "pptRetrySavedAsNew": "新しいファイルとして保存しました。元のファイル「{original}」は変更されていません。",
-  "pptRetryStartFailed": "再生成を開始できませんでした：{message}"
+  "pptRetryStartFailed": "再生成を開始できませんでした：{message}",
+  officialImageRetryTitle: "公式 AI で不足ページを補完",
+  officialImageRetryBody: "ご自身の {provider} アカウントでは、現在ここで画像を生成できません。公式 AI を使ってこの PPT の不足ページを補完しますか？",
+  officialImageUseOnceLabel: "今回だけ公式 AI を使う（残高から引き落とし）",
+  officialImageUseOnceDesc: "今回の内容が公式 AI に送信されます。今回 1 回のみ有効です",
+  officialImageSwitchLabel: "アカウントを切り替える",
+  officialImageSwitchDesc: "設定を開いて自分で選びます。今はまだ何も変更されません",
+  officialImagePermitInvalid: "今回の公式 AI 許可は無効になりました。もう一度生成を開始してください。",
 }

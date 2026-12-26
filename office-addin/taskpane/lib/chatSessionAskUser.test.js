@@ -254,3 +254,64 @@ test('历史回灌：旧后端没有 displayContent 时用户气泡不露 <ask_u
     globalThis.fetch = original
   }
 })
+
+test('official_image 问题卡（INTERFACE.md §7.5）：点「换账户」提示到桌面端设置里更换，不改账户', async () => {
+  const { setLang, getLangTag, t } = await import('./i18n.js')
+  const prevLang = getLangTag()
+  setLang('zh-CN')
+  store.clear()
+  const backend = makeBackend({
+    onChat: () => {
+      if (backend.state.chats.length === 1) {
+        backend.push('conv-ask', 'ask_user', {
+          v: 1,
+          id: 'ask-img-addin',
+          header: '图片生成',
+          question: '用你自己的 OpenAI 账户，暂时不能在这里生成图片。',
+          allowOther: false,
+          multiSelect: false,
+          confirmKind: 'official_image',
+          options: [
+            { label: '用官方 AI 做这一次（从余额扣费）', description: '这次的内容会发给官方 AI；只对这一次有效' },
+            { label: '换账户', description: '打开设置，由你来选；现在什么都不会改' },
+          ],
+        })
+        backend.push('conv-ask', 'bubble_end', { status: 'awaiting_input' })
+      } else {
+        backend.push('conv-ask', 'bubble_end', { status: 'completed' })
+      }
+    },
+  })
+  const original = globalThis.fetch
+  const requestedUrls = []
+  globalThis.fetch = (url, options) => {
+    requestedUrls.push(String(url))
+    return backend.fetch(String(url), options)
+  }
+  try {
+    await activateSession({ settings: SETTINGS, projectId: '35' })
+    await send('帮我生成一张配图')
+    await until(() => messages.value.some((m) => m.question && m.question.id === 'ask-img-addin'), '等待 ask_user 卡超时')
+    await until(() => !streaming.value, '等待流结束超时')
+    const cardMsg = messages.value.find((m) => m.question && m.question.id === 'ask-img-addin')
+    assert.equal(cardMsg.question.confirmKind, 'official_image')
+
+    // 点击第 2 项「换账户」
+    await answerAskUser({
+      kind: 'ask_user',
+      id: 'ask-img-addin',
+      question: cardMsg.question.text,
+      selected: ['换账户'],
+      other: '',
+      confirmKind: 'official_image',
+    })
+    await until(() => !streaming.value, '等待第 2 轮结束')
+    assert.equal(cardMsg.notice, t('ownAiSwitchInDesktop'))
+    assert.equal(cardMsg.notice, '请到 AI WorkDeck 桌面端的设置里更换')
+    assert.ok(!requestedUrls.some((u) => u.includes('/api/ai/own-account/active')), '插件绝不调 PUT active')
+  } finally {
+    setLang(prevLang)
+    await stop()
+    globalThis.fetch = original
+  }
+})

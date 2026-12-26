@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "Isi percakapan melebihi batas panjang model {provider} saat ini. Ganti ke model dengan konteks lebih panjang atau mulai obrolan baru.",
   "ownAiModelUnavailable": "{provider} sedang tidak dapat menggunakan model yang dipilih. Ganti ke model lain lalu coba lagi.",
   "ownAiRefused": "{provider} menolak menjawab permintaan ini. Sesuaikan pertanyaan Anda lalu coba lagi, atau ganti akun.",
-  "ownAiOther": "{provider} belum dapat menyelesaikan jawaban ini. Coba lagi atau ganti akun."
+  "ownAiOther": "{provider} belum dapat menyelesaikan jawaban ini. Coba lagi atau ganti akun.",
+  "ownAiSwitchInDesktop": "Silakan ganti akun di Pengaturan aplikasi desktop AI WorkDeck."
 }

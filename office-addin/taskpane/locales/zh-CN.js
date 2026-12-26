@@ -619,5 +619,6 @@ export const ZH = {
   ownAiModelUnavailable: "{provider} 暂时无法使用当前所选模型。请换一个模型再试。",
   ownAiRefused: "{provider} 拒绝了这次回答。可以调整问题后重试，或换一个账户。",
   ownAiOther: "{provider} 暂时没有完成这次回答。请重试，或换一个账户。",
+  ownAiSwitchInDesktop: "请到 AI WorkDeck 桌面端的设置里更换",
 }
 export default ZH

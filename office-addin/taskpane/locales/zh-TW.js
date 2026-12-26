@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "內容超過了 {provider} 目前模型的長度上限。請換一個更長上下文的模型，或開新對話。",
   "ownAiModelUnavailable": "{provider} 暫時無法使用目前所選模型。請換一個模型再試。",
   "ownAiRefused": "{provider} 拒絕了這次回答。可以調整問題後重試，或換一個帳戶。",
-  "ownAiOther": "{provider} 暫時沒有完成這次回答。請重試，或換一個帳戶。"
+  "ownAiOther": "{provider} 暫時沒有完成這次回答。請重試，或換一個帳戶。",
+  "ownAiSwitchInDesktop": "請到 AI WorkDeck 桌面端的設定裡更換"
 }

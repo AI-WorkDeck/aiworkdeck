@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "Le contenu dépasse la limite de longueur du modèle {provider} actuel. Choisissez un modèle au contexte plus long ou ouvrez une nouvelle conversation.",
   "ownAiModelUnavailable": "{provider} ne peut pas utiliser le modèle sélectionné actuellement. Choisissez un autre modèle puis réessayez.",
   "ownAiRefused": "{provider} a refusé de répondre à cette demande. Reformulez votre question et réessayez, ou changez de compte.",
-  "ownAiOther": "{provider} n’a pas pu terminer cette réponse. Réessayez ou changez de compte."
+  "ownAiOther": "{provider} n’a pas pu terminer cette réponse. Réessayez ou changez de compte.",
+  "ownAiSwitchInDesktop": "Changez de compte dans les Paramètres de l’application de bureau AI WorkDeck."
 }

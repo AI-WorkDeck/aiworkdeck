@@ -2110,16 +2110,36 @@ export async function answerAskUser(answer) {
   const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
   if (!formatted) return { needSettings: false }
   let target = null
+  let targetMsg = null
   for (let i = messages.value.length - 1; i >= 0; i--) {
     const q = messages.value[i].question
-    if (isAskUserQuestion(q) && q.id === (answer.id || '')) { target = q; break }
+    if (isAskUserQuestion(q) && q.id === (answer.id || '')) {
+      target = q
+      targetMsg = messages.value[i]
+      break
+    }
   }
+  const isOfficialImage = (answer.confirmKind === 'official_image')
+    || (target && target.confirmKind === 'official_image')
+  const picked = Array.isArray(answer.selected) && answer.selected.length === 1
+    ? String(answer.selected[0] || '').trim()
+    : ''
+  const isSwitchAccount = isOfficialImage && Boolean(picked) && (
+    (target && Array.isArray(target.options) && target.options.length >= 2 && picked === String(target.options[1] || '').trim())
+    || picked === '换账户'
+    || picked === 'Switch account'
+  )
   return send(formatted.prompt, {
     displayText: formatted.displayText,
     onAccepted: () => {
       if (target) {
         target.answered = true
         target.answer = { selected: [...(answer.selected || [])], other: answer.other || '' }
+      }
+      // INTERFACE.md §7.5: Word/WPS add-in cannot open desktop Settings directly;
+      // show a clear persistent notice on the card message pointing to desktop Settings.
+      if (isSwitchAccount && targetMsg) {
+        targetMsg.notice = t('ownAiSwitchInDesktop')
       }
     }
   })

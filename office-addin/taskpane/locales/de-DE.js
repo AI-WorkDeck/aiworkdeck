@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "Der Inhalt überschreitet das Kontextlimit des aktuellen {provider}-Modells. Wechseln Sie zu einem Modell mit längerem Kontext oder starten Sie einen neuen Chat.",
   "ownAiModelUnavailable": "Das ausgewählte Modell ist bei {provider} derzeit nicht verfügbar. Wählen Sie ein anderes Modell und versuchen Sie es erneut.",
   "ownAiRefused": "{provider} hat diese Antwort abgelehnt. Passen Sie Ihre Frage an und versuchen Sie es erneut, oder wechseln Sie das Konto.",
-  "ownAiOther": "{provider} konnte diese Antwort derzeit nicht abschließen. Versuchen Sie es erneut oder wechseln Sie das Konto."
+  "ownAiOther": "{provider} konnte diese Antwort derzeit nicht abschließen. Versuchen Sie es erneut oder wechseln Sie das Konto.",
+  "ownAiSwitchInDesktop": "Wechseln Sie das Konto in den Einstellungen der AI WorkDeck-Desktop-App."
 }

@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "Nội dung vượt quá giới hạn độ dài của mô hình {provider} hiện tại. Hãy đổi sang mô hình có ngữ cảnh dài hơn hoặc mở cuộc trò chuyện mới.",
   "ownAiModelUnavailable": "{provider} tạm thời không thể dùng mô hình đã chọn. Hãy đổi mô hình khác và thử lại.",
   "ownAiRefused": "{provider} đã từ chối trả lời yêu cầu này. Bạn có thể điều chỉnh câu hỏi rồi thử lại, hoặc đổi tài khoản.",
-  "ownAiOther": "{provider} tạm thời chưa hoàn thành được câu trả lời này. Hãy thử lại hoặc đổi tài khoản."
+  "ownAiOther": "{provider} tạm thời chưa hoàn thành được câu trả lời này. Hãy thử lại hoặc đổi tài khoản.",
+  "ownAiSwitchInDesktop": "Vui lòng đổi tài khoản trong phần Cài đặt của ứng dụng AI WorkDeck trên máy tính."
 }

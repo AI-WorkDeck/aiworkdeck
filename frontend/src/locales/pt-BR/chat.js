@@ -676,5 +676,12 @@ export default {
   "pptRetryConfirmTitle": "Gerar de novo só os slides que faltam",
   "pptRetryConfirmBody": "Os slides sem imagem são desenhados de novo (esses slides são cobrados outra vez). A apresentação completa é salva como um novo arquivo com \"(completed)\" no nome. O arquivo original não é alterado.",
   "pptRetrySavedAsNew": "Salvo como um novo arquivo; o original \"{original}\" não foi alterado.",
-  "pptRetryStartFailed": "Não foi possível iniciar a nova geração: {message}"
+  "pptRetryStartFailed": "Não foi possível iniciar a nova geração: {message}",
+  officialImageRetryTitle: "Completar slides faltantes com a IA oficial",
+  officialImageRetryBody: "Com a sua própria conta {provider}, ainda não é possível gerar imagens aqui. Deseja usar a IA oficial só desta vez para completar os slides que faltam nesta apresentação?",
+  officialImageUseOnceLabel: "Usar a IA oficial desta vez (cobrado do saldo)",
+  officialImageUseOnceDesc: "O conteúdo desta solicitação será enviado à IA oficial; válido apenas para esta vez",
+  officialImageSwitchLabel: "Trocar conta",
+  officialImageSwitchDesc: "Abre as Configurações para você escolher; nada muda agora",
+  officialImagePermitInvalid: "Esta permissão única para a IA oficial não é mais válida. Inicie novamente.",
 }

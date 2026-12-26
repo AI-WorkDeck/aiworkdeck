@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "内容が {provider} の現在のモデルの上限を超えました。別のモデルに切り替えるか、新しいチャットを開始してください。",
   "ownAiModelUnavailable": "選択したモデルは現在 {provider} で利用できません。別のモデルに切り替えて再試行してください。",
   "ownAiRefused": "{provider} が回答を拒否しました。質問を調整して再試行するか、別のアカウントに切り替えてください。",
-  "ownAiOther": "{provider} が回答を完了できませんでした。再試行するか、別のアカウントに切り替えてください。"
+  "ownAiOther": "{provider} が回答を完了できませんでした。再試行するか、別のアカウントに切り替えてください。",
+  "ownAiSwitchInDesktop": "AI WorkDeck デスクトップ版の設定画面で切り替えてください。"
 }

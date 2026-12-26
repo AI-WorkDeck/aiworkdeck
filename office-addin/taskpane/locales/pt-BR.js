@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "O conteúdo ultrapassa o limite de comprimento do modelo atual da {provider}. Troque para um modelo com contexto maior ou inicie um novo chat.",
   "ownAiModelUnavailable": "{provider} não pode usar o modelo selecionado no momento. Troque para outro modelo e tente novamente.",
   "ownAiRefused": "{provider} recusou responder a esta solicitação. Ajuste sua pergunta e tente novamente, ou troque de conta.",
-  "ownAiOther": "{provider} não conseguiu concluir esta resposta agora. Tente novamente ou troque de conta."
+  "ownAiOther": "{provider} não conseguiu concluir esta resposta agora. Tente novamente ou troque de conta.",
+  "ownAiSwitchInDesktop": "Troque de conta nas Configurações do aplicativo desktop AI WorkDeck."
 }

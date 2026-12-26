@@ -550,5 +550,6 @@ export default {
   "ownAiContextTooLong": "İçerik, mevcut {provider} modelinin uzunluk sınırını aşıyor. Daha uzun bağlamlı bir modele geçin veya yeni bir sohbet başlatın.",
   "ownAiModelUnavailable": "{provider} seçilen modeli şu anda kullanamıyor. Başka bir modele geçip tekrar deneyin.",
   "ownAiRefused": "{provider} bu isteği yanıtlamayı reddetti. Sorunuzu düzenleyip tekrar deneyin veya hesap değiştirin.",
-  "ownAiOther": "{provider} bu yanıtı şu anda tamamlayamadı. Tekrar deneyin veya hesap değiştirin."
+  "ownAiOther": "{provider} bu yanıtı şu anda tamamlayamadı. Tekrar deneyin veya hesap değiştirin.",
+  "ownAiSwitchInDesktop": "Hesabı AI WorkDeck masaüstü uygulamasının Ayarlar bölümünden değiştirin."
 }

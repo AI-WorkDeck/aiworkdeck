@@ -607,5 +607,6 @@ export const EN = {
   ownAiModelUnavailable: "The selected model is currently unavailable on {provider}. Switch to another model and try again.",
   ownAiRefused: "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",
   ownAiOther: "{provider} couldn’t finish this response. Retry or switch accounts.",
+  ownAiSwitchInDesktop: "Switch accounts in AI WorkDeck desktop Settings.",
 }
 export default EN

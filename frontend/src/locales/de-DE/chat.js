@@ -676,5 +676,12 @@ export default {
   "pptRetryConfirmTitle": "Nur fehlende Folien neu erzeugen",
   "pptRetryConfirmBody": "Die Folien ohne Bild werden neu gezeichnet (diese Folien werden erneut berechnet). Die vervollständigte Präsentation wird als neue Datei mit „(completed)“ im Namen gespeichert. Die Originaldatei bleibt unverändert.",
   "pptRetrySavedAsNew": "Als neue Datei gespeichert; das Original „{original}“ wurde nicht geändert.",
-  "pptRetryStartFailed": "Neuerstellung konnte nicht gestartet werden: {message}"
+  "pptRetryStartFailed": "Neuerstellung konnte nicht gestartet werden: {message}",
+  officialImageRetryTitle: "Fehlende Folien mit offizieller KI ergänzen",
+  officialImageRetryBody: "Mit Ihrem eigenen {provider}-Konto können hier derzeit keine Bilder erzeugt werden. Soll die offizielle KI einmalig die fehlenden Folien dieser Präsentation ergänzen?",
+  officialImageUseOnceLabel: "Einmalig offizielle KI nutzen (über Guthaben)",
+  officialImageUseOnceDesc: "Der Inhalt dieser Anfrage wird an die offizielle KI gesendet; gilt nur für dieses eine Mal",
+  officialImageSwitchLabel: "Konto wechseln",
+  officialImageSwitchDesc: "Öffnet die Einstellungen zur Auswahl; jetzt wird noch nichts geändert",
+  officialImagePermitInvalid: "Die einmalige Freigabe für die offizielle KI ist nicht mehr gültig. Bitte starten Sie die Erstellung erneut.",
 }
