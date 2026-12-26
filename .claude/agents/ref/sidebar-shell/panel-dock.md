@@ -18,7 +18,7 @@ left|right，**不给 bottom**——底栏放不下它内部那两个 tab）。
 底栏放不下判决书全文）。
 **同日 'variables'（变量库）从注册表隐藏（dev-board#216，前端隐藏非拆除）**：现役成员
 只剩 favorites / clipboard / voice / insight 四个；变量库的死分支与休眠件清单见
-`.claude/agents/utility-tools.md`「变量库」一节，恢复/彻底拆除都先读那里。它是编辑器工具栏「解析」按钮的联动窗格，要和正文并排看，
+`.claude/agents/ref/utility-tools/misc-panels.md`「变量库」一节，恢复/彻底拆除都先读那里。它是编辑器工具栏「解析」按钮的联动窗格，要和正文并排看，
 内容是 `components/InsightPane.vue`（外部检索 / 一致性校验两个 tab），详见
 `.claude/agents/doc-insight.md` 的「前端」一节。
 **它带来一处视觉变化**：`rightDockPanels` 从此默认非空，AI 面板顶部恒有一条
