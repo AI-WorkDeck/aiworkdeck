@@ -87,6 +87,8 @@ const IMPORT_FILTERS = {
   rtf: 'Rich Text Format', txt: 'Text',
   odt: 'writer8', ods: 'calc8', odp: 'impress8',
 };
+// Exports whose bytes are an OLE2 compound file, not a zip: the host cannot read their parts back (#2657).
+const BINARY_EXPORT_EXTS = { doc: true, xls: true, ppt: true };
 
 // §0.2 anchors: a bookmark spanning a text range is a STABLE location handle that
 // moves with edits — the model-native replacement for fragile integer offsets.
@@ -10499,6 +10501,12 @@ const EXEC = {
     }
     impressSaveDone(typedTexts);
     const verify = Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0 ? lastEditedExpectation() : null;
+    // #2657: a binary format (.ppt, .xls, .doc) cannot be read back by the host (the check reads zip parts). For these
+    // the evidence is this command itself: the keys were drained, the store ran synchronously on this thread and the
+    // expectation was read from the same model right after it, with no turn of the event loop in between. The host
+    // takes that as saved only for an OLE2 (CFB) file carrying this mark; undrained input and pending or unknown
+    // expectations never get it. Not covered: an export filter that drops what the model holds.
+    if (verify && drained && !verify.pending && !verify.unknown && BINARY_EXPORT_EXTS[ext]) verify.modelReadAfterStore = true;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
     let u8 = new Uint8Array(total);

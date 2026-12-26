@@ -177,8 +177,27 @@ async function calcMatches(bytes, verify) {
   return null
 }
 
+// OLE2 compound file (the .ppt/.xls/.doc formats): D0 CF 11 E0 A1 B1 1A E1
+const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
+function isCompoundFile(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes.buffer || bytes)
+  if (u8.length < 512) return false
+  for (let i = 0; i < CFB_MAGIC.length; i++) if (u8[i] !== CFB_MAGIC[i]) return false
+  return true
+}
+// The expectation names a place completely (what a zip read-back would compare).
+function completeExpectation(verify) {
+  if (verify.kind === 'impress') return Number.isInteger(verify.slide) && Array.isArray(verify.texts)
+  if (verify.kind === 'calc') return Number.isInteger(verify.sheet) && !!verify.cell
+  return false
+}
+
 export async function exportHasLatestInput(bytes, verify) {
   if (!verify || !bytes || verify.unknown || verify.pending) return null
+  // A binary file has no zip parts to read back. The worker marks the expectation when it was read from the model in the
+  // same synchronous command, right after the store, with every key drained (see export_document): that is the
+  // evidence here. Without the mark, or for any other bytes, the zip read-back below decides (a CFB file gives null).
+  if (verify.modelReadAfterStore === true && isCompoundFile(bytes)) return completeExpectation(verify) ? true : null
   try {
     if (verify.kind === 'impress') {
       if (!Number.isInteger(verify.slide) || !Array.isArray(verify.texts)) return null

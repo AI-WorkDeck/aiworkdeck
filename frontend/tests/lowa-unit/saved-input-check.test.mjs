@@ -100,3 +100,21 @@ test('a missing part is a failure; unreadable bytes or an incomplete expectation
   assert.equal(await exportHasLatestInput(new Uint8Array([1, 2, 3, 4]), calc({ value: 1 })), null)
   assert.equal(await exportHasLatestInput(sheet('<c r="B3"><v>1</v></c>'), { kind: 'calc', unknown: true }), null)
 })
+
+// #2657 (second block, failure 1): a binary .ppt/.xls/.doc has no zip parts. The worker marks an expectation it read from
+// the model in the same command right after the store with every key drained (modelReadAfterStore); only that, on an
+// OLE2 file, counts as saved. Undrained (no mark), pending, unknown or incomplete stay not comparable.
+test('binary file: a drained export read from the model counts; anything less does not', async () => {
+  const cfb = new Uint8Array(1024)
+  cfb.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+  const mark = (v) => Object.assign({ modelReadAfterStore: true }, v)
+  assert.equal(await exportHasLatestInput(cfb, mark(imp('标题'))), true, '.ppt')
+  assert.equal(await exportHasLatestInput(cfb, mark(calc({ formula: '=1+2', value: 3 }))), true, '.xls')
+  assert.equal(await exportHasLatestInput(cfb, imp('标题')), null, 'no mark (keys not drained)')
+  assert.equal(await exportHasLatestInput(cfb, mark({ kind: 'impress', pending: true })), null, 'pending')
+  assert.equal(await exportHasLatestInput(cfb, mark({ kind: 'calc', unknown: true })), null, 'unknown')
+  assert.equal(await exportHasLatestInput(cfb, mark({ kind: 'calc', sheet: 0 })), null, 'incomplete')
+  assert.equal(await exportHasLatestInput(cfb.slice(0, 8), mark(imp('x'))), null, 'too short for a compound file')
+  // a zip still has to hold it: the mark does not stand in for the read-back
+  assert.equal(await exportHasLatestInput(slide(sp('旧')), mark(imp('新'))), false, 'zip with the mark is still read back')
+})
