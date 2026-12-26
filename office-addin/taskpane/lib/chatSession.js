@@ -1474,7 +1474,8 @@ async function handleLocalAction(action, scope) {
     if (rejectChangedDocument()) throw new Error(t('fileOperationStale'))
     const args = action.command.startsWith('file_')
       ? { ...action.args, expectedDocumentKey: scope.documentKey } : action.args
-    result = await executeCommand(action.command, args, scope)
+    const said = messages.value.filter((m) => m.role === 'user' && m.receipt !== 'failed').pop()
+    result = await executeCommand(action.command, args, { ...scope, lawyerText: said ? said.text : '' })
     if (scope.generation === generation && result.ok && result.data?.requiresSessionRebind) {
       if (action.command === 'file_create' || action.command === 'file_open') {
         // Office can open a separate window while this pane still targets the source file.
@@ -1521,11 +1522,12 @@ let trackingAskSeq = 0
 /** 问题卡（与 ask_user 同一个组件）。一条消息只问一次；不回答 = 不改。 */
 function askBeforeUntracked(assistant, reason, docKey) {
   if (assistant.trackingAsk) return
-  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep' }[reason]
+  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep', resolve: 'trackAskResolve' }[reason]
   assistant.trackingAsk = {
     kind: ASK_USER_KIND, id: `track-${paneId}-${++trackingAskSeq}`, text: t(text), header: '',
     // 旧 Word 的批注接口与修订同一档（WordApi 1.4），写不了批注：选项如实说建议留在对话里
-    options: [t('trackDirect'), t(reason === 'version' ? 'trackChatOnly' : 'trackComments')],
+    options: reason === 'resolve' ? [t('trackContinue'), t('trackLeave')]
+      : [t('trackDirect'), t(reason === 'version' ? 'trackChatOnly' : 'trackComments')],
     descriptions: [], multiSelect: false, allowOther: false, answered: false, answer: null, reason, docKey
   }
   bumpScroll()

@@ -251,6 +251,7 @@ password/setup不展示控件。AppSource注册、条款、隐私入口及高级
   - 命令**当场回绝**，不挂着等律师：后端对一条命令只等 30 秒，超时后再落笔就是改两遍。律师点选后作为下一条消息发出（`ask_user_answer` 格式，编号 `track-` 开头），后端契约没有变化，新旧窗格与后端可以混用。
   - 「只写批注」由 `hostBridge.executeCommand` 把 replace_text / replace_batch / 带锚点的 insert_text 直接变成批注，其余命令回绝。Word 的批注与修订同在 WordApi 1.4，旧 Word 两样都没有，所以那里的第二个选项是「只写在对话里」。
   - 开了修订必须**读回来看**（接口在、文档受限时写了不生效）。步骤名的「（修订）」由 `commandDisplayName(command, tracked)` 按回执加，字典里的命令名不许再写死这两个字。
+  - **接受 / 拒绝修订**：律师最后一句话自己要求了就照做，否则每份文档问一次（`asksToResolve`，只认中英文；否定、发问、合同语气、没提到修订的一律先问）。改这里的正则宁可多问，不许放宽。
   - 旧 Word 与受限 WPS 文档只在 `trackingChoice.test.js` 里模拟过，没有真机结论。
 - **PowerPoint 文本读写要 PowerPointApi 1.4**（TextFrame/TextRange；Microsoft 365 较新版本才有，2019/2021 永久版没有）——执行器 requirePptTextApi 前置报错，别绕开它直接调 API。Excel 查找是客户端扫已用区域（兼容旧宿主），别改成 ExcelApi 1.9 的 findAll。
 - **Excel 格式/结构面（批次 6）需求集分层**：单元格格式/边框/行列插删/选中区域都是 ExcelApi 1.1；合并/取消合并、区域排序、列宽/行高（`format.columnWidth`/`format.rowHeight`）是 ExcelApi 1.2；条件格式（`range.conditionalFormats`）是 **ExcelApi 1.6**；自动筛选（`worksheet.autoFilter`）是 **ExcelApi 1.9**；冻结窗格（`worksheet.freezePanes`）是 **ExcelApi 1.7**——后三者执行器各自 `excelApiSupported('1.6'|'1.9'|'1.7')` 前置守卫，不支持时报明确错误而不是死等 30 秒。

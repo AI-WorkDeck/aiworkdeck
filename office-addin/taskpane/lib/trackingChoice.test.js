@@ -19,7 +19,7 @@ globalThis.localStorage = {
 
 const S = await import('./chatSession.js')
 const { t } = await import('./i18n.js')
-const { setTrackingChoice } = await import('./trackingChoice.js')
+const { setTrackingChoice, asksToResolve } = await import('./trackingChoice.js')
 const { executeCommand, commandDisplayName, documentKey } = await import('./hostBridge.js')
 
 /* ==================== 宿主 ==================== */
@@ -50,7 +50,7 @@ function word(name, text, tracking) {
             if (set !== 'WordApi') return false
             if (v === '1.3') return true
             if (tracking === 'throws') throw new Error('unknown host')
-            return v === '1.4' && tracking !== 'no'
+            return (v === '1.4' || v === '1.6') && tracking !== 'no'
           }
         }
       }
@@ -74,6 +74,7 @@ function word(name, text, tracking) {
             load() {},
             get text() { return doc.text },
             tables: { load() {}, items: [table] },
+            getTrackedChanges: () => ({ load() {}, items: [{ accept() {}, reject() {} }], acceptAll() { doc.modes.push('accept') }, rejectAll() { doc.modes.push('reject') } }),
             search(needle) {
               const at = doc.text.indexOf(needle)
               return { load() {}, items: at < 0 ? [] : [range(at, needle.length)] }
@@ -492,6 +493,51 @@ test('跨文档写入遇到开不了修订的文档：拒绝，也不问本窗�
   assert.equal(r.ok, false)
   assert.equal(r.untracked, undefined)
   assert.equal(doc.text, '应在三十日内付款。')
+})
+
+const ACCEPT_ALL = ['accept_revision', { all: true }]
+
+test('接受修订：律师没提就先问，不答不动；「继续」之后才做', async () => {
+  const doc = word('接受', '应在三十日内付款。', 'yes').install()
+  const got = []
+  const turn = async (s) => { got.push(await s.command(...ACCEPT_ALL)); s.end() }
+  server([turn, turn, turn])
+  await open('20'); await S.send('把付款期限改成十五日'); await until(() => got.length === 1, '一'); await idle()
+  assert.equal(got[0].ok, false)
+  assert.deepEqual(doc.modes, [])
+  assert.equal(last().trackingAsk.text, t('trackAskResolve'))
+  assert.deepEqual(last().trackingAsk.options, [t('trackContinue'), t('trackLeave')])
+  await pick(0); await until(() => got.length === 2, '二'); await idle()
+  assert.equal(got[1].ok, true)
+  assert.deepEqual(doc.modes, ['accept'])
+  assert.equal((await executeCommand('table_delete_row', { tableIndex: 0, position: 1 })).untracked, 'step', '同意接受修订不等于同意不留痕地改')
+})
+
+test('接受修订：选「不要动」就不动、不再问；律师后来自己说了接受，照做', async () => {
+  const doc = word('不要动', '应在三十日内付款。', 'yes').install()
+  const got = []
+  const turn = async (s) => { got.push(await s.command(...ACCEPT_ALL)); s.end() }
+  server([turn, turn, turn])
+  await open('21'); await S.send('定稿'); await until(() => got.length === 1, '一'); await idle()
+  await pick(1); await until(() => got.length === 2, '二'); await idle()
+  assert.deepEqual(doc.modes, [])
+  assert.equal(last().trackingAsk, undefined)
+  assert.equal(last().tools.length, 0)
+  await S.send('接受全部修订'); await until(() => got.length === 3, '三'); await idle()
+  assert.deepEqual(doc.modes, ['accept'])
+})
+
+test('哪些话算律师自己要求了接受 / 拒绝修订', () => {
+  for (const s of ['接受全部修订', '请接受第三处修订。', '全部接受', '定稿，去掉修订痕迹', '改好第二条，然后把修订都接受', 'Accept all changes', 'Please accept all.', '接受所有修訂']) {
+    assert.equal(asksToResolve('accept_revision', s), true, s)
+  }
+  for (const s of ['', '审一下这份合同', '不要接受修订', '先别接受修订', '要接受修订吗？', '我方不能接受这一条', '对方接受了我们的价格', '这个价格可以接受', '乙方应接受全部变更', '拒绝全部修订',
+    "Don't accept the changes", 'Should I accept the changes?', 'The Buyer shall accept the changes', 'make the clause acceptable', '定稿']) {
+    assert.equal(asksToResolve('accept_revision', s), false, s)
+  }
+  assert.equal(asksToResolve('reject_revision', '拒绝对方的修订'), true)
+  assert.equal(asksToResolve('reject_revision', 'Reject the changes in clause 3'), true)
+  assert.equal(asksToResolve('reject_revision', '接受全部修订'), false)
 })
 
 // 关掉最后一条连接，否则测试进程不退出（stop 会因为换过文档而重新建连，不能用）

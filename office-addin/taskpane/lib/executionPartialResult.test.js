@@ -20,7 +20,7 @@ for (const family of ['office', 'wps']) test(`${family}: execution and host brid
     requiredHostOf: () => 'powerpoint', COMMAND_HOSTS: { [command]: 'powerpoint' }, HOST_LABELS: {},
     HANDLERS: { [command]: handler }, HOST_HANDLERS: {}, ANY_HOST_COMMANDS: new Set(),
     describeExecutionError: async e => e.message, forcedTrackingDepth: 0,
-    hostFamily: () => family, documentKey: () => 'deck', setActiveDocument() {}, FILE_OPERATION_COMMANDS: [] })
+    hostFamily: () => family, documentKey: () => 'deck', setActiveDocument() {}, resolveRefusal: () => null, FILE_OPERATION_COMMANDS: [] })
   vm.runInContext(extract(family === 'office' ? './officeExecutor.js' : './wpsExecutor.js', name), realm)
   vm.runInContext(extract('./hostBridge.js', 'executeCommand'), realm)
   const result = await realm.executeCommand(command, {})

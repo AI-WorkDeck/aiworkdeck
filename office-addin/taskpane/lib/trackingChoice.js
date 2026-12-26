@@ -12,6 +12,7 @@
  * reason：
  *   version  这个版本的 Word 没有修订接口（批注也同属 WordApi 1.4，一样没有）
  *   document 这份文档开不了修订（WPS 受限文档等）
+ *   resolve  接受 / 拒绝修订：做完痕迹就没有了；律师这句话里自己说了要接受或拒绝的，不问
  *   step     文档能留修订，但这一步宿主从不记（表格删行删列、页面设置）
  */
 const choices = new Map()
@@ -29,7 +30,7 @@ export function setTrackingChoice(docKey, reason, choice) {
 
 /** 新对话 = 收回这份文档的回答，下次要改时重新问（改主意的出口） */
 export function clearTrackingChoices(docKey) {
-  for (const reason of ['version', 'document', 'step']) choices.delete(keyOf(docKey, reason))
+  for (const reason of ['version', 'document', 'step', 'resolve']) choices.delete(keyOf(docKey, reason))
 }
 
 /** 'direct' | 'comments' | ''（没问过） */
@@ -53,6 +54,38 @@ const NOT_CHANGED_COMMENTS = 'NOT CHANGED: this edit cannot be recorded as a tra
 const UNTRACKED_NOTE = 'Written WITHOUT a tracked change. Say so in your closing summary and never call it tracked.'
 const COMMENTED_NOTE = 'The lawyer chose not to edit this document directly. The proposed wording was put into a comment; '
   + 'the text itself is unchanged. Say so, and do not repeat this edit.' + CHANGED_MIND
+
+const NOT_RESOLVED_ASKING = 'NOT DONE: no tracked change was accepted or rejected, because that removes the marks and the lawyer '
+  + 'did not ask for it in the last message. The task pane is asking the lawyer now. Stop here: call no more tools, do not ask the '
+  + 'same question yourself, and end with one short sentence. The lawyer\'s answer arrives as the next message.'
+const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as they are. Do not accept or reject any; go on without it.'
+
+const RESOLVE_VERBS = {
+  accept_revision: /接受|(?:去掉|去除|清除|清理|消除)[^，。]{0,6}(?:修[订訂]|痕[迹跡])|\baccept\b/i,
+  reject_revision: /拒[绝絕]|\breject\b/i
+}
+/** 说的是修订本身，或「全部接受」这样光说动作的短句；「我方不能接受这一条」不算 */
+const ABOUT_REVISIONS = /修[订訂]|痕[迹跡]|\b(?:changes?|revisions?|edits?|redlines?|mark-?ups?)\b/i
+const BARE_ORDER = /^\s*(?:请|請|please\s+)?(?:(?:全部|都|一[并併]|all\s+)?(?:接受|拒[绝絕])(?:全部|所有|吧|它们|它們)?|(?:accept|reject)(?:\s+(?:all|them|it))*(?:\s+please)?)\s*[。.！!]?\s*$/i
+/** 否定、发问、条件、合同语气：拿不准就问 */
+const NOT_AN_ORDER = /不|别|別|勿|未|没|沒|吗|嗎|是否|哪|如果|若|应|應|[甲乙]方|[?？]|\b(?:not|never|no|without|cannot|whether|if|unless|before|which|should|shall)\b|n['’]t\b/i
+
+/** 律师最后一句话是不是自己要求了这一步（中英文；其余语言一律先问） */
+export function asksToResolve(command, text) {
+  const verb = RESOLVE_VERBS[command]
+  const clauses = String(text || '').match(/[^，,。；;！!？?\n.]+[，,。；;！!？?\n.]?/g) || []
+  return clauses.some((c) => verb.test(c) && !NOT_AN_ORDER.test(c) && (ABOUT_REVISIONS.test(c) || BARE_ORDER.test(c)))
+}
+
+/** 接受 / 拒绝修订之前的一关：放行回 null，否则回给模型的结果（什么都没动） */
+export function resolveRefusal(command, lawyerText) {
+  if (!RESOLVE_VERBS[command] || asksToResolve(command, lawyerText)) return null
+  const choice = trackingChoice('resolve')
+  if (choice === 'direct') return null
+  return choice ? { ok: false, untracked: 'comments', error: NOT_RESOLVED + CHANGED_MIND_RESOLVE }
+    : { ok: false, untracked: 'resolve', error: NOT_RESOLVED_ASKING }
+}
+const CHANGED_MIND_RESOLVE = ' If the lawyer later says to accept or reject the tracked changes, it will run.'
 
 export class UntrackedError extends Error {
   constructor(reason) {
