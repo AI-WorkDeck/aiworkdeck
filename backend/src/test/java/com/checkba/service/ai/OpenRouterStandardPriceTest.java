@@ -701,6 +701,7 @@ class OpenRouterStandardPriceTest {
         assertFalse(JSON.readTree(factory.privacyProviderJson("microsoft/mai-image-2.7-flash", "sk-or-v1-platform", base, false)).has("max_price"));
         assertNull(factory.privacyProviderJson(K3, "awdai_x", base, false));
         assertEquals(refresh ? 1 : 0, listReads.get());
+        runAs(false);   // the desktop is always on the platform channel; the setting decides on a server
         when(settings.get(eq("ai.activeProvider"), any())).thenReturn("OPENROUTER");   // own key
         String own = factory.privacyProviderJson(K3, "sk-or-own-key", base, false);
         assertTrue(own == null || !JSON.readTree(own).has("max_price"), own);
