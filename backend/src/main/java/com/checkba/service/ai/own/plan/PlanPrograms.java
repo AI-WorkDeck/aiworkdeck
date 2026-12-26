@@ -139,17 +139,31 @@ public class PlanPrograms {
      * configuration changed (added, updated, or removed).
      */
     public void replaceAll(Map<PlanProvider, ProgramInfo> next) {
-        replaceAll(next, Set.of());
+        replaceAll(next, Set.of(), Set.of());
     }
 
     /**
      * Replaces the entire plan program snapshot and notifies listeners ONLY for providers whose
      * reported {@link ProgramInfo} changed (added, updated, or removed) OR that are explicitly
      * listed in {@code restart} (e.g. re-login / account switch with identical path/state).
-     * Providers that are unchanged and not in {@code restart} are left untouched so their in-flight
-     * conversations are never interrupted.
      */
     public void replaceAll(Map<PlanProvider, ProgramInfo> next, Set<PlanProvider> restart) {
+        replaceAll(next, restart, Set.of());
+    }
+
+    /**
+     * Replaces the entire plan program snapshot:
+     * <ul>
+     *   <li>Notifies change listeners (terminating subprocesses) and clears usage-limit state for
+     *       every provider whose {@link ProgramInfo} changed OR that is listed in {@code restart}.</li>
+     *   <li>Clears usage-limit state ONLY (without firing change listeners or terminating any
+     *       running process/conversation) for every provider listed in {@code rechecked}.</li>
+     *   <li>Leaves unchanged providers not in {@code restart} or {@code rechecked} completely untouched.</li>
+     * </ul>
+     */
+    public void replaceAll(Map<PlanProvider, ProgramInfo> next,
+                           Set<PlanProvider> restart,
+                           Set<PlanProvider> rechecked) {
         Set<PlanProvider> affected = EnumSet.noneOf(PlanProvider.class);
         synchronized (updateLock) {
             Map<PlanProvider, ProgramInfo> previous = this.programs;
@@ -166,8 +180,11 @@ public class PlanPrograms {
                 ProgramInfo after = normalized.get(provider);
                 boolean changed = !Objects.equals(before, after);
                 boolean requestedRestart = restart != null && restart.contains(provider);
+                boolean requestedRecheck = rechecked != null && rechecked.contains(provider);
                 if (changed || requestedRestart) {
                     affected.add(provider);
+                    usageLimits.remove(provider);
+                } else if (requestedRecheck) {
                     usageLimits.remove(provider);
                 }
             }

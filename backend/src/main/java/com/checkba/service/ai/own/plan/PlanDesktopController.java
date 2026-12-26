@@ -68,9 +68,13 @@ public class PlanDesktopController {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PlansRequest(Map<String, PlanEntry> plans, List<String> restart) {
+    public record PlansRequest(Map<String, PlanEntry> plans, List<String> restart, List<String> rechecked) {
         public PlansRequest(Map<String, PlanEntry> plans) {
-            this(plans, List.of());
+            this(plans, List.of(), List.of());
+        }
+
+        public PlansRequest(Map<String, PlanEntry> plans, List<String> restart) {
+            this(plans, restart, List.of());
         }
 
         @Override
@@ -88,6 +92,7 @@ public class PlanDesktopController {
         }
         Map<PlanProvider, PlanPrograms.ProgramInfo> next = new EnumMap<>(PlanProvider.class);
         Set<PlanProvider> restart = EnumSet.noneOf(PlanProvider.class);
+        Set<PlanProvider> rechecked = EnumSet.noneOf(PlanProvider.class);
         if (request != null) {
             if (request.plans() != null) {
                 for (Map.Entry<String, PlanEntry> entry : request.plans().entrySet()) {
@@ -111,8 +116,13 @@ public class PlanDesktopController {
                     PlanProvider.fromId(rawProvider).ifPresent(restart::add);
                 }
             }
+            if (request.rechecked() != null) {
+                for (String rawProvider : request.rechecked()) {
+                    PlanProvider.fromId(rawProvider).ifPresent(rechecked::add);
+                }
+            }
         }
-        planPrograms.replaceAll(next, restart);
+        planPrograms.replaceAll(next, restart, rechecked);
         return ResponseEntity.noContent().build();
     }
 

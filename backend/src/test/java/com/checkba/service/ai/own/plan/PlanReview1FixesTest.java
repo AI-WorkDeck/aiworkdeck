@@ -761,4 +761,149 @@ class PlanReview1FixesTest {
         // Claude expiry clears claude-plan automatically
         assertFalse(planPrograms.usageLimitOf(PlanProvider.CLAUDE_PLAN, claudeReset + 1).limited());
     }
+
+    /**
+     * Round-2 addition (rechecked): PUT /api/desktop/own-ai/plans with rechecked:["<provider>"]
+     * clears usageLimited (both unknown-reset and known-reset) for that provider WITHOUT interrupting
+     * any running process or conversation and WITHOUT touching the other provider; identical payload
+     * without rechecked changes nothing.
+     */
+    @Test
+    void f8_recheckedClearsUsageLimitWithoutInterruptingProcessesOrOtherPlan() throws Exception {
+        long futureReset = Instant.now().getEpochSecond() + 4 * 3600;
+
+        Path codexScript = writeScript("fake_codex_f8.py", """
+                import json, sys, time
+                def emit(o):
+                    sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+                for raw in sys.stdin:
+                    msg = json.loads(raw)
+                    m, mid = msg.get("method"), msg.get("id")
+                    if m == "initialize":
+                        emit({"id": mid, "result": {}})
+                    elif m == "model/list":
+                        emit({"id": mid, "result": {"data": [{"model": "gpt-6.2-sol", "displayName": "GPT-6.2 Sol", "isDefault": True}], "nextCursor": None}})
+                    elif m == "thread/start":
+                        emit({"id": mid, "result": {"thread": {"id": "thr_f8"}}})
+                    elif m == "turn/start":
+                        emit({"id": mid, "result": {"turn": {"id": "t_f8", "status": "inProgress"}}})
+                        emit({"method": "item/agentMessage/delta", "params": {"threadId": "thr_f8", "delta": "codex-a-"}})
+                        time.sleep(0.6)
+                        emit({"method": "item/agentMessage/delta", "params": {"threadId": "thr_f8", "delta": "codex-b"}})
+                        emit({"method": "turn/completed", "params": {"threadId": "thr_f8", "turn": {"id": "t_f8", "status": "completed"}}})
+                """);
+
+        Path claudeScript = writeScript("fake_claude_f8.py", """
+                import json, sys, time
+                def emit(o):
+                    sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+                emit({"type": "system", "subtype": "init"})
+                _ = sys.stdin.readline()
+                emit({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "claude-a-"}}})
+                time.sleep(0.6)
+                emit({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "claude-b"}}})
+                emit({"type": "result", "subtype": "success", "is_error": False})
+                """);
+        registerPrograms(codexScript, claudeScript);
+
+        Map<String, Object> plansPayload = Map.of(
+                "chatgpt-plan", Map.of(
+                        "command", List.of(PYTHON3, "-u", codexScript.toString()),
+                        "env", Map.of(),
+                        "batch", false,
+                        "home", codexHome.toString(),
+                        "version", "0.177.4",
+                        "state", "ok"),
+                "claude-plan", Map.of(
+                        "command", List.of(PYTHON3, "-u", claudeScript.toString()),
+                        "env", Map.of(),
+                        "batch", false,
+                        "home", claudeHome.toString(),
+                        "version", "2.1.355",
+                        "state", "ok")
+        );
+
+        PlanDesktopController desktopController = new PlanDesktopController(planPrograms, "ctrl-f8");
+        OwnAiAccounts accounts = new OwnAiAccounts();
+        Map<String, String> db = new java.util.HashMap<>();
+        SystemSettingService settings = org.mockito.Mockito.mock(SystemSettingService.class);
+        org.mockito.Mockito.when(settings.get(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> db.getOrDefault(inv.getArgument(0), inv.getArgument(1)));
+        OwnAiSelection selection = new OwnAiSelection(accounts, settings, true, planPrograms, codexAppServer);
+
+        // Seed unknown-reset usage limit on chatgpt-plan and known-reset usage limit on claude-plan
+        planPrograms.recordUsageLimit(PlanProvider.CHATGPT_PLAN, null);
+        planPrograms.recordUsageLimit(PlanProvider.CLAUDE_PLAN, futureReset);
+
+        // 1. Identical payload WITHOUT rechecked must change NOTHING
+        var noRecheckReq = JSON.readValue(
+                JSON.writeValueAsString(Map.of("plans", plansPayload)),
+                PlanDesktopController.PlansRequest.class);
+        assertEquals(204, desktopController.replacePlans("ctrl-f8", noRecheckReq).getStatusCode().value());
+        JsonNode snapUnchanged = JSON.valueToTree(selection.snapshot()).path("accounts");
+        assertTrue(snapUnchanged.path("chatgpt-plan").path("usageLimited").asBoolean(false),
+                "Identical payload without rechecked must keep chatgpt-plan usageLimited=true");
+        assertTrue(snapUnchanged.path("claude-plan").path("usageLimited").asBoolean(false),
+                "Identical payload without rechecked must keep claude-plan usageLimited=true");
+        assertEquals(futureReset, snapUnchanged.path("claude-plan").path("usageLimitResetAt").asLong(0L));
+
+        // 2. Start concurrent turns on BOTH plans so we verify rechecked kills ZERO processes/conversations
+        PlanChatModel codexModel = manager.modelFor(PlanProvider.CHATGPT_PLAN, "gpt-6.2-sol",
+                () -> new PlanConversationManager.ConversationScope("conv-f8-codex", 1L, 10L));
+        PlanChatModel claudeModel = manager.modelFor(PlanProvider.CLAUDE_PLAN, "claude-opus-5-6",
+                () -> new PlanConversationManager.ConversationScope("conv-f8-claude", 1L, 10L));
+
+        CountDownLatch codexStarted = new CountDownLatch(1);
+        CountDownLatch claudeStarted = new CountDownLatch(1);
+        CompletableFuture<Response<AiMessage>> codexDone = new CompletableFuture<>();
+        CompletableFuture<Response<AiMessage>> claudeDone = new CompletableFuture<>();
+
+        codexModel.generateWithCanceller(List.of(UserMessage.from("hi codex")), List.of(), new StreamingResponseHandler<>() {
+            @Override public void onNext(String token) { codexStarted.countDown(); }
+            @Override public void onComplete(Response<AiMessage> response) { codexDone.complete(response); }
+            @Override public void onError(Throwable error) { codexDone.completeExceptionally(error); }
+        });
+        claudeModel.generateWithCanceller(List.of(UserMessage.from("hi claude")), List.of(), new StreamingResponseHandler<>() {
+            @Override public void onNext(String token) { claudeStarted.countDown(); }
+            @Override public void onComplete(Response<AiMessage> response) { claudeDone.complete(response); }
+            @Override public void onError(Throwable error) { claudeDone.completeExceptionally(error); }
+        });
+
+        assertTrue(codexStarted.await(5, TimeUnit.SECONDS));
+        assertTrue(claudeStarted.await(5, TimeUnit.SECONDS));
+
+        // 3. Unknown-reset chatgpt-plan rechecked -> clears chatgpt-plan ONLY; claude-plan status & both turns stay alive!
+        var recheckCodexReq = JSON.readValue(
+                JSON.writeValueAsString(Map.of("plans", plansPayload, "rechecked", List.of("chatgpt-plan"))),
+                PlanDesktopController.PlansRequest.class);
+        assertEquals(204, desktopController.replacePlans("ctrl-f8", recheckCodexReq).getStatusCode().value());
+
+        JsonNode snapAfterCodexRecheck = JSON.valueToTree(selection.snapshot()).path("accounts");
+        assertFalse(snapAfterCodexRecheck.path("chatgpt-plan").path("usageLimited").asBoolean(true),
+                "rechecked:[chatgpt-plan] must clear unknown-reset usageLimited");
+        assertTrue(snapAfterCodexRecheck.path("claude-plan").path("usageLimited").asBoolean(false),
+                "rechecked:[chatgpt-plan] must not affect claude-plan usageLimited");
+        assertEquals(futureReset, snapAfterCodexRecheck.path("claude-plan").path("usageLimitResetAt").asLong(0L),
+                "rechecked:[chatgpt-plan] must not affect claude-plan usageLimitResetAt");
+
+        // 4. Known-reset claude-plan rechecked -> clears claude-plan too; both running conversations STILL finish normally!
+        var recheckClaudeReq = JSON.readValue(
+                JSON.writeValueAsString(Map.of("plans", plansPayload, "rechecked", List.of("claude-plan"))),
+                PlanDesktopController.PlansRequest.class);
+        assertEquals(204, desktopController.replacePlans("ctrl-f8", recheckClaudeReq).getStatusCode().value());
+
+        JsonNode snapAfterClaudeRecheck = JSON.valueToTree(selection.snapshot()).path("accounts");
+        assertFalse(snapAfterClaudeRecheck.path("claude-plan").path("usageLimited").asBoolean(true),
+                "rechecked:[claude-plan] must clear known-reset usageLimited");
+        assertTrue(snapAfterClaudeRecheck.path("claude-plan").path("usageLimitResetAt").isMissingNode(),
+                "rechecked:[claude-plan] must omit usageLimitResetAt");
+
+        // Both concurrent conversations complete cleanly (ZERO processes killed!)
+        Response<AiMessage> codexResp = codexDone.get(5, TimeUnit.SECONDS);
+        Response<AiMessage> claudeResp = claudeDone.get(5, TimeUnit.SECONDS);
+        assertEquals(FinishReason.STOP, codexResp.finishReason());
+        assertEquals("codex-a-codex-b", codexResp.content().text());
+        assertEquals(FinishReason.STOP, claudeResp.finishReason());
+        assertEquals("claude-a-claude-b", claudeResp.content().text());
+    }
 }
