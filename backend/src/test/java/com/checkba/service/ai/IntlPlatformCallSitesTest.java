@@ -241,6 +241,14 @@ class IntlPlatformCallSitesTest {
         JsonNode zdr = only(sentBy(() -> triage("deepseek/deepseek-v4-flash")), "own key").path("provider");
         assertEquals("deny", zdr.path("data_collection").asText(), zdr.toString());
         assertTrue(zdr.path("zdr").asBoolean(), zdr.toString());
+        // its zero-retention host is known only from preferred-providers
+        var routing = new com.checkba.config.AiProviderRoutingProperties();
+        routing.setPreferredProviders(Map.of("moonshotai/kimi-k3.1-pro", List.of("wafer")));
+        factory.setProviderRoutingForTest(routing, 30);
+        JsonNode preferred = only(sentBy(() -> triage("moonshotai/kimi-k3.1-pro")), "own key").path("provider");
+        assertTrue(preferred.path("zdr").asBoolean(), preferred.toString());
+        assertEquals("deny", preferred.path("data_collection").asText(), preferred.toString());
+        assertEquals(List.of("wafer"), strings(preferred.path("order")), preferred.toString());
         factory.treatAsOpenRouterEndpointForTest(null);
         assertEquals(List.of(), sentBy(() -> assertThrows(IllegalStateException.class, () -> triage(UNLISTED))));
     }

@@ -920,9 +920,10 @@ public class ChatModelFactory {
         if (apiKey.startsWith("awdai_") || !acceptsProviderRouting(baseUrl))
             throw new IllegalStateException("Feedback triage needs an OpenRouter key and address: data_collection=deny cannot be sent otherwise");
         OpenRouterStreamingChatModel.ProviderRouting base = zdrRoutingFor(id, false);
+        java.util.List<String> order = base == null ? java.util.List.of() : base.order();   // preferred-providers: zero-retention hosts
         OpenRouterStreamingChatModel.ProviderRouting routing = new OpenRouterStreamingChatModel.ProviderRouting(null,
-                java.util.List.of(), true, 0, isZdrForced(id) || !intlProps().only(id).isEmpty(),
-                base == null ? java.util.List.of() : base.order(), java.util.List.of(), java.util.List.of(), true);
+                java.util.List.of(), true, 0, isZdrForced(id) || !intlProps().only(id).isEmpty() || !order.isEmpty(),
+                order, java.util.List.of(), java.util.List.of(), true);
         recordModelUse(target.channel().name(), id, false);
         java.time.Duration timeout = aiModelProperties.getOpenRouter().getTimeout();
         return DsmlSafeChatModel.of(new StreamBackedChatModel(new OpenRouterStreamingChatModel(apiKey, baseUrl, id, timeout,
