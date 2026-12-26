@@ -94,10 +94,10 @@ public class OwnAiRouting {
         return isActivePlan() && !selection.isPlanAutocompleteEnabled();
     }
 
-    /** Releases any live CLI session and MCP token for {@code conversationId}. */
-    public void releasePlanConversation(String conversationId) {
+    /** Releases any live CLI session and MCP token for {@code (userId, conversationId)}. */
+    public void releasePlanConversation(Long userId, String conversationId) {
         if (planConversationManager != null) {
-            planConversationManager.release(conversationId);
+            planConversationManager.release(userId, conversationId);
         }
     }
 

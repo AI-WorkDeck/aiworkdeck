@@ -172,20 +172,18 @@ public class PlanConversationManager {
     }
 
     /**
-     * Releases all live plan sessions bound to {@code conversationId}, revoking their MCP tokens
-     * and stopping their Codex turns or Claude processes immediately. Intended to be called from
-     * {@code AgentOrchestrator.endRun}.
+     * Releases the live plan session and MCP token bound to {@code (userId, conversationId)} only,
+     * leaving any other user's session with the same {@code conversationId} untouched.
+     * Intended to be called from {@code AgentOrchestrator.endRun(guard.userId, guard.conversationId)}.
      */
-    public void release(String conversationId) {
+    public void release(Long userId, String conversationId) {
         if (conversationId == null || conversationId.isBlank()) return;
-        for (Map.Entry<SessionKey, LiveSession> entry : activeSessions.entrySet()) {
-            if (conversationId.equals(entry.getKey().conversationId())) {
-                if (activeSessions.remove(entry.getKey(), entry.getValue())) {
-                    entry.getValue().close(false);
-                }
-            }
+        SessionKey key = new SessionKey(userId, conversationId);
+        LiveSession session = activeSessions.remove(key);
+        if (session != null) {
+            session.close(false);
         }
-        mcpRegistry.revokeConversation(conversationId);
+        mcpRegistry.revokeConversation(userId, conversationId);
     }
 
     public void releaseProvider(PlanProvider provider) {
@@ -904,7 +902,10 @@ public class PlanConversationManager {
             }
             List<PlanMcpRegistry.PlanToolInvocation> toFail = new ArrayList<>();
             ScheduledFuture<?> timer;
+            RoundContext pendingRound;
             synchronized (lock) {
+                pendingRound = this.activeRound;
+                this.activeRound = null;
                 timer = codexBatchTimer;
                 codexBatchTimer = null;
                 for (PendingCodexEntry e : pendingCodexBatch) {
@@ -948,11 +949,17 @@ public class PlanConversationManager {
                     }
                 }
             }
+            // Notify any still-waiting round handler outside the lock so release/replace/releaseAll
+            // never leaves the caller hanging; RoundContext guarantees single delivery.
+            if (pendingRound != null && !pendingRound.isTerminated()) {
+                pendingRound.deliverCancelled();
+            }
         }
 
         private PlanMcpRegistry.PlanToolInvocation popMatchingArrivedClaudeCallLocked(
                 String toolUseId, String toolName, String canonicalArgs) {
-            if (toolUseId != null && !toolUseId.isBlank()) {
+            boolean hasResultId = toolUseId != null && !toolUseId.isBlank();
+            if (hasResultId) {
                 for (Iterator<PlanMcpRegistry.PlanToolInvocation> it = arrivedClaudeMcpCalls.iterator(); it.hasNext(); ) {
                     PlanMcpRegistry.PlanToolInvocation inv = it.next();
                     if (toolUseId.equals(inv.callerToolUseId())) {
@@ -961,8 +968,14 @@ public class PlanConversationManager {
                     }
                 }
             }
+            // Only fall back to ordered (name, canonicalArgs) matching for incoming calls that carry NO id;
+            // if both sides have an id they MUST be equal so out-of-order calls never swap results.
             for (Iterator<PlanMcpRegistry.PlanToolInvocation> it = arrivedClaudeMcpCalls.iterator(); it.hasNext(); ) {
                 PlanMcpRegistry.PlanToolInvocation inv = it.next();
+                boolean invHasId = inv.callerToolUseId() != null && !inv.callerToolUseId().isBlank();
+                if (hasResultId && invHasId) {
+                    continue;
+                }
                 if (Objects.equals(toolName, inv.toolName())
                         && Objects.equals(canonicalArgs, canonicalizeJson(inv.argumentsJson()))) {
                     it.remove();
@@ -974,7 +987,8 @@ public class PlanConversationManager {
 
         private PlanMcpRegistry.PlanToolResult popMatchingBufferedClaudeResultLocked(
                 String callerToolUseId, String toolName, String canonicalArgs) {
-            if (callerToolUseId != null && !callerToolUseId.isBlank()) {
+            boolean callHasId = callerToolUseId != null && !callerToolUseId.isBlank();
+            if (callHasId) {
                 for (Iterator<BufferedClaudeResult> it = bufferedClaudeResults.iterator(); it.hasNext(); ) {
                     BufferedClaudeResult item = it.next();
                     if (callerToolUseId.equals(item.toolUseId())) {
@@ -983,8 +997,14 @@ public class PlanConversationManager {
                     }
                 }
             }
+            // Only fall back to ordered (name, canonicalArgs) matching when the call lacks an id
+            // (or the buffered result itself has no id); never cross-match two distinct non-blank IDs.
             for (Iterator<BufferedClaudeResult> it = bufferedClaudeResults.iterator(); it.hasNext(); ) {
                 BufferedClaudeResult item = it.next();
+                boolean itemHasId = item.toolUseId() != null && !item.toolUseId().isBlank();
+                if (callHasId && itemHasId) {
+                    continue;
+                }
                 if (Objects.equals(toolName, item.toolName())
                         && Objects.equals(canonicalArgs, item.canonicalArgs())) {
                     it.remove();

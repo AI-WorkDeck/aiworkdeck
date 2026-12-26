@@ -151,7 +151,7 @@ public class PlanMcpEndpoint {
         if (!isLoopback(remoteAddr)) {
             return new HttpReply(HttpStatus.FORBIDDEN.value(), Map.of(), null);
         }
-        if (origin != null && !origin.isEmpty()) {
+        if (origin != null) {
             return new HttpReply(HttpStatus.FORBIDDEN.value(), Map.of(), null);
         }
         String token = extractBearerToken(authorization);

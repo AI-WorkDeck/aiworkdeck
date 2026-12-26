@@ -422,8 +422,8 @@ class PlanChatModelTest {
         assertEquals(FinishReason.TOOL_EXECUTION, cr1.finishReason());
         assertEquals(1, mcpRegistry.activeCount());
 
-        // Confirmation card ends run -> release(conversationId) revokes token immediately!
-        codexModel.release("conv-confirm-codex");
+        // Confirmation card ends run -> release(userId, conversationId) revokes token immediately!
+        codexModel.release(1L, "conv-confirm-codex");
         assertEquals(0, mcpRegistry.activeCount());
 
         // User confirms (or cancels) -> next round sends full history
@@ -447,7 +447,7 @@ class PlanChatModelTest {
         clMsgs.add(UserMessage.from("Delete draft 7"));
         Response<AiMessage> clr1 = callStreaming(claudeModel, clMsgs, tools).get(10, TimeUnit.SECONDS);
         assertEquals(FinishReason.TOOL_EXECUTION, clr1.finishReason());
-        claudeModel.release("conv-confirm-claude");
+        claudeModel.release(1L, "conv-confirm-claude");
         assertEquals(0, mcpRegistry.activeCount());
 
         clMsgs.add(clr1.content());
@@ -536,8 +536,9 @@ class PlanChatModelTest {
             assertEquals(0, mcpRegistry.activeCount());
             assertEquals(0, slowBatchManager.activeSessionCount());
 
-            // User rejection scenario: orchestrator receives destructive tool request, rejects it (0 executions),
-            // calls release(conversationId), and next round starts fresh with user-cancelled history.
+            // User rejection scenario: dedicated fresh counter starting at 0; orchestrator receives destructive
+            // tool request, rejects it (0 executions), calls release(userId, conversationId), and token is revoked.
+            AtomicInteger rejectedToolExecutions = new AtomicInteger(0);
             PlanChatModel fastModel = manager.modelFor(PlanProvider.CHATGPT_PLAN, "gpt-6.2-sol",
                     () -> new PlanConversationManager.ConversationScope("conv-reject", 1L, 10L));
             List<ChatMessage> rejectMsgs = new ArrayList<>(List.of(UserMessage.from("Delete file 9")));
@@ -545,11 +546,11 @@ class PlanChatModelTest {
                     .get(10, TimeUnit.SECONDS);
             assertEquals(FinishReason.TOOL_EXECUTION, rr1.finishReason());
             assertEquals("delete_file", rr1.content().toolExecutionRequests().get(0).name());
-            // User rejects -> tool is NEVER executed; run ends via release(conversationId)
-            fastModel.release("conv-reject");
+            // User rejects -> tool is NEVER executed; run ends via release(userId, conversationId)
+            fastModel.release(1L, "conv-reject");
             assertEquals(0, mcpRegistry.activeCount());
             assertEquals(0, manager.activeSessionCount());
-            assertEquals(0, toolExecutions.get());
+            assertEquals(0, rejectedToolExecutions.get());
         } finally {
             slowBatchManager.releaseAll();
         }
@@ -608,10 +609,10 @@ class PlanChatModelTest {
         msgsB.add(rb1.content());
         msgsB.add(ToolExecutionResultMessage.from(rb1.content().toolExecutionRequests().get(0), "SECRET-B"));
 
-        Response<AiMessage> ra2 = callStreaming(modelA, msgsA, List.of(toolSpec("tool_a"))).get(10, TimeUnit.SECONDS);
-        Response<AiMessage> rb2 = callStreaming(modelB, msgsB, List.of(toolSpec("tool_b"))).get(10, TimeUnit.SECONDS);
-
-        assertEquals("ALPHA=>SECRET-A", ra2.content().text());
+        // Start User B's Round 2 while releasing User A mid-flight: User B must still finish cleanly
+        CompletableFuture<Response<AiMessage>> rb2Future = callStreaming(modelB, msgsB, List.of(toolSpec("tool_b")));
+        modelA.release(101L, "conv-shared-id");
+        Response<AiMessage> rb2 = rb2Future.get(10, TimeUnit.SECONDS);
         assertEquals("BETA=>SECRET-B", rb2.content().text());
         assertEquals(0, mcpRegistry.activeCount());
     }

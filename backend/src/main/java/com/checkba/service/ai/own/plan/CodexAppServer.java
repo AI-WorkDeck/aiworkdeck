@@ -213,6 +213,19 @@ public class CodexAppServer {
         }
     }
 
+    private record RateLimitWindow(Double usedPercent, long resetsAtEpochSeconds) {
+        boolean isExhausted(long nowSec) {
+            if (usedPercent == null || !Double.isFinite(usedPercent) || usedPercent < 100.0) {
+                return false;
+            }
+            return resetsAtEpochSeconds <= 0L || resetsAtEpochSeconds > nowSec;
+        }
+    }
+
+    private record RateLimitSnapshot(RateLimitWindow primary, RateLimitWindow secondary, String reached) {
+        static final RateLimitSnapshot EMPTY = new RateLimitSnapshot(null, null, null);
+    }
+
     private final PlanPrograms planPrograms;
     private final Duration rpcTimeout;
     private final Object lifecycleLock = new Object();
@@ -227,7 +240,7 @@ public class CodexAppServer {
     private volatile BufferedWriter stdinWriter;
     private volatile Path currentEmptyCwd;
     private volatile boolean initialized;
-    private volatile long lastRateLimitResetEpochSeconds;
+    private volatile RateLimitSnapshot lastRateLimits = RateLimitSnapshot.EMPTY;
 
     @Autowired
     public CodexAppServer(PlanPrograms planPrograms) {
@@ -335,7 +348,7 @@ public class CodexAppServer {
             this.currentEmptyCwd = emptyCwd;
             this.stdinWriter = new BufferedWriter(new OutputStreamWriter(started.getOutputStream(), StandardCharsets.UTF_8));
             this.initialized = false;
-            this.lastRateLimitResetEpochSeconds = 0L;
+            this.lastRateLimits = RateLimitSnapshot.EMPTY;
 
             startReaderThreads(started);
 
@@ -658,7 +671,7 @@ public class CodexAppServer {
             return;
         }
         if ("account/updated".equals(method)) {
-            this.lastRateLimitResetEpochSeconds = 0L;
+            this.lastRateLimits = RateLimitSnapshot.EMPTY;
             return;
         }
 
@@ -736,18 +749,27 @@ public class CodexAppServer {
         if (!rl.isObject()) return;
         String limitId = textOf(rl, "limitId");
         if (limitId != null && !"codex".equals(limitId)) return;
-        long best = 0L;
-        for (String slot : List.of("primary", "secondary")) {
-            JsonNode window = rl.path(slot);
-            if (!window.isObject()) continue;
-            long resetsAt = normalizeEpochSeconds(window.path("resetsAt").asLong(0L));
-            if (resetsAt > best) {
-                best = resetsAt;
-            }
-        }
-        if (best > 0L) {
-            this.lastRateLimitResetEpochSeconds = best;
-        }
+        RateLimitSnapshot prev = this.lastRateLimits;
+        RateLimitWindow nextPrimary = updateWindow(prev.primary(), rl, "primary");
+        RateLimitWindow nextSecondary = updateWindow(prev.secondary(), rl, "secondary");
+        String nextReached = rl.has("rateLimitReachedType")
+                ? (rl.get("rateLimitReachedType").isNull() ? null : rl.get("rateLimitReachedType").asText(null))
+                : prev.reached();
+        this.lastRateLimits = new RateLimitSnapshot(nextPrimary, nextSecondary, nextReached);
+    }
+
+    private static RateLimitWindow updateWindow(RateLimitWindow prev, JsonNode rl, String field) {
+        if (!rl.has(field)) return prev;
+        JsonNode node = rl.get(field);
+        if (node == null || node.isNull()) return null;
+        if (!node.isObject()) return prev;
+        Double used = node.has("usedPercent") && node.get("usedPercent").isNumber()
+                ? node.get("usedPercent").asDouble()
+                : (prev != null ? prev.usedPercent() : null);
+        long resetsAt = node.has("resetsAt") && node.get("resetsAt").isNumber()
+                ? normalizeEpochSeconds(node.get("resetsAt").asLong(0L))
+                : (prev != null ? prev.resetsAtEpochSeconds() : 0L);
+        return new RateLimitWindow(used, resetsAt);
     }
 
     private PlanErrorException classifyRpcError(JsonNode errorNode) {
@@ -843,12 +865,41 @@ public class CodexAppServer {
 
     private Long resolveUsageLimitReset(String text) {
         long nowSec = Instant.now().getEpochSecond();
-        long fromSnapshot = this.lastRateLimitResetEpochSeconds;
-        if (fromSnapshot > nowSec) {
-            return fromSnapshot;
+        RateLimitSnapshot snap = this.lastRateLimits;
+        Long parsedText = parseTryAgainAtEpochSeconds(text, ZonedDateTime.now(ZoneId.systemDefault()));
+        Long validTextReset = (parsedText != null && parsedText > nowSec) ? parsedText : null;
+
+        boolean creditsDepleted = "workspace_owner_credits_depleted".equals(snap.reached())
+                || "workspace_member_credits_depleted".equals(snap.reached());
+        if (creditsDepleted) {
+            // Credits blocker has no known reset time; never guess.
+            return null;
         }
-        Long parsed = parseTryAgainAtEpochSeconds(text, ZonedDateTime.now(ZoneId.systemDefault()));
-        return parsed != null && parsed > nowSec ? parsed : null;
+
+        List<RateLimitWindow> spent = new ArrayList<>(2);
+        if (snap.primary() != null && snap.primary().isExhausted(nowSec)) {
+            spent.add(snap.primary());
+        }
+        if (snap.secondary() != null && snap.secondary().isExhausted(nowSec)) {
+            spent.add(snap.secondary());
+        }
+
+        if (spent.isEmpty()) {
+            // Neither window is provably exhausted; only trust explicit text reset if present.
+            return validTextReset;
+        }
+        if (spent.size() == 1) {
+            long r = spent.get(0).resetsAtEpochSeconds();
+            if (r > nowSec) return r;
+            return validTextReset;
+        }
+        // Both windows exhausted: take the later reset only when both have valid future timestamps.
+        long r1 = spent.get(0).resetsAtEpochSeconds();
+        long r2 = spent.get(1).resetsAtEpochSeconds();
+        if (r1 > nowSec && r2 > nowSec) {
+            return Math.max(r1, r2);
+        }
+        return null;
     }
 
     static Long parseTryAgainAtEpochSeconds(String text, ZonedDateTime now) {

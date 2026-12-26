@@ -224,6 +224,16 @@ public class PlanMcpRegistry {
         session.revoke();
     }
 
+    public void revokeConversation(Long userId, String conversationId) {
+        if (conversationId == null || conversationId.isBlank()) return;
+        for (Session session : activeSessions) {
+            if (conversationId.equals(session.conversationId()) && Objects.equals(session.userId(), userId)) {
+                activeSessions.remove(session);
+                session.revoke();
+            }
+        }
+    }
+
     public void revokeConversation(String conversationId) {
         if (conversationId == null || conversationId.isBlank()) return;
         for (Session session : activeSessions) {

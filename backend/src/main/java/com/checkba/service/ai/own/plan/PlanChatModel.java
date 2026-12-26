@@ -56,10 +56,11 @@ public final class PlanChatModel implements CancellableStreamingChatModel {
     }
 
     /**
-     * Releases any live CLI thread/process and revokes the MCP token bound to {@code conversationId}.
+     * Releases any live CLI thread/process and revokes the MCP token bound to
+     * {@code (userId, conversationId)} without affecting other users.
      */
-    public void release(String conversationId) {
-        manager.release(conversationId);
+    public void release(Long userId, String conversationId) {
+        manager.release(userId, conversationId);
     }
 
     @Override
