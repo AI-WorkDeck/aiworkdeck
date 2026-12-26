@@ -271,8 +271,9 @@ class AgentOrchestratorInboxTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void anInterjectionCancelsTheNotSetSentence(boolean interject) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"每天 06:56 把这周要办的事列给我,还没有设成,false", "每天 06:56 把这周要办的事列给我,还没有设成,true",
+            "每天 06:56 提醒我看期限；请停止,没有新设定时任务,false", "每天 06:56 提醒我看期限；请停止,没有新设定时任务,true"})
+    void anInterjectionCancelsTheClosingSentence(String text, String sentence, boolean interject) throws Exception {
         var assignments = mock(com.checkba.service.ai.tools.AssignmentTools.class);
         when(assignments.offeredIn(any(), any(), anyString())).thenReturn(true);
         orchestrator.setAssignmentTools(assignments);
@@ -285,7 +286,7 @@ class AgentOrchestratorInboxTest {
         });
         when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
                 AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("好的。")));
-        var ask = request("每天 06:56 把这周要办的事列给我", "clock-first", "steer");
+        var ask = request(text, "clock-first", "steer");
         ask.setMode("AGENT");
         var first = inbox.submit(ask, 7L);
         Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
@@ -296,7 +297,7 @@ class AgentOrchestratorInboxTest {
         run.join(5000);
         assertFalse(run.isAlive());
         assertEquals(2, modelRequests.size());
-        assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains("还没有设成")), sseEvents.toString());
+        assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains(sentence)), sseEvents.toString());
     }
 
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
