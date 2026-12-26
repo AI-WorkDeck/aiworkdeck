@@ -621,10 +621,12 @@ export default {
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
-      if (this.statusKey === 'saveFailed' && this.latestUnsaved) return this.$t('editor.status.latestUnsaved')
-      if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
+      // 版本操作忙、服务已恢复这两句说的是「为什么没存、该做什么」，要排在
+      // 「刚改的内容还没有保存」之前，否则被它盖住（dev-board#2657 复核发现 5）
       if (this.statusKey === 'saveFailed' && this.versionSaveBusy) return this.$t('editor.status.versionSaveBusy')
       if (this.statusKey === 'saveFailed' && this.backendSaveRetryReady()) return this.$t('workbench.backendHealth.saveRetryReady')
+      if (this.statusKey === 'saveFailed' && this.latestUnsaved) return this.$t('editor.status.latestUnsaved')
+      if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
       if (this.statusKey !== 'ready') return ''
       if (this.dirty) return this.$t('editor.status.pendingSave')

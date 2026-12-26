@@ -387,3 +387,14 @@ test('F5 does not clear an unresolved content mismatch: a settled flush with not
   assert.equal(vm.latestUnsaved, true)
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
 })
+
+test('finding 5: "version busy" and "service recovered" are not hidden by "latest change unsaved"', () => {
+  const vm = makeVm(() => {}, { statusKey: 'saveFailed', latestUnsaved: true, saveUnconfirmed: true })
+  vm.versionSaveBusy = true
+  assert.equal(vm.saveStateText, 'editor.status.versionSaveBusy')
+  vm.versionSaveBusy = false
+  vm.backendSaveRetryReady = () => true
+  assert.equal(vm.saveStateText, 'workbench.backendHealth.saveRetryReady')
+  vm.backendSaveRetryReady = () => false
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+})
