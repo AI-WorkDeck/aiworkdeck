@@ -2,7 +2,7 @@
 
 从 `.claude/agents/utility-tools.md` 拆出的参考文件，文中「上文 / 下文」可能指向同目录的其他文件，按主文件的索引或用 `grep -rn` 找。
 
-## 分组清单（前端组件 / desktop 宿主 / 后端 API 三层）（节选）
+## 分组清单（前端组件 / desktop 宿主 / 后端 API 三层）
 
 **浏览器**：`frontend/src/components/BrowserPane.vue`；desktop `desktop/main/browser-views.js`（BrowserView 注册表）+ `desktop/main/main.js`（`makeBrowserView` 建 view 并接事件、window.open 拦截转工作区新 tab → 事件 `checkba:browser-open-new-tab`、全屏/黑屏兜底恢复、IPC handlers）；后端 `controller/BrowserProxyController.java`（GET /api/browser/proxy）。
 浏览器面板的 view 没有 preload，保留 WebRTC（`webrtc-policy.js` 的 `default_public_interface_only`，不暴露局域网地址）；用户网站真做 ICE 收集时 macOS 防火墙可能弹窗，这是有意的。本应用其它界面拿掉了 RTCPeerConnection，见 ref/eng-infra/webrtc-ports.md「启动不在网卡上开端口」。

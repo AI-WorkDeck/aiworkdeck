@@ -39,15 +39,9 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - `replaceDirectory` 先取 `UserRepository.lockStorageOwner` 用户行锁再读/删/插目录行：桌面 `pushDirectory` 与 `syncMobileAssistant` 内的目录推送会重叠，旧实现「删后重插」交错时撞 `mobile_project_dir` 唯一键或抛 `ObjectOptimisticLockingFailureException`。回归 `MobileRelayDirectoryConcurrencyTest`（真线程、真事务）。
 - 助理摘要模型超时与材料上限见 `ref/ai-chat/assistant-and-dates.md` 个人助理段；`GlobalExceptionHandler` 对客户端断开（`DisconnectedClientHelper` 判定）只记 DEBUG、不写响应体，回归 `GlobalExceptionHandlerClientDisconnectTest`。
 
-## 手机密码登录桥与历史身份（dev-board#1299，2026-10-15）（节选）
-
-旧入口封闭、`MobileApiContractTest`桥成功/受限challenge形状。生产旧版本需要配合官网先发版、
-客户端升级顺序；源码测试不代表真机/生产密码重置撤销所有设备令牌已经完成。
-
-
 手机端（独立仓 `1-3 aiworkdeck_mobile`：iOS Swift + 微信小程序）拍现场影像与录音，归档到
 桌面端项目的「现场影像/YYYY-MM-DD/」（image/video）或「现场录音/YYYY-MM-DD/」（audio，
-dev-board#228）。**旧设备镜像协议**以桌面项目为来源；2026-10-11 的账户统一目录见下节，云端统一项目/文件身份，字节仍分布存储。既有中转协议做两件事：
+dev-board#228）。**旧设备镜像协议**以桌面项目为来源；2026-10-11 的账户统一目录见 ref/mobile-sync/cloud-catalog.md，云端统一项目/文件身份，字节仍分布存储。既有中转协议做两件事：
 目录镜像（手机「选择项目」的数据源）与影像中转区（ACK 即删 + 30 天 TTL 兜底）。
 权威 spec：`aiworkdeck_mobile/docs/specs/2026-08-20-project-sync-relay.md`（根因复盘见
 dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。

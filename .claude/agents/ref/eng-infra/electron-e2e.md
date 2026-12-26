@@ -7,7 +7,7 @@
 **真机走查/门禁的三条环境地雷（2026-09-13，0.42.0 发版前实测）**：
 ① Electron 的 `app.getPath('home')` 在 macOS 上走 passwd 条目、**不认 `HOME` 环境变量**——隔离 HOME 起 dev 壳时，
 `~/.aiworkdeck/logs/desktop.log` 这类按 home 派生的路径仍落在维护者真实目录；隔离只对后端（`-Duser.home`）有效。
-现在一律用 `AWD_HOME`（见下节「隔离实例：AWD_HOME」），不要再拼 `CFFIXED_USER_HOME` / `JAVA_TOOL_OPTIONS` 那套。
+现在一律用 `AWD_HOME`（见 eng-infra.md「隔离实例：AWD_HOME」），不要再拼 `CFFIXED_USER_HOME` / `JAVA_TOOL_OPTIONS` 那套。
 ② 模拟断网别只给 JVM `-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=1`：`SystemProxyRefresher` 每 60 秒把代理属性改回
 机器真实系统代理（日志「检测到系统代理已变更 … 已就地更新」），之后请求真的出网、拿回 401 被分类成非网络错误，
 看起来像「断网提示没生效」。要加 `--network.proxy.auto-refresh=false`。

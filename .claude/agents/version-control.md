@@ -31,18 +31,18 @@ description: 项目级版本记录领域。任务涉及版本记录/工作段（
 
 **合并、历史与溯源**
 
-- `three-way-merge.md`：`version/merge/` 包、裁决弹窗、`MergeReviewTab`、待决记录、`Resolution.MERGED`、合并尾注、两侧称呼、自动合并编排、xlsx/pptx 合并。红线：三份稿里原有的待处理修订绝不静默接受；归一口径三端逐字相同；**没有待决记录就拒绝 `MERGED`，落地时一个字节都不再写**；待决记录必须落盘；所有裁决提交都写 `X-AWD-Merge-Context`；同一条 worker 命令里比较加重放，不拆；借来的隐藏引擎在 `finally` 归还；只改格式的段合不过来要列出来；pptx 页序只在明确裁决时才重排。
+- `three-way-merge.md`：`version/merge/` 包、裁决弹窗、`MergeReviewTab`、待决记录、`Resolution.MERGED`、合并尾注、两侧称呼、自动合并编排、xlsx/pptx 合并。红线：三份稿里原有的待处理修订绝不静默接受；归一口径三端逐字相同；**没有待决记录就拒绝 `MERGED`，落地时一个字节都不再写**；待决记录必须落盘；所有裁决提交都写 `X-AWD-Merge-Context`；同一条 worker 命令里比较加重放，不拆；借来的隐藏引擎在 `finally` 归还；只改格式的段合不过来要列出来；pptx 页序只在明确裁决时才重排；xlsx 写格前先清 inlineStr，否则对方的改动被静默吞掉。
 - `history-and-signatures.md`：`/version/history`、泳道、折叠、`VersionAuthorResolver`、展示名、`X-AWD-Resolutions`、任意两版对比、分类器、提交历史标签。红线：写作者名只走 `UserService.signatureName`，邮箱只走 `VersionAuthorResolver`；展示侧翻译、写入侧不动，历史不回填；`user-{id}` 不当别名；只有 `describeRemoteAhead` 可以联网取名；两个版本入参过 `commitExists`；改消息模板必改 `HistoryTypeClassifier`；折叠保住稿的尖端。
 - `provenance.md`：`ProvenanceService`、归属规则、自动存档折叠、缓存与预算、文件级版本身份、`version-landed`。红线：先看第一父再看第二父；「新在前」必须是拓扑序；预算在提交之后跑、绝不影响裁决提交；没开版本记录回空结果加 200；`version-landed` 独立于重载链；前端按文本对齐，不按 `key`。
 
 **云端**
 
-- `cloud-sync.md`：`GitHttpController`、`CloudSyncService`、连接、协作状态口径、推送与更新、`prepare-remote`、`pendingIngest`。红线：receive-pack 与本地提交同一把锁，服务器在 MERGING 时拒收 push；push 内容不可信，写磁盘或落库路径都要过校验；冲突窗口期间不 fetch；重推被拒是返回值不是异常，必须转待上传；`prepare-remote` 与自动开启同锁，空仓状态要与从没开过一致；连接按 `userId` 归属；重新连接走 `reconnectOfficial` 并连带换写门禁；建项目带幂等键；文件上传下载只认数字 id。
-- `collab-ui.md`：`CloudSyncBar`、`CollabDialog`、`InviteMemberDialog`、`CloudAcceptDialog`。红线：恰好一条连接才传 `connectionId`，否则交给后端连官方库；查人结果与错误就地显示，不走 toast；状态口径与顶栏一致。
+- `cloud-sync.md`：`GitHttpController`、`CloudSyncService`、连接、协作状态口径、推送与更新、`prepare-remote`、`pendingIngest`。红线：receive-pack 与本地提交同一把锁，服务器在 MERGING 时拒收 push；push 内容不可信，写磁盘或落库路径都要过校验；冲突窗口期间不 fetch；重推被拒是返回值不是异常，必须转待上传；`prepare-remote` 与自动开启同锁，空仓状态要与从没开过一致；连接按 `userId` 归属；「重新连接云端」走 `reconnectOfficial`，只有账户没变且是律师亲手点的，才连带换写门禁；建项目带幂等键；文件上传下载只认数字 id；联网步骤一律不持 `repoLock`。
+- `collab-ui.md`：`CloudSyncBar`、`CollabDialog`、`InviteMemberDialog`、`CloudAcceptDialog`。红线：恰好一条连接才传 `connectionId`，否则交给后端连官方库；查人结果与错误就地显示，不走 toast；状态口径与顶栏一致；有同事或名单读不到时，「连带删除案件库那份」默认不勾。
 - `official-library.md`：零配置直连、先查再确认再加入、名录与资格。红线：被拒时姓名、头像、联系方式一律为 null，绝不回手机号、用户名、userId；查人与加人共用一个限频计数；资格条件只落在 `CollaborationPolicy`；`tokenId` 缺失时整个键不下发；hutool 的 JSON 对象不直接当返回值；服务层查重不能删。
 - `collab-events.md`：`collab_event` 表、事件代理、成员去重。红线：只增不改、记录失败不影响主流程；`POST` 只收 `PULLED`，不能放开；没有设备身份的不记；云端独有成员的 `userId` 必须抹成 null。
 - `memory-sync.md`：记忆仓库、`MemorySyncService`、墓碑。红线：记忆用独立仓库，**绝不进项目文档仓库**；先比语义后比时间；删除只用墓碑，一轮里先回灌后导出；凭据只写不读；网络失败置待上传、不外抛。
-- `client-portal.md`：客户访问码、尽调清单上云、审核状态机、门户构建。红线：访问码只放 fragment，不进查询串；签码必须经案件库，本机拒签；`DdCloudProxyFilter` 绝不调 `request.getParameter`；尽调调用一律带 `projectId`（两边 id 空间不同）；客户写权限按白名单，其余 403。
+- `client-portal.md`：客户访问码、尽调清单上云、审核状态机、门户构建。红线：访问码只放 fragment，不进查询串；签码必须经案件库，本机拒签；`DdCloudProxyFilter` 绝不调 `request.getParameter`；尽调调用一律带 `projectId`（两边 id 空间不同）；客户写权限按白名单，其余 403；客户一律不得读成员名单；被移出的客户不能凭旧码把自己加回来。
 - `internal-ref.md`：插件云后端读案件库的内部口。红线：四道闸缺一不可且一律裸 404；开关与密钥分开；回环只认 IP 字面量；正文不落盘、不入库，日志不记正文与路径；业务失败与传输失败两档不混。
 
 **验证**
@@ -50,8 +50,6 @@ description: 项目级版本记录领域。任务涉及版本记录/工作段（
 - `tests.md`：本领域单测清单、三方合并单测、J9–J14 e2e 的跑法与坑、测试自身的地雷。红线：J11 没给 `APP_E2E_JAR` 会 skip，不算绿；测试用裸仓一律关 `receive.autogc`；同一棵树不并行跑两个 `mvn test`；改 `AgentOrchestrator` 构造要同步 `EvalHarness`；测试资源里不放根级 `schema.sql` / `application*`；清存储根用 `ProjectStorageResolver.resolveConfiguredPath`。
 
 # 版本记录 领域地图
-
-## 大项目提交收尾的增量暂存（dev-board#1653）（节选）
 
 职责边界：给每个项目建一个后台 Git 仓库，把「开启版本记录后律师的每一次动作」记成一条对律师不可见的版本历史，界面上只讲「工作」「版本」「稿」「退回」，不出现任何 Git 术语。第 2 期已落地内容对比（「和上一版对比」，桌面 docx 走修订稿、其余走文本红绿对比）与重要版本标记；第 3 期已落地多稿并行——从任意版本另起一稿并命名、主线与稿之间随时双向切换（两线内容与文件树完全隔离）、采纳一稿（冲突时逐文件三选一，可先对比再选，可中止且两边无损）、放弃一稿。spec 第 0-3 期（v1）全部落地。**版本记录现在默认开启（dev-board#438，2026-09-05）**：新建项目之后与存量项目第一个变更信号时各有一个自动触发点（`VersionLifecycleService`），带大文件夹护栏与持久化 opt-out，配套 `POST /version/disable`「关闭并删除历史」。**v2（云端仓库与多人协作）已落地并入本领域文档**：项目可共享到团队服务器（真实 git smart-HTTP 协议，`GitHttpController`/`GitAccessService`）、同事凭设备令牌接入并双向同步（`CloudSyncService`/`CloudController`）、结束工作/上传/更新三个入口各自可能撞上「同事推进了主线」的冲突，复用第 3 期的三选一裁决 UI（`AdoptConflictDialog` 加了 `mode` 语境）。界面延续零 Git 术语纪律，不说 push/pull/clone。**官方案件库零配置直连（dev-board#439，2026-09-05）**：官网账号登录桌面端后不必再填服务器地址——`cloud.collab.base-url` 留空时按 `ai.account.base-url` 派生官方地址（大陆站 `https://case.aiworkdeck.com`，国际站 `https://case.workdeck.ai`），用本机 awdk_ 走 `/api/auth/awdk-login` 换设备令牌 upsert 成一条普通 `CloudConnection`；「放进案件库」不传 connectionId 即自动连官方；加同事改按手机号/邮箱解析；同一远端案卷本机只能落一份。**加同事再往前一步做成「先查→人卡确认→加入」（dev-board#444，2026-09-05）**：`GET .../members/lookup` 回一张只带展示名/头像/打码联系方式的卡片，确认了才加；查人与加人共用一道按项目管理员的限频。**「律所自建服务器」的界面已全部砍掉（dev-board#440，2026-09-05）**：admin 的「团队案件库」与「记忆同步」两个分区整块撤掉、协作抽屉的连库表单与已连库列表撤掉、多连接选择器全部撤掉——普通用户界面上再也见不到任何服务器地址输入框。**能力一字未砍，降级为部署配置**：`cloud.collab.base-url`（`CLOUD_COLLAB_BASE_URL`）把「官方案件库」指到自建服务器，`POST /api/cloud/connect` 与 `MemorySyncController` 端点原样保留供自建用户与 e2e 直接调，配方写进 `deploy/web/README.md`。**协作 UX 律师化（PR-E，2026-08-06）之后术语再翻一层**：团队服务器→「团队案件库」、共享项目→把案卷「放进团队案件库」、push→「交稿」、pull→「取回最新稿」、members→「案件参与人」（负责人/案件管理员/协作人/只读/客户）；**只改人机界面，协作机制（设备令牌、git 传输、成员权限、冲突三选一）一个字没动**。**记忆/上下文 Git 同步层（Phase A，2026-08-06）已落地**：memory_entry 经独立记忆仓库（`com.checkba.version.memory` 包）跨机器同步——一条记忆一个文件 `{scope}/{uid}.md`、LWW 全自动合并（从不停留在 MERGING、无 UI）、删除用墓碑防复活、remote 可自填任意标准 Git URL；`GitHttpController` 的 `/git/{repo}.git` 路由已按仓库键泛化（纯数字=项目文档仓库，`user-{id}-memory`/`project-{id}-memory`=记忆仓库）。
 

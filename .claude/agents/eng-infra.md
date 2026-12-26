@@ -30,12 +30,12 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 
 **打包与更新**
 
-- `app-update.md`：补丁 overlay、完整版本退出安装、清单顺序、升级验收。红线：服务上下文必须传 `appVersion`；签名校验不能删；不得声称补丁能升级旧壳；带 `--updated` 的卸载不删更新目录；隔离实例不更新；`quitAndInstall` 后仍要监听安装错误；helper 握手超时先结束它再清理。
-- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets。
+- `app-update.md`：补丁 overlay、完整版本退出安装、清单顺序、升级验收。红线：服务上下文必须传 `appVersion`；签名校验不能删；不得声称补丁能升级旧壳；带 `--updated` 的卸载不删更新目录；隔离实例不更新；`quitAndInstall` 后仍要监听安装错误；helper 握手超时先结束它再清理；完整安装器清单 URL 用发布资产名（空格换成点号）。
+- `signing.md`：macOS 签名公证、Windows 代码签名、安装器挑签名身份。红线：`APPLE_API_KEY` 是文件路径，三个变量全有或全无，解码必须包在非空判断里；普通 PR 与 fork PR 不签名；签名后必须回读 Valid 且有时间戳；不把 `InvalidConfigurationError` 误判成口令失效而轮换 secrets；ARM64 壳那一步必须在签名环境变量生效之后跑。
 - `mac-dmg.md`：DMG 压缩、安装窗口视觉、`dmg-builder` 补丁。红线：换压缩格式后必须挂载逐文件核对并验签名公证；改图标落位要同步改 HTML；升级 electron-builder 后补丁报「结构已变」不许盲目跳过。
 - `windows-installer.md`：NSIS 一键安装界面、位图管线、磁盘空间闸、首装门、缺依赖验收。改 `build/win` 或 `installer.nsh` 前必读。红线：位图用 `magick` 出，不用 sips；nsDialogs 回调里不用 `Quit`；自己掌握页序的调用方用原子宏；用例必须复刻 electron-builder 的页序；透明热区带 `WS_EX_TRANSPARENT`；体积不手抄常量；取不到可用空间一律放行；未知模板结构必须失败。
 - `installer-slimming.md`：安装包瘦身的各处裁剪。红线：不引回 `javacv-platform` 聚合体；`lzma` 不加 `/SOLID`；`testing/` 与 `dist-info/RECORD` 不能删。
-- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包。
+- `build-scripts.md`：`desktop/scripts/` 清单、CDS 归档、JRE 权限、FFmpeg 依赖、Spring Boot 与 BOM 覆盖。红线：app.jar 不得与 lib 有同名类；依赖变更随完整安装包发布；CVE 在 `backend/pom.xml` 属性里逐项覆盖；新实体不手设 `@GeneratedValue` 的 id；不从数据目录根递归删除或打包；拆 app.jar 要连 jar 根的 `META-INF/` 一起拷，否则国际站用户重启变回国内站。
 - `packs-and-models.md`：Python 运行时 pack、native pack 上架、可选组件面板、模型下载与校验。红线：发版先上 pack 再发壳；pptx 与 mineru 是主辅链，`return_middle_json=true` 必须显式传；真服务用例不许改成 mock；读空闲超时按标志判「中断」；安装失败后按任务对象区分占用，不退回按 packId 去重；总进度不许回退。
 - `frontend-build.md`：`uni-h5` 补丁、动态插槽兼容、语言包按需加载、业务插件包。红线：补丁锚点必须唯一匹配，对不上就让安装失败；业务代码不静态 import 非中英语言文件；不软链别的 checkout 的依赖；反代不得剥掉插件的 CORP 头；QA 先把 jar 复制到隔离目录再跑。
 
@@ -186,7 +186,7 @@ description: 工程基建领域。任务涉及构建、发版、CI workflow、�
 - 一键：`./restart-all.sh`（Docker 服务 + 后端 + 前端 + 桌面）。
 - 后端：`cd backend && ./restart-backend.sh`（mvn package -DskipTests → kill 9696 → nohup java -jar，prod 配置，日志 backend/app.log）。
 - 前端：`cd frontend && npm run dev:h5`（5173；e2e 用 `npx uni --port 5174`）。**npm 不是 pnpm**。
-- 桌面：`cd desktop && npm run dev`（AIWORKDECK_DESKTOP_DEV=1 electron .；dev Electron 复用已跑的 9696 后端不另起 java）。`npm run clean` 清用户数据目录。predev 钩子会跑 `scripts/brand-dev-electron.js` 把 node_modules 里的 Electron.app 改名（见下条）。
+- 桌面：`cd desktop && npm run dev`（AIWORKDECK_DESKTOP_DEV=1 electron .；dev Electron 复用已跑的 9696 后端不另起 java）。`npm run clean` 清用户数据目录。predev 钩子会跑 `scripts/brand-dev-electron.js` 把 node_modules 里的 Electron.app 改名（见 ref/eng-infra/desktop-shell.md）。
 - Docker 附属：`docker compose up`（mineru 8001、pptx 5001；easyvoice 已于 2026-09-09 删除（上游无许可声明），语音合成走桌面捆绑的 Kokoro）。
 
 ## 部署与其它

@@ -19,7 +19,7 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 
 - `login.md`：密码登录、首次设密、验证码、会话签发、人机验证、受限网络。红线：登录后绝不吊销那枚 Key；受限 setup 状态不能写进 localStorage；初始配置到达不能把 password 或 setup 踢回；人机验证 token 一路透传到官网，加载失败不等于免验证；Turnstile 必须显式 `theme: 'light'` 与 `size: 'compact'`；不复用桌面端的 `/api/account/login`。
 - `privacy-and-context.md`：会话隐私、正文缓存与任务恢复、文档上下文、`get_text` 分页、附件与视觉降级。红线：缺正文的任务明确中断，不按裸提问继续；`forStorage` 的复制游标与搜索游标分开，且必须幂等；没有来源元数据的历史不猜归属；视觉降级提示自成一个 ref，且必须消费 `defaultModel`。
-- `taskpane-ui.md`：任务窗格组件、配色与层级、设置页、许可告示、主体告示词典。红线：许可告示留在 `#app` 之外、用原生 `<details>`、两份页脚逐字相同；人机验证的两个节点留在 v-if 之外；口令登录链接留在所有分支之外；composer 不设 z-index；付费不进任务窗格；`/api/account/*` 是机器级，不换回去。
+- `taskpane-ui.md`：任务窗格组件、配色与层级、设置页、许可告示、主体告示词典。红线：许可告示留在 `#app` 之外、用原生 `<details>`、两份页脚逐字相同；人机验证的两个节点留在 v-if 之外；口令登录链接留在所有分支之外；composer 不设 z-index；付费不进任务窗格；`/api/account/*` 是机器级，不换回去；云后端部署注意也写在这一份：国际站服务钉 JRE 21，大 jar 换入前先核 sha256。
 - `language-and-cards.md`：界面语言链、文档通称、懒建项目名、ask_user 提问卡。红线：提问卡三处格式一起改；不在模块顶层把 `t()` 的结果存进常量；文档通称绝不进 `documentKey`；懒建项目名只做展示映射、不改库，两端字面量同步；云后端的全局语言值谁也不能改，插件走请求级覆盖。
 - `appsource.md`：AppSource 提交包与认证政策。红线：提交包用不带 `--china` 的国际站变体，office.js 走微软全球 CDN；登录表单必须有 Sign up 入口与同意句；每条 `bt:String` 都要有 en-US Override。
 
@@ -35,7 +35,7 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 - `tool-bridge.md`：执行器、宿主版本门槛、超时分级、锚点定位。红线：一次调用做 N 件事的原语必须进超时表，否则内容会写两遍；写入超时不许直接重试，先读取核对；绝不自造坐标；`revisionIndex` 每次重新读，不缓存。
 - `batch-and-pass.md`：`office_replace_batch`、整篇分段过卷（OfficePass）。红线：Office 与 WPS 共用一份入参校验；切的必须是模型看到的那一份字节；120 步是硬上限；清状态只挂在取消路径；Office 靠活 Range，WPS 用裸偏移、整批从右到左，偏移与 Find 不混跑。
 - `word-editing.md`：Word 面查找替换、最小编辑、标准格式、编号、表格、页眉页脚。红线：改颗粒度不许动最终文本；标准格式三处数值逐字一致；修改后恢复用户原有的修订开关；没给 text 就不动页眉页脚文字；中文编号只能手写。
-- `excel.md`：Excel 读取、批量替换、排序、条件格式、保护，含 WPS 表格共用的部分。红线：读取截断发生在过桥之前；删除工作表前先查总数；安全动作不静默降级；条件格式的语义是替换；批量替换必须能回退；插行时非空行的格式不动；不用 Copy + PasteSpecial。
+- `excel.md`：Excel 读取、批量替换、排序、条件格式、保护，含 WPS 表格共用的部分。红线：读取截断发生在过桥之前；删除工作表前先查总数；安全动作不静默降级；条件格式的语义是替换；批量替换必须能回退；插行时非空行的格式不动；不用 Copy + PasteSpecial；散点替换不用 `excel_set_values` 整块回写。
 - `powerpoint.md`：PPT 文字、插页、分组与版本门槛。红线：不绕过 `requirePptTextApi`；`ppt_replace_text` 只改命中的那一段；不用 preview-only 的 `AddSlideOptions.index`；1.8 不可用时只收顶层、不报错。
 - `native-files.md`：`file_*` 新建、打开、另存与身份边界，Excel 原生验证。红线：文件命令不进 Word 前缀分流；跨窗格一律拒绝 `file_*`；create/open 成功后锁住本轮后续命令；真正的新副本不套首次保存分支；`FileSystem.Exists` 严格为 false 才写；超时不等于没执行，不盲目重放；不把 Office 的通过记录算到 WPS 头上。
 
@@ -44,8 +44,6 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 - `wps-shell.md`：WPS 加载项的壳、publish 页、在线模式分发、宿主判定、通用规则。改 WPS 任何一面前先读。红线：上层只 import `hostBridge.js`；不依赖 `wps.Enum`；壳文件 no-cache；不用 `Application.Name` 判宿主；`close()` 里先记 `wasReading` 再 abort；颜色是 BGR，必须过转换函数；给用户的话术必须带上重启。
 - `wps-word.md`：WPS 文字面的 Find、偏移换算、格式合并、重绘。红线：`pinFindStrictness` 逐项钉死；全部命中先校验再落笔，对不上就当没找到；四条断 run 规则一条不能少；重绘必须在 finally 里恢复；不照搬 Word 的 255 与不跨段口径。
 - `wps-et-wpp.md`：WPS 表格与演示面。红线：单格区间不用 SpecialCells；Sort 参数显式传满 12 位；破坏性写入全部校验完再动手；大区域先 `Resize` 再取 `Value2`；`Count` 不写在 for 的条件位。
-
-## 默认密码登录与首次设密（dev-board#1299，2026-10-15）（节选）
 
 职责边界：`office-addin/` 目录下的 Office Add-in（任务窗格 UI、Office.js 文档访问、与后端的连接/对话链路、office_command 执行器）。总 spec 见 `docs/superpowers/specs/2026-08-06-office-addin-and-memory-sync.md`（Phase B 脚手架、Phase C 工具桥+会话能力过滤、收尾包 Excel/PPT 宿主+SSE 重连+awdk 直连+部署脚本已落地；Phase D 云后端生产化已于 2026-08-07 部署：官方托管实例 addin.aiworkdeck.com，profile=`application-cloud.yml`，部署材料与实录见 `deploy/cloud/README.md`，配置口径见 licensing-billing.md）。SSE/编排契约本体属 ai-chat 领域；office_* 后端桥（OfficeBridgeService/OfficeEditTools/能力过滤）详见 `.claude/agents/ref/ai-doc-bridge/office-bridge.md`「第二条桥」一节。
 
@@ -91,7 +89,7 @@ description: Microsoft Office 与 WPS 插件领域。任务涉及 Word/Excel/PPT
 ### 2026-08-30 三端双边根因修复（dev-board#285/#286/#287/#288）
 
 孙川真机反馈的三个症状（「PPT 文件不在可编辑列表中」/「未找到锚点文本」/空白气泡标「已完成 · 111 秒」），
-经北京云后端**生产日志实证**是同一个根因，不是三个 bug：
+经北京云后端**生产日志实证**是同一个根因，不是三个 bug（见 ref/office-addin/session-and-sse.md「两个任务窗格共用一个 conversationId」）：
 
 ## 验证
 

@@ -9,8 +9,6 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 
 **Electron 45 剪贴板（dev-board#1624）**：`clipboard.read()` / `readText()` 为异步 API，读取内容为 ClipboardItem/Blob；轮询器必须串行等待并在停用时取消旧代结果，首轮读取完成后才能解除 priming，防止迟到读操作在重启监听后发出旧内容。PNG Blob 经 nativeImage 解码，macOS 文件列表读取 `text/uri-list` 并仅接受本地 file URL；保留原有图片优先、去重与 Windows 不捕获文件的边界。单测在 `desktop/tests/clipboard-watch.test.js`；真实系统剪贴板验证 `test:clipboard-compat` 只允许 GitHub 托管临时 runner，不能在用户桌面绕过环境保护。
 
-## 分组清单（前端组件 / desktop 宿主 / 后端 API 三层）
-
 ## 先读哪份参考文件（索引与各文件的红线）
 
 本文件只留每个任务都用得上的内容：preload IPC 通道、IPC 订阅的正确模式、面板挂载点、跨面板地雷与验证命令。单个面板的说明在 `.claude/agents/ref/utility-tools/` 下，**动手前先打开对应的那一份**（跨主题就开两三份，不必全读）。
@@ -28,7 +26,7 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 **搜索、文件与预览**
 
 - `search-and-tags.md`：全文搜索、索引缓存、标签检索、标签类型。红线：写缓存判据与 `ProjectFileTextExtractor` 一致；逐文件核对权限，不跨请求缓存；全文未完成时明确写出结果不完整；手工标签一律不碰；类型判断只走 `normalizeTagType()`。
-- `staging-and-storage.md`：文件暂存区与额度、文件存储位置、回收站送系统废纸篓。红线：暂存额度在移入时拦截，已有文件一律不动；`folderId` 必须过 `checkFileInProject`；迁移后原目录保留，绝不删；嵌套判断在 `toRealPath()` 之后做；拖放必须回落到 `window.event`；权益失效后自选存储位置照常可读写。
+- `staging-and-storage.md`：文件暂存区与额度、文件存储位置、回收站送系统废纸篓。红线：暂存额度在移入时拦截，已有文件一律不动；`folderId` 必须过 `checkFileInProject`；迁移后原目录保留，绝不删；嵌套判断在 `toRealPath()` 之后做；拖放必须回落到 `window.event`；权益失效后自选存储位置照常可读写；迁移完要复查源侧再换指针，否则迁移期间自动保存的文件留在旧目录。
 - `file-preview.md`：文件预览与插入、Office 转 PDF、底稿定位（EvidenceLink `locator`）、PDF 保活与页级操作、图片缩放、音视频播放器。红线：locator 口径不许在前端改，缺字段只打开文件，绝不补默认值凑高亮；带定位绝不自动播放；模板里不出现 `<video>`/`<audio>`；图片滚轮与双击不写回模板；`commons-lang3` 不降到 3.14 以下（现覆盖为 3.18.0）；转换重试不能提前清保存闸；PDF 更新失败不得报成功。
 - `archive-preview.md`：压缩包内文件预览与原生拖出。红线：zip/rar/7z 必须在 wpsFileId 兜底之前排除；临时文件不在 dragend 删除；启动失败必须结束本次拖出身份。
 
@@ -84,7 +82,7 @@ FilePickerDialog :298 / EasyVoicePane :537 / DesensitizePane :543 / SearchPanel 
 ## 验证
 
 - desktop 服务栈：`cd desktop && npm test`（service-manager/model-manager/pysvc-runtime/**browser-views**/**clipboard-watch**）。
-  `browser-views.test.js` 钉住的就是上面那套记账：复用不重载、detach 不销毁、隐藏恢复只挂回前台、双开计数。
+  `browser-views.test.js` 钉住的就是 ref/utility-tools/browser.md 里那套记账：复用不重载、detach 不销毁、隐藏恢复只挂回前台、双开计数。
 - 后端相关单测：TtsServiceTest、FileControllerChunkedUploadTest、ProjectFileService*Test、
   **BrowserProxyControllerTest**（SSRF 例外名单默认关、注入脚本能解析、proxify 绝对地址 +
   URL_CHANGED、JS 字面量转义、HTML 带 charset）等；收藏/搜索/OCR 暂无专属测试。

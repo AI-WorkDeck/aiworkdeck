@@ -878,9 +878,10 @@ checkFull('CLAUDE.md 写下了三个同名不同物的术语', () => {
 })
 
 checkFull('sidebar-shell.md 的页面路由一节收录了两个新页', () => {
-  // 只看这一节：文件别处（索引、薄壳说明）也会出现这两个名字，按整份找删了条目也不红
+  // 只看这一节的表格行：文件别处（索引、薄壳说明）也会出现这两个名字，按整份找删了条目也不红
   const md = readRepo('.claude/agents/sidebar-shell.md').split(/^## /m).find((s) => s.startsWith('页面路由')) || ''
-  const miss = ['project-list', 'project-home'].filter((s) => !md.includes(s))
+  const rows = md.split('\n').filter((l) => l.startsWith('|'))
+  const miss = [LIST_ROUTE, HOME_ROUTE].filter((r) => !rows.some((l) => l.includes('`' + r + '`')))
   return miss.length ? '缺: ' + miss.join(', ') : null
 })
 

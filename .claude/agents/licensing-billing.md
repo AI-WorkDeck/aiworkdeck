@@ -18,7 +18,7 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 - `unlock-gate.md`：解锁门、`awdt1` 试用码验签、解锁状态与宽限、「必须账户登录」。红线：绝不回写 `license.json`；试用码签名与插件 registry 签名是两套独立密钥对；连接失败不回滚解锁但必须可见。
 - `account-connection.md`：账户连接与 `awdk_` Key、失效恢复（#1623）、设置页账户状态、换账户提示与断开、团队权限的 403。红线：旧回包不得覆盖新登录；供应商 key 的 `UNAUTHORIZED` 先复核账户，不直接判 Key 已撤销；Key 绝不回给前端，只给 `keyMasked`；凭据类 JSON 一律用 `stateMapper()`；换账号机器级缓存必须作废；`beforeUnmount` 后迟到的回包不得写状态。
 - `login-in-place.md`：退出登录 `signOut.js`、就地登录与 4011 `account_required`、`accountLoginOpen` 让路、登录后的跳转。红线：需要账户的功能就地登录并回到原动作，绝不踢回启动页；不新增自拼 disconnect/deactivate 的退出入口。
-- `login-verification.md`：server 模式的统一密码登录、二次验证（TOTP）、国内与境外短信、邮箱验证码、手机号强制绑定。红线：密码不得 trim；新增密码入口必须接二次验证；`disable` 必须带当前码；免密邮箱登录默认关、验码失败计入登录锁定；拒登落在 `issue()` 之前；拒登码是 4006，绝不用 4010；绑定期限与官网同值，改一边必须改另一边；`User.email` 不加唯一约束。
+- `login-verification.md`：server 模式的统一密码登录、二次验证（TOTP）、国内与境外短信、邮箱验证码、手机号强制绑定。红线：密码不得 trim；新增密码入口必须接二次验证；`disable` 必须带当前码；免密邮箱登录默认关、验码失败计入登录锁定；拒登落在 `issue()` 之前；拒登码是 4006，绝不用 4010；绑定期限与官网同值，改一边必须改另一边；`User.email` 不加唯一约束；大陆手机号一律存 11 位裸号；审核账号限次那行日志原文不改，线上健康检查按它匹配。
 - `captcha-and-login-card.md`：登录卡、阿里云验证码、Turnstile 托管页与 webview、受限网络的兼容验证。红线：国际站验证必须走官网托管页；「装不出来」绝不盲发码，兼容验证也不能借此放行；切站前先 `teardownCaptcha()`；联系方式错误不得显示为验证码错误；不许把主窗口 `webSecurity` 当修法；IP 不信客户端字段。
 - `server-mode-login.md`：server 模式加固、注册模式、`awdk_` 桥接登录、设备令牌 `awdt_`。红线：映射键只认官网 `accountId`，绝不回落 username、绝不绑到已有的同名用户；签发 `awdt_` 的桥接路径走同一把锁；锁定拒绝不计入失败次数；取客户端 IP 走 `ClientIp.of`；多实例必须前置限流。
 - `local-identity.md`：单机免登的身份解析、候选与展示名出口。红线：local-mode 必须绑回环，否则拒绝启动；不许就地改实体的 `creatorName`；新增读出口要跟着补；真实账号不许被误排。
@@ -41,15 +41,13 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 **平台服务网关**
 
 - `platform-gateway.md`：七项外部服务的档位、路由、契约、报价与失败分类。红线：OpenRouter 的模型调用不进网关；只在 local-mode 开放；余额不足是 `409 no_credits`，绝不 401/403；扣费的 POST 必须带 `Idempotency-Key`；平台档失败不回落 BYOK；存量档位显式回填；同意文本与版本号同源；Python 工具的出站凭证取值与过滤都要做；企查查与 Tushare 必须看响应体，非成功一分不扣；用量取不到给 null；`budget_exceeded` 尚不通，界面不许说成硬性封顶。
-- `gateway-transcription.md`：语音转写（听悟）、会议录音告知、本地 ASR。红线：预签名 PUT 绑不住体积，时长在服务端核；`Content-Type` 逐字用 ticket 下发的值；中转音频的两道删除都要；计价以上游真实计量为准；`gatewayTaskId` 与 `tingwuTaskId` 不合并；引擎未就绪不许停在「录音不出本机」；探测要分开「服务没起」与「模型没下」；录音告知绝不预勾选。
+- `gateway-transcription.md`：语音转写（听悟）、会议录音告知、本地 ASR。红线：预签名 PUT 绑不住体积，时长在服务端核；`Content-Type` 逐字用 ticket 下发的值；中转音频的两道删除都要；计价以上游真实计量为准；`gatewayTaskId` 与 `tingwuTaskId` 不合并；引擎未就绪不许停在「录音不出本机」；探测要分开「服务没起」与「模型没下」；录音告知绝不预勾选；OSS 生命周期天数必须长于 `GW_HOLD_TTL_MINUTES`。
 
 **团队与内部口**
 
 - `team-channel.md`：团队用量通道、数据边界、律所级同意、三层结构。红线：团队通道与匿名 telemetry 物理分离，永不合并；platform 与 estimate 两桶不合并；换账户要清台账、换听众要重新问；绝不写死系数；id 取不到就不显示动作，不自造；同意字段缺失等于没开。
 - `team-ui.md`：团队面板入口地图、「本周」看板、界面口径。改 `TeamPanel` 前必读。红线：入口地图缺一项算没做完；服务端没给的值不编；AI 修订次数不是文档篇数。
 - `internal-channels.md`：跨设备传输记账口、同事名录口。红线：内部密钥互不复用、不下发凭据；扣费失败绝不免费放行。
-
-## 统一密码登录（dev-board#1299，2026-10-15）（节选）
 
 职责边界：**谁被允许用、用多少、钱怎么记**。包括桌面解锁门、账户连接、entitlement 框架、
 本地 SKU 的免费额度执行、平台 AI 通道的取 key 与对账、广场付费项闸门、单机免登的身份解析与准入闸。
