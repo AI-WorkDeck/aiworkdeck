@@ -7,6 +7,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
+import { parse } from '@vue/compiler-sfc'
 import {
   formatPriceNumber,
   formatFactor,
@@ -211,7 +212,7 @@ test('国内站人民币标价：脚注写「厂商人民币标价 × 平台系�
 // dev-board#2835：国际站官方通道的脚注。其余情形的文案一字不动，自备 Key 尤其不能说「含我们的加价」。
 test('脚注：只有国际站官方通道说「已含平台加收」，其余情形照旧', async () => {
   const vueSource = readFileSync(new URL('../../src/components/ModelSelectorDropdown.vue', import.meta.url), 'utf8')
-  const script = vueSource.match(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/i)[1].replace(/^import[\s\S]*?from '.*'$/gm, '').replace('export default', 'return')
+  const script = parse(vueSource).descriptor.script.content.replace(/^import[\s\S]*?from '.*'$/gm, '').replace('export default', 'return')
   const pricing = await import('../../src/utils/modelPricing.js')
   const names = [...Object.keys(pricing), 'requireAccount']
   const basisLine = new Function(...names, script)(...names.map(n => pricing[n])).computed.basisLine
