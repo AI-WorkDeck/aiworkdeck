@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "Tệp này chứa một tệp nhúng không thể giữ lại khi lưu tại đây. Bạn có thể đọc tệp tại đây và chỉnh sửa bằng Word hoặc Excel.",
-    macros: "Có thể đọc tệp chứa macro tại đây nhưng không thể chỉnh sửa hoặc lưu.",
-    other: "Có thể đọc tệp ở định dạng này tại đây nhưng không thể chỉnh sửa hoặc lưu.",
-  },
   officeToolNames: {
     "deadline_compute": "Tính thời hạn",
     "listAttachedFiles": "Liệt kê tệp đính kèm lượt này",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Nếu bạn chưa từng cài trình soạn thảo trên trình duyệt, hãy cài theo hướng dẫn bên dưới hoặc tải ứng dụng máy tính để chỉnh sửa tài liệu. Nếu đã cài, hãy tải lại trang và thử lại.",
   "noEditorDownload": "Tải ứng dụng máy tính",
   "noEditorGuide": "Hướng dẫn cài đặt",
+  formatReadOnly: {
+    embedded: "Tệp này chứa một tệp nhúng không thể giữ lại khi lưu tại đây. Bạn có thể đọc tệp tại đây và chỉnh sửa bằng Word hoặc Excel.",
+    macros: "Có thể đọc tệp chứa macro tại đây nhưng không thể chỉnh sửa hoặc lưu.",
+    other: "Có thể đọc tệp ở định dạng này tại đây nhưng không thể chỉnh sửa hoặc lưu.",
+  },
 }

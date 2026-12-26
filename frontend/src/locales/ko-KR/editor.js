@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "이 파일에는 여기서 저장할 때 유지할 수 없는 포함된 파일이 있습니다. 여기서 읽고 Word 또는 Excel에서 편집할 수 있습니다.",
-    macros: "매크로가 포함된 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
-    other: "이 형식의 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
-  },
   officeToolNames: {
     "deadline_compute": "법정 기한 계산",
     "listAttachedFiles": "이번 첨부 목록",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "브라우저 편집기를 설치한 적이 없다면 아래 설치 안내에 따라 설치하거나 데스크톱 앱을 다운로드해 편집하세요. 이미 설치했다면 이 페이지를 새로고침한 뒤 다시 시도하세요.",
   "noEditorDownload": "데스크톱 앱 다운로드",
   "noEditorGuide": "설치 안내",
+  formatReadOnly: {
+    embedded: "이 파일에는 여기서 저장할 때 유지할 수 없는 포함된 파일이 있습니다. 여기서 읽고 Word 또는 Excel에서 편집할 수 있습니다.",
+    macros: "매크로가 포함된 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
+    other: "이 형식의 파일은 여기서 읽을 수 있지만 편집하거나 저장할 수 없습니다.",
+  },
 }

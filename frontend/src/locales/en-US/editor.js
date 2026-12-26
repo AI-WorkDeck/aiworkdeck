@@ -3,11 +3,6 @@
 // Document editor domain: user-visible copy for LibreOfficeEditor / ReviewPanel /
 // DocDiffViewer / CompareDocDialog / VariablePanel / DrawioEditor.
 export default {
-  formatReadOnly: {
-    embedded: "This file contains an embedded file that cannot be kept when saving here. You can read it here and edit it in Word or Excel.",
-    macros: "Files with macros can be read here, but cannot be edited or saved.",
-    other: "This file format can be read here, but cannot be edited or saved.",
-  },
   officeToolNames: {
     "deadline_compute": "Compute deadline",
     "listAttachedFiles": "List turn attachments",
@@ -1138,4 +1133,9 @@ export default {
   noEditorHow: 'If you have never installed the browser editor, install it with the guide below, or download the desktop app to edit documents. If you have installed it, refresh this page and try again.',
   noEditorDownload: 'Download desktop app',
   noEditorGuide: 'Installation guide',
+  formatReadOnly: {
+    embedded: "This file contains an embedded file that cannot be kept when saving here. You can read it here and edit it in Word or Excel.",
+    macros: "Files with macros can be read here, but cannot be edited or saved.",
+    other: "This file format can be read here, but cannot be edited or saved.",
+  },
 }

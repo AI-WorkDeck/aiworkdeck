@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "Questo file contiene un file incorporato che non può essere mantenuto salvando qui. Puoi leggerlo qui e modificarlo in Word o Excel.",
-    macros: "I file con macro possono essere letti qui, ma non modificati o salvati.",
-    other: "I file in questo formato possono essere letti qui, ma non modificati o salvati.",
-  },
   officeToolNames: {
     "deadline_compute": "Calcola scadenza",
     "listAttachedFiles": "Elenca allegati del turno",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Se non hai mai installato l’editor del browser, installalo con la guida qui sotto oppure scarica l’app desktop per modificare i documenti. Se l’hai già installato, ricarica questa pagina e riprova.",
   "noEditorDownload": "Scarica l’app desktop",
   "noEditorGuide": "Guida all’installazione",
+  formatReadOnly: {
+    embedded: "Questo file contiene un file incorporato che non può essere mantenuto salvando qui. Puoi leggerlo qui e modificarlo in Word o Excel.",
+    macros: "I file con macro possono essere letti qui, ma non modificati o salvati.",
+    other: "I file in questo formato possono essere letti qui, ma non modificati o salvati.",
+  },
 }

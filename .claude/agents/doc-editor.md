@@ -7,16 +7,6 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 
 职责边界：编辑器内核与宿主集成。AI 发编辑指令的链路属 ai-doc-bridge 领域。引擎 = LibreOffice 24.2.8 自建 zh-CN 版（LO core 分支 distro/allotropia/zeta-24-2）。
 
-## Embedded Office preservation and read-only files (dev-board#2891)
-
-Every LOWA component load uses `loadOfficeComponent`: before the first import it commits and reads back `Microsoft/Import.ExcelToCalc=false` and `WinWordToWriter=false`. Failure logs a diagnostic and stops loading. This retains opaque Office payloads without an engine rebuild; it does not add editing of the embedded workbook/document.
-
-`load_document` checks package parts before exposing an editable model. Embedded objects in Word footnotes/endnotes/comments, worksheet OLE relationships, and Word objects without cached preview images open with native `ReadOnly=true`, `AsTemplate=false`. The guard follows the loaded model, survives rejected replacements, and clears on a successful safe/blank replacement. Inspection is bounded (20,000 entries, 16 MiB, 1.5 seconds between reads); inspection failures log and retain the previous opening behavior. This is a partial preservation measure, not a general package fidelity guarantee.
-
-The host shows one localized read-only line and disables autosave, Save and writing assistance; the worker refuses edits, revision acceptance/rejection, comparison/merge and document export on a protected model. Copies are not offered because they would omit the protected content. Unsupported export formats (including macro/template formats) use the same protection. An unrecognized filename ending with known `fileType=docx`, such as `Contract.docx.bak`, remains editable and explicitly exports DOCX; explicit macro/template endings are never overridden. Keep the host `officeSaveFormat.js` policy in sync with the worker.
-
-Tests: `embedded-office-preservation.test.mjs`, `load-document-lifecycle.test.mjs`, and `npm run test:lowa-embedded-office` with `LOWA_ENGINE_DIR` and optional `EMBEDDED_OFFICE_OUT` / `EMBEDDED_OFFICE_CASES`. The real-host test types through IME, waits for normal multipart autosave, reloads five times, and compares embedded bytes. Fixtures are synthetic. Native Writer routing and binaries are unchanged.
-
 ## Desktop text comparison isolation (dev-board2446)
 
 The desktop main application forbids workers because Chromium can attribute their requests to the privileged owner frame. `DocDiffViewer.vue` keeps its toolbar but sends text/options through `desktopDiffFrame.js` to an owned, separate loopback iframe served by `zetaoffice-server.js`. Monaco runs there with no preload/backend authority; messages bind source, origin, lifecycle and revision. Document text remains in memory. H5/server comparison is unchanged. The exact Monaco worker HTTP path is the only canvas worker source, with restrictive response CSP. File-worker exceptions are unsafe because Electron does not deliver their response policy reliably. `desktop/tests/doc-diff-worker-policy.electron.cjs` covers actual changed documents, controls, multiple panes, lifecycle, worker attacks and responsiveness; LOWA remains in its existing editor partition.
@@ -921,3 +911,14 @@ Qt/WASM 放映陷阱：UNO `activate/gotoNextSlide` 只改变状态，渲染循�
 - 只有 Word 有样式框（`EditorToolbar.vue` 的 `v-if="isWriter"`），PPT/Excel 没有，PDF 走预览不经工具栏。
 - 显示顺序：`toolbar.styleNames` 本地化表（`STYLE_NAME_KEYS`，匹配不看空格与大小写）→ 已读到的 `styleList` 里引擎的 DisplayName（不另调引擎）→ 程序名。表里加键要同步 `STYLE_NAME_KEYS`，`tests/toolbar/style-names.test.mjs` 守着。
 - 后端导出（`DocxStyleHelper`）的样式名**不改**：`ParagraphTextBody` 叫 "Paragraph Text Body"、表格样式叫 "TableContents"/"TableHeading"，由上面的表显示成「正文」「表格内容」「表格标题」。不要为显示去改导出名：LO 存 docx 时，没有 Word 对应的内置样式（Table Contents 等）按**引擎界面语言**写名字、id 写成 `StyleNN`（zh-CN 引擎存成「表格内容」），编辑器里自己建的表就是这样存的；导出名保持现状，存盘结果才与今天一致。
+
+## Embedded Office preservation and read-only files (dev-board#2891)
+
+Every LOWA component load uses `loadOfficeComponent`: before the first import it commits and reads back `Microsoft/Import.ExcelToCalc=false` and `WinWordToWriter=false`. Failure logs a diagnostic and stops loading. This retains opaque Office payloads without an engine rebuild; it does not add editing of the embedded workbook/document.
+
+`load_document` checks package parts before exposing an editable model. Embedded objects in Word footnotes/endnotes/comments, worksheet OLE relationships, and Word objects without cached preview images open with native `ReadOnly=true`, `AsTemplate=false`. The guard follows the loaded model, survives rejected replacements, and clears on a successful safe/blank replacement. Inspection is bounded (20,000 entries, 16 MiB, 1.5 seconds between reads); inspection failures log and retain the previous opening behavior. This is a partial preservation measure, not a general package fidelity guarantee.
+
+The host shows one localized read-only line and disables autosave, Save and writing assistance; the worker refuses edits, revision acceptance/rejection, comparison/merge and document export on a protected model. Copies are not offered because they would omit the protected content. Unsupported export formats (including macro/template formats) use the same protection. An unrecognized filename ending with known `fileType=docx`, such as `Contract.docx.bak`, remains editable and explicitly exports DOCX; explicit macro/template endings are never overridden. Keep the host `officeSaveFormat.js` policy in sync with the worker.
+
+Tests: `embedded-office-preservation.test.mjs`, `load-document-lifecycle.test.mjs`, and `npm run test:lowa-embedded-office` with `LOWA_ENGINE_DIR` and optional `EMBEDDED_OFFICE_OUT` / `EMBEDDED_OFFICE_CASES`. The real-host test types through IME, waits for normal multipart autosave, reloads five times, and compares embedded bytes. Fixtures are synthetic. Native Writer routing and binaries are unchanged.
+

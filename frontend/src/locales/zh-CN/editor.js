@@ -3,11 +3,6 @@
 // 文档编辑器域：LibreOfficeEditor / ReviewPanel / DocDiffViewer /
 // CompareDocDialog / VariablePanel / DrawioEditor 的用户可见文案。
 export default {
-  formatReadOnly: {
-    embedded: "此文件含有在这里保存时无法保留的嵌入文件，可在这里阅读，请用 Word 或 Excel 编辑。",
-    macros: "含宏文件可在此阅读，不能编辑或保存。",
-    other: "此格式文件可在此阅读，不能编辑或保存。",
-  },
   officeToolNames: {
     "deadline_compute": "计算法定期限",
     "listAttachedFiles": "列出本轮附件",
@@ -1143,4 +1138,9 @@ export default {
   noEditorHow: '如果从没装过浏览器编辑器，按下面的安装说明装上，或下载桌面版来编辑文档；如果已经装过，请刷新本页再试。',
   noEditorDownload: '下载桌面版',
   noEditorGuide: '安装说明',
+  formatReadOnly: {
+    embedded: "此文件含有在这里保存时无法保留的嵌入文件，可在这里阅读，请用 Word 或 Excel 编辑。",
+    macros: "含宏文件可在此阅读，不能编辑或保存。",
+    other: "此格式文件可在此阅读，不能编辑或保存。",
+  },
 }

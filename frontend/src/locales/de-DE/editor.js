@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "Diese Datei enthält eine eingebettete Datei, die beim Speichern hier nicht erhalten bleibt. Sie können sie hier lesen und in Word oder Excel bearbeiten.",
-    macros: "Dateien mit Makros können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
-    other: "Dateien in diesem Format können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
-  },
   officeToolNames: {
     "deadline_compute": "Frist berechnen",
     "listAttachedFiles": "Anhänge dieses Durchlaufs auflisten",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Wenn Sie den Browser-Editor noch nie installiert haben, installieren Sie ihn nach der Anleitung unten oder laden Sie zum Bearbeiten die Desktop-App herunter. Wenn Sie ihn installiert haben, laden Sie diese Seite neu und versuchen Sie es erneut.",
   "noEditorDownload": "Desktop-App herunterladen",
   "noEditorGuide": "Installationsanleitung",
+  formatReadOnly: {
+    embedded: "Diese Datei enthält eine eingebettete Datei, die beim Speichern hier nicht erhalten bleibt. Sie können sie hier lesen und in Word oder Excel bearbeiten.",
+    macros: "Dateien mit Makros können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
+    other: "Dateien in diesem Format können hier gelesen, aber nicht bearbeitet oder gespeichert werden.",
+  },
 }

@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "Este archivo contiene un archivo incrustado que no se puede conservar al guardarlo aquí. Puede leerlo aquí y editarlo en Word o Excel.",
-    macros: "Los archivos con macros se pueden leer aquí, pero no editar ni guardar.",
-    other: "Los archivos de este formato se pueden leer aquí, pero no editar ni guardar.",
-  },
   officeToolNames: {
     "deadline_compute": "Calcular plazo",
     "listAttachedFiles": "Listar adjuntos del turno",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Si nunca instaló el editor del navegador, instálelo con la guía de abajo o descargue la aplicación de escritorio para editar documentos. Si ya lo instaló, vuelva a cargar esta página e inténtelo de nuevo.",
   "noEditorDownload": "Descargar aplicación de escritorio",
   "noEditorGuide": "Guía de instalación",
+  formatReadOnly: {
+    embedded: "Este archivo contiene un archivo incrustado que no se puede conservar al guardarlo aquí. Puede leerlo aquí y editarlo en Word o Excel.",
+    macros: "Los archivos con macros se pueden leer aquí, pero no editar ni guardar.",
+    other: "Los archivos de este formato se pueden leer aquí, pero no editar ni guardar.",
+  },
 }

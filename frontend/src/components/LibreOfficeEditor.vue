@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <template>
-  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed, presenting }">
+  <view class="libre-editor-wrapper" :class="{ 'evidence-drop-armed': evidenceDropArmed, presenting, 'format-readonly': formatReadOnly }">
     <!-- 文件保存状态保持固定位置；加载与其它错误仍走原有浮层。 -->
     <!-- 加载进度面板：引擎启动 + 文档下载/打开是感知最慢的一段（尤其大文档），
          把过程阶段化展示出来（用户反馈：不能更快，也要看得见进展）。 -->
@@ -140,7 +140,7 @@
       <view class="libre-author-prompt-btn" role="button" @tap="dismissAuthorPrompt"><text>{{ $t('editor.authorPrompt.later') }}</text></view>
       <text v-if="authorPromptError" class="libre-author-prompt-error">{{ authorPromptError }}</text>
     </view>
-    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet, 'is-readonly': formatReadOnly }">
+    <view v-if="saveStateText" class="libre-save-bar" :class="{ 'is-quiet': saveBarQuiet }">
       <view v-if="saveStateText" class="libre-save-state" :class="{ error: isError && !saving }" role="status">
         <text class="libre-save-label" :title="saveStateText">{{ saveStateText }}</text>
         <text v-if="(statusKey === 'saveFailed' || statusKey === 'movedSaveFailed') && !saving" class="libre-save-retry" @tap="retrySave">{{ $t('editor.retrySave') }}</text>
@@ -622,8 +622,8 @@ export default {
     },
     // 不用浮动胶囊提示保存，固定细栏在防抖等待期间也明确显示未落盘状态。
     saveStateText() {
+      if (this.formatReadOnly && this.ready && this.file && !this.loadingOverlayVisible && !this.docLoadFailed) return this.formatReadOnlyText
       if (!this.ready || !this.file || this.loadingOverlayVisible || this.docLoadFailed) return ''
-      if (this.formatReadOnly) return this.formatReadOnlyText
       if (this.legacyProtected) return this.$t(this.dirty ? 'editor.legacyProtected.edited' : (this.legacyImport ? 'editor.legacyProtected.readOnlyOldFormat' : 'editor.legacyProtected.readOnly'), { ext: this.legacyProtected })
       if (this.saving) return this.$t('editor.status.saving')
       if (this.localContentSaveText) return this.localContentSaveText
@@ -2067,6 +2067,7 @@ export default {
         this._lastCmdAt = 0
         const relayExec = this.executor.executeCommand.bind(this.executor)
         const innerExec = async (...args) => {
+          if (args[0] === 'export_document' && this.file) args[1] = { ...args[1], fileType: args[1]?.fileType || this.file.fileType }
           const result = await relayExec(...args)
           if (['FORMAT_READ_ONLY', 'UNSUPPORTED_EXPORT_FORMAT'].includes(result?.code)) {
             return { ...result, message: result.readOnlyReason === 'embedded' ? this.$t('editor.formatReadOnly.embedded') : this.formatReadOnlyText }
@@ -3858,7 +3859,7 @@ export default {
       this._copyExporting = true
       const name = f.name || 'document.' + String(f.fileType || 'docx')
       let res = null, reason = ''
-      try { res = await this.executor.executeCommand('export_document', { name, fileType: f.fileType }) }
+      try { res = await this.executor.executeCommand('export_document', { name }) }
       catch (e) { reason = (e && e.message) || String(e) }
       const raw = res && res.success ? res.bytes : null
       let u8 = null
@@ -4143,8 +4144,8 @@ export default {
   background: var(--awd-bg); border-bottom: 1px solid var(--awd-border-subtle);
 }
 .libre-save-bar.is-quiet { display: none; }
-.libre-save-bar.is-readonly { height: auto; min-height: 26px; }
-.libre-save-bar.is-readonly .libre-save-label { white-space: normal; line-height: 1.4; }
+.format-readonly .libre-save-bar { height: auto; min-height: 26px; }
+.format-readonly .libre-save-bar .libre-save-label { white-space: normal; line-height: 1.4; }
 .libre-save-state { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; margin-left: auto; font-size: 11px; line-height: 1.2; color: var(--awd-text-2); }
 .libre-save-label { min-width: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .libre-save-state .libre-save-retry { flex-shrink: 0; }

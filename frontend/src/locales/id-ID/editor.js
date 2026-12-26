@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "File ini berisi file tertanam yang tidak dapat dipertahankan saat disimpan di sini. Anda dapat membacanya di sini dan mengeditnya di Word atau Excel.",
-    macros: "File dengan makro dapat dibaca di sini, tetapi tidak dapat diedit atau disimpan.",
-    other: "File dalam format ini dapat dibaca di sini, tetapi tidak dapat diedit atau disimpan.",
-  },
   officeToolNames: {
     "deadline_compute": "Hitung tenggat",
     "listAttachedFiles": "Daftar lampiran giliran ini",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Jika Anda belum pernah memasang editor browser, pasang dengan panduan di bawah, atau unduh aplikasi desktop untuk mengedit dokumen. Jika sudah memasangnya, muat ulang halaman ini lalu coba lagi.",
   "noEditorDownload": "Unduh aplikasi desktop",
   "noEditorGuide": "Panduan pemasangan",
+  formatReadOnly: {
+    embedded: "File ini berisi file tertanam yang tidak dapat dipertahankan saat disimpan di sini. Anda dapat membacanya di sini dan mengeditnya di Word atau Excel.",
+    macros: "File dengan makro dapat dibaca di sini, tetapi tidak dapat diedit atau disimpan.",
+    other: "File dalam format ini dapat dibaca di sini, tetapi tidak dapat diedit atau disimpan.",
+  },
 }

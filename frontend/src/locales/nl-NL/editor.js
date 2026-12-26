@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "Dit bestand bevat een ingesloten bestand dat bij het opslaan hier niet behouden kan blijven. U kunt het hier lezen en in Word of Excel bewerken.",
-    macros: "Bestanden met macro’s kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
-    other: "Bestanden in dit formaat kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
-  },
   officeToolNames: {
     "deadline_compute": "Termijn berekenen",
     "listAttachedFiles": "Bijlagen van deze beurt tonen",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Hebt u de browsereditor nooit geïnstalleerd, installeer hem dan met de handleiding hieronder of download de desktop-app om documenten te bewerken. Hebt u hem wel geïnstalleerd, laad deze pagina dan opnieuw en probeer het nog eens.",
   "noEditorDownload": "Desktop-app downloaden",
   "noEditorGuide": "Installatiehandleiding",
+  formatReadOnly: {
+    embedded: "Dit bestand bevat een ingesloten bestand dat bij het opslaan hier niet behouden kan blijven. U kunt het hier lezen en in Word of Excel bewerken.",
+    macros: "Bestanden met macro’s kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
+    other: "Bestanden in dit formaat kunnen hier worden gelezen, maar niet bewerkt of opgeslagen.",
+  },
 }

@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "Este arquivo contém um arquivo incorporado que não pode ser mantido ao salvar aqui. Você pode lê-lo aqui e editá-lo no Word ou Excel.",
-    macros: "Arquivos com macros podem ser lidos aqui, mas não podem ser editados nem salvos.",
-    other: "Arquivos neste formato podem ser lidos aqui, mas não podem ser editados nem salvos.",
-  },
   officeToolNames: {
     "deadline_compute": "Calcular prazo",
     "listAttachedFiles": "Listar anexos da rodada",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Se você nunca instalou o editor do navegador, instale-o pelo guia abaixo ou baixe o aplicativo para computador para editar documentos. Se já instalou, recarregue esta página e tente novamente.",
   "noEditorDownload": "Baixar aplicativo para computador",
   "noEditorGuide": "Guia de instalação",
+  formatReadOnly: {
+    embedded: "Este arquivo contém um arquivo incorporado que não pode ser mantido ao salvar aqui. Você pode lê-lo aqui e editá-lo no Word ou Excel.",
+    macros: "Arquivos com macros podem ser lidos aqui, mas não podem ser editados nem salvos.",
+    other: "Arquivos neste formato podem ser lidos aqui, mas não podem ser editados nem salvos.",
+  },
 }

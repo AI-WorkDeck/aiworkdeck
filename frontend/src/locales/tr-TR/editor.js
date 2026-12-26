@@ -2,11 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  formatReadOnly: {
-    embedded: "Bu dosya, burada kaydedildiğinde korunamayan bir gömülü dosya içeriyor. Dosyayı burada okuyabilir, Word veya Excel’de düzenleyebilirsiniz.",
-    macros: "Makro içeren dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
-    other: "Bu biçimdeki dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
-  },
   officeToolNames: {
     "deadline_compute": "Süre hesapla",
     "listAttachedFiles": "Bu turun eklerini listele",
@@ -1169,4 +1164,9 @@ export default {
   "noEditorHow": "Tarayıcı düzenleyicisini hiç kurmadıysanız aşağıdaki kılavuzla kurun ya da belgeleri düzenlemek için masaüstü uygulamasını indirin. Kurduysanız bu sayfayı yenileyip tekrar deneyin.",
   "noEditorDownload": "Masaüstü uygulamasını indir",
   "noEditorGuide": "Kurulum kılavuzu",
+  formatReadOnly: {
+    embedded: "Bu dosya, burada kaydedildiğinde korunamayan bir gömülü dosya içeriyor. Dosyayı burada okuyabilir, Word veya Excel’de düzenleyebilirsiniz.",
+    macros: "Makro içeren dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
+    other: "Bu biçimdeki dosyalar burada okunabilir ancak düzenlenemez veya kaydedilemez.",
+  },
 }
