@@ -1,0 +1,97 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.own.plan;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Hand-over of detected subscription plan CLIs ({@code chatgpt-plan}, {@code claude-plan}) from
+ * the desktop main process via {@code PUT /api/desktop/own-ai/plans}.
+ *
+ * <p>Requires the per-child {@code X-AWD-Backend-Control-Token} (same boundary as
+ * {@code DesktopOwnAiController}). Never accepts, stores, or logs user email addresses.
+ */
+@RestController
+@RequestMapping("/api/desktop/own-ai")
+@ConditionalOnProperty(name = "security.local-mode", havingValue = "true")
+public class PlanDesktopController {
+
+    static final String TOKEN_HEADER = "X-AWD-Backend-Control-Token";
+
+    private final PlanPrograms planPrograms;
+    private final byte[] controlToken;
+
+    @Autowired
+    public PlanDesktopController(PlanPrograms planPrograms) {
+        this(planPrograms, System.getenv("AWD_BACKEND_CONTROL_TOKEN"));
+    }
+
+    PlanDesktopController(PlanPrograms planPrograms, String controlToken) {
+        this.planPrograms = planPrograms;
+        this.controlToken = controlToken == null ? new byte[0] : controlToken.getBytes(StandardCharsets.UTF_8);
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PlanEntry(List<String> command, String home, String version, String state) {
+        @Override
+        public String toString() {
+            return "PlanEntry[redacted]";
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record PlansRequest(Map<String, PlanEntry> plans) {
+        @Override
+        public String toString() {
+            return "PlansRequest[redacted]";
+        }
+    }
+
+    @PutMapping("/plans")
+    public ResponseEntity<Void> replacePlans(
+            @RequestHeader(value = TOKEN_HEADER, required = false) String token,
+            @RequestBody(required = false) PlansRequest request) {
+        if (!isOwner(token)) {
+            return ResponseEntity.status(403).build();
+        }
+        Map<PlanProvider, PlanPrograms.ProgramInfo> next = new EnumMap<>(PlanProvider.class);
+        if (request != null && request.plans() != null) {
+            for (Map.Entry<String, PlanEntry> entry : request.plans().entrySet()) {
+                PlanProvider.fromId(entry.getKey()).ifPresent(provider -> {
+                    PlanEntry raw = entry.getValue();
+                    if (raw != null) {
+                        next.put(provider, new PlanPrograms.ProgramInfo(
+                                raw.command(),
+                                raw.home(),
+                                raw.version(),
+                                PlanPrograms.PlanState.fromWire(raw.state())
+                        ));
+                    }
+                });
+            }
+        }
+        planPrograms.replaceAll(next);
+        return ResponseEntity.noContent().build();
+    }
+
+    private boolean isOwner(String token) {
+        return controlToken.length > 0
+                && token != null
+                && MessageDigest.isEqual(controlToken, token.getBytes(StandardCharsets.UTF_8));
+    }
+}
