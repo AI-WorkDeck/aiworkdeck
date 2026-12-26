@@ -218,6 +218,16 @@ public class PluginHostFactory {
         inJob.remove();
     }
 
+    /** 记下当前线程绑定的调用（含是否在后台任务里），返回还原它的动作：插件工具途中再调别的工具时用。 */
+    public Runnable savedCall() {
+        ToolCall call = currentCall.get();
+        boolean job = inJob();
+        return () -> {
+            clear();
+            if (job) bindJob(call); else bindCall(call);
+        };
+    }
+
     ToolCall currentCall() {
         return currentCall.get();
     }

@@ -405,4 +405,17 @@ class PdfToolsPageOpsTest {
             assertTrue(output.contains("no file with ID"), output);
         }
     }
+
+    @Test
+    @DisplayName("登记成功、字节没搬进位：刚登记的那一行一起撤掉，不留一份只有占位内容的文件")
+    void unfinishedOutputIsDiscarded() throws Exception {
+        long source = givenPdf("卷宗.pdf", 2);
+        Files.createDirectories(projectRoot.resolve("卷宗_删页.pdf/占着"));
+
+        String out = tools.pdf_delete_pages(source, "1", null);
+
+        assertTrue(out.startsWith("Error"), out);
+        assertTrue(!out.contains(tempDir.toString()), out);
+        org.mockito.Mockito.verify(fileService).permDelete(nextId.get(), 10001L);
+    }
 }

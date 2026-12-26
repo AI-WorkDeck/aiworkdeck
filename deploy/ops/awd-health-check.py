@@ -5,7 +5,8 @@
 
 Runs from awd-health-check.timer (every minute). Reads each instance's loopback
 management port (application-ops.yml): /actuator/health and /actuator/prometheus,
-plus local disk usage. Alerts through the existing ops channel (Aliyun SMS
+plus local disk usage, and (opt-in, once a day) whether the AI-PPT image models in
+AWD_HC_ZDR_MODELS still have a zero-data-retention provider on OpenRouter. Alerts through the existing ops channel (Aliyun SMS
 notification template SMS_512065498 "站点${name}于${time}探测失败", the same one
 site-probe uses; optional Resend e-mail). Stdlib only.
 
@@ -49,8 +50,11 @@ HEAP_RATIO = env_float("AWD_HC_HEAP_RATIO", "0.90")
 DISK_FREE_RATIO = env_float("AWD_HC_DISK_FREE_RATIO", "0.10")
 DISK_FREE_MIN = env_float("AWD_HC_DISK_FREE_MIN_GB", "5") * 1024 ** 3
 REPEAT_SECONDS = env_float("AWD_HC_REPEAT_HOURS", "6") * 3600
+ZDR_MODELS = ENV.get("AWD_HC_ZDR_MODELS", "").split()  # empty = check off, no outbound request
+ZDR_URL = ENV.get("AWD_HC_ZDR_URL", "https://openrouter.ai/api/v1/endpoints/zdr")
+ZDR_INTERVAL = 24 * 3600
 # consecutive failures before alerting (heap and pool waits are noisy by nature)
-NEEDED = {"health": 2, "5xx": 2, "heap": 3, "dbpool": 3, "disk": 2}
+NEEDED = {"health": 2, "5xx": 2, "heap": 3, "dbpool": 3, "disk": 2, "zdr": 1}
 
 SAMPLE = re.compile(r'^([a-zA-Z_:][a-zA-Z0-9_:]*)(\{(.*)\})?\s+(\S+)')
 LABEL = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
@@ -137,6 +141,18 @@ def check_disk(label, path):
     return label + "-disk", "disk", ok, f"{path} free {free / 1024 ** 3:.1f}GB ({free / max(size, 1):.0%})"
 
 
+def check_zdr(models):
+    try:
+        status, body = fetch(ZDR_URL)
+        if status != 200:
+            raise OSError(f"HTTP {status}")
+        served = {e.get("model_id") for e in json.loads(body)["data"]}
+    except Exception as e:
+        return [("zdr-" + m, "zdr", False, f"ZDR list unavailable: {e.__class__.__name__}: {e}") for m in models]
+    return [("zdr-" + m, "zdr", m in served, "ZDR provider listed" if m in served else "no ZDR provider on OpenRouter")
+            for m in models]
+
+
 # ---- alert channels (same as site-probe) ----
 
 def pct(s):
@@ -182,10 +198,16 @@ def send_email(subject, text):
         return f"email: {e.code}"
 
 
+def sms_name(key):
+    """The SMS template variable is cut at 20 characters: a model id would be truncated past recognition.
+    The zero-retention check gets a short fixed name; the e-mail and the log carry the model."""
+    return "AI-PPT配图模型无零留存" if key.startswith("zdr-") else key
+
+
 def notify(key, detail, recovered=False):
     host = os.uname().nodename
     subject = f"[{host}] {key} {'recovered' if recovered else 'FAILED'}"
-    out = [] if recovered else [send_sms(key)]
+    out = [] if recovered else [send_sms(sms_name(key))]
     out.append(send_email(subject, f"{subject}\n{detail}\n{datetime.datetime.now().isoformat(timespec='seconds')}"))
     return "; ".join(out)
 
@@ -225,6 +247,16 @@ def main(argv):
             results.append((label + "-disk", "disk", False, f"{path}: {e.strerror}"))
 
     now = time.time()
+    # Once a day per model. Between runs the key is simply not evaluated, so its stored state
+    # (fails / alerted_at) stays as it is: no minute-by-minute re-alert, no false "recovered".
+    # A lasting failure is therefore repeated daily, not every AWD_HC_REPEAT_HOURS.
+    # --dry-run always queries.
+    due_models = [m for m in ZDR_MODELS
+                  if dry or now - checks.get("zdr-" + m, {}).get("checked_at", 0) >= ZDR_INTERVAL]
+    if due_models:
+        for m in due_models:
+            checks.setdefault("zdr-" + m, {"fails": 0, "alerted_at": None})["checked_at"] = now
+        results += check_zdr(due_models)
     for key, kind, ok, detail in results:
         st = checks.setdefault(key, {"fails": 0, "alerted_at": None})
         print(f"{'OK  ' if ok else 'FAIL'} {key} {detail}")

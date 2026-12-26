@@ -19,8 +19,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { t } from './i18n.js'
+import { setActiveDocument, setTrackingChoice } from './trackingChoice.js'
 
 import { WPS_WORD_HANDLERS as H, locateInWpsDocument } from './wpsWordHandlers.js'
+
+/** 本用例里律师已同意不留痕（dev-board#2839） */
+function allowUntracked(reason) {
+  setTrackingChoice('mock', reason, 'direct')
+  setActiveDocument('mock')
+}
+test.afterEach(() => setActiveDocument(''))
 
 /* ==================== VBA 风 mock ==================== */
 
@@ -548,8 +556,11 @@ test('insert_text：锚点后插与前插，\\n 归一为 \\r', async () => {
   assert.equal(data.position, 'before')
 })
 
-test('insert_text：TrackRevisions 不可用时降级直改并标 tracked:false', async () => {
+test('insert_text：TrackRevisions 不可用时先问，律师同意后才直改并标 tracked:false', async () => {
   const { state } = installWps({ text: '合同正文。\r', trackBroken: true })
+  await assert.rejects(() => H.insert_text({ text: '（补充）', anchorText: '合同正文', position: 'after' }), { untracked: 'document' })
+  assert.equal(state.text, '合同正文。\r')
+  allowUntracked('document')
   const data = await H.insert_text({ text: '（补充）', anchorText: '合同正文', position: 'after' })
   assert.equal(state.text, '合同正文（补充）。\r')
   assert.equal(data.tracked, false)
@@ -1124,6 +1135,7 @@ test('set_page_setup：只改给了的那几项，纸张先落再落页边距', 
     { set(t, prop, v) { writes.push([prop, v]); t[prop] = v; return true } }
   )
   installWps({ text: '正文', docExtras: { PageSetup: pageSetup } })
+  allowUntracked('step')
   const r = await H.set_page_setup({ marginTopPt: 56.7, paperSize: 'a4' })
   assert.deepEqual(writes.map(([p]) => p), ['PaperSize', 'TopMargin'],
     '换纸张会把页边距按新纸张重算，所以纸张必须先落')

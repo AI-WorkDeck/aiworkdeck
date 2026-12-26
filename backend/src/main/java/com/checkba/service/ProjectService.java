@@ -293,11 +293,12 @@ public class ProjectService {
                         .ifPresent(m -> dto.setMyRole(m.getRole()));
             }
 
-            // 「下一步」与本机文件夹位置只给律师看
+            // 「下一步」、本机文件夹位置与负责人只给律师看
             if (accountClient || (dto.getMyRole() != null && dto.getMyRole().startsWith("CLIENT"))) {
                 Map<String, String> shown = new HashMap<>(dto.getProfile());
                 shown.keySet().removeAll(ProjectProfileService.STAFF_ONLY_KEYS);
                 dto.setProfile(shown);
+                return dto;
             }
 
             // Determine Manager info
@@ -638,6 +639,8 @@ public class ProjectService {
                 log.warn("项目已删除，通知本地监听失败: project={} ({})", id, e.toString());
             }
             if (!officialCloud) deleteDirectoryQuietly(projectDir);
+            deleteDirectoryQuietly(storageResolver.globalRoot()
+                    .resolve(com.checkba.service.mobile.DocumentMirrorWriter.KEPT_ROOT).resolve(Long.toString(id)));
             if (ownsHistory) deleteDirectoryQuietly(gitDir);
             else log.warn("版本库目录属于另一个项目，删除项目时保留: project={}, gitDir={}", id, gitDir);
             deleteDirectoryQuietly(memoryGitDir);

@@ -351,10 +351,24 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   content 空白/坏 role 的行导入被拒但照样 ACK（永远导不进去，留着堵队列）。
 - **文档镜像**：`mediaType='document'`（storeMediaTx 白名单第四值），走既有 media inbox
   （幂等键/配额 3GB 共池/ACK 即删/TTL 全复用）。桌面落盘**与其它类型语义相反**：
-  「插件文档/<原名>」**固定路径覆盖**（无日期层、无 marker——路径唯一是覆盖语义的锚点，
-  历史交给版本记录），`landDocumentAndAck`：字节先写同目录临时 key → `StorageService.move`
+  「插件文档/<原名>」**固定路径覆盖**（无日期层、无 marker——路径唯一是覆盖语义的锚点），
+  `landDocumentAndAck`：字节先写同目录临时 key `~$awd-mirror-<UUID>.tmp`（`~$` 开头，监听、磁盘扫描与版本库都忽略）
+  → `DocumentMirrorWriter.replace` 持 `withFileContentWriteLock`：留旧内容 → `StorageService.move`
   原子顶替（本地 Files.move，同卷原子；接口新增 default 实现）→ `createOrUpdateFile`。
   写失败旧文件完好、不 ACK、下轮重试；同字节重放无害。**字节先落、库后动的红线不变**。
+  **旧内容留底**：`<数据目录>/mirror-previous/<项目号>/<路径哈希>.<扩展名>`，每个文件只留最近一份，开没开版本记录都一样，
+  没有界面入口，删项目时一起清。已有的留底只在两种情形下被换掉：桌面又改了一次（旧内容不是上一份快照写入的，一定留）；
+  或来了一份距上次留底已满 10 分钟的快照（窗口从上次留底算起，不因连续快照顺延）。新旧内容相同不留。留不成就不顶替、不 ACK。
+  **绝不落一份不比已落盘的更新的快照**：收件箱不按文件去重，前一份因锁忙、下载失败或回执没送到而重来时，后一份可能已经落了。
+  同一云端的同一账号下发、`createdAt` 与 `id` 都不晚于已落盘最新一份的 → 不下载、不落盘、不动留底，照常 ACK（云端标记已送达、删内容、不再下发），
+  收件状态记 saved。`createdAt` 不带时区、`id` 各云端自己数：换了云端（按账户站点有两个）或换了账号
+  （本机项目与 deviceId 不随账号变）就当没有记录、照常落盘；
+  同一云端也要两者都比，时钟回拨时宁可多落一次。没有 `createdAt` 或 `id` 的照常落盘。
+  上一份快照的哈希、上次留底时刻、已落盘最新一份的 `id`、`createdAt` 与来源（云端地址加账号）的哈希记在旁边的 `<路径哈希>-state`，重启后照样有效；
+  缺失或损坏时旧内容一定留、收到的快照照常落盘。
+  **更新快照不存版、不发 `onChangeSignal`**：两者都会开工作段并排上闲置结束，随后触发自动上传、挡住「取回最新稿」。
+  首次收到（建行）照旧由 `createFile` 发信号。等不到写入锁（2 秒，`VERSION_BUSY`）时收件状态回到 pending，下轮再收。
+  护栏 `DocumentMirrorLandingTest`、`CloudSyncUpdateTest.anUpdatedDocumentMirrorDoesNotBlockPullingTheLatestDraft`。
   插件端采集在 office-addin 领域（docSnapshot.js：Office getFileAsync(Compressed)/WPS
   FileSystem 探测链，拿不到只提示不硬凑）。
 
@@ -639,6 +653,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   失败不覆盖现有对象、不更改工作区。没有保存/status自动下载；同名列表入口 GET
   `/backup/version-objects?deviceId=&projectKey=` 返回本范围完整对象 SHA/size，不能列其他账号。
 - **删除项目离开账户目录（dev-board#2189）**：桌面与服务端的空清单守卫都不推/不收空目录，所以删掉最后一个项目时目录行永远留着，「账户中的项目」仍显示「可获取」。本机删除（`ProjectService` local-mode）写持久标记 `<data>/.mobile-directory-purge/<projectId>`（`MobileDirectoryPurgeMarkers`）；`pushDirectory` 每次推送前（含目录「刷新」）对每个标记发 `DELETE /api/mobile/projects?deviceId=&projectKey=`，200 + code 0 才清标记，本地仍存在的 id 不发也不清（删除尚未提交）。服务端 `MobileRelayStoreService.removeDirectoryEntry` 删该设备该 key 的目录行与文件快照，并把该 key 的文件备份标待删（不看备份同意状态），日志带 `[audit]`；空清单守卫不变。旧云端回 404 时标记保留重试。护栏 `MobileRelayStoreServiceTest.deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent`、`MobileRelayClientHttpTest.deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried`、`ProjectDeleteCascadeTest.deleteProject_marksTheProjectForRemovalFromTheCloudDirectory`、`MobileTransferLoopbackIntegrationTest`（真实控制器端到端）。
+- **没有云空间**：没有有效订阅（额度 0）时服务端抛 `CloudNoSpaceException`（`code:1, reason:"NO_CLOUD_SPACE"`，文案仍是 `storageLimit`），与下面的「已满」分开。
 - **云空间已满（dev-board#2240）**：套餐配额满时服务端抛 `CloudQuotaFullException`（`code:1, reason:"QUOTA_FULL", usedBytes, quotaBytes`），
   与「套餐未生效 / 按量安全上限」的 `storageLimit`、账务暂停的 `writesPaused` 分开；`ProjectObjectController` 仍回 409 `STORAGE_LIMIT`。
   桌面端两个备份 worker 收到后共用一次暂停（`objectBackup.state=quota_full`）：最长 1 小时，同意 / 套餐 / 云权限变化、本机删除了版本历史、
@@ -672,7 +687,7 @@ Apple 订阅桥接：GET `/api/mobile/billing/subscription/appstore/capability`�
 
 `MobileAssistantContentSafetyService` 在 `MobileAssistantService.chat()` 中对输入和最终输出分别执行本地规则检查，不向另一家审核服务发送正文。BLOCK 输入在建 turn 和调用模型前停止；BLOCK/REVIEW 输出不保存或展示；REVIEW 通过既有 `user_feedback` 的 `ai-content-report` 队列生成幂等人工复核单，正文不自动附入复核单。
 
-审核事件复用 `UserActivityLog`（`actionType=mobile_assistant_content`），保留账户、时间、会话/请求 ID、阶段、SHA-256、类别、规则版本、决定及复核单 ID；`UserActivityLogService.RequestMetadata` 另保存经可信反代还原的来源 IP/端口和 User-Agent。不得在 metaInfo 写完整输入、输出或来源文件内容。该表由既有每日任务清理 180 天前记录；安全审计留存与账户业务内容删除是不同边界。
+审核事件复用 `UserActivityLog`（`actionType=mobile_assistant_content`），保留账户、时间、会话/请求 ID、阶段、SHA-256、类别、规则版本、决定及复核单 ID；`UserActivityLogService.RequestMetadata` 另保存经可信反代还原的来源 IP/端口和 User-Agent。不得在 metaInfo 写完整输入、输出或来源文件内容。需人工判断的命中类别统一为 `general_risk`。这一类型由 `SafetyRecordRetention` 按配置天数清理（默认 184，国际站 180），其余类型（其中 `ai_tool` 行可由 `tool-call-records.enabled` 关掉不写，判断只在 `UserActivityLogService.logActivity`）由 `UserActivityLogService` 清理 180 天前记录；安全审计留存与账户业务内容删除是不同边界。
 
 `MobileAssistantController` 必须从 `HttpServletRequest` 和 User-Agent 构造 RequestMetadata；客户端不得自报来源 IP。回归：`MobileAssistantServiceTest`、`UserActivityLogServiceTest` 与举报结案域测试。规则初筛不等于全量风险识别或生产人工值守证明。
 
