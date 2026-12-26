@@ -156,7 +156,7 @@ class TurnGenerationsListenerTest {
 
     @Test
     void streamWithoutGenerationIdMarksTurnIncomplete() {
-        String tag = "0123456789abcdef0123456789abcdef";
+        String tag = "2632000000000000000000000000cccc"; // the marks are static: a tag no other test uses
         assertFalse(TurnGenerations.incomplete(tag));
         TurnGenerations.markIncomplete(tag);
         assertTrue(TurnGenerations.incomplete(tag));
