@@ -68,6 +68,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
     private ProjectFileService projectFiles;
+    private EditorBridgeService editorBridge;
     private ProjectAiMessageService messageService;
 
     private static final AiMessage CONNECT_FAILS = AiMessage.from("<connect fails>");
@@ -172,7 +173,7 @@ class AgentOrchestratorDestructiveConfirmTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                projectFiles = mock(ProjectFileService.class), mock(EditorBridgeService.class),
+                projectFiles = mock(ProjectFileService.class), editorBridge = mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
@@ -304,6 +305,54 @@ class AgentOrchestratorDestructiveConfirmTest {
                 .id("t1").name("read_document").arguments("{\"fileId\":\"12\"}").build())), AiMessage.from("读完了"));
         verify(toolRegistry, times(1)).execute(eq("read_document"), any(), any());
         assertNull(askUserEvent());
+    }
+
+    // ---------------------------------------------------------------- 留不下修订痕迹（dev-board#2839）
+
+    private static AskUserQuestion untrackedQuestion() {
+        return AskUserQuestion.of("要直接改吗？", "[\"直接改\",\"只写批注\",\"不要动\"]", false, "确认", "editor-track-abc").withoutOther();
+    }
+
+    private void assertAskedAboutTracking(ScriptModel model, String conv) {
+        assertEquals(1, model.calls.get(), "问了律师就停下，不再请求模型");
+        verify(toolRegistry, times(1)).execute(eq("doc_find_replace"), any(), any());
+        verify(toolRegistry, never()).execute(eq("doc_delete_text"), any(), any());
+        assertEquals(AgentRunStateService.RunStatus.AWAITING_INPUT, runState.get(conv).status());
+        assertNotNull(askUserEvent());
+        assertTrue(askUserEvent().contains("editor-track-abc"));
+    }
+
+    @Test
+    @DisplayName("编辑器因留不下修订没写：问律师并停下，同一批后面的改动不执行；答复后不重放，模型收到现状")
+    void untrackedRefusalAsksAndStops() {
+        when(toolRegistry.execute(eq("doc_find_replace"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"error\":\"x\"}", null, false));
+        when(editorBridge.takeUntrackedQuestion("conv-u1")).thenReturn(null, untrackedQuestion(), null);
+        ScriptModel model = run("conv-u1", "把甲方改成买方", AiMessage.from(List.of(
+                ToolExecutionRequest.builder().id("t1").name("doc_find_replace").arguments("{}").build(),
+                ToolExecutionRequest.builder().id("t2").name("doc_delete_text").arguments("{}").build())), AiMessage.from("不该被用到"));
+        assertAskedAboutTracking(model, "conv-u1");
+
+        String reply = answer(askUserEvent(), "直接改");
+        when(editorBridge.applyUntrackedAnswer("conv-u1", reply)).thenReturn("还没有写入，重新调用");
+        ScriptModel second = run("conv-u1", reply, AiMessage.from("好"));
+        assertEquals("还没有写入，重新调用", lastUserText(second));
+        verify(toolRegistry, times(1)).execute(eq("doc_find_replace"), any(), any());
+        var order = org.mockito.Mockito.inOrder(editorBridge);
+        order.verify(editorBridge, times(2)).clearForNewRun("conv-u1");
+        order.verify(editorBridge).applyUntrackedAnswer("conv-u1", reply);
+    }
+
+    @Test
+    @DisplayName("XML 兜底路径同口径：留不下修订也问律师并停下")
+    void untrackedRefusalAsksOnTheXmlPathToo() {
+        when(toolRegistry.execute(eq("doc_find_replace"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"error\":\"x\"}", null, false));
+        when(editorBridge.takeUntrackedQuestion("conv-u2")).thenReturn(null, untrackedQuestion(), null);
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("doc_find_replace"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(
+                new XmlToolCallParser.ParsedCall("doc_find_replace", "{}", "doc_find_replace()", null),
+                new XmlToolCallParser.ParsedCall("doc_delete_text", "{}", "doc_delete_text()", null)));
+        assertAskedAboutTracking(run("conv-u2", "把甲方改成买方",
+                AiMessage.from("<tool_code>doc_find_replace()</tool_code>"), AiMessage.from("不该被用到")), "conv-u2");
     }
 
     @Test

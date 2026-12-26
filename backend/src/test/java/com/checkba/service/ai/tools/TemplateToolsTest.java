@@ -121,6 +121,34 @@ class TemplateToolsTest {
     }
 
     @Test
+    @DisplayName("画像的名字只被旧文件占着：不另建带编号的画像，说明原因，不让模型改用 write_file")
+    void aProfileNameHeldByAnOldFileIsReportedInsteadOfNumbered() {
+        ProjectContextHolder.setProjectId("7");
+        ProjectFileRepository repo = Mockito.mock(ProjectFileRepository.class);
+        Mockito.when(repo.findById(1L)).thenReturn(Optional.of(file(1L, 7L, "模板.docx", "docx")));
+        Mockito.when(repo.findByProjectIdAndParentIdAndNameAndIsDeletedFalse(7L, 90L, StyleProfileResolver.PROFILE_FILE))
+                .thenReturn(Optional.empty());
+        ProjectFileService pfs = Mockito.mock(ProjectFileService.class);
+        Mockito.when(pfs.ensureFolderPath(7L, 10001L, List.of(StyleProfileResolver.TEMPLATE_FOLDER)))
+                .thenReturn(folder(90L, 7L, StyleProfileResolver.TEMPLATE_FOLDER));
+        Mockito.when(pfs.isNameTaken(7L, 90L, StyleProfileResolver.PROFILE_FILE)).thenReturn(true);
+        Mockito.when(pfs.createFile(Mockito.eq(7L), Mockito.eq(90L), Mockito.anyString(), Mockito.eq("json"),
+                        Mockito.anyLong(), Mockito.isNull(), Mockito.isNull(), Mockito.eq(10001L)))
+                .thenReturn(file(91L, 7L, "画像 (1).json", "json"));
+        StorageService storage = Mockito.mock(StorageService.class);
+        Mockito.when(storage.load(Mockito.anyString())).thenReturn(new ClassPathResource("fixtures/template-sample.docx"));
+        StorageServiceFactory factory = Mockito.mock(StorageServiceFactory.class);
+        Mockito.when(factory.getStorageService()).thenReturn(storage);
+
+        StyleProfile p = StyleProfiles.parse(new TemplateTools(repo, factory, pfs).docx_inspect_template("1", null));
+        String error = p.root().path("saveError").asText();
+        assertTrue(error.contains("画像没有保存") && error.contains("回收站") && error.contains("没有改动"), error);
+        assertFalse(error.contains("write_file"), error);
+        assertFalse(p.root().has("savedProfileFileId"));
+        Mockito.verify(storage, Mockito.never()).save(Mockito.anyString(), Mockito.any(InputStream.class));
+    }
+
+    @Test
     @DisplayName("已有画像：就地覆盖同一个 fileId，不生成「画像 (1).json」")
     void overwritesExistingProfile() {
         ProjectContextHolder.setProjectId("7");

@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "La conversación actual se guardará primero como una rama y luego se revertirá a este mensaje para que pueda editarlo y reenviarlo.",
   "rollbackArchiveNote": "El archivo aparece en los chats recientes con el título original más \" · before rollback\" (antes de la reversión) y permanece disponible.",
   "rollbackDocTip": "Si el asistente modificó documentos (Word/PPT) en turnos posteriores, el contenido de los archivos no se revertirá automáticamente.",
-  "rollbackDocTipLink": "Las ediciones de documentos por la IA se registran como cambios controlados; utilice Rechazar cambios en el editor para restaurar el texto original.",
+  "rollbackDocTipLink": "La mayoría de los cambios de texto de la IA quedan registrados y puede rechazarlos en el editor. Los que no dejan marca, como eliminar filas o columnas de una tabla, se recuperan con Deshacer antes de cerrar el documento.",
   "rollbackPreviewLabel": "Se revertirá a este mensaje y se editará:",
   "rollbackBtn": "Revertir",
   "rollbackBtnTitle": "Revertir a este mensaje y editarlo: este mensaje y todo lo posterior saldrán de la conversación actual (el original se guarda como una rama)",

@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "فشل stream_flush",
   "docStreamReasonBlocked": "تعذرت كتابة المحتوى في المستند",
   "docStreamReasonNoBody": "لم يُصدر النموذج أي نص للمستند",
+  "docStreamReasonNoTracking": "لا يمكن تتبع التغييرات في هذا المستند، لذلك لم يُكتب أي شيء",
   "docStreamReasonNothingReceived": "لم يتلقَّ المستند أي محتوى",
   "missingFileIdError": "معرّف الملف مفقود",
   "fileNotFoundError": "الملف غير موجود",

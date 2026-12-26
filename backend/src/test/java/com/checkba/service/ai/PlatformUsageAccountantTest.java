@@ -260,4 +260,31 @@ class PlatformUsageAccountantTest {
         accountant.reconcile(7L, 1L, KEY_A);
         verify(channel).onKeyVerified(1L, PlatformAiKeyCipher.fingerprint(KEY_A.apiKey()));
     }
+
+    @Test
+    @DisplayName("A briefly older, lower total never becomes the baseline: the same spending is not counted twice")
+    void staleLowerTotalIsNotCountedAgain() {
+        accountant.setBaselineForTest(KEY_A.fingerprint(), new BigDecimal("1.000000"));
+        usage(1.060839);                                   // row 7: real spending
+        accountant.reconcile(7L, 1L, KEY_A);
+        TokenUsage second = platformRow(9L);
+        for (int i = 0; i < 5; i++) usage(1.00);           // OpenRouter answers with an older total
+        accountant.reconcile(9L, 1L, KEY_A);
+        TokenUsage third = platformRow(10L);
+        usage(1.060839);                                   // and then the current one again
+        for (int i = 0; i < 4; i++) usage(1.060839);
+        accountant.reconcile(10L, 1L, KEY_A);
+
+        assertEquals(0, new BigDecimal("0.060839").compareTo(row.getCost()));
+        assertNull(second.getCost());
+        assertNull(third.getCost(), "the 0.060839 already belongs to the first row");
+    }
+
+    private TokenUsage platformRow(long id) {
+        TokenUsage u = new TokenUsage();
+        u.setId(id);
+        u.setCostSource("platform");
+        when(repository.findById(id)).thenReturn(Optional.of(u));
+        return u;
+    }
 }

@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "stream_flush 失敗",
   "docStreamReasonBlocked": "內容沒能寫進文件",
   "docStreamReasonNoBody": "模型沒有向文件輸出任何正文",
+  "docStreamReasonNoTracking": "這份文件無法留下修訂痕跡，所以沒有寫入",
   "docStreamReasonNothingReceived": "文件沒有收到任何內容",
   "missingFileIdError": "缺少檔案 ID",
   "fileNotFoundError": "檔案不存在",

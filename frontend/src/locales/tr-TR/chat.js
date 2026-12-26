@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "Mevcut konuşma önce bir dal olarak kaydedilecek, ardından düzenlemeniz ve yeniden göndermeniz için bu mesaja geri alınacaktır.",
   "rollbackArchiveNote": "Arşiv, son sohbetler bölümünde özgün başlığa \" · before rollback\" eklenerek görünür ve erişilebilir kalır.",
   "rollbackDocTip": "Asistan sonraki turlarda belgeleri (Word/PPT) değiştirdiyse, dosya içerikleri otomatik olarak geri alınmayacaktır.",
-  "rollbackDocTipLink": "AI belge düzenlemeleri değişiklik izleme (tracked changes) olarak kaydedilir; orijinal metni geri yüklemek için düzenleyicideki Değişiklikleri Reddet seçeneğini kullanın.",
+  "rollbackDocTipLink": "AI'ın metin değişikliklerinin çoğu izlenir ve düzenleyicide reddedilebilir. Tablo satırı veya sütunu silme gibi iz bırakmayan değişiklikler, belge kapatılmadan önce Geri Al ile geri getirilir.",
   "rollbackPreviewLabel": "Şu mesaja geri dönülecek ve düzenlenecek:",
   "rollbackBtn": "Geri Al",
   "rollbackBtnTitle": "Bu mesaja geri dönün ve düzenleyin — bu mesaj ve sonrasındaki her şey mevcut sohbetten ayrılacak (orijinal bir dal olarak kaydedilir)",

@@ -3,6 +3,7 @@
 // 「审合同并修订」结果卡的纯逻辑（dev-board#2460 方案 B 流程一第 3–4 步）
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { parseDecisions, countEdits, formatDuration, clientText, exportNames, adoptPrompt } from '../../src/utils/reviewResult.js'
 
 const t = (key, p = {}) => key + JSON.stringify(p)
@@ -63,4 +64,28 @@ test('duration, client text, adopt prompt and export names', () => {
 test('a decision that repeats the card labels drops them (live run wrote 建议建议改为…)', () => {
   const { items } = parseDecisions('第三条｜现在：永久有效｜建议改为：自生效之日起三年｜负担过重\nClause 8｜Currently: Party A courts｜Suggest: arbitration｜neutral')
   assert.deepEqual(items.map(i => [i.now, i.suggest]), [['永久有效', '自生效之日起三年'], ['Party A courts', 'arbitration']])
+})
+
+test('exporting the revision keeps the name the copy got and never renames it', async () => {
+  // 从 ChatInterface 里取出真正的 runReviewExport，接口换成假的跑一遍
+  const chat = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  const start = chat.indexOf('    const runReviewExport = async')
+  const end = chat.indexOf('\n    }\n', start) + 6
+  assert.ok(start > 0 && end > start, 'runReviewExport found')
+  const run = { copyId: '9', copyName: '合同-我方修订v1.docx', parentId: 3, exported: [] }
+  const reviewExport = { open: true, turn: {}, names: exportNames(run.copyName, '清洁稿'), busy: false, error: '' }
+  const renames = []
+  const deps = {
+    reviewExport, reviewRunOf: () => ({ run }), props: { projectId: 1 }, t: (k) => k, emit: () => {}, saveReviewRuns: () => {},
+    getProjectFiles: async () => [{ id: 5, isFolder: true, name: 'chat.reviewExportFolder', parentId: 3 }],
+    createFolder: async () => { throw new Error('folder exists') }, cleanCopyFile: async () => { throw new Error('not asked for') },
+    batchCopyFiles: async () => ({ files: [{ id: 11, name: '合同-我方修订v1 (1).docx' }] }),
+    renameFile: async (projectId, id, name) => { renames.push(name); throw new Error(`该文件夹下已存在同名文件/文件夹: ${name}`) },
+    console: { warn: () => {} },
+  }
+  await new Function(...Object.keys(deps), chat.slice(start, end) + '\nreturn runReviewExport')(...Object.values(deps))({ redline: true, clean: false })
+  assert.deepEqual(renames, [])
+  assert.equal(reviewExport.error, '')
+  assert.equal(reviewExport.open, false)
+  assert.deepEqual(run.exported, [{ id: '11', name: '合同-我方修订v1 (1).docx' }])
 })
