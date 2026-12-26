@@ -1336,6 +1336,18 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
     static dev.langchain4j.model.output.Response<AiMessage> withDsmlCalls(
             dev.langchain4j.model.output.Response<AiMessage> response, java.util.Set<String> offeredTools) {
         AiMessage message = response.content();
+        if (message != null && QwenToolCalls.mayContain(message.text())) {
+            // Qwen 模板写进正文的调用（dev-board#2867）：同一条消息已有原生调用时同样只是回声
+            String clean = message.hasToolExecutionRequests()
+                    ? QwenToolCalls.strip(message.text()) : QwenToolCalls.rewrite(message.text());
+            if (!clean.equals(message.text())) {
+                log.info("Rewrote Qwen tool call text: {} chars of text left", clean.length());
+                message = !message.hasToolExecutionRequests() ? AiMessage.from(clean)
+                        : clean.isBlank() ? AiMessage.from(message.toolExecutionRequests())
+                        : AiMessage.from(clean, message.toolExecutionRequests());
+                response = dev.langchain4j.model.output.Response.from(message, response.tokenUsage(), response.finishReason());
+            }
+        }
         if (message == null || !DsmlToolCalls.mayContain(message.text())) return response;
         // 同一条消息已有原生调用：正文里的 DSML 只是回声，剥掉、不还原，免得同一调用执行两遍
         DsmlToolCalls.Rewritten r = message.hasToolExecutionRequests()
@@ -1376,6 +1388,9 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
         private java.util.Set<String> offeredTools = java.util.Set.of();
         /** DeepSeek 写进正文的 DSML 工具调用：流式时整块扣住，不给用户看协议原文（dev-board#2224）。 */
         private DsmlToolCalls.StreamFilter dsml = new DsmlToolCalls.StreamFilter(java.util.Set.of());
+
+        /** Qwen 模板写进正文的调用，同样整块扣住（dev-board#2867）。 */
+        private final QwenToolCalls.StreamFilter qwen = new QwenToolCalls.StreamFilter();
 
         void offerTools(List<ToolSpecification> specs) {
             java.util.Set<String> names = new java.util.HashSet<>();
@@ -1506,7 +1521,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 Delta delta = choices.get(0).delta();
                 if (delta != null && delta.content() != null) {
                     if (!delta.content().isEmpty()) sawContent = true;
-                    String visible = dsml.feed(delta.content());
+                    String visible = qwen.feed(dsml.feed(delta.content()));
                     // 扣下的 DSML 也是模型在出的真字节：报给看门狗，长参数不被当成断供
                     if (visible.length() < delta.content().length() && reasoningHandler != null) {
                         reasoningHandler.onToolCallDelta();
@@ -1584,7 +1599,7 @@ public final class OpenRouterStreamingChatModel implements StreamingChatLanguage
                 handler.onError(new EmptyResponseException(reportedUsage));
                 return;
             }
-            String held = dsml.finish();
+            String held = qwen.feed(dsml.finish()) + qwen.finish();
             if (!held.isEmpty()) handler.onNext(held);
             if (response != null) response = withDsmlCalls(response, offeredTools);
             if (response == null || response.content() == null
