@@ -4,7 +4,7 @@
 
 ## 跨文件读写：窗格心跳、跨文档写入与修订记录（2026-09-18，dev-board#717-720）
 
-spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。一句话：A 文档窗格里的 AI 能读别的文件（另一个打开的文档 / 桌面端项目 / 云端项目 / 官方案件库 / 关联的 git 仓库），也能改**另一个打开着的**文档——但痕迹必须落在**被改的那份文档自己的窗格**里。后端那一半（`ref_*` 四个工具、五个来源、`PaneRegistry`、`executeOnPane`）见 ref/ai-chat/reference-sources.md「参考来源工具 ref_*」节；桌面端那一半见 mobile-sync.md「桌面端常连与参考读取」节。
+spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。一句话：A 文档窗格里的 AI 能读别的文件（另一个打开的文档 / 桌面端项目 / 云端项目 / 官方案件库 / 关联的 git 仓库），也能改**另一个打开着的**文档——但痕迹必须落在**被改的那份文档自己的窗格**里。后端那一半（`ref_*` 四个工具、五个来源、`PaneRegistry`、`executeOnPane`）见 ref/ai-chat/reference-sources.md「参考来源工具 ref_*」节；桌面端那一半见 ref/mobile-sync/desktop-reference.md「桌面端常连与参考读取」节。
 
 ### 关键文件（新增）
 

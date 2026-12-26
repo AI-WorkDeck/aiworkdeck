@@ -12,7 +12,7 @@ env `AWD_TRANSFER_BILLING_SECRET` 恒定时间比较（未配恒 404）+ nginx `
 return 404 兜底，云后端从 127.0.0.1 直连 Next。云侧唯一出口
 `service/mobile/TransferBillingClient`（DISABLED/UNAVAILABLE/NO_CREDITS 三 Kind，
 失败绝不免费放行）。**没有新增 ledger kind**（service_spend + meta.service=transfer）。
-细节见 mobile-sync.md「跨设备文件传输」节与官网仓 DEPLOY.md §7.4。
+细节见 ref/mobile-sync/file-transfer.md「跨设备文件传输」节与官网仓 DEPLOY.md §7.4。
 
 ## 窄权限内部口第三条：同事名录（2026-09-10，dev-board#550 #551）
 

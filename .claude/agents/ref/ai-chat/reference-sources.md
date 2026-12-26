@@ -4,7 +4,7 @@
 
 ## 参考来源工具 ref_*（2026-09-18，dev-board#717-720）
 
-spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。Office/WPS 任务窗格的会话多了四个工具：读别的文件、改**另一个打开着的**文档。插件那一侧（心跳、`read_for_reference`、修订记录）见 ref/office-addin/cross-doc.md「跨文件读写」节；桌面端那一侧见 mobile-sync.md「桌面端常连与参考读取」节。
+spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。Office/WPS 任务窗格的会话多了四个工具：读别的文件、改**另一个打开着的**文档。插件那一侧（心跳、`read_for_reference`、修订记录）见 ref/office-addin/cross-doc.md「跨文件读写」节；桌面端那一侧见 ref/mobile-sync/desktop-reference.md「桌面端常连与参考读取」节。
 
 ### 关键文件
 
@@ -25,7 +25,7 @@ spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md`。Office/WPS
 | `ref_list` | `query`（文件名关键字，可空）、`source`（`open`/`desk`/`cloud`/`case`/`git`，可空 = 全部） | 每行一条 `ref \| source \| path[ \| host][ \| openable]`，总数 ≤100 |
 | `ref_read` | `ref`、`locator`（可空） | 纯文本，≤200,000 字符，截断标注 `...(截断)` |
 | `ref_edit` | `ref`（必须 `open:`）、`command`、`argsJson` | 把 office_* 命令下发到那个文档自己的窗格 |
-| `ref_open` | `ref`（必须 `desk:` 且 LIST 标了 `openable`） | 请桌面端用系统默认程序打开该文件，**只限文档类扩展名**（见 mobile-sync.md 地雷 12b） |
+| `ref_open` | `ref`（必须 `desk:` 且 LIST 标了 `openable`） | 请桌面端用系统默认程序打开该文件，**只限文档类扩展名**（见 ref/mobile-sync/desktop-reference.md 地雷 12b） |
 
 - **ref 是不透明串，模型只复制不构造**：`open:<paneId>` / `desk:<deviceId>:<projectKey>:<path>` / `cloud:<fileId>` / `case:<remoteProjectId>:<path>` / `git:<repoLinkId>:<path>`。`desk:` 的 path 可含 `:`，**只按前两个 `:` 切**（`DesktopSource.split`）；`case:` / `git:` 只按第一个切。
 - **userId / projectId / conversationId 由 ToolRegistry 的 `SERVER_CONTEXT_PARAMS` 强制注入**，模型传的同名值一律被覆盖——否则拿别人的会话或项目当参考来源就是一行参数的事。
