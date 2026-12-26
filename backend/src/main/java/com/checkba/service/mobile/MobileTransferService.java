@@ -328,7 +328,7 @@ public class MobileTransferService {
         return Map.of("fileId", record.getId(), "name", record.getName());
     }
 
-    /** 把拉取到的内容放进当天的文件夹并登记；失败时只删自己放上去的。 */
+    /** 把拉取到的内容放进当天的文件夹并登记；放好以后只登记，不再删。 */
     private ProjectFile landPulled(Long projectId, Long dayId, String dateStr, String name, MobileTransferRequest row,
                                    InputStream content, Long userId) throws IOException {
         StorageService store = storageServiceFactory.getStorageService();
@@ -355,17 +355,9 @@ public class MobileTransferService {
             }
             store.moveNew(temp, place.filePath());
             moved = true;
-            try {
-                return projectFileService.registerFile(projectId, dayId, place.name(), extractExtension(name),
-                        row.getFileSize(), place.filePath(), meta, userId);
-            } catch (RuntimeException e) {
-                try {
-                    if (MobileRelayClientService.holds(store, place.filePath(), received)) store.delete(place.filePath());
-                } catch (RuntimeException again) {
-                    e.addSuppressed(again);
-                }
-                throw e;
-            }
+            // 登记失败也不删：同一份的另一次保存可能已经登记了它；留下的重试时直接登记
+            return projectFileService.registerFile(projectId, dayId, place.name(), extractExtension(name),
+                    row.getFileSize(), place.filePath(), meta, userId);
         } finally {
             if (!moved) {
                 try {

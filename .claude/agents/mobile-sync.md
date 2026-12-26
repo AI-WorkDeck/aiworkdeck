@@ -391,7 +391,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   两个 env，未配=DISABLED 可读拒绝，绝不免费放行）。
 - 两条链路：**拉取**（LIST PENDING→DONE 出清单；PULL 建行即扣费 PENDING→B 上传 STAGED→A
   save-to-project 落云项目「跨设备文件/日期/名+requestId前8位」DELIVERED，字节先落盘后
-  登记的顺序红线同 landAndAck，位置被占就加编号另存，再调靠 `metaJson.mobilePullId` = requestId 认（dev-board#2862）；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
+  登记的顺序红线同 landAndAck，位置被占就加编号另存；放好后登记失败也不删，那份可能已被并发的另一次保存登记，重试时按内容认领；再调靠 `metaJson.mobilePullId` = requestId 认（dev-board#2862）；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
   （PUSH 建行即扣费+从云项目文件复制入 blob STAGED→B 落盘「跨设备文件/日期/名-t<id>」
   +ack DELIVERED，B 可离线；重收靠 `metaJson.mobileTransferId` 认，跨天、改名、删进回收站都不另存）。FAILED/EXPIRED/cancel 一律退款（幂等键 xferrf-requestId，
   失败留 refundedAt 空由每小时 TTL 清扫重试）；TTL：LIST 10 分钟/PULL PENDING 24h/

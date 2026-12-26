@@ -321,7 +321,7 @@ class MobileTransferServiceTest {
     }
 
     @Test
-    @DisplayName("save-to-project：登记失败时只删自己放上去的，原有的与中转原件都在，重试能存下")
+    @DisplayName("save-to-project：登记失败时已放好的、原有的与中转原件都在，重试能存下")
     void saveToProjectFailedRegistrationKeepsEverythingElse() throws Exception {
         MobileTransferRequest row = stagedPull();
         Long projectId = newProject(USER_A, "占位-登记失败").getId();
@@ -335,9 +335,32 @@ class MobileTransferServiceTest {
         assertThrows(IllegalStateException.class, () -> service.saveToProject(USER_A, row.getId(), projectId));
         reset(projectFileServiceSpy);
         assertEquals(List.of(true), placed, "the file was in place when the registration failed");
-        assertFalse(storageFactory.getStorageService().exists(numbered), "no unregistered copy is left behind");
+        assertEquals(new String(PULLED, StandardCharsets.UTF_8), stored(numbered),
+                "another save may already have registered this file, so it must stay");
         assertEquals("STAGED", transferRepository.findById(row.getId()).orElseThrow().getStatus());
         assertSavedBeside(row, projectId, held);
+    }
+
+    @Test
+    @DisplayName("save-to-project：登记失败留下的那份，重试时直接登记，不多出一份")
+    void saveToProjectRetryRegistersWhatTheFailedSaveLeft() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        Long projectId = newProject(USER_A, "登记失败-重试").getId();
+        List<String> placed = new java.util.ArrayList<>();
+        doAnswer(call -> {
+            placed.add(call.getArgument(5));
+            throw new IllegalStateException("registration refused");
+        }).when(projectFileServiceSpy).registerFile(anyLong(), any(), anyString(), any(), any(), anyString(), any(), anyLong());
+        assertThrows(IllegalStateException.class, () -> service.saveToProject(USER_A, row.getId(), projectId));
+        reset(projectFileServiceSpy);
+        assertEquals(1, placed.size());
+        assertEquals(new String(PULLED, StandardCharsets.UTF_8), stored(placed.get(0)));
+        Map<String, Object> result = service.saveToProject(USER_A, row.getId(), projectId);
+        List<ProjectFile> files = projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+        assertEquals(1, files.size());
+        assertEquals(result.get("fileId"), files.get(0).getId());
+        assertEquals(placed.get(0), files.get(0).getFilePath());
     }
 
     @Test
