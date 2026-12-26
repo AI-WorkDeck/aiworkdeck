@@ -5,6 +5,7 @@ package com.checkba.service.writing;
 
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.ai.CancellableStreamingChatModel;
+import com.checkba.service.ai.OpenRouterStreamingChatModel;
 import com.checkba.service.ai.ChatModelFactory;
 import com.checkba.service.ai.TokenUsageService;
 import com.checkba.service.ai.own.OwnAiAccounts;
@@ -193,12 +194,57 @@ class WritingSuggestionOwnAiTest {
         assertEquals(List.of("claude-opus-5-6", "claude-haiku-5-5"), routing.automaticReviewModels());
     }
 
+    /** The account can be switched while a suggestion is running; its usage stays with the account that ran it. */
+    @Test
+    void usageFollowsTheAccountThatStartedTheAutomaticSuggestion() {
+        for (boolean startedOnOwn : new boolean[]{true, false}) {
+            OwnAiRouting routing = mock(OwnAiRouting.class);
+            java.util.concurrent.atomic.AtomicBoolean own = new java.util.concurrent.atomic.AtomicBoolean(startedOnOwn);
+            when(routing.active()).thenAnswer(inv -> own.get());
+            when(routing.modelFor(null)).thenReturn("m-a");
+            when(routing.automaticReviewModels()).thenReturn(List.of("m-a", "m-b"));
+            CancellableStreamingChatModel gen = stubModel("m-a", "{}", new ArrayList<>(), () -> own.set(!startedOnOwn));
+            CancellableStreamingChatModel other = stubModel("m-b", "{}", new ArrayList<>());
+            when(routing.streaming(eq("m-a"), any(Duration.class))).thenReturn(gen);
+            when(routing.streaming(eq("m-b"), any(Duration.class))).thenReturn(other);
+            OpenRouterStreamingChatModel officialGen = official(gen);
+            OpenRouterStreamingChatModel officialOther = official(other);
+            when(factory.getAutomaticWritingModel(any(Duration.class))).thenReturn(officialGen);
+            when(factory.getAutomaticWritingReviewModel(any(Duration.class), eq(0))).thenReturn(officialGen);
+            when(factory.getAutomaticWritingReviewModel(any(Duration.class), eq(1))).thenReturn(officialOther);
+            clearInvocations(usage);
+
+            service = new WritingSuggestionService(contexts, factory, usage, JSON, routing);
+            service.start(1L, 10L, new WritingSuggestionService.Input("autocomplete", snapshot.request()));
+            service.close();
+
+            assertEquals(!startedOnOwn, own.get(), "the switch must have happened mid-request");
+            verify(usage, times(startedOnOwn ? 0 : 1)).recordUsage(any(), any(), eq("m-a"), any(), any());
+        }
+    }
+
+    /** The official factory returns the concrete class, so the stub has to be one too. */
+    private static OpenRouterStreamingChatModel official(CancellableStreamingChatModel to) {
+        OpenRouterStreamingChatModel m = mock(OpenRouterStreamingChatModel.class);
+        when(m.modelName()).thenAnswer(inv -> to.modelName());
+        when(m.generateCancellable(any(), anyInt(), any())).thenAnswer(inv -> {
+            to.generateForBlocking(inv.getArgument(0), null, inv.getArgument(1), inv.getArgument(2));
+            return null;
+        });
+        return m;
+    }
+
     private static CancellableStreamingChatModel stubModel(String name, String output, List<String> recorder) {
+        return stubModel(name, output, recorder, () -> {});
+    }
+
+    private static CancellableStreamingChatModel stubModel(String name, String output, List<String> recorder, Runnable before) {
         return new CancellableStreamingChatModel() {
             @Override public String modelName() { return name; }
             @Override public Runnable generateWithCanceller(List<ChatMessage> m, List<ToolSpecification> t, StreamingResponseHandler<AiMessage> h) { return () -> {}; }
             @Override public Runnable generateForBlocking(List<ChatMessage> m, List<ToolSpecification> t, Integer maxTokens, StreamingResponseHandler<AiMessage> h) {
                 recorder.add(name);
+                before.run();
                 h.onComplete(Response.from(AiMessage.from(output), new TokenUsage(10, 10)));
                 return () -> {};
             }

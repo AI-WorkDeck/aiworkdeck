@@ -140,6 +140,16 @@ public enum OwnAiProvider {
         return defaultAuxModel;
     }
 
+    /** Whether this provider can generate images directly in 0.100.0 (only OpenRouter). */
+    public boolean hasImageModel() {
+        return this == OPENROUTER;
+    }
+
+    /** Returns true only for known providers with image generation support; subscription plans and unknown IDs return false. */
+    public static boolean hasImageModel(String providerId) {
+        return fromId(providerId).map(OwnAiProvider::hasImageModel).orElse(false);
+    }
+
     public List<ModelOption> models() {
         if (this == OPENROUTER) {
             return Arrays.stream(AllowedModels.values())

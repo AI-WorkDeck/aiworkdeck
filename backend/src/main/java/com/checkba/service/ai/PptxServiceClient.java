@@ -1078,20 +1078,6 @@ public class PptxServiceClient {
     }
 
     /**
-     * 修改大纲（无模型配置，已废弃）
-     *
-     * @param projectId 项目 ID
-     * @param userRequirement 用户修改要求
-     * @param language 输出语言
-     * @return 修改后的页面列表
-     * @deprecated 推荐使用 {@link #refineOutline(String, String, String, ModelConfig)} 每次显式传递模型配置
-     */
-    @Deprecated
-    public JSONObject refineOutline(String projectId, String userRequirement, String language) {
-        return refineOutline(projectId, userRequirement, language, null);
-    }
-
-    /**
      * 修改大纲（每次显式携带模型配置，确保切换账户后立即使用新账户）
      *
      * @param projectId 项目 ID

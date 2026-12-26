@@ -18,7 +18,7 @@ from werkzeug.utils import secure_filename
 
 from models import db, Project, Page, Task, ReferenceFile
 from services import ProjectContext, FileService
-from services.ai_service_manager import get_ai_service, set_active_model_config
+from services.ai_service_manager import get_ai_service
 from services.task_manager import (
     task_manager,
     generate_descriptions_task,
@@ -394,9 +394,8 @@ def generate_outline(project_id):
         data = request.get_json() or {}
         language = data.get('language', current_app.config.get('OUTPUT_LANGUAGE', 'zh'))
 
-        # [checkba] 主后端下发的模型配置：先记为进程级口径（后续无参调用点也能用），再取服务
+        # [checkba] 主后端下发的模型配置，只对本次请求有效
         model_config = data.get('model_config')
-        set_active_model_config(model_config)
         ai_service = get_ai_service(model_config=model_config)
 
         # Get reference files content and create project context
@@ -653,9 +652,8 @@ def generate_descriptions(project_id):
         db.session.add(task)
         db.session.commit()
 
-        # [checkba] 主后端下发的模型配置（描述阶段在线程池里逐页调用，进程级口径同样要记）
+        # [checkba] 主后端下发的模型配置（描述阶段在线程池里逐页调用，用的就是这里取好的服务）
         model_config = data.get('model_config')
-        set_active_model_config(model_config)
         ai_service = get_ai_service(model_config=model_config)
 
         # Get reference files content and create project context
@@ -765,7 +763,6 @@ def generate_images(project_id):
 
         # [checkba] 主后端下发的模型配置（图片阶段的 image_model 就是从这里来的）
         model_config = data.get('model_config')
-        set_active_model_config(model_config)
         ai_service = get_ai_service(model_config=model_config)
 
         # 合并额外要求和风格描述

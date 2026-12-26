@@ -48,7 +48,6 @@ def test_get_ai_service_uses_switched_account_and_never_reuses_previous(monkeypa
     cfg_a = _account_config("sk-account-A-fake", "https://api.deepseek.com", "deepseek-v4-pro", "deepseek-flash")
     cfg_b = _account_config("sk-account-B-fake", "https://openrouter.ai/api/v1", "deepseek/deepseek-v4-pro", "qwen/qwen3.7-flash")
 
-    ai_service_manager.set_active_model_config(cfg_a)
     svc_a = ai_service_manager.get_ai_service(model_config=cfg_a)
     assert svc_a.text_provider.api_key == "sk-account-A-fake"
     assert svc_a.text_provider.model == "deepseek-v4-pro"

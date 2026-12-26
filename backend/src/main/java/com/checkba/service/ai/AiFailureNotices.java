@@ -53,15 +53,15 @@ public final class AiFailureNotices {
         com.checkba.service.ai.own.OwnAiException own = LlmErrorClassifier.findOwnAi(err);
         if (own != null) {
             return switch (own.reason()) {
-                case NO_KEY, INVALID_KEY, NO_ACCESS, SIGNED_OUT -> "modelKeyInvalid";
-                case REGION -> "regionBlocked";
-                case NO_BALANCE, USAGE_LIMIT -> "quotaExhausted";
                 case RATE_LIMITED -> "rateLimited";
                 case BUSY -> "serverError";
                 case UNREACHABLE -> "networkUnreachable";
                 case CONTEXT -> "contextOverflow";
                 case MODEL_UNAVAILABLE -> "modelUnavailable";
-                case NOT_READY, NOT_INSTALLED, OUTDATED, BROKEN, REFUSED, OTHER -> "unknown";
+                // The texts for a bad key, an empty balance and a blocked region tell people to use the official AI, and
+                // the quota key means "the official balance ran out" to assignments and the phone. None is true here.
+                case NO_KEY, INVALID_KEY, NO_ACCESS, REGION, NO_BALANCE, NOT_READY,
+                        SIGNED_OUT, USAGE_LIMIT, NOT_INSTALLED, OUTDATED, BROKEN, REFUSED, OTHER -> "unknown";
             };
         }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);

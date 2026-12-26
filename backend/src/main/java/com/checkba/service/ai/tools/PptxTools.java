@@ -90,6 +90,24 @@ public class PptxTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Value("${security.local-mode:false}")
     private boolean localMode;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OwnAiRouting ownAiRouting;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.own.OfficialImagePermits officialImagePermits;
+
+    private String currentConversationIdForOfficialPermit() {
+        ToolContext ctx = ToolContextHolder.get();
+        if (ctx != null && ctx.conversationId() != null && !ctx.conversationId().isBlank()) {
+            return ctx.conversationId();
+        }
+        return editorBridgeService.getCurrentConversationId();
+    }
+
+    private String activeOwnProviderId() {
+        return ownAiRouting == null ? "" : ownAiRouting.activeProviderId();
+    }
+
     /** 生成时的输出语言（zh/en/ja）：只补缺的页时照它出图，不退回中文。 */
     static final String LANGUAGE_META = "pptxLanguage";
 
@@ -239,6 +257,17 @@ public class PptxTools implements AgentToolComponent {
         
         log.info("Tool: pptx_generate called (UI Interceptor), topic={}", LogSafe.chars(topic));
 
+        String officialPermit = null;
+        if (com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting)) {
+            officialPermit = com.checkba.service.ai.own.OfficialImageConfirmation.takeApprovedPermit(
+                    currentConversationIdForOfficialPermit(),
+                    com.checkba.service.ai.own.OfficialImagePermits.Action.DECK);
+            if (officialPermit == null || officialPermit.isBlank()) {
+                return "Error: " + com.checkba.service.ai.own.OfficialImageConfirmation.nonInteractiveRefusal(
+                        activeOwnProviderId());
+            }
+        }
+
         // 组件没装就不要先弹生成配置弹窗：用户填完一堆选项才发现没引擎是最糟的顺序
         String prompt = promptComponentIfMissing("pptx_generate");
         if (prompt != null) return prompt;
@@ -253,8 +282,8 @@ public class PptxTools implements AgentToolComponent {
         params.put("language", language);
         params.put("modelId", modelId);
         
-        // 发送 SSE 唤起 UI
-        editorBridgeService.sendPptConfigAction(params);
+        // 发送 SSE 唤起 UI（官方生图许可仅经此事件传递，不进日志）
+        editorBridgeService.sendPptConfigAction(params, officialPermit);
         
         return "已唤起 PPT 生成配置界面，请在界面上选择生成选项（可编辑版/纯图片版）并确认。等待用户操作...";
     }
@@ -618,6 +647,10 @@ public class PptxTools implements AgentToolComponent {
     ) {
         String notIncluded = notIncludedInThisEdition();
         if (notIncluded != null) return notIncluded;
+        if (com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting)) {
+            return "Error: " + com.checkba.service.ai.own.OfficialImageConfirmation.outlineOrEditableRefusal(
+                    activeOwnProviderId());
+        }
         String a = action == null ? "" : action.trim().toLowerCase(java.util.Locale.ROOT);
         if ("create".equals(a)) {
             if (topic == null || topic.isBlank()) return "Error: action=create 需要 topic 参数（PPT 主题）";
@@ -812,7 +845,8 @@ public class PptxTools implements AgentToolComponent {
             cn.hutool.json.JSONObject result = pptxServiceClient.refineOutline(
                     serviceProjectId, 
                     userRequirement, 
-                    language != null ? language : "zh"
+                    language != null ? language : "zh",
+                    buildModelConfig(ToolContextHolder.currentModelId())
             );
             
             cn.hutool.json.JSONArray pages = result.getJSONArray("pages");
@@ -853,6 +887,11 @@ public class PptxTools implements AgentToolComponent {
     ) {
         log.info("Tool: pptx_export_editable called, projectId={}, filename={}, modelId={}", 
                 LogSafe.id(serviceProjectId), LogSafe.chars(filename), LogSafe.chars(modelId));
+
+        if (com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting)) {
+            return "Error: " + com.checkba.service.ai.own.OfficialImageConfirmation.outlineOrEditableRefusal(
+                    activeOwnProviderId());
+        }
 
         // 两个组件缺任一都走不通：先 pptx（导出的宿主服务），再 mineru（版面分析）。
         // 缺组件时不要先去调服务再报错——那条路以前就是「静默降级纯图片」的来源。

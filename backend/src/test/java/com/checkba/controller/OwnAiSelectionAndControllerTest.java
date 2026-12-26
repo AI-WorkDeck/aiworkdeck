@@ -208,6 +208,16 @@ class OwnAiSelectionAndControllerTest {
                 JSON.readTree(missingKey.getResponse().getContentAsString()).path("reason").asText());
         assertEquals(Optional.of(OwnAiProvider.DEEPSEEK), selection.activeProvider());
 
+        // A blank id is a mistake, not "Official AI": it must not change who pays.
+        for (String blank : new String[]{"", "  "}) {
+            mvc.perform(put("/api/ai/own-account/active")
+                            .header("X-Session-Id", adminSession)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"provider\":\"" + blank + "\"}"))
+                    .andExpect(status().isBadRequest());
+            assertEquals(Optional.of(OwnAiProvider.DEEPSEEK), selection.activeProvider());
+        }
+
         mvc.perform(put("/api/ai/own-account/active")
                         .header("X-Session-Id", adminSession)
                         .contentType(MediaType.APPLICATION_JSON)

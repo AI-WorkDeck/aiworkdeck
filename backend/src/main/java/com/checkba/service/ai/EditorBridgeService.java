@@ -731,6 +731,13 @@ public class EditorBridgeService {
      * 发送 PPT 生成配置请求到前端 (UI Interceptor)
      */
     public void sendPptConfigAction(Map<String, Object> configParams) {
+        sendPptConfigAction(configParams, null);
+    }
+
+    /**
+     * 发送 PPT 生成配置请求到前端 (UI Interceptor)，按需附带一次性官方图片许可（绝不进日志）。
+     */
+    public void sendPptConfigAction(Map<String, Object> configParams, String officialPermit) {
         String conversationId = currentConversationId.get();
         if (conversationId == null) {
             log.warn("No conversation ID set, cannot send ppt config action");
@@ -739,8 +746,11 @@ public class EditorBridgeService {
 
         try {
             // Append action type
-            java.util.Map<String, Object> payloadMap = new java.util.HashMap<>(configParams);
+            java.util.Map<String, Object> payloadMap = new java.util.HashMap<>(configParams != null ? configParams : Map.of());
             payloadMap.put("action", "ppt_config_required");
+            if (officialPermit != null && !officialPermit.isBlank()) {
+                payloadMap.put("officialPermit", officialPermit);
+            }
             
             String payload = objectMapper.writeValueAsString(payloadMap);
             

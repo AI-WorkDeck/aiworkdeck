@@ -82,6 +82,10 @@ public class OwnAiRouting {
         return selection.activeProvider();
     }
 
+    public String activeProviderId() {
+        return selection.rawActive();
+    }
+
     public boolean isActivePlan() {
         return selection.activeProvider().map(OwnAiProvider::isPlan).orElse(false);
     }
