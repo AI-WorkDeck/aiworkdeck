@@ -947,7 +947,7 @@ litviz:
 # 国内站（百炼）不读这一段。闭源权重模型族是否提供由 ai.region（下方）与官网 aiRegion 决定（item 302），不再是固定前缀表。
 # 国际站平台通道发给 OpenRouter 的模型请求都带 provider.zdr=true、data_collection=deny；另带 only（下表，按模型）与
 # ignore（中国大陆主机，含模型厂商自家 API）。例外：
-# - 表里没有的模型不带 only，其余三项照带（自动补全审读二 qwen3.8-max、用户另选的模型）；
+# - 表里没有的模型不带 only，其余三项照带（用户另选的模型）；
 # - 反馈分诊、工具预选（Jev）更严：模型不在表里就不发，按各自原来的失败方式退回；尽调参考图在这条通道不提供，不发；
 # - 语音听写：默认模型 mimo 的 only 写在 VoiceDictationService（两家），不带 ignore；换成别的听写模型只看 ai.provider-routing；
 # - 平台地址改成 OpenRouter 与官方中转以外的地址时，这些字段都不带（分诊、工具预选则不发）；

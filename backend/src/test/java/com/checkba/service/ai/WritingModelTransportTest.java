@@ -271,6 +271,12 @@ class WritingModelTransportTest {
             var reasoning = new com.checkba.config.AiReasoningProperties();
             reasoning.setModels(List.of("deepseek/deepseek-v4-flash", "moonshotai/kimi-k3", "qwen/qwen3.8-max"));
             reasoning.setEffortDefault("high"); factory.setReasoningPropertiesForTest(reasoning);
+            if (provider.equals("AWD_CLOUD")) { // Grok 4.3 is only on the platform's model list
+                var catalogue = mock(PlatformModelCatalog.class);
+                when(catalogue.resolve(any())).thenAnswer(i -> i.getArgument(0)); when(catalogue.contains(any())).thenReturn(true);
+                when(platform.availableFor(any())).thenReturn(true);
+                org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogue);
+            }
             for (int stage : new int[]{-1, 0, 1}) {
                 var model = stage < 0 ? factory.getAutomaticWritingModel(Duration.ofSeconds(2))
                         : factory.getAutomaticWritingReviewModel(Duration.ofSeconds(2), stage);
@@ -280,7 +286,7 @@ class WritingModelTransportTest {
                 assertEquals(provider.equals("OPENROUTER") ? "Bearer synthetic-byok" : "Bearer synthetic-platform",auth.get());
                 var request = new ObjectMapper().readTree(body.get());
                 assertEquals(stage < 0 ? "deepseek/deepseek-v4-flash" : stage == 0 ? AllowedModels.KIMI_K3.getModelId()
-                        : AllowedModels.QWEN_3_8_MAX.getModelId(),request.path("model").asText());
+                        : provider.equals("OPENROUTER") ? AllowedModels.QWEN_3_8_MAX.getModelId() : "x-ai/grok-4.3",request.path("model").asText());
                 assertEquals(4096,request.path("max_tokens").asInt());
                 assertEquals(stage <= 0 ? "high" : "low",request.path("reasoning").path("effort").asText());
                 assertFalse(request.path("reasoning").has("enabled"));
