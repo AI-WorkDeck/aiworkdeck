@@ -304,16 +304,34 @@ public final class AssignmentTexts {
         String text = body.stripTrailing(), lower = text.toLowerCase(Locale.ROOT);
         if (text.endsWith(RECEIPT_ZH) || text.endsWith(RECEIPT_TW) || text.endsWith(RECEIPT_EN)
                 || DONE_PHRASES.stream().noneMatch(lower::contains)) return "";
+        return inTextLanguage(text, RECEIPT_ZH, RECEIPT_TW, RECEIPT_EN);
+    }
+
+    private static String inTextLanguage(String text, String inZh, String inTw, String inEn) {
         // 有假名或谚文的是日文、韩文，汉字再多也用英文
-        if (text.chars().anyMatch(c -> c >= 0x3040 && c <= 0x30FF || c >= 0xAC00 && c <= 0xD7AF)) return RECEIPT_EN;
+        if (text.chars().anyMatch(c -> c >= 0x3040 && c <= 0x30FF || c >= 0xAC00 && c <= 0xD7AF)) return inEn;
         // 汉字与拉丁字母比多少：英文正文里夹几个中文文件名仍算英文，很短的中文正文也算中文
         long zh = text.chars().filter(c -> c >= 0x4E00 && c <= 0x9FFF).count();
         long latin = text.chars().filter(c -> c < 128 && Character.isLetter(c)).count();
-        if (zh * 4 <= latin) return RECEIPT_EN;
+        if (zh * 4 <= latin) return inEn;
         // 繁体字多于简体字的正文用繁体
         long tw = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(ZhHantConverter::looksTraditional).count();
         long cn = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(s -> !ZhHantConverter.toTraditional(s).equals(s)).count();
-        return tw > cn ? RECEIPT_TW : RECEIPT_ZH;
+        return tw > cn ? inTw : inZh;
+    }
+
+    /**
+     * 结果里有文件里找不到的违约金、利息金额时给律师的那一句（dev-board#2810），句末点出最多三个金额。用哪种语言看 text。
+     * 只进回报与对话，**绝不写进草稿文件或修订建议的改动**：那些律师可能直接发出去。
+     */
+    public static String lateChargeNotice(String text, java.util.List<String> named) {
+        boolean more = named.size() > 3;
+        java.util.List<String> shown = more ? named.subList(0, 3) : named;
+        String zh = "（指：" + String.join("、", shown) + (more ? "等）" : "）");
+        return inTextLanguage(text, "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。" + zh,
+                "文中有的違約金或利息金額，在能讀到的文件裡沒有找到，可能是 AI 算的，請核對後再用。" + zh,
+                "Some penalty or interest amounts were not found in the files that could be read and may have been calculated by AI. Please check them before use."
+                        + " (Amounts: " + String.join("; ", shown) + (more ? "; and others.)" : ".)"));
     }
 
     /** 「未能读取：丁，本稿未包含其内容。」 */

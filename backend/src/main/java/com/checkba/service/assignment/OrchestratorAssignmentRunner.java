@@ -97,6 +97,11 @@ class OrchestratorAssignmentRunner implements AssignmentRunner {
     }
 
     @Override
+    public java.util.NavigableSet<java.math.BigDecimal> givenAmounts(AssistantAssignmentRun run) {
+        return com.checkba.service.ai.FileReadLedger.given(run.getConversationId());
+    }
+
+    @Override
     public com.checkba.service.ai.FileReadLedger.Reads fileReads(AssistantAssignmentRun run) {
         return com.checkba.service.ai.FileReadLedger.of(run.getConversationId());
     }

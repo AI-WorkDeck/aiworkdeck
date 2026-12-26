@@ -276,6 +276,12 @@ public class ProjectAiMessageService {
      */
     public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
                                        String content, String reasoning, String notice) {
+        return upsertAssistantMessage(projectIdStr, userId, conversationId, existingMessageId, content, reasoning, notice, null);
+    }
+
+    /** 同上，另带金额提醒那一句（dev-board#2810，见 {@link ProjectAiMessage#getAmountNote()}）。null = 这一条没有（并清掉旧的）。 */
+    public Long upsertAssistantMessage(String projectIdStr, Long userId, String conversationId, Long existingMessageId,
+                                       String content, String reasoning, String notice, String amountNote) {
         content = assistantStorage(conversationId, content);
         notice = com.checkba.service.ai.AiFailureNotices.mark(
                 notice == null || notice.isBlank() ? null : assistantStorage(conversationId, notice));
@@ -296,6 +302,7 @@ public class ProjectAiMessageService {
                 ProjectAiMessage existing = existingOpt.get();
                 existing.setContent(content);
                 existing.setDisplayContent(notice);
+                existing.setAmountNote(amountNote);
                 if (reasoning != null) existing.setReasoning(reasoning);
                 repository.save(existing);
                 mirror(existing);
@@ -309,6 +316,7 @@ public class ProjectAiMessageService {
         msg.setRole("ASSISTANT");
         msg.setContent(content);
         msg.setDisplayContent(notice);
+        msg.setAmountNote(amountNote);
         msg.setReasoning(reasoning);
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
@@ -609,6 +617,15 @@ public class ProjectAiMessageService {
                                                   String role, String content, String displayContent,
                                                   String sourceChannel, Long sourceMessageId,
                                                   LocalDateTime originalCreatedAt) {
+        return importExternalMessage(projectId, userId, conversationId, role, content, displayContent,
+                sourceChannel, sourceMessageId, originalCreatedAt, null);
+    }
+
+    /** 同上，另带金额提醒那一句（dev-board#2810）。 */
+    public ProjectAiMessage importExternalMessage(Long projectId, Long userId, String conversationId,
+                                                  String role, String content, String displayContent,
+                                                  String sourceChannel, Long sourceMessageId,
+                                                  LocalDateTime originalCreatedAt, String amountNote) {
         if (projectId == null || conversationId == null || sourceMessageId == null) return null;
         if (content == null || content.isBlank()) return null;
         String normalizedRole = role == null ? "" : role.trim().toUpperCase();
@@ -620,6 +637,7 @@ public class ProjectAiMessageService {
             ProjectAiMessage row = existing.get();
             row.setContent(content);
             row.setDisplayContent(displayContent == null || displayContent.isBlank() ? null : displayContent);
+            row.setAmountNote(amountNote);
             return repository.save(row);
         }
 
@@ -635,6 +653,7 @@ public class ProjectAiMessageService {
         msg.setRole(normalizedRole);
         msg.setContent(content);
         msg.setDisplayContent(displayContent == null || displayContent.isBlank() ? null : displayContent);
+        msg.setAmountNote(amountNote);
         msg.setConversationId(conversationId);
         msg.setConversationScope(conversationScopeOf(conversationId));
         msg.setSourceChannel(sourceChannel);
@@ -730,6 +749,7 @@ public class ProjectAiMessageService {
             copy.setContent(m.getContent());
             copy.setDisplayContent(m.getDisplayContent());
             copy.setReasoning(m.getReasoning());
+            copy.setAmountNote(m.getAmountNote());
             copy.setClientRequestId(m.getClientRequestId());
             copy.setConversationId(newConversationId);
             copy.setConversationScope(source.get(0).getConversationScope());

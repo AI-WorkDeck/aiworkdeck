@@ -76,7 +76,9 @@ class AddinConvSyncServiceTest {
         when(outboxRepository.findByUserIdAndSourceMessageId(7L, 1L)).thenReturn(Optional.empty());
         capabilityService.record("conv-1", "office", "excel", "wps");
 
-        service.record(message(1L, 100L, "conv-1"));
+        var message = message(1L, 100L, "conv-1");
+        message.setAmountNote("请核对");
+        service.record(message);
 
         ArgumentCaptor<AddinConvSyncOutbox> captor = ArgumentCaptor.forClass(AddinConvSyncOutbox.class);
         verify(outboxRepository).save(captor.capture());
@@ -86,6 +88,7 @@ class AddinConvSyncServiceTest {
         assertEquals(1L, row.getSourceMessageId());
         assertEquals("wps-excel", row.getSourceChannel());
         assertEquals("你好", row.getContent());
+        assertEquals("请核对", row.getAmountNote());
     }
 
     @Test
