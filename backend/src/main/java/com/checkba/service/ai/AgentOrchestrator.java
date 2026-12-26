@@ -5901,7 +5901,7 @@ public class AgentOrchestrator {
                 }
             }
             if (!guard.assignmentRun && !content.isEmpty()) {
-                String lateCharge = lateChargeNotice(conversationId, projectId, said, userVisibleText(content));
+                String lateCharge = lateChargeNotice(conversationId, projectId, guard.opinionInstructions, userVisibleText(content));
                 guard.amountNote = lateCharge.isEmpty() ? null : lateCharge;
             }
             if (!content.isEmpty()) {
