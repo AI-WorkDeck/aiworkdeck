@@ -25,7 +25,7 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
   const mixin = new Function(...Object.keys(deps), source)(...Object.values(deps))
   const chat = {
     text: box, running: false, answer: '', currentConversationId: null,
-    tag: '', composerText: () => chat.tag + chat.text, typedText: () => chat.text, fillComposer: (x) => { chat.text = x; chat.tag = '' }, focusComposer() {},
+    tag: '', composerText: () => chat.tag + chat.text, typedText: () => chat.text, fillComposer: (x) => { chat.text = x; chat.tag = ''; chat.focus++ }, clearComposer: () => { chat.text = ''; chat.tag = '' }, focus: 0, focusComposer() {},
     menuState: () => ({ aiRunning: chat.running, lastAnswer: chat.answer }),
     begin() { chat.currentConversationId = 'c1'; chat.running = true; return page.noteFirstTaskProgress() },
     end(answer) { chat.running = false; chat.answer = answer; return page.noteFirstTaskProgress() },
@@ -63,16 +63,18 @@ test('1: nothing is sent once the user has changed, deleted, sent or left it', a
   const cases = {
     changed: [(page, chat) => { chat.text = 'I act for the Seller' }, 'I act for the Seller'],
     deleted: [(page, chat) => { chat.text = '' }, ''],
-    'another file in front': [(page) => page.openFile({ id: 99, name: 'own.docx' }), PROMPT],
-    'another conversation': [(page, chat) => { chat.currentConversationId = 'old' }, PROMPT],
+    'another file in front': [(page) => page.openFile({ id: 99, name: 'own.docx' }), ''],
+    'another conversation': [(page, chat) => { chat.currentConversationId = 'old' }, ''],
     'sent and stopped by hand': [(page, chat) => { chat.text = ''; chat.begin(); return chat.end('failed') }, ''],
-    'sample closed': [(page) => { page.leftFiles = []; page.currentActiveTab = null }, PROMPT],
+    'another file and own words': [(page, chat) => { page.openFile({ id: 99, name: 'own.docx' }); chat.text = 'mine' }, 'mine'],
+    'sample closed': [(page) => { page.leftFiles = []; page.currentActiveTab = null }, ''],
   }
   for (const [name, [change, text]] of Object.entries(cases)) {
     const w = opening(change)
     await w.page.startFirstTask('contract')
     assert.deepEqual(w.sends(), [], name)
     assert.equal(w.chat.text, text, name)
+    assert.equal(w.chat.focus, 1, `${name}: the cursor stays where the user is working`)
     assert.equal(w.page.firstTaskBusy, false, name)
   }
 })
@@ -96,6 +98,15 @@ test('1: a question about another file while the sample opens is not the sample'
   await w.page.startFirstTask('contract')
   await w.chat.end('finished')
   assert.deepEqual([w.page.firstTask, w.sends().length, w.left().length], [null, 0, 3])
+})
+
+test('1: clearing the chat box empties it without taking the cursor', () => {
+  const vue = readFileSync(new URL('../../src/components/ChatInterface.vue', import.meta.url), 'utf8')
+  const body = vue.match(/const clearComposer = \(\) => \{([\s\S]*?)\n    \}/)[1]
+  let focused = 0, synced = 0
+  const richInput = { value: { textContent: 'x', focus: () => focused++ } }, inputPrompt = { value: 'x' }
+  new Function('richInput', 'inputPrompt', 'syncContextFilesWithInlineTags', body)(richInput, inputPrompt, () => synced++)
+  assert.deepEqual([richInput.value.textContent, inputPrompt.value, focused, synced], ['', '', 0, 1])
 })
 
 test('2: the other samples stay within reach, after a result and after a failure', async () => {

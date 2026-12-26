@@ -97,7 +97,12 @@ export default {
       if (shown) chat.fillComposer(prompt)
       const ready = await this.editorReadyFor(task)
       if (this.firstTask !== task || task.sawRun) return // left, closed, or already sent by hand
-      if (chat.currentConversationId || !this.sampleInFront(task)) { this.firstTask = null; return } // moved on
+      if (chat.currentConversationId || !this.sampleInFront(task)) { // moved on
+        // The unsent request would go to whatever file is in front now
+        if (shown && chat.composerText() === prompt) chat.clearComposer()
+        this.firstTask = null
+        return
+      }
       if (shown && chat.composerText() !== prompt) return // changed or deleted: theirs to send
       if (!ready) {
         this.settleFirstTask(task, false)

@@ -5722,6 +5722,13 @@ export default {
     if (props.assistantMode) currentModeId.value = ALL_MODES[0].id
     // 助理页：把一句话填进输入框（交办示例、切走再回来的草稿），以及取回还没发的字
     const fillComposer = (text) => applyRecall(String(text || ''))
+    // 只清空，不抢光标：用户可能正在文档里打字
+    const clearComposer = () => {
+      if (!richInput.value) return
+      richInput.value.textContent = ''
+      inputPrompt.value = ''
+      syncContextFilesWithInlineTags()
+    }
     const composerText = () => (richInput.value ? String(richInput.value.innerText || '').trim() : '')
     // 用户自己写的字：不含「@文件」标签
     const typedText = () => [...(richInput.value?.querySelectorAll('.context-tag-inline') || [])]
@@ -5731,7 +5738,7 @@ export default {
 
     // Expose methods for parent ref access
     expose({
-      fillComposer, composerText, typedText,
+      fillComposer, clearComposer, composerText, typedText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
       startNewChat, menuSetMode, menuStop, menuState,
