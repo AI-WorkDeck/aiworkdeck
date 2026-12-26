@@ -671,6 +671,7 @@ export default {
     "errPlanSignInTimeout": "Waiting for browser sign-in timed out. Please try again.",
     "errPlanStatusCheckFailed": "Could not check the latest sign-in status right now; keeping the previous status. Click \"Recheck\" to try again.",
     "errPlanBusy": "This plan is busy right now. Please wait a moment.",
+    "errPlanSignOutFailed": "Could not sign out. Please try again.",
     "errPlanSignOutPartial": "Switched to {target}, but {provider} could not be signed out yet. Click Sign out once more.",
   },
 }

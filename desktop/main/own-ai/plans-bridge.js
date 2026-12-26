@@ -3,7 +3,10 @@
 // plans-bridge.js — coordinates ChatGPT / Claude plan CLI status, sign-in, and delivery to the owned backend (dev-board#2863).
 //
 // Emails and plan names stay inside the desktop process and settings UI; PUT /api/desktop/own-ai/plans carries only
-// `{ command, env, batch, home, version, state }` and never any email, token, or user content.
+// `{ command, env, batch, home, version, state }` per plan, plus `restart` (plans that were just signed in to), and
+// never any email, token, or user content.
+const fsp = require('node:fs/promises')
+const { PLAN_PROVIDERS, getPlanHomeDir, isPlanProvider } = require('./plan-programs')
 const { createPlanSignInManager } = require('./plan-sign-in')
 
 const PLANS_ROUTE = '/api/desktop/own-ai/plans'
@@ -18,97 +21,183 @@ const PLAN_REPORTED_CODES = Object.freeze([
   'unknown-provider',
 ])
 
+function fail(code) {
+  return Object.assign(new Error(`own AI plan: ${code}`), { code })
+}
+
 function createOwnAiPlansBridge({
   dataDir,
   control,
   openExternal,
   appVersion = '0.0.0',
   retryDelayMs = 1000,
+  statusWaitMs = 3000, // how long the settings page waits for a first check before it shows "checking"
   signInManager = null,
   signInOptions = {},
 } = {}) {
   let delivered = false
-  let probedOnce = false
-  let initialProbing = false
-  let initialProbePromise = null
+  let dirty = false // something changed that has not been handed over yet
+  let holding = 0 // backendReady() makes one delivery for all its checks
+  let disposed = false
   let deliverQueue = Promise.resolve()
+  const checks = new Map() // provider -> the check now running
+  const checked = new Set() // providers looked at since the app started
+  const waitingSignIns = new Map() // provider -> { cancelled } while a sign-in waits for a running check
+  const restart = new Map() // provider -> token; signed in to again, the backend must end its old process
 
-  const serializeDelivery = (run) => {
-    const next = deliverQueue.then(run, run)
+  const manager = signInManager || createPlanSignInManager({
+    dataDir,
+    openExternal,
+    appVersion,
+    ...signInOptions,
+    onStateChange: async (provider, { reason } = {}) => {
+      dirty = true
+      if (reason === 'sign_in') restart.set(provider, {})
+      if (reason !== 'recheck') {
+        checked.add(provider)
+        await rememberSignIn(provider, reason)
+      }
+      await deliverIfNeeded()
+    },
+  })
+
+  // An empty file next to the plan's private folder says "this user signed in to this plan". App start looks only at
+  // those plans, so nobody else has Codex or Claude Code started for them. It holds no account information.
+  const markerPath = (provider) => `${getPlanHomeDir(dataDir, provider)}.signed-in`
+  async function rememberSignIn(provider, reason) {
+    if (!dataDir) return
+    const plan = manager.getPlansStatus()[provider]
+    try {
+      if (plan.signedIn) await fsp.writeFile(markerPath(provider), '', { mode: 0o600 })
+      else if (reason === 'sign_out' || (plan.program === 'ok' && plan.authStatus !== 'unknown')) {
+        await fsp.rm(markerPath(provider), { force: true })
+      }
+    } catch { /* the next look at the settings page finds the plan again */ }
+  }
+  async function wasSignedIn(provider) {
+    if (!dataDir) return false
+    try {
+      await fsp.access(markerPath(provider))
+      return true
+    } catch (err) {
+      return err?.code !== 'ENOENT'
+    }
+  }
+
+  const deliverPlans = () => {
+    const next = deliverQueue.then(async () => {
+      if (disposed) return false
+      delivered = false
+      dirty = false
+      const sent = [...restart]
+      const payload = manager.getBackendPayload()
+      if (sent.length) payload.restart = sent.map(([provider]) => provider)
+      const response = await control('PUT', PLANS_ROUTE, payload)
+      delivered = response?.status === 204 || response?.status === 200
+      if (delivered) for (const [provider, token] of sent) if (restart.get(provider) === token) restart.delete(provider)
+      return delivered
+    })
     deliverQueue = next.catch(() => {})
     return next
   }
 
-  let manager = signInManager
-  const deliverPlans = () =>
-    serializeDelivery(async () => {
-      delivered = false
-      const payload = manager.getBackendPayload()
-      const response = await control('PUT', PLANS_ROUTE, payload)
-      delivered = response?.status === 204 || response?.status === 200
-      return delivered
-    })
-
-  if (!manager) {
-    manager = createPlanSignInManager({
-      dataDir,
-      openExternal,
-      appVersion,
-      ...signInOptions,
-      // INTERFACE-PLANS §4: deliver after every sign-in (even when payload matches), sign-out, or changed recheck.
-      onStateChange: () => {
-        if (initialProbing) return undefined
-        return deliverPlans()
-      },
-    })
+  /** Nothing half-known is handed over: while a check runs, its end takes care of the delivery. */
+  async function deliverIfNeeded() {
+    if (holding || checks.size || (delivered && !dirty)) return
+    await deliverPlans()
   }
 
-  async function ensureProbed() {
-    if (probedOnce) return
-    if (!initialProbePromise) {
-      initialProbing = true
-      initialProbePromise = manager
-        .recheckAll({ checkAuth: true })
-        .then(() => {
-          probedOnce = true
-        })
-        .finally(() => {
-          initialProbing = false
-          initialProbePromise = null
-        })
+  /** Look at one plan's program and sign-in state; a second caller joins the check already running. */
+  function check(provider) {
+    const running = checks.get(provider)
+    if (running) return running
+    const next = (async () => {
+      try {
+        await manager.recheck(provider)
+        checked.add(provider)
+        await rememberSignIn(provider, 'recheck')
+      } finally {
+        checks.delete(provider)
+      }
+      await deliverIfNeeded()
+    })()
+    checks.set(provider, next)
+    return next
+  }
+
+  const checksSettled = () => Promise.allSettled([...checks.values()])
+
+  function snapshot() {
+    const plans = manager.getPlansStatus()
+    for (const provider of checks.keys()) plans[provider] = { ...plans[provider], checking: true }
+    for (const [provider, ticket] of waitingSignIns) {
+      if (!ticket.cancelled) plans[provider] = { ...plans[provider], signingIn: true }
     }
-    await initialProbePromise
+    // Still checking is not a failed hand-over.
+    return { plans, delivered: delivered || checks.size > 0 }
   }
 
   return {
+    /** What is known right now, without waiting for any program. */
+    snapshot,
     async status() {
-      await ensureProbed()
-      if (!delivered) await deliverPlans()
-      return { plans: manager.getPlansStatus(), delivered }
+      const known = manager.getPlansStatus()
+      for (const provider of PLAN_PROVIDERS) {
+        if (checked.has(provider) || known[provider]?.signingIn || waitingSignIns.has(provider)) continue
+        check(provider).catch(() => {}) // busy or closing: the next look tries again
+      }
+      if (checks.size) {
+        let timer
+        await Promise.race([checksSettled(), new Promise((resolve) => { timer = setTimeout(resolve, statusWaitMs) })])
+        clearTimeout(timer)
+      }
+      await deliverIfNeeded()
+      return snapshot()
     },
     async planSignIn(provider) {
-      await ensureProbed()
-      const plans = await manager.signIn(provider)
-      return { plans, delivered }
+      if (!isPlanProvider(provider)) throw fail('unknown-provider')
+      const waiting = waitingSignIns.get(provider)
+      if (waiting && !waiting.cancelled) throw fail('busy')
+      const ticket = { cancelled: false }
+      waitingSignIns.set(provider, ticket)
+      try {
+        await checks.get(provider)?.catch(() => {})
+      } finally {
+        if (waitingSignIns.get(provider) === ticket) waitingSignIns.delete(provider)
+      }
+      if (!ticket.cancelled) await manager.signIn(provider)
+      return snapshot()
     },
     async planCancelSignIn(provider) {
-      const plans = await manager.cancelSignIn(provider)
-      return { plans, delivered }
+      const waiting = waitingSignIns.get(provider)
+      if (waiting) waiting.cancelled = true
+      await manager.cancelSignIn(provider)
+      return snapshot()
     },
     async planSignOut(provider) {
-      const plans = await manager.signOut(provider)
-      if (!delivered) await deliverPlans()
-      return { plans, delivered }
+      await checks.get(provider)?.catch(() => {})
+      await manager.signOut(provider)
+      await deliverIfNeeded()
+      return snapshot()
     },
     async planRecheck(provider) {
-      const plans = await manager.recheck(provider)
-      probedOnce = true
-      // INTERFACE-PLANS §4: only deliver on recheck if state changed (handled by onStateChange) or never delivered yet.
-      if (!delivered) await deliverPlans()
-      return { plans, delivered }
+      await checks.get(provider)?.catch(() => {})
+      await check(provider)
+      return snapshot()
     },
+    /** Every new backend child starts without plan paths. Only plans this user signed in to are looked at here. */
     async backendReady() {
-      await ensureProbed()
+      delivered = false
+      restart.clear()
+      holding++
+      try {
+        await Promise.all(PLAN_PROVIDERS.map(async (provider) => {
+          if (!checked.has(provider) && await wasSignedIn(provider)) await check(provider).catch(() => {})
+        }))
+        await checksSettled()
+      } finally {
+        holding--
+      }
       for (let attempt = 0; attempt < 3; attempt++) {
         // eslint-disable-next-line no-await-in-loop
         if (await deliverPlans()) return true
@@ -117,7 +206,10 @@ function createOwnAiPlansBridge({
       }
       return false
     },
-    dispose: () => manager.dispose(),
+    dispose: () => {
+      disposed = true
+      return manager.dispose()
+    },
     waitForSignIn: (provider) => manager.waitForSignIn(provider),
     isDelivered: () => delivered,
   }

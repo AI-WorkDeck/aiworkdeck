@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Hết thời gian chờ đăng nhập trên trình duyệt. Vui lòng thử lại.",
     "errPlanStatusCheckFailed": "Hiện chưa kiểm tra được trạng thái đăng nhập mới nhất; trạng thái cũ được giữ nguyên. Hãy bấm \"Kiểm tra lại\" sau.",
     "errPlanBusy": "Gói này hiện đang bận. Vui lòng đợi một chút.",
+    "errPlanSignOutFailed": "Chưa đăng xuất được. Vui lòng thử lại.",
     "errPlanSignOutPartial": "Đã chuyển sang {target}, nhưng chưa đăng xuất xong khỏi {provider}. Hãy bấm Đăng xuất thêm lần nữa.",
   },
 }

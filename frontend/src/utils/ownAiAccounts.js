@@ -217,17 +217,19 @@ export function buildOwnAiRows({
         const meta = PLAN_PROVIDER_META[provider]
         const plan = desktopPlans[provider] || {}
         const back = (backendAccounts && backendAccounts[provider]) || {}
-        const program = ['ok', 'not_installed', 'outdated', 'broken'].includes(plan.program)
+        const known = ['ok', 'not_installed', 'outdated', 'broken'].includes(plan.program)
           ? plan.program
           : 'not_installed'
+        // The desktop answers before a slow first check ends; until then nothing says the program is missing.
+        const program = plan.checking && known !== 'ok' ? 'checking' : known
         const signedIn = program === 'ok' && Boolean(plan.signedIn)
         const signingIn = program === 'ok' && Boolean(plan.signingIn)
         const isActive = activeKnown && active === provider
-        const problem = program !== 'ok' ? program : (isActive && !signedIn ? 'signed_out' : '')
-        const rawResetAt = Number(back.usageLimitResetAt) > 0
-          ? Number(back.usageLimitResetAt)
-          : (Number(plan.usageLimitResetAt) > 0 ? Number(plan.usageLimitResetAt) : 0)
-        const usageLimited = Boolean(back.usageLimited || plan.usageLimited || rawResetAt > 0)
+        const problem = program === 'checking' ? '' : program !== 'ok' ? program : (isActive && !signedIn ? 'signed_out' : '')
+        const reportedResetAt = Number(back.usageLimitResetAt) || Number(plan.usageLimitResetAt) || 0
+        const rawResetAt = reportedResetAt * 1000 > Date.now() ? reportedResetAt : 0
+        // A recovery time that has passed ends the limit, whatever the flag still says.
+        const usageLimited = rawResetAt > 0 || (!(reportedResetAt > 0) && Boolean(back.usageLimited || plan.usageLimited))
         return {
           id: provider,
           provider,

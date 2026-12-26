@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "브라우저 로그인 대기 시간이 초과되었습니다. 다시 시도해 주세요.",
     "errPlanStatusCheckFailed": "최신 로그인 상태를 확인할 수 없어 기존 상태를 유지했습니다. 잠시 후 \"다시 확인\"을 눌러 주세요.",
     "errPlanBusy": "이 요금제는 현재 처리 중입니다. 잠시 기다려 주세요.",
+    "errPlanSignOutFailed": "로그아웃하지 못했습니다. 다시 시도해 주세요.",
     "errPlanSignOutPartial": "{target}(으)로 전환했지만 {provider} 로그아웃이 아직 완료되지 않았습니다. 로그아웃을 한 번 더 눌러 주세요.",
   },
 }

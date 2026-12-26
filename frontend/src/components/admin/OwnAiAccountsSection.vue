@@ -108,6 +108,7 @@
               <view class="own-ai-switch-control">
                 <AwdSwitch
                   :checked="planAutocompleteEnabled"
+                  :disabled="modelSaving"
                   :aria-label="$t('admin.ownAi.planAutocompleteLabel')"
                   @change="onTogglePlanAutocomplete"
                 />
@@ -188,7 +189,7 @@
 
 <script>
 import { host } from '@/services/host.js'
-import { getOwnAiAccount, setOwnAiActive, saveOwnAiModels } from '@/services/api.js'
+import { getOwnAiAccount, setOwnAiActive, saveOwnAiModels, saveOwnAiPlanAutocomplete } from '@/services/api.js'
 import { getCurrentUser } from '@/utils/auth.js'
 import AwdSelect from '@/components/AwdSelect.vue'
 import AwdSwitch from '@/components/AwdSwitch.vue'
@@ -269,6 +270,9 @@ export default {
       if (!this.desktopPlans || typeof this.desktopPlans !== 'object') return false
       return OWN_AI_PLAN_PROVIDERS.some((p) => Boolean(this.desktopPlans[p]?.signingIn))
     },
+    anyPlanChecking() {
+      return this.rows.some((r) => r.program === 'checking')
+    },
     activeOwnRow() {
       if (!this.activeKnown || !this.activeProvider) return null
       return this.rows.find((r) => r.provider === this.activeProvider) || null
@@ -329,14 +333,30 @@ export default {
       const prefs = readWritingPreferences(this.writingStorage(), this.currentUserId(), { isPlan: true })
       this.planAutocompleteEnabled = prefs.planEnabled
     },
-    onTogglePlanAutocomplete(next) {
-      const enabled = Boolean(next)
+    /** Open editors read the choice from this computer; tell them when it changes. */
+    rememberPlanAutocomplete(enabled) {
+      this.planAutocompleteEnabled = enabled
       try {
-        const saved = writeWritingPreferences(this.writingStorage(), this.currentUserId(), { planEnabled: enabled }, { isPlan: true })
-        this.planAutocompleteEnabled = saved.planEnabled
-        uni.$emit?.('awd:writing-preferences-changed', { planEnabled: saved.planEnabled })
-      } catch (_) {
-        this.syncPlanAutocompletePreference()
+        if (readWritingPreferences(this.writingStorage(), this.currentUserId(), { isPlan: true }).planEnabled === enabled) return
+        writeWritingPreferences(this.writingStorage(), this.currentUserId(), { planEnabled: enabled }, { isPlan: true })
+        uni.$emit?.('awd:writing-preferences-changed', { planEnabled: enabled })
+      } catch (_) { /* the backend still holds the choice */ }
+    },
+    /** The backend refuses automatic completion on a plan until it is told otherwise, so it goes first. */
+    async onTogglePlanAutocomplete(next) {
+      if (this.modelSaving || this.busyProvider) return
+      const enabled = Boolean(next)
+      this.beginWrite()
+      this.modelSaving = true
+      this.modelError = ''
+      try {
+        const fresh = await saveOwnAiPlanAutocomplete(enabled)
+        this.rememberPlanAutocomplete(enabled)
+        if (!this._disposed) this.applyBackendSnapshot(fresh)
+      } catch (err) {
+        if (!this._disposed) this.modelError = this.$t(backendReasonToErrorKey(err && err.reason))
+      } finally {
+        if (!this._disposed) this.modelSaving = false
       }
     },
     providerDisplayName(provider) {
@@ -375,12 +395,12 @@ export default {
       return Boolean(
         this.visible
         && this.loaded
-        && (!this.backendReady || this.pendingDelivery || !this.activeKnown || this.anyPlanSigningIn)
+        && (!this.backendReady || this.pendingDelivery || !this.activeKnown || this.anyPlanSigningIn || this.anyPlanChecking)
       )
     },
     schedulePoll() {
       if (this._disposed || this._pollTimer || !this.needsPoll()) return
-      const delay = this.anyPlanSigningIn
+      const delay = this.anyPlanSigningIn || this.anyPlanChecking
         ? Math.max(10, Number(this.planPollIntervalMs) || 1000)
         : Math.max(10, Number(this.pollIntervalMs) || 2500)
       this._pollTimer = setTimeout(() => {
@@ -456,6 +476,7 @@ export default {
       this.activeProvider = data.active || null
       this.backendReady = data.ready !== false
       this.backendAccounts = (data.accounts && typeof data.accounts === 'object') ? data.accounts : {}
+      if (typeof data.planAutocompleteEnabled === 'boolean') this.rememberPlanAutocomplete(data.planAutocompleteEnabled)
       this.$emit('active-changed', {
         active: this.activeProvider,
         ready: this.backendReady,
@@ -763,7 +784,7 @@ export default {
                 }
               )
             } else {
-              this.sectionError = this.$t(desktopCodeToErrorKey(res && res.code))
+              this.sectionError = this.$t(this.removeErrorKey(plan, res && res.code))
             }
           }
           return
@@ -790,13 +811,18 @@ export default {
             )
           } else {
             this.sectionError = this.$t(
-              err && err.reason ? backendReasonToErrorKey(err.reason) : desktopCodeToErrorKey(err && err.code)
+              err && err.reason ? backendReasonToErrorKey(err.reason) : this.removeErrorKey(plan, err && err.code)
             )
           }
         }
       } finally {
         if (!this._disposed) this.busyProvider = ''
       }
+    },
+    /** The desktop has one pair of codes for a program that did not finish; here it was signing out. */
+    removeErrorKey(plan, code) {
+      if (plan && (!code || code === 'sign_in_failed' || code === 'sign_in_timeout')) return 'admin.ownAi.errPlanSignOutFailed'
+      return desktopCodeToErrorKey(code)
     },
     ownModelIndex(field) {
       const row = this.activeOwnRow

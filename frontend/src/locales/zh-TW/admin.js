@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "等待瀏覽器登入逾時，請重試。",
     "errPlanStatusCheckFailed": "暫時查不到最新登入狀態，已保留原有狀態，請稍後點「重新檢查」。",
     "errPlanBusy": "此方案正在處理中，請稍候。",
+    "errPlanSignOutFailed": "尚未登出成功，請重試。",
     "errPlanSignOutPartial": "已改用 {target}，但 {provider} 尚未登出成功，請再點一次登出。",
   },
 }

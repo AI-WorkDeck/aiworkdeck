@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Zeitüberschreitung beim Warten auf die Browser-Anmeldung. Bitte erneut versuchen.",
     "errPlanStatusCheckFailed": "Der aktuelle Anmeldestatus konnte gerade nicht geprüft werden; der bisherige Status bleibt erhalten. Klicken Sie später auf „Erneut prüfen“.",
     "errPlanBusy": "Dieses Abo wird gerade verarbeitet. Bitte kurz warten.",
+    "errPlanSignOutFailed": "Die Abmeldung ist fehlgeschlagen. Bitte erneut versuchen.",
     "errPlanSignOutPartial": "Zu {target} gewechselt, aber {provider} konnte noch nicht abgemeldet werden. Klicken Sie erneut auf Abmelden.",
   },
 }

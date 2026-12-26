@@ -49,6 +49,7 @@ const {
   getPlanHomeDir,
   isPlanProvider,
   isProcessGroupAlive,
+  onProcessEnd,
   probePlanProgram,
   terminateProcessTree,
 } = require('./plan-programs')
@@ -87,7 +88,8 @@ function isAllowedCodexAuthUrl(raw) {
 
 /** Codex subscription check: only `account.type === 'chatgpt'` counts as signed in with a ChatGPT plan. */
 function parseCodexAccountReply(reply) {
-  const account = reply && typeof reply === 'object' ? reply.account : null
+  if (!reply || typeof reply !== 'object') return { status: 'unknown', signedIn: false }
+  const { account } = reply
   if (!account || typeof account !== 'object') return { status: 'signed_out', signedIn: false }
   if (account.type !== 'chatgpt') return { status: 'signed_out', signedIn: false }
   const email = typeof account.email === 'string' && account.email.trim() ? account.email.trim() : undefined
@@ -133,15 +135,7 @@ function parseClaudeStatusOutput(stdout, _code) {
 function linkSignals(primary, secondary) {
   if (!primary) return secondary
   if (!secondary) return primary
-  const controller = new AbortController()
-  const onAbort = () => controller.abort()
-  if (primary.aborted || secondary.aborted) {
-    controller.abort()
-  } else {
-    primary.addEventListener('abort', onAbort, { once: true })
-    secondary.addEventListener('abort', onAbort, { once: true })
-  }
-  return controller.signal
+  return AbortSignal.any([primary, secondary])
 }
 
 /**
@@ -183,6 +177,7 @@ function createPlanSignInManager({
         home: dataDir ? getPlanHomeDir(dataDir, provider, platform) : '',
         signedIn: false,
         authStatus: 'signed_out', // 'signed_in' | 'signed_out' | 'unknown'
+        authKnown: false, // true once the usable program has given a clear answer
         signingIn: false,
         email: undefined,
         planName: undefined,
@@ -199,7 +194,8 @@ function createPlanSignInManager({
 
   function backendStateOf(state) {
     if (state.program !== 'ok') return state.program
-    return state.signedIn ? 'ok' : 'signed_out'
+    // Not known yet is not "signed out": let the backend try, the program reports it if it really is.
+    return state.signedIn || !state.authKnown ? 'ok' : 'signed_out'
   }
 
   function backendSignatureOf(state) {
@@ -210,8 +206,17 @@ function createPlanSignInManager({
       state.envPatch || {},
       Boolean(state.isBatchWrapper),
       state.home,
-      state.signedIn,
+      backendStateOf(state),
     ])
+  }
+
+  // What the listener last heard about each provider, so a change found on the way (e.g. by a sign-in the user then
+  // cancelled) is still reported by the next check.
+  const notified = Object.fromEntries(PLAN_PROVIDERS.map((p) => [p, backendSignatureOf(states[p])]))
+
+  async function notifyStateChange(provider, state, meta) {
+    notified[provider] = backendSignatureOf(state)
+    try { await onStateChange(provider, meta) } catch { /* the listener reports its own failures */ }
   }
 
   function uiSnapshotOf(state) {
@@ -289,6 +294,7 @@ function createPlanSignInManager({
     const effectiveSignal = linkSignals(signal, disposeController.signal)
     if (disposed || effectiveSignal?.aborted) throw fail('cancelled')
     await ensureIsolatedHome(state.home, platform)
+    if (disposed || effectiveSignal?.aborted) throw fail('cancelled')
     const { spawnCmd, spawnArgs } = buildPlanSpawnArgs(state, CODEX_APP_SERVER_ARGS)
     const childEnv = buildProviderEnv('chatgpt-plan', state)
 
@@ -327,7 +333,7 @@ function createPlanSignInManager({
       failPending(spawnError)
       try { onClose?.() } catch { /* ignore */ }
     })
-    child.on('close', () => {
+    onProcessEnd(child, () => {
       exited = true
       failPending(fail('sign_in_failed'))
       try { onClose?.() } catch { /* ignore */ }
@@ -463,6 +469,7 @@ function createPlanSignInManager({
     const effectiveSignal = linkSignals(signal, disposeController.signal)
     if (disposed || effectiveSignal?.aborted) throw fail('cancelled')
     await ensureIsolatedHome(state.home, platform)
+    if (disposed || effectiveSignal?.aborted) throw fail('cancelled')
     const { spawnCmd, spawnArgs } = buildPlanSpawnArgs(state, args)
     const childEnv = buildProviderEnv('claude-plan', state)
 
@@ -497,6 +504,8 @@ function createPlanSignInManager({
         if (keepStdinOpen) {
           try { child.stdin?.destroy() } catch { /* ignore */ }
         }
+        try { child.stdout?.destroy() } catch { /* ignore */ }
+        try { child.stderr?.destroy() } catch { /* ignore */ }
       }
 
       const finish = (fn, value) => {
@@ -526,7 +535,7 @@ function createPlanSignInManager({
         if (!cancelled && !timedOut) finish(reject, fail('broken'))
       })
 
-      child.on('close', (code) => {
+      onProcessEnd(child, (code) => {
         if (cancelled || timedOut) return
         finish(resolve, { code, stdout })
       })
@@ -593,8 +602,6 @@ function createPlanSignInManager({
     const state = requireProvider(provider)
     if (state.signingIn || busyOps.has(provider)) throw fail('busy')
     busyOps.add(provider)
-    const before = backendSignatureOf(state)
-    let authCheckUnknown = false
     try {
       const probe = await runProgramProbe(provider)
       applyProgramResult(state, probe)
@@ -602,11 +609,11 @@ function createPlanSignInManager({
         const auth = await queryAuthStatus(provider, state)
         if (auth.status === 'unknown') {
           // INTERFACE-PLANS §2: keep previous signedIn/email/planName and do not tell backend signed_out.
-          authCheckUnknown = true
           state.authStatus = 'unknown'
           state.lastError = 'status_check_failed'
         } else {
           state.authStatus = auth.status
+          state.authKnown = true
           state.signedIn = auth.signedIn
           state.email = auth.signedIn ? auth.email : undefined
           state.planName = auth.signedIn ? auth.planName : undefined
@@ -614,6 +621,7 @@ function createPlanSignInManager({
         }
       } else if (state.program !== 'ok') {
         state.signedIn = false
+        state.authKnown = false
         state.authStatus = 'signed_out'
         state.email = undefined
         state.planName = undefined
@@ -624,8 +632,8 @@ function createPlanSignInManager({
     } finally {
       busyOps.delete(provider)
     }
-    if (!authCheckUnknown && backendSignatureOf(state) !== before) {
-      await Promise.resolve(onStateChange(provider, { forceDeliver: false, reason: 'recheck' })).catch(() => {})
+    if (backendSignatureOf(state) !== notified[provider]) {
+      await notifyStateChange(provider, state, { forceDeliver: false, reason: 'recheck' })
     }
     return getPlansStatus()
   }
@@ -639,11 +647,38 @@ function createPlanSignInManager({
     return getPlansStatus()
   }
 
+  /**
+   * End a sign-in. `confirmed` means the official program itself said the sign-in worked, so its folder now holds the
+   * new account: the backend must be told even if the status question afterwards failed or the user pressed cancel.
+   */
+  async function settleSignIn(provider, state, { confirmed, auth, cancelled, error }) {
+    const known = Boolean(auth) && auth.status !== 'unknown'
+    if (confirmed) {
+      state.signedIn = known ? auth.signedIn : true
+      state.authStatus = known ? auth.status : 'unknown'
+      state.authKnown = true
+      state.email = known && auth.signedIn ? auth.email : undefined
+      state.planName = known && auth.signedIn ? auth.planName : undefined
+      if (!known) state.lastError = 'status_check_failed'
+      else state.lastError = auth.signedIn ? undefined : 'sign_in_failed'
+    } else if (cancelled || error?.code === 'cancelled') {
+      state.lastError = undefined
+    } else {
+      state.lastError = error?.code === 'sign_in_timeout' ? 'sign_in_timeout' : 'sign_in_failed'
+    }
+    activeCancels.delete(provider)
+    state.signingIn = false
+    // INTERFACE-PLANS §4: ALWAYS deliver after a sign-in, even if the payload matches the previous one.
+    if (confirmed) await notifyStateChange(provider, state, { forceDeliver: true, reason: 'sign_in' })
+  }
+
   async function runCodexSignInBackground(state, controller) {
     let loginId = null
     let cancelled = false
+    let confirmed = false
+    let auth = null
+    let error = null
     let rpcRef = null
-    let succeeded = false
 
     let resolveCompletion
     const completionPromise = new Promise((resolve) => {
@@ -653,7 +688,8 @@ function createPlanSignInManager({
     activeCancels.set('chatgpt-plan', async () => {
       if (cancelled) return
       cancelled = true
-      if (loginId && rpcRef) {
+      // While the app is closing there is no time to ask politely; ending the process ends the sign-in too.
+      if (loginId && rpcRef && !confirmed && !disposed) {
         try {
           await rpcRef.request('account/login/cancel', { loginId }, { timeoutMs: CANCEL_RPC_TIMEOUT_MS })
         } catch {
@@ -665,7 +701,7 @@ function createPlanSignInManager({
     })
 
     try {
-      const auth = await runCodexRpcSession(
+      await runCodexRpcSession(
         state,
         {
           timeoutMs: codexTimeoutMs,
@@ -674,7 +710,8 @@ function createPlanSignInManager({
             if (method !== 'account/login/completed' || !loginId) return
             if (!params || typeof params !== 'object' || params.loginId !== loginId) return
             // INTERFACE-PLANS §2: ignore the trailing success:false sent after account/login/cancel.
-            if (cancelled) return
+            if (params.success === true) confirmed = true
+            else if (cancelled) return
             resolveCompletion({ success: params.success === true })
           },
           onClose: () => {
@@ -695,46 +732,24 @@ function createPlanSignInManager({
           if (typeof openExternal !== 'function') throw fail('sign_in_failed')
           await Promise.resolve(openExternal(authUrl))
           const outcome = await completionPromise
-          if (cancelled || outcome?.cancelled) throw fail('cancelled')
-          if (!outcome?.success) throw fail('sign_in_failed')
-          const readReply = await rpc.request('account/read', {}, { timeoutMs: statusTimeoutMs })
-          const parsed = parseCodexAccountReply(readReply)
-          if (!parsed.signedIn) throw fail('sign_in_failed')
-          return parsed
+          if (!confirmed) throw fail(cancelled || outcome?.cancelled ? 'cancelled' : 'sign_in_failed')
+          auth = parseCodexAccountReply(await rpc.request('account/read', {}, { timeoutMs: statusTimeoutMs }))
         }
       )
-      if (!cancelled) {
-        state.signedIn = true
-        state.authStatus = 'signed_in'
-        state.email = auth.email
-        state.planName = auth.planName
-        state.lastError = undefined
-        succeeded = true
-      }
     } catch (err) {
-      if (cancelled || err?.code === 'cancelled') {
-        state.lastError = undefined
-      } else if (err?.code === 'sign_in_timeout') {
-        state.lastError = 'sign_in_timeout'
-      } else {
-        state.lastError = 'sign_in_failed'
-      }
+      error = err
     } finally {
       rpcRef = null
-      activeCancels.delete('chatgpt-plan')
-      state.signingIn = false
-      // INTERFACE-PLANS §4: ALWAYS deliver on successful sign-in (even if payload matches previous signed-in state).
-      if (succeeded) {
-        await Promise.resolve(onStateChange('chatgpt-plan', { forceDeliver: true, reason: 'sign_in' })).catch(() => {})
-      }
+      await settleSignIn('chatgpt-plan', state, { confirmed, auth, cancelled, error })
     }
   }
 
   async function runClaudeSignInBackground(state, controller) {
     let cancelled = false
-    let succeeded = false
+    let confirmed = false
+    let auth = null
+    let error = null
     activeCancels.set('claude-plan', async () => {
-      if (cancelled) return
       cancelled = true
       controller.abort()
     })
@@ -745,32 +760,13 @@ function createPlanSignInManager({
         signal: controller.signal,
         keepStdinOpen: true,
       })
-      if (cancelled || controller.signal.aborted) throw fail('cancelled')
       if (code !== 0) throw fail('sign_in_failed')
-      const auth = await queryAuthStatus('claude-plan', state, controller.signal)
-      if (cancelled || controller.signal.aborted) throw fail('cancelled')
-      if (auth.status !== 'signed_in') throw fail('sign_in_failed')
-      state.signedIn = true
-      state.authStatus = 'signed_in'
-      state.email = auth.email
-      state.planName = auth.planName
-      state.lastError = undefined
-      succeeded = true
+      confirmed = true
+      auth = await queryAuthStatus('claude-plan', state, controller.signal)
     } catch (err) {
-      if (cancelled || err?.code === 'cancelled') {
-        state.lastError = undefined
-      } else if (err?.code === 'sign_in_timeout') {
-        state.lastError = 'sign_in_timeout'
-      } else {
-        state.lastError = 'sign_in_failed'
-      }
+      error = err
     } finally {
-      activeCancels.delete('claude-plan')
-      state.signingIn = false
-      // INTERFACE-PLANS §4: ALWAYS deliver on successful sign-in (even if payload matches previous signed-in state).
-      if (succeeded) {
-        await Promise.resolve(onStateChange('claude-plan', { forceDeliver: true, reason: 'sign_in' })).catch(() => {})
-      }
+      await settleSignIn('claude-plan', state, { confirmed, auth, cancelled, error })
     }
   }
 
@@ -868,6 +864,7 @@ function createPlanSignInManager({
       }
 
       state.signedIn = false
+      state.authKnown = true
       state.authStatus = 'signed_out'
       state.email = undefined
       state.planName = undefined
@@ -875,7 +872,7 @@ function createPlanSignInManager({
     } finally {
       busyOps.delete(provider)
     }
-    await Promise.resolve(onStateChange(provider, { forceDeliver: true, reason: 'sign_out' })).catch(() => {})
+    await notifyStateChange(provider, state, { forceDeliver: true, reason: 'sign_out' })
     return getPlansStatus()
   }
 

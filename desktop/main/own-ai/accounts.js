@@ -123,7 +123,7 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
     if (cleared?.status === 204) legacy = 'moved'
   }
 
-  async function status(planSnap = null) {
+  async function status() {
     const accounts = {}
     for (const provider of PROVIDERS) {
       // eslint-disable-next-line no-await-in-loop
@@ -131,7 +131,7 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
       accounts[provider] = { saved, ...(saved ? details[provider] : {}) }
     }
     if (!plans) return { accounts, legacy, delivered }
-    const resolvedPlans = planSnap || await plans.status()
+    const resolvedPlans = plans.snapshot() // never waits for a program: saving a key must not hang on one
     return {
       accounts,
       legacy,
@@ -147,10 +147,13 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
 
   return {
     /** Also hands over a set the backend missed, so a replaced or removed key does not stay in use there. */
-    status: () => exclusive(async () => {
-      if (!delivered) await deliver()
-      return status()
-    }),
+    status: async () => {
+      if (plans) await plans.status()
+      return exclusive(async () => {
+        if (!delivered) await deliver()
+        return status()
+      })
+    },
     save: (provider, input) => exclusive(async () => {
       storeFor(provider)
       const account = { apiKey: cleanKey(input?.apiKey) }
@@ -165,35 +168,38 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
       return status()
     }),
     planSignIn: async (provider) => {
-      const planSnap = await requirePlans().planSignIn(provider)
-      return exclusive(() => status(planSnap))
+      await requirePlans().planSignIn(provider)
+      return exclusive(status)
     },
     planCancelSignIn: async (provider) => {
-      const planSnap = await requirePlans().planCancelSignIn(provider)
-      return exclusive(() => status(planSnap))
+      await requirePlans().planCancelSignIn(provider)
+      return exclusive(status)
     },
     planSignOut: async (provider) => {
-      const planSnap = await requirePlans().planSignOut(provider)
-      return exclusive(() => status(planSnap))
+      await requirePlans().planSignOut(provider)
+      return exclusive(status)
     },
     planRecheck: async (provider) => {
-      const planSnap = await requirePlans().planRecheck(provider)
-      return exclusive(() => status(planSnap))
+      await requirePlans().planRecheck(provider)
+      return exclusive(status)
     },
     /** Call for every backend child that becomes fully ready: it starts with no keys or plan paths. */
-    backendReady: () => exclusive(async () => {
-      try { await migrateLegacyKey() } catch (e) { /* the old key stays where it was; status says 'kept' */ }
-      let accountsOk = false
-      for (let attempt = 0; attempt < 3; attempt++) {
-        // eslint-disable-next-line no-await-in-loop
-        if (await deliver()) { accountsOk = true; break }
-        // eslint-disable-next-line no-await-in-loop
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
-      }
-      if (!plans) return accountsOk
-      const plansOk = await plans.backendReady()
+    backendReady: async () => {
+      const [accountsOk, plansOk] = await Promise.all([
+        exclusive(async () => {
+          try { await migrateLegacyKey() } catch (e) { /* the old key stays where it was; status says 'kept' */ }
+          for (let attempt = 0; attempt < 3; attempt++) {
+            // eslint-disable-next-line no-await-in-loop
+            if (await deliver()) return true
+            // eslint-disable-next-line no-await-in-loop
+            await new Promise((resolve) => setTimeout(resolve, retryDelayMs))
+          }
+          return false
+        }),
+        plans ? plans.backendReady() : true,
+      ])
       return accountsOk && plansOk
-    }),
+    },
     dispose: async () => {
       if (plans) await plans.dispose()
     },

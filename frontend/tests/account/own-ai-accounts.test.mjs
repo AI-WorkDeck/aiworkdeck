@@ -465,6 +465,7 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
     getOwnAiAccount,
     setOwnAiActive,
     saveOwnAiModels,
+    saveOwnAiPlanAutocomplete: async () => ({}),
     getCurrentUser: () => ({ id: 'u1' }),
     AwdSelect: AwdSelectStub,
     AwdSwitch: AwdSwitchStub,

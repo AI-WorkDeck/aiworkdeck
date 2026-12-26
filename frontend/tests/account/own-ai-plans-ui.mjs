@@ -370,7 +370,7 @@ try {
     sessionStorage.setItem('__synthetic_desk_plans', JSON.stringify(window.__deskPlans))
   }, auroraSkin)
   ownModels['chatgpt-plan'].usageLimited = true
-  ownModels['chatgpt-plan'].usageLimitResetAt = 1798650000
+  ownModels['chatgpt-plan'].usageLimitResetAt = 4102444800
   // Trigger reload of backend state via reload
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForSelector('.own-ai-root', { timeout: 25000 })

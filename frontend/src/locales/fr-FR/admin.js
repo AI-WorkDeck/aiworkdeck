@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Délai dépassé lors de la connexion dans le navigateur. Veuillez réessayer.",
     "errPlanStatusCheckFailed": "Impossible de vérifier l’état de connexion actuel ; l’état précédent est conservé. Cliquez sur « Revérifier » plus tard.",
     "errPlanBusy": "Ce forfait est occupé pour le moment. Veuillez patienter.",
+    "errPlanSignOutFailed": "La déconnexion n’a pas abouti. Veuillez réessayer.",
     "errPlanSignOutPartial": "Basculé sur {target}, mais la déconnexion de {provider} n’a pas encore abouti. Cliquez de nouveau sur Se déconnecter.",
   },
 }

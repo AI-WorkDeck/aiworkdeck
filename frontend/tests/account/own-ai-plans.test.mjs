@@ -85,7 +85,7 @@ function translateZh(key, params = {}) {
   return cur.replace(/\{(\w+)\}/g, (_, k) => (params && params[k] != null ? String(params[k]) : `{${k}}`))
 }
 
-function mountPlansSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiModels, props = {}, t = translateZh }) {
+function mountPlansSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiModels, saveOwnAiPlanAutocomplete = async (enabled) => ({ ...await getOwnAiAccount(), planAutocompleteEnabled: enabled }), props = {}, t = translateZh }) {
   const dom = sharedDom
   const root = dom.window.document.createElement('div')
   dom.window.document.body.appendChild(root)
@@ -110,6 +110,7 @@ function mountPlansSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiMod
     getOwnAiAccount,
     setOwnAiActive,
     saveOwnAiModels,
+    saveOwnAiPlanAutocomplete,
     getCurrentUser: () => ({ id: 'lawyer-42' }),
     AwdSelect: AwdSelectStub,
     AwdSwitch: AwdSwitchStub,
@@ -178,7 +179,7 @@ test('buildOwnAiRows places chatgpt-plan and claude-plan right after Official wh
         askOnly: false,
         models: [{ id: 'gpt-5.4', name: 'GPT-5.4', vision: true }],
         usageLimited: true,
-        usageLimitResetAt: 1798650000,
+        usageLimitResetAt: 4102444800,
       },
       'claude-plan': { model: 'claude-sonnet-4-6', auxModel: '', askOnly: false, models: [] },
       deepseek: { model: 'deepseek-v4-pro', auxModel: '', askOnly: false, models: [] },
@@ -199,7 +200,7 @@ test('buildOwnAiRows places chatgpt-plan and claude-plan right after Official wh
   assert.equal(gpt.installUrl, 'https://developers.openai.com/codex/cli')
   assert.equal(gpt.regionRestricted, true)
   assert.equal(gpt.usageLimited, true)
-  assert.equal(gpt.usageLimitResetAt, 1798650000)
+  assert.equal(gpt.usageLimitResetAt, 4102444800)
 
   const claude = rows.find((r) => r.id === 'claude-plan')
   assert.equal(claude.isPlan, true)
@@ -531,7 +532,7 @@ test('OwnAiAccountsSection shows Autocomplete switch in Models card ONLY when a 
 
     // Toggle ON -> persists planEnabled=true and broadcasts awd:writing-preferences-changed
     sw.click()
-    await Vue.nextTick()
+    await tick(5)
     assert.equal(sw.getAttribute('aria-checked'), 'true')
     const memStorage = { get: (k) => store.get(k), set: (k, v) => store.set(k, v) }
     assert.equal(readWritingPreferences(memStorage, 'lawyer-42', { isPlan: true }).planEnabled, true)
@@ -661,4 +662,117 @@ test('modelPricing normalizes channel=plan and ChatInterface/ChatMoreMenu hide D
 
   const moreSrc = readSrc('components/chat/ChatMoreMenu.vue')
   assert.match(moreSrc, /hideDecisionAssist/)
+})
+
+// ---- Second review (dev-board#2863) ----
+const PLAN_MODELS = { 'chatgpt-plan': { model: 'gpt-5.4', auxModel: '', models: [{ id: 'gpt-5.4', name: 'GPT-5.4', vision: true }] } }
+const SIGNED_IN = { program: 'ok', version: '0.177.4', signedIn: true, signingIn: false }
+const NOT_INSTALLED = { program: 'not_installed', signedIn: false, signingIn: false }
+const desktopStatus = (plans) => ({ ok: true, accounts: {}, plans, legacy: 'none', delivered: true })
+
+function fakeUni() {
+  const store = new Map(), events = []
+  globalThis.uni = {
+    showToast: () => {},
+    $emit: (ev) => events.push(ev),
+    getStorageSync: (k) => (store.has(k) ? store.get(k) : null),
+    setStorageSync: (k, v) => store.set(k, v),
+  }
+  return { events, planEnabled: () => readWritingPreferences({ get: (k) => store.get(k) }, 'lawyer-42', { isPlan: true }).planEnabled }
+}
+
+test('R2: the plan autocomplete switch is saved by the backend first, and stays off with a reason when that fails', async () => {
+  const u = fakeUni()
+  const sent = []
+  let refuse = true
+  const m = mountPlansSection({
+    host: { ownAi: { status: async () => desktopStatus({ 'chatgpt-plan': SIGNED_IN, 'claude-plan': NOT_INSTALLED }) } },
+    getOwnAiAccount: async () => ({ active: 'chatgpt-plan', ready: true, planAutocompleteEnabled: false, accounts: PLAN_MODELS }),
+    saveOwnAiPlanAutocomplete: async (enabled) => {
+      sent.push(enabled)
+      if (refuse) throw new Error('offline')
+      return { active: 'chatgpt-plan', ready: true, planAutocompleteEnabled: enabled, accounts: PLAN_MODELS }
+    },
+  })
+  try {
+    await tick(15)
+    const sw = m.root.querySelector('[data-own-ai-plan-autocomplete] .stub-switch')
+    sw.click(); await tick(5)
+    assert.equal(sw.getAttribute('aria-checked'), 'false')
+    assert.equal(u.planEnabled(), false)
+    assert.ok(m.root.textContent.includes(zhAdmin.ownAi.errSwitchFailed))
+    refuse = false
+    sw.click(); await tick(5)
+    assert.deepEqual(sent, [true, true])
+    assert.equal(sw.getAttribute('aria-checked'), 'true')
+    assert.equal(u.planEnabled(), true)
+    assert.ok(!m.root.textContent.includes(zhAdmin.ownAi.errSwitchFailed))
+  } finally { m.cleanup(); delete globalThis.uni }
+})
+
+test('R2: the backend\'s stored autocomplete choice wins over what this page remembered', async () => {
+  const u = fakeUni()
+  const m = mountPlansSection({
+    host: { ownAi: { status: async () => desktopStatus({ 'chatgpt-plan': SIGNED_IN, 'claude-plan': NOT_INSTALLED }) } },
+    getOwnAiAccount: async () => ({ active: 'chatgpt-plan', ready: true, planAutocompleteEnabled: true, accounts: PLAN_MODELS }),
+  })
+  try {
+    await tick(15)
+    assert.equal(m.root.querySelector('[data-own-ai-plan-autocomplete] .stub-switch').getAttribute('aria-checked'), 'true')
+    assert.equal(u.planEnabled(), true)
+    assert.equal(u.events.filter((e) => e === 'awd:writing-preferences-changed').length, 1)
+  } finally { m.cleanup(); delete globalThis.uni }
+})
+
+test('R2: a plan still being checked says so, offers no install page, and refreshes by itself', async () => {
+  fakeUni()
+  let checking = true
+  const m = mountPlansSection({
+    host: { ownAi: { status: async () => desktopStatus({
+      'chatgpt-plan': checking ? { ...NOT_INSTALLED, checking: true } : SIGNED_IN,
+      'claude-plan': { ...SIGNED_IN, checking: true },
+    }) } },
+    getOwnAiAccount: async () => ({ active: null, ready: true, accounts: PLAN_MODELS }),
+    props: { planPollIntervalMs: 10 },
+  })
+  const row = () => m.root.querySelector('[data-own-ai-provider="chatgpt-plan"]')
+  try {
+    await tick(8)
+    assert.ok(row().textContent.includes(zhAdmin.ownAi.planRechecking))
+    assert.ok(!row().textContent.includes(zhAdmin.ownAi.planNotInstalled))
+    assert.equal(row().querySelectorAll('button').length, 0)
+    // A known good plan keeps its state while it is looked at again.
+    assert.ok(m.root.querySelector('[data-own-ai-provider="claude-plan"]').textContent.includes(zhAdmin.ownAi.planSignedIn))
+    checking = false
+    await tick(40)
+    assert.ok(row().textContent.includes(zhAdmin.ownAi.planSignedIn))
+  } finally { m.cleanup(); delete globalThis.uni }
+})
+
+test('R2: a failed sign-out is not reported as a failed sign-in', async () => {
+  for (const code of ['sign_in_failed', 'sign_in_timeout']) {
+    fakeUni()
+    const m = mountPlansSection({
+      host: { ownAi: {
+        status: async () => desktopStatus({ 'chatgpt-plan': SIGNED_IN, 'claude-plan': NOT_INSTALLED }),
+        planSignOut: async () => ({ ok: false, code }),
+      } },
+      getOwnAiAccount: async () => ({ active: null, ready: true, accounts: PLAN_MODELS }),
+    })
+    try {
+      await tick(15)
+      await m.sec.onRemoveProvider({ provider: 'chatgpt-plan' })
+      assert.equal(m.sec.sectionError, zhAdmin.ownAi.errPlanSignOutFailed)
+    } finally { m.cleanup(); delete globalThis.uni }
+  }
+})
+
+test('R2: a usage limit ends when its recovery time has passed', () => {
+  const row = (back) => buildOwnAiRows({ desktopPlans: { 'chatgpt-plan': SIGNED_IN }, backendAccounts: { 'chatgpt-plan': back } })
+    .find((r) => r.id === 'chatgpt-plan')
+  const past = Math.floor(Date.now() / 1000) - 60
+  assert.equal(row({ usageLimited: true, usageLimitResetAt: past }).usageLimited, false)
+  assert.equal(row({ usageLimited: true, usageLimitResetAt: past }).usageLimitResetAt, 0)
+  assert.equal(row({ usageLimitResetAt: past + 3600 }).usageLimited, true)
+  assert.equal(row({ usageLimited: true }).usageLimited, true)
 })

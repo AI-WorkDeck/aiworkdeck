@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "O tempo de espera para login no navegador expirou. Tente novamente.",
     "errPlanStatusCheckFailed": "Não foi possível verificar o status de login agora; o status anterior foi mantido. Clique em \"Verificar novamente\" mais tarde.",
     "errPlanBusy": "Este plano está ocupado no momento. Aguarde um instante.",
+    "errPlanSignOutFailed": "Não foi possível sair. Tente novamente.",
     "errPlanSignOutPartial": "Alterado para {target}, mas ainda não foi possível sair do {provider}. Clique em Sair mais uma vez.",
   },
 }

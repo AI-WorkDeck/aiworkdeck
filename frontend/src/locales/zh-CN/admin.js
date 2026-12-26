@@ -670,6 +670,7 @@ export default {
     "errPlanSignInTimeout": "等待浏览器登录超时，请重试。",
     "errPlanStatusCheckFailed": "暂时查不到最新登录状态，已保留原有状态，请稍后点“重新检查”。",
     "errPlanBusy": "该套餐正在处理中，请稍候。",
+    "errPlanSignOutFailed": "没有退出成功，请重试。",
     "errPlanSignOutPartial": "已改用 {target}，但 {provider} 还没有退出成功，请再点一次退出登录。",
   },
 }

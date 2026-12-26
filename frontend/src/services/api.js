@@ -822,6 +822,17 @@ export function saveOwnAiModels(provider, { model, auxModel } = {}) {
   }).then(unwrapEnvelope, ownAiReason);
 }
 
+/** 套餐账户的自动补全开关：后端默认关着并会拦下请求，界面开了必须告诉它（INTERFACE-PLANS.md §4）。 */
+export function saveOwnAiPlanAutocomplete(enabled) {
+  return request({
+    url: '/api/ai/own-account/plan-autocomplete',
+    method: 'PUT',
+    data: { enabled: enabled === true },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope, ownAiReason);
+}
+
 /**
  * 获取当前区域可用的模型目录。
  *

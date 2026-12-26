@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Se agotó el tiempo de espera del inicio de sesión en el navegador. Inténtelo de nuevo.",
     "errPlanStatusCheckFailed": "No se pudo comprobar el estado actual de la sesión; se mantiene el estado anterior. Pulse «Volver a comprobar» más tarde.",
     "errPlanBusy": "Este plan está ocupado en este momento. Espere un instante.",
+    "errPlanSignOutFailed": "No se pudo cerrar la sesión. Inténtelo de nuevo.",
     "errPlanSignOutPartial": "Se cambió a {target}, pero aún no se pudo cerrar la sesión de {provider}. Pulse Cerrar sesión otra vez.",
   },
 }

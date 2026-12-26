@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Tempo scaduto in attesa dell’accesso nel browser. Riprova.",
     "errPlanStatusCheckFailed": "Impossibile verificare lo stato di accesso più recente in questo momento; stato precedente mantenuto. Fai clic su «Ricontrolla» più tardi.",
     "errPlanBusy": "Questo piano è occupato in questo momento. Attendi un istante.",
+    "errPlanSignOutFailed": "Disconnessione non riuscita. Riprova.",
     "errPlanSignOutPartial": "Passato a {target}, ma la disconnessione da {provider} non è ancora riuscita. Fai clic di nuovo su Disconnetti.",
   },
 }

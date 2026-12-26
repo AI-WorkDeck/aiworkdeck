@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Masa menunggu log masuk pelayar tamat. Sila cuba lagi.",
     "errPlanStatusCheckFailed": "Status log masuk terkini tidak dapat disemak buat masa ini; status sebelumnya dikekalkan. Klik \"Semak semula\" kemudian.",
     "errPlanBusy": "Pelan ini sedang sibuk buat masa ini. Sila tunggu sebentar.",
+    "errPlanSignOutFailed": "Log keluar tidak berjaya. Sila cuba lagi.",
     "errPlanSignOutPartial": "Telah bertukar kepada {target}, tetapi {provider} belum berjaya log keluar. Klik Log keluar sekali lagi.",
   },
 }

@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Waktu tunggu masuk di peramban habis. Silakan coba lagi.",
     "errPlanStatusCheckFailed": "Status masuk terbaru belum dapat diperiksa saat ini; status sebelumnya dipertahankan. Klik \"Periksa ulang\" nanti.",
     "errPlanBusy": "Paket ini sedang diproses. Harap tunggu sebentar.",
+    "errPlanSignOutFailed": "Gagal keluar. Silakan coba lagi.",
     "errPlanSignOutPartial": "Sudah beralih ke {target}, tetapi {provider} belum berhasil keluar. Klik Keluar sekali lagi.",
   },
 }

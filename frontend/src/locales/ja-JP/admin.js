@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "ブラウザでのログイン待機がタイムアウトしました。もう一度お試しください。",
     "errPlanStatusCheckFailed": "最新のログイン状態を確認できなかったため、前の状態を維持しています。しばらくしてから「再確認」をクリックしてください。",
     "errPlanBusy": "このプランは処理中です。しばらくお待ちください。",
+    "errPlanSignOutFailed": "ログアウトできませんでした。もう一度お試しください。",
     "errPlanSignOutPartial": "{target} に切り替えましたが、{provider} のログアウトが完了していません。もう一度ログアウトをクリックしてください。",
   },
 }

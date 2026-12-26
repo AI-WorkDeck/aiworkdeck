@@ -1074,7 +1074,9 @@ async function terminateProcessTree(
   const pgid = target.pgid ?? (platform !== 'win32' ? pid : null)
 
   if (platform === 'win32') {
-    if (pid) {
+    // Once the program has ended, Windows may give its number to an unrelated one: never kill by number then.
+    const ended = Boolean(child) && (child.exitCode != null || child.signalCode != null)
+    if (pid && !ended) {
       await new Promise((resolve) => {
         try {
           const systemRoot = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows'
@@ -1129,6 +1131,23 @@ async function terminateProcessTree(
   await waitUntilDead(killWaitMs)
 }
 
+/**
+ * Report the end of a child once: normally on `close` (all output read), or graceMs after `exit` when something the
+ * child started still holds its output open and `close` would never come.
+ */
+function onProcessEnd(child, done, graceMs = 300) {
+  let ended = false
+  let timer = null
+  const end = (code) => {
+    if (ended) return
+    ended = true
+    clearTimeout(timer)
+    done(code)
+  }
+  child.on('close', end)
+  child.on('exit', (code) => { if (!ended) timer = setTimeout(() => end(code), graceMs) })
+}
+
 function runShortProcess(
   spawnCmd,
   spawnArgs,
@@ -1172,6 +1191,8 @@ function runShortProcess(
       settled = true
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
+      try { child.stdout?.destroy?.() } catch { /* ignore */ }
+      try { child.stderr?.destroy?.() } catch { /* ignore */ }
       if (shouldKill || (entry.pgid && isProcessGroupAlive(entry.pgid))) {
         await terminateProcessTree(entry, platform, { spawnImpl })
       }
@@ -1194,7 +1215,7 @@ function runShortProcess(
       if (stderr.length < 8192) stderr += chunk
     })
     child.on('error', (error) => { void finish({ code: null, stdout, stderr, error }, true) })
-    child.on('close', (code) => { void finish({ code, stdout, stderr }, false) })
+    onProcessEnd(child, (code) => { void finish({ code, stdout, stderr }, false) })
 
     if (signal?.aborted) onAbort()
     else signal?.addEventListener('abort', onAbort, { once: true })
@@ -1353,6 +1374,7 @@ module.exports = {
   parseWindowsAppModelFamilySubkeys,
   parseWindowsPackageRootFolder,
   isProcessGroupAlive,
+  onProcessEnd,
   ensureIsolatedHome,
   terminateProcessTree,
   resolvePlanExecutable,

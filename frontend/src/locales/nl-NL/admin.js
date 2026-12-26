@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Time-out bij het wachten op inloggen in de browser. Probeer het opnieuw.",
     "errPlanStatusCheckFailed": "De nieuwste inlogstatus kon nu niet worden gecontroleerd; de vorige status blijft behouden. Klik later op \"Opnieuw controleren\".",
     "errPlanBusy": "Dit abonnement is momenteel bezig. Even geduld.",
+    "errPlanSignOutFailed": "Het uitloggen is niet gelukt. Probeer het opnieuw.",
     "errPlanSignOutPartial": "Overgeschakeld naar {target}, maar uitloggen bij {provider} is nog niet gelukt. Klik nogmaals op Uitloggen.",
   },
 }

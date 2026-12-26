@@ -414,6 +414,7 @@ rl.on('line', (line) => {
   t.after(() => bridge.dispose())
 
   await bridge.backendReady()
+  await bridge.status() // the settings page looks at both plans; app start alone does not (review 2)
   const putsAfterInitial = puts.length
   assert.strictEqual(puts[puts.length - 1].plans['chatgpt-plan'].state, 'ok')
 

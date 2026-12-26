@@ -74,7 +74,8 @@
             {{ $t('admin.ownAi.switchToIt') }}
           </button>
 
-          <template v-if="row.program !== 'ok'">
+          <template v-if="row.program === 'checking'" />
+          <template v-else-if="row.program !== 'ok'">
             <button
               type="button"
               class="own-ai-btn"
@@ -575,6 +576,7 @@ export default {
     },
     showPlanGuide() {
       if (!this.row.isPlan) return false
+      if (this.row.program === 'checking') return Boolean(this.externalError)
       return this.row.program !== 'ok' || this.row.signingIn || this.row.usageLimited || Boolean(this.row.lastError) || Boolean(this.externalError)
     },
     isLoopbackDraft() {
@@ -595,6 +597,7 @@ export default {
     statusText() {
       if (this.row.isOfficial) return this.$t('admin.ownAi.officialStatus')
       if (this.row.isPlan) {
+        if (this.row.program === 'checking') return this.$t('admin.ownAi.planRechecking')
         if (this.row.program === 'not_installed') return this.$t('admin.ownAi.planNotInstalled')
         if (this.row.program === 'outdated') {
           return this.$t('admin.ownAi.planOutdated', { version: this.row.version || '-', minVersion: this.row.minVersion })

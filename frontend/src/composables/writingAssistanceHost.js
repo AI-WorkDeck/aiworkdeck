@@ -34,13 +34,16 @@ const preferenceListeners = new Map()
 
 /** Host-scoped vocabulary and explicit lookup. Dependencies stay injectable for isolation tests. */
 export function createWritingAssistanceHost({ projectId, fileId, userId, execute, send, api, storage, writable, language, active = true,
-  isPlanAccount = false,
+  isPlanAccount = false, savePlanAutocomplete = null,
   openSettings = null, openAccount = null, openRecharge = null, openLegalReference = null, translate = null, onRevise = null, semantic = null, onState = null,
   timers = { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } }) {
   const session = `${projectId}:${fileId}:${Date.now()}:${Math.random().toString(36).slice(2)}`
   semantic?.bindSession(session)
   const key = writingPreferencesStorageKey(userId)
+  // null = not known yet: nothing automatic is sent, because it could use up the user's plan unasked.
+  let accountKnown = isPlanAccount !== null
   let planMode = Boolean(isPlanAccount)
+  let planSaves = Promise.resolve()
   let disposed = false, items = [], documentItems = [], loadSequence = 0, seedSequence = 0
   const seededTexts = new Set()
   let referenceSequence = 0, referenceTicket = '', references = []
@@ -75,11 +78,12 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
     try { onState?.({ session, available: !disposed && !!writable, ...preferences, error }) } catch { /* UI state is optional. */ }
   }
   semantic?.setActive?.(active)
-  semantic?.setAutomaticEnabled?.(preferences.enabled && !!writable)
+  const applyAutomatic = () => semantic?.setAutomaticEnabled?.(accountKnown && preferences.enabled && !!writable)
+  applyAutomatic()
   const applyEffectivePreferences = (next) => {
     if (disposed) return
     preferences = { ...next }
-    semantic?.setAutomaticEnabled?.(preferences.enabled && !!writable)
+    applyAutomatic()
     // Only flags change: retain this guest's vocabulary, including recent typing.
     send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session } })
     reportState()
@@ -90,18 +94,33 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
   }
   if (!preferenceListeners.has(key)) preferenceListeners.set(key, new Set())
   preferenceListeners.get(key).add(receivePreferences)
-  function writePreferences(data) {
+  function rejectPreferences() {
+    // Roll back a guest setting's tentative value; never advertise an unsaved preference.
     if (disposed) return false
+    send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session } })
+    reportState('PREFERENCES_SAVE_FAILED')
+    return false
+  }
+  function storePreferences(data) {
     try {
       writeWritingPreferences(storage, userId, data, { isPlan: planMode })
     } catch {
-      // Roll back a guest setting's tentative value; never advertise an unsaved preference.
-      send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session } })
-      reportState('PREFERENCES_SAVE_FAILED')
-      return false
+      return rejectPreferences()
     }
     for (const listener of preferenceListeners.get(key) || []) listener()
     return true
+  }
+  /** On a plan account the backend holds the switch too and refuses until told, so it is told first. */
+  function writePreferences(data) {
+    if (disposed) return false
+    if (!planMode || !savePlanAutocomplete || typeof data?.enabled !== 'boolean' || data.enabled === preferences.enabled) {
+      return storePreferences(data)
+    }
+    const { enabled, ...rest } = data
+    const saved = planSaves.then(() => savePlanAutocomplete(enabled))
+      .then(() => storePreferences({ ...rest, planEnabled: enabled }), rejectPreferences)
+    planSaves = saved.catch(() => {})
+    return saved
   }
   function publish() {
     // Document locality must not hide an existing entity's details. Keep the
@@ -192,7 +211,7 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
         if (!['project', 'user'].includes(data.scope)) throw new Error('Invalid learning scope')
         return api.learn(projectId, { scope: data.scope, entries: data.entries })
       case 'preferences': {
-        if (!writePreferences(data)) throw new Error('PREFERENCES_SAVE_FAILED')
+        if (!await writePreferences(data)) throw new Error('PREFERENCES_SAVE_FAILED')
         return preferences
       }
       case 'delete': {
@@ -242,9 +261,11 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
       if (!active && !disposed) send({ __lo: 'lo-relay', type: 'writing-invalidate' })
     },
     setEnabled(next) { return writePreferences({ enabled: !!next }) },
+    /** true / false once the account is known; null while it is not. */
     setPlanAccount(next) {
-      const nextPlan = Boolean(next)
-      if (planMode === nextPlan) return
+      accountKnown = next !== null
+      const nextPlan = accountKnown ? Boolean(next) : planMode
+      if (planMode === nextPlan) { if (!disposed) applyAutomatic(); return }
       planMode = nextPlan
       applyEffectivePreferences(loadEffectivePreferences())
     },

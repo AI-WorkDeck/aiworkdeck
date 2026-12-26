@@ -631,6 +631,7 @@ export default {
     "errPlanSignInTimeout": "Tarayıcıda oturum açma bekleme süresi doldu. Lütfen tekrar deneyin.",
     "errPlanStatusCheckFailed": "Güncel oturum durumu şu an kontrol edilemedi; önceki durum korundu. Daha sonra \"Yeniden kontrol et\"e tıklayın.",
     "errPlanBusy": "Bu plan şu anda işlemde. Lütfen biraz bekleyin.",
+    "errPlanSignOutFailed": "Çıkış yapılamadı. Lütfen tekrar deneyin.",
     "errPlanSignOutPartial": "{target} hesabına geçildi ancak {provider} oturumu henüz kapatılamadı. Çıkış yap düğmesine bir kez daha tıklayın.",
   },
 }

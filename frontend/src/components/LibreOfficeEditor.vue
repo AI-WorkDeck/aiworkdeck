@@ -315,7 +315,7 @@ import { isOwnAiPlanProvider } from '@/utils/planAutocompletePreference.js'
 import { createSemanticWritingHost } from '@/composables/semanticWritingHost.js'
 import { createSlidePreviewCache, fingerprint as previewFingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
 import { getSemanticWritingSettings, saveSemanticWritingSettings, createSemanticWritingSuggestion, getSemanticWritingSuggestion, cancelSemanticWritingSuggestion, acceptSemanticWritingSuggestion } from '@/services/api.js'
-import { getProvenance, reviewDocInsight, listWritingCompletions, learnWritingCompletions, deleteWritingCompletion, clearWritingCompletions, lookupWritingSelection, getDocInsightEntity, getWritingCompletionDetail } from '@/services/api.js'
+import { getProvenance, saveOwnAiPlanAutocomplete, reviewDocInsight, listWritingCompletions, learnWritingCompletions, deleteWritingCompletion, clearWritingCompletions, lookupWritingSelection, getDocInsightEntity, getWritingCompletionDetail } from '@/services/api.js'
 import { guestPointToHost } from '@/utils/insightPopup.js'
 import { alignProvenance, provenanceSummary } from '@/utils/provenanceAlign.js'
 import { localContentUrl, localContentCapability, observeLocalContentBackend, downloadLocalContent, createLocalContentSave, saveLocalContent, cancelLocalContent } from '@/utils/localContentProtocol.js'
@@ -844,6 +844,7 @@ export default {
     this.revokeSlidePreviewUrls()
     if (this._onIdentityUpdated) uni.$off('awd:identity-updated', this._onIdentityUpdated)
     if (this._onAiConfigChangedForWriting) uni.$off('awd:ai-config-changed', this._onAiConfigChangedForWriting)
+    clearTimeout(this._writingPlanTimer)
     if (this._onWritingPrefsChanged) uni.$off('awd:writing-preferences-changed', this._onWritingPrefsChanged)
     this._nativeSurface?.dispose()?.catch(error => this.appendLog('native close failed: ' + error.message))
     this._nativeSurface = null
@@ -2574,7 +2575,8 @@ export default {
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
         writable: this.canWrite, active: this.active !== false,
-        isPlanAccount: Boolean(this._writingIsPlanAccount),
+        isPlanAccount: host.ownAi ? null : false,
+        savePlanAutocomplete: saveOwnAiPlanAutocomplete,
         onState: (state) => this.onAutocompleteState(state),
         semantic: createSemanticWritingHost({
           projectId: Number(this.projectId), fileId: this.file.id, title: this.file.name || this.file.fileName || '', writable: this.canWrite,
@@ -2607,14 +2609,23 @@ export default {
       })
       this._inlineReviewHost.start()
     },
+    // 套餐账户的自动补全默认关。没查到用的是哪个账户之前先不自动补全，免得悄悄占用套餐额度；
+    // 查不到就隔几秒再查。自己的账户只有桌面端有，网页端不受影响。
     async syncWritingPlanAccount() {
+      clearTimeout(this._writingPlanTimer)
+      const writingHost = this._writingHost
+      if (!host.ownAi || !writingHost) return
+      const seq = this._writingPlanSeq = (this._writingPlanSeq || 0) + 1
+      const current = () => writingHost === this._writingHost && seq === this._writingPlanSeq
+      writingHost.setPlanAccount(null)
       try {
         const cfg = await getAiConfig()
-        const isPlan = String(cfg?.activeProvider || '').toUpperCase() === 'OWN_ACCOUNT'
-          && isOwnAiPlanProvider(cfg?.ownAccountProvider)
-        this._writingIsPlanAccount = isPlan
-        this._writingHost?.setPlanAccount?.(isPlan)
-      } catch (_) { /* keep current mode */ }
+        if (!current()) return
+        writingHost.setPlanAccount(String(cfg?.activeProvider || '').toUpperCase() === 'OWN_ACCOUNT'
+          && isOwnAiPlanProvider(cfg?.ownAccountProvider))
+      } catch (_) {
+        if (current()) this._writingPlanTimer = setTimeout(() => this.syncWritingPlanAccount(), 3000)
+      }
     },
     // Kick off the (authed) document download without waiting for the engine.
     // loadDocument() awaits this promise; on failure it falls back to a fresh
