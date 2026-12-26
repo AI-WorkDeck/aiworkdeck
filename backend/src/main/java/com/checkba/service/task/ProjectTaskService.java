@@ -396,12 +396,13 @@ public class ProjectTaskService {
     }
 
     /**
-     * 用户可见全部项目（创建的 ∪ 成员项目，同 ProjectService.getUserProjects）在日期区间内的事项，
-     * 每条带 projectName。日历页 GET /api/calendar 与 AI 工具 task_list（跨项目）共用。
+     * 用户可见全部项目（ProjectService.getTaskVisibleProjects：创建的 ∪ 成员项目，再加本人的临时项目
+     * 与独立文件工作区）在日期区间内的事项，每条带 projectName。日历页 GET /api/calendar、
+     * 「我的待办」、本机提醒与 AI 工具 task_list（跨项目）共用。
      */
     public List<Map<String, Object>> listForUser(Long userId, LocalDate from, LocalDate to) {
         Map<Long, String> projectNames = new HashMap<>();
-        for (Project p : projectService.getUserProjects(userId)) {
+        for (Project p : projectService.getTaskVisibleProjects(userId)) {
             projectNames.put(p.getId(), p.getName());
         }
         List<Map<String, Object>> tasks = forViewer(userId, listAcrossProjects(List.copyOf(projectNames.keySet()), from, to));

@@ -308,6 +308,8 @@ spec：`docs/superpowers/specs/2026-09-25-task-calendar-redesign.md`（数据模
 type/priority/notes/assigneeId/remindBefore 与多文件关联表 `project_task_file`（旧 fileId = 关联首个，保留）。
 错误走 `{code:1,message}`（HTTP 200），前端看 code。
 
+**跨项目事项的项目范围是 `ProjectService.getTaskVisibleProjects`，不是 `getUserProjects`**：`ProjectTaskService.listForUser`（`/api/calendar`，即「我的待办」、日程标签、本机提醒 `taskReminders.js`、AI `task_list` 跨项目、插件 `calendar.listForUser`）与 `/api/calendar/summary` 都走它。它在 `getUserProjects` 之上加回**本人自己的**临时项目（SCRATCH）与独立文件工作区（LOOSE_FILES）；别人的隐藏工作区（即使有成员行）与助理工作区（ASSISTANT）不收。项目列表、切换器、欢迎页、`/api/projects/my` 仍用 `getUserProjects`，照旧不显示这些工作区。护栏 `TemporaryProjectTasksVisibleTest`。
+
 **前端只有一套事项组件，四处清单全部复用，别再各画一份**（`components/calendar/`）：
 - `TaskDialog.vue`：唯一的事项弹窗（标题 @ 关联、类型分段、日期/时间/提醒、项目/负责人、关联文件芯片、备注、Esc 关、Cmd/Ctrl+Enter 存）。
   新建时 type=DEADLINE/HEARING 默认「提前 1 天」提醒（`taskUtils.defaultRemindFor`）。

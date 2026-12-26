@@ -33,7 +33,7 @@ import static org.mockito.Mockito.when;
 /**
  * CalendarController(/api/calendar) 跨项目聚合（dev-board #49）：
  * - 未登录拒绝；
- * - 「可见项目」复用 ProjectService.getUserProjects（与 /api/projects/my 同一套判定），
+ * - 「可见项目」用 ProjectService.getTaskVisibleProjects（/api/projects/my 那套判定加本人的临时项目），
  *   不自造过滤逻辑；
  * - 聚合结果按 projectId 补上 projectName（服务层不知道项目名，controller 层补）。
  */
@@ -113,7 +113,7 @@ class CalendarControllerTest {
     void summaryCountsVisibleProjectsAndFillsNextDueProjectName() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
-            when(projectService.getUserProjects(1L)).thenReturn(List.of(project(1L, "金冠纾困"), project(2L, "另一个项目")));
+            when(projectService.getTaskVisibleProjects(1L)).thenReturn(List.of(project(1L, "金冠纾困"), project(2L, "另一个项目")));
 
             Map<String, Object> next = new LinkedHashMap<>();
             next.put("id", 10L);
@@ -146,7 +146,7 @@ class CalendarControllerTest {
     void summaryWithNoNextDueKeepsNull() {
         try (MockedStatic<AuthController> auth = mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("sess")).thenReturn(1L);
-            when(projectService.getUserProjects(1L)).thenReturn(List.of());
+            when(projectService.getTaskVisibleProjects(1L)).thenReturn(List.of());
             Map<String, Object> summary = new LinkedHashMap<>();
             summary.put("overdue", 0);
             summary.put("today", 0);
