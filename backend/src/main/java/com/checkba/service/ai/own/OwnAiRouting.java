@@ -243,24 +243,37 @@ public class OwnAiRouting {
 
     /**
      * Which account AI calls use right now, only for comparing two moments: equal means the same provider with the
-     * same key and address (or official AI both times).
+     * same key/address (for API-key accounts), the same signed-in plan program/version (for subscription plans),
+     * or official AI both times. Usage-limit-only rechecks leave plan version/info unchanged.
      */
     public Object accountState() {
         String active = selection.rawActive();
-        return new AccountState(active == null ? "" : active,
-                active == null ? null : accounts.find(active).orElse(null));
+        String normalized = active == null ? "" : active;
+        OwnAiProvider provider = OwnAiProvider.fromId(normalized).orElse(null);
+        if (provider != null && provider.isPlan()) {
+            PlanProvider pp = provider.toPlanProvider().orElseThrow();
+            PlanPrograms.ProgramInfo info = planPrograms == null ? null : planPrograms.find(pp).orElse(null);
+            long version = planPrograms == null ? -1L : planPrograms.providerVersion(pp);
+            return new AccountState(normalized, null, info, version);
+        }
+        return new AccountState(normalized, normalized.isEmpty() ? null : accounts.find(normalized).orElse(null),
+                null, 0L);
     }
 
-    private record AccountState(String provider, OwnAiAccounts.Account account) {
+    private record AccountState(String provider, OwnAiAccounts.Account account,
+                                PlanPrograms.ProgramInfo planInfo, long planVersion) {
         @Override
         public boolean equals(Object o) {
-            return o instanceof AccountState other && provider.equals(other.provider)
-                    && OwnAiAccounts.sameAccount(account, other.account);
+            return o instanceof AccountState other
+                    && provider.equals(other.provider)
+                    && OwnAiAccounts.sameAccount(account, other.account)
+                    && planVersion == other.planVersion
+                    && Objects.equals(planInfo, other.planInfo);
         }
 
         @Override
         public int hashCode() {
-            return provider.hashCode();
+            return Objects.hash(provider, planVersion);
         }
 
         @Override
@@ -274,13 +287,15 @@ public class OwnAiRouting {
         if (planPrograms == null || planConversationManager == null) {
             throw new OwnAiException(provider, OwnAiException.Reason.NOT_READY);
         }
+        long boundVersion = planPrograms.providerVersion(planProvider);
         try {
             planPrograms.requireReady(planProvider);
         } catch (PlanErrorException planErr) {
             throw OwnAiException.fromPlanError(planErr);
         }
         String resolvedModel = modelFor(requestedModel);
-        return planConversationManager.modelFor(planProvider, resolvedModel);
+        CancellableStreamingChatModel direct = planConversationManager.modelFor(planProvider, resolvedModel);
+        return new AccountBoundChatModel(direct, provider, planPrograms, planProvider, boundVersion);
     }
 
     public ChatLanguageModel blocking(String model) {

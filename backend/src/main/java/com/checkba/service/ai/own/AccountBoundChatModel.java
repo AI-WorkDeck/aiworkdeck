@@ -4,18 +4,23 @@
 package com.checkba.service.ai.own;
 
 import com.checkba.service.ai.CancellableStreamingChatModel;
+import com.checkba.service.ai.own.plan.PlanErrorException;
+import com.checkba.service.ai.own.plan.PlanErrorReason;
+import com.checkba.service.ai.own.plan.PlanPrograms;
+import com.checkba.service.ai.own.plan.PlanProvider;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.model.StreamingResponseHandler;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
  * A model that keeps the account it was built with. Switching to another account does not touch it, so a task
- * finishes on the account it started with; once that account is removed or its key or address changes, the old
- * key sends no new request.
+ * finishes on the account it started with; once that account is removed, signed out, or its key, address, or
+ * plan login changes, the old model sends no new request. A usage-limit-only recheck is not an account change.
  */
 final class AccountBoundChatModel implements CancellableStreamingChatModel {
 
@@ -23,13 +28,30 @@ final class AccountBoundChatModel implements CancellableStreamingChatModel {
     private final OwnAiProvider provider;
     private final OwnAiAccounts.Account account;
     private final OwnAiAccounts accounts;
+    private final PlanPrograms planPrograms;
+    private final PlanProvider planProvider;
+    private final long planVersion;
 
     AccountBoundChatModel(CancellableStreamingChatModel delegate, OwnAiProvider provider,
                           OwnAiAccounts.Account account, OwnAiAccounts accounts) {
+        this(delegate, provider, account, accounts, null, null, 0L);
+    }
+
+    AccountBoundChatModel(CancellableStreamingChatModel delegate, OwnAiProvider provider,
+                          PlanPrograms planPrograms, PlanProvider planProvider, long planVersion) {
+        this(delegate, provider, null, null, planPrograms, planProvider, planVersion);
+    }
+
+    private AccountBoundChatModel(CancellableStreamingChatModel delegate, OwnAiProvider provider,
+                                  OwnAiAccounts.Account account, OwnAiAccounts accounts,
+                                  PlanPrograms planPrograms, PlanProvider planProvider, long planVersion) {
         this.delegate = delegate;
         this.provider = provider;
         this.account = account;
         this.accounts = accounts;
+        this.planPrograms = planPrograms;
+        this.planProvider = planProvider;
+        this.planVersion = planVersion;
     }
 
     CancellableStreamingChatModel delegate() {
@@ -37,6 +59,22 @@ final class AccountBoundChatModel implements CancellableStreamingChatModel {
     }
 
     private Runnable send(StreamingResponseHandler<AiMessage> handler, Supplier<Runnable> request) {
+        if (planProvider != null) {
+            if (planPrograms == null) {
+                handler.onError(new OwnAiException(provider, OwnAiException.Reason.NOT_READY));
+                return () -> { };
+            }
+            Optional<PlanErrorReason> problem = planPrograms.unusableReason(planProvider);
+            if (problem.isPresent()) {
+                handler.onError(OwnAiException.fromPlanError(new PlanErrorException(planProvider, problem.get())));
+                return () -> { };
+            }
+            if (planPrograms.providerVersion(planProvider) != planVersion) {
+                handler.onError(new OwnAiException(provider, OwnAiException.Reason.OTHER));
+                return () -> { };
+            }
+            return request.get();
+        }
         OwnAiAccounts.Account now = accounts.find(provider.id()).orElse(null);
         if (OwnAiAccounts.sameAccount(account, now)) return request.get();
         handler.onError(new OwnAiException(provider,
@@ -85,7 +123,8 @@ final class AccountBoundChatModel implements CancellableStreamingChatModel {
 
     @Override
     public CancellableStreamingChatModel oneShot() {
-        delegate.oneShot();
-        return this;
+        CancellableStreamingChatModel next = delegate.oneShot();
+        if (next == delegate) return this;
+        return new AccountBoundChatModel(next, provider, account, accounts, planPrograms, planProvider, planVersion);
     }
 }

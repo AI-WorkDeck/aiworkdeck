@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 /**
@@ -112,6 +113,26 @@ public class PlanPrograms {
     private final CopyOnWriteArrayList<Consumer<PlanProvider>> changeListeners = new CopyOnWriteArrayList<>();
     private final CopyOnWriteArrayList<Consumer<PlanProvider>> providerInvalidationListeners = new CopyOnWriteArrayList<>();
     private final ConcurrentHashMap<PlanProvider, UsageLimitStatus> usageLimits = new ConcurrentHashMap<>();
+    private final Map<PlanProvider, AtomicLong> providerVersions = initProviderVersions();
+
+    private static Map<PlanProvider, AtomicLong> initProviderVersions() {
+        Map<PlanProvider, AtomicLong> map = new EnumMap<>(PlanProvider.class);
+        for (PlanProvider p : PlanProvider.values()) {
+            map.put(p, new AtomicLong(0L));
+        }
+        return map;
+    }
+
+    /**
+     * Monotonic per-provider account/state version: increments on any real state/config change,
+     * removal, sign-out, or explicit {@code restart}, and stays unchanged when {@code rechecked}
+     * only clears a usage-limit record.
+     */
+    public long providerVersion(PlanProvider provider) {
+        if (provider == null) return 0L;
+        AtomicLong counter = providerVersions.get(provider);
+        return counter == null ? 0L : counter.get();
+    }
 
     public boolean received() {
         return received;
@@ -207,6 +228,9 @@ public class PlanPrograms {
             fireProviderInvalidation(affected);
             this.programs = normalized.isEmpty() ? Map.of() : Map.copyOf(normalized);
             this.received = true;
+            for (PlanProvider provider : affected) {
+                providerVersions.get(provider).incrementAndGet();
+            }
             fireProviderInvalidation(affected);
         }
         for (PlanProvider provider : affected) {

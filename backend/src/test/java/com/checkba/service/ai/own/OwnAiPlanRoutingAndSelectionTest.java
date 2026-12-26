@@ -234,7 +234,7 @@ class OwnAiPlanRoutingAndSelectionTest {
         assertEquals(2, snap.accounts().get("chatgpt-plan").models().size());
         assertEquals("gpt-6.2-sol", routing.modelFor("deepseek-v4-pro"));
         assertEquals("gpt-6-luna", routing.auxModel());
-        assertInstanceOf(PlanChatModel.class, routing.streaming(null));
+        assertInstanceOf(PlanChatModel.class, ((AccountBoundChatModel) routing.streaming(null)).delegate());
 
         Response<AiMessage> smallCodex = routing.blocking(routing.auxModel(), Duration.ofSeconds(10), 256)
                 .generate(List.of(UserMessage.from("Title this chat")));
@@ -244,7 +244,7 @@ class OwnAiPlanRoutingAndSelectionTest {
         selection.setActive("claude-plan");
         assertEquals("claude-opus-5-6", routing.modelFor("gpt-6.2-sol"));
         assertEquals("claude-haiku-5-5", routing.auxModel());
-        assertInstanceOf(PlanChatModel.class, routing.streaming(null));
+        assertInstanceOf(PlanChatModel.class, ((AccountBoundChatModel) routing.streaming(null)).delegate());
 
         Response<AiMessage> smallClaude = routing.blocking(routing.auxModel(), Duration.ofSeconds(10), 256)
                 .generate(List.of(UserMessage.from("Summarize")));

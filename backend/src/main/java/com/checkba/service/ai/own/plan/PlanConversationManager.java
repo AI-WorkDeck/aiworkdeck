@@ -289,13 +289,13 @@ public class PlanConversationManager {
             session.startFresh(safeMessages, safeTools, round);
         } catch (PlanErrorException planErr) {
             activeSessions.remove(key, session);
-            session.close(false);
             round.deliverError(planErr);
+            session.close(false);
             return () -> {};
         } catch (RuntimeException ex) {
             activeSessions.remove(key, session);
-            session.close(false);
             round.deliverError(new PlanErrorException(provider, PlanErrorReason.OTHER));
+            session.close(false);
             return () -> {};
         }
         return () -> session.cancelRound(round);
