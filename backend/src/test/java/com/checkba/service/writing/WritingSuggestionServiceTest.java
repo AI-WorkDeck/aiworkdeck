@@ -535,6 +535,10 @@ class WritingSuggestionServiceTest {
         var valid=approvedNode(candidate);
         assertFalse(valid.has("confidence")); assertFalse(valid.has("certainty"));
         assertTrue(reviewApproved(valid,advice,snapshot.facts()));
+        for(int length:new int[]{311,600}) {   // 311: a real approval that was dropped (dev-board#2871)
+            var wordy=valid.deepCopy(); wordy.put("reason","长".repeat(length));
+            assertTrue(reviewApproved(wordy,advice,snapshot.facts()),"reason of "+length+" characters");
+        }
         for(int variant=0;variant<24;variant++) {
             var node=valid.deepCopy();
             switch(variant) {
@@ -551,7 +555,7 @@ class WritingSuggestionServiceTest {
                 case 10 -> node.put("reviewedCandidate","模型修订后的其他候选");
                 case 11 -> node.remove("reviewedCandidate");
                 case 12 -> node.put("reason"," ");
-                case 13 -> node.put("reason","长".repeat(241));
+                case 13 -> node.put("reason","长".repeat(601));
                 case 14 -> node.put("reason",true);
                 case 15 -> node.remove("reason");
                 case 16 -> node.remove("evidence");
