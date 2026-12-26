@@ -68,6 +68,7 @@ public class AddinConvSyncService {
             row.setRole(message.getRole());
             row.setContent(message.getContent());
             row.setDisplayContent(message.getDisplayContent());
+            row.setAmountNote(message.getAmountNote());
             row.setSourceChannel(sourceChannelOf(message.getConversationId()));
             row.setMessageCreatedAt(message.getCreatedAt());
             row.setCreatedAt(LocalDateTime.now());

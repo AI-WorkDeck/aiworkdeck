@@ -531,4 +531,22 @@ class AssignmentPromptTest {
         assertTrue(en.contains("standard Chinese quotation marks “”"), en);
         assertTrue(en.contains("Never invent client posture"), "EN Rule 7 preserved");
     }
+
+    /** dev-board#2810：没要求就不算，中英各一句；定时、新文件两种运行都带。 */
+    @Test
+    void aRunIsToldNotToWorkOutLateChargesUnasked() {
+        AssistantAssignment a = new AssistantAssignment();
+        a.setInstruction("把欠租情况列给我");
+        for (List<AssignmentPrompt.FileRef> triggered : List.of(List.<AssignmentPrompt.FileRef>of(), List.of(new AssignmentPrompt.FileRef(1L, "函.docx", "2026-12-25")))) {
+            for (String t : List.of(AssistantAssignment.SCHEDULE, AssistantAssignment.NEW_FILE)) {
+                a.setTriggerType(t);
+                String[] zh = {null}, en = {null};
+                AppLanguageScope.run("zh-CN", () -> zh[0] = AssignmentPrompt.build(a, triggered, "2026-12-25 17:00", List.of()));
+                AppLanguageScope.run("en-US", () -> en[0] = AssignmentPrompt.build(a, triggered, "2026-12-25 17:00", List.of()));
+                assertTrue(zh[0].contains("交办内容没有要求计算违约金、利息或滞纳金时，不要自行计算或估算这类金额；文件里写明的金额和利率可以引用，并注明出处。"), zh[0]);
+                assertTrue(en[0].contains("Unless the standing instruction asks for late charges, penalties or interest to be calculated, do not calculate or estimate such amounts yourself; "
+                        + "you may quote amounts and rates stated in the files, with their source."), en[0]);
+            }
+        }
+    }
 }

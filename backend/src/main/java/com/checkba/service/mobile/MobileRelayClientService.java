@@ -1879,7 +1879,8 @@ public class MobileRelayClientService {
                         row.path("displayContent").asText(null),
                         row.path("sourceChannel").asText(null),
                         row.path("sourceMessageId").isNumber() ? row.path("sourceMessageId").asLong() : null,
-                        createdAt);
+                        createdAt,
+                        row.path("amountNote").asText(null));
                 if (saved != null) {
                     imported++;
                     String title = row.path("title").asText(null);
