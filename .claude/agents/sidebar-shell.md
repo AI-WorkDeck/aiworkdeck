@@ -7,7 +7,7 @@ description: 侧边栏与工作台外壳领域。任务涉及左侧 rail/左栏�
 
 ## 原生菜单离开前保存（dev-board#2889）
 
-`appMenuBridge` 的新建项目（含快捷键）、最近项目、切换项目和关闭项目，位于工作台时须交 `menuCommands` 的 `leaveWorkbench`，不能直接 `uni.reLaunch`。打开文件/文件夹沿用 `localOpenCoordinator` 的同一出口；工作台之外保持原导航。原生重新加载由主进程请求，工作台先回 `started`、执行 `flushBeforeLeaving`，成功才回 `saved`，失败回 `blocked` 并保留编辑器。只有工作台未响应请求时才保留原有的原生确认恢复入口；已经开始保存后不再超时放行。回归：`menu-departure-save.test.mjs`、`desktop/tests/menu-reload-save.test.js`。
+`appMenuBridge` 的新建项目（含快捷键）、最近项目、切换项目和关闭项目，位于工作台时须交 `menuCommands` 的 `leaveWorkbench`，不能直接 `uni.reLaunch`。打开文件/文件夹沿用 `localOpenCoordinator` 的同一出口；工作台之外保持原导航。回归：`menu-departure-save.test.mjs`。
 
 ## 目录入口统一（dev-board#1582，2026-10-28）
 

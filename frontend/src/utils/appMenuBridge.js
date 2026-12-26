@@ -239,13 +239,6 @@ async function runAppCommand(verb, arg) {
  */
 async function handleAction(action) {
   if (!action) return
-  if (action.startsWith('view.reload:')) {
-    const id = Number(action.slice('view.reload:'.length))
-    const reply = status => host.menu?.replyReload?.(id, status)
-    if (state.page === 'workbench') uni.$emit(COMMAND_EVENT, { verb: 'reloadWorkbench', arg: reply })
-    else reply('saved')
-    return
-  }
 
   // 动态条目：id 带冒号后缀
   if (action.startsWith('file.openRecent:')) {

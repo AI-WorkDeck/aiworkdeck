@@ -13,7 +13,7 @@ const page = read('pages/project-overview/project-overview.vue')
 const method = (name, end) => page.slice(page.indexOf('    async ' + name + '('), page.indexOf(end, page.indexOf('    async ' + name + '(')))
 
 function setup({ failed, workbench = true }) {
-  const effects = { navigations: [], dialogs: [], saved: 0, reloads: 0, replies: [] }, pending = []
+  const effects = { navigations: [], dialogs: [], saved: 0 }, pending = []
   const editor = { ready: true, dirty: true, file: { id: 1 }, text: 'Unsaved contract text', localSaveReason: failed ? 'DOCX_INVALID_XML' : null,
     async flushSave() { effects.saved++; if (failed) return false; this.dirty = false; return true } }
   const uni = {
@@ -21,7 +21,7 @@ function setup({ failed, workbench = true }) {
     reLaunch: options => { effects.navigations.push(options.url); options.success?.() },
     $emit: (_event, payload) => { pending.push(vm.runMenuCommand(payload)) },
   }
-  const host = { menu: { replyReload: (id, status) => { effects.replies.push([id, status]); if (status === 'saved') effects.reloads++ } } }
+  const host = {}
   const vm = { _libreRefs: { editor }, $t: k => k, $nextTick() {} }
   const methods = new Function('flushDirtyEditors', 'uni', 'return {' + method('leaveWorkbench', '    goAllProjects()') + method('flushBeforeLeaving', '    async deleteWorkspaceProject(') + '}')(flushDirtyEditors, uni)
   for (const [name, fn] of Object.entries({ ...methods, ...new Function(menu)() })) vm[name] = fn.bind(vm)
@@ -29,19 +29,19 @@ function setup({ failed, workbench = true }) {
   return { effects, editor, vm, uni, async run(action) { await runtime.handleAction(action); await Promise.all(pending) } }
 }
 
-const commands = ['file.newProject', 'file.openRecent:27', 'go.switchProject:27', 'file.closeProject', 'view.reload:7']
+const commands = ['file.newProject', 'file.openRecent:27', 'go.switchProject:27', 'file.closeProject']
 for (const action of commands) for (const failed of [true, false]) {
   test(action + (failed ? ' refused save keeps text and shows a message' : ' saves once before leaving once'), async () => {
     const h = setup({ failed })
     await h.run(action)
     assert.equal(h.effects.saved, 1)
-    assert.equal(h.effects.navigations.length + h.effects.reloads, failed ? 0 : 1)
+    assert.equal(h.effects.navigations.length, failed ? 0 : 1)
     assert.equal(h.editor.text, 'Unsaved contract text')
     assert.equal(h.editor.dirty, failed)
     assert.equal(h.effects.dialogs.length, failed ? 1 : 0)
   })
 }
-for (const action of commands.filter(x => !x.startsWith('view.reload'))) {
+for (const action of commands) {
   test(action + ' outside workbench retains its navigation', async () => {
     const h = setup({ failed: true, workbench: false })
     await h.run(action)

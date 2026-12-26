@@ -35,8 +35,6 @@ const APP_DISPLAY_NAME = 'AI WorkDeck'
 let getWindow = () => null
 // 渲染层最近一次下发的业务菜单。null = 渲染层还没就绪，先只挂骨架。
 let pushed = null
-let reloadSequence = 0
-let reloadRequest = null
 // 重载前销毁所有内嵌浏览器面板 BrowserView 的钩子（dev-board BUG-01）。
 // 整页 reload 不会带走已 addBrowserView 的视图，也不会触发 BrowserPane.vue 的
 // beforeUnmount，两头都不清就会一直浮在重载后的新页面上方。main.js 通过
@@ -142,7 +140,7 @@ function optionalMenu(menuId, fallbackLabel) {
 /**
  * 「重新加载」菜单项（dev-board#628）。
  *
- * 工作台先等保存回执；工作台之外开发态照旧 `role: 'reload'`。
+ * 开发态照旧 `role: 'reload'`——⌘R 顺手，dev 页面重载也丢不了什么。
  * 打包态**不能用 role**：role 自带默认加速键 ⌘R（Electron 30.5.1 的 roles 表里写死），
  * 而 ⌘R 在 Writer 里是「右对齐」，用户在正文里按到它就会整页重载、工作台所有标签
  * 全关。普通 click 项没有默认加速键，只能从菜单点进来——这条自救入口因此还在，
@@ -150,31 +148,12 @@ function optionalMenu(menuId, fallbackLabel) {
  */
 function reloadMenuItem() {
   const label = t({ zh: '重新加载', en: 'Reload' })
-  if (pushed?.flags?.workbench) return {
-    label,
-    ...(!isReloadLocked({ packaged: app.isPackaged }) ? { accelerator: 'CmdOrCtrl+R' } : {}),
-    click: requestSavedReload,
-  }
   if (!isReloadLocked({ packaged: app.isPackaged })) return { role: 'reload', label }
   return { label, click: () => confirmAndReload() }
 }
 
-// A responsive workbench must save first. Only a renderer that cannot even
-// acknowledge the request falls back to the existing explicit recovery dialog.
-function requestSavedReload() {
-  if (reloadRequest) return
-  const id = ++reloadSequence
-  const timer = setTimeout(() => {
-    if (reloadRequest?.id !== id) return
-    reloadRequest = null
-    confirmAndReload()
-  }, 2000)
-  reloadRequest = { id, timer }
-  send('view.reload:' + id)
-}
-
 /**
- * 确认后才重载。主进程这一侧看不到工作台开着几个标签，
+ * 确认后才重载。主进程这一侧看不到工作台开着几个标签（菜单下发的载荷里只有菜单项），
  * 所以不分情况一律问一次——重载的代价是「所有标签 + 防抖窗口里未落盘的改动」，
  * 问一句比猜错便宜。用原生对话框而不是让渲染层弹：白屏时渲染层正是不可用的那一侧。
  */
@@ -304,16 +283,6 @@ function initAppMenu(mainWindowGetter, opts) {
   rebuild()
   // 语言切换只影响骨架文案；业务菜单的文案由渲染层重新下发（它自己也在换 i18n）。
   onAppLanguageChange(() => rebuild())
-  ipcMain.on('checkba:menu-reload-reply', (event, reply) => {
-    const win = getWindow()
-    if (!win || win.isDestroyed() || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return
-    if (!reloadRequest || reply?.id !== reloadRequest.id) return
-    if (!['started', 'saved', 'blocked'].includes(reply.status)) return
-    clearTimeout(reloadRequest.timer)
-    if (reply.status === 'started') return
-    reloadRequest = null
-    if (reply.status === 'saved') confirmAndReload()
-  })
   ipcMain.on('checkba:menu-state', (event, payload) => {
     if (!payload || !Array.isArray(payload.menus)) return
     pushed = payload

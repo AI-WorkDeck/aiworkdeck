@@ -351,7 +351,6 @@ if (inMainFrame) contextBridge.exposeInMainWorld('checkbaDesktop', {
     // 工作台挂载并可接文件后 ready；每条成功或已展示错误后 ack，不能提前确认。
     openPathsReady: () => ipcRenderer.send('checkba:open-paths-ready'),
     ackOpenPath: (requestId) => ipcRenderer.send('checkba:open-path-ack', requestId),
-    replyReload: (id, status) => ipcRenderer.send('checkba:menu-reload-reply', { id, status }),
     setState: (payload) => ipcRenderer.send('checkba:menu-state', payload)
   },
   // 应用语言（zh-CN/en-US）：渲染层是权威源，启动与切换时推给主进程
