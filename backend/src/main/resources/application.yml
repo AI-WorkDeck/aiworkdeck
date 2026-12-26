@@ -893,6 +893,9 @@ security:
   # 缺失直接拒绝启动——明文降级属于潜伏逃生门，不留。
   # local-mode 与未开桥接的团队服务器不受影响：它们走机器级密钥文件，不碰这条路。
   platform-key-secret: ${AWD_PLATFORM_KEY_SECRET:}
+  # 与官网共用的签名密钥（至少 32 个字符）：云后端替用户向官网要验证码、登录、重设密码时，
+  # 带上用户地址并签名，官网据此按用户计次。不配 = 不带这两个头，行为不变；local-mode 恒不带。
+  relay-signature-secret: ${AWD_RELAY_SIG_SECRET:}
   # 按用户限频（UserRateLimiter，令牌桶：桶容量 = 每分钟额度，按额度/60 每秒匀速回填）。
   # 只在 server 模式生效（cloud / case / prod）；local-mode（桌面/dev）整体旁路。超限 → HTTP 429
   # + Retry-After。进程内计数：重启归零、多实例各算各的（那时以 nginx limit_req 为准）。

@@ -112,7 +112,7 @@ class SignInChangeServiceTest {
         doAnswer(i -> { duringSignIn.run(); return null; }).when(ai).tryProvision(any(), anyString());
         login = new AwdkLoginService(true, "https://www.aiworkdeck.com",
                 (method, url, key, body) -> new AccountTransport.Reply(200, "{\"accountId\":\"acc-owner\"}"),
-                bindings, users, tokens, ai);
+                bindings, users, tokens, ai, new RelayClientSigner("", false));
         MobileBillingClient website = mock(MobileBillingClient.class);
         when(website.signInChanges(anyLong())).thenAnswer(i -> {
             if (offline) throw new MobileBillingException(MobileBillingKind.UNAVAILABLE, "down");

@@ -105,7 +105,7 @@ class AwdkLoginDeviceNameTest {
 
         service = new AwdkLoginService(true, "https://www.aiworkdeck.com", new StubTransport(),
                 bindingRepository, userService, deviceTokenService,
-                mock(com.checkba.service.ai.PlatformAiKeyService.class));
+                mock(com.checkba.service.ai.PlatformAiKeyService.class), new RelayClientSigner("", false));
     }
 
     private String nameOfIssuedToken(AwdkLoginService.BridgeSession session) {

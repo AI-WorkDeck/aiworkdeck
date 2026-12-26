@@ -256,7 +256,7 @@ class AuthControllerHardeningTest {
     @Test
     void firstVerificationReturnsChallengeWithoutSession() {
         AwdkLoginService service = mock(AwdkLoginService.class);
-        when(service.loginWithPhone("13800138000", "123456"))
+        when(service.loginWithPhone("13800138000", "123456", "9.9.9.9"))
                 .thenThrow(new com.checkba.service.account.PasswordSetupRequired(Map.of(
                         "passwordSetupRequired", true, "setupToken", "restricted-ticket")));
         Map<String, Object> response = controller(service, serverGuard("open"))
@@ -272,7 +272,7 @@ class AuthControllerHardeningTest {
     @DisplayName("手机号登录成功：与 awdk-login 同一个 token/userId/username 信封")
     void accountLoginPhoneSuccessEnvelope() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
-        when(awdkLoginService.loginWithPhone("13800138000", "123456"))
+        when(awdkLoginService.loginWithPhone("13800138000", "123456", "9.9.9.9"))
                 .thenReturn(new AwdkLoginService.BridgeSession("awdt_x", 7L, "awd_luzhiwei", "陆知微", 31L));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
 
@@ -287,14 +287,14 @@ class AuthControllerHardeningTest {
         assertEquals(7L, ((Map<?, ?>) data.get("user")).get("id"));
         assertEquals(7L, data.get("userId"));
         assertEquals("awd_luzhiwei", data.get("username"));
-        verify(awdkLoginService, never()).loginWithPassword(any(), any());
+        verify(awdkLoginService, never()).loginWithPassword(any(), any(), any());
     }
 
     @Test
     @DisplayName("没填手机号即走口令分支（国际站/存量账号）")
     void accountLoginFallsBackToPasswordBranch() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
-        when(awdkLoginService.loginWithPassword("hi@example.com", "pw12345678"))
+        when(awdkLoginService.loginWithPassword("hi@example.com", "pw12345678", "9.9.9.9"))
                 .thenReturn(new AwdkLoginService.BridgeSession("awdt_y", 8L, "awd_hi", "Hi", 32L));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
 
@@ -302,14 +302,14 @@ class AuthControllerHardeningTest {
                 Map.of("account", "hi@example.com", "password", "pw12345678"), http());
 
         assertEquals(0, result.get("code"));
-        verify(awdkLoginService, never()).loginWithPhone(any(), any());
+        verify(awdkLoginService, never()).loginWithPhone(any(), any(), any());
     }
 
     @Test
     @DisplayName("邮箱+验证码走 loginWithEmail（国际站那批账号根本没有口令，落到口令分支必失败）")
     void accountLoginEmailCodeBranch() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
-        when(awdkLoginService.loginWithEmail("hi@example.com", "123456"))
+        when(awdkLoginService.loginWithEmail("hi@example.com", "123456", "9.9.9.9"))
                 .thenReturn(new AwdkLoginService.BridgeSession("awdt_z", 9L, "awd_hi", "Hi", 33L));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
 
@@ -320,23 +320,23 @@ class AuthControllerHardeningTest {
         @SuppressWarnings("unchecked")
         Map<String, Object> data = (Map<String, Object>) result.get("data");
         assertEquals("awdt_z", data.get("token"));
-        verify(awdkLoginService, never()).loginWithPassword(any(), any());
-        verify(awdkLoginService, never()).loginWithPhone(any(), any());
+        verify(awdkLoginService, never()).loginWithPassword(any(), any(), any());
+        verify(awdkLoginService, never()).loginWithPhone(any(), any(), any());
     }
 
     @Test
     @DisplayName("判定顺序：phone+code 优先于 email+code（两个都填时不该同时出站两次）")
     void accountLoginPrefersPhoneOverEmail() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
-        when(awdkLoginService.loginWithPhone(anyString(), anyString()))
+        when(awdkLoginService.loginWithPhone(anyString(), anyString(), any()))
                 .thenReturn(new AwdkLoginService.BridgeSession("awdt_p", 1L, "awd_p", "P", 1L));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
 
         controller.accountLogin(
                 Map.of("phone", "13800138000", "email", "hi@example.com", "code", "123456"), http());
 
-        verify(awdkLoginService).loginWithPhone("13800138000", "123456");
-        verify(awdkLoginService, never()).loginWithEmail(any(), any());
+        verify(awdkLoginService).loginWithPhone("13800138000", "123456", "9.9.9.9");
+        verify(awdkLoginService, never()).loginWithEmail(any(), any(), any());
     }
 
     @Test
@@ -349,8 +349,8 @@ class AuthControllerHardeningTest {
                 Map.of("email", "hi@example.com", "captchaToken", "verify-param"), http());
 
         assertEquals(0, result.get("code"));
-        verify(awdkLoginService).sendLoginCodeByEmail("hi@example.com", "verify-param");
-        verify(awdkLoginService, never()).sendLoginCode(any(), any());
+        verify(awdkLoginService).sendLoginCodeByEmail("hi@example.com", "verify-param", "9.9.9.9");
+        verify(awdkLoginService, never()).sendLoginCode(any(), any(), any());
     }
 
     @Test
@@ -369,7 +369,7 @@ class AuthControllerHardeningTest {
     @DisplayName("验证码连续错 5 次后锁定：第 6 次不再出站到官网")
     void accountLoginLockoutAfterFiveWrongCodes() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
-        when(awdkLoginService.loginWithPhone(anyString(), anyString())).thenThrow(
+        when(awdkLoginService.loginWithPhone(anyString(), anyString(), any())).thenThrow(
                 new AccountException(AccountException.Kind.UNAUTHORIZED, "验证码错误或已过期"));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
         Map<String, String> body = Map.of("phone", "13800138000", "code", "000000");
@@ -380,14 +380,14 @@ class AuthControllerHardeningTest {
         Map<String, Object> locked = controller.accountLogin(body, http());
         assertEquals(1, locked.get("code"));
         assertTrue(String.valueOf(locked.get("message")).contains("临时锁定"));
-        verify(awdkLoginService, times(5)).loginWithPhone(anyString(), anyString());
+        verify(awdkLoginService, times(5)).loginWithPhone(anyString(), anyString(), any());
     }
 
     @Test
     @DisplayName("补绑期已过（CONFLICT）不计失败：凭据本来就是对的，不该被锁在门外")
     void accountLoginConflictDoesNotCountAsFailure() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
-        when(awdkLoginService.loginWithPassword(anyString(), anyString())).thenThrow(
+        when(awdkLoginService.loginWithPassword(anyString(), anyString(), any())).thenThrow(
                 new AccountException(AccountException.Kind.CONFLICT, "该账户尚未绑定手机号，且已超过绑定期限"));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
         Map<String, String> body = Map.of("account", "hi@example.com", "password", "pw12345678");
@@ -395,14 +395,14 @@ class AuthControllerHardeningTest {
         for (int i = 0; i < 8; i++) {
             assertEquals(1, controller.accountLogin(body, http()).get("code"));
         }
-        verify(awdkLoginService, times(8)).loginWithPassword(anyString(), anyString());
+        verify(awdkLoginService, times(8)).loginWithPassword(anyString(), anyString(), any());
     }
 
     @Test
     @DisplayName("账户登录信封绝不带 4010（那是前端判定会话失效的专用码）")
     void accountLoginNeverEmits4010() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
-        when(awdkLoginService.loginWithPhone(anyString(), anyString()))
+        when(awdkLoginService.loginWithPhone(anyString(), anyString(), any()))
                 .thenThrow(new IllegalArgumentException("本服务器未开启账户桥接功能"));
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
 
@@ -418,7 +418,7 @@ class AuthControllerHardeningTest {
     void accountLoginSendCodeCountsAttemptsNotOnlySuccesses() {
         AwdkLoginService awdkLoginService = mock(AwdkLoginService.class);
         doThrow(new AccountException(AccountException.Kind.UNAUTHORIZED, "手机号格式不正确"))
-                .when(awdkLoginService).sendLoginCode(anyString(), any());
+                .when(awdkLoginService).sendLoginCode(anyString(), any(), any());
         AuthController controller = controller(awdkLoginService, serverGuard("open"));
         Map<String, String> body = Map.of("phone", "not-a-phone");
 
@@ -428,19 +428,19 @@ class AuthControllerHardeningTest {
         Map<String, Object> throttled = controller.accountLoginSendCode(body, http());
         assertEquals(1, throttled.get("code"));
         assertTrue(String.valueOf(throttled.get("message")).contains("过于频繁"));
-        verify(awdkLoginService, times(20)).sendLoginCode(anyString(), any());
+        verify(awdkLoginService, times(20)).sendLoginCode(anyString(), any(), any());
     }
 
     @Test
     void captchaRefreshHasIndependentQuotaAndLeavesSmsAllowanceIntact() {
         AwdkLoginService service = mock(AwdkLoginService.class);
-        when(service.captchaChallenge(any())).thenReturn(Map.of("id", "test"));
+        when(service.captchaChallenge(any(), any())).thenReturn(Map.of("id", "test"));
         AuthController controller = controller(service, serverGuard("open"));
         for (int i = 0; i < 60; i++) assertEquals(0, controller.accountLoginCaptchaChallenge(Map.of("phone", "13800138000", "purpose", "login"), http()).get("code"));
         assertEquals(1, controller.accountLoginCaptchaChallenge(Map.of("phone", "13800138000", "purpose", "login"), http()).get("code"));
         for (int i = 0; i < 20; i++) assertEquals(0, controller.accountLoginSendCode(Map.of("phone", "13800138000"), http()).get("code"));
-        verify(service, times(60)).captchaChallenge(any());
-        verify(service, times(20)).sendLoginCode(anyString(), any());
+        verify(service, times(60)).captchaChallenge(any(), any());
+        verify(service, times(20)).sendLoginCode(anyString(), any(), any());
     }
 
     @Test
@@ -452,7 +452,7 @@ class AuthControllerHardeningTest {
         Map<String, Object> result = controller.accountLoginSendCode(Map.of("phone", "13800138000"), http());
 
         assertEquals(0, result.get("code"));
-        verify(awdkLoginService).sendLoginCode("13800138000", null);
+        verify(awdkLoginService).sendLoginCode("13800138000", null, "9.9.9.9");
     }
 
     @Test
@@ -465,7 +465,7 @@ class AuthControllerHardeningTest {
                 Map.of("phone", "13800138000", "captchaToken", "verify-param-from-widget"), http());
 
         assertEquals(0, result.get("code"));
-        verify(awdkLoginService).sendLoginCode("13800138000", "verify-param-from-widget");
+        verify(awdkLoginService).sendLoginCode("13800138000", "verify-param-from-widget", "9.9.9.9");
     }
 
     @Test

@@ -41,6 +41,12 @@ public class HttpAccountTransport implements AccountTransport {
 
     @Override
     public Reply send(String method, String url, String bearerKey, String jsonBody) {
+        return send(method, url, bearerKey, jsonBody, java.util.Map.of());
+    }
+
+    @Override
+    public Reply send(String method, String url, String bearerKey, String jsonBody,
+                      java.util.Map<String, String> headers) {
         try {
             HttpRequest.BodyPublisher body = jsonBody == null
                     ? HttpRequest.BodyPublishers.noBody()
@@ -63,6 +69,7 @@ public class HttpAccountTransport implements AccountTransport {
             if (bearerKey != null) {
                 builder.header("Authorization", "Bearer " + bearerKey);
             }
+            headers.forEach(builder::header);
             HttpResponse<String> response = client.send(builder.build(), HttpResponse.BodyHandlers.ofString());
             return new Reply(response.statusCode(), response.body());
         } catch (InterruptedException e) {

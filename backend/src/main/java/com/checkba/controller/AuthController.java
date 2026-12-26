@@ -431,8 +431,9 @@ public class AuthController {
             jakarta.servlet.http.HttpServletRequest http) {
         Map<String, Object> result = new HashMap<>();
         try {
-            authAbuseGuard.recordCaptchaChallenge(ClientIp.of(http));
-            result.put("data", awdkLoginService.captchaChallenge(body));
+            String ip = ClientIp.of(http);
+            authAbuseGuard.recordCaptchaChallenge(ip);
+            result.put("data", awdkLoginService.captchaChallenge(body, ip));
             result.put("code", 0);
         } catch (com.checkba.service.account.AccountException | IllegalArgumentException e) {
             result.put("code", 1);
@@ -456,9 +457,9 @@ public class AuthController {
             String email = trimmedField(body, "email");
             String captchaToken = body == null ? null : body.get("captchaToken");
             if (!phone.isEmpty()) {
-                awdkLoginService.sendLoginCode(phone, captchaToken);
+                awdkLoginService.sendLoginCode(phone, captchaToken, ip);
             } else if (!email.isEmpty()) {
-                awdkLoginService.sendLoginCodeByEmail(email, captchaToken);
+                awdkLoginService.sendLoginCodeByEmail(email, captchaToken, ip);
             } else {
                 result.put("code", 1);
                 result.put("message", LangText.of("请填写手机号或邮箱", "Please enter a phone number or an email address"));
@@ -503,7 +504,7 @@ public class AuthController {
             } else {
                 authAbuseGuard.checkLoginAttempt(ip, ACCOUNT_LOGIN_RATE_KEY);
             }
-            result.put("data", awdkLoginService.passwordOperation(operation, body));
+            result.put("data", awdkLoginService.passwordOperation(operation, body, ip));
             result.put("code", 0);
         } catch (com.checkba.service.account.AccountException e) {
             if (e.getKind() == com.checkba.service.account.AccountException.Kind.UNAUTHORIZED) {
@@ -559,12 +560,12 @@ public class AuthController {
             // 判定顺序：phone+code → email+code → account+password。前两条都用 code 字段，
             // 靠填了哪个标识分流；口令是最后的兜底分支（旧客户端只会送 account/password）。
             var session = !phone.isEmpty()
-                    ? awdkLoginService.loginWithPhone(phone, body.get("code"))
+                    ? awdkLoginService.loginWithPhone(phone, body.get("code"), ip)
                     : !email.isEmpty()
-                            ? awdkLoginService.loginWithEmail(email, body.get("code"))
+                            ? awdkLoginService.loginWithEmail(email, body.get("code"), ip)
                             : awdkLoginService.loginWithPassword(
                                     body == null ? null : body.get("account"),
-                                    body == null ? null : body.get("password"));
+                                    body == null ? null : body.get("password"), ip);
             authAbuseGuard.recordLoginSuccess(ip, ACCOUNT_LOGIN_RATE_KEY);
             result.put("code", 0);
             // tokenId 让调用方（桌面端官方案件库连接）在断开时撤得掉这枚长期凭据；

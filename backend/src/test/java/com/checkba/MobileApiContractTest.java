@@ -411,7 +411,7 @@ class MobileApiContractTest {
     void passwordBridgeAndRestrictedChallengeMatchSpec() throws Exception {
         String sid = register("password_bridge_" + System.nanoTime());
         Long userId = com.checkba.controller.AuthController.getUserIdFromSession(sid);
-        when(accountBridge.loginWithPassword("13800138000", "password-fixture"))
+        when(accountBridge.loginWithPassword("13800138000", "password-fixture", "127.0.0.1"))
                 .thenReturn(new com.checkba.service.account.AwdkLoginService.BridgeSession(
                         "awdt_contract_fixture", userId, "fixture", "Fixture", 1L));
         mvc.perform(post("/api/auth/account-login").contentType(APPLICATION_JSON)
@@ -419,7 +419,7 @@ class MobileApiContractTest {
                 .andExpect(status().isOk()).andExpect(openApi().isValid(validator))
                 .andExpect(jsonPath("$.data.sessionId").value("awdt_contract_fixture"))
                 .andExpect(jsonPath("$.data.user.id").value(userId));
-        when(accountBridge.loginWithPhone("13800138000", "123456"))
+        when(accountBridge.loginWithPhone("13800138000", "123456", "127.0.0.1"))
                 .thenThrow(new com.checkba.service.account.PasswordSetupRequired(Map.of(
                         "passwordSetupRequired", true, "setupToken", "restricted-contract-fixture",
                         "account", "13800138000", "expiresAt", 123456789L)));

@@ -71,6 +71,18 @@
 - 公网 `POST /api/auth/account-login/send-code`（真实手机号）收到短信；
   `POST /api/auth/account-login`（`{phone, code}`）换 awdt_ 通，错码回 code=1 且**不带 4010**。
   这两条与 awdk-login 共用 `security.awdk-login-enabled`，没有单独的开关。
+- 转发用户地址（可选）：配了 `AWD_RELAY_SIG_SECRET` 后，用户在插件或手机上要验证码、登录、重设密码时，
+  本服务器把用户地址签名后报给官网，官网按用户计次。
+  - 配之前：用户地址由此报给官网，面向用户的隐私说明要先写明并生效，之后才在任何一台服务器上配这个变量。
+  - 官网那边的变量名是 `AWD_RELAY_SECRET`，名字不同，**两边填同一个值**，至少 32 个字符（短了两边都按没配处理）。
+    两边都按原样使用，首尾不要带空格或换行。官网还要把本服务器的出口地址写进来源名单 `AWD_RELAY_SOURCE_IPS`。
+  - 确认生效：发一次验证码，看官网发码记录里 `relayed` 是否为 1。认了的请求官网不记日志。
+  - 没生效看官网日志 `[relay] ignored: <原因>`（不含地址和签名）：`source` 本服务器的地址不在名单里（每分钟最多一条）；
+    `signature_format` 签名头缺失或格式不对；`address_format` 地址格式不对；`timestamp` 两台机器的时钟差超过 60 秒；
+    `signature` 签名不对，多半是两边密钥不一致；`replay` 签名用过。一条都没有且 `relayed` 不是 1：
+    官网没配密钥或名单，或者本服务器没带（密钥没配或太短、取到的是内网或本机地址）。
+  - 用户地址取自同机 nginx：`X-Real-IP $remote_addr` 与追加的 `X-Forwarded-For` 两行都不能删。
+    nginx 前面若再加 CDN 或负载均衡，要先让 nginx 还原真实来源，否则报给官网的是 CDN 的地址。
 - `GET /api/platform-ai/key/status` 回本账号额度（未分配额度=业务错误，不是 500）。
 - `POST /api/auth/register` 被注册闸拒绝。
 - 非 admin 的 awdt_ 访问 `/api/account/status` 被 MachineAccountGuard 挡下。
