@@ -9,13 +9,15 @@ This is the from-source path for contributors and self-hosters. If you only want
 
 ## Run the local demo / 本地一键演示
 
-You need **Docker with Compose v2 running**, **JDK 21**, **Maven 3**, **Node.js 20+** (npm), and installed **Chrome or Edge** (Chromium is also supported on Linux). No model key or manual sign-in is needed. Missing prerequisites stop the command before startup; installing them is not part of the measured run.
+You need **Docker with Compose v2 running**, **JDK 21**, **Maven 3**, **Node.js 22+** (npm), and installed **Chrome or Edge** (Chromium is also supported on Linux). No model key or manual sign-in is needed. Missing prerequisites stop the command before startup; installing them is not part of the measured run.
 
 ```bash
-git clone https://github.com/AI-WorkDeck/aiworkdeck.git
+git clone --depth 1 https://github.com/AI-WorkDeck/aiworkdeck.git
 cd aiworkdeck
 ./scripts/quickstart.sh
 ```
+
+The shallow clone (`--depth 1`) downloads only the latest version, which is all the demo needs. **If the clone fails** (timeout, `502`, or `HTTP2 framing layer`, common on mainland China networks), run the same command again; several attempts may be needed. If it keeps failing with an HTTP/2 error, try `git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/AI-WorkDeck/aiworkdeck.git`. 克隆失败时直接重跑同一条命令，可能要试几次。If `quickstart.sh` itself stops on a download error, run it again as well.
 
 One command does the rest:
 
@@ -24,14 +26,14 @@ One command does the rest:
 3. creates a demo project, 「演示案件：买卖合同纠纷」, with four fictional case documents ([`fixtures/evidence-demo-1076`](../fixtures/evidence-demo-1076));
 4. installs frontend dependencies, starts the H5 dev server on `http://localhost:5173`, creates or reuses an isolated account, and signs into the demo automatically in an owned browser profile through a private debugging pipe. Chromium sandbox and web security stay enabled.
 
-**Docker Hub unreachable (mainland China).** If `pgvector/pgvector:pg16` is not present locally and the Docker Hub pull fails, the command pulls it from the `m.daocloud.io` mirror and gives it the original name. Set `AWD_DB_MIRROR` to another mirror image, or to an empty value to disable the fallback. 国内网络连不上 Docker Hub 时脚本会自动改从镜像站拉取。To do the same by hand (for example for self-hosting):
+**Docker Hub unreachable (mainland China).** If `pgvector/pgvector:pg16` is not present locally and the Docker Hub pull fails, the command says so and pulls the image from the `m.daocloud.io` mirror **by a pinned digest**, then gives it the original name. If the mirror cannot provide that exact digest, the command stops. Set `AWD_DB_MIRROR` to another mirror repository, or to an empty value to disable the fallback. 国内网络连不上 Docker Hub 时脚本会自动改从镜像站按固定 digest 拉取。To do the same by hand (for example for self-hosting):
 
 ```bash
-docker pull m.daocloud.io/docker.io/pgvector/pgvector:pg16
-docker tag  m.daocloud.io/docker.io/pgvector/pgvector:pg16 pgvector/pgvector:pg16
+docker pull m.daocloud.io/docker.io/pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+docker tag  m.daocloud.io/docker.io/pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30 pgvector/pgvector:pg16
 ```
 
-`m.daocloud.io` is a third-party public mirror (the one used in the 2026-12-22 test run); any mirror that serves `docker.io/pgvector/pgvector:pg16` works. The same applies to the database in [self-hosting](self-hosting.md) step 1.
+`m.daocloud.io` is a third-party public mirror (the one used in the 2026-12-22 test run); any mirror that serves the same digest works. The same applies to the database in [self-hosting](self-hosting.md) step 1.
 
 The account and ordinary session live only in protected files under `.quickstart/` (directory mode 0700, credential files 0600). Reruns reuse the account and demo; they never reset an existing password or transfer another user's projects. The browser uses `.quickstart/browser`, never your default profile. Other browsers opening the URL must authenticate normally. Closing the launched browser or pressing Ctrl-C stops this run's processes. The old anonymous Docker demo is retired; existing demo volumes are preserved (authenticated replacement planned for 0.95.1, maintainer backlog dev-board 2447).
 
@@ -46,7 +48,7 @@ Stage timings are elapsed seconds since command start. The first run downloads M
 | `AWD_NO_OPEN=1` | Developer diagnostics only: skip automatic browser entry (does not satisfy quickstart acceptance) |
 | `AWD_HEADLESS=1 AWD_ACCEPTANCE=1` | Run the same authenticated browser flow hidden, verify all four demo documents rendered, then stop the owned processes |
 | `AWD_DB_PORT=55432` | Host port for PostgreSQL |
-| `AWD_DB_MIRROR` | Mirror image used when the Docker Hub pull fails; empty disables the fallback |
+| `AWD_DB_MIRROR` | Mirror repository used when the Docker Hub pull fails; empty disables the fallback |
 
 The quickstart starts only the minimal stack. OCR (MinerU), PPT generation, speech, and other sidecars are not started, and features that depend on them report that the component is unavailable. To run the full contributor stack, use `restart-all.sh` below. For a server deployment, see [self-hosting](self-hosting.md).
 
@@ -61,7 +63,7 @@ The quickstart starts only the minimal stack. OCR (MinerU), PPT generation, spee
 | Docker Desktop | Latest (MinerU and PPTX sidecars; the rest of the stack starts without it) |
 | Java | JDK 21 (what CI builds with; the plugin SPI is compiled for 21). Newer JDKs such as 25 have crashed the Maven build on macOS. |
 | Maven | 3.x |
-| Node.js | 18+ (CI uses 20) |
+| Node.js | 22+ |
 | PostgreSQL | 14+ |
 | npm | Use npm, not pnpm |
 

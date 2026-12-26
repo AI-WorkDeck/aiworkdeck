@@ -11,7 +11,7 @@
 #   AWD_SKIP_BUILD=1        跳过后端 mvn package（jar 已是最新时省时间）
 #   AWD_NO_OPEN=1           不自动打开浏览器
 #   AWD_DB_PORT=55432       Postgres 宿主端口
-#   AWD_DB_MIRROR=<镜像>    Docker Hub 拉不到数据库镜像时改用的镜像站地址；设为空则不回退
+#   AWD_DB_MIRROR=<仓库>    Docker Hub 拉不到数据库镜像时改用的镜像站仓库（按固定 digest 拉取）；设为空则不回退
 set -euo pipefail
 umask 077
 START_SECONDS=$SECONDS
@@ -32,7 +32,9 @@ command -v docker >/dev/null || die "未找到 docker。请安装 Docker Desktop
 docker info >/dev/null 2>&1 || die "Docker 没在运行，先启动 Docker"
 docker compose version >/dev/null 2>&1 || die "需要 docker compose v2（docker compose 子命令）"
 command -v mvn >/dev/null || die "未找到 mvn。请安装 Maven 3.x"
-command -v node >/dev/null && command -v npm >/dev/null || die "未找到 node/npm。请安装 Node.js 20+"
+command -v node >/dev/null && command -v npm >/dev/null || die "未找到 node/npm。请安装 Node.js 22+"
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+[ "$NODE_MAJOR" -ge 22 ] || printf '\n! 建议使用 Node.js 22+（当前 %s），继续运行 / Node.js 22+ is recommended; continuing\n' "$(node -v)"
 if [ -x /usr/libexec/java_home ] && /usr/libexec/java_home -v 21 >/dev/null 2>&1; then
   export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 fi
@@ -62,11 +64,15 @@ printf '[quickstart] database_setup_start_seconds=%s\n' "$((SECONDS - START_SECO
 say "启动 PostgreSQL（127.0.0.1:${AWD_DB_PORT}）"
 # Docker Hub 在部分网络（中国大陆）连不上：本机没有镜像且直接拉取失败时，从镜像站拉一次再改回原名
 DB_IMAGE=pgvector/pgvector:pg16   # 与 docker-compose.dev.yml 一致
-DB_MIRROR="${AWD_DB_MIRROR-m.daocloud.io/docker.io/$DB_IMAGE}"
+# 镜像站只按这个 digest 拉取（2026-12-26 核对：Docker Hub 官方与 DaoCloud 一致），内容不符就停下
+DB_DIGEST=sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+DB_MIRROR="${AWD_DB_MIRROR-m.daocloud.io/docker.io/pgvector/pgvector}"
 if [ -n "$DB_MIRROR" ] && ! docker image inspect "$DB_IMAGE" >/dev/null 2>&1 && ! docker pull "$DB_IMAGE"; then
-  say "Docker Hub 拉取失败，改从镜像站拉取：$DB_MIRROR"
-  docker pull "$DB_MIRROR" || die "镜像站也拉取失败。可用 AWD_DB_MIRROR 指定其他镜像站"
-  docker tag "$DB_MIRROR" "$DB_IMAGE"
+  DB_MIRROR="${DB_MIRROR%%@*}"   # 带了 tag 或 digest 也只取仓库名
+  case "${DB_MIRROR##*/}" in *:*) DB_MIRROR="${DB_MIRROR%:*}" ;; esac
+  say "Docker Hub 连不上，改用镜像站 $DB_MIRROR / Docker Hub could not be reached; using the mirror $DB_MIRROR instead"
+  docker pull "$DB_MIRROR@$DB_DIGEST" || die "没能从镜像站拿到指定内容的镜像（${DB_DIGEST}）：镜像站连不上，或它没有与 digest 一致的镜像，原因见上面 docker 的报错。已停止。可用 AWD_DB_MIRROR 换一个镜像站 / The mirror did not provide the image with the pinned digest; stopped."
+  docker tag "$DB_MIRROR@$DB_DIGEST" "$DB_IMAGE"
 fi
 docker compose -f "$ROOT/docker-compose.dev.yml" up -d --wait
 printf '[quickstart] database_ready_seconds=%s\n' "$((SECONDS - START_SECONDS))"
