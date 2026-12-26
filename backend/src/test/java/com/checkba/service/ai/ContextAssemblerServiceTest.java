@@ -1776,8 +1776,8 @@ class ContextAssemblerServiceTest {
                     assertTrue(dates.contains(english ? "means seven days starting today: " + c[3] + "." : "指今天起的七天：" + c[2] + "；"), where);
                     assertTrue(dates.contains(english ? "; next week " + c[5] + "." : "；下周 " + c[4] + "。"), where);
                     assertTrue(dates.contains(english ? "State the dates of the range you used in the answer." : "回答里写明所用的起止日期。"), where);
-                    assertEquals(!c[6].isEmpty(), dates.contains(english ? "name anything due before 2026-12-28 (Mon) in one line"
-                            : "问「下周」时从今天查起：2026-12-28（周一）之前有到期的"), where);
+                    assertEquals(!c[6].isEmpty(), dates.contains(english ? "also name every item due from today, 2026-12-2"
+                            : "到期的，每一项都另用一句话点出，没有就不提。"), where);
                 }
             }
         }

@@ -59,20 +59,21 @@ public final class DateContext {
 
     /**
      * 「接下来一周」与「下周」是两段日子（dev-board#2844，负责人裁定）：前者从今天起七天，后者是下一个周一至周日。
-     * 周五、周六、周日问「下周」，那个周一之前到期的也要点出来，所以只在这三天多一句。
+     * 周五、周六、周日问「下周」，今天到周日到期的也要点出来，所以只在这三天多一句；写明「今天」和「每一项」，不然模型会漏掉今天到期的。
      * 中文段带上英文说法：手机个人助理不论提问语言都用中文段。
      */
     private static String comingWeek(LocalDate today, LocalDate nextMonday, boolean english) {
         boolean weekendAhead = today.getDayOfWeek().getValue() >= DayOfWeek.FRIDAY.getValue();
+        String untilSunday = day(today, english) + (today.equals(nextMonday.minusDays(1)) ? "" : (english ? " to " : "到") + day(nextMonday.minusDays(1), english));
         String range = day(today, english) + (english ? " to " : "至") + day(today.plusDays(6), english);
         if (english) {
             return "\n  - \"The next week / the next 7 days / the coming week\" means seven days starting today: " + range
                     + ". \"Next week\" without \"the\" is the Monday to Sunday above. State the dates of the range you used in the answer."
-                    + (weekendAhead ? " Asked about \"next week\", look from today on: name anything due before " + day(nextMonday, true) + " in one line, if there is something." : "");
+                    + (weekendAhead ? " Asked about \"next week\", look from today on: also name every item due from today, " + untilSunday + ", in one line, if there are any." : "");
         }
         return "\n  - 「接下来一周 / 未来一周 / 未来七天 / 这几天往后一周」（the next week / next 7 days / coming week）指今天起的七天：" + range
                 + "；「下周」（next week）指上面那个周一至周日。回答里写明所用的起止日期。"
-                + (weekendAhead ? "问「下周」时从今天查起：" + day(nextMonday, false) + "之前有到期的，另用一句话点出，没有就不提。" : "");
+                + (weekendAhead ? "问「下周」时从今天查起：今天 " + untilSunday + "到期的，每一项都另用一句话点出，没有就不提。" : "");
     }
 
     /** 每周一行：行首标上周 / 本周 / 下周 / 更晚，今天、明天、后天直接标在那一天上；年份写在每行第一格与跨年那一格。 */

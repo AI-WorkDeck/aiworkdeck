@@ -660,7 +660,7 @@ class MobileAssistantServiceTest {
             String sent=promptAt(c[0]);
             assertTrue(sent.contains("（the next week / next 7 days / coming week）指今天起的七天："+c[1]+"；"),sent);
             assertTrue(sent.contains("；下周 2026-12-28（周一）至2027-01-03（周日）。") && sent.contains("回答里写明所用的起止日期。"),sent);
-            assertEquals(!c[2].isEmpty(),sent.contains("问「下周」时从今天查起：2026-12-28（周一）之前有到期的，另用一句话点出"),sent);
+            assertEquals(!c[2].isEmpty(),sent.contains("到期的，每一项都另用一句话点出，没有就不提。"),sent);
         }
     }
     @Test void theComingWeekOnThePhoneFollowsTheCalendarZone() {
