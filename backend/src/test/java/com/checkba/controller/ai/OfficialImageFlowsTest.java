@@ -96,6 +96,8 @@ class OfficialImageFlowsTest {
     private OfficialImagePermits permits;
 
     private ChatModelFactory chatModelFactory;
+    /** One entry per balance check: whether it looked at official AI (outside that scope the check passes unread). */
+    private final List<Boolean> balanceCheckedOnOfficial = new java.util.ArrayList<>();
     private PptxTools pptxToolsMock;
     private PptxMissingPagesService missingPagesMock;
     private ProjectMemberService memberService;
@@ -139,6 +141,8 @@ class OfficialImageFlowsTest {
         permits = new OfficialImagePermits(clock);
 
         chatModelFactory = mock(ChatModelFactory.class);
+        doAnswer(inv -> balanceCheckedOnOfficial.add(OfficialImagePermits.isOfficialAuthorizedOnThread()))
+                .when(chatModelFactory).ensurePaidAccess(any());
         pptxToolsMock = mock(PptxTools.class);
         missingPagesMock = mock(PptxMissingPagesService.class);
         memberService = mock(ProjectMemberService.class);
@@ -307,6 +311,7 @@ class OfficialImageFlowsTest {
         ResponseEntity<?> okResp = controller.performPptGeneration(deckReq("年度总结", permit), SESSION_ID);
         assertEquals(200, okResp.getStatusCode().value());
         assertTrue(sawOfficialThreadFlag.get(), "background execution must run with official thread authorization");
+        assertEquals(List.of(true), balanceCheckedOnOfficial);
         assertEquals("deepseek", db.get(OwnAiSelection.KEY_ACTIVE), "permit must not alter ai.own.active");
         verify(chatModelFactory, times(1)).ensurePaidAccess(USER_ID);
         verify(pptxToolsMock, times(1)).performPptGenerationWithProgress(
@@ -420,6 +425,7 @@ class OfficialImageFlowsTest {
         ResponseEntity<?> second = controller.retryMissingPptPages(retryReq(555L, issuedPermit), SESSION_ID);
         assertEquals(200, second.getStatusCode().value());
         assertTrue(sawOfficialFlag.get());
+        assertEquals(List.of(true), balanceCheckedOnOfficial);
         verify(chatModelFactory, times(1)).ensurePaidAccess(USER_ID);
         verify(missingPagesMock, times(1)).retry(eq(PROJECT_ID), eq(555L), eq(CONV_ID), eq(USER_ID), eq(false), eq("zh"));
 

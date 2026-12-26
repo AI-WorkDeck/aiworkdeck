@@ -12,7 +12,8 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 - 渲染层只有 `checkbaDesktop.ownAi.{status,save,clear}`，**任何返回值都不含密钥**，失败只回代码，文案归前端。
 - 后端只在内存里拿（`service/ai/own/OwnAiAccounts`），每次后端变健康、每次保存或移除后，由 `requestOwnedBackend` 用本次子进程的控制令牌整表推送 `POST /api/desktop/own-ai/accounts`。端口上不是自己的子进程时一个字节都不发。不得写进数据库、日志、设置接口或反馈包。
 - 旧版明文存在 `system_setting` 的 `external.openrouter.apiKey`：后端就绪时迁入加密文件，**读回一致后**才经 `legacy-key/clear` 清掉；迁不了（系统加密不可用、地址不合格、已另存了不同的密钥）就原样保留，`status().legacy = 'kept'`。没登记过账户的用户全程不触碰系统钥匙串。
-- 登记了还不等于在用：聊天路由尚未接入（后续 PR）。
+- 登记了还不等于在用：用哪个账户由 `ai.own.active` 决定（`OwnAiSelection`）。
+- 自己账户下 `ensurePaidAccess` 不查官方余额，文字模型不计官方用量；知识库整理的估价渠道为 `own`，不显示金额。对话侧规则见 `ai-chat.md`「走用户自己的 AI 账户」。
 - 测试一律用假 secretStore：`cd desktop && node --test tests/own-ai-accounts.test.js`；后端 `mvn test -Dtest=DesktopOwnAiControllerTest`。
 
 ## 切站后的官方案件库与消息中心（dev-board#1657）

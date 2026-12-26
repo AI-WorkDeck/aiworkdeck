@@ -40,6 +40,17 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 
 `XmlToolCallParser` 支持完整的 `<ask_user><parameter=question>…</parameter>…</ask_user>`，字段仅 question/options/header/multi_select，沿原严格协议块边界及 AskUserQuestion 校验；代码、引用、thinking/final 或普通正文混合输出不据此执行。前端 `legacyAskUserMarkup.mjs` 可将合法独立行包装显示为兼容提问卡，流式与历史共用；非法/截断保留字面文本，不猜执行、不伪造服务端等待状态。混合正文的停机问题与模型把内部分析写入 content 的来源仍需原始回执，不能将显示兼容称为两者均已修复。回归 XmlToolCallParserTest 与 legacy-ask-user-stream.test.mjs。
 
+## 走用户自己的 AI 账户（dev-board#2863，2026-12-26）
+用户在桌面端登记并启用自己的账户后，对话、子任务、标题、记忆、整理等文字模型请求都发往那一家，不扣官方余额。判定只有一个入口：`ChatModelFactory.usesOwnAccount()`（线程在「凭许可走官方」范围内时为 false）。`resolveProvider()` 仍返回原来存着的通道，**不能**用它判断是不是自己的账户。
+- **绝不悄悄换**：自己的账户出错（没钱、限流、断线、空回复）时不自动重试、不换模型、不改走官方，直接报 `Stream Error: AI_OWN_ACCOUNT:<账户>:<原因>: <可读句>`，由用户选。唯一保留的重发是「内容太长 → 压缩一次 → 同一账户」。新增任何重试或备选路径，先判 `LlmErrorClassifier.findOwnAi(err) != null || usesOwnAccount()`。
+- **模型名**：旧会话、插件、设置里存的官方型号由 `OwnAiRouting.modelFor` 落到该账户的主模型；后台小请求一律走 `getAuxChatModel` / `helperModelId` / `namedHelperModelId`，落到该账户的小模型。新增后台请求照这三个入口接，不要自己拿 `AllowedModels` 判「可不可用」再回退官方。
+- 智能模式不经 `SmartModelRouter`（它只认识官方型号），不发 `model_routed`。
+- 本机模型服务（custom 指向本机地址）按不支持工具处理：`ownAccountAskOnly()` 为 true，编排器和手机交办都落到 ASK，请求不带工具。
+- 仍走官方并照常计费：语音、联网搜索、扫描识别、转写、手机云端助理、客户问答助手。
+- `PendingCall.ownAccount` 记下「先问用户再用官方 AI」那张卡是替哪个账户出的；点按钮时账户变了就作废。凭许可走官方时，余额检查必须写在 `OfficialImagePermits.runAuthorizedOfficial` 里面，在外面调等于没查。
+- 验证：`AgentOrchestratorOwnAccountTest`（真工厂 + 两台假服务器，断言官方收到 0 次）、`OfficialImageFlowsTest`、`SubAgentServiceTest`。辅助类 `own/OwnAiRoutingFixture`。
+- 已知口径：请求进行中切换账户时，页脚用量按完成时的账户归属，可能归错；服务器实际扣费不受影响。
+
 ## 国内百炼与国际 OpenRouter（2026-10-29，dev-board#1625）
 
 平台目录改由 PlatformModelCatalog 从实际供应商读取，并按站点与用户runtime凭据缓存（60 秒）。拉取失败（网络/非 200）退避重试一次；401/403 走 `channel.onKeyRejected` 后重新取 key 再拉；仍失败时有旧快照就返回旧快照，日志带 HTTP status（问题记录 8，`PlatformModelCatalogTest`）。国内通过官网AI网关到百炼；国际保留OpenRouter。ChatModelFactory 的平台默认/辅助/选模与视觉能力遵循目录，旧合法OpenRouter设置迁移到国内默认。智能选模在目录支持时使用 qwen3.8-flash / qwen3.8-max；不再按JVM国家、时区或IP过滤目录。BYOK/本地保留旧路径；Jev在百炼平台不外发。设置页移除网络区域控制，定价单位按供应商/本站币种下发。国内听写通过同站网关调用 qwen3.8-omni-flash；国际保留原语音模型，两者均不得混用凭据或地址。

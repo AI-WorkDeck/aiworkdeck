@@ -20,9 +20,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.StreamingResponseHandler;
+import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,9 +51,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEFAULTS;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -132,6 +138,7 @@ class AgentOrchestratorOwnAccountTest {
                 new AuxModelResolver(settings, AllowedModels.QWEN_3_7_FLASH.getModelId()),
                 mock(com.checkba.service.telemetry.TelemetryService.class));
         factory.setOwnAiRoutingForTest(account.routing);
+        factory = spy(factory);
 
         SseEmitterService sse = mock(SseEmitterService.class);
         doAnswer(inv -> {
@@ -144,7 +151,7 @@ class AgentOrchestratorOwnAccountTest {
         when(messages.listByConversationId(any())).thenReturn(List.of(mock(ProjectAiMessage.class), mock(ProjectAiMessage.class)));
         when(messages.upsertAssistantMessage(any(), any(), any(), any(), any())).thenReturn(1L);
         ContextAssemblerService assembler = mock(ContextAssemblerService.class);
-        when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+        when(assembler.assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer(inv -> new ArrayList<ChatMessage>(List.of(SystemMessage.from("system"), UserMessage.from("hello"))));
         toolRegistry = mock(ToolRegistry.class);
         when(toolRegistry.getAllSpecifications(any(), any())).thenReturn(List.of(
@@ -199,7 +206,7 @@ class AgentOrchestratorOwnAccountTest {
         orchestrator.handleUserMessage(request, 7L);
     }
 
-    /** Waits for the run to end, then a little longer than the first retry delay, so a hidden retry would show up. */
+    /** Waits for the run to end. A run waiting to retry has not ended, so a hidden retry shows up here or in the counts. */
     private void settle(String conversation) throws InterruptedException {
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
         while (orchestrator.activeRunId(conversation) != null && System.nanoTime() < until) Thread.sleep(20);
@@ -236,13 +243,30 @@ class AgentOrchestratorOwnAccountTest {
         assertEquals(0, ownRequests.size() + officialRequests.get());
     }
 
-    @Test
-    void anEmptyReplyIsNotAskedAgain() throws Exception {
+    /** Refused by the transport, and the same if a transport ever hands an empty reply through: never asked again. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anEmptyReplyIsNotAskedAgain(boolean handedThrough) throws Exception {
         body = "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        AtomicInteger asked = new AtomicInteger();
+        if (handedThrough) {
+            CancellableStreamingChatModel empty = mock(CancellableStreamingChatModel.class, inv -> {
+                for (Object a : inv.getArguments()) {
+                    if (a instanceof StreamingResponseHandler<?> h) {
+                        asked.incrementAndGet();
+                        @SuppressWarnings("unchecked")
+                        StreamingResponseHandler<AiMessage> reply = (StreamingResponseHandler<AiMessage>) h;
+                        reply.onComplete(Response.from(AiMessage.from("")));
+                    }
+                }
+                return RETURNS_DEFAULTS.answer(inv);
+            });
+            doReturn(empty).when(factory).getStreamingChatModel(any());
+        }
         send("own-empty", null);
         settle("own-empty");
 
-        assertEquals(1, ownRequests.size());
+        assertEquals(1, ownRequests.size() + asked.get());
         assertEquals(0, officialRequests.get());
         assertTrue(events.contains("error"), events.toString());
     }
@@ -257,6 +281,7 @@ class AgentOrchestratorOwnAccountTest {
         assertFalse(events.contains("model_routed"), "smart mode has no tiers here");
         assertEquals(List.of("deepseek-v4-pro"), ownRequests.stream().map(r -> r.path("model").asText()).toList());
         assertEquals("read_document", ownRequests.get(0).at("/tools/0/function/name").asText());
+        assertEquals("hello", ownRequests.get(0).at("/messages/1/content").asText(), ownRequests.get(0).toString());
         assertEquals(0, officialRequests.get());
         verify(creditsGate, never()).ensureCredits(any());
     }
@@ -288,6 +313,17 @@ class AgentOrchestratorOwnAccountTest {
         assertTrue(cut.await(5, TimeUnit.SECONDS), "the provider sees the connection close, so it stops billing");
         assertEquals(1, ownRequests.size());
         assertEquals(0, officialRequests.get());
+    }
+
+    /** The one official job the user just approved: its balance check must be the real one. */
+    @Test
+    void onlyAnApprovedOfficialJobChecksTheOfficialBalance() {
+        factory.ensurePaidAccess(7L);
+        verify(creditsGate, never()).ensureCredits(any());
+
+        com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(() -> factory.ensurePaidAccess(7L));
+        verify(creditsGate).ensureCredits(7L);
+        assertTrue(factory.usesOwnAccount(), "the account itself is unchanged");
     }
 
     /** Titles, summaries, memory, plugins naming an official model: all of it stays on the account, on its small model. */
