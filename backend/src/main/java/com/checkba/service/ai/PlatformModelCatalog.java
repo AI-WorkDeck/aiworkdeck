@@ -189,7 +189,7 @@ public class PlatformModelCatalog {
     /**
      * 按这个编号实际会运行的模型的显示名：看当前站点最近读到的目录（过期的也算），不联网；没见过返回 null。
      * {@link #resolve} 会悄悄换成默认模型的地区不提供的闭源模型，写默认模型的名字，两处要一起改；
-     * 国内站没有的编号不换名字：交办不会换模型跑，会暂停（{@link #requireOffered}）。
+     * 国内站没有的编号不换名字：交办不会换模型跑，会暂停（{@link ChatModelFactory#requireAssignmentModel}）。
      */
     String knownName(String requested) {
         boolean bailian = channel.isBailian();
@@ -219,12 +219,7 @@ public class PlatformModelCatalog {
         throw unavailable();
     }
 
-    /** 目录里没有这个编号就抛「模型已不可用」，不换成默认模型。 */
-    void requireOffered(String id) {
-        if (!contains(AllowedModels.canonicalModelId(id))) throw unavailable();
-    }
-
-    private static AccountException unavailable() {
+    static AccountException unavailable() {
         // reason 让后台交办认出「模型没了」（dev-board#2509）：暂停并在恢复时改用默认模型，而不是每次触发都照样失败
         return new AccountException(AccountException.Kind.CONFLICT,
                 LangText.of("所选模型已不可用，请从模型列表重新选择", "The selected model is unavailable. Choose another model from the catalogue"),

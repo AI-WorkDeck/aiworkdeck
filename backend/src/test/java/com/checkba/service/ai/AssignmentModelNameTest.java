@@ -24,10 +24,10 @@ import static org.mockito.Mockito.*;
 class AssignmentModelNameTest {
     private static final String CN = "https://www.aiworkdeck.com/api/account/ai/v1";
     private static final String CLAUDE = "anthropic/claude-sonnet-5.5", KIMI = "moonshotai/kimi-k3", V4 = "deepseek/deepseek-v4-pro";
-    private final AtomicInteger calls = new AtomicInteger();
+    final AtomicInteger calls = new AtomicInteger();
     private final AtomicLong now = new AtomicLong(1_000_000);
     boolean domestic;
-    private String provider;
+    String provider;
     /** 模型目录读不到（没登录、离线）。 */
     boolean offline;
     final java.util.Map<String, String> stored = new java.util.HashMap<>();
@@ -47,6 +47,12 @@ class AssignmentModelNameTest {
         return "{\"" + (domestic ? "models" : "data") + "\":[" + rows + "]}";
     }
 
+    /** #2835 的 notOffered 的替身（那条分支还没合进来）：只在国际站，三个型号，别名、后缀与大小写不论。 */
+    void removeTheThreeModels() {
+        models.unservedHere = id -> !domestic && models.usesProviderCatalog() && java.util.Set.of("qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash",
+                "bytedance-seed/seed-2.0-lite").contains(AllowedModels.canonicalModelId(id.trim().toLowerCase().split(":", 2)[0]));
+    }
+
     @BeforeEach
     void setUp() {
         channel = mock(PlatformAiChannel.class);
@@ -58,7 +64,7 @@ class AssignmentModelNameTest {
         catalog = new PlatformModelCatalog(channel, (method, url, key, sent) -> {
             calls.incrementAndGet();
             if (offline) return new AccountTransport.Reply(503, "");
-            return new AccountTransport.Reply(200, url.startsWith(CN) ? body(true, "qwen3.8-flash", "qwen3.8-max") : body(false, V4, KIMI, CLAUDE));
+            return new AccountTransport.Reply(200, url.startsWith(CN) ? body(true, "qwen3.8-flash", "qwen3.8-max") : body(false, V4, KIMI, CLAUDE, "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
         }, "https://openrouter.ai/api/v1");
         catalog.clock = now::incrementAndGet;
         catalog.retryDelayMs = 1;

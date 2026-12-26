@@ -95,13 +95,28 @@ public class ChatModelFactory {
         return known == null ? id : known.getDisplayName();
     }
     /**
-     * 交办运行前：国际站建的交办到了国内站，不悄悄换成默认模型，按「模型已不可用」停下（dev-board#2817）。
-     * 反方向 {@link PlatformModelCatalog#resolve} 本来就会抛。auto 与空照旧；普通对话不走这里。
-     * 旧交办的升级改动（AssignmentModelUpgrade）还没做完时不拦，照旧换默认模型：不许因升级暂停。
+     * 国际站不再提供的型号（dev-board#2835）。那条改动里的判断是 {@code notOffered(String)}；
+     * 两边都到 master 后把这一行接成 {@code this::notOffered}，别处不用动。
+     */
+    java.util.function.Predicate<String> unservedHere = id -> false;
+
+    /**
+     * 交办存的模型本站不提供（dev-board#2817）：国内站看目录里有没有，国际站看 {@link #unservedHere}。
+     * 升级时的一次性清空与运行前的暂停共用这一处。空与 auto 不算；用本地模型时都不算。
+     */
+    public boolean assignmentModelNotOffered(String id) {
+        if (id == null || id.isBlank() || SmartModelRouter.isAutoModel(id)) return false;
+        return unservedHere.test(id) || platformModelCatalog != null && isDomesticPlatform()
+                && !platformModelCatalog.contains(AllowedModels.canonicalModelId(id));
+    }
+
+    /**
+     * 交办运行前：本站不提供的不悄悄换成默认模型、也不发请求，按「模型已不可用」停下。普通对话不走这里。
+     * 旧交办的升级改动（AssignmentModelUpgrade）还没做完时不拦：不许因升级暂停。
      */
     public void requireAssignmentModel(String id) {
-        if (platformModelCatalog != null && isDomesticPlatform() && AllowedModels.isAllowed(id)
-                && systemSettingService.get(com.checkba.service.assignment.AssignmentModelUpgrade.DONE_KEY, null) != null) platformModelCatalog.requireOffered(id);
+        if (systemSettingService.get(com.checkba.service.assignment.AssignmentModelUpgrade.DONE_KEY, null) != null
+                && assignmentModelNotOffered(id)) throw PlatformModelCatalog.unavailable();
     }
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);

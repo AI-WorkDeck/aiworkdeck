@@ -10,6 +10,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
@@ -70,6 +72,9 @@ class AssignmentModelUpgradeTest {
         a.setPausedReason(pausedReason);
         a.setModelId(model);
         a.setCreatedAt(LocalDateTime.of(2026, 12, 20, 9, 0));
+        a.setActivatedAt(a.getCreatedAt());
+        a.setCapCents(500L);
+        a.setCapCurrency("CNY");
         a.setUpdatedAt(a.getCreatedAt());
         assignments.save(a);
     }
@@ -85,7 +90,7 @@ class AssignmentModelUpgradeTest {
 
     /** 应用启动一次：新的实例，同一个库、同一份设置。 */
     private AssignmentModelUpgrade start() {
-        AssignmentModelUpgrade upgrade = new AssignmentModelUpgrade(assignments, site.settings, site.channel, site.catalog);
+        AssignmentModelUpgrade upgrade = new AssignmentModelUpgrade(assignments, site.settings, site.models);
         upgrade.run();
         return upgrade;
     }
@@ -149,12 +154,14 @@ class AssignmentModelUpgradeTest {
     }
 
     @Test
-    @DisplayName("国际站：一条都不改，不读目录；以后换到国内站也不补改")
+    @DisplayName("国际站：本站提供的一条都不改，不读目录；以后换到国内站也不补改")
     void theInternationalSiteIsLeftAlone() {
         site.domestic = false;
+        site.removeTheThreeModels();
         Map<String, String> before = rows();
         start();
         assertEquals(before, rows());
+        assertEquals(0, site.calls.get(), "no catalogue request");
         assertTrue(recorded());
         site.domestic = true;
         start();
@@ -170,5 +177,53 @@ class AssignmentModelUpgradeTest {
         assertEquals(Map.of("claude", OLD), runActive());
         start();
         assertEquals(Map.of("claude", OLD), runActive());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"qwen/qwen3.8-max", "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"})
+    @DisplayName("国际站撤下的型号：首次启动清空一次，改用默认模型；第二次启动没有变化；之后新建的写着它就暂停，不发请求")
+    void aModelRemovedFromTheInternationalSiteIsClearedOnceAndLaterPaused(String removed) {
+        site.domestic = false;
+        site.removeTheThreeModels();
+        add("removed", removed, AssistantAssignment.ACTIVE, null);
+        add("removed, paused", removed, AssistantAssignment.PAUSED, "USER");
+        Map<String, String> before = rows();
+        start();
+        Map<String, String> after = rows();
+        // 模型为空：交办行写「默认模型」（assignment-ui.test.mjs）
+        assertTrue(after.get("removed").startsWith("null ACTIVE null"), after.toString());
+        assertTrue(after.get("removed, paused").startsWith("null PAUSED USER"), after.toString());
+        for (String same : List.of("old id", "offered", "auto", "empty", "paused")) assertEquals(before.get(same), after.get(same));
+        assertTrue(recorded());
+
+        start();
+        assertEquals(after, rows(), "the second start changes nothing");
+        assignments.deleteAll();
+        add("removed", null, AssistantAssignment.ACTIVE, null);
+        assertEquals(Map.of("removed", OLD), runActive(), "the international default");
+
+        AssignmentCardModelTest app = new AssignmentCardModelTest();
+        app.setUp();
+        app.site = site.models;
+        app.turn("assign-run-new", AssignmentCardModelTest.RUN_PROMPT, removed, "ASK", AiMessage.from("草稿"));
+        assertEquals(List.of(), app.modelsUsed, "nothing is sent");
+        assertEquals(AgentOrchestrator.ASSIGNMENT_MODEL_GONE, app.orchestrator.takeAssignmentFailureKey("assign-run-new"));
+    }
+
+    @Test
+    @DisplayName("首次启动时正用本地模型：不改、不记；切回平台后补做，不会直接暂停")
+    void nothingIsRecordedWhileALocalModelIsInUse() {
+        site.domestic = false;
+        site.removeTheThreeModels();
+        add("removed", "qwen/qwen3.7-flash", AssistantAssignment.ACTIVE, null);
+        site.provider = "OLLAMA";
+        Map<String, String> before = rows();
+        AssignmentModelUpgrade upgrade = start();
+        assertEquals(before, rows());
+        assertFalse(recorded());
+        site.provider = null;
+        upgrade.run();
+        assertTrue(rows().get("removed").startsWith("null ACTIVE"), rows().toString());
+        assertTrue(recorded());
     }
 }

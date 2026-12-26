@@ -4,8 +4,7 @@ package com.checkba.service.assignment;
 
 import com.checkba.repository.AssistantAssignmentRepository;
 import com.checkba.service.SystemSettingService;
-import com.checkba.service.ai.PlatformAiChannel;
-import com.checkba.service.ai.PlatformModelCatalog;
+import com.checkba.service.ai.ChatModelFactory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -13,12 +12,14 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
- * 升级到 0.99.0 的一次性改动（dev-board#2817）：国内站上，存着本站不提供的模型编号的旧交办清空模型
- * （= 用默认模型，与升级前实际运行的一样），不因升级被暂停。
- * 只跑一次（{@value #DONE_KEY} 落库，同 DuplicateAutoTagCleanup）。模型目录读不到（没登录、离线）时什么都不改、也不记，
- * 每分钟再试；记下之前 {@code ChatModelFactory.requireAssignmentModel} 不拦。国际站没有要改的，直接记下。
+ * 升级到 0.99.0 的一次性改动（dev-board#2817）：存着本站不提供的模型编号的旧交办清空模型（= 用默认模型），
+ * 不因升级被暂停。两个站点一样，「不提供」只看 {@link ChatModelFactory#assignmentModelNotOffered}。
+ * 只跑一次（{@value #DONE_KEY} 落库，同 DuplicateAutoTagCleanup）。国内站的模型目录读不到（没登录、离线），
+ * 或正在用本地模型（说不准平台提供什么）时，什么都不改、也不记，每分钟再试；记下之前
+ * {@link ChatModelFactory#requireAssignmentModel} 不拦。
  */
 @Component
 @ConditionalOnProperty(name = "security.local-mode", havingValue = "true")
@@ -29,8 +30,7 @@ public class AssignmentModelUpgrade {
 
     private final AssistantAssignmentRepository assignments;
     private final SystemSettingService settings;
-    private final PlatformAiChannel channel;
-    private final PlatformModelCatalog catalog;
+    private final ChatModelFactory models;
     private volatile boolean done;
 
     @Scheduled(initialDelay = 5_000, fixedDelay = 60_000)
@@ -38,10 +38,11 @@ public class AssignmentModelUpgrade {
         if (done) return;
         try {
             if (settings.get(DONE_KEY, null) == null) {
-                if (channel.isBailian() && assignments.countWithNamedModel() > 0) {
-                    int changed = assignments.clearUnofferedModels(
-                            catalog.current().models().stream().map(PlatformModelCatalog.Model::id).toList());
-                    log.info("[Assignment] {} standing instructions named a model this site does not offer; they now use the default model", changed);
+                if (!models.usesProviderCatalog()) return;
+                List<String> gone = assignments.namedModels().stream().filter(models::assignmentModelNotOffered).toList();
+                if (!gone.isEmpty()) {
+                    log.info("[Assignment] {} standing instructions named a model this site does not offer; they now use the default model",
+                            assignments.clearModels(gone));
                 }
                 settings.set(DONE_KEY, LocalDateTime.now().toString());
             }
