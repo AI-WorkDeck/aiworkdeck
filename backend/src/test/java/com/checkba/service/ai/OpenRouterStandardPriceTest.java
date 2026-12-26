@@ -832,14 +832,43 @@ class OpenRouterStandardPriceTest {
             assertNotNull(shipped.of(id), id);
         }
         assertEquals(new OpenRouterStandardPrices.Price(SHIPPED[0], SHIPPED[1]), shipped.of(PRO));
-        // Pinned so that a change of the shipped list shows. K3 is loose: most of its providers list 3 / 15.
+        // Pinned so that a change of the shipped list shows.
         assertEquals(PRO, intl.getDefaultModel());
         assertEquals("moonshotai/kimi-k3", intl.getDeepModel());
-        assertEquals(new OpenRouterStandardPrices.Price(4.5, 22.5), shipped.of(intl.getDeepModel()));
+        assertEquals(new OpenRouterStandardPrices.Price(3.3, 16.5), shipped.of(intl.getDeepModel()));
         assertEquals("x-ai/grok-4.3", intl.getFallbackModel());
         assertEquals(new OpenRouterStandardPrices.Price(1.25, 2.5), shipped.of(intl.getFallbackModel()));
         assertEquals(FLASH, intl.getHelperModel());
         assertEquals(new OpenRouterStandardPrices.Price(0.21, 0.56), shipped.of(intl.getHelperModel()));
+    }
+
+    @ParameterizedTest(name = "refresh={0}")
+    @ValueSource(booleans = {true, false})
+    @DisplayName("Kimi K3: the cap sent lets every approved provider's standard price through and none of the dearer ones")
+    void kimiK3CapShutsOutTheDearerEndpoints(boolean refresh) throws Exception {
+        try (var in = OpenRouterStandardPrices.class.getClassLoader().getResourceAsStream(OpenRouterStandardPrices.BUNDLED)) {
+            listReply = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        PlatformIntlProperties intl = PlatformIntlProperties.defaults();
+        intl.setPriceListRefresh(refresh);
+        factory.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl));
+        runAs(true);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel("moonshotai/kimi-k3"))));
+        assertEquals(refresh ? 1 : 0, listReads.get());
+        assertStandardTierNoOrder(requests.get(0));
+        JsonNode cap = requests.get(0).path("provider").path("max_price");
+        assertCap(3.3, 16.5, requests.get(0).path("provider"));
+
+        java.util.Set<String> through = new java.util.TreeSet<>(), shutOut = new java.util.TreeSet<>();
+        for (JsonNode row : JSON.readTree(listReply).path("data")) {
+            if (!"moonshotai/kimi-k3".equals(row.path("model_id").asText())) continue;
+            double prompt = row.path("pricing").path("prompt").asDouble() * 1e6;
+            double completion = row.path("pricing").path("completion").asDouble() * 1e6;
+            boolean fits = prompt <= cap.path("prompt").asDouble() + 1e-9 && completion <= cap.path("completion").asDouble() + 1e-9;
+            (fits ? through : shutOut).add(row.path("provider_name").asText() + (fits ? "" : " " + Math.round(prompt * 100) / 100.0));
+        }
+        assertEquals(new java.util.TreeSet<>(intl.only("moonshotai/kimi-k3")), through);
+        assertEquals(java.util.Set.of("Fireworks 4.5", "Together 3.75"), shutOut);
     }
 
     @Test

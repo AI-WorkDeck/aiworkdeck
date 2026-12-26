@@ -25,9 +25,9 @@ import java.util.concurrent.TimeUnit;
  * standard price. Same price rule as the website ({@code lib/platform-ai/zero-retention.ts}); change both together.
  *
  * <p>The price of a model is the highest standard-tier price among the providers its requests may use (zero-retention
- * endpoints, {@code platform.intl} only/ignore lists), in USD per million tokens. For some models that is loose: a
- * provider can list several prices with no tier or variant to tell them apart (Kimi K3), and input and output can come
- * from different providers (GLM 5.2). What keeps a request on the standard tier is {@code service_tier}, not the cap.
+ * endpoints, {@code platform.intl} only/ignore lists), in USD per million tokens, but never above {@link #CEILINGS}. For
+ * some models that is loose: input and output can come from different providers (GLM 5.2). What keeps a request on the
+ * standard tier is {@code service_tier}; the ceiling is for dearer endpoints the list does not mark as another tier.
  * The {@code /models} price is not
  * usable here: the providers we are limited to can list above it (DeepSeek V4 Pro does), and a cap below them would
  * refuse every request.
@@ -59,6 +59,11 @@ public class OpenRouterStandardPrices {
     }
 
     static final String BUNDLED = "ai/openrouter-standard-prices.json";
+    /**
+     * Upper limit of the cap, whatever the list says. Kimi K3: Fireworks and Together also list US endpoints at 4.5 / 22.5
+     * and 3.75 / 18.75 with no service tier; every approved provider's standard price is at most 3.3 / 16.5 (dev-board#2831).
+     */
+    private static final Map<String, Price> CEILINGS = Map.of("moonshotai/kimi-k3", new Price(3.3, 16.5));
     private static final long DAY_MS = 86_400_000;
     /** Between two attempts after a failed read, and between two reads forced by refusals. */
     private static final long RETRY_MS = 600_000;
@@ -296,6 +301,8 @@ public class OpenRouterStandardPrices {
             out.merge(id, new Price(prompt, completion), (a, b) -> new Price(
                     Math.max(a.prompt(), b.prompt()), Math.max(a.completion(), b.completion())));
         }
+        CEILINGS.forEach((id, max) -> out.computeIfPresent(id, (k, p) -> new Price(
+                Math.min(p.prompt(), max.prompt()), Math.min(p.completion(), max.completion()))));
         return out;
     }
 
