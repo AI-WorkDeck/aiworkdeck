@@ -17,7 +17,7 @@
  *   占位）是调研标注的头号真机验证项，所以**每次按偏移落笔前必须校验
  *   range.Text 与预期旧文一致**，不一致立即回退（整段替换或 Find 兜底）。
  * - 修改类命令包 withTracking：保存 Document.TrackRevisions → 置 true →
- *   finally 恢复；TrackRevisions 读写抛异常时降级直改并标 tracked:false。
+ *   finally 恢复；开不了修订时先问律师（trackingChoice.js），同意后才直改并标 tracked:false。
  * - 批注/修订定位符：WPS 只有 1-based Index、无 GUID——对外 id 就是 0 起的
  *   序号字符串（与 index 同口径），每次操作前重新读集合（序号随接受/拒绝/
  *   删除塌缩重排，officeExecutor 批次 9 同款地雷）。
@@ -33,6 +33,7 @@
  */
 
 import { t } from './i18n.js'
+import { requireUntracked, untrackedResult } from './trackingChoice.js'
 import { wpsNativeServices, createWpsTemporaryPath } from './wpsNativeServices.js'
 import { wordClauses, wordOutline, wordParagraphPage } from './wordStructure.js'
 import { applyWpsWordStyleProfile, validateWordStyleProfile } from './wordStyleProfile.js'
@@ -231,8 +232,8 @@ export function wpsTrackingSupported() {
 
 /**
  * 在开启 WPS 原生修订（Document.TrackRevisions）的前提下执行 fn，结束后恢复原值。
- * TrackRevisions 读或写抛异常（旧版/受限文档）时降级为直接修改，标 tracked:false
- * ——与 officeExecutor.withTracking 同契约。fn 为同步函数（WPS JSAPI 是同步桥）。
+ * TrackRevisions 读写抛异常、或写了不生效（旧版/受限文档）时，律师同意过才直接修改并标
+ * tracked:false——与 officeExecutor.withTracking 同契约。fn 为同步函数（WPS JSAPI 是同步桥）。
  * 跨文档写入（强制修订）期间不降级，直接拒绝。
  */
 function withTracking(doc, fn) {
@@ -241,12 +242,14 @@ function withTracking(doc, fn) {
   try {
     prev = doc.TrackRevisions
     doc.TrackRevisions = true
+    trackable = !!doc.TrackRevisions
   } catch (e) {
     trackable = false
   }
   if (!trackable) {
     if (forcedTrackingDepth > 0) throw new Error(CROSS_DOC_NO_TRACKING)
-    return { ...fn(), tracked: false }
+    requireUntracked('document')
+    return untrackedResult(fn())
   }
   try {
     return { ...fn(), tracked: true }
@@ -265,6 +268,7 @@ function withTracking(doc, fn) {
 function withTrackingOff(doc, fn) {
   // 跨文档写入不许关修订执行（删掉的行列不会留下任何痕迹）；crossDocWrite 已按命令拒绝过
   if (forcedTrackingDepth > 0) throw new Error('该操作执行时必须关闭修订，无法留下痕迹，已拒绝跨文档修改')
+  requireUntracked(wpsTrackingSupported() ? 'step' : 'document')
   let prev = null
   let restorable = true
   try {
@@ -1875,7 +1879,7 @@ export const WPS_WORD_HANDLERS = {
       }
       // 同一 index 连删 count 次：删掉一行后，后面的行顶上来
       for (let k = 0; k < count; k++) table.Rows.Item(position + 1).Delete()
-      return { tableIndex: index, deleted: count, rowCount: table.Rows.Count, tracked: false }
+      return untrackedResult({ tableIndex: index, deleted: count, rowCount: table.Rows.Count })
     })
   },
 
@@ -1912,7 +1916,7 @@ export const WPS_WORD_HANDLERS = {
         throw new Error(`表格至少要留一列，当前 ${colCount} 列删不了 ${count} 列`)
       }
       for (let k = 0; k < count; k++) cols.Item(position + 1).Delete()
-      return { tableIndex: index, deleted: count, colCount: cols.Count, tracked: false }
+      return untrackedResult({ tableIndex: index, deleted: count, colCount: cols.Count })
     })
   },
 
@@ -2140,6 +2144,7 @@ export const WPS_WORD_HANDLERS = {
       throw new Error('没有给任何页面参数（marginTopPt/marginBottomPt/marginLeftPt/marginRightPt/orientation/paperSize 至少一个）')
     }
     const ps = activeDoc().PageSetup
+    requireUntracked(wpsTrackingSupported() ? 'step' : 'document')
     // 纸张先设：换纸张会把页边距按新纸张重算，之后再落边距才不会被顶掉
     for (const [prop, value] of patch.filter(([prop]) => prop === 'PaperSize')) ps[prop] = value
     for (const [prop, value] of patch.filter(([prop]) => prop !== 'PaperSize')) ps[prop] = value
@@ -2150,14 +2155,14 @@ export const WPS_WORD_HANDLERS = {
         return null
       }
     }
-    return {
+    return untrackedResult({
       applied: patch.map(([prop]) => prop),
       marginTopPt: read('TopMargin'),
       marginBottomPt: read('BottomMargin'),
       marginLeftPt: read('LeftMargin'),
       marginRightPt: read('RightMargin'),
       orientation: read('Orientation') === wdOrientLandscape ? 'landscape' : 'portrait'
-    }
+    })
   },
 
   // ==================== 修订读取/接受/拒绝 ====================
