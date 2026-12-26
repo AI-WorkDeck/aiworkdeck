@@ -24,7 +24,7 @@ One command does the rest:
 3. creates a demo project, 「演示案件：买卖合同纠纷」, with four fictional case documents ([`fixtures/evidence-demo-1076`](../fixtures/evidence-demo-1076));
 4. installs frontend dependencies, starts the H5 dev server on `http://localhost:5173`, creates or reuses an isolated account, and signs into the demo automatically in an owned browser profile through a private debugging pipe. Chromium sandbox and web security stay enabled.
 
-**Docker Hub unreachable (mainland China).** The command pulls `pgvector/pgvector:pg16` and fails if Docker Hub cannot be reached. Pull it from a mirror once and give it the original name; the command then finds the image locally and does not pull again. 国内网络连不上 Docker Hub 时，先从镜像站拉一次再改回原名：
+**Docker Hub unreachable (mainland China).** If `pgvector/pgvector:pg16` is not present locally and the Docker Hub pull fails, the command pulls it from the `m.daocloud.io` mirror and gives it the original name. Set `AWD_DB_MIRROR` to another mirror image, or to an empty value to disable the fallback. 国内网络连不上 Docker Hub 时脚本会自动改从镜像站拉取。To do the same by hand (for example for self-hosting):
 
 ```bash
 docker pull m.daocloud.io/docker.io/pgvector/pgvector:pg16
@@ -46,6 +46,7 @@ Stage timings are elapsed seconds since command start. The first run downloads M
 | `AWD_NO_OPEN=1` | Developer diagnostics only: skip automatic browser entry (does not satisfy quickstart acceptance) |
 | `AWD_HEADLESS=1 AWD_ACCEPTANCE=1` | Run the same authenticated browser flow hidden, verify all four demo documents rendered, then stop the owned processes |
 | `AWD_DB_PORT=55432` | Host port for PostgreSQL |
+| `AWD_DB_MIRROR` | Mirror image used when the Docker Hub pull fails; empty disables the fallback |
 
 The quickstart starts only the minimal stack. OCR (MinerU), PPT generation, speech, and other sidecars are not started, and features that depend on them report that the component is unavailable. To run the full contributor stack, use `restart-all.sh` below. For a server deployment, see [self-hosting](self-hosting.md).
 

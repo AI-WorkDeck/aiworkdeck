@@ -11,6 +11,7 @@
 #   AWD_SKIP_BUILD=1        跳过后端 mvn package（jar 已是最新时省时间）
 #   AWD_NO_OPEN=1           不自动打开浏览器
 #   AWD_DB_PORT=55432       Postgres 宿主端口
+#   AWD_DB_MIRROR=<镜像>    Docker Hub 拉不到数据库镜像时改用的镜像站地址；设为空则不回退
 set -euo pipefail
 umask 077
 START_SECONDS=$SECONDS
@@ -59,19 +60,18 @@ export COMPOSE_PROJECT_NAME="awd-quickstart-$(node -e 'process.stdout.write(requ
 # ---- 2. 数据库 ----
 printf '[quickstart] database_setup_start_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 say "启动 PostgreSQL（127.0.0.1:${AWD_DB_PORT}）"
+# Docker Hub 在部分网络（中国大陆）连不上：本机没有镜像且直接拉取失败时，从镜像站拉一次再改回原名
+DB_IMAGE=pgvector/pgvector:pg16   # 与 docker-compose.dev.yml 一致
+DB_MIRROR="${AWD_DB_MIRROR-m.daocloud.io/docker.io/$DB_IMAGE}"
+if [ -n "$DB_MIRROR" ] && ! docker image inspect "$DB_IMAGE" >/dev/null 2>&1 && ! docker pull "$DB_IMAGE"; then
+  say "Docker Hub 拉取失败，改从镜像站拉取：$DB_MIRROR"
+  docker pull "$DB_MIRROR" || die "镜像站也拉取失败。可用 AWD_DB_MIRROR 指定其他镜像站"
+  docker tag "$DB_MIRROR" "$DB_IMAGE"
+fi
 docker compose -f "$ROOT/docker-compose.dev.yml" up -d --wait
 printf '[quickstart] database_ready_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 
 # ---- 3. 后端 ----
-cd "$ROOT/backend"
-if [ "${AWD_SKIP_BUILD:-0}" != "1" ] || ! ls target/backend-*.jar >/dev/null 2>&1; then
-  say "构建后端（首次需要下载依赖，可能要几分钟）"
-  mvn -q -B -f plugin-api/pom.xml -DskipTests install
-  mvn -q -B -DskipTests package
-fi
-JAR="$(ls target/backend-*.jar | head -1)"
-
-printf '[quickstart] build_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 PIDS=()
 cleanup() {
   trap - INT TERM EXIT
@@ -80,6 +80,33 @@ cleanup() {
   printf '\n已停止后端与前端。数据库仍在运行：docker compose -p %s -f docker-compose.dev.yml down\n' "$COMPOSE_PROJECT_NAME"
 }
 trap cleanup INT TERM EXIT
+
+# 前端依赖与后端构建同时下载。以 npm 装完才写的 .package-lock.json 判断是否装好，中断过的安装会重装
+NPM_PID=
+if [ ! -f "$ROOT/frontend/node_modules/.package-lock.json" ]; then
+  say "安装前端依赖（npm ci，与后端构建同时进行，日志 .quickstart/npm-ci.log）"
+  (cd "$ROOT/frontend" && exec npm ci --no-audit --no-fund) > "$DATA/npm-ci.log" 2>&1 &
+  NPM_PID=$!
+  PIDS+=("$NPM_PID")
+fi
+
+cd "$ROOT/backend"
+if [ "${AWD_SKIP_BUILD:-0}" != "1" ] || ! ls target/backend-*.jar >/dev/null 2>&1; then
+  say "构建后端（首次需要下载依赖，可能要几分钟）"
+  # 只下载本机平台的 ffmpeg 原生库；认不出的平台仍按 pom 默认取全平台
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) PLATFORM=macosx-arm64 ;;
+    Darwin-x86_64) PLATFORM=macosx-x86_64 ;;
+    Linux-x86_64) PLATFORM=linux-x86_64 ;;
+    Linux-aarch64) PLATFORM=linux-arm64 ;;
+    *) PLATFORM= ;;
+  esac
+  mvn -q -B -f plugin-api/pom.xml -DskipTests install
+  mvn -q -B -DskipTests ${PLATFORM:+-Djavacpp.platform=$PLATFORM} package
+fi
+JAR="$(ls target/backend-*.jar | head -1)"
+
+printf '[quickstart] build_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 
 say "启动后端（dev profile，日志 .quickstart/backend.log）"
 # user.home、存储、已装插件目录都指到 .quickstart/：不碰本机桌面版的 ~/.aiworkdeck，也不往源码树里写
@@ -106,9 +133,8 @@ DEMO_ID="$(printf '%s\n' "$SEED_OUT" | tail -1)"
 
 # ---- 4. 前端 ----
 cd "$ROOT/frontend"
-if [ ! -d node_modules ]; then
-  say "安装前端依赖（npm ci）"
-  npm ci --no-audit --no-fund
+if [ -n "$NPM_PID" ]; then
+  wait "$NPM_PID" || { tail -30 "$DATA/npm-ci.log"; die "前端依赖安装失败，见 .quickstart/npm-ci.log"; }
 fi
 printf '[quickstart] frontend_dependencies_ready_seconds=%s\n' "$((SECONDS - START_SECONDS))"
 say "启动前端（日志 .quickstart/frontend.log）"
