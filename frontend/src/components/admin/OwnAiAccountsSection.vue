@@ -24,6 +24,11 @@
           <text>{{ $t('admin.ownAi.preparingNotice') }}</text>
         </view>
 
+        <!-- The stored account id is one this version cannot use: say so, never pass it off as Official AI -->
+        <view v-if="activeUnsupported" class="awd-set-note warn own-ai-banner" role="alert">
+          <text>{{ $t('admin.ownAi.activeUnsupportedNotice') }}</text>
+        </view>
+
         <!-- Old database key could not be migrated automatically (INTERFACE.md §1) -->
         <view v-if="legacyStatus === 'kept'" class="awd-set-note warn own-ai-banner">
           <text>{{ $t('admin.ownAi.legacyKeptNotice') }}</text>
@@ -233,6 +238,7 @@ export default {
       activeKnown: false,
       backendReady: true,
       activeProvider: null,
+      activeProblem: '',
       desktopAccounts: {},
       desktopPlans: null,
       backendAccounts: {},
@@ -276,6 +282,10 @@ export default {
     activeOwnRow() {
       if (!this.activeKnown || !this.activeProvider) return null
       return this.rows.find((r) => r.provider === this.activeProvider) || null
+    },
+    activeUnsupported() {
+      return Boolean(this.activeKnown && this.activeProvider
+        && (this.activeProblem === 'unknown_provider' || !this.activeOwnRow))
     },
     ownModelOptions() {
       const row = this.activeOwnRow
@@ -363,7 +373,9 @@ export default {
       if (provider === null || provider === undefined) return this.$t('admin.ownAi.officialName')
       if (provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
       if (provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
-      if (PROVIDER_FIXED_NAMES[provider]) return PROVIDER_FIXED_NAMES[provider]
+      if (PROVIDER_FIXED_NAMES[provider]) {
+        return this.$t('admin.ownAi.providerApiKeyName', { provider: PROVIDER_FIXED_NAMES[provider] })
+      }
       return this.$t('admin.ownAi.providerCustomShort')
     },
     targetsFor(provider) {
@@ -474,6 +486,7 @@ export default {
       if (!data || typeof data !== 'object') return
       this.activeKnown = true
       this.activeProvider = data.active || null
+      this.activeProblem = data.activeProblem || ''
       this.backendReady = data.ready !== false
       this.backendAccounts = (data.accounts && typeof data.accounts === 'object') ? data.accounts : {}
       if (typeof data.planAutocompleteEnabled === 'boolean') this.rememberPlanAutocomplete(data.planAutocompleteEnabled)

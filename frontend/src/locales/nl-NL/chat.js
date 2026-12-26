@@ -678,5 +678,12 @@ export default {
   "pptRetryConfirmTitle": "Alleen ontbrekende dia's opnieuw maken",
   "pptRetryConfirmBody": "De dia's zonder afbeelding worden opnieuw getekend (die dia's worden opnieuw in rekening gebracht). De aangevulde presentatie wordt opgeslagen als nieuw bestand met \"(completed)\" in de naam. Het originele bestand blijft ongewijzigd.",
   "pptRetrySavedAsNew": "Opgeslagen als nieuw bestand; het origineel \"{original}\" is niet gewijzigd.",
-  "pptRetryStartFailed": "Opnieuw maken kon niet worden gestart: {message}"
+  "pptRetryStartFailed": "Opnieuw maken kon niet worden gestart: {message}",
+  officialImageRetryTitle: "Ontbrekende dia’s aanvullen met officiële AI",
+  officialImageRetryBody: "Met je eigen {provider}-account kun je hier voorlopig geen afbeeldingen genereren. De officiële AI eenmalig gebruiken om de ontbrekende dia’s van deze presentatie aan te vullen?",
+  officialImageUseOnceLabel: "Officiële AI deze keer gebruiken (van je saldo)",
+  officialImageUseOnceDesc: "De inhoud van dit verzoek wordt naar de officiële AI gestuurd; geldt alleen voor deze keer",
+  officialImageSwitchLabel: "Account wisselen",
+  officialImageSwitchDesc: "Opent Instellingen zodat je zelf kiest; er wordt nu niets gewijzigd",
+  officialImagePermitInvalid: "Deze eenmalige toestemming voor de officiële AI is niet meer geldig. Start opnieuw.",
 }

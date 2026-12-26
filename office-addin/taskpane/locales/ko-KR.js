@@ -550,8 +550,7 @@ export default {
   "ownAiContextTooLong": "대화 내용이 {provider} 현재 모델의 길이 한도를 초과했습니다. 다른 모델로 전환하거나 새 대화를 시작하세요.",
   "ownAiModelUnavailable": "선택한 모델을 현재 {provider}에서 사용할 수 없습니다. 다른 모델로 전환해 보세요.",
   "ownAiRefused": "{provider}에서 답변을 거부했습니다. 질문을 수정해 다시 시도하거나 다른 계정으로 전환하세요.",
-  "ownAiOther": "{provider}가 응답을 완료하지 못했습니다. 다시 시도하거나 다른 계정으로 전환하세요."
-,
+  "ownAiOther": "{provider}가 응답을 완료하지 못했습니다. 다시 시도하거나 다른 계정으로 전환하세요.",
   "ownAiProviderChatgptPlan": "ChatGPT 요금제",
   "ownAiProviderClaudePlan": "Claude 요금제",
   "ownAiPlanSignedOut": "{provider} 로그인이 만료되었습니다. AI WorkDeck 데스크톱에서 다시 로그인하거나 계정을 전환하세요.",
@@ -559,4 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "{provider} 한도를 모두 사용했으며 {resetAt}경 복구될 예정입니다. 공식 AI로 자동 전환되지 않으므로 잠시 후 다시 시도하거나 계정을 전환하세요.",
   "ownAiPlanNotInstalled": "{provider}에 필요한 공식 {program} 프로그램을 찾을 수 없습니다. 공식 설치 페이지에서 설치하세요: {installUrl}",
   "ownAiPlanOutdated": "이 컴퓨터의 {program} 버전이 오래되어 {provider}을(를) 사용할 수 없습니다. 공식 페이지에서 업데이트하세요: {installUrl}",
-  "ownAiPlanBroken": "공식 {program} 프로그램을 실행할 수 없어(Node 실행 환경 누락 등) {provider}을(를) 사용할 수 없습니다. 공식 설치 페이지를 확인하세요: {installUrl}",}
+  "ownAiPlanBroken": "공식 {program} 프로그램을 실행할 수 없어(Node 실행 환경 누락 등) {provider}을(를) 사용할 수 없습니다. 공식 설치 페이지를 확인하세요: {installUrl}",
+  "ownAiSwitchInDesktop": "AI WorkDeck 데스크톱 앱의 설정에서 계정을 전환해 주세요.",
+}

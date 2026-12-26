@@ -697,39 +697,54 @@ export function forkAiConversation(conversationId, until) {
   }).then(unwrapEnvelope);
 }
 
+function pptErrorMeta(err) {
+  if (err && err.data && typeof err.data === 'object') {
+    if (!err.reason && err.data.reason) err.reason = err.data.reason;
+    if (!err.officialPermit && err.data.officialPermit) err.officialPermit = err.data.officialPermit;
+    if (!err.provider && err.data.provider) err.provider = err.data.provider;
+  }
+  throw err;
+}
+
 /**
  * 执行 PPT 生成
- * payload: { topic, projectId, parentId, fileName, style, language, modelId, conversationId, exportEditable }
+ * payload: { topic, projectId, parentId, fileName, style, language, modelId, conversationId, exportEditable, officialPermit? }
  */
 export function performPptGeneration(payload) {
   return request({
     url: '/api/agent/ppt/generate',
     method: 'POST',
     data: payload,
+    logBody: payload && payload.officialPermit ? false : undefined,
     header: {
       'Content-Type': 'application/json',
     },
-  });
+  }).catch(pptErrorMeta);
 }
 
 /**
  * 只重新生成一份 PPT 里缺的页（上一次只做出一部分）。后台异步跑，进度走同一套后台任务事件，
  * 结果是一条新的 ppt_generation_result（retryOf=true）。4xx 时 reject 的 message 是后端给的原因。
- * payload: { conversationId, projectId, fileId, exportEditable }
+ * payload: { conversationId, projectId, fileId, exportEditable, officialPermit? }
  */
 export function retryMissingPptPages(payload) {
   return request({
     url: '/api/agent/ppt/retry-missing',
     method: 'POST',
     data: payload,
+    logBody: payload && payload.officialPermit ? false : undefined,
     header: {
       'Content-Type': 'application/json',
     },
   }).then((res) => {
     // 回 200 但体里是 {status:'error'} 也算没开始
-    if (res && res.status === 'error') throw new Error(res.message || '');
+    if (res && res.status === 'error') {
+      const err = new Error(res.message || '');
+      if (res.reason) err.reason = res.reason;
+      throw err;
+    }
     return res;
-  });
+  }, pptErrorMeta);
 }
 
 /**

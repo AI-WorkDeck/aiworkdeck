@@ -678,5 +678,12 @@ export default {
   "pptRetryConfirmTitle": "Régénérer uniquement les diapositives manquantes",
   "pptRetryConfirmBody": "Les diapositives sans image sont redessinées (ces diapositives sont facturées à nouveau). La présentation complétée est enregistrée dans un nouveau fichier dont le nom porte « (completed) ». Le fichier d’origine n’est pas modifié.",
   "pptRetrySavedAsNew": "Enregistré dans un nouveau fichier ; l’original « {original} » n’a pas été modifié.",
-  "pptRetryStartFailed": "Impossible de lancer la régénération : {message}"
+  "pptRetryStartFailed": "Impossible de lancer la régénération : {message}",
+  officialImageRetryTitle: "Compléter les diapositives manquantes avec l’IA officielle",
+  officialImageRetryBody: "Avec votre propre compte {provider}, la génération d’images n’est pas encore prise en charge ici. Voulez-vous utiliser l’IA officielle cette fois-ci pour compléter les diapositives manquantes ?",
+  officialImageUseOnceLabel: "Utiliser l’IA officielle cette fois (débité du solde)",
+  officialImageUseOnceDesc: "Le contenu de cette demande sera envoyé à l’IA officielle ; valable uniquement cette fois-ci",
+  officialImageSwitchLabel: "Changer de compte",
+  officialImageSwitchDesc: "Ouvre les Paramètres pour vous laisser choisir ; rien n’est modifié pour l’instant",
+  officialImagePermitInvalid: "Cette autorisation ponctuelle pour l’IA officielle n’est plus valide. Veuillez relancer la génération.",
 }

@@ -550,8 +550,7 @@ export default {
   "ownAiContextTooLong": "İçerik, mevcut {provider} modelinin uzunluk sınırını aşıyor. Daha uzun bağlamlı bir modele geçin veya yeni bir sohbet başlatın.",
   "ownAiModelUnavailable": "{provider} seçilen modeli şu anda kullanamıyor. Başka bir modele geçip tekrar deneyin.",
   "ownAiRefused": "{provider} bu isteği yanıtlamayı reddetti. Sorunuzu düzenleyip tekrar deneyin veya hesap değiştirin.",
-  "ownAiOther": "{provider} bu yanıtı şu anda tamamlayamadı. Tekrar deneyin veya hesap değiştirin."
-,
+  "ownAiOther": "{provider} bu yanıtı şu anda tamamlayamadı. Tekrar deneyin veya hesap değiştirin.",
   "ownAiProviderChatgptPlan": "ChatGPT Planı",
   "ownAiProviderClaudePlan": "Claude Planı",
   "ownAiPlanSignedOut": "{provider} oturum süresi doldu. Yeniden oturum açmak için AI WorkDeck masaüstü uygulamasını açın veya hesap değiştirin.",
@@ -559,4 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "{provider} kullanım limiti doldu; yaklaşık {resetAt} civarında yenilenmesi bekleniyor. Resmi yapay zeka otomatik olarak devreye girmez; daha sonra tekrar deneyin veya hesap değiştirin.",
   "ownAiPlanNotInstalled": "{provider} için gereken resmi {program} programı bulunamadı. Resmi sayfadan kurun: {installUrl}",
   "ownAiPlanOutdated": "Bu bilgisayardaki {program} sürümü {provider} için çok eski. Resmi sayfadan güncelleyin: {installUrl}",
-  "ownAiPlanBroken": "Resmi {program} programı başlatılamadı (genellikle Node eksik), bu nedenle {provider} kullanılamıyor. Resmi kurulum sayfasına bakın: {installUrl}",}
+  "ownAiPlanBroken": "Resmi {program} programı başlatılamadı (genellikle Node eksik), bu nedenle {provider} kullanılamıyor. Resmi kurulum sayfasına bakın: {installUrl}",
+  "ownAiSwitchInDesktop": "Hesabı AI WorkDeck masaüstü uygulamasının Ayarlar bölümünden değiştirin.",
+}

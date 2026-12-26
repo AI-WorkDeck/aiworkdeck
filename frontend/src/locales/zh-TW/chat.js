@@ -678,5 +678,12 @@ export default {
   "pptRetryConfirmTitle": "只重新產生缺少的頁",
   "pptRetryConfirmBody": "會把缺圖的頁重新出圖（這幾頁會再計費一次），補好的整份另存為一個新檔案，檔名後加「補全」。原檔案不會被改動。",
   "pptRetrySavedAsNew": "已另存為新檔案，原檔案「{original}」沒有改動。",
-  "pptRetryStartFailed": "未能開始重新產生：{message}"
+  "pptRetryStartFailed": "未能開始重新產生：{message}",
+  officialImageRetryTitle: "用官方 AI 補齊缺頁",
+  officialImageRetryBody: "使用你自己的 {provider} 帳戶，暫時無法在這裡生成圖片。要改用官方 AI 補齊這份 PPT 缺的頁嗎？",
+  officialImageUseOnceLabel: "用官方 AI 做這一次（從餘額扣費）",
+  officialImageUseOnceDesc: "這次的內容會傳給官方 AI；只對這一次有效",
+  officialImageSwitchLabel: "換帳戶",
+  officialImageSwitchDesc: "開啟設定，由你來選；現在什麼都不會改",
+  officialImagePermitInvalid: "這次的官方 AI 許可已失效，請重新發起生成。",
 }

@@ -287,6 +287,49 @@
       </view>
     </view>
 
+    <!-- Official AI one-time image confirmation modal for retrying missing PPT slides (INTERFACE.md §7.4) -->
+    <view
+      v-awd-modal="cancelOfficialImageRetry"
+      v-if="officialImageRetryDialog"
+      class="awd-dialog-mask"
+      style="z-index: 3250;"
+      @tap="cancelOfficialImageRetry"
+    >
+      <view class="awd-dialog official-image-retry-dialog" role="dialog" aria-modal="true" @tap.stop>
+        <view class="awd-dialog-header">
+          <text class="awd-dialog-title">{{ $t('chat.officialImageRetryTitle') }}</text>
+        </view>
+        <view class="awd-dialog-body">
+          <text class="official-image-retry-body">
+            {{ $t('chat.officialImageRetryBody', { provider: officialImageRetryDialog.providerName }) }}
+          </text>
+          <view class="official-image-retry-options" role="group">
+            <button
+              type="button"
+              class="official-image-opt is-primary"
+              data-official-image-action="use-once"
+              @click="confirmOfficialImageRetry"
+            >
+              <text class="official-image-opt-label">{{ $t('chat.officialImageUseOnceLabel') }}</text>
+              <text class="official-image-opt-desc">{{ $t('chat.officialImageUseOnceDesc') }}</text>
+            </button>
+            <button
+              type="button"
+              class="official-image-opt"
+              data-official-image-action="switch-account"
+              @click="switchAccountFromOfficialImageRetry"
+            >
+              <text class="official-image-opt-label">{{ $t('chat.officialImageSwitchLabel') }}</text>
+              <text class="official-image-opt-desc">{{ $t('chat.officialImageSwitchDesc') }}</text>
+            </button>
+          </view>
+        </view>
+        <view class="awd-dialog-footer">
+          <view class="awd-btn awd-btn-secondary" @tap="cancelOfficialImageRetry">{{ $t('common.cancel') }}</view>
+        </view>
+      </view>
+    </view>
+
     <!-- 1. Header Actions (Round-2 P1: clean two-row header so matter title is never crushed to 5 chars) -->
     <view class="chat-header">
        <view class="chat-header-title-row">
@@ -1110,6 +1153,8 @@ import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composable
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
 import { stashChatDraft, takeChatDraft } from '@/utils/chatDraftCarry.js'
 import { getCloudWriteHeaders, createFolder, createFile, importLocalFile, getProjectFiles, getApiBaseUrl, getAiHistory, rollbackConversation, performPptGeneration, getSkills, selectBuiltinWorkflowVersion, getCurrentUser as getCurrentUserApi, fetchAiModels, getAiConfig, cancelBackgroundTask, listPluginJobs, cancelPluginJob, getMeetingRecordings, resolveProjectFileByPath, retryMissingPptPages } from '@/services/api.js'
+import { extractOfficialImageRetryRequired, isOfficialPermitInvalid, isSwitchAccountChoice } from '@/utils/officialImageConfirm.js'
+import { ownAiProviderDisplayName } from '@/utils/ownAiAccounts.js'
 import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileIds } from '@/utils/audioAttachment.js'
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
@@ -1193,7 +1238,8 @@ export default {
       if (this.openSettingsTab) this.openSettingsTab({ nav: 'account' })
       else uni.navigateTo({ url: '/pages/admin/admin?nav=account' })
     },
-    // dev-board#2863 (INTERFACE.md §4): open Settings › AI (optionally focusing one provider)
+    // dev-board#2863 (INTERFACE.md §§4, 7.3, 7.4): open Settings › AI (optionally focusing one provider).
+    // Never calls PUT /api/ai/own-account/active — user explicitly chooses inside Settings.
     openAiAccountSettings(provider = '') {
       const service = provider ? `own-ai:${provider}` : ''
       if (this.openSettingsTab) this.openSettingsTab(service ? { nav: 'ai', service } : { nav: 'ai' })
@@ -3199,6 +3245,13 @@ export default {
       if (followLatest.value) scrollToBottom()
     })
 
+    const currentInst = getCurrentInstance()
+    const openAiAccountSettings = (provider = '') => {
+      if (currentInst && currentInst.proxy && typeof currentInst.proxy.openAiAccountSettings === 'function') {
+        currentInst.proxy.openAiAccountSettings(provider)
+      }
+    }
+
     // --- PPT Config Logic ---
     const showPptConfigDialog = ref(false)
     const pptConfigData = ref(null)
@@ -3231,14 +3284,16 @@ export default {
     const confirmPptGeneration = async () => {
        if (!pptConfigData.value) return
 
+       // Snapshot and clear immediately so any one-time `officialPermit` is sent at most once (INTERFACE.md §7.4).
+       const snapshot = pptConfigData.value
+       pptConfigData.value = null
+       showPptConfigDialog.value = false
+
        const params = {
-          ...pptConfigData.value, // contains topic, projectId etc.
+          ...snapshot, // contains topic, projectId, and optional officialPermit
           exportEditable: pptExportEditable.value,
           conversationId: currentConversationId.value
        }
-
-       // Close dialog immediately
-       showPptConfigDialog.value = false
 
        // 结果可能比这次请求的回执先到（任务还没登记就失败）：那时不能再补一条「开始生成」
        const resultSeqAtStart = pptResultSeq
@@ -3267,7 +3322,10 @@ export default {
 
        } catch (err) {
           console.error("Failed to start PPT generation:", err)
-          uni.showToast({ title: t('chat.pptStartFailed'), icon: 'none' })
+          const title = isOfficialPermitInvalid(err)
+             ? t('chat.officialImagePermitInvalid')
+             : t('chat.pptStartFailed')
+          uni.showToast({ title, icon: 'none' })
        }
     }
 
@@ -3281,6 +3339,35 @@ export default {
     // 「只重新生成缺的页」这一行直接写在 v-memo 的轮次模板里（不在 RootBubble 内）：状态变了要让 memo 失效
     const pptRetryMemo = (turn) => turn.assistants.map(a => (a.bubble.pptRetry ? a.bubble.pptRetry.state + ':' + a.bubble.pptRetry.error : '')
        + (a.bubble.pptFile ? ':f' + a.bubble.pptFile.fileId : '')).join('|')
+
+    const officialImageRetryDialog = ref(null)
+
+    const cancelOfficialImageRetry = () => {
+       officialImageRetryDialog.value = null
+    }
+
+    const switchAccountFromOfficialImageRetry = () => {
+       officialImageRetryDialog.value = null
+       openAiAccountSettings('')
+    }
+
+    const confirmOfficialImageRetry = async () => {
+       const pending = officialImageRetryDialog.value
+       if (!pending) return
+       // Clear immediately so the one-time officialPermit is sent at most once (INTERFACE.md §7.4).
+       officialImageRetryDialog.value = null
+       const { msg, retry, officialPermit } = pending
+       msg.pptRetry = { ...retry, state: 'running', error: '' }
+       try {
+          await retryMissingPptPages({ ...retry.body, officialPermit })
+          if (msg.pptRetry.state === 'running') msg.pptRetry = { ...msg.pptRetry, state: 'started' }
+       } catch (err) {
+          const message = isOfficialPermitInvalid(err)
+             ? t('chat.officialImagePermitInvalid')
+             : ((err && err.message) || t('chat.pptStartFailed'))
+          msg.pptRetry = { ...msg.pptRetry, state: 'idle', error: message }
+       }
+    }
 
     const retryMissingPages = async (bubble) => {
        // 模板里拿到的可能是原始对象（chatTurns 不经代理）：改它界面不会更新，取同一气泡的响应式代理
@@ -3301,6 +3388,18 @@ export default {
           await retryMissingPptPages(retry.body)
           if (msg.pptRetry.state === 'running') msg.pptRetry = { ...msg.pptRetry, state: 'started' }
        } catch (err) {
+          const retryRequired = extractOfficialImageRetryRequired(err)
+          if (retryRequired) {
+             msg.pptRetry = { ...retry, state: 'idle', error: '' }
+             officialImageRetryDialog.value = {
+                msg,
+                retry,
+                officialPermit: retryRequired.officialPermit,
+                provider: retryRequired.provider,
+                providerName: ownAiProviderDisplayName(retryRequired.provider, t),
+             }
+             return
+          }
           msg.pptRetry = { ...msg.pptRetry, state: 'idle', error: (err && err.message) || t('chat.pptStartFailed') }
        }
     }
@@ -6058,6 +6157,7 @@ export default {
              if (targetQuestion) {
                 targetQuestion.answer = { selected: option.selected || [], other: option.other || '' }
              }
+             const shouldOpenAiSettings = isSwitchAccountChoice(option, targetQuestion, t)
              await sendMessage({
                 prompt: formatted.prompt,
                 displayText: formatted.displayText,
@@ -6075,6 +6175,10 @@ export default {
                 skillIds: currentSkillIds()
              })
              scrollToBottom()
+             // INTERFACE.md §7.3: option #2 ("Switch account") opens Settings › AI without calling PUT active.
+             if (shouldOpenAiSettings) {
+                openAiAccountSettings('')
+             }
              return
           }
           const text = typeof option === 'string' ? option.trim() : ''
@@ -6130,6 +6234,10 @@ export default {
        cancelPptConfig,
        confirmPptGeneration,
        retryMissingPages,
+       officialImageRetryDialog,
+       confirmOfficialImageRetry,
+       switchAccountFromOfficialImageRetry,
+       cancelOfficialImageRetry,
        pptRetryMemo,
        // File Changes Status
        fileChanges,
@@ -8993,6 +9101,75 @@ export default {
 
 .cg-btn.primary:hover {
     background: var(--awd-accent-hover);
+}
+
+.official-image-retry-dialog {
+    width: min(440px, calc(100vw - 32px));
+}
+
+.official-image-retry-body {
+    display: block;
+    font-size: var(--awd-font-size-body);
+    line-height: 1.55;
+    color: var(--awd-text);
+    margin-bottom: 14px;
+}
+
+.official-image-retry-options {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.official-image-opt {
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    width: 100%;
+    margin: 0;
+    padding: 10px 12px;
+    text-align: left;
+    border: 1px solid var(--awd-border);
+    border-radius: var(--awd-radius-md);
+    background: var(--awd-surface);
+    color: var(--awd-text);
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.official-image-opt::after {
+    border: 0;
+}
+
+.official-image-opt:hover {
+    border-color: var(--awd-accent);
+    background: var(--awd-accent-wash);
+}
+
+.official-image-opt.is-primary {
+    border-color: var(--awd-accent);
+    background: var(--awd-accent-soft);
+}
+
+.official-image-opt-label {
+    font-size: var(--awd-font-size-body);
+    font-weight: 600;
+    color: var(--awd-text);
+    line-height: 1.4;
+}
+
+.official-image-opt.is-primary .official-image-opt-label {
+    color: var(--awd-accent-text);
+}
+
+.official-image-opt-desc {
+    font-size: var(--awd-panel-fs-meta);
+    color: var(--awd-text-2);
+    line-height: 1.45;
 }
 
 </style>

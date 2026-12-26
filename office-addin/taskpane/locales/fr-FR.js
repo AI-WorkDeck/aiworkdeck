@@ -550,8 +550,7 @@ export default {
   "ownAiContextTooLong": "Le contenu dépasse la limite de longueur du modèle {provider} actuel. Choisissez un modèle au contexte plus long ou ouvrez une nouvelle conversation.",
   "ownAiModelUnavailable": "{provider} ne peut pas utiliser le modèle sélectionné actuellement. Choisissez un autre modèle puis réessayez.",
   "ownAiRefused": "{provider} a refusé de répondre à cette demande. Reformulez votre question et réessayez, ou changez de compte.",
-  "ownAiOther": "{provider} n’a pas pu terminer cette réponse. Réessayez ou changez de compte."
-,
+  "ownAiOther": "{provider} n’a pas pu terminer cette réponse. Réessayez ou changez de compte.",
   "ownAiProviderChatgptPlan": "Forfait ChatGPT",
   "ownAiProviderClaudePlan": "Forfait Claude",
   "ownAiPlanSignedOut": "La connexion à {provider} a expiré. Ouvrez AI WorkDeck sur ordinateur pour vous reconnecter ou changez de compte.",
@@ -559,4 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Le quota de {provider} est épuisé et devrait se renouveler vers {resetAt}. L’IA officielle ne prendra pas le relais automatiquement ; réessayez plus tard ou changez de compte.",
   "ownAiPlanNotInstalled": "Le programme officiel {program} requis pour {provider} est introuvable. Installez-le depuis la page officielle : {installUrl}",
   "ownAiPlanOutdated": "La version de {program} sur cet ordinateur est trop ancienne pour {provider}. Mettez-la à jour depuis la page officielle : {installUrl}",
-  "ownAiPlanBroken": "Le programme officiel {program} n’a pas pu démarrer (souvent faute de Node), {provider} est donc indisponible. Consultez la page officielle : {installUrl}",}
+  "ownAiPlanBroken": "Le programme officiel {program} n’a pas pu démarrer (souvent faute de Node), {provider} est donc indisponible. Consultez la page officielle : {installUrl}",
+  "ownAiSwitchInDesktop": "Changez de compte dans les Paramètres de l’application de bureau AI WorkDeck.",
+}

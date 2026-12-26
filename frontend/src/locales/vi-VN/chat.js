@@ -678,5 +678,12 @@ export default {
   "pptRetryConfirmTitle": "Chỉ tạo lại các trang chiếu còn thiếu",
   "pptRetryConfirmBody": "Các trang chiếu chưa có hình sẽ được vẽ lại (các trang đó sẽ bị tính phí lại). Bản trình bày hoàn chỉnh được lưu thành tệp mới có thêm \"(completed)\" trong tên. Tệp gốc không bị thay đổi.",
   "pptRetrySavedAsNew": "Đã lưu thành tệp mới; tệp gốc \"{original}\" không bị thay đổi.",
-  "pptRetryStartFailed": "Không bắt đầu tạo lại được: {message}"
+  "pptRetryStartFailed": "Không bắt đầu tạo lại được: {message}",
+  officialImageRetryTitle: "Bổ sung trang thiếu bằng AI chính thức",
+  officialImageRetryBody: "Với tài khoản {provider} riêng của bạn, tạm thời chưa thể tạo hình ảnh tại đây. Bạn có muốn dùng AI chính thức lần này để bổ sung các trang còn thiếu cho bài thuyết trình này không?",
+  officialImageUseOnceLabel: "Dùng AI chính thức lần này (trừ vào số dư)",
+  officialImageUseOnceDesc: "Nội dung yêu cầu lần này sẽ được gửi tới AI chính thức; chỉ có hiệu lực cho lần này",
+  officialImageSwitchLabel: "Đổi tài khoản",
+  officialImageSwitchDesc: "Mở Cài đặt để bạn tự chọn; hiện tại chưa có gì thay đổi",
+  officialImagePermitInvalid: "Giấy phép dùng một lần cho AI chính thức đã hết hiệu lực. Vui lòng tạo lại.",
 }

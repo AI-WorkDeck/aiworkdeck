@@ -306,7 +306,7 @@
       <!-- Subscription plan sign-in panel: region + privacy/billing disclosure + Start Sign-In -->
       <template v-if="row.isPlan">
         <text class="own-ai-note own-ai-note-warn">
-          {{ $t('admin.ownAi.regionRestrictedNote', { provider: displayName }) }}
+          {{ $t('admin.ownAi.regionRestrictedNote', { provider: shortDisplayName }) }}
         </text>
         <text class="own-ai-note">
           {{ privacyNote }}
@@ -481,7 +481,7 @@
 
       <!-- Region restriction notice for Claude & OpenAI (PLAN.md §3) -->
       <text v-if="row.regionRestricted" class="own-ai-note own-ai-note-warn">
-        {{ $t('admin.ownAi.regionRestrictedNote', { provider: displayName }) }}
+        {{ $t('admin.ownAi.regionRestrictedNote', { provider: shortDisplayName }) }}
       </text>
 
       <!-- Local Ollama Q&A-only notice (PLAN.md §3, task #4) -->
@@ -548,8 +548,14 @@ export default {
       if (this.row.isOfficial) return this.$t('admin.ownAi.officialName')
       if (this.row.provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
       if (this.row.provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
-      if (PROVIDER_FIXED_NAMES[this.row.provider]) return PROVIDER_FIXED_NAMES[this.row.provider]
+      if (PROVIDER_FIXED_NAMES[this.row.provider]) {
+        return this.$t('admin.ownAi.providerApiKeyName', { provider: PROVIDER_FIXED_NAMES[this.row.provider] })
+      }
       return this.$t('admin.ownAi.providerCustomLabel')
+    },
+    shortDisplayName() {
+      if (PROVIDER_FIXED_NAMES[this.row.provider]) return PROVIDER_FIXED_NAMES[this.row.provider]
+      return this.displayName
     },
     formattedPlanName() {
       const raw = String(this.row.planName || '').trim()
@@ -569,10 +575,7 @@ export default {
       return this.$t('admin.ownAi.planUsageLimit')
     },
     planUsageLimitDetail() {
-      const locale = (this.$i18n && this.$i18n.locale) || undefined
-      const resetAt = this.row.usageLimitResetAt ? formatPlanResetTime(this.row.usageLimitResetAt, locale) : ''
-      if (resetAt) return this.$t('admin.ownAi.planUsageLimitDetailUntil', { provider: this.displayName, resetAt })
-      return this.$t('admin.ownAi.planUsageLimitDetail', { provider: this.displayName })
+      return this.$t('admin.ownAi.planUsageLimitDetail')
     },
     showPlanGuide() {
       if (!this.row.isPlan) return false
@@ -592,7 +595,7 @@ export default {
       return this.validationError || this.externalError || ''
     },
     keyPlaceholder() {
-      return this.$t('admin.ownAi.keyPlaceholder', { provider: this.displayName })
+      return this.$t('admin.ownAi.keyPlaceholder', { provider: this.shortDisplayName })
     },
     statusText() {
       if (this.row.isOfficial) return this.$t('admin.ownAi.officialStatus')
@@ -637,7 +640,7 @@ export default {
         }
         return this.$t('admin.ownAi.privacyNoteCustom')
       }
-      return this.$t('admin.ownAi.privacyNoteProvider', { provider: this.displayName })
+      return this.$t('admin.ownAi.privacyNoteProvider', { provider: this.shortDisplayName })
     },
   },
   watch: {
@@ -815,7 +818,9 @@ export default {
       if (target.provider === null) return this.$t('admin.ownAi.officialName')
       if (target.provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
       if (target.provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
-      if (PROVIDER_FIXED_NAMES[target.provider]) return PROVIDER_FIXED_NAMES[target.provider]
+      if (PROVIDER_FIXED_NAMES[target.provider]) {
+        return this.$t('admin.ownAi.providerApiKeyName', { provider: PROVIDER_FIXED_NAMES[target.provider] })
+      }
       return this.$t('admin.ownAi.providerCustomShort')
     },
   },

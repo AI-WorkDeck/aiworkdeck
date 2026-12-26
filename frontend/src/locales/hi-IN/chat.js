@@ -678,5 +678,12 @@ export default {
   "pptRetryConfirmTitle": "केवल छूटी हुई स्लाइड दोबारा बनाएँ",
   "pptRetryConfirmBody": "जिन स्लाइड में चित्र नहीं है, वे फिर से बनाई जाएँगी (उन स्लाइड का शुल्क फिर से लगेगा)। पूरी प्रस्तुति नाम में \"(completed)\" जोड़कर नई फ़ाइल के रूप में सहेजी जाती है। मूल फ़ाइल नहीं बदलती।",
   "pptRetrySavedAsNew": "नई फ़ाइल के रूप में सहेजा गया; मूल \"{original}\" नहीं बदली।",
-  "pptRetryStartFailed": "फिर से बनाना शुरू नहीं हो सका: {message}"
+  "pptRetryStartFailed": "फिर से बनाना शुरू नहीं हो सका: {message}",
+  officialImageRetryTitle: "आधिकारिक AI से छूटी स्लाइडें पूरी करें",
+  officialImageRetryBody: "आपके अपने {provider} खाते से अभी यहाँ चित्र नहीं बनाए जा सकते। क्या इस प्रेज़ेंटेशन की छूटी स्लाइडें पूरी करने के लिए इस बार आधिकारिक AI का उपयोग करें?",
+  officialImageUseOnceLabel: "इस बार आधिकारिक AI उपयोग करें (शेष राशि से शुल्क)",
+  officialImageUseOnceDesc: "इस अनुरोध की सामग्री आधिकारिक AI को भेजी जाएगी; केवल इसी एक बार के लिए मान्य",
+  officialImageSwitchLabel: "खाता बदलें",
+  officialImageSwitchDesc: "चुनने के लिए सेटिंग्स खोलता है; अभी कुछ नहीं बदलेगा",
+  officialImagePermitInvalid: "इस बार की आधिकारिक AI अनुमति अब मान्य नहीं रही। कृपया फिर से शुरू करें।",
 }
