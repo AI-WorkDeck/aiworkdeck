@@ -8,7 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadWorkerFunctions } from './_workerFns.mjs'
 
-const { minimalEdits, replaceAllIsSingleBlock } = loadWorkerFunctions(['myersEdits', 'numericCharAt', 'numericTokenEdits', 'minimalEdits', 'replaceAllIsSingleBlock'])
+const { minimalEdits, replaceAllIsSingleBlock } = loadWorkerFunctions(['myersEdits', 'numericCharAt', 'numericTokenEdits', 'wordUnits', 'wordPhraseEdits', 'minimalEdits', 'replaceAllIsSingleBlock'])
 
 // 按 worker 的应用口径（从右到左、旧串坐标）把编辑脚本套回旧串，必须得到新串。
 function applyEdits(oldStr, edits) {
@@ -181,4 +181,61 @@ test('Q23 非数字文字仍按字符最小粒度，句末中文逗号不当成�
   assert.deepEqual(minimalEdits('我爱你', '我恨你'), [{ start: 1, delLen: 1, insText: '恨' }])
   const o = '支付30，乙方确认', n = '支付30，甲方确认'
   assert.deepEqual(minimalEdits(o, n).map((e) => [o.substr(e.start, e.delLen), e.insText]), [['乙', '甲']])
+})
+
+// dev-board#2866: languages with spaces between words are redlined by whole words.
+const pieces = (o, n) => {
+  const edits = minimalEdits(o, n)
+  assertDescending(edits)
+  assert.equal(applyEdits(o, edits), n, o + ' → ' + n)
+  return edits.map((e) => [o.substr(e.start, e.delLen), e.insText]).reverse()
+}
+test('a changed word is struck and inserted whole, never letter by letter', () => {
+  assert.deepEqual(pieces('Either party may terminate this Agreement.', 'Seller may terminate this Agreement.'), [['Either party', 'Seller']])
+  assert.deepEqual(pieces('The Purchaser shall pay.', 'The Purchasers shall pay.'), [['Purchaser', 'Purchasers']])
+  assert.deepEqual(pieces("the Buyer's cost", "the Seller's cost"), [["Buyer's", "Seller's"]])
+  assert.deepEqual(pieces('on the 10th day', 'on the 15th day'), [['10th', '15th']])
+  assert.deepEqual(pieces('le vendeur décide', 'le vendeur a décidé'), [['décide', 'a décidé']])
+  assert.deepEqual(pieces('Der Käufer trägt die Kosten', 'Der Verkäufer trägt die Kosten'), [['Käufer', 'Verkäufer']])
+  assert.deepEqual(pieces('Покупатель оплачивает товар', 'Продавец оплачивает товар'), [['Покупатель', 'Продавец']])
+  assert.deepEqual(pieces('يدفع المشتري الثمن', 'يدفع البائع الثمن'), [['المشتري', 'البائع']])
+  assert.deepEqual(pieces('매수인은 대금을 지급한다', '매도인은 대금을 지급한다'), [['매수인은', '매도인은']])
+})
+test('single words changed in a sentence stay separate, and what is between them is not touched', () => {
+  assert.deepEqual(pieces('Buyer shall pay Seller within thirty (30) days.', 'Purchaser shall pay Vendor within sixty (60) days.'),
+    [['Buyer', 'Purchaser'], ['Seller', 'Vendor'], ['thirty', 'sixty'], ['30', '60']])
+  assert.deepEqual(pieces('the car stops', 'the red car stops'), [['', 'red ']])
+  assert.deepEqual(pieces('the cat', 'the car cat'), [['', 'car ']])
+  assert.deepEqual(pieces('a fee of USD 860,000 is due', 'a fee of USD 960,000 is due'), [['860,000', '960,000']])
+})
+test('a rewritten phrase is one replacement; the part of the sentence that was kept is not in it', () => {
+  assert.deepEqual(pieces('Seller may, in its sole and absolute discretion, terminate this Agreement at any time.',
+    'Seller may, upon thirty days written notice to Buyer, terminate this Agreement at any time.'),
+  [['in its sole and absolute discretion', 'upon thirty days written notice to Buyer']])
+  assert.deepEqual(pieces('We will start kicking off the new project soon.', 'We will start by commencing work on the large project soon.'),
+    [['kicking off', 'by commencing work on'], ['new', 'large']])
+})
+test('Chinese and Japanese text stays by character, also next to English words', () => {
+  assert.deepEqual(pieces('甲方向Apple公司付款', '乙方向Google公司付款'), [['甲', '乙'], ['Apple', 'Google']])
+  assert.deepEqual(pieces('Apple、Google', 'Meta、Amazon'), [['Apple、Google', 'Meta、Amazon']])
+  assert.deepEqual(pieces('買主は代金を支払う', '売主は代金を支払う'), [['買', '売']])
+  assert.deepEqual(pieces('ผู้ซื้อชำระเงิน', 'ผู้ขายชำระเงิน').length, 1)
+})
+test('random English edits: no word is ever split, and the result is the new text', () => {
+  let seed = 7
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n }
+  const vocab = 'the of party Buyer Seller shall may not pay deliver goods within 30 days notice, (a) 10th third-party § 1,000 its'.split(' ')
+  for (let round = 0; round < 400; round++) {
+    const base = Array.from({ length: 5 + rnd(40) }, () => vocab[rnd(vocab.length)]), changed = base.slice()
+    for (let i = 1 + rnd(6); i > 0; i--) changed.splice(rnd(changed.length + 1), rnd(3), ...Array.from({ length: rnd(3) }, () => vocab[rnd(vocab.length)]))
+    const o = base.join(' '), n = changed.join(' ')
+    pieces(o, n)
+    let shift = 0
+    for (const e of minimalEdits(o, n).reverse()) {
+      const inWord = (s, i) => /^[A-Za-z]{2}$/.test(s.slice(i - 1, i + 1))
+      for (const i of [e.start, e.start + e.delLen]) assert.ok(!inWord(o, i), 'splits a word: ' + JSON.stringify([o, n, e]))
+      for (const i of [e.start + shift, e.start + shift + e.insText.length]) assert.ok(!inWord(n, i), 'splits a new word: ' + JSON.stringify([o, n, e]))
+      shift += e.insText.length - e.delLen
+    }
+  }
 })

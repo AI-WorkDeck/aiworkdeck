@@ -2068,19 +2068,51 @@ function myersEdits(a, b, maxD) {
   if (cur) edits.push(cur);
   return edits;
 }
+// Languages that put spaces between words (dev-board#2866): a word is changed whole. By characters, "Either party"
+// → "Seller" came out as "EitheSeller party", struck and inserted letters mixed. A word (letters with their accents,
+// digits in front as in 10th, an apostrophe inside) counts as one unit in the diff; Chinese, Japanese, Thai and the
+// like, digits, spaces and punctuation stay one character each, so for them nothing changes.
+const MINIMAL_EDITS_WORD = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*/gu;
+// Returns the units of str as one code each (the same unit has the same code in both texts) and where each begins.
+function wordUnits(str, codes) {
+  let code = '', i = 0;
+  const at = [];
+  const add = function (unit) {
+    if (!codes.has(unit)) codes.set(unit, codes.size);
+    code += String.fromCharCode(codes.get(unit));
+    at.push(i);
+    i += unit.length;
+  };
+  for (const m of str.matchAll(MINIMAL_EDITS_WORD)) {
+    while (i < m.index) add(str.charAt(i));
+    add(m[0]);
+  }
+  while (i < str.length) add(str.charAt(i));
+  at.push(i);
+  return { code: code, at: at };
+}
 function minimalEdits(oldStr, newStr) {
-  const oLen = oldStr.length, nLen = newStr.length;
+  const codes = new Map(), oUnits = wordUnits(oldStr, codes), nUnits = wordUnits(newStr, codes);
+  if (codes.size > 0xFFFF) return [{ start: 0, delLen: oldStr.length, insText: newStr }]; // more than a code can hold
+  const o = oUnits.code, n = nUnits.code;
+  const oLen = o.length, nLen = n.length;
   let p = 0;
   const maxP = Math.min(oLen, nLen);
-  while (p < maxP && oldStr.charCodeAt(p) === newStr.charCodeAt(p)) p++;
+  while (p < maxP && o.charCodeAt(p) === n.charCodeAt(p)) p++;
   let s = 0;
-  while (s < maxP - p && oldStr.charCodeAt(oLen - 1 - s) === newStr.charCodeAt(nLen - 1 - s)) s++;
-  const oMid = oldStr.slice(p, oLen - s), nMid = newStr.slice(p, nLen - s);
+  while (s < maxP - p && o.charCodeAt(oLen - 1 - s) === n.charCodeAt(nLen - 1 - s)) s++;
+  const oMid = o.slice(p, oLen - s), nMid = n.slice(p, nLen - s);
   if (!oMid && !nMid) return [];
   // 纯插入/纯删除本身就是一条片段；差异步数超上限（面目全非）也退化成整块替换。
-  const edits = (!oMid || !nMid) ? null : myersEdits(oMid, nMid, MINIMAL_EDITS_MAX_D);
-  if (!edits) return numericTokenEdits(oldStr, newStr, [{ start: p, delLen: oMid.length, insText: nMid }]);
-  for (let k = 0; k < edits.length; k++) edits[k].start += p;
+  const edits = (oMid && nMid && myersEdits(oMid, nMid, MINIMAL_EDITS_MAX_D)) || [{ start: 0, delLen: oMid.length, insText: nMid }];
+  // From units back to characters.
+  const units = Array.from(codes.keys());
+  for (let k = 0; k < edits.length; k++) {
+    const e = edits[k], from = p + e.start;
+    e.start = oUnits.at[from];
+    e.delLen = oUnits.at[from + e.delLen] - e.start;
+    e.insText = e.insText.split('').map(function (c) { return units[c.charCodeAt(0)]; }).join('');
+  }
   // Cleanup: a SINGLE stray equal char sandwiched between two edits (LCS 在中文
   // 里常捞到巧合的"的/、"之类) makes choppy, confusing redlines — fold it into
   // one combined edit. edits is descending; [k+1] is the LEFT neighbor.
@@ -2093,7 +2125,39 @@ function minimalEdits(oldStr, newStr) {
       edits.splice(k, 1);
     } else k++;
   }
-  return numericTokenEdits(oldStr, newStr, edits);
+  return wordPhraseEdits(oldStr, numericTokenEdits(oldStr, newStr, edits));
+}
+// A phrase that was rewritten reads as one replacement, not as word by word with an unchanged "the" or "of" in
+// between: two changes become one when fewer than 3 unchanged words or marks part them AND both changes are longer
+// than what parts them. Two single words changed in a sentence (Buyer shall pay Seller) stay two changes.
+const MINIMAL_EDITS_UNIT = /[0-9]*(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+(?:['’](?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー])[\p{L}\p{M}])+)*|[0-9]+|\S/gu;
+// Never taken into a phrase: characters of languages without spaces, objects in the text, control characters.
+const MINIMAL_EDITS_APART = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー\p{C}\uFFFC]/u;
+function wordPhraseEdits(oldStr, edits) {
+  const size = function (str) { return (str.match(MINIMAL_EDITS_UNIT) || []).length; };
+  const longer = function (e) { return Math.max(size(oldStr.substr(e.start, e.delLen)), size(e.insText)); };
+  const words = function (e) { return (oldStr.substr(e.start, e.delLen) + e.insText).search(MINIMAL_EDITS_WORD) >= 0; };
+  for (let k = 0; k + 1 < edits.length; ) {
+    const right = edits[k], left = edits[k + 1];
+    const between = oldStr.slice(left.start + left.delLen, right.start), gap = size(between);
+    if (gap < 3 && gap < longer(left) && gap < longer(right) && words(left) && words(right) && !MINIMAL_EDITS_APART.test(between)) {
+      left.delLen = right.start + right.delLen - left.start;
+      left.insText += between + right.insText;
+      edits.splice(k, 1);
+      if (k > 0) k--; // the longer change may now take in its right neighbour
+    } else k++;
+  }
+  // A space both texts have at the edge of a change is not part of it.
+  for (const e of edits) {
+    if (!words(e)) continue;
+    while (e.delLen && oldStr.charAt(e.start) === ' ' && e.insText.charAt(0) === ' ') {
+      e.start++; e.delLen--; e.insText = e.insText.slice(1);
+    }
+    while (e.delLen && oldStr.charAt(e.start + e.delLen - 1) === ' ' && e.insText.slice(-1) === ' ') {
+      e.delLen--; e.insText = e.insText.slice(0, -1);
+    }
+  }
+  return edits;
 }
 // Q23: a figure is redlined as a whole token. Char-level diff turned 70% → 30% into
 // struck 7 + inserted 3 + unchanged 0%, which reads as 730%. Any edit that touches a

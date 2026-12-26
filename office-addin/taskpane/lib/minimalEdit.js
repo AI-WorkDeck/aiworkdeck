@@ -16,7 +16,7 @@
  * 删/插。**接受全部修订后的正文与字符级算法完全一致**，变的只是留痕形态。
  *
  * 与桌面端 LOWA（`frontend/src/zetaoffice/public/office_thread.js` 的
- * minimalEdits）的关系：LOWA 那边仍是字符级 Myers，本模块**刻意不再与它同口径**。
+ * minimalEdits）的关系：LOWA 那边英文等也按整词（dev-board#2866），但合并规则不同，两边**刻意不同口径**。
  * 两条链的落笔方式不同——LOWA 按字符偏移走 UNO 光标，想多细就多细；插件这边
  * 没有按偏移切 Range 的 API，每段差异都要拿 oldText 回文档里二次 search 定位，
  * 段越碎越容易撞上「定位不唯一」而整段回退。词级对两边都更好读，对插件还顺带

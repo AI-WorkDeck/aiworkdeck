@@ -10,6 +10,7 @@ with paragraph breaks or surrogate pairs uses Writer's whole-range path.
 """
 from contextlib import contextmanager
 import re
+import unicodedata
 import native_document_uno as document
 
 ACTIONS = frozenset(('replace_at_position', 'replace_selection', 'insert_at_cursor',
@@ -70,21 +71,75 @@ def myers_edits(a, b, maximum):
     return edits
 
 
+# Same rule as MINIMAL_EDITS_WORD in office_thread.js (dev-board#2866; the oracle test compares both): languages that
+# put spaces between words change a word whole. Han, Hiragana, Katakana, Bopomofo, Thai, Lao, Khmer and Myanmar
+# (Python's re has no script property, so their BMP ranges are listed) stay one character each.
+NO_SPACES = re.compile(
+    '['
+    '\u02ea-\u02eb\u0e01-\u0e3a\u0e40-\u0e5b\u0e81-\u0e82\u0e84\u0e86-\u0e8a\u0e8c-\u0ea3\u0ea5'
+    '\u0ea7-\u0ebd\u0ec0-\u0ec4\u0ec6\u0ec8-\u0ece\u0ed0-\u0ed9\u0edc-\u0edf\u1000-\u109f\u1780-\u17dd'
+    '\u17e0-\u17e9\u17f0-\u17f9\u19e0-\u19ff\u2e80-\u2e99\u2e9b-\u2ef3\u2f00-\u2fd5\u3005\u3007'
+    '\u3021-\u3029\u3038-\u303b\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3105-\u312f\u31a0-\u31bf'
+    '\u31f0-\u31ff\u32d0-\u32fe\u3300-\u3357\u3400-\u4dbf\u4e00-\u9fff\ua9e0-\ua9fe\uaa60-\uaa7f\uf900-\ufa6d'
+    '\ufa70-\ufad9\uff66-\uff6f\uff71-\uff9d'
+    ']')
+JS_SPACE = re.compile('[\t-\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')
+WORD = re.compile("d*w+(?:'w+)*")
+UNIT = re.compile("d*w+(?:'w+)*|d+|[^s]")
+
+
+def kinds(text):
+    """One letter per character: w in a word, d digit, ' apostrophe, s space, x anything else."""
+    def kind(char):
+        if char in '0123456789':
+            return 'd'
+        if char in "'\u2019":
+            return "'"
+        if JS_SPACE.match(char):
+            return 's'
+        return 'w' if unicodedata.category(char)[0] in 'LM' and not NO_SPACES.match(char) else 'x'
+    return ''.join(map(kind, text))
+
+
+def word_units(text, codes):
+    """The units of text as one code each, and where each begins."""
+    units, at, index = [], [], 0
+    for match in WORD.finditer(kinds(text)):
+        units.extend(text[index:match.start()])
+        units.append(text[match.start():match.end()])
+        index = match.end()
+    units.extend(text[index:])
+    index = 0
+    for unit in units:
+        at.append(index)
+        index += len(unit)
+    at.append(index)
+    return ''.join(chr(codes.setdefault(unit, len(codes))) for unit in units), at
+
+
 def minimal_edits(old, new):
+    codes = {}
+    old_code, old_at = word_units(old, codes)
+    new_code, _ = word_units(new, codes)
+    if len(codes) > 0xFFFF:
+        return [dict(start=0, delLen=len(old), insText=new)]
     prefix, suffix = 0, 0
-    maximum = min(len(old), len(new))
-    while prefix < maximum and old[prefix] == new[prefix]:
+    maximum = min(len(old_code), len(new_code))
+    while prefix < maximum and old_code[prefix] == new_code[prefix]:
         prefix += 1
-    while suffix < maximum - prefix and old[len(old) - 1 - suffix] == new[len(new) - 1 - suffix]:
+    while suffix < maximum - prefix and old_code[len(old_code) - 1 - suffix] == new_code[len(new_code) - 1 - suffix]:
         suffix += 1
-    old_middle, new_middle = old[prefix:len(old) - suffix], new[prefix:len(new) - suffix]
+    old_middle, new_middle = old_code[prefix:len(old_code) - suffix], new_code[prefix:len(new_code) - suffix]
     if not old_middle and not new_middle:
         return []
-    edits = myers_edits(old_middle, new_middle, MAX_DIFF_DISTANCE) if old_middle and new_middle else None
-    if edits is None:
-        return numeric_token_edits(old, new, [dict(start=prefix, delLen=len(old_middle), insText=new_middle)])
+    edits = (old_middle and new_middle and myers_edits(old_middle, new_middle, MAX_DIFF_DISTANCE)) \
+        or [dict(start=0, delLen=len(old_middle), insText=new_middle)]
+    units = list(codes)
     for item in edits:
-        item['start'] += prefix
+        first = prefix + item['start']
+        item['start'] = old_at[first]
+        item['delLen'] = old_at[first + item['delLen']] - item['start']
+        item['insText'] = ''.join(units[ord(code)] for code in item['insText'])
     index = 0
     while index + 1 < len(edits):
         right, left = edits[index], edits[index + 1]
@@ -95,7 +150,50 @@ def minimal_edits(old, new):
             del edits[index]
         else:
             index += 1
-    return numeric_token_edits(old, new, edits)
+    return word_phrase_edits(old, numeric_token_edits(old, new, edits))
+
+
+def word_phrase_edits(old, edits):
+    """Same rule as wordPhraseEdits in office_thread.js: a rewritten phrase is one replacement."""
+    def size(text):
+        return len(UNIT.findall(kinds(text)))
+
+    def removed(item):
+        return old[item['start']:item['start'] + item['delLen']]
+
+    def longer(item):
+        return max(size(removed(item)), size(item['insText']))
+
+    def words(item):
+        return bool(WORD.search(kinds(removed(item) + item['insText'])))
+
+    def apart(text):
+        return any(char == '\ufffc' or unicodedata.category(char)[0] == 'C' or NO_SPACES.match(char) for char in text)
+
+    index = 0
+    while index + 1 < len(edits):
+        right, left = edits[index], edits[index + 1]
+        between = old[left['start'] + left['delLen']:right['start']]
+        gap = size(between)
+        if gap < 3 and gap < longer(left) and gap < longer(right) and words(left) and words(right) and not apart(between):
+            left['delLen'] = right['start'] + right['delLen'] - left['start']
+            left['insText'] += between + right['insText']
+            del edits[index]
+            index = max(index - 1, 0)
+        else:
+            index += 1
+    # A space both texts have at the edge of a change is not part of it.
+    for item in edits:
+        if not words(item):
+            continue
+        while item['delLen'] and old[item['start']] == ' ' and item['insText'][:1] == ' ':
+            item['start'] += 1
+            item['delLen'] -= 1
+            item['insText'] = item['insText'][1:]
+        while item['delLen'] and old[item['start'] + item['delLen'] - 1] == ' ' and item['insText'][-1:] == ' ':
+            item['delLen'] -= 1
+            item['insText'] = item['insText'][:-1]
+    return edits
 
 
 # Q23: same rule as numericTokenEdits in office_thread.js (the oracle test compares
