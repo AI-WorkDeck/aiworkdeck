@@ -11,6 +11,7 @@ import { DOC_MUTATED_EVENT, DOC_EDIT_FAILED_EVENT, DOC_MUTATED_DEBOUNCE_MS, isDo
 import { actionBudgetMs } from '@/composables/zetaOfficeRelay.js'
 import { agentPdfExportResult } from './agentPdfExport.js'
 import { createProjectVersionActionRunner, createProjectVersionMergeApi, versionActionMayWrite } from '@/utils/projectVersionAction.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { protectProjectVersionEditors } from '@/utils/projectVersionEditors.js'
 import { flushDirtyEditors } from './flushDirtyEditors.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
@@ -150,6 +151,7 @@ export const agentClientActionMethods = {
                     this.collabRefreshToken += 1
                 },
                 openOverview: () => this.openProjectVersionPanel(),
+                withdrawn: announceAiChangesWithdrawn,
             })
         }
         const result = await this._projectVersionRunner.run(action)
@@ -994,6 +996,8 @@ export const agentClientActionMethods = {
             } else {
                 if (!entry || entry.restoreId !== restoreId) throw new Error(this._docStreamText('checkpointStateChangedError', '检查点恢复状态已变化，请重新发起恢复'))
                 if (phase === 'reload') {
+                    // The snapshot is already written back by now. The flag is set only for a restore the lawyer approved on its card.
+                    if (params.lawyerConfirmed === true) announceAiChangesWithdrawn(entry.projectId)
                     const current = checkpointEditorInstances(this._libreRefs, this._plainTextRefs, fileId)
                     if (entry.barrier.invalidated || current.some(inst => !entry.instances.includes(inst))) {
                         throw new Error(this._docStreamText('checkpointEditorChangedError', '恢复期间目标编辑器已变化，请重新打开文档核对'))

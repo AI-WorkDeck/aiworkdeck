@@ -94,6 +94,33 @@ class DocumentCheckpointServiceTest {
                 org.mockito.ArgumentMatchers.argThat(p -> p.get("fileId").equals(2L) && p.get("phase").equals("reload")));
     }
 
+    /** dev-board#2793: the front end reports the withdrawal on this mark; "undo this AI run" is reported by the chat panel itself. */
+    @Test
+    void onlyTheConfirmedCardRestoreIsMarkedAndOnlyOnce() throws Exception {
+        for (long id : new long[]{1L, 2L}) {
+            when(projectFileService.getFile(id)).thenReturn(fileOf(id, id + ".docx", "projects/1/" + id + ".docx"));
+            when(projectFileService.getFileBytes(id)).thenReturn("before".getBytes());
+        }
+        when(storage.load(anyString())).thenAnswer(inv -> new ByteArrayResource("before".getBytes()));
+        java.util.List<String> marked = new java.util.ArrayList<>();
+        when(editorBridgeService.executeEditorCommand(eq("doc_checkpoint_restore"), any())).thenAnswer(inv -> {
+            java.util.Map<?, ?> params = inv.getArgument(1);
+            if (Boolean.TRUE.equals(params.get("lawyerConfirmed"))) marked.add(String.valueOf(params.get("phase")));
+            return "{\"success\":true}";
+        });
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        service.ensureCheckpoint("conv-1", 2L, 7L);
+        assertEquals(java.util.List.of("1.docx", "2.docx"), service.restoreForUser("conv-1", 7L).outcome().restored());
+        assertEquals(java.util.List.of(), marked);
+
+        service.ensureCheckpoint("conv-1", 1L, 7L);
+        service.ensureCheckpoint("conv-1", 2L, 7L);
+        assertTrue(service.restore("conv-1", 7L).contains("已将"));
+        assertEquals(java.util.List.of("reload"), marked);
+        assertTrue(service.restore("conv-1", 7L).startsWith("Error:"), "nothing left to restore");
+        assertEquals(1, marked.size());
+    }
+
     @Test
     void restoreWaitsForSaveQuiescenceBeforeWritingAndForReloadBeforeSuccess() throws Exception {
         ProjectFile file = fileOf(1L, "A.docx", "projects/1/A.docx");

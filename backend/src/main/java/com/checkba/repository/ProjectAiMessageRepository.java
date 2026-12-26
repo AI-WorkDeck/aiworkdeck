@@ -31,6 +31,10 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
      */
     long countByConversationId(String conversationId);
 
+    /** 这个案件里所有对话最新一条消息的 id；没有消息为 null。 */
+    @org.springframework.data.jpa.repository.Query("SELECT MAX(m.id) FROM ProjectAiMessage m WHERE m.projectId = :projectId")
+    Long findLatestIdByProjectId(@org.springframework.data.repository.query.Param("projectId") Long projectId);
+
     /**
      * 上下文组装专用的历史投影（dev-board#811 K31，审查 C-12）。
      *

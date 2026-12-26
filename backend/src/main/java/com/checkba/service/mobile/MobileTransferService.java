@@ -13,6 +13,7 @@ import com.checkba.repository.MobileTransferRequestRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.service.LangText;
 import com.checkba.service.ProjectFileService;
+import com.checkba.storage.StorageService;
 import com.checkba.storage.StorageServiceFactory;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -21,17 +22,25 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -70,6 +79,9 @@ public class MobileTransferService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private ProjectCatalogService projectCatalog;
+
+    /** 存进项目的那一行在 metaJson 里记下的请求标识。 */
+    private static final String PULL_ID = "mobilePullId";
 
     static final String KIND_LIST = "LIST";
     static final String KIND_PULL = "PULL";
@@ -254,9 +266,10 @@ public class MobileTransferService {
     }
 
     /**
-     * PULL STAGED → 存进 A 自己的云项目：字节先落盘后 createFile（顺序同
-     * MobileRelayClientService.landAndAck），落 跨设备文件/YYYY-MM-DD/原名+requestId前8位。
-     * 幂等：已 DELIVERED 再调，按同名文件查到即返回；STAGED 内部重试按同名文件跳过重复落盘。
+     * PULL STAGED → 存进 A 自己的云项目：字节先写临时文件、无覆盖地移到位，再带着 metaJson.mobilePullId
+     * （= requestId）登记，落 跨设备文件/YYYY-MM-DD/原名+requestId前8位。位置被别的内容占着（回收站里的、没登记的、
+     * 在用的另一份）就加编号另存，原有的不动。
+     * 幂等：已 DELIVERED 再调，按编号查到即返回（早期登记没有编号，按同名查）；STAGED 重试只认内容一致的同名文件。
      */
     @Transactional
     public Map<String, Object> saveToProject(Long userId, Long id, Long projectId) {
@@ -278,7 +291,9 @@ public class MobileTransferService {
         String landedName = landedFileName(row.getFileName(), row.getRequestId());
 
         if (STATUS_DELIVERED.equals(row.getStatus())) {
-            ProjectFile existing = findLandedFile(projectId, dateStr, landedName);
+            ProjectFile existing = projectFileService.filesIncludingRecycled(projectId).stream()
+                    .filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()) && row.getRequestId().equals(pullId(f)))
+                    .findFirst().orElseGet(() -> findLandedFile(projectId, dateStr, landedName));
             if (existing != null) {
                 return Map.of("fileId", existing.getId(), "name", existing.getName());
             }
@@ -294,35 +309,98 @@ public class MobileTransferService {
         if(postpaidQuota!=null)postpaidQuota.requireProjectCapacity(projectId,0);
         ProjectFile root = ensureFolder(projectId, null, TRANSFER_ROOT_FOLDER, userId);
         ProjectFile day = ensureFolder(projectId, root.getId(), dateStr, userId);
-        ProjectFile record = projectFileService.getFilesByParent(projectId, day.getId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()))
-                .findFirst().orElse(null);
-        if (record == null) {
-            if (row.getStoragePath() == null || !blobStore.exists(row.getStoragePath())) {
-                throw new IllegalArgumentException(LangText.of(
-                        "文件内容不存在，请重新发起拉取", "File content is missing, please start the pull again"));
-            }
-            String storagePath = String.format("projects/%d/%s/%s/%s",
-                    projectId, TRANSFER_ROOT_FOLDER, dateStr, landedName);
-            if(postpaidQuota!=null)postpaidQuota.requireProjectCapacity(projectId,row.getFileSize()==null?0:row.getFileSize());
-            try (InputStream in = blobStore.open(row.getStoragePath())) {
-                storageServiceFactory.getStorageService().save(storagePath, in);
-            } catch (IOException e) {
-                throw new IllegalStateException(LangText.of("文件保存失败", "Failed to save the file"), e);
-            }
-            record = projectFileService.createFile(projectId, day.getId(), landedName,
-                    extractExtension(landedName), row.getFileSize(), storagePath, null, userId);
+        if (row.getStoragePath() == null || !blobStore.exists(row.getStoragePath())) {
+            throw new IllegalArgumentException(LangText.of(
+                    "文件内容不存在，请重新发起拉取", "File content is missing, please start the pull again"));
+        }
+        if(postpaidQuota!=null)postpaidQuota.requireProjectCapacity(projectId,row.getFileSize()==null?0:row.getFileSize());
+        ProjectFile record;
+        try (InputStream in = blobStore.open(row.getStoragePath())) {
+            record = landPulled(projectId, day.getId(), dateStr, landedName, row, in, userId);
+        } catch (IOException e) {
+            throw new IllegalStateException(LangText.of("文件保存失败", "Failed to save the file"), e);
         }
 
-        if (row.getStoragePath() != null) {
-            deleteMeteredBlob(row.getStoragePath());
-            row.setStoragePath(null);
-        }
         row.setStatus(STATUS_DELIVERED);
         row.setUpdatedAt(LocalDateTime.now());
         repository.save(row);
+        // 提交失败时登记和「已送达」都会撤回，只剩中转原件可以重试：等提交成功再删
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() { releaseDeliveredOriginal(id); }
+        });
 
         return Map.of("fileId", record.getId(), "name", record.getName());
+    }
+
+    /** 删掉已送达那一行的中转原件；确实删掉了才清掉位置，没删成的留给 {@link #cleanupExpired} 再删。 */
+    private void releaseDeliveredOriginal(Long id) {
+        try {
+            var tx = new TransactionTemplate(cloudTransactions);
+            // afterCommit 时原事务的资源还绑在线程上，要写库必须另开事务
+            tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.executeWithoutResult(status -> {
+                MobileTransferRequest row = repository.findById(id).orElse(null);
+                if (row == null || !STATUS_DELIVERED.equals(row.getStatus()) || row.getStoragePath() == null) return;
+                meterStorageChange(row.getUserId());
+                blobStore.deleteQuietly(row.getStoragePath());
+                if (blobStore.exists(row.getStoragePath())) return;
+                row.setStoragePath(null);
+                repository.save(row);
+            });
+        } catch (RuntimeException e) {
+            log.warn("跨设备传输：文件已存进项目，中转原件没有删掉，下次定时清理再删 id={}", id, e);
+        }
+    }
+
+    /** 把拉取到的内容放进当天的文件夹并登记；放好以后只登记，不再删。 */
+    private ProjectFile landPulled(Long projectId, Long dayId, String dateStr, String name, MobileTransferRequest row,
+                                   InputStream content, Long userId) throws IOException {
+        StorageService store = storageServiceFactory.getStorageService();
+        String folder = "projects/" + projectId + "/" + TRANSFER_ROOT_FOLDER + "/" + dateStr + "/";
+        String wanted = folder + name;
+        String temp = folder + "~$awd-receive-" + UUID.randomUUID() + ".tmp";
+        String meta = om.writeValueAsString(Map.of(PULL_ID, row.getRequestId()));
+        boolean moved = false;
+        try {
+            MessageDigest digest = MobileRelayClientService.newSha256();
+            store.save(temp, new DigestInputStream(content, digest));
+            String received = HexFormat.of().formatHex(digest.digest());
+            for (ProjectFile f : projectFileService.getFilesByParent(projectId, dayId)) {
+                if (!Boolean.TRUE.equals(f.getIsFolder()) && name.equals(f.getName()) && pullId(f) == null
+                        && MobileRelayClientService.holds(store, f.getFilePath(), received)) return f;
+            }
+            ProjectFileService.NewFilePlace place = projectFileService.availablePlace(projectId, dayId, name);
+            // 上次写完盘、没登记成的同一份：直接登记
+            if (!name.equals(place.name()) && projectFileService.filesIncludingRecycled(projectId).stream()
+                    .noneMatch(f -> MobileRelayClientService.samePath(wanted, f.getFilePath()))
+                    && MobileRelayClientService.holds(store, wanted, received)) {
+                return projectFileService.registerFile(projectId, dayId, name, extractExtension(name),
+                        row.getFileSize(), wanted, meta, userId);
+            }
+            store.moveNew(temp, place.filePath());
+            moved = true;
+            // 登记失败也不删：同一份的另一次保存可能已经登记了它；留下的重试时直接登记
+            return projectFileService.registerFile(projectId, dayId, place.name(), extractExtension(name),
+                    row.getFileSize(), place.filePath(), meta, userId);
+        } finally {
+            if (!moved) {
+                try {
+                    store.delete(temp);
+                } catch (RuntimeException e) {
+                    log.warn("跨设备传输：临时文件没有删掉（~$ 开头，不进文件列表与版本记录）", e);
+                }
+            }
+        }
+    }
+
+    private String pullId(ProjectFile file) {
+        String meta = file.getMetaJson();
+        if (meta == null || !meta.contains(PULL_ID)) return null;
+        try {
+            return om.readTree(meta).path(PULL_ID).asText(null);
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /** LIST PENDING 或 PULL PENDING 可取消：FAILED(用户取消) + 退款（如已扣）。 */
@@ -625,7 +703,7 @@ public class MobileTransferService {
     /**
      * 每小时一次：LIST PENDING>10 分钟、PULL PENDING>24 小时、PULL STAGED>7 天、
      * PUSH STAGED>30 天一律 EXPIRED（含删 blob）；随后统一重试一遍已扣未退的行
-     * （含刚过期的、以及此前 fail/cancel 时退款失败留下的）。
+     * （含刚过期的、以及此前 fail/cancel 时退款失败留下的）。已送达但中转原件没删掉的，这里再删一次。
      */
     @Scheduled(initialDelay = 10 * 60 * 1000, fixedDelay = 60 * 60 * 1000)
     public void cleanupExpired() {
@@ -642,6 +720,8 @@ public class MobileTransferService {
         if (expired > 0) {
             log.info("跨设备传输 TTL 清理 {} 条", expired);
         }
+        repository.findByStatusAndStoragePathIsNotNull(STATUS_DELIVERED)
+                .forEach(row -> releaseDeliveredOriginal(row.getId()));
         retryPendingRefunds();
     }
 
@@ -854,7 +934,7 @@ public class MobileTransferService {
                 .findFirst();
         if (day.isEmpty()) return null;
         return projectFileService.getFilesByParent(projectId, day.get().getId()).stream()
-                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()))
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder()) && landedName.equals(f.getName()) && pullId(f) == null)
                 .findFirst().orElse(null);
     }
 

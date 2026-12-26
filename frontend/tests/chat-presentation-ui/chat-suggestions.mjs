@@ -19,6 +19,15 @@ const errors = []
 page.on('pageerror', e => { errors.push(e.message); console.error('BROWSER', e.message) })
 await page.evaluateOnNewDocument(() => {
   window.checkbaDesktop = {}
+  // the shared fixture's event bus is silent; this page needs a working one
+  let bus
+  Object.defineProperty(window, 'uni', { configurable: true, get: () => bus, set(value) {
+    const handlers = {}
+    value.$on = (name, fn) => { (handlers[name] ||= []).push(fn) }
+    value.$off = (name, fn) => { handlers[name] = (handlers[name] || []).filter(f => f !== fn) }
+    value.$emit = (name, ...args) => (handlers[name] || []).forEach(fn => fn(...args))
+    bus = value
+  } })
   window.suggestionExpiries = []
   const timer = window.setTimeout
   window.setTimeout = (fn, ms, ...args) => {
@@ -46,7 +55,7 @@ try {
           window.suggestionFeedback.push({ url: options.url, ...options.data }); options.success({ statusCode: 200, data: { ok: true } }); return
         }
         window.suggestionRequests.push(options.data)
-        const answer = () => options.success({ statusCode: 200, data: { id: `s-${window.suggestionRequests.length}`, sourceMessageId: 10, text: '请逐条列出修改建议。' } })
+        const answer = () => options.success({ statusCode: 200, data: { id: `s-${window.suggestionRequests.length}`, sourceMessageId: 10, text: '请逐条列出修改建议。', ...window.suggestionAnswer } })
         if (window.delaySuggestion) window.releaseSuggestion = answer
         else answer()
         return
@@ -141,6 +150,27 @@ try {
   await wait(() => !window.chatState.isStreaming)
   assert.equal(await page.evaluate(() => window.suggestionRequests.length), count)
   assert.equal(await page.$eval('.chat-input-rich', el => el.textContent), '正在写的草稿')
+  // dev-board#2821: no suggestion leaves no trace: same composer height with nothing asked, while waiting, after every
+  // candidate was dropped, after a blank one, and after AI changes were withdrawn (#2793).
+  await type('')
+  await page.evaluate(() => { window.suggestionAnswer = null; window.delaySuggestion = true; window.releaseSuggestion = null })
+  await submit('量一下高度'); await wait(() => window.chatState.isStreaming)
+  await finish(); await wait(() => !!window.releaseSuggestion)
+  const composer = () => page.evaluate(() => { const el = document.querySelector('.input-area-wrapper')
+    return { height: el.getBoundingClientRect().height, chips: el.querySelectorAll('.chat-suggestion-control').length } })
+  const settle = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 50))))
+  await settle(); const waiting = await composer()
+  assert.equal(waiting.chips, 0, 'nothing while the suggestion is being generated')
+  await page.evaluate(() => { window.releaseSuggestion(); window.releaseSuggestion = null; window.delaySuggestion = false }); await shown(); await settle()
+  assert.ok((await composer()).height > waiting.height, 'a real suggestion takes its own row')
+  await page.evaluate(() => uni.$emit('awd:ai-changes-withdrawn')); await settle()
+  assert.deepEqual(await composer(), waiting, 'withdrawn: the row is gone, no gap')
+  for (const answer of [{ id: null, text: null }, { text: '  ' }]) {
+    count = await page.evaluate(() => window.suggestionRequests.length)
+    await page.evaluate(answer => { window.suggestionAnswer = answer }, answer)
+    await submit('再来一轮'); await finish(); await wait(n => window.suggestionRequests.length === n + 1, count); await settle()
+    assert.deepEqual(await composer(), waiting, 'asked and dropped: no empty row')
+  }
   assert.deepEqual(errors, [])
   console.log('PASS: suggestions, Tab/IME, edit, receipt failure/retry, stale response, switch identity/conversation, toggle, themes')
 } finally { await browser.close(); await server.close() }

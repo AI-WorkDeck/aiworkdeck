@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { computed, ref, watch, onBeforeUnmount, nextTick } from 'vue'
-import { requestChatSuggestion, recordChatSuggestionFeedback } from '@/services/api.js'
+import { requestChatSuggestion, recordChatSuggestionFeedback, withdrawChatSuggestions } from '@/services/api.js'
+import { AI_CHANGES_WITHDRAWN } from '@/utils/aiChangesWithdrawn.js'
 import { isDesktopHost } from '@/services/host.js'
 
 /** A suggestion never mutates the editor until the user selects it. */
@@ -42,7 +43,23 @@ export function useChatSuggestions({ conversationId, modelId, projectId, activeF
     if (!owner) pendingEnabled = enabled.value
     if (owner) try { uni.setStorageSync(`awd_chat_suggestions:${owner}`, enabled.value) } catch { /* session preference still works */ }
   }
+  // dev-board#2793: AI changes were rejected, undone or rolled back. What was suggested (or is being generated) rests on
+  // text that is gone. Drop it and tell the local service once per turn, so the next suggestion does not repeat it either.
+  // Withdrawn while the answer is still being written: that answer rests on it too. Tell again at the end, suggest nothing.
+  let withdrawnFor = null
+  let duringTurn = false
+  const withdrawn = () => {
+    reset()
+    const id = conversationId.value
+    if (!available || !id) return
+    if (streaming.value) duringTurn = true
+    if (withdrawnFor === id) return
+    withdrawnFor = id
+    withdrawChatSuggestions({ conversationId: id }).catch(() => { withdrawnFor = null })
+  }
+  uni.$on(AI_CHANGES_WITHDRAWN, withdrawn)
   onFinished(async () => {
+    if (duringTurn) { withdrawnFor = null; withdrawn(); return }
     await nextTick()
     if (!usable() || !empty() || !conversationId.value) return
     reset()
@@ -52,7 +69,7 @@ export function useChatSuggestions({ conversationId, modelId, projectId, activeF
     try {
       const result = await requestChatSuggestion(conversationId.value, modelId.value, runId())
       if (ticket !== revision || scope !== context() || !usable() || !empty()) return
-      if (result?.id && typeof result.text === 'string' && result.text.length <= 240) { suggestion.value = { ...result, scope }; expiry = setTimeout(reset, 5 * 60 * 1000) }
+      if (result?.id && typeof result.text === 'string' && result.text.trim() && result.text.length <= 240) { suggestion.value = { ...result, scope }; expiry = setTimeout(reset, 5 * 60 * 1000) }
     } catch { /* optional suggestion failure never affects the completed conversation */ }
     finally { if (ticket === revision) loading.value = false }
   })
@@ -91,10 +108,10 @@ export function useChatSuggestions({ conversationId, modelId, projectId, activeF
     if (origin?.id === item.id) origin = null
   }
   watch([conversationId, modelId, () => projectId(), () => activeFileId()], () => { reset(); origin = null })
-  watch(streaming, value => { if (value) reset() })
+  watch(streaming, value => { if (value) { reset(); withdrawnFor = null; duringTurn = false } }, { flush: 'sync' })
   const visibility = () => { if (document.visibilityState !== 'visible') reset() }
   document.addEventListener('visibilitychange', visibility)
-  onBeforeUnmount(() => { alive = false; reset(); document.removeEventListener('visibilitychange', visibility) })
+  onBeforeUnmount(() => { alive = false; reset(); uni.$off(AI_CHANGES_WITHDRAWN, withdrawn); document.removeEventListener('visibilitychange', visibility) })
   return { available, enabled, suggestion, show, loading, toggle, sync, edit, dismiss, tab, capture, received,
     inputChanged: reset, clear: () => { reset(); origin = null } }
 }
