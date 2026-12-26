@@ -41,8 +41,8 @@
 
 set -euo pipefail
 
-BJ_HOST="${BJ_HOST:-root@39.97.39.231}"
-SG_HOST="${SG_HOST:-root@8.222.164.103}"
+BJ_HOST="${BJ_HOST:-}"
+SG_HOST="${SG_HOST:-}"
 SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
 SG_TO_BJ_KEY="${SG_TO_BJ_KEY:-/root/.ssh/sg_to_bj_release}"      # 存放在**新加坡**机器上
 PACKS_ROOT="${PACKS_ROOT:-/www/wwwroot/plugin-packs}"
@@ -59,6 +59,11 @@ SSH="ssh -i $SSH_KEY -o IdentitiesOnly=yes -o ConnectTimeout=20"
 
 die() { echo "错误：$*" >&2; exit 1; }
 step() { echo; echo "== $*"; }
+# 服务器地址不入库：BJ_HOST / SG_HOST（形如 root@<地址>）由环境变量给出，见私有手册 EXTERNAL_SERVICES.md
+require_hosts() {
+  [ -n "${BJ_HOST:-}" ] || die "BJ_HOST is not set; see the private handbook EXTERNAL_SERVICES.md"
+  [ -n "${SG_HOST:-}" ] || die "SG_HOST is not set; see the private handbook EXTERNAL_SERVICES.md"
+}
 
 # macOS 没有 sha256sum（只有 shasum）
 if command -v sha256sum >/dev/null 2>&1; then sha256() { sha256sum; }
@@ -365,8 +370,8 @@ cmd_publish() {
 [ $# -ge 1 ] || usage
 case "${1:-}" in
   check)   [ $# -eq 2 ] || usage; cmd_check "$2";;
-  sign)    [ $# -eq 2 ] || usage; cmd_sign "$2";;
-  publish) [ $# -eq 4 ] || usage; cmd_publish "$2" "$3" "$4";;
-  verify)  [ $# -eq 3 ] || usage; cmd_verify "$2" "$3";;
+  sign)    [ $# -eq 2 ] || usage; require_hosts; cmd_sign "$2";;
+  publish) [ $# -eq 4 ] || usage; require_hosts; cmd_publish "$2" "$3" "$4";;
+  verify)  [ $# -eq 3 ] || usage; require_hosts; cmd_verify "$2" "$3";;
   *) usage;;
 esac

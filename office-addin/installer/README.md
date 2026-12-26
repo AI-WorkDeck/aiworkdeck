@@ -44,7 +44,8 @@ node installer/render-art.mjs
 上传到云后端静态目录，与任务窗格同域：
 
 ```bash
-scp installer/dist/AI-WorkDeck-Office-Addin-*.{dmg,exe} root@39.97.39.231:/opt/aiworkdeck/cloud/web/office-addin/dl/
+# BJ_HOST=root@<北京 ECS>，地址见私有手册 EXTERNAL_SERVICES.md
+scp installer/dist/AI-WorkDeck-Office-Addin-*.{dmg,exe} "$BJ_HOST":/opt/aiworkdeck/cloud/web/office-addin/dl/
 ```
 
 下载地址：`https://addin.aiworkdeck.com/office-addin/dl/<文件名>`，稳定名

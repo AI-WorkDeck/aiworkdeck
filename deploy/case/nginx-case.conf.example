@@ -1,5 +1,5 @@
 # case.aiworkdeck.com —— 官方案件库（dev-board#441）
-# 部署在北京 ECS（39.97.39.231），与官网、插件云后端共机。只新增本 server 块，
+# 部署在北京 ECS（地址见私有手册 EXTERNAL_SERVICES.md），与官网、插件云后端共机。只新增本 server 块，
 # 不改任何既有配置。宝塔机上落 /www/server/panel/vhost/nginx/case.aiworkdeck.com.conf。
 #
 # 与 nginx-addin.conf.example 的根本差异：**这台几乎不服务浏览器**。

@@ -9,7 +9,7 @@
 
 | 决策项 | 结论 |
 |---|---|
-| 机器/域名 | 北京 ECS 39.97.39.231 / addin.aiworkdeck.com（certbot 独立签，不进新加坡续期主控） |
+| 机器/域名 | 北京 ECS（地址见私有手册 EXTERNAL_SERVICES.md）/ addin.aiworkdeck.com（certbot 独立签，不进新加坡续期主控） |
 | 数据库 | 既有 PostgreSQL 14 新建独立库 aiworkdeck_cloud + 源码编译 pgvector |
 | 部署范围 | 后端 + 插件任务窗格静态页；h5 前端与 LOWA 编辑器 2026-08-19 起不再部署；不带 Python 附属服务（pptx/mineru/kokoro 云端不可用） |
 | 进程管理 | systemd（aiworkdeck-cloud.service），专用系统账号 aiworkdeck |
@@ -55,7 +55,7 @@
    AWD_PLATFORM_KEY_SECRET 用 `openssl rand -base64 32` 现场生成。
 5. nginx：http 块加 limit_req_zone（见 nginx-addin.conf.example 尾注），
    vhost 目录新增 addin.aiworkdeck.com.conf，`nginx -t && nginx -s reload`。
-6. 证书：DNS A 记录 addin -> 39.97.39.231 生效后
+6. 证书：DNS A 记录 addin -> 北京 ECS（地址见私有手册 EXTERNAL_SERVICES.md）生效后
    `certbot certonly --webroot -w /opt/aiworkdeck/cloud/acme -d addin.aiworkdeck.com`。
    本域续期完全在北京机本地闭环（与 www/@ 的新加坡续期主控无关）。
 7. `cp aiworkdeck-cloud.service /etc/systemd/system/` →
