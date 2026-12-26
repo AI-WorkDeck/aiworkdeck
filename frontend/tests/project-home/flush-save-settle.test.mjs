@@ -398,3 +398,20 @@ test('finding 5: "version busy" and "service recovered" are not hidden by "lates
   vm.backendSaveRetryReady = () => false
   assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
 })
+
+test('finding 3: keys the engine could not apply before the export: not saved even though the bytes read back; one more export', async () => {
+  const guest = exporting([{ bytes: pptx('Hello'), verify: hello, inputNotApplied: true }, { bytes: pptx('Hello'), verify: hello }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(guest.exports(), 2)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('finding 3: still not applied on the second export (nothing to read back either): not saved, stays dirty', async () => {
+  const guest = exporting([{ bytes: pptx('Hello'), inputNotApplied: true }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(guest.exports(), 2)
+  assert.equal(vm.dirty, true)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+})

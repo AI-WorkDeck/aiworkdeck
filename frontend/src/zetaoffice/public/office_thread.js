@@ -10448,14 +10448,17 @@ const EXEC = {
     // 既要在导出期间闭掉上报，也要把标志恢复成导出前的值。
     // 导出是同步的、跑在这条 office 线程上，期间不可能有用户编辑挤进来，
     // 复原不会吃掉真实修改；宿主侧的 dirty 是另一套独立记账，也不受影响。
-    drainNativeKeys(); // before the modified flag, the edit receipt and the save snapshot
+    // Before the modified flag, the edit receipt and the save snapshot. Keys that could not be applied (#2657 finding
+    // 3): the bytes still go out (they hold what is in the model), but no save snapshot, the modified flag stays set
+    // and the result says so — the host does not show "saved".
+    const drained = drainNativeKeys();
     const typedTexts = impressSaveStart(); // likewise: it may report the end of a text edit
     const wasModified = (() => { try { return !!xModel.isModified(); } catch (e) { return false; } })();
     // dev-board#2262: what these bytes contain — every edit up to this generation (export is synchronous).
     const edit = editReceipt();
     // The office queue has now applied earlier IME/AI writes. Export is
     // synchronous: later input can only modify the model after this snapshot.
-    if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
+    if (drained && Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0)
       post('save-snapshot', { saveSnapshotId: p.saveSnapshotId });
     exportInFlight = true;
     // dev-board#2237: in the user's Final view the docx body is the All Markup one, but word/settings.xml says
@@ -10472,7 +10475,7 @@ const EXEC = {
       // Writer/Calc 每笔都广播，不受影响；宿主 dirty 独立记账，上传失败照常重试。其余导出（另存副本、比对）照旧复原。
       const savedSnapshot = Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0;
       try {
-        const target = savedSnapshot ? false : wasModified;
+        const target = savedSnapshot ? !drained : wasModified;
         if (!!xModel.isModified() !== target) xModel.setModified(target);
       } catch (e) { /* 只读文档等场景可能拒绝，忽略 */ }
       exportInFlight = false;
@@ -10486,7 +10489,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {});
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {}, drained ? {} : { inputNotApplied: true });
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {

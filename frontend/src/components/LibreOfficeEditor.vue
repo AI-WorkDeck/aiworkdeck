@@ -3768,13 +3768,16 @@ export default {
         // #2657 block 2 (owner rule): "saved" only when the latest input is read back from the bytes. Missing: export
         // once more. Once an export was found missing, only a later positive read clears it (_latestMismatch): a
         // second export without anything to check, or one that cannot be read, does not.
-        let check = await this.savedInputCheck(u8, res.verify)
+        // #2657 finding 3: the engine could not apply typed keys before the export: the latest input is not in these
+        // bytes whatever they read back — treated like a missing read (one more export, then "not saved").
+        const checkOf = r => r.inputNotApplied ? 'missing' : this.savedInputCheck(u8, r.verify)
+        let check = await checkOf(res)
         if (check === 'missing') {
           this._latestMismatch = true
           this.appendLog('save check: the latest input is missing from the export; exporting again')
           if (this._reloading || this._saveDiscarded) return false
           ;({ res, bytes: u8 } = await exportOnce())
-          check = await this.savedInputCheck(u8, res.verify)
+          check = await checkOf(res)
         }
         if (check === 'ok') this._latestMismatch = false
         else if (this._latestMismatch && check !== 'pending') check = 'missing'
