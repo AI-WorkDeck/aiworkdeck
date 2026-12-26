@@ -59,10 +59,16 @@ def box(inner):
 
 DEL = '<w:del w:id="31" ' + WHO + '>' + run('r').replace('w:t ', 'w:delText ').replace('/w:t>', '/w:delText>') + '</w:del>'
 INS = '<w:ins w:id="32" ' + WHO + '>' + run('s') + '</w:ins>'
+COMMENT = ('<w:commentRangeStart w:id="0"/>' + run('tract') + '<w:commentRangeEnd w:id="0"/>'
+           '<w:r><w:commentReference w:id="0"/></w:r>')
+BOOKMARK = '<w:bookmarkStart w:id="7" w:name="Duty"/>' + run('tract') + '<w:bookmarkEnd w:id="7"/>'
+NOTE = '<w:r><w:footnoteReference w:id="1"/></w:r>'
+FIELD = '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>'
 ONE = dict(body=p(sentence('Buyer')))
 SIDE = two(link(run('Buyer')), link(run('Seller')))
 PLACES = ['Bodya', 'Table', 'Inner', 'Boxed', 'Upper', 'Lower', 'Under', 'Ender']
 lines_of = lambda words: ['The <a:' + word + ' now> pays.' for word in words]
+DUTIES = [['duties', 2, 1, 'Z']], ['The <a:Contractual duZies> pays.'], ['The <a:Contractual duties> pays.']
 # name: document, edits [find, offset, characters struck, typed], lines after accept all, lines after reject all
 CASES = {
     'a letter inside the link': [ONE, [['Buyer', 1, 1, 'o']], lines_of(['Boyer']), lines_of(['Buyer'])],
@@ -78,26 +84,50 @@ CASES = {
         dict(body=p(run('The ') + link(run('Buyer', '<w:rStyle w:val="Strong"/>') + run(' now', '<w:b/>'), 'rIdA',
                                        ' w:tooltip="Term sheet" w:tgtFrame="_blank"') + run(' pays.'))),
         [['Buyer', 1, 1, 'o']], lines_of(['Boyer']), lines_of(['Buyer'])],
+    'a comment inside the link': [two(link(run('Con') + COMMENT + run('ual duties')), ''), *DUTIES],
+    'a bookmark inside the link': [two(link(run('Con') + BOOKMARK + run('ual duties')), ''), *DUTIES],
+    'a footnote inside the link': [two(link(run('Contract') + NOTE + run('ual duties')), ''), *DUTIES],
+    'a field inside the link': [
+        two(link(run('Contract ') + FIELD + run(' duties')), ''), [['duties', 2, 1, 'Z']],
+        ['The <a:Contract 1 duZies> pays.'], ['The <a:Contract 1 duties> pays.']],
+    # Written as one link, a deleted note or field at its end gives a file that does not open: left as Writer does it.
+    'a footnote struck out at the end': [
+        two(link(run('Contractual duties') + NOTE), ''), [['duties', 4, 3, '']],
+        ['The <a:Contractual duti><a: pays.>'], ['The <a:Contractual duti><a:es> pays.']],
+    'a field struck out right behind': [
+        two(link(run('Contractual duties')), FIELD), [['duties', 4, 3, '']],
+        ['The <a:Contractual duti> pays.'], ['The <a:Contractual duti><a:es>1 pays.']],
+    # Joined, the first would take both notes in and touch the second, which would lose "der rights" on the next save.
+    'only notes between two links': [
+        two(link(run('Contractual') + NOTE), NOTE + link(run('Ten') + NOTE + run('der rights'), 'rIdB')),
+        [['Contractual', 3, 2, '']], ['The <a:Con><a:actual><b:Tender rights> pays.'],
+        ['The <a:Con><a:tr><a:actual><b:Tender rights> pays.']],
+    # The bookmark cuts the first link in Writer's eyes; joined up to there only, the word behind it would be lost.
+    'a bookmark inside the first of two': [
+        two(link(run('Con') + BOOKMARK + run('ual')), link(run('Seller'))), [['Contractual', 1, 1, 'Z']],
+        ['The <a:C><a:Z>ntractual<a:Seller> pays.'], ['The <a:C><a:o><a:n>tractual<a:Seller> pays.']],
+    # An edit at the very border of two links: nothing is joined, they are saved the way Writer does it (dev-board#2882).
     'edited in the first of two': [SIDE, [['Buyer', 1, 1, 'o']], ['The <a:Boyer><a:Seller> pays.'],
                                    ['The <a:Buyer><a:Seller> pays.']],
     'edited in the second of two': [SIDE, [['Seller', 2, 1, 'z']], ['The <a:Buyer><a:Se><a:z><a:ler> pays.'],
                                     ['The <a:Buyer><a:Se><a:l><a:ler> pays.']],
-    'second of two from its first letter': [SIDE, [['Seller', 0, 1, 'T']], ['The <a:Buyer><a:T><a:eller> pays.'],
-                                            ['The <a:Buyer><a:S><a:eller> pays.']],
-    'first of two to its last letter': [SIDE, [['Buyer', 4, 1, 's']], ['The <a:Buye>s<a:Seller> pays.'],
-                                        ['The <a:Buyer><a:Seller> pays.']],
+    'second of two from its first letter': [SIDE, [['Seller', 0, 1, 'T']], ['The <a:Buyer><a:T>eller pays.'],
+                                            ['The <a:Buyer><a:S><a:eller pays.>']],
+    'first of two to its last letter': [SIDE, [['Buyer', 4, 1, 's']], ['The <a:Buye><a:s><a:Seller> pays.'],
+                                        ['The <a:Buye><a:r><a:Seller> pays.']],
     'struck across the seam': [SIDE, [['BuyerSeller', 4, 2, '']], ['The <a:Buye><a:eller> pays.'],
                                ['The <a:Buye><a:r><a:S><a:eller> pays.']],
     'already struck at the seam in the file': [
         two(link(run('Buye') + DEL + INS), link(run('Seller'))), [['Seller', 2, 1, 'z']],
-        ['The <a:Buye><a:s><a:Se><a:z><a:ler> pays.'], ['The <a:Buye><a:r><a:Se><a:l><a:ler> pays.']],
+        ['The <a:Buye><a:s><a:Se><a:z>ler pays.'], ['The <a:Buye><a:r><a:Se><a:l><a:ler pays.>']],
     'two addresses': [two(link(run('Buyer')), link(run('Seller'), 'rIdB')), [['Buyer', 4, 1, ''], ['Seller', 0, 1, '']],
                       ['The <a:Buye><b:eller> pays.'], ['The <a:Buyer><b:S><b:eller> pays.']],
 }
 
 
 def write_docx(target, body, header=None, footer=None, footnote=None, endnote=None):
-    types = dict(document='document.main', header1='header', footer1='footer', footnotes='footnotes', endnotes='endnotes')
+    types = dict(document='document.main', header1='header', footer1='footer', footnotes='footnotes', endnotes='endnotes',
+                 comments='comments')
     head = '<Relationships xmlns="' + PKG + 'relationships">'
     relation = lambda id, kind, to, more='': ('<Relationship Id="' + id + '" Type="' + REL + '/' + kind + '" Target="'
                                               + to + '"' + more + '/>')
@@ -113,7 +143,9 @@ def write_docx(target, body, header=None, footer=None, footnote=None, endnote=No
         '_rels/.rels': head + relation('rId1', 'officeDocument', 'word/document.xml') + '</Relationships>',
         'word/_rels/document.xml.rels': head + links + relation('rIdh', 'header', 'header1.xml')
         + relation('rIdf', 'footer', 'footer1.xml') + relation('rId3', 'footnotes', 'footnotes.xml')
-        + relation('rId4', 'endnotes', 'endnotes.xml') + '</Relationships>',
+        + relation('rId4', 'endnotes', 'endnotes.xml') + relation('rId5', 'comments', 'comments.xml') + '</Relationships>',
+        'word/comments.xml': '<w:comments ' + NS + '><w:comment w:id="0" ' + WHO + '>' + p(run('Check'))
+        + '</w:comment></w:comments>',
         'word/document.xml': '<w:document ' + NS + '><w:body>' + body + (p(run('Notes') + refs) if refs else '')
         + '<w:sectPr><w:headerReference w:type="default" r:id="rIdh"/><w:footerReference w:type="default" r:id="rIdf"/>'
         '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" '
@@ -279,6 +311,20 @@ def drive(remote, folder):
     doc.ai_read()
     out['unsure'] = doc.save('unsure')
     doc.model.close(True)
+    # An edit across the border of two links, saved, undone, redone: nobody knows the border any more, hands off.
+    write_docx(folder / 'chain.docx', **two(link(run('Contractual')), link(run('Seller rights'))))
+    doc = Document(folder / 'chain.docx')
+    doc.type([['ContractualSeller', 9, 3, 'Q']])
+    doc.ai_read()
+    out['chain'] = [doc.save('chain-edited')['lines']]
+    for command in ('undo', 'redo'):
+        for _ in range(2):
+            getattr(doc.model.getUndoManager(), command)()
+        doc.ai_read()
+        out['chain'].append(doc.save('chain-' + command)['lines'])
+    doc.ui('AcceptAllTrackedChanges')
+    out['chain'].append(doc.save('chain-accept')['lines'])
+    doc.model.close(True)
     write_docx(folder / 'made.docx', p(run('The ') + link(run('Buyer')) + run('Seller pays.')))
     doc = Document(folder / 'made.docx')
     doc.model.getCurrentController().getViewCursor().gotoRange(doc.find('Seller'), False)
@@ -347,7 +393,15 @@ class LinkOnSave(unittest.TestCase):
         self.assertEqual(self.out['Redo'], [edited])
 
     def test_a_link_made_next_to_one_stays_its_own(self):
-        self.assertEqual(self.out['made'], ['The <a:B[-u-]{+o+}yer><a:[-S-]><a:{+T+}><a:eller> pays.'])
+        # edited at the border, both are saved as Writer does it
+        self.assertEqual(self.out['made'], ['The <a:B><a:[-u-]><a:{+o+}>yer<a:[-S-]><a:{+T+}>eller pays.'])
+
+    def test_the_border_edited_saved_undone_and_redone(self):
+        self.assertEqual(self.out['chain'], [
+            ['The <a:Contractu><a:[-al-]><a:[-S-]><a:{+Q+}>eller rights pays.'],
+            ['The <a:Contractu><a:al><a:S><a:eller rights> pays.'],
+            ['The <a:Contractu><a:[-al-]><a:[-S-]>{+Q+}<a:eller rights> pays.'],
+            ['The <a:Contractu><a:Q><a:eller rights> pays.']])
 
     def test_nothing_is_joined_when_the_file_could_not_be_looked_through(self):
         got = self.out['unsure']

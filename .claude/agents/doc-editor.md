@@ -43,10 +43,12 @@ The desktop main application forbids workers because Chromium can attribute thei
 - **限制编辑与「标记为最终版本」照原文件写回（dev-board#2430）**：引擎导出会去掉 `edit="trackedChanges"` 的 `w:documentProtection`，其余的把 hash/salt 写空、丢掉 algorithmName/hashValue/saltValue/spinCount（Word 里密码失效，谁都能不输密码解除）；只读保护还会被加上 docProps/custom.xml 的 `_MarkAsFinal`（Word 显示为最终版本）。`restoreStatedDocx` 里 `restoreDocumentProtection` 把原 settings.xml 的元素逐字节写回（原文件没有就不写，引擎去掉了就按架构顺序插回），`dropMarkAsFinal` 只在原文件没有时删这一条属性，custom.xml 是引擎只为它建的就连部件、`_rels/.rels` 关系和 Content_Types 一起去掉。编辑器打开受保护文件仍可直接编辑、不提示（另卡）。回归：`npm run test:lowa-document-protection`。
 - **带修订的链接存盘后不断开（dev-board#2881）**：把删除文字移出正文再放回（AI 每次读正文、切最终稿/页边视图都会做），引擎会在链接里每处删除的两头把链接切开；docx 导出对「紧跟在另一个链接后面开始、里面又有修订」的链接只写第一段，后面的字还在、链接没了（引擎自身毛病，24.2 与 26.2 都有，不改引擎）。做法：导出 docx 前把同一链接的各段重新设成一条——LOWA 是 `office_thread.js` 的 `joinSplitLinks`（在 `export_document` 里，关着修改监听跑），原生 Writer 是 `native_links_uno.py` 的 `join`（`editor-session.js` 的 `saveBytes` 开头调 `join_links`）。规矩：
   - 只并被我们切开的。原来就紧挨着的两个同地址链接，交界（seam）在打开时和新建链接时记下，用左链接末字、右链接首字两个单字游标跟着正文走；**没看全（出错、超时）就一处也不并**（`unsure`）。
+  - **存出来的链接不许比不并时少，拿不准就不并**：交界两边的字被删过、改过，或中间插进过东西，这个地址的链接在整份文件里都不再并（`lost`，撤销回来也不恢复，不去推算新交界）；链接里有脚注、域、批注、书签而又紧挨着同地址链接的，同样不并；与下一个链接之间只隔着脚注、域或批注的（`crowded`），以及链接里或紧后面的脚注、域被删掉的（`broken`，并成一条会写出打不开的文件），这一条不并。
+  - 批注、脚注、域在正文里各占一格但不是链接的结束，书签不占格；单独一条链接里有它们，照样整条并回。
   - 并回只设链接属性：不产生修订、不进撤销、不改「已修改」标记；出错只记日志，文件照存。
   - 任何新增的「把删除文字移出正文」的路径，都要标记要并（LOWA `cut`，原生 `links.hiding(model)`），否则下次存盘漏并；任何新增的「建链接」的路径都要记交界（原生 `links.made`）。
   - 紧挨着另一个链接、里面又有修订的链接按段写成几条同地址链接（绕开导出的毛病）：字和链接都在，条数会变多。
-  - 原生跨进程一个新 UNO 对象约 0.5 ms、普通调用约 0.09 ms，所以用两根游标量链接长度，不逐段取；游标碰到表格会把整张表吞进去，且往回走退不出来，走过头一律回到原位重走。打开和存盘各最多花 10 秒（会话 45 秒不回就弃用）。
+  - 原生跨进程一个新 UNO 对象约 0.5 ms、普通调用约 0.09 ms，所以用两根游标量链接长度，不逐段取；游标碰到表格会把整张表吞进去，且往回走退不出来，走过头一律回到原位重走。打开和存盘各最多花 10 秒（会话 45 秒不回就弃用），超时在日志里留一条；LOWA 没有时限。
   - 只管 docx。Calc 单元格与 Impress 文字没有修订，PDF 不经这条路；加载项的文件由 Word/WPS 自己存。
   - 回归：`npm run test:lowa-link-on-save`；`AWD_WRITER_SOFFICE=<soffice> python3 -m unittest test_native_link_on_save`（在 `desktop/tests` 下跑，没设变量会跳过）。
 - 模板由 `NewDocumentTemplatesGenerator`（测试树，`-Dawd.regenNewDocTemplates=true`）生成，别手改。POI 从版式复制占位时会带上「单击此处编辑…」提示字，生成器清空并补一个空 `<a:p>`。

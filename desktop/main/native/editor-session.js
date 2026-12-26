@@ -235,12 +235,18 @@ class NativeEditorSession {
     return this.uno.call(method, { ...params, documentUrl: this.model.documentUrl, nativeReadOnly: this.readOnly,
       nativeDocumentEpoch: this.model.documentEpoch, nativeRevision: this.revision, nativePermissionSeq: this.permissionSeq })
   }
+  async checkLinks() {
+    try {
+      if ((await this.unoCall('links_opened')).unsure) console.warn('[native-editor] links not all checked, none will be joined: out of time')
+    } catch (error) { console.warn('[native-editor] links not checked:', error.message) }
+  }
   // dev-board#2881: hiding deletions cut links in pieces; only the link is set again. Writer reports the touched
   // revisions as modified, which is no edit and must not make this save stale. A failure never stops the save.
   async joinSplitLinks() {
     this.joiningLinks = true
     try {
-      const { joined } = await this.unoCall('join_links')
+      const { joined, complete } = await this.unoCall('join_links')
+      if (complete === false) console.warn('[native-editor] links not all joined before saving: out of time')
       if (joined) await this.engine.call('selected_text', { documentEpoch: this.model.documentEpoch })
     } catch (error) {
       console.warn('[native-editor] links not joined before saving:', error.message)
@@ -310,8 +316,7 @@ class NativeEditorSession {
       const tracking = await this.unoCall(this.readOnly ? 'tracking_state' : 'tracking', this.readOnly ? {} : { enabled: true, initialize: true })
       if (typeof tracking.enabled !== 'boolean' || (!this.readOnly && (tracking.enabled !== true || tracking.modified !== false))) throw Error('Native tracking initialization not confirmed')
       this.model.trackingInitialized = !this.readOnly
-      if (!this.readOnly && bytes.length) await this.unoCall('links_opened')
-        .catch(error => console.warn('[native-editor] links not checked:', error.message))
+      if (!this.readOnly && bytes.length) await this.checkLinks()
       if (params.viewOptions !== undefined) await this.unoCall('set_view_options', params.viewOptions)
       this.model.view = await this.unoCall('view_settings')
       this.model.layout = await this.unoCall('view_metrics')

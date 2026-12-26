@@ -6428,12 +6428,14 @@ function repairMoveRangeBookmarks() {
 // Two links to one address that stand side by side look exactly like such pieces, so their borders ("seams") are
 // remembered while they can still be told apart: right after loading, if the file has touching links at all, and
 // before deletions are hidden again after a command that can make a link. A seam is kept as two one-character cursors,
-// the last character of the left link and the first of the right one: both move with the text.
+// the last character of the left link and the first of the right one: both move with the text. Once one of the two was
+// deleted or something came between them, nobody can say where the border is, not even after an undo: all links to that
+// address are then left alone and saved the way the engine does it (lost).
 const LINK_PROPS = ['HyperLinkURL', 'HyperLinkName', 'HyperLinkTarget'];
-const LINK_MAKING_ACTION = /link|paste|undo|redo|stream_insert|insert_under_heading|replace|markdown|restore/;
-const linkState = { model: null, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [] };
+const LINK_MAKING_ACTION = /link|paste|stream_insert|insert_under_heading|replace|markdown|restore/;
+const linkState = { model: null, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [], lost: new Set() };
 function linkStateOf() {
-  if (linkState.model !== xModel) Object.assign(linkState, { model: xModel, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [] });
+  if (linkState.model !== xModel) Object.assign(linkState, { model: xModel, unsure: false, cut: false, rescan: false, pending: false, touching: false, seams: [], lost: new Set() });
   return linkState;
 }
 // Every text of the document: body, table cells (nested and in headers too), headers, footers, notes, frames, text boxes.
@@ -6466,8 +6468,13 @@ function forEachStory(fn) {
     }
   });
 }
-// Calls fn(pieces) for every run of touching text portions with one and the same link. A piece is {range, struck, edges,
-// values}: edges says which ends of tracked changes lie between it and the piece before ('Delete', 'Insert').
+// Calls fn(pieces, follows, crowded) for every run of touching text portions with one and the same link. A piece is {range, struck,
+// edges, values}: edges says which ends of tracked changes lie between it and the piece before ('Delete', 'Insert').
+// follows: another link ends right where this one starts; crowded: only notes, fields or
+// comments stand between this one and the next. A comment, bookmark, note or field inside a link ends nothing;
+// all but the bookmark take a place in the text and have the link too: tail is the end of those behind a piece, and lead
+// says that the link starts with one. broken: a note or field in or beside the link was deleted; written as one link the
+// engine nests the tags wrongly and the file does not open again. marked: a bookmark starts or ends before this piece.
 // Only paragraphs that hold a link are enumerated (getPropertyState asks a whole paragraph at once): the engine never
 // gives back what an enumerated paragraph costs. It must be asked on a text cursor; on a paragraph it breaks the engine.
 function forEachLinkRun(fn) {
@@ -6491,11 +6498,10 @@ function forEachLinkRun(fn) {
   });
 }
 function linkRunsOf(para, fn) {
-  let key = '', pieces = [], edges = [], struck = 0, follows = false;
+  let key = '', pieces = [], edges = [], struck = 0, follows = false, lead = false, broken = false, marked = false, between = false;
+  const runs = [];
   const flush = function () {
-    if (pieces.length > 1) fn(pieces, follows);
-    follows = pieces.length > 0;
-    for (const p of pieces) releaseUno(p.range);
+    if (pieces.length) { runs.push({ pieces: pieces, follows: follows, crowded: false }); follows = true; }
     key = ''; pieces = [];
   };
   const portions = para.createEnumeration();
@@ -6511,45 +6517,63 @@ function linkRunsOf(para, fn) {
       const next = url ? JSON.stringify(values) : '';
       if (next !== key) flush();
       if (!next) follows = false;
-      if (next) { key = next; pieces.push({ range: portion, struck: struck > 0, edges: edges, values: values }); }
-      edges = [];
+      if (next && !pieces.length && follows && between) runs[runs.length - 1].crowded = true;
+      if (next) { key = next; pieces.push({ range: portion, struck: struck > 0, edges: edges, values: values, lead: lead, tail: null, broken: broken, marked: marked }); }
+      edges = []; lead = false; broken = false; marked = false; between = false;
       if (next) continue; // released with its piece
-    } else if (type !== 'Bookmark' && type !== 'SoftPageBreak') { flush(); follows = false; edges = []; }
+    } else if (type === 'Bookmark') marked = true;
+    else if (type !== 'SoftPageBreak') {
+      between = true;
+      let url = '';
+      try { url = String(portion.getPropertyValue('HyperLinkURL') || ''); } catch (e) { /* cannot have a link */ }
+      if (struck > 0 && type !== 'Annotation') { broken = true; if (pieces.length) pieces[0].broken = true; }
+      if (pieces.length && pieces[0].values[0] !== url) { flush(); edges = []; }
+      const last = pieces[pieces.length - 1];
+      if (last) { releaseUno(last.tail); last.tail = portion.getEnd(); }
+      else lead = !!url;
+    }
     releaseUno(portion);
   }
   flush();
   releaseUno(portions);
+  for (const run of runs) { fn(run.pieces, run.follows, run.crowded); for (const p of run.pieces) releaseUno(p.range, p.tail); }
 }
-// The seams between these pieces: indexes i with a seam between piece i-1 and piece i.
+// Which borders can still be trusted?
+function checkSeams() {
+  for (const seam of linkState.seams) {
+    const text = seam.left.getText();
+    if (seam.left.isCollapsed() || seam.right.isCollapsed() || text.compareRegionStarts(seam.left.getEnd(), seam.right) !== 0
+      || seam.left.getString() + seam.right.getString() !== seam.text) linkState.lost.add(seam.key);
+  }
+}
+function linkKeyOf(range) {
+  return JSON.stringify(LINK_PROPS.map(function (name) { return String(range.getPropertyValue(name) || ''); }));
+}
+// The seams between these pieces: indexes i with a seam between piece i-1 and piece i. null: hands off these links. A
+// tab or a change of formatting inside one link can look like a seam too; with a field or bookmark in it, cutting there loses text.
 function seamsIn(pieces) {
   const found = new Set(), key = JSON.stringify(pieces[0].values);
-  if (!linkState.seams.some(function (seam) { return seam.key === key; })) return found;
+  if (linkState.lost.has(key)) return null;
+  const seams = linkState.seams.filter(function (seam) { return seam.key === key; });
+  if (!seams.length) return found;
   const text = pieces[0].range.getText(), starts = pieces.map(function (p) { return p.range.getStart(); });
-  const first = starts[0], last = pieces[pieces.length - 1].range.getEnd();
-  for (const seam of linkState.seams) {
-    if (seam.key !== key) continue;
-    let from = null, to = null;
+  const last = pieces[pieces.length - 1].range.getEnd();
+  const mixed = pieces[0].lead || pieces.some(function (p, i) { return p.tail || (i > 0 && p.marked); });
+  for (const seam of seams) {
     try {
-      if (text.compareRegionStarts(first, seam.right.getEnd()) < 0 || text.compareRegionStarts(seam.left.getStart(), last) < 0) continue;
-      const leftGone = seam.left.isCollapsed(), rightGone = seam.right.isCollapsed();
-      from = text.createTextCursorByRange(seam.left.getStart());
-      if (!leftGone) from.goRight(1, false);
-      to = text.createTextCursorByRange(seam.right.getEnd());
-      if (!rightGone) to.goLeft(1, false);
-      // A struck character comes back beside its cursor, not in it: then the other cursor tells where the seam is.
-      if (leftGone && !rightGone) from.gotoRange(to, false);
-      if (rightGone && !leftGone) to.gotoRange(from, false);
-    } catch (e) { releaseUno(from, to); continue; } // another part of the document
-    const at = [];
-    for (let i = 1; i < pieces.length; i++)
-      if (text.compareRegionStarts(from, starts[i]) >= 0 && text.compareRegionStarts(starts[i], to) >= 0) at.push(i);
-    // Both characters struck: the seam is somewhere in the deletion that ends here.
-    if (seam.left.isCollapsed() && seam.right.isCollapsed() && at.length) for (let i = at[0] - 1; i > 0 && pieces[i].struck; i--) at.push(i);
-    at.forEach(function (i) { found.add(i); });
-    releaseUno(from, to);
+      if (text.compareRegionStarts(starts[0], seam.right.getEnd()) < 0 || text.compareRegionStarts(seam.left.getStart(), last) < 0) continue;
+      const i = starts.findIndex(function (at) { return text.compareRegionStarts(at, seam.right) === 0; });
+      if (i < 1 || mixed || pieces[i].edges.length || pieces[i].struck || pieces[i - 1].struck) linkState.lost.add(key);
+      else found.add(i);
+    } catch (e) { continue; } // another part of the document
   }
   releaseUno.apply(null, starts.concat(last));
-  return found;
+  return linkState.lost.has(key) ? null : found;
+}
+function newSeam(at) {
+  const text = at.getText(), left = text.createTextCursorByRange(at), right = text.createTextCursorByRange(at);
+  left.goLeft(1, true); right.goRight(1, true);
+  return { key: linkKeyOf(right), left: left, right: right, text: left.getString() + right.getString() };
 }
 // Our own commands that make a link: next to a link with the same address it is a link of its own, so that border is
 // remembered at once; typing at it could hide it before the next look at the document.
@@ -6559,12 +6583,10 @@ function setLinkOn(cur, url) {
   if (already) return;
   try {
     for (const at of [cur.getStart(), cur.getEnd()]) {
-      const text = cur.getText(), left = text.createTextCursorByRange(at), right = text.createTextCursorByRange(at);
-      const keyOf = function (c) { return JSON.stringify(LINK_PROPS.map(function (name) { return String(c.getPropertyValue(name) || ''); })); };
-      if (left.goLeft(1, true) && right.goRight(1, true) && left.getString() !== '\n' && right.getString() !== '\n' && keyOf(left) === keyOf(right)) {
-        linkStateOf().touching = true;
-        linkState.seams.push({ key: keyOf(left), left: left, right: right });
-      } else releaseUno(left, right);
+      const seam = newSeam(at);
+      if (seam.left.isCollapsed() || seam.right.isCollapsed() || seam.text.includes('\n') || linkKeyOf(seam.left) !== seam.key) { releaseUno(seam.left, seam.right); continue; }
+      linkStateOf().touching = true;
+      linkState.seams.push(seam);
     }
   } catch (e) { linkStateOf().unsure = true; log('setLinkOn: ' + errStr(e)); }
 }
@@ -6581,23 +6603,20 @@ function noteLinkSeams(fresh) {
   const unsure = !fresh && st.unsure; // a first look that failed cannot be made up for later
   st.unsure = true; // until the look is complete nothing may be joined
   st.rescan = false;
-  if (!fresh) st.touching = true;
   // Looking is not an edit: laying out a file that was just opened broadcasts "modified", and the app must not hear it.
   const wasModified = xModel.isModified();
   withoutModifyListener(function () {
-    forEachLinkRun(function (pieces) {
-      const known = seamsIn(pieces);
-      for (let i = 1; i < pieces.length; i++) {
-        if (known.has(i) || (!fresh && pieces[i].edges.length)) continue;
-        const text = pieces[i].range.getText(), at = pieces[i].range.getStart();
-        const left = text.createTextCursorByRange(at), right = text.createTextCursorByRange(at);
-        left.goLeft(1, true); right.goRight(1, true);
-        added.push({ key: JSON.stringify(pieces[0].values), left: left, right: right });
-      }
+    checkSeams();
+    forEachLinkRun(function (pieces, follows) {
+      if (follows) st.touching = true;
+      const known = pieces.length > 1 && seamsIn(pieces);
+      if (!known) return;
+      for (let i = 1; i < pieces.length; i++) if (!known.has(i) && (fresh || !pieces[i].edges.length)) added.push(newSeam(pieces[i].range.getStart()));
     });
     if (!wasModified && xModel.isModified()) xModel.setModified(false);
   });
   st.seams = st.seams.concat(added);
+  if (added.length) st.touching = true;
   st.unsure = unsure;
   if (added.length) log('相邻同址链接 / touching links to one address: ' + st.seams.length + ' (' + Math.round(performance.now() - t0) + 'ms)');
 }
@@ -6659,21 +6678,27 @@ function joinSplitLinks() {
   const t0 = performance.now(), joins = [];
   const rangeOf = function (first, last) {
     const range = first.range.getText().createTextCursorByRange(first.range);
-    if (last !== first) range.gotoRange(last.range.getEnd(), true);
+    range.gotoRange(last.tail || last.range.getEnd(), true);
     return range;
   };
-  forEachLinkRun(function (pieces, follows) {
-    if (!pieces.some(function (p, i) { return i > 0 && p.edges.length; })) return;
+  checkSeams();
+  forEachLinkRun(function (pieces, follows, crowded) {
+    // Joined, this link would take the note or field behind it in and touch the next link, which would then lose text.
+    if (crowded) return;
+    if (pieces.some(function (p) { return p.broken; }) || !pieces.some(function (p, i) { return i > 0 && p.edges.length; })) return;
     const seams = seamsIn(pieces);
+    if (!seams) return;
     let from = 0;
     for (let i = 1; i <= pieces.length; i++) {
       if (i < pieces.length && !seams.has(i)) continue;
+      const part = pieces.slice(from, i);
       if (follows || from > 0) {
         // The docx filter drops the rest of a link that starts right where another link ended if a tracked change
-        // begins or ends inside it. Written piece by piece, all of its text stays a link.
-        if (pieces.slice(from + 1, i).some(function (p) { return p.edges.length; }))
+        // begins or ends inside it. Written piece by piece, all of its text stays a link; with a comment, note or field
+        // in it that would only cut it once more.
+        if (part.some(function (p, k) { return k > 0 && p.edges.length; }) && !part.some(function (p) { return p.lead || p.tail; }))
           for (let k = from; k < i; k++) joins.push({ range: rangeOf(pieces[k], pieces[k]), values: pieces[0].values });
-      } else if (pieces.slice(from + 1, i).some(function (p) { return p.edges.indexOf('Delete') >= 0; })) {
+      } else if (!part[0].lead && part.some(function (p, k) { return k > 0 && p.edges.indexOf('Delete') >= 0; })) {
         joins.push({ range: rangeOf(pieces[from], pieces[i - 1]), values: pieces[0].values });
       }
       from = i;
@@ -16657,7 +16682,7 @@ function execCommand(reqId, action, params) {
   }
   INFLIGHT[reqId] = action;
   if (/revision|undo|redo|accept|reject|load_document|restore/.test(action)) noteRedlinesMayHaveBeenRemoved();
-  if (LINK_MAKING_ACTION.test(action) && isWriterDoc()) linkStateOf().rescan = true; // dev-board#2881
+  if (isWriterDoc() && (LINK_MAKING_ACTION.test(action) || (/undo|redo/.test(action) && linkStateOf().touching))) linkStateOf().rescan = true; // dev-board#2881
   let result;
   try {
     const p = params || {};

@@ -1263,6 +1263,19 @@ test('links are joined before the save: revisions Writer reports as modified mea
   }
 })
 
+test('out of time while looking for links or joining them: the log says so, the save goes on', async t => {
+  const warned = []
+  t.mock.method(console, 'warn', (...words) => warned.push(words.join(' ')))
+  const { session } = opened()
+  session.unoCall = async () => ({ joined: 0, complete: false })
+  await session.joinSplitLinks()
+  session.unoCall = async () => ({ unsure: true })
+  await session.checkLinks()
+  session.unoCall = async () => ({ joined: 0, complete: true, unsure: false })
+  await session.joinSplitLinks(); await session.checkLinks()
+  assert.equal(warned.length, 2); assert.match(warned[0], /not all joined/); assert.match(warned[1], /not all checked/)
+})
+
 test('inline export rejects a stale caller revision before saving', async () => {
   const { session, calls } = opened()
   session.unoCall = async () => { throw Error('must not query view') }

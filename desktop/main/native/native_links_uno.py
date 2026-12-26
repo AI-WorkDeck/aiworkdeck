@@ -6,6 +6,8 @@ Taking deletions out of the model (final_text, final_view, the Final view of a s
 in pieces at each end of a deletion inside it. join() sets the pieces' own link over their whole range again before a
 save. Two links to one address that stand side by side look like such pieces: their borders ("seams") are remembered
 when the file is opened and when a link is made, as the last character of the left and the first of the right link.
+Once one of the two was deleted or something came between them, nobody can say where the border is, not even after an
+undo: all links to that address are then left alone and saved the way the engine does it.
 """
 import re
 import time
@@ -82,16 +84,21 @@ def stories(model):
 
 
 def link_runs(cursor):
-    """Every run of touching portions with the same link: (pieces, follows another link). A piece is a dict of its
-    range, link, struck, and edges: the ends of tracked changes between it and the piece before."""
-    runs, pieces, edges, struck, follows = [], [], [], 0, False
+    """Every run of touching portions with the same link: [pieces, follows another link, crowded: only
+    notes, fields or comments stand between it and the next link]. A piece is a dict of its
+    range, link, struck, edges: the ends of tracked changes between it and the piece before, and marked: a bookmark
+    starts or ends there. A comment, bookmark, note or field inside a link ends nothing; all but the bookmark take a
+    place in the text and have the link too: tail is the end of those behind a piece, and lead says that the link
+    starts with one. broken: a note or field in or beside the link was deleted; written as one link Writer nests the
+    tags wrongly and the file does not open again."""
+    runs, pieces, edges, struck, follows, lead, broken, marked, between = [], [], [], 0, *[False] * 5
     portions = cursor.createEnumeration().nextElement().createEnumeration()
 
     def flush():
         nonlocal pieces, follows
-        if len(pieces) > 1:
-            runs.append((pieces, follows))
-        follows, pieces = bool(pieces), []
+        if pieces:
+            runs.append([pieces, follows, False])
+            follows, pieces = True, []
 
     while portions.hasMoreElements():
         portion = portions.nextElement()
@@ -106,13 +113,32 @@ def link_runs(cursor):
             if not pieces or pieces[0]['link'] != link:
                 flush()
             if link:
-                pieces.append(dict(range=portion, link=link, struck=struck > 0, edges=edges))
+                if not pieces and follows and between:
+                    runs[-1][2] = True
+                pieces.append(dict(range=portion, link=link, struck=struck > 0, edges=edges, lead=lead, tail=None,
+                                   broken=broken, marked=marked))
             else:
                 follows = False
-            edges = []
-        elif kind not in ('Bookmark', 'SoftPageBreak'):
-            flush()
-            follows, edges = False, []
+            edges, lead, broken, marked, between = [], False, False, False, False
+        elif kind == 'Bookmark':
+            marked = True
+        elif kind != 'SoftPageBreak':
+            between = True
+            try:
+                url = portion.getPropertyValue('HyperLinkURL')
+            except Exception:  # cannot have a link
+                url = ''
+            if struck > 0 and kind != 'Annotation':
+                broken = True
+                if pieces:
+                    pieces[0]['broken'] = True
+            if pieces and pieces[0]['link'][0] != url:
+                flush()
+                edges = []
+            if pieces:
+                pieces[-1]['tail'] = portion.getEnd()
+            else:
+                lead = bool(url)
     flush()
     return runs
 
@@ -149,11 +175,55 @@ def paragraph_of(range):
     return cursor
 
 
+def deletes_a_mark(change, name):
+    """Was a note, field or other object deleted with the text, in the paragraph where this change starts (ends)?"""
+    start, end = change.getPropertyValue('RedlineStart'), change.getPropertyValue('RedlineEnd')
+    text = start.getText()
+    cursor = text.createTextCursorByRange(start if name == 'RedlineStart' else end)
+    if name == 'RedlineStart':
+        cursor.gotoEndOfParagraph(True)
+        beyond = text.compareRegionEnds(cursor, end) < 0
+    else:
+        cursor.gotoStartOfParagraph(True)
+        beyond = text.compareRegionStarts(cursor, start) > 0
+    if beyond:
+        cursor.gotoRange(start, False)
+        cursor.gotoRange(end, True)
+    portions = cursor.createEnumeration().nextElement().createEnumeration()
+    while portions.hasMoreElements():
+        if portions.nextElement().getPropertyValue('TextPortionType') not in (
+                'Text', 'Redline', 'Annotation', 'Bookmark', 'SoftPageBreak'):
+            return True
+    return False
+
+
 def inside(text, outer, range):
     try:
         return text.compareRegionStarts(outer, range) >= 0 and text.compareRegionEnds(range, outer) >= 0
     except Exception:
         return False  # another part of the document
+
+
+class Seam:
+    """A border between two links with the same address: the character before it and the one behind it."""
+    def __init__(self, at):
+        self.text = at.getText()
+        self.left, self.right = self.text.createTextCursorByRange(at), self.text.createTextCursorByRange(at)
+        self.whole = self.left.goLeft(1, True) and self.right.goRight(1, True)
+        self.link = link_of(self.right)
+        self.letters = self._letters()
+
+    def _letters(self):
+        return self.left.getString() + self.right.getString()
+
+    def real(self):
+        return self.whole and '\n' not in self.letters and self.link[0] and link_of(self.left) == self.link
+
+    def lost(self):
+        """Nobody can say any more where the border is."""
+        return (self.left.isCollapsed() or self.right.isCollapsed()
+                or self.text.compareRegionStarts(self.left.getEnd(), self.right) != 0
+                or self._letters() != self.letters)
 
 
 class NativeLinks:
@@ -166,15 +236,14 @@ class NativeLinks:
 
     def _reset(self, model):
         # cut: deletions were hidden since the last join. touching: links stand side by side in this document.
-        self.model, self.seams, self.unsure, self.cut, self.touching = model, [], False, False, False
+        # lost: links with a border that can no longer be trusted.
+        self.model, self.seams, self.lost, self.unsure, self.cut, self.touching = model, [], set(), False, False, False
 
     def _remember(self, at):
-        text = at.getText()
-        left, right = text.createTextCursorByRange(at), text.createTextCursorByRange(at)
-        if (left.goLeft(1, True) and right.goRight(1, True) and '\n' not in (left.getString(), right.getString())
-                and link_of(left)[0] and link_of(left) == link_of(right)):
+        seam = Seam(at)
+        if seam.real():
             self.touching = True
-            self.seams.append((link_of(left), left, right))
+            self.seams.append(seam)
 
     def hiding(self, model):
         self._own(model)
@@ -190,7 +259,7 @@ class NativeLinks:
             for paragraph in linked_paragraphs(text):
                 if time.monotonic() > deadline:
                     return dict(success=True, unsure=True)
-                for pieces, _ in link_runs(paragraph) if paragraph else ():
+                for pieces, _, _ in link_runs(paragraph) if paragraph else ():
                     for piece in pieces[1:]:
                         self._remember(piece['range'].getStart())
         self.unsure = False
@@ -206,60 +275,56 @@ class NativeLinks:
             self.unsure = True
 
     def _seams_in(self, pieces):
-        seams = [seam for seam in self.seams if seam[0] == pieces[0]['link']]
-        found = set()
-        if not seams:
-            return found
+        """Indexes with a seam before that piece. None: hands off these links. A tab or a change of formatting inside
+        one link can look like a seam too; with a field or bookmark in it, cutting there loses text."""
+        found, link = set(), pieces[0]['link']
+        mixed = (pieces[0]['lead'] or any(piece['tail'] for piece in pieces)
+                 or any(piece['marked'] for piece in pieces[1:]))
         text = pieces[0]['range'].getText()
         starts = [piece['range'].getStart() for piece in pieces]
         last = pieces[-1]['range'].getEnd()
-        for _, left, right in seams:
+        for seam in self.seams:
+            if seam.link != link:
+                continue
             try:
-                if (text.compareRegionStarts(starts[0], right.getEnd()) < 0
-                        or text.compareRegionStarts(left.getStart(), last) < 0):
+                if (text.compareRegionStarts(starts[0], seam.right.getEnd()) < 0
+                        or text.compareRegionStarts(seam.left.getStart(), last) < 0):
                     continue
+                index = next((i for i, at in enumerate(starts)
+                              if text.compareRegionStarts(at, seam.right) == 0), 0)
             except Exception:
                 continue  # another part of the document
-            left_gone, right_gone = left.isCollapsed(), right.isCollapsed()
-            first, end = text.createTextCursorByRange(left.getStart()), text.createTextCursorByRange(right.getEnd())
-            if not left_gone:
-                first.goRight(1, False)
-            if not right_gone:
-                end.goLeft(1, False)
-            # A struck character comes back beside its cursor, not in it: then the other cursor tells where the seam is.
-            if left_gone and not right_gone:
-                first.gotoRange(end, False)
-            if right_gone and not left_gone:
-                end.gotoRange(first, False)
-            at = [index for index in range(1, len(pieces)) if text.compareRegionStarts(first, starts[index]) >= 0
-                  and text.compareRegionStarts(starts[index], end) >= 0]
-            # Both characters struck: the seam is somewhere in the deletion that ends here.
-            if left_gone and right_gone and at:
-                index = at[0] - 1
-                while index > 0 and pieces[index]['struck']:
-                    at.append(index)
-                    index -= 1
-            found.update(at)
-        return found
+            if not index or mixed or pieces[index]['edges'] or pieces[index]['struck'] or pieces[index - 1]['struck']:
+                self.lost.add(link)
+            else:
+                found.add(index)
+        return None if link in self.lost else found
 
-    def _collect(self, pieces, follows, joins):
-        borders = sorted(self._seams_in(pieces)) + [len(pieces)]
+    def _collect(self, pieces, follows, crowded, joins):
+        # Joined, a crowded link would take the note or field behind it in and touch the next link, which would lose text.
+        hands_off = crowded or pieces[0]['link'] in self.lost or any(piece['broken'] for piece in pieces)
+        seams = None if hands_off else self._seams_in(pieces)
+        if seams is None:
+            return
+        borders = sorted(seams) + [len(pieces)]
         start = 0
         for end in borders:
             edges = [edge for piece in pieces[start + 1:end] for edge in piece['edges']]
             if (follows or start) and edges:
                 # The docx filter drops the rest of a link that starts right where another link ended if a tracked
-                # change begins or ends inside it. Written piece by piece, all of its text stays a link.
-                spans = [(index, index) for index in range(start, end)]
+                # change begins or ends inside it. Written piece by piece, all of its text stays a link; with a comment,
+                # note or field in it that would only cut it once more.
+                mixed = any(piece['lead'] or piece['tail'] for piece in pieces[start:end])
+                spans = [] if mixed else [(index, index) for index in range(start, end)]
             else:
-                spans = [(start, end - 1)] if 'Delete' in edges else []
+                spans = [(start, end - 1)] if 'Delete' in edges and not pieces[start]['lead'] else []
             for first, last in spans:
                 cursor = pieces[first]['range'].getText().createTextCursorByRange(pieces[first]['range'].getStart())
-                cursor.gotoRange(pieces[last]['range'].getEnd(), True)
+                cursor.gotoRange(pieces[last]['tail'] or pieces[last]['range'].getEnd(), True)
                 joins.append((cursor, pieces[0]['link']))
             start = end
 
-    def _whole_link(self, at, text, right, left, forward):
+    def _whole_link(self, at, text, right, left, forward, marks):
         """The link of the character after (before) this position: a cursor over all of it, and whether its paragraph
         must be looked at piece by piece. None if there is no link."""
         right.gotoRange(at, False)
@@ -277,14 +342,18 @@ class NativeLinks:
         whole = text.createTextCursorByRange(right)
         whole.gotoRange(left, True)
         left.collapseToStart()
-        follows = left.goLeft(1, True) and link_over(left) is not None
-        return whole, link, follows or not sure or self._seam_in(text, whole, link)
+        touches = left.goLeft(1, True) and link_over(left) is not None
+        if marks and not touches:
+            right.collapseToEnd()
+            right.goRight(8, True)  # another link behind a few notes, too
+            touches = right.getPropertyState('HyperLinkURL').value != 'DEFAULT_VALUE'
+        return whole, link, touches or not sure or link in self.lost or self._seam_in(text, whole, link)
 
     def _seam_in(self, text, whole, link):
-        for url, left, right in self.seams:
+        for seam in self.seams:
             try:
-                if (url == link and text.compareRegionStarts(whole, right) >= 0
-                        and text.compareRegionEnds(left, whole) >= 0):
+                if (seam.link == link and text.compareRegionStarts(whole, seam.right) >= 0
+                        and text.compareRegionEnds(seam.left, whole) >= 0):
                     return True
             except Exception:
                 pass  # another part of the document
@@ -296,6 +365,9 @@ class NativeLinks:
         if self.unsure or not (self.cut or self.touching):
             return dict(success=True, joined=0, unsure=self.unsure)
         deadline, joins, complete = time.monotonic() + BUDGET_SECONDS, [], True
+        self.lost.update(seam.link for seam in self.seams if seam.lost())
+        marks = bool(model.getFootnotes().getCount() or model.getEndnotes().getCount() or model.getDrawPage().getCount()
+                     or model.getTextFields().createEnumeration().hasMoreElements())
         text = cursors = whole = seen = queued = None
         changes = model.getRedlines().createEnumeration()
         while changes.hasMoreElements():
@@ -311,28 +383,32 @@ class NativeLinks:
                 if at is None or (seen and inside(text, seen, at)):
                     continue
                 if whole and inside(text, whole, at):
-                    if kind == 'Delete' and not queued:
-                        joins.append((whole, link))
-                        queued = True
+                    if kind == 'Delete':
+                        if not queued:
+                            joins.append((whole, link))
+                            queued = True
+                        if marks and deletes_a_mark(change, name):
+                            joins[-1] = None  # hands off this link, whatever else was deleted in it
                     continue
                 try:
                     cursors[0].gotoRange(at, False)
                 except Exception:  # the first one, or another part of the document
                     text = at.getText()
                     cursors, whole, seen = (text.createTextCursorByRange(at), text.createTextCursorByRange(at)), None, None
-                found = self._whole_link(at, text, *cursors, name == 'RedlineStart')
+                found = self._whole_link(at, text, *cursors, name == 'RedlineStart', marks)
                 if not found:
                     continue
                 whole, link, by_piece = found
                 if by_piece:
                     whole = None
                     seen = paragraph_of(at)
-                    for pieces, follows in link_runs(seen):
-                        self._collect(pieces, follows, joins)
+                    for run in link_runs(seen):
+                        self._collect(*run, joins)
                     break
                 queued = kind == 'Delete'
                 if queued:
-                    joins.append((whole, link))
+                    joins.append((whole, link) if not (marks and deletes_a_mark(change, name)) else None)
+        joins = [join for join in joins if join]
         if joins:
             undo, recording = model.getUndoManager(), model.getPropertyValue('RecordChanges')
             modified = model.isSetModifiedEnabled()
