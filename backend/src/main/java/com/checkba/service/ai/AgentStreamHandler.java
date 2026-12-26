@@ -323,8 +323,8 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         }
         if (token != null) {
             // 模型自己写的 <tool_output> 与写在调用之后的 <final> 不进聊天流与快照（dev-board#1975/#1981）；
-            // 编辑器流本来就隐藏这些标签，照旧吃原始 token
-            String visible = weekdays == null ? resultFilter.feed(token) : weekdays.feed(resultFilter.feed(token));
+            // 编辑器流本来就隐藏这些标签，照旧吃原始 token。星期先核对再拦，与落库同一个次序
+            String visible = resultFilter.feed(weekdays == null ? token : weekdays.feed(token));
             // Notify token callback for real-time state tracking
             if (onToken != null && !visible.isEmpty()) {
                 onToken.accept(visible);
@@ -345,9 +345,10 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         weekdays = sources == null ? null : new WeekdayFix(sources);
     }
 
-    /** 流结束或中断：还压着的半个括号原样放出，用户看到的与落库的是同一份。 */
-    private void release(String filterTail) {
-        String rest = weekdays == null ? filterTail : weekdays.feed(filterTail) + weekdays.flush();
+    /** 流结束：压着的那一句按整段判断后放出，用户看到的与落库的是同一份；出错或停止时原样放出。 */
+    private void release(boolean complete) {
+        String rest = weekdays == null ? "" : resultFilter.feed(complete ? weekdays.flush() : weekdays.abandon());
+        if (complete) rest += resultFilter.flush();
         if (rest.isEmpty()) return;
         if (onToken != null) onToken.accept(rest);
         processBuffer(rest);
@@ -1015,7 +1016,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：看门狗可能已抢先终止本轮
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
-        release(resultFilter.flush());
+        release(true);
         // Flush remaining buffer
         if (buffer.length() > 0) {
             emitText(buffer.toString());
@@ -1088,7 +1089,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
-        release("");
+        release(false);
         log.error("Stream error for {} model={} provider={}", conversationId, modelId, LogSafe.provider(providerForLog()), LogSafe.trace(error));
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。

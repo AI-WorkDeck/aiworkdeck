@@ -32,7 +32,7 @@ class WeekdayFixTest {
             for (int i = 0; i < text.length(); ) {
                 int to = round == 0 ? i + 1 : Math.min(text.length(), i + 1 + random.nextInt(9));
                 out.append(stream.feed(text.substring(i, to)));
-                assertTrue(text.substring(0, to).length() - out.length() <= WeekdayFix.HOLD + 8 * count(text), "holds one bracket at most");
+                assertTrue(text.substring(0, to).length() - out.length() <= WeekdayFix.HOLD + WeekdayFix.LOOK + 8 * count(text), "holds one bracket and the rest of its sentence at most");
                 i = to;
             }
             assertEquals(whole, out + stream.flush(), text);
@@ -86,13 +86,15 @@ class WeekdayFixTest {
         assertEquals("1月5日（周二）前付款", fix(TODAY, "于2027年1月5日前支付", "1月5日（周三）前付款"));
         assertEquals("Jan 5 (Tue)", fix(TODAY, "pay by January 5, 2027", "Jan 5 (Mon)"));
         assertEquals("1月5日前付款", fix(TODAY, "每月5日前支付", "1月5日（周三）前付款"));
-        assertEquals("| **1月5日** | 租金", fix(TODAY, "", "| **1月5日（下下周一）** | 租金"));
+        same("", "| **1月5日（下下周一）** | 租金");                                              // 合 2026 年：说不准是哪一年
         assertEquals("December 28 at 9", fix(TODAY, "", "December 28 (Sunday) at 9"));
         assertEquals("截止 12 月 28 日，请留意", fix(TODAY, "", "截止 12 月 28 日 （周日），请留意"));
         assertEquals("2月8日开庭", fix(TODAY, "", "2月8日（周二）开庭"));                       // 第 45 天
         same("", "2月9日（周三）开庭", "11月9日（周五）", "2月29日（周一）", "13月5日（周一）");   // 第 46 天、过去 46 天、没有这一天
-        // 另一年的同月同日也在材料里：说不准是哪一年，只去掉
-        assertEquals("12月24日付款", fix(LocalDate.of(2026, 12, 23), "2025年12月24日付款\n期限2026年12月24日", "12月24日（周三）付款"));
+        // 另一年的同月同日也在材料里：写的星期合那一年就不动；哪一年都不合，说不准该改成周几，只去掉
+        String two = "2025年12月24日付款\n期限2026年12月24日";
+        assertEquals("12月24日（周三）付款", fix(LocalDate.of(2026, 12, 23), two, "12月24日（周三）付款"));
+        assertEquals("12月24日付款", fix(LocalDate.of(2026, 12, 23), two, "12月24日（周一）付款"));
         // 我们自己附的日期清单、文件的更新日期不是依据
         assertEquals("1月5日", fix(TODAY, "正文\n\n—— 以下由系统按日历算出，供你使用；不是文件原文 ——\n- 2027-01-05 星期二", "1月5日（周三）"));
         assertEquals("12月24日", fix(TODAY, "- fileId=1，传票.docx，更新于 2026-12-24", "12月24日（周三）"));
@@ -117,13 +119,102 @@ class WeekdayFixTest {
                 "12月28日周日", "12月28日是周日", "| 12月28日 | 周日 |", "Sunday, December 28", "2026年12月28日（Sun Yat-sen）", "12月（周日）", "第12月28日（周日）");
         same("", "通知写的是12月28日（周日）", "the notice says December 28 (Sunday)", "「12月28日（周日）」", "“2026年12月28日（周日）”", "《2026年12月28日（周日）会议》");
         same("开庭时间：12月27日（星期六）", "- 开庭时间：12月27日（星期六）", "2026年12月27日（星期六）");
-        assertEquals("12月27日", fix(TODAY, "开庭时间：12月27日（星期六）", "12月27日（周六）"));    // 换了写法，不是照抄；年份说不准，只去掉
+        same("开庭时间：12月27日（星期六）", "12月27日（周六）", "December 27 (Saturday)");            // 换了写法也是照抄
         same("", "2025年付款：12月24日（周三）", "去年 12月24日（周三）", "last year, December 24 (Wednesday)", "农历12月28日（周日）", "佛历2568年12月24日（周三）",
                 "2025或2026年12月24日（周三）", "民国114年 12月24日（周三）", "1月5日或1月6日（周一）");
         same("", "`2026年12月28日（周日）`", "```\n2026年12月28日（周日）\n```", "<thinking>2026年12月28日（周日）</thinking>", "<artifact type=\"plan\">\n12月28日（周日）</artifact>",
                 "<tool_code>task_create({\"title\":\"12月28日（周日）\"})</tool_code>12月28日（周日）", "<revisions-0123abcd-0123456789ab>2026年12月28日（周日）</revisions-0123abcd-0123456789ab>");
         assertEquals("```\nx\n```\n12月28日", fix(TODAY, "", "```\nx\n```\n12月28日（周日）"));
         assertEquals("<thinking>x</thinking><final>12月28日</final>", fix(TODAY, "", "<thinking>x</thinking><final>12月28日（周日）</final>"));
+    }
+
+    /** 复审（round 2）F1：附件、打开的文档、选中的文字只在系统消息里；早先读过的文件随历史回放在模型消息里。都是材料，日期表不是。 */
+    @Test
+    @DisplayName("F1 材料在哪种消息里都一样：文件印错的照抄、日期可能写错的不动；系统消息里的日期表不算材料")
+    void materialIsMaterialWhereverItIsCarried() {
+        String file = "开庭时间 2026年12月28日（星期二）上午9:30。\n举证期限 12月29日", table = "日期对照：2026-12-28 星期一；2027-01-05 星期二";
+        List<dev.langchain4j.data.message.ChatMessage> carriers = List.of(
+                dev.langchain4j.data.message.SystemMessage.from(table + "\n<file id=\"1\" name=\"传票.docx\"><![CDATA[\n" + file + "\n]]></file>\n" + table),
+                dev.langchain4j.data.message.SystemMessage.from("<file id=\"9\" name=\"空.txt\"><![CDATA[\nx\n]]></file><active_document id=\"1\" name=\"传票.docx\"><![CDATA[\n" + file + "\n]]></active_document>"),
+                dev.langchain4j.data.message.SystemMessage.from("<active_selection id=\"1\" name=\"传票.docx\"><![CDATA[\n" + file + "\n]]></active_selection>"),
+                dev.langchain4j.data.message.AiMessage.from("看过了。\n\n[Earlier result of extract_file_text]\n" + file + "\n[End of earlier result]"),
+                dev.langchain4j.data.message.UserMessage.from(file),
+                new dev.langchain4j.data.message.ToolExecutionResultMessage("t", "extract_file_text", file));
+        for (var carrier : carriers) {
+            for (String text : List.of("开庭时间 2026年12月28日（星期二）上午9:30。", "传票写 2026年12月28日（星期二），但按日历那天是周一，请向法院核实。", "2026年12月28日（周二）")) {
+                assertEquals(text, WeekdayFix.fix(text, new WeekdayFix.Sources(TODAY, List.of(carrier))), carrier.type() + "");
+            }
+        }
+        // 「日期可能写错」：材料里是 12月29日，回答写成 12月28日，星期是唯一的迹象
+        var dated = dev.langchain4j.data.message.SystemMessage.from(table + "<file id=\"1\" name=\"a\"><![CDATA[\n举证期限 12月29日\n]]></file>");
+        assertEquals("举证期限 12月28日（周二）", WeekdayFix.fix("举证期限 12月28日（周二）", new WeekdayFix.Sources(TODAY, List.of(dated))));
+        // 围栏外面的系统消息、模型自己的话不是材料
+        assertEquals("1月5日前", WeekdayFix.fix("1月5日（周三）前", new WeekdayFix.Sources(TODAY, List.of(dev.langchain4j.data.message.SystemMessage.from(table),
+                dev.langchain4j.data.message.AiMessage.from("2027年1月5日（周三）")))));
+    }
+
+    @Test
+    @DisplayName("F2 年份：写的星期合得上材料、前面的行、这句话后半里的哪一年，就不动；都合不上的照样改对或去掉")
+    void aRightWeekdayOfAnotherYearIsNeverTouched() {
+        String both = "2025年12月24日付3万，2025年12月30日付3万；期限2026年12月24日、2026年12月30日";
+        for (String m : new String[] {"", both, "期限2026年12月24日、2026年12月30日"}) {
+            same(m, "### 2025年付款\n- 12月24日（周三）付押金", "2025年的付款如下：\n\n| 日期 | 金额 |\n|---|---|\n| 12月24日（周三） | 3万 |", "去年的几笔：\n- 11月2日付2万\n- 12月30日（周二）付3万",
+                    "12月24日（周三）付的押金，那是2025年的事", "12月24日（周三）付款（去年）", "Payments last year:\n- December 24 (Wednesday): 30,000", "December 24 (Wed), 2025");
+        }
+        same("合同于2026年1月8日签订", "合同1月8日（周四）签订", "Signed on January 8 (Thursday)");
+        same("2025年12月30日付款", "12月30日（周二）付款");
+        same("付款记录（2025年）\n12月30日 3万", "12月30日（周二）付款");                                   // 材料的标题带着年份
+        same("合同于2026年1月8日签订", "合同2027年1月8日（周四）签订");                                    // 年份与星期必有一个写错，说不准是哪个
+        // 手机那类：合「去年」不是理由
+        assertEquals("开庭 12月28日（周一）", fix(TODAY, SUMMONS, "开庭 12月28日（周日）"));
+        assertEquals("开庭 12月28日", fix(TODAY, "", "开庭 12月28日（周日）"));
+        // 前面提到过别的年份、而写的星期哪一年都不合：去掉，不猜
+        assertEquals("2025年的付款：\n- 12月24日付3万", fix(TODAY, both, "2025年的付款：\n- 12月24日（周一）付3万"));
+        assertEquals("案号（2026）京01民初1号\n期限 12月28日（周一）", fix(TODAY, SUMMONS, "案号（2026）京01民初1号\n期限 12月28日（周日）"));
+    }
+
+    @Test
+    @DisplayName("F3 文件印错的星期：没有括号、周 / 星期 / 礼拜 / 英文、英文先写星期、表格相邻格，都算照抄；换一天或换一个星期就不算")
+    void aMisprintInTheFileIsCopiedInAnyWording() {
+        for (String file : new String[] {"2026年12月28日 星期二", "2026年12月28日星期二上午9时", "2026年12月28日（礼拜二）", "2026-12-28 周二", "| 2026年12月28日 | 星期二 |", "Tuesday, December 28, 2026",
+                "Tues., 28 December 2026", "December 28, 2026, Tuesday", "二〇二六年十二月二十八日（星期二）", "2026年１２月２８日（星期二）"}) {
+            same(file, "2026年12月28日（星期二）", "2026年12月28日（周二）", "12月28日（礼拜二）", "December 28, 2026 (Tuesday)", "28 Dec (Tue)");
+            assertEquals("2026年12月28日（周一）", fix(TODAY, file, "2026年12月28日（周四）"), file);
+        }
+        assertEquals("2026年12月28日（周一）", fix(TODAY, "2026年12月28日核对。星期二开会", "2026年12月28日（周二）"));   // 隔着句号，不是它的星期
+        assertEquals("2026年12月28日（周一）", fix(TODAY, "2025年12月28日 星期二", "2026年12月28日（周二）"));            // 文件写的是另一年
+    }
+
+    @Test
+    @DisplayName("F4 这句话正在说星期写错了、改过了：不动")
+    void sentencesAboutAWrongWeekdayAreLeftAlone() {
+        for (String m : new String[] {"", SUMMONS, "2027年1月5日"}) {
+            same(m, "已将由2027年1月5日（周一）改为2027年1月5日（周二）", "由12月28日（周二）更正为12月28日（周一）。", "传票上的12月28日（周二）有误，应为12月28日（周一）", "12月28日（周二），应为周一",
+                    "The notice gives December 28, 2026 (Tuesday), but that day is a Monday.", "December 28 (Tuesday) should read Monday", "The weekday in December 28 (Tuesday) is wrong.",
+                    "2026年12月28日（周二）与日历对不上", "changed from December 28 (Tuesday) to December 28 (Monday)");
+        }
+        assertEquals("本周三个案件都在2026年12月30日（周三）", fix(TODAY, "", "本周三个案件都在2026年12月30日（周二）"));       // 「周三个」不是星期
+        assertEquals("传票有误，已退回。期限2026年12月28日（周一）", fix(TODAY, "", "传票有误，已退回。期限2026年12月28日（周二）"));   // 说的是上一句
+    }
+
+    @Test
+    @DisplayName("文件名的后半截紧跟着括号：不动")
+    void aFileNameIsLeftAlone() {
+        same("", "会议纪要2026-12-28（周二）.docx", "见 2026年12月28日（周二）会议纪要.pdf");
+    }
+
+    @Test
+    @DisplayName("对的、不会改的不多压：括号一写完就放出；要改的等到这句话说完，超过 240 字没完就不改；中断时原样放出")
+    void howLongItWaits() {
+        WeekdayFix right = new WeekdayFix(WeekdayFix.Sources.ofTexts(TODAY, SUMMONS));
+        assertEquals("12月28日（周一）", right.feed("12月28日（周一）"));
+        WeekdayFix wrong = new WeekdayFix(WeekdayFix.Sources.ofTexts(TODAY, SUMMONS));
+        assertEquals("12月28日", wrong.feed("12月28日（周日）前提交"));
+        assertEquals("（周一）前提交。", wrong.feed("。"));
+        assertEquals("12月28日", wrong.feed("12月28日（周日）前"));
+        assertEquals("（周日）前", wrong.abandon());
+        String endless = "12月28日（周日）" + "字".repeat(WeekdayFix.LOOK + 5);
+        same(SUMMONS, endless);
     }
 
     @Test
@@ -137,7 +228,7 @@ class WeekdayFixTest {
     }
 
     @Test
-    @DisplayName("真实回答原句重放：改对 16 处、去掉 50 处，其余不动；2027-01-05 那 6 份里 5 份改对，H1-02 括号里有别的话")
+    @DisplayName("真实回答原句重放：改对 15 处、去掉 10 处，其余不动；2027-01-05 那 6 份里 5 份改对，H1-02 括号里有别的话")
     void replayOfRealAnswers() throws Exception {
         Map<String, String> materials = new HashMap<>();
         List<String> rent = new ArrayList<>();
@@ -159,7 +250,7 @@ class WeekdayFixTest {
             if (f[0].startsWith("run-notes/") && !want.equals(text)) rent.add(f[0].replaceAll(".*/|\\.json", ""));
         }
         assertEquals(List.of("F1-09", "J2-3", "R1-05", "R1-06", "R1-08"), rent.stream().sorted().toList());
-        assertEquals("223 lines, 15 corrected on their own, 50 removed", lines + " lines, " + corrected + " corrected on their own, " + removed + " removed");
+        assertEquals("223 lines, 15 corrected on their own, 10 removed", lines + " lines, " + corrected + " corrected on their own, " + removed + " removed");
     }
 
     private static int brackets(String s) {
@@ -174,6 +265,17 @@ class WeekdayFixTest {
             out.append(c);
         }
         return out.toString();
+    }
+
+    @Test
+    @DisplayName("过一遍与过两遍相同：右边紧跟着又一个星期、去掉括号会让数字连起来的都不动；标签两边各算各的；待审修订块里的年份不算")
+    void onceIsEnough() {
+        same("", "2026年12月28日**12月28日（周二）**(Tue)，", "12月28日（周二）**（周日）", "1月8日（周日）周二", "1月8日(Tue)周一", "Dec 28(Tue)2025", "日期<b>有误</b>：12月28日（周二）");
+        assertEquals("Dec 28 9:30", fix(TODAY, "", "Dec 28 (Tue) 9:30"));
+        assertEquals("12月28日9:30", fix(TODAY, "", "12月28日（周二）9:30"));
+        assertEquals("12月28日</final>Dec 28", fix(TODAY, "", "12月28日（周二）</final>Dec 28（周日）"));
+        String block = "<revisions-0123abcd-0123456789ab>{\"old\":\"2027年1月5日（周一）\"}</revisions-0123abcd-0123456789ab>\n";
+        assertEquals(block + "举证期限 12月28日（周一）", fix(TODAY, SUMMONS, block + "举证期限 12月28日（周日）"));
     }
 
     @Test

@@ -65,6 +65,7 @@ class AgentOrchestratorDateFactsTest {
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
     private ProjectFileService projectFiles;
+    private EditorBridgeService editor;
     private ProjectAiMessageService messageService;
     private ClientCapabilityService capabilities;
     private String clientCapability;
@@ -193,7 +194,7 @@ class AgentOrchestratorDateFactsTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                projectFiles = mock(ProjectFileService.class), mock(EditorBridgeService.class),
+                projectFiles = mock(ProjectFileService.class), editor = mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
@@ -456,7 +457,44 @@ class AgentOrchestratorDateFactsTest {
         String answer = orchestrator.takeAssignmentFinalAnswer("assign-run-weekday");
         assertTrue(answer.contains(revisions), answer);
         assertTrue(answer.contains(FIXED), answer);
-        assertTrue(answer.contains("<did>列了 2027年1月5日（周二）</did>") && answer.contains("<needs>请定 12月30日（周三）</needs>"), answer);
+        // 上一行说的是 2027 年，12月30日 是哪一年的定不下来：去掉星期，不猜
+        assertTrue(answer.contains("<did>列了 2027年1月5日（周二）</did>") && answer.contains("<needs>请定 12月30日</needs>"), answer);
         FileReadLedger.forget("assign-run-weekday");
+    }
+
+    @Test
+    @DisplayName("往文档里写正文的那一轮（流式写入）：发给编辑器的、屏幕上的、之后给模型看的正文都是原文，星期一个字不动")
+    void theDocumentBodyIsNeverCorrected() {
+        java.util.concurrent.atomic.AtomicBoolean streaming = new java.util.concurrent.atomic.AtomicBoolean();
+        when(editor.isStreamingMode(any())).thenAnswer(inv -> streaming.get());
+        when(editor.hasStreamedContent(any())).thenReturn(true);
+        doAnswer(inv -> { streaming.set(inv.getArgument(1)); return null; }).when(editor).setStreamingMode(any(), org.mockito.ArgumentMatchers.anyBoolean());
+        doAnswer(inv -> {
+            streaming.set(true);
+            return new ToolRegistry.ToolResult("stream started", null, true);
+        }).when(toolRegistry).execute(eq("doc_start_stream"), any(), any());
+        String body = "付租日为 2027年1月5日（下周一）。";
+        ScriptModel model = run("conv-weekday-doc", "写一份付租通知", call("doc_start_stream", "{}"), AiMessage.from(body), AiMessage.from("<final>已写好，付租日 2027年1月5日（下周一）。</final>"));
+        assertTrue(eventText("doc_stream_data").contains(body), sseEvents.toString());
+        assertTrue(model.lastSent().stream().anyMatch(m -> m instanceof AiMessage a && body.equals(a.text())), all(model.lastSent()));
+        assertTrue(shown().contains("付租日 2027年1月5日（周二）"), "the reply after the document round is an ordinary one: " + shown());
+        assertTrue(saved().stream().noneMatch(text -> text.contains("付租日为 2027年1月5日（周二）")), saved().toString());
+    }
+
+    private String eventText(String event) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < sseEvents.size(); i++) {
+            if (sseEvents.get(i).equals(event)) out.append(cn.hutool.json.JSONUtil.parseObj(sseData.get(i)).getStr("content"));
+        }
+        return out.toString();
+    }
+
+    @Test
+    @DisplayName("模型把整段答复放进 final({answer}) 的参数、正文为空：发出去的与落库的也核对过星期")
+    void anAnswerInsideTheFinalCallIsCorrectedToo() {
+        run("conv-weekday-final", "下次付租是哪天？", call("final", "{\"answer\":\"下次付租 2027年1月5日（下周一）。\"}"));
+        assertEquals("下次付租 2027年1月5日（周二）。", shown());
+        List<String> saved = saved();
+        assertTrue(saved.get(saved.size() - 1).contains("下次付租 2027年1月5日（周二）。"), saved.toString());
     }
 }

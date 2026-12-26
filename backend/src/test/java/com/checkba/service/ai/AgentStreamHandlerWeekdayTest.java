@@ -80,4 +80,35 @@ class AgentStreamHandlerWeekdayTest {
         h.onComplete(Response.from(AiMessage.from("x")));
         check("2026年12月28日（周日）", "2026年12月28日（周日）");
     }
+
+    @Test
+    @DisplayName("模型自写的工具结果从屏幕上滤掉，不影响星期的判断：屏幕与落库（整段先核对再滤）一致")
+    void filteredTextDoesNotChangeTheDecision() {
+        String raw = "举证期限 12月28日（周二）<tool_output status=\"SUCCESS\">x</tool_output>（周二）。";
+        AgentStreamHandler h = handler(sources());
+        for (char c : raw.toCharArray()) h.onNext(String.valueOf(c));
+        h.onComplete(Response.from(AiMessage.from(raw)));
+        assertEquals("举证期限 12月28日（周一）（周二）。", screen.toString());
+        assertEquals("举证期限 12月28日（周一）（周二）。", snapshot.toString());
+        assertEquals("举证期限 12月28日（周二）（周二）。", editor.toString(), "the editor stream hides the block itself and is never corrected");
+        assertEquals("举证期限 12月28日（周一）<tool_output status=\"SUCCESS\">x</tool_output>（周二）。", WeekdayFix.fix(raw, sources()));
+    }
+
+    @Test
+    @DisplayName("要改的那句话没说完就停了、出错了：原样放出，不丢字；正常写完才按规则改")
+    void anUnfinishedSentenceIsLeftAsItIs() {
+        String raw = "举证期限 12 月 28 日（本周日）24 时";
+        for (String end : new String[] {"complete", "error", "stop"}) {
+            screen.setLength(0);
+            snapshot.setLength(0);
+            editor.setLength(0);
+            stopped = false;
+            AgentStreamHandler h = handler(sources());
+            h.onNext(raw);
+            stopped = end.equals("stop");
+            if (end.equals("complete")) h.onComplete(Response.from(AiMessage.from(raw)));
+            else h.onError(new java.io.IOException("closed"));
+            check(end.equals("complete") ? "举证期限 12 月 28 日（周一）24 时" : raw, raw);
+        }
+    }
 }

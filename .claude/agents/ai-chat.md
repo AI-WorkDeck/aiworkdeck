@@ -2349,12 +2349,15 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 
 提示里给了对的对照表，模型仍会写错星期（`2027年1月5日（下周一）`，应为周二），所以这一处由 `WeekdayFix`（纯函数）在输出时处理，不出声、没有新文字。它是上一节「绝不改写模型的回答」唯一的例外：
 
-- **只认日期后面紧跟着的括号，而且括号里只有星期**（中、繁、英，可带本 / 下 / 下下 / this / next）。写了年份的改对；没写年份的，本轮材料（用户的话与工具结果）里有这一天的完整日期、又没有别的年份的同月同日，才改对，否则 45 天内的去掉括号、留日期，更远的不动。
-- **不动的**：文件里原样这么印的、引文、同一行写着别的年份的、农历民国、代码、工具调用、思考、计划与待审修订块。还有一条：**回答里的日期在材料里没有，差一两天的另一天有、又正好是这个星期**——错的多半是日期，改星期会抹掉唯一的迹象。
+- **原则：拿不准就一个字不改。** 错的星期留着是已知问题，把对的改错、把文件引错才是事故。只动日期后面紧跟着的那个括号，而且括号里只有星期（中、繁、英，可带本 / 下 / 下下 / this / next）；括号外面从不动。
+- **写了年份的**：与日历不符就改对。例外：材料里没有这一天、写的星期又正好合材料里同月同日的另一年 → 不动。
+- **没写年份的**，按顺序：写的星期合得上材料、前面几行、同一句右边提到的任何一年（含 去年 / 明年 / last year）→ 不动；同一行左边写着别的年份 → 不动；材料里只有离今天最近的这一天、没有别的年份 → 改对；离今天超过 45 天 → 不动；其余 → 去掉括号、留日期。
+- **材料里这一天就是这么写的，不动**，换了写法也算照抄（星期二 = 周二 = 礼拜二 = Tuesday，有没有括号、星期写在日期前面都算）。材料 = 用户的话、工具结果全文、系统消息里 CDATA 围住的内容（附件、打开的文档、选中的文字、光标段落）、历史里 `[Earlier result of …]` 带回来的早先读过的文件。**系统消息的其余部分不算**（里面有我们自己的日期表），模型自己以前的话也不算。新增一种把文件放进提示的办法时，要么放进 CDATA，要么在 `Sources.textsOf` 里加。
+- **还有这些不动**：说星期写错了、改过了的句子；同一天写着两个星期；引号、代码、文件名、农历民国、工具调用、思考、计划与待审修订块；这一天材料里没有、差一两天的另一天有而且正好是这个星期（错的多半是日期）；括号后面紧跟着又一个星期；去掉括号会让前后的字母数字连起来的（`Dec 28(Tue)2025`）；一句话 240 字还没说完的。
 - **别放宽**：不带括号的、逗号相连的、表格相邻格的，重放里会把对的改错（去年的付款表、「星期五，2026年12月31日」是前一项的星期）。改规则先跑 `WeekdayFixTest`（`weekday-fix/replay.tsv` 是真实回答的原句，逐字）。
-- **两处接入、同一份材料**：`AgentStreamHandler.onNext` 只压住这一个括号（最多 32 字，流断了原样放出）；`AgentOrchestrator` 的 `onComplete` 一开头就把模型这条回复换成改过的，之后落库、消息栈、下一轮历史、手机读到的、交办草稿与摘要都是它。新增不经流式直接发出的模型正文，要自己过一遍 `WeekdayFix.fix`（如 `pseudoFinalAnswer`）。手机个人助理在 `MobileAssistantService.answer` 返回处。
-- **不管的**：流式写进文档的正文、`write_docx` / `doc_*` 等工具参数、反问卡的文字、日期本身写错。
-- 钉子：`WeekdayFixTest`、`AgentStreamHandlerWeekdayTest`、`AgentOrchestratorDateFactsTest`（最后两条）、`MobileAssistantServiceTest`。
+- **两处接入、同一份材料**：`AgentStreamHandler.onNext` 先核对星期、再过 `ModelAuthoredResultFilter`（次序反了屏幕与落库会不一样）；不用改的括号写完就放出，要改的先压到这句话说完（最多 240 字），出错或停止时 `abandon` 原样放出。`AgentOrchestrator` 的 `onComplete` 一开头就把模型这条回复换成改过的，之后落库、消息栈、下一轮历史、手机读到的、交办草稿与摘要都是它。新增不经流式直接发出的模型正文，要自己过一遍 `WeekdayFix.fix`（如 `pseudoFinalAnswer`）。手机个人助理在 `MobileAssistantService.answer` 返回处。
+- **不管的**：流式写进文档的正文（那一轮 `weekdaySources` 为 null）、`write_docx` / `doc_*` 等工具参数、反问卡的文字、日期本身写错。
+- 钉子：`WeekdayFixTest`、`AgentStreamHandlerWeekdayTest`、`AgentOrchestratorDateFactsTest`（最后四条）、`ContextAssemblerServiceTest`（最后三条，材料走真实组装）、`MobileAssistantServiceTest`。
 
 ## CourtListener 美国判例连接器（dev-board#2564）
 - `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。

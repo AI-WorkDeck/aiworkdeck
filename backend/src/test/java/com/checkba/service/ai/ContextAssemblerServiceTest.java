@@ -2450,4 +2450,66 @@ class ContextAssemblerServiceTest {
         assertFalse(((SystemMessage) assembler.assemble("conv-1", "run-1", "写一封函", null, null, null, null, "88", AgentMode.AGENT, 1L, null).get(0)).text()
                 .contains("问到本案的日期、期限、近期安排时"));
     }
+
+    /** 日期旁边的星期（dev-board#2662）：文件的内容只写在系统消息里，也算本轮材料；用真实组装出的消息，不是手写的。 */
+    private static final String WEEKDAY_ANSWER = "传票上开庭时间是12月24日（星期三）。";
+
+    private static String checkWeekdays(List<ChatMessage> messages) {
+        return WeekdayFix.fix(WEEKDAY_ANSWER, new WeekdayFix.Sources(java.time.LocalDate.of(2026, 12, 25), messages));
+    }
+
+    @Test
+    @DisplayName("文件里就这么印的星期不改：附件、打开的文档、选中的文字、光标所在的段落都算材料")
+    void weekdaysPrintedInAttachedOrOpenFilesAreMaterial() {
+        String print = "开庭时间：12月24日（星期三）上午9时";
+        assertEquals("传票上开庭时间是12月24日。", checkWeekdays(assembleMessages(null)), "without the file it is touched");
+
+        when(legalTools.read_document("777")).thenReturn(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembler.assemble("conv-1", "run-1", "哪天开庭", List.of(attachment("777", "传票.docx")), null,
+                null, null, "88", AgentMode.AGENT, 1L, null)), "attachment");
+
+        when(legalTools.read_document("123")).thenReturn(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembleMessages(activeDoc())), "open document");
+
+        when(legalTools.read_document("123")).thenReturn("合作协议");
+        AiAgentController.ContextItem selected = activeDoc();
+        selected.setSelectionText(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembleMessages(selected)), "selected text");
+        AiAgentController.ContextItem cursor = activeDoc();
+        cursor.setCursorParagraphText(print);
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(assembleMessages(cursor)), "cursor paragraph");
+    }
+
+    @Test
+    @DisplayName("附件里有同月同日的另一年：写的星期合那一年就不动；附件里没有这一天、差一天的那天有：多半是日期写错，不动")
+    void datesInTheAttachmentDecideTheYear() {
+        var today = java.time.LocalDate.of(2026, 12, 25);
+        when(legalTools.read_document("777")).thenReturn("合同签订于2025年12月28日。举证期限至2026年12月29日。");
+        List<ChatMessage> messages = assembler.assemble("conv-1", "run-1", "列出日期", List.of(attachment("777", "合同.docx")), null,
+                null, null, "88", AgentMode.AGENT, 1L, null);
+        for (String same : List.of("签订日 12月28日（周日）。", "举证期限 2026年12月30日（周二）。")) {
+            assertEquals(same, WeekdayFix.fix(same, new WeekdayFix.Sources(today, messages)));
+        }
+        assertEquals("举证期限 2026年12月29日（周二）。", WeekdayFix.fix("举证期限 2026年12月29日（周一）。", new WeekdayFix.Sources(today, messages)));
+    }
+
+    @Test
+    @DisplayName("前几轮读过的文件随历史带回来，也算材料；模型自己上一轮的话不算")
+    void weekdaysInFilesReadEarlierAreMaterial() {
+        String print = "开庭时间：12月24日（星期三）上午9时";
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "看传票", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT", print, 0L)));
+        assertEquals("传票上开庭时间是12月24日。", checkWeekdays(assembleMessages(null)), "the model's own words are not material");
+        ToolRegistry registry = mock(ToolRegistry.class);
+        when(registry.isReadOnlyTool(anyString())).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "toolRegistry", registry);
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "看传票", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT",
+                        "<process name=\"读取传票\"><tool_code>extract_file_text({\"fileId\": 1})</tool_code><tool_output status=\"SUCCESS\">" + print + "</tool_output></process>看完了", 0L)));
+        List<ChatMessage> messages = assembleMessages(null);
+        assertTrue(messages.stream().anyMatch(m -> String.valueOf(m).contains(print)), messages.toString());
+        assertEquals(WEEKDAY_ANSWER, checkWeekdays(messages));
+    }
 }

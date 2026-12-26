@@ -463,7 +463,7 @@ public final class DateFacts {
     }
 
     /** 全角数字、全角与不换行空格换成半角，一字换一字，位置不变。 */
-    private static String halfWidth(String text) {
+    static String halfWidth(String text) {
         StringBuilder sb = null;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);

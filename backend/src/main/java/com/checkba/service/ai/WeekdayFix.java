@@ -4,30 +4,37 @@ package com.checkba.service.ai;
 
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.SystemMessage;
 import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 
 import java.time.DateTimeException;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * 回答里紧跟在日期后面、括号里只有星期的那一处，由程序对照日历（dev-board#2662）：年份有依据就改对，没依据又对不上就去掉括号、留日期，
- * 其余一个字不动。<b>宁可不说，不可说错</b>：不带括号的、表格相邻格的、括号里还有别的话的都不认（重放里会把对的改错）。
+ * 其余一个字不动。<b>拿不准就一个字不改</b>：不带括号的、表格相邻格的、括号里还有别的话的都不认；材料里这一天就是这么写的、写的星期
+ * 合得上材料或上下文里另一个年份的、这句话正在说星期写错了的，都不改。
  *
- * <p>流式与整段是同一套判断：日期照常流出，只压住它后面的这一个括号，最多 {@link #HOLD} 字；判定只看同一行左边的字与 {@link Sources}。
+ * <p>流式与整段是同一套判断：日期照常流出，只压住它后面的这一个括号，最多 {@link #HOLD} 字；要改时再看到这句话说完（最多 {@link #LOOK} 字）。
  */
 public final class WeekdayFix {
 
     /** 没写年份又没有依据的，离今天这么多天以内才去掉星期。 */
     static final int NEAR_DAYS = 45;
     static final int HOLD = 32;
+    /** 要改一处之前，先往右看到这句话结束；这么多字还没完就不改。 */
+    static final int LOOK = 240;
     /** 一段最多看这么长，之后原样放过；材料合计最多看这么长；一行只往左看这么远。 */
     static final int MAX_TEXT = 200_000, MAX_SOURCES = 2_000_000;
     private static final int LINE = 200, TAIL = 48;
@@ -37,35 +44,60 @@ public final class WeekdayFix {
             + "|(?<mon>" + MONTH + ") (?<ed>\\d{1,2})(?:st|nd|rd|th)?(?:, (?<ey>\\d{4}))?|(?<ed2>\\d{1,2}) (?<mon2>" + MONTH + ")(?: (?<ey2>\\d{4}))?)";
     private static final Pattern ANY_DATE = Pattern.compile(DATE);
     private static final Pattern DATE_LAST = Pattern.compile(DATE + "(?:\\*\\*)?\\z");
-    private static final Pattern PAIR = Pattern.compile(DATE + "(?:\\*\\*)? ?[（(](?<in>[^（）()\\n]{1,30})[）)]");
     private static final Pattern ONLY_WEEKDAY = Pattern.compile("(?:(?:[本这這]|下{1,2})(?:[个個]|[周週](?=[周週星礼禮]))?)?(?<zw>周|週|星期|礼拜|禮拜)(?<zd>[一二三四五六日天])"
             + "|(?:(?i:this|next) )?(?<ew>Mon(?:day)?|Tue(?:s|sday)?|Wed(?:nesday)?|Thu(?:r|rs|rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?)\\.?");
     private static final String[] EN = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
 
+    private static final String ZH_WEEKDAY = "(?:周|週|星期|礼拜|禮拜)([一二三四五六日天])(?![个個])", EN_WEEKDAY = "\\b(?i:(Mon(?:day)?|Tue(?:s|sday)?|Wed(?:nesday)?|Thu(?:r|rs|rsday)?|Fri(?:day)?|Sat(?:urday)?|Sun(?:day)?))\\b";
+    /** 一处星期，中英文都算：组 1 中文的字，组 2 英文的词。 */
+    private static final String A_WEEKDAY = "(?:" + ZH_WEEKDAY + "|" + EN_WEEKDAY + ")";
+    private static final Pattern WEEKDAY = Pattern.compile(A_WEEKDAY);
+
     /** 转述文件怎么写的，不改。 */
-    private static final Pattern CITED = Pattern.compile("(?i)(?:写的是|寫的是|印的是|写着|寫著|写明的是|写成|寫成|印成|误写|誤寫|原文|says?|prints?|printed|states?|reads|written)[^。；\\n]{0,16}\\z");
+    private static final Pattern CITED = Pattern.compile("(?i)(?:写的是|寫的是|印的是|写着|寫著|写明的是|写成|寫成|印成|误写|誤寫|原文|says?|prints?|printed|states?|reads|written)[^。；\\n]{0,40}\\z");
+    /** 这句话在说星期（日期）写错了、改过了：两边都不动。「应为」只看括号右边。 */
+    private static final Pattern FLAGGED = Pattern.compile("有误|有誤|错误|錯誤|写错|寫錯|印错|印錯|笔误|筆誤|不符|不对|不對|对不上|對不上|不一致|并非|並非|而非|(?<![个個两兩一二三四五六几幾数數\\d])星期(?![一二三四五六日天])|"
+            + "(?i:\\b(?:incorrect|wrong|misprint(?:ed)?|typo|mistaken?|erroneous|error|mismatch|weekday|day of the week|does not match|doesn't match)\\b)");
+    private static final Pattern FLAGGED_AFTER = Pattern.compile("[应應](?:当|當)?[为為是]|实为|實為|(?i:\\bshould (?:be|read|say)\\b)");
+    private static final Pattern CHANGED = Pattern.compile("改|更正|替[换換]|(?i:\\b(?:chang|correct|replac|amend|updat)ed\\b)");
+    /** 括号右边紧接着还是一个星期（另见 {@link #NEXT_WEEKDAY}），或文件名的后半截。 */
+    private static final Pattern GOES_ON = Pattern.compile("\\A(?: ?[（(](?:" + ONLY_WEEKDAY.pattern() + ")[）)]|[^\\s，。；、（）()]{0,30}\\.(?i:docx?|pdf|xlsx?|pptx?|txt|md|wps|jpe?g|png|zip|eml|msg)(?![A-Za-z]))");
     /** 农历、民国、「2025或2026年…」这类：不是我们算得出的那一天。 */
-    private static final Pattern NOT_OURS = Pattern.compile("(?:[或/、~_]|\\bor |[农農阴陰旧舊佛回藏][历曆][^，。；\\n]{0,12}|民[国國][^，。；\\n]{0,8}|令和[^，。；\\n]{0,8})\\z");
+    private static final Pattern NOT_OURS = Pattern.compile("(?:[或/、~_]|\\bor |[農农阴陰旧舊佛回藏][历曆][^，。；\\n]{0,12}|民[国國][^，。；\\n]{0,8}|令和[^，。；\\n]{0,8})\\z");
     private static final Pattern YEAR = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)");
     private static final Pattern OTHER_YEAR = Pattern.compile("[去前明后後来來]年|上年|往年|历年|每年|(?i:last|next|previous|every|each) year");
+    /** 说得出是哪一年的写法：2025年、FY2025、去年、last year。 */
+    private static final Pattern SOME_YEAR = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)|(前年)|(去年|上年|(?i:last|previous) year)|(明年|[来來]年|(?i:next) year)|([后後]年)");
     /** 从这里起是工具调用：这一段后面全都不动。 */
     private static final Pattern CALL = Pattern.compile("<(?:tool_code|tool_call|function|invoke|code)[\\w]*[\\s>].*", Pattern.DOTALL);
     private static final Pattern HIDDEN = Pattern.compile("<(thinking|artifact|tool_output|revisions-[\\w-]{1,40})[\\s>].*", Pattern.DOTALL);
 
-    /** 这一轮的材料：用户的话与工具结果。用到时才看，只看一次。 */
+    /**
+     * 这一轮的材料：用户的话、工具结果，以及只写在系统消息里的附件、打开的文档与选中的文字（都在 CDATA 里），还有早先读过、随历史带回来的文件。
+     * 系统消息的其余部分（日期表）与模型自己的话不算。用到时才看，只看一次。
+     */
     public static final class Sources {
-        private static final Pattern FULL = Pattern.compile("(?<!\\d)(\\d{4}) ?[年\\-/.] ?(\\d{1,2}) ?[月\\-/.] ?(\\d{1,2})(?!\\d)");
+        private static final String DAY = "(\\d{1,2})(?:st|nd|rd|th)?";
+        /** 比回答里认得宽：不要求写得规整，多认一处只会少改一处。 */
+        private static final Pattern FILE_DATE = Pattern.compile("(?<!\\d)(?:(\\d{4}) ?年 ?)?(\\d{1,2}) ?月 ?(\\d{1,2}) ?[日号號]|(?<!\\d)(\\d{4}) ?[年\\-/.] ?(\\d{1,2}) ?[月\\-/.] ?(\\d{1,2})(?!\\d)"
+                + "|\\b(?i:(" + MONTH + ")) " + DAY + "(?:,? (\\d{4}))?(?!\\d)|(?<!\\d)" + DAY + " (?i:(" + MONTH + "))(?:,? (\\d{4}))?(?!\\d)");
+        private static final Pattern HAN_DATE = Pattern.compile("(?:([一二][〇○零一二三四五六七八九]{3})年)?([一二三四五六七八九十]{1,3})月([一二三四五六七八九十]{1,3})日");
+        /** 贴着日期写的星期：后面（隔几个字、隔一格表格都算）或前面（Tuesday, December 28）。 */
+        private static final Pattern THEN_WEEKDAY = Pattern.compile("(?:[ *\\t]*\\|[ *\\t]*|[^\\n。；;|月]{0,16}?)" + A_WEEKDAY);
+        private static final Pattern WEEKDAY_FIRST = Pattern.compile(A_WEEKDAY + "[.,，、 （(\\t|]{0,4}(?:the )?\\z");
         /** 文件列表里「更新于」的那一天不是文件里写的日期。 */
         private static final Pattern FILE_ROW = Pattern.compile("(?:更新于|updated) \\d{4}-\\d{2}-\\d{2}");
         final LocalDate today;
         private List<String> texts;
-        /** 写着年份的日期；写过的月日（month * 100 + day，有没有年份都算）；带括号星期的原样写法；其中与日历不符的。 */
-        private final Set<LocalDate> dates = new HashSet<>();
-        private final Set<Integer> days = new HashSet<>();
-        private final Set<String> printed = new HashSet<>();
+        /** 月日（month * 100 + day）→ 写过的年份，0 = 没写年份。 */
+        private final Map<Integer, Set<Integer>> years = new HashMap<>();
+        /** 没写年份的那些，看上文像是哪一年的。 */
+        private final Map<Integer, Set<Integer>> maybe = new HashMap<>();
+        /** 月日 * 10 + 星期 → 旁边这么写着星期的年份，0 = 没写年份。 */
+        private final Map<Integer, Set<Integer>> written = new HashMap<>();
 
         public Sources(LocalDate today, List<ChatMessage> messages) {
-            this(today, messages.stream().map(Sources::textOf), null);
+            this(today, messages.stream().flatMap(m -> textsOf(m).stream()), null);
         }
 
         private Sources(LocalDate today, java.util.stream.Stream<String> texts, Void unused) {
@@ -77,68 +109,128 @@ public final class WeekdayFix {
             return new Sources(today, java.util.Arrays.stream(texts), null);
         }
 
-        private static String textOf(ChatMessage message) {
+        private static List<String> textsOf(ChatMessage message) {
             if (message instanceof UserMessage u) {
-                return String.join("\n", u.contents().stream().filter(TextContent.class::isInstance).map(c -> ((TextContent) c).text()).toList());
+                return u.contents().stream().filter(TextContent.class::isInstance).map(c -> ((TextContent) c).text()).toList();
             }
-            return message instanceof ToolExecutionResultMessage t ? t.text() : null;
+            if (message instanceof ToolExecutionResultMessage t) return List.of(t.text());
+            List<String> out = new ArrayList<>();
+            if (message instanceof SystemMessage s) between(s.text(), "<![CDATA[", "]]>", out);
+            if (message instanceof AiMessage a && a.text() != null) {
+                between(a.text(), "<![CDATA[", "]]>", out);
+                between(a.text(), "[Earlier result of ", "[End of earlier result]", out);
+            }
+            return out;
+        }
+
+        private static void between(String text, String open, String close, List<String> out) {
+            for (int at = text.indexOf(open); at >= 0; at = text.indexOf(open, at)) {
+                int end = text.indexOf(close, at += open.length());
+                out.add(text.substring(at, end < 0 ? text.length() : end));
+                if (end < 0) return;
+            }
         }
 
         synchronized Sources read() {
             int room = MAX_SOURCES;
             for (int i = texts.size() - 1; i >= 0 && room > 0; room -= texts.get(i).length(), i--) {   // 新的在前
                 String text = texts.get(i).substring(0, Math.min(room, texts.get(i).length()));
-                // 日期清单是我们自己按「离今天最近」算的，不能当年份的依据
-                for (String own : List.of("—— 以下由系统按日历算出", "— Computed by the system from the calendar")) {
-                    int at = text.lastIndexOf(own);
-                    if (at >= 0) text = text.substring(0, at);
-                }
-                text = FILE_ROW.matcher(text).replaceAll("");
-                for (Matcher m = FULL.matcher(text); m.find(); ) add(date(number(m.group(1)), number(m.group(2)), number(m.group(3))));
-                for (Matcher m = ANY_DATE.matcher(text); m.find(); ) {
-                    int[] d = parts(m);
-                    days.add(d[1] * 100 + d[2]);
-                    if (d[0] != 0) add(date(d[0], d[1], d[2]));
-                }
-                for (Matcher m = PAIR.matcher(text); m.find(); ) {
-                    int[] d = parts(m);
-                    Matcher in = ONLY_WEEKDAY.matcher(m.group("in"));
-                    if (in.matches()) printed.addAll(List.of(d[1] + "-" + d[2] + "/" + m.group("in"), d[1] + "-" + d[2] + "/" + weekday(in)));
+                for (String own : List.of("—— 以下由系统按日历算出", "— Computed by the system from the calendar")) text = withoutOurList(text, own);
+                text = FILE_ROW.matcher(DateFacts.halfWidth(text)).replaceAll("");
+                text = HAN_DATE.matcher(text).replaceAll(m -> (m.group(1) == null ? "" : han(m.group(1)) + "年") + han(m.group(2)) + "月" + han(m.group(3)) + "日");
+                int taken = 0;   // 已经算给前一个日期的星期到哪里为止
+                for (Matcher m = FILE_DATE.matcher(text); m.find(); ) {
+                    int g = m.group(2) != null ? 1 : m.group(4) != null ? 4 : m.group(7) != null ? 7 : 10;
+                    int y = number(m.group(g == 7 ? 9 : g == 10 ? 12 : g)), month = g == 7 ? month(m.group(7)) : g == 10 ? month(m.group(11)) : number(m.group(g + 1)), day = number(m.group(g == 7 ? 8 : g == 10 ? 10 : g + 2));
+                    if (date(y == 0 ? 2024 : y, month, day) == null) continue;
+                    int md = month * 100 + day;
+                    years.computeIfAbsent(md, k -> new HashSet<>()).add(y);
+                    if (y == 0) {
+                        Set<Integer> like = maybe.computeIfAbsent(md, k -> new HashSet<>());
+                        if (like.size() < 8) for (Matcher s = SOME_YEAR.matcher(text.substring(Math.max(0, m.start() - 120), m.start())); s.find(); ) like.add(year(s, today));
+                    }
+                    Matcher before = WEEKDAY_FIRST.matcher(text.substring(Math.max(taken, m.start() - 20), m.start()));
+                    if (before.find()) written.computeIfAbsent(md * 10 + weekday(before.group(1), before.group(2)), k -> new HashSet<>()).add(y);
+                    Matcher after = THEN_WEEKDAY.matcher(text).region(m.end(), Math.min(text.length(), m.end() + 28));
+                    if (!after.lookingAt()) continue;
+                    written.computeIfAbsent(md * 10 + weekday(after.group(1), after.group(2)), k -> new HashSet<>()).add(y);
+                    taken = after.end();
                 }
             }
             texts = List.of();
             return this;
         }
 
-        private void add(LocalDate date) {
-            if (date == null) return;
-            dates.add(date);
-            days.add(date.getMonthValue() * 100 + date.getDayOfMonth());
+        /** 日期清单是我们自己按「离今天最近」算的，不能当年份的依据：去掉标题行与它下面的每一行，一段里有几份去几份。 */
+        private static String withoutOurList(String text, String title) {
+            StringBuilder out = new StringBuilder();
+            int from = 0;
+            for (int at = text.indexOf(title); at >= 0; at = text.indexOf(title, from)) {
+                out.append(text, from, at);
+                do {
+                    int next = text.indexOf('\n', at);
+                    at = next < 0 ? text.length() : next + 1;
+                } while (at < text.length() && (text.startsWith("- ", at) || text.startsWith("今天是", at) || text.startsWith("另有 ", at) || text.startsWith("Today is", at)
+                        || Character.isDigit(text.charAt(at)) && text.startsWith(" more dates", text.indexOf(' ', at))));
+                from = at;
+            }
+            return from == 0 ? text : out.append(text, from, text.length()).toString();
+        }
+
+        private static int han(String s) {
+            if (s.length() == 4) return s.chars().reduce(0, (n, c) -> n * 10 + Math.max(0, "〇一二三四五六七八九".indexOf(c)));
+            int ten = s.indexOf('十');
+            if (ten < 0) return "〇一二三四五六七八九".indexOf(s.charAt(s.length() - 1));
+            return (ten == 0 ? 1 : "〇一二三四五六七八九".indexOf(s.charAt(0))) * 10 + (ten == s.length() - 1 ? 0 : "〇一二三四五六七八九".indexOf(s.charAt(s.length() - 1)));
+        }
+
+        private Set<Integer> years(LocalDate day) {
+            return years.getOrDefault(day.getMonthValue() * 100 + day.getDayOfMonth(), Set.of());
+        }
+
+        /** 材料里这一天旁边写的就是这个星期，换了写法也算（星期二 = 周二 = Tuesday）；有一边没写年份就只看月日。 */
+        boolean writes(int year, int month, int day, int said) {
+            Set<Integer> y = written.getOrDefault((month * 100 + day) * 10 + said, Set.of());
+            return year == 0 ? !y.isEmpty() : y.contains(0) || y.contains(year);
+        }
+
+        /** 材料里有同月同日、而且正好是这个星期的一天。 */
+        boolean fits(int month, int day, int said) {
+            for (Map<Integer, Set<Integer>> from : List.of(years, maybe)) {
+                for (int y : from.getOrDefault(month * 100 + day, Set.of())) if (WeekdayFix.fits(y, month, day, said)) return true;
+            }
+            return false;
         }
 
         /** 这一天材料里没有，差一两天的另一天材料里有、而且正好是回答写的那个星期：错的多半是日期，星期是唯一的迹象。 */
         boolean dateLooksWrong(LocalDate date, int said) {
-            if (days.contains(date.getMonthValue() * 100 + date.getDayOfMonth())) return false;
+            if (!years(date).isEmpty()) return false;
             for (int off : new int[] {-2, -1, 1, 2}) {
                 LocalDate other = date.plusDays(off);
-                boolean there = dates.contains(other) || days.contains(other.getMonthValue() * 100 + other.getDayOfMonth())
-                        && dates.stream().noneMatch(d -> d.getMonth() == other.getMonth() && d.getDayOfMonth() == other.getDayOfMonth());
-                if (there && other.getDayOfWeek().getValue() == said) return true;
+                Set<Integer> there = years(other);
+                if (other.getDayOfWeek().getValue() == said && (there.contains(other.getYear()) || there.equals(Set.of(0)))) return true;
             }
             return false;
         }
 
         /** 材料里写着这一天的完整日期，而且没有别的年份的同月同日。 */
         boolean only(LocalDate date) {
-            return dates.contains(date) && dates.stream().noneMatch(d -> !d.equals(date) && d.getMonth() == date.getMonth() && d.getDayOfMonth() == date.getDayOfMonth());
+            Set<Integer> y = years(date), like = maybe.getOrDefault(date.getMonthValue() * 100 + date.getDayOfMonth(), Set.of());
+            return y.contains(date.getYear()) && y.stream().allMatch(x -> x == 0 || x == date.getYear()) && like.stream().allMatch(x -> x == date.getYear());
         }
     }
 
     private final Sources sources;
-    private final StringBuilder line = new StringBuilder(), held = new StringBuilder(), tag = new StringBuilder();
+    /** 还没放出的原文；当前行（改过的）；当前行的原文（判断上下文用）；正在写的标签。 */
+    private final StringBuilder in = new StringBuilder(), line = new StringBuilder(), raw = new StringBuilder(), tag = new StringBuilder();
     private String hidden;
     private boolean fenced, off;
     private int length;
+    /** 前面几行提到过的年份，与其中最后一个。 */
+    private final Set<Integer> earlier = new HashSet<>();
+    private int latest;
+    /** 正等着看完这句话的那个括号：已经看到 {@link #in} 的哪里；0 = 没有。 */
+    private int seen;
 
     public WeekdayFix(Sources sources) {
         this.sources = sources;
@@ -160,41 +252,82 @@ public final class WeekdayFix {
 
     /** 喂一段流式文本，返回此刻可以放出的。 */
     public synchronized String feed(String text) {
-        StringBuilder out = new StringBuilder(text.length() + HOLD);
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (off) out.append(c);
-            else if (held.length() > 0) hold(c, out);
-            else start(c, out);
-        }
-        return out.toString();
+        in.append(text);
+        return pump(false);
     }
 
-    /** 流结束（写完、出错、停止）：压着的原样放出。 */
+    /** 写完了：剩下的按整段判断后放出。 */
     public synchronized String flush() {
-        String rest = held.toString();
-        held.setLength(0);
+        return pump(true);
+    }
+
+    /** 出错或用户停止：这句话没说完，压着的原样放出。 */
+    public synchronized String abandon() {
+        String rest = in.toString();
+        in.setLength(0);
+        seen = 0;
         return rest;
     }
 
-    private void start(char c, StringBuilder out) {
-        if (!off && (c == '（' || c == '(' || c == ' ') && hidden == null && !fenced && dateBefore() != null) held.append(c);
-        else put(c, out);
-    }
-
-    private void hold(char c, StringBuilder out) {
-        boolean spaceOnly = held.length() == 1 && held.charAt(0) == ' ', open = c == '（' || c == '(';
-        if (spaceOnly ? !open : open || c == '\n' || c == '<' || held.length() >= HOLD) {
-            release(flush(), out);
-            start(c, out);
-            return;
+    private String pump(boolean end) {
+        StringBuilder out = new StringBuilder(in.length());
+        int i = 0;
+        while (i < in.length()) {
+            char c = in.charAt(i);
+            if (!off && hidden == null && !fenced && (c == '（' || c == '(' || c == ' ') && dateBefore() != null) {
+                String bracket = bracket(i, end);
+                if (bracket == null) break;
+                if (!bracket.isEmpty()) {
+                    int from = i + bracket.length();
+                    String fixed = seen > 0 ? "" : decide(bracket, "");
+                    if (!fixed.equals(bracket)) {   // 要改：先看完这句话
+                        int stop = sentenceEnd(Math.max(from, seen), from, end);
+                        if (stop < 0) break;
+                        fixed = stop - from >= LOOK ? bracket : decide(bracket, in.substring(from, stop));
+                    }
+                    seen = 0;
+                    for (int k = 0; k < fixed.length(); k++) put(fixed.charAt(k), out);
+                    raw.append(bracket);
+                    i = from;
+                    continue;
+                }
+            }
+            put(c, out);
+            note(c);
+            i++;
         }
-        held.append(c);
-        if (c == '）' || c == ')') release(decide(flush()), out);
+        in.delete(0, i);
+        if (seen > 0) seen -= i;
+        return out.toString();
     }
 
-    private void release(String text, StringBuilder out) {
-        for (int i = 0; i < text.length(); i++) put(text.charAt(i), out);
+    /** 从 i 开始的「（本周日）」，前面可能有一个空格；null = 还没写完，空串 = 不是一个括号。 */
+    private String bracket(int i, boolean end) {
+        int open = in.charAt(i) == ' ' ? i + 1 : i;
+        if (open < in.length() && in.charAt(open) != '（' && in.charAt(open) != '(') return "";
+        for (int k = open + 1; k < in.length(); k++) {
+            char c = in.charAt(k);
+            if (k - i >= HOLD || c == '（' || c == '(' || c == '\n' || c == '<') return "";
+            if (c == '）' || c == ')') return in.substring(i, k + 1);
+        }
+        return end ? "" : null;
+    }
+
+    /** 这句话到哪里为止（at 之前的看过了）；-1 = 还没写到。看了 {@link #LOOK} 字还没完就停。 */
+    private int sentenceEnd(int at, int from, boolean end) {
+        for (; at < in.length() && at - from < LOOK; at++) {
+            char c = in.charAt(at);
+            if ("\n。；;！!？?<".indexOf(c) >= 0) return at;
+            if (c != '.') continue;
+            if (at + 1 == in.length() && !end) break;
+            if (at + 1 < in.length() && !Character.isWhitespace(in.charAt(at + 1))) continue;
+            int word = at;
+            while (word > from && Character.isLetter(in.charAt(word - 1))) word--;
+            if (word == at || at - word > 3) return at;   // No. / v. / Inc. 不算一句完
+        }
+        if (at - from >= LOOK || end) return at;
+        seen = at;
+        return -1;
     }
 
     /** 放出一个字，并记下它所在的行、标签与代码块。 */
@@ -219,6 +352,15 @@ public final class WeekdayFix {
         }
     }
 
+    /** 记下原文；一行写完（或太长要截）时记下它提到的年份。待审修订块不是回答的正文，不记。 */
+    private void note(char c) {
+        if (hidden != null && hidden.startsWith("revisions-")) return;
+        if (c != '\n') raw.append(c);
+        if (c != '\n' && raw.length() <= 2 * LINE) return;
+        for (Matcher m = SOME_YEAR.matcher(raw); m.find(); ) earlier.add(latest = year(m, sources.today));
+        raw.delete(0, c == '\n' ? raw.length() : raw.length() - LINE);
+    }
+
     private Matcher dateBefore() {
         char last = line.length() == 0 ? '\n' : line.charAt(line.length() - 1);
         if (last != '日' && last != '*' && last != '.' && (last >= 128 || !Character.isLetterOrDigit(last))) return null;
@@ -226,27 +368,89 @@ public final class WeekdayFix {
         return m.find() ? m : null;
     }
 
-    /** @param bracket 压着的「（本周日）」，前面可能有一个空格；返回要放出的：原样、改对的、或空串 */
-    private String decide(String bracket) {
-        String b = bracket.strip(), inside = b.substring(1, b.length() - 1);
-        Matcher in = ONLY_WEEKDAY.matcher(inside), at = dateBefore();
-        if (!in.matches() || at == null) return bracket;
+    /**
+     * @param bracket 「（本周日）」，前面可能有一个空格
+     * @param right   它后面、这句话剩下的字；多知道一点只会更不改
+     * @return 要放出的：原样、改对的、或空串
+     */
+    private String decide(String bracket, String right) {
+        String b = bracket.strip();
+        Matcher is = ONLY_WEEKDAY.matcher(b.substring(1, b.length() - 1)), at = dateBefore();
+        if (!is.matches() || at == null) return bracket;
         int[] d = parts(at);
-        int said = weekday(in);
-        String left = line.substring(0, line.length() - (at.end() - at.start()));
+        int said = weekday(is);
         LocalDate date = d[0] != 0 ? date(d[0], d[1], d[2]) : nearest(d[1], d[2]);
         if (date == null || date.getYear() < 1900 || date.getYear() > 2100 || date.getDayOfWeek().getValue() == said) return bracket;
-        if (NOT_OURS.matcher(left).find() || quoted(left) || CITED.matcher(left).find()) return bracket;
+        String on = raw.toString();
+        if (!on.endsWith(at.group())) return bracket;
+        String left = on.substring(0, on.length() - at.group().length());
+        if (GOES_ON.matcher(right).find() || NEXT_WEEKDAY.matcher(right).lookingAt() || NOT_OURS.matcher(left).find() || quoted(left) || CITED.matcher(left).find()) return bracket;
+        if (aboutTheWeekday(left, at.group() + bracket, right, date, d[0], said)) return bracket;
         Sources s = sources.read();
-        if (s.printed.contains(d[1] + "-" + d[2] + "/" + inside) || s.dateLooksWrong(date, said)) return bracket;
-        boolean sure = d[0] != 0;
-        if (!sure) {
-            if (OTHER_YEAR.matcher(left).find()) return bracket;
-            for (Matcher y = YEAR.matcher(left); y.find(); ) if (number(y.group(1)) != date.getYear()) return bracket;
-            sure = s.only(date) && !s.printed.contains(d[1] + "-" + d[2] + "/" + said);   // 文件也这么印：可能真是别的年份的
-            if (!sure && Math.abs(date.toEpochDay() - sources.today.toEpochDay()) > NEAR_DAYS) return bracket;
+        if (s.writes(d[0], d[1], d[2], said) || s.dateLooksWrong(date, said)) return bracket;
+        if (d[0] != 0) return s.years(date).contains(d[0]) || !s.fits(d[1], d[2], said) ? right(bracket, is, date) : bracket;
+        // 没写年份：写的星期合得上材料、上下文里的哪一年，就当它是那一年的，不动
+        if (OTHER_YEAR.matcher(left).find() || s.fits(d[1], d[2], said)) return bracket;
+        for (Matcher y = YEAR.matcher(left); y.find(); ) if (number(y.group(1)) != date.getYear()) return bracket;
+        for (int y : earlier) if (fits(y, d[1], d[2], said)) return bracket;
+        boolean another = latest != 0 && latest != date.getYear();
+        for (Matcher m = SOME_YEAR.matcher(right); m.find(); ) {
+            int y = year(m, sources.today);
+            if (fits(y, d[1], d[2], said)) return bracket;
+            another |= y != date.getYear();
         }
-        return sure ? bracket.substring(0, bracket.indexOf(b) + 1) + name(in, date.getDayOfWeek().getValue()) + b.charAt(b.length() - 1) : "";
+        boolean sure = s.only(date) && !another;
+        if (!sure && (Math.abs(date.toEpochDay() - sources.today.toEpochDay()) > NEAR_DAYS || fits(sources.today.getYear(), d[1], d[2], said))) return bracket;
+        if (sure) return right(bracket, is, date);
+        return !right.isEmpty() && asciiWord(right.charAt(0)) && asciiWord(at.group().charAt(at.group().length() - 1)) ? bracket : "";   // 去掉会让前后的数字连起来
+    }
+
+    private static boolean asciiWord(char c) {
+        return c < 128 && Character.isLetterOrDigit(c);
+    }
+
+    private static String right(String bracket, Matcher is, LocalDate date) {
+        int open = bracket.charAt(0) == ' ' ? 2 : 1;
+        return bracket.substring(0, open) + name(is, date.getDayOfWeek().getValue()) + bracket.charAt(bracket.length() - 1);
+    }
+
+    /** 这句话说的就是星期：说它写错了；同一天写了两个星期；同一天写了两遍而且在说改动；别处写着日历上对的那个星期。 */
+    private static boolean aboutTheWeekday(String left, String pair, String right, LocalDate date, int year, int said) {
+        int from = left.length();
+        while (from > 0 && "。；;！!？?".indexOf(left.charAt(from - 1)) < 0) from--;
+        String before = PROTOCOL.matcher(left.substring(from)).replaceFirst("");
+        if (FLAGGED.matcher(before).find() || FLAGGED.matcher(right).find() || FLAGGED_AFTER.matcher(right).find()) return true;
+        String sentence = before + pair + right;
+        StringBuilder rest = new StringBuilder();   // 去掉已经跟着日期的那些星期
+        int times = 0, from2 = 0;
+        for (Matcher m = ANY_DATE.matcher(sentence); m.find(); ) {
+            int[] o = parts(m);
+            boolean sameDay = o[1] == date.getMonthValue() && o[2] == date.getDayOfMonth() && (o[0] == 0 || year == 0 || o[0] == year);
+            if (sameDay) times++;
+            Matcher w = NEXT_WEEKDAY.matcher(sentence).region(m.end(), sentence.length());
+            if (!w.lookingAt()) continue;
+            if (sameDay && weekday(w.group(1), w.group(2)) != said) return true;
+            rest.append(sentence, from2, m.end()).append(' ');
+            from2 = w.end();
+        }
+        if (times > 1 && CHANGED.matcher(sentence).find()) return true;
+        rest.append(sentence, from2, sentence.length());
+        for (Matcher w = WEEKDAY.matcher(rest); w.find(); ) if (weekday(w.group(1), w.group(2)) == date.getDayOfWeek().getValue()) return true;
+        return false;
+    }
+
+    /** 到最后一个协议标签为止：标签前面是另一段。<b> 这类排版标签不算，「<b>有误</b>」要看得到。 */
+    private static final Pattern PROTOCOL = Pattern.compile("\\A.*</?(?:final|thinking|artifact|process|tool_\\w+)\\b", Pattern.DOTALL);
+    private static final Pattern NEXT_WEEKDAY = Pattern.compile("(?:\\*\\*)? ?[（(]?(?:[本这這下]{1,2}(?:[个個]|[周週](?=[周週星礼禮]))?|(?i:this|next) )?" + A_WEEKDAY);
+
+    private static boolean fits(int year, int month, int day, int said) {
+        LocalDate d = year == 0 ? null : date(year, month, day);
+        return d != null && d.getDayOfWeek().getValue() == said;
+    }
+
+    /** {@link #SOME_YEAR} 说的是哪一年。 */
+    private static int year(Matcher m, LocalDate today) {
+        return m.group(1) != null ? number(m.group(1)) : today.getYear() + (m.group(2) != null ? -2 : m.group(3) != null ? -1 : m.group(4) != null ? 1 : 2);
     }
 
     private static boolean quoted(String left) {
@@ -284,8 +488,11 @@ public final class WeekdayFix {
     }
 
     private static int weekday(Matcher in) {
-        return in.group("zd") != null ? Math.min("一二三四五六日天".indexOf(in.group("zd")) + 1, 7)
-                : "montuewedthufrisatsun".indexOf(in.group("ew").substring(0, 3).toLowerCase(Locale.ROOT)) / 3 + 1;
+        return weekday(in.group("zd"), in.group("ew"));
+    }
+
+    private static int weekday(String zh, String en) {
+        return zh != null ? Math.min("一二三四五六日天".indexOf(zh) + 1, 7) : "montuewedthufrisatsun".indexOf(en.substring(0, 3).toLowerCase(Locale.ROOT)) / 3 + 1;
     }
 
     /** 沿用原来的字样：周日 → 周一，Sunday → Monday，Sun → Mon。 */

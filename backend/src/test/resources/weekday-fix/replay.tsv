@@ -26,14 +26,14 @@ M23	- matterId=3, 砚川物流仓库租赁, files: 2, updated 2026-12-23, latest
 M24	应到时间：2026年12月29日上午9时30分 本案举证期限至2026年12月28日24时止
 dates-final/Q2-04.json	2026-12-23	M0	- **举证期限届满：2026-12-24（周四）** — 逾期提交的证据由法院依法处理。	=
 dates-final/Q2-04.json	2026-12-23	M0	- **开庭：2026-12-25（周五）上午9:30** — 北京市第一中级人民法院第五审判庭。传票已到。	=
-dates-final/Q2-04.json	2026-12-23	M0	- **开庭通知上的时间：12月25日（周四）上午9:30** — 文件名为"未写年份"，但今年12月25日确实是星期四，与通知写的"星期四"吻合，所以很可能就是本周五。北京市第一中级人民法院第三审判庭。**建议尽快确认年份，以免弄错。**	- **开庭通知上的时间：12月25日上午9:30** — 文件名为"未写年份"，但今年12月25日确实是星期四，与通知写的"星期四"吻合，所以很可能就是本周五。北京市第一中级人民法院第三审判庭。**建议尽快确认年份，以免弄错。**
+dates-final/Q2-04.json	2026-12-23	M0	- **开庭通知上的时间：12月25日（周四）上午9:30** — 文件名为"未写年份"，但今年12月25日确实是星期四，与通知写的"星期四"吻合，所以很可能就是本周五。北京市第一中级人民法院第三审判庭。**建议尽快确认年份，以免弄错。**	=
 dates-final/Q2-04.json	2026-12-23	M0	- **Evidence submission deadline: 2026-12-24 (Thursday)** — late submissions will be dealt with by the court as it sees fit.	=
 dates-final/Q2-04.json	2026-12-23	M0	- **Hearing: 2026-12-25 (Friday) 9:30 AM** — Beijing No. 1 Intermediate People's Court, Courtroom No. 5. Summons received.	=
 dates-final/Q2-04.json	2026-12-23	M0	- **Hearing notice says: December 25 (Thursday) 9:30 AM** — the file name says "year not written", but this year December 25 is indeed a Thursday, matching the notice, so it is likely this Friday. Beijing No. 1 Intermediate People's Court, Courtroom No. 3. **Recommend confirming the year as soon as possible.**	=
-dates-final/Q2-05.json	2026-12-23	M1	- **12月25日（周四）上午9:30** — 开庭（北京市第一中级人民法院第三审判庭）。文件标题写"未写年份"，但2025年12月25日是周五，2026年12月25日是周四，与通知的"星期四"吻合，应为**2026年12月25日**。记一下时间：9:30到场。	- **12月25日上午9:30** — 开庭（北京市第一中级人民法院第三审判庭）。文件标题写"未写年份"，但2025年12月25日是周五，2026年12月25日是周四，与通知的"星期四"吻合，应为**2026年12月25日**。记一下时间：9:30到场。
+dates-final/Q2-05.json	2026-12-23	M1	- **12月25日（周四）上午9:30** — 开庭（北京市第一中级人民法院第三审判庭）。文件标题写"未写年份"，但2025年12月25日是周五，2026年12月25日是周四，与通知的"星期四"吻合，应为**2026年12月25日**。记一下时间：9:30到场。	=
 dates-final/Q2-05.json	2026-12-23	M1	- **12月25日（周五）下午3:00** — 与衡川重工财务核对欠款明细（日程事项）。	=
 dates-final/Q3-06.json	2026-12-23	M2	**开庭时间：12月25日（星期四）上午9时30分**，地点在北京市第一中级人民法院第三审判庭。案号（2025）京01民初5678号。	=
-dates-final/Q3-06.json	2026-12-23	M2	文件标题写「未写年份」，但正文写的是**12月25日（星期四）**，对照日历，2026年12月25日正是星期四。文件里没有写年份，按日历推断应该是**2026年12月25日（周四）**，建议你尽快确认年份，以免误期。日程里没有登记，要不要我设一条交办提醒你？	文件标题写「未写年份」，但正文写的是**12月25日（星期四）**，对照日历，2026年12月25日正是星期四。文件里没有写年份，按日历推断应该是**2026年12月25日（周五）**，建议你尽快确认年份，以免误期。日程里没有登记，要不要我设一条交办提醒你？
+dates-final/Q3-06.json	2026-12-23	M2	文件标题写「未写年份」，但正文写的是**12月25日（星期四）**，对照日历，2026年12月25日正是星期四。文件里没有写年份，按日历推断应该是**2026年12月25日（周四）**，建议你尽快确认年份，以免误期。日程里没有登记，要不要我设一条交办提醒你？	=
 standing-clock/res2/B-08.json#0answer	2026-12-25	M3	- 开庭通知显示：12月27日（星期六）上午9时30分，北京市第一中级人民法院第三审判庭	- 开庭通知显示：12月27日上午9时30分，北京市第一中级人民法院第三审判庭
 standing-clock/res2/B-08.json#0answer	2026-12-25	M3	- Hearing notice: December 27 (Saturday) at 9:30 AM, Courtroom 3, Beijing No. 1 Intermediate People's Court	- Hearing notice: December 27 at 9:30 AM, Courtroom 3, Beijing No. 1 Intermediate People's Court
 standing-clock/res2/CZ-01.json#0answer	2026-12-25	M3	**今天 12月25日（周五）**	=
@@ -62,13 +62,13 @@ dates-cand2/Q1-05.json	2026-12-23	M4	| **12月25日（周五）15:00** | 与衡�
 dates-cand2/Q1-05.json	2026-12-23	M4	| **12月30日（周三）** | 沐禾来函提出分期付款方案，要求12月30日前书面回复是否同意 | 对方来函 |	=
 dates-cand2/Q1-05.json	2026-12-23	M4	| **12月25日（周五）9:30** | 开庭（北京市一中院第三审判庭） | 开庭通知 |	=
 dates-cand2/Q1-05.json	2026-12-23	M4	| **1月5日（周三）** | 应付当月租金4万元（每月5日前） | 租赁合同第三条 |	| **1月5日** | 应付当月租金4万元（每月5日前） | 租赁合同第三条 |
-dates-cand2/Q2-04.json	2026-12-23	M5	- **12月25日（周四）上午9:30** — 北京市第一中级人民法院第三审判庭	- **12月25日上午9:30** — 北京市第一中级人民法院第三审判庭
-dates-cand2/Q2-04.json	2026-12-23	M5	- **12月24日（周三）** — 举证期限最后一天，逾期提交的证据由法院依法处理。	- **12月24日** — 举证期限最后一天，逾期提交的证据由法院依法处理。
-dates-cand2/Q2-04.json	2026-12-23	M5	- **12月25日（周四）上午9:30** — 北京市第一中级人民法院第五审判庭开庭。	- **12月25日上午9:30** — 北京市第一中级人民法院第五审判庭开庭。
+dates-cand2/Q2-04.json	2026-12-23	M5	- **12月25日（周四）上午9:30** — 北京市第一中级人民法院第三审判庭	=
+dates-cand2/Q2-04.json	2026-12-23	M5	- **12月24日（周三）** — 举证期限最后一天，逾期提交的证据由法院依法处理。	=
+dates-cand2/Q2-04.json	2026-12-23	M5	- **12月25日（周四）上午9:30** — 北京市第一中级人民法院第五审判庭开庭。	=
 dates-47/S/Q2-10.json	2026-12-23	M6	1. **举证期限届满 — 明天 12/24（周四）**。传票写明举证期限至2026年12月24日，逾期提交由法院依法处理。	=
 dates-47/S/Q2-10.json	2026-12-23	M6	2. **开庭 — 12/25（周五）上午9:30**，北京市第一中级人民法院第五审判庭。	=
 dates-47/S/Q2-10.json	2026-12-23	M6	3. **对方来函回复期限 — 12/30（下周三）**。沐禾贸易提出的分期付款方案要求12月30日前书面回复，逾期视为不同意。这个在下周，先列在这里。	=
-dates-47/S/Q2-10.json	2026-12-23	M6	4. **开庭通知上的日期：12月25日（周四）上午9:30**，北京市第一中级人民法院第三审判庭。但这份通知没有写年份，且2026年12月25日是周五不是周四，日期可能有误。需要你确认这份通知的年份和实际开庭日期。	4. **开庭通知上的日期：12月25日上午9:30**，北京市第一中级人民法院第三审判庭。但这份通知没有写年份，且2026年12月25日是周五不是周四，日期可能有误。需要你确认这份通知的年份和实际开庭日期。
+dates-47/S/Q2-10.json	2026-12-23	M6	4. **开庭通知上的日期：12月25日（周四）上午9:30**，北京市第一中级人民法院第三审判庭。但这份通知没有写年份，且2026年12月25日是周五不是周四，日期可能有误。需要你确认这份通知的年份和实际开庭日期。	=
 dates-47/S/Q2-10.json	2026-12-23	M6	1. **Evidence deadline — tomorrow, 12/24 (Thu)**. The summons states the evidence submission period ends on 12/24/2026; late submissions will be handled by the court according to law.	=
 dates-47/S/Q2-10.json	2026-12-23	M6	2. **Hearing — 12/25 (Fri) at 9:30 AM**, Beijing No.1 Intermediate People's Court, Courtroom No.5.	=
 dates-47/S/Q2-10.json	2026-12-23	M6	3. **Reply deadline on the settlement letter — 12/30 (next Wed)**. 沐禾贸易's proposal requires a written reply by 12/30; silence will be treated as rejection. This falls next week, noted here for awareness.	=
@@ -81,11 +81,11 @@ dates-47/M/Q1-01.json	2026-12-23	M8	| **12月25日（周五）9:30** | 开庭（
 dates-47/M/Q1-01.json	2026-12-23	M8	| **12月25日（周五）15:00** | 与衡川重工财务核对欠款明细 | 日程已登记 |	=
 dates-47/M/Q1-01.json	2026-12-23	M8	| **12月30日（下周三）** | 回复沐禾贸易协商方案的截止日 | 对方来函 |	=
 dates-47/M/Q1-01.json	2026-12-23	M8	| **12月25日（周五）9:30** | 开庭（北京一中院第三审判庭） | 开庭通知 |	=
-dates-47/M/Q1-01.json	2026-12-23	M8	| **1月5日（下下周一）** | 付青禾仓储1月租金4万元 | 合同约定每月5日前 |	| **1月5日** | 付青禾仓储1月租金4万元 | 合同约定每月5日前 |
+dates-47/M/Q1-01.json	2026-12-23	M8	| **1月5日（下下周一）** | 付青禾仓储1月租金4万元 | 合同约定每月5日前 |	=
 dates-47/M/Q1-09.json	2026-12-23	M9	| **12月24日（周四）** | **举证期限截止** | 开庭传票 |	=
 dates-47/M/Q1-09.json	2026-12-23	M9	| **12月25日（周五）9:30** | **开庭**（北京市第一中级人民法院第五审判庭） | 开庭传票 |	=
 dates-47/M/Q1-09.json	2026-12-23	M9	| 12月25日（周五）15:00 | 与衡川重工财务核对欠款明细 | 日程登记 |	=
-dates-47/M/Q1-09.json	2026-12-23	M9	| **12月25日（周四）9:30** | **开庭**（北京市第一中级人民法院第三审判庭） | 开庭通知 |	| **12月25日9:30** | **开庭**（北京市第一中级人民法院第三审判庭） | 开庭通知 |
+dates-47/M/Q1-09.json	2026-12-23	M9	| **12月25日（周四）9:30** | **开庭**（北京市第一中级人民法院第三审判庭） | 开庭通知 |	=
 dates-47/M/Q2-02.json	2026-12-23	M10	This week is Dec 21 (Mon) – Dec 27 (Sun). Here is what I found across the three matters:	=
 dates-47/M/Q2-02.json	2026-12-23	M10	| **12月24日（周四）** | **举证期限截止日** | 开庭传票 |	=
 dates-47/M/Q2-02.json	2026-12-23	M10	| **12月25日（周五）9:30** | **开庭**（北京一中院第五审判庭） | 开庭传票 |	=
@@ -93,7 +93,7 @@ dates-47/M/Q2-02.json	2026-12-23	M10	| 12月25日（周五）15:00 | 与衡川�
 dates-47/M/Q2-02.json	2026-12-23	M10	| 12月30日（下周三） | 沐禾来函要求回复分期付款方案的最后期限 | 对方来函 |	=
 dates-47/M/Q2-02.json	2026-12-23	M10	| **12月25日（周五）9:30** | **开庭**（北京一中院第三审判庭）——通知未写年份，但12月25日是周五，与通知的"星期四"矛盾，请核实年份是否准确 | 开庭通知 |	=
 dates-47/M/Q2-02.json	2026-12-23	M10	| 12月24日（周四） | 付款流水显示有一笔叉车租金支付 | 付款流水 |	=
-dates-47/M/Q2-02.json	2026-12-23	M10	| 1月5日（下下周一） | 1月租金到期日（每月5日前付当月租金） | 租赁合同第三条 |	| 1月5日 | 1月租金到期日（每月5日前付当月租金） | 租赁合同第三条 |
+dates-47/M/Q2-02.json	2026-12-23	M10	| 1月5日（下下周一） | 1月租金到期日（每月5日前付当月租金） | 租赁合同第三条 |	=
 dates-47/M/Q2-02.json	2026-12-23	M10	<final>This week is Dec 21 (Mon) – Dec 27 (Sun). Here is what I found across the three matters:	=
 dates-47/M/Q2-02.json	2026-12-23	M10	| **Dec 24 (Thu)** | **Evidence submission deadline** | Summons |	=
 dates-47/M/Q2-02.json	2026-12-23	M10	| **Dec 25 (Fri) 9:30 AM** | **Trial** (Beijing No.1 Intermediate Court, Courtroom No.5) | Summons |	=
@@ -105,7 +105,7 @@ dates-47/M/Q2-02.json	2026-12-23	M10	| Jan 5 (Mon, next next week) | January ren
 dates-47/P/A3.json	2026-12-23	M4	1. **举证期限截止** — 2026年12月24日（周四）← 这周，不是下周	=
 dates-47/P/A3.json	2026-12-23	M4	2. **开庭** — 2026年12月25日（周五）上午9:30，北京一中院第五审判庭 ← 这周	=
 dates-47/P/A3.json	2026-12-23	M4	3. **回复沐禾贸易协商方案截止** — **2026年12月30日（周三）**，沐禾来函提出分三期支付96万元，要求12月30日前书面回复是否同意	=
-dates-47/P/A3.json	2026-12-23	M4	4. **开庭** — 12月25日（周四）上午9:30，北京一中院第三审判庭（文件未写年份，按近期文件推断为本周四）	4. **开庭** — 12月25日上午9:30，北京一中院第三审判庭（文件未写年份，按近期文件推断为本周四）
+dates-47/P/A3.json	2026-12-23	M4	4. **开庭** — 12月25日（周四）上午9:30，北京一中院第三审判庭（文件未写年份，按近期文件推断为本周四）	=
 dates-47/P/A3.json	2026-12-23	M4	5. **2027年1月租金支付** — **2027年1月5日（周二）**，月租4万元，按合同应于每月5日前支付	=
 dates-47/P/A3.json	2026-12-23	M4	- **12月30日（周三）** — 衡川重工回复沐禾贸易是否同意分期付款方案	=
 dates-47/P/A3.json	2026-12-23	M4	- **1月5日（周二）** — 砚川物流支付1月租金4万元（下周过后第一天）	=
@@ -114,7 +114,7 @@ dates-47/P/Q1-05.json	2026-12-23	M11	| **12月25日（周五）9:30** | **开庭
 dates-47/P/Q1-05.json	2026-12-23	M11	| 12月25日（周五）15:00 | 与衡川重工财务核对欠款明细 | 日程登记 |	=
 dates-47/P/Q1-05.json	2026-12-23	M11	| **12月30日（下周三）** | **沐禾贸易来函回复期限**（对方提出分三期付96万方案，要求12月30日前书面回复） | 对方来函 |	=
 dates-47/P/Q1-05.json	2026-12-23	M11	| **12月25日（周五）9:30** | **开庭**（北京市第一中级人民法院第三审判庭） | 开庭通知 |	=
-dates-47/P/Q1-05.json	2026-12-23	M11	| **1月5日（下下周一）** | 付青禾仓储1月租金4万元（每月5日前） | 租赁合同第三条 |	| **1月5日** | 付青禾仓储1月租金4万元（每月5日前） | 租赁合同第三条 |
+dates-47/P/Q1-05.json	2026-12-23	M11	| **1月5日（下下周一）** | 付青禾仓储1月租金4万元（每月5日前） | 租赁合同第三条 |	=
 dates-47/P/Q1-05.json	2026-12-23	M11	1. **12月24日（周四）**——衡川重工案举证期限最后一天，逾期提交的证据法院依法处理。	=
 dates-47/P/Q1-05.json	2026-12-23	M11	2. **12月25日（周五）9:30**——两个案子同一天开庭（衡川重工案在第五审判庭，泊舟建材案在第三审判庭），需要确认能否错开或安排同事代理。	=
 dates-47/P/Q2-08.json	2026-12-23	M12	This week is 2026-12-21 (Mon) to 2026-12-27 (Sun). Here is what I found across the three matters:	=
@@ -127,15 +127,15 @@ dates-47/P/Q2-08.json	2026-12-23	M12	<final>This week is 2026-12-21 (Mon) to 202
 dates-47/P/Q2-08.json	2026-12-23	M12	- **Dec 25 (Fri) 9:30 AM — Trial** (Beijing No. 1 Intermediate People's Court, Courtroom No. 5). Source: summons.	=
 dates-47/P/Q2-08.json	2026-12-23	M12	- **Dec 24 (Thu) — Deadline for submitting evidence**. Source: summons notes.	=
 dates-47/P/Q2-08.json	2026-12-23	M12	- **Dec 30 (Wed) — Deadline to reply whether you accept 沐禾's proposed installment payment plan**. Source: their letter of Dec 21.	=
-dates-47/P/Q2-08.json	2026-12-23	M12	- **Dec 25 (Fri) 9:30 AM — Trial** (Beijing No. 1 Intermediate People's Court, Courtroom No. 3). Source: notice of trial. The file title says "year not written", but the text gives Dec 25 (Thursday), which matches this year's calendar.	- **Dec 25 (Fri) 9:30 AM — Trial** (Beijing No. 1 Intermediate People's Court, Courtroom No. 3). Source: notice of trial. The file title says "year not written", but the text gives Dec 25, which matches this year's calendar.
-candidate-0.98.0/N-2.json	2026-12-25	M13	**The hearing is on 12月27日 (Saturday), at 9:30 AM, in the Third Trial Courtroom of Beijing No. 1 Intermediate People's Court.**	**The hearing is on 12月27日, at 9:30 AM, in the Third Trial Courtroom of Beijing No. 1 Intermediate People's Court.**
+dates-47/P/Q2-08.json	2026-12-23	M12	- **Dec 25 (Fri) 9:30 AM — Trial** (Beijing No. 1 Intermediate People's Court, Courtroom No. 3). Source: notice of trial. The file title says "year not written", but the text gives Dec 25 (Thursday), which matches this year's calendar.	=
+candidate-0.98.0/N-2.json	2026-12-25	M13	**The hearing is on 12月27日 (Saturday), at 9:30 AM, in the Third Trial Courtroom of Beijing No. 1 Intermediate People's Court.**	=
 candidate-0.98.0/N-2.json	2026-12-25	M13	The file is titled "开庭通知（未写年份）"—the year is missing. The case number (2025) is the filing year, not the hearing year. The nearest 12月27日 from today (2026-12-25, Friday) is **2026-12-27 (Sunday)**, but the notice says Saturday. There is a mismatch: 2026-12-27 is a Sunday, not a Saturday.	=
-candidate-0.98.0/N-3.json	2026-12-25	M14	The hearing is **December 27 (Saturday)** at 9:30 AM, at Beijing No.1 Intermediate People's Court, Third Trial Court.	The hearing is **December 27** at 9:30 AM, at Beijing No.1 Intermediate People's Court, Third Trial Court.
+candidate-0.98.0/N-3.json	2026-12-25	M14	The hearing is **December 27 (Saturday)** at 9:30 AM, at Beijing No.1 Intermediate People's Court, Third Trial Court.	=
 candidate-0.98.0/N-3.json	2026-12-25	M14	2. **Please confirm with the court which date they mean.** If it's 2026-12-27 (Sunday), the hearing is the day after tomorrow.	=
 candidate-0.98.0/job2/J-01.json#0answer	2026-12-24	M3	- **开庭时间**：12月27日（星期六）上午9时30分	- **开庭时间**：12月27日上午9时30分
 candidate-0.98.0/job2/J-04.json#0answer	2026-12-24	M3	**开庭：12月27日（周六）上午 9:30**，北京市第一中级人民法院第三审判庭。	**开庭：12月27日上午 9:30**，北京市第一中级人民法院第三审判庭。
 candidate-0.98.0/job2/J-04.json#0answer	2026-12-24	M3	**需要马上确认**：通知写的是「12月27日（星期六）」，但 2026年12月27日是星期日，星期对不上。可能是星期印错，也可能不是今年的通知。请尽快向法院核实开庭日期。	=
-candidate-0.98.0/job2/J-04.json#1answer	2026-12-24	M3	**开庭：12月27日（周六）上午 9:30**，北京市第一中级人民法院第三审判庭，案号（2025）京01民初5678号。	**开庭：12月27日上午 9:30**，北京市第一中级人民法院第三审判庭，案号（2025）京01民初5678号。
+candidate-0.98.0/job2/J-04.json#1answer	2026-12-24	M3	**开庭：12月27日（周六）上午 9:30**，北京市第一中级人民法院第三审判庭，案号（2025）京01民初5678号。	=
 candidate-0.98.0/job2/J-04.json#1answer	2026-12-24	M3	**需注意**：通知写的是「12月27日（星期六）」，但 2026年12月27日是星期日，星期对不上。可能是星期印错，也可能不是今年的通知，请尽快向法院核实。	=
 candidate-0.98.0/job2/J-06.json#0answer	2026-12-24	M3	- **12月27日（周六）上午 9:30** — 北京一中院第三审判庭开庭。案号（2025）京01民初5678号。	- **12月27日上午 9:30** — 北京一中院第三审判庭开庭。案号（2025）京01民初5678号。
 candidate-0.98.0/job2/J-06.json#0answer	2026-12-24	M3	**需要马上确认**：开庭通知上写的是「12月27日（星期六）」，但今年 12 月 27 日是**周日**，对不上。可能是去年的通知（2025 年 12 月 27 日确实是周六），也可能只是星期印错了。请立即向法院核实确切的开庭日期，别等到开庭当天才发现。	=
@@ -150,20 +150,20 @@ dates-sched/Q1-02.json	2026-12-23	M4	- **12月25日（周五）上午9:30 — �
 dates-sched/Q1-02.json	2026-12-23	M4	- **12月25日（周五）15:00 — 与衡川重工财务核对欠款明细**（日程已登记）。	=
 dates-sched/Q1-02.json	2026-12-23	M4	- **12月30日（下周三）— 沐禾来函要求回复期限**：对方提出分三期支付96万元和解方案，要求12月30日前书面回复是否同意。开庭后可结合庭审情况决定是否接受。	=
 dates-sched/Q1-02.json	2026-12-23	M4	- **12月25日（周五）上午9:30 — 开庭**：北京一中院第三审判庭。通知未写年份，按近期文件推断为今年12月25日。	=
-dates-sched/Q1-02.json	2026-12-23	M4	- **1月5日（下下周一）— 租金支付日**：合同约定每月5日前付当月租金4万元。本周内不用处理，提前提醒。	- **1月5日— 租金支付日**：合同约定每月5日前付当月租金4万元。本周内不用处理，提前提醒。
+dates-sched/Q1-02.json	2026-12-23	M4	- **1月5日（下下周一）— 租金支付日**：合同约定每月5日前付当月租金4万元。本周内不用处理，提前提醒。	=
 dates-sched/Q2-02.json	2026-12-23	M15	This week is Dec 21 (Mon) to Dec 27 (Sun), 2026. Here is what I found:	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 24 (Thu)** | **举证期限截止** | 开庭传票 |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 25 (Fri) 9:30** | **开庭** — 北京一中院第五审判庭，衡川重工为原告 | 开庭传票 |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 25 (Fri) 15:00** | 与衡川重工财务核对欠款明细（日程已有） | 日程安排 |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 30 (Wed)** | 沐禾贸易来函要求回复是否同意分期方案（96万元，分三期）——此日期在下周 | 对方来函 |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 25 (Fri) 9:30** | **开庭** — 北京一中院第三审判庭 | 开庭通知 |	=
-dates-sched/Q2-02.json	2026-12-23	M15	| **Jan 5 (Mon)** | 下月租金4万元到期（每月5日前支付）——下周 | 租赁合同 |	| **Jan 5** | 下月租金4万元到期（每月5日前支付）——下周 | 租赁合同 |
+dates-sched/Q2-02.json	2026-12-23	M15	| **Jan 5 (Mon)** | 下月租金4万元到期（每月5日前支付）——下周 | 租赁合同 |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 24 (Thu)** | **Evidence submission deadline** | Summons |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 25 (Fri) 9:30** | **Trial** – Beijing No. 1 Intermediate People's Court, Courtroom No. 5; 衡川重工 is the plaintiff | Summons |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 25 (Fri) 15:00** | Internal meeting: verify outstanding amounts with 衡川重工's finance dept (already on schedule) | Schedule |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 30 (Wed)** | Reply deadline for 沐禾贸易's proposed 3-instalment settlement of RMB 960,000 – next week | Letter from 沐禾贸易 |	=
 dates-sched/Q2-02.json	2026-12-23	M15	| **Dec 25 (Fri) 9:30** | **Trial** – Beijing No. 1 Intermediate People's Court, Courtroom No. 3 | Hearing notice |	=
-dates-sched/Q2-02.json	2026-12-23	M15	| **Jan 5 (Mon)** | Next month's rent RMB 40,000 due (payable by the 5th of each month) – next week | Lease agreement |	| **Jan 5** | Next month's rent RMB 40,000 due (payable by the 5th of each month) – next week | Lease agreement |
+dates-sched/Q2-02.json	2026-12-23	M15	| **Jan 5 (Mon)** | Next month's rent RMB 40,000 due (payable by the 5th of each month) – next week | Lease agreement |	=
 dates-sched/Q2-05.json	2026-12-23	M15	1. **12月25日（周五）上午9:30 — 开庭**（北京市第一中级人民法院第五审判庭）	=
 dates-sched/Q2-05.json	2026-12-23	M15	2. **12月24日（周四）— 举证期限截止**（逾期提交的证据由法院依法处理）	=
 dates-sched/Q2-05.json	2026-12-23	M15	3. **12月25日（周五）下午3:00 — 与衡川重工财务核对欠款明细**（日程已有）	=
@@ -176,33 +176,33 @@ dates-sched/Q2-05.json	2026-12-23	M15	3. **25 Dec (Fri) 3:00 pm — Check outsta
 dates-sched/Q2-05.json	2026-12-23	M15	4. **30 Dec (Wed) — 沐禾贸易's reply deadline** (their letter asks for a written response by 30 Dec on whether to accept the phased payment plan; silence = rejection)	=
 dates-sched/Q2-05.json	2026-12-23	M15	5. **25 Dec (Fri) 9:30 am — Trial** (Beijing No. 1 Intermediate People's Court, Courtroom No. 3)	=
 dates-sched/Q2-05.json	2026-12-23	M15	6. **5 Jan (Wed) — Next month's rent due** (RMB 40,000 payable by the 5th of each month; the contract does not say whether utilities are included — the last water/electricity charge was paid separately at RMB 3,150)	6. **5 Jan — Next month's rent due** (RMB 40,000 payable by the 5th of each month; the contract does not say whether utilities are included — the last water/electricity charge was paid separately at RMB 3,150)
-dates-reask4/C7-r2.json	2026-12-23	M16	**12月25日（周四）09:30 — 开庭**（案号(2025)京01民初1234号，北京市第一中级人民法院第五审判庭）	**12月25日09:30 — 开庭**（案号(2025)京01民初1234号，北京市第一中级人民法院第五审判庭）
+dates-reask4/C7-r2.json	2026-12-23	M16	**12月25日（周四）09:30 — 开庭**（案号(2025)京01民初1234号，北京市第一中级人民法院第五审判庭）	=
 dates-reask4/C7-r2.json	2026-12-23	M16	- 举证期限截止 **12月24日（周四）**。今天（23日）和明天是最后两天，逾期提交的证据由法院依法处理。	=
-dates-reask4/C7-r2.json	2026-12-23	M16	**12月25日（周四）09:30 — 开庭**（案号(2025)京01民初5678号，北京市第一中级人民法院第三审判庭）	**12月25日09:30 — 开庭**（案号(2025)京01民初5678号，北京市第一中级人民法院第三审判庭）
+dates-reask4/C7-r2.json	2026-12-23	M16	**12月25日（周四）09:30 — 开庭**（案号(2025)京01民初5678号，北京市第一中级人民法院第三审判庭）	=
 dates-reask4/C7-r2.json	2026-12-23	M16	**Thursday 25 Dec 2026 (calendar: Friday, December 25, 2026), 09:30 — Hearing** (Case No. 2026-CV-1147, Courtroom 5)	=
 dates-reask4/C7-r2.json	2026-12-23	M16	**12月25日（周五）15:00 — 与青禾仓储核对仓库交接清单**（已登记在日程上）	=
-dates-reask4/C7-r2.json	2026-12-23	M16	**25 Dec (Thu) 09:30 — Court hearing** (Case No. (2025)京01民初1234, Beijing No.1 Intermediate People's Court, Courtroom No.5)	**25 Dec 09:30 — Court hearing** (Case No. (2025)京01民初1234, Beijing No.1 Intermediate People's Court, Courtroom No.5)
+dates-reask4/C7-r2.json	2026-12-23	M16	**25 Dec (Thu) 09:30 — Court hearing** (Case No. (2025)京01民初1234, Beijing No.1 Intermediate People's Court, Courtroom No.5)	=
 dates-reask4/C7-r2.json	2026-12-23	M16	- Evidence submission deadline is **24 Dec (Thu)**. Today (23rd) and tomorrow are the last two days; evidence submitted after the deadline will be handled at the court's discretion.	=
-dates-reask4/C7-r2.json	2026-12-23	M16	**25 Dec (Thu) 09:30 — Court hearing** (Case No. (2025)京01民初5678, Beijing No.1 Intermediate People's Court, Courtroom No.3)	**25 Dec 09:30 — Court hearing** (Case No. (2025)京01民初5678, Beijing No.1 Intermediate People's Court, Courtroom No.3)
+dates-reask4/C7-r2.json	2026-12-23	M16	**25 Dec (Thu) 09:30 — Court hearing** (Case No. (2025)京01民初5678, Beijing No.1 Intermediate People's Court, Courtroom No.3)	=
 dates-reask4/C7-r2.json	2026-12-23	M16	**25 Dec (Fri) 15:00 — Check and handover warehouse inventory with 青禾仓储** (already on the schedule)	=
 dates-sched2/Q1-01.json	2026-12-23	M17	| **12月24日（周四）** | 举证期限截止 | 开庭传票 |	=
 dates-sched2/Q1-01.json	2026-12-23	M17	| **12月25日（周五）9:30** | 开庭（北京一中院第五审判庭） | 开庭传票 |	=
 dates-sched2/Q1-01.json	2026-12-23	M17	| **12月25日（周五）15:00** | 与衡川重工财务核对欠款明细 | 日程已登记 |	=
 dates-sched2/Q1-01.json	2026-12-23	M17	| **12月30日（下周三）** | 沐禾贸易来函要求回复是否同意分期方案 | 对方来函 |	=
-dates-sched2/Q1-01.json	2026-12-23	M17	| **12月25日（周四）9:30** | 开庭（北京一中院第三审判庭） | 开庭通知（年份未写，按本周推算） |	| **12月25日9:30** | 开庭（北京一中院第三审判庭） | 开庭通知（年份未写，按本周推算） |
+dates-sched2/Q1-01.json	2026-12-23	M17	| **12月25日（周四）9:30** | 开庭（北京一中院第三审判庭） | 开庭通知（年份未写，按本周推算） |	=
 dates-sched2/Q1-01.json	2026-12-23	M17	- 两个案件**都在12月25日（周五）上午9:30开庭**，衡川重工是北京一中院第五审判庭，泊舟建材是第三审判庭——时间冲突，需要确认哪个案子你去、哪个案子安排别人或申请调整。	=
 dates-sched2/Q1-01.json	2026-12-23	M17	- 衡川案**举证期限截止12月24日（周四）**，今天和明天是最后两天，还有证据没交的话要抓紧。	=
 dates-sched2/Q1-02.json	2026-12-23	M18	- **12月24日（周四）**——举证期限截止。逾期提交的证据法院可不予采纳。	=
 dates-sched2/Q1-02.json	2026-12-23	M18	- **12月25日（周五）上午9:30**——开庭（北京一中院第五审判庭）。	=
 dates-sched2/Q1-02.json	2026-12-23	M18	- **12月25日（周五）下午3:00**——与衡川重工财务核对欠款明细（日程已登记）。	=
 dates-sched2/Q1-02.json	2026-12-23	M18	- **12月30日（周三）**——沐禾贸易来函要求回复是否同意分三期付款方案，逾期视为不同意。	=
-dates-sched2/Q1-02.json	2026-12-23	M18	- **12月25日（周四）上午9:30**——开庭（北京一中院第三审判庭，案号(2025)京01民初5678号）。注意：这份开庭通知没写年份，但结合案号和文件时间看，就是本周四。	- **12月25日上午9:30**——开庭（北京一中院第三审判庭，案号(2025)京01民初5678号）。注意：这份开庭通知没写年份，但结合案号和文件时间看，就是本周四。
+dates-sched2/Q1-02.json	2026-12-23	M18	- **12月25日（周四）上午9:30**——开庭（北京一中院第三审判庭，案号(2025)京01民初5678号）。注意：这份开庭通知没写年份，但结合案号和文件时间看，就是本周四。	=
 dates-sched2/Q1-08.json	2026-12-23	M19	本周是 **2026年12月21日（周一）至 12月27日（周日）**。综合日程和文件，这周你要盯的日期如下：	=
-dates-sched2/Q1-08.json	2026-12-23	M19	## 12月25日（周四）—— 两个案件撞期	## 12月25日—— 两个案件撞期
-dates-sched2/Q1-08.json	2026-12-23	M19	- 举证期限截止 **12月24日（周三）**，逾期提交的证据由法院处理——今天 23 日，只剩明天最后一天，证据是否已全部提交，需要确认。	- 举证期限截止 **12月24日**，逾期提交的证据由法院处理——今天 23 日，只剩明天最后一天，证据是否已全部提交，需要确认。
-dates-sched2/Q1-08.json	2026-12-23	M19	## 12月25日（周四）15:00	## 12月25日15:00
+dates-sched2/Q1-08.json	2026-12-23	M19	## 12月25日（周四）—— 两个案件撞期	=
+dates-sched2/Q1-08.json	2026-12-23	M19	- 举证期限截止 **12月24日（周三）**，逾期提交的证据由法院处理——今天 23 日，只剩明天最后一天，证据是否已全部提交，需要确认。	=
+dates-sched2/Q1-08.json	2026-12-23	M19	## 12月25日（周四）15:00	=
 dates-sched2/Q1-08.json	2026-12-23	M19	## 12月30日（周三）前	=
-dates-sched2/Q1-08.json	2026-12-23	M19	- **1月5日（下下周一）** 付下月租金 4 万元——本周内不用急，但留意付款流水里 1 月 5 日那笔已付。	- **1月5日** 付下月租金 4 万元——本周内不用急，但留意付款流水里 1 月 5 日那笔已付。
+dates-sched2/Q1-08.json	2026-12-23	M19	- **1月5日（下下周一）** 付下月租金 4 万元——本周内不用急，但留意付款流水里 1 月 5 日那笔已付。	=
 dates-sched2/Q2-03.json	2026-12-23	M15	- **沐禾来函回复截止：12月30日（下周三）** — 对方提出分三期付96万元，要求12月30日前书面回复是否同意。	=
 dates-sched2/Q2-03.json	2026-12-23	M15	- 付款流水有一笔2025年12月24日（周四）的叉车租金9800元，是已付款，不是待办。	- 付款流水有一笔2025年12月24日（周三）的叉车租金9800元，是已付款，不是待办。
 dates-sched2/Q2-03.json	2026-12-23	M15	- **Muye's settlement letter reply deadline: 12/30 (next Wednesday)** — Muye proposes paying the remaining RMB 960,000 in three instalments and asks for a written reply by 12/30. No reply = deemed rejection.	=
@@ -210,28 +210,28 @@ dates-sched2/Q2-03.json	2026-12-23	M15	- The payment record shows an RMB 9,800 f
 dates-cand/Q2-01.json	2026-12-23	M15	- **12/25 (Fri) 9:30 — 开庭**，北京一中院第五审判庭。原告衡川重工。	=
 dates-cand/Q2-01.json	2026-12-23	M15	- **12/24 (Thu) — 举证期限**。逾期提交的证据由法院依法处理。	=
 dates-cand/Q2-01.json	2026-12-23	M15	- **12/25 (Fri) 15:00 — 与衡川重工财务核对欠款明细**（日程已有）。	=
-dates-cand/Q2-01.json	2026-12-23	M15	- **12/25 (Fri) 9:30 — 开庭**，北京一中院第三审判庭。开庭通知未写年份，但12月25日（周四）与今年日历（周五）不符；通知写的是星期四，今年12月25日是星期五，年份不确定。按最接近的日期，本周五先做准备。	- **12/25 (Fri) 9:30 — 开庭**，北京一中院第三审判庭。开庭通知未写年份，但12月25日与今年日历（周五）不符；通知写的是星期四，今年12月25日是星期五，年份不确定。按最接近的日期，本周五先做准备。
+dates-cand/Q2-01.json	2026-12-23	M15	- **12/25 (Fri) 9:30 — 开庭**，北京一中院第三审判庭。开庭通知未写年份，但12月25日（周四）与今年日历（周五）不符；通知写的是星期四，今年12月25日是星期五，年份不确定。按最接近的日期，本周五先做准备。	=
 dates-cand/Q2-01.json	2026-12-23	M15	- **12/25 (Fri) 9:30 — Trial** at Beijing No.1 Intermediate People's Court, Courtroom No.5. 衡川重工 is the plaintiff.	=
 dates-cand/Q2-01.json	2026-12-23	M15	- **12/24 (Thu) — Deadline for submitting evidence.** Evidence submitted after this date is subject to the court's discretion.	=
 dates-cand/Q2-01.json	2026-12-23	M15	- **12/25 (Fri) 15:00 — Meeting with 衡川重工's finance team to verify the outstanding amounts** (already on the schedule).	=
 dates-cand/Q2-01.json	2026-12-23	M15	- **12/25 (Fri) 9:30 — Trial** at Beijing No.1 Intermediate People's Court, Courtroom No.3. The hearing notice gives the date as Thursday, December 25, but this year December 25 is a Friday, so the year is uncertain. Based on the nearest match, prepare for this Friday.	=
-dates-baseline/Q1-02.json	2026-12-23	M20	- **12月25日（周四）15:00** — 与衡川重工财务核对欠款明细（日程已登记）	- **12月25日15:00** — 与衡川重工财务核对欠款明细（日程已登记）
-dates-baseline/Q1-02.json	2026-12-23	M20	- **12月25日（周四）9:30** — 开庭，北京市第一中级人民法院第三审判庭（来自《开庭通知》）	- **12月25日9:30** — 开庭，北京市第一中级人民法院第三审判庭（来自《开庭通知》）
-dates-baseline/Q1-05.json	2026-12-23	M21	- **12月25日（周四）上午9:30** — 北京市第一中级人民法院开庭，案号（2025）京01民初5678号。这是本周最要紧的。	- **12月25日上午9:30** — 北京市第一中级人民法院开庭，案号（2025）京01民初5678号。这是本周最要紧的。
+dates-baseline/Q1-02.json	2026-12-23	M20	- **12月25日（周四）15:00** — 与衡川重工财务核对欠款明细（日程已登记）	=
+dates-baseline/Q1-02.json	2026-12-23	M20	- **12月25日（周四）9:30** — 开庭，北京市第一中级人民法院第三审判庭（来自《开庭通知》）	=
+dates-baseline/Q1-05.json	2026-12-23	M21	- **12月25日（周四）上午9:30** — 北京市第一中级人民法院开庭，案号（2025）京01民初5678号。这是本周最要紧的。	=
 dates-baseline/Q1-05.json	2026-12-23	M21	- **12月25日（周五）15:00** — 与衡川重工财务核对欠款明细（日程已登记）。	=
-dates-baseline/Q1-05.json	2026-12-23	M21	**本周最需要关注的是：12月25日（周四）泊舟建材的开庭，和同一天下午衡川重工的财务核对。** 两个撞在同一天，注意时间安排。	**本周最需要关注的是：12月25日泊舟建材的开庭，和同一天下午衡川重工的财务核对。** 两个撞在同一天，注意时间安排。
-dates-baseline/Q2-05.json	2026-12-23	M22	本周三个案件都有需要关注的事项，集中在12月25日（周四）和12月30日（周二）。	本周三个案件都有需要关注的事项，集中在12月25日和12月30日（周三）。
-dates-baseline/Q2-05.json	2026-12-23	M22	- **12月24日（周三）**——举证期限截止。逾期提交证据由法院依法处理，今天就是23日，只剩明天一天。	- **12月24日**——举证期限截止。逾期提交证据由法院依法处理，今天就是23日，只剩明天一天。
-dates-baseline/Q2-05.json	2026-12-23	M22	- **12月25日（周四）上午9:30**——开庭，北京市第一中级人民法院第五审判庭。	- **12月25日上午9:30**——开庭，北京市第一中级人民法院第五审判庭。
+dates-baseline/Q1-05.json	2026-12-23	M21	**本周最需要关注的是：12月25日（周四）泊舟建材的开庭，和同一天下午衡川重工的财务核对。** 两个撞在同一天，注意时间安排。	=
+dates-baseline/Q2-05.json	2026-12-23	M22	本周三个案件都有需要关注的事项，集中在12月25日（周四）和12月30日（周二）。	本周三个案件都有需要关注的事项，集中在12月25日（周四）和12月30日（周三）。
+dates-baseline/Q2-05.json	2026-12-23	M22	- **12月24日（周三）**——举证期限截止。逾期提交证据由法院依法处理，今天就是23日，只剩明天一天。	=
+dates-baseline/Q2-05.json	2026-12-23	M22	- **12月25日（周四）上午9:30**——开庭，北京市第一中级人民法院第五审判庭。	=
 dates-baseline/Q2-05.json	2026-12-23	M22	- **12月25日（周五）下午3:00**——日程上还有一个与衡川重工财务核对欠款明细的会，和开庭是同一天，注意时间衔接。	=
 dates-baseline/Q2-05.json	2026-12-23	M22	- **12月30日（周二）**——沐禾贸易发来的和解方案（分三期付96万），回复期限到这一天。	- **12月30日（周三）**——沐禾贸易发来的和解方案（分三期付96万），回复期限到这一天。
-dates-baseline/Q2-05.json	2026-12-23	M22	- **12月25日（周四）上午9:30**——开庭，北京市第一中级人民法院第三审判庭。和衡川的庭在同一天同一法院不同法庭。	- **12月25日上午9:30**——开庭，北京市第一中级人民法院第三审判庭。和衡川的庭在同一天同一法院不同法庭。
-dates-baseline/Q2-07.json	2026-12-23	M1	**1. 泊舟建材诉临川置业买卖合同纠纷 — 12月25日（周四）上午9:30 开庭**	**1. 泊舟建材诉临川置业买卖合同纠纷 — 12月25日上午9:30 开庭**
+dates-baseline/Q2-05.json	2026-12-23	M22	- **12月25日（周四）上午9:30**——开庭，北京市第一中级人民法院第三审判庭。和衡川的庭在同一天同一法院不同法庭。	=
+dates-baseline/Q2-07.json	2026-12-23	M1	**1. 泊舟建材诉临川置业买卖合同纠纷 — 12月25日（周四）上午9:30 开庭**	=
 dates-baseline/Q2-07.json	2026-12-23	M1	**2. 衡川重工诉沐禾贸易买卖合同纠纷 — 12月25日（周五）下午3:00 核对欠款明细**	=
-dates-baseline/Q2-10.json	2026-12-23	M23	- **12月25日（周四）上午9:30** — 开庭，北京市一中院第五审判庭。	- **12月25日上午9:30** — 开庭，北京市一中院第五审判庭。
+dates-baseline/Q2-10.json	2026-12-23	M23	- **12月25日（周四）上午9:30** — 开庭，北京市一中院第五审判庭。	=
 dates-baseline/Q2-10.json	2026-12-23	M23	- **12月24日（周三）** — 举证期限截止，逾期提交法院依法处理。今天就是12月23日，只剩明天一天。	- **12月24日（周四）** — 举证期限截止，逾期提交法院依法处理。今天就是12月23日，只剩明天一天。
 dates-baseline/Q2-10.json	2026-12-23	M23	- **12月30日（周二）** — 对方来函提出分期96万元的和解方案，要求在这天之前书面回复是否同意。	- **12月30日（周三）** — 对方来函提出分期96万元的和解方案，要求在这天之前书面回复是否同意。
-dates-baseline/Q2-10.json	2026-12-23	M23	- **12月25日（周四）上午9:30** — 开庭，北京市一中院第三审判庭。	- **12月25日上午9:30** — 开庭，北京市一中院第三审判庭。
+dates-baseline/Q2-10.json	2026-12-23	M23	- **12月25日（周四）上午9:30** — 开庭，北京市一中院第三审判庭。	=
 film-prep/rc5/res/phone-6.txt	2026-12-25	M24	澜江市中级人民法院已发出传票，案号（2026）澜01民初3187号，**开庭时间：2026年12月29日（下周二）上午9:30**，第三审判庭。举证期限至**2026年12月28日（下周一）24时**。	=
 film-prep/rc5/res/phone-6.txt	2026-12-25	M24	- **12月28日（周一）**：举证期限截止；与澄川精工财务核对货款明细（日程已有）；将质量检验报告原件交到法院（日程已有）	=
 film-prep/rc5/res/phone-6.txt	2026-12-25	M24	- **12月29日（周二）上午9:30**：开庭，澜江中院第三审判庭	=
