@@ -90,11 +90,18 @@ try {
     }
   }
   // Cmd+S on a dirty editor exports straight away; a clean one settles first (LibreOfficeEditor.runFlush)
-  const saveIfDirty = async () => {
+  // cellOpen: the cell is still being typed into, so the engine must answer CELL_EDIT_NOT_ENDED, not settled
+  // (#2657 second block, failure 2: a clean sheet would otherwise look saved without the typed input)
+  const saveIfDirty = async (cellOpen = false) => {
     if (await dirty()) { await save(); return }
     const r = await exec('get_doc_kind', { settle: true })
     // OLD_WORKER=1: negative control against a worker without the settle answer (its result has no settled flag)
-    if (!process.env.OLD_WORKER) assert.equal(r.settled, true, 'the engine answers that it settled')
+    if (!process.env.OLD_WORKER) {
+      if (cellOpen) {
+        assert.equal(r.settled, false, 'the engine answers that a cell is still being typed into')
+        assert.equal(r.code, 'CELL_EDIT_NOT_ENDED', 'the engine names the open cell')
+      } else assert.equal(r.settled, true, 'the engine answers that it settled')
+    }
     if (await dirty()) await save()
   }
   const cdp = await page.createCDPSession()
@@ -130,7 +137,7 @@ try {
       check('Chinese typed in a cell, Enter and Cmd+S at once', '中文')
     },
     'autosave-in-cell': async () => {
-      await fresh(); await type('12'); await pause(1500); await saveIfDirty() // the autosave while the cell is still being typed in
+      await fresh(); await type('12'); await pause(1500); await saveIfDirty(true) // the autosave while the cell is still being typed in
       await type('3'); await page.mouse.click(...D6); await saveIfDirty(); check('autosave while typing in the cell, click another cell, Cmd+S / close', '123')
     },
   }
