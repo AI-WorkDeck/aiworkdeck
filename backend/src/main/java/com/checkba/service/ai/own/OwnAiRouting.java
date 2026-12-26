@@ -66,6 +66,10 @@ public class OwnAiRouting {
         return selection.activeProvider();
     }
 
+    public String activeProviderId() {
+        return selection.rawActive();
+    }
+
     /**
      * Resolves a requested model ID against the active own account.
      * If an older conversation carries a model from another provider, falls back to the active
