@@ -979,13 +979,13 @@ public class EditorBridgeService {
         String message;
         if (UntrackedEdits.UNAVAILABLE.equals(code)) {
             if (data.get("fileId") != null) untrackedEdits.noteRefused(conversationId, String.valueOf(data.get("fileId")));
-            message = LangText.of("这份文档不能留修订痕迹，所以这一步没有执行，文档没有改动。要先由律师决定怎么办，不要换别的工具去改。",
-                    "This document can't track changes, so this step was not executed and nothing was changed. "
+            message = LangText.of("这份文档不能留修订痕迹，所以这一步没有写入。要先由律师决定怎么办，不要换别的工具去改。",
+                    "This document can't track changes, so this step was not written. "
                             + "The lawyer has to decide first; do not make the edit with another tool.");
         } else if (UntrackedEdits.DECLINED.equals(code)) {
-            message = LangText.of("律师选择了不直接改这份文档，所以这一步没有执行，文档没有改动。不要重试，如实告诉律师。",
-                    "The lawyer chose not to have this document edited directly, so this step was not executed and nothing was changed. "
-                            + "Do not retry; tell the lawyer.");
+            message = LangText.of("律师选择了不直接改这份文档，所以这一步没有写入。不要重试，如实告诉律师这一步没有做。",
+                    "The lawyer chose not to have this document edited directly, so this step was not written. "
+                            + "Do not retry; tell the lawyer that this step was not done.");
         } else {
             return null;
         }

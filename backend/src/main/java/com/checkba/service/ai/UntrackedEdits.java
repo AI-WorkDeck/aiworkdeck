@@ -123,9 +123,10 @@ final class UntrackedEdits {
                 ? note("律师选了「只写批注」。停下的那一步没有写入，正文不要改：把修改建议用批注工具写在对应位置。",
                         "The lawyer chose comments only. The step that stopped was not written. Do not change the text: "
                                 + "put the suggested changes in comments at the matching places.")
-                : note("律师选了「不要动」。停下的那一步没有写入。这一轮不要再改这份文档，也不要写批注，如实告诉律师没有改动。",
+                : note("律师选了「不要动」。停下的那一步没有写入。这一轮不要再改这份文档，也不要写批注。告诉律师这一步没有做；这次请求里前面已经做成的步骤照实说，不要说成都没改。",
                         "The lawyer chose to leave the document as is. The step that stopped was not written. "
-                                + "Do not edit or comment on this document in this turn; tell the lawyer nothing was changed.");
+                                + "Do not edit or comment on this document in this turn; tell the lawyer that this step was not done. "
+                                + "If earlier steps of this request were done, say so; do not say that nothing was changed.");
     }
 
     private static String note(String zh, String en) {

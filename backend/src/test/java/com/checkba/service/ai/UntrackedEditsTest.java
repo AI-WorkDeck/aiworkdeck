@@ -54,7 +54,8 @@ class UntrackedEditsTest {
     private AskUserQuestion refuse(String fileId) throws Exception {
         JsonNode out = edit(false, Map.of("success", false, "code", "TRACKING_UNAVAILABLE", "fileId", fileId));
         assertEquals("TRACKING_UNAVAILABLE", out.get("code").asText());
-        assertTrue(out.get("error").asText().contains("没有改动"), out.toString());
+        assertTrue(out.get("error").asText().contains("这一步没有写入"), out.toString());
+        assertFalse(out.get("error").asText().contains("文档没有改动"), "前面的步骤可能已经改过：" + out);
         AskUserQuestion q = bridge.takeUntrackedQuestion(CONV);
         assertNotNull(q);
         return q;
@@ -109,7 +110,9 @@ class UntrackedEditsTest {
         assertEquals("comments", choiceSent("7"));
         assertNull(nextTurn("再改一处"));
         assertNull(choiceSent("7"));
-        assertTrue(nextTurn(answer(refuse("7"), "不要动")).contains("没有写入"));
+        String stop = nextTurn(answer(refuse("7"), "不要动"));
+        assertTrue(stop.contains("没有写入") && stop.contains("前面已经做成的步骤照实说"), stop);
+        assertFalse(stop.contains("告诉律师没有改动"), stop);
         assertEquals("stop", choiceSent("7"));
         JsonNode declined = edit(false, Map.of("success", false, "code", "TRACKING_DECLINED"));
         assertEquals("TRACKING_DECLINED", declined.get("code").asText());

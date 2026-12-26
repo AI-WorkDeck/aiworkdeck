@@ -70,6 +70,7 @@ function workerHarness({ recordChanges = false, writer = true, broken = null } =
   vm.runInContext(source.slice(source.indexOf('function agentAuthor('), source.indexOf('let humanAuthor')), ctx)
   vm.runInContext(source.slice(source.indexOf('function execCommand('), source.indexOf('// ---- message loop')), ctx)
   return {
+    ctx,
     model,
     results,
     actions: vm.runInContext('EXEC', ctx),
@@ -213,3 +214,64 @@ test('"direct" does not switch tracking off where it works: the edit is tracked 
   assert.equal(seen, true)
   assert.equal(h.results[0].result.untracked, undefined)
 })
+
+// The commands themselves, cut out of the worker: a stand-in would hide a second, unguarded switch inside them.
+const WORKER = readFileSync(new URL('../../src/zetaoffice/public/office_thread.js', import.meta.url), 'utf8')
+const EDITS = ['find_replace', 'replace_nth_match', 'delete_match', 'delete_text', 'modify_paragraph', 'replace_at_position']
+function realEdits(h) {
+  const cut = (from, to) => WORKER.slice(WORKER.indexOf(from), WORKER.indexOf(to, WORKER.indexOf(from)) + to.length)
+  const doc = { text: '三十日', recordedAt: [] }
+  const hit = { getString: () => doc.text, setString(v) { doc.text = v; doc.recordedAt.push(h.model.value) } }
+  Object.assign(h.model, {
+    createSearchDescriptor: () => ({ setSearchString() {}, setPropertyValue() {} }),
+    findFirst: () => hit, findNext: () => null, findAll: () => ({ getCount: () => 1, getByIndex: () => hit }),
+    getUndoManager: () => ({ enterUndoContext() {}, leaveUndoContext() {} }),
+  })
+  let hidden = false
+  Object.assign(h.ctx, {
+    isCalcDoc: () => false, layoutHidesChanges: () => hidden, setLayoutShowChanges(on) { hidden = !on }, hiddenViewTracked: () => false, replaceAllIsSingleBlock: () => false, selectVisibly: () => true,
+    lockModel() {}, unlockModel() {}, invalidateParaIndex() {}, paraAt: () => hit, anchorRange: () => hit, anchorEditError: () => null,
+    ANCHOR_PREFIX: '__ai_anchor_', finalParagraphTextOf: () => doc.text, rangeCrossesHiddenDeletion: () => false, applyMinimalRedline: () => false,
+  })
+  vm.runInContext(cut('function writeRangeTracked(', '\n}\n') + cut('function inUndoStep(', '\n}\n') + cut('function writeRangeTrackedStep(', '\n}\n'), h.ctx)
+  for (const name of EDITS) {
+    const from = new RegExp(`\\n  (?:async )?${name}\\(p\\) \\{`).exec(WORKER)
+    assert.ok(from, name)
+    h.actions[name] = vm.runInContext('({' + WORKER.slice(from.index, WORKER.indexOf('\n  },', from.index)) + '\n  }})', h.ctx)[name]
+  }
+  return doc
+}
+const ARGS = { findText: '三十日', text: '三十日', replaceText: '十五日', newText: '十五日', anchor: 'a' }
+
+for (const name of EDITS) {
+  for (const broken of ['write', 'read', 'ignored']) {
+    test(`"direct" really writes with ${name} when the switch fails (${broken}), and nothing is written before the answer`, async () => {
+      const h = workerHarness({ broken })
+      const doc = realEdits(h)
+      const send = async (id, choice) => {
+        h.dispatch(id, name, { ...ARGS, __agent: true, __untracked: choice })
+        for (let i = 0; i < 20; i++) await Promise.resolve()
+        return h.results.find(r => r.reqId === id).result
+      }
+      const before = await send('before')
+      assert.equal(before.code, 'TRACKING_UNAVAILABLE', JSON.stringify(before))
+      assert.equal((await send('stop', 'stop')).code, 'TRACKING_DECLINED')
+      assert.equal(doc.text, '三十日')
+      const got = await send('direct', 'direct')
+      assert.equal(got.success, true, JSON.stringify(got))
+      assert.equal(got.untracked, true)
+      assert.equal(doc.text, name.startsWith('delete') ? '' : '十五日')
+    })
+  }
+  test(`${name}: the AI's edit and the lawyer's own are both recorded where the switch works`, async () => {
+    for (const p of [{ __agent: true }, { __agent: true, __untracked: 'direct' }, {}]) {
+      const h = workerHarness()
+      const doc = realEdits(h)
+      h.dispatch('x', name, { ...ARGS, ...p })
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      assert.equal(h.results[0].result.success, true, JSON.stringify(h.results[0]))
+      assert.equal(h.results[0].result.untracked, undefined)
+      assert.deepEqual(doc.recordedAt, [true])
+    }
+  })
+}

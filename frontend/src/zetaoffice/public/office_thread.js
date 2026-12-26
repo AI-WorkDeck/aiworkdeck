@@ -8371,7 +8371,7 @@ const EXEC = {
       if (r && r.success) r.total = r.replaced || 0;
       return r;
     }
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const all = p.replaceAll !== false;
     const replaceText = String(p.replaceText || '');
     if (all) {
@@ -8521,7 +8521,7 @@ const EXEC = {
   },
   // [verified-extend] replace the Nth (0-based) match under RecordChanges.
   replace_nth_match(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.findText || ''));
     const idx = Number(p.matchIndex) || 0;
@@ -8539,7 +8539,7 @@ const EXEC = {
   },
   // [verified-extend] delete the Nth match (replace with empty) under RecordChanges.
   delete_match(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.findText || ''));
     const idx = Number(p.matchIndex) || 0;
@@ -8557,7 +8557,7 @@ const EXEC = {
   },
   // [verified-extend] delete all/first occurrences under RecordChanges.
   delete_text(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const sd = xModel.createSearchDescriptor();
     sd.setSearchString(String(p.text || ''));
     const all = p.deleteAll !== false;
@@ -8583,7 +8583,7 @@ const EXEC = {
   },
   // [verified-extend] modify the Nth paragraph's text under RecordChanges.
   modify_paragraph(p) {
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const idx = Number(p.index) || 0;
     const el = paraAt(idx);
     if (!el) return { success: false, message: 'paragraph index out of range: ' + idx };
@@ -8722,7 +8722,7 @@ const EXEC = {
   // [verified] §0.2 anchor-based replace, under RecordChanges (redline).
   replace_at_position(p) {
     if (!p.anchor) return { success: false, message: 'replace_at_position requires {anchor}; integer offsets unsupported (§0.2)' };
-    xModel.setPropertyValue('RecordChanges', true);
+    if (!p.__agent) xModel.setPropertyValue('RecordChanges', true); // the AI's: see runTracked
     const range = anchorRange(String(p.anchor));
     if (!range) return { success: false, message: 'anchor not found: ' + p.anchor };
     const anchorError = anchorEditError(p.anchor, range);
@@ -16458,13 +16458,14 @@ const NEVER_TRACKED_ACTIONS = new Set(['table_delete_row', 'table_delete_col']);
 function refusedByLawyer(action, choice) {
   if ((choice !== 'comments' && choice !== 'stop') || !isWriterDoc() || agentOnlyReads(action)) return null;
   if (choice === 'comments' && agentOnlyComments(action)) return null;
-  return { success: false, code: 'TRACKING_DECLINED', message: '按你的选择，文档没有改动' };
+  return { success: false, code: 'TRACKING_DECLINED', message: '按你的选择，这一步没有写入' };
 }
 
 // 在 RecordChanges 开着的情况下跑一条 AI 写命令；原本关着就临时打开、跑完（含 async）恢复。
 // 非 Writer 文档一个属性都不碰（Impress 上问 Writer 专属属性会把引擎搞坏）；切走文档时不碰新文档。
 // 开不了修订（读写抛错，或写了没生效）就一字不写，回 TRACKING_UNAVAILABLE 让后端先问律师（dev-board#2839）；
 // 律师答了「直接改」（choice = 'direct'）才照写，回执带 untracked。
+// 编辑命令里自带的那次开关只给律师自己的操作用（!p.__agent）：AI 的再开一次会抛错，让「直接改」落空。
 function runTracked(fn, action, choice) {
   if (!isWriterDoc()) return fn();
   const model = xModel;
@@ -16477,7 +16478,7 @@ function runTracked(fn, action, choice) {
   } catch (e) { log('修订打不开 / tracked changes unavailable: ' + errStr(e)); }
   if (was) return fn();
   if (!on && (agentOnlyReads(action) || agentOnlyComments(action) || NEVER_TRACKED_ACTIONS.has(action))) return fn();
-  if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，没有改动' };
+  if (!on && choice !== 'direct') return { success: false, code: 'TRACKING_UNAVAILABLE', message: '这份文档不能留修订痕迹，这一步没有写入' };
   const restore = function () {
     if (model !== xModel) return;
     try { model.setPropertyValue('RecordChanges', false); } catch (e) {}
