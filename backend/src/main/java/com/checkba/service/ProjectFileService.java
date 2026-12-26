@@ -360,6 +360,38 @@ public class ProjectFileService {
                 content, metaJson);
     }
 
+    /** 登记一份已经写在 filePath 上的文件；metaJson 与文件行同一次保存（手机影像、跨设备投送落盘用）。 */
+    @Transactional
+    public ProjectFile registerFile(Long projectId, Long parentId, String name, String fileType, Long fileSize,
+                                    String filePath, String metaJson, Long userId) {
+        if (!StringUtils.hasText(filePath)) throw new IllegalArgumentException("filePath must not be blank");
+        return createFileInternal(projectId, parentId, name, fileType, fileSize, filePath, null, userId,
+                ConflictPolicy.FAIL, null, metaJson);
+    }
+
+    /** 项目里登记过的全部文件，含回收站里的，不含文件夹。 */
+    public List<ProjectFile> filesIncludingRecycled(Long projectId) {
+        return projectFileRepository.findByProjectId(projectId).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+    }
+
+    /** 给已登记的文件（含回收站里的）补一项元数据，其余内容不变；已有这一项，或原元数据不是 JSON 对象时不动。 */
+    @Transactional
+    public void addMetaValue(Long fileId, String key, String value) {
+        ProjectFile file = projectFileRepository.findById(fileId).orElseThrow();
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
+            com.fasterxml.jackson.databind.JsonNode meta = StringUtils.hasText(file.getMetaJson())
+                    ? json.readTree(file.getMetaJson()) : json.createObjectNode();
+            if (!(meta instanceof com.fasterxml.jackson.databind.node.ObjectNode object) || object.has(key)) return;
+            file.setMetaJson(json.writeValueAsString(object.put(key, value)));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            log.warn("文件 {} 的元数据无法解析，不补写 {}", fileId, key);
+            return;
+        }
+        projectFileRepository.save(file);
+    }
+
     /**
      * write_file：同名已登记就就地覆盖内容，否则一次建好带内容的文件。两条路都先查空间再写盘；
      * 失败时整笔回滚，不留没有登记的文件。磁盘上有同名但没有登记的文件时换个序号，不碰那一份。

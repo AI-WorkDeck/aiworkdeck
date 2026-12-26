@@ -382,16 +382,68 @@ class NewFileHeldPlaceTest {
                 .flatMap(action -> Stream.of(Kind.values()).map(kind -> Arguments.of(action, kind)));
     }
 
+    static Stream<Arguments> pluginAndKinds() {
+        return Stream.of(Action.PLUGIN, Action.PLUGIN_IN_FOLDER)
+                .flatMap(action -> Stream.of(Kind.values()).map(kind -> Arguments.of(action, kind)));
+    }
+
+    // 不包外层事务：插件工具在产品里就是这样调用宿主的。
+    @ParameterizedTest(name = "{0} / {1}")
+    @MethodSource("pluginAndKinds")
+    @DisplayName("插件写新文件时正文写不进去：不留登记、不留文件")
+    void aFailedPluginWriteLeavesNothingBehind(Action action, Kind kind) throws Exception {
+        setUp(kind, action.inFolder);
+        List<Long> rowsBefore = allRowIds();
+        Map<String, String> diskBefore = disk();
+        StorageServiceFactory factory = mock(StorageServiceFactory.class);
+        when(factory.getStorageService()).thenReturn(storage);
+        ProjectMemberService members = mock(ProjectMemberService.class);
+        when(members.hasReadPermission(projectId, USER)).thenReturn(true);
+        when(members.hasWritePermission(projectId, USER)).thenReturn(true);
+        PluginHostFactory production = new PluginHostFactory(serviceWithTransactions(), files, factory, members, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, new ObjectMapper());
+        production.bindCall(new ToolContext(projectId, "conv", USER, null));
+
+        storage.broken = true;
+        try {
+            assertThrows(IllegalStateException.class, () -> production.forPlugin("demo").files().write(projectId, parentId,
+                    action.name, new ByteArrayInputStream(expected(action)), com.checkba.plugin.api.ConflictPolicy.FAIL));
+        } finally {
+            storage.broken = false;
+            production.clear();
+        }
+        List<Long> rowsAfter = allRowIds();
+        Map<String, String> diskAfter = disk();
+
+        assertAll(
+                () -> assertEquals(1, storage.failures, "the content write must have been reached and failed"),
+                () -> assertEquals(rowsBefore, rowsAfter, "no row may be added"),
+                () -> assertEquals(Map.of(), addedSizes(diskBefore, diskAfter), "no file may be added"));
+    }
+
+    /** 多出来的文件与它的字节数。 */
+    private static Map<String, Integer> addedSizes(Map<String, String> before, Map<String, String> after) {
+        Map<String, Integer> added = new TreeMap<>();
+        after.forEach((path, content) -> {
+            if (!before.containsKey(path)) added.put(path, java.util.Base64.getDecoder().decode(content).length);
+        });
+        return added;
+    }
+
     private ProjectFile savePlan(String name, String text) {
         return tx(() -> service.saveArtifactFile(projectId, "conv-plan", name, text, USER));
     }
 
     /** 服务方法上的 @Transactional 在这里真的生效（本类里的 service 是直接 new 的，没有代理）。 */
-    private FileTools toolsWithServiceTransactions() {
+    private ProjectFileService serviceWithTransactions() {
         ProxyFactory proxy = new ProxyFactory(service);
         proxy.setProxyTargetClass(true);
         proxy.addAdvice(new TransactionInterceptor((TransactionManager) transactions, new AnnotationTransactionAttributeSource()));
-        return new FileTools((ProjectFileService) proxy.getProxy(), files, mock(EditorBridgeService.class), null, resolver,
+        return (ProjectFileService) proxy.getProxy();
+    }
+
+    private FileTools toolsWithServiceTransactions() {
+        return new FileTools(serviceWithTransactions(), files, mock(EditorBridgeService.class), null, resolver,
                 null, null, null, null);
     }
 
