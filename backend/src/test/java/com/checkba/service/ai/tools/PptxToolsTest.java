@@ -340,8 +340,9 @@ class PptxToolsTest {
         ok.setPagesCount(5);
         when(pptxServiceClient.isHealthy()).thenReturn(true);
         when(backgroundTaskService.registerTask(any(), any(), any(), any())).thenReturn("task-9");
-        when(pptxServiceClient.generatePptxWithProgress(anyString(), anyString(), any(), anyString(), any(), anyBoolean(), any()))
-                .thenAnswer(i -> { Files.write(Path.of((String) i.getArgument(3)), new byte[]{1, 2, 3}); return ok; });
+        // doAnswer：本方法会被同一条测试调两次，when(...) 的写法在第二次打桩时会先执行上一次的应答
+        org.mockito.Mockito.doAnswer(i -> { Files.write(Path.of((String) i.getArgument(3)), new byte[]{1, 2, 3}); return ok; })
+                .when(pptxServiceClient).generatePptxWithProgress(anyString(), anyString(), any(), anyString(), any(), anyBoolean(), any());
         var saving = when(projectFileService.createOrUpdateFile(any(), any(), anyString(), anyString(), any(), anyString(), anyString(), any()));
         if (registered == null) saving.thenThrow(new RuntimeException("/Users/x/Application Support/data/out.pptx: DB 写入失败"));
         else saving.thenReturn(registered);
