@@ -174,6 +174,8 @@ class PptxToolsTest {
     void setUp() {
         pptxServiceClient = mock(PptxServiceClient.class);
         projectFileService = mock(ProjectFileService.class);
+        when(projectFileService.availablePlace(any(), any(), anyString())).thenAnswer(call ->
+                new ProjectFileService.NewFilePlace(call.getArgument(2), "projects/" + call.getArgument(0) + "/" + call.getArgument(2)));
         projectFileRepository = mock(ProjectFileRepository.class);
         when(projectFileRepository.findByProjectIdOrderBySortOrderAsc(anyLong()))
                 .thenReturn(Collections.emptyList());
@@ -238,9 +240,6 @@ class PptxToolsTest {
     @Test
     @DisplayName("修复：文件已生成但 DB 注册失败（内层 catch）时同样标记后台任务失败")
     void innerCatchFailsRegisteredTaskWhenDbRegistrationThrows() throws Exception {
-        Path localPath = tmp.resolve("out.pptx");
-        Files.write(localPath, "fake pptx bytes".getBytes()); // 模拟 pptx-service 已经把文件写到本地
-
         PptxServiceClient.PptxGenerationResult ok = new PptxServiceClient.PptxGenerationResult();
         ok.setSuccess(true);
         ok.setProjectId("proj-1");
@@ -251,7 +250,10 @@ class PptxToolsTest {
         when(backgroundTaskService.registerTask(eq("conv-1"), eq(7L),
                 eq(TaskInfo.TaskType.PPTX_GENERATE), any())).thenReturn("task-2");
         when(pptxServiceClient.generatePptxWithProgress(anyString(), anyString(), any(), anyString(),
-                any(), anyBoolean(), any())).thenReturn(ok);
+                any(), anyBoolean(), any())).thenAnswer(call -> {
+            Files.write(Path.of((String) call.getArgument(3)), "fake pptx bytes".getBytes()); // pptx-service 已经写到本地
+            return ok;
+        });
         when(projectFileService.createOrUpdateFile(any(), any(), anyString(), anyString(),
                 any(), anyString(), anyString(), any()))
                 .thenThrow(new RuntimeException("DB 写入失败"));
