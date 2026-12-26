@@ -615,5 +615,6 @@ export const EN = {
   "ownAiPlanNotInstalled": "Could not find the official {program} program needed for {provider}. Install it from the official page: {installUrl}",
   "ownAiPlanOutdated": "The {program} program on this computer is too old for {provider}. Update it from the official page: {installUrl}",
   "ownAiPlanBroken": "The official {program} program could not start (often because Node is missing), so {provider} cannot be used. Check the official install page: {installUrl}",
+  ownAiSwitchInDesktop: "Switch accounts in AI WorkDeck desktop Settings.",
 }
 export default EN

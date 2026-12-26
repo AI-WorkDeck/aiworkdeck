@@ -678,5 +678,12 @@ export default {
   "pptRetryConfirmTitle": "Yalnızca eksik slaytları yeniden oluştur",
   "pptRetryConfirmBody": "Resmi olmayan slaytlar yeniden çizilir (bu slaytlar yeniden ücretlendirilir). Tamamlanan sunu, adına \"(completed)\" eklenmiş yeni bir dosya olarak kaydedilir. Özgün dosya değiştirilmez.",
   "pptRetrySavedAsNew": "Yeni dosya olarak kaydedildi; özgün \"{original}\" değiştirilmedi.",
-  "pptRetryStartFailed": "Yeniden oluşturma başlatılamadı: {message}"
+  "pptRetryStartFailed": "Yeniden oluşturma başlatılamadı: {message}",
+  officialImageRetryTitle: "Eksik slaytları resmî AI ile tamamla",
+  officialImageRetryBody: "Kendi {provider} hesabınızla şimdilik burada görsel oluşturulamıyor. Bu sunumdaki eksik slaytları tamamlamak için bu seferlik resmî AI kullanılsın mı?",
+  officialImageUseOnceLabel: "Bu seferlik resmî AI kullan (bakiyeden düşülür)",
+  officialImageUseOnceDesc: "Bu isteğin içeriği resmî AI’ya gönderilir; yalnızca bu sefer için geçerlidir",
+  officialImageSwitchLabel: "Hesap değiştir",
+  officialImageSwitchDesc: "Seçmeniz için Ayarlar’ı açar; şu anda hiçbir şey değiştirilmez",
+  officialImagePermitInvalid: "Bu tek seferlik resmî AI izni artık geçerli değil. Lütfen yeniden başlatın.",
 }

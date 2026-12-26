@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Kuota {provider} telah habis dan diperkirakan pulih sekitar {resetAt}. AI resmi tidak akan mengambil alih otomatis; coba lagi nanti atau ganti akun.",
   "ownAiPlanNotInstalled": "Program resmi {program} untuk {provider} tidak ditemukan. Pasang dari halaman resmi: {installUrl}",
   "ownAiPlanOutdated": "Versi {program} di komputer ini terlalu lama untuk {provider}. Perbarui dari halaman resmi: {installUrl}",
-  "ownAiPlanBroken": "Program resmi {program} tidak dapat dibuka (sering karena Node belum terpasang), sehingga {provider} tidak dapat digunakan. Lihat halaman resmi: {installUrl}"
+  "ownAiPlanBroken": "Program resmi {program} tidak dapat dibuka (sering karena Node belum terpasang), sehingga {provider} tidak dapat digunakan. Lihat halaman resmi: {installUrl}",
+  "ownAiSwitchInDesktop": "Silakan ganti akun di Pengaturan aplikasi desktop AI WorkDeck.",
 }

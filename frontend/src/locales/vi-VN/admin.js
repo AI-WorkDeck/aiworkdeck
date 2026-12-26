@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Đặt tiêu đề, sắp xếp bộ nhớ và các tác vụ tương tự cũng dùng tài khoản hiện tại",
     "officialBillingFooter": "Tìm kiếm web, nhận dạng quét (OCR), đọc chính tả bằng giọng nói, cùng trợ lý di động, trợ lý trò chuyện nhóm và trợ lý hỏi đáp khách hàng vẫn do hệ thống chính thức cung cấp và trừ vào số dư theo mức giá chuẩn.",
     "preparingNotice": "Đang chuẩn bị tài khoản AI cục bộ, vui lòng đợi…",
+    "activeUnsupportedNotice": "Tài khoản AI bạn chọn không dùng được trong phiên bản này. Hãy chọn một tài khoản bên dưới. Cho đến lúc đó, AI sẽ không chạy và cũng không tự chuyển sang AI chính thức.",
     "legacyKeptNotice": "Không thể tự động chuyển khóa đã lưu từ phiên bản cũ sang kho mã hóa; bản ghi cũ vẫn được giữ nguyên. Nếu vẫn cần dùng, vui lòng thêm lại tại đây.",
     "pendingDeliveryNotice": "Đã lưu mã hóa trên máy tính này và sẽ tự động có hiệu lực ngay khi dịch vụ cục bộ sẵn sàng.",
     "removeActivePrompt": "Hiện đang sử dụng {provider}. Trước khi xóa, vui lòng chọn tài khoản muốn chuyển sang trước:",

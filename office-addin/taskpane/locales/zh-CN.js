@@ -627,5 +627,6 @@ export const ZH = {
   "ownAiPlanNotInstalled": "没找到 {program} 官方程序，无法使用{provider}。请先通过官方安装页安装：{installUrl}",
   "ownAiPlanOutdated": "本机的 {program} 版本偏旧，无法使用{provider}。请先通过官方安装页更新：{installUrl}",
   "ownAiPlanBroken": "本机的 {program} 官方程序暂时打不开（常见原因是缺少 Node 运行环境），无法使用{provider}。请参考官方安装页检查：{installUrl}",
+  ownAiSwitchInDesktop: "请到 AI WorkDeck 桌面端的设置里更换",
 }
 export default ZH

@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Crear títulos, organizar memoria y tareas similares también usan la cuenta actual",
     "officialBillingFooter": "La búsqueda web, el reconocimiento OCR, el dictado por voz, así como el asistente móvil, el asistente de chat grupal y el asistente de consultas para clientes, siguen siendo servicios oficiales y se descuentan de tu saldo al precio habitual.",
     "preparingNotice": "Preparando las cuentas de IA locales, espera un momento…",
+    "activeUnsupportedNotice": "La cuenta de IA que elegiste no se puede usar en esta versión. Elige una abajo. Hasta entonces, la IA no funcionará ni cambiará por su cuenta a la IA oficial.",
     "legacyKeptNotice": "Una clave guardada en una versión anterior no pudo migrarse automáticamente al almacenamiento cifrado y se mantuvo el registro original; vuelve a añadirla aquí si aún la necesitas.",
     "pendingDeliveryNotice": "Guardada cifrada en este equipo. Se aplicará automáticamente en cuanto el servicio local esté listo.",
     "removeActivePrompt": "Actualmente estás usando {provider}. Antes de eliminarla, elige primero a qué cuenta cambiar:",

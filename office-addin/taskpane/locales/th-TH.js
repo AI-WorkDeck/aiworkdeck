@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "โควตา{provider} เต็มแล้ว คาดว่าจะรีเซ็ตประมาณ {resetAt} AI ทางการจะไม่ทำงานแทนโดยอัตโนมัติ โปรดลองใหม่ภายหลังหรือเปลี่ยนบัญชี",
   "ownAiPlanNotInstalled": "ไม่พบโปรแกรมทางการ {program} ที่จำเป็นสำหรับ{provider} โปรดติดตั้งจากหน้าทางการ: {installUrl}",
   "ownAiPlanOutdated": "โปรแกรม {program} บนเครื่องนี้เก่าเกินไปสำหรับ{provider} โปรดอัปเดตจากหน้าทางการ: {installUrl}",
-  "ownAiPlanBroken": "เปิดโปรแกรมทางการ {program} ไม่ได้ (มักขาด Node) จึงใช้งาน{provider} ไม่ได้ โปรดดูหน้าติดตั้งทางการ: {installUrl}"
+  "ownAiPlanBroken": "เปิดโปรแกรมทางการ {program} ไม่ได้ (มักขาด Node) จึงใช้งาน{provider} ไม่ได้ โปรดดูหน้าติดตั้งทางการ: {installUrl}",
+  "ownAiSwitchInDesktop": "โปรดเปลี่ยนบัญชีในการตั้งค่าของแอปเดสก์ท็อป AI WorkDeck",
 }

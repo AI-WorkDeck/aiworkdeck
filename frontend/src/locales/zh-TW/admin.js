@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "起標題、整理記憶等，也用目前帳戶",
     "officialBillingFooter": "聯網搜尋、掃描辨識、語音聽寫，以及手機助理、群組溝通助手與客戶問答助手，仍由官方提供，照原價從餘額扣費。",
     "preparingNotice": "正在準備本機 AI 帳戶，請稍候…",
+    "activeUnsupportedNotice": "你選用的 AI 帳戶在目前版本裡無法使用，請在下面選一個。選好之前 AI 不會運作，也不會自動改用官方 AI。",
     "legacyKeptNotice": "舊版儲存的金鑰未能自動移入加密儲存空間，原紀錄已保留；如需使用，請在這裡重新新增。",
     "pendingDeliveryNotice": "已加密儲存在這台電腦上，本機服務就緒後會自動生效。",
     "removeActivePrompt": "目前正在使用 {provider}。移除前，請先選擇要切換到的帳戶：",

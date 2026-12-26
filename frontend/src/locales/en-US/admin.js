@@ -599,6 +599,7 @@ export default {
     "auxTaskHint": "Titles, memory organization, and similar tasks also use the current account",
     "officialBillingFooter": "Web search, OCR, voice dictation, as well as the mobile assistant, group chat assistant, and client Q&A assistant, are still provided officially and billed from your balance at standard rates.",
     "preparingNotice": "Preparing local AI accounts, please wait…",
+    "activeUnsupportedNotice": "The AI account you chose can't be used in this version. Choose one below. Until you do, AI won't run, and it won't switch to Official AI on its own.",
     "legacyKeptNotice": "An older saved key could not be moved into encrypted storage automatically and was kept as is. Re-add it here if you still need it.",
     "pendingDeliveryNotice": "Saved encrypted on this computer. It will take effect automatically once the local service is ready.",
     "removeActivePrompt": "{provider} is currently in use. Choose which account to switch to before removing it:",

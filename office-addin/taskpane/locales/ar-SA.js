@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "انتهى حد استخدام {provider}، ويُتوقع تجديده نحو {resetAt}. لن يتولى الذكاء الاصطناعي الرسمي المهمة تلقائيًا؛ حاول لاحقًا أو بدّل الحساب.",
   "ownAiPlanNotInstalled": "لم يُعثر على برنامج {program} الرسمي اللازم لـ {provider}. ثبّته من الصفحة الرسمية: {installUrl}",
   "ownAiPlanOutdated": "إصدار {program} على هذا الجهاز قديم جدًا لـ {provider}. حدّثه من الصفحة الرسمية: {installUrl}",
-  "ownAiPlanBroken": "تعذّر تشغيل برنامج {program} الرسمي (غالبًا لغياب بيئة Node)، لذا لا يمكن استخدام {provider}. راجع صفحة التثبيت الرسمية: {installUrl}"
+  "ownAiPlanBroken": "تعذّر تشغيل برنامج {program} الرسمي (غالبًا لغياب بيئة Node)، لذا لا يمكن استخدام {provider}. راجع صفحة التثبيت الرسمية: {installUrl}",
+  "ownAiSwitchInDesktop": "يُرجى تبديل الحساب من إعدادات AI WorkDeck على سطح المكتب.",
 }

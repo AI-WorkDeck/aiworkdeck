@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Das Nutzungslimit von {provider} ist erreicht und wird voraussichtlich gegen {resetAt} zurückgesetzt. Die offizielle KI übernimmt nicht automatisch; versuchen Sie es später erneut oder wechseln Sie das Konto.",
   "ownAiPlanNotInstalled": "Das für {provider} benötigte offizielle Programm {program} wurde nicht gefunden. Offizielle Installationsseite: {installUrl}",
   "ownAiPlanOutdated": "Das installierte {program} ist für {provider} zu alt. Bitte über die offizielle Seite aktualisieren: {installUrl}",
-  "ownAiPlanBroken": "Das offizielle Programm {program} konnte nicht gestartet werden (oft fehlt Node), daher ist {provider} nicht nutzbar. Offizielle Installationsseite: {installUrl}"
+  "ownAiPlanBroken": "Das offizielle Programm {program} konnte nicht gestartet werden (oft fehlt Node), daher ist {provider} nicht nutzbar. Offizielle Installationsseite: {installUrl}",
+  "ownAiSwitchInDesktop": "Wechseln Sie das Konto in den Einstellungen der AI WorkDeck-Desktop-App.",
 }

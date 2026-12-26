@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Το όριο χρήσης του {provider} εξαντλήθηκε και αναμένεται να επανέλθει περίπου {resetAt}. Η επίσημη AI δεν αναλαμβάνει αυτόματα· δοκιμάστε αργότερα ή αλλάξτε λογαριασμό.",
   "ownAiPlanNotInstalled": "Δεν βρέθηκε το επίσημο πρόγραμμα {program} για το {provider}. Εγκαταστήστε το από την επίσημη σελίδα: {installUrl}",
   "ownAiPlanOutdated": "Το {program} σε αυτόν τον υπολογιστή είναι πολύ παλιό για το {provider}. Ενημερώστε το από την επίσημη σελίδα: {installUrl}",
-  "ownAiPlanBroken": "Το επίσημο πρόγραμμα {program} δεν ξεκίνησε (συχνά λείπει το Node), οπότε το {provider} δεν μπορεί να χρησιμοποιηθεί. Δείτε την επίσημη σελίδα: {installUrl}"
+  "ownAiPlanBroken": "Το επίσημο πρόγραμμα {program} δεν ξεκίνησε (συχνά λείπει το Node), οπότε το {provider} δεν μπορεί να χρησιμοποιηθεί. Δείτε την επίσημη σελίδα: {installUrl}",
+  "ownAiSwitchInDesktop": "Αλλάξτε λογαριασμό στις Ρυθμίσεις της εφαρμογής υπολογιστή AI WorkDeck.",
 }

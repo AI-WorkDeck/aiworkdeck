@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "{provider} kullanım limiti doldu; yaklaşık {resetAt} civarında yenilenmesi bekleniyor. Resmi yapay zeka otomatik olarak devreye girmez; daha sonra tekrar deneyin veya hesap değiştirin.",
   "ownAiPlanNotInstalled": "{provider} için gereken resmi {program} programı bulunamadı. Resmi sayfadan kurun: {installUrl}",
   "ownAiPlanOutdated": "Bu bilgisayardaki {program} sürümü {provider} için çok eski. Resmi sayfadan güncelleyin: {installUrl}",
-  "ownAiPlanBroken": "Resmi {program} programı başlatılamadı (genellikle Node eksik), bu nedenle {provider} kullanılamıyor. Resmi kurulum sayfasına bakın: {installUrl}"
+  "ownAiPlanBroken": "Resmi {program} programı başlatılamadı (genellikle Node eksik), bu nedenle {provider} kullanılamıyor. Resmi kurulum sayfasına bakın: {installUrl}",
+  "ownAiSwitchInDesktop": "Hesabı AI WorkDeck masaüstü uygulamasının Ayarlar bölümünden değiştirin.",
 }

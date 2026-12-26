@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "{provider}額度已用完，預計 {resetAt} 恢復。官方 AI 不會自動接手，請稍後再試或更換帳戶。",
   "ownAiPlanNotInstalled": "找不到 {program} 官方程式，無法使用{provider}。請先透過官方安裝頁安裝：{installUrl}",
   "ownAiPlanOutdated": "本機的 {program} 版本過舊，無法使用{provider}。請先透過官方安裝頁更新：{installUrl}",
-  "ownAiPlanBroken": "本機的 {program} 官方程式暫時無法啟動（常見原因為缺少 Node 執行環境），無法使用{provider}。請參考官方安裝頁檢查：{installUrl}"
+  "ownAiPlanBroken": "本機的 {program} 官方程式暫時無法啟動（常見原因為缺少 Node 執行環境），無法使用{provider}。請參考官方安裝頁檢查：{installUrl}",
+  "ownAiSwitchInDesktop": "請到 AI WorkDeck 桌面端的設定裡更換",
 }

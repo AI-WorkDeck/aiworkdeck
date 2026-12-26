@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "{provider}の利用上限に達しました（{resetAt}頃に回復予定）。公式 AI へ自動で切り替わることはありません。しばらく待つかアカウントを切り替えてください。",
   "ownAiPlanNotInstalled": "{provider}に必要な公式 {program} プログラムが見つかりません。公式インストールページから導入してください：{installUrl}",
   "ownAiPlanOutdated": "このパソコンの {program} はバージョンが古く、{provider}を利用できません。公式ページから更新してください：{installUrl}",
-  "ownAiPlanBroken": "公式 {program} プログラムを起動できないため（Node 実行環境の不足など）、{provider}を利用できません。公式インストールページを確認してください：{installUrl}"
+  "ownAiPlanBroken": "公式 {program} プログラムを起動できないため（Node 実行環境の不足など）、{provider}を利用できません。公式インストールページを確認してください：{installUrl}",
+  "ownAiSwitchInDesktop": "AI WorkDeck デスクトップ版の設定画面で切り替えてください。",
 }

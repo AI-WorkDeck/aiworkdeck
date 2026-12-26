@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "La création de titres, l’organisation de la mémoire et les tâches similaires utilisent aussi le compte actuel",
     "officialBillingFooter": "La recherche web, la reconnaissance OCR, la dictée vocale, ainsi que l’assistant mobile, l’assistant de discussion de groupe et l’assistant questions-réponses clients, restent fournis officiellement et débités de votre solde au tarif habituel.",
     "preparingNotice": "Préparation des comptes IA locaux, veuillez patienter…",
+    "activeUnsupportedNotice": "Le compte IA que vous avez choisi n’est pas utilisable dans cette version. Choisissez-en un ci-dessous. D’ici là, l’IA ne fonctionnera pas et ne passera pas d’elle-même à l’IA officielle.",
     "legacyKeptNotice": "Une ancienne clé enregistrée n’a pas pu être migrée automatiquement vers le stockage chiffré ; l’entrée d’origine a été conservée. Ajoutez-la de nouveau ici si vous en avez encore besoin.",
     "pendingDeliveryNotice": "Enregistrée de façon chiffrée sur cet ordinateur. Elle prendra effet automatiquement dès que le service local sera prêt.",
     "removeActivePrompt": "{provider} est actuellement utilisé. Avant de le supprimer, choisissez d’abord vers quel compte basculer :",

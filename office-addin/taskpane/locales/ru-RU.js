@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Лимит {provider} исчерпан и ориентировочно восстановится около {resetAt}. Официальный AI не перехватит запрос автоматически — попробуйте позже или смените аккаунт.",
   "ownAiPlanNotInstalled": "Не найдена официальная программа {program}, нужная для {provider}. Установите её на официальной странице: {installUrl}",
   "ownAiPlanOutdated": "Версия {program} на этом компьютере устарела для {provider}. Обновите её на официальной странице: {installUrl}",
-  "ownAiPlanBroken": "Официальная программа {program} не запускается (часто отсутствует Node), поэтому {provider} недоступен. Проверьте официальную страницу: {installUrl}"
+  "ownAiPlanBroken": "Официальная программа {program} не запускается (часто отсутствует Node), поэтому {provider} недоступен. Проверьте официальную страницу: {installUrl}",
+  "ownAiSwitchInDesktop": "Смените аккаунт в Настройках настольного приложения AI WorkDeck.",
 }

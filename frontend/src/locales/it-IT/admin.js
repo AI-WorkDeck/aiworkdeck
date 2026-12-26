@@ -559,6 +559,7 @@ export default {
     "auxTaskHint": "Creazione di titoli, organizzazione della memoria e attività simili usano anch’esse l’account attuale",
     "officialBillingFooter": "Ricerca web, riconoscimento OCR, dettatura vocale, oltre all’assistente mobile, all’assistente di gruppo e all’assistente Q&A per clienti, restano forniti ufficialmente e vengono addebitati dal tuo saldo alle tariffe standard.",
     "preparingNotice": "Preparazione degli account AI locali in corso, attendi…",
+    "activeUnsupportedNotice": "L’account AI scelto non è utilizzabile in questa versione. Scegline uno qui sotto. Fino ad allora l’AI non funzionerà e non passerà da sola all’AI ufficiale.",
     "legacyKeptNotice": "Una chiave salvata in una versione precedente non è stata trasferita automaticamente nell’archivio crittografato; la voce originale è stata mantenuta. Aggiungila di nuovo qui se ti serve ancora.",
     "pendingDeliveryNotice": "Salvata in forma crittografata su questo computer. Si attiverà automaticamente appena il servizio locale sarà pronto.",
     "removeActivePrompt": "{provider} è attualmente in uso. Prima di rimuoverlo, scegli a quale account passare:",

@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "De gebruikslimiet van {provider} is bereikt en wordt naar verwachting rond {resetAt} hersteld. De officiële AI neemt niet automatisch over; probeer het later opnieuw of wissel van account.",
   "ownAiPlanNotInstalled": "Het officiële programma {program} voor {provider} is niet gevonden. Installeer het via de officiële pagina: {installUrl}",
   "ownAiPlanOutdated": "De versie van {program} op deze computer is te oud voor {provider}. Werk bij via de officiële pagina: {installUrl}",
-  "ownAiPlanBroken": "Het officiële programma {program} kon niet starten (vaak ontbreekt Node), waardoor {provider} niet kan worden gebruikt. Zie de officiële pagina: {installUrl}"
+  "ownAiPlanBroken": "Het officiële programma {program} kon niet starten (vaak ontbreekt Node), waardoor {provider} niet kan worden gebruikt. Zie de officiële pagina: {installUrl}",
+  "ownAiSwitchInDesktop": "Wissel van account in de Instellingen van de AI WorkDeck-desktopapp.",
 }

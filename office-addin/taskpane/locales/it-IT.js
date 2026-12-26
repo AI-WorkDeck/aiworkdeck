@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Il limite di utilizzo di {provider} è esaurito e dovrebbe ripristinarsi verso {resetAt}. L’IA ufficiale non subentrerà automaticamente; riprova più tardi o cambia account.",
   "ownAiPlanNotInstalled": "Programma ufficiale {program} necessario per {provider} non trovato. Installalo dalla pagina ufficiale: {installUrl}",
   "ownAiPlanOutdated": "Il programma {program} su questo computer è troppo vecchio per {provider}. Aggiornalo dalla pagina ufficiale: {installUrl}",
-  "ownAiPlanBroken": "Il programma ufficiale {program} non si avvia (spesso manca Node), quindi {provider} non è utilizzabile. Consulta la pagina ufficiale: {installUrl}"
+  "ownAiPlanBroken": "Il programma ufficiale {program} non si avvia (spesso manca Node), quindi {provider} non è utilizzabile. Consulta la pagina ufficiale: {installUrl}",
+  "ownAiSwitchInDesktop": "Cambia account nelle Impostazioni dell’app desktop AI WorkDeck.",
 }

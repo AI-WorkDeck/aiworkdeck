@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Le quota de {provider} est épuisé et devrait se renouveler vers {resetAt}. L’IA officielle ne prendra pas le relais automatiquement ; réessayez plus tard ou changez de compte.",
   "ownAiPlanNotInstalled": "Le programme officiel {program} requis pour {provider} est introuvable. Installez-le depuis la page officielle : {installUrl}",
   "ownAiPlanOutdated": "La version de {program} sur cet ordinateur est trop ancienne pour {provider}. Mettez-la à jour depuis la page officielle : {installUrl}",
-  "ownAiPlanBroken": "Le programme officiel {program} n’a pas pu démarrer (souvent faute de Node), {provider} est donc indisponible. Consultez la page officielle : {installUrl}"
+  "ownAiPlanBroken": "Le programme officiel {program} n’a pas pu démarrer (souvent faute de Node), {provider} est donc indisponible. Consultez la page officielle : {installUrl}",
+  "ownAiSwitchInDesktop": "Changez de compte dans les Paramètres de l’application de bureau AI WorkDeck.",
 }

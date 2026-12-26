@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "Hạn mức {provider} đã dùng hết, dự kiến khôi phục khoảng {resetAt}. AI chính thức sẽ không tự động thay thế; hãy thử lại sau hoặc đổi tài khoản.",
   "ownAiPlanNotInstalled": "Không tìm thấy chương trình chính thức {program} cho {provider}. Hãy cài từ trang chính thức: {installUrl}",
   "ownAiPlanOutdated": "Phiên bản {program} trên máy quá cũ cho {provider}. Hãy cập nhật từ trang chính thức: {installUrl}",
-  "ownAiPlanBroken": "Chương trình chính thức {program} không mở được (thường do thiếu Node), nên không thể dùng {provider}. Xem trang cài đặt chính thức: {installUrl}"
+  "ownAiPlanBroken": "Chương trình chính thức {program} không mở được (thường do thiếu Node), nên không thể dùng {provider}. Xem trang cài đặt chính thức: {installUrl}",
+  "ownAiSwitchInDesktop": "Vui lòng đổi tài khoản trong phần Cài đặt của ứng dụng AI WorkDeck trên máy tính.",
 }

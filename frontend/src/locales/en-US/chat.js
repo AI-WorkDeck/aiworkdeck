@@ -724,4 +724,11 @@ export default {
   pptRetryConfirmBody: 'The slides without a picture are drawn again (those slides are charged again). The completed deck is saved as a new file with "(completed)" added to its name. The original file is not changed.',
   pptRetrySavedAsNew: 'Saved as a new file; the original “{original}” was not changed.',
   pptRetryStartFailed: 'Could not start regenerating: {message}',
+  officialImageRetryTitle: "Fill in missing slides with Official AI",
+  officialImageRetryBody: "Your own {provider} account can’t generate images here yet. Use Official AI once to fill in the missing slides for this presentation?",
+  officialImageUseOnceLabel: "Use Official AI once (charged to balance)",
+  officialImageUseOnceDesc: "This request’s content will be sent to Official AI; valid for this one time only",
+  officialImageSwitchLabel: "Switch account",
+  officialImageSwitchDesc: "Open Settings so you can choose; nothing changes right now",
+  officialImagePermitInvalid: "This one-time Official AI permission is no longer valid. Please start again.",
 }

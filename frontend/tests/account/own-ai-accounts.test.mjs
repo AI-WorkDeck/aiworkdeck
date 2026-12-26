@@ -1230,7 +1230,7 @@ test('Round 2 D: an active account this version does not know is not shown as Of
   globalThis.uni = { showToast: () => {}, $emit: () => {} }
   const m = mountOwnAiSection({
     host: { ownAi: { status: async () => ({ ok: true, accounts: bothSaved, legacy: 'none' }) } },
-    getOwnAiAccount: async () => snapshot('chatgpt-plan'),
+    getOwnAiAccount: async () => ({ ...snapshot('chatgpt-plan'), activeProblem: 'unknown_provider' }),
     setOwnAiActive: async (p) => snapshot(p),
     saveOwnAiModels: async () => snapshot(null),
   })
@@ -1239,6 +1239,10 @@ test('Round 2 D: an active account this version does not know is not shown as Of
     await Vue.nextTick()
     assert.equal(m.sec.rows.some((r) => r.active), false)
     assert.equal(m.root.querySelector('.official-slot'), null, 'Official model pickers belong to Official only')
+    assert.match(m.root.textContent, /activeUnsupportedNotice/, 'the page says this account cannot be used here')
+    await m.sec.onSwitchProvider(null)
+    await Vue.nextTick()
+    assert.doesNotMatch(m.root.textContent, /activeUnsupportedNotice/, 'gone once an account is chosen')
   } finally {
     m.cleanup()
     delete globalThis.uni

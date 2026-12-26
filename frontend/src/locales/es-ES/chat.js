@@ -678,5 +678,12 @@ export default {
   "pptRetryConfirmTitle": "Regenerar solo las diapositivas que faltan",
   "pptRetryConfirmBody": "Se vuelven a dibujar las diapositivas sin imagen (esas diapositivas se cobran de nuevo). La presentación completa se guarda como un archivo nuevo con «(completed)» en el nombre. El archivo original no se modifica.",
   "pptRetrySavedAsNew": "Guardado como un archivo nuevo; el original «{original}» no se ha modificado.",
-  "pptRetryStartFailed": "No se pudo iniciar la regeneración: {message}"
+  "pptRetryStartFailed": "No se pudo iniciar la regeneración: {message}",
+  officialImageRetryTitle: "Completar diapositivas faltantes con la IA oficial",
+  officialImageRetryBody: "Con tu propia cuenta de {provider} todavía no es posible generar imágenes aquí. ¿Quieres usar la IA oficial esta vez para completar las diapositivas que faltan?",
+  officialImageUseOnceLabel: "Usar la IA oficial esta vez (se descuenta del saldo)",
+  officialImageUseOnceDesc: "El contenido de esta solicitud se enviará a la IA oficial; solo es válido para esta vez",
+  officialImageSwitchLabel: "Cambiar de cuenta",
+  officialImageSwitchDesc: "Abre Ajustes para que elijas; no se cambiará nada ahora mismo",
+  officialImagePermitInvalid: "El permiso puntual para la IA oficial ya no es válido. Vuelve a iniciar la generación.",
 }

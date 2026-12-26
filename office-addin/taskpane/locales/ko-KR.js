@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "{provider} 한도를 모두 사용했으며 {resetAt}경 복구될 예정입니다. 공식 AI로 자동 전환되지 않으므로 잠시 후 다시 시도하거나 계정을 전환하세요.",
   "ownAiPlanNotInstalled": "{provider}에 필요한 공식 {program} 프로그램을 찾을 수 없습니다. 공식 설치 페이지에서 설치하세요: {installUrl}",
   "ownAiPlanOutdated": "이 컴퓨터의 {program} 버전이 오래되어 {provider}을(를) 사용할 수 없습니다. 공식 페이지에서 업데이트하세요: {installUrl}",
-  "ownAiPlanBroken": "공식 {program} 프로그램을 실행할 수 없어(Node 실행 환경 누락 등) {provider}을(를) 사용할 수 없습니다. 공식 설치 페이지를 확인하세요: {installUrl}"
+  "ownAiPlanBroken": "공식 {program} 프로그램을 실행할 수 없어(Node 실행 환경 누락 등) {provider}을(를) 사용할 수 없습니다. 공식 설치 페이지를 확인하세요: {installUrl}",
+  "ownAiSwitchInDesktop": "AI WorkDeck 데스크톱 앱의 설정에서 계정을 전환해 주세요.",
 }

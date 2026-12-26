@@ -558,5 +558,6 @@ export default {
   "ownAiPlanUsageLimitUntil": "{provider} की उपयोग सीमा समाप्त हो गई है और लगभग {resetAt} पर रीसेट होने की उम्मीद है। आधिकारिक AI अपने आप नहीं चलेगा; बाद में प्रयास करें या खाता बदलें।",
   "ownAiPlanNotInstalled": "{provider} के लिए आवश्यक आधिकारिक {program} प्रोग्राम नहीं मिला। आधिकारिक पेज से इंस्टॉल करें: {installUrl}",
   "ownAiPlanOutdated": "इस कंप्यूटर पर {program} का संस्करण {provider} के लिए बहुत पुराना है। आधिकारिक पेज से अपडेट करें: {installUrl}",
-  "ownAiPlanBroken": "आधिकारिक {program} प्रोग्राम शुरू नहीं हो सका (अक्सर Node न होने के कारण), इसलिए {provider} का उपयोग नहीं हो सकता। आधिकारिक इंस्टॉल पेज देखें: {installUrl}"
+  "ownAiPlanBroken": "आधिकारिक {program} प्रोग्राम शुरू नहीं हो सका (अक्सर Node न होने के कारण), इसलिए {provider} का उपयोग नहीं हो सकता। आधिकारिक इंस्टॉल पेज देखें: {installUrl}",
+  "ownAiSwitchInDesktop": "कृपया AI WorkDeck डेस्कटॉप की सेटिंग्स में जाकर खाता बदलें।",
 }
