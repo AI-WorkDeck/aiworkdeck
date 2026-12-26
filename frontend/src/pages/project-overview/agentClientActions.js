@@ -452,6 +452,7 @@ export const agentClientActionMethods = {
     // The worker's own text for the stream failure reason only in the UI's language (same rule as workerText in
     // utils/editNotApplied.js; kept local because several tests load this file without its imports).
     _docStreamWorkerText(result, key, zhFallback) {
+        if (result?.code === 'TRACKING_UNAVAILABLE') return this._docStreamText('docStreamReasonNoTracking', '这份文档不能留修订痕迹，所以没有写入')
         const raw = String(result?.error || result?.message || '')
         const locale = String(this.$i18n?.locale || '')
         const cjk = /[\u3400-\u9fff]/.test(raw)
@@ -1187,14 +1188,18 @@ export const agentClientActionMethods = {
                 : null
             // __agent 标记：worker 据此把这条命令产生的修订署名为 AI WorkDeck
             //（用户本人的 IME 输入等不带标记，署用户名），修订面板里可区分来源。
+            // dev-board#2839: when this document cannot keep tracked changes the worker writes nothing and the backend
+            // asks the lawyer. The answer is per document, so it is picked by the file that is really open now.
+            const editFileId = String(this.resolveLibreExecutorFileId?.(this.libreOfficeExecutor) ?? '')
+            const untracked = action.untrackedChoices?.[editFileId]
             const result = await this.libreOfficeExecutor.executeCommand(
-                commandAction, Object.assign({}, params, { __agent: true }))
+                commandAction, Object.assign({}, params, { __agent: true }, untracked ? { __untracked: untracked } : null))
             const successFlag = result && result.success !== false
             // 成功的读取对象结果浅拷贝后附 sourceFileId（成功但 worker 回的不是对象
             // 就保持原样）；worker 原结果不就地污染，失败 / 其他命令不带身份。
             const resultPayload = isAgentDocReadAction && successFlag && result && typeof result === 'object' && !Array.isArray(result)
                 ? Object.assign({}, result, { sourceFileId: readSourceFileId })
-                : result
+                : result?.code === 'TRACKING_UNAVAILABLE' ? Object.assign({}, result, { fileId: editFileId }) : result
             // 失败原因优先取 error，没有就退到 message：worker 里大量失败分支只填 message
             //（如 delete_match 的「match index out of range」），只取 error 的话模型收到的是
             // {"error": "null"}，等于没告诉它哪里错了，它只能瞎猜着重试。

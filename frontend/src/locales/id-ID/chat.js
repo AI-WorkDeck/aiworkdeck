@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "Percakapan saat ini akan disimpan sebagai cabang terlebih dahulu, lalu dikembalikan ke pesan ini agar Anda dapat mengedit dan mengirim ulang.",
   "rollbackArchiveNote": "Arsip akan muncul di Obrolan terbaru dengan judul asli ditambah \" · before rollback\", dan tetap tersedia.",
   "rollbackDocTip": "Jika asisten memodifikasi dokumen (Word/PPT) pada giliran berikutnya, isi file tidak akan dikembalikan secara otomatis.",
-  "rollbackDocTipLink": "Penyuntingan dokumen oleh AI dicatat sebagai tracked changes; gunakan Reject Changes di editor untuk mengembalikan teks asli.",
+  "rollbackDocTipLink": "Sebagian besar perubahan teks oleh AI terlacak dan dapat ditolak di editor. Perubahan tanpa jejak, seperti penghapusan baris atau kolom tabel, dipulihkan dengan Urungkan sebelum dokumen ditutup.",
   "rollbackPreviewLabel": "Akan kembali ke dan mengedit:",
   "rollbackBtn": "Kembali",
   "rollbackBtnTitle": "Kembali ke pesan ini dan edit — pesan ini dan semua yang ada setelahnya akan keluar dari percakapan saat ini (yang asli disimpan sebagai cabang)",

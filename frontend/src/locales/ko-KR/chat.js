@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "현재 대화는 먼저 브랜치로 저장된 후, 이 메시지로 롤백되어 편집 후 다시 보낼 수 있습니다.",
   "rollbackArchiveNote": "보관함은 최근 채팅에 원래 제목 뒤에 \" · before rollback\"이 붙은 형태로 표시되며 계속 이용할 수 있습니다.",
   "rollbackDocTip": "어시스턴트가 이후 턴에서 문서(Word/PPT)를 수정한 경우, 파일 내용은 자동으로 롤백되지 않습니다.",
-  "rollbackDocTipLink": "AI 문서 편집 내용은 변경 내용 추적(tracked changes)으로 기록됩니다. 편집기에서 'Reject Changes'를 사용하여 원본 텍스트를 복원하세요.",
+  "rollbackDocTipLink": "AI가 수정한 텍스트는 대부분 변경 내용으로 추적되며 편집기에서 거부할 수 있습니다. 표의 행이나 열 삭제처럼 흔적이 남지 않는 변경은 문서를 닫기 전에 실행 취소로 복원하세요.",
   "rollbackPreviewLabel": "다음 메시지로 되돌아가서 편집합니다:",
   "rollbackBtn": "되돌리기",
   "rollbackBtnTitle": "이 메시지로 되돌아가서 편집합니다 — 이 메시지와 이후의 모든 내용이 현재 대화에서 제외됩니다(원본은 브랜치로 저장됨)",

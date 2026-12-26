@@ -80,7 +80,7 @@ export default {
   "rollbackWarning": "Perbualan semasa akan disimpan sebagai cawangan dahulu, kemudian dikembalikan ke mesej ini untuk anda edit dan hantar semula.",
   "rollbackArchiveNote": "Arkib akan muncul dalam Sembang terkini dengan tajuk asal ditambah \" · before rollback\", dan kekal tersedia.",
   "rollbackDocTip": "Jika pembantu mengubah suai dokumen (Word/PPT) dalam giliran seterusnya, kandungan fail tidak akan dikembalikan secara automatik.",
-  "rollbackDocTipLink": "Suntingan dokumen AI direkodkan sebagai tracked changes; gunakan Reject Changes dalam penyunting untuk memulihkan teks asal.",
+  "rollbackDocTipLink": "Kebanyakan perubahan teks oleh AI dijejaki dan boleh ditolak dalam penyunting. Perubahan tanpa kesan, seperti pemadaman baris atau lajur jadual, dipulihkan dengan Buat Asal sebelum dokumen ditutup.",
   "rollbackPreviewLabel": "Akan kembali ke dan menyunting:",
   "rollbackBtn": "Kembali",
   "rollbackBtnTitle": "Kembali ke mesej ini dan sunting — mesej ini dan semua selepasnya akan keluar daripada perbualan semasa (yang asal disimpan sebagai cawangan)",

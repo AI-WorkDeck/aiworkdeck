@@ -32,6 +32,7 @@ export default {
   "docStreamReasonFlushFailed": "αποτυχία stream_flush",
   "docStreamReasonBlocked": "δεν ήταν δυνατή η εγγραφή του περιεχομένου στο έγγραφο",
   "docStreamReasonNoBody": "το μοντέλο δεν παρήγαγε σώμα εγγράφου",
+  "docStreamReasonNoTracking": "σε αυτό το έγγραφο δεν γίνεται παρακολούθηση αλλαγών, γι' αυτό δεν γράφτηκε τίποτα",
   "docStreamReasonNothingReceived": "το έγγραφο δεν έλαβε κανένα περιεχόμενο",
   "missingFileIdError": "Λείπει το αναγνωριστικό αρχείου",
   "fileNotFoundError": "Το αρχείο δεν βρέθηκε",
