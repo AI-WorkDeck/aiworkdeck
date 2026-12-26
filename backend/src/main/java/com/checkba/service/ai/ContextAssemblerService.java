@@ -1371,6 +1371,7 @@ public class ContextAssemblerService {
                 historyMessages.add(historicalUser);
                 if (continuing && !isContinuationPrompt(entity.content())) continuationTask = historicalUser;
             } else if ("ASSISTANT".equalsIgnoreCase(entity.role())) {
+                content = com.checkba.service.assistant.RememberForm.forModel(content);
                 // 最近 QUOTED_REPLIES 条回复保留只读工具结果原文：追问同一份文件时不凭记忆作答（mt3：编出条款与管辖）；
                 // 时间轴管线的结果同样保留：每问一轮就是新回合，句子清单丢了图就出不来（QA N19）
                 boolean quote = registry != null && assistantLeft-- <= QUOTED_REPLIES;
