@@ -706,6 +706,8 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage standingSchedule;
         /** 本轮给过交办提示；正常收尾到最后仍没出确认卡时，回答末尾补一句「没有设成」。 */
         boolean standingHinted;
+        /** 本轮原话既像定时又有「不要」的字眼时，没出确认卡就接在回答末尾的那句（dev-board#2811）；其余为空串。 */
+        String standingUnclear = "";
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1858,6 +1860,7 @@ public class AgentOrchestrator {
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
         dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
+        guard.standingUnclear = "";
         guard.standingHinted = false; // 也可能是说不用设了：不再补「没有设成」
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
@@ -4473,6 +4476,10 @@ public class AgentOrchestrator {
             guard.assignmentOffered = !guard.assignmentRun && assignmentTools != null
                     && !guard.unusableTools.contains(com.checkba.service.ai.tools.AssignmentTools.TOOL)
                     && toolRegistry.hasTool(com.checkba.service.ai.tools.AssignmentTools.TOOL);
+            // 上一张确认卡刚因这句话作废的，已有一句「已取消」的回执，不再补
+            if (guard.assignmentOffered && agentMode == AgentMode.AGENT && abandoned == null) {
+                guard.standingUnclear = com.checkba.service.assignment.StandingRequest.unclearNotice(request.getMessage());
+            }
             // 交办提示（走查 W1）：只在普通 AGENT 模式、交办工具在场、律师自己打的短句像交办时，第一轮贴一条只给模型看的提示
             if (guard.assignmentOffered && agentMode == AgentMode.AGENT
                     && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
@@ -5810,8 +5817,12 @@ public class AgentOrchestrator {
                 }
             }
             // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
-            if (guard.standingHinted && !content.isEmpty()) {
-                String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
+            // 两句只会补一句。能新设交办的工具只有 create_assignment（必出卡），没有改、停的工具；真建了或改了日程的也不说「没有新设」
+            if ((guard.standingHinted || !guard.standingUnclear.isEmpty()) && !content.isEmpty()) {
+                String notSet = guard.standingHinted ? com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage) : "";
+                if (notSet.isEmpty() && java.util.Collections.disjoint(guard.toolsSucceeded, java.util.Set.of("create_assignment", "task_create", "task_update"))) {
+                    notSet = guard.standingUnclear;
+                }
                 if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
                 content = content + notSet;
             }
