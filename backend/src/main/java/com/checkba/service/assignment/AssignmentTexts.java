@@ -4,6 +4,7 @@ package com.checkba.service.assignment;
 
 import com.checkba.model.entity.AssistantAssignment;
 import com.checkba.service.LangText;
+import com.checkba.util.ZhHantConverter;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -219,12 +220,100 @@ public final class AssignmentTexts {
     }
 
     /**
-     * 「依据文件：甲、乙、丙。」——引擎写在存稿标记行下面（dev-board#2509）。names 已截到前几个，total 是总数；
-     * 多出来的说「等 N 份」。
+     * 结果开头那一行：这次看了什么，由程序按读取记录写（dev-board#2509）。schedule 见 FileReadLedger.Reads；
+     * names = 读到正文的文件名（已截到前几个），read = 读到的总份数（其中 partial 份只读了一部分），total = 本案文件总数（负数 = 数不出来）。
      */
-    public static String basedOn(java.util.List<String> names, int total) {
-        return LangText.of("依据文件：" + String.join("、", names) + moreZh(names.size(), total) + "。",
-                "Based on: " + String.join(", ", names) + moreEn(names.size(), total) + ".");
+    static String seen(Boolean schedule, java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges, java.util.List<String> names, int read, int partial, int total) {
+        java.util.List<String> zh = new java.util.ArrayList<>(), en = new java.util.ArrayList<>();
+        if (Boolean.TRUE.equals(schedule)) {
+            zh.add("日程和待办" + rangeZh(ranges));
+            en.add("calendar and to-dos" + rangeEn(ranges));
+        }
+        if (read > 0) {
+            String files = (total < 0 ? read : total) == 1 ? " file" : " files";
+            // 名字没列全时，没列出来的里有没有只读了一部分的看不出来，另说份数
+            boolean cut = read > names.size();
+            zh.add((total < 0 ? read + " 份文件" : read < total ? total + " 份文件中的 " + read + " 份" : "全部 " + total + " 份文件")
+                    + "（" + String.join("、", names) + (cut ? "等" + (partial > 0 ? "，其中 " + partial + " 份只读了一部分" : "") : "") + "）");
+            en.add((total < 0 ? read + files : read < total ? read + " of " + total + files : "all " + total + files)
+                    + " (" + String.join(", ", names) + (cut ? " and others" + (partial > 0 ? "; " + partial + " read only in part" : "") : "") + ")");
+        }
+        String zhLine = zh.isEmpty() ? "" : "已看：" + String.join("、", zh) + "。";
+        String enLine = en.isEmpty() ? "" : "Read: " + String.join(", ", en) + ".";
+        if (!Boolean.TRUE.equals(schedule)) {
+            zhLine += "没有查看日程和待办" + (schedule == null ? "。" : "（读取出错）。");
+            enLine += " Calendar and to-dos were not read" + (schedule == null ? "." : " (error).");
+        }
+        if (read == 0) {
+            zhLine += total == 0 ? "本案没有文件。" : "没有读到任何文件。";
+            enLine += total == 0 ? " This matter has no files." : " No files were read.";
+        }
+        return LangText.of(zhLine, enLine.strip());
+    }
+
+    /** 只查了一段日期时写明是哪段；有一次没限日期就等于全看了，不写；几次范围不同只说有多个。 */
+    private static String rangeZh(java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges) {
+        if (everything(ranges)) return "";
+        if (ranges.size() > 1) return "（多个日期范围）";
+        var r = ranges.iterator().next();
+        return r.to() == null ? "（" + r.from() + " 起）" : r.from() == null ? "（至 " + r.to() + "）" : "（" + r.from() + " 至 " + r.to() + "）";
+    }
+
+    private static String rangeEn(java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges) {
+        if (everything(ranges)) return "";
+        if (ranges.size() > 1) return " (several date ranges)";
+        var r = ranges.iterator().next();
+        return r.to() == null ? " (from " + r.from() + ")" : r.from() == null ? " (up to " + r.to() + ")" : " (" + r.from() + " to " + r.to() + ")";
+    }
+
+    private static boolean everything(java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange> ranges) {
+        return ranges.isEmpty() || ranges.stream().anyMatch(r -> r.from() == null && r.to() == null);
+    }
+
+    /** 运行一律不读「AI 助手文件」文件夹；里面有文件时写明。文件夹名用界面上的显示名。 */
+    static String assistantFolderNotRead() {
+        return LangText.of("没有看“AI 助手文件”文件夹。", "The “AI Assistant Files” folder was not read.");
+    }
+
+    /** 没有读取记录（应用重启过）时的那一行。 */
+    static String seenUnknown() {
+        return LangText.of("这次没有留下读取记录，无法确认看了哪些内容，包括日程和待办。",
+                "No record was kept of what this run read, so it is not certain what was checked, including the calendar and to-dos.");
+    }
+
+    /** 正文里说到发出、送达、提交、付款或期限起算的说法；写死的短表，宁可多加一句，英文按小写比。 */
+    private static final java.util.List<String> DONE_PHRASES = java.util.List.of(
+            "发出", "寄出", "送达", "签收", "已提交", "已立案", "已支付", "已付款", "已付清", "已于", "宽限期内", "起算",
+            "was sent", "were sent", "has been sent", "have been sent", "was served", "has been served",
+            "was filed", "has been filed", "was paid", "has been paid", "was delivered", "has been delivered",
+            " sent on", " sent by", " served on", " delivered on", " filed on", " paid on", "signed for", "is running", "has started")
+            .stream().flatMap(p -> java.util.stream.Stream.of(p, ZhHantConverter.toTraditional(p))).distinct().toList();   // 繁体正文认同一批词
+
+    private static final String RECEIPT_ZH = "文中写到已发出、送达、提交或付款，或据此计算期限的，请先以回执或原件为准。";
+    /** 直接写出：ZhHantConverter 会把「为准」转成「為准」。 */
+    private static final String RECEIPT_TW = "文中寫到已發出、送達、提交或付款，或據此計算期限的，請先以回執或原件為準。";
+    private static final String RECEIPT_EN =
+            "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+
+    /**
+     * 正文说到已经发出、送达、提交或付款时接在文末的那一句；没说到、或文末已经是这一句（哪种语言都算）时为空串。
+     * 不判断有没有凭证。用哪种语言看正文本身，不看界面语言。
+     */
+    static String receiptReminder(String body) {
+        if (body == null) return "";
+        String text = body.stripTrailing(), lower = text.toLowerCase(Locale.ROOT);
+        if (text.endsWith(RECEIPT_ZH) || text.endsWith(RECEIPT_TW) || text.endsWith(RECEIPT_EN)
+                || DONE_PHRASES.stream().noneMatch(lower::contains)) return "";
+        // 有假名或谚文的是日文、韩文，汉字再多也用英文
+        if (text.chars().anyMatch(c -> c >= 0x3040 && c <= 0x30FF || c >= 0xAC00 && c <= 0xD7AF)) return RECEIPT_EN;
+        // 汉字与拉丁字母比多少：英文正文里夹几个中文文件名仍算英文，很短的中文正文也算中文
+        long zh = text.chars().filter(c -> c >= 0x4E00 && c <= 0x9FFF).count();
+        long latin = text.chars().filter(c -> c < 128 && Character.isLetter(c)).count();
+        if (zh * 4 <= latin) return RECEIPT_EN;
+        // 繁体字多于简体字的正文用繁体
+        long tw = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(ZhHantConverter::looksTraditional).count();
+        long cn = text.chars().mapToObj(c -> String.valueOf((char) c)).filter(s -> !ZhHantConverter.toTraditional(s).equals(s)).count();
+        return tw > cn ? RECEIPT_TW : RECEIPT_ZH;
     }
 
     /** 「未能读取：丁，本稿未包含其内容。」 */
@@ -255,13 +344,6 @@ public final class AssignmentTexts {
     /** 只读了一部分的文件名：「乙（部分）」/ "B (part)"（复审 16 R16-3）。 */
     public static String partialName(String name) {
         return LangText.of(name + "（部分）", name + " (part)");
-    }
-
-    /** 「本项目另有 N 份文件本次未读。」 */
-    public static String notReadThisTime(int count) {
-        return LangText.of("本项目另有 " + count + " 份文件本次未读。",
-                count == 1 ? "1 other file in this matter was not read this time."
-                        : count + " other files in this matter were not read this time.");
     }
 
     private static String moreZh(int shown, int total) {

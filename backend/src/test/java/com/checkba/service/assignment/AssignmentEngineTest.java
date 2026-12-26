@@ -422,7 +422,7 @@ class AssignmentEngineTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("花费闸第一级：到了单次上限的运行照常收尾存稿；回报带 stoppedReadingAtLimit，依据文件那一行数出没读的份数")
+    @org.junit.jupiter.api.DisplayName("花费闸第一级：到了单次上限的运行照常收尾存稿；回报带 stoppedReadingAtLimit，「已看」那一行写明几份里读了几份")
     void aRunThatStoppedReadingIsSavedAndSaysSo() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         Long readOne = files.save(file("起诉状.docx", "u-l1", "s-l1", clock.now())).getId();
@@ -441,7 +441,7 @@ class AssignmentEngineTest {
         engine.dispatch();
 
         verify(outputs).save(any(), any(), saved.capture(), any());
-        assertEquals("依据文件：起诉状.docx。\n本项目另有 2 份文件本次未读。", saved.getValue().basis());
+        assertEquals("已看：3 份文件中的 1 份（起诉状.docx）。没有查看日程和待办。", saved.getValue().basis());
         AssistantAssignmentRun done = reload(r);
         assertEquals(AssistantAssignmentRun.SUCCEEDED, done.getStatus());
         assertTrue(done.getStoppedReadingAtLimit());
@@ -1612,7 +1612,7 @@ class AssignmentEngineTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("dev-board#2509 A/B + 复审 19 跟进 2：回报块 <remarks> 进回报的 remarks、不进存稿，块外过程话丢弃；引擎按读取记录写「依据文件」一行")
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 A/B + 复审 19 跟进 2：回报块 <remarks> 进回报的 remarks、不进存稿，块外过程话丢弃；引擎按读取记录写「已看」一行")
     void remarksGoToTheEntryAndTheEngineWritesWhatTheDraftIsBasedOn() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
         List<Long> ok = new ArrayList<>();
@@ -1638,7 +1638,7 @@ class AssignmentEngineTest {
         assertEquals(doc, e.body(), "the draft holds the body block only; the forged line stays where the model wrote it");
         assertFalse(e.body().contains(remarks));
         assertFalse(e.body().contains(workingNote));
-        assertEquals("依据文件：合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等 7 份。\n"
+        assertEquals("已看：8 份文件中的 7 份（合同1.docx、合同2.docx、合同3.docx、合同4.docx、合同5.docx等）。没有查看日程和待办。"
                 + "未能读取：补充协议.pdf，本稿未包含其内容。", e.basis());
         assertFalse(e.basis().matches(".*\\d{3,}.*"), "names only, never ids: " + e.basis());
         AssistantAssignmentRun done = reload(r);
@@ -1648,8 +1648,105 @@ class AssignmentEngineTest {
         assertEquals(done.getId(), last.get("entryId"), "the row's 上次 … opens this run's entry (s1 #12c)");
     }
 
+    private String savedBasis(String trigger, com.checkba.service.ai.FileReadLedger.Reads reads, String key) {
+        AssistantAssignment a = assignment(trigger);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        runner.reads = reads;
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n# 本周\n没有要办的事。\n</" + body + ">\n<" + tag
+                + "><title>本周</title><did>d</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        clearInvocations(outputs);
+        engine.dispatch();
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().basis();
+    }
+
     @Test
-    @org.junit.jupiter.api.DisplayName("复审 16 R16-2 / R16-3：依据文件只点这次运行范围内的文件；没读到文末的标（部分）")
+    @org.junit.jupiter.api.DisplayName("每一份结果开头由程序写明看了什么：查成、没查、出错、没有记录各说各的；新文件触发的也一样")
+    void everyResultStartsWithWhatWasRead() {
+        Long one = files.save(file("甲.docx", "u-s1", "s-s1", clock.now())).getId();
+        Long two = files.save(file("乙.docx", "u-s2", "s-s2", clock.now())).getId();
+        java.util.Set<Long> none = java.util.Set.of(), both = new java.util.LinkedHashSet<>(List.of(one, two));
+        java.util.function.BiFunction<java.util.Set<Long>, Boolean, com.checkba.service.ai.FileReadLedger.Reads> reads =
+                (read, schedule) -> new com.checkba.service.ai.FileReadLedger.Reads(read, none, none, schedule);
+        String s = AssistantAssignment.SCHEDULE;
+        assertEquals("已看：日程和待办、全部 2 份文件（甲.docx、乙.docx）。", savedBasis(s, reads.apply(both, true), "h1"));
+        assertEquals("已看：2 份文件中的 1 份（甲.docx）。没有查看日程和待办（读取出错）。",
+                savedBasis(s, reads.apply(java.util.Set.of(one), false), "h2"));
+        assertEquals("已看：日程和待办。没有读到任何文件。", savedBasis(s, reads.apply(none, true), "h3"));
+        assertEquals("没有查看日程和待办。没有读到任何文件。", savedBasis(s, reads.apply(none, null), "h4"));
+        assertEquals("这次没有留下读取记录，无法确认看了哪些内容，包括日程和待办。", savedBasis(s, null, "h5"));
+        // 范围以外的文件（如以前的草稿）不计数
+        assertEquals("已看：日程和待办、2 份文件中的 1 份（甲.docx）。", savedBasis(s, reads.apply(java.util.Set.of(one, 99999L), true), "h6"));
+    }
+
+    @Test
+    void aNewFileRunThatNeverLookedAtTheCalendarSaysSo() {
+        Long one = files.save(file("甲.docx", "u-n1", "s-n1", clock.now())).getId();
+        files.save(file("乙.docx", "u-n2", "s-n2", clock.now()));
+        assertEquals("已看：2 份文件中的 1 份（甲.docx）。没有查看日程和待办。", savedBasis(AssistantAssignment.NEW_FILE,
+                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of()), "n1"));
+    }
+
+    @Test
+    void theHeaderSaysTheAssistantFolderWasNotReadOnlyWhenItHoldsAFile() {
+        Long one = files.save(file("甲.docx", "u-f1", "s-f1", clock.now())).getId();
+        var reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of(), java.util.Set.of(), true);
+        String without = "已看：日程和待办、全部 1 份文件（甲.docx）。";
+        assertEquals(without, savedBasis(AssistantAssignment.SCHEDULE, reads, "f1"), "no such folder");
+        ProjectFile folder = file(com.checkba.service.AiAssistantFiles.FOLDER_NAME, "u-f2", null, clock.now());
+        folder.setIsFolder(true);
+        folder.setFileType("folder");
+        folder = files.save(folder);
+        assertEquals(without, savedBasis(AssistantAssignment.SCHEDULE, reads, "f2"), "an empty folder is not mentioned");
+        ProjectFile draft = file("上次的草稿.docx", "u-f3", "s-f3", clock.now());
+        draft.setParentId(folder.getId());
+        files.save(draft);
+        assertEquals(without + "没有看“AI 助手文件”文件夹。", savedBasis(AssistantAssignment.SCHEDULE, reads, "f3"), "and its files are not in the total");
+    }
+
+    @Test
+    void theHeaderStatesTheDateRangeWhenOnlyARangeOfTheCalendarWasRead() {
+        var from = java.time.LocalDate.of(2026, 12, 22);
+        var to = java.time.LocalDate.of(2026, 12, 28);
+        var week = new com.checkba.service.ai.FileReadLedger.DateRange(from, to);
+        var later = new com.checkba.service.ai.FileReadLedger.DateRange(from, null);
+        var earlier = new com.checkba.service.ai.FileReadLedger.DateRange(null, to);
+        var all = new com.checkba.service.ai.FileReadLedger.DateRange(null, null);
+        Map<java.util.Set<com.checkba.service.ai.FileReadLedger.DateRange>, List<String>> cases = Map.of(
+                java.util.Set.of(week), List.of("（2026-12-22 至 2026-12-28）", " (2026-12-22 to 2026-12-28)"),
+                java.util.Set.of(later), List.of("（2026-12-22 起）", " (from 2026-12-22)"),
+                java.util.Set.of(earlier), List.of("（至 2026-12-28）", " (up to 2026-12-28)"),
+                java.util.Set.of(week, later), List.of("（多个日期范围）", " (several date ranges)"),
+                java.util.Set.of(all), List.of("", ""),
+                java.util.Set.of(week, all), List.of("", ""));
+        cases.forEach((ranges, shown) -> {
+            var reads = new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(), java.util.Set.of(), java.util.Set.of(), true, ranges);
+            assertEquals("已看：日程和待办" + shown.get(0) + "。本案没有文件。", engine.basisLine(reads, java.util.Set.of(), false));
+            assertEquals("Read: calendar and to-dos" + shown.get(1) + ". This matter has no files.",
+                    com.checkba.service.AppLanguageScope.call("en-US", () -> engine.basisLine(reads, java.util.Set.of(), false)));
+        });
+    }
+
+    @Test
+    void theHeaderLineInEnglishAndWithPartialOrUncountableFiles() {
+        java.util.function.Function<java.util.function.Supplier<String>, String> en = t -> com.checkba.service.AppLanguageScope.call("en-US", t::get);
+        List<String> two = List.of("a.docx", "b.docx");
+        assertEquals("Read: calendar and to-dos, 2 of 12 files (a.docx, b.docx).", en.apply(() -> AssignmentTexts.seen(true, java.util.Set.of(), two, 2, 0, 12)));
+        assertEquals("Read: all 7 files (a.docx, b.docx and others; 3 read only in part). Calendar and to-dos were not read (error).",
+                en.apply(() -> AssignmentTexts.seen(false, java.util.Set.of(), two, 7, 3, 7)));
+        assertEquals("Read: 1 of 3 files (a.docx). Calendar and to-dos were not read.", en.apply(() -> AssignmentTexts.seen(null, java.util.Set.of(), List.of("a.docx"), 1, 0, 3)));
+        assertEquals("The “AI Assistant Files” folder was not read.", en.apply(AssignmentTexts::assistantFolderNotRead));
+        assertEquals("已看：全部 7 份文件（a.docx、b.docx等，其中 3 份只读了一部分）。没有查看日程和待办。", AssignmentTexts.seen(null, java.util.Set.of(), two, 7, 3, 7));
+        assertEquals("已看：日程和待办、2 份文件（a.docx、b.docx）。", AssignmentTexts.seen(true, java.util.Set.of(), two, 2, 0, -1));
+        assertEquals("已看：日程和待办。本案没有文件。", AssignmentTexts.seen(true, java.util.Set.of(), List.of(), 0, 0, 0));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("复审 16 R16-2 / R16-3：「已看」只点这次运行范围内的文件；没读到文末的标（部分）")
     void theBasisLineNamesOnlyTheRunsFilesAndMarksPartialReads() {
         AssignmentEngine e = engine;
         Long a = files.save(file("甲.docx", "u-a", "s-a", clock.now())).getId();
@@ -1659,10 +1756,10 @@ class AssignmentEngineTest {
         Long kit = files.save(file("合同.awd-recovery", "u-k", "s-k", clock.now())).getId();
         var reads = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(a, b, c, draft)),
                 java.util.Set.of(kit), java.util.Set.of(b));
-        assertEquals("依据文件：甲.docx、乙.docx（部分）、丙.docx。", e.basisLine(reads, java.util.Set.of(a, b, c)),
+        assertEquals("已看：全部 3 份文件（甲.docx、乙.docx（部分）、丙.docx）。没有查看日程和待办。", e.basisLine(reads, java.util.Set.of(a, b, c), false),
                 "an earlier draft and a recovery kit outside the run's set are never named");
-        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(reads, java.util.Set.of(a, b, c)));
-        assertEquals("Based on: 甲.docx, 乙.docx (part), 丙.docx.", en);
+        String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(reads, java.util.Set.of(a, b, c), false));
+        assertEquals("Read: all 3 files (甲.docx, 乙.docx (part), 丙.docx). Calendar and to-dos were not read.", en);
     }
 
     @Test
@@ -1676,12 +1773,12 @@ class AssignmentEngineTest {
         java.util.Set<Long> matter = java.util.Set.of(letter, contract, log, ledger);
         var stopped = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(letter, contract, log)),
                 java.util.Set.of(), java.util.Set.of(log));
-        assertEquals("依据文件：第1号函.docx、设备租赁合同.docx、设备运行日志汇编.docx（部分）。\n本项目另有 1 份文件本次未读。",
-                e.basisLine(stopped, matter));
+        assertEquals("已看：4 份文件中的 3 份（第1号函.docx、设备租赁合同.docx、设备运行日志汇编.docx（部分））。没有查看日程和待办。",
+                e.basisLine(stopped, matter, false));
         var allPartly = new com.checkba.service.ai.FileReadLedger.Reads(new java.util.LinkedHashSet<>(List.of(letter, contract, log, ledger)),
                 java.util.Set.of(), java.util.Set.of(log, ledger));
-        String line = e.basisLine(allPartly, matter);
-        assertFalse(line.contains("另有"), line);
+        String line = e.basisLine(allPartly, matter, false);
+        assertTrue(line.startsWith("已看：全部 4 份文件（"), line);
         assertTrue(line.contains("设备运行日志汇编.docx（部分）") && line.contains("备件更换台账汇编.docx（部分）"), line);
     }
 
@@ -1719,20 +1816,69 @@ class AssignmentEngineTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("dev-board#2509 B：没有读取记录（应用重启过）就不写「依据文件」那一行")
-    void noReadRecordMeansNoBasisLine() {
+    @org.junit.jupiter.api.DisplayName("dev-board#2509 B：没有读取记录（应用重启过）照实说无法确认；没有对应文件行的编号不点名、不计数")
+    void theLineSaysOnlyWhatTheRecordShows() {
         AssignmentEngine e = engine;
-        assertNull(e.basisLine(null));
-        assertNull(e.basisLine(new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(), java.util.Set.of())));
+        assertEquals("这次没有留下读取记录，无法确认看了哪些内容，包括日程和待办。", e.basisLine(null, null, false));
         Long one = files.save(file("答辩状.docx", "u-1", "s-1", clock.now())).getId();
-        assertEquals("依据文件：答辩状.docx。", e.basisLine(new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of())));
         String en = com.checkba.service.AppLanguageScope.call("en-US", () -> e.basisLine(
-                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of(one + 1000))));
-        assertEquals("Based on: 答辩状.docx.", en, "a failed id with no file row is left out");
-        // 拍摄走查 s1 #19：本项目里另有没读的文件，文件开头如实说有几份
-        Long other = files.save(file("租赁合同.docx", "u-2", "s-2", clock.now())).getId();
-        assertEquals("依据文件：答辩状.docx。\n本项目另有 1 份文件本次未读。", e.basisLine(
-                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of()), java.util.Set.of(one, other)));
+                new com.checkba.service.ai.FileReadLedger.Reads(java.util.Set.of(one), java.util.Set.of(one + 1000)), null, false));
+        assertEquals("Read: 1 file (答辩状.docx). Calendar and to-dos were not read.", en, "a failed id with no file row is left out");
+    }
+
+    /** 跑完一次、返回交给存稿的正文；text 是模型写在正文块里的字。 */
+    private String savedBody(String language, String key, String text) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setAppLanguage(language);
+        a = assignments.save(a);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n" + text + "\n</" + body + ">\n<" + tag
+                + "><title>t</title><did>d</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        clearInvocations(outputs);
+        engine.dispatch();
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().body();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("存稿写到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准；只加一次，没写到就不加")
+    void aResultThatSaysSomethingWasSentEndsWithTheReceiptReminder() {
+        String zh = "文中写到已发出、送达、提交或付款，或据此计算期限的，请先以回执或原件为准。";
+        String en = "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+        String more = "\n承租方应当在收到后十五日内付清欠付的租金，逾期未付的，出租方可以解除租赁合同。";
+        String sentZh = "# 本周\n催告函已于2026-12-25发出。" + more, sentEn = "# This week\nThe demand letter (租金催告函.docx) Was sent on 25 December 2026.";
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-zh", sentZh));
+        assertEquals(sentEn + "\n\n" + en, savedBody("en-US", "k-en", sentEn));
+        assertEquals(sentEn + "\n\n" + en, savedBody("zh-CN", "k-en-in-zh", sentEn), "the result's language, not the run's");
+        assertEquals(sentZh + "\n\n" + zh, savedBody("en-US", "k-zh-in-en", sentZh), "the result's language, not the run's");
+        for (String live : List.of("2026年12月25日寄出《租金催告函》，同日 11:36 由承租方前台签收。", "催告函于 2026年12月25日送达。")) {
+            assertEquals(live + more + "\n\n" + zh, savedBody("zh-CN", "k-live", live + more), "a date and a bare verb, without 已");
+        }
+        String none = "本周没有登记的日程，文件里也没有需要处理的事项。";
+        assertEquals(none, savedBody("zh-CN", "k-none", none));
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-again", sentZh + "\n\n" + zh), "never twice");
+        assertEquals("", AssignmentTexts.receiptReminder(sentZh + "\n\n" + zh + "\n"));
+        assertEquals("", AssignmentTexts.receiptReminder(sentEn + "\n\n" + en + "\n"));
+        assertEquals("", AssignmentTexts.receiptReminder(null));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("文末那一句跟正文的文字走：繁体正文用繁体，日文、韩文正文用英文；三种写法都不重复加")
+    void theReceiptReminderFollowsTheScriptOfTheResult() {
+        String tw = "文中寫到已發出、送達、提交或付款，或據此計算期限的，請先以回執或原件為準。";
+        String en = "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+        String sentTw = "# 本週\n催告函已於2026年12月25日送達，承租方應於收到後十五日內付清租金。（租赁合同.docx）";
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw", sentTw));
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-CN", "k-tw-in-cn", sentTw), "decided by the result, not the run");
+        assertEquals(tw, AssignmentTexts.receiptReminder("律師函已發出。"), "the same phrases in Traditional characters");
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw-again", sentTw + "\n\n" + tw), "never twice");
+        String ja = "# 今週\n催告書は2026年12月25日に送達されました。支払期限は翌日から起算します。";
+        assertEquals(ja + "\n\n" + en, savedBody("ja-JP", "k-ja", ja));
+        assertEquals(en, AssignmentTexts.receiptReminder("최고서 送達 완료. 임대료 지급 기한은 다음 날부터 起算."));
     }
 
     @Test
