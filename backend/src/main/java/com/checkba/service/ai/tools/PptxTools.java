@@ -259,6 +259,54 @@ public class PptxTools implements AgentToolComponent {
         return "已唤起 PPT 生成配置界面，请在界面上选择生成选项（可编辑版/纯图片版）并确认。等待用户操作...";
     }
     
+    /** "Edition" value in the result: editable or picture deck (dev-board#2886). */
+    static String editionLabel(com.checkba.service.ai.PptxServiceClient.PptxGenerationResult r) {
+        return r.isEditable()
+                ? com.checkba.service.LangText.of("可编辑版（文字/表格可直接修改）", "editable (text and tables can be edited)")
+                : com.checkba.service.LangText.of("纯图片版", "picture deck (each slide is an image)");
+    }
+
+    /**
+     * The paragraph about the edition (dev-board#2886). A picture deck the user chose is described plainly; only a
+     * requested editable export that fell back says it failed, with the reason.
+     */
+    static String editionNote(com.checkba.service.ai.PptxServiceClient.PptxGenerationResult r) {
+        if (r.isEditable()) {
+            return com.checkba.service.LangText.of(
+                    "**可编辑版本已生成**: 文件中的文字和表格可以直接在文档编辑器或 PowerPoint 中编辑。\n\n",
+                    "**Editable deck generated**: the text and tables can be edited directly in the document editor or PowerPoint.\n\n");
+        }
+        if (!r.isEditableRequested()) {
+            return com.checkba.service.LangText.of(
+                    "**纯图片版**: 按所选生成了图片版，每页是一张图片，文字不能直接修改。"
+                            + "如需可编辑版本，可以用 pptx_export_editable 导出，传入上面的 PPTX服务项目ID。\n\n",
+                    "**Picture deck**: generated as chosen; each slide is an image, so the text cannot be edited directly. "
+                            + "For an editable version, use pptx_export_editable with the PPTX service project ID above.\n\n");
+        }
+        return com.checkba.service.LangText.of(
+                "**可编辑导出没有成功**: 这次存的是纯图片版（每页是一张图片）。原因：" + editableFailureReason(r) + "。"
+                        + "可以稍后用 pptx_export_editable 重试，传入上面的 PPTX服务项目ID。\n\n",
+                "**The editable export did not succeed**: this file is the picture deck (each slide is an image). Reason: "
+                        + editableFailureReason(r) + ". You can retry later with pptx_export_editable and the PPTX service project ID above.\n\n");
+    }
+
+    private static String editableFailureReason(com.checkba.service.ai.PptxServiceClient.PptxGenerationResult r) {
+        String detail = r.getEditableFailureDetail();
+        String kind = r.getEditableFailureKind();
+        if ("task_failed".equals(kind)) {
+            return detail != null
+                    ? com.checkba.service.LangText.of("导出任务报错（" + detail + "）", "the export task reported an error (" + detail + ")")
+                    : com.checkba.service.LangText.of("导出任务失败或超时", "the export task failed or timed out");
+        }
+        if ("no_progress".equals(kind) || "no_download".equals(kind)) {
+            return com.checkba.service.LangText.of("导出任务没有返回文件", "the export task returned no file");
+        }
+        if ("error".equals(kind)) {
+            return com.checkba.service.LangText.of("导出服务出错", "the export service reported an error");
+        }
+        return com.checkba.service.LangText.of("原因未知", "unknown");
+    }
+
     /**
      * 执行实际的 PPT 生成任务 (由 Controller 调用)
      * 
@@ -420,7 +468,8 @@ public class PptxTools implements AgentToolComponent {
                 log.info("PPTX registered to database: id={}, name={}, parentId={}", 
                         pf.getId(), LogSafe.chars(finalFileName), parentId);
                 
-                String locationInfo = folderPath.isEmpty() ? "项目根目录" : folderPath;
+                String locationInfo = folderPath.isEmpty()
+                        ? com.checkba.service.LangText.of("项目根目录", "project root") : folderPath;
                 
                 StringBuilder successMsg = new StringBuilder();
                 // 有页没出图时不报成功：说清缺哪几页（页数是文件里实际的幻灯片数）
@@ -430,11 +479,13 @@ public class PptxTools implements AgentToolComponent {
                         "- 文件名: %s\n" +
                         "- 页数: %d\n" +
                         "- 文件 ID: %d\n" +
-                        "- 存放位置: %s\n" +
-                        "- PPTX服务项目ID: %s\n" +
-                        "- 版本类型: %s\n",
-                        finalFileName, result.getPagesCount(), pf.getId(), locationInfo, result.getProjectId(),
-                        result.isEditable() ? "可编辑版（文字/表格可直接修改）" : "纯图片版"
+                        "%s%s\n" +
+                        "%s%s\n" +
+                        "%s%s\n",
+                        finalFileName, result.getPagesCount(), pf.getId(),
+                        com.checkba.service.LangText.of("- 存放位置: ", "- Location: "), locationInfo,
+                        com.checkba.service.LangText.of("- PPTX服务项目ID: ", "- PPTX service project ID: "), result.getProjectId(),
+                        com.checkba.service.LangText.of("- 版本类型: ", "- Edition: "), editionLabel(result)
                 ));
                 
                 if (!finalFileName.equals(requestedName)) {
@@ -447,7 +498,7 @@ public class PptxTools implements AgentToolComponent {
 
                 // 添加警告信息（如有）
                 if (result.getWarnings() != null && !result.getWarnings().isEmpty()) {
-                    successMsg.append("\n**注意**:\n");
+                    successMsg.append(com.checkba.service.LangText.of("\n**注意**:\n", "\n**Note**:\n"));
                     for (String w : result.getWarnings()) {
                          successMsg.append("- ").append(w).append("\n");
                     }
@@ -456,21 +507,18 @@ public class PptxTools implements AgentToolComponent {
                 // 通知本次请求的会话刷新文件列表：这里在后台线程上，不能从线程取会话
                 editorBridgeService.sendClientAction("refresh_files", conversationId, null);
                 
-                successMsg.append("\n文件已显示在项目文件树中。\n\n");
-                
-                if (result.isEditable()) {
-                    // 可编辑版本的提示
-                    successMsg.append("**可编辑版本已生成**: 文件中的文字和表格可以直接在文档编辑器或 PowerPoint 中编辑。\n\n");
-                } else {
-                    // 纯图片版本的提示（可编辑导出失败回退的情况）
-                    successMsg.append("**注意**: 当前生成的是纯图片版 PPT（可编辑导出未成功）。\n");
-                    successMsg.append("如需可编辑版本，请稍后使用 pptx_export_editable 工具重试，传入上述 PPTX服务项目ID。\n\n");
-                }
-                
-                successMsg.append("**页面修改**: 可以使用以下工具进行修改：\n");
-                successMsg.append("- pptx_get_project_pages: 查看所有页面\n");
-                successMsg.append("- pptx_outline(action=refine): 修改大纲结构（增删页面）\n");
-                                successMsg.append("- 在编辑器中打开生成的文件后，用 slide_get_page 查看、slide_* 工具修改文本与格式（可编辑版适用）");
+                successMsg.append(com.checkba.service.LangText.of("\n文件已显示在项目文件树中。\n\n",
+                        "\nThe file is now in the project file tree.\n\n"));
+                successMsg.append(editionNote(result));
+                successMsg.append(com.checkba.service.LangText.of(
+                        "**页面修改**: 可以使用以下工具进行修改：\n"
+                                + "- pptx_get_project_pages: 查看所有页面\n"
+                                + "- pptx_outline(action=refine): 修改大纲结构（增删页面）\n"
+                                + "- 在编辑器中打开生成的文件后，用 slide_get_page 查看、slide_* 工具修改文本与格式（可编辑版适用）",
+                        "**Editing pages**: use these tools:\n"
+                                + "- pptx_get_project_pages: list all pages\n"
+                                + "- pptx_outline(action=refine): change the outline (add or remove pages)\n"
+                                + "- after opening the file in the editor, slide_get_page to view and slide_* tools to change text and formatting (editable edition only)"));
                 
                 // 标记后台任务完成
                 if (taskId != null) {

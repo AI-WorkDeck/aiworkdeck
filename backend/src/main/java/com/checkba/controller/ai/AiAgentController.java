@@ -661,9 +661,12 @@ public class AiAgentController {
         // Create final variable for lambda capture
         final Long effectiveUserId = userId;
         
+        // 界面语言只在本请求线程上：带到后台线程，生成结果与回复文案才跟随界面语言（dev-board#2886）
+        final String uiLanguage = com.checkba.service.AppLanguageScope.current();
+
         // Asynchronous execution via PptxTools (which handles background task creation internally)
         // 平台通道按用户计费：后台线程上显式建立身份作用域，否则多租户下取不到 key
-        java.util.concurrent.CompletableFuture.runAsync(() ->
+        java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
                     String outcome = pptxTools.performPptGenerationWithProgress(
@@ -695,7 +698,7 @@ public class AiAgentController {
                     notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
                             null, false, "UNKNOWN");
                 }
-            }), pptExecutor());
+            })), pptExecutor());
 
         return ResponseEntity.ok().body("{\"status\":\"ok\", \"message\":\"PPT generation started\"}");
     }
@@ -729,7 +732,8 @@ public class AiAgentController {
         }
         chatModelFactory.ensurePaidAccess(userId);
         final Long effectiveUserId = userId;
-        java.util.concurrent.CompletableFuture.runAsync(() ->
+        final String uiLanguage = com.checkba.service.AppLanguageScope.current();
+        java.util.concurrent.CompletableFuture.runAsync(() -> com.checkba.service.AppLanguageScope.run(uiLanguage, () ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {
                 try {
                     String outcome = pptxMissingPagesService.retry(request.getProjectId(), request.getFileId(),
@@ -749,7 +753,7 @@ public class AiAgentController {
                     notifyPptResult(request.getConversationId(), request.getProjectId(), request.isExportEditable(),
                             null, true, "UNKNOWN");
                 }
-            }), pptExecutor());
+            })), pptExecutor());
         return ResponseEntity.ok().body("{\"status\":\"ok\"}");
     }
 
