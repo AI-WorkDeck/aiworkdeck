@@ -11,7 +11,7 @@
 - 权限范围 `awd:<领域>.<read|write>`：project 项目文件与数据、editor 桌面编辑器、office-addin 任务窗格、memory 用户记忆、external 外部服务、system 代码执行与扩展安装。
 - 宿主：NONE 纯后端可完成；LOWA 需桌面编辑器；OFFICE 需 Office/WPS 任务窗格。
 
-合计 318 个工具：read 104，write 206，destructive 8。
+合计 320 个工具：read 104，write 208，destructive 8。
 
 ## MCP 服务器工具（本机 `/mcp`，只读）
 
@@ -29,6 +29,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `compare_docx_redline` | write | awd:editor.write | document | LOWA | 是 | — |
 | `doc_add_comment` | write | awd:editor.write | document | NONE | 是 | — |
+| `doc_add_comments` | write | awd:editor.write | document | NONE | 是 | — |
 | `doc_apply_standard_format` | write | awd:editor.write | document | NONE | 是 | — |
 | `doc_apply_style_profile` | write | awd:editor.write | document | NONE | 是 | — |
 | `doc_audit_structure` | read | awd:editor.read | document | NONE | 是 | — |
@@ -197,6 +198,7 @@
 | 工具 | 访问 | 权限范围 | 类目 | 宿主 | 下发给模型 | MCP |
 | --- | --- | --- | --- | --- | --- | --- |
 | `office_add_comment` | write | awd:office-addin.write | office | NONE | 是 | — |
+| `office_add_comments` | write | awd:office-addin.write | office | NONE | 是 | — |
 | `office_apply_standard_format` | write | awd:office-addin.write | office | NONE | 是 | — |
 | `office_apply_style` | write | awd:office-addin.write | office | NONE | 是 | — |
 | `office_apply_style_profile` | write | awd:office-addin.write | office | NONE | 是 | — |

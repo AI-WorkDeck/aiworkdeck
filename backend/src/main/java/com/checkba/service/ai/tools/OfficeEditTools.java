@@ -904,7 +904,8 @@ public class OfficeEditTools implements AgentToolComponent {
         return officeBridgeService.executeOfficeCommand(conversationId, "add_comment", args);
     }
 
-    @Tool("一次添加多条批注（Word 原生批注）。把已经想好的批注放进一次调用（只有一条也用它），不要逐条调 office_add_comment（每条多一次往返，又慢又贵）。\n"
+    @Tool("添加多条批注（Word 原生批注），一次写完。\n"
+            + "何时用：把已经想好的批注放进一次调用（只有一条也用它），不要逐条调 office_add_comment（每条多一次往返，又慢又贵）。\n"
             + "commentsJson 是数组 [{\"anchorText\":\"原文\",\"comment\":\"批注内容\"}]，一批最多 " + CommentBatch.MAX
             + " 条；anchorText 须与文档精确一致、不超 255 字，并且全文唯一（条款太长就截取其中连续的一段，不要用省略号）。\n"
             + "回执 added 是写入条数，failed 逐条列出没写成的：只重发 failed 里的，不要整批重发。")
@@ -921,7 +922,10 @@ public class OfficeEditTools implements AgentToolComponent {
             CommentBatch.Place place = CommentBatch.place(anchorText, text -> {
                 String raw = office_search(conversationId, text);
                 com.fasterxml.jackson.databind.JsonNode found = CommentBatch.receipt(raw);
-                return CommentBatch.error(found) != null ? raw : (Object) found.path("count").asInt();
+                if (CommentBatch.error(found) != null) return raw;
+                java.util.List<String> lines = new java.util.ArrayList<>();
+                found.path("matches").forEach(m -> lines.add(m.path("context").asText()));
+                return CommentBatch.sameWholeLine(text, found.path("count").asInt(), lines) ? 1 : found.path("count").asInt();
             });
             // 一处都没找到时仍交给 add_comment：它自己还会按引号、空格的写法差异再找一次
             if (place.missing()) return office_add_comment(conversationId, anchorText, CommentBatch.text(item, "comment"));

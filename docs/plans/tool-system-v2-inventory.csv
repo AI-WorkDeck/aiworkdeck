@@ -44,7 +44,8 @@ doc_insert_toc,builtin,doc,LOWA,write,N,Y,3,188,56,mixed,mixed,keep+rewrite-desc
 doc_set_page_setup,builtin,doc,LOWA,write,N,Y,7,285,144,mixed,mixed,keep+rewrite-desc,doc_set_page_setup,docx-format,N,N,N,N,N,N,N,N,N,first line 144 chars; first line mixed
 doc_undo,builtin,doc,LOWA,write,Y,Y,1,85,16,zh,zh,keep,doc_undo,docx-edit,Y,Y,N,N,N,N,N,N,N,"single job, zh, short first line"
 doc_redo,builtin,doc,LOWA,write,N,Y,1,62,15,zh,zh,keep,doc_redo,docx-edit,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"
-doc_add_comment,builtin,doc,LOWA,write,Y,Y,2,164,58,zh,mixed,keep,doc_add_comment,review,Y,N,N,N,N,N,N,N,N,V1: description rewritten to the A5 template
+doc_add_comment,builtin,doc,LOWA,write,N,N,2,164,58,zh,mixed,keep,doc_add_comment,review,N,N,N,N,N,N,N,N,N,V1: description rewritten to the A5 template; dev-board#2826: out of core, doc_add_comments covers one comment too
+doc_add_comments,builtin,doc,LOWA,write,Y,Y,1,260,39,zh,mixed,new,doc_add_comments,review,Y,N,N,N,N,N,N,N,N,dev-board#2826: several comments in one call
 doc_get_comments,builtin,doc,LOWA,read,N,Y,0,115,60,zh,zh,keep,doc_get_comments,review,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"
 doc_delete_comment,builtin,doc,LOWA,destructive,N,Y,1,85,49,zh,zh,keep,doc_delete_comment,review,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"
 doc_list_revisions,builtin,doc,LOWA,read,N,Y,0,134,77,mixed,mixed,keep+rewrite-desc,doc_list_revisions,review,N,N,N,N,N,N,N,N,N,first line mixed
@@ -140,7 +141,8 @@ office_replace_text,builtin,office,OFFICE-word,write,Y,Y,4,221,48,zh,mixed,keep,
 office_replace_batch,builtin,office,OFFICE-word,write,Y,Y,1,296,41,zh,mixed,keep,office_replace_batch,docx-edit,N,N,N,N,Y,N,N,N,N,V1: description rewritten to the A5 template
 office_pass_step,builtin,office,OFFICE-word,write,Y,Y,2,383,36,zh,mixed,keep,office_pass_step,docx-edit,N,N,N,N,Y,N,N,N,N,V1: description rewritten to the A5 template
 office_insert_text,builtin,office,OFFICE-word,write,Y,Y,4,246,45,zh,mixed,keep,office_insert_text,docx-edit,N,N,N,N,Y,N,N,N,N,V1: description rewritten to the A5 template
-office_add_comment,builtin,office,OFFICE-word,write,Y,Y,2,114,33,mixed,mixed,keep+rewrite-desc,office_add_comment,review,N,N,N,N,Y,N,N,N,N,first line mixed
+office_add_comment,builtin,office,OFFICE-word,write,N,N,2,114,33,mixed,mixed,keep+rewrite-desc,office_add_comment,review,N,N,N,N,N,N,N,N,N,first line mixed; dev-board#2826: out of core, office_add_comments covers one comment too
+office_add_comments,builtin,office,OFFICE-word,write,Y,Y,1,250,25,zh,mixed,new,office_add_comments,review,N,N,N,N,Y,N,N,N,N,dev-board#2826: several comments in one call
 office_format_text,builtin,office,OFFICE-word,write,N,Y,13,651,61,zh,mixed,keep+rewrite-desc,office_format_text,docx-format,N,N,N,N,N,N,N,N,N,13 flat params -> one style/rule object; 651 tokens
 office_set_paragraph_format,builtin,office,OFFICE-word,write,N,Y,12,790,40,zh,zh,keep+rewrite-desc,office_set_paragraph_format,docx-format,N,N,N,N,N,N,N,N,N,12 flat params -> one style/rule object; 790 tokens
 office_get_formatting,builtin,office,OFFICE-word,read,N,Y,1,135,39,zh,zh,keep,office_get_formatting,docx-format,N,N,N,N,N,N,N,N,N,"single job, zh, short first line"

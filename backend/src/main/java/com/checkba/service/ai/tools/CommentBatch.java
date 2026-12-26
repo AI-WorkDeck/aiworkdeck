@@ -195,6 +195,15 @@ final class CommentBatch {
     record Place(String text, String error, boolean missing) {
     }
 
+    /**
+     * 每一处都是一模一样的整行（签署栏里两方的签署日期、签字行）：说的是同一件事，挂在第一处即可，不算位置不明。
+     *
+     * @param paragraphs 各处所在段落的全文；没有拿全时不算
+     */
+    static boolean sameWholeLine(String text, int count, List<String> paragraphs) {
+        return count > 1 && paragraphs.size() == count && paragraphs.stream().allMatch(p -> p.strip().equals(text.strip()));
+    }
+
     /** 原文必须全文唯一，不猜位置。{@code count} 是文档里的处数。 */
     static String notUnique(int count) {
         return "Error: " + LangText.of("这段原文在文档中有 " + count + " 处，请连同相邻的一行一起给出（会挂在其中全文唯一的一行上），或换一段更长的原文",

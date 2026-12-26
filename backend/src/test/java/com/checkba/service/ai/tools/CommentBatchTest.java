@@ -216,6 +216,22 @@ class CommentBatchTest {
     }
 
     @Test
+    @DisplayName("几处都是同样的整行（两方的签署日期）：挂第一处；同样的字出现在不同条款里仍然拒绝")
+    void identicalWholeLinesTakeTheFirst() throws Exception {
+        OfficeBridgeService bridge = mock(OfficeBridgeService.class);
+        when(bridge.executeOfficeCommand(anyString(), anyString(), anyMap())).thenAnswer(call -> {
+            if ("add_comment".equals(call.getArgument(1))) return "{\"commented\":true}";
+            boolean date = "签署日期：三月十八日".equals(((Map<?, ?>) call.getArgument(2)).get("query"));
+            return date ? "{\"count\":2,\"matches\":[{\"context\":\"签署日期：三月十八日\"},{\"context\":\"签署日期：三月十八日 \"}]}"
+                    : "{\"count\":2,\"matches\":[{\"context\":\"3.6 每日万分之三\"},{\"context\":\"每日万分之三\"}]}";
+        });
+        JsonNode r = JSON.readTree(new OfficeEditTools(bridge, JSON, null, null, null, null, null)
+                .office_add_comments("c", batch("签署日期：三月十八日", "一", "每日万分之三", "二")));
+        assertEquals(1, r.path("added").asInt());
+        assertEquals(2, r.path("failed").get(0).path("index").asInt());
+    }
+
+    @Test
     @DisplayName("桌面编辑器还在启动：第一条就停，回执原样交回，编排器认得出来")
     void bootingEditorEndsTheBatch() throws Exception {
         EditorBridgeService bridge = mock(EditorBridgeService.class);
