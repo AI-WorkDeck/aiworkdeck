@@ -4,6 +4,7 @@ import { cutTail, trimRestart } from '@/utils/continueSeam.js'
 import { newConversationId } from '@/utils/conversationId.js'
 import { PPT_RESULT_EVENT, isPptResultForConversation } from '@/utils/pptGenerationResult.js'
 import { toUserMessage } from '@/utils/userMessage.js'
+import { parseOwnAiError } from '@/utils/ownAiAccounts.js'
 import { fetchAgentConnection } from './sharedAgentConnection.mjs'
 import { isCreditsRequired, isAccountRequired } from '@/utils/requireAccountCore.js'
 import { bqtErrorCode, bqtErrorMessage } from '@/utils/bqtBilling.js'
@@ -1156,7 +1157,7 @@ export function useAgentStream() {
                     const bubble = currentAssistantBubble.value
                     // 发送前就被同意闸拦下（还没有轮次、不会有 SSE）：与流内一样出同意卡，同意后原样重发这一问
                     if (err.reason === 'cross_border_consent_required') bubble.consentRequired = true
-                    else bubble.errorNotice = toUserMessage(err, { partial: !!String(bubble.content || '').trim(), desktop: typeof window !== 'undefined' && !!window.checkbaDesktop })
+                    else bubble.errorNotice = toUserMessage(err, { partial: !!String(bubble.content || '').trim(), desktop: typeof window !== 'undefined' && !!window.checkbaDesktop, translate: t })
                     currentAssistantBubble.value.isStreaming = false
                     isStreaming.value = false
                     agentRunStatus.value = 'ERROR'
@@ -2107,7 +2108,16 @@ export function useAgentStream() {
                 try { const payload = JSON.parse(dataStr); attachmentErrorKey = ({ CONTEXT_PREPARATION_TIMEOUT: 'chat.contextPreparationTimeout', ATTACHMENT_READER_BUSY: 'chat.attachmentReaderBusy', ATTACHMENTS_REQUIRE_TOOLS: 'chat.attachmentsRequireTools' })[payload?.code] || '' } catch (_) { /* plain-text error */ }
                 const errMsg = attachmentErrorKey ? t(attachmentErrorKey) : dataStr && accountPayload ? (accountPayload.message || dataStr) : (dataStr || "Unknown Error")
                 const bqtCode = bqtErrorCode(accountPayload) || bqtErrorCode(errMsg)
-                if (bqtCode) {
+                // dev-board#2863 (INTERFACE.md §4): match AI_OWN_ACCOUNT FIRST, before official
+                // account/credits/quota handlers, so own-account errors never open official Top Up.
+                if (parseOwnAiError(errMsg)) {
+                    const bubble = currentAssistantBubble.value
+                    bubble.errorNotice = toUserMessage(errMsg, {
+                        partial: !!String(bubble.content || '').trim(),
+                        desktop: typeof window !== 'undefined' && !!window.checkbaDesktop,
+                        translate: t,
+                    })
+                } else if (bqtCode) {
                     // 包晴天积分通道的网关拒绝：只能在包晴天 App 处理，不弹本应用的充值层
                     currentAssistantBubble.value.content += '\n\n' + bqtErrorMessage(bqtCode, t) + '\n'
                 } else if (isAccountRequired(accountPayload)) {

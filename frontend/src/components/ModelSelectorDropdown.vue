@@ -12,7 +12,7 @@
 -->
 <template>
   <view class="model-dropdown" :class="placement" role="listbox">
-    <view v-if="groups.length"
+    <view v-if="groups.length && display.channel !== 'byok'"
           class="model-auto-option"
           :class="{ active: currentModelId === 'auto' }"
           role="option" tabindex="0" :aria-selected="currentModelId === 'auto' ? 'true' : 'false'"
@@ -65,9 +65,9 @@
     </view>
     <view class="model-footnote">
       <template v-if="groups.length">
-        <text class="model-footnote-line">{{ unitLine }}</text>
+        <text v-if="anyModelHasPrice" class="model-footnote-line">{{ unitLine }}</text>
         <text class="model-footnote-line">{{ basisLine }}</text>
-        <text class="model-footnote-line">{{ $t('chat.modelPriceLevelLegend') }}</text>
+        <text v-if="anyModelHasPrice" class="model-footnote-line">{{ $t('chat.modelPriceLevelLegend') }}</text>
         <view v-if="hasReferencePrice" class="model-footnote-line">
           <text class="model-reference-tag">{{ $t('chat.modelPriceReference') }}</text>
           <text>{{ $t('chat.modelPriceReferenceHint') }}</text>
@@ -124,6 +124,9 @@ export default {
     },
     display() {
       return normalizePriceDisplay(this.priceDisplay)
+    },
+    anyModelHasPrice() {
+      return (this.groups || []).some((g) => (g.models || []).some((m) => hasModelPrice(m, this.display)))
     },
     unitLine() {
       return this.$t(this.display.currency === 'CNY' ? 'chat.modelPriceUnitCny' : 'chat.modelPriceUnitUsd')

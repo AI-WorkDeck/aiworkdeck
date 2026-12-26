@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "Ikuti sistem",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(Dijeda atas permintaan Anda. Kirim “lanjutkan” untuk meneruskan tugas yang sama.)"
+  "pausedByUser": "(Dijeda atas permintaan Anda. Kirim “lanjutkan” untuk meneruskan tugas yang sama.)",
+  "ownAiProviderCustom": "Layanan lain",
+  "ownAiProviderOllama": "Ollama Lokal",
+  "ownAiProviderGeneric": "AI saat ini",
+  "ownAiNoKey": "Belum ada kunci API yang disimpan untuk {provider}, sehingga pesan ini tidak terkirim. Tambahkan di Pengaturan atau ganti akun.",
+  "ownAiNotReady": "Akun {provider} Anda masih bersiap setelah aplikasi dimulai. Tunggu beberapa detik lalu coba lagi.",
+  "ownAiKeyInvalid": "{provider} menolak kunci API saat ini, sehingga pesan ini tidak terkirim. Periksa atau ganti kunci, atau ganti akun.",
+  "ownAiNoAccess": "Akun {provider} Anda tidak memiliki izin untuk layanan ini, sehingga giliran ini dihentikan. Periksa izin akun atau ganti akun.",
+  "ownAiRegionBlocked": "{provider} tidak mendukung wilayah Anda saat ini, sehingga pesan ini tidak terkirim. Periksa jaringan Anda atau ganti akun.",
+  "ownAiBalanceLow": "Saldo akun {provider} Anda tidak mencukupi, sehingga giliran ini dihentikan. Isi ulang di {provider} atau ganti akun.",
+  "ownAiRateLimited": "Permintaan ke {provider} terlalu sering saat ini dan dibatasi sementara. Coba lagi nanti atau ganti akun.",
+  "ownAiBusy": "Layanan {provider} sedang sibuk dan tidak dapat merespons. Coba lagi sebentar lagi atau ganti akun.",
+  "ownAiNetworkError": "Tidak dapat terhubung ke layanan {provider}. Periksa jaringan Anda lalu coba lagi, atau ganti akun.",
+  "ownAiContextTooLong": "Isi percakapan melebihi batas panjang model {provider} saat ini. Ganti ke model dengan konteks lebih panjang atau mulai obrolan baru.",
+  "ownAiModelUnavailable": "{provider} sedang tidak dapat menggunakan model yang dipilih. Ganti ke model lain lalu coba lagi.",
+  "ownAiRefused": "{provider} menolak menjawab permintaan ini. Sesuaikan pertanyaan Anda lalu coba lagi, atau ganti akun.",
+  "ownAiOther": "{provider} belum dapat menyelesaikan jawaban ini. Coba lagi atau ganti akun.",
+  "ownAiSwitchInDesktop": "Silakan ganti akun di Pengaturan aplikasi desktop AI WorkDeck."
 }

@@ -122,3 +122,26 @@ for (const [label, reply] of [
     }
   })
 }
+
+test('发送前遇到 AI_OWN_ACCOUNT 错误：横幅展示通俗说明，不外漏协议码', async () => {
+  const { setLang, getLangTag } = await import('./i18n.js')
+  const prevLang = getLangTag()
+  setLang('zh-CN')
+  store.clear()
+  const restore = stubFetch(() => jsonReply({
+    code: 1,
+    message: 'Stream Error: AI_OWN_ACCOUNT:deepseek:no_key: Missing API key',
+  }, false, 400))
+  try {
+    await activateSession({ settings: SETTINGS, projectId: '34' })
+    input.value = '发送前触发自有账户缺密钥'
+    await send()
+    assert.ok(banner.value.includes('DeepSeek'), `expected provider name in banner: ${banner.value}`)
+    assert.ok(!banner.value.includes('AI_OWN_ACCOUNT'), `must not leak code in banner: ${banner.value}`)
+    assert.equal(input.value, '发送前触发自有账户缺密钥')
+  } finally {
+    setLang(prevLang)
+    await stop()
+    restore()
+  }
+})

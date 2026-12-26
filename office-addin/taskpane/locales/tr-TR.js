@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "Sistemi takip et",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(İsteğiniz üzerine duraklatıldı. Aynı görevi sürdürmek için “devam” yazıp gönderin.)"
+  "pausedByUser": "(İsteğiniz üzerine duraklatıldı. Aynı görevi sürdürmek için “devam” yazıp gönderin.)",
+  "ownAiProviderCustom": "Diğer hizmet",
+  "ownAiProviderOllama": "Yerel Ollama",
+  "ownAiProviderGeneric": "Mevcut AI",
+  "ownAiNoKey": "{provider} için henüz kayıtlı bir API anahtarı yok, bu nedenle mesaj gönderilmedi. Ayarlar’dan ekleyin veya hesap değiştirin.",
+  "ownAiNotReady": "{provider} hesabınız başlatma sonrası hâlâ hazırlanıyor. Birkaç saniye bekleyip tekrar deneyin.",
+  "ownAiKeyInvalid": "{provider} mevcut API anahtarını reddetti, bu nedenle mesaj gönderilmedi. Anahtarı kontrol edin veya değiştirin, ya da hesap değiştirin.",
+  "ownAiNoAccess": "{provider} hesabınızın bu hizmet için yetkisi yok, bu tur durduruldu. Hesap izinlerini kontrol edin veya hesap değiştirin.",
+  "ownAiRegionBlocked": "{provider} bulunduğunuz bölgeyi desteklemiyor, bu nedenle mesaj gönderilmedi. Ağ ortamınızı kontrol edin veya hesap değiştirin.",
+  "ownAiBalanceLow": "{provider} hesabınızın bakiyesi yetersiz, bu tur durduruldu. {provider} üzerinden bakiye yükleyin veya hesap değiştirin.",
+  "ownAiRateLimited": "{provider} şu anda çok fazla istek nedeniyle geçici hız sınırı uyguluyor. Birazdan tekrar deneyin veya hesap değiştirin.",
+  "ownAiBusy": "{provider} hizmeti şu anda meşgul ve yanıt veremedi. Birazdan tekrar deneyin veya hesap değiştirin.",
+  "ownAiNetworkError": "{provider} hizmetine ulaşılamıyor. Bağlantınızı kontrol edip tekrar deneyin veya hesap değiştirin.",
+  "ownAiContextTooLong": "İçerik, mevcut {provider} modelinin uzunluk sınırını aşıyor. Daha uzun bağlamlı bir modele geçin veya yeni bir sohbet başlatın.",
+  "ownAiModelUnavailable": "{provider} seçilen modeli şu anda kullanamıyor. Başka bir modele geçip tekrar deneyin.",
+  "ownAiRefused": "{provider} bu isteği yanıtlamayı reddetti. Sorunuzu düzenleyip tekrar deneyin veya hesap değiştirin.",
+  "ownAiOther": "{provider} bu yanıtı şu anda tamamlayamadı. Tekrar deneyin veya hesap değiştirin.",
+  "ownAiSwitchInDesktop": "Hesabı AI WorkDeck masaüstü uygulamasının Ayarlar bölümünden değiştirin."
 }
