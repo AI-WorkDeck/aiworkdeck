@@ -43,6 +43,8 @@ try {
     ['ime + toolbar read, 2 s', ime('ceshiban', '测试版'), true, 2000, '测试版'],
     ['ascii + toolbar read, 500 ms', () => page.keyboard.type('Hello'), true, 500, 'Hello'],
   ]
+  let checks = 0
+  const check = (actual, expected, label) => { checks++; console.log((actual === expected ? 'ok   ' : 'FAIL ') + label + ': disk=' + JSON.stringify(actual) + ' want ' + JSON.stringify(expected)); assert.equal(actual, expected, label) }
   for (const [label, input, toolbarRead, gap, expected] of cases) {
     for (let round = 1; round <= 2; round++) {
       await exec('load_document', { bytes: Array.from(fs.readFileSync(TEMPLATE)), name: 'New presentation.pptx' })
@@ -59,9 +61,9 @@ try {
       await page.keyboard.type('Z'); await pause(800)
       if (toolbarRead) await exec('get_ui_state', { scope: 'selection' })
       const second = await exportBytes()
-      assert.equal(await savedTitle(first), expected, label + ' round ' + round + ': first save')
-      assert.equal(await savedTitle(second), expected + 'Z', label + ' round ' + round + ': save after typing on')
+      check(await savedTitle(first), expected, label + ' round ' + round + ': first save')
+      check(await savedTitle(second), expected + 'Z', label + ' round ' + round + ': save after typing on')
     }
   }
-  console.log('PASS PPT text box saved while still being edited keeps its text (at once, after toolbar reads, typing on after the save)')
+  console.log('PASS PPT text box saved while still being edited keeps its text (at once, after toolbar reads, typing on after the save; ' + checks + ' checks)')
 } finally { await browser.close(); await new Promise(r => server.close(r)) }
