@@ -239,6 +239,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** The account has no cloud space at all: same wording as before plus reason NO_CLOUD_SPACE, so clients can say so. */
+    @ExceptionHandler(com.checkba.service.mobile.CloudNoSpaceException.class)
+    public ResponseEntity<Map<String, Object>> handleCloudNoSpace(com.checkba.service.mobile.CloudNoSpaceException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.mobile.CloudNoSpaceException.REASON);
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     /** dev-board#1980: a task edit from a stale copy: the usual shape plus reason TASK_CHANGED, so the UI reloads. */
     @ExceptionHandler(com.checkba.service.task.TaskChangedException.class)
     public ResponseEntity<Map<String, Object>> handleTaskChanged(com.checkba.service.task.TaskChangedException e) {
@@ -247,6 +257,26 @@ public class GlobalExceptionHandler {
         result.put("reason", e.getReason());
         result.put("message", e.getMessage());
         return ResponseEntity.ok().body(result);
+    }
+
+    /** dev-board#2641: 档案字段已被改过：没有写入，带上该字段的现状。 */
+    @ExceptionHandler(com.checkba.service.ProfileChangedException.class)
+    public ResponseEntity<Map<String, Object>> handleProfileChanged(com.checkba.service.ProfileChangedException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.ProfileChangedException.REASON);
+        result.put("message", e.getMessage());
+        result.put("data", Map.of("field", e.getField()));
+        return ResponseEntity.ok().body(result);
+    }
+
+    /** dev-board#2641: 没有项目读或写权限：与原来的回包相同，多带 reason=FORBIDDEN。 */
+    @ExceptionHandler({com.checkba.exception.ProjectWriteForbiddenException.class,
+            com.checkba.exception.ProjectReadForbiddenException.class})
+    public ResponseEntity<Map<String, Object>> handleProjectForbidden(IllegalArgumentException e) {
+        ResponseEntity<Map<String, Object>> response = handleIllegalArgumentException(e);
+        response.getBody().put("reason", com.checkba.exception.ProjectWriteForbiddenException.REASON);
+        return response;
     }
 
     /** dev-board#2588: assistants answer with a real HTTP status (404 not yours, 409 default one) in the usual shape. */

@@ -110,8 +110,9 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
     /**
      * 同名查重的「含回收站」变体：不过滤 isDeleted。RENAME 策略用它——软删只翻 isDeleted
      * 不动磁盘，回收站那份同名文件的字节仍在按名字算出的物理路径上，必须算冲突。
+     * 只差大小写也算同名：Mac / Windows 的磁盘不分大小写，项目又会在不同系统之间同步。
      */
-    @org.springframework.data.jpa.repository.Query("SELECT COUNT(pf) > 0 FROM ProjectFile pf WHERE pf.projectId = :projectId AND (:parentId IS NULL AND pf.parentId IS NULL OR pf.parentId = :parentId) AND pf.name = :name")
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(pf) > 0 FROM ProjectFile pf WHERE pf.projectId = :projectId AND (:parentId IS NULL AND pf.parentId IS NULL OR pf.parentId = :parentId) AND LOWER(pf.name) = LOWER(:name)")
     boolean existsByProjectIdAndParentIdAndNameIncludingDeleted(Long projectId, Long parentId, String name);
 
     /**

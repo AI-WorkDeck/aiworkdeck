@@ -26,7 +26,7 @@ test('C43: header meta pairs never wrap mid-name and show the full text on hover
 // room, the collab chip gives way first, then 创建时间 / 上市公司, then the 「负责人：」 label is dropped so the name
 // alone shows, and only last the name itself ellipsises. 「负责人：…」 is never shown.
 test('C43 follow-up: the lead is a name + label pair laid out so the label wraps away before the name', () => {
-  const lead = /<view v-if="!soloLocalProject" class="meta-item meta-lead" :title="leadParts\.full">\s*<text class="meta-lead-name">\{\{ leadParts\.name \}\}<\/text>\s*<text class="meta-lead-label">\{\{ leadParts\.label \}\}<\/text>\s*<\/view>/
+  const lead = /<view v-if="!soloLocalProject && !overviewIsClient" class="meta-item meta-lead" :title="leadParts\.full">\s*<text class="meta-lead-name">\{\{ leadParts\.name \}\}<\/text>\s*<text class="meta-lead-label">\{\{ leadParts\.label \}\}<\/text>\s*<\/view>/
   assert.match(page, lead)
   const rule = /\n\.meta-lead \{([^}]*)\}/.exec(scss)
   assert.ok(rule, '.meta-lead rule')

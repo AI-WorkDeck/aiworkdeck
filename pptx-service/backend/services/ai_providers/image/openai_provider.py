@@ -12,12 +12,14 @@ Resolution validation is handled at the task_manager level for all providers.
 import logging
 import base64
 import re
+import time
 import requests
 from io import BytesIO
 from typing import Optional, List
 from openai import OpenAI
 from PIL import Image
 from .base import ImageProvider
+from . import image_policy
 from config import get_config
 
 logger = logging.getLogger(__name__)
@@ -35,8 +37,10 @@ class OpenAIImageProvider(ImageProvider):
     The provider will try multiple parameter formats to maximize compatibility.
     """
     
+    supports_reference_fallback = True  # [checkba] generate_image takes reference_required
+
     def __init__(self, api_key: str, api_base: str = None, model: str = "gemini-3-pro-image-preview",
-                 provider_routing: dict = None):
+                 provider_routing: dict = None, modalities: list = None):
         """
         Initialize OpenAI image provider
         
@@ -53,9 +57,13 @@ class OpenAIImageProvider(ImageProvider):
         )
         self.api_base = api_base or ""
         self.is_platform = api_key.startswith("awdai_")
-        self.model = model
         # [checkba] OpenRouter provider routing from the main backend; None = request unchanged.
         self.provider_routing = provider_routing
+        # [checkba] zero-retention substitution and output modalities: see image_policy
+        self.model = image_policy.resolve_image_model(model, provider_routing)
+        if self.model != model:
+            logger.warning("Image model %s has no zero-retention endpoint: using %s", model, self.model)
+        self.modalities = image_policy.modalities_for(self.model, modalities)
     
     def _encode_image_to_base64(self, image: Image.Image) -> str:
         """
@@ -125,7 +133,8 @@ class OpenAIImageProvider(ImageProvider):
         aspect_ratio: str = "16:9",
         resolution: str = "2K",
         enable_thinking: bool = False,
-        thinking_budget: int = 0
+        thinking_budget: int = 0,
+        reference_required: bool = False
     ) -> Optional[Image.Image]:
         """
         Generate image using OpenAI SDK
@@ -177,21 +186,38 @@ class OpenAIImageProvider(ImageProvider):
             logger.debug(f"Using extra_body for resolution control: {extra_body}")
             
             # Use both system message (for basic providers) and extra_body (for advanced providers)
-            try:
-                response = self.client.chat.completions.create(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": f"aspect_ratio={aspect_ratio}, resolution={resolution}"},
-                        {"role": "user", "content": content},
-                    ],
-                    modalities=["text", "image"],
-                    extra_body=extra_body
-                )
-            except Exception as e:
-                # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
-                if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
-                    logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt image)", self.model)
-                raise
+            attempt = 0
+            while True:
+                try:
+                    response = self.client.chat.completions.create(
+                        model=self.model,
+                        messages=[
+                            {"role": "system", "content": f"aspect_ratio={aspect_ratio}, resolution={resolution}"},
+                            {"role": "user", "content": content},
+                        ],
+                        modalities=self.modalities,
+                        extra_body=extra_body
+                    )
+                    break
+                except Exception as e:
+                    # [checkba] the model turned the input pictures down: make the slide from the text alone
+                    # (style description, plain layout). Never for edits: they need the slide they change.
+                    if (image_policy.reference_rejected(e) and not reference_required
+                            and any(part.get("type") == "image_url" for part in content)):
+                        logger.warning("Image model %s rejected the reference picture(s): retrying without them",
+                                       self.model)
+                        content = [part for part in content if part.get("type") != "image_url"]
+                        continue
+                    # [checkba] #2274: log each zero-data-retention refusal (model only, no content)
+                    if getattr(e, 'status_code', None) == 404 and 'data policy' in str(e).lower():
+                        logger.warning("Zero-data-retention refusal (no ZDR endpoint available): model=%s (ppt image)", self.model)
+                    # [checkba] busy (429) was turned away before any work: wait and send it again, a few times
+                    attempt += 1
+                    delay = image_policy.busy_delay(attempt) if image_policy.is_busy(e) else None
+                    if delay is None:
+                        raise
+                    logger.info("Image service busy (429), retry %d in %.0fs: model=%s", attempt, delay, self.model)
+                    time.sleep(delay)
             
             logger.debug("OpenAI API call completed")
             
@@ -322,4 +348,7 @@ class OpenAIImageProvider(ImageProvider):
         except Exception as e:
             error_detail = f"Image generation failed: {type(e).__name__}"
             logger.error(error_detail)
-            raise Exception(error_detail) from None
+            # [checkba] keep the HTTP status (no message text) so the task can say why pictures are missing
+            err = Exception(error_detail)
+            err.status_code = getattr(e, 'status_code', None)
+            raise err from None

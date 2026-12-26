@@ -393,6 +393,8 @@ curl -H "Authorization: Basic <base64 user:awdt_...>" \
 
 ## 六、日常运维
 
+- 安全记录保留天数 `AWD_SAFETY_RECORD_RETENTION_DAYS` 与工具调用记录开关：取值与核对办法同插件云后端，见 `deploy/cloud/README.md`「日常运维」。国内案件库先写 180，国内站新的隐私文字生效当天去掉；国际案件库长期写 180。
+
 ```bash
 journalctl -u aiworkdeck-case -f                      # 日志
 systemctl restart aiworkdeck-case                     # 重启
