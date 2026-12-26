@@ -68,7 +68,7 @@ description: 手机端同步领域。任务涉及手机端项目目录镜像、�
 - `POST /api/mobile/media/moves` 先登记不可变 `{requestId,sourceClientMediaId,targetClientMediaId,sourceDeviceId,sourceProjectKey,targetDeviceId,targetProjectKey,sha256,fileSize}`。手机在首次请求前按账户持久化两个新 UUID，登记确认后才以 `targetClientMediaId` 走既有媒体上传。不能重写旧 clientMediaId 的目标，也不使用会收费的 PULL/PUSH。手机须保留原件，直到 `DONE` 才更新队列归属。
 - `GET /moves/{requestId}` 恢复未知网络结果；`POST /moves/{requestId}/retry` 复用原登记，FAILED 回 WAITING_TARGET 重新核验。WAITING_TARGET / WAITING_SOURCE / DONE 的 retry 幂等。确定未登记且未提交任何任务的注册拒绝专用 `kind=MOVE_NOT_REGISTERED`；已有请求参数冲突、数据库异常和未知网络结果不能带这个标记。手机不得把任意 code 非零当成“可重新选目标”。
 - 同项目/设备移动拒绝。源 ID 只能拥有一个移动，目标 ID 必须未被任何上传或移动使用；活动移动的目标不能成为另一个移动的源，完成后允许继续移动。注册与上传持同一用户行锁，目标上传再次核账户/设备/项目/字节数/完整 SHA256，跨账号或复用目标 ID 不落盘。
-- `MobileMediaMove` 是云端持久意图；`MobileCaptureReceipt` 保存 relay 完整 UUID、设备+项目、服务端推导的精确归档相对路径与 ACK，不随 30 天 inbox TTL 消失。旧版仍在 inbox 的完整记录可登记，使用原完整文件名、日期目录和全部 SHA256 复验，不能靠 8 位文件名标记猜源。已过 TTL 且无持久映射的旧记录明确拒绝；同精确路径对应多个 UUID 也拒绝。新的桌面入库把完整 UUID 写入 ProjectFile.metaJson.mobileCaptureId，之后改名仍可辨认。
+- `MobileMediaMove` 是云端持久意图；`MobileCaptureReceipt` 保存 relay 完整 UUID、设备+项目、服务端推导的精确归档相对路径与 ACK，不随 30 天 inbox TTL 消失。旧版仍在 inbox 的完整记录可登记，使用原完整文件名、日期目录和全部 SHA256 复验，不能靠 8 位文件名标记猜源。已过 TTL 且无持久映射的旧记录明确拒绝；同精确路径对应多个 UUID 也拒绝。新的桌面入库在登记的同一次保存里把完整 UUID 写入 ProjectFile.metaJson.mobileCaptureId，之后改名仍可辨认；重收也靠它认（dev-board#2858）。
 - 桌面 `/moves/commands` → `/moves/{requestId}/result` 使用 `commandId` 与 epoch 毫秒 `expiresAt`（五分钟），拒迟到回执；到期重新 VERIFY_TARGET。目标必须真实落盘、大小和 SHA256 一致，再下发 REMOVE_SOURCE。源上传尚未被桌面收取时不撤 relay，等待原 ACK；旧桌面不支持命令时维持等待，升级后继续。worker 冻结 CatalogSession，在本地变更前与发送回执前复核账户。
 - `MobileCaptureMoveFiles` 共用于云端/桌面，通过项目存储解析器与版本写锁读取真实字节，核项目所有权、文件 UID/完整采集 ID、大小、SHA256；保留尽调原件保护。源清理先保存 `MobileCaptureRemoval` 本地日志，再无覆盖移到独立隐藏 `.mobile-moves/` 隔离位置（不属于关闭版本会删除的 `.awd/`，Git info/exclude 排除本目录），确认原路径没有新文件才清理原行，最后删隔离字节并提交 DONE 墓碑。回执丢失或进程重启只续原日志，不能重新解析同名文件并误删后来文件。失败允许目标副本保留；部分清理暂存隔离原件，重试接续。filewatcher 不持版本写锁，日志容忍它删去已失效元数据；原路径被后来文件占用时停止，不删除替代件。
 - 这是“目标本次真实核验后移除源”的流程，不承诺跨机文件系统原子事务。用户/Finder 在目标核验后主动删改目标、或多个旧进程共享同一桌面 deviceId 并同时收件，无法由本协议阻止；手机原件保留。任务未完成前不要清理本地删除日志。新服务上线与桌面升级另需发版授权，本次代码合并不等于部署。
@@ -218,8 +218,8 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
 - 影像幂等键 = (userId, clientMediaId)，clientMediaId 只收 UUID 形态（路径穿越围栏）。
 - 删除由 ACK 触发，TTL（30 天，dev-board#226 从 7 天延长）只是兜底——两个机制不能混。
 - `mediaType ∈ {image, video, audio}`（audio 自 dev-board#228）。桌面落盘根目录由它推导：
-  audio → 「现场录音」，其余 → 「现场影像」；rootFolder 同时参与幂等判据与 storagePath
-  拼接，改动必须两处同源（`MobileRelayClientService.landAndAck`）。
+  audio → 「现场录音」，其余 → 「现场影像」；rootFolder 决定存储路径，也决定
+  没有编号的早期登记去哪棵目录下找（`MobileRelayClientService.landReceived`）。
   **但 `mediaType` 只决定目录，绝不能当 `project_file.file_type` 落库**（dev-board#417，
   见地雷 9）：file_type 全仓语义是**文件扩展名**，落盘时一律走
   `MobileRelayClientService.fileTypeOf(landedName, mediaType)`（有扩展名取扩展名，
@@ -231,8 +231,15 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
   客户端能透传到界面的形状（非 2xx 的 body 会被客户端丢弃，别改成 413）。
 - `GET /api/mobile/media/usage` → `{usedBytes, quotaBytes}`（裸对象）；
   `/media/status` 未投递件带 `expiresAt`（createdAt+TTL，ISO 字符串）供手机端做到期提醒。
-- 桌面落盘文件名 = 原名 + clientMediaId 前 8 位（`landedFileName`）：跨轮重试的幂等锚点，
-  「同名已在 → 只补 ACK」。
+- 桌面落盘文件名 = 原名 + clientMediaId 前 8 位（`landedFileName`），只为便于辨认；位置被占时还会再带 ` (1)`。
+  **重收靠登记行 metaJson 里的编号认，不靠文件名**（dev-board#2858）：影像 `mobileCaptureId` = 完整 clientMediaId
+  加 `mobileCaptureSource` = `documentOrigin()`（手机给的编号只在同一云端账号内唯一，两项都相同才算收过），
+  投送 `mobileTransferId` = `documentOrigin():命令 id`（命令 id 只在同一云端账号内唯一）。查找范围含回收站；
+  编号相同就只补 ACK，不下载不写盘。早期登记没有编号（同一根目录下同名）或有影像编号没有来源：内容一致才算同一份并补齐；来源不同一律另存。
+  认不准一律另存——ACK 后云端即删原件，误补等于丢掉新内容。
+  `importCatalogFile`（取回云端目录或传输里的一份，落「云端文件/」）用同一套落盘（`placeAndRegister`），编号是
+  `cloudFetchId` = `documentOrigin():transfer-<id>` 或 `:<fileUid>`，只认「云端文件」里在用的；传输的同名文件没有编号时，内容一致才算取回过。
+  账户核对在移到位之前；失败只删自己放上去、没有登记行指着的那份（dev-board#2862）。
 - 客户端换账号守卫：state 里的账户指纹与 `AccountService.accountFingerprintOrNull()`
   不一致即作废令牌重桥接（平台 AI key 在 PR#334 栽过同形状的坑）。
 - **在线判定**（dev-board#250，`MobileRelayStoreService.ONLINE_WINDOW = 180s`）：桌面端
@@ -259,10 +266,13 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
    即已提交；旧实现先 `createFile`（建库 + `createFromTemplate` 物化模板文件）再
    `storage.save(...)` 写真实字节，`save` 抛 IOException（网络中断/磁盘满）时行已落库、
    ACK 没发，下一轮的幂等判据只按"同名文件已在数据库"判断、误判成已完成直接补 ACK——
-   服务端随之删除中转区原件，现场影像永久丢失却显示"已送达"。修复后把
-   `storage.save` 挪到 `createFile` 之前、显式传入按 `MEDIA_ROOT_FOLDER/日期/落盘文件名`
-   算出的确定性存储路径（不再依赖 `createFile` 自动推导），落库这一步失败或落盘失败
-   都不会产生"行已落库但字节没写对"的空壳。新增任何"先建库拿到路径、再写字节"的
+   服务端随之删除中转区原件，现场影像永久丢失却显示"已送达"。现在影像与投送共用
+   `landReceived`：先完整写进同目录的 `~$awd-receive-*.tmp`，再 `moveNew` 无覆盖地移到
+   `availablePlace` 给的位置，最后 `registerFile` 带编号登记；位置上原有的文件（回收站里的、
+   没登记的、另一份的）一个字节都不动，没登记但内容一致的直接登记它（dev-board#2858，护栏
+   `MobileRelayLandingTest`）。移到位后登记失败，先核那个位置的 SHA-256 仍是刚收到的：有行指着它（含回收站）
+   且能补上并读回编号才认下，没有任何行指着它才删，其余什么都不动、不发 ACK——不能只凭路径删或认。之后的 rememberCapture / 标签 / 转写都用返回的那一行，别再按名字找。
+   新增任何"先建库拿到路径、再写字节"的
    两段式落地路径都要检查这条顺序。护栏 `MobileRelayClientHttpTest.
    pollInboxFailedSaveLeavesNoOrphanRowAndRedownloadsNextRound`。
 6. **`storeMedia` 的先查后插之间没有锁**（同批修复）：`MobileRelayStoreService.storeMedia`
@@ -381,9 +391,9 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   两个 env，未配=DISABLED 可读拒绝，绝不免费放行）。
 - 两条链路：**拉取**（LIST PENDING→DONE 出清单；PULL 建行即扣费 PENDING→B 上传 STAGED→A
   save-to-project 落云项目「跨设备文件/日期/名+requestId前8位」DELIVERED，字节先落盘后
-  createFile 的顺序红线同 landAndAck；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
+  登记的顺序红线同 landAndAck，位置被占就加编号另存；放好后登记失败也不删，那份可能已被并发的另一次保存登记，重试时按内容认领；中转原件等事务提交成功后才删（dev-board#2864），没删成的行留着 `storagePath`，`cleanupExpired` 每轮再删；再调靠 `metaJson.mobilePullId` = requestId 认（dev-board#2862）；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
   （PUSH 建行即扣费+从云项目文件复制入 blob STAGED→B 落盘「跨设备文件/日期/名-t<id>」
-  +ack DELIVERED，B 可离线）。FAILED/EXPIRED/cancel 一律退款（幂等键 xferrf-requestId，
+  +ack DELIVERED，B 可离线；重收靠 `metaJson.mobileTransferId` 认，跨天、改名、删进回收站都不另存）。FAILED/EXPIRED/cancel 一律退款（幂等键 xferrf-requestId，
   失败留 refundedAt 空由每小时 TTL 清扫重试）；TTL：LIST 10 分钟/PULL PENDING 24h/
   PULL STAGED 7 天/PUSH STAGED 30 天。单文件上限 200MB（nginx 同款）；**配额与手机中转
   共池 3GB**（storeMediaTx 与 transfer 两侧都算两表之和）。
@@ -653,6 +663,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   失败不覆盖现有对象、不更改工作区。没有保存/status自动下载；同名列表入口 GET
   `/backup/version-objects?deviceId=&projectKey=` 返回本范围完整对象 SHA/size，不能列其他账号。
 - **删除项目离开账户目录（dev-board#2189）**：桌面与服务端的空清单守卫都不推/不收空目录，所以删掉最后一个项目时目录行永远留着，「账户中的项目」仍显示「可获取」。本机删除（`ProjectService` local-mode）写持久标记 `<data>/.mobile-directory-purge/<projectId>`（`MobileDirectoryPurgeMarkers`）；`pushDirectory` 每次推送前（含目录「刷新」）对每个标记发 `DELETE /api/mobile/projects?deviceId=&projectKey=`，200 + code 0 才清标记，本地仍存在的 id 不发也不清（删除尚未提交）。服务端 `MobileRelayStoreService.removeDirectoryEntry` 删该设备该 key 的目录行与文件快照，并把该 key 的文件备份标待删（不看备份同意状态），日志带 `[audit]`；空清单守卫不变。旧云端回 404 时标记保留重试。护栏 `MobileRelayStoreServiceTest.deletedDesktopProjectLeavesTheDirectoryWithItsSnapshotAndBackupsWhateverTheConsent`、`MobileRelayClientHttpTest.deletedLastProjectLeavesTheCloudDirectoryAndAFailedRemovalIsRetried`、`ProjectDeleteCascadeTest.deleteProject_marksTheProjectForRemovalFromTheCloudDirectory`、`MobileTransferLoopbackIntegrationTest`（真实控制器端到端）。
+- **没有云空间**：没有有效订阅（额度 0）时服务端抛 `CloudNoSpaceException`（`code:1, reason:"NO_CLOUD_SPACE"`，文案仍是 `storageLimit`），与下面的「已满」分开。
 - **云空间已满（dev-board#2240）**：套餐配额满时服务端抛 `CloudQuotaFullException`（`code:1, reason:"QUOTA_FULL", usedBytes, quotaBytes`），
   与「套餐未生效 / 按量安全上限」的 `storageLimit`、账务暂停的 `writesPaused` 分开；`ProjectObjectController` 仍回 409 `STORAGE_LIMIT`。
   桌面端两个备份 worker 收到后共用一次暂停（`objectBackup.state=quota_full`）：最长 1 小时，同意 / 套餐 / 云权限变化、本机删除了版本历史、

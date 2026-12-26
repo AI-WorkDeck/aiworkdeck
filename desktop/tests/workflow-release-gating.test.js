@@ -107,7 +107,7 @@ test('desktop-build.yml：发布已收口到独立 release job，且被 needs �
 
 // Evaluate only the boolean expression subset used by these two gates. This is
 // a local guard regression, not a reproduction of GitHub's scheduler.
-for (const [jobId, dependency] of [['release', 'build'], ['sync-mirror', 'release']]) {
+for (const [jobId, dependency] of [['release', 'build']]) {
   test(`desktop-build.yml: ${jobId} survives skipped ancestors but requires its direct dependency to succeed`, () => {
     const condition = String(loadWorkflow('desktop-build.yml').jobs[jobId].if || '')
     assert.match(condition, /always\s*\(\s*\)/, 'A skipped PR-only ancestor must not implicitly skip tag delivery')
@@ -135,16 +135,46 @@ test('desktop-build.yml：洁净版手动构建（哪怕跑在 v* tag 上）不�
   assert.equal(run({}), true, 'tag push 没有 inputs，照常发布')
 })
 
-test('desktop-build.yml：镜像同步必须排在 release 之后（它是从 GitHub Release 拉资产的）', () => {
+// 0.98.0 release flow: the tag build leaves a DRAFT Release; the lead verifies manifest.json.sig, version and
+// checksums, publishes it, then runs the mirror sync by hand (workflow_dispatch, mirror_sync_tag=<tag>). The sync
+// uses the published Release's assets and builds nothing; the server script only sees published releases.
+test('desktop-build.yml: the tag build creates a draft Release', () => {
+  const step = loadWorkflow('desktop-build.yml').jobs.release.steps.find(
+    (s) => typeof s.uses === 'string' && s.uses.startsWith('softprops/action-gh-release'))
+  assert.strictEqual(step.with.draft, true)
+})
+
+test('desktop-build.yml: sync-mirror runs only on a manual dispatch with mirror_sync_tag, never after a tag build', () => {
   const doc = loadWorkflow('desktop-build.yml')
+  assert.strictEqual(doc.on.workflow_dispatch.inputs.mirror_sync_tag.type, 'string')
   const sync = doc.jobs['sync-mirror']
-  assert.ok(sync, '应该存在 sync-mirror job')
-  const needs = Array.isArray(sync.needs) ? sync.needs : [sync.needs]
-  // 发布从 matrix 里挪走之后，sync-mirror 若仍只 needs:[build] 就会与 release
-  // 并行：服务器脚本从 GitHub Release 拉资产，Release 还没建出来就拉空，
-  // latest.json 停在上一版，本 job 末尾的校验必挂。
-  assert.ok(needs.includes('release'),
-    'sync-mirror 必须 needs: release，否则会和发布并行、拉不到 Release 资产')
+  assert.ok(sync, 'sync-mirror job must exist')
+  assert.strictEqual(sync.needs, undefined, 'sync-mirror must not hang off the build/release chain')
+  const evaluate = new Function('github', 'inputs', `return (${sync.if})`)
+  for (const event of ['push', 'workflow_dispatch', 'pull_request', 'schedule']) {
+    for (const tag of ['', 'v0.98.0']) {
+      assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0' }, { mirror_sync_tag: tag })),
+        event === 'workflow_dispatch' && tag !== '', `${event} / '${tag}'`)
+    }
+  }
+  const steps = JSON.stringify(sync.steps)
+  assert.ok(!/download-artifact/.test(steps), 'sync-mirror must take the Release assets, not run artifacts')
+  assert.match(steps, /gh release download \\"\$TAG\\"/)
+  assert.match(steps, /releases\/tags\/\$TAG/)
+  assert.deepStrictEqual(sync.permissions, { contents: 'read' })
+})
+
+test('desktop-build.yml: a mirror-sync dispatch builds nothing', () => {
+  const doc = loadWorkflow('desktop-build.yml')
+  const condition = String(doc.jobs.build.if).replace(/needs\.([a-z-]+)\./g, "needs['$1'].")
+  const evaluate = new Function('always', 'needs', 'github', 'inputs', `return (${condition})`)
+  const needs = { 'patch-gate': { result: 'skipped' }, 'dependency-scope': { result: 'skipped', outputs: {} } }
+  const run = (event, tag) => evaluate(() => true, needs, { event_name: event }, { mirror_sync_tag: tag })
+  assert.equal(run('workflow_dispatch', 'v0.98.0'), false)
+  assert.equal(run('workflow_dispatch', ''), true)
+  assert.equal(run('push', undefined), true)
+  // release needs build success, so it is skipped as well
+  assert.match(String(doc.jobs.release.if), /needs\.build\.result == 'success'/)
 })
 
 // 0.38.0 起四个 Python 服务改走 native pack（设计 §3）：安装包链路里不再装 pip

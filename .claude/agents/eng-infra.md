@@ -357,7 +357,7 @@ Mac 后台打包会实跑 `UserMcpStdioClientTest`。其进程树夹具的 child
 
 | 命令 | 目录 | 覆盖 |
 |---|---|---|
-| `mvn -B test` | backend/ | 51 个 *Test.java：IDOR/鉴权/分片上传/编排/记忆/证据/市场/脱敏 + **回放评测 OrchestratorReplayEvalTest**（resources/ai-eval/cases/ 10 组）+ DesktopContextSmokeTest。**必须 JDK 21**（本机默认 25 SIGBUS）。surefire 堆在 pom 里显式 `-Xmx6g`：全量套件末尾常驻约 3.5GB，CI 默认堆（16GB 的 1/4）不够 |
+| `mvn -B test` | backend/ | 51 个 *Test.java：IDOR/鉴权/分片上传/编排/记忆/证据/市场/脱敏 + **回放评测 OrchestratorReplayEvalTest**（resources/ai-eval/cases/ 10 组）+ DesktopContextSmokeTest。**必须 JDK 21**（本机默认 25 SIGBUS）。surefire 堆在 pom 里显式 `-Xmx7g`。同时留着的 Spring 测试上下文上限是 8 个（`src/test/resources/spring.properties`，Spring 默认 32），被淘汰的由 `ClosedContextReleaseListener` 停掉残留线程池、清掉 inline mock 与 `VersionObjectFilters` 静态表里的登记后才真能回收。堆再吃紧时先查谁还抓着已关闭的上下文（堆转储里数 `SessionFactoryImpl`），不要直接加堆 |
 | `OPENROUTER_API_KEY=… mvn test -Dtest=RealLlmSmokeTest` | backend/ | 真实 LLM 冒烟（默认跳过） |
 | `mvn test -Dtest=PluginDocServiceTest,PluginDocControllerTest,DocumentReadServiceTest,QuoteVerifierTest,ExtractionRunServiceTest,PluginHostQuotaTest` | backend/ | 第三方插件文档库与逐份提取（dev-board#2506 PR-B）：`PluginDocServiceTest`（限额、版本冲突、键规则）、`PluginDocControllerTest`（同时覆盖 doc 与 extraction 两个控制器的闸序：会话/插件启停/权限/CLIENT/文件可读）、`DocumentReadServiceTest`（与 `review_files` 共用的读文件）、`QuoteVerifierTest`（引文逐字核验）、`ExtractionRunServiceTest`（生命周期、取消/中断/续跑、费用确认、记账关联）、`PluginHostQuotaTest`（新增文档 300 次/分钟与提取 120 次/分钟两个窗口）。需 JDK 21 |
 | `node --test tests/plugin-sdk/docs-extract-bridge.test.mjs` | frontend/ | 宿主桥 `docs.*`/`extract.*`/`ai.*` 的分派、权限、费用确认框不可绕过、`run_in_progress` 形状（`utils/pluginDocsBridge.js`） |

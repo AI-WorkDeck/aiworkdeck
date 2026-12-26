@@ -13,6 +13,13 @@ on:
         type: choice
         options: [standard, clean]
         default: standard
+      # Manual mirror sync for an already published Release (dev-board release flow, 0.98.0): set this to the tag
+      # (v<major>.<minor>.<patch>) and nothing is built; only the sync-mirror job runs, pushing that Release's
+      # existing installers to the mirror. The tag build itself no longer syncs: it leaves a draft Release.
+      mirror_sync_tag:
+        description: 'Mirror sync only: published release tag, e.g. v0.98.0 (empty = normal build)'
+        type: string
+        default: ''
   push:
     tags: ['v*']
   # Nightly Windows build of master: catches installer breakage from source-only PRs that skip the
@@ -52,7 +59,7 @@ concurrency:
   # never cancelled; GitHub keeps one pending run per group, so a burst of merges collapses to the
   # latest commit instead of queueing every one (CI capacity, 2026-11-25).
   # Label events other than full-build get a group of their own, so labelling a PR never cancels its running build.
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-build' && format('-label-{0}', github.run_id) || '' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-build' && format('-label-{0}', github.run_id) || '' }}${{ inputs.mirror_sync_tag && format('-mirror-{0}', inputs.mirror_sync_tag) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -127,7 +134,7 @@ jobs:
     # patch-gate 只在 tag 上运行；非 tag（PR / 手动触发）时它被 skip，
     # build 必须照常跑，所以放行 success 与 skipped 两种结果
     # On PRs, only when dependency-scope says the installer contents changed or `full-build` is set.
-    if: always() && (needs.patch-gate.result == 'success' || needs.patch-gate.result == 'skipped') && (github.event_name != 'pull_request' || needs.dependency-scope.outputs.build == 'true')
+    if: always() && (needs.patch-gate.result == 'success' || needs.patch-gate.result == 'skipped') && (github.event_name != 'pull_request' || needs.dependency-scope.outputs.build == 'true') && (github.event_name != 'workflow_dispatch' || inputs.mirror_sync_tag == '')
     strategy:
       fail-fast: false
       matrix:
@@ -790,6 +797,9 @@ jobs:
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          # Draft first: nothing is public (GitHub latest/download, the mirror cron) until the release lead has
+          # verified manifest.json.sig, the version and the checksums and published it by hand.
+          draft: true
           files: |
             artifacts/*.dmg
             artifacts/*.exe
@@ -826,23 +836,43 @@ jobs:
   # 下载再 rsync 上去才补上）。runner 在境外，上行不受这条限制。
   #
   # cron 那条链路保留不动：它仍负责补丁包与 manifest，也是这条推送失败时的兜底。
-  # needs 必须是 release 而不是 build：这一步会在服务器上跑 update-mirror-sync.sh，
-  # 而那个脚本是**从 GitHub Release 拉资产**的（上面文件名要换成 Release 资产名
-  # 就是为了对上它的 skip 判据），最后还要校验 latest.json 已指向本次 tag。
-  # 发布收口成独立 job 之后，若这里仍写 needs:[build]，它会与 release 并行——
-  # Release 还没建出来，脚本拉不到资产、latest.json 停在上一版，校验步骤必挂。
+  #
+  # 0.98.0 起只手动触发：tag 构建只留草稿 Release，核验后由人发布，再用
+  # workflow_dispatch（mirror_sync_tag=<tag>）跑这一个 job。它从已发布 Release 下载
+  # 现成资产，不构建任何东西。服务器脚本只认「最新的已发布 v* Release」（不能指定
+  # tag，草稿对匿名 API 不可见），所以先校验输入的 tag 正是脚本会选中的那一个。
   sync-mirror:
     name: Sync installers to mirror
-    needs: [release]
-    if: always() && !cancelled() && needs.release.result == 'success' && startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && inputs.mirror_sync_tag != ''
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.mirror_sync_tag }}
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
     steps:
-      - name: Download built installers
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          pattern: aiworkdeck-*
-          merge-multiple: true
+      - name: Check the tag is the newest published release
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::mirror_sync_tag must be v<major>.<minor>.<patch>, got '$TAG'"; exit 1; }
+          state=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '"\(.draft) \(.prerelease)"') \
+            || { echo "::error::no release for $TAG"; exit 1; }
+          [ "$state" = "false false" ] || { echo "::error::$TAG is not a published stable release (draft prerelease = $state)"; exit 1; }
+          # Same selection as the server's sync script: first non-draft, non-prerelease release whose tag starts v<digit>.
+          newest=$(gh api "repos/$REPO/releases?per_page=15" --jq '[.[] | select(.draft == false and .prerelease == false and (.tag_name | test("^v[0-9]")))][0].tag_name')
+          [ "$newest" = "$TAG" ] || { echo "::error::the server script would sync $newest, not $TAG"; exit 1; }
+      - name: Download the release installers
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" -R "$REPO" --pattern '*.dmg' --pattern '*.exe' --dir artifacts
+          gh api "repos/$REPO/releases/tags/$TAG" --jq '.assets[] | select(.name | test("\\.(dmg|exe)$")) | "\(.name)\t\(.size)"' > /tmp/want.tsv
+          cat /tmp/want.tsv
+          grep -q '\.dmg\s' /tmp/want.tsv && grep -q '\.exe\s' /tmp/want.tsv || { echo "::error::$TAG lacks a .dmg or .exe"; exit 1; }
+          while IFS=$'\t' read -r name size; do
+            got=$(stat -c%s "artifacts/$name")
+            [ "$got" = "$size" ] || { echo "::error::$name is $got bytes, release says $size"; exit 1; }
+          done < /tmp/want.tsv
       - name: Push to mirror
         env:
           MIRROR_HOST: ${{ secrets.MIRROR_HOST }}
@@ -905,9 +935,9 @@ jobs:
 
           # marker 的清理在下面独立的 always() 步骤里做——这里失败也要清掉，
           # 否则残留 marker 会让 cron 白白让路（有 90 分钟过期兜底，但那是最后一道）。
-          echo "校验 latest.json 指向 ${GITHUB_REF_NAME}"
+          echo "校验 latest.json 指向 ${TAG}"
           curl -fsS --max-time 20 https://www.aiworkdeck.com/update/desktop/installers/latest.json | tee /tmp/latest.json
-          grep -q "\"${GITHUB_REF_NAME}\"" /tmp/latest.json || { echo "::error::latest.json 未指向 ${GITHUB_REF_NAME}"; exit 1; }
+          grep -q "\"${TAG}\"" /tmp/latest.json || { echo "::error::latest.json 未指向 ${TAG}"; exit 1; }
 
       - name: Clear release-push marker
         # 必须 always()：推送失败/校验失败时同样要清，否则 marker 留在服务器上，

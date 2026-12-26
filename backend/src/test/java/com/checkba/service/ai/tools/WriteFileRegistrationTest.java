@@ -61,8 +61,7 @@ class WriteFileRegistrationTest {
 
         ProjectFile saved = new ProjectFile();
         saved.setId(4242L);
-        when(fileService.createOrUpdateFile(anyLong(), any(), anyString(), anyString(),
-                anyLong(), anyString(), any(), anyLong())).thenReturn(saved);
+        when(fileService.writeFileContent(anyLong(), any(), anyString(), anyString(), any(), anyLong())).thenReturn(saved);
 
         FileTools tools = new FileTools(fileService, null, bridge, null, resolver, null, null, null, null);
         ProjectContextHolder.setProjectId(String.valueOf(PROJECT_ID));
@@ -76,17 +75,11 @@ class WriteFileRegistrationTest {
 
         String out = h.tools().write_file("会议纪要.txt", "2026-09-01 开庭", PROJECT_ID, null);
 
-        assertTrue(Files.exists(dir.resolve("会议纪要.txt")), "物理文件要写出来");
-        assertEquals("2026-09-01 开庭",
-                Files.readString(dir.resolve("会议纪要.txt"), StandardCharsets.UTF_8));
-
-        ArgumentCaptor<String> name = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<String> storagePath = ArgumentCaptor.forClass(String.class);
-        verify(h.fileService()).createOrUpdateFile(eq(PROJECT_ID), eq(null), name.capture(),
-                anyString(), anyLong(), storagePath.capture(), any(), anyLong());
-        assertEquals("会议纪要.txt", name.getValue());
-        assertEquals("projects/7/会议纪要.txt", storagePath.getValue(),
-                "存储 key 口径要与 write_docx 一致，否则读回时解析不到");
+        // 落盘与落库由服务在一个事务里做（真盘真库的断言在 NewFileCloudSpaceTest）
+        ArgumentCaptor<byte[]> bytes = ArgumentCaptor.forClass(byte[].class);
+        verify(h.fileService()).writeFileContent(eq(PROJECT_ID), eq(null), eq("会议纪要.txt"), eq("txt"), bytes.capture(), anyLong());
+        assertEquals("2026-09-01 开庭", new String(bytes.getValue(), StandardCharsets.UTF_8));
+        assertFalse(Files.exists(dir.resolve("会议纪要.txt")), "工具自己不许先写盘");
 
         assertTrue(out.contains("\"db_id\":4242"), "要把 db_id 交回模型，实际是：" + out);
         verify(h.bridge()).sendRefreshFilesAction();
@@ -103,8 +96,7 @@ class WriteFileRegistrationTest {
         assertTrue(out.contains("parentFolderId"), "要给模型下一步，实际是：" + out);
         assertFalse(out.contains("scan_files"), "scan_files 已不下发，不许再指向它：" + out);
         assertFalse(Files.exists(dir.resolve("卷宗/证据清单.txt")), "拒绝就不该落盘");
-        verify(h.fileService(), never()).createOrUpdateFile(anyLong(), any(), anyString(), anyString(),
-                anyLong(), anyString(), any(), anyLong());
+        verify(h.fileService(), never()).writeFileContent(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -120,15 +112,12 @@ class WriteFileRegistrationTest {
         ProjectFile created = new ProjectFile();
         created.setId(5151L);
         created.setFilePath("projects/7/卷宗/证据清单.txt");
-        when(h.fileService().createOrUpdateFile(eq(PROJECT_ID), eq(88L), eq("证据清单.txt"), eq("txt"),
-                anyLong(), eq(null), eq(null), anyLong())).thenReturn(created);
-        when(h.fileService().overwriteTextContent(eq(PROJECT_ID), eq(5151L), eq("证据一"), anyLong()))
-                .thenReturn(created);
+        when(h.fileService().writeFileContent(eq(PROJECT_ID), eq(88L), eq("证据清单.txt"), eq("txt"),
+                eq("证据一".getBytes(StandardCharsets.UTF_8)), anyLong())).thenReturn(created);
 
         String out = h.tools().write_file("证据清单.txt", "证据一", PROJECT_ID, 88L);
 
         assertTrue(out.contains("\"db_id\":5151"), "实际是：" + out);
-        verify(h.fileService()).overwriteTextContent(eq(PROJECT_ID), eq(5151L), eq("证据一"), anyLong());
         verify(h.bridge()).sendRefreshFilesAction();
         assertFalse(Files.exists(dir.resolve("证据清单.txt")), "不该顺手在项目根目录也写一份");
     }
@@ -152,24 +141,23 @@ class WriteFileRegistrationTest {
         assertTrue(h.tools().write_file("x.txt", "x", PROJECT_ID, 90L).startsWith("Error"));
         assertTrue(h.tools().write_file("x.txt", "x", PROJECT_ID, 91L).startsWith("Error"));
         assertTrue(h.tools().write_file("x.txt", "x", PROJECT_ID, 92L).startsWith("Error"), "不存在的文件夹");
-        verify(h.fileService(), never()).overwriteTextContent(anyLong(), anyLong(), anyString(), anyLong());
+        verify(h.fileService(), never()).writeFileContent(any(), any(), any(), any(), any(), any());
     }
 
     @Test
     @DisplayName("登记失败要如实报告，不许当成完全成功")
     void registrationFailureIsReported(@TempDir Path dir) throws Exception {
         Harness h = harness(dir);
-        when(h.fileService().createOrUpdateFile(anyLong(), any(), anyString(), anyString(),
-                anyLong(), anyString(), any(), anyLong()))
-                .thenThrow(new IllegalStateException("db down"));
+        when(h.fileService().writeFileContent(any(), any(), any(), any(), any(), any()))
+                .thenThrow(new IllegalStateException("db down: /srv/app/data/projects/7/笔记.txt (Permission denied)"));
 
         String out = h.tools().write_file("笔记.txt", "x", PROJECT_ID, null);
 
-        assertTrue(Files.exists(dir.resolve("笔记.txt")));
-        assertTrue(out.contains("DB registration failed"), "实际是：" + out);
-        assertTrue(out.contains("write_file again"), "要给模型补救路径，实际是：" + out);
-        assertFalse(out.contains("scan_files"), "scan_files 已不下发（dev-board#1065），不许再指向它：" + out);
-        assertFalse(out.contains("\"status\":\"success\""), "登记失败不能报成完全成功，实际是：" + out);
+        assertTrue(out.startsWith("Error"), "要让 ToolResult 判失败，实际是：" + out);
+        assertTrue(out.contains("db down"), "原因要带上，实际是：" + out);
+        assertFalse(out.contains("/srv/app"), "不许带服务器路径，实际是：" + out);
+        assertFalse(Files.exists(dir.resolve("笔记.txt")), "不留无主文件");
+        verify(h.bridge(), never()).sendRefreshFilesAction();
     }
 
     @Test

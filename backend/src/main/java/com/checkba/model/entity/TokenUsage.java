@@ -14,7 +14,7 @@ import java.util.Objects;
  * 用于后续按用户/项目计费。
  */
 @Entity
-@Table(name = "token_usage")
+@Table(name = "token_usage", indexes = @Index(name = "idx_token_usage_turn", columnList = "turn_tag"))
 public class TokenUsage {
 
     @Id
@@ -85,6 +85,18 @@ public class TokenUsage {
      */
     @Column(length = 64)
     private String conversationId;
+
+    /** Billing tag of the turn this call belongs to (dev-board#2632); null outside a turn and on older rows. */
+    @Column(length = 32)
+    private String turnTag;
+
+    /** Site and account that paid (platform calls only, dev-board#2632): the machine can change account. */
+    @Column(length = 96)
+    private String billedTo;
+
+    /** The turn had already made a presentation, which the website cannot assign to a turn. */
+    @Column
+    private Boolean presentationSpend;
 
     public Long getId() {
         return id;
@@ -196,6 +208,30 @@ public class TokenUsage {
 
     public void setConversationId(String conversationId) {
         this.conversationId = conversationId;
+    }
+
+    public String getTurnTag() {
+        return turnTag;
+    }
+
+    public void setTurnTag(String turnTag) {
+        this.turnTag = turnTag;
+    }
+
+    public String getBilledTo() {
+        return billedTo;
+    }
+
+    public void setBilledTo(String billedTo) {
+        this.billedTo = billedTo;
+    }
+
+    public Boolean getPresentationSpend() {
+        return presentationSpend;
+    }
+
+    public void setPresentationSpend(Boolean presentationSpend) {
+        this.presentationSpend = presentationSpend;
     }
 
     @Override

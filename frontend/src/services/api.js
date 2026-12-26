@@ -1917,8 +1917,10 @@ export function deleteAccountAvatar() {
 // 用量：两套口径分开返回（Spec §3），前端不做合并。
 // {
 //   local:    { records, promptTokens, completionTokens, totalTokens,
-//               platformCostUsd, estimatedCostUsd,
-//               recent: [{ model, createdAt, totalTokens, cost, costSource }] },
+//               platformTotals: [{ currency, chargedMicros, estimatedMicros }], platformWithoutAmount, chargesOnTheWay,
+//               estimatedCostUsd,
+//               recent: 一行一轮 [{ model, createdAt, totalTokens, costSource, cost（仅自带 Key）,
+//                         state: charged|estimate|settling|unavailable, micros, nonWalletMicros, currency, paidBy, partial }] },
 //   platform: { connected, available, message?,
 //               balanceCents, plan, allocations: [...],
 //               quotaAvailable, quotaMessage?, hasAiQuota, limitUsd, usageUsd, remainingUsd }
@@ -5473,9 +5475,12 @@ export async function verifyMatterArchive(file, { projectId = null, publicKeyPem
   if (publicKeyPem && publicKeyPem.trim()) {
     form.append('publicKeyPem', publicKeyPem.trim());
   }
+  // multipart 边界由浏览器生成，带上 JSON 的 Content-Type 后端解析不了文件。
+  const headers = { ...getAuthHeaders() };
+  delete headers['Content-Type'];
   const resp = await fetch(endpoint, {
     method: 'POST',
-    headers: getAuthHeaders() || {},
+    headers,
     body: form,
   });
   let payload = null;

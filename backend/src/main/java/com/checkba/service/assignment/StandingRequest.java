@@ -80,6 +80,11 @@ public final class StandingRequest {
         return StandingClock.note(message);
     }
 
+    /** 给了提示却没出确认卡时接在回答末尾的一句（给律师看，中英）；不该加时为空串。 */
+    public static String notSetNotice(String message) {
+        return StandingClock.notSetNotice(message);
+    }
+
     /** 律师自己打的一句话最长多少字（复审 R7-2）：粘贴进来的条款、文书不算。 */
     static final int MAX_TYPED_LENGTH = 200;
 
