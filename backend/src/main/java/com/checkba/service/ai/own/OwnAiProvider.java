@@ -5,6 +5,7 @@ package com.checkba.service.ai.own;
 
 import com.checkba.service.LangText;
 import com.checkba.service.ai.AllowedModels;
+import com.checkba.service.ai.own.plan.PlanProvider;
 
 import java.net.URI;
 import java.util.Arrays;
@@ -73,6 +74,28 @@ public enum OwnAiProvider {
             "",
             "",
             List.of()
+    ),
+
+    CHATGPT_PLAN(
+            "chatgpt-plan",
+            "ChatGPT",
+            null,
+            "",
+            "gpt-6-luna",
+            List.of()
+    ),
+
+    CLAUDE_PLAN(
+            "claude-plan",
+            "Claude",
+            null,
+            "claude-opus-5-6",
+            "claude-haiku-5-5",
+            List.of(
+                    new ModelOption("claude-opus-5-6", "Claude Opus 5.6", true),
+                    new ModelOption("claude-sonnet-5-6", "Claude Sonnet 5.6", true),
+                    new ModelOption("claude-haiku-5-5", "Claude Haiku 5.5", true)
+            )
     );
 
     public record ModelOption(String id, String name, boolean vision) {
@@ -126,10 +149,30 @@ public enum OwnAiProvider {
         return fixedModels;
     }
 
+    public boolean isPlan() {
+        return this == CHATGPT_PLAN || this == CLAUDE_PLAN;
+    }
+
+    public Optional<PlanProvider> toPlanProvider() {
+        return switch (this) {
+            case CHATGPT_PLAN -> Optional.of(PlanProvider.CHATGPT_PLAN);
+            case CLAUDE_PLAN -> Optional.of(PlanProvider.CLAUDE_PLAN);
+            default -> Optional.empty();
+        };
+    }
+
+    public static OwnAiProvider fromPlanProvider(PlanProvider planProvider) {
+        if (planProvider == null) return null;
+        return switch (planProvider) {
+            case CHATGPT_PLAN -> CHATGPT_PLAN;
+            case CLAUDE_PLAN -> CLAUDE_PLAN;
+        };
+    }
+
     public boolean supportsModel(String modelId) {
         if (modelId == null || modelId.isBlank()) return false;
         String trimmed = modelId.trim();
-        if (this == CUSTOM) return true;
+        if (this == CUSTOM || this == CHATGPT_PLAN) return true;
         if (this == OPENROUTER) return AllowedModels.isAllowed(trimmed);
         return fixedModels.stream().anyMatch(m -> m.id().equals(trimmed));
     }

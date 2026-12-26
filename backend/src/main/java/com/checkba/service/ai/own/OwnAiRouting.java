@@ -5,6 +5,10 @@ package com.checkba.service.ai.own;
 
 import com.checkba.service.ai.CancellableStreamingChatModel;
 import com.checkba.service.ai.StreamBackedChatModel;
+import com.checkba.service.ai.own.plan.PlanConversationManager;
+import com.checkba.service.ai.own.plan.PlanErrorException;
+import com.checkba.service.ai.own.plan.PlanPrograms;
+import com.checkba.service.ai.own.plan.PlanProvider;
 import dev.langchain4j.model.chat.ChatLanguageModel;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,31 +35,43 @@ public class OwnAiRouting {
     private final OwnAiSelection selection;
     private final Map<OwnAiProvider, String> baseUrlOverrides;
     private final Duration defaultChatTimeout;
+    private final PlanPrograms planPrograms;
+    private final PlanConversationManager planConversationManager;
 
     @Autowired
     public OwnAiRouting(OwnAiAccounts accounts,
                         OwnAiSelection selection,
-                        @Value("${ai.model.open-router.timeout:600s}") Duration defaultChatTimeout) {
-        this(accounts, selection, Map.of(), defaultChatTimeout);
+                        @Value("${ai.model.open-router.timeout:600s}") Duration defaultChatTimeout,
+                        @Autowired(required = false) PlanPrograms planPrograms,
+                        @Autowired(required = false) PlanConversationManager planConversationManager) {
+        this(accounts, selection, Map.of(), defaultChatTimeout, planPrograms, planConversationManager);
     }
 
     /** Convenience constructor using the default 600s chat timeout. */
     public OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection) {
-        this(accounts, selection, Map.of(), DEFAULT_TIMEOUT);
+        this(accounts, selection, Map.of(), DEFAULT_TIMEOUT, null, null);
     }
 
     /** Test-only constructor allowing local fake server URLs for named providers. */
     OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection, Map<OwnAiProvider, String> baseUrlOverrides) {
-        this(accounts, selection, baseUrlOverrides, DEFAULT_TIMEOUT);
+        this(accounts, selection, baseUrlOverrides, DEFAULT_TIMEOUT, null, null);
     }
 
     OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection,
                  Map<OwnAiProvider, String> baseUrlOverrides, Duration defaultChatTimeout) {
+        this(accounts, selection, baseUrlOverrides, defaultChatTimeout, null, null);
+    }
+
+    public OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection,
+                        Map<OwnAiProvider, String> baseUrlOverrides, Duration defaultChatTimeout,
+                        PlanPrograms planPrograms, PlanConversationManager planConversationManager) {
         this.accounts = Objects.requireNonNull(accounts, "accounts");
         this.selection = Objects.requireNonNull(selection, "selection");
         this.baseUrlOverrides = baseUrlOverrides == null ? Map.of() : Map.copyOf(baseUrlOverrides);
         this.defaultChatTimeout = (defaultChatTimeout == null || defaultChatTimeout.isZero() || defaultChatTimeout.isNegative())
                 ? DEFAULT_TIMEOUT : defaultChatTimeout;
+        this.planPrograms = planPrograms;
+        this.planConversationManager = planConversationManager;
     }
 
     public boolean active() {
@@ -64,6 +80,25 @@ public class OwnAiRouting {
 
     public Optional<OwnAiProvider> activeProvider() {
         return selection.activeProvider();
+    }
+
+    public boolean isActivePlan() {
+        return selection.activeProvider().map(OwnAiProvider::isPlan).orElse(false);
+    }
+
+    /**
+     * True when a subscription plan is active and automatic writing completion has not been explicitly
+     * enabled by the user (PLANS-DECISIONS.md §1 / INTERFACE-PLANS.md §6).
+     */
+    public boolean isPlanAutocompleteBlocked() {
+        return isActivePlan() && !selection.isPlanAutocompleteEnabled();
+    }
+
+    /** Releases any live CLI session and MCP token for {@code conversationId}. */
+    public void releasePlanConversation(String conversationId) {
+        if (planConversationManager != null) {
+            planConversationManager.release(conversationId);
+        }
     }
 
     /**
@@ -81,12 +116,28 @@ public class OwnAiRouting {
                 if (trimmed.equals(configuredMain) || trimmed.equals(configuredAux)) {
                     return trimmed;
                 }
+            } else if (provider == OwnAiProvider.CHATGPT_PLAN) {
+                List<OwnAiProvider.ModelOption> listed = selection.modelsFor(OwnAiProvider.CHATGPT_PLAN);
+                if (!listed.isEmpty()) {
+                    if (listed.stream().anyMatch(m -> m.id().equals(trimmed))) {
+                        return trimmed;
+                    }
+                } else {
+                    String configuredMain = selection.modelOf(OwnAiProvider.CHATGPT_PLAN);
+                    String configuredAux = selection.auxModelOf(OwnAiProvider.CHATGPT_PLAN);
+                    if (trimmed.equals(configuredMain) || trimmed.equals(configuredAux)) {
+                        return trimmed;
+                    }
+                }
             } else if (provider.supportsModel(trimmed)) {
                 return provider.canonicalModelId(trimmed);
             }
         }
         String fallback = selection.modelOf(provider);
         if (fallback == null || fallback.isBlank()) {
+            if (provider == OwnAiProvider.CHATGPT_PLAN) {
+                return "";
+            }
             throw new OwnAiException(provider, OwnAiException.Reason.MODEL_UNAVAILABLE);
         }
         return fallback;
@@ -96,6 +147,9 @@ public class OwnAiRouting {
         OwnAiProvider provider = requireActiveProvider();
         String aux = selection.auxModelOf(provider);
         if (aux == null || aux.isBlank()) {
+            if (provider == OwnAiProvider.CHATGPT_PLAN) {
+                return "";
+            }
             throw new OwnAiException(provider, OwnAiException.Reason.MODEL_UNAVAILABLE);
         }
         return aux;
@@ -111,6 +165,9 @@ public class OwnAiRouting {
      */
     public List<String> automaticReviewModels() {
         OwnAiProvider provider = requireActiveProvider();
+        if (provider.isPlan() && !selection.isPlanAutocompleteEnabled()) {
+            return List.of();
+        }
         String primary = selection.modelOf(provider);
         String aux = selection.auxModelOf(provider);
         if (primary != null && !primary.isBlank() && aux != null && !aux.isBlank() && !primary.equals(aux)) {
@@ -119,7 +176,7 @@ public class OwnAiRouting {
         if (provider == OwnAiProvider.CUSTOM) {
             return List.of();
         }
-        List<String> distinct = provider.models().stream()
+        List<String> distinct = selection.modelsFor(provider).stream()
                 .map(OwnAiProvider.ModelOption::id)
                 .distinct()
                 .limit(2)
@@ -133,6 +190,9 @@ public class OwnAiRouting {
 
     public CancellableStreamingChatModel streaming(String model, Duration timeout) {
         OwnAiProvider provider = requireActiveProvider();
+        if (provider.isPlan()) {
+            return streamingPlan(provider, model);
+        }
         String resolvedModel = modelFor(model);
         OwnAiAccounts.Account account = requireAccount(provider);
         Duration effectiveTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
@@ -147,7 +207,23 @@ public class OwnAiRouting {
                     new OpenAiResponsesChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout);
             case CLAUDE ->
                     new ClaudeStreamingChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout);
+            case CHATGPT_PLAN, CLAUDE_PLAN ->
+                    throw new IllegalStateException("Plan provider routed unexpectedly");
         };
+    }
+
+    private CancellableStreamingChatModel streamingPlan(OwnAiProvider provider, String requestedModel) {
+        PlanProvider planProvider = provider.toPlanProvider().orElseThrow();
+        if (planPrograms == null || planConversationManager == null) {
+            throw new OwnAiException(provider, OwnAiException.Reason.NOT_READY);
+        }
+        try {
+            planPrograms.requireReady(planProvider);
+        } catch (PlanErrorException planErr) {
+            throw OwnAiException.fromPlanError(planErr);
+        }
+        String resolvedModel = modelFor(requestedModel);
+        return planConversationManager.modelFor(planProvider, resolvedModel);
     }
 
     public ChatLanguageModel blocking(String model) {

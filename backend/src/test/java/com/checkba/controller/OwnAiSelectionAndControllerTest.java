@@ -88,13 +88,13 @@ class OwnAiSelectionAndControllerTest {
         assertEquals(1, notReady.getBody().get("code"));
         assertEquals(OwnAiSelection.REASON_NOT_READY, notReady.getBody().get("reason"));
 
-        // GET reports ready: false and all 5 providers
+        // GET reports ready: false and all 7 providers (5 API-key + 2 subscription plans)
         ResponseEntity<Map<String, Object>> initial = controller.status(adminSession);
         assertEquals(200, initial.getStatusCode().value());
         OwnAiSelection.Snapshot snap0 = (OwnAiSelection.Snapshot) initial.getBody().get("data");
         assertNull(snap0.active());
         assertFalse(snap0.ready());
-        assertEquals(5, snap0.accounts().size());
+        assertEquals(7, snap0.accounts().size());
 
         // Hand over accounts (with secret key for deepseek and local keyless custom)
         accounts.replaceAll(Map.of(
@@ -172,14 +172,14 @@ class OwnAiSelectionAndControllerTest {
 
     @Test
     void mf7_getStatusReportsUnknownActiveAndProblemInsteadOfOfficial() throws Exception {
-        db.put(OwnAiSelection.KEY_ACTIVE, "claude-plan");
+        db.put(OwnAiSelection.KEY_ACTIVE, "future-plan");
         MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
         MvcResult result = mvc.perform(get("/api/ai/own-account")
                         .header("X-Session-Id", adminSession))
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode data = JSON.readTree(result.getResponse().getContentAsString()).path("data");
-        assertEquals("claude-plan", data.path("active").asText());
+        assertEquals("future-plan", data.path("active").asText());
         assertEquals(OwnAiSelection.REASON_UNKNOWN_PROVIDER, data.path("activeProblem").asText());
     }
 

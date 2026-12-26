@@ -5,6 +5,10 @@ package com.checkba.service.ai.own;
 
 import com.checkba.service.LangText;
 import com.checkba.service.SystemSettingService;
+import com.checkba.service.ai.own.plan.CodexAppServer;
+import com.checkba.service.ai.own.plan.PlanErrorReason;
+import com.checkba.service.ai.own.plan.PlanPrograms;
+import com.checkba.service.ai.own.plan.PlanProvider;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,12 +29,17 @@ import java.util.Optional;
 public class OwnAiSelection {
 
     public static final String KEY_ACTIVE = "ai.own.active";
+    public static final String KEY_PLAN_AUTOCOMPLETE = "ai.own.plan.autocomplete.enabled";
 
     public static final String REASON_UNKNOWN_PROVIDER = "unknown_provider";
     public static final String REASON_NO_KEY = "no_key";
     public static final String REASON_NOT_READY = "not_ready";
     public static final String REASON_INVALID_MODEL = "invalid_model";
     public static final String REASON_MODEL_REQUIRED = "model_required";
+    public static final String REASON_NOT_INSTALLED = "not_installed";
+    public static final String REASON_OUTDATED = "outdated";
+    public static final String REASON_SIGNED_OUT = "signed_out";
+    public static final String REASON_BROKEN = "broken";
 
     private static final int MAX_MODEL_LENGTH = 256;
 
@@ -55,23 +64,48 @@ public class OwnAiSelection {
             String active,
             boolean ready,
             Map<String, AccountView> accounts,
-            @JsonInclude(JsonInclude.Include.NON_NULL) String activeProblem) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) String activeProblem,
+            boolean planAutocompleteEnabled) {
         public Snapshot(String active, boolean ready, Map<String, AccountView> accounts) {
-            this(active, ready, accounts, null);
+            this(active, ready, accounts, null, false);
+        }
+
+        public Snapshot(String active, boolean ready, Map<String, AccountView> accounts, String activeProblem) {
+            this(active, ready, accounts, activeProblem, false);
         }
     }
 
     private final OwnAiAccounts accounts;
     private final SystemSettingService settings;
     private final boolean localMode;
+    private final PlanPrograms planPrograms;
+    private final CodexAppServer codexAppServer;
+    private volatile CodexAppServer.ModelCatalog cachedCodexCatalog;
+
+    public OwnAiSelection(OwnAiAccounts accounts,
+                          SystemSettingService settings,
+                          boolean localMode) {
+        this(accounts, settings, localMode, null, null);
+    }
 
     @Autowired
     public OwnAiSelection(OwnAiAccounts accounts,
                           SystemSettingService settings,
-                          @Value("${security.local-mode:false}") boolean localMode) {
+                          @Value("${security.local-mode:false}") boolean localMode,
+                          @Autowired(required = false) PlanPrograms planPrograms,
+                          @Autowired(required = false) CodexAppServer codexAppServer) {
         this.accounts = accounts;
         this.settings = settings;
         this.localMode = localMode;
+        this.planPrograms = planPrograms;
+        this.codexAppServer = codexAppServer;
+        if (this.planPrograms != null) {
+            this.planPrograms.addChangeListener(p -> {
+                if (p == PlanProvider.CHATGPT_PLAN) {
+                    this.cachedCodexCatalog = null;
+                }
+            });
+        }
     }
 
     public static String modelKey(OwnAiProvider provider) {
@@ -120,8 +154,38 @@ public class OwnAiSelection {
         return OwnAiProvider.fromId(raw);
     }
 
+    public boolean isPlanAutocompleteEnabled() {
+        return "true".equalsIgnoreCase(clean(settings.get(KEY_PLAN_AUTOCOMPLETE, "false")));
+    }
+
+    public Snapshot setPlanAutocompleteEnabled(boolean enabled) {
+        settings.set(KEY_PLAN_AUTOCOMPLETE, enabled ? "true" : "false");
+        return snapshot();
+    }
+
+    public List<OwnAiProvider.ModelOption> modelsFor(OwnAiProvider provider) {
+        if (provider == OwnAiProvider.CHATGPT_PLAN) {
+            CodexAppServer.ModelCatalog cat = resolveCodexCatalog();
+            return cat != null ? cat.models() : List.of();
+        }
+        return provider.models();
+    }
+
     public String modelOf(OwnAiProvider provider) {
         String stored = clean(settings.get(modelKey(provider), ""));
+        if (provider == OwnAiProvider.CHATGPT_PLAN) {
+            CodexAppServer.ModelCatalog cat = resolveCodexCatalog();
+            if (!stored.isEmpty()) {
+                if (cat == null || cat.models().isEmpty()
+                        || cat.models().stream().anyMatch(m -> m.id().equals(stored))) {
+                    return stored;
+                }
+            }
+            if (cat != null && cat.defaultModelId() != null && !cat.defaultModelId().isBlank()) {
+                return cat.defaultModelId();
+            }
+            return "";
+        }
         if (!stored.isEmpty() && provider.supportsModel(stored)) {
             return provider.canonicalModelId(stored);
         }
@@ -130,6 +194,19 @@ public class OwnAiSelection {
 
     public String auxModelOf(OwnAiProvider provider) {
         String stored = clean(settings.get(auxModelKey(provider), ""));
+        if (provider == OwnAiProvider.CHATGPT_PLAN) {
+            CodexAppServer.ModelCatalog cat = resolveCodexCatalog();
+            if (!stored.isEmpty()) {
+                if (cat == null || cat.models().isEmpty()
+                        || cat.models().stream().anyMatch(m -> m.id().equals(stored))) {
+                    return stored;
+                }
+            }
+            if (cat != null && cat.models().stream().anyMatch(m -> "gpt-6-luna".equals(m.id()))) {
+                return "gpt-6-luna";
+            }
+            return modelOf(OwnAiProvider.CHATGPT_PLAN);
+        }
         if (!stored.isEmpty() && provider.supportsModel(stored)) {
             return provider.canonicalModelId(stored);
         }
@@ -137,6 +214,23 @@ public class OwnAiSelection {
             return modelOf(OwnAiProvider.CUSTOM);
         }
         return provider.defaultAuxModel();
+    }
+
+    private CodexAppServer.ModelCatalog resolveCodexCatalog() {
+        CodexAppServer.ModelCatalog existing = this.cachedCodexCatalog;
+        if (existing != null) return existing;
+        if (codexAppServer == null || planPrograms == null) return null;
+        if (planPrograms.unusableReason(PlanProvider.CHATGPT_PLAN).isPresent()) return null;
+        try {
+            CodexAppServer.ModelCatalog fetched = codexAppServer.listModels();
+            if (fetched != null && !fetched.models().isEmpty()) {
+                this.cachedCodexCatalog = fetched;
+                return fetched;
+            }
+        } catch (RuntimeException ignored) {
+            // Never crash settings snapshot if Codex CLI fails during model discovery
+        }
+        return null;
     }
 
     public boolean askOnly(OwnAiProvider provider) {
@@ -147,6 +241,12 @@ public class OwnAiSelection {
     }
 
     public boolean hasUsableAccount(OwnAiProvider provider) {
+        if (provider.isPlan()) {
+            if (planPrograms == null) return false;
+            return provider.toPlanProvider()
+                    .map(pp -> planPrograms.unusableReason(pp).isEmpty())
+                    .orElse(false);
+        }
         Optional<OwnAiAccounts.Account> opt = accounts.find(provider.id());
         if (opt.isEmpty()) return false;
         OwnAiAccounts.Account acc = opt.get();
@@ -165,18 +265,20 @@ public class OwnAiSelection {
                     modelOf(p),
                     auxModelOf(p),
                     askOnly(p),
-                    p.models()
+                    modelsFor(p)
             ));
         }
+        boolean ready = accounts.received() || (planPrograms != null && planPrograms.received());
+        boolean planAuto = isPlanAutocompleteEnabled();
         String raw = rawActive();
         if (raw.isEmpty()) {
-            return new Snapshot(null, accounts.received(), views, null);
+            return new Snapshot(null, ready, views, null, planAuto);
         }
         Optional<OwnAiProvider> known = OwnAiProvider.fromId(raw);
         if (known.isPresent()) {
-            return new Snapshot(known.get().id(), accounts.received(), views, null);
+            return new Snapshot(known.get().id(), ready, views, null, planAuto);
         }
-        return new Snapshot(raw, accounts.received(), views, REASON_UNKNOWN_PROVIDER);
+        return new Snapshot(raw, ready, views, REASON_UNKNOWN_PROVIDER, planAuto);
     }
 
     public Snapshot setActive(String rawProvider) {
@@ -187,6 +289,19 @@ public class OwnAiSelection {
         OwnAiProvider provider = OwnAiProvider.fromId(rawProvider).orElseThrow(() ->
                 new SelectionException(REASON_UNKNOWN_PROVIDER,
                         LangText.of("不支持的 AI 账户类型", "Unsupported AI provider")));
+        if (provider.isPlan()) {
+            PlanProvider pp = provider.toPlanProvider().orElseThrow();
+            if (planPrograms == null || !planPrograms.received()) {
+                throw new SelectionException(REASON_NOT_READY,
+                        LangText.of("个人 AI 套餐正在准备中，稍后重试", "Your AI plans are still loading; retry shortly"));
+            }
+            Optional<PlanErrorReason> problem = planPrograms.unusableReason(pp);
+            if (problem.isPresent()) {
+                throw selectionExceptionForPlan(problem.get());
+            }
+            settings.set(KEY_ACTIVE, provider.id());
+            return snapshot();
+        }
         if (!accounts.received()) {
             throw new SelectionException(REASON_NOT_READY,
                     LangText.of("个人 AI 账户正在准备中，请稍后重试", "Your AI accounts are still loading; retry shortly"));
@@ -201,6 +316,21 @@ public class OwnAiSelection {
         }
         settings.set(KEY_ACTIVE, provider.id());
         return snapshot();
+    }
+
+    private static SelectionException selectionExceptionForPlan(PlanErrorReason reason) {
+        return switch (reason) {
+            case NOT_READY -> new SelectionException(REASON_NOT_READY,
+                    LangText.of("个人 AI 套餐正在准备中，稍后重试", "Your AI plans are still loading; retry shortly"));
+            case NOT_INSTALLED -> new SelectionException(REASON_NOT_INSTALLED,
+                    LangText.of("未找到对应的官方命令行程序", "Required CLI program is not installed"));
+            case OUTDATED -> new SelectionException(REASON_OUTDATED,
+                    LangText.of("命令行程序版本过低，需要更新后再使用", "CLI program version is outdated; update required"));
+            case SIGNED_OUT -> new SelectionException(REASON_SIGNED_OUT,
+                    LangText.of("尚未完成该套餐的连接，完成后再切换", "Plan session is not connected yet"));
+            default -> new SelectionException(REASON_BROKEN,
+                    LangText.of("命令行程序无法正常启动，可在设置中重新检查", "CLI program failed to start; recheck in settings"));
+        };
     }
 
     public Snapshot setModels(String rawProvider, String rawModel, String rawAuxModel) {
@@ -231,11 +361,18 @@ public class OwnAiSelection {
         return snapshot();
     }
 
-    private static boolean isValidModelName(OwnAiProvider provider, String model) {
+    private boolean isValidModelName(OwnAiProvider provider, String model) {
         if (model.length() > MAX_MODEL_LENGTH) return false;
         for (int i = 0; i < model.length(); i++) {
             char c = model.charAt(i);
             if (c < 0x20 || c == 0x7F) return false;
+        }
+        if (provider == OwnAiProvider.CHATGPT_PLAN) {
+            CodexAppServer.ModelCatalog cat = resolveCodexCatalog();
+            if (cat != null && !cat.models().isEmpty()) {
+                return cat.models().stream().anyMatch(m -> m.id().equals(model));
+            }
+            return true;
         }
         return provider.supportsModel(model);
     }

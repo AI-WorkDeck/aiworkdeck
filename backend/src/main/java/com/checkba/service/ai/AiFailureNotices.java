@@ -53,15 +53,15 @@ public final class AiFailureNotices {
         com.checkba.service.ai.own.OwnAiException own = LlmErrorClassifier.findOwnAi(err);
         if (own != null) {
             return switch (own.reason()) {
-                case NO_KEY, INVALID_KEY, NO_ACCESS -> "modelKeyInvalid";
+                case NO_KEY, INVALID_KEY, NO_ACCESS, SIGNED_OUT -> "modelKeyInvalid";
                 case REGION -> "regionBlocked";
-                case NO_BALANCE -> "quotaExhausted";
+                case NO_BALANCE, USAGE_LIMIT -> "quotaExhausted";
                 case RATE_LIMITED -> "rateLimited";
                 case BUSY -> "serverError";
                 case UNREACHABLE -> "networkUnreachable";
                 case CONTEXT -> "contextOverflow";
                 case MODEL_UNAVAILABLE -> "modelUnavailable";
-                case NOT_READY, REFUSED, OTHER -> "unknown";
+                case NOT_READY, NOT_INSTALLED, OUTDATED, BROKEN, REFUSED, OTHER -> "unknown";
             };
         }
         LlmErrorClassifier.Kind k = kind != null ? kind : LlmErrorClassifier.classify(err);

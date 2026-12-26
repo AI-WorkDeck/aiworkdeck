@@ -362,7 +362,7 @@ class OwnAiReview1FixesTest {
         OwnAiAccounts accounts = new OwnAiAccounts();
         accounts.replaceAll(Map.of());
         Map<String, String> db = new HashMap<>();
-        db.put(OwnAiSelection.KEY_ACTIVE, "claude-plan");
+        db.put(OwnAiSelection.KEY_ACTIVE, "future-plan");
         SystemSettingService settings = mock(SystemSettingService.class);
         when(settings.get(anyString(), any())).thenAnswer(inv -> db.getOrDefault(inv.getArgument(0), inv.getArgument(1)));
         doAnswer(inv -> { db.put(inv.getArgument(0), inv.getArgument(1)); return null; }).when(settings).set(anyString(), anyString());
@@ -382,7 +382,7 @@ class OwnAiReview1FixesTest {
 
         // Snapshot returned by GET /api/ai/own-account must NOT return active: null
         JsonNode data = JSON.valueToTree(selection.snapshot());
-        assertEquals("claude-plan", data.path("active").asText(), "GET must not report active=null for unknown stored provider");
+        assertEquals("future-plan", data.path("active").asText(), "GET must not report active=null for unknown stored provider");
         assertEquals(OwnAiSelection.REASON_UNKNOWN_PROVIDER, data.path("activeProblem").asText(),
                 "GET must expose activeProblem=unknown_provider so UI shows unavailable");
     }
