@@ -1,0 +1,912 @@
+<!-- SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors -->
+<!-- SPDX-FileCopyrightText: 2026 Lovecast Inc. -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later AND MIT -->
+<!--
+  Single provider row for the "Which AI to use" settings list (dev-board#2863).
+  Structure adapted in Vue from Orca's account-card.tsx, account-provider.tsx, and
+  DeepSeekApiKeyField.tsx (https://github.com/stablyai/orca, commit
+  a976dd5a0f49b003dd15ee8c0f565bb45d609e12, MIT License).
+
+  Key hygiene:
+  - API keys exist only in local reactive draft state while the inline editor is open.
+  - Cleared immediately on save success, cancel, editor close, or unmount.
+  - Never written to storage, logs, or error text; collapsed row displays only "Saved".
+-->
+<template>
+  <view
+    class="own-ai-row-wrap"
+    :class="{ 'is-active': row.active, 'is-open': expanded || removingActive }"
+    :data-own-ai-provider="row.id"
+  >
+    <!-- Collapsed / Header Row -->
+    <view v-if="!expanded" class="own-ai-row">
+      <view class="own-ai-name-col">
+        <text class="own-ai-name">{{ displayName }}</text>
+        <text v-if="row.regionRestricted && !row.saved" class="own-ai-region-pill">
+          {{ $t('admin.ownAi.regionTag') }}
+        </text>
+      </view>
+
+      <view class="own-ai-status-col">
+        <text class="own-ai-status" :class="{ 'is-warn': !!row.problem }">
+          {{ statusText }}
+        </text>
+      </view>
+
+      <view class="own-ai-actions">
+        <!-- Official AI row -->
+        <template v-if="row.isOfficial">
+          <text v-if="row.active" class="own-ai-tag" role="status">
+            {{ $t('admin.ownAi.inUse') }}
+          </text>
+          <button
+            v-else
+            type="button"
+            class="own-ai-btn"
+            :disabled="busy || !ready"
+            data-own-ai-action="switch"
+            @tap="emitSwitch"
+          >
+            {{ $t('admin.ownAi.switchToIt') }}
+          </button>
+        </template>
+
+        <!-- Own AI provider rows -->
+        <template v-else>
+          <text v-if="row.active" class="own-ai-tag" role="status">
+            {{ $t('admin.ownAi.inUse') }}
+          </text>
+          <button
+            v-else-if="row.saved && !row.problem"
+            type="button"
+            class="own-ai-btn"
+            :disabled="busy || !ready"
+            data-own-ai-action="switch"
+            @tap="emitSwitch"
+          >
+            {{ $t('admin.ownAi.switchToIt') }}
+          </button>
+
+          <button
+            v-if="!row.saved"
+            type="button"
+            class="own-ai-btn"
+            :disabled="busy"
+            data-own-ai-action="add"
+            @tap="openEditor"
+          >
+            {{ $t('admin.ownAi.add') }}
+          </button>
+          <template v-else>
+            <button
+              type="button"
+              :class="row.problem ? 'own-ai-btn' : 'own-ai-btn-quiet'"
+              :disabled="busy"
+              data-own-ai-action="replace"
+              @tap="openEditor"
+            >
+              {{ row.problem ? $t('admin.ownAi.reenter') : $t('admin.ownAi.replace') }}
+            </button>
+            <button
+              type="button"
+              class="own-ai-btn-quiet own-ai-btn-remove"
+              :disabled="busy"
+              data-own-ai-action="remove"
+              @tap="onRemoveTap"
+            >
+              {{ $t('admin.ownAi.remove') }}
+            </button>
+          </template>
+        </template>
+      </view>
+    </view>
+
+    <!-- Active-account removal bar (INTERFACE.md §2 rule #2: pick replacement before clearing) -->
+    <view v-if="removingActive && !expanded" class="own-ai-remove-bar" role="region">
+      <text class="own-ai-remove-title">
+        {{ $t('admin.ownAi.removeActivePrompt', { provider: displayName }) }}
+      </text>
+      <view class="own-ai-remove-targets" role="radiogroup">
+        <button
+          v-for="target in replacementTargets"
+          :key="target.id"
+          type="button"
+          class="own-ai-target-chip"
+          :class="{ 'is-selected': selectedReplacement === target.provider }"
+          role="radio"
+          :aria-checked="selectedReplacement === target.provider ? 'true' : 'false'"
+          @tap="selectedReplacement = target.provider"
+        >
+          {{ targetLabel(target) }}
+        </button>
+      </view>
+      <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
+      <view class="own-ai-editor-actions">
+        <button
+          type="button"
+          class="own-ai-btn own-ai-btn-danger"
+          :disabled="busy"
+          data-own-ai-action="confirm-remove-active"
+          @tap="confirmRemoveActive"
+        >
+          {{ $t('admin.ownAi.switchAndRemove') }}
+        </button>
+        <button
+          type="button"
+          class="own-ai-btn-quiet"
+          :disabled="busy"
+          @tap="cancelRemoveActive"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+      </view>
+    </view>
+
+    <!-- Expanded inline add / replace editor -->
+    <view v-if="expanded" class="own-ai-editor" @keydown.esc.stop="closeEditor">
+      <view class="own-ai-editor-head">
+        <text class="own-ai-editor-title">{{ displayName }}</text>
+        <text v-if="row.saved" class="own-ai-editor-badge">
+          {{ $t('admin.ownAi.savedBadge') }}
+        </text>
+      </view>
+
+      <!-- Custom / Local Ollama preset switch -->
+      <view v-if="row.provider === 'custom'" class="own-ai-mode-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          class="own-ai-mode-tab"
+          :class="{ 'is-selected': customMode === 'remote' }"
+          :aria-selected="customMode === 'remote' ? 'true' : 'false'"
+          @tap="setCustomMode('remote')"
+        >
+          {{ $t('admin.ownAi.customRemoteTab') }}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          class="own-ai-mode-tab"
+          :class="{ 'is-selected': customMode === 'ollama' }"
+          :aria-selected="customMode === 'ollama' ? 'true' : 'false'"
+          @tap="setCustomMode('ollama')"
+        >
+          {{ $t('admin.ownAi.customOllamaTab') }}
+        </button>
+      </view>
+
+      <!-- Named provider: single-line key field + Save + Cancel (matches settings.png) -->
+      <view v-if="row.provider !== 'custom'" class="own-ai-field-row">
+        <component
+          :is="'input'"
+          ref="keyInput"
+          class="own-ai-input"
+          type="password"
+          autocomplete="new-password"
+          autocapitalize="off"
+          :spellcheck="false"
+          dir="ltr"
+          :disabled="busy"
+          :value="draftKey"
+          :placeholder="keyPlaceholder"
+          :aria-label="keyPlaceholder"
+          @input="onKeyInput"
+          @keydown.enter.prevent="submitSave"
+        />
+        <button
+          type="button"
+          class="own-ai-btn own-ai-btn-primary"
+          :disabled="busy"
+          data-own-ai-action="save"
+          @tap="submitSave"
+        >
+          {{ busy ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
+        </button>
+        <button
+          type="button"
+          class="own-ai-btn-quiet"
+          :disabled="busy"
+          data-own-ai-action="cancel"
+          @tap="closeEditor"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+      </view>
+
+      <!-- Custom / Local Ollama fields -->
+      <view v-else class="own-ai-custom-fields">
+        <view class="own-ai-custom-field">
+          <text class="own-ai-field-label">{{ $t('admin.ownAi.baseUrlLabel') }}</text>
+          <component
+            :is="'input'"
+            class="own-ai-input"
+            type="url"
+            autocomplete="off"
+            autocapitalize="off"
+            :spellcheck="false"
+            dir="ltr"
+            :disabled="busy"
+            :value="draftBaseUrl"
+            :placeholder="customMode === 'ollama' ? defaultOllamaUrl : $t('admin.ownAi.baseUrlPlaceholder')"
+            @input="onBaseUrlInput"
+          />
+        </view>
+        <view class="own-ai-custom-field">
+          <text class="own-ai-field-label">{{ $t('admin.ownAi.modelNameLabel') }}</text>
+          <component
+            :is="'input'"
+            class="own-ai-input"
+            type="text"
+            autocomplete="off"
+            autocapitalize="off"
+            :spellcheck="false"
+            dir="ltr"
+            :disabled="busy"
+            :value="draftModel"
+            :placeholder="customMode === 'ollama' ? $t('admin.ownAi.ollamaModelPlaceholder') : $t('admin.ownAi.customModelPlaceholder')"
+            @input="onModelInput"
+          />
+        </view>
+        <view class="own-ai-custom-field">
+          <text class="own-ai-field-label">
+            {{ isLoopbackDraft ? $t('admin.ownAi.apiKeyOptionalLabel') : $t('admin.ownAi.apiKeyLabel') }}
+          </text>
+          <component
+            :is="'input'"
+            ref="keyInput"
+            class="own-ai-input"
+            type="password"
+            autocomplete="new-password"
+            autocapitalize="off"
+            :spellcheck="false"
+            dir="ltr"
+            :disabled="busy"
+            :value="draftKey"
+            :placeholder="isLoopbackDraft ? $t('admin.ownAi.keyOptionalPlaceholder') : $t('admin.ownAi.keyCustomPlaceholder')"
+            @input="onKeyInput"
+            @keydown.enter.prevent="submitSave"
+          />
+        </view>
+        <view class="own-ai-editor-actions">
+          <button
+            type="button"
+            class="own-ai-btn own-ai-btn-primary"
+            :disabled="busy"
+            data-own-ai-action="save"
+            @tap="submitSave"
+          >
+            {{ busy ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
+          </button>
+          <button
+            type="button"
+            class="own-ai-btn-quiet"
+            :disabled="busy"
+            data-own-ai-action="cancel"
+            @tap="closeEditor"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+        </view>
+      </view>
+
+      <!-- Inline validation / save error -->
+      <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
+
+      <!-- Region restriction notice for Claude & OpenAI (PLAN.md §3) -->
+      <text v-if="row.regionRestricted" class="own-ai-note own-ai-note-warn">
+        {{ $t('admin.ownAi.regionRestrictedNote', { provider: displayName }) }}
+      </text>
+
+      <!-- Local Ollama Q&A-only notice (PLAN.md §3, task #4) -->
+      <text v-if="row.provider === 'custom' && (customMode === 'ollama' || isLoopbackDraft)" class="own-ai-note own-ai-note-warn">
+        {{ $t('admin.ownAi.ollamaAskOnlyNote') }}
+      </text>
+
+      <!-- Privacy & direct billing note (matches settings.png) -->
+      <text class="own-ai-note">
+        {{ privacyNote }}
+      </text>
+    </view>
+  </view>
+</template>
+
+<script>
+import {
+  DEFAULT_OLLAMA_BASE_URL,
+  PROVIDER_FIXED_NAMES,
+  desktopCodeToErrorKey,
+  isLoopbackBaseUrl,
+  validateOwnAiDraft,
+} from '@/utils/ownAiAccounts.js'
+
+export default {
+  name: 'OwnAiAccountRow',
+  props: {
+    row: { type: Object, required: true },
+    expanded: { type: Boolean, default: false },
+    busy: { type: Boolean, default: false },
+    ready: { type: Boolean, default: true },
+    externalError: { type: String, default: '' },
+    replacementTargets: { type: Array, default: () => [] },
+  },
+  emits: ['open-editor', 'close-editor', 'save', 'switch', 'remove'],
+  data() {
+    return {
+      draftKey: '',
+      draftBaseUrl: '',
+      draftModel: '',
+      customMode: 'remote',
+      validationError: '',
+      removingActive: false,
+      selectedReplacement: null,
+      defaultOllamaUrl: DEFAULT_OLLAMA_BASE_URL,
+    }
+  },
+  computed: {
+    displayName() {
+      if (this.row.isOfficial) return this.$t('admin.ownAi.officialName')
+      if (PROVIDER_FIXED_NAMES[this.row.provider]) return PROVIDER_FIXED_NAMES[this.row.provider]
+      return this.$t('admin.ownAi.providerCustomLabel')
+    },
+    isLoopbackDraft() {
+      return this.row.provider === 'custom' && isLoopbackBaseUrl(this.draftBaseUrl)
+    },
+    localError() {
+      return this.validationError || this.externalError || ''
+    },
+    keyPlaceholder() {
+      return this.$t('admin.ownAi.keyPlaceholder', { provider: this.displayName })
+    },
+    statusText() {
+      if (this.row.isOfficial) return this.$t('admin.ownAi.officialStatus')
+      if (!this.row.saved) return this.$t('admin.ownAi.notAdded')
+      if (this.row.problem) return this.$t(desktopCodeToErrorKey(this.row.problem))
+      if (this.row.provider === 'custom') {
+        if (this.row.askOnly) {
+          return this.row.model
+            ? this.$t('admin.ownAi.statusLocalAskOnlyWithModel', { model: this.row.model })
+            : this.$t('admin.ownAi.statusLocalAskOnly')
+        }
+        return this.row.model
+          ? this.$t('admin.ownAi.statusSavedWithModel', { model: this.row.model })
+          : this.$t('admin.ownAi.statusSaved')
+      }
+      return this.$t('admin.ownAi.statusSaved')
+    },
+    privacyNote() {
+      if (this.row.provider === 'custom') {
+        if (this.customMode === 'ollama' || this.isLoopbackDraft) {
+          return this.$t('admin.ownAi.privacyNoteLocal')
+        }
+        return this.$t('admin.ownAi.privacyNoteCustom')
+      }
+      return this.$t('admin.ownAi.privacyNoteProvider', { provider: this.displayName })
+    },
+  },
+  watch: {
+    expanded(isOpen) {
+      if (isOpen) {
+        this.initDraft()
+        this.$nextTick(() => this.focusPrimaryInput())
+      } else {
+        this.clearSecrets()
+      }
+    },
+    'row.active'(active) {
+      if (!active) this.removingActive = false
+    },
+  },
+  beforeUnmount() {
+    this.clearSecrets()
+  },
+  methods: {
+    initDraft() {
+      this.draftKey = ''
+      this.validationError = ''
+      this.removingActive = false
+      if (this.row.provider === 'custom') {
+        const savedUrl = this.row.baseUrl || ''
+        this.customMode = isLoopbackBaseUrl(savedUrl) ? 'ollama' : 'remote'
+        this.draftBaseUrl = savedUrl
+        this.draftModel = this.row.model || ''
+      }
+    },
+    /** Never keep any key in reactive memory once the editor closes or finishes. */
+    clearSecrets() {
+      this.draftKey = ''
+      this.validationError = ''
+    },
+    focusPrimaryInput() {
+      try {
+        const el = this.$refs.keyInput
+        if (el && typeof el.focus === 'function') el.focus()
+      } catch (_) { /* ignore */ }
+    },
+    setCustomMode(mode) {
+      this.customMode = mode
+      this.validationError = ''
+      if (mode === 'ollama') {
+        if (!this.draftBaseUrl || !isLoopbackBaseUrl(this.draftBaseUrl)) {
+          this.draftBaseUrl = DEFAULT_OLLAMA_BASE_URL
+        }
+      } else if (this.draftBaseUrl === DEFAULT_OLLAMA_BASE_URL) {
+        this.draftBaseUrl = ''
+      }
+    },
+    onKeyInput(e) {
+      this.validationError = ''
+      this.draftKey = (e && e.target ? e.target.value : '') || ''
+    },
+    onBaseUrlInput(e) {
+      this.validationError = ''
+      this.draftBaseUrl = (e && e.target ? e.target.value : '') || ''
+    },
+    onModelInput(e) {
+      this.validationError = ''
+      this.draftModel = (e && e.target ? e.target.value : '') || ''
+    },
+    openEditor() {
+      this.removingActive = false
+      this.$emit('open-editor', this.row.provider)
+    },
+    closeEditor() {
+      this.clearSecrets()
+      this.$emit('close-editor')
+    },
+    emitSwitch() {
+      this.$emit('switch', this.row.provider)
+    },
+    submitSave() {
+      if (this.busy) return
+      const draft = this.row.provider === 'custom'
+        ? { apiKey: this.draftKey, baseUrl: this.draftBaseUrl, model: this.draftModel }
+        : { apiKey: this.draftKey }
+      const checked = validateOwnAiDraft(this.row.provider, draft)
+      if (!checked.ok) {
+        this.validationError = this.$t(checked.errorKey)
+        return
+      }
+      this.validationError = ''
+      // Pass a fresh payload; clearSecrets() will be invoked by parent on success via clearDraft().
+      this.$emit('save', {
+        provider: this.row.provider,
+        apiKey: checked.apiKey,
+        baseUrl: checked.baseUrl,
+        model: checked.model,
+        clearDraft: () => this.clearSecrets(),
+      })
+    },
+    onRemoveTap() {
+      if (this.busy) return
+      if (this.row.active) {
+        this.selectedReplacement = this.replacementTargets.length ? this.replacementTargets[0].provider : null
+        this.removingActive = true
+        this.validationError = ''
+        return
+      }
+      this.$emit('remove', { provider: this.row.provider, switchTo: undefined })
+    },
+    cancelRemoveActive() {
+      this.removingActive = false
+      this.validationError = ''
+    },
+    confirmRemoveActive() {
+      if (this.busy) return
+      this.$emit('remove', {
+        provider: this.row.provider,
+        switchTo: this.selectedReplacement,
+        onDone: () => { this.removingActive = false },
+      })
+    },
+    targetLabel(target) {
+      if (target.provider === null) return this.$t('admin.ownAi.officialName')
+      if (PROVIDER_FIXED_NAMES[target.provider]) return PROVIDER_FIXED_NAMES[target.provider]
+      return this.$t('admin.ownAi.providerCustomShort')
+    },
+  },
+}
+</script>
+
+<style lang="scss" scoped>
+.own-ai-row-wrap {
+  border-bottom: 1px solid var(--awd-border-subtle);
+
+  &:last-child {
+    border-bottom: none;
+  }
+}
+
+.own-ai-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  min-height: 48px;
+  box-sizing: border-box;
+  transition: background-color 0.14s ease;
+
+  &:hover {
+    background: var(--awd-accent-wash);
+  }
+}
+
+.own-ai-name-col {
+  width: 180px;
+  flex-shrink: 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.own-ai-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--awd-text);
+  overflow-wrap: anywhere;
+}
+
+.own-ai-region-pill {
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--awd-warning-soft);
+  color: var(--awd-warning-text);
+  white-space: nowrap;
+}
+
+.own-ai-status-col {
+  flex: 1;
+  min-width: 0;
+}
+
+.own-ai-status {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--awd-text-3);
+  overflow-wrap: anywhere;
+
+  &.is-warn {
+    color: var(--awd-warning-text);
+  }
+}
+
+.own-ai-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.own-ai-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  background: var(--awd-accent-soft);
+  color: var(--awd-accent-text);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.own-ai-btn {
+  height: 28px;
+  padding: 0 12px;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid var(--awd-border);
+  background: var(--awd-surface-elevated, var(--awd-surface));
+  color: var(--awd-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 26px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+
+  &::after {
+    border: 0;
+  }
+
+  &:hover:not([disabled]) {
+    border-color: var(--awd-border-strong);
+    background: var(--awd-surface-2);
+  }
+
+  &:focus-visible {
+    outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text);
+    outline-offset: 1px;
+  }
+
+  &[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.own-ai-btn-primary {
+  background: var(--awd-accent);
+  border-color: var(--awd-accent);
+  color: var(--awd-text-on-accent);
+
+  &:hover:not([disabled]) {
+    background: var(--awd-accent-hover);
+    border-color: var(--awd-accent-hover);
+  }
+}
+
+.own-ai-btn-danger {
+  background: var(--awd-danger);
+  border-color: var(--awd-danger);
+  color: var(--awd-text-on-accent);
+
+  &:hover:not([disabled]) {
+    opacity: 0.92;
+    background: var(--awd-danger);
+    border-color: var(--awd-danger);
+  }
+}
+
+.own-ai-btn-quiet {
+  height: 28px;
+  padding: 0 6px;
+  margin: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--awd-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 28px;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &::after {
+    border: 0;
+  }
+
+  &:hover:not([disabled]) {
+    color: var(--awd-text);
+    background: var(--awd-surface-2);
+  }
+
+  &:focus-visible {
+    outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text);
+    outline-offset: 1px;
+  }
+
+  &[disabled] {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+}
+
+.own-ai-btn-remove:hover:not([disabled]) {
+  color: var(--awd-danger-text);
+  background: var(--awd-danger-soft);
+}
+
+.own-ai-editor {
+  padding: 14px 16px;
+  background: var(--awd-surface-elevated, var(--awd-bg));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.own-ai-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.own-ai-editor-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--awd-text);
+}
+
+.own-ai-editor-badge {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--awd-surface-2);
+  color: var(--awd-text-2);
+}
+
+.own-ai-mode-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--awd-surface-2);
+  border: 1px solid var(--awd-border-subtle);
+}
+
+.own-ai-mode-tab {
+  height: 24px;
+  padding: 0 10px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--awd-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 24px;
+  cursor: pointer;
+
+  &::after {
+    border: 0;
+  }
+
+  &.is-selected {
+    background: var(--awd-surface-elevated, var(--awd-surface));
+    color: var(--awd-text);
+    box-shadow: var(--awd-shadow-sm);
+  }
+}
+
+.own-ai-field-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.own-ai-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--awd-border);
+  border-radius: 6px;
+  background: var(--awd-surface);
+  color: var(--awd-text);
+  font-size: 13px;
+  box-sizing: border-box;
+
+  &:focus {
+    outline: none;
+    border-color: var(--awd-accent);
+  }
+
+  &::placeholder {
+    color: var(--awd-text-3);
+  }
+}
+
+.own-ai-custom-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.own-ai-custom-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.own-ai-field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--awd-text-2);
+}
+
+.own-ai-editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.own-ai-note {
+  display: block;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--awd-text-2);
+}
+
+.own-ai-note-warn {
+  color: var(--awd-warning-text);
+}
+
+.own-ai-inline-error {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--awd-danger-text);
+}
+
+.own-ai-remove-bar {
+  padding: 12px 16px;
+  background: var(--awd-surface-2);
+  border-top: 1px solid var(--awd-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.own-ai-remove-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--awd-text);
+}
+
+.own-ai-remove-targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.own-ai-target-chip {
+  height: 28px;
+  padding: 0 10px;
+  margin: 0;
+  border-radius: 6px;
+  border: 1px solid var(--awd-border);
+  background: var(--awd-surface);
+  color: var(--awd-text-2);
+  font-size: 12px;
+  line-height: 26px;
+  cursor: pointer;
+
+  &::after {
+    border: 0;
+  }
+
+  &.is-selected {
+    border-color: var(--awd-accent);
+    background: var(--awd-accent-soft);
+    color: var(--awd-accent-text);
+    font-weight: 500;
+  }
+}
+
+@container awd-settings (max-width: 640px) {
+  .own-ai-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .own-ai-name-col {
+    width: auto;
+    flex: 1 1 140px;
+  }
+
+  .own-ai-status-col {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .own-ai-actions {
+    order: 2;
+  }
+
+  .own-ai-field-row {
+    flex-wrap: wrap;
+  }
+
+  .own-ai-field-row .own-ai-input {
+    flex-basis: 100%;
+  }
+}
+
+/* Dark theme: ensure expanded editor subtly contrasts with card surface */
+:global(html[data-theme='dark']) .own-ai-editor {
+  background: var(--awd-surface-2);
+}
+
+/* Frosted glass skin (aurora-glass): layered translucent surface without harsh boxes */
+:global(html[data-skin-texture='frosted-glass']) .own-ai-editor {
+  background: var(--awd-glass);
+}
+</style>

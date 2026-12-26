@@ -786,6 +786,36 @@ export function getAiConfig() {
   });
 }
 
+// 用户自己的 AI 账户（dev-board#2863，INTERFACE.md §2）。
+// 仅桌面本地模式存在；服务端返回 404 时由调用方隐藏整块。密钥绝不经过这些 HTTP 接口。
+export function getOwnAiAccount() {
+  return request({
+    url: '/api/ai/own-account',
+    method: 'GET',
+    accountPrompt: false,
+  }).then(unwrapEnvelope);
+}
+
+export function setOwnAiActive(provider) {
+  return request({
+    url: '/api/ai/own-account/active',
+    method: 'PUT',
+    data: { provider: provider || null },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope);
+}
+
+export function saveOwnAiModels(provider, { model, auxModel } = {}) {
+  return request({
+    url: `/api/ai/own-account/${encodeURIComponent(provider)}/models`,
+    method: 'PUT',
+    data: { model: model || '', auxModel: auxModel || '' },
+    header: { 'Content-Type': 'application/json' },
+    accountPrompt: false,
+  }).then(unwrapEnvelope);
+}
+
 /**
  * 获取当前区域可用的模型目录。
  *
@@ -4138,6 +4168,9 @@ export default {
   getUserActivityHistory,
   getAdminConfig,
   saveAdminConfig,
+  getOwnAiAccount,
+  setOwnAiActive,
+  saveOwnAiModels,
   getAdminUsers,
   getPlatformServices,
   getPlatformServiceRemote,

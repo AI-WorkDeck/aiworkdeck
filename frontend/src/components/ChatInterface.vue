@@ -321,6 +321,7 @@
                    :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
                    :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
                    :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
+                   :initial-model-open="moreMenuModelOpen"
                    @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
                    @toggle-suggestion="chatSuggestions.toggle" @toggle-decision-assist="toggleDecisionAssist" />
@@ -491,6 +492,9 @@
                @retry-failed="retryFailedTurn(index)"
                @continue-answer="continueAnswer(msg)"
                @consent-accepted="retryAfterConsent(index)"
+               @open-ai-settings="p => openAiAccountSettings(p)"
+               @switch-account="() => openAiAccountSettings('')"
+               @switch-model="openModelPicker"
                @stop-generation="handleAbort"
                @reading-interaction="followLatest = false"
              />
@@ -1184,6 +1188,12 @@ export default {
     openUsageSettings() {
       if (this.openSettingsTab) this.openSettingsTab({ nav: 'account' })
       else uni.navigateTo({ url: '/pages/admin/admin?nav=account' })
+    },
+    // dev-board#2863 (INTERFACE.md §4): open Settings › AI (optionally focusing one provider)
+    openAiAccountSettings(provider = '') {
+      const service = provider ? `own-ai:${provider}` : ''
+      if (this.openSettingsTab) this.openSettingsTab(service ? { nav: 'ai', service } : { nav: 'ai' })
+      else uni.navigateTo({ url: service ? `/pages/admin/admin?nav=ai&service=${encodeURIComponent(service)}` : '/pages/admin/admin?nav=ai' })
     },
   },
   props: {
@@ -2061,6 +2071,7 @@ export default {
         const res = await fetchAiModels({ accountPrompt: false })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         const list = Array.isArray(res?.models) ? res.models : []
+        const isOwnAccountCatalog = res?.priceDisplay?.channel === 'byok'
         modelsState.value = list.length ? 'signin' : 'failed'
         availableModels.value = list
         defaultModelId.value = res?.defaultModel || ''
@@ -2082,14 +2093,14 @@ export default {
 
         const saved = currentModelId.value || readPersistedModelId()
         const savedModel = saved && list.find(m => m.id === saved || (Array.isArray(m.aliases) && m.aliases.includes(saved)))
-        if (saved === 'auto' || savedModel) {
+        if (savedModel || (saved === 'auto' && !isOwnAccountCatalog)) {
           const restoredId = saved === 'auto' ? saved : savedModel.id
           applyModelSelection(restoredId)
           if (restoredId !== saved) persistModelId(restoredId)
           return
         }
 
-        if (!saved) {
+        if (!saved && !isOwnAccountCatalog) {
           // 首次使用（未持久化过具体模型）时默认开启智能模式（auto），免除选模负担
           applyModelSelection('auto')
           persistModelId('auto')
@@ -2098,6 +2109,12 @@ export default {
 
         applyModelSelection(fallbackId)
         persistModelId(fallbackId)
+        // INTERFACE.md §3: when using own account and an earlier chat stored another provider's model,
+        // switch to the current account's default model without falling back to official.
+        if (isOwnAccountCatalog) {
+          noticeIfNoVision(list.find(m => m.id === fallbackId))
+          return
+        }
         // item 302: a saved closed-weight pick the region rule removed falls back silently
         if (!announceSavedModelFallback(saved)) return
         if (saved) {
@@ -2134,9 +2151,11 @@ export default {
     // 当前供应商（GET /api/ai/config 的 activeProvider）：模型目录端点不回 provider，
     // 而模式可选范围是按供应商定的，只能另取这个信号
     const activeProvider = ref('')
-    // 本地 Ollama 只支持 ASK：langchain4j 0.36 的 OllamaStreamingChatModel 没有三参
-    // generate，选 AGENT/PLAN 会在流式过程中抛英文异常，不如在选择器里就不给
-    const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA')
+    const ownAccountProvider = ref('')
+    const ownAccountAskOnly = ref(false)
+    // 本地 Ollama（或 INTERFACE.md §2 的 ownAccountAskOnly，如本机地址 custom）只支持 ASK：
+    // 选 AGENT/PLAN 会报错或不能改文件，所以在选择器里收回到只问答
+    const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA' || ownAccountAskOnly.value === true)
     // 巡检 1203-0430：决策辅助只走 OpenRouter，国内平台（百炼）通道不跑——后端按同一判据下发；取不到按可用处理
     const decisionAssistAvailable = ref(true)
     const availableModes = computed(() => {
@@ -2184,6 +2203,8 @@ export default {
         const res = await getAiConfig()
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         activeProvider.value = res?.activeProvider || ''
+        ownAccountProvider.value = res?.ownAccountProvider || ''
+        ownAccountAskOnly.value = res?.ownAccountAskOnly === true
         decisionAssistAvailable.value = res?.decisionAssistAvailable !== false
         // 上下文上限随同一条配置下发（dev-board#801 K21 ⑧）：前端拦截用的数字
         // 与后端真正执行的必须是同一份，各写一份的表现是「界面说还能加、后端已经在丢」
@@ -2193,6 +2214,8 @@ export default {
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         console.warn('[ChatInterface] 加载 AI 供应商配置失败:', e)
         activeProvider.value = ''
+        ownAccountProvider.value = ''
+        ownAccountAskOnly.value = false
         contextLimits.value = { ...DEFAULT_CONTEXT_LIMITS }
       }
       // 供应商是本地档时把当前模式收回 ASK：默认值是 AGENT，不收就会一发即报错
@@ -2244,12 +2267,19 @@ export default {
     const DROPDOWN_ZONE = '.mode-selector, .model-selector, .skill-selector, .mode-dropdown, .model-dropdown, .skill-dropdown, .chat-more-anchor'
     // 右上角「⋯」菜单（dev-board#2460 方案 B）：模式、模型、编辑规则、高级设置收在这里
     const showMoreMenu = ref(false)
-    const closeChatDropdowns = () => { showSkillDropdown.value = false; showMoreMenu.value = false }
+    const moreMenuModelOpen = ref(false)
+    const closeChatDropdowns = () => { showSkillDropdown.value = false; showMoreMenu.value = false; moreMenuModelOpen.value = false }
     const toggleMoreMenu = () => {
       const open = !showMoreMenu.value
       closeChatDropdowns()
       showMoreMenu.value = open
       if (open) refreshAiState()
+    }
+    const openModelPicker = () => {
+      closeChatDropdowns()
+      moreMenuModelOpen.value = true
+      showMoreMenu.value = true
+      refreshAiState()
     }
     const onDropdownOutsidePointer = (e) => {
       const target = e && e.target
@@ -5845,10 +5875,12 @@ export default {
        currentModelVision,
        // 「⋯」菜单与第一屏常用任务（dev-board#2460）
        showMoreMenu,
+       moreMenuModelOpen,
        moreBtn,
        closeMoreMenuByKey,
        contractReviewWorkflow,
        toggleMoreMenu,
+       openModelPicker,
        setModeById,
        modelsUnavailable,
        signInForModels,

@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "Não foi possível acessar o Marketplace de plugins agora; os plugins instalados continuam funcionando. Verifique sua conexão e selecione “Atualizar”.",
   "pluginInstallFailed": "Não foi possível instalar “{name}”; nada mais foi alterado. Tente novamente mais tarde; se ainda falhar, envie comentários com os detalhes.",
   "unknown": "Não funcionou. Tente novamente; se continuar, envie comentários com os detalhes.",
+  "ownAiNoKey": "No API key is saved for {provider}, so this message wasn’t sent. Add it in Settings or switch accounts.",
+  "ownAiNotReady": "Your {provider} account is still getting ready after startup. Wait a few seconds and retry.",
+  "ownAiKeyInvalid": "{provider} rejected the current API key, so this message wasn’t sent. Check or replace the key, or switch accounts.",
+  "ownAiNoAccess": "Your {provider} account doesn’t have permission for this request. Check your account access or switch accounts.",
+  "ownAiRegionBlocked": "{provider} doesn’t support your current region, so this message wasn’t sent. Check your network or switch accounts.",
+  "ownAiBalanceLow": "Your {provider} balance is too low to continue. Top up at {provider}, or switch accounts.",
+  "ownAiRateLimited": "{provider} is rate-limiting requests right now. Try again shortly, or switch accounts.",
+  "ownAiBusy": "{provider} is busy right now and couldn’t respond. Retry shortly, or switch accounts.",
+  "ownAiNetworkError": "Couldn’t reach {provider}. Check your connection and retry, or switch accounts.",
+  "ownAiContextTooLong": "This conversation exceeds the length limit of the current {provider} model. Switch models or start a new chat.",
+  "ownAiModelUnavailable": "The selected model is currently unavailable on {provider}. Switch to another model and try again.",
+  "ownAiRefused": "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",
+  "ownAiOther": "{provider} couldn’t finish this response. Retry or switch accounts.",
   "actions": {
     "retry": "Tentar novamente",
     "details": "Detalhes",
@@ -45,6 +58,9 @@ export default {
     "signIn": "Entrar",
     "reconnect": "Entrar novamente",
     "topUp": "Recarregar",
-    "feedback": "Comentários"
+    "feedback": "Comentários",
+    "openAiSettings": "Abrir configurações",
+    "switchAccount": "Trocar conta",
+    "switchModel": "Trocar modelo",
   }
 }

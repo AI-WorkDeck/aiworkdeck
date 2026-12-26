@@ -12,7 +12,7 @@
 -->
 <template>
   <view class="model-dropdown" :class="placement" role="listbox">
-    <view v-if="groups.length"
+    <view v-if="groups.length && display.channel !== 'byok'"
           class="model-auto-option"
           :class="{ active: currentModelId === 'auto' }"
           role="option" tabindex="0" :aria-selected="currentModelId === 'auto' ? 'true' : 'false'"
@@ -38,7 +38,7 @@
             @tap.stop="$emit('select', m)">
         <view class="model-option-row">
           <text class="model-option-name">{{ m.name }}</text>
-          <view class="model-option-price" :class="'lv-' + priceLevelOf(m)"
+          <view v-if="hasModelPrice(m)" class="model-option-price" :class="'lv-' + priceLevelOf(m)"
                 :title="levelTitle(m)" :aria-label="priceAria(m)">
             <view v-if="priceLevelOf(m)" class="model-level-bar" aria-hidden="true">
               <text v-for="i in levelCount" :key="i" class="model-level-cell" :class="{ on: i <= priceLevelOf(m) }"></text>
@@ -64,9 +64,9 @@
     </view>
     <view class="model-footnote">
       <template v-if="groups.length">
-        <text class="model-footnote-line">{{ unitLine }}</text>
+        <text v-if="anyModelHasPrice" class="model-footnote-line">{{ unitLine }}</text>
         <text class="model-footnote-line">{{ basisLine }}</text>
-        <text class="model-footnote-line">{{ $t('chat.modelPriceLevelLegend') }}</text>
+        <text v-if="anyModelHasPrice" class="model-footnote-line">{{ $t('chat.modelPriceLevelLegend') }}</text>
       </template>
       <text v-if="networkRegionBasis" class="model-footnote-line">{{ $t('chat.networkBasis', { basis: networkRegionBasis }) }}</text>
       <text v-if="regionLimited" class="model-footnote-line model-region-note">{{ $t('chat.modelsRegionLimited') }}</text>
@@ -115,6 +115,9 @@ export default {
     display() {
       return normalizePriceDisplay(this.priceDisplay)
     },
+    anyModelHasPrice() {
+      return (this.groups || []).some((g) => (g.models || []).some((m) => this.hasModelPrice(m)))
+    },
     unitLine() {
       return this.$t(this.display.currency === 'CNY' ? 'chat.modelPriceUnitCny' : 'chat.modelPriceUnitUsd')
     },
@@ -142,6 +145,10 @@ export default {
       return requireAccount({ reason: 'ai' })
     },
     priceLevelOf,
+    hasModelPrice(m) {
+      const p = modelPriceTexts(m, this.display)
+      return p.input !== '-' || p.output !== '-'
+    },
     priceOf(m) {
       return modelPriceTexts(m, this.display)
     },

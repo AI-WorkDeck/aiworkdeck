@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "Eklenti Mağazası’na şu anda ulaşılamıyor; yüklü eklentiler çalışmaya devam eder. Bağlantınızı kontrol edin, ardından “Yenile”yi seçin.",
   "pluginInstallFailed": "“{name}” yüklenemedi; başka hiçbir şey değişmedi. Daha sonra tekrar deneyin; yine olmazsa ayrıntılarla birlikte geri bildirim gönderin.",
   "unknown": "Olmadı. Tekrar deneyin; sorun sürerse ayrıntılarla birlikte geri bildirim gönderin.",
+  "ownAiNoKey": "No API key is saved for {provider}, so this message wasn’t sent. Add it in Settings or switch accounts.",
+  "ownAiNotReady": "Your {provider} account is still getting ready after startup. Wait a few seconds and retry.",
+  "ownAiKeyInvalid": "{provider} rejected the current API key, so this message wasn’t sent. Check or replace the key, or switch accounts.",
+  "ownAiNoAccess": "Your {provider} account doesn’t have permission for this request. Check your account access or switch accounts.",
+  "ownAiRegionBlocked": "{provider} doesn’t support your current region, so this message wasn’t sent. Check your network or switch accounts.",
+  "ownAiBalanceLow": "Your {provider} balance is too low to continue. Top up at {provider}, or switch accounts.",
+  "ownAiRateLimited": "{provider} is rate-limiting requests right now. Try again shortly, or switch accounts.",
+  "ownAiBusy": "{provider} is busy right now and couldn’t respond. Retry shortly, or switch accounts.",
+  "ownAiNetworkError": "Couldn’t reach {provider}. Check your connection and retry, or switch accounts.",
+  "ownAiContextTooLong": "This conversation exceeds the length limit of the current {provider} model. Switch models or start a new chat.",
+  "ownAiModelUnavailable": "The selected model is currently unavailable on {provider}. Switch to another model and try again.",
+  "ownAiRefused": "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",
+  "ownAiOther": "{provider} couldn’t finish this response. Retry or switch accounts.",
   "actions": {
     "retry": "Tekrar dene",
     "details": "Ayrıntılar",
@@ -45,6 +58,9 @@ export default {
     "signIn": "Giriş yap",
     "reconnect": "Yeniden oturum aç",
     "topUp": "Bakiye yükle",
-    "feedback": "Geri Bildirim"
+    "feedback": "Geri Bildirim",
+    "openAiSettings": "Ayarları aç",
+    "switchAccount": "Hesap değiştir",
+    "switchModel": "Model değiştir",
   }
 }
