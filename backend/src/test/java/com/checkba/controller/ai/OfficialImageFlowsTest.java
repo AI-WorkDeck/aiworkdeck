@@ -67,7 +67,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -731,6 +737,225 @@ class OfficialImageFlowsTest {
         assertEquals(200, controller.performPptGeneration(editableReq, SESSION_ID).getStatusCode().value());
         verify(pptxToolsMock, times(1)).performPptGenerationWithProgress(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean());
+    }
+
+    // --- 4. Round-2 Review Probes (FIX-OFFICIAL-IMAGE-2.md) ---
+
+    @Test
+    void editingUnselectedAccountMustKeepCurrentPermit() {
+        selection.setActive("deepseek");
+        when(pptxToolsMock.performPptGenerationWithProgress(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn("PPTX 生成成功！");
+        OfficialImagePermits.Scope scope = OfficialImagePermits.Scope.forDeck(
+                USER_ID, PROJECT_ID, CONV_ID, "deepseek", "synthetic topic", 0L, "deck", "简约", "zh");
+        String permit = permits.issue(scope);
+
+        // Only edit Claude's key while DeepSeek is active; DeepSeek's key/URL and active provider are unchanged.
+        accounts.replaceAll(Map.of(
+                "deepseek", new OwnAiAccounts.Account("sk-ds", null),
+                "claude", new OwnAiAccounts.Account("synthetic-other-account-only", null),
+                "openai", new OwnAiAccounts.Account("sk-oai", null),
+                "openrouter", new OwnAiAccounts.Account("sk-or", null)
+        ));
+
+        ResponseEntity<?> resp = controller.performPptGeneration(deckReq("synthetic topic", permit), SESSION_ID);
+        assertEquals(200, resp.getStatusCode().value(), "editing another unselected provider must not revoke active permit");
+        verify(pptxToolsMock, times(1)).performPptGenerationWithProgress(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean());
+        assertNoLogContains(permit, "synthetic-other-account-only");
+    }
+
+    @Test
+    void publishedCredentialChangeMustRejectBeforeRevocationListenerFinishes() throws Exception {
+        selection.setActive("deepseek");
+        CountDownLatch published = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicBoolean pause = new AtomicBoolean(false);
+        // Pause on the POST-PUBLISH revocation callback (new credentials are already visible via find()),
+        // verifying the pre-publish revocation already invalidated the old permit before new state became visible.
+        OwnAiAccounts customAccounts = new OwnAiAccounts() {
+            @Override
+            public void addProviderChangeListener(java.util.function.Consumer<String> listener) {
+                super.addProviderChangeListener(provider -> {
+                    if (pause.get()
+                            && "deepseek".equals(provider)
+                            && find("deepseek").map(Account::apiKey).map("synthetic-new-active-account"::equals).orElse(false)) {
+                        published.countDown();
+                        try {
+                            if (!release.await(5, TimeUnit.SECONDS)) {
+                                throw new AssertionError("release timeout");
+                            }
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new RuntimeException(e);
+                        }
+                    }
+                    listener.accept(provider);
+                });
+            }
+        };
+        customAccounts.replaceAll(Map.of(
+                "deepseek", new OwnAiAccounts.Account("sk-ds", null),
+                "claude", new OwnAiAccounts.Account("sk-ant", null),
+                "openai", new OwnAiAccounts.Account("sk-oai", null),
+                "openrouter", new OwnAiAccounts.Account("sk-or", null)
+        ));
+        ReflectionTestUtils.setField(selection, "accounts", customAccounts);
+        ReflectionTestUtils.setField(routing, "accounts", customAccounts);
+        OfficialImagePermits wiredPermits = new OfficialImagePermits(clock, customAccounts, selection);
+        ReflectionTestUtils.setField(controller, "officialImagePermits", wiredPermits);
+
+        OfficialImagePermits.Scope scope = OfficialImagePermits.Scope.forDeck(
+                USER_ID, PROJECT_ID, CONV_ID, "deepseek", "synthetic topic", 0L, "deck", "简约", "zh");
+        String permit = wiredPermits.issue(scope);
+        pause.set(true);
+
+        ExecutorService exec = Executors.newSingleThreadExecutor();
+        Future<?> updating = exec.submit(() -> customAccounts.replaceAll(Map.of(
+                "deepseek", new OwnAiAccounts.Account("synthetic-new-active-account", null),
+                "claude", new OwnAiAccounts.Account("sk-ant", null),
+                "openai", new OwnAiAccounts.Account("sk-oai", null),
+                "openrouter", new OwnAiAccounts.Account("sk-or", null)
+        )));
+        int status;
+        try {
+            assertTrue(published.await(3, TimeUnit.SECONDS));
+            assertEquals("synthetic-new-active-account", customAccounts.find("deepseek").orElseThrow().apiKey());
+            status = controller.performPptGeneration(deckReq("synthetic topic", permit), SESSION_ID).getStatusCode().value();
+        } finally {
+            release.countDown();
+            updating.get(4, TimeUnit.SECONDS);
+            exec.shutdownNow();
+        }
+        assertEquals(409, status, "old approval must be rejected once active credential change is published");
+        verify(pptxToolsMock, times(0)).performPptGenerationWithProgress(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void providerSwitchPublishedBetweenScopeCaptureAndConsumeMustReject() throws Exception {
+        SystemSettingService concurrentSettings = mock(SystemSettingService.class);
+        Map<String, String> concurrentDb = new ConcurrentHashMap<>();
+        when(concurrentSettings.get(anyString(), any()))
+                .thenAnswer(i -> concurrentDb.getOrDefault(i.getArgument(0), i.getArgument(1)));
+        doAnswer(i -> { concurrentDb.put(i.getArgument(0), i.getArgument(1)); return null; })
+                .when(concurrentSettings).set(anyString(), anyString());
+
+        CountDownLatch enteredConsume = new CountDownLatch(1);
+        CountDownLatch allowConsume = new CountDownLatch(1);
+        CountDownLatch changed = new CountDownLatch(1);
+        CountDownLatch allowRevoke = new CountDownLatch(1);
+
+        // Pause on the POST-PUBLISH active-change callback (when activeProviderId() is already "claude"),
+        // verifying the pre-publish revocation already invalidated the old DeepSeek permit before "claude" became visible.
+        OwnAiSelection concurrentSel = new OwnAiSelection(accounts, concurrentSettings, true) {
+            @Override
+            public void addActiveChangeListener(Runnable r) {
+                super.addActiveChangeListener(() -> {
+                    if ("claude".equals(rawActive())) {
+                        changed.countDown();
+                        try {
+                            if (!allowRevoke.await(5, TimeUnit.SECONDS)) {
+                                throw new AssertionError("revoke timeout");
+                            }
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new RuntimeException(e);
+                        }
+                    }
+                    r.run();
+                });
+            }
+        };
+        concurrentSel.setActive("deepseek");
+        OwnAiRouting concurrentRouting = new OwnAiRouting(accounts, concurrentSel);
+        OfficialImagePermits gatedPermits = new OfficialImagePermits(clock, accounts, concurrentSel) {
+            @Override
+            public boolean consume(String id, Scope expected) {
+                enteredConsume.countDown();
+                try {
+                    if (!allowConsume.await(5, TimeUnit.SECONDS)) {
+                        throw new AssertionError("consume timeout");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException(e);
+                }
+                return super.consume(id, expected);
+            }
+        };
+        ReflectionTestUtils.setField(controller, "ownAiRouting", concurrentRouting);
+        ReflectionTestUtils.setField(controller, "officialImagePermits", gatedPermits);
+
+        OfficialImagePermits.Scope scope = OfficialImagePermits.Scope.forDeck(
+                USER_ID, PROJECT_ID, CONV_ID, "deepseek", "synthetic topic", 0L, "deck", "简约", "zh");
+        String token = gatedPermits.issue(scope);
+        AiAgentController.PptGenerationRequest req = deckReq("synthetic topic", token);
+
+        ExecutorService threads = Executors.newFixedThreadPool(2);
+        Future<ResponseEntity<?>> response = threads.submit(() -> controller.performPptGeneration(req, SESSION_ID));
+        Future<?> switching = null;
+        int status;
+        try {
+            assertTrue(enteredConsume.await(3, TimeUnit.SECONDS));
+            switching = threads.submit(() -> concurrentSel.setActive("claude"));
+            assertTrue(changed.await(3, TimeUnit.SECONDS));
+            assertEquals("claude", concurrentRouting.activeProviderId());
+            allowConsume.countDown();
+            status = response.get(3, TimeUnit.SECONDS).getStatusCode().value();
+        } finally {
+            allowConsume.countDown();
+            allowRevoke.countDown();
+            if (switching != null) switching.get(3, TimeUnit.SECONDS);
+            threads.shutdownNow();
+        }
+        assertEquals(409, status);
+        verify(pptxToolsMock, times(0)).performPptGenerationWithProgress(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void sendPptConfigActionIncludesClientRequestIdWhenAvailableAndOmitsWhenUnavailable() throws Exception {
+        SseEmitterService sse = mock(SseEmitterService.class);
+        AgentInboxService inbox = mock(AgentInboxService.class);
+        when(inbox.activeClientRequestId("run-turn-42")).thenReturn("client-req-42");
+        when(inbox.activeClientRequestId("run-no-client-req")).thenReturn(null);
+
+        EditorBridgeService bridge = new EditorBridgeService(sse, JSON, null);
+        ReflectionTestUtils.setField(bridge, "agentInboxService", inbox);
+        bridge.setCurrentConversationId(CONV_ID);
+
+        // 1. With matching ToolContext runId + active clientRequestId -> included in ppt_config_required
+        ToolContextHolder.set(new ToolContext(PROJECT_ID, CONV_ID, USER_ID, "deepseek-v4-pro",
+                List.of(), null, "run-turn-42", null));
+        bridge.sendPptConfigAction(Map.of("topic", "Q4", "projectId", PROJECT_ID), "permit-synthetic-1");
+
+        // 2. When activeClientRequestId returns null -> clientRequestId key MUST be omitted
+        ToolContextHolder.set(new ToolContext(PROJECT_ID, CONV_ID, USER_ID, "deepseek-v4-pro",
+                List.of(), null, "run-no-client-req", null));
+        bridge.sendPptConfigAction(Map.of("topic", "Q4", "projectId", PROJECT_ID), "permit-synthetic-2");
+
+        // 3. When ToolContext has no runId -> clientRequestId key MUST be omitted
+        ToolContextHolder.clear();
+        bridge.sendPptConfigAction(Map.of("topic", "Q4", "projectId", PROJECT_ID), null);
+
+        ArgumentCaptor<String> payloads = ArgumentCaptor.forClass(String.class);
+        verify(sse, times(3)).send(eq(CONV_ID), eq("client_action"), payloads.capture());
+
+        JsonNode first = JSON.readTree(payloads.getAllValues().get(0));
+        assertEquals("ppt_config_required", first.path("action").asText());
+        assertEquals("client-req-42", first.path("clientRequestId").asText());
+        assertEquals("permit-synthetic-1", first.path("officialPermit").asText());
+
+        JsonNode second = JSON.readTree(payloads.getAllValues().get(1));
+        assertEquals("ppt_config_required", second.path("action").asText());
+        assertFalse(second.has("clientRequestId"), "unavailable clientRequestId must be omitted");
+
+        JsonNode third = JSON.readTree(payloads.getAllValues().get(2));
+        assertEquals("ppt_config_required", third.path("action").asText());
+        assertFalse(third.has("clientRequestId"), "missing ToolContext must omit clientRequestId");
+        assertNoLogContains("permit-synthetic-1", "permit-synthetic-2");
     }
 
     private void assertNoLogContains(String... secrets) {

@@ -648,4 +648,30 @@ class OfficialImageConfirmationAndPermitsTest {
         assertTrue(permits.consume(imgPermit, OfficialImagePermits.Scope.forImage(
                 10L, 20L, "conv-1", "deepseek", "k1", "p", "16:9", 77L)));
     }
+
+    @Test
+    void invalidateProviderRevokesOnlyTargetProviderPermitsAndReplays() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-26T00:00:00Z"));
+        OfficialImagePermits permits = new OfficialImagePermits(clock);
+
+        OfficialImagePermits.Scope dsScope = OfficialImagePermits.Scope.forDeck(
+                10L, 20L, "conv-ds", "deepseek", "t1", null, "f", "s", "zh");
+        OfficialImagePermits.Scope claudeScope = OfficialImagePermits.Scope.forDeck(
+                10L, 20L, "conv-cl", "claude", "t2", null, "f", "s", "zh");
+
+        String pDs = permits.issue(dsScope);
+        String pCl = permits.issue(claudeScope);
+        OfficialImageConfirmation.approveReplay("conv-ds", OfficialImagePermits.Action.DECK, pDs);
+        OfficialImageConfirmation.approveReplay("conv-cl", OfficialImagePermits.Action.DECK, pCl);
+
+        permits.invalidateProvider("CLAUDE");
+
+        assertFalse(permits.consume(pCl, claudeScope), "target provider permit must be revoked");
+        assertNull(OfficialImageConfirmation.takeApprovedPermit("conv-cl", OfficialImagePermits.Action.DECK),
+                "target provider replay must be withdrawn");
+
+        assertTrue(permits.consume(pDs, dsScope), "other provider permit must stay valid");
+        assertEquals(pDs, OfficialImageConfirmation.takeApprovedPermit("conv-ds", OfficialImagePermits.Action.DECK),
+                "other provider replay must stay intact");
+    }
 }

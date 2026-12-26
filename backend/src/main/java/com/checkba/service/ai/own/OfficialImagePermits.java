@@ -143,15 +143,33 @@ public class OfficialImagePermits {
     }
 
     /**
-     * Subscribes to real account / active-provider changes so all unconsumed permits are immediately
-     * revoked without storing any credentials or secrets in permit state.
+     * Subscribes to real account / active-provider changes without storing any credentials or secrets in
+     * permit state: per-provider credential/URL edits or removals revoke only that provider via
+     * {@link #invalidateProvider(String)}, while switching the active provider revokes all permits.
      */
     public void bindAccountChangeSources(OwnAiAccounts ownAiAccounts, OwnAiSelection ownAiSelection) {
         if (ownAiAccounts != null) {
-            ownAiAccounts.addChangeListener(this::revokeAll);
+            ownAiAccounts.addProviderChangeListener(this::invalidateProvider);
         }
         if (ownAiSelection != null) {
             ownAiSelection.addActiveChangeListener(this::revokeAll);
+        }
+    }
+
+    /** Invalidates every outstanding permit and staged replay bound to {@code providerId}. */
+    public void invalidateProvider(String providerId) {
+        if (providerId == null || providerId.isBlank()) return;
+        String needle = providerId.trim().toLowerCase(Locale.ROOT);
+        Set<String> revokedIds = new HashSet<>();
+        entries.entrySet().removeIf(e -> {
+            if (needle.equals(e.getValue().scope().providerId())) {
+                revokedIds.add(e.getKey());
+                return true;
+            }
+            return false;
+        });
+        if (!revokedIds.isEmpty()) {
+            OfficialImageConfirmation.withdrawReplaysByPermitIds(revokedIds);
         }
     }
 
