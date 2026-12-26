@@ -134,13 +134,22 @@
                       @change="onModelPick('defaultModel', $event)"
                     />
                   </SettingsRow>
-                  <!-- 收成「默认模型」与「后台小任务」两行；已保存的 form.ai.subagentModel 仍随 loadConfig/handleSave 原样保留生效 -->
-                  <SettingsRow :label="$t('admin.ownAi.auxTaskLabel')" :hint="$t('admin.ownAi.auxTaskHint')">
+                  <!-- 看不到「用哪家的 AI」登记区的人没有「当前账户」可言，说明只留前半句 -->
+                  <SettingsRow :label="$t('admin.ownAi.auxTaskLabel')" :hint="ownAiAvailable ? $t('admin.ownAi.auxTaskHint') : $t('admin.ownAi.auxTaskHintShort')">
                     <AwdSelect
                       class="mode-picker"
                       :range="modelLabels('auxModel')"
                       :value="modelIndex('auxModel')"
                       @change="onModelPick('auxModel', $event)"
+                    />
+                  </SettingsRow>
+                  <!-- 只给单独选过的人看：这个选择仍在生效、决定花费，不能看不到。看已保存的值，改回「继承」保存后才收起 -->
+                  <SettingsRow v-if="storedModels.subagentModel" :label="$t('admin.subagentModelLabel')" :hint="$t('admin.subagentModelNote')">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('subagentModel')"
+                      :value="modelIndex('subagentModel')"
+                      @change="onModelPick('subagentModel', $event)"
                     />
                   </SettingsRow>
                   <text v-if="catalogModels.some(isReferencePrice)" class="field-note">{{ $t('chat.modelPriceReference') }} · {{ $t('chat.modelPriceReferenceHint') }}</text>
@@ -2590,7 +2599,7 @@ export default {
     effectiveModel(field) {
       return effectiveModelSetting(field, this.form.ai[field], this.modelCatalog)
     },
-    // 某个模型字段的可选项。第一项是「跟随内置默认 / 继承辅助模型」（空串）；
+    // 某个模型字段的可选项。第一项是「自动 / 继承后台小任务」（空串）；
     // 已保存但清单里没有的模型如实列出并标注；国际站平台通道例外：后端已改用站点默认，
     // 这里显示实际生效的那个（effectiveModel），再列旧模型反而与发出去的不一致。
     modelOptionsFor(field) {
