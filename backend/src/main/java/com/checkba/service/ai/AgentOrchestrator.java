@@ -635,6 +635,8 @@ public class AgentOrchestrator {
         volatile Long opinionTargetFileId;
         volatile String opinionTargetFileName;
         java.util.List<String> clarificationSkillIds = java.util.List.of();
+        /** 合同审查第二遍的进度；第一批批注写入后才建（dev-board#2826）。 */
+        ReviewSecondPass secondPass;
         /** dev-board#1481：本轮运行期触发过的 Harness 自愈记录与待配对的回退信号。 */
         final java.util.List<com.checkba.service.ai.harness.HarnessDiagnosticService.HarnessAdaptation> harnessAdaptations =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -2243,6 +2245,27 @@ public class AgentOrchestrator {
         if (!noEdit && !markOnlyReview(guard) || !changesExistingFile(toolName, argsJson)) return null;
         if (noEdit) return NO_EDIT_TOOL_REFUSAL;
         return MARK_ONLY_TOOLS.contains(toolName) ? null : MARK_ONLY_TOOL_REFUSAL;
+    }
+
+    /** 合同审查里刚提交过一批批注：给出第二遍的下一段正文（{@link ReviewSecondPass}）；其余情况返回 null。 */
+    private String secondPassReminder(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages,
+                                      String projectId, Long userId, String modelId) {
+        if (messages.isEmpty() || !(messages.stream().filter(dev.langchain4j.data.message.ToolExecutionResultMessage.class::isInstance)
+                .reduce((a, b) -> b).orElse(null) instanceof dev.langchain4j.data.message.ToolExecutionResultMessage last)
+                || !Set.of("office_add_comments", "doc_add_comments").contains(last.toolName())
+                || skillRouter.activeSkills(guard.runId).stream().noneMatch(s -> "contract-review".equals(s.definition().getId()))) return null;
+        String output = last.text() == null ? "" : last.text();
+        boolean failed = !new ToolRegistry.ToolResult(output, null, true).success() || !output.contains("\"failed\":[]")
+                && !output.startsWith(ToolRegistry.ToolResult.UNCHANGED_PREFIX);
+        if (guard.secondPass == null) {
+            if (failed && !output.contains("\"added\":")) return null;
+            boolean office = last.toolName().startsWith("office_");
+            var ctx = new com.checkba.service.ai.tools.ToolContext(Long.parseLong(projectId), guard.conversationId, userId, modelId,
+                    List.of(), null, guard.runId, null, guard::isCancelled, null, guard.activeFileId, null, null);
+            guard.secondPass = ReviewSecondPass.of(from -> toolRegistry.execute(office ? "office_get_text" : "doc_get_document_text",
+                    office ? "{\"startChar\":" + from + ",\"maxChars\":50000}" : "{\"startParagraph\":" + from + ",\"maxParagraphs\":200}", ctx).output());
+        }
+        return guard.secondPass.afterBatch(last.toolName(), failed);
     }
 
     /**
@@ -5104,6 +5127,9 @@ public class AgentOrchestrator {
                         messages.add(dev.langchain4j.data.message.UserMessage.from("[系统提醒] " + reminder));
                     }
                 }
+
+                String secondPass = secondPassReminder(guard, messages, projectId, userId, modelId);
+                if (secondPass != null) messages.add(dev.langchain4j.data.message.UserMessage.from(secondPass));
 
                 // 打转干预挂在整栈末位：只写进 system prompt 的行为约束会被弱模型稳定无视，
                 // 末位才是注意力最高的位置（PR#209 实证）

@@ -74,7 +74,11 @@ final class CommentBatch {
             items = unescapedQuotes(commentsJson);
             if (items == null) return "Error: " + LangText.of("commentsJson 不是合法的 JSON 数组，示例：", "commentsJson is not a valid JSON array. Example: ") + EXAMPLE;
         }
-        if (items == null || items.isEmpty()) {
+        // 合同审查第二遍里这一段没有新问题时传 []（ReviewSecondPass）
+        if (items != null && items.isEmpty()) {
+            return com.checkba.service.ai.ToolRegistry.ToolResult.UNCHANGED_PREFIX + LangText.of("清单是空的，没有写入批注", "the list is empty, no comment was written");
+        }
+        if (items == null) {
             return "Error: " + LangText.of("commentsJson 至少要有一条批注，示例：", "commentsJson needs at least one comment. Example: ") + EXAMPLE;
         }
         if (items.size() > ACCEPTED) {

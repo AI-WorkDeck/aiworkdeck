@@ -75,13 +75,11 @@ Review or revision does not authorize formal issuance: without user instructions
 
 - **Submit comments in batches, in two passes**, with `doc_add_comments` (`office_add_comments` in the Word / WPS pane), at most 20
   per call, never one per call.
-  - First pass (A, C, D, E), from the first clause to the last: **compare what different clauses say about the same thing**: parties and
-    addresses, the rate and cap of every penalty, when periods start, numbers of attempts and thresholds, the order of payment and
-    delivery, body against schedules. Submit one batch.
-  - Second pass (B, F), again from the first clause to the last; ask of every clause: does our side pay or perform first, is silence
-    taken as consent ("deemed ..."), is a period too short to keep, does security or retention end before the risk does, does delay or
-    breach by the other side have no consequence, are our remedies excluded or capped, how is money returned on termination. Write only
-    what the first pass did not, and submit a second batch.
+  - First pass: after the six checks submit what you found in one batch. In particular **compare what different clauses say about the
+    same thing**: parties and addresses, the rate and cap of every penalty, when periods start, numbers of attempts and thresholds, the
+    order of payment and delivery, body against schedules.
+  - Second pass: once the first batch is written, the system hands the text back in parts. Go through each part clause by clause and
+    submit once per part; if a part has no new problem, pass `[]`.
   - Check each comment: write nothing where the check found no problem; one comment per problem; rates and clause numbers as in the text;
     where two clauses differ, suggest the one that is **better for our side**.
   - Copy `anchorText` straight from the text you read, an unbroken passage that occurs only once (no ellipsis); **do not search for

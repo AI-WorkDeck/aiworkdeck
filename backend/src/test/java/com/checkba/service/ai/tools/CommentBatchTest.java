@@ -153,9 +153,13 @@ class CommentBatchTest {
         sent.clear();
         String[] many = new String[2 * 41];
         java.util.Arrays.fill(many, "甲");
-        for (String bad : new String[]{null, "", "[]", "{", batch(many)}) {
+        for (String bad : new String[]{null, "", "{", batch(many)}) {
             assertTrue(tools.office_add_comments("c", bad).startsWith("Error"), bad);
         }
+        // 空清单＝这一段没有新问题：不是失败，也不算改过文档
+        var empty = new ToolRegistry.ToolResult(tools.office_add_comments("c", "[]"), null, true);
+        assertTrue(empty.success());
+        assertFalse(empty.fileChanged());
         assertTrue(sent.isEmpty());
     }
 

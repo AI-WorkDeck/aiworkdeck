@@ -1,0 +1,101 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai;
+
+import com.checkba.service.LangText;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntFunction;
+
+/**
+ * 合同审查的第二遍（dev-board#2826）：第一批批注写入之后，由系统把正文逐段交回给模型，每段都要交一次结果（没有就交空清单）。
+ *
+ * <p>批注能一次写完以后，模型会一口气写完就收工，盲评里漏掉「视为验收合格」这类藏在条款里的问题；
+ * 只在技能指引里要求「再过一遍」，实测会被跳过。
+ */
+final class ReviewSecondPass {
+
+    /** 一段约三四条合同条款，小到能逐条看。 */
+    static final int SEGMENT_CHARS = 3500;
+    /** 更长的合同走技能里的长文档逐段审查，这里不再逐段重发。 */
+    static final int MAX_CHARS = 40_000;
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final List<String> segments;
+    private int next = 0;
+    private int resends = 0;
+
+    private ReviewSecondPass(List<String> segments) {
+        this.segments = segments;
+    }
+
+    /** @param page 从第几段（桌面）/ 第几个字符（Office）起读一页，返回读取工具的 JSON 回执 */
+    static ReviewSecondPass of(IntFunction<String> page) {
+        StringBuilder text = new StringBuilder();
+        for (Integer from = 0; from != null && text.length() <= MAX_CHARS; ) {
+            JsonNode r;
+            try {
+                r = JSON.readTree(page.apply(from));
+            } catch (Exception e) {
+                return new ReviewSecondPass(List.of());
+            }
+            if (r == null || !r.isObject()) return new ReviewSecondPass(List.of());
+            text.append(r.path("text").asText(""));
+            for (JsonNode p : r.path("paragraphs")) {
+                String label = p.path("numbering").path("label").asText("");
+                text.append(label.isEmpty() ? "" : label + " ").append(p.path("text").asText("")).append('\n');
+            }
+            int following = r.path("nextStart").asInt(r.path("nextStartParagraph").asInt(-1));
+            from = r.path("truncated").asBoolean() && following > from ? Integer.valueOf(following) : null;
+        }
+        return new ReviewSecondPass(text.length() > MAX_CHARS ? List.of() : split(text.toString()));
+    }
+
+    static List<String> split(String text) {
+        List<String> out = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String line : text.split("[\\r\\n]+")) {
+            if (line.isBlank()) continue;
+            if (current.length() > 0 && current.length() + line.length() > SEGMENT_CHARS) {
+                out.add(current.toString());
+                current.setLength(0);
+            }
+            current.append(line.strip()).append('\n');
+        }
+        if (current.length() > 0) out.add(current.toString());
+        return out;
+    }
+
+    /**
+     * 一次批注提交之后要对模型说的话；不用说时返回 null。
+     *
+     * @param failed 这次提交里还有没写成的：先让模型补发，不翻到下一段（同一段最多等一次）
+     */
+    String afterBatch(String tool, boolean failed) {
+        if (next > segments.size() || segments.isEmpty()) return null;
+        if (failed && resends++ == 0) return null;
+        resends = 0;
+        if (next == segments.size()) {
+            next++;
+            return LangText.of("[系统提醒] 第二遍已经过完全文，不要再读正文或重复提交批注，直接交付 <final>。",
+                    "[System reminder] The second pass has covered the whole text. Do not read it again or submit comments again; deliver <final> now.");
+        }
+        String segment = segments.get(next++);
+        return LangText.of("[系统提醒] 第二遍审查，第 " + next + "/" + segments.size() + " 段。前面的批注已经写入。下面是合同正文的这一段，请逐条看，"
+                        + "始终站在用户所代表的一方，每一条都问：① 是不是要我方先付钱、先履行或先承担风险；② 有没有「视为」「逾期即」这类不作声就算同意的约定；"
+                        + "③ 期限、通知方式、起算点我方是否做得到；④ 押金、担保、尾款、保险是否在风险结束之前就没了；⑤ 对方拖延或违约有没有后果，我方的救济是否被排除、封顶或附了条件；"
+                        + "⑥ 解除或到期之后，钱和东西怎么退；⑦ 这里的数字、比例、次数、日期、定义和引用的条款号，与全文其他条款是否一致。\n"
+                        + "把还没有写过的问题用 " + tool + " 一次提交；这一段没有新问题就传 []。不要重复已经写过的，核对无误的不写，不要为了凑数写。提交后系统会给出下一段。\n\n",
+                "[System reminder] Second pass, part " + next + " of " + segments.size() + ". The earlier comments are written. Below is this part of the contract. Go through it clause by clause, "
+                        + "always on the side the user represents, and ask of every clause: (1) must our side pay, perform or bear the risk first; (2) is silence taken as consent (\"deemed\", \"failing which\"); "
+                        + "(3) can our side keep the periods, forms of notice and starting dates; (4) do deposit, security, retention or insurance end before the risk does; (5) does delay or breach by the other side have a consequence, and are our remedies excluded, capped or made conditional; "
+                        + "(6) how are money and goods returned after termination or expiry; (7) do the figures, rates, numbers of attempts, dates, definitions and clause references here agree with the rest of the contract.\n"
+                        + "Submit the problems not yet written with one " + tool + " call; if this part has none, pass []. Do not repeat what is written, write nothing where the check found no problem, do not pad. The next part follows after you submit.\n\n")
+                + segment;
+    }
+}
