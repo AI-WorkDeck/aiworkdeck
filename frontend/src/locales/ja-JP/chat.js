@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "請求価格 = ベンダーの米ドル表示価格 × 為替レート {rate} × プラットフォーム倍率 {margin}",
   "modelPriceChargedSplitUsd": "請求価格 = ベンダーの米ドル表示価格 × プラットフォーム倍率 {margin}",
   "modelPriceChargedSplitCnyList": "請求価格 = ベンダーの人民元表示価格 × プラットフォーム倍率 {margin}",
+  "modelPriceFeeIncluded": "価格には当社の手数料 {margin}% が含まれています。料金は実際の使用量に応じて発生し、通常は表示価格を超えません。「参考価格」と表示されたモデルは、これより高くなる場合があります。",
   "modelPriceWithMeta": "{main}［{meta}］",
   "modelPriceMetaSep": "・",
   "modelPriceSourceLive": "リアルタイムレート",

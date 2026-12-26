@@ -102,31 +102,44 @@ class PlatformModelCatalogTest {
         for (PlatformModelCatalog.Model m : models) assertEquals(approved.contains(m.id()), m.priceKnown(), m.id());
     }
 
-    /** The shown price is what the dearest approved host asks, for input and output each: a charge is never above it. */
+    /**
+     * The shown price is what the dearest approved host asks, for input and output each: a charge is never above it.
+     * A dearer endpoint is left out only while the limit our requests carry shuts it out for good: without that limit
+     * (dev-board#2831) this fails, because Kimi K3 would be shown below what it can cost. The hosts are those of
+     * application.yml, and each must have a price in the shipped list: one without cannot be compared.
+     */
     @Test
     void noApprovedHostIsDearerThanTheShownPrice() throws Exception {
-        var intl = com.checkba.config.PlatformIntlProperties.defaults();
+        var intl = OpenRouterStandardPriceTest.bind(java.util.Map.of());
         com.fasterxml.jackson.databind.JsonNode list;
         try (var in = getClass().getClassLoader().getResourceAsStream(OpenRouterStandardPrices.BUNDLED)) {
             list = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).path("data");
         }
+        OpenRouterStandardPrices limits = new OpenRouterStandardPrices(
+                (method, url, key, body) -> { throw new AssertionError("no request for prices"); }, BASE, intl);
+        String overPrice = "{\"error\":{\"metadata\":{\"failed_routing_step\":\"Filter by max price\"}}}";
         List<String> aboveTheLimit = new ArrayList<>();
         for (String model : intl.getOnlyProviders().keySet()) {
+            OpenRouterStandardPrices.Price limit = limits.of(model);
+            boolean kept = !OpenRouterStandardPrices.mayResend(model, limit, 404, overPrice);   // else it is dropped after a refusal
             double input = 0, output = 0;
+            var unpriced = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            unpriced.addAll(intl.only(model));
             for (var row : list) {
                 String host = row.path("provider_name").asText(), tier = row.path("service_tier").asText("");
                 if (!model.equals(row.path("model_id").asText()) || tier.equals("priority") || tier.equals("ultrafast")
                         || intl.only(model).stream().noneMatch(host::equalsIgnoreCase)
                         || intl.ignore().stream().anyMatch(host::equalsIgnoreCase)) continue;
+                unpriced.remove(host);
                 double in = perMillion(row.path("pricing").path("prompt")), out = perMillion(row.path("pricing").path("completion"));
-                // Kimi K3 only: its requests carry the price limit 3.3 / 16.5 (dev-board#2831), these endpoints are shut out
-                if (model.equals("moonshotai/kimi-k3") && (in > 3.3 || out > 16.5)) {
+                if (kept && (in > limit.prompt() || out > limit.completion())) {
                     aboveTheLimit.add(host + " " + in + " / " + out);
                     continue;
                 }
                 input = Math.max(input, in);
                 output = Math.max(output, out);
             }
+            assertEquals(java.util.Set.of(), unpriced, model + ": approved hosts without a price in the shipped list");
             AllowedModels.PriceTier shown = IntlPlatformPrices.tier(model, 0);
             assertNotNull(shown, model);
             assertEquals(input, shown.inputPricePerM(), 1e-9, model + " input");

@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "ราคาที่คิด = ราคาแนะนำ USD ของผู้ให้บริการ × อัตราแลกเปลี่ยน {rate} × ตัวคูณแพลตฟอร์ม {margin}",
   "modelPriceChargedSplitUsd": "ราคาที่คิด = ราคาแนะนำ USD ของผู้ให้บริการ × ตัวคูณแพลตฟอร์ม {margin}",
   "modelPriceChargedSplitCnyList": "ราคาที่คิด = ราคาแนะนำ CNY ของผู้ให้บริการ × ตัวคูณแพลตฟอร์ม {margin}",
+  "modelPriceFeeIncluded": "ราคารวมค่าธรรมเนียมของเรา {margin}% แล้ว คุณจ่ายตามการใช้งานจริง โดยปกติไม่เกินราคาที่แสดง ส่วนโมเดลที่ระบุว่า \"ราคาอ้างอิง\" อาจมีราคาสูงกว่านี้",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "อัตราแบบเรียลไทม์",

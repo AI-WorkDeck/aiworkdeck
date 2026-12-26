@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "लगाई गई कीमत = विक्रेता की USD सूची कीमत × विनिमय दर {rate} × प्लेटफ़ॉर्म गुणक {margin}",
   "modelPriceChargedSplitUsd": "लगाई गई कीमत = विक्रेता की USD सूची कीमत × प्लेटफ़ॉर्म गुणक {margin}",
   "modelPriceChargedSplitCnyList": "लगाई गई कीमत = विक्रेता की CNY सूची कीमत × प्लेटफ़ॉर्म गुणक {margin}",
+  "modelPriceFeeIncluded": "कीमतों में हमारा {margin}% शुल्क शामिल है। आप उतना ही भुगतान करते हैं जितना उपयोग करते हैं, जो आम तौर पर दिखाई गई कीमत से अधिक नहीं होता; \"संदर्भ मूल्य\" चिह्न वाले मॉडल अधिक महंगे हो सकते हैं।",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "लाइव दर",

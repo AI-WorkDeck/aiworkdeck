@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Ücretlenen fiyat = tedarikçinin USD liste fiyatı × döviz kuru {rate} × platform çarpanı {margin}",
   "modelPriceChargedSplitUsd": "Ücretlenen fiyat = tedarikçinin USD liste fiyatı × platform çarpanı {margin}",
   "modelPriceChargedSplitCnyList": "Ücretlenen fiyat = tedarikçinin CNY liste fiyatı × platform çarpanı {margin}",
+  "modelPriceFeeIncluded": "Fiyatlara yüzde {margin} hizmet ücretimiz dahildir. Kullandığınız kadar ödersiniz; tutar genellikle gösterilen fiyatı aşmaz. \"Referans fiyat\" olarak işaretlenen modeller daha pahalı olabilir.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "güncel kur",

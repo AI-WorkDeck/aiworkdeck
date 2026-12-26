@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Berechneter Preis = USD-Listenpreis des Anbieters × Wechselkurs {rate} × Plattformfaktor {margin}",
   "modelPriceChargedSplitUsd": "Berechneter Preis = USD-Listenpreis des Anbieters × Plattformfaktor {margin}",
   "modelPriceChargedSplitCnyList": "Berechneter Preis = CNY-Listenpreis des Anbieters × Plattformfaktor {margin}",
+  "modelPriceFeeIncluded": "Die Preise enthalten unseren Aufschlag von {margin} %. Sie zahlen nur, was Sie nutzen, in der Regel höchstens den angezeigten Preis; Modelle mit dem Hinweis „Richtpreis“ können mehr kosten.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "Echtzeitkurs",

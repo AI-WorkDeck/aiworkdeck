@@ -280,6 +280,7 @@ export default {
   modelPriceChargedSplitCny: 'Charged price = vendor USD list price × exchange rate {rate} × platform multiplier {margin}',
   modelPriceChargedSplitUsd: 'Charged price = vendor USD list price × platform multiplier {margin}',
   modelPriceChargedSplitCnyList: 'Charged price = vendor CNY list price × platform multiplier {margin}',
+  modelPriceFeeIncluded: 'Prices include our {margin}% fee. You pay for what you use, usually no more than the price shown; models marked Reference price can cost more.',
   modelPriceWithMeta: '{main} ({meta})',
   modelPriceMetaSep: ', ',
   modelPriceSourceLive: 'live rate',

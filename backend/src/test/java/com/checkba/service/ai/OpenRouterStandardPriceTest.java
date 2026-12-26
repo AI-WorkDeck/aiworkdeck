@@ -1035,6 +1035,43 @@ class OpenRouterStandardPriceTest {
         assertEquals(JSON.valueToTree(intl.only(K3)), provider.path("only"));
     }
 
+    /**
+     * The picker shows Kimi K3 below its dearest approved host (Fireworks), which holds only while every request for it
+     * says so (dev-board#2835, #2831). Shipped configuration and price list; the local server receives the requests.
+     */
+    @Test
+    @DisplayName("kimi-k3 is shown below its dearest approved host, so its requests and those of its variants carry the shown price as limit")
+    void theShownK3PriceIsTheLimitItsRequestsCarry() throws Exception {
+        PlatformIntlProperties intl = bind(java.util.Map.of());
+        double input = 0, output = 0;
+        for (JsonNode row : JSON.readTree(getClass().getClassLoader().getResourceAsStream(OpenRouterStandardPrices.BUNDLED)).path("data")) {
+            if (!K3.equals(row.path("model_id").asText())
+                    || intl.only(K3).stream().noneMatch(row.path("provider_name").asText()::equalsIgnoreCase)) continue;
+            input = Math.max(input, row.path("pricing").path("prompt").asDouble() * 1e6);
+            output = Math.max(output, row.path("pricing").path("completion").asDouble() * 1e6);
+        }
+        assertTrue(input > 0 && output > 0, "the shipped list has approved hosts for " + K3);
+        AllowedModels.PriceTier shown = IntlPlatformPrices.tier(K3, 0);
+        if (shown.inputPricePerM() >= input - 1e-9 && shown.outputPricePerM() >= output - 1e-9) return;   // no limit needed
+
+        runAs(true);
+        factory.setStandardPricesForTest(new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl));
+        PlatformModelCatalog catalog = mock(PlatformModelCatalog.class);
+        when(catalog.resolve(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(channel.availableFor(any())).thenReturn(true);
+        ReflectionTestUtils.setField(factory, "platformModelCatalog", catalog);
+        refuse = r -> true;   // refused for the price: still no request without the limit
+        List<String> ids = List.of(K3, K3 + ":tee", K3 + ":nitro");
+        for (String id : ids) {
+            stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(id)));
+            assertThrows(Exception.class, () -> PlatformAiUserScope.call(8L, () -> factory.getChatModel(id).generate("hi")));
+            assertCap(shown.inputPricePerM(), shown.outputPricePerM(), JSON.readTree(factory.privacyProviderJson(id, "sk-or-v1-platform", base, false)));
+        }
+        assertEquals(java.util.Set.copyOf(ids), requests.stream().map(r -> r.path("model").asText()).collect(java.util.stream.Collectors.toSet()));
+        assertTrue(requests.size() >= 2 * ids.size());
+        for (JsonNode r : requests) assertCap(shown.inputPricePerM(), shown.outputPricePerM(), r.path("provider"));
+    }
+
     @Test
     @DisplayName("standard price = highest standard-tier price among usable providers, input and output separately")
     void standardPriceRule() {
@@ -1361,7 +1398,8 @@ class OpenRouterStandardPriceTest {
         }
     }
 
-    private static PlatformIntlProperties bind(java.util.Map<String, Object> env) throws Exception {
+    /** platform.intl as shipped: application.yml as it is loaded, with the given environment values. */
+    static PlatformIntlProperties bind(java.util.Map<String, Object> env) throws Exception {
         var environment = new org.springframework.core.env.StandardEnvironment();
         environment.getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource("env", env));
         new org.springframework.boot.env.YamlPropertySourceLoader().load("app",

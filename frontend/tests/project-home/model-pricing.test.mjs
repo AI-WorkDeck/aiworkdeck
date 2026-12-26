@@ -72,6 +72,35 @@ test('两个数：实付价读 display*，标价读美元字段，旧后端缺 d
   assert.deepEqual(modelPriceTexts({ inputPricePerM: 3, outputPricePerM: 15 }, { basis: 'charged', currency: 'CNY', factor: 8.52 }), { input: '-', output: '-' })
 })
 
+// 国际站官方通道现有的 14 个模型，[美元基价]，实付 = 基价 × 1.2（dev-board#2835）
+const INTL_BASE = {
+  'deepseek/deepseek-v4-pro': [1.91, 3.83], 'deepseek/deepseek-v4-flash': [0.21, 0.56], 'moonshotai/kimi-k3': [3.3, 16.5],
+  'x-ai/grok-4.3': [1.25, 2.5], 'z-ai/glm-5.2': [0.62, 2.42], 'moonshotai/kimi-k2.6': [0.65, 3.41],
+  'moonshotai/kimi-k3.1-pro': [0.3, 8], 'minimax/minimax-m3': [0.3, 1.2], 'anthropic/claude-sonnet-5': [2, 10],
+  'anthropic/claude-sonnet-5.5': [2, 10], 'anthropic/claude-haiku-4.5': [1, 5], 'google/gemini-3.6-flash': [0.75, 3.75],
+  'openai/gpt-5.6-terra': [2, 12], 'x-ai/grok-4.5': [2, 6],
+}
+
+test('美元实付价向上取到显示精度：显示的数不低于实扣；人民币与标价的写法不变', () => {
+  const usd = { basis: 'charged', currency: 'USD', factor: 1.2 }
+  const text = (v, d = usd) => modelPriceTexts({ displayInputPerM: v, displayOutputPerM: v }, d).input
+  const shown = (v) => Number(text(v).slice(1))
+  for (const [id, prices] of Object.entries(INTL_BASE)) {
+    for (const base of prices) {
+      const exact = Math.round(base * 1.2 * 1e6) / 1e6
+      assert.ok(shown(exact) >= exact, `${id}: ${text(exact)} < ${exact}`)
+    }
+  }
+  for (let i = 1; i <= 200000; i += 7) {   // 0.001 … 200，不多进一格
+    const v = i / 1000, step = v < 0.1 ? 0.001 : v < 1 ? 0.01 : v < 100 ? 0.1 : 1
+    assert.ok(shown(v) >= v && shown(v) - v < step, `${v} → ${text(v)}`)
+  }
+  for (const [v, want] of [[0.252, '$0.26'], [0.672, '$0.68'], [2.292, '$2.3'], [3.96, '$4.0'], [0.744, '$0.75'], [2.904, '$3.0'],
+    [2.4, '$2.4'], [0.36, '$0.36'], [14.4, '$14.4'], [0.996, '$1.0'], [99.96, '$100'], [0.0301, '$0.031'], [0, '$0']]) assert.equal(text(v), want)
+  assert.equal(text(0.252, { basis: 'charged', currency: 'CNY', factor: 8.1 }), '¥0.25')
+  assert.equal(text(0.252, { basis: 'list' }), '$0.25')
+})
+
 test('参考价与核实价：数字都显示，只有参考价带标记；完全没有数字才不显示', () => {
   const usd = { basis: 'charged', currency: 'USD', factor: 1.2 }
   const reference = { displayInputPerM: 0.12, displayOutputPerM: 0.24, priceBasis: 'reference' }
@@ -177,6 +206,52 @@ test('国内站人民币标价：脚注写「厂商人民币标价 × 平台系�
   assert.doesNotMatch(en.modelPriceChargedSplitCnyList, /USD|exchange rate/)
   const dropdown = readFileSync(new URL('../../src/components/ModelSelectorDropdown.vue', import.meta.url), 'utf8')
   assert.match(dropdown, /chargedFormula\(/, '下拉脚注要走 chargedFormula')
+})
+
+// dev-board#2835：国际站官方通道的脚注。其余情形的文案一字不动，自备 Key 尤其不能说「含我们的加价」。
+test('脚注：只有国际站官方通道说「已含平台加收」，其余情形照旧', async () => {
+  const vueSource = readFileSync(new URL('../../src/components/ModelSelectorDropdown.vue', import.meta.url), 'utf8')
+  const script = vueSource.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^import[\s\S]*?from '.*'$/gm, '').replace('export default', 'return')
+  const pricing = await import('../../src/utils/modelPricing.js')
+  const names = [...Object.keys(pricing), 'requireAccount']
+  const basisLine = new Function(...names, script)(...names.map(n => pricing[n])).computed.basisLine
+  /** 脚注真正用到的文案键（组件自己的 basisLine，不是只测纯函数） */
+  const shown = (display, model = {}) => {
+    const used = []
+    basisLine.call({
+      display: normalizePriceDisplay(display), groups: [{ models: [{ id: 'a/b', ...model }] }],
+      $t: (k, params) => { used.push(params && 'margin' in params ? `${k}|${params.margin}` : k); return k },
+    })
+    return used.map(k => k.replace('chat.modelPrice', '')).filter(k => /^(Charged|List|Fee)/.test(k))
+  }
+  const usd = { basis: 'charged', channel: 'platform', currency: 'USD', factor: 1.2, exchangeRate: 1, marginMultiplier: 1.2, rateSource: 'live' }
+  const list = { basis: 'list', currency: 'USD', factor: 1 }
+  // 国际站官方通道：有无「参考价」的模型都说这一句，不跟汇率来源
+  assert.deepEqual(shown(usd, { priceBasis: 'reference' }), ['FeeIncluded|20'])
+  assert.deepEqual(shown(usd, { priceBasis: 'standard' }), ['FeeIncluded|20'])
+  assert.deepEqual(shown({ ...usd, factor: 1.155, marginMultiplier: 1.155 }, { priceBasis: 'standard' }), ['FeeIncluded|15.5'])
+  // 国际站律所账户（网关清单，没有 priceBasis）
+  assert.deepEqual(shown({ ...usd, rateSource: null }), ['ChargedSplitUsd|1.20'])
+  // 自备 Key、本机模型、取不到加价
+  assert.deepEqual(shown({ ...list, channel: 'byok' }), ['ListByok'])
+  assert.deepEqual(shown({ ...list, channel: 'byok' }, { priceBasis: 'reference' }), ['ListByok'])
+  assert.deepEqual(shown({ ...list, channel: 'local' }), ['ListLocal'])
+  assert.deepEqual(shown({ ...list, channel: 'platform' }, { priceBasis: 'reference' }), ['ListPlatform'])
+  // 国内站
+  assert.deepEqual(shown({ ...usd, currency: 'CNY', listCurrency: 'CNY', rateSource: null }), ['ChargedSplitCnyList|1.20'])
+  assert.deepEqual(shown({ ...usd, currency: 'CNY', factor: 8.1, exchangeRate: 6.75, rateSource: null }, { priceBasis: 'reference' }), ['ChargedSplitCny|1.20'])
+})
+
+test('脚注文案：20 种语言都用自己的「参考价」标记原词和 {margin}', async () => {
+  const dir = new URL('../../src/locales/', import.meta.url)
+  const locales = readdirSync(dir).filter(l => /^[a-z]{2}-[A-Z]{2}$/.test(l))
+  assert.equal(locales.length, 20)
+  for (const l of locales) {
+    const m = (await import(new URL(`${l}/chat.js`, dir))).default
+    assert.ok(m.modelPriceFeeIncluded.includes('{margin}'), l)
+    assert.ok(m.modelPriceFeeIncluded.includes(m.modelPriceReference), `${l}: ${m.modelPriceReference}`)
+    assert.doesNotMatch(m.modelPriceFeeIncluded, /20|%\{/, l)
+  }
 })
 
 // dev-board#2027：国内站用量明细此前一律 $（多数显示 $0.00），钱包和对话都是 ¥。

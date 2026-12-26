@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Harga dicaj = harga senarai USD vendor × kadar pertukaran {rate} × pengganda platform {margin}",
   "modelPriceChargedSplitUsd": "Harga dicaj = harga senarai USD vendor × pengganda platform {margin}",
   "modelPriceChargedSplitCnyList": "Harga dicaj = harga senarai CNY vendor × pengganda platform {margin}",
+  "modelPriceFeeIncluded": "Harga termasuk fi kami sebanyak {margin}%. Anda membayar mengikut penggunaan sebenar, biasanya tidak melebihi harga yang dipaparkan; model bertanda \"Harga rujukan\" mungkin lebih mahal.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": " kadar langsung",

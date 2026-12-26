@@ -38,6 +38,17 @@ export function formatPriceNumber(value) {
   return String(Math.round(n))
 }
 
+/**
+ * 向上取到显示精度：显示的价不能低于实扣（0.252 → 0.26，2.292 → 2.3，dev-board#2835）。
+ * 1e-9 抵掉浮点误差，2.4 不会进成 2.5。
+ */
+function ceilToShown(n) {
+  if (!(n > 0)) return n
+  const digits = n < 1 ? Math.min(20, 1 - Math.floor(Math.log10(n))) : n < 100 ? 1 : 0
+  const p = 10 ** digits
+  return Math.ceil(n * p - 1e-9) / p
+}
+
 // toPrecision 对很小的数会给出科学计数法（1e-7 → '1.0e-7'），展开成普通小数
 function plain(s) {
   if (!/e/i.test(s)) return s
@@ -83,7 +94,8 @@ export function modelPriceTexts(model, display) {
   const sym = currencySymbol(d.currency)
   const pick = (shown, list) => {
     const v = d.basis === 'charged' ? shown : (isNum(shown) ? shown : list)
-    return isNum(v) ? sym + formatPriceNumber(v) : '-'
+    if (!isNum(v)) return '-'
+    return sym + formatPriceNumber(d.basis === 'charged' && d.currency === 'USD' ? ceilToShown(v) : v)
   }
   return {
     input: pick(model?.displayInputPerM, model?.inputPricePerM),
@@ -105,10 +117,15 @@ export function hasModelPrice(model, display) {
 /**
  * 实付价脚注用哪条文案、带哪些参数（basis='charged' 时）。
  * 人民币标价（国内站）只有平台系数，不能写成「美元标价 × 汇率 1.00」（dev-board#2027）。
+ * priced：清单带 priceBasis（standard / reference）。美元实付价 + priced 只有国际站官方通道一种情形，那里的价
+ * 不再是「标价 × 系数」，改说含多少加价、标了「参考价」的可能更高（dev-board#2835）；律所账户的网关清单没有这个字段，照旧。
  */
-export function chargedFormula(d) {
+export function chargedFormula(d, priced = false) {
   if (d.listCurrency === 'CNY' && d.marginMultiplier) {
     return { key: 'chat.modelPriceChargedSplitCnyList', params: { margin: formatFactor(d.marginMultiplier) } }
+  }
+  if (priced && d.currency === 'USD' && d.marginMultiplier > 1) {
+    return { key: 'chat.modelPriceFeeIncluded', params: { margin: feePercent(d.marginMultiplier) } }
   }
   if (d.exchangeRate && d.marginMultiplier) {
     return {
@@ -117,6 +134,11 @@ export function chargedFormula(d) {
     }
   }
   return { key: d.currency === 'CNY' ? 'chat.modelPriceChargedCny' : 'chat.modelPriceChargedUsd', params: { rate: formatFactor(d.factor) } }
+}
+
+/** 平台系数 → 加价百分比：1.2 → '20'，1.155 → '15.5'。 */
+function feePercent(margin) {
+  return String(Math.round((margin - 1) * 1000) / 10)
 }
 
 /**

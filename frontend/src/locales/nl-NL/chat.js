@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Aangerekende prijs = USD-adviesprijs leverancier × wisselkoers {rate} × platformfactor {margin}",
   "modelPriceChargedSplitUsd": "Aangerekende prijs = USD-adviesprijs leverancier × platformfactor {margin}",
   "modelPriceChargedSplitCnyList": "Aangerekende prijs = CNY-adviesprijs leverancier × platformfactor {margin}",
+  "modelPriceFeeIncluded": "De prijzen zijn inclusief onze toeslag van {margin}%. U betaalt voor wat u gebruikt, meestal niet meer dan de getoonde prijs; modellen met de aanduiding \"Richtprijs\" kunnen duurder uitvallen.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "actuele wisselkoers",

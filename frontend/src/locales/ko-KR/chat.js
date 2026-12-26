@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "청구 가격 = 공급사 USD 정가 × 환율 {rate} × 플랫폼 배율 {margin}",
   "modelPriceChargedSplitUsd": "청구 가격 = 공급사 USD 정가 × 플랫폼 배율 {margin}",
   "modelPriceChargedSplitCnyList": "청구 가격 = 공급사 CNY 정가 × 플랫폼 배율 {margin}",
+  "modelPriceFeeIncluded": "가격에는 당사 수수료 {margin}%가 포함되어 있습니다. 실제 사용량만큼 청구되며 보통 표시된 가격을 넘지 않습니다. \"참고 가격\" 표시가 있는 모델은 더 비쌀 수 있습니다.",
   "modelPriceWithMeta": "{main}({meta})",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "실시간 환율",

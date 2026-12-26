@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Prix facturé = tarif catalogue USD du fournisseur × taux de change {rate} × coefficient de plateforme {margin}",
   "modelPriceChargedSplitUsd": "Prix facturé = tarif catalogue USD du fournisseur × coefficient de plateforme {margin}",
   "modelPriceChargedSplitCnyList": "Prix facturé = tarif catalogue CNY du fournisseur × coefficient de plateforme {margin}",
+  "modelPriceFeeIncluded": "Les prix incluent nos frais de {margin} %. Vous payez ce que vous utilisez, en général pas plus que le prix affiché ; les modèles marqués « Prix indicatif » peuvent coûter plus cher.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "taux en direct",

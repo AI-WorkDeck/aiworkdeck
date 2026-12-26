@@ -107,7 +107,19 @@ public class ChatModelFactory {
      * (dev-board#2835). Own key, China site and firm gateway are not affected; neither are internal calls that name a model.
      * A stored choice of such a model falls back to the site default in chat; a standing assignment keeps the stored id.
      */
-    public boolean notOffered(String modelId) { return intlPlatform() && intlProps().isUnserved(modelId); }
+    public boolean notOffered(String modelId) {
+        return intlProps().isUnserved(modelId) && intlPlatform() && !firmGateway();
+    }
+
+    /** A firm account goes through the website gateway on either site; {@link #intlPlatform()} only looks at the site. */
+    private boolean firmGateway() {
+        try {
+            var connection = platformAiChannel.connection();
+            return connection != null && connection.bailian();
+        } catch (RuntimeException e) {
+            return false; // no account or no key yet: the public list applies
+        }
+    }
 
     private String offeredOrDefault(String resolved) {
         return notOffered(resolved) ? platformModelCatalog.current().defaultModel() : resolved;

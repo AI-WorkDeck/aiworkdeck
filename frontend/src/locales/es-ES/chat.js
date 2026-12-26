@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Precio cobrado = precio de lista en USD del proveedor × tipo de cambio {rate} × multiplicador de la plataforma {margin}",
   "modelPriceChargedSplitUsd": "Precio cobrado = precio de lista en USD del proveedor × multiplicador de la plataforma {margin}",
   "modelPriceChargedSplitCnyList": "Precio cobrado = precio de lista en CNY del proveedor × multiplicador de la plataforma {margin}",
+  "modelPriceFeeIncluded": "Los precios incluyen nuestra comisión del {margin} %. Se paga por lo que se usa, normalmente no más que el precio mostrado; los modelos marcados como «Precio de referencia» pueden costar más.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "tasa en tiempo real",

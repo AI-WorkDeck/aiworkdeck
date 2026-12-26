@@ -12,3 +12,18 @@ export function effectiveModelSetting(field, saved, catalog) {
   if (!models.length || models.some((m) => m.id === id)) return id
   return field === 'defaultModel' && models.some((m) => m.id === catalog.defaultModel) ? catalog.defaultModel : ''
 }
+
+/**
+ * The model fields a save writes; the others are left out and the server keeps what it has. Written: what the user
+ * changed, and a stored model that is gone. While the list hides models for the region (regionLimited), a missing one
+ * may only be hidden here, so an untouched choice is never replaced.
+ */
+export function modelFieldsToSave(form, stored, catalog) {
+  const out = {}
+  for (const field of ['defaultModel', 'auxModel', 'subagentModel']) {
+    const id = form[field] || ''
+    const value = id !== (stored[field] || '') || catalog?.regionLimited === true ? id : effectiveModelSetting(field, id, catalog)
+    if (value !== (stored[field] || '')) out[field] = value
+  }
+  return out
+}

@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Giá tính phí = giá niêm yết USD của nhà cung cấp × tỷ giá {rate} × hệ số nền tảng {margin}",
   "modelPriceChargedSplitUsd": "Giá tính phí = giá niêm yết USD của nhà cung cấp × hệ số nền tảng {margin}",
   "modelPriceChargedSplitCnyList": "Giá tính phí = giá niêm yết CNY của nhà cung cấp × hệ số nền tảng {margin}",
+  "modelPriceFeeIncluded": "Giá đã bao gồm {margin}% phí của chúng tôi. Bạn trả tiền theo mức sử dụng thực tế, thường không cao hơn giá hiển thị; các mô hình có nhãn \"Giá tham khảo\" có thể tốn nhiều hơn.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "tỷ giá trực tiếp",

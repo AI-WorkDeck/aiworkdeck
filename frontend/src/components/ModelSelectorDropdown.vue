@@ -131,11 +131,13 @@ export default {
     basisLine() {
       const d = this.display
       if (d.basis === 'charged') {
+        const formula = chargedFormula(d, this.groups.some(g => g.models.some(m => m.priceBasis)))
+        // 这一句不提汇率，后面也就不跟「即时汇率，更新于…」
+        if (formula.key === 'chat.modelPriceFeeIncluded') return this.$t(formula.key, formula.params)
         const sourceKey = { live: 'chat.modelPriceSourceLive', manual: 'chat.modelPriceSourceManual', default: 'chat.modelPriceSourceDefault' }[d.rateSource]
         const date = formatRateDate(d.rateUpdatedAt)
         const meta = [sourceKey ? this.$t(sourceKey) : '', date ? this.$t('chat.modelPriceUpdatedOn', { date }) : '']
           .filter(Boolean).join(this.$t('chat.modelPriceMetaSep'))
-        const formula = chargedFormula(d)
         const main = this.$t(formula.key, formula.params)
         return meta ? this.$t('chat.modelPriceWithMeta', { main, meta }) : main
       }

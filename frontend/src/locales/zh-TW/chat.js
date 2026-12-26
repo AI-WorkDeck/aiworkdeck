@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "實付價 = 廠商美元標價 × 匯率 {rate} × 平台係數 {margin}",
   "modelPriceChargedSplitUsd": "實付價 = 廠商美元標價 × 平台係數 {margin}",
   "modelPriceChargedSplitCnyList": "實付價 = 廠商人民幣標價 × 平台係數 {margin}",
+  "modelPriceFeeIncluded": "價格已包含平台加收的 {margin}%。依實際用量收費，通常不高於顯示的價格；標示「參考價」的可能更高。",
   "modelPriceWithMeta": "{main}（{meta}）",
   "modelPriceMetaSep": "，",
   "modelPriceSourceLive": "即時匯率",

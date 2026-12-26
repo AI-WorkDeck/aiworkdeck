@@ -263,6 +263,7 @@ export default {
   "modelPriceChargedSplitCny": "Начисляемая цена = базовая цена поставщика в USD × валютный курс {rate} × платформенный множитель {margin}",
   "modelPriceChargedSplitUsd": "Начисляемая цена = базовая цена поставщика в USD × платформенный множитель {margin}",
   "modelPriceChargedSplitCnyList": "Начисляемая цена = базовая цена поставщика в CNY × платформенный множитель {margin}",
+  "modelPriceFeeIncluded": "Цены включают нашу комиссию {margin} %. Вы платите за фактическое использование, обычно не больше указанной цены; модели с пометкой «Ориентировочная цена» могут стоить дороже.",
   "modelPriceWithMeta": "{main} [{meta}]",
   "modelPriceMetaSep": " · ",
   "modelPriceSourceLive": "текущий курс",
