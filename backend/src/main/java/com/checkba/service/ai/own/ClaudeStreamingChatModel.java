@@ -63,7 +63,7 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>Adheres strictly to the Anthropic Messages API contract:
  * <ul>
- *   <li>Explicit {@code x-api-key} and {@code anthropic-version: 2023-06-01} headers; zero retries.</li>
+ *   <li>Explicit {@code x-api-key} and {@code anthropic-version: 2026-10-21} headers; zero retries and no redirects.</li>
  *   <li>Never sends {@code temperature}, {@code top_p}, {@code top_k}, thinking {@code budget_tokens},
  *       or forced specific tool choices.</li>
  *   <li>Uses adaptive thinking ({@code display: "summarized"}, {@code drop_block} binding with
@@ -81,7 +81,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class ClaudeStreamingChatModel implements CancellableStreamingChatModel {
 
     private static final String DEFAULT_BASE_URL = "https://api.anthropic.com";
-    private static final String ANTHROPIC_VERSION = "2023-06-01";
+    private static final String ANTHROPIC_VERSION = "2026-10-21";
     private static final String THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
 
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
@@ -108,6 +108,8 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         return new OkHttpClient.Builder()
                 .dispatcher(dispatcher)
                 .connectionPool(new ConnectionPool(5, 30, TimeUnit.SECONDS))
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .retryOnConnectionFailure(false)
                 .build();
     }
@@ -186,6 +188,8 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 .connectTimeout(t)
                 .readTimeout(t)
                 .writeTimeout(t)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .retryOnConnectionFailure(false)
                 .build();
     }
@@ -240,34 +244,32 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                           Integer maxOutputTokens, String consultToolChoice,
                           StreamingResponseHandler<AiMessage> handler) {
         boolean sendBindingBeta = !isHaikuModel(modelName);
-        String body;
+        Call call;
         try {
             ObjectNode payload = buildRequestPayload(messages, toolSpecifications, maxOutputTokens, consultToolChoice);
-            body = JSON.writeValueAsString(payload);
+            String body = JSON.writeValueAsString(payload);
+            Request.Builder rb = new Request.Builder()
+                    .url(endpoint)
+                    .header("Accept", "text/event-stream")
+                    .header("anthropic-version", ANTHROPIC_VERSION)
+                    .header("User-Agent", ProductIdentity.userAgent("ai-gateway"))
+                    .post(RequestBody.create(body, JSON_MEDIA));
+            if (!apiKey.isBlank()) {
+                rb.header("x-api-key", apiKey);
+            }
+            if (sendBindingBeta) {
+                rb.header("anthropic-beta", THINKING_BINDING_BETA);
+            }
+            call = client.newCall(rb.build());
         } catch (Throwable t) {
             handler.onError(OwnAiException.translate(OwnAiProvider.CLAUDE, t));
             return () -> {};
         }
 
-        Request.Builder rb = new Request.Builder()
-                .url(endpoint)
-                .header("Accept", "text/event-stream")
-                .header("anthropic-version", ANTHROPIC_VERSION)
-                .header("User-Agent", ProductIdentity.userAgent("ai-gateway"))
-                .post(RequestBody.create(body, JSON_MEDIA));
-        if (!apiKey.isBlank()) {
-            rb.header("x-api-key", apiKey);
-        }
-        if (sendBindingBeta) {
-            rb.header("anthropic-beta", THINKING_BINDING_BETA);
-        }
-
         ResponseSession session = new ResponseSession(handler);
-        AtomicReference<Call> activeCall = new AtomicReference<>();
+        AtomicReference<Call> activeCall = new AtomicReference<>(call);
         AtomicBoolean cancelled = new AtomicBoolean(false);
 
-        Call call = client.newCall(rb.build());
-        activeCall.set(call);
         if (cancelled.get()) {
             call.cancel();
             session.fail(new IOException("Canceled"));
@@ -628,6 +630,8 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         String redactedData;
         String initialInputJson;
         boolean stopped;
+        boolean sawInputJsonDelta;
+        boolean hasExplicitEmptyInput;
 
         BlockState(Kind kind, String id, String name) {
             this.kind = kind;
@@ -688,9 +692,8 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                     data.append(line.substring(start));
                 }
             }
-            if (data.length() > 0 && !settled.get() && !cancelled.get()) {
-                dispatch(currentEvent, data.toString());
-            }
+            // Per SSE framing rules, an un-delimited trailing buffer at EOF is not a completed event;
+            // missing message_stop lets finish() preserve streamed text as LENGTH or report empty response.
             return !settled.get();
         }
 
@@ -703,11 +706,15 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             try {
                 root = JSON.readTree(payload);
             } catch (IOException e) {
-                // Malformed or truncated JSON (e.g. half-JSON before disconnect): ignore without crashing;
-                // missing message_stop ensures finish() treats the turn as truncated and never runs tools.
-                return false;
+                // Corrupted JSON in a delimited SSE event: abort this turn immediately as unreachable;
+                // never execute tools and never mislabel stream corruption as max-output LENGTH.
+                fail(new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.UNREACHABLE));
+                return true;
             }
-            if (root == null || !root.isObject()) return false;
+            if (root == null || !root.isObject()) {
+                fail(new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.UNREACHABLE));
+                return true;
+            }
 
             String type = root.path("type").asText(eventHeader == null ? "" : eventHeader);
             switch (type) {
@@ -766,11 +773,15 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                             String name = cb.path("name").asText("");
                             BlockState bs = new BlockState(BlockState.Kind.TOOL_USE, id, name);
                             JsonNode initialInput = cb.get("input");
-                            if (initialInput != null && initialInput.isObject() && initialInput.size() > 0) {
-                                try {
-                                    bs.initialInputJson = JSON.writeValueAsString(initialInput);
-                                } catch (IOException ignored) {
-                                    // Will rely on input_json_delta
+                            if (initialInput != null && initialInput.isObject()) {
+                                if (initialInput.size() > 0) {
+                                    try {
+                                        bs.initialInputJson = JSON.writeValueAsString(initialInput);
+                                    } catch (IOException ignored) {
+                                        // Will rely on input_json_delta
+                                    }
+                                } else {
+                                    bs.hasExplicitEmptyInput = true;
                                 }
                             }
                             blocks.put(idx, bs);
@@ -804,8 +815,14 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                             if (bs != null && !sig.isEmpty()) bs.signature.append(sig);
                         }
                         case "input_json_delta" -> {
-                            String partial = delta.path("partial_json").asText("");
-                            if (bs != null && !partial.isEmpty()) bs.buffer.append(partial);
+                            if (bs != null) {
+                                bs.sawInputJsonDelta = true;
+                                JsonNode partialNode = delta.get("partial_json");
+                                if (partialNode != null && partialNode.isTextual()) {
+                                    String partial = partialNode.asText();
+                                    if (!partial.isEmpty()) bs.buffer.append(partial);
+                                }
+                            }
                             if (reasoningHandler != null) reasoningHandler.onToolCallDelta();
                         }
                         default -> {
@@ -899,9 +916,17 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                             allToolBlocksValid = false;
                             break;
                         }
-                        String rawArgs = bs.buffer.length() > 0
-                                ? bs.buffer.toString()
-                                : (bs.initialInputJson != null ? bs.initialInputJson : "{}");
+                        String rawArgs;
+                        if (bs.sawInputJsonDelta) {
+                            rawArgs = bs.buffer.toString();
+                        } else if (bs.initialInputJson != null) {
+                            rawArgs = bs.initialInputJson;
+                        } else if (bs.hasExplicitEmptyInput || bs.stopped) {
+                            rawArgs = "{}";
+                        } else {
+                            allToolBlocksValid = false;
+                            break;
+                        }
                         if (!OwnAiToolArgs.isValidJsonObject(rawArgs)) {
                             allToolBlocksValid = false;
                             break;

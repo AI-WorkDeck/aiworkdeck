@@ -632,10 +632,13 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         final String generationTag = !ownAccount && apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
         session.generationTag = generationTag;
         session.providerCost = !ownAccount && providerCostChannel;
+        // Own-account requests never follow redirects (would leak keys or prompts to another host) and never retry.
         // Explicit paid writing requests do not transparently retry a failed connection.
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
-        OkHttpClient transport = maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
-                ? client : client.newBuilder().retryOnConnectionFailure(false).build();
+        OkHttpClient transport = ownAccount
+                ? client.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+                : (maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
+                        ? client : client.newBuilder().retryOnConnectionFailure(false).build());
         // Q19：平台通道（awdai_ 账户 Key）的网关按 X-Request-Id 幂等预扣——同一个 id 重发要么被受理
         // （第一次根本没到网关），要么被拒成 request_already_submitted，绝不重复扣费。
         // 所以这条通道上「连接层失败、还没拿到任何响应」可以用同一个 id 安全重发一次。

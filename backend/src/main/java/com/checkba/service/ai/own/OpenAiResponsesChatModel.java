@@ -104,6 +104,9 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
         return new OkHttpClient.Builder()
                 .dispatcher(dispatcher)
                 .connectionPool(new ConnectionPool(5, 30, TimeUnit.SECONDS))
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
                 .build();
     }
 
@@ -127,6 +130,9 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
                 .connectTimeout(t)
                 .readTimeout(t)
                 .writeTimeout(t)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
                 .build();
     }
 
@@ -207,15 +213,21 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
     private void enqueue(String body, boolean sentSummary, ObjectNode payload, ResponseSession session,
                          AtomicReference<Call> activeCall, AtomicBoolean cancelled,
                          AtomicBoolean retriedWithoutSummary) {
-        Request.Builder rb = new Request.Builder()
-                .url(endpoint)
-                .header("Accept", "text/event-stream")
-                .header("User-Agent", ProductIdentity.userAgent("ai-gateway"))
-                .post(RequestBody.create(body, JSON_MEDIA));
-        if (!apiKey.isBlank()) {
-            rb.header("Authorization", "Bearer " + apiKey);
+        Call call;
+        try {
+            Request.Builder rb = new Request.Builder()
+                    .url(endpoint)
+                    .header("Accept", "text/event-stream")
+                    .header("User-Agent", ProductIdentity.userAgent("ai-gateway"))
+                    .post(RequestBody.create(body, JSON_MEDIA));
+            if (!apiKey.isBlank()) {
+                rb.header("Authorization", "Bearer " + apiKey);
+            }
+            call = client.newCall(rb.build());
+        } catch (Throwable t) {
+            session.fail(OwnAiException.translate(OwnAiProvider.OPENAI, t));
+            return;
         }
-        Call call = client.newCall(rb.build());
         activeCall.set(call);
         if (cancelled.get()) {
             call.cancel();
