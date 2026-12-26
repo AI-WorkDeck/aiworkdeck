@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "Μετακινήθηκε στον ριζικό κατάλογο",
   "importSuccessCount": "Έγινε εισαγωγή {count} στοιχείου(ων)",
   "importPartialResult": "{success} επιτυχείς, {fail} αποτυχίες",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "Συνολικά {count} αρχεία δεν εισήχθησαν",
   "importFileFailedRetry": "Αποτυχία εισαγωγής του αρχείου, δοκιμάστε ξανά",
   "importFailed": "Η εισαγωγή απέτυχε",
   "importDropUnreadable": "Η πηγή δεν παρείχε αναγνώσιμο αρχείο. Αποθηκεύστε το στον υπολογιστή σας και, στη συνέχεια, σύρετέ το από τον φάκελό του.",

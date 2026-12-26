@@ -48,21 +48,26 @@ class BatchDocumentToolsTest {
              "partnership": "股东（盖章）：{{partyName}}\\n\\n执行事务合伙人或委派代表（签字）：__________"}""";
 
     private static BatchDocumentTools tools(Path root) {
+        return new BatchDocumentTools(fileTools(root));
+    }
+
+    private static FileTools fileTools(Path root) {
         ProjectFileService files = mock(ProjectFileService.class);
         ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
         when(resolver.projectRoot(anyLong())).thenReturn(root);
         AtomicLong ids = new AtomicLong(100);
-        when(files.createOrUpdateFile(anyLong(), any(), anyString(), anyString(), any(), anyString(), anyString(), anyLong()))
+        when(files.createFileWithContent(anyLong(), any(), anyString(), anyString(), anyLong(), any(), any(), any(), anyString()))
                 .thenAnswer(inv -> {
+                    java.nio.file.Files.write(root.resolve(inv.<String>getArgument(2)), inv.<byte[]>getArgument(6));
                     ProjectFile f = new ProjectFile();
                     f.setId(ids.incrementAndGet());
                     f.setProjectId(PROJECT_ID);
                     f.setName(inv.getArgument(2));
-                    f.setFilePath(inv.getArgument(5));
+                    f.setFilePath("projects/" + PROJECT_ID + "/" + inv.getArgument(2));
                     return f;
                 });
-        FileTools fileTools = new FileTools(files, null, mock(EditorBridgeService.class), null, resolver, null, null, null, null);
-        return new BatchDocumentTools(fileTools);
+        return new FileTools(files, null, mock(EditorBridgeService.class), null, resolver, null,
+                new com.checkba.service.ai.AiDocxExportService(files, mock(com.checkba.service.ai.ProjectRagService.class), null), null, null);
     }
 
     /** 10 位股东：自然人 4、公司 3、合伙企业 3。 */
@@ -313,16 +318,7 @@ class BatchDocumentToolsTest {
     @Test
     @DisplayName("write_docx 也认独占一行的 <!-- pagebreak -->")
     void writeDocxHonoursPageBreakMarker(@TempDir Path root) throws Exception {
-        ProjectFileService files = mock(ProjectFileService.class);
-        ProjectStorageResolver resolver = mock(ProjectStorageResolver.class);
-        when(resolver.projectRoot(anyLong())).thenReturn(root);
-        ProjectFile f = new ProjectFile();
-        f.setId(7L);
-        f.setProjectId(PROJECT_ID);
-        f.setName("两页.docx");
-        when(files.createOrUpdateFile(anyLong(), any(), anyString(), anyString(), any(), anyString(), anyString(), anyLong()))
-                .thenReturn(f);
-        FileTools ft = new FileTools(files, null, mock(EditorBridgeService.class), null, resolver, null, null, null, null);
+        FileTools ft = fileTools(root);
 
         ft.write_docx("两页.docx", "第一页\n\n<!-- pagebreak -->\n\n第二页", PROJECT_ID, null, null, null);
 

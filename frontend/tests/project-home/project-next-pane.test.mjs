@@ -964,10 +964,98 @@ test('导入进行中再拖入：标记还在（App.vue 不会当成「打开为
   // 第一批已经落进来、投放区收走了，但导入还没完：标记仍在
   const half = await open(backend({ files: [file(1)] }), { importing: true })
   assert.ok(half.$('[data-awd-file-drop]'))
+  assert.ok(half.$('.project-next-pane.is-dropping'), '没有投放区可亮：导入没完，整列亮着')
   half.state.importing = false
   await settle()
-  assert.equal(half.$('[data-awd-file-drop]'), null)
+  assert.ok(half.$('[data-awd-file-drop]'), '有文件之后整列照样接')
+  assert.equal(half.$('.project-next-pane.is-dropping'), null)
   half.unmount()
+})
+
+test('案子里已有文件：平时看不出投放区；拖着文件进来整列高亮，松手走与空项目同一个事件', async () => {
+  const pane = await open(backend({ files: [file(1)], nextStep: '手填的' }))
+  const lit = () => !!pane.$('.project-next-pane.is-dropping')
+  assert.equal(pane.$('.next-drop'), null)
+  assert.equal(lit(), false)
+  const over = drag(pane, 'dragover', { types: ['Files'] })
+  await settle()
+  assert.ok(over.defaultPrevented)
+  assert.ok(lit())
+  assert.equal(pane.$('.next-drop'), null, '不冒出投放区，内容不跳')
+  drag(pane, 'dragleave', { types: ['Files'] }); await settle()
+  assert.equal(lit(), false)
+  drag(pane, 'dragover', { types: ['Files'] })
+  const f = new window.File(['x'], '证据1.docx')
+  assert.ok(drag(pane, 'drop', { types: ['Files'], files: [f], items: [] }).defaultPrevented)
+  await settle()
+  assert.equal(lit(), false)
+  assert.deepEqual(pane.emitted, [['import-files', [f]]])
+})
+
+test('拖着文件在主列里的子元素之间移动不熄灭，真正离开才熄灭', async () => {
+  const pane = await open(backend({ files: [file(1)], nextStep: '手填的' }))
+  const lit = () => !!pane.$('.project-next-pane.is-dropping')
+  const leave = async (to) => {
+    const e = new window.Event('dragleave', { bubbles: true, cancelable: true })
+    Object.defineProperties(e, { dataTransfer: { value: { types: ['Files'] } }, relatedTarget: { value: to } })
+    pane.$('.next-hero').dispatchEvent(e); await settle()
+  }
+  drag(pane, 'dragover', { types: ['Files'] }); await settle()
+  await leave(pane.$('.next-file-row')); assert.equal(lit(), true)
+  await leave(document.body); assert.equal(lit(), false)
+  drag(pane, 'dragover', { types: ['Files'] }); await settle()
+  await leave(null); assert.equal(lit(), false, '拖出窗口')
+})
+
+test('拖的不是文件（标签页、文字、网页链接、应用内的文件行）：不高亮、不导入', async () => {
+  const pane = await open(backend({ files: [file(1)] }))
+  const refuse = async (dt, name) => {
+    const over = drag(pane, 'dragover', dt); await settle()
+    assert.equal(over.defaultPrevented, false, name)
+    assert.equal(pane.$('.project-next-pane.is-dropping'), null, name)
+    drag(pane, 'drop', { files: [], items: [], ...dt })
+  }
+  await refuse({ types: ['application/json', 'text/plain'] }, '标签页')
+  await refuse({ types: ['text/plain', 'text/html'] }, '文字')
+  await refuse({ types: ['text/uri-list', 'text/plain'] }, '网页链接')
+  const empty = await open(backend())
+  assert.ok(empty.$('.next-drop'))
+  assert.equal(drag(empty, 'dragover', { types: ['text/uri-list', 'text/plain'] }).defaultPrevented, false)
+  await settle()
+  assert.equal(empty.$('.is-active, .is-dropping'), null, '空项目露着投放区时，拖链接也不亮')
+  empty.unmount()
+  document.__checkbaDraggedFile = { id: 1 }
+  try { await refuse({ types: ['Files'] }, '应用内拖着的文件') } finally { document.__checkbaDraggedFile = null }
+  assert.deepEqual(pane.emitted, [])
+  // 只读的人、客户：照旧什么都不收
+  for (const props of [{ canEdit: false }, { canEdit: false, isClient: true }]) {
+    const other = await open(backend({ files: [file(1)] }), props)
+    assert.equal(other.$('[data-awd-file-drop]'), null)
+    assert.equal(drag(other, 'dragover', { types: ['Files'] }).defaultPrevented, false)
+    drag(other, 'drop', { types: ['Files'], files: [new window.File(['x'], 'a.pdf')], items: [] })
+    assert.deepEqual(other.emitted, [])
+  }
+})
+
+test('下一步存了两行：主角与左栏编辑列表都照两行显示，太长再省略；左栏焦点框不压上面的标签', async () => {
+  const two = '联系法院书记员\n确认开庭日期'
+  const pane = await open(backend({ files: [file(1)], nextStep: two }))
+  assert.equal(pane.$('.next-hero-title .next-hero-title-text').textContent, two)
+  const home = await feed(pane)
+  home.$('.profile-edit-btn').click(); await settle()
+  const row = home.$('[data-field="nextStep"]')
+  assert.equal(row.querySelector('.profile-next-text')?.textContent, two)
+  assert.equal(row.title, two, '省略了的话，全文在提示里')
+  assert.equal(row.querySelector('.profile-next-text').dir, 'auto')
+  // 样式源码检查（不是真排版）
+  const css = (f) => readFileSync(new URL('../../src/components/project-home/' + f, import.meta.url), 'utf8')
+  const rule = (text, selector) => text.slice(text.indexOf('\n' + selector + ' {'), text.indexOf('\n}', text.indexOf('\n' + selector + ' {')))
+  assert.match(rule(css('project-next-pane.scss'), '.next-hero-title-text'), /-webkit-line-clamp: 3;[\s\S]*white-space: pre-line/)
+  assert.match(rule(css('ProfileHeader.vue'), '.profile-next-text'), /overflow: hidden;[\s\S]*-webkit-line-clamp: 6;[\s\S]*white-space: pre-line/)
+  assert.match(rule(css('ProfileHeader.vue'), '.profile-field.is-wide'), /row-gap: var\(--awd-space-1\)/)
+  const app = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
+  const px = (name) => Number(app.match(new RegExp(name + ': (\\d+)px'))[1])
+  assert.ok(px('--awd-space-1') >= px('--awd-focus-width') + px('--awd-focus-offset'), '间距装得下整个焦点框')
 })
 
 test('窗口一直开着过了零点：到点自己按新日期重选主角', async (ctx) => {

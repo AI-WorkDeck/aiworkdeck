@@ -153,7 +153,7 @@ public class ProjectOverviewController {
 
     // ==================== 项目档案 ====================
 
-    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT，但「下一步」只给律师（对客户按未填返回）。 */
+    /** 档案读：固定五个字段全量返回，未填的也返回、值为 null。不拒 CLIENT，但「下一步」只给律师（给客户的回包里没有这一项）。 */
     @GetMapping("/profile")
     public ResponseEntity<Map<String, Object>> getProfile(
             @PathVariable Long projectId,

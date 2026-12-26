@@ -270,6 +270,35 @@ class AgentOrchestratorInboxTest {
         assertEquals(AgentInboxService.PENDING, noProject.getState());
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void anInterjectionCancelsTheNotSetSentence(boolean interject) throws Exception {
+        var assignments = mock(com.checkba.service.ai.tools.AssignmentTools.class);
+        when(assignments.offeredIn(any(), any(), anyString())).thenReturn(true);
+        orchestrator.setAssignmentTools(assignments);
+        when(tools.hasTool("create_assignment")).thenReturn(true);
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
+                AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("好的。")));
+        var ask = request("每天 06:56 把这周要办的事列给我", "clock-first", "steer");
+        ask.setMode("AGENT");
+        var first = inbox.submit(ask, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        if (interject) inbox.submit(request("算了不用设", "clock-steer", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        assertEquals(2, modelRequests.size());
+        assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains("还没有设成")), sseEvents.toString());
+    }
+
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
 
     private com.checkba.service.assistant.AssistantChatPolicy assistantWorkspace(ClientCapabilityService caps) {
@@ -327,6 +356,89 @@ class AgentOrchestratorInboxTest {
         verify(assembler, times(2)).assemble(any(), any(), any(), any(), active.capture(), any(), any(), any(), any(), any(), any(), any());
         assertEquals(Arrays.asList(null, null), active.getAllValues());
         verify(tools, never()).getAllSpecifications(any(), any());
+    }
+
+    /** 中途插的一句以「记住：」开头：照原字存一次；开头那条没有这样写，不存。 */
+    @Test
+    void aSteeredRememberMessageIsStoredOnce() throws Exception {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+            if (entered.getCount() > 0) { entered.countDown(); await(release); }
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "a"))),
+                AiMessage.from(List.of(tool("list_matters", "b"))), AiMessage.from("已记住：对方财务姓周")));
+        var first = inbox.submit(request("起草一封催告函，另外记住：函已发出", "rm-1", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request("记住：对方财务姓周", "rm-2", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        verify(policy, times(1)).remember(any(), any(), any(), any());
+        verify(policy).remember(42L, 7L, "对方财务姓周", CONV);
+        assertTrue(sseEvents.toString().contains("已记住：对方财务姓周") && !sseEvents.toString().contains("没有存进记忆"));
+    }
+
+    /** 模型正停下来问律师时到的「记住：」：留在待处理里，律师答完卡的那一轮开头就存，不丢也不当成答案。 */
+    @Test
+    void aRememberMessageArrivingWithAQuestionCardIsStoredInTheNextTurn() {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        var late = new java.util.concurrent.atomic.AtomicReference<AgentInboxItem>();
+        when(tools.execute(eq("ask_user"), any(), any())).thenAnswer(inv -> {
+            late.set(inbox.submit(request("记住：对方财务姓周", "card-2", "steer"), 7L));
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user")
+                .arguments("{\"question\":\"哪个案件？\",\"options\":[\"甲\",\"乙\"]}").build())), AiMessage.from("好的")));
+        orchestrator.acceptInboxSubmission(inbox.submit(request("起草一封催告函", "card-1", "steer"), 7L).getId());
+        assertEquals(1, modelRequests.size(), "the turn stopped at the card");
+        assertEquals(AgentInboxService.PENDING, late.get().getState());
+        verify(policy, never()).remember(any(), any(), any(), any());
+
+        orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"x\">\nQuestion: 哪个案件？\nSelected:\n- 甲\n</ask_user_answer>", "card-3", "steer"), 7L).getId());
+        verify(policy, times(1)).remember(42L, 7L, "对方财务姓周", CONV);
+        assertEquals(AgentInboxService.APPLIED, late.get().getState());
+        assertTrue(sseEvents.toString().contains("已记住：对方财务姓周"));
+    }
+
+    /** 「帮我记一下」先被问了是哪个案件：答完卡的那一轮收尾时补这一句。上一条已经用「记住：」存过的，不补。 */
+    @Test
+    void aRequestThatLedToAQuestionCardIsStillAnswered() {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        AiMessage card = AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user")
+                .arguments("{\"question\":\"哪个案件？\",\"options\":[\"甲\",\"乙\"]}").build()));
+        for (String said : List.of("帮我记一下，客户只接受邮件", "记住：客户只接受邮件")) {
+            sseEvents.clear();
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(card, AiMessage.from("明白，我记下：客户只接受邮件。")));
+            String id = inbox.submit(request(said, "lead-" + said.length(), "steer"), 7L).getId();
+            orchestrator.acceptInboxSubmission(id);
+            assertFalse(sseEvents.toString().contains("没有存进记忆"), "not while the card waits");
+            String question = cn.hutool.json.JSONUtil.parseObj(rows.get(id).getRequestJson()).getStr("_clarificationQuestionId");
+            orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"" + question
+                    + "\">\nQuestion: 哪个案件？\nSelected:\n- 甲\n</ask_user_answer>", "pick-" + said.length(), "steer"), 7L).getId());
+            assertEquals(said.startsWith("帮我"), sseEvents.toString().contains("没有存进记忆"), said);
+        }
+    }
+
+    /** 「帮我记一下」这一轮真建了日程：不能告诉律师没存；没建成就照说。 */
+    @Test
+    void aToDoCreatedInTheTurnIsNotCalledUnsaved() {
+        assistantWorkspace(new ClientCapabilityService());
+        when(tools.execute(eq("task_create"), any(), any())).thenReturn(new ToolRegistry.ToolResult("已创建", null, true),
+                new ToolRegistry.ToolResult("Error: not created", null, true));
+        for (String key : List.of("todo-ok", "todo-failed")) {
+            sseEvents.clear();
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("task_create", key))), AiMessage.from("好的")));
+            orchestrator.acceptInboxSubmission(inbox.submit(request("帮我记一下，周五前给客户回电话", key, "steer"), 7L).getId());
+            assertEquals(key.equals("todo-failed"), sseEvents.toString().contains("没有存进记忆"), key + sseEvents);
+        }
     }
 
     /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */

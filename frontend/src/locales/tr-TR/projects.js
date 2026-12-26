@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "İflas ve Yeniden Yapılandırma",
   "matterTypeOtherLegal": "Diğer Hukuki Konular",
   "matterTypeNonLegal": "Hukuki Olmayan Konular",
+  "quitErrors": {
+    "saveFailedProfile": "Dosya bilgileri kaydedilemedi. Uygulama açık kalıyor; Projeye Genel Bakış bölümünde dosya bilgilerini kontrol edip tekrar deneyin.",
+    "saveFailedBoth": "Bazı belgeler ve dosya bilgileri kaydedilemedi. Uygulama açık kalıyor; belgelerinizi ve dosya bilgilerini kontrol edip tekrar deneyin."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Tüm Projeler · Bugün teslim: {count}, gecikmiş: {overdue}",
     "todayOnly": "Tüm Projeler · Bugün teslim: {count}",

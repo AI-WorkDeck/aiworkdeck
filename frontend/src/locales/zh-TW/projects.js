@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "破產重整",
   "matterTypeOtherLegal": "其他法律事務",
   "matterTypeNonLegal": "非法律事務",
+  quitErrors: {
+    saveFailedProfile: '案件資訊尚未儲存成功。應用保持開啟，請到專案概覽檢查案件資訊後重試。',
+    saveFailedBoth: '部分文件和案件資訊尚未儲存成功。應用保持開啟，請檢查文件和案件資訊後重試。',
+  },
   dailyDigest: {
     todayAndOverdue: '全部專案：今天有 {count} 件事項，{overdue} 件已逾期',
     todayOnly: '全部專案：今天有 {count} 件事項',

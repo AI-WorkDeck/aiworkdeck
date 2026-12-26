@@ -356,6 +356,23 @@ class AgentInboxServiceTest {
     }
 
     @Test
+    void openQuestionIsTheTurnRightBeforeThisOneAndIsNotConsumed() {
+        AgentInboxItem original = service.submit(request("审一下这份合同，把问题标出来", "mark", null), 7L);
+        service.claim(original.getId(), "mark-run");
+        AgentInboxService.Clarification context = new AgentInboxService.Clarification(
+                List.of("审一下这份合同，把问题标出来"), List.of("contract-review"), null, null);
+        service.rememberClarification("mark-run", "ask-side", context);
+        AgentInboxItem typed = service.submit(request("买方", "typed", null), 7L);
+        service.claim(typed.getId(), "typed-run");
+        assertEquals(context, service.openQuestion("conv-1", 42L, 7L, "typed-run"));
+        assertEquals(context, service.openQuestion("conv-1", 42L, 7L, "typed-run"), "只读，不消费");
+        assertNull(service.openQuestion("conv-1", 42L, 8L, "typed-run"), "其他用户取不到");
+        AgentInboxItem later = service.submit(request("把这些都改好", "later", null), 7L);
+        service.claim(later.getId(), "later-run");
+        assertNull(service.openQuestion("conv-1", 42L, 7L, "later-run"), "隔了一轮就不再是对那个提问的回答");
+    }
+
+    @Test
     void unrelatedNewTurnInvalidatesOlderClarification() {
         AgentInboxItem original = service.submit(request("修订这份法律意见书", "review", null), 7L);
         service.claim(original.getId(), "review-run");

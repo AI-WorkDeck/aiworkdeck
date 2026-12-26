@@ -77,16 +77,14 @@ public class ProjectProfileService {
         this.members = members;
     }
 
-    /** 只给律师看的字段（用户 2026-12-23 决定）：对客户按未填返回，形状不变。 */
-    static final java.util.Set<String> STAFF_ONLY_KEYS = java.util.Set.of("nextStep");
+    /** 只给律师看的字段（用户 2026-12-23 决定）：给客户的回包里没有这一项。 */
+    public static final java.util.Set<String> STAFF_ONLY_KEYS = java.util.Set.of("nextStep");
 
     /** 给某个人看的档案。接口与手机同步一律用这个。 */
     public List<Map<String, Object>> getProfileFor(Long viewerId, Long projectId) {
         List<Map<String, Object>> fields = getProfile(projectId);
         if (!members.isClient(projectId, viewerId)) return fields;
-        Project project = projectRepository.findById(projectId).orElse(null);
-        return fields.stream().map(f -> STAFF_ONLY_KEYS.contains(String.valueOf(f.get("fieldKey")))
-                ? render(String.valueOf(f.get("fieldKey")), null, project) : f).toList();
+        return fields.stream().filter(f -> !STAFF_ONLY_KEYS.contains(String.valueOf(f.get("fieldKey")))).toList();
     }
 
     /** 概览页档案头一次渲染完：五个字段全量返回，未填的也返回、值为 null。含只给律师看的字段。 */

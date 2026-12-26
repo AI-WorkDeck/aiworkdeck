@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "การล้มละลายและการฟื้นฟูกิจการ",
   "matterTypeOtherLegal": "คดีอื่น ๆ",
   "matterTypeNonLegal": "งานที่ไม่ใช่คดี",
+  quitErrors: {
+    saveFailedProfile: 'บันทึกข้อมูลคดีไม่สำเร็จ แอปยังเปิดอยู่ กรุณาตรวจสอบข้อมูลคดีในภาพรวมโปรเจกต์แล้วลองอีกครั้ง',
+    saveFailedBoth: 'บันทึกเอกสารบางรายการและข้อมูลคดีไม่สำเร็จ แอปยังเปิดอยู่ กรุณาตรวจสอบเอกสารและข้อมูลคดีแล้วลองอีกครั้ง',
+  },
   dailyDigest: {
     todayAndOverdue: 'ทุกโปรเจกต์ · ครบกำหนดวันนี้: {count}, เกินกำหนด: {overdue}',
     todayOnly: 'ทุกโปรเจกต์ · ครบกำหนดวันนี้: {count}',

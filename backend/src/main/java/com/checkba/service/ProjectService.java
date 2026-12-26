@@ -293,11 +293,12 @@ public class ProjectService {
                         .ifPresent(m -> dto.setMyRole(m.getRole()));
             }
 
-            // 「下一步」与本机文件夹位置只给律师看
+            // 「下一步」、本机文件夹位置与负责人只给律师看
             if (accountClient || (dto.getMyRole() != null && dto.getMyRole().startsWith("CLIENT"))) {
                 Map<String, String> shown = new HashMap<>(dto.getProfile());
                 shown.keySet().removeAll(ProjectProfileService.STAFF_ONLY_KEYS);
                 dto.setProfile(shown);
+                return dto;
             }
 
             // Determine Manager info

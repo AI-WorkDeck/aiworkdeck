@@ -413,7 +413,7 @@ const userSource = PAGE.slice(PAGE.indexOf('    async loadRealUserInfo() {'), PA
 const userLoader = (getCurrentUserApi) => new Function('getCurrentUserApi', 'console', `return ({${userSource}}).loadRealUserInfo`)(getCurrentUserApi, { error() {} })
 const shows = (w) => w.el.querySelector('.tabs-bar').style.display !== 'none'
 
-test('只有「当前用户」读取失败：按客户处理，有一行标题和标签栏，不是一片空白；回前台重取成功就恢复成律师', async () => {
+test('只有「当前用户」读取失败：按客户处理，只有一行能重试的说明和标签栏，不画任务；回前台重取成功就恢复成律师', async () => {
   const user = { id: 7, role: 'USER' }
   const known = { projectInfoLoaded: true, project: { id: 3, userId: 1 }, localProjectMembers: [{ userId: 7, role: 'PARTICIPANT' }], localProjectMembersLoaded: true }
   for (const storage of [{ checkba_user: user }, RECORD()]) {
@@ -422,13 +422,13 @@ test('只有「当前用户」读取失败：按客户处理，有一行标题�
     w.vm.$.ctx.loadRealUserInfo = userLoader(() => { reads++; return answer() })
     await w.vm.$.ctx.loadRealUserInfo.call(w.vm); await settle()
     assert.equal(w.vm.permissionUserFailed, true)
-    assert.equal(w.text(), '选择文件开始工作')
+    assert.equal(w.text(), '加载失败，请稍后重试')
     assert.ok(shows(w))
     // 又失败一次：重查途中与之后都不变
     let fail; answer = () => new Promise((_, reject) => { fail = () => reject(new Error('offline')) })
     w.vm.refreshProjectOverview(); w.vm.refreshProjectOverview(); await settle()
     assert.equal(reads, 2, '在途的不重发')
-    assert.equal(w.text(), '选择文件开始工作')
+    assert.equal(w.text(), '加载失败，请稍后重试')
     fail(); await settle()
     answer = async () => ({ code: 0, data: { id: 7, role: 'USER' } })
     w.vm.refreshProjectOverview()
