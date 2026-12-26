@@ -200,7 +200,7 @@ public class AgentOrchestrator {
     static final Set<String> MARK_ONLY_TOOLS = Set.of("doc_add_comments", "doc_add_comment", "doc_update_comment",
             "doc_delete_comment", "doc_undo", "doc_restore_checkpoint",
             "office_add_comments", "office_add_comment", "office_update_comment", "office_delete_comment");
-    static final String MARK_ONLY_TOOL_REFUSAL = "Error: The user asked to mark problems, not to change the text, so tools that "
+    static final String MARK_ONLY_TOOL_REFUSAL = "Error: The user has not asked for changes to the text of the contract, so tools that "
             + "change the text do not run in this review. Nothing was changed. Write the suggested wording into a comment, and say "
             + "in the final answer that the user can ask for the changes to be made.";
     static final String MARK_ONLY_NOTE_ZH = "[系统提醒] 用户只要求标出问题：这次只写批注，不改正文，建议的改法写在批注里。"
@@ -210,6 +210,21 @@ public class AgentOrchestrator {
             + "and put suggested wording into the comments. If you need to ask which side the user is on, still ask first. Keep no task list this time: first read the full text (what was read before a question is no longer in view), then run the structure audit, and write comments only after the six passes. "
             + "Keep the final answer short: at most eight of the most important problems, one line each, and what the user has to decide; for the rest point to the comments. Also tell the user in "
             + "one sentence that the text was not changed and that they can ask for it, for example with \"make the changes from the comments\".";
+    /** 只说了「审一下」，没说只批注还是直接改（{@link MarkOnlyRequest.Decision#UNCLEAR}）：改正文的工具先不给，问一句。 */
+    static final String UNCLEAR_NOTE_ZH = "[系统提醒] 用户没有说清楚：是只写批注，还是可以直接修订正文。用户只是在问问题、不是要审查的，直接回答，不用问。要审查的，写批注之前先用问题卡问一次；"
+            + "代表哪一方也不清楚的，合成同一个问题一次问完，选项写成「甲方（买方）·只写批注」「甲方（买方）·直接修订」「乙方（卖方）·只写批注」「乙方（卖方）·直接修订」这样，最多四个。"
+            + "用户选了直接修订，系统才会给改正文的工具；这一轮没有。这次没法提问的，就只写批注，建议的改法写在批注里。"
+            + "这次不建任务清单：先把正文完整读一遍（提问之前读到的已经不在上下文里），再跑一次结构审计，六遍清单过完才写批注。交付写短，并说明正文没有改动，需要的话说一声「按批注修改」即可。";
+    static final String UNCLEAR_NOTE_EN = "[System reminder] The user did not say whether you may change the text or should only write comments. If the user is only asking a question and wants no review, answer it and do not ask. "
+            + "For a review, ask once with a question card before writing comments. If the side is unclear too, put both into one question, with options such as \"Party A (buyer), comments only\", \"Party A (buyer), change the text\", "
+            + "\"Party B (seller), comments only\", \"Party B (seller), change the text\", four at most. Tools that change the text are offered only after the user has chosen that; they are not available now. "
+            + "If you cannot ask in this run, write comments only, with suggested wording in the comments. Keep no task list this time: first read the full text (what was read before a question is no longer in view), then run the structure audit, and write comments only after the six passes. "
+            + "Keep the final answer short, and say that the text was not changed and that the user can ask for it, for example with \"make the changes from the comments\".";
+    /** 批注已经写完，律师的话里还有别的要求时给模型的（{@link ReviewClosing}）。 */
+    static final String CLOSING_LEFT_ZH = "[系统提醒] 全文已经看完，批注已经写进文档。写了哪些批注、几条，由系统按文档里的实际情况告诉用户，你不要再说，也不要再读正文或提交批注。"
+            + "用户的话里如果还有别的要求，现在做完，只回答那一部分；没有就只回一个字：无。";
+    static final String CLOSING_LEFT_EN = "[System reminder] The whole text has been covered and the comments are in the document. The system itself tells the user which comments were written and how many, from what is really in the document; "
+            + "do not say anything about them, and do not read the text or submit comments again. If the user asked for anything else, do it now and answer only that part; if not, reply with one word: none.";
     /** 读到过正文的工具；一个都没成功过，第一批批注就不收。 */
     private static final Set<String> CONTRACT_TEXT_TOOLS = Set.of("office_get_text", "doc_get_document_text", "doc_review_full_text", "extract_file_text");
     static final String UNREAD_LIST_REFUSAL = "Error: Nothing was accepted. You have not read the contract since the user's last message, and what was read "
@@ -656,7 +671,7 @@ public class AgentOrchestrator {
         java.util.List<String> clarificationSkillIds = java.util.List.of();
         /** 合同审查第二遍的进度；第一批批注写入后才建（dev-board#2826）。 */
         /** 第二遍按文件各走各的：键是当时开着的文件（Office 窗格没有，为 null）。 */
-        final Map<Long, ReviewSecondPass> secondPasses = new java.util.HashMap<>();
+        final Map<Long, ReviewSecondPass> secondPasses = new java.util.LinkedHashMap<>();
 
         /** 最近一批批注写进的文件。 */
         Long commentedFileId;
@@ -2278,20 +2293,21 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 合同审查里，律师只要求标出问题、没有提到改动（dev-board#2826）。只靠提示词挡不住：
+     * 合同审查里，律师没有明白地要求改动（dev-board#2826）：只写批注，说不清的先问。只靠提示词挡不住：
      * 实测「审一下这份合同，把问题标出来」有的轮次会改写条款，甚至改掉违约金数额和期限。
      *
      * <p>技能生效（含问题卡回答恢复的），或者本轮是直接打字回答审查里的提问（{@link RunGuard#typedReply}）。
      */
     private boolean markOnlyReview(RunGuard guard) {
         return guard != null && (guard.typedReply != null || contractReviewActive(guard))
-                && MarkOnlyRequest.matches(guard.opinionInstructions, guard.typedReply);
+                && MarkOnlyRequest.decide(guard.opinionInstructions, guard.typedReply) != MarkOnlyRequest.Decision.EDIT;
     }
 
     private boolean contractReviewActive(RunGuard guard) {
         return skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> CONTRACT_REVIEW_SKILL.equals(s.definition().getId()));
     }
 
+    private static final Set<String> COMMENT_TOOLS = Set.of("office_add_comment", "doc_add_comment");
     private static final Set<String> COMMENT_BATCH_TOOLS = Set.of("office_add_comments", "doc_add_comments");
 
     /** 合同审查里刚提交过一批批注：给出第二遍的下一段正文（{@link ReviewSecondPass}）；其余情况返回 null。 */
@@ -2319,7 +2335,49 @@ public class AgentOrchestrator {
         // 一条都没执行（清单格式不对、编辑器还在启动）：这一段还没交结果
         if (!submitted) return null;
         if (guard.secondPass() == null) startSecondPass(guard, tool.startsWith("office_"), Long.parseLong(projectId), userId, modelId);
-        return guard.secondPass().afterBatch(tool, failed);
+        ReviewSecondPass pass = guard.secondPass();
+        String reminder = pass.afterBatch(tool, failed);
+        if (reminder == null) return null;
+        if (pass.written && pass.done()) {
+            pass.closingLeftToSystem = true;
+            return LangText.of(CLOSING_LEFT_ZH, CLOSING_LEFT_EN);
+        }
+        return pass.onLastPart() ? reminder + figuresOf(pass).forReview() : reminder;
+    }
+
+    /** 数字核算的结果；没起、没答成、到点还没回来的，当没有。 */
+    private static ReviewFigures figuresOf(ReviewSecondPass pass) {
+        if (pass.figures == null) return ReviewFigures.NONE;
+        try {
+            return pass.figures.get(20, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return ReviewFigures.NONE;
+        } catch (Exception e) {
+            return ReviewFigures.NONE;
+        }
+    }
+
+    /** 审查之外单独问一次模型，不带工具、不进对话；没答成时结果是 null。 */
+    private java.util.concurrent.CompletableFuture<String> askAside(String prompt, Long projectId, Long userId, String modelId, RunGuard guard) {
+        var answer = new java.util.concurrent.CompletableFuture<String>();
+        Thread side = new Thread(() -> {
+            try {
+                PlatformAiUserScope.run(userId, () -> runInTurn(guard, () -> {
+                    var response = chatModelFactory.getChatModel(modelId, COMMENT_CHECK_TIMEOUT, 8192)
+                            .generate(dev.langchain4j.data.message.UserMessage.from(prompt));
+                    if (response.tokenUsage() != null) tokenUsageService.recordUsage(projectId, userId, modelId, response.tokenUsage(), guard.conversationId);
+                    answer.complete(response.content().text());
+                }));
+            } catch (Exception e) {
+                log.warn("[ReviewCheck] conv={} side call failed", guard.conversationId, LogSafe.trace(e));
+            } finally {
+                answer.complete(null);
+            }
+        }, "review-side-call");
+        side.setDaemon(true);
+        side.start();
+        return answer;
     }
 
     private ReviewSecondPass startSecondPass(RunGuard guard, boolean office, Long projectId, Long userId, String modelId) {
@@ -2327,6 +2385,8 @@ public class AgentOrchestrator {
                 List.of(), null, guard.runId, null, guard::isCancelled, null, guard.activeFileId, null, null);
         ReviewSecondPass pass = ReviewSecondPass.of(from -> toolRegistry.execute(office ? "office_get_text" : "doc_get_document_text",
                 office ? "{\"startChar\":" + from + ",\"maxChars\":50000}" : "{\"startParagraph\":" + from + ",\"maxParagraphs\":200}", ctx).output());
+        pass.office = office;
+        pass.fileName = guard.activeFileName;
         guard.secondPasses.put(guard.activeFileId, pass);
         return pass;
     }
@@ -2884,6 +2944,16 @@ public class AgentOrchestrator {
                 ToolRegistry.ToolResult held = holdComments(toolName, argsJson, projectId, conversationId, userId, modelId, guard);
                 if (held != null) return held;
             }
+            ReviewSecondPass pass = guard.secondPass();
+            if (pass != null && pass.written && (COMMENT_BATCH_TOOLS.contains(toolName) || COMMENT_TOOLS.contains(toolName))) {
+                ToolRegistry.ToolResult result = dispatchNow(toolName, argsJson, projectId, conversationId, userId, modelId, guard);
+                List<Map<String, Object>> items = COMMENT_BATCH_TOOLS.contains(toolName)
+                        ? com.checkba.service.ai.tools.CommentBatch.items(extractArg(argsJson, "commentsJson"))
+                        : List.of(Map.of("anchorText", java.util.Objects.toString(extractArg(argsJson, "anchorText"), ""),
+                                "comment", java.util.Objects.toString(extractArg(argsJson, "comment"), "")));
+                if (items != null) noteWritten(pass, items, null, result);
+                return result;
+            }
         }
         return dispatchNow(toolName, argsJson, projectId, conversationId, userId, modelId, guard);
     }
@@ -2911,6 +2981,11 @@ public class AgentOrchestrator {
         }
         if (pass == null) pass = startSecondPass(guard, toolName.startsWith("office_"), projectId, userId, modelId);
         if (!pass.available()) return null;
+        if (pass.figures == null) {
+            String contract = pass.contract();
+            pass.figures = askAside(ReviewFigures.prompt(contract), projectId, userId, modelId, guard)
+                    .thenApply(answer -> answer == null ? ReviewFigures.NONE : ReviewFigures.of(answer, contract));
+        }
         guard.commentedFileId = guard.activeFileId;
         pass.held.addAll(items);
         final ReviewSecondPass current = pass;
@@ -2933,7 +3008,7 @@ public class AgentOrchestrator {
         List<Map<String, Object>> all = new java.util.ArrayList<>(pass.held);
         pass.held.clear();
         pass.written = true;
-        ReviewListCheck.Outcome outcome = check ? checkComments(all, pass.contract(), projectId, conversationId, userId, modelId, guard) : null;
+        ReviewListCheck.Outcome outcome = check ? checkComments(all, pass, projectId, userId, modelId, guard) : null;
         List<Map<String, Object>> comments = outcome == null ? all : outcome.comments();
         ToolRegistry.ToolResult result;
         try {
@@ -2942,7 +3017,65 @@ public class AgentOrchestrator {
         } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
             throw new IllegalStateException(e);
         }
+        noteWritten(pass, comments, outcome == null ? null : outcome.levels(), result);
         return new ToolRegistry.ToolResult(checkedReceipt(result, comments, outcome), result.tool(), result.found(), result.userNotice());
+    }
+
+    /** 按回执记账：哪几条写进去了，哪几条没有，哪一条不知道。 */
+    private static void noteWritten(ReviewSecondPass pass, List<Map<String, Object>> items, List<Integer> levels, ToolRegistry.ToolResult result) {
+        com.fasterxml.jackson.databind.JsonNode receipt = com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+        try {
+            receipt = SKILL_UPDATE_MAPPER.readTree(result.output());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            // 单条写入的回执、错误串不是 JSON：看整体成败
+        }
+        boolean perItem = receipt.has("added");
+        Set<Integer> failed = new java.util.HashSet<>();
+        receipt.path("failed").forEach(f -> failed.add(f.path("index").asInt()));
+        int unknown = receipt.path("unknown").asInt(-1);
+        int notWrittenFrom = receipt.has("notWritten") ? Integer.parseInt(receipt.path("notWritten").asText().split("-")[0]) : Integer.MAX_VALUE;
+        for (int n = 1; n <= items.size(); n++) {
+            Map<String, Object> item = items.get(n - 1);
+            if (item == null || item.get("comment") == null || String.valueOf(item.get("comment")).isBlank()) continue;
+            boolean missing = perItem ? failed.contains(n) || n >= notWrittenFrom : !result.success();
+            pass.note(perItem && n == unknown || !perItem && receipt.path("outcomeUnknown").asBoolean() ? pass.unsure : missing ? pass.missing : pass.wrote,
+                    item, levels == null ? null : levels.get(n - 1));
+        }
+    }
+
+    /** 这次审查里，批注写了什么由系统说：正在收着或已经写过。 */
+    private static boolean closingBySystem(RunGuard guard) {
+        return guard != null && guard.secondPasses.values().stream().anyMatch(ReviewSecondPass::active);
+    }
+
+    /** 模型这一轮的话先不给律师看：批注是照它的印象说的，核对还没做。明说了只标注的，从第一轮起就不放出去。 */
+    private boolean reviewTextHeld(RunGuard guard, String modelId) {
+        if (closingBySystem(guard)) return true;
+        return guard.secondPasses.isEmpty() && contractReviewActive(guard) && chatModelFactory.nativeToolProtocol(modelId)
+                && MarkOnlyRequest.decide(guard.opinionInstructions, guard.typedReply) == MarkOnlyRequest.Decision.MARK;
+    }
+
+    /** 收尾：把批注从文档里读回来，只说真在里面的（{@link ReviewClosing}）。 */
+    private String reviewClosing(RunGuard guard, Long projectId, Long userId, String modelId, String more) {
+        List<ReviewClosing.Result> results = new java.util.ArrayList<>();
+        for (Map.Entry<Long, ReviewSecondPass> entry : guard.secondPasses.entrySet()) {
+            ReviewSecondPass pass = entry.getValue();
+            if (!pass.written) continue;
+            // 只读得到现在开着的那份；别的文件以写入回执为准
+            List<String> inDocument = null;
+            if (java.util.Objects.equals(entry.getKey(), guard.activeFileId)) {
+                try {
+                    var ctx = new com.checkba.service.ai.tools.ToolContext(projectId, guard.conversationId, userId, modelId,
+                            List.of(), null, guard.runId, null, guard::isCancelled, null, guard.activeFileId, null, null);
+                    inDocument = ReviewClosing.contents(toolRegistry.execute(pass.office ? "office_get_comments" : "doc_get_comments", "{}", ctx).output());
+                } catch (Exception e) {
+                    log.warn("[ReviewCheck] conv={} comments could not be read back", guard.conversationId, LogSafe.trace(e));
+                }
+            }
+            results.add(ReviewClosing.result(pass, inDocument));
+        }
+        boolean untouched = MarkOnlyRequest.decide(guard.opinionInstructions, guard.typedReply) != MarkOnlyRequest.Decision.EDIT;
+        return ReviewClosing.compose(results, untouched, more);
     }
 
     /**
@@ -2980,21 +3113,22 @@ public class AgentOrchestrator {
     /** 核对用的时间上限；到点就照原清单写。 */
     private static final java.time.Duration COMMENT_CHECK_TIMEOUT = java.time.Duration.ofSeconds(90);
 
-    /** 拿整张清单对照合同核一遍；没核成返回 null，照原清单写。 */
-    private ReviewListCheck.Outcome checkComments(List<Map<String, Object>> comments, String contract, Long projectId,
-                                                  String conversationId, Long userId, String modelId, RunGuard guard) {
+    /** 拿整张清单对照合同核一遍，长清单分几份同时核；一份都没核成返回 null，照原清单写。 */
+    private ReviewListCheck.Outcome checkComments(List<Map<String, Object>> comments, ReviewSecondPass pass, Long projectId,
+                                                  Long userId, String modelId, RunGuard guard) {
         if (comments.isEmpty() || guard.isCancelled()) return null;
         try {
-            String prompt = ReviewListCheck.prompt(String.join("\n", guard.opinionInstructions), contract, comments);
-            var response = PlatformAiUserScope.call(userId, () -> chatModelFactory.getChatModel(modelId, COMMENT_CHECK_TIMEOUT, 8192)
-                    .generate(dev.langchain4j.data.message.UserMessage.from(prompt)));
-            if (response.tokenUsage() != null) tokenUsageService.recordUsage(projectId, userId, modelId, response.tokenUsage(), conversationId);
-            ReviewListCheck.Outcome outcome = ReviewListCheck.apply(response.content().text(), comments);
-            log.info("[ReviewCheck] conv={} comments={} {}", conversationId, comments.size(), outcome == null ? "answer unusable, list kept as it was"
+            ReviewFigures figures = figuresOf(pass);
+            var parts = ReviewListCheck.prompts(String.join("\n", guard.opinionInstructions), pass.contract(), comments, figures).stream()
+                    .map(prompt -> askAside(prompt, projectId, userId, modelId, guard)).toList();
+            List<String> answers = new java.util.ArrayList<>();
+            for (var part : parts) answers.add(part.join());
+            ReviewListCheck.Outcome outcome = ReviewListCheck.apply(answers, pass.contract(), comments, figures);
+            log.info("[ReviewCheck] conv={} comments={} parts={} {}", guard.conversationId, comments.size(), parts.size(), outcome == null ? "answer unusable, list kept as it was"
                     : "removed=" + outcome.removed().size() + " corrected=" + outcome.corrected().size());
             return outcome;
         } catch (Exception e) {
-            log.warn("[ReviewCheck] conv={} check failed, list kept as it was", conversationId, LogSafe.trace(e));
+            log.warn("[ReviewCheck] conv={} check failed, list kept as it was", guard.conversationId, LogSafe.trace(e));
             return null;
         }
     }
@@ -4461,11 +4595,11 @@ public class AgentOrchestrator {
                 guard.clarificationSkillIds = clarification.skillIds();
                 skillRouter.restoreAutomaticSkills(conversationId, guard.runId, guard.clarificationSkillIds);
             }
-            // 审查里问了「代表哪一方」，律师没点问题卡、直接打字回答（dev-board#2826）：原来的「只标出问题」仍然算数。
+            // 审查里问了「代表哪一方」，律师没点问题卡、直接打字回答（dev-board#2826）：原来没有要求改正文的，现在也不改。
             // 只延续这一条约束，不恢复技能——打的字也可能是另一件事。
             AgentInboxService.Clarification asked = inboxService == null || clarification != null || !skillsEffective ? null
                     : inboxService.openQuestion(conversationId, request.getProjectId(), userId, guard.runId);
-            if (asked != null && MarkOnlyRequest.matches(asked.instructions(), null)
+            if (asked != null && MarkOnlyRequest.decide(asked.instructions(), null) != MarkOnlyRequest.Decision.EDIT
                     && (asked.skillIds().contains(CONTRACT_REVIEW_SKILL) || contractReviewActive(guard))) {
                 guard.typedReply = request.getMessage();
                 guard.clarificationSkillIds = asked.skillIds();
@@ -4682,7 +4816,9 @@ public class AgentOrchestrator {
                 java.util.Set<String> hidden = new java.util.HashSet<>(guard.unusableTools);
                 hidden.add("todo_write");
                 guard.unusableTools = hidden;
-                messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN)));
+                messages.add(dev.langchain4j.data.message.UserMessage.from(
+                        MarkOnlyRequest.decide(guard.opinionInstructions, guard.typedReply) == MarkOnlyRequest.Decision.MARK
+                                ? LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN) : LangText.of(UNCLEAR_NOTE_ZH, UNCLEAR_NOTE_EN)));
             }
             runLoop(model, messages, conversationId, projectId, userId, effectiveModelId, 0, executionLog, agentMode, guard);
 
@@ -4724,6 +4860,62 @@ public class AgentOrchestrator {
                 endRun(guard);
             }
         }
+    }
+
+    /** 模型说没有别的要回答。 */
+    private static final java.util.regex.Pattern NOTHING_MORE = java.util.regex.Pattern.compile("[\\s\\p{Punct}“”「」]*(?:无|没有|none|no|nothing)?[\\s\\p{Punct}。“”「」]*", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    /** 只标注的合同审查收尾：说的话由程序按文档里真有的批注写。 */
+    private void finishReview(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages, String projectId, Long userId,
+                              String modelId, StringBuilder executionLog, String more) {
+        String closing = reviewClosing(guard, Long.parseLong(projectId), userId, modelId, more);
+        sendTextDelta(guard, closing);
+        messages.add(dev.langchain4j.data.message.AiMessage.from(closing));
+        finishTurn(guard, messages, projectId, userId, modelId, executionLog, closing);
+    }
+
+    /** 一轮正常结束：落库、写记忆、落版本、发 bubble_end。 */
+    private void finishTurn(RunGuard guard, List<dev.langchain4j.data.message.ChatMessage> messages, String projectId, Long userId,
+                            String modelId, StringBuilder executionLog, String content) {
+        String conversationId = guard.conversationId;
+        if (!content.isEmpty()) {
+            // Prepend execution log for history persistence
+            String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
+            if (guard.assignmentRun && guard.conversationId != null) {
+                assignmentFinalAnswers.put(guard.conversationId, content);
+            }
+            saveAssistantMessage(guard, projectId, userId, fullContent);
+        }
+        dropStandingSchedule(guard, messages); // 只给模型看，不进记忆
+        // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
+        // 交办的后台运行不写项目/用户记忆（dev-board#2509）
+        String memoryTurnTag = PlatformTurnScope.current();
+        // 助理对话也不写：那会记进它的空壳项目（dev-board#2588）
+        if (guard == null || (!guard.assignmentRun && !guard.assistantChat)) try {
+            // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
+            PlatformTurnScope.beginWork(memoryTurnTag);
+            memoryPipelineService.onConversationTurnCompleted(
+                    conversationId, projectId, userId, new java.util.ArrayList<>(messages), memoryTurnTag, modelId);
+        } catch (Exception memEx) {
+            PlatformTurnScope.endWork(memoryTurnTag);
+            log.warn("Failed to trigger memory pipeline for {}", conversationId, LogSafe.trace(memEx));
+        }
+        // 版本记录：AI 轮次真正结束后落一笔 AI 署名存档（失败绝不阻断）。
+        // documentEdited 是「编辑器桥上写过东西」的唯一同步证据——那些字节要等前端
+        // 自动保存才回到服务端，落版这一刻工作区还是干净的。只读轮两条判据都不成立，
+        // commitAiRound 因此既不开工作段也不提交（dev-board#822）。
+        try {
+            workSessionService.commitAiRound(Long.parseLong(projectId), userId,
+                    guard != null && guard.documentEdited());
+        } catch (Exception vEx) {
+            log.warn("AI 轮次版本落档失败: project={}", projectId, LogSafe.trace(vEx));
+        }
+        emitTurnEvolutionIfApplicable(guard, conversationId, projectId, userId);
+        markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
+        // 发送 bubble_end 表示整个循环真正结束
+        sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "finished"));
+        // 清理本轮登记；队列跑空才关流（见 endRunAndDrain）
+        endRunAndDrain(guard);
     }
 
     private void runLoop(StreamingChatLanguageModel model,
@@ -4804,7 +4996,9 @@ public class AgentOrchestrator {
 
         // 实时更新当前生成的内容 (用于断线重连恢复)
         // C34：正文在流式途中按节流写回答行，后端被杀时已显示的正文不丢
-        if (!summaryOnly) handler.setOnToken(token -> {
+        final boolean textHeld = !summaryOnly && reviewTextHeld(guard, modelId);
+        if (textHeld) handler.muteText();
+        if (!summaryOnly && !textHeld) handler.setOnToken(token -> {
             guard.appendStream(token);
             persistPartialIfDue(guard, projectId, userId, executionLog);
         });
@@ -5078,6 +5272,11 @@ public class AgentOrchestrator {
             // 注意：本轮生成内容已由 onToken 回调逐 token 累加进本轮 RunGuard 的流式缓冲，
             // 此处不可再 append aiMessage.text()，否则取消/断线恢复的快照内容会翻倍。
             String aiContent = aiMessage.text();
+            // 没放出去的话也不落库；提问要给律师看
+            if (textHeld && aiMessage.hasToolExecutionRequests()) {
+                if (containsQuestion(aiContent)) sendTextDelta(guard, aiContent);
+                else aiContent = null;
+            }
 
             // 1. Check for Native Tool Requests (Priority 1)
             if (aiMessage.hasToolExecutionRequests()) {
@@ -5326,6 +5525,14 @@ public class AgentOrchestrator {
                 if (containsQuestion(aiContent)) {
                     rememberQuestion(guard, PLAIN_QUESTION);
                     stopForUserQuestion(guard, projectId, userId, intermediateContent);
+                    return;
+                }
+
+                // 批注都写完了，律师也没有别的要求：直接收尾，不再为一段汇报多跑一轮
+                ReviewSecondPass reviewed = guard.secondPass();
+                if (reviewed != null && reviewed.written && reviewed.done() && isCurrentRun(guard) && !guard.isCancelled()
+                        && MarkOnlyRequest.onlyReview(guard.opinionInstructions, guard.typedReply)) {
+                    finishReview(guard, messages, projectId, userId, modelId, executionLog, "");
                     return;
                 }
 
@@ -5641,6 +5848,28 @@ public class AgentOrchestrator {
                         depth + 1, executionLog, agentMode, guard);
                 return;
             }
+
+            if (textHeld && !containsQuestion(content) && closingBySystem(guard)) {
+                if (guard.isCancelled()) {
+                    handleCancellation(guard, projectId, userId, executionLog);
+                    return;
+                }
+                // 没走完各段就停了：收着的先核对、写入，再按文档里的实际情况收尾
+                writeHeldComments(guard, true);
+                boolean onlyReview = MarkOnlyRequest.onlyReview(guard.opinionInstructions, guard.typedReply);
+                if (!onlyReview && guard.secondPasses.values().stream().noneMatch(p -> p.closingLeftToSystem)) {
+                    guard.secondPasses.values().forEach(p -> p.closingLeftToSystem = true);
+                    messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(CLOSING_LEFT_ZH, CLOSING_LEFT_EN)));
+                    continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
+                            depth + 1, executionLog, agentMode, guard);
+                    return;
+                }
+                String more = onlyReview ? "" : userVisibleText(content).strip();
+                finishReview(guard, messages, projectId, userId, modelId, executionLog, NOTHING_MORE.matcher(more).matches() ? "" : more);
+                return;
+            }
+            // 提问，或这次没有收着批注：刚才没放出去的话现在给律师看
+            if (textHeld) sendTextDelta(guard, content);
 
             // FIRST: Strip any markdown code block wrappers that LLM may have added
             String cleanedContent = content;
@@ -5992,44 +6221,7 @@ public class AgentOrchestrator {
                     return;
                 }
             }
-            if (!content.isEmpty()) {
-                // Prepend execution log for history persistence
-                String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
-                if (guard.assignmentRun && guard.conversationId != null) {
-                    assignmentFinalAnswers.put(guard.conversationId, content);
-                }
-                saveAssistantMessage(guard, projectId, userId, fullContent);
-            }
-            dropStandingSchedule(guard, messages); // 只给模型看，不进记忆
-            // 触发记忆写入管线（异步：对话摘要 / 项目记忆 / MemCell 原子记忆提取）
-            // 交办的后台运行不写项目/用户记忆（dev-board#2509）
-            String memoryTurnTag = PlatformTurnScope.current();
-            // 助理对话也不写：那会记进它的空壳项目（dev-board#2588）
-            if (guard == null || (!guard.assignmentRun && !guard.assistantChat)) try {
-                // Q24：摘要在后台跑完之前，这一轮的费用查询回 pending，页脚不先给一个偏少的数
-                PlatformTurnScope.beginWork(memoryTurnTag);
-                memoryPipelineService.onConversationTurnCompleted(
-                        conversationId, projectId, userId, new java.util.ArrayList<>(messages), memoryTurnTag, modelId);
-            } catch (Exception memEx) {
-                PlatformTurnScope.endWork(memoryTurnTag);
-                log.warn("Failed to trigger memory pipeline for {}", conversationId, LogSafe.trace(memEx));
-            }
-            // 版本记录：AI 轮次真正结束后落一笔 AI 署名存档（失败绝不阻断）。
-            // documentEdited 是「编辑器桥上写过东西」的唯一同步证据——那些字节要等前端
-            // 自动保存才回到服务端，落版这一刻工作区还是干净的。只读轮两条判据都不成立，
-            // commitAiRound 因此既不开工作段也不提交（dev-board#822）。
-            try {
-                workSessionService.commitAiRound(Long.parseLong(projectId), userId,
-                        guard != null && guard.documentEdited());
-            } catch (Exception vEx) {
-                log.warn("AI 轮次版本落档失败: project={}", projectId, LogSafe.trace(vEx));
-            }
-            emitTurnEvolutionIfApplicable(guard, conversationId, projectId, userId);
-            markRunState(guard, AgentRunStateService.RunStatus.FINISHED);
-            // 发送 bubble_end 表示整个循环真正结束
-            sendRunEvent(guard, "bubble_end", bubbleEndPayload(guard, "finished"));
-            // 清理本轮登记；队列跑空才关流（见 endRunAndDrain）
-            endRunAndDrain(guard);
+            finishTurn(guard, messages, projectId, userId, modelId, executionLog, content);
           } catch (AttachmentsRequireTools e) {
             attachmentToolsRequired(guard, projectId, userId, executionLog);
           } catch (java.util.concurrent.CancellationException e) {

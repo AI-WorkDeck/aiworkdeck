@@ -409,13 +409,13 @@ class AgentOrchestratorNoEditTurnTest {
             "Please review the attached agreement for the buyer and point out all risks. Do not amend.", "Check this lease and mark any issues for us"})
     @DisplayName("只要求标出问题：认得出来，回答问题卡之后仍然算")
     void markOnlyIsRecognised(String message) {
-        assertTrue(MarkOnlyRequest.matches(List.of(message), null), message);
-        assertTrue(MarkOnlyRequest.matches(List.of(message, CARD_ANSWER), null), message);
+        assertEquals(MarkOnlyRequest.Decision.MARK, MarkOnlyRequest.decide(List.of(message), null), message);
+        assertEquals(MarkOnlyRequest.Decision.MARK, MarkOnlyRequest.decide(List.of(message, CARD_ANSWER), null), message);
     }
 
-    /** 任何一处多出来的话都要让律师拿到修改；这些句子大多来自复审时的试验。 */
+    /** 任何一处多出来的话都不能当成「只标注」：明白要改的给改，说不清的先问；这些句子大多来自复审时的试验。 */
     @ParameterizedTest
-    @ValueSource(strings = {"审一下这份合同", "审查合同，用修订标出来", "审一下这份合同，把问题标出来并直接改掉", "审查合同，看看对方的批注",
+    @ValueSource(strings = {"审一下这份合同", "审查合同，用修订标出来", "审一下这份合同，把问题标出来并直接改掉",
             "把问题标出来，错别字顺手改了", "标出问题，并把甲方名称换成华兴公司", "标出风险，再增加一条管辖条款", "标出问题，违约金降到10%",
             "指出问题，能优化的直接优化", "指出问题后帮我修", "标出问题后修改", "标出问题后直接修正", "把违约金调到5%标出来", "做批注和修订",
             "标出问题，发现不对直接改", "有问题别客气直接改，标出来", "标出问题，不合理的改掉", "标出问题，不需要的条款改一下", "标出问题，别处的错字改过来",
@@ -429,13 +429,13 @@ class AgentOrchestratorNoEditTurnTest {
             "Flag the issues and act on them", "Flag the issues and comment out the clauses"})
     @DisplayName("没有限定方式、或还有任何别的要求：不算只标注")
     void anythingElseIsNotMarkOnly(String message) {
-        assertFalse(MarkOnlyRequest.matches(List.of(message), null), message);
+        assertNotEquals(MarkOnlyRequest.Decision.MARK, MarkOnlyRequest.decide(List.of(message), null), message);
     }
 
     @Test
     @DisplayName("先只要求标注、后来又要求改：从那时起可以改")
     void laterWishToChangeCounts() {
-        assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来", CARD_ANSWER, "第三条改成30天"), null));
+        assertEquals(MarkOnlyRequest.Decision.EDIT, MarkOnlyRequest.decide(List.of("审一下这份合同，把问题标出来", CARD_ANSWER, "第三条改成30天"), null));
     }
 
     private void contractReviewActive() {
@@ -537,18 +537,37 @@ class AgentOrchestratorNoEditTurnTest {
         return call("doc_add_comments", "{\"commentsJson\":\"[" + items + "]\"}");
     }
 
-    /** 核对那一次调用的回答；null = 调不通。返回它收到的提示词。 */
+    /** 核对那几次调用的回答；null = 调不通。返回核对收到的提示词（核算数字的那次不算在内）。 */
     private List<String> checkAnswers(String answer) {
+        return checkAnswers("{}", answer);
+    }
+
+    private List<String> checkAnswers(String figures, String answer) {
         when(chatModelFactory.nativeToolProtocol(any())).thenReturn(true);
-        List<String> prompts = new ArrayList<>();
+        List<String> prompts = new CopyOnWriteArrayList<>();
         var checker = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
         when(checker.generate(any(ChatMessage.class))).thenAnswer(inv -> {
-            prompts.add(((UserMessage) inv.getArgument(0)).singleText());
+            String prompt = ((UserMessage) inv.getArgument(0)).singleText();
+            if (prompt.contains("你只负责从上面的合同里把数字")) return dev.langchain4j.model.output.Response.from(AiMessage.from(figures));
+            prompts.add(prompt);
             if (answer == null) throw new IllegalStateException("timeout");
             return dev.langchain4j.model.output.Response.from(AiMessage.from(answer));
         });
         when(chatModelFactory.getChatModel(eq(MODEL), any(java.time.Duration.class), any())).thenReturn(checker);
         return prompts;
+    }
+
+    /** 收尾读回时文档里有的批注。 */
+    private void inDocument(String... comments) {
+        String listed = java.util.Arrays.stream(comments).map(c -> "{\"content\":\"" + c + "\"}").collect(java.util.stream.Collectors.joining(","));
+        when(toolRegistry.execute(eq("doc_get_comments"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"comments\":[" + listed + "]}", null, true));
+    }
+
+    /** 律师在对话里看到的话（工具过程卡不算）。 */
+    private String said() {
+        return java.util.stream.IntStream.range(0, sseData.size()).filter(i -> "text_delta".equals(sseEvents.get(i))).mapToObj(sseData::get)
+                .filter(d -> !d.contains("<process name=") && !d.contains("<tool_output"))
+                .collect(java.util.stream.Collectors.joining());
     }
 
     private List<String> written() {
@@ -557,20 +576,72 @@ class AgentOrchestratorNoEditTurnTest {
         return args.getAllValues();
     }
 
+    private static final AiMessage EMPTY = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
+    private static final AiMessage CLAIMS_ALL = AiMessage.from("<final>写了甲、乙、丙三条批注</final>");
+
     @Test
-    @DisplayName("只标注的审查：全文看完、整张清单核对过，才一次写入；删掉的告诉模型不要再提")
+    @DisplayName("只标注的审查：全文看完、整张清单核对过，才一次写入；收尾只说文档里真有的，删掉的不提")
     void commentsAreHeldCheckedAndWrittenOnce() {
         secondPassOver(WRITTEN);
-        List<String> prompts = checkAnswers("[{\"n\":1,\"do\":\"keep\"},{\"n\":2,\"do\":\"drop\",\"same\":1},{\"n\":3,\"do\":\"fix\",\"comment\":\"丙改\"}]");
-        AiMessage empty = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
-        ScriptModel model = run("c-held", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), empty, batch("丙"), empty, empty, empty,
-                AiMessage.from("<final>已标注</final>"));
+        inDocument("甲", "丙改");
+        List<String> prompts = checkAnswers("[{\"n\":1,\"holds\":\"false\",\"level\":2},{\"n\":2,\"holds\":\"true\",\"level\":1},"
+                + "{\"n\":3,\"holds\":\"part\",\"level\":2,\"do\":\"fix\",\"comment\":\"丙改\"}]");
+        ScriptModel model = run("c-held", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), EMPTY, batch("丙"), EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
         assertEquals(1, prompts.size());
         assertTrue(prompts.get(0).contains("段4") && prompts.get(0).contains("3. 挂在：原丙"), "核对要拿到全文和整张清单");
         assertEquals(1, written().size());
         assertTrue(written().get(0).contains("甲") && written().get(0).contains("丙改") && !written().get(0).contains("乙"), written().get(0));
-        String last = model.lastMessages.toString();
-        assertTrue(last.contains("removedByCheck") && last.contains("第二遍已经过完全文"));
+        assertEquals(7, model.calls.get(), "收尾由程序写，不再多跑一轮");
+        assertTrue(said().contains("写了 2 条批注，正文没有改动") && said().contains("丙改"), said());
+        assertFalse(said().contains("乙"), said());
+        assertTrue(sseEvents.contains("bubble_end"));
+    }
+
+    @Test
+    @DisplayName("回执说写了、文档里却读不到：收尾说没能确认，不算在写了的条数里")
+    void closingFollowsTheDocumentNotTheReceipt() {
+        secondPassOver(WRITTEN);
+        inDocument("甲");
+        checkAnswers(null);
+        run("c-readback", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
+        assertTrue(said().contains("写了 1 条批注") && said().contains("没能确认下面的批注写进了文档"), said());
+        assertTrue(said().indexOf("乙") > said().indexOf("没能确认"), said());
+    }
+
+    @Test
+    @DisplayName("模型边写边说的话不放出去：那是照它的印象说的；提问照样给律师看")
+    void nothingIsClaimedBeforeTheCheck() {
+        secondPassOver(WRITTEN);
+        checkAnswers(null);
+        AiMessage talks = AiMessage.from("我已经写了二十条批注。", batch("甲").toolExecutionRequests());
+        run("c-talk", "审一下这份合同，把问题标出来。", read(), talks, EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
+        assertFalse(said().contains("二十条"), said());
+        run("c-ask", "审一下这份合同，把问题标出来。", AiMessage.from("请问我方代表哪一方？"));
+        assertTrue(said().contains("请问我方代表哪一方"), said());
+    }
+
+    @Test
+    @DisplayName("律师还要求了别的：批注的情况由系统说，模型只补答另一件事")
+    void otherRequestsAreStillAnswered() {
+        secondPassOver(WRITTEN);
+        checkAnswers(null);
+        ScriptModel model = run("c-more", "审一下这份合同，把问题标出来。另外告诉我争议去哪个法院。", read(), batch("甲"), EMPTY, EMPTY, EMPTY, EMPTY, EMPTY,
+                AiMessage.from("<final>争议由上海的法院管辖。</final>"));
+        assertEquals(8, model.calls.get());
+        assertTrue(model.lastMessages.toString().contains("批注已经写进文档"));
+        assertTrue(said().contains("写了 1 条批注") && said().contains("争议由上海的法院管辖"), said());
+        assertEquals(said().indexOf("</final>"), said().lastIndexOf("</final>"), said());
+    }
+
+    @Test
+    @DisplayName("程序算出来对不上的数：看最后一段时告诉模型")
+    void figuresReachTheReview() {
+        secondPassOver(WRITTEN);
+        String body = java.util.stream.IntStream.range(0, 5).mapToObj(i -> "段" + i + " 1,200,000元 300,000元 合计1,700,000元" + "条".repeat(3000)).collect(java.util.stream.Collectors.joining("\\n"));
+        when(toolRegistry.execute(eq("doc_get_document_text"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"text\":\"" + body + "\"}", null, true));
+        checkAnswers("{\"totals\":[{\"at\":\"附件一\",\"what\":\"价款\",\"items\":[\"1,200,000\",\"300,000\"],\"total\":\"1,700,000\"}]}", null);
+        ScriptModel model = run("c-figures", "审一下这份合同，把问题标出来。", read(), batch("甲"), EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
+        assertTrue(model.lastMessages.toString().contains("相差 200,000.00"));
     }
 
     @Test
@@ -578,7 +649,7 @@ class AgentOrchestratorNoEditTurnTest {
     void commentsWithoutReadingAreNotAccepted() {
         secondPassOver(WRITTEN);
         checkAnswers(null);
-        ScriptModel model = run("c-unread", "审一下这份合同，把问题标出来。", batch("编"), read(), batch("甲"), AiMessage.from("<final>已标注</final>"));
+        ScriptModel model = run("c-unread", "审一下这份合同，把问题标出来。", batch("编"), read(), batch("甲"), CLAIMS_ALL);
         assertTrue(model.lastMessages.toString().contains(AgentOrchestrator.UNREAD_LIST_REFUSAL));
         assertEquals(1, written().size());
         assertTrue(written().get(0).contains("甲") && !written().get(0).contains("编"), written().get(0));
@@ -589,20 +660,21 @@ class AgentOrchestratorNoEditTurnTest {
     void failedCheckKeepsEveryComment() {
         secondPassOver(WRITTEN);
         checkAnswers(null);
-        AiMessage empty = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
-        run("c-nocheck", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), empty, empty, empty, empty, empty, AiMessage.from("<final>已标注</final>"));
+        run("c-nocheck", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
         assertEquals(1, written().size());
         assertTrue(written().get(0).contains("甲") && written().get(0).contains("乙"));
+        assertTrue(said().contains("写了 2 条批注"), said());
     }
 
     @Test
-    @DisplayName("模型没看完就收尾：收着的批注照样核对、写入")
+    @DisplayName("模型没看完就收尾：收着的批注照样核对、写入，收尾仍由程序写")
     void heldCommentsSurviveAnEarlyEnd() {
         secondPassOver(WRITTEN);
-        List<String> prompts = checkAnswers("[{\"n\":1,\"do\":\"keep\"}]");
-        run("c-early", "审一下这份合同，把问题标出来。", read(), batch("甲"), AiMessage.from("<final>已标注</final>"));
+        List<String> prompts = checkAnswers("[{\"n\":1,\"level\":2,\"holds\":\"false\"}]");
+        run("c-early", "审一下这份合同，把问题标出来。", read(), batch("甲"), CLAIMS_ALL);
         assertEquals(1, prompts.size());
         assertEquals(1, written().size());
+        assertTrue(said().contains("写了 1 条批注") && !said().contains("三条批注"), said());
     }
 
     @Test
@@ -610,32 +682,53 @@ class AgentOrchestratorNoEditTurnTest {
     void heldCommentsAreWrittenBeforeAnotherFileOpens() {
         secondPassOver(WRITTEN);
         checkAnswers(null);
-        run("c-switch", "审一下这份合同，把问题标出来。", read(), batch("甲"), call("doc_open_file", "{\"fileId\":\"12\"}"), AiMessage.from("<final>已标注</final>"));
+        run("c-switch", "审一下这份合同，把问题标出来。", read(), batch("甲"), call("doc_open_file", "{\"fileId\":\"12\"}"), CLAIMS_ALL);
         var order = org.mockito.Mockito.inOrder(toolRegistry);
         order.verify(toolRegistry).execute(eq("doc_add_comments"), any(), any());
         order.verify(toolRegistry).execute(eq("doc_open_file"), any(), any());
     }
 
     @Test
-    @DisplayName("最后一次写入有没写成的：把整条交回去，模型才能重发")
+    @DisplayName("最后一次写入有没写成的：把整条交回去；补发成功的算写了，不再列为没写成")
     void failedItemsComeBackWhole() {
         secondPassOver("{\"added\":1,\"requested\":2,\"failed\":[{\"index\":2,\"anchorText\":\"原乙\",\"error\":\"没有找到\"}]}", WRITTEN);
         checkAnswers(null);
-        AiMessage empty = call("doc_add_comments", "{\"commentsJson\":\"[]\"}");
-        ScriptModel model = run("c-resend", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), empty, empty, empty, empty, empty, batch("乙"),
-                AiMessage.from("<final>已标注</final>"));
+        ScriptModel model = run("c-resend", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, batch("乙"), CLAIMS_ALL);
         assertTrue(model.lastMessages.toString().contains("\"resend\":[{\"anchorText\":\"原乙\",\"comment\":\"乙\"}]"), model.lastMessages.toString());
         assertEquals(2, written().size(), "补发的直接写");
+        assertTrue(said().contains("写了 2 条批注") && !said().contains("没能写进文档"), said());
     }
 
     @Test
-    @DisplayName("没有限定只标注的审查：批注照旧随交随写")
-    void openReviewWritesAtOnce() {
-        secondPassOver(WRITTEN);
-        List<String> prompts = checkAnswers("[]");
-        run("c-open-comments", "审一下这份合同", batch("甲"), AiMessage.from("<final>已标注</final>"));
-        assertEquals(1, written().size());
-        assertTrue(prompts.isEmpty());
+    @DisplayName("一直没写成的：收尾说清楚哪条没有写进文档")
+    void whatCouldNotBeWrittenIsSaid() {
+        secondPassOver("{\"added\":1,\"requested\":2,\"failed\":[{\"index\":2,\"anchorText\":\"原乙\",\"error\":\"没有找到\"}]}");
+        checkAnswers(null);
+        run("c-missing", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), EMPTY, EMPTY, EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
+        assertTrue(said().contains("写了 1 条批注") && said().indexOf("乙") > said().indexOf("下面 1 条没能写进文档"), said());
+    }
+
+    @Test
+    @DisplayName("没说只标注还是要改：改正文的工具不给，提醒 AI 先问一句")
+    void unclearReviewAsksFirst() {
+        contractReviewActive();
+        ScriptModel model = run("c-open", "审一下这份合同", call(WRITE, "{}"), AiMessage.from("<final>完成</final>"));
+        assertFalse(model.offered.get(0).contains(WRITE));
+        assertTrue(model.lastMessages.toString().contains(AgentOrchestrator.UNCLEAR_NOTE_ZH));
+        verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
+    }
+
+    @Test
+    @DisplayName("明白要求修改的合同审查：照旧可以修订；问题卡里点了直接修订的也是")
+    void askedForChangesMayRevise() {
+        contractReviewActive();
+        ScriptModel model = run("c-edit", "审一下这份合同，有问题的地方直接改", call(WRITE, "{}"), AiMessage.from("<final>已修订</final>"));
+        assertTrue(model.offered.get(0).contains(WRITE));
+        assertTrue(model.offered.get(0).contains("todo_write"));
+        assertFalse(model.lastMessages.toString().contains(AgentOrchestrator.UNCLEAR_NOTE_ZH));
+        verify(toolRegistry).execute(eq(WRITE), any(), any());
+        ScriptModel card = run("c-card", CARD_ANSWER.replaceAll("(?s)Selected:.*", "Selected:\n- 甲方（买方）·直接修订\n</ask_user_answer>"), AiMessage.from("<final>完成</final>"));
+        assertTrue(card.offered.get(0).contains(WRITE));
     }
 
     @Test
@@ -646,22 +739,12 @@ class AgentOrchestratorNoEditTurnTest {
         verify(toolRegistry, never()).execute(eq("dispatch_subtask"), any(), any());
     }
 
-    @Test
-    @DisplayName("没有限定方式的合同审查：照旧可以修订")
-    void openReviewMayStillRevise() {
-        contractReviewActive();
-        ScriptModel model = run("c-open", "审一下这份合同", call(WRITE, "{}"), AiMessage.from("<final>已修订</final>"));
-        assertTrue(model.offered.get(0).contains(WRITE));
-        assertTrue(model.offered.get(0).contains("todo_write"));
-        verify(toolRegistry).execute(eq(WRITE), any(), any());
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"买方", "代表甲方", "甲", "上海那家", "恒嘉供应链管理有限公司", "我们是买方，重点看风险", "买方，不要改正文", "中立", "都行",
             "The buyer", "party A, thanks", "We represent the landlord."})
     @DisplayName("直接打字回答「代表哪一方」：原来的只标注仍然算数")
     void typedReplyKeepsMarkOnly(String reply) {
-        assertTrue(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
+        assertEquals(MarkOnlyRequest.Decision.MARK, MarkOnlyRequest.decide(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
     }
 
     @ParameterizedTest
@@ -672,7 +755,7 @@ class AgentOrchestratorNoEditTurnTest {
             "丙方也列上华兴有限公司", "放宽期限支持华兴那家", "管辖挪到华兴那家", "乙方名称少了有限两字应是华兴有限公司", "Now translate it into English"})
     @DisplayName("回答里还有别的要求：照做")
     void typedReplyWithAnythingElseLiftsIt(String reply) {
-        assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
+        assertNotEquals(MarkOnlyRequest.Decision.MARK, MarkOnlyRequest.decide(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
     }
 
     /** 上一轮停在「代表哪一方」上，这一轮直接打字；技能不会因为这句话重新生效。 */

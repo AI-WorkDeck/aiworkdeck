@@ -34,6 +34,16 @@ final class ReviewSecondPass {
     final List<java.util.Map<String, Object>> held = new ArrayList<>();
     /** 已经写过一次：之后补发的直接写。 */
     boolean written = false;
+    /** 程序按合同里的数字算出来的（{@link ReviewFigures}）；没有另起这次调用时为 null。 */
+    java.util.concurrent.CompletableFuture<ReviewFigures> figures;
+    /** 写入之后的账：按批注正文开头记，补发成功的从没写成里去掉。收尾照它写（{@link ReviewClosing}）。 */
+    final java.util.Map<String, ReviewClosing.Written> wrote = new java.util.LinkedHashMap<>();
+    final java.util.Map<String, ReviewClosing.Written> missing = new java.util.LinkedHashMap<>();
+    final java.util.Map<String, ReviewClosing.Written> unsure = new java.util.LinkedHashMap<>();
+    String fileName;
+    boolean office;
+    /** 已经告诉过模型：批注的情况由系统说，它只回答律师的其他要求。 */
+    boolean closingLeftToSystem = false;
     /** 提前收尾时由编排器把收着的写进去；参数 = 要不要先核对。 */
     java.util.function.Consumer<Boolean> writer;
 
@@ -78,6 +88,32 @@ final class ReviewSecondPass {
     /** 还在逐段进行：各段都答「没有新问题」时，调用与回执一模一样，不是原地打转。 */
     boolean running() {
         return next > 0 && next <= segments.size();
+    }
+
+    /** 每一段都交过结果了。 */
+    boolean done() {
+        return next > segments.size();
+    }
+
+    /** 有收着的或已经写进文档的批注：从这时起，批注写了什么只由系统说。 */
+    boolean active() {
+        return available() && (written || !held.isEmpty());
+    }
+
+    /** @param level 轻重；补发的沿用原来那条的 */
+    void note(java.util.Map<String, ReviewClosing.Written> outcome, java.util.Map<String, Object> item, Integer level) {
+        String comment = String.valueOf(item.get("comment")), anchor = item.get("anchorText") == null ? "" : String.valueOf(item.get("anchorText"));
+        String key = ReviewClosing.key(comment);
+        ReviewClosing.Written before = missing.remove(key);
+        // 补发时换了说法：挂同一处原文，或标题相同的，就是原来那条
+        if (before == null && level == null) {
+            before = missing.values().stream().filter(w -> !anchor.isBlank() && w.anchorText().equals(anchor) || ReviewClosing.sameTitle(w.comment(), comment)).findFirst().orElse(null);
+            if (before != null) missing.remove(ReviewClosing.key(before.comment()));
+        }
+        if (unsure.containsKey(key) || wrote.containsKey(key)) before = unsure.getOrDefault(key, wrote.get(key));
+        unsure.remove(key);
+        if (outcome != wrote && wrote.containsKey(key)) return;
+        outcome.put(key, new ReviewClosing.Written(anchor, comment, level != null ? level : before != null ? before.level() : 2));
     }
 
     /** 读不到正文或太长时没有第二遍，也就不收着。 */
