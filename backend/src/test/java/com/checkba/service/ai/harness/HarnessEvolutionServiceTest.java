@@ -21,6 +21,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -266,25 +267,61 @@ class HarnessEvolutionServiceTest {
         verify(memoryDocumentService, never()).write(anyLong(), anyString(), anyString(), anyString(), anyLong());
     }
 
+    /** dev-board#2816：自动学到的只留在当前案件，说了「以后所有」也一样，也不自己变成技能。 */
     @Test
-    void autonomousJudgmentInfersUserScopeAndAutoPromotesDomainSkill() {
-        Optional<HarnessEvolutionService.HarnessEvolutionRecord> recordOpt =
-                evolutionService.evaluateTurnEvolution(
-                        "conv-auto-skill",
-                        7L,
-                        10L,
-                        "审查担保条款",
-                        null,
-                        List.of("以后所有「对外担保条款」审查规范一律先核验股东会决议证据，缺失必须标为待核实"),
-                        List.of());
+    void whatIsLearnedStaysInTheMatterAndNeverBecomesASkillByItself() {
+        for (String said : List.of(
+                "以后所有「对外担保条款」审查规范一律先核验股东会决议证据，缺失必须标为待核实",
+                "这位客户的信用繁体字",
+                "排版用小四号")) {
+            HarnessEvolutionService.HarnessEvolutionRecord steered = evolutionService.evaluateTurnEvolution(
+                    "conv-steer", 7L, 10L, "审查担保条款", null, List.of(said), List.of()).orElseThrow();
+            evolutionService.recordRollbackSignal("conv-back", 7L, 10L, "写一封信", "信写好了。");
+            HarnessEvolutionService.HarnessEvolutionRecord resent = evolutionService.evaluateTurnEvolution(
+                    "conv-back", 7L, 10L, said, evolutionService.consumePendingRollback("conv-back").orElseThrow(),
+                    List.of(), List.of()).orElseThrow();
+            for (HarnessEvolutionService.HarnessEvolutionRecord record : List.of(steered, resent)) {
+                assertEquals("project", record.scope());
+                assertEquals("project:10", record.memorySpaceId());
+                assertEquals(HarnessEvolutionService.STATUS_APPLIED_MEMORY, record.status());
+            }
+        }
+        verify(memoryDocumentService, never()).write(anyLong(), eq("user:7"), anyString(), anyString(), anyLong());
+        assertTrue(skillRegistry.getSkills().stream().noneMatch(s -> s.getId().startsWith("user-evo-")));
+    }
 
-        assertTrue(recordOpt.isPresent());
-        HarnessEvolutionService.HarnessEvolutionRecord record = recordOpt.get();
-        assertEquals("user", record.scope(), "跨项目通用规范应自动判定为 user 全局作用域");
-        assertEquals("user:7", record.memorySpaceId());
-        assertEquals(HarnessEvolutionService.STATUS_PROMOTED_SKILL, record.status(), "跨项目领域规范应自动升格为专属技能");
-        assertNotNull(record.promotedSkillId());
-        assertTrue(skillRegistry.getSkill(record.promotedSkillId()).isPresent());
+    @Test
+    void aChatOutsideAMatterLearnsNothing() {
+        com.checkba.repository.ProjectRepository projects = mock(com.checkba.repository.ProjectRepository.class);
+        com.checkba.model.entity.Project scratch = new com.checkba.model.entity.Project();
+        scratch.setProjectType(com.checkba.model.entity.Project.SCRATCH);
+        when(projects.findById(10L)).thenReturn(Optional.of(scratch));
+        evolutionService.setProjects(projects);
+        assertTrue(evolutionService.evaluateTurnEvolution("c", 7L, 10L, "写一封信", null, List.of("用小四号"), List.of()).isEmpty());
+        assertTrue(evolutionService.evaluateTurnEvolution("c", 7L, null, "写一封信", null, List.of("用小四号"), List.of()).isEmpty());
+        verify(memoryDocumentService, never()).write(anyLong(), anyString(), anyString(), anyString(), anyLong());
+    }
+
+    /** 换范围：新的地方存不进去，原来那条要还在。 */
+    @Test
+    void aRuleIsNotLostWhenItsNewPlaceCannotBeWritten() {
+        String id = evolutionService.evaluateTurnEvolution("c", 7L, 10L, "写一封信", null, List.of("用小四号"), List.of()).orElseThrow().id();
+        when(memoryDocumentService.listSpaces(eq(7L), eq(10L))).thenReturn(List.of(
+                new MemorySpaceView("project:10", "project", "当前项目记忆", true, true, true, null)));
+        assertThrows(IllegalArgumentException.class, () -> evolutionService.switchScope(7L, id, "user"));
+        verify(memoryDocumentService, never()).delete(anyLong(), anyString(), anyString(), anyLong());
+        assertEquals("project", evolutionService.getEvolution(id).orElseThrow().scope());
+    }
+
+    /** 本案存不进去时不改存个人记忆，也不出「已记入」的卡片。 */
+    @Test
+    void nothingIsLearnedWhenTheMatterCannotBeWritten() {
+        when(memoryDocumentService.listSpaces(eq(7L), eq(10L))).thenReturn(List.of(
+                new MemorySpaceView("project:10", "project", "当前项目记忆", true, false, true, null),
+                new MemorySpaceView("user:7", "user", "个人记忆", true, true, true, null)));
+        assertTrue(evolutionService.evaluateTurnEvolution("c", 7L, 10L, "写一封信", null, List.of("用小四号"), List.of()).isEmpty());
+        verify(memoryDocumentService, never()).write(anyLong(), anyString(), anyString(), anyString(), anyLong());
+        assertTrue(evolutionService.listEvolutions(7L, 10L, "c").isEmpty());
     }
 
     private static HarnessDiagnosticService.HarnessAdaptation domainAdaptation(String action, String skillId, String prescription) {

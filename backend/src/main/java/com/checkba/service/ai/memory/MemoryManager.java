@@ -317,7 +317,7 @@ public class MemoryManager {
             if (MemoryEntry.MemoryType.REFERENCE.equals(type)) {
                 List<String> refs = pm.getLegalRefs() != null
                         ? new ArrayList<>(pm.getLegalRefs()) : new ArrayList<>();
-                String refItem = value.contains(key) ? value : (key + ": " + value);
+                String refItem = CoreCard.ref(key, value);
                 refs.remove(refItem);
                 refs.add(0, refItem);
                 if (refs.size() > 20) {
@@ -1024,10 +1024,37 @@ public class MemoryManager {
     // ==================== 项目记忆操作 ====================
 
     /**
-     * 获取项目记忆
+     * 获取项目记忆。来源记忆已经删掉或改掉的行不给（dev-board#2816）；只滤返回的这份，不在读的时候改库——
+     * 正在保存的另一条记忆可能已经上了卡、自己还没提交。
      */
     public Optional<ProjectMemory> getProjectMemory(Long projectId) {
-        return projectMemoryRepository.findByProjectId(projectId);
+        return projectMemoryRepository.findByProjectId(projectId).map(pm -> CoreCard.current(pm, sourcesOf(pm)));
+    }
+
+    private List<MemoryEntry> sourcesOf(ProjectMemory pm) {
+        List<MemoryEntry> found = new ArrayList<>();
+        Set<String> keys = CoreCard.sourceKeys(pm);
+        if (!keys.isEmpty()) found.addAll(memoryEntryRepository.findProjectLevelByKeys(pm.getProjectId(), keys));
+        if (CoreCard.hasRefs(pm)) found.addAll(memoryEntryRepository.findProjectLevelReferences(pm.getProjectId()));
+        return found;
+    }
+
+    /** 一条项目记忆删了或改了内容：核心信息卡上抄的那份一起拿掉。key、value 是改动前的。 */
+    public void takeOutOfCoreCard(Long projectId, String key, String value) {
+        if (projectId == null || key == null || key.isBlank() || value == null) return;
+        String name = key.trim();
+        String text = cleanMemoryValue(value);
+        updateCard(projectId, pm -> CoreCard.takeOut(pm, name, text,
+                memoryEntryRepository.findProjectLevelByKeys(projectId, Set.of(name))));
+    }
+
+    private void updateCard(Long projectId, java.util.function.Predicate<ProjectMemory> change) {
+        synchronized (projectMemorySaveLock) {
+            inNewTx(() -> {
+                projectMemoryRepository.findByProjectId(projectId).filter(change).ifPresent(projectMemoryRepository::save);
+                return null;
+            });
+        }
     }
 
     /** find-then-insert 竞态的进程内互斥锁，见 {@link #saveProjectMemory}。 */

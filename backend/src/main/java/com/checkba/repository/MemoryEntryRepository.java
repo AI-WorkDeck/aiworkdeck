@@ -145,6 +145,24 @@ public interface MemoryEntryRepository extends JpaRepository<MemoryEntry, Long> 
     List<MemoryEntry> findByProjectIdAndMemoryKeyIn(@Param("projectId") Long projectId,
                                                      @Param("memoryKeys") java.util.Collection<String> memoryKeys);
 
+    /** 项目级（不含文件、对话）的记忆，按名称找：核心信息卡逐行对来源用（dev-board#2816）。 */
+    @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND TRIM(m.memoryKey) IN :keys " +
+           "AND (m.scope IS NULL OR m.scope = 'project')")
+    List<MemoryEntry> findProjectLevelByKeys(@Param("projectId") Long projectId, @Param("keys") java.util.Collection<String> keys);
+
+    /**
+     * 一份项目记忆文件背后那条记忆现在的名称与内容。只取值，不把实体装进会话：
+     * 装进来以后再加锁读到的仍是旧的那份，两处同时保存时后一处会盖掉前一处。
+     */
+    @Query("SELECT m.projectId, m.memoryKey, m.memoryValue FROM MemoryEntry m, MemoryDocument d " +
+           "WHERE d.spaceId = :spaceId AND d.path = :path AND d.deleted = false AND m.uid = d.sourceMemoryUid " +
+           "AND m.projectId IS NOT NULL AND (m.scope IS NULL OR m.scope = 'project')")
+    List<Object[]> findCardSource(@Param("spaceId") String spaceId, @Param("path") String path);
+
+    @Query("SELECT m FROM MemoryEntry m WHERE m.projectId = :projectId AND m.memoryType = 'reference' " +
+           "AND (m.scope IS NULL OR m.scope = 'project')")
+    List<MemoryEntry> findProjectLevelReferences(@Param("projectId") Long projectId);
+
     /** Markdown 文档派生索引与 Git 同步按跨机器稳定 uid 对接。 */
     java.util.Optional<MemoryEntry> findFirstByUid(String uid);
 
