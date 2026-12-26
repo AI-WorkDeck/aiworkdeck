@@ -21,6 +21,7 @@ function loadOptions() {
   const script = SRC.slice(SRC.indexOf('<script>') + 8, SRC.indexOf('</script>'))
     .replace(/import\s*\{[\s\S]*?\}\s*from\s*'@\/services\/api\.js'\s*/, '')
     .replace(/import\s*\{[^}]*\}\s*from\s*'@\/composables\/memoryBrowserState\.mjs'\s*/, '')
+    .replace(/import\s*\{\s*memoryToOpen\s*\}\s*from\s*'@\/composables\/memoryToOpen\.js'\s*/, 'const memoryToOpen = { value: null }\n')
     .replace(/import\s*\{\s*setGlobalOverlay\s*\}\s*from\s*'@\/utils\/overlayState\.js'\s*/, '')
     .replace(/import\s*\{\s*displayServerLabel\s*\}\s*from\s*'@\/utils\/serverLabels\.js'\s*/, '')
     .replace(/export\s+default/, 'return')

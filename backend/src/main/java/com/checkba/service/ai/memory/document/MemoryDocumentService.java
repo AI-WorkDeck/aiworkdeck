@@ -346,6 +346,35 @@ public class MemoryDocumentService {
                 });
     }
 
+    /** 律师点头记下的那些（dev-board#2816 第二步）：每条一份，一句话就是标题。 */
+    public static final String KEPT = "kept/";
+    private static final Pattern KEPT_LINK = Pattern.compile("(?m)^- \\[[^\\n]*]\\(" + KEPT + "[^\\n]*\\n?");
+    private static final int MAX_KEPT = 80;
+
+    /** here：只用在本案的。 */
+    public record Kept(String text, boolean here) {}
+
+    /** 本人在这个案件里要照做的：本案的在前，新的在前。律师在记忆页改过的，以改过的为准。 */
+    public List<Kept> kept(Long userId, Long projectId) {
+        if (userId == null) return List.of();
+        return required(FirstCreate.run(transactions, () -> {
+            List<Kept> out = new ArrayList<>();
+            List<MemorySpaceView> spacesHere = new ArrayList<>(listLocalSpaces(userId, projectId));
+            Collections.reverse(spacesHere);
+            for (MemorySpaceView space : spacesHere) {
+                if (space.id() == null || !space.readable()) continue;
+                requireLocalAccess(userId, space.id(), false);
+                documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.id()).stream()
+                        .filter(d -> d.getPath().startsWith(KEPT))
+                        .sorted(Comparator.comparing(MemoryDocument::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
+                        .map(d -> new Kept(com.checkba.service.ai.memory.MemoryManager.cleanMemoryValue(d.getContent())
+                                .replaceFirst("^#\\s+", "").strip(), "project".equals(space.scope())))
+                        .filter(k -> !k.text().isEmpty()).forEach(out::add);
+            }
+            return out.stream().collect(java.util.stream.Collectors.toMap(Kept::text, k -> k, (a, b) -> a, LinkedHashMap::new)).values().stream().limit(MAX_KEPT).toList();
+        }));
+    }
+
     /** 每轮注入的索引快照；组织列表只请求一次，详细主题文件仍由工具按需读取。 */
     public String contextIndexes(Long userId, Long projectId, int maxChars) {
         return contextIndexes(userId, projectId, maxChars, false);
@@ -366,7 +395,7 @@ public class MemoryDocumentService {
             try {
                 MemoryFileView index = read(userId, space.id(), INDEX_PATH);
                 appendBounded(out, "\n## " + space.label() + " [" + space.scope() + "]\n"
-                        + index.content() + "\n", budget);
+                        + KEPT_LINK.matcher(index.content()).replaceAll("") + "\n", budget); // 那些另有一段给全文
             } catch (MemoryDocumentException ignored) {
                 // 一个共享空间暂时不可达时，用户/项目索引仍应继续注入。
             }
@@ -424,6 +453,7 @@ public class MemoryDocumentService {
     }
 
     private void syncLegacyIndex(MemoryDocument document, MemoryDocumentSpace space, boolean fromLegacyEntry) {
+        if (document.getPath().startsWith(KEPT)) return; // 每轮全文给出，不再从检索里重复一遍
         MemoryEntry entry = legacyEntries.findFirstByUid(document.getSourceMemoryUid()).orElseGet(MemoryEntry::new);
         boolean derived = entry.getId() == null;
         entry.setUid(document.getSourceMemoryUid());

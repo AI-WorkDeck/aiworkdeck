@@ -1,0 +1,214 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// 「以后都这样？」（dev-board#2816）：答完才问，不理它就没了，点了才存；出现时正文不动。
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import zhChat from '../../src/locales/zh-CN/chat.js'
+
+const require = createRequire(import.meta.url)
+const { JSDOM } = require('jsdom')
+const { compileScript, parse } = require('@vue/compiler-sfc')
+const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' })
+for (const key of ['window', 'document', 'Document', 'Element', 'Node', 'HTMLElement', 'SVGElement', 'Event']) globalThis[key] = dom.window[key]
+const Vue = require('vue/dist/vue.cjs.js')
+const { useChatReadingPosition } = await import('../../src/composables/useChatReadingPosition.js') // after the document: it loads vue
+const read = (rel) => readFileSync(new URL('../../src/' + rel, import.meta.url), 'utf8')
+const tick = async () => { for (let i = 0; i < 3; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
+const run = (source, scope) => new Function(...Object.keys(scope), source)(...Object.values(scope))
+
+function setup(answers) {
+  const calls = []
+  const storage = {}
+  const uni = { getStorageSync: (k) => storage[k], setStorageSync: (k, v) => { storage[k] = v } }
+  const api = Object.fromEntries(['requestKeepAsk', 'saveKeepAsk', 'undoKeepAsk'].map((name) => [name, async (...args) => {
+    calls.push([name, ...args])
+    const answer = answers[name]
+    if (answer instanceof Error) throw answer
+    return typeof answer === 'function' ? answer() : answer
+  }]))
+  const useKeepAsk = run(read('composables/useKeepAsk.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn useKeepAsk',
+    { ref: Vue.ref, watch: Vue.watch, onBeforeUnmount: () => {}, uni, ...api })
+  const conversationId = Vue.ref('c1')
+  const project = Vue.ref(1)
+  const streaming = Vue.ref(false)
+  const held = []
+  const keep = useKeepAsk({ conversationId, projectId: () => project.value, streaming, hold: (add) => { held.push(1); add() } })
+  return { ...keep, conversationId, project, streaming, calls, held, answers }
+}
+const TWO = { lines: [{ text: '写函一律用“贵公司”', here: false }, { text: '给青砚的函不写“违约”', here: true }], allMatters: false, saved: [] }
+const names = (calls) => calls.map((c) => c[0])
+
+test('every line is ticked, the scope is this matter, and nothing is saved by itself', async () => {
+  const k = setup({ requestKeepAsk: TWO })
+  await k.finished()
+  assert.deepEqual(k.ask.value.lines.map((l) => l.on), [true, true])
+  assert.equal(k.ask.value.all, false)
+  assert.equal(k.held.length, 1, 'shown without moving the text')
+  // The next message is sent: it goes away, and only the question itself was ever requested.
+  k.streaming.value = true
+  await tick()
+  assert.equal(k.ask.value, null)
+  assert.deepEqual(names(k.calls), ['requestKeepAsk'])
+})
+
+test('another conversation or matter: it goes away, also when the answer comes late', async () => {
+  const k = setup({ requestKeepAsk: TWO })
+  await k.finished()
+  k.conversationId.value = 'c2'; await tick()
+  assert.equal(k.ask.value, null)
+  let answer
+  k.answers.requestKeepAsk = () => new Promise((r) => { answer = r })
+  const asking = k.finished()
+  k.conversationId.value = 'c3'; await tick()
+  answer(TWO); await asking
+  assert.equal(k.ask.value, null)
+})
+
+test('Remember saves the ticked lines as changed, with the chosen scope; Undo takes them back', async () => {
+  const saved = [{ space: 'project', path: 'kept/a.md', revision: 1 }]
+  const k = setup({ requestKeepAsk: TWO, saveKeepAsk: { saved }, undoKeepAsk: { ok: true } })
+  await k.finished()
+  k.ask.value.lines[0].on = false
+  k.ask.value.lines[1].text = ' 给青砚的函写“未履行” '
+  k.ask.value.all = true
+  await k.save()
+  assert.deepEqual(k.calls.at(-1), ['saveKeepAsk', 'c1', { lines: [{ text: '给青砚的函写“未履行”', here: true, edited: true }], allMatters: true }])
+  assert.equal(k.ask.value.state, 'saved')
+  assert.equal(k.ask.value.count, 1)
+  assert.equal(k.ask.value.here, 1, 'all matters was chosen, one line stays in this one')
+  await k.undo()
+  assert.deepEqual(k.calls.at(-1), ['undoKeepAsk', 'c1', saved])
+  assert.equal(k.ask.value, null)
+})
+
+test('not saved: it says so, keeps what was changed and can be tried again', async () => {
+  const k = setup({ requestKeepAsk: TWO, saveKeepAsk: new Error('offline') })
+  await k.finished()
+  k.ask.value.lines[0].text = '改过的'
+  await k.save()
+  assert.equal(k.ask.value.state, 'failed')
+  assert.equal(k.ask.value.lines[0].text, '改过的')
+  k.answers.saveKeepAsk = { saved: [{ space: 'project', path: 'kept/a.md', revision: 1 }] }
+  await k.save()
+  assert.equal(k.ask.value.state, 'saved')
+})
+
+test('Not now: the same line is not asked again in this matter, but it is in another one', async () => {
+  const k = setup({ requestKeepAsk: { ...TWO, lines: [TWO.lines[0]] } })
+  await k.finished()
+  k.skip()
+  assert.equal(k.ask.value, null)
+  k.answers.requestKeepAsk = { ...TWO, lines: [{ text: '写函一律用「贵公司」。', here: false }] }
+  await k.finished()
+  assert.equal(k.ask.value, null)
+  k.project.value = 2; await tick()
+  await k.finished()
+  assert.equal(k.ask.value.lines.length, 1)
+  assert.deepEqual([...new Set(names(k.calls))], ['requestKeepAsk'])
+})
+
+test('no question, or the question fails: nothing is shown', async () => {
+  const k = setup({ requestKeepAsk: {} })
+  await k.finished(); assert.equal(k.ask.value, null)
+  k.answers.requestKeepAsk = new Error('timeout')
+  await k.finished(); assert.equal(k.ask.value, null)
+})
+
+test('nothing could be kept: one line says so, without a question', async () => {
+  const k = setup({ requestKeepAsk: { lines: [], allMatters: false, saved: [], none: true } })
+  await k.finished()
+  assert.equal(k.ask.value.state, 'none')
+  const m = mountKeep(k.ask.value); await tick()
+  assert.equal(m.host.textContent.trim(), zhChat.keepNone)
+  assert.equal(m.host.querySelectorAll('button').length, 0)
+  m.close()
+})
+
+test('the lawyer said all matters: saved at once, only the saved line; not when already gone', async () => {
+  const direct = { lines: [TWO.lines[0]], allMatters: true, direct: true }
+  const k = setup({ requestKeepAsk: direct, saveKeepAsk: { saved: [{ space: 'user', path: 'kept/b.md', revision: 1 }] } })
+  await k.finished()
+  assert.deepEqual(k.calls.at(-1), ['saveKeepAsk', 'c1', { lines: [{ text: TWO.lines[0].text, here: false, edited: false }], allMatters: true }])
+  assert.equal(k.ask.value.state, 'saved')
+  k.answers.saveKeepAsk = new Error('offline')
+  await k.finished()
+  assert.equal(k.ask.value.state, 'failed')
+  assert.equal(k.ask.value.lines.length, 1)
+  // The next message was sent before the answer came: nothing is saved behind the lawyer's back.
+  let answer; k.answers.requestKeepAsk = () => new Promise((r) => { answer = r })
+  const before = k.calls.filter((c) => c[0] === 'saveKeepAsk').length
+  const asking = k.finished(); k.streaming.value = true; await tick(); answer(direct); await asking
+  assert.equal(k.calls.filter((c) => c[0] === 'saveKeepAsk').length, before)
+})
+
+test('adding it below the answer does not scroll; following goes on when it fits', async () => {
+  globalThis.requestAnimationFrame = (f) => setImmediate(f)
+  const list = { scrollHeight: 1000, clientHeight: 400, scrollTop: 600, querySelector: () => null, getBoundingClientRect: () => ({ top: 0, bottom: 400 }) }
+  const p = useChatReadingPosition(Vue.ref(list), Vue.ref(null))
+  p.addWithoutMoving(() => { list.scrollHeight = 1160 }); await tick()
+  assert.equal(list.scrollTop, 600)
+  assert.equal(p.followLatest.value, false, 'the button below leads to it')
+  const short = { ...list, scrollHeight: 300, scrollTop: 0 }
+  const q = useChatReadingPosition(Vue.ref(short), Vue.ref(null))
+  q.addWithoutMoving(() => { short.scrollHeight = 390 }); await tick()
+  assert.equal(short.scrollTop, 0)
+  assert.equal(q.followLatest.value, true)
+})
+
+function mountKeep(ask) {
+  const { descriptor } = parse(read('components/AgentMessage/KeepAsk.vue'))
+  const compiled = compileScript(descriptor, { id: 'keep', inlineTemplate: true }).content
+  const component = run(compiled.replace(/^import \{([^}]*)\} from ['"]vue['"]$/gm, (_, n) => `const {${n.replace(/ as /g, ': ')}} = Vue`).replace('export default', 'return'), { Vue })
+  const events = []
+  const host = document.body.appendChild(document.createElement('div'))
+  const state = Vue.reactive(ask)
+  const app = Vue.createApp({ components: { KeepAsk: component }, setup: () => ({ state, on: (e) => events.push(e) }),
+    template: `<KeepAsk :ask="state" @save="on('save')" @skip="on('skip')" @undo="on('undo')" @view="on('view')" />` })
+  app.config.globalProperties.$t = (key, p = {}) => zhChat[key.split('.')[1]].replace(/\{(\w+)\}/g, (_, n) => p[n])
+  app.mount(host)
+  return { host, state, events, close: () => { app.unmount(); host.remove() } }
+}
+const question = () => ({ state: 'ask', all: false, saved: [], count: 0, lines: TWO.lines.map((l) => ({ ...l, on: true })) })
+
+test('the lines can be changed and unticked; a line of this matter says so when all matters is chosen', async () => {
+  const m = mountKeep(question())
+  await tick()
+  assert.equal(document.activeElement, document.body, 'it does not take the cursor')
+  const [first, second] = m.host.querySelectorAll('textarea')
+  assert.equal(first.value, '写函一律用“贵公司”')
+  first.value = '写函用“贵方”'; first.dispatchEvent(new window.Event('input'))
+  assert.equal(m.state.lines[0].text, '写函用“贵方”')
+  assert.ok(!m.host.textContent.includes(zhChat.keepOnlyHere))
+  m.host.querySelectorAll('[aria-pressed]')[1].click(); await tick()
+  assert.equal(m.state.all, true)
+  assert.ok(second.parentElement.textContent.includes(zhChat.keepOnlyHere))
+  for (const box of m.host.querySelectorAll('input')) { box.checked = false; box.dispatchEvent(new window.Event('change')) }
+  await tick()
+  const [skip, save] = [...m.host.querySelectorAll('button')].slice(-2)
+  assert.equal(save.disabled, true, 'nothing ticked, nothing to save')
+  skip.click()
+  assert.deepEqual(m.events, ['skip'])
+  m.close()
+})
+
+test('only lines of this matter: no choice of scope; saved: one line with View and Undo', async () => {
+  const ask = question(); ask.lines = [ask.lines[1]]
+  const m = mountKeep(ask); await tick()
+  assert.equal(m.host.querySelectorAll('[aria-pressed]').length, 0)
+  Object.assign(m.state, { state: 'saved', count: 1, saved: [{}] }); await tick()
+  assert.equal(m.host.textContent.replace(/\s+/g, ' ').trim(), '已记住 1 条查看撤销')
+  m.state.here = 1; await tick()
+  assert.ok(m.host.textContent.includes(zhChat.keepOnlyHere + ' 1'))
+  m.host.querySelectorAll('button').forEach((b) => b.click())
+  assert.deepEqual(m.events, ['view', 'undo'])
+  m.close()
+})
+
+test('the chat asks only when the turn says so, and then makes no other suggestion', () => {
+  const chat = read('components/ChatInterface.vue')
+  assert.match(chat, /onTurnFinished\(\(end\) => \(end\?\.keepAsk \? keepFinished\(\) : suggestAfterTurn\?\.\(\)\)\)/)
+  assert.match(chat, /<KeepAsk v-if="keepAsk && index === bubbles\.length - 1 && !isStreaming"/)
+  assert.match(read('composables/useAgentStream.js'), /turnFinishedHandler\.value\?\.\(JSON\.parse\(dataStr\)\)/)
+})

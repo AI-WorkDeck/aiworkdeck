@@ -521,6 +521,9 @@
                       @click="retryMissingPages(msg)" @keydown.enter="retryMissingPages(msg)">{{ msg.pptRetry.state === 'running' ? $t('chat.pptRetryRunning') : $t('chat.pptRetryMissing') }}</text>
                 <text v-if="msg.pptRetry.error" class="ppt-retry-error">{{ $t('chat.pptRetryStartFailed', { message: msg.pptRetry.error }) }}</text>
              </view>
+             <!-- 说了「以后都这样」：答完问一句要不要记（dev-board#2816）。只跟着最后一条，不进历史 -->
+             <KeepAsk v-if="keepAsk && index === bubbles.length - 1 && !isStreaming" :ask="keepAsk"
+                      @save="saveKeep" @skip="skipKeep" @undo="undoKeep" @view="viewKept" />
              <!-- 撤销本次 AI 修改（用户控制 3/4）：只挂在最后一条、改过文档且快照仍在的气泡下 -->
              <view v-if="showRunUndo(msg, index)" class="run-undo-row">
                 <text v-if="runUndo.state === 'done'" class="run-undo-done">{{ $t('chat.undoRunDoneLabel') }}</text>
@@ -545,7 +548,7 @@
     <view v-if="bubbles.length" class="return-to-latest">
       <view v-if="attentionNotice || !followLatest" class="locator-row">
         <button v-if="attentionNotice" class="attention-locator" @click="jumpToAttention">{{ $t(attentionNotice.key, { n: attentionNotice.n }) }}</button>
-        <button v-if="!followLatest" class="back-to-latest" @click="scrollToBottom">{{ $t('chat.activityBackToLatest') }} ↓</button>
+        <button v-if="!followLatest" class="back-to-latest" @click="scrollToBottom">{{ $t(keepAsk && keepAsk.lines.length && keepAsk.state !== 'saved' ? 'chat.keepTitle' : 'chat.activityBackToLatest') }} ↓</button>
       </view>
     </view>
 
@@ -1110,6 +1113,9 @@ import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
 import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
+import { useKeepAsk } from '@/composables/useKeepAsk.js'
+import { memoryToOpen } from '@/composables/memoryToOpen.js'
+import KeepAsk from './AgentMessage/KeepAsk.vue'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
 import ReviewResultCard from './chat/ReviewResultCard.vue'
@@ -1172,7 +1178,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, KeepAsk, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1745,7 +1751,7 @@ export default {
       // 自动贴底还没执行，不挡住的话浮条会闪一下再自己消失。
       attentionOffscreen.value = !followLatest.value && !!target && isMessageOffscreen({ index: target.index, target: 'attention' })
     }
-    const { followLatest, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen } =
+    const { followLatest, addWithoutMoving, handleMessageScroll, scrollToBottom, navigateToMessage, isMessageOffscreen } =
       useChatReadingPosition(messageList, messageContent, () => syncAttentionLocator())
     watch(attentionTarget, syncAttentionLocator, { flush: 'post' })
     const attentionNotice = computed(() => {
@@ -4431,11 +4437,18 @@ export default {
       }
     }
 
+    const { ask: keepAsk, finished: keepFinished, save: saveKeep, skip: skipKeep, undo: undoKeep } = useKeepAsk({
+      conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving,
+    })
+    const viewKept = (file) => { memoryToOpen.value = { scope: file.space, path: file.path }; emit('open-settings', { nav: 'memory' }) }
+    let suggestAfterTurn = null
+    // 一轮最多问一件事：要问「以后都这样」时，不再给下一句建议
+    onTurnFinished((end) => (end?.keepAsk ? keepFinished() : suggestAfterTurn?.()))
     const chatSuggestions = useChatSuggestions({
       conversationId: currentConversationId, modelId: currentModelId,
       projectId: () => props.projectId, activeFileId: () => props.activeTab?.id,
       input: richInput, inputPrompt, streaming: isStreaming, readOnly: () => props.externalReadOnly,
-      identity: decisionAssistIdentity, onFinished: onTurnFinished,
+      identity: decisionAssistIdentity, onFinished: (run) => { suggestAfterTurn = run },
       runId: () => tokenUsage.value && tokenUsage.value.runId,
     })
     const suggestionEnabled = chatSuggestions.enabled
@@ -5755,7 +5768,7 @@ export default {
        inputPrompt,
        richInput,
        decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
-       chatSuggestions, suggestionEnabled, visibleSuggestion,
+       chatSuggestions, suggestionEnabled, visibleSuggestion, keepAsk, saveKeep, skipKeep, undoKeep, viewKept,
        followUpMode,
        toggleFollowUpMode,
        pendingInbox,

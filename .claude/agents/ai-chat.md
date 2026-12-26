@@ -23,6 +23,15 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - **没有来源的老行**：0.38.2 及以前由对话抽取写的当事人、金额、「日期N」、只有《…》第…条的法规，以及 `update_project_info` 写的几栏，没有来源可对，保留。往卡上新增写入者时，要么同时有来源记忆，要么在 `CoreCard.current` 里说明，否则读的时候会被滤掉。
 - 回归 `MemoryStaysInItsMatterTest`（真 H2）、`HarnessEvolutionServiceTest`。
 
+## 先问，点了才记：「以后都这样」（dev-board#2816 第二步，2026-12-26）
+- **什么时候问**：只在桌面端的案件对话（`KeepAskService.asksIn`：随手对话、独立文件、助理工作区、Word / WPS、网页都不问），律师自己的话（`opinionInstructions`：提问卡之前那句、这一轮、插话，重启后也在；续写时加上被打断的那条）过了 `keep/KeepRequest`。「要求记住」「以后都照这样」由 `assistant/RememberForm` 的 `asks` / `wishesForLater` 判断，和助理对话是**同一处**，别在这边另写词表；`KeepRequest` 只去掉案件对话里不该问的（问句、引文、「来函如下」、团队规矩、交办、要别人记的）。改规则先跑 `keep-ask-sentences.json`：`quiet` 里一句都不许带出问题。
+- **流程**：轮次正常结束时编排器 `turnEnded` 登记并在 `bubble_end` 带 `"keepAsk":true`；前端据此 `POST /api/ai/keep/{conv}`（一轮只问一次，另发一次小请求把话拆成一条一句），点「记住」走 `/save`，「撤销」走 `/undo`。没点的只在内存里，发下一条、切走就没了。律师说了「所有案件」且没有本案内容的回 `direct`，前端接着就存，只出「已记住」一行（人已发下一条就不存）。
+- **存在哪**：记忆页上 `kept/` 里一条一份，标题就是那句话。选「所有案件」时，带本案名称、金额、日期、编号的，以及问的时候已标「只用在本案」的（`Line.here`，**模型认得出、程序认不出的人名靠它**，保存时必须带回来），仍只存本案。改过的字重新查名称；要用在所有案件的再请模型看一眼，看不成就留在本案。
+- **怎么给模型**：`MemoryDocumentService.kept` 每轮全文挂在**用户消息末位**（放在 system 易变段里小模型会漏）；`kept/` 不进索引注入，也不写 `memory_entry` 副本，免得给两遍。交办运行也给；助理对话不给。
+- **这一轮模型不存**：`keepRefusal` 拦下 `save_memory` / `memory_write` / `memory_edit`（team / firm 照旧），程序也不自学；别的轮次，模型也不能自己往个人记忆里写。中途插话不再含「以后」时，自学照旧（只留本案）。
+- **贴回改过的稿、只说「照我改的来」**：不从稿子里猜（实测猜不准）；拆不出时回 `none`，界面出一行「没有记下」，因为回答里可能说了「都记下了」。
+- **界面**（`AgentMessage/KeepAsk.vue` + `useKeepAsk.js`）：`addWithoutMoving` 保证出现时正文不动，落在视口外时「回到最新」那颗按钮换成问题的标题；问的这一轮不再出下一句建议。样式里不能写 `button` 选择器（uni 会改名成 `uni-button`），原生按钮按类名写。
+
 ## 团队知识库自动检索与团队记忆（A3，2026-12-06，dev-board#1998 / #1996 / #1992）
 - 每轮 `ContextAssemblerService` 扇出 `VaultKnowledgeService.contextBlock(userPrompt)`，写进 volatile 段：本机有知识库时提醒可查 + 引用规则（`[[笔记名]]`、末尾「参考团队知识库：…」）+ 最多 3 段相关摘录。`vault_search`/`vault_read` 由组件 `isAvailable()` 控制下发、编排器每轮补（`ALWAYS_VAULT_TOOLS`），Ask/Plan 可用。细节见 team-vault.md「AI 检索」。
 - 团队记忆总表在本机同步时由 `VaultMemoryGateway` 现算（之前 `AI Memory/remember.md` 不存在，读 404，团队记忆从没进过上下文）。`save_memory(scope=team|firm)` 写共享记忆；两份基底 prompt 的写入判据里有「团队规矩 → scope=team」一条。

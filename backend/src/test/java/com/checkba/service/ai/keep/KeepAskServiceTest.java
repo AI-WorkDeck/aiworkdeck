@@ -1,0 +1,334 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package com.checkba.service.ai.keep;
+
+import com.checkba.model.entity.Project;
+import com.checkba.model.entity.ProjectAiMessage;
+import com.checkba.repository.ProjectRepository;
+import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectMemberService;
+import com.checkba.service.ai.AgentRunStateService;
+import com.checkba.service.ai.ChatModelFactory;
+import com.checkba.service.ai.ClientCapabilityService;
+import com.checkba.service.ai.TokenUsageService;
+import com.checkba.service.ai.memory.MatterNames;
+import com.checkba.service.ai.memory.document.MemoryDocumentService;
+import com.checkba.service.ai.memory.document.MemoryOrganizationGateway;
+import com.checkba.service.ai.memory.document.MemorySpaceView;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import dev.langchain4j.model.output.Response;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.context.annotation.Import;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/** dev-board#2816 第二步：先问，点了才存。真 H2，不套外层事务。 */
+@DataJpaTest(properties = {"spring.jpa.database-platform=org.hibernate.dialect.H2Dialect", "security.local-mode=true"})
+@Import({MemoryDocumentService.class, MatterNames.class, KeepAskService.class, ClientCapabilityService.class})
+@Transactional(propagation = Propagation.NOT_SUPPORTED)
+class KeepAskServiceTest {
+
+    private static final AtomicLong USERS = new AtomicLong(28160);
+
+    @Autowired private KeepAskService service;
+    @SpyBean private MemoryDocumentService pages;
+    @Autowired private ProjectRepository projects;
+    @Autowired private ClientCapabilityService clients;
+    @MockBean private ProjectAiMessageService messages;
+    @MockBean private ProjectMemberService members;
+    @MockBean private AgentRunStateService runs;
+    @MockBean private ChatModelFactory models;
+    @MockBean private TokenUsageService usage;
+    @MockBean private MemoryOrganizationGateway organizations;
+
+    private final ChatLanguageModel model = mock(ChatLanguageModel.class);
+    private Long user;
+    private Project matter;
+    private Project other;
+
+    @BeforeEach
+    void aLawyerWithTwoMatters() {
+        when(organizations.listSpaces(anyLong())).thenReturn(List.of());
+        when(members.hasReadPermission(any(), any())).thenReturn(true);
+        when(members.hasWritePermission(any(), any())).thenReturn(true);
+        user = USERS.incrementAndGet();
+        matter = project("青砚文化诉前沟通（远帆印务）", "BLANK");
+        other = project("白石餐饮租赁合同审阅", "BLANK");
+        when(messages.canUseConversation("c", user)).thenReturn(true);
+        history(message("ASSISTANT", "好的。"));
+        when(runs.turnModel("c")).thenReturn("ran");
+        when(models.suggestionModelId(null, "ran")).thenReturn("ran");
+        when(models.resolveEffectiveModelId("ran")).thenReturn("ran");
+        when(models.getChatModel(eq("ran"), any(Duration.class), anyInt())).thenReturn(model);
+    }
+
+    // ---- 问 ----
+
+    @Test
+    void theQuestionIsAskedOnceAndNothingIsStored() {
+        splits("{\"text\":\"写函一律用“贵公司”。\",\"names\":[],\"fact\":false}", "{\"text\":\"给青砚的函不写“违约”\",\"names\":[],\"fact\":false}", "{\"text\":\"首期款为 61,000 元\",\"names\":[],\"fact\":false}", "{\"text\":\"先发给赵一看\",\"names\":[\"赵一\"],\"fact\":false}");
+        said("以后写函都用贵公司");
+
+        KeepAskService.Question q = service.question(user, "c");
+
+        assertEquals(List.of("写函一律用“贵公司”", "给青砚的函不写“违约”", "首期款为 61,000 元", "先发给赵一看"), q.lines().stream().map(KeepAskService.Line::text).toList());
+        assertEquals(List.of(false, true, true, true), q.lines().stream().map(KeepAskService.Line::here).toList());
+        assertFalse(q.allMatters() || q.none());
+        assertFalse(q.direct());
+        assertEquals(0, stored(), "nothing is stored before the lawyer says yes");
+        assertNull(service.question(user, "c"), "one question for one turn");
+        verify(models, times(1)).getChatModel(any(), any(), any());
+    }
+
+    @Test
+    void anExampleInALineDoesNotTieItToTheMatter() {
+        splits("{\"text\":\"金额后面用括号写上大写，例如：10,000 元（壹万元整）\",\"names\":[\"10,000 元\"],\"fact\":false}");
+        said("以后金额都写上大写");
+        assertFalse(service.question(user, "c").lines().get(0).here());
+    }
+
+    @Test
+    void aNewMessageEndsTheQuestion() {
+        said("以后写函都用贵公司");
+        service.turnStarted("c");
+        assertNull(service.question(user, "c"));
+        verifyNoInteractions(models);
+    }
+
+    @Test
+    void whatIsAlreadyKeptIsNotAskedAgain() {
+        service.save(user, "c", lines("写函一律用“贵公司”"), false);
+        splits("{\"text\":\"写函一律用「贵公司」。\",\"names\":[],\"fact\":false}");
+        said("以后写函都用贵公司");
+        assertNull(service.question(user, "c"));
+    }
+
+    /** 没有一条拆得出来、或没拆成：什么都没存，也要说一声，回答里可能说了「记下了」。 */
+    @Test
+    void whenThereIsNothingToKeepTheLawyerIsTold() {
+        for (String answer : List.of("{\"items\":[]}", "{\"items\":[{", "")) {
+            when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from(answer)));
+            said("以后都照我改的来");
+            assertTrue(service.question(user, "c").none(), answer);
+        }
+        when(model.generate(any(ChatMessage[].class))).thenThrow(new RuntimeException("timeout"));
+        said("以后写函都用贵公司");
+        assertTrue(service.question(user, "c").none());
+        assertEquals(0, stored());
+    }
+
+    @Test
+    void aFactOfThisMatterStaysHereEvenWithoutAName() {
+        splits("{\"text\":\"对方已经同意分期付款\",\"names\":[],\"fact\":true}");
+        said("记住，对方已经同意分期付款");
+        assertTrue(service.question(user, "c").lines().get(0).here());
+    }
+
+    /** 贴回来的稿只是材料：拿去拆的只有律师自己说的话。 */
+    @Test
+    void aPastedDraftIsNotReadForHabits() {
+        splits("{\"text\":\"写函一律用“贵公司”\",\"names\":[],\"fact\":false}");
+        said("以后写函都用“贵公司”：\n<我改的稿>\n钱桉经理：请于三日内付款。\n</我改的稿>");
+        assertNotNull(service.question(user, "c"));
+        assertTrue(sent().contains("以后写函都用“贵公司”"));
+        assertFalse(sent().contains("钱桉"), sent());
+    }
+
+    // ---- 所有案件 ----
+
+    @Test
+    void theLawyerWhoSaidAllMattersIsNotAsked() {
+        splits("{\"text\":\"写函一律用“贵公司”\",\"names\":[],\"fact\":false}");
+        said("以后所有案件写函都用贵公司");
+        KeepAskService.Question q = service.question(user, "c");
+        assertTrue(q.direct() && q.allMatters());
+        assertEquals(0, stored(), "the app saves it at once, but only while the lawyer is still there");
+
+        List<KeepAskService.Saved> saved = service.save(user, "c", lines("写函一律用“贵公司”"), true).saved();
+        assertEquals(List.of("写函一律用“贵公司”"), here(other));
+        service.undo(user, "c", saved);
+        assertEquals(List.of(), here(other));
+        service.undo(user, "c", saved); // a second try after a half-finished one ends well
+    }
+
+    @Test
+    void keptHereIsNotKeptForAllMatters() {
+        service.save(user, "c", lines("写函一律用“贵公司”"), false);
+        splits("{\"text\":\"写函一律用“贵公司”\",\"names\":[],\"fact\":false}");
+        said("以后所有案件写函都用贵公司");
+        assertTrue(service.question(user, "c").direct());
+        service.save(user, "c", lines("写函一律用“贵公司”"), true);
+        assertEquals(List.of("写函一律用“贵公司”"), here(matter), "given to the model once");
+        assertEquals(1, here(other).size());
+    }
+
+    @Test
+    void allMattersWithSomethingOfThisMatterIsAsked() {
+        splits("{\"text\":\"写函一律用“贵公司”\",\"names\":[],\"fact\":false}", "{\"text\":\"给青砚的函不写“违约”\",\"names\":[],\"fact\":false}");
+        said("以后所有案件写函都用贵公司，给青砚的函不写违约");
+        KeepAskService.Question q = service.question(user, "c");
+        assertEquals(2, q.lines().size());
+        assertTrue(q.allMatters());
+        assertEquals(0, stored());
+    }
+
+    // ---- 存 ----
+
+    @Test
+    void thisMatterMeansThisMatter() {
+        service.save(user, "c", lines("写函一律用“贵公司”"), false);
+        assertEquals(List.of("写函一律用“贵公司”"), here(matter));
+        assertEquals(List.of(), here(other));
+    }
+
+    /** 改过的字算数，本案的名称按改过的字重新查。 */
+    @Test
+    void theChangedTextCountsAndIsCheckedAgain() {
+        List<KeepAskService.Saved> saved = service.save(user, "c", lines("金额写上大写", "写给远帆印务的函用“贵公司”", " 日期写成\n2026年3月5日 "), true).saved();
+        assertEquals(List.of("user", "project", "project"), saved.stream().map(KeepAskService.Saved::space).toList());
+        assertEquals(List.of("金额写上大写"), here(other));
+        assertEquals(3, here(matter).size());
+        assertTrue(here(matter).contains("日期写成 2026年3月5日"));
+    }
+
+    /** 换成了谁，程序不认得，模型认得：问的时候写明只用在本案的，存的时候也只在本案。 */
+    @Test
+    void whatWasShownAsThisMatterOnlyStaysThere() {
+        splits("{\"text\":\"收件人写沈渔\",\"names\":[\"沈渔\"],\"fact\":false}");
+        said("以后收件人都写沈渔");
+        assertTrue(service.question(user, "c").lines().get(0).here());
+        service.save(user, "c", List.of(new KeepAskService.Choice("收件人写沈渔经理", true, true)), true);
+        assertEquals(List.of("收件人写沈渔经理"), here(matter));
+        assertEquals(List.of(), here(other));
+    }
+
+    /** 律师改了字、又选了所有案件：再请模型看一眼；它认出本案的人，或看不成，就只留在本案。 */
+    @Test
+    void aChangedLineIsReadAgainBeforeItGoesToAllMatters() {
+        List<KeepAskService.Choice> changed = List.of(new KeepAskService.Choice("写给胡敏的函用“贵方”", false, true), new KeepAskService.Choice("函里金额写上大写", false, true));
+        splits("{\"text\":\"写给胡敏的函用“贵方”\",\"names\":[\"胡敏\"],\"fact\":false}", "{\"text\":\"函里金额写上大写\",\"names\":[],\"fact\":false}");
+        service.save(user, "c", changed, true);
+        assertEquals(List.of("函里金额写上大写"), here(other));
+
+        when(model.generate(any(ChatMessage[].class))).thenThrow(new RuntimeException("timeout"));
+        service.save(user, "c", List.of(new KeepAskService.Choice("写给胡敏的函要短", false, true)), true);
+        assertFalse(here(other).contains("写给胡敏的函要短"));
+        assertTrue(here(matter).contains("写给胡敏的函要短"));
+    }
+
+    @Test
+    void allOrNothing() {
+        doAnswer(call -> {
+            if (call.getArgument(3).toString().contains("第二条")) throw new IllegalStateException("disk full");
+            return call.callRealMethod();
+        }).when(pages).write(any(), any(), any(), any(), anyLong());
+        assertThrows(IllegalStateException.class, () -> service.save(user, "c", lines("第一条", "第二条"), false));
+        assertEquals(List.of(), here(matter));
+    }
+
+    @Test
+    void undoTakesBackOnlyWhatWasSavedHere() {
+        String space = pages.listSpaces(user, matter.getId()).stream().filter(s -> "project".equals(s.scope())).map(MemorySpaceView::id).findFirst().orElseThrow();
+        var own = pages.write(user, space, "notes.md", "# 自己写的\n", 0);
+        service.undo(user, "c", List.of(new KeepAskService.Saved("project", own.path(), own.revision())));
+        assertEquals("# 自己写的", pages.read(user, space, "notes.md").content().strip());
+    }
+
+    /** 记忆页上改了、删了，下一轮就照改过的。 */
+    @Test
+    void whatIsChangedOnTheMemoryPageCounts() {
+        KeepAskService.Saved saved = service.save(user, "c", lines("写函一律用“贵公司”"), false).saved().get(0);
+        String space = pages.listSpaces(user, matter.getId()).stream().filter(s -> "project".equals(s.scope())).map(MemorySpaceView::id).findFirst().orElseThrow();
+        var changed = pages.write(user, space, saved.path(), "# 写函一律用“贵方”\n", saved.revision());
+        assertEquals(List.of("写函一律用“贵方”"), here(matter));
+        assertFalse(pages.contextIndexes(user, matter.getId(), 9000).contains(MemoryDocumentService.KEPT), "given in full elsewhere, not in the index");
+        pages.delete(user, space, changed.path(), changed.revision());
+        assertEquals(List.of(), here(matter));
+    }
+
+    // ---- 谁、在哪里 ----
+
+    @Test
+    void someoneElseGetsNothing() {
+        assertThrows(ResponseStatusException.class, () -> service.save(null, "c", lines("一条"), false));
+        assertThrows(ResponseStatusException.class, () -> service.save(user + 5000, "c", lines("一条"), false));
+        assertThrows(ResponseStatusException.class, () -> service.save(user, "c", lines(" "), false));
+        when(members.hasWritePermission(any(), any())).thenReturn(false);
+        assertThrows(ResponseStatusException.class, () -> service.save(user, "c", lines("一条"), false));
+        assertEquals(0, stored());
+    }
+
+    @Test
+    void onlyInAMatterAndOnlyInTheDesktopApp() {
+        assertTrue(service.asksIn(matter.getId(), "c"));
+        assertFalse(service.asksIn(null, "c"));
+        assertFalse(service.asksIn(project("临时对话", "SCRATCH").getId(), "c"));
+        clients.record("word", "office", "word");
+        assertFalse(service.asksIn(matter.getId(), "word"));
+        clients.markWebClient("web");
+        assertFalse(service.asksIn(matter.getId(), "web"));
+    }
+
+    private static List<KeepAskService.Choice> lines(String... texts) {
+        return java.util.Arrays.stream(texts).map(t -> new KeepAskService.Choice(t, false, false)).toList();
+    }
+
+    private void said(String text) {
+        service.turnEnded("c", user, matter.getId(), null, List.of(text));
+    }
+
+    private void splits(String... items) {
+        when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("```json\n{\"items\":[" + String.join(",", items) + "]}\n```")));
+    }
+
+    private String sent() {
+        return mockingDetails(model).getInvocations().stream().flatMap(i -> java.util.Arrays.stream(i.getArguments())).map(String::valueOf).reduce("", String::concat);
+    }
+
+    private List<String> here(Project p) {
+        return pages.kept(user, p.getId()).stream().map(MemoryDocumentService.Kept::text).toList();
+    }
+
+    private long stored() {
+        return here(matter).size() + here(other).size();
+    }
+
+    private void history(ProjectAiMessage... all) {
+        when(messages.listByConversationIdPage(eq("c"), isNull(), anyInt()))
+                .thenAnswer(i -> List.of(all).subList(Math.max(0, all.length - i.<Integer>getArgument(2)), all.length));
+    }
+
+    private ProjectAiMessage message(String role, String text) {
+        ProjectAiMessage m = new ProjectAiMessage();
+        m.setRole(role);
+        m.setContent(text);
+        m.setProjectId(matter.getId());
+        return m;
+    }
+
+    private Project project(String name, String type) {
+        Project p = new Project();
+        p.setName(name);
+        p.setProjectType(type);
+        p.setUserId(user);
+        p.setListedCompanyName("");
+        p.setTargetCompanyName("");
+        return projects.saveAndFlush(p);
+    }
+}

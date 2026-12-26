@@ -2183,7 +2183,7 @@ export function useAgentStream() {
             isStreaming.value = false
             roundSettled = true
             // Live terminal event only: history/recovery must not trigger paid suggestion generation.
-            if (evt === 'bubble_end' && agentRunStatus.value === 'FINISHED' && JSON.parse(dataStr).status === 'finished') turnFinishedHandler.value?.()
+            if (evt === 'bubble_end' && agentRunStatus.value === 'FINISHED' && JSON.parse(dataStr).status === 'finished') turnFinishedHandler.value?.(JSON.parse(dataStr))
         }
 
         // heartbeat 与三个后台任务事件已在气泡守卫之前处理（见上）

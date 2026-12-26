@@ -591,6 +591,19 @@ export function requestChatSuggestion(conversationId, modelId, runId = null) {
   return request({ url: '/api/ai/suggestions', method: 'POST', data: { conversationId, modelId, ...(runId ? { runId } : {}) }, timeout: 20000, logBody: false, accountPrompt: false });
 }
 
+/** 「以后都这样」：刚答完的一轮要问律师哪几条（dev-board#2816）；没有要问的回 {}。 */
+export function requestKeepAsk(conversationId) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}`, method: 'POST', timeout: 40000, logBody: false, accountPrompt: false });
+}
+
+export function saveKeepAsk(conversationId, data) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}/save`, method: 'POST', data, timeout: 40000, logBody: false });
+}
+
+export function undoKeepAsk(conversationId, saved) {
+  return request({ url: `/api/ai/keep/${encodeURIComponent(conversationId)}/undo`, method: 'POST', data: { saved }, logBody: false });
+}
+
 export function recordChatSuggestionFeedback(id, feedback) {
   return request({ url: `/api/ai/suggestions/${encodeURIComponent(id)}/feedback`, method: 'POST', data: feedback, logBody: false, accountPrompt: false });
 }
