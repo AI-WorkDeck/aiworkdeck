@@ -142,14 +142,14 @@
                   :placeholder="$t('admin.ownAi.customAuxPlaceholder')"
                   @input="e => { customAuxModelDraft = (e && e.target ? e.target.value : '') || '' }"
                 />
-                <button
+                <component :is="'button'"
                   type="button"
                   class="own-ai-save-model-btn"
                   :disabled="modelSaving || !customModelDraft.trim()"
                   @tap="onSaveCustomModels"
                 >
                   {{ modelSaving ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
-                </button>
+                </component>
               </view>
             </view>
           </view>
@@ -797,15 +797,12 @@ export default {
   border: 1px solid var(--awd-accent);
   background: var(--awd-accent);
   color: var(--awd-text-on-accent);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 28px;
   cursor: pointer;
   white-space: nowrap;
-
-  &::after {
-    border: 0;
-  }
 
   &[disabled] {
     opacity: 0.5;
