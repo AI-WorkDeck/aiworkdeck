@@ -308,6 +308,91 @@ class OpenAiFormatChatModelTest {
         assertEquals(1, errorCount.get());
     }
 
+    @Test
+    void corruptMiddleToolDeltaAbortsOwnAccountWithUnreachablePreservingTextAndZeroTools() throws Exception {
+        String corruptChunk = "data: {\"id\":\"ds-c\",\"object\":\"chat.completion.chunk\",\"model\":\"m\","
+                + "\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"first\\\":1,\"}}]},\"finish_reason\":null]\n\n";
+        String sse = "data: {\"id\":\"ds-c\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"正在处理\"}}]}\n\n"
+                + "data: {\"id\":\"ds-c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"probe_1\",\"type\":\"function\",\"function\":{\"name\":\"probe_noop\",\"arguments\":\"{\"}}]}}]}\n\n"
+                + corruptChunk
+                + "data: {\"id\":\"ds-c\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"second\\\":2}\"}}]}}]}\n\n"
+                + "data: {\"id\":\"ds-c\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                + "data: [DONE]\n\n";
+
+        action.set((exchange, body) -> sendSse(exchange, sse));
+        ToolSpecification probe = ToolSpecification.builder().name("probe_noop").description("noop").build();
+
+        for (OwnAiProvider provider : List.of(OwnAiProvider.DEEPSEEK, OwnAiProvider.OPENROUTER, OwnAiProvider.CUSTOM)) {
+            String key = "sk-synthetic-corrupt-" + provider.id();
+            OpenAiFormatChatModel model = new OpenAiFormatChatModel(
+                    provider, key, baseUrl, "synthetic-model", Duration.ofSeconds(5));
+            StringBuilder streamed = new StringBuilder();
+            CompletableFuture<Response<AiMessage>> done = new CompletableFuture<>();
+            model.generateWithCanceller(List.of(UserMessage.from("run")), List.of(probe), new StreamingResponseHandler<>() {
+                @Override public void onNext(String token) { streamed.append(token); }
+                @Override public void onComplete(Response<AiMessage> r) { done.complete(r); }
+                @Override public void onError(Throwable e) { done.completeExceptionally(e); }
+            });
+
+            ExecutionException ex = assertThrows(ExecutionException.class, () -> done.get(5, TimeUnit.SECONDS),
+                    provider.id() + " must fail instead of emitting partial-argument tool call");
+            OwnAiException own = assertInstanceOf(OwnAiException.class, ex.getCause());
+            assertEquals(provider, own.provider());
+            assertEquals(OwnAiException.Reason.UNREACHABLE, own.reason());
+            assertNull(own.getCause());
+            assertFalse(own.toString().contains(key));
+            assertEquals("正在处理", streamed.toString(), "already streamed text must be preserved");
+        }
+    }
+
+    @Test
+    void corruptSchemaChunkAbortsOwnAccountWithUnreachableAndNeverEmitsTools() throws Exception {
+        // Valid JSON, but violates ChatCompletionResponse schema (choices is not an array -> readValue throws IOException)
+        String sse = "data: {\"id\":\"ds-s\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"probe_2\",\"type\":\"function\",\"function\":{\"name\":\"probe_noop\",\"arguments\":\"{\"}}]}}]}\n\n"
+                + "data: {\"id\":\"ds-s\",\"choices\":\"corrupted-not-an-array\"}\n\n"
+                + "data: {\"id\":\"ds-s\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"second\\\":2}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                + "data: [DONE]\n\n";
+        action.set((exchange, body) -> sendSse(exchange, sse));
+
+        OpenAiFormatChatModel model = new OpenAiFormatChatModel(
+                OwnAiProvider.OPENROUTER, "sk-synthetic-schema", baseUrl, "synthetic-model", Duration.ofSeconds(5));
+        Throwable err = awaitError(h -> model.generateWithCanceller(List.of(UserMessage.from("run")), null, h));
+        OwnAiException own = assertInstanceOf(OwnAiException.class, err);
+        assertEquals(OwnAiProvider.OPENROUTER, own.provider());
+        assertEquals(OwnAiException.Reason.UNREACHABLE, own.reason());
+        assertNull(own.getCause());
+    }
+
+    @Test
+    void validJsonUnknownEventIsIgnoredCleanlyOnOwnAccount() throws Exception {
+        String sse = "data: {\"type\":\"future_event\",\"extra\":1}\n\n"
+                + "data: {\"id\":\"ds-u\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"clean ok\"},\"finish_reason\":\"stop\"}]}\n\n"
+                + "data: [DONE]\n\n";
+        action.set((exchange, body) -> sendSse(exchange, sse));
+
+        OpenAiFormatChatModel model = new OpenAiFormatChatModel(
+                OwnAiProvider.DEEPSEEK, "sk-synthetic-unknown", baseUrl, "deepseek-v4-pro", Duration.ofSeconds(5));
+        Response<AiMessage> res = awaitComplete(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+        assertEquals("clean ok", res.content().text());
+        assertEquals(FinishReason.STOP, res.finishReason());
+    }
+
+    @Test
+    void officialChannelRetainsExistingIgnoreBehaviorOnCorruptChunk() throws Exception {
+        String sse = "data: {\"id\":\"off-1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hello \"}}]}\n\n"
+                + "data: {\"id\":\"off-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lost\"}\n\n"
+                + "data: {\"id\":\"off-1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}]}\n\n"
+                + "data: [DONE]\n\n";
+        action.set((exchange, body) -> sendSse(exchange, sse));
+
+        // Official channel (without withOwnAccount) keeps its existing behavior unchanged
+        OpenRouterStreamingChatModel official = new OpenRouterStreamingChatModel(
+                "sk-official-pin", baseUrl, "openai/gpt-5.4", Duration.ofSeconds(5));
+        Response<AiMessage> res = awaitComplete(h -> official.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+        assertEquals("hello world", res.content().text());
+        assertEquals(FinishReason.STOP, res.finishReason());
+    }
+
     private Response<AiMessage> awaitComplete(java.util.function.Consumer<StreamingResponseHandler<AiMessage>> call) throws Exception {
         CompletableFuture<Response<AiMessage>> done = new CompletableFuture<>();
         call.accept(new StreamingResponseHandler<>() {
