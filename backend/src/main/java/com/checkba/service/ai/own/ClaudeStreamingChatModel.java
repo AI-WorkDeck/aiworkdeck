@@ -3,50 +3,15 @@
 
 package com.checkba.service.ai.own;
 
-import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
-import com.anthropic.core.JsonValue;
-import com.anthropic.core.http.Headers;
-import com.anthropic.core.http.HttpResponse;
-import com.anthropic.core.http.Interceptor;
-import com.anthropic.core.http.StreamResponse;
-import com.anthropic.errors.AnthropicServiceException;
-import com.anthropic.models.beta.AnthropicBeta;
-import com.anthropic.models.beta.messages.BetaBase64ImageSource;
-import com.anthropic.models.beta.messages.BetaCacheControlEphemeral;
-import com.anthropic.models.beta.messages.BetaContentBlockParam;
-import com.anthropic.models.beta.messages.BetaImageBlockParam;
-import com.anthropic.models.beta.messages.BetaMessageParam;
-import com.anthropic.models.beta.messages.BetaOutputConfig;
-import com.anthropic.models.beta.messages.BetaRawContentBlockDelta;
-import com.anthropic.models.beta.messages.BetaRawContentBlockDeltaEvent;
-import com.anthropic.models.beta.messages.BetaRawContentBlockStartEvent;
-import com.anthropic.models.beta.messages.BetaRawContentBlockStopEvent;
-import com.anthropic.models.beta.messages.BetaRawMessageDeltaEvent;
-import com.anthropic.models.beta.messages.BetaRawMessageStartEvent;
-import com.anthropic.models.beta.messages.BetaRawMessageStreamEvent;
-import com.anthropic.models.beta.messages.BetaRedactedThinkingBlockParam;
-import com.anthropic.models.beta.messages.BetaStopReason;
-import com.anthropic.models.beta.messages.BetaTextBlockParam;
-import com.anthropic.models.beta.messages.BetaThinkingBlockBinding;
-import com.anthropic.models.beta.messages.BetaThinkingBlockParam;
-import com.anthropic.models.beta.messages.BetaThinkingConfigAdaptive;
-import com.anthropic.models.beta.messages.BetaThinkingConfigDisabled;
-import com.anthropic.models.beta.messages.BetaThinkingPrefixMismatchBehavior;
-import com.anthropic.models.beta.messages.BetaTool;
-import com.anthropic.models.beta.messages.BetaToolChoiceNone;
-import com.anthropic.models.beta.messages.BetaToolResultBlockParam;
-import com.anthropic.models.beta.messages.BetaToolUnion;
-import com.anthropic.models.beta.messages.BetaToolUseBlock;
-import com.anthropic.models.beta.messages.BetaToolUseBlockParam;
-import com.anthropic.models.beta.messages.BetaUrlImageSource;
-import com.anthropic.models.beta.messages.MessageCreateParams;
 import com.checkba.service.ai.CancellableStreamingChatModel;
 import com.checkba.service.ai.ContextAssemblerService;
 import com.checkba.service.ai.OpenRouterStreamingChatModel;
 import com.checkba.service.ai.ReasoningStreamingHandler;
+import com.checkba.util.ProductIdentity;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.image.Image;
@@ -62,15 +27,21 @@ import dev.langchain4j.model.StreamingResponseHandler;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.model.output.TokenUsage;
+import okhttp3.Call;
+import okhttp3.Callback;
+import okhttp3.ConnectionPool;
+import okhttp3.Dispatcher;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.ResponseBody;
+import okio.BufferedSource;
 
-import java.io.FilterInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -79,7 +50,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -88,86 +58,102 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Anthropic Messages API streaming model built on the official {@code com.anthropic:anthropic-java} SDK
- * for the user's own Claude account.
+ * Anthropic Messages API ({@code POST /v1/messages}) streaming model using direct OkHttp + SSE
+ * for the user's own Claude account (zero SDK dependency).
  *
- * <p>Adheres strictly to the Claude contract:
+ * <p>Adheres strictly to the Anthropic Messages API contract:
  * <ul>
- *   <li>Explicit API key only (never {@code fromEnv}), {@code maxRetries(0)}.</li>
+ *   <li>Explicit {@code x-api-key} and {@code anthropic-version: 2026-10-21} headers; zero retries and no redirects.</li>
  *   <li>Never sends {@code temperature}, {@code top_p}, {@code top_k}, thinking {@code budget_tokens},
  *       or forced specific tool choices.</li>
- *   <li>Uses adaptive thinking with {@code drop_block} binding ({@code thinking-binding-controls-2026-08-01})
- *       on normal chat turns, and disables thinking on one-shot / capped calls.</li>
+ *   <li>Uses adaptive thinking ({@code display: "summarized"}, {@code drop_block} binding with
+ *       {@code anthropic-beta: thinking-binding-controls-2026-08-01}) on Opus/Sonnet, adding
+ *       {@code output_config.effort: "low"} + thinking headroom on small/capped requests; keeps
+ *       {@code thinking.type: "disabled"} on Haiku.</li>
  *   <li>Splits system prompts on {@link ContextAssemblerService#SYSTEM_VOLATILE_SEPARATOR} without
  *       ever transmitting the separator.</li>
- *   <li>Only executes tools when {@code stop_reason == tool_use} and every tool block stopped cleanly
- *       with complete, valid JSON object arguments.</li>
+ *   <li>Preserves exact interleaved order of assistant content blocks (thinking, redacted_thinking,
+ *       text, tool_use) with signatures, replaying only on exact tool_use ID-set match.</li>
+ *   <li>Only executes tools when {@code stop_reason == tool_use}, {@code message_stop} was received,
+ *       and every {@code tool_use} block closed with complete, valid JSON object arguments.</li>
  * </ul>
  */
 public final class ClaudeStreamingChatModel implements CancellableStreamingChatModel {
 
+    private static final String DEFAULT_BASE_URL = "https://api.anthropic.com";
+    private static final String ANTHROPIC_VERSION = "2026-10-21";
+    private static final String THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01";
+
+    private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final long DEFAULT_MAX_TOKENS = 64_000L;
     private static final long ONE_SHOT_MAX_TOKENS = 16_000L;
     private static final long SMALL_THINKING_HEADROOM = 8_192L;
     private static final int MAX_CACHED_TURNS = 1024;
 
-    private static final ExecutorService STREAM_EXECUTOR = createDaemonExecutor("claude-stream");
-    private static final ExecutorService HTTP_DISPATCHER = createDaemonExecutor("claude-okhttp");
-    private static final ThreadLocal<Runnable> ACTIVE_KEEP_ALIVE = new ThreadLocal<>();
+    private static final OkHttpClient SHARED_CLIENT = createSharedClient();
 
-    private static ExecutorService createDaemonExecutor(String prefix) {
+    private static OkHttpClient createSharedClient() {
         AtomicInteger n = new AtomicInteger();
-        return new ThreadPoolExecutor(
+        ThreadPoolExecutor exec = new ThreadPoolExecutor(
                 0, Integer.MAX_VALUE, 60, TimeUnit.SECONDS,
                 new SynchronousQueue<>(),
                 r -> {
-                    Thread t = new Thread(r, prefix + "-" + n.incrementAndGet());
+                    Thread t = new Thread(r, "OkHttp Dispatcher (claude-messages) " + n.incrementAndGet());
                     t.setDaemon(true);
                     return t;
                 });
+        Dispatcher dispatcher = new Dispatcher(exec);
+        dispatcher.setMaxRequestsPerHost(32);
+        return new OkHttpClient.Builder()
+                .dispatcher(dispatcher)
+                .connectionPool(new ConnectionPool(5, 30, TimeUnit.SECONDS))
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .build();
     }
 
     private sealed interface SavedTurnBlock
             permits SavedThinking, SavedRedactedThinking, SavedText, SavedToolUse {
-        BetaContentBlockParam toParam();
+        ObjectNode toJson();
     }
 
     private record SavedThinking(String thinking, String signature) implements SavedTurnBlock {
         @Override
-        public BetaContentBlockParam toParam() {
-            return BetaContentBlockParam.ofThinking(
-                    BetaThinkingBlockParam.builder()
-                            .thinking(thinking)
-                            .signature(signature)
-                            .build());
+        public ObjectNode toJson() {
+            ObjectNode n = JSON.createObjectNode();
+            n.put("type", "thinking");
+            n.put("thinking", thinking == null ? "" : thinking);
+            n.put("signature", signature == null ? "" : signature);
+            return n;
         }
     }
 
     private record SavedRedactedThinking(String data) implements SavedTurnBlock {
         @Override
-        public BetaContentBlockParam toParam() {
-            return BetaContentBlockParam.ofRedactedThinking(
-                    BetaRedactedThinkingBlockParam.builder()
-                            .data(data)
-                            .build());
+        public ObjectNode toJson() {
+            ObjectNode n = JSON.createObjectNode();
+            n.put("type", "redacted_thinking");
+            n.put("data", data == null ? "" : data);
+            return n;
         }
     }
 
     private record SavedText(String text) implements SavedTurnBlock {
         @Override
-        public BetaContentBlockParam toParam() {
-            return BetaContentBlockParam.ofText(
-                    BetaTextBlockParam.builder()
-                            .text(text)
-                            .build());
+        public ObjectNode toJson() {
+            ObjectNode n = JSON.createObjectNode();
+            n.put("type", "text");
+            n.put("text", text);
+            return n;
         }
     }
 
     private record SavedToolUse(String id, String name, String argumentsJson) implements SavedTurnBlock {
         @Override
-        public BetaContentBlockParam toParam() {
-            return BetaContentBlockParam.ofToolUse(encodeToolUse(id, name, argumentsJson));
+        public ObjectNode toJson() {
+            return encodeToolUse(id, name, argumentsJson);
         }
     }
 
@@ -182,102 +168,30 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 }
             });
 
-    private final AnthropicClient client;
+    private final OkHttpClient client;
+    private final String endpoint;
     private final String endpointKey;
+    private final String apiKey;
     private final String modelName;
     private volatile boolean oneShot;
 
     public ClaudeStreamingChatModel(String apiKey, String baseUrl, String modelName, Duration timeout) {
         this.modelName = Objects.requireNonNull(modelName, "modelName");
-        this.endpointKey = (baseUrl == null || baseUrl.isBlank()) ? "anthropic-default" : baseUrl.trim();
+        String resolvedBase = (baseUrl == null || baseUrl.isBlank()) ? DEFAULT_BASE_URL : baseUrl.trim();
+        String trimmed = resolvedBase.endsWith("/") ? resolvedBase.substring(0, resolvedBase.length() - 1) : resolvedBase;
+        this.endpoint = trimmed.endsWith("/v1") ? trimmed + "/messages" : trimmed + "/v1/messages";
+        this.endpointKey = (baseUrl == null || baseUrl.isBlank()) ? "anthropic-default" : trimmed;
+        this.apiKey = apiKey == null ? "" : apiKey;
         Duration t = timeout == null ? Duration.ofSeconds(60) : timeout;
-        AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder()
-                .apiKey(apiKey == null ? "" : apiKey)
-                .maxRetries(0)
-                .timeout(t)
-                .dispatcherExecutorService(HTTP_DISPATCHER)
-                .addInterceptor(createStreamInterceptor());
-        if (baseUrl != null && !baseUrl.isBlank()) {
-            builder.baseUrl(baseUrl.trim());
-        }
-        this.client = builder.build();
-    }
-
-    private static Interceptor createStreamInterceptor() {
-        return Interceptor.syncOnly((next, request, options) -> {
-            HttpResponse response = next.execute(request, options);
-            if (response.statusCode() == 200) {
-                String contentType = firstHeaderIgnoreCase(response.headers(), "Content-Type");
-                if (isJsonContentType(contentType)) {
-                    String rawBody;
-                    try (InputStream in = response.body()) {
-                        rawBody = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-                    } catch (IOException e) {
-                        Throwable translated = OwnAiException.translate(OwnAiProvider.CLAUDE, e);
-                        if (translated instanceof RuntimeException re) throw re;
-                        throw new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.UNREACHABLE);
-                    } finally {
-                        response.close();
-                    }
-                    throw OwnAiException.fromStreamErrorPayload(OwnAiProvider.CLAUDE, rawBody);
-                }
-                Runnable keepAlive = ACTIVE_KEEP_ALIVE.get();
-                if (keepAlive != null) {
-                    return new KeepAliveHttpResponse(response, keepAlive);
-                }
-            }
-            return response;
-        });
-    }
-
-    private static String firstHeaderIgnoreCase(Headers headers, String name) {
-        if (headers == null) return "";
-        for (String hName : headers.names()) {
-            if (name.equalsIgnoreCase(hName)) {
-                List<String> vals = headers.values(hName);
-                if (vals != null && !vals.isEmpty()) return vals.get(0);
-            }
-        }
-        return "";
-    }
-
-    private static boolean isJsonContentType(String contentType) {
-        if (contentType == null) return false;
-        String lower = contentType.toLowerCase(Locale.ROOT);
-        return lower.contains("application/json") && !lower.contains("text/event-stream");
-    }
-
-    /**
-     * Wraps the raw HTTP response stream so SSE {@code event: ping} packets (which Anthropic SDK's
-     * {@code SseHandler} consumes internally without emitting to callers) still fire {@code onKeepAlive()}.
-     */
-    private static final class KeepAliveHttpResponse implements HttpResponse {
-        private final HttpResponse delegate;
-        private final InputStream wrappedBody;
-
-        KeepAliveHttpResponse(HttpResponse delegate, Runnable keepAlive) {
-            this.delegate = delegate;
-            this.wrappedBody = new FilterInputStream(delegate.body()) {
-                @Override
-                public int read() throws IOException {
-                    int b = super.read();
-                    if (b >= 0) keepAlive.run();
-                    return b;
-                }
-
-                @Override
-                public int read(byte[] b, int off, int len) throws IOException {
-                    int n = super.read(b, off, len);
-                    if (n > 0) keepAlive.run();
-                    return n;
-                }
-            };
-        }
-
-        @Override public int statusCode() { return delegate.statusCode(); }
-        @Override public Headers headers() { return delegate.headers(); }
-        @Override public InputStream body() { return wrappedBody; }
-        @Override public void close() { delegate.close(); }
+        this.client = SHARED_CLIENT.newBuilder()
+                .callTimeout(t)
+                .connectTimeout(t)
+                .readTimeout(t)
+                .writeTimeout(t)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .retryOnConnectionFailure(false)
+                .build();
     }
 
     @Override
@@ -311,116 +225,115 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
     @Override
     public Runnable generateWithCanceller(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                           StreamingResponseHandler<AiMessage> handler) {
-        return startStream(messages, toolSpecifications, null, null, handler);
+        return send(messages, toolSpecifications, null, null, handler);
     }
 
     @Override
     public Runnable generateForBlocking(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                         Integer maxOutputTokens, StreamingResponseHandler<AiMessage> handler) {
-        return startStream(messages, toolSpecifications, maxOutputTokens, null, handler);
+        return send(messages, toolSpecifications, maxOutputTokens, null, handler);
     }
 
     @Override
     public Runnable consultRound(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                  String toolChoice, StreamingResponseHandler<AiMessage> handler) {
-        return startStream(messages, toolSpecifications, null, toolChoice, handler);
+        return send(messages, toolSpecifications, null, toolChoice, handler);
     }
 
-    private Runnable startStream(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
-                                 Integer maxOutputTokens, String consultToolChoice,
-                                 StreamingResponseHandler<AiMessage> handler) {
-        MessageCreateParams params;
+    private Runnable send(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
+                          Integer maxOutputTokens, String consultToolChoice,
+                          StreamingResponseHandler<AiMessage> handler) {
+        boolean sendBindingBeta = !isHaikuModel(modelName);
+        Call call;
         try {
-            params = buildParams(messages, toolSpecifications, maxOutputTokens, consultToolChoice);
+            ObjectNode payload = buildRequestPayload(messages, toolSpecifications, maxOutputTokens, consultToolChoice);
+            String body = JSON.writeValueAsString(payload);
+            Request.Builder rb = new Request.Builder()
+                    .url(endpoint)
+                    .header("Accept", "text/event-stream")
+                    .header("anthropic-version", ANTHROPIC_VERSION)
+                    .header("User-Agent", ProductIdentity.userAgent("ai-gateway"))
+                    .post(RequestBody.create(body, JSON_MEDIA));
+            if (!apiKey.isBlank()) {
+                rb.header("x-api-key", apiKey);
+            }
+            if (sendBindingBeta) {
+                rb.header("anthropic-beta", THINKING_BINDING_BETA);
+            }
+            call = client.newCall(rb.build());
         } catch (Throwable t) {
             handler.onError(OwnAiException.translate(OwnAiProvider.CLAUDE, t));
             return () -> {};
         }
 
+        ResponseSession session = new ResponseSession(handler);
+        AtomicReference<Call> activeCall = new AtomicReference<>(call);
         AtomicBoolean cancelled = new AtomicBoolean(false);
-        AtomicBoolean settled = new AtomicBoolean(false);
-        AtomicReference<StreamResponse<BetaRawMessageStreamEvent>> activeStream = new AtomicReference<>();
-        AtomicReference<Thread> workerThread = new AtomicReference<>();
 
-        Runnable deliverCanceled = () -> {
-            if (settled.compareAndSet(false, true)) {
-                handler.onError(new IOException("Canceled"));
-            }
-        };
+        if (cancelled.get()) {
+            call.cancel();
+            session.fail(new IOException("Canceled"));
+            return () -> {};
+        }
 
-        STREAM_EXECUTOR.execute(() -> {
-            workerThread.set(Thread.currentThread());
-            if (cancelled.get()) {
-                deliverCanceled.run();
-                return;
-            }
-            ReasoningStreamingHandler reasoningHandler = handler instanceof ReasoningStreamingHandler rh ? rh : null;
-            StreamAccumulator acc = new StreamAccumulator(handler, reasoningHandler);
-            if (reasoningHandler != null) {
-                ACTIVE_KEEP_ALIVE.set(() -> {
-                    if (!cancelled.get() && !settled.get()) {
-                        reasoningHandler.onKeepAlive();
-                    }
-                });
-            }
-            try (StreamResponse<BetaRawMessageStreamEvent> stream = client.beta().messages().createStreaming(params)) {
-                activeStream.set(stream);
+        call.enqueue(new Callback() {
+            @Override
+            public void onFailure(Call call, IOException e) {
                 if (cancelled.get()) {
-                    closeQuietly(stream);
-                    deliverCanceled.run();
-                    return;
+                    session.fail(new IOException("Canceled"));
+                } else {
+                    session.fail(OwnAiException.translate(OwnAiProvider.CLAUDE, e));
                 }
-                Iterator<BetaRawMessageStreamEvent> it = stream.stream().iterator();
-                while (it.hasNext()) {
-                    if (cancelled.get()) {
-                        closeQuietly(stream);
-                        deliverCanceled.run();
+            }
+
+            @Override
+            public void onResponse(Call call, okhttp3.Response response) {
+                boolean completed = false;
+                try (okhttp3.Response r = response) {
+                    ResponseBody rb0 = r.body();
+                    if (!r.isSuccessful()) {
+                        String errBody = rb0 == null ? "" : rb0.string();
+                        session.fail(OwnAiException.fromHttp(OwnAiProvider.CLAUDE, r.code(), errBody));
                         return;
                     }
-                    acc.accept(it.next());
-                }
-            } catch (Throwable t) {
-                if (cancelled.get() || Thread.currentThread().isInterrupted()) {
-                    deliverCanceled.run();
+                    if (rb0 == null) {
+                        session.fail(new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.OTHER));
+                        return;
+                    }
+                    String ct = r.header("Content-Type", "");
+                    if (isJsonContentType(ct)) {
+                        String jsonBody = rb0.string();
+                        session.fail(OwnAiException.fromStreamErrorPayload(OwnAiProvider.CLAUDE, jsonBody));
+                        return;
+                    }
+                    completed = session.consume(rb0.source());
+                } catch (Throwable t) {
+                    if (cancelled.get()) {
+                        session.fail(new IOException("Canceled"));
+                    } else {
+                        session.fail(OwnAiException.translate(OwnAiProvider.CLAUDE, t));
+                    }
                     return;
                 }
-                if (settled.compareAndSet(false, true)) {
-                    handler.onError(translateClaudeError(t));
+                if (completed) {
+                    session.finish();
                 }
-                return;
-            } finally {
-                ACTIVE_KEEP_ALIVE.remove();
-                activeStream.set(null);
-                workerThread.set(null);
-                Thread.interrupted(); // clear interrupt status before returning thread to pool
             }
-
-            if (cancelled.get()) {
-                deliverCanceled.run();
-                return;
-            }
-            if (!settled.compareAndSet(false, true)) return;
-            acc.finish(this::recordTurn);
         });
 
         return () -> {
             cancelled.set(true);
-            StreamResponse<BetaRawMessageStreamEvent> s = activeStream.getAndSet(null);
-            closeQuietly(s);
-            Thread t = workerThread.get();
-            if (t != null) t.interrupt();
-            deliverCanceled.run();
+            session.markCancelled();
+            Call c = activeCall.get();
+            if (c != null) c.cancel();
+            session.fail(new IOException("Canceled"));
         };
     }
 
-    private static void closeQuietly(StreamResponse<?> s) {
-        if (s != null) {
-            try {
-                s.close();
-            } catch (Exception ignored) {
-                // Best-effort close on cancellation
-            }
-        }
+    private static boolean isJsonContentType(String contentType) {
+        if (contentType == null) return false;
+        String lower = contentType.toLowerCase(Locale.ROOT);
+        return lower.contains("application/json") && !lower.contains("text/event-stream");
     }
 
     private static boolean isHaikuModel(String model) {
@@ -434,8 +347,8 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         return 64_000L;
     }
 
-    private MessageCreateParams buildParams(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
-                                            Integer maxOutputTokens, String consultToolChoice) {
+    private ObjectNode buildRequestPayload(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
+                                           Integer maxOutputTokens, String consultToolChoice) {
         boolean smallRequest = oneShot || maxOutputTokens != null;
         boolean haiku = isHaikuModel(modelName);
         long modelCap = maxTokensCapFor(modelName);
@@ -448,59 +361,52 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         }
         long effectiveMaxTokens = Math.min(modelCap, requestedMaxTokens);
 
-        MessageCreateParams.Builder builder = MessageCreateParams.builder()
-                .model(modelName)
-                .maxTokens(effectiveMaxTokens);
+        ObjectNode root = JSON.createObjectNode();
+        root.put("model", modelName);
+        root.put("max_tokens", effectiveMaxTokens);
+        root.put("stream", true);
 
         // Thinking: Opus/Sonnet reject thinking=disabled, so always use adaptive + display=summarized + drop_block,
-        // adding output_config.effort=low on small/capped requests. Haiku 5.5 keeps thinking=disabled.
-        // Never send temperature, top_p, top_k, or thinking budget.
+        // adding output_config.effort=low on small/capped requests. Haiku keeps thinking=disabled.
+        // Never send temperature, top_p, top_k, or thinking budget_tokens.
         if (haiku) {
-            builder.thinking(BetaThinkingConfigDisabled.builder().build());
+            root.putObject("thinking").put("type", "disabled");
         } else {
-            builder.addBeta(AnthropicBeta.THINKING_BINDING_CONTROLS_2026_08_01);
-            builder.thinking(BetaThinkingConfigAdaptive.builder()
-                    .display(BetaThinkingConfigAdaptive.Display.SUMMARIZED)
-                    .blockBinding(BetaThinkingBlockBinding.builder()
-                            .prefixMismatchBehavior(BetaThinkingPrefixMismatchBehavior.DROP_BLOCK)
-                            .build())
-                    .build());
+            ObjectNode thinking = root.putObject("thinking");
+            thinking.put("type", "adaptive");
+            thinking.put("display", "summarized");
+            thinking.putObject("block_binding").put("prefix_mismatch_behavior", "drop_block");
             if (smallRequest) {
-                builder.outputConfig(BetaOutputConfig.builder()
-                        .effort(BetaOutputConfig.Effort.LOW)
-                        .build());
+                root.putObject("output_config").put("effort", "low");
             }
         }
 
         // System blocks split on SYSTEM_VOLATILE_SEPARATOR; separator never transmitted.
-        List<BetaTextBlockParam> systemBlocks = extractSystemBlocks(messages);
+        ArrayNode systemBlocks = extractSystemBlocks(messages);
         if (!systemBlocks.isEmpty()) {
-            builder.systemOfBetaTextBlockParams(systemBlocks);
+            root.set("system", systemBlocks);
         }
 
         // Conversation messages (coalesce adjacent same-role turns for Anthropic's alternation rule).
-        List<BetaMessageParam> converted = convertMessages(messages);
-        if (!converted.isEmpty()) {
-            builder.messages(converted);
-        }
+        ArrayNode converted = convertMessages(messages);
+        root.set("messages", converted);
 
         // Tools: never force a specific tool; only honor "none" when consult round forbids tool use.
         boolean streamingTools = !smallRequest;
         if (toolSpecifications != null && !toolSpecifications.isEmpty()) {
-            List<BetaToolUnion> tools = new ArrayList<>(toolSpecifications.size());
+            ArrayNode tools = root.putArray("tools");
             for (ToolSpecification spec : toolSpecifications) {
-                tools.add(BetaToolUnion.ofBetaTool(encodeTool(spec, streamingTools)));
+                tools.add(encodeTool(spec, streamingTools));
             }
-            builder.tools(tools);
             if ("none".equals(consultToolChoice)) {
-                builder.toolChoice(BetaToolChoiceNone.builder().build());
+                root.putObject("tool_choice").put("type", "none");
             }
         }
-        return builder.build();
+        return root;
     }
 
-    private List<BetaTextBlockParam> extractSystemBlocks(List<ChatMessage> messages) {
-        List<BetaTextBlockParam> blocks = new ArrayList<>();
+    private ArrayNode extractSystemBlocks(List<ChatMessage> messages) {
+        ArrayNode blocks = JSON.createArrayNode();
         if (messages == null) return blocks;
         String sep = ContextAssemblerService.SYSTEM_VOLATILE_SEPARATOR;
         for (ChatMessage msg : messages) {
@@ -509,71 +415,82 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             if (text == null || text.isEmpty()) continue;
             int at = text.indexOf(sep);
             if (at < 0) {
-                BetaTextBlockParam.Builder b = BetaTextBlockParam.builder().text(text);
-                if (!oneShot) b.cacheControl(BetaCacheControlEphemeral.builder().build());
-                blocks.add(b.build());
+                ObjectNode b = JSON.createObjectNode();
+                b.put("type", "text");
+                b.put("text", text);
+                if (!oneShot) b.putObject("cache_control").put("type", "ephemeral");
+                blocks.add(b);
             } else {
                 String stable = text.substring(0, at);
                 String tail = text.substring(at + sep.length()).replace(sep, "");
                 if (!stable.isEmpty()) {
-                    BetaTextBlockParam.Builder b = BetaTextBlockParam.builder().text(stable);
-                    if (!oneShot) b.cacheControl(BetaCacheControlEphemeral.builder().build());
-                    blocks.add(b.build());
+                    ObjectNode b = JSON.createObjectNode();
+                    b.put("type", "text");
+                    b.put("text", stable);
+                    if (!oneShot) b.putObject("cache_control").put("type", "ephemeral");
+                    blocks.add(b);
                 }
                 if (!tail.isEmpty()) {
-                    blocks.add(BetaTextBlockParam.builder().text(tail).build());
+                    ObjectNode b = JSON.createObjectNode();
+                    b.put("type", "text");
+                    b.put("text", tail);
+                    blocks.add(b);
                 }
             }
         }
         return blocks;
     }
 
-    private List<BetaMessageParam> convertMessages(List<ChatMessage> messages) {
-        List<BetaMessageParam> out = new ArrayList<>();
+    private ArrayNode convertMessages(List<ChatMessage> messages) {
+        ArrayNode out = JSON.createArrayNode();
         if (messages == null) return out;
         String currentRole = null;
-        List<BetaContentBlockParam> currentBlocks = new ArrayList<>();
+        List<ObjectNode> currentBlocks = new ArrayList<>();
 
         for (ChatMessage msg : messages) {
             if (msg instanceof SystemMessage) continue;
             String role;
-            List<BetaContentBlockParam> blocks = new ArrayList<>();
+            List<ObjectNode> blocks = new ArrayList<>();
             if (msg instanceof UserMessage um) {
                 role = "user";
                 if (um.contents() != null) {
                     for (Content c : um.contents()) {
                         if (c instanceof TextContent tc && tc.text() != null && !tc.text().isBlank()) {
-                            blocks.add(BetaContentBlockParam.ofText(
-                                    BetaTextBlockParam.builder().text(tc.text()).build()));
+                            ObjectNode tb = JSON.createObjectNode();
+                            tb.put("type", "text");
+                            tb.put("text", tc.text());
+                            blocks.add(tb);
                         } else if (c instanceof ImageContent ic) {
-                            BetaImageBlockParam img = encodeImage(ic.image());
-                            if (img != null) blocks.add(BetaContentBlockParam.ofImage(img));
+                            ObjectNode img = encodeImage(ic.image());
+                            if (img != null) blocks.add(img);
                         }
                     }
                 }
                 if (blocks.isEmpty()) continue;
             } else if (msg instanceof ToolExecutionResultMessage tr) {
                 role = "user";
-                blocks.add(BetaContentBlockParam.ofToolResult(
-                        BetaToolResultBlockParam.builder()
-                                .toolUseId(tr.id() == null ? "" : tr.id())
-                                .content(tr.text() == null ? "" : tr.text())
-                                .build()));
+                ObjectNode res = JSON.createObjectNode();
+                res.put("type", "tool_result");
+                res.put("tool_use_id", tr.id() == null ? "" : tr.id());
+                res.put("content", tr.text() == null ? "" : tr.text());
+                blocks.add(res);
             } else if (msg instanceof AiMessage ai) {
                 role = "assistant";
                 SavedAssistantTurn cachedTurn = lookupTurn(ai);
                 if (cachedTurn != null) {
                     for (SavedTurnBlock block : cachedTurn.blocks()) {
-                        blocks.add(block.toParam());
+                        blocks.add(block.toJson());
                     }
                 } else {
                     if (ai.text() != null && !ai.text().isBlank()) {
-                        blocks.add(BetaContentBlockParam.ofText(
-                                BetaTextBlockParam.builder().text(ai.text()).build()));
+                        ObjectNode tb = JSON.createObjectNode();
+                        tb.put("type", "text");
+                        tb.put("text", ai.text());
+                        blocks.add(tb);
                     }
                     if (ai.hasToolExecutionRequests()) {
                         for (ToolExecutionRequest req : ai.toolExecutionRequests()) {
-                            blocks.add(BetaContentBlockParam.ofToolUse(encodeToolUse(req)));
+                            blocks.add(encodeToolUse(req.id(), req.name(), req.arguments()));
                         }
                     }
                 }
@@ -594,98 +511,80 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         return out;
     }
 
-    private static void flushMessage(List<BetaMessageParam> out, String role, List<BetaContentBlockParam> blocks) {
+    private static void flushMessage(ArrayNode out, String role, List<ObjectNode> blocks) {
         if (role == null || blocks.isEmpty()) return;
-        if ("user".equals(role)) {
-            out.add(BetaMessageParam.ofUserOfContentBlockParams(List.copyOf(blocks)));
-        } else {
-            out.add(BetaMessageParam.ofAssistantOfContentBlockParams(List.copyOf(blocks)));
+        ObjectNode msg = JSON.createObjectNode();
+        msg.put("role", role);
+        ArrayNode content = msg.putArray("content");
+        for (ObjectNode b : blocks) {
+            content.add(b);
         }
+        out.add(msg);
     }
 
-    private static BetaImageBlockParam encodeImage(Image image) {
+    private static ObjectNode encodeImage(Image image) {
         if (image == null) return null;
         if (image.base64Data() != null && !image.base64Data().isBlank()) {
             String mime = image.mimeType() == null || image.mimeType().isBlank() ? "image/png" : image.mimeType().trim();
-            BetaBase64ImageSource.MediaType mediaType = switch (mime) {
-                case "image/jpeg", "image/jpg" -> BetaBase64ImageSource.MediaType.IMAGE_JPEG;
-                case "image/gif" -> BetaBase64ImageSource.MediaType.IMAGE_GIF;
-                case "image/webp" -> BetaBase64ImageSource.MediaType.IMAGE_WEBP;
-                default -> BetaBase64ImageSource.MediaType.IMAGE_PNG;
+            String mediaType = switch (mime) {
+                case "image/jpeg", "image/jpg" -> "image/jpeg";
+                case "image/gif" -> "image/gif";
+                case "image/webp" -> "image/webp";
+                default -> "image/png";
             };
-            return BetaImageBlockParam.builder()
-                    .source(BetaBase64ImageSource.builder()
-                            .mediaType(mediaType)
-                            .data(image.base64Data())
-                            .build())
-                    .build();
+            ObjectNode img = JSON.createObjectNode();
+            img.put("type", "image");
+            ObjectNode src = img.putObject("source");
+            src.put("type", "base64");
+            src.put("media_type", mediaType);
+            src.put("data", image.base64Data());
+            return img;
         }
         if (image.url() != null) {
-            return BetaImageBlockParam.builder()
-                    .source(BetaUrlImageSource.builder().url(image.url().toString()).build())
-                    .build();
+            ObjectNode img = JSON.createObjectNode();
+            img.put("type", "image");
+            ObjectNode src = img.putObject("source");
+            src.put("type", "url");
+            src.put("url", image.url().toString());
+            return img;
         }
         return null;
     }
 
-    private static BetaToolUseBlockParam encodeToolUse(ToolExecutionRequest req) {
-        return encodeToolUse(req.id(), req.name(), req.arguments());
-    }
-
-    private static BetaToolUseBlockParam encodeToolUse(String id, String name, String argumentsJson) {
-        BetaToolUseBlockParam.Input.Builder inputBuilder = BetaToolUseBlockParam.Input.builder();
+    private static ObjectNode encodeToolUse(String id, String name, String argumentsJson) {
+        ObjectNode inputObj = JSON.createObjectNode();
         if (argumentsJson != null && !argumentsJson.isBlank()) {
             try {
                 JsonNode node = JSON.readTree(argumentsJson);
-                if (node != null && node.isObject()) {
-                    node.fields().forEachRemaining(e ->
-                            inputBuilder.putAdditionalProperty(e.getKey(), JsonValue.fromJsonNode(e.getValue())));
+                if (node instanceof ObjectNode obj) {
+                    inputObj = obj.deepCopy();
                 }
             } catch (IOException ignored) {
                 // Leave empty object if historical arguments cannot be parsed
             }
         }
-        return BetaToolUseBlockParam.builder()
-                .id(id == null ? "" : id)
-                .name(name == null ? "" : name)
-                .input(inputBuilder.build())
-                .build();
+        ObjectNode tu = JSON.createObjectNode();
+        tu.put("type", "tool_use");
+        tu.put("id", id == null ? "" : id);
+        tu.put("name", name == null ? "" : name);
+        tu.set("input", inputObj);
+        return tu;
     }
 
-    private static BetaTool encodeTool(ToolSpecification spec, boolean streamingTools) {
+    private static ObjectNode encodeTool(ToolSpecification spec, boolean streamingTools) {
         Map<String, Object> schemaMap = OwnAiToolArgs.toSchemaMap(spec.parameters());
-        BetaTool.InputSchema.Builder schemaBuilder = BetaTool.InputSchema.builder();
-        BetaTool.InputSchema.Properties.Builder propsBuilder = BetaTool.InputSchema.Properties.builder();
-        Object propsObj = schemaMap.get("properties");
-        if (propsObj instanceof Map<?, ?> propsMap) {
-            for (Map.Entry<?, ?> entry : propsMap.entrySet()) {
-                propsBuilder.putAdditionalProperty(String.valueOf(entry.getKey()), JsonValue.from(entry.getValue()));
-            }
-        }
-        schemaBuilder.properties(propsBuilder.build());
-        Object reqObj = schemaMap.get("required");
-        if (reqObj instanceof List<?> reqList && !reqList.isEmpty()) {
-            List<String> required = new ArrayList<>(reqList.size());
-            for (Object item : reqList) required.add(String.valueOf(item));
-            schemaBuilder.required(required);
-        }
-        for (Map.Entry<String, Object> entry : schemaMap.entrySet()) {
-            String key = entry.getKey();
-            if ("type".equals(key) || "properties".equals(key) || "required".equals(key)) continue;
-            if (entry.getValue() != null) {
-                schemaBuilder.putAdditionalProperty(key, JsonValue.from(entry.getValue()));
-            }
-        }
-        BetaTool.Builder toolBuilder = BetaTool.builder()
-                .name(spec.name())
-                .inputSchema(schemaBuilder.build());
+        schemaMap.putIfAbsent("type", "object");
+        schemaMap.putIfAbsent("properties", Map.of());
+        ObjectNode tool = JSON.createObjectNode();
+        tool.put("name", spec.name());
         if (spec.description() != null && !spec.description().isBlank()) {
-            toolBuilder.description(spec.description());
+            tool.put("description", spec.description());
         }
+        tool.set("input_schema", JSON.valueToTree(schemaMap));
         if (streamingTools) {
-            toolBuilder.eagerInputStreaming(true);
+            tool.put("eager_input_streaming", true);
         }
-        return toolBuilder.build();
+        return tool;
     }
 
     private static Set<String> extractToolIds(List<ToolExecutionRequest> requests) {
@@ -721,35 +620,6 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         TURN_CACHE.put(cacheKey(ids), new SavedAssistantTurn(Set.copyOf(ids), List.copyOf(orderedBlocks)));
     }
 
-    static Throwable translateClaudeError(Throwable error) {
-        if (error instanceof OwnAiException) return error;
-        if (error instanceof OpenRouterStreamingChatModel.EmptyResponseException) return error;
-        if (OwnAiException.isCancellation(error)) return error;
-        for (Throwable t = error; t != null; t = (t.getCause() == t ? null : t.getCause())) {
-            if (t instanceof AnthropicServiceException ase) {
-                StringBuilder bodyForClassify = new StringBuilder();
-                ase.errorType().ifPresent(et -> bodyForClassify.append(et.asString()).append(' '));
-                ase.errorCode().ifPresent(ec -> bodyForClassify.append(ec).append(' '));
-                ase.apiMessage().ifPresent(m -> bodyForClassify.append(m).append(' '));
-                try {
-                    JsonValue body = ase.body();
-                    if (body != null) bodyForClassify.append(body);
-                } catch (RuntimeException ignored) {
-                    // Ignore serialization issues when classifying
-                }
-                return OwnAiException.fromHttp(OwnAiProvider.CLAUDE, ase.statusCode(), bodyForClassify.toString());
-            }
-        }
-        // Check if an SSE error event was wrapped in an AnthropicException
-        String rawMsg = error == null ? null : error.getMessage();
-        if (rawMsg != null && (rawMsg.contains("overloaded_error") || rawMsg.contains("rate_limit_error")
-                || rawMsg.contains("authentication_error") || rawMsg.contains("invalid_request_error")
-                || rawMsg.contains("api_error"))) {
-            return OwnAiException.fromStreamErrorPayload(OwnAiProvider.CLAUDE, rawMsg);
-        }
-        return OwnAiException.translate(OwnAiProvider.CLAUDE, error);
-    }
-
     private static final class BlockState {
         enum Kind { TEXT, THINKING, REDACTED_THINKING, TOOL_USE, OTHER }
         final Kind kind;
@@ -760,6 +630,8 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         String redactedData;
         String initialInputJson;
         boolean stopped;
+        boolean sawInputJsonDelta;
+        boolean hasExplicitEmptyInput;
 
         BlockState(Kind kind, String id, String name) {
             this.kind = kind;
@@ -768,12 +640,15 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         }
     }
 
-    private static final class StreamAccumulator {
+    private final class ResponseSession {
         private final StreamingResponseHandler<AiMessage> handler;
         private final ReasoningStreamingHandler reasoningHandler;
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
+        private final AtomicBoolean settled = new AtomicBoolean(false);
+
         private final StringBuilder textBuffer = new StringBuilder();
         private final TreeMap<Long, BlockState> blocks = new TreeMap<>();
-        private BetaStopReason stopReason;
+        private String stopReason;
         private boolean sawMessageStop;
         private int inputTokens;
         private int outputTokens;
@@ -781,134 +656,245 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         private int cacheWriteTokens;
         private boolean hasUsage;
 
-        StreamAccumulator(StreamingResponseHandler<AiMessage> handler, ReasoningStreamingHandler reasoningHandler) {
+        ResponseSession(StreamingResponseHandler<AiMessage> handler) {
             this.handler = handler;
-            this.reasoningHandler = reasoningHandler;
+            this.reasoningHandler = handler instanceof ReasoningStreamingHandler rh ? rh : null;
         }
 
-        void accept(BetaRawMessageStreamEvent event) {
+        void markCancelled() {
+            cancelled.set(true);
+        }
+
+        boolean consume(BufferedSource source) throws IOException {
+            StringBuilder data = new StringBuilder();
+            String currentEvent = null;
+            String line;
+            while ((line = source.readUtf8Line()) != null) {
+                if (settled.get() || cancelled.get()) return false;
+                if (line.isEmpty()) {
+                    if (data.length() > 0) {
+                        boolean done = dispatch(currentEvent, data.toString());
+                        data.setLength(0);
+                        currentEvent = null;
+                        if (done) return !settled.get();
+                    }
+                    continue;
+                }
+                if (line.charAt(0) == ':') {
+                    if (reasoningHandler != null) reasoningHandler.onKeepAlive();
+                    continue;
+                }
+                if (line.startsWith("event:")) {
+                    currentEvent = line.substring(6).trim();
+                } else if (line.startsWith("data:")) {
+                    if (data.length() > 0) data.append('\n');
+                    int start = (line.length() > 5 && line.charAt(5) == ' ') ? 6 : 5;
+                    data.append(line.substring(start));
+                }
+            }
+            // Per SSE framing rules, an un-delimited trailing buffer at EOF is not a completed event;
+            // missing message_stop lets finish() preserve streamed text as LENGTH or report empty response.
+            return !settled.get();
+        }
+
+        private boolean dispatch(String eventHeader, String payload) {
             if (reasoningHandler != null) {
                 reasoningHandler.onKeepAlive();
             }
-            if (event.isMessageStart()) {
-                BetaRawMessageStartEvent start = event.asMessageStart();
-                var u = start.message().usage();
-                inputTokens = (int) Math.max(0, u.inputTokens());
-                outputTokens = (int) Math.max(0, u.outputTokens());
-                cacheReadTokens = (int) Math.max(0, u.cacheReadInputTokens().orElse(0L));
-                cacheWriteTokens = (int) Math.max(0, u.cacheCreationInputTokens().orElse(0L));
-                hasUsage = true;
-            } else if (event.isContentBlockStart()) {
-                BetaRawContentBlockStartEvent start = event.asContentBlockStart();
-                long idx = start.index();
-                var cb = start.contentBlock();
-                if (cb.isText()) {
-                    BlockState bs = new BlockState(BlockState.Kind.TEXT, null, null);
-                    String initial = cb.asText().text();
-                    if (initial != null && !initial.isEmpty()) {
-                        bs.buffer.append(initial);
-                        textBuffer.append(initial);
-                        handler.onNext(initial);
+            if (payload == null || payload.isBlank()) return false;
+            JsonNode root;
+            try {
+                root = JSON.readTree(payload);
+            } catch (IOException e) {
+                // Corrupted JSON in a delimited SSE event: abort this turn immediately as unreachable;
+                // never execute tools and never mislabel stream corruption as max-output LENGTH.
+                fail(new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.UNREACHABLE));
+                return true;
+            }
+            if (root == null || !root.isObject()) {
+                fail(new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.UNREACHABLE));
+                return true;
+            }
+
+            String type = root.path("type").asText(eventHeader == null ? "" : eventHeader);
+            switch (type) {
+                case "ping" -> {
+                    // Already invoked onKeepAlive() above
+                }
+                case "error" -> {
+                    fail(OwnAiException.fromStreamErrorPayload(OwnAiProvider.CLAUDE, payload));
+                    return true;
+                }
+                case "message_start" -> {
+                    JsonNode usageNode = root.path("message").path("usage");
+                    if (usageNode.isObject()) {
+                        inputTokens = Math.max(0, usageNode.path("input_tokens").asInt(0));
+                        outputTokens = Math.max(0, usageNode.path("output_tokens").asInt(0));
+                        cacheReadTokens = Math.max(0, usageNode.path("cache_read_input_tokens").asInt(0));
+                        cacheWriteTokens = Math.max(0, usageNode.path("cache_creation_input_tokens").asInt(0));
+                        hasUsage = true;
                     }
-                    blocks.put(idx, bs);
-                } else if (cb.isThinking()) {
-                    BlockState bs = new BlockState(BlockState.Kind.THINKING, null, null);
-                    String initial = cb.asThinking().thinking();
-                    if (initial != null && !initial.isEmpty()) {
-                        bs.buffer.append(initial);
-                        if (reasoningHandler != null) reasoningHandler.onReasoning(initial);
-                    }
-                    String sig = cb.asThinking().signature();
-                    if (sig != null && !sig.isEmpty()) bs.signature.append(sig);
-                    blocks.put(idx, bs);
-                } else if (cb.isRedactedThinking()) {
-                    BlockState bs = new BlockState(BlockState.Kind.REDACTED_THINKING, null, null);
-                    bs.redactedData = cb.asRedactedThinking().data();
-                    blocks.put(idx, bs);
-                } else if (cb.isToolUse()) {
-                    BetaToolUseBlock tu = cb.asToolUse();
-                    BlockState bs = new BlockState(BlockState.Kind.TOOL_USE, tu.id(), tu.name());
-                    JsonValue initialInput = tu._input();
-                    if (initialInput != null && !initialInput.isMissing()) {
-                        try {
-                            String serialized = JSON.writeValueAsString(initialInput);
-                            if (serialized != null && !serialized.isBlank() && !"{}".equals(serialized)) {
-                                bs.initialInputJson = serialized;
+                }
+                case "content_block_start" -> {
+                    long idx = root.path("index").asLong(blocks.size());
+                    JsonNode cb = root.path("content_block");
+                    String blockType = cb.path("type").asText("");
+                    switch (blockType) {
+                        case "text" -> {
+                            BlockState bs = new BlockState(BlockState.Kind.TEXT, null, null);
+                            String initial = cb.path("text").asText("");
+                            if (!initial.isEmpty()) {
+                                bs.buffer.append(initial);
+                                textBuffer.append(initial);
+                                handler.onNext(initial);
                             }
-                        } catch (IOException ignored) {
-                            // Input will arrive via input_json_delta
+                            blocks.put(idx, bs);
+                        }
+                        case "thinking" -> {
+                            BlockState bs = new BlockState(BlockState.Kind.THINKING, null, null);
+                            String initial = cb.path("thinking").asText("");
+                            if (!initial.isEmpty()) {
+                                bs.buffer.append(initial);
+                                if (reasoningHandler != null) reasoningHandler.onReasoning(initial);
+                            }
+                            String sig = cb.path("signature").asText("");
+                            if (!sig.isEmpty()) bs.signature.append(sig);
+                            blocks.put(idx, bs);
+                        }
+                        case "redacted_thinking" -> {
+                            BlockState bs = new BlockState(BlockState.Kind.REDACTED_THINKING, null, null);
+                            if (cb.hasNonNull("data")) {
+                                bs.redactedData = cb.get("data").asText();
+                            }
+                            blocks.put(idx, bs);
+                        }
+                        case "tool_use" -> {
+                            String id = cb.path("id").asText("");
+                            String name = cb.path("name").asText("");
+                            BlockState bs = new BlockState(BlockState.Kind.TOOL_USE, id, name);
+                            JsonNode initialInput = cb.get("input");
+                            if (initialInput != null && initialInput.isObject()) {
+                                if (initialInput.size() > 0) {
+                                    try {
+                                        bs.initialInputJson = JSON.writeValueAsString(initialInput);
+                                    } catch (IOException ignored) {
+                                        // Will rely on input_json_delta
+                                    }
+                                } else {
+                                    bs.hasExplicitEmptyInput = true;
+                                }
+                            }
+                            blocks.put(idx, bs);
+                        }
+                        default -> blocks.put(idx, new BlockState(BlockState.Kind.OTHER, null, null));
+                    }
+                }
+                case "content_block_delta" -> {
+                    long idx = root.path("index").asLong(-1L);
+                    BlockState bs = blocks.get(idx);
+                    JsonNode delta = root.path("delta");
+                    String deltaType = delta.path("type").asText("");
+                    switch (deltaType) {
+                        case "text_delta" -> {
+                            String text = delta.path("text").asText("");
+                            if (!text.isEmpty()) {
+                                if (bs != null) bs.buffer.append(text);
+                                textBuffer.append(text);
+                                handler.onNext(text);
+                            }
+                        }
+                        case "thinking_delta" -> {
+                            String thinking = delta.path("thinking").asText("");
+                            if (!thinking.isEmpty()) {
+                                if (bs != null) bs.buffer.append(thinking);
+                                if (reasoningHandler != null) reasoningHandler.onReasoning(thinking);
+                            }
+                        }
+                        case "signature_delta" -> {
+                            String sig = delta.path("signature").asText("");
+                            if (bs != null && !sig.isEmpty()) bs.signature.append(sig);
+                        }
+                        case "input_json_delta" -> {
+                            if (bs != null) {
+                                bs.sawInputJsonDelta = true;
+                                JsonNode partialNode = delta.get("partial_json");
+                                if (partialNode != null && partialNode.isTextual()) {
+                                    String partial = partialNode.asText();
+                                    if (!partial.isEmpty()) bs.buffer.append(partial);
+                                }
+                            }
+                            if (reasoningHandler != null) reasoningHandler.onToolCallDelta();
+                        }
+                        default -> {
+                            // Ignore unknown future delta types cleanly
                         }
                     }
-                    blocks.put(idx, bs);
-                } else {
-                    blocks.put(idx, new BlockState(BlockState.Kind.OTHER, null, null));
                 }
-            } else if (event.isContentBlockDelta()) {
-                BetaRawContentBlockDeltaEvent deltaEvent = event.asContentBlockDelta();
-                BlockState bs = blocks.get(deltaEvent.index());
-                BetaRawContentBlockDelta delta = deltaEvent.delta();
-                if (delta.isText()) {
-                    String text = delta.asText().text();
-                    if (text != null && !text.isEmpty()) {
-                        if (bs != null) bs.buffer.append(text);
-                        textBuffer.append(text);
-                        handler.onNext(text);
+                case "content_block_stop" -> {
+                    long idx = root.path("index").asLong(-1L);
+                    BlockState bs = blocks.get(idx);
+                    if (bs != null) bs.stopped = true;
+                }
+                case "message_delta" -> {
+                    JsonNode sr = root.path("delta").get("stop_reason");
+                    if (sr != null && sr.isTextual() && !sr.asText().isBlank()) {
+                        stopReason = sr.asText();
                     }
-                } else if (delta.isThinking()) {
-                    String thinking = delta.asThinking().thinking();
-                    if (thinking != null && !thinking.isEmpty()) {
-                        if (bs != null) bs.buffer.append(thinking);
-                        if (reasoningHandler != null) reasoningHandler.onReasoning(thinking);
+                    JsonNode du = root.get("usage");
+                    if (du != null && du.isObject()) {
+                        if (du.hasNonNull("output_tokens")) {
+                            outputTokens = Math.max(outputTokens, du.path("output_tokens").asInt(0));
+                        }
+                        if (du.hasNonNull("input_tokens")) {
+                            inputTokens = Math.max(inputTokens, du.path("input_tokens").asInt(0));
+                        }
+                        if (du.hasNonNull("cache_read_input_tokens")) {
+                            cacheReadTokens = Math.max(cacheReadTokens, du.path("cache_read_input_tokens").asInt(0));
+                        }
+                        if (du.hasNonNull("cache_creation_input_tokens")) {
+                            cacheWriteTokens = Math.max(cacheWriteTokens, du.path("cache_creation_input_tokens").asInt(0));
+                        }
+                        hasUsage = true;
                     }
-                } else if (delta.isSignature()) {
-                    String sig = delta.asSignature().signature();
-                    if (bs != null && sig != null) bs.signature.append(sig);
-                } else if (delta.isInputJson()) {
-                    String partial = delta.asInputJson().partialJson();
-                    if (bs != null && partial != null) bs.buffer.append(partial);
-                    if (reasoningHandler != null) reasoningHandler.onToolCallDelta();
                 }
-            } else if (event.isContentBlockStop()) {
-                BetaRawContentBlockStopEvent stop = event.asContentBlockStop();
-                BlockState bs = blocks.get(stop.index());
-                if (bs != null) bs.stopped = true;
-            } else if (event.isMessageDelta()) {
-                BetaRawMessageDeltaEvent md = event.asMessageDelta();
-                md.delta().stopReason().ifPresent(r -> stopReason = r);
-                var du = md.usage();
-                if (du != null) {
-                    outputTokens = (int) Math.max(outputTokens, du.outputTokens());
-                    du.inputTokens().ifPresent(v -> inputTokens = (int) Math.max(inputTokens, v));
-                    du.cacheReadInputTokens().ifPresent(v -> cacheReadTokens = (int) Math.max(cacheReadTokens, v));
-                    du.cacheCreationInputTokens().ifPresent(v -> cacheWriteTokens = (int) Math.max(cacheWriteTokens, v));
-                    hasUsage = true;
+                case "message_stop" -> {
+                    sawMessageStop = true;
+                    return true;
                 }
-            } else if (event.isMessageStop()) {
-                sawMessageStop = true;
+                default -> {
+                    // Ignore unknown future event types cleanly
+                }
             }
+            return false;
         }
 
-        void finish(java.util.function.BiConsumer<List<ToolExecutionRequest>, List<SavedTurnBlock>> turnRecorder) {
+        void finish() {
+            if (cancelled.get()) {
+                fail(new IOException("Canceled"));
+                return;
+            }
+            if (!settled.compareAndSet(false, true)) return;
+
             int totalInput = inputTokens + cacheReadTokens + cacheWriteTokens;
             TokenUsage tokenUsage = hasUsage ? new TokenUsage(totalInput, outputTokens) : null;
             if (reasoningHandler != null && (cacheReadTokens > 0 || cacheWriteTokens > 0)) {
                 reasoningHandler.onCacheUsage(totalInput, cacheReadTokens, cacheWriteTokens);
             }
 
-            if (BetaStopReason.REFUSAL.equals(stopReason)) {
+            if ("refusal".equals(stopReason)) {
                 handler.onError(new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.REFUSED));
                 return;
             }
-            if (BetaStopReason.MODEL_CONTEXT_WINDOW_EXCEEDED.equals(stopReason)) {
+            if ("model_context_window_exceeded".equals(stopReason)) {
                 handler.onError(new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.CONTEXT));
                 return;
             }
 
             String text = textBuffer.toString();
 
-            // Tools are ONLY executed when stop_reason == tool_use AND the stream completed cleanly
+            // Tools are ONLY executed when stop_reason == tool_use AND message_stop was received
             // AND every tool_use block closed with complete, valid JSON object arguments.
-            if (sawMessageStop && BetaStopReason.TOOL_USE.equals(stopReason)) {
+            if (sawMessageStop && "tool_use".equals(stopReason)) {
                 List<ToolExecutionRequest> requests = new ArrayList<>();
                 List<SavedTurnBlock> orderedTurnBlocks = new ArrayList<>();
                 boolean hasThinking = false;
@@ -930,9 +916,17 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                             allToolBlocksValid = false;
                             break;
                         }
-                        String rawArgs = bs.buffer.length() > 0
-                                ? bs.buffer.toString()
-                                : (bs.initialInputJson != null ? bs.initialInputJson : "{}");
+                        String rawArgs;
+                        if (bs.sawInputJsonDelta) {
+                            rawArgs = bs.buffer.toString();
+                        } else if (bs.initialInputJson != null) {
+                            rawArgs = bs.initialInputJson;
+                        } else if (bs.hasExplicitEmptyInput || bs.stopped) {
+                            rawArgs = "{}";
+                        } else {
+                            allToolBlocksValid = false;
+                            break;
+                        }
                         if (!OwnAiToolArgs.isValidJsonObject(rawArgs)) {
                             allToolBlocksValid = false;
                             break;
@@ -948,13 +942,12 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 }
                 if (allToolBlocksValid && !requests.isEmpty()) {
                     if (hasThinking) {
-                        turnRecorder.accept(requests, orderedTurnBlocks);
+                        recordTurn(requests, orderedTurnBlocks);
                     }
                     AiMessage msg = text.isBlank() ? AiMessage.from(requests) : AiMessage.from(text, requests);
                     handler.onComplete(Response.from(msg, tokenUsage, FinishReason.TOOL_EXECUTION));
                     return;
                 }
-                // Invalid or truncated tool arguments -> never execute tools.
                 if (!text.isBlank()) {
                     handler.onComplete(Response.from(AiMessage.from(text), tokenUsage, FinishReason.LENGTH));
                 } else {
@@ -963,13 +956,22 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 return;
             }
 
-            boolean truncated = !sawMessageStop || BetaStopReason.MAX_TOKENS.equals(stopReason);
+            boolean truncated = !sawMessageStop || "max_tokens".equals(stopReason);
             if (!text.isBlank()) {
                 handler.onComplete(Response.from(AiMessage.from(text), tokenUsage,
                         truncated ? FinishReason.LENGTH : FinishReason.STOP));
             } else {
                 handler.onError(new OpenRouterStreamingChatModel.EmptyResponseException(tokenUsage));
             }
+        }
+
+        void fail(Throwable error) {
+            if (!settled.compareAndSet(false, true)) return;
+            if (cancelled.get()) {
+                handler.onError(new IOException("Canceled"));
+                return;
+            }
+            handler.onError(OwnAiException.translate(OwnAiProvider.CLAUDE, error));
         }
     }
 }

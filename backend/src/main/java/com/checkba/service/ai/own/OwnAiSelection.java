@@ -18,6 +18,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Manages the user's selected own-AI provider and per-provider model choices in {@code system_setting}.
@@ -90,6 +92,8 @@ public class OwnAiSelection {
     private final PlanPrograms planPrograms;
     private final CodexAppServer codexAppServer;
     private volatile CodexAppServer.ModelCatalog cachedCodexCatalog;
+    private final AtomicLong activeChangeVersion = new AtomicLong(0);
+    private final CopyOnWriteArrayList<Runnable> activeChangeListeners = new CopyOnWriteArrayList<>();
 
     public OwnAiSelection(OwnAiAccounts accounts,
                           SystemSettingService settings,
@@ -114,6 +118,23 @@ public class OwnAiSelection {
                     this.cachedCodexCatalog = null;
                 }
             });
+        }
+    }
+
+    public void addActiveChangeListener(Runnable listener) {
+        if (listener != null) {
+            activeChangeListeners.add(listener);
+        }
+    }
+
+    /** Monotonically increases only when {@code ai.own.active} changes to a different value. */
+    public long activeChangeVersion() {
+        return activeChangeVersion.get();
+    }
+
+    private void fireActiveChangeListeners() {
+        for (Runnable listener : activeChangeListeners) {
+            listener.run();
         }
     }
 
@@ -304,39 +325,50 @@ public class OwnAiSelection {
     }
 
     public Snapshot setActive(String rawProvider) {
+        String previous = clean(settings.get(KEY_ACTIVE, ""));
+        final String nextActive;
         if (rawProvider == null || rawProvider.isBlank()) {
-            settings.set(KEY_ACTIVE, "");
-            return snapshot();
-        }
-        OwnAiProvider provider = OwnAiProvider.fromId(rawProvider).orElseThrow(() ->
-                new SelectionException(REASON_UNKNOWN_PROVIDER,
-                        LangText.of("不支持的 AI 账户类型", "Unsupported AI provider")));
-        if (provider.isPlan()) {
-            PlanProvider pp = provider.toPlanProvider().orElseThrow();
-            if (planPrograms == null || !planPrograms.received()) {
-                throw new SelectionException(REASON_NOT_READY,
-                        LangText.of("个人 AI 套餐正在准备中，稍后重试", "Your AI plans are still loading; retry shortly"));
+            nextActive = "";
+        } else {
+            OwnAiProvider provider = OwnAiProvider.fromId(rawProvider).orElseThrow(() ->
+                    new SelectionException(REASON_UNKNOWN_PROVIDER,
+                            LangText.of("不支持的 AI 账户类型", "Unsupported AI provider")));
+            if (provider.isPlan()) {
+                PlanProvider pp = provider.toPlanProvider().orElseThrow();
+                if (planPrograms == null || !planPrograms.received()) {
+                    throw new SelectionException(REASON_NOT_READY,
+                            LangText.of("个人 AI 套餐正在准备中，稍后重试", "Your AI plans are still loading; retry shortly"));
+                }
+                Optional<PlanErrorReason> problem = planPrograms.unusableReason(pp);
+                if (problem.isPresent()) {
+                    throw selectionExceptionForPlan(problem.get());
+                }
+                nextActive = provider.id();
+            } else {
+                if (!accounts.received()) {
+                    throw new SelectionException(REASON_NOT_READY,
+                            LangText.of("个人 AI 账户正在准备中，请稍后重试", "Your AI accounts are still loading; retry shortly"));
+                }
+                if (!hasUsableAccount(provider)) {
+                    throw new SelectionException(REASON_NO_KEY,
+                            LangText.of("尚未保存该账户密钥，保存后再切换", "No saved API key for this provider"));
+                }
+                if (provider == OwnAiProvider.CUSTOM && modelOf(OwnAiProvider.CUSTOM).isBlank()) {
+                    throw new SelectionException(REASON_MODEL_REQUIRED,
+                            LangText.of("请先填写自定义服务的模型名称", "Enter a model name for the custom service"));
+                }
+                nextActive = provider.id();
             }
-            Optional<PlanErrorReason> problem = planPrograms.unusableReason(pp);
-            if (problem.isPresent()) {
-                throw selectionExceptionForPlan(problem.get());
-            }
-            settings.set(KEY_ACTIVE, provider.id());
-            return snapshot();
         }
-        if (!accounts.received()) {
-            throw new SelectionException(REASON_NOT_READY,
-                    LangText.of("个人 AI 账户正在准备中，请稍后重试", "Your AI accounts are still loading; retry shortly"));
+        if (!nextActive.equals(previous)) {
+            // Revoke BEFORE publishing new active provider, then publish, then revoke again.
+            fireActiveChangeListeners();
+            settings.set(KEY_ACTIVE, nextActive);
+            activeChangeVersion.incrementAndGet();
+            fireActiveChangeListeners();
+        } else {
+            settings.set(KEY_ACTIVE, nextActive);
         }
-        if (!hasUsableAccount(provider)) {
-            throw new SelectionException(REASON_NO_KEY,
-                    LangText.of("尚未保存该账户密钥，保存后再切换", "No saved API key for this provider"));
-        }
-        if (provider == OwnAiProvider.CUSTOM && modelOf(OwnAiProvider.CUSTOM).isBlank()) {
-            throw new SelectionException(REASON_MODEL_REQUIRED,
-                    LangText.of("请先填写自定义服务的模型名称", "Enter a model name for the custom service"));
-        }
-        settings.set(KEY_ACTIVE, provider.id());
         return snapshot();
     }
 

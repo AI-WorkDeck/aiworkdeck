@@ -110,6 +110,7 @@ public class PlanPrograms {
     private volatile Map<PlanProvider, ProgramInfo> programs = Map.of();
     private volatile boolean received;
     private final CopyOnWriteArrayList<Consumer<PlanProvider>> changeListeners = new CopyOnWriteArrayList<>();
+    private final CopyOnWriteArrayList<Consumer<PlanProvider>> providerInvalidationListeners = new CopyOnWriteArrayList<>();
     private final ConcurrentHashMap<PlanProvider, UsageLimitStatus> usageLimits = new ConcurrentHashMap<>();
 
     public boolean received() {
@@ -132,6 +133,18 @@ public class PlanPrograms {
         Objects.requireNonNull(listener, "listener");
         changeListeners.add(listener);
         return () -> changeListeners.remove(listener);
+    }
+
+    /**
+     * Registers an idempotent invalidation listener invoked BEFORE and AFTER publishing a real
+     * provider state/account change (added, modified, removed, or explicitly in {@code restart}),
+     * matching {@code OwnAiAccounts}'s revoke → publish → revoke ordering. Never invoked when only
+     * a usage-limit record is cleared via {@code rechecked} without state change.
+     */
+    public Runnable addProviderInvalidationListener(Consumer<PlanProvider> listener) {
+        Objects.requireNonNull(listener, "listener");
+        providerInvalidationListeners.add(listener);
+        return () -> providerInvalidationListeners.remove(listener);
     }
 
     /**
@@ -188,8 +201,13 @@ public class PlanPrograms {
                     usageLimits.remove(provider);
                 }
             }
+            // Revoke BEFORE publishing new plan state so an old permit can never be consumed after the
+            // new state becomes visible, then publish, then revoke again to catch permits issued during
+            // the transition. Providers with only usage-limit cleared via `rechecked` are NOT in affected.
+            fireProviderInvalidation(affected);
             this.programs = normalized.isEmpty() ? Map.of() : Map.copyOf(normalized);
             this.received = true;
+            fireProviderInvalidation(affected);
         }
         for (PlanProvider provider : affected) {
             for (Consumer<PlanProvider> listener : changeListeners) {
@@ -197,6 +215,19 @@ public class PlanPrograms {
                     listener.accept(provider);
                 } catch (RuntimeException ignored) {
                     // Cleanup listeners must not block other provider cleanups
+                }
+            }
+        }
+    }
+
+    private void fireProviderInvalidation(Set<PlanProvider> affected) {
+        if (affected.isEmpty() || providerInvalidationListeners.isEmpty()) return;
+        for (PlanProvider provider : affected) {
+            for (Consumer<PlanProvider> listener : providerInvalidationListeners) {
+                try {
+                    listener.accept(provider);
+                } catch (RuntimeException ignored) {
+                    // Invalidation listeners must not block state publication or other cleanups
                 }
             }
         }

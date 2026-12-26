@@ -655,20 +655,24 @@ public class AiAgentController {
         }
 
         final boolean authorizedOfficial;
-        if (com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting)) {
+        boolean hasPermit = request.getOfficialPermit() != null && !request.getOfficialPermit().isBlank();
+        boolean ownWithoutImage = com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting);
+        if (hasPermit || ownWithoutImage) {
+            String currentProviderId = ownAiRouting == null ? "" : ownAiRouting.activeProviderId();
             com.checkba.service.ai.own.OfficialImagePermits.Scope expected =
                     com.checkba.service.ai.own.OfficialImagePermits.Scope.forDeck(
                             userId,
                             request.getProjectId(),
                             request.getConversationId(),
-                            ownAiRouting.activeProviderId(),
+                            currentProviderId,
                             request.getTopic(),
                             request.getParentId(),
                             request.getFileName(),
                             request.getStyle(),
                             request.getLanguage());
-            if (officialImagePermits == null
-                    || !officialImagePermits.consume(request.getOfficialPermit(), expected)) {
+            boolean consumed = officialImagePermits != null
+                    && officialImagePermits.consume(request.getOfficialPermit(), expected);
+            if (!ownWithoutImage || !consumed) {
                 return ResponseEntity.status(409).body(java.util.Map.of(
                         "status", "error",
                         "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
@@ -763,8 +767,10 @@ public class AiAgentController {
         }
 
         final boolean authorizedOfficial;
-        if (com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting)) {
-            String providerId = ownAiRouting.activeProviderId();
+        boolean hasPermit = request.getOfficialPermit() != null && !request.getOfficialPermit().isBlank();
+        boolean ownWithoutImage = com.checkba.service.ai.own.OfficialImageConfirmation.isOwnAccountWithoutImage(ownAiRouting);
+        if (hasPermit || ownWithoutImage) {
+            String providerId = ownAiRouting == null ? "" : ownAiRouting.activeProviderId();
             com.checkba.service.ai.own.OfficialImagePermits.Scope retryScope =
                     com.checkba.service.ai.own.OfficialImagePermits.Scope.forRetry(
                             userId,
@@ -774,7 +780,7 @@ public class AiAgentController {
                             request.getFileId(),
                             request.isExportEditable(),
                             request.getLanguage());
-            if (request.getOfficialPermit() == null || request.getOfficialPermit().isBlank()) {
+            if (!hasPermit) {
                 if (officialImagePermits == null) {
                     return ResponseEntity.status(409).body(java.util.Map.of(
                             "status", "error",
@@ -790,8 +796,9 @@ public class AiAgentController {
                 body.put("message", com.checkba.service.ai.own.OfficialImageConfirmation.retryImageRequiredMessage(providerId));
                 return ResponseEntity.status(409).body(body);
             }
-            if (officialImagePermits == null
-                    || !officialImagePermits.consume(request.getOfficialPermit(), retryScope)) {
+            boolean consumed = officialImagePermits != null
+                    && officialImagePermits.consume(request.getOfficialPermit(), retryScope);
+            if (!ownWithoutImage || !consumed) {
                 return ResponseEntity.status(409).body(java.util.Map.of(
                         "status", "error",
                         "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,

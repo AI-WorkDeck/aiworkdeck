@@ -71,6 +71,7 @@ class PlanOfficialImageConfirmationTest {
 
     private MutableClock clock;
     private Map<String, String> db;
+    private OwnAiAccounts accounts;
     private PlanPrograms planPrograms;
     private OwnAiSelection selection;
     private OwnAiRouting routing;
@@ -103,13 +104,13 @@ class PlanOfficialImageConfirmationTest {
         when(settings.get(anyString(), any())).thenAnswer(inv -> db.getOrDefault(inv.getArgument(0), inv.getArgument(1)));
         doAnswer(inv -> { db.put(inv.getArgument(0), inv.getArgument(1)); return null; }).when(settings).set(anyString(), anyString());
 
-        OwnAiAccounts accounts = new OwnAiAccounts();
+        accounts = new OwnAiAccounts();
         planPrograms = new PlanPrograms();
         installBothPlansReady();
 
         selection = new OwnAiSelection(accounts, settings, true, planPrograms, null);
         routing = new OwnAiRouting(accounts, selection, Map.of(), Duration.ofSeconds(10), planPrograms, null);
-        permits = new OfficialImagePermits(clock, planPrograms);
+        permits = new OfficialImagePermits(clock, accounts, selection, planPrograms);
 
         chatModelFactory = mock(ChatModelFactory.class);
         pptxToolsMock = mock(PptxTools.class);
@@ -350,6 +351,109 @@ class PlanOfficialImageConfirmationTest {
             assertEquals(OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID, ((Map<?, ?>) replay.getBody()).get("reason"));
             verify(chatModelFactory, times(1)).ensurePaidAccess(USER_ID);
             verify(missingPagesMock, times(1)).retry(any(), any(), any(), any(), anyBoolean(), any());
+        }
+    }
+
+    @Test
+    void planPermitInvalidationOrderingRecheckAndApiKeyIsolation() {
+        when(pptxToolsMock.performPptGenerationWithProgress(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), anyBoolean()))
+                .thenReturn("PPTX OK");
+
+        for (OwnAiProvider plan : List.of(OwnAiProvider.CHATGPT_PLAN, OwnAiProvider.CLAUDE_PLAN)) {
+            installBothPlansReady();
+            clearInvocations(chatModelFactory, pptxToolsMock);
+            selection.setActive(plan.id());
+            PlanProvider pp = plan.toPlanProvider().orElseThrow();
+            PlanProvider otherPp = (pp == PlanProvider.CHATGPT_PLAN) ? PlanProvider.CLAUDE_PLAN : PlanProvider.CHATGPT_PLAN;
+            OfficialImagePermits.Scope scope = OfficialImagePermits.Scope.forDeck(
+                    USER_ID, PROJECT_ID, CONV_ID, plan.id(), "并购尽调", 0L, "plan-deck", "简约", "zh");
+
+            // 1. Re-login / switching user (restart:[pp]) invalidates BOTH permit (409) AND staged replay approval
+            String reloginPermit = permits.issue(scope);
+            OfficialImageConfirmation.approveReplay(CONV_ID, OfficialImagePermits.Action.DECK, reloginPermit);
+            planPrograms.replaceAll(planPrograms.snapshot(), Set.of(pp));
+            assertNull(OfficialImageConfirmation.takeApprovedPermit(CONV_ID, OfficialImagePermits.Action.DECK),
+                    "Unified invalidateProvider must withdraw staged replay for " + plan.id());
+            ResponseEntity<?> afterRelogin = controller.performPptGeneration(deckReq("并购尽调", reloginPermit), SESSION_ID);
+            assertEquals(409, afterRelogin.getStatusCode().value());
+            assertEquals(OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID, ((Map<?, ?>) afterRelogin.getBody()).get("reason"));
+            verify(chatModelFactory, times(0)).ensurePaidAccess(any());
+
+            // 2. Plan state change enforces revoke -> publish -> revoke ordering (old state observed first, new state second)
+            List<PlanPrograms.PlanState> observedStates = new java.util.ArrayList<>();
+            Runnable unregisterProbe = planPrograms.addProviderInvalidationListener(changed -> {
+                if (changed == pp) {
+                    observedStates.add(planPrograms.find(pp).map(PlanPrograms.ProgramInfo::state).orElse(null));
+                }
+            });
+            try {
+                // 2a. Recheck WITH state change (OK -> OUTDATED) revokes before/after publish and returns 409
+                String outdatedPermit = permits.issue(scope);
+                Map<PlanProvider, PlanPrograms.ProgramInfo> outdatedSnap = new java.util.EnumMap<>(planPrograms.snapshot());
+                PlanPrograms.ProgramInfo prevInfo = outdatedSnap.get(pp);
+                outdatedSnap.put(pp, new PlanPrograms.ProgramInfo(
+                        prevInfo.command(), prevInfo.env(), prevInfo.batch(), prevInfo.home(),
+                        "0.0.1", PlanPrograms.PlanState.OUTDATED));
+                planPrograms.replaceAll(outdatedSnap, Set.of(), Set.of(pp));
+                assertEquals(List.of(PlanPrograms.PlanState.OK, PlanPrograms.PlanState.OUTDATED), observedStates,
+                        "Plan state change must run revoke -> publish -> revoke for " + plan.id());
+                ResponseEntity<?> afterOutdated = controller.performPptGeneration(deckReq("并购尽调", outdatedPermit), SESSION_ID);
+                assertEquals(409, afterOutdated.getStatusCode().value());
+                verify(chatModelFactory, times(0)).ensurePaidAccess(any());
+
+                // 2b. Removing/disabling the plan revokes before/after publish and returns 409
+                installBothPlansReady();
+                observedStates.clear();
+                String removedPermit = permits.issue(scope);
+                Map<PlanProvider, PlanPrograms.ProgramInfo> withoutPp = new java.util.EnumMap<>(planPrograms.snapshot());
+                withoutPp.remove(pp);
+                planPrograms.replaceAll(withoutPp);
+                assertEquals(java.util.Arrays.asList(PlanPrograms.PlanState.OK, null), observedStates);
+                ResponseEntity<?> afterRemoval = controller.performPptGeneration(deckReq("并购尽调", removedPermit), SESSION_ID);
+                assertEquals(409, afterRemoval.getStatusCode().value());
+                verify(chatModelFactory, times(0)).ensurePaidAccess(any());
+            } finally {
+                unregisterProbe.run();
+            }
+
+            // 3. Recheck that ONLY clears usage-limit record (unchanged ProgramInfo) MUST NOT invalidate active permit
+            installBothPlansReady();
+            planPrograms.recordUsageLimit(pp, null);
+            String recheckKeepPermit = permits.issue(scope);
+            planPrograms.replaceAll(planPrograms.snapshot(), Set.of(), Set.of(pp));
+            assertFalse(planPrograms.usageLimitOf(pp).limited(), "Usage limit should be cleared by rechecked");
+            ResponseEntity<?> afterRecheckKeep = controller.performPptGeneration(deckReq("并购尽调", recheckKeepPermit), SESSION_ID);
+            assertEquals(200, afterRecheckKeep.getStatusCode().value(),
+                    "Clearing usage limit via rechecked with unchanged plan state must preserve active permit");
+            verify(chatModelFactory, times(1)).ensurePaidAccess(USER_ID);
+
+            // 4. Saving, updating, or removing another API-key account MUST NOT invalidate active plan permit
+            String apiKeyIsolatedPermit = permits.issue(scope);
+            OfficialImageConfirmation.approveReplay(CONV_ID, OfficialImagePermits.Action.DECK, apiKeyIsolatedPermit);
+            accounts.replaceAll(Map.of("deepseek", new OwnAiAccounts.Account("sk-ds-1", null)));
+            accounts.replaceAll(Map.of(
+                    "deepseek", new OwnAiAccounts.Account("sk-ds-2", null),
+                    "openai", new OwnAiAccounts.Account("sk-oai-1", null)
+            ));
+            accounts.replaceAll(Map.of("deepseek", new OwnAiAccounts.Account("sk-ds-2", null)));
+            assertEquals(apiKeyIsolatedPermit,
+                    OfficialImageConfirmation.takeApprovedPermit(CONV_ID, OfficialImagePermits.Action.DECK),
+                    "Saving/updating/removing API-key accounts must not withdraw plan staged replay");
+            ResponseEntity<?> afterApiKeyEdits = controller.performPptGeneration(deckReq("并购尽调", apiKeyIsolatedPermit), SESSION_ID);
+            assertEquals(200, afterApiKeyEdits.getStatusCode().value(),
+                    "Saving another API-key account must not invalidate active plan permit for " + plan.id());
+            verify(chatModelFactory, times(2)).ensurePaidAccess(USER_ID);
+
+            // 5. Switching active account (plan -> deepseek -> plan) DOES revoke all old permits via OwnAiSelection
+            String switchActivePermit = permits.issue(scope);
+            selection.setActive("deepseek");
+            selection.setActive(plan.id());
+            ResponseEntity<?> afterActiveSwitch = controller.performPptGeneration(deckReq("并购尽调", switchActivePermit), SESSION_ID);
+            assertEquals(409, afterActiveSwitch.getStatusCode().value(),
+                    "Switching active account must revoke old permit even after switching back");
+            verify(chatModelFactory, times(2)).ensurePaidAccess(USER_ID);
+            assertNotNull(otherPp);
         }
     }
 }

@@ -80,6 +80,9 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
     /** 只用于读 reasoning 与 error 两个 openai4j 不认识的字段；DTO 本身仍交给 openai4j 的注解解析。 */
     private static final ObjectMapper LENIENT = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    /** openai4j {@link dev.ai4j.openai4j.chat.Role} 允许的枚举小写值（仅 ownAccount 路径归一化用）。 */
+    private static final java.util.Set<String> VALID_OPENAI_ROLES = java.util.Set.of(
+            "system", "user", "assistant", "tool", "function");
     /**
      * 请求体的紧凑序列化器（dev-board#812 K32 ⑧）。
      *
@@ -625,17 +628,20 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             body = rewriter.apply(body);
         }
 
-        StreamSession session = new StreamSession(handler, maxOutputTokens != null);
+        StreamSession session = new StreamSession(handler, maxOutputTokens != null, ownAccount);
         session.modelForLog = modelName;
         session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
         final String generationTag = !ownAccount && apiKey != null && !apiKey.startsWith("awdai_") ? turnTagOf(handler) : null;
         session.generationTag = generationTag;
         session.providerCost = !ownAccount && providerCostChannel;
+        // Own-account requests never follow redirects (would leak keys or prompts to another host) and never retry.
         // Explicit paid writing requests do not transparently retry a failed connection.
         // International general chat retains its original policy; domestic requests never replay uncertain charges.
-        OkHttpClient transport = maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
-                ? client : client.newBuilder().retryOnConnectionFailure(false).build();
+        OkHttpClient transport = ownAccount
+                ? client.newBuilder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
+                : (maxOutputTokens == null && !(apiKey != null && apiKey.startsWith("awdai_"))
+                        ? client : client.newBuilder().retryOnConnectionFailure(false).build());
         // Q19：平台通道（awdai_ 账户 Key）的网关按 X-Request-Id 幂等预扣——同一个 id 重发要么被受理
         // （第一次根本没到网关），要么被拒成 request_already_submitted，绝不重复扣费。
         // 所以这条通道上「连接层失败、还没拿到任何响应」可以用同一个 id 安全重发一次。
@@ -1434,11 +1440,17 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         volatile String modelForLog;
         volatile long sentAtNanos;
         volatile int requestChars;
+        private final boolean ownAccount;
         volatile String responseId;
 
         StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting) {
+            this(handler, privateWriting, false);
+        }
+
+        StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting, boolean ownAccount) {
             this.handler = handler;
             this.privateWriting = privateWriting;
+            this.ownAccount = ownAccount;
             this.reasoningHandler = handler instanceof ReasoningStreamingHandler rh ? rh : null;
         }
 
@@ -1480,9 +1492,17 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             try {
                 root = LENIENT.readTree(payload);
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE event"));
+                    return true;
+                }
                 if (privateWriting) log.warn("Unparseable writing SSE chunk ignored");
                 else log.warn("Unparseable SSE chunk ignored: {}", LogSafe.chars(payload));
                 return false;
+            }
+            if (ownAccount && (root == null || !root.isObject())) {
+                fail(new IOException("Malformed SSE event"));
+                return true;
             }
             // OpenRouter 会在 HTTP 200 之后用 data 事件送上游错误（{"error":{"code":429,...}}），
             // 不认这一形态的话本轮会按空回复静默收尾
@@ -1493,9 +1513,20 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                 return true;
             }
             ChatCompletionResponse chunk;
+            JsonNode effectiveRoot = root;
             try {
-                chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
+                if (ownAccount) {
+                    ObjectNode sanitized = sanitizeOwnAccountChunk(root);
+                    effectiveRoot = sanitized;
+                    chunk = LENIENT.treeToValue(sanitized, ChatCompletionResponse.class);
+                } else {
+                    chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
+                }
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE chunk"));
+                    return true;
+                }
                 if (privateWriting) log.warn("Writing SSE chunk does not fit ChatCompletionResponse, ignored");
                 else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", LogSafe.chars(payload));
                 return false;
@@ -1513,8 +1544,10 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                 if (p != null && p.isTextual()) noteProvider(p.asText());
             }
             builder.append(chunk);
-            appendToolCallsBesideContent(root);
-            JsonNode usage = root.path("usage");
+            if (!appendToolCallsBesideContent(effectiveRoot)) {
+                return true;
+            }
+            JsonNode usage = effectiveRoot.path("usage");
             if (usage.path("prompt_tokens").isIntegralNumber() && usage.path("completion_tokens").isIntegralNumber()) {
                 int input = usage.path("prompt_tokens").asInt(), output = usage.path("completion_tokens").asInt();
                 if (input >= 0 && output >= 0) reportedUsage = new TokenUsage(input, output);
@@ -1547,7 +1580,8 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                     reasoningHandler.onReasoning(reasoning);
                 }
                 // usage 只在最后一个 chunk（choices 为空）上出现，所以这里不会重复回调
-                CacheUsage cache = cacheUsageOf(root.get("usage"));
+                CacheUsage cache = (ownAccount && !effectiveRoot.has("usage"))
+                        ? null : cacheUsageOf(root.get("usage"));
                 if (cache != null) {
                     reasoningHandler.onCacheUsage(
                             cache.promptTokens(), cache.cachedTokens(), cache.cacheWriteTokens());
@@ -1572,18 +1606,23 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
          * {@code "content":""}（2026-11-11 实录），于是整条工具调用消失、本轮按「只说了一句话」收尾。
          * 两者同在时，把去掉 content 的同一分片再 append 一次，工具调用照常按 index 拼装。
          */
-        private void appendToolCallsBesideContent(JsonNode root) {
+        private boolean appendToolCallsBesideContent(JsonNode root) {
             JsonNode delta = root.path("choices").path(0).path("delta");
             JsonNode content = delta.get("content");
             JsonNode toolCalls = delta.get("tool_calls");
-            if (content == null || content.isNull() || toolCalls == null || !toolCalls.isArray() || toolCalls.isEmpty()) return;
+            if (content == null || content.isNull() || toolCalls == null || !toolCalls.isArray() || toolCalls.isEmpty()) return true;
             ObjectNode copy = root.deepCopy();
             ((ObjectNode) copy.path("choices").path(0).path("delta")).remove("content");
             try {
                 builder.append(LENIENT.treeToValue(copy, ChatCompletionResponse.class));
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE tool call"));
+                    return false;
+                }
                 log.warn("Tool-call part of SSE chunk could not be read, ignored");
             }
+            return true;
         }
 
         /** OpenRouter 统一成 {@code delta.reasoning}；各家原生兼容端点多用 {@code reasoning_content}。 */
@@ -1593,6 +1632,140 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             JsonNode r = delta.get("reasoning");
             if (r == null || r.isNull()) r = delta.get("reasoning_content");
             return r == null || !r.isTextual() ? null : r.asText();
+        }
+
+        /**
+         * Own-account SSE chunk sanitizer: strictly validates critical fields (choices/delta/content/tool_calls/
+         * index/function.name/function.arguments) while stripping or normalizing unused fields whose types often
+         * diverge across custom/relay OpenAI-compatible services (created, system_fingerprint, usage details,
+         * delta.role, tool_calls[].type). Never called on the official channel.
+         */
+        private static ObjectNode sanitizeOwnAccountChunk(JsonNode root) throws IOException {
+            if (!(root instanceof ObjectNode original)) {
+                throw new IOException("Malformed SSE event");
+            }
+            JsonNode choicesNode = original.get("choices");
+            if (choicesNode != null && !choicesNode.isNull()) {
+                if (!choicesNode.isArray()) {
+                    throw new IOException("Malformed SSE choices");
+                }
+                for (JsonNode choice : choicesNode) {
+                    if (choice == null || !choice.isObject()) {
+                        throw new IOException("Malformed SSE choice");
+                    }
+                    JsonNode delta = choice.get("delta");
+                    if (delta != null && !delta.isNull()) {
+                        if (!delta.isObject()) {
+                            throw new IOException("Malformed SSE delta");
+                        }
+                        JsonNode content = delta.get("content");
+                        if (content != null && !content.isNull() && !content.isTextual()) {
+                            throw new IOException("Malformed SSE content");
+                        }
+                        JsonNode toolCalls = delta.get("tool_calls");
+                        if (toolCalls != null && !toolCalls.isNull()) {
+                            if (!toolCalls.isArray()) {
+                                throw new IOException("Malformed SSE tool_calls");
+                            }
+                            for (JsonNode tc : toolCalls) {
+                                if (tc == null || !tc.isObject()) {
+                                    throw new IOException("Malformed SSE tool_call");
+                                }
+                                JsonNode idx = tc.get("index");
+                                if (idx != null && !idx.isNull() && (!idx.isIntegralNumber() || !idx.canConvertToInt())) {
+                                    throw new IOException("Malformed SSE tool_call index");
+                                }
+                                JsonNode fn = tc.get("function");
+                                if (fn != null && !fn.isNull()) {
+                                    if (!fn.isObject()) {
+                                        throw new IOException("Malformed SSE tool_call function");
+                                    }
+                                    JsonNode fnName = fn.get("name");
+                                    if (fnName != null && !fnName.isNull() && !fnName.isTextual()) {
+                                        throw new IOException("Malformed SSE tool_call function.name");
+                                    }
+                                    JsonNode fnArgs = fn.get("arguments");
+                                    if (fnArgs != null && !fnArgs.isNull() && !fnArgs.isTextual()) {
+                                        throw new IOException("Malformed SSE tool_call function.arguments");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ObjectNode copy = original.deepCopy();
+            copy.remove("created");
+            copy.remove("system_fingerprint");
+
+            JsonNode rawUsage = copy.get("usage");
+            if (rawUsage != null) {
+                ObjectNode cleanUsage = sanitizeOwnAccountUsage(rawUsage);
+                if (cleanUsage == null) {
+                    copy.remove("usage");
+                } else {
+                    copy.set("usage", cleanUsage);
+                }
+            }
+
+            JsonNode copyChoices = copy.get("choices");
+            if (copyChoices != null && copyChoices.isArray()) {
+                for (JsonNode choice : copyChoices) {
+                    JsonNode deltaNode = choice.get("delta");
+                    if (deltaNode instanceof ObjectNode deltaObj) {
+                        JsonNode role = deltaObj.get("role");
+                        if (role != null && !role.isNull()) {
+                            if (role.isTextual()) {
+                                String lowered = role.asText().toLowerCase(java.util.Locale.ROOT);
+                                if (VALID_OPENAI_ROLES.contains(lowered)) {
+                                    deltaObj.put("role", lowered);
+                                } else {
+                                    deltaObj.remove("role");
+                                }
+                            } else {
+                                deltaObj.remove("role");
+                            }
+                        }
+                        JsonNode tcs = deltaObj.get("tool_calls");
+                        if (tcs != null && tcs.isArray()) {
+                            for (JsonNode tc : tcs) {
+                                if (tc instanceof ObjectNode tcObj) {
+                                    JsonNode typeNode = tcObj.get("type");
+                                    if (typeNode != null && !typeNode.isNull()) {
+                                        if (!typeNode.isTextual() || !"function".equalsIgnoreCase(typeNode.asText())) {
+                                            tcObj.put("type", "function");
+                                        } else {
+                                            tcObj.put("type", "function");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return copy;
+        }
+
+        private static ObjectNode sanitizeOwnAccountUsage(JsonNode rawUsage) {
+            if (rawUsage == null || !rawUsage.isObject()) return null;
+            JsonNode prompt = rawUsage.get("prompt_tokens");
+            JsonNode completion = rawUsage.get("completion_tokens");
+            if (prompt == null || !prompt.isIntegralNumber() || !prompt.canConvertToInt() || prompt.asInt() < 0) {
+                return null;
+            }
+            if (completion == null || !completion.isIntegralNumber() || !completion.canConvertToInt() || completion.asInt() < 0) {
+                return null;
+            }
+            ObjectNode clean = COMPACT.createObjectNode();
+            clean.put("prompt_tokens", prompt.asInt());
+            clean.put("completion_tokens", completion.asInt());
+            JsonNode total = rawUsage.get("total_tokens");
+            if (total != null && total.isIntegralNumber() && total.canConvertToInt() && total.asInt() >= 0) {
+                clean.put("total_tokens", total.asInt());
+            }
+            return clean;
         }
 
         private void complete() {

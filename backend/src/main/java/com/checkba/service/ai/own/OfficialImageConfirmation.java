@@ -7,7 +7,10 @@ import cn.hutool.json.JSONArray;
 import cn.hutool.json.JSONObject;
 import cn.hutool.json.JSONUtil;
 import com.checkba.service.LangText;
+import com.checkba.service.ProjectFileService;
 import com.checkba.service.ai.AskUserQuestion;
+import com.checkba.service.ai.ToolRegistry;
+import com.checkba.service.ai.tools.GeneratedFileLocation;
 import com.checkba.util.ZhHantConverter;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,6 +20,7 @@ import java.io.InputStream;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
@@ -170,12 +174,12 @@ public final class OfficialImageConfirmation {
                 .set("label", text("useOfficialLabel", USE_OFFICIAL_ZH, USE_OFFICIAL_EN))
                 .set("description", text("useOfficialDesc",
                         "这次的内容会发给官方 AI；只对这一次有效",
-                        "This request will be sent to Official AI; valid for this one time only")));
+                        "This request’s content will be sent to Official AI; valid for this one time only")));
         options.add(new JSONObject()
                 .set("label", text("switchAccountLabel", SWITCH_ACCOUNT_ZH, SWITCH_ACCOUNT_EN))
                 .set("description", text("switchAccountDesc",
                         "打开设置，由你来选；现在什么都不会改",
-                        "Open Settings so you can choose; nothing changes now")));
+                        "Open Settings so you can choose; nothing changes right now")));
         if (deck) {
             options.add(new JSONObject()
                     .set("label", text("slideBySlideLabel", SLIDE_BY_SLIDE_ZH, SLIDE_BY_SLIDE_EN))
@@ -276,6 +280,21 @@ public final class OfficialImageConfirmation {
         }
     }
 
+    static void withdrawReplayIfPermit(String conversationId, Set<String> revokedPermitIds) {
+        if (conversationId == null || revokedPermitIds == null || revokedPermitIds.isEmpty()) return;
+        APPROVED_REPLAYS.computeIfPresent(conversationId,
+                (k, v) -> revokedPermitIds.contains(v.permitId()) ? null : v);
+    }
+
+    static void withdrawReplaysByPermitIds(Set<String> revokedPermitIds) {
+        if (revokedPermitIds == null || revokedPermitIds.isEmpty()) return;
+        APPROVED_REPLAYS.entrySet().removeIf(e -> revokedPermitIds.contains(e.getValue().permitId()));
+    }
+
+    static void clearAllReplays() {
+        APPROVED_REPLAYS.clear();
+    }
+
     /** Atomically takes the approved replay permit for {@code conversationId}; returns null if absent or wrong action. */
     public static String takeApprovedPermit(String conversationId, OfficialImagePermits.Action expectedAction) {
         if (conversationId == null || expectedAction == null) return null;
@@ -284,37 +303,136 @@ public final class OfficialImageConfirmation {
         return replay.permitId();
     }
 
-    /** Issues a deck permit bound to the exact pending {@code pptx_generate} arguments JSON. */
-    public static String issueDeckPermitFromArgs(OfficialImagePermits permits, Long userId, Long projectId,
-                                                 String conversationId, String providerId, String argsJson) {
+    /**
+     * Normalized effective parameters for {@code pptx_generate} after alias resolution and
+     * {@link GeneratedFileLocation#resolve} (with the run's frozen default output folder).
+     * Root folder {@code 0L} and {@code null} normalize to {@code null}; non-zero folder IDs stay exact.
+     */
+    public record DeckArgs(String topic, Long parentId, String fileName, String style, String language) {
+        public DeckArgs {
+            parentId = OfficialImagePermits.normalizeRootFolderId(parentId);
+        }
+
+        /**
+         * Canonical JSON representation for freezing a pending tool call before confirmation.
+         * Writes {@code parentId: 0} for project root so replaying later never re-inherits a different default folder.
+         */
+        public String toArgsJson() {
+            JSONObject obj = new JSONObject();
+            if (topic != null) obj.set("topic", topic);
+            obj.set("parentId", parentId == null ? 0L : parentId);
+            if (fileName != null) obj.set("fileName", fileName);
+            if (style != null) obj.set("style", style);
+            if (language != null) obj.set("language", language);
+            return obj.toString();
+        }
+    }
+
+    /**
+     * Normalized effective parameters for {@code image_generate_asset} after alias resolution and
+     * root-folder canonicalization ({@code 0L -> null}).
+     */
+    public record ImageArgs(String requestKey, String prompt, String aspectRatio, Long parentFolderId) {
+        public ImageArgs {
+            parentFolderId = OfficialImagePermits.normalizeRootFolderId(parentFolderId);
+        }
+
+        /** Canonical JSON representation with explicit {@code parentFolderId} ({@code 0} for root). */
+        public String toArgsJson() {
+            JSONObject obj = new JSONObject();
+            if (requestKey != null) obj.set("requestKey", requestKey);
+            if (prompt != null) obj.set("prompt", prompt);
+            if (aspectRatio != null) obj.set("aspectRatio", aspectRatio);
+            obj.set("parentFolderId", parentFolderId == null ? 0L : parentFolderId);
+            return obj.toString();
+        }
+    }
+
+    /**
+     * Normalizes raw {@code pptx_generate} arguments once using the exact same alias lookup, type conversion,
+     * and {@link GeneratedFileLocation#resolve} folder resolution used by {@link ToolRegistry}.
+     * Freeze the returned {@link DeckArgs} (e.g. via {@link DeckArgs#toArgsJson()}) at confirmation time so
+     * permit issuance and tool replay always use identical effective arguments.
+     */
+    public static DeckArgs normalizeDeckArgs(String argsJson, ProjectFileService files,
+                                             Long projectId, Long defaultOutputFolderId) {
         JSONObject args = parseArgs(argsJson);
+        String topic = (String) ToolRegistry.convert(resolveRawArg(args, "topic"), String.class);
+        String fileName = (String) ToolRegistry.convert(resolveRawArg(args, "fileName"), String.class);
+        String style = (String) ToolRegistry.convert(resolveRawArg(args, "style"), String.class);
+        String language = (String) ToolRegistry.convert(resolveRawArg(args, "language"), String.class);
+        Long requestedParent = (Long) ToolRegistry.convert(resolveRawArg(args, "parentId"), Long.class);
+        Long resolvedParent = files != null
+                ? GeneratedFileLocation.resolve(files, projectId, requestedParent, defaultOutputFolderId)
+                : OfficialImagePermits.normalizeRootFolderId(
+                        requestedParent != null ? requestedParent : defaultOutputFolderId);
+        return new DeckArgs(topic, resolvedParent, fileName, style, language);
+    }
+
+    /**
+     * Normalizes raw {@code image_generate_asset} arguments once using the exact same alias lookup and
+     * type conversion used by {@link ToolRegistry}, with root folder {@code 0 -> null}.
+     */
+    public static ImageArgs normalizeImageArgs(String argsJson) {
+        JSONObject args = parseArgs(argsJson);
+        String requestKey = (String) ToolRegistry.convert(resolveRawArg(args, "requestKey"), String.class);
+        String prompt = (String) ToolRegistry.convert(resolveRawArg(args, "prompt"), String.class);
+        String aspectRatio = (String) ToolRegistry.convert(resolveRawArg(args, "aspectRatio"), String.class);
+        Long parentFolderId = (Long) ToolRegistry.convert(resolveRawArg(args, "parentFolderId"), Long.class);
+        return new ImageArgs(requestKey, prompt, aspectRatio, parentFolderId);
+    }
+
+    /** Issues a deck permit bound to normalized effective {@code pptx_generate} arguments. */
+    public static String issueDeckPermit(OfficialImagePermits permits, Long userId, Long projectId,
+                                         String conversationId, String providerId, DeckArgs args) {
+        Objects.requireNonNull(args, "args");
+        return issueDeckPermit(permits, userId, projectId, conversationId, providerId,
+                args.topic(), args.parentId(), args.fileName(), args.style(), args.language());
+    }
+
+    /** Issues a deck permit bound to normalized effective {@code pptx_generate} parameters (never raw argsJson). */
+    public static String issueDeckPermit(OfficialImagePermits permits, Long userId, Long projectId,
+                                         String conversationId, String providerId,
+                                         String topic, Long parentId, String fileName,
+                                         String style, String language) {
+        Objects.requireNonNull(permits, "permits");
         OfficialImagePermits.Scope scope = OfficialImagePermits.Scope.forDeck(
-                userId,
-                projectId,
-                conversationId,
-                providerId,
-                args.getStr("topic"),
-                args.getLong("parentId"),
-                args.getStr("fileName"),
-                args.getStr("style"),
-                args.getStr("language"));
+                userId, projectId, conversationId, providerId,
+                topic, parentId, fileName, style, language);
         return permits.issue(scope);
     }
 
-    /** Issues an image-asset permit bound to the exact pending {@code image_generate_asset} arguments JSON. */
-    public static String issueImagePermitFromArgs(OfficialImagePermits permits, Long userId, Long projectId,
-                                                  String conversationId, String providerId, String argsJson) {
-        JSONObject args = parseArgs(argsJson);
+    /** Issues an image-asset permit bound to normalized effective {@code image_generate_asset} arguments. */
+    public static String issueImagePermit(OfficialImagePermits permits, Long userId, Long projectId,
+                                          String conversationId, String providerId, ImageArgs args) {
+        Objects.requireNonNull(args, "args");
+        return issueImagePermit(permits, userId, projectId, conversationId, providerId,
+                args.requestKey(), args.prompt(), args.aspectRatio(), args.parentFolderId());
+    }
+
+    /** Issues an image-asset permit bound to normalized effective {@code image_generate_asset} parameters (never raw argsJson). */
+    public static String issueImagePermit(OfficialImagePermits permits, Long userId, Long projectId,
+                                          String conversationId, String providerId,
+                                          String requestKey, String prompt,
+                                          String aspectRatio, Long parentFolderId) {
+        Objects.requireNonNull(permits, "permits");
         OfficialImagePermits.Scope scope = OfficialImagePermits.Scope.forImage(
-                userId,
-                projectId,
-                conversationId,
-                providerId,
-                args.getStr("requestKey"),
-                args.getStr("prompt"),
-                args.getStr("aspectRatio"),
-                args.getLong("parentFolderId"));
+                userId, projectId, conversationId, providerId,
+                requestKey, prompt, aspectRatio, parentFolderId);
         return permits.issue(scope);
+    }
+
+    private static Object resolveRawArg(JSONObject args, String paramName) {
+        Object raw = args.get(paramName);
+        if (raw == null) {
+            for (String alias : ToolRegistry.aliasesFor(paramName)) {
+                Object aliased = args.get(alias);
+                if (aliased != null) {
+                    return aliased;
+                }
+            }
+        }
+        return raw;
     }
 
     private static String providerDisplayName(String providerId) {
