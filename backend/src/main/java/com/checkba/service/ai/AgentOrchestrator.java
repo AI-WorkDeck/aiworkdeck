@@ -4536,6 +4536,10 @@ public class AgentOrchestrator {
         // 取消之后 onNext 还会被回调几次。闸不加在 handler 上的话，这几段会继续打进用户的气泡、
         // 继续进恢复快照、继续往文档里流式写——用户点了停止，画面却还在动。
         handler.setCancellationCheck(guard::isCancelled);
+        // 日期旁边的星期（dev-board#2662）：流出去的与下面 onComplete 里的正文用同一份材料、同一套判断。往文档里写正文的那一轮不碰
+        final WeekdayFix.Sources weekdaySources = editorBridgeService.isStreamingMode(conversationId) ? null
+                : new WeekdayFix.Sources(userClock.now().toLocalDate(), messages);
+        handler.setWeekdays(weekdaySources);
         // Q24：平台通道请求带本轮计费标记；runId 随 token_usage 给前端，用来查这一轮的实扣金额
         handler.setRunId(guard.runId);
         if (installIdentity != null) handler.setTurnTag(installIdentity.turnTag(conversationId, guard.runId));
@@ -4655,7 +4659,8 @@ public class AgentOrchestrator {
                 return;
             }
 
-            dev.langchain4j.data.message.AiMessage aiMessage = response.content();
+            // 从这里起都用改过星期的这一份：落库、交办草稿与摘要、之后给模型看的历史，与屏幕上的一致
+            dev.langchain4j.data.message.AiMessage aiMessage = WeekdayFix.fix(response.content(), weekdaySources);
             dropDateFilesNote(guard, messages);
             // 交办提示（dev-board#2509 走查 W1）只陪第一轮：这一轮有了回应就从消息栈里拿掉；空回应重试仍算第一轮，提示留着。
             // 读出的频率与时间（standingSchedule）另是一条，留到回合结束；出确认卡时回合当场结束，不会带进下一次请求。
@@ -4724,7 +4729,7 @@ public class AgentOrchestrator {
                     // 参数里也没有：上一步工具失败了，就补一轮「请回复用户」的提醒（每轮一次，同「记住」提醒的做法）——
                     // 用户此刻只看到一条失败，没有任何交代。不走空响应重试：那条会对用户说「模型返回了空响应」，并不属实。
                     // 上一步成功（O12：改完幻灯片发空 final）照旧收尾，改动本身就是结果。
-                    String answer = pseudoFinalAnswer(aiMessage);
+                    String answer = WeekdayFix.fix(pseudoFinalAnswer(aiMessage), weekdaySources);
                     if (answer.isBlank() && guard.lastToolFailed && !guard.finalNudged) {
                         guard.finalNudged = true;
                         log.warn("Blank pseudo-final right after a failed tool in {}, asking for a reply once", conversationId);

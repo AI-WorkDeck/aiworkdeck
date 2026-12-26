@@ -324,7 +324,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         if (token != null) {
             // 模型自己写的 <tool_output> 与写在调用之后的 <final> 不进聊天流与快照（dev-board#1975/#1981）；
             // 编辑器流本来就隐藏这些标签，照旧吃原始 token
-            String visible = resultFilter.feed(token);
+            String visible = weekdays == null ? resultFilter.feed(token) : weekdays.feed(resultFilter.feed(token));
             // Notify token callback for real-time state tracking
             if (onToken != null && !visible.isEmpty()) {
                 onToken.accept(visible);
@@ -338,6 +338,20 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
     }
 
     private final ModelAuthoredResultFilter resultFilter = new ModelAuthoredResultFilter();
+    /** 日期后面括号里的星期（dev-board#2662）；null = 不核对（往文档里写正文的那几轮）。编辑器流不经过它。 */
+    private volatile WeekdayFix weekdays;
+
+    void setWeekdays(WeekdayFix.Sources sources) {
+        weekdays = sources == null ? null : new WeekdayFix(sources);
+    }
+
+    /** 流结束或中断：还压着的半个括号原样放出，用户看到的与落库的是同一份。 */
+    private void release(String filterTail) {
+        String rest = weekdays == null ? filterTail : weekdays.feed(filterTail) + weekdays.flush();
+        if (rest.isEmpty()) return;
+        if (onToken != null) onToken.accept(rest);
+        processBuffer(rest);
+    }
 
     /** 本轮模型正文里是否有被拦下的自写工具结果 / 抢答。 */
     public boolean droppedModelAuthoredResults() {
@@ -1001,11 +1015,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：看门狗可能已抢先终止本轮
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
-        String filterTail = resultFilter.flush();
-        if (!filterTail.isEmpty()) {
-            if (onToken != null) onToken.accept(filterTail);
-            processBuffer(filterTail);
-        }
+        release(resultFilter.flush());
         // Flush remaining buffer
         if (buffer.length() > 0) {
             emitText(buffer.toString());
@@ -1078,6 +1088,7 @@ public class AgentStreamHandler implements ReasoningStreamingHandler {
         // 终态幂等：真实回调与看门狗超时可能竞争，只允许第一个进入
         if (!terminated.compareAndSet(false, true)) return;
         cancelWatchdog();
+        release("");
         log.error("Stream error for {} model={} provider={}", conversationId, modelId, LogSafe.provider(providerForLog()), LogSafe.trace(error));
         // 有编排器回调时把错误处置完全交给它：瞬时错误可能走自动重试，
         // 此时不能先发 error 事件（前端会渲染"执行中断"），是否发由回调决定。

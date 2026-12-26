@@ -413,7 +413,8 @@ public class MobileAssistantService {
             history.add(message);
             if(!message.hasToolExecutionRequests()) {
                 if(message.text()==null || message.text().isBlank()) throw bad("个人助理未返回内容，请重试","The personal assistant returned no content; please retry");
-                return message.text();
+                // 日期旁边的星期按日历核对（dev-board#2662）
+                return com.checkba.service.ai.WeekdayFix.fix(message.text(),new com.checkba.service.ai.WeekdayFix.Sources(now.toLocalDate(),history));
             }
             for(var call:message.toolExecutionRequests()) {
                 requireRevision(user,revision);requireAttempt(turn);

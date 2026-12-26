@@ -2326,7 +2326,7 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - **一个时间来源**：`service/UserClock`，只有两档。桌面本机模式用电脑的系统时区；服务器按站点（大陆 Asia/Shanghai，国际 UTC，`siteZone` 与手机个人助理共用）。**服务器上绝不用 `ZoneId.systemDefault()` / `LocalDate.now()` 告诉模型或用户今天几号**（记忆账本「今天是…」、交办目标日期、事项逾期计数都走 `UserClock`）。
 - **不发送、不接收客户端时区**（负责人决定，2026-12-22）：对话请求没有时区字段，`/api/site` 没有对应开关，硬塞的字段被忽略。桌面的时区名与偏移也不写进提示词（提示词经平台通道就到我们的云端，`UserClock.zoneMayLeaveThisComputer`）；只写当地的日期与钟点。钉子：`AiAgentControllerTest.chatRequestHasNoTimeZoneField`、`SiteControllerTest`、`ContextAssemblerServiceTest`（两条）、`retry-rejected-send.test.mjs`、`appLanguage.test.js`。要改先问负责人并核对隐私说明。
 - **星期与「明天 / 本周 / 下周」由代码给**：`DateContext`（纯函数）写进易变段的当前时间下面，五周对照表 ≤640 字符：行首标上周（已过去）/ 本周 / 下周 / 更晚，今天、明天、后天直接标在那一格上；用户这句话里写到的日期另算一行（`DateFacts.asked`）。模型自己推会错（把周四说成周三）。DEBUG 日志 `[Clock]` 打这一段，不含对话正文。手机个人助理用同一份。
-- **代码不核对、不改写回答里的日期与星期**：星期与相对日期只靠上面的对照表保证；**提示里一句都不提文件写的星期**：两次各 30 题的真实模型复验，只要提示说「文件写的星期与表不同时……」，模型就开始推年份（「星期四对得上 2025 年，庭已经开过了」）或说「与通知一致」。这件事只由工具结果里的 `DateFacts` 那一行说，别再加回来。曾经做过的「星期不符就加注」方案因为会给对的日期误加注，没有随本版发布。
+- **回答里的日期与相对日期代码不核对、不改写**，只靠上面的对照表；唯一的例外是日期后面括号里的星期，见「日期旁边的星期」；**提示里一句都不提文件写的星期**：两次各 30 题的真实模型复验，只要提示说「文件写的星期与表不同时……」，模型就开始推年份（「星期四对得上 2025 年，庭已经开过了」）或说「与通知一致」。这件事只由工具结果里的 `DateFacts` 那一行说，别再加回来。曾经做过的「星期不符就加注」方案因为会给对的日期误加注，没有随本版发布。
 - **建议语里不出现日期、星期或「明天」这类词**（`SuggestionDates.mentionsADay`）：含有就整条不要，提示词也这么要求；不再给它日历。语言按用户最近那句（`AgentOrchestrator.inLanguageOf`），不对也不要。
 - **别的闸别把对的日期改没了**：`relistNudgeIfNeeded` 认 `task_list` 与助理对话的 `list_matter_tasks`，重查提示要求保留从文件读到的期限；`Arithmetic.findMismatches` 不管推算星期的「÷ 7」（商取整或进一、句子没说到钱）与写对的整除商 / 余数，「≈」按舍入容差算。给模型的内部提醒写明「不要在回答里复述」，回答里没有代码过滤。
 - **案件对话问日期**：易变段日期那几行后面有一条「先日程、再近期文件（最多 10 份）、没看文件不说没有」（`matterDatesRule`；问答模式只留后半）；助理对话在 `AssistantPrompt`，Office 会话与交办运行不挂。
@@ -2344,6 +2344,17 @@ mvn -B -o test -Dtest='Assignment*Test,OrchestratorAssignmentRunnerTest,Destruct
 - **日程工具**：`list_matter_tasks` 与 `task_list` 的结果里只有日期、星期，末尾的近期文件见「日程工具末尾点名近期文件」。**「明天 / 本周」、文件 ID、给 AI 的要求一律经 `ToolContext.noteToModel` 只写给模型**：工具结果会落库、过几天再给模型看，律师在过程卡里也看得到。`modelNote` 只有编排器在普通对话与助理对话里给；交办、Office / WPS、MCP、插件、子 Agent 为 null。
 - **没读的近期文件（`DateSources`）**：问的是日期时，每次请求模型前重算一条提示贴在栈尾，点名「没打开 / 没能读取 / 只读了一部分」的近期文件与附件，有回应就拿掉，不进历史。账在 `FileReadLedger.chat`（整个对话），它与交办的账本分开，**普通对话绝不能 `arm`**。**说错一句「没打开」是假话**：任何把文件内容给模型的途径都要记账（`DateSources.noteText` 按参数与结果里的文件 ID / 文件名登记，子 Agent 也过它；读不出指的是哪份的加进 `OPAQUE`）；应用重启过的对话（`tracked=false`）没有记录就什么都不说。附件的截断 / 读不出 / 留着没读由 `ContextTurnSink` 的 `notice` 与 `bodyMissing` 报来；运行中插话的附件正文不进消息栈，算没打开。列表行的格式 `- fileId=N，名字，进来或更新于 日期` 是 `DateSources.ROW` 的契约。
 - 钉子：`DateFactsTest`、`DateSourcesTest`、`DateContextTest`、`AgentOrchestratorDateFactsTest`、`AssistantMatterToolsTest.theScheduleAlwaysNamesTheRecentFiles`、`TaskToolsTest`。
+
+## 日期旁边的星期（dev-board#2662，2026-12-26）
+
+提示里给了对的对照表，模型仍会写错星期（`2027年1月5日（下周一）`，应为周二），所以这一处由 `WeekdayFix`（纯函数）在输出时处理，不出声、没有新文字。它是上一节「绝不改写模型的回答」唯一的例外：
+
+- **只认日期后面紧跟着的括号，而且括号里只有星期**（中、繁、英，可带本 / 下 / 下下 / this / next）。写了年份的改对；没写年份的，本轮材料（用户的话与工具结果）里有这一天的完整日期、又没有别的年份的同月同日，才改对，否则 45 天内的去掉括号、留日期，更远的不动。
+- **不动的**：文件里原样这么印的、引文、同一行写着别的年份的、农历民国、代码、工具调用、思考、计划与待审修订块。还有一条：**回答里的日期在材料里没有，差一两天的另一天有、又正好是这个星期**——错的多半是日期，改星期会抹掉唯一的迹象。
+- **别放宽**：不带括号的、逗号相连的、表格相邻格的，重放里会把对的改错（去年的付款表、「星期五，2026年12月31日」是前一项的星期）。改规则先跑 `WeekdayFixTest`（`weekday-fix/replay.tsv` 是真实回答的原句，逐字）。
+- **两处接入、同一份材料**：`AgentStreamHandler.onNext` 只压住这一个括号（最多 32 字，流断了原样放出）；`AgentOrchestrator` 的 `onComplete` 一开头就把模型这条回复换成改过的，之后落库、消息栈、下一轮历史、手机读到的、交办草稿与摘要都是它。新增不经流式直接发出的模型正文，要自己过一遍 `WeekdayFix.fix`（如 `pseudoFinalAnswer`）。手机个人助理在 `MobileAssistantService.answer` 返回处。
+- **不管的**：流式写进文档的正文、`write_docx` / `doc_*` 等工具参数、反问卡的文字、日期本身写错。
+- 钉子：`WeekdayFixTest`、`AgentStreamHandlerWeekdayTest`、`AgentOrchestratorDateFactsTest`（最后两条）、`MobileAssistantServiceTest`。
 
 ## CourtListener 美国判例连接器（dev-board#2564）
 - `service/legal/courtlistener/` 负责固定官方域名、禁重定向、有界响应/摘录与超时；`CourtListenerTools` 三项工具归 legal，READ，Ask 可用。组件可用性及每次执行均检查当前用户/账户的 enabled + encrypted token；未启用/未配置不下发也不外联。Settings 的测试连接亦要求先保存并启用，关闭操作不发网络请求。
