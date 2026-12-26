@@ -1123,6 +1123,7 @@ import {
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
 import { isReferencePrice, usageCostLabel } from '@/utils/modelPricing.js'
+import { effectiveModelSetting } from '@/utils/modelSettings.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -2574,9 +2575,16 @@ export default {
           : this.$t('admin.catalogLoadFailedRetry')
       }
     },
+    effectiveModel(field) {
+      return effectiveModelSetting(field, this.form.ai[field], this.modelCatalog)
+    },
+    // 存的是页面上显示的值：已下架的旧模型后端会拒，整张表都存不上
+    useEffectiveModels() {
+      for (const field of ['defaultModel', 'auxModel', 'subagentModel']) this.form.ai[field] = this.effectiveModel(field)
+    },
     // 某个模型字段的可选项。第一项是「跟随内置默认 / 继承辅助模型」（空串）；
-    // 已保存但当前区域不可用的模型如实列出并标注——静默换成别的模型，
-    // 会让设置页显示的与实际发出去的不一致。
+    // 已保存但清单里没有的模型如实列出并标注；国际站平台通道例外：后端已改用站点默认，
+    // 这里显示实际生效的那个（effectiveModel），再列旧模型反而与发出去的不一致。
     modelOptionsFor(field) {
       const options = [{
         value: '',
@@ -2596,7 +2604,7 @@ export default {
             + (field === 'defaultModel' && m.vision === false ? this.$t('admin.noVisionSuffix') : ''),
         })
       })
-      const current = this.form.ai[field] || ''
+      const current = this.effectiveModel(field)
       if (current && !this.catalogModels.some((m) => m.id === current)) {
         // 清单没读到时不要说成「区域不可用」，那是两回事
         options.push({
@@ -2610,7 +2618,7 @@ export default {
       return this.modelOptionsFor(field).map((o) => o.label)
     },
     modelIndex(field) {
-      const current = this.form.ai[field] || ''
+      const current = this.effectiveModel(field)
       const idx = this.modelOptionsFor(field).findIndex((o) => o.value === current)
       return idx < 0 ? 0 : idx
     },
@@ -3180,6 +3188,7 @@ export default {
       if (this.saving) return false
       this.saving = true
       try {
+        this.useEffectiveModels()
         await saveAdminConfig(this.form)
         uni.$emit?.('awd:ai-config-changed')
         uni.showToast({ title: this.$t('admin.saveSuccess'), icon: 'success' })

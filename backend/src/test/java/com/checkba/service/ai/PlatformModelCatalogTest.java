@@ -76,16 +76,77 @@ class PlatformModelCatalogTest {
                 listed("maker/unverified", "0.0000005", "0.000001"),
                 listed("maker/unverified:free", "0", "0")) + "]}"));
         java.util.Map<String, List<Double>> known = new java.util.LinkedHashMap<>();
-        List<String> unknown = new ArrayList<>();
+        java.util.Map<String, List<Double>> listPrice = new java.util.LinkedHashMap<>();
         for (PlatformModelCatalog.Model m : catalog.current().models()) {
-            if (m.priceKnown()) known.put(m.id(), List.of(m.inputPricePerMillion(), m.outputPricePerMillion()));
-            else unknown.add(m.id());
+            (m.priceKnown() ? known : listPrice).put(m.id(), List.of(m.inputPricePerMillion(), m.outputPricePerMillion()));
         }
         assertEquals(java.util.Map.of(
-                "moonshotai/kimi-k3", List.of(3.0, 15.0), "deepseek/deepseek-v4-pro", List.of(1.3, 2.6),
-                "x-ai/grok-4.3", List.of(1.25, 2.5), "deepseek/deepseek-v4-flash", List.of(0.09, 0.18),
-                "z-ai/glm-5.2", List.of(1.4, 4.4), "moonshotai/kimi-k3.1-pro", List.of(2.0, 10.0)), known);
-        assertEquals(List.of("maker/unverified", "maker/unverified:free"), unknown, "still offered, without a price");
+                "moonshotai/kimi-k3", List.of(3.3, 16.5), "deepseek/deepseek-v4-pro", List.of(1.91, 3.83),
+                "x-ai/grok-4.3", List.of(1.25, 2.5), "deepseek/deepseek-v4-flash", List.of(0.21, 0.56)), known);
+        assertEquals(java.util.Map.of(
+                "z-ai/glm-5.2", List.of(0.62, 2.42), "moonshotai/kimi-k3.1-pro", List.of(0.3, 8.0),
+                "maker/unverified", List.of(0.5, 1.0), "maker/unverified:free", List.of(0.0, 0.0)), listPrice,
+                "no approved hosts: the list price, never presented as verified");
+    }
+
+    @Test
+    void onlyAModelWithApprovedHostsHasAVerifiedPrice() {
+        var approved = com.checkba.config.PlatformIntlProperties.defaults().getOnlyProviders().keySet();
+        assertEquals(approved, IntlPlatformPrices.models());
+        List<String> ids = new ArrayList<>(approved);
+        for (AllowedModels m : AllowedModels.values()) if (!ids.contains(m.getModelId())) ids.add(m.getModelId());
+        replies.add(new AccountTransport.Reply(200, "{\"data\":[" + String.join(",",
+                ids.stream().map(id -> listed(id, "0.0000001", "0.0000002")).toList()) + "]}"));
+        List<PlatformModelCatalog.Model> models = catalog.current().models();
+        assertTrue(models.size() > approved.size());
+        for (PlatformModelCatalog.Model m : models) assertEquals(approved.contains(m.id()), m.priceKnown(), m.id());
+    }
+
+    /** The shown price is what the dearest approved host asks, for input and output each: a charge is never above it. */
+    @Test
+    void noApprovedHostIsDearerThanTheShownPrice() throws Exception {
+        var intl = com.checkba.config.PlatformIntlProperties.defaults();
+        com.fasterxml.jackson.databind.JsonNode list;
+        try (var in = getClass().getClassLoader().getResourceAsStream(OpenRouterStandardPrices.BUNDLED)) {
+            list = new com.fasterxml.jackson.databind.ObjectMapper().readTree(in).path("data");
+        }
+        List<String> aboveTheLimit = new ArrayList<>();
+        for (String model : intl.getOnlyProviders().keySet()) {
+            double input = 0, output = 0;
+            for (var row : list) {
+                String host = row.path("provider_name").asText(), tier = row.path("service_tier").asText("");
+                if (!model.equals(row.path("model_id").asText()) || tier.equals("priority") || tier.equals("ultrafast")
+                        || intl.only(model).stream().noneMatch(host::equalsIgnoreCase)
+                        || intl.ignore().stream().anyMatch(host::equalsIgnoreCase)) continue;
+                double in = perMillion(row.path("pricing").path("prompt")), out = perMillion(row.path("pricing").path("completion"));
+                // Kimi K3 only: its requests carry the price limit 3.3 / 16.5 (dev-board#2831), these endpoints are shut out
+                if (model.equals("moonshotai/kimi-k3") && (in > 3.3 || out > 16.5)) {
+                    aboveTheLimit.add(host + " " + in + " / " + out);
+                    continue;
+                }
+                input = Math.max(input, in);
+                output = Math.max(output, out);
+            }
+            AllowedModels.PriceTier shown = IntlPlatformPrices.tier(model, 0);
+            assertNotNull(shown, model);
+            assertEquals(input, shown.inputPricePerM(), 1e-9, model + " input");
+            assertEquals(output, shown.outputPricePerM(), 1e-9, model + " output");
+        }
+        assertEquals(List.of("Fireworks 4.5 / 22.5", "Together 3.75 / 18.75"), aboveTheLimit);
+    }
+
+    private static double perMillion(com.fasterxml.jackson.databind.JsonNode perToken) {
+        return new java.math.BigDecimal(perToken.asText()).movePointRight(6).doubleValue();
+    }
+
+    @Test
+    void anUnusableListPriceDropsOnlyAModelWithoutApprovedHosts() {
+        replies.add(new AccountTransport.Reply(200, "{\"data\":[" + String.join(",",
+                listed("deepseek/deepseek-v4-pro", "-1", "-1"), listed("openrouter/auto", "-1", "-1"),
+                listed("maker/broken", "", "0.000001")) + "]}"));
+        List<PlatformModelCatalog.Model> models = catalog.current().models();
+        assertEquals(List.of("deepseek/deepseek-v4-pro"), models.stream().map(PlatformModelCatalog.Model::id).toList());
+        assertEquals(1.91, models.get(0).inputPricePerMillion());
     }
 
     @Test

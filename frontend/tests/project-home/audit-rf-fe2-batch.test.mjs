@@ -287,7 +287,7 @@ test('AdminPane.handleSave: 请求飞着时二次点击不会重复发出保存�
   const gate = deferred()
   let calls = 0
   const body = extractMethod(AP_SRC, 'async handleSave() {')
-  const vm = { saving: false, form: { x: 1 }, loadModelCatalog() {}, $t: (k) => k }
+  const vm = { saving: false, form: { x: 1 }, loadModelCatalog() {}, useEffectiveModels() {}, $t: (k) => k }
   vm.handleSave = new Function(
     'saveAdminConfig', 'uni',
     `return (async function handleSave() ${body})`,

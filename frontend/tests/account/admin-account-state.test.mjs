@@ -69,7 +69,7 @@ function configSaver(saveAdminConfig, events) {
   return new Function('saveAdminConfig', 'uni', 'console', `return ({${method}}).handleSave`)(saveAdminConfig, uni, { error() {} })
 }
 function configState() {
-  return { saving: false, form: { ai: { activeProvider: 'AWD_CLOUD' } }, $t: key => key, loadModelCatalog() {} }
+  return { saving: false, form: { ai: { activeProvider: 'AWD_CLOUD' } }, $t: key => key, loadModelCatalog() {}, useEffectiveModels() {} }
 }
 test('AI configuration change is broadcast only after persistence succeeds', async () => {
   const events = []

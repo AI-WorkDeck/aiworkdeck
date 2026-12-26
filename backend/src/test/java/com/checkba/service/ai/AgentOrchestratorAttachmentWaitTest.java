@@ -203,6 +203,33 @@ class AgentOrchestratorAttachmentWaitTest {
         assertFalse(orchestrator.setCancelled(request.getConversationId()), "terminal run must be cleared");
     }
 
+    /** The site default replaces a model no longer offered in chat only; an assignment's run keeps the stored one (dev-board#2835). */
+    @Test
+    void onlyAChatTurnMayReplaceAModelThatIsNoLongerOffered() {
+        when(models.usesProviderCatalog()).thenReturn(true);
+        when(models.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(inv -> inv.getArgument(0));
+        when(models.adaptPlatformRoute(any(), anyBoolean(), anyBoolean())).thenAnswer(inv -> inv.getArgument(0));
+        when(models.effectiveModelSupportsTools(MODEL)).thenReturn(true);
+        var route = org.mockito.ArgumentCaptor.forClass(SmartModelRouter.RouteDecision.class);
+
+        var chat = request("stored-model-chat", 7, "en-US");
+        chat.setContextItems(new ArrayList<>());
+        orchestrator.handleUserMessage(chat, 71L);
+        verify(models).adaptPlatformRoute(any(), anyBoolean());
+        verify(models, never()).adaptPlatformRoute(any(), anyBoolean(), anyBoolean());
+
+        clearInvocations(models);
+        var run = request("stored-model-assignment", 7, "en-US");
+        run.setMode("ASK");
+        run.setContextItems(new ArrayList<>());
+        when(messages.conversationScopeOf("stored-model-assignment")).thenReturn(ConversationIssuanceService.ASSIGNMENT_SCOPE);
+        orchestrator.handleUserMessage(run, 71L);
+        verify(models).adaptPlatformRoute(route.capture(), anyBoolean(), eq(true));
+        verify(models, never()).adaptPlatformRoute(any(), anyBoolean());
+        assertEquals(MODEL, route.getValue().effectiveModelId());
+        assertFalse(route.getValue().routed());
+    }
+
     @Test
     void askModelWithoutToolsStillAnswersWhenAttachmentBodiesWereAlreadyPrepared() {
         when(models.usesProviderCatalog()).thenReturn(true);

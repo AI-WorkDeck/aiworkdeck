@@ -211,6 +211,40 @@ class PlatformIntlPolicyTest {
     }
 
     @Test
+    @DisplayName("已存的下架模型：对话回到站点默认，常设交办原样保留；设置里不能再选；国内站不变")
+    void aStoredModelNoLongerOfferedFallsBackInChatAndIsKeptInAnAssignment() {
+        List<String> gone = List.of("qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite");
+        String kept = "moonshotai/kimi-k3";
+        org.springframework.test.util.ReflectionTestUtils.setField(factory, "platformModelCatalog", catalogServing(listing(
+                row("deepseek/deepseek-v4-pro", false), row(kept, true), row(gone.get(0), true), row(gone.get(1), true), row(gone.get(2), true))));
+        for (String id : gone) {
+            assertFalse(factory.isAvailableModel(id), id);
+            assertEquals("deepseek/deepseek-v4-pro", factory.adaptPlatformRoute(picked(id), false).effectiveModelId(), id);
+            assertEquals(id, factory.adaptPlatformRoute(picked(id), false, true).effectiveModelId(), id);
+        }
+        String saved = "qwen/qwen3.8-max";   // as stored before the dated release
+        assertFalse(factory.isAvailableModel(saved));
+        var chat = factory.adaptPlatformRoute(picked(saved), false);
+        assertEquals("deepseek/deepseek-v4-pro", chat.effectiveModelId());
+        assertEquals(saved, chat.requestedModel());
+        assertEquals(gone.get(0), factory.adaptPlatformRoute(picked(saved), false, true).effectiveModelId());
+        assertTrue(factory.isAvailableModel(kept));
+        assertEquals(kept, factory.adaptPlatformRoute(picked(kept), false).effectiveModelId());
+        // internal calls name such a model on purpose (the autocomplete reviewer)
+        assertEquals(gone.get(0), factory.resolveTarget(gone.get(0), false).modelId());
+
+        when(channel.isBailian()).thenReturn(true);   // China site and firm gateway
+        for (String id : gone) {
+            assertTrue(factory.isAvailableModel(id), id);
+            assertEquals(id, factory.adaptPlatformRoute(picked(id), false).effectiveModelId(), id);
+        }
+    }
+
+    private static SmartModelRouter.RouteDecision picked(String id) {
+        return new SmartModelRouter.RouteDecision(id, id, id, SmartModelRouter.Tier.BALANCED, "medium", false);
+    }
+
+    @Test
     @DisplayName("intl 每个请求：zdr、data_collection=deny、按模型 only、ignore 大陆主机（流式对话路径）")
     void intlStreamingRequestsCarryTheFullProviderPolicy() throws Exception {
         assertTrue(factory.intlPlatform());

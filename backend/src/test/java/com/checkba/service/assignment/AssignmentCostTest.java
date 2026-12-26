@@ -364,16 +364,19 @@ class AssignmentCostTest {
     void withoutTheCatalogueThePlatformFallsBackToTheApprovedHostPrices() {
         com.checkba.service.ai.PlatformModelCatalog catalog = mock(com.checkba.service.ai.PlatformModelCatalog.class);
         when(catalog.current()).thenThrow(new IllegalStateException("unavailable"));
+        when(catalog.international()).thenReturn(true);
         cost.setCatalog(catalog);
         when(prices.currentRate()).thenReturn(USD_MARGIN);
-        // kimi-k3 3 / 15: (0.1M x 3 x 1.25 + 0.01M x 15) x 1.1 = $0.5775
-        assertEquals(577_500L, cost.nextRequestMicros(100_000, 10_000, "moonshotai/kimi-k3", "USD").longValue());
-        // grok 4.5 from 200k input on: 4 / 12
-        assertEquals(1_232_000L, cost.nextRequestMicros(200_000, 10_000, "x-ai/grok-4.5", "USD").longValue());
+        // kimi-k3 3.3 / 16.5: (0.1M x 3.3 x 1.25 + 0.01M x 16.5) x 1.1 = $0.63525
+        assertEquals(635_250L, cost.nextRequestMicros(100_000, 10_000, "moonshotai/kimi-k3", "USD").longValue());
+        // grok 4.3 from 200k input on: 2.5 / 5
+        assertEquals(742_500L, cost.nextRequestMicros(200_000, 10_000, "x-ai/grok-4.3", "USD").longValue());
+        // no approved hosts: the highest built-in price, 4 / 18
+        assertEquals(1_298_000L, cost.nextRequestMicros(200_000, 10_000, "x-ai/grok-4.5", "USD").longValue());
         AssistantAssignmentRun pending = run(303, AssistantAssignmentRun.COST_PENDING, null, null);
         pending.setFinishedAt(null);
         when(usage.findByConversationId("conv-303")).thenReturn(List.of(row("moonshotai/kimi-k3", "platform", null, 100_000, 10_000)));
-        assertEquals(50, cost.monthSpent(assignment("USD", 500), NOW).cents(), "(0.3 + 0.15) x 1.1, rounded up");
+        assertEquals(55, cost.monthSpent(assignment("USD", 500), NOW).cents(), "(0.33 + 0.165) x 1.1, rounded up");
     }
 
     @Test
@@ -624,9 +627,15 @@ class AssignmentCostTest {
         return t;
     }
 
-    /** Token estimate for one row, in micro-units after the factor — what master computed for it. */
+    /** deepseek-v4-flash at the shown price: the dearest approved host, $0.21 in / $0.56 out per M (dev-board#2835). */
+    private static BigDecimal flashUsd(int prompt, int completion) {
+        return new BigDecimal("0.21").multiply(BigDecimal.valueOf(prompt)).add(new BigDecimal("0.56").multiply(BigDecimal.valueOf(completion)))
+                .movePointLeft(6);
+    }
+
+    /** Token estimate for one deepseek-v4-flash row, in micro-units after the factor. */
     private long tokenMicros(TokenUsage t, ModelPriceDisplayService.ChargedRate rate) {
-        BigDecimal usd = tokenUsage.calculateCost(t.getModel(), t.getPromptTokens(), t.getCompletionTokens());
+        BigDecimal usd = flashUsd(t.getPromptTokens(), t.getCompletionTokens());
         return usd.multiply(BigDecimal.valueOf(1_000_000)).multiply(BigDecimal.valueOf(rate.exchangeRate()))
                 .multiply(BigDecimal.valueOf(rate.marginMultiplier())).setScale(0, java.math.RoundingMode.CEILING).longValue();
     }
@@ -655,7 +664,7 @@ class AssignmentCostTest {
         when(prices.currentRate()).thenReturn(USD_MARGIN);
         TokenUsage none = reported(1_000_000, 900_000, 20_000, null);
         long tokens = tokenMicros(none, USD_MARGIN);
-        assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(tokens)), pending(61, List.of(none)).cents(), "unchanged from master");
+        assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(tokens)), pending(61, List.of(none)).cents(), "full-price token estimate");
         monthRuns.clear();
         AssignmentCost.Money mixed = pending(62, List.of(none, reported(1_000_000, 900_000, 20_000, "0.04")));
         assertEquals(AssignmentCost.centsOf(BigDecimal.valueOf(tokens + 44_000)), mixed.cents());
@@ -760,7 +769,7 @@ class AssignmentCostTest {
         monthRuns.clear();
         run(92, AssistantAssignmentRun.COST_SETTLED, 4_900_000L, "USD");   // $4.90
         AssistantAssignmentRun quiet = running(93, List.of());
-        // deepseek-v4-flash input $0.09/M × 1.1: 1,200,000 tokens ≈ $0.119 → $5.019 > $5.00
+        // deepseek-v4-flash input $0.21/M × 1.1: 1,200,000 tokens ≈ $0.277 → $5.177 > $5.00
         assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP, spendGuard(a, quiet).check("conv-93", 1_200_000, "deepseek/deepseek-v4-flash"),
                 "one request that alone would pass the cap is not sent");
         assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO, spendGuard(a, quiet).check("conv-93", 100_000, "deepseek/deepseek-v4-flash"));
@@ -775,7 +784,7 @@ class AssignmentCostTest {
         long expected = tokenMicros(tokens, USD_MARGIN);
         assertEquals(expected, cost.runSpentMicros(r, "USD").longValue(), "full-price token estimate × factor");
         when(prices.currentRate()).thenReturn(null);
-        BigDecimal usd = tokenUsage.calculateCost("deepseek/deepseek-v4-flash", 1_000_000, 20_000);
+        BigDecimal usd = flashUsd(1_000_000, 20_000);
         assertEquals(usd.multiply(BigDecimal.valueOf(1_000_000)).multiply(new BigDecimal("1.5")).setScale(0, java.math.RoundingMode.CEILING).longValue(),
                 cost.runSpentMicros(r, "USD").longValue(), "no rate: × 1.5, higher than the 1.1 margin");
     }
@@ -795,9 +804,9 @@ class AssignmentCostTest {
         assertEquals(150, com.checkba.service.ai.AssignmentSpendGuard.estimateTokens("合".repeat(100)));
         assertEquals(25, com.checkba.service.ai.AssignmentSpendGuard.estimateTokens("a".repeat(100)));
         when(prices.currentRate()).thenReturn(USD_MARGIN);
-        // deepseek-v4-flash: $0.09 in / $0.18 out per M; 1,000,000 in × 1.25 + 8,000 out, × 1.1
-        BigDecimal in = tokenUsage.calculateCost("deepseek/deepseek-v4-flash", 1_000_000, 0);
-        BigDecimal out = tokenUsage.calculateCost("deepseek/deepseek-v4-flash", 1_000_000, 8_000).subtract(in);
+        // deepseek-v4-flash: $0.21 in / $0.56 out per M; 1,000,000 in × 1.25 + 8,000 out, × 1.1
+        BigDecimal in = flashUsd(1_000_000, 0);
+        BigDecimal out = flashUsd(0, 8_000);
         long expected = in.multiply(new BigDecimal("1.25")).add(out).multiply(BigDecimal.valueOf(1_000_000))
                 .multiply(new BigDecimal("1.1")).setScale(0, java.math.RoundingMode.CEILING).longValue();
         assertEquals(expected, cost.nextRequestMicros(1_000_000, 8_000, "deepseek/deepseek-v4-flash", "USD").longValue());
@@ -808,7 +817,7 @@ class AssignmentCostTest {
     void levelOneFiresBeforeTheCeilingAndHonoursTheMonthsHeadroom() {
         when(prices.currentRate()).thenReturn(USD_MARGIN);
         AssistantAssignment a = assignment("USD", 500);
-        // $0.80 spent, next ≈ $0.25 (2M tokens × 1.25 × $0.09/M + 8k output, × 1.1): $1.05 ≥ $1.00 → draft now
+        // $0.80 spent, next ≈ $0.58 (2M tokens × 1.25 × $0.21/M + 8k output, × 1.1): $1.38 ≥ $1.00 → draft now
         AssistantAssignmentRun near = running(97, List.of(reported(1000, 0, 100, "0.7273")));   // × 1.1 = $0.80
         assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP_READING,
                 spendGuard(a, near).check("conv-97", 2_000_000, "deepseek/deepseek-v4-flash"));
@@ -829,13 +838,13 @@ class AssignmentCostTest {
     void theRoundCheckReservesADraftingRound() {
         when(prices.currentRate()).thenReturn(USD_MARGIN);
         AssistantAssignment a = assignment("USD", 500);
-        // $0.80 spent; next ≈ $0.125 (1M tokens × 1.25 × $0.09/M + 8k output, × 1.1): $0.925 alone fits the $1.00 ceiling,
-        // but this round plus a drafting round of the same size ($1.05) does not
+        // $0.80 spent; next ≈ $0.12 (400k tokens × 1.25 × $0.21/M + 8k output, × 1.1): $0.92 alone fits the $1.00 ceiling,
+        // but this round plus a drafting round of the same size ($1.04) does not
         AssistantAssignmentRun near = running(101, List.of(reported(1000, 0, 100, "0.7273")));
         com.checkba.service.ai.AssignmentSpendGuard g = spendGuard(a, near);
         assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.GO,
-                g.check("conv-101", 1_000_000, com.checkba.service.ai.AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, "deepseek/deepseek-v4-flash", false));
+                g.check("conv-101", 400_000, com.checkba.service.ai.AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, "deepseek/deepseek-v4-flash", false));
         assertEquals(com.checkba.service.ai.AssignmentSpendGuard.Verdict.STOP_READING,
-                g.check("conv-101", 1_000_000, com.checkba.service.ai.AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, "deepseek/deepseek-v4-flash", true));
+                g.check("conv-101", 400_000, com.checkba.service.ai.AssignmentSpendGuard.OUTPUT_ALLOWANCE_TOKENS, "deepseek/deepseek-v4-flash", true));
     }
 }

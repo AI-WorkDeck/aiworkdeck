@@ -366,6 +366,18 @@ class AiModelCatalogControllerTest {
 
     @SuppressWarnings("unchecked")
     @Test
+    @DisplayName("加价读不到时金额不含加价：照样显示，但标成参考价，不冒充实付价")
+    void withoutTheChargedRateEveryPriceIsAReference() {
+        for (ModelPriceDisplayService price : new ModelPriceDisplayService[]{null, rateService(null)}) {
+            Map<String, Object> body = platformModels("openrouter", "USD", 1, price, priced("moonshotai/kimi-k3", 3.3, 16.5, true));
+            Map<String, Object> row = ((List<Map<String, Object>>) body.get("models")).get(0);
+            assertEquals("reference", row.get("priceBasis"));
+            assertEquals(3.3, ((Number) row.get("inputPricePerM")).doubleValue(), 1e-9);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
     @DisplayName("国际站律所账户：官网下发的美元价目按美元显示与分档")
     void firmAccountOnTheInternationalSiteIsInDollars() {
         Map<String, Object> body = platformModels("bailian", "USD", 1.2, null, priced("moonshotai/kimi-k3", 3, 15, true));

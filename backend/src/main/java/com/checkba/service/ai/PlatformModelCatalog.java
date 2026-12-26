@@ -29,8 +29,8 @@ public class PlatformModelCatalog {
     java.util.function.LongSupplier clock = System::currentTimeMillis;
     private record Snapshot(long expiresAt, Catalog catalog) {}
     /**
-     * @param priceKnown false: no approved host's price is known. The two prices are then only OpenRouter's list price, often
-     *                   that of a host we do not use: show it marked as a reference price, never build an estimate on it alone.
+     * @param priceKnown false: the model has no approved-host list. The two prices are then only OpenRouter's list price, often
+     *                   that of a host we do not use: show it marked as a reference price; a spending limit must not trust it alone.
      */
     public record Model(String id, String name, String vendor, int contextLength, int maxOutputTokens,
                         boolean supportsTools, boolean supportsVision, double inputPricePerMillion,
@@ -158,10 +158,11 @@ public class PlatformModelCatalog {
                 Map<?, ?> architecture = row.get("architecture") instanceof Map<?, ?> map ? map : Map.of();
                 if (!(architecture.get("output_modalities") instanceof List<?> outputs) || !outputs.contains("text")) continue;
                 Map<?, ?> price = row.get("pricing") instanceof Map<?, ?> map ? map : Map.of();
-                if (!validPrice(price.get("prompt")) || !validPrice(price.get("completion"))) continue;
                 boolean tools = row.get("supported_parameters") instanceof List<?> parameters && parameters.contains("tools");
                 boolean vision = architecture.get("input_modalities") instanceof List<?> inputs && inputs.contains("image");
                 AllowedModels.PriceTier approved = IntlPlatformPrices.tier(id, 0);
+                // routers such as openrouter/auto are listed at -1: no price of their own, not a model to offer
+                if (approved == null && (!validPrice(price.get("prompt")) || !validPrice(price.get("completion")))) continue;
                 Map<?, ?> top = row.get("top_provider") instanceof Map<?, ?> map ? map : Map.of();
                 models.add(new Model(id, name, id.contains("/") ? id.substring(0, id.indexOf('/')) : "OpenRouter",
                         integer(row.get("context_length")), integer(top.get("max_completion_tokens")), tools, vision,
@@ -195,6 +196,9 @@ public class PlatformModelCatalog {
         if (id == null) return java.util.Optional.empty();
         return models.stream().filter(Model::supportsTools).filter(m -> m.id().equals(id)).map(Model::id).findFirst();
     }
+
+    /** The international site's platform channel. No network call. */
+    public boolean international() { return !channel.isBailian(); }
 
     public boolean contains(String id) { return current().models().stream().anyMatch(m -> m.id().equals(id)); }
     public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }

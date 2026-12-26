@@ -94,8 +94,8 @@ class BailianPlatformConnectionTest {
             var model = catalog.models().get(0);
             assertEquals(overrides.contains("min_prompt_tokens"), model.tiered());
             assertEquals("USD", catalog.currency());
-            assertEquals(3.0, model.inputPricePerMillion(), "the approved hosts' price, not the list price above");
-            assertEquals(15.0, model.outputPricePerMillion());
+            assertEquals(3.3, model.inputPricePerMillion(), "the approved hosts' price, not the list price above");
+            assertEquals(16.5, model.outputPricePerMillion());
             assertTrue(model.supportsVision());
             assertTrue(model.supportsTools());
         }

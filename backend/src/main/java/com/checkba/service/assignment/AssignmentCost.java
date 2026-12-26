@@ -700,9 +700,15 @@ public class AssignmentCost {
         }
     }
 
-    /** 平台目录取不到时，国际站平台通道的价目表（{@link IntlPlatformPrices}）；档位按整段输入取。表里没有返回 null。 */
-    private static BigDecimal platformTableUsd(String modelId, int tierTokens, int prompt, int completion) {
+    /**
+     * 平台目录取不到时，国际站平台通道的价目表（{@link IntlPlatformPrices}）；档位按整段输入取。国际站表里没有、内置表里有的模型
+     * 按最贵的内置单价（内置表是自备 Key 的价，会偏低）；其余返回 null。
+     */
+    private BigDecimal platformTableUsd(String modelId, int tierTokens, int prompt, int completion) {
         AllowedModels.PriceTier tier = IntlPlatformPrices.tier(modelId, tierTokens);
+        if (tier == null && catalog != null && catalog.international() && AllowedModels.fromId(modelId) != null) {
+            tier = new AllowedModels.PriceTier(0, HIGHEST_INPUT, HIGHEST_OUTPUT);
+        }
         return tier == null ? null : BigDecimal.valueOf(tier.inputPricePerM()).multiply(BigDecimal.valueOf(prompt))
                 .add(BigDecimal.valueOf(tier.outputPricePerM()).multiply(BigDecimal.valueOf(completion)))
                 .divide(BigDecimal.valueOf(1_000_000), 12, RoundingMode.HALF_UP);

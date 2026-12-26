@@ -166,8 +166,9 @@ public class AiModelCatalogController {
             double weighted = (m.inputPricePerMillion() * .8 + m.outputPricePerMillion() * .2);
             dto.put("priceLevel", cny ? (weighted <= 2 ? 1 : weighted <= 7 ? 2 : weighted <= 21 ? 3 : 4)
                     : (weighted <= .3 ? 1 : weighted <= 1 ? 2 : weighted <= 3 ? 3 : 4));
-            // standard = our hosts' standard price; reference = OpenRouter's list price, the charge can be higher (dev-board#2835)
-            if (!domestic) dto.put("priceBasis", m.priceKnown() ? "standard" : "reference");
+            // standard = what our hosts charge at most, with the account's factor; reference = the charge can be higher: OpenRouter's
+            // list price, or any price while the account's factor cannot be read (dev-board#2835)
+            if (!domestic) dto.put("priceBasis", m.priceKnown() && rate != null ? "standard" : "reference");
             models.add(dto);
         }
         Map<String, Object> display = new LinkedHashMap<>(priceDisplay(AiModelProperties.Provider.AWD_CLOUD, rate));

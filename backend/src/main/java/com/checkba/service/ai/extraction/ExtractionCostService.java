@@ -8,6 +8,7 @@ import com.checkba.model.entity.TokenUsage;
 import com.checkba.repository.ExtractionRunUsageRepository;
 import com.checkba.repository.TokenUsageRepository;
 import com.checkba.service.ai.AllowedModels;
+import com.checkba.service.ai.IntlPlatformPrices;
 import com.checkba.service.ai.ModelPriceDisplayService;
 import com.checkba.service.ai.PlatformModelCatalog;
 import com.checkba.service.ai.TokenUsageService;
@@ -72,18 +73,26 @@ public class ExtractionCostService {
         return new Rate("platform", "USD", 1.0);
     }
 
-    /** 单价（美元 / 百万 token）：平台通道先用平台目录，否则用内置白名单。拿不到返回 null。 */
+    /**
+     * 单价（美元 / 百万 token）：平台通道用模型列表上显示的同一组数（没有批准主机的模型即公开标价，dev-board#2835），
+     * 否则用内置白名单。拿不到返回 null。
+     */
     double[] pricePerMillion(String modelId, int promptTokens) {
+        // 平台目录的价只对平台通道成立；自备 Key 走的主机不同，按内置白名单
+        boolean platform = catalog != null && modelId != null && tokenUsageService != null && tokenUsageService.isPlatformChannel();
         try {
-            // 平台目录的价只对平台通道成立；自备 Key 走的主机不同，按内置白名单
-            if (catalog != null && modelId != null && tokenUsageService != null && tokenUsageService.isPlatformChannel()) {
+            if (platform) {
                 PlatformModelCatalog.Model m = catalog.model(modelId);
-                if (m != null && m.priceKnown() && (m.inputPricePerMillion() > 0 || m.outputPricePerMillion() > 0)) {
+                if (m != null && (m.inputPricePerMillion() > 0 || m.outputPricePerMillion() > 0)) {
                     return new double[]{m.inputPricePerMillion(), m.outputPricePerMillion()};
                 }
             }
         } catch (Exception ignored) {
-            // 目录不可达：退回白名单
+            // 目录不可达：退回内置价
+        }
+        if (platform && catalog.international()) {
+            AllowedModels.PriceTier approved = IntlPlatformPrices.tier(modelId, promptTokens);
+            if (approved != null) return new double[]{approved.inputPricePerM(), approved.outputPricePerM()};
         }
         AllowedModels am = AllowedModels.fromId(modelId);
         if (am == null) return null;
