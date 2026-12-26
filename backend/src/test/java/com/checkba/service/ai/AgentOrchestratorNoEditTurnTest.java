@@ -538,11 +538,19 @@ class AgentOrchestratorNoEditTurnTest {
     }
 
     /** 核对那几次调用的回答；null = 调不通。返回核对收到的提示词（核算数字的那次不算在内）。 */
+    private static final String FIRST_CHECK = "[{\"n\":1,\"holds\":\"false\",\"level\":2},{\"n\":2,\"holds\":\"true\",\"level\":1},"
+            + "{\"n\":3,\"holds\":\"part\",\"level\":2,\"do\":\"fix\",\"comment\":\"丙改\"}]";
+
     private List<String> checkAnswers(String answer) {
         return checkAnswers("{}", answer);
     }
 
     private List<String> checkAnswers(String figures, String answer) {
+        return checkAnswers(figures, answer, answer);
+    }
+
+    /** second：要删的几条再问一次时的回答。 */
+    private List<String> checkAnswers(String figures, String first, String second) {
         when(chatModelFactory.nativeToolProtocol(any())).thenReturn(true);
         List<String> prompts = new CopyOnWriteArrayList<>();
         var checker = mock(dev.langchain4j.model.chat.ChatLanguageModel.class);
@@ -550,6 +558,7 @@ class AgentOrchestratorNoEditTurnTest {
             String prompt = ((UserMessage) inv.getArgument(0)).singleText();
             if (prompt.contains("你只负责从上面的合同里把数字")) return dev.langchain4j.model.output.Response.from(AiMessage.from(figures));
             prompts.add(prompt);
+            String answer = prompts.size() == 1 ? first : second;
             if (answer == null) throw new IllegalStateException("timeout");
             return dev.langchain4j.model.output.Response.from(AiMessage.from(answer));
         });
@@ -584,17 +593,29 @@ class AgentOrchestratorNoEditTurnTest {
     void commentsAreHeldCheckedAndWrittenOnce() {
         secondPassOver(WRITTEN);
         inDocument("甲", "丙改");
-        List<String> prompts = checkAnswers("[{\"n\":1,\"holds\":\"false\",\"level\":2},{\"n\":2,\"holds\":\"true\",\"level\":1},"
-                + "{\"n\":3,\"holds\":\"part\",\"level\":2,\"do\":\"fix\",\"comment\":\"丙改\"}]");
+        List<String> prompts = checkAnswers("{}", FIRST_CHECK, "[{\"n\":1,\"holds\":\"true\",\"level\":1}]");
         ScriptModel model = run("c-held", "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), EMPTY, batch("丙"), EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
-        assertEquals(1, prompts.size());
+        assertEquals(2, prompts.size());
         assertTrue(prompts.get(0).contains("段4") && prompts.get(0).contains("3. 挂在：原丙"), "核对要拿到全文和整张清单");
+        assertTrue(prompts.get(1).contains("段4") && prompts.get(1).contains("1. 挂在：原乙") && !prompts.get(1).contains("原甲"), "要删的单独再问一次");
         assertEquals(1, written().size());
         assertTrue(written().get(0).contains("甲") && written().get(0).contains("丙改") && !written().get(0).contains("乙"), written().get(0));
         assertEquals(7, model.calls.get(), "收尾由程序写，不再多跑一轮");
         assertTrue(said().contains("写了 2 条批注，正文没有改动") && said().contains("丙改"), said());
         assertFalse(said().contains("乙"), said());
         assertTrue(sseEvents.contains("bubble_end"));
+    }
+
+    @Test
+    @DisplayName("要删的再问一次：没答成、改口了，都照写")
+    void removalNeedsASecondOpinion() {
+        for (String second : new String[]{null, "[{\"n\":1,\"holds\":\"part\",\"level\":2}]"}) {
+            org.mockito.Mockito.clearInvocations(toolRegistry);
+            secondPassOver(WRITTEN);
+            checkAnswers("{}", FIRST_CHECK, second);
+            run("c-second" + second, "审一下这份合同，把问题标出来。", read(), batch("甲", "乙"), EMPTY, batch("丙"), EMPTY, EMPTY, EMPTY, CLAIMS_ALL);
+            assertTrue(written().get(0).contains("乙"), written().get(0));
+        }
     }
 
     @Test

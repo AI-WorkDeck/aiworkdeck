@@ -3113,19 +3113,32 @@ public class AgentOrchestrator {
     /** 核对用的时间上限；到点就照原清单写。 */
     private static final java.time.Duration COMMENT_CHECK_TIMEOUT = java.time.Duration.ofSeconds(90);
 
+    /** 要删的几条再问一次等多久；到点就不删。 */
+    private static final java.time.Duration REMOVAL_CONFIRM_TIMEOUT = java.time.Duration.ofSeconds(30);
+
     /** 拿整张清单对照合同核一遍，长清单分几份同时核；一份都没核成返回 null，照原清单写。 */
     private ReviewListCheck.Outcome checkComments(List<Map<String, Object>> comments, ReviewSecondPass pass, Long projectId,
                                                   Long userId, String modelId, RunGuard guard) {
         if (comments.isEmpty() || guard.isCancelled()) return null;
         try {
             ReviewFigures figures = figuresOf(pass);
-            var parts = ReviewListCheck.prompts(String.join("\n", guard.opinionInstructions), pass.contract(), comments, figures).stream()
-                    .map(prompt -> askAside(prompt, projectId, userId, modelId, guard)).toList();
-            List<String> answers = new java.util.ArrayList<>();
-            for (var part : parts) answers.add(part.join());
-            ReviewListCheck.Outcome outcome = ReviewListCheck.apply(answers, pass.contract(), comments, figures);
-            log.info("[ReviewCheck] conv={} comments={} parts={} {}", guard.conversationId, comments.size(), parts.size(), outcome == null ? "answer unusable, list kept as it was"
-                    : "removed=" + outcome.removed().size() + " corrected=" + outcome.corrected().size());
+            java.util.function.BiFunction<List<Map<String, Object>>, java.time.Duration, List<String>> ask = (list, limit) -> {
+                var parts = ReviewListCheck.prompts(String.join("\n", guard.opinionInstructions), pass.contract(), list, figures).stream()
+                        .map(prompt -> askAside(prompt, projectId, userId, modelId, guard)
+                                .completeOnTimeout(null, limit.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS)).toList();
+                List<String> answers = new java.util.ArrayList<>();
+                for (var part : parts) answers.add(part.join());
+                return answers;
+            };
+            List<String> answers = ask.apply(comments, COMMENT_CHECK_TIMEOUT);
+            List<Integer> refuted = ReviewListCheck.refuted(answers, pass.contract(), comments, figures);
+            // 要删的单独再问一次：同一条问两次答案会不同，两次都站不住才删；没答成就留
+            List<Map<String, Object>> doubtful = refuted.stream().map(n -> comments.get(n - 1)).toList();
+            List<Integer> confirmed = refuted.isEmpty() || guard.isCancelled() ? List.of()
+                    : ReviewListCheck.refuted(ask.apply(doubtful, REMOVAL_CONFIRM_TIMEOUT), pass.contract(), doubtful, figures).stream().map(n -> refuted.get(n - 1)).toList();
+            ReviewListCheck.Outcome outcome = ReviewListCheck.apply(answers, pass.contract(), comments, figures, confirmed);
+            log.info("[ReviewCheck] conv={} comments={} {}", guard.conversationId, comments.size(), outcome == null ? "answer unusable, list kept as it was"
+                    : "refuted=" + refuted.size() + " confirmed=" + confirmed.size() + " removed=" + outcome.removed().size() + " corrected=" + outcome.corrected().size());
             return outcome;
         } catch (Exception e) {
             log.warn("[ReviewCheck] conv={} check failed, list kept as it was", guard.conversationId, LogSafe.trace(e));

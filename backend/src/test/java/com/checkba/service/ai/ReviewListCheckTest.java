@@ -27,8 +27,13 @@ class ReviewListCheckTest {
         return out;
     }
 
+    /** 再问一次的答案与第一次相同。 */
+    private static ReviewListCheck.Outcome check(List<String> answers, String contract, List<Map<String, Object>> comments, ReviewFigures figures) {
+        return ReviewListCheck.apply(answers, contract, comments, figures, ReviewListCheck.refuted(answers, contract, comments, figures));
+    }
+
     private static ReviewListCheck.Outcome apply(String answer, String... comments) {
-        return ReviewListCheck.apply(List.of(answer), CONTRACT, list(comments), ReviewFigures.NONE);
+        return check(List.of(answer), CONTRACT, list(comments), ReviewFigures.NONE);
     }
 
     private static List<Object> kept(String answer, String... comments) {
@@ -44,11 +49,21 @@ class ReviewListCheckTest {
     }
 
     @Test
-    @DisplayName("最轻的一档：反驳站得住或部分站得住才删；模型说删不算数")
+    @DisplayName("最轻的一档：反驳完全站得住才删，部分站得住的留；模型说删不算数")
     void lightOnes() {
-        assertEquals(List.of("丙", "丁"), kept(answer(v(1, 1, "true", "无", 0), v(2, 1, "part", "无", 0), v(3, 1, "false", "无", 0)), "甲", "乙", "丙", "丁"));
+        assertEquals(List.of("乙", "丙", "丁"), kept(answer(v(1, 1, "true", "无", 0), v(2, 1, "part", "无", 0), v(3, 1, "false", "无", 0)), "甲", "乙", "丙", "丁"));
         assertEquals(List.of("甲"), kept("[{\"n\":1,\"level\":2,\"holds\":\"false\",\"do\":\"drop\"}]", "甲"));
         assertEquals(List.of("甲"), apply(answer(v(1, 1, "true", "无", 0)), "甲", "乙").removed(), "删了什么要说得出来");
+    }
+
+    @Test
+    @DisplayName("第一次说该删、再问一次没有确认的，照留")
+    void unconfirmedOnesStay() {
+        List<String> answers = List.of(answer(v(1, 1, "true", "无", 0), v(2, 1, "true", "无", 0), v(3, 2, "false", "无", 0)));
+        assertEquals(List.of(1, 2), ReviewListCheck.refuted(answers, CONTRACT, list("甲", "乙", "丙"), ReviewFigures.NONE));
+        var out = ReviewListCheck.apply(answers, CONTRACT, list("甲", "乙", "丙"), ReviewFigures.NONE, List.of(2));
+        assertEquals(List.of("乙"), out.removed());
+        assertEquals(2, out.comments().size());
     }
 
     @Test
@@ -59,7 +74,15 @@ class ReviewListCheckTest {
         for (String quote : new String[]{"无", "", "书面通知", "乙方应在收到书面通知后三个工作日内答复"}) {
             assertEquals(List.of("甲"), kept(answer(v(1, 2, "true", quote, 0)), "甲"), quote);
         }
-        assertEquals(List.of("甲"), kept(answer(v(1, 2, "false", real, 0)), "甲"));
+        for (String notFully : new String[]{"false", "part"}) assertEquals(List.of("甲"), kept(answer(v(1, 2, notFully, real, 0)), "甲"));
+    }
+
+    @Test
+    @DisplayName("核对时才看出两处矛盾、改好了批注：不删，用改好的那条")
+    void aContradictionFoundWhileChecking() {
+        String better = "【两处矛盾】第6.3条写二十个工作日内，附件三写交割日当日，建议统一。";
+        assertEquals(List.of(better), kept("[{\"n\":1,\"level\":1,\"holds\":\"true\",\"have\":\"无\",\"do\":\"fix\",\"comment\":\"" + better + "\"}]", "第6.3条移交过晚"));
+        assertEquals(List.of(), kept("[{\"n\":1,\"level\":1,\"holds\":\"true\",\"do\":\"fix\",\"comment\":\"第6.3条写得更细一点\"}]", "第6.3条移交过晚"));
     }
 
     @Test
@@ -85,8 +108,8 @@ class ReviewListCheckTest {
         String said = "合计写的是2,186.00，请核对。";
         var fact = new ReviewFigures(List.of(new ReviewFigures.Fact("相差200.00", true, true, java.util.Set.of("2186"), java.util.Set.of())));
         List<String> lightly = List.of(answer(v(1, 1, "true", "无", 0)));
-        assertEquals(1, ReviewListCheck.apply(lightly, CONTRACT, list(said), fact).comments().size());
-        assertEquals(0, ReviewListCheck.apply(lightly, CONTRACT, list(said), ReviewFigures.NONE).comments().size());
+        assertEquals(1, check(lightly, CONTRACT, list(said), fact).comments().size());
+        assertEquals(0, check(lightly, CONTRACT, list(said), ReviewFigures.NONE).comments().size());
     }
 
     @Test
@@ -101,6 +124,9 @@ class ReviewListCheckTest {
         assertEquals(List.of(a), kept(answer(v(1, 2, "false", "无", 2), v(2, 1, "true", "无", 0)), a, b), "指到的那条因为别的理由删了，这条留下");
         assertEquals(List.of(a), kept(answer(v(1, 3, "false", "无", 2), v(2, 1, "true", "无", 0)), a, b));
         assertEquals(List.of(a, b), kept(answer(v(1, 3, "false", "无", 2), v(2, 2, "false", "无", 0)), a, b), "重的不能并进轻的");
+        String two = "第9.2条1,000元与附件二2,000元不一致", three = "第9.2条1,000元与附件二2,000元不一致，第12.3条也不符";
+        assertEquals(List.of(two, three), kept(answer(v(1, 3, "false", "无", 0), v(2, 3, "false", "无", 1)), two, three), "留下的那条没说全，两条都留");
+        assertEquals(List.of(three), kept(answer(v(1, 3, "false", "无", 0), v(2, 3, "false", "无", 1)), three, two));
         assertFalse(kept(answer(v(1, 2, "false", "无", 2), v(2, 2, "false", "无", 3), v(3, 2, "false", "无", 1)), a, b, "第9.2条只管1,000元").isEmpty());
     }
 
@@ -118,10 +144,10 @@ class ReviewListCheckTest {
     @DisplayName("答非所问、答到一半断了：不动清单；几份里坏了一份，只有它管的几条照留")
     void unusableAnswer() {
         for (String bad : new String[]{"", "没有问题", "[]", "[{\"n\":1,\"level\":1,\"holds\":\"true\"},{\"n\":2,", "{}"}) {
-            assertNull(ReviewListCheck.apply(List.of(bad), CONTRACT, list("甲", "乙"), ReviewFigures.NONE), bad);
+            assertNull(check(List.of(bad), CONTRACT, list("甲", "乙"), ReviewFigures.NONE), bad);
         }
-        assertNull(ReviewListCheck.apply(Arrays.asList(null, null), CONTRACT, list("甲", "乙"), ReviewFigures.NONE));
-        var half = ReviewListCheck.apply(Arrays.asList(answer(v(1, 1, "true", "无", 0)), null), CONTRACT, list("甲", "乙"), ReviewFigures.NONE);
+        assertNull(check(Arrays.asList(null, null), CONTRACT, list("甲", "乙"), ReviewFigures.NONE));
+        var half = check(Arrays.asList(answer(v(1, 1, "true", "无", 0)), null), CONTRACT, list("甲", "乙"), ReviewFigures.NONE);
         assertEquals("乙", half.comments().get(0).get("comment"));
         assertEquals(1, half.comments().size());
     }

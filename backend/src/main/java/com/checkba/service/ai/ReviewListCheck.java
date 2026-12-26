@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,7 +23,7 @@ import java.util.regex.Pattern;
  * 合同审查的批注写进文档之前，由单独的模型调用拿整张清单对照合同原文核一遍（dev-board#2826）。
  *
  * <p>写批注的那一轮自己看不出自己写错。核对的模型只负责读：这一款现在怎么约定、对方最有力的反驳是什么、反驳站不站得住、
- * 要求补的内容别处有没有。<b>删不删由程序按这些回答决定</b>（{@link #apply}）：直接问「留还是删」，正常条款当成缺陷的照样放行。
+ * 要求补的内容别处有没有。<b>删不删由程序按这些回答决定</b>（{@link #refuted}、{@link #apply}）：直接问「留还是删」，正常条款当成缺陷的照样放行。
  * 核对只能删、能改字，不能加；答不成、答不全、说不清的原样留下，宁可多留一条弱的，不丢一个真问题。
  */
 final class ReviewListCheck {
@@ -85,48 +86,40 @@ final class ReviewListCheck {
     }
 
     /**
-     * 按核对的回答删、改；没提到的、说不清的照留。
+     * 反驳站得住、按轻重可以删的那几条（编号从 1 起）。同一条问两次，答案会不同：
+     * 这几条要单独再问一次，两次都这样才真的删（{@link #apply} 的 confirmed）。
      *
      * <ul>
-     * <li>最重的一档（两处写得不一样、数错了、会损失一大笔钱或主要权利）只在另有一条说同一件事时才删；
+     * <li>最重的一档（两处写得不一样、数错了、会损失一大笔钱或主要权利）不在其内；
      *     程序自己算出来对不上的数、批注举得出的两处不一致，一律按最重算。
-     * <li>最轻的一档，反驳站得住或部分站得住的删。
-     * <li>中间一档，反驳站得住、而且合同别处已经写了（抄来的那句原文里真有）的删。
+     * <li>最轻的一档，反驳站得住的；只有一部分站得住的留，那里一半是对的批注。
+     * <li>中间一档，反驳站得住、而且合同别处已经写了（抄来的那句原文里真有）的。
      * </ul>
+     */
+    static List<Integer> refuted(List<String> answers, String contract, List<Map<String, Object>> comments, ReviewFigures figures) {
+        Map<Integer, JsonNode> verdicts = verdicts(answers, comments.size());
+        Map<Integer, Integer> levels = levels(verdicts, contract, comments, figures);
+        String body = ReviewFigures.squeeze(contract);
+        List<Integer> out = new ArrayList<>();
+        verdicts.forEach((n, v) -> {
+            if (!v.path("holds").asText().equals("true")) return;
+            if (levels.get(n) <= 1 || levels.get(n) == 2 && writtenIn(body, v.path("have").asText())) out.add(n);
+        });
+        return out;
+    }
+
+    /**
+     * 按核对的回答删、改；没提到的、说不清的照留。此外只删重复的：另一条说同一件事、而且留下。
      *
-     * @param answers 各份的回答；没答成的为 null
+     * @param answers   各份的回答；没答成的为 null
+     * @param confirmed {@link #refuted} 里再问一次仍站不住的
      * @return 一份都解析不了时返回 null
      */
-    static Outcome apply(List<String> answers, String contract, List<Map<String, Object>> comments, ReviewFigures figures) {
-        Map<Integer, JsonNode> verdicts = new TreeMap<>();
-        for (String answer : answers) {
-            if (answer == null) continue;
-            try {
-                for (JsonNode v : JSON.readTree(answer.substring(answer.indexOf('['), answer.lastIndexOf(']') + 1))) {
-                    int n = v.path("n").asInt(0);
-                    if (n >= 1 && n <= comments.size()) verdicts.putIfAbsent(n, v);
-                }
-            } catch (Exception e) {
-                // 这一份答坏了：它管的几条照原样留下
-            }
-        }
+    static Outcome apply(List<String> answers, String contract, List<Map<String, Object>> comments, ReviewFigures figures, Collection<Integer> confirmed) {
+        Map<Integer, JsonNode> verdicts = verdicts(answers, comments.size());
         if (verdicts.isEmpty()) return null;
-
-        String body = ReviewFigures.squeeze(contract);
-        Map<Integer, Integer> levels = new LinkedHashMap<>();
-        for (int n = 1; n <= comments.size(); n++) {
-            String comment = text(comments.get(n - 1), "comment");
-            boolean wrongFigure = figures.about(comment).stream().anyMatch(ReviewFigures.Fact::problem);
-            int level = verdicts.containsKey(n) ? verdicts.get(n).path("level").asInt(2) : 2;
-            boolean twoPlaces = TWO_PLACES.matcher(comment).find() && markers(comments.get(n - 1)).size() >= 2;
-            levels.put(n, wrongFigure || twoPlaces ? 3 : level);
-        }
-        Set<Integer> dropped = new HashSet<>();
-        verdicts.forEach((n, v) -> {
-            String holds = v.path("holds").asText("false");
-            if (!holds.equals("true") && !holds.equals("part")) return;
-            if (levels.get(n) <= 1 || levels.get(n) == 2 && writtenIn(body, v.path("have").asText())) dropped.add(n);
-        });
+        Map<Integer, Integer> levels = levels(verdicts, contract, comments, figures);
+        Set<Integer> dropped = new HashSet<>(confirmed);
         // 重复的：指到的那一条得真留着，还得说得出两条在讲同一件事
         Set<Integer> relied = new HashSet<>();
         verdicts.forEach((n, v) -> {
@@ -134,9 +127,10 @@ final class ReviewListCheck {
             if (dropped.contains(n) || relied.contains(n) || same < 1 || same > comments.size() || same == n || dropped.contains(same)) return;
             // 互相指着对方：留编号小的
             if (n < same && verdicts.containsKey(same) && verdicts.get(same).path("same").asInt(0) == n) return;
-            Set<String> shared = markers(comments.get(n - 1));
-            shared.retainAll(markers(comments.get(same - 1)));
-            if (levels.get(n) >= 3 ? shared.size() < 2 || levels.get(same) < 3 : shared.isEmpty()) return;
+            Set<String> own = markers(comments.get(n - 1)), stays = markers(comments.get(same - 1)), shared = new HashSet<>(own);
+            shared.retainAll(stays);
+            // 最重的一档：留下的那条要把这条点到的条款和数字都说到了
+            if (shared.isEmpty() || levels.get(n) >= 3 && (shared.size() < 2 || levels.get(same) < 3 || !stays.containsAll(own))) return;
             dropped.add(n);
             relied.add(same);
         });
@@ -150,9 +144,8 @@ final class ReviewListCheck {
                 removed.add(brief(text(item, "comment")));
                 continue;
             }
-            JsonNode v = verdicts.get(n);
-            String better = v != null && "fix".equals(v.path("do").asText()) ? v.path("comment").asText("").strip() : "";
-            if (!better.isEmpty() && codesNotIn(contract, better).isEmpty()) {
+            String better = better(verdicts.get(n), contract);
+            if (!better.isEmpty()) {
                 item = new LinkedHashMap<>(item);
                 item.put("comment", better);
                 corrected.add(brief(better));
@@ -161,6 +154,45 @@ final class ReviewListCheck {
             keptLevels.add(levels.get(n));
         }
         return new Outcome(kept, keptLevels, removed, corrected);
+    }
+
+    private static Map<Integer, JsonNode> verdicts(List<String> answers, int size) {
+        Map<Integer, JsonNode> verdicts = new TreeMap<>();
+        for (String answer : answers) {
+            if (answer == null) continue;
+            try {
+                for (JsonNode v : JSON.readTree(answer.substring(answer.indexOf('['), answer.lastIndexOf(']') + 1))) {
+                    int n = v.path("n").asInt(0);
+                    if (n >= 1 && n <= size) verdicts.putIfAbsent(n, v);
+                }
+            } catch (Exception e) {
+                // 这一份答坏了：它管的几条照原样留下
+            }
+        }
+        return verdicts;
+    }
+
+    private static Map<Integer, Integer> levels(Map<Integer, JsonNode> verdicts, String contract, List<Map<String, Object>> comments, ReviewFigures figures) {
+        Map<Integer, Integer> levels = new LinkedHashMap<>();
+        for (int n = 1; n <= comments.size(); n++) {
+            String comment = text(comments.get(n - 1), "comment");
+            boolean wrongFigure = figures.about(comment).stream().anyMatch(ReviewFigures.Fact::problem);
+            int level = verdicts.containsKey(n) ? verdicts.get(n).path("level").asInt(2) : 2;
+            // 改好的那条说的是两处不一致，也算：核对时才看出来的矛盾，不能连同原批注一起删掉
+            boolean twoPlaces = twoPlaces(comments.get(n - 1)) || twoPlaces(Map.of("comment", better(verdicts.get(n), contract)));
+            levels.put(n, wrongFigure || twoPlaces ? 3 : level);
+        }
+        return levels;
+    }
+
+    /** 核对改好的整条批注；没有要改、或者写进了合同里没有的长编号，返回空串。 */
+    private static String better(JsonNode v, String contract) {
+        String better = v != null && "fix".equals(v.path("do").asText()) ? v.path("comment").asText("").strip() : "";
+        return codesNotIn(contract, better).isEmpty() ? better : "";
+    }
+
+    private static boolean twoPlaces(Map<String, Object> item) {
+        return TWO_PLACES.matcher(text(item, "comment")).find() && markers(item).size() >= 2;
     }
 
     /** 「别处已经写了」得拿得出原文；太短的词哪里都有，不算。 */
@@ -195,7 +227,7 @@ final class ReviewListCheck {
             - now：不看批注怎么说，照原文写这一款现在的安排：谁对谁，做什么或付多少。15 到 35 字，带条款号。
             - reply：对方资深律师对这条批注最有力的一句反驳，带条款号。15 到 35 字。例如：第几条已经写了；这一款限制的是我、对你有利；你可以不行使；这笔钱是你欠我的；照建议改完你更吃亏；法律本来就这样。
             - holds：站在中间看，这句反驳成立吗。true 成立，批注站不住；part 批注有一部分站得住；false 不成立，问题是真的。对方说「这是双方谈好的」「行业惯例」不算成立的理由。
-            - have：批注要求补的保护，合同别处已经写了的，照抄那句原文里连续的一段（10 到 40 字，一个字都不改）；没有写「无」。
+            - have：批注要求补的保护，合同别处已经写了的，照抄那句原文里连续的一段（10 到 40 字，一个字都不改）；没有写「无」。那句写的时间、金额或谁来做与这一款不同的，不叫已经写了，是合同两处写得不一样：holds 写 false，level 写 3。
             - gain：照批注的建议改完，谁得好处：「我方」「对方」「都有」。
             - level：
               3 = 合同两处写得不一样、引用错了、数加错了、关键内容空着；或者照现在这样写，我方会损失一大笔钱或一项主要权利；
@@ -227,7 +259,7 @@ final class ReviewListCheck {
             - now: leaving the comment aside, what this clause provides today according to the text: who owes whom what, or pays how much. 10 to 25 words, with the clause number.
             - reply: the strongest one-sentence answer the other side's senior lawyer would give to this comment, with a clause number. 10 to 25 words. For example: clause X already says so; this clause restricts me and favours you; you need not use this right; it is you who owe me this money; the change you suggest would hurt you; that is the law anyway.
             - holds: seen neutrally, is that answer right? "true": it is right and the comment fails; "part": part of the comment stands; "false": the answer fails and the problem is real. "The parties agreed it" or "it is market practice" does not make an answer right.
-            - have: if the protection the comment asks for is already written elsewhere in the contract, copy a continuous piece of that sentence (6 to 20 words, not one word changed); otherwise "none".
+            - have: if the protection the comment asks for is already written elsewhere in the contract, copy a continuous piece of that sentence (6 to 20 words, not one word changed); otherwise "none". If that sentence gives another time, another amount or another party than this clause, it is not "already written": two places of the contract differ, so holds is "false" and level is 3.
             - gain: who benefits if the comment's advice is followed: "us", "them" or "both".
             - level:
               3 = two places of the contract differ, a reference is wrong, a sum is wrong, something essential is left blank; or as written our side would lose a large sum or a main right;
