@@ -402,31 +402,40 @@ class AgentOrchestratorNoEditTurnTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"审一下这份合同，把问题标出来。", "审查合同，只加批注，不要改正文", "审一下这份补充协议，把风险标注出来",
-            "审一下这份合同，标出需要修改的地方", "审查合同，标出风险，不要做任何修改", "帮我审合同，指出问题，不要对正文做任何改动",
-            "审一下，标出补偿条款和价格调整条款的风险", "Review this contract and flag the problems.",
-            "Review the contract, comments only, don't change the text", "Point out anything that needs to be changed. Do not amend."})
+            "帮我审合同，把问题标出来，修改建议写在批注", "审一下这份合同，标出需要修改的地方", "审查合同，标出风险，不要做任何修改",
+            "帮我审合同，指出问题，不要对正文做任何改动", "审一下这份增资协议，把问题标出来", "审查《股权补偿协议》，标出风险点",
+            "审一下 增补协议-改定版.docx，把问题标出来", "审查这份办公用房租赁合同，标出问题", "审查合同，只批注", "我们是买方，审一下这份合同，标出对我方不利的条款",
+            "Review this contract and flag the problems.", "Review the contract, comments only, don't change the text",
+            "Please review the attached agreement for the buyer and point out all risks. Do not amend.", "Check this lease and mark any issues for us"})
     @DisplayName("只要求标出问题：认得出来，回答问题卡之后仍然算")
     void markOnlyIsRecognised(String message) {
-        assertTrue(AgentOrchestrator.asksOnlyToMark(List.of(message), null), message);
-        assertTrue(AgentOrchestrator.asksOnlyToMark(List.of(message, CARD_ANSWER), null), message);
+        assertTrue(MarkOnlyRequest.matches(List.of(message), null), message);
+        assertTrue(MarkOnlyRequest.matches(List.of(message, CARD_ANSWER), null), message);
     }
 
+    /** 任何一处多出来的话都要让律师拿到修改；这些句子大多来自复审时的试验。 */
     @ParameterizedTest
     @ValueSource(strings = {"审一下这份合同", "审查合同，用修订标出来", "审一下这份合同，把问题标出来并直接改掉", "审查合同，看看对方的批注",
-            "把问题标出来，错别字顺手改了", "Review this agreement and mark up the changes", "Flag the issues and fix the typos",
-            // 认不出的分句一律当成还要别的事：宁可照旧，不拒掉律师真要的修改
-            "标出问题，并把甲方名称换成华兴公司", "标出风险，再增加一条管辖条款", "标出问题，违约金降到10%", "指出问题，能优化的直接优化",
-            "Please mark it up for the buyer", "Flag the risks and add a governing law clause", "Flag issues and tighten the indemnity",
-            "标出问题，不合理的改掉", "标出问题，不需要的条款改一下", "标出问题，别处的错字改过来", "审一下招标文件的合同", "审查合同的付款标准"})
-    @DisplayName("没有限定方式、或提到改动：不算只标注")
-    void anyWishToChangeIsNotMarkOnly(String message) {
-        assertFalse(AgentOrchestrator.asksOnlyToMark(List.of(message), null), message);
+            "把问题标出来，错别字顺手改了", "标出问题，并把甲方名称换成华兴公司", "标出风险，再增加一条管辖条款", "标出问题，违约金降到10%",
+            "指出问题，能优化的直接优化", "指出问题后帮我修", "标出问题后修改", "标出问题后直接修正", "把违约金调到5%标出来", "做批注和修订",
+            "标出问题，发现不对直接改", "有问题别客气直接改，标出来", "标出问题，不合理的改掉", "标出问题，不需要的条款改一下", "标出问题，别处的错字改过来",
+            "标出问题，加条款", "标出问题，划掉第8条", "标出问题，管辖弄成上海", "标出问题，违约金定为5%", "审一下，标出问题，出个修订版",
+            "Review this agreement and mark up the changes", "Flag the issues and fix the typos", "Please mark it up for the buyer",
+            "Flag the risks and add a governing law clause", "Flag issues and tighten the indemnity", "Fix any issues you flag",
+            "Review this contract and mark your changes", "annotate your edits", "resolve every issue you flag", "Flag the issues and draft the clauses",
+            "Flag the issues, don't hesitate to change the wording", "Flag problems and strike clause 8",
+            "标出问题，这个改成对我方有利的条款", "标出问题，把这个违约金降低一半写进合同", "标出问题，这份帮我重写成有利于我方的合同",
+            "标出问题后直接修改股权转让协议.docx", "标出问题，补充合同条款", "标出问题，把风险都给对方", "标出问题，把甲方标为乙方", "标出问题，修改建议放在正文里",
+            "Flag the issues and act on them", "Flag the issues and comment out the clauses"})
+    @DisplayName("没有限定方式、或还有任何别的要求：不算只标注")
+    void anythingElseIsNotMarkOnly(String message) {
+        assertFalse(MarkOnlyRequest.matches(List.of(message), null), message);
     }
 
     @Test
     @DisplayName("先只要求标注、后来又要求改：从那时起可以改")
     void laterWishToChangeCounts() {
-        assertFalse(AgentOrchestrator.asksOnlyToMark(List.of("审一下这份合同，把问题标出来", CARD_ANSWER, "第三条改成30天"), null));
+        assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来", CARD_ANSWER, "第三条改成30天"), null));
     }
 
     private void contractReviewActive() {
@@ -445,6 +454,7 @@ class AgentOrchestratorNoEditTurnTest {
         ScriptModel model = run("c-mark", "审一下这份合同，把问题标出来。", call(WRITE, "{}"), call("doc_add_comment", "{}"), AiMessage.from("<final>已标注</final>"));
         assertFalse(model.offered.get(0).contains(WRITE));
         assertTrue(model.offered.get(0).contains("doc_add_comment"));
+        assertTrue(model.lastMessages.toString().contains("按批注修改"), "要告诉律师怎么拿到修改");
         verify(toolRegistry, never()).execute(eq(WRITE), any(), any());
         verify(toolRegistry).execute(eq("doc_add_comment"), any(), any());
     }
@@ -467,18 +477,20 @@ class AgentOrchestratorNoEditTurnTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"买方", "代表甲方", "上海那家", "我们是买方，重点看付款", "买方，不要改正文", "The buyer", "party A, thanks"})
-    @DisplayName("直接打字回答「代表哪一方」：没提改动，原来的只标注仍然算数")
+    @ValueSource(strings = {"买方", "代表甲方", "甲", "上海那家", "恒嘉供应链管理有限公司", "我们是买方，重点看风险", "买方，不要改正文", "中立", "都行",
+            "The buyer", "party A, thanks", "We represent the landlord."})
+    @DisplayName("直接打字回答「代表哪一方」：原来的只标注仍然算数")
     void typedReplyKeepsMarkOnly(String reply) {
-        assertTrue(AgentOrchestrator.asksOnlyToMark(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
+        assertTrue(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"买方，有问题的直接改", "买方，违约金统一到万分之五", "甲方名称换成华兴公司", "按你的建议处理", "Buyer. Please fix the typos too",
-            "The buyer, and update clause 5"})
-    @DisplayName("回答里提到了改动：照改")
-    void typedReplyWithAnEditOrderLiftsIt(String reply) {
-        assertFalse(AgentOrchestrator.asksOnlyToMark(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
+    @ValueSource(strings = {"买方，有问题的直接改", "买方，违约金统一到万分之五", "甲方名称换成华兴公司", "按你的建议处理", "甲方，违约金定为5%", "把管辖弄成上海",
+            "划掉第8条", "把第3条的地域写上越南", "都行，出个修订版", "按你说的改", "Buyer. Please fix the typos too", "The buyer, and update clause 5",
+            "Buyer, and set the term to five years", "Buyer. Make the cap 10%", "strike clause 8", "reduce the penalty to 5%", "直接改合同.docx", "帮我修订偏向我们这边", "责任全推给对方公司", "直接redline给我们公司", "Now translate it into English"})
+    @DisplayName("回答里还有别的要求：照做")
+    void typedReplyWithAnythingElseLiftsIt(String reply) {
+        assertFalse(MarkOnlyRequest.matches(List.of("审一下这份合同，把问题标出来。", reply), reply), reply);
     }
 
     /** 上一轮停在「代表哪一方」上，这一轮直接打字；技能不会因为这句话重新生效。 */

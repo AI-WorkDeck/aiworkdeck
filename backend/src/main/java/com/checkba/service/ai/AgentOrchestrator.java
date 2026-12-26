@@ -203,6 +203,13 @@ public class AgentOrchestrator {
     static final String MARK_ONLY_TOOL_REFUSAL = "Error: The user asked to mark problems, not to change the text, so tools that "
             + "change the text do not run in this review. Nothing was changed. Write the suggested wording into a comment, and say "
             + "in the final answer that the user can ask for the changes to be made.";
+    static final String MARK_ONLY_NOTE_ZH = "[系统提醒] 用户只要求标出问题：这次只写批注，不改正文，建议的改法写在批注里。"
+            + "需要先问代表哪一方的，照常先问。交付时用一句话告诉用户：正文没有改动，需要的话说一声「按批注修改」即可。";
+    static final String MARK_ONLY_NOTE_EN = "[System reminder] The user only asked to mark problems: write comments only, do not change the text, "
+            + "and put suggested wording into the comments. If you need to ask which side the user is on, still ask first. In the final answer tell the user in "
+            + "one sentence that the text was not changed and that they can ask for it, for example with \"make the changes from the comments\".";
+    static final String MARK_ONLY_SUBTASK_REFUSAL = "Error: Sub-tasks are not started in a review that only marks problems, because they "
+            + "have their own editing tools. Do this step yourself with the search and reading tools.";
     static final int STREAM_RECOVERY_LIMIT = 256 * 1024;
     static final int EXECUTION_LOG_LIMIT = 512 * 1024;
     static final String STREAM_TRUNCATED_MARKER =
@@ -2248,7 +2255,8 @@ public class AgentOrchestrator {
         boolean noEdit = noEditTurn(guard);
         if (!noEdit && !markOnlyReview(guard) || !changesExistingFile(toolName, argsJson)) return null;
         if (noEdit) return NO_EDIT_TOOL_REFUSAL;
-        return MARK_ONLY_TOOLS.contains(toolName) ? null : MARK_ONLY_TOOL_REFUSAL;
+        if (MARK_ONLY_TOOLS.contains(toolName)) return null;
+        return "dispatch_subtask".equals(toolName) ? MARK_ONLY_SUBTASK_REFUSAL : MARK_ONLY_TOOL_REFUSAL;
     }
 
     /**
@@ -2259,64 +2267,11 @@ public class AgentOrchestrator {
      */
     private boolean markOnlyReview(RunGuard guard) {
         return guard != null && (guard.typedReply != null || contractReviewActive(guard))
-                && asksOnlyToMark(guard.opinionInstructions, guard.typedReply);
+                && MarkOnlyRequest.matches(guard.opinionInstructions, guard.typedReply);
     }
 
     private boolean contractReviewActive(RunGuard guard) {
         return skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> CONTRACT_REVIEW_SKILL.equals(s.definition().getId()));
-    }
-
-    /** 一句话切成分句：标点、以及「并 / 再 / 顺便」这类连接词（后面常跟着另一件要做的事）。 */
-    private static final String CLAUSE_BREAK = "[，,。；;！!？?、：:\\n]+|\\.(?=\\s|$)|并且|并|然后|再|顺便|顺手|同时|\\b(?:and|then|but|also)\\b";
-    private static final java.util.regex.Pattern MARK_CLAUSE = java.util.regex.Pattern.compile(
-            "(?<![招投商目中指坐])标(?!的|准|题|签|红|黄|底|书|志|段|价)|圈出|指出|(?:加|写|用|以|只|做|添加)(?:上|成)?批注|批注(?:出|即可|就行)"
-                    + "|\\b(?:mark(?!\\s*(?:it|this|them)?\\s*-?up)|flag|annotate|point out|comments? only|(?:comment on|only comment|add comments?))\\b",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-    /** 标注的分句里仍是要改：「用修订标出来」「改掉后标出来」。 */
-    private static final java.util.regex.Pattern MARK_BY_EDITING = java.util.regex.Pattern.compile(
-            "(?:用|以|按)[^，。]{0,4}修订|修订(?:模式|痕迹|方式)|直接改|改掉|改好|改成|改为|改完|\\b(?:redlin|track)\\w*",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static final java.util.regex.Pattern DO_NOT_CHANGE_CLAUSE = java.util.regex.Pattern.compile(
-            "(?:不要|不用|别(?!处|的)|勿|无需|不必|不需要|不能|不许|先不|暂不|不(?=改|动|修|编辑|做|作|对))[^，。的]{0,12}(?:改|动|修订|编辑)"
-                    + "|\\b(?:don'?t|do not|without|no)\\b.*\\b(?:edit|chang|modif|amend|revis|alter|touch)\\w*",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-    /** 审查本身，以及交代立场、重点的分句。 */
-    private static final java.util.regex.Pattern REVIEW_CLAUSE = java.util.regex.Pattern.compile(
-            "审|我方|我们(?:是|代表)|我是|代表|立场|按你的判断|重点(?:看|关注)|谢谢|辛苦"
-                    + "|\\b(?:review|we are|we act|we represent|i represent|on behalf|for the (?:buyer|seller|client)|thanks?|thank you)\\b",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-    private static final java.util.regex.Pattern MENTIONS_EDIT = java.util.regex.Pattern.compile(
-            "改|修订(?!稿|版)|修正|更正|替换|换|删|去掉|补(?!充协议)|加|增|减|降|提高|延长|缩短|统一|调整|润色|完善|优化|重写|写进|写入|插入|填|合并|拆|落实|处理|动手"
-                    + "|\\b(?:edit|chang|revis|redlin|fix|replac|delet|remov|rewrit|correct|amend|insert|add|tighten|appl|implement|updat|modif|mark\\s*(?:it|this|them)?\\s*-?up)\\w*",
-            java.util.regex.Pattern.CASE_INSENSITIVE);
-
-    /**
-     * 律师到现在为止的全部指令（原请求、对提问的回答、插话）只要求标出问题。
-     *
-     * <p><b>请求里每一个分句都要认得出来才算</b>（审查 / 标注 / 不要改 / 交代立场）；有一句认不出，就当他还要别的，按原来的办。
-     * 误判的代价不对称：漏判只是回到原来的行为，误判会把律师真要的修改拒掉。
-     *
-     * <p>对提问的回答（问题卡，或直接打字）多半只是「买方」「上海那家」，认不出不代表要改：只看有没有提到改动。
-     *
-     * @param typedReply 直接打字回答的那一条；没有为 null
-     */
-    static boolean asksOnlyToMark(List<String> instructions, String typedReply) {
-        boolean marks = false;
-        for (String instruction : instructions) {
-            boolean reply = AskUserQuestion.isAnswerMessage(instruction) || instruction.equals(typedReply);
-            for (String line : instruction.split("\\R")) {
-                String said = line.strip();
-                // 标签与 Question 一行不是律师的话
-                if (reply && (said.startsWith("<ask_user_answer") || said.startsWith("</ask_user_answer")
-                        || said.startsWith("Question:") || said.equals("Selected:"))) continue;
-                for (String clause : said.replaceFirst("^(?:Other:|- )", "").split(CLAUSE_BREAK)) {
-                    if (clause.isBlank() || DO_NOT_CHANGE_CLAUSE.matcher(clause).find()) continue;
-                    if (MARK_CLAUSE.matcher(clause).find() && !MARK_BY_EDITING.matcher(clause).find()) marks = true;
-                    else if (MENTIONS_EDIT.matcher(clause).find() || !reply && !REVIEW_CLAUSE.matcher(clause).find()) return false;
-                }
-            }
-        }
-        return marks;
     }
 
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
@@ -4316,7 +4271,7 @@ public class AgentOrchestrator {
             // 只延续这一条约束，不恢复技能——打的字也可能是另一件事。
             AgentInboxService.Clarification asked = inboxService == null || clarification != null || !skillsEffective ? null
                     : inboxService.openQuestion(conversationId, request.getProjectId(), userId, guard.runId);
-            if (asked != null && asksOnlyToMark(asked.instructions(), null)
+            if (asked != null && MarkOnlyRequest.matches(asked.instructions(), null)
                     && (asked.skillIds().contains(CONTRACT_REVIEW_SKILL) || contractReviewActive(guard))) {
                 guard.typedReply = request.getMessage();
                 guard.clarificationSkillIds = asked.skillIds();
@@ -4527,6 +4482,8 @@ public class AgentOrchestrator {
             String replayNote = replayPendingCall(guard, pendingCall, request.getMessage(), projectId, conversationId,
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
+            // 技能指引默认要修订，工具又已经摘掉：说清楚这一轮怎么交付，并让律师知道怎么要修改（dev-board#2826）
+            if (markOnlyReview(guard)) messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN)));
             runLoop(model, messages, conversationId, projectId, userId, effectiveModelId, 0, executionLog, agentMode, guard);
 
         } catch (AttachmentsRequireTools e) {
