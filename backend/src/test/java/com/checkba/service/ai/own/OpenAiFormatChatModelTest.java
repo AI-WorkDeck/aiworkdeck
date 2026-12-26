@@ -393,6 +393,134 @@ class OpenAiFormatChatModelTest {
         assertEquals(FinishReason.STOP, res.finishReason());
     }
 
+    @Test
+    void customOwnAccountToleratesNonEssentialQuirkFieldsInTextTurn() throws Exception {
+        // Every chunk carries quirky non-essential fields commonly sent by custom/relay OpenAI-compatible services:
+        // 13-digit ms created, decimal created, non-string system_fingerprint, empty/unknown delta.role, weird usage details.
+        String sse = "data: {\"id\":\"q-1\",\"created\":1766750000123,\"system_fingerprint\":{\"v\":1},"
+                + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"你好\"}}]}\n\n"
+                + "data: {\"id\":\"q-1\",\"created\":1766750000.5,\"system_fingerprint\":12345,"
+                + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"\",\"content\":\"，\"}}]}\n\n"
+                + "data: {\"id\":\"q-1\",\"created\":1766750000999,\"system_fingerprint\":[\"fp\"],"
+                + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"model\",\"content\":\"世界\"},\"finish_reason\":\"stop\"}]}\n\n"
+                + "data: {\"id\":\"q-1\",\"created\":1766750001000,\"choices\":[],"
+                + "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":8,\"total_tokens\":\"20-weird\",\"completion_tokens_details\":\"n/a\",\"prompt_tokens_details\":123}}\n\n"
+                + "data: [DONE]\n\n";
+        action.set((exchange, body) -> sendSse(exchange, sse));
+
+        OpenAiFormatChatModel model = new OpenAiFormatChatModel(
+                OwnAiProvider.CUSTOM, "sk-custom-quirk-text", baseUrl, "relay-model", Duration.ofSeconds(5));
+        Response<AiMessage> res = awaitComplete(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+        assertEquals("你好，世界", res.content().text());
+        assertEquals(FinishReason.STOP, res.finishReason());
+        assertNotNull(res.tokenUsage());
+        assertEquals(12, res.tokenUsage().inputTokenCount());
+        assertEquals(8, res.tokenUsage().outputTokenCount());
+
+        // Unreadable usage (string/bad token types) must NOT fail the turn and must NOT report bogus usage.
+        String sseBadUsage = "data: {\"id\":\"q-2\",\"created\":1766750000123,\"choices\":[{\"index\":0,\"delta\":{\"role\":\"\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":\"bad\",\"completion_tokens\":5}}\n\n"
+                + "data: {\"id\":\"q-2\",\"choices\":[],\"usage\":\"not-an-object\"}\n\n"
+                + "data: [DONE]\n\n";
+        action.set((exchange, body) -> sendSse(exchange, sseBadUsage));
+        Response<AiMessage> resBadUsage = awaitComplete(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+        assertEquals("ok", resBadUsage.content().text());
+        assertEquals(FinishReason.STOP, resBadUsage.finishReason());
+        assertNull(resBadUsage.tokenUsage(), "unreadable usage must be dropped, never reported as bogus numbers");
+    }
+
+    @Test
+    void customOwnAccountToleratesNonEssentialQuirkFieldsInToolCallTurn() throws Exception {
+        // Every tool-call chunk carries quirky role, tool_calls[].type ("" / unknown), 13-digit/decimal created,
+        // non-string system_fingerprint, and weird usage details.
+        String sse = "data: {\"id\":\"qt-1\",\"created\":1766750000123,\"system_fingerprint\":{\"build\":9},"
+                + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"tool_calls\":[{\"index\":0,\"id\":\"call_q1\",\"type\":\"function\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\\\"path\\\":\"}}]}}]}\n\n"
+                + "data: {\"id\":\"qt-1\",\"created\":1766750000.25,\"system_fingerprint\":999,"
+                + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"\",\"tool_calls\":[{\"index\":0,\"type\":\"\",\"function\":{\"arguments\":\"\\\"a.docx\\\",\"}}]}}]}\n\n"
+                + "data: {\"id\":\"qt-1\",\"created\":1766750000456,\"system_fingerprint\":true,"
+                + "\"choices\":[{\"index\":0,\"delta\":{\"role\":\"custom_role\",\"tool_calls\":[{\"index\":0,\"type\":\"custom_tool\",\"function\":{\"arguments\":\"\\\"mode\\\":\\\"read\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                + "data: {\"id\":\"qt-1\",\"created\":1766750000789,\"choices\":[],"
+                + "\"usage\":{\"prompt_tokens\":30,\"completion_tokens\":10,\"completion_tokens_details\":{\"reasoning_tokens\":\"bad\"}}}\n\n"
+                + "data: [DONE]\n\n";
+        action.set((exchange, body) -> sendSse(exchange, sse));
+
+        OpenAiFormatChatModel model = new OpenAiFormatChatModel(
+                OwnAiProvider.CUSTOM, "sk-custom-quirk-tool", baseUrl, "relay-model", Duration.ofSeconds(5));
+        ToolSpecification readFile = ToolSpecification.builder().name("read_file").description("read").build();
+        Response<AiMessage> res = awaitComplete(h -> model.generateWithCanceller(
+                List.of(UserMessage.from("read a.docx")), List.of(readFile), h));
+        assertEquals(FinishReason.TOOL_EXECUTION, res.finishReason());
+        assertEquals(1, res.content().toolExecutionRequests().size());
+        assertEquals("call_q1", res.content().toolExecutionRequests().get(0).id());
+        assertEquals("read_file", res.content().toolExecutionRequests().get(0).name());
+        assertEquals("{\"path\":\"a.docx\",\"mode\":\"read\"}", res.content().toolExecutionRequests().get(0).arguments());
+    }
+
+    @Test
+    void customOwnAccountQuirkMatrixEachQuirkIndividually() throws Exception {
+        // Exercises each individual quirk independently so regressions identify the exact offending field.
+        List<String[]> cases = List.of(
+                new String[]{"delta.role empty string",
+                        "data: {\"id\":\"m1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"},
+                new String[]{"delta.role unknown value",
+                        "data: {\"id\":\"m2\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"model\",\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"},
+                new String[]{"tool_calls[].type empty string",
+                        "data: {\"id\":\"m3\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"type\":\"\",\"function\":{\"name\":\"ping\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"},
+                new String[]{"tool_calls[].type unknown value",
+                        "data: {\"id\":\"m4\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c2\",\"type\":\"custom_tool\",\"function\":{\"name\":\"ping\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n"},
+                new String[]{"created 13-digit ms timestamp",
+                        "data: {\"id\":\"m5\",\"created\":1766750000123,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"},
+                new String[]{"created decimal float",
+                        "data: {\"id\":\"m6\",\"created\":1766750000.5,\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"},
+                new String[]{"system_fingerprint object",
+                        "data: {\"id\":\"m7\",\"system_fingerprint\":{\"v\":1},\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"},
+                new String[]{"usage completion_tokens_details string",
+                        "data: {\"id\":\"m8\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":3,\"completion_tokens_details\":\"n/a\"}}\n\ndata: [DONE]\n\n"},
+                new String[]{"usage prompt_tokens string",
+                        "data: {\"id\":\"m9\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":\"bad\",\"completion_tokens\":3}}\n\ndata: [DONE]\n\n"}
+        );
+        OpenAiFormatChatModel model = new OpenAiFormatChatModel(
+                OwnAiProvider.CUSTOM, "sk-custom-matrix", baseUrl, "relay-model", Duration.ofSeconds(5));
+        List<String> failedCases = new ArrayList<>();
+        for (String[] c : cases) {
+            action.set((exchange, body) -> sendSse(exchange, c[1]));
+            try {
+                Response<AiMessage> r = awaitComplete(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+                assertNotNull(r);
+            } catch (Throwable t) {
+                failedCases.add(c[0] + " -> " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            }
+        }
+        assertTrue(failedCases.isEmpty(), "Failed quirk cases: " + String.join(" | ", failedCases));
+    }
+
+    @Test
+    void ownAccountStillRejectsCorruptedOrWrongTypeCriticalFields() throws Exception {
+        List<String[]> badPayloads = List.of(
+                new String[]{"invalid json", "data: {\"id\":\"b0\",\"choices\":[{\n\n"},
+                new String[]{"non-object json array", "data: [1,2,3]\n\n"},
+                new String[]{"choices wrong type", "data: {\"id\":\"b1\",\"choices\":\"not-array\"}\n\n"},
+                new String[]{"delta wrong type", "data: {\"id\":\"b2\",\"choices\":[{\"index\":0,\"delta\":\"not-object\"}]}\n\n"},
+                new String[]{"content wrong type number", "data: {\"id\":\"b3\",\"choices\":[{\"index\":0,\"delta\":{\"content\":123}}]}\n\n"},
+                new String[]{"content wrong type object", "data: {\"id\":\"b4\",\"choices\":[{\"index\":0,\"delta\":{\"content\":{\"a\":1}}}]}\n\n"},
+                new String[]{"tool_calls wrong type", "data: {\"id\":\"b5\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":\"bad\"}}]}\n\n"},
+                new String[]{"tool_calls.index wrong type string", "data: {\"id\":\"b6\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":\"0\",\"function\":{\"name\":\"f\",\"arguments\":\"{}\"}}]}}]}\n\n"},
+                new String[]{"function.name wrong type number", "data: {\"id\":\"b7\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":123,\"arguments\":\"{}\"}}]}}]}\n\n"},
+                new String[]{"function.arguments wrong type object", "data: {\"id\":\"b8\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"f\",\"arguments\":{\"k\":1}}}]}}]}\n\n"},
+                new String[]{"function.arguments wrong type number", "data: {\"id\":\"b9\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"f\",\"arguments\":123}}]}}]}\n\n"}
+        );
+        OpenAiFormatChatModel model = new OpenAiFormatChatModel(
+                OwnAiProvider.CUSTOM, "sk-custom-strict", baseUrl, "relay-model", Duration.ofSeconds(5));
+        for (String[] bad : badPayloads) {
+            String sse = bad[1]
+                    + "data: {\"id\":\"after\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c_bad\",\"type\":\"function\",\"function\":{\"name\":\"probe_noop\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n"
+                    + "data: [DONE]\n\n";
+            action.set((exchange, body) -> sendSse(exchange, sse));
+            Throwable err = awaitError(h -> model.generateWithCanceller(List.of(UserMessage.from("hi")), null, h));
+            OwnAiException own = assertInstanceOf(OwnAiException.class, err, "case " + bad[0] + " must fail with OwnAiException");
+            assertEquals(OwnAiException.Reason.UNREACHABLE, own.reason(), "case " + bad[0] + " must be UNREACHABLE");
+        }
+    }
+
     private Response<AiMessage> awaitComplete(java.util.function.Consumer<StreamingResponseHandler<AiMessage>> call) throws Exception {
         CompletableFuture<Response<AiMessage>> done = new CompletableFuture<>();
         call.accept(new StreamingResponseHandler<>() {

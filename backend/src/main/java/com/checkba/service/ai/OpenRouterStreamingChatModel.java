@@ -80,6 +80,9 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
     /** 只用于读 reasoning 与 error 两个 openai4j 不认识的字段；DTO 本身仍交给 openai4j 的注解解析。 */
     private static final ObjectMapper LENIENT = new ObjectMapper()
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    /** openai4j {@link dev.ai4j.openai4j.chat.Role} 允许的枚举小写值（仅 ownAccount 路径归一化用）。 */
+    private static final java.util.Set<String> VALID_OPENAI_ROLES = java.util.Set.of(
+            "system", "user", "assistant", "tool", "function");
     /**
      * 请求体的紧凑序列化器（dev-board#812 K32 ⑧）。
      *
@@ -1510,8 +1513,15 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                 return true;
             }
             ChatCompletionResponse chunk;
+            JsonNode effectiveRoot = root;
             try {
-                chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
+                if (ownAccount) {
+                    ObjectNode sanitized = sanitizeOwnAccountChunk(root);
+                    effectiveRoot = sanitized;
+                    chunk = LENIENT.treeToValue(sanitized, ChatCompletionResponse.class);
+                } else {
+                    chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
+                }
             } catch (IOException e) {
                 if (ownAccount) {
                     fail(new IOException("Malformed SSE chunk"));
@@ -1534,10 +1544,10 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                 if (p != null && p.isTextual()) noteProvider(p.asText());
             }
             builder.append(chunk);
-            if (!appendToolCallsBesideContent(root)) {
+            if (!appendToolCallsBesideContent(effectiveRoot)) {
                 return true;
             }
-            JsonNode usage = root.path("usage");
+            JsonNode usage = effectiveRoot.path("usage");
             if (usage.path("prompt_tokens").isIntegralNumber() && usage.path("completion_tokens").isIntegralNumber()) {
                 int input = usage.path("prompt_tokens").asInt(), output = usage.path("completion_tokens").asInt();
                 if (input >= 0 && output >= 0) reportedUsage = new TokenUsage(input, output);
@@ -1570,7 +1580,8 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                     reasoningHandler.onReasoning(reasoning);
                 }
                 // usage 只在最后一个 chunk（choices 为空）上出现，所以这里不会重复回调
-                CacheUsage cache = cacheUsageOf(root.get("usage"));
+                CacheUsage cache = (ownAccount && !effectiveRoot.has("usage"))
+                        ? null : cacheUsageOf(root.get("usage"));
                 if (cache != null) {
                     reasoningHandler.onCacheUsage(
                             cache.promptTokens(), cache.cachedTokens(), cache.cacheWriteTokens());
@@ -1621,6 +1632,140 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             JsonNode r = delta.get("reasoning");
             if (r == null || r.isNull()) r = delta.get("reasoning_content");
             return r == null || !r.isTextual() ? null : r.asText();
+        }
+
+        /**
+         * Own-account SSE chunk sanitizer: strictly validates critical fields (choices/delta/content/tool_calls/
+         * index/function.name/function.arguments) while stripping or normalizing unused fields whose types often
+         * diverge across custom/relay OpenAI-compatible services (created, system_fingerprint, usage details,
+         * delta.role, tool_calls[].type). Never called on the official channel.
+         */
+        private static ObjectNode sanitizeOwnAccountChunk(JsonNode root) throws IOException {
+            if (!(root instanceof ObjectNode original)) {
+                throw new IOException("Malformed SSE event");
+            }
+            JsonNode choicesNode = original.get("choices");
+            if (choicesNode != null && !choicesNode.isNull()) {
+                if (!choicesNode.isArray()) {
+                    throw new IOException("Malformed SSE choices");
+                }
+                for (JsonNode choice : choicesNode) {
+                    if (choice == null || !choice.isObject()) {
+                        throw new IOException("Malformed SSE choice");
+                    }
+                    JsonNode delta = choice.get("delta");
+                    if (delta != null && !delta.isNull()) {
+                        if (!delta.isObject()) {
+                            throw new IOException("Malformed SSE delta");
+                        }
+                        JsonNode content = delta.get("content");
+                        if (content != null && !content.isNull() && !content.isTextual()) {
+                            throw new IOException("Malformed SSE content");
+                        }
+                        JsonNode toolCalls = delta.get("tool_calls");
+                        if (toolCalls != null && !toolCalls.isNull()) {
+                            if (!toolCalls.isArray()) {
+                                throw new IOException("Malformed SSE tool_calls");
+                            }
+                            for (JsonNode tc : toolCalls) {
+                                if (tc == null || !tc.isObject()) {
+                                    throw new IOException("Malformed SSE tool_call");
+                                }
+                                JsonNode idx = tc.get("index");
+                                if (idx != null && !idx.isNull() && (!idx.isIntegralNumber() || !idx.canConvertToInt())) {
+                                    throw new IOException("Malformed SSE tool_call index");
+                                }
+                                JsonNode fn = tc.get("function");
+                                if (fn != null && !fn.isNull()) {
+                                    if (!fn.isObject()) {
+                                        throw new IOException("Malformed SSE tool_call function");
+                                    }
+                                    JsonNode fnName = fn.get("name");
+                                    if (fnName != null && !fnName.isNull() && !fnName.isTextual()) {
+                                        throw new IOException("Malformed SSE tool_call function.name");
+                                    }
+                                    JsonNode fnArgs = fn.get("arguments");
+                                    if (fnArgs != null && !fnArgs.isNull() && !fnArgs.isTextual()) {
+                                        throw new IOException("Malformed SSE tool_call function.arguments");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            ObjectNode copy = original.deepCopy();
+            copy.remove("created");
+            copy.remove("system_fingerprint");
+
+            JsonNode rawUsage = copy.get("usage");
+            if (rawUsage != null) {
+                ObjectNode cleanUsage = sanitizeOwnAccountUsage(rawUsage);
+                if (cleanUsage == null) {
+                    copy.remove("usage");
+                } else {
+                    copy.set("usage", cleanUsage);
+                }
+            }
+
+            JsonNode copyChoices = copy.get("choices");
+            if (copyChoices != null && copyChoices.isArray()) {
+                for (JsonNode choice : copyChoices) {
+                    JsonNode deltaNode = choice.get("delta");
+                    if (deltaNode instanceof ObjectNode deltaObj) {
+                        JsonNode role = deltaObj.get("role");
+                        if (role != null && !role.isNull()) {
+                            if (role.isTextual()) {
+                                String lowered = role.asText().toLowerCase(java.util.Locale.ROOT);
+                                if (VALID_OPENAI_ROLES.contains(lowered)) {
+                                    deltaObj.put("role", lowered);
+                                } else {
+                                    deltaObj.remove("role");
+                                }
+                            } else {
+                                deltaObj.remove("role");
+                            }
+                        }
+                        JsonNode tcs = deltaObj.get("tool_calls");
+                        if (tcs != null && tcs.isArray()) {
+                            for (JsonNode tc : tcs) {
+                                if (tc instanceof ObjectNode tcObj) {
+                                    JsonNode typeNode = tcObj.get("type");
+                                    if (typeNode != null && !typeNode.isNull()) {
+                                        if (!typeNode.isTextual() || !"function".equalsIgnoreCase(typeNode.asText())) {
+                                            tcObj.put("type", "function");
+                                        } else {
+                                            tcObj.put("type", "function");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return copy;
+        }
+
+        private static ObjectNode sanitizeOwnAccountUsage(JsonNode rawUsage) {
+            if (rawUsage == null || !rawUsage.isObject()) return null;
+            JsonNode prompt = rawUsage.get("prompt_tokens");
+            JsonNode completion = rawUsage.get("completion_tokens");
+            if (prompt == null || !prompt.isIntegralNumber() || !prompt.canConvertToInt() || prompt.asInt() < 0) {
+                return null;
+            }
+            if (completion == null || !completion.isIntegralNumber() || !completion.canConvertToInt() || completion.asInt() < 0) {
+                return null;
+            }
+            ObjectNode clean = COMPACT.createObjectNode();
+            clean.put("prompt_tokens", prompt.asInt());
+            clean.put("completion_tokens", completion.asInt());
+            JsonNode total = rawUsage.get("total_tokens");
+            if (total != null && total.isIntegralNumber() && total.canConvertToInt() && total.asInt() >= 0) {
+                clean.put("total_tokens", total.asInt());
+            }
+            return clean;
         }
 
         private void complete() {
