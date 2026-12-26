@@ -35,6 +35,19 @@ export function canMergeItemsToPdf(items, viewMode = 'files') {
   return items.every((item) => item && !item.isFolder && !item.readOnly && MERGEABLE_TO_PDF_EXTENSIONS.has(resolveFileExtension(item)))
 }
 
+// dev-board#2608：后端在本机没有可用 LibreOffice 时给转 PDF 的失败信封带 reason（GlobalExceptionHandler）。
+// 这种情况下「使用内置引擎」是唯一的路，直接走，不先弹「转 PDF 失败」。
+export const LIBREOFFICE_UNAVAILABLE_REASON = 'libreoffice_unavailable'
+
+const OFFICE_EXTENSIONS = ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx']
+
+/** 单个 Office 文件转 PDF 失败、且原因是没有 LibreOffice：返回该文件，否则返回 null。合并（多文件）不自动走。 */
+export function builtInPdfFallbackTarget(error, items) {
+  if (!error || error.reason !== LIBREOFFICE_UNAVAILABLE_REASON) return null
+  if (!Array.isArray(items) || items.length !== 1) return null
+  return OFFICE_EXTENSIONS.includes(resolveFileExtension(items[0])) ? items[0] : null
+}
+
 // A persistent recovery action reuses the normal file-open route; it never replaces an open editor's bytes.
 export function pdfConversionRecoveryOptions({ error, items, t, openFile, exportFile }) {
   const office = (items || []).find(item => ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'].includes(resolveFileExtension(item)))
