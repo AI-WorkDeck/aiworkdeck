@@ -3,8 +3,8 @@
 // plans-bridge.js — coordinates ChatGPT / Claude plan CLI status, sign-in, and delivery to the owned backend (dev-board#2863).
 //
 // Emails and plan names stay inside the desktop process and settings UI; PUT /api/desktop/own-ai/plans carries only
-// `{ command, env, batch, home, version, state }` per plan, plus `restart` (plans that were just signed in to), and
-// never any email, token, or user content.
+// `{ command, env, batch, home, version, state }` per plan, plus optional `restart` (plans that were just signed in to)
+// and `rechecked` (plans whose explicit user recheck succeeded), and never any email, token, or user content.
 const fsp = require('node:fs/promises')
 const { PLAN_PROVIDERS, getPlanHomeDir, isPlanProvider } = require('./plan-programs')
 const { createPlanSignInManager } = require('./plan-sign-in')
@@ -44,6 +44,7 @@ function createOwnAiPlansBridge({
   const checked = new Set() // providers looked at since the app started
   const waitingSignIns = new Map() // provider -> { cancelled } while a sign-in waits for a running check
   const restart = new Map() // provider -> token; signed in to again, the backend must end its old process
+  const rechecked = new Map() // provider -> token; user clicked Recheck and it succeeded, backend clears usageLimited
 
   const manager = signInManager || createPlanSignInManager({
     dataDir,
@@ -90,11 +91,16 @@ function createOwnAiPlansBridge({
       delivered = false
       dirty = false
       const sent = [...restart]
+      const sentRechecked = [...rechecked]
       const payload = manager.getBackendPayload()
       if (sent.length) payload.restart = sent.map(([provider]) => provider)
+      if (sentRechecked.length) payload.rechecked = sentRechecked.map(([provider]) => provider)
       const response = await control('PUT', PLANS_ROUTE, payload)
       delivered = response?.status === 204 || response?.status === 200
-      if (delivered) for (const [provider, token] of sent) if (restart.get(provider) === token) restart.delete(provider)
+      if (delivered) {
+        for (const [provider, token] of sent) if (restart.get(provider) === token) restart.delete(provider)
+        for (const [provider, token] of sentRechecked) if (rechecked.get(provider) === token) rechecked.delete(provider)
+      }
       return delivered
     })
     deliverQueue = next.catch(() => {})
@@ -103,21 +109,28 @@ function createOwnAiPlansBridge({
 
   /** Nothing half-known is handed over: while a check runs, its end takes care of the delivery. */
   async function deliverIfNeeded() {
-    if (holding || checks.size || (delivered && !dirty)) return
+    if (holding || checks.size || (delivered && !dirty && !restart.size && !rechecked.size)) return
     await deliverPlans()
   }
 
   /** Look at one plan's program and sign-in state; a second caller joins the check already running. */
-  function check(provider) {
+  function check(provider, { explicit = false } = {}) {
     const running = checks.get(provider)
     if (running) return running
     const next = (async () => {
+      let succeeded = false
       try {
         await manager.recheck(provider)
         checked.add(provider)
         await rememberSignIn(provider, 'recheck')
+        const plan = manager.getPlansStatus()[provider]
+        succeeded = Boolean(plan && plan.authStatus !== 'unknown' && plan.lastError !== 'status_check_failed')
       } finally {
         checks.delete(provider)
+      }
+      if (explicit && succeeded) {
+        rechecked.set(provider, {})
+        dirty = true
       }
       await deliverIfNeeded()
     })()
@@ -182,7 +195,11 @@ function createOwnAiPlansBridge({
     },
     async planRecheck(provider) {
       await checks.get(provider)?.catch(() => {})
-      await check(provider)
+      await check(provider, { explicit: true })
+      if (checks.size) {
+        await checksSettled()
+        await deliverIfNeeded()
+      }
       return snapshot()
     },
     /** Every new backend child starts without plan paths. Only plans this user signed in to are looked at here. */

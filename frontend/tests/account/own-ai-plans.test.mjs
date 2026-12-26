@@ -1002,3 +1002,59 @@ test('Item 7 (Modal): retryMissingPages 409 official_image_required resolves Cha
     assert.deepEqual(openedSettings, [''])
   }
 })
+
+test('Usage-limited plan row shows Recheck button; clicking it calls planRecheck then reloads backend so limit banner disappears', async () => {
+  const calls = []
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  let usageLimited = true
+  const planState = {
+    'chatgpt-plan': { program: 'ok', version: '0.177.4', signedIn: true, signingIn: false, email: 'a@b.example', planName: 'plus', lastError: '' },
+    'claude-plan': { program: 'not_installed', signedIn: false, signingIn: false, lastError: '' },
+  }
+
+  const m = mountPlansSection({
+    host: {
+      ownAi: {
+        status: async () => ({ ok: true, accounts: {}, plans: structuredClone(planState), legacy: 'none', delivered: true }),
+        planRecheck: async (p) => {
+          calls.push(`ipc:planRecheck:${p}`)
+          // Backend clears usageLimited when desktop sends PUT /api/desktop/own-ai/plans with rechecked:[p]
+          usageLimited = false
+          return { ok: true, plans: structuredClone(planState), delivered: true }
+        },
+      },
+    },
+    getOwnAiAccount: async () => {
+      calls.push(`http:getOwnAiAccount:limited=${usageLimited}`)
+      return {
+        active: 'chatgpt-plan',
+        ready: true,
+        accounts: {
+          'chatgpt-plan': { model: 'gpt-5.4', auxModel: '', models: [{ id: 'gpt-5.4', name: 'GPT-5.4', vision: true }], usageLimited },
+        },
+      }
+    },
+    setOwnAiActive: async (p) => ({ active: p, ready: true, accounts: {} }),
+    saveOwnAiModels: async () => ({ active: 'chatgpt-plan', ready: true, accounts: {} }),
+  })
+  try {
+    await tick(15)
+    await Vue.nextTick()
+
+    const rowEl = m.root.querySelector('[data-own-ai-provider="chatgpt-plan"]')
+    assert.ok(rowEl.textContent.includes('套餐额度已用完'), 'usage limit notice must be visible initially')
+    const recheckBtn = rowEl.querySelector('[data-own-ai-action="plan-recheck"]')
+    assert.ok(recheckBtn, 'usage-limited plan row must render a Recheck button')
+
+    calls.length = 0
+    recheckBtn.dispatchEvent(new sharedDom.window.Event('tap', { bubbles: true }))
+    await tick(25)
+    await Vue.nextTick()
+
+    assert.deepEqual(calls, ['ipc:planRecheck:chatgpt-plan', 'http:getOwnAiAccount:limited=false'])
+    assert.ok(!rowEl.textContent.includes('套餐额度已用完'), 'usage limit notice must disappear after backend clears it')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})

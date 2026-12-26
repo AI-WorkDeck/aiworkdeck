@@ -418,15 +418,24 @@ rl.on('line', (line) => {
   const putsAfterInitial = puts.length
   assert.strictEqual(puts[puts.length - 1].plans['chatgpt-plan'].state, 'ok')
 
-  // Recheck with identical state should NOT send an unnecessary PUT
-  await bridge.planRecheck('chatgpt-plan')
-  assert.strictEqual(puts.length, putsAfterInitial, 'unchanged recheck must not re-PUT')
+  // Updated INTERFACE-PLANS §4: explicit planRecheck with identical state MUST send PUT with rechecked:[provider] and no restart,
+  // while passive status() does NOT re-PUT.
+  await bridge.status()
+  assert.strictEqual(puts.length, putsAfterInitial, 'passive status() with unchanged state must not re-PUT')
 
-  // Re-signing in when already signedIn MUST send PUT so backend drops stale Codex process
+  await bridge.planRecheck('chatgpt-plan')
+  assert.strictEqual(puts.length, putsAfterInitial + 1, 'explicit planRecheck must deliver PUT even when unchanged')
+  assert.deepStrictEqual(puts[puts.length - 1].rechecked, ['chatgpt-plan'])
+  assert.strictEqual(puts[puts.length - 1].restart, undefined, 'planRecheck must not set restart')
+  const putsAfterRecheck = puts.length
+
+  // Re-signing in when already signedIn MUST send PUT with restart so backend drops stale Codex process
   await bridge.planSignIn('chatgpt-plan')
   await bridge.waitForSignIn('chatgpt-plan')
   await new Promise((r) => setTimeout(r, 50))
-  assert.ok(puts.length > putsAfterInitial, 'every successful sign-in must deliver to backend even with identical payload')
+  assert.ok(puts.length > putsAfterRecheck, 'every successful sign-in must deliver to backend even with identical payload')
+  assert.deepStrictEqual(puts[puts.length - 1].restart, ['chatgpt-plan'])
+  assert.strictEqual(puts[puts.length - 1].rechecked, undefined)
   assert.deepStrictEqual(puts[puts.length - 1].plans['chatgpt-plan'].env, {})
   assert.strictEqual(puts[puts.length - 1].plans['chatgpt-plan'].batch, false)
 

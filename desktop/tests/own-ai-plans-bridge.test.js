@@ -68,6 +68,8 @@ function makeFakeSignInManager(initial = {}) {
         if (s.version) o.version = s.version
         if (s.signedIn && s.email) o.email = s.email
         if (s.signedIn && s.planName) o.planName = s.planName
+        if (s.authStatus) o.authStatus = s.authStatus
+        if (s.lastError) o.lastError = s.lastError
         return [p, o]
       })
     )
@@ -94,7 +96,12 @@ function makeFakeSignInManager(initial = {}) {
       ),
     }),
     async recheckAll() { mgr.recheckCalls++; return uiSnap() },
-    async recheck(p) { requireP(p); mgr.recheckCalls++; return uiSnap() },
+    async recheck(p) {
+      const s = requireP(p)
+      mgr.recheckCalls++
+      if (typeof mgr.onRecheck === 'function') await mgr.onRecheck(p, s)
+      return uiSnap()
+    },
     async signIn(p) {
       const s = requireP(p)
       if (s.signingIn) throw fail('busy')
@@ -300,4 +307,116 @@ test('email never enters backend requests or logs, and backend restart re-delive
   assert.strictEqual(await accounts.backendReady(), true)
   assert.ok(backend.planPuts.length > beforeReReady, 'backend restart must re-send plans')
   assert.ok(backend.accountPosts.length > beforeAccReReady, 'backend restart must re-send accounts')
+})
+
+test('planRecheck: unchanged content still delivers PUT with rechecked:[provider], both plans, and no restart', async (t) => {
+  const dir = makeTempDir(t)
+  const backend = makeFakeBackend()
+  const mgr = makeFakeSignInManager({
+    'chatgpt-plan': { program: 'ok', version: '0.177.4', signedIn: true, email: 'a@b.example', planName: 'plus', authStatus: 'signed_in' },
+    'claude-plan': { program: 'ok', version: '2.1.355', command: ['/fake/claude'], signedIn: true, email: 'c@d.example', planName: 'pro', authStatus: 'signed_in' },
+  })
+  const plans = createOwnAiPlansBridge({
+    dataDir: dir,
+    control: backend.control,
+    retryDelayMs: 1,
+    signInManager: mgr,
+  })
+  t.after(() => plans.dispose())
+
+  await plans.status()
+  assert.strictEqual(backend.planPuts.length, 1)
+  assert.strictEqual(backend.planPuts[0].rechecked, undefined, 'passive initial status check must not send rechecked')
+  assert.strictEqual(backend.planPuts[0].restart, undefined)
+
+  // Explicit user planRecheck with identical content MUST still send PUT with rechecked:['chatgpt-plan'] and both plans
+  const snap = await plans.planRecheck('chatgpt-plan')
+  assert.strictEqual(snap.delivered, true)
+  assert.strictEqual(backend.planPuts.length, 2, 'unchanged planRecheck must still deliver PUT to backend')
+  const put = backend.planPuts[1]
+  assert.deepStrictEqual(put.rechecked, ['chatgpt-plan'])
+  assert.strictEqual(put.restart, undefined, 'planRecheck must NEVER set restart')
+  assert.ok(put.plans['chatgpt-plan'], 'rechecked plan must be present in plans')
+  assert.ok(put.plans['claude-plan'], 'other plan must still be sent alongside in plans')
+  assert.strictEqual(put.plans['chatgpt-plan'].state, 'ok')
+  assert.strictEqual(put.plans['claude-plan'].state, 'ok')
+
+  // Subsequent status() must not resend a stale rechecked mark
+  await plans.status()
+  assert.strictEqual(backend.planPuts.length, 2)
+})
+
+test('planRecheck: failed check (status_check_failed / authStatus unknown or thrown error) does not send rechecked', async (t) => {
+  const dir = makeTempDir(t)
+  const backend = makeFakeBackend()
+  const mgr = makeFakeSignInManager({
+    'chatgpt-plan': { program: 'ok', version: '0.177.4', signedIn: true, authStatus: 'signed_in' },
+    'claude-plan': { program: 'ok', version: '2.1.355', command: ['/fake/claude'], signedIn: false, authStatus: 'signed_out' },
+  })
+  const plans = createOwnAiPlansBridge({
+    dataDir: dir,
+    control: backend.control,
+    retryDelayMs: 1,
+    signInManager: mgr,
+  })
+  t.after(() => plans.dispose())
+
+  await plans.status()
+  assert.strictEqual(backend.planPuts.length, 1)
+
+  // Case 1: auth status query fails -> authStatus='unknown' & lastError='status_check_failed'
+  mgr.onRecheck = (_p, s) => {
+    s.authStatus = 'unknown'
+    s.lastError = 'status_check_failed'
+  }
+  await plans.planRecheck('chatgpt-plan')
+  assert.strictEqual(backend.planPuts.length, 1, 'failed recheck must not trigger PUT with rechecked')
+
+  // Case 2: manager.recheck throws (e.g. busy) -> rejects and never records rechecked
+  mgr.onRecheck = () => { throw Object.assign(new Error('own AI plan: busy'), { code: 'busy' }) }
+  await assert.rejects(() => plans.planRecheck('chatgpt-plan'), (e) => e.code === 'busy')
+  assert.strictEqual(backend.planPuts.length, 1)
+
+  // Even when a later delivery happens (e.g. backendReady), no failed rechecked leaks into payload
+  await plans.backendReady()
+  assert.strictEqual(backend.planPuts.at(-1).rechecked, undefined, 'failed recheck must never leak into later PUT')
+})
+
+test('planRecheck: failed delivery preserves rechecked and re-sends it on next hand-over without restart', async (t) => {
+  const dir = makeTempDir(t)
+  const backend = makeFakeBackend()
+  const mgr = makeFakeSignInManager({
+    'chatgpt-plan': { program: 'ok', version: '0.177.4', signedIn: true, authStatus: 'signed_in' },
+    'claude-plan': { program: 'ok', version: '2.1.355', command: ['/fake/claude'], signedIn: true, authStatus: 'signed_in' },
+  })
+  const plans = createOwnAiPlansBridge({
+    dataDir: dir,
+    control: backend.control,
+    retryDelayMs: 1,
+    signInManager: mgr,
+  })
+  t.after(() => plans.dispose())
+
+  await plans.status()
+  assert.strictEqual(backend.planPuts.length, 1)
+
+  // Backend is temporarily unreachable when user clicks Recheck
+  backend.up = false
+  const downSnap = await plans.planRecheck('claude-plan')
+  assert.strictEqual(downSnap.delivered, false)
+  assert.strictEqual(backend.planPuts.length, 1)
+
+  // Backend comes back -> next status() delivers both plans WITH preserved rechecked:['claude-plan'] and NO restart
+  backend.up = true
+  const recovered = await plans.status()
+  assert.strictEqual(recovered.delivered, true)
+  assert.strictEqual(backend.planPuts.length, 2)
+  const retryPut = backend.planPuts[1]
+  assert.deepStrictEqual(retryPut.rechecked, ['claude-plan'])
+  assert.strictEqual(retryPut.restart, undefined, 're-sent rechecked must not set restart')
+  assert.ok(retryPut.plans['chatgpt-plan'] && retryPut.plans['claude-plan'], 'both plans must be sent on retry')
+
+  // Once delivered, a further backendReady() must NOT repeat rechecked
+  await plans.backendReady()
+  assert.strictEqual(backend.planPuts.at(-1).rechecked, undefined)
 })

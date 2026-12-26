@@ -205,7 +205,7 @@
       <text v-if="planInlineError" class="own-ai-inline-error" role="alert">
         {{ planInlineError }}
       </text>
-      <view v-if="row.lastError === 'status_check_failed'" class="own-ai-editor-actions">
+      <view v-if="row.lastError === 'status_check_failed' || row.usageLimited" class="own-ai-editor-actions">
         <button
           type="button"
           class="own-ai-btn"
