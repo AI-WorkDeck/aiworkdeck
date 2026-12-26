@@ -503,7 +503,7 @@ function chatSender(props) {
   const sent = []
   const scope = {
     props, sendAgentMessage: async options => { sent.push(options); return { status: 'accepted', messageId: 'm' } },
-    decisionAssistState: {}, syncDecisionAssistPreference: () => false, t: key => key, uni: { showToast() {}, $emit() {} }, emit() {},
+    decisionAssistState: {}, syncDecisionAssistPreference: () => false, beginPptTurn: id => id, t: key => key, uni: { showToast() {}, $emit() {} }, emit() {},
     isStreaming: { value: false }, currentModelId: { value: 'auto' }, currentModeId: { value: 'AGENT' }, currentConversationId: { value: 'c' },
     currentSkillIds: () => [], scrollToBottom() {}, bubbles: { value: [] }, activeDocChip: { value: null }, isContextEligibleTab, isEnglish: () => false,
     formatAskUserAnswer: option => ({ prompt: 'answer', displayText: option.selected[0] }), console: { log() {}, warn() {} },
