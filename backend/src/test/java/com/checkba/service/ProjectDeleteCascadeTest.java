@@ -94,6 +94,11 @@ class ProjectDeleteCascadeTest {
     @Autowired private CompletionEntryRepository completionEntryRepository;
     @Autowired private com.checkba.repository.ContractReviewStandardRepository reviewStandards;
     @Autowired private com.checkba.repository.ContractReviewRunRepository reviewRuns;
+    @Autowired private com.checkba.repository.AddinGitRepoLinkRepository gitRepoLinks;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    @Autowired private com.checkba.service.addin.GitRepoLinkStore gitRepoLinkStore;
+    @Autowired private com.checkba.repository.UserRepository users;
+    @Autowired private com.checkba.repository.AccountBindingRepository bindings;
 
     @Test
     void deleteProject_removesReviewRulesAndQuotedContractSnapshots() throws IOException {
@@ -116,6 +121,95 @@ class ProjectDeleteCascadeTest {
 
         assertFalse(reviewStandards.existsById(standard.getId()));
         assertFalse(reviewRuns.existsById(run.getId()));
+    }
+
+    private com.checkba.model.entity.AddinGitRepoLink link(long user, long project) {
+        var link = new com.checkba.model.entity.AddinGitRepoLink();
+        link.setUserId(user);
+        link.setCloudProjectId(project);
+        link.setProvider("github");
+        link.setOwner("synthetic");
+        link.setRepo("repo");
+        link.setBranch("main");
+        link.setTokenEnc("synthetic-ciphertext");
+        return gitRepoLinks.saveAndFlush(link);
+    }
+
+    /** The linked GitHub / Gitee repositories hold each member's access token. */
+    @Test
+    void deleteProject_removesTheGitLinksOfEveryMemberAndOnlyOfThisProject() throws IOException {
+        Long projectId = seedProject();
+        var mine = link(9001, projectId);
+        var colleague = link(9002, projectId);
+        var elsewhere = link(9001, projectId + 100_000);
+
+        projectService.deleteProject(projectId);
+
+        assertFalse(gitRepoLinks.existsById(mine.getId()));
+        assertFalse(gitRepoLinks.existsById(colleague.getId()));
+        assertTrue(gitRepoLinks.existsById(elsewhere.getId()));
+        gitRepoLinks.deleteById(elsewhere.getId());
+    }
+
+    /** Checking the repository takes seconds; the project or the account can be gone when the answer is back. */
+    @Test
+    void aLinkThatArrivesAfterTheDeletionIsNotStored() throws IOException {
+        Long projectId = seedProject();
+        Long userId = users.findAll().get(0).getId();
+        var link = new com.checkba.model.entity.AddinGitRepoLink();
+        link.setUserId(userId);
+        link.setCloudProjectId(projectId);
+        link.setProvider("github");
+        link.setOwner("synthetic");
+        link.setRepo("late");
+        link.setBranch("main");
+        link.setTokenEnc("synthetic-ciphertext");
+        var stored = gitRepoLinkStore.save(link);
+        assertTrue(gitRepoLinks.existsById(stored.getId()));
+
+        projectService.deleteProject(projectId);
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, gitRepoLinks.recordResult(stored.getId(), java.time.LocalDateTime.now(), null));
+        link.setId(null);
+        org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link));
+        Long other = seedProject();
+        link.setCloudProjectId(other);
+        link.setUserId(987_654_321L);
+        org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link), "account gone");
+        link.setUserId(userId);
+        var binding = new com.checkba.model.entity.AccountBinding();
+        binding.setExternalAccountId("closed-on-website");
+        binding.setUserId(userId);
+        binding.setCreatedAt(java.time.LocalDateTime.now());
+        binding.setClosedAt(java.time.Instant.now());
+        bindings.saveAndFlush(binding);
+        try {
+            org.junit.jupiter.api.Assertions.assertNull(gitRepoLinkStore.save(link), "account closed on the website, its user row is still there");
+        } finally {
+            bindings.delete(binding);
+        }
+        org.junit.jupiter.api.Assertions.assertNotNull(gitRepoLinkStore.save(link));
+        gitRepoLinkStore.deleteWithProject(other);
+        assertFalse(projectRepository.existsById(other));
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(userId, other).isEmpty());
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(userId, projectId).isEmpty());
+        assertTrue(gitRepoLinks.findByUserIdAndCloudProjectId(987_654_321L, other).isEmpty());
+    }
+
+    @Test
+    void closingAnAccountRemovesItsGitLinksInEveryProjectAndNobodyElses() {
+        var first = link(9101, 800_001);
+        var second = link(9101, 800_002);
+        var colleague = link(9102, 800_001);
+
+        Long removed = new org.springframework.transaction.support.TransactionTemplate(transactionManager)
+                .execute(status -> gitRepoLinks.deleteByUserId(9101L));
+
+        org.junit.jupiter.api.Assertions.assertEquals(2L, removed);
+        assertFalse(gitRepoLinks.existsById(first.getId()));
+        assertFalse(gitRepoLinks.existsById(second.getId()));
+        assertTrue(gitRepoLinks.existsById(colleague.getId()));
+        gitRepoLinks.deleteById(colleague.getId());
     }
 
     /** dev-board#2189: a desktop delete leaves a durable marker so the cloud directory drops the project too. */

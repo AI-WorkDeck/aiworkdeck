@@ -55,6 +55,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class AddinGitLinkControllerTest {
 
     private final AddinGitRepoLinkRepository links = mock(AddinGitRepoLinkRepository.class);
+    private final com.checkba.service.addin.GitRepoLinkStore store = mock(com.checkba.service.addin.GitRepoLinkStore.class);
     private final GitProviderClient client = mock(GitProviderClient.class);
     private final GitTokenCipher cipher = mock(GitTokenCipher.class);
     private final ProjectMemberService members = mock(ProjectMemberService.class);
@@ -65,7 +66,7 @@ class AddinGitLinkControllerTest {
     @BeforeEach
     void setUp() {
         mvc = MockMvcBuilders.standaloneSetup(
-                new AddinGitLinkController(links, client, cipher, members)).build();
+                new AddinGitLinkController(links, store, client, cipher, members)).build();
         auth = mockStatic(AuthController.class);
         // Mockito 对 Long 的默认返回值是 0L 而不是 null，未登录分支必须显式桩成 null
         auth.when(() -> AuthController.getUserIdFromSession(any())).thenReturn(null);
@@ -73,7 +74,7 @@ class AddinGitLinkControllerTest {
         when(members.hasReadPermission(11L, 7L)).thenReturn(true);
         when(cipher.enabled()).thenReturn(true);
         when(cipher.encrypt(anyString())).thenReturn("enc");
-        when(links.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(store.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 
     @AfterEach
@@ -121,7 +122,7 @@ class AddinGitLinkControllerTest {
                         .content("{\"projectId\":99,\"url\":\"https://github.com/acme/docs\",\"token\":\"t\"}"))
                 .andExpect(jsonPath("$.code").value(403));
         verifyNoInteractions(client);
-        verify(links, never()).save(any());
+        verify(store, never()).save(any());
     }
 
     // ==================== 新增 ====================
@@ -149,7 +150,7 @@ class AddinGitLinkControllerTest {
         assertThat(out).doesNotContain("ghp_abcdef").doesNotContain("tokenEnc").doesNotContain("enc");
 
         ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
+        verify(store).save(saved.capture());
         assertThat(saved.getValue().getTokenEnc()).isEqualTo("enc");
         assertThat(saved.getValue().getUserId()).isEqualTo(7L);
         assertThat(saved.getValue().getCloudProjectId()).isEqualTo(11L);
@@ -172,7 +173,7 @@ class AddinGitLinkControllerTest {
                 .andExpect(jsonPath("$.link.id").value(4));
 
         ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
+        verify(store).save(saved.capture());
         assertThat(saved.getValue().getId()).isEqualTo(4L);
         // 重新填了令牌就是来修失效的：旧的失败原因必须清掉，不然面板永远挂着红字
         assertThat(saved.getValue().getLastError()).isNull();
@@ -188,7 +189,7 @@ class AddinGitLinkControllerTest {
                         .content(BODY))
                 .andExpect(jsonPath("$.code").value(400))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("令牌")));
-        verify(links, never()).save(any());
+        verify(store, never()).save(any());
 
         doThrow(new FileNotFoundException("404")).when(client).verify(any(), anyString());
         mvc.perform(post("/api/addin/git-links")
@@ -196,7 +197,7 @@ class AddinGitLinkControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(BODY))
                 .andExpect(jsonPath("$.code").value(400));
-        verify(links, never()).save(any());
+        verify(store, never()).save(any());
     }
 
     @Test
@@ -219,7 +220,7 @@ class AddinGitLinkControllerTest {
                         .content(BODY))
                 .andExpect(jsonPath("$.code").value(503))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("令牌密钥")));
-        verify(links, never()).save(any());
+        verify(store, never()).save(any());
         verifyNoInteractions(client);
     }
 
@@ -239,7 +240,7 @@ class AddinGitLinkControllerTest {
                 .andExpect(jsonPath("$.code").value(0));
 
         ArgumentCaptor<AddinGitRepoLink> saved = ArgumentCaptor.forClass(AddinGitRepoLink.class);
-        verify(links).save(saved.capture());
+        verify(store).save(saved.capture());
         assertThat(saved.getValue().getTokenEnc()).isNull();
         assertThat(saved.getValue().getTokenLast4()).isNull();
     }
