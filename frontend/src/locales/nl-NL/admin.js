@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "De opgeslagen sleutel voor {provider} verwijderen? Deze kan niet worden hersteld en moet opnieuw worden ingevoerd.",
+    "confirmRemove": "Verwijderen",
+    "apiKeyKeepExistingLabel": "API-sleutel (laat leeg om huidige te behouden)",
+    "keyKeepExistingPlaceholder": "Laat leeg om de opgeslagen sleutel te blijven gebruiken",
+    "errRemoveNeedStatus": "Kan niet controleren welk account actief is. Probeer het later opnieuw om geen actieve sleutel per ongeluk te verwijderen.",
+    "errRemoveIsActive": "Dit account is momenteel in gebruik. Kies eerst een ander account voordat u het verwijdert.",
+    "errRemovedPartial": "Overgeschakeld naar {target}, maar de sleutel van {provider} is nog niet verwijderd. Klik nogmaals op Verwijderen.",
   },
 }

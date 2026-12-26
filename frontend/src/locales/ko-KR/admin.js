@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "모델 이름을 입력해 주세요.",
     "errSwitchFailed": "작업을 완료하지 못했습니다. 다시 시도해 주세요.",
     "errLoadFailed": "로컬 AI 계정 상태를 불러올 수 없습니다. 나중에 다시 시도해 주세요.",
+    "removeConfirmPrompt": "{provider}의 저장된 키를 제거할까요? 제거하면 복구할 수 없으며 다시 입력해야 합니다.",
+    "confirmRemove": "제거 확인",
+    "apiKeyKeepExistingLabel": "API 키 (비워 두면 기존 키 유지)",
+    "keyKeepExistingPlaceholder": "비워 두면 저장된 키를 계속 사용합니다",
+    "errRemoveNeedStatus": "현재 사용 중인 계정을 확인할 수 없어 사용 중인 키가 실수로 삭제되지 않도록 중단했습니다. 잠시 후 다시 시도하세요.",
+    "errRemoveIsActive": "이 계정은 현재 사용 중입니다. 제거하기 전에 전환할 계정을 선택하세요.",
+    "errRemovedPartial": "{target}(으)로 전환했지만 {provider}의 키는 아직 삭제되지 않았습니다. 제거를 한 번 더 누르세요.",
   },
 }

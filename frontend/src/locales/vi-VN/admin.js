@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Xóa khóa đã lưu của {provider}? Sau khi xóa sẽ không thể khôi phục và bạn cần nhập lại.",
+    "confirmRemove": "Xác nhận xóa",
+    "apiKeyKeepExistingLabel": "Khóa API (để trống để giữ khóa hiện tại)",
+    "keyKeepExistingPlaceholder": "Để trống để tiếp tục dùng khóa đã lưu",
+    "errRemoveNeedStatus": "Không thể xác nhận tài khoản nào đang được dùng. Vui lòng thử lại sau để tránh xóa nhầm khóa đang hoạt động.",
+    "errRemoveIsActive": "Tài khoản này đang được sử dụng. Hãy chọn tài khoản khác để chuyển sang trước khi xóa.",
+    "errRemovedPartial": "Đã chuyển sang {target}, nhưng khóa của {provider} vẫn chưa được xóa. Vui lòng bấm Xóa thêm lần nữa.",
   },
 }

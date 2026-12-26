@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "請填寫模型名稱。",
     "errSwitchFailed": "操作沒有完成，請重試。",
     "errLoadFailed": "暫時無法讀取本機 AI 帳戶狀態，請稍後再試。",
+    "removeConfirmPrompt": "確定移除 {provider} 的已儲存金鑰嗎？移除後無法找回，需要重新填寫。",
+    "confirmRemove": "確認移除",
+    "apiKeyKeepExistingLabel": "API 金鑰（留空保留原金鑰）",
+    "keyKeepExistingPlaceholder": "留空則繼續使用已儲存的金鑰",
+    "errRemoveNeedStatus": "暫時無法確認目前正在使用哪個帳戶，為避免誤刪正在使用的金鑰，請稍後再試。",
+    "errRemoveIsActive": "目前正在使用這個帳戶，請先選擇切換到的帳戶再移除。",
+    "errRemovedPartial": "已改用 {target}，但 {provider} 的金鑰還沒刪掉，請再點一次移除。",
   },
 }

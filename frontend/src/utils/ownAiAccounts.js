@@ -35,7 +35,7 @@ export const PROVIDER_FIXED_NAMES = Object.freeze({
   openrouter: 'OpenRouter',
 })
 
-/** True when `raw` is a clean loopback http:// URL (no credentials, query, or hash). */
+/** True when `raw` is a clean loopback URL (http or https, matching desktop/main/own-ai/accounts.js). */
 export function isLoopbackBaseUrl(raw) {
   const s = String(raw ?? '').trim()
   if (!s) return false
@@ -45,7 +45,7 @@ export function isLoopbackBaseUrl(raw) {
   } catch (_) {
     return false
   }
-  return url.protocol === 'http:'
+  return (url.protocol === 'http:' || url.protocol === 'https:')
     && LOOPBACK_HOSTS.has(url.hostname.toLowerCase())
     && !url.username && !url.password && !url.search && !url.hash
 }
@@ -77,10 +77,10 @@ export function isValidApiKey(raw) {
 
 /**
  * Validate an add/replace form before calling host.ownAi.save / saveOwnAiModels.
- * Returns `{ ok: true, apiKey, baseUrl?, model?, auxModel? }` or `{ ok: false, errorKey }`.
+ * Returns `{ ok: true, apiKey, baseUrl?, model?, auxModel?, keyUnchanged? }` or `{ ok: false, errorKey }`.
  * Never puts the entered key into any error field.
  */
-export function validateOwnAiDraft(provider, draft = {}) {
+export function validateOwnAiDraft(provider, draft = {}, options = {}) {
   if (!OWN_AI_PROVIDERS.includes(provider)) {
     return { ok: false, errorKey: 'admin.ownAi.errUnknownProvider' }
   }
@@ -94,7 +94,15 @@ export function validateOwnAiDraft(provider, draft = {}) {
   const baseUrl = normalizeBaseUrl(draft.baseUrl)
   if (!baseUrl) return { ok: false, errorKey: 'admin.ownAi.errInvalidUrl' }
   const loopback = isLoopbackBaseUrl(baseUrl)
-  if (!loopback && !apiKey) {
+  const existingNorm = normalizeBaseUrl(options.existingBaseUrl)
+  const keyUnchanged = Boolean(
+    options.existingSaved
+    && !options.hasProblem
+    && existingNorm
+    && existingNorm === baseUrl
+    && !apiKey
+  )
+  if (!loopback && !apiKey && !keyUnchanged) {
     return { ok: false, errorKey: 'admin.ownAi.errKeyRequired' }
   }
   if (apiKey && !isValidApiKey(apiKey)) {
@@ -103,7 +111,7 @@ export function validateOwnAiDraft(provider, draft = {}) {
   const model = String(draft.model ?? '').trim()
   if (!model) return { ok: false, errorKey: 'admin.ownAi.errModelRequired' }
   const auxModel = String(draft.auxModel ?? '').trim()
-  return { ok: true, apiKey, baseUrl, model, auxModel, askOnly: loopback }
+  return { ok: true, apiKey, baseUrl, model, auxModel, askOnly: loopback, keyUnchanged }
 }
 
 /** Map desktop IPC `code` or `problem` (INTERFACE.md §1) to a localized i18n key. */
@@ -137,16 +145,17 @@ export function backendReasonToErrorKey(reason) {
  * Merge desktop credential status (`host.ownAi.status()`) and backend account metadata
  * (`GET /api/ai/own-account`) into ordered display rows (Official AI + 5 own providers).
  * Keys never appear here — only booleans and non-secret metadata.
+ * When `activeKnown` is false (backend state could not be read), no row is marked active.
  */
-export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, activeProvider = null, ready = true } = {}) {
-  const active = OWN_AI_PROVIDERS.includes(activeProvider) ? activeProvider : null
+export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, activeProvider = null, ready = true, activeKnown = true } = {}) {
+  const active = activeKnown && OWN_AI_PROVIDERS.includes(activeProvider) ? activeProvider : null
   const officialRow = {
     id: 'official',
     provider: null,
     isOfficial: true,
     saved: true,
-    active: active === null,
-    canSwitch: active !== null,
+    active: activeKnown && active === null,
+    canSwitch: !activeKnown || active !== null,
     problem: '',
     baseUrl: '',
     askOnly: false,
@@ -165,14 +174,14 @@ export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, act
     const askOnly = provider === 'custom'
       ? (typeof back.askOnly === 'boolean' ? back.askOnly : isLoopbackBaseUrl(baseUrl))
       : false
-    const isActive = active === provider
+    const isActive = activeKnown && active === provider
     return {
       id: provider,
       provider,
       isOfficial: false,
       saved,
       active: isActive,
-      canSwitch: saved && !problem && !isActive && ready,
+      canSwitch: activeKnown && saved && !problem && !isActive && ready,
       problem,
       baseUrl,
       askOnly,
@@ -188,16 +197,20 @@ export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, act
 
 /**
  * Candidate switch targets when removing the currently active account (INTERFACE.md §2 rule #2):
- * Official AI is always available, plus any other saved, readable provider.
+ * Official AI is always available, plus any other saved, readable provider (excluding custom
+ * without a configured model name so switching cannot fail with `model_required`).
  */
-export function removalReplacementTargets({ desktopAccounts = {}, removingProvider }) {
+export function removalReplacementTargets({ desktopAccounts = {}, backendAccounts = {}, removingProvider }) {
   const targets = [{ provider: null, id: 'official' }]
   for (const provider of OWN_AI_PROVIDERS) {
     if (provider === removingProvider) continue
     const desk = (desktopAccounts && desktopAccounts[provider]) || {}
-    if (desk.saved && !desk.problem) {
-      targets.push({ provider, id: provider })
+    if (!desk.saved || desk.problem) continue
+    if (provider === 'custom') {
+      const model = backendAccounts && backendAccounts.custom ? String(backendAccounts.custom.model || '').trim() : ''
+      if (!model) continue
     }
+    targets.push({ provider, id: provider })
   }
   return targets
 }

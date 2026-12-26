@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Hapus kunci tersimpan untuk {provider}? Kunci tidak dapat dipulihkan dan harus dimasukkan lagi.",
+    "confirmRemove": "Hapus",
+    "apiKeyKeepExistingLabel": "Kunci API (kosongkan untuk mempertahankan yang ada)",
+    "keyKeepExistingPlaceholder": "Kosongkan untuk terus menggunakan kunci yang tersimpan",
+    "errRemoveNeedStatus": "Tidak dapat memastikan akun mana yang sedang aktif. Coba lagi nanti agar kunci aktif tidak terhapus tanpa sengaja.",
+    "errRemoveIsActive": "Akun ini sedang digunakan. Pilih akun lain untuk beralih sebelum menghapusnya.",
+    "errRemovedPartial": "Sudah beralih ke {target}, tetapi kunci {provider} belum terhapus. Klik Hapus sekali lagi.",
   },
 }

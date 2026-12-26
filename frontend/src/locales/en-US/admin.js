@@ -621,5 +621,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Remove the saved key for {provider}? It cannot be recovered and will need to be entered again.",
+    "confirmRemove": "Remove",
+    "apiKeyKeepExistingLabel": "API key (leave blank to keep existing)",
+    "keyKeepExistingPlaceholder": "Leave blank to keep the saved key",
+    "errRemoveNeedStatus": "Could not verify which account is currently active. Try again later so an active key is not removed by mistake.",
+    "errRemoveIsActive": "This account is currently in use. Choose another account to switch to before removing it.",
+    "errRemovedPartial": "Switched to {target}, but the saved key for {provider} could not be removed. Click Remove again.",
   },
 }

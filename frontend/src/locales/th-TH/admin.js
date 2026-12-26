@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "ต้องการลบคีย์ที่บันทึกไว้ของ {provider} หรือไม่? เมื่อลบแล้วจะไม่สามารถกู้คืนได้และต้องกรอกใหม่",
+    "confirmRemove": "ยืนยันการลบ",
+    "apiKeyKeepExistingLabel": "API คีย์ (เว้นว่างไว้เพื่อใช้คีย์เดิม)",
+    "keyKeepExistingPlaceholder": "เว้นว่างไว้เพื่อใช้คีย์ที่บันทึกไว้ต่อ",
+    "errRemoveNeedStatus": "ไม่สามารถตรวจสอบได้ว่ากำลังใช้บัญชีใดอยู่ กรุณาลองใหม่ภายหลังเพื่อไม่ให้ลบคีย์ที่กำลังใช้งานอยู่โดยไม่ได้ตั้งใจ",
+    "errRemoveIsActive": "บัญชีนี้กำลังใช้งานอยู่ กรุณาเลือกบัญชีอื่นที่จะสลับไปก่อนลบ",
+    "errRemovedPartial": "สลับไปใช้ {target} แล้ว แต่คีย์ของ {provider} ยังไม่ถูกลบ กรุณากดลบอีกครั้ง",
   },
 }

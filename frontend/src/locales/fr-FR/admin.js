@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Supprimer la clé enregistrée pour {provider} ? Elle ne pourra pas être récupérée et devra être saisie à nouveau.",
+    "confirmRemove": "Supprimer",
+    "apiKeyKeepExistingLabel": "Clé API (laisser vide pour conserver l’actuelle)",
+    "keyKeepExistingPlaceholder": "Laissez vide pour conserver la clé enregistrée",
+    "errRemoveNeedStatus": "Impossible de vérifier quel compte est actuellement actif. Réessayez plus tard pour éviter de supprimer une clé en cours d’utilisation.",
+    "errRemoveIsActive": "Ce compte est actuellement utilisé. Choisissez un autre compte avant de le supprimer.",
+    "errRemovedPartial": "Basculé vers {target}, mais la clé enregistrée pour {provider} n’a pas encore été supprimée. Cliquez à nouveau sur Supprimer.",
   },
 }

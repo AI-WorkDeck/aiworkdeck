@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "モデル名を入力してください。",
     "errSwitchFailed": "操作を完了できませんでした。再試行してください。",
     "errLoadFailed": "ローカル AI アカウントの状態を読み込めませんでした。後ほど再試行してください。",
+    "removeConfirmPrompt": "{provider} の保存済みキーを削除しますか？削除後は復元できず、再度入力する必要があります。",
+    "confirmRemove": "削除する",
+    "apiKeyKeepExistingLabel": "API キー（空欄で現在のキーを保持）",
+    "keyKeepExistingPlaceholder": "空欄のままにすると保存済みのキーを使用します",
+    "errRemoveNeedStatus": "現在使用中のアカウントを確認できないため、使用中のキーを誤って削除しないよう処理を中断しました。しばらくしてからお試しください。",
+    "errRemoveIsActive": "このアカウントは現在使用中です。削除する前に切り替え先のアカウントを選んでください。",
+    "errRemovedPartial": "{target} に切り替えましたが、{provider} のキーはまだ削除されていません。もう一度「削除」を押してください。",
   },
 }

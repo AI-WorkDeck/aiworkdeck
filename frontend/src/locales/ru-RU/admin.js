@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Удалить сохранённый ключ {provider}? Восстановить его не получится, придётся ввести заново.",
+    "confirmRemove": "Удалить",
+    "apiKeyKeepExistingLabel": "API-ключ (оставьте пустым, чтобы сохранить текущий)",
+    "keyKeepExistingPlaceholder": "Оставьте пустым, чтобы использовать сохранённый ключ",
+    "errRemoveNeedStatus": "Не удалось проверить, какой аккаунт сейчас активен. Повторите позже, чтобы не удалить используемый ключ по ошибке.",
+    "errRemoveIsActive": "Этот аккаунт сейчас используется. Сначала выберите, на какой аккаунт переключиться.",
+    "errRemovedPartial": "Переключено на {target}, но ключ {provider} ещё не удалён. Нажмите «Удалить» ещё раз.",
   },
 }

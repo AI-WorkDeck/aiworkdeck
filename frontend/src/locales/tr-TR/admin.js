@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "{provider} için kayıtlı anahtar kaldırılsın mı? Geri getirilemez ve yeniden girmeniz gerekir.",
+    "confirmRemove": "Kaldır",
+    "apiKeyKeepExistingLabel": "API anahtarı (mevcut anahtarı korumak için boş bırakın)",
+    "keyKeepExistingPlaceholder": "Kayıtlı anahtarı kullanmaya devam etmek için boş bırakın",
+    "errRemoveNeedStatus": "Hangi hesabın etkin olduğu şu anda doğrulanamıyor. Etkin bir anahtarı yanlışlıkla silmemek için daha sonra tekrar deneyin.",
+    "errRemoveIsActive": "Bu hesap şu anda kullanımda. Kaldırmadan önce geçilecek başka bir hesap seçin.",
+    "errRemovedPartial": "{target} hesabına geçildi ancak {provider} anahtarı henüz silinemedi. Lütfen Kaldır düğmesine tekrar tıklayın.",
   },
 }

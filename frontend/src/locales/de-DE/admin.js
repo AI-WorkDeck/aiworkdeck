@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Gespeicherten Schlüssel für {provider} entfernen? Er kann nicht wiederhergestellt werden und muss erneut eingegeben werden.",
+    "confirmRemove": "Entfernen",
+    "apiKeyKeepExistingLabel": "API-Schlüssel (leer lassen, um aktuellen zu behalten)",
+    "keyKeepExistingPlaceholder": "Leer lassen, um den gespeicherten Schlüssel weiterzuverwenden",
+    "errRemoveNeedStatus": "Es konnte nicht geprüft werden, welches Konto aktiv ist. Versuchen Sie es später erneut, damit kein aktiver Schlüssel versehentlich gelöscht wird.",
+    "errRemoveIsActive": "Dieses Konto wird derzeit verwendet. Wählen Sie zuerst ein anderes Konto, bevor Sie es entfernen.",
+    "errRemovedPartial": "Zu {target} gewechselt, aber der Schlüssel für {provider} konnte noch nicht gelöscht werden. Klicken Sie erneut auf Entfernen.",
   },
 }

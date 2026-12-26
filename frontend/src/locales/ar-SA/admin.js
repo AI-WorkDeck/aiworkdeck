@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "هل تريد إزالة المفتاح المحفوظ لحساب {provider}؟ لا يمكن استعادته وسيلزم إدخاله مرة أخرى.",
+    "confirmRemove": "تأكيد الإزالة",
+    "apiKeyKeepExistingLabel": "مفتاح API (اتركه فارغاً للاحتفاظ بالحالي)",
+    "keyKeepExistingPlaceholder": "اتركه فارغاً للاستمرار في استخدام المفتاح المحفوظ",
+    "errRemoveNeedStatus": "تعذر التحقق من الحساب النشط حالياً. حاول مرة أخرى لاحقاً لتجنب حذف مفتاح قيد الاستخدام عن طريق الخطأ.",
+    "errRemoveIsActive": "هذا الحساب قيد الاستخدام حالياً. اختر حساباً آخر للتبديل إليه قبل الإزالة.",
+    "errRemovedPartial": "تم التبديل إلى {target}، ولكن لم يتم حذف مفتاح {provider} بعد. انقر على إزالة مرة أخرى.",
   },
 }

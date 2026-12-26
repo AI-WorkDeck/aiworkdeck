@@ -20,6 +20,7 @@ globalThis.SVGElement = sharedDom.window.SVGElement
 globalThis.Element = sharedDom.window.Element
 globalThis.Node = sharedDom.window.Node
 const Vue = await import('vue')
+const { buildAgentStreamFactory } = await import('../_lib/agent-stream-factory.mjs')
 import {
   OWN_AI_PROVIDERS,
   OWN_AI_ERROR_SPEC,
@@ -36,6 +37,9 @@ import {
 } from '../../src/utils/ownAiAccounts.js'
 import { requiresAiAccount } from '../../src/utils/requireAccountCore.js'
 import { toUserMessage, ERROR_KEYS } from '../../src/utils/userMessage.js'
+import { showRegionNotice, announceSavedModelFallback } from '../../src/utils/modelRegion.js'
+import { modelsSignedOut } from '../../src/utils/modelsEmptyState.js'
+import { DEFAULT_CONTEXT_LIMITS, normalizeContextLimits } from '../../src/utils/chatContextLimits.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SRC = path.resolve(HERE, '../../src')
@@ -49,7 +53,10 @@ test('custom baseUrl accepts https and loopback http only, rejecting credentials
   assert.equal(normalizeBaseUrl('http://localhost:11434'), 'http://localhost:11434')
   assert.equal(normalizeBaseUrl('http://[::1]:11434'), 'http://[::1]:11434')
   assert.equal(isLoopbackBaseUrl('http://127.0.0.1:11434'), true)
-  assert.equal(isLoopbackBaseUrl('https://127.0.0.1:11434'), false)
+  assert.equal(isLoopbackBaseUrl('https://127.0.0.1:11434'), true)
+  assert.equal(isLoopbackBaseUrl('https://localhost:8443'), true)
+  assert.equal(isLoopbackBaseUrl('https://[::1]:11434'), true)
+  assert.equal(isLoopbackBaseUrl('https://api.example.com/v1'), false)
 
   for (const bad of [
     '',
@@ -88,8 +95,26 @@ test('validateOwnAiDraft enforces key rules, allows blank key on loopback only, 
     model: 'qwen3:8b',
     auxModel: '',
     askOnly: true,
+    keyUnchanged: false,
   })
   assert.equal(validateOwnAiDraft('custom', { baseUrl: 'http://127.0.0.1:11434', apiKey: '', model: '' }).errorKey, 'admin.ownAi.errModelRequired')
+
+  // Item 4: saved custom remote with unchanged baseUrl allows blank apiKey (only saving model name)
+  const reuseOk = validateOwnAiDraft(
+    'custom',
+    { baseUrl: 'https://api.example.com/v1/', apiKey: '', model: 'deepseek-chat' },
+    { existingSaved: true, existingBaseUrl: 'https://api.example.com/v1', hasProblem: false }
+  )
+  assert.equal(reuseOk.ok, true)
+  assert.equal(reuseOk.keyUnchanged, true)
+  // Changing baseUrl to a different remote URL still requires a key
+  const changedUrl = validateOwnAiDraft(
+    'custom',
+    { baseUrl: 'https://other.example.com/v1', apiKey: '', model: 'deepseek-chat' },
+    { existingSaved: true, existingBaseUrl: 'https://api.example.com/v1', hasProblem: false }
+  )
+  assert.equal(changedUrl.ok, false)
+  assert.equal(changedUrl.errorKey, 'admin.ownAi.errKeyRequired')
 })
 
 test('buildOwnAiRows merges desktop and backend state without secrets and respects ready/problem flags', () => {
@@ -133,19 +158,38 @@ test('buildOwnAiRows merges desktop and backend state without secrets and respec
   assert.equal(notReadyRows.find((r) => r.id === 'deepseek').canSwitch, false)
 })
 
-test('removalReplacementTargets always offers official AI plus other readable saved accounts', () => {
+test('removalReplacementTargets always offers official AI plus other readable saved accounts, excluding custom without model', () => {
   const targets = removalReplacementTargets({
     desktopAccounts: {
       deepseek: { saved: true },
       claude: { saved: true },
       openai: { saved: true, problem: 'undecryptable' },
       openrouter: { saved: false },
+      custom: { saved: true, baseUrl: 'https://api.example.com/v1' },
+    },
+    backendAccounts: {
+      custom: { model: '', auxModel: '', askOnly: false, models: [] },
     },
     removingProvider: 'deepseek',
   })
   assert.deepEqual(targets, [
     { provider: null, id: 'official' },
     { provider: 'claude', id: 'claude' },
+  ])
+
+  const targetsWithCustomModel = removalReplacementTargets({
+    desktopAccounts: {
+      deepseek: { saved: true },
+      custom: { saved: true, baseUrl: 'https://api.example.com/v1' },
+    },
+    backendAccounts: {
+      custom: { model: 'deepseek-chat', auxModel: '', askOnly: false, models: [] },
+    },
+    removingProvider: 'deepseek',
+  })
+  assert.deepEqual(targetsWithCustomModel, [
+    { provider: null, id: 'official' },
+    { provider: 'custom', id: 'custom' },
   ])
 })
 
@@ -212,14 +256,41 @@ test('redactOwnAiSecrets strips sk-* keys, Bearer tokens, and awdk_ tokens', () 
   assert.match(out, /\[redacted\]/)
 })
 
-test('useAgentStream checks parseOwnAiError before official balanceLow / account checks', () => {
-  const stream = readSrc('composables/useAgentStream.js')
-  const ownIdx = stream.indexOf('if (parseOwnAiError(errMsg))')
-  const creditsIdx = stream.indexOf('isCreditsRequired(accountPayload)')
-  const quotaIdx = stream.indexOf("errMsg.includes('AI_QUOTA_EXHAUSTED')")
-  assert.ok(ownIdx > 0, 'useAgentStream must handle parseOwnAiError')
-  assert.ok(ownIdx < creditsIdx, 'AI_OWN_ACCOUNT must be matched before isCreditsRequired')
-  assert.ok(ownIdx < quotaIdx, 'AI_OWN_ACCOUNT must be matched before AI_QUOTA_EXHAUSTED')
+test('useAgentStream handles real SSE error event for AI_OWN_ACCOUNT before official balance/credits handlers', () => {
+  const promptCalls = []
+  const stream = buildAgentStreamFactory({
+    expose: 'handleEvent, currentAssistantBubble, bubbles',
+    t: (k) => (k === 'admin.ownAi.providerCustomShort' ? '其他服务' : k),
+  })
+  // Seed an active assistant bubble as send/connect would
+  const bubble = Vue.reactive({ id: 'b1', role: 'assistant', content: '', status: 'streaming', thinking: { status: 'idle', content: '' }, processes: [], errorNotice: null })
+  stream.bubbles.value.push(bubble)
+  stream.currentAssistantBubble.value = bubble
+
+  // Feed a real SSE `error` event containing AI_OWN_ACCOUNT:deepseek:no_balance (plus misleading balanceLow/no_credits fields)
+  stream.handleEvent('error', JSON.stringify({
+    code: 402,
+    reason: 'no_credits',
+    message: 'Stream Error: AI_OWN_ACCOUNT:deepseek:no_balance: DeepSeek 余额不足 [AI_NOTICE:balanceLow]',
+  }))
+  assert.ok(bubble.errorNotice, 'SSE error must populate bubble.errorNotice')
+  assert.equal(bubble.errorNotice.key, 'ownAiBalanceLow')
+  assert.equal(bubble.errorNotice.params.provider, 'DeepSeek')
+  assert.equal(bubble.errorNotice.action, 'retry')
+  assert.equal(bubble.errorNotice.secondaryAction, 'switchAccount')
+  assert.notEqual(bubble.errorNotice.action, 'topUp', 'must NEVER offer official Top Up for own-account balance error')
+  assert.equal(promptCalls.length, 0)
+
+  // Also test plain-text SSE error event for invalid_key
+  const bubble2 = Vue.reactive({ id: 'b2', role: 'assistant', content: '', status: 'streaming', thinking: { status: 'idle', content: '' }, processes: [], errorNotice: null })
+  stream.bubbles.value.push(bubble2)
+  stream.currentAssistantBubble.value = bubble2
+  stream.handleEvent('error', 'Stream Error: AI_OWN_ACCOUNT:claude:invalid_key: Claude rejected sk-ant-secret1234567890')
+  assert.equal(bubble2.errorNotice.key, 'ownAiKeyInvalid')
+  assert.equal(bubble2.errorNotice.params.provider, 'Claude')
+  assert.equal(bubble2.errorNotice.action, 'openAiSettings')
+  assert.equal(bubble2.errorNotice.secondaryAction, 'switchAccount')
+  assert.ok(!bubble2.errorNotice.detail.includes('sk-ant-secret1234567890'))
 })
 
 // ---- 4. Real Vue component tests: key hygiene, no auto-switch, active removal order ----
@@ -261,6 +332,7 @@ test('OwnAiAccountRow clears draft key immediately on save/cancel/unmount and ne
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
     isLoopbackBaseUrl,
+    normalizeBaseUrl,
     validateOwnAiDraft,
   })
 
@@ -376,6 +448,7 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
     PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     desktopCodeToErrorKey,
     isLoopbackBaseUrl,
+    normalizeBaseUrl,
     validateOwnAiDraft,
   })
   const AwdSelectStub = { name: 'AwdSelect', props: ['range', 'value', 'disabled'], template: '<div />' }
@@ -387,6 +460,7 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
     AwdSelect: AwdSelectStub,
     OwnAiAccountRow: RowComp,
     OWN_AI_PROVIDERS,
+    PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     backendReasonToErrorKey,
     buildOwnAiRows,
     desktopCodeToErrorKey,
@@ -432,6 +506,7 @@ test('OwnAiAccountsSection: save never auto-switches; removing active switches f
     AwdSelect: AwdSelectStub,
     OwnAiAccountRow: RowComp,
     OWN_AI_PROVIDERS,
+    PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
     backendReasonToErrorKey,
     buildOwnAiRows,
     desktopCodeToErrorKey,
@@ -490,6 +565,462 @@ test('AwdInlineError renders both Retry and Switch account buttons for own-AI fa
 
   app.unmount()
   root.remove()
+})
+
+// ---- 4b. Round-1 review regressions (REVIEW-FRONTEND-1.md Must-Fix #1–#6 & Extras #1–#4) ----
+
+function mountOwnAiSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiModels, props = {} }) {
+  const dom = sharedDom
+  const root = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(root)
+  const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
+    DEFAULT_OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
+    desktopCodeToErrorKey,
+    isLoopbackBaseUrl,
+    normalizeBaseUrl,
+    validateOwnAiDraft,
+  })
+  const AwdSelectStub = { name: 'AwdSelect', props: ['range', 'value', 'disabled'], template: '<div />' }
+  const SectionComp = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    host,
+    getOwnAiAccount,
+    setOwnAiActive,
+    saveOwnAiModels,
+    AwdSelect: AwdSelectStub,
+    OwnAiAccountRow: RowComp,
+    OWN_AI_PROVIDERS,
+    PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
+    backendReasonToErrorKey,
+    buildOwnAiRows,
+    desktopCodeToErrorKey,
+    removalReplacementTargets,
+  })
+  const app = Vue.createApp({
+    render() {
+      return Vue.h(SectionComp, { ref: 'sec', ...props }, {
+        'official-models': () => Vue.h('div', { class: 'official-slot' }, 'OFFICIAL'),
+      })
+    },
+  })
+  app.config.globalProperties.$t = (k, params) => {
+    if (!params) return k
+    return `${k}:${JSON.stringify(params)}`
+  }
+  app.config.warnHandler = () => {}
+  const vm = app.mount(root)
+  return {
+    app,
+    root,
+    sec: vm.$refs.sec,
+    cleanup() {
+      app.unmount()
+      root.remove()
+    },
+  }
+}
+
+test('Review #1: backend 500 on load keeps desktop saved accounts, never marks Official active, and refuses blind clear', async () => {
+  const cleared = []
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  let backendCalls = 0
+  const m = mountOwnAiSection({
+    host: {
+      ownAi: {
+        status: async () => ({ ok: true, accounts: { claude: { saved: true } }, legacy: 'none' }),
+        save: async () => ({ ok: true, accounts: { claude: { saved: true }, deepseek: { saved: true } }, legacy: 'none', delivered: true }),
+        clear: async (p) => { cleared.push(p); return { ok: true, accounts: {}, legacy: 'none', delivered: true } },
+      },
+    },
+    getOwnAiAccount: async () => {
+      backendCalls++
+      throw Object.assign(new Error('500'), { status: 500 })
+    },
+    setOwnAiActive: async () => ({ active: null, ready: true, accounts: {} }),
+    saveOwnAiModels: async () => ({ active: null, ready: true, accounts: {} }),
+    props: { pollIntervalMs: 60000 },
+  })
+  try {
+    await new Promise((r) => setTimeout(r, 15))
+    await Vue.nextTick()
+    // Desktop status must NOT be discarded when backend fails
+    assert.equal(m.sec.desktopAccounts.claude?.saved, true, 'desktop saved accounts must be kept when backend fails')
+    // Neither Official nor any own row may be marked active while activeKnown is false
+    assert.equal(m.sec.rows.some((r) => r.active), false, 'no row may show as active when backend state is unknown')
+    const beforeCalls = backendCalls
+    // Attempting to remove Claude while backend state is unknown must re-GET first and refuse to clear
+    await m.sec.onRemoveProvider({ provider: 'claude' })
+    assert.ok(backendCalls > beforeCalls, 'remove must re-check GET /api/ai/own-account when active state is unknown')
+    assert.deepEqual(cleared, [], 'must NOT call host.ownAi.clear when active account cannot be verified')
+    assert.ok(m.sec.sectionError, 'must display an error explaining removal was blocked')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Review #2: ready=false auto-polls until ready, stops on unmount, and keeps Official switch enabled', async () => {
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  let polls = 0
+  const m = mountOwnAiSection({
+    host: {
+      ownAi: {
+        status: async () => ({ ok: true, accounts: { claude: { saved: true } }, legacy: 'none' }),
+        save: async () => ({ ok: true, accounts: { claude: { saved: true } }, legacy: 'none', delivered: false }),
+        clear: async () => ({ ok: true, accounts: {}, legacy: 'none', delivered: true }),
+      },
+    },
+    getOwnAiAccount: async () => {
+      polls++
+      return { active: 'claude', ready: polls >= 3, accounts: { claude: { model: 'm1', auxModel: '', askOnly: false, models: [] } } }
+    },
+    setOwnAiActive: async () => ({ active: null, ready: false, accounts: {} }),
+    saveOwnAiModels: async () => ({ active: 'claude', ready: true, accounts: {} }),
+    props: { pollIntervalMs: 15 },
+  })
+  try {
+    await new Promise((r) => setTimeout(r, 10))
+    await Vue.nextTick()
+    assert.equal(m.sec.backendReady, false)
+    // Official switch button MUST NOT be disabled while ready=false
+    const officialBtn = m.root.querySelector('[data-own-ai-provider="official"] [data-own-ai-action="switch"]')
+    assert.ok(officialBtn, 'official switch button must render when Claude is active')
+    assert.equal(officialBtn.disabled, false, 'official switch button must stay enabled when ready=false')
+
+    // Wait for auto-poll to reach polls >= 3
+    await new Promise((r) => setTimeout(r, 120))
+    await Vue.nextTick()
+    assert.equal(m.sec.backendReady, true, 'ready=false must auto-recover via polling without reopening settings')
+    const pollsAtReady = polls
+    await new Promise((r) => setTimeout(r, 60))
+    assert.equal(polls, pollsAtReady, 'polling must stop once ready=true')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+
+  // Also verify unmount stops polling immediately while still not ready
+  let unmountPolls = 0
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  const m2 = mountOwnAiSection({
+    host: { ownAi: { status: async () => ({ ok: true, accounts: {}, legacy: 'none' }) } },
+    getOwnAiAccount: async () => { unmountPolls++; return { active: null, ready: false, accounts: {} } },
+    setOwnAiActive: async () => ({ active: null, ready: false, accounts: {} }),
+    saveOwnAiModels: async () => ({ active: null, ready: false, accounts: {} }),
+    props: { pollIntervalMs: 15 },
+  })
+  await new Promise((r) => setTimeout(r, 25))
+  m2.cleanup()
+  const countAtUnmount = unmountPolls
+  await new Promise((r) => setTimeout(r, 60))
+  assert.equal(unmountPolls, countAtUnmount, 'polling must stop on unmount')
+  delete globalThis.uni
+})
+
+test('Review #3: half-failed active removal explains both accounts; unmount mid-switch still emits event and clears key', async () => {
+  const events = []
+  globalThis.uni = { showToast: () => {}, $emit: (ev) => events.push(ev) }
+  // Part A: switch succeeds, clear returns write-failed -> dedicated partial message naming both accounts
+  const m1 = mountOwnAiSection({
+    host: {
+      ownAi: {
+        status: async () => ({ ok: true, accounts: { claude: { saved: true }, deepseek: { saved: true } }, legacy: 'none' }),
+        clear: async () => ({ ok: false, code: 'write-failed' }),
+      },
+    },
+    getOwnAiAccount: async () => ({ active: 'claude', ready: true, accounts: { claude: { model: 'm1', auxModel: '', models: [] }, deepseek: { model: 'd1', auxModel: '', models: [] } } }),
+    setOwnAiActive: async (p) => ({ active: p, ready: true, accounts: { claude: { model: 'm1', auxModel: '', models: [] }, deepseek: { model: 'd1', auxModel: '', models: [] } } }),
+    saveOwnAiModels: async () => ({ active: 'claude', ready: true, accounts: {} }),
+  })
+  try {
+    await new Promise((r) => setTimeout(r, 15))
+    await m1.sec.onRemoveProvider({ provider: 'claude', switchTo: 'deepseek' })
+    assert.match(m1.sec.sectionError, /admin\.ownAi\.errRemovedPartial/)
+    assert.match(m1.sec.sectionError, /DeepSeek/)
+    assert.match(m1.sec.sectionError, /Claude/)
+  } finally {
+    m1.cleanup()
+  }
+
+  // Part B: unmount while setOwnAiActive is in flight -> still emits awd:ai-config-changed and still calls clear
+  events.length = 0
+  let resolveSwitch
+  const cleared = []
+  const m2 = mountOwnAiSection({
+    host: {
+      ownAi: {
+        status: async () => ({ ok: true, accounts: { claude: { saved: true } }, legacy: 'none' }),
+        clear: async (p) => { cleared.push(p); return { ok: true, accounts: { claude: { saved: false } }, legacy: 'none', delivered: true } },
+      },
+    },
+    getOwnAiAccount: async () => ({ active: 'claude', ready: true, accounts: { claude: { model: 'm1', auxModel: '', models: [] } } }),
+    setOwnAiActive: () => new Promise((r) => { resolveSwitch = () => r({ active: null, ready: true, accounts: {} }) }),
+    saveOwnAiModels: async () => ({ active: null, ready: true, accounts: {} }),
+  })
+  await new Promise((r) => setTimeout(r, 15))
+  const pendingRemove = m2.sec.onRemoveProvider({ provider: 'claude', switchTo: null })
+  // User navigates away before switch resolves
+  m2.cleanup()
+  resolveSwitch()
+  await pendingRemove
+  assert.ok(events.includes('awd:ai-config-changed'), 'must emit awd:ai-config-changed even after unmount once switch succeeded')
+  assert.deepEqual(cleared, ['claude'], 'must still clear the confirmed key even after unmount once switch succeeded')
+  delete globalThis.uni
+})
+
+test('Review #4 & #5: custom unchanged URL saves model without re-entering key, preserves auxModel, and emits config-changed when active', async () => {
+  const events = []
+  const calls = []
+  globalThis.uni = { showToast: () => {}, $emit: (ev) => events.push(ev) }
+  const m = mountOwnAiSection({
+    host: {
+      ownAi: {
+        status: async () => ({ ok: true, accounts: { custom: { saved: true, baseUrl: 'https://api.example.com/v1' } }, legacy: 'none' }),
+        save: async (p, payload) => {
+          calls.push(['ipc:save', p, payload.baseUrl])
+          return { ok: true, accounts: { custom: { saved: true, baseUrl: payload.baseUrl } }, legacy: 'none', delivered: true }
+        },
+        clear: async () => ({ ok: true, accounts: {}, legacy: 'none', delivered: true }),
+      },
+    },
+    getOwnAiAccount: async () => ({
+      active: 'custom',
+      ready: true,
+      accounts: {
+        custom: { model: 'old-model', auxModel: 'keep-this-aux', askOnly: false, models: [] },
+      },
+    }),
+    setOwnAiActive: async () => ({ active: 'custom', ready: true, accounts: {} }),
+    saveOwnAiModels: async (p, payload) => {
+      calls.push(['http:models', p, payload.model, payload.auxModel])
+      return {
+        active: 'custom',
+        ready: true,
+        accounts: { custom: { model: payload.model, auxModel: payload.auxModel, askOnly: false, models: [] } },
+      }
+    },
+  })
+  try {
+    await new Promise((r) => setTimeout(r, 15))
+    // #4: key already saved with same URL -> blank key + keyUnchanged=true skips host.ownAi.save and only calls saveOwnAiModels
+    await m.sec.onSaveProvider({
+      provider: 'custom',
+      apiKey: '',
+      baseUrl: 'https://api.example.com/v1',
+      model: 'new-model',
+      keyUnchanged: true,
+      clearDraft: () => {},
+    })
+    assert.deepEqual(calls, [['http:models', 'custom', 'new-model', 'keep-this-aux']], 'must skip ipc:save and preserve existing auxModel')
+    assert.ok(events.includes('awd:ai-config-changed'), 'saving active custom provider must emit awd:ai-config-changed')
+
+    // #5: replacing active custom provider with new URL/key still preserves auxModel and emits awd:ai-config-changed
+    calls.length = 0
+    events.length = 0
+    await m.sec.onSaveProvider({
+      provider: 'custom',
+      apiKey: '',
+      baseUrl: 'http://127.0.0.1:11434',
+      model: 'qwen3:8b',
+      keyUnchanged: false,
+      clearDraft: () => {},
+    })
+    assert.deepEqual(calls, [
+      ['ipc:save', 'custom', 'http://127.0.0.1:11434'],
+      ['http:models', 'custom', 'qwen3:8b', 'keep-this-aux'],
+    ])
+    assert.ok(events.includes('awd:ai-config-changed'), 'replacing active custom provider must broadcast awd:ai-config-changed')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Extra #1 & #2: non-active removal requires confirmation; active removal starts unselected and disables confirm until picked', async () => {
+  const dom = sharedDom
+  const root = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(root)
+  const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
+    DEFAULT_OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
+    desktopCodeToErrorKey,
+    isLoopbackBaseUrl,
+    normalizeBaseUrl,
+    validateOwnAiDraft,
+  })
+  const removed = []
+  const rowState = Vue.reactive({
+    row: { id: 'claude', provider: 'claude', isOfficial: false, saved: true, active: false, canSwitch: true, problem: '', baseUrl: '', askOnly: false, regionRestricted: true, model: '', auxModel: '', models: [] },
+  })
+  const app = Vue.createApp({
+    render() {
+      return Vue.h(RowComp, {
+        ref: 'rowComp',
+        row: rowState.row,
+        replacementTargets: [{ provider: null, id: 'official' }, { provider: 'deepseek', id: 'deepseek' }],
+        onRemove: (p) => removed.push(p),
+      })
+    },
+  })
+  app.config.globalProperties.$t = (k) => k
+  app.config.warnHandler = () => {}
+  const vm = app.mount(root)
+  const rowVm = vm.$refs.rowComp
+
+  // Extra #1: clicking remove on non-active account must NOT emit immediately — shows confirmation bar first
+  rowVm.onRemoveTap()
+  await Vue.nextTick()
+  assert.equal(removed.length, 0, 'non-active remove must require confirmation step')
+  const confirmBtn = root.querySelector('[data-own-ai-action="confirm-remove"]')
+  assert.ok(confirmBtn, 'confirmation button must appear for non-active account removal')
+  rowVm.confirmRemoveInactive()
+  assert.equal(removed.length, 1)
+  assert.equal(removed[0].provider, 'claude')
+
+  // Extra #2: clicking remove on active account must NOT pre-select a target, and confirm stays disabled until picked
+  removed.length = 0
+  rowState.row.active = true
+  await Vue.nextTick()
+  rowVm.onRemoveTap()
+  await Vue.nextTick()
+  assert.equal(rowVm.selectedReplacement, undefined, 'active removal must start with no replacement selected')
+  const activeConfirmBtn = root.querySelector('[data-own-ai-action="confirm-remove-active"]')
+  assert.ok(activeConfirmBtn, 'active remove confirm button must render')
+  assert.equal(activeConfirmBtn.disabled, true, 'confirm button must be disabled until user selects a replacement')
+  rowVm.confirmRemoveActive()
+  assert.equal(removed.length, 0, 'confirmRemoveActive must no-op when no target selected')
+  // Now user explicitly selects Official AI (null)
+  rowVm.selectedReplacement = null
+  await Vue.nextTick()
+  assert.equal(activeConfirmBtn.disabled, false, 'confirm button must enable once a target is picked')
+  rowVm.confirmRemoveActive()
+  assert.equal(removed.length, 1)
+  assert.equal(removed[0].switchTo, null)
+
+  app.unmount()
+  root.remove()
+})
+
+test('Review #6 & Extra #4: own-account auto-model never overwrites official ai_selected_model, follows Settings changes, and loadAiProvider failure keeps previous state', async () => {
+  const chat = readSrc('components/ChatInterface.vue')
+  const persistSrc = chat.slice(chat.indexOf("    const MODEL_STORAGE_KEY = 'ai_selected_model'"), chat.indexOf('    // 按厂商分组'))
+  const selectSrc = chat.slice(chat.indexOf('    const selectModel ='), chat.indexOf('    let aiRefreshGeneration = 0'))
+  const loadCatalogSrc = chat.slice(chat.indexOf('    const loadModelCatalog ='), chat.indexOf('    // Agent Mode Selection'))
+  const loadProviderSrc = chat.slice(chat.indexOf('    const loadAiProvider ='), chat.indexOf('    // Persistent chats survive'))
+
+  const storage = new Map([['ai_selected_model', 'auto']])
+  const emitted = []
+  const uniStub = {
+    getStorageSync: (k) => (storage.has(k) ? storage.get(k) : ''),
+    setStorageSync: (k, v) => { storage.set(k, v) },
+    removeStorageSync: (k) => { storage.delete(k) },
+    showToast: () => {},
+    $emit: (ev, val) => emitted.push([ev, val]),
+  }
+
+  let nextModelsResponse = null
+  let nextConfigResponse = null
+  const currentModelId = Vue.ref('')
+  const availableModels = Vue.ref([])
+  const defaultModelId = Vue.ref('')
+  const networkRegionBasis = Vue.ref('')
+  const modelPriceDisplay = Vue.ref(null)
+  const modelsState = Vue.ref('loading')
+  const modelsRegionLimited = Vue.ref(false)
+  const currentModelName = Vue.computed(() => currentModelId.value)
+  const activeProvider = Vue.ref('')
+  const ownAccountProvider = Vue.ref('')
+  const ownAccountAskOnly = Vue.ref(false)
+  const decisionAssistAvailable = Vue.ref(true)
+  const contextLimits = Vue.ref({ ...DEFAULT_CONTEXT_LIMITS })
+  const currentModeId = Vue.ref('AGENT')
+  const isLocalOnlyProvider = Vue.computed(() => activeProvider.value === 'OLLAMA' || ownAccountAskOnly.value)
+  const ALL_MODES = [{ id: 'AGENT', name: 'Agent' }, { id: 'ASK', name: 'Ask' }]
+
+  const harnessFn = new Function(
+    'uni', 'console', 't', 'fetchAiModels', 'getAiConfig',
+    'aiRefreshGeneration', 'aiRefreshDisposed',
+    'currentModelId', 'availableModels', 'defaultModelId', 'networkRegionBasis',
+    'modelPriceDisplay', 'modelsState', 'modelsRegionLimited', 'currentModelName',
+    'modelsSignedOut', 'showRegionNotice', 'announceSavedModelFallback', 'noticeIfNoVision',
+    'applyModelSelection', 'activeProvider', 'ownAccountProvider', 'ownAccountAskOnly',
+    'decisionAssistAvailable', 'contextLimits', 'DEFAULT_CONTEXT_LIMITS', 'normalizeContextLimits',
+    'isLocalOnlyProvider', 'currentModeId', 'selectMode', 'ALL_MODES',
+    `${persistSrc}\n${selectSrc}\n${loadCatalogSrc}\n${loadProviderSrc}\nreturn { loadModelCatalog, selectModel, loadAiProvider, readPersistedModelId, persistModelId, clearPersistedOwnModelId: typeof clearPersistedOwnModelId === 'function' ? clearPersistedOwnModelId : null }`
+  )
+
+  const h = harnessFn(
+    uniStub, { log() {}, warn() {}, error() {} }, (k) => k,
+    async () => nextModelsResponse,
+    async () => {
+      if (nextConfigResponse instanceof Error) throw nextConfigResponse
+      return nextConfigResponse
+    },
+    0, false,
+    currentModelId, availableModels, defaultModelId, networkRegionBasis,
+    modelPriceDisplay, modelsState, modelsRegionLimited, currentModelName,
+    modelsSignedOut, showRegionNotice, announceSavedModelFallback, () => {},
+    (id) => { currentModelId.value = id },
+    activeProvider, ownAccountProvider, ownAccountAskOnly,
+    decisionAssistAvailable, contextLimits, DEFAULT_CONTEXT_LIMITS, normalizeContextLimits,
+    isLocalOnlyProvider, currentModeId, (m) => { currentModeId.value = m.id }, ALL_MODES
+  )
+
+  // Trigger 1: Official 'auto' -> switch to OpenRouter (shares model id with Official) -> switch back to Official
+  nextModelsResponse = {
+    defaultModel: 'deepseek/deepseek-v4-pro',
+    priceDisplay: { channel: 'byok', basis: 'list', currency: 'USD', factor: 1 },
+    models: [
+      { id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro', vision: false },
+      { id: 'qwen/qwen3.7-flash', name: 'Qwen 3.7 Flash', vision: true },
+    ],
+  }
+  await h.loadModelCatalog(0)
+  assert.equal(currentModelId.value, 'deepseek/deepseek-v4-pro')
+  assert.equal(storage.get('ai_selected_model'), 'auto', 'byok auto-selection must NOT overwrite official ai_selected_model')
+
+  // Trigger 2: Settings changes own account default model -> open chat updates immediately when user never manually picked one
+  nextModelsResponse = {
+    defaultModel: 'qwen/qwen3.7-flash',
+    priceDisplay: { channel: 'byok', basis: 'list', currency: 'USD', factor: 1 },
+    models: [
+      { id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro', vision: false },
+      { id: 'qwen/qwen3.7-flash', name: 'Qwen 3.7 Flash', vision: true },
+    ],
+  }
+  await h.loadModelCatalog(0)
+  assert.equal(currentModelId.value, 'qwen/qwen3.7-flash', 'changing Settings default model must take effect in open chats')
+
+  // Manual pick on byok persists separately from official ai_selected_model
+  h.selectModel({ id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro' })
+  assert.equal(storage.get('ai_selected_model'), 'auto', 'manual byok pick must NOT overwrite official ai_selected_model')
+  await h.loadModelCatalog(0)
+  assert.equal(currentModelId.value, 'deepseek/deepseek-v4-pro', 'manual byok pick survives passive catalog refresh')
+
+  // Switch back to Official AI (which also offers deepseek/deepseek-v4-pro) -> restores Official 'auto'!
+  nextModelsResponse = {
+    defaultModel: 'deepseek/deepseek-v4-pro',
+    priceDisplay: { channel: 'platform', basis: 'charged', currency: 'CNY', factor: 1 },
+    models: [
+      { id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro', vision: false },
+    ],
+  }
+  await h.loadModelCatalog(0)
+  assert.equal(currentModelId.value, 'auto', 'switching back to Official AI must restore Official auto choice')
+
+  // Extra #4: loadAiProvider failure keeps previous OWN_ACCOUNT + askOnly state instead of resetting to official
+  nextConfigResponse = { activeProvider: 'OWN_ACCOUNT', ownAccountProvider: 'custom', ownAccountAskOnly: true }
+  await h.loadAiProvider(0)
+  assert.equal(activeProvider.value, 'OWN_ACCOUNT')
+  assert.equal(ownAccountProvider.value, 'custom')
+  assert.equal(ownAccountAskOnly.value, true)
+  assert.equal(currentModeId.value, 'ASK')
+
+  nextConfigResponse = new Error('transient network error')
+  await h.loadAiProvider(0)
+  assert.equal(activeProvider.value, 'OWN_ACCOUNT', 'loadAiProvider error must keep previous activeProvider')
+  assert.equal(ownAccountProvider.value, 'custom', 'loadAiProvider error must keep previous ownAccountProvider')
+  assert.equal(ownAccountAskOnly.value, true, 'loadAiProvider error must keep previous ownAccountAskOnly')
 })
 
 // ---- 5. Locale, copy, and scope guardrails ----

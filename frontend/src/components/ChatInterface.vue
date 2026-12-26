@@ -1960,10 +1960,13 @@ export default {
     // 模型选择持久化以供组件重建恢复；工作台也会通过 v-show 保留聊天实例，
     // 此时刷新目录须保留当前选择，不能因重新读取清单而悄悄改计价对象。
     const MODEL_STORAGE_KEY = 'ai_selected_model'
+    // Own-account manual picks are stored separately from official `ai_selected_model` so switching
+    // to a user's own account and back never overwrites official 'auto' or pins a shared model ID.
+    const OWN_MODEL_STORAGE_KEY = 'ai_selected_model_own'
 
-    const readPersistedModelId = () => {
+    const readPersistedModelId = (isOwnAccount = false) => {
       try {
-        const v = uni.getStorageSync(MODEL_STORAGE_KEY)
+        const v = uni.getStorageSync(isOwnAccount ? OWN_MODEL_STORAGE_KEY : MODEL_STORAGE_KEY)
         // uni 的 storage 会按写入类型还原，非字符串一律视为脏数据丢弃
         return typeof v === 'string' ? v.trim() : ''
       } catch (e) {
@@ -1972,14 +1975,25 @@ export default {
       }
     }
 
-    const persistModelId = (id) => {
+    const persistModelId = (id, isOwnAccount = false) => {
       try {
+        if (isOwnAccount) {
+          uni.setStorageSync(OWN_MODEL_STORAGE_KEY, id || '')
+          return
+        }
         uni.setStorageSync(MODEL_STORAGE_KEY, id || '')
         // 设置页的「默认模型」提示要如实反映对话框的当前选择（巡检 1203-1530）
         uni.$emit?.('awd:composer-model-changed', id || '')
       } catch (e) {
         console.warn('[ChatInterface] 保存模型选择失败:', e)
       }
+    }
+
+    const clearPersistedOwnModelId = () => {
+      try {
+        if (typeof uni.removeStorageSync === 'function') uni.removeStorageSync(OWN_MODEL_STORAGE_KEY)
+        else uni.setStorageSync(OWN_MODEL_STORAGE_KEY, '')
+      } catch (e) { /* ignore */ }
     }
 
     // 按厂商分组；region=INTERNATIONAL 的组排在后面并标注「需国际网络」
@@ -2053,8 +2067,9 @@ export default {
 
     const selectModel = (m) => {
       console.log('Switching model to:', m.name)
+      const isOwn = modelPriceDisplay.value?.channel === 'byok'
       applyModelSelection(m.id)
-      persistModelId(m.id)
+      persistModelId(m.id, isOwn)
       // 只提示不换模型：静默改用户的计价对象是这个面板治理过一轮的老毛病
       noticeIfNoVision(m)
     }
@@ -2071,6 +2086,7 @@ export default {
         const res = await fetchAiModels({ accountPrompt: false })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         const list = Array.isArray(res?.models) ? res.models : []
+        const prevIsOwnAccount = modelPriceDisplay.value?.channel === 'byok'
         const isOwnAccountCatalog = res?.priceDisplay?.channel === 'byok'
         modelsState.value = list.length ? 'signin' : 'failed'
         availableModels.value = list
@@ -2091,30 +2107,35 @@ export default {
           ? defaultModelId.value
           : list[0].id
 
-        const saved = currentModelId.value || readPersistedModelId()
+        // When using an own account (byok), only honor an explicit manual own-account pick
+        // so Settings default-model changes take effect immediately in open chats; when switching
+        // back from byok to official, read official storage instead of carrying over byok's model ID.
+        const saved = isOwnAccountCatalog
+          ? readPersistedModelId(true)
+          : (prevIsOwnAccount ? readPersistedModelId(false) : (currentModelId.value || readPersistedModelId(false)))
         const savedModel = saved && list.find(m => m.id === saved || (Array.isArray(m.aliases) && m.aliases.includes(saved)))
         if (savedModel || (saved === 'auto' && !isOwnAccountCatalog)) {
           const restoredId = saved === 'auto' ? saved : savedModel.id
           applyModelSelection(restoredId)
-          if (restoredId !== saved) persistModelId(restoredId)
+          if (restoredId !== saved) persistModelId(restoredId, isOwnAccountCatalog)
           return
         }
 
         if (!saved && !isOwnAccountCatalog) {
           // 首次使用（未持久化过具体模型）时默认开启智能模式（auto），免除选模负担
           applyModelSelection('auto')
-          persistModelId('auto')
+          persistModelId('auto', false)
           return
         }
 
         applyModelSelection(fallbackId)
-        persistModelId(fallbackId)
-        // INTERFACE.md §3: when using own account and an earlier chat stored another provider's model,
-        // switch to the current account's default model without falling back to official.
+        // INTERFACE.md §3 & REVIEW-FRONTEND-1 #6: when using own account, auto-selected defaults
+        // stay in memory only and NEVER overwrite official `ai_selected_model` or own storage.
         if (isOwnAccountCatalog) {
           noticeIfNoVision(list.find(m => m.id === fallbackId))
           return
         }
+        persistModelId(fallbackId, false)
         // item 302: a saved closed-weight pick the region rule removed falls back silently
         if (!announceSavedModelFallback(saved)) return
         if (saved) {
@@ -2137,7 +2158,7 @@ export default {
         console.warn('[ChatInterface] 加载模型目录失败:', e)
         // D38：没登录才说「请登录」，已登录却拿不到就给「重试」
         modelsState.value = modelsSignedOut(e) ? 'signin' : 'failed'
-        const saved = readPersistedModelId()
+        const saved = readPersistedModelId(modelPriceDisplay.value?.channel === 'byok')
         if (saved && !currentModelId.value) applyModelSelection(saved)
       }
     }
@@ -2210,13 +2231,9 @@ export default {
         // 与后端真正执行的必须是同一份，各写一份的表现是「界面说还能加、后端已经在丢」
         contextLimits.value = normalizeContextLimits(res?.contextLimits)
       } catch (e) {
-        // 取不到供应商时按云端处理（不缩减模式），避免误把云端用户锁成只能 Ask
+        // 读取失败时保留上一次的供应商与「只能问答」状态，避免未登录官方的自带账户用户被误判为官方而弹登录
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         console.warn('[ChatInterface] 加载 AI 供应商配置失败:', e)
-        activeProvider.value = ''
-        ownAccountProvider.value = ''
-        ownAccountAskOnly.value = false
-        contextLimits.value = { ...DEFAULT_CONTEXT_LIMITS }
       }
       // 供应商是本地档时把当前模式收回 ASK：默认值是 AGENT，不收就会一发即报错
       if (isLocalOnlyProvider.value && currentModeId.value !== 'ASK') {
@@ -2245,6 +2262,10 @@ export default {
       return aiRefreshPromise
     }
     const refreshChangedAiState = () => refreshAiState(true)
+    const onAiConfigChanged = () => {
+      clearPersistedOwnModelId()
+      refreshAiState(true)
+    }
 
     // All external AI requires an account, including legacy OPENROUTER settings.
     // Only explicit local Ollama can run without an account.
@@ -3138,7 +3159,7 @@ export default {
     // v-show 保留的聊天不会重新挂载，因此还需账户/配置事件与打开选择器时刷新。
     onMounted(() => {
       uni.$on(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
-      uni.$on('awd:ai-config-changed', refreshChangedAiState)
+      uni.$on('awd:ai-config-changed', onAiConfigChanged)
       refreshAiState()
       restoreRunningPluginJobs()
     })
@@ -3146,7 +3167,7 @@ export default {
       aiRefreshDisposed = true
       aiRefreshGeneration++
       uni.$off(ACCOUNT_CHANGED_EVENT, refreshChangedAiState)
-      uni.$off('awd:ai-config-changed', refreshChangedAiState)
+      uni.$off('awd:ai-config-changed', onAiConfigChanged)
     })
 
     // 插件后台任务跨页面/跨重连仍在跑：SSE 只在进度变化时推一次，刷新页面或切回工作台的用户

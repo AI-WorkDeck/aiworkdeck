@@ -15,7 +15,7 @@
 <template>
   <view
     class="own-ai-row-wrap"
-    :class="{ 'is-active': row.active, 'is-open': expanded || removingActive }"
+    :class="{ 'is-active': row.active, 'is-open': expanded || removingActive || confirmingRemove }"
     :data-own-ai-provider="row.id"
   >
     <!-- Collapsed / Header Row -->
@@ -34,7 +34,7 @@
       </view>
 
       <view class="own-ai-actions">
-        <!-- Official AI row -->
+        <!-- Official AI row (switching back to Official never requires own-AI keys ready) -->
         <template v-if="row.isOfficial">
           <text v-if="row.active" class="own-ai-tag" role="status">
             {{ $t('admin.ownAi.inUse') }}
@@ -43,7 +43,7 @@
             v-else
             type="button"
             class="own-ai-btn"
-            :disabled="busy || !ready"
+            :disabled="busy"
             data-own-ai-action="switch"
             @tap="emitSwitch"
           >
@@ -101,6 +101,34 @@
       </view>
     </view>
 
+    <!-- Non-active account removal confirmation bar -->
+    <view v-if="confirmingRemove && !expanded" class="own-ai-remove-bar" role="region">
+      <text class="own-ai-remove-title">
+        {{ $t('admin.ownAi.removeConfirmPrompt', { provider: displayName }) }}
+      </text>
+      <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
+      <view class="own-ai-editor-actions">
+        <button
+          type="button"
+          class="own-ai-btn own-ai-btn-danger"
+          :disabled="busy"
+          data-own-ai-action="confirm-remove"
+          @tap="confirmRemoveInactive"
+        >
+          {{ $t('admin.ownAi.confirmRemove') }}
+        </button>
+        <button
+          type="button"
+          class="own-ai-btn-quiet"
+          :disabled="busy"
+          data-own-ai-action="cancel-remove"
+          @tap="cancelRemoveInactive"
+        >
+          {{ $t('common.cancel') }}
+        </button>
+      </view>
+    </view>
+
     <!-- Active-account removal bar (INTERFACE.md §2 rule #2: pick replacement before clearing) -->
     <view v-if="removingActive && !expanded" class="own-ai-remove-bar" role="region">
       <text class="own-ai-remove-title">
@@ -125,7 +153,7 @@
         <button
           type="button"
           class="own-ai-btn own-ai-btn-danger"
-          :disabled="busy"
+          :disabled="busy || selectedReplacement === undefined"
           data-own-ai-action="confirm-remove-active"
           @tap="confirmRemoveActive"
         >
@@ -249,7 +277,7 @@
         </view>
         <view class="own-ai-custom-field">
           <text class="own-ai-field-label">
-            {{ isLoopbackDraft ? $t('admin.ownAi.apiKeyOptionalLabel') : $t('admin.ownAi.apiKeyLabel') }}
+            {{ isLoopbackDraft ? $t('admin.ownAi.apiKeyOptionalLabel') : (canReuseCustomKey ? $t('admin.ownAi.apiKeyKeepExistingLabel') : $t('admin.ownAi.apiKeyLabel')) }}
           </text>
           <component
             :is="'input'"
@@ -262,7 +290,7 @@
             dir="ltr"
             :disabled="busy"
             :value="draftKey"
-            :placeholder="isLoopbackDraft ? $t('admin.ownAi.keyOptionalPlaceholder') : $t('admin.ownAi.keyCustomPlaceholder')"
+            :placeholder="isLoopbackDraft ? $t('admin.ownAi.keyOptionalPlaceholder') : (canReuseCustomKey ? $t('admin.ownAi.keyKeepExistingPlaceholder') : $t('admin.ownAi.keyCustomPlaceholder'))"
             @input="onKeyInput"
             @keydown.enter.prevent="submitSave"
           />
@@ -316,6 +344,7 @@ import {
   PROVIDER_FIXED_NAMES,
   desktopCodeToErrorKey,
   isLoopbackBaseUrl,
+  normalizeBaseUrl,
   validateOwnAiDraft,
 } from '@/utils/ownAiAccounts.js'
 
@@ -337,8 +366,9 @@ export default {
       draftModel: '',
       customMode: 'remote',
       validationError: '',
+      confirmingRemove: false,
       removingActive: false,
-      selectedReplacement: null,
+      selectedReplacement: undefined,
       defaultOllamaUrl: DEFAULT_OLLAMA_BASE_URL,
     }
   },
@@ -350,6 +380,12 @@ export default {
     },
     isLoopbackDraft() {
       return this.row.provider === 'custom' && isLoopbackBaseUrl(this.draftBaseUrl)
+    },
+    canReuseCustomKey() {
+      if (this.row.provider !== 'custom' || !this.row.saved || this.row.problem) return false
+      const cur = normalizeBaseUrl(this.draftBaseUrl)
+      const prev = normalizeBaseUrl(this.row.baseUrl)
+      return Boolean(cur && prev && cur === prev)
     },
     localError() {
       return this.validationError || this.externalError || ''
@@ -393,7 +429,17 @@ export default {
       }
     },
     'row.active'(active) {
-      if (!active) this.removingActive = false
+      if (!active) {
+        this.removingActive = false
+        this.selectedReplacement = undefined
+      }
+    },
+    'row.saved'(saved) {
+      if (!saved) {
+        this.confirmingRemove = false
+        this.removingActive = false
+        this.selectedReplacement = undefined
+      }
     },
   },
   beforeUnmount() {
@@ -403,7 +449,9 @@ export default {
     initDraft() {
       this.draftKey = ''
       this.validationError = ''
+      this.confirmingRemove = false
       this.removingActive = false
+      this.selectedReplacement = undefined
       if (this.row.provider === 'custom') {
         const savedUrl = this.row.baseUrl || ''
         this.customMode = isLoopbackBaseUrl(savedUrl) ? 'ollama' : 'remote'
@@ -446,6 +494,7 @@ export default {
       this.draftModel = (e && e.target ? e.target.value : '') || ''
     },
     openEditor() {
+      this.confirmingRemove = false
       this.removingActive = false
       this.$emit('open-editor', this.row.provider)
     },
@@ -461,7 +510,11 @@ export default {
       const draft = this.row.provider === 'custom'
         ? { apiKey: this.draftKey, baseUrl: this.draftBaseUrl, model: this.draftModel }
         : { apiKey: this.draftKey }
-      const checked = validateOwnAiDraft(this.row.provider, draft)
+      const checked = validateOwnAiDraft(this.row.provider, draft, {
+        existingSaved: this.row.saved,
+        existingBaseUrl: this.row.baseUrl,
+        hasProblem: Boolean(this.row.problem),
+      })
       if (!checked.ok) {
         this.validationError = this.$t(checked.errorKey)
         return
@@ -473,29 +526,53 @@ export default {
         apiKey: checked.apiKey,
         baseUrl: checked.baseUrl,
         model: checked.model,
+        keyUnchanged: Boolean(checked.keyUnchanged),
         clearDraft: () => this.clearSecrets(),
       })
     },
     onRemoveTap() {
       if (this.busy) return
+      this.validationError = ''
       if (this.row.active) {
-        this.selectedReplacement = this.replacementTargets.length ? this.replacementTargets[0].provider : null
+        this.confirmingRemove = false
+        this.selectedReplacement = undefined
         this.removingActive = true
-        this.validationError = ''
         return
       }
-      this.$emit('remove', { provider: this.row.provider, switchTo: undefined })
-    },
-    cancelRemoveActive() {
       this.removingActive = false
+      this.confirmingRemove = true
+    },
+    cancelRemoveInactive() {
+      this.confirmingRemove = false
       this.validationError = ''
     },
-    confirmRemoveActive() {
+    confirmRemoveInactive() {
       if (this.busy) return
       this.$emit('remove', {
         provider: this.row.provider,
+        switchTo: undefined,
+        onDone: () => { this.confirmingRemove = false },
+        onNeedsSwitch: () => {
+          this.confirmingRemove = false
+          this.selectedReplacement = undefined
+          this.removingActive = true
+        },
+      })
+    },
+    cancelRemoveActive() {
+      this.removingActive = false
+      this.selectedReplacement = undefined
+      this.validationError = ''
+    },
+    confirmRemoveActive() {
+      if (this.busy || this.selectedReplacement === undefined) return
+      this.$emit('remove', {
+        provider: this.row.provider,
         switchTo: this.selectedReplacement,
-        onDone: () => { this.removingActive = false },
+        onDone: () => {
+          this.removingActive = false
+          this.selectedReplacement = undefined
+        },
       })
     },
     targetLabel(target) {

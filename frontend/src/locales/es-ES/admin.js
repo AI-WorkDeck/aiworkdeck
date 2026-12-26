@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "¿Eliminar la clave guardada de {provider}? No podrá recuperarse y deberá volver a introducirla.",
+    "confirmRemove": "Eliminar",
+    "apiKeyKeepExistingLabel": "Clave API (dejar en blanco para mantener la actual)",
+    "keyKeepExistingPlaceholder": "Deje en blanco para seguir usando la clave guardada",
+    "errRemoveNeedStatus": "No se pudo comprobar qué cuenta está activa en este momento. Inténtelo de nuevo más tarde para no eliminar una clave en uso.",
+    "errRemoveIsActive": "Esta cuenta está en uso. Seleccione otra cuenta a la que cambiar antes de eliminarla.",
+    "errRemovedPartial": "Se cambió a {target}, pero la clave de {provider} aún no se ha eliminado. Pulse Eliminar otra vez.",
   },
 }

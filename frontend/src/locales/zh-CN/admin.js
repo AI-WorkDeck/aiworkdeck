@@ -620,5 +620,12 @@ export default {
     "errModelRequired": "请填写模型名称。",
     "errSwitchFailed": "操作没有完成，请重试。",
     "errLoadFailed": "暂时无法读取本机 AI 账户状态，请稍后再试。",
+    "removeConfirmPrompt": "确定移除 {provider} 的已保存密钥吗？移除后无法找回，需要重新填写。",
+    "confirmRemove": "确认移除",
+    "apiKeyKeepExistingLabel": "API 密钥（留空保留原密钥）",
+    "keyKeepExistingPlaceholder": "留空则继续使用已保存的密钥",
+    "errRemoveNeedStatus": "暂时无法确认当前正在使用哪个账户，为避免误删正在用的密钥，请稍后再试。",
+    "errRemoveIsActive": "当前正在使用这个账户，请先选择切换到的账户再移除。",
+    "errRemovedPartial": "已改用 {target}，但 {provider} 的密钥还没删掉，请再点一次移除。",
   },
 }

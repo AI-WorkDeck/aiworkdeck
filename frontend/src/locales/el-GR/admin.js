@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Να αφαιρεθεί το αποθηκευμένο κλειδί για το {provider}; Δεν μπορεί να ανακτηθεί και θα χρειαστεί να το εισαγάγετε ξανά.",
+    "confirmRemove": "Αφαίρεση",
+    "apiKeyKeepExistingLabel": "Κλειδί API (αφήστε κενό για διατήρηση του υπάρχοντος)",
+    "keyKeepExistingPlaceholder": "Αφήστε κενό για να συνεχίσετε να χρησιμοποιείτε το αποθηκευμένο κλειδί",
+    "errRemoveNeedStatus": "Δεν ήταν δυνατή η επαλήθευση του ενεργού λογαριασμού. Δοκιμάστε ξανά αργότερα ώστε να μη διαγραφεί κατά λάθος ένα ενεργό κλειδί.",
+    "errRemoveIsActive": "Αυτός ο λογαριασμός χρησιμοποιείται αυτήν τη στιγμή. Επιλέξτε πρώτα άλλον λογαριασμό πριν τον αφαιρέσετε.",
+    "errRemovedPartial": "Έγινε εναλλαγή σε {target}, αλλά το κλειδί του {provider} δεν διαγράφηκε ακόμη. Κάντε ξανά κλικ στην Αφαίρεση.",
   },
 }

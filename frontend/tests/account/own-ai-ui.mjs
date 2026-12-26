@@ -122,6 +122,7 @@ try {
       custom: { saved: false },
     }
     window.__ownAiCalls = []
+    window.__ownAiFailClearOnce = false
     window.checkbaDesktop = {
       platform: 'darwin',
       model: { status: async () => ({ components: [] }) },
@@ -136,6 +137,10 @@ try {
         },
         clear: async (provider) => {
           window.__ownAiCalls.push({ op: 'clear', provider })
+          if (window.__ownAiFailClearOnce) {
+            window.__ownAiFailClearOnce = false
+            return { ok: false, code: 'write-failed' }
+          }
           deskAccounts[provider] = { saved: false }
           return { ok: true, accounts: JSON.parse(JSON.stringify(deskAccounts)), legacy: 'none', delivered: true }
         },
@@ -164,11 +169,12 @@ try {
     } else if (url.pathname === '/api/account/usage') {
       body = { code: 0, data: { local: { recent: [] }, platform: { available: true, plan: 'paid' } } }
     } else if (url.pathname === '/api/admin/config') {
+      // INTERFACE.md: /api/admin/config retains its legacy activeProvider value (AWD_CLOUD).
       body = {
         code: 0,
         data: {
           ai: {
-            activeProvider: activeProvider ? 'OWN_ACCOUNT' : 'AWD_CLOUD',
+            activeProvider: 'AWD_CLOUD',
             defaultModel: '',
             auxModel: '',
             subagentModel: '',
@@ -291,14 +297,42 @@ try {
   // Screenshot 4: Full page while DeepSeek is active
   await page.screenshot({ path: path.join(OUT, 'settings-deepseek-active.png'), fullPage: false })
 
-  // Screenshot 5: Removing the currently active account (shows replacement target picker)
+  // Screenshot 4b: Non-active account removal confirmation bar (Claude)
+  await page.click('[data-own-ai-provider="claude"] [data-own-ai-action="remove"]')
+  await page.waitForSelector('[data-own-ai-provider="claude"] [data-own-ai-action="confirm-remove"]')
+  await waitToastsClear()
+  await page.screenshot({ path: path.join(OUT, 'settings-remove-confirm.png'), fullPage: false })
+  await page.click('[data-own-ai-provider="claude"] [data-own-ai-action="cancel-remove"]')
+  await page.waitForFunction(() => !document.querySelector('[data-own-ai-provider="claude"] [data-own-ai-action="confirm-remove"]'))
+
+  // Screenshot 5: Removing the currently active account (shows unselected replacement targets, confirm disabled until picked)
   await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="remove"]')
   await page.waitForSelector('[data-own-ai-provider="deepseek"] .own-ai-remove-bar')
+  const disabledInitially = await page.$eval(
+    '[data-own-ai-provider="deepseek"] [data-own-ai-action="confirm-remove-active"]',
+    (btn) => Boolean(btn.disabled) || btn.hasAttribute('disabled')
+  )
+  assert.equal(disabledInitially, true, 'Switch-and-remove button must stay disabled until user selects a replacement')
   await waitToastsClear()
   await page.screenshot({ path: path.join(OUT, 'settings-remove-active.png'), fullPage: false })
 
+  // Select Official AI chip, simulate host.ownAi.clear failure once -> verify partial-removal notice naming both accounts
+  await page.evaluate(() => { window.__ownAiFailClearOnce = true })
+  await page.click('[data-own-ai-provider="deepseek"] .own-ai-target-chip')
   await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="confirm-remove-active"]')
-  await page.waitForFunction(() => document.querySelector('[data-own-ai-provider="official"]').textContent.includes('当前使用'))
+  await page.waitForFunction(() =>
+    document.querySelector('[data-own-ai-provider="official"]').textContent.includes('当前使用')
+    && document.body.textContent.includes('密钥还没删掉')
+  )
+  await waitToastsClear()
+  // Screenshot 5b: Half-failed removal banner ("已改用 AI WorkDeck 官方 AI，但 DeepSeek 的密钥还没删掉，请再点一次移除。")
+  await page.screenshot({ path: path.join(OUT, 'settings-remove-key-left.png'), fullPage: false })
+
+  // Now retry removing DeepSeek (now non-active) via confirmation bar -> succeeds cleanly
+  await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="remove"]')
+  await page.waitForSelector('[data-own-ai-provider="deepseek"] [data-own-ai-action="confirm-remove"]')
+  await page.click('[data-own-ai-provider="deepseek"] [data-own-ai-action="confirm-remove"]')
+  await page.waitForFunction(() => document.querySelector('[data-own-ai-provider="deepseek"]').textContent.includes('未添加'))
 
   // Screenshot 6: Custom / Local Ollama expanded form (Ollama tab selected, Q&A-only note visible)
   await page.click('[data-own-ai-provider="custom"] [data-own-ai-action="add"]')
@@ -379,7 +413,9 @@ try {
         'settings-dark.png',
         'settings-frosted.png',
         'settings-deepseek-active.png',
+        'settings-remove-confirm.png',
         'settings-remove-active.png',
+        'settings-remove-key-left.png',
         'settings-custom-form.png',
         'settings-narrow.png',
         'chat-own-ai-errors.png',

@@ -175,6 +175,7 @@ import AwdSelect from '@/components/AwdSelect.vue'
 import OwnAiAccountRow from './OwnAiAccountRow.vue'
 import {
   OWN_AI_PROVIDERS,
+  PROVIDER_FIXED_NAMES,
   backendReasonToErrorKey,
   buildOwnAiRows,
   desktopCodeToErrorKey,
@@ -187,12 +188,15 @@ export default {
   props: {
     /** Optional provider to open immediately (e.g. from chat error "Go to Settings"). */
     focusProvider: { type: String, default: '' },
+    /** Polling interval (ms) while backend is preparing or awaiting key delivery. */
+    pollIntervalMs: { type: Number, default: 2500 },
   },
   emits: ['active-changed', 'availability-changed'],
   data() {
     return {
       supported: false,
       loaded: false,
+      activeKnown: false,
       backendReady: true,
       activeProvider: null,
       desktopAccounts: {},
@@ -222,10 +226,11 @@ export default {
         backendAccounts: this.backendAccounts,
         activeProvider: this.activeProvider,
         ready: this.backendReady,
+        activeKnown: this.activeKnown,
       })
     },
     activeOwnRow() {
-      if (!this.activeProvider) return null
+      if (!this.activeKnown || !this.activeProvider) return null
       return this.rows.find((r) => r.provider === this.activeProvider) || null
     },
     ownModelOptions() {
@@ -265,19 +270,74 @@ export default {
   },
   beforeUnmount() {
     this._disposed = true
+    this.stopPoll()
   },
   methods: {
+    providerDisplayName(provider) {
+      if (provider === null || provider === undefined) return this.$t('admin.ownAi.officialName')
+      if (PROVIDER_FIXED_NAMES[provider]) return PROVIDER_FIXED_NAMES[provider]
+      return this.$t('admin.ownAi.providerCustomShort')
+    },
     targetsFor(provider) {
       return removalReplacementTargets({
         desktopAccounts: this.desktopAccounts,
+        backendAccounts: this.backendAccounts,
         removingProvider: provider,
       })
     },
     isNotFound(err) {
       return !!(err && (Number(err.status) === 404 || Number(err.statusCode) === 404))
     },
+    stopPoll() {
+      if (this._pollTimer) {
+        clearTimeout(this._pollTimer)
+        this._pollTimer = null
+      }
+    },
+    needsPoll() {
+      return Boolean(
+        this.visible
+        && this.loaded
+        && (!this.backendReady || this.pendingDelivery || !this.activeKnown)
+      )
+    },
+    schedulePoll() {
+      if (this._disposed || this._pollTimer || !this.needsPoll()) return
+      this._pollTimer = setTimeout(() => {
+        this._pollTimer = null
+        this.pollTick()
+      }, Math.max(10, Number(this.pollIntervalMs) || 2500))
+    },
+    async pollTick() {
+      if (this._disposed || !this.needsPoll()) return
+      const [deskSettled, backSettled] = await Promise.allSettled([
+        this.pendingDelivery && host.ownAi && typeof host.ownAi.status === 'function'
+          ? host.ownAi.status()
+          : Promise.resolve(null),
+        getOwnAiAccount(),
+      ])
+      if (this._disposed) return
+      if (deskSettled.status === 'fulfilled' && deskSettled.value && deskSettled.value.ok) {
+        this.desktopAccounts = deskSettled.value.accounts || this.desktopAccounts
+        this.legacyStatus = deskSettled.value.legacy || this.legacyStatus
+      }
+      if (backSettled.status === 'fulfilled' && backSettled.value) {
+        const wasLoadErr = this.sectionError === this.$t('admin.ownAi.errLoadFailed')
+        this.applyBackendSnapshot(backSettled.value)
+        if (this.backendReady) {
+          this.pendingDelivery = false
+          if (wasLoadErr) this.sectionError = ''
+        }
+      }
+      if (this.needsPoll()) {
+        this.schedulePoll()
+      } else {
+        this.stopPoll()
+      }
+    },
     applyBackendSnapshot(data) {
       if (!data || typeof data !== 'object') return
+      this.activeKnown = true
       this.activeProvider = OWN_AI_PROVIDERS.includes(data.active) ? data.active : null
       this.backendReady = data.ready !== false
       this.backendAccounts = (data.accounts && typeof data.accounts === 'object') ? data.accounts : {}
@@ -293,38 +353,56 @@ export default {
         return
       }
       this.sectionError = ''
-      try {
-        const [deskRes, backRes] = await Promise.all([
-          host.ownAi.status(),
-          getOwnAiAccount(),
-        ])
-        if (this._disposed) return
+      // Read desktop status and backend state independently so a backend 500/network failure
+      // never discards saved desktop accounts or mislabels Official AI as active.
+      const [deskSettled, backSettled] = await Promise.allSettled([
+        host.ownAi.status(),
+        getOwnAiAccount(),
+      ])
+      if (this._disposed) return
+
+      if (deskSettled.status === 'fulfilled') {
+        const deskRes = deskSettled.value
         if (deskRes && deskRes.ok) {
           this.desktopAccounts = deskRes.accounts || {}
           this.legacyStatus = deskRes.legacy || 'none'
         } else if (deskRes && deskRes.code) {
           this.sectionError = this.$t(desktopCodeToErrorKey(deskRes.code))
         }
-        this.supported = true
-        this.loaded = true
-        this.$emit('availability-changed', true)
-        this.applyBackendSnapshot(backRes)
-      } catch (err) {
-        if (this._disposed) return
-        // INTERFACE.md §2: hide the entire section when backend returns 404 (server mode)
-        if (this.isNotFound(err)) {
-          this.supported = false
-          this.loaded = true
-          this.$emit('availability-changed', false)
-          return
-        }
-        // Transient error while desktop bridge is present: stay visible and mark preparing
-        this.supported = true
-        this.loaded = true
-        this.backendReady = false
-        this.sectionError = this.$t('admin.ownAi.errLoadFailed')
-        this.$emit('availability-changed', true)
+      } else {
+        const err = deskSettled.reason
+        this.sectionError = this.$t(desktopCodeToErrorKey(err && err.code))
       }
+
+      if (backSettled.status === 'fulfilled') {
+        this.supported = true
+        this.loaded = true
+        this.$emit('availability-changed', true)
+        this.applyBackendSnapshot(backSettled.value)
+        if (this.needsPoll()) this.schedulePoll()
+        return
+      }
+
+      const backErr = backSettled.reason
+      // INTERFACE.md §2: hide the entire section when backend returns 404 (server mode)
+      if (this.isNotFound(backErr)) {
+        this.supported = false
+        this.loaded = true
+        this.stopPoll()
+        this.$emit('availability-changed', false)
+        return
+      }
+
+      // Transient backend error: stay visible with desktop accounts intact, active unknown (no row active)
+      this.supported = true
+      this.loaded = true
+      this.activeKnown = false
+      this.backendReady = false
+      if (!this.sectionError) {
+        this.sectionError = this.$t('admin.ownAi.errLoadFailed')
+      }
+      this.$emit('availability-changed', true)
+      this.schedulePoll()
     },
     onOpenEditor(provider) {
       this.openProvider = provider
@@ -335,34 +413,41 @@ export default {
       this.openProvider = null
       this.rowError = ''
     },
-    async onSaveProvider({ provider, apiKey, baseUrl, model, clearDraft }) {
+    async onSaveProvider({ provider, apiKey, baseUrl, model, keyUnchanged = false, clearDraft }) {
       if (this.busyProvider) return
       this.busyProvider = provider
       this.rowError = ''
       this.sectionError = ''
       try {
-        // 1. Encrypt and save via Electron main process only — key NEVER hits backend HTTP.
-        const payload = provider === 'custom' ? { apiKey, baseUrl } : { apiKey }
-        const saved = await host.ownAi.save(provider, payload)
-        if (this._disposed) return
-        if (!saved || !saved.ok) {
-          this.rowError = this.$t(desktopCodeToErrorKey(saved && saved.code))
-          return
+        const skipDesktopSave = provider === 'custom' && keyUnchanged && !apiKey
+        if (!skipDesktopSave) {
+          // 1. Encrypt and save via Electron main process only — key NEVER hits backend HTTP.
+          const payload = provider === 'custom' ? { apiKey, baseUrl } : { apiKey }
+          const saved = await host.ownAi.save(provider, payload)
+          if (this._disposed) return
+          if (!saved || !saved.ok) {
+            this.rowError = this.$t(desktopCodeToErrorKey(saved && saved.code))
+            return
+          }
+          // Clear input immediately once persisted (never lingers in reactive state).
+          if (typeof clearDraft === 'function') clearDraft()
+          this.desktopAccounts = saved.accounts || this.desktopAccounts
+          this.legacyStatus = saved.legacy || this.legacyStatus
+          this.pendingDelivery = saved.delivered === false
+        } else if (typeof clearDraft === 'function') {
+          clearDraft()
         }
-        // Clear input immediately once persisted (never lingers in reactive state).
-        if (typeof clearDraft === 'function') clearDraft()
-        this.desktopAccounts = saved.accounts || this.desktopAccounts
-        this.legacyStatus = saved.legacy || this.legacyStatus
-        this.pendingDelivery = saved.delivered === false
 
-        // 2. For custom/Ollama, persist non-secret model name to backend (INTERFACE.md §2).
+        // 2. For custom/Ollama, persist non-secret model name to backend while preserving auxModel (INTERFACE.md §2).
         if (provider === 'custom' && model) {
+          const existingAuxModel = (this.backendAccounts && this.backendAccounts.custom && this.backendAccounts.custom.auxModel) || ''
           try {
-            const next = await saveOwnAiModels('custom', { model, auxModel: '' })
+            const next = await saveOwnAiModels('custom', { model, auxModel: existingAuxModel })
             if (!this._disposed) this.applyBackendSnapshot(next)
           } catch (modelErr) {
             if (!this._disposed) {
               this.rowError = this.$t(backendReasonToErrorKey(modelErr && modelErr.reason))
+              if (this.needsPoll()) this.schedulePoll()
             }
             return
           }
@@ -373,6 +458,13 @@ export default {
             if (!this._disposed) this.applyBackendSnapshot(next)
           } catch (_) { /* keep existing snapshot */ }
         }
+
+        // If the currently active account's config/credentials changed (e.g. remote <-> local Ollama),
+        // notify open chats immediately so ask-only mode and model catalog refresh.
+        if (this.activeKnown && this.activeProvider === provider) {
+          uni.$emit?.('awd:ai-config-changed')
+        }
+        if (this.needsPoll()) this.schedulePoll()
 
         // Saving only registers the account; NEVER auto-switch (INTERFACE.md §2 rule #1).
         this.openProvider = null
@@ -402,7 +494,10 @@ export default {
           await saveOwnAiModels('custom', { model: row.model, auxModel: row.auxModel || '' })
         }
         const next = await setOwnAiActive(provider)
-        if (this._disposed) return
+        if (this._disposed) {
+          uni.$emit?.('awd:ai-config-changed')
+          return
+        }
         this.applyBackendSnapshot(next)
         uni.$emit?.('awd:ai-config-changed')
         uni.showToast({ title: this.$t('admin.ownAi.switchedToast'), icon: 'none' })
@@ -414,36 +509,84 @@ export default {
         if (!this._disposed) this.busyProvider = ''
       }
     },
-    async onRemoveProvider({ provider, switchTo, onDone }) {
+    async onRemoveProvider({ provider, switchTo, onDone, onNeedsSwitch }) {
       if (this.busyProvider) return
       this.busyProvider = provider
       this.sectionError = ''
+      let switched = false
+      const targetProvider = switchTo ?? null
       try {
-        // INTERFACE.md §2 rule #2: when removing the active account, switch active first and only
-        // clear the saved key after PUT active succeeds.
-        if (this.activeProvider === provider) {
-          const next = await setOwnAiActive(switchTo ?? null)
-          if (this._disposed) return
-          this.applyBackendSnapshot(next)
-          uni.$emit?.('awd:ai-config-changed')
+        // REVIEW-FRONTEND-1 #1: if active state is unknown, re-fetch before deleting anything
+        // so we never blindly clear the currently active account's key.
+        if (!this.activeKnown) {
+          try {
+            const fresh = await getOwnAiAccount()
+            if (this._disposed) return
+            this.applyBackendSnapshot(fresh)
+          } catch (_) {
+            if (!this._disposed) {
+              this.sectionError = this.$t('admin.ownAi.errRemoveNeedStatus')
+            }
+            return
+          }
+          if (this.activeProvider === provider && switchTo === undefined) {
+            if (typeof onNeedsSwitch === 'function') {
+              onNeedsSwitch()
+            } else if (!this._disposed) {
+              this.sectionError = this.$t('admin.ownAi.errRemoveIsActive')
+            }
+            return
+          }
         }
+
+        // INTERFACE.md §2 rule #2: when removing the active account, switch active first and only
+        // clear the saved key after PUT active succeeds. Once the user confirmed and switch succeeds,
+        // still emit config-changed and finish clearing even if the component unmounts mid-flight.
+        if (this.activeProvider === provider) {
+          const next = await setOwnAiActive(targetProvider)
+          switched = true
+          uni.$emit?.('awd:ai-config-changed')
+          if (!this._disposed) {
+            this.applyBackendSnapshot(next)
+          }
+        }
+
         const res = await host.ownAi.clear(provider)
-        if (this._disposed) return
         if (!res || !res.ok) {
-          this.sectionError = this.$t(desktopCodeToErrorKey(res && res.code))
+          if (!this._disposed) {
+            if (switched) {
+              if (typeof onDone === 'function') onDone()
+              this.sectionError = this.$t('admin.ownAi.errRemovedPartial', {
+                target: this.providerDisplayName(targetProvider),
+                provider: this.providerDisplayName(provider),
+              })
+            } else {
+              this.sectionError = this.$t(desktopCodeToErrorKey(res && res.code))
+            }
+          }
           return
         }
+        if (this._disposed) return
         this.desktopAccounts = res.accounts || this.desktopAccounts
         this.legacyStatus = res.legacy || this.legacyStatus
         this.pendingDelivery = res.delivered === false
         if (this.openProvider === provider) this.openProvider = null
         if (typeof onDone === 'function') onDone()
+        if (this.needsPoll()) this.schedulePoll()
         uni.showToast({ title: this.$t('admin.ownAi.removedToast'), icon: 'none' })
       } catch (err) {
         if (!this._disposed) {
-          this.sectionError = this.$t(
-            err && err.reason ? backendReasonToErrorKey(err.reason) : desktopCodeToErrorKey(err && err.code)
-          )
+          if (switched) {
+            if (typeof onDone === 'function') onDone()
+            this.sectionError = this.$t('admin.ownAi.errRemovedPartial', {
+              target: this.providerDisplayName(targetProvider),
+              provider: this.providerDisplayName(provider),
+            })
+          } else {
+            this.sectionError = this.$t(
+              err && err.reason ? backendReasonToErrorKey(err.reason) : desktopCodeToErrorKey(err && err.code)
+            )
+          }
         }
       } finally {
         if (!this._disposed) this.busyProvider = ''

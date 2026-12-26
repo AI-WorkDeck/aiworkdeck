@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "क्या {provider} की सहेजी गई कुंजी हटाएँ? इसे वापस नहीं लाया जा सकेगा और दोबारा दर्ज करना होगा।",
+    "confirmRemove": "हटाएँ",
+    "apiKeyKeepExistingLabel": "API कुंजी (मौजूदा कुंजी रखने के लिए खाली छोड़ें)",
+    "keyKeepExistingPlaceholder": "सहेजी गई कुंजी का उपयोग जारी रखने के लिए खाली छोड़ें",
+    "errRemoveNeedStatus": "अभी यह पुष्टि नहीं हो सकी कि कौन-सा खाता सक्रिय है। सक्रिय कुंजी गलती से न हटे, इसके लिए बाद में फिर प्रयास करें।",
+    "errRemoveIsActive": "यह खाता अभी उपयोग में है। हटाने से पहले बदलने के लिए दूसरा खाता चुनें।",
+    "errRemovedPartial": "{target} पर बदल दिया गया है, लेकिन {provider} की कुंजी अभी नहीं हटी है। कृपया फिर से हटाएँ पर क्लिक करें।",
   },
 }

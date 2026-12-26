@@ -581,5 +581,12 @@ export default {
     "errModelRequired": "Please enter a model name.",
     "errSwitchFailed": "Action did not complete. Please try again.",
     "errLoadFailed": "Could not load local AI account status right now. Please try again later.",
+    "removeConfirmPrompt": "Rimuovere la chiave salvata per {provider}? Non potrà essere recuperata e andrà inserita di nuovo.",
+    "confirmRemove": "Rimuovi",
+    "apiKeyKeepExistingLabel": "Chiave API (lascia vuoto per mantenere quella attuale)",
+    "keyKeepExistingPlaceholder": "Lascia vuoto per continuare a usare la chiave salvata",
+    "errRemoveNeedStatus": "Impossibile verificare quale account è attivo al momento. Riprova più tardi per non rimuovere una chiave in uso.",
+    "errRemoveIsActive": "Questo account è attualmente in uso. Scegli prima un altro account prima di rimuoverlo.",
+    "errRemovedPartial": "Passato a {target}, ma la chiave di {provider} non è ancora stata rimossa. Fai clic di nuovo su Rimuovi.",
   },
 }
