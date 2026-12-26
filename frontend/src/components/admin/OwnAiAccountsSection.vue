@@ -12,7 +12,7 @@
   Hidden automatically outside desktop (no host.ownAi) or when GET /api/ai/own-account returns 404.
 -->
 <template>
-  <view class="own-ai-host">
+  <view>
     <view v-if="visible" class="own-ai-root">
       <!-- Section 1: Which AI to use -->
       <view class="own-ai-section">
