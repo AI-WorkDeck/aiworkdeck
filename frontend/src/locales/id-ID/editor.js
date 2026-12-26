@@ -143,6 +143,7 @@ export default {
     "localVersionSaveBusy": "Riwayat versi sedang sibuk; hasil penyimpanan belum terkonfirmasi. Silakan coba lagi sesaat.",
     "saveRetryScheduled": "Gagal menyimpan; akan dicoba lagi otomatis dalam {seconds} dtk",
     "latestUnsaved": "Perubahan terakhir Anda belum disimpan",
+    "saveUnconfirmed": "Tidak dapat memastikan perubahan terbaru Anda telah disimpan",
     "contentSaveReloadRequired": "Penyimpanan sebelumnya dihentikan. Simpan salinan editan Anda, lalu muat ulang berkas.",
     "contentSaveConflict": "Berkas telah berubah di tempat lain. Simpan salinan editan Anda, lalu buka kembali berkas.",
     "desktopOnly": "Hanya aplikasi desktop"

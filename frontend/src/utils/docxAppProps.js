@@ -347,3 +347,22 @@ function sameBytes(a, aOff, b, bOff, len) {
   for (let i = 0; i < len; i++) if (a[aOff + i] !== b[bOff + i]) return false
   return true
 }
+
+/**
+ * One part of an OOXML package as text (#2657 savedInputCheck): the text; MISSING_PART when the package is readable and
+ * has no such part; null when the bytes cannot be read as a package (or the part cannot be inflated).
+ */
+export const MISSING_PART = Symbol('missing part')
+export async function readZipEntryText(bytes, entryName) {
+  try {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+    const cd = readCentral(b)
+    if (!cd) return null
+    const entry = cd.entries.find((e) => e.name === entryName)
+    if (!entry) return MISSING_PART
+    const text = await readEntryText(b, entry)
+    return typeof text === 'string' ? text : null
+  } catch (e) {
+    return null
+  }
+}

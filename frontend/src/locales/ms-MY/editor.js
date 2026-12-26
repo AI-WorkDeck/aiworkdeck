@@ -143,6 +143,7 @@ export default {
     "localVersionSaveBusy": "Sejarah versi sedang sibuk; hasil simpanan belum disahkan. Sila cuba sebentar lagi.",
     "saveRetryScheduled": "Gagal menyimpan; akan dicuba semula secara automatik dalam {seconds} saat",
     "latestUnsaved": "Perubahan terkini anda belum disimpan",
+    "saveUnconfirmed": "Tidak dapat mengesahkan perubahan terkini anda telah disimpan",
     "contentSaveReloadRequired": "Simpanan terdahulu telah dihentikan. Simpan salinan suntingan anda, kemudian muatkan semula fail.",
     "contentSaveConflict": "Fail telah berubah di tempat lain. Simpan salinan suntingan anda, kemudian buka semula fail.",
     "desktopOnly": "Aplikasi desktop sahaja"

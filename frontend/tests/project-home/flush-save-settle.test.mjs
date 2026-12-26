@@ -12,6 +12,8 @@ import { createRelayExecutor } from '../../src/composables/zetaOfficeRelay.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
+import { storedZip } from '../_lib/stored-zip.mjs'
 
 const source = readFileSync(process.env.LIBRE_EDITOR_SOURCE || new URL('../../src/components/LibreOfficeEditor.vue', import.meta.url), 'utf8')
 const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</script>'))
@@ -21,8 +23,8 @@ const body = source.slice(source.indexOf('<script>') + 8, source.indexOf('</scri
 // guest(msg, emit): the fake editor page; emit(m) delivers a lo-relay message to the host asynchronously, in order.
 function makeVm(guest, extra = {}) {
   const options = new Function(...Object.keys(barriers), 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'getFileWriteUrl',
-    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', body)(...Object.values(barriers),
-    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout)
+    'stampApplication', 'documentStampApplication', 'observeLocalContentBackend', 'uni', 'setTimeout', 'exportHasLatestInput', body)(...Object.values(barriers),
+    null, null, null, id => '/upload/' + id, async (bytes) => bytes, async () => null, observeLocalContentBackend, { $emit() {} }, setTimeout, exportHasLatestInput)
   const subscribers = new Set()
   const queue = []
   let draining = false
@@ -268,4 +270,99 @@ test('B1: an upload that failed stays protected: a settled retry does not let ch
   assert.equal(await vm.retrySave(), false)
   assert.equal(await vm.retrySave(), false)
   assert.equal(await vm.prepareCheckpointRestore('r-failed-upload'), false)
+})
+
+// #2657 block 2 (owner rule): "saved" only when the latest input is read back from the saved bytes.
+const pptx = text => storedZip({ 'ppt/slides/slide1.xml': '<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>' + text + '</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>' })
+const hello = { kind: 'impress', slide: 0, texts: ['Hello'] }
+const exporting = (answers) => {
+  let n = 0
+  const guest = (msg, emit) => emit(result(msg, msg.action === 'export_document'
+    ? { success: true, ...answers[Math.min(n++, answers.length - 1)] } : { success: true, kind: 'impress', settled: true }))
+  guest.exports = () => n
+  return guest
+}
+
+test('owner floor: the export lacks the text typed last: one more export; it holds it now: saved', async () => {
+  const guest = exporting([{ bytes: pptx('Hel'), verify: hello }, { bytes: pptx('Hello'), verify: hello }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(guest.exports(), 2)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('owner floor: still missing after the second export: not reported saved, stays dirty, no third export', async () => {
+  const guest = exporting([{ bytes: pptx('Hel'), verify: hello }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(guest.exports(), 2)
+  assert.equal(vm.dirty, true)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  await new Promise(r => setTimeout(r, 50))
+  assert.equal(guest.exports(), 2, 'no export loop')
+})
+
+test('F2: after a missing first export, a second export with nothing to check is not taken as saved', async () => {
+  const guest = exporting([{ bytes: pptx('Hel'), verify: hello }, { bytes: pptx('Hello') }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+})
+
+test('F2: after a missing first export, a second export that cannot be read is not taken as saved', async () => {
+  const guest = exporting([{ bytes: pptx('Hel'), verify: hello }, { bytes: [1, 2, 3], verify: hello }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(vm.dirty, true)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+})
+
+test('F2: an export that cannot be read back: "could not confirm it was saved", never saved', async () => {
+  for (const answer of [{ bytes: [1, 2, 3], verify: hello }, { bytes: pptx('Hello'), verify: { kind: 'impress', unknown: true } }]) {
+    const vm = makeVm(exporting([answer]), { dirty: true })
+    assert.equal(await vm.flushSave(), false)
+    assert.equal(vm.dirty, true)
+    assert.equal(vm.saveStateText, 'editor.status.saveUnconfirmed')
+  }
+})
+
+test('F2: a missing part the bytes must have (no slide part): not saved', async () => {
+  const vm = makeVm(exporting([{ bytes: storedZip({ 'ppt/presentation.xml': '<p:presentation/>' }), verify: hello }]), { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+})
+
+test('F1: input still being typed in (pending): the bytes go out, the document stays dirty, no failure, autosave not paused', async () => {
+  let uploads = 0
+  const guest = exporting([{ bytes: pptx('Hel'), verify: { kind: 'impress', pending: true } }])
+  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(), uploadBytes: async () => { uploads++ } })
+  await vm.autoSave()
+  assert.equal(uploads, 1)
+  assert.equal(guest.exports(), 1, 'pending is not "missing": no second export')
+  assert.equal(vm.dirty, true)
+  assert.notEqual(vm.statusKey, 'saveFailed')
+  assert.ok(!vm._savePaused, 'the end of the edit is saved by the next autosave')
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  assert.notEqual(vm.saveStateText, 'editor.status.saveUnconfirmed')
+})
+
+test('a later positive read clears the warning', async () => {
+  const guest = exporting([{ bytes: pptx('Hel'), verify: hello }, { bytes: pptx('Hel'), verify: hello }, { bytes: pptx('Hello'), verify: hello }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(vm.latestUnsaved, false)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('F5 does not clear an unresolved content mismatch: a settled flush with nothing dirty keeps "not saved"', async () => {
+  const guest = exporting([{ bytes: pptx('Hel'), verify: hello }])
+  const vm = makeVm(guest, { dirty: true })
+  assert.equal(await vm.flushSave(), false)
+  vm.dirty = false
+  vm._savePaused = false
+  assert.equal(await vm.flushSave(), true, 'nothing to save')
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
 })

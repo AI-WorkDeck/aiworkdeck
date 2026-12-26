@@ -4758,6 +4758,7 @@ function impressSaveStateFor() {
 // typed on, so the next save reads every slide (execCommand, structure_changed).
 function noteImpressStructureChanged() {
   impressSaveStateFor();
+  if (lastEdited && lastEdited.kind === 'impress') lastEdited = null; // its position no longer names the slide
   if (impressTypedPages.size || impressEditSaved) impressTypedAll = true;
 }
 function currentSlideIndex0() {
@@ -4767,6 +4768,73 @@ function noteImpressTyping() {
   impressSaveStateFor();
   const i = currentSlideIndex0();
   if (i >= 0) impressTypedPages.add(i);
+  lastEdited = i >= 0 ? { model: xModel, kind: 'impress', slide: i } : null;
+}
+// The place typed into last (a slide, a cell): after a save the host reads it back from the saved bytes
+// (savedInputCheck.js, #2657 block 2).
+let lastEdited = null;
+function noteCalcTyping() {
+  try {
+    const sheet = ctrl.getActiveSheet();
+    const sel = ctrl.getSelection();
+    let a = null;
+    if (sel && typeof sel.getCellAddress === 'function') a = sel.getCellAddress();
+    let idx = -1;
+    try { const n = String(sheet.getName()); const names = xModel.getSheets().getElementNames(); idx = names.indexOf(n); } catch (e) {}
+    lastEdited = a && idx >= 0 ? { model: xModel, kind: 'calc', sheet: idx, col: a.Column, row: a.Row } : null;
+    releaseUno(sel, sheet);
+  } catch (e) { lastEdited = null; }
+}
+// A Calc cell being typed into (not yet committed): soft hyphens can be inserted only in cell edit mode.
+function calcCellEditing() {
+  if (!isCalcDoc()) return false;
+  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return !!(st && st.enabled); } catch (e) { return false; }
+}
+// What the saved bytes must hold for the place typed into last, read from the model after the export.
+// null: nothing typed (or slides moved since): nothing to check.
+// { pending }: input not handed to the model yet (a PPT text still being edited, a Calc cell still being typed into):
+// the save cannot hold it; the host keeps the document dirty, and the end of the edit reports a change.
+// { unknown }: typed, but the model could not be read: the host cannot confirm the save.
+function lastEditedExpectation() {
+  const le = lastEdited;
+  if (!le || le.model !== xModel) return null;
+  try {
+    if (le.kind === 'impress') {
+      if (!isImpressDoc()) return null;
+      if (impressTextEditing()) { impressEditSaved = true; return { kind: 'impress', pending: true }; }
+      // every shape's text as it is, one entry a shape (empty ones left out); compared shape by shape
+      const texts = readSlideShapeTexts([le.slide]).filter(function (t) { return typeof t === 'string' && t !== ''; });
+      return { kind: 'impress', slide: le.slide, texts: texts };
+    }
+    if (le.kind === 'calc') {
+      if (!isCalcDoc()) return null;
+      if (calcCellEditing()) return { kind: 'calc', pending: true };
+      const sheets = xModel.getSheets();
+      const sheet = sheets.getByIndex(le.sheet);
+      const cell = sheet.getCellByPosition(le.col, le.row);
+      const type = unoEnumVal(cell.getType());
+      const T = css.table.CellContentType;
+      const out = { kind: 'calc', sheet: le.sheet, cell: colLetterOf(le.col) + (le.row + 1) };
+      if (enumEq(type, T.VALUE)) out.value = Number(cell.getValue());
+      else if (enumEq(type, T.TEXT)) out.text = String(cell.getString());
+      else if (enumEq(type, T.EMPTY)) out.empty = true;
+      else if (enumEq(type, T.FORMULA)) {
+        out.formula = String(cell.getFormula());
+        let err = 0; try { err = cell.getError(); } catch (e) {}
+        if (!err) {
+          let isValue = false;
+          try {
+            const FR_VALUE = (css.sheet && css.sheet.FormulaResult && css.sheet.FormulaResult.VALUE != null) ? css.sheet.FormulaResult.VALUE : 1;
+            isValue = unoEnumVal(cell.getPropertyValue('FormulaResultType')) === unoEnumVal(FR_VALUE);
+          } catch (e) {}
+          if (isValue) out.value = Number(cell.getValue()); else out.text = String(cell.getString());
+        }
+      } else out.unknown = true;
+      releaseUno(cell, sheet, sheets);
+      return out;
+    }
+  } catch (e) { log('lastEditedExpectation: ' + errStr(e)); return { kind: le.kind, unknown: true }; }
+  return null;
 }
 // One read of every shape's text on the given slides.
 function readSlideShapeTexts(indexes) {
@@ -4883,6 +4951,7 @@ function postNativeKeys(keys) {
   }
   nativeKeysPending = true;
   if (isImpressDoc()) noteImpressTyping();
+  else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
   // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
   // text box, another cell) or a command right behind could be handled first and the last key went nowhere
   // (headless r16: "HelloNo" saved for "HelloNow"). Measured about 2-5 ms a key.
@@ -10409,6 +10478,7 @@ const EXEC = {
       exportInFlight = false;
     }
     impressSaveDone(typedTexts);
+    const verify = Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0 ? lastEditedExpectation() : null;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
     let u8 = new Uint8Array(total);
@@ -10416,7 +10486,7 @@ const EXEC = {
     for (const c of chunks) { u8.set(c, off); off += c.length; }
     const done = function (bytes) {
       log('export_document: 已导出「' + name + '」/ exported (' + bytes.length + ' bytes, filter=' + (filter || 'auto') + ')');
-      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {});
+      return Object.assign({ success: true, name: name, size: bytes.length, bytes: bytes, editSession: edit.editSession, editGen: edit.editGen }, revisionsHiddenInSettings ? { revisionsHiddenInSettings: true } : {}, verify ? { verify: verify } : {});
     };
     let changes = null;
     if (ext === 'docx' && (statedDocx || Object.keys(standInScriptFonts).length)) {

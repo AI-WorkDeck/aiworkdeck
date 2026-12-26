@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { preflight, startServer, launchBrowser, loadPuppeteer, openEditor, here } from './_boot.mjs'
+import { exportHasLatestInput } from '../../src/utils/savedInputCheck.js'
 const TEMPLATE = path.resolve(here, '../../../backend/src/main/resources/new-document/blank-a4.xlsx')
 const WORKER = process.env.PPT_SAVE_WORKER || path.resolve(here, '../../src/zetaoffice/public/office_thread.js')
 preflight([['blank-a4.xlsx', TEMPLATE], ['office_thread.js', WORKER]])
@@ -74,9 +75,19 @@ try {
   const B3 = [125, 66], D6 = [250, 126]
   let snapId = 0, disk = null
   const dirty = async () => { const b = await exec('debug_save_books'); return b.posts > b.snapPosts }
+  // each save is checked the way LibreOfficeEditor.saveDocument does (savedInputCheck.js): a healthy save must read the
+  // value typed last back positively; "could not confirm" (null) counts as a failure too
+  let verified = 0, pendingSaves = 0
   const save = async () => {
-    disk = await page.evaluate(id => window.__loExecutor.executeCommand('export_document', { name: 'Book.xlsx', saveSnapshotId: id })
-      .then(r => { if (!r.success) throw Error(JSON.stringify(r)); return Array.from(r.bytes) }), ++snapId)
+    const r = await page.evaluate(id => window.__loExecutor.executeCommand('export_document', { name: 'Book.xlsx', saveSnapshotId: id })
+      .then(r => { if (!r.success) throw Error(JSON.stringify(r)); return { bytes: Array.from(r.bytes), verify: r.verify || null } }), ++snapId)
+    disk = r.bytes
+    if (r.verify && r.verify.pending) pendingSaves++
+    else if (r.verify) {
+      verified++
+      const has = await exportHasLatestInput(new Uint8Array(disk), r.verify)
+      if (has !== true) results.push(['save check did not read the latest input back (' + has + '): ' + JSON.stringify(r.verify) + ' B3=' + JSON.stringify(cellValue(disk, 'B3')), false])
+    }
   }
   // Cmd+S on a dirty editor exports straight away; a clean one settles first (LibreOfficeEditor.runFlush)
   const saveIfDirty = async () => {
@@ -127,5 +138,5 @@ try {
     for (const [name, run] of Object.entries(cases)) { console.log('-- ' + name + ' round ' + round); await run() }
   const failed = results.filter(r => !r[1])
   assert.equal(failed.length, 0, failed.length + ' of ' + results.length + ' checks failed:\n' + failed.map(f => f[0] + ': ' + JSON.stringify(f[2]) + ' want ' + JSON.stringify(f[3])).join('\n'))
-  console.log('PASS Excel cell typing reaches the saved file after leaving the cell (' + results.length + ' checks)')
+  console.log('PASS Excel cell typing reaches the saved file after leaving the cell (' + results.length + ' checks, ' + verified + ' saves read back by savedInputCheck, ' + pendingSaves + ' pending)')
 } finally { await browser.close(); await new Promise(r => server.close(r)) }

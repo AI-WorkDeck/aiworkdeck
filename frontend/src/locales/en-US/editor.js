@@ -145,6 +145,7 @@ export default {
     localVersionSaveBusy: 'Version history is busy; the save result is unconfirmed. Please retry shortly.',
     saveRetryScheduled: 'Save failed; retrying automatically in {seconds}s',
     latestUnsaved: 'Your latest changes are not saved yet',
+    saveUnconfirmed: 'Could not confirm that your latest changes were saved',
     contentSaveReloadRequired: 'The earlier save was stopped. Save a copy of your edits, then reload the file.',
     contentSaveConflict: 'The file changed elsewhere. Save a copy of your edits, then reopen the file.',
     desktopOnly: 'Desktop app only',

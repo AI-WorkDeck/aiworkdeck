@@ -143,6 +143,7 @@ export default {
     "localVersionSaveBusy": "Versiegeschiedenis is bezet; het opslagresultaat is nog niet bevestigd. Probeer het zo opnieuw.",
     "saveRetryScheduled": "Opslaan mislukt; automatisch opnieuw over {seconds} s",
     "latestUnsaved": "Je laatste wijzigingen zijn nog niet opgeslagen",
+    "saveUnconfirmed": "Kan niet bevestigen dat je laatste wijzigingen zijn opgeslagen",
     "contentSaveReloadRequired": "Het eerdere opslaan is gestopt. Sla eerst een kopie van uw bewerkingen op en laad het bestand daarna opnieuw.",
     "contentSaveConflict": "Het bestand is elders gewijzigd. Sla eerst een kopie van uw bewerkingen op en open het bestand daarna opnieuw.",
     "desktopOnly": "Alleen in de desktop-app"

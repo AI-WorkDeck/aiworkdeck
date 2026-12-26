@@ -143,6 +143,7 @@ export default {
     "localVersionSaveBusy": "Versionsverlauf ist beschäftigt; das Speicherergebnis ist noch unbestätigt. Bitte versuchen Sie es gleich erneut.",
     "saveRetryScheduled": "Speichern fehlgeschlagen; neuer Versuch automatisch in {seconds} s",
     "latestUnsaved": "Ihre letzten Änderungen sind noch nicht gespeichert",
+    "saveUnconfirmed": "Es konnte nicht bestätigt werden, dass Ihre letzten Änderungen gespeichert wurden",
     "contentSaveReloadRequired": "Der vorherige Speichervorgang wurde gestoppt. Speichern Sie eine Kopie Ihrer Änderungen und laden Sie die Datei anschließend neu.",
     "contentSaveConflict": "Die Datei wurde an anderer Stelle geändert. Speichern Sie eine Kopie Ihrer Änderungen und öffnen Sie die Datei anschließend erneut.",
     "desktopOnly": "Nur in der Desktop-App verfügbar"

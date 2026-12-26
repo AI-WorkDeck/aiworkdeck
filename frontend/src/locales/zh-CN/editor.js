@@ -149,6 +149,7 @@ export default {
     localVersionSaveBusy: '正在整理版本，保存结果待确认，请稍后重试',
     saveRetryScheduled: '保存失败，{seconds} 秒后自动重试',
     latestUnsaved: '刚改的内容还没有保存',
+    saveUnconfirmed: '无法确认刚改的内容已经保存',
     contentSaveReloadRequired: '旧保存已停止，请先另存当前改动，再重新加载文件',
     contentSaveConflict: '文件已在别处更新，请先另存当前改动，再重新打开',
     desktopOnly: '仅桌面版可用',

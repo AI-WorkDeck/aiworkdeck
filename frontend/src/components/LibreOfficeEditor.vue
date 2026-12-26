@@ -306,6 +306,7 @@ let slidePreviewCacheInstance = null
 const slidePreviewCache = () => slidePreviewCacheInstance || (slidePreviewCacheInstance = createSlidePreviewCache())
 import { isEnglish, getAppLanguage } from '@/utils/appLanguage.js'
 import { stampApplication } from '@/utils/docxAppProps.js'
+import { exportHasLatestInput } from '@/utils/savedInputCheck.js'
 import { documentStampApplication } from '@/utils/documentGeneratorSetting.js'
 import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
@@ -447,6 +448,8 @@ export default {
       // #2657: the last save could not be shown to hold the latest input (the engine did not confirm it applied the
       // input, or a composition did not commit). Shown instead of "saved" until a save or a settled retry succeeds.
       latestUnsaved: false,
+      // #2657 block 2: the last save could not be read back (the bytes could not be compared): never shown as saved.
+      saveUnconfirmed: false,
       // Round-9 #7b: 记录本次打开后是否已有用户/AI 编辑（autosave 会清 dirty，不能仅靠 !dirty 抑制内联审校浮球）
       editedThisSession: false,
       chromeInitialized: false,
@@ -619,6 +622,7 @@ export default {
       if (this.localContentSaveText) return this.localContentSaveText
       if (this.statusKey === 'saveFailed' && this.saveRetryDelaySec > 0) return this.$t('editor.status.saveRetryScheduled', { seconds: this.saveRetryDelaySec })
       if (this.statusKey === 'saveFailed' && this.latestUnsaved) return this.$t('editor.status.latestUnsaved')
+      if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
       if (this.statusKey === 'saveFailed' && this.versionSaveBusy) return this.$t('editor.status.versionSaveBusy')
       if (this.statusKey === 'saveFailed' && this.backendSaveRetryReady()) return this.$t('workbench.backendHealth.saveRetryReady')
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
@@ -3403,6 +3407,11 @@ export default {
       this.dirty = false
       this._dirtySince = 0
       const ok = await this.saveDocument({ trackSnapshot: true })
+      if (!ok && !this._saveDiscarded && this._savePending) {
+        // #2657: input still being typed in: stays dirty, saved again when the edit ends (that reports a change)
+        this.dirty = true
+        return
+      }
       if (!ok && !this._saveDiscarded) {
         // 失败后停掉打字防抖的排程，改由 armSaveRetry 按退避重试（只对安全的失败类别）；
         // 引擎超时要先等在途导出结清，不能每 15 秒再堆一笔导出。
@@ -3492,6 +3501,19 @@ export default {
       this.latestUnsaved = true
       if (this.statusKey === 'ready' || this.statusKey === 'saving') this.statusKey = 'saveFailed'
     },
+    // #2657 block 2: the save could not be read back: "could not confirm it was saved", never "saved".
+    markSaveUnconfirmed() {
+      this.saveUnconfirmed = true
+      if (this.statusKey === 'ready' || this.statusKey === 'saving') this.statusKey = 'saveFailed'
+    },
+    // Reads the latest input back from exported bytes: 'ok' | 'missing' | 'unknown' | 'pending' | 'none' (nothing to
+    // check: no verify, e.g. nothing typed, or a Word document).
+    async savedInputCheck(bytes, verify) {
+      if (!verify) return 'none'
+      if (verify.pending) return 'pending'
+      const has = await exportHasLatestInput(bytes, verify)
+      return has === true ? 'ok' : has === false ? 'missing' : 'unknown'
+    },
     // Flush before unmount. 关闭方可给等待预算；超时返回 false，不自动丢文档。
     // final (closing the tab, quitting, leaving): the engine's input is settled and a PPT text edit ended even when the
     // editor is already dirty (#2657 R1), and a final caller never settles for an ordinary flush already running: its
@@ -3539,6 +3561,7 @@ export default {
         this.dirty = false
         this._dirtySince = 0
         const ok = await this.saveDocument({ trackSnapshot: true })
+        if (!ok && !this._saveDiscarded && this._savePending) { this.dirty = true; return false }
         if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
         if (!ok || this.dirty) return false
       }
@@ -3546,7 +3569,7 @@ export default {
       if (this._saveDiscarded) return false
       // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
       // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved
-      if (this.latestUnsaved && !this.dirty && !this.saving) {
+      if (this.latestUnsaved && !this._latestMismatch && !this.dirty && !this.saving) {
         this.latestUnsaved = false
         if (this.statusKey === 'saveFailed') this.statusKey = 'ready'
       }
@@ -3654,6 +3677,7 @@ export default {
       this._dirtySince = 0
     },
     async saveDocument({ trackSnapshot = false } = {}) {
+      this._savePending = false
       const f = this.file
       if (!f || !this.executor || this.saving || this._saveDiscarded || this._pendingReload) return false
       // 带密码的旧格式只读（O14b），Office 97 之前的格式同样只读（B10）：不写回原文件，修改走「另存为副本」
@@ -3735,6 +3759,20 @@ export default {
           return { res, bytes }
         }
         let { res, bytes: u8 } = await exportOnce()
+        // #2657 block 2 (owner rule): "saved" only when the latest input is read back from the bytes. Missing: export
+        // once more. Once an export was found missing, only a later positive read clears it (_latestMismatch): a
+        // second export without anything to check, or one that cannot be read, does not.
+        let check = await this.savedInputCheck(u8, res.verify)
+        if (check === 'missing') {
+          this._latestMismatch = true
+          this.appendLog('save check: the latest input is missing from the export; exporting again')
+          if (this._reloading || this._saveDiscarded) return false
+          ;({ res, bytes: u8 } = await exportOnce())
+          check = await this.savedInputCheck(u8, res.verify)
+        }
+        if (check === 'ok') this._latestMismatch = false
+        else if (this._latestMismatch && check !== 'pending') check = 'missing'
+        if (check !== 'ok' && check !== 'none') this.appendLog('save check: ' + check)
         // dev-board#2262: the loaded document's session and edit generation at export — what these bytes contain.
         // Sent with the upload so the backend can tell whether this save covers the AI's last write.
         const edit = typeof res.editSession === 'string' && res.editSession && Number.isSafeInteger(res.editGen) && res.editGen >= 0
@@ -3819,6 +3857,15 @@ export default {
         this._exportUnsettled = false
         this.statusKey = prevStatusKey
         this.latestUnsaved = false
+        this.saveUnconfirmed = false
+        if (check === 'pending') {
+          // input not handed to the model yet (a PPT text or a Calc cell still being typed in): the bytes went out, the
+          // document stays dirty; the end of the edit reports a change and the next save reads it back
+          this._savePending = true
+          return false
+        }
+        if (check === 'missing') { this.markLatestUnsaved(); return false }
+        if (check === 'unknown') { this.markSaveUnconfirmed(); return false }
         // 这一笔落到后端之后才会被防抖的 commitNow 收成一版——溯源等它一会儿再重拉。
         this.scheduleProvenanceReload()
         return true
