@@ -326,6 +326,13 @@
             <artifactId>batik-codec</artifactId>
             <version>1.17</version>
         </dependency>
+
+        <!-- Anthropic official Java SDK for the user's own Claude API account (dev-board#2863). -->
+        <dependency>
+            <groupId>com.anthropic</groupId>
+            <artifactId>anthropic-java</artifactId>
+            <version>3.27.0</version>
+        </dependency>
     </dependencies>
 
     <repositories>
