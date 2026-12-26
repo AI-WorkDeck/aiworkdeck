@@ -6,6 +6,9 @@ package com.checkba.service.ai.own;
 import com.anthropic.client.AnthropicClient;
 import com.anthropic.client.okhttp.AnthropicOkHttpClient;
 import com.anthropic.core.JsonValue;
+import com.anthropic.core.http.Headers;
+import com.anthropic.core.http.HttpResponse;
+import com.anthropic.core.http.Interceptor;
 import com.anthropic.core.http.StreamResponse;
 import com.anthropic.errors.AnthropicServiceException;
 import com.anthropic.models.beta.AnthropicBeta;
@@ -14,6 +17,7 @@ import com.anthropic.models.beta.messages.BetaCacheControlEphemeral;
 import com.anthropic.models.beta.messages.BetaContentBlockParam;
 import com.anthropic.models.beta.messages.BetaImageBlockParam;
 import com.anthropic.models.beta.messages.BetaMessageParam;
+import com.anthropic.models.beta.messages.BetaOutputConfig;
 import com.anthropic.models.beta.messages.BetaRawContentBlockDelta;
 import com.anthropic.models.beta.messages.BetaRawContentBlockDeltaEvent;
 import com.anthropic.models.beta.messages.BetaRawContentBlockStartEvent;
@@ -55,21 +59,26 @@ import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.StreamingResponseHandler;
-import dev.langchain4j.model.chat.request.json.JsonSchemaElementHelper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.model.output.TokenUsage;
 
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -98,12 +107,14 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class ClaudeStreamingChatModel implements CancellableStreamingChatModel {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final long DEFAULT_MAX_TOKENS = 16_384L;
-    private static final long ONE_SHOT_MAX_TOKENS = 4_096L;
-    private static final int MAX_CACHED_THINKING = 1024;
+    private static final long DEFAULT_MAX_TOKENS = 64_000L;
+    private static final long ONE_SHOT_MAX_TOKENS = 16_000L;
+    private static final long SMALL_THINKING_HEADROOM = 8_192L;
+    private static final int MAX_CACHED_TURNS = 1024;
 
     private static final ExecutorService STREAM_EXECUTOR = createDaemonExecutor("claude-stream");
     private static final ExecutorService HTTP_DISPATCHER = createDaemonExecutor("claude-okhttp");
+    private static final ThreadLocal<Runnable> ACTIVE_KEEP_ALIVE = new ThreadLocal<>();
 
     private static ExecutorService createDaemonExecutor(String prefix) {
         AtomicInteger n = new AtomicInteger();
@@ -117,11 +128,12 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 });
     }
 
-    private sealed interface SavedThinkingBlock permits SavedThinking, SavedRedactedThinking {
+    private sealed interface SavedTurnBlock
+            permits SavedThinking, SavedRedactedThinking, SavedText, SavedToolUse {
         BetaContentBlockParam toParam();
     }
 
-    private record SavedThinking(String thinking, String signature) implements SavedThinkingBlock {
+    private record SavedThinking(String thinking, String signature) implements SavedTurnBlock {
         @Override
         public BetaContentBlockParam toParam() {
             return BetaContentBlockParam.ofThinking(
@@ -132,7 +144,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         }
     }
 
-    private record SavedRedactedThinking(String data) implements SavedThinkingBlock {
+    private record SavedRedactedThinking(String data) implements SavedTurnBlock {
         @Override
         public BetaContentBlockParam toParam() {
             return BetaContentBlockParam.ofRedactedThinking(
@@ -142,11 +154,31 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         }
     }
 
-    private static final Map<String, List<SavedThinkingBlock>> THINKING_CACHE = Collections.synchronizedMap(
+    private record SavedText(String text) implements SavedTurnBlock {
+        @Override
+        public BetaContentBlockParam toParam() {
+            return BetaContentBlockParam.ofText(
+                    BetaTextBlockParam.builder()
+                            .text(text)
+                            .build());
+        }
+    }
+
+    private record SavedToolUse(String id, String name, String argumentsJson) implements SavedTurnBlock {
+        @Override
+        public BetaContentBlockParam toParam() {
+            return BetaContentBlockParam.ofToolUse(encodeToolUse(id, name, argumentsJson));
+        }
+    }
+
+    private record SavedAssistantTurn(Set<String> toolUseIds, List<SavedTurnBlock> blocks) {
+    }
+
+    private static final Map<String, SavedAssistantTurn> TURN_CACHE = Collections.synchronizedMap(
             new LinkedHashMap<>(256, 0.75f, true) {
                 @Override
-                protected boolean removeEldestEntry(Map.Entry<String, List<SavedThinkingBlock>> eldest) {
-                    return size() > MAX_CACHED_THINKING;
+                protected boolean removeEldestEntry(Map.Entry<String, SavedAssistantTurn> eldest) {
+                    return size() > MAX_CACHED_TURNS;
                 }
             });
 
@@ -163,11 +195,89 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 .apiKey(apiKey == null ? "" : apiKey)
                 .maxRetries(0)
                 .timeout(t)
-                .dispatcherExecutorService(HTTP_DISPATCHER);
+                .dispatcherExecutorService(HTTP_DISPATCHER)
+                .addInterceptor(createStreamInterceptor());
         if (baseUrl != null && !baseUrl.isBlank()) {
             builder.baseUrl(baseUrl.trim());
         }
         this.client = builder.build();
+    }
+
+    private static Interceptor createStreamInterceptor() {
+        return Interceptor.syncOnly((next, request, options) -> {
+            HttpResponse response = next.execute(request, options);
+            if (response.statusCode() == 200) {
+                String contentType = firstHeaderIgnoreCase(response.headers(), "Content-Type");
+                if (isJsonContentType(contentType)) {
+                    String rawBody;
+                    try (InputStream in = response.body()) {
+                        rawBody = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+                    } catch (IOException e) {
+                        Throwable translated = OwnAiException.translate(OwnAiProvider.CLAUDE, e);
+                        if (translated instanceof RuntimeException re) throw re;
+                        throw new OwnAiException(OwnAiProvider.CLAUDE, OwnAiException.Reason.UNREACHABLE);
+                    } finally {
+                        response.close();
+                    }
+                    throw OwnAiException.fromStreamErrorPayload(OwnAiProvider.CLAUDE, rawBody);
+                }
+                Runnable keepAlive = ACTIVE_KEEP_ALIVE.get();
+                if (keepAlive != null) {
+                    return new KeepAliveHttpResponse(response, keepAlive);
+                }
+            }
+            return response;
+        });
+    }
+
+    private static String firstHeaderIgnoreCase(Headers headers, String name) {
+        if (headers == null) return "";
+        for (String hName : headers.names()) {
+            if (name.equalsIgnoreCase(hName)) {
+                List<String> vals = headers.values(hName);
+                if (vals != null && !vals.isEmpty()) return vals.get(0);
+            }
+        }
+        return "";
+    }
+
+    private static boolean isJsonContentType(String contentType) {
+        if (contentType == null) return false;
+        String lower = contentType.toLowerCase(Locale.ROOT);
+        return lower.contains("application/json") && !lower.contains("text/event-stream");
+    }
+
+    /**
+     * Wraps the raw HTTP response stream so SSE {@code event: ping} packets (which Anthropic SDK's
+     * {@code SseHandler} consumes internally without emitting to callers) still fire {@code onKeepAlive()}.
+     */
+    private static final class KeepAliveHttpResponse implements HttpResponse {
+        private final HttpResponse delegate;
+        private final InputStream wrappedBody;
+
+        KeepAliveHttpResponse(HttpResponse delegate, Runnable keepAlive) {
+            this.delegate = delegate;
+            this.wrappedBody = new FilterInputStream(delegate.body()) {
+                @Override
+                public int read() throws IOException {
+                    int b = super.read();
+                    if (b >= 0) keepAlive.run();
+                    return b;
+                }
+
+                @Override
+                public int read(byte[] b, int off, int len) throws IOException {
+                    int n = super.read(b, off, len);
+                    if (n > 0) keepAlive.run();
+                    return n;
+                }
+            };
+        }
+
+        @Override public int statusCode() { return delegate.statusCode(); }
+        @Override public Headers headers() { return delegate.headers(); }
+        @Override public InputStream body() { return wrappedBody; }
+        @Override public void close() { delegate.close(); }
     }
 
     @Override
@@ -246,6 +356,13 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             }
             ReasoningStreamingHandler reasoningHandler = handler instanceof ReasoningStreamingHandler rh ? rh : null;
             StreamAccumulator acc = new StreamAccumulator(handler, reasoningHandler);
+            if (reasoningHandler != null) {
+                ACTIVE_KEEP_ALIVE.set(() -> {
+                    if (!cancelled.get() && !settled.get()) {
+                        reasoningHandler.onKeepAlive();
+                    }
+                });
+            }
             try (StreamResponse<BetaRawMessageStreamEvent> stream = client.beta().messages().createStreaming(params)) {
                 activeStream.set(stream);
                 if (cancelled.get()) {
@@ -272,6 +389,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 }
                 return;
             } finally {
+                ACTIVE_KEEP_ALIVE.remove();
                 activeStream.set(null);
                 workerThread.set(null);
                 Thread.interrupted(); // clear interrupt status before returning thread to pool
@@ -282,7 +400,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 return;
             }
             if (!settled.compareAndSet(false, true)) return;
-            acc.finish(this::recordThinking);
+            acc.finish(this::recordTurn);
         });
 
         return () -> {
@@ -305,24 +423,53 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         }
     }
 
+    private static boolean isHaikuModel(String model) {
+        return model != null && model.toLowerCase(Locale.ROOT).contains("haiku");
+    }
+
+    private static long maxTokensCapFor(String model) {
+        if (model != null && model.toLowerCase(Locale.ROOT).contains("opus")) {
+            return 128_000L;
+        }
+        return 64_000L;
+    }
+
     private MessageCreateParams buildParams(List<ChatMessage> messages, List<ToolSpecification> toolSpecifications,
                                             Integer maxOutputTokens, String consultToolChoice) {
+        boolean smallRequest = oneShot || maxOutputTokens != null;
+        boolean haiku = isHaikuModel(modelName);
+        long modelCap = maxTokensCapFor(modelName);
+        long requestedMaxTokens;
+        if (maxOutputTokens != null) {
+            long base = Math.max(1L, maxOutputTokens.longValue());
+            requestedMaxTokens = haiku ? base : base + SMALL_THINKING_HEADROOM;
+        } else {
+            requestedMaxTokens = oneShot ? ONE_SHOT_MAX_TOKENS : DEFAULT_MAX_TOKENS;
+        }
+        long effectiveMaxTokens = Math.min(modelCap, requestedMaxTokens);
+
         MessageCreateParams.Builder builder = MessageCreateParams.builder()
                 .model(modelName)
-                .maxTokens(maxOutputTokens != null ? maxOutputTokens.longValue()
-                        : (oneShot ? ONE_SHOT_MAX_TOKENS : DEFAULT_MAX_TOKENS));
+                .maxTokens(effectiveMaxTokens);
 
-        // Thinking: adaptive + drop_block on normal turns; disabled on one-shot or capped turns.
+        // Thinking: Opus/Sonnet reject thinking=disabled, so always use adaptive + display=summarized + drop_block,
+        // adding output_config.effort=low on small/capped requests. Haiku 5.5 keeps thinking=disabled.
         // Never send temperature, top_p, top_k, or thinking budget.
-        if (!oneShot && maxOutputTokens == null) {
+        if (haiku) {
+            builder.thinking(BetaThinkingConfigDisabled.builder().build());
+        } else {
             builder.addBeta(AnthropicBeta.THINKING_BINDING_CONTROLS_2026_08_01);
             builder.thinking(BetaThinkingConfigAdaptive.builder()
+                    .display(BetaThinkingConfigAdaptive.Display.SUMMARIZED)
                     .blockBinding(BetaThinkingBlockBinding.builder()
                             .prefixMismatchBehavior(BetaThinkingPrefixMismatchBehavior.DROP_BLOCK)
                             .build())
                     .build());
-        } else {
-            builder.thinking(BetaThinkingConfigDisabled.builder().build());
+            if (smallRequest) {
+                builder.outputConfig(BetaOutputConfig.builder()
+                        .effort(BetaOutputConfig.Effort.LOW)
+                        .build());
+            }
         }
 
         // System blocks split on SYSTEM_VOLATILE_SEPARATOR; separator never transmitted.
@@ -338,10 +485,11 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         }
 
         // Tools: never force a specific tool; only honor "none" when consult round forbids tool use.
+        boolean streamingTools = !smallRequest;
         if (toolSpecifications != null && !toolSpecifications.isEmpty()) {
             List<BetaToolUnion> tools = new ArrayList<>(toolSpecifications.size());
             for (ToolSpecification spec : toolSpecifications) {
-                tools.add(BetaToolUnion.ofBetaTool(encodeTool(spec)));
+                tools.add(BetaToolUnion.ofBetaTool(encodeTool(spec, streamingTools)));
             }
             builder.tools(tools);
             if ("none".equals(consultToolChoice)) {
@@ -394,7 +542,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 role = "user";
                 if (um.contents() != null) {
                     for (Content c : um.contents()) {
-                        if (c instanceof TextContent tc && tc.text() != null && !tc.text().isEmpty()) {
+                        if (c instanceof TextContent tc && tc.text() != null && !tc.text().isBlank()) {
                             blocks.add(BetaContentBlockParam.ofText(
                                     BetaTextBlockParam.builder().text(tc.text()).build()));
                         } else if (c instanceof ImageContent ic) {
@@ -403,9 +551,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                         }
                     }
                 }
-                if (blocks.isEmpty()) {
-                    blocks.add(BetaContentBlockParam.ofText(BetaTextBlockParam.builder().text("").build()));
-                }
+                if (blocks.isEmpty()) continue;
             } else if (msg instanceof ToolExecutionResultMessage tr) {
                 role = "user";
                 blocks.add(BetaContentBlockParam.ofToolResult(
@@ -415,19 +561,20 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                                 .build()));
             } else if (msg instanceof AiMessage ai) {
                 role = "assistant";
-                List<SavedThinkingBlock> cachedThinking = lookupThinking(ai);
-                if (cachedThinking != null) {
-                    for (SavedThinkingBlock tb : cachedThinking) {
-                        blocks.add(tb.toParam());
+                SavedAssistantTurn cachedTurn = lookupTurn(ai);
+                if (cachedTurn != null) {
+                    for (SavedTurnBlock block : cachedTurn.blocks()) {
+                        blocks.add(block.toParam());
                     }
-                }
-                if (ai.text() != null && !ai.text().isEmpty()) {
-                    blocks.add(BetaContentBlockParam.ofText(
-                            BetaTextBlockParam.builder().text(ai.text()).build()));
-                }
-                if (ai.hasToolExecutionRequests()) {
-                    for (ToolExecutionRequest req : ai.toolExecutionRequests()) {
-                        blocks.add(BetaContentBlockParam.ofToolUse(encodeToolUse(req)));
+                } else {
+                    if (ai.text() != null && !ai.text().isBlank()) {
+                        blocks.add(BetaContentBlockParam.ofText(
+                                BetaTextBlockParam.builder().text(ai.text()).build()));
+                    }
+                    if (ai.hasToolExecutionRequests()) {
+                        for (ToolExecutionRequest req : ai.toolExecutionRequests()) {
+                            blocks.add(BetaContentBlockParam.ofToolUse(encodeToolUse(req)));
+                        }
                     }
                 }
                 if (blocks.isEmpty()) continue;
@@ -482,10 +629,14 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
     }
 
     private static BetaToolUseBlockParam encodeToolUse(ToolExecutionRequest req) {
+        return encodeToolUse(req.id(), req.name(), req.arguments());
+    }
+
+    private static BetaToolUseBlockParam encodeToolUse(String id, String name, String argumentsJson) {
         BetaToolUseBlockParam.Input.Builder inputBuilder = BetaToolUseBlockParam.Input.builder();
-        if (req.arguments() != null && !req.arguments().isBlank()) {
+        if (argumentsJson != null && !argumentsJson.isBlank()) {
             try {
-                JsonNode node = JSON.readTree(req.arguments());
+                JsonNode node = JSON.readTree(argumentsJson);
                 if (node != null && node.isObject()) {
                     node.fields().forEachRemaining(e ->
                             inputBuilder.putAdditionalProperty(e.getKey(), JsonValue.fromJsonNode(e.getValue())));
@@ -495,17 +646,14 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             }
         }
         return BetaToolUseBlockParam.builder()
-                .id(req.id() == null ? "" : req.id())
-                .name(req.name() == null ? "" : req.name())
+                .id(id == null ? "" : id)
+                .name(name == null ? "" : name)
                 .input(inputBuilder.build())
                 .build();
     }
 
-    @SuppressWarnings("unchecked")
-    private static BetaTool encodeTool(ToolSpecification spec) {
-        Map<String, Object> schemaMap = spec.parameters() == null
-                ? new LinkedHashMap<>()
-                : new LinkedHashMap<>(JsonSchemaElementHelper.toMap(spec.parameters()));
+    private static BetaTool encodeTool(ToolSpecification spec, boolean streamingTools) {
+        Map<String, Object> schemaMap = OwnAiToolArgs.toSchemaMap(spec.parameters());
         BetaTool.InputSchema.Builder schemaBuilder = BetaTool.InputSchema.builder();
         BetaTool.InputSchema.Properties.Builder propsBuilder = BetaTool.InputSchema.Properties.builder();
         Object propsObj = schemaMap.get("properties");
@@ -521,39 +669,56 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             for (Object item : reqList) required.add(String.valueOf(item));
             schemaBuilder.required(required);
         }
+        for (Map.Entry<String, Object> entry : schemaMap.entrySet()) {
+            String key = entry.getKey();
+            if ("type".equals(key) || "properties".equals(key) || "required".equals(key)) continue;
+            if (entry.getValue() != null) {
+                schemaBuilder.putAdditionalProperty(key, JsonValue.from(entry.getValue()));
+            }
+        }
         BetaTool.Builder toolBuilder = BetaTool.builder()
                 .name(spec.name())
                 .inputSchema(schemaBuilder.build());
         if (spec.description() != null && !spec.description().isBlank()) {
             toolBuilder.description(spec.description());
         }
+        if (streamingTools) {
+            toolBuilder.eagerInputStreaming(true);
+        }
         return toolBuilder.build();
     }
 
-    private String cacheKey(String toolUseId) {
-        return endpointKey + "\0" + modelName + "\0" + toolUseId;
+    private static Set<String> extractToolIds(List<ToolExecutionRequest> requests) {
+        Set<String> ids = new TreeSet<>();
+        if (requests == null) return ids;
+        for (ToolExecutionRequest req : requests) {
+            if (req != null && req.id() != null && !req.id().isBlank()) {
+                ids.add(req.id());
+            }
+        }
+        return ids;
     }
 
-    private List<SavedThinkingBlock> lookupThinking(AiMessage ai) {
-        if (ai.hasToolExecutionRequests()) {
-            for (ToolExecutionRequest req : ai.toolExecutionRequests()) {
-                if (req.id() != null && !req.id().isBlank()) {
-                    List<SavedThinkingBlock> cached = THINKING_CACHE.get(cacheKey(req.id()));
-                    if (cached != null) return cached;
-                }
-            }
+    private String cacheKey(Set<String> sortedToolIds) {
+        return endpointKey + "\0" + modelName + "\0" + String.join("\u001f", sortedToolIds);
+    }
+
+    private SavedAssistantTurn lookupTurn(AiMessage ai) {
+        if (!ai.hasToolExecutionRequests()) return null;
+        Set<String> ids = extractToolIds(ai.toolExecutionRequests());
+        if (ids.isEmpty() || ids.size() != ai.toolExecutionRequests().size()) return null;
+        SavedAssistantTurn cached = TURN_CACHE.get(cacheKey(ids));
+        if (cached != null && cached.toolUseIds().equals(ids)) {
+            return cached;
         }
         return null;
     }
 
-    private void recordThinking(List<ToolExecutionRequest> toolCalls, List<SavedThinkingBlock> blocks) {
-        if (toolCalls == null || toolCalls.isEmpty() || blocks == null || blocks.isEmpty()) return;
-        List<SavedThinkingBlock> copy = List.copyOf(blocks);
-        for (ToolExecutionRequest req : toolCalls) {
-            if (req != null && req.id() != null && !req.id().isBlank()) {
-                THINKING_CACHE.put(cacheKey(req.id()), copy);
-            }
-        }
+    private void recordTurn(List<ToolExecutionRequest> toolCalls, List<SavedTurnBlock> orderedBlocks) {
+        if (toolCalls == null || toolCalls.isEmpty() || orderedBlocks == null || orderedBlocks.isEmpty()) return;
+        Set<String> ids = extractToolIds(toolCalls);
+        if (ids.isEmpty() || ids.size() != toolCalls.size()) return;
+        TURN_CACHE.put(cacheKey(ids), new SavedAssistantTurn(Set.copyOf(ids), List.copyOf(orderedBlocks)));
     }
 
     static Throwable translateClaudeError(Throwable error) {
@@ -622,6 +787,9 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
         }
 
         void accept(BetaRawMessageStreamEvent event) {
+            if (reasoningHandler != null) {
+                reasoningHandler.onKeepAlive();
+            }
             if (event.isMessageStart()) {
                 BetaRawMessageStartEvent start = event.asMessageStart();
                 var u = start.message().usage();
@@ -638,6 +806,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                     BlockState bs = new BlockState(BlockState.Kind.TEXT, null, null);
                     String initial = cb.asText().text();
                     if (initial != null && !initial.isEmpty()) {
+                        bs.buffer.append(initial);
                         textBuffer.append(initial);
                         handler.onNext(initial);
                     }
@@ -681,6 +850,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                 if (delta.isText()) {
                     String text = delta.asText().text();
                     if (text != null && !text.isEmpty()) {
+                        if (bs != null) bs.buffer.append(text);
                         textBuffer.append(text);
                         handler.onNext(text);
                     }
@@ -718,7 +888,7 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             }
         }
 
-        void finish(java.util.function.BiConsumer<List<ToolExecutionRequest>, List<SavedThinkingBlock>> thinkingRecorder) {
+        void finish(java.util.function.BiConsumer<List<ToolExecutionRequest>, List<SavedTurnBlock>> turnRecorder) {
             int totalInput = inputTokens + cacheReadTokens + cacheWriteTokens;
             TokenUsage tokenUsage = hasUsage ? new TokenUsage(totalInput, outputTokens) : null;
             if (reasoningHandler != null && (cacheReadTokens > 0 || cacheWriteTokens > 0)) {
@@ -740,13 +910,21 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
             // AND every tool_use block closed with complete, valid JSON object arguments.
             if (sawMessageStop && BetaStopReason.TOOL_USE.equals(stopReason)) {
                 List<ToolExecutionRequest> requests = new ArrayList<>();
-                List<SavedThinkingBlock> thinkingBlocks = new ArrayList<>();
+                List<SavedTurnBlock> orderedTurnBlocks = new ArrayList<>();
+                boolean hasThinking = false;
                 boolean allToolBlocksValid = true;
                 for (BlockState bs : blocks.values()) {
                     if (bs.kind == BlockState.Kind.THINKING && bs.signature.length() > 0) {
-                        thinkingBlocks.add(new SavedThinking(bs.buffer.toString(), bs.signature.toString()));
+                        orderedTurnBlocks.add(new SavedThinking(bs.buffer.toString(), bs.signature.toString()));
+                        hasThinking = true;
                     } else if (bs.kind == BlockState.Kind.REDACTED_THINKING && bs.redactedData != null) {
-                        thinkingBlocks.add(new SavedRedactedThinking(bs.redactedData));
+                        orderedTurnBlocks.add(new SavedRedactedThinking(bs.redactedData));
+                        hasThinking = true;
+                    } else if (bs.kind == BlockState.Kind.TEXT) {
+                        String blockText = bs.buffer.toString();
+                        if (!blockText.isBlank()) {
+                            orderedTurnBlocks.add(new SavedText(blockText));
+                        }
                     } else if (bs.kind == BlockState.Kind.TOOL_USE) {
                         if (!bs.stopped || bs.name == null || bs.name.isBlank()) {
                             allToolBlocksValid = false;
@@ -759,16 +937,18 @@ public final class ClaudeStreamingChatModel implements CancellableStreamingChatM
                             allToolBlocksValid = false;
                             break;
                         }
+                        String id = bs.id == null ? "" : bs.id;
                         requests.add(ToolExecutionRequest.builder()
-                                .id(bs.id == null ? "" : bs.id)
+                                .id(id)
                                 .name(bs.name)
                                 .arguments(rawArgs)
                                 .build());
+                        orderedTurnBlocks.add(new SavedToolUse(id, bs.name, rawArgs));
                     }
                 }
                 if (allToolBlocksValid && !requests.isEmpty()) {
-                    if (!thinkingBlocks.isEmpty()) {
-                        thinkingRecorder.accept(requests, thinkingBlocks);
+                    if (hasThinking) {
+                        turnRecorder.accept(requests, orderedTurnBlocks);
                     }
                     AiMessage msg = text.isBlank() ? AiMessage.from(requests) : AiMessage.from(text, requests);
                     handler.onComplete(Response.from(msg, tokenUsage, FinishReason.TOOL_EXECUTION));

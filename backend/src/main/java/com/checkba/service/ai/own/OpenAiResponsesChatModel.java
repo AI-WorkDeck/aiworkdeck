@@ -24,7 +24,6 @@ import dev.langchain4j.data.message.TextContent;
 import dev.langchain4j.data.message.ToolExecutionResultMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.StreamingResponseHandler;
-import dev.langchain4j.model.chat.request.json.JsonSchemaElementHelper;
 import dev.langchain4j.model.output.FinishReason;
 import dev.langchain4j.model.output.Response;
 import dev.langchain4j.model.output.TokenUsage;
@@ -48,7 +47,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -75,6 +76,7 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
     private static final MediaType JSON_MEDIA = MediaType.get("application/json; charset=utf-8");
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_CACHED_TURNS = 1024;
+    private static final int SMALL_REASONING_HEADROOM = 25_000;
 
     private static final OkHttpClient SHARED_CLIENT = createSharedClient();
 
@@ -198,6 +200,7 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
             session.markCancelled();
             Call c = activeCall.get();
             if (c != null) c.cancel();
+            session.fail(new IOException("Canceled"));
         };
     }
 
@@ -222,7 +225,7 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
         call.enqueue(new Callback() {
             @Override
             public void onFailure(Call call, IOException e) {
-                if (cancelled.get() || call.isCanceled()) {
+                if (cancelled.get()) {
                     session.fail(new IOException("Canceled"));
                 } else {
                     session.fail(OwnAiException.translate(OwnAiProvider.OPENAI, e));
@@ -253,9 +256,15 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
                         session.fail(new OwnAiException(OwnAiProvider.OPENAI, OwnAiException.Reason.OTHER));
                         return;
                     }
+                    String ct = r.header("Content-Type", "");
+                    if (isJsonContentType(ct)) {
+                        String jsonBody = rb0.string();
+                        session.fail(OwnAiException.fromStreamErrorPayload(OwnAiProvider.OPENAI, jsonBody));
+                        return;
+                    }
                     completed = session.consume(rb0.source());
                 } catch (Throwable t) {
-                    if (cancelled.get() || call.isCanceled()) {
+                    if (cancelled.get()) {
                         session.fail(new IOException("Canceled"));
                     } else {
                         session.fail(OwnAiException.translate(OwnAiProvider.OPENAI, t));
@@ -267,6 +276,12 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
                 }
             }
         });
+    }
+
+    private static boolean isJsonContentType(String contentType) {
+        if (contentType == null) return false;
+        String lower = contentType.toLowerCase(Locale.ROOT);
+        return lower.contains("application/json") && !lower.contains("text/event-stream");
     }
 
     static boolean isSummaryRejection(int statusCode, String errBody) {
@@ -303,11 +318,15 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
         ArrayNode include = root.putArray("include");
         include.add("reasoning.encrypted_content");
 
-        if (requestSummary) {
+        boolean smallRequest = oneShot || maxOutputTokens != null;
+        if (smallRequest) {
+            root.putObject("reasoning").put("effort", "low");
+        } else if (requestSummary) {
             root.putObject("reasoning").put("summary", "auto");
         }
         if (maxOutputTokens != null) {
-            root.put("max_output_tokens", maxOutputTokens);
+            int effectiveMax = Math.max(1, maxOutputTokens) + SMALL_REASONING_HEADROOM;
+            root.put("max_output_tokens", effectiveMax);
         }
 
         ArrayNode input = root.putArray("input");
@@ -344,9 +363,7 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
         if (spec.description() != null && !spec.description().isBlank()) {
             tool.put("description", spec.description());
         }
-        Map<String, Object> schema = spec.parameters() == null
-                ? new LinkedHashMap<>(Map.of("type", "object", "properties", Map.of()))
-                : new LinkedHashMap<>(JsonSchemaElementHelper.toMap(spec.parameters()));
+        Map<String, Object> schema = OwnAiToolArgs.toSchemaMap(spec.parameters());
         schema.putIfAbsent("type", "object");
         schema.putIfAbsent("properties", Map.of());
         tool.set("parameters", JSON.valueToTree(schema));
@@ -442,30 +459,34 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
         return null;
     }
 
-    private String cacheKey(String callId) {
-        return endpoint + "\0" + modelName + "\0" + callId;
+    private static Set<String> extractCallIds(List<ToolExecutionRequest> requests) {
+        Set<String> ids = new TreeSet<>();
+        if (requests == null) return ids;
+        for (ToolExecutionRequest req : requests) {
+            if (req != null && req.id() != null && !req.id().isBlank()) {
+                ids.add(req.id());
+            }
+        }
+        return ids;
+    }
+
+    private String cacheKey(Set<String> sortedCallIds) {
+        return endpoint + "\0" + modelName + "\0" + String.join("\u001f", sortedCallIds);
     }
 
     private List<ObjectNode> lookupCachedOutputItems(AiMessage ai) {
-        if (ai.hasToolExecutionRequests()) {
-            for (ToolExecutionRequest req : ai.toolExecutionRequests()) {
-                if (req.id() != null && !req.id().isBlank()) {
-                    List<ObjectNode> items = OUTPUT_ITEMS_CACHE.get(cacheKey(req.id()));
-                    if (items != null) return items;
-                }
-            }
-        }
-        return null;
+        if (!ai.hasToolExecutionRequests()) return null;
+        Set<String> ids = extractCallIds(ai.toolExecutionRequests());
+        if (ids.isEmpty() || ids.size() != ai.toolExecutionRequests().size()) return null;
+        return OUTPUT_ITEMS_CACHE.get(cacheKey(ids));
     }
 
     private void recordOutputItems(List<ToolExecutionRequest> toolCalls, List<ObjectNode> orderedItems) {
         if (toolCalls == null || toolCalls.isEmpty() || orderedItems == null || orderedItems.isEmpty()) return;
+        Set<String> ids = extractCallIds(toolCalls);
+        if (ids.isEmpty() || ids.size() != toolCalls.size()) return;
         List<ObjectNode> copies = orderedItems.stream().map(ObjectNode::deepCopy).toList();
-        for (ToolExecutionRequest req : toolCalls) {
-            if (req != null && req.id() != null && !req.id().isBlank()) {
-                OUTPUT_ITEMS_CACHE.put(cacheKey(req.id()), copies);
-            }
-        }
+        OUTPUT_ITEMS_CACHE.put(cacheKey(ids), copies);
     }
 
     private static ObjectNode sanitizeOutputItemForReplay(JsonNode item) {
@@ -629,7 +650,8 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
                     return true;
                 }
                 default -> {
-                    // Other lifecycle events (created, in_progress, content_part.added, etc.)
+                    // Other lifecycle or future events (created, in_progress, content_part.added, etc.)
+                    if (reasoningHandler != null) reasoningHandler.onKeepAlive();
                 }
             }
             return false;
@@ -679,11 +701,12 @@ public final class OpenAiResponsesChatModel implements CancellableStreamingChatM
                     handler.onError(new OwnAiException(OwnAiProvider.OPENAI, OwnAiException.Reason.REFUSED));
                     return;
                 }
-                // Incomplete response: NEVER execute tool calls.
+                // Incomplete response: NEVER execute tool calls; empty incomplete fails explicitly
+                // (never silently returns blank "" from StreamBackedChatModel).
                 if (!text.isBlank()) {
                     handler.onComplete(Response.from(AiMessage.from(text), usage, FinishReason.LENGTH));
                 } else {
-                    handler.onError(new OpenRouterStreamingChatModel.EmptyResponseException(usage));
+                    handler.onError(new OwnAiException(OwnAiProvider.OPENAI, OwnAiException.Reason.OTHER));
                 }
                 return;
             }

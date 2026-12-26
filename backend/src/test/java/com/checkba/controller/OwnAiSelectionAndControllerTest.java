@@ -10,10 +10,19 @@ import com.checkba.service.SystemSettingService;
 import com.checkba.service.ai.own.OwnAiAccounts;
 import com.checkba.service.ai.own.OwnAiProvider;
 import com.checkba.service.ai.own.OwnAiSelection;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -159,5 +168,51 @@ class OwnAiSelectionAndControllerTest {
         db.put(OwnAiSelection.KEY_ACTIVE, "deepseek");
         OwnAiSelection serverModeSelection = new OwnAiSelection(accounts, settings, false);
         assertTrue(serverModeSelection.activeProvider().isEmpty());
+    }
+
+    @Test
+    void mf7_getStatusReportsUnknownActiveAndProblemInsteadOfOfficial() throws Exception {
+        db.put(OwnAiSelection.KEY_ACTIVE, "claude-plan");
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        MvcResult result = mvc.perform(get("/api/ai/own-account")
+                        .header("X-Session-Id", adminSession))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode data = JSON.readTree(result.getResponse().getContentAsString()).path("data");
+        assertEquals("claude-plan", data.path("active").asText());
+        assertEquals(OwnAiSelection.REASON_UNKNOWN_PROVIDER, data.path("activeProblem").asText());
+    }
+
+    @Test
+    void opt4_putActiveRejectsMissingBodyOrMissingProviderKey() throws Exception {
+        accounts.replaceAll(Map.of("deepseek", new OwnAiAccounts.Account(SECRET_KEY, null)));
+        selection.setActive("deepseek");
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller).build();
+
+        MvcResult emptyBody = mvc.perform(put("/api/ai/own-account/active")
+                        .header("X-Session-Id", adminSession)
+                        .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+        assertEquals(OwnAiSelection.REASON_UNKNOWN_PROVIDER,
+                JSON.readTree(emptyBody.getResponse().getContentAsString()).path("reason").asText());
+        assertEquals(Optional.of(OwnAiProvider.DEEPSEEK), selection.activeProvider());
+
+        MvcResult missingKey = mvc.perform(put("/api/ai/own-account/active")
+                        .header("X-Session-Id", adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andReturn();
+        assertEquals(OwnAiSelection.REASON_UNKNOWN_PROVIDER,
+                JSON.readTree(missingKey.getResponse().getContentAsString()).path("reason").asText());
+        assertEquals(Optional.of(OwnAiProvider.DEEPSEEK), selection.activeProvider());
+
+        mvc.perform(put("/api/ai/own-account/active")
+                        .header("X-Session-Id", adminSession)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"provider\":null}"))
+                .andExpect(status().isOk());
+        assertTrue(selection.activeProvider().isEmpty());
     }
 }

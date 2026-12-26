@@ -9,6 +9,7 @@ import com.checkba.service.ai.ReasoningStreamingHandler;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import dev.ai4j.openai4j.OpenAiHttpException;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
@@ -19,13 +20,21 @@ import dev.langchain4j.model.output.Response;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -65,6 +74,7 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
     private final String modelName;
     private final OpenRouterStreamingChatModel delegate;
     private volatile boolean oneShot;
+    private volatile boolean customRejectsStreamOptions;
 
     public OpenAiFormatChatModel(OwnAiProvider provider, String apiKey, String baseUrl,
                                  String modelName, Duration timeout) {
@@ -148,11 +158,26 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
 
     private Runnable runCall(CallOptions options, StreamingResponseHandler<AiMessage> handler,
                              java.util.function.Function<StreamingResponseHandler<AiMessage>, Runnable> starter) {
-        OwnHandler wrapped = new OwnHandler(handler);
+        AtomicReference<Runnable> activeCancel = new AtomicReference<>();
+        AtomicBoolean retriedWithoutStreamOptions = new AtomicBoolean(false);
+        OwnHandler wrapped = new OwnHandler(handler, retryError -> {
+            if (provider != OwnAiProvider.CUSTOM) return false;
+            if (!isStreamOptionsRejection(retryError)) return false;
+            if (!retriedWithoutStreamOptions.compareAndSet(false, true)) return false;
+            customRejectsStreamOptions = true;
+            return true;
+        }, self -> {
+            currentCall.set(options);
+            try {
+                Runnable nextCancel = starter.apply(self);
+                activeCancel.set(nextCancel);
+            } finally {
+                currentCall.remove();
+            }
+        });
         currentCall.set(options);
-        Runnable innerCancel;
         try {
-            innerCancel = starter.apply(wrapped);
+            activeCancel.set(starter.apply(wrapped));
         } catch (Throwable t) {
             wrapped.deliverError(t);
             return () -> {};
@@ -161,8 +186,22 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
         }
         return () -> {
             wrapped.markCancelled();
-            if (innerCancel != null) innerCancel.run();
+            Runnable inner = activeCancel.get();
+            if (inner != null) inner.run();
+            wrapped.deliverError(new IOException("Canceled"));
         };
+    }
+
+    static boolean isStreamOptionsRejection(Throwable error) {
+        for (Throwable t = error; t != null; t = (t.getCause() == t ? null : t.getCause())) {
+            if (t instanceof OpenAiHttpException http) {
+                int code = http.code();
+                if (code != 400 && code != 422) return false;
+                String msg = http.getMessage();
+                return msg != null && msg.toLowerCase(Locale.ROOT).contains("stream_options");
+            }
+        }
+        return false;
     }
 
     private String rewriteRequestBody(String body) {
@@ -172,7 +211,7 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
             return rewriteDeepSeekBody(body, opts);
         }
         if (provider == OwnAiProvider.CUSTOM) {
-            return flattenCustomSystemCacheBlocks(body);
+            return rewriteCustomBody(body);
         }
         return body;
     }
@@ -182,6 +221,7 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
             JsonNode parsed = JSON.readTree(body);
             if (!(parsed instanceof ObjectNode root)) return body;
             JsonNode messagesNode = root.get("messages");
+            boolean hasTools = root.has("tools") && root.get("tools").isArray() && !root.get("tools").isEmpty();
             int lastUserIdx = -1;
             if (messagesNode != null && messagesNode.isArray()) {
                 for (int i = 0; i < messagesNode.size(); i++) {
@@ -190,16 +230,28 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
                     }
                 }
             }
+            int scanStart = hasTools ? 0 : (lastUserIdx + 1);
             boolean missingReasoning = false;
             Map<ObjectNode, String> toInject = new LinkedHashMap<>();
             if (messagesNode != null && messagesNode.isArray()) {
-                for (int i = lastUserIdx + 1; i < messagesNode.size(); i++) {
+                for (int i = scanStart; i < messagesNode.size(); i++) {
                     JsonNode m = messagesNode.get(i);
                     if (!(m instanceof ObjectNode msg)) continue;
                     if (!"assistant".equals(msg.path("role").asText())) continue;
+                    if (msg.hasNonNull("reasoning_content") && !msg.get("reasoning_content").asText().isEmpty()) {
+                        continue;
+                    }
                     JsonNode toolCalls = msg.get("tool_calls");
-                    if (toolCalls == null || !toolCalls.isArray() || toolCalls.isEmpty()) continue;
-                    String cached = lookupReasoning(toolCalls);
+                    String cached;
+                    if (toolCalls != null && toolCalls.isArray() && !toolCalls.isEmpty()) {
+                        cached = lookupReasoningByToolCalls(toolCalls);
+                    } else if (hasTools) {
+                        String text = extractTextContent(msg.get("content"));
+                        if (text == null || text.isEmpty()) continue;
+                        cached = lookupReasoningByText(text);
+                    } else {
+                        continue;
+                    }
                     if (cached != null) {
                         toInject.put(msg, cached);
                     } else {
@@ -229,31 +281,53 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
         }
     }
 
-    /** Custom OpenAI-compatible servers may reject Anthropic-style cache_control arrays on system messages. */
-    private static String flattenCustomSystemCacheBlocks(String body) {
+    private static String extractTextContent(JsonNode contentNode) {
+        if (contentNode == null || contentNode.isNull()) return null;
+        if (contentNode.isTextual()) return contentNode.asText();
+        if (contentNode.isArray()) {
+            StringBuilder sb = new StringBuilder();
+            for (JsonNode part : contentNode) {
+                if ("text".equals(part.path("type").asText()) && part.path("text").isTextual()) {
+                    sb.append(part.path("text").asText());
+                }
+            }
+            return sb.toString();
+        }
+        return null;
+    }
+
+    /** Custom OpenAI-compatible servers: omit temperature, flatten system cache blocks, and drop stream_options if rejected. */
+    private String rewriteCustomBody(String body) {
         try {
             JsonNode parsed = JSON.readTree(body);
             if (!(parsed instanceof ObjectNode root)) return body;
-            JsonNode messages = root.get("messages");
-            if (messages == null || !messages.isArray()) return body;
             boolean changed = false;
-            for (JsonNode m : messages) {
-                if (!(m instanceof ObjectNode msg) || !"system".equals(msg.path("role").asText())) continue;
-                JsonNode content = msg.get("content");
-                if (content == null || !content.isArray()) continue;
-                StringBuilder flat = new StringBuilder();
-                boolean allText = true;
-                for (JsonNode part : content) {
-                    if ("text".equals(part.path("type").asText()) && part.path("text").isTextual()) {
-                        flat.append(part.path("text").asText());
-                    } else {
-                        allText = false;
-                        break;
+            if (root.remove("temperature") != null) {
+                changed = true;
+            }
+            if (customRejectsStreamOptions && root.remove("stream_options") != null) {
+                changed = true;
+            }
+            JsonNode messages = root.get("messages");
+            if (messages != null && messages.isArray()) {
+                for (JsonNode m : messages) {
+                    if (!(m instanceof ObjectNode msg) || !"system".equals(msg.path("role").asText())) continue;
+                    JsonNode content = msg.get("content");
+                    if (content == null || !content.isArray()) continue;
+                    StringBuilder flat = new StringBuilder();
+                    boolean allText = true;
+                    for (JsonNode part : content) {
+                        if ("text".equals(part.path("type").asText()) && part.path("text").isTextual()) {
+                            flat.append(part.path("text").asText());
+                        } else {
+                            allText = false;
+                            break;
+                        }
                     }
-                }
-                if (allText) {
-                    msg.put("content", flat.toString());
-                    changed = true;
+                    if (allText) {
+                        msg.put("content", flat.toString());
+                        changed = true;
+                    }
                 }
             }
             return changed ? JSON.writeValueAsString(root) : body;
@@ -262,40 +336,72 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
         }
     }
 
-    private String cacheKey(String toolCallId) {
-        return normalizedBaseUrl + "\0" + modelName + "\0" + toolCallId;
+    private String toolCallCacheKey(Set<String> sortedIds) {
+        return normalizedBaseUrl + "\0" + modelName + "\0tc\0" + String.join("\u001f", sortedIds);
     }
 
-    private String lookupReasoning(JsonNode toolCalls) {
+    private String textCacheKey(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            return normalizedBaseUrl + "\0" + modelName + "\0txt\0" + HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private String lookupReasoningByToolCalls(JsonNode toolCalls) {
+        Set<String> ids = new TreeSet<>();
+        int count = 0;
         for (JsonNode tc : toolCalls) {
+            count++;
             String id = tc.path("id").asText(null);
             if (id != null && !id.isBlank()) {
-                String found = REASONING_CACHE.get(cacheKey(id));
-                if (found != null) return found;
+                ids.add(id);
             }
         }
-        return null;
+        if (ids.isEmpty() || ids.size() != count) return null;
+        return REASONING_CACHE.get(toolCallCacheKey(ids));
     }
 
-    private void recordReasoning(List<ToolExecutionRequest> requests, String reasoning) {
+    private String lookupReasoningByText(String text) {
+        if (text == null || text.isEmpty()) return null;
+        return REASONING_CACHE.get(textCacheKey(text));
+    }
+
+    private void recordReasoningForTools(List<ToolExecutionRequest> requests, String reasoning) {
         if (requests == null || requests.isEmpty() || reasoning == null || reasoning.isEmpty()) return;
+        Set<String> ids = new TreeSet<>();
         for (ToolExecutionRequest req : requests) {
             if (req != null && req.id() != null && !req.id().isBlank()) {
-                REASONING_CACHE.put(cacheKey(req.id()), reasoning);
+                ids.add(req.id());
             }
         }
+        if (ids.isEmpty() || ids.size() != requests.size()) return;
+        REASONING_CACHE.put(toolCallCacheKey(ids), reasoning);
+    }
+
+    private void recordReasoningForText(String text, String reasoning) {
+        if (text == null || text.isEmpty() || reasoning == null || reasoning.isEmpty()) return;
+        REASONING_CACHE.put(textCacheKey(text), reasoning);
     }
 
     private final class OwnHandler implements ReasoningStreamingHandler {
         private final StreamingResponseHandler<AiMessage> downstream;
         private final ReasoningStreamingHandler downstreamReasoning;
+        private final java.util.function.Predicate<Throwable> shouldRetry;
+        private final java.util.function.Consumer<StreamingResponseHandler<AiMessage>> retryStarter;
         private final StringBuilder reasoningBuffer = new StringBuilder();
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
         private final AtomicBoolean settled = new AtomicBoolean(false);
 
-        OwnHandler(StreamingResponseHandler<AiMessage> downstream) {
+        OwnHandler(StreamingResponseHandler<AiMessage> downstream,
+                   java.util.function.Predicate<Throwable> shouldRetry,
+                   java.util.function.Consumer<StreamingResponseHandler<AiMessage>> retryStarter) {
             this.downstream = downstream;
             this.downstreamReasoning = downstream instanceof ReasoningStreamingHandler rh ? rh : null;
+            this.shouldRetry = shouldRetry;
+            this.retryStarter = retryStarter;
         }
 
         void markCancelled() {
@@ -395,14 +501,27 @@ public final class OpenAiFormatChatModel implements CancellableStreamingChatMode
                     return;
                 }
                 if (provider == OwnAiProvider.DEEPSEEK && reasoningBuffer.length() > 0) {
-                    recordReasoning(msg.toolExecutionRequests(), reasoningBuffer.toString());
+                    recordReasoningForTools(msg.toolExecutionRequests(), reasoningBuffer.toString());
                 }
+            } else if (msg != null && provider == OwnAiProvider.DEEPSEEK && reasoningBuffer.length() > 0
+                    && msg.text() != null && !msg.text().isEmpty()) {
+                recordReasoningForText(msg.text(), reasoningBuffer.toString());
             }
             downstream.onComplete(response);
         }
 
         @Override
         public void onError(Throwable error) {
+            if (!cancelled.get() && !settled.get() && shouldRetry.test(error)) {
+                reasoningBuffer.setLength(0);
+                try {
+                    retryStarter.accept(this);
+                    return;
+                } catch (Throwable retryFail) {
+                    deliverError(retryFail);
+                    return;
+                }
+            }
             deliverError(error);
         }
 

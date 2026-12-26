@@ -11,6 +11,7 @@ import dev.ai4j.openai4j.OpenAiHttpException;
 
 import javax.net.ssl.SSLException;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.SocketException;
@@ -58,24 +59,56 @@ public final class OwnAiException extends RuntimeException {
     }
 
     private final OwnAiProvider provider;
+    private final String providerId;
     private final Reason reason;
     private final String userMessage;
 
     public OwnAiException(OwnAiProvider provider, Reason reason) {
         this(Objects.requireNonNull(provider, "provider"),
+                provider.id(),
                 Objects.requireNonNull(reason, "reason"),
                 formatUserMessage(provider, reason));
     }
 
-    private OwnAiException(OwnAiProvider provider, Reason reason, String userMessage) {
-        super(MARKER + ":" + provider.id() + ":" + reason.code() + ": " + userMessage, null);
+    private OwnAiException(OwnAiProvider provider, String providerId, Reason reason, String userMessage) {
+        super(MARKER + ":" + providerId + ":" + reason.code() + ": " + userMessage, null);
         this.provider = provider;
+        this.providerId = providerId;
         this.reason = reason;
         this.userMessage = userMessage;
     }
 
+    /**
+     * Raised when {@code ai.own.active} holds a non-blank provider ID that this version does not recognize
+     * (e.g. after downgrading from a newer version). Uses the standard {@code AI_OWN_ACCOUNT:<id>:other} shape
+     * so callers stop explicitly instead of falling back to official AI.
+     */
+    public static OwnAiException unknownAccount(String rawProvider) {
+        String safeId = sanitizeProviderId(rawProvider);
+        String msg = LangText.of(
+                "当前选中的个人 AI 账户类型在此版本中不可用，可在设置中切换其他账户",
+                "The selected personal AI account type is not supported in this version; switch accounts in settings");
+        return new OwnAiException(null, safeId, Reason.OTHER, msg);
+    }
+
+    private static String sanitizeProviderId(String raw) {
+        if (raw == null) return "unknown";
+        String trimmed = raw.trim().toLowerCase(Locale.ROOT);
+        if (trimmed.isEmpty() || trimmed.length() > 32) return "unknown";
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+            if (!ok) return "unknown";
+        }
+        return trimmed;
+    }
+
     public OwnAiProvider provider() {
         return provider;
+    }
+
+    public String providerId() {
+        return providerId;
     }
 
     public Reason reason() {
@@ -105,7 +138,7 @@ public final class OwnAiException extends RuntimeException {
      * The raw body is inspected only for classification and discarded immediately.
      */
     public static OwnAiException fromHttp(OwnAiProvider provider, int statusCode, String body) {
-        return new OwnAiException(provider, classifyHttp(statusCode, body));
+        return new OwnAiException(provider, classifyHttp(provider, statusCode, body));
     }
 
     /**
@@ -113,7 +146,7 @@ public final class OwnAiException extends RuntimeException {
      * to an {@link OwnAiException}. The JSON text is discarded after classification.
      */
     public static OwnAiException fromStreamError(OwnAiProvider provider, JsonNode errorNode) {
-        return new OwnAiException(provider, classifyErrorNode(errorNode));
+        return new OwnAiException(provider, classifyErrorNode(provider, errorNode));
     }
 
     /**
@@ -129,7 +162,7 @@ public final class OwnAiException extends RuntimeException {
                 // Fall through to text classification without keeping the payload
             }
         }
-        return new OwnAiException(provider, classifyText(0, payload));
+        return new OwnAiException(provider, classifyText(provider, 0, payload));
     }
 
     /**
@@ -147,6 +180,7 @@ public final class OwnAiException extends RuntimeException {
             if (t instanceof OpenRouterStreamingChatModel.EmptyResponseException empty) return empty;
             if (t instanceof OpenAiHttpException http) return fromHttp(provider, http.code(), http.getMessage());
             if (isCancellation(t)) return t;
+            if (isTimeout(t)) return new OwnAiException(provider, Reason.BUSY);
             if (isUnreachable(t)) return new OwnAiException(provider, Reason.UNREACHABLE);
         }
         return new OwnAiException(provider, Reason.OTHER);
@@ -160,17 +194,31 @@ public final class OwnAiException extends RuntimeException {
         return false;
     }
 
+    private static boolean isTimeout(Throwable t) {
+        if (t instanceof SocketTimeoutException) return true;
+        if (t instanceof InterruptedIOException) {
+            String msg = t.getMessage();
+            if (msg == null) return true;
+            String lower = msg.toLowerCase(Locale.ROOT);
+            return lower.contains("timeout") || lower.contains("timed out");
+        }
+        return false;
+    }
+
     private static boolean isUnreachable(Throwable t) {
         return t instanceof UnknownHostException
                 || t instanceof ConnectException
                 || t instanceof NoRouteToHostException
-                || t instanceof SocketTimeoutException
                 || t instanceof SSLException
                 || t instanceof SocketException
                 || t instanceof IOException;
     }
 
     static Reason classifyErrorNode(JsonNode errorNode) {
+        return classifyErrorNode(null, errorNode);
+    }
+
+    static Reason classifyErrorNode(OwnAiProvider provider, JsonNode errorNode) {
         if (errorNode == null || errorNode.isNull() || errorNode.isMissingNode()) {
             return Reason.OTHER;
         }
@@ -188,9 +236,9 @@ public final class OwnAiException extends RuntimeException {
         appendField(combined, errorNode.path("metadata").get("raw"));
         String text = combined.toString();
         if (status >= 400) {
-            return classifyHttp(status, text);
+            return classifyHttp(provider, status, text);
         }
-        return classifyText(status, text);
+        return classifyText(provider, status, text);
     }
 
     private static void appendField(StringBuilder sb, JsonNode node) {
@@ -201,14 +249,23 @@ public final class OwnAiException extends RuntimeException {
     }
 
     static Reason classifyHttp(int statusCode, String body) {
+        return classifyHttp(null, statusCode, body);
+    }
+
+    static Reason classifyHttp(OwnAiProvider provider, int statusCode, String body) {
         if (statusCode == 401) return Reason.INVALID_KEY;
         if (statusCode == 402) return Reason.NO_BALANCE;
-        if (statusCode >= 500 && statusCode <= 599) return Reason.BUSY;
+        if (statusCode == 408 || (statusCode >= 500 && statusCode <= 599)) return Reason.BUSY;
         String lower = extractNormalizedText(body);
         if (statusCode == 413) return Reason.CONTEXT;
         if (statusCode >= 400 && statusCode < 500 && looksLikeNoBalance(lower)) return Reason.NO_BALANCE;
         if (statusCode == 429) return Reason.RATE_LIMITED;
-        if (statusCode == 404) return Reason.MODEL_UNAVAILABLE;
+        if (statusCode == 404) {
+            if (provider == OwnAiProvider.CUSTOM && !looksLikeModelUnavailable(lower)) {
+                return Reason.UNREACHABLE;
+            }
+            return Reason.MODEL_UNAVAILABLE;
+        }
         if (statusCode == 403) {
             return looksLikeRegion(lower) ? Reason.REGION : Reason.NO_ACCESS;
         }
@@ -221,12 +278,12 @@ public final class OwnAiException extends RuntimeException {
             return Reason.OTHER;
         }
         if (statusCode == 200 || statusCode <= 0) {
-            return classifyText(statusCode, body);
+            return classifyText(provider, statusCode, body);
         }
         return Reason.OTHER;
     }
 
-    private static Reason classifyText(int statusCode, String body) {
+    private static Reason classifyText(OwnAiProvider provider, int statusCode, String body) {
         if (body == null || body.isBlank()) return Reason.OTHER;
         // If body is JSON with an embedded numeric HTTP code, inspect it first.
         try {
@@ -238,7 +295,7 @@ public final class OwnAiException extends RuntimeException {
                         : codeNode != null && codeNode.isTextual() && codeNode.asText().matches("\\d{3}")
                         ? Integer.parseInt(codeNode.asText()) : 0;
                 if (embedded >= 400) {
-                    return classifyHttp(embedded, body);
+                    return classifyHttp(provider, embedded, body);
                 }
             }
         } catch (IOException ignored) {
@@ -298,11 +355,24 @@ public final class OwnAiException extends RuntimeException {
     private static boolean looksLikeRegion(String b) {
         return b.contains("not available in your region")
                 || b.contains("not available in your country")
+                || b.contains("not available in your location")
+                || b.contains("not supported in your country")
+                || b.contains("not supported in your region")
+                || b.contains("not supported in your location")
                 || b.contains("unsupported_country_region_territory")
                 || b.contains("country, region, or territory")
                 || b.contains("unsupported region")
+                || b.contains("unsupported country")
+                || b.contains("unsupported location")
                 || b.contains("region is not supported")
-                || b.contains("region");
+                || b.contains("country is not supported")
+                || b.contains("location is not supported")
+                || b.contains("geographic restriction")
+                || b.contains("geographically restricted")
+                || b.contains("geo-restricted")
+                || b.contains("forbidden from this country")
+                || (b.contains("request not allowed")
+                        && (b.contains("country") || b.contains("region") || b.contains("location")));
     }
 
     private static boolean looksLikeContext(String b) {

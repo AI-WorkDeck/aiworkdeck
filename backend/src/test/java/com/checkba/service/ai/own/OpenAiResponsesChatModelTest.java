@@ -34,6 +34,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -56,6 +57,11 @@ class OpenAiResponsesChatModelTest {
     @BeforeEach
     void setUp() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.setExecutor(Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "oai-test-http");
+            t.setDaemon(true);
+            return t;
+        }));
         server.createContext("/v1/responses", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             bodies.add(body);
@@ -212,9 +218,10 @@ class OpenAiResponsesChatModelTest {
         assertFalse(res.content().hasToolExecutionRequests(), "incomplete must never emit tool calls");
         assertEquals("Half answer", res.content().text());
         assertEquals(FinishReason.LENGTH, res.finishReason());
-        assertEquals(500, JSON.readTree(bodies.get(0)).path("max_output_tokens").asInt());
+        assertEquals(25_500, JSON.readTree(bodies.get(0)).path("max_output_tokens").asInt());
+        assertEquals("low", JSON.readTree(bodies.get(0)).path("reasoning").path("effort").asText());
 
-        // Case B: incomplete with tool call only (no text) -> EmptyResponseException (no tool execution)
+        // Case B: incomplete with tool call only (no text) -> OwnAiException (no tool execution, never silent empty)
         action.set((exchange, body) -> sendSse(exchange, """
                 event: response.output_item.done
                 data: {"type":"response.output_item.done","output_index":0,"item":{"type":"function_call","call_id":"c2","name":"write_file","arguments":"{\\"x\\":1}"}}
@@ -224,7 +231,7 @@ class OpenAiResponsesChatModelTest {
 
                 """));
         Throwable err = awaitError(h -> model.generateWithCanceller(List.of(UserMessage.from("go")), null, h));
-        assertInstanceOf(OpenRouterStreamingChatModel.EmptyResponseException.class, err);
+        assertInstanceOf(OwnAiException.class, err);
     }
 
     @Test
