@@ -1614,15 +1614,16 @@ export default {
     let lastRunMode = null
     const continuationMode = () => lastRunMode || currentModeId.value
     const sendMessage = (options) => {
-      // Sending a new message discards any pending PPT config / retry dialog and old permit,
-      // and opens acceptance for the new turn's own client_action events.
-      invalidateOfficialImagePrompts()
-      pptConfigAccepting = true
+      // Sending a new message discards any pending PPT config / retry dialog, records the
+      // previous turn's clientRequestId as invalidated, and assigns a clientRequestId for
+      // the new turn so late ppt_config_required events from older turns are dropped.
+      const clientRequestId = beginPptTurn(options && options.clientRequestId)
       lastRunMode = options.mode || lastRunMode
       return sendAgentMessage({
       // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
       assistantFileOpen: props.assistantFileOpen,
       ...options,
+      clientRequestId,
       decisionAssistEnabled: Object.prototype.hasOwnProperty.call(options, 'decisionAssistEnabled')
         ? options.decisionAssistEnabled === true && decisionAssistState.ownerStillCurrent(options.decisionAssistOwner)
         : syncDecisionAssistPreference(),
@@ -3254,24 +3255,52 @@ export default {
 
     // --- PPT Config Logic ---
     // Any Stop / conversation switch / new message / unmount invalidates pending dialogs and permits,
-    // and advances the epoch so late responses or late `ppt_config_required` events cannot re-open them.
+    // records the previous turn's clientRequestId in the invalidated set, and advances the epoch so
+    // late responses or late `ppt_config_required` events from invalidated turns cannot re-open or overwrite.
     let officialImagePromptEpoch = 0
     let pptConfigAccepting = true
+    let activePptClientRequestId = null
+    const invalidatedPptRequestIds = new Set()
     const showPptConfigDialog = ref(false)
     const pptConfigData = ref(null)
     const pptExportEditable = ref(false)
 
+    const nextPptClientRequestId = () => {
+       try {
+          if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
+       } catch (e) { /* fallback below */ }
+       return `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    }
+
     const invalidateOfficialImagePrompts = ({ blockLateClientAction = false } = {}) => {
        officialImagePromptEpoch += 1
+       if (activePptClientRequestId) {
+          invalidatedPptRequestIds.add(String(activePptClientRequestId))
+          activePptClientRequestId = null
+       }
+       if (pptConfigData.value && pptConfigData.value.clientRequestId) {
+          invalidatedPptRequestIds.add(String(pptConfigData.value.clientRequestId))
+       }
        if (blockLateClientAction) pptConfigAccepting = false
        showPptConfigDialog.value = false
        pptConfigData.value = null
        if (typeof officialImageRetryDialog !== 'undefined') officialImageRetryDialog.value = null
     }
 
+    const beginPptTurn = (clientRequestId) => {
+       invalidateOfficialImagePrompts()
+       const id = clientRequestId ? String(clientRequestId) : nextPptClientRequestId()
+       invalidatedPptRequestIds.delete(id)
+       activePptClientRequestId = id
+       pptConfigAccepting = true
+       return id
+    }
+
     const handlePptConfigAction = (action) => {
        if (!pptConfigAccepting || !currentConversationId.value) return false
        if (action && action.conversationId && String(action.conversationId) !== String(currentConversationId.value)) return false
+       // Only drop explicitly invalidated clientRequestIds; keep reconnected, replayed, mobile, or untagged events.
+       if (action && action.clientRequestId && invalidatedPptRequestIds.has(String(action.clientRequestId))) return false
        pptConfigData.value = action
        pptExportEditable.value = false // Default to safe option
        showPptConfigDialog.value = true
@@ -3279,6 +3308,9 @@ export default {
     }
 
     const cancelPptConfig = () => {
+       if (pptConfigData.value && pptConfigData.value.clientRequestId) {
+          invalidatedPptRequestIds.add(String(pptConfigData.value.clientRequestId))
+       }
        showPptConfigDialog.value = false
        pptConfigData.value = null
        // Optionally notify backend of cancellation? Not strictly needed as AI task handles timeout or just hangs.
