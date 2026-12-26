@@ -190,6 +190,7 @@ export const menuCommandsMethods = {
       case 'openSettings': this.openSettingsTab(arg ? { nav: arg } : {}); break
 
       // —— 文件 / 标签
+      case 'closeProject': await this.leaveWorkbench('/pages/project-list/project-list'); break
       case 'closeTab':
         if (this.activeFileIdLeft) this.closeFile(this.activeFileIdLeft, 'left')
         else if (this.splitMode && this.activeFileIdRight) this.closeFile(this.activeFileIdRight, 'right')

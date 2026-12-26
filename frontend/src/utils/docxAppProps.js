@@ -187,7 +187,7 @@ export async function stampApplication(bytes, application) {
 }
 
 /** 换掉一个条目的文字（rewrite 返回 null = 放弃），其余条目逐字节原样保留；任何一步不满足就返回原样的入参。 */
-async function rewriteEntry(bytes, entryName, rewrite) {
+export async function rewriteEntry(bytes, entryName, rewrite) {
   try {
     if (!(bytes instanceof Uint8Array) || bytes.length < 22) return bytes
     if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return bytes // 'PK'
@@ -266,7 +266,7 @@ async function rewriteEntry(bytes, entryName, rewrite) {
         parts.push(ch)
         offset += ch.length
       } else {
-        const ch = bytes.slice(e.centralAt, e.centralAt + e.centralLen)
+        const ch = new Uint8Array(bytes.subarray(e.centralAt, e.centralAt + e.centralLen))
         putU32(ch, 42, newOff)
         parts.push(ch)
         offset += ch.length

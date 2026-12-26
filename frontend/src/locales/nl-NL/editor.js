@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Opslaan is mislukt. Het eerdere bestand is ongewijzigd. Houd het document open en maak de laatste bewerking ongedaan voordat u opnieuw opslaat, of kopieer de inhoud naar een nieuw document.",
   officeToolNames: {
     "deadline_compute": "Termijn berekenen",
     "listAttachedFiles": "Bijlagen van deze beurt tonen",

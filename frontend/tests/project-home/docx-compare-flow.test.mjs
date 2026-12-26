@@ -101,6 +101,7 @@ test('成功序：下载→sha→引擎 build/export→release（恰一次）→
 })
 
 for (const [name, overrides, expectMsg] of [
+  ['malformed DOCX → localized recovery instructions', { exportResult: { success: false, code: 'DOCX_INVALID_XML' } }, /editor.invalidDocxSave/],
   ['build success:false → failBuild', { buildResult: { success: false } }, /failBuild/],
   ['export 空字节 → failExport', { exportResult: { success: true, bytes: new Uint8Array(0) } }, /failExport/],
   ['export success:false → failExport', { exportResult: { success: false } }, /failExport/],

@@ -154,6 +154,7 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
   let seq = 0
   let disposed = false
   let terminalResult
+  let docxBaseline = Promise.resolve(new Set())
   const disposedResult = () => ({ success: false, code: 'EDITOR_DISPOSED', message: 'Editor closed / 编辑器已关闭' })
   let readyCb = onReady
   const pending = new Map() // reqId -> {resolve, timer}
@@ -205,6 +206,18 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
     // Only the cancellable standalone comparison may opt out of the deadline.
     const waitForCompletion = callOpts?.waitForCompletion === true &&
       (action === 'build_comparison_document' || action === 'export_document')
+    const previousBaseline = docxBaseline
+    let openedBaseline
+    const sources = action === 'load_document' ? [params.bytes] : action === 'build_comparison_document' ? [params.baseBytes, params.revisedBytes]
+      : action === 'build_merge_draft' ? [params.baseBytes, params.otherBytes, params.mainBytes] : []
+    if (sources.some(bytes => bytes?.byteLength || bytes?.length)) {
+      openedBaseline = import('../utils/docxSaveGuard.js').then(async ({ readDocxBaseline }) => {
+        const baselines = await Promise.all(sources.filter(Boolean).map(bytes => readDocxBaseline(bytes)))
+        return baselines.includes(null) ? null : new Set(baselines.flatMap(names => [...names]))
+      }).catch(error => { console.warn('[docx-save-check] Baseline unavailable:', error); return null })
+      docxBaseline = openedBaseline
+    }
+    const exportBaseline = docxBaseline
     const reqId = 'rly_' + Date.now() + '_' + (++seq)
     // Whole-document transfers (load/export can be tens of MB and the worker
     // marshals every byte into UNO) and whole-document batch edits get a longer
@@ -243,6 +256,20 @@ export function createRelayExecutor({ send, subscribe, timeoutMs = 30000, onRead
         if (sent && typeof sent.then === 'function') sent.then(null, sendFailed)
       } catch (e) {
         sendFailed(e)
+      }
+    }).then(async result => {
+      if (openedBaseline && result?.success === false && !result.outcomeUnknown && docxBaseline === openedBaseline) docxBaseline = previousBaseline
+      // Both LOWA and native Writer, including autosave, Save As and exports,
+      // cross this relay before callers can publish bytes or accept a save.
+      if (action !== 'export_document' || !result?.success || !result.bytes) return result
+      if (params.name && !/\.docx$/i.test(params.name)) return result
+      try {
+        const { guardDocxExport } = await import('../utils/docxSaveGuard.js')
+        const checked = await guardDocxExport(result, { baseline: await exportBaseline })
+        return disposed ? terminalResult : checked
+      } catch (error) {
+        console.warn('[docx-save-check] Unavailable; keeping the original export:', error)
+        return disposed ? terminalResult : result
       }
     })
   }

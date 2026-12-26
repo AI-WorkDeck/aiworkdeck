@@ -124,6 +124,10 @@ async function runAppCommand(verb, arg) {
       return
     }
     case 'closeProject':
+      if (state.page === 'workbench') {
+        uni.$emit(COMMAND_EVENT, { verb: 'closeProject' })
+        return
+      }
       uni.reLaunch({ url: '/pages/project-list/project-list' })
       return
     case 'openSettings':
