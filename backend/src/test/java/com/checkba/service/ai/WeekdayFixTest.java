@@ -207,6 +207,45 @@ class WeekdayFixTest {
     }
 
     @Test
+    @DisplayName("用文字说到年份（同一行、这句话后半、上面任何一行）：一处都不改；只有「2026年」这样的数字年份照原规则")
+    void aYearInWordsMeansHandsOff() {
+        String next = "租期自2027年1月1日起";
+        same(next, "今年的安排\n1月1日（周四）", "今年1月1日（周四）", "1月1日（周四）是今年的安排", "### 本年度付款\n\n| 日期 | 金额 |\n|---|---|\n| 1月1日（周四） | 3万 |");
+        for (String year : new String[] {"今年", "明年", "去年", "前年", "后年", "後年", "來年", "本年", "本年度", "次年", "翌年", "上年", "当年", "同年", "三年前", "两年后", "上一年度", "二〇二五年", "民国一一四年", "去岁",
+                "this year", "Next Year", "LAST YEAR", "the following year", "the previous year", "a year ago", "the year before", "two years later", "FY25"}) {
+            same(next, year + "的安排：\n- 房租\n- 1月1日（周三）付款", year + "，1月1日（周三）付款", "1月1日（周三）付款，" + year + "的", year + "\n2027年1月1日（周三）");
+        }
+        same(next, "Last January 1 (Wednesday) they paid.");
+        assertEquals("2027年的安排\n1月1日（周五）付款", fix(TODAY, next, "2027年的安排\n1月1日（周三）付款"));
+        assertEquals("通知没写年份。\n1月1日（周五）付款", fix(TODAY, next, "通知没写年份。\n1月1日（周三）付款"));       // 「年份」不是哪一年
+    }
+
+    @Test
+    @DisplayName("一行太长、行首已经看不到：可能是引用，不动；下一行照常改")
+    void aLineWhoseStartIsOutOfViewIsLeftAlone() {
+        String far = "甲".repeat(450) + "2026年12月28日（周二）";
+        same("", "> " + far, "「" + far + "」", "- > " + far, far);
+        assertEquals(far + "\n2026年12月28日（周一）", fix(TODAY, "", far + "\n2026年12月28日（周二）"));
+    }
+
+    @Test
+    @DisplayName("列表里的引用行（- > / * > / + > / 1. > / 1) >，有缩进、套几层）照抄原文：不动；普通列表照常改")
+    void aQuoteLineInsideAListIsLeftAlone() {
+        for (String mark : new String[] {"- > ", "* > ", "+ > ", "1. > ", "1) > ", "12. >", "  - > ", "\t1. > ", "- - > ", "1. - > > ", "> - ", "<final>> "}) same("", mark + "开庭 2026年12月28日（周二）", "说明\n" + mark + "2026年12月28日（周二）");
+        for (String mark : new String[] {"- ", "1. ", "* 金额 > 3万，"}) assertEquals(mark + "2026年12月28日（周一）", fix(TODAY, "", mark + "2026年12月28日（周二）"));
+    }
+
+    @Test
+    @DisplayName("材料里星期写在日期的下一行，也是写在旁边：照抄不动；属于下一个日期的、隔了一行字的不算")
+    void aWeekdayOnTheNextLineOfTheFileIsBesideTheDate() {
+        for (String file : new String[] {"2026年12月28日\n星期二", "2026年12月28日\r\n（星期二）", "2026年12月28日 上午\n  周二 9:30", "December 28, 2026\nTuesday", "开庭日期：2026-12-28\n星期：星期二"}) {
+            same(file, "2026年12月28日（星期二）", "12月28日（周二）", "December 28, 2026 (Tuesday)");
+            assertEquals("2026年12月28日（周一）", fix(TODAY, file, "2026年12月28日（周四）"), file);
+        }
+        for (String file : new String[] {"2026年12月28日付款\n2026年12月29日 星期二", "2026年12月28日\n第三法庭\n星期二"}) assertEquals("2026年12月28日（周一）", fix(TODAY, file, "2026年12月28日（周二）"), file);
+    }
+
+    @Test
     @DisplayName("文件名的后半截紧跟着括号：不动")
     void aFileNameIsLeftAlone() {
         same("", "会议纪要2026-12-28（周二）.docx", "见 2026年12月28日（周二）会议纪要.pdf");

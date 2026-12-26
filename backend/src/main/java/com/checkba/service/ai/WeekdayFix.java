@@ -65,8 +65,13 @@ public final class WeekdayFix {
     /** 农历、民国、「2025或2026年…」这类：不是我们算得出的那一天。 */
     private static final Pattern NOT_OURS = Pattern.compile("(?:[或/、~_]|\\bor |[農农阴陰旧舊佛回藏][历曆][^，。；\\n]{0,12}|民[国國][^，。；\\n]{0,8}|令和[^，。；\\n]{0,8})\\z");
     private static final Pattern YEAR = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)");
-    private static final Pattern OTHER_YEAR = Pattern.compile("[去前明后後来來]年|上年|往年|历年|每年|(?i:last|next|previous|every|each) year");
-    /** 说得出是哪一年的写法：2025年、FY2025、去年、last year。 */
+    /**
+     * 回答里不用四位数字说到年份：今年、去年、本年度、同年、三年前、二〇二五年、this year、the year before、last December、FY25、民国 / 令和。
+     * 是规则不是词表：除了「2026年」这样紧跟四位数字的，凡是「年」「year」都算（单说「年份」不算）。说的是哪一年我们拿不准，日期附近或上面各行有它就一处都不改。
+     */
+    private static final Pattern YEAR_IN_WORDS = Pattern.compile("(?<!(?<!\\d)\\d{4} ?)年(?!份)|[去今明前后後上本当當同次]年份|[去今明来來]岁|[去今明来來]歲|民[国國]|令和|(?i:\\b(?:years?|yr|reiwa|twenty[ -]twenty)\\b|\\bFY ?'?\\d{2}(?!\\d)"
+            + "|\\b(?:last|next|this|previous|prior|following) (?:" + MONTH + "|christmas|new year)|['’]\\d{2}(?!\\d))");
+    /** 材料里说得出是哪一年的写法：2025年、FY2025、去年、last year。 */
     private static final Pattern SOME_YEAR = Pattern.compile("(?<!\\d)((?:19|20)\\d{2})(?!\\d)|(前年)|(去年|上年|(?i:last|previous) year)|(明年|[来來]年|(?i:next) year)|([后後]年)");
     /** 从这里起是工具调用：这一段后面全都不动。 */
     private static final Pattern CALL = Pattern.compile("<(?:tool_code|tool_call|function|invoke|code)[\\w]*[\\s>].*", Pattern.DOTALL);
@@ -84,6 +89,8 @@ public final class WeekdayFix {
         private static final Pattern HAN_DATE = Pattern.compile("(?:([一二][〇○零一二三四五六七八九]{3})年)?([一二三四五六七八九十]{1,3})月([一二三四五六七八九十]{1,3})日");
         /** 贴着日期写的星期：后面（隔几个字、隔一格表格都算）或前面（Tuesday, December 28）。 */
         private static final Pattern THEN_WEEKDAY = Pattern.compile("(?:[ *\\t]*\\|[ *\\t]*|[^\\n。；;|月]{0,16}?)" + A_WEEKDAY);
+        /** 星期写在日期的下一行，也是写在旁边；后面紧接着另一个日期的，两个日期都算有它。 */
+        private static final Pattern NEXT_LINE_WEEKDAY = Pattern.compile("[^\\n。；;|月]{0,16}\\n\\s{0,8}[^\\n。；;|月\\d]{0,8}?" + A_WEEKDAY);
         private static final Pattern WEEKDAY_FIRST = Pattern.compile(A_WEEKDAY + "[.,，、 （(\\t|]{0,4}(?:the )?\\z");
         /** 文件列表里「更新于」的那一天不是文件里写的日期。 */
         private static final Pattern FILE_ROW = Pattern.compile("(?:更新于|updated) \\d{4}-\\d{2}-\\d{2}");
@@ -152,7 +159,11 @@ public final class WeekdayFix {
                     Matcher before = WEEKDAY_FIRST.matcher(text.substring(Math.max(taken, m.start() - 20), m.start()));
                     if (before.find()) written.computeIfAbsent(md * 10 + weekday(before.group(1), before.group(2)), k -> new HashSet<>()).add(y);
                     Matcher after = THEN_WEEKDAY.matcher(text).region(m.end(), Math.min(text.length(), m.end() + 28));
-                    if (!after.lookingAt()) continue;
+                    if (!after.lookingAt()) {
+                        Matcher below = NEXT_LINE_WEEKDAY.matcher(text).region(m.end(), Math.min(text.length(), m.end() + 48));
+                        if (below.lookingAt()) written.computeIfAbsent(md * 10 + weekday(below.group(1), below.group(2)), k -> new HashSet<>()).add(y);
+                        continue;
+                    }
                     written.computeIfAbsent(md * 10 + weekday(after.group(1), after.group(2)), k -> new HashSet<>()).add(y);
                     taken = after.end();
                 }
@@ -225,6 +236,8 @@ public final class WeekdayFix {
     private final StringBuilder in = new StringBuilder(), line = new StringBuilder(), raw = new StringBuilder(), tag = new StringBuilder();
     private String hidden;
     private boolean fenced, off;
+    /** 前面几行用文字说到过年份；当前行太长，行首已经看不到了。 */
+    private boolean yearInWords, startLost;
     private int length;
     /** 前面几行提到过的年份，与其中最后一个。 */
     private final Set<Integer> earlier = new HashSet<>();
@@ -357,7 +370,9 @@ public final class WeekdayFix {
         if (hidden != null && hidden.startsWith("revisions-")) return;
         if (c != '\n') raw.append(c);
         if (c != '\n' && raw.length() <= 2 * LINE) return;
-        for (Matcher m = SOME_YEAR.matcher(raw); m.find(); ) earlier.add(latest = year(m, sources.today));
+        for (Matcher m = YEAR.matcher(raw); m.find(); ) earlier.add(latest = number(m.group(1)));
+        yearInWords |= YEAR_IN_WORDS.matcher(raw).find();
+        startLost = c != '\n';
         raw.delete(0, c == '\n' ? raw.length() : raw.length() - LINE);
     }
 
@@ -384,18 +399,19 @@ public final class WeekdayFix {
         String on = raw.toString();
         if (!on.endsWith(at.group())) return bracket;
         String left = on.substring(0, on.length() - at.group().length());
+        if (startLost || yearInWords || YEAR_IN_WORDS.matcher(on).find() || YEAR_IN_WORDS.matcher(right).find()) return bracket;
         if (GOES_ON.matcher(right).find() || NEXT_WEEKDAY.matcher(right).lookingAt() || NOT_OURS.matcher(left).find() || quoted(left) || CITED.matcher(left).find()) return bracket;
         if (aboutTheWeekday(left, at.group() + bracket, right, date, d[0], said)) return bracket;
         Sources s = sources.read();
         if (s.writes(d[0], d[1], d[2], said) || s.dateLooksWrong(date, said)) return bracket;
         if (d[0] != 0) return s.years(date).contains(d[0]) || !s.fits(d[1], d[2], said) ? right(bracket, is, date) : bracket;
         // 没写年份：写的星期合得上材料、上下文里的哪一年，就当它是那一年的，不动
-        if (OTHER_YEAR.matcher(left).find() || s.fits(d[1], d[2], said)) return bracket;
+        if (s.fits(d[1], d[2], said)) return bracket;
         for (Matcher y = YEAR.matcher(left); y.find(); ) if (number(y.group(1)) != date.getYear()) return bracket;
         for (int y : earlier) if (fits(y, d[1], d[2], said)) return bracket;
         boolean another = latest != 0 && latest != date.getYear();
-        for (Matcher m = SOME_YEAR.matcher(right); m.find(); ) {
-            int y = year(m, sources.today);
+        for (Matcher m = YEAR.matcher(right); m.find(); ) {
+            int y = number(m.group(1));
             if (fits(y, d[1], d[2], said)) return bracket;
             another |= y != date.getYear();
         }
@@ -453,8 +469,11 @@ public final class WeekdayFix {
         return m.group(1) != null ? number(m.group(1)) : today.getYear() + (m.group(2) != null ? -2 : m.group(3) != null ? -1 : m.group(4) != null ? 1 : 2);
     }
 
+    /** 「>」开头的一行，前面可以有列表记号（- * + 1. 1)，可以套几层）与标签。 */
+    private static final Pattern QUOTE_LINE = Pattern.compile("\\A(?:\\s|<[^<>]{1,40}>|(?:[-*+]|\\d{1,9}[.)])(?=[\\s>]))*+>");
+
     private static boolean quoted(String left) {
-        if (left.stripLeading().startsWith(">")) return true;   // 「>」开头的一行是照抄的原文，一个字都不动
+        if (QUOTE_LINE.matcher(left).find()) return true;   // 引用行是照抄的原文，一个字都不动
         return left.lastIndexOf('「') > left.lastIndexOf('」') || left.lastIndexOf('『') > left.lastIndexOf('』') || left.lastIndexOf('“') > left.lastIndexOf('”')
                 || left.lastIndexOf('《') > left.lastIndexOf('》') || left.chars().filter(c -> c == '"').count() % 2 == 1 || left.chars().filter(c -> c == '`').count() % 2 == 1;
     }
