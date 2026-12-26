@@ -111,12 +111,12 @@ for (const [jobId, dependency] of [['release', 'build'], ['sync-mirror', 'releas
   test(`desktop-build.yml: ${jobId} survives skipped ancestors but requires its direct dependency to succeed`, () => {
     const condition = String(loadWorkflow('desktop-build.yml').jobs[jobId].if || '')
     assert.match(condition, /always\s*\(\s*\)/, 'A skipped PR-only ancestor must not implicitly skip tag delivery')
-    const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', `return (${condition})`)
+    const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', 'inputs', `return (${condition})`)
     for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
       for (const isCancelled of [false, true]) {
         for (const ref of ['refs/tags/v0.68.0', 'refs/heads/master', 'refs/pull/1176/merge']) {
           const actual = evaluate(() => true, () => isCancelled,
-            { [dependency]: { result } }, { ref }, (value, prefix) => value.startsWith(prefix))
+            { [dependency]: { result } }, { ref }, (value, prefix) => value.startsWith(prefix), {})
           assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v'),
             `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}`)
         }
@@ -124,6 +124,16 @@ for (const [jobId, dependency] of [['release', 'build'], ['sync-mirror', 'releas
     }
   })
 }
+
+test('desktop-build.yml：洁净版手动构建（哪怕跑在 v* tag 上）不得进发布 job（dev-board#1941）', () => {
+  const condition = String(loadWorkflow('desktop-build.yml').jobs.release.if || '')
+  const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', 'inputs', `return (${condition})`)
+  const run = (inputs) => evaluate(() => true, () => false, { build: { result: 'success' } },
+    { ref: 'refs/tags/v0.98.0' }, (value, prefix) => value.startsWith(prefix), inputs)
+  assert.equal(run({ build_profile: 'clean' }), false, '洁净版在 tag 上发布会顶掉公开安装包')
+  assert.equal(run({ build_profile: 'standard' }), true)
+  assert.equal(run({}), true, 'tag push 没有 inputs，照常发布')
+})
 
 test('desktop-build.yml：镜像同步必须排在 release 之后（它是从 GitHub Release 拉资产的）', () => {
   const doc = loadWorkflow('desktop-build.yml')
