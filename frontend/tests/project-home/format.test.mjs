@@ -20,11 +20,9 @@ test('MATTER_TYPES 与后端分类表逐字一致', () => {
   assert.equal(MATTER_TYPES.length, 11)
   assert.equal(MATTER_TYPES[0], '公司治理')
   const java = readFileSync(
-    resolve(REPO, 'backend/src/main/java/com/checkba/service/telemetry/MatterClassifierService.java'),
+    resolve(REPO, 'backend/src/main/java/com/checkba/service/telemetry/MatterCategory.java'),
     'utf8')
-  const line = java.split('\n').find((l) => l.includes('可选类别：'))
-  assert.ok(line, '后端 prompt 里找不到「可选类别：」')
-  const backend = line.split('可选类别：')[1].replace(/。\s*$/, '').split('、')
+  const backend = [...java.matchAll(/^\s+[A-Z_]+\("([^"]+)"\)[,;]/gm)].map((m) => m[1])
   assert.deepEqual(backend, MATTER_TYPES)
 })
 

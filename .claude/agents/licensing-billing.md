@@ -311,7 +311,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   **onComplete / onError 两个回调 run**、LLM 重试 scheduler wrap）、
   **`ToolRegistry.execute`（按 `ctx.userId()` call，2026-08 新增）**、`MemoryPipelineService`、
   `SubAgentService.dispatch`（优先按 `parentCtx.userId()` 显式重建，缺 userId 才回落 `current()`）、
-  `MatterClassifierService`、`AutoTaggingService`。**跨线程提交必须 `wrap`**。
+  `AutoTaggingService`。**跨线程提交必须 `wrap`**。
   （AiChatService 那一处随 v1 同步对话通道删除消失。）
   ToolRegistry 这一处是 2026-08 补的 P0：工具方法内部发起的 LLM 调用（sub-agent 派发、
   deep_search 的查询扩展）此前跑在没有作用域的线程上，平台通道取不到 per-user 密钥。
