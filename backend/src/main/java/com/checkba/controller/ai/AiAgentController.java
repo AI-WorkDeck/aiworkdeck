@@ -393,7 +393,7 @@ public class AiAgentController {
             // 「停止根本没生效」这类真实失效一起掩盖掉（审计 D-10）。
             boolean cancelled = agentOrchestrator.setCancelled(conversationId);
             // Also with no run active: a permit already handed to the PPT window must not outlive the stop
-            if (officialImagePermits != null) officialImagePermits.revokeForConversation(userId, conversationId);
+            if (officialImagePermits != null) officialImagePermits.stopConversation(conversationId);
             return ResponseEntity.ok().body("{\"status\":\"ok\", \"cancelled\":" + cancelled
                     + ", \"message\":\"Cancellation requested\"}");
         } catch (Exception e) {

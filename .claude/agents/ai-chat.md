@@ -41,7 +41,7 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 `XmlToolCallParser` 支持完整的 `<ask_user><parameter=question>…</parameter>…</ask_user>`，字段仅 question/options/header/multi_select，沿原严格协议块边界及 AskUserQuestion 校验；代码、引用、thinking/final 或普通正文混合输出不据此执行。前端 `legacyAskUserMarkup.mjs` 可将合法独立行包装显示为兼容提问卡，流式与历史共用；非法/截断保留字面文本，不猜执行、不伪造服务端等待状态。混合正文的停机问题与模型把内部分析写入 content 的来源仍需原始回执，不能将显示兼容称为两者均已修复。回归 XmlToolCallParserTest 与 legacy-ask-user-stream.test.mjs。
 
 ## 走用户自己的 AI 账户（dev-board#2863，2026-12-26）
-用户在桌面端登记并启用自己的账户后，对话、子任务、标题、记忆、整理等文字模型请求都发往那一家，不扣官方余额。判定只有一个入口：`ChatModelFactory.usesOwnAccount()`（线程在「凭许可走官方」范围内时为 false）。`resolveProvider()` 仍返回原来存着的通道，**不能**用它判断是不是自己的账户。
+用户在桌面端登记并启用自己的账户后，对话、子任务、标题、记忆、整理等文字模型请求都发往那一家，不扣官方余额。判定只有一个入口：`ChatModelFactory.usesOwnAccount()`（线程在「凭许可走官方」范围内时为 false）。`resolveProvider()` 仍返回原来存着的通道，**不能**用它判断是不是自己的账户。用户开始的长任务从头到尾用开始时的账户，中途切换不影响；那一家被移除、换了密钥或地址后，`AccountBoundChatModel`（`OwnAiRouting.streaming` 唯一出口包的一层）让旧模型对象不再发任何新请求。自动补全不同：任何账户变化都静默结束这一次。
 - **绝不悄悄换**：自己的账户出错（没钱、限流、断线、空回复）时不自动重试、不换模型、不改走官方，直接报 `Stream Error: AI_OWN_ACCOUNT:<账户>:<原因>: <可读句>`，由用户选。唯一保留的重发是「内容太长 → 压缩一次 → 同一账户」。新增任何重试或备选路径，先判 `LlmErrorClassifier.findOwnAi(err) != null || usesOwnAccount()`。
 - **模型名**：旧会话、插件、设置里存的官方型号由 `OwnAiRouting.modelFor` 落到该账户的主模型；后台小请求一律走 `getAuxChatModel` / `helperModelId` / `namedHelperModelId`，落到该账户的小模型。新增后台请求照这三个入口接，不要自己拿 `AllowedModels` 判「可不可用」再回退官方。
 - 智能模式不经 `SmartModelRouter`（它只认识官方型号），不发 `model_routed`。
@@ -49,7 +49,7 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 - 仍走官方并照常计费：语音、联网搜索、扫描识别、转写、手机云端助理、客户问答助手。
 - **先问用户再用官方 AI 生成图片**（`pptx_generate`、`image_generate_asset`；账户本身不能生图时）：编排器出 `confirmKind: official_image` 的卡，`PendingCall.ownAccount` 记下替哪个账户出的，点按钮时账户变了就作废。
   - 出卡前用 `OfficialImageConfirmation.normalize*Args` 整理一次参数（别名、本轮默认目录、根目录写 `0`），卡上显示、签发许可、重放执行都用这一份，不再碰原始参数。目录不可用时直接报错，不出卡。同一 `requestKey` 已有任务时不重复问。
-  - 点「用官方一次」才签发一次性许可。点停止、上一轮结束后再发新消息、换账户，都会作废没用掉的许可。上一轮还在跑时发的消息（插话或排队，`RunGuard.drained`）不作废，切换对话也不作废。
+  - 点「用官方一次」才签发一次性许可。点停止、上一轮结束后再发新消息、换账户，都会作废没用掉的许可。等用户回答的卡也登记在 `OfficialImagePermits`（只在内存）：停止（`AgentOrchestrator.setCancelled` → `stopConversation`，没有活动轮次也要调）、切换账户、这一家换密钥或移除、应用重启都会让旧卡作废，要重新问；**发新消息只作废许可，不删卡登记**，因为点按钮本身就是一条新消息。取卡登记和签发许可在同一把锁里（`approveCard`）。上一轮还在跑时发的消息（插话或排队，`RunGuard.drained`）不作废，切换对话也不作废。
   - 没人能点按钮的场合（交办、子任务、ASK）不出卡，照实说这一步没做。
   - 凭许可走官方时，余额检查必须写在 `OfficialImagePermits.runAuthorizedOfficial` 里面，在外面调等于没查。
 - 自己账户的密钥交给 pptx-service 时带 `no_redirects`，那边不跟随重定向；官方通道与 OpenRouter 自填密钥不带这个字段。

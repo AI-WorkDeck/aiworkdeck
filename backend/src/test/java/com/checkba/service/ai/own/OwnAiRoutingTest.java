@@ -138,14 +138,14 @@ class OwnAiRoutingTest {
         // DeepSeek
         selection.setActive("deepseek");
         CancellableStreamingChatModel ds = routing.streaming(null);
-        assertInstanceOf(OpenAiFormatChatModel.class, ds);
+        assertInstanceOf(OpenAiFormatChatModel.class, ((AccountBoundChatModel) ds).delegate());
         assertEquals("hello-chat", routing.blocking(null, Duration.ofSeconds(5), null)
                 .generate(List.of(UserMessage.from("hi"))).content().text());
 
         // OpenAI -> OpenAiResponsesChatModel
         selection.setActive("openai");
         CancellableStreamingChatModel oai = routing.streaming(null);
-        assertInstanceOf(OpenAiResponsesChatModel.class, oai);
+        assertInstanceOf(OpenAiResponsesChatModel.class, ((AccountBoundChatModel) oai).delegate());
         ChatLanguageModel oaiBlock = routing.blocking("gpt-6-luna", Duration.ofSeconds(5), null);
         Response<AiMessage> oaiResp = oaiBlock.generate(List.of(UserMessage.from("hi")));
         assertEquals("hello-oai", oaiResp.content().text());
@@ -153,7 +153,7 @@ class OwnAiRoutingTest {
         // Claude -> ClaudeStreamingChatModel
         selection.setActive("claude");
         CancellableStreamingChatModel claude = routing.streaming(null);
-        assertInstanceOf(ClaudeStreamingChatModel.class, claude);
+        assertInstanceOf(ClaudeStreamingChatModel.class, ((AccountBoundChatModel) claude).delegate());
         assertEquals("hello-claude", routing.blocking("claude-opus-5-6", Duration.ofSeconds(5), null)
                 .generate(List.of(UserMessage.from("hi"))).content().text());
 

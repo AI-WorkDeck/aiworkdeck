@@ -408,6 +408,151 @@ class AgentOrchestratorInboxTest {
                         window.getStr("style"), window.getStr("language"))), "still good after the approving turn");
     }
 
+    /** One official-image card on a conversation with the user's own account, over the real inbox. */
+    private final class OfficialCard {
+        final com.checkba.service.ai.own.OwnAiRoutingFixture account =
+                new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+        com.checkba.service.ai.own.OfficialImagePermits permits;
+        final AtomicInteger ran = new AtomicInteger();
+        final List<String> issued = new CopyOnWriteArrayList<>();
+        final AtomicInteger seq = new AtomicInteger();
+        String card;
+
+        OfficialCard() {
+            account.selection.setActive("deepseek");
+            useNewPermits();
+            when(modelFactory.usesOwnAccount()).thenReturn(true);
+            when(modelFactory.resolveEffectiveModelId(any())).thenReturn(MODEL);
+            when(modelFactory.effectiveModelSupportsTools(any())).thenReturn(true);
+            when(tools.execute(eq("pptx_generate"), any(), any())).thenAnswer(inv -> {
+                ran.incrementAndGet();
+                String permit = com.checkba.service.ai.own.OfficialImageConfirmation.takeApprovedPermit(
+                        CONV, com.checkba.service.ai.own.OfficialImagePermits.Action.DECK);
+                if (permit != null) issued.add(permit);
+                return new ToolRegistry.ToolResult("ok", null, true);
+            });
+            ask();
+        }
+
+        /** What an app restart leaves behind: the inbox rows, and permits that know nothing. */
+        void useNewPermits() {
+            permits = new com.checkba.service.ai.own.OfficialImagePermits(
+                    java.time.Clock.systemUTC(), account.accounts, account.selection);
+            orchestrator.setOfficialImageForTest(account.routing, permits);
+        }
+
+        void ask() {
+            AgentInboxItem asked = send("做一份 PPT", AiMessage.from(List.of(ToolExecutionRequest.builder()
+                    .id("t1").name("pptx_generate").arguments("{\"topic\":\"股东会材料\"}").build())));
+            card = cn.hutool.json.JSONUtil.parseObj(rows.get(asked.getId()).getRequestJson())
+                    .getStr("_pendingCallQuestionId");
+            assertNotNull(card);
+        }
+
+        AgentInboxItem send(String text, AiMessage reply) {
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(reply));
+            var r = request(text, "card-" + seq.incrementAndGet(), "steer");
+            r.setMode("AGENT");
+            AgentInboxItem item = inbox.submit(r, 7L);
+            orchestrator.acceptInboxSubmission(item.getId());
+            return item;
+        }
+
+        void useOfficialOnce() {
+            send("<ask_user_answer id=\"" + card + "\">\nQuestion: q\nSelected:\n- "
+                    + com.checkba.service.ai.own.OfficialImageConfirmation.USE_OFFICIAL_ZH + "\n</ask_user_answer>",
+                    AiMessage.from("好的。"));
+        }
+
+        void account(String provider, String key) {
+            var next = new HashMap<String, com.checkba.service.ai.own.OwnAiAccounts.Account>();
+            next.put("deepseek", new com.checkba.service.ai.own.OwnAiAccounts.Account("fake-deepseek", null));
+            next.put("custom", new com.checkba.service.ai.own.OwnAiAccounts.Account("", "http://127.0.0.1:9"));
+            next.put(provider, new com.checkba.service.ai.own.OwnAiAccounts.Account(key, null));
+            account.accounts.replaceAll(next);
+        }
+
+        /** The old card runs nothing and says why; the tool asked again gives a new card that works. */
+        void mustBeAskedAgain() {
+            useOfficialOnce();
+            assertEquals(0, ran.get(), "the old card must not run");
+            String told = modelRequests.get(modelRequests.size() - 1).stream()
+                    .map(m -> text(m)).reduce("", (a, b) -> a + "\n" + b);
+            assertTrue(told.contains("应用重启过"), told);
+            assertFalse(told.contains("不要重试"), told);
+            ask();
+            useOfficialOnce();
+            assertEquals(1, ran.get(), "a new card works");
+        }
+    }
+
+    @Test
+    void anOfficialImageCardEndsWhenTheAccountIsSwitchedAwayAndBack() {
+        var c = new OfficialCard();
+        c.account.selection.setActive(null);
+        c.account.selection.setActive("deepseek");
+        c.mustBeAskedAgain();
+    }
+
+    @Test
+    void anOfficialImageCardEndsWhenItsAccountGetsANewKey() {
+        var c = new OfficialCard();
+        c.account("deepseek", "new-synthetic-key");
+        c.mustBeAskedAgain();
+    }
+
+    /** The turn that asked is over by the time the user presses stop, so no run is active. */
+    @Test
+    void anOfficialImageCardEndsWhenTheConversationIsStopped() {
+        var c = new OfficialCard();
+        assertFalse(orchestrator.hasActiveRun(CONV));
+        orchestrator.setCancelled(CONV);
+        c.mustBeAskedAgain();
+    }
+
+    @Test
+    void anOfficialImageCardEndsWhenTheAppRestarts() {
+        var c = new OfficialCard();
+        c.useNewPermits();
+        c.mustBeAskedAgain();
+    }
+
+    @Test
+    void anOfficialImageCardSurvivesRedeliveredAndUnrelatedAccounts() {
+        var c = new OfficialCard();
+        c.account("deepseek", "fake-deepseek");   // the shell sends the same accounts again
+        c.account("claude", "fake-claude");       // another provider, not in use, is saved
+        c.useOfficialOnce();
+        c.useOfficialOnce();
+        assertEquals(1, c.ran.get());
+        assertEquals(1, c.issued.size());
+    }
+
+    @Test
+    void stopAndAnswerAtTheSameTimeNeverLeaveALivePermit() throws Exception {
+        for (int i = 0; i < 200; i++) {
+            setUp();
+            var c = new OfficialCard();
+            var start = new CountDownLatch(1);
+            var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            Thread answer = new Thread(() -> {
+                try { start.await(); c.useOfficialOnce(); } catch (Throwable e) { failure.set(e); }
+            });
+            Thread stop = new Thread(() -> {
+                try { start.await(); orchestrator.setCancelled(CONV); } catch (Throwable e) { failure.set(e); }
+            });
+            answer.start();
+            stop.start();
+            start.countDown();
+            answer.join(5000);
+            stop.join(5000);
+            assertFalse(answer.isAlive() || stop.isAlive());
+            assertNull(failure.get());
+            var live = (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(c.permits, "entries");
+            assertTrue(live.isEmpty(), "round " + i + ": a permit outlived the stop");
+        }
+    }
+
     private List<cn.hutool.json.JSONObject> pptWindows() {
         return sseEvents.stream().filter(e -> e.startsWith("client_action:") && e.contains("ppt_config_required"))
                 .map(e -> cn.hutool.json.JSONUtil.parseObj(e.substring("client_action:".length()))).toList();

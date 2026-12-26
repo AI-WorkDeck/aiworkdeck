@@ -168,7 +168,7 @@ public class OwnAiRouting {
         String baseUrl = resolveBaseUrl(provider, account);
         String apiKey = account.apiKey() == null ? "" : account.apiKey();
 
-        return switch (provider) {
+        CancellableStreamingChatModel direct = switch (provider) {
             case DEEPSEEK, OPENROUTER, CUSTOM ->
                     new OpenAiFormatChatModel(provider, apiKey, baseUrl, resolvedModel, effectiveTimeout);
             case OPENAI ->
@@ -176,6 +176,35 @@ public class OwnAiRouting {
             case CLAUDE ->
                     new ClaudeStreamingChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout);
         };
+        return new AccountBoundChatModel(direct, provider, account, accounts);
+    }
+
+    /**
+     * Which account AI calls use right now, only for comparing two moments: equal means the same provider with the
+     * same key and address (or official AI both times).
+     */
+    public Object accountState() {
+        String active = selection.rawActive();
+        return new AccountState(active == null ? "" : active,
+                active == null ? null : accounts.find(active).orElse(null));
+    }
+
+    private record AccountState(String provider, OwnAiAccounts.Account account) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof AccountState other && provider.equals(other.provider)
+                    && OwnAiAccounts.sameAccount(account, other.account);
+        }
+
+        @Override
+        public int hashCode() {
+            return provider.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "AccountState[provider=" + provider + "]";
+        }
     }
 
     public ChatLanguageModel blocking(String model) {

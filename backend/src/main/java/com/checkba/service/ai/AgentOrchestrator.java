@@ -1032,6 +1032,8 @@ public class AgentOrchestrator {
                     agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.CANCELLED);
                 }
             }
+            // The turn that asked is over by now, but its official-image card may still be waiting
+            endOfficialImage(conversationId);
             log.info("Cancel requested for {} but no run is active, ignoring", conversationId);
             return false;
         }
@@ -1041,7 +1043,7 @@ public class AgentOrchestrator {
             if (activeRuns.get(conversationId) == null)
                 agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.CANCELLED);
         }
-        revokeOfficialImage(guard.userId, conversationId);
+        endOfficialImage(conversationId);
         if (subAgentService != null) subAgentService.cancelParentRun(conversationId, guard.runId);
         // 桥上的等待与 LLM 请求是两条独立的阻塞，缺一条停止就还是「按了要等」
         editorBridgeService.cancelPendingActions(conversationId);
@@ -8227,6 +8229,9 @@ public class AgentOrchestrator {
             String account = ownAiRouting.activeProviderId();
             AskUserQuestion card = OfficialImageConfirmation.question(toolName, argsJson, account, AskUserQuestion.newId());
             keepPendingCall(guard, card, new AgentInboxService.PendingCall(toolName, argsJson, account));
+            synchronized (guard) {
+                if (!guard.isCancelled()) officialImagePermits.registerCard(card.id(), userId, guard.conversationId, account);
+            }
             return card;
         }
         if (!toolRegistry.requiresConfirmation(toolName)) return null;
@@ -8282,9 +8287,14 @@ public class AgentOrchestrator {
                 : OfficialImageConfirmation.normalizeImageArgs(argsJson).toArgsJson();
     }
 
-    /** Stop or a new message: an unused "official AI, this once" for this conversation is over. */
+    /** A new message: an unused "official AI, this once" for this conversation is over; a waiting card is not. */
     private void revokeOfficialImage(Long userId, String conversationId) {
         if (officialImagePermits != null) officialImagePermits.revokeForConversation(userId, conversationId);
+    }
+
+    /** Stop: the waiting card is over too. */
+    private void endOfficialImage(String conversationId) {
+        if (officialImagePermits != null) officialImagePermits.stopConversation(conversationId);
     }
 
     /**
@@ -8575,8 +8585,13 @@ public class AgentOrchestrator {
         if (inboxService != null) {
             return inboxService.takePendingCall(conversationId, Long.parseLong(projectId), userId, message);
         }
-        var m = java.util.regex.Pattern.compile("^\\s*<ask_user_answer\\s+id=\"([^\"]+)\"").matcher(message);
-        return m.find() ? memoryPendingCalls.remove(conversationId + "|" + m.group(1)) : null;
+        String questionId = answeredQuestionId(message);
+        return questionId == null ? null : memoryPendingCalls.remove(conversationId + "|" + questionId);
+    }
+
+    private static String answeredQuestionId(String message) {
+        var m = java.util.regex.Pattern.compile("^\\s*<ask_user_answer\\s+id=\"([^\"]+)\"").matcher(message == null ? "" : message);
+        return m.find() ? m.group(1) : null;
     }
 
     /**
@@ -8598,24 +8613,25 @@ public class AgentOrchestrator {
             return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name);
         }
         boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
-        if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
-        if (officialImage) {
-            try {
-                if (!approveOfficialImage(guard, pending, userId, Long.valueOf(projectId), conversationId)) {
-                    return "[系统提醒] " + OfficialImageConfirmation.cancelledNote();
-                }
-            } catch (IllegalArgumentException folderGone) {
-                return "[系统提醒] " + OfficialImageConfirmation.cancelledNote() + " " + folderGone.getMessage();
-            }
-        }
-        sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
-                name.replace("\"", "'"), pending.tool(),
-                AgentTagProtocol.escape(truncate(pending.argsJson(), 200))));
-        // 重放发生在 runLoop 设当前会话之前：编辑器指令（恢复快照的 prepare/reload、doc_* 写入）按线程上的会话寻址，
-        // 不先设就是「No active conversation」（dev-board#2531 真机复测：点「执行」后恢复仍失败）
-        editorBridgeService.setCurrentConversationId(conversationId);
         ToolRegistry.ToolResult r;
         try {
+            // An approval is handed to the tool through shared state: any failure from here on must take it back
+            if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
+            if (officialImage) {
+                try {
+                    if (!approveOfficialImage(guard, pending, message, userId, Long.valueOf(projectId), conversationId)) {
+                        return "[系统提醒] " + OfficialImageConfirmation.cardNoLongerValidNote();
+                    }
+                } catch (IllegalArgumentException folderGone) {
+                    return "[系统提醒] " + OfficialImageConfirmation.cancelledNote() + " " + folderGone.getMessage();
+                }
+            }
+            sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
+                    name.replace("\"", "'"), pending.tool(),
+                    AgentTagProtocol.escape(truncate(pending.argsJson(), 200))));
+            // 重放发生在 runLoop 设当前会话之前：编辑器指令（恢复快照的 prepare/reload、doc_* 写入）按线程上的会话寻址，
+            // 不先设就是「No active conversation」（dev-board#2531 真机复测：点「执行」后恢复仍失败）
+            editorBridgeService.setCurrentConversationId(conversationId);
             r = dispatchTool(pending.tool(), pending.argsJson(),
                     Long.parseLong(projectId), conversationId, userId, modelId, guard);
         } finally {
@@ -8645,28 +8661,33 @@ public class AgentOrchestrator {
             case INVALID -> OfficialImageConfirmation.cancelledNote();
             // The consent was given for the account on the card; after a switch it has to be asked again
             case USE_OFFICIAL_ONCE -> agentMode == AgentMode.ASK || officialImagePermits == null || ownAiRouting == null
-                    || !ownAiRouting.active() || !pending.ownAccount().equals(ownAiRouting.activeProviderId())
-                    ? OfficialImageConfirmation.cancelledNote() : null;
+                    ? OfficialImageConfirmation.cancelledNote()
+                    : !ownAiRouting.active() || !pending.ownAccount().equals(ownAiRouting.activeProviderId())
+                    ? OfficialImageConfirmation.cardNoLongerValidNote() : null;
         };
     }
 
-    /** False when the run was stopped first; under the guard so a stop either prevents the permit or revokes it. */
-    private boolean approveOfficialImage(RunGuard guard, AgentInboxService.PendingCall pending, Long userId, Long projectId,
-                                         String conversationId) {
-        boolean deck = OfficialImageConfirmation.TOOL_PPTX_GENERATE.equals(pending.tool());
-        synchronized (guard) {
-            if (guard.isCancelled()) return false;
-            String permit = deck
-                    ? OfficialImageConfirmation.issueDeckPermit(officialImagePermits, userId, projectId, conversationId,
-                            pending.ownAccount(), OfficialImageConfirmation.normalizeDeckArgs(pending.argsJson(),
-                                    projectFileService, projectId, guard.defaultOutputFolderId))
-                    : OfficialImageConfirmation.issueImagePermit(officialImagePermits, userId, projectId, conversationId,
-                            pending.ownAccount(), OfficialImageConfirmation.normalizeImageArgs(pending.argsJson()));
-            OfficialImageConfirmation.approveReplay(conversationId, deck
-                    ? com.checkba.service.ai.own.OfficialImagePermits.Action.DECK
-                    : com.checkba.service.ai.own.OfficialImagePermits.Action.IMAGE, permit);
+    /** False when the run or the card ended first; under the guard so a stop either prevents the permit or revokes it. */
+    private boolean approveOfficialImage(RunGuard guard, AgentInboxService.PendingCall pending, String answer, Long userId,
+                                         Long projectId, String conversationId) {
+        java.util.function.Supplier<String> issue;
+        com.checkba.service.ai.own.OfficialImagePermits.Action action;
+        if (OfficialImageConfirmation.TOOL_PPTX_GENERATE.equals(pending.tool())) {
+            var deck = OfficialImageConfirmation.normalizeDeckArgs(pending.argsJson(), projectFileService, projectId,
+                    guard.defaultOutputFolderId);
+            action = com.checkba.service.ai.own.OfficialImagePermits.Action.DECK;
+            issue = () -> OfficialImageConfirmation.issueDeckPermit(officialImagePermits, userId, projectId, conversationId,
+                    pending.ownAccount(), deck);
+        } else {
+            var image = OfficialImageConfirmation.normalizeImageArgs(pending.argsJson());
+            action = com.checkba.service.ai.own.OfficialImagePermits.Action.IMAGE;
+            issue = () -> OfficialImageConfirmation.issueImagePermit(officialImagePermits, userId, projectId, conversationId,
+                    pending.ownAccount(), image);
         }
-        return true;
+        synchronized (guard) {
+            return !guard.isCancelled() && officialImagePermits.approveCard(answeredQuestionId(answer), userId, conversationId,
+                    pending.ownAccount(), action, issue);
+        }
     }
 
     /** 过程卡里 ask_user 那一行的输出：给人看的一句话，不是工具回执。 */

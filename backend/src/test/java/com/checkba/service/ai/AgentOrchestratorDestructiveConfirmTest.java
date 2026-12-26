@@ -424,6 +424,39 @@ class AgentOrchestratorDestructiveConfirmTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("交办：确认之后、执行之前任何一步出错，这份确认都要收回")
+    void anApprovalIsWithdrawnWhenAStepBeforeTheToolFails(boolean processEventFails) {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String conv = "conv-a-fail-" + processEventFails;
+        run(conv, "每周一出进展", assignmentCall("{\"title\":\"周报\",\"instruction\":\"出本案进展\",\"triggerType\":\"SCHEDULE\","
+                + "\"frequency\":\"WEEKLY\",\"dayOfWeek\":1,\"timeOfDay\":\"09:00\"}"));
+        String card = askUserEvent();
+        assertNotNull(card);
+        var reached = new java.util.concurrent.atomic.AtomicBoolean();
+        if (processEventFails) {
+            doAnswer(inv -> {
+                if (String.valueOf((Object) inv.getArgument(2)).contains("create_assignment(")) {
+                    reached.set(true);
+                    throw new IllegalStateException("injected");
+                }
+                return null;
+            }).when(sse).send(any(), eq("text_delta"), any());
+        } else {
+            doAnswer(inv -> { reached.set(true); throw new IllegalStateException("injected"); })
+                    .when(editorBridge).setCurrentConversationId(conv);
+        }
+        try {
+            run(conv, answer(card, "确认"), AiMessage.from("好的"));
+        } catch (IllegalStateException injected) {
+            // how the turn reports the failure is not what this test is about
+        }
+        assertTrue(reached.get(), "the failure was injected");
+        verify(toolRegistry, never()).execute(eq("create_assignment"), any(), any());
+        assertNull(com.checkba.service.assignment.AssignmentConfirmation.takeApproved(conv), "nothing left to pick up");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"project", "team", "firm", "user", ""})
     @DisplayName("交办运行：记忆文档一律不读，本项目的也不读，不执行")
     void anAssignmentRunCannotReadMemoryDocuments(String scope) {

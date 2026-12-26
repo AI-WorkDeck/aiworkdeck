@@ -329,7 +329,7 @@ class AgentOrchestratorOfficialImageTest {
         account.selection.setActive("claude");
         ScriptModel late = press("conv-acc", onlyCard(), OfficialImageConfirmation.USE_OFFICIAL_ZH);
         assertEquals(List.of(), ran);
-        assertTrue(late.seen().contains(OfficialImageConfirmation.cancelledNote()), late.seen());
+        assertTrue(late.seen().contains("应用重启过"), late.seen());
 
         account.selection.setActive("deepseek");
         cards.clear();
