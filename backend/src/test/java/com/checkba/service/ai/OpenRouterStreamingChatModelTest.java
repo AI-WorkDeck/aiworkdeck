@@ -439,6 +439,23 @@ class OpenRouterStreamingChatModelTest {
         assertEquals("开始写入。\n", c.content.toString());
     }
 
+    @Test
+    @DisplayName("dev-board#2867: Qwen 模板写进正文的调用——流里和最终正文都不留原文，还原成文本调用")
+    void qwenTemplateCallInContentBecomesXmlCall() throws Exception {
+        String text = "先列清单。\n<todo_write>\n<parameter=todos>\n[]\n</parameter>\n</function>";
+        serveStream(contentChunks(text, 5) + chunk("{}", "stop") + "data: [DONE]\n\n");
+        OpenRouterStreamingChatModel model = new OpenRouterStreamingChatModel(
+                "sk-test", baseUrl(), "qwen/qwen3.7-plus", Duration.ofSeconds(5));
+        Collector c = new Collector();
+        model.generate(List.of(UserMessage.from("审一下")),
+                List.of(ToolSpecification.builder().name("todo_write").description("todo").build()), c);
+        c.await();
+        assertNull(c.error.get(), () -> "不该出错：" + c.error.get());
+        String clean = "先列清单。\n<tool_code>todo_write({\"todos\":\"[]\"})</tool_code>";
+        assertEquals(clean, c.content.toString());
+        assertEquals(clean, c.done.get().content().text());
+    }
+
     // ==================== dev-board#2512: usage.cost on the final stream event ====================
 
     private static final class CostCollector implements ReasoningStreamingHandler {

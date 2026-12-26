@@ -70,6 +70,8 @@ class MobileTransferServiceTest {
     private ProjectFileService projectFileService;
     @Autowired
     private com.checkba.storage.StorageServiceFactory storageFactory;
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactions;
 
     @MockBean
     private TransferBillingClient billing;
@@ -361,6 +363,53 @@ class MobileTransferServiceTest {
         assertEquals(1, files.size());
         assertEquals(result.get("fileId"), files.get(0).getId());
         assertEquals(placed.get(0), files.get(0).getFilePath());
+    }
+
+    @Test
+    @DisplayName("save-to-project：数据库没提交成功，中转原件还在，重试能存下且只有一份")
+    void saveToProjectKeepsTheOriginalWhenTheCommitFails() throws Exception {
+        MobileTransferRequest row = stagedPull();
+        String original = row.getStoragePath();
+        Long projectId = newProject(USER_A, "提交失败").getId();
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            service.saveToProject(USER_A, row.getId(), projectId);
+            status.setRollbackOnly();
+        });
+        MobileTransferRequest after = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("STAGED", after.getStatus());
+        assertEquals(original, after.getStoragePath());
+        assertTrue(blobStoreSpy.exists(original), "the relay original must outlive a failed commit");
+
+        Map<String, Object> result = service.saveToProject(USER_A, row.getId(), projectId);
+        List<ProjectFile> files = projectFileService.filesIncludingRecycled(projectId).stream()
+                .filter(f -> !Boolean.TRUE.equals(f.getIsFolder())).toList();
+        assertEquals(1, files.size());
+        assertEquals(result.get("fileId"), files.get(0).getId());
+        assertEquals(new String(PULLED, StandardCharsets.UTF_8), stored(files.get(0).getFilePath()));
+        MobileTransferRequest saved = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("DELIVERED", saved.getStatus());
+        assertNull(saved.getStoragePath());
+        assertFalse(blobStoreSpy.exists(original));
+    }
+
+    @Test
+    @DisplayName("save-to-project：存好以后原件没删掉，位置不丢，定时清理再删")
+    void saveToProjectRemembersAnOriginalItCouldNotDelete() {
+        MobileTransferRequest row = stagedPull();
+        String original = row.getStoragePath();
+        Long projectId = newProject(USER_A, "原件没删掉").getId();
+        doNothing().when(blobStoreSpy).deleteQuietly(original);
+        service.saveToProject(USER_A, row.getId(), projectId);
+        MobileTransferRequest saved = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("DELIVERED", saved.getStatus());
+        assertEquals(original, saved.getStoragePath(), "a copy that still exists must stay on record");
+
+        reset(blobStoreSpy);
+        service.cleanupExpired();
+        MobileTransferRequest cleaned = transferRepository.findById(row.getId()).orElseThrow();
+        assertEquals("DELIVERED", cleaned.getStatus());
+        assertNull(cleaned.getStoragePath());
+        assertFalse(blobStoreSpy.exists(original));
     }
 
     @Test
