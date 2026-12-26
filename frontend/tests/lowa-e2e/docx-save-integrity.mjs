@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { build } from 'vite'
 import { preflight, loadPuppeteer, startServer, launchBrowser, openEditor } from './_boot.mjs'
 import { assertRepairPreservesTokens } from './docx-save-preservation.mjs'
+import { carriedPartCases } from './docx-save-carried-parts.mjs'
 import { unusualCase } from './docx-save-unusual.mjs'
 import { regressionCases } from './docx-save-regressions.mjs'
 import { targetedCases, randomCase, contract } from './docx-save-fixtures.mjs'
@@ -17,7 +18,7 @@ assert.ok(out && path.isAbsolute(out), 'Set DOCX_GUARD_OUT to an isolated absolu
 fs.mkdirSync(out, { recursive: true })
 const cases = await targetedCases()
 for (let i = 1; i <= Number(process.env.DOCX_GUARD_CASES || 250); i++) cases.push(await randomCase(i))
-cases.push(...await regressionCases(), await unusualCase())
+cases.push(...await regressionCases(), await unusualCase(), ...await carriedPartCases())
 if (process.env.DOCX_GUARD_ONLY) cases.splice(0, cases.length, ...cases.filter(c => c.id.startsWith(process.env.DOCX_GUARD_ONLY)))
 for (const item of cases) item.ops ||= [...item.edits.map(q => ['edit', q]), ['save']]
 for (const item of cases) fs.writeFileSync(path.join(out, item.id + '.docx'), item.bytes)
@@ -55,7 +56,10 @@ try {
     assert.notEqual(result?.success, false, action + ': ' + JSON.stringify(result))
     return result
   }
-  const load = bytes => exec('load_document', { name: 'test.docx', bytes: Array.from(bytes) })
+  const load = async bytes => {
+    await page.evaluate(async b => { window.__guardBaseline = await DocxGuard.readDocxBaseline(new Uint8Array(b)) }, Array.from(bytes))
+    return exec('load_document', { name: 'test.docx', bytes: Array.from(bytes) })
+  }
   const operate = async ([op, params]) => {
     if (op === 'edit') await exec('guard_edit', params)
     else if (op === 'toc') return exec('guard_toc', params)
@@ -68,7 +72,7 @@ try {
   const save = async () => page.evaluate(async () => {
     const start = performance.now(), raw = await window.__loExecutor.executeCommand('export_document', { name: 'test.docx' })
     const exportMs = performance.now() - start, checkedAt = performance.now()
-    const checked = await DocxGuard.guardDocxExport(raw)
+    const checked = await DocxGuard.guardDocxExport(raw, { baseline: window.__guardBaseline })
     window.__guardRaw = raw; window.__guardChecked = checked
     return { success: checked.success, code: checked.code, repaired: checked.bytes !== raw.bytes, exportMs, checkMs: performance.now() - checkedAt }
   })
