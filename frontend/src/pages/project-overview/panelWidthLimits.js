@@ -65,9 +65,11 @@ export function leftPanelMaxWidth(layoutWidth, railWidth, aiPanelWidth, min = 16
  *   width   用户宽（拖出来的宽，规划只决定显示宽，不改它）；
  *   auto    由本规划自动收起的（只有这种才会在窗口变宽后自动展开；用户自己关的永不自动打开）；
  *   overlay 用户在放不下时手动打开的浮层抽屉：不占文档宽，规划不动它。
+ * treeFirst：左栏是用户在放不下两栏时亲手点开的（dev-board#2884），让位顺序反过来——
+ *   AI 面板缩到 300 → 左栏缩到 200 → AI 面板收起；左栏只有独自也放不下才收。
  * 返回 { tree, ai }，各为 { open, width, auto }：width 为显示宽（收起时 0）。
  */
-export function planPanels({ layoutWidth, railWidth, tree, ai }) {
+export function planPanels({ layoutWidth, railWidth, tree, ai, treeFirst = false }) {
   const avail = Math.max(0, px(layoutWidth) - px(railWidth))
   const wants = (p) => !!p && !p.overlay && (p.open || p.auto)
   let t = wants(tree) ? Math.max(TREE_MIN_WIDTH, px(tree.width)) : 0
@@ -77,6 +79,13 @@ export function planPanels({ layoutWidth, railWidth, tree, ai }) {
   // 自动收起着的面板要回来，得多留出回差，否则在阈值上来回闪。
   const need = (p) => EDITOR_MIN_WIDTH + (p && p.auto && !p.open ? REOPEN_HYSTERESIS : 0)
   const docWith = () => avail - t - a
+  if (treeFirst && t && a) {
+    const full = t
+    if (docWith() < need(ai)) a = Math.max(AI_MIN_WIDTH, a - (need(ai) - docWith()))
+    // 自动收起着的 AI 面板要回来，不挤窄用户开着的左栏
+    if (ai.open && docWith() < need(tree)) t = Math.max(TREE_MIN_WIDTH, t - (need(tree) - docWith()))
+    if (docWith() < need(ai)) { a = 0; t = full }
+  }
   // 1. 左栏缩到最小宽
   if (t && docWith() < need(tree)) t = Math.max(TREE_MIN_WIDTH, t - (need(tree) - docWith()))
   // 2. 左栏收起
@@ -94,7 +103,7 @@ export function planPanels({ layoutWidth, railWidth, tree, ai }) {
   return { tree: result(tree, t, wants(tree)), ai: result(ai, a, wants(ai)) }
 }
 
-/** 用户在放不下时打开一个面板：放得下就停靠，放不下就以浮层抽屉打开（不挤文档）。 */
+/** 用户打开一个面板：放得下就停靠，放不下就以浮层抽屉打开（不挤文档）。 */
 export function openAsOverlay({ layoutWidth, railWidth, otherWidth, min }) {
   return px(layoutWidth) - px(railWidth) - px(otherWidth) - px(min) < EDITOR_MIN_WIDTH
 }
