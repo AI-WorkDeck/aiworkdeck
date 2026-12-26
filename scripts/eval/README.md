@@ -45,7 +45,7 @@ OpenRouter 上的 qwen 经常被上游 429（2026-11-11 当天 cn 矩阵里 qwen
 而国内用户的生产路径本来就是百炼。用法：
 
 ```bash
-set -a; . ~/.local/share/aiworkdeck-ops/credentials/bailian-cn.env; set +a   # 提供 DASHSCOPE_API_KEY、BAILIAN_BASE_URL（compatible-mode/v1）
+set -a; . ~/.local/share/aiworkdeck-ops/credentials/gongfu-bailian-eval.env; set +a   # 提供 DASHSCOPE_API_KEY、BAILIAN_BASE_URL（compatible-mode/v1）
 node scripts/eval/model-matrix.mjs --before origin/master --after feat/x --route bailian --profile cn --tier cheap
 ```
 
