@@ -518,6 +518,16 @@ class AgentOrchestratorInboxTest {
     }
 
     @Test
+    void anOfficialImageApprovalIsWithdrawnWhenTheToolFails() {
+        var c = new OfficialCard();
+        doThrow(new IllegalStateException("injected")).when(tools).execute(eq("pptx_generate"), any(), any());
+        c.useOfficialOnce();
+        verify(tools).execute(eq("pptx_generate"), any(), any());
+        assertNull(com.checkba.service.ai.own.OfficialImageConfirmation.takeApprovedPermit(
+                CONV, com.checkba.service.ai.own.OfficialImagePermits.Action.DECK), "nothing left to pick up");
+    }
+
+    @Test
     void anOfficialImageCardSurvivesRedeliveredAndUnrelatedAccounts() {
         var c = new OfficialCard();
         c.account("deepseek", "fake-deepseek");   // the shell sends the same accounts again

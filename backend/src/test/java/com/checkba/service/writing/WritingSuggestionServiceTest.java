@@ -885,6 +885,15 @@ class WritingSuggestionServiceTest {
         View after=service.get(1L,10L,job.id()); assertEquals("EMPTY",after.status());
         assertTrue(after.advice().isEmpty()); assertTrue(after.error()==null || after.error().isBlank(),after.error());
     }
+    /** Switched while the three models were being chosen: not even the first request goes out. */
+    @Test void switchingWhileTheModelsAreChosenSendsNothing() throws Exception {
+        var account=new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+        service.close(); service=new WritingSuggestionService(contexts,models,usage,json,account.routing);
+        when(models.getAutomaticWritingReviewModel(any(),eq(1))).thenAnswer(i -> { account.selection.setActive("deepseek"); return reviewer1; });
+        snapshot=reportSnapshot(); View job=start("autocomplete");
+        verify(model,never()).generateCancellable(anyList(),anyInt(),any());
+        assertEquals("EMPTY",service.get(1L,10L,job.id()).status());
+    }
     /** Reviews already on their way are not chased, but their answer no longer counts. */
     @Test void reviewsReturningAfterAnAccountSwitchAreDropped() throws Exception {
         String candidate="便于委员按事项查阅和办理。";
