@@ -1,0 +1,29 @@
+# second round, written AFTER reading the rules: real requests each narrowing rule might swallow
+R1|asks|true|把被告的地址记一下
+R1|asks|true|帮我把被告的电话记下来
+R1|asks|true|把被申请人的开户行记一下
+R1|asks|true|把客户的商标记一下：蓝鲸
+R1|asks|true|把这个季度的目标记一下
+R1|asks|true|Note that I don't work on Fridays. Please summarize the above.
+R1|asks|true|Keep in mind I only read English. Please translate.
+R1|asks|true|Bear in mind my boss wants two pages. Summarize the following:\nThe term is three years.
+R1|asks|true|回复这封邮件：语气客气点。记住王总不喜欢长邮件
+R1|asks|true|翻译下面这段：\nRent is due monthly.\n记一下，租金统一译成房租
+R1|asks|true|总结以下合同：框架协议.docx\n记住王总只看英文版
+R1|asks|true|帮我翻译下面这封邮件，10:30前要。记一下我周五不在
+R1|asks|true|Review this email: is the tone fine? And remember I never use exclamation marks.
+R1|asks|true|Summarize this letter:\nThe rent is due.\nRemember I only want three bullets, always.
+R1|asks|true|起草催款函。另外记住写函不要用感叹号
+R1|asks|true|起草一封邮件。帮我记一下新的开票抬头
+R1|asks|true|帮我写一封邮件给张总。记一下，留的电话是138开头那个
+R1|asks|true|写一封邮件给王总。帮我记一下留给他的截止日是周五
+R1|asks|true|Draft the letter. Please remember to check with me before you finalize anything.
+R1|asks|true|Draft the letter. Can you remember the client's new signature block?
+R1|asks|true|Draft the reply. Remember to copy Lily, she handles this client.
+R1|asks|true|When writing to the sellers remember I prefer email
+R1|asks|true|王总只收邮件。记住了吗？
+R1|asks|true|王总只收邮件，能记住吗？
+R1|asks|true|客户叫王建国，你记住了，别再写错，好吗？
+R1|asks|true|修改合同第三条。帮我记下今天会议的结论
+R1|asks|true|总结一下这份合同。帮我记一下，客户说的付款条款
+R1|asks|true|For this report also remember I like tables

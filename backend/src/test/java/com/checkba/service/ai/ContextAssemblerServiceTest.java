@@ -118,6 +118,21 @@ class ContextAssemblerServiceTest {
         assertTrue(userHistory.contains("参考短讯，为活动写稿"));
     }
 
+    /** 程序写在回答里的「没有存进记忆」，下一轮给模型看的是一行说明，不是它自己说过的话（dev-board#2791）。 */
+    @Test
+    void theNotSavedSentenceIsReplayedAsANoteFromTheApp() {
+        when(messageService.listHistoryForAssembly(anyString())).thenReturn(List.of(
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(71L, "USER", "帮我记一下，客户只接受邮件", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(72L, "ASSISTANT",
+                        com.checkba.service.assistant.RememberForm.notSaved() + "\n\n<final>好的，都用邮件。</final>", 0L),
+                new com.checkba.repository.ProjectAiMessageRepository.HistoryLine(73L, "USER", "起草催告函", 0L)));
+        String replayed = assembler.assemble("conv-1", "run-1", "起草催告函", null, null, null, null, "88", AgentMode.AGENT, 1L, null).stream()
+                .filter(m -> m instanceof dev.langchain4j.data.message.AiMessage)
+                .map(m -> ((dev.langchain4j.data.message.AiMessage) m).text()).collect(java.util.stream.Collectors.joining("\n"));
+        assertFalse(replayed.contains("这条没有存进记忆"), replayed);
+        assertTrue(replayed.contains("[Added by the app, not your words") && replayed.contains("好的，都用邮件。"), replayed);
+    }
+
     /**
      * dev-board#1975 / #1981 root cause: a stored assistant row holds the whole streamed turn,
      * including the orchestrator's {@code <process><tool_code>…</tool_code><tool_output …>…</tool_output></process>}
