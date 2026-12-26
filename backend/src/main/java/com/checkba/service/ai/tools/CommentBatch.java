@@ -26,6 +26,8 @@ final class CommentBatch {
 
     /** 上限是模型侧约束：参数太长会撞单次输出长度上限，整轮工具调用被丢弃。 */
     static final int MAX = 20;
+    /** 真收到时放行到这么多：参数已经完整到达，整批拒绝只会让模型把同样的内容再写一遍。 */
+    private static final int ACCEPTED = 40;
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String EXAMPLE = "[{\"anchorText\":\"原文\",\"comment\":\"批注\"}]";
@@ -46,7 +48,7 @@ final class CommentBatch {
         if (items == null || items.isEmpty()) {
             return "Error: " + LangText.of("commentsJson 至少要有一条批注，示例：", "commentsJson needs at least one comment. Example: ") + EXAMPLE;
         }
-        if (items.size() > MAX) {
+        if (items.size() > ACCEPTED) {
             return "Error: " + LangText.of("一批最多 " + MAX + " 条，本次给了 " + items.size() + " 条，一条都没有写入，请拆成多批",
                     "At most " + MAX + " comments per call; " + items.size() + " were given and none was written. Split them into several calls");
         }
@@ -95,6 +97,7 @@ final class CommentBatch {
         }
         out.put("added", added).put("requested", items.size());
         out.set("failed", failed);
+        if (added == items.size()) out.put("note", LangText.of("全部写入，不要再提交一遍", "All written; do not submit them again"));
         if (stopped != null) out.put("stopped", stopped);
         if (unknown != null) {
             out.put("unknown", unknown).put("outcomeUnknown", true);
@@ -129,20 +132,36 @@ final class CommentBatch {
     }
 
     /**
-     * 模型引长句时会用省略号缩写（「4.2 ……逾期未签署的，视为已签收」），整串在文档里找不到。
-     * 取其中最长的一段连续原文再找；没有省略号返回 null。是否唯一仍由调用方核对。
+     * 找到可以挂批注的那段原文：先按整串找；整串找不到时（模型用省略号缩写长句，或引了相邻的几行）
+     * 从长到短试其中连续的几段。每一段都是照抄的原文，仍须全文唯一。
+     *
+     * @param count 这段原文在文档里的处数；找不成时返回执行端的错误回执
+     * @return 可用的原文，或错误串（{@link Place#error}）
      */
-    static String longestPiece(String anchorText) {
-        String longest = "";
-        String[] pieces = anchorText.split("…+|\\.{3,}");
-        for (String piece : pieces) if (piece.strip().length() > longest.length()) longest = piece.strip();
-        return pieces.length > 1 && longest.length() >= 6 ? longest : null;
+    static Place place(String anchorText, Function<String, Object> count) {
+        List<String> tries = new java.util.ArrayList<>(List.of(anchorText));
+        java.util.Arrays.stream(anchorText.split("…+|\\.{3,}|[\\r\\n]+")).map(String::strip)
+                .filter(piece -> piece.length() >= 6 && !piece.equals(anchorText))
+                .sorted(java.util.Comparator.comparingInt(String::length).reversed()).forEach(tries::add);
+        int most = 0;
+        for (String text : tries) {
+            Object found = count.apply(text);
+            if (!(found instanceof Integer n)) return new Place(null, String.valueOf(found), false);
+            if (n == 1) return new Place(text, null, false);
+            most = Math.max(most, n);
+        }
+        return new Place(null, most > 1 ? notUnique(most) : "Error: " + LangText.of("文档里没有找到这段原文，请照抄正文或换一段更短的原文",
+                "This text is not in the document. Copy it exactly, or use a shorter piece of it"), most == 0);
+    }
+
+    /** missing = 一处都没找到（区别于不唯一、执行端报错）。 */
+    record Place(String text, String error, boolean missing) {
     }
 
     /** 原文必须全文唯一，不猜位置。{@code count} 是文档里的处数。 */
     static String notUnique(int count) {
-        return "Error: " + LangText.of("这段原文在文档中有 " + count + " 处，请换成全文唯一的原文（更长一些，或相邻的一句）",
-                "This text occurs " + count + " times. Use a text that occurs only once (a longer piece, or the sentence next to it)");
+        return "Error: " + LangText.of("这段原文在文档中有 " + count + " 处，请连同相邻的一行一起给出（会挂在其中全文唯一的一行上），或换一段更长的原文",
+                "This text occurs " + count + " times. Give it together with the line next to it (the comment goes on the line that occurs only once), or use a longer piece");
     }
 
     private static void fail(ArrayNode failed, int at, Map<String, Object> item, String error) {

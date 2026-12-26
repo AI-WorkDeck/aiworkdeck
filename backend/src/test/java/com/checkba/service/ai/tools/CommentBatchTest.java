@@ -151,7 +151,7 @@ class CommentBatchTest {
         OfficeEditTools tools = office(Map.of("甲", "{\"error\":\"没有找到\"}"));
         assertFalse(success(tools.office_add_comments("c", batch("甲", "一"))));
         sent.clear();
-        String[] many = new String[2 * (CommentBatch.MAX + 1)];
+        String[] many = new String[2 * 41];
         java.util.Arrays.fill(many, "甲");
         for (String bad : new String[]{null, "", "[]", "{", batch(many)}) {
             assertTrue(tools.office_add_comments("c", bad).startsWith("Error"), bad);
@@ -184,6 +184,18 @@ class CommentBatchTest {
 
         assertEquals(1, JSON.readTree(desktop(Map.of("逾期未签署的，视为已签收", 1)).doc_add_comments(batch(quoted, "一")))
                 .path("added").asInt());
+    }
+
+    @Test
+    @DisplayName("引了相邻几行：挂在其中全文唯一、最长的一行上（签署栏里两方的行大多相同）")
+    void severalLinesUseTheUniqueOne() throws Exception {
+        String block = "甲方：某某公司（盖章）\n签署日期：二〇二五年三月十八日";
+        occurrences.put(block, 0);
+        occurrences.put("签署日期：二〇二五年三月十八日", 2);
+        JsonNode r = JSON.readTree(office(Map.of()).office_add_comments("c", batch(block, "一")));
+        assertEquals(1, r.path("added").asInt());
+        assertEquals("甲方：某某公司（盖章）", sent.get(0).getValue().get("anchorText"));
+        assertTrue(r.has("note"));
     }
 
     @Test

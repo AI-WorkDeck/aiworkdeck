@@ -9,7 +9,8 @@ The "Precise Execution" rule in the system prompt (finish the one requested spot
 
 1. **Position**: which side you act for (issuer/investor, buyer/seller, landlord/tenant, licensor/licensee).
    Infer from the user's words, the file name (e.g. "issuer's mark-up"), existing comments. If it cannot be inferred
-   and would change the conclusions, call `ask_user` with 2-3 options and stop. If neither the user, the file name nor the comments say which side the user is on,
+   and would change the conclusions, **read the contract first**, then call `ask_user`: the options name the parties of this
+   contract with their roles (such as "Party A (buyer), XX Co."), never generic ones like "Party A / seller / lessor" written without reading; then stop. If neither the user, the file name nor the comments say which side the user is on,
    it cannot be inferred (a "Buyer" or "Party A" in the text does not tell who the client is). **Never review on a guessed position**;
    ask also when only marking is requested.
 2. **Governing law and language**: decided by the document, not by your defaults.

@@ -11,7 +11,7 @@ description: AI↔文档编辑桥接领域。任务涉及 doc_*/sheet_*/slide_* 
 
 - `office_add_comments` / `doc_add_comments`（`commentsJson` = `[{anchorText, comment}]`，一批最多 20 条）省的是**模型往返**：后端 `CommentBatch` 收到整批后仍逐条下发原有的单条命令 `add_comment`。所以没有新的插件/编辑器命令，旧版插件照常可用；批注一条条出现；停止在两条之间生效，已写的都是完整批注；一条失败只算它自己。**不要改成一条新的批量 command**，那样旧插件会报不支持。
 - 窗口没有回应时（回执以 `OfficeBridgeService.TIMEOUT_PREFIX` 开头）整批停下：那一条可能已经写入，放在 `unknown` 而不是「请重发」的 `failed` 里，没写的在 `notWritten`。桌面编辑器还在启动（`EDITOR_BOOTING`）第一条就停，回执原样交回。
-- 位置不猜：原文 0 处或多处都让这一条失败。桌面侧用 `find_text_locations` 定位，Word / WPS 侧先下发 `search` 数处数再写（单条 `add_comment` 自己只会挂第一处）。模型不用先查找。
+- 位置不猜：原文 0 处或多处都让这一条失败。桌面侧用 `find_text_locations` 定位，Word / WPS 侧先下发 `search` 数处数再写（单条 `add_comment` 自己只会挂第一处）。模型不用先查找。整串找不到时（省略号缩写、引了相邻几行）改用其中连续、唯一、最长的一段。
 - 撤销：一条批注一步（Word / WPS / 桌面都是），桌面「撤销本次 AI 修改」一次撤回整轮。
 - 提示词同样是成本：合同审查 skill 的第 3 步原先只写了桌面的「先查找拿 anchorId」，Word 会话里模型照做，每条批注先单独 `office_search` 一轮。写步骤时两个宿主都要写清楚。
 
