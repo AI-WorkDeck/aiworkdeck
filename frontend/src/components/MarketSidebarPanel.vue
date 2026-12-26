@@ -86,21 +86,23 @@
       <view class="msb-section" :class="{ expanded: sections.market }">
       <view class="msb-sec-head" @tap="toggleSection('market')">
         <text class="msb-sec-chevron" :class="{ open: sections.market }">›</text>
-        <text class="msb-sec-title">{{ $t('market.tabMarketplace') }}</text>
+        <text class="msb-sec-title" :title="$t('market.tabMarketplace')">{{ $t('market.tabMarketplace') }}</text>
         <text class="msb-sec-count">{{ skillRows.length + pluginRows.length + mcpRows.length }}</text>
         <text v-if="pluginUpdateState.count" class="msb-update-count" :title="$t('market.updateAvailableCount', { count: pluginUpdateState.count })">{{ pluginUpdateState.count }}</text>
-        <view class="msb-sec-spacer"></view>
-        <component :is="'button'" type="button" class="msb-sec-action msb-check-updates" :title="$t('market.checkForUpdates')" :aria-label="$t('market.checkForUpdates')" :disabled="marketPluginLoading" @click.stop="checkForUpdates">
+        <!-- 「正在检查」写在标题行的空位里：行高固定，出现和消失都不推动下面的列表。
+             role="status" 的容器一直在，读屏才会念出后来写进去的字。
+             整句放不下时（长语种、窄栏）整句不显示，看右边转动的图标；读屏照样念。
+             X8：失败只在列表区出一条目录文案（AwdInlineError），这里只报「正在检查」 -->
+        <view class="msb-sec-spacer msb-update-slot" role="status">
+          <text v-if="marketPluginLoading" class="msb-update-status">{{ $t('market.checkingUpdates') }}</text>
+        </view>
+        <component :is="'button'" type="button" class="msb-sec-action msb-check-updates" :title="marketPluginLoading ? $t('market.checkingUpdates') : $t('market.checkForUpdates')" :aria-label="$t('market.checkForUpdates')" :disabled="marketPluginLoading" @click.stop="checkForUpdates">
           <svg class="msb-sec-action-icon" :class="{ spinning: marketPluginLoading }" viewBox="0 0 24 24" fill="none">
             <path v-for="(d, gi) in ICONS.refresh" :key="gi" :d="d" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
         </component>
       </view>
       <view v-if="sections.market" class="msb-section-content">
-        <!-- X8：失败只在列表区出一条目录文案（AwdInlineError），这里只报「正在检查」 -->
-        <view v-if="marketPluginLoading" class="msb-update-status" role="status">
-          <text>{{ $t('market.checkingUpdates') }}</text>
-        </view>
         <view class="msb-tabs">
           <view class="msb-tab" :class="{ active: marketTab === 'skill' }" @tap="marketTab = 'skill'">
             <text>{{ $t('market.sectionSkillTitle') }}</text>
@@ -131,7 +133,8 @@
             <text>{{ $t('market.builtinWorkflowsMarketNotice') }}</text>
             <text class="msb-builtin-action" @tap.stop="openBuiltinWorkflowSettings">{{ $t('chat.builtinWorkflowsAdvancedBtn') }}</text>
           </view>
-          <view v-if="marketLoading" class="msb-empty"><text>{{ $t('market.loadingEllipsis') }}</text></view>
+          <!-- 已有列表时重新检查，不在上面插「加载中」，否则整个列表会下移再弹回 -->
+          <view v-if="marketLoading && !skillRows.length" class="msb-empty"><text>{{ $t('market.loadingEllipsis') }}</text></view>
           <AwdInlineError v-else-if="marketError" class="msb-inline-error" :error="marketError" :context="{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' }" @refresh="loadMarketSkills" @retry="loadMarketSkills" />
           <view v-else-if="!skillRows.length" class="msb-empty">
             <text>{{ searchText ? $t('market.noMatchingSkill') : $t('market.marketEmptySkillShort') }}</text>
@@ -171,7 +174,7 @@
         </template>
 
         <template v-else>
-          <view v-if="marketPluginLoading" class="msb-empty"><text>{{ $t('market.loadingEllipsis') }}</text></view>
+          <view v-if="marketPluginLoading && !pluginRows.length" class="msb-empty"><text>{{ $t('market.loadingEllipsis') }}</text></view>
           <AwdInlineError v-else-if="marketPluginError" class="msb-inline-error" :error="marketPluginError" :context="{ area: 'marketplace', fallbackKey: 'marketplaceUnavailable' }" @refresh="checkForUpdates" @retry="checkForUpdates" />
           <view v-else-if="!pluginRows.length" class="msb-empty">
             <text>{{ searchText ? $t('market.noMatchingPlugin') : $t('market.marketEmptyPlugin') }}</text>
@@ -886,9 +889,14 @@ export default {
   font-size: var(--awd-panel-fs-meta);
   font-weight: 700;
   color: var(--awd-text-2);
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .msb-sec-count {
+  flex-shrink: 0;
   font-size: var(--awd-panel-fs-meta);
   color: var(--awd-text-2);
   background: var(--awd-surface-2);
@@ -912,11 +920,27 @@ export default {
   text-align: center;
 }
 
+/* 一行高、可换行、超出裁掉：整句放得下就在这一行，放不下就整句落到第二行被裁掉，
+   不露半个词。::before 占住第一行，否则唯一的一项不会换行。 */
+.msb-update-slot {
+  min-width: 0;
+  height: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  overflow: hidden;
+
+  &::before {
+    content: '';
+    height: 16px;
+  }
+}
+
 .msb-update-status {
-  padding: 4px var(--awd-panel-pad-x);
   font-size: var(--awd-panel-fs-meta);
+  line-height: 16px;
   color: var(--awd-text-2);
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .msb-check-updates {
@@ -948,6 +972,7 @@ export default {
 }
 
 .msb-sec-action {
+  flex-shrink: 0;
   width: 20px;
   height: 20px;
   display: flex;
