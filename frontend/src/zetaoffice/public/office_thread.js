@@ -6496,8 +6496,21 @@ function installReviewCommentInterceptor(controller) {
       if (native && (url.Complete === '.uno:Undo' || url.Complete === '.uno:Redo')) {
         return zetajs.unoObject([css.frame.XDispatch], {
           dispatch(command, args) {
-            undoStep(xModel.getUndoManager(), url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+            const um = xModel.getUndoManager();
+            let undone = url.Complete === '.uno:Undo';
+            try { undone = undone && um.isUndoPossible(); } catch (e) {} // nothing to undo: nothing was taken back
+            undoStep(um, url.Complete === '.uno:Undo' ? 'undo' : 'redo', function () { native.dispatch(command, args); });
+            if (undone) post('undone');
           },
+          addStatusListener(listener, command) { native.addStatusListener(listener, command); },
+          removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
+        });
+      }
+      // Writer's own context menu "Reject Change" (dev-board#2793). Our commands dispatch the same URLs and report
+      // through the executor: while one is running they get the native object, unchanged.
+      if (native && url.Complete.indexOf('.uno:Reject') === 0 && !Object.keys(INFLIGHT).length) {
+        return zetajs.unoObject([css.frame.XDispatch], {
+          dispatch(command, args) { native.dispatch(command, args); post('undone'); },
           addStatusListener(listener, command) { native.addStatusListener(listener, command); },
           removeStatusListener(listener, command) { native.removeStatusListener(listener, command); },
         });
@@ -6537,7 +6550,7 @@ function installReviewCommentInterceptor(controller) {
     };
     state.interceptor = zetajs.unoObject([css.frame.XDispatchProviderInterceptor, css.frame.XInterceptorInfo], {
       // Avoid a JS callback for every menu/toolbar command queried by Writer.
-      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
+      getInterceptedURLs() { return ['.uno:InsertAnnotation', '.uno:Undo', '.uno:Redo', '.uno:RejectTrackedChange', '.uno:RejectTrackedChangeToNext', '.uno:RejectAllTrackedChanges', '.uno:ExportDirectToPDF', '.uno:ExportToPDF'].concat(NATIVE_MENU_BLOCKED); },
       queryDispatch: query,
       queryDispatches(requests) {
         return requests.map(function (r) { return query(r.FeatureURL, r.FrameName, r.SearchFlags); });

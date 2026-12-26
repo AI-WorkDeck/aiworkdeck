@@ -374,6 +374,12 @@ public class ProjectAiMessageService {
         return page;
     }
 
+    /** 这个案件里所有对话最新一条消息的 id，没有为 0。 */
+    public long latestMessageId(Long projectId) {
+        Long id = projectId == null ? null : repository.findLatestIdByProjectId(projectId);
+        return id == null ? 0 : id;
+    }
+
     /** 这一页之前还有没有更早的消息。 */
     public boolean hasMoreBefore(String conversationId, Long earliestId) {
         if (earliestId == null) return false;

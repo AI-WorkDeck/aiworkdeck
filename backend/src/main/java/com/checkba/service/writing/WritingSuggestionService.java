@@ -241,7 +241,7 @@ public class WritingSuggestionService {
                 && decision.path("grammar").isTextual() && decision.path("grammar").asText().equals("valid")
                 && decision.path("continuation").isTextual() && decision.path("continuation").asText().equals("appropriate")
                 && decision.path("reason").isTextual() && !decision.path("reason").asText().isBlank()
-                && decision.path("reason").asText().length()<=240
+                && decision.path("reason").asText().length()<=600   // the prompt asks for 240; models sometimes write more (dev-board#2871)
                 && decision.path("reviewedCandidate").isTextual() && candidate.text().equals(decision.path("reviewedCandidate").asText())
                 && reviewEvidenceValid(decision.path("evidence"),facts.stream().filter(f -> candidate.factIds().contains(f.id())).toList());
     }
