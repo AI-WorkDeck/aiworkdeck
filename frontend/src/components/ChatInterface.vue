@@ -1090,7 +1090,7 @@ import { audioNeedingTranscription, isTranscribableMedia, transcribedAudioFileId
 import { getAuthHeaders, getCurrentUser, getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
 import { watchLocalServiceRecovery } from '@/utils/localServiceRecovery.js'
-import { captureDroppedFiles, importDroppedFile, isPreImportReadError } from '@/utils/fileTreeExternalDrop.js'
+import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
@@ -5254,6 +5254,9 @@ export default {
             item.skippedCount = Number(result?.skippedCount) || 0
             imported = result?.data
             if (!imported?.id) throw new Error('importFailed')
+            if (savedUnderAnotherName(item.fileObject?.name, imported.name)) {
+              uni.showToast({ title: t('editor.copySavedPlain', { name: imported.name }), icon: 'none', duration: 4000 })
+            }
           } else {
             // Reuse a created row on explicit retry; never create a duplicate after upload failure.
             if (!item.created) item.created = await createFile(batch.projectId, parentId, item.name, getFileTypeFromName(item.name), item.size, null).catch(importFailure)
