@@ -352,6 +352,7 @@ public class ClaudeProcess {
                 }
             } else if ("allowed".equalsIgnoreCase(status)) {
                 sawRateLimitRejected.set(false);
+                planPrograms.clearUsageLimit(PlanProvider.CLAUDE_PLAN);
             }
         }
 
@@ -518,6 +519,7 @@ public class ClaudeProcess {
 
         private void emitCompleted() {
             if (terminal.compareAndSet(false, true)) {
+                planPrograms.clearUsageLimit(PlanProvider.CLAUDE_PLAN);
                 TokenUsage usage = (inputTokens > 0 || outputTokens > 0)
                         ? new TokenUsage(inputTokens, outputTokens) : null;
                 listener.onCompleted(usage);
@@ -526,6 +528,9 @@ public class ClaudeProcess {
 
         private void emitError(PlanErrorException error) {
             if (terminal.compareAndSet(false, true)) {
+                if (error != null && error.reason() == PlanErrorReason.USAGE_LIMIT) {
+                    planPrograms.recordUsageLimit(PlanProvider.CLAUDE_PLAN, error.resetAtEpochSeconds());
+                }
                 listener.onError(error);
             }
         }

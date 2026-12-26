@@ -56,8 +56,17 @@ public class OwnAiSelection {
         }
     }
 
-    public record AccountView(String model, String auxModel, boolean askOnly,
-                              List<OwnAiProvider.ModelOption> models) {
+    public record AccountView(
+            String model,
+            String auxModel,
+            boolean askOnly,
+            List<OwnAiProvider.ModelOption> models,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean usageLimited,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long usageLimitResetAt) {
+        public AccountView(String model, String auxModel, boolean askOnly,
+                           List<OwnAiProvider.ModelOption> models) {
+            this(model, auxModel, askOnly, models, null, null);
+        }
     }
 
     public record Snapshot(
@@ -261,11 +270,24 @@ public class OwnAiSelection {
     public Snapshot snapshot() {
         Map<String, AccountView> views = new LinkedHashMap<>();
         for (OwnAiProvider p : OwnAiProvider.values()) {
+            Boolean usageLimited = null;
+            Long usageLimitResetAt = null;
+            if (p.isPlan()) {
+                PlanPrograms.UsageLimitStatus status = planPrograms == null
+                        ? PlanPrograms.UsageLimitStatus.NONE
+                        : p.toPlanProvider()
+                                .map(planPrograms::usageLimitOf)
+                                .orElse(PlanPrograms.UsageLimitStatus.NONE);
+                usageLimited = status.limited();
+                usageLimitResetAt = status.limited() ? status.resetAtEpochSeconds() : null;
+            }
             views.put(p.id(), new AccountView(
                     modelOf(p),
                     auxModelOf(p),
                     askOnly(p),
-                    modelsFor(p)
+                    modelsFor(p),
+                    usageLimited,
+                    usageLimitResetAt
             ));
         }
         boolean ready = accounts.received() || (planPrograms != null && planPrograms.received());

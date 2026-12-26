@@ -5,6 +5,7 @@ package com.checkba.service.ai.own.plan;
 
 import org.springframework.stereotype.Component;
 
+import java.time.Instant;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
@@ -100,10 +102,15 @@ public class PlanPrograms {
         }
     }
 
+    public record UsageLimitStatus(boolean limited, Long resetAtEpochSeconds) {
+        public static final UsageLimitStatus NONE = new UsageLimitStatus(false, null);
+    }
+
     private final Object updateLock = new Object();
     private volatile Map<PlanProvider, ProgramInfo> programs = Map.of();
     private volatile boolean received;
     private final CopyOnWriteArrayList<Consumer<PlanProvider>> changeListeners = new CopyOnWriteArrayList<>();
+    private final ConcurrentHashMap<PlanProvider, UsageLimitStatus> usageLimits = new ConcurrentHashMap<>();
 
     public boolean received() {
         return received;
@@ -128,12 +135,21 @@ public class PlanPrograms {
     }
 
     /**
-     * Replaces the entire plan program snapshot and notifies listeners for every provider included
-     * in {@code next} (even when fields are identical, because re-login / account switching keeps
-     * the same path/state and still requires terminating old processes) as well as any provider
-     * removed since the previous snapshot.
+     * Replaces the entire plan program snapshot, notifying listeners only for providers whose
+     * configuration changed (added, updated, or removed).
      */
     public void replaceAll(Map<PlanProvider, ProgramInfo> next) {
+        replaceAll(next, Set.of());
+    }
+
+    /**
+     * Replaces the entire plan program snapshot and notifies listeners ONLY for providers whose
+     * reported {@link ProgramInfo} changed (added, updated, or removed) OR that are explicitly
+     * listed in {@code restart} (e.g. re-login / account switch with identical path/state).
+     * Providers that are unchanged and not in {@code restart} are left untouched so their in-flight
+     * conversations are never interrupted.
+     */
+    public void replaceAll(Map<PlanProvider, ProgramInfo> next, Set<PlanProvider> restart) {
         Set<PlanProvider> affected = EnumSet.noneOf(PlanProvider.class);
         synchronized (updateLock) {
             Map<PlanProvider, ProgramInfo> previous = this.programs;
@@ -146,8 +162,13 @@ public class PlanPrograms {
                 }
             }
             for (PlanProvider provider : PlanProvider.values()) {
-                if (normalized.containsKey(provider) || previous.containsKey(provider)) {
+                ProgramInfo before = previous.get(provider);
+                ProgramInfo after = normalized.get(provider);
+                boolean changed = !Objects.equals(before, after);
+                boolean requestedRestart = restart != null && restart.contains(provider);
+                if (changed || requestedRestart) {
                     affected.add(provider);
+                    usageLimits.remove(provider);
                 }
             }
             this.programs = normalized.isEmpty() ? Map.of() : Map.copyOf(normalized);
@@ -162,6 +183,39 @@ public class PlanPrograms {
                 }
             }
         }
+    }
+
+    /** Records that {@code provider} hit its subscription usage limit (with optional unix-second reset). */
+    public void recordUsageLimit(PlanProvider provider, Long resetAtEpochSeconds) {
+        if (provider == null) return;
+        Long validReset = (resetAtEpochSeconds != null && resetAtEpochSeconds > 0L)
+                ? resetAtEpochSeconds : null;
+        usageLimits.put(provider, new UsageLimitStatus(true, validReset));
+    }
+
+    /** Clears any recorded usage-limit state for {@code provider}. */
+    public void clearUsageLimit(PlanProvider provider) {
+        if (provider == null) return;
+        usageLimits.remove(provider);
+    }
+
+    /** Returns the current usage-limit status for {@code provider}, auto-clearing expired resets. */
+    public UsageLimitStatus usageLimitOf(PlanProvider provider) {
+        return usageLimitOf(provider, Instant.now().getEpochSecond());
+    }
+
+    public UsageLimitStatus usageLimitOf(PlanProvider provider, long nowEpochSeconds) {
+        if (provider == null) return UsageLimitStatus.NONE;
+        UsageLimitStatus status = usageLimits.get(provider);
+        if (status == null || !status.limited()) {
+            return UsageLimitStatus.NONE;
+        }
+        Long reset = status.resetAtEpochSeconds();
+        if (reset != null && reset <= nowEpochSeconds) {
+            usageLimits.remove(provider, status);
+            return UsageLimitStatus.NONE;
+        }
+        return status;
     }
 
     /**

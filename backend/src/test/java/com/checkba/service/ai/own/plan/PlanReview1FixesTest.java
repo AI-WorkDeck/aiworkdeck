@@ -3,6 +3,10 @@
 
 package com.checkba.service.ai.own.plan;
 
+import com.checkba.service.SystemSettingService;
+import com.checkba.service.ai.own.OwnAiAccounts;
+import com.checkba.service.ai.own.OwnAiSelection;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import dev.langchain4j.agent.tool.ToolExecutionRequest;
@@ -537,5 +541,224 @@ class PlanReview1FixesTest {
                 "Empty Origin header must be rejected with 403");
         assertEquals(403, mcpEndpoint.handlePost("127.0.0.1", "   ", "Bearer " + session.token(), null, ping).status());
         assertEquals(200, mcpEndpoint.handlePost("127.0.0.1", null, "Bearer " + session.token(), null, ping).status());
+    }
+
+    /**
+     * Addition 6: Updating or restarting one plan provider via PUT /api/desktop/own-ai/plans
+     * (with both providers present and restart:["chatgpt-plan"]) MUST NOT interrupt the other
+     * provider's in-flight conversation.
+     */
+    @Test
+    void f6_updatingOrRestartingOnePlanNeverInterruptsOtherPlanRunningConcurrently() throws Exception {
+        Path slowCodex = writeScript("fake_codex_f6.py", """
+                import json, sys
+                def emit(o):
+                    sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+                for raw in sys.stdin:
+                    msg = json.loads(raw)
+                    m, mid = msg.get("method"), msg.get("id")
+                    if m == "initialize":
+                        emit({"id": mid, "result": {}})
+                    elif m == "thread/start":
+                        emit({"id": mid, "result": {"thread": {"id": "thr_f6"}}})
+                    elif m == "turn/start":
+                        emit({"id": mid, "result": {"turn": {"id": "t_f6", "status": "inProgress"}}})
+                        emit({"method": "item/agentMessage/delta", "params": {"threadId": "thr_f6", "delta": "codex-running"}})
+                """);
+
+        Path claudeScript = writeScript("fake_claude_f6.py", """
+                import json, sys, time
+                def emit(o):
+                    sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+                emit({"type": "system", "subtype": "init"})
+                _ = sys.stdin.readline()
+                emit({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "claude-start-"}}})
+                time.sleep(0.5)
+                emit({"type": "stream_event", "event": {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "claude-done"}}})
+                emit({"type": "result", "subtype": "success", "is_error": False})
+                """);
+        registerPrograms(slowCodex, claudeScript);
+
+        PlanChatModel codexModel = manager.modelFor(PlanProvider.CHATGPT_PLAN, "gpt-6.2-sol",
+                () -> new PlanConversationManager.ConversationScope("conv-f6-codex", 1L, 10L));
+        PlanChatModel claudeModel = manager.modelFor(PlanProvider.CLAUDE_PLAN, "claude-opus-5-6",
+                () -> new PlanConversationManager.ConversationScope("conv-f6-claude", 1L, 10L));
+
+        CountDownLatch codexStarted = new CountDownLatch(1);
+        CountDownLatch codexEnded = new CountDownLatch(1);
+        CountDownLatch claudeStarted = new CountDownLatch(1);
+        CompletableFuture<Response<AiMessage>> claudeResult = new CompletableFuture<>();
+
+        codexModel.generateWithCanceller(List.of(UserMessage.from("codex")), List.of(), new StreamingResponseHandler<>() {
+            @Override public void onNext(String token) { codexStarted.countDown(); }
+            @Override public void onComplete(Response<AiMessage> response) { codexEnded.countDown(); }
+            @Override public void onError(Throwable error) { codexEnded.countDown(); }
+        });
+        claudeModel.generateWithCanceller(List.of(UserMessage.from("claude")), List.of(), new StreamingResponseHandler<>() {
+            @Override public void onNext(String token) { claudeStarted.countDown(); }
+            @Override public void onComplete(Response<AiMessage> response) { claudeResult.complete(response); }
+            @Override public void onError(Throwable error) { claudeResult.completeExceptionally(error); }
+        });
+
+        assertTrue(codexStarted.await(5, TimeUnit.SECONDS));
+        assertTrue(claudeStarted.await(5, TimeUnit.SECONDS));
+
+        // Desktop re-delivers BOTH plans with restart:["chatgpt-plan"] (e.g. ChatGPT re-logged in; Claude untouched)
+        PlanDesktopController desktopController = new PlanDesktopController(planPrograms, "ctrl-tok");
+        String body = JSON.writeValueAsString(Map.of(
+                "plans", Map.of(
+                        "chatgpt-plan", Map.of(
+                                "command", List.of(PYTHON3, "-u", slowCodex.toString()),
+                                "env", Map.of(),
+                                "batch", false,
+                                "home", codexHome.toString(),
+                                "version", "0.177.4",
+                                "state", "ok"),
+                        "claude-plan", Map.of(
+                                "command", List.of(PYTHON3, "-u", claudeScript.toString()),
+                                "env", Map.of(),
+                                "batch", false,
+                                "home", claudeHome.toString(),
+                                "version", "2.1.355",
+                                "state", "ok")
+                ),
+                "restart", List.of("chatgpt-plan")
+        ));
+        var req = JSON.readValue(body, PlanDesktopController.PlansRequest.class);
+        assertEquals(204, desktopController.replacePlans("ctrl-tok", req).getStatusCode().value());
+
+        // ChatGPT MUST be stopped, while Claude MUST continue and finish normally!
+        assertTrue(codexEnded.await(3, TimeUnit.SECONDS), "Restarted chatgpt-plan turn must stop");
+        Response<AiMessage> claudeDone = claudeResult.get(5, TimeUnit.SECONDS);
+        assertEquals(FinishReason.STOP, claudeDone.finishReason());
+        assertEquals("claude-start-claude-done", claudeDone.content().text());
+    }
+
+    /**
+     * Addition 7: GET /api/ai/own-account snapshot MUST expose usageLimited and usageLimitResetAt
+     * for subscription plans (exhausted, expired reset clears, uncertain omits reset, isolated per plan).
+     */
+    @Test
+    void f7_ownAccountSnapshotExposesUsageLimitedAndResetAtWithExpiryAndIsolation() throws Exception {
+        long nowSec = Instant.now().getEpochSecond();
+        long fiveHourReset = nowSec + 5 * 3600;
+        long weeklyReset = nowSec + 7 * 24 * 3600;
+        long pastReset = nowSec - 60;
+
+        Path codexScript = writeScript("fake_codex_f7.py", """
+                import json, sys
+                def emit(o):
+                    sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+                for raw in sys.stdin:
+                    msg = json.loads(raw)
+                    m, mid = msg.get("method"), msg.get("id")
+                    if m == "initialize":
+                        emit({"id": mid, "result": {}})
+                    elif m == "model/list":
+                        emit({"id": mid, "result": {"data": [{"model": "gpt-6.2-sol", "displayName": "GPT-6.2 Sol", "isDefault": True}], "nextCursor": None}})
+                    elif m == "thread/start":
+                        emit({"id": mid, "result": {"thread": {"id": "thr_f7"}}})
+                    elif m == "turn/start":
+                        case = msg["params"]["input"][0]["text"]
+                        emit({"id": mid, "result": {"turn": {"id": "t_" + case, "status": "inProgress"}}})
+                        if case == "exhausted_5h":
+                            emit({"method": "account/rateLimits/updated", "params": {"rateLimits": {
+                                "limitId": "codex",
+                                "primary": {"usedPercent": 100, "resetsAt": %d},
+                                "secondary": {"usedPercent": 15, "resetsAt": %d}
+                            }}})
+                            emit({"method": "turn/completed", "params": {"threadId": "thr_f7", "turn": {
+                                "id": "t_" + case, "status": "failed",
+                                "error": {"message": "Usage limit", "codexErrorInfo": "usageLimitExceeded"}
+                            }}})
+                        elif case == "uncertain":
+                            emit({"method": "account/rateLimits/updated", "params": {"rateLimits": {
+                                "limitId": "codex",
+                                "primary": {"usedPercent": 20, "resetsAt": %d},
+                                "secondary": {"usedPercent": 15, "resetsAt": %d}
+                            }}})
+                            emit({"method": "turn/completed", "params": {"threadId": "thr_f7", "turn": {
+                                "id": "t_" + case, "status": "failed",
+                                "error": {"message": "Usage limit", "codexErrorInfo": "usageLimitExceeded"}
+                            }}})
+                """.formatted(fiveHourReset, weeklyReset, fiveHourReset, weeklyReset));
+        registerPrograms(codexScript, null);
+
+        OwnAiAccounts accounts = new OwnAiAccounts();
+        Map<String, String> db = new java.util.HashMap<>();
+        SystemSettingService settings = org.mockito.Mockito.mock(SystemSettingService.class);
+        org.mockito.Mockito.when(settings.get(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(inv -> db.getOrDefault(inv.getArgument(0), inv.getArgument(1)));
+        OwnAiSelection selection = new OwnAiSelection(accounts, settings, true, planPrograms, codexAppServer);
+
+        String tid = codexAppServer.startThread(new CodexAppServer.ThreadStartRequest("gpt-6.2-sol", "sys", null, null));
+
+        // 1. Exhausted 5h window -> usageLimited=true, usageLimitResetAt=fiveHourReset; claude-plan unaffected!
+        CompletableFuture<PlanErrorException> e1 = new CompletableFuture<>();
+        codexAppServer.startTurn(tid, List.of(JSON.createObjectNode().put("type", "text").put("text", "exhausted_5h")),
+                "gpt-6.2-sol", null, new CodexAppServer.TurnListener() {
+                    @Override public void onError(PlanErrorException error) { e1.complete(error); }
+                });
+        e1.get(5, TimeUnit.SECONDS);
+
+        JsonNode snap1 = JSON.valueToTree(selection.snapshot()).path("accounts");
+        assertTrue(snap1.path("chatgpt-plan").path("usageLimited").asBoolean(false),
+                "chatgpt-plan snapshot must report usageLimited=true");
+        assertEquals(fiveHourReset, snap1.path("chatgpt-plan").path("usageLimitResetAt").asLong(0L),
+                "chatgpt-plan snapshot must report exhausted 5h reset timestamp");
+        assertFalse(snap1.path("claude-plan").path("usageLimited").asBoolean(true),
+                "claude-plan must not be affected when chatgpt-plan hits usage limit");
+        assertTrue(snap1.path("claude-plan").path("usageLimitResetAt").isMissingNode());
+
+        // 2. Uncertain reset time -> usageLimited=true, usageLimitResetAt omitted!
+        CompletableFuture<PlanErrorException> e2 = new CompletableFuture<>();
+        codexAppServer.startTurn(tid, List.of(JSON.createObjectNode().put("type", "text").put("text", "uncertain")),
+                "gpt-6.2-sol", null, new CodexAppServer.TurnListener() {
+                    @Override public void onError(PlanErrorException error) { e2.complete(error); }
+                });
+        e2.get(5, TimeUnit.SECONDS);
+
+        JsonNode snap2 = JSON.valueToTree(selection.snapshot()).path("accounts");
+        assertTrue(snap2.path("chatgpt-plan").path("usageLimited").asBoolean(false));
+        assertTrue(snap2.path("chatgpt-plan").path("usageLimitResetAt").isMissingNode(),
+                "Uncertain reset time must omit usageLimitResetAt");
+
+        // 3. Past reset timestamp -> usageLimited clears back to false automatically!
+        planPrograms.recordUsageLimit(PlanProvider.CHATGPT_PLAN, pastReset);
+        JsonNode snap3 = JSON.valueToTree(selection.snapshot()).path("accounts");
+        assertFalse(snap3.path("chatgpt-plan").path("usageLimited").asBoolean(true),
+                "Expired reset timestamp must clear usageLimited back to false");
+        assertTrue(snap3.path("chatgpt-plan").path("usageLimitResetAt").isMissingNode(),
+                "Expired reset timestamp must omit usageLimitResetAt");
+
+        // 4. Claude usage limit sets claude-plan only without affecting chatgpt-plan, and clears after recovery!
+        long claudeReset = nowSec + 3 * 3600;
+        Path claudeLimited = writeScript("fake_claude_f7_rl.py", """
+                import json, sys
+                def emit(o):
+                    sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+                emit({"type": "system", "subtype": "init"})
+                emit({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": %d}})
+                emit({"type": "result", "is_error": True, "api_error_status": 429, "result": "API Error: 429"})
+                """.formatted(claudeReset));
+        registerPrograms(codexScript, claudeLimited);
+        CompletableFuture<PlanErrorException> claudeErr = new CompletableFuture<>();
+        claudeProcess.launch(new ClaudeProcess.LaunchRequest("claude-opus-5-6", "sys", null, null),
+                new ClaudeProcess.EventListener() {
+                    @Override public void onError(PlanErrorException error) { claudeErr.complete(error); }
+                });
+        assertEquals(PlanErrorReason.USAGE_LIMIT, claudeErr.get(5, TimeUnit.SECONDS).reason());
+
+        JsonNode snap4 = JSON.valueToTree(selection.snapshot()).path("accounts");
+        assertTrue(snap4.path("claude-plan").path("usageLimited").asBoolean(false),
+                "claude-plan snapshot must report usageLimited=true");
+        assertEquals(claudeReset, snap4.path("claude-plan").path("usageLimitResetAt").asLong(0L));
+        assertFalse(snap4.path("chatgpt-plan").path("usageLimited").asBoolean(true),
+                "chatgpt-plan must not be affected when claude-plan hits usage limit");
+        assertTrue(snap4.path("openai").path("usageLimited").isMissingNode(),
+                "Non-plan providers must omit usageLimited");
+
+        // Claude expiry clears claude-plan automatically
+        assertFalse(planPrograms.usageLimitOf(PlanProvider.CLAUDE_PLAN, claudeReset + 1).limited());
     }
 }

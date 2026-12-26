@@ -144,21 +144,27 @@ class PlanProgramsAndControllerTest {
         assertEquals(List.of(PlanProvider.CHATGPT_PLAN, PlanProvider.CLAUDE_PLAN), notified);
         notified.clear();
 
-        // Identical hand-over MUST still notify so re-login / account switches kill old processes!
+        // Identical hand-over WITHOUT restart MUST NOT notify unchanged providers!
         programs.replaceAll(Map.of(PlanProvider.CHATGPT_PLAN, codexOk, PlanProvider.CLAUDE_PLAN, claudeOk));
-        assertEquals(List.of(PlanProvider.CHATGPT_PLAN, PlanProvider.CLAUDE_PLAN), notified);
+        assertEquals(List.of(), notified);
+
+        // Identical hand-over WITH restart notifies ONLY the restarted provider (re-login / account switch)
+        programs.replaceAll(
+                Map.of(PlanProvider.CHATGPT_PLAN, codexOk, PlanProvider.CLAUDE_PLAN, claudeOk),
+                java.util.Set.of(PlanProvider.CHATGPT_PLAN));
+        assertEquals(List.of(PlanProvider.CHATGPT_PLAN), notified);
         notified.clear();
 
-        // Removing ChatGPT while sending only Claude notifies both (removed ChatGPT + delivered Claude)
+        // Removing ChatGPT while changing Claude's state notifies both (removed ChatGPT + changed Claude)
         PlanPrograms.ProgramInfo claudeSignedOut = new PlanPrograms.ProgramInfo(
                 List.of("/bin/claude"), "/h/claude", "2.1.355", PlanPrograms.PlanState.SIGNED_OUT);
         programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, claudeSignedOut));
         assertEquals(List.of(PlanProvider.CHATGPT_PLAN, PlanProvider.CLAUDE_PLAN), notified);
         notified.clear();
 
-        // Sending only Claude again notifies ONLY Claude (ChatGPT is absent from both snapshots)
+        // Sending identical Claude-only again without restart notifies nobody
         programs.replaceAll(Map.of(PlanProvider.CLAUDE_PLAN, claudeSignedOut));
-        assertEquals(List.of(PlanProvider.CLAUDE_PLAN), notified);
+        assertEquals(List.of(), notified);
     }
 
     @Test

@@ -377,12 +377,12 @@ class CodexAppServerTest {
         assertTrue(ProcessHandle.of(grandchildPid).map(ProcessHandle::isAlive).orElse(false),
                 "Grandchild sleeper should be alive before shutdown");
 
-        // Identical hand-over (re-login / account switch) MUST kill the shared server AND its grandchild!
+        // Identical hand-over with restart:["chatgpt-plan"] (re-login / account switch) MUST kill the shared server AND its grandchild!
         planPrograms.replaceAll(Map.of(
                 PlanProvider.CHATGPT_PLAN,
                 new PlanPrograms.ProgramInfo(List.of(PYTHON3, "-u", treeScript.toString()), homeDir.toString(),
                         "0.177.4", PlanPrograms.PlanState.OK)
-        ));
+        ), java.util.Set.of(PlanProvider.CHATGPT_PLAN));
         assertFalse(server.isRunning());
         assertFalse(ProcessHandle.of(grandchildPid).map(ProcessHandle::isAlive).orElse(false),
                 "Grandchild process must be terminated on identical plan hand-over / shutdown");

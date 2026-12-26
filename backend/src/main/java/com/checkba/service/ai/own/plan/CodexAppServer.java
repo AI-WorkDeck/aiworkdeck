@@ -178,6 +178,7 @@ public class CodexAppServer {
         boolean finishCompleted() {
             if (finished.compareAndSet(false, true)) {
                 activeTurns.remove(threadId, this);
+                planPrograms.clearUsageLimit(PlanProvider.CHATGPT_PLAN);
                 listener.onCompleted(lastUsage);
                 return true;
             }
@@ -196,6 +197,9 @@ public class CodexAppServer {
         boolean finishError(PlanErrorException error) {
             if (finished.compareAndSet(false, true)) {
                 activeTurns.remove(threadId, this);
+                if (error != null && error.reason() == PlanErrorReason.USAGE_LIMIT) {
+                    planPrograms.recordUsageLimit(PlanProvider.CHATGPT_PLAN, error.resetAtEpochSeconds());
+                }
                 listener.onError(error);
                 return true;
             }
@@ -672,6 +676,7 @@ public class CodexAppServer {
         }
         if ("account/updated".equals(method)) {
             this.lastRateLimits = RateLimitSnapshot.EMPTY;
+            planPrograms.clearUsageLimit(PlanProvider.CHATGPT_PLAN);
             return;
         }
 
@@ -777,6 +782,9 @@ public class CodexAppServer {
             return new PlanErrorException(PlanProvider.CHATGPT_PLAN, PlanErrorReason.OTHER);
         }
         ClassifiedError classified = classifyErrorNode(errorNode, null);
+        if (classified.reason() == PlanErrorReason.USAGE_LIMIT) {
+            planPrograms.recordUsageLimit(PlanProvider.CHATGPT_PLAN, classified.resetAtEpochSeconds());
+        }
         return classified.toException();
     }
 

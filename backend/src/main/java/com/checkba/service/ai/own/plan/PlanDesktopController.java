@@ -16,8 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Hand-over of detected subscription plan CLIs ({@code chatgpt-plan}, {@code claude-plan}) from
@@ -66,7 +68,11 @@ public class PlanDesktopController {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PlansRequest(Map<String, PlanEntry> plans) {
+    public record PlansRequest(Map<String, PlanEntry> plans, List<String> restart) {
+        public PlansRequest(Map<String, PlanEntry> plans) {
+            this(plans, List.of());
+        }
+
         @Override
         public String toString() {
             return "PlansRequest[redacted]";
@@ -81,24 +87,32 @@ public class PlanDesktopController {
             return ResponseEntity.status(403).build();
         }
         Map<PlanProvider, PlanPrograms.ProgramInfo> next = new EnumMap<>(PlanProvider.class);
-        if (request != null && request.plans() != null) {
-            for (Map.Entry<String, PlanEntry> entry : request.plans().entrySet()) {
-                PlanProvider.fromId(entry.getKey()).ifPresent(provider -> {
-                    PlanEntry raw = entry.getValue();
-                    if (raw != null) {
-                        next.put(provider, new PlanPrograms.ProgramInfo(
-                                raw.command(),
-                                raw.env(),
-                                Boolean.TRUE.equals(raw.batch()),
-                                raw.home(),
-                                raw.version(),
-                                PlanPrograms.PlanState.fromWire(raw.state())
-                        ));
-                    }
-                });
+        Set<PlanProvider> restart = EnumSet.noneOf(PlanProvider.class);
+        if (request != null) {
+            if (request.plans() != null) {
+                for (Map.Entry<String, PlanEntry> entry : request.plans().entrySet()) {
+                    PlanProvider.fromId(entry.getKey()).ifPresent(provider -> {
+                        PlanEntry raw = entry.getValue();
+                        if (raw != null) {
+                            next.put(provider, new PlanPrograms.ProgramInfo(
+                                    raw.command(),
+                                    raw.env(),
+                                    Boolean.TRUE.equals(raw.batch()),
+                                    raw.home(),
+                                    raw.version(),
+                                    PlanPrograms.PlanState.fromWire(raw.state())
+                            ));
+                        }
+                    });
+                }
+            }
+            if (request.restart() != null) {
+                for (String rawProvider : request.restart()) {
+                    PlanProvider.fromId(rawProvider).ifPresent(restart::add);
+                }
             }
         }
-        planPrograms.replaceAll(next);
+        planPrograms.replaceAll(next, restart);
         return ResponseEntity.noContent().build();
     }
 
