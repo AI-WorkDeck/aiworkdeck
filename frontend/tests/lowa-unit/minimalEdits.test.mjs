@@ -8,7 +8,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadWorkerFunctions } from './_workerFns.mjs'
 
-const { minimalEdits, replaceAllIsSingleBlock } = loadWorkerFunctions(['myersEdits', 'numericCharAt', 'numericTokenEdits', 'wordUnits', 'wordPhraseEdits', 'minimalEdits', 'replaceAllIsSingleBlock'])
+const { minimalEdits, wordEdits, replaceAllIsSingleBlock } = loadWorkerFunctions(['myersEdits', 'numericCharAt', 'numericTokenEdits', 'wordUnits', 'wordPhraseEdits', 'minimalEdits', 'wordEdits', 'replaceAllIsSingleBlock'])
 
 // 按 worker 的应用口径（从右到左、旧串坐标）把编辑脚本套回旧串，必须得到新串。
 function applyEdits(oldStr, edits) {
@@ -130,6 +130,9 @@ test('find_replace 原生 replaceAll 只在差异是单块时启用；多处散�
   assert.equal(replaceAllIsSingleBlock('验收后', '验收合格后'), true)
   assert.equal(replaceAllIsSingleBlock('甲方应于三日内向乙方支付', '乙方应于五日内向甲方支付'), false)
   assert.equal(replaceAllIsSingleBlock('甲方应当在收到货物后三日内向乙方支付全部价款', '买方应当在收到货物后十日内向卖方支付全部价款'), false)
+  // Inside an English word: hit by hit, so that each word is checked for bold, links, notes (dev-board#2866)
+  assert.equal(replaceAllIsSingleBlock('Buyer', 'Buyers'), false)
+  assert.equal(replaceAllIsSingleBlock('shall pay', 'shall not pay'), true)
 })
 
 // Q23: figures are redlined as whole tokens (70% → 30% used to read as 7̶30%).
@@ -185,7 +188,7 @@ test('Q23 非数字文字仍按字符最小粒度，句末中文逗号不当成�
 
 // dev-board#2866: languages with spaces between words are redlined by whole words.
 const pieces = (o, n) => {
-  const edits = minimalEdits(o, n)
+  const edits = wordEdits(o, n)
   assertDescending(edits)
   assert.equal(applyEdits(o, edits), n, o + ' → ' + n)
   return edits.map((e) => [o.substr(e.start, e.delLen), e.insText]).reverse()
@@ -231,7 +234,7 @@ test('random English edits: no word is ever split, and the result is the new tex
     const o = base.join(' '), n = changed.join(' ')
     pieces(o, n)
     let shift = 0
-    for (const e of minimalEdits(o, n).reverse()) {
+    for (const e of wordEdits(o, n).reverse()) {
       const inWord = (s, i) => /^[A-Za-z]{2}$/.test(s.slice(i - 1, i + 1))
       for (const i of [e.start, e.start + e.delLen]) assert.ok(!inWord(o, i), 'splits a word: ' + JSON.stringify([o, n, e]))
       for (const i of [e.start + shift, e.start + shift + e.insText.length]) assert.ok(!inWord(n, i), 'splits a new word: ' + JSON.stringify([o, n, e]))

@@ -107,12 +107,12 @@ class EditContracts(unittest.TestCase):
         script = r'''
 const fs=require('node:fs'),vm=require('node:vm');const src=fs.readFileSync(process.argv[1],'utf8');
 const start=src.indexOf('const MINIMAL_EDITS_MAX_D ='),end=src.indexOf('// —— 最小修订比对',start);
-const context={};vm.runInNewContext(src.slice(start,end)+';this.plan=minimalEdits',context);
+const context={};vm.runInNewContext(src.slice(start,end)+';this.plan=(a,b)=>[minimalEdits(a,b),wordEdits(a,b)]',context);
 const input=JSON.parse(fs.readFileSync(0,'utf8'));process.stdout.write(JSON.stringify(input.map(([a,b])=>context.plan(a,b))));
 '''
         result = subprocess.run(['node', '-e', script, str(source)], input=json.dumps(pairs),
                                 capture_output=True, text=True, check=True, timeout=15)
-        self.assertEqual([edit.minimal_edits(*pair) for pair in pairs], json.loads(result.stdout))
+        self.assertEqual([[edit.minimal_edits(*pair), edit.word_edits(*pair)] for pair in pairs], json.loads(result.stdout))
 
     def test_actual_model_readonly_and_stale_anchor_fail_closed(self):
         commands = edit.NativeDocumentEdits(document.NativeDocumentCommands())
