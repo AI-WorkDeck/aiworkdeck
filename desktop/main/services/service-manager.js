@@ -199,6 +199,8 @@ class ServiceManager {
         fullReady: false, splitReadiness: !!d.startupHealth, bootOverlay: spec.bootOverlay,
         // dev-board#2266: the pack directory this process runs from; a later pack upgrade moves current.json
         packRoot: d.packRoot ? d.packRoot(this.ctx) : null }
+      // Not enumerable: a launch that is logged or copied must not carry the token along.
+      Object.defineProperty(launch, 'controlToken', { value: spec.env?.AWD_BACKEND_CONTROL_TOKEN })
       this.launches.set(name, launch)
       this.procs.set(name, proc)
       if (d.requiresBindReady) launch.clearBindReadiness = watchBackendBind(launch, port,
