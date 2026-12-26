@@ -28,9 +28,16 @@
       </view>
 
       <view class="own-ai-status-col">
-        <text class="own-ai-status" :class="{ 'is-warn': !!row.problem }">
+        <text v-if="!row.isPlan || !row.signedIn" class="own-ai-status" :class="{ 'is-warn': !!row.problem || row.usageLimited }">
           {{ statusText }}
         </text>
+        <view v-else class="own-ai-status-rich">
+          <text class="own-ai-status" :class="{ 'is-warn': row.usageLimited }">
+            {{ row.usageLimited ? planUsageLimitText : $t('admin.ownAi.planSignedIn') }}
+          </text>
+          <text v-if="row.email" class="own-ai-status-email" dir="ltr">{{ row.email }}</text>
+          <text v-if="formattedPlanName" class="own-ai-plan-pill" dir="ltr">{{ formattedPlanName }}</text>
+        </view>
       </view>
 
       <view class="own-ai-actions">
@@ -51,7 +58,78 @@
           </button>
         </template>
 
-        <!-- Own AI provider rows -->
+        <!-- ChatGPT / Claude subscription plan rows (INTERFACE-PLANS.md §§4, 6) -->
+        <template v-else-if="row.isPlan">
+          <text v-if="row.active" class="own-ai-tag" role="status">
+            {{ $t('admin.ownAi.inUse') }}
+          </text>
+          <button
+            v-else-if="row.program === 'ok' && row.signedIn && !row.signingIn"
+            type="button"
+            class="own-ai-btn"
+            :disabled="busy || !ready"
+            data-own-ai-action="switch"
+            @tap="emitSwitch"
+          >
+            {{ $t('admin.ownAi.switchToIt') }}
+          </button>
+
+          <template v-if="row.program !== 'ok'">
+            <button
+              type="button"
+              class="own-ai-btn"
+              :disabled="busy"
+              data-own-ai-action="plan-install-link"
+              @tap="emitOpenInstallUrl"
+            >
+              {{ row.program === 'outdated' ? $t('admin.ownAi.planOpenUpdatePage') : $t('admin.ownAi.planOpenInstallPage') }}
+            </button>
+            <button
+              type="button"
+              class="own-ai-btn-quiet"
+              :disabled="busy"
+              data-own-ai-action="plan-recheck"
+              @tap="emitPlanRecheck"
+            >
+              {{ busy ? $t('admin.ownAi.planRechecking') : $t('admin.ownAi.planRecheck') }}
+            </button>
+          </template>
+          <template v-else-if="row.signingIn">
+            <button
+              type="button"
+              class="own-ai-btn"
+              :disabled="busy"
+              data-own-ai-action="plan-cancel-signin"
+              @tap="emitPlanCancelSignIn"
+            >
+              {{ $t('admin.ownAi.planCancelSignIn') }}
+            </button>
+          </template>
+          <template v-else-if="!row.signedIn">
+            <button
+              type="button"
+              class="own-ai-btn"
+              :disabled="busy"
+              data-own-ai-action="plan-open-signin"
+              @tap="openEditor"
+            >
+              {{ $t('admin.ownAi.planSignIn') }}
+            </button>
+          </template>
+          <template v-else>
+            <button
+              type="button"
+              class="own-ai-btn-quiet own-ai-btn-remove"
+              :disabled="busy"
+              data-own-ai-action="plan-sign-out"
+              @tap="onRemoveTap"
+            >
+              {{ $t('admin.ownAi.planSignOut') }}
+            </button>
+          </template>
+        </template>
+
+        <!-- Own AI API-key provider rows -->
         <template v-else>
           <text v-if="row.active" class="own-ai-tag" role="status">
             {{ $t('admin.ownAi.inUse') }}
@@ -101,10 +179,53 @@
       </view>
     </view>
 
-    <!-- Non-active account removal confirmation bar -->
+    <!-- Plan inline guidance bar: not_installed / outdated / broken / signingIn / row error / usage limit -->
+    <view v-if="row.isPlan && showPlanGuide && !expanded" class="own-ai-plan-guide" role="region">
+      <text v-if="row.program === 'not_installed'" class="own-ai-note">
+        {{ $t('admin.ownAi.planInstallGuide', { provider: displayName, program: row.programName }) }}
+      </text>
+      <template v-else-if="row.program === 'outdated'">
+        <text class="own-ai-note own-ai-note-warn">
+          {{ $t('admin.ownAi.planOutdatedGuide', { program: row.programName, version: row.version || '-', minVersion: row.minVersion }) }}
+        </text>
+        <text v-if="row.programPath" class="own-ai-plan-path" dir="ltr">
+          {{ $t('admin.ownAi.planFoundAt', { path: row.programPath }) }}
+        </text>
+      </template>
+      <text v-else-if="row.program === 'broken'" class="own-ai-note own-ai-note-warn">
+        {{ $t('admin.ownAi.planBrokenGuide', { program: row.programName }) }}
+      </text>
+      <text v-else-if="row.signingIn" class="own-ai-note" role="status">
+        {{ $t('admin.ownAi.planSigningInGuide', { provider: displayName }) }}
+      </text>
+      <text v-else-if="row.usageLimited" class="own-ai-note own-ai-note-warn" role="status">
+        {{ planUsageLimitDetail }}
+      </text>
+      <text v-if="planInlineError" class="own-ai-inline-error" role="alert">
+        {{ planInlineError }}
+      </text>
+      <view v-if="row.lastError === 'status_check_failed'" class="own-ai-editor-actions">
+        <button
+          type="button"
+          class="own-ai-btn"
+          :disabled="busy"
+          data-own-ai-action="plan-recheck"
+          @tap="emitPlanRecheck"
+        >
+          {{ busy ? $t('admin.ownAi.planRechecking') : $t('admin.ownAi.planRecheck') }}
+        </button>
+      </view>
+      <text v-if="row.program !== 'ok' || row.signingIn" class="own-ai-note">
+        {{ privacyNote }}
+      </text>
+    </view>
+
+    <!-- Non-active account removal / plan sign-out confirmation bar -->
     <view v-if="confirmingRemove && !expanded" class="own-ai-remove-bar" role="region">
       <text class="own-ai-remove-title">
-        {{ $t('admin.ownAi.removeConfirmPrompt', { provider: displayName }) }}
+        {{ row.isPlan
+          ? $t('admin.ownAi.planSignOutConfirmPrompt', { provider: displayName })
+          : $t('admin.ownAi.removeConfirmPrompt', { provider: displayName }) }}
       </text>
       <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
       <view class="own-ai-editor-actions">
@@ -115,7 +236,7 @@
           data-own-ai-action="confirm-remove"
           @tap="confirmRemoveInactive"
         >
-          {{ $t('admin.ownAi.confirmRemove') }}
+          {{ row.isPlan ? $t('admin.ownAi.planConfirmSignOut') : $t('admin.ownAi.confirmRemove') }}
         </button>
         <button
           type="button"
@@ -129,10 +250,12 @@
       </view>
     </view>
 
-    <!-- Active-account removal bar (INTERFACE.md §2 rule #2: pick replacement before clearing) -->
+    <!-- Active-account removal / plan sign-out bar (pick replacement before clearing / signing out) -->
     <view v-if="removingActive && !expanded" class="own-ai-remove-bar" role="region">
       <text class="own-ai-remove-title">
-        {{ $t('admin.ownAi.removeActivePrompt', { provider: displayName }) }}
+        {{ row.isPlan
+          ? $t('admin.ownAi.planSignOutActivePrompt', { provider: displayName })
+          : $t('admin.ownAi.removeActivePrompt', { provider: displayName }) }}
       </text>
       <view class="own-ai-remove-targets" role="radiogroup">
         <button
@@ -157,7 +280,7 @@
           data-own-ai-action="confirm-remove-active"
           @tap="confirmRemoveActive"
         >
-          {{ $t('admin.ownAi.switchAndRemove') }}
+          {{ row.isPlan ? $t('admin.ownAi.planSwitchAndSignOut') : $t('admin.ownAi.switchAndRemove') }}
         </button>
         <button
           type="button"
@@ -170,14 +293,49 @@
       </view>
     </view>
 
-    <!-- Expanded inline add / replace editor -->
+    <!-- Expanded inline add / replace editor OR plan sign-in disclosure panel -->
     <view v-if="expanded" class="own-ai-editor" @keydown.esc.stop="closeEditor">
       <view class="own-ai-editor-head">
         <text class="own-ai-editor-title">{{ displayName }}</text>
-        <text v-if="row.saved" class="own-ai-editor-badge">
+        <text v-if="row.saved && !row.isPlan" class="own-ai-editor-badge">
           {{ $t('admin.ownAi.savedBadge') }}
         </text>
       </view>
+
+      <!-- Subscription plan sign-in panel: region + privacy/billing disclosure + Start Sign-In -->
+      <template v-if="row.isPlan">
+        <text class="own-ai-note own-ai-note-warn">
+          {{ $t('admin.ownAi.regionRestrictedNote', { provider: displayName }) }}
+        </text>
+        <text class="own-ai-note">
+          {{ privacyNote }}
+        </text>
+        <text v-if="localError || planInlineError" class="own-ai-inline-error" role="alert">
+          {{ localError || planInlineError }}
+        </text>
+        <view class="own-ai-editor-actions">
+          <button
+            type="button"
+            class="own-ai-btn own-ai-btn-primary"
+            :disabled="busy"
+            data-own-ai-action="plan-start-signin"
+            @tap="emitPlanSignIn"
+          >
+            {{ $t('admin.ownAi.planSignInBrowser') }}
+          </button>
+          <button
+            type="button"
+            class="own-ai-btn-quiet"
+            :disabled="busy"
+            data-own-ai-action="cancel"
+            @tap="closeEditor"
+          >
+            {{ $t('common.cancel') }}
+          </button>
+        </view>
+      </template>
+
+      <template v-else>
 
       <!-- Custom / Local Ollama preset switch -->
       <view v-if="row.provider === 'custom'" class="own-ai-mode-tabs" role="tablist">
@@ -334,6 +492,7 @@
       <text class="own-ai-note">
         {{ privacyNote }}
       </text>
+      </template>
     </view>
   </view>
 </template>
@@ -343,6 +502,7 @@ import {
   DEFAULT_OLLAMA_BASE_URL,
   PROVIDER_FIXED_NAMES,
   desktopCodeToErrorKey,
+  formatPlanResetTime,
   isLoopbackBaseUrl,
   normalizeBaseUrl,
   validateOwnAiDraft,
@@ -358,7 +518,17 @@ export default {
     externalError: { type: String, default: '' },
     replacementTargets: { type: Array, default: () => [] },
   },
-  emits: ['open-editor', 'close-editor', 'save', 'switch', 'remove'],
+  emits: [
+    'open-editor',
+    'close-editor',
+    'save',
+    'switch',
+    'remove',
+    'plan-sign-in',
+    'plan-cancel-sign-in',
+    'plan-recheck',
+    'open-install-url',
+  ],
   data() {
     return {
       draftKey: '',
@@ -375,8 +545,37 @@ export default {
   computed: {
     displayName() {
       if (this.row.isOfficial) return this.$t('admin.ownAi.officialName')
+      if (this.row.provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
+      if (this.row.provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
       if (PROVIDER_FIXED_NAMES[this.row.provider]) return PROVIDER_FIXED_NAMES[this.row.provider]
       return this.$t('admin.ownAi.providerCustomLabel')
+    },
+    formattedPlanName() {
+      const raw = String(this.row.planName || '').trim()
+      if (!raw) return ''
+      return raw.charAt(0).toUpperCase() + raw.slice(1)
+    },
+    planInlineError() {
+      if (!this.row.isPlan) return ''
+      if (this.externalError) return this.externalError
+      if (!this.row.lastError) return ''
+      return this.$t(desktopCodeToErrorKey(this.row.lastError))
+    },
+    planUsageLimitText() {
+      const locale = (this.$i18n && this.$i18n.locale) || undefined
+      const resetAt = this.row.usageLimitResetAt ? formatPlanResetTime(this.row.usageLimitResetAt, locale) : ''
+      if (resetAt) return this.$t('admin.ownAi.planUsageLimitUntil', { resetAt })
+      return this.$t('admin.ownAi.planUsageLimit')
+    },
+    planUsageLimitDetail() {
+      const locale = (this.$i18n && this.$i18n.locale) || undefined
+      const resetAt = this.row.usageLimitResetAt ? formatPlanResetTime(this.row.usageLimitResetAt, locale) : ''
+      if (resetAt) return this.$t('admin.ownAi.planUsageLimitDetailUntil', { provider: this.displayName, resetAt })
+      return this.$t('admin.ownAi.planUsageLimitDetail', { provider: this.displayName })
+    },
+    showPlanGuide() {
+      if (!this.row.isPlan) return false
+      return this.row.program !== 'ok' || this.row.signingIn || this.row.usageLimited || Boolean(this.row.lastError) || Boolean(this.externalError)
     },
     isLoopbackDraft() {
       return this.row.provider === 'custom' && isLoopbackBaseUrl(this.draftBaseUrl)
@@ -395,6 +594,18 @@ export default {
     },
     statusText() {
       if (this.row.isOfficial) return this.$t('admin.ownAi.officialStatus')
+      if (this.row.isPlan) {
+        if (this.row.program === 'not_installed') return this.$t('admin.ownAi.planNotInstalled')
+        if (this.row.program === 'outdated') {
+          return this.$t('admin.ownAi.planOutdated', { version: this.row.version || '-', minVersion: this.row.minVersion })
+        }
+        if (this.row.program === 'broken') return this.$t('admin.ownAi.planBroken')
+        if (this.row.signingIn) return this.$t('admin.ownAi.planSigningIn')
+        if (!this.row.signedIn) {
+          return this.row.active ? this.$t('admin.ownAi.planSignedOutActive') : this.$t('admin.ownAi.planNotSignedIn')
+        }
+        return this.$t('admin.ownAi.planSignedIn')
+      }
       if (!this.row.saved) return this.$t('admin.ownAi.notAdded')
       if (this.row.problem) return this.$t(desktopCodeToErrorKey(this.row.problem))
       if (this.row.provider === 'custom') {
@@ -410,6 +621,13 @@ export default {
       return this.$t('admin.ownAi.statusSaved')
     },
     privacyNote() {
+      if (this.row.isPlan) {
+        return this.$t('admin.ownAi.privacyNotePlan', {
+          provider: this.displayName,
+          program: this.row.programName,
+          vendor: this.row.vendorName,
+        })
+      }
       if (this.row.provider === 'custom') {
         if (this.customMode === 'ollama' || this.isLoopbackDraft) {
           return this.$t('admin.ownAi.privacyNoteLocal')
@@ -508,6 +726,18 @@ export default {
     emitSwitch() {
       this.$emit('switch', this.row.provider)
     },
+    emitPlanSignIn() {
+      this.$emit('plan-sign-in', this.row.provider)
+    },
+    emitPlanCancelSignIn() {
+      this.$emit('plan-cancel-sign-in', this.row.provider)
+    },
+    emitPlanRecheck() {
+      this.$emit('plan-recheck', this.row.provider)
+    },
+    emitOpenInstallUrl() {
+      if (this.row.installUrl) this.$emit('open-install-url', this.row.installUrl)
+    },
     submitSave() {
       if (this.busy) return
       const draft = this.row.provider === 'custom'
@@ -580,6 +810,8 @@ export default {
     },
     targetLabel(target) {
       if (target.provider === null) return this.$t('admin.ownAi.officialName')
+      if (target.provider === 'chatgpt-plan') return this.$t('admin.ownAi.providerChatgptPlan')
+      if (target.provider === 'claude-plan') return this.$t('admin.ownAi.providerClaudePlan')
       if (PROVIDER_FIXED_NAMES[target.provider]) return PROVIDER_FIXED_NAMES[target.provider]
       return this.$t('admin.ownAi.providerCustomShort')
     },
@@ -640,6 +872,50 @@ export default {
 .own-ai-status-col {
   flex: 1;
   min-width: 0;
+}
+
+.own-ai-status-rich {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.own-ai-status-email {
+  font-size: 12px;
+  color: var(--awd-text-2);
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
+}
+
+.own-ai-plan-pill {
+  font-size: 11px;
+  line-height: 1.3;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--awd-surface-2);
+  border: 1px solid var(--awd-border-subtle);
+  color: var(--awd-text-2);
+  unicode-bidi: isolate;
+  white-space: nowrap;
+}
+
+.own-ai-plan-guide {
+  padding: 10px 16px 12px;
+  background: var(--awd-surface-2);
+  border-top: 1px solid var(--awd-border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.own-ai-plan-path {
+  display: block;
+  font-family: var(--awd-font-mono);
+  font-size: 11.5px;
+  color: var(--awd-text-3);
+  unicode-bidi: isolate;
+  overflow-wrap: anywhere;
 }
 
 .own-ai-status {

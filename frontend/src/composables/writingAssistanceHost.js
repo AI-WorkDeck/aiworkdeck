@@ -5,6 +5,7 @@ import { isCreditsRequired } from '../utils/requireAccountCore.js'
 import { completionDetails } from '../utils/completionDetails.js'
 import { referencesFromEntity } from '../utils/legalReferences.js'
 import { retrievalSourceLabel } from '../utils/insightDetail.js'
+import { readWritingPreferences, writeWritingPreferences, writingPreferencesStorageKey } from '../utils/planAutocompletePreference.js'
 // 台账 B11：整篇读按页取，每页一条命令——律师打的字（每个字也是一条命令）能插在页与页之间上屏，
 // 而不是排在一次读完上千段的大命令后面。页与页之间正文变了，版本围栏会丢弃这次快照、停笔后重读。
 const READ_PAGE_PARAGRAPHS = 300
@@ -33,11 +34,13 @@ const preferenceListeners = new Map()
 
 /** Host-scoped vocabulary and explicit lookup. Dependencies stay injectable for isolation tests. */
 export function createWritingAssistanceHost({ projectId, fileId, userId, execute, send, api, storage, writable, language, active = true,
+  isPlanAccount = false,
   openSettings = null, openAccount = null, openRecharge = null, openLegalReference = null, translate = null, onRevise = null, semantic = null, onState = null,
   timers = { set: (fn, ms) => setTimeout(fn, ms), clear: id => clearTimeout(id) } }) {
   const session = `${projectId}:${fileId}:${Date.now()}:${Math.random().toString(36).slice(2)}`
   semantic?.bindSession(session)
-  const key = `awd_writing_preferences_${userId}`
+  const key = writingPreferencesStorageKey(userId)
+  let planMode = Boolean(isPlanAccount)
   let disposed = false, items = [], documentItems = [], loadSequence = 0, seedSequence = 0
   const seededTexts = new Set()
   let referenceSequence = 0, referenceTicket = '', references = []
@@ -62,15 +65,18 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
     } }
   }
   let seedComplete = false, seedTimer = null
-  // localAuto：输入时自动显示本地候选（问题 81），默认关
-  let preferences = { enabled: true, localAuto: false, learning: true, hints: true }
-  try { const stored = storage.get(key); for (const name of Object.keys(preferences)) if (typeof stored?.[name] === 'boolean') preferences[name] = stored[name] } catch { /* defaults */ }
+  // localAuto：输入时自动显示本地候选（问题 81），默认关。套餐账户下自动补全默认关且单独记住（PLANS-DECISIONS #1）。
+  const loadEffectivePreferences = () => {
+    const p = readWritingPreferences(storage, userId, { isPlan: planMode })
+    return { enabled: p.enabled, localAuto: p.localAuto, learning: p.learning, hints: p.hints }
+  }
+  let preferences = loadEffectivePreferences()
   const reportState = (error = '') => {
     try { onState?.({ session, available: !disposed && !!writable, ...preferences, error }) } catch { /* UI state is optional. */ }
   }
   semantic?.setActive?.(active)
   semantic?.setAutomaticEnabled?.(preferences.enabled && !!writable)
-  const receivePreferences = (next) => {
+  const applyEffectivePreferences = (next) => {
     if (disposed) return
     preferences = { ...next }
     semantic?.setAutomaticEnabled?.(preferences.enabled && !!writable)
@@ -78,19 +84,23 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
     send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session } })
     reportState()
   }
+  const receivePreferences = () => {
+    if (disposed) return
+    applyEffectivePreferences(loadEffectivePreferences())
+  }
   if (!preferenceListeners.has(key)) preferenceListeners.set(key, new Set())
   preferenceListeners.get(key).add(receivePreferences)
   function writePreferences(data) {
     if (disposed) return false
-    const next = { ...preferences }
-    for (const name of Object.keys(next)) if (typeof data?.[name] === 'boolean') next[name] = data[name]
-    try { storage.set(key, next) } catch {
+    try {
+      writeWritingPreferences(storage, userId, data, { isPlan: planMode })
+    } catch {
       // Roll back a guest setting's tentative value; never advertise an unsaved preference.
       send({ __lo: 'lo-relay', type: 'writing-config', config: { ...preferences, session } })
       reportState('PREFERENCES_SAVE_FAILED')
       return false
     }
-    for (const listener of preferenceListeners.get(key) || []) listener(next)
+    for (const listener of preferenceListeners.get(key) || []) listener()
     return true
   }
   function publish() {
@@ -232,6 +242,15 @@ export function createWritingAssistanceHost({ projectId, fileId, userId, execute
       if (!active && !disposed) send({ __lo: 'lo-relay', type: 'writing-invalidate' })
     },
     setEnabled(next) { return writePreferences({ enabled: !!next }) },
+    setPlanAccount(next) {
+      const nextPlan = Boolean(next)
+      if (planMode === nextPlan) return
+      planMode = nextPlan
+      applyEffectivePreferences(loadEffectivePreferences())
+    },
+    reloadPreferences() {
+      applyEffectivePreferences(loadEffectivePreferences())
+    },
     async start() {
       publish()
       await Promise.allSettled([refresh(), seedDocument()])

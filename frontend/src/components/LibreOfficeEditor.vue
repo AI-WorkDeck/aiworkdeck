@@ -311,6 +311,7 @@ import { createInlineReviewHost } from '@/composables/inlineReviewHost.js'
 import { requireAccount, requireRecharge } from '@/utils/requireAccount.js'
 import { createWritingAssistanceHost } from '@/composables/writingAssistanceHost.js'
 import { loadWritingReviewModels, writingReviewersText } from '@/utils/writingReviewModels.js'
+import { isOwnAiPlanProvider } from '@/utils/planAutocompletePreference.js'
 import { createSemanticWritingHost } from '@/composables/semanticWritingHost.js'
 import { createSlidePreviewCache, fingerprint as previewFingerprint, renderSlideCards } from '@/composables/slidePreviewCache.js'
 import { getSemanticWritingSettings, saveSemanticWritingSettings, createSemanticWritingSuggestion, getSemanticWritingSuggestion, cancelSemanticWritingSuggestion, acceptSemanticWritingSuggestion } from '@/services/api.js'
@@ -808,6 +809,10 @@ export default {
     this._onDocMutated = (p) => this.onDocMutatedEvent(p)
     uni.$on(DOC_MUTATED_EVENT, this._onDocMutated)
     uni.$on(DOC_EDIT_FAILED_EVENT, this.onDocEditFailed)
+    this._onAiConfigChangedForWriting = () => this.syncWritingPlanAccount()
+    this._onWritingPrefsChanged = () => { this._writingHost?.reloadPreferences?.() }
+    uni.$on('awd:ai-config-changed', this._onAiConfigChangedForWriting)
+    uni.$on('awd:writing-preferences-changed', this._onWritingPrefsChanged)
     // 修订署名：本地缓存里没有展示名时问一次后端，拿到就补给引擎——空名字会让
     // 引擎按自己的兜底把用户本人的修订全署成「未知作者」。不 await：解析慢了也
     // 不该拖住 boot，loadDocument 到点会用那一刻已知的名字。
@@ -838,6 +843,8 @@ export default {
     clearTimeout(this._slidePreviewTimer)
     this.revokeSlidePreviewUrls()
     if (this._onIdentityUpdated) uni.$off('awd:identity-updated', this._onIdentityUpdated)
+    if (this._onAiConfigChangedForWriting) uni.$off('awd:ai-config-changed', this._onAiConfigChangedForWriting)
+    if (this._onWritingPrefsChanged) uni.$off('awd:writing-preferences-changed', this._onWritingPrefsChanged)
     this._nativeSurface?.dispose()?.catch(error => this.appendLog('native close failed: ' + error.message))
     this._nativeSurface = null
     this._backendHealthDisposed = true
@@ -2567,6 +2574,7 @@ export default {
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
         writable: this.canWrite, active: this.active !== false,
+        isPlanAccount: Boolean(this._writingIsPlanAccount),
         onState: (state) => this.onAutocompleteState(state),
         semantic: createSemanticWritingHost({
           projectId: Number(this.projectId), fileId: this.file.id, title: this.file.name || this.file.fileName || '', writable: this.canWrite,
@@ -2586,6 +2594,7 @@ export default {
         onRevise: (payload) => this.onWritingRevise(payload),
       })
       this._writingHost.start()
+      this.syncWritingPlanAccount()
       this._inlineReviewHost = createInlineReviewHost({
         projectId: Number(this.projectId), fileId: this.file.id, userId: (getCurrentUser() || {}).id || 'local',
         execute: (action, params) => this.executor.executeCommand(action, params), send: this._transportSend,
@@ -2597,6 +2606,15 @@ export default {
         onState: (state) => { this.inlineReviewState = state },
       })
       this._inlineReviewHost.start()
+    },
+    async syncWritingPlanAccount() {
+      try {
+        const cfg = await getAiConfig()
+        const isPlan = String(cfg?.activeProvider || '').toUpperCase() === 'OWN_ACCOUNT'
+          && isOwnAiPlanProvider(cfg?.ownAccountProvider)
+        this._writingIsPlanAccount = isPlan
+        this._writingHost?.setPlanAccount?.(isPlan)
+      } catch (_) { /* keep current mode */ }
     },
     // Kick off the (authed) document download without waiting for the engine.
     // loadDocument() awaits this promise; on failure it falls back to a fresh

@@ -14,6 +14,8 @@
 // Zero Vue/uni dependencies so node --test can run it directly.
 
 export const OWN_AI_PROVIDERS = Object.freeze(['deepseek', 'claude', 'openai', 'openrouter', 'custom'])
+export const OWN_AI_PLAN_PROVIDERS = Object.freeze(['chatgpt-plan', 'claude-plan'])
+export const ALL_OWN_AI_PROVIDERS = Object.freeze([...OWN_AI_PLAN_PROVIDERS, ...OWN_AI_PROVIDERS])
 export const OFFICIAL_PROVIDER = null
 export const DEFAULT_OLLAMA_BASE_URL = 'http://127.0.0.1:11434'
 
@@ -21,8 +23,32 @@ const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 const PRINTABLE_ASCII_KEY_RE = /^[\x21-\x7e]+$/
 const MAX_KEY_LENGTH = 2048
 
-// Providers that do not serve Mainland China / HK / Macau (PLAN.md §3, EVIDENCE.md §3).
-export const REGION_RESTRICTED_PROVIDERS = new Set(['claude', 'openai'])
+// Providers that do not serve Mainland China / HK / Macau (PLAN.md §3, EVIDENCE.md §3, INTERFACE-PLANS.md §6).
+export const REGION_RESTRICTED_PROVIDERS = new Set(['chatgpt-plan', 'claude-plan', 'claude', 'openai'])
+
+export const PLAN_PROVIDER_META = Object.freeze({
+  'chatgpt-plan': Object.freeze({
+    programName: 'Codex',
+    vendorName: 'OpenAI',
+    installUrl: 'https://developers.openai.com/codex/cli',
+    minVersion: '0.177.4',
+  }),
+  'claude-plan': Object.freeze({
+    programName: 'Claude Code',
+    vendorName: 'Anthropic',
+    installUrl: 'https://code.claude.com/docs/en/setup',
+    minVersion: '2.1.355',
+  }),
+})
+
+export function isPlanProvider(provider) {
+  return OWN_AI_PLAN_PROVIDERS.includes(String(provider || '').toLowerCase())
+}
+
+export function ownAiPlanMeta(provider) {
+  const p = String(provider || '').toLowerCase()
+  return PLAN_PROVIDER_META[p] || null
+}
 
 /**
  * Canonical provider display names (proper nouns stay in original script;
@@ -114,7 +140,7 @@ export function validateOwnAiDraft(provider, draft = {}, options = {}) {
   return { ok: true, apiKey, baseUrl, model, auxModel, askOnly: loopback, keyUnchanged }
 }
 
-/** Map desktop IPC `code` or `problem` (INTERFACE.md §1) to a localized i18n key. */
+/** Map desktop IPC `code` or `problem` (INTERFACE.md §1, INTERFACE-PLANS.md §4) to a localized i18n key. */
 export function desktopCodeToErrorKey(code) {
   const map = {
     'invalid-key': 'admin.ownAi.errInvalidKey',
@@ -125,11 +151,19 @@ export function desktopCodeToErrorKey(code) {
     'unreadable': 'admin.ownAi.errUnreadable',
     'denied': 'admin.ownAi.errDenied',
     'write-failed': 'admin.ownAi.errWriteFailed',
+    'not_installed': 'admin.ownAi.errPlanNotInstalled',
+    'outdated': 'admin.ownAi.errPlanOutdated',
+    'broken': 'admin.ownAi.errPlanBroken',
+    'signed_out': 'admin.ownAi.errPlanSignedOut',
+    'sign_in_failed': 'admin.ownAi.errPlanSignInFailed',
+    'sign_in_timeout': 'admin.ownAi.errPlanSignInTimeout',
+    'status_check_failed': 'admin.ownAi.errPlanStatusCheckFailed',
+    'busy': 'admin.ownAi.errPlanBusy',
   }
   return map[String(code || '')] || 'admin.ownAi.errWriteFailed'
 }
 
-/** Map backend PUT `reason` (INTERFACE.md §2) to a localized i18n key. */
+/** Map backend PUT `reason` (INTERFACE.md §2, INTERFACE-PLANS.md §4) to a localized i18n key. */
 export function backendReasonToErrorKey(reason) {
   const map = {
     unknown_provider: 'admin.ownAi.errUnknownProvider',
@@ -137,23 +171,35 @@ export function backendReasonToErrorKey(reason) {
     not_ready: 'admin.ownAi.errNotReady',
     invalid_model: 'admin.ownAi.errInvalidModel',
     model_required: 'admin.ownAi.errModelRequired',
+    not_installed: 'admin.ownAi.errPlanNotInstalled',
+    outdated: 'admin.ownAi.errPlanOutdated',
+    signed_out: 'admin.ownAi.errPlanSignedOut',
+    broken: 'admin.ownAi.errPlanBroken',
   }
   return map[String(reason || '')] || 'admin.ownAi.errSwitchFailed'
 }
 
 /**
- * Merge desktop credential status (`host.ownAi.status()`) and backend account metadata
- * (`GET /api/ai/own-account`) into ordered display rows (Official AI + 5 own providers).
+ * Merge desktop credential & plan status (`host.ownAi.status()`) and backend account metadata
+ * (`GET /api/ai/own-account`) into ordered display rows (Official AI + optional 2 plan rows + 5 API-key providers).
  * Keys never appear here — only booleans and non-secret metadata.
  * When `activeKnown` is false (backend state could not be read), or the active account is one this
  * version does not know, no row is marked active: it must never look like Official AI.
  */
-export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, activeProvider = null, ready = true, activeKnown = true } = {}) {
+export function buildOwnAiRows({
+  desktopAccounts = {},
+  desktopPlans = null,
+  backendAccounts = {},
+  activeProvider = null,
+  ready = true,
+  activeKnown = true,
+} = {}) {
   const active = (activeKnown && activeProvider) || null
   const officialRow = {
     id: 'official',
     provider: null,
     isOfficial: true,
+    isPlan: false,
     saved: true,
     active: activeKnown && active === null,
     canSwitch: !activeKnown || active !== null,
@@ -165,6 +211,55 @@ export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, act
     auxModel: '',
     models: [],
   }
+
+  const planRows = desktopPlans && typeof desktopPlans === 'object'
+    ? OWN_AI_PLAN_PROVIDERS.map((provider) => {
+        const meta = PLAN_PROVIDER_META[provider]
+        const plan = desktopPlans[provider] || {}
+        const back = (backendAccounts && backendAccounts[provider]) || {}
+        const program = ['ok', 'not_installed', 'outdated', 'broken'].includes(plan.program)
+          ? plan.program
+          : 'not_installed'
+        const signedIn = program === 'ok' && Boolean(plan.signedIn)
+        const signingIn = program === 'ok' && Boolean(plan.signingIn)
+        const isActive = activeKnown && active === provider
+        const problem = program !== 'ok' ? program : (isActive && !signedIn ? 'signed_out' : '')
+        const rawResetAt = Number(back.usageLimitResetAt) > 0
+          ? Number(back.usageLimitResetAt)
+          : (Number(plan.usageLimitResetAt) > 0 ? Number(plan.usageLimitResetAt) : 0)
+        const usageLimited = Boolean(back.usageLimited || plan.usageLimited || rawResetAt > 0)
+        return {
+          id: provider,
+          provider,
+          isOfficial: false,
+          isPlan: true,
+          saved: signedIn,
+          active: isActive,
+          canSwitch: activeKnown && program === 'ok' && signedIn && !signingIn && !isActive && ready,
+          program,
+          version: String(plan.version || ''),
+          minVersion: String(plan.minVersion || meta.minVersion),
+          programPath: plan.programPath ? String(plan.programPath) : '',
+          signedIn,
+          signingIn,
+          email: signedIn && plan.email ? String(plan.email) : '',
+          planName: signedIn && plan.planName ? String(plan.planName) : '',
+          lastError: plan.lastError ? String(plan.lastError) : '',
+          usageLimitResetAt: rawResetAt,
+          usageLimited,
+          programName: meta.programName,
+          vendorName: meta.vendorName,
+          installUrl: meta.installUrl,
+          problem,
+          baseUrl: '',
+          askOnly: false,
+          regionRestricted: REGION_RESTRICTED_PROVIDERS.has(provider),
+          model: String(back.model || ''),
+          auxModel: String(back.auxModel || ''),
+          models: Array.isArray(back.models) ? back.models : [],
+        }
+      })
+    : []
 
   const ownRows = OWN_AI_PROVIDERS.map((provider) => {
     const desk = (desktopAccounts && desktopAccounts[provider]) || {}
@@ -180,6 +275,7 @@ export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, act
       id: provider,
       provider,
       isOfficial: false,
+      isPlan: false,
       saved,
       active: isActive,
       canSwitch: activeKnown && saved && !problem && !isActive && ready,
@@ -193,16 +289,26 @@ export function buildOwnAiRows({ desktopAccounts = {}, backendAccounts = {}, act
     }
   })
 
-  return [officialRow, ...ownRows]
+  return [officialRow, ...planRows, ...ownRows]
 }
 
 /**
- * Candidate switch targets when removing the currently active account (INTERFACE.md §2 rule #2):
- * Official AI is always available, plus any other saved, readable provider (excluding custom
- * without a configured model name so switching cannot fail with `model_required`).
+ * Candidate switch targets when removing or signing out of the currently active account
+ * (INTERFACE.md §2 rule #2, INTERFACE-PLANS.md §6 #4):
+ * Official AI is always available, plus any other signed-in ready plan and any other saved,
+ * readable API-key provider (excluding custom without a configured model name).
  */
-export function removalReplacementTargets({ desktopAccounts = {}, backendAccounts = {}, removingProvider }) {
+export function removalReplacementTargets({ desktopAccounts = {}, desktopPlans = null, backendAccounts = {}, removingProvider }) {
   const targets = [{ provider: null, id: 'official' }]
+  if (desktopPlans && typeof desktopPlans === 'object') {
+    for (const provider of OWN_AI_PLAN_PROVIDERS) {
+      if (provider === removingProvider) continue
+      const plan = desktopPlans[provider] || {}
+      if (plan.program === 'ok' && plan.signedIn && !plan.signingIn) {
+        targets.push({ provider, id: provider })
+      }
+    }
+  }
   for (const provider of OWN_AI_PROVIDERS) {
     if (provider === removingProvider) continue
     const desk = (desktopAccounts && desktopAccounts[provider]) || {}
@@ -228,13 +334,13 @@ export function redactOwnAiSecrets(text) {
     .replace(/\b(awdk_[A-Za-z0-9_-]{6,})\b/g, '[redacted]')
 }
 
-// INTERFACE.md §4: chat stream error wire format:
-//   Stream Error: AI_OWN_ACCOUNT:<provider>:<reason>: <可读句> [AI_NOTICE:…]
-const OWN_AI_ERROR_RE = /AI_OWN_ACCOUNT:([a-z0-9_-]+):([a-z0-9_]+)(?::\s*([\s\S]*))?/i
+// INTERFACE.md §4 & INTERFACE-PLANS.md §4: chat stream error wire format:
+//   Stream Error: AI_OWN_ACCOUNT:<provider>:<reason>[@<unixSec>]: <可读句> [AI_NOTICE:…]
+const OWN_AI_ERROR_RE = /AI_OWN_ACCOUNT:([a-z0-9_-]+):([a-z0-9_]+)(?:@(\d+))?(?::\s*([\s\S]*))?/i
 
 /**
  * Mapping from backend `AI_OWN_ACCOUNT:<provider>:<reason>` to catalogue key & button pair
- * (INTERFACE.md §4). Never falls back to official Top-Up or auto-switches accounts.
+ * (INTERFACE.md §4, INTERFACE-PLANS.md §4). Never falls back to official Top-Up or auto-switches accounts.
  */
 export const OWN_AI_ERROR_SPEC = Object.freeze({
   no_key: { key: 'ownAiNoKey', action: 'openAiSettings', secondaryAction: 'switchAccount' },
@@ -249,15 +355,42 @@ export const OWN_AI_ERROR_SPEC = Object.freeze({
   context: { key: 'ownAiContextTooLong', action: 'switchModel', secondaryAction: '' },
   model_unavailable: { key: 'ownAiModelUnavailable', action: 'switchModel', secondaryAction: '' },
   refused: { key: 'ownAiRefused', action: 'retry', secondaryAction: 'switchAccount' },
+  signed_out: { key: 'ownAiPlanSignedOut', action: 'openAiSettings', secondaryAction: 'switchAccount' },
+  usage_limit: { key: 'ownAiPlanUsageLimit', keyWithTime: 'ownAiPlanUsageLimitUntil', action: 'retry', secondaryAction: 'switchAccount' },
+  not_installed: { key: 'ownAiPlanNotInstalled', action: 'openAiSettings', secondaryAction: 'switchAccount', includeInstallUrl: true },
+  outdated: { key: 'ownAiPlanOutdated', action: 'openAiSettings', secondaryAction: 'switchAccount', includeInstallUrl: true },
+  broken: { key: 'ownAiPlanBroken', action: 'openAiSettings', secondaryAction: 'switchAccount', includeInstallUrl: true },
   other: { key: 'ownAiOther', action: 'retry', secondaryAction: 'switchAccount' },
 })
 
-export const OWN_AI_ERROR_KEYS = Object.freeze(
-  Object.values(OWN_AI_ERROR_SPEC).map((entry) => entry.key)
-)
+export const OWN_AI_ERROR_KEYS = Object.freeze([
+  ...new Set(
+    Object.values(OWN_AI_ERROR_SPEC).flatMap((entry) =>
+      entry.keyWithTime ? [entry.key, entry.keyWithTime] : [entry.key]
+    )
+  ),
+])
+
+/** Format a Unix seconds recovery timestamp into a readable local date/time string. */
+export function formatPlanResetTime(unixSeconds, locale = undefined) {
+  const sec = Number(unixSeconds)
+  if (!Number.isFinite(sec) || sec <= 0) return ''
+  const date = new Date(sec * 1000)
+  if (Number.isNaN(date.getTime())) return ''
+  try {
+    return new Intl.DateTimeFormat(locale || undefined, {
+      month: 'numeric',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date)
+  } catch {
+    return date.toISOString().slice(0, 16).replace('T', ' ')
+  }
+}
 
 /**
- * Parse a `Stream Error: AI_OWN_ACCOUNT:<provider>:<reason>: <readable>` string.
+ * Parse a `Stream Error: AI_OWN_ACCOUNT:<provider>:<reason>[@<unixSec>]: <readable>` string.
  * Returns null if the message does not carry the `AI_OWN_ACCOUNT:` marker.
  */
 export function parseOwnAiError(rawText) {
@@ -266,14 +399,20 @@ export function parseOwnAiError(rawText) {
   if (!match) return null
   const provider = match[1].toLowerCase()
   const reason = match[2].toLowerCase()
-  const readable = (match[3] || '').replace(/\s*\[AI_NOTICE:\w+\]\s*$/i, '').trim()
+  const resetAtUnix = match[3] ? Number(match[3]) : 0
+  const readable = (match[4] || '').replace(/\s*\[AI_NOTICE:\w+\]\s*$/i, '').trim()
   const spec = OWN_AI_ERROR_SPEC[reason] || OWN_AI_ERROR_SPEC.other
+  const key = resetAtUnix > 0 && spec.keyWithTime ? spec.keyWithTime : spec.key
+  const meta = ownAiPlanMeta(provider)
   return {
     provider,
     reason,
-    key: spec.key,
+    resetAtUnix: resetAtUnix > 0 ? resetAtUnix : 0,
+    key,
     action: spec.action,
     secondaryAction: spec.secondaryAction,
+    programName: meta ? meta.programName : '',
+    installUrl: meta && spec.includeInstallUrl ? meta.installUrl : '',
     readable: redactOwnAiSecrets(readable),
   }
 }
@@ -281,6 +420,8 @@ export function parseOwnAiError(rawText) {
 /** Resolve a human-readable provider name using optional translator `tr`. */
 export function ownAiProviderDisplayName(provider, tr) {
   const p = String(provider || '').toLowerCase()
+  if (p === 'chatgpt-plan') return typeof tr === 'function' ? tr('admin.ownAi.providerChatgptPlan') : 'ChatGPT Plan'
+  if (p === 'claude-plan') return typeof tr === 'function' ? tr('admin.ownAi.providerClaudePlan') : 'Claude Plan'
   if (PROVIDER_FIXED_NAMES[p]) return PROVIDER_FIXED_NAMES[p]
   if (p === 'custom') return typeof tr === 'function' ? tr('admin.ownAi.providerCustomShort') : 'Custom service'
   if (p === 'ollama') return typeof tr === 'function' ? tr('admin.ownAi.providerOllamaName') : 'Ollama'
