@@ -198,6 +198,15 @@ class WeekdayFixTest {
     }
 
     @Test
+    @DisplayName("「>」开头的引用行照抄原文：不动；引用之后的正文照常改")
+    void aQuoteLineIsLeftAlone() {
+        for (String m : new String[] {"", "2027年1月5日"}) {
+            same(m, "通知原文如下：\n\n> 2026年12月28日（星期二）上午", ">2026年12月28日（周二）开庭", "  > 开庭时间：2026年12月28日（周二）", "> > December 28, 2026 (Tuesday)");
+        }
+        assertEquals("> 2026年12月28日（周二）\n\n开庭在2026年12月28日（周一）", fix(TODAY, "", "> 2026年12月28日（周二）\n\n开庭在2026年12月28日（周二）"));
+    }
+
+    @Test
     @DisplayName("文件名的后半截紧跟着括号：不动")
     void aFileNameIsLeftAlone() {
         same("", "会议纪要2026-12-28（周二）.docx", "见 2026年12月28日（周二）会议纪要.pdf");

@@ -454,6 +454,7 @@ public final class WeekdayFix {
     }
 
     private static boolean quoted(String left) {
+        if (left.stripLeading().startsWith(">")) return true;   // 「>」开头的一行是照抄的原文，一个字都不动
         return left.lastIndexOf('「') > left.lastIndexOf('」') || left.lastIndexOf('『') > left.lastIndexOf('』') || left.lastIndexOf('“') > left.lastIndexOf('”')
                 || left.lastIndexOf('《') > left.lastIndexOf('》') || left.chars().filter(c -> c == '"').count() % 2 == 1 || left.chars().filter(c -> c == '`').count() % 2 == 1;
     }
