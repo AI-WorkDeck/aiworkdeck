@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "เอกสารถูกเปลี่ยนแล้ว โปรดอ่านเอกสารปัจจุบันก่อนลองอีกครั้ง",
   fileOperationInvalidArguments: "พารามิเตอร์การดำเนินการไฟล์ไม่ถูกต้อง",
   fileOperationInvalidBytes: "ไม่ได้รับข้อมูลไฟล์ที่ถูกต้องและครบถ้วน",
+  projectSaveNoCloudSpace: "ไม่ได้บันทึกลงในโครงการ: บัญชีนี้ยังไม่มีพื้นที่จัดเก็บบนคลาวด์",
   cmdFileCreate: "สร้างไฟล์ใหม่",
   cmdFileSave: "บันทึกไฟล์ปัจจุบัน",
   cmdFileExportPdf: "ส่งออก PDF ไปยังโครงการ",

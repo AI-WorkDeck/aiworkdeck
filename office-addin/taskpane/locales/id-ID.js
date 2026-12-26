@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Dokumen telah berganti. Baca dokumen saat ini sebelum mencoba lagi.",
   fileOperationInvalidArguments: "Parameter operasi berkas tidak valid.",
   fileOperationInvalidBytes: "Tidak ada data berkas yang valid dan lengkap yang dikembalikan.",
+  projectSaveNoCloudSpace: "Tidak disimpan ke proyek: akun ini belum memiliki penyimpanan cloud.",
   cmdFileCreate: "Buat berkas baru",
   cmdFileSave: "Simpan berkas saat ini",
   cmdFileExportPdf: "Ekspor PDF ke proyek",

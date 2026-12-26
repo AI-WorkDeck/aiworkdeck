@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "ドキュメントが切り替わりました。現在のドキュメントを読み直してください。",
   fileOperationInvalidArguments: "ファイル操作の引数が無効です。",
   fileOperationInvalidBytes: "有効で完全なファイルデータが返されませんでした。",
+  projectSaveNoCloudSpace: "プロジェクトに保存されませんでした：このアカウントにはまだクラウド容量がありません。",
   cmdFileCreate: "ファイルを新規作成",
   cmdFileSave: "現在のファイルを保存",
   cmdFileExportPdf: "PDF をプロジェクトに書き出す",

@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Dokumen telah bertukar. Baca dokumen semasa sebelum mencuba semula.",
   fileOperationInvalidArguments: "Parameter operasi fail tidak sah.",
   fileOperationInvalidBytes: "Tiada data fail yang sah dan lengkap dikembalikan.",
+  projectSaveNoCloudSpace: "Tidak disimpan ke projek: akaun ini belum mempunyai storan awan.",
   cmdFileCreate: "Cipta fail baharu",
   cmdFileSave: "Simpan fail semasa",
   cmdFileExportPdf: "Eksport PDF ke projek",

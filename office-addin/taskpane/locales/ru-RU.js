@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Документ переключён. Прочитайте текущий документ перед повторной попыткой.",
   fileOperationInvalidArguments: "Недопустимые параметры операции с файлом.",
   fileOperationInvalidBytes: "Не получены корректные полные данные файла.",
+  projectSaveNoCloudSpace: "Не сохранено в проект: у этой учётной записи пока нет облачного хранилища.",
   cmdFileCreate: "Создать файл",
   cmdFileSave: "Сохранить текущий файл",
   cmdFileExportPdf: "Экспортировать PDF в проект",

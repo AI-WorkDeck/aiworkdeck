@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Belge değişti. Yeniden denemeden önce mevcut belgeyi okuyun.",
   fileOperationInvalidArguments: "Geçersiz dosya işlemi parametreleri.",
   fileOperationInvalidBytes: "Geçerli ve eksiksiz dosya verileri döndürülmedi.",
+  projectSaveNoCloudSpace: "Projeye kaydedilmedi: bu hesabın henüz bulut depolama alanı yok.",
   cmdFileCreate: "Yeni dosya oluştur",
   cmdFileSave: "Geçerli dosyayı kaydet",
   cmdFileExportPdf: "PDF’yi projeye aktar",

@@ -39,6 +39,7 @@ export default {
   fileOperationStale: "Het document is gewisseld. Lees het huidige document voordat u het opnieuw probeert.",
   fileOperationInvalidArguments: "Ongeldige parameters voor bestandsbewerking.",
   fileOperationInvalidBytes: "Er zijn geen geldige, volledige bestandsgegevens teruggegeven.",
+  projectSaveNoCloudSpace: "Niet opgeslagen in het project: dit account heeft nog geen cloudopslag.",
   cmdFileCreate: "Nieuw bestand maken",
   cmdFileSave: "Huidig bestand opslaan",
   cmdFileExportPdf: "PDF naar project exporteren",
