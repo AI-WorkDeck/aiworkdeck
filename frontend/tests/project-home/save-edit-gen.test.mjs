@@ -36,7 +36,7 @@ function workerHarness() {
     TEXT_ONLY_CAPABLE_ACTIONS: new Set(), isWriterDoc: () => false, isImpressDoc: () => false, withModifySuspended: fn => fn(),
     keepsSpanningAnswer: () => false, runTracked: fn => fn(), bulkFinalTextPlan: () => null, runRevisionResolution: fn => fn(),
     runAgentCommandInMarginView: (_action, fn) => fn(), tableFail: message => ({ success: false, message }),
-    markSlideWriteModified() {}, errStr: e => String(e), docSeq: 1,
+    LINK_MAKING_ACTION: /link/, linkStateOf: () => ({}), markSlideWriteModified() {}, errStr: e => String(e), docSeq: 1,
   }
   const EXEC = {
     stream_flush: () => ({ success: true }),
@@ -90,7 +90,7 @@ test('export_document reads the generation before storing and returns it with th
       gen++ // an edit that is not in these bytes must not raise the reported generation
       props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1]))
     } },
-    withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {}, post() {},
+    withInlineMarkupForExport: fn => fn(), withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, withoutModifyListener: fn => fn(), joinSplitLinks() {}, log() {}, post() {},
     editReceipt: () => ({ editSession: 'doc-session', editGen: gen }),
     isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
   }

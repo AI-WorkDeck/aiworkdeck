@@ -15,6 +15,7 @@ function harness(initial = 'all') {
     setRedlineAuthor: value => { author = value }, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => true, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true, hasParagraphSpanningDeletion: () => false, noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, bulkFinalTextPlan: () => null,
+    LINK_MAKING_ACTION: /link/, linkStateOf: () => ({}),
     withViewOnlyChange: fn => fn(), applyRevisionView(next) { switches.push(next); mode = next; return { mode } },
     applyUserRevisionView(next) { switches.push(next); mode = next; return { mode } }, userRevisionViewState: () => ({ mode }), invalidateParaIndex() {}, retireParkedParaIndexes() {},   // user path: dev-board#2237
     ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',

@@ -59,7 +59,7 @@ function workerHarness({ recordChanges = false, writer = true, broken = null } =
     hasParagraphSpanningDeletion: () => false, setRedlineAuthor() {}, log() {}, errStr: String,
     post: (kind, data) => { if (kind === 'result') results.push(data) },
     isWriterDoc: () => writer, isImpressDoc: () => false, revisionViewState: () => ({ mode }), hasAnyRedline: () => true,
-    noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {},
+    noteRedlinesMayHaveBeenRemoved() {}, releaseRetiredParaRanges() {}, LINK_MAKING_ACTION: /link/, linkStateOf: () => ({}),
     suspendModifyListener() {}, resumeModifyListener() {}, editGen: 0, agentMayWrite: () => true, editReceipt: () => ({}), textOnlyEdits: 0, textOnlyEditDepth: 0, spanningKeepDepth: 0, keepsSpanningAnswer: () => false, bulkFinalTextPlan: () => null,
     withViewOnlyChange: fn => fn(), applyRevisionView(next) { mode = next; return { mode } },
     ctrl: { getViewCursor: () => ({}) }, paragraphTextOf: () => '',

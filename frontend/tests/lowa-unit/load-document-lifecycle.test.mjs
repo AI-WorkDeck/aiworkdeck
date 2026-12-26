@@ -25,6 +25,7 @@ function harness({ failLoad = false, same = false, failClose = false, failFileLo
     recordStatedDocx: (m, url) => { calls.push(['record', m === loaded, url]); context.statedDocx = { of: 'new', url } },
     installReviewCommentInterceptor() {}, installContextMenuInterceptor() {}, ensureFullScreen() {},
     installKeyHandler() {}, installModifyListener() {}, installSelectionListener() {}, dropAiAnchors() {}, paintViewFrame() {},
+    watchLinksOf() {},
     resetRevisionView: () => calls.push(['ready', context.xModel === loaded]),
   }
   const run = vm.runInNewContext(`({ ${method} }).load_document`, context)
