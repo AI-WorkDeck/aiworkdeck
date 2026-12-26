@@ -3,6 +3,7 @@
 
 package com.checkba.service.ai.own;
 
+import com.checkba.service.ai.own.plan.PlanPrograms;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -111,17 +112,39 @@ public class OfficialImagePermits {
     private final ConcurrentHashMap<String, Entry> entries = new ConcurrentHashMap<>();
 
     @Autowired
+    public OfficialImagePermits(@Autowired(required = false) PlanPrograms planPrograms) {
+        this(Clock.systemUTC(), DEFAULT_TTL, planPrograms);
+    }
+
     public OfficialImagePermits() {
-        this(Clock.systemUTC(), DEFAULT_TTL);
+        this(Clock.systemUTC(), DEFAULT_TTL, null);
     }
 
     public OfficialImagePermits(Clock clock) {
-        this(clock, DEFAULT_TTL);
+        this(clock, DEFAULT_TTL, null);
+    }
+
+    public OfficialImagePermits(Clock clock, PlanPrograms planPrograms) {
+        this(clock, DEFAULT_TTL, planPrograms);
     }
 
     OfficialImagePermits(Clock clock, Duration ttl) {
+        this(clock, ttl, null);
+    }
+
+    OfficialImagePermits(Clock clock, Duration ttl, PlanPrograms planPrograms) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.ttl = (ttl == null || ttl.isZero() || ttl.isNegative()) ? DEFAULT_TTL : ttl;
+        if (planPrograms != null) {
+            planPrograms.addChangeListener(provider -> invalidateProvider(provider.id()));
+        }
+    }
+
+    /** Invalidates every outstanding permit bound to {@code providerId} (e.g. plan sign-out or account switch). */
+    public void invalidateProvider(String providerId) {
+        if (providerId == null || providerId.isBlank()) return;
+        String needle = providerId.trim().toLowerCase(Locale.ROOT);
+        entries.entrySet().removeIf(e -> needle.equals(e.getValue().scope().providerId()));
     }
 
     /** Issues a random 32-byte URL-safe token bound to {@code scope}. Never logged. */
