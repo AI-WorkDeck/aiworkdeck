@@ -345,6 +345,74 @@ class AgentOrchestratorInboxTest {
         assertEquals(stillGood, permits.consume(permit.get(), scope));
     }
 
+    /**
+     * dev-board#2863: pressing "use official AI, this once" is itself a new message. It must not end the approval it
+     * gives, and the PPT window has to be told the turn of that press, not the turn that stopped at the card.
+     */
+    @Test
+    void theApprovedReplayNamesTheTurnThatApprovedItAndKeepsItsPermit() {
+        var account = new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+        account.selection.setActive("deepseek");
+        var permits = new com.checkba.service.ai.own.OfficialImagePermits(
+                java.time.Clock.systemUTC(), account.accounts, account.selection);
+        orchestrator.setOfficialImageForTest(account.routing, permits);
+        when(modelFactory.usesOwnAccount()).thenReturn(true);
+        when(modelFactory.resolveEffectiveModelId(any())).thenReturn(MODEL);
+        when(modelFactory.effectiveModelSupportsTools(any())).thenReturn(true);
+        var bridge = new EditorBridgeService(sse, new com.fasterxml.jackson.databind.ObjectMapper(), null);
+        bridge.setAgentInboxService(inbox);
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "editorBridgeService", bridge);
+        var packs = mock(com.checkba.service.pack.NativePackService.class);
+        when(packs.isReady(anyString())).thenReturn(true);
+        var pptx = new com.checkba.service.ai.tools.PptxTools(
+                null, null, null, bridge, null, null, null, null, null, null, packs);
+        org.springframework.test.util.ReflectionTestUtils.setField(pptx, "ownAiRouting", account.routing);
+        when(tools.execute(eq("pptx_generate"), any(), any())).thenAnswer(inv -> {
+            // As ToolRegistry does: the context the orchestrator handed over is on the thread while the tool runs
+            com.checkba.service.ai.tools.ToolContextHolder.set(inv.getArgument(2));
+            try {
+                var a = cn.hutool.json.JSONUtil.parseObj(inv.<String>getArgument(1));
+                return new ToolRegistry.ToolResult(pptx.pptx_generate(a.getStr("topic"), 42L, a.getLong("parentId"),
+                        a.getStr("fileName"), a.getStr("style"), a.getStr("language")), null, true);
+            } finally {
+                com.checkba.service.ai.tools.ToolContextHolder.clear();
+            }
+        });
+
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(
+                ToolExecutionRequest.builder().id("t1").name("pptx_generate")
+                        .arguments("{\"topic\":\"股东会材料\"}").build()))));
+        var ask = request("做一份 PPT", "turn-asked", "steer");
+        ask.setMode("AGENT");
+        var asked = inbox.submit(ask, 7L);
+        orchestrator.acceptInboxSubmission(asked.getId());
+        assertEquals(List.of(), pptWindows(), "nothing opens before the user answers");
+        String card = cn.hutool.json.JSONUtil.parseObj(rows.get(asked.getId()).getRequestJson())
+                .getStr("_pendingCallQuestionId");
+
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("好的。")));
+        var press = request("<ask_user_answer id=\"" + card + "\">\nQuestion: q\nSelected:\n- "
+                + com.checkba.service.ai.own.OfficialImageConfirmation.USE_OFFICIAL_ZH + "\n</ask_user_answer>",
+                "turn-approved", "steer");
+        press.setMode("AGENT");
+        var pressed = inbox.submit(press, 7L);
+        orchestrator.acceptInboxSubmission(pressed.getId());
+
+        assertNotEquals(rows.get(asked.getId()).getRunId(), rows.get(pressed.getId()).getRunId(), "two turns");
+        assertEquals(1, pptWindows().size(), sseEvents.toString());
+        var window = pptWindows().get(0);
+        assertEquals("turn-approved", window.getStr("clientRequestId"));
+        assertTrue(permits.consume(window.getStr("officialPermit"),
+                com.checkba.service.ai.own.OfficialImagePermits.Scope.forDeck(7L, 42L, CONV, "deepseek",
+                        window.getStr("topic"), window.getLong("parentId"), window.getStr("fileName"),
+                        window.getStr("style"), window.getStr("language"))), "still good after the approving turn");
+    }
+
+    private List<cn.hutool.json.JSONObject> pptWindows() {
+        return sseEvents.stream().filter(e -> e.startsWith("client_action:") && e.contains("ppt_config_required"))
+                .map(e -> cn.hutool.json.JSONUtil.parseObj(e.substring("client_action:".length()))).toList();
+    }
+
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
 
     private com.checkba.service.assistant.AssistantChatPolicy assistantWorkspace(ClientCapabilityService caps) {
