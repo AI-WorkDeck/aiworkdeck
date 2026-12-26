@@ -546,9 +546,38 @@ test('律师的回答带着现状一起发出：模型看得到什么都还没�
   assert.ok((await sent(1, 'yes', ACCEPT_ALL, 0)).includes(answerStatus('resolve', 'direct')))
   assert.ok((await sent(2, 'yes', ACCEPT_ALL, 1)).includes(answerStatus('resolve', 'comments')))
   assert.ok((await sent(3, 'no', EDIT, 0)).includes(answerStatus('version', 'direct')))
-  assert.match(answerStatus('resolve', 'direct'), /no tracked change has been accepted or rejected yet.*Call the accept or reject tool again/)
+  assert.match(answerStatus('resolve', 'direct'), /step that stopped has not been done.*Call the accept or reject tool again/)
   assert.match(answerStatus('resolve', 'comments'), /must stay as they are/)
-  assert.match(answerStatus('version', 'direct'), /nothing has been written/)
+  assert.match(answerStatus('version', 'direct'), /step that stopped has not been written/)
+})
+
+test('前面的步骤已经做成时，回执与现状只说停下的那一步', async () => {
+  const run = async (n, said, first, second, i) => {
+    const doc = word('前面做过' + n, '应在三十日内付款。', 'yes').install()
+    const got = []
+    const srv = server([
+      async (s) => { got.push(await s.command(...first)); got.push(await s.command(...second)); s.end() },
+      async (s) => { got.push(1); s.end() }])
+    await open('4' + n); await S.send(said); await until(() => got.length === 2, '一'); await idle()
+    assert.equal(got[0].ok, true)
+    assert.equal(got[1].ok, false)
+    await pick(i); await until(() => got.length === 3, '二'); await idle()
+    return { doc, told: got[1].error + '\n' + srv.chats[1].message }
+  }
+  // 说「什么都没写」「没有接受过」的都不许：第一步是真的做了
+  const untrue = /nothing (?:was|has been) written|anything was changed|text (?:itself )?(?:was|is) (?:un)?changed|no tracked change (?:was|has been)/i
+  const ROW = ['table_delete_row', { tableIndex: 0, position: 1 }]
+  for (const i of [0, 1]) {
+    const { doc, told } = await run(i, '改付款期限，再删第二行', EDIT, ROW, i)
+    assert.ok(doc.text.includes('十五日'))
+    assert.doesNotMatch(told, untrue)
+    assert.match(told, /step that stopped has not been written.*Earlier steps/)
+  }
+  for (const i of [0, 1]) {
+    const { told } = await run(2 + i, '接受第一处修订', ['accept_revision', { revisionIndex: 0 }], ACCEPT_ALL, i)
+    assert.doesNotMatch(told, untrue)
+    assert.match(told, /step that stopped (?:has not been|was not) done.*Earlier steps/)
+  }
 })
 
 test('哪些话算律师自己要求了接受 / 拒绝修订：整条消息只有命令才算', () => {
