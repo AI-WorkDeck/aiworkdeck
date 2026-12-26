@@ -47,8 +47,13 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 - 智能模式不经 `SmartModelRouter`（它只认识官方型号），不发 `model_routed`。
 - 本机模型服务（custom 指向本机地址）按不支持工具处理：`ownAccountAskOnly()` 为 true，编排器和手机交办都落到 ASK，请求不带工具。
 - 仍走官方并照常计费：语音、联网搜索、扫描识别、转写、手机云端助理、客户问答助手。
-- `PendingCall.ownAccount` 记下「先问用户再用官方 AI」那张卡是替哪个账户出的；点按钮时账户变了就作废。凭许可走官方时，余额检查必须写在 `OfficialImagePermits.runAuthorizedOfficial` 里面，在外面调等于没查。
-- 验证：`AgentOrchestratorOwnAccountTest`（真工厂 + 两台假服务器，断言官方收到 0 次）、`OfficialImageFlowsTest`、`SubAgentServiceTest`。辅助类 `own/OwnAiRoutingFixture`。
+- **先问用户再用官方 AI 生成图片**（`pptx_generate`、`image_generate_asset`；账户本身不能生图时）：编排器出 `confirmKind: official_image` 的卡，`PendingCall.ownAccount` 记下替哪个账户出的，点按钮时账户变了就作废。
+  - 出卡前用 `OfficialImageConfirmation.normalize*Args` 整理一次参数（别名、本轮默认目录、根目录写 `0`），卡上显示、签发许可、重放执行都用这一份，不再碰原始参数。目录不可用时直接报错，不出卡。同一 `requestKey` 已有任务时不重复问。
+  - 点「用官方一次」才签发一次性许可。点停止、上一轮结束后再发新消息、换账户，都会作废没用掉的许可。上一轮还在跑时发的消息（插话或排队，`RunGuard.drained`）不作废，切换对话也不作废。
+  - 没人能点按钮的场合（交办、子任务、ASK）不出卡，照实说这一步没做。
+  - 凭许可走官方时，余额检查必须写在 `OfficialImagePermits.runAuthorizedOfficial` 里面，在外面调等于没查。
+- 自己账户的密钥交给 pptx-service 时带 `no_redirects`，那边不跟随重定向；官方通道与 OpenRouter 自填密钥不带这个字段。
+- 验证：`AgentOrchestratorOwnAccountTest`（真工厂 + 两台假服务器，断言官方收到 0 次）、`AgentOrchestratorOfficialImageTest`、`OfficialImageFlowsTest`、`SubAgentServiceTest`、pptx-service 的 `test_own_account_no_redirects.py`。辅助类 `own/OwnAiRoutingFixture`。
 - 已知口径：请求进行中切换账户时，页脚用量按完成时的账户归属，可能归错；服务器实际扣费不受影响。
 
 ## 国内百炼与国际 OpenRouter（2026-10-29，dev-board#1625）

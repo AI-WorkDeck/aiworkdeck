@@ -1129,6 +1129,7 @@ public class PptxTools implements AgentToolComponent {
                 .build();
         // 零留存 / 优先供应商（#2274 评审 M1）：pptx-service 自己调 OpenRouter，名单内模型的 provider 对象随配置下发
         boolean bailian = provider == AiModelProperties.Provider.AWD_CLOUD && platformAiChannel.isBailian();
+        config.setNoRedirects(provider == AiModelProperties.Provider.OWN_ACCOUNT);
         // 用户自己的账户不加：按用户与对方的约定处理
         if (provider != AiModelProperties.Provider.OWN_ACCOUNT) {
             config.setTextProviderRouting(chatModelFactory.privacyProviderJson(textModel, apiKey, apiBase, bailian));

@@ -633,6 +633,20 @@ class OfficialImageFlowsTest {
         assertNoLogContains(deckConv1, retryConv1, deckConv2);
     }
 
+    /** The run that handed the permit over is already finished; pressing stop must still end it, for this user only. */
+    @Test
+    void stopWithNoActiveRunEndsThePermit() {
+        selection.setActive("deepseek");
+        String permit = permits.issue(OfficialImagePermits.Scope.forDeck(
+                USER_ID, PROJECT_ID, CONV_ID, "deepseek", "synthetic topic", 0L, "deck", "简约", "zh"));
+
+        assertEquals(403, controller.cancelGeneration("conv-of-someone-else", SESSION_ID).getStatusCode().value());
+        assertEquals(200, controller.cancelGeneration(CONV_ID, SESSION_ID).getStatusCode().value());
+
+        assertEquals(409, controller.performPptGeneration(deckReq("synthetic topic", permit), SESSION_ID).getStatusCode().value());
+        verify(chatModelFactory, never()).ensurePaidAccess(any());
+    }
+
     @Test
     void rootFolderNormalizationMustNotBreakApprovedDeck() {
         selection.setActive("deepseek");

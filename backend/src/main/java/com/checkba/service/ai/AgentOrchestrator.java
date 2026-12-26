@@ -366,6 +366,8 @@ public class AgentOrchestrator {
         private volatile Long assistantMessageId;
         private volatile String clientRequestId;
         private String inboxItemId;
+        /** Started from the queue when the previous turn ended, not by the user writing after it. */
+        private boolean drained;
         private volatile boolean restartRequested;
         private volatile String restartAttemptId;
         private volatile boolean restartUnsafe;
@@ -982,7 +984,7 @@ public class AgentOrchestrator {
             }
             skillRouter.clearRun(guard.runId);
             try {
-                next.ifPresent(item -> acceptInboxSubmission(item.getId()));
+                next.ifPresent(item -> acceptInboxSubmission(item.getId(), true, true));
             } catch (SecurityException denied) {
                 // The finished turn remains finished; leave the rejected follow-up pending.
                 // No new guard was created. Only report to the still-current connection.
@@ -1032,6 +1034,7 @@ public class AgentOrchestrator {
             if (activeRuns.get(conversationId) == null)
                 agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.CANCELLED);
         }
+        revokeOfficialImage(guard.userId, conversationId);
         if (subAgentService != null) subAgentService.cancelParentRun(conversationId, guard.runId);
         // 桥上的等待与 LLM 请求是两条独立的阻塞，缺一条停止就还是「按了要等」
         editorBridgeService.cancelPendingActions(conversationId);
@@ -4049,6 +4052,11 @@ public class AgentOrchestrator {
 
     /** emitApplied=false is used by the originating POST; its receipt already represents the bubble. */
     public String acceptInboxSubmission(String itemId, boolean emitApplied) {
+        return acceptInboxSubmission(itemId, emitApplied, false);
+    }
+
+    /** @param drained sent while the previous turn still ran, started by its end */
+    private String acceptInboxSubmission(String itemId, boolean emitApplied, boolean drained) {
         AgentInboxService inbox = this.inboxService;
         if (inbox == null) throw new IllegalStateException("Agent inbox is unavailable");
         String conversationId = inbox.conversationId(itemId);
@@ -4092,6 +4100,7 @@ public class AgentOrchestrator {
                 guard.userId = item.getUserId();
                 guard.originalRequest = request;
                 guard.inboxItemId = itemId;
+                guard.drained = drained;
             }
             claimed = inbox.claim(itemId, guard.runId, emitApplied);
             if (!AgentInboxService.APPLIED.equals(claimed.getState())
@@ -4204,6 +4213,8 @@ public class AgentOrchestrator {
             // 交办运行先认出来（复审 6）：后面任何一步抛的失败（含取模型时的账户 / 余额失败）都要记下原因
             guard.assignmentRun = ConversationIssuanceService.ASSIGNMENT_SCOPE.equals(
                     messageService.conversationScopeOf(conversationId));
+            // A message sent while the previous turn still ran does not take back what the user approved in that turn
+            if (!guard.drained) revokeOfficialImage(userId, conversationId);
             enterAssistantChat(guard, request.getProjectId(), request);
             // 交办运行的正文直接存成 Word：不要求第一行写覆盖句（重写一轮只会让正文出现两遍，走查 B1）；「共 N 份」的核对照旧
             if (guard.assignmentRun) {
@@ -8194,6 +8205,8 @@ public class AgentOrchestrator {
     private AskUserQuestion confirmationGate(RunGuard guard, String toolName, String argsJson,
                                              String projectId, Long userId) {
         if (needsOfficialImageConsent(toolName, argsJson, projectId, userId)) {
+            // What the user sees, approves and what runs afterwards are the same frozen arguments
+            argsJson = officialImageArgs(guard, toolName, argsJson, projectId);
             String account = ownAiRouting.activeProviderId();
             AskUserQuestion card = OfficialImageConfirmation.question(toolName, argsJson, account, AskUserQuestion.newId());
             keepPendingCall(guard, card, new AgentInboxService.PendingCall(toolName, argsJson, account));
@@ -8242,6 +8255,19 @@ public class AgentOrchestrator {
         return OfficialImageConfirmation.requiresConfirmation(toolName, argsJson, ownAiRouting,
                 requestKey -> imageAssetTasks != null && projectId != null && imageAssetTasks
                         .findByUserIdAndProjectIdAndRequestKey(userId, Long.valueOf(projectId.strip()), requestKey).isPresent());
+    }
+
+    /** The effective arguments (aliases resolved, this run's default folder filled in); throws when the folder is not usable. */
+    private String officialImageArgs(RunGuard guard, String toolName, String argsJson, String projectId) {
+        return OfficialImageConfirmation.TOOL_PPTX_GENERATE.equals(toolName)
+                ? OfficialImageConfirmation.normalizeDeckArgs(argsJson, projectFileService,
+                        Long.valueOf(projectId.strip()), guard == null ? null : guard.defaultOutputFolderId).toArgsJson()
+                : OfficialImageConfirmation.normalizeImageArgs(argsJson).toArgsJson();
+    }
+
+    /** Stop or a new message: an unused "official AI, this once" for this conversation is over. */
+    private void revokeOfficialImage(Long userId, String conversationId) {
+        if (officialImagePermits != null) officialImagePermits.revokeForConversation(userId, conversationId);
     }
 
     /**
@@ -8353,6 +8379,13 @@ public class AgentOrchestrator {
         // Nobody is there to press the button in an assignment run
         if (officialImage && guard != null && guard.assignmentRun) {
             return "Error: " + OfficialImageConfirmation.nonInteractiveRefusal(ownAiRouting.activeProviderId());
+        }
+        if (officialImage) {
+            try {
+                officialImageArgs(guard, toolName, argsJson, projectId);
+            } catch (IllegalArgumentException badFolder) {
+                return "Error: " + badFolder.getMessage();
+            }
         }
         // 没有权限做的事不先请人确认
         if (guard != null && (officialImage || toolRegistry.requiresConfirmation(toolName)) && projectId != null && projectId.strip().matches("\\d{1,18}")) {
@@ -8503,12 +8536,20 @@ public class AgentOrchestrator {
         } else if (!DestructiveConfirmation.isApproval(message) || agentMode == AgentMode.ASK) {
             return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name);
         }
+        boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
+        if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
+        if (officialImage) {
+            try {
+                if (!approveOfficialImage(guard, pending, userId, Long.valueOf(projectId), conversationId)) {
+                    return "[系统提醒] " + OfficialImageConfirmation.cancelledNote();
+                }
+            } catch (IllegalArgumentException folderGone) {
+                return "[系统提醒] " + OfficialImageConfirmation.cancelledNote() + " " + folderGone.getMessage();
+            }
+        }
         sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s(%s)</tool_code></process>",
                 name.replace("\"", "'"), pending.tool(),
                 AgentTagProtocol.escape(truncate(pending.argsJson(), 200))));
-        boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
-        if (assignmentCall) com.checkba.service.assignment.AssignmentConfirmation.approve(conversationId, pending.argsJson());
-        if (officialImage) approveOfficialImage(pending, userId, Long.valueOf(projectId), conversationId);
         // 重放发生在 runLoop 设当前会话之前：编辑器指令（恢复快照的 prepare/reload、doc_* 写入）按线程上的会话寻址，
         // 不先设就是「No active conversation」（dev-board#2531 真机复测：点「执行」后恢复仍失败）
         editorBridgeService.setCurrentConversationId(conversationId);
@@ -8548,16 +8589,23 @@ public class AgentOrchestrator {
         };
     }
 
-    private void approveOfficialImage(AgentInboxService.PendingCall pending, Long userId, Long projectId, String conversationId) {
+    /** False when the run was stopped first; under the guard so a stop either prevents the permit or revokes it. */
+    private boolean approveOfficialImage(RunGuard guard, AgentInboxService.PendingCall pending, Long userId, Long projectId,
+                                         String conversationId) {
         boolean deck = OfficialImageConfirmation.TOOL_PPTX_GENERATE.equals(pending.tool());
-        String permit = deck
-                ? OfficialImageConfirmation.issueDeckPermitFromArgs(officialImagePermits, userId, projectId,
-                        conversationId, pending.ownAccount(), pending.argsJson())
-                : OfficialImageConfirmation.issueImagePermitFromArgs(officialImagePermits, userId, projectId,
-                        conversationId, pending.ownAccount(), pending.argsJson());
-        OfficialImageConfirmation.approveReplay(conversationId, deck
-                ? com.checkba.service.ai.own.OfficialImagePermits.Action.DECK
-                : com.checkba.service.ai.own.OfficialImagePermits.Action.IMAGE, permit);
+        synchronized (guard) {
+            if (guard.isCancelled()) return false;
+            String permit = deck
+                    ? OfficialImageConfirmation.issueDeckPermit(officialImagePermits, userId, projectId, conversationId,
+                            pending.ownAccount(), OfficialImageConfirmation.normalizeDeckArgs(pending.argsJson(),
+                                    projectFileService, projectId, guard.defaultOutputFolderId))
+                    : OfficialImageConfirmation.issueImagePermit(officialImagePermits, userId, projectId, conversationId,
+                            pending.ownAccount(), OfficialImageConfirmation.normalizeImageArgs(pending.argsJson()));
+            OfficialImageConfirmation.approveReplay(conversationId, deck
+                    ? com.checkba.service.ai.own.OfficialImagePermits.Action.DECK
+                    : com.checkba.service.ai.own.OfficialImagePermits.Action.IMAGE, permit);
+        }
+        return true;
     }
 
     /** 过程卡里 ask_user 那一行的输出：给人看的一句话，不是工具回执。 */

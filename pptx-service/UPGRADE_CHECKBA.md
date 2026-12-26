@@ -76,6 +76,9 @@ a9a5c36 这一版新进来的）。本项目自己的 CLA 在 `legal/CLA.md`、�
 `provider` 是本服务侧的 SDK 格式标识（`openai` = OpenAI 兼容，OpenRouter 与 AI WorkDeck 云端平台通道都走它），
 不是主后端的 `ai.activeProvider`。
 
+用户用自己的 AI 账户时（dev-board#2863）另带 `"no_redirects": true`：两个 OpenAI provider 改用不跟随重定向的 HTTP 客户端，
+密钥和材料只到登记的地址；官方通道不带这个键，行为不变。它也在 AIService 缓存键里。测试：`test_own_account_no_redirects.py`。
+
 **消费端落点（re-vendor 后逐项核对，代码内均有 `[checkba]` 标记）**：
 
 | 文件 | 改动 |

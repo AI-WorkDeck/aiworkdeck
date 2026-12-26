@@ -299,6 +299,51 @@ class AgentOrchestratorInboxTest {
         assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains("还没有设成")), sseEvents.toString());
     }
 
+    /**
+     * dev-board#2863: "official AI, this once" given in a turn outlives a message sent while that turn still runs,
+     * joined to it or queued behind it. A message sent after the turn has ended ends it.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"steer,true", "queue,true", "after,false"})
+    void onlyAMessageAfterTheTurnEndsAnUnusedOfficialImagePermit(String when, boolean stillGood) throws Exception {
+        var permits = new com.checkba.service.ai.own.OfficialImagePermits();
+        orchestrator.setOfficialImageForTest(null, permits);
+        var scope = com.checkba.service.ai.own.OfficialImagePermits.Scope.forDeck(
+                7L, 42L, CONV, "deepseek", "t", null, "f", "s", "zh");
+        var permit = new java.util.concurrent.atomic.AtomicReference<String>();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            permit.set(permits.issue(scope));
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
+                AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("好的。")));
+        var ask = request("做一份 PPT", "image-first", "steer");
+        ask.setMode("AGENT");
+        var first = inbox.submit(ask, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        AgentInboxItem next = null;
+        if (!"after".equals(when)) {
+            next = inbox.submit(request("字体大一点", "image-next", when), 7L);
+            orchestrator.acceptInboxSubmission(next.getId());
+        }
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        if (next == null) {
+            next = inbox.submit(request("先不做了", "image-next", "steer"), 7L);
+            orchestrator.acceptInboxSubmission(next.getId());
+        }
+        assertEquals(AgentInboxService.APPLIED, inbox.require(next.getId()).getState(), "the second message was handled");
+        assertEquals("steer".equals(when), inbox.require(first.getId()).getRunId()
+                .equals(inbox.require(next.getId()).getRunId()), "joined the same turn, or a turn of its own");
+        assertEquals(stillGood, permits.consume(permit.get(), scope));
+    }
+
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
 
     private com.checkba.service.assistant.AssistantChatPolicy assistantWorkspace(ClientCapabilityService caps) {
