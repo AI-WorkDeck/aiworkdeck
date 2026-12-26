@@ -55,7 +55,7 @@ class DateFactsTest {
             if (line.startsWith("    ")) expected.get(key).add(line.strip());
             else expected.put(key = line, new ArrayList<>());
         }
-        assertEquals(409, expected.size());
+        assertEquals(488, expected.size());
         List<String> wrong = new ArrayList<>();
         expected.forEach((id, lines) -> {
             String text = id.substring(id.indexOf('\t') + 1).replace("\\n", "\n"), name = id.substring(0, id.indexOf('\t'));
@@ -181,6 +181,7 @@ class DateFactsTest {
         assertEquals("\n  - Dates the user asked about: January 8 (no year given; if it is 2027, it is 2027-01-08 Friday, later than next week; "
                 + "the year is taken as the next time this date comes up, say so if you mean another).", DateFacts.asked("What day of the week is January 8?", TODAY, true));
         assertEquals("\n  - 用户问到的日期：2025-12-24（周三），已过去，364 天前，去年。", DateFacts.asked("2025年12月24日付的是什么款？", TODAY, false));
+        assertEquals("\n  - 用户问到的日期：2026-12-28（周一），下周。", DateFacts.asked("举证期限是2026年12月28日24时，那天星期几？", TODAY, false));
         assertTrue(DateFacts.asked("What happened from December 24 to December 30, 2025?", TODAY, true).endsWith(": 2025-12-30 (Tue), past, 358 days ago, last year."));
         for (String text : List.of("贵司11月30日来函收悉", "去年12月24日付了什么", "6月30日前要做什么", "这周有什么安排？", "按3/15的比例，1/20 付款", "12/25/26", "Was 24 Dec 25 paid?",
                 "Page 2 of 3 December 2026", "拘役1月5日", "余刑1月5日", "每年1月5日付租", "the January 8-K filing", "农历1月5日",

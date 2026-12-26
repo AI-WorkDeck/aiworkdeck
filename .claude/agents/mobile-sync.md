@@ -237,6 +237,9 @@ dev-board#30）；更早的产品设计 `2026-08-17-mobile-clients-design.md`。
   投送 `mobileTransferId` = `documentOrigin():命令 id`（命令 id 只在同一云端账号内唯一）。查找范围含回收站；
   编号相同就只补 ACK，不下载不写盘。早期登记没有编号（同一根目录下同名）或有影像编号没有来源：内容一致才算同一份并补齐；来源不同一律另存。
   认不准一律另存——ACK 后云端即删原件，误补等于丢掉新内容。
+  `importCatalogFile`（取回云端目录或传输里的一份，落「云端文件/」）用同一套落盘（`placeAndRegister`），编号是
+  `cloudFetchId` = `documentOrigin():transfer-<id>` 或 `:<fileUid>`，只认「云端文件」里在用的；传输的同名文件没有编号时，内容一致才算取回过。
+  账户核对在移到位之前；失败只删自己放上去、没有登记行指着的那份（dev-board#2862）。
 - 客户端换账号守卫：state 里的账户指纹与 `AccountService.accountFingerprintOrNull()`
   不一致即作废令牌重桥接（平台 AI key 在 PR#334 栽过同形状的坑）。
 - **在线判定**（dev-board#250，`MobileRelayStoreService.ONLINE_WINDOW = 180s`）：桌面端
@@ -388,7 +391,7 @@ find-or-create，影子项目从 `/api/projects/my` 滤掉）。绑定后两条�
   两个 env，未配=DISABLED 可读拒绝，绝不免费放行）。
 - 两条链路：**拉取**（LIST PENDING→DONE 出清单；PULL 建行即扣费 PENDING→B 上传 STAGED→A
   save-to-project 落云项目「跨设备文件/日期/名+requestId前8位」DELIVERED，字节先落盘后
-  createFile 的顺序红线同 landAndAck；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
+  登记的顺序红线同 landAndAck，位置被占就加编号另存；放好后登记失败也不删，那份可能已被并发的另一次保存登记，重试时按内容认领；中转原件等事务提交成功后才删（dev-board#2864），没删成的行留着 `storagePath`，`cleanupExpired` 每轮再删；再调靠 `metaJson.mobilePullId` = requestId 认（dev-board#2862）；LIST/PULL 建行要求 B 在线 180 秒窗口）；**投送**
   （PUSH 建行即扣费+从云项目文件复制入 blob STAGED→B 落盘「跨设备文件/日期/名-t<id>」
   +ack DELIVERED，B 可离线；重收靠 `metaJson.mobileTransferId` 认，跨天、改名、删进回收站都不另存）。FAILED/EXPIRED/cancel 一律退款（幂等键 xferrf-requestId，
   失败留 refundedAt 空由每小时 TTL 清扫重试）；TTL：LIST 10 分钟/PULL PENDING 24h/

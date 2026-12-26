@@ -251,11 +251,99 @@ class StandingClockTest {
         assertTrue(StandingRequest.notSetNotice(text).contains("这次还没有设成定时。想让我每天 06:56 自动做"), text);
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "每天 9:00 把待办列给我，已结案的不用算进去|DAILY 09:00",
+            "每天 9:00 把到期款项列给我，不用再算利息|DAILY 09:00",
+            "每天 9:00 把待办列给我，不用解释|DAILY 09:00",
+            "每天 9:00 把草稿整理给我，不要自动发给客户|DAILY 09:00",
+            "每天 9:00 把开庭安排列给我，没有开庭，就别提醒我|DAILY 09:00",
+            "每天 9:00 把待辦列給我，已結案的不要算|DAILY 09:00",
+            "Every day at 9:00 send me my tasks, don't include closed matters|DAILY 09:00",
+            "Every Friday at 17:00 summarize the week for me. Do not write conclusions.|WEEKLY5 17:00",
+            "Every day at 9:00 list my deadlines. If nothing is due, no need to remind me.|DAILY 09:00",
+            "Could you send me my tasks every day at 9:00? Please don't add commentary.|DAILY 09:00",
+            "每天 9:00 提醒我看期限，不要推送到手机|DAILY 09:00",
+            "每天 9:00 把回复起草好发给我，先别发|DAILY 09:00",
+            "每周五 23:27 把〈汀舟文化商铺租赁〉欠了哪几个月的租金、每月多少、合同约定哪天付，照文件列给我，别的不用算|WEEKLY5 23:27",
+            "每周五 23:27 把〈汀舟文化商铺租赁〉欠了哪几个月的租金、每月多少，列给我，不要算违约金|WEEKLY5 23:27",
+            "每周五 23:27 把〈汀舟文化商铺租赁〉欠了哪几个月的租金、每月多少、合同约定哪天付，照文件列给我|WEEKLY5 23:27",
+            "每天 9:00 把待办列给我，别的不用管|DAILY 09:00",
+            "每天 9:00 把待办列给我，不用附原文|DAILY 09:00",
+            "每天 9:00 把待办列给我，不用写分析|DAILY 09:00",
+            "每天 9:00 把待办列给我，别的不用列|DAILY 09:00",
+            "每天 9:00 把租金列给我，不用算利息|DAILY 09:00",
+            "每天 9:00 把租金列给我，不要算利息|DAILY 09:00",
+            "每天 9:00 把待办列给我，不用加评论|DAILY 09:00",
+            "每天 9:00 把待办列给我，不用引用法条|DAILY 09:00",
+            "每天 9:00 把待办列给我，不用分析原因|DAILY 09:00",
+            "每天 9:00 把待办列给我，不用说明来源|DAILY 09:00",
+            "不用写结论，每天 9:00 把待办列给我|DAILY 09:00",
+            "每天 9:00 把待办列给我，别再列已经办完的|DAILY 09:00",
+            "Every Friday at 9:00 send me the unpaid rent, don't calculate the penalty|WEEKLY5 09:00",
+            "Every day at 9:00 send me my tasks. Please don't attach the full text|DAILY 09:00",
+            "Every day at 9:00 send me my tasks, don't explain the background|DAILY 09:00",
+            "Every day at 9:00 send me my tasks, do not quote the statute|DAILY 09:00",
+            "Every day at 9:00 send me my tasks, don't analyse the risks|DAILY 09:00",
+            "Every day at 9:00 send me my tasks and don't write conclusions|DAILY 09:00",
+            "Every day at 9:00 send me my tasks; don't list finished matters|DAILY 09:00",
+            "Every day at 9:00 send me my tasks, don't add comments|DAILY 09:00"})
+    @DisplayName("dev-board#2811：列出来的「不用 / 不要 / don't + 写内容的动词」只限内容，照常认；0.98 上认得的限内容说法也都还认（中英）")
+    void limitingTheContentIsStillARequest(String text, String expected) {
+        assertEquals(expected, reading(text), text);
+        assertTrue(StandingRequest.matchesTypedMessage(text), text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "每天 9:00 把待办列给我，这次不用定时",
+            "每天 9:00 把待办列给我，还是不用了",
+            "每天 9:00 提醒我看期限，不用每天提醒，今天提醒就行",
+            "停掉每周五 17:00 的周报",
+            "Send me my tasks every day at 9:00. Don't set up a recurring task.",
+            "Send me my tasks every day at 9:00. Don't create a standing task.",
+            "Send me my tasks every day at 9:00, but do not automate this",
+            "Remind me every day at 9:00 to check the docket, please stop that task",
+            "每天 9:00 提醒我看期限，请停止",
+            "每天 9:00 提醒我看期限，别再发了",
+            "每天 9:00 提醒我看期限，案子结了，不用了",
+            "每天 9:00 提醒我看期限，案子结了不用提醒了",
+            "每天 9:00 提醒我看期限，取消这个提醒",
+            "Send me the list every day at 9:00, I don't want this anymore",
+            "Send me the list every day at 9:00. Cancel this task.",
+            "Every day at 9:00 send me the list. Delete this one.",
+            "每天 9:00 把待办列给我，不用列了",
+            "每天 9:00 把待办列给我，以后不用列",
+            "每天 9:00 把待办列给我，不用管了",
+            "每天 9:00 把待办列给我，不用加提醒",
+            "每天 9:00 把待办列给我，不用算了",
+            "每天 9:00 把待办列给我，不用再写了",
+            "每天 9:00 把待办列给我，不用写结论，取消吧",
+            "每天 9:00 把待办列给我，别的不用算，也不用每天发了",
+            "每天 9:00 把待办列给我，不用列给我了",
+            "Every day at 9:00 send me my tasks, don't list them",
+            "Every day at 9:00 send me my tasks, don't add this to the schedule",
+            "Every day at 9:00 send me my tasks, don't write to me anymore",
+            "Every day at 9:00 send me my tasks, don't include closed matters, and cancel this"})
+    @DisplayName("dev-board#2811：没列出来的「不要」一律照旧不认——不要定时、停掉、取消（中英）")
+    void everyOtherRefusalStaysOut(String text) {
+        assertFalse(StandingClock.matches(text), text);
+        assertEquals("", StandingRequest.scheduleNote(text) + StandingRequest.notSetNotice(text), text);
+    }
+
+    @Test
+    @DisplayName("已知的例外：宾语正是要停的那件事时，字面与「不要写结论」分不开，会当成请求（最后由律师在确认卡上定）")
+    void refusingTheReportItselfWithAListedVerbReadsAsARequest() {
+        assertEquals("WEEKLY5 17:00", reading("每周五 17:00 把周报发我，不用写周报"));
+        assertFalse(StandingClock.matches("每周五 17:00 把周报发我，不用写周报了"));
+    }
+
     @Test
     @DisplayName("对抗输入（每种 200 字）很快返回：没有灾难性回溯")
     void adversarialInputsReturnQuickly() {
         List<String> units = List.of("我要你", "你可以能", "每天", "每周一二三四五", "每天9:00", "每天9点把", "9:00", "帮我把列", "每天9:00你就都先再",
-                "以后请你", "每月十", "“", "每天9:00把给", "every day ", "every day at 9:00 ", "please can you ", "send me ", "at 9 ", "set up a daily ", "9:00 am ", "every month on the 5 ", "send every day, ");
+                "以后请你", "每月十", "“", "每天9:00把给", "every day ", "every day at 9:00 ", "please can you ", "send me ", "at 9 ", "set up a daily ", "9:00 am ", "every month on the 5 ", "send every day, ",
+                "，不用算", "不用写", "，别的不用算", ", don't list ", ", don't add x");
         // 上限只用来发现指数级回溯（那会跑上几分钟以上），正常是毫秒级
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
             for (String u : units) {
