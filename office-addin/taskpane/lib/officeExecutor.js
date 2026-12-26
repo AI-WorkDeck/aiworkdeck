@@ -35,7 +35,7 @@ import { pageText } from './textPaging.js'
 import { wordClauses, wordOutline, wordParagraphPage } from './wordStructure.js'
 import { applyOfficeWordStyleProfile, validateWordStyleProfile } from './wordStyleProfile.js'
 import { t } from './i18n.js'
-import { requireUntracked, untrackedResult } from './trackingChoice.js'
+import { requireResolve, requireUntracked, untrackedResult } from './trackingChoice.js'
 import { preparePptImage } from './pptMedia.js'
 import { pptTarget, pptExpected, pptGeometry, pptShapeStyle, officePptShape, pptTableStyle, pptParagraphFormat } from './pptPrecision.js'
 // 律所标准格式（HOUSE）单源：backend/src/main/resources/style-profiles/house-default.json 的字节副本，
@@ -189,7 +189,8 @@ async function writeUntracked(context, reason, fn) {
   try {
     return untrackedResult(await fn())
   } catch (e) {
-    if (await readBodyText(context) !== before) e.wroteUntracked = true
+    const after = await readBodyText(context)
+    if (after && after !== before) e.wroteUntracked = true
     throw e
   }
 }
@@ -2175,6 +2176,7 @@ const HANDLERS = {
 
   async accept_revision(args) {
     if (!trackedChangesSupported()) throw new Error('当前 Word 版本不支持修订操作（需要 WordApi 1.6）')
+    requireResolve('accept_revision', args)
     return Word.run(async (context) => {
       const changes = context.document.body.getTrackedChanges()
       if (args.all) {
@@ -2196,6 +2198,7 @@ const HANDLERS = {
 
   async reject_revision(args) {
     if (!trackedChangesSupported()) throw new Error('当前 Word 版本不支持修订操作（需要 WordApi 1.6）')
+    requireResolve('reject_revision', args)
     return Word.run(async (context) => {
       const changes = context.document.body.getTrackedChanges()
       if (args.all) {

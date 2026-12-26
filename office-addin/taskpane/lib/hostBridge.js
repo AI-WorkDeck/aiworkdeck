@@ -51,7 +51,7 @@ import {
 } from './wpsExecutor.js'
 import { docKeyOf } from './revisionLog.js'
 import { t } from './i18n.js'
-import { setActiveDocument, trackingChoice, commentInstead, resolveRefusal } from './trackingChoice.js'
+import { setActiveDocument, trackingChoice, commentInstead } from './trackingChoice.js'
 import { normalizeBatchItems } from './batchEdits.js'
 import { executeFileOperation, FILE_OPERATION_COMMANDS } from './fileOperations.js'
 import { wpsNativeServices } from './wpsNativeServices.js'
@@ -126,9 +126,7 @@ export async function executeCommand(command, args, executionContext = {}) {
   }
   const run = family === 'office' ? executeOfficeCommand : family === 'wps' ? executeWpsCommand : null
   if (!run) return { ok: false, error: t('hostEnvUnavailable') }
-  setActiveDocument(documentKey())
-  const refusal = resolveRefusal(command, executionContext.lawyerText)
-  if (refusal) return refusal
+  setActiveDocument(documentKey(), executionContext.lawyerText)
   const result = await run(command, args)
   // 留不下修订、律师又选了不直接改（dev-board#2839）：建议写成原处的批注，正文不动
   if (result.untracked && trackingChoice(result.untracked) === 'comments') {

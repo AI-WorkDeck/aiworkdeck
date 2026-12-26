@@ -19,7 +19,7 @@ globalThis.localStorage = {
 
 const S = await import('./chatSession.js')
 const { t } = await import('./i18n.js')
-const { setTrackingChoice, asksToResolve } = await import('./trackingChoice.js')
+const { setTrackingChoice, asksToResolve, wroteNothing } = await import('./trackingChoice.js')
 const { executeCommand, commandDisplayName, documentKey } = await import('./hostBridge.js')
 
 /* ==================== 宿主 ==================== */
@@ -60,7 +60,7 @@ function word(name, text, tracking) {
     }
     // delays：第 n 次 Word.run 里每次 sync 的耗时；gate：按住不返回
     let runs = 0
-    const sync = () => { const ms = doc.delays?.[runs++] ?? 0; return () => doc.gate || new Promise((r) => setTimeout(r, ms)) }
+    const sync = () => { const ms = doc.delays?.[runs++] ?? 0; return () => (doc.failAfterWrite && doc.modes.length ? (doc.failAfterWrite = false, Promise.reject(new Error('host failed'))) : null) || doc.gate || new Promise((r) => setTimeout(r, ms)) }
     globalThis.Word = {
       InsertLocation: { replace: 'Replace', before: 'Before', after: 'After' },
       ChangeTrackingMode: { trackAll: 'TrackAll' },
@@ -527,17 +527,51 @@ test('接受修订：选「不要动」就不动、不再问；律师后来自�
   assert.deepEqual(doc.modes, ['accept'])
 })
 
-test('哪些话算律师自己要求了接受 / 拒绝修订', () => {
-  for (const s of ['接受全部修订', '请接受第三处修订。', '全部接受', '定稿，去掉修订痕迹', '改好第二条，然后把修订都接受', 'Accept all changes', 'Please accept all.', '接受所有修訂']) {
-    assert.equal(asksToResolve('accept_revision', s), true, s)
+test('哪些话算律师自己要求了接受 / 拒绝修订：整句就是一道命令才算', () => {
+  const yes = { accept_revision: ['接受全部修订', '请接受所有修订。', '全部接受', '定稿，去掉修订痕迹', '改好第二条，然后把修订都接受', '把所有修订全部接受掉',
+    '接受所有修訂', 'Accept all changes', 'Please accept all.', 'Accept the tracked changes', 'Fix clause 2, then accept all changes'],
+  reject_revision: ['拒绝全部修订', '拒絕所有修訂', 'Reject all changes'] }
+  const no = { accept_revision: ['', '定稿', '审一下这份合同', '不要接受修订', '先别接受修订', '要接受修订吗？', '我方不能接受这一条', '这个价格可以接受', '乙方应接受全部变更', '拒绝全部修订',
+    '对方已接受我方的修订，请继续审第五条', '修订付款条款使对方更容易接受', '接受修订之前先给我看', '只接受第三条的修订，其余保留', '无法接受对方的修订', '我方难以接受对方的修订',
+    '很难接受这处修订', '拒绝接受对方的修订', '暂缓接受修订', '停止接受修订', '撤销刚才接受的修订', '对方已接受全部修订', '起草邮件告诉对方我们接受他们的修订', '翻译：我们接受贵方的修订',
+    '除第三条外接受全部修订', '以修订方式加一句：买方接受货物即视为验收合格', '如果对方同意，接受全部修订', '等我看完，接受全部修订', '对方来信说“接受全部修订”',
+    'Make edits to clause 4 so that the seller can accept', 'Refuse to accept the changes', 'Leave the marks; the client will accept the changes later', 'Draft an email saying we accept their changes',
+    'Track changes: replace "accept" with "agree"', 'Keep the redlines but accept the risk in clause 9', "Don't accept the changes", 'Should I accept the changes?', 'The Buyer shall accept the changes',
+    'If they agree, accept all changes', '请看下面这封邮件并起草回复。'.repeat(10) + '\n接受全部修订'],
+  reject_revision: ['接受全部修订', '对方律师拒绝了我们的修订，帮我写一封回复', '说明为什么拒绝这些修订', '以修订形式把“拒绝履行”改成“迟延履行”', '修订第八条：买方可拒绝付款',
+    'Explain why we reject these edits', 'Change "reject" to "decline" with tracked changes'] }
+  for (const [c, list] of Object.entries(yes)) for (const s of list) assert.equal(asksToResolve(c, s), true, s)
+  for (const [c, list] of Object.entries(no)) for (const s of list) for (const all of [true, false]) assert.equal(asksToResolve(c, s, all), false, s)
+  // 点名某一处：能做那一处，不能放行全部
+  for (const [c, s] of [['accept_revision', '接受第三处修订'], ['accept_revision', '接受对方的修订'], ['reject_revision', 'Reject the changes in clause 3'], ['reject_revision', '把第2条的修订拒绝']]) {
+    assert.equal(asksToResolve(c, s, false), true, s)
+    assert.equal(asksToResolve(c, s, true), false, s)
   }
-  for (const s of ['', '审一下这份合同', '不要接受修订', '先别接受修订', '要接受修订吗？', '我方不能接受这一条', '对方接受了我们的价格', '这个价格可以接受', '乙方应接受全部变更', '拒绝全部修订',
-    "Don't accept the changes", 'Should I accept the changes?', 'The Buyer shall accept the changes', 'make the clause acceptable', '定稿']) {
-    assert.equal(asksToResolve('accept_revision', s), false, s)
-  }
-  assert.equal(asksToResolve('reject_revision', '拒绝对方的修订'), true)
-  assert.equal(asksToResolve('reject_revision', 'Reject the changes in clause 3'), true)
-  assert.equal(asksToResolve('reject_revision', '接受全部修订'), false)
+})
+
+test('接受修订：这个版本做不了的，直接说做不了，不先问', async () => {
+  word('做不了', '付款。', 'no').install()
+  const r = await executeCommand(...ACCEPT_ALL)
+  assert.equal(r.ok, false)
+  assert.equal(r.untracked, undefined)
+})
+
+test('WPS 接受 / 拒绝修订同样先问', async () => {
+  wpsDoc('接受.docx', '付款。', 'yes').install()
+  for (const c of ['accept_revision', 'reject_revision']) assert.equal((await executeCommand(c, { all: true })).untracked, 'resolve')
+})
+
+test('整格重写表格算写过：能留痕的叫「已修订」，不能的要说明', async () => {
+  for (const via of ['fullReplace', 'unchanged']) assert.equal(wroteNothing({ cell: 'B2', via, edits: 0 }), via === 'unchanged')
+})
+
+test('Word 不留痕直改到一半失败：已经写进去的，窗格要说明白', async () => {
+  const doc = word('半截', '应在三十日内付款。', 'no').install()
+  setTrackingChoice(documentKey(), 'version', 'direct')
+  doc.failAfterWrite = true
+  const r = await executeCommand('insert_text', { anchorText: '付款', text: '并开票' })
+  assert.equal(r.ok, false)
+  assert.equal(r.wroteUntracked, true)
 })
 
 // 关掉最后一条连接，否则测试进程不退出（stop 会因为换过文档而重新建连，不能用）

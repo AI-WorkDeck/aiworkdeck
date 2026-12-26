@@ -33,7 +33,7 @@
  */
 
 import { t } from './i18n.js'
-import { requireUntracked, untrackedResult } from './trackingChoice.js'
+import { requireResolve, requireUntracked, untrackedResult } from './trackingChoice.js'
 import { wpsNativeServices, createWpsTemporaryPath } from './wpsNativeServices.js'
 import { wordClauses, wordOutline, wordParagraphPage } from './wordStructure.js'
 import { applyWpsWordStyleProfile, validateWordStyleProfile } from './wordStyleProfile.js'
@@ -2202,6 +2202,7 @@ export const WPS_WORD_HANDLERS = {
   },
 
   async accept_revision(args) {
+    requireResolve('accept_revision', args)
     const doc = activeDoc()
     const rs = doc.Revisions
     if (args.all) {
@@ -2218,6 +2219,7 @@ export const WPS_WORD_HANDLERS = {
   },
 
   async reject_revision(args) {
+    requireResolve('reject_revision', args)
     const doc = activeDoc()
     const rs = doc.Revisions
     if (args.all) {

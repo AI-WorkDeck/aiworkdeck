@@ -17,11 +17,15 @@
  */
 const choices = new Map()
 let activeKey = ''
+let lawyerText = ''
 
 const keyOf = (docKey, reason) => `${docKey}|${reason}`
 
-/** hostBridge 每次执行命令前告诉这里当前是哪份文档 */
-export function setActiveDocument(docKey) { activeKey = docKey || '' }
+/** hostBridge 每次执行命令前告诉这里：当前是哪份文档，律师最后一句话是什么 */
+export function setActiveDocument(docKey, said = '') {
+  activeKey = docKey || ''
+  lawyerText = said || ''
+}
 
 /** @param {'direct'|'comments'} choice 认不出文档身份（空键）时不记，下次照样问 */
 export function setTrackingChoice(docKey, reason, choice) {
@@ -58,38 +62,68 @@ const COMMENTED_NOTE = 'The lawyer chose not to edit this document directly. The
 const NOT_RESOLVED_ASKING = 'NOT DONE: no tracked change was accepted or rejected, because that removes the marks and the lawyer '
   + 'did not ask for it in the last message. The task pane is asking the lawyer now. Stop here: call no more tools, do not ask the '
   + 'same question yourself, and end with one short sentence. The lawyer\'s answer arrives as the next message.'
-const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as they are. Do not accept or reject any; go on without it.'
+const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as they are. Do not accept or reject any; go on without it. If the lawyer later says to accept or reject the tracked changes, it will run.'
 
-const RESOLVE_VERBS = {
-  accept_revision: /接受|(?:去掉|去除|清除|清理|消除)[^，。]{0,6}(?:修[订訂]|痕[迹跡])|\baccept\b/i,
-  reject_revision: /拒[绝絕]|\breject\b/i
+/**
+ * 律师最后一句话是不是自己下了「接受 / 拒绝修订」这道命令（中英文；其余语言一律先问）。
+ *
+ * **整个分句必须就是一道命令**，不是「话里提到接受」：在句子里找词、再排除否定，永远排不干净
+ * （「对方已接受我方的修订」「修订条款使对方更容易接受」）。认不出的就问——多问一次只是多点一下，
+ * 认错了痕迹就没了。只许加完整的命令句式，不许改成找词。
+ * 点名了某一处的（第三处、clause 3）不能放行「全部」。
+ */
+const ZH_LEAD = '(?:请|請|麻烦|麻煩|帮我|幫我|然后|然後|最后|最後|现在|現在|直接|再)*'
+const ZH_MARKS = '(?:修[订訂]痕[迹跡]|修[订訂]|痕[迹跡])'
+const ZH_ALL = '(?:全部|所有|全文|文中|文档里|文件裡|这些|這些|的)*'
+const ZH_ONE = '(?:对方的?|對方的?|我方的?|第?[0-9一二三四五六七八九十、和到至-]+[处條条段个個](?:的)?)+'
+const EN_LEAD = '(?:(?:please|then|now|and) )*'
+const EN_MARKS = '(?:(?:tracked )?(?:changes?|revisions?|edits?)|redlines?|markups?)'
+const EN_END = '(?: please)?'
+const zhOrder = (verb, which) => [
+  `${ZH_LEAD}${verb}${which}${ZH_MARKS}`,
+  `${ZH_LEAD}[把将將]${which}${ZH_MARKS}(?:全部|都|全都|全)?${verb}(?:掉|了)?`
+]
+const enOrder = (verb, which, where) => `${EN_LEAD}${verb} ${which}${EN_MARKS}${where}${EN_END}`
+const wholeClause = (forms) => new RegExp(`^(?:${forms.join('|')})$`, 'i')
+const orders = (zh, en, extra = []) => ({
+  all: wholeClause([
+    ...zhOrder(zh, ZH_ALL), `${ZH_LEAD}(?:全部|都|全都)${zh}`, `${ZH_LEAD}${zh}(?:全部|所有)`,
+    enOrder(en, '(?:(?:all|the|these|of) )*', '(?: in (?:the|this) (?:document|contract|file))?'),
+    `${EN_LEAD}${en} (?:all|them all|all of them|everything)${EN_END}`, ...extra
+  ]),
+  one: wholeClause([
+    ...zhOrder(zh, ZH_ONE + ZH_ALL), enOrder(en, '(?:(?:all|the|their|our|this|that|first|second|third|last) )*',
+      '(?: [0-9]+)?(?: in (?:clause|section|article|paragraph) [0-9.]+)?')
+  ])
+})
+const RESOLVE_ORDERS = {
+  accept_revision: orders('接受', 'accept', zhOrder('(?:去掉|去除|清除)', ZH_ALL)),
+  reject_revision: orders('拒[绝絕]', 'reject')
 }
-/** 说的是修订本身，或「全部接受」这样光说动作的短句；「我方不能接受这一条」不算 */
-const ABOUT_REVISIONS = /修[订訂]|痕[迹跡]|\b(?:changes?|revisions?|edits?|redlines?|mark-?ups?)\b/i
-const BARE_ORDER = /^\s*(?:请|請|please\s+)?(?:(?:全部|都|一[并併]|all\s+)?(?:接受|拒[绝絕])(?:全部|所有|吧|它们|它們)?|(?:accept|reject)(?:\s+(?:all|them|it))*(?:\s+please)?)\s*[。.！!]?\s*$/i
-/** 否定、发问、条件、合同语气：拿不准就问 */
-const NOT_AN_ORDER = /不|别|別|勿|未|没|沒|吗|嗎|是否|哪|如果|若|应|應|[甲乙]方|[?？]|\b(?:not|never|no|without|cannot|whether|if|unless|before|which|should|shall)\b|n['’]t\b/i
+/** 整条消息里有否定、条件、发问、引用、保留，就不当命令；长消息多半贴了别人的话，也不当 */
+const HESITATION = /不|别|別|勿|未|没|沒|无|無|除|只|仅|僅|暂|暫|先|等|如果|若|之前|之后|之後|保留|吗|嗎|[?？:：「『“"]|\b(?:not|never|no|without|cannot|if|unless|until|before|after|when|once|only|except|but|keep|leave|first|later|whether|should)\b|n['’]t\b/i
 
-/** 律师最后一句话是不是自己要求了这一步（中英文；其余语言一律先问） */
-export function asksToResolve(command, text) {
-  const verb = RESOLVE_VERBS[command]
-  const clauses = String(text || '').match(/[^，,。；;！!？?\n.]+[，,。；;！!？?\n.]?/g) || []
-  return clauses.some((c) => verb.test(c) && !NOT_AN_ORDER.test(c) && (ABOUT_REVISIONS.test(c) || BARE_ORDER.test(c)))
+export function asksToResolve(command, text, all = true) {
+  const forms = RESOLVE_ORDERS[command]
+  const said = String(text || '').trim()
+  if (!forms || !said || said.length > 120 || HESITATION.test(said)) return false
+  return said.split(/[，,。；;！!\n]+|\.(?=\s|$)/).some((part) => {
+    const clause = part.trim().replace(/吧$/, '').replace(/\s+/g, ' ')
+    return forms.all.test(clause) || (!all && forms.one.test(clause))
+  })
 }
 
-/** 接受 / 拒绝修订之前的一关：放行回 null，否则回给模型的结果（什么都没动） */
-export function resolveRefusal(command, lawyerText) {
-  if (!RESOLVE_VERBS[command] || asksToResolve(command, lawyerText)) return null
+/** 接受 / 拒绝修订之前必须过这一关；没过就抛错，什么都没动 */
+export function requireResolve(command, args) {
+  if (asksToResolve(command, lawyerText, !!args.all)) return
   const choice = trackingChoice('resolve')
-  if (choice === 'direct') return null
-  return choice ? { ok: false, untracked: 'comments', error: NOT_RESOLVED + CHANGED_MIND_RESOLVE }
-    : { ok: false, untracked: 'resolve', error: NOT_RESOLVED_ASKING }
+  if (choice === 'direct') return
+  throw choice ? new UntrackedError('comments', NOT_RESOLVED) : new UntrackedError('resolve', NOT_RESOLVED_ASKING)
 }
-const CHANGED_MIND_RESOLVE = ' If the lawyer later says to accept or reject the tracked changes, it will run.'
 
 export class UntrackedError extends Error {
-  constructor(reason) {
-    super(NOT_CHANGED_ASKING)
+  constructor(reason, message = NOT_CHANGED_ASKING) {
+    super(message)
     this.untracked = reason
   }
 }
@@ -101,7 +135,7 @@ export function requireUntracked(reason) {
 
 /** 一处都没写（没命中，或新旧文字相同）：既不能说「已修订」，也不能说「没留痕迹」 */
 export function wroteNothing(data) {
-  return !!data && (data.replaced === 0 || (data.edits === 0 && !data.fallbacks))
+  return !!data && (data.replaced === 0 || (data.edits === 0 && !data.fallbacks && data.via !== 'fullReplace'))
 }
 
 export function untrackedResult(data) {
