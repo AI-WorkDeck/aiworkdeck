@@ -378,12 +378,12 @@ final class PlanProcessSupport {
                     return FileVisitResult.CONTINUE;
                 }
             });
-        } catch (IOException ignored) {
+        } catch (IOException | java.io.UncheckedIOException ignored) {
             try (var stream = Files.walk(path)) {
                 stream.sorted(Comparator.reverseOrder()).forEach(p -> {
                     try { Files.deleteIfExists(p); } catch (IOException ignored2) { }
                 });
-            } catch (IOException ignored2) {
+            } catch (IOException | java.io.UncheckedIOException ignored2) {
             }
         }
     }

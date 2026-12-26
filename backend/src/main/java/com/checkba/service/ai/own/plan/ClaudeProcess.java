@@ -100,8 +100,10 @@ public class ClaudeProcess {
         private final Path tempDir;
         private final EventListener listener;
         private final Object writeLock = new Object();
+        private final Object cleanupLock = new Object();
         private final AtomicBoolean stopped = new AtomicBoolean(false);
         private final AtomicBoolean terminal = new AtomicBoolean(false);
+        private boolean cleanedUp;
         private final AtomicBoolean sawSystemInit = new AtomicBoolean(false);
         private final AtomicBoolean sawManagedMcpError = new AtomicBoolean(false);
         private final AtomicBoolean sawRateLimitRejected = new AtomicBoolean(false);
@@ -164,15 +166,21 @@ public class ClaudeProcess {
         }
 
         private void cleanupProcessAndFiles() {
-            liveInstances.remove(this);
-            try {
-                synchronized (writeLock) {
-                    stdinWriter.close();
+            synchronized (cleanupLock) {
+                if (cleanedUp) {
+                    return;
                 }
-            } catch (IOException ignored) {
+                cleanedUp = true;
+                liveInstances.remove(this);
+                try {
+                    synchronized (writeLock) {
+                        stdinWriter.close();
+                    }
+                } catch (IOException ignored) {
+                }
+                PlanProcessSupport.terminateProcessTree(process, isolatedProcessGroup, Duration.ofMillis(500));
+                PlanProcessSupport.deleteQuietly(tempDir);
             }
-            PlanProcessSupport.terminateProcessTree(process, isolatedProcessGroup, Duration.ofMillis(500));
-            PlanProcessSupport.deleteQuietly(tempDir);
         }
 
         void startReaders() {
