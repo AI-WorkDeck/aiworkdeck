@@ -4669,6 +4669,8 @@ const NOT_PRESENTATION_MSG = '当前打开的不是演示文稿：slide_* 原语
 function nativeKeyDoc() { return isCalcDoc() || isImpressDoc(); }
 const NATIVE_ARROWS = { left: 'LEFT', right: 'RIGHT', up: 'UP', down: 'DOWN' };
 const NATIVE_UI_KEYS = { line_start: 'HOME', line_end: 'END', line_start_sel: 'HOME', line_end_sel: 'END', page_up: 'PAGEUP', page_down: 'PAGEDOWN', escape: 'ESCAPE' };
+// Posted keys that move or end, never change, text (#2657 finding 4: they do not make a PPT text edit "typed").
+const NATIVE_TEXT_NEUTRAL_KEYS = new Set(['LEFT', 'RIGHT', 'UP', 'DOWN', 'HOME', 'END', 'PAGEUP', 'PAGEDOWN', 'ESCAPE']);
 let keyRobot = null;
 // Keys posted through keyRobot are applied when Qt next runs its event loop, not inside the command that posted
 // them. An export queued right behind them (Cmd+S just after an IME commit in a PPT title or a Calc cell) would
@@ -4749,10 +4751,15 @@ function impressEditCharFormat() {
 // Slides (0-based) typed into since the last export, and whether an export read the text being edited.
 const impressTypedPages = new Set();
 let impressEditSaved = false, impressTypedModel = null, impressTypedAll = false;
+// Keys that may change text were posted into the slides since a closing settle last saw no text edit going on (or
+// ended one). Only then does
+// a closing settle that ends the edit report a change (#2657 finding 4: one click into a box of an encrypted or pre-97
+// read-only file, then close, was reported as an edit and the close warned about it).
+let impressEditTyped = false;
 // all of this belongs to one loaded document
 function impressSaveStateFor() {
   if (impressTypedModel === xModel) return;
-  impressTypedModel = xModel; impressTypedPages.clear(); impressEditSaved = false; impressTypedAll = false;
+  impressTypedModel = xModel; impressTypedPages.clear(); impressEditSaved = false; impressTypedAll = false; impressEditTyped = false;
 }
 // Slides were added, deleted, moved, or an undo/redo may have done so: the positions noted no longer name the slides
 // typed on, so the next save reads every slide (execCommand, structure_changed).
@@ -4917,12 +4924,16 @@ function settleInput(endTextEdit) {
     if (editing === null) { log('settle: the text edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
     else if (editing) {
       postNativeKeys([{ key: 'ESCAPE' }]);
-      impressEditSaved = true; // report the change below, so the closing save writes the committed text
+      // report the change below, so the closing save writes the committed text; an edit nothing was typed into (a
+      // click) changed nothing (finding 4)
+      if (impressEditTyped) impressEditSaved = true;
       const after = impressTextEditState();
       if (after === true) { log('settle: the text edit did not end'); code = code || 'TEXT_EDIT_NOT_ENDED'; }
       else if (after === null) { log('settle: the text edit state after Esc is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
       else if (nativeKeysPending) { log('settle: Esc was not applied'); code = code || 'INPUT_NOT_APPLIED'; }
+      else impressEditTyped = false;
     }
+    else impressEditTyped = false;
   }
   if (impressEditSaved) impressEditEnded();
   return code;
@@ -4950,7 +4961,10 @@ function postNativeKeys(keys) {
     keyRobot.keyRelease(ev);
   }
   nativeKeysPending = true;
-  if (isImpressDoc()) noteImpressTyping();
+  if (isImpressDoc()) {
+    if (keys.some(function (k) { return !(k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key)); })) impressEditTyped = true;
+    noteImpressTyping();
+  }
   else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
   // Apply them now, inside this command (#2657): left to Qt's next turn, a click that ends the edit (outside the PPT
   // text box, another cell) or a command right behind could be handled first and the last key went nowhere

@@ -23,7 +23,7 @@ const kindSrc = source.slice(kindStart, source.indexOf('  // housekeeping: drop 
 // drainFails: which drains (1-based, counted over the whole settle) throw.
 function worker(opts) {
   const st = { calls: 0, keys: [], ended: 0, logs: [], drains: 0, escApplied: false }
-  const { status = [false], escEnds = true, drainFails = [], nativeDoc = true } = opts
+  const { status = [false], escEnds = true, drainFails = [], nativeDoc = true, typed = false } = opts
   const answer = () => status[Math.min(st.calls++, status.length - 1)]
   const env = {
     st, nativeKeyDoc: () => nativeDoc, isImpressDoc: () => true, context: {},
@@ -40,11 +40,12 @@ function worker(opts) {
       if (a === 'none') return null
       return { enabled: a }
     },
-    impressEditEnded: () => { st.ended++ }, log: m => st.logs.push(m), errStr: e => String(e && e.message || e),
+    log: m => st.logs.push(m), errStr: e => String(e && e.message || e),
     docKindOf: () => 'impress',
   }
   const exec = new Function(...Object.keys(env),
-    'let nativeKeysPending = false, impressEditSaved = false;\n' + drainSrc + '\n' + editingSrc +
+    'let nativeKeysPending = false, impressEditSaved = false, impressEditTyped = ' + typed + ';\n' +
+    'function impressEditEnded() { st.ended++; impressEditSaved = false; }\n' + drainSrc + '\n' + editingSrc +
     '\nfunction postNativeKeys(keys) { st.keys.push(...keys.map(k => k.key)); nativeKeysPending = true; drainNativeKeys(); }\n' +
     settleSrc + '\nreturn {\n' + kindSrc + '\n};')(...Object.values(env))
   return { st, exec }
@@ -60,8 +61,8 @@ test('healthy close, no text being edited: settled, no Esc', () => {
   assert.deepEqual(st.keys, [])
 })
 
-test('Esc ends the text edit: settled, and the end of the edit is reported', () => {
-  const { st, res } = settle({ status: [true] }, { settle: true, endTextEdit: true })
+test('Esc ends a text edit that was typed into: settled, and the end of the edit is reported', () => {
+  const { st, res } = settle({ status: [true], typed: true }, { settle: true, endTextEdit: true })
   assert.deepEqual(st.keys, ['ESCAPE'])
   assert.equal(res.settled, true)
   assert.equal(st.ended, 1, 'the end of the edit is reported so the closing save writes it')
@@ -121,4 +122,44 @@ test('B2: the Esc itself is not applied (its drain throws): not settled', () => 
   assert.deepEqual(st.keys, ['ESCAPE'])
   assert.equal(res.settled, false)
   assert.equal(res.code, 'INPUT_NOT_APPLIED')
+})
+
+// finding 4: one click into a text box (no key typed), then close. Ending that edit must not report a change: on an
+// encrypted or pre-97 file (read-only) the change would make the close warn about an edit that was never made.
+test('finding 4: Esc ends a text edit nothing was typed into: settled, no change reported', () => {
+  const { st, res } = settle({ status: [true] }, { settle: true, endTextEdit: true })
+  assert.deepEqual(st.keys, ['ESCAPE'])
+  assert.equal(res.settled, true)
+  assert.equal(st.ended, 0, 'a click is not an edit')
+})
+
+test('finding 4: after an edit typed into was ended by a closing settle, a later click-only edit reports nothing', () => {
+  const { st, exec } = worker({ status: [true], typed: true })
+  assert.equal(exec.get_doc_kind({ settle: true, endTextEdit: true }).settled, true)
+  assert.equal(st.ended, 1)
+  st.escApplied = false; st.keys.push('click') // the next click enters a text edit again
+  assert.equal(exec.get_doc_kind({ settle: true, endTextEdit: true }).settled, true)
+  assert.deepEqual(st.keys, ['ESCAPE', 'click', 'ESCAPE'], 'the second edit was ended too')
+  assert.equal(st.ended, 1, 'the second edit had no keys')
+})
+
+// The real postNativeKeys: a key that may change text marks the edit typed; navigation and Esc do not.
+const postSrc = cut('function postNativeKeys(keys) {', '// 全屏标志在引擎处理完投递的 Esc 之后')
+const navSrc = (source.match(/^const NATIVE_TEXT_NEUTRAL_KEYS = [^\n]*;$/m) || [''])[0]
+function typedAfter(keys) {
+  const env = {
+    css: { awt: { Toolkit: { create: () => ({ keyPress() {}, keyRelease() {} }) }, Key: new Proxy({}, { get: () => 1 }), KeyModifier: { SHIFT: 1 },
+      KeyEvent: function () {} } },
+    context: {}, ctrl: { getFrame: () => ({ getComponentWindow: () => ({}) }) }, isImpressDoc: () => true, isCalcDoc: () => false,
+    noteImpressTyping() {}, noteCalcTyping() {}, drainNativeKeys() {}, scheduleNativeKeySelectionRefresh() {}, Module: { resumeMainLoop() {} },
+  }
+  return new Function(...Object.keys(env), 'let keyRobot = null, nativeKeysPending = false, impressEditTyped = false;\n' + navSrc + '\n' + postSrc +
+    '\nreturn function (keys) { postNativeKeys(keys); return impressEditTyped; };')(...Object.values(env))(keys)
+}
+test('finding 4: postNativeKeys marks the PPT edit typed only for keys that may change text', () => {
+  assert.equal(typedAfter([{ ch: 'a' }]), true)
+  assert.equal(typedAfter([{ key: 'BACKSPACE', ch: '\b' }]), true)
+  assert.equal(typedAfter([{ key: 'RETURN', ch: '\r' }]), true)
+  assert.equal(typedAfter([{ key: 'ESCAPE' }]), false)
+  assert.equal(typedAfter([{ key: 'LEFT' }, { key: 'HOME', shift: true }, { key: 'PAGEDOWN' }]), false)
 })
