@@ -617,8 +617,8 @@ public class FileTools implements AgentToolComponent {
             return "Error: fileName must be a bare file name, not a path. To write into a subfolder pass "
                     + "parentFolderId (folder IDs come from doc_list_project_files(foldersOnly=true), or create_folder for a new one).";
         }
-        if (parentFolderId != null) {
-            return writeFileIntoFolder(fileName, content, projectId, parentFolderId);
+        if (projectId != null || parentFolderId != null) {
+            return writeProjectTextFile(fileName, content, projectId, parentFolderId);
         }
         try {
              Path path = resolvePath(fileName);
@@ -628,30 +628,8 @@ public class FileTools implements AgentToolComponent {
 
              Files.writeString(path, content == null ? "" : content,
                      StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
-
-             // 落库。此前这里只有一段「Register in DB so Agent "owns" it」的注释，
-             // 底下一行代码都没有——而工具描述与参数说明都白纸黑字写着会注册。
-             // 后果：文件躺在项目目录里但没有 project_file 行，文件树看不见、编辑器打不开、
-             // 后续工具也拿不到 fileId，模型却已经向用户报告「文件已创建」。
-             // 注册方式与 write_docx 完全一致（createOrUpdateFile 幂等：同名已存在就更新）。
-             if (projectId == null) {
-                 return "File written to " + path.toAbsolutePath()
-                         + " but NOT registered in the project (no projectId): it will not appear in the file tree.";
-             }
-             try {
-                 ProjectFile pf = projectFileService.createOrUpdateFile(
-                         projectId, null, fileName, getFileType(fileName), Files.size(path),
-                         "projects/" + projectId + "/" + fileName, null, AGENT_USER_ID);
-                 editorBridgeService.sendRefreshFilesAction();
-                 return GeneratedFileLocation.createdResult(pf, null);
-             } catch (Exception e) {
-                 log.warn("write_file DB register failed for {}", LogSafe.chars(fileName), e);
-                 // 补救路径不再指 scan_files（它已不下发，dev-board#1065）：同名再写一次，
-                 // createOrUpdateFile 幂等，会把这一行补登记上
-                 return "File written to " + path.toAbsolutePath()
-                         + " but DB registration failed (it will not appear in the file tree): "
-                         + e.getMessage() + " - call write_file again with the same name to retry the registration.";
-             }
+             return "File written to " + path.toAbsolutePath()
+                     + " but NOT registered in the project (no projectId): it will not appear in the file tree.";
         } catch (Exception e) {
             return "Error writing file: " + e.getMessage();
         }
@@ -663,35 +641,33 @@ public class FileTools implements AgentToolComponent {
     }
 
     /**
-     * write_file 的子文件夹分支（dev-board#1065，审计 T-07）：与 write_docx 的 parentFolderId 同口径——
-     * 文件夹必须属于当前项目；行由 {@link ProjectFileService#createOrUpdateFile} 建（物理路径服务端
-     * 按文件夹生成、同名即更新），字节由 {@link ProjectFileService#overwriteTextContent} 落盘
-     *（回写大小、发版本信号）。
+     * write_file 的新建分支：项目根目录与子文件夹（dev-board#1065，审计 T-07）同一条路。
+     * 文件夹必须属于当前项目；登记与字节由 {@link ProjectFileService#writeFileContent} 一起写（物理路径服务端
+     * 按文件夹生成、同名在用即更新、名字只被旧内容占着时加编号，写不进去不留登记）。
      */
-    private String writeFileIntoFolder(String fileName, String content, Long projectId, Long parentFolderId) {
+    private String writeProjectTextFile(String fileName, String content, Long projectId, Long parentFolderId) {
         if (projectId == null) {
             return "Error: no project context; cannot write into folder " + parentFolderId + ".";
         }
-        ProjectFile folder = projectFileService.findFile(parentFolderId).orElse(null);
-        if (folder == null || ToolFileGuard.rejectIfOutsideProject(folder) != null) {
-            return "Error: target folder " + parentFolderId
-                    + " does not exist (folder IDs come from doc_list_project_files(foldersOnly=true)).";
+        if (parentFolderId != null) {
+            ProjectFile folder = projectFileService.findFile(parentFolderId).orElse(null);
+            if (folder == null || ToolFileGuard.rejectIfOutsideProject(folder) != null) {
+                return "Error: target folder " + parentFolderId
+                        + " does not exist (folder IDs come from doc_list_project_files(foldersOnly=true)).";
+            }
+            if (!Boolean.TRUE.equals(folder.getIsFolder()) && !"folder".equalsIgnoreCase(folder.getFileType())) {
+                return "Error: parentFolderId " + parentFolderId + " is a file ('" + folder.getName()
+                        + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";
+            }
         }
-        if (!Boolean.TRUE.equals(folder.getIsFolder()) && !"folder".equalsIgnoreCase(folder.getFileType())) {
-            return "Error: parentFolderId " + parentFolderId + " is a file ('" + folder.getName()
-                    + "'), not a folder (folder IDs come from doc_list_project_files(foldersOnly=true)).";
-        }
-        String text = content == null ? "" : content;
         try {
-            ProjectFile pf = projectFileService.createOrUpdateFile(projectId, parentFolderId, fileName.trim(),
-                    getFileType(fileName), (long) text.getBytes(StandardCharsets.UTF_8).length,
-                    null, null, AGENT_USER_ID);
-            ProjectFile written = projectFileService.overwriteTextContent(projectId, pf.getId(), text, AGENT_USER_ID);
+            ProjectFile written = projectFileService.writeFileContent(projectId, parentFolderId, fileName.trim(),
+                    getFileType(fileName), (content == null ? "" : content).getBytes(StandardCharsets.UTF_8), AGENT_USER_ID);
             editorBridgeService.sendRefreshFilesAction();
-            return GeneratedFileLocation.createdResult(written != null ? written : pf, null);
+            return GeneratedFileLocation.createdResult(written, null);
         } catch (Exception e) {
-            log.warn("write_file into folder {} failed for {}", parentFolderId, LogSafe.chars(fileName), e);
-            return "Error writing file into folder " + parentFolderId + ": " + e.getMessage();
+            log.warn("write_file failed for {} (folder={})", LogSafe.chars(fileName), parentFolderId, e);
+            return "Error writing file: " + e.getMessage();
         }
     }
 
