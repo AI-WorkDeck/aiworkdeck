@@ -32,6 +32,9 @@ public class DdController {
     private final DdWorkflowService workflow;
     private final ProjectMemberService projectMemberService;
     private final com.checkba.service.ProjectFileAccessService fileAccess;
+    /** Field-injected: tests build this class by hand (null = nothing is hidden). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ai.ChatModelFactory models;
 
     // ==================== 越权校验 ====================
     // 此前各端点仅校验"是否登录"、从不校验项目成员，且读端点完全无鉴权，
@@ -142,6 +145,8 @@ public class DdController {
         result.put("submissionsByItem", workflow.currentSubmissions(items, userId));
         // 驳回条目的最近一条理由（itemId → 理由），客户视角直接显示在条目上（dev-board#1057）
         result.put("rejectReasons", workflow.rejectReasonsFor(items, request.getProjectId(), userId));
+        // 本服务此刻能不能生成参考图；案件库的清单由案件库回答（DdCloudProxyFilter 整体转发），前端据此显示入口
+        result.put("referenceImagesAvailable", models == null || models.referenceImagesAvailable());
         return result;
     }
 
