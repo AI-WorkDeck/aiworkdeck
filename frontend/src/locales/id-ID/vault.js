@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'Perkiraan penggunaan AI: sekitar {amount}, dibebankan sesuai penggunaan sebenarnya.',
   obCostUnder: 'Perkiraan penggunaan AI: kurang dari {amount}, dibebankan sesuai penggunaan sebenarnya.',
   obCostFree: 'Menggunakan model AI di komputer ini; tidak memakai kredit AI.',
+  obCostOwn: 'Menggunakan akun AI Anda sendiri; penyedia itu yang menagih Anda, dan saldo AI WorkDeck tidak dipakai.',
   obStart: 'Mulai menata',
   obChooseAnother: 'Pilih folder lain',
   obNothingTitle: 'Tidak ada yang dapat ditata di folder ini',

@@ -225,6 +225,8 @@ public class VaultOnboardingService {
                              int files, long chars) {
         AiModelProperties.Provider provider = models.resolveProvider();
         if (provider == AiModelProperties.Provider.OLLAMA) return new Estimate("USD", 0, "local");
+        // dev-board#2863: the user's own provider bills this work; we do not know its price, so no amount is shown
+        if (models.usesOwnAccount()) return new Estimate("USD", 0, "own");
         AllowedModels model = AllowedModels.fromId(models.auxModelIdInEffect());
         if (model == null) model = AllowedModels.QWEN_3_7_FLASH;
         AllowedModels.PriceTier platform = models.intlPlatform() ? IntlPlatformPrices.tier(model.getModelId(), 0) : null;

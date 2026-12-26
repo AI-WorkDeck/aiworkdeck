@@ -667,9 +667,6 @@ public class AiAgentController {
                             request.getFileName(),
                             request.getStyle(),
                             request.getLanguage());
-            // Before the permit is used up: a sign-in or balance problem must not cost the user the permission
-            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
-                    () -> chatModelFactory.ensurePaidAccess(userId));
             if (officialImagePermits == null
                     || !officialImagePermits.consume(request.getOfficialPermit(), expected)) {
                 return ResponseEntity.status(409).body(java.util.Map.of(
@@ -677,6 +674,9 @@ public class AiAgentController {
                         "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
                         "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
             }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
             authorizedOfficial = true;
         } else {
             authorizedOfficial = false;
@@ -793,9 +793,6 @@ public class AiAgentController {
                 body.put("message", com.checkba.service.ai.own.OfficialImageConfirmation.retryImageRequiredMessage(providerId));
                 return ResponseEntity.status(409).body(body);
             }
-            // Before the permit is used up: a sign-in or balance problem must not cost the user the permission
-            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
-                    () -> chatModelFactory.ensurePaidAccess(userId));
             if (officialImagePermits == null
                     || !officialImagePermits.consume(request.getOfficialPermit(), retryScope)) {
                 return ResponseEntity.status(409).body(java.util.Map.of(
@@ -803,6 +800,9 @@ public class AiAgentController {
                         "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
                         "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
             }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
             authorizedOfficial = true;
         } else {
             authorizedOfficial = false;

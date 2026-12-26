@@ -510,6 +510,8 @@ public class ChatModelFactory {
      * 否则改走零留存辅助模型。
      */
     public String namedHelperModelId(String namedModel, String keyModel) {
+        // dev-board#2863: background work that names an official model runs on the user's own small model
+        if (usesOwnAccount()) return ownAiRouting.auxModel();
         String zdr = zdrHelperFor(keyModel);
         if (zdr == null) return namedModel;
         return isZdrForced(AllowedModels.canonicalModelId(namedModel.trim())) ? namedModel : zdr;

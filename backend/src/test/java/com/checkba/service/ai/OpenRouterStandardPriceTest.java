@@ -50,6 +50,11 @@ import static org.mockito.Mockito.when;
  * price (USD per million tokens). A local server stands in for OpenRouter; nothing leaves the machine.
  */
 class OpenRouterStandardPriceTest {
+    /** Official channels always hand back the OpenRouter transport; the declared type is the shared interface (dev-board#2863). */
+    private static OpenRouterStreamingChatModel openRouter(CancellableStreamingChatModel model) {
+        return (OpenRouterStreamingChatModel) model;
+    }
+
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String PRO = "deepseek/deepseek-v4-pro";
@@ -300,7 +305,7 @@ class OpenRouterStandardPriceTest {
         assertCap(0.14, 0.28, requests.get(1).path("provider"));
 
         CountDownLatch settled = new CountDownLatch(1);
-        OpenRouterStreamingChatModel writing = PlatformAiUserScope.call(8L, () -> factory.getWritingModel(Duration.ofSeconds(10)));
+        OpenRouterStreamingChatModel writing = openRouter(PlatformAiUserScope.call(8L, () -> factory.getWritingModel(Duration.ofSeconds(10))));
         writing.generateCancellable(List.of(UserMessage.from("hi")), 512, handler(new AtomicReference<>(), settled));
         assertTrue(settled.await(15, TimeUnit.SECONDS));
         assertCap(0.14, 0.28, requests.get(2).path("provider"));
@@ -777,7 +782,7 @@ class OpenRouterStandardPriceTest {
         runAs(false);
         AtomicReference<Throwable> error = new AtomicReference<>();
         CountDownLatch settled = new CountDownLatch(1);
-        var writing = PlatformAiUserScope.call(8L, () -> factory.getWritingModel(Duration.ofSeconds(60)));
+        var writing = openRouter(PlatformAiUserScope.call(8L, () -> factory.getWritingModel(Duration.ofSeconds(60))));
         okhttp3.Call call = writing.generateCancellable(List.of(UserMessage.from("hi")), 512, handler(error, settled));
         assertTrue(upstreamStarted.await(10, TimeUnit.SECONDS), "the resend is under way");
         assertFalse(call.isCanceled());

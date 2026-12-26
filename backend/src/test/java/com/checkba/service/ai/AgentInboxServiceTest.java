@@ -460,6 +460,24 @@ class AgentInboxServiceTest {
         }
     }
 
+    /** dev-board#2863: the account the card was shown for is kept with it; a card stored by an older version has none. */
+    @Test
+    void aStoredCardKeepsTheAccountItWasShownForAndOlderCardsStillOpen() {
+        var row = started("make a picture", "k1", "run-1");
+        String conv = row.getConversationId();
+        Long project = row.getProjectId();
+        var call = new AgentInboxService.PendingCall("image_generate_asset", "{}", "deepseek");
+        service.rememberPendingCall("run-1", "ask-1", call);
+        assertEquals(call, service.takePendingCallByQuestionId(conv, project, 7L, "ask-1"));
+
+        service.rememberPendingCall("run-1", "ask-2", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        var stored = table.values().stream().filter(r -> r.getRequestJson().contains("_pendingCall")).findFirst().orElseThrow();
+        stored.setRequestJson(stored.getRequestJson().replace(",\"ownAccount\":null", ""));
+        assertFalse(stored.getRequestJson().contains("ownAccount"));
+        assertEquals(new AgentInboxService.PendingCall("move_to_trash", "{}"),
+                service.takePendingCallByQuestionId(conv, project, 7L, "ask-2"));
+    }
+
     @Test
     void aNewTurnDropsEveryUnansweredCardExceptTheOneItAnswers() {
         var row = started("delete it", "k1", "run-1");
