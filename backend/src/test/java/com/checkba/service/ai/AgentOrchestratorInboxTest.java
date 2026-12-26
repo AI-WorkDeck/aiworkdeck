@@ -480,6 +480,37 @@ class AgentOrchestratorInboxTest {
         assertEquals(2, sseEvents.toString().split("没有存进记忆", -1).length);
     }
 
+    /** 同一轮只说一次：开头说过，插话之后的新气泡不再说。先「记住：A」存了、再插话要记 B，B 没存，照说。 */
+    @Test
+    void theSentenceIsSaidOncePerTurn() throws Exception {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        String[][] turns = {{"帮我记一下，客户只接受邮件", "日期改成周五"}, {"帮我记一下，客户只接受邮件", "再记一下，对方财务姓周"}, {"记住：客户只接受邮件", "帮我记一下，对方财务姓周"}};
+        for (int i = 0; i < turns.length; i++) {
+            sseEvents.clear();
+            clearInvocations(messageService);
+            CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+            when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+                if (entered.getCount() > 0) { entered.countDown(); await(release); }
+                return new ToolRegistry.ToolResult("ok", null, true);
+            });
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "once-" + i))),
+                    AiMessage.from("好的，已记下。")));
+            var first = inbox.submit(request(turns[i][0], "once-a" + i, "steer"), 7L);
+            Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+            run.start();
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            inbox.submit(request(turns[i][1], "once-b" + i, "steer"), 7L);
+            release.countDown();
+            run.join(5000);
+            assertFalse(run.isAlive());
+            assertEquals(2, sseEvents.toString().split("没有存进记忆", -1).length, String.join(" / ", turns[i]) + sseEvents);
+            var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(messageService, atLeast(2)).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+            assertEquals(i == 2, saved.getValue().startsWith("这条没有存进记忆"), saved.getValue());
+        }
+    }
+
     @Test
     void theLeadSurvivesARestart() {
         durableRunStates();

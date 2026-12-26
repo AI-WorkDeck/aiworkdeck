@@ -143,11 +143,28 @@ class AssistantToolOfferingTest {
         assertEquals(1, text.stream().filter(t -> t.contains("没有存进记忆")).count(), text.toString());
         String shown = r.lastAssistantMessage().orElse("");
         assertTrue(shown.startsWith(NOT_SAVED + "\n\n") && shown.indexOf(NOT_SAVED) < shown.indexOf("已为您记下") && !shown.endsWith(NOT_SAVED), shown);
-        assertTrue(r.promptTexts().get(0).contains("这一轮不会存进记忆") && r.promptTexts().get(0).contains("不要说已经记下"), r.promptTexts().get(0));
+        assertTrue(r.promptTexts().get(0).contains("没有存进你的助理记忆") && r.promptTexts().get(0).contains("不要说已经记下")
+                && r.promptTexts().get(0).contains("个人记忆里已有这条"), r.promptTexts().get(0));
         for (String said : List.of("记住：客户只接受邮件", "起草一封催款函，别忘了写付款期限", "以后都用简体")) {
             EvalHarness.RunResult other = says(null, Project.ASSISTANT, said, "<final>好的。</final>");
-            assertFalse(other.sseEvents().toString().contains("没有存进记忆") || other.promptTexts().get(0).contains("这一轮不会存进记忆"), said);
+            assertFalse(other.sseEvents().toString().contains("没有存进记忆") || other.promptTexts().get(0).contains("没有存进你的助理记忆"), said);
         }
+    }
+
+    /** 第二档（有记忆类的词、拿不准）：回答自称已存才在末尾说一次，哪怕是在调用工具之前说的；没自称就不说。第三档怎么答都不说。 */
+    @Test
+    void anUnsureRequestIsCorrectedOnlyWhenTheAnswerClaimsIt() {
+        String look = "好的，已记下。<process name=\"看\"><tool_code>list_matters()</tool_code></process>";
+        for (String said : List.of("起草一封催款函，别忘了写付款期限", "请注意，客户只接受邮件", "提醒客户别忘了带身份证，写进通知里。")) {
+            for (String[] turns : new String[][]{{"<final>好的，已记下。</final>"}, {look, "<final>草稿写好了。</final>"}}) {
+                EvalHarness.RunResult r = says(null, Project.ASSISTANT, said, turns);
+                String shown = r.lastAssistantMessage().orElse("");
+                assertTrue(shown.endsWith(NOT_SAVED), said + shown);
+                assertEquals(2, r.sseEvents().toString().split("没有存进记忆", -1).length, said);
+            }
+            assertFalse(says(null, Project.ASSISTANT, said, "<final>草稿写好了。</final>").sseEvents().toString().contains("没有存进记忆"), said);
+        }
+        assertFalse(says(null, Project.ASSISTANT, "起草一封催款函", "<final>好的，已记下。</final>").sseEvents().toString().contains("没有存进记忆"));
     }
 
     @Test

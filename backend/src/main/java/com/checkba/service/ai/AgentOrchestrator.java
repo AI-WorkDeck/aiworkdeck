@@ -540,6 +540,8 @@ public class AgentOrchestrator {
         volatile boolean memorySaved;
         /** 「没有存进记忆」已放在这一段回答的最前面（dev-board#2791）；落库时补在正文前。null = 没有。 */
         volatile String notSavedLead;
+        /** 这一轮已经说过「没有存进记忆」（开头说的）：插话另起一条回答也不再说。 */
+        volatile boolean notSavedTold;
         /** 「记住」硬保险每轮最多补救一次。 */
         boolean rememberNudged;
         /** 文字形式的工具调用未执行 / 只有 thinking 的轮次，每轮最多纠正一次（gap P2）。 */
@@ -1841,7 +1843,8 @@ public class AgentOrchestrator {
 
         String streamed = guard.takeStreamSnapshot();
         String segment = executionLog.toString() + streamed;
-        if (!segment.isBlank()) saveAssistantMessage(guard, projectId, userId, segment);
+        // 模型还没开口就插话：开头那句已经显示了、之后不再说，也要落库
+        if (!segment.isBlank() || guard.notSavedLead != null) saveAssistantMessage(guard, projectId, userId, segment);
         guard.startAssistantSegment();
         executionLog.setLength(0);
 
@@ -3873,6 +3876,7 @@ public class AgentOrchestrator {
         json.put("documentEdited", guard.documentEdited);
         json.put("memorySaved", guard.memorySaved);
         json.put("notSavedLead", guard.notSavedLead);
+        json.put("notSavedTold", guard.notSavedTold);
         json.put("producedText", guard.producedText);
         json.put("consecutiveFailures", guard.consecutiveFailures);
         json.put("llmRetries", guard.llmRetries);
@@ -3918,6 +3922,7 @@ public class AgentOrchestrator {
         guard.documentEdited = json.path("documentEdited").asBoolean();
         guard.memorySaved = json.path("memorySaved").asBoolean();
         guard.notSavedLead = json.path("notSavedLead").asText(null);
+        guard.notSavedTold = json.path("notSavedTold").asBoolean();
         guard.producedText = json.path("producedText").asBoolean();
         guard.consecutiveFailures = json.path("consecutiveFailures").asInt();
         guard.llmRetries = json.path("llmRetries").asInt();
@@ -5735,13 +5740,12 @@ public class AgentOrchestrator {
                 if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
                 content = content + notSet;
             }
-            // 助理对话：律师要求记住，这一轮却什么也没存，开头没说过（leadWithNotSaved）的在这里补一句（交办的结果里不加）
-            if (guard.notSavedLead == null && storedNothing(guard)
-                    && com.checkba.service.assistant.RememberForm.owesNotSaved(askedThisTurn(guard), userVisibleText(content))) {
-                String notSaved = com.checkba.service.assistant.RememberForm.notSaved();
-                if (!userVisibleText(content).endsWith(notSaved)) {
-                    sendTextDelta(guard, "\n\n" + notSaved);
-                    content = content + "\n\n" + notSaved;
+            // 助理对话：回答自称记下了、其实没存，开头又没说过（leadWithNotSaved）的，在这里补一句（交办的结果里不加）
+            if (owesNotSavedAtTheEnd(guard, content)) {
+                String notSaved = "\n\n" + com.checkba.service.assistant.RememberForm.notSaved();
+                if (!userVisibleText(content).endsWith(notSaved.strip())) {
+                    sendTextDelta(guard, notSaved);
+                    content = content + notSaved;
                 }
             }
             if (!content.isEmpty()) {
@@ -8342,32 +8346,48 @@ public class AgentOrchestrator {
                 "[System reminder] Stored in memory, as the lawyer asked: \"" + stored + "\". It stays there. You may tell the lawyer this sentence was remembered (quote it as it is), then handle anything else in the message.")));
     }
 
-    /** 助理对话里这一轮什么也没存；真建了日程或交办的，不说没存。 */
-    private static boolean storedNothing(RunGuard guard) {
-        return guard.assistantChat && !guard.assignmentRun && !guard.memorySaved
+    /** 助理对话、还没说过「没有存进记忆」；这一轮真建了日程或交办的，不说没存。 */
+    private static boolean mayOweNotSaved(RunGuard guard) {
+        return guard.assistantChat && !guard.assignmentRun && !guard.notSavedTold
                 && !guard.toolsSucceeded.contains("task_create") && !guard.toolsSucceeded.contains("create_assignment");
     }
 
-    /** 律师这一轮的话，含引出问题卡的那几条：「帮我记一下……」先问了一句，答完卡的这一轮才收尾。它们里头用「记住：」存过的不算。 */
+    /**
+     * 律师这一轮的话，含引出问题卡的那几条：「帮我记一下……」先问了一句，答完卡的这一轮才收尾。
+     * 已经用「记住：」存过的那几条不算，别的照算（先「记住：A」又「帮我记一下 B」，B 没存）。
+     */
     private static java.util.List<String> askedThisTurn(RunGuard guard) {
         java.util.List<String> said = new java.util.ArrayList<>(guard.opinionInstructions);
-        said.subList(0, Math.max(0, said.size() - 1 - guard.steerInstructions.size()))
-                .removeIf(m -> !com.checkba.service.assistant.RememberForm.words(m).isEmpty());
+        int own = guard.memorySaved ? said.size() : Math.max(0, said.size() - 1 - guard.steerInstructions.size());
+        said.subList(0, own).removeIf(m -> !com.checkba.service.assistant.RememberForm.words(m).isEmpty());
         return said;
     }
 
     /**
-     * 助理对话里律师明说要记、又不是「记住：」：这一轮不会存，模型还没开口就知道。先把那一句放在回答最前面，
+     * 第一档（RememberForm.asks）：律师明说要记、又不是「记住：」，模型还没开口就知道这条不会存。先把那一句放在回答最前面，
      * 再告诉模型别说已经记下（dev-board#2791：放在末尾时，开头已经写了「已为您记下」）。可能是交办的不在这里说，收尾时再看。
      */
     private void leadWithNotSaved(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
-        if (guard.standingHinted || !storedNothing(guard)
+        if (guard.standingHinted || !mayOweNotSaved(guard)
                 || askedThisTurn(guard).stream().noneMatch(com.checkba.service.assistant.RememberForm::asks)) return;
+        guard.notSavedTold = true;
         guard.notSavedLead = com.checkba.service.assistant.RememberForm.notSaved() + "\n\n";
         sendTextDelta(guard, guard.notSavedLead);
         messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
-                "[系统提醒] 律师要你记住的这件事，这一轮不会存进记忆。程序已在回答最前面写明没有存、怎样才会存，不要重复。不要说已经记下、记住了或以后会记得；直接回应这条消息的内容。",
-                "[System reminder] What the lawyer asked you to remember is not stored in this turn. The app has already said so at the top of your reply, with how to have it stored; do not repeat that. Do not say you noted it, saved it or will remember it; just respond to the message itself.")));
+                "[系统提醒] 律师要你记住的这件事没有存进你的助理记忆。程序已在回答最前面写明没有存、怎样才会存，不要重复。不要说已经记下、记住了、已存或以后会记得；直接回应这条消息的内容。"
+                        + "律师本人的个人记忆与你的助理记忆是两处：个人记忆里若已有同样内容，可以如实说「个人记忆里已有这条」，不要用「已存」来回应这条请求。",
+                "[System reminder] What the lawyer asked you to remember was not stored in your assistant memory. The app has already said so at the top of your reply, with how to have it stored; do not repeat that. "
+                        + "Do not say you noted it, saved it or will remember it, or that it is already stored; just respond to the message itself. The lawyer's personal memory and your assistant memory are two different places: "
+                        + "if the same content is in the personal memory, you may say truthfully that the personal memory already has it.")));
+    }
+
+    /** 第二档：拿不准是不是要它记，只看回答（含调用工具之前写的话）有没有自称已存。这一轮真存了别的，「已记住」说的就是那一条，不看。 */
+    private static boolean owesNotSavedAtTheEnd(RunGuard guard, String content) {
+        if (!mayOweNotSaved(guard)) return false;
+        java.util.List<String> said = askedThisTurn(guard);
+        if (guard.memorySaved) return said.stream().anyMatch(com.checkba.service.assistant.RememberForm::asks);
+        return com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))
+                || com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(guard.toolRoundText.toString()));
     }
 
     private String displayNameOf(String toolName) {
