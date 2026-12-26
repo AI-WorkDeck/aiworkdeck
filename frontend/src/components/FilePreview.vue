@@ -29,8 +29,8 @@
         <text class="preview-no-editor-title">{{ $t(officeHasPreview ? 'editor.noEditorTitle' : 'editor.noEditorNoPreviewTitle') }}</text>
         <text class="preview-no-editor-how">{{ $t('editor.noEditorHow') }}</text>
         <view class="preview-no-editor-links">
-          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openDesktopDownload">{{ $t('editor.noEditorDownload') }}</text>
-          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openEditorGuide">{{ $t('editor.noEditorGuide') }}</text>
+          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openDesktopDownload" @keydown.enter.prevent="openDesktopDownload" @keydown.space.prevent="openDesktopDownload">{{ $t('editor.noEditorDownload') }}</text>
+          <text class="preview-no-editor-link" role="link" tabindex="0" @tap="openEditorGuide" @keydown.enter.prevent="openEditorGuide" @keydown.space.prevent="openEditorGuide">{{ $t('editor.noEditorGuide') }}</text>
         </view>
       </view>
 
@@ -504,6 +504,7 @@ export default {
   beforeUnmount() {
     // 卸载后 vue-i18n 会删掉 this.$t，进行中的异步渲染醒来后不许再往下走
     this._gone = true
+    this._blobXhrs?.forEach((xhr) => xhr.abort())
     if (this._pdfViewerAck) this._pdfViewerAck.finish(false)
     this._mediaReqId = (this._mediaReqId || 0) + 1
     this._mediaXhr?.abort()
@@ -533,6 +534,7 @@ export default {
     async checkEditorMissing() {
       // 桌面版引擎随包分发；没渲染 H5 的平台没有浏览器编辑器可言
       if (!IS_H5 || isDesktopHost() || isClientPortalBuild() || !host.zetaoffice?.isAvailable) return
+      // reject = 探测说不准（网关 5xx、断网、超时）：不下「没装」的结论
       const ok = await host.zetaoffice.isAvailable().catch(() => true)
       if (!this._gone) this.editorMissing = !ok
     },
@@ -729,13 +731,20 @@ export default {
     fetchAuthedBlob() {
       return new Promise((resolve, reject) => {
         if (!this.fileUrl) return reject(new Error(this.$t('files.fileUrlEmptyError')))
+        // 文案先取好：卸载后 vue-i18n 删掉 this.$t，回调里再调会抛错、Promise 永远不落定（dev-board#1940）
+        const networkError = this.$t('common.networkError')
         const headers = getAuthHeaders() || {}
         const xhr = new XMLHttpRequest()
+        // 记下进行中的请求，卸载时 abort；任何结局都从集合里移除并落定 Promise
+        const pending = this._blobXhrs || (this._blobXhrs = new Set())
+        pending.add(xhr)
+        const settle = (fn, value) => { pending.delete(xhr); fn(value) }
         xhr.open('GET', this.fileUrl, true)
         xhr.responseType = 'blob'
         Object.keys(headers).forEach(key => xhr.setRequestHeader(key, headers[key]))
-        xhr.onload = () => xhr.status === 200 ? resolve(xhr.response) : reject(new Error('HTTP ' + xhr.status))
-        xhr.onerror = () => reject(new Error(this.$t('common.networkError')))
+        xhr.onload = () => xhr.status === 200 ? settle(resolve, xhr.response) : settle(reject, new Error('HTTP ' + xhr.status))
+        xhr.onerror = () => settle(reject, new Error(networkError))
+        xhr.onabort = () => settle(reject, new Error('aborted'))
         xhr.send()
       })
     },

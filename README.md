@@ -130,7 +130,7 @@ Two minutes, one task — 19 short episodes on the [website](https://workdeck.ai
 
 ## Try it
 
-**Authenticated local demo (no model key or manual sign-in).** With Docker running, JDK 21, Maven 3, Node 22+, and Chrome/Edge installed, run from a source checkout:
+**Authenticated local demo (no model key or manual sign-in).** With Docker running, JDK 21, Maven 3, Node.js (22+ recommended), and Chrome/Edge installed, run from a source checkout:
 
 ```bash
 ./scripts/quickstart.sh

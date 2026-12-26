@@ -46,25 +46,59 @@ function webEditorDescriptor() {
 // Web 态编辑器是否真的部署了。桌面版引擎随包走、必然存在，Web 版却取决于运维
 // 有没有把 frontend/dist/zetaoffice 放到站点下（dev server 上就没有）。
 // 不探测的话，宿主会照常挂 iframe，然后停在「正在启动文档引擎」直到超时——
-// 用户看到的是卡死而不是「这里没有编辑器」。探一次、缓存结果。
+// 用户看到的是卡死而不是「这里没有编辑器」。
+//
+// 结论分三种（dev-board#1940）：
+// - 装了 / 没装（404、410，或 dev server 与 SPA 回退给的应用首页）：缓存，isAvailable() 给 true / false；
+// - 说不准（5xx、429 等其他状态、断网、超时）：isAvailable() 以 reject 表达、不缓存，下次重探。
+//   调用方据此不显示「没装」——网关抖一下不能让装好了的站点被说成没装。
+// 已知限制：站点挂在子路径（如 /workdeck/）下时，这里与 webEditorDescriptor 仍按根路径 /zetaoffice/ 找。
+const PROBE_TIMEOUT_MS = 8000
 let webEditorProbe = null
 function probeWebEditor() {
   if (!webEditorProbe) {
-    webEditorProbe = checkWebEditor().catch(() => {
-      webEditorProbe = null // 请求本身失败不代表没部署，下次再探
-      return false
+    webEditorProbe = checkWebEditor().catch((err) => {
+      webEditorProbe = null
+      throw err
     })
   }
   return webEditorProbe
 }
+
+// 画布 id 的写法要宽容：HTML 压缩器可能写成 id=qtcanvas、id='qtcanvas' 或 id = "qtcanvas"
+const QTCANVAS_MARKER = /\sid\s*=\s*["']?qtcanvas(?![\w-])/i
+const MISSING_STATUS = new Set([404, 410])
+
+// 带超时的 GET：超时连同读 body 一起算；读完（或只要响应头）就 abort，不把整个引擎文件拉下来
+async function probeGet(url, { headers, readBody } = {}) {
+  const ctrl = typeof AbortController === 'function' ? new AbortController() : null
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS) : null
+  try {
+    const res = await fetch(url, { headers, cache: 'no-store', signal: ctrl?.signal })
+    const body = readBody && res.ok ? await res.text() : ''
+    return { status: res.status, ok: res.ok, type: res.headers.get('content-type') || '', body }
+  } finally {
+    if (timer) clearTimeout(timer)
+    ctrl?.abort()
+  }
+}
+
+function unknownProbe(what, status) {
+  return new Error(`web editor probe inconclusive: ${what} HTTP ${status}`)
+}
+
 // 只看状态码会误判：dev server 和 SPA 回退对不存在的路径一律回 200 + 应用首页
 // （dev-board#1940，浏览器里卡在「启动文档引擎 12%」）。编辑器页要认出画布元素，
-// 引擎文件要在且不是 HTML。
+// 引擎文件要在且不是 HTML。引擎用 GET + Range 取 1 字节而不是 HEAD：有的网关只放行 GET。
 async function checkWebEditor() {
-  const page = await fetch(webEditorDescriptor().url)
-  if (!page.ok || !(await page.text()).includes('id="qtcanvas"')) return false
-  const engine = await fetch(WEB_EDITOR_BASE + 'lowa/soffice.js', { method: 'HEAD' })
-  return engine.ok && !/text\/html/i.test(engine.headers.get('content-type') || '')
+  const page = await probeGet(webEditorDescriptor().url, { readBody: true })
+  if (MISSING_STATUS.has(page.status)) return false
+  if (!page.ok) throw unknownProbe('editor.html', page.status)
+  if (!QTCANVAS_MARKER.test(page.body)) return false
+  const engine = await probeGet(WEB_EDITOR_BASE + 'lowa/soffice.js', { headers: { Range: 'bytes=0-0' } })
+  if (MISSING_STATUS.has(engine.status)) return false
+  if (!engine.ok) throw unknownProbe('soffice.js', engine.status)
+  return !/text\/html/i.test(engine.type)
 }
 
 // Web 态的 draw.io：与 zetaoffice 同一套「探一次、缓存结果」的思路。资源是否部署
