@@ -1037,7 +1037,8 @@ public class ProjectFileService {
         // 检查同名文件是否存在。必须用补完后缀的最终名字来查——用户只填主名时后缀会被自动补回，
         // 拿裸名字查重会放过与既有同后缀文件的碰撞，物理路径又由名字派生，会覆盖掉对方的内容。
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(
-                file.getProjectId(), file.getParentId(), finalNewName, fileId)) {
+                file.getProjectId(), file.getParentId(), finalNewName, fileId)
+                || placeHeldByOldContent(file, file.getParentId(), finalNewName)) {
             throw new IllegalArgumentException(LangText.of("该文件夹下已存在同名文件/文件夹: ", "A file or folder with this name already exists: ") + finalNewName);
         }
 
@@ -1398,6 +1399,53 @@ public class ProjectFileService {
                 });
     }
 
+    /**
+     * 把 file 移动或改名到这个位置，会不会占掉旧内容的名字：同名的在回收站里，或磁盘上已经有一份没登记的。
+     * file 自己现在的位置不算。要在改动 file 之前问。
+     */
+    private boolean placeHeldByOldContent(ProjectFile file, Long parentId, String name) {
+        Long projectId = file.getProjectId();
+        boolean samePlace = Objects.equals(file.getParentId(), parentId) && name.equals(file.getName());
+        if (!samePlace && getAllChildrenIncludingDeleted(projectId, parentId).stream()
+                .anyMatch(r -> Boolean.TRUE.equals(r.getIsDeleted()) && name.equals(r.getName()))) {
+            return true;
+        }
+        String path = buildPhysicalPath(projectId, parentId, name);
+        if (!Boolean.TRUE.equals(file.getIsFolder())) return heldByAnotherFile(path, file.getFilePath());
+        if (samePlace) return false;
+        if (localFolderDir(projectId, parentId, name) != null) {
+            return heldByAnotherFile(path, buildPhysicalPath(projectId, file.getParentId(), file.getName()));
+        }
+        // 托管项目的目录可以是移走后留下的空壳，或装着改过名的文件夹里的文件：只看里面的文件会不会撞上旧文件
+        return childrenHeldByOldContent(file, path);
+    }
+
+    /** 托管项目：文件夹落到 folderPath 后，里面有没有文件会撞上一份不在用的旧文件。撞上在用的不算，那一份会留在原处。 */
+    private boolean childrenHeldByOldContent(ProjectFile folder, String folderPath) {
+        for (ProjectFile child : projectFileRepository.findByProjectIdAndParentIdOrderBySortOrderAsc(folder.getProjectId(), folder.getId())) {
+            String path = folderPath + "/" + child.getName();
+            if (Boolean.TRUE.equals(child.getIsFolder())
+                    ? childrenHeldByOldContent(child, path)
+                    : heldByAnotherFile(path, child.getFilePath()) && !usedByLiveFile(folder.getProjectId(), path)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean usedByLiveFile(Long projectId, String path) {
+        return projectFileRepository.findByProjectIdAndIsDeletedFalseOrderBySortOrderAsc(projectId).stream()
+                .map(ProjectFile::getFilePath)
+                .anyMatch(other -> other != null && foldPath(path).equals(foldPath(other))
+                        && storageServiceFactory.getStorageService().isSameFile(path, other));
+    }
+
+    /** path 上已经有东西，而且不是 ownPath 那一份自己。 */
+    private boolean heldByAnotherFile(String path, String ownPath) {
+        var storage = storageServiceFactory.getStorageService();
+        return StringUtils.hasText(ownPath) && storage.exists(path) && !storage.isSameFile(path, ownPath);
+    }
+
     /** 往这个位置写会不会落在另一份在用的文件身上。完全同名的那条登记不算：调用方把它当作更新同一份。 */
     public boolean nameHeldByAnotherLiveFile(Long projectId, Long parentId, String name) {
         Long parent = parentId == null || parentId == 0L ? null : parentId;
@@ -1511,7 +1559,8 @@ public class ProjectFileService {
         boolean changesFolder = !Objects.equals(file.getParentId(), targetParentId);
         if (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(
                 file.getProjectId(), targetParentId, file.getName(), fileId)
-                || changesFolder && diskNameUsedByLiveRow(file.getProjectId(), targetParentId, file.getName(), fileId)) {
+                || changesFolder && (diskNameUsedByLiveRow(file.getProjectId(), targetParentId, file.getName(), fileId)
+                || placeHeldByOldContent(file, targetParentId, file.getName()))) {
             throw new IllegalArgumentException(LangText.of("目标文件夹下已存在同名文件/文件夹: ", "A file or folder with this name already exists in the target folder: ") + file.getName());
         }
 
@@ -1640,9 +1689,10 @@ public class ProjectFileService {
     }
 
     private ProjectFile moveSingleFileWithPhysical(ProjectFile file, String oldFilePath, Long oldParentId) {
-        // 文件的实际位置可以和文件夹名不一致（托管项目的文件夹改名不动磁盘）：按名字算出的位置被另一份在用文件占着时只更新登记
+        // 文件的实际位置可以和文件夹名不一致（托管项目的文件夹改名不动磁盘）：按名字算出的位置被另一份文件占着时只更新登记
         if (StringUtils.hasText(oldFilePath)
-                && !diskNameUsedByLiveRow(file.getProjectId(), file.getParentId(), file.getName(), file.getId())) {
+                && !diskNameUsedByLiveRow(file.getProjectId(), file.getParentId(), file.getName(), file.getId())
+                && !heldByAnotherFile(buildPhysicalPath(file.getProjectId(), file.getParentId(), file.getName()), oldFilePath)) {
             String newFilePath = buildPhysicalPath(file.getProjectId(), file.getParentId(), file.getName());
             file.setFilePath(newFilePath);
             try {
@@ -1674,7 +1724,8 @@ public class ProjectFileService {
             String newPath = buildPhysicalPath(child.getProjectId(), child.getParentId(), child.getName());
             if (oldPath.equals(newPath)) continue;
             // 那个位置是另一份文件：这一份留在原处，登记不变
-            if (diskNameUsedByLiveRow(child.getProjectId(), child.getParentId(), child.getName(), child.getId())) continue;
+            if (diskNameUsedByLiveRow(child.getProjectId(), child.getParentId(), child.getName(), child.getId())
+                    || heldByAnotherFile(newPath, oldPath)) continue;
             try {
                 movePhysicalFile(oldPath, newPath);
                 child.setFilePath(newPath);
@@ -1695,7 +1746,7 @@ public class ProjectFileService {
             if (Objects.equals(source.getParentId(), targetParentId)) {
                 desiredName = LangText.of("【副本】", "Copy of ") + desiredName;
             }
-            String newFolderName = resolveUniqueName(projectId, targetParentId, desiredName);
+            String newFolderName = resolveConflictingName(projectId, targetParentId, desiredName.trim());
             ProjectFile newFolder = new ProjectFile();
             newFolder.setProjectId(projectId);
             newFolder.setParentId(targetParentId);
@@ -1724,7 +1775,7 @@ public class ProjectFileService {
         if (Objects.equals(source.getParentId(), targetParentId)) {
             desiredName = LangText.of("【副本】", "Copy of ") + desiredName;
         }
-        String newName = resolveUniqueName(projectId, targetParentId, desiredName);
+        String newName = resolveConflictingName(projectId, targetParentId, desiredName.trim());
         ProjectFile newFile = new ProjectFile();
         newFile.setProjectId(projectId);
         newFile.setParentId(targetParentId);
@@ -1765,29 +1816,6 @@ public class ProjectFileService {
                         catch (Exception e) { log.error("Cloud rollback could not remove new file: {}", LogSafe.chars(path), e); }
                     }
                 });
-    }
-
-    private String resolveUniqueName(Long projectId, Long parentId, String desiredName) {
-        if (!StringUtils.hasText(desiredName)) return desiredName;
-        String base = desiredName.trim();
-        String ext = "";
-        int dot = base.lastIndexOf('.');
-        if (dot > 0 && dot < base.length() - 1) {
-            ext = base.substring(dot);
-            base = base.substring(0, dot);
-        }
-        String candidate = base + ext;
-        int i = 1;
-        while (projectFileRepository.existsByProjectIdAndParentIdAndNameAndIdNot(projectId, parentId, candidate, -1L)
-                || diskNameUsedByLiveRow(projectId, parentId, candidate, null)) {
-            candidate = base + " (" + i + ")" + ext;
-            i++;
-            if (i > 1000) {
-                candidate = base + "-" + UUID.randomUUID() + ext;
-                break;
-            }
-        }
-        return candidate;
     }
 
     public String generateWpsFileId(Long projectId) {
@@ -2618,7 +2646,7 @@ public class ProjectFileService {
         String topFolder = singleTopFolder(pf, bytes);
         String stripPrefix = topFolder == null ? null : topFolder + "/";
         if (topFolder != null) baseName = topFolder;
-        String folderName = resolveUniqueName(projectId, pf.getParentId(), baseName);
+        String folderName = resolveConflictingName(projectId, pf.getParentId(), baseName.trim());
         ProjectFile root = createFolder(projectId, pf.getParentId(), folderName, userId);
 
         // 条目路径 -> 已建文件夹 id 缓存；计数与总量护栏
@@ -2658,7 +2686,7 @@ public class ProjectFileService {
                 }
                 totals[2] += data.length;
                 if (totals[2] > MAX_EXTRACT_TOTAL) throw new IllegalArgumentException(LangText.of("解压后总量超过上限", "Extracted size exceeds the limit"));
-                String fileName = resolveUniqueName(projectId, parentId, segs[segs.length - 1]);
+                String fileName = resolveConflictingName(projectId, parentId, segs[segs.length - 1].trim());
                 String ext = "";
                 int d2 = fileName.lastIndexOf('.');
                 if (d2 > 0 && d2 < fileName.length() - 1) ext = fileName.substring(d2 + 1).toLowerCase();
