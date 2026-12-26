@@ -69,6 +69,9 @@ Review or revision does not authorize formal issuance: without user instructions
 
 ## Step 3: apply (in batches of 6-10 per turn)
 
+- **Check whether the user asked for marking or for changes**: if they only said "mark", "flag", "comment" or "point out",
+  write comments only and do not change one word of the body; put the suggested wording in the comment. Change the body when
+  they said "revise", "redline" or "fix", or asked for a review without limiting how.
 - **Hand in all comments at once**: when the six passes are done and the comments are ready, write them with one
   `doc_add_comments` call (`office_add_comments` in the Word / WPS pane), at most 20 per call. Copy `anchorText` straight
   from the text you read, a passage that occurs only once; **do not search for each place first**. If the receipt lists
