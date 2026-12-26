@@ -3,11 +3,18 @@
 package com.checkba.service.writing;
 
 import java.util.*;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import static com.checkba.service.writing.WritingTypes.*;
 
 /** Automatic-only fallback for ordinary reports; never supplies deterministic completions. */
 final class AutomaticWritingProfile implements WritingProfile {
+    private static final Pattern STRICT = Pattern.compile("应当|必须|不得|有权|承诺|保证|承担|拟于|计划于|将于|已经证实|已证实|经核实|证明|必然|合法有效|已(?:经)?(?:完成|通过|取得|实现|达成|批准|确认|支付|收到)|不存在|没有任何");
+    // A person's role, not a duty: a known role word before it, and an end or a meeting after it.
+    // 「由乙方负责人员培训」 and 「甲方项目负责人工费用」 are duties; anything unclear counts as one.
+    private static final Pattern ROLE = Pattern.compile("(?<=财务|项目|业务|技术|法务|部门)负责人(?=$|[，。；、：！？）]|开会|会面|会谈|沟通|访谈|讨论)");
+    // Only these four; they state no fact.
+    private static final Pattern LEAD_IN = Pattern.compile("^(?:下一步|接下来|此外|另外)，");
     public String id() { return "general"; }
     public String label() { return "普通文书"; }
     public int score(Context context, List<Source> sources) { return 0; }
@@ -34,8 +41,21 @@ final class AutomaticWritingProfile implements WritingProfile {
         String before = clean(context.before());
         String clause = before.substring(Math.max(before.lastIndexOf('。'), Math.max(before.lastIndexOf('\n'), before.lastIndexOf('；'))) + 1) + advice.text();
         // Legal obligations, new promises and conclusive claims require the exact supported clause.
-        if (Pattern.compile("应当|必须|不得|有权|承诺|保证|承担|负责|拟于|计划于|将于|已经证实|已证实|经核实|证明|必然|合法有效|已(?:经)?(?:完成|通过|取得|实现|达成|批准|确认|支付|收到)|不存在|没有任何").matcher(clause).find()
-                && !support.replaceAll("\\s+", "").contains(clause.replaceAll("\\s+", "").replaceAll("[。；]$", ""))) return false;
-        return true;
+        return !(STRICT.matcher(clause).find() || statesDuty(clause, clean(context.after()))) || exactlySupported(clause, cited, support);
+    }
+    private static boolean statesDuty(String clause, String after) {
+        // The text after the cursor can turn 「项目负责人」 into 「项目负责人员培训」.
+        Matcher role = ROLE.matcher(clause + after);
+        for (int at = clause.indexOf("负责"); at >= 0; at = clause.indexOf("负责", at + 2)) if (!role.find(at) || role.start() != at) return true;
+        return false;
+    }
+    private static boolean exactlySupported(String clause, List<Fact> cited, String support) {
+        String exact = clause.replaceAll("\\s+", "").replaceAll("[。；]$", "");
+        if (support.replaceAll("\\s+", "").contains(exact)) return true;
+        Matcher leadIn = LEAD_IN.matcher(exact);
+        if (!leadIn.find()) return false;
+        // Without its lead-in the clause must begin a sentence of the source, so no condition before it is lost.
+        Pattern rest = Pattern.compile("(?:^|[。！？])" + Pattern.quote(exact.substring(leadIn.end())));
+        return cited.stream().anyMatch(f -> rest.matcher(f.quote().replaceAll("\\s+", "")).find());
     }
 }
