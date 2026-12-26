@@ -196,6 +196,62 @@ class StandingClockTest {
     }
 
     @Test
+    @DisplayName("没设成的那句话：照它教的说法回一句，下一轮能认出来并读出同样的频率和时间（中英）")
+    void theSuggestedReplyIsRecognised() {
+        String zh = StandingRequest.notSetNotice("每周一上午 9 点帮我整理进展");
+        assertTrue(zh.contains("“设成交办，每周一 09:00”"), zh);
+        assertEquals("WEEKLY1 09:00", reading("设成交办，每周一 09:00"));
+        assertTrue(StandingRequest.matchesTypedMessage("设成交办，每天 06:56"));
+        assertEquals("DAILY 06:56", reading("设成交办，每天 06:56"));
+        assertEquals("DAILY 06:56", reading("Make it a standing instruction, every day at 06:56"));
+        assertEquals("DAILY 09:00", reading("设成交办，每天上午 9 点"));
+        assertTrue(StandingRequest.notSetNotice("每天 06:56 把这周要办的事列给我").contains("“设成交办，每天 06:56”"));
+        String en = AppLanguageScope.call("en-US", () -> StandingRequest.notSetNotice("Remind me every Monday at 9 am to review Matter B"));
+        assertTrue(en.contains("\"Make it a standing instruction, every Monday at 09:00\""), en);
+        assertEquals("WEEKLY1 09:00", reading("Make it a standing instruction, every Monday at 09:00"));
+        String noTime = StandingRequest.notSetNotice("每天 9 点提醒我看期限");
+        assertTrue(noTime.contains("上午还是下午") && !noTime.matches("(?s).*\\d.*"), "names no clock time: " + noTime);
+        for (String text : List.of("每天 06:56 把待办列给我", "每天 9 点提醒我看期限", "每个工作日下午 6 点告诉我明天的安排")) {
+            String line = AppLanguageScope.call("en-US", () -> StandingRequest.notSetNotice(text));
+            assertTrue(line.startsWith("\n\nNothing was set to repeat this time.") && !line.matches("(?s).*\\p{IsHan}.*"), line);
+        }
+        assertTrue(StandingRequest.notSetNotice("每个工作日下午 6 点告诉我明天的安排").contains("只能设“每天”或“每周某一天”"));
+        assertEquals("", StandingRequest.notSetNotice("合同约定每月提交报告，逾期算违约吗？"));
+        for (String text : List.of("每个工作日下午 6 点告诉我明天的安排", "每月 1 号上午 10 点提醒我核对租金付款", "每周一和周四 9:00 给我进展")) {
+            String line = StandingRequest.notSetNotice(text);
+            assertTrue(line.contains("目前只能设“每天”或“每周某一天”") && !line.contains("工作日") && !line.contains("每月"), line);
+        }
+        assertEquals("", StandingRequest.notSetNotice("以后对方每发来新文件，先出摘要和风险清单"));
+        assertEquals("", StandingRequest.notSetNotice("每周一都给我出一份进展"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "每天 06:56 把待办列给我这个交办已经有了吧",
+            "每天 9:00 提醒我的交办，先别发了",
+            "每天 06:56 把待办列给我这个已经设过了吧",
+            "每天 06:56 把待办列给我那个交办删了吧",
+            "每天 9:00 提醒我，这个之前设过了",
+            "每天 9:00 提醒我的交办改一下内容",
+            "Every day at 9am send me the summary — is that one already set up"})
+    @DisplayName("说的是已有的那条交办：不接「没有设成」；给模型看的提示不受影响")
+    void aboutAnExistingTaskGetsNoNotSetSentence(String text) {
+        assertEquals("", StandingRequest.notSetNotice(text), text);
+        assertEquals("", AppLanguageScope.call("en-US", () -> StandingRequest.notSetNotice(text)), text);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "设成交办，每天 06:56",
+            "设个交办，每天 06:56 把待办列给我",
+            "设一条交办，每天 06:56 把待办列给我",
+            "Make it a standing instruction, every day at 06:56",
+            "每天 06:56 把〈泊舟建材诉临川置业买卖合同纠纷〉这周要办的事列给我"})
+    void newRequestsStillGetTheNotSetSentence(String text) {
+        assertTrue(StandingRequest.notSetNotice(text).contains("这次还没有设成定时。想让我每天 06:56 自动做"), text);
+    }
+
+    @Test
     @DisplayName("对抗输入（每种 200 字）很快返回：没有灾难性回溯")
     void adversarialInputsReturnQuickly() {
         List<String> units = List.of("我要你", "你可以能", "每天", "每周一二三四五", "每天9:00", "每天9点把", "9:00", "帮我把列", "每天9:00你就都先再",

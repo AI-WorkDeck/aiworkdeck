@@ -71,12 +71,12 @@ public class AgentOrchestrator {
             // 表格审阅只读查表（dev-board#2557）：问答模式也能对整张审阅表提问
             "tabular_list_tables", "tabular_query_table");
     /**
-     * 交办的无人值守运行（会话范围 assignment，dev-board#2509 复审 12）能用的全部工具：读本项目的文件与记忆。
+     * 交办的无人值守运行（会话范围 assignment，dev-board#2509 复审 12）能用的全部工具：读本项目的文件与记忆，查本案的日程和待办（task_list，由工具自己限定在本案）。
      * 这是唯一的闸（下发与执行都只认它）：插件声明的 read 工具（全所台账、利冲、项目群聊记录）、联网工具、
      * 任何 access=read 的插件工具都不在内——触发运行的文件来自对方，文件里的指令不能借这一轮去读别处的资料。
      */
     static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files",
-            "memory_list", "memory_read", "memory_search");
+            "memory_list", "memory_read", "memory_search", "task_list");
     /**
      * 交办运行里模型会收到的拒绝（拍摄走查 B）：模型会把拒绝原话写进交给律师的文件，所以只说一句白话，按这次运行的语言，
      * 不带工具名、模式名、英文内部词（实测写出过「项目文件搜索工具在当前 Ask 模式下不可用」）。普通对话不变。
@@ -693,6 +693,8 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage standingNote;
         /** 从原话读出的频率与时间：单独一条，第一轮之后也留着（模型可能先查日程、读文件，第三轮才设交办）。 */
         dev.langchain4j.data.message.UserMessage standingSchedule;
+        /** 本轮给过交办提示；正常收尾到最后仍没出确认卡时，回答末尾补一句「没有设成」。 */
+        boolean standingHinted;
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -1844,6 +1846,7 @@ public class AgentOrchestrator {
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
         dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
+        guard.standingHinted = false; // 也可能是说不用设了：不再补「没有设成」
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
@@ -2755,6 +2758,7 @@ public class AgentOrchestrator {
     private boolean askAllows(RunGuard guard, String toolName) {
         if (guard != null && guard.assistantChat
                 && com.checkba.service.assistant.AssistantChatPolicy.READ_TOOLS.contains(toolName)) return true;
+        if (guard != null && guard.assignmentRun && ASSIGNMENT_RUN_TOOLS.contains(toolName)) return true;
         return ASK_READ_TOOLS.contains(toolName) || toolRegistry.declaredReadToolNames().contains(toolName);
     }
 
@@ -2908,6 +2912,9 @@ public class AgentOrchestrator {
         }
         if (guard != null && guard.assignmentRun && "extract_file_text".equals(toolName)) {
             result = admitAssignmentRead(guard, argsJson, result, modelId, readSnapshot);
+        }
+        if (guard != null && guard.assignmentRun && TASK_LIST_TOOL.equals(toolName)) {
+            FileReadLedger.recordSchedule(conversationId, result.success());
         }
         // A failed/unknown editor or external effect is not evidence of non-execution.
         // Do not manufacture a safely resumable snapshot after an ambiguous tool outcome.
@@ -4418,6 +4425,7 @@ public class AgentOrchestrator {
                 messages.add(guard.standingNote);
                 String schedule = com.checkba.service.assignment.StandingRequest.scheduleNote(request.getMessage());
                 if (!schedule.isEmpty()) messages.add(guard.standingSchedule = dev.langchain4j.data.message.UserMessage.from(schedule));
+                guard.standingHinted = true;
             }
             if (!guard.unusableTools.isEmpty()) {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
@@ -5724,6 +5732,12 @@ public class AgentOrchestrator {
                             depth + 1, executionLog, agentMode, guard);
                     return;
                 }
+            }
+            // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
+            if (guard.standingHinted && !content.isEmpty()) {
+                String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
+                if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
+                content = content + notSet;
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
