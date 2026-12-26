@@ -871,7 +871,9 @@
             :can-edit="overviewCanEdit"
             :is-client="overviewIsClient"
             :access-ready="overviewAccessReady && !overviewProvisional"
+            :identity-failed="overviewIdentityFailed && !showProjectNext"
             @access-refused="onOverviewAccessRefused"
+            @retry="onOverviewRetry"
             @open-conversation="openConversationInPanel"
             @view-versions="toggleLeftPane('version')"
           />
@@ -1176,6 +1178,7 @@
                   :is-client="overviewIsClient"
                   :access-ready="overviewAccessReady"
                   :provisional="overviewProvisional"
+                  :identity-failed="overviewIdentityFailed"
                   :home-open="overviewHomeOpen"
                   :dialog-open="!!(taskDialog && taskDialog.visible)"
                   :importing="projectImporting"
@@ -1189,6 +1192,7 @@
                   @import-files="onOverviewImportFiles"
                   @ready-change="overviewReady = $event"
                   @access-refused="onOverviewAccessRefused"
+                  @retry="onOverviewRetry"
                 />
                 <!-- 客户的首屏：一行标题。任务要他自己打开左栏「项目概览」才出现（overviewAudience.js） -->
                 <view v-else-if="overviewSettled" class="client-quiet"><text class="empty-title">{{ $t('workbench.emptyWorkspace') }}</text></view>
@@ -5374,6 +5378,7 @@ export default {
     projectSwitcherOpen: 'trapSwitcherTab',
     overviewIsClient(client) { if (client) this.closeTaskDialog() },
     overviewAccessToRemember(signature) { this.rememberOverviewAccess(signature) },
+    overviewUnread(unread) { this.onOverviewUnread(unread) },
     overviewConversationKey(key, before) { this.syncOverviewConversations(key, before) },
     // 正文检索去抖 250ms；只认最后一次输入的回包，失败时退回标题/预览过滤
     historyFilter(value) {

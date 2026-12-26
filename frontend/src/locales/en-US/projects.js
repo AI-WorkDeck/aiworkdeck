@@ -127,6 +127,10 @@ export default {
   matterTypeNonLegal: 'Non-Legal Matters',
 
   // Project overview (overviewNext.js / ProjectNextPane.vue / ProjectHomePane.vue, dev-board#2641)
+  quitErrors: {
+    saveFailedProfile: 'Matter details could not be saved. The app remains open; check the matter details in Project Overview and try again.',
+    saveFailedBoth: 'Some documents and matter details could not be saved. The app remains open; check your documents and the matter details, then try again.',
+  },
   dailyDigest: {
     todayAndOverdue: 'All projects · Due today: {count}, overdue: {overdue}',
     todayOnly: 'All projects · Due today: {count}',

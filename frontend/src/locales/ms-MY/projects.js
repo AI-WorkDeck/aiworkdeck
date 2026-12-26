@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Kebankrapan & Penstrukturan",
   "matterTypeOtherLegal": "Perkara Undang-Undang Lain",
   "matterTypeNonLegal": "Perkara Bukan Undang-Undang",
+  "quitErrors": {
+    "saveFailedProfile": "Maklumat kes tidak dapat disimpan. Aplikasi kekal terbuka; semak maklumat kes di Ringkasan Projek dan cuba lagi.",
+    "saveFailedBoth": "Sesetengah dokumen dan maklumat kes tidak dapat disimpan. Aplikasi kekal terbuka; semak dokumen anda dan maklumat kes, kemudian cuba lagi."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Semua Projek · Tamat tempoh hari ini: {count}, lewat: {overdue}",
     "todayOnly": "Semua Projek · Tamat tempoh hari ini: {count}",

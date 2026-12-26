@@ -77,8 +77,9 @@
             :data-field="f.fieldKey"
             :class="{ 'profile-field-empty': !f.fieldValue, 'profile-field-weak': isWeak(f) }"
             :aria-label="fieldLabel(f) + ' ' + (displayValue(f) || placeholderOf(f.fieldKey))"
+            :title="f.fieldKey === 'nextStep' ? displayValue(f) : null"
             @click="startEdit(f.fieldKey, { open: true })"
-          >{{ displayValue(f) || placeholderOf(f.fieldKey) }}</component>
+          ><span v-if="f.fieldKey === 'nextStep'" class="profile-next-text" dir="auto">{{ displayValue(f) || placeholderOf(f.fieldKey) }}</span><template v-else>{{ displayValue(f) || placeholderOf(f.fieldKey) }}</template></component>
 
           <view v-if="conflict !== null && editingKey === f.fieldKey" class="profile-field-hint profile-conflict" role="alert">
             <text class="profile-conflict-title">{{ $t(f.fieldKey === 'nextStep' ? 'projects.next.editBlocked' : 'projects.next.editBlockedField') }}</text>
@@ -565,6 +566,16 @@ export default {
   cursor: pointer;
 }
 
+/* 下一步：自己换的行照着显示，超过六行再省略（全文在提示里，点开也看得到） */
+.profile-next-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  white-space: pre-line;
+}
+
 .profile-field-value.is-editable:hover {
   color: var(--awd-accent-text);
 }
@@ -635,6 +646,11 @@ export default {
   grid-column: 1 / -1;
 }
 
+/* 标签在值的正上方：留出焦点框（2px 间隙 + 2px 描边）的位置，不压标签 */
+.profile-field.is-wide {
+  row-gap: var(--awd-space-1);
+}
+
 .profile-field-hint {
   grid-column: 2;
   color: var(--awd-text-2);
@@ -644,6 +660,7 @@ export default {
 /* 160px 一档：标签与值上下排，不挤成一条 */
 @container home-pane (max-width: 199px) {
   .profile-fields { grid-template-columns: minmax(0, 1fr); }
+  .profile-field { row-gap: var(--awd-space-1); }
   .profile-field-hint { grid-column: 1; }
 }
 </style>

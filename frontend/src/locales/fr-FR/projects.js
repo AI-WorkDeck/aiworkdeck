@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Faillite et restructuration",
   "matterTypeOtherLegal": "Autres dossiers juridiques",
   "matterTypeNonLegal": "Questions non juridiques",
+  "quitErrors": {
+    "saveFailedProfile": "Les infos du dossier n'ont pas pu être enregistrées. L'application reste ouverte ; vérifiez les infos du dossier dans la vue d'ensemble du projet et réessayez.",
+    "saveFailedBoth": "Certains documents et les infos du dossier n'ont pas pu être enregistrés. L'application reste ouverte ; vérifiez vos documents et les infos du dossier, puis réessayez."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Tous les projets · À faire aujourd'hui : {count}, en retard : {overdue}",
     "todayOnly": "Tous les projets · À faire aujourd'hui : {count}",

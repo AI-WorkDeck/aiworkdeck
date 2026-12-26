@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Insolvenz und Restrukturierung",
   "matterTypeOtherLegal": "Sonstige Rechtsangelegenheiten",
   "matterTypeNonLegal": "Nicht-rechtliche Angelegenheiten",
+  "quitErrors": {
+    "saveFailedProfile": "Die Mandatsdaten konnten nicht gespeichert werden. Die App bleibt geöffnet; überprüfen Sie die Mandatsdaten in der Projektübersicht und versuchen Sie es erneut.",
+    "saveFailedBoth": "Einige Dokumente und die Mandatsdaten konnten nicht gespeichert werden. Die App bleibt geöffnet; überprüfen Sie Ihre Dokumente und die Mandatsdaten und versuchen Sie es erneut."
+  },
   "dailyDigest": {
     "todayAndOverdue": "Alle Projekte · Heute fällig: {count}, überfällig: {overdue}",
     "todayOnly": "Alle Projekte · Heute fällig: {count}",

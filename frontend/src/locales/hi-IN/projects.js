@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "दिवालियापन और पुनर्गठन",
   "matterTypeOtherLegal": "अन्य कानूनी मामले",
   "matterTypeNonLegal": "गैर-कानूनी मामले",
+  "quitErrors": {
+    "saveFailedProfile": "मामले का विवरण सहेजा नहीं जा सका। ऐप खुला है; प्रोजेक्ट अवलोकन में मामले का विवरण जांचें और पुनः प्रयास करें।",
+    "saveFailedBoth": "कुछ दस्तावेज़ और मामले का विवरण सहेजे नहीं जा सके। ऐप खुला है; अपने दस्तावेज़ और मामले का विवरण जांचें और पुनः प्रयास करें।"
+  },
   "dailyDigest": {
     "todayAndOverdue": "सभी प्रोजेक्ट · आज देय: {count}, विलंबित: {overdue}",
     "todayOnly": "सभी प्रोजेक्ट · आज देय: {count}",

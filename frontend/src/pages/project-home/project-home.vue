@@ -17,6 +17,7 @@
           :is-client="isClient"
           :access-ready="accessReady"
           @access-refused="recheck"
+          @retry="recheck"
           @open-conversation="onOpenConversation"
           @view-versions="goWorkbench"
         />
@@ -29,6 +30,7 @@
           :can-edit="canEdit"
           :is-client="isClient"
           :access-ready="accessReady"
+          :identity-failed="accessFailed"
           home-open
           :dialog-open="dialog.visible"
           :importing="importing"
@@ -40,6 +42,7 @@
           @choose-files="onChooseFiles"
           @import-files="onImportFiles"
           @access-refused="recheck"
+          @retry="recheck"
         />
       </view>
     </view>
@@ -92,6 +95,8 @@ export default {
       canEdit: false,
       isClient: false,
       accessReady: false,
+      /** 我是谁没读到（按客户处理着）：主列给「重试」 */
+      accessFailed: false,
       importing: false,
       dialog: { visible: false, task: null },
     }
@@ -155,14 +160,16 @@ export default {
       clearTimeout(this._accessTimer)
       this._accessTimer = setTimeout(() => {
         if (request !== this._accessRequest || this.accessReady) return
-        Object.assign(this, { isClient: true, canEdit: false, userId: '', accessReady: true })
+        Object.assign(this, { isClient: true, canEdit: false, userId: '', accessReady: true, accessFailed: true })
       }, SLOW_MS)
       let card = null
+      let failed = false
       try {
         // GET /api/projects/my 返回**裸数组**，不是信封
         const res = await getMyProjects()
         card = (Array.isArray(res) ? res : []).find((p) => Number(p.id) === this.projectId) || null
       } catch (e) {
+        failed = true
         console.warn('[ProjectHome] 读取项目身份失败', e)
       }
       if (request !== this._accessRequest) return
@@ -177,13 +184,14 @@ export default {
           const me = await fetchCurrentUser()
           userId = (me && me.data && me.data.id) || null
         } catch (e) {
+          failed = true
           console.warn('[ProjectHome] 读取当前用户失败', e)
         }
         if (request !== this._accessRequest) return
       }
       clearTimeout(this._accessTimer)
       // 一起赋值：等得太久时上面的定时器已经按客户放行，迟到的结论要整体盖过去
-      Object.assign(this, { isClient, canEdit: canEditProfile(role) && !isClient, userId: userId == null ? '' : userId, accessReady: true }) // userId '' = 读过了也不知道我是谁
+      Object.assign(this, { isClient, canEdit: canEditProfile(role) && !isClient, userId: userId == null ? '' : userId, accessReady: true, accessFailed: failed }) // userId '' = 读过了也不知道我是谁
     },
     /** 页面重新可见、或换了身份：先弄清我现在是谁，再取新的 */
     async recheck() {
