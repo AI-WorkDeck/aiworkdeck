@@ -48,6 +48,12 @@ export default {
   "ownAiModelUnavailable": "{provider} 暫時無法使用目前所選模型。請換一個模型再試。",
   "ownAiRefused": "{provider} 拒絕了這次回答。可以調整問題後重試，或換一個帳戶。",
   "ownAiOther": "{provider} 暫時沒有完成這次回答。請重試，或換一個帳戶。",
+  "ownAiPlanSignedOut": "{provider} 登入已失效，請重新登入。",
+  "ownAiPlanUsageLimit": "{provider} 額度已用完。官方 AI 不會自動接手，請稍後再試或更換帳戶。",
+  "ownAiPlanUsageLimitUntil": "{provider} 額度已用完，預計 {resetAt} 恢復。官方 AI 不會自動接手，請稍後再試或更換帳戶。",
+  "ownAiPlanNotInstalled": "找不到 {program} 官方程式，無法使用 {provider}。請先透過官方安裝頁安裝：{installUrl}",
+  "ownAiPlanOutdated": "本機的 {program} 版本過舊，無法使用 {provider}。請先透過官方安裝頁更新：{installUrl}",
+  "ownAiPlanBroken": "本機的 {program} 官方程式暫時無法啟動（常見原因為缺少 Node 執行環境），無法使用 {provider}。請參考官方安裝頁檢查：{installUrl}",
   "actions": {
     "retry": "重試",
     "details": "詳情",
@@ -62,5 +68,6 @@ export default {
     "openAiSettings": "去設定",
     "switchAccount": "換帳戶",
     "switchModel": "換模型",
+    "openInstallPage": "官方安裝頁",
   }
 }

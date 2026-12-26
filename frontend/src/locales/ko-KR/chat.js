@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "{date} 업데이트됨",
   "modelPriceListPlatform": "공급사 USD 정가; 실제 요금은 크레딧에서 차감됩니다(계정 청구 요율을 사용할 수 없음)",
   "modelPriceListByok": "공급사 USD 정가: 이 장치는 여전히 기존 자체 키 설정을 사용하며 본인의 OpenRouter 계정으로 직접 청구됩니다. 공식 AI WorkDeck 채널로 전환하면 크레딧으로 청구됩니다",
+  "turnCostUserPlan": "내 요금제 사용 중",
+  "modelPriceListPlan": "본인의 요금제 한도를 사용하므로 회당 금액이 표시되지 않습니다",
   "modelPriceListLocal": "참고용 공급사 USD 정가; 로컬 모델은 무료입니다",
   "modelPriceListUnknown": "공급사 USD 정가",
   "modelPriceLevelLegend": "어두울수록 비쌈: Economy, Standard, Premium, Flagship(혼합 가격 기준, 입력 80% + 출력 20%)",

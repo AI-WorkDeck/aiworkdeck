@@ -16,6 +16,14 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 - 前端设置与错误接线（PR 3）：`frontend/src/components/admin/OwnAiAccountsSection.vue` + `OwnAiAccountRow.vue`（挂在 `AdminPane.vue` 的 `ai` 分区；非桌面或 `/api/ai/own-account` 返回 404 时整块隐藏）、`frontend/src/utils/ownAiAccounts.js`（纯逻辑 + `AI_OWN_ACCOUNT:<provider>:<reason>` 解析 + 密钥脱敏）、`requireAccountCore.js` 放行 `OWN_ACCOUNT`、`useAgentStream.js` 与 `userMessage.js` **最先**识别 `AI_OWN_ACCOUNT`（排在官方余额不足之前，绝不弹官方充值或自动换账户）。密钥只在输入框存在，保存/取消/卸载立即清空，界面只显示「已保存」。
 - 测试一律用假 secretStore：`cd desktop && node --test tests/own-ai-accounts.test.js`；后端 `mvn test -Dtest=DesktopOwnAiControllerTest`；前端 `cd frontend && node --test tests/account/own-ai-accounts.test.mjs`。
 
+## ChatGPT 套餐与 Claude 套餐（桌面与前端，dev-board#2863，2026-12-26）
+
+- 只在桌面版，由 `desktop/main/own-ai/plan-programs.js`（查找官方程序 Codex / Claude Code、版本校验、隔离目录）、`plan-sign-in.js`（浏览器登录/取消/退出/状态查询，三态 `signed_in`/`signed_out`/`unknown`，查不到时保留原状态 `status_check_failed`）与 `plans-bridge.js`（向本机后端 `PUT /api/desktop/own-ai/plans` 交付 `{ command, env, batch, home, version, state }`，绝不含邮箱/套餐名/令牌，登录成功即使内容未变也强制补送，未变重查跳过）组成；移植自 Orca 的部分见根 `UPSTREAM.md` 第 7 节（未搬监护进程和 Windows 登录控制台窗口）。
+- 设置页 `OwnAiAccountsSection.vue` + `OwnAiAccountRow.vue` 在「官方 AI」下直接排两行（ChatGPT 套餐、Claude 套餐），只用平常话（禁止 `CLI`/`PATH`/`app-server`）。未装/版本低给官方安装/更新页白名单链接（`https://developers.openai.com/`、`https://code.claude.com/`）和「重新检查」（版本低附找到的位置）；登录先展开地区与去向/计费说明，登录中每 1 秒轮询 `ownAi.status()`，完成后不自动切换；退出正在使用的套餐须先选接替账户并切完再退出。
+- 套餐激活时「模型」卡附「自动补全」开关（默认关，`frontend/src/utils/planAutocompletePreference.js` 独立于官方/API 密钥偏好存储在 `awd_writing_preferences_<userId>.planEnabled`，由 `writingAssistanceHost.js` 与 `LibreOfficeEditor.vue` 跟随切账户联动）。
+- 错误优先识别 `AI_OWN_ACCOUNT:<provider>:<reason>[@<unixSec>]`（新增 `signed_out`/`usage_limit[@unixSec]`/`not_installed`/`outdated`/`broken`），排在官方 `balanceLow`/402/429 之前，绝不弹官方充值，Office 插件 `office-addin/taskpane/lib/ownAiError.js` 同步覆盖；套餐渠道（`priceDisplay.channel='plan'`）对话轮次显示「用你的套餐」并隐藏工具预选开关。
+- 测试一律用假程序与假服务器，不触碰真实 `codex`/`claude` 与 `~/.codex`/`~/.claude`：`cd desktop && node --test tests/own-ai-plan-*.test.js tests/own-ai-plans-*.test.js`；前端 `cd frontend && node --test tests/account/own-ai-plans.test.mjs`；Office 插件 `cd office-addin && node --test taskpane/lib/ownAiError.test.js`。
+
 ## 切站后的官方案件库与消息中心（dev-board#1657）
 
 `OfficialCloudService` 在调用时从 `SiteProfileService` 解析当前账户站点，不得缓存启动站点；显式自建地址仍优先。国际站派生 `https://case.workdeck.ai`，与大陆案件库独立，不得回落大陆；服务上线与客户端代码交付须分别验收（dev-board#1659）。消息中心连接阶段的案件库业务异常与网络异常须进入既有云端不可用状态，保留本地来源；账户变化守卫仍拒绝旧账户结果。回归见 `OfficialCloudServiceTest` 与 `MessageCenterGatewayTest`。

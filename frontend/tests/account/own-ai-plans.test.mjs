@@ -1,0 +1,664 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// Unit, security-hygiene, and real Vue component tests for ChatGPT Plan & Claude Plan
+// UI, error handling, and plan-scoped Autocomplete preference (dev-board#2863,
+// INTERFACE-PLANS.md §§4, 6, PLANS-DECISIONS.md #1–#2).
+// Run with: cd frontend && node --test tests/account/own-ai-plans.test.mjs
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { JSDOM } from 'jsdom'
+import { compileTemplate, parse as parseSfc } from 'vue/compiler-sfc'
+
+const sharedDom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>')
+globalThis.window = sharedDom.window
+globalThis.document = sharedDom.window.document
+globalThis.SVGElement = sharedDom.window.SVGElement
+globalThis.Element = sharedDom.window.Element
+globalThis.Node = sharedDom.window.Node
+const Vue = await import('vue')
+const { buildAgentStreamFactory } = await import('../_lib/agent-stream-factory.mjs')
+
+import {
+  ALL_OWN_AI_PROVIDERS,
+  OWN_AI_PLAN_PROVIDERS,
+  OWN_AI_PROVIDERS,
+  OWN_AI_ERROR_KEYS,
+  isPlanProvider,
+  ownAiPlanMeta,
+  formatPlanResetTime,
+  buildOwnAiRows,
+  removalReplacementTargets,
+  parseOwnAiError,
+  desktopCodeToErrorKey,
+  backendReasonToErrorKey,
+  isLoopbackBaseUrl,
+  normalizeBaseUrl,
+  validateOwnAiDraft,
+} from '../../src/utils/ownAiAccounts.js'
+import {
+  readWritingPreferences,
+  writeWritingPreferences,
+  isOwnAiPlanProvider,
+} from '../../src/utils/planAutocompletePreference.js'
+import { toUserMessage, ERROR_KEYS } from '../../src/utils/userMessage.js'
+import { normalizePriceDisplay } from '../../src/utils/modelPricing.js'
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const SRC = path.resolve(HERE, '../../src')
+const readSrc = (rel) => fs.readFileSync(path.join(SRC, rel), 'utf8')
+const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
+
+function compileSfcComponent(relPath, deps = {}) {
+  const source = readSrc(relPath)
+  const { descriptor } = parseSfc(source, { filename: relPath })
+  const tpl = compileTemplate({ source: descriptor.template.content, filename: relPath, id: relPath })
+  assert.deepEqual(tpl.errors, [], `template compile errors in ${relPath}`)
+  const renderBody = tpl.code
+    .replace(/^import \{([\s\S]*?)\} from "vue"$/m, 'const {$1} = Vue')
+    .replace(/import \{([\s\S]*?)\} from "vue"/g, 'const {$1} = Vue')
+    .replace(/\bas\b/g, ':')
+    .replace('export function render', 'function render')
+  const render = new Function('Vue', renderBody + '\nreturn render')(Vue)
+  const scriptSrc = descriptor.script.content
+    .replace(/^\s*import[\s\S]*?from\s+['"][^'"]+['"]\s*;?\s*$/gm, '')
+    .replace(/export\s+default\s+/, 'return ')
+  const comp = new Function(...Object.keys(deps), scriptSrc)(...Object.values(deps))
+  comp.render = render
+  return comp
+}
+
+// Load real zh-CN translations so UI assertions check actual plain-language copy
+const zhAdmin = new Function(readSrc('locales/zh-CN/admin.js').replace(/^\s*export\s+default\s*/m, 'return '))()
+const zhErrors = new Function(readSrc('locales/zh-CN/errors.js').replace(/^\s*export\s+default\s*/m, 'return '))()
+const zhCommon = new Function(readSrc('locales/zh-CN/common.js').replace(/^\s*export\s+default\s*/m, 'return '))()
+
+function translateZh(key, params = {}) {
+  const parts = String(key).split('.')
+  let cur = parts[0] === 'admin' ? zhAdmin : parts[0] === 'errors' ? zhErrors : parts[0] === 'common' ? zhCommon : null
+  for (let i = 1; cur && i < parts.length; i++) cur = cur[parts[i]]
+  if (typeof cur !== 'string') return key
+  return cur.replace(/\{(\w+)\}/g, (_, k) => (params && params[k] != null ? String(params[k]) : `{${k}}`))
+}
+
+function mountPlansSection({ host, getOwnAiAccount, setOwnAiActive, saveOwnAiModels, props = {}, t = translateZh }) {
+  const dom = sharedDom
+  const root = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(root)
+  const RowComp = compileSfcComponent('components/admin/OwnAiAccountRow.vue', {
+    DEFAULT_OLLAMA_BASE_URL: 'http://127.0.0.1:11434',
+    PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
+    desktopCodeToErrorKey,
+    formatPlanResetTime,
+    isLoopbackBaseUrl,
+    normalizeBaseUrl,
+    validateOwnAiDraft,
+  })
+  const AwdSelectStub = { name: 'AwdSelect', props: ['range', 'value', 'disabled'], template: '<div />' }
+  const AwdSwitchStub = {
+    name: 'AwdSwitch',
+    props: ['checked'],
+    emits: ['change'],
+    template: '<button type="button" class="stub-switch" :aria-checked="String(!!checked)" @click="$emit(\'change\', !checked)">{{ checked ? "ON" : "OFF" }}</button>',
+  }
+  const SectionComp = compileSfcComponent('components/admin/OwnAiAccountsSection.vue', {
+    host,
+    getOwnAiAccount,
+    setOwnAiActive,
+    saveOwnAiModels,
+    getCurrentUser: () => ({ id: 'lawyer-42' }),
+    AwdSelect: AwdSelectStub,
+    AwdSwitch: AwdSwitchStub,
+    OwnAiAccountRow: RowComp,
+    ALL_OWN_AI_PROVIDERS,
+    OWN_AI_PLAN_PROVIDERS,
+    OWN_AI_PROVIDERS,
+    PROVIDER_FIXED_NAMES: { deepseek: 'DeepSeek', claude: 'Claude', openai: 'OpenAI', openrouter: 'OpenRouter' },
+    backendReasonToErrorKey,
+    buildOwnAiRows,
+    desktopCodeToErrorKey,
+    isPlanProvider,
+    removalReplacementTargets,
+    readWritingPreferences,
+    writeWritingPreferences,
+  })
+  const app = Vue.createApp({
+    render() {
+      return Vue.h(SectionComp, { ref: 'sec', ...props }, {
+        'official-models': () => Vue.h('div', { class: 'official-slot' }, 'OFFICIAL'),
+      })
+    },
+  })
+  app.config.globalProperties.$t = t
+  app.config.warnHandler = () => {}
+  const vm = app.mount(root)
+  return {
+    app,
+    root,
+    sec: vm.$refs.sec,
+    cleanup() {
+      app.unmount()
+      root.remove()
+    },
+  }
+}
+
+// ---- 1. Pure plan row modeling, metadata, and replacement targets ----
+
+test('buildOwnAiRows places chatgpt-plan and claude-plan right after Official when desktopPlans is present', () => {
+  const rows = buildOwnAiRows({
+    desktopAccounts: { deepseek: { saved: true } },
+    desktopPlans: {
+      'chatgpt-plan': {
+        program: 'ok',
+        version: '0.120.0',
+        signedIn: true,
+        signingIn: false,
+        email: 'lawyer@firm.example',
+        planName: 'plus',
+        lastError: '',
+      },
+      'claude-plan': {
+        program: 'outdated',
+        version: '1.0.5',
+        programPath: '/opt/homebrew/bin/claude',
+        signedIn: false,
+        signingIn: false,
+        lastError: '',
+      },
+    },
+    backendAccounts: {
+      'chatgpt-plan': {
+        model: 'gpt-5.4',
+        auxModel: '',
+        askOnly: false,
+        models: [{ id: 'gpt-5.4', name: 'GPT-5.4', vision: true }],
+        usageLimited: true,
+        usageLimitResetAt: 1798650000,
+      },
+      'claude-plan': { model: 'claude-sonnet-4-6', auxModel: '', askOnly: false, models: [] },
+      deepseek: { model: 'deepseek-v4-pro', auxModel: '', askOnly: false, models: [] },
+    },
+    activeProvider: 'chatgpt-plan',
+    ready: true,
+    activeKnown: true,
+  })
+
+  assert.deepEqual(rows.map((r) => r.id), ['official', 'chatgpt-plan', 'claude-plan', ...OWN_AI_PROVIDERS])
+  const gpt = rows.find((r) => r.id === 'chatgpt-plan')
+  assert.equal(gpt.isPlan, true)
+  assert.equal(gpt.active, true)
+  assert.equal(gpt.signedIn, true)
+  assert.equal(gpt.email, 'lawyer@firm.example')
+  assert.equal(gpt.planName, 'plus')
+  assert.equal(gpt.programName, 'Codex')
+  assert.equal(gpt.installUrl, 'https://developers.openai.com/codex/cli')
+  assert.equal(gpt.regionRestricted, true)
+  assert.equal(gpt.usageLimited, true)
+  assert.equal(gpt.usageLimitResetAt, 1798650000)
+
+  const claude = rows.find((r) => r.id === 'claude-plan')
+  assert.equal(claude.isPlan, true)
+  assert.equal(claude.program, 'outdated')
+  assert.equal(claude.programPath, '/opt/homebrew/bin/claude')
+  assert.equal(claude.minVersion, '2.1.355')
+  assert.equal(claude.canSwitch, false)
+  assert.equal(claude.installUrl, 'https://code.claude.com/docs/en/setup')
+
+  // Signed-in ready plans are offered as replacement targets when removing another active provider
+  const targets = removalReplacementTargets({
+    desktopAccounts: { deepseek: { saved: true } },
+    desktopPlans: {
+      'chatgpt-plan': { program: 'ok', signedIn: true, signingIn: false },
+      'claude-plan': { program: 'not_installed', signedIn: false, signingIn: false },
+    },
+    backendAccounts: {},
+    removingProvider: 'deepseek',
+  })
+  assert.deepEqual(targets, [
+    { provider: null, id: 'official' },
+    { provider: 'chatgpt-plan', id: 'chatgpt-plan' },
+  ])
+})
+
+test('isPlanProvider, ownAiPlanMeta, and desktopCodeToErrorKey cover all plan states', () => {
+  assert.equal(isPlanProvider('chatgpt-plan'), true)
+  assert.equal(isPlanProvider('claude-plan'), true)
+  assert.equal(isPlanProvider('openai'), false)
+  assert.equal(ownAiPlanMeta('chatgpt-plan').programName, 'Codex')
+  assert.equal(ownAiPlanMeta('claude-plan').programName, 'Claude Code')
+  assert.equal(ownAiPlanMeta('deepseek'), null)
+
+  for (const code of ['not_installed', 'outdated', 'broken', 'signed_out', 'sign_in_failed', 'sign_in_timeout', 'status_check_failed', 'busy']) {
+    assert.match(desktopCodeToErrorKey(code), /^admin\.ownAi\.errPlan/)
+  }
+  for (const reason of ['signed_out', 'not_installed', 'outdated', 'broken']) {
+    assert.match(backendReasonToErrorKey(reason), /^admin\.ownAi\.errPlan/)
+  }
+})
+
+// ---- 2. Settings UI: all plan states, plain copy, sign-in polling, no auto-switch, active sign-out ----
+
+test('Plan rows render plain zh-CN copy with zero banned jargon across not_installed, outdated, broken, signingIn, signedIn, usageLimited', async () => {
+  const openedUrls = []
+  let recheckCalls = 0
+  globalThis.uni = { showToast: () => {}, $emit: () => {} }
+  const planState = {
+    'chatgpt-plan': { program: 'not_installed', signedIn: false, signingIn: false, lastError: '' },
+    'claude-plan': { program: 'outdated', version: '1.2.3', programPath: '/usr/local/bin/claude', signedIn: false, signingIn: false, lastError: '' },
+  }
+  const m = mountPlansSection({
+    host: {
+      shell: { openExternal: (u) => openedUrls.push(u) },
+      ownAi: {
+        status: async () => ({ ok: true, accounts: {}, plans: structuredClone(planState), legacy: 'none', delivered: true }),
+        planRecheck: async (p) => { recheckCalls++; return { ok: true, plans: structuredClone(planState) } },
+      },
+    },
+    getOwnAiAccount: async () => ({ active: null, ready: true, accounts: {} }),
+    setOwnAiActive: async (p) => ({ active: p, ready: true, accounts: {} }),
+    saveOwnAiModels: async () => ({ active: null, ready: true, accounts: {} }),
+  })
+  try {
+    await tick(15)
+    await Vue.nextTick()
+
+    const fullText = m.root.textContent
+    assert.ok(fullText.includes('ChatGPT 套餐'))
+    assert.ok(fullText.includes('Claude 套餐'))
+    assert.ok(fullText.includes('未安装官方程序'))
+    assert.ok(fullText.includes('官方安装页'))
+    assert.ok(fullText.includes('重新检查'))
+    assert.ok(fullText.includes('/usr/local/bin/claude'), 'outdated guide must show found path')
+    assert.doesNotMatch(fullText, /\b(CLI|PATH|app-server)\b/, 'Settings UI must never contain jargon CLI/PATH/app-server')
+
+    // Click official install page link -> allowlisted URL opened
+    const installBtn = m.root.querySelector('[data-own-ai-provider="chatgpt-plan"] [data-own-ai-action="plan-install-link"]')
+    installBtn.dispatchEvent(new sharedDom.window.Event('tap', { bubbles: true }))
+    await Vue.nextTick()
+    assert.deepEqual(openedUrls, ['https://developers.openai.com/codex/cli'])
+
+    // Click recheck -> invokes host.ownAi.planRecheck
+    const recheckBtn = m.root.querySelector('[data-own-ai-provider="chatgpt-plan"] [data-own-ai-action="plan-recheck"]')
+    recheckBtn.dispatchEvent(new sharedDom.window.Event('tap', { bubbles: true }))
+    await tick(15)
+    assert.equal(recheckCalls, 1)
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Plan sign-in opens disclosure, polls every planPollIntervalMs, stops when signed in, and NEVER auto-switches', async () => {
+  const events = []
+  let statusCalls = 0
+  let signInCalls = 0
+  globalThis.uni = { showToast: () => {}, $emit: (ev) => events.push(ev) }
+
+  const planState = {
+    'chatgpt-plan': { program: 'ok', version: '0.120.0', signedIn: false, signingIn: false, lastError: '' },
+    'claude-plan': { program: 'not_installed', signedIn: false, signingIn: false, lastError: '' },
+  }
+
+  const m = mountPlansSection({
+    host: {
+      ownAi: {
+        status: async () => {
+          statusCalls++
+          if (planState['chatgpt-plan'].signingIn && statusCalls >= 4) {
+            planState['chatgpt-plan'] = {
+              program: 'ok',
+              version: '0.120.0',
+              signedIn: true,
+              signingIn: false,
+              email: 'test-lawyer@example.com',
+              planName: 'pro',
+              lastError: '',
+            }
+          }
+          return { ok: true, accounts: {}, plans: structuredClone(planState), legacy: 'none', delivered: true }
+        },
+        planSignIn: async (p) => {
+          signInCalls++
+          planState[p].signingIn = true
+          return { ok: true, plans: structuredClone(planState) }
+        },
+        planCancelSignIn: async (p) => {
+          planState[p].signingIn = false
+          return { ok: true, plans: structuredClone(planState) }
+        },
+      },
+    },
+    getOwnAiAccount: async () => ({ active: null, ready: true, accounts: {} }),
+    setOwnAiActive: async (p) => ({ active: p, ready: true, accounts: {} }),
+    saveOwnAiModels: async () => ({ active: null, ready: true, accounts: {} }),
+    props: { planPollIntervalMs: 15, pollIntervalMs: 60000 },
+  })
+  try {
+    await tick(15)
+    await Vue.nextTick()
+
+    // Click Sign In -> opens disclosure panel first (does NOT start browser sign-in yet)
+    const openBtn = m.root.querySelector('[data-own-ai-provider="chatgpt-plan"] [data-own-ai-action="plan-open-signin"]')
+    openBtn.dispatchEvent(new sharedDom.window.Event('tap', { bubbles: true }))
+    await Vue.nextTick()
+    assert.equal(signInCalls, 0)
+    const editorText = m.root.querySelector('[data-own-ai-provider="chatgpt-plan"] .own-ai-editor').textContent
+    assert.match(editorText, /中国大陆/)
+    assert.match(editorText, /OpenAI/)
+    assert.match(editorText, /不收取模型费用/)
+
+    // Click "Sign in in browser" -> calls planSignIn and polls until signedIn=true
+    const startBtn = m.root.querySelector('[data-own-ai-provider="chatgpt-plan"] [data-own-ai-action="plan-start-signin"]')
+    startBtn.dispatchEvent(new sharedDom.window.Event('tap', { bubbles: true }))
+    await tick(15)
+    await Vue.nextTick()
+    assert.equal(signInCalls, 1)
+    assert.equal(m.sec.anyPlanSigningIn, true)
+
+    // Wait for polling to observe signedIn=true
+    await tick(120)
+    await Vue.nextTick()
+    assert.equal(m.sec.anyPlanSigningIn, false)
+    assert.equal(m.sec.activeProvider, null, 'completing sign-in must NEVER auto-switch active account')
+    const gptRowText = m.root.querySelector('[data-own-ai-provider="chatgpt-plan"]').textContent
+    assert.ok(gptRowText.includes('test-lawyer@example.com'))
+    assert.ok(gptRowText.includes('Pro'))
+
+    // Confirm polling stopped after sign-in finished
+    const callsAfterDone = statusCalls
+    await tick(60)
+    assert.equal(statusCalls, callsAfterDone, 'plan sign-in polling must stop once signedIn=true')
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+test('Active plan sign-out switches active first, emits awd:ai-config-changed, then calls planSignOut; partial failure explains both accounts', async () => {
+  const calls = []
+  const events = []
+  globalThis.uni = { showToast: () => {}, $emit: (ev) => events.push(ev) }
+  let active = 'chatgpt-plan'
+  let failSignOut = false
+  const planState = {
+    'chatgpt-plan': { program: 'ok', version: '0.120.0', signedIn: true, signingIn: false, email: 'a@b.example', planName: 'plus', lastError: '' },
+    'claude-plan': { program: 'ok', version: '2.1.0', signedIn: false, signingIn: false, lastError: '' },
+  }
+
+  const m = mountPlansSection({
+    host: {
+      ownAi: {
+        status: async () => ({ ok: true, accounts: { deepseek: { saved: true } }, plans: structuredClone(planState), legacy: 'none', delivered: true }),
+        planSignOut: async (p) => {
+          calls.push(`ipc:planSignOut:${p}`)
+          if (failSignOut) return { ok: false, code: 'sign_in_failed' }
+          planState[p].signedIn = false
+          return { ok: true, plans: structuredClone(planState) }
+        },
+      },
+    },
+    getOwnAiAccount: async () => ({
+      active,
+      ready: true,
+      accounts: {
+        'chatgpt-plan': { model: 'gpt-5.4', auxModel: '', models: [{ id: 'gpt-5.4', name: 'GPT-5.4', vision: true }] },
+        deepseek: { model: 'deepseek-v4-pro', auxModel: '', models: [] },
+      },
+    }),
+    setOwnAiActive: async (p) => {
+      calls.push(`http:active:${p ?? 'official'}`)
+      active = p || null
+      return { active, ready: true, accounts: {} }
+    },
+    saveOwnAiModels: async () => ({ active, ready: true, accounts: {} }),
+  })
+  try {
+    await tick(15)
+    await Vue.nextTick()
+
+    // Happy path: active plan sign-out switches first, then signs out
+    await m.sec.onRemoveProvider({ provider: 'chatgpt-plan', switchTo: 'deepseek' })
+    assert.deepEqual(calls, ['http:active:deepseek', 'ipc:planSignOut:chatgpt-plan'])
+    assert.ok(events.includes('awd:ai-config-changed'))
+
+    // Partial failure: switch succeeds, planSignOut fails -> errPlanSignOutPartial naming both accounts
+    calls.length = 0
+    active = 'chatgpt-plan'
+    planState['chatgpt-plan'].signedIn = true
+    failSignOut = true
+    await m.sec.onRemoveProvider({ provider: 'chatgpt-plan', switchTo: null })
+    assert.deepEqual(calls, ['http:active:official', 'ipc:planSignOut:chatgpt-plan'])
+    assert.ok(m.sec.sectionError.includes('官方 AI') && m.sec.sectionError.includes('ChatGPT 套餐'))
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+// ---- 3. PLANS-DECISIONS #1: Plan-scoped Autocomplete switch (default OFF, isolated from Official/API-key) ----
+
+test('planAutocompletePreference defaults planEnabled=false while keeping Official/API-key enabled=true and separate', () => {
+  const store = new Map()
+  const storage = {
+    get: (k) => (store.has(k) ? store.get(k) : null),
+    set: (k, v) => store.set(k, v),
+  }
+
+  assert.equal(isOwnAiPlanProvider('chatgpt-plan'), true)
+  assert.equal(isOwnAiPlanProvider('claude-plan'), true)
+  assert.equal(isOwnAiPlanProvider('deepseek'), false)
+  assert.equal(isOwnAiPlanProvider(null), false)
+
+  // Fresh user: Official/API-key ON, Plan OFF
+  const initialStd = readWritingPreferences(storage, 'u-100', { isPlan: false })
+  const initialPlan = readWritingPreferences(storage, 'u-100', { isPlan: true })
+  assert.equal(initialStd.enabled, true)
+  assert.equal(initialPlan.enabled, false)
+  assert.equal(initialPlan.planEnabled, false)
+  assert.equal(initialPlan.standardEnabled, true)
+
+  // Turn ON plan autocomplete -> Official preference stays untouched
+  writeWritingPreferences(storage, 'u-100', { planEnabled: true }, { isPlan: true })
+  const afterPlanOn = readWritingPreferences(storage, 'u-100', { isPlan: true })
+  assert.equal(afterPlanOn.enabled, true)
+  assert.equal(afterPlanOn.planEnabled, true)
+  assert.equal(afterPlanOn.standardEnabled, true)
+
+  // Turn OFF Official autocomplete -> Plan preference stays untouched
+  writeWritingPreferences(storage, 'u-100', { enabled: false }, { isPlan: false })
+  const stdAfter = readWritingPreferences(storage, 'u-100', { isPlan: false })
+  const planAfter = readWritingPreferences(storage, 'u-100', { isPlan: true })
+  assert.equal(stdAfter.enabled, false)
+  assert.equal(planAfter.enabled, true)
+  assert.equal(planAfter.planEnabled, true)
+})
+
+test('OwnAiAccountsSection shows Autocomplete switch in Models card ONLY when a plan is active, default OFF, persists planEnabled', async () => {
+  const store = new Map()
+  const events = []
+  globalThis.uni = {
+    showToast: () => {},
+    $emit: (ev) => events.push(ev),
+    getStorageSync: (k) => (store.has(k) ? store.get(k) : null),
+    setStorageSync: (k, v) => store.set(k, v),
+  }
+
+  let active = 'chatgpt-plan'
+  const m = mountPlansSection({
+    host: {
+      ownAi: {
+        status: async () => ({
+          ok: true,
+          accounts: { deepseek: { saved: true } },
+          plans: {
+            'chatgpt-plan': { program: 'ok', version: '0.120.0', signedIn: true, signingIn: false },
+            'claude-plan': { program: 'not_installed', signedIn: false, signingIn: false },
+          },
+          legacy: 'none',
+          delivered: true,
+        }),
+      },
+    },
+    getOwnAiAccount: async () => ({
+      active,
+      ready: true,
+      accounts: {
+        'chatgpt-plan': { model: 'gpt-5.4', auxModel: '', models: [{ id: 'gpt-5.4', name: 'GPT-5.4', vision: true }] },
+        deepseek: { model: 'deepseek-v4-pro', auxModel: '', models: [{ id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', vision: false }] },
+      },
+    }),
+    setOwnAiActive: async (p) => { active = p || null; return { active, ready: true, accounts: {
+      'chatgpt-plan': { model: 'gpt-5.4', auxModel: '', models: [{ id: 'gpt-5.4', name: 'GPT-5.4', vision: true }] },
+      deepseek: { model: 'deepseek-v4-pro', auxModel: '', models: [{ id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro', vision: false }] },
+    } } },
+    saveOwnAiModels: async () => ({ active, ready: true, accounts: {} }),
+  })
+  try {
+    await tick(15)
+    await Vue.nextTick()
+
+    const autoRow = m.root.querySelector('[data-own-ai-plan-autocomplete]')
+    assert.ok(autoRow, 'Autocomplete switch row must appear when a plan is active')
+    assert.match(autoRow.textContent, /自动补全/)
+    assert.match(autoRow.textContent, /每次停笔都会占用套餐额度/)
+    const sw = autoRow.querySelector('.stub-switch')
+    assert.equal(sw.getAttribute('aria-checked'), 'false', 'plan autocomplete must default to OFF')
+
+    // Toggle ON -> persists planEnabled=true and broadcasts awd:writing-preferences-changed
+    sw.click()
+    await Vue.nextTick()
+    assert.equal(sw.getAttribute('aria-checked'), 'true')
+    const memStorage = { get: (k) => store.get(k), set: (k, v) => store.set(k, v) }
+    assert.equal(readWritingPreferences(memStorage, 'lawyer-42', { isPlan: true }).planEnabled, true)
+    assert.equal(readWritingPreferences(memStorage, 'lawyer-42', { isPlan: false }).enabled, true)
+    assert.ok(events.includes('awd:writing-preferences-changed'))
+
+    // Switch to DeepSeek (API key) -> plan autocomplete switch disappears
+    await m.sec.onSwitchProvider('deepseek')
+    await Vue.nextTick()
+    assert.equal(m.root.querySelector('[data-own-ai-plan-autocomplete]'), null)
+  } finally {
+    m.cleanup()
+    delete globalThis.uni
+  }
+})
+
+// ---- 4. Item 5: Plan error parsing, SSE priority, AwdInlineError install link, modelPricing & Chat UI ----
+
+test('Plan errors (signed_out, usage_limit[@unixSec], not_installed, outdated, broken) beat official balanceLow/402/429 and never trigger Top Up or leak secrets/emails', () => {
+  const secretEmail = 'confidential-lawyer@firm.example'
+  const secretToken = 'eyJhbGciOiJSUzI1NiJ9.secret-jwt-payload.signature'
+  const cases = [
+    ['chatgpt-plan', 'signed_out', 'ownAiPlanSignedOut', 'ChatGPT 套餐', 'openAiSettings', 'switchAccount', ''],
+    ['claude-plan', 'signed_out', 'ownAiPlanSignedOut', 'Claude 套餐', 'openAiSettings', 'switchAccount', ''],
+    ['chatgpt-plan', 'usage_limit', 'ownAiPlanUsageLimit', 'ChatGPT 套餐', 'retry', 'switchAccount', ''],
+    ['claude-plan', 'usage_limit@1798650000', 'ownAiPlanUsageLimitUntil', 'Claude 套餐', 'retry', 'switchAccount', ''],
+    ['chatgpt-plan', 'not_installed', 'ownAiPlanNotInstalled', 'ChatGPT 套餐', 'openAiSettings', 'switchAccount', 'https://developers.openai.com/codex/cli'],
+    ['claude-plan', 'outdated', 'ownAiPlanOutdated', 'Claude 套餐', 'openAiSettings', 'switchAccount', 'https://code.claude.com/docs/en/setup'],
+    ['chatgpt-plan', 'broken', 'ownAiPlanBroken', 'ChatGPT 套餐', 'openAiSettings', 'switchAccount', 'https://developers.openai.com/codex/cli'],
+  ]
+
+  for (const [provider, reasonRaw, expectedKey, expectedProvider, expectedAction, expectedSecondary, expectedUrl] of cases) {
+    const raw = `Stream Error: AI_OWN_ACCOUNT:${provider}:${reasonRaw}: ${secretEmail} Bearer ${secretToken} [AI_NOTICE:balanceLow]`
+    const parsed = parseOwnAiError(raw)
+    assert.ok(parsed, raw)
+    const msg = toUserMessage(raw, { translate: translateZh })
+    assert.equal(msg.key, expectedKey, raw)
+    assert.ok(ERROR_KEYS.includes(msg.key))
+    assert.ok(OWN_AI_ERROR_KEYS.includes(msg.key))
+    assert.equal(msg.params.provider, expectedProvider, raw)
+    assert.equal(msg.action, expectedAction, raw)
+    assert.equal(msg.secondaryAction, expectedSecondary, raw)
+    assert.notEqual(msg.action, 'topUp', 'plan error must NEVER trigger official Top Up')
+    assert.equal(msg.installUrl || '', expectedUrl)
+    assert.ok(!msg.detail.includes(secretToken), 'JWT/Bearer token must be redacted from detail')
+    if (reasonRaw.includes('@')) {
+      assert.ok(msg.params.resetAt && !msg.params.resetAt.includes('1798650000'), 'resetAt must be formatted human time')
+    }
+    const rendered = translateZh('errors.' + msg.key, msg.params)
+    assert.doesNotMatch(rendered, /\b(CLI|PATH|app-server)\b/, `rendered error must avoid jargon: ${rendered}`)
+    assert.ok(!rendered.includes(secretEmail), 'user-facing error message must never include email')
+  }
+})
+
+test('useAgentStream handles SSE error for AI_OWN_ACCOUNT:chatgpt-plan:usage_limit@1798650000 before official quota/402/429', () => {
+  const stream = buildAgentStreamFactory({
+    expose: 'handleEvent, currentAssistantBubble, bubbles',
+    t: translateZh,
+  })
+  const bubble = Vue.reactive({ id: 'p1', role: 'assistant', content: '', status: 'streaming', thinking: { status: 'idle', content: '' }, processes: [], errorNotice: null })
+  stream.bubbles.value.push(bubble)
+  stream.currentAssistantBubble.value = bubble
+
+  stream.handleEvent('error', JSON.stringify({
+    code: 429,
+    reason: 'no_credits',
+    message: 'Stream Error: AI_OWN_ACCOUNT:chatgpt-plan:usage_limit@1798650000: quota exceeded [AI_NOTICE:balanceLow]',
+  }))
+  assert.ok(bubble.errorNotice)
+  assert.equal(bubble.errorNotice.key, 'ownAiPlanUsageLimitUntil')
+  assert.equal(bubble.errorNotice.params.provider, 'ChatGPT 套餐')
+  assert.ok(bubble.errorNotice.params.resetAt)
+  assert.equal(bubble.errorNotice.action, 'retry')
+  assert.equal(bubble.errorNotice.secondaryAction, 'switchAccount')
+  assert.notEqual(bubble.errorNotice.action, 'topUp')
+})
+
+test('AwdInlineError renders official install link ONLY for allowlisted URLs and opens via host.shell.openExternal', async () => {
+  const root = sharedDom.window.document.createElement('div')
+  sharedDom.window.document.body.appendChild(root)
+  const opened = []
+  const InlineErr = compileSfcComponent('components/AwdInlineError.vue', {
+    toUserMessage,
+    host: { shell: { openExternal: (u) => opened.push(u) } },
+  })
+  const errObj = toUserMessage('Stream Error: AI_OWN_ACCOUNT:claude-plan:not_installed: missing', { translate: translateZh })
+  const app = Vue.createApp({ render() { return Vue.h(InlineErr, { error: errObj }) } })
+  app.config.globalProperties.$t = translateZh
+  app.config.warnHandler = () => {}
+  app.mount(root)
+  await Vue.nextTick()
+
+  const linkBtn = root.querySelector('[role="link"]')
+  assert.ok(linkBtn, 'must render Official install page link button')
+  assert.equal(linkBtn.textContent.trim(), '官方安装页')
+  linkBtn.dispatchEvent(new sharedDom.window.Event('tap', { bubbles: true }))
+  assert.deepEqual(opened, ['https://code.claude.com/docs/en/setup'])
+  app.unmount()
+
+  // Untrusted URL must NOT render a link button
+  const badApp = Vue.createApp({
+    render() {
+      return Vue.h(InlineErr, {
+        error: { key: 'ownAiPlanNotInstalled', action: 'openAiSettings', secondaryAction: 'switchAccount', detail: '', params: {}, installUrl: 'https://evil.example/phish' },
+      })
+    },
+  })
+  badApp.config.globalProperties.$t = translateZh
+  badApp.config.warnHandler = () => {}
+  badApp.mount(root)
+  await Vue.nextTick()
+  assert.equal(root.querySelector('[role="link"]'), null, 'non-allowlisted installUrl must never render a link')
+  badApp.unmount()
+  root.remove()
+})
+
+test('modelPricing normalizes channel=plan and ChatInterface/ChatMoreMenu hide DecisionAssist & show user-plan cost copy', () => {
+  const norm = normalizePriceDisplay({ channel: 'plan', basis: 'list', currency: 'USD', factor: 1 })
+  assert.equal(norm.channel, 'plan')
+  assert.equal(norm.basis, 'list')
+
+  const chatSrc = readSrc('components/ChatInterface.vue')
+  assert.match(chatSrc, /isOwnPlanAccount/)
+  assert.match(chatSrc, /hideDecisionAssist/)
+  assert.match(chatSrc, /turnCostUserPlan/)
+  assert.match(chatSrc, /channel === 'byok' \|\| [^;\n]*channel === 'plan'/)
+
+  const moreSrc = readSrc('components/chat/ChatMoreMenu.vue')
+  assert.match(moreSrc, /hideDecisionAssist/)
+})

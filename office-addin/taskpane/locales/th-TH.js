@@ -551,4 +551,12 @@ export default {
   "ownAiModelUnavailable": "{provider} ไม่สามารถใช้โมเดลที่เลือกได้ในขณะนี้ โปรดเปลี่ยนโมเดลแล้วลองอีกครั้ง",
   "ownAiRefused": "{provider} ปฏิเสธที่จะตอบคำขอนี้ คุณสามารถปรับคำถามแล้วลองอีกครั้ง หรือเปลี่ยนบัญชี",
   "ownAiOther": "{provider} ไม่สามารถตอบคำขอนี้ให้เสร็จสมบูรณ์ได้ในขณะนี้ โปรดลองอีกครั้งหรือเปลี่ยนบัญชี"
-}
+,
+  "ownAiProviderChatgptPlan": "แพ็กเกจ ChatGPT",
+  "ownAiProviderClaudePlan": "แพ็กเกจ Claude",
+  "ownAiPlanSignedOut": "การลงชื่อเข้าใช้ {provider} หมดอายุแล้ว โปรดเปิด AI WorkDeck บนเดสก์ท็อปเพื่อลงชื่อเข้าใช้อีกครั้ง หรือเปลี่ยนบัญชี",
+  "ownAiPlanUsageLimit": "โควตาของ {provider} เต็มแล้ว AI ทางการจะไม่ทำงานแทนโดยอัตโนมัติ โปรดลองใหม่ภายหลังหรือเปลี่ยนบัญชี",
+  "ownAiPlanUsageLimitUntil": "โควตาของ {provider} เต็มแล้ว คาดว่าจะรีเซ็ตประมาณ {resetAt} AI ทางการจะไม่ทำงานแทนโดยอัตโนมัติ โปรดลองใหม่ภายหลังหรือเปลี่ยนบัญชี",
+  "ownAiPlanNotInstalled": "ไม่พบโปรแกรมทางการ {program} ที่จำเป็นสำหรับ {provider} โปรดติดตั้งจากหน้าทางการ: {installUrl}",
+  "ownAiPlanOutdated": "โปรแกรม {program} บนเครื่องนี้เก่าเกินไปสำหรับ {provider} โปรดอัปเดตจากหน้าทางการ: {installUrl}",
+  "ownAiPlanBroken": "เปิดโปรแกรมทางการ {program} ไม่ได้ (มักขาด Node) จึงใช้งาน {provider} ไม่ได้ โปรดดูหน้าติดตั้งทางการ: {installUrl}",}

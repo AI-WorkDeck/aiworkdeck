@@ -551,4 +551,12 @@ export default {
   "ownAiModelUnavailable": "選択したモデルは現在 {provider} で利用できません。別のモデルに切り替えて再試行してください。",
   "ownAiRefused": "{provider} が回答を拒否しました。質問を調整して再試行するか、別のアカウントに切り替えてください。",
   "ownAiOther": "{provider} が回答を完了できませんでした。再試行するか、別のアカウントに切り替えてください。"
-}
+,
+  "ownAiProviderChatgptPlan": "ChatGPT プラン",
+  "ownAiProviderClaudePlan": "Claude プラン",
+  "ownAiPlanSignedOut": "{provider} のログインが失効しました。AI WorkDeck デスクトップ版で再ログインするか、アカウントを切り替えてください。",
+  "ownAiPlanUsageLimit": "{provider} の利用上限に達しました。公式 AI へ自動で切り替わることはありません。しばらく待つかアカウントを切り替えてください。",
+  "ownAiPlanUsageLimitUntil": "{provider} の利用上限に達しました（{resetAt} 頃に回復予定）。公式 AI へ自動で切り替わることはありません。しばらく待つかアカウントを切り替えてください。",
+  "ownAiPlanNotInstalled": "{provider} に必要な公式 {program} プログラムが見つかりません。公式インストールページから導入してください：{installUrl}",
+  "ownAiPlanOutdated": "このパソコンの {program} はバージョンが古く {provider} を利用できません。公式ページから更新してください：{installUrl}",
+  "ownAiPlanBroken": "公式 {program} プログラムを起動できないため（Node 実行環境の不足など）、{provider} を利用できません。公式インストールページを確認してください：{installUrl}",}

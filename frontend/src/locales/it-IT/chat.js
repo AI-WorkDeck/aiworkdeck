@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "aggiornato il {date}",
   "modelPriceListPlatform": "Prezzo di listino del fornitore in USD; gli addebiti effettivi vengono scalati in Credits (tariffa di fatturazione dell'account non disponibile)",
   "modelPriceListByok": "Prezzo di listino del fornitore in USD: questa macchina utilizza ancora la configurazione legacy con chiave propria, con fatturazione diretta sul tuo account OpenRouter; torna al canale ufficiale AI WorkDeck per essere addebitato in Credits",
+  "turnCostUserPlan": "Con il tuo piano",
+  "modelPriceListPlan": "Utilizza la quota del tuo piano; non viene mostrato il costo per singola richiesta",
   "modelPriceListLocal": "Prezzo di listino del fornitore in USD a titolo indicativo; i modelli locali sono gratuiti",
   "modelPriceListUnknown": "Prezzo di listino del fornitore in USD",
   "modelPriceLevelLegend": "Più scuro significa più costoso: Economy, Standard, Premium, Flagship (per prezzo complessivo, 80% input + 20% output)",

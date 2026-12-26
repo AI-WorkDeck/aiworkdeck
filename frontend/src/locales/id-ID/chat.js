@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "diperbarui {date}",
   "modelPriceListPlatform": "Harga daftar USD vendor; penagihan sebenarnya dipotong dari Kredit (tarif penagihan akun tidak tersedia)",
   "modelPriceListByok": "Harga daftar USD vendor: mesin ini masih menggunakan pengaturan kunci pribadi lama, ditagih langsung ke akun OpenRouter Anda; beralih kembali ke saluran resmi AI WorkDeck untuk ditagih dalam Kredit",
+  "turnCostUserPlan": "Memakai paket Anda",
+  "modelPriceListPlan": "Memakai kuota paket Anda sendiri; biaya per permintaan tidak ditampilkan",
   "modelPriceListLocal": "Harga daftar USD vendor untuk referensi; model lokal gratis",
   "modelPriceListUnknown": "Harga daftar USD vendor",
   "modelPriceLevelLegend": "Semakin gelap semakin mahal: Economy, Standard, Premium, Flagship (berdasarkan harga campuran, 80% input + 20% output)",

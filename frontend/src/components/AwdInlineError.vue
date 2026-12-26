@@ -13,6 +13,8 @@
         @tap.stop="onAction" @keydown.enter.prevent="onAction">{{ $t('errors.actions.' + message.action) }}</view>
       <view v-if="showSecondaryAction" class="awd-inline-error-btn" role="button" tabindex="0"
         @tap.stop="onSecondaryAction" @keydown.enter.prevent="onSecondaryAction">{{ $t('errors.actions.' + message.secondaryAction) }}</view>
+      <view v-if="safeInstallUrl" class="awd-inline-error-btn" role="link" tabindex="0"
+        @tap.stop="openInstallUrl" @keydown.enter.prevent="openInstallUrl">{{ $t('errors.actions.openInstallPage') }}</view>
       <view v-if="message.detail" class="awd-inline-error-btn" role="button" tabindex="0" :aria-expanded="detailsOpen"
         @tap.stop="detailsOpen = !detailsOpen" @keydown.enter.prevent="detailsOpen = !detailsOpen">{{ $t(detailsOpen ? 'errors.actions.hideDetails' : 'errors.actions.details') }}</view>
     </view>
@@ -22,6 +24,12 @@
 
 <script>
 import { toUserMessage } from '@/utils/userMessage.js'
+import { host } from '@/services/host.js'
+
+const ALLOWED_INSTALL_PREFIXES = [
+  'https://developers.openai.com/',
+  'https://code.claude.com/',
+]
 
 export default {
   name: 'AwdInlineError',
@@ -57,8 +65,22 @@ export default {
     showSecondaryAction() {
       return this.actionable && !!this.message.secondaryAction && this.message.secondaryAction !== this.message.action
     },
+    safeInstallUrl() {
+      const url = this.message && typeof this.message.installUrl === 'string' ? this.message.installUrl : ''
+      return ALLOWED_INSTALL_PREFIXES.some((p) => url.startsWith(p)) ? url : ''
+    },
   },
   methods: {
+    openInstallUrl() {
+      if (!this.safeInstallUrl) return
+      try {
+        if (host.shell && typeof host.shell.openExternal === 'function') {
+          host.shell.openExternal(this.safeInstallUrl)
+        } else if (typeof window !== 'undefined' && typeof window.open === 'function') {
+          window.open(this.safeInstallUrl, '_blank', 'noopener,noreferrer')
+        }
+      } catch (_) { /* ignore */ }
+    },
     dispatchAction(a) {
       this.$emit('action', a)
       if (a === 'signIn') this.$emit('sign-in')

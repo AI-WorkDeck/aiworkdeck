@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "bijgewerkt op {date}",
   "modelPriceListPlatform": "USD-adviesprijs leverancier; werkelijke kosten worden in Credits afgeschreven (factureringstarief account niet beschikbaar)",
   "modelPriceListByok": "USD-adviesprijs leverancier: dit apparaat gebruikt nog de oude eigen-sleutelinstelling, rechtstreeks gefactureerd via uw eigen OpenRouter-account; schakel terug naar het officiële AI WorkDeck-kanaal om in Credits af te rekenen",
+  "turnCostUserPlan": "Via uw abonnement",
+  "modelPriceListPlan": "Gebruikt uw eigen abonnementslimiet; prijzen per verzoek worden niet getoond",
   "modelPriceListLocal": "USD-adviesprijs leverancier ter referentie; lokale modellen zijn gratis",
   "modelPriceListUnknown": "USD-adviesprijs leverancier",
   "modelPriceLevelLegend": "Donkerder betekent duurder: Economisch, Standaard, Premium, Vlaggenschip (op basis van gemengde prijs, 80% invoer + 20% uitvoer)",

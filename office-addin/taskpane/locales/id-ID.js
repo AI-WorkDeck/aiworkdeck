@@ -551,4 +551,12 @@ export default {
   "ownAiModelUnavailable": "{provider} sedang tidak dapat menggunakan model yang dipilih. Ganti ke model lain lalu coba lagi.",
   "ownAiRefused": "{provider} menolak menjawab permintaan ini. Sesuaikan pertanyaan Anda lalu coba lagi, atau ganti akun.",
   "ownAiOther": "{provider} belum dapat menyelesaikan jawaban ini. Coba lagi atau ganti akun."
-}
+,
+  "ownAiProviderChatgptPlan": "Paket ChatGPT",
+  "ownAiProviderClaudePlan": "Paket Claude",
+  "ownAiPlanSignedOut": "Sesi masuk {provider} berakhir. Buka AI WorkDeck desktop untuk masuk kembali atau ganti akun.",
+  "ownAiPlanUsageLimit": "Kuota {provider} telah habis. AI resmi tidak akan mengambil alih otomatis; coba lagi nanti atau ganti akun.",
+  "ownAiPlanUsageLimitUntil": "Kuota {provider} telah habis dan diperkirakan pulih sekitar {resetAt}. AI resmi tidak akan mengambil alih otomatis; coba lagi nanti atau ganti akun.",
+  "ownAiPlanNotInstalled": "Program resmi {program} untuk {provider} tidak ditemukan. Pasang dari halaman resmi: {installUrl}",
+  "ownAiPlanOutdated": "Versi {program} di komputer ini terlalu lama untuk {provider}. Perbarui dari halaman resmi: {installUrl}",
+  "ownAiPlanBroken": "Program resmi {program} tidak dapat dibuka (sering karena Node belum terpasang), sehingga {provider} tidak dapat digunakan. Lihat halaman resmi: {installUrl}",}

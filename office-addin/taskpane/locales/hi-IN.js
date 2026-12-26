@@ -551,4 +551,12 @@ export default {
   "ownAiModelUnavailable": "{provider} पर चुना गया मॉडल अभी उपयोग नहीं किया जा सकता। कृपया दूसरा मॉडल चुनकर प्रयास करें।",
   "ownAiRefused": "{provider} ने इस प्रश्न का उत्तर देने से मना कर दिया। प्रश्न बदलकर पुनः प्रयास करें या खाता बदलें।",
   "ownAiOther": "{provider} अभी यह उत्तर पूरा नहीं कर सका। पुनः प्रयास करें या खाता बदलें।"
-}
+,
+  "ownAiProviderChatgptPlan": "ChatGPT प्लान",
+  "ownAiProviderClaudePlan": "Claude प्लान",
+  "ownAiPlanSignedOut": "{provider} का साइन-इन समाप्त हो गया है। फिर से साइन इन करने के लिए AI WorkDeck डेस्कटॉप खोलें या खाता बदलें।",
+  "ownAiPlanUsageLimit": "{provider} की उपयोग सीमा समाप्त हो गई है। आधिकारिक AI अपने आप नहीं चलेगा; बाद में प्रयास करें या खाता बदलें।",
+  "ownAiPlanUsageLimitUntil": "{provider} की उपयोग सीमा समाप्त हो गई है और लगभग {resetAt} पर रीसेट होने की उम्मीद है। आधिकारिक AI अपने आप नहीं चलेगा; बाद में प्रयास करें या खाता बदलें।",
+  "ownAiPlanNotInstalled": "{provider} के लिए आवश्यक आधिकारिक {program} प्रोग्राम नहीं मिला। आधिकारिक पेज से इंस्टॉल करें: {installUrl}",
+  "ownAiPlanOutdated": "इस कंप्यूटर पर {program} का संस्करण {provider} के लिए बहुत पुराना है। आधिकारिक पेज से अपडेट करें: {installUrl}",
+  "ownAiPlanBroken": "आधिकारिक {program} प्रोग्राम शुरू नहीं हो सका (अक्सर Node न होने के कारण), इसलिए {provider} का उपयोग नहीं हो सकता। आधिकारिक इंस्टॉल पेज देखें: {installUrl}",}

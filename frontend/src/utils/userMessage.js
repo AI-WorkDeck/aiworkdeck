@@ -12,6 +12,7 @@ import { isCreditsRequired } from './requireAccountCore.js'
 import {
   OWN_AI_ERROR_KEYS,
   OWN_AI_ERROR_SPEC,
+  formatPlanResetTime,
   ownAiProviderDisplayName,
   parseOwnAiError,
   redactOwnAiSecrets,
@@ -39,8 +40,12 @@ const ACTION = {
   balanceTooLowForRequest: 'topUp',
   // 0.95.2: the platform's own provider account is short; nothing for the user to top up.
   platformCreditsUnavailable: 'retry',
-  // dev-board#2863 (INTERFACE.md §4): own AI account failures never open official Top Up.
-  ...Object.fromEntries(Object.values(OWN_AI_ERROR_SPEC).map((s) => [s.key, s.action])),
+  // dev-board#2863 (INTERFACE.md §4, INTERFACE-PLANS.md §4): own AI account failures never open official Top Up.
+  ...Object.fromEntries(
+    Object.values(OWN_AI_ERROR_SPEC).flatMap((s) =>
+      s.keyWithTime ? [[s.key, s.action], [s.keyWithTime, s.action]] : [[s.key, s.action]]
+    )
+  ),
 }
 
 // Q21: account-class failures of the AI channel (the backend's AccountException kinds) that signing
@@ -96,18 +101,29 @@ export function toUserMessage(err, ctx = {}) {
   // dev-board#2320: the backend already chose the notice it saves in history; show that one
   const raw = textOf(err)
 
-  // dev-board#2863 (INTERFACE.md §4): match AI_OWN_ACCOUNT FIRST — before official balanceLow,
+  // dev-board#2863 (INTERFACE.md §4, INTERFACE-PLANS.md §4): match AI_OWN_ACCOUNT FIRST — before official balanceLow,
   // 402/429, or AI_NOTICE — so own-account failures never send the user to official Top Up.
   const ownAi = parseOwnAiError(raw)
   if (ownAi) {
     const providerName = ownAiProviderDisplayName(ownAi.provider, ctx.translate)
+    const locale = ctx.locale || (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) || undefined
+    const resetAt = ownAi.resetAtUnix ? formatPlanResetTime(ownAi.resetAtUnix, locale) : ''
+    const params = {
+      ...(ctx.params || {}),
+      provider: providerName,
+      ...(ownAi.programName ? { program: ownAi.programName } : {}),
+      ...(ownAi.installUrl ? { installUrl: ownAi.installUrl } : {}),
+      ...(resetAt ? { resetAt } : {}),
+    }
     return {
       key: ownAi.key,
-      params: { ...(ctx.params || {}), provider: providerName },
+      params,
       action: ownAi.action,
       secondaryAction: ownAi.secondaryAction || '',
       provider: ownAi.provider,
       reason: ownAi.reason,
+      installUrl: ownAi.installUrl || '',
+      resetAtUnix: ownAi.resetAtUnix || 0,
       detail: redactOwnAiSecrets(ownAi.readable).slice(0, DETAIL_MAX),
     }
   }

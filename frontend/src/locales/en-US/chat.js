@@ -288,6 +288,8 @@ export default {
   modelPriceUpdatedOn: 'updated {date}',
   modelPriceListPlatform: 'Vendor USD list price; actual charges are deducted in Credits (account billing rate unavailable)',
   modelPriceListByok: 'Vendor USD list price: this machine still uses the legacy own-key setting, billed directly to your own OpenRouter account; switch back to the official AI WorkDeck channel to be charged in Credits',
+  "turnCostUserPlan": "Using your plan",
+  "modelPriceListPlan": "Uses your own plan allowance; per-call pricing is not shown",
   modelPriceListLocal: 'Vendor USD list price for reference; local models are free',
   modelPriceListUnknown: 'Vendor USD list price',
   modelPriceLevelLegend: 'Darker means pricier: Economy, Standard, Premium, Flagship (by blended price, 80% input + 20% output)',

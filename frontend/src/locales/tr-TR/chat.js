@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "güncellendi {date}",
   "modelPriceListPlatform": "Tedarikçinin USD liste fiyatı; gerçek ücretler Credits olarak düşülür (hesap faturalama oranı kullanılamıyor)",
   "modelPriceListByok": "Tedarikçinin USD liste fiyatı: bu makine hâlâ eski kendi-anahtarı ayarını kullanıyor ve doğrudan kendi OpenRouter hesabınıza faturalanıyor; Credits ile ücretlendirilmek için resmî AI WorkDeck kanalına geri dönün",
+  "turnCostUserPlan": "Planınız kullanılıyor",
+  "modelPriceListPlan": "Kendi plan kotanızı kullanır; istek başına tutar gösterilmez",
   "modelPriceListLocal": "Referans için tedarikçinin USD liste fiyatı; yerel modeller ücretsizdir",
   "modelPriceListUnknown": "Tedarikçinin USD liste fiyatı",
   "modelPriceLevelLegend": "Daha koyu, daha pahalı demektir: Ekonomik, Standart, Premium, Amiral (bileşik fiyata göre, %80 giriş + %20 çıkış)",

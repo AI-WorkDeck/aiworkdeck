@@ -53,3 +53,54 @@ test('formatOwnAiError maps all 13 reasons to plain localized copy in zh-CN and 
 
   setLang('zh-CN')
 })
+
+test('formatOwnAiError maps ChatGPT/Claude plan errors (including usage_limit@unixSec) without secrets, jargon, or quota recharge hints', () => {
+  const cases = [
+    ['chatgpt-plan', 'signed_out', 'ChatGPT 套餐', 'ownAiPlanSignedOut'],
+    ['claude-plan', 'signed_out', 'Claude 套餐', 'ownAiPlanSignedOut'],
+    ['chatgpt-plan', 'usage_limit', 'ChatGPT 套餐', 'ownAiPlanUsageLimit'],
+    ['claude-plan', 'usage_limit', 'Claude 套餐', 'ownAiPlanUsageLimit'],
+    ['chatgpt-plan', 'not_installed', 'ChatGPT 套餐', 'ownAiPlanNotInstalled'],
+    ['claude-plan', 'not_installed', 'Claude 套餐', 'ownAiPlanNotInstalled'],
+    ['chatgpt-plan', 'outdated', 'ChatGPT 套餐', 'ownAiPlanOutdated'],
+    ['claude-plan', 'outdated', 'Claude 套餐', 'ownAiPlanOutdated'],
+    ['chatgpt-plan', 'broken', 'ChatGPT 套餐', 'ownAiPlanBroken'],
+    ['claude-plan', 'broken', 'Claude 套餐', 'ownAiPlanBroken'],
+  ]
+
+  setLang('zh-CN')
+  for (const [provider, reason, expectedName, expectedKey] of cases) {
+    const raw = `Stream Error: AI_OWN_ACCOUNT:${provider}:${reason}: raw secret-tok-999 lawyer@example.com`
+    const parsed = parseOwnAiError(raw)
+    assert.equal(parsed.provider, provider)
+    assert.equal(parsed.reason, reason)
+    assert.equal(parsed.key, expectedKey)
+    assert.ok(parsed.program === 'Codex' || parsed.program === 'Claude Code')
+    assert.match(parsed.installUrl, /^https:\/\/(developers\.openai\.com|code\.claude\.com)\//)
+
+    const out = formatOwnAiError(raw, t, 'zh-CN')
+    assert.ok(out.includes(expectedName), `expected ${expectedName} in "${out}"`)
+    assert.ok(!out.includes('AI_OWN_ACCOUNT'), `must not leak marker in "${out}"`)
+    assert.ok(!out.includes('secret-tok-999'), `must not leak token in "${out}"`)
+    assert.ok(!out.includes('lawyer@example.com'), `must not leak email in "${out}"`)
+    assert.doesNotMatch(out, /\b(CLI|PATH|app-server)\b/, `must not use jargon in "${out}"`)
+  }
+
+  // usage_limit@<unixSec> includes formatted reset time and selects ownAiPlanUsageLimitUntil
+  const rawWithReset = 'Stream Error: AI_OWN_ACCOUNT:chatgpt-plan:usage_limit@1798650000: limit hit [AI_NOTICE:balanceLow]'
+  const parsedReset = parseOwnAiError(rawWithReset)
+  assert.equal(parsedReset.key, 'ownAiPlanUsageLimitUntil')
+  assert.equal(parsedReset.resetAtUnix, 1798650000)
+  const zhReset = formatOwnAiError(rawWithReset, t, 'zh-CN')
+  assert.ok(zhReset.includes('ChatGPT 套餐'))
+  assert.ok(!zhReset.includes('1798650000'), 'must format unix timestamp into readable date/time')
+  assert.ok(!zhReset.includes('{resetAt}'), 'must substitute {resetAt} placeholder')
+
+  setLang('en-US')
+  const enReset = formatOwnAiError(rawWithReset, t, 'en-US')
+  assert.ok(enReset.includes('ChatGPT Plan'))
+  assert.ok(!enReset.includes('{resetAt}'))
+  assert.match(enReset, /reset/i)
+
+  setLang('zh-CN')
+})

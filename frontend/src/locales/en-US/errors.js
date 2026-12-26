@@ -48,6 +48,12 @@ export default {
   "ownAiModelUnavailable": "The selected model is currently unavailable on {provider}. Switch to another model and try again.",
   "ownAiRefused": "{provider} declined to answer this request. Adjust your prompt and retry, or switch accounts.",
   "ownAiOther": "{provider} couldn’t finish this response. Retry or switch accounts.",
+  "ownAiPlanSignedOut": "{provider} sign-in expired. Please sign in again.",
+  "ownAiPlanUsageLimit": "{provider} usage limit reached. Official AI will not take over automatically; try again later or switch accounts.",
+  "ownAiPlanUsageLimitUntil": "{provider} usage limit reached, expected to reset around {resetAt}. Official AI will not take over automatically; try again later or switch accounts.",
+  "ownAiPlanNotInstalled": "Could not find the official {program} program needed for {provider}. Install it from the official page: {installUrl}",
+  "ownAiPlanOutdated": "The {program} program on this computer is too old for {provider}. Update it from the official page: {installUrl}",
+  "ownAiPlanBroken": "The official {program} program could not start (often because Node is missing), so {provider} cannot be used. Check the official install page: {installUrl}",
   "actions": {
     "retry": "Retry",
     "details": "Details",
@@ -62,5 +68,6 @@ export default {
     "openAiSettings": "Open Settings",
     "switchAccount": "Switch account",
     "switchModel": "Switch model",
+    "openInstallPage": "Official install page",
   }
 }

@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "atualizado em {date}",
   "modelPriceListPlatform": "Preço de tabela em USD do fornecedor; os valores reais são deduzidos em Credits (taxa de cobrança da conta indisponível)",
   "modelPriceListByok": "Preço de tabela em USD do fornecedor: esta máquina ainda usa a configuração antiga de chave própria, cobrada diretamente na sua conta OpenRouter; volte para o canal oficial do AI WorkDeck para ser cobrado em Credits",
+  "turnCostUserPlan": "Usando seu plano",
+  "modelPriceListPlan": "Usa a cota do seu próprio plano; o custo por consulta não é exibido",
   "modelPriceListLocal": "Preço de tabela em USD do fornecedor para referência; modelos locais são gratuitos",
   "modelPriceListUnknown": "Preço de tabela em USD do fornecedor",
   "modelPriceLevelLegend": "Mais escuro significa mais caro: Econômico, Padrão, Superior, Topo de linha (por preço combinado, 80% entrada + 20% saída)",

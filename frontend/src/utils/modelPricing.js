@@ -68,7 +68,7 @@ export function normalizePriceDisplay(raw) {
     // 用户会以为官方汇率是 8.1。缺任何一项时脚注退回只报 factor。
     exchangeRate: charged && Number(r.exchangeRate) > 0 ? Number(r.exchangeRate) : null,
     marginMultiplier: charged && Number(r.marginMultiplier) > 0 ? Number(r.marginMultiplier) : null,
-    channel: ['platform', 'byok', 'local'].includes(r.channel) ? r.channel : 'unknown',
+    channel: ['platform', 'byok', 'plan', 'local'].includes(r.channel) ? r.channel : 'unknown',
     rateSource: charged && ['live', 'manual', 'default'].includes(r.rateSource) ? r.rateSource : '',
     rateUpdatedAt: charged && typeof r.rateUpdatedAt === 'string' ? r.rateUpdatedAt : '',
   }

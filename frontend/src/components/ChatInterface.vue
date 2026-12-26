@@ -321,6 +321,7 @@
                    :price-display="modelPriceDisplay" :network-region-basis="networkRegionBasis" :region-limited="modelsRegionLimited" :models-state="modelsState"
                    :suggestion-available="!!chatSuggestions.available" :suggestion-enabled="!!suggestionEnabled"
                    :decision-assist-enabled="!!decisionAssistEnabled" :decision-assist-available="decisionAssistAvailable"
+                   :hide-decision-assist="hideDecisionAssist"
                    :initial-model-open="moreMenuModelOpen"
                    @close="closeMoreMenuByKey" @set-mode="setModeById" @select-model="selectModel" @retry-models="refreshChangedAiState"
                    @edit-rules="showMoreMenu = false; openBuiltinWorkflowEditor(contractReviewWorkflow, contractReviewWorkflow?.activeVersionId)"
@@ -833,9 +834,11 @@
                 低调一行、只在有数时出现：为 0 说明后端还没回 token_usage（Ollama 档不回），
                 挂一个 0 会像是「这一轮不要钱」。 -->
            <view v-if="showTurnUsage" class="status-bar-right">
+               <!-- INTERFACE-PLANS §5: subscription plans show "Using your plan" instead of a dollar/CNY amount. -->
+               <text v-if="isOwnPlanAccount" class="token-value">{{ $t('chat.turnCostUserPlan') }}</text>
                <!-- Q24 / Round-7 P1-2：平台通道的律师按实扣金额计费；后台结算期间保持安静留白（「后台处理尽量无感」），
                     实扣金额到达后安静显示，超时或不可查时回落「查看用量」，token 数留在悬停提示里。自带密钥（BYOK）的用户照旧看 token。 -->
-               <text v-if="tokenUsage.platform && turnCost && turnCost.amount && turnCost.partial" class="token-value token-usage-link" role="link" tabindex="0"
+               <text v-else-if="tokenUsage.platform && turnCost && turnCost.amount && turnCost.partial" class="token-value token-usage-link" role="link" tabindex="0"
                      :title="turnCost.exactAmount ? `${turnCost.exactAmount} · ${$t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })}` : $t('chat.tokenUsageLine', { n: tokenUsage.totalTokens.toLocaleString() })"
                      @tap="openUsageSettings" @keydown.enter.prevent="openUsageSettings">{{ $t('chat.turnCostPartial', { amount: turnCost.amount }) }}</text>
                <text v-else-if="tokenUsage.platform && turnCost && turnCost.amount" class="token-value"
@@ -1125,6 +1128,7 @@ import { parseDecisions, countEdits, formatDuration, adoptPrompt, clientText, ex
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { batchCopyFiles, renameFile, getFileText, cleanCopyFile } from '@/services/api.js'
 import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
+import { isPlanProvider } from '@/utils/ownAiAccounts.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { applyPptResult } from '@/utils/pptGenerationResult.js'
@@ -2067,7 +2071,7 @@ export default {
 
     const selectModel = (m) => {
       console.log('Switching model to:', m.name)
-      const isOwn = modelPriceDisplay.value?.channel === 'byok'
+      const isOwn = modelPriceDisplay.value?.channel === 'byok' || modelPriceDisplay.value?.channel === 'plan'
       applyModelSelection(m.id)
       persistModelId(m.id, isOwn)
       // 只提示不换模型：静默改用户的计价对象是这个面板治理过一轮的老毛病
@@ -2086,8 +2090,8 @@ export default {
         const res = await fetchAiModels({ accountPrompt: false })
         if (generation !== aiRefreshGeneration || aiRefreshDisposed) return
         const list = Array.isArray(res?.models) ? res.models : []
-        const prevIsOwnAccount = modelPriceDisplay.value?.channel === 'byok'
-        const isOwnAccountCatalog = res?.priceDisplay?.channel === 'byok'
+        const prevIsOwnAccount = modelPriceDisplay.value?.channel === 'byok' || modelPriceDisplay.value?.channel === 'plan'
+        const isOwnAccountCatalog = res?.priceDisplay?.channel === 'byok' || res?.priceDisplay?.channel === 'plan'
         modelsState.value = list.length ? 'signin' : 'failed'
         availableModels.value = list
         defaultModelId.value = res?.defaultModel || ''
@@ -2158,7 +2162,7 @@ export default {
         console.warn('[ChatInterface] 加载模型目录失败:', e)
         // D38：没登录才说「请登录」，已登录却拿不到就给「重试」
         modelsState.value = modelsSignedOut(e) ? 'signin' : 'failed'
-        const saved = readPersistedModelId(modelPriceDisplay.value?.channel === 'byok')
+        const saved = readPersistedModelId(modelPriceDisplay.value?.channel === 'byok' || modelPriceDisplay.value?.channel === 'plan')
         if (saved && !currentModelId.value) applyModelSelection(saved)
       }
     }
@@ -2174,6 +2178,13 @@ export default {
     const activeProvider = ref('')
     const ownAccountProvider = ref('')
     const ownAccountAskOnly = ref(false)
+    const isOwnPlanAccount = computed(() =>
+      String(activeProvider.value).toUpperCase() === 'OWN_ACCOUNT' && isPlanProvider(ownAccountProvider.value)
+    )
+    // INTERFACE-PLANS §5: smart tool preselection only exists on OpenRouter; hide switch on plans & non-OpenRouter own accounts.
+    const hideDecisionAssist = computed(() =>
+      String(activeProvider.value).toUpperCase() === 'OWN_ACCOUNT' && String(ownAccountProvider.value || '').toLowerCase() !== 'openrouter'
+    )
     // 本地 Ollama（或 INTERFACE.md §2 的 ownAccountAskOnly，如本机地址 custom）只支持 ASK：
     // 选 AGENT/PLAN 会报错或不能改文件，所以在选择器里收回到只问答
     const isLocalOnlyProvider = computed(() => String(activeProvider.value).toUpperCase() === 'OLLAMA' || ownAccountAskOnly.value === true)
@@ -5805,7 +5816,7 @@ export default {
        backgroundComponentGate,
        inputPrompt,
        richInput,
-       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable,
+       decisionAssistEnabled, toggleDecisionAssist, isLocalOnlyProvider, decisionAssistAvailable, hideDecisionAssist, isOwnPlanAccount,
        chatSuggestions, suggestionEnabled, visibleSuggestion,
        followUpMode,
        toggleFollowUpMode,

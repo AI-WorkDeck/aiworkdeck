@@ -37,7 +37,7 @@
     <text class="more-section">{{ $t('chat.composerAdvancedSettings') }}</text>
     <view class="composer-preferences">
       <ChatSuggestionControl v-if="suggestionAvailable" :enabled="suggestionEnabled" @toggle="$emit('toggle-suggestion')" />
-      <DecisionAssistControl :enabled="decisionAssistEnabled" :local-only="localOnly" :unavailable="!decisionAssistAvailable" @toggle="$emit('toggle-decision-assist')" />
+      <DecisionAssistControl v-if="!hideDecisionAssist" :enabled="decisionAssistEnabled" :local-only="localOnly" :unavailable="!decisionAssistAvailable" @toggle="$emit('toggle-decision-assist')" />
     </view>
   </view>
 </template>
@@ -67,6 +67,7 @@ export default {
     suggestionEnabled: { type: Boolean, default: false },
     decisionAssistEnabled: { type: Boolean, default: false },
     decisionAssistAvailable: { type: Boolean, default: true },
+    hideDecisionAssist: { type: Boolean, default: false },
     initialModelOpen: { type: Boolean, default: false },
   },
   emits: ['close', 'set-mode', 'select-model', 'retry-models', 'edit-rules', 'toggle-suggestion', 'toggle-decision-assist'],

@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "{date} に更新",
   "modelPriceListPlatform": "ベンダーの米ドル表示価格。実際の請求はクレジットから控除されます（アカウント請求レートを利用できません）",
   "modelPriceListByok": "ベンダーの米ドル表示価格：このマシンでは従来の独自キー設定が引き続き使用されており、ご自身の OpenRouter アカウントに直接請求されます。公式の AI WorkDeck チャネルに戻すと、クレジットで請求されます",
+  "turnCostUserPlan": "ご自身のプランを利用中",
+  "modelPriceListPlan": "ご自身のプラン枠を利用するため、1回ごとの金額は表示されません",
   "modelPriceListLocal": "参考としてベンダーの米ドル表示価格を表示。ローカルモデルは無料です",
   "modelPriceListUnknown": "ベンダーの米ドル表示価格",
   "modelPriceLevelLegend": "色が濃いほど高価：Economy、Standard、Premium、Flagship（ブレンド価格基準、入力 80% + 出力 20%）",

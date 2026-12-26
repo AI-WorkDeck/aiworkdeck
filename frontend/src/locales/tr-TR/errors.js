@@ -48,6 +48,12 @@ export default {
   "ownAiModelUnavailable": "{provider} seçilen modeli şu anda kullanamıyor. Başka bir modele geçip tekrar deneyin.",
   "ownAiRefused": "{provider} bu isteği yanıtlamayı reddetti. Sorunuzu düzenleyip tekrar deneyin veya hesap değiştirin.",
   "ownAiOther": "{provider} bu yanıtı şu anda tamamlayamadı. Tekrar deneyin veya hesap değiştirin.",
+  "ownAiPlanSignedOut": "{provider} oturum süresi doldu. Lütfen yeniden oturum açın.",
+  "ownAiPlanUsageLimit": "{provider} kullanım limiti doldu. Resmi yapay zeka otomatik olarak devreye girmez; daha sonra tekrar deneyin veya hesap değiştirin.",
+  "ownAiPlanUsageLimitUntil": "{provider} kullanım limiti doldu; yaklaşık {resetAt} civarında yenilenmesi bekleniyor. Resmi yapay zeka otomatik olarak devreye girmez; daha sonra tekrar deneyin veya hesap değiştirin.",
+  "ownAiPlanNotInstalled": "{provider} için gereken resmi {program} programı bulunamadı. Resmi sayfadan kurun: {installUrl}",
+  "ownAiPlanOutdated": "Bu bilgisayardaki {program} sürümü {provider} için çok eski. Resmi sayfadan güncelleyin: {installUrl}",
+  "ownAiPlanBroken": "Resmi {program} programı başlatılamadı (genellikle Node eksik), bu nedenle {provider} kullanılamıyor. Resmi kurulum sayfasına bakın: {installUrl}",
   "actions": {
     "retry": "Tekrar dene",
     "details": "Ayrıntılar",
@@ -62,5 +68,6 @@ export default {
     "openAiSettings": "Ayarları aç",
     "switchAccount": "Hesap değiştir",
     "switchModel": "Model değiştir",
+    "openInstallPage": "Resmi kurulum sayfası",
   }
 }

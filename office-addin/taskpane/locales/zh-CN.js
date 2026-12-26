@@ -619,5 +619,13 @@ export const ZH = {
   ownAiModelUnavailable: "{provider} 暂时无法使用当前所选模型。请换一个模型再试。",
   ownAiRefused: "{provider} 拒绝了这次回答。可以调整问题后重试，或换一个账户。",
   ownAiOther: "{provider} 暂时没有完成这次回答。请重试，或换一个账户。",
+  "ownAiProviderChatgptPlan": "ChatGPT 套餐",
+  "ownAiProviderClaudePlan": "Claude 套餐",
+  "ownAiPlanSignedOut": "{provider} 登录已失效，请打开 AI WorkDeck 桌面端重新登录，或换一个账户。",
+  "ownAiPlanUsageLimit": "{provider} 额度已用完。官方 AI 不会自动接手，请稍后再试或换一个账户。",
+  "ownAiPlanUsageLimitUntil": "{provider} 额度已用完，预计 {resetAt} 恢复。官方 AI 不会自动接手，请稍后再试或换一个账户。",
+  "ownAiPlanNotInstalled": "没找到 {program} 官方程序，无法使用 {provider}。请先通过官方安装页安装：{installUrl}",
+  "ownAiPlanOutdated": "本机的 {program} 版本偏旧，无法使用 {provider}。请先通过官方安装页更新：{installUrl}",
+  "ownAiPlanBroken": "本机的 {program} 官方程序暂时打不开（常见原因是缺少 Node 运行环境），无法使用 {provider}。请参考官方安装页检查：{installUrl}",
 }
 export default ZH

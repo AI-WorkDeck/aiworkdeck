@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "更新於 {date}",
   "modelPriceListPlatform": "廠商美元標價，實際按 Credits 扣費（暫未取到帳戶扣費匯率）",
   "modelPriceListByok": "廠商美元標價：這台機器仍在用舊的自備 Key 設定，由你自己的 OpenRouter 帳戶直接付費；切回 AI WorkDeck 官方通道後按 Credits 扣費",
+  "turnCostUserPlan": "使用您的方案",
+  "modelPriceListPlan": "使用您自己的方案額度，不顯示單次金額",
   "modelPriceListLocal": "廠商美元標價，僅供參考；本地模型不計費",
   "modelPriceListUnknown": "廠商美元標價",
   "modelPriceLevelLegend": "顏色越深越貴：經濟、標準、高階、旗艦四檔（按 80% 輸入 + 20% 輸出的綜合單價分檔）",

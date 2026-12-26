@@ -271,6 +271,8 @@ export default {
   "modelPriceUpdatedOn": "dikemas kini {date}",
   "modelPriceListPlatform": "Harga senarai USD vendor; caj sebenar ditolak dalam Credits (kadar bil akaun tidak tersedia)",
   "modelPriceListByok": "Harga senarai USD vendor: mesin ini masih menggunakan tetapan kunci sendiri yang lama, dibilkan terus ke akaun OpenRouter anda sendiri; kembali ke saluran rasmi AI WorkDeck untuk dicaj dalam Credits",
+  "turnCostUserPlan": "Menggunakan pelan anda",
+  "modelPriceListPlan": "Menggunakan kuota pelan anda sendiri; harga setiap permintaan tidak dipaparkan",
   "modelPriceListLocal": "Harga senarai USD vendor sebagai rujukan; model tempatan adalah percuma",
   "modelPriceListUnknown": "Harga senarai USD vendor",
   "modelPriceLevelLegend": "Lebih gelap bermakna lebih mahal: Ekonomi, Standard, Premium, Terbaik (mengikut harga gabungan, 80% input + 20% output)",
