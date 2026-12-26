@@ -68,6 +68,7 @@ class AgentOrchestratorDestructiveConfirmTest {
     private List<String> sseData;
     private AgentOrchestrator orchestrator;
     private ProjectFileService projectFiles;
+    private EditorBridgeService editorBridge;
     private ProjectAiMessageService messageService;
 
     private static final AiMessage CONNECT_FAILS = AiMessage.from("<connect fails>");
@@ -172,14 +173,13 @@ class AgentOrchestratorDestructiveConfirmTest {
         orchestrator = new AgentOrchestrator(
                 chatModelFactory, messageService, sse, mock(TokenUsageService.class), assembler,
                 toolRegistry, skillRouter, parser, mock(MemoryPipelineService.class),
-                projectFiles = mock(ProjectFileService.class), mock(EditorBridgeService.class),
+                projectFiles = mock(ProjectFileService.class), editorBridge = mock(EditorBridgeService.class),
                 mock(ConversationFileChangeService.class), mock(TodoListService.class),
                 mock(DocumentCheckpointService.class), runState,
                 mock(com.checkba.version.WorkSessionService.class), new AiFailoverProperties(),
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
     }
 
@@ -306,6 +306,54 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertNull(askUserEvent());
     }
 
+    // ---------------------------------------------------------------- 留不下修订痕迹（dev-board#2839）
+
+    private static AskUserQuestion untrackedQuestion() {
+        return AskUserQuestion.of("要直接改吗？", "[\"直接改\",\"只写批注\",\"不要动\"]", false, "确认", "editor-track-abc").withoutOther();
+    }
+
+    private void assertAskedAboutTracking(ScriptModel model, String conv) {
+        assertEquals(1, model.calls.get(), "问了律师就停下，不再请求模型");
+        verify(toolRegistry, times(1)).execute(eq("doc_find_replace"), any(), any());
+        verify(toolRegistry, never()).execute(eq("doc_delete_text"), any(), any());
+        assertEquals(AgentRunStateService.RunStatus.AWAITING_INPUT, runState.get(conv).status());
+        assertNotNull(askUserEvent());
+        assertTrue(askUserEvent().contains("editor-track-abc"));
+    }
+
+    @Test
+    @DisplayName("编辑器因留不下修订没写：问律师并停下，同一批后面的改动不执行；答复后不重放，模型收到现状")
+    void untrackedRefusalAsksAndStops() {
+        when(toolRegistry.execute(eq("doc_find_replace"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"error\":\"x\"}", null, false));
+        when(editorBridge.takeUntrackedQuestion("conv-u1")).thenReturn(null, untrackedQuestion(), null);
+        ScriptModel model = run("conv-u1", "把甲方改成买方", AiMessage.from(List.of(
+                ToolExecutionRequest.builder().id("t1").name("doc_find_replace").arguments("{}").build(),
+                ToolExecutionRequest.builder().id("t2").name("doc_delete_text").arguments("{}").build())), AiMessage.from("不该被用到"));
+        assertAskedAboutTracking(model, "conv-u1");
+
+        String reply = answer(askUserEvent(), "直接改");
+        when(editorBridge.applyUntrackedAnswer("conv-u1", reply)).thenReturn("还没有写入，重新调用");
+        ScriptModel second = run("conv-u1", reply, AiMessage.from("好"));
+        assertEquals("还没有写入，重新调用", lastUserText(second));
+        verify(toolRegistry, times(1)).execute(eq("doc_find_replace"), any(), any());
+        var order = org.mockito.Mockito.inOrder(editorBridge);
+        order.verify(editorBridge, times(2)).clearForNewRun("conv-u1");
+        order.verify(editorBridge).applyUntrackedAnswer("conv-u1", reply);
+    }
+
+    @Test
+    @DisplayName("XML 兜底路径同口径：留不下修订也问律师并停下")
+    void untrackedRefusalAsksOnTheXmlPathToo() {
+        when(toolRegistry.execute(eq("doc_find_replace"), any(), any())).thenReturn(new ToolRegistry.ToolResult("{\"error\":\"x\"}", null, false));
+        when(editorBridge.takeUntrackedQuestion("conv-u2")).thenReturn(null, untrackedQuestion(), null);
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("doc_find_replace"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(
+                new XmlToolCallParser.ParsedCall("doc_find_replace", "{}", "doc_find_replace()", null),
+                new XmlToolCallParser.ParsedCall("doc_delete_text", "{}", "doc_delete_text()", null)));
+        assertAskedAboutTracking(run("conv-u2", "把甲方改成买方",
+                AiMessage.from("<tool_code>doc_find_replace()</tool_code>"), AiMessage.from("不该被用到")), "conv-u2");
+    }
+
     @Test
     @DisplayName("参数摘要只给标识与数量，不回显大段正文")
     void argsSummaryDoesNotLeakBulkContent() {
@@ -372,6 +420,39 @@ class AgentOrchestratorDestructiveConfirmTest {
         verify(toolRegistry, times(1)).execute(eq("create_assignment"), eq(args), any());
         assertEquals(List.of(args), seenApproval);
         assertNull(com.checkba.service.assignment.AssignmentConfirmation.takeApproved("conv-a-ok"), "approval does not linger");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("交办：确认之后、执行之前任何一步出错，这份确认都要收回")
+    void anApprovalIsWithdrawnWhenAStepBeforeTheToolFails(boolean processEventFails) {
+        when(toolRegistry.requiresConfirmation("create_assignment")).thenReturn(true);
+        String conv = "conv-a-fail-" + processEventFails;
+        run(conv, "每周一出进展", assignmentCall("{\"title\":\"周报\",\"instruction\":\"出本案进展\",\"triggerType\":\"SCHEDULE\","
+                + "\"frequency\":\"WEEKLY\",\"dayOfWeek\":1,\"timeOfDay\":\"09:00\"}"));
+        String card = askUserEvent();
+        assertNotNull(card);
+        var reached = new java.util.concurrent.atomic.AtomicBoolean();
+        if (processEventFails) {
+            doAnswer(inv -> {
+                if (String.valueOf((Object) inv.getArgument(2)).contains("create_assignment(")) {
+                    reached.set(true);
+                    throw new IllegalStateException("injected");
+                }
+                return null;
+            }).when(sse).send(any(), eq("text_delta"), any());
+        } else {
+            doAnswer(inv -> { reached.set(true); throw new IllegalStateException("injected"); })
+                    .when(editorBridge).setCurrentConversationId(conv);
+        }
+        try {
+            run(conv, answer(card, "确认"), AiMessage.from("好的"));
+        } catch (IllegalStateException injected) {
+            // how the turn reports the failure is not what this test is about
+        }
+        assertTrue(reached.get(), "the failure was injected");
+        verify(toolRegistry, never()).execute(eq("create_assignment"), any(), any());
+        assertNull(com.checkba.service.assignment.AssignmentConfirmation.takeApproved(conv), "nothing left to pick up");
     }
 
     @ParameterizedTest
@@ -903,7 +984,6 @@ class AgentOrchestratorDestructiveConfirmTest {
             "每月租金怎么算",
             "我每天 9:00 那条交办现在是什么状态",
             "把每天 9:00 那条交办改成 10:00",
-            "把每天 9:00 那条交办停掉",
             "每月 5 日付款，提醒函怎么写",
             "每天早上 9 点我都在开庭，今天下午帮我看一下对方来函",
             "对方每周五下午 5 点前要回复，帮我算一下还剩几天",
@@ -917,6 +997,42 @@ class AgentOrchestratorDestructiveConfirmTest {
         System.out.println("[HINT] " + (notes(model.sent.get(0)) == 0 ? "none" : "old rule") + " | " + text);
         assertEquals("{\"content\":\"回答。\"}", streamedText());
         assertNoNotSetSentence();
+    }
+
+    private static final String UNCLEAR = "这次没有新设定时任务，已有的也没有改动。";
+
+    @ParameterizedTest
+    @ValueSource(strings = {"把每天 9:00 那条交办停掉", "每天 9:00 提醒我看期限，请停止", "每天 9:00 把待办列给我，利息不用算", "Cancel the daily 9:00 reminder"})
+    @DisplayName("dev-board#2811：像定时又有「不要」的字眼、没出确认卡：末尾补一次「没有新设，已有的也没改」并存进历史，不与「没有设成」同时出现")
+    void anUnclearTurnSaysNothingWasSetOrChanged(String text) {
+        offerAssignments(true);
+        String conv = "conv-unclear-" + Math.abs(text.hashCode());
+        runAs(conv, "AGENT", text, AiMessage.from("好的。"));
+        assertEquals(2, streamedText().split(UNCLEAR, -1).length, "exactly once: " + streamedText());
+        assertNoNotSetSentence();
+        verify(messageService).upsertAssistantMessage(any(), any(), eq(conv), any(), org.mockito.ArgumentMatchers.contains(UNCLEAR));
+    }
+
+    @Test
+    @DisplayName("dev-board#2811：补了「没有设成」、出了卡、反问、建了日程、交办自己的运行、问答模式、没有交办入口、刚作废一张确认卡：都不补这一句")
+    void theUnclearSentenceStaysOutOtherwise() {
+        String unclear = "每天 9:00 把待办列给我，利息不用算";
+        offerAssignments(true);
+        runAs("conv-un-hinted", "AGENT", "每天 9:00 把待办列给我，别的不用算", AiMessage.from("好的。"));
+        assertTrue(streamedText().contains("这次还没有设成定时"), streamedText());
+        runAs("conv-un-card", "AGENT", unclear, assignmentCall(CLOCK_ARGS));
+        assertNotNull(askUserEvent());
+        runAs("conv-un-card", "AGENT", "每天 9:00 把待办列给我，不用定时了", AiMessage.from("好的。"));
+        runAs("conv-un-question", "AGENT", unclear, AiMessage.from("<question>要列哪个案件的？</question>"));
+        when(toolRegistry.execute(eq("task_create"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        runAs("conv-un-task", "AGENT", unclear, AiMessage.from(List.of(ToolExecutionRequest.builder().id("t1")
+                .name("task_create").arguments("{}").build())), AiMessage.from("记进日程了。"));
+        runAs("assign-run-unclear", "AGENT", unclear, AiMessage.from("好的。"));
+        runAs("conv-un-ask", "ASK", unclear, AiMessage.from("好的。"));
+        offerAssignments(false);
+        runAs("conv-un-none", "AGENT", unclear, AiMessage.from("好的。"));
+        assertFalse(streamedText().contains(UNCLEAR), streamedText());
+        verify(messageService, never()).upsertAssistantMessage(any(), any(), any(), any(), org.mockito.ArgumentMatchers.contains(UNCLEAR));
     }
 
     private void runModel(String conversationId, StreamingChatLanguageModel model) {

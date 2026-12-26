@@ -266,6 +266,7 @@
 
 <script>
 import { errorText } from '@/utils/errorToast.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 // LibreOfficeEditor.vue — HOST-side embed of the LibreOffice editor as an
 // Electron <webview partition="persist:zetaoffice"> inside the MAIN renderer.
 // Epic #43.
@@ -1990,6 +1991,8 @@ export default {
           if (this.inputError) this.inputError = ''
           this.announceDocActivity()
           this.onDocModified()
+        } else if (msg.type === 'changes-withdrawn') {
+          announceAiChangesWithdrawn()
         } else if (msg.type === 'structure-changed') {
           if (this.ready && this.docKind === 'impress' && msg.documentSeq != null
               && msg.documentSeq === this.$refs.toolbar?.state?.documentSeq) this.navigationStructureKey++

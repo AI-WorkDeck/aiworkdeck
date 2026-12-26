@@ -1155,6 +1155,7 @@ import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
 import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
@@ -1179,7 +1180,7 @@ import ReviewExportDialog from './chat/ReviewExportDialog.vue'
 import { parseDecisions, countEdits, formatDuration, adoptPrompt, clientText, exportNames } from '@/utils/reviewResult.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { batchCopyFiles, renameFile, getFileText, cleanCopyFile } from '@/services/api.js'
-import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
+import { extractParties, guessOurParty, reviewOutputName, renameToFreeVersion, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
 import { isPlanProvider } from '@/utils/ownAiAccounts.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
@@ -2709,7 +2710,6 @@ export default {
       const cancelled = () => run !== reviewRunSeq || !reviewTask.open
       reviewTask.busy = true
       reviewTask.error = ''
-      const outputName = reviewTask.outputName
       try {
         if (!(await ensureAiAccount()) || cancelled()) return
         // 树没读到（拿不到所在文件夹）就不复制：不然副本会落到项目根目录
@@ -2733,13 +2733,18 @@ export default {
           if (cancelled()) return
         }
         if (!copy.renamed) {
-          const renamed = await renameFile(props.projectId, copy.id, outputName)
-          copy.name = renamed?.data?.name || renamed?.name || outputName
+          copy.name = await renameToFreeVersion(
+            (name) => renameFile(props.projectId, copy.id, name),
+            reviewTask.outputName,
+            (refused) => reviewOutputName(file.name, [...reviewSiblingNames(file), ...refused], reviewSuffixFor(file.name)),
+            cancelled,
+          )
           copy.renamed = true
           emit('files-imported', { projectId: props.projectId })
           if (cancelled()) return
         }
         const finalName = copy.name
+        reviewTask.outputName = finalName
         emit('open-file', { name: finalName, fileId: copy.id })
         // 没切到副本就不发：否则 AI 会在对方稿上改
         const opened = await waitForActiveTab(copy.id)
@@ -2769,7 +2774,7 @@ export default {
         }
       } catch (e) {
         console.warn('[review-task] start failed', e)
-        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: outputName })
+        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: reviewTask.outputName })
       } finally {
         pendingTaskMessage.value = null
         if (run === reviewRunSeq) reviewTask.busy = false
@@ -2919,12 +2924,7 @@ export default {
           const res = await batchCopyFiles(props.projectId, [Number(run.copyId)], folder.id)
           const created = (res?.data?.files || res?.files || [])[0]
           if (!created || created.id == null) throw new Error('copy returned no file')
-          let name = created.name || reviewExport.names.redline
-          if (name !== reviewExport.names.redline) {
-            const renamed = await renameFile(props.projectId, created.id, reviewExport.names.redline)
-            name = renamed?.data?.name || renamed?.name || reviewExport.names.redline
-          }
-          out.push({ id: String(created.id), name })
+          out.push({ id: String(created.id), name: created.name || reviewExport.names.redline })
         }
         if (clean) {
           const res = await cleanCopyFile(props.projectId, run.copyId, folder.id, reviewExport.names.clean)
@@ -4234,6 +4234,7 @@ export default {
             let body = null
             try { body = await response.json() } catch (e) { /* 读不出来按状态码判 */ }
             view = undoResultView(response.status, body, t)
+            if (view.state === 'done' || body?.status === 'partial') announceAiChangesWithdrawn()
           } catch (e) {
             view = { state: 'idle', message: t('chat.undoRunFailed', { error: e.message || String(e) }) }
           }

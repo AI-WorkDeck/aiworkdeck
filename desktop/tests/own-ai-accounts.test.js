@@ -117,6 +117,15 @@ test('only the custom account carries an address, sealed with its key', async (t
   assert.ok(!fs.readFileSync(file('custom'), 'utf8').includes('11434'))
 })
 
+test('only a model service on this computer may be saved without a key', async (t) => {
+  const { accounts, backend } = setup(t)
+  const { accounts: list } = await accounts.save('custom', { apiKey: ' ', baseUrl: 'http://localhost:11434/v1' })
+  assert.deepStrictEqual(list.custom, { saved: true, baseUrl: 'http://localhost:11434/v1' })
+  assert.deepStrictEqual(backend.held, { custom: { apiKey: '', baseUrl: 'http://localhost:11434/v1' } })
+  await assert.rejects(accounts.save('custom', { apiKey: '', baseUrl: 'https://example.com/v1' }), { code: 'invalid-key' })
+  await assert.rejects(accounts.save('custom', { apiKey: 'two words', baseUrl: 'http://localhost:11434/v1' }), { code: 'invalid-key' })
+})
+
 test('removing an account deletes its file and takes it away from the backend', async (t) => {
   const { accounts, backend, file } = setup(t)
   await accounts.save('deepseek', { apiKey: KEY })

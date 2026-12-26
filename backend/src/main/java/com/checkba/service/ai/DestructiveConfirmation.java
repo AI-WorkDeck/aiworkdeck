@@ -53,6 +53,8 @@ final class DestructiveConfirmation {
         String q = LangText.of(
                 "确认执行「" + displayName + "」" + (summary.isEmpty() ? "" : "：" + summary) + "？",
                 "Confirm running \"" + displayName + "\"" + (summary.isEmpty() ? "" : ": " + summary) + "?");
+        // 编辑器删表格行、列不留修订（dev-board#2839）：点「执行」之前就说清楚
+        if ("doc_table_delete".equals(toolName)) q += "\n" + UntrackedEdits.text("tableDelete");
         JSONArray options = new JSONArray();
         options.add(new JSONObject().set("label", LangText.of(RUN_ZH, RUN_EN))
                 .set("description", LangText.of("按上述参数执行一次", "Run once with the arguments above")));

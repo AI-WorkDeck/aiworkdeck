@@ -117,7 +117,7 @@ public class WizardController {
         Map<String, String> updates;
         try {
             updates = com.checkba.service.ai.PlatformAiUserScope.call(AuthController.getUserIdFromSession(sessionId),
-                    () -> AdminConfigController.toSettingsUpdates(request, objectMapper, chatModelFactory.usesProviderCatalog() ? chatModelFactory::isAvailableModel : com.checkba.service.ai.AllowedModels::isAllowed));
+                    () -> AdminConfigController.toSettingsUpdates(request, objectMapper, chatModelFactory::isSavableOfficialModel));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(error(e.getMessage()));
         }

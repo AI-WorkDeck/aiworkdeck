@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "제목 및 세로 텍스트",
     "VerticalTitleandText": "세로 제목 및 텍스트",
   },
+  "noEditorTitle": "웹 편집기를 찾을 수 없어 지금은 미리 보기만 가능합니다",
+  "noEditorNoPreviewTitle": "웹 편집기를 찾을 수 없어 이 형식의 파일은 지금 브라우저에서 미리 볼 수 없습니다",
+  "noEditorHow": "브라우저 편집기를 설치한 적이 없다면 아래 설치 안내에 따라 설치하거나 데스크톱 앱을 다운로드해 편집하세요. 이미 설치했다면 이 페이지를 새로고침한 뒤 다시 시도하세요.",
+  "noEditorDownload": "데스크톱 앱 다운로드",
+  "noEditorGuide": "설치 안내",
 }

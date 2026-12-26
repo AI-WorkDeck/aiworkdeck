@@ -46,7 +46,7 @@
           <text v-if="row.active" class="own-ai-tag" role="status">
             {{ $t('admin.ownAi.inUse') }}
           </text>
-          <button
+          <component :is="'button'"
             v-else
             type="button"
             class="own-ai-btn"
@@ -55,7 +55,7 @@
             @tap="emitSwitch"
           >
             {{ $t('admin.ownAi.switchToIt') }}
-          </button>
+          </component>
         </template>
 
         <!-- ChatGPT / Claude subscription plan rows (INTERFACE-PLANS.md §§4, 6) -->
@@ -63,7 +63,7 @@
           <text v-if="row.active" class="own-ai-tag" role="status">
             {{ $t('admin.ownAi.inUse') }}
           </text>
-          <button
+          <component :is="'button'"
             v-else-if="row.program === 'ok' && row.signedIn && !row.signingIn"
             type="button"
             class="own-ai-btn"
@@ -72,11 +72,11 @@
             @tap="emitSwitch"
           >
             {{ $t('admin.ownAi.switchToIt') }}
-          </button>
+          </component>
 
           <template v-if="row.program === 'checking'" />
           <template v-else-if="row.program !== 'ok'">
-            <button
+            <component :is="'button'"
               type="button"
               class="own-ai-btn"
               :disabled="busy"
@@ -84,8 +84,8 @@
               @tap="emitOpenInstallUrl"
             >
               {{ row.program === 'outdated' ? $t('admin.ownAi.planOpenUpdatePage') : $t('admin.ownAi.planOpenInstallPage') }}
-            </button>
-            <button
+            </component>
+            <component :is="'button'"
               type="button"
               class="own-ai-btn-quiet"
               :disabled="busy"
@@ -93,10 +93,10 @@
               @tap="emitPlanRecheck"
             >
               {{ busy ? $t('admin.ownAi.planRechecking') : $t('admin.ownAi.planRecheck') }}
-            </button>
+            </component>
           </template>
           <template v-else-if="row.signingIn">
-            <button
+            <component :is="'button'"
               type="button"
               class="own-ai-btn"
               :disabled="busy"
@@ -104,10 +104,10 @@
               @tap="emitPlanCancelSignIn"
             >
               {{ $t('admin.ownAi.planCancelSignIn') }}
-            </button>
+            </component>
           </template>
           <template v-else-if="!row.signedIn">
-            <button
+            <component :is="'button'"
               type="button"
               class="own-ai-btn"
               :disabled="busy"
@@ -115,10 +115,10 @@
               @tap="openEditor"
             >
               {{ $t('admin.ownAi.planSignIn') }}
-            </button>
+            </component>
           </template>
           <template v-else>
-            <button
+            <component :is="'button'"
               type="button"
               class="own-ai-btn-quiet own-ai-btn-remove"
               :disabled="busy"
@@ -126,7 +126,7 @@
               @tap="onRemoveTap"
             >
               {{ $t('admin.ownAi.planSignOut') }}
-            </button>
+            </component>
           </template>
         </template>
 
@@ -135,7 +135,7 @@
           <text v-if="row.active" class="own-ai-tag" role="status">
             {{ $t('admin.ownAi.inUse') }}
           </text>
-          <button
+          <component :is="'button'"
             v-else-if="row.saved && !row.problem"
             type="button"
             class="own-ai-btn"
@@ -144,9 +144,9 @@
             @tap="emitSwitch"
           >
             {{ $t('admin.ownAi.switchToIt') }}
-          </button>
+          </component>
 
-          <button
+          <component :is="'button'"
             v-if="!row.saved"
             type="button"
             class="own-ai-btn"
@@ -155,9 +155,9 @@
             @tap="openEditor"
           >
             {{ $t('admin.ownAi.add') }}
-          </button>
+          </component>
           <template v-else>
-            <button
+            <component :is="'button'"
               type="button"
               :class="row.problem ? 'own-ai-btn' : 'own-ai-btn-quiet'"
               :disabled="busy"
@@ -165,8 +165,8 @@
               @tap="openEditor"
             >
               {{ row.problem ? $t('admin.ownAi.reenter') : $t('admin.ownAi.replace') }}
-            </button>
-            <button
+            </component>
+            <component :is="'button'"
               type="button"
               class="own-ai-btn-quiet own-ai-btn-remove"
               :disabled="busy"
@@ -174,7 +174,7 @@
               @tap="onRemoveTap"
             >
               {{ $t('admin.ownAi.remove') }}
-            </button>
+            </component>
           </template>
         </template>
       </view>
@@ -206,7 +206,7 @@
         {{ planInlineError }}
       </text>
       <view v-if="row.lastError === 'status_check_failed' || row.usageLimited" class="own-ai-editor-actions">
-        <button
+        <component :is="'button'"
           type="button"
           class="own-ai-btn"
           :disabled="busy"
@@ -214,7 +214,7 @@
           @tap="emitPlanRecheck"
         >
           {{ busy ? $t('admin.ownAi.planRechecking') : $t('admin.ownAi.planRecheck') }}
-        </button>
+        </component>
       </view>
       <text v-if="row.program !== 'ok' || row.signingIn" class="own-ai-note">
         {{ privacyNote }}
@@ -230,7 +230,7 @@
       </text>
       <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
       <view class="own-ai-editor-actions">
-        <button
+        <component :is="'button'"
           type="button"
           class="own-ai-btn own-ai-btn-danger"
           :disabled="busy"
@@ -238,8 +238,8 @@
           @tap="confirmRemoveInactive"
         >
           {{ row.isPlan ? $t('admin.ownAi.planConfirmSignOut') : $t('admin.ownAi.confirmRemove') }}
-        </button>
-        <button
+        </component>
+        <component :is="'button'"
           type="button"
           class="own-ai-btn-quiet"
           :disabled="busy"
@@ -247,7 +247,7 @@
           @tap="cancelRemoveInactive"
         >
           {{ $t('common.cancel') }}
-        </button>
+        </component>
       </view>
     </view>
 
@@ -259,7 +259,7 @@
           : $t('admin.ownAi.removeActivePrompt', { provider: displayName }) }}
       </text>
       <view class="own-ai-remove-targets" role="radiogroup">
-        <button
+        <component :is="'button'"
           v-for="target in replacementTargets"
           :key="target.id"
           type="button"
@@ -270,11 +270,11 @@
           @tap="selectedReplacement = target.provider"
         >
           {{ targetLabel(target) }}
-        </button>
+        </component>
       </view>
       <text v-if="localError" class="own-ai-inline-error" role="alert">{{ localError }}</text>
       <view class="own-ai-editor-actions">
-        <button
+        <component :is="'button'"
           type="button"
           class="own-ai-btn own-ai-btn-danger"
           :disabled="busy || selectedReplacement === undefined"
@@ -282,15 +282,15 @@
           @tap="confirmRemoveActive"
         >
           {{ row.isPlan ? $t('admin.ownAi.planSwitchAndSignOut') : $t('admin.ownAi.switchAndRemove') }}
-        </button>
-        <button
+        </component>
+        <component :is="'button'"
           type="button"
           class="own-ai-btn-quiet"
           :disabled="busy"
           @tap="cancelRemoveActive"
         >
           {{ $t('common.cancel') }}
-        </button>
+        </component>
       </view>
     </view>
 
@@ -315,7 +315,7 @@
           {{ localError || planInlineError }}
         </text>
         <view class="own-ai-editor-actions">
-          <button
+          <component :is="'button'"
             type="button"
             class="own-ai-btn own-ai-btn-primary"
             :disabled="busy"
@@ -323,8 +323,8 @@
             @tap="emitPlanSignIn"
           >
             {{ $t('admin.ownAi.planSignInBrowser') }}
-          </button>
-          <button
+          </component>
+          <component :is="'button'"
             type="button"
             class="own-ai-btn-quiet"
             :disabled="busy"
@@ -332,7 +332,7 @@
             @tap="closeEditor"
           >
             {{ $t('common.cancel') }}
-          </button>
+          </component>
         </view>
       </template>
 
@@ -340,7 +340,7 @@
 
       <!-- Custom / Local Ollama preset switch -->
       <view v-if="row.provider === 'custom'" class="own-ai-mode-tabs" role="tablist">
-        <button
+        <component :is="'button'"
           type="button"
           role="tab"
           class="own-ai-mode-tab"
@@ -349,8 +349,8 @@
           @tap="setCustomMode('remote')"
         >
           {{ $t('admin.ownAi.customRemoteTab') }}
-        </button>
-        <button
+        </component>
+        <component :is="'button'"
           type="button"
           role="tab"
           class="own-ai-mode-tab"
@@ -359,7 +359,7 @@
           @tap="setCustomMode('ollama')"
         >
           {{ $t('admin.ownAi.customOllamaTab') }}
-        </button>
+        </component>
       </view>
 
       <!-- Named provider: single-line key field + Save + Cancel (matches settings.png) -->
@@ -380,7 +380,7 @@
           @input="onKeyInput"
           @keydown.enter.prevent="submitSave"
         />
-        <button
+        <component :is="'button'"
           type="button"
           class="own-ai-btn own-ai-btn-primary"
           :disabled="busy"
@@ -388,8 +388,8 @@
           @tap="submitSave"
         >
           {{ busy ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
-        </button>
-        <button
+        </component>
+        <component :is="'button'"
           type="button"
           class="own-ai-btn-quiet"
           :disabled="busy"
@@ -397,7 +397,7 @@
           @tap="closeEditor"
         >
           {{ $t('common.cancel') }}
-        </button>
+        </component>
       </view>
 
       <!-- Custom / Local Ollama fields -->
@@ -455,7 +455,7 @@
           />
         </view>
         <view class="own-ai-editor-actions">
-          <button
+          <component :is="'button'"
             type="button"
             class="own-ai-btn own-ai-btn-primary"
             :disabled="busy"
@@ -463,8 +463,8 @@
             @tap="submitSave"
           >
             {{ busy ? $t('admin.ownAi.saving') : $t('admin.ownAi.save') }}
-          </button>
-          <button
+          </component>
+          <component :is="'button'"
             type="button"
             class="own-ai-btn-quiet"
             :disabled="busy"
@@ -472,7 +472,7 @@
             @tap="closeEditor"
           >
             {{ $t('common.cancel') }}
-          </button>
+          </component>
         </view>
       </view>
 
@@ -968,16 +968,13 @@ export default {
   border: 1px solid var(--awd-border);
   background: var(--awd-surface);
   color: var(--awd-text);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 26px;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.14s ease, border-color 0.14s ease;
-
-  &::after {
-    border: 0;
-  }
 
   &:hover:not([disabled]) {
     border-color: var(--awd-border-strong);
@@ -1026,15 +1023,12 @@ export default {
   border-radius: 6px;
   background: transparent;
   color: var(--awd-text-2);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 28px;
   cursor: pointer;
   white-space: nowrap;
-
-  &::after {
-    border: 0;
-  }
 
   &:hover:not([disabled]) {
     color: var(--awd-text);
@@ -1103,14 +1097,11 @@ export default {
   border-radius: 4px;
   background: transparent;
   color: var(--awd-text-2);
+  font-family: inherit;
   font-size: 12px;
   font-weight: 500;
   line-height: 24px;
   cursor: pointer;
-
-  &::after {
-    border: 0;
-  }
 
   &.is-selected {
     background: var(--awd-surface);
@@ -1226,13 +1217,10 @@ export default {
   border: 1px solid var(--awd-border);
   background: var(--awd-surface);
   color: var(--awd-text-2);
+  font-family: inherit;
   font-size: 12px;
   line-height: 26px;
   cursor: pointer;
-
-  &::after {
-    border: 0;
-  }
 
   &.is-selected {
     border-color: var(--awd-accent);

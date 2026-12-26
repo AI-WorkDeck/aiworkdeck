@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Titel und vertikaler Text",
     "VerticalTitleandText": "Vertikaler Titel und Text",
   },
+  "noEditorTitle": "Kein Web-Editor gefunden. Vorerst nur Vorschau.",
+  "noEditorNoPreviewTitle": "Kein Web-Editor gefunden. Dieser Dateityp kann vorerst nicht im Browser angezeigt werden.",
+  "noEditorHow": "Wenn Sie den Browser-Editor noch nie installiert haben, installieren Sie ihn nach der Anleitung unten oder laden Sie zum Bearbeiten die Desktop-App herunter. Wenn Sie ihn installiert haben, laden Sie diese Seite neu und versuchen Sie es erneut.",
+  "noEditorDownload": "Desktop-App herunterladen",
+  "noEditorGuide": "Installationsanleitung",
 }

@@ -53,11 +53,6 @@ _cache_lock = Lock()
 # 逐页取，不缓存等于每页新建一个 OpenAI 客户端。
 _dynamic_service_cache: Dict[tuple, AIService] = {}
 
-# 最近一次收到的 model_config。深层调用点（task_manager 子线程、
-# image_editability/factories.py 的 create_* 工厂）拿不到请求体，只能靠这个进程级兜底。
-# 也正因为它是进程级的，pptx-service 必须保持「单用户本机进程」形态（桌面端就是如此）。
-_active_model_config: Optional[Dict[str, Any]] = None
-
 
 def _get_cached_text_provider(model: str) -> TextProvider:
     """
@@ -108,23 +103,7 @@ def _model_config_key(model_config: Dict[str, Any]) -> tuple:
         json.dumps(model_config.get('text_provider_routing'), sort_keys=True),
         json.dumps(model_config.get('image_provider_routing'), sort_keys=True),
         json.dumps(model_config.get('image_modalities')),
-    )
-
-
-def set_active_model_config(model_config: Optional[Dict[str, Any]]) -> None:
-    """
-    [checkba] 记下主后端下发的 model_config，供拿不到请求体的深层调用点兜底。
-
-    空值不覆盖：refine/tasks 这类不带 model_config 的请求不该把已有配置清掉。
-    """
-    global _active_model_config
-    if not model_config:
-        return
-    with _cache_lock:
-        _active_model_config = dict(model_config)
-    logger.info(
-        "[checkba] active model_config updated: provider=%s, text_model=%s, image_model=%s",
-        model_config.get('provider'), model_config.get('text_model'), model_config.get('image_model')
+        bool(model_config.get('no_redirects')),
     )
 
 
@@ -171,11 +150,13 @@ def create_ai_service_with_config(model_config: Dict[str, Any]) -> AIService:
         else:
             # 'openai' 格式（OpenRouter / 平台通道均走这档）
             # [checkba] provider routing (zero-data-retention) set by the main backend per model; absent = unchanged
+            # [checkba] no_redirects: the user's own key goes to the registered address only (dev-board#2863)
+            own_account = {'no_redirects': True} if model_config.get('no_redirects') else {}
             text_provider = OpenAITextProvider(api_key=api_key, api_base=api_base, model=text_model,
-                                               provider_routing=model_config.get('text_provider_routing'))
+                                               provider_routing=model_config.get('text_provider_routing'), **own_account)
             image_provider = OpenAIImageProvider(api_key=api_key, api_base=api_base, model=image_model,
                                                  provider_routing=model_config.get('image_provider_routing'),
-                                                 modalities=model_config.get('image_modalities'))
+                                                 modalities=model_config.get('image_modalities'), **own_account)
 
         service = AIService(text_provider=text_provider, image_provider=image_provider)
         _dynamic_service_cache[key] = service
@@ -192,8 +173,8 @@ def get_ai_service(force_new: bool = False, model_config: Optional[Dict[str, Any
 
     Args:
         force_new: If True, forces creation of a new instance (useful for testing)
-        model_config: [checkba] 主后端下发的动态模型配置。请求没带时用最近一次下发的
-            配置兜底（见 _active_model_config），两者都没有才走本服务自己的单例配置。
+        model_config: [checkba] 主后端下发的动态模型配置。只对本次调用有效，
+            绝不沿用上一次的；没带就走本服务自己的单例配置。
 
     Returns:
         AIService singleton instance with cached providers
@@ -204,13 +185,12 @@ def get_ai_service(force_new: bool = False, model_config: Optional[Dict[str, Any
     """
     global _ai_service_instance
 
-    # [checkba] 动态配置优先于本服务自己的 GOOGLE_API_KEY/TEXT_MODEL
-    effective_config = model_config or _active_model_config
-    if effective_config:
+    # [checkba] 每次请求显式传入 model_config，绝不沿用上一次请求的配置（dev-board#2863）
+    if model_config:
         if force_new:
             with _cache_lock:
-                _dynamic_service_cache.pop(_model_config_key(effective_config), None)
-        return create_ai_service_with_config(effective_config)
+                _dynamic_service_cache.pop(_model_config_key(model_config), None)
+        return create_ai_service_with_config(model_config)
 
     if force_new:
         with _lock:
@@ -271,8 +251,7 @@ def clear_ai_service_cache():
         with _cache_lock:
             _text_provider_cache.clear()
             _image_provider_cache.clear()
-            # [checkba] 动态实例也要清（密钥/地址改了旧客户端还在用）；
-            # 但 _active_model_config 保留——它是主后端的下发口径，不是本服务的缓存。
+            # [checkba] 动态实例也要清（密钥/地址改了旧客户端还在用）
             _dynamic_service_cache.clear()
             logger.info("Provider cache cleared")
 

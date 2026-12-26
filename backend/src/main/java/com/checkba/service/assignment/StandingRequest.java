@@ -85,6 +85,11 @@ public final class StandingRequest {
         return StandingClock.notSetNotice(message);
     }
 
+    /** 像定时又有「不要」的字眼、看不出要设还是不要，没出确认卡时接在回答末尾的一句（给律师看，中英）；其余为空串。 */
+    public static String unclearNotice(String message) {
+        return StandingClock.unclearNotice(message);
+    }
+
     /** 律师自己打的一句话最长多少字（复审 R7-2）：粘贴进来的条款、文书不算。 */
     static final int MAX_TYPED_LENGTH = 200;
 

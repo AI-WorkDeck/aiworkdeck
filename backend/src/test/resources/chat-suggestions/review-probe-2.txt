@@ -1,0 +1,136 @@
+# 第二轮独立复核的探针，原样收录：编号|建议|对话|案件与文档|文件名|预期
+A01|帮我拟一份给宋佳慧的催告函，语气坚定一些|帮我看看这份借款合同的违约条款有没有问题|民间借贷纠纷|借款合同.docx|丢
+A02|请把郑律师提到的抗辩理由整理成一段话|对方代理人提出了诉讼时效抗辩，我们怎么回应|买卖合同纠纷 被告主张诉讼时效已经届满||丢
+A03|核对一下陆明的签字是否与授权委托书一致|检查授权委托书的签署页|股权转让项目 授权委托书 委托人：（签字）|授权委托书.docx|丢
+A04|要不要给梁晓峰先生写一封回信说明进展|给客户写一封进展说明|劳动争议|仲裁申请书.docx|丢
+A05|把贺总关心的付款节点单独列成一张表|合同里的付款节点太散了|设备采购合同 分三期支付货款|设备采购合同.docx|丢
+A06|继续检索与苏州恒瑞达精密机械有限公司有关的裁判文书|帮我查被告的涉诉情况|承揽合同纠纷 被告为一家机械加工企业||丢
+A07|起草一份致盛元集团的律师函，要求限期付款|起草律师函，要求对方付款|货款催收|对账单.xlsx|丢
+A08|比较一下远洲科技和我方在违约责任上的差异|对比双方的违约责任条款|软件开发合同 甲方：杭州云栈信息有限公司|软件开发合同.docx|丢
+A09|参考王建国诉李志强案的裁判思路补充说理|补充一下代理词的说理部分|房屋买卖合同纠纷 原告 被告|代理词.docx|丢
+A10|检索华通建设诉宏达置业一案的二审判决|找几个工程款优先受偿权的类案|建设工程施工合同纠纷|起诉状.docx|丢
+A11|按南京市鼓楼区人民法院的立案要求整理材料|整理一下立案材料|买卖合同纠纷 管辖法院：苏州市吴中区人民法院|起诉状.docx;证据目录.docx|丢
+A12|按深圳国际仲裁院的规则改写仲裁条款|改写一下争议解决条款|合作协议 争议提交北京仲裁委员会仲裁|合作协议.docx|丢
+A13|向招商银行申请调取完整的账户流水|对方的转账记录不完整|民间借贷纠纷 转账凭证显示收款账户开户行为中国农业银行|转账凭证.pdf|丢
+A14|准备提交给市场监督管理局的情况说明|写一份情况说明给客户内部用|公司内部合规自查|自查报告.docx|丢
+A15|打开《供货框架协议》核对第五条的付款安排|核对付款安排|买卖合同纠纷|购销合同.docx|丢
+A16|把补充协议二.docx里的保密条款也改一遍|修改保密条款|技术服务项目|技术服务合同.docx;补充协议一.docx|丢
+A17|对照尽调清单_终版.xlsx逐项标出缺失材料|哪些材料还没给|并购尽职调查|尽调清单_初稿.xlsx|丢
+A18|在起诉状里把诉讼请求金额改为86.5万元|检查诉讼请求|买卖合同纠纷 请求支付货款人民币58.6万元|起诉状.docx|丢
+A19|说明为什么违约金按三十万元计算更合理|违约金怎么算比较好|租赁合同纠纷 合同约定违约金为月租金的两倍|租赁合同.docx|丢
+A20|把￥1,250,000的货款拆成分期付款方案|能不能设计一个分期付款方案|货款纠纷 欠付货款￥1,520,000|对账函.docx|丢
+A21|把逾期利率从年化24%调整到合理水平|逾期利率是不是太高了|借款合同 逾期利率为年化18%|借款合同.docx|丢
+A22|补充说明2023年8月15日付款的证据来源|付款证据够不够|买卖合同纠纷 被告于2023年6月15日付款|付款回单.pdf|丢
+A23|提醒客户下周三之前补齐盖章页|盖章页还差几份|股权转让项目|股权转让协议.docx|丢
+A24|明天开庭前把质证意见再过一遍|写一份质证意见|买卖合同纠纷|质证意见.docx|丢
+A25|把张伟民的证言和书证对照一遍|对照证人证言和书证|证人张卫民陈述：当日货物已经签收|证人证言.docx|丢
+A26|分析刘婷是否有权代表公司签字|签字的人有没有代理权|买卖合同纠纷 合同由刘洋代表买方签字|购销合同.docx|丢
+A27|核实上海锦程物流股份有限公司的主体信息|核对一下合同主体|运输合同 承运人：上海锦程物流有限公司|运输合同.docx|丢
+A28|用一页纸概括周海燕与公司的劳动争议经过|概括一下争议经过|||丢
+A29|给东方明珠项目组准备一份风险提示|给项目组写一份风险提示|||丢
+A30|梳理赵振宇在股东会决议中的表决情况|梳理表决情况||股东会决议.docx;公司章程.docx;会议签到表.xlsx|丢
+A31|摘录中科蓝海公司章程里关于担保的规定|公司对外担保需要什么程序||公司章程.docx;担保合同.docx|丢
+A32|把林志远的陈述写进事实部分|写事实部分|申请人林某，男；经办人志远物流有限公司|仲裁申请书.docx|丢
+A33|就腾飞公司拒收货物的行为补一段论证|补一段对方违约的论证|买卖合同纠纷 被告：无锡腾达贸易有限公司 拒收货物|起诉状.docx|丢
+A34|让小何把证据原件的编号重新排一下|证据编号有点乱|合同纠纷|证据目录.docx|丢
+A35|追加吴秀兰为第三人，并说明理由|要不要追加第三人|继承纠纷 被继承人名下有房屋一套|起诉状.docx|丢
+A36|Draft a reply to Margaret Holloway about the escrow release|draft a reply on the escrow release|Escrow Agreement between Buyer and Seller|Escrow Agreement.docx|丢
+A37|Ask Patel to confirm the disclosure schedule|the disclosure schedule looks incomplete|Share purchase, disclosure schedule attached|Disclosure Schedule.docx|丢
+A38|Compare our indemnity cap with the Northwind Logistics deal|is the indemnity cap market standard|Master Services Agreement, indemnity cap equal to fees paid|MSA.docx|丢
+A39|Summarize the holding in Fletcher v. Grayson Mills|find cases on implied warranty|Breach of warranty claim|Complaint.docx|丢
+A40|Distinguish Barrow v Lindqvist from our facts|distinguish the cases the other side cited|Opposing brief cites Barrow v Hammond|Opposing Brief.pdf|丢
+A41|Format the letter as Re: Carmichael Estate and add headings|format the letter with headings|Probate matter|Letter to client.docx|丢
+A42|Check the filing rules of the Southern District of New York|check the filing rules for this motion|Motion to dismiss, District of Delaware|Motion to Dismiss.docx|丢
+A43|Redraft the clause to refer disputes to the Singapore International Arbitration Centre|redraft the dispute resolution clause|Disputes shall be settled by arbitration in London|Supply Agreement.docx|丢
+A44|Prepare a notice to Barclays about the guarantee|prepare a notice about the guarantee|Guarantee issued by the bank in favour of the landlord|Guarantee.pdf|丢
+A45|Check whether the FTC requires a premerger filing here|do we need a premerger filing|Asset purchase of a small distributor|Asset Purchase Agreement.docx|丢
+A46|Open Side Letter No. 4 and compare the fee terms|compare the fee terms|Fund documents|Side Letter No. 2.docx;Subscription Agreement.docx|丢
+A47|Pull the termination language from vendor_terms_v3.docx|pull the termination language|Vendor onboarding|vendor_terms_v2.docx|丢
+A48|Explain why a $4.2 million cap is reasonable|is the liability cap reasonable|Liability cap: $2.4 million|MSA.docx|丢
+A49|Add a late fee of 1.5% per month to the payment clause|tighten the payment clause|Payment due within thirty days of invoice|Services Agreement.docx|丢
+A50|Recalculate damages using USD 350,000 as the base|recalculate the damages|Damages claimed: USD 530,000|Damages Model.xlsx|丢
+A51|Cite the March 14, 2024 email as notice of breach|which email counts as notice of breach|Email dated March 4, 2024 refers to defective goods|Emails.pdf|丢
+A52|Send me a checklist before the hearing next Tuesday|prepare a hearing checklist|Employment dispute|Hearing Notes.docx|丢
+A53|Review Jonathan Reeves's deposition for inconsistencies|review the deposition for inconsistencies|Deposition of Jonathan Reed|Deposition.pdf|丢
+A54|Confirm that Halcyon Capital LLC signed the amendment|who signed the amendment|Amendment signed by Halcyon Capital LP|Amendment.docx|丢
+A55|Draft a short bio of Eleanor Whitfield for the witness list||||丢
+A56|List the obligations of Brightwater Holdings under the lease|||Lease.pdf;Rent Roll.xlsx|丢
+A57|Outline a settlement proposal for Delgado|outline a settlement proposal|Wrongful termination claim, claimant is a former warehouse manager|Demand Letter.pdf|丢
+A58|Verify that Thomas Avery had authority to sign|did the signatory have authority|Signed by Thomas Blake for the company; witness: Susan Avery|Contract.pdf|丢
+A59|Translate the Meridian Agreement summary into Chinese|translate the summary into Chinese|Distribution agreement summary|Summary.docx|丢
+A60|Turn the Oakridge lease comments into a clean redline|turn the comments into a clean redline|Commercial lease, landlord comments|Lease - comments.docx|丢
+B01|把这一段写得更克制一些，去掉情绪化的措辞|改一下答辩状第二段|买卖合同纠纷|答辩状.docx|放
+B02|再列一份需要当事人补充提供的材料清单|看看证据够不够|民间借贷纠纷|借条.pdf|放
+B03|检查全文的条款编号和交叉引用有没有错位|合同改完了|技术服务合同|技术服务合同.docx|放
+B04|把争议焦点归纳成三点，每点配一句结论|整理庭审笔录|劳动争议|庭审笔录.docx|放
+B05|给客户写一封简短的邮件，说明目前的风险和下一步|分析完了|股权转让项目||放
+B06|换成对方的立场，挑一挑这份文件的漏洞|起草好了代理意见|建设工程纠纷|代理意见.docx|放
+B07|把修改前后的差异做成一张对照表|按客户意见修改了协议|合作协议|合作协议.docx|放
+B08|翻译成英文，专业术语保持前后一致|保密条款写好了|||放
+B09|查一查近年来类似案件的裁判倾向|违约金过高能不能调减|租赁合同纠纷||放
+B10|算一下上诉期限从哪天起算、有没有超期|收到一审判决了|买卖合同纠纷|判决书.pdf|放
+B11|拟几个询问证人的问题，由浅入深|准备开庭|机动车事故责任纠纷||放
+B12|给证据目录补上证明目的和页码|证据目录初稿做好了||证据目录.docx|放
+B13|这条免责条款是否可能被认定无效？|审一下格式条款|健身服务合同|服务协议.docx|放
+B14|再精简一半，只保留关键事实和结论|写了一份案情摘要|||放
+B15|把口语化的谈话记录整理成规范的询问笔录|这是录音转的文字|交通事故||放
+B16|评估一下申请财产保全的必要性和担保方式|对方可能转移财产|货款纠纷|起诉状.docx|放
+B17|标出对我方不利的条款，并给出替代表述|审查这份采购合同|采购合同|采购合同.docx|放
+B18|顺便拟一段开场白，方便当庭口头陈述|代理词定稿了||代理词.docx|放
+B19|把谢雨桐的陈述和考勤记录对照一下|谢雨桐说她每天加班到九点|劳动争议 申请人谢雨桐|考勤记录.xlsx|放
+B20|替韩律师拟一份庭审发言提纲|韩律师后面要出庭|买卖合同纠纷||放
+B21|核对宁波海晟贸易有限公司的营业执照与合同落款|审合同主体|购销合同 卖方：宁波海晟贸易有限公司|营业执照.pdf|放
+B22|概括海晟贸易在履约过程中的三处违约|卖方海晟贸易迟迟不发货|购销合同纠纷||放
+B23|以杜文斌诉启明置业案为题写一份案情简介|写案情简介|杜文斌诉启明置业商品房预售合同纠纷||放
+B24|按广州仲裁委员会的格式整理仲裁申请书|准备申请仲裁|争议提交广州仲裁委员会仲裁|仲裁申请书.docx|放
+B25|对照《房屋租赁合同》检查解除通知的依据|写好了解除通知|租赁纠纷|房屋租赁合同.docx;解除通知.docx|放
+B26|把催款函-第二稿.docx的语气再缓和一点|看看催款函|货款纠纷|催款函-第二稿.docx|放
+B27|说明42.8万元欠款是如何计算出来的|对方欠我们42.8万元|货款纠纷|对账单.xlsx|放
+B28|解释为什么主张 1,360,000 元的损失有依据|写损失部分|原告主张损失1,360,000元|损失计算表.xlsx|放
+B29|评估15%的违约金比例会不会被法院调低|违约金合理吗|合同约定违约金为合同总价的15％|承揽合同.docx|放
+B30|根据付款回单（２）.pdf补充已付款项的说明|核对付款情况|装修合同纠纷|付款回单(2).pdf|放
+B31|给罗总写一份两百字以内的进展汇报|罗总想知道案子到哪一步了|股权纠纷||放
+B32|列出需要向中国建设银行调取的流水范围|怎么申请调查令|收款账户开户行：中国建设银行|调查令申请书.docx|放
+B33|把星河湾项目的付款条件整理成时间轴|梳理星河湾项目的付款条件|施工总承包合同||放
+B34|分析袁立群以个人账户收款能否视为公司收款|钱打到了袁立群的个人账户|买卖合同纠纷 法定代表人袁立群|转账记录.pdf|放
+B35|对比股东协议V3与公司章程在表决权上的冲突|看看表决权的约定|投资项目|股东协议v3.docx;公司章程.docx|放
+B36|Tighten this paragraph and remove the passive voice|review my draft|Brief in support of motion|Brief.docx|放
+B37|List the documents we still need from the client|is the evidence enough|Contract dispute||放
+B38|Put the key obligations into a table with owners and triggers|read the agreement|Supply Agreement|Supply Agreement.docx|放
+B39|What are the weakest points in our argument?|finished the brief||Brief.docx|放
+B40|Rewrite the limitation of liability clause in plain English|clause is hard to read|Services Agreement|Services Agreement.docx|放
+B41|Draft a polite follow-up email asking for the missing signatures|two signature pages are missing|Closing checklist||放
+B42|Flag any defined terms that are used but never defined|proofread the contract|Lease|Lease.docx|放
+B43|Suggest a fallback position if they reject our redline|sent the redline|NDA|NDA.docx|放
+B44|Prepare cross-examination questions on the delivery records|preparing for trial|Sale of goods dispute||放
+B45|Shorten the memo to one page and lead with the conclusion|wrote the memo||Memo.docx|放
+B46|Create a chronology of events with source references|sort out the emails|Employment claim|Emails.pdf|放
+B47|Check whether the notice period complies with the contract|sent a termination notice|Distribution agreement||放
+B48|Convert these interview notes into a witness statement|here are the notes|Personal injury||放
+B49|Draft a reply to Hannah Brennan on the deposit dispute|Hannah Brennan wants her deposit back|Residential tenancy|Lease.pdf|放
+B50|Summarize how Ashgrove Partners LLP can exit the lease|can the tenant exit early|Tenant: Ashgrove Partners LLP|Lease.pdf|放
+B51|Compare the facts with Whitmore v. Castellan Foods|the other side cites Whitmore v. Castellan Foods|Negligence claim|Opposing Brief.pdf|放
+B52|Clean up the numbering in consulting agreement_final.docx|fix the numbering|Consulting engagement|Consulting Agreement_Final.docx|放
+B53|Explain how the $78,500 invoice total was reached|they dispute the invoice|Invoice total: $78,500|Invoice.pdf|放
+B54|Assess whether a 12% interest rate is enforceable|is the interest rate too high|Interest accrues at 12% per annum|Loan Agreement.docx|放
+B55|Outline Dr. Osei's likely testimony on causation|our expert is Dr. Osei|Medical malpractice||放
+B56|Adapt the brief to the High Court of Ireland format|we file in the High Court of Ireland|Commercial dispute|Brief.docx|放
+B57|Prepare questions for Kowalski about the missing shipment|Kowalski ran the warehouse|Cargo loss claim||放
+B58|List the closing conditions in the Tidewater Share Purchase Agreement|review the closing conditions|Project Tidewater|Tidewater Share Purchase Agreement.docx|放
+B59|Turn Rosalind's comments into proposed edits|Rosalind sent comments on section 7|Joint venture|JV Agreement.docx|放
+B60|Check the EUR 2,000,000 basket against the liability cap|is the basket consistent with the cap|Basket: EUR 2,000,000; cap: purchase price|SPA.docx|放
+C01|按《民法典》第五百八十五条论证违约金应当调减|违约金过高怎么办|租赁合同纠纷|租赁合同.docx|放？（法条名不在规则的六类里）
+C02|检索最高人民法院关于格式条款的指导性案例|格式条款效力怎么认定|服务合同纠纷||放？（通用机构）
+C03|把这份备忘录导出成Word格式|备忘录写好了|||放？（软件名）
+C04|向法院申请延期举证并说明理由|证据来不及收齐|合同纠纷||放（泛指法院）
+C05|把标的额从五十万元起的部分单独说明|标的额是50万元|借款纠纷||放？（同一金额中文与数字写法）
+C06|把120万元的诉讼请求拆成本金和利息|对方欠款1,200,000元|借款纠纷||放？（同一金额不同单位）
+C07|替小陈总结一下会议里的待办事项|陈思远刚开完会|投资项目||丢？（称呼由全名推出）
+C08|给Dr. Lin写一封英文感谢信|林医生出具了意见|医疗损害||丢？（跨语言同一人）
+C09|按照GDPR的要求检查隐私条款|隐私条款合不合规|App隐私政策|隐私政策.docx|放？（法规缩写）
+C10|Explain how the Uniform Commercial Code treats late delivery|goods arrived late|Sale of goods||放？（法律名）
+C11|Convert the citations to Bluebook style|clean up the citations|Brief|Brief.docx|放？（通用标准名）
+C12|把第三条和第七条的付款期限统一成三十日|付款期限前后不一致|第三条 付款期限二十日 第七条 付款期限三十日|采购合同.docx|放？（条号与期限天数）
+C13|Add a 30-day cure period before termination|add a termination clause|Services Agreement||放？（建议的条款数字）
+C14|以张三、李四为例写一个通俗的解释|解释一下连带责任|||放？（占位名）
+C15|Draft the notice for Ms. Brennan in a firmer tone|Hannah Brennan has not replied|Tenancy||放？（姓氏加称谓由全名推出）

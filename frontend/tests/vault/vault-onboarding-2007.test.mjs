@@ -23,6 +23,7 @@ test('cost estimate is shown in the site currency, rounded up, never as a false 
   assert.equal(costText({ currency: 'CNY', amount: 0.001, channel: 'platform' }, t), 'vault.obCostUnder{"amount":"¥0.01"}')
   assert.equal(costText({ currency: 'USD', amount: 1.5, channel: 'byok' }, t), 'vault.obCostAbout{"amount":"$1.50"}')
   assert.equal(costText({ currency: 'USD', amount: 0, channel: 'local' }, t), 'vault.obCostFree')
+  assert.equal(costText({ currency: 'USD', amount: 0, channel: 'own' }, t), 'vault.obCostOwn')
   assert.equal(costText(null, t), '')
 })
 

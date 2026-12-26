@@ -38,6 +38,14 @@ function cleanBaseUrl(value) {
   return url.href.replace(/\/+$/, '')
 }
 
+function cleanAccount(provider, input) {
+  if (provider !== 'custom') return { apiKey: cleanKey(input?.apiKey) }
+  const baseUrl = cleanBaseUrl(input?.baseUrl)
+  // A model service on this computer (Ollama and the like) usually has no key.
+  const keyless = LOOPBACK.includes(new URL(baseUrl).hostname) && !String(input?.apiKey ?? '').trim()
+  return { apiKey: keyless ? '' : cleanKey(input?.apiKey), baseUrl }
+}
+
 function isOpenRouter(baseUrl) {
   if (!baseUrl) return true
   try {
@@ -113,8 +121,7 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
     legacy = 'kept'
     const { apiKey, baseUrl } = response.body
     const provider = isOpenRouter(baseUrl) ? 'openrouter' : 'custom'
-    const account = { apiKey: cleanKey(apiKey) }
-    if (provider === 'custom') account.baseUrl = cleanBaseUrl(baseUrl)
+    const account = cleanAccount(provider, { apiKey, baseUrl })
     const existing = await readAccount(provider)
     // A different key saved here since then stays, and so does the old one; the user decides.
     if (existing && (existing.apiKey !== account.apiKey || existing.baseUrl !== account.baseUrl)) return
@@ -156,8 +163,7 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000, p
     },
     save: (provider, input) => exclusive(async () => {
       storeFor(provider)
-      const account = { apiKey: cleanKey(input?.apiKey) }
-      if (provider === 'custom') account.baseUrl = cleanBaseUrl(input?.baseUrl)
+      const account = cleanAccount(provider, input)
       await writeAccount(provider, account)
       await deliver()
       return status()

@@ -1078,32 +1078,38 @@ public class PptxServiceClient {
     }
 
     /**
-     * 修改大纲
-     * 
+     * 修改大纲（每次显式携带模型配置，确保切换账户后立即使用新账户）
+     *
      * @param projectId 项目 ID
      * @param userRequirement 用户修改要求
      * @param language 输出语言
+     * @param modelConfig 当前账户的模型配置（非 null 时随请求下发）
      * @return 修改后的页面列表
      */
-    public JSONObject refineOutline(String projectId, String userRequirement, String language) {
+    public JSONObject refineOutline(String projectId, String userRequirement, String language, ModelConfig modelConfig) {
         inUse.incrementAndGet(); try {
-        log.info("Refining outline: projectId={}, requirement={}", 
-                projectId, LogSafe.chars(userRequirement));
-        
+        log.info("Refining outline: projectId={}, requirement={}, hasModelConfig={}",
+                projectId, LogSafe.chars(userRequirement), modelConfig != null);
+
         JSONObject body = new JSONObject();
         body.set("user_requirement", userRequirement);
         body.set("language", language != null ? language : "zh");
-        
+        if (modelConfig != null) {
+            body.set("model_config", modelConfig.toJson());
+            log.info("Using model config for refineOutline: provider={}, textModel={}",
+                    modelConfig.getProvider(), modelConfig.getTextModel());
+        }
+
         HttpResponse resp = HttpRequest.post(baseUrl + "/api/projects/" + projectId + "/refine/outline")
                 .header("Content-Type", "application/json")
                 .body(body.toString())
                 .timeout(timeoutSeconds * 1000)
                 .execute();
-        
+
         if (resp.getStatus() != 200) {
             throw new RuntimeException("Failed to refine outline: " + resp.body());
         }
-        
+
         JSONObject result = JSONUtil.parseObj(resp.body());
         return result.getJSONObject("data");
         } finally { inUse.decrementAndGet(); }
@@ -1477,6 +1483,8 @@ public class PptxServiceClient {
         /** 文本 / 图片请求要带的 OpenRouter provider 对象（JSON 文本，零留存等）；null = 不带（#2274） */
         private String textProviderRouting;
         private String imageProviderRouting;
+        /** The user's own account: the key and the material go to the registered address only, never where it redirects. */
+        private boolean noRedirects;
 
         public ModelConfig() {}
 
@@ -1502,6 +1510,9 @@ public class PptxServiceClient {
         public void setTextProviderRouting(String textProviderRouting) { this.textProviderRouting = textProviderRouting; }
         public String getImageProviderRouting() { return imageProviderRouting; }
         public void setImageProviderRouting(String imageProviderRouting) { this.imageProviderRouting = imageProviderRouting; }
+
+        public boolean isNoRedirects() { return noRedirects; }
+        public void setNoRedirects(boolean noRedirects) { this.noRedirects = noRedirects; }
 
         public static ModelConfigBuilder builder() {
             return new ModelConfigBuilder();
@@ -1537,6 +1548,7 @@ public class PptxServiceClient {
             json.set("image_model", imageModel != null ? imageModel : IMAGE_MODEL);
             if (textProviderRouting != null) json.set("text_provider_routing", JSONUtil.parseObj(textProviderRouting));
             if (imageProviderRouting != null) json.set("image_provider_routing", JSONUtil.parseObj(imageProviderRouting));
+            if (noRedirects) json.set("no_redirects", true);
             return json;
         }
     }
