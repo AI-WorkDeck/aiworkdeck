@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Saving a PPT while the caret is still in a text box (0.98.0 walk C1). Two separate losses, both fixed in
-// export_document:
+// Saving a PPT while the caret is still in a text box (0.98.0 walk C1). Two separate losses:
 //  1. Text reaches Impress as posted key events (postNativeKeys), applied on Qt's next event-loop turn; an export
 //     queued straight behind an IME commit (Cmd+S) stored the slide before the text was in it.
-//  2. The toolbar reads get_ui_state after every keystroke. That UNO read of the shape being edited fills the
-//     shape's text cache, which then stays at that moment's text until editing ends, so every later save of the
-//     open text box wrote the old (often empty) title, at any gap after the last key.
+//  2. The toolbar reads get_ui_state after every keystroke. That UNO read of the shape being edited, through a shape
+//     reference the worker kept until the next GC, fixed the text every later read returned, so later saves of the
+//     open text box wrote the old (often empty) title. get_ui_state now reads command states while text is being
+//     edited and lets go of its references (#2657).
 // Real mouse click into the placeholder, CDP IME commit / plain typing, save, reopen the exported bytes; then keep
 // typing in the same box (caret kept) and save again.
 import assert from 'node:assert/strict'
@@ -14,8 +14,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { preflight, startServer, launchBrowser, loadPuppeteer, openEditor, here } from './_boot.mjs'
 const TEMPLATE = path.resolve(here, '../../../backend/src/main/resources/new-document/blank-16x9.pptx')
-preflight([['blank-16x9.pptx', TEMPLATE]])
-const server = await startServer(), browser = await launchBrowser(await loadPuppeteer())
+// Worker under test: PPT_SAVE_WORKER=<office_thread.js> (default: this tree's source), served in place of dist's.
+const WORKER = process.env.PPT_SAVE_WORKER || path.resolve(here, '../../src/zetaoffice/public/office_thread.js')
+preflight([['blank-16x9.pptx', TEMPLATE], ['office_thread.js', WORKER]])
+const server = await startServer({ patchServed: (url, bytes) => url === '/office_thread.js' ? fs.readFileSync(WORKER) : bytes })
+const browser = await launchBrowser(await loadPuppeteer())
 const pause = ms => new Promise(r => setTimeout(r, ms))
 try {
   const page = await openEditor(browser, { viewport: { width: 1280, height: 900 } })

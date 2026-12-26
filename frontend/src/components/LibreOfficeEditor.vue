@@ -3456,8 +3456,30 @@ export default {
       this.saveRetryDelaySec = 0
       if (this._saveXhr) this._saveXhr.abort()
     },
+    // #2657: the engine reports a change one hop after it happens (worker → editor page → here). Cmd+S, closing the tab
+    // or quitting right after a click that commits the typing (another Excel cell, outside a PPT text box) could find
+    // the editor still clean, save nothing and report it saved. One round trip to the engine first: the engine applies
+    // input it has not handled yet, and every 'modified' it sent before answering has been handled here (one channel,
+    // in order) by the time the answer arrives.
+    // Returns true only when the engine has answered that it settled (or there is nothing to ask: no engine yet, a
+    // failed load, the native engine, which has no such request). A timeout, an error or an unknown outcome is false:
+    // the caller keeps the editor (close and quit then stop or offer to discard) instead of taking clean as proven.
+    // final (the tab closes, the app quits): a PPT text still being edited is ended first so its text is committed.
+    async settleEngineInput({ final = false } = {}) {
+      if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
+      // a composition that has not been committed yet would arrive after the answer
+      if (this._imeComposing) {
+        const until = Date.now() + 1500
+        while (this._imeComposing && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
+        if (this._imeComposing) return false
+      }
+      try {
+        const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final }, { background: true, timeoutMs: 5000 })
+        return !!(r && r.success === true && r.settled === true)
+      } catch (e) { return false }
+    },
     // Flush before unmount. 关闭方可给等待预算；超时返回 false，不自动丢文档。
-    async flushSave({ timeoutMs } = {}) {
+    async flushSave({ timeoutMs, final = false } = {}) {
       if (this._pendingReload) return false
       clearTimeout(this._saveTimer)
       if (!this._flushPromise) {
@@ -3465,6 +3487,8 @@ export default {
           while (this.saving && !this._saveDiscarded) await new Promise((r) => setTimeout(r, 100))
           if (this._saveDiscarded) return false
           if (this._anchorChecker) { try { await this._anchorChecker.flush() } catch (e) { /* 结账失败不拦保存 */ } }
+          if (this._saveDiscarded) return false
+          if (!this.dirty && !(await this.settleEngineInput({ final }))) return false
           if (this._saveDiscarded) return false
           if (this.dirty) {
             this.dirty = false

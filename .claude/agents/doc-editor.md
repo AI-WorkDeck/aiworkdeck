@@ -84,6 +84,14 @@ FileTree 移入回收站（单个/批量）前按 `allFiles` 的 parentId 链算
 - 地雷：测试里强制 GC 只能发给 zetajs 所在的 `em-pthread_1`（按 target title 选）；对 `em-pthread_2` 发任何 CDP 调用（连 evaluate）渲染进程直接退出。强制 GC 后只能抓「仍被引用」的泄漏，未释放但已无引用的代理会被回收，那类靠上面的不强制 GC 守卫。
 - 回归：`npm run test:lowa-heap-cycles`（每轮至多一次整篇枚举、活代理不增长、高水位与探针一致）；真机 `tests/desktop-e2e/engine-renew.mjs`（三种格式换新 + Word 中止恢复 + 连续输入中撞硬上限一字不丢）；单测 `tests/lowa-unit/engine-heap-ceiling.test.mjs`。即时审校停笔重读 2.5 s → 5 s。
 
+## PPT 文本框 / Excel 单元格打完字保存（#2657，0.98.1）
+
+- **PPT 存旧字的根因是 worker 手里留着形状的 UNO 引用**：文本框编辑中，经形状读一次文字（工具栏每键的 `get_ui_state` 读字符格式）后，只要 JS 代理还活着，之后所有经它的读（导出也是）都回第一次读到的字；代理要等 V8 GC 才释放，所以同样操作时好时坏。实测（无界面 r16，同一 worker、同一序列）：不强制 GC 三次存盘都是空标题，导出前对 `em-pthread_1` 强制 GC 则 3/3 正确。修法：①编辑文字时（`impressTextEditing()`：`.uno:InsertSoftHyphen` 只在文字编辑态可用）格式读命令状态（`impressEditCharFormat`），书写系统（字体框用）由 `impressScriptKind` 读一次、拿到的 XText 当场放掉；`activeImpressContext` 编辑态下不读任何形状文字（选区可能是不指名形状的文字区间）；②读完放掉引用（`releaseImpressRead`、`shapeText`/`shapeCharFormat`/`impressScriptKind` 放 XText 与游标）。**别再在 worker 里长期持有形状代理**（试过「钉住当前页形状」，结果每次存盘稳定晚一次）。改名再改回的绕法已去掉。
+- 投递的按键（`postNativeKeys`）在本条命令里就处理掉（`drainNativeKeys`），不再等 Qt 下一轮——否则紧跟着的单击（框外、别的格）或切页命令先到，最后一个字落空。
+- 导出（含 PDF）前对打过字的页（`impressTypedPages`）先读一遍、导出后再读一遍，不一致就报 modified 再存（`impressSaveStart/Done`）；加页/删页/移页/撤销/重做之后位置不再可信，下一次存盘读全部页（`noteImpressStructureChanged`）。导出时正在编辑的那页不读，记 `impressEditSaved`；在用户编辑文字期间跑过的 `slide_*` 命令（AI 读写）同样记上。编辑结束（选区变化、按键后的刷新、`get_ui_state`、导出、settle）报一次 modified，宿主把落定的字再存一次。
+- **宿主比引擎晚一跳知道改动**：`flushSave` 在不脏时先发 `get_doc_kind {settle:true}`，worker 处理未处理的输入、报编辑结束后回 `settled:true`；回答到达时之前的 modified 已经到了（同一通道、按序）。**只有 `settled:true` 才算干净**：超时（relay 回 `outcomeUnknown`）、出错、旧 worker 一律 `flushSave` 返回 false——关标签走「放弃并关闭 / 继续编辑」，退出、离开中止。输入法组字未结束先等 1.5 s，仍在组字也不算干净。原生 LOK 没有这条请求，跳过。关标签、离开工作台、退出登录、退出应用传 `final`（`endTextEdit`）：PPT 还在编辑的文字先按 Esc 结束再存。唯一豁免：干净且等着从磁盘重载（`_pendingReload`）的编辑器不问。Excel 未离开单元格直接存仍是已知问题（0.99.0），本改动不碰。
+- 回归：`tests/lowa-e2e/ppt-save-after-click-outside.mjs`、`calc-save-after-cell-edit.mjs`、`ppt-save-right-after-input.mjs`（`PPT_SAVE_WORKER` 指定旧 worker、`OLD_WORKER=1` 做负对照；脏判断数 worker 实际发出的每一条 modified）；单测 `lowa-unit/impress-save-settle`、`ppt-interaction-read`、`ui-state-enumeration`（真 `activeImpressContext`）、`project-home/flush-save-settle`（真 relay 与宿主事件订阅）、`flush-dirty-editors`。
+
 ## 只打开不许写盘（台账 B10，2026-11-14）
 
 - 现象：Word 2 的 .doc、Excel 5/95 的 .xls 打开几秒后被自动保存按 Word 97/BIFF8 改写原件（标题样式与间距还丢了），用户什么都没做。

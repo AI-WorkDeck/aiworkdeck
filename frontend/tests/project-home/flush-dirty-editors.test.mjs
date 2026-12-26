@@ -42,11 +42,30 @@ test('脏的 Office 文档在离开前被落盘', async () => {
   assert.equal(res.flushed, 2)
 })
 
-test('干净的实例不空存一次', async () => {
+// #2657: a clean-looking Office editor is still asked: its flushSave first collects a change the engine has made but
+// not reported yet (a click that commits Excel/PPT typing just before leaving). It exports nothing when there is none
+// (flush-save-settle.test.mjs, "nothing changed"). Plain text editors that are clean are still skipped.
+test('干净的 Office 实例也要问一次引擎；干净的纯文本不空存', async () => {
   const clean = libre({ dirty: false, saving: false })
-  const res = await flushDirtyEditors({ 'left:1': clean }, {})
-  assert.equal(clean.flushed, 0)
-  assert.equal(res.flushed, 0)
+  const text = libre({ dirty: false, saving: false })
+  await flushDirtyEditors({ 'left:1': clean }, { left: text })
+  assert.equal(clean.flushed, 1)
+  assert.equal(text.flushed, 0)
+  // a clean-looking editor whose engine did not confirm (flushSave false: no answer, an error) blocks leaving
+  const unsure = libre({ dirty: false })
+  unsure.flushSave = async () => false
+  assert.equal((await flushDirtyEditors({ 'left:1': unsure }, {})).failed, 1)
+  // the one exemption: a clean editor waiting to reload the file from disk is not asked at all
+  const reloading = libre({ dirty: false })
+  reloading._pendingReload = true
+  assert.equal((await flushDirtyEditors({ 'left:1': reloading }, {})).failed, 0)
+  assert.equal(reloading.flushed, 0)
+  // leaving / quitting passes final so a PPT text still being edited is ended first
+  const seen = []
+  const fin = libre({ dirty: false })
+  fin.flushSave = async (o) => { seen.push(o); return true }
+  await flushDirtyEditors({ 'left:1': fin }, {}, { final: true })
+  assert.equal(seen[0].final, true)
 })
 
 test('加载失败/未就绪的实例绝不保存——画布是空白原型，存下去等于清空真文件', async () => {

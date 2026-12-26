@@ -29,6 +29,7 @@ function harness(kind = 'calc', { failExport = false, initialModified = false } 
     xModel, ctrl, docSeq: 7, currentReviewRevision: () => 9, docKindOf: () => kind,
     isCalcDoc: () => kind === 'calc', isImpressDoc: () => kind === 'impress',
     unoSameDrawPage: (a, b) => a === b, errStr: String, slideFail: message => ({ success: false, message }),
+    drainNativeKeys() {},   // keys typed just before switching belong to the current item (#2657)
     NOT_PRESENTATION_MSG: 'not presentation', exportInFlight: false,
     css: { io: { XOutputStream: {} }, beans: { PropertyValue: {} } },
     zetajs: { unoObject: (_, object) => object, Any: function (_, value) { return value }, type: { sequence: value => value, struct: value => value } },

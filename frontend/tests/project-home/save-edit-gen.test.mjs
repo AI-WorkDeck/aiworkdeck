@@ -95,13 +95,15 @@ test('export_document reads the generation before storing and returns it with th
     editReceipt: () => { order.push('receipt'); return { editSession: 'doc-session', editGen: gen } },
     isWriterDoc: () => true, layoutHidesChanges: () => false, standInScriptFonts: {}, statedDocx: null,
     // keys typed just before the save land first and belong to these bytes (0.98.0 walk C1)
-    drainNativeKeys() { order.push('drain'); gen++ }, refreshEditedShapeText() { order.push('refresh') },
+    drainNativeKeys() { order.push('drain'); gen++ },
+    // a text edit that an earlier export read part-way may end here and report a change: also in these bytes
+    impressSaveStart() { order.push('impress'); gen++; return null }, impressSaveDone() { order.push('checked') },
   }
   const run = new Function(...Object.keys(deps), `let exportInFlight = false, saveSeq = 0; return {${exportMethod}}`)(...Object.values(deps)).export_document
   const result = run({ name: 'a.docx' })
   assert.equal(result.editSession, 'doc-session')
-  assert.equal(result.editGen, 5, 'the drained keys are in these bytes; the edit during storeToURL is not')
-  assert.deepEqual(order, ['drain', 'receipt', 'refresh'], 'drain posted keys, then read the generation, then refresh and store')
+  assert.equal(result.editGen, 6, 'the drained keys and an ended text edit are in these bytes; the edit during storeToURL is not')
+  assert.deepEqual(order, ['drain', 'impress', 'receipt', 'checked'], 'drain posted keys and settle the text edit, then read the generation, store, check')
 })
 
 // ---- host: LibreOfficeEditor save upload ----
