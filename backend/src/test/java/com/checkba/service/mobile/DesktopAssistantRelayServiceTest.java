@@ -762,6 +762,10 @@ class DesktopAssistantRelayServiceTest {
         assertEquals(plain.question(), data("CHAT_HISTORY", "conversationId", conversation).path("question").path("text").asText());
         assertTrue(data("CHAT_ANSWER", "conversationId", conversation, "questionId", "ask-1", "optionId", "approve").path("accepted").asBoolean());
         assertEquals("x-ai/grok-4.3", assignmentRows.findAll().get(0).getModelId());
+        // 电脑上助理页的交办行写着这个模型的名字
+        when(models.knownModelName("x-ai/grok-4.3")).thenReturn("xAI: Grok 4.3");
+        ((AssignmentService) ReflectionTestUtils.getField(service, "assignments")).setModels(models);
+        assertEquals("xAI: Grok 4.3", assistants.assignmentsView(alice, assistant.getId()).get(0).get("modelName"));
     }
 
     @Test

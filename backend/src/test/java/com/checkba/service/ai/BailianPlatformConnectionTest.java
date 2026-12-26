@@ -52,6 +52,7 @@ class BailianPlatformConnectionTest {
     @Test void providerCatalogueIsScopedByCredentialAndDoesNotFallBackToOpenRouter() {
         PlatformAiChannel channel = mock(PlatformAiChannel.class);
         when(channel.connection()).thenReturn(new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", BASE, "qwen3.8-flash"));
+        when(channel.isBailian()).thenReturn(true);
         List<String> calls = new ArrayList<>();
         AccountTransport transport = (method, url, key, body) -> {
             calls.add(url + ":" + key);
@@ -59,7 +60,7 @@ class BailianPlatformConnectionTest {
         };
         PlatformModelCatalog catalog = new PlatformModelCatalog(channel, transport, "https://openrouter.ai/api/v1");
         assertEquals("qwen3.8-flash", catalog.resolve("qwen/qwen3.7-flash"));
-        assertEquals("Flash", catalog.knownName("qwen/qwen3.7-flash"), "dev-board#2817: named after the model that really runs");
+        assertNull(catalog.knownName("qwen/qwen3.7-flash"), "dev-board#2817: a standing instruction pauses instead of running Flash, so it is not named Flash");
         assertTrue(catalog.model("qwen3.8-flash").tiered());
         assertThrows(AccountException.class, () -> catalog.resolve("unknown-model"));
         assertEquals(1, calls.size());
@@ -76,6 +77,7 @@ class BailianPlatformConnectionTest {
         String intl = "{\"data\":[" + String.format(open, "deepseek/deepseek-v4-pro", "Pro") + "," + String.format(open, "moonshotai/kimi-k3", "Kimi") + "]}";
         for (boolean domestic : new boolean[] {true, false}) {
             PlatformAiChannel channel = mock(PlatformAiChannel.class);
+            when(channel.isBailian()).thenReturn(domestic);
             when(channel.connection()).thenReturn(domestic
                     ? new PlatformAiKeyService.Resolved("awdai_a", "a", null, "bailian", BASE, "qwen3.8-flash")
                     : new PlatformAiKeyService.Resolved("sk-or-test", "intl", null));

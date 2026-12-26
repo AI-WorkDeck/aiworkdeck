@@ -187,16 +187,17 @@ public class PlatformModelCatalog {
     public Model model(String id) { return current().models().stream().filter(m -> m.id().equals(id)).findFirst().orElse(null); }
 
     /**
-     * 按这个编号实际会运行的模型的显示名：看最近读到的目录（过期的也算），不联网；没见过返回 null。
-     * {@link #resolve} 会悄悄换成默认模型的两种（地区不提供的闭源模型、国内站的旧 OpenRouter 编号）写默认模型的名字，两处要一起改。
+     * 按这个编号实际会运行的模型的显示名：看当前站点最近读到的目录（过期的也算），不联网；没见过返回 null。
+     * {@link #resolve} 会悄悄换成默认模型的地区不提供的闭源模型，写默认模型的名字，两处要一起改；
+     * 国内站没有的编号不换名字：交办不会换模型跑，会暂停（{@link #requireOffered}）。
      */
     String knownName(String requested) {
-        Catalog catalog = cache.values().stream().max(java.util.Comparator.comparingLong(Snapshot::expiresAt))
+        boolean bailian = channel.isBailian();
+        Catalog catalog = cache.values().stream().filter(s -> bailian == "bailian".equals(s.catalog().provider())).max(java.util.Comparator.comparingLong(Snapshot::expiresAt))
                 .map(Snapshot::catalog).orElse(null);
         if (catalog == null) return null;
         String id = AllowedModels.canonicalModelId(requested);
-        boolean replaced = catalog.models().stream().noneMatch(m -> m.id().equals(id))
-                && ("bailian".equals(catalog.provider()) ? AllowedModels.isAllowed(requested) : !region().allowsPlatform(id));
+        boolean replaced = !bailian && catalog.models().stream().noneMatch(m -> m.id().equals(id)) && !region().allowsPlatform(id);
         String runs = replaced ? catalog.defaultModel() : id;
         return catalog.models().stream().filter(m -> m.id().equals(runs)).map(Model::name).findFirst().orElse(null);
     }
@@ -215,8 +216,17 @@ public class PlatformModelCatalog {
                 || SmartModelRouter.isAutoModel(requested) || "bailian".equals(catalog.provider()) && AllowedModels.isAllowed(requested)) {
             return catalog.defaultModel();
         }
+        throw unavailable();
+    }
+
+    /** 目录里没有这个编号就抛「模型已不可用」，不换成默认模型。 */
+    void requireOffered(String id) {
+        if (!contains(AllowedModels.canonicalModelId(id))) throw unavailable();
+    }
+
+    private static AccountException unavailable() {
         // reason 让后台交办认出「模型没了」（dev-board#2509）：暂停并在恢复时改用默认模型，而不是每次触发都照样失败
-        throw new AccountException(AccountException.Kind.CONFLICT,
+        return new AccountException(AccountException.Kind.CONFLICT,
                 LangText.of("所选模型已不可用，请从模型列表重新选择", "The selected model is unavailable. Choose another model from the catalogue"),
                 MODEL_UNAVAILABLE_REASON);
     }

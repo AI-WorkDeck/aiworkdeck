@@ -21,7 +21,9 @@ public final class AssignmentModels {
     public static AskUserQuestion.CardModel forCard(String requestedModelId, ChatModelFactory models) {
         String id = null;
         try {
-            id = SmartModelRouter.isAutoModel(requestedModelId) ? deepModel(models) : models.resolveEffectiveModelId(requestedModelId);
+            // 本地模型没有平台目录，也没有高档：写实际会运行的那个
+            id = SmartModelRouter.isAutoModel(requestedModelId) && models.usesProviderCatalog()
+                    ? deepModel(models) : models.resolveEffectiveModelId(requestedModelId);
         } catch (RuntimeException unavailable) {
             // 模型目录一时读不到：手选的照写；智能的定不出来
         }
@@ -33,7 +35,7 @@ public final class AssignmentModels {
     private static String deepModel(ChatModelFactory models) {
         return models.adaptPlatformRoute(new SmartModelRouter().route(SmartModelRouter.AUTO_MODEL_ID, "", AgentMode.PLAN,
                 null, null, null, AllowedModels.Region.INTERNATIONAL,
-                models.usesProviderCatalog() && !models.isDomesticPlatform()), false).effectiveModelId();
+                !models.isDomesticPlatform()), false).effectiveModelId();
     }
 
     /** 实际会运行的那个模型在目录里的显示名，不联网；目录里没有就是编号本身。auto 与空（没有指定具体模型）返回 null。 */

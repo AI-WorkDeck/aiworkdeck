@@ -81,12 +81,25 @@ public class ChatModelFactory {
     }
 
     public PlatformModelCatalog.Catalog platformCatalog() { return platformModelCatalog.current(); }
-    /** 模型的显示名（与模型选择器同一来源），不联网；都没有返回 null。 */
+    /** 按这个编号实际会运行的模型的显示名（与模型选择器同一来源），不联网；说不准时返回 null。 */
     public String knownModelName(String id) {
-        String name = platformModelCatalog == null ? null : platformModelCatalog.knownName(id);
-        if (name != null) return name;
+        if (usesProviderCatalog()) {
+            String name = platformModelCatalog.knownName(id);
+            if (name != null) return name;
+            // 目录还没读到，而这个编号会被换成默认模型：不写一个不会运行的名字
+            if (!platformAiChannel.isBailian() && !regionPolicy().allowsPlatform(id)) return null;
+        } else {
+            id = resolveEffectiveModelId(id);   // 本地模型等：不看编号，跑的是这个
+        }
         AllowedModels known = AllowedModels.fromId(id);
-        return known == null ? null : known.getDisplayName();
+        return known == null ? id : known.getDisplayName();
+    }
+    /**
+     * 交办运行前：国际站建的交办到了国内站，不悄悄换成默认模型，按「模型已不可用」停下（dev-board#2817）。
+     * 反方向 {@link PlatformModelCatalog#resolve} 本来就会抛。auto 与空照旧；普通对话不走这里。
+     */
+    public void requireAssignmentModel(String id) {
+        if (platformModelCatalog != null && isDomesticPlatform() && AllowedModels.isAllowed(id)) platformModelCatalog.requireOffered(id);
     }
     public boolean isAvailableModel(String id) {
         if (!usesProviderCatalog()) return AllowedModels.isAllowed(id);

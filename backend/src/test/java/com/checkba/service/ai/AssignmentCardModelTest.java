@@ -73,12 +73,18 @@ class AssignmentCardModelTest {
     private AssignmentService assignments;
     private AgentOrchestrator orchestrator;
     private AiMessage reply;
+    /** 非空时按真实的模型目录判定（换站的用例）。 */
+    private ChatModelFactory site;
 
     @BeforeEach
     void setUp() {
-        models = mock(ChatModelFactory.class);
+        models = mock(ChatModelFactory.class, i -> {
+            if (site != null && "requireAssignmentModel".equals(i.getMethod().getName())) site.requireAssignmentModel(i.getArgument(0));
+            return RETURNS_DEFAULTS.answer(i);
+        });
         when(models.usesProviderCatalog()).thenReturn(true);
-        when(models.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(i -> i.getArgument(0));
+        when(models.adaptPlatformRoute(any(), anyBoolean())).thenAnswer(i -> site == null || i.getArgument(0) == null
+                ? i.getArgument(0) : site.adaptPlatformRoute(i.getArgument(0), i.getArgument(1)));
         when(models.platformContextBudget(any(), anyInt(), anyDouble())).thenAnswer(i -> i.getArgument(1));
         when(models.effectiveModelSupportsTools(any())).thenReturn(true);
         when(models.getStreamingChatModel(any())).thenAnswer(i -> model(i.getArgument(0)));
@@ -305,6 +311,26 @@ class AssignmentCardModelTest {
     @DisplayName("存量 auto 交办：到点仍按智能路由（长提示进高档），行为不变")
     void existingAutoAssignmentsStillRouteAtRunTime() {
         assertEquals(DEEP, runModel("assign-run-legacy", "auto"));
+    }
+
+    @ParameterizedTest(name = "stored {0}, now domestic={1}")
+    @CsvSource({"qwen3.8-max,false", DEEP + ",true"})
+    @DisplayName("换站后的交办，两个方向一样：不发请求、不换模型，记「模型已不可用」（引擎据此暂停）")
+    void anAssignmentFromTheOtherSiteStopsInBothDirections(String stored, boolean domestic) {
+        AssignmentModelNameTest real = new AssignmentModelNameTest();
+        real.setUp();
+        real.domestic = domestic;
+        site = real.models;
+        turn("assign-run-moved", RUN_PROMPT, stored, "ASK", AiMessage.from("草稿"));
+        assertEquals(List.of(), modelsUsed);
+        assertEquals(AgentOrchestrator.ASSIGNMENT_MODEL_GONE, orchestrator.takeAssignmentFailureKey("assign-run-moved"));
+
+        if (domestic) {   // 存量 auto 与普通对话照旧
+            assertEquals("qwen3.8-max", runModel("assign-run-moved-auto", "auto"));
+            modelsUsed.clear();
+            turn("conv-moved", "你好", stored, "ASK", AiMessage.from("好"));
+            assertEquals(List.of("qwen3.8-flash"), modelsUsed);
+        }
     }
 
     @Test

@@ -4250,6 +4250,7 @@ public class AgentOrchestrator {
             java.util.List<AiAgentController.ContextItem> resolvedContextItems = request.getContextItems() != null
                     ? request.getContextItems()
                     : convertFileIdsToContextItems(request.getFileIds());
+            if (guard.assignmentRun) chatModelFactory.requireAssignmentModel(request.getModel());
             AllowedModels.Region networkRegion = AllowedModels.Region.INTERNATIONAL;
             SmartModelRouter.RouteDecision routeDecision =
                     (smartModelRouter != null ? smartModelRouter : new SmartModelRouter()).route(
