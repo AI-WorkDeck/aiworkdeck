@@ -134,26 +134,29 @@ async function buildCdsForPackage(context, resourcesDir, build = require('./back
 }
 
 /**
- * Clean Enterprise Build (dev-board#1941): the plugins the clean profile leaves out
- * (legal/licence-policy.json profiles.clean.excludePlugins) are removed from the bundled
- * official-plugins before signing. The profile comes from -c.extraMetadata.awdBuildProfile,
- * the same flag the app reads at runtime. Standard builds are untouched.
+ * Clean Enterprise Build (dev-board#1941): what the clean profile leaves out
+ * (legal/licence-policy.json profiles.clean.excludePlugins) is removed before signing, both
+ * the bundled plugin (official-plugins/<id>) and the skill of the same id (skills/<id>).
+ * The profile comes from -c.extraMetadata.awdBuildProfile, the same flag the app reads at
+ * runtime. Standard builds are untouched.
  */
 function pruneExcludedPlugins(context, resourcesDir,
         excluded = require('../../legal/licence-policy.json').profiles.clean.excludePlugins) {
     const profile = String(context.packager?.config?.extraMetadata?.awdBuildProfile || 'standard').trim().toLowerCase();
     if (profile !== 'clean') return [];
-    const root = path.join(resourcesDir, 'official-plugins');
-    if (!fs.existsSync(root)) throw new Error(`bundled official-plugins not found: ${root}`);
     const removed = [];
-    for (const id of excluded) {
-        const dir = path.join(root, id);
-        if (!fs.existsSync(dir)) continue;
-        fs.rmSync(dir, { recursive: true, force: true });
-        removed.push(id);
+    for (const folder of ['official-plugins', 'skills']) {
+        const root = path.join(resourcesDir, folder);
+        if (!fs.existsSync(root)) throw new Error(`bundled ${folder} not found: ${root}`);
+        for (const id of excluded) {
+            const dir = path.join(root, id);
+            if (!fs.existsSync(dir)) continue;
+            fs.rmSync(dir, { recursive: true, force: true });
+            removed.push(`${folder}/${id}`);
+            if (fs.existsSync(dir)) throw new Error(`clean build still bundles ${folder}/${id}`);
+        }
     }
-    for (const id of excluded) if (fs.existsSync(path.join(root, id))) throw new Error(`clean build still bundles ${id}`);
-    console.log(`  • clean profile: removed bundled plugins ${removed.join(', ') || '(none present)'}`);
+    console.log(`  • clean profile: removed ${removed.join(', ') || '(nothing present)'}`);
     return removed;
 }
 
