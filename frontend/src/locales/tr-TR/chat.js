@@ -597,6 +597,8 @@ export default {
   "keepSave": "Hatırla",
   "keepSkip": "Şimdi değil",
   "keepSaved": "Kaydedildi: {n}",
+  "keepSavedSome": "Kaydedildi: {n}, bunların {here} tanesi yalnızca bu dosya için",
+  "keepSavedHere": "Kaydedildi: {n}, yalnızca bu dosya için",
   "keepView": "Görüntüle",
   "keepUndo": "Geri al",
   "keepFailed": "Kaydedilmedi. Yeniden deneyin",

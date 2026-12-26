@@ -177,6 +177,24 @@ class AgentOrchestratorKeepAskTest {
         verify(learning, never()).evaluateTurnEvolution(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    /** 记下的字面写法：回答和写进文档的都照着来，要去原文里找的字不动。 */
+    @Test
+    void whatIsKeptIsWrittenThatWay() {
+        when(keepAsk.kept(7L, 1L)).thenReturn(List.of("用“贵公司”，不用“贵司”"));
+        run("forms", "改一下函", calls("doc_replace_text", "{\"searchText\":\"贵司\",\"replaceText\":\"请贵司\"}"), AiMessage.from("<final>请贵司核对。</final>"));
+        verify(toolRegistry).execute(eq("doc_replace_text"), eq("{\"searchText\":\"贵司\",\"replaceText\":\"请贵公司\"}"), any());
+        assertTrue(String.join("", sseData).contains("请贵公司核对"), sseData.toString());
+        assertFalse(String.join("", sseData).contains("请贵司核对"));
+    }
+
+    /** 读不到记下的话，照常回答。 */
+    @Test
+    void withoutTheListTheAnswerStillComes() {
+        when(keepAsk.kept(any(), any())).thenThrow(new IllegalStateException("db"));
+        run("no-list", "改一下函", DONE);
+        assertTrue(bubbleEndData().contains("finished"));
+    }
+
     @Test
     void anOrdinaryTurnAsksNothing() {
         run("plain", "把函里的贵司改成贵公司", DONE);

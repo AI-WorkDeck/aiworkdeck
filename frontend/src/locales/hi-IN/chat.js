@@ -597,6 +597,8 @@ export default {
   "keepSave": "याद रखें",
   "keepSkip": "अभी नहीं",
   "keepSaved": "सहेजे गए: {n}",
+  "keepSavedSome": "सहेजे गए: {n}, इनमें से {here} केवल इस मामले के लिए",
+  "keepSavedHere": "सहेजे गए: {n}, केवल इस मामले के लिए",
   "keepView": "देखें",
   "keepUndo": "पूर्ववत करें",
   "keepFailed": "सहेजा नहीं गया। फिर से कोशिश करें",

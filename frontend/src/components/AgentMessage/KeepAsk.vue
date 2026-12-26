@@ -5,8 +5,7 @@
   <section class="keep" :class="{ 'is-saved': ask.state === 'saved' }" data-keep-ask role="group" :aria-label="$t('chat.keepTitle')">
     <p v-if="ask.state === 'saved'" class="keep-done" role="status">
       <svg class="keep-tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5 6.6 11.5 12.5 5" /></svg>
-      <span>{{ $t('chat.keepSaved', { n: ask.count }) }}</span>
-      <span v-if="ask.here">{{ $t('chat.keepOnlyHere') }} {{ ask.here }}</span>
+      <span>{{ $t(!ask.here ? 'chat.keepSaved' : ask.here === ask.count ? 'chat.keepSavedHere' : 'chat.keepSavedSome', { n: ask.count, here: ask.here }) }}</span>
       <component :is="'button'" type="button" class="keep-btn keep-link" @click="$emit('view', ask.saved[0])">{{ $t('chat.keepView') }}</component>
       <component :is="'button'" type="button" class="keep-btn keep-link" :disabled="ask.undoing" @click="$emit('undo')">{{ $t('chat.keepUndo') }}</component>
       <span v-if="ask.undoFailed" class="keep-error" role="alert">{{ $t('chat.keepFailed') }}</span>

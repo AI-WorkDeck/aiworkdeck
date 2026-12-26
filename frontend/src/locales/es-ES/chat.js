@@ -597,6 +597,8 @@ export default {
   "keepSave": "Recordar",
   "keepSkip": "Ahora no",
   "keepSaved": "Guardado: {n}",
+  "keepSavedSome": "Guardado: {n}, de ellos {here} solo para este asunto",
+  "keepSavedHere": "Guardado: {n}, solo para este asunto",
   "keepView": "Ver",
   "keepUndo": "Deshacer",
   "keepFailed": "No se guardó. Inténtelo de nuevo",

@@ -4438,7 +4438,7 @@ export default {
     }
 
     const { ask: keepAsk, finished: keepFinished, save: saveKeep, skip: skipKeep, undo: undoKeep } = useKeepAsk({
-      conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving,
+      conversationId: currentConversationId, projectId: () => props.projectId, streaming: isStreaming, hold: addWithoutMoving, input: richInput,
     })
     const viewKept = (file) => { memoryToOpen.value = { scope: file.space, path: file.path }; emit('open-settings', { nav: 'memory' }) }
     let suggestAfterTurn = null

@@ -642,6 +642,8 @@ export default {
   keepSave: 'Remember',
   keepSkip: 'Not now',
   keepSaved: 'Saved: {n}',
+  keepSavedSome: 'Saved: {n}, {here} of them for this matter only',
+  keepSavedHere: 'Saved: {n}, for this matter only',
   keepView: 'View',
   keepUndo: 'Undo',
   keepFailed: 'Not saved. Try again',

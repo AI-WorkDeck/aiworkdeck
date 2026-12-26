@@ -103,6 +103,26 @@ class KeepAskServiceTest {
         assertFalse(service.question(user, "c").lines().get(0).here());
     }
 
+    /** “像…这样”也是例子；抬头里的〔〕不是文号，带「号」的才是。 */
+    @Test
+    void howADateLooksOrAFixedHeadingIsNotAboutThisMatter() {
+        splits("{\"text\":\"日期里年、月、日前后都留空格，像 2027 年 5 月 6 日这样\",\"names\":[],\"fact\":false}", "{\"text\":\"第一行都先写“〔内部核对稿〕”\",\"names\":[],\"fact\":false}",
+                "{\"text\":\"标题下面写“编号：法函〔 〕号”\",\"names\":[],\"fact\":false}", "{\"text\":\"写成〔2026〕12号\",\"names\":[],\"fact\":false}");
+        said("以后都这样");
+        assertEquals(List.of(false, false, true, true), service.question(user, "c").lines().stream().map(KeepAskService.Line::here).toList());
+    }
+
+    /** 模型把一句话切成两半：接回去再问。 */
+    @Test
+    void aSentenceCutInTwoIsPutTogether() {
+        splits("{\"text\":\"金额后面写上大写\",\"names\":[],\"fact\":false}", "{\"text\":\"例如 5,000 元（伍仟元整）\",\"names\":[\"5,000 元\"],\"fact\":false}",
+                "{\"text\":\"青砚不用“违约”\",\"names\":[\"青砚\"],\"fact\":false}", "{\"text\":\"都写“未按约定”\",\"names\":[],\"fact\":false}", "{\"text\":\"都用五号字\",\"names\":[],\"fact\":false}");
+        said("以后金额后面写上大写，例如 5,000 元（伍仟元整）。青砚不用“违约”，都写“未按约定”。正文短一点。都用五号字。");
+        KeepAskService.Question q = service.question(user, "c");
+        assertEquals(List.of("金额后面写上大写，例如 5,000 元（伍仟元整）", "青砚不用“违约”，都写“未按约定”", "都用五号字"), q.lines().stream().map(KeepAskService.Line::text).toList());
+        assertEquals(List.of(false, true, false), q.lines().stream().map(KeepAskService.Line::here).toList());
+    }
+
     @Test
     void aNewMessageEndsTheQuestion() {
         said("以后写函都用贵公司");
@@ -172,6 +192,8 @@ class KeepAskServiceTest {
         service.save(user, "c", lines("写函一律用“贵公司”"), false);
         splits("{\"text\":\"写函一律用“贵公司”\",\"names\":[],\"fact\":false}");
         said("以后所有案件写函都用贵公司");
+        service.turnStarted("c");
+        said("以后所有案件写函都用贵公司");
         assertTrue(service.question(user, "c").direct());
         service.save(user, "c", lines("写函一律用“贵公司”"), true);
         assertEquals(List.of("写函一律用“贵公司”"), here(matter), "given to the model once");
@@ -227,9 +249,55 @@ class KeepAskServiceTest {
         assertEquals(List.of("函里金额写上大写"), here(other));
 
         when(model.generate(any(ChatMessage[].class))).thenThrow(new RuntimeException("timeout"));
+        service.turnStarted("c");
         service.save(user, "c", List.of(new KeepAskService.Choice("写给胡敏的函要短", false, true)), true);
         assertFalse(here(other).contains("写给胡敏的函要短"));
         assertTrue(here(matter).contains("写给胡敏的函要短"));
+    }
+
+    /** 没等到回音又点一次：不存两遍，两次回的是同一批；这次去掉的、改了范围的以这次为准。 */
+    @Test
+    void theSecondClickStoresNothingTwice() {
+        List<KeepAskService.Saved> first = service.save(user, "c", lines("第一条", "第二条"), false).saved();
+        assertEquals(first, service.save(user, "c", lines("第一条", "第二条"), false).saved());
+        assertEquals(2, here(matter).size());
+
+        assertEquals(List.of(first.get(1)), service.save(user, "c", lines("第二条"), false).saved());
+        assertEquals(List.of("第二条"), here(matter));
+
+        service.undo(user, "c", service.save(user, "c", lines("第二条"), true).saved());
+        assertEquals(0, stored(), "it was moved to all matters, not copied");
+        service.save(user, "c", lines("第二条"), false);
+        assertEquals(1, stored(), "after undo it can be saved again");
+    }
+
+    /** 两次同时到：后一次等前一次存完。 */
+    @Test
+    void twoClicksAtOnceStoreItOnce() {
+        var both = java.util.stream.IntStream.range(0, 2).mapToObj(i -> java.util.concurrent.CompletableFuture
+                .supplyAsync(() -> service.save(user, "c", lines("第一条"), false).saved())).toList();
+        assertEquals(both.get(0).join(), both.get(1).join());
+        assertEquals(1, here(matter).size());
+    }
+
+    /** 核对一次认不出、一次认出，也还是第一次存的那一条。 */
+    @Test
+    void theSecondClickDoesNotCheckAgain() {
+        List<KeepAskService.Choice> changed = List.of(new KeepAskService.Choice("函里金额写上大写", false, true));
+        when(model.generate(any(ChatMessage[].class))).thenThrow(new RuntimeException("timeout"));
+        List<KeepAskService.Saved> first = service.save(user, "c", changed, true).saved();
+        assertEquals(first, service.save(user, "c", changed, true).saved());
+        verify(model, times(1)).generate(any(ChatMessage[].class));
+        assertEquals(1, here(matter).size());
+    }
+
+    /** 下一问是另一件事：上一问存下的留着。 */
+    @Test
+    void theNextQuestionLeavesTheLastOneAlone() {
+        service.save(user, "c", lines("第一条"), false);
+        service.turnStarted("c");
+        service.save(user, "c", lines("第二条"), false);
+        assertEquals(2, here(matter).size());
     }
 
     @Test

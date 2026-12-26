@@ -597,6 +597,8 @@ export default {
   "keepSave": "Ingat",
   "keepSkip": "Bukan sekarang",
   "keepSaved": "Disimpan: {n}",
+  "keepSavedSome": "Disimpan: {n}, {here} daripadanya untuk kes ini sahaja",
+  "keepSavedHere": "Disimpan: {n}, untuk kes ini sahaja",
   "keepView": "Lihat",
   "keepUndo": "Buat asal",
   "keepFailed": "Tidak disimpan. Cuba lagi",

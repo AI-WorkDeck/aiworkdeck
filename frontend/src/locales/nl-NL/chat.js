@@ -597,6 +597,8 @@ export default {
   "keepSave": "Onthouden",
   "keepSkip": "Niet nu",
   "keepSaved": "Opgeslagen: {n}",
+  "keepSavedSome": "Opgeslagen: {n}, waarvan {here} alleen voor deze zaak",
+  "keepSavedHere": "Opgeslagen: {n}, alleen voor deze zaak",
   "keepView": "Bekijken",
   "keepUndo": "Ongedaan maken",
   "keepFailed": "Niet opgeslagen. Probeer het opnieuw",

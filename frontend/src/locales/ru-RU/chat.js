@@ -597,6 +597,8 @@ export default {
   "keepSave": "Запомнить",
   "keepSkip": "Не сейчас",
   "keepSaved": "Сохранено: {n}",
+  "keepSavedSome": "Сохранено: {n}, из них только для этого дела: {here}",
+  "keepSavedHere": "Сохранено: {n}, только для этого дела",
   "keepView": "Открыть",
   "keepUndo": "Отменить",
   "keepFailed": "Не сохранено. Попробуйте ещё раз",

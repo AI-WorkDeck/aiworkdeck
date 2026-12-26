@@ -649,6 +649,8 @@ export default {
   keepSave: '记住',
   keepSkip: '不用',
   keepSaved: '已记住 {n} 条',
+  keepSavedSome: '已记住 {n} 条，其中 {here} 条只用在本案',
+  keepSavedHere: '已记住 {n} 条，只用在本案',
   keepView: '查看',
   keepUndo: '撤销',
   keepFailed: '没有记上，再试一次',

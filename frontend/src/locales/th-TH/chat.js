@@ -597,6 +597,8 @@ export default {
   "keepSave": "จดจำ",
   "keepSkip": "ยังก่อน",
   "keepSaved": "บันทึกแล้ว {n} รายการ",
+  "keepSavedSome": "บันทึกแล้ว {n} รายการ โดย {here} รายการใช้เฉพาะคดีนี้",
+  "keepSavedHere": "บันทึกแล้ว {n} รายการ ใช้เฉพาะคดีนี้",
   "keepView": "ดู",
   "keepUndo": "เลิกทำ",
   "keepFailed": "บันทึกไม่สำเร็จ ลองอีกครั้ง",

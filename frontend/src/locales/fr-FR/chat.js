@@ -597,6 +597,8 @@ export default {
   "keepSave": "Retenir",
   "keepSkip": "Pas maintenant",
   "keepSaved": "Retenu : {n}",
+  "keepSavedSome": "Retenu : {n}, dont {here} pour ce dossier uniquement",
+  "keepSavedHere": "Retenu : {n}, pour ce dossier uniquement",
   "keepView": "Voir",
   "keepUndo": "Annuler",
   "keepFailed": "Non enregistré. Réessayez",

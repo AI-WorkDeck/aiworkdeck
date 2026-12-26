@@ -52,9 +52,12 @@ public class KeepAskService {
     private static final int MAX_MATERIAL = 6000;
     private static final ObjectMapper JSON = new ObjectMapper();
     /** 只对这家客户、这件事成立的样子：金额、日期、编号。例子里的不算。 */
-    private static final Pattern SPECIFIC = Pattern.compile("\\d[\\d,，.]*\\s*(?:元|万|亿|美元|%|％)|[$¥€£]\\s*\\d|\\d{1,4}\\s*年|\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日|\\d{4}-\\d{1,2}-\\d{1,2}|〔[^〕]*〕|第?\\s*\\d+\\s*号"
+    private static final Pattern SPECIFIC = Pattern.compile("\\d[\\d,，.]*\\s*(?:元|万|亿|美元|%|％)|[$¥€£]\\s*\\d|\\d{1,4}\\s*年|\\d{1,2}\\s*月\\s*\\d{1,2}\\s*日|\\d{4}-\\d{1,2}-\\d{1,2}|〔[^〕]*〕\\s*\\d*\\s*号|〔\\s*\\d{4}|第?\\s*\\d+\\s*号"
             + "|\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.?\\s+\\d{1,2}\\b", Pattern.CASE_INSENSITIVE);
-    private static final Pattern EXAMPLE = Pattern.compile("(?:例如|比如|譬如|\\b(?:for example|e\\.g\\.|such as)).*$|[（(][^）)]*[）)]", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern EXAMPLE = Pattern.compile("(?:例如|比如|譬如|像(?=[“\"\\s]*\\d)|\\b(?:for example|e\\.g\\.|such as)|\\blike(?=\\s+[“\"]?\\d)).*$|[（(][^）)]*[）)]", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+
+    /** 一句话被从中间切开时的后半句：接回前一条。 */
+    private static final Pattern SECOND_HALF = Pattern.compile("^(?:例如|比如|譬如|像|都?(?:写成|改成|换成)|都(?:写|用|改|换)|而是|不是|for example|e\\.g\\.|such as)", Pattern.CASE_INSENSITIVE);
 
     private static final String PROMPT = """
             A lawyer talked to an assistant about a draft and said that something should be done this way from now on.
@@ -131,9 +134,23 @@ public class KeepAskService {
         turns.put(conversationId, new Turn(userId, projectId, turnTag, said.stream().filter(Objects::nonNull).toList()));
     }
 
+    /** 本人在这个案件里要照做的话，管用的在前。 */
+    public List<String> kept(Long userId, Long projectId) {
+        return memory.kept(userId, projectId).stream().map(MemoryDocumentService.Kept::text).toList();
+    }
+
     public void turnStarted(String conversationId) {
         turns.remove(conversationId);
+        answers.keySet().removeIf(k -> k.startsWith(conversationId + "/"));
     }
+
+    /** 这一问已经存下的（照点「记住」时的每一条）。没等到回音又点一次时：存过的不再存，这次没要的拿掉，以最后一次为准。 */
+    private final Map<String, Map<String, Saved>> answers = java.util.Collections.synchronizedMap(new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Map<String, Saved>> eldest) {
+            return size() > MAX_TURNS;
+        }
+    });
 
     public Question question(Long userId, String conversationId) {
         authorize(userId, conversationId);
@@ -165,8 +182,23 @@ public class KeepAskService {
             if (!text.isEmpty() && clean.size() < MAX_LINES) clean.merge(text, new Choice(text, line.here(), line.edited()), (x, y) -> x.here() ? x : y);
         }
         if (clean.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        return new Result(store(userId, projectId, allMatters ? checked(userId, projectId, conversationId, clean.values()) :
-                clean.values().stream().map(c -> new Line(c.text(), true)).toList(), allMatters));
+        Map<String, Saved> before = answers.computeIfAbsent(conversationId + "/" + userId, k -> new LinkedHashMap<>());
+        synchronized (before) {
+            before.values().removeIf(s -> spaceOf(userId, projectId, s) == null);
+            Map<String, Choice> asked = new LinkedHashMap<>();
+            clean.values().forEach(c -> asked.put(c + "/" + allMatters, c));
+            List<Map.Entry<String, Choice>> fresh = asked.entrySet().stream().filter(e -> !before.containsKey(e.getKey())).toList();
+            if (!fresh.isEmpty()) {
+                List<Choice> lineList = fresh.stream().map(Map.Entry::getValue).toList();
+                List<Saved> added = store(userId, projectId, allMatters ? checked(userId, projectId, conversationId, lineList) :
+                        lineList.stream().map(c -> new Line(c.text(), true)).toList(), allMatters);
+                for (int i = 0; i < added.size(); i++) before.put(fresh.get(i).getKey(), added.get(i));
+            }
+            for (String key : List.copyOf(before.keySet())) {
+                if (!asked.containsKey(key)) remove(userId, projectId, before.remove(key));
+            }
+            return new Result(asked.keySet().stream().map(before::get).toList());
+        }
     }
 
     /** 改过字、又要用在所有案件的：和当初拆的时候一样，再请模型看一眼有没有本案的人和事；看不成就只留在本案。 */
@@ -186,13 +218,20 @@ public class KeepAskService {
 
     public void undo(Long userId, String conversationId, List<Saved> saved) {
         Long projectId = authorize(userId, conversationId);
-        List<MemorySpaceView> own = memory.listSpaces(userId, projectId);
-        for (Saved s : saved == null ? List.<Saved>of() : saved) {
-            String space = own.stream().filter(o -> o.scope().equals(s.space()) && o.id() != null).map(MemorySpaceView::id).findFirst().orElse(null);
-            if (space == null || s.path() == null || !s.path().startsWith(MemoryDocumentService.KEPT)) continue;
-            // 已经不在的跳过：上一次撤销做了一半，再点一次要能做完
-            if (memory.listFiles(userId, space).stream().anyMatch(f -> f.path().equals(s.path()))) memory.delete(userId, space, s.path(), s.revision());
-        }
+        for (Saved s : saved == null ? List.<Saved>of() : saved) remove(userId, projectId, s);
+    }
+
+    /** 已经不在的跳过：上一次撤销做了一半，再点一次要能做完。 */
+    private void remove(Long userId, Long projectId, Saved s) {
+        String space = spaceOf(userId, projectId, s);
+        if (space != null) memory.delete(userId, space, s.path(), s.revision());
+    }
+
+    /** 这一条还在的那个空间；不是这里存的、已经不在了，都是 null。 */
+    private String spaceOf(Long userId, Long projectId, Saved s) {
+        if (s.path() == null || !s.path().startsWith(MemoryDocumentService.KEPT)) return null;
+        return memory.listSpaces(userId, projectId).stream().filter(o -> o.scope().equals(s.space()) && o.id() != null).map(MemorySpaceView::id).findFirst()
+                .filter(id -> memory.listFiles(userId, id).stream().anyMatch(f -> f.path().equals(s.path()))).orElse(null);
     }
 
     private List<Saved> store(Long userId, Long projectId, List<Line> lines, boolean allMatters) {
@@ -254,6 +293,12 @@ public class KeepAskService {
         List<Line> out = new ArrayList<>();
         for (JsonNode item : items) {
             String text = item.path("text").asText("").replaceAll("\\s+", " ").strip().replaceFirst("[。.]$", "");
+            Line last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last != null && SECOND_HALF.matcher(text).find() && last.text().length() + text.length() < MAX_LINE && bare(said).contains(bare(last.text() + text))) {
+                String whole = last.text() + "，" + text;
+                out.set(out.size() - 1, new Line(whole, aboutHere(item, whole) || onlyHere(turn.projectId(), whole) || last.here() && !onlyHere(turn.projectId(), last.text())));
+                continue;
+            }
             if (text.isEmpty() || text.length() > MAX_LINE || out.stream().anyMatch(l -> same(l.text(), text))) continue;
             out.add(new Line(text, aboutHere(item, text) || onlyHere(turn.projectId(), text)));
         }

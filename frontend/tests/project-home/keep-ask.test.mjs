@@ -18,7 +18,7 @@ const read = (rel) => readFileSync(new URL('../../src/' + rel, import.meta.url),
 const tick = async () => { for (let i = 0; i < 3; i++) { await new Promise((r) => setImmediate(r)); await Vue.nextTick() } }
 const run = (source, scope) => new Function(...Object.keys(scope), source)(...Object.values(scope))
 
-function setup(answers) {
+function setup(answers, input) {
   const calls = []
   const storage = {}
   const uni = { getStorageSync: (k) => storage[k], setStorageSync: (k, v) => { storage[k] = v } }
@@ -29,12 +29,12 @@ function setup(answers) {
     return typeof answer === 'function' ? answer() : answer
   }]))
   const useKeepAsk = run(read('composables/useKeepAsk.js').replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn useKeepAsk',
-    { ref: Vue.ref, watch: Vue.watch, onBeforeUnmount: () => {}, uni, ...api })
+    { ref: Vue.ref, nextTick: Vue.nextTick, watch: Vue.watch, onBeforeUnmount: () => {}, uni, ...api })
   const conversationId = Vue.ref('c1')
   const project = Vue.ref(1)
   const streaming = Vue.ref(false)
   const held = []
-  const keep = useKeepAsk({ conversationId, projectId: () => project.value, streaming, hold: (add) => { held.push(1); add() } })
+  const keep = useKeepAsk({ conversationId, projectId: () => project.value, streaming, hold: (add) => { held.push(1); add() }, input: Vue.shallowRef(input) })
   return { ...keep, conversationId, project, streaming, calls, held, answers }
 }
 const TWO = { lines: [{ text: '写函一律用“贵公司”', here: false }, { text: '给青砚的函不写“违约”', here: true }], allMatters: false, saved: [] }
@@ -157,6 +157,34 @@ test('adding it below the answer does not scroll; following goes on when it fits
   assert.equal(q.followLatest.value, true)
 })
 
+test('after the answer the cursor is back in the input box, unless the lawyer went elsewhere', async () => {
+  const add = (html) => { const el = document.createElement('div'); el.innerHTML = html; return document.body.appendChild(el.firstChild) }
+  const input = add('<div contenteditable="true" tabindex="0">写到一半</div>')
+  const elsewhere = add('<input>')
+  const answers = { requestKeepAsk: TWO, saveKeepAsk: { saved: [{ space: 'project', path: 'kept/a.md', revision: 1 }] }, undoKeepAsk: { ok: true } }
+  const k = setup(answers, input)
+  await k.finished()
+  assert.equal(document.activeElement, document.body, 'the question itself does not take the cursor')
+  for (const answer of ['save', 'undo', 'skip']) {
+    if (answer === 'skip') await k.finished()
+    input.blur(); window.getSelection().removeAllRanges()
+    await k[answer](); await tick()
+    assert.equal(document.activeElement, input, answer)
+    assert.equal(window.getSelection().focusOffset, 1, 'after what is already written')
+  }
+  const again = setup({ ...answers, requestKeepAsk: { ...TWO, lines: [{ text: '另一条', here: false }] } }, input)
+  await again.finished()
+  elsewhere.focus()
+  await again.save(); await tick()
+  assert.equal(document.activeElement, elsewhere)
+  // Marking words of the answer: they stay marked.
+  elsewhere.blur(); window.getSelection().selectAllChildren(input)
+  await again.undo(); await tick()
+  assert.equal(document.activeElement, document.body)
+  assert.equal(window.getSelection().isCollapsed, false)
+  input.remove(); elsewhere.remove()
+})
+
 function mountKeep(ask) {
   const { descriptor } = parse(read('components/AgentMessage/KeepAsk.vue'))
   const compiled = compileScript(descriptor, { id: 'keep', inlineTemplate: true }).content
@@ -199,8 +227,11 @@ test('only lines of this matter: no choice of scope; saved: one line with View a
   assert.equal(m.host.querySelectorAll('[aria-pressed]').length, 0)
   Object.assign(m.state, { state: 'saved', count: 1, saved: [{}] }); await tick()
   assert.equal(m.host.textContent.replace(/\s+/g, ' ').trim(), '已记住 1 条查看撤销')
-  m.state.here = 1; await tick()
-  assert.ok(m.host.textContent.includes(zhChat.keepOnlyHere + ' 1'))
+  const line = () => m.host.querySelector('span').textContent
+  Object.assign(m.state, { count: 2, here: 1 }); await tick()
+  assert.equal(line(), '已记住 2 条，其中 1 条只用在本案')
+  m.state.here = 2; await tick()
+  assert.equal(line(), '已记住 2 条，只用在本案')
   m.host.querySelectorAll('button').forEach((b) => b.click())
   assert.deepEqual(m.events, ['view', 'undo'])
   m.close()

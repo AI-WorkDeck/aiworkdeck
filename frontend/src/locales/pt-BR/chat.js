@@ -597,6 +597,8 @@ export default {
   "keepSave": "Lembrar",
   "keepSkip": "Agora não",
   "keepSaved": "Salvo: {n}",
+  "keepSavedSome": "Salvo: {n}, sendo {here} somente para este caso",
+  "keepSavedHere": "Salvo: {n}, somente para este caso",
   "keepView": "Ver",
   "keepUndo": "Desfazer",
   "keepFailed": "Não foi salvo. Tente novamente",

@@ -597,6 +597,8 @@ export default {
   "keepSave": "تذكّر",
   "keepSkip": "ليس الآن",
   "keepSaved": "تم الحفظ: {n}",
+  "keepSavedSome": "تم الحفظ: {n}، منها {here} لهذه القضية فقط",
+  "keepSavedHere": "تم الحفظ: {n}، لهذه القضية فقط",
   "keepView": "عرض",
   "keepUndo": "تراجع",
   "keepFailed": "لم يُحفظ. حاول مرة أخرى",

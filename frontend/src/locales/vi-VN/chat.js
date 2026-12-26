@@ -597,6 +597,8 @@ export default {
   "keepSave": "Ghi nhớ",
   "keepSkip": "Để sau",
   "keepSaved": "Đã lưu: {n}",
+  "keepSavedSome": "Đã lưu: {n}, trong đó {here} chỉ dùng cho vụ việc này",
+  "keepSavedHere": "Đã lưu: {n}, chỉ dùng cho vụ việc này",
   "keepView": "Xem",
   "keepUndo": "Hoàn tác",
   "keepFailed": "Chưa lưu được. Hãy thử lại",

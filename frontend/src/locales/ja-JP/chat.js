@@ -597,6 +597,8 @@ export default {
   "keepSave": "記憶する",
   "keepSkip": "今はしない",
   "keepSaved": "{n} 件を記憶しました",
+  "keepSavedSome": "{n} 件を記憶しました。うち {here} 件はこの案件のみ",
+  "keepSavedHere": "{n} 件を記憶しました。この案件のみ",
   "keepView": "表示",
   "keepUndo": "元に戻す",
   "keepFailed": "記憶できませんでした。もう一度お試しください",

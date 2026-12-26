@@ -597,6 +597,8 @@ export default {
   "keepSave": "Merken",
   "keepSkip": "Nicht jetzt",
   "keepSaved": "Gemerkt: {n}",
+  "keepSavedSome": "Gemerkt: {n}, davon {here} nur für dieses Mandat",
+  "keepSavedHere": "Gemerkt: {n}, nur für dieses Mandat",
   "keepView": "Ansehen",
   "keepUndo": "Rückgängig",
   "keepFailed": "Nicht gespeichert. Bitte erneut versuchen",

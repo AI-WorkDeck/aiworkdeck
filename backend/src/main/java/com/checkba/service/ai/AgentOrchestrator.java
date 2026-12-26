@@ -670,6 +670,17 @@ public class AgentOrchestrator {
         volatile boolean asksToKeep;
         /** 续写中断的回答时，被打断的那条用户消息。 */
         volatile String keepBefore;
+        /** 律师记下的话，和他在这个对话里先前说过的（新的在前）：两种字面写法由程序写对。 */
+        volatile java.util.List<String> keptLines = java.util.List.of();
+        volatile java.util.List<String> saidBefore = java.util.List.of();
+
+        com.checkba.service.ai.keep.KeptForms keptForms() {
+            if (keptLines.isEmpty()) return com.checkba.service.ai.keep.KeptForms.NONE;
+            java.util.List<String> said = new java.util.ArrayList<>(opinionInstructions);
+            java.util.Collections.reverse(said);
+            said.addAll(saidBefore);
+            return com.checkba.service.ai.keep.KeptForms.of(keptLines, said);
+        }
         /** 这一轮正常结束、律师说了「以后都这样」：随 bubble_end 告诉前端来问。 */
         boolean keepAsked;
         /** 本轮下发了交办工具（{@code AssignmentTools.offeredIn}，复审 M1 的同一个判定）。 */
@@ -2780,9 +2791,10 @@ public class AgentOrchestrator {
                 && !projectMemberService.isClient(file.getProjectId(), userId);
     }
 
-    private ToolRegistry.ToolResult dispatchTool(String toolName, String argsJson,
+    private ToolRegistry.ToolResult dispatchTool(String toolName, String rawArgs,
                                                  Long projectId, String conversationId,
                                                  Long userId, String modelId, RunGuard guard) {
+        String argsJson = guard == null || guard.keptLines.isEmpty() ? rawArgs : guard.keptForms().applyToToolArgs(toolName, rawArgs);
         // 助理对话名单以外的工具：在建检查点等分发前的动作之前就停（真正的闸在 ToolRegistry.doExecute，子 Agent 也过那里）
         String outsideAssistantList = assistantChatRefusal(guard, toolName, projectId);
         if (outsideAssistantList != null) {
@@ -3812,6 +3824,7 @@ public class AgentOrchestrator {
                     request.getOfficeHost(), request.getOfficeFamily());
             enterAssistantChat(guard, projectId, request);
             guard.asksToKeep = asksToKeep(guard, projectId);
+            rememberKeptLines(guard, projectId, userId);
             agentRunStateService.mark(conversationId, AgentRunStateService.RunStatus.RUNNING, projectId, userId);
             sendRunEvent(guard, "run_state", "{\"status\":\"RUNNING\"}");
             sendRunEvent(guard, "state_recovery", guard.trace.recoveryPayload(guard.streamSnapshot()));
@@ -4396,6 +4409,7 @@ public class AgentOrchestrator {
             // 用户输入的关键词与生效 skill 的白名单涉及的类目预先放回（写进同一份展开集，只增不减）。
             guard.userMessage = request.getMessage();
             guard.asksToKeep = asksToKeep(guard, request.getProjectId());
+            rememberKeptLines(guard, request.getProjectId(), userId);
             if (guard.asksToKeep && request.isContinueTurn()) {
                 guard.keepBefore = messageService.listByConversationIdPage(conversationId, null, 6).stream()
                         .filter(m -> "USER".equals(m.getRole())).reduce((a, b) -> b).map(com.checkba.model.entity.ProjectAiMessage::getContent).orElse(null);
@@ -4561,6 +4575,8 @@ public class AgentOrchestrator {
         // Q24：平台通道请求带本轮计费标记；runId 随 token_usage 给前端，用来查这一轮的实扣金额
         handler.setRunId(guard.runId);
         if (installIdentity != null) handler.setTurnTag(installIdentity.turnTag(conversationId, guard.runId));
+
+        handler.setKeptForms(guard.keptForms());
 
         // 实时更新当前生成的内容 (用于断线重连恢复)
         // C34：正文在流式途中按节流写回答行，后端被杀时已显示的正文不丢
@@ -8349,6 +8365,21 @@ public class AgentOrchestrator {
 
     private boolean asksToKeep(RunGuard guard, Long projectId) {
         return keepAsk != null && !guard.assistantChat && !guard.assignmentRun && keepAsk.asksIn(projectId, guard.conversationId);
+    }
+
+    private void rememberKeptLines(RunGuard guard, Long projectId, Long userId) {
+        if (keepAsk == null || guard.assistantChat) return;
+        try {
+            java.util.List<String> lines = keepAsk.kept(userId, projectId);
+            if (lines.isEmpty()) return;
+            java.util.List<String> said = new java.util.ArrayList<>(messageService.listByConversationIdPage(guard.conversationId, null, 8).stream()
+                    .filter(m -> "USER".equals(m.getRole())).map(com.checkba.model.entity.ProjectAiMessage::getContent).toList());
+            java.util.Collections.reverse(said);
+            guard.saidBefore = said;
+            guard.keptLines = lines;
+        } catch (RuntimeException e) {
+            log.warn("[Kept] conv={} could not read what is kept: {}", guard.conversationId, e.toString());
+        }
     }
 
     private com.checkba.service.ai.keep.KeepAskService keepAsk;

@@ -597,6 +597,8 @@ export default {
   "keepSave": "기억하기",
   "keepSkip": "나중에",
   "keepSaved": "{n}개 기억함",
+  "keepSavedSome": "{n}개 기억함, 그중 {here}개는 이 사건에만",
+  "keepSavedHere": "{n}개 기억함, 이 사건에만",
   "keepView": "보기",
   "keepUndo": "실행 취소",
   "keepFailed": "저장하지 못했습니다. 다시 시도하세요",

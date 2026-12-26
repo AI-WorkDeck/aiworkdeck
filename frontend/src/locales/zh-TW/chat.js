@@ -597,6 +597,8 @@ export default {
   "keepSave": "記住",
   "keepSkip": "不用",
   "keepSaved": "已記住 {n} 條",
+  "keepSavedSome": "已記住 {n} 條，其中 {here} 條只用在本案",
+  "keepSavedHere": "已記住 {n} 條，只用在本案",
   "keepView": "檢視",
   "keepUndo": "復原",
   "keepFailed": "沒有記上，再試一次",

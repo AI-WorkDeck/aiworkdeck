@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { requestKeepAsk, saveKeepAsk, undoKeepAsk } from '@/services/api.js'
 
 const DISMISSED_KEY = 'awd_keep_dismissed'
@@ -20,11 +20,22 @@ function dismissedLines() {
  * 律师说了「以后都这样」：答完以后问要不要记（dev-board#2816 第二步）。
  * 只活在这一刻：发下一条、换对话、关掉就没了，什么都不存。点了「不用」的，同一个案件里不再问同一条（只记在本机）。
  */
-export function useKeepAsk({ conversationId, projectId, streaming, hold }) {
+export function useKeepAsk({ conversationId, projectId, streaming, hold, input }) {
   /** null | { state: 'ask' | 'saving' | 'failed' | 'saved' | 'none', lines: [{ text, asked, here, on }], all, saved, count } */
   const ask = ref(null)
   let ticket = 0
   const reset = () => { ticket++; ask.value = null }
+  /** 点完了，光标回输入框的末尾；律师已经点到别处、或正选着字，就不动。 */
+  const answered = async () => {
+    const mine = ticket
+    await nextTick()
+    const at = document.activeElement
+    const selection = window.getSelection()
+    if (mine !== ticket || !input?.value || (at && at !== document.body && !at.closest('[data-keep-ask]')) || (selection && !selection.isCollapsed)) return
+    input.value.focus({ preventScroll: true })
+    selection?.selectAllChildren(input.value)
+    selection?.collapseToEnd()
+  }
 
   const finished = async () => {
     reset()
@@ -53,8 +64,8 @@ export function useKeepAsk({ conversationId, projectId, streaming, hold }) {
     const lines = current.lines.filter(kept).map((l) => ({ text: l.text.trim(), here: l.here, edited: l.text.trim() !== l.asked }))
     const result = await saveKeepAsk(conversation, { lines, allMatters: current.all })
     if (!result?.saved?.length) throw new Error('nothing saved')
-    // 选了所有案件、却有几条只留在本案（带本案的内容，或没能核对）：存好的那一行要说出来
-    const here = current.all ? result.saved.filter((s) => s.space === 'project').length : 0
+    // 几条只用在本案（选了本案，或带本案的内容、没能核对）：存好的那一行要说出来
+    const here = result.saved.filter((s) => s.space === 'project').length
     return { ...current, state: 'saved', saved: result.saved, count: result.saved.length, here }
   }
   const save = async () => {
@@ -65,7 +76,7 @@ export function useKeepAsk({ conversationId, projectId, streaming, hold }) {
     ask.value = { ...current, state: 'saving' }
     try {
       const after = await store(current, conversationId.value)
-      if (mine === ticket) ask.value = after
+      if (mine === ticket) { ask.value = after; answered() }
     } catch {
       if (mine === ticket) ask.value = { ...current, state: 'failed' }
     }
@@ -76,6 +87,7 @@ export function useKeepAsk({ conversationId, projectId, streaming, hold }) {
     const now = current.lines.map((l) => `${projectId()}:${bareLine(l.text)}`)
     try { uni.setStorageSync(DISMISSED_KEY, [...now, ...dismissedLines().filter((d) => !now.includes(d))].slice(0, MAX_DISMISSED)) } catch { /* 下次再问一遍而已 */ }
     reset()
+    answered()
   }
   const undo = async () => {
     const current = ask.value
@@ -84,7 +96,7 @@ export function useKeepAsk({ conversationId, projectId, streaming, hold }) {
     ask.value = { ...current, undoing: true, undoFailed: false }
     try {
       await undoKeepAsk(conversationId.value, current.saved)
-      if (mine === ticket) reset()
+      if (mine === ticket) { reset(); answered() }
     } catch {
       if (mine === ticket) ask.value = { ...current, undoing: false, undoFailed: true }
     }
