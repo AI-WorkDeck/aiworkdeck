@@ -153,6 +153,11 @@ public class ChatModelFactory {
                 ? platformModelCatalog.gatewayLacks(AllowedModels.canonicalModelId(id)) : notOffered(id);
     }
 
+    /** 现在能确定 {@link #assignmentModelNotOffered} 的答案，否则抛出。国际站平台通道看配置，不需要目录；没登录时抛出。 */
+    public void requireCertainModelOffer() {
+        if (platformAiChannel.connection().bailian()) platformModelCatalog.requireCertain();
+    }
+
     /**
      * 交办运行前：不提供的不悄悄换成默认模型、也不发请求，按「模型已不可用」停下。普通对话不走这里。
      *
@@ -187,15 +192,17 @@ public class ChatModelFactory {
         return adaptPlatformRoute(route, vision, false);
     }
 
-    /** @param assignmentRun a standing assignment's run: its stored model is never replaced because we do not offer it */
+    /**
+     * @param assignmentRun a standing assignment's run: its stored model is never replaced because we do not offer it, nor
+     *                      because the gateway's list changed after the guard ({@link PlatformModelCatalog#resolveModel})
+     */
     public SmartModelRouter.RouteDecision adaptPlatformRoute(SmartModelRouter.RouteDecision route, boolean vision,
                                                              boolean assignmentRun) {
         if (!usesProviderCatalog()) return route;
         if (route.routed()) return platformModelCatalog.adapt(route, vision);
-        String resolved = !assignmentRun && notOffered(route.effectiveModelId())
-                ? platformModelCatalog.current().defaultModel() : platformModelCatalog.resolve(route.effectiveModelId());
-        var model = platformModelCatalog.model(resolved);
-        return new SmartModelRouter.RouteDecision(route.requestedModel(), resolved, model.name(),
+        String id = !assignmentRun && notOffered(route.effectiveModelId()) ? null : route.effectiveModelId(); // null: the default
+        var model = platformModelCatalog.resolveModel(id, assignmentRun);
+        return new SmartModelRouter.RouteDecision(route.requestedModel(), model.id(), model.name(),
                 route.tier(), route.reasoningEffort(), false);
     }
 

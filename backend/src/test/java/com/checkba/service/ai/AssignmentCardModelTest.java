@@ -75,11 +75,17 @@ class AssignmentCardModelTest {
     private AiMessage reply;
     /** 非空时按真实的模型目录判定（换站的用例）。 */
     ChatModelFactory site;
+    /** 运行前的检查放行之后、改路由之前跑一下。 */
+    Runnable afterGuard = () -> { };
 
     @BeforeEach
     void setUp() {
         models = mock(ChatModelFactory.class, i -> {
-            if (site != null && "requireAssignmentModel".equals(i.getMethod().getName())) return site.requireAssignmentModel(i.getArgument(0));
+            if (site != null && "requireAssignmentModel".equals(i.getMethod().getName())) {
+                boolean useDefault = site.requireAssignmentModel(i.getArgument(0));
+                afterGuard.run();
+                return useDefault;
+            }
             return RETURNS_DEFAULTS.answer(i);
         });
         when(models.usesProviderCatalog()).thenReturn(true);

@@ -88,7 +88,7 @@ class AssignmentModelUpgradeTest {
         return out;
     }
 
-    /** 应用启动一次并开着几分钟：新的实例，同一个库、同一份设置。 */
+    /** 应用启动一次并开着二十来分钟：新的实例，同一个库、同一份设置。 */
     private AssignmentModelUpgrade start() {
         AssignmentModelUpgrade upgrade = fresh();
         minutes(upgrade);
@@ -100,7 +100,7 @@ class AssignmentModelUpgradeTest {
     }
 
     private static void minutes(AssignmentModelUpgrade upgrade) {
-        for (int i = 0; i < 3; i++) upgrade.run();
+        for (int i = 0; i < 18; i++) upgrade.run();   // 清空一轮、等 16 轮、记下一轮
     }
 
     /** 带着这个编号跑一次；返回实际用的模型，暂停时是 [] 且记「模型已不可用」。 */
@@ -112,6 +112,19 @@ class AssignmentModelUpgradeTest {
         assertEquals(app.modelsUsed.isEmpty() ? AgentOrchestrator.ASSIGNMENT_MODEL_GONE : null, app.orchestrator.takeAssignmentFailureKey("assign-run-once"), model);
         return app.modelsUsed;
     }
+
+    /** 运行前的检查放行之后 change，再改路由；返回失败键与实际用的模型。 */
+    private String runWithChange(String model, Runnable change) {
+        AssignmentCardModelTest app = new AssignmentCardModelTest();
+        app.setUp();
+        app.site = site.models;
+        app.afterGuard = change;
+        app.turn("assign-run-change", AssignmentCardModelTest.RUN_PROMPT, model, "ASK", AiMessage.from("草稿"));
+        return app.orchestrator.takeAssignmentFailureKey("assign-run-change") + " " + app.modelsUsed;
+    }
+
+    /** 这次运行失败、下次再试：不暂停，没有请求任何模型。 */
+    private static final String PASSING_FAILURE = "account []";
 
     private String model(String title) {
         return assignments.findAll().stream().filter(a -> title.equals(a.getTitle())).findFirst().orElseThrow().getModelId();
@@ -258,9 +271,30 @@ class AssignmentModelUpgradeTest {
         assertNull(model("removed"));
         assertFalse(recorded(), "a run that took the old id just before the clearing must not meet the mark");
         assertEquals(List.of(OLD), runOnce(REMOVED));
+        for (int round = 1; round <= 16; round++) {
+            upgrade.run();
+            assertFalse(recorded(), "round " + round + ": a run may wait in the queue for up to 15 minutes");
+        }
+        assertEquals(List.of(OLD), runOnce(REMOVED), "handed over before the clearing, reaches the guard now");
         upgrade.run();
         assertTrue(recorded());
         assertEquals(List.of(), runOnce(REMOVED));
+    }
+
+    @Test
+    @DisplayName("等的期间又来一条要清的：清掉它，重新等满")
+    void everyClearingStartsTheWaitAgain() {
+        site.domestic = false;
+        add("removed", REMOVED, AssistantAssignment.ACTIVE, null);
+        AssignmentModelUpgrade upgrade = fresh();
+        for (int i = 0; i < 10; i++) upgrade.run();
+        add("late", REMOVED, AssistantAssignment.ACTIVE, null);
+        for (int i = 0; i < 8; i++) upgrade.run();
+        assertNull(model("late"));
+        for (int i = 0; i < 16; i++) upgrade.run();
+        assertFalse(recorded());
+        upgrade.run();
+        assertTrue(recorded());
     }
 
     @Test
@@ -345,6 +379,102 @@ class AssignmentModelUpgradeTest {
         assertEquals("qwen3.8-max", model("max"));
         assertNull(model("old id"));
         assertTrue(recorded());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{\"id\":\"qwen3.8-max\",\"supportsTools\":true}", "{\"name\":\"no id\"}"})
+    @DisplayName("读不出的是别的型号那一行：整份目录都不足以说「没有」。不清空、不记，运行只是这次失败；目录里有的照常运行")
+    void aBadRowOfAnotherModelMakesTheWholeListDoubtful(String badRow) {
+        String good = "{\"id\":\"qwen3.8-flash\",\"supportsTools\":true,\"inputPricePerMillion\":1,\"outputPricePerMillion\":2}";
+        site.gatewayBody = "{\"models\":[" + good + "," + badRow + "]}";
+        Map<String, String> before = rows();
+        start();
+        assertEquals(before, rows());
+        assertFalse(recorded());
+        for (boolean marked : new boolean[] {false, true}) {
+            if (marked) site.stored.put(AssignmentModelUpgrade.DONE_KEY, "done");
+            assertEquals(PASSING_FAILURE, runWithChange(OLD, () -> { }));
+            assertEquals(List.of("qwen3.8-flash"), runOnce("qwen3.8-flash"));
+        }
+    }
+
+    @Test
+    @DisplayName("指定的型号旧目录里都有：目录是旧的就不记；刷新成功后才记")
+    void allNamedModelsPresentInAStaleListIsNotEnoughForTheMark() {
+        assignments.deleteAll();
+        add("offered", "qwen3.8-flash", AssistantAssignment.ACTIVE, null);
+        site.catalog.current();
+        site.clockForward(61_000);
+        site.offline = true;
+        AssignmentModelUpgrade upgrade = start();
+        assertFalse(recorded());
+        site.offline = false;
+        site.clockForward(31_000);
+        upgrade.run();
+        assertTrue(recorded());
+        assertEquals("qwen3.8-flash", model("offered"));
+    }
+
+    @Test
+    @DisplayName("没有交办指定型号、网关读不到：不记；读到后才记")
+    void nothingNamedStillWaitsForTheGateway() {
+        assignments.deleteAll();
+        add("empty", null, AssistantAssignment.ACTIVE, null);
+        site.offline = true;
+        AssignmentModelUpgrade upgrade = start();
+        assertFalse(recorded());
+        site.offline = false;
+        upgrade.run();
+        assertTrue(recorded());
+    }
+
+    @Test
+    @DisplayName("读甲账户目录的途中换成了乙账户：甲的目录不能说乙没有，不清空、不记、不暂停")
+    void anAccountSwitchedDuringTheFetchClearsNothing() {
+        add("only the second has it", REMOVED, AssistantAssignment.ACTIVE, null);
+        Map<String, String> before = rows();
+        Runnable switchAccount = () -> { site.domestic = false; site.firm = true; };
+        // 查完目录可靠、列出型号时它正好过期，于是逐个判断时重读，途中换了账户
+        AssistantAssignmentRepository slow = org.mockito.Mockito.mock(AssistantAssignmentRepository.class,
+                org.mockito.AdditionalAnswers.delegatesTo(assignments));
+        org.mockito.Mockito.doAnswer(i -> {
+            site.clockForward(61_000);
+            site.onFetch = switchAccount;
+            return List.of(REMOVED);
+        }).when(slow).namedModels();
+        new AssignmentModelUpgrade(slow, site.settings, site.models).run();
+        assertTrue(site.firm, "the account did change");
+        assertEquals(before, rows());
+        assertFalse(recorded());
+
+        site.stored.put(AssignmentModelUpgrade.DONE_KEY, "done");
+        site.onFetch = null;
+        site.domestic = true;
+        site.firm = false;
+        site.clockForward(61_000);
+        site.onFetch = switchAccount;
+        assertEquals(PASSING_FAILURE, runWithChange(REMOVED, () -> { }));
+        assertEquals(List.of(REMOVED), runOnce(REMOVED), "the next run asks the second account's gateway");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"moonshotai/kimi-k3", "vendor/firm-model"})
+    @DisplayName("检查放行之后目录变了、没有它了：只是这次失败，不请求模型、不悄悄用默认；下一次才暂停。没指定型号的照常运行")
+    void aListThatChangesAfterTheGuardNeverSwitchesTheModel(String named) {
+        site.stored.put(AssignmentModelUpgrade.DONE_KEY, "done");
+        Runnable removed = () -> {
+            site.gatewayBody = AssignmentModelNameTest.body(true, "qwen3.8-flash");
+            site.clockForward(61_000);
+        };
+        site.gatewayBody = AssignmentModelNameTest.body(true, "qwen3.8-flash", named);
+        assertEquals("null [" + named + "]", runWithChange(named, () -> { }));
+        assertEquals(PASSING_FAILURE, runWithChange(named, removed));
+        assertEquals(AgentOrchestrator.ASSIGNMENT_MODEL_GONE + " []", runWithChange(named, () -> { }), "the next run meets the guard");
+        for (String unnamed : new String[] {null, "", "auto"}) {
+            site.gatewayBody = AssignmentModelNameTest.body(true, "qwen3.8-flash", named);
+            site.clockForward(61_000);
+            assertEquals("null [qwen3.8-flash]", runWithChange(unnamed, removed), String.valueOf(unnamed));
+        }
     }
 
     @Test

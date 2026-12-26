@@ -31,6 +31,8 @@ class AssignmentModelNameTest {
     boolean firm;
     /** 非空时百炼网关回这份原文（读不全的目录）。 */
     String gatewayBody;
+    /** 非空时每次读目录、回包拿到之后跑一下（读的途中换账户、下一次的目录变了）。 */
+    Runnable onFetch;
     /** 没登录：取不到密钥。 */
     boolean signedOut;
     String provider;
@@ -42,7 +44,7 @@ class AssignmentModelNameTest {
     PlatformModelCatalog catalog;
     ChatModelFactory models;
 
-    private static String body(boolean domestic, String... ids) {
+    static String body(boolean domestic, String... ids) {
         StringJoiner rows = new StringJoiner(",");
         for (String id : ids) {
             rows.add("{\"id\":\"" + id + "\",\"name\":\"CAT " + id + "\"," + (domestic
@@ -75,7 +77,9 @@ class AssignmentModelNameTest {
         catalog = new PlatformModelCatalog(channel, (method, url, key, sent) -> {
             calls.incrementAndGet();
             if (offline) return new AccountTransport.Reply(503, "");
-            return new AccountTransport.Reply(200, url.startsWith(CN) || url.startsWith(FIRM) ? gatewayReply(url) : body(false, V4, KIMI, CLAUDE, "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
+            AccountTransport.Reply reply = new AccountTransport.Reply(200, url.startsWith(CN) || url.startsWith(FIRM) ? gatewayReply(url) : body(false, V4, KIMI, CLAUDE, "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
+            if (onFetch != null) onFetch.run();
+            return reply;
         }, "https://openrouter.ai/api/v1");
         catalog.clock = now::incrementAndGet;
         catalog.retryDelayMs = 1;
@@ -137,6 +141,19 @@ class AssignmentModelNameTest {
         assertEquals("vendor/gone", AssignmentModels.nameOf("vendor/gone", models));
         firm = false;
         assertEquals("CAT " + V4, AssignmentModels.nameOf(CLAUDE, models), "back on the platform channel it is replaced");
+    }
+
+    @Test
+    @DisplayName("交办运行改路由时，编号与名字出自同一份目录：再读一次目录里已经没有它，也不会取到空")
+    void theIdAndTheNameOfARunComeFromOneCatalogue() {
+        domestic = true;
+        gatewayBody = body(true, "qwen3.8-flash", KIMI);
+        onFetch = () -> gatewayBody = body(true, "qwen3.8-flash");
+        catalog.clock = () -> now.addAndGet(61_000);   // 每次读都已过期
+        var picked = new SmartModelRouter.RouteDecision(KIMI, KIMI, "", null, null, false);
+        var route = models.adaptPlatformRoute(picked, false, true);
+        assertEquals(KIMI + " CAT " + KIMI, route.effectiveModelId() + " " + route.effectiveModelName());
+        assertEquals(1, calls.get());
     }
 
     @Test
