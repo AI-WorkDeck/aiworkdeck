@@ -10,10 +10,10 @@ description: 文档编辑器（LOWA/zetaoffice）领域。任务涉及 LibreOffi
 ## DOCX 保存前的 XML 检查（dev-board#2889）
 
 - `zetaOfficeRelay.createRelayExecutor` 是宿主接收 LOWA、原生 Writer 导出结果的共同边界。`export_document` 的 DOCX 字节先经 `utils/docxSaveGuard.js`，再交自动保存、手动保存、另存副本及比对稿调用方；不要把检查移到上传之后。
-- SAX 流式检查包内 XML（含关系、VML 及内容类型声明的 XML）。正常文件保持字节相同；检查异常、超时或不支持的 DTD/编码只记录日志并沿用原导出。已经证实 XML 损坏时，修复不成功则返回 `DOCX_INVALID_XML`，不返回可发布字节。
-- 修复只处理两类已验证结构：链接开头 PAGE 域被删除时漏掉的删除结束标记（还必须把错放在域代码前的后续文字放回域后）；以及开元素栈证明次序颠倒、且中间没有内容的相邻 hyperlink/del 结束标记。后者不移动任何内容。其他结构不推测；修复后须重新通过 XML 检查。
-- 引擎的保存快照事件可能先清除宿主 dirty。检查拒绝时 `LibreOfficeEditor.noteInvalidDocxSave` 恢复 dirty、暂停自动重试，并显示二十种语言的原文件未动及恢复操作说明；手动重试沿用既有保存路径。
-- 回归：`tests/lowa-unit/docx-save-guard.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`；真实引擎入口 `tests/lowa-e2e/docx-save-integrity.mjs`，原生宏 `desktop/tests/native-docx-save-roundtrip.py` 与 `docx-save-native-guard.mjs`。17 组历史合成输入及操作保存在 `tests/lowa-e2e/fixtures/docx-save/`；必须逐次检查中间保存，不能只检查最终稿。另有无链接对照、Word 结构目录、交叉引用和脚注段落操作。
+- SAX 流式检查包内 XML；只拒绝引擎写出的核心部件的新损坏（document、footnotes/endnotes、comments、header/footer、styles、numbering、settings、fontTable、内容类型及这些流的关系）。customXml、VML、webSettings 等其他部件异常只记日志。打开文件时记录已坏的核心部件名，不保留源字节；它们不阻止后来保存。基线检查失败/超时则不推测损坏是否新增。正常文件保持字节相同；检查异常、超时或不支持的 DTD/编码只记录日志并沿用原导出。已经证实核心 XML 新增损坏时，修复不成功则返回 `DOCX_INVALID_XML`，不返回可发布字节。
+- 修复只处理两类已验证结构：链接开头 PAGE 域被删除时漏掉的删除结束标记（还必须把错放在域代码前的后续文字放回域后）；以及开元素栈证明次序颠倒、且中间没有内容的相邻 hyperlink/del 结束标记。后者不移动任何内容。其他结构不推测；修复后须重新通过 XML 检查。修复与检查共用 1500 ms 预算，不再设 1 MiB 修复限制；字段匹配限于不重叠的链接片段，闭标签扫描及拼接均向前处理。
+- 引擎的保存快照事件可能先清除宿主 dirty。检查拒绝时 `LibreOfficeEditor.noteInvalidDocxSave` 恢复 dirty、暂停自动重试，并显示二十种语言的原文件未动及恢复操作说明；下一次实际编辑会重新启动正常自动保存，无新编辑不重试；成功后清除提示。标签关闭须明确选择放弃，项目离开失败弹框并保留编辑器，应用退出失败会中止退出；原生菜单关闭项目也须经过 leaveWorkbench。
+- 回归：`tests/lowa-unit/docx-save-guard.test.mjs`、`tests/project-home/libre-save-recovery.test.mjs`；真实引擎入口 `tests/lowa-e2e/docx-save-integrity.mjs`，原生宏 `desktop/tests/native-docx-save-roundtrip.py` 与 `docx-save-native-guard.mjs`。17 组历史合成输入及操作保存在 `tests/lowa-e2e/fixtures/docx-save/`；必须逐次检查中间保存，不能只检查最终稿。另有无链接对照、Word 结构目录、交叉引用和脚注段落操作。`docx-save-carried-parts.mjs` 覆盖异常透传部件，`docx-save-repair-benchmark.mjs` 测 5/15/30 MiB、密集域/链接及未结束标记。LOWA 导出丢失嵌入 XLSX（保留预览图）的独立 P1 为 dev-board#2891，不由 XML 保存检查修复。
 
 ## Desktop text comparison isolation (dev-board2446)
 

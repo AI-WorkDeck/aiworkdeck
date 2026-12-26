@@ -7,6 +7,10 @@ import { rewriteEntry } from './docxAppProps.js'
 export const INVALID_DOCX = 'DOCX_INVALID_XML'
 const CONTENT_TYPES = 'http://schemas.openxmlformats.org/package/2006/content-types'
 const xmlType = type => /(?:\+xml|\/xml)$/i.test(type || '')
+// Writer generates these core streams (DocxExport + DocxAttributeOutput).
+// customXml, VML, themes, properties and other carried data are diagnostic only.
+const coreName = '(?:document|footnotes|endnotes|comments|styles|numbering|settings|fontTable|header\\d+|footer\\d+)\\.xml'
+const corePart = new RegExp('^(?:\\[Content_Types\\]\\.xml|_rels/\\.rels|word/' + coreName + '|word/_rels/' + coreName + '\\.rels)$')
 
 // At a new hyperlink LO defers EndField_Impl to the following run. It writes
 // that run's text BEFORE the deferred field instruction/result, and skips a
@@ -16,53 +20,93 @@ const xmlType = type => /(?:\+xml|\/xml)$/i.test(type || '')
 // identical revision metadata: finish the field before that text, and close
 // its first wrapper. All existing tokens, styles and metadata remain intact.
 // Other field kinds, notes, mixed revisions or structures are not inferred.
-export function repairDeletedFieldStart(xml) {
-  if (xml.length > 1024 * 1024) return null // bound recovery, not validation of good large files
-  if ((xml.match(/xmlns:w=/g) || []).length !== 1 || !xml.includes('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"')) return null
+export function repairDeletedFieldStart(xml, deadline = Date.now() + 1500) {
+  if (Date.now() >= deadline || xml.indexOf('xmlns:w=') !== xml.lastIndexOf('xmlns:w=') || !xml.includes('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"')) return null
   const run = String.raw`<w:r>(?:<w:rPr>(?:(?!</?w:r\b)[\s\S])*?</w:rPr>)?`
   const text = run + String.raw`<w:delText(?:\s[^>]*)?>[^<]*</w:delText></w:r>`
   const character = kind => run + `<w:fldChar w:fldCharType="${kind}"(?:/>|></w:fldChar>)</w:r>`
   const instruction = run + String.raw`<w:delInstrText(?:\s[^>]*)?>\s*PAGE\s*</w:delInstrText></w:r>`
-  const complete = new RegExp('(<w:hyperlink\\s[^>]*>)(<w:del\\s[^>]*>)(' + character('begin') + ')(<w:del\\s[^>]*>)((?:' + text + ')*)(' + instruction + character('separate') + text + character('end') + ')</w:del>', 'g')
-  let next = xml.replace(complete, (all, hyperlink, first, start, second, following, field) => {
-    const metadata = tag => tag.replace(/\s+w:id="\d+"/, '')
-    if (metadata(first) !== metadata(second) || !/\sw:id="\d+"/.test(first) || !/\sw:id="\d+"/.test(second)) return all
-    return hyperlink + first + start + '</w:del>' + second + field + following + '</w:del>'
-  })
+  const complete = new RegExp('^(<w:hyperlink\\s[^>]*>)(<w:del\\s[^>]*>)(' + character('begin') + ')(<w:del\\s[^>]*>)((?:' + text + ')*)(' + instruction + character('separate') + text + character('end') + ')</w:del>')
   // If the entire link is just the deleted PAGE field, its own deleted
   // instruction/result also prove the end of the missing wrapper.
-  const whole = new RegExp('(<w:hyperlink\\s[^>]*><w:del\\s[^>]*>' + character('begin') + instruction + character('separate') + text + character('end') + ')(?=</w:hyperlink>(?!</w:del>))', 'g')
-  next = next.replace(whole, '$1</w:del>')
-  return next === xml ? null : next
+  const whole = new RegExp('^(<w:hyperlink\\s[^>]*><w:del\\s[^>]*>' + character('begin') + instruction + character('separate') + text + character('end') + ')(?=</w:hyperlink>(?!</w:del>))')
+  const pieces = []
+  let start = xml.indexOf('<w:hyperlink'), copied = 0
+  while (start >= 0) {
+    if (Date.now() >= deadline) return null
+    const next = xml.indexOf('<w:hyperlink', start + 1)
+    const end = next < 0 ? xml.length : next
+    const original = xml.slice(start, end)
+    // Anchor once per disjoint link segment. An unterminated attribute must
+    // never make a global expression rescan the remaining document per link.
+    let repaired = original.replace(complete, (all, hyperlink, first, begin, second, following, field) => {
+      const metadata = tag => tag.replace(/\s+w:id="\d+"/, '')
+      if (metadata(first) !== metadata(second) || !/\sw:id="\d+"/.test(first) || !/\sw:id="\d+"/.test(second)) return all
+      return hyperlink + first + begin + '</w:del>' + second + field + following + '</w:del>'
+    })
+    if (repaired === original) repaired = original.replace(whole, '$1</w:del>')
+    if (repaired !== original) {
+      pieces.push(xml.slice(copied, start), repaired)
+      copied = end
+    }
+    start = next
+  }
+  if (!pieces.length || Date.now() >= deadline) return null
+  pieces.push(xml.slice(copied))
+  const repaired = pieces.join('')
+  return Date.now() >= deadline ? null : repaired
 }
 
 // The other Writer defect emits adjacent hyperlink/deletion closes in reverse
 // order. Only swap those two tokens when the open-element stack proves it:
 // both ranges end at exactly the same position, with no content moved at all.
 // Leave other mismatches to the save guard, rather than inventing a structure.
-export function repairCrossedDeletionEnd(xml) {
-  if (xml.length > 1024 * 1024 || (xml.match(/xmlns:w=/g) || []).length !== 1 || !xml.includes('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"')) return null
-  const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/?[^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/g
-  const stack = [], changes = []
-  let token
-  while ((token = tokens.exec(xml))) {
-    const tag = token[0]
-    if (/^<[!?]/.test(tag)) continue
+export function repairCrossedDeletionEnd(xml, deadline = Date.now() + 1500) {
+  if (Date.now() >= deadline || xml.indexOf('xmlns:w=') !== xml.lastIndexOf('xmlns:w=') || !xml.includes('xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"')) return null
+  const stack = [], pieces = []
+  let cursor = 0, copied = 0
+  while (true) {
+    if (Date.now() >= deadline) return null
+    const start = xml.indexOf('<', cursor)
+    if (start < 0) break
+    // A single forward scan, including unterminated comments/quotes: searching
+    // again at every '<' in a malformed part would take quadratic time.
+    const delimiter = xml.startsWith('<!--', start) ? '-->' : xml.startsWith('<![CDATA[', start) ? ']]>' : xml.startsWith('<?', start) ? '?>' : null
+    if (delimiter) {
+      const end = xml.indexOf(delimiter, start + 2)
+      if (end < 0) return null
+      cursor = end + delimiter.length
+      continue
+    }
+    let end = start + 1, quote = null
+    for (; end < xml.length; end++) {
+      if ((end & 16383) === 0 && Date.now() >= deadline) return null
+      const c = xml[end]
+      if (quote) { if (c === quote) quote = null }
+      else if (c === '"' || c === "'") quote = c
+      else if (c === '>') break
+      else if (c === '<') return null
+    }
+    if (end === xml.length) return null
+    cursor = end + 1
+    const tag = xml.slice(start, cursor)
     const name = tag.match(/^<\/?([^\s/>]+)/)?.[1]
-    if (!name) return null
+    if (!name || tag.startsWith('<!')) return null
     if (tag.startsWith('</')) {
       if (stack.at(-1) !== name) {
         const next = '</w:del>'
-        if (tag !== '</w:hyperlink>' || stack.at(-1) !== 'w:del' || stack.at(-2) !== 'w:hyperlink' || !xml.startsWith(next, tokens.lastIndex)) return null
-        changes.push([token.index, tokens.lastIndex + next.length, next + tag])
-        tokens.lastIndex += next.length
+        if (tag !== '</w:hyperlink>' || stack.at(-1) !== 'w:del' || stack.at(-2) !== 'w:hyperlink' || !xml.startsWith(next, cursor)) return null
+        pieces.push(xml.slice(copied, start), next, tag)
+        cursor += next.length
+        copied = cursor
         stack.pop(); stack.pop()
       } else stack.pop()
     } else if (!tag.endsWith('/>')) stack.push(name)
   }
-  if (stack.length || !changes.length) return null
-  for (const [start, end, replacement] of changes.reverse()) xml = xml.slice(0, start) + replacement + xml.slice(end)
-  return xml
+  if (stack.length || !pieces.length || Date.now() >= deadline) return null
+  pieces.push(xml.slice(copied))
+  const repaired = pieces.join('')
+  return Date.now() >= deadline ? null : repaired
 }
 
 function repairText(entry, deadline) {
@@ -73,7 +117,7 @@ function repairText(entry, deadline) {
     const timer = setTimeout(() => end(null), Math.max(0, deadline - Date.now()))
     stream.on('data', chunk => {
       if (finished) return
-      if (text.length + chunk.length > 1024 * 1024 || Date.now() >= deadline) end(null)
+      if (Date.now() >= deadline) end(null)
       else text += chunk
     }).on('end', () => end(text)).on('error', () => end(null)).resume()
   })
@@ -126,15 +170,37 @@ function checkPart(entry, deadline, onTag) {
   })
 }
 
+// Capture only names, never retain the opened document's bytes. null means the
+// baseline could not be checked: a later save must not guess that damage is new.
+export async function readDocxBaseline(bytes, { budgetMs = 1500, log = console.warn } = {}) {
+  const inherited = new Set(), deadline = Date.now() + budgetMs
+  try {
+    const header = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes
+    if (header?.[0] !== 0x50 || header?.[1] !== 0x4b) return inherited // legacy/non-ZIP input
+    const zip = await JSZip.loadAsync(bytes)
+    if (!zip.file('word/document.xml')) return inherited
+    for (const entry of Object.values(zip.files)) {
+      if (!entry.dir && corePart.test(entry.name) && !await checkPart(entry, deadline)) inherited.add(entry.name)
+    }
+    return inherited
+  } catch (error) {
+    log('[docx-save-check] Opened-file baseline unavailable: ' + String(error?.message || error))
+    return null
+  }
+}
+
 /** The result stays byte-identical unless an explicitly verified repair succeeds. */
-export async function guardDocxExport(result, { budgetMs = 1500, log = console.warn } = {}) {
+export async function guardDocxExport(result, { budgetMs = 1500, log = console.warn, baseline = new Set() } = {}) {
   if (!result?.success || !result.bytes) return result
   const deadline = Date.now() + budgetMs
-  let knownInvalid = false
+  let knownInvalid = false, bytes = result.bytes
   const blocked = () => ({ success: false, code: INVALID_DOCX, message: INVALID_DOCX, retryable: false })
+  const output = () => bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
+  const mustReject = name => corePart.test(name) && baseline !== null && !baseline.has(name)
+  const preserved = name => log('[docx-save-check] Keeping carried or previously unverified XML part: ' + name)
   try {
-    const zip = await JSZip.loadAsync(result.bytes)
-    if (!zip.file('word/document.xml')) return result // xlsx, pptx and other exports
+    const zip = await JSZip.loadAsync(bytes)
+    if (!zip.file('word/document.xml')) return result
     const types = zip.file('[Content_Types].xml')
     if (!types) throw Error('No content types for the XML check')
     const defaults = new Set(['xml', 'rels', 'vml']), overrides = new Set()
@@ -143,17 +209,23 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
       if (tag.local === 'Default') defaults.add((tag.attributes.Extension?.value || '').toLowerCase())
       if (tag.local === 'Override') overrides.add((tag.attributes.PartName?.value || '').replace(/^\//, ''))
     }
-    if (!await checkPart(types, deadline, readType)) return blocked()
-    let bytes = result.bytes
-    for (const entry of Object.values(zip.files)) {
+    if (!await checkPart(types, deadline, readType)) {
+      if (mustReject(types.name)) return blocked()
+      preserved(types.name)
+    }
+    // Check owned streams first: carried data must not consume the budget that
+    // could detect a new broken document stream.
+    const entries = Object.values(zip.files).sort((a, b) => Number(corePart.test(b.name)) - Number(corePart.test(a.name)))
+    for (const entry of entries) {
       if (entry.dir || entry.name === '[Content_Types].xml') continue
       if (!overrides.has(entry.name) && !defaults.has(entry.name.split('.').pop().toLowerCase())) continue
       if (!await checkPart(entry, deadline)) {
+        if (!mustReject(entry.name)) { preserved(entry.name); continue }
         knownInvalid = true
         if (entry.name !== 'word/document.xml') return blocked()
         const text = await repairText(entry, deadline)
-        const field = text && repairDeletedFieldStart(text)
-        const repaired = text && (repairCrossedDeletionEnd(field || text) || field)
+        const field = text && repairDeletedFieldStart(text, deadline)
+        const repaired = text && (repairCrossedDeletionEnd(field || text, deadline) || field)
         if (!repaired) return blocked()
         const candidate = new JSZip().file(entry.name, repaired).file(entry.name)
         if (!await checkPart(candidate, deadline)) return blocked()
@@ -161,13 +233,13 @@ export async function guardDocxExport(result, { budgetMs = 1500, log = console.w
         const patched = await rewriteEntry(patchInput, entry.name, () => repaired)
         if (patched === patchInput || Date.now() >= deadline) return blocked()
         bytes = patched
+        knownInvalid = false
       }
     }
-    return bytes === result.bytes ? result : { ...result, bytes, size: bytes.length }
+    return output()
   } catch (error) {
-    // A checker failure cannot turn an already proven bad export into a save.
     if (knownInvalid) return blocked()
-    log('[docx-save-check] Not checked; keeping the original export: ' + String(error?.message || error))
-    return result
+    log('[docx-save-check] Not checked; keeping the export: ' + String(error?.message || error))
+    return output()
   }
 }

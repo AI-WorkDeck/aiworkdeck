@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { flushDirtyEditors } from '../../src/pages/project-overview/flushDirtyEditors.js'
+import { createDesktopQuitGuard } from '../../src/utils/desktopQuitGuard.js'
 import * as barriers from '../../src/utils/checkpointSaveBarrier.js'
 import { observeLocalContentBackend } from '../../src/utils/localContentProtocol.js'
 // A6/C10：运行真实组件保存方法，控制导出/上传的在途顺序。
@@ -33,7 +35,7 @@ function makeVm(extra = {}, events = [], wait = setTimeout) {
 }
 // 失败后的退避重试定时器不能跨用例存活（B7）：每个用例结束即按卸载语义收掉。
 const liveVms = []
-afterEach(() => { for (const vm of liveVms.splice(0)) { vm._backendHealthDisposed = true; clearTimeout(vm._saveRetryTimer) } })
+afterEach(() => { for (const vm of liveVms.splice(0)) { vm._backendHealthDisposed = true; clearTimeout(vm._saveRetryTimer); clearTimeout(vm._saveTimer) } })
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b }); return { promise, resolve, reject } }
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 
@@ -925,4 +927,99 @@ test('pagehide / visibilitychange(hidden) 注册并在卸载时移除，脏时 f
   assert.match(source, /removeEventListener\('visibilitychange', this\._onVisibilityChange\)/)
   // 只对正常可存的实例补存：手动重试态、未就绪、装载失败、重载中都不碰
   assert.match(source, /if \(this\.dirty && !this\._saveDiscarded && !this\._savePaused && this\.ready && !this\.docLoadFailed && !this\._reloading\) this\.flushSave\(\)/)
+})
+
+
+test('DOCX refusal retries only after the next edit, using normal autosave delays and clearing the message', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 100000 })
+  let exports = 0, uploads = 0
+  const vm = makeVm({
+    executor: { executeCommand: async () => {
+      exports++
+      return exports === 1 ? { success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML' } : { success: true, bytes: [1] }
+    } }, uploadBytes: async () => { uploads++ },
+  })
+  assert.equal(await vm.flushSave(), false)
+  t.mock.timers.tick(120000)
+  await Promise.resolve()
+  assert.equal(exports, 1, 'no retry without a new edit')
+  vm.onDocModified()
+  assert.equal(vm._savePaused, false)
+  const dirtySince = vm._dirtySince
+  t.mock.timers.tick(1000)
+  vm.onDocModified()
+  assert.equal(vm._dirtySince, dirtySince, 'later typing must not reset the maximum wait')
+  t.mock.timers.tick(2499)
+  assert.equal(exports, 1)
+  t.mock.timers.tick(1)
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  assert.equal(exports, 2); assert.equal(uploads, 1)
+  assert.equal(vm.dirty, false); assert.equal(vm.localSaveReason, null)
+  assert.equal(vm.statusKey, 'ready')
+})
+
+for (const confirm of [false, true]) test('DOCX refusal asks before tab close; explicit discard only: ' + confirm, async () => {
+  const editor = makeVm({ executor: { executeCommand: async () => ({ success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML' }) } })
+  assert.equal(await editor.flushSave(), false)
+  const { vm, close, modals } = makeCloseVm(confirm)
+  vm._libreRefs['left:7'] = editor
+  await close(7, 'left')
+  assert.equal(modals.length, 1)
+  assert.equal(modals[0].cancelText, 'editor.keepEditing')
+  assert.equal(vm.leftFiles.length, confirm ? 0 : 1)
+  assert.equal(Boolean(editor._saveDiscarded), confirm)
+})
+
+for (const name of ['leaveWorkbench', 'flushBeforeLeaving']) test('DOCX refusal presents a project-close dialog and retains the editor: ' + name, async () => {
+  const page = readFileSync(new URL('../../src/pages/project-overview/project-overview.vue', import.meta.url), 'utf8')
+  const from = page.indexOf('    async ' + name + '(')
+  const end = page.indexOf(name === 'leaveWorkbench' ? '    goAllProjects()' : '    async deleteWorkspaceProject(', from)
+  const modals = []
+  let navigated = false
+  const methods = new Function('flushDirtyEditors', 'uni', 'return {' + page.slice(from, end) + '}')(flushDirtyEditors, {
+    showModal: options => modals.push(options),
+    reLaunch: () => { navigated = true },
+    showToast: () => { throw Error('short toast must not replace the DOCX refusal dialog') },
+  })
+  const editor = makeVm({ executor: { executeCommand: async () => ({ success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML' }) } })
+  assert.equal(await editor.flushSave(), false)
+  assert.equal(await methods[name].call({ _libreRefs: { a: editor }, $t: k => k }, '/elsewhere'), false)
+  assert.equal(navigated, false); assert.equal(editor.dirty, true)
+  assert.equal(modals.length, 1); assert.equal(modals[0].content, 'editor.invalidDocxSave')
+  assert.equal(modals[0].confirmText, 'editor.keepEditing')
+})
+
+test('DOCX refusal aborts app quit with a visible failure and keeps the editor', async () => {
+  const editor = makeVm({ executor: { executeCommand: async () => ({ success: false, code: 'DOCX_INVALID_XML', message: 'DOCX_INVALID_XML' }) } })
+  let aborted = 0
+  const guard = createDesktopQuitGuard({ prepare: async () => ({ ready: true }), abort: async () => { aborted++; return {} },
+    flush: () => flushDirtyEditors({ a: editor }, {}), progress: async () => true, errorText: k => k,
+  })
+  const result = await guard.prepare()
+  assert.equal(result.ok, false); assert.equal(result.error, 'saveFailed')
+  assert.equal(aborted, 1); assert.equal(editor.dirty, true)
+  const app = readFileSync(new URL('../../src/App.vue', import.meta.url), 'utf8')
+  assert.match(app, /showModal\(\{[^}]*content: result.error/s)
+})
+
+
+test('native Close Project menu uses the same save barrier as leaving the workbench', async () => {
+  const source = readFileSync(new URL('../../src/utils/appMenuBridge.js', import.meta.url), 'utf8')
+  const from = source.indexOf('async function runAppCommand('), end = source.indexOf('async function handleAction(', from)
+  const events = [], launches = [], state = { page: 'workbench' }
+  const run = new Function('state', 'uni', 'COMMAND_EVENT', source.slice(from, end) + '; return runAppCommand')(state, {
+    $emit: (...args) => events.push(args), reLaunch: options => launches.push(options),
+  }, 'menu')
+  await run('closeProject')
+  assert.deepEqual(events, [['menu', { verb: 'closeProject' }]])
+  assert.equal(launches.length, 0)
+  const menu = readFileSync(new URL('../../src/pages/project-overview/menuCommands.js', import.meta.url), 'utf8')
+    .replace(/^import .*$/gm, '').replace('export const menuCommandsMethods =', 'return')
+  const methods = new Function(menu)()
+  let target
+  await methods.runMenuCommand.call({ $nextTick() {}, leaveWorkbench: async url => { target = url; return false } }, events[0][1])
+  assert.equal(target, '/pages/project-list/project-list')
+  state.page = 'welcome'
+  await run('closeProject')
+  assert.equal(launches.length, 1)
 })

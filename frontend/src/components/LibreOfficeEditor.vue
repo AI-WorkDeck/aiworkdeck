@@ -3344,6 +3344,10 @@ export default {
       // 重载窗口期（版本退回 / 检查点恢复正在换文档）里的 modified 一律丢弃：
       // 它描述的是即将被替换掉的旧文档，标脏只会让 autosave 把旧内容传回去。
       if (this._reloading || this._saveDiscarded) return
+      if (this.localSaveReason === 'DOCX_INVALID_XML' && this._savePaused) {
+        this._savePaused = false
+        this._dirtySince = Date.now()
+      }
       this._lastInteractionAt = Date.now()
       this.navigationContentKey++
       const wasEdited = this.editedThisSession

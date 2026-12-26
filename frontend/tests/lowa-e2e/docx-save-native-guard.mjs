@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { assertRepairPreservesTokens } from './docx-save-preservation.mjs'
-import { guardDocxExport } from '../../src/utils/docxSaveGuard.js'
+import { guardDocxExport, readDocxBaseline } from '../../src/utils/docxSaveGuard.js'
 const root = process.env.DOCX_GUARD_OUT
 assert.ok(root, 'Set DOCX_GUARD_OUT')
 const exported = JSON.parse(fs.readFileSync(root + '/native-export.json'))
@@ -11,7 +11,8 @@ const rows = []
 for (const item of exported) {
   assert.equal(item.error, undefined, JSON.stringify(item))
   const raw = new Uint8Array(fs.readFileSync(`${root}/native-${item.id}-raw.docx`)), input = { success: true, bytes: raw }
-  const start = performance.now(), result = await guardDocxExport(input)
+  const baseline = await readDocxBaseline(fs.readFileSync(`${root}/${item.case}.docx`))
+  const start = performance.now(), result = await guardDocxExport(input, { baseline })
   const row = { id: item.id, success: result.success, repaired: result.success && result.bytes !== raw, checkMs: performance.now() - start }
   if (result.success) {
     fs.writeFileSync(`${root}/native-${item.id}-saved.docx`, result.bytes)
