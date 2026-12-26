@@ -407,10 +407,11 @@ class AgentOrchestratorDateFactsTest {
         return out.toString();
     }
 
-    private String saved() {
+    /** 每一次落库的正文，最后一条是最终的。 */
+    private List<String> saved() {
         ArgumentCaptor<String> saved = ArgumentCaptor.forClass(String.class);
         verify(messageService, org.mockito.Mockito.atLeastOnce()).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
-        return saved.getValue();
+        return saved.getAllValues();
     }
 
     private static final String WRONG = "回复来函：12月30日（本周二）前。\n\n下次付租 2027年1月5日（下周一）。\n\n另一项 1月8日（周一）。";
@@ -428,12 +429,18 @@ class AgentOrchestratorDateFactsTest {
             }
             sseEvents.clear();
             sseData.clear();
+            org.mockito.Mockito.clearInvocations(messageService);
             chunk = assistant ? 1 : 7;
             AiMessage withCall = AiMessage.from("先看来函，2027年1月5日（周一）那笔也看", List.of(ToolExecutionRequest.builder().id("w1").name("read_matter_file").arguments("{\"matterId\":1,\"fileId\":2}").build()));
             ScriptModel model = run(conversation, "这周有哪些日期？", withCall, AiMessage.from("<final>" + WRONG + "</final>"));
-            assertTrue(shown().contains("<final>" + FIXED + "</final>"), shown());
-            assertTrue(saved().contains("<final>" + FIXED + "</final>") && saved().contains("2027年1月5日（周二）那笔"), saved());
-            assertTrue(MobileChatText.assistant(saved(), null, false).contains(FIXED), "the phone reads the saved text");
+            assertTrue(shown().contains("<final>" + FIXED + "</final>") && shown().contains("2027年1月5日（周二）那笔"), shown());
+            List<String> saved = saved();
+            String last = saved.get(saved.size() - 1);
+            assertTrue(last.contains("<final>" + FIXED + "</final>"), last);
+            // 调工具之前说的那句只在中途那次落库里（最终那次一直只存过程卡与最后的回答）
+            assertTrue(saved.stream().anyMatch(text -> text.contains("2027年1月5日（周二）那笔")), saved.toString());
+            assertTrue(saved.stream().noneMatch(text -> text.contains("2027年1月5日（周一）")), saved.toString());
+            assertTrue(MobileChatText.assistant(last, null, false).contains(FIXED), "the phone reads the saved text");
             AiMessage earlier = (AiMessage) model.sent.get(1).stream().filter(AiMessage.class::isInstance).findFirst().orElseThrow();
             assertEquals("先看来函，2027年1月5日（周二）那笔也看", earlier.text());
             assertEquals(withCall.toolExecutionRequests(), earlier.toolExecutionRequests(), "the call itself is untouched");
