@@ -108,6 +108,12 @@ test('QuestionCard: 2-button official_image card uses normal option style (not C
   assert.equal(root.querySelector('.q-confirm-actions'), null, '2-button official_image must use normal .q-choices layout')
   const choices = [...root.querySelectorAll('.q-choice')]
   assert.equal(choices.length, 2, 'must render both options without Other')
+  assert.equal(root.querySelectorAll('.q-choice.is-chosen').length, 0, 'no option may be pre-selected on open')
+  assert.equal(choices.some((c) => c.hasAttribute('autofocus')), false, 'no option may steal autofocus')
+  // Pressing Enter on the card right after open must NOT submit option #1
+  root.querySelector('.question-card').dispatchEvent(new sharedDom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await Vue.nextTick()
+  assert.equal(answers.length, 0, 'pressing Enter on open card must not auto-submit option #1')
   assert.match(choices[0].textContent, /这次的内容会发给官方 AI/)
   assert.match(choices[1].textContent, /打开设置，由你来选/)
 
@@ -322,11 +328,11 @@ test('ChatInterface retryMissingPages: 409 official_image_required opens modal, 
   const openedSettings = []
   let retryHandler = null
   const h = new Function(
-    'ref', 'reactive', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
+    'ref', 'reactive', 'watch', 'nextTick', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
     'extractOfficialImageRetryRequired', 'isOfficialPermitInvalid', 'ownAiProviderDisplayName',
     `${blockSrc}\nreturn { retryMissingPages, officialImageRetryDialog, confirmOfficialImageRetry, switchAccountFromOfficialImageRetry, cancelOfficialImageRetry }`
   )(
-    Vue.ref, Vue.reactive,
+    Vue.ref, Vue.reactive, Vue.watch, Vue.nextTick,
     { showModal: (o) => o.success({ confirm: true }), showToast: () => {} },
     (k, p) => (p ? `${k}:${JSON.stringify(p)}` : k),
     async (body) => {
@@ -391,6 +397,105 @@ test('ChatInterface retryMissingPages: 409 official_image_required opens modal, 
   assert.equal(h.officialImageRetryDialog.value, null)
   assert.deepEqual(retryCalls, [], 'Switch account must NOT retry POST')
   assert.deepEqual(openedSettings, [''], 'Switch account must open Settings › AI')
+})
+
+test('Retry missing modal: both options use neutral styling, Cancel gets initial focus, and pressing Enter right after open sends 0 permit requests', async () => {
+  const chat = readSrc('components/ChatInterface.vue')
+  const modalStart = chat.indexOf('<!-- Official AI one-time image confirmation modal')
+  const modalEnd = chat.indexOf('<!-- 1. Header Actions', modalStart)
+  assert.ok(modalStart > 0 && modalEnd > modalStart, 'must locate retry modal template')
+  const modalTemplate = chat.slice(modalStart, modalEnd)
+
+  // Both options must share neutral styling (no is-primary green pre-highlight on option #1)
+  assert.ok(!modalTemplate.includes('is-primary'), 'option #1 must NOT have is-primary pre-highlight styling')
+  assert.match(modalTemplate, /ref="officialImageRetryCancelBtn"/, 'Cancel button must carry ref for initial focus')
+
+  // Compile and mount the real modal template + real focus/cancel/confirm logic in JSDOM
+  const cleanTpl = modalTemplate
+    .replace(/v-awd-modal="[^"]*"/g, '')
+    .replace(/<view\b/g, '<div')
+    .replace(/<\/view>/g, '</div>')
+    .replace(/<text\b/g, '<span')
+    .replace(/<\/text>/g, '</span>')
+    .replace(/@tap\.stop\b/g, '@click.stop')
+    .replace(/@tap=/g, '@click=')
+  const tpl = compileTemplate({ source: cleanTpl, filename: 'retry-modal.vue', id: 'retry-modal-test' })
+  assert.deepEqual(tpl.errors, [], 'retry modal template compile errors')
+  const renderBody = tpl.code
+    .replace(/^import \{([\s\S]*?)\} from "vue"$/m, 'const {$1} = Vue')
+    .replace(/import \{([\s\S]*?)\} from "vue"/g, 'const {$1} = Vue')
+    .replace(/\bas\b/g, ':')
+    .replace('export function render', 'function render')
+  const render = new Function('Vue', renderBody + '\nreturn render')(Vue)
+
+  const { extractOfficialImageRetryRequired, isOfficialPermitInvalid } = await import('../../src/utils/officialImageConfirm.js')
+  const start = chat.indexOf('    const officialImageRetryDialog = ref(null)')
+  const end = chat.indexOf('    // --- Rollback Functions ---', start)
+  const blockSrc = chat.slice(start, end)
+
+  const permitRequests = []
+  const h = new Function(
+    'ref', 'reactive', 'watch', 'nextTick', 'uni', 't', 'retryMissingPptPages', 'openAiAccountSettings',
+    'extractOfficialImageRetryRequired', 'isOfficialPermitInvalid', 'ownAiProviderDisplayName',
+    `${blockSrc}\nreturn { retryMissingPages, officialImageRetryDialog, officialImageRetryCancelBtn, confirmOfficialImageRetry, switchAccountFromOfficialImageRetry, cancelOfficialImageRetry }`
+  )(
+    Vue.ref, Vue.reactive, Vue.watch, Vue.nextTick,
+    { showModal: (o) => o.success({ confirm: true }), showToast: () => {} },
+    (k) => k,
+    async (body) => {
+      if (body && body.officialPermit) permitRequests.push(body)
+      throw Object.assign(new Error('need official'), { status: 409, reason: 'official_image_required', officialPermit: 'permit-enter-test', provider: 'openai' })
+    },
+    () => {},
+    extractOfficialImageRetryRequired,
+    isOfficialPermitInvalid,
+    ownAiProviderDisplayName
+  )
+
+  const root = sharedDom.window.document.createElement('div')
+  sharedDom.window.document.body.appendChild(root)
+  const app = Vue.createApp({
+    setup() { return h },
+    render,
+  })
+  app.config.globalProperties.$t = (k) => k
+  app.config.warnHandler = () => {}
+  app.mount(root)
+
+  const bubble = Vue.reactive({ pptRetry: { state: 'idle', error: '', body: { fileId: 1 } } })
+  await h.retryMissingPages(bubble)
+  await Vue.nextTick()
+  await Vue.nextTick()
+
+  // Cancel button must be the activeElement immediately after opening
+  const cancelBtn = root.querySelector('[data-official-image-action="cancel"]')
+  assert.ok(cancelBtn, 'Cancel button must render')
+  assert.equal(sharedDom.window.document.activeElement, cancelBtn, 'initial focus must land on Cancel')
+
+  // Simulate pressing Enter on the focused element (native button activation on Enter triggers click)
+  const enterEvt = new sharedDom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+  sharedDom.window.document.activeElement.dispatchEvent(enterEvt)
+  if (!enterEvt.defaultPrevented && sharedDom.window.document.activeElement.tagName === 'BUTTON') {
+    sharedDom.window.document.activeElement.click()
+  }
+  await Vue.nextTick()
+
+  assert.equal(permitRequests.length, 0, 'pressing Enter right after opening modal must send 0 permit requests')
+  assert.equal(h.officialImageRetryDialog.value, null, 'pressing Enter on focused Cancel closes the modal safely')
+
+  // Reopen and verify pressing Esc also closes safely with 0 permit requests
+  await h.retryMissingPages(bubble)
+  await Vue.nextTick()
+  await Vue.nextTick()
+  assert.ok(h.officialImageRetryDialog.value, 'modal should reopen')
+  const mask = root.querySelector('.awd-dialog-mask')
+  mask.dispatchEvent(new sharedDom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+  await Vue.nextTick()
+  assert.equal(permitRequests.length, 0, 'pressing Esc right after opening modal must send 0 permit requests')
+  assert.equal(h.officialImageRetryDialog.value, null, 'pressing Esc closes the modal safely')
+
+  app.unmount()
+  root.remove()
 })
 
 // ---- 4. api.js: 409 reason/officialPermit/provider propagation & no permit logging ----

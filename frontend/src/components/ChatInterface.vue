@@ -294,6 +294,7 @@
       class="awd-dialog-mask"
       style="z-index: 3250;"
       @tap="cancelOfficialImageRetry"
+      @keydown.esc.stop.prevent="cancelOfficialImageRetry"
     >
       <view class="awd-dialog official-image-retry-dialog" role="dialog" aria-modal="true" @tap.stop>
         <view class="awd-dialog-header">
@@ -306,7 +307,7 @@
           <view class="official-image-retry-options" role="group">
             <button
               type="button"
-              class="official-image-opt is-primary"
+              class="official-image-opt"
               data-official-image-action="use-once"
               @click="confirmOfficialImageRetry"
             >
@@ -325,7 +326,13 @@
           </view>
         </view>
         <view class="awd-dialog-footer">
-          <view class="awd-btn awd-btn-secondary" @tap="cancelOfficialImageRetry">{{ $t('common.cancel') }}</view>
+          <button
+            ref="officialImageRetryCancelBtn"
+            type="button"
+            class="awd-btn awd-btn-secondary official-image-cancel-btn"
+            data-official-image-action="cancel"
+            @click="cancelOfficialImageRetry"
+          >{{ $t('common.cancel') }}</button>
         </view>
       </view>
     </view>
@@ -3330,6 +3337,17 @@ export default {
        + (a.bubble.pptFile ? ':f' + a.bubble.pptFile.fileId : '')).join('|')
 
     const officialImageRetryDialog = ref(null)
+    const officialImageRetryCancelBtn = ref(null)
+
+    // Always place initial focus on Cancel when opening so Enter/Esc can never trigger a paid action.
+    watch(officialImageRetryDialog, (val) => {
+       if (!val) return
+       nextTick(() => {
+          const r = officialImageRetryCancelBtn.value
+          const el = r && (r.$el || r)
+          if (el && typeof el.focus === 'function') el.focus()
+       })
+    })
 
     const cancelOfficialImageRetry = () => {
        officialImageRetryDialog.value = null
@@ -6224,6 +6242,7 @@ export default {
        confirmPptGeneration,
        retryMissingPages,
        officialImageRetryDialog,
+       officialImageRetryCancelBtn,
        confirmOfficialImageRetry,
        switchAccountFromOfficialImageRetry,
        cancelOfficialImageRetry,
@@ -9139,26 +9158,35 @@ export default {
     background: var(--awd-accent-wash);
 }
 
-.official-image-opt.is-primary {
-    border-color: var(--awd-accent);
-    background: var(--awd-accent-soft);
+.official-image-opt:focus-visible,
+.official-image-cancel-btn:focus,
+.official-image-cancel-btn:focus-visible {
+    outline: var(--awd-focus-width, 2px) solid var(--awd-accent);
+    outline-offset: var(--awd-focus-offset, 2px);
 }
 
 .official-image-opt-label {
     font-size: var(--awd-font-size-body);
-    font-weight: 600;
+    font-weight: 500;
     color: var(--awd-text);
     line-height: 1.4;
-}
-
-.official-image-opt.is-primary .official-image-opt-label {
-    color: var(--awd-accent-text);
 }
 
 .official-image-opt-desc {
     font-size: var(--awd-panel-fs-meta);
     color: var(--awd-text-2);
     line-height: 1.45;
+}
+
+.official-image-cancel-btn {
+    appearance: none;
+    -webkit-appearance: none;
+    font: inherit;
+    margin: 0;
+}
+
+.official-image-cancel-btn::after {
+    border: 0;
 }
 
 </style>
