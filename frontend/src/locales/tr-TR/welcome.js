@@ -39,5 +39,18 @@ export default {
   "noProjectHint": "Bir proje seçmek için sol üstteki “Tüm projeler” seçeneğine tıklayın veya Karşılama sayfasında yeni bir proje oluşturun.",
   "startupDisabledHint": "Karşılama sayfası artık başlangıçta açılmıyor.",
   "openWelcome": "Karşılama sayfasını aç",
-  "aiNeedsProject": "AI sohbetini kullanmak için önce bir proje açın"
+  "aiNeedsProject": "AI sohbetini kullanmak için önce bir proje açın",
+  "firstTitle": "Şimdi deneyin",
+  "firstContract": "Bir sözleşmeyi inceleyin",
+  "firstLaw": "Bir soruyla ilgili mevzuat ve kararları bulun",
+  "firstScan": "Taranmış belgeyi düzenlenebilir Word dosyasına dönüştürün",
+  "firstNote": "Dosyalar hazır, içerikleri kurgudur. Yapay zekâ kullanımı ve hukuki aramalar her zamanki gibi ücretlendirilir.",
+  "firstClose": "Bir daha gösterme",
+  "firstNextFile": "Kendi dosyanızı kullanın",
+  "firstNextQuestion": "Kendi sorunuzu sorun",
+  "firstFailed": "Örnek açılamadı. Lütfen tekrar deneyin.",
+  "firstNotReady": "Belge henüz açılmadı, bu yüzden hiçbir şey gönderilmedi veya ücretlendirilmedi. Belge açıldığında yeniden deneyin.",
+  "firstContractPrompt": "Alıcıyı (Buyer) temsil ediyorum. Bu sözleşmede alıcının en çok aleyhine olan üç noktayı bulun ve belgede değişiklikleri izleyerek düzeltin. Her değişikliği bir cümleyle gerekçelendirin ve yalnızca en ilgili hukuki kaynağı gösterin. İlgili UCC maddesinin bağlantısını ekleyin (law.cornell.edu/ucc/2). Başka araştırma gerekmez.",
+  "firstLawPrompt": "Kaliforniya hukukuna göre bir işveren, eski bir çalışana karşı rekabet yasağı hükmünü uygulatabilir mi? Yalnızca en önemli iki hükmü ve bir kararı, her birinin kaynağına bağlantı vererek gösterin.",
+  "firstOwnPrompt": "(Tarafı yazın) temsil ediyorum. Bu belgede müvekkilimin en çok aleyhine olan üç noktayı bulun ve belgede değişiklikleri izleyerek düzeltin. Ardından her değişikliği hukuki dayanağı ve kaynağıyla açıklayın. Bu belgenin tabi olduğu hukuku uygulayın. Belirtilmemişse bunu söyleyin ve bana sorun. Her kaynağa bir bağlantı ekleyin."
 }

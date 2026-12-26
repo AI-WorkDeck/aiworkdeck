@@ -39,5 +39,18 @@ export default {
   "noProjectHint": "Haz clic en «Todos los proyectos» arriba a la izquierda para elegir un proyecto, o crea uno desde la página de bienvenida.",
   "startupDisabledHint": "La página de bienvenida ya no se abre al iniciar.",
   "openWelcome": "Abrir la página de bienvenida",
-  "aiNeedsProject": "Abra primero un proyecto para usar el chat de IA"
+  "aiNeedsProject": "Abra primero un proyecto para usar el chat de IA",
+  "firstTitle": "Pruebe ahora",
+  "firstContract": "Revisar un contrato",
+  "firstLaw": "Buscar leyes y sentencias sobre una cuestión",
+  "firstScan": "Convertir un escaneo en un Word editable",
+  "firstNote": "Los archivos están listos y su contenido es ficticio. El uso de la IA y las consultas jurídicas se cobran como siempre.",
+  "firstClose": "No volver a mostrar",
+  "firstNextFile": "Usar su propio archivo",
+  "firstNextQuestion": "Hacer su propia pregunta",
+  "firstFailed": "No se pudo abrir el ejemplo. Inténtelo de nuevo.",
+  "firstNotReady": "El documento aún no está abierto, así que no se ha enviado ni cobrado nada. Vuelva a intentarlo cuando esté abierto.",
+  "firstContractPrompt": "Represento al comprador (Buyer). Encuentre los tres puntos de este contrato más perjudiciales para el comprador y corríjalos en el documento con control de cambios. Justifique cada cambio en una frase y cite solo la fuente jurídica más relevante. Enlace la sección correspondiente del UCC (law.cornell.edu/ucc/2). No hace falta más investigación.",
+  "firstLawPrompt": "¿Puede un empleador hacer valer una cláusula de no competencia contra un antiguo empleado según el derecho de California? Cite solo las dos normas más importantes y una sentencia, con un enlace a cada fuente.",
+  "firstOwnPrompt": "Represento a (indique la parte). Encuentre los tres puntos de este documento más perjudiciales para mi cliente y corríjalos en el documento con control de cambios. Después explique cada cambio con su fundamento jurídico y su fuente. Aplique el derecho que rige este documento. Si no indica ninguno, dígalo y pregúnteme. Añada un enlace a cada fuente."
 }

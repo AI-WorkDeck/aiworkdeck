@@ -39,5 +39,18 @@ export default {
   "noProjectHint": "點左上角「全部專案」選擇一個專案，或在歡迎頁新建",
   "startupDisabledHint": "啟動時不再自動顯示歡迎頁。",
   "openWelcome": "開啟歡迎頁",
-  "aiNeedsProject": "先開啟一個專案，再使用 AI 對話"
+  "aiNeedsProject": "先開啟一個專案，再使用 AI 對話",
+  "firstTitle": "先試一件事",
+  "firstContract": "審一份合約",
+  "firstLaw": "查一個問題的法規和案例",
+  "firstScan": "把一份掃描檔變成能改的 Word",
+  "firstNote": "檔案已經備好，內容是虛構的。AI 用量和法規案例檢索照常計費。",
+  "firstClose": "不再顯示",
+  "firstNextFile": "換成你自己的檔案",
+  "firstNextQuestion": "問你自己的問題",
+  "firstFailed": "沒能開啟範例，請再試一次",
+  "firstNotReady": "檔案還沒有開啟，所以沒有傳送，也沒有計費。請等檔案開啟後再試一次。",
+  "firstContractPrompt": "我代表甲方（買方）。請找出這份合約裡對甲方最不利的三處，直接用追蹤修訂改好。每處用一句話說明理由，只引一條最直接的法條，批註和回答裡都附上原文連結。",
+  "firstLawPrompt": "員工離職後，公司一直沒有支付競業限制補償，員工還要遵守競業限制嗎？請按中國大陸法律回答，只引最關鍵的兩條規定和一個案例，每一處都附上原文連結。",
+  "firstOwnPrompt": "我代表（請填寫哪一方）。請找出這份文件裡對我方最不利的三處，直接用追蹤修訂改好，再逐處說明理由和法律依據，並附上原文連結。請按檔案約定適用的法律；沒有約定的，先告訴我並問我用哪裡的法律。"
 }

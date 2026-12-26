@@ -5504,3 +5504,71 @@ $color-accent: var(--awd-mint); // Mint Green
 /* C8/C10：只读成员 / 已被移出的说明条，压在采纳条下面一格 */
 .member-blocked-bar { top: 64px; background: var(--awd-warning, var(--awd-info)); }
 .large-files-bar { top: 108px; }
+
+/* 示例跑完后的下一步（firstTaskRunner.js） */
+.first-task-next {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--awd-border-subtle);
+}
+
+.first-task-next-title {
+  flex: 1;
+  font-size: var(--awd-font-size-body);
+  font-weight: 600;
+  color: var(--awd-text);
+}
+
+.first-task-next-more {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+}
+
+.first-task-next-go,
+.first-task-next-other,
+.first-task-next-close {
+  margin: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  border-radius: var(--awd-radius-sm);
+
+  &:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
+}
+
+.first-task-next-go {
+  flex: 1;
+  min-height: 34px;
+  padding: 6px 14px;
+  background: var(--awd-accent);
+  color: var(--awd-text-on-accent);
+  font-size: var(--awd-font-size-body);
+  font-weight: 500;
+
+  &:hover { background: var(--awd-accent-hover); }
+}
+
+.first-task-next-other {
+  padding: 4px 0;
+  background: none;
+  color: var(--awd-accent-text);
+  font-size: var(--awd-panel-fs);
+  text-align: start;
+
+  &:hover:not(:disabled) { text-decoration: underline; }
+  &:disabled { opacity: 0.55; cursor: default; }
+}
+
+.first-task-next-close {
+  padding: 6px 9px;
+  background: none;
+  color: var(--awd-text-3);
+
+  &:hover { background: var(--awd-surface-2); color: var(--awd-text); }
+}

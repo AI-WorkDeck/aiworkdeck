@@ -551,9 +551,9 @@ export function toggleSkill(skillId) {
 }
 
 /** 我在本项目的历史会话列表（给历史面板用；失败回空数组） */
-export async function loadConversationList() {
+export async function loadConversationList(options) {
   if (!ctx.settings || !ctx.projectId) return []
-  return fetchConversations(ctx.settings, parseInt(ctx.projectId, 10))
+  return fetchConversations(ctx.settings, parseInt(ctx.projectId, 10), options)
 }
 
 /** 项目文件清单（附件选择器用；失败回空数组） */

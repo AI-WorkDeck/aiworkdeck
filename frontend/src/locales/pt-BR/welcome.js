@@ -39,5 +39,18 @@ export default {
   "noProjectHint": "Clique em “Todos os projetos” no canto superior esquerdo para escolher um projeto, ou crie um na página de boas-vindas.",
   "startupDisabledHint": "A página de Boas-vindas não abre mais na inicialização.",
   "openWelcome": "Abrir página de Boas-vindas",
-  "aiNeedsProject": "Abra um projeto primeiro para usar o chat de IA"
+  "aiNeedsProject": "Abra um projeto primeiro para usar o chat de IA",
+  "firstTitle": "Experimente agora",
+  "firstContract": "Revisar um contrato",
+  "firstLaw": "Encontrar leis e decisões sobre uma questão",
+  "firstScan": "Transformar uma digitalização em um Word editável",
+  "firstNote": "Os arquivos estão prontos e o conteúdo é fictício. O uso de IA e as pesquisas jurídicas são cobrados normalmente.",
+  "firstClose": "Não mostrar novamente",
+  "firstNextFile": "Usar seu próprio arquivo",
+  "firstNextQuestion": "Fazer sua própria pergunta",
+  "firstFailed": "Não foi possível abrir o exemplo. Tente novamente.",
+  "firstNotReady": "O documento ainda não está aberto, então nada foi enviado nem cobrado. Tente novamente quando ele estiver aberto.",
+  "firstContractPrompt": "Represento o comprador (Buyer). Encontre os três pontos deste contrato mais prejudiciais ao comprador e corrija-os no documento com controle de alterações. Justifique cada alteração em uma frase e cite apenas a fonte jurídica mais relevante. Inclua o link da seção correspondente do UCC (law.cornell.edu/ucc/2). Não é preciso pesquisar mais nada.",
+  "firstLawPrompt": "Um empregador pode fazer valer uma cláusula de não concorrência contra um ex-empregado segundo a lei da Califórnia? Cite apenas as duas normas mais importantes e uma decisão, com um link para cada fonte.",
+  "firstOwnPrompt": "Represento (indique a parte). Encontre os três pontos deste documento mais prejudiciais ao meu cliente e corrija-os no documento com controle de alterações. Depois explique cada alteração com o fundamento jurídico e a fonte. Aplique a lei que rege este documento. Se ele não indicar nenhuma, diga isso e me pergunte. Inclua um link para cada fonte."
 }

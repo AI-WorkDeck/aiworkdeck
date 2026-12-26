@@ -39,5 +39,18 @@ export default {
   "noProjectHint": "Fai clic su «Tutti i progetti» in alto a sinistra per scegliere un progetto, oppure creane uno dalla pagina di benvenuto.",
   "startupDisabledHint": "La pagina di benvenuto non si aprirà più all'avvio.",
   "openWelcome": "Apri la pagina di benvenuto",
-  "aiNeedsProject": "Apri prima un progetto per usare la chat IA"
+  "aiNeedsProject": "Apri prima un progetto per usare la chat IA",
+  "firstTitle": "Prova subito",
+  "firstContract": "Rivedere un contratto",
+  "firstLaw": "Trovare norme e sentenze su una questione",
+  "firstScan": "Trasformare una scansione in un file Word modificabile",
+  "firstNote": "I file sono pronti e il loro contenuto è inventato. L’uso dell’IA e le ricerche giuridiche vengono addebitati come di consueto.",
+  "firstClose": "Non mostrare più",
+  "firstNextFile": "Usa un tuo file",
+  "firstNextQuestion": "Fai la tua domanda",
+  "firstFailed": "Impossibile aprire l’esempio. Riprova.",
+  "firstNotReady": "Il documento non è ancora aperto, quindi non è stato inviato né addebitato nulla. Riprova quando è aperto.",
+  "firstContractPrompt": "Rappresento l’acquirente (Buyer). Trova i tre punti di questo contratto più sfavorevoli all’acquirente e correggili nel documento con le revisioni. Motiva ogni modifica in una frase e cita solo la fonte giuridica più pertinente. Aggiungi il link alla sezione corrispondente dello UCC (law.cornell.edu/ucc/2). Non servono altre ricerche.",
+  "firstLawPrompt": "Secondo il diritto della California, un datore di lavoro può far valere un patto di non concorrenza contro un ex dipendente? Cita solo le due norme più importanti e una sentenza, con un link a ogni fonte.",
+  "firstOwnPrompt": "Rappresento (indica la parte). Trova i tre punti di questo documento più sfavorevoli al mio cliente e correggili nel documento con le revisioni. Poi spiega ogni modifica con la base giuridica e la fonte. Applica il diritto che regola questo documento. Se non ne indica uno, dillo e chiedimelo. Aggiungi un link a ogni fonte."
 }

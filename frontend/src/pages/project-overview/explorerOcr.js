@@ -7,7 +7,7 @@ import { recognizeProjectFileText, cancelProjectFileOcr, promptFeatureNotConfigu
 import { showDialog } from '@/utils/dialog.js'
 import { host } from '@/services/host.js'
 import {
-  runOcrBatch, summarizeOcrBatch, joinCopiedTexts, sideBySidePlan, openOcrSideBySide, ocrOutputName,
+  runOcrBatch, summarizeOcrBatch, endedByUser, joinCopiedTexts, sideBySidePlan, openOcrSideBySide, ocrOutputName,
 } from '@/utils/explorerOcr.js'
 
 const OUTPUTS = {
@@ -104,6 +104,7 @@ export default {
     },
 
     async finishExplorerOcr(action, batch) {
+      if (endedByUser(batch)) return
       const summary = summarizeOcrBatch(batch)
       const lines = []
       if (action === 'copy') {

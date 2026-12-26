@@ -1166,6 +1166,17 @@ DdFilesPanel / ShareholderMeetingPanel。新面板照抄这套，不要再自定
   门户页读 hash 预填后自己清掉。拼地址的纯函数是组件里导出的 `clientPortalUrl`；取不到根地址时显示 `welcome.portalUnavailable`，不拼假地址。
   原来那套「可编辑的案件库服务器栏 + 直接 POST 远端 client-login」已撤。
   进项目走注入的 `leaveWorkbench`。CLIENT 只看得到 Recent 与访问码入口。
+- **先试一件事**（dev-board#2750，`components/welcome/FirstTasks.vue` + `firstTasks.js`，执行在 `pages/project-overview/firstTaskRunner.js`）：
+  没有自己的项目、不是客户、没打开项目时出现三行（审合同 / 查法规 / 扫描件转 Word）。点一下在随手工作区里跑，走原有的对话、编辑器与识别文字，不另起一套。
+  做过自己的事、三件都试过或点 × 后不再出现，只记本机键 `awd_first_tasks`，不上报。地雷：
+  ① 合同那条必须等 `getLibreExecutorMap()` 里有这份文件再发送，早发 AI 读不到文档，会反过来让用户检查编辑器；
+  ② 下一步按钮只在 `menuState().lastAnswerOk` 或真的多出一份 Word 时出现，报错、取消都不出；
+  ③ 请求文案刻意不含 contract-review 的触发词（整份审查要好几分钟）、只要最关键的几条出处（每次查法条都是付费调用），非中文版写明准据法
+  （不写时 AI 实测给纽约州法合同引了中国民法典）。改文案要拿真模型重跑一遍，看时间、花费和出处。
+  示例文件在 `backend/src/main/resources/samples/`（内容全部虚构），由 `scripts/samples/` 生成，`POST /api/projects/{id}/files/sample` 落进工作区。
+  **示例文件从不自动删**（取消识别、没出结果也留着；识别的上传提示要服务端先读到文件才知道问不问，所以做不到先问后放）。重试只认上次自己建的编号
+  （`madeSamples`，本窗口内存）：没打开、没改名、还在原项目，服务端再核对名称和内容都没动才复用（`reuse` + `reuseName`）；回包到了前端用同一组条件再核一次，任一项不确定就另建一份。不按名称或内容去认。
+  换到别的文件时，没改过的示例要求当场从输入框清掉（`watch 'currentActiveTab.id'`），用户改过的字不动。
 - 「启动时显示欢迎页」本机键 `awd_welcome_show_on_startup`（默认开）；匿名统计提示只在 `/api/telemetry/settings` 任一开关为真时出现，
   点击开设置的 `telemetry` 栏，「×」关掉后写 `awd_welcome_telemetry_notice_dismissed` 不再出现。
 - 入口：无项目态启动自动开；菜单「帮助 → 欢迎」（`help.welcome` → `wb:openWelcome` → `menuCommands` 的 `openWelcome`）；空态链接。

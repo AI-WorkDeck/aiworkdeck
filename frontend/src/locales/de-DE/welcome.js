@@ -39,5 +39,18 @@ export default {
   "noProjectHint": "Klicken Sie oben links auf „Alle Projekte“, um ein Projekt auszuwählen, oder legen Sie auf der Willkommensseite eines an.",
   "startupDisabledHint": "Die Willkommensseite wird beim Start nicht mehr geöffnet.",
   "openWelcome": "Willkommensseite öffnen",
-  "aiNeedsProject": "Öffnen Sie zuerst ein Projekt, um den KI-Chat zu verwenden"
+  "aiNeedsProject": "Öffnen Sie zuerst ein Projekt, um den KI-Chat zu verwenden",
+  "firstTitle": "Jetzt ausprobieren",
+  "firstContract": "Einen Vertrag prüfen",
+  "firstLaw": "Gesetze und Urteile zu einer Frage finden",
+  "firstScan": "Einen Scan in eine bearbeitbare Word-Datei umwandeln",
+  "firstNote": "Die Dateien liegen bereit, ihr Inhalt ist erfunden. KI-Nutzung und juristische Recherchen werden wie üblich berechnet.",
+  "firstClose": "Nicht mehr anzeigen",
+  "firstNextFile": "Eigene Datei verwenden",
+  "firstNextQuestion": "Eigene Frage stellen",
+  "firstFailed": "Das Beispiel konnte nicht geöffnet werden. Bitte versuchen Sie es erneut.",
+  "firstNotReady": "Das Dokument ist noch nicht geöffnet. Es wurde nichts gesendet oder berechnet. Bitte versuchen Sie es erneut, sobald es geöffnet ist.",
+  "firstContractPrompt": "Ich vertrete den Käufer (Buyer). Finden Sie die drei Punkte in diesem Vertrag, die für den Käufer am nachteiligsten sind, und korrigieren Sie sie im Dokument als nachverfolgte Änderungen. Begründen Sie jede Änderung in einem Satz und nennen Sie jeweils nur die wichtigste Rechtsquelle. Verlinken Sie den passenden Abschnitt des UCC (law.cornell.edu/ucc/2). Weitere Recherche ist nicht nötig.",
+  "firstLawPrompt": "Kann ein Arbeitgeber nach kalifornischem Recht ein Wettbewerbsverbot gegen einen ehemaligen Arbeitnehmer durchsetzen? Nennen Sie nur die zwei wichtigsten Vorschriften und ein Urteil, jeweils mit Link zur Quelle.",
+  "firstOwnPrompt": "Ich vertrete (Partei angeben). Finden Sie die drei Punkte in diesem Dokument, die für meine Mandantschaft am nachteiligsten sind, und korrigieren Sie sie im Dokument als nachverfolgte Änderungen. Erläutern Sie danach jede Änderung mit Rechtsgrundlage und Quelle. Wenden Sie das Recht an, dem dieses Dokument unterliegt. Nennt es keines, sagen Sie das und fragen Sie mich. Fügen Sie zu jeder Quelle einen Link hinzu."
 }

@@ -360,6 +360,32 @@ public class ProjectFileService {
                 content, metaJson);
     }
 
+    /**
+     * 欢迎页的示例文件，落在根目录。reuseId、reuseName 是上次点示例时建的那份：还在本项目、没改名且内容一字未动就给回去，
+     * 其余情况一律另建。不按名称或内容去找，也从不删除示例文件（dev-board#2750）。
+     */
+    @Transactional
+    public ProjectFile createSample(Long projectId, com.checkba.storage.SampleDocuments sample, Long reuseId,
+                                    String reuseName, Long userId) {
+        ProjectFile last = reuseId == null ? null : projectFileRepository.findById(reuseId).orElse(null);
+        if (last != null && Objects.equals(reuseName, last.getName())
+                && isUntouchedSample(last, projectId, sample)) return last;
+        return createFileWithContent(projectId, null, sample.fileName(), sample.fileType(), userId,
+                ConflictPolicy.RENAME, sample.content(), null);
+    }
+
+    private boolean isUntouchedSample(ProjectFile file, Long projectId, com.checkba.storage.SampleDocuments sample) {
+        if (!Objects.equals(projectId, file.getProjectId()) || Boolean.TRUE.equals(file.getIsDeleted())
+                || Boolean.TRUE.equals(file.getIsFolder()) || !StringUtils.hasText(file.getFilePath())
+                || StringUtils.hasText(file.getExternalPath())) return false;
+        try {
+            return contentEquals(file.getFilePath(), sample.content());
+        } catch (java.io.IOException | RuntimeException e) {
+            log.warn("Sample file could not be compared, treating it as changed: fileId={}", file.getId(), LogSafe.trace(e));
+            return false;
+        }
+    }
+
     /** 登记一份已经写在 filePath 上的文件；metaJson 与文件行同一次保存（手机影像、跨设备投送落盘用）。 */
     @Transactional
     public ProjectFile registerFile(Long projectId, Long parentId, String name, String fileType, Long fileSize,

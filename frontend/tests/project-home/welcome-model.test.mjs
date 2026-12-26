@@ -25,7 +25,7 @@ const models = [{ id: 'model-a', name: 'Model A', vendor: 'Vendor', vision: true
 let requests = [], saved = 'model-a', catalog = { models, defaultModel: 'model-a' }
 globalThis.uni = { getStorageSync: () => saved }
 const Welcome = component('../../src/components/welcome/WelcomePane.vue', {
-  ModelSelectorDropdown: dropdown, CloudAcceptDialog: stub, FolderCatalog: stub, AccountProjectCatalog: stub,
+  ModelSelectorDropdown: dropdown, CloudAcceptDialog: stub, FolderCatalog: stub, AccountProjectCatalog: stub, FirstTasks: stub, firstTasksOver: () => true, closeFirstTasks: () => {},
   fetchAiModels: async options => { requests.push(options); return catalog },
   getMyProjects: async () => [], getTelemetrySettings: async () => ({ enabled: false }), getRecentProjectIds: () => [],
   getCurrentUser: () => null, isDesktopHost: () => false, host: {}, siteBaseUrl: () => '', setGlobalOverlay: noop,

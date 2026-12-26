@@ -5579,7 +5579,15 @@ export default {
     const menuState = () => ({
       aiRunning: !!isStreaming.value || runningTasks.value.length > 0,
       aiMode: currentModeId.value,
+      lastAnswer: lastAnswer(),
     })
+    /** 最后一条回答的终态（欢迎页示例据此给出下一步）：只认后端说的 finished，报错、停止、断线都不算 */
+    const lastAnswer = () => {
+      const last = bubbles.value[bubbles.value.length - 1]
+      if (!last || last.role === 'USER') return ''
+      if (last.status === 'finished' && !last.errorNotice) return 'finished'
+      return String(last.status || '').startsWith('awaiting') ? 'waiting' : 'failed'
+    }
 
     // 菜单栏的「停止当前任务」置灰与「模式」勾选跟着这两个信号走。
     // 不轮询：变了才广播一次，宿主收到后重推菜单状态。
@@ -5714,13 +5722,23 @@ export default {
     if (props.assistantMode) currentModeId.value = ALL_MODES[0].id
     // 助理页：把一句话填进输入框（交办示例、切走再回来的草稿），以及取回还没发的字
     const fillComposer = (text) => applyRecall(String(text || ''))
+    // 只清空，不抢光标：用户可能正在文档里打字
+    const clearComposer = () => {
+      if (!richInput.value) return
+      richInput.value.textContent = ''
+      inputPrompt.value = ''
+      syncContextFilesWithInlineTags()
+    }
     const composerText = () => (richInput.value ? String(richInput.value.innerText || '').trim() : '')
+    // 用户自己写的字：不含「@文件」标签
+    const typedText = () => [...(richInput.value?.querySelectorAll('.context-tag-inline') || [])]
+      .reduce((text, tag) => text.replace(String(tag.innerText || ''), ''), composerText()).trim()
     // 点开场句：输入框空着才发，已经写了字就不动它，只把光标放回去
     const sendOpener = (text) => (composerText() ? focusComposer() : sendQuickPrompt(text))
 
     // Expose methods for parent ref access
     expose({
-      fillComposer, composerText,
+      fillComposer, clearComposer, composerText, typedText,
       addFile, loadMessages, loadConversationMetadata, sendExternalPrompt, resumeAfterRestart,
       attachCrossProjectFile, sendQuickPrompt, selectModel,
       startNewChat, menuSetMode, menuStop, menuState,
