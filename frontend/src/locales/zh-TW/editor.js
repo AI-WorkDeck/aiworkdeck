@@ -144,6 +144,7 @@ export default {
     "saveRetryScheduled": "儲存失敗，{seconds} 秒後自動重試",
     "latestUnsaved": "剛改的內容還沒有儲存",
     "saveUnconfirmed": "無法確認剛改的內容已經儲存",
+    "calcCellEditing": "儲存格仍在輸入，按 Enter 後再儲存",
     "contentSaveReloadRequired": "舊儲存已停止，請先另存目前改動，再重新載入檔案",
     "contentSaveConflict": "檔案已在別處更新，請先另存目前改動，再重新開啟",
     "desktopOnly": "僅桌面版可用"

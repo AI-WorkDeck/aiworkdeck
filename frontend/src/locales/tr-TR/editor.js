@@ -144,6 +144,7 @@ export default {
     "saveRetryScheduled": "Kaydedilemedi; {seconds} sn içinde otomatik olarak yeniden denenecek",
     "latestUnsaved": "Son değişiklikleriniz henüz kaydedilmedi",
     "saveUnconfirmed": "Son değişikliklerinizin kaydedildiği doğrulanamadı",
+    "calcCellEditing": "Bir hücre hâlâ düzenleniyor. Enter tuşuna basın, ardından yeniden kaydedin",
     "contentSaveReloadRequired": "Önceki kaydetme işlemi durduruldu. Düzenlemelerinizin bir kopyasını kaydedin, ardından dosyayı yeniden yükleyin.",
     "contentSaveConflict": "Dosya başka bir yerde değiştirildi. Düzenlemelerinizin bir kopyasını kaydedin, ardından dosyayı yeniden açın.",
     "desktopOnly": "Yalnızca masaüstü uygulaması"

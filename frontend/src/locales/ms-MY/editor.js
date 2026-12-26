@@ -144,6 +144,7 @@ export default {
     "saveRetryScheduled": "Gagal menyimpan; akan dicuba semula secara automatik dalam {seconds} saat",
     "latestUnsaved": "Perubahan terkini anda belum disimpan",
     "saveUnconfirmed": "Tidak dapat mengesahkan perubahan terkini anda telah disimpan",
+    "calcCellEditing": "Sel masih sedang disunting. Tekan Enter, kemudian simpan semula",
     "contentSaveReloadRequired": "Simpanan terdahulu telah dihentikan. Simpan salinan suntingan anda, kemudian muatkan semula fail.",
     "contentSaveConflict": "Fail telah berubah di tempat lain. Simpan salinan suntingan anda, kemudian buka semula fail.",
     "desktopOnly": "Aplikasi desktop sahaja"

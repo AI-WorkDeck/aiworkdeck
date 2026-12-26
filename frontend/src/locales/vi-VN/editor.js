@@ -144,6 +144,7 @@ export default {
     "saveRetryScheduled": "Lưu không thành công; sẽ tự động thử lại sau {seconds} giây",
     "latestUnsaved": "Các thay đổi gần nhất của bạn chưa được lưu",
     "saveUnconfirmed": "Không thể xác nhận rằng các thay đổi mới nhất của bạn đã được lưu",
+    "calcCellEditing": "Một ô vẫn đang được nhập. Nhấn Enter rồi lưu lại",
     "contentSaveReloadRequired": "Lần lưu trước đã dừng. Hãy lưu bản sao các chỉnh sửa hiện tại rồi tải lại tệp.",
     "contentSaveConflict": "Tệp đã được cập nhật ở nơi khác. Hãy lưu bản sao các chỉnh sửa hiện tại rồi mở lại tệp.",
     "desktopOnly": "Chỉ khả dụng trên bản máy tính"

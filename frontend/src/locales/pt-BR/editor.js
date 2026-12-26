@@ -144,6 +144,7 @@ export default {
     "saveRetryScheduled": "Falha ao salvar; nova tentativa automática em {seconds} s",
     "latestUnsaved": "Suas últimas alterações ainda não foram salvas",
     "saveUnconfirmed": "Não foi possível confirmar que suas últimas alterações foram salvas",
+    "calcCellEditing": "Uma célula ainda está sendo editada. Pressione Enter e salve novamente",
     "contentSaveReloadRequired": "O salvamento anterior foi interrompido. Salve uma cópia das suas edições e recarregue o arquivo.",
     "contentSaveConflict": "O arquivo foi alterado em outro local. Salve uma cópia das suas edições e reabra o arquivo.",
     "desktopOnly": "Apenas no aplicativo para computador"

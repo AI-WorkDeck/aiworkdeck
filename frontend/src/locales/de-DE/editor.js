@@ -144,6 +144,7 @@ export default {
     "saveRetryScheduled": "Speichern fehlgeschlagen; neuer Versuch automatisch in {seconds} s",
     "latestUnsaved": "Ihre letzten Änderungen sind noch nicht gespeichert",
     "saveUnconfirmed": "Es konnte nicht bestätigt werden, dass Ihre letzten Änderungen gespeichert wurden",
+    "calcCellEditing": "Eine Zelle wird noch bearbeitet. Drücken Sie die Eingabetaste und speichern Sie dann erneut",
     "contentSaveReloadRequired": "Der vorherige Speichervorgang wurde gestoppt. Speichern Sie eine Kopie Ihrer Änderungen und laden Sie die Datei anschließend neu.",
     "contentSaveConflict": "Die Datei wurde an anderer Stelle geändert. Speichern Sie eine Kopie Ihrer Änderungen und öffnen Sie die Datei anschließend erneut.",
     "desktopOnly": "Nur in der Desktop-App verfügbar"

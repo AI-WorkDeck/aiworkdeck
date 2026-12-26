@@ -455,3 +455,102 @@ test('finding 7: editor-main relays compositionupdate as still composing', () =>
   const main = readFileSync(new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
   assert.match(main, /addEventListener\('compositionupdate', \(\) => hostTransport\.send\(\{ __lo: 'lo-relay', type: 'ime-composing', composing: true \}\)\)/)
 })
+
+// ---- #2657 second block, failure 2: Calc, a cell still being typed into ----
+// Calc sends no 'modified' while a cell is typed into, so a clean sheet's Cmd+S found nothing to save and kept the old
+// "saved" though the typed formula was not in the file. The worker's settle now answers CELL_EDIT_NOT_ENDED
+// (.uno:InsertSoftHyphen enabled, real engine 18/18) or TEXT_EDIT_UNKNOWN (no status).
+const cellTyping = (code, opts = {}) => {
+  const guest = (msg, emit) => {
+    guest.emit = emit
+    if (msg.action === 'export_document') guest.exports++
+    if (isSettle(msg) && guest.typing) return emit(result(msg, { success: true, kind: 'calc', settled: false, code }))
+    emit(result(msg, isSettle(msg) ? { success: true, kind: 'calc', settled: true } : { success: true, bytes: [1], ...(opts.exportAnswer || {}) }))
+  }
+  guest.exports = 0
+  guest.typing = true
+  return guest
+}
+
+test('failure 2: clean sheet, a cell still being typed in, Cmd+S: not saved, the "press Enter" hint, nothing exported', async () => {
+  const guest = cellTyping('CELL_EDIT_NOT_ENDED')
+  const vm = makeVm(guest, { savedThisSession: true })
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(vm.statusKey, 'ready', 'not a save failure: nothing was exported, checkpoint restore not blocked by it')
+})
+
+test('failure 2: Enter commits the cell (the engine reports the change): the hint goes, the save goes through', async () => {
+  const guest = cellTyping('CELL_EDIT_NOT_ENDED')
+  const uploads = []
+  const vm = makeVm(guest, { savedThisSession: true, uploadBytes: async () => { uploads.push(1) } })
+  assert.equal(await vm.retrySave(), false)
+  guest.typing = false
+  // the guest page relays the engine's 'modified' after Enter
+  guest.emit({ type: 'modified' })
+  await new Promise(r => setTimeout(r, 10))
+  assert.equal(vm.calcCellEditing, false)
+  assert.equal(vm.dirty, true)
+  assert.equal(await vm.flushSave(), true)
+  assert.equal(guest.exports, 1)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('failure 2: a later settled Cmd+S (the edit was cancelled with Esc) clears the hint', async () => {
+  const guest = cellTyping('CELL_EDIT_NOT_ENDED')
+  const vm = makeVm(guest, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  guest.typing = false
+  assert.equal(await vm.retrySave(), true)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('failure 2: closing the tab with a cell still being typed in keeps the tab and asks (not silently lost)', async () => {
+  const guest = cellTyping('CELL_EDIT_NOT_ENDED')
+  const vm = makeVm(guest, { savedThisSession: true })
+  const src = readFileSync(new URL('../../src/pages/project-overview/fileOpenTabs.js', import.meta.url), 'utf8')
+    .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
+  const modals = []
+  const methods = new Function(...Object.keys(barriers), 'uni', 'activityTracker', src)(...Object.values(barriers),
+    { showModal: o => { modals.push(o); o.success({ confirm: false }) }, showToast() {} }, { stopActivity() {} })
+  const host = { leftFiles: [{ id: 7 }], rightFiles: [], activeFileIdLeft: 7, pdfKeepAliveKeys: [], _libreRefs: { 'left:7': vm },
+    useLibreEditor: () => true, isBrowserTab: () => false, $t: k => k, lastActiveIdsByMode: { left: {} }, saveActiveIdsByMode() {} }
+  host.evictPdfKeepAlive = methods.evictPdfKeepAlive.bind(host)
+  await methods.closeFile.call(host, 7, 'left')
+  assert.equal(host.leftFiles.length, 1, 'the tab stays')
+  assert.equal(modals.length, 1, 'the user is asked (keep editing / discard)')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(vm.latestUnsaved, true)
+})
+
+test('failure 2: quitting (the quit flush of every editor) counts a clean sheet with a cell being typed in as failed', async () => {
+  const { flushDirtyEditors } = await import('../../src/pages/project-overview/flushDirtyEditors.js')
+  const vm = makeVm(cellTyping('CELL_EDIT_NOT_ENDED'), { savedThisSession: true })
+  const r = await flushDirtyEditors({ 'left:7': vm }, [], { timeoutMs: 0, final: true })
+  assert.deepEqual(r, { flushed: 0, failed: 1 })
+})
+
+test('failure 2: the engine cannot say whether a cell is being typed in (TEXT_EDIT_UNKNOWN): never saved; a settled retry clears it', async () => {
+  const guest = cellTyping('TEXT_EDIT_UNKNOWN')
+  const vm = makeVm(guest, { savedThisSession: true })
+  assert.equal(await vm.retrySave(), false)
+  assert.equal(guest.exports, 0)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+  assert.equal(vm.saveStateText, 'editor.status.latestUnsaved')
+  guest.typing = false
+  assert.equal(await vm.retrySave(), true)
+  assert.equal(vm.saveStateText, 'editor.status.saved')
+})
+
+test('failure 2: a dirty sheet saved while a cell is still being typed in (verify pending): stays dirty, the hint, not saved', async () => {
+  const guest = cellTyping('CELL_EDIT_NOT_ENDED', { exportAnswer: { verify: { kind: 'calc', pending: true } } })
+  guest.typing = false
+  const vm = makeVm(guest, { dirty: true, _dirtySince: Date.now(), savedThisSession: true })
+  assert.equal(await vm.flushSave(), false)
+  assert.equal(guest.exports, 1)
+  assert.equal(vm.dirty, true)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})

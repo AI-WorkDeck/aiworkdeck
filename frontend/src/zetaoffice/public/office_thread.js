@@ -4796,9 +4796,11 @@ function noteCalcTyping() {
   } catch (e) { lastEdited = null; }
 }
 // A Calc cell being typed into (not yet committed): soft hyphens can be inserted only in cell edit mode.
-function calcCellEditing() {
+// true / false when the engine answered, null when it did not (the status lookup threw or gave no status), the way
+// impressTextEditState tells them apart. An unknown state is not taken as "not typing" (#2657 second block, failure 2).
+function calcCellEditState() {
   if (!isCalcDoc()) return false;
-  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return !!(st && st.enabled); } catch (e) { return false; }
+  try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
 }
 // What the saved bytes must hold for the place typed into last, read from the model after the export.
 // null: nothing typed (or slides moved since): nothing to check.
@@ -4818,7 +4820,9 @@ function lastEditedExpectation() {
     }
     if (le.kind === 'calc') {
       if (!isCalcDoc()) return null;
-      if (calcCellEditing()) return { kind: 'calc', pending: true };
+      const cellEdit = calcCellEditState();
+      if (cellEdit === true) return { kind: 'calc', pending: true };
+      if (cellEdit === null) return { kind: 'calc', unknown: true };
       const sheets = xModel.getSheets();
       const sheet = sheets.getByIndex(le.sheet);
       const cell = sheet.getCellByPosition(le.col, le.row);
@@ -4939,6 +4943,14 @@ function settleInput(endTextEdit) {
       else impressEditTyped = false;
     }
     else impressEditTyped = false;
+  }
+  // A Calc cell still being typed into holds input the model does not have (Calc reports no change while a cell is
+  // typed into, so a clean document would look saved). Not committed for the user: Enter is theirs to press
+  // (#2657 second block, failure 2).
+  if (isCalcDoc()) {
+    const cellEdit = calcCellEditState();
+    if (cellEdit === true) { log('settle: a cell is still being typed into'); code = code || 'CELL_EDIT_NOT_ENDED'; }
+    else if (cellEdit === null) { log('settle: the cell edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
   }
   if (impressEditSaved) impressEditEnded();
   return code;

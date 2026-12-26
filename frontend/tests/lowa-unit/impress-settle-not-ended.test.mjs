@@ -26,7 +26,7 @@ function worker(opts) {
   const { status = [false], escEnds = true, drainFails = [], nativeDoc = true, typed = false } = opts
   const answer = () => status[Math.min(st.calls++, status.length - 1)]
   const env = {
-    st, nativeKeyDoc: () => nativeDoc, isImpressDoc: () => true, context: {},
+    st, nativeKeyDoc: () => nativeDoc, isImpressDoc: () => true, isCalcDoc: () => false, context: {},
     css: { awt: { Toolkit: { create: () => ({ processEventsToIdle() {
       st.drains++
       if (drainFails.includes(st.drains)) throw new Error('drain failed')

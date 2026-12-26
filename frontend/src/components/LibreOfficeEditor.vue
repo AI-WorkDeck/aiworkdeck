@@ -454,6 +454,10 @@ export default {
       latestUnsaved: false,
       // #2657 block 2: the last save could not be read back (the bytes could not be compared): never shown as saved.
       saveUnconfirmed: false,
+      // #2657 second block, failure 2: the last settle found a Calc cell still being typed into (Calc reports no change
+      // while a cell is typed into, so a clean sheet would look saved): "press Enter, then save again". Not a save
+      // failure (nothing was exported); cleared by the engine's next change, a settled flush or a successful save.
+      calcCellEditing: false,
       // Round-9 #7b: 记录本次打开后是否已有用户/AI 编辑（autosave 会清 dirty，不能仅靠 !dirty 抑制内联审校浮球）
       editedThisSession: false,
       chromeInitialized: false,
@@ -629,6 +633,7 @@ export default {
       // 「刚改的内容还没有保存」之前，否则被它盖住（dev-board#2657 复核发现 5）
       if (this.statusKey === 'saveFailed' && this.versionSaveBusy) return this.$t('editor.status.versionSaveBusy')
       if (this.statusKey === 'saveFailed' && this.backendSaveRetryReady()) return this.$t('workbench.backendHealth.saveRetryReady')
+      if (this.calcCellEditing && (this.statusKey === 'ready' || this.statusKey === 'saveFailed')) return this.$t('editor.status.calcCellEditing')
       if (this.statusKey === 'saveFailed' && this.latestUnsaved) return this.$t('editor.status.latestUnsaved')
       if (this.statusKey === 'saveFailed' && this.saveUnconfirmed) return this.$t('editor.status.saveUnconfirmed')
       if (this.statusKey === 'saveFailed' || this.statusKey === 'movedSaveFailed' || this.statusKey === 'binnedSaveFailed') return this.$t('editor.status.' + this.statusKey)
@@ -1995,6 +2000,8 @@ export default {
         } else if (msg.type === 'modified') {
           // 之前某个键「等待编辑器结果超时」，但引擎又报改动落地了：那条提示已经过时（R3）
           if (this.inputError) this.inputError = ''
+          // the cell being typed into was committed (Enter, another cell): the hint no longer applies
+          if (this.calcCellEditing) this.calcCellEditing = false
           this.announceDocActivity()
           this.onDocModified()
         } else if (msg.type === 'structure-changed') {
@@ -3486,12 +3493,16 @@ export default {
     // failed load, the native engine, which has no such request). A timeout, an error or an unknown outcome is false:
     // the caller keeps the editor (close and quit then stop or offer to discard) instead of taking clean as proven.
     // final (the tab closes, the app quits): a PPT text still being edited is ended first so its text is committed.
+    // _settleCode keeps the engine's reason when it answered not settled (CELL_EDIT_NOT_ENDED, TEXT_EDIT_UNKNOWN, ...),
+    // else null.
     async settleEngineInput({ final = false } = {}) {
+      this._settleCode = null
       if (!this.executor || !this.ready || this.docLoadFailed || this._nativeSurface) return true
       // a composition that has not been committed yet would arrive after the answer
       if (!(await this.waitImeCommitted())) return false
       try {
         const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final }, { background: true, timeoutMs: 5000 })
+        if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
         return !!(r && r.success === true && r.settled === true)
       } catch (e) { return false }
     },
@@ -3572,8 +3583,8 @@ export default {
       // a clean-looking editor asks the engine first (Cmd+S right after the click that committed the typing); a final
       // flush always does, dirty or not; a dirty ordinary flush still waits for a composition to commit
       const wasDirty = this.dirty
-      let settled = true
-      if (final || !this.dirty) settled = await this.settleEngineInput({ final })
+      let settled = true, settleCode = null
+      if (final || !this.dirty) { settled = await this.settleEngineInput({ final }); settleCode = this._settleCode }
       else settled = await this.waitImeCommitted()
       if (this._saveDiscarded) return false
       if (this.dirty) {
@@ -3587,7 +3598,16 @@ export default {
       // a clean editor's ordinary flush (Cmd+S, LRU eviction, insight prep) that could not confirm the engine's input
       // only reports false: a harmless timeout there must not turn the bar failed and block checkpoint restore (input
       // that does arrive later reports modified and saves as usual). Closing or a dirty editor stays protected.
-      if (!settled) { if (final || wasDirty) this.markLatestUnsaved(); return false }
+      if (!settled) {
+        // #2657 second block, failure 2: a Calc cell still being typed into (Calc sends no change while it is): its
+        // input is not in the model, so nothing it holds is saved, even on a clean sheet. Not committed for the user
+        // (Enter is theirs): the bar says so; closing or quitting keeps the editor (false) and is not silently lost.
+        if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = true
+        // the engine could not say whether a cell or text is being typed into: never left showing saved
+        if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN') this.markLatestUnsaved()
+        return false
+      }
+      if (this.calcCellEditing) this.calcCellEditing = false
       if (this._saveDiscarded) return false
       // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
       // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved
@@ -3883,6 +3903,8 @@ export default {
         this.statusKey = prevStatusKey
         this.latestUnsaved = false
         this.saveUnconfirmed = false
+        // a Calc cell still being typed in: the same "press Enter" hint as a settle that found it (failure 2)
+        this.calcCellEditing = check === 'pending' && !!(res.verify && res.verify.kind === 'calc')
         if (check === 'pending') {
           // input not handed to the model yet (a PPT text or a Calc cell still being typed in): the bytes went out, the
           // document stays dirty; the end of the edit reports a change and the next save reads it back
