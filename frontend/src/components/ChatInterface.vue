@@ -1614,10 +1614,10 @@ export default {
     let lastRunMode = null
     const continuationMode = () => lastRunMode || currentModeId.value
     const sendMessage = (options) => {
-      // Sending a new message discards any pending PPT config / retry dialog, records the
-      // previous turn's clientRequestId as invalidated, and assigns a clientRequestId for
-      // the new turn so late ppt_config_required events from older turns are dropped.
-      const clientRequestId = beginPptTurn(options && options.clientRequestId)
+      // Only a truly new turn (when no turn is currently streaming) invalidates the previous turn's
+      // permit/clientRequestId. Steer or queue while a turn is running keeps that turn alive.
+      const continuingRun = typeof isStreaming !== 'undefined' && isStreaming && isStreaming.value === true
+      const clientRequestId = beginPptTurn(options && options.clientRequestId, { continuingRun })
       lastRunMode = options.mode || lastRunMode
       return sendAgentMessage({
       // 眼前开着助理写的文件：每条发送路径都要带（有当前文档时 useAgentStream 会丢掉它，dev-board#2588）
@@ -3254,12 +3254,14 @@ export default {
     }
 
     // --- PPT Config Logic ---
-    // Any Stop / conversation switch / new message / unmount invalidates pending dialogs and permits,
-    // records the previous turn's clientRequestId in the invalidated set, and advances the epoch so
-    // late responses or late `ppt_config_required` events from invalidated turns cannot re-open or overwrite.
+    // Rule 1: PPT config events/dialogs WITHOUT `officialPermit` (Official AI users) follow exact master behavior.
+    // Rule 2: Permit-bearing events/dialogs invalidate by `clientRequestId` on Stop, truly new turns (not steer/queue),
+    // unmount, and (for already-open dialogs only) conversation switch; untagged permit events are dropped only
+    // between Stop and the next new-turn send (or after unmount).
     let officialImagePromptEpoch = 0
-    let pptConfigAccepting = true
-    let activePptClientRequestId = null
+    let dropUntaggedPermitAfterStop = false
+    let pptComponentUnmounted = false
+    const activePptRequestIdsByConv = new Map()
     const invalidatedPptRequestIds = new Set()
     const showPptConfigDialog = ref(false)
     const pptConfigData = ref(null)
@@ -3272,35 +3274,82 @@ export default {
        return `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`
     }
 
-    const invalidateOfficialImagePrompts = ({ blockLateClientAction = false } = {}) => {
+    const activePptSetForConv = (cid) => {
+       const key = String(cid || '')
+       let set = activePptRequestIdsByConv.get(key)
+       if (!set) {
+          set = new Set()
+          activePptRequestIdsByConv.set(key, set)
+       }
+       return set
+    }
+
+    const invalidateOfficialImagePrompts = ({
+       invalidateRunning = true,
+       invalidateAllConversations = false,
+       blockUntaggedAfterStop = false,
+       unmounting = false,
+    } = {}) => {
        officialImagePromptEpoch += 1
-       if (activePptClientRequestId) {
-          invalidatedPptRequestIds.add(String(activePptClientRequestId))
-          activePptClientRequestId = null
+       if (invalidateAllConversations) {
+          for (const set of activePptRequestIdsByConv.values()) {
+             for (const id of set) invalidatedPptRequestIds.add(id)
+          }
+          activePptRequestIdsByConv.clear()
+       } else if (invalidateRunning) {
+          const key = String((typeof currentConversationId !== 'undefined' && currentConversationId && currentConversationId.value) || '')
+          const set = activePptRequestIdsByConv.get(key)
+          if (set) {
+             for (const id of set) invalidatedPptRequestIds.add(id)
+             set.clear()
+          }
        }
-       if (pptConfigData.value && pptConfigData.value.clientRequestId) {
-          invalidatedPptRequestIds.add(String(pptConfigData.value.clientRequestId))
+       // Only touch PPT config dialog if it carries an officialPermit (Rule 1: non-permit matches master).
+       if (pptConfigData.value && pptConfigData.value.officialPermit) {
+          if (pptConfigData.value.clientRequestId) {
+             invalidatedPptRequestIds.add(String(pptConfigData.value.clientRequestId))
+          }
+          showPptConfigDialog.value = false
+          pptConfigData.value = null
        }
-       if (blockLateClientAction) pptConfigAccepting = false
-       showPptConfigDialog.value = false
-       pptConfigData.value = null
+       if (blockUntaggedAfterStop) dropUntaggedPermitAfterStop = true
+       if (unmounting) pptComponentUnmounted = true
        if (typeof officialImageRetryDialog !== 'undefined') officialImageRetryDialog.value = null
     }
 
-    const beginPptTurn = (clientRequestId) => {
-       invalidateOfficialImagePrompts()
+    const beginPptTurn = (clientRequestId, { continuingRun = false } = {}) => {
        const id = clientRequestId ? String(clientRequestId) : nextPptClientRequestId()
+       const cid = (typeof currentConversationId !== 'undefined' && currentConversationId && currentConversationId.value) || ''
+       if (continuingRun) {
+          // Steer or queue while current turn is still running: NOT a new turn.
+          // Do not invalidate the running turn's request IDs or close any already-open dialog.
+          invalidatedPptRequestIds.delete(id)
+          activePptSetForConv(cid).add(id)
+          return id
+       }
+       invalidateOfficialImagePrompts({ invalidateRunning: true })
        invalidatedPptRequestIds.delete(id)
-       activePptClientRequestId = id
-       pptConfigAccepting = true
+       activePptSetForConv(cid).add(id)
+       dropUntaggedPermitAfterStop = false
        return id
     }
 
     const handlePptConfigAction = (action) => {
-       if (!pptConfigAccepting || !currentConversationId.value) return false
-       if (action && action.conversationId && String(action.conversationId) !== String(currentConversationId.value)) return false
-       // Only drop explicitly invalidated clientRequestIds; keep reconnected, replayed, mobile, or untagged events.
-       if (action && action.clientRequestId && invalidatedPptRequestIds.has(String(action.clientRequestId))) return false
+       // Rule 1: Events without officialPermit (Official AI) always open cleanly as in master.
+       if (!(action && action.officialPermit)) {
+          pptConfigData.value = action
+          pptExportEditable.value = false // Default to safe option
+          showPptConfigDialog.value = true
+          return true
+       }
+       // Rule 2: Permit-bearing events
+       if (pptComponentUnmounted || !currentConversationId.value) return false
+       if (action.conversationId && String(action.conversationId) !== String(currentConversationId.value)) return false
+       if (action.clientRequestId) {
+          if (invalidatedPptRequestIds.has(String(action.clientRequestId))) return false
+       } else if (dropUntaggedPermitAfterStop) {
+          return false
+       }
        pptConfigData.value = action
        pptExportEditable.value = false // Default to safe option
        showPptConfigDialog.value = true
@@ -3308,7 +3357,7 @@ export default {
     }
 
     const cancelPptConfig = () => {
-       if (pptConfigData.value && pptConfigData.value.clientRequestId) {
+       if (pptConfigData.value && pptConfigData.value.officialPermit && pptConfigData.value.clientRequestId) {
           invalidatedPptRequestIds.add(String(pptConfigData.value.clientRequestId))
        }
        showPptConfigDialog.value = false
@@ -3340,6 +3389,7 @@ export default {
        // Snapshot and clear immediately so any one-time `officialPermit` is sent at most once (INTERFACE.md §7.4).
        const epoch = officialImagePromptEpoch
        const snapshot = pptConfigData.value
+       const hasPermit = Boolean(snapshot && snapshot.officialPermit)
        pptConfigData.value = null
        showPptConfigDialog.value = false
 
@@ -3354,7 +3404,7 @@ export default {
        try {
           // Call backend API
           await performPptGeneration(params)
-          if (officialImagePromptEpoch !== epoch || pptResultSeq !== resultSeqAtStart) return
+          if ((hasPermit && officialImagePromptEpoch !== epoch) || pptResultSeq !== resultSeqAtStart) return
 
           // Add a system bubble saying "Starting generation..."
           // 同上：字段少了这条提示会被 Vue 的渲染错误兜底吞成空节点。
@@ -3380,7 +3430,7 @@ export default {
              reason: err && err.reason,
              message: err && err.message,
           })
-          if (officialImagePromptEpoch !== epoch) return
+          if (hasPermit && officialImagePromptEpoch !== epoch) return
           const title = isOfficialPermitInvalid(err)
              ? t('chat.officialImagePermitInvalid')
              : t('chat.pptStartFailed')
@@ -3415,17 +3465,14 @@ export default {
 
     if (typeof currentConversationId !== 'undefined' && typeof invalidateOfficialImagePrompts === 'function') {
        watch(currentConversationId, () => {
-          invalidateOfficialImagePrompts({ blockLateClientAction: true })
-       }, { flush: 'sync' })
-    }
-    if (typeof isStreaming !== 'undefined') {
-       watch(isStreaming, (streaming, was) => {
-          if (streaming && !was) pptConfigAccepting = true
+          // Switching conversation closes any already-open permit dialog (and invalidates its ID),
+          // without invalidating still-running turns that haven't opened a dialog yet.
+          invalidateOfficialImagePrompts({ invalidateRunning: false })
        }, { flush: 'sync' })
     }
     if (typeof onBeforeUnmount === 'function' && typeof invalidateOfficialImagePrompts === 'function') {
        onBeforeUnmount(() => {
-          invalidateOfficialImagePrompts({ blockLateClientAction: true })
+          invalidateOfficialImagePrompts({ invalidateAllConversations: true, blockUntaggedAfterStop: true, unmounting: true })
        })
     }
 
@@ -4115,7 +4162,7 @@ export default {
     // 返回 abort 的 promise：菜单栏那条「停止当前任务」要等它真发完取消请求再去收
     // 后台任务，两个入口必须是同一条路（menuStop 复用本函数）。
     const handleAbort = () => {
-      invalidateOfficialImagePrompts({ blockLateClientAction: true })
+      invalidateOfficialImagePrompts({ invalidateRunning: true, blockUntaggedAfterStop: true })
       uni.showToast({ title: t('chat.abortToast'), icon: 'none' })
       return abort()
     }

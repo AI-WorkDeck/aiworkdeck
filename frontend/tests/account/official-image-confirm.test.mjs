@@ -747,8 +747,8 @@ test('R2: Stop, conversation switch, new message, and unmount clear both dialogs
   assert.equal(h.pptConfigData.value, null, 'switching conversation must discard PPT config permit')
   assert.equal(h.officialImageRetryDialog.value, null, 'switching conversation must close retry modal')
 
-  // Late client_action & late 409 after conversation switch must NOT open dialogs
-  clientActionCb({ action: 'ppt_config_required', topic: 'Stale Conv A', officialPermit: 'permit-late-switch' })
+  // Late client_action & late 409 from conv-a after switching to conv-b must NOT open dialogs
+  clientActionCb({ action: 'ppt_config_required', conversationId: 'conv-a', topic: 'Stale Conv A', officialPermit: 'permit-late-switch' })
   assert.equal(h.showPptConfigDialog.value, false, 'late client_action after conversation switch must not open config dialog')
   retryDeferred.reject(makeRetry409('permit-late-409-switch'))
   await pendingSwitchRetry

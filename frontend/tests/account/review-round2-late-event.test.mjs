@@ -38,7 +38,7 @@ async function mountChatPptHarness() {
   let clientActionCb = null
   const unmountCbs = []
   const currentConversationId = Vue.ref('conv-a')
-  const isStreaming = Vue.ref(true)
+  const isStreaming = Vue.ref(false)
   const bubbles = Vue.ref([])
 
   const h = new Function(
@@ -102,7 +102,7 @@ async function mountChatPptHarness() {
 test('Independent R2: late old event must not replace fresh permit after new message', async () => {
   const { h, deckCalls, emitClientAction } = await mountChatPptHarness()
 
-  // Turn 1 starts, then Turn 2 starts (invalidating Turn 1's clientRequestId)
+  // Turn 1 starts and ends (isStreaming=false), then Turn 2 starts (truly new turn)
   await h.sendMessage({ prompt: 'old turn', mode: 'AGENT', clientRequestId: 'req-old-turn' })
   await h.sendMessage({ prompt: 'new turn', mode: 'AGENT', clientRequestId: 'req-current-turn' })
 
@@ -150,7 +150,6 @@ test('Only late old event arriving first after new message must NOT open config 
   await h.sendMessage({ prompt: 'old turn', mode: 'AGENT', clientRequestId: 'req-old-only' })
   await h.sendMessage({ prompt: 'new turn', mode: 'AGENT', clientRequestId: 'req-new-only' })
 
-  // Old turn's event arrives first, before the new turn emits anything
   emitClientAction({
     action: 'ppt_config_required',
     conversationId: 'conv-a',
@@ -171,13 +170,13 @@ test('Reconnect in the same turn (and mobile/untagged events) still receives ppt
   await h.sendMessage({ prompt: 'turn 1', mode: 'AGENT', clientRequestId: 'req-1' })
   await h.sendMessage({ prompt: 'turn 2', mode: 'AGENT', clientRequestId: 'req-2' })
 
-  // Mid-turn SSE disconnect & reconnect: conversation stays conv-a, isStreaming drops then recovers
+  isStreaming.value = true
+  await Vue.nextTick()
   isStreaming.value = false
   await Vue.nextTick()
   isStreaming.value = true
   await Vue.nextTick()
 
-  // Turn 2's replayed event after reconnect carries req-2 -> must be accepted
   emitClientAction({
     action: 'ppt_config_required',
     conversationId: 'conv-a',
@@ -191,7 +190,6 @@ test('Reconnect in the same turn (and mobile/untagged events) still receives ppt
   assert.equal(deckCalls.length, 1)
   assert.equal(deckCalls[0].officialPermit, 'permit-reconnected-turn-2')
 
-  // Mobile-initiated event (unknown clientRequestId not in invalidated set) and untagged event -> also accepted
   emitClientAction({
     action: 'ppt_config_required',
     conversationId: 'conv-a',
@@ -216,12 +214,10 @@ test('Reconnect in the same turn (and mobile/untagged events) still receives ppt
 test('Confirmation card flow: send message -> click Agree -> receive ppt_config_required -> dialog opens -> generate', async () => {
   const { h, deckCalls, sentMessages, bubbles, emitClientAction } = await mountChatPptHarness()
 
-  // 1. User sends original PPT request
   await h.sendMessage({ prompt: '帮我做一份年度合规汇报 PPT', mode: 'AGENT', clientRequestId: 'req-initial-ppt' })
   assert.equal(sentMessages.length, 1)
   assert.equal(sentMessages[0].clientRequestId, 'req-initial-ppt')
 
-  // 2. Backend asks for one-time official image confirmation via QuestionCard
   bubbles.value.push({
     role: 'ASSISTANT',
     question: {
@@ -237,7 +233,6 @@ test('Confirmation card flow: send message -> click Agree -> receive ppt_config_
     },
   })
 
-  // 3. User clicks option #1 ("Agree") on the confirmation card -> sends a new turn with a fresh clientRequestId
   await h.handleQuestionAnswer({
     kind: 'ask_user',
     id: 'q-official-ppt-1',
@@ -250,7 +245,6 @@ test('Confirmation card flow: send message -> click Agree -> receive ppt_config_
   assert.ok(approvalClientRequestId, 'confirmation turn must carry a non-empty clientRequestId')
   assert.notEqual(approvalClientRequestId, 'req-initial-ppt', 'confirmation turn must use a fresh clientRequestId')
 
-  // 4. Stray late event from the initial turn (req-initial-ppt) is rejected
   emitClientAction({
     action: 'ppt_config_required',
     conversationId: 'conv-a',
@@ -260,7 +254,6 @@ test('Confirmation card flow: send message -> click Agree -> receive ppt_config_
   })
   assert.equal(h.showPptConfigDialog.value, false, 'stale event from pre-confirmation turn must be dropped')
 
-  // 5. Backend emits ppt_config_required with the confirmation turn's clientRequestId -> opens dialog
   emitClientAction({
     action: 'ppt_config_required',
     conversationId: 'conv-a',
@@ -272,18 +265,178 @@ test('Confirmation card flow: send message -> click Agree -> receive ppt_config_
   assert.equal(h.showPptConfigDialog.value, true, 'confirmation turn event must NOT be mistakenly invalidated')
   assert.equal(h.pptConfigData.value?.officialPermit, 'permit-approved-deck')
 
-  // 6. User clicks Generate -> submits permit once
   await h.confirmPptGeneration()
   assert.equal(deckCalls.length, 1)
   assert.equal(deckCalls[0].officialPermit, 'permit-approved-deck')
 })
 
-test('Stop, conversation switch, and unmount permanently invalidate previous turn clientRequestId even after later turns', async () => {
-  const { h, currentConversationId, unmountCbs, emitClientAction } = await mountChatPptHarness()
+test('Steer while turn is running: both with officialPermit and without officialPermit keep dialog & accept running turn event', async () => {
+  // 1) With officialPermit
+  {
+    const { h, isStreaming, emitClientAction } = await mountChatPptHarness()
+    await h.sendMessage({ prompt: '做 PPT', mode: 'AGENT', clientRequestId: 'req-run-1' })
+    isStreaming.value = true
 
-  // Stop invalidates req-stopped even after a later sendMessage re-enables pptConfigAccepting
+    // User sends steer while turn is still running -> must NOT invalidate req-run-1
+    await h.sendMessage({ prompt: '补充一页时间线', mode: 'AGENT', submissionMode: 'steer', clientRequestId: 'req-steer-1' })
+    emitClientAction({
+      action: 'ppt_config_required',
+      conversationId: 'conv-a',
+      clientRequestId: 'req-run-1',
+      topic: 'WITH_PERMIT_STEER',
+      officialPermit: 'permit-steer-valid',
+    })
+    assert.equal(h.showPptConfigDialog.value, true, 'steer must NOT drop running turn permit event')
+    assert.equal(h.pptConfigData.value?.officialPermit, 'permit-steer-valid')
+
+    // Another steer while permit dialog is already open -> must NOT close open dialog
+    await h.sendMessage({ prompt: '再加一页附录', mode: 'AGENT', submissionMode: 'steer', clientRequestId: 'req-steer-2' })
+    assert.equal(h.showPptConfigDialog.value, true, 'steer must NOT close already-open permit dialog')
+    assert.equal(h.pptConfigData.value?.officialPermit, 'permit-steer-valid')
+  }
+
+  // 2) Without officialPermit (Official AI user)
+  {
+    const { h, isStreaming, emitClientAction } = await mountChatPptHarness()
+    await h.sendMessage({ prompt: '做 PPT', mode: 'AGENT', clientRequestId: 'req-off-1' })
+    isStreaming.value = true
+    await h.sendMessage({ prompt: '补充一句', mode: 'AGENT', submissionMode: 'steer', clientRequestId: 'req-off-steer' })
+    emitClientAction({
+      action: 'ppt_config_required',
+      conversationId: 'conv-a',
+      clientRequestId: 'req-off-1',
+      topic: 'OFFICIAL_STEER',
+    })
+    assert.equal(h.showPptConfigDialog.value, true, 'Official AI steer must show config dialog')
+    assert.equal(h.pptConfigData.value?.topic, 'OFFICIAL_STEER')
+  }
+})
+
+test('Queue while turn is running: both with officialPermit and without officialPermit keep dialog & accept running turn event', async () => {
+  // 1) With officialPermit
+  {
+    const { h, isStreaming, emitClientAction } = await mountChatPptHarness()
+    await h.sendMessage({ prompt: '做 PPT', mode: 'AGENT', clientRequestId: 'req-q-run' })
+    isStreaming.value = true
+
+    // User queues a follow-up while req-q-run is still running -> must NOT invalidate req-q-run
+    await h.sendMessage({ prompt: '做完后发摘要', mode: 'AGENT', submissionMode: 'queue', clientRequestId: 'req-q-next' })
+    emitClientAction({
+      action: 'ppt_config_required',
+      conversationId: 'conv-a',
+      clientRequestId: 'req-q-run',
+      topic: 'WITH_PERMIT_QUEUE',
+      officialPermit: 'permit-queue-valid',
+    })
+    assert.equal(h.showPptConfigDialog.value, true, 'queue must NOT drop running turn permit event')
+    assert.equal(h.pptConfigData.value?.officialPermit, 'permit-queue-valid')
+
+    // Another queued message while dialog is open -> must NOT close open dialog
+    await h.sendMessage({ prompt: '第三步', mode: 'AGENT', submissionMode: 'queue', clientRequestId: 'req-q-third' })
+    assert.equal(h.showPptConfigDialog.value, true, 'queue must NOT close already-open permit dialog')
+    assert.equal(h.pptConfigData.value?.officialPermit, 'permit-queue-valid')
+  }
+
+  // 2) Without officialPermit (Official AI user)
+  {
+    const { h, isStreaming, emitClientAction } = await mountChatPptHarness()
+    await h.sendMessage({ prompt: '做 PPT', mode: 'AGENT', clientRequestId: 'req-off-q-run' })
+    isStreaming.value = true
+    await h.sendMessage({ prompt: '排队消息', mode: 'AGENT', submissionMode: 'queue', clientRequestId: 'req-off-q-next' })
+    emitClientAction({
+      action: 'ppt_config_required',
+      conversationId: 'conv-a',
+      clientRequestId: 'req-off-q-run',
+      topic: 'OFFICIAL_QUEUE',
+    })
+    assert.equal(h.showPptConfigDialog.value, true, 'Official AI queue must show config dialog')
+    assert.equal(h.pptConfigData.value?.topic, 'OFFICIAL_QUEUE')
+  }
+})
+
+test('Switch away and switch back: still-running turn without open dialog still opens on return (both with & without officialPermit), while open permit dialog is closed & invalidated', async () => {
+  // 1) With officialPermit — still running, NO dialog opened before switching away -> return receives dialog!
+  {
+    const { h, currentConversationId, isStreaming, emitClientAction } = await mountChatPptHarness()
+    await h.sendMessage({ prompt: '做 PPT', mode: 'AGENT', clientRequestId: 'req-switch-running' })
+    isStreaming.value = true
+
+    // Switch away to conv-b, then switch back to conv-a without sending a new message
+    currentConversationId.value = 'conv-b'
+    await Vue.nextTick()
+    currentConversationId.value = 'conv-a'
+    await Vue.nextTick()
+
+    emitClientAction({
+      action: 'ppt_config_required',
+      conversationId: 'conv-a',
+      clientRequestId: 'req-switch-running',
+      topic: 'RETURNED_RUNNING_PERMIT',
+      officialPermit: 'permit-after-switch-back',
+    })
+    assert.equal(h.showPptConfigDialog.value, true, 'switching away and back while turn still running must accept permit event')
+    assert.equal(h.pptConfigData.value?.officialPermit, 'permit-after-switch-back')
+
+    // Now dialog IS open -> switching away MUST close it and invalidate its clientRequestId
+    currentConversationId.value = 'conv-b'
+    await Vue.nextTick()
+    assert.equal(h.showPptConfigDialog.value, false, 'switching away while permit dialog is open must close it')
+    assert.equal(h.pptConfigData.value, null)
+
+    currentConversationId.value = 'conv-a'
+    await Vue.nextTick()
+    emitClientAction({
+      action: 'ppt_config_required',
+      conversationId: 'conv-a',
+      clientRequestId: 'req-switch-running',
+      topic: 'REPLAY_CLOSED_DIALOG',
+      officialPermit: 'permit-after-switch-back',
+    })
+    assert.equal(h.showPptConfigDialog.value, false, 'already-opened permit dialog invalidated by switch must stay dropped')
+  }
+
+  // 2) Without officialPermit (Official AI user) — switch away & back (and even Stop) never blocks or closes non-permit dialog
+  {
+    const { h, currentConversationId, emitClientAction } = await mountChatPptHarness()
+    await h.sendMessage({ prompt: '做 PPT', mode: 'AGENT', clientRequestId: 'req-off-switch' })
+    currentConversationId.value = 'conv-b'
+    await Vue.nextTick()
+    currentConversationId.value = 'conv-a'
+    await Vue.nextTick()
+
+    emitClientAction({
+      action: 'ppt_config_required',
+      conversationId: 'conv-a',
+      clientRequestId: 'req-off-switch',
+      topic: 'OFFICIAL_SWITCH_BACK',
+    })
+    assert.equal(h.showPptConfigDialog.value, true, 'Official AI switch-back must show config dialog')
+    assert.equal(h.pptConfigData.value?.topic, 'OFFICIAL_SWITCH_BACK')
+
+    // Even Stop must leave non-permit dialog untouched (exact master behavior)
+    await h.handleAbort()
+    assert.equal(h.showPptConfigDialog.value, true, 'Official AI non-permit dialog must not be closed by Stop')
+  }
+})
+
+test('Stop, truly new turn, and unmount still reject old permits (including untagged permit between Stop and next send)', async () => {
+  const { h, isStreaming, unmountCbs, emitClientAction } = await mountChatPptHarness()
+
+  // Stop invalidates req-stopped and drops untagged permit until next send
   await h.sendMessage({ prompt: 'turn A', mode: 'AGENT', clientRequestId: 'req-stopped' })
+  isStreaming.value = true
   await h.handleAbort()
+  assert.equal(isStreaming.value, false)
+
+  emitClientAction({
+    action: 'ppt_config_required',
+    conversationId: 'conv-a',
+    topic: 'UNTAGGED_AFTER_STOP',
+    officialPermit: 'permit-untagged-stopped',
+  })
+  assert.equal(h.showPptConfigDialog.value, false, 'untagged permit event between Stop and next send must be dropped')
+
+  // Next truly new turn starts -> req-stopped stays permanently invalidated, while untagged/fresh events work again
   await h.sendMessage({ prompt: 'turn B', mode: 'AGENT', clientRequestId: 'req-after-stop' })
   emitClientAction({
     action: 'ppt_config_required',
@@ -292,29 +445,14 @@ test('Stop, conversation switch, and unmount permanently invalidate previous tur
     topic: 'STALE_STOPPED',
     officialPermit: 'permit-stopped',
   })
-  assert.equal(h.showPptConfigDialog.value, false, 'stopped turn clientRequestId must stay invalidated')
+  assert.equal(h.showPptConfigDialog.value, false, 'stopped turn clientRequestId must stay invalidated even after new turn')
 
-  // Conversation switch invalidates req-after-stop even if switching back later
-  currentConversationId.value = 'conv-b'
-  await Vue.nextTick()
-  currentConversationId.value = 'conv-a'
-  await Vue.nextTick()
-  await h.sendMessage({ prompt: 'turn C', mode: 'AGENT', clientRequestId: 'req-back-on-a' })
-  emitClientAction({
-    action: 'ppt_config_required',
-    conversationId: 'conv-a',
-    clientRequestId: 'req-after-stop',
-    topic: 'STALE_SWITCHED',
-    officialPermit: 'permit-switched',
-  })
-  assert.equal(h.showPptConfigDialog.value, false, 'switched-away turn clientRequestId must stay invalidated')
-
-  // Unmount invalidates req-back-on-a
+  // Unmount invalidates req-after-stop and blocks late permit events
   for (const fn of unmountCbs) fn()
   emitClientAction({
     action: 'ppt_config_required',
     conversationId: 'conv-a',
-    clientRequestId: 'req-back-on-a',
+    clientRequestId: 'req-after-stop',
     topic: 'STALE_UNMOUNTED',
     officialPermit: 'permit-unmounted',
   })
