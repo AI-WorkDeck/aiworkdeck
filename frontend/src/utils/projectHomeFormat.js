@@ -100,8 +100,11 @@ export function formatProfileDate(value, localeOverride) {
 
 /** 只到哪一天：「12月27日」，跨年带年份；各语言都按公历。 */
 export function formatDay(value, now = new Date(), localeOverride) {
-  const d = value instanceof Date ? value : parseLocalOrIsoDate(value)
-  if (!d) return ''
+  const d = parseLocalOrIsoDate(value)
+  return d ? dayText(d, now, localeOverride, { calendar: 'gregory' }) : ''
+}
+
+function dayText(d, now, localeOverride, more) {
   const locale = currentUiLocale(localeOverride)
   if (locale.toLowerCase().startsWith('zh')) {
     return d.getFullYear() === now.getFullYear()
@@ -109,7 +112,7 @@ export function formatDay(value, now = new Date(), localeOverride) {
       : `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
   }
   try {
-    const options = { calendar: 'gregory', month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }
+    const options = { ...more, month: 'short', day: 'numeric', ...(d.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }) }
     return new Intl.DateTimeFormat(locale, options).format(d)
   } catch (_) {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
@@ -132,7 +135,7 @@ export function formatActivityTime(value, now = new Date(), localeOverride) {
   if (sameDay(d, yesterday)) {
     return tr('assignments.time.yesterday', { time }, `昨天 ${time}`)
   }
-  const day = formatDay(d, now, localeOverride)
+  const day = dayText(d, now, localeOverride)
   return tr('assignments.time.dateTime', { date: day, time }, `${day} ${time}`)
 }
 

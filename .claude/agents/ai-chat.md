@@ -35,7 +35,7 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 - **贴回改过的稿、只说「照我改的来」**：不从稿子里猜（实测猜不准）；拆不出时回 `none`，界面出一行「没有记下」，因为回答里可能说了「都记下了」。
 - **界面**（`AgentMessage/KeepAsk.vue` + `useKeepAsk.js`）：存好后写「已记住 N 条，其中 M 条只用在本案」，全是本案的写「只用在本案」；点完光标回输入框末尾，人已到别处或正选着字就不动。`addWithoutMoving` 保证出现时正文不动，落在视口外时「回到最新」那颗按钮换成问题的标题；问的这一轮不再出下一句建议。样式里不能写 `button` 选择器（uni 会改名成 `uni-button`），原生按钮按类名写。
 - **「AI 记住的」页（第四步）**：「查看」与设置里的「记忆」打开 `components/KeptMemory.vue`（接口 `/api/ai/kept`，`KeptLinesController` → `keep/KeptLinesService`）：本案、所有案件两组，一条一句，就地改、删（可撤销，日期不变）、换组。`MemoryBrowser` 原样放在底部「较长的笔记」后面，`hide-kept` 只是不列 `kept/`，文件没动。接口 404（网页版没有这一页）时直接显示 `MemoryBrowser`。
-  - 移到「所有案件」走 `KeepAskService.onlyHereAsked`：程序先看，再请辅助模型看一眼；带本案内容的留下，模型看不成就 503，不移。改字只由程序看，不调模型：「所有案件」里的一条被改得带上**当前案件**的名称就挪回本案；没开案件、或写的是别的案件的名称，认不出。
+  - 移到「所有案件」走 `KeepAskService.onlyHereAsked`：程序先看，再请辅助模型看一眼；带本案内容的留下，模型看不成就 503，不移。改「所有案件」里的一条也走它，但原句里本来就有的名称、金额、日期不算：新写进的是**当前案件**的人和事就挪回本案，看不成 503、不改；改「本案」的不调模型；没开案件时不看，写的是别的案件的名称也认不出。
   - `KeptLinesController` 自己接 `ResponseStatusException`：全局兜底会回 200，页面要靠 409 知道别处改过。
   - 前端行的 key 是第一次看到时的「组/路径」，换组后不变，`TransitionGroup` 才有位移可做；组名和句子因此排在同一层。
   - 回归：`KeptLinesServiceTest`、`frontend/tests/project-home/kept-memory.test.mjs`。

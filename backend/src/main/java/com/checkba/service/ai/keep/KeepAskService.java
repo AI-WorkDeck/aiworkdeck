@@ -210,7 +210,7 @@ public class KeepAskService {
         if (!edited.isEmpty()) {
             try {
                 JsonNode items = PlatformAiUserScope.call(userId, () -> ask(CHECK + String.join("\n", edited), projectId, userId, conversationId));
-                for (JsonNode item : items) if (!aboutHere(item, item.path("text").asText(""))) free.add(bare(item.path("text").asText("")));
+                for (JsonNode item : items) if (!aboutHere(item, item.path("text").asText(""), "")) free.add(bare(item.path("text").asText("")));
             } catch (Exception e) {
                 log.warn("Changed lines could not be checked, they stay in the matter: {}", LogSafe.why(e));
             }
@@ -258,27 +258,35 @@ public class KeepAskService {
     }
 
     /** 模型说出的名称、日期、金额真的在这一条里，而且不只在例子里。 */
-    private static boolean named(JsonNode names, String text) {
+    private static boolean named(JsonNode names, String text, String before) {
         String own = EXAMPLE.matcher(text).replaceAll("");
-        for (JsonNode name : names) if (!name.asText("").isBlank() && own.contains(name.asText().strip())) return true;
+        for (JsonNode name : names) if (!name.asText("").isBlank() && own.contains(name.asText().strip()) && !before.contains(name.asText().strip())) return true;
         return false;
     }
 
     boolean onlyHere(Long projectId, String text) {
-        return names.foundIn(projectId, text, null).isPresent() || SPECIFIC.matcher(EXAMPLE.matcher(text).replaceAll("")).find();
+        return onlyHere(projectId, text, "");
     }
 
-    /** 记忆页上要把一条挪给所有案件：说的是不是本案的人和事。没有对话可跟，用辅助模型看；看不成就抛出，由调用方留在原处。 */
-    boolean onlyHereAsked(Long userId, Long projectId, String text) {
-        if (onlyHere(projectId, text)) return true;
+    private boolean onlyHere(Long projectId, String text, String before) {
+        return names.foundIn(projectId, text, before).isPresent()
+                || SPECIFIC.matcher(EXAMPLE.matcher(text).replaceAll("")).results().anyMatch(m -> !before.contains(m.group()));
+    }
+
+    /**
+     * 记忆页上的一条要用在所有案件：说的是不是本案的人和事。没有对话可跟，用辅助模型看；看不成就抛出，由调用方留在原处。
+     * before 里本来就有的名称、金额、日期不算（律师以前写进去的不动）。
+     */
+    boolean onlyHereAsked(Long userId, Long projectId, String text, String before) {
+        if (onlyHere(projectId, text, before)) return true;
         JsonNode items = PlatformAiUserScope.call(userId, () -> items(models.getAuxChatModel(WAIT), models.auxModelIdInEffect(), CHECK + text, projectId, userId, null));
         if (items.isEmpty()) throw new IllegalStateException("The line was not looked at");
-        for (JsonNode item : items) if (aboutHere(item, text)) return true;
+        for (JsonNode item : items) if (aboutHere(item, text, before)) return true;
         return false;
     }
 
-    private static boolean aboutHere(JsonNode item, String text) {
-        return item.path("fact").asBoolean(true) || named(item.path("names"), text);
+    private static boolean aboutHere(JsonNode item, String text, String before) {
+        return item.path("fact").asBoolean(true) || named(item.path("names"), text, before);
     }
 
     private JsonNode ask(String prompt, Long projectId, Long userId, String conversationId) {
@@ -310,11 +318,11 @@ public class KeepAskService {
             Line last = out.isEmpty() ? null : out.get(out.size() - 1);
             if (last != null && SECOND_HALF.matcher(text).find() && last.text().length() + text.length() < MAX_LINE && bare(said).contains(bare(last.text() + text))) {
                 String whole = last.text() + "，" + text;
-                out.set(out.size() - 1, new Line(whole, aboutHere(item, whole) || onlyHere(turn.projectId(), whole) || last.here() && !onlyHere(turn.projectId(), last.text())));
+                out.set(out.size() - 1, new Line(whole, aboutHere(item, whole, "") || onlyHere(turn.projectId(), whole) || last.here() && !onlyHere(turn.projectId(), last.text())));
                 continue;
             }
             if (text.isEmpty() || text.length() > MAX_LINE || out.stream().anyMatch(l -> same(l.text(), text))) continue;
-            out.add(new Line(text, aboutHere(item, text) || onlyHere(turn.projectId(), text)));
+            out.add(new Line(text, aboutHere(item, text, "") || onlyHere(turn.projectId(), text)));
         }
         return out;
     }
@@ -323,12 +331,13 @@ public class KeepAskService {
         return text.length() <= MAX_MATERIAL ? text : text.substring(0, MAX_MATERIAL);
     }
 
-    static boolean same(String a, String b) {
+    private static boolean same(String a, String b) {
         return bare(a).equals(bare(b));
     }
 
+    /** 数字中间的点留着：「1.5 倍」不是「15 倍」。 */
     private static String bare(String s) {
-        return s.replaceAll("[\\s\\p{P}\\p{S}]+", "").toLowerCase(java.util.Locale.ROOT);
+        return s.replaceAll("(?<!\\d)[\\s\\p{P}\\p{S}]+|[\\s\\p{P}\\p{S}]+(?!\\d)", "").toLowerCase(java.util.Locale.ROOT);
     }
 
     private Long authorize(Long userId, String conversationId) {

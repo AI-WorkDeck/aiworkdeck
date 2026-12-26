@@ -22,24 +22,24 @@
           <template v-if="row.group">{{ $t(row.group === HERE ? 'chat.keepHere' : 'chat.keepAll') }}</template>
           <p v-else-if="row.gone" class="kept-gone" role="status" :style="{ minHeight: row.tall + 'px' }">
             <span>{{ $t('chat.keptDeleted') }}</span>
-            <component :is="'button'" type="button" class="kept-btn" @click="restore(row)">{{ $t('chat.keepUndo') }}</component>
+            <component :is="'button'" type="button" class="kept-btn" :aria-label="named('chat.keepUndo', row)" @click="restore(row)">{{ $t('chat.keepUndo') }}</component>
             <span v-if="row.note" class="kept-note">{{ $t(row.note) }}</span>
           </p>
           <template v-else>
             <component :is="'textarea'" class="kept-text" rows="1" spellcheck="false" :value="row.draft"
-              :maxlength="Math.max(300, row.text.length)" :readonly="!row.writable || !!row.busy" :aria-label="row.text"
-              @input="row.draft = $event.target.value.replace(/\n/g, ' ')" @blur="edit(row)"
+              :maxlength="Math.max(300, row.text.length)" :readonly="!row.writable || !!row.busy" :aria-label="$t('chat.keptTitle')"
+              @input="write(row, $event.target.value)" @blur="edit(row)"
               @keydown.enter.prevent="$event.isComposing || $event.target.blur()" @keydown.esc="cancel(row, $event)" />
             <div class="kept-foot">
               <span class="kept-date">{{ day(row.date) }}</span>
               <span v-if="row.writable" class="kept-acts">
-                <component :is="'button'" v-if="matter" type="button" class="kept-btn" data-move @click="move(row)">{{ $t(row.space === HERE ? 'chat.keptMoveAll' : 'chat.keepOnlyHere') }}</component>
-                <component :is="'button'" type="button" class="kept-btn" @click="remove(row)">{{ $t('chat.memoryDelete') }}</component>
+                <component :is="'button'" v-if="matter" type="button" class="kept-btn" data-move :aria-label="named(row.space === HERE ? 'chat.keptMoveAll' : 'chat.keepOnlyHere', row)" @click="move(row)">{{ $t(row.space === HERE ? 'chat.keptMoveAll' : 'chat.keepOnlyHere') }}</component>
+                <component :is="'button'" type="button" class="kept-btn" :aria-label="named('chat.memoryDelete', row)" @click="remove(row)">{{ $t('chat.memoryDelete') }}</component>
               </span>
             </div>
             <p v-if="row.note" class="kept-note" :class="{ 'is-error': row.again }" :role="row.again ? 'alert' : 'status'">
               {{ $t(row.note) }}
-              <component :is="'button'" v-if="row.again" type="button" class="kept-btn" @click="row.again()">{{ $t('chat.memoryRetry') }}</component>
+              <component :is="'button'" v-if="row.again" type="button" class="kept-btn" :aria-label="named('chat.memoryRetry', row)" @click="row.again()">{{ $t('chat.memoryRetry') }}</component>
             </p>
           </template>
         </div>
@@ -52,6 +52,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { changeKeptLine, getKeptLines } from '@/services/api.js'
+import { t } from '@/i18n'
 import { memoryToOpen } from '@/composables/memoryToOpen.js'
 import { formatDay } from '@/utils/projectHomeFormat.js'
 import MemoryBrowser from '@/components/MemoryBrowser.vue'
@@ -70,6 +71,7 @@ const lines = ref([])
 const shown = ref([])
 const list = ref(null)
 let turn = 0
+let opened // 页面上的句子是哪个案件的
 let fading
 
 const day = (date) => formatDay(date)
@@ -79,7 +81,8 @@ const rows = computed(() => [HERE, ALL].flatMap((group) => {
 }))
 
 const keyOf = (line) => `${line.space}/${line.path}` // 挪了组也不换，才看得见它走过去
-const fresh = (line) => ({ ...line, key: keyOf(line), draft: line.text, busy: '', gone: false, note: '', again: null })
+const fresh = (line) => ({ ...line, key: keyOf(line), draft: line.text, busy: '', gone: false, note: '', again: null, held: false, lost: false })
+const named = (words, line) => `${t(words)} ${line.text}` // 读屏时听得出是哪一句
 
 async function load() {
   const mine = ++turn
@@ -88,7 +91,10 @@ async function load() {
     const page = await getKeptLines(props.projectId)
     if (mine !== turn) return
     matter.value = page.matter
-    lines.value = page.lines.map(fresh)
+    const pending = lines.value.filter((l) => unfinished(l) && (opened === props.projectId || l.space === ALL)
+      && !(l.gone && page.lines.some((n) => n.path === l.path && n.revision >= l.revision)))
+    lines.value = pending.reduce(insert, page.lines.filter((n) => !pending.some((l) => l.path === n.path)).map(fresh))
+    opened = props.projectId
     loaded.value = true
     await show()
   } catch (e) {
@@ -97,6 +103,9 @@ async function load() {
     else failed.value = true
   }
 }
+
+/** 等着撤销的、正在存的、写了还没存的：重新载入时留着。 */
+const unfinished = (line) => line.gone || line.busy || line.draft !== line.text
 
 /** 从「查看」来的：滚到刚记下的几条，亮一下。 */
 async function show() {
@@ -131,9 +140,9 @@ async function change(line, action, more, done) {
 
 async function send(line, action, more, done) {
   try {
-    done(await changeKeptLine(action, target(line, more)))
+    await done(await changeKeptLine(action, target(line, more)))
   } catch (e) {
-    if (e?.status === 409) await reread(line)
+    if (e?.status === 409) await reread(line, action)
     line.note = 'chat.keptFailed'
     if (!line.gone) line.again = () => change(line, action, more, done)
   } finally {
@@ -141,22 +150,33 @@ async function send(line, action, more, done) {
   }
 }
 
-/** 别处改过：换成那边的版本，律师这边写的字留着，再点一次才盖过去。 */
-async function reread(line) {
+/** 别处改过：换成那边的版本，律师这边写的字留着，再点一次或再写几个字才盖过去；别处删了的，写了的字也留着。 */
+async function reread(line, action) {
   try {
     const now = (await getKeptLines(props.projectId)).lines.find((l) => l.path === line.path)
-    if (now) Object.assign(line, now, line.draft === line.text ? { draft: now.text } : {})
+    const written = line.draft !== line.text
+    if (now) Object.assign(line, now, written ? { held: true } : { draft: now.text })
+    else if (written && action === 'edit') Object.assign(line, { held: true, lost: true })
     else if (!line.gone) lines.value = lines.value.filter((l) => l !== line)
   } catch { /* 说了没有改成，可以再试 */ }
 }
 
+const plain = (text) => text.replace(/\s+/g, ' ').trim()
+
+function write(line, text) {
+  line.draft = text.replace(/\n/g, ' ')
+  line.held = false
+}
+
 function edit(line) {
-  const text = line.draft.replace(/\s+/g, ' ').trim()
-  if (!text || text === line.text) {
+  const text = plain(line.draft)
+  if (!text || text === plain(line.text)) {
+    if (line.lost) { lines.value = lines.value.filter((l) => l !== line); return }
     line.draft = line.text
     if (line.again) Object.assign(line, { note: '', again: null })
     return
   }
+  if (line.held) return
   return change(line, 'edit', { text }, (answer) => {
     place(line, answer.line)
     if (answer.here) line.note = 'chat.keptStays'
@@ -175,8 +195,7 @@ function move(line) {
     if (answer.here) { line.note = 'chat.keptStays'; return }
     if (answer.line.path !== line.path) { lines.value = lines.value.filter((l) => l !== line); return } // 那边已经有这一句
     place(line, answer.line)
-    await nextTick()
-    element(line)?.querySelector('[data-move]')?.focus({ preventScroll: true })
+    await refocus(line, '[data-move]')
   })
 }
 
@@ -184,10 +203,19 @@ function move(line) {
 function place(line, now) {
   const moved = line.space !== now.space
   Object.assign(line, now, { draft: now.text })
-  if (!moved) return
-  const rest = lines.value.filter((l) => l !== line)
+  if (moved) lines.value = insert(lines.value.filter((l) => l !== line), line)
+}
+
+function insert(rest, line) {
   const at = rest.findIndex((l) => l.space === line.space && l.date < line.date)
-  lines.value = at < 0 ? [...rest, line] : [...rest.slice(0, at), line, ...rest.slice(at)]
+  return at < 0 ? [...rest, line] : [...rest.slice(0, at), line, ...rest.slice(at)]
+}
+
+/** 光标跟着这一条走；律师已经到别处去写字了就不抢。 */
+async function refocus(line, selector) {
+  await nextTick()
+  const at = document.activeElement
+  if (!at || at === document.body || element(line)?.contains(at)) element(line)?.querySelector(selector)?.focus({ preventScroll: true })
 }
 
 function remove(line) {
@@ -195,15 +223,15 @@ function remove(line) {
     line.revision = answer.revision
     line.tall = (element(line)?.clientHeight || 14) - 14 // 行高不变，不然下一条的「删除」正好移到鼠标下面
     line.gone = true
-    await nextTick()
-    element(line)?.querySelector('.kept-btn')?.focus({ preventScroll: true })
+    await refocus(line, '.kept-btn')
   })
 }
 
 function restore(line) {
-  return change(line, 'restore', { date: line.date }, (now) => {
+  return change(line, 'restore', { date: line.date }, async (now) => {
     line.gone = false
     place(line, now)
+    await refocus(line, 'textarea')
   })
 }
 

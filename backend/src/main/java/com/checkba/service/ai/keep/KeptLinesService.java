@@ -3,7 +3,6 @@
 package com.checkba.service.ai.keep;
 
 import com.checkba.repository.ProjectRepository;
-import com.checkba.service.ai.memory.MatterNames;
 import com.checkba.service.ai.memory.document.MemoryDocumentService;
 import com.checkba.service.ai.memory.document.MemoryDocumentService.KeptPage;
 import com.checkba.service.ai.memory.document.MemoryFileView;
@@ -32,7 +31,6 @@ public class KeptLinesService {
 
     private final MemoryDocumentService memory;
     private final KeepAskService asks;
-    private final MatterNames names;
     private final ProjectRepository projects;
 
     public record Line(String space, String path, long revision, String text, LocalDateTime date, boolean writable) {}
@@ -59,8 +57,8 @@ public class KeptLinesService {
         String text = target.text() == null ? "" : target.text().replaceAll("\\s+", " ").strip();
         if (text.isEmpty() || text.length() > Math.max(KeepAskService.MAX_LINE, old.text().length())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (text.equals(old.text())) return new Changed(line(old), false);
-        // 新写进来的本案名称不带到别的案件；原来就有的是律师自己放的，不动
-        if (ALL.equals(old.scope()) && names.foundIn(matter, text, old.text()).isPresent()) {
+        // 新写进来的本案的人和事不带到别的案件；原来就有的是律师自己放的，不动
+        if (matter != null && ALL.equals(old.scope()) && onlyHere(userId, matter, text, old.text())) {
             Optional<String> here = writable(userId, matter, HERE);
             if (here.isEmpty()) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
             return new Changed(line(old, HERE, memory.moveKept(userId, old, here.get(), "# " + text + "\n", null), text), true);
@@ -73,9 +71,9 @@ public class KeptLinesService {
         KeptPage old = find(userId, matter, target);
         if (matter == null || !ALL.equals(target.to()) && !HERE.equals(target.to())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         if (target.to().equals(old.scope())) return new Changed(line(old), false);
-        if (ALL.equals(target.to()) && onlyHere(userId, matter, old.text())) return new Changed(line(old), true);
+        if (ALL.equals(target.to()) && onlyHere(userId, matter, old.text(), "")) return new Changed(line(old), true);
         String space = writable(userId, matter, target.to()).orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
-        Optional<KeptPage> there = memory.keptPages(userId, matter).stream().filter(p -> p.spaceId().equals(space) && KeepAskService.same(p.text(), old.text())).findFirst();
+        Optional<KeptPage> there = memory.keptPages(userId, matter).stream().filter(p -> p.spaceId().equals(space) && sameWords(p.text(), old.text())).findFirst();
         if (there.isPresent()) { // 那边已经有这一句
             memory.delete(userId, old.spaceId(), old.path(), old.revision());
             return new Changed(line(there.get()), false);
@@ -98,9 +96,18 @@ public class KeptLinesService {
                 .map(KeptLinesService::line).orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT));
     }
 
-    private boolean onlyHere(Long userId, Long matter, String text) {
+    /** 只差空白、引号的样子、句末句号才算同一句：这里会删掉一条，别的差别都可能是意思上的。 */
+    private static boolean sameWords(String a, String b) {
+        return plain(a).equals(plain(b));
+    }
+
+    private static String plain(String s) {
+        return s.replaceAll("[\\s“”\"「」『』]+", "").replaceAll("[。.]$", "");
+    }
+
+    private boolean onlyHere(Long userId, Long matter, String text, String before) {
         try {
-            return asks.onlyHereAsked(userId, matter, text.replaceAll("\\s+", " "));
+            return asks.onlyHereAsked(userId, matter, text.replaceAll("\\s+", " "), before);
         } catch (RuntimeException e) {
             log.warn("The line could not be checked, it stays in the matter: {}", LogSafe.why(e));
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);

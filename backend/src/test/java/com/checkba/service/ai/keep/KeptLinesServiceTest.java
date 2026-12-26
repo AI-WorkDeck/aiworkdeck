@@ -121,6 +121,39 @@ class KeptLinesServiceTest {
     }
 
     @Test
+    void aNameOrAnAmountWrittenIntoALineForAllMattersBringsItHereToo() {
+        keep("user", "kept/b1.md", "函里不写“违约”");
+        looksLike("{\"text\":\"先发给赵一看，不写“违约”\",\"names\":[\"赵一\"],\"fact\":false}");
+        assertTrue(lines.edit(user, with(only(), "先发给赵一看，不写“违约”", null)).here());
+        assertEquals("project", only().space());
+        lines.delete(user, with(only(), null, null));
+        keep("user", "kept/b2.md", "函里写明预付款");
+        assertTrue(lines.edit(user, with(only(), "函里写明预付款 86,000 元", null)).here());
+        assertEquals("project", only().space());
+        verify(model, times(1)).generate(any(ChatMessage.class));
+    }
+
+    @Test
+    void whatWasInTheLineBeforeDoesNotMoveIt() {
+        keep("user", "kept/b1.md", "超过 5 万元的发给赵一看");
+        looksLike("{\"text\":\"超过 5 万元的先发给赵一看\",\"names\":[\"赵一\"],\"fact\":false}");
+        assertFalse(lines.edit(user, with(only(), "超过 5 万元的先发给赵一看", null)).here());
+        assertEquals("user", only().space());
+    }
+
+    @Test
+    void aChangeThatCannotBeLookedAtIsNotMade() {
+        keep("user", "kept/b1.md", "函里不写“违约”");
+        when(model.generate(any(ChatMessage.class))).thenThrow(new IllegalStateException("no answer"));
+        assertStatus(503, () -> lines.edit(user, with(only(), "先发给赵一看", null)));
+        assertEquals("函里不写“违约”", only().text());
+        // 没开案件：没有「本案」可比，照写
+        KeptLinesService.Line l = only();
+        KeptLinesService.Target noMatter = new KeptLinesService.Target(null, l.space(), l.path(), l.revision(), "函里不写“违约金”", null, null);
+        assertEquals("函里不写“违约金”", lines.edit(user, noMatter).line().text());
+    }
+
+    @Test
     void deletedAndTakenBack() {
         keep("user", "kept/b1.md", "写函一律用“贵公司”");
         KeptLinesService.Line line = only();
@@ -183,6 +216,27 @@ class KeptLinesServiceTest {
         looksLike("{\"text\":\"写函一律用「贵公司」\",\"names\":[],\"fact\":false}");
         assertEquals("kept/b1.md", lines.move(user, with(here, null, "user")).line().path());
         assertEquals("kept/b1.md", only().path());
+    }
+
+    @Test
+    void aLineThatOnlyLooksTheSameIsNotLost() {
+        keep("user", "kept/b1.md", "行距用 15 倍");
+        keep("project", "kept/a1.md", "行距用 1.5 倍");
+        KeptLinesService.Line here = lines.page(user, matter.getId()).lines().get(0);
+        looksLike("{\"text\":\"行距用 1.5 倍\",\"names\":[],\"fact\":false}");
+        assertEquals("kept/a1.md", lines.move(user, with(here, null, "user")).line().path());
+        assertEquals(java.util.Set.of("行距用 15 倍", "行距用 1.5 倍"),
+                lines.page(user, null).lines().stream().map(KeptLinesService.Line::text).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    void whenItCannotBeWrittenThereItIsStillHere() {
+        keep("user", "kept/a1.md", "金额后面写上大写");
+        keep("project", "kept/a1.md", "函末写明回复期限");
+        KeptLinesService.Line here = lines.page(user, matter.getId()).lines().get(0);
+        looksLike("{\"text\":\"函末写明回复期限\",\"names\":[],\"fact\":false}");
+        assertStatus(409, () -> lines.move(user, with(here, null, "user")));
+        assertEquals(here, lines.page(user, matter.getId()).lines().get(0));
     }
 
     @Test

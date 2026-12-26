@@ -34,8 +34,9 @@ async function open({ lines = [A, B, OLD], matter = true, answers = {}, wanted =
   const compiled = compileScript(descriptor, { id: 'kept', inlineTemplate: true }).content
   const source = compiled.replace(/^import \{([^}]*)\} from ['"]vue['"]$/gm, (_, n) => `const {${n.replace(/ as /g, ': ')}} = Vue`)
     .replace(/^import .*$/gm, '').replace('export default', 'return')
+  const words = (key) => { const [ns, k] = key.split('.'); return ({ chat: zhChat, shell: zhShell })[ns][k] }
   const scope = {
-    Vue, memoryToOpen, formatDay,
+    Vue, memoryToOpen, formatDay, t: words,
     getKeptLines: async (projectId) => { calls.push(['list', projectId]); return server.page() },
     changeKeptLine: async (action, data) => { calls.push([action, data]); const a = answers[action]; const v = typeof a === 'function' ? await a(data) : a; if (v instanceof Error) throw v; return v },
     MemoryBrowser: { props: ['hideKept', 'projectId'], template: '<div data-browser>{{ hideKept ? "notes" : "everything" }}</div>' },
@@ -44,7 +45,7 @@ async function open({ lines = [A, B, OLD], matter = true, answers = {}, wanted =
   const component = new Function(...Object.keys(scope), source)(...Object.values(scope))
   const host = document.body.appendChild(document.createElement('div'))
   const app = Vue.createApp(component, { projectId: 7 })
-  app.config.globalProperties.$t = (key) => { const [ns, k] = key.split('.'); return ({ chat: zhChat, shell: zhShell })[ns][k] }
+  app.config.globalProperties.$t = words
   app.mount(host)
   await tick()
   const line = (path) => host.querySelector(`[data-kept$="${path}"]`)
@@ -181,6 +182,74 @@ test('View: all new lines are shown and marked, also when the page is already op
   assert.equal(p.host.querySelector('h2').textContent, '较长的笔记')
   p.memoryToOpen.value = [{ space: 'project', path: A.path, revision: 1 }]; await tick()
   assert.equal(p.host.querySelector('.is-new textarea').value, A.text)
+  p.close()
+})
+
+test('only clicked into and left: nothing is written, also when the line has two rows', async () => {
+  const p = await open({ lines: [{ ...A, text: '第一行\n第二行' }], answers: { edit: { line: A, here: false } } })
+  const t = p.line('a1.md').querySelector('textarea'); t.focus(); t.blur(); await tick()
+  assert.equal(p.calls.length, 1)
+  p.close()
+})
+
+test('changed elsewhere: only clicking into it and leaving does not write over that version; writing on does', async () => {
+  const p = await open({ answers: { edit: conflict() } })
+  p.server.page = () => ({ matter: true, lines: [{ ...A, revision: 5, text: '别处改的' }] })
+  p.write('a1.md', '我改的').blur(); await tick()
+  const t = p.line('a1.md').querySelector('textarea'), before = p.calls.length
+  t.focus(); t.blur(); await tick()
+  assert.equal(p.calls.length, before)
+  assert.equal(t.value, '我改的')
+  p.write('a1.md', '我改的，再写').blur(); await tick()
+  assert.equal(p.calls.filter((c) => c[0] === 'edit').at(-1)[1].text, '我改的，再写')
+  p.close()
+})
+
+test('deleted elsewhere while being changed: the words written here stay and it says so', async () => {
+  const p = await open({ answers: { edit: conflict() } })
+  p.server.page = () => ({ matter: true, lines: [B] })
+  p.write('a1.md', '我改了很长一句').blur(); await tick()
+  assert.equal(p.line('a1.md').querySelector('textarea').value, '我改了很长一句')
+  assert.match(p.line('a1.md').querySelector('[role=alert]').textContent, /没有改成/)
+  p.write('a1.md', '').blur(); await tick()
+  assert.equal(p.line('a1.md'), null)
+  p.close()
+})
+
+test('the cursor is not taken from where the lawyer went on writing; after Undo it is back on the line', async () => {
+  let finish
+  const p = await open({ answers: { move: () => new Promise((r) => { finish = () => r({ line: { ...A, space: 'user' }, here: false }) }), delete: { revision: 5 }, restore: { ...B, revision: 6 } } })
+  p.button('b1.md', '删除').click(); await tick()
+  p.button('b1.md', '撤销').click(); await tick()
+  assert.equal(document.activeElement, p.line('b1.md').querySelector('textarea'))
+  p.button('a1.md', '用在所有案件').click(); await tick()
+  const chat = document.body.appendChild(document.createElement('input')); chat.focus()
+  finish(); await tick()
+  assert.equal(document.activeElement, chat)
+  chat.remove(); p.close()
+})
+
+test('loaded again by View: a line waiting for Undo and words not saved yet are still there', async () => {
+  let rows = [A, B, OLD]
+  const p = await open({ page: () => ({ matter: true, lines: structuredClone(rows) }), answers: { delete: { revision: 5 } } })
+  p.button('b1.md', '删除').click(); await tick()
+  p.write('c1.md', '写到一半')
+  rows = [A, OLD]
+  p.memoryToOpen.value = [{ space: 'project', path: A.path }]; await tick()
+  assert.ok(p.button('b1.md', '撤销'))
+  assert.equal(p.line('c1.md').querySelector('textarea').value, '写到一半')
+  rows = [A, { ...B, revision: 6 }, OLD] // 别处已经找回来了
+  p.memoryToOpen.value = [{ space: 'project', path: A.path }]; await tick()
+  assert.equal(p.button('b1.md', '撤销'), undefined)
+  assert.equal(p.host.querySelectorAll('[data-kept$="b1.md"]').length, 1)
+  p.close()
+})
+
+test('read aloud: each button says which line it is for', async () => {
+  const p = await open()
+  assert.equal(p.button('a1.md', '删除').getAttribute('aria-label'), '删除 ' + A.text)
+  assert.equal(p.button('a1.md', '用在所有案件').getAttribute('aria-label'), '用在所有案件 ' + A.text)
+  assert.equal(p.line('a1.md').querySelector('textarea').getAttribute('aria-label'), 'AI 记住的')
   p.close()
 })
 
