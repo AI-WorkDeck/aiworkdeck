@@ -1,0 +1,182 @@
+// SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package com.checkba.service.ai.own;
+
+import com.checkba.service.ai.CancellableStreamingChatModel;
+import com.checkba.service.ai.StreamBackedChatModel;
+import dev.langchain4j.model.chat.ChatLanguageModel;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+
+/**
+ * Single entry point for routing AI calls to the user's active own AI account.
+ *
+ * <p>When active, never returns {@code null} and never falls back to the official platform channel:
+ * missing readiness or credentials always raise {@link OwnAiException}.
+ */
+@Service
+public class OwnAiRouting {
+
+    private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(120);
+
+    private final OwnAiAccounts accounts;
+    private final OwnAiSelection selection;
+    private final Map<OwnAiProvider, String> baseUrlOverrides;
+
+    @Autowired
+    public OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection) {
+        this(accounts, selection, Map.of());
+    }
+
+    /** Test-only constructor allowing local fake server URLs for named providers. */
+    OwnAiRouting(OwnAiAccounts accounts, OwnAiSelection selection, Map<OwnAiProvider, String> baseUrlOverrides) {
+        this.accounts = Objects.requireNonNull(accounts, "accounts");
+        this.selection = Objects.requireNonNull(selection, "selection");
+        this.baseUrlOverrides = baseUrlOverrides == null ? Map.of() : Map.copyOf(baseUrlOverrides);
+    }
+
+    public boolean active() {
+        return selection.activeProvider().isPresent();
+    }
+
+    public Optional<OwnAiProvider> activeProvider() {
+        return selection.activeProvider();
+    }
+
+    /**
+     * Resolves a requested model ID against the active own account.
+     * If an older conversation carries a model from another provider, falls back to the active
+     * provider's configured default model — never to official AI.
+     */
+    public String modelFor(String requested) {
+        OwnAiProvider provider = requireActiveProvider();
+        String trimmed = requested == null ? "" : requested.trim();
+        if (!trimmed.isEmpty()) {
+            if (provider == OwnAiProvider.CUSTOM) {
+                String configuredMain = selection.modelOf(OwnAiProvider.CUSTOM);
+                String configuredAux = selection.auxModelOf(OwnAiProvider.CUSTOM);
+                if (trimmed.equals(configuredMain) || trimmed.equals(configuredAux)) {
+                    return trimmed;
+                }
+            } else if (provider.supportsModel(trimmed)) {
+                return provider.canonicalModelId(trimmed);
+            }
+        }
+        String fallback = selection.modelOf(provider);
+        if (fallback == null || fallback.isBlank()) {
+            throw new OwnAiException(provider, OwnAiException.Reason.MODEL_UNAVAILABLE);
+        }
+        return fallback;
+    }
+
+    public String auxModel() {
+        OwnAiProvider provider = requireActiveProvider();
+        String aux = selection.auxModelOf(provider);
+        if (aux == null || aux.isBlank()) {
+            throw new OwnAiException(provider, OwnAiException.Reason.MODEL_UNAVAILABLE);
+        }
+        return aux;
+    }
+
+    public boolean askOnly() {
+        return selection.activeProvider().map(selection::askOnly).orElse(false);
+    }
+
+    /**
+     * Two distinct models on the active own provider for dual-reviewer automatic writing completion,
+     * or empty when only a single model is configured (e.g. {@code custom} with one model).
+     */
+    public List<String> automaticReviewModels() {
+        OwnAiProvider provider = requireActiveProvider();
+        String primary = selection.modelOf(provider);
+        String aux = selection.auxModelOf(provider);
+        if (primary != null && !primary.isBlank() && aux != null && !aux.isBlank() && !primary.equals(aux)) {
+            return List.of(primary, aux);
+        }
+        if (provider == OwnAiProvider.CUSTOM) {
+            return List.of();
+        }
+        List<String> distinct = provider.models().stream()
+                .map(OwnAiProvider.ModelOption::id)
+                .distinct()
+                .limit(2)
+                .toList();
+        return distinct.size() >= 2 ? distinct : List.of();
+    }
+
+    public CancellableStreamingChatModel streaming(String model) {
+        return streaming(model, DEFAULT_TIMEOUT);
+    }
+
+    public CancellableStreamingChatModel streaming(String model, Duration timeout) {
+        OwnAiProvider provider = requireActiveProvider();
+        String resolvedModel = modelFor(model);
+        OwnAiAccounts.Account account = requireAccount(provider);
+        Duration effectiveTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
+                ? DEFAULT_TIMEOUT : timeout;
+        String baseUrl = resolveBaseUrl(provider, account);
+        String apiKey = account.apiKey() == null ? "" : account.apiKey();
+
+        return switch (provider) {
+            case DEEPSEEK, OPENROUTER, CUSTOM ->
+                    new OpenAiFormatChatModel(provider, apiKey, baseUrl, resolvedModel, effectiveTimeout);
+            case OPENAI ->
+                    new OpenAiResponsesChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout);
+            case CLAUDE ->
+                    new ClaudeStreamingChatModel(apiKey, baseUrl, resolvedModel, effectiveTimeout);
+        };
+    }
+
+    public ChatLanguageModel blocking(String model) {
+        return blocking(model, DEFAULT_TIMEOUT, null);
+    }
+
+    public ChatLanguageModel blocking(String model, Duration timeout, Integer maxOutputTokens) {
+        Duration effectiveTimeout = (timeout == null || timeout.isZero() || timeout.isNegative())
+                ? DEFAULT_TIMEOUT : timeout;
+        CancellableStreamingChatModel delegate = streaming(model, effectiveTimeout);
+        return new StreamBackedChatModel(delegate, effectiveTimeout, maxOutputTokens, 1);
+    }
+
+    private OwnAiProvider requireActiveProvider() {
+        return selection.activeProvider().orElseThrow(() ->
+                new IllegalStateException("Own AI account is not active"));
+    }
+
+    private OwnAiAccounts.Account requireAccount(OwnAiProvider provider) {
+        if (!accounts.received()) {
+            throw new OwnAiException(provider, OwnAiException.Reason.NOT_READY);
+        }
+        OwnAiAccounts.Account acc = accounts.find(provider.id()).orElseThrow(() ->
+                new OwnAiException(provider, OwnAiException.Reason.NO_KEY));
+        if (provider == OwnAiProvider.CUSTOM) {
+            if (acc.baseUrl() == null || acc.baseUrl().isBlank()) {
+                throw new OwnAiException(provider, OwnAiException.Reason.NO_KEY);
+            }
+            if (!OwnAiProvider.isLocalAddress(acc.baseUrl())
+                    && (acc.apiKey() == null || acc.apiKey().isBlank())) {
+                throw new OwnAiException(provider, OwnAiException.Reason.NO_KEY);
+            }
+        } else if (acc.apiKey() == null || acc.apiKey().isBlank()) {
+            throw new OwnAiException(provider, OwnAiException.Reason.NO_KEY);
+        }
+        return acc;
+    }
+
+    private String resolveBaseUrl(OwnAiProvider provider, OwnAiAccounts.Account account) {
+        if (baseUrlOverrides.containsKey(provider)) {
+            return baseUrlOverrides.get(provider);
+        }
+        if (provider == OwnAiProvider.CUSTOM) {
+            return account.baseUrl();
+        }
+        return provider.defaultBaseUrl();
+    }
+}
