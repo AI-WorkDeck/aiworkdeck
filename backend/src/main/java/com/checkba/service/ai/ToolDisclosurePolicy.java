@@ -386,13 +386,14 @@ public class ToolDisclosurePolicy {
         CATEGORY_KEYWORDS.put("task", List.of("事项", "日程", "提醒", "待办", "截止", "deadline",
                 "期限", "到期", "开庭", "庭审", "时效", "截止日",
                 "上诉期", "答辩期", "举证期限", "几号到期", "哪天到期", "再审期限", "最迟", "届满",
+                "本周", "这周", "下周", "接下来一周", "未来一周", "往后一周", "未来七天", "未来 7 天", "未来7天",
                 // 英文：不收裸 due（due diligence）、裸 schedule（合同里的 Schedule A）、裸 minutes
                 "deadlines", "task", "tasks", "reminder", "reminders", "remind", "to-do", "to-dos", "todo", "todos",
                 "due date", "due dates", "due by", "due on", "due in", "due today", "due tomorrow", "overdue",
                 "hearing", "hearings", "court date", "trial date", "calendar", "my schedule", "schedule a hearing",
                 "schedule a call", "schedule a deposition", "schedule a task", "schedule a reminder", "schedule the", "appeal period", "appeal deadline", "limitation period",
                 "limitations period", "statute of limitations", "time limit",
-                "filing deadline", "expires", "expiry", "expiration", "this week", "next week", "this month",
+                "filing deadline", "expires", "expiry", "expiration", "this week", "next week", "coming week", "next 7 days", "next seven days", "this month",
                 "upcoming"));
         // 以下几类是渐进披露默认打开后补的（dev-board#1064 第二步）：律师最常说的几类请求，
         // 起跑时就把那一类放回，免得先花一轮查目录、再让下一轮的提示缓存整段失效。
