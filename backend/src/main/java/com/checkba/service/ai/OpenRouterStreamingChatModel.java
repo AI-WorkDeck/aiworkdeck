@@ -633,7 +633,7 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             body = rewriter.apply(body);
         }
 
-        StreamSession session = new StreamSession(handler, maxOutputTokens != null);
+        StreamSession session = new StreamSession(handler, maxOutputTokens != null, ownAccount);
         session.modelForLog = modelName;
         session.offerTools(toolSpecifications);
         // Q24 国际平台通道（非 awdai_）：轮次里的每次生成都记下 OpenRouter 生成 id，按 id 查实扣金额
@@ -1457,11 +1457,17 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
         volatile String modelForLog;
         volatile long sentAtNanos;
         volatile int requestChars;
+        private final boolean ownAccount;
         volatile String responseId;
 
         StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting) {
+            this(handler, privateWriting, false);
+        }
+
+        StreamSession(StreamingResponseHandler<AiMessage> handler, boolean privateWriting, boolean ownAccount) {
             this.handler = handler;
             this.privateWriting = privateWriting;
+            this.ownAccount = ownAccount;
             this.reasoningHandler = handler instanceof ReasoningStreamingHandler rh ? rh : null;
         }
 
@@ -1503,9 +1509,17 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             try {
                 root = LENIENT.readTree(payload);
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE event"));
+                    return true;
+                }
                 if (privateWriting) log.warn("Unparseable writing SSE chunk ignored");
                 else log.warn("Unparseable SSE chunk ignored: {}", LogSafe.chars(payload));
                 return false;
+            }
+            if (ownAccount && (root == null || !root.isObject())) {
+                fail(new IOException("Malformed SSE event"));
+                return true;
             }
             // OpenRouter 会在 HTTP 200 之后用 data 事件送上游错误（{"error":{"code":429,...}}），
             // 不认这一形态的话本轮会按空回复静默收尾
@@ -1519,6 +1533,10 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
             try {
                 chunk = LENIENT.readValue(payload, ChatCompletionResponse.class);
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE chunk"));
+                    return true;
+                }
                 if (privateWriting) log.warn("Writing SSE chunk does not fit ChatCompletionResponse, ignored");
                 else log.warn("SSE chunk does not fit ChatCompletionResponse, ignored: {}", LogSafe.chars(payload));
                 return false;
@@ -1535,7 +1553,9 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
                 if (p != null && p.isTextual()) noteProvider(p.asText());
             }
             builder.append(chunk);
-            appendToolCallsBesideContent(root);
+            if (!appendToolCallsBesideContent(root)) {
+                return true;
+            }
             JsonNode usage = root.path("usage");
             if (usage.path("prompt_tokens").isIntegralNumber() && usage.path("completion_tokens").isIntegralNumber()) {
                 int input = usage.path("prompt_tokens").asInt(), output = usage.path("completion_tokens").asInt();
@@ -1594,18 +1614,23 @@ public final class OpenRouterStreamingChatModel implements CancellableStreamingC
          * {@code "content":""}（2026-11-11 实录），于是整条工具调用消失、本轮按「只说了一句话」收尾。
          * 两者同在时，把去掉 content 的同一分片再 append 一次，工具调用照常按 index 拼装。
          */
-        private void appendToolCallsBesideContent(JsonNode root) {
+        private boolean appendToolCallsBesideContent(JsonNode root) {
             JsonNode delta = root.path("choices").path(0).path("delta");
             JsonNode content = delta.get("content");
             JsonNode toolCalls = delta.get("tool_calls");
-            if (content == null || content.isNull() || toolCalls == null || !toolCalls.isArray() || toolCalls.isEmpty()) return;
+            if (content == null || content.isNull() || toolCalls == null || !toolCalls.isArray() || toolCalls.isEmpty()) return true;
             ObjectNode copy = root.deepCopy();
             ((ObjectNode) copy.path("choices").path(0).path("delta")).remove("content");
             try {
                 builder.append(LENIENT.treeToValue(copy, ChatCompletionResponse.class));
             } catch (IOException e) {
+                if (ownAccount) {
+                    fail(new IOException("Malformed SSE tool call"));
+                    return false;
+                }
                 log.warn("Tool-call part of SSE chunk could not be read, ignored");
             }
+            return true;
         }
 
         /** OpenRouter 统一成 {@code delta.reasoning}；各家原生兼容端点多用 {@code reasoning_content}。 */

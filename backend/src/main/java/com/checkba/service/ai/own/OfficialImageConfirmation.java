@@ -286,6 +286,11 @@ public final class OfficialImageConfirmation {
                 (k, v) -> revokedPermitIds.contains(v.permitId()) ? null : v);
     }
 
+    static void withdrawReplaysByPermitIds(Set<String> revokedPermitIds) {
+        if (revokedPermitIds == null || revokedPermitIds.isEmpty()) return;
+        APPROVED_REPLAYS.entrySet().removeIf(e -> revokedPermitIds.contains(e.getValue().permitId()));
+    }
+
     static void clearAllReplays() {
         APPROVED_REPLAYS.clear();
     }
