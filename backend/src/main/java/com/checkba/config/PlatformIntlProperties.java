@@ -43,6 +43,12 @@ public class PlatformIntlProperties {
     /** Per-model {@code provider.only} allow-list (keys are model ids; yml keys need "[...]"). */
     private Map<String, List<String>> onlyProviders = new LinkedHashMap<>();
     /**
+     * Models no host we may use serves (Alibaba and ByteDance only, no zero-retention endpoint; checked 2026-12-26): a request
+     * for them is always refused, so they are not offered for choosing on intl (dev-board#2835). Variants ({@code :batch}) included.
+     */
+    private List<String> unservedModels = new ArrayList<>(List.of(
+            "qwen/qwen3.8-max-0902", "qwen/qwen3.7-flash", "bytedance-seed/seed-2.0-lite"));
+    /**
      * Off by default: price caps come from the list shipped with the app and OpenRouter's list is never requested.
      * On: it is read once a day, see {@link com.checkba.service.ai.OpenRouterStandardPrices}.
      */
@@ -62,6 +68,15 @@ public class PlatformIntlProperties {
     public void setIgnoreProviders(List<String> v) { this.ignoreProviders = v; }
     public Map<String, List<String>> getOnlyProviders() { return onlyProviders; }
     public void setOnlyProviders(Map<String, List<String>> v) { this.onlyProviders = v; }
+
+    public List<String> getUnservedModels() { return unservedModels; }
+    public void setUnservedModels(List<String> v) { this.unservedModels = v; }
+
+    public boolean isUnserved(String modelId) {
+        if (modelId == null || unservedModels == null) return false;
+        String id = com.checkba.service.ai.AllowedModels.canonicalModelId(modelId.trim().split(":", 2)[0]);
+        return unservedModels.stream().anyMatch(m -> m != null && m.trim().equalsIgnoreCase(id));
+    }
 
     public boolean isPriceListRefresh() { return priceListRefresh; }
     public void setPriceListRefresh(boolean v) { this.priceListRefresh = v; }

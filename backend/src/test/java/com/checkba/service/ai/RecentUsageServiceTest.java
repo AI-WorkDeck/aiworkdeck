@@ -170,6 +170,33 @@ class RecentUsageServiceTest {
     }
 
     @Test
+    @DisplayName("International site: the platform prices are used without the list too, with the step for long inputs")
+    void internationalPlatformPrices() {
+        when(catalog.international()).thenReturn(true);
+        when(catalog.current()).thenThrow(new IllegalStateException("list not available"));
+        // (1000 × 1.91 + 100 × 3.83) × 1.2; the own-key table has a lower price for this model
+        assertEquals(2752, service.lines(1L, List.of(row(null, "deepseek/deepseek-v4-pro", null, Duration.ofMinutes(1))), 50, WAIT).get(0).micros());
+
+        org.mockito.Mockito.doReturn(new PlatformModelCatalog.Catalog("p", "USD", "x-ai/grok-4.3", 1.2, List.of(
+                new PlatformModelCatalog.Model("x-ai/grok-4.3", "G", "v", 1000, 1000, true, false, 1.25, 2.5, true)))).when(catalog).current();
+        TokenUsage grok = row(null, "x-ai/grok-4.3", null, Duration.ofMinutes(1));
+        grok.setPromptTokens(200_000);
+        // (200,000 × 2.5 + 100 × 5) × 1.2
+        assertEquals(600_600, service.lines(1L, List.of(grok), 50, WAIT).get(0).micros());
+        grok.setPromptTokens(199_999);
+        assertEquals(300_299, service.lines(1L, List.of(grok), 50, WAIT).get(0).micros());
+    }
+
+    @Test
+    @DisplayName("The yuan site never uses the dollar prices of the international site")
+    void yuanSiteKeepsItsList() {
+        rate("CNY", 7.3);
+        when(catalog.current()).thenReturn(new PlatformModelCatalog.Catalog("p", "CNY", "deepseek/deepseek-v4-pro", 1.2, List.of(
+                new PlatformModelCatalog.Model("deepseek/deepseek-v4-pro", "D", "v", 1000, 1000, true, false, 2, 10, false))));
+        assertEquals(3600, service.lines(1L, List.of(row(null, "deepseek/deepseek-v4-pro", null, Duration.ofMinutes(1))), 50, WAIT).get(0).micros());
+    }
+
+    @Test
     @DisplayName("Calls outside a turn stay separate; own-key rows are never grouped")
     void rowsWithoutTurnStaySeparate() {
         TokenUsage own = row(null, "m", null, Duration.ofMinutes(3));

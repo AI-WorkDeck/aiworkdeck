@@ -4332,8 +4332,9 @@ public class AgentOrchestrator {
                             // 国际站平台 AI 的智能模式默认 Claude Sonnet 5.5（dev-board#1951）；境内站与自带 key 不变
                             chatModelFactory.usesProviderCatalog() && !chatModelFactory.isDomesticPlatform());
             if (chatModelFactory.usesProviderCatalog()) {
-                routeDecision = chatModelFactory.adaptPlatformRoute(routeDecision,
-                        SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext()));
+                boolean imageInput = SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext());
+                routeDecision = guard.assignmentRun ? chatModelFactory.adaptPlatformRoute(routeDecision, imageInput, true)
+                        : chatModelFactory.adaptPlatformRoute(routeDecision, imageInput);
             }
             String effectiveModelId = routeDecision.effectiveModelId();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
