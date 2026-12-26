@@ -32,7 +32,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -444,6 +448,19 @@ class ContextAssemblerServiceTest {
 
         assertTrue(systemText.contains("合作框架协议.docx"), "正文读不到也应保留文档名");
         assertTrue(systemText.contains("已在编辑器中打开"), "正文读不到也应声明该文档已打开");
+    }
+
+    @Test
+    @DisplayName("本轮读到的当前文档记一份给建议语核对名字；没有当前文档就清掉（dev-board#2821）")
+    void theOpenDocumentIsRememberedForTheTurn() {
+        var runs = mock(AgentRunStateService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(assembler, "agentRunStateService", runs);
+        when(legalTools.read_document("123")).thenReturn("第一条 合作范围……");
+        assembleSystemText(activeDoc());
+        verify(runs).noteTurnDocument(any(), eq("合作框架协议.docx"), eq("第一条 合作范围……"));
+        clearInvocations(runs);
+        assembleSystemText(null);
+        verify(runs).noteTurnDocument(any(), isNull(), isNull());
     }
 
     // 工具返回的错误/警告文案不是正文（dev-board#779 K8，审查发现 E-3）。

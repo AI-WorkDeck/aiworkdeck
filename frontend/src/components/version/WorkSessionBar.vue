@@ -65,6 +65,7 @@ import {
   endWorkSession, discardWorkSession, suggestSessionTitle,
   switchToMainline, adoptDraft, abandonDraft,
 } from '@/services/api.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 
 export default {
   name: 'WorkSessionBar',
@@ -149,6 +150,7 @@ export default {
           try {
             const res = await abandonDraft(this.projectId, this.onDraft.id)
             const affectedFileIds = (res && res.data && res.data.affectedFileIds) || []
+            if (affectedFileIds.length) announceAiChangesWithdrawn(this.projectId)
             this.$emit('draft-abandoned', affectedFileIds)
           } catch (e) {
             uni.showToast({ title: errorText(e, this.$t('version.abandonFailed')), icon: 'none' })
@@ -190,6 +192,7 @@ export default {
             // 否则下一次 autosave 会把刚被丢弃的工作原样写回去（同退回/切线）。
             const res = await discardWorkSession(this.projectId)
             const affectedFileIds = (res && res.data && res.data.affectedFileIds) || []
+            if (affectedFileIds.length) announceAiChangesWithdrawn(this.projectId)
             this.$emit('discarded', affectedFileIds)
           } catch (e) {
             uni.showToast({ title: errorText(e, this.$t('version.discardFailed')), icon: 'none' })
