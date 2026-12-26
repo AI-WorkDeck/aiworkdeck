@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Das Speichern ist fehlgeschlagen. Die bisherige Datei ist unverändert. Lassen Sie das Dokument geöffnet und machen Sie die letzte Änderung vor dem erneuten Speichern rückgängig, oder kopieren Sie den Inhalt in ein neues Dokument.",
   officeToolNames: {
     "deadline_compute": "Frist berechnen",
     "listAttachedFiles": "Anhänge dieses Durchlaufs auflisten",

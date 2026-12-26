@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Não foi possível salvar. O arquivo anterior permanece inalterado. Mantenha o documento aberto e desfaça a última edição antes de salvar novamente, ou copie o conteúdo para um novo documento.",
   officeToolNames: {
     "deadline_compute": "Calcular prazo",
     "listAttachedFiles": "Listar anexos da rodada",

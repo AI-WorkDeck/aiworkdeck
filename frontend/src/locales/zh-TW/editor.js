@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "此次儲存未成功，原檔案未被改動。請保持文件開啟，復原最近一次編輯後重試儲存，或將內容複製到新文件。",
   officeToolNames: {
     "deadline_compute": "計演算法定期限",
     "listAttachedFiles": "列出本輪附件",

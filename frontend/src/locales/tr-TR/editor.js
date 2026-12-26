@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
+  invalidDocxSave: "Kaydedilemedi. Önceki dosya değişmedi. Belgeyi açık tutup yeniden kaydetmeden önce son düzenlemeyi geri alın veya içeriği yeni bir belgeye kopyalayın.",
   officeToolNames: {
     "deadline_compute": "Süre hesapla",
     "listAttachedFiles": "Bu turun eklerini listele",
