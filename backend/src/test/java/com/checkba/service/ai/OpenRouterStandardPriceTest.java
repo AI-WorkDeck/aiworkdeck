@@ -998,6 +998,44 @@ class OpenRouterStandardPriceTest {
     }
 
     @Test
+    @DisplayName("a variant of a model with a ceiling (kimi-k3:tee) has the ceiling, the approved hosts and no resend without the cap")
+    void aVariantHasTheCeilingAndTheHostsOfItsModel() throws Exception {
+        OpenRouterStandardPrices.Price max = new OpenRouterStandardPrices.Price(3.3, 16.5);
+        String tee = K3 + ":tee";
+        PlatformIntlProperties intl = PlatformIntlProperties.defaults();
+        OpenRouterStandardPrices shipped = new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl);
+        for (String id : List.of(tee, " Moonshotai/Kimi-K3:TEE ")) {
+            assertEquals(max, shipped.of(id), id);
+            assertEquals(max, shipped.ofToday(id), id);
+            assertFalse(OpenRouterStandardPrices.mayResend(id, max, 404, recorded("max-price")), id);
+        }
+        assertEquals(intl.only(K3), intl.only(tee));
+        assertFalse(intl.only(tee).isEmpty());
+        assertEquals(List.of(), intl.only("a/mixed:tee"));
+
+        // the list has the variant itself: its approved hosts only, and never above the ceiling
+        listReply = "{\"data\":[" + String.join(",", host(tee, "Nebius", "0.000003", "0.000015", null),
+                host(tee, "Fireworks", "0.0000045", "0.0000225", null), host(K3 + ":free", "Elsewhere", "0.000001", "0.000001", null),
+                host(K3 + ":nitro", "Nebius", "0.000003", "0.000015", null)) + "]}";
+        intl.setPriceListRefresh(true);
+        OpenRouterStandardPrices read = new OpenRouterStandardPrices(new HttpAccountTransport(), base, intl);
+        assertEquals(max, read.of(tee));
+        assertEquals(new OpenRouterStandardPrices.Price(3, 15), read.of(K3 + ":nitro"));
+        assertEquals(max, read.of(K3 + ":free"), "a host that is not approved does not count");
+
+        runAs(true);
+        PlatformModelCatalog catalog = mock(PlatformModelCatalog.class);   // the picker offers the variant
+        when(catalog.resolve(tee)).thenReturn(tee);
+        when(channel.availableFor(any())).thenReturn(true);
+        ReflectionTestUtils.setField(factory, "platformModelCatalog", catalog);
+        assertNull(stream(PlatformAiUserScope.call(8L, () -> factory.getStreamingChatModel(tee))));
+        assertEquals(tee, requests.get(0).path("model").asText());
+        JsonNode provider = requests.get(0).path("provider");
+        assertCap(3.3, 16.5, provider);
+        assertEquals(JSON.valueToTree(intl.only(K3)), provider.path("only"));
+    }
+
+    @Test
     @DisplayName("standard price = highest standard-tier price among usable providers, input and output separately")
     void standardPriceRule() {
         OpenRouterStandardPrices prices = prices();

@@ -110,7 +110,7 @@ public class OpenRouterStandardPrices {
      */
     public Price ofToday(String modelId) {
         readIfDue();
-        boolean always = modelId != null && CEILINGS.containsKey(key(modelId));
+        boolean always = modelId != null && ceiling(modelId) != null;
         return !always && (outdated() || goesUncapped(modelId)) ? null : price(modelId);
     }
 
@@ -195,7 +195,7 @@ public class OpenRouterStandardPrices {
      * without the cap it could reach the dearer endpoints, so it fails like any other request and the failover takes over.
      */
     static boolean mayResend(String modelId, Price cap, int status, String body) {
-        return cap != null && !CEILINGS.containsKey(key(modelId)) && refusedForPrice(status, body);
+        return cap != null && ceiling(modelId) == null && refusedForPrice(status, body);
     }
 
     /** One line per 404 with the name of the failed step as sent, so a renamed step shows; nothing else of the answer. */
@@ -222,7 +222,12 @@ public class OpenRouterStandardPrices {
     private Price price(String modelId) {
         if (modelId == null) return null;
         Price listed = current.prices().get(modelId);
-        return listed != null ? listed : CEILINGS.get(key(modelId));
+        return listed != null ? listed : ceiling(modelId);
+    }
+
+    /** The ceiling of the model, also for its variants ({@code moonshotai/kimi-k3:tee}), or null. */
+    private static Price ceiling(String modelId) {
+        return modelId == null ? null : CEILINGS.get(key(modelId).split(":", 2)[0]);
     }
 
     private boolean outdated() {
@@ -315,8 +320,10 @@ public class OpenRouterStandardPrices {
             out.merge(id, new Price(prompt, completion), (a, b) -> new Price(
                     Math.max(a.prompt(), b.prompt()), Math.max(a.completion(), b.completion())));
         }
-        CEILINGS.forEach((id, max) -> out.computeIfPresent(id, (k, p) -> new Price(
-                Math.min(p.prompt(), max.prompt()), Math.min(p.completion(), max.completion()))));
+        out.replaceAll((id, p) -> {
+            Price max = ceiling(id);
+            return max == null ? p : new Price(Math.min(p.prompt(), max.prompt()), Math.min(p.completion(), max.completion()));
+        });
         return out;
     }
 
