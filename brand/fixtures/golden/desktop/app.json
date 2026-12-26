@@ -1,0 +1,287 @@
+{
+ "builder": {
+  "afterPack": "scripts/after-pack.js",
+  "appId": "com.aiworkdeck.desktop",
+  "copyright": "Copyright 2026 BEIJING GONG FU INFORMATION TECHNOLOGY LIMITED and AI WorkDeck contributors. Licensed under the GNU AGPL v3.0 or later. Source: https://github.com/AI-WorkDeck/aiworkdeck",
+  "directories": {
+   "output": "release"
+  },
+  "dmg": {
+   "background": "build/background.png",
+   "contents": [
+    {
+     "x": 170,
+     "y": 238
+    },
+    {
+     "path": "/Applications",
+     "type": "link",
+     "x": 490,
+     "y": 238
+    }
+   ],
+   "iconSize": 128,
+   "iconTextSize": 13,
+   "title": "AI WorkDeck ${version}",
+   "window": {
+    "height": 420,
+    "width": 660
+   },
+   "writeUpdateInfo": false
+  },
+  "electronLanguages": [
+   "ar",
+   "de",
+   "el",
+   "en-US",
+   "es",
+   "fr",
+   "hi",
+   "id",
+   "it",
+   "ja",
+   "ko",
+   "ms",
+   "nl",
+   "pt-BR",
+   "ru",
+   "th",
+   "tr",
+   "vi",
+   "zh-CN",
+   "zh-TW"
+  ],
+  "extraResources": [
+   {
+    "from": "../frontend/dist/build/h5",
+    "to": "frontend/dist/build/h5"
+   },
+   {
+    "from": "../frontend/dist/zetaoffice",
+    "to": "frontend/dist/zetaoffice"
+   },
+   {
+    "from": "bundled/${os}-${arch}/backend",
+    "to": "backend"
+   },
+   {
+    "from": "bundled/${os}-${arch}/jre",
+    "to": "jre"
+   },
+   {
+    "from": "bundled/${os}-${arch}/python",
+    "to": "python"
+   },
+   {
+    "filter": [
+     "bridge.mjs",
+     "package.json"
+    ],
+    "from": "../tools/mcp-stdio-bridge",
+    "to": "mcp-stdio-bridge"
+   },
+   {
+    "filter": [
+     "**/*",
+     "!**/__pycache__/**"
+    ],
+    "from": "../backend/skills",
+    "to": "skills"
+   },
+   {
+    "filter": [
+     "search/manifest.json",
+     "voice/manifest.json",
+     "desensitize/manifest.json",
+     "litigation-visual/manifest.json",
+     "calendar/manifest.json",
+     "favorites/manifest.json",
+     "clipboard/manifest.json",
+     "insight/manifest.json",
+     "search/web/**",
+     "voice/web/**",
+     "desensitize/web/**",
+     "litigation-visual/web/**",
+     "calendar/web/**",
+     "favorites/web/**",
+     "clipboard/web/**",
+     "insight/web/**",
+     "search/l10n/**",
+     "voice/l10n/**",
+     "desensitize/l10n/**",
+     "litigation-visual/l10n/**",
+     "calendar/l10n/**",
+     "favorites/l10n/**",
+     "clipboard/l10n/**",
+     "insight/l10n/**",
+     "theme-inkwash-zen/manifest.json",
+     "theme-inkwash-zen/web/**",
+     "theme-inkwash-zen/themes/**",
+     "theme-inkwash-zen/l10n/**",
+     "theme-anime-twilight/manifest.json",
+     "theme-anime-twilight/web/**",
+     "theme-anime-twilight/themes/**",
+     "theme-anime-twilight/l10n/**",
+     "theme-aurora-glass/manifest.json",
+     "theme-aurora-glass/web/**",
+     "theme-aurora-glass/themes/**",
+     "theme-aurora-glass/l10n/**",
+     "tabular-review/manifest.json",
+     "tabular-review/web/**",
+     "tabular-review/l10n/**"
+    ],
+    "from": "../official-plugins",
+    "to": "official-plugins"
+   }
+  ],
+  "files": [
+   "main/**",
+   "preload/**"
+  ],
+  "mac": {
+   "category": "public.app-category.productivity",
+   "electronLanguages": [
+    "ar",
+    "de",
+    "el",
+    "en",
+    "es",
+    "fr",
+    "hi",
+    "id",
+    "it",
+    "ja",
+    "ko",
+    "ms",
+    "nl",
+    "pt_BR",
+    "ru",
+    "th",
+    "tr",
+    "vi",
+    "zh_CN",
+    "zh_TW"
+   ],
+   "entitlements": "build/entitlements.mac.plist",
+   "entitlementsInherit": "build/entitlements.mac.plist",
+   "extendInfo": {
+    "NSMicrophoneUsageDescription": "麦克风用于两件事：会议录音插件录制会议音频（保存到你的项目文件，用于转写与纪要），以及反馈浮窗“说一段”的语音留言。均为你主动点击才开始，不会在后台采集。 The microphone is used for the meeting-recording plugin (audio saved to your project for transcription and minutes) and for the in-app feedback voice note. Recording starts only when you click, never in the background."
+   },
+   "fileAssociations": [
+    {
+     "ext": [
+      "doc",
+      "docx",
+      "xls",
+      "xlsx",
+      "ppt",
+      "pptx"
+     ],
+     "name": "Office document",
+     "rank": "Alternate",
+     "role": "Editor"
+    },
+    {
+     "ext": [
+      "pdf"
+     ],
+     "name": "PDF document",
+     "rank": "Alternate",
+     "role": "Viewer"
+    },
+    {
+     "ext": [
+      "txt",
+      "md",
+      "markdown"
+     ],
+     "name": "Text document",
+     "rank": "Alternate",
+     "role": "Editor"
+    },
+    {
+     "ext": [
+      "jpg",
+      "jpeg",
+      "png",
+      "gif",
+      "bmp",
+      "svg",
+      "webp"
+     ],
+     "name": "Image",
+     "rank": "Alternate",
+     "role": "Viewer"
+    }
+   ],
+   "gatekeeperAssess": false,
+   "hardenedRuntime": true,
+   "minimumSystemVersion": "13.0",
+   "notarize": true,
+   "target": [
+    {
+     "arch": [
+      "arm64"
+     ],
+     "target": "dmg"
+    }
+   ]
+  },
+  "nsis": {
+   "allowToChangeInstallationDirectory": false,
+   "deleteAppDataOnUninstall": false,
+   "differentialPackage": false,
+   "include": "build/installer.nsh",
+   "installerHeader": "build/win/installerHeader.bmp",
+   "installerSidebar": "build/win/installerSidebar.bmp",
+   "oneClick": false,
+   "perMachine": false,
+   "shortcutName": "AI WorkDeck",
+   "uninstallerSidebar": "build/win/installerSidebar.bmp"
+  },
+  "productName": "AI WorkDeck",
+  "win": {
+   "signtoolOptions": {
+    "sign": "scripts/sign-win.js",
+    "signingHashAlgorithms": [
+     "sha256"
+    ]
+   },
+   "target": [
+    {
+     "arch": [
+      "x64"
+     ],
+     "target": "nsis"
+    }
+   ]
+  }
+ },
+ "dataDir": ".aiworkdeck",
+ "package": {
+  "author": "AI WorkDeck contributors",
+  "description": "AI WorkDeck",
+  "name": "aiworkdeck-desktop",
+  "productName": null
+ },
+ "ports": [
+  5269,
+  5369,
+  5169
+ ],
+ "update": {
+  "cn": [
+   "https://www.aiworkdeck.com/update/desktop/manifest.json",
+   "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json"
+  ],
+  "intl": [
+   "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json",
+   "https://www.aiworkdeck.com/update/desktop/manifest.json"
+  ],
+  "none": [
+   "https://www.aiworkdeck.com/update/desktop/manifest.json",
+   "https://github.com/AI-WorkDeck/aiworkdeck/releases/latest/download/manifest.json"
+  ],
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEARzNmFaY6rOsiGPnduwi+O09OROxpYidwiQNLUXksFMs=\n-----END PUBLIC KEY-----"
+ }
+}

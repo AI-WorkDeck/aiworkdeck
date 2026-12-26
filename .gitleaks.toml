@@ -19,4 +19,12 @@ regexes = [
   '''^awdk_harness_e2e_fixture_key$''',       # harness-self-evolving-e2e
   '''^0b6c2f1e-1111-4222-8333-944455556666$''', # agent-run-control 本轮 runId
   '''^round-trip-2026$''',                    # SensitiveMultiRoundTest 合成复敏口令（dev-board#1897）
+  '''^1cc75789b36d6cb83c504b378ee4258cc5a542d7d297886678f6420426cd6e9e$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^363b295435cd26b3169babe2223ee48ae0699a362132f6e20c8ae64b2b1645f0$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^3b33ac11afe59cd86db4a9183adaf72eec44a56e0fca0512184cc98339cbeb0e$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^49587ece7016f3fd703362e75b0bff3dbca19f8d0d06100e4ecd9d9f2249be9c$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^625cc4dfe23708e8b0647c0204246767d6279a1c4ab99307cc87366d71b4a17b$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^9434e29bf4705a19d292900e07b75e975e8f6b0b7ece08f36f463c1d982163c4$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^98d702b54bbda1b34abb6f9c4c3d066a7cac3e065c808d33d61b2c5df96cf0e9$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
+  '''^c350dffdff234eb8f338d537d0cdbee69996231efab1d4c7053669d72b374ed7$''', # brand/fixtures/golden/mobile：生成的配色文件 Tokens.* 的 SHA-256（dev-board#2615）
 ]

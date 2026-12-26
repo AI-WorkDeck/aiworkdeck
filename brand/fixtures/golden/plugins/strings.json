@@ -1,0 +1,785 @@
+{
+ "aifirm-partner/ar-SA": {
+  "panel.connect.desc": "أدخل رمز البوابة من خدمة الاستقبال مرة واحدة. يحفظه AI WorkDeck بأمان ولا يظهر في هذه اللوحة.",
+  "panel.error.upgrade": "هذا الإصدار من AI WorkDeck لا يدعم اتصالات الإضافات بعد. يُرجى تحديث التطبيق.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "التحرير في AI WorkDeck",
+  "panel.m.awd.accept.desc": "بعد قبول القضية وقيدها، ينشئ AI WorkDeck مشروعًا لها. يوضع المستند في ذلك المشروع ويُفتح في محرّر AI WorkDeck.",
+  "panel.m.awd.editing": "التحرير جارٍ في AI WorkDeck: {name}. عند الانتهاء اختر «حفظ كنسخة جديدة».",
+  "panel.m.awd.pending.desc": "القيد بانتظار إجازة تعارض المصالح. بعد الإجازة يُنشأ مشروع القضية ويمكنك تحرير المستند في AI WorkDeck.",
+  "panel.m.call.desc": "يضيف المكالمة إلى تقويم هذا المشروع في AI WorkDeck ويُبلغ العميل بالموعد.",
+  "panel.m.conflict.unavailable": "سجلات تعارض المصالح في مكتبك غير متاحة في AI WorkDeck هذا (لم يتم إعداد إدارة مكاتب المحاماة). أجرِ الفحص في النظام المعتاد لدى مكتبك، ثم ضع علامة في المربع عند وضع علامة المراجعة.",
+  "panel.m.err.gone": "«{name}» لم يعد موجودًا في المشروع. اختر «التحرير في AI WorkDeck» مرة أخرى.",
+  "panel.m.err.tool": "تعذّر على AI WorkDeck معالجة الملف: {reason}",
+  "panel.m.fr.calNoProjects": "لا يوجد لديك مشروع يمكن الإضافة إليه. أنشئ مشروعًا في AI WorkDeck ثم عد إلى هنا.",
+  "panel.m.import.none": "لا توجد ملفات Word أو نصية في هذا المشروع بعد. اختر «التحرير في AI WorkDeck» وسيوضع المستند في المشروع.",
+  "panel.m.save.desc": "يقرأ «{name}» كما عدّلته في AI WorkDeck ويحفظه كنسخة {n} باسمك. يراها العميل في محادثته.",
+  "panel.m.toast.opened": "فُتح في AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/de-DE": {
+  "panel.connect.desc": "Geben Sie einmalig das Portal-Token Ihres Intake-Dienstes ein. AI WorkDeck verwahrt es sicher; in diesem Panel wird es nie angezeigt.",
+  "panel.error.upgrade": "Diese Version von AI WorkDeck unterstützt Plugin-Verbindungen noch nicht. Bitte aktualisieren Sie die App.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "In AI WorkDeck bearbeiten",
+  "panel.m.awd.accept.desc": "Sobald Sie das Mandat annehmen und anlegen, erstellt AI WorkDeck das Mandatsprojekt. Das Dokument wird in dieses Projekt gelegt und im Editor von AI WorkDeck geöffnet.",
+  "panel.m.awd.editing": "Bearbeitung in AI WorkDeck: {name}. Wenn Sie fertig sind, wählen Sie „Als neue Version speichern“.",
+  "panel.m.awd.pending.desc": "Die Anlage wartet auf die Konfliktfreigabe. Nach der Freigabe wird das Mandatsprojekt erstellt und Sie können das Dokument in AI WorkDeck bearbeiten.",
+  "panel.m.call.desc": "Trägt das Telefonat in den Kalender dieses Projekts in AI WorkDeck ein und teilt dem Mandanten die Uhrzeit mit.",
+  "panel.m.conflict.unavailable": "Die Konfliktunterlagen Ihrer Kanzlei sind in diesem AI WorkDeck nicht verfügbar (Kanzleiverwaltung ist nicht eingerichtet). Führen Sie die Prüfung im üblichen System der Kanzlei durch und setzen Sie beim Markieren als geprüft das Häkchen.",
+  "panel.m.err.gone": "„{name}“ ist nicht mehr im Projekt. Wählen Sie erneut „In AI WorkDeck bearbeiten“.",
+  "panel.m.err.tool": "AI WorkDeck konnte die Datei nicht verarbeiten: {reason}",
+  "panel.m.fr.calNoProjects": "Sie haben kein Projekt, zu dem sich etwas hinzufügen lässt. Legen Sie in AI WorkDeck eines an und kommen Sie dann zurück.",
+  "panel.m.import.none": "In diesem Projekt gibt es noch keine Word- oder Textdateien. Wählen Sie „In AI WorkDeck bearbeiten“, dann wird das Dokument im Projekt abgelegt.",
+  "panel.m.save.desc": "Liest „{name}“ in der Fassung, die Sie in AI WorkDeck bearbeitet haben, und speichert sie unter Ihrem Namen als Version {n}. Der Mandant sieht sie in seinem Gespräch.",
+  "panel.m.toast.opened": "In AI WorkDeck geöffnet: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/el-GR": {
+  "panel.connect.desc": "Εισαγάγετε μία φορά το διακριτικό πύλης (portal token) της υπηρεσίας υποδοχής. Το AI WorkDeck το φυλάσσει με ασφάλεια και δεν εμφανίζεται ποτέ σε αυτόν τον πίνακα.",
+  "panel.error.upgrade": "Αυτή η έκδοση του AI WorkDeck δεν υποστηρίζει ακόμη συνδέσεις πρόσθετων. Ενημερώστε την εφαρμογή.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Επεξεργασία στο AI WorkDeck",
+  "panel.m.awd.accept.desc": "Μόλις αποδεχτείτε την υπόθεση και ανοίξετε φάκελο, το AI WorkDeck δημιουργεί το έργο της υπόθεσης. Το έγγραφο μπαίνει σε αυτό το έργο και ανοίγει στον επεξεργαστή του AI WorkDeck.",
+  "panel.m.awd.editing": "Επεξεργασία στο AI WorkDeck: {name}. Όταν τελειώσετε, επιλέξτε «Αποθήκευση ως νέα έκδοση».",
+  "panel.m.awd.pending.desc": "Το άνοιγμα φακέλου αναμένει εκκαθάριση σύγκρουσης συμφερόντων. Μόλις εκκαθαριστεί, δημιουργείται το έργο υπόθεσης και μπορείτε να επεξεργαστείτε το έγγραφο στο AI WorkDeck.",
+  "panel.m.call.desc": "Προσθέτει την κλήση στο ημερολόγιο αυτού του έργου στο AI WorkDeck και ενημερώνει τον πελάτη για την ώρα.",
+  "panel.m.conflict.unavailable": "Τα αρχεία συγκρούσεων του γραφείου σας δεν είναι διαθέσιμα σε αυτό το AI WorkDeck (η διαχείριση δικηγορικού γραφείου δεν έχει ρυθμιστεί). Εκτελέστε τον έλεγχο στο σύστημα που χρησιμοποιεί συνήθως το γραφείο και επιλέξτε το πλαίσιο κατά τη σήμανση ως ελεγμένο.",
+  "panel.m.err.gone": "Το «{name}» δεν βρίσκεται πλέον στο έργο. Επιλέξτε ξανά «Επεξεργασία στο AI WorkDeck».",
+  "panel.m.err.tool": "Το AI WorkDeck δεν μπόρεσε να επεξεργαστεί το αρχείο: {reason}",
+  "panel.m.fr.calNoProjects": "Δεν έχετε έργο στο οποίο να μπορεί να γίνει προσθήκη. Δημιουργήστε ένα στο AI WorkDeck και επιστρέψτε.",
+  "panel.m.import.none": "Δεν υπάρχουν ακόμη αρχεία Word ή κειμένου σε αυτό το έργο. Επιλέξτε «Επεξεργασία στο AI WorkDeck» και το έγγραφο θα τοποθετηθεί στο έργο.",
+  "panel.m.save.desc": "Διαβάζει το «{name}» όπως το επεξεργαστήκατε στο AI WorkDeck και το αποθηκεύει ως έκδοση {n} με το όνομά σας. Ο πελάτης το βλέπει στη συνομιλία του.",
+  "panel.m.toast.opened": "Άνοιξε στο AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/en-US": {
+  "panel.connect.desc": "Enter the portal token from your intake service once. AI WorkDeck keeps it securely; it is never shown in this panel.",
+  "panel.error.upgrade": "This version of AI WorkDeck doesn't support plugin connections yet. Please update the app.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Edit in AI WorkDeck",
+  "panel.m.awd.accept.desc": "Once you accept and file the matter, AI WorkDeck creates its matter project. The document goes into that project and opens in AI WorkDeck's editor.",
+  "panel.m.awd.editing": "Editing in AI WorkDeck: {name}. When you're done, choose Save as new version.",
+  "panel.m.awd.pending.desc": "The filing is waiting for conflict clearance. Once it clears, the matter project is created and you can edit the document in AI WorkDeck.",
+  "panel.m.call.desc": "Adds the call to this project's calendar in AI WorkDeck and tells the client the time.",
+  "panel.m.conflict.unavailable": "Your firm's conflict records are not available in this AI WorkDeck (law-firm management is not set up). Run the check in the firm's usual system, then tick the box when marking the version reviewed.",
+  "panel.m.err.gone": "“{name}” is no longer in the project. Choose Edit in AI WorkDeck again.",
+  "panel.m.err.tool": "AI WorkDeck could not handle the file: {reason}",
+  "panel.m.fr.calNoProjects": "You have no project you can add to. Create one in AI WorkDeck, then come back.",
+  "panel.m.import.none": "No Word or text files in this project yet. Choose Edit in AI WorkDeck and the document is put into the project.",
+  "panel.m.save.desc": "Reads “{name}” as you edited it in AI WorkDeck and saves it as version {n} under your name. The client sees it in their conversation.",
+  "panel.m.toast.opened": "Opened in AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/es-ES": {
+  "panel.connect.desc": "Introduzca una sola vez el token del portal de su servicio de admisión. AI WorkDeck lo guarda de forma segura y nunca se muestra en este panel.",
+  "panel.error.upgrade": "Esta versión de AI WorkDeck aún no admite conexiones de plugins. Actualice la aplicación.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Editar en AI WorkDeck",
+  "panel.m.awd.accept.desc": "Cuando acepte el asunto y abra el expediente, AI WorkDeck creará su proyecto. El documento se incorporará a ese proyecto y se abrirá en el editor de AI WorkDeck.",
+  "panel.m.awd.editing": "Editando en AI WorkDeck: {name}. Cuando termine, elija Guardar como nueva versión.",
+  "panel.m.awd.pending.desc": "La apertura del expediente está pendiente de la autorización de conflictos. Una vez autorizada, se creará el proyecto del asunto y podrá editar el documento en AI WorkDeck.",
+  "panel.m.call.desc": "Añade la llamada al calendario de este proyecto en AI WorkDeck e informa al cliente de la hora.",
+  "panel.m.conflict.unavailable": "Los registros de conflictos de su despacho no están disponibles en este AI WorkDeck (la gestión de despacho no está configurada). Realice la verificación en el sistema habitual del despacho y marque la casilla al marcarla como revisada.",
+  "panel.m.err.gone": "«{name}» ya no está en el proyecto. Elija de nuevo Editar en AI WorkDeck.",
+  "panel.m.err.tool": "AI WorkDeck no ha podido procesar el archivo: {reason}",
+  "panel.m.fr.calNoProjects": "No tiene ningún proyecto al que añadir la llamada. Cree uno en AI WorkDeck y vuelva aquí.",
+  "panel.m.import.none": "Aún no hay archivos de Word ni de texto en este proyecto. Elija Editar en AI WorkDeck y el documento se incorporará al proyecto.",
+  "panel.m.save.desc": "Lee «{name}» tal como lo ha editado en AI WorkDeck y lo guarda como versión {n} a su nombre. El cliente la verá en su conversación.",
+  "panel.m.toast.opened": "Abierto en AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/fr-FR": {
+  "panel.connect.desc": "Saisissez une seule fois le jeton de portail de votre service d'accueil. AI WorkDeck le conserve en lieu sûr ; il n'est jamais affiché dans ce panneau.",
+  "panel.error.upgrade": "Cette version d'AI WorkDeck ne prend pas encore en charge les connexions de plugins. Veuillez mettre à jour l'application.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Modifier dans AI WorkDeck",
+  "panel.m.awd.accept.desc": "Une fois le dossier accepté et ouvert, AI WorkDeck crée son projet. Le document est placé dans ce projet et s'ouvre dans l'éditeur d'AI WorkDeck.",
+  "panel.m.awd.editing": "Modification dans AI WorkDeck : {name}. Lorsque vous avez terminé, choisissez Enregistrer comme nouvelle version.",
+  "panel.m.awd.pending.desc": "L'ouverture du dossier attend la validation des conflits. Une fois celle-ci obtenue, le projet est créé et vous pouvez modifier le document dans AI WorkDeck.",
+  "panel.m.call.desc": "Ajoute l'appel au calendrier de ce projet dans AI WorkDeck et communique l'horaire au client.",
+  "panel.m.conflict.unavailable": "Les registres de conflits de votre cabinet ne sont pas disponibles dans cet AI WorkDeck (la gestion de cabinet n'est pas configurée). Effectuez la vérification dans le système habituel du cabinet, puis cochez la case en la marquant comme relue.",
+  "panel.m.err.gone": "« {name} » n'est plus dans le projet. Choisissez à nouveau Modifier dans AI WorkDeck.",
+  "panel.m.err.tool": "AI WorkDeck n'a pas pu traiter le fichier : {reason}",
+  "panel.m.fr.calNoProjects": "Vous n'avez aucun projet auquel ajouter l'appel. Créez-en un dans AI WorkDeck, puis revenez ici.",
+  "panel.m.import.none": "Aucun fichier Word ou texte dans ce projet pour l'instant. Choisissez Modifier dans AI WorkDeck : le document est placé dans le projet.",
+  "panel.m.save.desc": "Lit « {name} » tel que vous l'avez modifié dans AI WorkDeck et l'enregistre comme version {n} sous votre nom. Le client la voit dans sa conversation.",
+  "panel.m.toast.opened": "Ouvert dans AI WorkDeck : {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/hi-IN": {
+  "panel.connect.desc": "अपनी इनटेक सेवा का पोर्टल टोकन एक बार दर्ज करें। AI WorkDeck इसे सुरक्षित रखता है; यह इस पैनल में कभी नहीं दिखाया जाता।",
+  "panel.error.upgrade": "AI WorkDeck का यह संस्करण अभी प्लगइन कनेक्शन को सपोर्ट नहीं करता। कृपया ऐप अपडेट करें।",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "AI WorkDeck में संपादित करें",
+  "panel.m.awd.accept.desc": "मामला स्वीकार करके दर्ज करने के बाद AI WorkDeck उसका मामला-प्रोजेक्ट बनाता है। दस्तावेज़ उसी प्रोजेक्ट में जाता है और AI WorkDeck के एडिटर में खुलता है।",
+  "panel.m.awd.editing": "AI WorkDeck में संपादन जारी: {name}। पूरा होने पर नए संस्करण के रूप में सहेजें चुनें।",
+  "panel.m.awd.pending.desc": "दर्ज करने की प्रक्रिया टकराव की मंज़ूरी की प्रतीक्षा में है। मंज़ूरी मिलते ही मामले का प्रोजेक्ट बन जाएगा और आप AI WorkDeck में दस्तावेज़ संपादित कर सकेंगे।",
+  "panel.m.call.desc": "कॉल को AI WorkDeck में इस प्रोजेक्ट के कैलेंडर में जोड़ता है और क्लाइंट को समय बताता है।",
+  "panel.m.conflict.unavailable": "आपकी फ़र्म के टकराव संबंधी रिकॉर्ड इस AI WorkDeck में उपलब्ध नहीं हैं (लॉ-फ़र्म प्रबंधन सेट अप नहीं है)। जाँच फ़र्म की सामान्य प्रणाली में करें, फिर समीक्षित चिह्नित करते समय बॉक्स पर टिक करें।",
+  "panel.m.err.gone": "“{name}” अब प्रोजेक्ट में नहीं है। कृपया AI WorkDeck में संपादित करें फिर से चुनें।",
+  "panel.m.err.tool": "AI WorkDeck इस फ़ाइल को संभाल नहीं सका: {reason}",
+  "panel.m.fr.calNoProjects": "आपके पास ऐसा कोई प्रोजेक्ट नहीं है जिसमें जोड़ा जा सके। AI WorkDeck में एक प्रोजेक्ट बनाएँ, फिर वापस आएँ।",
+  "panel.m.import.none": "इस प्रोजेक्ट में अभी कोई Word या टेक्स्ट फ़ाइल नहीं है। AI WorkDeck में संपादित करें चुनें, दस्तावेज़ प्रोजेक्ट में रख दिया जाएगा।",
+  "panel.m.save.desc": "AI WorkDeck में आपके द्वारा संपादित “{name}” को पढ़कर आपके नाम से संस्करण {n} के रूप में सहेजता है। क्लाइंट उसे अपनी बातचीत में देखता है।",
+  "panel.m.toast.opened": "AI WorkDeck में खोला गया: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/id-ID": {
+  "panel.connect.desc": "Masukkan token portal dari layanan penerimaan Anda satu kali. AI WorkDeck menyimpannya dengan aman dan token tidak pernah ditampilkan di panel ini.",
+  "panel.error.upgrade": "AI WorkDeck versi ini belum mendukung koneksi plugin. Harap perbarui aplikasi.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Sunting di AI WorkDeck",
+  "panel.m.awd.accept.desc": "Setelah Anda menerima dan mendaftarkan perkara, AI WorkDeck membuat proyek perkaranya. Dokumen dimasukkan ke proyek tersebut dan dibuka di editor AI WorkDeck.",
+  "panel.m.awd.editing": "Menyunting di AI WorkDeck: {name}. Setelah selesai, pilih Simpan sebagai versi baru.",
+  "panel.m.awd.pending.desc": "Pendaftaran masih menunggu persetujuan benturan kepentingan. Setelah disetujui, proyek perkara dibuat dan Anda dapat menyunting dokumen di AI WorkDeck.",
+  "panel.m.call.desc": "Menambahkan panggilan ke kalender proyek ini di AI WorkDeck dan memberi tahu klien waktunya.",
+  "panel.m.conflict.unavailable": "Catatan benturan kepentingan firma Anda tidak tersedia di AI WorkDeck ini (manajemen firma hukum belum diatur). Lakukan pemeriksaan di sistem yang biasa digunakan firma, lalu centang kotaknya saat menandai sudah ditinjau.",
+  "panel.m.err.gone": "“{name}” sudah tidak ada di proyek. Pilih Sunting di AI WorkDeck lagi.",
+  "panel.m.err.tool": "AI WorkDeck tidak dapat memproses file: {reason}",
+  "panel.m.fr.calNoProjects": "Anda belum memiliki proyek yang dapat ditambahi. Buat satu di AI WorkDeck, lalu kembali ke sini.",
+  "panel.m.import.none": "Belum ada file Word atau teks di proyek ini. Pilih Sunting di AI WorkDeck, maka dokumen akan dimasukkan ke proyek.",
+  "panel.m.save.desc": "Membaca “{name}” sesuai hasil suntingan Anda di AI WorkDeck dan menyimpannya sebagai versi {n} atas nama Anda. Klien melihatnya dalam percakapan mereka.",
+  "panel.m.toast.opened": "Dibuka di AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/it-IT": {
+  "panel.connect.desc": "Inserisci una sola volta il token del portale del tuo servizio di accoglienza. AI WorkDeck lo conserva in modo sicuro; non viene mai mostrato in questo pannello.",
+  "panel.error.upgrade": "Questa versione di AI WorkDeck non supporta ancora le connessioni dei plugin. Aggiorna l'app.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Modifica in AI WorkDeck",
+  "panel.m.awd.accept.desc": "Dopo aver accettato e aperto la pratica, AI WorkDeck ne crea il progetto. Il documento viene inserito in quel progetto e si apre nell'editor di AI WorkDeck.",
+  "panel.m.awd.editing": "Modifica in corso in AI WorkDeck: {name}. Al termine, scegli Salva come nuova versione.",
+  "panel.m.awd.pending.desc": "L'apertura è in attesa del via libera sui conflitti. Una volta ottenuto, il progetto della pratica viene creato e potrai modificare il documento in AI WorkDeck.",
+  "panel.m.call.desc": "Aggiunge la call al calendario di questo progetto in AI WorkDeck e comunica l'orario al cliente.",
+  "panel.m.conflict.unavailable": "I registri dei conflitti del tuo studio non sono disponibili in questo AI WorkDeck (la gestione dello studio legale non è configurata). Esegui la verifica nel sistema abituale dello studio, quindi spunta la casella quando la segni come rivista.",
+  "panel.m.err.gone": "“{name}” non è più nel progetto. Scegli di nuovo Modifica in AI WorkDeck.",
+  "panel.m.err.tool": "AI WorkDeck non ha potuto elaborare il file: {reason}",
+  "panel.m.fr.calNoProjects": "Non hai nessun progetto a cui aggiungere la chiamata. Creane uno in AI WorkDeck, poi torna qui.",
+  "panel.m.import.none": "Nessun file Word o di testo in questo progetto. Scegli Modifica in AI WorkDeck e il documento verrà inserito nel progetto.",
+  "panel.m.save.desc": "Legge “{name}” così come l'hai modificato in AI WorkDeck e lo salva come versione {n} a tuo nome. Il cliente la vede nella propria conversazione.",
+  "panel.m.toast.opened": "Aperto in AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/ja-JP": {
+  "panel.connect.desc": "受付サービスのポータルトークンを一度だけ入力してください。トークンは AI WorkDeck が安全に保管し、このパネルには表示されません。",
+  "panel.error.upgrade": "このバージョンの AI WorkDeck はプラグイン接続にまだ対応していません。アプリを更新してください。",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "AI WorkDeck で編集",
+  "panel.m.awd.accept.desc": "案件を受任して登録すると、AI WorkDeck が案件プロジェクトを作成します。書類はそのプロジェクトに配置され、AI WorkDeck のエディタで開きます。",
+  "panel.m.awd.editing": "AI WorkDeck で編集中：{name}。編集が終わったら「新しい版として保存」を選択してください。",
+  "panel.m.awd.pending.desc": "登録は利益相反のクリアランス待ちです。クリアされると案件プロジェクトが作成され、AI WorkDeck で書類を編集できます。",
+  "panel.m.call.desc": "AI WorkDeck のこのプロジェクトのカレンダーに通話を追加し、クライアントに日時を連絡します。",
+  "panel.m.conflict.unavailable": "この AI WorkDeck では法律事務所管理が設定されていないため、事務所の利益相反記録を参照できません。事務所で通常使用しているシステムでチェックを行い、レビュー済みにする際にチェックボックスをオンにしてください。",
+  "panel.m.err.gone": "「{name}」はプロジェクト内に見つかりません。もう一度「AI WorkDeck で編集」を選択してください。",
+  "panel.m.err.tool": "AI WorkDeck でファイルを処理できませんでした：{reason}",
+  "panel.m.fr.calNoProjects": "追加先にできるプロジェクトがありません。AI WorkDeck でプロジェクトを作成してから、こちらに戻ってください。",
+  "panel.m.import.none": "このプロジェクトには Word またはテキストファイルがまだありません。「AI WorkDeck で編集」を選ぶと、書類がプロジェクトに配置されます。",
+  "panel.m.save.desc": "AI WorkDeck で編集した「{name}」を読み込み、あなたの名前で第{n}版として保存します。クライアントには会話内に表示されます。",
+  "panel.m.toast.opened": "AI WorkDeck で開きました：{name}",
+  "plugin.author": "AI WorkDeck",
+  "plugin.description": "提携弁護士向けの Summit Legal 案件広場と専用デスク：月額・四半期の前払いパスを購入すると、匿名化された案件概要とリスク指摘を閲覧し、1件あたり最大3名まで見積提案を送信できます。クライアントが1名を選定すると連絡先と草案が解禁され、AI WorkDeck 上で修正・協議でき、最終判断はクライアントが行います（手数料0％）。シリコンバレーに対応。"
+ },
+ "aifirm-partner/ko-KR": {
+  "panel.connect.desc": "접수 서비스의 포털 토큰을 한 번만 입력하세요. AI WorkDeck이 안전하게 보관하며 이 패널에는 표시되지 않습니다.",
+  "panel.error.upgrade": "이 버전의 AI WorkDeck은 아직 플러그인 연결을 지원하지 않습니다. 앱을 업데이트해 주세요.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "AI WorkDeck에서 편집",
+  "panel.m.awd.accept.desc": "사건을 수임하고 등록하면 AI WorkDeck이 사건 프로젝트를 생성합니다. 문서가 해당 프로젝트에 추가되며 AI WorkDeck 편집기에서 열립니다.",
+  "panel.m.awd.editing": "AI WorkDeck에서 편집 중: {name}. 완료되면 새 버전으로 저장을 선택하세요.",
+  "panel.m.awd.pending.desc": "등록이 이해상충 승인을 기다리고 있습니다. 승인되면 사건 프로젝트가 생성되며 AI WorkDeck에서 문서를 편집할 수 있습니다.",
+  "panel.m.call.desc": "AI WorkDeck의 이 프로젝트 캘린더에 통화를 추가하고 고객에게 시간을 알립니다.",
+  "panel.m.conflict.unavailable": "이 AI WorkDeck에서는 소속 로펌의 이해상충 기록을 이용할 수 없습니다(로펌 관리가 설정되지 않음). 로펌에서 사용하는 시스템에서 확인한 후, 검토 완료로 표시할 때 확인란에 체크하세요.",
+  "panel.m.err.gone": "“{name}”이(가) 더 이상 프로젝트에 없습니다. AI WorkDeck에서 편집을 다시 선택하세요.",
+  "panel.m.err.tool": "AI WorkDeck이 파일을 처리할 수 없습니다: {reason}",
+  "panel.m.fr.calNoProjects": "추가할 수 있는 프로젝트가 없습니다. AI WorkDeck에서 프로젝트를 만든 뒤 다시 돌아와 주세요.",
+  "panel.m.import.none": "이 프로젝트에 Word 또는 텍스트 파일이 아직 없습니다. AI WorkDeck에서 편집을 선택하면 문서가 프로젝트에 추가됩니다.",
+  "panel.m.save.desc": "AI WorkDeck에서 편집한 “{name}”을(를) 읽어 변호사님 명의로 버전 {n}(으)로 저장합니다. 고객은 대화에서 이를 확인할 수 있습니다.",
+  "panel.m.toast.opened": "AI WorkDeck에서 열었습니다: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/ms-MY": {
+  "panel.connect.desc": "Masukkan token portal daripada perkhidmatan pengambilan anda sekali sahaja. AI WorkDeck menyimpannya dengan selamat; token tidak dipaparkan dalam panel ini.",
+  "panel.error.upgrade": "Versi AI WorkDeck ini belum menyokong sambungan pemalam. Sila kemas kini aplikasi.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Sunting dalam AI WorkDeck",
+  "panel.m.awd.accept.desc": "Setelah anda menerima dan memfailkan perkara, AI WorkDeck mencipta projek perkaranya. Dokumen dimasukkan ke dalam projek itu dan dibuka dalam penyunting AI WorkDeck.",
+  "panel.m.awd.editing": "Sedang menyunting dalam AI WorkDeck: {name}. Setelah siap, pilih Simpan sebagai versi baharu.",
+  "panel.m.awd.pending.desc": "Pemfailan sedang menunggu kelulusan konflik. Setelah diluluskan, projek perkara dicipta dan anda boleh menyunting dokumen dalam AI WorkDeck.",
+  "panel.m.call.desc": "Menambah panggilan ke kalendar projek ini dalam AI WorkDeck dan memberitahu klien masanya.",
+  "panel.m.conflict.unavailable": "Rekod konflik firma anda tidak tersedia dalam AI WorkDeck ini (pengurusan firma guaman belum disediakan). Jalankan semakan dalam sistem biasa firma, kemudian tandakan kotak semasa menandakannya sudah disemak.",
+  "panel.m.err.gone": "“{name}” tiada lagi dalam projek. Pilih Sunting dalam AI WorkDeck sekali lagi.",
+  "panel.m.err.tool": "AI WorkDeck tidak dapat mengendalikan fail itu: {reason}",
+  "panel.m.fr.calNoProjects": "Anda tidak mempunyai projek yang boleh ditambah. Cipta satu dalam AI WorkDeck, kemudian kembali ke sini.",
+  "panel.m.import.none": "Belum ada fail Word atau teks dalam projek ini. Pilih Sunting dalam AI WorkDeck dan dokumen akan diletakkan dalam projek.",
+  "panel.m.save.desc": "Membaca “{name}” seperti yang anda sunting dalam AI WorkDeck dan menyimpannya sebagai versi {n} atas nama anda. Klien melihatnya dalam perbualan mereka.",
+  "panel.m.toast.opened": "Dibuka dalam AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/nl-NL": {
+  "panel.connect.desc": "Voer eenmalig het portaltoken van uw intakeservice in. AI WorkDeck bewaart het veilig; het wordt nooit in dit paneel getoond.",
+  "panel.error.upgrade": "Deze versie van AI WorkDeck ondersteunt plug-inkoppelingen nog niet. Werk de app bij.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Bewerken in AI WorkDeck",
+  "panel.m.awd.accept.desc": "Zodra u de zaak accepteert en opent, maakt AI WorkDeck het zaakproject aan. Het document komt in dat project en opent in de editor van AI WorkDeck.",
+  "panel.m.awd.editing": "Bewerken in AI WorkDeck: {name}. Kies Opslaan als nieuwe versie als u klaar bent.",
+  "panel.m.awd.pending.desc": "Het openen van de zaak wacht op vrijgave van de conflictcheck. Zodra die is vrijgegeven, wordt het zaakproject aangemaakt en kunt u het document bewerken in AI WorkDeck.",
+  "panel.m.call.desc": "Zet het gesprek in de projectagenda in AI WorkDeck en laat de cliënt het tijdstip weten.",
+  "panel.m.conflict.unavailable": "De conflictgegevens van uw kantoor zijn niet beschikbaar in deze AI WorkDeck (kantoorbeheer is niet ingesteld). Voer de check uit in het gebruikelijke systeem van het kantoor en vink het vakje aan bij het markeren als beoordeeld.",
+  "panel.m.err.gone": "“{name}” staat niet meer in het project. Kies opnieuw Bewerken in AI WorkDeck.",
+  "panel.m.err.tool": "AI WorkDeck kon het bestand niet verwerken: {reason}",
+  "panel.m.fr.calNoProjects": "U hebt geen project waaraan het gesprek kan worden toegevoegd. Maak er een aan in AI WorkDeck en kom dan terug.",
+  "panel.m.import.none": "Nog geen Word- of tekstbestanden in dit project. Kies Bewerken in AI WorkDeck en het document wordt in het project geplaatst.",
+  "panel.m.save.desc": "Leest “{name}” zoals u het in AI WorkDeck hebt bewerkt en slaat het onder uw naam op als versie {n}. De cliënt ziet die in het gesprek.",
+  "panel.m.toast.opened": "Geopend in AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/pt-BR": {
+  "panel.connect.desc": "Informe uma única vez o token do portal do seu serviço de atendimento. O AI WorkDeck o guarda com segurança; ele nunca é exibido neste painel.",
+  "panel.error.upgrade": "Esta versão do AI WorkDeck ainda não oferece suporte a conexões de plugins. Atualize o aplicativo.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Editar no AI WorkDeck",
+  "panel.m.awd.accept.desc": "Depois que você aceitar e registrar o caso, o AI WorkDeck cria o projeto do caso. O documento vai para esse projeto e abre no editor do AI WorkDeck.",
+  "panel.m.awd.editing": "Editando no AI WorkDeck: {name}. Ao terminar, escolha Salvar como nova versão.",
+  "panel.m.awd.pending.desc": "O registro aguarda a liberação de conflitos. Assim que for liberado, o projeto do caso é criado e você poderá editar o documento no AI WorkDeck.",
+  "panel.m.call.desc": "Adiciona a chamada ao calendário deste projeto no AI WorkDeck e informa o horário ao cliente.",
+  "panel.m.conflict.unavailable": "Os registros de conflitos do seu escritório não estão disponíveis neste AI WorkDeck (a gestão de escritório de advocacia não está configurada). Faça a verificação no sistema habitual do escritório e marque a caixa ao marcá-la como revisada.",
+  "panel.m.err.gone": "“{name}” não está mais no projeto. Escolha Editar no AI WorkDeck novamente.",
+  "panel.m.err.tool": "O AI WorkDeck não conseguiu processar o arquivo: {reason}",
+  "panel.m.fr.calNoProjects": "Você não tem nenhum projeto ao qual adicionar. Crie um no AI WorkDeck e volte aqui.",
+  "panel.m.import.none": "Ainda não há arquivos Word ou de texto neste projeto. Escolha Editar no AI WorkDeck e o documento será colocado no projeto.",
+  "panel.m.save.desc": "Lê “{name}” como você o editou no AI WorkDeck e o salva como versão {n} em seu nome. O cliente a vê na conversa.",
+  "panel.m.toast.opened": "Aberto no AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/ru-RU": {
+  "panel.connect.desc": "Один раз введите токен портала из вашего сервиса приёма обращений. AI WorkDeck хранит его в защищённом виде и никогда не показывает в этой панели.",
+  "panel.error.upgrade": "Эта версия AI WorkDeck пока не поддерживает подключение плагинов. Обновите приложение.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Редактировать в AI WorkDeck",
+  "panel.m.awd.accept.desc": "После принятия и открытия дела AI WorkDeck создаст проект дела. Документ попадёт в этот проект и откроется в редакторе AI WorkDeck.",
+  "panel.m.awd.editing": "Редактируется в AI WorkDeck: {name}. Закончив, выберите «Сохранить как новую версию».",
+  "panel.m.awd.pending.desc": "Открытие дела ожидает разрешения по конфликтам интересов. После разрешения проект дела будет создан, и вы сможете редактировать документ в AI WorkDeck.",
+  "panel.m.call.desc": "Добавляет звонок в календарь этого проекта в AI WorkDeck и сообщает клиенту время.",
+  "panel.m.conflict.unavailable": "Записи фирмы о конфликтах недоступны в этом AI WorkDeck (управление юридической фирмой не настроено). Выполните проверку в привычной системе вашей фирмы, затем отметьте флажок при отметке о проверке.",
+  "panel.m.err.gone": "«{name}» больше нет в проекте. Снова выберите «Редактировать в AI WorkDeck».",
+  "panel.m.err.tool": "AI WorkDeck не смог обработать файл: {reason}",
+  "panel.m.fr.calNoProjects": "У вас нет проекта, в который можно добавить звонок. Создайте проект в AI WorkDeck и вернитесь сюда.",
+  "panel.m.import.none": "В этом проекте пока нет файлов Word или текстовых файлов. Выберите «Редактировать в AI WorkDeck», и документ будет помещён в проект.",
+  "panel.m.save.desc": "Считывает «{name}» в том виде, как вы отредактировали его в AI WorkDeck, и сохраняет как версию {n} от вашего имени. Клиент увидит её в своей переписке.",
+  "panel.m.toast.opened": "Открыто в AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/th-TH": {
+  "panel.connect.desc": "ป้อนโทเคนพอร์ทัลจากบริการรับเรื่องของคุณเพียงครั้งเดียว AI WorkDeck จะเก็บไว้อย่างปลอดภัยและจะไม่แสดงในแผงนี้",
+  "panel.error.upgrade": "AI WorkDeck เวอร์ชันนี้ยังไม่รองรับการเชื่อมต่อปลั๊กอิน โปรดอัปเดตแอป",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "แก้ไขใน AI WorkDeck",
+  "panel.m.awd.accept.desc": "เมื่อคุณรับงานและเปิดแฟ้ม AI WorkDeck จะสร้างโปรเจกต์งานให้ เอกสารจะเข้าไปอยู่ในโปรเจกต์นั้นและเปิดในตัวแก้ไขของ AI WorkDeck",
+  "panel.m.awd.editing": "กำลังแก้ไขใน AI WorkDeck: {name} เมื่อเสร็จแล้วให้เลือก บันทึกเป็นฉบับใหม่",
+  "panel.m.awd.pending.desc": "การเปิดแฟ้มกำลังรอผ่านการตรวจผลประโยชน์ทับซ้อน เมื่อผ่านแล้วจะสร้างโปรเจกต์งาน และคุณจะแก้ไขเอกสารใน AI WorkDeck ได้",
+  "panel.m.call.desc": "เพิ่มสายนี้ลงปฏิทินของโปรเจกต์นี้ใน AI WorkDeck และแจ้งเวลาให้ลูกค้าทราบ",
+  "panel.m.conflict.unavailable": "ไม่สามารถเข้าถึงบันทึกผลประโยชน์ทับซ้อนของสำนักงานใน AI WorkDeck นี้ได้ (ยังไม่ได้ตั้งค่าการจัดการสำนักงานกฎหมาย) โปรดตรวจสอบในระบบที่สำนักงานใช้ตามปกติ แล้วทำเครื่องหมายในช่องยืนยันเมื่อทำเครื่องหมายว่าตรวจทานแล้ว",
+  "panel.m.err.gone": "ไม่พบ “{name}” ในโปรเจกต์แล้ว โปรดเลือก แก้ไขใน AI WorkDeck อีกครั้ง",
+  "panel.m.err.tool": "AI WorkDeck ไม่สามารถจัดการไฟล์ได้: {reason}",
+  "panel.m.fr.calNoProjects": "คุณยังไม่มีโปรเจกต์ที่เพิ่มรายการได้ โปรดสร้างโปรเจกต์ใน AI WorkDeck แล้วกลับมาที่นี่",
+  "panel.m.import.none": "ยังไม่มีไฟล์ Word หรือไฟล์ข้อความในโปรเจกต์นี้ เลือก แก้ไขใน AI WorkDeck แล้วเอกสารจะถูกนำเข้าโปรเจกต์",
+  "panel.m.save.desc": "อ่าน “{name}” ตามที่คุณแก้ไขใน AI WorkDeck และบันทึกเป็นฉบับที่ {n} ภายใต้ชื่อของคุณ ลูกค้าจะเห็นในบทสนทนา",
+  "panel.m.toast.opened": "เปิดใน AI WorkDeck แล้ว: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/tr-TR": {
+  "panel.connect.desc": "Kabul hizmetinizin portal belirtecini bir kez girin. AI WorkDeck onu güvenli biçimde saklar; bu panelde asla gösterilmez.",
+  "panel.error.upgrade": "Bu AI WorkDeck sürümü henüz eklenti bağlantılarını desteklemiyor. Lütfen uygulamayı güncelleyin.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "AI WorkDeck'te düzenle",
+  "panel.m.awd.accept.desc": "Dosyayı kabul edip açtığınızda AI WorkDeck dosya projesini oluşturur. Belge bu projeye girer ve AI WorkDeck düzenleyicisinde açılır.",
+  "panel.m.awd.editing": "AI WorkDeck'te düzenleniyor: {name}. İşiniz bitince Yeni sürüm olarak kaydet'i seçin.",
+  "panel.m.awd.pending.desc": "Dosya açılışı çıkar çatışması onayını bekliyor. Onaylandığında dosya projesi oluşturulur ve belgeyi AI WorkDeck'te düzenleyebilirsiniz.",
+  "panel.m.call.desc": "Görüşmeyi AI WorkDeck'teki bu projenin takvimine ekler ve saati müşteriye bildirir.",
+  "panel.m.conflict.unavailable": "Büronuzun çatışma kayıtlarına bu AI WorkDeck'ten erişilemiyor (hukuk bürosu yönetimi kurulu değil). Kontrolü büronuzun olağan sisteminde yapın, ardından incelendi olarak işaretlerken kutuyu işaretleyin.",
+  "panel.m.err.gone": "“{name}” artık projede yok. Lütfen AI WorkDeck'te Düzenle'yi yeniden seçin.",
+  "panel.m.err.tool": "AI WorkDeck dosyayı işleyemedi: {reason}",
+  "panel.m.fr.calNoProjects": "Ekleme yapabileceğiniz bir projeniz yok. AI WorkDeck'te bir proje oluşturun ve buraya dönün.",
+  "panel.m.import.none": "Bu projede henüz Word veya metin dosyası yok. AI WorkDeck'te Düzenle'yi seçin; belge projeye eklenir.",
+  "panel.m.save.desc": "AI WorkDeck'te düzenlediğiniz “{name}” dosyasını okur ve sizin adınızla {n}. sürüm olarak kaydeder. Müşteri bunu yazışmasında görür.",
+  "panel.m.toast.opened": "AI WorkDeck'te açıldı: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/vi-VN": {
+  "panel.connect.desc": "Nhập mã thông báo cổng (portal token) của dịch vụ tiếp nhận một lần duy nhất. AI WorkDeck lưu giữ an toàn và không bao giờ hiển thị mã này trong bảng điều khiển.",
+  "panel.error.upgrade": "Phiên bản AI WorkDeck này chưa hỗ trợ kết nối plugin. Vui lòng cập nhật ứng dụng.",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "Sửa trong AI WorkDeck",
+  "panel.m.awd.accept.desc": "Sau khi bạn tiếp nhận và lập hồ sơ vụ việc, AI WorkDeck sẽ tạo dự án vụ việc. Tài liệu được đưa vào dự án đó và mở trong trình soạn thảo của AI WorkDeck.",
+  "panel.m.awd.editing": "Đang sửa trong AI WorkDeck: {name}. Khi xong, hãy chọn Lưu thành phiên bản mới.",
+  "panel.m.awd.pending.desc": "Hồ sơ đang chờ thông qua kiểm tra xung đột lợi ích. Khi được thông qua, dự án vụ việc sẽ được tạo và bạn có thể sửa tài liệu trong AI WorkDeck.",
+  "panel.m.call.desc": "Thêm cuộc gọi vào lịch của dự án này trong AI WorkDeck và thông báo thời gian cho khách hàng.",
+  "panel.m.conflict.unavailable": "Không truy cập được hồ sơ xung đột của hãng luật bạn trong AI WorkDeck này (chưa thiết lập quản lý hãng luật). Hãy kiểm tra trên hệ thống thường dùng của hãng, sau đó đánh dấu vào ô xác nhận khi đánh dấu đã rà soát.",
+  "panel.m.err.gone": "“{name}” không còn trong dự án. Hãy chọn lại Sửa trong AI WorkDeck.",
+  "panel.m.err.tool": "AI WorkDeck không xử lý được tệp: {reason}",
+  "panel.m.fr.calNoProjects": "Bạn chưa có dự án nào để thêm vào. Hãy tạo một dự án trong AI WorkDeck rồi quay lại đây.",
+  "panel.m.import.none": "Dự án này chưa có tệp Word hoặc văn bản nào. Hãy chọn Sửa trong AI WorkDeck để đưa tài liệu vào dự án.",
+  "panel.m.save.desc": "Đọc “{name}” như bạn đã chỉnh sửa trong AI WorkDeck và lưu thành phiên bản {n} dưới tên của bạn. Khách hàng sẽ thấy phiên bản này trong cuộc trao đổi.",
+  "panel.m.toast.opened": "Đã mở trong AI WorkDeck: {name}",
+  "plugin.author": "AI WorkDeck"
+ },
+ "aifirm-partner/zh-CN": {
+  "panel.connect.desc": "首次使用时，请填入接待服务的门户令牌。令牌由 AI WorkDeck 安全保管，不会在本面板中显示。",
+  "panel.error.upgrade": "当前版本的 AI WorkDeck 尚不支持插件连接，请升级应用。",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "在 AI WorkDeck 中编辑",
+  "panel.m.awd.accept.desc": "接收并立案后，AI WorkDeck 会为本案创建案卷。文件放进案卷，在 AI WorkDeck 的编辑器中修改。",
+  "panel.m.awd.editing": "正在 AI WorkDeck 中编辑：{name}。改完后点「保存为新版本」。",
+  "panel.m.awd.pending.desc": "立案还在等待利益冲突放行。放行后案卷创建，即可在 AI WorkDeck 中编辑文件。",
+  "panel.m.call.desc": "在 AI WorkDeck 本项目日历中加入这次通话，并把时间告知客户。",
+  "panel.m.conflict.unavailable": "本 AI WorkDeck 未启用律所管理，无法读取您所在律所的冲突记录。请在您所在律所常用系统中完成检索，并在标记审阅时勾选确认。",
+  "panel.m.err.gone": "案卷中找不到「{name}」。请再点一次「在 AI WorkDeck 中编辑」。",
+  "panel.m.err.tool": "AI WorkDeck 无法处理该文件：{reason}",
+  "panel.m.fr.calNoProjects": "您还没有可写入的项目。请先在 AI WorkDeck 中新建一个项目。",
+  "panel.m.import.none": "本项目中还没有 Word 或文本文件。先点「在 AI WorkDeck 中编辑」，文件会放进项目。",
+  "panel.m.save.desc": "读取您在 AI WorkDeck 中修改的「{name}」，以您的名义保存为第 {n} 版。客户会在对话中看到。",
+  "panel.m.toast.opened": "已在 AI WorkDeck 中打开：{name}",
+  "plugin.author": "AI WorkDeck",
+  "plugin.description": "合作执业律师接入 Summit Legal 案源广场与专属工作台：订阅月卡或季卡后即可查看去标识化客户需求与风险提示，最多 3 位订阅律师报价响应，客户选定 1 位后解锁完整联系方式与草稿文件并在 AI WorkDeck 中修改、与客户沟通，最终由客户决定（平台 0% 抽成）。优先覆盖硅谷。"
+ },
+ "aifirm-partner/zh-TW": {
+  "panel.connect.desc": "首次使用時，請填入接待服務的門戶令牌。令牌由 AI WorkDeck 安全保管，不會在本面板中顯示。",
+  "panel.error.upgrade": "目前版本的 AI WorkDeck 尚不支援外掛連線，請升級應用。",
+  "panel.eyebrow": "AI WorkDeck",
+  "panel.m.action.editInAwd": "在 AI WorkDeck 中編輯",
+  "panel.m.awd.accept.desc": "接收並立案後，AI WorkDeck 會為本案建立案卷。檔案放進案卷，在 AI WorkDeck 的編輯器中修改。",
+  "panel.m.awd.editing": "正在 AI WorkDeck 中編輯：{name}。改完後點「儲存為新版本」。",
+  "panel.m.awd.pending.desc": "立案還在等待利益衝突放行。放行後案卷建立，即可在 AI WorkDeck 中編輯檔案。",
+  "panel.m.call.desc": "在 AI WorkDeck 本專案日曆中加入這次通話，並把時間告知客戶。",
+  "panel.m.conflict.unavailable": "本 AI WorkDeck 未啟用事務所管理，無法讀取您所在事務所的衝突記錄。請在您所在事務所常用系統中完成檢索，並在標記審閱時勾選確認。",
+  "panel.m.err.gone": "案卷中找不到「{name}」。請再點一次「在 AI WorkDeck 中編輯」。",
+  "panel.m.err.tool": "AI WorkDeck 無法處理該檔案：{reason}",
+  "panel.m.fr.calNoProjects": "您還沒有可寫入的專案。請先在 AI WorkDeck 中建立一個專案。",
+  "panel.m.import.none": "本專案中還沒有 Word 或文字檔案。先點「在 AI WorkDeck 中編輯」，檔案會放進專案。",
+  "panel.m.save.desc": "讀取您在 AI WorkDeck 中修改的「{name}」，以您的名義儲存為第 {n} 版。客戶會在對話中看到。",
+  "panel.m.toast.opened": "已在 AI WorkDeck 中開啟：{name}",
+  "plugin.author": "AI WorkDeck",
+  "plugin.description": "合作執業律師接入 Summit Legal 案源廣場與專屬工作台：訂閱月卡或季卡後即可檢視去識別化客戶需求與風險提示，最多 3 位訂閱律師報價回應，客戶選定 1 位後解鎖完整聯絡方式與草稿檔案並在 AI WorkDeck 中修改、與客戶溝通，最終由客戶決定（平台 0% 抽成）。優先覆蓋矽谷。"
+ },
+ "dpia-workbench/ar-SA": {
+  "plugin.author": "AI WorkDeck (المصدر الأصلي: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/de-DE": {
+  "plugin.author": "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/el-GR": {
+  "plugin.author": "AI WorkDeck (Πηγαίος κώδικας: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/en-US": {
+  "plugin.author": "AI WorkDeck (Upstream: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/es-ES": {
+  "plugin.author": "AI WorkDeck (Origen: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/fr-FR": {
+  "plugin.author": "AI WorkDeck (Amont : Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/hi-IN": {
+  "plugin.author": "AI WorkDeck (अपस्ट्रीम: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/id-ID": {
+  "plugin.author": "AI WorkDeck (Hulu: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/it-IT": {
+  "plugin.author": "AI WorkDeck (Origine: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/ja-JP": {
+  "plugin.author": "AI WorkDeck (上流: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/ko-KR": {
+  "plugin.author": "AI WorkDeck (업스트림: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/ms-MY": {
+  "plugin.author": "AI WorkDeck (Huluan: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/nl-NL": {
+  "plugin.author": "AI WorkDeck (Bron: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/pt-BR": {
+  "plugin.author": "AI WorkDeck (Origem: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/ru-RU": {
+  "plugin.author": "AI WorkDeck (Источник: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/th-TH": {
+  "plugin.author": "AI WorkDeck (ต้นทาง: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/tr-TR": {
+  "plugin.author": "AI WorkDeck (Kaynak: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/vi-VN": {
+  "plugin.author": "AI WorkDeck (Nguồn gốc: Zhu Lingfeng / The-Data-Galaxy)"
+ },
+ "dpia-workbench/zh-CN": {
+  "plugin.author": "AI WorkDeck（上游：朱玲凤 / The-Data-Galaxy）"
+ },
+ "dpia-workbench/zh-TW": {
+  "plugin.author": "AI WorkDeck（上游：朱玲鳳 / The-Data-Galaxy）"
+ },
+ "lawfirm-management/ar-SA": {
+  "cloud.intro": "تحفظ هذه الميزات جزءًا من البيانات على خدمة التعاون في AI WorkDeck (أو على خادم الفريق الخاص بمكتبكم) ليتمكن محامو المكتب من العمل معًا عبر أجهزة الكمبيوتر المختلفة. كل ميزة معطلة افتراضيًا، ويفعّلها مسؤول المكتب لكل مكتب على حدة. يؤدي التعطيل إلى إيقاف حفظ بيانات جديدة، ويمكنك اختيار حذف البيانات المحفوظة بالفعل. تبقى مبالغ الأتعاب والفواتير والتحصيلات دائمًا في السجل المحلي ولا تُرفع أبدًا.",
+  "panel.s.001": "إدارة مكتب المحاماة · AI WorkDeck"
+ },
+ "lawfirm-management/de-DE": {
+  "cloud.intro": "Diese Funktionen speichern einen Teil der Daten auf dem AI-WorkDeck-Kollaborationsdienst (oder auf dem eigenen Teamserver Ihrer Kanzlei), damit die Anwälte der Kanzlei rechnerübergreifend zusammenarbeiten können. Jede Funktion ist standardmäßig deaktiviert und wird kanzleiweit von einem Kanzleiadministrator aktiviert. Das Deaktivieren beendet die Speicherung neuer Daten; bereits gespeicherte Daten können Sie auf Wunsch löschen. Honorarbeträge, Rechnungen und Zahlungseingänge bleiben immer im lokalen Hauptbuch und werden nie hochgeladen.",
+  "panel.s.001": "Kanzleimanagement · AI WorkDeck"
+ },
+ "lawfirm-management/el-GR": {
+  "cloud.intro": "Οι λειτουργίες αυτές αποθηκεύουν μέρος των δεδομένων στην υπηρεσία συνεργασίας του AI WorkDeck (ή στον δικό σας διακομιστή ομάδας του γραφείου), ώστε οι δικηγόροι του γραφείου να συνεργάζονται μεταξύ διαφορετικών υπολογιστών. Κάθε λειτουργία είναι απενεργοποιημένη από προεπιλογή και ενεργοποιείται ανά γραφείο από διαχειριστή του γραφείου. Η απενεργοποίηση διακόπτει την αποθήκευση νέων δεδομένων και μπορείτε να επιλέξετε τη διαγραφή όσων έχουν ήδη αποθηκευτεί. Τα ποσά αμοιβών, τα τιμολόγια και οι εισπράξεις παραμένουν πάντα στο τοπικό καθολικό και δεν μεταφορτώνονται ποτέ.",
+  "panel.s.001": "Διαχείριση γραφείου · AI WorkDeck"
+ },
+ "lawfirm-management/en-US": {
+  "cloud.intro": "These features store some data on the AI WorkDeck collaboration service (or your firm's own team server) so the firm's lawyers can work together across computers. Each is off by default and is turned on per firm by a firm administrator. Turning one off stops new data, and you can choose to delete what is already stored for it. Fee amounts, invoices and collections always stay in the local ledger and are never uploaded.",
+  "panel.s.001": "Law Firm Management · AI WorkDeck"
+ },
+ "lawfirm-management/es-ES": {
+  "cloud.intro": "Estas funciones almacenan parte de los datos en el servicio de colaboración de AI WorkDeck (o en el servidor de equipo propio de su despacho) para que los abogados del despacho puedan trabajar juntos desde distintos ordenadores. Cada una está desactivada por defecto y la activa, para cada despacho, un administrador del despacho. Al desactivarla se dejan de almacenar datos nuevos, y puede elegir eliminar los ya almacenados. Los importes de honorarios, las facturas y los cobros permanecen siempre en el libro local y nunca se suben.",
+  "panel.s.001": "Gestión del despacho · AI WorkDeck"
+ },
+ "lawfirm-management/fr-FR": {
+  "cloud.intro": "Ces fonctionnalités stockent certaines données sur le service de collaboration AI WorkDeck (ou sur le serveur d’équipe propre à votre cabinet) afin que les avocats du cabinet puissent travailler ensemble d’un ordinateur à l’autre. Chacune est désactivée par défaut et activée cabinet par cabinet par un administrateur du cabinet. La désactivation arrête le stockage de nouvelles données, et vous pouvez choisir de supprimer celles déjà stockées. Les montants d’honoraires, les factures et les encaissements restent toujours dans le registre local et ne sont jamais envoyés.",
+  "panel.s.001": "Gestion du cabinet · AI WorkDeck"
+ },
+ "lawfirm-management/hi-IN": {
+  "cloud.intro": "ये सुविधाएँ कुछ डेटा को AI WorkDeck सहयोग सेवा (या आपकी फर्म के अपने टीम सर्वर) पर संग्रहीत करती हैं, ताकि फर्म के वकील अलग-अलग कंप्यूटरों पर मिलकर काम कर सकें। प्रत्येक सुविधा डिफ़ॉल्ट रूप से बंद रहती है और फर्म प्रशासक द्वारा प्रति फर्म चालू की जाती है। बंद करने पर नया डेटा संग्रहीत होना रुक जाता है, और आप पहले से संग्रहीत डेटा को हटाना भी चुन सकते हैं। शुल्क की राशि, चालान और वसूली हमेशा स्थानीय बही में ही रहती हैं और कभी अपलोड नहीं की जातीं।",
+  "panel.s.001": "लॉ फर्म प्रबंधन · AI WorkDeck"
+ },
+ "lawfirm-management/id-ID": {
+  "cloud.intro": "Fitur-fitur ini menyimpan sebagian data pada layanan kolaborasi AI WorkDeck (atau server tim milik kantor Anda) agar para advokat kantor dapat bekerja sama lintas komputer. Setiap fitur nonaktif secara bawaan dan diaktifkan per kantor oleh administrator kantor. Menonaktifkan fitur menghentikan penyimpanan data baru, dan Anda dapat memilih untuk menghapus data yang sudah tersimpan. Jumlah biaya, faktur, dan penagihan selalu tetap berada di buku besar lokal dan tidak pernah diunggah.",
+  "panel.s.001": "Manajemen Firma Hukum · AI WorkDeck"
+ },
+ "lawfirm-management/it-IT": {
+  "cloud.intro": "Queste funzionalità memorizzano alcuni dati sul servizio di collaborazione AI WorkDeck (o sul server di team proprio dello studio) affinché gli avvocati dello studio possano lavorare insieme da computer diversi. Ciascuna è disattivata per impostazione predefinita e viene attivata per ogni studio da un amministratore dello studio. Disattivandola si interrompe la memorizzazione di nuovi dati e si può scegliere di eliminare quelli già memorizzati. Importi dei compensi, fatture e incassi restano sempre nel registro locale e non vengono mai caricati.",
+  "panel.s.001": "Gestione dello studio · AI WorkDeck"
+ },
+ "lawfirm-management/ja-JP": {
+  "cloud.intro": "以下の機能は、一部のデータを AI WorkDeck の共同作業サービス（または事務所自前のチームサーバー）に保存し、所属弁護士が複数のコンピュータ間で共同作業できるようにするものです。各機能は初期状態でオフであり、事務所管理者が事務所単位でオンにします。オフにすると新しいデータは送信されなくなり、すでに保存されているデータを削除することもできます。報酬金額、請求書、入金は常にローカル台帳にのみ保持され、アップロードされません。",
+  "panel.s.001": "法律事務所管理 · AI WorkDeck"
+ },
+ "lawfirm-management/ko-KR": {
+  "cloud.intro": "아래 기능은 일부 데이터를 AI WorkDeck 협업 서비스(또는 로펌이 자체 운영하는 팀 서버)에 저장하여 로펌 소속 변호사가 여러 컴퓨터에서 함께 업무를 할 수 있도록 합니다. 각 기능은 기본적으로 꺼져 있으며, 로펌 관리자가 로펌 단위로 켭니다. 끄면 새 데이터는 더 이상 저장되지 않으며, 이미 저장된 데이터를 함께 삭제할 수도 있습니다. 보수 금액, 청구서, 수금 내역은 항상 로컬 장부에만 보관되며 업로드되지 않습니다.",
+  "panel.s.001": "법무법인 관리 · AI WorkDeck"
+ },
+ "lawfirm-management/ms-MY": {
+  "cloud.intro": "Ciri-ciri ini menyimpan sebahagian data pada perkhidmatan kerjasama AI WorkDeck (atau pelayan pasukan milik firma anda) supaya peguam firma dapat bekerjasama merentas komputer. Setiap ciri dimatikan secara lalai dan dihidupkan bagi setiap firma oleh pentadbir firma. Mematikan sesuatu ciri menghentikan data baharu, dan anda boleh memilih untuk memadam data yang telah disimpan. Jumlah yuran, invois dan kutipan sentiasa kekal dalam lejar setempat dan tidak pernah dimuat naik.",
+  "panel.s.001": "Pengurusan Firma Guaman · AI WorkDeck"
+ },
+ "lawfirm-management/nl-NL": {
+  "cloud.intro": "Deze functies slaan een deel van de gegevens op in de samenwerkingsdienst van AI WorkDeck (of op de eigen teamserver van uw kantoor), zodat de advocaten van het kantoor over meerdere computers heen kunnen samenwerken. Elke functie staat standaard uit en wordt per kantoor ingeschakeld door een kantoorbeheerder. Uitschakelen stopt het opslaan van nieuwe gegevens en u kunt ervoor kiezen reeds opgeslagen gegevens te verwijderen. Honorariumbedragen, facturen en incasso’s blijven altijd in het lokale register en worden nooit geüpload.",
+  "panel.s.001": "Kantoorbeheer · AI WorkDeck"
+ },
+ "lawfirm-management/pt-BR": {
+  "cloud.intro": "Estes recursos armazenam parte dos dados no serviço de colaboração do AI WorkDeck (ou no servidor de equipe próprio do seu escritório) para que os advogados do escritório possam trabalhar juntos entre computadores. Cada recurso vem desativado por padrão e é ativado por escritório por um administrador do escritório. Desativar um recurso interrompe o armazenamento de novos dados, e você pode optar por excluir os já armazenados. Valores de honorários, faturas e cobranças permanecem sempre no registro local e nunca são enviados.",
+  "panel.s.001": "Gestão do escritório · AI WorkDeck"
+ },
+ "lawfirm-management/ru-RU": {
+  "cloud.intro": "Эти функции хранят часть данных на сервисе совместной работы AI WorkDeck (или на собственном командном сервере вашей фирмы), чтобы юристы фирмы могли работать совместно на разных компьютерах. Каждая функция по умолчанию отключена и включается для фирмы администратором фирмы. Отключение прекращает сохранение новых данных, а уже сохранённые данные можно удалить. Суммы вознаграждения, счета и поступления всегда остаются только в локальной книге и никогда не загружаются.",
+  "panel.s.001": "Управление фирмой · AI WorkDeck"
+ },
+ "lawfirm-management/th-TH": {
+  "cloud.intro": "ฟีเจอร์เหล่านี้จัดเก็บข้อมูลบางส่วนไว้บนบริการความร่วมมือของ AI WorkDeck (หรือเซิร์ฟเวอร์ทีมของสำนักงานเอง) เพื่อให้ทนายความของสำนักงานทำงานร่วมกันข้ามเครื่องคอมพิวเตอร์ได้ ทุกฟีเจอร์ปิดไว้เป็นค่าเริ่มต้น และผู้ดูแลสำนักงานเป็นผู้เปิดใช้ในระดับสำนักงาน เมื่อปิดแล้วจะไม่มีข้อมูลใหม่ถูกจัดเก็บ และคุณสามารถเลือกลบข้อมูลที่จัดเก็บไว้แล้วของฟีเจอร์นั้นได้ จำนวนค่าบริการ ใบแจ้งหนี้ และการเก็บเงินจะอยู่ในสมุดบัญชีในเครื่องเสมอและจะไม่ถูกอัปโหลด",
+  "panel.s.001": "การบริหารสำนักงานกฎหมาย · AI WorkDeck"
+ },
+ "lawfirm-management/tr-TR": {
+  "cloud.intro": "Bu özellikler, büro avukatlarının farklı bilgisayarlar arasında birlikte çalışabilmesi için verilerin bir kısmını AI WorkDeck iş birliği hizmetinde (veya büronuzun kendi ekip sunucusunda) saklar. Her özellik varsayılan olarak kapalıdır ve büro yöneticisi tarafından büro bazında açılır. Bir özelliği kapatmak yeni veri saklanmasını durdurur; daha önce saklanan verileri silmeyi de seçebilirsiniz. Ücret tutarları, faturalar ve tahsilatlar her zaman yerel defterde kalır ve hiçbir zaman yüklenmez.",
+  "panel.s.001": "Büro Yönetimi · AI WorkDeck"
+ },
+ "lawfirm-management/vi-VN": {
+  "cloud.intro": "Các tính năng này lưu một phần dữ liệu trên dịch vụ cộng tác AI WorkDeck (hoặc máy chủ nhóm riêng của công ty luật) để các luật sư của công ty có thể cộng tác giữa nhiều máy tính. Mỗi tính năng mặc định đều tắt và do quản trị viên công ty luật bật cho từng công ty. Khi tắt, hệ thống không còn nhận dữ liệu mới, và bạn có thể chọn xóa dữ liệu đã lưu của tính năng đó. Số tiền phí, hóa đơn và khoản thu luôn chỉ nằm trong sổ cục bộ và không bao giờ được tải lên.",
+  "panel.s.001": "Quản lý văn phòng luật · AI WorkDeck"
+ },
+ "lawfirm-management/zh-CN": {
+  "cloud.intro": "以下功能需要把部分资料保存到 AI WorkDeck 官方协作服务（或本所自建的团队服务器）上，才能让本所律师在不同电脑之间协作。每项默认关闭，由律所管理员按律所开启；关闭后不再接收新数据，可选择同时删除云端已保存的该项数据。收费金额、发票和回款始终只在本机台账，不上传。",
+  "panel.s.001": "律所管理 · AI WorkDeck"
+ },
+ "lawfirm-management/zh-TW": {
+  "cloud.intro": "以下功能需要將部分資料儲存至 AI WorkDeck 官方協作服務（或本所自建的團隊伺服器），以便本所律師在不同電腦之間協作。每項預設關閉，由律師事務所管理員按律師事務所開啟；關閉後不再接收新資料，並可選擇同時刪除雲端已儲存的該項資料。收費金額、發票和回款始終僅保留在本機帳冊，不會上傳。",
+  "panel.s.001": "律師事務所管理 · AI WorkDeck"
+ },
+ "pitch-materials/ar-SA": {
+  "panel.err.not_signed_in": "يرجى تسجيل الدخول إلى AI WorkDeck.",
+  "panel.err.upgrade": "هذا الإصدار من AI WorkDeck قديم جداً. يرجى التحديث."
+ },
+ "pitch-materials/de-DE": {
+  "panel.err.not_signed_in": "Bitte melden Sie sich bei AI WorkDeck an.",
+  "panel.err.upgrade": "Diese Version von AI WorkDeck ist zu alt. Bitte aktualisieren Sie."
+ },
+ "pitch-materials/el-GR": {
+  "panel.err.not_signed_in": "Συνδεθείτε στο AI WorkDeck.",
+  "panel.err.upgrade": "Αυτή η έκδοση του AI WorkDeck είναι πολύ παλιά. Ενημερώστε την."
+ },
+ "pitch-materials/en-US": {
+  "panel.err.not_signed_in": "Please sign in to AI WorkDeck.",
+  "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update."
+ },
+ "pitch-materials/es-ES": {
+  "panel.err.not_signed_in": "Inicie sesión en AI WorkDeck.",
+  "panel.err.upgrade": "Esta versión de AI WorkDeck es demasiado antigua. Actualícela."
+ },
+ "pitch-materials/fr-FR": {
+  "panel.err.not_signed_in": "Veuillez vous connecter à AI WorkDeck.",
+  "panel.err.upgrade": "Cette version d'AI WorkDeck est trop ancienne. Veuillez la mettre à jour."
+ },
+ "pitch-materials/hi-IN": {
+  "panel.err.not_signed_in": "कृपया AI WorkDeck में साइन इन करें।",
+  "panel.err.upgrade": "AI WorkDeck का यह संस्करण बहुत पुराना है। कृपया अपडेट करें।"
+ },
+ "pitch-materials/id-ID": {
+  "panel.err.not_signed_in": "Silakan masuk ke AI WorkDeck.",
+  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Silakan perbarui."
+ },
+ "pitch-materials/it-IT": {
+  "panel.err.not_signed_in": "Acceda ad AI WorkDeck.",
+  "panel.err.upgrade": "Questa versione di AI WorkDeck è troppo vecchia. La aggiorni."
+ },
+ "pitch-materials/ja-JP": {
+  "panel.err.not_signed_in": "AI WorkDeck にサインインしてください。",
+  "panel.err.upgrade": "お使いの AI WorkDeck のバージョンが古すぎます。更新してください。"
+ },
+ "pitch-materials/ko-KR": {
+  "panel.err.not_signed_in": "AI WorkDeck에 로그인해 주세요.",
+  "panel.err.upgrade": "이 버전의 AI WorkDeck은 너무 오래되었습니다. 업데이트해 주세요."
+ },
+ "pitch-materials/ms-MY": {
+  "panel.err.not_signed_in": "Sila log masuk ke AI WorkDeck.",
+  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Sila kemas kini."
+ },
+ "pitch-materials/nl-NL": {
+  "panel.err.not_signed_in": "Meld u aan bij AI WorkDeck.",
+  "panel.err.upgrade": "Deze versie van AI WorkDeck is te oud. Werk bij."
+ },
+ "pitch-materials/pt-BR": {
+  "panel.err.not_signed_in": "Entre no AI WorkDeck.",
+  "panel.err.upgrade": "Esta versão do AI WorkDeck é muito antiga. Atualize."
+ },
+ "pitch-materials/ru-RU": {
+  "panel.err.not_signed_in": "Войдите в AI WorkDeck.",
+  "panel.err.upgrade": "Эта версия AI WorkDeck устарела. Обновите её."
+ },
+ "pitch-materials/th-TH": {
+  "panel.err.not_signed_in": "โปรดลงชื่อเข้าใช้ AI WorkDeck",
+  "panel.err.upgrade": "AI WorkDeck เวอร์ชันนี้เก่าเกินไป โปรดอัปเดต"
+ },
+ "pitch-materials/tr-TR": {
+  "panel.err.not_signed_in": "Lütfen AI WorkDeck'te oturum açın.",
+  "panel.err.upgrade": "AI WorkDeck'in bu sürümü çok eski. Lütfen güncelleyin."
+ },
+ "pitch-materials/vi-VN": {
+  "panel.err.not_signed_in": "Hãy đăng nhập AI WorkDeck.",
+  "panel.err.upgrade": "Phiên bản AI WorkDeck này quá cũ. Hãy cập nhật."
+ },
+ "pitch-materials/zh-CN": {
+  "panel.err.not_signed_in": "请先登录 AI WorkDeck。",
+  "panel.err.upgrade": "当前客户端版本过低，请升级 AI WorkDeck 后再用。"
+ },
+ "pitch-materials/zh-TW": {
+  "panel.err.not_signed_in": "請先登入 AI WorkDeck。",
+  "panel.err.upgrade": "目前使用者端版本過低，請升級 AI WorkDeck 後再使用。"
+ },
+ "project-im/ar-SA": {
+  "panel.inviteJoinHow": "يسجّل الطرف الآخر الدخول إلى تطبيق AI WorkDeck بحسابه الخاص ويُدخل الرمز في «مركز الرسائل ← المحادثات ← الانضمام برمز» أو في «دردشة المشروع ← الانضمام برمز». لا تقبل بوابة الموكلين هذا الرمز."
+ },
+ "project-im/de-DE": {
+  "panel.inviteJoinHow": "Die Person meldet sich mit ihrem eigenen AI WorkDeck-Konto in der App an und gibt den Code unter „Nachrichtenzentrale → Unterhaltungen → Mit Code beitreten“ oder in „Projekt-Chat → Mit Code beitreten“ ein. Das Mandantenportal akzeptiert diesen Code nicht."
+ },
+ "project-im/el-GR": {
+  "panel.inviteJoinHow": "Το πρόσωπο συνδέεται στην εφαρμογή AI WorkDeck με τον δικό του λογαριασμό και εισάγει τον κωδικό στο «Κέντρο μηνυμάτων → Συνομιλίες → Συμμετοχή με κωδικό» ή στο «Συνομιλία έργου → Συμμετοχή με κωδικό». Η πύλη εντολέων δεν δέχεται αυτόν τον κωδικό."
+ },
+ "project-im/en-US": {
+  "panel.inviteJoinHow": "They sign in to the AI WorkDeck app with their own account and enter the code under “Message center → Chats → Join with code” or in “Project Chat → Join with code”. The client portal does not accept this code."
+ },
+ "project-im/es-ES": {
+  "panel.inviteJoinHow": "La otra persona inicia sesión en la aplicación AI WorkDeck con su propia cuenta e introduce el código en «Centro de mensajes → Conversaciones → Unirse con código» o en «Chat del proyecto → Unirse con código». El portal de clientes no acepta este código."
+ },
+ "project-im/fr-FR": {
+  "panel.inviteJoinHow": "La personne se connecte à l’application AI WorkDeck avec son propre compte et saisit le code dans « Centre de messages → Discussions → Rejoindre avec un code » ou dans « Chat du projet → Rejoindre avec un code ». Le portail client n’accepte pas ce code."
+ },
+ "project-im/hi-IN": {
+  "panel.inviteJoinHow": "सामने वाला व्यक्ति अपने AI WorkDeck खाते से ऐप में साइन इन करके «संदेश केंद्र → चैट → कोड से जुड़ें» या «प्रोजेक्ट चैट → कोड से जुड़ें» में यह कोड दर्ज करता है। मुवक्किल पोर्टल यह कोड स्वीकार नहीं करता।"
+ },
+ "project-im/id-ID": {
+  "panel.inviteJoinHow": "Orang tersebut masuk ke aplikasi AI WorkDeck dengan akunnya sendiri lalu memasukkan kode di “Pusat pesan → Obrolan → Gabung dengan kode” atau di “Obrolan Proyek → Gabung dengan kode”. Portal klien tidak menerima kode ini."
+ },
+ "project-im/it-IT": {
+  "panel.inviteJoinHow": "La persona accede all’app AI WorkDeck con il proprio account e inserisce il codice in «Centro messaggi → Conversazioni → Partecipa con codice» o in «Chat del progetto → Partecipa con codice». Il portale clienti non accetta questo codice."
+ },
+ "project-im/ja-JP": {
+  "panel.inviteJoinHow": "相手は自分の AI WorkDeck アカウントでアプリにサインインし、「メッセージセンター → チャット → 招待コードで参加」または「プロジェクトチャット → 招待コードで参加」でこのコードを入力します。クライアントポータルではこのコードは使えません。"
+ },
+ "project-im/ko-KR": {
+  "panel.inviteJoinHow": "상대방은 자신의 AI WorkDeck 계정으로 앱에 로그인한 뒤 «메시지 센터 → 대화 → 초대 코드로 참여» 또는 «프로젝트 채팅 → 초대 코드로 참여»에서 이 코드를 입력합니다. 의뢰인 포털에서는 이 코드를 사용할 수 없습니다."
+ },
+ "project-im/ms-MY": {
+  "panel.inviteJoinHow": "Orang tersebut log masuk ke aplikasi AI WorkDeck dengan akaunnya sendiri dan memasukkan kod di “Pusat mesej → Sembang → Sertai dengan kod” atau di “Sembang Projek → Sertai dengan kod”. Portal anak guam tidak menerima kod ini."
+ },
+ "project-im/nl-NL": {
+  "panel.inviteJoinHow": "De persoon meldt zich met een eigen AI WorkDeck-account aan in de app en voert de code in bij “Berichtencentrum → Gesprekken → Deelnemen met code” of in “Projectchat → Deelnemen met code”. Het cliëntenportaal accepteert deze code niet."
+ },
+ "project-im/pt-BR": {
+  "panel.inviteJoinHow": "A pessoa entra no aplicativo AI WorkDeck com a própria conta e digita o código em “Central de mensagens → Conversas → Entrar com código” ou em “Chat do projeto → Entrar com código”. O portal do cliente não aceita este código."
+ },
+ "project-im/ru-RU": {
+  "panel.inviteJoinHow": "Получатель входит в приложение AI WorkDeck под своей учётной записью и вводит код в разделе «Центр сообщений → Беседы → Войти по коду» или в «Чат проекта → Войти по коду». Клиентский портал этот код не принимает."
+ },
+ "project-im/th-TH": {
+  "panel.inviteJoinHow": "อีกฝ่ายต้องลงชื่อเข้าใช้แอป AI WorkDeck ด้วยบัญชีของตนเอง แล้วป้อนรหัสที่ «ศูนย์ข้อความ → แชท → เข้าร่วมด้วยรหัสเชิญ» หรือใน «แชทของโปรเจกต์ → เข้าร่วมด้วยรหัสเชิญ» พอร์ทัลลูกความไม่รับรหัสนี้"
+ },
+ "project-im/tr-TR": {
+  "panel.inviteJoinHow": "Karşı taraf kendi AI WorkDeck hesabıyla uygulamada oturum açar ve kodu “Mesaj merkezi → Sohbetler → Kodla katıl” bölümüne ya da “Proje Sohbeti → Kodla katıl” içine girer. Müvekkil portalı bu kodu kabul etmez."
+ },
+ "project-im/vi-VN": {
+  "panel.inviteJoinHow": "Người nhận đăng nhập ứng dụng AI WorkDeck bằng tài khoản của chính mình và nhập mã tại “Trung tâm tin nhắn → Hội thoại → Tham gia bằng mã mời” hoặc trong “Trò chuyện dự án → Tham gia bằng mã mời”. Cổng khách hàng không chấp nhận mã này."
+ },
+ "project-im/zh-CN": {
+  "panel.inviteJoinHow": "对方需用自己的 AI WorkDeck 账号登录应用，在「消息中心 → 对话 → 邀请码加入」或「项目沟通 → 邀请码加入」中输入此码；客户门户不能使用此码。"
+ },
+ "project-im/zh-TW": {
+  "panel.inviteJoinHow": "對方需用自己的 AI WorkDeck 帳號登入應用程式，在「訊息中心 → 對話 → 邀請碼加入」或「專案溝通 → 邀請碼加入」中輸入此碼；客戶入口網站不能使用此碼。"
+ },
+ "tabular-review/ar-SA": {
+  "panel.err.upgrade": "إصدار AI WorkDeck هذا قديم جدًا. حدّثه لاستخدام المراجعة الجدولية."
+ },
+ "tabular-review/de-DE": {
+  "panel.err.upgrade": "Diese Version von AI WorkDeck ist zu alt. Bitte aktualisieren Sie sie, um Tabular review zu nutzen."
+ },
+ "tabular-review/el-GR": {
+  "panel.err.upgrade": "Αυτή η έκδοση του AI WorkDeck είναι πολύ παλιά. Ενημερώστε την για να χρησιμοποιήσετε τον Πινακοποιημένο έλεγχο."
+ },
+ "tabular-review/en-US": {
+  "panel.err.upgrade": "This version of AI WorkDeck is too old. Please update it to use Tabular review."
+ },
+ "tabular-review/es-ES": {
+  "panel.err.upgrade": "Esta versión de AI WorkDeck es demasiado antigua. Actualícela para usar Tabular review."
+ },
+ "tabular-review/fr-FR": {
+  "panel.err.upgrade": "Cette version d'AI WorkDeck est trop ancienne. Veuillez la mettre à jour pour utiliser Tabular review."
+ },
+ "tabular-review/hi-IN": {
+  "panel.err.upgrade": "AI WorkDeck का यह संस्करण बहुत पुराना है। तालिका समीक्षा इस्तेमाल करने के लिए इसे अपडेट करें।"
+ },
+ "tabular-review/id-ID": {
+  "panel.err.upgrade": "AI WorkDeck versi ini terlalu lama. Silakan perbarui untuk menggunakan Tinjauan Tabel."
+ },
+ "tabular-review/it-IT": {
+  "panel.err.upgrade": "Questa versione di AI WorkDeck è troppo vecchia. La aggiorni per usare Tabular review."
+ },
+ "tabular-review/ja-JP": {
+  "panel.err.upgrade": "お使いの AI WorkDeck のバージョンが古すぎます。表審査を使うには更新してください。"
+ },
+ "tabular-review/ko-KR": {
+  "panel.err.upgrade": "이 AI WorkDeck 버전이 너무 오래되었습니다. 표 검토를 사용하려면 업데이트하세요."
+ },
+ "tabular-review/ms-MY": {
+  "panel.err.upgrade": "Versi AI WorkDeck ini terlalu lama. Sila kemas kini untuk menggunakan Semakan Berjadual."
+ },
+ "tabular-review/nl-NL": {
+  "panel.err.upgrade": "Deze versie van AI WorkDeck is te oud. Werk de app bij om Tabular review te gebruiken."
+ },
+ "tabular-review/pt-BR": {
+  "panel.err.upgrade": "Esta versão do AI WorkDeck é antiga demais. Atualize-a para usar o Tabular review."
+ },
+ "tabular-review/ru-RU": {
+  "panel.err.upgrade": "Эта версия AI WorkDeck устарела. Обновите её, чтобы пользоваться табличной проверкой."
+ },
+ "tabular-review/th-TH": {
+  "panel.err.upgrade": "AI WorkDeck เวอร์ชันนี้เก่าเกินไป โปรดอัปเดตเพื่อใช้การตรวจทานแบบตาราง"
+ },
+ "tabular-review/tr-TR": {
+  "panel.err.upgrade": "AI WorkDeck'in bu sürümü çok eski. Tablolu İnceleme'yi kullanmak için lütfen güncelleyin."
+ },
+ "tabular-review/vi-VN": {
+  "panel.err.upgrade": "Phiên bản AI WorkDeck này quá cũ. Hãy cập nhật để dùng Rà soát dạng bảng."
+ },
+ "tabular-review/zh-CN": {
+  "panel.err.upgrade": "这个版本的 AI WorkDeck 太旧，请升级后再用表格审阅。"
+ },
+ "tabular-review/zh-TW": {
+  "panel.err.upgrade": "此版本的 AI WorkDeck 太舊，請更新後再使用表格審閱。"
+ },
+ "tencent-meeting/ar-SA": {
+  "panel.autoPanelOnly": "هذا الإصدار من AI WorkDeck يزامن تلقائياً فقط أثناء فتح هذه اللوحة.",
+  "panel.autoSyncHint": "بتفعيل هذا الخيار تأذن للإضافة، أثناء تشغيل AI WorkDeck (حتى عند إغلاق هذه اللوحة)، بتشغيل أداة tmeet المحلية كل 5 دقائق وفحص الاجتماعات التي انتهت خلال آخر 24 ساعة. تُؤرشف الاجتماعات الجديدة التي تتضمن تسجيلاً أو محضراً في مجلد \"Tencent Meeting\" بالمشروع، ويصوغ الذكاء الاصطناعي المحضر والمهام (يستهلك رصيد الذكاء الاصطناعي)، وتُضاف مهام المحضر الذكي أيضاً كمهام في المشروع. لا يُثبَّت أي برنامج؛ وإذا لم تكن tmeet مثبتة أو مُصرّحاً لها يُتخطّى الفحص."
+ },
+ "tencent-meeting/de-DE": {
+  "panel.autoPanelOnly": "Diese Version von AI WorkDeck synchronisiert nur automatisch, solange dieses Panel geöffnet ist.",
+  "panel.autoSyncHint": "Damit erlauben Sie dem Plugin, während AI WorkDeck läuft (auch bei geschlossenem Panel) alle 5 Minuten die lokale tmeet-CLI auszuführen und in den letzten 24 Stunden beendete Besprechungen zu prüfen. Neue Besprechungen mit Aufzeichnung oder Protokoll werden im Ordner „Tencent Meeting“ dieses Projekts archiviert, und die KI erstellt Protokoll und Aufgaben (verbraucht KI-Guthaben); Aufgaben aus dem Smart-Protokoll werden zudem als Projektaufgaben angelegt. Es wird nichts installiert; fehlt tmeet oder ist es nicht autorisiert, wird die Prüfung übersprungen."
+ },
+ "tencent-meeting/el-GR": {
+  "panel.autoPanelOnly": "Αυτή η έκδοση του AI WorkDeck συγχρονίζει αυτόματα μόνο όσο είναι ανοιχτός αυτός ο πίνακας.",
+  "panel.autoSyncHint": "Ενεργοποιώντας το, επιτρέπετε στο πρόσθετο, όσο εκτελείται το AI WorkDeck (ακόμη και με κλειστό τον πίνακα), να εκτελεί κάθε 5 λεπτά το τοπικό tmeet CLI και να ελέγχει συσκέψεις που έληξαν τις τελευταίες 24 ώρες. Νέες συσκέψεις με εγγραφή ή πρακτικά αρχειοθετούνται στον φάκελο «Tencent Meeting» του έργου και η ΤΝ συντάσσει πρακτικά και εκκρεμότητες (καταναλώνει μονάδες ΤΝ)· οι εκκρεμότητες των έξυπνων πρακτικών προστίθενται επίσης ως εργασίες του έργου. Δεν εγκαθίσταται τίποτα· αν το tmeet λείπει ή δεν είναι εξουσιοδοτημένο, ο έλεγχος παραλείπεται."
+ },
+ "tencent-meeting/en-US": {
+  "panel.autoPanelOnly": "This version of AI WorkDeck auto-syncs only while this panel is open.",
+  "panel.autoSyncHint": "Turning this on authorizes the plugin, while AI WorkDeck is running (even with this panel closed), to run the local tmeet CLI every 5 minutes and check meetings that ended in the last 24 hours. New meetings with recordings or minutes are archived to this project's Tencent Meeting folder, and AI drafts minutes and action items (uses AI credits); action items from the smart minutes are also added as project tasks. Nothing is installed; if tmeet is missing or not authorized, the check is skipped."
+ },
+ "tencent-meeting/es-ES": {
+  "panel.autoPanelOnly": "Esta versión de AI WorkDeck solo sincroniza automáticamente mientras este panel está abierto.",
+  "panel.autoSyncHint": "Al activarlo, autoriza al complemento, mientras AI WorkDeck esté en ejecución (incluso con este panel cerrado), a ejecutar el CLI tmeet local cada 5 minutos y revisar las reuniones terminadas en las últimas 24 horas. Las reuniones nuevas con grabación o acta se archivan en la carpeta «Tencent Meeting» del proyecto y la IA redacta el acta y las tareas (consume créditos de IA); las tareas del acta inteligente también se añaden como tareas del proyecto. No se instala nada; si tmeet no está instalado o autorizado, se omite la revisión."
+ },
+ "tencent-meeting/fr-FR": {
+  "panel.autoPanelOnly": "Cette version d'AI WorkDeck ne synchronise automatiquement que lorsque ce panneau est ouvert.",
+  "panel.autoSyncHint": "En l'activant, vous autorisez le plugin, tant qu'AI WorkDeck est en cours d'exécution (même panneau fermé), à exécuter le CLI tmeet local toutes les 5 minutes pour vérifier les réunions terminées au cours des dernières 24 heures. Les nouvelles réunions avec enregistrement ou compte rendu sont archivées dans le dossier « Tencent Meeting » du projet, et l'IA rédige le compte rendu et les actions (consomme des crédits IA) ; les actions du compte rendu intelligent sont aussi ajoutées comme tâches du projet. Rien n'est installé ; si tmeet est absent ou non autorisé, la vérification est ignorée."
+ },
+ "tencent-meeting/hi-IN": {
+  "panel.autoPanelOnly": "AI WorkDeck का यह संस्करण केवल इस पैनल के खुले रहने पर ही स्वतः सिंक करता है।",
+  "panel.autoSyncHint": "इसे चालू करके आप प्लगइन को अनुमति देते हैं कि AI WorkDeck चलते रहने तक (यह पैनल बंद होने पर भी) हर 5 मिनट में स्थानीय tmeet CLI चलाए और पिछले 24 घंटों में समाप्त हुई मीटिंग जाँचे। रिकॉर्डिंग या कार्यवृत्त वाली नई मीटिंग इस प्रोजेक्ट के \"Tencent Meeting\" फ़ोल्डर में संग्रहित होती हैं और AI कार्यवृत्त व कार्य-सूची तैयार करता है (AI क्रेडिट खर्च होते हैं); स्मार्ट कार्यवृत्त के कार्य प्रोजेक्ट कार्यों के रूप में भी जोड़े जाते हैं। कुछ भी इंस्टॉल नहीं किया जाता; tmeet न होने या अधिकृत न होने पर जाँच छोड़ दी जाती है।"
+ },
+ "tencent-meeting/id-ID": {
+  "panel.autoPanelOnly": "Versi AI WorkDeck ini hanya menyinkronkan otomatis selama panel ini terbuka.",
+  "panel.autoSyncHint": "Dengan mengaktifkannya, Anda mengizinkan plugin, selama AI WorkDeck berjalan (bahkan saat panel ini ditutup), menjalankan CLI tmeet lokal setiap 5 menit dan memeriksa rapat yang selesai dalam 24 jam terakhir. Rapat baru yang memiliki rekaman atau notula diarsipkan ke folder \"Tencent Meeting\" proyek ini, dan AI menyusun notula serta tugas (memakai kredit AI); tugas dari notula cerdas juga ditambahkan sebagai tugas proyek. Tidak ada yang diinstal; jika tmeet tidak ada atau belum diotorisasi, pemeriksaan dilewati."
+ },
+ "tencent-meeting/it-IT": {
+  "panel.autoPanelOnly": "Questa versione di AI WorkDeck sincronizza automaticamente solo mentre questo pannello è aperto.",
+  "panel.autoSyncHint": "Attivandolo autorizzi il plugin, finché AI WorkDeck è in esecuzione (anche con il pannello chiuso), a eseguire la CLI tmeet locale ogni 5 minuti e controllare le riunioni terminate nelle ultime 24 ore. Le nuove riunioni con registrazione o verbale vengono archiviate nella cartella \"Tencent Meeting\" del progetto e l'IA redige verbale e attività (consuma crediti IA); le attività del verbale intelligente vengono aggiunte anche come attività del progetto. Non viene installato nulla; se tmeet manca o non è autorizzato, il controllo viene saltato."
+ },
+ "tencent-meeting/ja-JP": {
+  "panel.autoPanelOnly": "この AI WorkDeck のバージョンでは、このパネルを開いている間のみ自動同期します。",
+  "panel.autoSyncHint": "オンにすると、AI WorkDeck の実行中（このパネルを閉じていても）、プラグインが 5 分ごとにローカルの tmeet を実行し、直近 24 時間に終了した会議を確認することを許可します。録画または議事録のある新しい会議はこのプロジェクトの「Tencent Meeting」フォルダーに保存され、AI が議事録と ToDo を作成します（AI クレジットを消費）。スマート議事録の ToDo はプロジェクトのタスクとしても登録されます。プログラムはインストールしません。tmeet が未インストールまたは未認可の場合はスキップします。"
+ },
+ "tencent-meeting/ko-KR": {
+  "panel.autoPanelOnly": "이 버전의 AI WorkDeck은 이 패널이 열려 있을 때만 자동 동기화합니다.",
+  "panel.autoSyncHint": "켜면 AI WorkDeck이 실행되는 동안(이 패널을 닫아도) 플러그인이 5분마다 로컬 tmeet을 실행해 최근 24시간 내 종료된 회의를 확인하도록 허용합니다. 녹화나 회의록이 있는 새 회의는 이 프로젝트의 'Tencent Meeting' 폴더에 보관되고 AI가 회의록과 할 일을 작성합니다(AI 크레딧 사용). 스마트 회의록의 할 일은 프로젝트 작업으로도 등록됩니다. 프로그램을 설치하지 않으며, tmeet이 없거나 인증되지 않았으면 건너뜁니다."
+ },
+ "tencent-meeting/ms-MY": {
+  "panel.autoPanelOnly": "Versi AI WorkDeck ini hanya menyegerak secara automatik semasa panel ini dibuka.",
+  "panel.autoSyncHint": "Dengan menghidupkannya, anda membenarkan pemalam, selagi AI WorkDeck berjalan (walaupun panel ini ditutup), menjalankan CLI tmeet setempat setiap 5 minit dan menyemak mesyuarat yang tamat dalam 24 jam lalu. Mesyuarat baharu yang ada rakaman atau minit diarkibkan ke folder \"Tencent Meeting\" projek ini, dan AI menyediakan minit serta tugasan (menggunakan kredit AI); tugasan daripada minit pintar turut ditambah sebagai tugasan projek. Tiada apa-apa dipasang; jika tmeet tiada atau belum dibenarkan, semakan dilangkau."
+ },
+ "tencent-meeting/nl-NL": {
+  "panel.autoPanelOnly": "Deze versie van AI WorkDeck synchroniseert alleen automatisch zolang dit paneel open is.",
+  "panel.autoSyncHint": "Hiermee geeft u de plug-in toestemming om, zolang AI WorkDeck draait (ook als dit paneel gesloten is), elke 5 minuten de lokale tmeet-CLI uit te voeren en vergaderingen te controleren die in de afgelopen 24 uur zijn geëindigd. Nieuwe vergaderingen met opname of notulen worden gearchiveerd in de map 'Tencent Meeting' van dit project en AI stelt notulen en actiepunten op (verbruikt AI-tegoed); actiepunten uit de slimme notulen worden ook als projecttaken toegevoegd. Er wordt niets geïnstalleerd; als tmeet ontbreekt of niet is geautoriseerd, wordt de controle overgeslagen."
+ },
+ "tencent-meeting/pt-BR": {
+  "panel.autoPanelOnly": "Esta versão do AI WorkDeck só sincroniza automaticamente enquanto este painel está aberto.",
+  "panel.autoSyncHint": "Ao ativar, você autoriza o plugin, enquanto o AI WorkDeck estiver em execução (mesmo com este painel fechado), a executar o CLI tmeet local a cada 5 minutos e verificar reuniões encerradas nas últimas 24 horas. Reuniões novas com gravação ou ata são arquivadas na pasta \"Tencent Meeting\" do projeto, e a IA redige a ata e as tarefas (consome créditos de IA); as tarefas da ata inteligente também são adicionadas como tarefas do projeto. Nada é instalado; se o tmeet não estiver instalado ou autorizado, a verificação é ignorada."
+ },
+ "tencent-meeting/ru-RU": {
+  "panel.autoPanelOnly": "Эта версия AI WorkDeck синхронизирует автоматически, только пока эта панель открыта.",
+  "panel.autoSyncHint": "Включая, вы разрешаете плагину, пока работает AI WorkDeck (даже при закрытой панели), каждые 5 минут запускать локальный tmeet CLI и проверять встречи, завершившиеся за последние 24 часа. Новые встречи с записью или протоколом архивируются в папку «Tencent Meeting» проекта, а ИИ составляет протокол и задачи (расходуются кредиты ИИ); задачи из смарт-протокола также добавляются как задачи проекта. Ничего не устанавливается; если tmeet не установлен или не авторизован, проверка пропускается."
+ },
+ "tencent-meeting/th-TH": {
+  "panel.autoPanelOnly": "AI WorkDeck เวอร์ชันนี้ซิงค์อัตโนมัติเฉพาะขณะที่แผงนี้เปิดอยู่",
+  "panel.autoSyncHint": "เมื่อเปิดใช้ คุณอนุญาตให้ปลั๊กอินเรียกใช้ tmeet CLI ในเครื่องทุก 5 นาทีขณะที่ AI WorkDeck ทำงานอยู่ (แม้ปิดแผงนี้แล้ว) เพื่อตรวจสอบการประชุมที่สิ้นสุดใน 24 ชั่วโมงที่ผ่านมา การประชุมใหม่ที่มีการบันทึกหรือรายงานการประชุมจะถูกเก็บในโฟลเดอร์ \"Tencent Meeting\" ของโปรเจกต์ และ AI จะร่างรายงานการประชุมและรายการงาน (ใช้เครดิต AI) และรายการงานจากรายงานการประชุมอัจฉริยะจะถูกเพิ่มเป็นงานของโปรเจกต์ด้วย ไม่มีการติดตั้งโปรแกรมใด ๆ หากไม่มี tmeet หรือยังไม่ได้อนุญาต จะข้ามการตรวจสอบ"
+ },
+ "tencent-meeting/tr-TR": {
+  "panel.autoPanelOnly": "AI WorkDeck'in bu sürümü yalnızca bu panel açıkken otomatik eşitleme yapar.",
+  "panel.autoSyncHint": "Açtığınızda eklentiye, AI WorkDeck çalıştığı sürece (bu panel kapalıyken bile) her 5 dakikada bir yerel tmeet CLI'yi çalıştırıp son 24 saatte biten toplantıları kontrol etme izni verirsiniz. Kaydı veya tutanağı olan yeni toplantılar projenin \"Tencent Meeting\" klasörüne arşivlenir ve yapay zekâ tutanak ile yapılacakları hazırlar (yapay zekâ kredisi kullanır); akıllı tutanaktaki yapılacaklar ayrıca proje görevi olarak eklenir. Hiçbir şey yüklenmez; tmeet yoksa veya yetkilendirilmemişse kontrol atlanır."
+ },
+ "tencent-meeting/vi-VN": {
+  "panel.autoPanelOnly": "Phiên bản AI WorkDeck này chỉ tự động đồng bộ khi bảng này đang mở.",
+  "panel.autoSyncHint": "Khi bật, bạn cho phép plugin, trong lúc AI WorkDeck đang chạy (kể cả khi đã đóng bảng này), chạy tmeet CLI cục bộ mỗi 5 phút để kiểm tra các cuộc họp đã kết thúc trong 24 giờ qua. Cuộc họp mới có bản ghi hoặc biên bản sẽ được lưu vào thư mục \"Tencent Meeting\" của dự án, và AI soạn biên bản cùng việc cần làm (tiêu tốn tín dụng AI); các việc cần làm trong biên bản thông minh cũng được thêm thành công việc của dự án. Không cài đặt bất kỳ chương trình nào; nếu chưa có tmeet hoặc chưa ủy quyền thì bỏ qua lần kiểm tra."
+ },
+ "tencent-meeting/zh-CN": {
+  "panel.autoPanelOnly": "当前 AI WorkDeck 版本只在面板打开时自动同步。",
+  "panel.autoSyncHint": "开启即授权本插件在 AI WorkDeck 运行期间（面板关闭也会）每 5 分钟调用本机 tmeet，查看最近 24 小时已结束的会议；有录制或纪要的新会议会归档到本项目「腾讯会议」文件夹，并用 AI 生成纪要和待办（消耗 AI 额度），智能纪要中的待办同时建为项目事项。不会安装任何程序；tmeet 未安装或未授权时自动跳过。"
+ },
+ "tencent-meeting/zh-TW": {
+  "panel.autoPanelOnly": "目前的 AI WorkDeck 版本只在面板開啟時自動同步。",
+  "panel.autoSyncHint": "開啟即授權本外掛在 AI WorkDeck 執行期間（面板關閉也會）每 5 分鐘呼叫本機 tmeet，檢視最近 24 小時已結束的會議；有錄製或紀要的新會議會歸檔到本專案「騰訊會議」資料夾，並用 AI 產生紀要和待辦（消耗 AI 額度），智慧紀要中的待辦同時建為專案事項。不會安裝任何程式；tmeet 未安裝或未授權時自動略過。"
+ }
+}

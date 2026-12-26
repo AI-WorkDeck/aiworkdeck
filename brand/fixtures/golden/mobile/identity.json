@@ -1,0 +1,115 @@
+{
+ "android": {
+  "applicationIds": [
+   "com.aiworkdeck.mobile",
+   "com.aiworkdeck.mobile.cn"
+  ],
+  "labels": [
+   "AI WorkDeck",
+   "AI WorkDeck Dev",
+   "AWD Dev"
+  ],
+  "wxpayAppId": [
+   "wx1dcd3c3bc2db3fe1"
+  ]
+ },
+ "harmony": {
+  "bundleName": [
+   "com.aiworkdeck.mobile.huawei"
+  ]
+ },
+ "ios": {
+  "bundleIds": [
+   "com.aiworkdeck.mobile.cn",
+   "com.aiworkdeck.mobile.cn.LiveActivity",
+   "com.aiworkdeck.mobile.cn.watchkitapp"
+  ],
+  "companionBundleIds": [
+   "com.aiworkdeck.mobile.cn"
+  ],
+  "displayNames": [
+   "AI WorkDeck",
+   "AI WorkDeck",
+   "AI WorkDeck"
+  ],
+  "team": [
+   "8WKHZVR2W8"
+  ]
+ },
+ "project.config.json": {
+  "appid": "wx67b9a7d0449be0b4",
+  "compileType": "miniprogram",
+  "condition": {
+   "miniprogram": {
+    "list": [
+     {
+      "name": "项目首页",
+      "pathName": "pages/index/index",
+      "query": "",
+      "scene": null
+     },
+     {
+      "name": "登录",
+      "pathName": "pages/login/login",
+      "query": "",
+      "scene": null
+     },
+     {
+      "name": "项目选择",
+      "pathName": "pages/project/project",
+      "query": "",
+      "scene": null
+     },
+     {
+      "name": "传输队列",
+      "pathName": "pages/queue/queue",
+      "query": "",
+      "scene": null
+     }
+    ]
+   }
+  },
+  "description": "现场取证拍摄、同步归档到项目目录、文件管理",
+  "libVersion": "3.5.0",
+  "miniprogramRoot": "miniprogram/",
+  "packOptions": {
+   "ignore": [],
+   "include": [
+    {
+     "type": "file",
+     "value": "miniprogram/vendor/speech/speech.wasm"
+    },
+    {
+     "type": "file",
+     "value": "miniprogram/vendor/speech/MINIMP3-LICENSE.md"
+    },
+    {
+     "type": "file",
+     "value": "miniprogram/vendor/speech/LIBFVAD-LICENSE.md"
+    },
+    {
+     "type": "file",
+     "value": "miniprogram/vendor/speech/LIBFVAD-PATENTS.md"
+    },
+    {
+     "type": "file",
+     "value": "miniprogram/vendor/speech/LIBFVAD-AUTHORS.md"
+    }
+   ]
+  },
+  "projectname": "AI Workdeck 移动端",
+  "setting": {
+   "bigPackageSizeSupport": true,
+   "enhance": true,
+   "es6": true,
+   "ignoreUploadUnusedFiles": true,
+   "minified": true,
+   "minifyWXML": true,
+   "postcss": true,
+   "urlCheck": false,
+   "useCompilerPlugins": [
+    "typescript"
+   ]
+  }
+ }
+}

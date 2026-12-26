@@ -1,0 +1,10 @@
+{
+ "AWD_FILE_CAPABILITIES": "Software\\AI WorkDeck\\Capabilities",
+ "AWD_FILE_PROGID": "com.aiworkdeck.desktop.Document",
+ "AWD_UI_ART": "${BUILD_RESOURCES_DIR}/win/generated",
+ "AWD_UI_DIR_LEAF": "AI WorkDeck",
+ "AWD_UI_PRIVACY_URL": "https://www.aiworkdeck.com/zh/legal/privacy",
+ "AWD_UI_REQUIRED_KB": "${APP_64_UNPACKED_SIZE}",
+ "AWD_UI_TERMS_URL": "https://www.aiworkdeck.com/zh/legal/terms",
+ "AWD_UPDATER_CACHE_DIR": "aiworkdeck-desktop-updater"
+}
