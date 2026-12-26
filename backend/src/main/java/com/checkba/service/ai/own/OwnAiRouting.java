@@ -147,6 +147,30 @@ public class OwnAiRouting {
         return fallback;
     }
 
+    /** Models the user can pick on the active account; a custom service has only the ones the user typed in. */
+    public List<OwnAiProvider.ModelOption> selectableModels() {
+        OwnAiProvider provider = selection.activeProvider().orElse(null);
+        if (provider == null) return List.of();
+        if (provider != OwnAiProvider.CUSTOM) return provider.models();
+        return java.util.stream.Stream.of(selection.modelOf(provider), selection.auxModelOf(provider))
+                .filter(m -> m != null && !m.isBlank()).distinct()
+                .map(m -> new OwnAiProvider.ModelOption(m, m, false)).toList();
+    }
+
+    /** Key and address of the active account, for the PPT component, which calls the provider itself. */
+    public Connection connection() {
+        OwnAiProvider provider = requireActiveProvider();
+        OwnAiAccounts.Account account = requireAccount(provider);
+        return new Connection(account.apiKey(), resolveBaseUrl(provider, account));
+    }
+
+    public record Connection(String apiKey, String baseUrl) {
+        @Override
+        public String toString() {
+            return "Connection[apiKey=***, baseUrl=" + baseUrl + "]";
+        }
+    }
+
     public String auxModel() {
         OwnAiProvider provider = requireActiveProvider();
         String aux = selection.auxModelOf(provider);
@@ -204,7 +228,7 @@ public class OwnAiRouting {
         String baseUrl = resolveBaseUrl(provider, account);
         String apiKey = account.apiKey() == null ? "" : account.apiKey();
 
-        return switch (provider) {
+        CancellableStreamingChatModel direct = switch (provider) {
             case DEEPSEEK, OPENROUTER, CUSTOM ->
                     new OpenAiFormatChatModel(provider, apiKey, baseUrl, resolvedModel, effectiveTimeout);
             case OPENAI ->
@@ -214,6 +238,35 @@ public class OwnAiRouting {
             case CHATGPT_PLAN, CLAUDE_PLAN ->
                     throw new IllegalStateException("Plan provider routed unexpectedly");
         };
+        return new AccountBoundChatModel(direct, provider, account, accounts);
+    }
+
+    /**
+     * Which account AI calls use right now, only for comparing two moments: equal means the same provider with the
+     * same key and address (or official AI both times).
+     */
+    public Object accountState() {
+        String active = selection.rawActive();
+        return new AccountState(active == null ? "" : active,
+                active == null ? null : accounts.find(active).orElse(null));
+    }
+
+    private record AccountState(String provider, OwnAiAccounts.Account account) {
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof AccountState other && provider.equals(other.provider)
+                    && OwnAiAccounts.sameAccount(account, other.account);
+        }
+
+        @Override
+        public int hashCode() {
+            return provider.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "AccountState[provider=" + provider + "]";
+        }
     }
 
     private CancellableStreamingChatModel streamingPlan(OwnAiProvider provider, String requestedModel) {

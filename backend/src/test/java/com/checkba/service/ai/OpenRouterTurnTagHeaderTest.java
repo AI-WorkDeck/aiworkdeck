@@ -6,6 +6,7 @@ import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.output.Response;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.BufferedInputStream;
@@ -32,8 +33,17 @@ class OpenRouterTurnTagHeaderTest {
     private ServerSocket server;
     private final List<String> turnHeaders = new CopyOnWriteArrayList<>();
 
+    private TurnGenerations.Listener before;
+
+    /** A cached Spring context may have left its own listener, which would take these calls for another payer's. */
+    @BeforeEach
+    void withoutListener() { before = TurnGenerations.listener; TurnGenerations.listener = null; }
+
     @AfterEach
-    void stop() throws IOException { if (server != null) server.close(); }
+    void stop() throws IOException {
+        TurnGenerations.listener = before;
+        if (server != null) server.close();
+    }
 
     private String startServer() throws IOException {
         server = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
@@ -75,7 +85,7 @@ class OpenRouterTurnTagHeaderTest {
 
     private void run(String baseUrl, String apiKey, String tag) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
-        new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20))
+        new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20)).withPlatformChannel()
                 .generate(List.of(UserMessage.from("你好")), (List<dev.langchain4j.agent.tool.ToolSpecification>) null,
                         new ReasoningStreamingHandler() {
                             @Override public void onNext(String token) { }

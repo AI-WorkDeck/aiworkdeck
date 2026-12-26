@@ -119,7 +119,7 @@ class AgentOrchestratorInboxTest {
                 new RunLoopCompactor(props, new ContextCompressor(null, null, props)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class), new OfficePassStateStore());
+                new OfficePassStateStore());
         created.setInboxService(inbox);
         org.springframework.test.util.ReflectionTestUtils.setField(created, "projectMemberService", members);
         return created;
@@ -271,8 +271,9 @@ class AgentOrchestratorInboxTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void anInterjectionCancelsTheNotSetSentence(boolean interject) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"每天 06:56 把这周要办的事列给我,还没有设成,false", "每天 06:56 把这周要办的事列给我,还没有设成,true",
+            "每天 06:56 提醒我看期限；请停止,没有新设定时任务,false", "每天 06:56 提醒我看期限；请停止,没有新设定时任务,true"})
+    void anInterjectionCancelsTheClosingSentence(String text, String sentence, boolean interject) throws Exception {
         var assignments = mock(com.checkba.service.ai.tools.AssignmentTools.class);
         when(assignments.offeredIn(any(), any(), anyString())).thenReturn(true);
         orchestrator.setAssignmentTools(assignments);
@@ -285,7 +286,7 @@ class AgentOrchestratorInboxTest {
         });
         when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
                 AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("好的。")));
-        var ask = request("每天 06:56 把这周要办的事列给我", "clock-first", "steer");
+        var ask = request(text, "clock-first", "steer");
         ask.setMode("AGENT");
         var first = inbox.submit(ask, 7L);
         Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
@@ -296,7 +297,275 @@ class AgentOrchestratorInboxTest {
         run.join(5000);
         assertFalse(run.isAlive());
         assertEquals(2, modelRequests.size());
-        assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains("还没有设成")), sseEvents.toString());
+        assertEquals(!interject, sseEvents.stream().anyMatch(e -> e.contains(sentence)), sseEvents.toString());
+    }
+
+    /**
+     * dev-board#2863: "official AI, this once" given in a turn outlives a message sent while that turn still runs,
+     * joined to it or queued behind it. A message sent after the turn has ended ends it.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"steer,true", "queue,true", "after,false"})
+    void onlyAMessageAfterTheTurnEndsAnUnusedOfficialImagePermit(String when, boolean stillGood) throws Exception {
+        var permits = new com.checkba.service.ai.own.OfficialImagePermits();
+        orchestrator.setOfficialImageForTest(null, permits);
+        var scope = com.checkba.service.ai.own.OfficialImagePermits.Scope.forDeck(
+                7L, 42L, CONV, "deepseek", "t", null, "f", "s", "zh");
+        var permit = new java.util.concurrent.atomic.AtomicReference<String>();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("read"), any(), any())).thenAnswer(inv -> {
+            permit.set(permits.issue(scope));
+            entered.countDown();
+            await(release);
+            return new ToolRegistry.ToolResult("done", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(
+                AiMessage.from(List.of(tool("read", "r1"))), AiMessage.from("好的。")));
+        var ask = request("做一份 PPT", "image-first", "steer");
+        ask.setMode("AGENT");
+        var first = inbox.submit(ask, 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        AgentInboxItem next = null;
+        if (!"after".equals(when)) {
+            next = inbox.submit(request("字体大一点", "image-next", when), 7L);
+            orchestrator.acceptInboxSubmission(next.getId());
+        }
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        if (next == null) {
+            next = inbox.submit(request("先不做了", "image-next", "steer"), 7L);
+            orchestrator.acceptInboxSubmission(next.getId());
+        }
+        assertEquals(AgentInboxService.APPLIED, inbox.require(next.getId()).getState(), "the second message was handled");
+        assertEquals("steer".equals(when), inbox.require(first.getId()).getRunId()
+                .equals(inbox.require(next.getId()).getRunId()), "joined the same turn, or a turn of its own");
+        assertEquals(stillGood, permits.consume(permit.get(), scope));
+    }
+
+    /**
+     * dev-board#2863: pressing "use official AI, this once" is itself a new message. It must not end the approval it
+     * gives, and the PPT window has to be told the turn of that press, not the turn that stopped at the card.
+     */
+    @Test
+    void theApprovedReplayNamesTheTurnThatApprovedItAndKeepsItsPermit() {
+        var account = new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+        account.selection.setActive("deepseek");
+        var permits = new com.checkba.service.ai.own.OfficialImagePermits(
+                java.time.Clock.systemUTC(), account.accounts, account.selection);
+        orchestrator.setOfficialImageForTest(account.routing, permits);
+        when(modelFactory.usesOwnAccount()).thenReturn(true);
+        when(modelFactory.resolveEffectiveModelId(any())).thenReturn(MODEL);
+        when(modelFactory.effectiveModelSupportsTools(any())).thenReturn(true);
+        var bridge = new EditorBridgeService(sse, new com.fasterxml.jackson.databind.ObjectMapper(), null);
+        bridge.setAgentInboxService(inbox);
+        org.springframework.test.util.ReflectionTestUtils.setField(orchestrator, "editorBridgeService", bridge);
+        var packs = mock(com.checkba.service.pack.NativePackService.class);
+        when(packs.isReady(anyString())).thenReturn(true);
+        var pptx = new com.checkba.service.ai.tools.PptxTools(
+                null, null, null, bridge, null, null, null, null, null, null, packs);
+        org.springframework.test.util.ReflectionTestUtils.setField(pptx, "ownAiRouting", account.routing);
+        when(tools.execute(eq("pptx_generate"), any(), any())).thenAnswer(inv -> {
+            // As ToolRegistry does: the context the orchestrator handed over is on the thread while the tool runs
+            com.checkba.service.ai.tools.ToolContextHolder.set(inv.getArgument(2));
+            try {
+                var a = cn.hutool.json.JSONUtil.parseObj(inv.<String>getArgument(1));
+                return new ToolRegistry.ToolResult(pptx.pptx_generate(a.getStr("topic"), 42L, a.getLong("parentId"),
+                        a.getStr("fileName"), a.getStr("style"), a.getStr("language")), null, true);
+            } finally {
+                com.checkba.service.ai.tools.ToolContextHolder.clear();
+            }
+        });
+
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(
+                ToolExecutionRequest.builder().id("t1").name("pptx_generate")
+                        .arguments("{\"topic\":\"股东会材料\"}").build()))));
+        var ask = request("做一份 PPT", "turn-asked", "steer");
+        ask.setMode("AGENT");
+        var asked = inbox.submit(ask, 7L);
+        orchestrator.acceptInboxSubmission(asked.getId());
+        assertEquals(List.of(), pptWindows(), "nothing opens before the user answers");
+        String card = cn.hutool.json.JSONUtil.parseObj(rows.get(asked.getId()).getRequestJson())
+                .getStr("_pendingCallQuestionId");
+
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("好的。")));
+        var press = request("<ask_user_answer id=\"" + card + "\">\nQuestion: q\nSelected:\n- "
+                + com.checkba.service.ai.own.OfficialImageConfirmation.USE_OFFICIAL_ZH + "\n</ask_user_answer>",
+                "turn-approved", "steer");
+        press.setMode("AGENT");
+        var pressed = inbox.submit(press, 7L);
+        orchestrator.acceptInboxSubmission(pressed.getId());
+
+        assertNotEquals(rows.get(asked.getId()).getRunId(), rows.get(pressed.getId()).getRunId(), "two turns");
+        assertEquals(1, pptWindows().size(), sseEvents.toString());
+        var window = pptWindows().get(0);
+        assertEquals("turn-approved", window.getStr("clientRequestId"));
+        assertTrue(permits.consume(window.getStr("officialPermit"),
+                com.checkba.service.ai.own.OfficialImagePermits.Scope.forDeck(7L, 42L, CONV, "deepseek",
+                        window.getStr("topic"), window.getLong("parentId"), window.getStr("fileName"),
+                        window.getStr("style"), window.getStr("language"))), "still good after the approving turn");
+    }
+
+    /** One official-image card on a conversation with the user's own account, over the real inbox. */
+    private final class OfficialCard {
+        final com.checkba.service.ai.own.OwnAiRoutingFixture account =
+                new com.checkba.service.ai.own.OwnAiRoutingFixture("http://127.0.0.1:9");
+        com.checkba.service.ai.own.OfficialImagePermits permits;
+        final AtomicInteger ran = new AtomicInteger();
+        final List<String> issued = new CopyOnWriteArrayList<>();
+        final AtomicInteger seq = new AtomicInteger();
+        String card;
+
+        OfficialCard() {
+            account.selection.setActive("deepseek");
+            useNewPermits();
+            when(modelFactory.usesOwnAccount()).thenReturn(true);
+            when(modelFactory.resolveEffectiveModelId(any())).thenReturn(MODEL);
+            when(modelFactory.effectiveModelSupportsTools(any())).thenReturn(true);
+            when(tools.execute(eq("pptx_generate"), any(), any())).thenAnswer(inv -> {
+                ran.incrementAndGet();
+                String permit = com.checkba.service.ai.own.OfficialImageConfirmation.takeApprovedPermit(
+                        CONV, com.checkba.service.ai.own.OfficialImagePermits.Action.DECK);
+                if (permit != null) issued.add(permit);
+                return new ToolRegistry.ToolResult("ok", null, true);
+            });
+            ask();
+        }
+
+        /** What an app restart leaves behind: the inbox rows, and permits that know nothing. */
+        void useNewPermits() {
+            permits = new com.checkba.service.ai.own.OfficialImagePermits(
+                    java.time.Clock.systemUTC(), account.accounts, account.selection);
+            orchestrator.setOfficialImageForTest(account.routing, permits);
+        }
+
+        void ask() {
+            AgentInboxItem asked = send("做一份 PPT", AiMessage.from(List.of(ToolExecutionRequest.builder()
+                    .id("t1").name("pptx_generate").arguments("{\"topic\":\"股东会材料\"}").build())));
+            card = cn.hutool.json.JSONUtil.parseObj(rows.get(asked.getId()).getRequestJson())
+                    .getStr("_pendingCallQuestionId");
+            assertNotNull(card);
+        }
+
+        AgentInboxItem send(String text, AiMessage reply) {
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(reply));
+            var r = request(text, "card-" + seq.incrementAndGet(), "steer");
+            r.setMode("AGENT");
+            AgentInboxItem item = inbox.submit(r, 7L);
+            orchestrator.acceptInboxSubmission(item.getId());
+            return item;
+        }
+
+        void useOfficialOnce() {
+            send("<ask_user_answer id=\"" + card + "\">\nQuestion: q\nSelected:\n- "
+                    + com.checkba.service.ai.own.OfficialImageConfirmation.USE_OFFICIAL_ZH + "\n</ask_user_answer>",
+                    AiMessage.from("好的。"));
+        }
+
+        void account(String provider, String key) {
+            var next = new HashMap<String, com.checkba.service.ai.own.OwnAiAccounts.Account>();
+            next.put("deepseek", new com.checkba.service.ai.own.OwnAiAccounts.Account("fake-deepseek", null));
+            next.put("custom", new com.checkba.service.ai.own.OwnAiAccounts.Account("", "http://127.0.0.1:9"));
+            next.put(provider, new com.checkba.service.ai.own.OwnAiAccounts.Account(key, null));
+            account.accounts.replaceAll(next);
+        }
+
+        /** The old card runs nothing and says why; the tool asked again gives a new card that works. */
+        void mustBeAskedAgain() {
+            useOfficialOnce();
+            assertEquals(0, ran.get(), "the old card must not run");
+            String told = modelRequests.get(modelRequests.size() - 1).stream()
+                    .map(m -> text(m)).reduce("", (a, b) -> a + "\n" + b);
+            assertTrue(told.contains("应用重启过"), told);
+            assertFalse(told.contains("不要重试"), told);
+            ask();
+            useOfficialOnce();
+            assertEquals(1, ran.get(), "a new card works");
+        }
+    }
+
+    @Test
+    void anOfficialImageCardEndsWhenTheAccountIsSwitchedAwayAndBack() {
+        var c = new OfficialCard();
+        c.account.selection.setActive(null);
+        c.account.selection.setActive("deepseek");
+        c.mustBeAskedAgain();
+    }
+
+    @Test
+    void anOfficialImageCardEndsWhenItsAccountGetsANewKey() {
+        var c = new OfficialCard();
+        c.account("deepseek", "new-synthetic-key");
+        c.mustBeAskedAgain();
+    }
+
+    /** The turn that asked is over by the time the user presses stop, so no run is active. */
+    @Test
+    void anOfficialImageCardEndsWhenTheConversationIsStopped() {
+        var c = new OfficialCard();
+        assertFalse(orchestrator.hasActiveRun(CONV));
+        orchestrator.setCancelled(CONV);
+        c.mustBeAskedAgain();
+    }
+
+    @Test
+    void anOfficialImageCardEndsWhenTheAppRestarts() {
+        var c = new OfficialCard();
+        c.useNewPermits();
+        c.mustBeAskedAgain();
+    }
+
+    @Test
+    void anOfficialImageApprovalIsWithdrawnWhenTheToolFails() {
+        var c = new OfficialCard();
+        doThrow(new IllegalStateException("injected")).when(tools).execute(eq("pptx_generate"), any(), any());
+        c.useOfficialOnce();
+        verify(tools).execute(eq("pptx_generate"), any(), any());
+        assertNull(com.checkba.service.ai.own.OfficialImageConfirmation.takeApprovedPermit(
+                CONV, com.checkba.service.ai.own.OfficialImagePermits.Action.DECK), "nothing left to pick up");
+    }
+
+    @Test
+    void anOfficialImageCardSurvivesRedeliveredAndUnrelatedAccounts() {
+        var c = new OfficialCard();
+        c.account("deepseek", "fake-deepseek");   // the shell sends the same accounts again
+        c.account("claude", "fake-claude");       // another provider, not in use, is saved
+        c.useOfficialOnce();
+        c.useOfficialOnce();
+        assertEquals(1, c.ran.get());
+        assertEquals(1, c.issued.size());
+    }
+
+    @Test
+    void stopAndAnswerAtTheSameTimeNeverLeaveALivePermit() throws Exception {
+        for (int i = 0; i < 200; i++) {
+            setUp();
+            var c = new OfficialCard();
+            var start = new CountDownLatch(1);
+            var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            Thread answer = new Thread(() -> {
+                try { start.await(); c.useOfficialOnce(); } catch (Throwable e) { failure.set(e); }
+            });
+            Thread stop = new Thread(() -> {
+                try { start.await(); orchestrator.setCancelled(CONV); } catch (Throwable e) { failure.set(e); }
+            });
+            answer.start();
+            stop.start();
+            start.countDown();
+            answer.join(5000);
+            stop.join(5000);
+            assertFalse(answer.isAlive() || stop.isAlive());
+            assertNull(failure.get());
+            var live = (Map<?, ?>) org.springframework.test.util.ReflectionTestUtils.getField(c.permits, "entries");
+            assertTrue(live.isEmpty(), "round " + i + ": a permit outlived the stop");
+        }
+    }
+
+    private List<cn.hutool.json.JSONObject> pptWindows() {
+        return sseEvents.stream().filter(e -> e.startsWith("client_action:") && e.contains("ppt_config_required"))
+                .map(e -> cn.hutool.json.JSONUtil.parseObj(e.substring("client_action:".length()))).toList();
     }
 
     // ---------------------------------------------------------------- assistant workspace (dev-board#2588)
@@ -380,7 +649,11 @@ class AgentOrchestratorInboxTest {
         assertFalse(run.isAlive());
         verify(policy, times(1)).remember(any(), any(), any(), any());
         verify(policy).remember(42L, 7L, "对方财务姓周", CONV);
-        assertTrue(sseEvents.toString().contains("已记住：对方财务姓周") && !sseEvents.toString().contains("没有存进记忆"));
+        // 开头那条要记的没有存，那条回答开头就说了；插话的这条存了，不再说
+        String events = sseEvents.toString();
+        assertTrue(events.contains("已记住：对方财务姓周"), events);
+        assertEquals(2, events.split("没有存进记忆", -1).length, events);
+        assertTrue(events.indexOf("没有存进记忆") < events.indexOf("已记住：对方财务姓周"), events);
     }
 
     /** 模型正停下来问律师时到的「记住：」：留在待处理里，律师答完卡的那一轮开头就存，不丢也不当成答案。 */
@@ -406,7 +679,7 @@ class AgentOrchestratorInboxTest {
         assertTrue(sseEvents.toString().contains("已记住：对方财务姓周"));
     }
 
-    /** 「帮我记一下」先被问了是哪个案件：答完卡的那一轮收尾时补这一句。上一条已经用「记住：」存过的，不补。 */
+    /** 「帮我记一下」先被问了是哪个案件：答完卡的那一轮是另一条回答，开头照样有这一句。上一条已经用「记住：」存过的，不补。 */
     @Test
     void aRequestThatLedToAQuestionCardIsStillAnswered() {
         var policy = assistantWorkspace(new ClientCapabilityService());
@@ -419,26 +692,114 @@ class AgentOrchestratorInboxTest {
             when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(card, AiMessage.from("明白，我记下：客户只接受邮件。")));
             String id = inbox.submit(request(said, "lead-" + said.length(), "steer"), 7L).getId();
             orchestrator.acceptInboxSubmission(id);
-            assertFalse(sseEvents.toString().contains("没有存进记忆"), "not while the card waits");
+            assertEquals(said.startsWith("帮我"), sseEvents.toString().contains("没有存进记忆"), "said before the model asks anything: " + said);
+            sseEvents.clear();
             String question = cn.hutool.json.JSONUtil.parseObj(rows.get(id).getRequestJson()).getStr("_clarificationQuestionId");
             orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"" + question
                     + "\">\nQuestion: 哪个案件？\nSelected:\n- 甲\n</ask_user_answer>", "pick-" + said.length(), "steer"), 7L).getId());
-            assertEquals(said.startsWith("帮我"), sseEvents.toString().contains("没有存进记忆"), said);
+            assertEquals(said.startsWith("帮我") ? 2 : 1, sseEvents.toString().split("没有存进记忆", -1).length, said);
         }
     }
 
-    /** 「帮我记一下」这一轮真建了日程：不能告诉律师没存；没建成就照说。 */
+    /** 律师确认了交办卡，这一轮真设成了：不能告诉律师没存；没设成就照说。 */
     @Test
-    void aToDoCreatedInTheTurnIsNotCalledUnsaved() {
+    void anAssignmentSetInTheTurnIsNotCalledUnsaved() {
         assistantWorkspace(new ClientCapabilityService());
-        when(tools.execute(eq("task_create"), any(), any())).thenReturn(new ToolRegistry.ToolResult("已创建", null, true),
-                new ToolRegistry.ToolResult("Error: not created", null, true));
-        for (String key : List.of("todo-ok", "todo-failed")) {
+        when(tools.execute(eq("ask_user"), any(), any())).thenReturn(new ToolRegistry.ToolResult("ok", null, true));
+        when(tools.execute(eq("create_assignment"), any(), any())).thenReturn(new ToolRegistry.ToolResult("已创建", null, true),
+                new ToolRegistry.ToolResult("Error: not created", null, false));
+        for (String key : List.of("set", "failed")) {
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(ToolExecutionRequest.builder().id("q").name("ask_user")
+                    .arguments("{\"question\":\"执行？\",\"options\":[\"执行\",\"取消\"]}").build())), AiMessage.from("好的")));
+            String id = inbox.submit(request("帮我记一下，每周一给我一份摘要", key, "steer"), 7L).getId();
+            orchestrator.acceptInboxSubmission(id);
+            String question = cn.hutool.json.JSONUtil.parseObj(rows.get(id).getRequestJson()).getStr("_clarificationQuestionId");
+            inbox.rememberPendingCall(rows.get(id).getRunId(), question, new AgentInboxService.PendingCall("create_assignment", "{}"));
             sseEvents.clear();
-            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("task_create", key))), AiMessage.from("好的")));
-            orchestrator.acceptInboxSubmission(inbox.submit(request("帮我记一下，周五前给客户回电话", key, "steer"), 7L).getId());
-            assertEquals(key.equals("todo-failed"), sseEvents.toString().contains("没有存进记忆"), key + sseEvents);
+            orchestrator.acceptInboxSubmission(inbox.submit(request("<ask_user_answer id=\"" + question
+                    + "\">\nQuestion: 执行？\nSelected:\n- 执行\n</ask_user_answer>", key + "-ok", "steer"), 7L).getId());
+            assertEquals(key.equals("failed"), sseEvents.toString().contains("没有存进记忆"), key + sseEvents);
         }
+    }
+
+    /** 中途插的一句要记：插话之后的那条回答开头有这一句，前一条没有；重启续跑后仍补在落库正文前，不重复。 */
+    @Test
+    void aSteeredRequestLeadsTheAnswerAfterIt() throws Exception {
+        assistantWorkspace(new ClientCapabilityService());
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+            if (entered.getCount() > 0) { entered.countDown(); await(release); }
+            return new ToolRegistry.ToolResult("ok", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "a"))),
+                AiMessage.from("好的，已记下。")));
+        var first = inbox.submit(request("起草一封催告函", "ld-1", "steer"), 7L);
+        Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+        run.start();
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        inbox.submit(request("帮我记一下，客户只接受邮件", "ld-2", "steer"), 7L);
+        release.countDown();
+        run.join(5000);
+        assertFalse(run.isAlive());
+        var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(messageService, atLeast(2)).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertFalse(saved.getAllValues().get(0).contains("没有存进记忆"), saved.getAllValues().get(0));
+        String last = saved.getValue();
+        assertTrue(last.startsWith("这条没有存进记忆") && last.endsWith("好的，已记下。") && last.split("没有存进记忆", -1).length == 2, last);
+        assertEquals(2, sseEvents.toString().split("没有存进记忆", -1).length);
+    }
+
+    /** 同一轮只说一次：开头说过，插话之后的新气泡不再说。先「记住：A」存了、再插话要记 B，B 没存，照说。 */
+    @Test
+    void theSentenceIsSaidOncePerTurn() throws Exception {
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        when(policy.remember(any(), any(), any(), any())).thenAnswer(inv -> inv.getArgument(2));
+        String[][] turns = {{"帮我记一下，客户只接受邮件", "日期改成周五"}, {"帮我记一下，客户只接受邮件", "再记一下，对方财务姓周"}, {"记住：客户只接受邮件", "帮我记一下，对方财务姓周"}};
+        for (int i = 0; i < turns.length; i++) {
+            sseEvents.clear();
+            clearInvocations(messageService);
+            CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+            when(tools.execute(eq("list_matters"), any(), any())).thenAnswer(inv -> {
+                if (entered.getCount() > 0) { entered.countDown(); await(release); }
+                return new ToolRegistry.ToolResult("ok", null, true);
+            });
+            when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(List.of(tool("list_matters", "once-" + i))),
+                    AiMessage.from("好的，已记下。")));
+            var first = inbox.submit(request(turns[i][0], "once-a" + i, "steer"), 7L);
+            Thread run = new Thread(() -> orchestrator.acceptInboxSubmission(first.getId()));
+            run.start();
+            assertTrue(entered.await(5, TimeUnit.SECONDS));
+            inbox.submit(request(turns[i][1], "once-b" + i, "steer"), 7L);
+            release.countDown();
+            run.join(5000);
+            assertFalse(run.isAlive());
+            assertEquals(2, sseEvents.toString().split("没有存进记忆", -1).length, String.join(" / ", turns[i]) + sseEvents);
+            var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(messageService, atLeast(2)).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+            assertEquals(i == 2, saved.getValue().startsWith("这条没有存进记忆"), saved.getValue());
+        }
+    }
+
+    @Test
+    void theLeadSurvivesARestart() {
+        durableRunStates();
+        var policy = assistantWorkspace(new ClientCapabilityService());
+        var item = inbox.submit(request("帮我记一下，客户只接受邮件", "ld-restart", "steer"), 7L);
+        when(tools.execute(eq("list_matters"), anyString(), any())).thenAnswer(inv -> {
+            orchestrator.prepareRestart(7L, "quit-1");
+            return new ToolRegistry.ToolResult("two matters", null, true);
+        });
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from(tool("list_matters", "t1"))));
+        orchestrator.acceptInboxSubmission(item.getId());
+        inbox = new AgentInboxService(repository, sse, runState);
+        orchestrator = newProcess();
+        wire(policy, new ClientCapabilityService());
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(AiMessage.from("好的")));
+        assertTrue(orchestrator.resumeRestart(CONV, 42L, 99L, 7L));
+        var saved = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(messageService, atLeastOnce()).upsertAssistantMessage(any(), any(), any(), any(), saved.capture());
+        assertTrue(saved.getValue().startsWith("这条没有存进记忆") && saved.getValue().endsWith("好的"), saved.getValue());
+        assertEquals(2, saved.getValue().split("没有存进记忆", -1).length, saved.getValue());
     }
 
     /** 走查：助理写的文件开在前面，案件对话答「当前没有打开的文档」。开跑与插话两处都要说实情，助理对话与有当前文档时不说。 */

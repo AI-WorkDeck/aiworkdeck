@@ -67,6 +67,7 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000 })
   })]))
   let details = {} // provider -> { baseUrl?, problem? } from the last read; never a key
   let legacy = 'none' // none | moved | kept
+  let delivered = true // false while the backend has not received the current set
   let queue = Promise.resolve()
   const exclusive = (run) => {
     const next = queue.then(run, run)
@@ -106,8 +107,10 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000 })
       }
     }
     details = seen
+    delivered = false
     const response = await control('POST', ACCOUNTS_ROUTE, { accounts })
-    return response?.status === 204
+    delivered = response?.status === 204
+    return delivered
   }
 
   /** The OpenRouter key older versions kept readable in the database: copy, verify, and only then clear it there. */
@@ -133,22 +136,26 @@ function createOwnAiAccounts({ dir, secretStore, control, retryDelayMs = 1000 })
       const saved = await stores[provider].has()
       accounts[provider] = { saved, ...(saved ? details[provider] : {}) }
     }
-    return { accounts, legacy }
+    return { accounts, legacy, delivered }
   }
 
   return {
-    status: () => exclusive(status),
+    /** Also hands over a set the backend missed, so a replaced or removed key does not stay in use there. */
+    status: () => exclusive(async () => {
+      if (!delivered) await deliver()
+      return status()
+    }),
     save: (provider, input) => exclusive(async () => {
       storeFor(provider)
       const account = cleanAccount(provider, input)
       await writeAccount(provider, account)
-      const delivered = await deliver()
-      return { ...await status(), delivered }
+      await deliver()
+      return status()
     }),
     clear: (provider) => exclusive(async () => {
       await storeFor(provider).clear()
-      const delivered = await deliver()
-      return { ...await status(), delivered }
+      await deliver()
+      return status()
     }),
     /** Call for every backend child that becomes fully ready: it starts with no keys. */
     backendReady: () => exclusive(async () => {

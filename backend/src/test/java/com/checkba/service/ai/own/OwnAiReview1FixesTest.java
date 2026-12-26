@@ -242,7 +242,8 @@ class OwnAiReview1FixesTest {
                 "explicit caller timeout must be preserved");
     }
 
-    private static Duration readTimeoutOf(Object model) throws Exception {
+    private static Duration readTimeoutOf(Object bound) throws Exception {
+        Object model = ((AccountBoundChatModel) bound).delegate();
         var clientField = model.getClass().getDeclaredField("client");
         clientField.setAccessible(true);
         okhttp3.OkHttpClient ok = (okhttp3.OkHttpClient) clientField.get(model);

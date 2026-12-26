@@ -12,7 +12,6 @@ import com.checkba.service.ai.context.ContextCompressor;
 import com.checkba.service.ai.context.RunLoopCompactor;
 import com.checkba.service.ai.memory.MemoryPipelineService;
 import com.checkba.service.ai.skill.SkillRouter;
-import com.checkba.service.telemetry.MatterClassifierService;
 import dev.langchain4j.agent.tool.ToolSpecification;
 import dev.langchain4j.data.message.AiMessage;
 import dev.langchain4j.data.message.ChatMessage;
@@ -36,14 +35,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.timeout;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * dev-board#2280 复审 1/3：智能模式（model="auto"）下，首轮的起标题与事项分类替「路由出来的模型」干活。
+ * dev-board#2280 复审 1/3：智能模式（model="auto"）下，首轮的起标题替「路由出来的模型」干活（事项分类已不调模型，dev-board#2787）。
  * 病灶：标题曾在路由之前按请求里的 "auto" 绑定，"auto" 不在零留存名单上，用户首句被发给不带过滤的辅助模型。
  */
 class AgentOrchestratorHelperZeroRetentionTest {
@@ -51,8 +47,8 @@ class AgentOrchestratorHelperZeroRetentionTest {
     private static final String ROUTED = "anthropic/claude-sonnet-5.5";
 
     @Test
-    @DisplayName("auto 路由到零留存模型：起标题绑定路由出的模型、事项分类也拿到它")
-    void firstTurnTitleAndClassifierAreKeyedOnTheRoutedModelNotOnAuto() throws Exception {
+    @DisplayName("auto 路由到零留存模型：起标题绑定路由出的模型")
+    void firstTurnTitleIsKeyedOnTheRoutedModelNotOnAuto() throws Exception {
         ChatModelFactory factory = mock(ChatModelFactory.class);
         ProjectAiMessageService messages = mock(ProjectAiMessageService.class);
         when(messages.countByConversationId(any())).thenReturn(1L);
@@ -90,7 +86,6 @@ class AgentOrchestratorHelperZeroRetentionTest {
         when(skills.visibleTools(any(), any())).thenAnswer(inv -> inv.getArgument(1));
         when(skills.activeSkill(any())).thenReturn(java.util.Optional.empty());
         XmlToolCallParser parser = mock(XmlToolCallParser.class);
-        MatterClassifierService classifier = mock(MatterClassifierService.class);
         AiContextProperties contextProperties = new AiContextProperties();
         AgentRunStateService runState = new AgentRunStateService(
                 mock(com.checkba.repository.AgentRunRecordRepository.class),
@@ -105,7 +100,7 @@ class AgentOrchestratorHelperZeroRetentionTest {
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                classifier, new OfficePassStateStore());
+                new OfficePassStateStore());
         SmartModelRouter router = mock(SmartModelRouter.class);
         when(router.route(any(), any(), any(), any(), any(), any(), any(), anyBoolean())).thenReturn(
                 new SmartModelRouter.RouteDecision(SmartModelRouter.AUTO_MODEL_ID, ROUTED, "Claude Sonnet 5.5",
@@ -122,6 +117,5 @@ class AgentOrchestratorHelperZeroRetentionTest {
         assertTrue(titled.await(10, TimeUnit.SECONDS), "首轮要起标题");
         assertEquals(ROUTED, titleKey.get(), "标题替路由出的模型干活，不是 auto");
         assertEquals(ROUTED, runState.turnModel("conv-auto"), "记下真正跑这一轮的模型，供下一句建议判零留存");
-        verify(classifier, timeout(5000)).classifyAsync(eq("conv-auto"), any(), anyBoolean(), eq(ROUTED));
     }
 }

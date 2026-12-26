@@ -3723,8 +3723,14 @@ try {
           if (shown) {
             const opened = await step135('J13.5 点「需连接账户」就地弹登录层', async () => {
               const hash0 = await pg.evaluate(() => location.hash)
+              // The "checking for updates" line above the list goes away when the plugin list arrives and moves every
+              // row up by 24px, more than the button is high: coordinates read before that hit empty space.
+              await pg.waitForFunction(() => document.querySelector('.msb') && !document.querySelector('.msb-update-status'), { timeout: 20000 })
               const b = await findNeedBtn()
-              await pg.mouse.click(b.x, b.y)
+              if (!b || !b.btn) throw new Error('付费项那一行没有可见的「需连接账户」按钮: ' + JSON.stringify(b))
+              const btn = await pg.evaluateHandle((name) => [...document.querySelectorAll('.msb .msb-row')]
+                .find((r) => (r.innerText || '').includes(name)).querySelector('.msb-row-state.need'), PAID_NAME)
+              await btn.asElement().click()
               await assertLoginDialog(pg, { reasonIncludes: '安装付费内容需要登录', siteInfo: site135 })
               const h = await pg.evaluate(() => location.hash)
               if (h !== hash0) throw new Error('弹登录层时路由变了: ' + hash0 + ' -> ' + h)

@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "Theo hệ thống",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(Đã tạm dừng theo yêu cầu của bạn. Gửi “tiếp tục” để làm tiếp cùng tác vụ.)"
+  "pausedByUser": "(Đã tạm dừng theo yêu cầu của bạn. Gửi “tiếp tục” để làm tiếp cùng tác vụ.)",
+  "ownAiProviderCustom": "Dịch vụ khác",
+  "ownAiProviderOllama": "Ollama cục bộ",
+  "ownAiProviderGeneric": "AI hiện tại",
+  "ownAiNoKey": "Chưa lưu khóa API cho {provider} nên tin nhắn này chưa được gửi. Vui lòng thêm trong Cài đặt hoặc đổi tài khoản.",
+  "ownAiNotReady": "Tài khoản {provider} của bạn vẫn đang chuẩn bị sau khi khởi động. Đợi vài giây rồi thử lại.",
+  "ownAiKeyInvalid": "{provider} đã từ chối khóa API hiện tại nên tin nhắn này chưa được gửi. Kiểm tra hoặc thay khóa, hoặc đổi tài khoản.",
+  "ownAiNoAccess": "Tài khoản {provider} không có quyền dùng dịch vụ này nên lượt này đã dừng lại. Kiểm tra quyền tài khoản hoặc đổi tài khoản.",
+  "ownAiRegionBlocked": "{provider} không hỗ trợ khu vực hiện tại của bạn nên tin nhắn này chưa được gửi. Kiểm tra mạng hoặc đổi tài khoản.",
+  "ownAiBalanceLow": "Số dư tài khoản {provider} không đủ nên lượt này đã dừng lại. Hãy nạp thêm tại {provider} hoặc đổi tài khoản.",
+  "ownAiRateLimited": "{provider} hiện đang giới hạn tốc độ do quá nhiều yêu cầu. Vui lòng thử lại sau hoặc đổi tài khoản.",
+  "ownAiBusy": "Dịch vụ {provider} hiện đang bận và không thể phản hồi. Thử lại sau giây lát hoặc đổi tài khoản.",
+  "ownAiNetworkError": "Không thể kết nối tới dịch vụ {provider}. Kiểm tra kết nối mạng rồi thử lại, hoặc đổi tài khoản.",
+  "ownAiContextTooLong": "Nội dung vượt quá giới hạn độ dài của mô hình {provider} hiện tại. Hãy đổi sang mô hình có ngữ cảnh dài hơn hoặc mở cuộc trò chuyện mới.",
+  "ownAiModelUnavailable": "{provider} tạm thời không thể dùng mô hình đã chọn. Hãy đổi mô hình khác và thử lại.",
+  "ownAiRefused": "{provider} đã từ chối trả lời yêu cầu này. Bạn có thể điều chỉnh câu hỏi rồi thử lại, hoặc đổi tài khoản.",
+  "ownAiOther": "{provider} tạm thời chưa hoàn thành được câu trả lời này. Hãy thử lại hoặc đổi tài khoản.",
+  "ownAiSwitchInDesktop": "Vui lòng đổi tài khoản trong phần Cài đặt của ứng dụng AI WorkDeck trên máy tính."
 }

@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Título y texto vertical",
     "VerticalTitleandText": "Título vertical y texto",
   },
+  "noEditorTitle": "No se encontró el editor web. Por ahora solo se puede previsualizar.",
+  "noEditorNoPreviewTitle": "No se encontró el editor web. Por ahora, este tipo de archivo no se puede previsualizar en el navegador.",
+  "noEditorHow": "Si nunca instaló el editor del navegador, instálelo con la guía de abajo o descargue la aplicación de escritorio para editar documentos. Si ya lo instaló, vuelva a cargar esta página e inténtelo de nuevo.",
+  "noEditorDownload": "Descargar aplicación de escritorio",
+  "noEditorGuide": "Guía de instalación",
 }

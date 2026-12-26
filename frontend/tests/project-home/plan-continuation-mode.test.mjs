@@ -20,10 +20,10 @@ function slice(from, to) {
 test('sendMessage 记下实际发出的模式，continuationMode 优先用它', () => {
   const code = slice('let lastRunMode', 'const refreshDecisionAssistPreference')
   const sent = []
-  const make = new Function('currentModeId', 'sendAgentMessage', 'syncDecisionAssistPreference', 'decisionAssistState', 'props',
+  const make = new Function('currentModeId', 'sendAgentMessage', 'syncDecisionAssistPreference', 'decisionAssistState', 'props', 'beginPptTurn',
     `${code}; return { sendMessage, continuationMode }`)
   const currentModeId = { value: 'PLAN' }
-  const api = make(currentModeId, (o) => sent.push(o), () => false, { ownerStillCurrent: () => true }, {})
+  const api = make(currentModeId, (o) => sent.push(o), () => false, { ownerStillCurrent: () => true }, {}, (id) => id)
   assert.equal(api.continuationMode(), 'PLAN', '还没发过：退回输入框模式')
   api.sendMessage({ prompt: 'proceed', mode: 'AGENT' })
   assert.equal(sent[0].mode, 'AGENT')

@@ -136,6 +136,20 @@ class OrchestratorAssignmentRunnerTest {
     }
 
     @Test
+    void aStoredModelThatIsNoLongerOfferedIsSubmittedUnchanged() {
+        assignment.setModelId("qwen/qwen3.8-max");
+        AgentInboxItem item = new AgentInboxItem();
+        item.setId("item-1");
+        item.setState(AgentInboxService.PENDING);
+        when(inbox.submit(any(), eq(3L))).thenReturn(item);
+        when(orchestrator.acceptInboxSubmission("item-1", false)).thenReturn("agent-run-1");
+        runner.start(run, assignment, "PROMPT", "conv-a");
+        ArgumentCaptor<AgentChatRequest> req = ArgumentCaptor.forClass(AgentChatRequest.class);
+        verify(inbox).submit(req.capture(), eq(3L));
+        assertEquals("qwen/qwen3.8-max", req.getValue().getModel());
+    }
+
+    @Test
     void aWithdrawnSubmissionIsNotStarted() {
         AgentInboxItem item = new AgentInboxItem();
         item.setId("item-2");

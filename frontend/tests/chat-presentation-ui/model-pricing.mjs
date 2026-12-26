@@ -287,7 +287,9 @@ try {
   for (const lang of ['en-US', 'zh-CN']) {
     for (const empty of [false, true]) {
       await page.evaluate(() => sessionStorage.clear())
-      await open(catalog(CHARGED_USD), { lang, empty })
+      const intl = catalog(CHARGED_USD)
+      intl.models.forEach(m => { m.priceBasis = 'reference' })   // the site's platform catalogue sends it, dev-board#2835
+      await open(intl, { lang, empty })
       assert.equal(await page.evaluate(() => window.chatState.currentModelId), 'auto', 'fresh profile starts in Auto')
       assert.ok(await page.$('.chat-more-menu .model-dropdown.down'))
       const capabilityRows = await page.$$eval('.model-dropdown .model-option', els => els.map(el => ({
@@ -303,7 +305,7 @@ try {
       assert.deepEqual(capabilityRows.find(row => row.name === 'Kimi K3.1 Pro').prices, ['$2.4', '$12.0'])
       const notes = await footnote()
       assert.match(notes[0], lang === 'en-US' ? /USD per 1M tokens/ : /美元 \/ 百万 tokens/)
-      assert.match(notes[1], lang === 'en-US' ? /Charged price/ : /实付价/)
+      assert.match(notes[1], lang === 'en-US' ? /^Prices include our 20% fee\. / : /^价格已包含平台加收的 20%。/)
       await shot(`charged-usd-${lang}-${empty ? 'empty' : 'chat'}`)
       for (const [name, id, vision] of [
         ['Kimi K3', 'moonshotai/kimi-k3', true],

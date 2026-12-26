@@ -9,12 +9,20 @@
 //
 // Pure module (no uni / vue imports) so node --test can run it.
 import { isCreditsRequired } from './requireAccountCore.js'
+import {
+  OWN_AI_ERROR_KEYS,
+  OWN_AI_ERROR_SPEC,
+  ownAiProviderDisplayName,
+  parseOwnAiError,
+  redactOwnAiSecrets,
+} from './ownAiAccounts.js'
 
 export const ERROR_KEYS = Object.freeze([
   'offline', 'timeout', 'localServiceDown', 'signInRequired', 'sessionExpired', 'forbidden',
   'balanceLow', 'balanceLowTurn', 'balanceTooLowForRequest', 'platformCreditsUnavailable', 'rateLimited', 'modelUnavailable', 'modelKeyInvalid', 'streamInterrupted',
   'serverError', 'conflict', 'fileTooLarge', 'fileUnreadable', 'notFound',
   'marketplaceUnavailable', 'pluginInstallFailed', 'accountReconnect', 'unknown',
+  ...OWN_AI_ERROR_KEYS,
 ])
 
 // What the primary button does for each message. The component renders it; callers wire it.
@@ -31,6 +39,8 @@ const ACTION = {
   balanceTooLowForRequest: 'topUp',
   // 0.95.2: the platform's own provider account is short; nothing for the user to top up.
   platformCreditsUnavailable: 'retry',
+  // dev-board#2863 (INTERFACE.md §4): own AI account failures never open official Top Up.
+  ...Object.fromEntries(Object.values(OWN_AI_ERROR_SPEC).map((s) => [s.key, s.action])),
 }
 
 // Q21: account-class failures of the AI channel (the backend's AccountException kinds) that signing
@@ -85,13 +95,30 @@ const MARKETPLACE = /registry|marketplace|插件市场|unable to tunnel/i
 export function toUserMessage(err, ctx = {}) {
   // dev-board#2320: the backend already chose the notice it saves in history; show that one
   const raw = textOf(err)
+
+  // dev-board#2863 (INTERFACE.md §4): match AI_OWN_ACCOUNT FIRST — before official balanceLow,
+  // 402/429, or AI_NOTICE — so own-account failures never send the user to official Top Up.
+  const ownAi = parseOwnAiError(raw)
+  if (ownAi) {
+    const providerName = ownAiProviderDisplayName(ownAi.provider, ctx.translate)
+    return {
+      key: ownAi.key,
+      params: { ...(ctx.params || {}), provider: providerName },
+      action: ownAi.action,
+      secondaryAction: ownAi.secondaryAction || '',
+      provider: ownAi.provider,
+      reason: ownAi.reason,
+      detail: redactOwnAiSecrets(ownAi.readable).slice(0, DETAIL_MAX),
+    }
+  }
+
   const chosen = (/ \[AI_NOTICE:(\w+)\]/.exec(raw) || [])[1]
   const text = raw.replace(/ \[AI_NOTICE:\w+\]/, '')
   const status = statusOf(err, text)
   const code = codeOf(err)
   const name = String((err && err.name) || '')
   const statusLabel = status && !text.includes('HTTP ' + status) ? 'HTTP ' + status : ''
-  const detail = [statusLabel, text].filter(Boolean).join(' · ').slice(0, DETAIL_MAX)
+  const detail = redactOwnAiSecrets([statusLabel, text].filter(Boolean).join(' · ')).slice(0, DETAIL_MAX)
   const done = (key) => ({ key, params: { ...(ctx.params || {}) }, action: ACTION[key] || 'retry', detail })
   const fallback = ERROR_KEYS.includes(ctx.fallbackKey) ? ctx.fallbackKey : 'unknown'
 

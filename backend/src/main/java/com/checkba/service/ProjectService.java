@@ -598,9 +598,10 @@ public class ProjectService {
                 .setParameter("pid", id)
                 .executeUpdate();
         // Suggestion feedback has no project_id; remove it while the conversation messages still exist.
+        // The "AI changes withdrawn" marks are kept per matter under project-<id> (ChatSuggestionService).
         entityManager.createQuery(
-                        "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid)")
-                .setParameter("pid", id)
+                        "delete from ChatSuggestion s where s.conversationId in (select m.conversationId from ProjectAiMessage m where m.projectId = :pid) or s.conversationId = :mark")
+                .setParameter("pid", id).setParameter("mark", "project-" + id)
                 .executeUpdate();
         for (String entity : PROJECT_SCOPED_ENTITIES) {
             entityManager.createQuery("delete from " + entity + " e where e.projectId = :pid")

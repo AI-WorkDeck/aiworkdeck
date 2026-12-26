@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "Systeem volgen",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(Gepauzeerd op jouw verzoek. Stuur “doorgaan” om dezelfde taak te hervatten.)"
+  "pausedByUser": "(Gepauzeerd op jouw verzoek. Stuur “doorgaan” om dezelfde taak te hervatten.)",
+  "ownAiProviderCustom": "Andere dienst",
+  "ownAiProviderOllama": "Lokale Ollama",
+  "ownAiProviderGeneric": "Huidige AI",
+  "ownAiNoKey": "Er is nog geen API-sleutel opgeslagen voor {provider}, dus dit bericht is niet verzonden. Voeg die toe in Instellingen of wissel van account.",
+  "ownAiNotReady": "Je {provider}-account is na het opstarten nog niet gereed. Wacht een paar seconden en probeer het opnieuw.",
+  "ownAiKeyInvalid": "{provider} heeft de huidige API-sleutel geweigerd, dus dit bericht is niet verzonden. Controleer of vervang de sleutel, of wissel van account.",
+  "ownAiNoAccess": "Je {provider}-account heeft geen toestemming voor deze dienst en deze beurt is gestopt. Controleer je accountrechten of wissel van account.",
+  "ownAiRegionBlocked": "{provider} ondersteunt je huidige regio niet, dus dit bericht is niet verzonden. Controleer je netwerk of wissel van account.",
+  "ownAiBalanceLow": "Het saldo van je {provider}-account is onvoldoende en deze beurt is gestopt. Waardeer op bij {provider} of wissel van account.",
+  "ownAiRateLimited": "Er zijn momenteel te veel verzoeken naar {provider} en het tempo wordt tijdelijk beperkt. Probeer het later opnieuw of wissel van account.",
+  "ownAiBusy": "De dienst van {provider} is momenteel druk en kon niet antwoorden. Probeer het zo meteen opnieuw of wissel van account.",
+  "ownAiNetworkError": "Kan geen verbinding maken met {provider}. Controleer je verbinding en probeer het opnieuw, of wissel van account.",
+  "ownAiContextTooLong": "De inhoud overschrijdt de lengtelimiet van het huidige {provider}-model. Kies een model met langere context of start een nieuwe chat.",
+  "ownAiModelUnavailable": "{provider} kan het geselecteerde model momenteel niet gebruiken. Kies een ander model en probeer het opnieuw.",
+  "ownAiRefused": "{provider} heeft geweigerd deze vraag te beantwoorden. Pas je vraag aan en probeer het opnieuw, of wissel van account.",
+  "ownAiOther": "{provider} kon dit antwoord nu niet voltooien. Probeer het opnieuw of wissel van account.",
+  "ownAiSwitchInDesktop": "Wissel van account in de Instellingen van de AI WorkDeck-desktopapp."
 }

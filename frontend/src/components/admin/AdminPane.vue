@@ -102,62 +102,62 @@
           scroll-y
           class="config-scroll"
         >
-          <SettingsSection :title="$t('admin.aiSectionTitle')" >
-              <!-- 2026-08-21 起产品只有官方版：AI 一律走平台 Credits 通道（AWD_CLOUD），
-                   供应商单选、OpenRouter 自备 Key、本地 Ollama 三块都不再在界面上出现
-                   （后端三档枚举与设置键原样保留）。老用户以前切过别的档位时，
-                   这里给一条提示 + 一键切回；否则整块不渲染。 -->
-              <view v-if="legacyProvider" class="awd-set-note warn">
-                <text class="awd-set-note-title">{{ $t('admin.legacyProviderTitle') }}</text>
-                <text>{{ $t('admin.legacyProviderBody') }}</text>
-                <text class="platform-link" @tap="switchToOfficialChannel">{{ $t('admin.switchToOfficialChannel') }}</text>
-              </view>
+          <OwnAiAccountsSection
+            :focus-provider="ownAiFocusProvider"
+            @active-changed="onOwnAiActiveChanged"
+            @availability-changed="ownAiAvailable = $event"
+          >
+            <template #official-models>
+              <SettingsSection :title="ownAiAvailable ? '' : $t('admin.aiSectionTitle')">
+                  <!-- 老用户以前切过旧版供应商时，这里给一条提示 + 一键切回；否则整块不渲染。 -->
+                  <view v-if="legacyProvider" class="awd-set-note warn">
+                    <text class="awd-set-note-title">{{ $t('admin.legacyProviderTitle') }}</text>
+                    <text>{{ $t('admin.legacyProviderBody') }}</text>
+                    <text class="platform-link" @tap="switchToOfficialChannel">{{ $t('admin.switchToOfficialChannel') }}</text>
+                  </view>
 
-              <!-- 模型选择。清单唯一来源是后端模型目录（GET /api/ai/models）——
-                   历史上前端硬编码过两份互不同步的清单，结果是「后端加模型用户看不到、
-                   前端加模型被工厂静默回落默认模型」。
-                   系统提示词的 OLLAMA / GEMINI 两个 tab 已随 v1 对话通道移除：
-                   唯一读者是已删的 AiChatService，对四条通道本来就全部失效。
-                   模型下拉是官方版里用户唯一还能选的 AI 参数。 -->
-              <view v-if="legacyProvider" class="section-divider"></view>
-              <view class="section-header-inline">
-                  <text class="section-title-sm">{{ $t('admin.modelSelectionTitle') }}</text>
-              </view>
-              <!-- Q3：没登录时就地给「登录」，不再让人去找不存在的「右上角」 -->
-              <view v-if="modelCatalogNeedsSignIn" class="field-note field-note-warn catalog-signin">
-                <text>{{ $t('admin.catalogNeedsSignIn') }}</text>
-                <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
-              </view>
-              <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
-              <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('defaultModel')"
-                  :value="modelIndex('defaultModel')"
-                  @change="onModelPick('defaultModel', $event)"
-                />
-              </SettingsRow>
-              <SettingsRow :label="$t('admin.auxModelLabel')" :hint="$t('admin.auxModelNote')">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('auxModel')"
-                  :value="modelIndex('auxModel')"
-                  @change="onModelPick('auxModel', $event)"
-                />
-              </SettingsRow>
-              <SettingsRow :label="$t('admin.subagentModelLabel')" :hint="$t('admin.subagentModelNote')">
-                <AwdSelect
-                  class="mode-picker"
-                  :range="modelLabels('subagentModel')"
-                  :value="modelIndex('subagentModel')"
-                  @change="onModelPick('subagentModel', $event)"
-                />
-              </SettingsRow>
+                  <view v-if="legacyProvider" class="section-divider"></view>
+                  <view v-if="!ownAiAvailable" class="section-header-inline">
+                      <text class="section-title-sm">{{ $t('admin.modelSelectionTitle') }}</text>
+                  </view>
+                  <!-- Q3：没登录时就地给「登录」，不再让人去找不存在的「右上角」 -->
+                  <view v-if="modelCatalogNeedsSignIn" class="field-note field-note-warn catalog-signin">
+                    <text>{{ $t('admin.catalogNeedsSignIn') }}</text>
+                    <text class="platform-link" @tap="onLoginAccount">{{ $t('account.accountEntry.loginAccountButton') }}</text>
+                  </view>
+                  <text v-else-if="modelCatalogError" class="field-note field-note-warn">{{ modelCatalogError }}</text>
+                  <SettingsRow :label="$t('admin.defaultModelLabel')" :hint="defaultModelHint">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('defaultModel')"
+                      :value="modelIndex('defaultModel')"
+                      @change="onModelPick('defaultModel', $event)"
+                    />
+                  </SettingsRow>
+                  <!-- 看不到「用哪家的 AI」登记区的人没有「当前账户」可言，说明只留前半句 -->
+                  <SettingsRow :label="$t('admin.ownAi.auxTaskLabel')" :hint="ownAiAvailable ? $t('admin.ownAi.auxTaskHint') : $t('admin.ownAi.auxTaskHintShort')">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('auxModel')"
+                      :value="modelIndex('auxModel')"
+                      @change="onModelPick('auxModel', $event)"
+                    />
+                  </SettingsRow>
+                  <!-- 只给单独选过的人看：这个选择仍在生效、决定花费，不能看不到。看已保存的值，改回「继承」保存后才收起 -->
+                  <SettingsRow v-if="storedModels.subagentModel" :label="$t('admin.subagentModelLabel')" :hint="$t('admin.subagentModelNote')">
+                    <AwdSelect
+                      class="mode-picker"
+                      :range="modelLabels('subagentModel')"
+                      :value="modelIndex('subagentModel')"
+                      @change="onModelPick('subagentModel', $event)"
+                    />
+                  </SettingsRow>
+                  <text v-if="catalogModels.some(isReferencePrice)" class="field-note">{{ $t('chat.modelPriceReference') }} · {{ $t('chat.modelPriceReferenceHint') }}</text>
+              </SettingsSection>
+            </template>
+          </OwnAiAccountsSection>
 
-              <view class="section-divider"></view>
-              <view class="section-header-inline">
-                  <text class="section-title-sm">{{ $t('chat.builtinWorkflowsFoldEntry') }}</text>
-              </view>
+          <SettingsSection :title="$t('chat.builtinWorkflowsFoldEntry')">
               <text class="field-note">
                 {{ $t('chat.builtinWorkflowsSub') }}
               </text>
@@ -169,8 +169,8 @@
           <!-- 扫描件识别（OCR）：属于 AI 功能，原先误放在「账户与余额」里 -->
           <OcrRoutingSettings ref="ocrRouting" :key="'ocr-routing-' + identityCurrentId" />
 
-          <!-- 保存按钮 -->
-          <view class="fixed-footer">
+          <!-- 保存按钮（仅在官方 AI 模式下需要保存官方模型下拉；自备账户模型即时保存） -->
+          <view v-if="!ownAiActiveProvider" class="fixed-footer">
             <button
               class="btn-save"
               type="primary"
@@ -484,12 +484,12 @@
                     <text class="usage-model">{{ row.model || $t('admin.unknownModel') }}</text>
                     <text class="usage-time">
                       {{ formatUsageTime(row.createdAt) }}
-                      <text v-if="usageSourceLabel(row)"> · {{ usageSourceLabel(row) }}</text>
+                      <text v-if="usageNotes(row)">{{ usageNotes(row) }}</text>
                     </text>
                   </view>
                   <view class="usage-numbers">
-                    <text class="usage-tokens">{{ row.totalTokens || 0 }} tokens</text>
-                    <text class="usage-cost">{{ usageCostText(row) }}</text>
+                    <text v-if="row.totalTokens || row.model" class="usage-tokens">{{ row.totalTokens || 0 }} tokens</text>
+                    <text class="usage-cost" :title="usageCostExact(row)">{{ usageCostText(row) }}</text>
                   </view>
                 </view>
             </SettingsSection>
@@ -1120,7 +1120,8 @@ import {
 } from '@/services/api.js'
 import { getCurrentUser, getSessionId, setSessionUser } from '@/utils/auth.js'
 import AvatarInitial from '@/components/account/AvatarInitial.vue'
-import { usageCostLabel } from '@/utils/modelPricing.js'
+import { isReferencePrice, isolateAmount, usageCost, usageOtherAmount } from '@/utils/modelPricing.js'
+import { effectiveModelSetting, modelFieldsToSave } from '@/utils/modelSettings.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
 import { accountPageUrl, siteBaseUrl, activeSite, loadSiteLinks, resetSiteLinks } from '@/utils/siteLinks.js'
 import { host } from '@/services/host.js'
@@ -1144,6 +1145,7 @@ import PersonalSettingsPanel from '@/components/userprofile/PersonalSettingsPane
 import TeamPanel from '@/components/admin/TeamPanel.vue'
 import FirmAuditLogPanel from '@/components/admin/FirmAuditLogPanel.vue'
 import OcrRoutingSettings from '@/components/admin/OcrRoutingSettings.vue'
+import OwnAiAccountsSection from '@/components/admin/OwnAiAccountsSection.vue'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import McpConnectionsPanel from '@/components/admin/McpConnectionsPanel.vue'
 import ExternalDependenciesPanel from '@/components/admin/ExternalDependenciesPanel.vue'
@@ -1220,6 +1222,7 @@ export default {
     DocGeneratorSetting,
     VaultLocationSetting,
     OcrRoutingSettings,
+    OwnAiAccountsSection,
     UnlockHint, RechargeDialog, AwdSelect, AwdSwitch,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
     McpConnectionsPanel, TeamPanel, FirmAuditLogPanel, OptionalComponentCard, MemoryBrowser, BuiltinWorkflowEditor, ExternalDependenciesPanel, PluginPacksPanel,
@@ -1363,10 +1366,14 @@ export default {
           // 绝不初始化为 true——预勾选的同意在个保法下无效。
         },
       },
+      // 库里存着的三个模型值（loadConfig / 保存成功时更新）：保存时只写与它不同的
+      storedModels: { defaultModel: '', auxModel: '', subagentModel: '' },
       // 模型目录（GET /api/ai/models）：模型清单 + 区域判定结果与依据。
       // 前端不许再自己硬编码任何模型清单。
       modelCatalog: null,
       modelCatalogError: '',
+      ownAiAvailable: false,
+      ownAiActiveProvider: null,
       // 对话框在本机选的模型（ai_selected_model）。聊天每轮按它发，优先于默认模型（巡检 1203-1530）
       composerModelId: '',
       modelCatalogNeedsSignIn: false,
@@ -1566,11 +1573,15 @@ export default {
         month: usage.month || '',
       })
     },
-    // 后端回来的 activeProvider 不是官方通道（老用户以前切过 OLLAMA / OPENROUTER）。
+    // 后端回来的 activeProvider 不是官方通道也不是用户自己的 AI 账户（dev-board#2863）。
     // '' 是还没拉到，不算旧设置。
     legacyProvider() {
       const p = this.form.ai.activeProvider
-      return !!p && p !== 'AWD_CLOUD'
+      return !!p && p !== 'AWD_CLOUD' && p !== 'OWN_ACCOUNT'
+    },
+    ownAiFocusProvider() {
+      const svc = String(this.initialService || '')
+      return svc.startsWith('own-ai:') ? svc.slice('own-ai:'.length) : ''
     },
     // 已同意 = 本次刚勾选，或服务端有记录且本次没撤回
     crossBorderConsented() {
@@ -1677,7 +1688,10 @@ export default {
     // 两者不一致时把对话框的实际选择一并写出来，看设置页核对费用的人才拿得到真话。
     defaultModelHint() {
       const lines = []
-      if (this.catalogDefaultModel) lines.push(this.$t('admin.effectiveDefaultModel', { model: this.catalogDefaultModel }))
+      if (this.catalogDefaultModel) {
+        const defHit = this.catalogModels.find((m) => m.id === this.catalogDefaultModel)
+        lines.push(this.$t('admin.effectiveDefaultModel', { model: (defHit && defHit.name) || this.catalogDefaultModel }))
+      }
       const picked = this.composerModelId
       if (picked === 'auto') {
         lines.push(this.$t('admin.composerAutoOverride'))
@@ -1813,6 +1827,8 @@ export default {
     }
   },
   beforeUnmount() {
+    this.usageRequest = (this.usageRequest || 0) + 1
+    clearTimeout(this.usageTimer)
     this._modelCatalogDisposed = true
     if (this._permissionsUnsub) {
       this._permissionsUnsub()
@@ -1846,12 +1862,21 @@ export default {
     }
   },
   methods: {
+    isReferencePrice,
     scrollToOcr() {
       this.$nextTick(() => setTimeout(() => {
         const c = this.$refs.ocrRouting
         const el = c && (c.$el || c)
         if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start', behavior: 'smooth' })
       }, 120))
+    },
+    onOwnAiActiveChanged({ active } = {}) {
+      const prev = this.ownAiActiveProvider
+      this.ownAiActiveProvider = active || null
+      if (prev !== this.ownAiActiveProvider) {
+        this.loadConfig()
+        this.loadModelCatalog()
+      }
     },
     // 自己的名字：邮箱、手机号、免登占位名都不当名字显示，与顶栏同一条规则、同一个兜底（dev-board#2054）
     shownName(name) {
@@ -2571,9 +2596,12 @@ export default {
           : this.$t('admin.catalogLoadFailedRetry')
       }
     },
-    // 某个模型字段的可选项。第一项是「跟随内置默认 / 继承辅助模型」（空串）；
-    // 已保存但当前区域不可用的模型如实列出并标注——静默换成别的模型，
-    // 会让设置页显示的与实际发出去的不一致。
+    effectiveModel(field) {
+      return effectiveModelSetting(field, this.form.ai[field], this.modelCatalog)
+    },
+    // 某个模型字段的可选项。第一项是「自动 / 继承后台小任务」（空串）；
+    // 已保存但清单里没有的模型如实列出并标注；国际站平台通道例外：后端已改用站点默认，
+    // 这里显示实际生效的那个（effectiveModel），再列旧模型反而与发出去的不一致。
     modelOptionsFor(field) {
       const options = [{
         value: '',
@@ -2586,14 +2614,14 @@ export default {
         options.push({
           value: m.id,
           label: this.$t('admin.modelOption', { name: m.name, vendor: m.vendor })
-            + price + (m.tiered ? this.$t('admin.tieredSuffix') : '')
+            + price + (price && isReferencePrice(m) ? ' · ' + this.$t('chat.modelPriceReference') : '') + (m.tiered ? this.$t('admin.tieredSuffix') : '')
             // 只有默认模型会接到用户贴的图，辅助模型与子 Agent 这两档拿不到图片附件——
             // 给它们也标视觉，只会让人以为那两档的选择会影响读图。
             // 严格判 false：缺字段是「未知」（旧后端 / 清单没读到），不许标成不支持。
             + (field === 'defaultModel' && m.vision === false ? this.$t('admin.noVisionSuffix') : ''),
         })
       })
-      const current = this.form.ai[field] || ''
+      const current = this.effectiveModel(field)
       if (current && !this.catalogModels.some((m) => m.id === current)) {
         // 清单没读到时不要说成「区域不可用」，那是两回事
         options.push({
@@ -2607,7 +2635,7 @@ export default {
       return this.modelOptionsFor(field).map((o) => o.label)
     },
     modelIndex(field) {
-      const current = this.form.ai[field] || ''
+      const current = this.effectiveModel(field)
       const idx = this.modelOptionsFor(field).findIndex((o) => o.value === current)
       return idx < 0 ? 0 : idx
     },
@@ -2716,6 +2744,8 @@ export default {
         if (requestId !== this._accountRequestId) return
         if (!s || typeof s.connected !== 'boolean') throw new Error('Invalid account status')
         this.platformAiAvailable = !!(s && s.platformAiAvailable)
+        // 可能换了账户：新账户的名字下面不能先挂着上一个账户的扣费（keyMasked 只有末四位，认不出是不是同一个）
+        this.clearAccountUsage()
         this.account = {
           connected: !!(s && s.connected),
           displayName: (s && s.displayName) || '',
@@ -2733,7 +2763,7 @@ export default {
         this.loadTeamLine()
         this.loadAccountProfile()
       } else {
-        this.accountUsage = null
+        this.clearAccountUsage()
         this.teamLine = { loaded: false, teamName: '', firmName: '' }
       }
     },
@@ -2755,12 +2785,32 @@ export default {
         this.teamLine = { loaded: false, teamName: '', firmName: '' }
       }
     },
-    async loadAccountUsage() {
+    /** 清掉用量，并让还在路上的读取作废。 */
+    clearAccountUsage() {
+      this.usageRequest = (this.usageRequest || 0) + 1
+      clearTimeout(this.usageTimer)
+      this.accountUsage = null
+    },
+    async loadAccountUsage(again) {
+      const request = this.usageRequest = (this.usageRequest || 0) + 1
+      clearTimeout(this.usageTimer)
+      let usage = null
       try {
-        this.accountUsage = await getAccountUsage()
+        usage = await getAccountUsage()
       } catch (e) {
         // 账户已连但 Credits 为空时后端会报错，此处按「无额度」展示
-        this.accountUsage = null
+      }
+      // 换账户、断开、关页或更晚的一次读取之后，迟到的回包不算数
+      if (request !== this.usageRequest) return
+      this.accountUsage = usage
+      // 页面一直开着时「待结算」也要自己更新；后端 20 分钟后不再给这个状态，所以会停
+      // 官网的回答还在路上：几秒后只补读一次
+      const soon = !again && !!(usage && usage.local && usage.local.chargesOnTheWay)
+      if (soon || this.accountUsageRows.some(row => row.state === 'settling')) {
+        this.usageTimer = setTimeout(() => {
+          if (this.activeNav !== 'account') return
+          this.loadAccountUsage(soon)
+        }, soon ? 4000 : 60000)
       }
     },
     // 会员钱包卡（dev-board#183）：余额与会员数据分开取、分开失败——
@@ -3046,17 +3096,40 @@ export default {
     // 费用口径标注（Spec §3：本地估算与平台结算两套数字必须分得开）
     usageSourceLabel(row) {
       const src = row && row.costSource
-      if (src === 'platform') return this.$t('admin.usagePlatform')
+      if (src === 'platform') {
+        if (row.state === 'charged') {
+          return this.$t(row.paidBy === 'subscription' ? 'admin.usagePaidSubscription'
+            : row.paidBy === 'bqt' ? 'admin.usagePaidBqt' : 'admin.usagePlatform')
+        }
+        return row.state === 'estimate' ? this.$t('admin.usagePlatformEstimate') : ''
+      }
       if (src === 'estimate') return this.$t('admin.usageEstimate')
       return ''
     },
-    // 平台通道在对账完成前 cost 为 null——显示「待结算」，
+    // 一行是一轮对话（dev-board#2632）。状态由后端按时间算：刚结束还没有数的写「待结算」，过后写「暂无金额」，
     // 绝不能拿 $0.00 顶替，那会让用户以为这次调用不花钱
-    // 有站点币种实扣额（国内站 ¥）就按它显示，否则美元；估算值带约等号（dev-board#2027，usageCostLabel）
     usageCostText(row) {
-      const label = usageCostLabel(row)
-      if (label !== null) return label
-      return row && row.costSource === 'platform' ? this.$t('admin.pendingSettlement') : '—'
+      const cost = usageCost(row)
+      if (!cost) {
+        if (!row || row.costSource !== 'platform') return '—'
+        return this.$t(row.state === 'settling' ? 'admin.pendingSettlement' : 'admin.usageNoAmount')
+      }
+      return isolateAmount(cost.amount)
+    },
+    // 金额之外要说清的两件事：不是钱包付的部分，以及没算进来的演示文稿生成
+    usageNotes(row) {
+      const label = this.usageSourceLabel(row)
+      const notes = label ? [label] : []
+      if (row && row.costSource === 'platform') {
+        const other = usageOtherAmount(row)
+        if (other) notes.push(this.$t('admin.usagePlusOther', { amount: isolateAmount(other) }))
+        if (row.partial) notes.push(this.$t('admin.usageNoPresentation'))
+      }
+      return notes.map(note => ' · ' + note).join('')
+    },
+    usageCostExact(row) {
+      const cost = usageCost(row)
+      return (cost && cost.exactAmount) || ''
     },
     // 后端 LocalDateTime 序列化成 "2026-08-05T12:34:56"，只取到分钟。
     // 刻意不过 Date 解析：无时区后缀的串在不同实现下会被当本地/UTC，反而错位。
@@ -3160,6 +3233,11 @@ export default {
           this.form.ai.defaultModel = data.ai.defaultModel || ''
           this.form.ai.auxModel = data.ai.auxModel || ''
           this.form.ai.subagentModel = data.ai.subagentModel || ''
+          this.storedModels = {
+            defaultModel: this.form.ai.defaultModel,
+            auxModel: this.form.ai.auxModel,
+            subagentModel: this.form.ai.subagentModel,
+          }
           this.form.ai.networkRegion = data.ai.networkRegion || 'auto'
           if (consentSeq === this._consentSeq) this.crossBorderConsentAt = data.ai.crossBorderConsentAt || ''
           // 站点表 cross-border-consent: false 的站点不征求跨境同意，同意区与相关闸一并隐藏
@@ -3177,7 +3255,14 @@ export default {
       if (this.saving) return false
       this.saving = true
       try {
-        await saveAdminConfig(this.form)
+        // 没动过的模型不带上，后端对缺省字段不写：因地区暂时不显示的模型不能被一次无关的保存换掉（dev-board#2835）
+        const { defaultModel, auxModel, subagentModel, ...ai } = this.form.ai
+        const models = modelFieldsToSave({ defaultModel, auxModel, subagentModel }, this.storedModels, this.modelCatalog)
+        const picked = { defaultModel, auxModel, subagentModel }
+        await saveAdminConfig({ ...this.form, ai: { ...ai, ...models } })
+        // 请求在飞时又改了选择的，不拿这次写入的值盖回去；它与已存的不同，下次保存照常写入
+        for (const field of Object.keys(models)) if (this.form.ai[field] === picked[field]) this.form.ai[field] = models[field]
+        Object.assign(this.storedModels, models)
         uni.$emit?.('awd:ai-config-changed')
         uni.showToast({ title: this.$t('admin.saveSuccess'), icon: 'success' })
         // 区域一改，可用模型清单跟着变；默认模型也可能因此落到清单外，

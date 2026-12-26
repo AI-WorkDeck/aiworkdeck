@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "Segui il sistema",
   "languageSearchPlaceholder": "Cerca lingue…",
   "languageNoMatch": "Nessuna lingua corrispondente",
-  "pausedByUser": "(In pausa su tua richiesta. Invia «continua» per riprendere la stessa attività.)"
+  "pausedByUser": "(In pausa su tua richiesta. Invia «continua» per riprendere la stessa attività.)",
+  "ownAiProviderCustom": "Altro servizio",
+  "ownAiProviderOllama": "Ollama locale",
+  "ownAiProviderGeneric": "AI attuale",
+  "ownAiNoKey": "Non è ancora salvata alcuna chiave API per {provider}, quindi questo messaggio non è stato inviato. Aggiungila nelle Impostazioni o cambia account.",
+  "ownAiNotReady": "Il tuo account {provider} si sta ancora preparando dopo l’avvio. Attendi qualche secondo e riprova.",
+  "ownAiKeyInvalid": "{provider} ha rifiutato la chiave API attuale, quindi questo messaggio non è stato inviato. Controlla o sostituisci la chiave, oppure cambia account.",
+  "ownAiNoAccess": "Il tuo account {provider} non ha i permessi per questo servizio e questo turno è stato interrotto. Controlla i permessi dell’account o cambia account.",
+  "ownAiRegionBlocked": "{provider} non supporta la tua area geografica attuale, quindi questo messaggio non è stato inviato. Controlla la tua rete o cambia account.",
+  "ownAiBalanceLow": "Il saldo del tuo account {provider} non è sufficiente e questo turno è stato interrotto. Ricarica su {provider} oppure cambia account.",
+  "ownAiRateLimited": "{provider} sta limitando le richieste perché sono troppo frequenti in questo momento. Riprova più tardi o cambia account.",
+  "ownAiBusy": "Il servizio {provider} è occupato al momento e non può rispondere. Riprova tra poco o cambia account.",
+  "ownAiNetworkError": "Impossibile raggiungere {provider}. Controlla la connessione e riprova, oppure cambia account.",
+  "ownAiContextTooLong": "Il contenuto supera il limite di lunghezza dell’attuale modello {provider}. Scegli un modello con contesto più ampio o avvia una nuova chat.",
+  "ownAiModelUnavailable": "{provider} non può usare il modello selezionato in questo momento. Scegli un altro modello e riprova.",
+  "ownAiRefused": "{provider} ha rifiutato di rispondere a questa richiesta. Modifica la domanda e riprova, oppure cambia account.",
+  "ownAiOther": "{provider} non è riuscito a completare questa risposta. Riprova o cambia account.",
+  "ownAiSwitchInDesktop": "Cambia account nelle Impostazioni dell’app desktop AI WorkDeck."
 }

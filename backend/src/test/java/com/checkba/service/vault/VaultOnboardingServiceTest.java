@@ -147,6 +147,16 @@ class VaultOnboardingServiceTest {
         assertFalse(Files.exists(tmp.resolve("home/.aiworkdeck/vault-onboarding/job.json")));
     }
 
+    /** dev-board#2863: the user's own provider bills this, so no amount of ours is shown, whatever the desktop's stored channel is. */
+    @Test
+    void theEstimateOnTheUsersOwnAccountHasNoAmount() {
+        var models = mock(com.checkba.service.ai.ChatModelFactory.class);
+        when(models.resolveProvider()).thenReturn(com.checkba.config.AiModelProperties.Provider.AWD_CLOUD);
+        when(models.usesOwnAccount()).thenReturn(true);
+        assertEquals(new VaultOnboardingService.Estimate("USD", 0, "own"),
+                VaultOnboardingService.estimate(models, null, 12, 90_000));
+    }
+
     @Test
     void scanRejectsTheVaultItselfAndAFolderInsideIt() throws Exception {
         VaultOnboardingService s = service();

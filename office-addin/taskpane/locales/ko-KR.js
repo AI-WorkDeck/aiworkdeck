@@ -534,5 +534,22 @@ export default {
   "languageFollowSystem": "시스템 설정 따르기",
   "languageSearchPlaceholder": "Search languages…",
   "languageNoMatch": "No matching languages",
-  "pausedByUser": "(요청하신 대로 일시 중지했습니다. 같은 작업을 이어서 하려면 ‘계속’을 보내세요.)"
+  "pausedByUser": "(요청하신 대로 일시 중지했습니다. 같은 작업을 이어서 하려면 ‘계속’을 보내세요.)",
+  "ownAiProviderCustom": "사용자 지정 서비스",
+  "ownAiProviderOllama": "로컬 Ollama",
+  "ownAiProviderGeneric": "AI",
+  "ownAiNoKey": "{provider} API 키가 저장되어 있지 않아 전송되지 않았습니다. 설정에서 추가하거나 다른 계정으로 전환하세요.",
+  "ownAiNotReady": "{provider} 계정이 시작 직후 아직 준비 중입니다. 잠시 후 다시 시도하세요.",
+  "ownAiKeyInvalid": "{provider}에서 현재 API 키를 거부하여 전송되지 않았습니다. 키를 확인·변경하거나 다른 계정으로 전환하세요.",
+  "ownAiNoAccess": "{provider} 계정에 이 요청에 대한 권한이 없습니다. 계정 권한을 확인하거나 다른 계정으로 전환하세요.",
+  "ownAiRegionBlocked": "{provider}는 현재 지역을 지원하지 않아 전송되지 않았습니다. 네트워크를 확인하거나 다른 계정으로 전환하세요.",
+  "ownAiBalanceLow": "{provider} 계정의 잔액이 부족하여 계속할 수 없습니다. {provider}에서 충전하거나 다른 계정으로 전환하세요.",
+  "ownAiRateLimited": "{provider} 요청이 너무 많아 일시적으로 제한되었습니다. 잠시 후 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiBusy": "{provider} 서비스가 혼잡하여 응답하지 못했습니다. 잠시 후 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiNetworkError": "{provider}에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiContextTooLong": "대화 내용이 {provider} 현재 모델의 길이 한도를 초과했습니다. 다른 모델로 전환하거나 새 대화를 시작하세요.",
+  "ownAiModelUnavailable": "선택한 모델을 현재 {provider}에서 사용할 수 없습니다. 다른 모델로 전환해 보세요.",
+  "ownAiRefused": "{provider}에서 답변을 거부했습니다. 질문을 수정해 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiOther": "{provider}가 응답을 완료하지 못했습니다. 다시 시도하거나 다른 계정으로 전환하세요.",
+  "ownAiSwitchInDesktop": "AI WorkDeck 데스크톱 앱의 설정에서 계정을 전환해 주세요."
 }

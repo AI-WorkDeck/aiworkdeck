@@ -83,6 +83,8 @@ public class WritingSuggestionService {
         boolean automaticMissingUsage;
         /** Fixed when the automatic request starts: switching accounts midway must not move its usage. */
         volatile boolean automaticOwnAccount;
+        /** The account all three models were chosen for; after a change this request ends without advice. */
+        volatile Object automaticAccount;
         ScheduledFuture<?> deadline;
         Job(String mode,Snapshot snapshot) { this.mode=mode; this.snapshot=snapshot; }
         void cancel(String state) {
@@ -223,6 +225,7 @@ public class WritingSuggestionService {
                     Math.max(1,30000-(System.currentTimeMillis()-j.started)),TimeUnit.MILLISECONDS);
         }
         try {
+            j.automaticAccount=accountState();   // before anything is chosen, so a switch in between is noticed too
             boolean ownAccount=ownAiActive();
             j.automaticOwnAccount=ownAccount;
             if(ownAccount) {
@@ -305,7 +308,7 @@ public class WritingSuggestionService {
                 && decision.path("grammar").isTextual() && decision.path("grammar").asText().equals("valid")
                 && decision.path("continuation").isTextual() && decision.path("continuation").asText().equals("appropriate")
                 && decision.path("reason").isTextual() && !decision.path("reason").asText().isBlank()
-                && decision.path("reason").asText().length()<=240
+                && decision.path("reason").asText().length()<=600   // the prompt asks for 240; models sometimes write more (dev-board#2871)
                 && decision.path("reviewedCandidate").isTextual() && candidate.text().equals(decision.path("reviewedCandidate").asText())
                 && reviewEvidenceValid(decision.path("evidence"),facts.stream().filter(f -> candidate.factIds().contains(f.id())).toList());
     }
@@ -336,6 +339,12 @@ public class WritingSuggestionService {
             finish(j,automaticAdvice(j.snapshot,candidate) && valid(j.snapshot,candidate,100)?List.of(displayed):List.of());
         }
     }
+    private Object accountState() { return ownAiRouting==null?null:ownAiRouting.accountState(); }
+    /** Quietly ends the request once the user is on another account, or on the same one with a new key. */
+    private boolean endedByAccountChange(Job j) {
+        if(Objects.equals(j.automaticAccount,accountState())) return false;
+        finish(j,List.of()); return true;
+    }
     private void runAutomaticStage(Job j,int stage,List<ChatMessage> messages,int maxTokens,java.util.function.Consumer<String> completed) {
         PlatformAiUserScope.run(j.snapshot.userId(),() -> {
             final long remaining;
@@ -344,6 +353,7 @@ public class WritingSuggestionService {
                 if(!j.status.equals("RUNNING")) return;
             }
             if(remaining<=0) { finish(j,List.of()); return; }
+            if(endedByAccountChange(j)) return;
             boolean admitted=true;
             if(stage>0) synchronized(jobs) {
                 // Each review or proofreading request shares the existing model-call allowance.
@@ -379,6 +389,7 @@ public class WritingSuggestionService {
                         synchronized(j) { j.automaticCalls[stage]=null; }
                         PlatformAiUserScope.run(j.snapshot.userId(),() -> {
                             if(!recordAutomaticUsage(j,modelId,response==null?null:response.tokenUsage())) return;
+                            if(endedByAccountChange(j)) return;
                             synchronized(j) { if(!j.status.equals("RUNNING")) return; }
                             if(response==null || response.content()==null) { finish(j,List.of()); return; }
                             try { completed.accept(response.content().text()); } catch(Exception e) { finish(j,List.of()); }

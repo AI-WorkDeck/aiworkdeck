@@ -9,11 +9,13 @@ description: 授权与计费领域。任务涉及解锁门（试用码/账户 Ke
 
 - 只在桌面版。密钥由主进程 `desktop/main/own-ai/accounts.js` 管：`<dataDir>/credentials/own-ai-<provider>.enc`，Electron `safeStorage` 加密（解密钥匙在 macOS 钥匙串 / Windows DPAPI）。系统加密不可用（含 Linux `basic_text`）就拒绝保存，**没有明文分支**。存储代码移植自 Orca，见根 `UPSTREAM.md` 第 7 节。
 - provider 固定五个：`deepseek` / `claude` / `openai` / `openrouter` / `custom`。前四个地址由后端写死；`custom` 的地址与密钥封在同一份密文里，换地址必须重填密钥。地址只收 https 或回环 http。
-- 渲染层只有 `checkbaDesktop.ownAi.{status,save,clear}`，**任何返回值都不含密钥**，失败只回代码，文案归前端。
+- 渲染层只有 `checkbaDesktop.ownAi.{status,save,clear}`，**任何返回值都不含密钥**，三个都带 `delivered`（后端是否已收到当前这套密钥；没收到时每次 `status()` 会再送一次，界面据此收起提示，不能拿后端 `ready` 代替），失败只回代码，文案归前端。
 - 后端只在内存里拿（`service/ai/own/OwnAiAccounts`），每次后端变健康、每次保存或移除后，由 `requestOwnedBackend` 用本次子进程的控制令牌整表推送 `POST /api/desktop/own-ai/accounts`。端口上不是自己的子进程时一个字节都不发。不得写进数据库、日志、设置接口或反馈包。
 - 旧版明文存在 `system_setting` 的 `external.openrouter.apiKey`：后端就绪时迁入加密文件，**读回一致后**才经 `legacy-key/clear` 清掉；迁不了（系统加密不可用、地址不合格、已另存了不同的密钥）就原样保留，`status().legacy = 'kept'`。没登记过账户的用户全程不触碰系统钥匙串。
-- 登记了还不等于在用：聊天路由尚未接入（后续 PR）。
-- 测试一律用假 secretStore：`cd desktop && node --test tests/own-ai-accounts.test.js`；后端 `mvn test -Dtest=DesktopOwnAiControllerTest`。
+- 登记了还不等于在用：用哪个账户由 `ai.own.active` 决定（`OwnAiSelection`）。
+- 自己账户下 `ensurePaidAccess` 不查官方余额，文字模型不计官方用量；知识库整理的估价渠道为 `own`，不显示金额。对话侧规则见 `ai-chat.md`「走用户自己的 AI 账户」。
+- 前端设置与错误接线（PR 3）：`frontend/src/components/admin/OwnAiAccountsSection.vue` + `OwnAiAccountRow.vue`（挂在 `AdminPane.vue` 的 `ai` 分区；非桌面或 `/api/ai/own-account` 返回 404 时整块隐藏）、`frontend/src/utils/ownAiAccounts.js`（纯逻辑 + `AI_OWN_ACCOUNT:<provider>:<reason>` 解析 + 密钥脱敏）、`requireAccountCore.js` 放行 `OWN_ACCOUNT`、`useAgentStream.js` 与 `userMessage.js` **最先**识别 `AI_OWN_ACCOUNT`（排在官方余额不足之前，绝不弹官方充值或自动换账户）。密钥只在输入框存在，保存/取消/卸载立即清空，界面只显示「已保存」。
+- 测试一律用假 secretStore：`cd desktop && node --test tests/own-ai-accounts.test.js`；后端 `mvn test -Dtest=DesktopOwnAiControllerTest`；前端 `cd frontend && node --test tests/account/own-ai-accounts.test.mjs`。
 
 ## 切站后的官方案件库与消息中心（dev-board#1657）
 
@@ -321,7 +323,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   **onComplete / onError 两个回调 run**、LLM 重试 scheduler wrap）、
   **`ToolRegistry.execute`（按 `ctx.userId()` call，2026-08 新增）**、`MemoryPipelineService`、
   `SubAgentService.dispatch`（优先按 `parentCtx.userId()` 显式重建，缺 userId 才回落 `current()`）、
-  `MatterClassifierService`、`AutoTaggingService`。**跨线程提交必须 `wrap`**。
+  `AutoTaggingService`。**跨线程提交必须 `wrap`**。
   （AiChatService 那一处随 v1 同步对话通道删除消失。）
   ToolRegistry 这一处是 2026-08 补的 P0：工具方法内部发起的 LLM 调用（sub-agent 派发、
   deep_search 的查询扩展）此前跑在没有作用域的线程上，平台通道取不到 per-user 密钥。
@@ -849,7 +851,25 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 `TokenUsage.costSource` 区分：`platform`（平台通道，cost 先留空、由 `PlatformUsageAccountant` 异步补真实扣费）
 与 `estimate`（BYOK，单价表本地估算，**不是账单**）。`GET /api/account/usage` 把 `local`（本机统计）
 与 `platform`（官网结算）分成两段返回，界面上分别标注，不做加总。
-cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝不顶成 0。
+
+**「最近用量」一行 = 一轮对话（dev-board#2632）**，由 `service/ai/RecentUsageService` 算，**不读平台行的 `cost`**：
+那是整把 key 的累计差分，用户别的设备的花费也在里面。每行一个 `state`：`charged`（官网 `turn-cost` 已结清的实扣额，
+存在 `platform_turn_charge`，重启后还在）→ `estimate`（本机调用 × 汇率 × 加价，界面写「平台估算」）→ `settling`
+（刚结束且估不出，只在 20 分钟内）→ `unavailable`。状态按时间算，不靠后台任务，所以没有永远待结算的行。
+- `TokenUsage.turnTag` 把行归到轮次；流式主循环记账跑在 HTTP 线程上，要靠 `AgentStreamHandler` 自己带标记。
+- 国际站：每次平台调用（流式、非流式、听写、决策辅助）都经 `TurnGenerations.platformCall`，由 `TurnCostService` 3 秒后上报
+  生成 id，不再依赖页脚在屏幕上。官网 PR #267 起两条扣费路都是「成本 × 加价」精确计、共用一个余数，所以报不报不影响扣多少钱。
+  轮次之外的调用各有自己的标记，用量行按 token 数认领（`TurnGenerations.claim`）。自带 Key 的调用绝不上报；换了账户也不上报给新账户。
+  新增直连平台通道的调用时必须接 `platformCall` + `finished`，否则那一行永远是估算。
+- 上报成功后后台自己去读金额（20 秒、1 分钟、3 分钟、10 分钟），打开设置页时通常已经是实扣额。
+- 扣了钱却没有用量行的（中途停止、出错的消息）也单列一行，模型写「未知模型」。
+- `knownCalls` 是本机知道的调用数，落库；官网账上不够这个数就不算结清，重启后也一样。
+- 能不能当实扣显示，唯一判据是 `RecentUsageService.covers`：已结清、查询晚于最后一次调用、调用数够、没有在跑或没有 id 的调用、
+  付款账户一致。官网说还没结清时把 `platform_turn_charge` 那条改成 `settled=false`，不要删：留着时间戳才能挡住迟到的旧回包。
+- `TokenUsage.billedTo`（站点 + 账户）在请求发出时取，不是记账时；不是当前账户的平台行不显示、不进合计；没有这一项的行只会是估算。
+- 一部分由订阅额度或点数付时，金额列只写钱包付的部分，其余写在来源旁边。
+- 合计 `local.platformTotals` 按币种分开，实扣与估算分两个数；界面目前不显示合计。
+- `PlatformUsageAccountant` 的基线只升不降。别把 `providerCost` 混进基线：累计值里可能已含还没轮到对账的调用，会重复计。
 
 ## 已知地雷
 

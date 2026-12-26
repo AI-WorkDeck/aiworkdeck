@@ -35,6 +35,19 @@ export default {
   "marketplaceUnavailable": "Pasaran Plugin tidak dapat dicapai sekarang; plugin yang telah dipasang masih berfungsi. Semak sambungan anda, kemudian pilih “Segar semula”.",
   "pluginInstallFailed": "Tidak dapat memasang “{name}”; tiada perkara lain yang berubah. Cuba lagi kemudian; jika masih gagal, hantar maklum balas beserta butirannya.",
   "unknown": "Tindakan itu tidak berjaya. Cuba lagi; jika berterusan, hantar maklum balas beserta butirannya.",
+  "ownAiNoKey": "Tiada kunci API disimpan untuk {provider}, jadi mesej ini tidak dihantar. Tambah dalam Tetapan atau tukar akaun.",
+  "ownAiNotReady": "Akaun {provider} anda masih bersedia selepas permulaan. Tunggu beberapa saat dan cuba lagi.",
+  "ownAiKeyInvalid": "{provider} menolak kunci API semasa, jadi mesej ini tidak dihantar. Semak atau ganti kunci, atau tukar akaun.",
+  "ownAiNoAccess": "Akaun {provider} anda tiada kebenaran untuk perkhidmatan ini, jadi giliran ini dihentikan. Semak kebenaran akaun atau tukar akaun.",
+  "ownAiRegionBlocked": "{provider} tidak menyokong rantau semasa anda, jadi mesej ini tidak dihantar. Semak rangkaian anda atau tukar akaun.",
+  "ownAiBalanceLow": "Baki akaun {provider} anda tidak mencukupi, jadi giliran ini dihentikan. Tambah nilai di {provider} atau tukar akaun.",
+  "ownAiRateLimited": "Permintaan kepada {provider} terlalu kerap buat masa ini dan sedang dihadkan sementara. Cuba lagi sebentar lagi atau tukar akaun.",
+  "ownAiBusy": "Perkhidmatan {provider} sedang sibuk dan tidak dapat membalas. Cuba lagi sebentar lagi atau tukar akaun.",
+  "ownAiNetworkError": "Tidak dapat menghubungi perkhidmatan {provider}. Semak sambungan anda dan cuba lagi, atau tukar akaun.",
+  "ownAiContextTooLong": "Kandungan melebihi had panjang model {provider} semasa. Tukar kepada model dengan konteks lebih panjang atau mulakan sembang baharu.",
+  "ownAiModelUnavailable": "{provider} tidak dapat menggunakan model yang dipilih buat masa ini. Tukar ke model lain dan cuba lagi.",
+  "ownAiRefused": "{provider} menolak untuk menjawab permintaan ini. Laraskan soalan anda dan cuba lagi, atau tukar akaun.",
+  "ownAiOther": "{provider} tidak dapat menyelesaikan jawapan ini buat masa ini. Cuba lagi atau tukar akaun.",
   "actions": {
     "retry": "Cuba lagi",
     "details": "Butiran",
@@ -45,6 +58,9 @@ export default {
     "signIn": "Daftar masuk",
     "reconnect": "Log masuk semula",
     "topUp": "Tambah nilai",
-    "feedback": "Maklum Balas"
+    "feedback": "Maklum Balas",
+    "openAiSettings": "Buka Tetapan",
+    "switchAccount": "Tukar akaun",
+    "switchModel": "Tukar model",
   }
 }

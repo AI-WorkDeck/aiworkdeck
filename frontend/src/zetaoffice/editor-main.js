@@ -277,6 +277,11 @@ function relayModified(d) {
     try { hostTransport.send({ __lo: 'lo-relay', type: 'save-snapshot', saveSnapshotId: d.saveSnapshotId }) } catch (e) { /* ignore */ }
     return
   }
+  // Ctrl+Z or "Reject Change" handled by the engine itself never passes the executor (dev-board#2793)
+  if (d.cmd === 'undone') {
+    try { hostTransport.send({ __lo: 'lo-relay', type: 'changes-withdrawn' }) } catch (e) { /* ignore */ }
+    return
+  }
   if (d.cmd === 'comment-request') { relayCommentRequest(d.documentSeq); return }
   // 原生「导出为 PDF」入口被 worker 拦下（dev-board#886）：宿主取字节并下载
   if (d.cmd === 'export-pdf-request') {

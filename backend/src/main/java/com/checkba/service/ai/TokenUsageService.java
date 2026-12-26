@@ -100,6 +100,7 @@ public class TokenUsageService {
                 entity.setCost(null);
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_PLATFORM);
                 entity.setProviderCost(providerCost);
+                rememberTurn(entity);
             } else {
                 entity.setCost(calculateCost(modelId, promptTokens, completionTokens));
                 entity.setCostSource(PlatformUsageAccountant.SOURCE_ESTIMATE);
@@ -116,6 +117,40 @@ public class TokenUsageService {
         } catch (Exception e) {
             log.error("Failed to record token usage", e);
             return null;
+        }
+    }
+
+    private com.checkba.service.account.AccountService accountService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setAccountService(com.checkba.service.account.AccountService accountService) {
+        this.accountService = accountService;
+    }
+
+    /** What Recent Usage needs to match this call with the website's charge (dev-board#2632). */
+    private void rememberTurn(com.checkba.model.entity.TokenUsage entity) {
+        String tag = TurnGenerations.claim(entity.getPromptTokens(), entity.getCompletionTokens(), PlatformTurnScope.current());
+        entity.setTurnTag(tag);
+        if (PlatformTurnScope.hadUntaggedSpend(tag)) entity.setPresentationSpend(true);
+        java.util.Optional<String> payer = PAYER.get();
+        entity.setBilledTo(payer != null ? payer.orElse(null) : billingAccountOrNull());
+    }
+
+    /** Set while a call is recorded that was sent earlier: the machine can have changed account since. */
+    private static final ThreadLocal<java.util.Optional<String>> PAYER = new ThreadLocal<>();
+
+    /** Who pays for a platform call that is sent now; null when unknown. */
+    public String billingAccountOrNull() {
+        return accountService == null ? null : accountService.billingAccountOrNull();
+    }
+
+    /** Runs {@code record} so that its rows name {@code payer}, the account at the time the call was sent. */
+    static void billedTo(String payer, Runnable record) {
+        PAYER.set(java.util.Optional.ofNullable(payer));
+        try {
+            record.run();
+        } finally {
+            PAYER.remove();
         }
     }
 
@@ -156,6 +191,7 @@ public class TokenUsageService {
         entity.setCost(platform ? null : providerCost);
         entity.setCostSource(platform ? PlatformUsageAccountant.SOURCE_PLATFORM
                 : PlatformUsageAccountant.SOURCE_ESTIMATE);
+        if (platform) rememberTurn(entity);
         tokenUsageRepository.save(entity);
         if (platform) scheduleReconcile(entity.getId(), userId);
     }

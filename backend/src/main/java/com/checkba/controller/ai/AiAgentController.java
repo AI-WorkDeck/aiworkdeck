@@ -392,6 +392,8 @@ public class AiAgentController {
             // 但也不能像以前那样恒回 ok 让前端写「已发送停止指令」——那会把
             // 「停止根本没生效」这类真实失效一起掩盖掉（审计 D-10）。
             boolean cancelled = agentOrchestrator.setCancelled(conversationId);
+            // Also with no run active: a permit already handed to the PPT window must not outlive the stop
+            if (officialImagePermits != null) officialImagePermits.stopConversation(conversationId);
             return ResponseEntity.ok().body("{\"status\":\"ok\", \"cancelled\":" + cancelled
                     + ", \"message\":\"Cancellation requested\"}");
         } catch (Exception e) {
@@ -678,12 +680,15 @@ public class AiAgentController {
                         "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
                         "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
             }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
             authorizedOfficial = true;
         } else {
             authorizedOfficial = false;
         }
 
-        chatModelFactory.ensurePaidAccess(userId);
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
 
         log.info("Received PPT Generation Request: topic={}, editable={}", LogSafe.chars(request.getTopic()), request.isExportEditable());
         
@@ -804,12 +809,15 @@ public class AiAgentController {
                         "reason", com.checkba.service.ai.own.OfficialImageConfirmation.REASON_OFFICIAL_PERMIT_INVALID,
                         "message", com.checkba.service.ai.own.OfficialImageConfirmation.permitInvalidMessage()));
             }
+            // Inside the official scope: outside it the check looks at the user's own account and passes without checking
+            com.checkba.service.ai.own.OfficialImagePermits.runAuthorizedOfficial(
+                    () -> chatModelFactory.ensurePaidAccess(userId));
             authorizedOfficial = true;
         } else {
             authorizedOfficial = false;
         }
 
-        chatModelFactory.ensurePaidAccess(userId);
+        if (!authorizedOfficial) chatModelFactory.ensurePaidAccess(userId);
         final Long effectiveUserId = userId;
         java.util.concurrent.CompletableFuture.runAsync(() ->
             com.checkba.service.ai.PlatformAiUserScope.run(effectiveUserId, () -> {

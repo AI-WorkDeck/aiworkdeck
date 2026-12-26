@@ -503,7 +503,8 @@ public class DesktopAssistantRelayService {
         request.setClientRequestId(key);
         request.setSubmissionMode(AgentInboxService.QUEUE);
         // 本地 Ollama 没有带工具的流式接口，桌面上也只给「问答」
-        request.setMode(models.resolveProvider() == AiModelProperties.Provider.OLLAMA ? "ASK" : "AGENT");
+        request.setMode(models.resolveProvider() == AiModelProperties.Provider.OLLAMA || models.ownAccountAskOnly()
+                ? "ASK" : "AGENT");
         request.setClientCapability("none");
         request.setModel(model(userId));
         request.setAppLanguage(LangText.localeCode());

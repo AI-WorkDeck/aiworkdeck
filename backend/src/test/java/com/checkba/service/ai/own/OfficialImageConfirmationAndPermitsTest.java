@@ -344,6 +344,7 @@ class OfficialImageConfirmationAndPermitsTest {
                 OfficialImageConfirmation.switchAccountNote(),
                 OfficialImageConfirmation.slideBySlideNote(),
                 OfficialImageConfirmation.cancelledNote(),
+                OfficialImageConfirmation.cardNoLongerValidNote(),
                 OfficialImageConfirmation.nonInteractiveRefusal("openai"),
                 OfficialImageConfirmation.outlineOrEditableRefusal("openai"),
                 OfficialImageConfirmation.permitInvalidMessage(),

@@ -103,6 +103,7 @@ def _model_config_key(model_config: Dict[str, Any]) -> tuple:
         json.dumps(model_config.get('text_provider_routing'), sort_keys=True),
         json.dumps(model_config.get('image_provider_routing'), sort_keys=True),
         json.dumps(model_config.get('image_modalities')),
+        bool(model_config.get('no_redirects')),
     )
 
 
@@ -149,11 +150,13 @@ def create_ai_service_with_config(model_config: Dict[str, Any]) -> AIService:
         else:
             # 'openai' 格式（OpenRouter / 平台通道均走这档）
             # [checkba] provider routing (zero-data-retention) set by the main backend per model; absent = unchanged
+            # [checkba] no_redirects: the user's own key goes to the registered address only (dev-board#2863)
+            own_account = {'no_redirects': True} if model_config.get('no_redirects') else {}
             text_provider = OpenAITextProvider(api_key=api_key, api_base=api_base, model=text_model,
-                                               provider_routing=model_config.get('text_provider_routing'))
+                                               provider_routing=model_config.get('text_provider_routing'), **own_account)
             image_provider = OpenAIImageProvider(api_key=api_key, api_base=api_base, model=image_model,
                                                  provider_routing=model_config.get('image_provider_routing'),
-                                                 modalities=model_config.get('image_modalities'))
+                                                 modalities=model_config.get('image_modalities'), **own_account)
 
         service = AIService(text_provider=text_provider, image_provider=image_provider)
         _dynamic_service_cache[key] = service
