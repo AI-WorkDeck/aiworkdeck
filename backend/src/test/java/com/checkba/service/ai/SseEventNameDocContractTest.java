@@ -41,17 +41,20 @@ class SseEventNameDocContractTest {
     /** 事件名是动态拼的（转发第三方载荷）或只是转发形参，不在本契约范围内。 */
     private static final Set<String> NOT_A_LITERAL_EVENT = Set.of("event", "name");
 
+    /** 清单所在的参考文件（从 ai-chat.md 拆出来的）。 */
+    private static final String DOC = ".claude/agents/ref/ai-chat/sse-events.md";
+
     private static Path repoRoot() {
         Path dir = Path.of("").toAbsolutePath();
         for (int i = 0; i < 6 && dir != null; i++) {
-            if (Files.isRegularFile(dir.resolve(".claude/agents/ai-chat.md"))) return dir;
+            if (Files.isRegularFile(dir.resolve(DOC))) return dir;
             dir = dir.getParent();
         }
-        return fail("找不到 .claude/agents/ai-chat.md——它是 SSE 事件名清单的唯一人读索引");
+        return fail("找不到 " + DOC + "——它是 SSE 事件名清单的唯一人读索引");
     }
 
     private static String docText() throws IOException {
-        return Files.readString(repoRoot().resolve(".claude/agents/ai-chat.md"), StandardCharsets.UTF_8);
+        return Files.readString(repoRoot().resolve(DOC), StandardCharsets.UTF_8);
     }
 
     private static Set<String> emittedEventNames() throws IOException {
@@ -70,11 +73,11 @@ class SseEventNameDocContractTest {
     }
 
     @Test
-    @DisplayName("后端发出的每个 SSE 事件名都在 ai-chat.md 的清单里")
+    @DisplayName("后端发出的每个 SSE 事件名都在 sse-events.md 的清单里")
     void everyEmittedEventIsDocumented() throws IOException {
         String doc = docText();
         int listStart = doc.indexOf("## SSE 事件名清单");
-        assertTrue(listStart >= 0, "ai-chat.md 必须保留「## SSE 事件名清单」这一节");
+        assertTrue(listStart >= 0, DOC + " 必须保留「## SSE 事件名清单」这一节");
         String list = doc.substring(listStart, Math.min(doc.length(), listStart + 4000));
 
         Set<String> emitted = emittedEventNames();

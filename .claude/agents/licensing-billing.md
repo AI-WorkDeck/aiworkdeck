@@ -214,7 +214,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 - `backend/src/main/java/com/checkba/exception/StageQuotaExceededException.java` + `GlobalExceptionHandler`（code=4003 + feature + usage）。
 - `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 自选存储位置（需 `stage.unlimited`；GET 与 reset 不设权益闸）。
 
-**平台 AI 通道与计费（PR-B，编排侧见 ai-chat.md）**
+**平台 AI 通道与计费（PR-B，编排侧见 ref/ai-chat/models-and-providers.md）**
 - `backend/src/main/java/com/checkba/service/ai/PlatformAiChannel.java` — **取 key 的唯一路由出口**。
   机器级路径（缓存 `~/.aiworkdeck/platform-ai-key.json`，0600）与 per-user 路径在这里分叉，
   `keyFingerprint()` 供模型实例缓存失效。缓存文件带 `owner`（签发它的账户指纹），
@@ -823,7 +823,7 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 
 (*) `ai-usage` 是唯一一条**权威文档也没收录**的端点：官网仓的 `doc/desktop-contract.md` 与
 `scripts/contract-check.mts` 里都搜不到它，实现只在官网仓 `app/api/account/ai-usage/route.ts`
-（那里还多返回 `exchangeRate` / `marginMultiplier` / `disabled` 三个字段；**2026-09 起桌面端读前两个**——`ModelPriceDisplayService` 用它们把模型选择器的价格折成「实付价」，官网新版还会多给 `currency` / `exchangeRateSource` / `exchangeRateUpdatedAt`，缺 `currency` 时按汇率推断币种、判不出就退回美元标价，绝不编造汇率；口径细节见 ai-chat.md「模型价格显示口径」）。
+（那里还多返回 `exchangeRate` / `marginMultiplier` / `disabled` 三个字段；**2026-09 起桌面端读前两个**——`ModelPriceDisplayService` 用它们把模型选择器的价格折成「实付价」，官网新版还会多给 `currency` / `exchangeRateSource` / `exchangeRateUpdatedAt`，缺 `currency` 时按汇率推断币种、判不出就退回美元标价，绝不编造汇率；口径细节见 ref/ai-chat/models-and-providers.md「模型价格显示口径」）。
 上表这一行的字段以该 route 为准；官网仓补齐这条端点 + contract-check 之前，改它两侧不会有任何护栏提醒。
 
 三处与总 Spec §9 字面不同、**以实现与官网契约为准**：`verify-key` 的 `plan` 是 `paid|free`（不是 `trial|paid`）；

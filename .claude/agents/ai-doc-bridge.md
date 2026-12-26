@@ -124,14 +124,14 @@ LOWA 中英提示及工具描述默认“读 → 查找核对上下文 → 锚�
 
 ## 撤回 / 接受后的下一轮（dev-board#2604）
 
-用户在审阅面板接受、拒绝 AI 修订，或点「撤销本次 AI 修改」、或手改，都不经过后端；聊天侧的对账见 ai-chat.md「用户撤回 AI 修改后，下一轮要知道」。它依赖两个编辑器读：`get_document_text`（最终文本，不含已删修订）与 `list_revisions` 的 `author`（AI 修订署名固定 `AI WorkDeck`，office_thread.js `AI_AUTHOR`；改这个署名要同步 `EditStateLedger.AI_AUTHOR`）。
+用户在审阅面板接受、拒绝 AI 修订，或点「撤销本次 AI 修改」、或手改，都不经过后端；聊天侧的对账见 ref/ai-chat/rollback-and-undo.md「用户撤回 AI 修改后，下一轮要知道」。它依赖两个编辑器读：`get_document_text`（最终文本，不含已删修订）与 `list_revisions` 的 `author`（AI 修订署名固定 `AI WorkDeck`，office_thread.js `AI_AUTHOR`；改这个署名要同步 `EditStateLedger.AI_AUTHOR`）。
 
 ## 检查点恢复确认（dev-board#1084）
 
 - `DocumentCheckpointService.restore` 通过宿主专用 `doc_checkpoint_restore`（复用 editor_command 的 requestId/ACK，180秒）按 `prepare → 写回快照 → reload` 串行执行；只有实际重载完成才报告恢复成功。普通 `doc_reload_file` 仍保留对用户活动编辑器的保护，不能把它当作检查点已重载的依据。
 - prepare 按文件暂停全部已打开实例的自动保存并等待在途上传；失败或上传结果未知时不写回快照。处理中阻挡旧模型命令。恢复标识及实例身份在异步步骤后复核，迟到旧结果不得解除新锁；abort/加载失败阻止旧画面再次覆盖后端，需重新加载后再编辑。
 - **确认卡的回答是同一轮的继续（dev-board#2531）**：`doc_restore_checkpoint` 是 DESTRUCTIVE，先出确认卡、用户答「执行」后另起一次请求重放。那次请求的挂起调用是 `doc_restore_checkpoint` 时**不调 `clearForNewRun`**（别的确认卡照旧清），否则快照先被清掉，重放必然报「本轮没有可恢复的文档快照」（实录：点「执行」后「文档快照恢复失败，我改用逐步撤销」）。重放（`replayPendingCall`）发生在 runLoop 设 `EditorBridgeService` 当前会话之前，必须先 `setCurrentConversationId`，否则 prepare 阶段就回「No active conversation」（真机复测抓到，测试里的桥按 ThreadLocal 语义模拟）。模型侧 `restore()` 全部成功后也清快照（与 `restoreForUser` 一致），否则之后点「撤销本次 AI 修改」会再写回一次、抹掉恢复后的手动修改。回归 `AgentOrchestratorNoEditTurnTest.confirmedRestoreFindsTheSnapshotWithTheRealService`。
-- **用户发起的撤销**（「撤销本次 AI 修改」，`POST /api/agent/undo/{cid}`）走同一条路径：`restoreForUser` → `restoreAll`（结构化结果，`restore` 只是把它格式化成给模型的旧文案）。控制器线程没有编排器设的会话 ThreadLocal，`restoreForUser` 自己设、用完复原；client_action 在 SSE 断开时会缓冲重放。失败原因原样取编辑器回执（即 `agentStream.checkpoint*Error` 本地化文案）。全部成功后清快照，部分失败保留。契约与局限见 ai-chat.md「用户控制」。
+- **用户发起的撤销**（「撤销本次 AI 修改」，`POST /api/agent/undo/{cid}`）走同一条路径：`restoreForUser` → `restoreAll`（结构化结果，`restore` 只是把它格式化成给模型的旧文案）。控制器线程没有编排器设的会话 ThreadLocal，`restoreForUser` 自己设、用完复原；client_action 在 SSE 断开时会缓冲重放。失败原因原样取编辑器回执（即 `agentStream.checkpoint*Error` 本地化文案）。全部成功后清快照，部分失败保留。契约与局限见 ref/ai-chat/run-control.md「用户控制」。
 - **纯文本文件（.md/.txt 等，dev-board#2087）**：`write_file(mode=overwrite)` 与 `text_find_replace` 改的常常不是活动文档，编排器按 `AgentOrchestrator.textEditTarget` 取 args 里的 `fileId` 在执行前另建快照；写成功（结果不带 `UNCHANGED_PREFIX`）后 `noteAiWrite` 记下 AI 写入后的 SHA-256。`restoreAll` 对带摘要的快照先比对当前字节：不同就说明 AI 之后又有人改过（编辑器自动保存），**不写回**，以 `RestoreFailure`（「这个文件在 AI 修改之后又被改过……」）报给撤销结果，快照保留；有未保存修改的文本标签则由 `PlainTextEditor.prepareCheckpointRestore` 拒绝。前端握手用 `checkpointEditorInstances`（LOWA + 纯文本，排除 vault），`ready/executor` 只对 LOWA 检查。回归：`DocumentCheckpointServiceTest`（CRLF+BOM 逐字节还原、用户改后不覆盖）、`AgentOrchestratorFileChangeTargetTest`、`checkpoint-restore.test.mjs` 末条。
 - 后端 checkpoint/bridge 测试验证顺序与失败回执；`project-home/checkpoint-restore.test.mjs`、`version-history/reloadChrome.test.mjs` 覆盖保存、迟到回调及实例变化。还须实际桌面验证改动后恢复、随后读取及保存重开，不能只测发送了reload事件。
 
@@ -147,7 +147,7 @@ LOWA 中英提示及工具描述默认“读 → 查找核对上下文 → 锚�
 
 ## 结构审计工具 `doc_audit_structure`（dev-board#375）
 
-> 同一份分页读取（`DocumentAuditTools.readParagraphs`）还喂给长文档逐段全文审查 `doc_review_full_text`（dev-board#1902，详见 ai-chat.md）。
+> 同一份分页读取（`DocumentAuditTools.readParagraphs`）还喂给长文档逐段全文审查 `doc_review_full_text`（dev-board#1902，详见 ref/ai-chat/document-output.md）。
 
 `service/ai/tools/DocumentAuditTools.java` → 纯函数 `service/ai/review/ContractStructureAudit.java`（+ `ChineseNumerals`）。
 只读：自己用既有 worker action `get_document_text` 按 500 段/页分页拉完全文（worker 每页另有 15000 字符预算，
@@ -165,7 +165,7 @@ LOWA 中英提示及工具描述默认“读 → 查找核对上下文 → 锚�
 Operational Rules 第 2 条那句「revision mode disabled、改动立即生效」是陈年错话，已改成修订痕迹口径。
 
 分页读取抽成 `DocumentAuditTools.readParagraphs(bridge, maxPages)`（返回段落 + error + complete），工具本身行为不变；
-编排器的系统写后核对（gap P5，`PostWriteCheck` / `review/PostWriteAudit`，见 ai-chat.md「系统写后核对」）复用它读底稿与改后全文，
+编排器的系统写后核对（gap P5，`PostWriteCheck` / `review/PostWriteAudit`，见 ref/ai-chat/run-control.md「系统写后核对」）复用它读底稿与改后全文，
 编号检查直接调 `ContractStructureAudit.run(...).numbering` 并只取改前没有的发现。改这份读取或编号检查的口径时两边一起看。
 
 ### 原生编号元数据（dev-board#1176）
@@ -489,7 +489,7 @@ txt/md/markdown 自 dev-board#37 起不进 LOWA（前端走 PlainTextEditor.vue�
 
 ## 编辑器启动中 EDITOR_BOOTING（dev-board#1017，2026-09-29）
 
-前端 `editor_command` 在编辑器仍在启动时**等待**，等到上限仍未就绪才回失败，形状 `sendEditorResult(conv, req, false, {error:"...", code:"EDITOR_BOOTING", retryable:true}, "...")`（前端执行器那一半归 doc-editor 领域）。后端 `EditorBridgeService.executeEditorCommand` 认 `data.code` 或 error 串里的码（`isEditorBooting`），回执换成 `editorBootingResultJson()`（`{"error": ..., "code": "EDITOR_BOOTING", "retryable": true}`，文案：这一步没有执行，等就绪后重试同一步，不要改用新建文件/副本/其它通道），并撤掉整段插入去重登记。它仍带 `"error"` 键（面板不打绿勾），但编排器不计入连续失败、不发收敛提示（见 ai-chat.md「等待组件、编辑器启动中与同轮幂等」）。与 `TIMEOUT_RESULT_JSON`（`EDITOR_RESULT_TIMEOUT`，结局未知、**不许**重发）语义相反：BOOTING 是**确定没执行**，**应该**重试同一步。`doc_open_file` 的返回文案同步提示「随后的 doc_* 调用若返回 EDITOR_BOOTING，就等一等再重试同一步」。改码名要两侧一起改。
+前端 `editor_command` 在编辑器仍在启动时**等待**，等到上限仍未就绪才回失败，形状 `sendEditorResult(conv, req, false, {error:"...", code:"EDITOR_BOOTING", retryable:true}, "...")`（前端执行器那一半归 doc-editor 领域）。后端 `EditorBridgeService.executeEditorCommand` 认 `data.code` 或 error 串里的码（`isEditorBooting`），回执换成 `editorBootingResultJson()`（`{"error": ..., "code": "EDITOR_BOOTING", "retryable": true}`，文案：这一步没有执行，等就绪后重试同一步，不要改用新建文件/副本/其它通道），并撤掉整段插入去重登记。它仍带 `"error"` 键（面板不打绿勾），但编排器不计入连续失败、不发收敛提示（见 ref/ai-chat/document-output.md「等待组件、编辑器启动中与同轮幂等」）。与 `TIMEOUT_RESULT_JSON`（`EDITOR_RESULT_TIMEOUT`，结局未知、**不许**重发）语义相反：BOOTING 是**确定没执行**，**应该**重试同一步。`doc_open_file` 的返回文案同步提示「随后的 doc_* 调用若返回 EDITOR_BOOTING，就等一等再重试同一步」。改码名要两侧一起改。
 
 ## 已知地雷
 
@@ -500,7 +500,7 @@ txt/md/markdown 自 dev-board#37 起不进 LOWA（前端走 PlainTextEditor.vue�
 - **流式写入这条路没有 ack**：`doc_stream_data` 是单向 SSE，后端拿不到落字结果。任何「不写就 return」的分支都必须留下缓冲 + 记原因 + 最终报到对话里，否则症状恒为「文件建好了、正文空白、谁都没报错」。回归 `frontend/tests/project-home/doc-stream-failure-surfaced.test.mjs`。
 - **新增 doc_* 工具四件套**：DocumentEditTools 加 @Tool + EDITOR_ACTIONS 白名单加 action + office_thread.js 加实现 + toolDisplayNames.js 加中文名。漏任何一环都是静默失败（PR#180 教训）。
 - **宿主动作 `compare_docx_files`**（V7 D1，`compare_docx_redline` 的前端端）：与 `doc_open_file_sync` 同类，在 `handleEditorCommand` 里于「编辑器是否就绪」检查之前拦下，不进 EDITOR_ACTIONS；借隐藏引擎、不要求开着文档。设计与测试见 `ai-chat.md` 的「两份 docx 比对」。
-- **@ToolMeta 是四件套之外的第五件，写入类必须写 `fileEffect = "MODIFIED"`**（审计 B-02，2026-09-22 修掉）。编排器只对 MODIFIED 的工具在执行前建本轮检查点（`AgentOrchestrator.dispatchTool`），而 `applyToolSideEffects` 在 `meta() == null` 时**直接提前返回**——连 `refresh_files` 与 `file_change` 也一并不发。该文件里最常用的十个写入原语（doc_replace_nth_match / doc_delete_match / doc_delete_text / doc_replace_selection / doc_insert_at_cursor / doc_insert_under_heading / doc_replace_at_anchor / doc_delete_selection / doc_format_selection / doc_set_paragraph_format，另加 doc_undo / doc_redo / doc_start_stream）曾**一个注解都没有**：一轮对话只用它们（「选中这句改成 X」「在光标处插入这段条款」正是最常见的用法）的话，`doc_restore_checkpoint` 因为没有快照而无法恢复，前端也不知道文档被 AI 改过——「恢复本轮快照」这条产品承诺在最常用的路径上是空的。现已全部补齐，**每个 @Tool 都要有 @ToolMeta**（读取类只填 displayName/category，`fileEffect` 留空；**不要**给 doc_* 配 `fileArg`，它们改的是编辑器里当前那一份，副作用层会用本轮活跃文档的真名并带上 `fileId`，见 ai-chat.md 的 `file_change` 契约，dev-board#852）。两道回归：`DocumentEditToolsToolMetaContractTest`（每个 @Tool 都有 @ToolMeta + 十二个写入原语必须 MODIFIED + **只读工具不许声明 fileEffect**；只读判定复用 `ClientCapabilityService.isDocumentWritingTool` 但**只用单向**——反方向会把 `doc_collapse_cursor` 这类纯光标操作误判成漏标）+ 回放评测 `insert-at-cursor-creates-checkpoint-xml`（`expect.checkpointForFileId`，一轮只用 doc_insert_at_cursor 也必须留下快照）。
+- **@ToolMeta 是四件套之外的第五件，写入类必须写 `fileEffect = "MODIFIED"`**（审计 B-02，2026-09-22 修掉）。编排器只对 MODIFIED 的工具在执行前建本轮检查点（`AgentOrchestrator.dispatchTool`），而 `applyToolSideEffects` 在 `meta() == null` 时**直接提前返回**——连 `refresh_files` 与 `file_change` 也一并不发。该文件里最常用的十个写入原语（doc_replace_nth_match / doc_delete_match / doc_delete_text / doc_replace_selection / doc_insert_at_cursor / doc_insert_under_heading / doc_replace_at_anchor / doc_delete_selection / doc_format_selection / doc_set_paragraph_format，另加 doc_undo / doc_redo / doc_start_stream）曾**一个注解都没有**：一轮对话只用它们（「选中这句改成 X」「在光标处插入这段条款」正是最常见的用法）的话，`doc_restore_checkpoint` 因为没有快照而无法恢复，前端也不知道文档被 AI 改过——「恢复本轮快照」这条产品承诺在最常用的路径上是空的。现已全部补齐，**每个 @Tool 都要有 @ToolMeta**（读取类只填 displayName/category，`fileEffect` 留空；**不要**给 doc_* 配 `fileArg`，它们改的是编辑器里当前那一份，副作用层会用本轮活跃文档的真名并带上 `fileId`，见 ref/ai-chat/sse-events.md 的 `file_change` 契约，dev-board#852）。两道回归：`DocumentEditToolsToolMetaContractTest`（每个 @Tool 都有 @ToolMeta + 十二个写入原语必须 MODIFIED + **只读工具不许声明 fileEffect**；只读判定复用 `ClientCapabilityService.isDocumentWritingTool` 但**只用单向**——反方向会把 `doc_collapse_cursor` 这类纯光标操作误判成漏标）+ 回放评测 `insert-at-cursor-creates-checkpoint-xml`（`expect.checkpointForFileId`，一轮只用 doc_insert_at_cursor 也必须留下快照）。
 - **文案里点名的工具必须真的注册着**（审计 A5/B-01，2026-09-22 修掉）：`doc_read_paragraphs` 从来没有被实现过，却在 5 处生产代码里被当作推荐工具点名——最要命的是 `ToolFileGuard.capToolText` 的截断说明（每次超长读取必定回给模型）与 `EditorBridgeService.duplicateInsertRejection`（去重闸拦下时必定回给模型）。全部改成 `doc_get_document_text(startParagraph=…, maxParagraphs=…)`。注意 `EditorBridgeService` 里两条相邻的失败文案策略**相反**，别顺手统一：`TIMEOUT_RESULT_JSON`（超时）**不许**点名任何读取工具——读取命令会与超时的那条在同一编辑器上排队连锁超时（dev-board#729 ③，`EditorBridgeServiceTest` 钉着）；`duplicateInsertRejection` 是分发层直接拦下、一个 worker 命令都没发出去，编辑器没被占住，点名读回是对的。
 - **worker 失败返回都写 `error` 字段（历史遗留建议，已不是硬要求）**：2026-09-22 复核确认前端 `agentClientActions.js:597` 的 `handleEditorCommand` 早已改成 `result.error || result.message || null`，只写 `message` 不再丢失原因，回归见 `frontend/tests/project-home/editor-command-failure-reason.test.mjs`（下文「已知地雷」那条）。这条曾经是「现存地雷」，**已修复，回退逻辑不许再删**；`doc_table_*` 的 `tableFail()` 仍然同时写两个字段，是保险不是必须。
 - **表格删行/删列不进修订**（真机实测 LO 24.2）：`XTableRows/XTableColumns.removeByIndex` 走 API 路线直接删除，RecordChanges 开着也是 `redlineDelta=0`——AI 删表格行的安全网是 doc_undo 与文档检查点，不是修订面板，工具描述里已对模型明说。生效判定仍按"行列数变化 OR 修订条数变化"双口径（防将来引擎改口径），别只看 `getRows().getCount()`。

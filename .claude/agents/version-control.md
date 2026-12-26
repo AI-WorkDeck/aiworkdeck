@@ -51,7 +51,7 @@ description: 项目级版本记录领域。任务涉及版本记录/工作段（
 
 ## 版本操作后的文件树刷新（dev-board#1470）
 
-AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/一次性操作协议见 `ai-chat.md` 的“AI 项目版本操作”。前端必须先完成保存屏障，再调用写操作，并核对重载完成；不可用普通单向 `doc_reload_file` 充当完成回执。`version_restore` 恢复整个项目且保留当前工作历史；`version_pull` 沿现有主线、无活动工作及无待决合并的限制，不能静默丢弃或切稿。
+AI 版本入口（dev-board#1498）复用本领域控制器与服务，工具/一次性操作协议见 `ref/ai-chat/document-output.md` 的“AI 项目版本操作”。前端必须先完成保存屏障，再调用写操作，并核对重载完成；不可用普通单向 `doc_reload_file` 充当完成回执。`version_restore` 恢复整个项目且保留当前工作历史；`version_pull` 沿现有主线、无活动工作及无待决合并的限制，不能静默丢弃或切稿。
 
 `merge/resolve-file` 和 `merge/resolve-structured` 的冲突校验、两侧版本读取、字节落盘与待决记录现在都在原 `WorkSessionService.runLocked` 锁内。新客户端同时传 `ctx/mainRef/otherRef`，锁内核对 `HEAD/MERGE_HEAD`，过期结果拒绝写入；旧客户端可省略两侧编号，保留原接口兼容。上传字节接收在锁前，防止网络上传长期占用仓库锁。
 
@@ -1079,7 +1079,7 @@ cd frontend && node --test tests/member-invite/*.test.mjs && npm run build:clien
 
 ## 案件库的内部只读口（2026-09-18，dev-board#720，spec `docs/superpowers/specs/2026-09-18-addin-cross-file-design.md` §7.1）
 
-插件里的 AI 要把官方案件库当参考来源：插件云后端（addin 实例）经 **127.0.0.1** 问案件库（case 实例）「这个官网账号在案件库里能看到哪些文件、某一份的正文是什么」。**只读**——没有任何写接口，也不在这条口子上碰工作段、分支与提交。云端那一侧的来源分派见 ai-chat.md「参考来源工具 ref_*」节，部署配置见 `deploy/case/README.md` 验收清单第 9 条与 `deploy/cloud/README.md`。
+插件里的 AI 要把官方案件库当参考来源：插件云后端（addin 实例）经 **127.0.0.1** 问案件库（case 实例）「这个官网账号在案件库里能看到哪些文件、某一份的正文是什么」。**只读**——没有任何写接口，也不在这条口子上碰工作段、分支与提交。云端那一侧的来源分派见 ref/ai-chat/reference-sources.md「参考来源工具 ref_*」节，部署配置见 `deploy/case/README.md` 验收清单第 9 条与 `deploy/cloud/README.md`。
 
 ### 关键文件
 

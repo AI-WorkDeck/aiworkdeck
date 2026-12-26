@@ -494,7 +494,7 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
   契约是**产出项目内新 PDF、原件一个字节都不动**，收尾只刷文件树、不发 reload_file，
   所以预览这一侧什么都不用改——用户在文件树里看到的是一份新文件。
   页码范围用 **1 基**（`pdf_inspect` 的 `pageIndex` 仍是 0 基），完整契约与地雷见
-  `.claude/agents/ai-chat.md` 的「PDF 页级操作」。
+  `.claude/agents/ref/ai-chat/file-and-pdf-tools.md` 的「PDF 页级操作」。
   顺带：`PdfEditService.resolveCjkFontFile()` 现在会跳过 CFF 轮廓（sfnt 标签 `OTTO`）的字体——
   仓内那份 `NotoSansSC-Regular.ttf` 就是，PDFBox 嵌不进去，早先带中文的 `pdf_replace_text`
   会因此直接失败。
