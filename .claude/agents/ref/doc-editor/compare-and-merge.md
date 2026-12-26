@@ -10,7 +10,7 @@ The desktop main application forbids workers because Chromium can attribute thei
 
 律师版三方合并的引擎半边：后端算出「哪几处两边都动了、另一侧该怎么重放」，引擎把它做成一份
 **可编辑、两位作者署名分明**的合并比对稿。领域契约（单元键、`plan`/`baseUnits` 的来路、尾注怎么写）
-见 version-control.md 的「三方合并与逐段溯源」，这里只记引擎这一侧。
+见 ref/version-control/three-way-merge.md 的「三方合并与逐段溯源」，这里只记引擎这一侧。
 
 **两个公共件先看**（`compare_document` 与 `build_merge_draft` 共用）：
 
@@ -40,9 +40,9 @@ The desktop main application forbids workers because Chromium can attribute thei
 
 后两条是**逐段溯源**里「当前这一格 / 当前这一页」的取数原语：段落级用 `get_review_context` 的 `paragraphIndex`，
 表格与演示文稿这两条是它的对应物。**编辑器顶上那条小条自 dev-board#672 复测（2026-09-16）起是文件级的，不再用它们**
-（见 version-control.md 的「版本身份小条」）；两条原语本身是引擎公开 API，`lowa-e2e` 组 34 有用例，不要当死代码清掉。
+（见 ref/version-control/provenance.md 的「版本身份小条」）；两条原语本身是引擎公开 API，`lowa-e2e` 组 34 有用例，不要当死代码清掉。
 
-**`build_merge_draft` 的链路**（顺序是硬的；台账 B13 起，详见 version-control.md「待处理修订」）：
+**`build_merge_draft` 的链路**（顺序是硬的；台账 B13 起，详见 ref/version-control/three-way-merge.md「待处理修订」）：
 ① 载入另一侧 → `paragraphScan()` + `docRevisionSegments()`（每段的修订结构：P/I/D/ID 片段 + 段落标记修订）；
 ② 载入共同的上一版 → `paragraphScan()`，文字相同而指纹不同的落进 `formatOnly`，对不上的段**不猜**；
 ③ 载入主线侧，**原样，不做原生比较**（比较会和原有的待处理修订叠在一起、还会多出段落）；

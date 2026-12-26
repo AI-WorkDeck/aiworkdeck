@@ -563,7 +563,7 @@ MarketSidebarPanel / CloudAcceptDialog / api.js 的 401 兜底）同样原样保
 
 顶栏项目名区在 `.work-status-chip` 旁新增 `.collab-chip`（`collab-chip-green/-blue/-amber` 三态），底部 `.status-bar` 同源加一格，两处都 `v-if="collabLinked"`——**只有这份案卷真的放进过团队案件库才渲染任何协作元素**，没连案件库的律师在界面上看不到一个协作字样（「以自己工作为主」的定位要求零打扰）。点开的是页面级 `components/collab/CollabDialog.vue`（**两 tab**：这份案卷 / 案件参与人；第三个 tab「团队案件库」连同连库表单随 dev-board#440 撤掉），交稿、取回最新稿、放进案件库、加人全部收在这里，是**唯一**动作入口；版本面板的 `CloudSyncBar` 只剩一行只读状态 + 一个 `open-collab` 链接。admin 页的「团队案件库」分区同期整块撤掉（见本文件 admin 分区那一节）。
 没有动 rail 配置、没有动 `leftPaneKey` 状态机、没有拆 `VersionPanel` 组件树——`LEFT_SIDEBAR_PLUGINS` 仍是纯静态数组，rail 上有哪些入口不依赖运行时状态。角色展示文案的唯一来源是 `frontend/src/config/memberRoles.js`（`ROLE_LABELS`/`ASSIGNABLE_ROLES`/`MEMBER_GROUP_LABELS`），`CloudSyncBar`/`InviteMemberDialog`/`groupedMembers` 三处各写各的历史已清；**枚举键名是后端 `ProjectMember.Role` 的值也是接口字段值，只改 label 不改 key**。协作状态口径与刷新机制见 `.claude/agents/version-control.md`。
-**「加人」的两条轨（本机参与人表 / 团队案件库成员表）现在由 `InviteMemberDialog` 自己按环境选**（dev-board#527，2026-09-09）：自建多用户服务器走本机轨；桌面 local-mode 且案卷已入库走云端轨（与协作抽屉「案件参与人」同一张表）；桌面 local-mode 且未入库只给「放进团队案件库」按钮。原来常驻的「案卷进了案件库还要在顶栏协作里再加一次」那句只在本机轨且 `linked` 时显示。判定与查人规则见 `.claude/agents/version-control.md` 的 `InviteMemberDialog.vue` 条目。**成员堆栈**（`loadProjectMembers`）在 `collabCloud.linked` 时并入 `getCloudMembers` 的名单（按 username 去重、id 加 `cloud-` 前缀、**userId 抹成 null**——云端 userId 与本机 `user.id` 是两个 id 空间，撞上会让 `canWriteProject` 把别人的角色当成自己的）。**uni 弹层层级修正**（style id `awd-uni-modal-zfix`，挂在 `App.vue` 模块级，所有页面生效）现在只覆盖 `uni-toast { z-index: 10001 !important }`——`uni-modal` 那半已经不需要了：`uni.showModal` 整个转发给 AwdDialog，`<uni-modal>` 不会再出现，详见「应用内对话框（AwdDialog，dev-board#849）」一节。
+**「加人」的两条轨（本机参与人表 / 团队案件库成员表）现在由 `InviteMemberDialog` 自己按环境选**（dev-board#527，2026-09-09）：自建多用户服务器走本机轨；桌面 local-mode 且案卷已入库走云端轨（与协作抽屉「案件参与人」同一张表）；桌面 local-mode 且未入库只给「放进团队案件库」按钮。原来常驻的「案卷进了案件库还要在顶栏协作里再加一次」那句只在本机轨且 `linked` 时显示。判定与查人规则见 `.claude/agents/ref/version-control/collab-ui.md` 的 `InviteMemberDialog.vue` 条目。**成员堆栈**（`loadProjectMembers`）在 `collabCloud.linked` 时并入 `getCloudMembers` 的名单（按 username 去重、id 加 `cloud-` 前缀、**userId 抹成 null**——云端 userId 与本机 `user.id` 是两个 id 空间，撞上会让 `canWriteProject` 把别人的角色当成自己的）。**uni 弹层层级修正**（style id `awd-uni-modal-zfix`，挂在 `App.vue` 模块级，所有页面生效）现在只覆盖 `uni-toast { z-index: 10001 !important }`——`uni-modal` 那半已经不需要了：`uni.showModal` 整个转发给 AwdDialog，`<uni-modal>` 不会再出现，详见「应用内对话框（AwdDialog，dev-board#849）」一节。
 **邀请话术里的每一步都要指向收件人真看得见的入口**：`CollabDialog.inviteText` 是发给一个此刻手上还没有这份案卷的人的，他打开软件停在项目列表页——那里的协作入口只有「从团队案件库取一份案卷」（空项目态与有项目态都渲染）。dev-board#440 之后话术只剩官方那一版（同事用自己的 AI WorkDeck 账号登录桌面端就有这个库，不必连任何服务器），带「填地址」的两个键已删；「去连一个」那条路也没了（目的地是已撤的连库表单）。别写「打开左下角设置」：项目列表页左侧的「设置」面板里没有团队案件库。
 
 ## 页面路由（frontend/src/pages.json，全部 navigationStyle: custom）
@@ -594,7 +594,7 @@ launch（**启动页**）/ unlock / identity / login / newproject / **project-li
 
 导航流：launch reLaunch→login（非桌面）|identity（本机工作区待选定）|**project-overview 无项目态外壳**（其余一律；2026-09-29 前这里还有 unlock / wizard / project-list 三个落点）；**project-list 薄壳**：进来即 `redirectTo('/pages/project-overview/project-overview?pane=projects')`（栈里还压着别的页时改 `reLaunch`，防两个工作台实例并存），工作台 `onLoad` 读 `?pane=projects` 调 `openProjectsPane()` 打开 IDE 欢迎页全部目录（#1582）；**工作台「全部项目…」`.switcher-all` 不再离开工作台**，调 `openProjectsPane()`；切换器最底部（有命名项目时）是「关闭项目」`.switcher-close`，`closeProjectFromSwitcher` 先落盘再走菜单同一条命令 `file.closeProject`（`app:closeProject`，问题 14，dev-board#1713）；下面这段里「project-overview reLaunch→project-list」是 2026-09-29 之前的形态；unlock/identity 完成后一律 reLaunch 回 launch 重跑分流，不自己跳工作区；**project-list reLaunch→project-overview**（`goToProject`，`onCloudAccepted` 复用同一方法）；**概览在工作台内是左栏面板 + 没开标签时的中栏主列**（见「项目概览」一节；rail 第一个按钮 → `toggleLeftPane('home')`，内容组件 `components/project-home/ProjectHomePane.vue` 传 `compact`；顶栏切换器的 `.switcher-home`「项目概览」调的是同一个 `goProjectHome`）；**project-home 薄壳页只留给直链/深链**（`goWorkbench` 仍 reLaunch 进工作台并透传 `openFileId`；点 AI 对话历史带 `conversationId`，工作台 `onLoad` 消费后调 `loadHistoryChat`——它要 `$refs.chatInterface`，只能在 AI 面板已渲染之后调；**在工作台标签里点历史对话不跳页**，走 `openConversationInPanel` 就地切会话）；**project-home →project-list 条件分流**——上一页 route 是 `pages/project-list/project-list` 就 `navigateBack({delta:1})`，否则 `redirectTo`（**不能无脑 navigateTo**：双向 navigateTo 堆实例）；**project-overview reLaunch→project-list**（顶栏切换器里的「全部项目…」`.switcher-all`，工作台参与的跳转一律 reLaunch）；**overview 既不跳 admin 也不跳 userprofile**：设置是中栏标签，个人中心 2026-08-20 并进了它（见下一节）；`pages/userprofile` 与 `pages/admin` 两个薄壳页都还在，只留给直链、浏览器端与仓里既有的 navigateTo（前者现在挂的也是 `AdminPane`，落在个人组的「工作记录」）；admin 内「插件广场」是页内切换（plugin-market 独立页仅直链保留）；newproject reLaunch→overview；**newproject →project-list 同一条件分流**（上一页是列表 `navigateBack`，否则 `redirectTo`；菜单「文件 > 新建项目…」是 reLaunch 进来的单页栈，navigateTo 会压成两层让全局返回键残留，v0.49.0 BUG-07，`check:nav` 守着）；退出 reLaunch login。
 
-**客户门户构建（dev-board#1050）另有一条独立的导航流**：`pages/client-portal/client-portal` 只在 `npm run build:client-portal`（条件编译 `CLIENT_PORTAL`）里注册且是入口页，普通 H5/桌面构建里没有它；门户 reLaunch→project-list（CLIENT 视图）→ project-overview。门户包里只有这三页，`utils/clientPortal.js` 在 `main.js` 用 `uni.addInterceptor` 把其余目标（login/launch/calendar/admin……）改写回门户。pages.json 的条件编译块之间的逗号摆法保证两种构建展开后、以及 `check:nav` 剥注释整份读时都是合法 JSON，改 pages.json 时别打乱。契约全文见 version-control.md「客户门户与尽调清单上云」。
+**客户门户构建（dev-board#1050）另有一条独立的导航流**：`pages/client-portal/client-portal` 只在 `npm run build:client-portal`（条件编译 `CLIENT_PORTAL`）里注册且是入口页，普通 H5/桌面构建里没有它；门户 reLaunch→project-list（CLIENT 视图）→ project-overview。门户包里只有这三页，`utils/clientPortal.js` 在 `main.js` 用 `uni.addInterceptor` 把其余目标（login/launch/calendar/admin……）改写回门户。pages.json 的条件编译块之间的逗号摆法保证两种构建展开后、以及 `check:nav` 剥注释整份读时都是合法 JSON，改 pages.json 时别打乱。契约全文见 ref/version-control/client-portal.md「客户门户与尽调清单上云」。
 **全局返回键**：`utils/globalBack.js`，body 级单例（同拖拽条/反馈浮窗），落在各页顶部那条 38px 拖拽条里；可见判据只有「页面栈深度 > 1」，工作台与 project-home 走豁免名单（自带左上角导航）。新页不需要各自补返回按钮。
 **启动链只用 reLaunch，不用 navigateTo**——分流页不该留在页面栈里。
 **新页 pages.json 注册必须逐条显式写 `navigationStyle: custom`**：globalStyle 里没有这一项（只有 navigationBarTextStyle / TitleText / BackgroundColor / backgroundColor），漏写会得到一个系统导航栏，与全应用自绘顶栏形制冲突。
@@ -1261,7 +1261,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 ## 非文件标签 `commit-history`（dev-board#624）
 
 「提交历史」= 程序员那份 `git log --graph --all`（主线 + 各进行中稿 + 案件库最新稿的统一历史），
-渲染组件 `frontend/src/components/version/CommitHistoryTab.vue`，领域契约见 version-control.md 的
+渲染组件 `frontend/src/components/version/CommitHistoryTab.vue`，领域契约见 ref/version-control/history-and-signatures.md 的
 「协作历史」一节。标签管道口径：
 
 - **`tabType:'commit-history'`、id `commit-history_<projectId>`、单例（跨两侧查重）**，
@@ -1289,7 +1289,7 @@ rail 上**没有设置齿轮**：设置入口是下拉里的「设置」（`goTo
 ## 非文件标签 `merge-review`（dev-board#630）
 
 「合并比对稿」= 同一段两边都改了的那几处交给律师逐处裁决的**可编辑**稿，
-渲染组件 `frontend/src/components/version/MergeReviewTab.vue`，领域契约见 version-control.md 的
+渲染组件 `frontend/src/components/version/MergeReviewTab.vue`，领域契约见 ref/version-control/three-way-merge.md 的
 「三方合并与逐段溯源」一节。标签管道口径：
 
 - **`tabType:'merge-review'`、id `merge-review_<projectId>_<path>`、单例到「一个项目的一条路径」**，
