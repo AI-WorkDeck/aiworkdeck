@@ -1159,4 +1159,9 @@ export default {
     "TitleandVerticalText": "Tajuk dan Teks Menegak",
     "VerticalTitleandText": "Tajuk Menegak dan Teks",
   },
+  "noEditorTitle": "Editor web tidak ditemui. Buat masa ini hanya pratonton.",
+  "noEditorNoPreviewTitle": "Editor web tidak ditemui. Buat masa ini jenis fail ini tidak boleh dipratonton dalam pelayar.",
+  "noEditorHow": "Jika anda belum pernah memasang editor pelayar, pasangnya mengikut panduan di bawah, atau muat turun aplikasi desktop untuk menyunting dokumen. Jika sudah memasangnya, muat semula halaman ini dan cuba lagi.",
+  "noEditorDownload": "Muat turun aplikasi desktop",
+  "noEditorGuide": "Panduan pemasangan",
 }
