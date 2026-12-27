@@ -82,6 +82,29 @@ class ExtractionCostPriceTest {
     }
 
     @Test
+    @DisplayName("dev-board#2863 走用户自己的 AI 账户：没有金额可报（有调用是 null，没有调用是 0）；自备 Key 照旧")
+    void anOwnAccountHasNoAmount() {
+        com.checkba.service.ai.TokenUsageService usage = mock(com.checkba.service.ai.TokenUsageService.class);
+        com.checkba.repository.ExtractionRunUsageRepository links = mock(com.checkba.repository.ExtractionRunUsageRepository.class);
+        com.checkba.service.ai.own.OwnAiRouting own = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        ExtractionCostService service = new ExtractionCostService(usage, null, links);
+        service.setOwnAi(own);
+        String known = com.checkba.service.ai.AllowedModels.KIMI_K3.getModelId();   // has a built-in price
+        assertEquals("byok", service.rate().channel());
+        org.junit.jupiter.api.Assertions.assertNotNull(service.estimateCents(known, 1_000_000, 0, 1000, service.rate()));
+
+        when(own.active()).thenReturn(true);
+        assertEquals("own", service.rate().channel());
+        assertNull(service.estimateCents(known, 1_000_000, 0, 1000, service.rate()));
+        when(links.findByRunId("made-calls")).thenReturn(java.util.List.of(new com.checkba.model.entity.ExtractionRunUsage()));
+        assertNull(service.settledCents("made-calls", service.rate(), null));
+        assertEquals(0, service.settledCents("no-calls", service.rate(), null).signum());
+
+        when(usage.isPlatformChannel()).thenReturn(true);   // official AI "just this once" is still charged by us
+        assertEquals("platform", service.rate().channel());
+    }
+
+    @Test
     @DisplayName("国内平台：模型不在目录里、没有价、或目录读不到都是未知（null），不退回内置美元价")
     void theChinaEstimateIsUnknownWithoutACataloguePrice() {
         String flash = com.checkba.service.ai.AllowedModels.QWEN_3_7_FLASH.getModelId();

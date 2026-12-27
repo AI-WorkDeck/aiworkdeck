@@ -519,6 +519,15 @@ class DesktopAssistantRelayServiceTest {
         assertNotEquals(conversation, send("req-3", null, "新开一段"));
     }
 
+    /** dev-board#2863: a model service on this computer may not support tools, so it only answers questions. */
+    @Test
+    void anOwnModelServiceWithoutToolsOnlyAnswersQuestions() {
+        when(models.ownAccountAskOnly()).thenReturn(true);
+        send("req-1", null, "这周有哪些日期？");
+        AgentInboxItem item = inboxRows.findFirstByUserIdAndProjectIdAndClientRequestId(alice, assistant.getHomeProjectId(), "mobile-req-1").orElseThrow();
+        assertEquals("ASK", inbox.requestMetadataOf(item).getMode());
+    }
+
     @Test
     void accountTroubleOnTheComputerIsPassedOnAndNothingIsSubmitted() {
         Map<AccountException, String> refusals = new LinkedHashMap<>();
@@ -770,7 +779,7 @@ class DesktopAssistantRelayServiceTest {
         AskUserQuestion plain = AssignmentConfirmation.question(args, "ask-1", "¥20.00");
         AskUserQuestion card = plain.withModel(new AskUserQuestion.CardModel("x-ai/grok-4.3", "xAI: Grok 4.3"));
         inbox.rememberPendingCall(active.get(conversation), card.id(),
-                new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args, "x-ai/grok-4.3"));
+                new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args, "x-ai/grok-4.3", null, null));
         finish(conversation, card.toMarkup(), AgentRunStateService.RunStatus.AWAITING_INPUT);
 
         assertEquals(plain.question(), data("CHAT_HISTORY", "conversationId", conversation).path("question").path("text").asText());

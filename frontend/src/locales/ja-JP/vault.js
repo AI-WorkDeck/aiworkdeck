@@ -139,6 +139,7 @@ export default {
   obCostAbout: 'AI の想定使用量:約 {amount}(実際の使用分のみ課金されます)',
   obCostUnder: 'AI の想定使用量:{amount} 未満(実際の使用分のみ課金されます)',
   obCostFree: 'このコンピューター上の AI モデルを使用するため、料金はかかりません。',
+  obCostOwn: 'ご自身の AI アカウントを使用します。料金はその提供元から請求され、AI WorkDeck の残高は使われません。',
   obCostUnknown: '現在、費用を見積もれません。実際の使用分のみ課金されます。',
   obStart: '整理を開始',
   obChooseAnother: '別のフォルダを選択',

@@ -47,6 +47,27 @@ enforcement 段的 Language 行对所有界面语言同一口径：默认用界�
 
 `XmlToolCallParser` 支持完整的 `<ask_user><parameter=question>…</parameter>…</ask_user>`，字段仅 question/options/header/multi_select，沿原严格协议块边界及 AskUserQuestion 校验；代码、引用、thinking/final 或普通正文混合输出不据此执行。前端 `legacyAskUserMarkup.mjs` 可将合法独立行包装显示为兼容提问卡，流式与历史共用；非法/截断保留字面文本，不猜执行、不伪造服务端等待状态。混合正文的停机问题与模型把内部分析写入 content 的来源仍需原始回执，不能将显示兼容称为两者均已修复。回归 XmlToolCallParserTest 与 legacy-ask-user-stream.test.mjs。
 
+## 走用户自己的 AI 账户（dev-board#2863，2026-12-26）
+用户在桌面端登记并启用自己的账户后，对话、子任务、标题、记忆、整理等文字模型请求都发往那一家，不扣官方余额。判定只有一个入口：`ChatModelFactory.usesOwnAccount()`（线程在「凭许可走官方」范围内时为 false）。`resolveProvider()` 仍返回原来存着的通道，**不能**用它判断是不是自己的账户。用户开始的长任务从头到尾用开始时的账户，中途切换不影响；那一家被移除、换了密钥或地址后，`AccountBoundChatModel`（`OwnAiRouting.streaming` 唯一出口包的一层）让旧模型对象不再发任何新请求。自动补全不同：任何账户变化都静默结束这一次。
+- **绝不悄悄换**：自己的账户出错（没钱、限流、断线、空回复）时不自动重试、不换模型、不改走官方，直接报 `Stream Error: AI_OWN_ACCOUNT:<账户>:<原因>: <可读句>`，由用户选。唯一保留的重发是「内容太长 → 压缩一次 → 同一账户」。新增任何重试或备选路径，先判 `LlmErrorClassifier.findOwnAi(err) != null || usesOwnAccount()`。
+- **模型名**：旧会话、插件、设置里存的官方型号由 `OwnAiRouting.modelFor` 落到该账户的主模型；后台小请求一律走 `getAuxChatModel` / `helperModelId` / `namedHelperModelId`，落到该账户的小模型。新增后台请求照这三个入口接，不要自己拿 `AllowedModels` 判「可不可用」再回退官方。
+- 智能模式不经 `SmartModelRouter`（它只认识官方型号），不发 `model_routed`。
+- 本机模型服务（custom 指向本机地址）按不支持工具处理：`ownAccountAskOnly()` 为 true，编排器和手机交办都落到 ASK，请求不带工具。
+- 正文里写成文字的工具调用（Qwen / DSML 写法）照样收走、同一条回复里没执行的照样告诉模型：`OpenAiFormatChatModel` 委托 `OpenRouterStreamingChatModel`，过滤在后者，不要另写一份。
+- 仍走官方并照常计费：语音、联网搜索、扫描识别、转写、手机云端助理、客户问答助手。
+- **先问用户再用官方 AI 生成图片**（`pptx_generate`、`image_generate_asset`；账户本身不能生图时）：编排器出 `confirmKind: official_image` 的卡，`PendingCall.ownAccount` 记下替哪个账户出的，点按钮时账户变了就作废。它与价格卡的 `PendingCall.payer`（谁付钱）是两个字段，各认各的，不能合并：图片卡看 `ownAccount`，价格卡看 `payer`。
+  - 出卡前用 `OfficialImageConfirmation.normalize*Args` 整理一次参数（别名、本轮默认目录、根目录写 `0`），卡上显示、签发许可、重放执行都用这一份，不再碰原始参数。目录不可用时直接报错，不出卡。同一 `requestKey` 已有任务时不重复问。
+  - 点「用官方一次」才签发一次性许可。点停止、上一轮结束后再发新消息、换账户，都会作废没用掉的许可。等用户回答的卡也登记在 `OfficialImagePermits`（只在内存）：停止（`AgentOrchestrator.setCancelled` → `stopConversation`，没有活动轮次也要调）、切换账户、这一家换密钥或移除、应用重启都会让旧卡作废，要重新问；**发新消息只作废许可，不删卡登记**，因为点按钮本身就是一条新消息。取卡登记和签发许可在同一把锁里（`approveCard`）。上一轮还在跑时发的消息（插话或排队，`RunGuard.drained`）不作废，切换对话也不作废。
+  - 没人能点按钮的场合（交办、子任务、ASK）不出卡，照实说这一步没做。
+  - 凭许可走官方时，余额检查必须写在 `OfficialImagePermits.runAuthorizedOfficial` 里面，在外面调等于没查。
+  - 官方做图在余额检查**之前**先调 `ChatModelFactory.requireImageConsent`（同样写在官方作用域里）：`ensurePaidAccess` 见到有留在内地的文本模型就放行，并开始查余额、记试用、取密钥，而做图没有内地模型可换。平台上不留记录。
+  - **先问同意，再取许可**：点「用官方 AI 这一次」后，`/api/agent/chat` 先调 `AgentOrchestrator.requireOfficialImageConsent`（只看不取），缺同意就把卡和待执行的调用留住（`holdCardForConsent`）并抛 `cross_border_consent_required`，桌面与加载项出现成的同意卡；同意后前端原样重发同一句回答，才取卡、签发许可、执行一次。`handleUserMessage` 里有同样的兜底。直连生成 PPT 与补缺页同理：`holds` → 问同意 → `consume`，请求带 `consentPrompt: false`，由 `ChatInterface` 自己的对话框问。期限从第一次点起算，**不因等同意而顺延**；过期（`takeExpiredCard`）直接说没有生成、没有扣费，不再问模型；拒绝则不发送、不扣费。同一许可不会用两次。回归 `OfficialImageConsentJoinTest`、`frontend/tests/account/image-consent-and-account-switch.test.mjs`。
+  - 工具在后台被这道闸拦下时发 `account_action_required`（`reason` 原样带出），桌面端由 `useAgentStream` 弹同意框。端到端回归 `OfficialImageConsentFlowsTest`。
+- **交办卡上的模型名**：`knownModelName` 对自己的账户取那一家名单里的名字，没有就写「账户名 · 编号」，说不准时返回 null；只读本机，不联网。
+- 自己账户的密钥交给 pptx-service 时带 `no_redirects`，那边不跟随重定向；官方通道与 OpenRouter 自填密钥不带这个字段。
+- 验证：`AgentOrchestratorOwnAccountTest`（真工厂 + 两台假服务器，断言官方收到 0 次）、`AgentOrchestratorOfficialImageTest`、`OfficialImageFlowsTest`、`SubAgentServiceTest`、pptx-service 的 `test_own_account_no_redirects.py`。辅助类 `own/OwnAiRoutingFixture`。
+- 已知口径：请求进行中切换账户时，页脚用量按完成时的账户归属，可能归错；服务器实际扣费不受影响。
+
 ## 国内百炼与国际 OpenRouter（2026-10-29，dev-board#1625）
 
 平台目录改由 PlatformModelCatalog 从实际供应商读取，并按站点与用户runtime凭据缓存（60 秒）。拉取失败（网络/非 200）退避重试一次；401/403 走 `channel.onKeyRejected` 后重新取 key 再拉；仍失败时有旧快照就返回旧快照，日志带 HTTP status（问题记录 8，`PlatformModelCatalogTest`）。国内通过官网AI网关到百炼；国际保留OpenRouter。ChatModelFactory 的平台默认/辅助/选模与视觉能力遵循目录，旧合法OpenRouter设置迁移到国内默认。智能选模在目录支持时使用 qwen3.8-flash / qwen3.8-max；不再按JVM国家、时区或IP过滤目录。BYOK/本地保留旧路径；Jev在百炼平台不外发。设置页移除网络区域控制，定价单位按供应商/本站币种下发。国内听写通过同站网关调用 qwen3.8-omni-flash；国际保留原语音模型，两者均不得混用凭据或地址。
@@ -1451,7 +1472,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
 
 **save_wait**：摘要兜底在等「包含 AI 最后一笔的保存」时的非终态通知，`{"waiting":true}` 开始、`{"waiting":false}` 结束（已有覆盖保存时不发）。前端据此在聊天区显示「正在确认文档已保存…」（`chat.saveWaiting`），bubble_end/error/cancelled 时也清掉（dev-board#2407）。
 
-**收费工具的价格卡**（dev-board#2827）：`AgentOrchestrator.priceGate` 与破坏性确认共用同一条暂停链（`rememberPendingCall` → `ask_user_question` → 下一轮 `replayPendingCall`）。主回合第一次用到 `PaidServicePrices.TOOL_SERVICES` 里的工具时，在分发之前停下出卡（`PriceCard`）；点「继续」记下并原样执行，点「先不用」不调用，「重试」重新取价。卡带着出价时的付款账户（`PendingCall.payer`），账户或站点变了这张卡作废：不调用，按现在的账户另出一张；分发包在 `PaidCallScope` 里，网关发出前再核对一次（见 licensing-billing.md）。子 Agent 出不了卡：`SubAgentService` 拒绝并让主 Agent 去调。交办运行没人在场，不出卡。**新增按次收费的工具必须加进 `TOOL_SERVICES`**，否则会先花钱。
+**收费工具的价格卡**（dev-board#2827）：`AgentOrchestrator.priceGate` 与破坏性确认共用同一条暂停链（编排器里统一经 `keepPendingCall` 登记，先登记再把卡发给用户 → `ask_user_question` → 下一轮 `replayPendingCall`）。主回合第一次用到 `PaidServicePrices.TOOL_SERVICES` 里的工具时，在分发之前停下出卡（`PriceCard`）；点「继续」记下并原样执行，点「先不用」不调用，「重试」重新取价。卡带着出价时的付款账户（`PendingCall.payer`），账户或站点变了这张卡作废：不调用，按现在的账户另出一张；分发包在 `PaidCallScope` 里，网关发出前再核对一次（见 licensing-billing.md）。子 Agent 出不了卡：`SubAgentService` 拒绝并让主 Agent 去调。交办运行没人在场，不出卡。**新增按次收费的工具必须加进 `TOOL_SERVICES`**，否则会先花钱。
 
 **account_action_required**：付费工具或异步 PPT 任务需要登录/充值的非终态通知，JSON 包含 `code`、`message` 与 `reason`，并带 `kind` 或 `gatewayKind`。前端打开相应弹框，不据此结束聊天流；模型自身的账户失败仍走终态 `error`。
 

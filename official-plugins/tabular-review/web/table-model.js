@@ -1129,7 +1129,7 @@
       // 宿主自己数出的别的币种的运行（contract-changes 30）同样不叫全表合计
       const ex = +hc.excludedRuns || 0;
       const unknown = +hc.unknownRuns || 0;
-      return hc.runs > 0 ? { cents: unknown ? null : +hc.cents, unknown, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: other + ex, whole: !other && !ex } : null;
+      return hc.runs > 0 ? { cents: unknown ? null : +hc.cents, unknown, currency: hc.currency, runs: +hc.runs, settled: !!hc.settled, skipped: other + ex, own: +hc.ownRuns || 0, whole: !other && !ex } : null;
     }
     const all = new Map();
     (ledger || new Map()).forEach((v, id) => { if (v && (v.cents != null || v.unknown)) all.set(String(id), v); });

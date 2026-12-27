@@ -460,12 +460,30 @@ class AgentInboxServiceTest {
         }
     }
 
+    /** dev-board#2863: the account the card was shown for is kept with it; a card stored by an older version has none. */
+    @Test
+    void aStoredCardKeepsTheAccountItWasShownForAndOlderCardsStillOpen() {
+        var row = started("make a picture", "k1", "run-1");
+        String conv = row.getConversationId();
+        Long project = row.getProjectId();
+        var call = new AgentInboxService.PendingCall("image_generate_asset", "{}", null, "deepseek", null);
+        service.rememberPendingCall("run-1", "ask-1", call);
+        assertEquals(call, service.takePendingCallByQuestionId(conv, project, 7L, "ask-1"));
+
+        service.rememberPendingCall("run-1", "ask-2", new AgentInboxService.PendingCall("move_to_trash", "{}"));
+        var stored = table.values().stream().filter(r -> r.getRequestJson().contains("_pendingCall")).findFirst().orElseThrow();
+        stored.setRequestJson(stored.getRequestJson().replace(",\"ownAccount\":null", ""));
+        assertFalse(stored.getRequestJson().contains("ownAccount"));
+        assertEquals(new AgentInboxService.PendingCall("move_to_trash", "{}"),
+                service.takePendingCallByQuestionId(conv, project, 7L, "ask-2"));
+    }
+
     @Test
     void aNewTurnDropsEveryUnansweredCardExceptTheOneItAnswers() {
         var row = started("delete it", "k1", "run-1");
         String conv = row.getConversationId();
         Long project = row.getProjectId();
-        var call = new AgentInboxService.PendingCall("law_search", "{}", null, "cn:a#1"); // 价格卡给哪个账户看的也要落库
+        var call = new AgentInboxService.PendingCall("law_search", "{}", null, null, "cn:a#1"); // 价格卡给哪个账户看的也要落库
         service.rememberPendingCall("run-1", "ask-1", call);
         String answer = "<ask_user_answer id=\"ask-1\">\nSelected:\n- Run\n</ask_user_answer>";
         started(answer, "k2", "run-2");

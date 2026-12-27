@@ -29,6 +29,11 @@ import static org.mockito.Mockito.*;
  * OpenRouter key 后仍然连不上 AI（Connection refused :11434）。
  */
 class ChatModelFactoryTest {
+    /** Official channels always hand back the OpenRouter transport; the declared type is the shared interface (dev-board#2863). */
+    private static OpenRouterStreamingChatModel openRouter(CancellableStreamingChatModel model) {
+        return (OpenRouterStreamingChatModel) model;
+    }
+
 
     private AiModelProperties properties;
     private SystemSettingService systemSettingService;
@@ -304,8 +309,8 @@ class ChatModelFactoryTest {
         var reasoning = new com.checkba.config.AiReasoningProperties();
         reasoning.setModels(java.util.List.of("deepseek/deepseek-v4-flash")); reasoning.setEffortDefault("medium");
         factory.setReasoningPropertiesForTest(reasoning);
-        assertEquals("medium", factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(2)).reasoningEffort());
-        assertNull(factory.getWritingModel(java.time.Duration.ofSeconds(2)).reasoningEffort());
+        assertEquals("medium", openRouter(factory.getAutomaticWritingModel(java.time.Duration.ofSeconds(2))).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(java.time.Duration.ofSeconds(2))).reasoningEffort());
     }
 
     @Test
@@ -322,24 +327,24 @@ class ChatModelFactoryTest {
         factory.setProviderRoutingForTest(routing, 9);
         var timeout = java.time.Duration.ofSeconds(2);
         var expected = new OpenRouterStreamingChatModel.ProviderRouting("throughput", java.util.List.of("fp8"), false, 9);
-        assertEquals(expected, factory.getAutomaticWritingModel(timeout).providerRouting());
-        assertEquals("medium", factory.getAutomaticWritingModel(timeout).reasoningEffort());
-        assertEquals(expected, factory.getAutomaticWritingReviewModel(timeout, 0).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
+        assertEquals(expected, openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
+        assertEquals("medium", openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
+        assertEquals(expected, openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3", AllowedModels.QWEN_3_8_MAX.getModelId()));
-        assertEquals(expected, factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
-        assertEquals("low", factory.getAutomaticWritingReviewModel(timeout, 1).reasoningEffort());
-        assertNull(factory.getWritingModel(timeout).providerRouting(), "Manual writing retains its existing route policy");
+        assertEquals(expected, openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
+        assertEquals("low", openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(timeout)).providerRouting(), "Manual writing retains its existing route policy");
         routing.setEnabled(false);
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 0).providerRouting());
-        assertNull(factory.getAutomaticWritingReviewModel(timeout, 1).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).providerRouting());
         routing.setEnabled(true);
         when(systemSettingService.get(eq("ai.defaultModel"), any())).thenReturn("deepseek/deepseek-v4-flash");
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting(), "Do not extend the configured model list");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting(), "Do not extend the configured model list");
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertNull(factory.getAutomaticWritingModel(timeout).providerRouting());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).providerRouting());
     }
 
     @Test
@@ -350,22 +355,22 @@ class ChatModelFactoryTest {
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
         factory.setReasoningPropertiesForTest(reasoning);
         var timeout = java.time.Duration.ofSeconds(2);
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
-        assertNull(factory.getWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
+        assertNull(openRouter(factory.getWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of("deepseek/deepseek-v4-flash"));
         for (String effort : java.util.List.of("high", "xhigh", "none")) {
             reasoning.setEffortDefault(effort);
-            assertEquals(effort, factory.getAutomaticWritingModel(timeout).reasoningEffort());
+            assertEquals(effort, openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         }
         reasoning.setEffortDefault("invalid");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(null);
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of("moonshotai/kimi-k3"));
         when(systemSettingService.get(eq("ai.defaultModel"), any())).thenReturn("qwen/qwen3.7-flash");
-        assertNull(factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertNull(openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
     }
 
     @Test
@@ -377,15 +382,15 @@ class ChatModelFactoryTest {
         reasoning.setEffortDefault("high"); factory.setReasoningPropertiesForTest(reasoning);
         var timeout = java.time.Duration.ofSeconds(2);
         for (int reviewer = 0; reviewer < 2; reviewer++) {
-            var model = factory.getAutomaticWritingReviewModel(timeout, reviewer);
+            var model = openRouter(factory.getAutomaticWritingReviewModel(timeout, reviewer));
             assertEquals(reviewer == 0 ? AllowedModels.KIMI_K3.getModelId() : AllowedModels.QWEN_3_8_MAX.getModelId(), model.modelName());
             assertEquals(reviewer == 0 ? "high" : "low", model.reasoningEffort());
             assertNotSame(model, factory.getAutomaticWritingReviewModel(timeout, reviewer));
         }
-        assertEquals("high", factory.getAutomaticWritingModel(timeout).reasoningEffort());
+        assertEquals("high", openRouter(factory.getAutomaticWritingModel(timeout)).reasoningEffort());
         reasoning.setModels(java.util.List.of());
-        assertEquals("high", factory.getAutomaticWritingReviewModel(timeout, 0).reasoningEffort());
-        assertEquals("low", factory.getAutomaticWritingReviewModel(timeout, 1).reasoningEffort());
+        assertEquals("high", openRouter(factory.getAutomaticWritingReviewModel(timeout, 0)).reasoningEffort());
+        assertEquals("low", openRouter(factory.getAutomaticWritingReviewModel(timeout, 1)).reasoningEffort());
         for (int invalid : new int[]{-1, 2, Integer.MAX_VALUE})
             assertThrows(IllegalArgumentException.class, () -> factory.getAutomaticWritingReviewModel(timeout, invalid));
         setDbProvider("OLLAMA");
@@ -823,7 +828,7 @@ class ChatModelFactoryTest {
 
         setDbProvider("OPENROUTER");
         when(systemSettingService.get(eq("ai.auxModel"), any())).thenReturn(flash);
-        assertEquals(flashRoute, factory.getWritingModel(java.time.Duration.ofSeconds(2)).providerRouting(),
+        assertEquals(flashRoute, openRouter(factory.getWritingModel(java.time.Duration.ofSeconds(2))).providerRouting(),
                 "非自动写作不带排序偏好，但零留存照带");
     }
 
@@ -2005,5 +2010,25 @@ class ChatModelFactoryTest {
         setDbProvider("OLLAMA");
         assertEquals(factory.resolveEffectiveModelId(flash), factory.modelIdOf(factory.getAuxChatModel()));
         assertEquals(flash, factory.modelIdOf(mock(ChatLanguageModel.class)));
+    }
+
+    /** dev-board#2863: the assignment card names the user's own model without asking anyone. */
+    @Test
+    void knownModelNameOnAnOwnAccount() {
+        var own = mock(com.checkba.service.ai.own.OwnAiRouting.class);
+        when(own.active()).thenReturn(true);
+        when(own.activeProvider()).thenReturn(java.util.Optional.of(com.checkba.service.ai.own.OwnAiProvider.DEEPSEEK));
+        when(own.selectableModels()).thenReturn(java.util.List.of(
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("listed", "Listed Pro", false),
+                new com.checkba.service.ai.own.OwnAiProvider.ModelOption("typed-in", "typed-in", false)));
+        when(own.modelFor(any())).thenAnswer(inv -> inv.getArgument(0));
+        factory.setOwnAiRoutingForTest(own);
+        assertEquals("Listed Pro", factory.knownModelName("listed"));
+        assertEquals("DeepSeek · typed-in", factory.knownModelName("typed-in"));
+        assertEquals("DeepSeek · not-listed", factory.knownModelName("not-listed"));
+        when(own.modelFor(any())).thenThrow(new com.checkba.service.ai.own.OwnAiException(
+                com.checkba.service.ai.own.OwnAiProvider.CUSTOM, com.checkba.service.ai.own.OwnAiException.Reason.MODEL_UNAVAILABLE));
+        assertNull(factory.knownModelName("listed"));
+        verifyNoInteractions(platformAiChannel, creditsGate);
     }
 }

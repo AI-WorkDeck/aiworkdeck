@@ -3,8 +3,9 @@
 // Runs the first tasks of the Welcome tab (components/welcome/firstTasks.js) in the user's scratch
 // workspace, with the same chat, editor and text recognition as any other work. When the result is
 // there, one line offers the same thing with the user's own file. `this` is the workbench page.
-import { createSampleFile } from '@/services/api.js'
+import { createSampleFile, getAiConfig } from '@/services/api.js'
 import { requireAccount } from '@/utils/requireAccount.js'
+import { requiresAiAccount } from '@/utils/requireAccountCore.js'
 import { errorText } from '@/utils/errorToast.js'
 import { uniStorage } from '@/utils/uniStorage.js'
 import { closeFirstTasks, FIRST_TASK_LABEL, firstTasksLeft, noteFirstTaskTried } from '@/components/welcome/firstTasks.js'
@@ -56,7 +57,7 @@ export default {
       this.firstTaskBusy = true
       let task = null
       try {
-        if (!(await requireAccount({ reason: 'ai' }))) return
+        if (!(await this.firstTaskSignedIn(kind))) return
         if (!(await this.openFirstTaskChat(kind !== 'law', typed))) return
         this.firstTask = { kind, fileId: null, conversation: null, question: null, sawRun: false, done: false, failed: false, left: [] }
         task = this.firstTask
@@ -87,6 +88,17 @@ export default {
       } finally {
         this.firstTaskBusy = false
       }
+    },
+
+    /**
+     * The user's own AI or a local model needs no official account, as in the chat box. The law sources and
+     * text recognition are services of the official account whichever AI answers, so those two still ask first.
+     */
+    async firstTaskSignedIn(kind) {
+      let ownAi = false
+      try { ownAi = !requiresAiAccount((await getAiConfig())?.activeProvider) } catch (e) { /* not known: ask as before */ }
+      if (ownAi && kind === 'contract') return true
+      return requireAccount({ reason: ownAi ? 'gateway' : 'ai' })
     },
 
     /** Chat view on the scratch workspace with an empty conversation. false = could not open. */

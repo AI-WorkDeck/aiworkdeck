@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as firstTasks from '../../src/components/welcome/firstTasks.js'
 import { lastAsked, turnState } from '../../src/utils/askedTurn.js'
+import { requiresAiAccount } from '../../src/utils/requireAccountCore.js'
 
 const source = readFileSync(new URL('../../src/pages/project-overview/firstTaskRunner.js', import.meta.url), 'utf8')
   .replace(/^import .*\n/gm, '').replace(/const pause = .*\n/, '').replace('export default', 'return')
@@ -14,8 +15,8 @@ const LAW = 'welcome.firstLawPrompt'
 const STATUS = { finished: 'finished', waiting: 'awaiting_input', failed: '' }
 
 /** onTick runs while the runner waits; every wait moves the clock 250 ms */
-function workbench({ onTick = () => {}, scratch = true, hasProject = false, box = '', ready = true, account = true, ids = [7], onSampleRequest = async () => {} } = {}) {
-  const log = [], store = new Map(), clock = { now: 0, ticks: 0 }
+function workbench({ onTick = () => {}, scratch = true, hasProject = false, box = '', ready = true, account = true, provider = 'AWD_CLOUD', ids = [7], onSampleRequest = async () => {} } = {}) {
+  const asked = [], log = [], store = new Map(), clock = { now: 0, ticks: 0 }
   const uniStorage = { getStorageSync: k => store.get(k) ?? '', setStorageSync: (k, v) => store.set(k, v) }
   const deps = {
     ...firstTasks, uniStorage,
@@ -28,7 +29,9 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
       if (!page.chatWorkspaceFiles.some(f => f.id === id)) page.chatWorkspaceFiles.push(file)
       return { data: file }
     },
-    requireAccount: async () => account, errorText: (e, text) => text,
+    requiresAiAccount,
+    getAiConfig: async () => { if (!provider) throw new Error('offline'); return { activeProvider: provider } },
+    requireAccount: async ({ reason }) => { asked.push(reason); return account }, errorText: (e, text) => text,
     uni: { showToast: ({ title }) => log.push(['toast', title]) },
     Date: { now: () => clock.now },
     pause: async (ms) => { clock.now += ms; clock.ticks++; await onTick(page, clock.ticks) },
@@ -77,7 +80,7 @@ function workbench({ onTick = () => {}, scratch = true, hasProject = false, box 
   /** The user opens another conversation: the page learns its number from the chat panel */
   const openChat = (id, bubbles = []) => { Object.assign(chat, { currentConversationId: id, bubbles, running: false }); mixin.watch?.currentConversationId?.call(page, id) }
   Object.defineProperty(page, 'firstTasksHere', { get: () => mixin.computed.firstTasksHere.call(page) })
-  return { page, chat, log, clock, openChat, leave: () => mixin.beforeUnmount.call(page), left: () => firstTasks.firstTasksLeft(uniStorage), over: () => firstTasks.firstTasksOver(uniStorage), sends: () => log.filter(x => x[0].startsWith('send')), samples: () => log.filter(x => x[0] === 'sample').map(x => x[3] || null), toasts: () => log.filter(x => x[0] === 'toast').map(x => x[1]) }
+  return { page, chat, log, asked, clock, openChat, leave: () => mixin.beforeUnmount.call(page), left: () => firstTasks.firstTasksLeft(uniStorage), over: () => firstTasks.firstTasksOver(uniStorage), sends: () => log.filter(x => x[0].startsWith('send')), samples: () => log.filter(x => x[0] === 'sample').map(x => x[3] || null), toasts: () => log.filter(x => x[0] === 'toast').map(x => x[1]) }
 }
 const opening = (change) => workbench({ ready: false, onTick: (page, n) => { if (n === 3) change(page, page.$refs.chatInterface); if (n === 6) page.ready = true } })
 
@@ -420,3 +423,29 @@ for (const action of ['renamed', 'opened and edited', 'held by an editor', 'proj
     assert.ok(w.page.chatWorkspaceFiles.some(f => f.id === 7), 'the first file stays')
   })
 }
+
+test('own AI without an official account: the contract starts, law and scan ask to sign in first', async () => {
+  for (const provider of ['OWN_ACCOUNT', 'OLLAMA']) {
+    const contract = workbench({ account: false, provider })
+    await contract.page.startFirstTask('contract')
+    assert.deepEqual(contract.asked, [], provider)
+    assert.deepEqual(contract.sends(), [['send', PROMPT]], provider)
+    for (const kind of ['law', 'scan']) {
+      const w = workbench({ account: false, provider })
+      await w.page.startFirstTask(kind)
+      // 'gateway': the sign-in says the service needs the account, not the AI
+      assert.deepEqual(w.asked, ['gateway'], `${provider} ${kind}`)
+      assert.deepEqual([w.log, w.page.switched, w.page.firstTaskBusy], [[], undefined, false], `${provider} ${kind}`)
+    }
+  }
+})
+
+test('official AI, or an AI that could not be read: all three ask to sign in for the AI, as before', async () => {
+  for (const provider of ['AWD_CLOUD', '']) {
+    for (const kind of ['contract', 'law', 'scan']) {
+      const w = workbench({ account: false, provider })
+      await w.page.startFirstTask(kind)
+      assert.deepEqual([w.asked, w.log, w.page.switched], [['ai'], [], undefined], `${provider} ${kind}`)
+    }
+  }
+})

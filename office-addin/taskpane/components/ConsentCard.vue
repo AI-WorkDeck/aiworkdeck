@@ -12,7 +12,7 @@
     <div class="consent-actions">
       <button type="button" class="consent-accept" :class="{ equal: consentMainland }" :disabled="busy" @click="accept">{{ t(consentMainland ? 'modelConsentAccept' : 'consentAccept') }}</button>
       <!-- 两个选择一样重：同意必须是自由选择 -->
-      <button v-if="consentMainland" type="button" class="consent-accept equal" :disabled="busy" @click="useMainlandModel">{{ t('modelConsentUseMainland') }}</button>
+      <button v-if="consentMainland" type="button" class="consent-accept equal" :disabled="busy" @click="useMainland">{{ t('modelConsentUseMainland') }}</button>
       <button type="button" class="consent-link" :aria-expanded="noticeOpen ? 'true' : 'false'" @click="noticeOpen = !noticeOpen">{{ noticeOpen ? t('consentHide') : t('consentView') }}</button>
     </div>
     <div v-if="consentMainland" class="consent-text consent-once">{{ t('modelConsentOnce') }}</div>
@@ -29,13 +29,15 @@ const noticeOpen = ref(false)
 const busy = ref(false)
 const failed = ref(false)
 
-async function accept() {
+/** 两个按钮共用：点了一个，走完之前哪个都不能再点 */
+async function press(action) {
   if (busy.value) return
   busy.value = true
   failed.value = false
-  failed.value = !(await acceptConsent())
-  busy.value = false
+  try { await action() } finally { busy.value = false }
 }
+const accept = () => press(async () => { failed.value = !(await acceptConsent()) })
+const useMainland = () => press(useMainlandModel)
 </script>
 
 <style scoped>
