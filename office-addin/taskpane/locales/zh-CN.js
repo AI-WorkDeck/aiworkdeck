@@ -141,6 +141,12 @@ export const ZH = {
   welcomeFootnote: '插件免费安装。AI 用量从你的 AI WorkDeck 账户余额中扣费，与桌面版是同一个账户。',
 
   // ---- ChatView.vue：快捷入口 ----
+  sampleContractLabel: '用一份示例合同试试',
+  sampleContractNote: '示例会放进这份空白文档，内容是虚构的。AI 用量和法规案例检索照常计费。',
+  sampleContractText: '我代表甲方（买方）。请找出这份合同里对甲方最不利的三处，直接用修订改好。每处用一句话说明理由，只引一条最直接的法条，批注和回答里都附上原文链接。',
+  reviewOpenLabel: '看看我打开的这份文件',
+  reviewOpenText: '请看我打开的这份文件：先用两句话说明它是什么，再指出最需要注意的三处，逐处引用原文。先不要改动文件。',
+  sampleContractFailed: '没能放入示例合同，请再试一次。',
   quickSummarizeLabel: '总结当前文档',
   quickSummarizeText: '请阅读当前文档并给出要点总结。',
   quickCommentsLabel: '逐条处理文档批注',

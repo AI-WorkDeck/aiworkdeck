@@ -509,6 +509,7 @@
               <text v-else-if="!storageLocation.custom" class="account-note">
                 {{ $t('admin.storageDefaultNote') }}
               </text>
+              <VersionUsageRow v-if="storageLocation.available" />
               <view class="account-connect-actions">
                 <button
                   class="comp-btn"
@@ -1153,6 +1154,7 @@ import SettingsSection from '@/components/settings/SettingsSection.vue'
 import DocGeneratorSetting from '@/components/settings/DocGeneratorSetting.vue'
 import VaultLocationSetting from '@/components/settings/VaultLocationSetting.vue'
 import SettingsRow from '@/components/settings/SettingsRow.vue'
+import VersionUsageRow from '@/components/settings/VersionUsageRow.vue'
 import { matterTypeLabel } from '@/config/matterTypes.js'
 import { localizeSites } from '@/utils/siteNames.js'
 import { toolDisplayName } from '@/utils/toolDisplayNames.js'
@@ -1205,6 +1207,7 @@ export default {
     AvatarInitial,
     DocGeneratorSetting,
     VaultLocationSetting,
+    VersionUsageRow,
     OcrRoutingSettings,
     RechargeDialog, AwdSelect, AwdSwitch, CloudAiConsentCard,
     PersonalWorkLogPanel, PersonalCaseIntakePanel, PersonalFavoritesPanel, PersonalTodosPanel, PersonalSettingsPanel,
