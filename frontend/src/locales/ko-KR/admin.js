@@ -88,6 +88,8 @@ export default {
   "consentTitle": "해외 개인정보 제공에 대한 별도 동의",
   "consentCheckLabel": "위 안내를 읽었으며 관련 콘텐츠를 해외 수취인에게 전송하여 처리하는 것에 동의합니다",
   "consentAt": "동의 일시: {time}",
+  "leaveModelsTitle": "중국 본토를 벗어날 수 있는 모델",
+  "leaveModelsMissing": "동의하지 않음. 이 모델들은 사용할 수 없으며, 다른 모델은 평소대로 작동합니다.",
   "consentMissing": "현재 이 동의가 없어 플랫폼 AI가 꺼져 있습니다. 다시 사용하려면 확인란을 선택하세요",
   "consentPrivacyLink": "개인정보 처리방침의 \"개인정보의 국외 이전\" 섹션 보기",
   "modelSelectionTitle": "모델 선택",

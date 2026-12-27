@@ -96,6 +96,18 @@ class MobileApiContractTest {
     @Autowired private com.checkba.service.FileTagService fileTags;
 
     @Test
+    void cloudAiConsentIsPerUserAndANoCountsAtOnce() throws Exception {
+        String url="/api/mobile/ai-consent", sid=register("consent_"+System.nanoTime()), other=register("consent_other_"+System.nanoTime());
+        mvc.perform(get(url)).andExpect(jsonPath("$.code").value(4010)).andExpect(openApi().isValid(validator));
+        mvc.perform(get(url).header("X-Session-Id",sid)).andExpect(jsonPath("$.data.answer").value("")).andExpect(openApi().isValid(validator));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(url).header("X-Session-Id",sid))
+                .andExpect(jsonPath("$.data.answer").value("yes")).andExpect(jsonPath("$.data.state").value("ok")).andExpect(openApi().isValid(validator));
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(url).header("X-Session-Id",sid))
+                .andExpect(jsonPath("$.data.answer").value("no")).andExpect(openApi().isValid(validator));
+        mvc.perform(get(url).header("X-Session-Id",other)).andExpect(jsonPath("$.data.answer").value("")).andExpect(openApi().isValid(validator));
+    }
+
+    @Test
     void captureOrganizationIsOptInOwnedAndStableAcrossRetriesAndStatus() throws Exception {
         String sid=register("organize_"+System.nanoTime());
         Long user=com.checkba.controller.AuthController.getUserIdFromSession(sid);

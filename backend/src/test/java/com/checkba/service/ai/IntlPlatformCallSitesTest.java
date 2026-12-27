@@ -302,7 +302,7 @@ class IntlPlatformCallSitesTest {
 
     /** What marks a place that takes the platform key or builds a request to a model. */
     private static final Map<String, Pattern> MARKS = new TreeMap<>(Map.of(
-            "platform key", Pattern.compile("\\w*[cC]hannel\\.(connection|apiKey|resolveFor)\\(|\\bplatformConnection\\(\\)"
+            "platform key", Pattern.compile("\\w*[cC]hannel\\.(connection|apiKey|resolveFor)\\(|\\bplatformConnection\\("
                     + "|[kK]eyService\\.resolve\\(|\\.decisionCredentials\\("),
             "model client", Pattern.compile("OpenAi\\w*Model\\.builder\\(|new (?:[\\w.]+\\.)?(?:OpenAi\\w*Model|OpenRouterStreamingChatModel)\\("),
             "model endpoint", Pattern.compile("\"[^\"]*/(completions|images|decisions|embeddings|responses|rerank)\""),

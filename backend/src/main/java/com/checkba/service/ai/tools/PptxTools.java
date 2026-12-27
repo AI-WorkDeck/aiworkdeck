@@ -1090,6 +1090,7 @@ public class PptxTools implements AgentToolComponent {
             chatModelFactory.ensurePaidAccess(com.checkba.service.ai.PlatformAiUserScope.current());
             if (platformAiChannel.isBailian()) {
                 imageModel = "qwen-image-3.0";
+                chatModelFactory.requireConsentForFixedModel(imageModel);
             } else {
                 // 国际站：闭源图像模型被 Workspace 拒、旧默认模型没有零留存端点（2026-12-25），按 platform.intl 配置
                 imageModel = chatModelFactory.intlPptImageModel();

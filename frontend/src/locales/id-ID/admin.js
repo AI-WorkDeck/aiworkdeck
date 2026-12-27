@@ -88,6 +88,8 @@ export default {
   "consentTitle": "Persetujuan terpisah untuk memberikan informasi pribadi ke luar negeri",
   "consentCheckLabel": "Saya telah membaca pemberitahuan di atas dan menyetujui transfer konten terkait kepada penerima di luar negeri untuk diproses",
   "consentAt": "Menyetujui pada {time}",
+  "leaveModelsTitle": "Model yang dapat keluar dari Tiongkok daratan",
+  "leaveModelsMissing": "Belum disetujui. Model ini tidak tersedia; model lain tetap berfungsi seperti biasa.",
   "consentMissing": "Saat ini tidak ada persetujuan, jadi AI platform dinonaktifkan. Centang kotak untuk memakainya lagi",
   "consentPrivacyLink": "Lihat bagian \"Transfer Lintas Batas Informasi Pribadi\" dalam Kebijakan Privasi",
   "modelSelectionTitle": "Pemilihan Model",

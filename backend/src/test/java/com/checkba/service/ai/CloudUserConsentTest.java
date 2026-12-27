@@ -140,8 +140,8 @@ class CloudUserConsentTest {
     @Test
     @DisplayName("没有同意：对话、后台、显式平台调用、听写都拒绝，密钥没取，一个字没发")
     void nothingIsSentBeforeTheConsent() {
-        refused(() -> factory.requireUserConsent(7L));
-        assertTrue(factory.userConsentMissing(7L));
+        refused(() -> factory.requireConsentForModel(7L, null));
+        assertTrue(factory.blockedWithoutConsent(7L));
         refused(() -> inTurn(7L, () -> factory.getStreamingChatModel("qwen3.8-max")));
         refused(() -> inTurn(7L, () -> factory.getChatModel("qwen3.8-max")));
         refused(() -> inTurn(7L, () -> factory.getPlatformChatModel(Duration.ofSeconds(3), 10)));
@@ -161,14 +161,14 @@ class CloudUserConsentTest {
         settingsRows.put(CrossBorderConsentService.KEY_VERSION, CrossBorderConsentService.NOTICE_VERSION);
         settingsRows.put(CrossBorderConsentService.KEY_ACCOUNT, "server-account");
         settingsRows.put(CrossBorderConsentService.KEY_SITE, "cn");
-        refused(() -> factory.requireUserConsent(7L));
+        refused(() -> factory.requireConsentForModel(7L, null));
 
         Instant before = Instant.now();
         consent.recordForUser(7L);
-        factory.requireUserConsent(7L);
+        factory.requireConsentForModel(7L, null);
         assertFalse(factory.crossBorderConsentRequired(7L));
         assertTrue(factory.crossBorderConsentRequired(8L));
-        refused(() -> factory.requireUserConsent(8L));
+        refused(() -> factory.requireConsentForModel(8L, null));
         UserCrossBorderConsent row = rows.get(7L);
         assertEquals(CrossBorderConsentService.NOTICE_VERSION, row.getNoticeVersion());
         assertEquals("cn", row.getSite());
@@ -184,10 +184,10 @@ class CloudUserConsentTest {
     void otherVersionOrSiteDoesNotCount() {
         consent.recordForUser(7L);
         rows.get(7L).setNoticeVersion("2026-01-01");
-        refused(() -> factory.requireUserConsent(7L));
+        refused(() -> factory.requireConsentForModel(7L, null));
         consent.recordForUser(7L);
         rows.get(7L).setSite("other");
-        refused(() -> factory.requireUserConsent(7L));
+        refused(() -> factory.requireConsentForModel(7L, null));
     }
 
     @Test
@@ -232,7 +232,7 @@ class CloudUserConsentTest {
         consent.recordForUser(7L);
         assertNotNull(PlatformAiUserScope.call(7L, assistant));
         consent.setUserCheck("off");
-        factory.requireUserConsent(8L);
+        factory.requireConsentForModel(8L, null);
         assertNotNull(inTurn(8L, assistant));
         assertThrows(IllegalArgumentException.class, () -> consent.setUserCheck("aks"));
     }
@@ -258,11 +258,22 @@ class CloudUserConsentTest {
     }
 
     @Test
+    @DisplayName("云端功能要不要出问题：没回答过就问，与总开关无关；说过不就停着；同意后照常")
+    void cloudFunctionsAskWhateverTheSwitchSays() {
+        consent.setUserCheck("off");
+        assertEquals("ask", factory.cloudConsentState(7L));
+        consent.withdrawForUser(7L);
+        assertEquals("blocked", factory.cloudConsentState(7L));
+        consent.recordForUser(7L);
+        assertEquals("ok", factory.cloudConsentState(7L));
+    }
+
+    @Test
     @DisplayName("国际站不征求：不拦、不记")
     void internationalSiteIsUnchanged() {
         when(site.currentSite()).thenReturn("intl");
         when(site.crossBorderConsentWaived("intl")).thenReturn(true);
-        factory.requireUserConsent(7L);
+        factory.requireConsentForModel(7L, null);
         assertFalse(factory.crossBorderConsentRequired(7L));
         consent.recordForUser(7L);
         assertTrue(rows.isEmpty());

@@ -135,7 +135,7 @@ test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉�
   for (const name of ['loadConfig', 'loadConsent']) {
     let answer
     const slow = () => new Promise(r => { answer = r })
-    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k }
+    const vm = { form: { ai: {} }, crossBorderConsentAt: 'old', $t: k => k, loadCloudConsent() {} }
     const load = new Function('getAdminConfig', 'getCrossBorderConsent', 'uni', `return async function () ${method(`async ${name}()`)}`)(slow, slow, { showToast() {} })
     const reply = { ai: { crossBorderConsentAt: 'old' }, consentAt: 'old' }
     const late = load.call(vm)
@@ -146,7 +146,7 @@ test('别处改了同意，设置页跟着变；读得慢的旧响应不盖掉�
     assert.equal(vm.crossBorderConsentAt, 'old', name + '：没有新动作时照常更新')
   }
   // 是不是整台服务器共用的那份，读的时候和改的时候都记下
-  const vm = {}
+  const vm = { loadCloudConsent() {} }
   const load = new Function('getCrossBorderConsent', `return async function () ${method('async loadConsent()')}`)(async () => ({ consentAt: 'x', shared: true }))
   await load.call(vm)
   assert.equal(vm.crossBorderConsentShared, true)

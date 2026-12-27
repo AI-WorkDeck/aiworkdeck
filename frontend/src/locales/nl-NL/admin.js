@@ -88,6 +88,8 @@ export default {
   "consentTitle": "Afzonderlijke toestemming voor het verstrekken van persoonsgegevens aan het buitenland",
   "consentCheckLabel": "Ik heb bovenstaande kennisgeving gelezen en geef toestemming voor het doorgeven van de betreffende inhoud aan de buitenlandse ontvanger voor verwerking",
   "consentAt": "Toestemming gegeven op {time}",
+  "leaveModelsTitle": "Modellen die het Chinese vasteland kunnen verlaten",
+  "leaveModelsMissing": "Geen toestemming. Deze modellen zijn niet beschikbaar; alle andere werken gewoon.",
   "consentMissing": "Er is nu geen toestemming, dus de platform-AI staat uit. Vink het vakje aan om deze weer te gebruiken",
   "consentPrivacyLink": "Bekijk het onderdeel \"Grensoverschreidende doorgifte van persoonsgegevens\" in het Privacybeleid",
   "modelSelectionTitle": "Modelselectie",
