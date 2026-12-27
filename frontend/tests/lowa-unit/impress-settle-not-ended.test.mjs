@@ -22,7 +22,7 @@ const kindSrc = source.slice(kindStart, source.indexOf('  // housekeeping: drop 
 //   true / false (enabled), 'none' (no status), 'throw'. A true after an applied Esc reads false (escEnds).
 // drainFails: which drains (1-based, counted over the whole settle) throw.
 function worker(opts) {
-  const st = { calls: 0, keys: [], ended: 0, logs: [], drains: 0, escApplied: false }
+  const st = { input: !!opts.input, calls: 0, keys: [], ended: 0, logs: [], drains: 0, escApplied: false }
   const { status = [false], escEnds = true, drainFails = [], nativeDoc = true, typed = false } = opts
   const answer = () => status[Math.min(st.calls++, status.length - 1)]
   const env = {
@@ -44,7 +44,7 @@ function worker(opts) {
     docKindOf: () => 'impress',
   }
   const exec = new Function(...Object.keys(env),
-    'let nativeKeysPending = false, impressEditSaved = false, impressEditTyped = ' + typed + ';\n' +
+    'let nativeKeysPending = false, impressEditSaved = false, impressEditTyped = ' + typed + ', inputSinceExport = !!st.input;\n' +
     'function impressEditEnded() { st.ended++; impressEditSaved = false; }\n' + drainSrc + '\n' + editingSrc +
     '\nfunction postNativeKeys(keys) { st.keys.push(...keys.map(k => k.key)); nativeKeysPending = true; drainNativeKeys(); }\n' +
     settleSrc + '\nreturn {\n' + kindSrc + '\n};')(...Object.values(env))
@@ -151,9 +151,10 @@ function typedAfter(keys) {
     css: { awt: { Toolkit: { create: () => ({ keyPress() {}, keyRelease() {} }) }, Key: new Proxy({}, { get: () => 1 }), KeyModifier: { SHIFT: 1 },
       KeyEvent: function () {} } },
     context: {}, ctrl: { getFrame: () => ({ getComponentWindow: () => ({}) }) }, isImpressDoc: () => true, isCalcDoc: () => false,
+    xModel: { isModified: () => false, setModified() {} }, impressTextEditState: () => true,
     noteImpressTyping() {}, noteCalcTyping() {}, drainNativeKeys() {}, scheduleNativeKeySelectionRefresh() {}, Module: { resumeMainLoop() {} },
   }
-  return new Function(...Object.keys(env), 'let keyRobot = null, nativeKeysPending = false, impressEditTyped = false;\n' + navSrc + '\n' + postSrc +
+  return new Function(...Object.keys(env), 'let keyRobot = null, nativeKeysPending = false, inputSinceExport = false, impressEditTyped = false, impressQuietKeys = 0;\n' + navSrc + '\n' + postSrc +
     '\nreturn function (keys) { postNativeKeys(keys); return impressEditTyped; };')(...Object.values(env))(keys)
 }
 test('finding 4: postNativeKeys marks the PPT edit typed only for keys that may change text', () => {
@@ -192,4 +193,11 @@ test('finding 6: still editing keeps the flag; not editing reports once', () => 
   const { st, f } = editEnded([true, false])
   assert.equal(f.end(), true); assert.equal(st.reported, 0)
   assert.equal(f.end(), false); assert.equal(st.reported, 1)
+})
+
+test('settle reports whether input arrived since the last save (changed)', () => {
+  const quiet = worker({ status: [false] })
+  assert.equal(quiet.exec.get_doc_kind({ settle: true }).changed, false)
+  const t2 = worker({ status: [false], input: true })
+  assert.equal(t2.exec.get_doc_kind({ settle: true }).changed, true)
 })

@@ -4806,6 +4806,9 @@ let keyRobot = null;
 // store the model before the text is in it; the keys then land during/after the export and, with the modified
 // flag reset by the save, nothing re-saves (0.98.0 walk C1). Exports drain these keys first.
 let nativeKeysPending = false;
+// Text input (posted keys that change content, a PPT text edit) since the last saved export. A settle reports it as
+// `changed` so the host saves even when the throttled 'modified' was dropped (IME commit then close, 0.98.1).
+let inputSinceExport = false;
 // Returns false when the keys could not be applied; they stay pending, so the next drain tries again and a settle
 // does not report them applied (#2657 B2).
 function drainNativeKeys() {
@@ -4929,6 +4932,136 @@ function calcCellEditState() {
   if (!isCalcDoc()) return false;
   try { const st = unoCommandStatus('.uno:InsertSoftHyphen'); return st ? !!st.enabled : null; } catch (e) { return null; }
 }
+// dev-board#2825: an explicit save (Cmd+S, closing the tab, quitting) commits the cell being typed into for the user,
+// the way Enter does, then puts the selection back where it was (Enter moves it down). Only the engine's own cell
+// editor is committed: an input-method phrase still being composed lives in the editor page's overlay, not in the
+// cell, and the host never asks for a commit while one is (half-typed pinyin is never written into a cell).
+// Returns true once the engine answers that the cell is no longer being edited.
+// No Enter is pressed when it could raise a Calc dialog (dev-board#2825 r2, review item 5): a formula (a broken one
+// asks about a correction), a cell with a validity rule (a refused value stops with a message box), or input this
+// worker did not see typed. Dialogs in this build often cannot be dismissed and would hold the engine; the cell is
+// left as it is and the settle answers CELL_EDIT_NOT_ENDED, so the bar says to press Enter.
+function commitCalcCellEdit() {
+  let sel = null;
+  try { sel = ctrl.getSelection(); } catch (e) { sel = null; }
+  try {
+    const risk = calcCommitRisk(sel);
+    if (risk) { log('commitCalcCellEdit: not committed, ' + risk); return false; }
+    postNativeKeys([{ key: 'RETURN' }]);
+    if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
+    if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
+    calcEditInput = null;
+    if (sel) restoreCalcSelectionAfterEnter(sel);
+    return true;
+  } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
+  finally { releaseUno(sel); }
+}
+// What has been typed into the cell being edited, followed from the keys posted to it (dev-board#2825 r2, item 5):
+// { model, text } while an edit seen from its first key is open; text null when it cannot be followed (the edit was
+// opened by a double-click or F2, the caret was moved inside it). null: no cell
+// being edited. Read only to decide whether the save may press Enter for the user.
+let calcEditInput = null;
+const CALC_EDIT_END_KEYS = new Set(['RETURN', 'TAB', 'ESCAPE']);
+// Called with the keys about to be posted, before they are applied.
+function trackCalcEditKeys(keys) {
+  if (!isCalcDoc()) return;
+  let text; // undefined: no cell being edited
+  if (calcEditInput && calcEditInput.model === xModel) text = calcEditInput.text;
+  else if (keys.some(function (k) { return !k.key || k.key === 'BACKSPACE'; })) text = calcCellEditState() === false ? undefined : null;
+  else return; // keys that do not open an edit, none followed: nothing to follow
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (!k.key) { if (text === undefined) text = ''; if (text !== null) text += k.ch || ''; }
+    // on a selected cell Backspace clears it and opens the edit; in an edit it removes the last character typed
+    else if (k.key === 'BACKSPACE') { if (text === undefined) text = ''; else if (text) text = Array.from(text).slice(0, -1).join(''); }
+    else if (k.key === 'DELETE') { /* at the end of what was typed it removes nothing; outside an edit opens none */ }
+    else if (CALC_EDIT_END_KEYS.has(k.key)) text = undefined;
+    else if (text !== undefined) text = null; // an arrow, Home, F2...: the caret moved, or the edit ended
+  }
+  calcEditInput = text === undefined ? null : { model: xModel, text: text };
+}
+// LibreOffice takes input starting with = as a formula, and + or - too unless it is a plain number.
+function calcFormulaLike(text) {
+  const s = String(text);
+  if (s.charAt(0) === '=') return true;
+  return /^[+-]/.test(s) && !/^[+-][0-9][0-9.,]*%?$/.test(s);
+}
+// true when a cell of the selection has a validity rule, or when that cannot be read.
+function calcSelectionValidated(sel) {
+  if (!sel) return true;
+  const any = unoEnumVal(css.sheet.ValidationType.ANY);
+  const ruled = function (r) {
+    const v = r.getPropertyValue('Validation');
+    try { return unoEnumVal(v.getPropertyValue('Type')) !== any; } finally { releaseUno(v); }
+  };
+  try {
+    let multi = false;
+    try { multi = !!sel.supportsService('com.sun.star.sheet.SheetCellRanges'); } catch (e) { multi = false; }
+    const ranges = [];
+    if (multi) { for (let i = 0, n = sel.getCount(); i < n; i++) ranges.push(sel.getByIndex(i)); }
+    else ranges.push(sel);
+    try {
+      for (let i = 0; i < ranges.length; i++) {
+        const r = ranges[i];
+        if (ruled(r)) return true;
+        // a range whose cells differ reads as "no rule" above; its parts with one format each are read one by one
+        let parts = null;
+        try { parts = r.getCellFormatRanges(); } catch (e) { parts = null; }
+        if (!parts) continue;
+        try {
+          const n = parts.getCount();
+          if (n > 64) return true;
+          for (let j = 0; j < n; j++) { const part = parts.getByIndex(j); try { if (ruled(part)) return true; } finally { releaseUno(part); } }
+        } finally { releaseUno(parts); }
+      }
+    } finally { if (multi) ranges.forEach(function (r) { releaseUno(r); }); }
+    return false;
+  } catch (e) { log('commitCalcCellEdit: validity rules not read: ' + errStr(e)); return true; }
+}
+// Why Enter must not be pressed for the user, or '' when it may.
+function calcCommitRisk(sel) {
+  const t = calcEditInput && calcEditInput.model === xModel ? calcEditInput : null;
+  if (!t || t.text === null) return 'what the cell holds was not seen typed';
+  if (calcFormulaLike(t.text)) return 'the cell holds a formula';
+  if (calcSelectionValidated(sel)) return 'the cell has a validity rule';
+  return '';
+}
+// Put the selection back the way the user had it before the commit's Enter (dev-board#2825 r2, fix 3).
+// One cell: Enter moved the cursor down; select() puts it back but marks the cell (a marked cell makes the next Enter
+// only commit, not move), so the mark is dropped with an empty selection, which leaves the cursor where it is.
+// A range (or several): Enter moved the active cell one step inside the marked range and kept the range; select()
+// would move the active cell to the range's start, so Shift+Enter steps it back instead and the range stays as it was.
+function restoreCalcSelectionAfterEnter(sel) {
+  let single = false;
+  try { single = !!sel.supportsService('com.sun.star.sheet.SheetCell'); } catch (e) { single = false; }
+  if (single) {
+    let none = null;
+    try {
+      ctrl.select(sel);
+      none = xModel.createInstance('com.sun.star.sheet.SheetCellRanges');
+      ctrl.select(none);
+    } catch (e) { log('commitCalcCellEdit: selection not restored: ' + errStr(e)); }
+    finally { releaseUno(none); }
+    return;
+  }
+  try {
+    postNativeKeys([{ key: 'RETURN', shift: true }]);
+    if (nativeKeysPending) log('commitCalcCellEdit: Shift+Enter was not applied, the active cell stays one step on');
+  } catch (e) { log('commitCalcCellEdit: active cell not restored: ' + errStr(e)); }
+}
+// The host shows "a cell is still being edited, press Enter" instead of "saved" while a Calc cell holds input the model
+// does not have (Calc reports no change then, so an autosave has nothing to save and the bar would keep saying saved,
+// dev-board#2825). Reported on change only: after posted keys settle and when the selection changes.
+let calcCellEditReported = false, calcCellEditModel = null;
+function reportCalcCellEdit() {
+  if (calcCellEditModel !== xModel) { calcCellEditModel = xModel; calcCellEditReported = false; }
+  if (!isCalcDoc()) return;
+  const now = calcCellEditState() === true;
+  if (!now) calcEditInput = null;
+  if (now === calcCellEditReported) return;
+  calcCellEditReported = now;
+  post('cell-edit', { editing: now, documentSeq: docSeq });
+}
 // What the saved bytes must hold for the place typed into last, read from the model after the export.
 // null: nothing typed (or slides moved since): nothing to check.
 // { pending }: input not handed to the model yet (a PPT text still being edited, a Calc cell still being typed into):
@@ -5039,6 +5172,7 @@ function impressEditEnded() {
   reportImpressChange();
 }
 function reportImpressChange() {
+  inputSinceExport = true;
   let was = true;
   try { was = !!xModel.isModified(); if (!was) xModel.setModified(true); } catch (e) {}
   // false -> true is reported by the modify listener; a flag that was already set reports nothing by itself
@@ -5052,8 +5186,8 @@ function reportImpressChange() {
 // text edit asked to end is still going on (TEXT_EDIT_NOT_ENDED, R2) or the engine did not say whether it is
 // (TEXT_EDIT_UNKNOWN, B2). Its text is then not known to be committed, so the save cannot be taken as holding it; the
 // host keeps the document. Only a positive answer counts as settled.
-function settleInput(endTextEdit) {
-  let code = null;
+function settleInput(endTextEdit, commitCell) {
+  let code = null, committedCell = false;
   if (nativeKeyDoc()) { nativeKeysPending = true; if (!drainNativeKeys()) code = 'INPUT_NOT_APPLIED'; }
   if (endTextEdit && isImpressDoc()) {
     const editing = impressTextEditState();
@@ -5072,15 +5206,21 @@ function settleInput(endTextEdit) {
     else impressEditTyped = false;
   }
   // A Calc cell still being typed into holds input the model does not have (Calc reports no change while a cell is
-  // typed into, so a clean document would look saved). Not committed for the user: Enter is theirs to press
-  // (#2657 second block, failure 2).
+  // typed into, so a clean document would look saved, #2657 second block, failure 2). commitCell (an explicit save:
+  // Cmd+S, closing the tab, quitting, dev-board#2825): committed for the user the way Enter does. Otherwise, or when
+  // the commit does not take, the save cannot hold it and the host says a cell is still being edited.
   if (isCalcDoc()) {
-    const cellEdit = calcCellEditState();
+    let cellEdit = calcCellEditState();
+    if (cellEdit === true && commitCell && !code) {
+      if (commitCalcCellEdit()) { committedCell = true; cellEdit = false; log('settle: committed the cell being typed into'); }
+      else cellEdit = calcCellEditState();
+    }
     if (cellEdit === true) { log('settle: a cell is still being typed into'); code = code || 'CELL_EDIT_NOT_ENDED'; }
     else if (cellEdit === null) { log('settle: the cell edit state is unknown'); code = code || 'TEXT_EDIT_UNKNOWN'; }
+    try { reportCalcCellEdit(); } catch (e) {}
   }
   if (impressEditSaved) impressEditEnded();
-  return code;
+  return { code: code, committedCell: committedCell };
 }
 let nativeKeyRefreshTimer = 0;
 function scheduleNativeKeySelectionRefresh() {
@@ -5090,6 +5230,8 @@ function scheduleNativeKeySelectionRefresh() {
     nativeKeyRefreshTimer = 0;
     // Esc (or Tab out) can end a text edit without changing the selection
     if (impressEditSaved) { try { impressEditEnded(); } catch (e) {} }
+    // a cell typed into, or one Esc / Enter / Tab ended (dev-board#2825)
+    if (isCalcDoc()) { try { reportCalcCellEdit(); } catch (e) {} }
     try { post('sel_changed', { cursorRectRaw: EXEC.get_cursor_rect(), documentSeq: docSeq }); } catch (e) {}
   }, 60);
 }
@@ -5100,12 +5242,24 @@ function scheduleNativeKeySelectionRefresh() {
 // again on close and a read-only one asked about unsaved changes. Only while such keys are applied in a text edit of a
 // clean document nothing was typed into, the modify listener reports nothing and the flag is cleared again.
 let impressQuietKeys = 0;
+// Which of these keys change content, for `inputSinceExport` (#2738 F1): characters, Backspace and Delete always do
+// (outside a Calc cell edit, Delete and Backspace clear the cell). Tab and Return only move the selection in Calc when
+// no cell is being edited and in Impress when no text is being edited (Tab to the next object, Return on a selected
+// shape enters its text); in a text edit they insert. Calc navigation keys count when the engine marks the model
+// modified while applying them (Return committing an edit does).
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
+  if (isCalcDoc()) { try { trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
     try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
   }
+  const textInput = keys.some(function (k) { return k.key ? /^(BACKSPACE|DELETE)$/.test(k.key) : !!k.ch; });
+  const navInput = !textInput && keys.some(function (k) { return /^(RETURN|TAB)$/.test(k.key || ''); });
+  // unknown counts as editing: a missed change loses text, a false one only saves again
+  const editingText = navInput && isImpressDoc() && impressTextEditState() !== false;
+  let wasModified = true;
+  if (navInput && !editingText) { try { wasModified = !!xModel.isModified(); } catch (e) {} }
   const source = ctrl.getFrame().getComponentWindow();
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
@@ -5115,8 +5269,9 @@ function postNativeKeys(keys) {
     keyRobot.keyRelease(ev);
   }
   nativeKeysPending = true;
+  if (textInput || (navInput && editingText)) inputSinceExport = true;
   if (isImpressDoc()) {
-    if (keys.some(function (k) { return !(k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key)); })) impressEditTyped = true;
+    if (textInput || (navInput && editingText)) impressEditTyped = true;
     noteImpressTyping();
   }
   else if (isCalcDoc()) noteCalcTyping(); // the cell being typed into, before the keys move the cursor
@@ -5128,6 +5283,7 @@ function postNativeKeys(keys) {
     drainNativeKeys();
     if (quiet) { try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {} }
   } finally { if (quiet) impressQuietKeys--; }
+  if (navInput && !editingText && !wasModified) { try { if (xModel.isModified()) inputSinceExport = true; } catch (e) {} }
   scheduleNativeKeySelectionRefresh();
   // Wake Qt's idle queue so Impress and Calc paint the posted input promptly
   // (office-tier1 O8: Calc bursts painted only after the last key, 0.9-1.8 s late).
@@ -7319,6 +7475,9 @@ function installSelectionListener(controller) {
     selectionChanged() {
       // clicking outside the text being edited ends the edit; checked after the engine has finished the click
       if (impressEditSaved && typeof setTimeout === 'function') setTimeout(function () { try { impressEditEnded(); } catch (e) {} }, 0);
+      // a click on another cell ends a cell edit even when it changed nothing (no 'modified' then, dev-board#2825)
+      // (and the input followed for it is dropped once the edit has ended, dev-board#2825 r2)
+      if ((calcCellEditReported || calcEditInput) && typeof setTimeout === 'function') setTimeout(function () { try { reportCalcCellEdit(); } catch (e) {} }, 0);
       if (suppressSelectionEvent) return;
       try { post('sel_changed'); } catch (e) { /* ignore */ }
     },
@@ -10488,6 +10647,9 @@ const EXEC = {
       // 传回去成了「待提交」（教程反馈 15，lowa-e2e open-not-dirty 实证）。
       // 装载结果就是磁盘上的文件：清掉这个标志，真编辑照常置位。
       try { if (xModel.isModified()) xModel.setModified(false); } catch (e) {}
+      // Input typed into the previous model is not this model's: a settle must not report it as a change of the new
+      // document (a reload after discarding changes would otherwise save the file just opened, #2738 F2).
+      inputSinceExport = false;
       // 监听器放到规范化与清标志之后再装（台账 B10）：装早了，上面这些装载期改动（修订开关、
       // 显示模式、锚点清场；旧版 Word 2/6、Excel 5/95 导入时尤其多）会先向宿主报一声 modified，
       // 宿主若恰好已就绪就标脏、自动保存，把只是打开的原件按新格式写回磁盘。
@@ -10509,7 +10671,7 @@ const EXEC = {
       const loaded = loadOfficeComponent('private:factory/swriter', '_default', 0, []);
       if (!loaded) { keepStated(); return { success: false, message: 'load_document: blank document could not be created' }; }
       retarget(loaded);
-      return { success: true, blank: true, name: name, kind: docKindOf() };
+      return { success: true, blank: true, name: name, kind: docKindOf(), documentSeq: docSeq };
     }
 
     // zeta.js marshals JS→UNO sequences ONLY from plain Arrays (translateToEmbind
@@ -10548,7 +10710,7 @@ const EXEC = {
         try { if (ext === 'docx') recordStatedDocx(loaded, url); } catch (e) { statedDocx = null; log('recordStatedDocx: ' + errStr(e)); }
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via file)');
-        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason };
+        return { success: true, name: name, bytes: u8.length, via: 'file', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
       }
       errs.push('file: loadComponentFromURL returned null');
     } catch (e) { errs.push('file: ' + errStr(e)); }
@@ -10572,7 +10734,7 @@ const EXEC = {
         } else if (ext === 'docx') log('load_document: 原文件没能写进 MEMFS，不补 Word 缺省 / original not in MEMFS, Word defaults not applied');
         retarget(loaded);
         log('load_document: 已加载真实文档「' + name + '」/ loaded (' + u8.length + ' bytes, via stream)');
-        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason };
+        return { success: true, name: name, bytes: u8.length, via: 'stream', kind: docKindOf(), readOnlyReason: readOnlyReason, documentSeq: docSeq };
       }
       errs.push('stream: loadComponentFromURL returned null');
     } catch (e) { errs.push('stream: ' + errStr(e)); }
@@ -10682,6 +10844,8 @@ const EXEC = {
     if (verify && drained && !verify.pending && !verify.unknown && BINARY_EXPORT_EXTS[ext]) verify.modelReadAfterStore = true;
     saveSeq++;
     if (total === 0) return { success: false, message: 'export_document: store produced 0 bytes' };
+    // The host's save holds this input now; a later settle reports only what comes after it.
+    if (Number.isSafeInteger(p && p.saveSnapshotId) && p.saveSnapshotId > 0) inputSinceExport = false;
     let u8 = new Uint8Array(total);
     let off = 0;
     for (const c of chunks) { u8.set(c, off); off += c.length; }
@@ -16589,9 +16753,9 @@ const EXEC = {
   // this answer and reaches the host ahead of it.
   get_doc_kind(p) {
     if (p && p.settle) {
-      const code = settleInput(!!p.endTextEdit);
-      if (code) return { success: true, kind: docKindOf(), settled: false, code: code };
-      return { success: true, kind: docKindOf(), settled: true };
+      const r = settleInput(!!p.endTextEdit, !!p.commitCell);
+      if (r.code) return { success: true, kind: docKindOf(), settled: false, code: r.code, committedCell: r.committedCell, changed: inputSinceExport };
+      return { success: true, kind: docKindOf(), settled: true, committedCell: r.committedCell, changed: inputSinceExport };
     }
     return { success: true, kind: docKindOf() };
   },
