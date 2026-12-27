@@ -753,3 +753,38 @@ test('2825 r2: Excel: Cmd+S while an autosave export runs is not lost: after tha
   assert.equal(guest.exports, 1)
   assert.equal(vm.saveStateText, 'editor.status.saved')
 })
+
+// dev-board#2825 r2, finding 8: every path that has to send commitCell, end to end through the relay
+test('2825 r2: Cmd+S from the editor page (save-request) commits the open cell and saves', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  vm.__emit({ type: 'save-request' })
+  for (let i = 0; i < 50 && guest.exports === 0; i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r2: the retry link commits the open cell (the template calls retrySave with commitCell)', () => {
+  const link = source.match(/<text[^>]*class="libre-save-retry"[^>]*>/)
+  assert.ok(link, 'the retry link is in the template')
+  assert.match(link[0], /@tap="retrySave\(\{ commitCell: true \}\)"/)
+})
+
+test('2825 r2: Excel: Cmd+S during an ordinary flush (no commit) runs its own committing flush after it', async () => {
+  let settles = 0, release
+  const guest = cellCommit()
+  const inner = guest
+  const vm = makeVm((msg, emit) => {
+    if (isSettle(msg) && ++settles === 1) { release = () => inner(msg, emit); return }
+    inner(msg, emit)
+  }, { docKind: 'calc', savedThisSession: true })
+  const ordinary = vm.flushSave()
+  await new Promise(r => setTimeout(r, 20))
+  const explicit = vm.retrySave({ commitCell: true })
+  await new Promise(r => setTimeout(r, 20))
+  release()
+  assert.equal(await ordinary, false, 'the ordinary flush leaves the cell alone')
+  assert.equal(await explicit, true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false }, { settle: true, endTextEdit: false, commitCell: true }])
+  assert.equal(guest.exports, 1)
+})
