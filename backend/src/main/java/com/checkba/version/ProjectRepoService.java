@@ -114,6 +114,7 @@ public class ProjectRepoService {
 
     private final ProjectStorageResolver storageResolver;
     private final LocalVersionObjectStore objectStore;
+    private DiskUsage diskUsage = DiskUsage.SYSTEM;
     private ICloudFileMaterializer iCloudFileMaterializer = new ICloudFileMaterializer();
     public static final String OBJECT_FORMAT_TRAILER = "X-AWD-Object-Format: 1";
 
@@ -260,6 +261,22 @@ public class ProjectRepoService {
             return total;
         }
     }
+
+    /**
+     * What this project's history takes on this disk: the repository and the stored large files (dev-board#2792).
+     * Unlike {@link #repoSizeBytes} it counts the space given to the files, not their length, subtracts nothing,
+     * and reports an error instead of a number that is too small.
+     */
+    public long diskUsageBytes(long projectId) throws IOException {
+        // Without this an unplugged disk would look like "no history".
+        Files.readAttributes(storageResolver.globalRoot(), java.nio.file.attribute.BasicFileAttributes.class);
+        return Math.addExact(diskUsage.bytes(gitDir(projectId)), diskUsage.bytes(objectStore.projectRoot(projectId)));
+    }
+
+    /** True where the system cannot tell the space given to files, so {@link #diskUsageBytes} is an estimate. */
+    public boolean diskUsageIsEstimate() { return diskUsage.approximate(); }
+
+    void setDiskUsageForTest(DiskUsage diskUsage) { this.diskUsage = diskUsage; }
 
     /**
      * 删掉整个版本库目录（关闭版本记录用，dev-board#438）。
@@ -947,6 +964,17 @@ public class ProjectRepoService {
         }
     }
 
+    private static List<String> filesOnDisk(Repository repo) throws IOException {
+        List<String> files = new ArrayList<>();
+        try (var walk = new org.eclipse.jgit.treewalk.TreeWalk(repo)) {
+            walk.addTree(new org.eclipse.jgit.treewalk.FileTreeIterator(repo));
+            walk.setFilter(new org.eclipse.jgit.treewalk.filter.NotIgnoredFilter(0));
+            walk.setRecursive(true);
+            while (walk.next()) files.add(walk.getPathString());
+        }
+        return files;
+    }
+
     private void stageAll(Git git) throws Exception {
         stageAll(git, null);
     }
@@ -985,6 +1013,7 @@ public class ProjectRepoService {
             }
             editor.commit();
         } finally { index.unlock(); }
+        VersionObjectFilters.addNewFiles(repo, changes == null ? filesOnDisk(repo) : changes.getUntracked());
         VersionObjectFilters.staging(() -> {
             if (paths == null) {
                 git.add().addFilepattern(".").call();
