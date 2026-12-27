@@ -4734,6 +4734,7 @@ export async function executeOfficeCommand(command, args) {
     return { ok: false, error: await describeExecutionError(e, command, cleanArgs),
       ...(e?.partialResult ? { partialResult: e.partialResult } : {}),
       ...(e?.untracked ? { untracked: e.untracked } : {}),
+      ...(e?.code === 'GeneralException' || e?.code === 'AccessDenied' ? { refused: e.code } : {}),
       ...(e?.wroteUntracked ? { wroteUntracked: true } : {}) }
   } finally {
     if (forceTracking) forcedTrackingDepth--

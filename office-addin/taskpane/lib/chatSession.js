@@ -1658,7 +1658,7 @@ async function handleLocalAction(action, scope) {
     }
   }
   chip.status = result.ok ? 'done' : 'failed'
-  if (!result.ok) chip.error = result.error || ''
+  if (!result.ok) chip.error = result.shown || result.error || ''
   else if (result.data?.textChanged === false) chip.command = 'add_comment'
   chip.tracked = result.data?.tracked === true && !wroteNothing(result.data)
   if (result.wroteUntracked || (result.ok && result.data?.tracked === false && !wroteNothing(result.data))) assistant.untracked = true
@@ -1685,11 +1685,12 @@ let countingFor = null
 /** 问题卡（与 ask_user 同一个组件）。一条消息只问一次；不回答 = 不改。 */
 function askBeforeUntracked(assistant, reason, docKey) {
   if (assistant.trackingAsk) return
-  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep', resolve: 'trackAskResolve' }[reason]
+  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep', resolve: 'trackAskResolve', commentsOnly: 'trackAskProtected' }[reason]
   assistant.trackingAsk = {
     kind: ASK_USER_KIND, id: `track-${paneId}-${++trackingAskSeq}`, text: t(text), header: '',
     // 旧 Word 的批注接口与修订同一档（WordApi 1.4），写不了批注：选项如实说建议留在对话里
     options: reason === 'resolve' ? [t('trackContinue'), t('trackLeave')]
+      : reason === 'commentsOnly' ? [t('trackComments'), t('trackNoEdit')]
       : [t('trackDirect'), t(reason === 'version' ? 'trackChatOnly' : 'trackComments')],
     descriptions: [], multiSelect: false, allowOther: false, answered: false, answer: null, reason, docKey
   }
@@ -1699,7 +1700,7 @@ function askBeforeUntracked(assistant, reason, docKey) {
 /** 在问题卡回答的收尾标签前插一行只给模型看的话 */
 const noteInAnswer = (prompt, note) => prompt.replace(/\n(?=<\/[^\n]*$)/, () => `\n${note}\n`)
 
-/** 律师答了「能不能不留痕直接改」：记下这份文档的选择，并作为下一条消息发出去接着做 */
+/** 律师答了问题卡：记下这份文档的选择，并作为下一条消息发出去接着做 */
 export async function answerTrackingAsk(answer) {
   const last = messages.value[messages.value.length - 1]
   const ask = last && last.trackingAsk
@@ -1711,7 +1712,7 @@ export async function answerTrackingAsk(answer) {
     banner.value = t('fileOperationStale')
     return { needSettings: false }
   }
-  const choice = index === 0 ? 'direct' : 'comments'
+  const choice = (ask.reason === 'commentsOnly' ? ['comments', 'none'] : ['direct', 'comments'])[index]
   // 「不要动」要告诉模型还剩几处：发出前现读（dev-board#2851）。读的这一会儿连点、换文档、先发了别的话都不算数
   let left = null
   let silent = false
