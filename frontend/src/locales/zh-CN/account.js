@@ -320,7 +320,7 @@ export default {
 
   // ---- newproject/index.vue ----
   newOrOpenProjectTitle: '新建或打开项目',
-  newProjectSubtitle: '项目就是您电脑上的一个文件夹：文件保存在原位，随时可在访达（Finder）中查看和管理。',
+  newProjectSubtitle: '项目就是您电脑上的一个文件夹：文件保存在原位，随时可在电脑上直接查看和管理。',
   openFolderTitle: '打开文件夹…',
   openFolderDesc: '把电脑上已有的文件夹作为项目打开，里面的文件自动进入文件树',
   createFolderTitle: '新建项目文件夹…',

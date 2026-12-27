@@ -281,7 +281,7 @@ export default {
   "registerSuccessToast": "성공적으로 등록되었습니다",
   "registerFailedToast": "등록에 실패했습니다",
   "newOrOpenProjectTitle": "프로젝트 생성 또는 열기",
-  "newProjectSubtitle": "프로젝트는 컴퓨터의 폴더일 뿐입니다: 파일은 그대로 유지되며 Finder에서 항상 볼 수 있습니다.",
+  "newProjectSubtitle": "프로젝트는 컴퓨터의 폴더일 뿐입니다: 파일은 그대로 유지되며 그 폴더에서 항상 볼 수 있습니다.",
   "openFolderTitle": "폴더 열기…",
   "openFolderDesc": "컴퓨터의 기존 폴더를 프로젝트로 열기 — 파일이 파일 트리에 자동으로 추가됩니다",
   "createFolderTitle": "새 프로젝트 폴더…",

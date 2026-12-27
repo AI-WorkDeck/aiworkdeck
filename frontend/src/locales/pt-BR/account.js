@@ -281,7 +281,7 @@ export default {
   "registerSuccessToast": "Registro realizado com sucesso",
   "registerFailedToast": "Falha no cadastro",
   "newOrOpenProjectTitle": "Criar ou abrir um projeto",
-  "newProjectSubtitle": "Um projeto é simplesmente uma pasta no seu computador: os arquivos permanecem no lugar e continuam sempre visíveis no Finder.",
+  "newProjectSubtitle": "Um projeto é simplesmente uma pasta no seu computador: os arquivos permanecem no lugar e você sempre pode vê-los ali.",
   "openFolderTitle": "Abrir pasta…",
   "openFolderDesc": "Abrir uma pasta existente do seu computador como projeto — seus arquivos são adicionados automaticamente à árvore de arquivos",
   "createFolderTitle": "Nova pasta de projeto…",

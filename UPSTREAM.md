@@ -141,7 +141,16 @@ checked against msoffcrypto-tool as an independent implementation.
 | Local Path | `backend/src/main/resources/vault-starter-templates/` (`manifest.json` + `THIRD-PARTY-NOTICES.md` + 24 `.docx` files, ~1.61 MB total) |
 | Integrity & Licensing | Each publisher's license or official publication basis applies independently to its templates, separate from AI WorkDeck's AGPL-3.0-or-later software license. Bonterms, General Legal, and SAMR `.docx` files are bundled byte-identically unmodified; Common Paper `.docx` files are formatted from pinned official CC BY 4.0 Markdown standard terms preserving verbatim provisions and explicit hierarchical clause numbering (`1.`, `1.1`, `2.1`, `a.`). Pinned refs, checksums, hierarchy, version consistency, and licenses are verified by `scripts/verify-vault-starter-templates.mjs` and `VaultStarterTemplatesServiceTest` (dev-board#2563). |
 
-## 7. Orca (encrypted API-key file store & AI accounts UI structure)
+## 7. saxes (DOCX save validation)
+
+| Field | Value |
+|---|---|
+| Upstream | [lddubeau/saxes](https://github.com/lddubeau/saxes), npm `saxes` 6.0.0 (lockfile pins integrity) |
+| License | ISC; dependency source and license remain unmodified |
+| Local use | `frontend/src/utils/docxSaveGuard.js`: streaming XML well-formedness checks, no external entity resolution |
+| Adaptation | No vendored source or upstream modifications; promoted from an existing test dependency to a direct runtime dependency |
+
+## 8. Orca (encrypted API-key file store & AI accounts UI structure)
 
 | Field | Value |
 |---|---|
