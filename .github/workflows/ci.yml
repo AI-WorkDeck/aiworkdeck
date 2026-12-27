@@ -380,6 +380,9 @@ jobs:
         if: ${{ github.event_name != 'pull_request' || needs.paths.outputs.lowa == 'true' }}
         working-directory: frontend
         run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-locator-no-write
+      - name: Excel cell text reaches the saved file, also when the cell is never left (dev-board#2657, #2825)
+        working-directory: frontend
+        run: PUPPETEER_EXECUTABLE_PATH="$(command -v google-chrome)" npm run test:lowa-calc-save-after-cell-edit
 
   frontend:
     name: Frontend (build:h5)

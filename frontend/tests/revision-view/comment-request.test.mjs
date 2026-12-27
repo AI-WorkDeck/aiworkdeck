@@ -211,3 +211,17 @@ test('editor page relays Cmd/Ctrl+S as save-request and the host saves through r
   await tick()
   assert.equal(retried, 1)
 })
+
+// dev-board#2825 r2: the editor page relays the worker's cell-edit report to the host, with the document it is about
+test('editor page relays the worker cell-edit report (editing, documentSeq) to the host', () => {
+  const main = readFileSync(process.env.EDITOR_MAIN_SOURCE || new URL('../../src/zetaoffice/editor-main.js', import.meta.url), 'utf8')
+  const block = main.match(/  if \(d\.cmd === 'cell-edit'\) \{\n([\s\S]*?)\n  \}\n/)
+  assert.ok(block, 'editor-main handles cell-edit')
+  const sent = []
+  new Function('d', 'hostTransport', block[1])({ cmd: 'cell-edit', editing: true, documentSeq: 4 }, { send: m => sent.push(m) })
+  new Function('d', 'hostTransport', block[1])({ cmd: 'cell-edit', editing: 'yes', documentSeq: 5 }, { send: m => sent.push(m) })
+  assert.deepEqual(sent, [
+    { __lo: 'lo-relay', type: 'cell-edit', editing: true, documentSeq: 4 },
+    { __lo: 'lo-relay', type: 'cell-edit', editing: false, documentSeq: 5 },
+  ])
+})
