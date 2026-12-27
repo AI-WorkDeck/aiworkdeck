@@ -411,6 +411,109 @@ class AgentOrchestratorInboxTest {
         assertTrue(sseEvents.toString().contains("已记住：对方财务姓周"));
     }
 
+    private static final String LATE_ZH = "文中有的违约金或利息金额，在能读到的文件里没有找到，可能是 AI 算的，请核对后再用。";
+    private static final String LATE_EN = "Some penalty or interest amounts were not found in the files that could be read and may have been calculated by AI. Please check them before use.";
+
+    /**
+     * 一轮普通对话，模型依次回 replies；返回收尾时给律师看的那一句（没有就是空串）。
+     * 每次都核对：显示的与存下的是同一句（只显示没存、只存没显示都会红），正文与正文增量里绝没有它。
+     */
+    private String lateChargeTurn(String key, String said, com.checkba.service.assignment.MatterAmounts matter, AiMessage... replies) {
+        if (FileReadLedger.given(CONV) != null) FileReadLedger.given(CONV).clear();   // 账本是静态的：别的测试在同一个对话里说过的数不算
+        orchestrator.matterAmounts = matter;
+        sseEvents.clear();
+        when(modelFactory.getStreamingChatModel(MODEL)).thenReturn(scripted(replies));
+        clearInvocations(messageService);
+        orchestrator.acceptInboxSubmission(inbox.submit(request(said, key, "steer"), 7L).getId());
+        String end = sseEvents.stream().filter(e -> e.startsWith("bubble_end:")).reduce((a, b) -> b).orElseThrow();
+        String shown = cn.hutool.json.JSONUtil.parseObj(end.substring("bubble_end:".length())).getStr("amountNote", "");
+        var saves = mockingDetails(messageService).getInvocations().stream()
+                .filter(i -> i.getMethod().getName().equals("upsertAssistantMessage")).toList();
+        Object[] last = saves.get(saves.size() - 1).getArguments();
+        assertEquals(shown, last.length < 8 ? "" : last[7], "shown and stored must be the same sentence");
+        for (var save : saves) assertFalse(save.getArgument(4, String.class).contains("能读到的文件里") || save.getArgument(4, String.class).contains("were not found in the files"), "never part of the answer");
+        for (String e : sseEvents) if (!e.startsWith("bubble_end:")) assertFalse(e.contains("能读到的文件里") || e.contains("were not found in the files"), e);
+        return shown;
+    }
+
+    private void system(String text) {
+        doAnswer(inv -> new ArrayList<ChatMessage>(List.of(SystemMessage.from(text), UserMessage.from(String.valueOf((Object) inv.getArgument(2))))))
+                .when(assembler).assemble(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    /** Word、WPS 窗格里打开的文档只内联在系统提示里：里面写着的金额是有出处的。对话摘要、打开的助理草稿不算。 */
+    @Test
+    void anAmountInTheOpenDocumentGetsNoNotice() {
+        AiMessage answer = AiMessage.from("合同第八条约定违约金5,123元。");
+        system("rules <active_document name=\"合同.docx\"><![CDATA[第八条 逾期超过30日的，另付违约金5,123元。]]></active_document>");
+        assertEquals("", lateChargeTurn("open-doc", "这份合同的违约金是多少", matterWith(true), answer));
+        system("rules <file id=\"9\" name=\"别的案件.docx\" project=\"乙案\"><![CDATA[违约金5,123元。]]></file>");
+        assertEquals("", lateChargeTurn("open-file", "附件里的违约金是多少", matterWith(true), answer));
+        system("[对话历史摘要] 助理算出违约金5,123元");
+        assertTrue(lateChargeTurn("open-none", "违约金是多少", matterWith(true), answer).contains(LATE_ZH));
+        var files = (ProjectFileService) org.springframework.test.util.ReflectionTestUtils.getField(orchestrator, "projectFileService");
+        when(files.findFile(9L)).thenReturn(Optional.of(new com.checkba.model.entity.ProjectFile()));
+        var matter = matterWith(true);
+        when(matter.draft(any())).thenReturn(true);
+        system("rules <active_document id=\"9\" name=\"草稿.docx\"><![CDATA[违约金5,123元。]]></active_document>");
+        assertTrue(lateChargeTurn("open-draft", "违约金是多少", matter, answer).contains(LATE_ZH));
+    }
+
+    private static com.checkba.service.assignment.MatterAmounts matterWith(boolean clear, String... numbers) {
+        var matter = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(matter.of(any(), any())).thenReturn(new com.checkba.service.assignment.MatterAmounts.Found(
+                new java.util.TreeSet<>(java.util.Arrays.stream(numbers).map(java.math.BigDecimal::new).toList()), clear));
+        return matter;
+    }
+
+    /** dev-board#2810：回答里有文件里找不到的违约金金额，收尾时另给一句并点出金额；只写了比率、天数或本金的不给；查文件出错、没查完就不说。 */
+    @Test
+    void aChatAnswerWithALateChargeNotFoundInTheFilesGetsTheNotice() {
+        String zh = lateChargeTurn("lc-zh", "欠租情况怎么样", matterWith(true), AiMessage.from("逾期违约金截至今天约2,265元（10月1,215元 + 11月750元 + 12月300元）"));
+        assertEquals(LATE_ZH + "（指：2,265元、1,215元、750元等）", zh);
+        String en = lateChargeTurn("lc-en", "how is the rent", matterWith(true), AiMessage.from("Late charges to date come to RMB 2,265."));
+        assertEquals(LATE_EN + " (Amounts: RMB 2,265.)", en);
+        String none = lateChargeTurn("lc-none", "欠租情况怎么样", matterWith(true), AiMessage.from("每日千分之三（年化约109.5%），10月租金已逾期81天，欠付租金90,000元。"));
+        assertEquals("", none);
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        var broken = mock(com.checkba.service.assignment.MatterAmounts.class);
+        when(broken.of(any(), any())).thenThrow(new IllegalStateException("disk"));
+        assertEquals("", lateChargeTurn("lc-broken", "欠租情况怎么样", broken, answer), "the files could not be checked: say nothing");
+        assertEquals(LATE_ZH + "（指：2,265元）", lateChargeTurn("lc-one", "欠租情况怎么样", matterWith(true), answer));
+        assertFalse(lateChargeTurn("lc-unclear", "欠租情况怎么样", matterWith(false), answer).contains(LATE_ZH), "not every file was looked at: say nothing");
+    }
+
+    /** 律师自己说的、案件别的文件里有的，都不补；数是计算器算的，照补。 */
+    @Test
+    void aLateChargeWithASourceGetsNoNotice() {
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult("违约金 2,265 元", null, true));
+        assertTrue(lateChargeTurn("src-calc", "欠租情况怎么样", matterWith(true), AiMessage.from(List.of(tool("calculate", "c"))), answer).contains(LATE_ZH));
+        assertFalse(lateChargeTurn("src-matter", "欠租情况怎么样", matterWith(true, "2265"), answer).contains(LATE_ZH));
+        assertFalse(lateChargeTurn("src-said", "对方认可违约金2265元，写一句回复", matterWith(true), answer).contains(LATE_ZH));
+    }
+
+    /** 以前存下的记忆不算出处，不管由哪个工具读回来；同一个工具读回来的知识库笔记、别的证据仍算。 */
+    @Test
+    void anAmountFoundOnlyInStoredMemoryGetsTheNotice() {
+        AiMessage answer = AiMessage.from("违约金合计2,265元。");
+        when(tools.isReadOnlyTool(any())).thenReturn(true);
+        String other = "- 范本/催告函.md | 引用写法 [[催告函]]\n  先发函\n", saved = "- AI Memory/租金.md | 引用写法 [[租金]]\n  违约金 2,265 元\n";
+        String[][] memory = {{"memory_read", "违约金 2,265 元"}, {"memory_search", "违约金 2,265 元"}, {"memory_list", "违约金 2,265 元"}, {"query_memory", "违约金 2,265 元"},
+                {"vault_read", "path=AI Memory/租金.md 引用写法 [[租金]]\n\n# 租金\n违约金 2,265 元"}, {"vault_search", "找到 2 篇相关笔记：\n" + saved + other},
+                {"retrieve_evidence", "1. [ext:1] 无关\n   来源: a\n2. [memory:7] 违约金 2,265 元\n   来源: checkba://memory/7\n"}};
+        String[][] material = {{"vault_read", "path=案件/租金.md 引用写法 [[租金]]\n\n违约金 2,265 元"}, {"vault_search", "找到 2 篇相关笔记：\n" + saved.replace("2,265", "1") + "- 案件/租金.md | 引用写法 [[租金]]\n  违约金 2,265 元\n"},
+                {"retrieve_evidence", "1. [memory:7] 无关\n   来源: a\n2. [ext:1] 违约金 2,265 元\n   来源: b\n"}};
+        for (String[] t : memory) assertTrue(afterReading("mem", t, answer).contains(LATE_ZH), t[0]);
+        for (String[] t : material) assertEquals("", afterReading("mat", t, answer), t[0]);
+    }
+
+    private String afterReading(String key, String[] tool, AiMessage answer) {
+        when(tools.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(tool[1], null, true));
+        return lateChargeTurn(key + tool[0], "欠租情况怎么样", matterWith(true), AiMessage.from(List.of(tool(tool[0], "m"))), answer);
+    }
+
     /** 「帮我记一下」先被问了是哪个案件：答完卡的那一轮是另一条回答，开头照样有这一句。上一条已经用「记住：」存过的，不补。 */
     @Test
     void aRequestThatLedToAQuestionCardIsStillAnswered() {

@@ -66,6 +66,7 @@ export default {
   "fileHistory": "Riwayat File",
   "revealInFinder": "Tampilkan di Finder",
   "revealInExplorer": "Tampilkan di Explorer",
+  "revealInFileManager": "Tampilkan di pengelola berkas",
   "sendFile": "Kirim…",
   "addToAiChat": "Tambahkan ke obrolan AI",
   "delete": "Hapus",

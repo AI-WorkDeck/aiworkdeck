@@ -154,6 +154,18 @@ class ProjectAiMessageServiceTest {
     }
 
     @Test
+    @org.junit.jupiter.api.DisplayName("金额提醒单独存一列，不进正文；后来接着写时清掉（dev-board#2810）")
+    void theAmountNoteIsKeptApartFromTheAnswerAndClearedByALaterSave() {
+        Long id = service.upsertAssistantMessage("1", 2L, "conv-1", null, "违约金2,265元", null, null, "请核对");
+        ProjectAiMessage row = repository.findById(id).orElseThrow();
+        assertEquals("违约金2,265元", row.getContent());
+        assertEquals("请核对", row.getAmountNote());
+        assertNull(row.getDisplayContent());
+        service.upsertAssistantMessage("1", 2L, "conv-1", id, "改写后的回答");
+        assertNull(repository.findById(id).orElseThrow().getAmountNote());
+    }
+
+    @Test
     @org.junit.jupiter.api.DisplayName("失败提示的标记随这一行落库，后来接着写成正常回答时清掉（dev-board#2320）")
     void noticeMarkIsStoredAndClearedByALaterAnswer() {
         Long id = service.upsertAssistantMessage("1", 2L, "conv-1", null, "额度用完", null, "额度用完");

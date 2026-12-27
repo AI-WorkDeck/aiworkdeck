@@ -359,6 +359,8 @@ export default {
   "fileMissing": "Fichier introuvable",
   "fileNotOnDisk": "Ce fichier n'est pas sur le disque",
   "revealFailed": "Impossible d'afficher dans le Finder",
+  "revealFailedExplorer": "Impossible d'afficher dans l'Explorateur",
+  "revealFailedFileManager": "Impossible d'afficher dans le gestionnaire de fichiers",
   "shareFailed": "Impossible d'envoyer ce fichier",
   "shareUnsupported": "L'envoi n'est pas pris en charge sur ce système",
   "shareClipboardHint": "Fichier copié. Passez à WeChat, choisissez une conversation et appuyez sur Ctrl+V pour envoyer",
