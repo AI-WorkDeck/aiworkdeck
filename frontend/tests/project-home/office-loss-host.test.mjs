@@ -15,7 +15,7 @@ const draft = { id: 'draft-one', revision: 1, sourceSha256: 'b'.repeat(64), find
   context: { actorId: 3, fileUid: 'stable-file', documentSession: 'open-one' } }
 
 function vm({ choose, persist = async () => true, copy = async () => true } = {}) {
-  const options = new Function('OfficeLossDecision', 'writeOfficeDraft', 'showDialog', 'getFileBytesUrl',
+  const options = new Function('OfficeLossDecision', 'confirmOfficeDraft', 'showDialog', 'getFileBytesUrl',
     'getCurrentUser', 'ReviewPanel', 'EditorToolbar', 'EvidenceStaleBar', 'setGlobalOverlay', body)(
     OfficeLossDecision, persist, choose, id => `https://synthetic.example/api/files/${id}/download`,
     () => ({ id: 3 }), null, null, null, () => {})

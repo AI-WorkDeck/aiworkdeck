@@ -273,8 +273,7 @@
 
 <script>
 import { setGlobalOverlay } from '@/utils/overlayState.js'
-import { OfficeLossDecision } from '@/utils/officeLossDecision.js'
-import { writeOfficeDraft } from '@/utils/officeRecoveryDrafts.js'
+import { OfficeLossDecision, confirmOfficeDraft } from '@/utils/officeLossDecision.js'
 import { showDialog } from '@/utils/dialog.js'
 import { isOfficeSaveSupported } from '@/utils/officeSaveFormat.js'
 import { errorText } from '@/utils/errorToast.js'
@@ -3795,7 +3794,7 @@ export default {
       return [...new Set([...this._officeLossDecision.decisions].filter(([, action]) => action === 'overwrite')
         .flatMap(([key]) => JSON.parse(key).map(finding => finding.fingerprint)))]
     },
-    async handleOfficeContentLoss(bytes, draft, saveContext) {
+    async handleOfficeContentLoss(bytes, draft, saveContext, { allowQuestion = true } = {}) {
       if (saveContext !== (this._backendSaveContext || 0) || !this.file?.id || !draft?.context ||
           !draft.findings?.length || this._saveDiscarded || this._reloading) return false
       const file = this.file, projectId = this.projectId
@@ -3806,7 +3805,7 @@ export default {
       if (this._officeLossDocument !== documentKey) {
         this._officeLossDocument = documentKey
         this._officeLossDecision = new OfficeLossDecision({
-          persistDraft: record => writeOfficeDraft(record),
+          confirmDraft: confirmOfficeDraft,
           choose: async ({ findings }) => {
             const items = [...new Set(findings.map(finding => this.$t('editor.officeRecovery.features.' + finding.kind)))].join(', ')
             const result = await showDialog({ content: this.$t('editor.officeRecovery.loss', { items }),
@@ -3833,8 +3832,8 @@ export default {
       this.$refs?.officeRecoveryBar?.refresh()
       await this._officeLossDecision.check(bytes, draft.findings, {
         key: `${scope}/${draft.context.documentSession}`, scope, revision: draft.revision,
-        sourceSha256: draft.sourceSha256, serverDraftId: draft.id, fileName: file.name,
-      })
+        sourceSha256: draft.sourceSha256, serverDraft: draft, fileName: file.name,
+      }, { allowQuestion })
       return false
     },
     async resolveOfficeLoss(action) {
@@ -4109,7 +4108,7 @@ export default {
           if (officeInputCheck === 'pending') { this._savePending = true; this.calcCellEditing = true; return false }
           if (officeInputCheck === 'missing') { this.markLatestUnsaved(); return false }
           if (officeInputCheck === 'unknown') { this.markSaveUnconfirmed(); return false }
-          try { await this.handleOfficeContentLoss(officeExport, e.officeDraft, saveContext) }
+          try { await this.handleOfficeContentLoss(officeExport, e.officeDraft, saveContext, { allowQuestion: this._officeDraftCurrent }) }
           catch {
             this.officeRecoveryError = 'storageFailed'
             this.statusKey = 'saveFailed'

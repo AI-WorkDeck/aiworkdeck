@@ -132,6 +132,30 @@ class LocalCoreContentServiceTest {
         }
     }
 
+    @Test void aVersionObjectHoldsOriginalBytesWithoutAnotherCopy() throws Exception { versionObjectOriginal(true); }
+    @Test void aMissingVersionObjectRequiresASeparateOriginal() throws Exception { versionObjectOriginal(false); }
+
+    private void versionObjectOriginal(boolean objectAvailable) throws Exception {
+        var ref = new com.checkba.version.objects.LocalVersionObjectStore.ObjectRef(hash(ORIGINAL), bytes(ORIGINAL).length);
+        Path object = com.checkba.version.objects.LocalVersionObjectStore.path(root, 101, ref.sha256());
+        if (objectAvailable) { Files.createDirectories(object.getParent()); Files.write(object, bytes(ORIGINAL)); }
+        Path gitDir = root.resolve("repos/project-101.git");
+        try (var git = org.eclipse.jgit.api.Git.init().setDirectory(document.getParent().toFile()).setGitDir(gitDir.toFile()).call()) {
+            var config = git.getRepository().getConfig(); config.setString("awd", null, "projectUid", "project-101"); config.save();
+            Files.write(document, com.checkba.version.objects.VersionObjectPointer.encode(ref));
+            git.add().addFilepattern("contract.docx").call();
+            git.commit().setMessage("Original\n\n" + com.checkba.version.ProjectRepoService.OBJECT_FORMAT_TRAILER)
+                    .setAuthor("Test", "test@example.invalid").call();
+            Files.write(document, bytes(ORIGINAL));
+            save(content, request(ORIGINAL, SAVED), SAVED);
+            var originals = com.checkba.storage.RetainedOriginalStore.forProject(root, 101);
+            if (objectAvailable) {
+                assertArrayEquals(bytes(ORIGINAL), Files.readAllBytes(object));
+                assertNull(originals.snapshot(UID));
+            } else try (var input = originals.open(UID)) { assertArrayEquals(bytes(ORIGINAL), input.readAllBytes()); }
+        }
+    }
+
     @Test void standaloneSavesKeepFirstOriginalOutsideTheOperationJournal() throws Exception {
         execute("UPDATE project SET project_type='LOOSE_FILES', version_opt_out=TRUE WHERE id=101");
         execute("UPDATE project_file SET file_path='projects/101/loose/contract.docx', external_path=? WHERE id=1001", document.toString());

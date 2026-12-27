@@ -20,7 +20,7 @@ public final class OfficePackageLoss {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_PART = 64 * 1024 * 1024;
     private static final long MAX_TOTAL = 256L * 1024 * 1024;
-    private static final Pattern INFRASTRUCTURE = Pattern.compile("/(?:officeDocument|styles|stylesWithEffects|settings|webSettings|fontTable|numbering|theme|themeOverride|sharedStrings|calcChain|worksheet|slide|slideLayout|slideMaster|notesMaster|notesSlide|header|footer|footnotes|endnotes|extended-properties|custom-properties|core-properties|thumbnail|hyperlink)$");
+    private static final Pattern INFRASTRUCTURE = Pattern.compile("/(?:officeDocument|styles|stylesWithEffects|tableStyles|printerSettings|viewProps|settings|webSettings|fontTable|numbering|theme|themeOverride|sharedStrings|calcChain|worksheet|slide|slideLayout|slideMaster|notesMaster|notesSlide|header|footer|footnotes|endnotes|extended-properties|custom-properties|core-properties|thumbnail|hyperlink)$");
     public record Finding(String kind, int count, String fingerprint) {}
     private record Owner(PackagePart part, String role) {}
 
@@ -126,6 +126,7 @@ public final class OfficePackageLoss {
     }
 
     private static String feature(String type, String relation) {
+        if (INFRASTRUCTURE.matcher(relation).find()) return null;
         String description = (type + " " + relation).toLowerCase(Locale.ROOT);
         if (description.matches(".*(?:diagramdata|diagramlayout|diagramcolors|diagramquickstyle|diagramdrawing).*")) return "smartArt";
         if (description.contains("activex") || relation.matches(".*/control(?:s|Binary)?$")) return "activeX";
@@ -134,7 +135,6 @@ public final class OfficePackageLoss {
         if (type.startsWith("image/") || relation.endsWith("/image")) return "images";
         if (type.startsWith("audio/") || type.startsWith("video/") || relation.matches(".*/(?:audio|video|media)$")) return "media";
         if (description.contains("comments")) return "comments";
-        if (INFRASTRUCTURE.matcher(relation).find()) return null;
         return "other";
     }
 

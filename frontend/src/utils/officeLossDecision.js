@@ -1,10 +1,17 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { contentSha256 } from './localContentProtocol.js'
+
+/** The server fsyncs its full draft before returning this receipt. Match it to this export. */
+export async function confirmOfficeDraft({ bytes, revision, serverDraft }) {
+  if (!serverDraft?.id || serverDraft.revision !== revision || serverDraft.size !== bytes.length ||
+      await contentSha256(bytes) !== serverDraft.sha256) throw new Error('Recovery draft receipt does not match')
+}
 
 /** One loaded document's choices. Persisting a draft is never permission to replace its source. */
 export class OfficeLossDecision {
-  constructor({ persistDraft, choose, saveCopy, retrySave }) {
-    this.persistDraft = persistDraft
+  constructor({ confirmDraft, choose, saveCopy, retrySave }) {
+    this.confirmDraft = confirmDraft
     this.choose = choose
     this.saveCopy = saveCopy
     this.retrySave = retrySave
@@ -23,20 +30,20 @@ export class OfficeLossDecision {
     this.writing = Promise.resolve()
   }
 
-  async check(bytes, findings, metadata = {}) {
+  async check(bytes, findings, metadata = {}, { allowQuestion = true } = {}) {
     if (!findings.length) return true
     const key = JSON.stringify(findings), epoch = this.epoch
     if (this.decisions.get(key) === 'overwrite') return true
     const draft = { ...metadata, documentId: this.documentId, bytes: bytes.slice(), findings }
     const persist = async () => {
-      await this.persistDraft(draft)
+      if (await this.confirmDraft(draft) === false) throw new Error('Recovery draft was superseded')
       if (epoch === this.epoch) this.durable = draft
     }
     this.writing = this.writing.then(persist, persist)
     await this.writing
     if (epoch !== this.epoch) return false
     this.waiting = true
-    if (!this.question && !this.decisions.has(key)) {
+    if (allowQuestion && !this.question && !this.decisions.has(key)) {
       this.decisions.set(key, 'waiting')
       const promise = Promise.resolve().then(() => this.ask(key, findings, epoch))
       this.question = { key, promise }

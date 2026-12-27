@@ -2,20 +2,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { OfficeLossDecision } from '../../src/utils/officeLossDecision.js'
+import { OfficeLossDecision, confirmOfficeDraft } from '../../src/utils/officeLossDecision.js'
+import { contentSha256 } from '../../src/utils/localContentProtocol.js'
 
 const lost = [{ kind: 'smartArt', count: 4 }]
 const deferred = () => { let resolve; const promise = new Promise(r => { resolve = r }); return { promise, resolve } }
 
+test('only a server receipt for the exact full export confirms a durable draft', async () => {
+  const bytes = Uint8Array.of(1, 2, 3)
+  const serverDraft = { id: 'retained', revision: 7, size: bytes.length, sha256: await contentSha256(bytes) }
+  await confirmOfficeDraft({ bytes, revision: 7, serverDraft })
+  await assert.rejects(confirmOfficeDraft({ bytes: Uint8Array.of(9, 2, 3), revision: 7, serverDraft }), /receipt/)
+  await assert.rejects(confirmOfficeDraft({ bytes, revision: 8, serverDraft }), /receipt/)
+  await assert.rejects(confirmOfficeDraft({ bytes: Uint8Array.of(1), revision: 7, serverDraft }), /receipt/)
+})
+
 test('lossless exports need no dialog or recovery draft', async () => {
-  const state = new OfficeLossDecision({ persistDraft() { assert.fail('unexpected draft') }, choose() { assert.fail('unexpected dialog') } })
+  const state = new OfficeLossDecision({ confirmDraft() { assert.fail('unexpected draft') }, choose() { assert.fail('unexpected dialog') } })
   state.open('first')
   assert.equal(await state.check(Uint8Array.of(1), []), true)
 })
 
 test('a full draft is durable before the default-copy question can appear', async () => {
   const durable = deferred(), choice = deferred(), events = []
-  const state = new OfficeLossDecision({ persistDraft: async () => { events.push('persist'); await durable.promise },
+  const state = new OfficeLossDecision({ confirmDraft: async () => { events.push('persist'); await durable.promise },
     choose: options => { events.push('ask'); assert.equal(options.defaultAction, 'copy'); return choice.promise } })
   state.open('first')
   const check = state.check(Uint8Array.of(1), lost)
@@ -29,7 +39,7 @@ test('a full draft is durable before the default-copy question can appear', asyn
 
 test('autosave updates the draft but never overwrites or repeats the same question', async () => {
   const choice = deferred(), drafts = []; let questions = 0
-  const state = new OfficeLossDecision({ persistDraft: async ({ bytes }) => drafts.push([...bytes]), choose: () => { questions++; return choice.promise } })
+  const state = new OfficeLossDecision({ confirmDraft: async ({ bytes }) => drafts.push([...bytes]), choose: () => { questions++; return choice.promise } })
   state.open('first')
   assert.equal(await state.check(Uint8Array.of(1), lost), false)
   assert.equal(await state.check(Uint8Array.of(2), lost), false)
@@ -39,7 +49,7 @@ test('autosave updates the draft but never overwrites or repeats the same questi
 
 test('save-copy uses the latest durable draft and never authorizes replacement', async () => {
   const choice = deferred(), copies = []
-  const state = new OfficeLossDecision({ persistDraft: async () => {}, choose: () => choice.promise,
+  const state = new OfficeLossDecision({ confirmDraft: async () => {}, choose: () => choice.promise,
     saveCopy: async ({ bytes }) => { copies.push([...bytes]); return true } })
   state.open('first')
   await state.check(Uint8Array.of(1), lost)
@@ -51,7 +61,7 @@ test('save-copy uses the latest durable draft and never authorizes replacement',
 
 test('only explicit save-anyway authorizes that finding in that open document', async () => {
   const choices = [deferred(), deferred()]; let questions = 0, retries = 0
-  const state = new OfficeLossDecision({ persistDraft: async () => {}, choose: () => choices[questions++].promise,
+  const state = new OfficeLossDecision({ confirmDraft: async () => {}, choose: () => choices[questions++].promise,
     retrySave: () => { retries++ } })
   state.open('first')
   await state.check(Uint8Array.of(1), lost)
@@ -66,13 +76,34 @@ test('only explicit save-anyway authorizes that finding in that open document', 
 })
 
 test('draft storage failure stops the save before asking for an overwrite choice', async () => {
-  const state = new OfficeLossDecision({ persistDraft: async () => { throw new Error('full') }, choose: () => assert.fail('not protected') })
+  const state = new OfficeLossDecision({ confirmDraft: async () => { throw new Error('full') }, choose: () => assert.fail('not protected') })
   state.open('first')
   await assert.rejects(state.check(Uint8Array.of(1), lost), /full/)
 })
 
+test('a superseded draft cannot become the copy offered by the question', async () => {
+  const state = new OfficeLossDecision({ confirmDraft: async () => false, choose: () => assert.fail('draft was not retained') })
+  state.open('first')
+  await assert.rejects(state.check(Uint8Array.of(1), lost), /superseded/)
+  assert.equal(state.durable, null)
+})
+
+test('new input during export defers the question until its full draft is durable', async () => {
+  const retained = []; let questions = 0
+  const state = new OfficeLossDecision({ confirmDraft: async ({ bytes }) => retained.push([...bytes]),
+    choose: async () => { questions++; return null } })
+  state.open('first')
+  await state.check(Uint8Array.of(1), lost, {}, { allowQuestion: false })
+  assert.equal(questions, 0)
+  assert.deepEqual(retained, [[1]])
+  await state.check(Uint8Array.of(1, 2), lost)
+  await state.whenChoiceSettled()
+  assert.equal(questions, 1)
+  assert.deepEqual(retained, [[1], [1, 2]])
+})
+
 test('a synchronous dialog failure leaves no stuck question and reports the failure', async () => {
-  const state = new OfficeLossDecision({ persistDraft: async () => {}, choose: () => { throw new Error('dialog failed') } })
+  const state = new OfficeLossDecision({ confirmDraft: async () => {}, choose: () => { throw new Error('dialog failed') } })
   state.open('first')
   await state.check(Uint8Array.of(1), lost)
   await state.whenChoiceSettled().catch(() => {})
@@ -83,7 +114,7 @@ test('a synchronous dialog failure leaves no stuck question and reports the fail
 
 test('an asynchronous retry failure is surfaced without an unhandled rejection', async () => {
   const choice = deferred()
-  const state = new OfficeLossDecision({ persistDraft: async () => {}, choose: () => choice.promise,
+  const state = new OfficeLossDecision({ confirmDraft: async () => {}, choose: () => choice.promise,
     retrySave: async () => { throw new Error('save failed') } })
   state.open('first')
   await state.check(Uint8Array.of(1), lost)

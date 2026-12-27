@@ -95,6 +95,13 @@ class OriginalRestoreTest {
         assertTrue(content.officeDrafts(11, 7, 4L).isEmpty());
     }
 
+    @Test void aMissingCurrentFileStillListsItsOriginalForRecovery() throws Exception {
+        Files.delete(source);
+        var state = content.originalState(11, 7, 3L);
+        assertNotNull(state.original());
+        assertNull(state.currentSha256());
+    }
+
     @Test void accessIsCheckedAgainForRestore() throws Exception {
         var status = content.originalState(11, 7, 3L);
         when(members.hasWritePermission(7L, 3L)).thenReturn(false);
@@ -102,5 +109,39 @@ class OriginalRestoreTest {
                 () -> content.restoreOriginal(11, 7, 3L, status.currentSha256()));
         assertArrayEquals(new byte[]{4, 5, 6}, Files.readAllBytes(source));
         assertThrows(ProjectFileContentService.ContentWriteException.class, () -> content.originalState(11, 7, 3L));
+    }
+
+    @Test void httpRoutesRestoreAndDownloadTheReplacedDraftWithFreshAuthorization() throws Exception {
+        var controller = new com.checkba.controller.FileController();
+        ReflectionTestUtils.setField(controller, "contentService", content);
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(controller).build();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        try (var auth = mockStatic(com.checkba.controller.AuthController.class)) {
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("owner")).thenReturn(3L);
+            auth.when(() -> com.checkba.controller.AuthController.getUserIdFromSession("other")).thenReturn(4L);
+            var state = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/files/11/original")
+                    .param("projectId", "7").header("X-Session-Id", "owner")).andReturn().getResponse();
+            assertEquals(200, state.getStatus());
+            String digest = json.readTree(state.getContentAsString()).path("data").path("currentSha256").asText();
+            var restored = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/files/11/original/restore")
+                    .param("projectId", "7").header("X-Session-Id", "owner").contentType("application/json")
+                    .content(json.writeValueAsBytes(java.util.Map.of("expectedSha256", digest, "fileUid", "file-uid"))))
+                    .andReturn().getResponse();
+            assertEquals(200, restored.getStatus());
+            assertArrayEquals(new byte[]{0, 1, -1}, Files.readAllBytes(source));
+            var listed = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/files/11/office-drafts")
+                    .param("projectId", "7").header("X-Session-Id", "owner")).andReturn().getResponse();
+            assertEquals(200, listed.getStatus());
+            var draft = json.readTree(listed.getContentAsString()).path("data").get(0);
+            String url = "/api/files/11/office-drafts/" + draft.path("id").asText();
+            var read = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url)
+                    .param("projectId", "7").param("documentSession", draft.path("context").path("documentSession").asText())
+                    .param("sha256", draft.path("sha256").asText()).header("X-Session-Id", "owner")).andReturn().getResponse();
+            assertEquals(200, read.getStatus());
+            assertArrayEquals(new byte[]{4, 5, 6}, read.getContentAsByteArray());
+            var denied = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/files/11/original")
+                    .param("projectId", "7").header("X-Session-Id", "other")).andReturn().getResponse();
+            assertEquals(403, denied.getStatus());
+        }
     }
 }

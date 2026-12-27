@@ -86,7 +86,8 @@ public class ProjectFileContentService {
             ProjectFile file = transaction().execute(status -> { freshContext(); return authorizedFile(fileId, projectId, actor); });
             try {
                 var original = originals(projectId).snapshot(file.getUid());
-                return new OriginalState(original, contentSha256(storageResolver.resolve(file.getFilePath())), file.getUid());
+                Path current = StringUtils.hasText(file.getFilePath()) ? storageResolver.resolve(file.getFilePath()) : null;
+                return new OriginalState(original, current == null || Files.notExists(current) ? null : contentSha256(current), file.getUid());
             } catch (IOException error) { throw originalUnavailable(error); }
         });
     }
@@ -212,6 +213,21 @@ public class ProjectFileContentService {
         } catch (IOException failure) { throw originalUnavailable(failure); }
     }
 
+    private record UploadSource(String uid, String key, String externalPath, String type, Path path, String sha256) {}
+
+    private UploadSource uploadSource(ProjectFile file) {
+        Path path = StringUtils.hasText(file.getFilePath()) ? storageResolver.resolve(file.getFilePath()) : null;
+        try {
+            return new UploadSource(file.getUid(), file.getFilePath(), file.getExternalPath(), file.getFileType(), path,
+                    path == null || Files.notExists(path) ? null : contentSha256(path));
+        } catch (IOException error) { throw originalUnavailable(error); }
+    }
+
+    private void requireInspectedSource(UploadSource inspected, ProjectFile current) {
+        if (!inspected.equals(uploadSource(current)))
+            throw new ContentWriteException(409, "CONTENT_CONFLICT", "CONTENT_CONFLICT");
+    }
+
     /** Receive each complete HTTP request outside the repository lock and outside a DB transaction. */
     public UploadResult upload(long fileId, long projectId, Long actor, InputStream input, long incoming,
                                Long offset, boolean mustExist, String totalSize) throws IOException {
@@ -237,12 +253,14 @@ public class ProjectFileContentService {
                 ProjectFile checked = transaction().execute(status -> {
                     freshContext(); return uploadTarget(fileId, projectId, actor, offset, mustExist);
                 });
+                UploadSource inspected = uploadSource(checked);
                 guardOfficeUpload(checked, actor, staged, offset, totalSize, saveOrder, acceptedOfficeLosses);
                 if (StringUtils.hasText(checked.getFilePath()) && storage().exists(checked.getFilePath()) && (saveOrder == null || !appliedSaves.getOrDefault(fileId, Map.of()).containsKey(saveOrder.session()))) {
                     ProjectFile original = transaction().execute(status -> {
                         freshContext();
                         return uploadTarget(fileId, projectId, actor, offset, true);
                     });
+                    requireInspectedSource(inspected, original);
                     // Before quota/DB locks: Git uses this same content lock, and only the first
                     // save in an editor session needs the incoming version recorded.
                     boolean standalone = StringUtils.hasText(original.getExternalPath());
@@ -274,6 +292,7 @@ public class ProjectFileContentService {
                             throw new ContentWriteException(400, "WRITE_CONTEXT_CHANGED", LangText.of(
                                     "文件或项目状态已变化，请重试保存", "The file or project changed; please retry saving"));
                         }
+                        requireInspectedSource(inspected, file);
                         String path = uploadPath(file);
                         UploadResult published = publishUpload(file, path, staged, offset, totalSize);
                         int count = files.updateContentMetadataIfCurrent(fileId, projectId, path,
@@ -285,6 +304,7 @@ public class ProjectFileContentService {
                     ProjectFile file = transaction().execute(status -> {
                         freshContext();
                         ProjectFile current = uploadTarget(fileId, projectId, actor, offset, mustExist);
+                        requireInspectedSource(inspected, current);
                         uploadPath(current);
                         return current;
                     });
@@ -298,7 +318,8 @@ public class ProjectFileContentService {
                     touch(result.file(), result.path(), size);
                     recordSavedEditGen(fileId, saveOrder == null ? null : saveOrder.editSession(),
                             saveOrder == null ? null : saveOrder.editGen());
-                    if (saveOrder != null) {
+                    if (saveOrder != null && com.checkba.service.office.OfficeSaveGuard.supports(checked.getFileType())
+                            && StringUtils.hasText(checked.getUid())) {
                         String documentSession = StringUtils.hasText(saveOrder.editSession()) ? saveOrder.editSession() : saveOrder.session();
                         try { new com.checkba.storage.PendingOfficeDraftStore(originals(projectId)).completeThrough(
                                 new com.checkba.storage.PendingOfficeDraftStore.Context(actor, checked.getUid(), documentSession), saveOrder.seq()); }
