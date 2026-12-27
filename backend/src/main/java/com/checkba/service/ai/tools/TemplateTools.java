@@ -76,6 +76,7 @@ public class TemplateTools implements AgentToolComponent {
             }
             ProjectFile pf = opt.get();
             String denied = ToolFileGuard.rejectIfOutsideProject(pf);
+            if (denied == null) denied = ToolFileGuard.rejectIfAiBlocked(pf, null);
             if (denied != null) return denied;
             String lower = String.valueOf(pf.getName()).toLowerCase();
             String type = pf.getFileType() == null ? "" : pf.getFileType().toLowerCase();

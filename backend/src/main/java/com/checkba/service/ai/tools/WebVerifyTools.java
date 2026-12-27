@@ -94,7 +94,7 @@ public class WebVerifyTools implements AgentToolComponent {
         }
         if (zips.size() > 1) {
             StringBuilder sb = new StringBuilder("项目里有多个 zip，请显式指定 fileId，候选：");
-            for (ProjectFile f : zips) sb.append("\n- ").append(f.getName()).append("（文件ID: ").append(f.getId()).append("）");
+            for (ProjectFile f : zips) sb.append("\n- ").append(ToolFileGuard.listedName(f)).append("（文件ID: ").append(f.getId()).append("）");
             throw new IllegalArgumentException(sb.toString());
         }
         return zips.get(0).getId();
@@ -104,6 +104,9 @@ public class WebVerifyTools implements AgentToolComponent {
         ProjectFile f = projectFileRepository.findById(fileId).orElse(null);
         if (f == null || !projectId.equals(f.getProjectId()) || Boolean.TRUE.equals(f.getIsDeleted())) {
             throw new IllegalArgumentException("文件不属于该项目: " + fileId);
+        }
+        if (!com.checkba.service.ProjectFileAccessService.canAiRead(f)) {
+            throw new IllegalArgumentException(com.checkba.service.ProjectFileAccessService.aiBlockedNotice());
         }
         if (Boolean.TRUE.equals(f.getIsFolder())) {
             throw new IllegalArgumentException("这是文件夹不是压缩包: " + f.getName());

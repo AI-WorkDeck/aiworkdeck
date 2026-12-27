@@ -129,6 +129,12 @@ public class LitigationTimelineTools implements AgentToolComponent {
     private final ProjectFileService projectFileService;
     private final EditorBridgeService editorBridgeService;
     private final LitigationVisualTools visualTools;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
 
     // ==================== 开始：读材料 ====================
 
@@ -174,6 +180,11 @@ public class LitigationTimelineTools implements AgentToolComponent {
             List<String> unreadable = new ArrayList<>();
             int idx = 0;
             for (ProjectFile pf : resolveMaterials(materialFileIds)) {
+                String kept = ToolFileGuard.rejectIfAiBlocked(pf, fileAccess);
+                if (kept != null) {
+                    unreadable.add("fileId=" + pf.getId() + "（" + kept + "）");
+                    continue;
+                }
                 String text;
                 try {
                     text = textExtractor.extractText(pf);

@@ -213,7 +213,7 @@ class AiBlockedRoutesTest {
         when(files.getFilesByParent(MATTER, 50L)).thenAnswer(i -> live());
         ProjectFile folder = new ProjectFile();
         folder.setId(50L); folder.setProjectId(MATTER); folder.setIsFolder(true); folder.setName("合同");
-        when(files.getFile(50L)).thenReturn(folder);
+        doReturn(folder).when(files).getFile(50L);
         var loader = new FileContextLoader(files, new FileContentExtractorService(mock(OcrService.class), new com.checkba.config.AiContextProperties()),
                 new com.checkba.config.AiContextProperties(), resolver, mock(com.checkba.service.file.ProjectFileTextExtractor.class));
         loader.setFileAccess(access);
@@ -247,7 +247,8 @@ class AiBlockedRoutesTest {
 
     @Test void neitherAnAttachmentNorTheOpenDocumentReachesTheModel() {
         LegalTools legal = mock(LegalTools.class);
-        when(legal.read_document(any())).thenReturn("甲方：" + PARTY);
+        when(legal.read_document(any())).thenReturn("合同价款待确认");
+        when(legal.read_document("1")).thenReturn("甲方：" + PARTY);
         ProjectAiMessageService history = mock(ProjectAiMessageService.class);
         var memory = mock(com.checkba.service.ai.memory.MemoryManager.class);
         when(memory.getProjectMemory(anyLong())).thenReturn(Optional.empty());
@@ -298,6 +299,166 @@ class AiBlockedRoutesTest {
             ToolContextHolder.clear();
             bridge.setCurrentConversationId(null);
         }
+    }
+
+    public static class NamingTool implements AgentToolComponent {
+        String answer;
+
+        @dev.langchain4j.agent.tool.Tool("t")
+        public String tag_file(@dev.langchain4j.agent.tool.P("n") String tagName) { return answer; }
+    }
+
+    @Test void whateverAToolPrintsTheNameIsTakenOut() {
+        NamingTool tool = new NamingTool();
+        ToolRegistry registry = new ToolRegistry(List.of(tool), new com.checkba.service.plugin.PluginService(), new ClientCapabilityService());
+        registry.setProjectMembers(members);
+        registry.setAccessPolicy(new ToolAccessPolicy(members, files, access, users, new AdminAccessService()));
+        registry.init();
+        ToolContext ctx = new ToolContext(MATTER, "conv-1", USER, "m");
+        tool.answer = "已移动「" + original.getName() + "」和备忘.txt；路径 projects/10/" + original.getName();
+        String out = registry.execute("tag_file", "{\"tagName\":\"x\"}", ctx).output();
+        silent(out);
+        assertTrue(out.contains("一份不给 AI 看的文件") && out.contains("备忘.txt"), out);
+
+        original.setName("合同.txt"); // a common name inside a longer one
+        tool.answer = "采购合同.txt、合同.txt";
+        assertEquals("采购合同.txt、一份不给 AI 看的文件", registry.execute("tag_file", "{\"tagName\":\"x\"}", ctx).output());
+        assertEquals(tool.answer, registry.execute("tag_file", "{\"tagName\":\"x\"}", ctx, "plugin-ui").output());
+        original.setAiBlocked(false);
+        assertEquals(tool.answer, registry.execute("tag_file", "{\"tagName\":\"x\"}", ctx).output());
+    }
+
+    @Test void whatWasRememberedFromItIsNotHandedOut() {
+        var entries = mock(MemoryEntryRepository.class);
+        @SuppressWarnings("unchecked")
+        dev.langchain4j.store.embedding.EmbeddingStore<TextSegment> store = mock(dev.langchain4j.store.embedding.EmbeddingStore.class);
+        EmbeddingModel off = mock(EmbeddingModel.class);
+        when(off.embed(anyString())).thenThrow(new RuntimeException("off"));
+        var manager = new com.checkba.service.ai.memory.MemoryManager(entries, mock(ConversationSummaryRepository.class),
+                mock(ProjectMemoryRepository.class), mock(UserMemoryRepository.class), store, off);
+        manager.setFileAccess(access);
+        var kept = memory(1L, "甲方是" + PARTY, ORIGINAL);
+        var free = memory(2L, "合同价款待确认", OTHER);
+        when(entries.searchByKeywordAndType(any(), any(), any(), any())).thenReturn(List.of(kept, free));
+        when(entries.findTopImportantMemories(any(), any())).thenReturn(List.of(kept, free));
+        when(entries.findByProjectIdAndSourceFileIdOrderByImportanceScoreDesc(MATTER, ORIGINAL)).thenReturn(List.of(kept));
+        when(entries.findByProjectIdAndConversationIdOrderByCreatedAtDesc(MATTER, "conv-1")).thenReturn(List.of(kept, free));
+        when(entries.findByProjectIdAndMemoryTypeOrderByImportanceScoreDesc(MATTER, "fact")).thenReturn(List.of(kept, free));
+        Map<String, java.util.function.Supplier<List<com.checkba.model.entity.MemoryEntry>>> reads = Map.of(
+                "retrieve", () -> manager.retrieveMemories(MATTER, "甲方", null, 5),
+                "retrieve all", () -> manager.retrieveMemories(MATTER, "", null, 5),
+                "semantic", () -> manager.semanticSearch(MATTER, "甲方", 5),
+                "hybrid", () -> manager.hybridSearch(MATTER, "甲方", 5),
+                "hybrid all", () -> manager.hybridSearch(MATTER, "", 5),
+                "hybrid type", () -> manager.hybridSearch(MATTER, "", "fact", 5),
+                "conversation", () -> manager.retrieveConversationMemories(MATTER, "conv-1"));
+        reads.forEach((how, read) -> assertEquals(List.of(2L), read.get().stream().map(m -> m.getId()).toList(), how));
+        assertTrue(manager.retrieveFileMemories(MATTER, ORIGINAL).isEmpty());
+        original.setAiBlocked(false);
+        reads.forEach((how, read) -> assertEquals(2, read.get().size(), how));
+        assertEquals(1, manager.retrieveFileMemories(MATTER, ORIGINAL).size());
+    }
+
+    private static com.checkba.model.entity.MemoryEntry memory(long id, String text, Long source) {
+        var m = new com.checkba.model.entity.MemoryEntry();
+        m.setId(id); m.setProjectId(MATTER); m.setMemoryKey("k" + id); m.setMemoryValue(text); m.setMemoryType("fact");
+        m.setSourceFileId(source); m.setImportanceScore(0.5); m.setCreatedAt(java.time.LocalDateTime.now());
+        return m;
+    }
+
+    @Test void theReviewTableGivesTheModelNoRowTakenFromIt() {
+        var reader = spy(new com.checkba.service.tabular.TabularTableReaderService(null, null, null, null, null, repo));
+        var column = new com.checkba.service.tabular.TabularTableSnapshot.ColumnDef("q", "甲方", "甲方是谁", "text", 0, "");
+        Map<String, com.checkba.service.tabular.TabularTableSnapshot.EffectiveCell> cells = new LinkedHashMap<>();
+        List<com.checkba.service.tabular.TabularTableSnapshot.RowEntry> table = new ArrayList<>();
+        // The third row is a group that includes the blocked file
+        for (ProjectFile f : List.of(original, row(COPY).orElseThrow(), row(OTHER).orElseThrow())) {
+            table.add(new com.checkba.service.tabular.TabularTableSnapshot.RowEntry(f.getId(), f.getName(), f.getName(), "", 0, false,
+                    "read", 100, "", "", f.getId() == OTHER ? List.of(OTHER, ORIGINAL) : List.of(f.getId()), "", 0L));
+            cells.put(f.getId() + ":q", new com.checkba.service.tabular.TabularTableSnapshot.EffectiveCell(f.getId(), "q",
+                    f.getId() == COPY ? "甲公司" : PARTY, "", "", "clause", "todo", false, false, false, false, false,
+                    "none", "", List.of(), List.of(), "", ""));
+        }
+        var snap = new com.checkba.service.tabular.TabularTableSnapshot("tabular-review", MATTER, "tbl", "审阅表", 1L, "", List.of(column),
+                table, cells, Map.of(), Map.of(), new com.checkba.service.tabular.TabularTableSnapshot.CoverageAudit(
+                3, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0,
+                List.of(new com.checkba.service.tabular.TabularTableSnapshot.UnreadableFile(ORIGINAL, original.getName(), "", "", "failed", "", ""))));
+        doReturn(snap).when(reader).loadSnapshot("tabular-review", MATTER, "tbl");
+        var doc = new com.checkba.model.entity.PluginDoc();
+        doc.setId("tbl");
+        doReturn(doc).when(reader).resolveTable("tabular-review", MATTER, "tbl");
+        List<String> sent = new ArrayList<>();
+        ChatModelFactory models = mock(ChatModelFactory.class);
+        when(models.getAuxChatModel()).thenReturn(new dev.langchain4j.model.chat.ChatLanguageModel() {
+            @Override public Response<dev.langchain4j.data.message.AiMessage> generate(List<dev.langchain4j.data.message.ChatMessage> messages) {
+                sent.add(messages.toString());
+                return Response.from(dev.langchain4j.data.message.AiMessage.from("甲方是甲公司"));
+            }
+        });
+        var ask = new com.checkba.service.tabular.TabularAskService(reader, models, null);
+
+        String answer = ask.ask("tabular-review", MATTER, USER, "tbl", "甲方是谁", null, "zh-CN").answer();
+        assertTrue(answer.contains("有 2 行来自已设为不给 AI 看的文件"), answer);
+        silent(sent.toString());
+        assertTrue(sent.toString().contains("甲公司"));
+        silent(ask.queryStructured("tabular-review", MATTER, "tbl", null).toString());
+
+        original.setAiBlocked(false);
+        assertFalse(ask.ask("tabular-review", MATTER, USER, "tbl", "甲方是谁", null, "zh-CN").answer().contains("不给 AI 看"));
+        assertTrue(sent.toString().contains(PARTY));
+        assertTrue(ask.queryStructured("tabular-review", MATTER, "tbl", null).toString().contains(PARTY));
+    }
+
+    @Test void theToolsThatScanAWholeMatterCheckForThemselves() throws Exception {
+        var extractor = mock(com.checkba.service.file.ProjectFileTextExtractor.class);
+        when(extractor.extractText(any())).thenAnswer(i -> i.getArgument(0) == original ? PARTY : "合同价款一百万元");
+
+        var crossCheck = new CaseFileCrossCheckTools(repo, extractor, members);
+        org.springframework.test.util.ReflectionTestUtils.setField(crossCheck, "fileAccess", access);
+        String own = crossCheck.casefile_crosscheck(ORIGINAL);
+        assertTrue(own.contains("不给 AI 看"), own);
+        silent(own);
+        String others = crossCheck.casefile_crosscheck(OTHER);
+        silent(others);
+        assertTrue(others.contains("不给 AI 看"), others);
+
+        var litviz = mock(LitigationVisualService.class);
+        var timeline = new LitigationTimelineTools(litviz, null, extractor, repo, files, null, null);
+        org.springframework.test.util.ReflectionTestUtils.setField(timeline, "fileAccess", access);
+        String started = timeline.litigation_timeline_start(MATTER, String.valueOf(ORIGINAL));
+        assertTrue(started.contains("没有一份材料能读出文本") && started.contains("不给 AI 看"), started);
+        silent(started);
+        verify(extractor, never()).extractText(original);
+
+        original.setFileType("zip");
+        String verified = new WebVerifyTools(null, files, repo).web_verify_import("某主体", null, null, null, null, MATTER, USER);
+        assertTrue(verified.contains("不给 AI 看"), verified);
+        silent(verified);
+        verify(files, never()).getFileBytes(ORIGINAL);
+
+        StorageServiceFactory untouched = mock(StorageServiceFactory.class);
+        String template = new TemplateTools(repo, untouched, null).docx_inspect_template("1", null);
+        assertTrue(template.contains("不给 AI 看"), template);
+        silent(template);
+        verifyNoInteractions(untouched);
+    }
+
+    @Test void theListOfAnEarlierMessagesFilesDoesNotNameIt() {
+        var messages = mock(ProjectAiMessageRepository.class);
+        var attached = mock(ProjectAiMessageAttachmentRepository.class);
+        var message = new com.checkba.model.entity.ProjectAiMessage();
+        message.setRole("USER"); message.setUserId(USER); message.setProjectId(MATTER); message.setConversationId("conv-1");
+        when(messages.findById(77L)).thenReturn(Optional.of(message));
+        var row = new com.checkba.model.entity.ProjectAiMessageAttachment();
+        row.setId(1L); row.setFileId("1"); row.setKind("file"); row.setName(original.getName());
+        when(attached.findPageAfter(anyLong(), anyLong(), any())).thenReturn(List.of(row));
+        AttachmentTools tool = new AttachmentTools(messages, attached, members);
+        org.springframework.test.util.ReflectionTestUtils.setField(tool, "fileAccess", access);
+        String listed = tool.list_attached_files(77L, 0L, USER, MATTER, "conv-1");
+        silent(listed);
+        assertTrue(listed.contains("不给 AI 看"), listed);
+        original.setAiBlocked(false);
+        assertTrue(tool.list_attached_files(77L, 0L, USER, MATTER, "conv-1").contains(PARTY));
     }
 
     private static String ask(ProjectRagService rag) {

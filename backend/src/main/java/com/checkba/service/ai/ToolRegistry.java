@@ -1387,6 +1387,11 @@ public class ToolRegistry {
         ToolResult result = null;
         try {
             result = doExecute(name, argsJson, ctx);
+            // A plugin panel answers the lawyer, who may see every name; everything else answers a model
+            if (accessPolicy != null && ctx != null && result != null && !"plugin-ui".equals(source)) {
+                result = new ToolResult(accessPolicy.withoutBlockedNames(ctx.projectId(), result.output()),
+                        result.tool(), result.found(), result.userNotice());
+            }
             return result;
         } finally {
             audit(dispatchName(name), argsJson, ctx, source, result, started);

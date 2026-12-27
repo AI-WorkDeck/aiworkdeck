@@ -82,7 +82,7 @@ public final class ToolFileGuard {
     }
 
     public static String keptName() {
-        return com.checkba.service.LangText.of("一份不给 AI 看的文件", "a file kept from the AI");
+        return com.checkba.service.ProjectFileAccessService.aiBlockedName();
     }
 
     /** 按编号取本项目里的一份文件；查不到、已删除、在别的项目里都是 null（回 {@link #notInProject}）。 */

@@ -353,7 +353,8 @@ public class TabularBatchEditService {
             throw PluginBridgeException.invalid(LangText.of("指令不能超过 2000 字", "Instruction must not exceed 2000 characters"));
         }
 
-        TabularTableSnapshot snap = reader.loadSnapshot(pluginId, projectId, tableId);
+        TabularTableSnapshot whole = reader.loadSnapshot(pluginId, projectId, tableId);
+        TabularTableSnapshot snap = whole.withoutRows(reader.rowsKeptFromAi(whole));
         ChatLanguageModel model = resolveModel(userId);
         if (model == null) {
             throw new PluginBridgeException("ai_unavailable", LangText.of("AI 服务暂不可用，请先连接账户或检查模型配置",
@@ -386,7 +387,8 @@ public class TabularBatchEditService {
         if (!"flag".equals(op) && !"reclassify".equals(op)) {
             throw PluginBridgeException.invalid(LangText.of("operation 必须是 flag 或 reclassify", "operation must be flag or reclassify"));
         }
-        TabularTableSnapshot snap = reader.loadSnapshot(pluginId, projectId, tableId);
+        TabularTableSnapshot whole = reader.loadSnapshot(pluginId, projectId, tableId);
+        TabularTableSnapshot snap = whole.withoutRows(reader.rowsKeptFromAi(whole));
         List<ProposedChange> candidates = new ArrayList<>();
         Set<String> seen = new LinkedHashSet<>();
 

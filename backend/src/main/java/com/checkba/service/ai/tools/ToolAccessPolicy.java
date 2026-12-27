@@ -44,6 +44,11 @@ public class ToolAccessPolicy {
         this.admins = admins;
     }
 
+    /** What a tool answers, without the names of files kept from the AI (dev-board#2801). */
+    public String withoutBlockedNames(Long projectId, String output) {
+        return fileAccess == null ? output : fileAccess.hideBlockedNames(projectId, output);
+    }
+
     /** 只读成员要改东西时给模型的话：说清没有改，让它如实转述。 */
     public static String readOnly() {
         return "Error: " + LangText.of(

@@ -133,10 +133,41 @@ public class ProjectFileAccessService {
                 " Redacted copy: " + copy.getName() + " (fileId=" + copy.getId() + ")");
     }
 
+    /** This project's files the AI may not read, recycle bin included. */
+    public List<ProjectFile> aiBlockedFiles(Long projectId) {
+        return aiBlockedFiles(projectId, files);
+    }
+
+    public static List<ProjectFile> aiBlockedFiles(Long projectId, ProjectFileRepository files) {
+        return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f)).toList();
+    }
+
+    /**
+     * Last cover for names in what a tool answers: lists, tasks and history print file names from many places.
+     * A name inside a longer one stays, so blocking 合同.docx does not touch 采购合同.docx.
+     */
+    public String hideBlockedNames(Long projectId, String text) {
+        if (projectId == null || text == null || text.isEmpty()) return text;
+        List<String> names = aiBlockedFiles(projectId).stream().map(ProjectFile::getName)
+                .filter(n -> n != null && !n.isBlank()).distinct()
+                .sorted(java.util.Comparator.comparingInt(String::length).reversed()).toList();
+        String hidden = text;
+        for (String name : names) {
+            hidden = java.util.regex.Pattern.compile("(?<![\\p{L}\\p{N}])" + java.util.regex.Pattern.quote(name)
+                            + (name.contains(".") ? "(?![A-Za-z0-9])" : "(?![\\p{L}\\p{N}])"))
+                    .matcher(hidden).replaceAll(java.util.regex.Matcher.quoteReplacement(aiBlockedName()));
+        }
+        return hidden;
+    }
+
+    /** What stands in for the name of a file the AI may not read. */
+    public static String aiBlockedName() {
+        return LangText.of("一份不给 AI 看的文件", "a file kept from the AI");
+    }
+
     /** Storage paths of this project's blocked files, recycle bin included, for code that walks the disk. */
     public Set<String> aiBlockedPaths(Long projectId) {
-        List<ProjectFile> blocked = files.findAiBlockedCandidates(projectId).stream()
-                .filter(f -> !canAiRead(f) && f.getFilePath() != null).toList();
+        List<ProjectFile> blocked = aiBlockedFiles(projectId).stream().filter(f -> f.getFilePath() != null).toList();
         Set<String> paths = blocked.stream().map(ProjectFile::getFilePath).collect(Collectors.toSet());
         // A blocked file in the recycle bin whose place a new file has taken: what lies on disk is the new file
         Set<String> live = blocked.stream().filter(f -> !Boolean.TRUE.equals(f.getIsDeleted()))

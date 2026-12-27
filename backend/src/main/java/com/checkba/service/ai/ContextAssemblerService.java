@@ -841,6 +841,15 @@ public class ContextAssemblerService {
                 if (ledger.cancelled() || Thread.currentThread().isInterrupted()) {
                     throw new java.util.concurrent.CancellationException("Attachment preparation cancelled");
                 }
+                String refusal = aiRefusal(item);
+                if (refusal != null) {
+                    systemText.append("<file id=\"").append(item.getId()).append("\">")
+                              .append(attrSafe(refusal)).append("</file>\n");
+                    ledger.attachment(item.getId(), item.getName(), item.getFileType(),
+                            isVisionCandidate(item) ? "image" : "file", false);
+                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(), null);
+                    continue;
+                }
                 if (assistantWorkspace && outsideAssistantScope(item, projectIdLong)) {
                     // 不在负责范围内：不读正文也不列目录，只说明原因
                     systemText.append("<file id=\"").append(item.getId())
@@ -856,15 +865,6 @@ public class ContextAssemblerService {
                             item.isDir() ? "folder" : isVisionCandidate(item) ? "image" : "file", false);
                     if (!item.isDir()) ledger.bodyMissing(item.getId(), item.getName(), false);
                     deferredCount++;
-                    continue;
-                }
-                String refusal = aiRefusal(item);
-                if (refusal != null) {
-                    systemText.append("<file id=\"").append(item.getId()).append("\">")
-                              .append(attrSafe(refusal)).append("</file>\n");
-                    ledger.attachment(item.getId(), item.getName(), item.getFileType(),
-                            isVisionCandidate(item) ? "image" : "file", false);
-                    ledger.notice(ContextTurnSink.AI_BLOCKED, item.getId(), item.getName(), null);
                     continue;
                 }
                 if (item.isDir()) {
