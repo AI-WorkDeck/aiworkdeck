@@ -39,8 +39,8 @@ cd "aiworkdeck-quickstart-<SHA12_PLACEHOLDER>"
 ### Other regions (GitHub clone) / 其他地区（GitHub 克隆）
 
 ```bash
-# Pin to a specific release tag or commit rather than moving master
-# <VERSION_PLACEHOLDER> is replaced with the release tag/commit by the delivery lead after merge
+# Pin to a specific release tag rather than moving master (--branch takes a tag or branch name, not a commit SHA)
+# <VERSION_PLACEHOLDER> is replaced with the release tag by the delivery lead after merge
 git clone --depth 1 --branch <VERSION_PLACEHOLDER> https://github.com/AI-WorkDeck/aiworkdeck.git
 cd aiworkdeck
 ./scripts/quickstart.sh

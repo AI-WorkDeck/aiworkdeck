@@ -223,6 +223,32 @@ test('下载失败（HTTP 503）与非 HTTPS 公网 URL 均 fail-closed 拒绝',
   assert.equal(validateDownloadUrl('https://awd-gf-demo-image.oss-cn-beijing.aliyuncs.com/demo/quickstart/sha-0123456789ab/a.jar').protocol, 'https:')
 })
 
+test('第一个地址重定向到非 HTTPS 时被拒，但继续尝试清单里的下一个地址', async (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), 'awd-prebuilt-redirect-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(path.join(root, 'scripts/quickstart'), { recursive: true })
+  const body = Buffer.from('good-jar-bytes')
+  const { server, base } = await startServer((req, res) => {
+    if (req.url === '/first.jar') {
+      res.writeHead(302, { Location: 'http://example.com/evil.jar' })
+      return res.end()
+    }
+    res.writeHead(200)
+    res.end(body)
+  })
+  t.after(() => server.close())
+
+  writeFileSync(path.join(root, SOURCE_COMMIT_REL), `${COMMIT_A}\n`)
+  writeFileSync(
+    path.join(root, DEFAULT_MANIFEST_REL),
+    JSON.stringify(makeManifest({ commit: COMMIT_A, platform: 'macosx-arm64', sha: sha256(body), bytes: body.length, urls: [`${base}/first.jar`, `${base}/second.jar`] })),
+  )
+
+  const result = await resolvePrebuiltBackend({ env: { AWD_PREBUILT_PLATFORM: 'macosx-arm64' }, directory: path.join(root, '.quickstart'), repoRoot: root })
+  assert.ok(result)
+  assert.equal(readFileSync(result.jarPath, 'utf8'), 'good-jar-bytes')
+})
+
 // ---- 2. quickstart.sh 端到端桩集成：默认开启、校验通过启动、sha/commit/下载失败退回且绝不启动下载 jar ----
 
 function setupQuickstartStub({ includeMvn = true } = {}) {

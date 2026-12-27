@@ -133,8 +133,12 @@ function downloadToFile(rawUrl, destPath, { timeoutMs = DEFAULT_TIMEOUT_MS, redi
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume()
         if (redirectsLeft <= 0) return reject(new Error(`Too many redirects for ${rawUrl}`))
-        const nextUrl = new URL(res.headers.location, parsed).toString()
-        return resolve(downloadToFile(nextUrl, destPath, { timeoutMs, redirectsLeft: redirectsLeft - 1 }))
+        try {
+          const nextUrl = new URL(res.headers.location, parsed).toString()
+          return resolve(downloadToFile(nextUrl, destPath, { timeoutMs, redirectsLeft: redirectsLeft - 1 }))
+        } catch (err) {
+          return reject(err)
+        }
       }
       if (code !== 200) {
         res.resume()
