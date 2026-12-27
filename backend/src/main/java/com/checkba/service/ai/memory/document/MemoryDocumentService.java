@@ -186,7 +186,10 @@ public class MemoryDocumentService {
             if (document.getSourceMemoryUid() != null) {
                 legacyEntries.findFirstByUid(document.getSourceMemoryUid()).ifPresent(legacyEntries::delete);
             }
-            if (!gone.isEmpty()) gone.addAll(deleteEarlierVersions(access.space(), document.getTitle()));
+            // 删的是某条记忆的页面（不论哪一级）：同名、页面已被盖住的项目记忆是用户看不到的，跟着一起删（第二轮审查 A）
+            if (!gone.isEmpty() || isMemoryEntryPage(document)) {
+                gone.addAll(deleteEarlierVersions(access.space(), document.getTitle()));
+            }
             refreshIndex(access.space(), userId, true);
         });
         gone.forEach(this::takeOutOfCoreCard);
@@ -197,23 +200,29 @@ public class MemoryDocumentService {
      * 还有一份页面在就不动。返回删掉的那几条。
      *
      * <p>同名的对话、文件记忆保存时也会把项目记忆的页面标成删除（{@link #migrateLegacyEntry}），那不是用户删的：
-     * 空间里还有任何一份同名页面没删，不论它背后是哪一级的记忆，都不动。
+     * 空间里还有任何一份同名的记忆页面没删，不论它背后是哪一级的记忆，都不动。律师自己写的同名主题页不算（第二轮审查 B）。
      */
     public List<MemoryEntry> deleteEarlierVersions(MemoryDocumentSpace space, String title) {
         Long projectId = "project".equals(space.getScope()) ? parseLong(space.getOwnerKey()) : null;
         if (projectId == null || title == null || title.isBlank()) return List.of();
         String name = title.trim();
         if (documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space.getId()).stream()
-                .anyMatch(d -> d.getTitle() != null && name.equals(d.getTitle().trim()))) return List.of();
+                .anyMatch(d -> isMemoryEntryPage(d) && d.getTitle() != null && name.equals(d.getTitle().trim()))) return List.of();
         List<MemoryEntry> found = new ArrayList<>();
         for (MemoryEntry e : legacyEntries.findProjectLevelByKeys(projectId, Set.of(name))) {
             Optional<MemoryDocument> page = e.getUid() == null ? Optional.empty() : documents.findBySourceMemoryUid(e.getUid());
             if (page.isEmpty()) continue; // 没有页面的老记忆，不是用户删的
+            if (!isMemoryEntryPage(page.get())) continue; // 律师自己写的主题页的镜像，不是早先版本
             if (!page.get().isDeleted()) return List.of();
             found.add(e);
         }
         found.forEach(legacyEntries::delete);
         return found.stream().map(e -> MemoryEntry.builder().projectId(projectId).memoryKey(e.getMemoryKey()).memoryValue(e.getMemoryValue()).build()).toList();
+    }
+
+    /** 存一条记忆时生成的页面（legacy/）；律师自己写的主题页虽然背后也挂着一条镜像，但不是「那条记忆」。 */
+    private static boolean isMemoryEntryPage(MemoryDocument d) {
+        return d.getSourceMemoryUid() != null && d.getPath() != null && d.getPath().startsWith("legacy/");
     }
 
     /** 这份文件背后那条项目级记忆（改动前的样子）；它在核心信息卡上抄过一份。 */

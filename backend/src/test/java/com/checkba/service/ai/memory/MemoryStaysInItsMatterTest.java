@@ -234,16 +234,34 @@ class MemoryStaysInItsMatterTest {
         assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
     }
 
-    /** 同样的情形，用户在记忆页删的是那条对话记忆：项目记忆不跟着删（审查 F1，交互删除）。 */
+    /** 同样的情形，用户在记忆页删了唯一看得到的「对接人」：被它盖住、没有页面的那条项目记忆也不能再进卡片和检索（第二轮审查 A）。 */
     @Test
-    void deletingTheConversationMemoryDoesNotTakeTheProjectMemoryOfTheSameName() {
+    void deletingTheOnlyVisiblePageAlsoStopsTheHiddenProjectMemoryOfTheSameName() {
         tools.save_memory("fact", "对接人", "赵一", false, "project", null);
         ProjectContextHolder.setConversationId("conv-2816-f1b");
         tools.save_memory("fact", "对接人", "钱二", false, "conversation", null);
+        assertEquals(1, documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space("project").id()).stream()
+                .filter(d -> "对接人".equals(d.getTitle())).count(), "only one 对接人 page is visible");
         delete("对接人");
-        assertTrue(entries.findAll().stream().anyMatch(e -> matter.getId().equals(e.getProjectId())
-                && "对接人".equals(e.getMemoryKey()) && "赵一".equals(e.getMemoryValue())), "the project memory is still there");
-        assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
+        assertTrue(entries.findAll().stream().noneMatch(e -> matter.getId().equals(e.getProjectId())
+                && "对接人".equals(e.getMemoryKey())), "nothing named 对接人 is left behind");
+        assertFalse(card().toCoreContext().contains("赵一"), card().toCoreContext());
+        assertTrue(manager.retrieveMemories(matter.getId(), "赵一", null, 5).isEmpty());
+    }
+
+    /** 律师自己写的同名主题页不是那条记忆的页面：删记忆页时，同名的早先版本照样删（第二轮审查 B）。 */
+    @Test
+    void aTopicPageOfTheSameNameDoesNotKeepEarlierVersionsAlive() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        tools.save_memory("fact", "对接人", "钱二", false, "project", null);
+        pages.write(user, space("project").id(), "topics/contact.md", "# 对接人\n\n以合同首页为准", 0);
+        MemoryDocument legacy = documents.findBySpaceIdAndDeletedFalseOrderByPathAsc(space("project").id()).stream()
+                .filter(d -> "对接人".equals(d.getTitle()) && d.getPath().startsWith("legacy/")).findFirst().orElseThrow();
+        pages.delete(user, space("project").id(), legacy.getPath(), legacy.getRevision());
+        assertTrue(entries.findAll().stream().noneMatch(e -> matter.getId().equals(e.getProjectId())
+                && ("赵一".equals(e.getMemoryValue()) || "钱二".equals(e.getMemoryValue()))), "both versions of the memory are gone");
+        assertFalse(card().toCoreContext().contains("赵一") || card().toCoreContext().contains("钱二"), card().toCoreContext());
+        assertTrue(pages.read(user, space("project").id(), "topics/contact.md").content().contains("合同首页"), "the lawyer's own page stays");
     }
 
     /** 对话抽取改卡时读整张卡：读时滤掉的行（来源可能还在保存中）不能被它写回时抹掉（审查 F3）。 */
