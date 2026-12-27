@@ -77,7 +77,7 @@ import { getFileBytesUrl, saveDrawioDiagram, packStatus, packInstall } from '@/s
 import { getFileLocalPath } from '@/services/api.js'
 import { getAuthHeaders } from '@/utils/auth.js'
 import { host, isDesktopHost } from '@/services/host.js'
-import { revealInFolderKey } from '@/utils/windowChrome.js'
+import { revealInFolderKey, revealFailedKey } from '@/utils/windowChrome.js'
 import { createSerialQueue } from '@/utils/asyncSerialize.js'
 
 // 判脏基线的 export 请求标识（与 exportSvg 的数字序号区分开）
@@ -493,7 +493,7 @@ export default {
           }
           await host.fs.showItemInFolder(r.data.path)
         } catch (e) {
-          uni.showToast({ title: errorText(e, this.$t('workbench.revealFailed')), icon: 'none' })
+          uni.showToast({ title: errorText(e, this.$t(revealFailedKey())), icon: 'none' })
         }
         return
       }
