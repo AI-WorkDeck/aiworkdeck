@@ -27,8 +27,16 @@ class TurnCostServiceTest {
     private HttpServer server;
     private final List<String> seen = new CopyOnWriteArrayList<>();
 
+    /** Turn state is kept per tag for the whole process, so a tag must not be shared with another test. */
+    private static String newTag() { return java.util.UUID.randomUUID().toString().replace("-", ""); }
+
+    private final TurnGenerations.Listener listenerBefore = TurnGenerations.listener;   // of a cached Spring context
+
     @AfterEach
     void stop() { if (server != null) server.stop(0); }
+
+    @AfterEach
+    void restoreListener() { TurnGenerations.listener = listenerBefore; }
 
     private String start(int status, String body) throws Exception {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -244,7 +252,7 @@ class TurnCostServiceTest {
 
     @Test
     void aKeptChargeIsNoLongerFinalWhenTheTurnHasUnfinishedCallsButStaysWithoutAnAnswer(@TempDir Path dir) throws Exception {
-        String tag = "0123456789abcdef0123456789abcdef";
+        String tag = newTag();
         var before = kept(tag, java.time.LocalDateTime.now().minusMinutes(5), true);
         var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
         when(store.findById(tag)).thenReturn(java.util.Optional.of(before));
@@ -261,7 +269,7 @@ class TurnCostServiceTest {
 
     @Test
     void anOlderCompleteAnswerThatArrivesAfterAnUnfinishedOneIsIgnored(@TempDir Path dir) throws Exception {
-        String tag = "0123456789abcdef0123456789abcdef";
+        String tag = newTag();
         var kept = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
         var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
         when(store.findById(tag)).thenAnswer(inv -> java.util.Optional.ofNullable(kept.get(tag)));
@@ -296,7 +304,7 @@ class TurnCostServiceTest {
 
     @Test
     void anOlderAnswerDoesNotReplaceANewerOneAndTheNoPresentationNoteSurvivesARestart(@TempDir Path dir) throws Exception {
-        String tag = "0123456789abcdef0123456789abcdef";
+        String tag = newTag();
         var store = mock(com.checkba.repository.PlatformTurnChargeRepository.class);
         TurnCostService svc = service(start(200, "{\"code\":0,\"data\":{\"cents\":20,\"currency\":\"CNY\",\"calls\":2,\"pending\":0}}"), bailian(), dir);
         svc.setCharges(store);
@@ -346,7 +354,7 @@ class TurnCostServiceTest {
 
     @Test
     void everyPlatformCallIsReportedWithoutAFooterAndIsStillPricedAfterARestart(@TempDir Path dir) throws Exception {
-        String tag = "26320000000000000000000000000001";
+        String tag = newTag();
         List<String> posts = new CopyOnWriteArrayList<>();
         var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
         var busyOnce = new java.util.concurrent.atomic.AtomicInteger();
@@ -367,7 +375,7 @@ class TurnCostServiceTest {
             svc.stopReporting();
         }
         // restart: another tag stands for "no ids in memory", with the stored number of calls
-        String restarted = "26320000000000000000000000000002";
+        String restarted = newTag();
         var kept = rows.get(tag);
         kept.setTurnTag(restarted);
         kept.setSettled(false);
@@ -385,7 +393,7 @@ class TurnCostServiceTest {
 
     @Test
     void callsOfOneAccountAreNeverReportedToAnother(@TempDir Path dir) throws Exception {
-        String tag = "26320000000000000000000000000003";
+        String tag = newTag();
         List<String> posts = new CopyOnWriteArrayList<>();
         var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
         var same = new java.util.concurrent.atomic.AtomicBoolean(true);
@@ -406,7 +414,7 @@ class TurnCostServiceTest {
 
     @Test
     void aCallSentWithTheOldAccountsKeyAfterASwitchIsNotReported(@TempDir Path dir) throws Exception {
-        String tag = "26320000000000000000000000000004";
+        String tag = newTag();
         List<String> posts = new CopyOnWriteArrayList<>();
         var rows = new java.util.concurrent.ConcurrentHashMap<String, com.checkba.model.entity.PlatformTurnCharge>();
         AccountService account = mock(AccountService.class);
@@ -429,7 +437,7 @@ class TurnCostServiceTest {
             TurnGenerations.platformCall(tag, "gen-old", null);
             waitFor(() -> rows.containsKey(tag));
             assertNull(rows.get(tag).getBilledTo());
-            TurnGenerations.platformCall("26320000000000000000000000000005", "gen-old2", a);   // sent before the switch
+            TurnGenerations.platformCall(newTag(), "gen-old2", a);   // sent before the switch
             Thread.sleep(200);
             assertTrue(posts.isEmpty());
             assertEquals(List.of(), TurnGenerations.idsFor(tag));
