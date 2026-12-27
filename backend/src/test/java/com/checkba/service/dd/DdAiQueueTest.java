@@ -32,6 +32,17 @@ class DdAiQueueTest {
         assertThrows(DdProcessingException.class, () -> service.enqueue(1L, 9L, "REPORT", null, null, Map.of("requestId", 8L), "retry-key"));
         verify(jobs, times(1)).save(any());
     }
+    @Test void referenceImageIsNotQueuedWhereItIsNotOffered() {
+        var models = mock(com.checkba.service.ai.ChatModelFactory.class);
+        var gateway = new DdAiGateway(models, mock(com.checkba.service.ai.TokenUsageService.class), json);
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "ai", gateway);
+        DdItem item = new DdItem(); item.setDdRequestId(1L); item.setTitle("t"); when(items.findById(2L)).thenReturn(Optional.of(item));
+        DdRequest request = new DdRequest(); request.setStatus("DRAFT"); when(dd.getRequest(1L)).thenReturn(request); when(dd.getProjectIdByItemId(2L)).thenReturn(1L);
+        assertThrows(DdProcessingException.class, () -> service.example(2L, 9L));
+        verify(jobs, never()).save(any());
+        when(models.referenceImagesAvailable()).thenReturn(true);
+        assertEquals("EXAMPLE", service.example(2L, 9L).getKind());
+    }
     @Test void archivedAndSupersededSubmissionsCannotStartPaidWork() {
         DdSubmission submission = new DdSubmission(); submission.setId(3L); submission.setItemId(2L); submission.setRequestId(1L); submission.setAiConsent(true);
         when(submissions.findById(3L)).thenReturn(Optional.of(submission));

@@ -16,8 +16,8 @@
  * 这里是最后一道防线）。
  *
  * Word 修改类命令（replace_text / insert_text）执行前把 document.changeTrackingMode
- * 设为 TrackAll（Word 原生修订），执行后恢复原值；宿主不支持 WordApi 1.4 时
- * 降级为直接修改并在结果里标注 tracked:false。Excel/PowerPoint 没有修订机制，
+ * 设为 TrackAll（Word 原生修订），执行后恢复原值；宿主标不了修订时先问律师
+ * （trackingChoice.js），同意后才直接修改并在结果里标注 tracked:false。Excel/PowerPoint 没有修订机制，
  * 写入直接生效。
  *
  * replace_text 走字符级最小修订（见下方 applyMinimalRedline）：只对新旧文的
@@ -35,6 +35,7 @@ import { pageText } from './textPaging.js'
 import { wordClauses, wordOutline, wordParagraphPage } from './wordStructure.js'
 import { applyOfficeWordStyleProfile, validateWordStyleProfile } from './wordStyleProfile.js'
 import { t } from './i18n.js'
+import { requireResolve, requireUntracked, untrackedResult } from './trackingChoice.js'
 import { preparePptImage } from './pptMedia.js'
 import { pptTarget, pptExpected, pptGeometry, pptShapeStyle, officePptShape, pptTableStyle, pptParagraphFormat } from './pptPrecision.js'
 // 律所标准格式（HOUSE）单源：backend/src/main/resources/style-profiles/house-default.json 的字节副本，
@@ -181,22 +182,40 @@ function truncate(text) {
  */
 let forcedTrackingDepth = 0
 
+/** 不留痕直改：中途失败时核对正文，已经写进去的要让窗格说明白 */
+async function writeUntracked(context, reason, fn) {
+  requireUntracked(reason)
+  const before = await readBodyText(context)
+  try {
+    return untrackedResult(await fn())
+  } catch (e) {
+    const after = await readBodyText(context)
+    if (after && after !== before) e.wroteUntracked = true
+    throw e
+  }
+}
+
 /**
  * 在开启 Word 原生修订（TrackAll）的前提下执行 fn，结束后恢复原模式。
- * 返回 fn 的结果并附 tracked 标记。
+ * 返回 fn 的结果并附 tracked 标记。标不了修订时，律师没同意直接改就不落笔（dev-board#2839）。
  */
 async function withTracking(context, fn) {
   if (!trackingSupported()) {
     if (forcedTrackingDepth > 0) throw new Error(t('officeCrossDocNoTracking'))
-    const data = await fn()
-    return { ...data, tracked: false }
+    return writeUntracked(context, 'version', fn)
   }
   const doc = context.document
   doc.load('changeTrackingMode')
   await context.sync()
   const previousMode = doc.changeTrackingMode
   doc.changeTrackingMode = Word.ChangeTrackingMode.trackAll
+  // 读回宿主的实际值：接口在、但这份文档开不了修订时，不能照样报「已修订」
+  doc.load('changeTrackingMode')
   await context.sync()
+  if (!doc.changeTrackingMode || doc.changeTrackingMode === 'Off') {
+    if (forcedTrackingDepth > 0) throw new Error(t('officeCrossDocNoTracking'))
+    return writeUntracked(context, 'document', fn)
+  }
   try {
     const data = await fn()
     return { ...data, tracked: true }
@@ -892,7 +911,11 @@ const HANDLERS = {
 
   async apply_style_profile(args) {
     validateWordStyleProfile(args, 'office')
-    return Word.run(context => withTracking(context, () => applyOfficeWordStyleProfile(context, args)))
+    return Word.run(async context => {
+      // 改的是样式定义，Word 不记修订；段落上的改动仍开着修订做
+      requireUntracked(trackingSupported() ? 'step' : 'version')
+      return untrackedResult(await withTracking(context, () => applyOfficeWordStyleProfile(context, args)))
+    })
   },
   async get_paragraphs(args) { return Word.run(async context => {
     const result = await readWordStructure(context, args || {})
@@ -1743,11 +1766,12 @@ const HANDLERS = {
       if (table.rowCount - count < 1) {
         throw new Error(`表格至少要留一行，当前 ${table.rowCount} 行删不了 ${count} 行`)
       }
+      requireUntracked(trackingSupported() ? 'step' : 'version')
       table.deleteRows(position, count)
       await context.sync()
       table.load('rowCount')
       await context.sync()
-      return { tableIndex: index, deleted: count, rowCount: table.rowCount, tracked: false }
+      return untrackedResult({ tableIndex: index, deleted: count, rowCount: table.rowCount })
     })
   },
 
@@ -1813,9 +1837,10 @@ const HANDLERS = {
       if (colCount - count < 1) {
         throw new Error(`表格至少要留一列，当前 ${colCount} 列删不了 ${count} 列`)
       }
+      requireUntracked(trackingSupported() ? 'step' : 'version')
       table.deleteColumns(position, count)
       await context.sync()
-      return { tableIndex: index, deleted: count, colCount: colCount - count, tracked: false }
+      return untrackedResult({ tableIndex: index, deleted: count, colCount: colCount - count })
     })
   },
 
@@ -2100,6 +2125,7 @@ const HANDLERS = {
       throw new Error('当前 Word 版本不支持页面设置（需要较新的桌面版 Word，WordApiDesktop 1.3；Word 网页版不支持）')
     }
     return Word.run(async (context) => {
+      requireUntracked(trackingSupported() ? 'step' : 'version')
       const pageSetup = context.document.pageSetup
       // 纸张先落：换纸张会把页边距按新纸张重算，之后再落边距才不会被顶掉
       const entries = Object.entries(patch)
@@ -2109,7 +2135,7 @@ const HANDLERS = {
       // 回读一遍：交底给模型的是宿主真正生效的值，不是我们请求的值
       pageSetup.load('topMargin,bottomMargin,leftMargin,rightMargin,orientation,paperSize')
       await context.sync()
-      return {
+      return untrackedResult({
         applied: entries
           .filter(([prop]) => prop === 'paperSize')
           .concat(entries.filter(([prop]) => prop !== 'paperSize'))
@@ -2120,7 +2146,7 @@ const HANDLERS = {
         marginRightPt: pageSetup.rightMargin,
         orientation: pageSetup.orientation,
         paperSize: pageSetup.paperSize
-      }
+      })
     })
   },
 
@@ -2150,6 +2176,7 @@ const HANDLERS = {
 
   async accept_revision(args) {
     if (!trackedChangesSupported()) throw new Error('当前 Word 版本不支持修订操作（需要 WordApi 1.6）')
+    requireResolve('accept_revision', args)
     return Word.run(async (context) => {
       const changes = context.document.body.getTrackedChanges()
       if (args.all) {
@@ -2171,6 +2198,7 @@ const HANDLERS = {
 
   async reject_revision(args) {
     if (!trackedChangesSupported()) throw new Error('当前 Word 版本不支持修订操作（需要 WordApi 1.6）')
+    requireResolve('reject_revision', args)
     return Word.run(async (context) => {
       const changes = context.document.body.getTrackedChanges()
       if (args.all) {
@@ -4650,10 +4678,13 @@ const HOST_LABELS = { word: 'Word', excel: 'Excel', powerpoint: 'PowerPoint' }
  * chip 上的命令显示名。**每次调用都现查字典**，所以切换语言后（App.vue 以 :key 重挂载
  * 整棵树，模板里的调用随之重新求值）已经渲染出来的 chip 也跟着换语言。
  */
-export function commandDisplayName(command) {
+export function commandDisplayName(command, tracked = false) {
   const key = COMMAND_DISPLAY_KEYS[command]
-  return key ? t(key) : t('cmdFallback', { command })
+  if (!key) return t('cmdFallback', { command })
+  // 「（修订）」只在这一步真的留了痕迹之后才出现（dev-board#2839）
+  return t(key) + (tracked && TRACKED_LABEL_COMMANDS.has(command) ? t('trackedSuffix') : '')
 }
+const TRACKED_LABEL_COMMANDS = new Set(['replace_text', 'replace_batch', 'insert_text'])
 
 /**
  * 执行一条 office_command。永不 throw：一律返回 {ok:true, data} 或 {ok:false, error}。
@@ -4686,7 +4717,9 @@ export async function executeOfficeCommand(command, args) {
   } catch (e) {
     console.warn('[Addin] office_command 执行失败', command, e)
     return { ok: false, error: await describeExecutionError(e, command, cleanArgs),
-      ...(e?.partialResult ? { partialResult: e.partialResult } : {}) }
+      ...(e?.partialResult ? { partialResult: e.partialResult } : {}),
+      ...(e?.untracked ? { untracked: e.untracked } : {}),
+      ...(e?.wroteUntracked ? { wroteUntracked: true } : {}) }
   } finally {
     if (forceTracking) forcedTrackingDepth--
   }

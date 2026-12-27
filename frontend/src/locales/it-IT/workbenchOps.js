@@ -97,4 +97,6 @@ export default {
     "closeAll": "Chiudi tutte"
   },
   "rightPaneHint": "Trascina qui una scheda, oppure fai clic su questo riquadro e apri un file da Esplora.",
+  "recordingActiveTipWeb": "Il tempo trascorso su file e pagine web viene registrato per progetto sul server e conservato per 180 giorni, pronto da importare come voci di tempo. Fai clic per vedere il registro; per sospenderlo usa il pulsante di registrazione nella barra superiore.",
+  "recordingDefaultOnBodyWeb": "Il tempo trascorso su file e pagine web viene registrato per progetto sul server e conservato per 180 giorni. A fine mese puoi importarlo nel registro delle ore.",
 }

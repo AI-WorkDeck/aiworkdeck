@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "Перемещено в корневой каталог",
   "importSuccessCount": "Импортировано элементов: {count}",
   "importPartialResult": "Успешно: {success}, с ошибкой: {fail}",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "Всего не импортировано файлов: {count}",
   "importFileFailedRetry": "Не удалось импортировать файл, попробуйте ещё раз",
   "importFailed": "Импорт не выполнен",
   "importDropUnreadable": "Источник не предоставил читаемый файл. Сохраните его на компьютер, а затем перетащите из его папки.",

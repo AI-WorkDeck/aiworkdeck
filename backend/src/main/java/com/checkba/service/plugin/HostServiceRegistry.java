@@ -310,10 +310,10 @@ public class HostServiceRegistry {
         if (!(body instanceof Map<?, ?> map)) return body;
         boolean termsSkipped = Boolean.TRUE.equals(map.get("mappingTermsNotApplied"));
         if ("preview".equals(action)) {
-            if (!termsSkipped) return body;
             Map<String, Object> preview = new LinkedHashMap<>();
             map.forEach((k, v) -> preview.put(String.valueOf(k), v));
-            noteMappingTermsSkipped(preview);
+            preview.remove("suspectItems"); // for the panel only
+            if (termsSkipped) noteMappingTermsSkipped(preview);
             return preview;
         }
         Map<String, Object> safe = new LinkedHashMap<>();

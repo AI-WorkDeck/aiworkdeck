@@ -348,4 +348,78 @@ class PptxServiceClientTest {
         waiting.get(15, java.util.concurrent.TimeUnit.SECONDS);
         assertFalse(client.inUse(), "back to idle when the call returns");
     }
+
+    /** Regenerating a partial deck draws only the pages without a picture, then saves the whole deck again. */
+    @Test
+    void missingPageRetryDrawsOnlyTheMissingPagesAndCountsSlidesFromTheFile() throws Exception {
+        java.util.List<String> requested = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicBoolean drawn = new java.util.concurrent.atomic.AtomicBoolean();
+        server.createContext("/api/projects/P", ex -> {
+            String path = ex.getRequestURI().getPath();
+            if (path.equals("/api/projects/P")) {
+                String missing = drawn.get() ? "\"/files/P/pages/x.png\"" : "null";
+                respond(ex, 200, "{\"data\":{\"pages\":["
+                        + "{\"page_id\":\"a\",\"order_index\":0,\"generated_image_url\":" + missing + "},"
+                        + "{\"page_id\":\"b\",\"order_index\":1,\"generated_image_url\":\"/files/P/pages/b.png\"},"
+                        + "{\"page_id\":\"c\",\"order_index\":2,\"generated_image_url\":" + missing + "}]}}");
+            } else if (path.endsWith("/generate/images")) {
+                var body = cn.hutool.json.JSONUtil.parseObj(readBody(ex.getRequestBody()));
+                requested.addAll(body.getJSONArray("page_ids").toList(String.class));
+                drawn.set(true);
+                respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}");
+            } else if (path.endsWith("/tasks/T")) {
+                respond(ex, 200, "{\"data\":{\"status\":\"COMPLETED\",\"progress\":{\"total\":2,\"completed\":2,\"failed\":0}}}");
+            } else if (path.endsWith("/export/pptx")) {
+                respond(ex, 200, "{\"data\":{\"download_url\":\"/files/P/exports/deck.pptx\"}}");
+            } else {
+                respond(ex, 404, "{}");
+            }
+        });
+        server.createContext("/files/P/exports/deck.pptx", ex -> respondBytes(ex, 200, threeSlideDeck()));
+        startServer();
+        Path out = tmp.resolve("deck.pptx");
+        var result = client.regenerateMissingPages("P", "en", out.toString(), null, false, null);
+        assertTrue(result.isSuccess(), result.getError());
+        assertEquals(java.util.List.of("a", "c"), requested, "the page that already has a picture is not drawn again");
+        assertEquals(java.util.List.of(), result.getMissingPages());
+        assertEquals(3, result.getPagesCount(), "slide count read from the saved file");
+        assertEquals(3, result.getPlannedPages());
+    }
+
+    private static byte[] threeSlideDeck() throws java.io.IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bytes)) {
+            for (String name : java.util.List.of("[Content_Types].xml", "ppt/slides/slide1.xml", "ppt/slides/slide2.xml",
+                    "ppt/slides/slide3.xml")) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(name));
+                zip.write("<x/>".getBytes(StandardCharsets.UTF_8));
+                zip.closeEntry();
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+    /** A retry whose pictures fail again stays failed and keeps the reason. */
+    @Test
+    void missingPageRetryThatFailsAgainReportsTheReason() {
+        server.createContext("/api/projects/P", ex -> {
+            String path = ex.getRequestURI().getPath();
+            if (path.equals("/api/projects/P")) {
+                respond(ex, 200, "{\"data\":{\"pages\":[{\"page_id\":\"a\",\"order_index\":0,\"generated_image_url\":null}]}}");
+            } else if (path.endsWith("/generate/images")) {
+                respond(ex, 202, "{\"data\":{\"task_id\":\"T\"}}");
+            } else if (path.endsWith("/tasks/T")) {
+                respond(ex, 200, "{\"data\":{\"status\":\"COMPLETED\",\"progress\":{\"total\":1,\"completed\":0,"
+                        + "\"failed\":1,\"failure_kinds\":{\"busy\":1}}}}");
+            } else {
+                respond(ex, 500, "{}");
+            }
+        });
+        startServer();
+        var result = client.regenerateMissingPages("P", "en", tmp.resolve("d.pptx").toString(), null, false, null);
+        assertFalse(result.isSuccess());
+        assertEquals("busy", result.getFailureKind());
+        assertEquals("IMAGES_BUSY", com.checkba.service.ai.PptOutcome.payload("错误：PPTX 生成失败: " + result.getError(), "x").get("code"));
+        assertEquals(java.util.List.of(1), result.getMissingPages());
+    }
 }

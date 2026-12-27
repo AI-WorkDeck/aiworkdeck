@@ -130,7 +130,7 @@ AI WorkDeck 内置仅监听本机回环（`http://127.0.0.1:5269/mcp`）的 [MCP
 
 ## 开始使用
 
-**本地一键演示（无需模型 Key、无需手动登录）。**准备 Docker（运行中）、JDK 21、Maven 3、Node 20+ 和 Chrome / Edge，克隆后运行：
+**本地一键演示（无需模型 Key、无需手动登录）。**准备 Docker（运行中）、JDK 21、Maven 3、Node.js（建议 22+）和 Chrome / Edge，克隆后运行：
 
 ```bash
 ./scripts/quickstart.sh

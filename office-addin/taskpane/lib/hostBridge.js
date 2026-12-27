@@ -51,6 +51,8 @@ import {
 } from './wpsExecutor.js'
 import { docKeyOf } from './revisionLog.js'
 import { t } from './i18n.js'
+import { setActiveDocument, trackingChoice, commentInstead } from './trackingChoice.js'
+import { normalizeBatchItems } from './batchEdits.js'
 import { executeFileOperation, FILE_OPERATION_COMMANDS } from './fileOperations.js'
 import { wpsNativeServices } from './wpsNativeServices.js'
 
@@ -122,14 +124,35 @@ export async function executeCommand(command, args, executionContext = {}) {
         ...(error.partialResult ? { partialResult: error.partialResult } : {}) }
     }
   }
-  if (family === 'office') return executeOfficeCommand(command, args)
-  if (family === 'wps') return executeWpsCommand(command, args)
-  return { ok: false, error: t('hostEnvUnavailable') }
+  const run = family === 'office' ? executeOfficeCommand : family === 'wps' ? executeWpsCommand : null
+  if (!run) return { ok: false, error: t('hostEnvUnavailable') }
+  setActiveDocument(documentKey(), executionContext.lawyerText)
+  const result = await run(command, args)
+  // 留不下修订、律师又选了不直接改（dev-board#2839）：建议写成原处的批注，正文不动
+  if (result.untracked && trackingChoice(result.untracked) === 'comments') {
+    return commentInstead(run, proposalPlaces(command, args || {}))
+  }
+  return result
+}
+
+/** 能原样变成批注的文字改动；其余命令（格式、表格等）回空，由模型自己写建议 */
+function proposalPlaces(command, args) {
+  const replace = (text) => (text ? t('proposeReplace', { text }) : t('proposeDelete'))
+  if (command === 'replace_text') {
+    return [{ index: 1, anchorText: args.searchText, comment: replace(args.replaceText) }]
+  }
+  if (command === 'replace_batch') {
+    return normalizeBatchItems(args).map((it) => ({ index: it.index, anchorText: it.searchText, comment: replace(it.replaceText) }))
+  }
+  if (command === 'insert_text' && args.anchorText) {
+    return [{ index: 1, anchorText: args.anchorText, comment: t('proposeInsert', { text: args.text }) }]
+  }
+  return []
 }
 
 /** 命令中文名表两个家族共用（officeExecutor 里的纯数据表，不碰宿主 API） */
-export function commandDisplayName(command) {
-  return sharedCommandDisplayName(command)
+export function commandDisplayName(command, tracked) {
+  return sharedCommandDisplayName(command, tracked)
 }
 
 /**

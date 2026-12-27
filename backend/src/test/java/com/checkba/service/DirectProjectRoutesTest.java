@@ -43,6 +43,7 @@ class DirectProjectRoutesTest {
     @Autowired ProjectTaskRepository taskRows;
     @Autowired ProjectTaskFileRepository taskFiles;
     @Autowired ProjectProfileFieldRepository profileRows;
+    @Autowired AgentRunRecordRepository agentRuns;
 
     ProjectMemberService members;
     WritingContextService writing;
@@ -133,7 +134,7 @@ class DirectProjectRoutesTest {
 
     @SuppressWarnings("unchecked")
     private List<Map<String, Object>> taskRoute(Long id, Long fileId) {
-        var controller = new com.checkba.controller.ProjectOverviewController(members, null, null, null, tasks());
+        var controller = new com.checkba.controller.ProjectOverviewController(members, null, null, null, tasks(), null);
         try (var auth = Mockito.mockStatic(AuthController.class)) {
             auth.when(() -> AuthController.getUserIdFromSession("s")).thenReturn(id);
             return (List<Map<String, Object>>) ((Map<String, Object>) controller.tasks(project, null, null, fileId, "s").getBody().get("data")).get("tasks");
@@ -168,6 +169,29 @@ class DirectProjectRoutesTest {
     @Test void nextDueOfTheSummaries() {
         java.time.LocalDate day = java.time.LocalDate.of(2027, 1, 10);
         clientsSeeTitleStatusAndDates("next due", id -> List.of((Map<String, Object>) tasks().summarize(id, List.of(project), day).get("nextDue")));
+    }
+
+    /** The assistant's task_list and the plugins' calendar service answer with the same fields as the routes. */
+    @Test void taskToolAndPluginCalendar() {
+        User lead = users.findById(owner).orElseThrow();
+        lead.setDisplayName("private-lead");
+        users.save(lead);
+        var tool = new com.checkba.service.ai.tools.TaskTools(tasks());
+        var plugins = new com.checkba.service.plugin.HostServiceRegistry(tasks(), members, null, null, null, null, null);
+        onlyStaff("task_list", id -> tool.task_list(null, null, null, project, id));
+        onlyStaff("calendar.list", id -> plugins.invoke("calendar", "list", id, project, Map.of()));
+        onlyStaff("calendar.listForUser", id -> plugins.invoke("calendar", "listForUser", id, project, Map.of()));
+        for (Long client : List.of(clientAccount, clientMember)) {
+            assertTrue(tool.task_list(null, null, null, project, client).contains("hearing"));
+            assertTrue(plugins.invoke("calendar", "listForUser", client, project, Map.of()).contains("hearing"));
+            for (Map<String, Object> change : List.<Map<String, Object>>of(Map.of("notes", "x"), Map.of("assigneeId", client))) {
+                Map<String, Object> args = new HashMap<>(change);
+                args.put("taskId", taskRows.findAll().get(0).getId());
+                assertThrows(IllegalArgumentException.class, () -> plugins.invoke("calendar", "update", client, project, args));
+            }
+        }
+        assertEquals("private-note", taskRows.findAll().get(0).getNotes());
+        assertEquals(owner, taskRows.findAll().get(0).getAssigneeId());
     }
 
     @Test void tasksOfOneFileAreForStaff() {
@@ -209,10 +233,36 @@ class DirectProjectRoutesTest {
         }
         for (Long client : List.of(clientAccount, clientMember)) {
             List<Map<String, Object>> fields = profiles.getProfileFor(client, project);
-            assertEquals(5, fields.size());
+            assertEquals(List.of("client", "matterType", "openedAt", "counterparty"), fields.stream().map(f -> f.get("fieldKey")).toList());
             assertEquals("private-client", fields.get(0).get("fieldValue"));
-            assertFalse(fields.toString().contains("private-nextStep"), fields.toString());
             assertEquals(Map.of("client", "private-client"), cards.getUserProjectCardDTOs(client).get(0).getProfile());
+        }
+    }
+
+    /** How many people work on the project and who leads it: on the project card and in the overview, for staff only. */
+    @Test void memberCountAndLeadAreForStaff() {
+        User lead = users.findById(owner).orElseThrow();
+        lead.setDisplayName("private-lead"); lead.setAvatarUrl("private-avatar");
+        users.save(lead);
+        ProjectService cards = new ProjectService(projects, projectMembers, users, files, profileRows, null, null, null,
+                null, null, null, null, null, mock(org.springframework.context.ApplicationEventPublisher.class));
+        ProjectOverviewService overview = new ProjectOverviewService(files, projectMembers, projects, agentRuns,
+                mock(com.checkba.storage.ProjectStorageResolver.class));
+        overview.setFileAccess(new ProjectFileAccessService(members, users, files));
+        for (Long staff : List.of(owner, reader)) {
+            assertEquals(4, overview.stats(project, staff).get("memberCount"));
+            var card = cards.getUserProjectCardDTOs(staff).get(0);
+            assertEquals(owner, card.getManagerId());
+            assertEquals("private-lead", card.getManagerName());
+            assertEquals("private-avatar", card.getManagerAvatarUrl());
+        }
+        for (Long client : List.of(clientAccount, clientMember)) {
+            assertEquals(Set.of("fileCount", "folderCount", "isLocalRoot", "backgroundRuns"), overview.stats(project, client).keySet());
+            var card = cards.getUserProjectCardDTOs(client).get(0);
+            assertEquals("p", card.getName());
+            assertNull(card.getManagerId());
+            assertNull(card.getManagerName());
+            assertNull(card.getManagerAvatarUrl());
         }
     }
 
