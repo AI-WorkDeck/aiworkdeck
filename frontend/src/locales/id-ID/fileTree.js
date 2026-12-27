@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Dibagikan dengan klien proyek",
   "clientAccessRevoked": "File sekarang internal",
   "clientAccessFailed": "Tidak dapat memperbarui akses file. Silakan coba lagi.",
+  "aiAccessRefusal": "File ini diatur agar tidak ditampilkan ke AI. Gunakan salinan yang tersensor, atau ubah pengaturannya pada file.",
+  "aiAccessHiddenName": "File yang tidak ditampilkan ke AI ({id})",
   "hardDeleteTitle": "Hapus Permanen",
   "softDeleteTitle": "Pindahkan ke Recycle Bin",
   "folder": "folder",

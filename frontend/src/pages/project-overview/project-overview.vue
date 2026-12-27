@@ -8314,6 +8314,7 @@ export default {
             f.name = src.name
             changed = true
           }
+          if (!!f.aiBlocked !== !!src.aiBlocked) f.aiBlocked = src.aiBlocked === true
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'fileSize')) f.fileSize = src.fileSize
           if (this.isPdfPreviewFile(f) && Object.prototype.hasOwnProperty.call(src, 'wpsFileId') && src.wpsFileId !== f.wpsFileId) {
             this.evictPdfKeepAlive(pane, f.id, { includeActive: false })
@@ -8703,6 +8704,7 @@ export default {
       if (!fileId || [...this.leftFiles, ...this.rightFiles].some(tab => tab.workspaceProjectId && String(tab.id) === String(fileId))) return null
       return {
         fileId: Number(fileId),
+        aiBlocked: this.editorHoldsAiBlockedFile(),
         executor: (action, params) => ex.executeCommand(action, params || {})
       }
     },

@@ -1917,6 +1917,8 @@ export default {
         case 'overflow': return t('chat.contextNoticeOverflow')
         // AI 脱敏读不到加密的项目映射表（dev-board#1897）：只说事实和去处，不带文件名
         case 'sensitive_mapping_not_applied': return t('chat.contextNoticeSensitiveMappingNotApplied')
+        // 设为「不给 AI 看」的文件（dev-board#2801）：没有交给 AI
+        case 'ai_blocked': return t('chat.contextNoticeAiBlocked', { name })
         // 案件对话的编辑器命令被拦下：开着的是助理写的文件。与给模型的回执是同一句
         case 'assistant_file': return t('assistants.file.notInMatter')
         default: return t('chat.contextNoticeGeneric', { name })

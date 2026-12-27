@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "已向專案客戶開放",
   "clientAccessRevoked": "已設為內部檔案",
   "clientAccessFailed": "檔案權限設定失敗，請重試。",
+  "aiAccessRefusal": "這份檔案已設為不給 AI 看，請用脫敏後的那份，或在檔案上改回來。",
+  "aiAccessHiddenName": "一份不給 AI 看的檔案（{id}）",
   "hardDeleteTitle": "徹底刪除",
   "softDeleteTitle": "移入資源回收筒",
   "folder": "資料夾",

@@ -458,6 +458,7 @@ export default {
   contextNoticeImageLimit: '{name} was processed as recognized text (OCR): at most {max} images are sent directly per turn.',
   contextNoticeImageTooLarge: '{name} was processed as recognized text (OCR): the image is over the size limit.',
   contextNoticeUnreadable: '{name} has no extractable text, so the AI cannot read its content.',
+  contextNoticeAiBlocked: "{name} is set as not for the AI, so it was not given to the AI. Use the redacted copy, or change the setting on the file.",
   contextNoticeSensitiveMappingNotApplied: "Custom terms in the project mapping need the mapping password, so this AI redaction did not apply them. Handle them in the de-identification panel.",
   contextNoticeBudgetExhausted: "{name}'s body did not make it into this turn: attachment bodies are capped at {max} characters in total (the AI can still open it on demand).",
   contextNoticeOverflow: "This turn exceeds the model's context window and cannot be compacted any further. Remove some attachments, or start a new conversation, and try again.",

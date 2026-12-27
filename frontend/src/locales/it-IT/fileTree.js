@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Condiviso con i clienti del progetto",
   "clientAccessRevoked": "Il file è ora interno",
   "clientAccessFailed": "Impossibile aggiornare l'accesso al file. Riprova.",
+  "aiAccessRefusal": "Questo file è impostato per non essere mostrato all'IA. Usa la copia oscurata o modifica l'impostazione sul file.",
+  "aiAccessHiddenName": "Un file non mostrato all'IA ({id})",
   "hardDeleteTitle": "Elimina definitivamente",
   "softDeleteTitle": "Sposta nel Cestino",
   "folder": "cartella",

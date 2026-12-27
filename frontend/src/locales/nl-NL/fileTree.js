@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Gedeeld met de cliënten van het project",
   "clientAccessRevoked": "Het bestand is nu intern",
   "clientAccessFailed": "Kan de toegang tot het bestand niet bijwerken. Probeer het opnieuw.",
+  "aiAccessRefusal": "Dit bestand is ingesteld als niet voor de AI. Gebruik de geanonimiseerde kopie of wijzig de instelling bij het bestand.",
+  "aiAccessHiddenName": "Een bestand dat niet voor de AI is ({id})",
   "hardDeleteTitle": "Permanent verwijderen",
   "softDeleteTitle": "Verplaatsen naar prullenbak",
   "folder": "map",

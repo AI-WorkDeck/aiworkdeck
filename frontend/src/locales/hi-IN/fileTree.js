@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "प्रोजेक्ट क्लाइंट्स के साथ साझा किया गया",
   "clientAccessRevoked": "फ़ाइल अब आंतरिक है",
   "clientAccessFailed": "फ़ाइल एक्सेस अपडेट नहीं हो सका। कृपया पुनः प्रयास करें।",
+  "aiAccessRefusal": "इस फ़ाइल को AI को न दिखाने पर सेट किया गया है। रिडैक्टेड प्रति का उपयोग करें, या फ़ाइल पर सेटिंग बदलें।",
+  "aiAccessHiddenName": "AI को न दिखाई जाने वाली फ़ाइल ({id})",
   "hardDeleteTitle": "स्थायी रूप से हटाएँ",
   "softDeleteTitle": "रीसायकल बिन में ले जाएँ",
   "folder": "फ़ोल्डर",

@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Đã chia sẻ với khách hàng của dự án",
   "clientAccessRevoked": "Tệp hiện đã ở chế độ nội bộ",
   "clientAccessFailed": "Không thể cập nhật quyền truy cập tệp. Vui lòng thử lại.",
+  "aiAccessRefusal": "Tệp này được đặt là không cho AI xem. Hãy dùng bản đã che giấu, hoặc đổi lại cài đặt trên tệp.",
+  "aiAccessHiddenName": "Một tệp không cho AI xem ({id})",
   "hardDeleteTitle": "Xóa vĩnh viễn",
   "softDeleteTitle": "Chuyển vào thùng rác",
   "folder": "thư mục",

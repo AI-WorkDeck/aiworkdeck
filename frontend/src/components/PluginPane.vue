@@ -951,7 +951,7 @@ export default {
           const projectId = this.fileProjectId()
           const isCurrent = () => generation === this.sessionGeneration && String(projectId) === String(this.fileProjectId())
           try {
-            const hit = (await this.listProjectFiles()).find(f => f.path === path)
+            const hit = (await this.pluginFiles()).find(f => f.path === path)
             if (!isCurrent()) return this.staleContext()
             if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
             if (method === 'files.prepareDrag') {
@@ -975,7 +975,7 @@ export default {
 
         case 'files.list':
           if (!this.hasPermission('file_read')) return this.denied('file_read')
-          return { ok: true, result: { files: (await this.listProjectFiles()).map(f => ({
+          return { ok: true, result: { files: (await this.pluginFiles()).map(f => ({
             id: String(f.id), path: f.path, name: f.name, size: f.size
           })) } }
 
@@ -1107,7 +1107,7 @@ export default {
           const fileId = byId ? String(params.fileId) : ''
           const path = String(params.path == null ? '' : params.path)
           const generation = this.sessionGeneration
-          const hit = (await this.listProjectFiles()).find(f => byId ? String(f.id) === fileId : f.path === path)
+          const hit = (await this.pluginFiles()).find(f => byId ? String(f.id) === fileId : f.path === path)
           if (generation !== this.sessionGeneration) return this.staleContext()
           if (!hit) return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + (byId ? fileId : path) } }
           // 与 evidence.locate 打开底稿同一条路：工作台监听后走 openFileLinkTarget；
@@ -1143,6 +1143,7 @@ export default {
           }
           const ed = this.activeEditor()
           if (!ed) return this.noActiveDocument(L('没有打开的文档，doc.exec 只作用于当前聚焦的编辑器', 'No active document. doc.exec only operates on the currently focused editor.'))
+          if (ed.aiBlocked) return this.keptFromAi()
           // __agent: 修订署名 "AI WorkDeck"、Writer 修订模式行为与 AI 管线一致——
           // 插件写入可被用户逐条接受/拒绝（executor 之后还有 EDITOR_ACTIONS 第二道既有闸）
           const docParams = params.params || {}
@@ -1305,22 +1306,22 @@ export default {
       if (typeof this.getActiveEditor !== 'function') return null
       const ed = this.getActiveEditor()
       if (!ed || typeof ed.executor !== 'function' || !ed.fileId) return null
-      return { executor: ed.executor, fileId: Number(ed.fileId) }
+      return { executor: ed.executor, fileId: Number(ed.fileId), aiBlocked: ed.aiBlocked === true }
     },
 
     /** 一次拉全树，同时给出 path->id 与 id->path 两张表（evidence.* 都要双向查） */
     async pathTables() {
-      const files = await this.listProjectFiles()
+      const files = await this.pluginFiles()
       const idByPath = new Map()
       const pathById = new Map()
       files.forEach(f => { idByPath.set(f.path, f.id); pathById.set(f.id, f.path) })
-      return { idByPath, pathById }
+      return { idByPath, pathById, kept: new Set(files.filter(f => f.aiBlocked).map(f => String(f.id))) }
     },
 
     async evidenceList(params) {
       const en = typeof getAppLanguage === 'function' && !String(getAppLanguage() || 'zh-CN').startsWith('zh')
       const L = (zh, enText) => (en ? enText : zh)
-      const { idByPath, pathById } = await this.pathTables()
+      const { idByPath, pathById, kept } = await this.pathTables()
       let query
       if (params.path) {
         const fileId = idByPath.get(String(params.path))
@@ -1340,7 +1341,7 @@ export default {
       }
       const res = await listEvidenceLinks(this.projectId, query)
       const links = Array.isArray(res) ? res : (res && res.data) || []
-      return { ok: true, result: { links: links.map(l => toPluginLink(l, pathById)) } }
+      return { ok: true, result: { links: links.map(l => toPluginLink(l, pathById, kept)) } }
     },
 
     async evidenceLink(params) {
@@ -1348,6 +1349,7 @@ export default {
       const L = (zh, enText) => (en ? enText : zh)
       const ed = this.activeEditor()
       if (!ed) return this.noActiveDocument()
+      if (ed.aiBlocked) return this.keptFromAi()
       const { idByPath } = await this.pathTables()
       if (params.docPath) {
         // 书签只能打在当前聚焦的编辑器里，docPath 指向别的文档无法代劳
@@ -1465,7 +1467,20 @@ export default {
       return rows
         .filter(r => r && !r.isFolder)
         .map(r => ({ id: r.id, path: pathOf(r), name: r.name || '', size: r.fileSize || 0,
-          fileType: r.fileType || extOf(r.name) }))
+          fileType: r.fileType || extOf(r.name), ...(r.aiBlocked === true ? { aiBlocked: true } : {}) }))
+    },
+
+    // 插件拿到的清单（dev-board#2801）：「不给 AI 看」的文件只留编号，名字和路径都不给；宿主自己的面板服务用上面那份全的
+    async pluginFiles() {
+      return (await this.listProjectFiles()).map(f => {
+        if (!f.aiBlocked) return f
+        const name = this.$t('fileTree.aiAccessHiddenName', { id: f.id })
+        return { ...f, path: name, name }
+      })
+    },
+
+    keptFromAi() {
+      return { ok: false, error: { code: 'permission_denied', message: this.$t('fileTree.aiAccessRefusal') } }
     },
 
     async readProjectFile(path) {
@@ -1474,10 +1489,11 @@ export default {
       if (!path) {
         return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
       }
-      const hit = (await this.listProjectFiles()).find(f => f.path === path)
+      const hit = (await this.pluginFiles()).find(f => f.path === path)
       if (!hit) {
         return { ok: false, error: { code: 'not_found', message: L('文件不存在：', 'File not found: ') + path } }
       }
+      if (hit.aiBlocked) return this.keptFromAi()
       if (!READABLE_EXTS.has(extOf(hit.name))) {
         return {
           ok: false,

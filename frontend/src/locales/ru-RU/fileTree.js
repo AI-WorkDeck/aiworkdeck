@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Открыт клиентам проекта",
   "clientAccessRevoked": "Файл теперь внутренний",
   "clientAccessFailed": "Не удалось обновить доступ к файлу. Повторите попытку.",
+  "aiAccessRefusal": "Этот файл закрыт от ИИ. Используйте обезличенную копию или измените настройку файла.",
+  "aiAccessHiddenName": "Файл, закрытый от ИИ ({id})",
   "hardDeleteTitle": "Удалить навсегда",
   "softDeleteTitle": "Переместить в корзину",
   "folder": "папка",

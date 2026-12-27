@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Mit Projektmandanten geteilt",
   "clientAccessRevoked": "Datei ist jetzt intern",
   "clientAccessFailed": "Dateizugriff konnte nicht aktualisiert werden. Bitte versuchen Sie es erneut.",
+  "aiAccessRefusal": "Diese Datei ist für die KI gesperrt. Verwenden Sie die geschwärzte Kopie oder ändern Sie die Einstellung an der Datei.",
+  "aiAccessHiddenName": "Eine für die KI gesperrte Datei ({id})",
   "hardDeleteTitle": "Endgültig löschen",
   "softDeleteTitle": "In den Papierkorb verschieben",
   "folder": "Ordner",

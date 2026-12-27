@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Partagé avec les clients du projet",
   "clientAccessRevoked": "Le fichier est maintenant interne",
   "clientAccessFailed": "Impossible de mettre à jour l'accès au fichier. Veuillez réessayer.",
+  "aiAccessRefusal": "Ce fichier est réglé pour ne pas être montré à l'IA. Utilisez la copie anonymisée ou modifiez le réglage du fichier.",
+  "aiAccessHiddenName": "Un fichier non montré à l'IA ({id})",
   "hardDeleteTitle": "Supprimer définitivement",
   "softDeleteTitle": "Déplacer vers la corbeille",
   "folder": "dossier",

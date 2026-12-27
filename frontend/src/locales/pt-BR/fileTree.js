@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "Compartilhado com os clientes do projeto",
   "clientAccessRevoked": "O arquivo agora é interno",
   "clientAccessFailed": "Não foi possível atualizar o acesso ao arquivo. Tente novamente.",
+  "aiAccessRefusal": "Este arquivo está definido para não ser mostrado à IA. Use a cópia anonimizada ou altere a configuração no arquivo.",
+  "aiAccessHiddenName": "Um arquivo não mostrado à IA ({id})",
   "hardDeleteTitle": "Excluir permanentemente",
   "softDeleteTitle": "Mover para a lixeira",
   "folder": "pasta",

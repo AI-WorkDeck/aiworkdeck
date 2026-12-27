@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "แชร์กับลูกค้าในโครงการแล้ว",
   "clientAccessRevoked": "ไฟล์เป็นแบบภายในแล้ว",
   "clientAccessFailed": "ไม่สามารถอัปเดตการเข้าถึงไฟล์ได้ กรุณาลองอีกครั้ง",
+  "aiAccessRefusal": "ไฟล์นี้ถูกตั้งค่าไม่ให้ AI เห็น โปรดใช้สำเนาที่ลบข้อมูลลับแล้ว หรือเปลี่ยนการตั้งค่าที่ไฟล์",
+  "aiAccessHiddenName": "ไฟล์ที่ไม่ให้ AI เห็น ({id})",
   "hardDeleteTitle": "ลบถาวร",
   "softDeleteTitle": "ย้ายไปที่ถังรีไซเคิล",
   "folder": "โฟลเดอร์",

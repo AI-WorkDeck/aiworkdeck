@@ -26,6 +26,8 @@ export default {
   clientAccessGranted: "Shared with project clients",
   clientAccessRevoked: "File is now internal",
   clientAccessFailed: "Could not update file access. Please retry.",
+  aiAccessRefusal: "This file is set as not for the AI. Use the redacted copy, or change the setting on the file.",
+  aiAccessHiddenName: "A file not for the AI ({id})",
 
   // Delete confirmation dialog
   hardDeleteTitle: 'Delete Permanently',

@@ -26,6 +26,8 @@ export default {
   clientAccessGranted: "已向项目客户开放",
   clientAccessRevoked: "已设为内部文件",
   clientAccessFailed: "文件权限设置失败，请重试。",
+  aiAccessRefusal: "这份文件已设为不给 AI 看，请用脱敏后的那份，或在文件上改回来。",
+  aiAccessHiddenName: "一份不给 AI 看的文件（{id}）",
 
   // 删除确认弹窗
   hardDeleteTitle: '彻底删除',

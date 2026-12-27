@@ -25,6 +25,8 @@ export default {
   "clientAccessGranted": "تمت المشاركة مع عملاء المشروع",
   "clientAccessRevoked": "الملف داخلي الآن",
   "clientAccessFailed": "تعذّر تحديث الوصول إلى الملف. يرجى المحاولة مرة أخرى.",
+  "aiAccessRefusal": "تم ضبط هذا الملف بحيث لا يُعرض على الذكاء الاصطناعي. استخدم النسخة المنقّحة أو غيّر الإعداد على الملف.",
+  "aiAccessHiddenName": "ملف لا يُعرض على الذكاء الاصطناعي ({id})",
   "hardDeleteTitle": "حذف نهائي",
   "softDeleteTitle": "النقل إلى سلة المحذوفات",
   "folder": "مجلد",
