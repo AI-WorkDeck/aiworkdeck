@@ -466,7 +466,7 @@ class AgentInboxServiceTest {
         var row = started("make a picture", "k1", "run-1");
         String conv = row.getConversationId();
         Long project = row.getProjectId();
-        var call = new AgentInboxService.PendingCall("image_generate_asset", "{}", "deepseek");
+        var call = new AgentInboxService.PendingCall("image_generate_asset", "{}", null, "deepseek");
         service.rememberPendingCall("run-1", "ask-1", call);
         assertEquals(call, service.takePendingCallByQuestionId(conv, project, 7L, "ask-1"));
 

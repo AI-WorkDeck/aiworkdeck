@@ -779,7 +779,7 @@ class DesktopAssistantRelayServiceTest {
         AskUserQuestion plain = AssignmentConfirmation.question(args, "ask-1", "¥20.00");
         AskUserQuestion card = plain.withModel(new AskUserQuestion.CardModel("x-ai/grok-4.3", "xAI: Grok 4.3"));
         inbox.rememberPendingCall(active.get(conversation), card.id(),
-                new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args, "x-ai/grok-4.3"));
+                new AgentInboxService.PendingCall(AssignmentConfirmation.TOOL, args, "x-ai/grok-4.3", null));
         finish(conversation, card.toMarkup(), AgentRunStateService.RunStatus.AWAITING_INPUT);
 
         assertEquals(plain.question(), data("CHAT_HISTORY", "conversationId", conversation).path("question").path("text").asText());
