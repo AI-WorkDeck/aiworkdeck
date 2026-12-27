@@ -70,11 +70,18 @@ const NOT_RESOLVED = 'NOT DONE: the lawyer chose to leave the tracked changes as
  * 只说停下的那一步：同一个请求里前面的步骤可能已经写进文档、已经接受过修订，不能说成整份文档都没动。
  */
 const EARLIER = 'Earlier steps of the same request may already be in the document: look at the document before you repeat one.'
-export function answerStatus(reason, choice) {
+/** left：发出前从文档正文里读到的修订数；null = 读不出（dev-board#2851，不许不看就说「还在」） */
+export function answerStatus(reason, choice, left = null) {
   if (reason !== 'resolve') return `Status: the step that stopped has not been written, and the task pane does not write it itself. ${EARLIER} Only say that this step was done after a tool has reported success.`
   return choice === 'direct'
     ? `Status: the accept or reject step that stopped has not been done, and the task pane does not do it itself. Call the accept or reject tool again now, then go on with the rest of the request. ${EARLIER} Only say that it was done after the tool has reported success.`
-    : `Status: the accept or reject step that stopped was not done. The tracked changes that are in the document now must stay as they are. Go on with the rest of the request, and say that these tracked changes are still there. ${EARLIER}`
+    : `Status: the accept or reject step that stopped was not done. ${leftStatus(left)} ${EARLIER}`
+}
+function leftStatus(left) {
+  if (left === null) return 'The task pane could not read how many tracked changes are in the document now. Leave any that are there as they are, and go on with the rest of the request. Do not say whether tracked changes remain unless a tool has shown it.'
+  if (left === 0) return 'The task pane has just looked: no tracked changes are left in the main text of the document. Go on with the rest of the request, and say that none are left there.'
+  const some = left === 1 ? '1 tracked change is' : `${left} tracked changes are`
+  return `The task pane has just looked: ${some} in the main text of the document now. They must stay as they are. Go on with the rest of the request, and say how many are still there.`
 }
 
 /**

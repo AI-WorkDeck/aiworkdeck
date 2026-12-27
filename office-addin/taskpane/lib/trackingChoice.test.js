@@ -75,7 +75,7 @@ function word(name, text, tracking) {
             load() {},
             get text() { return doc.text },
             tables: { load() {}, items: [table] },
-            getTrackedChanges: () => ({ load() {}, items: [{ accept() {}, reject() {} }], acceptAll() { doc.modes.push('accept') }, rejectAll() { doc.modes.push('reject') } }),
+            getTrackedChanges: () => ({ load() {}, get items() { if (doc.left === 'fails') throw new Error('GeneralException'); return Array.from({ length: doc.left ?? 1 }, () => ({ accept() {}, reject() {} })) }, acceptAll() { doc.modes.push('accept') }, rejectAll() { doc.modes.push('reject') } }),
             search(needle) {
               const at = doc.text.indexOf(needle)
               return { load() {}, items: at < 0 ? [] : [range(at, needle.length)] }
@@ -103,6 +103,7 @@ function wpsDoc(name, text, track) {
     Name: name, FullName: `C:\\cases\\${name}`,
     Range: (s, e) => (s == null ? range(0, doc.text.length) : range(s, e)),
     PageSetup: {}, Tables: { Count: 0 },
+    Revisions: { get Count() { if (doc.left === 'fails') throw new Error('restricted'); return doc.left ?? 1 } },
     Comments: { Add: (r, c) => doc.comments.push([r.Text, c]) },
     get TrackRevisions() { if (track === 'throws') throw new Error('restricted'); return doc.on },
     set TrackRevisions(v) { if (track === 'throws') throw new Error('restricted'); if (track !== 'ignored') doc.on = v }
@@ -544,11 +545,78 @@ test('律师的回答带着现状一起发出：模型看得到什么都还没�
     return message
   }
   assert.ok((await sent(1, 'yes', ACCEPT_ALL, 0)).includes(answerStatus('resolve', 'direct')))
-  assert.ok((await sent(2, 'yes', ACCEPT_ALL, 1)).includes(answerStatus('resolve', 'comments')))
+  assert.ok((await sent(2, 'yes', ACCEPT_ALL, 1)).includes(answerStatus('resolve', 'comments', 1)))
   assert.ok((await sent(3, 'no', EDIT, 0)).includes(answerStatus('version', 'direct')))
   assert.match(answerStatus('resolve', 'direct'), /step that stopped has not been done.*Call the accept or reject tool again/)
-  assert.match(answerStatus('resolve', 'comments'), /must stay as they are/)
+  assert.match(answerStatus('resolve', 'comments', 1), /must stay as they are/)
   assert.match(answerStatus('version', 'direct'), /step that stopped has not been written/)
+})
+
+// dev-board#2851：选「不要动」时，告诉模型的修订数必须是发出前从文档里读到的
+async function askedToResolve(n, make) {
+  const doc = make('剩余' + n).install()
+  let done = 0
+  const turn = async (s) => { await s.command(...ACCEPT_ALL); done++; s.end() }
+  const srv = server([turn, async (s) => { s.end() }, async (s) => { s.end() }])
+  await open('5' + n); await S.send('定稿'); await until(() => done === 1, '一'); await idle()
+  return { doc, srv }
+}
+for (const [host, make] of [['Word', (n) => word(n, '付款。', 'yes')], ['WPS', (n) => wpsDoc(n + '.docx', '付款。', 'yes')]]) {
+  test(`选「不要动」（${host}）：现状说的是此刻文档里真正剩下的修订数，读不出就说不知道`, async () => {
+    const told = async (left) => {
+      const { doc, srv } = await askedToResolve(host + left, make)
+      doc.left = left // 出问题卡之后律师自己又动过，也以此刻为准
+      await pick(1); await until(() => srv.chats.length === 2, '第二条'); await idle()
+      return srv.chats[1].message
+    }
+    assert.match(await told(3), /3 tracked changes are in the main text .*now.*still there/)
+    assert.match(await told(1), /1 tracked change is in the main text .*now.*still there/)
+    const none = await told(0)
+    assert.match(none, /no tracked changes are left in the main text/)
+    assert.doesNotMatch(none, /still there|must stay as they are/)
+    const unknown = await told('fails')
+    assert.match(unknown, /could not read how many tracked changes/)
+    assert.doesNotMatch(unknown, /still there|no tracked changes are left/)
+    for (const s of [none, unknown]) assert.match(s, /step that stopped was not done/)
+  })
+}
+
+test('读修订数时 Word 一直不回：等一会儿就照「不知道」发出，不会卡住', async () => {
+  const { doc, srv } = await askedToResolve('挂起', (n) => word(n, '付款。', 'yes'))
+  doc.gate = new Promise(() => {})
+  await Promise.race([pick(1), new Promise((r) => setTimeout(r, 6000))])
+  assert.equal(srv.chats.length, 2)
+  assert.match(srv.chats[1].message, /could not read how many tracked changes/)
+  await idle()
+})
+
+test('读修订数的这一会儿：连点只发一次；换了文档不发，切回来还能再答；律师先发了别的话就不插进去', async () => {
+  const hold = (doc) => { let free; doc.gate = new Promise((r) => { free = r }); return () => { doc.gate = null; free() } }
+  let { doc, srv } = await askedToResolve('连点', (n) => word(n, '付款。', 'yes'))
+  let free = hold(doc)
+  const twice = [pick(1), pick(1)]
+  free(); await Promise.all(twice); await idle()
+  assert.equal(srv.chats.length, 2)
+
+  ;({ doc, srv } = await askedToResolve('换文档', (n) => word(n, '付款。', 'yes')))
+  free = hold(doc)
+  const url = Office.context.document.url
+  const moved = pick(1)
+  Office.context.document.url = 'file:///C:/cases/other.docx'
+  free(); await moved
+  assert.equal(srv.chats.length, 1)
+  assert.equal(last().trackingAsk.answered, false)
+  Office.context.document.url = url
+  await pick(1); await idle()
+  assert.equal(srv.chats.length, 2)
+
+  ;({ doc, srv } = await askedToResolve('先发', (n) => word(n, '付款。', 'yes')))
+  free = hold(doc)
+  const late = pick(1)
+  await S.send('先看第二条'); await until(() => srv.chats.length === 2, '律师的话')
+  free(); await late; await idle()
+  assert.equal(srv.chats.length, 2)
+  assert.equal(srv.chats[1].message.includes('ask_user_answer'), false)
 })
 
 test('前面的步骤已经做成时，回执与现状只说停下的那一步', async () => {

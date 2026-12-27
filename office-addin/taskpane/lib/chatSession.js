@@ -11,7 +11,7 @@ import {
 import { createSseConnection, createTagStreamParser, restoreLostTagOpener } from './sse.js'
 import {
   readActiveDocument, readDocumentMeta, detectHost, hashContent,
-  executeCommand, hostFamily, documentIdentity
+  executeCommand, hostFamily, documentIdentity, countTrackedChanges
 } from './hostBridge.js'
 import {
   loadConversationId, saveConversationId, isConfigured, loadModelChoice, saveModelChoice,
@@ -1605,6 +1605,7 @@ async function handleLocalAction(action, scope) {
 }
 
 let trackingAskSeq = 0
+let countingFor = null
 
 /** 问题卡（与 ask_user 同一个组件）。一条消息只问一次；不回答 = 不改。 */
 function askBeforeUntracked(assistant, reason, docKey) {
@@ -1633,8 +1634,21 @@ export async function answerTrackingAsk(answer) {
     return { needSettings: false }
   }
   const choice = index === 0 ? 'direct' : 'comments'
+  // 「不要动」要告诉模型还剩几处：发出前现读（dev-board#2851）。读的这一会儿连点、换文档、先发了别的话都不算数
+  let left = null
+  if (ask.reason === 'resolve' && choice === 'comments') {
+    if (countingFor === ask.id) return { needSettings: false }
+    countingFor = ask.id
+    try { left = await countTrackedChanges() } finally { countingFor = null }
+    const now = messages.value[messages.value.length - 1]
+    if (!now || !now.trackingAsk || now.trackingAsk.id !== ask.id || ask.answered || streaming.value) return { needSettings: false }
+    if (documentIdentity().key !== ask.docKey) {
+      banner.value = t('fileOperationStale')
+      return { needSettings: false }
+    }
+  }
   const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
-  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice)}\n`), {
+  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice, left)}\n`), {
     displayText: formatted.displayText,
     onAccepted: () => {
       setTrackingChoice(ask.docKey, ask.reason, choice)

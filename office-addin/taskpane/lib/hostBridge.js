@@ -27,6 +27,7 @@ import {
   commandDisplayName as sharedCommandDisplayName,
   locateInDocument as officeLocateInDocument,
   trackingSupported as officeTrackingSupported,
+  countTrackedChanges as countOfficeTrackedChanges,
   captureOfficeState,
   readOfficeState,
   writeOfficeState,
@@ -49,6 +50,7 @@ import {
   writeWpsState,
   locateWpsTarget
 } from './wpsExecutor.js'
+import { countWpsTrackedChanges } from './wpsWordHandlers.js'
 import { docKeyOf } from './revisionLog.js'
 import { t } from './i18n.js'
 import { setActiveDocument, trackingChoice, commentInstead } from './trackingChoice.js'
@@ -133,6 +135,18 @@ export async function executeCommand(command, args, executionContext = {}) {
     return commentInstead(run, proposalPlaces(command, args || {}))
   }
   return result
+}
+
+/** 当前 Word / WPS 文字文档里此刻的修订数；读不出，或 3 秒没有回音，回 null（dev-board#2851） */
+export async function countTrackedChanges() {
+  if (hostFamily() === 'wps') return countWpsTrackedChanges()
+  let timer
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, 3000, null) })
+  try {
+    return await Promise.race([countOfficeTrackedChanges(), late])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** 能原样变成批注的文字改动；其余命令（格式、表格等）回空，由模型自己写建议 */
