@@ -970,7 +970,7 @@ public class ChatModelFactory {
      * is unchanged.
      */
     public ChatLanguageModel getFeedbackTriageModel(String modelId) {
-        if (intlPlatform() && !platformConnection().apiKey().startsWith("awdai_"))
+        if (intlPlatform() && !platformConnection(resolveEffectiveModelId(modelId)).apiKey().startsWith("awdai_"))
             requireIntlRouting(resolveEffectiveModelId(modelId), aiModelProperties.getOpenRouter().getBaseUrl());
         ResolvedTarget target = resolveTarget(modelId, true);
         if (target.channel() != AiModelProperties.Provider.OPENROUTER) return getChatModel(modelId);
