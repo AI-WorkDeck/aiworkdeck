@@ -1164,4 +1164,9 @@ export default {
   "noEditorHow": "Si vous n’avez jamais installé l’éditeur du navigateur, installez-le avec le guide ci-dessous, ou téléchargez l’application de bureau pour modifier vos documents. Si vous l’avez installé, rechargez cette page et réessayez.",
   "noEditorDownload": "Télécharger l’application de bureau",
   "noEditorGuide": "Guide d’installation",
+  formatReadOnly: {
+    embedded: "Ce fichier contient un fichier incorporé qui ne peut pas être conservé lors de l’enregistrement ici. Vous pouvez le lire ici et le modifier dans Word ou Excel.",
+    macros: "Ce fichier contient des macros. Vous pouvez le lire ici, mais pas l’enregistrer. Pour le modifier, ouvrez-le dans Word, Excel ou PowerPoint.",
+    other: "Ce format est accessible ici en lecture seule, sans enregistrement. Pour le modifier, utilisez d’abord Office ou WPS pour l’enregistrer au format .docx, .xlsx ou .pptx.",
+  },
 }

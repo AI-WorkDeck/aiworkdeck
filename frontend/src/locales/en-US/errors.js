@@ -20,6 +20,7 @@ export default {
   "balanceLowTurn": "Your AI credit ran out partway through this turn. The step that hit the limit wasn't charged; the steps before it are in this turn's cost below. Top up in Settings → Account & balance.",
   "balanceTooLowForRequest": "Your AI balance is too low for this request; it wasn't charged. Top up in Settings → Account & balance.",
   "platformCreditsUnavailable": "The AI service can't take requests right now because of a problem on our side. It isn't your balance, and nothing was charged. Please try again later.",
+  "modelNotConfigured": "This server has no AI model configured yet, so retrying will not help. Ask the server administrator to set the OPENROUTER_API_KEY environment variable (your own OpenRouter API key) and restart the backend, then send this message again.",
   "rateLimited": "Too many requests right now, so the model service is throttling. Wait a minute and try again.",
   "modelUnavailable": "The selected model is unavailable right now. Try again later, or pick another model below the message box.",
   "modelKeyInvalid": "The model provider rejected the key this computer still uses from an older setup. Sign in to your AI WorkDeck account to use the official AI channel instead.",

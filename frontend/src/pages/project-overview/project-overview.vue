@@ -791,6 +791,7 @@
             v-show="leftPaneKey === 'files'"
             ref="fileTree"
             enable-tag-view
+            built-in-pdf-export
             :project-id="projectId"
             :watch-local-files="canWatchLocalProjectFiles"
             :selection-mode="fileBatchMode"
