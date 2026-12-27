@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "O conteúdo desta solicitação será enviado à IA oficial; válido apenas para esta vez",
   officialImageSwitchLabel: "Trocar conta",
   officialImageSwitchDesc: "Abre as Configurações para você escolher; nada muda agora",
-  officialImagePermitInvalid: "Esta permissão única para a IA oficial não é mais válida. Inicie novamente.",
+  officialImagePermitInvalid: "Esta permissão única para a IA oficial não é mais válida. Nada foi gerado e nada foi cobrado. Inicie novamente.",
   officialImageConsentDeclined: "Você não concordou, então nada foi gerado desta vez e nada foi cobrado.",
 }

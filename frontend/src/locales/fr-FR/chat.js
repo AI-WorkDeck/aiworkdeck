@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "Le contenu de cette demande sera envoyé à l’IA officielle ; valable uniquement cette fois-ci",
   officialImageSwitchLabel: "Changer de compte",
   officialImageSwitchDesc: "Ouvre les Paramètres pour vous laisser choisir ; rien n’est modifié pour l’instant",
-  officialImagePermitInvalid: "Cette autorisation ponctuelle pour l’IA officielle n’est plus valide. Veuillez relancer la génération.",
+  officialImagePermitInvalid: "Cette autorisation ponctuelle pour l’IA officielle n’est plus valide. Rien n’a été généré et rien n’a été facturé. Veuillez relancer la génération.",
   officialImageConsentDeclined: "Vous n’avez pas donné votre accord : rien n’a été généré cette fois et rien n’a été facturé.",
 }

@@ -571,6 +571,7 @@ export default {
   "modelConsentUseMainland": "Usa un modello continentale",
   "modelConsentSwitched": "Passaggio a {name}. I contenuti restano nella Cina continentale.",
   "consentCardOutdated": "Il tuo account IA o l’elenco dei modelli è cambiato, quindi non è stato eseguito nulla. Riprova se ti serve ancora.",
+  "consentCheckFailed": "Non è stato possibile verificare il tuo account IA attuale e l’elenco dei modelli, quindi non è stato eseguito nulla. Fai di nuovo clic.",
   "modelConsentOnce": "Viene chiesto una sola volta. Puoi revocarlo nel menu dell’account.",
   "consentWithdraw": "Revoca il consenso"
 }

@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "इस अनुरोध की सामग्री आधिकारिक AI को भेजी जाएगी; केवल इसी एक बार के लिए मान्य",
   officialImageSwitchLabel: "खाता बदलें",
   officialImageSwitchDesc: "चुनने के लिए सेटिंग्स खोलता है; अभी कुछ नहीं बदलेगा",
-  officialImagePermitInvalid: "इस बार की आधिकारिक AI अनुमति अब मान्य नहीं रही। कृपया फिर से शुरू करें।",
+  officialImagePermitInvalid: "इस बार की आधिकारिक AI अनुमति अब मान्य नहीं रही। कुछ नहीं बनाया गया और कोई शुल्क नहीं लगा। कृपया फिर से शुरू करें।",
   officialImageConsentDeclined: "आपने सहमति नहीं दी, इसलिए इस बार कुछ नहीं बनाया गया और कोई शुल्क नहीं लगा।",
 }

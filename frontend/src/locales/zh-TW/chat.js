@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "這次的內容會傳給官方 AI；只對這一次有效",
   officialImageSwitchLabel: "換帳戶",
   officialImageSwitchDesc: "開啟設定，由你來選；現在什麼都不會改",
-  officialImagePermitInvalid: "這次的官方 AI 許可已失效，請重新發起生成。",
+  officialImagePermitInvalid: "這次的官方 AI 許可已失效，沒有產生，也沒有扣費。請重新發起生成。",
   officialImageConsentDeclined: "你沒有同意，所以這次沒有產生，也沒有扣費。",
 }

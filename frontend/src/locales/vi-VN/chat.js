@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "Nội dung yêu cầu lần này sẽ được gửi tới AI chính thức; chỉ có hiệu lực cho lần này",
   officialImageSwitchLabel: "Đổi tài khoản",
   officialImageSwitchDesc: "Mở Cài đặt để bạn tự chọn; hiện tại chưa có gì thay đổi",
-  officialImagePermitInvalid: "Giấy phép dùng một lần cho AI chính thức đã hết hiệu lực. Vui lòng tạo lại.",
+  officialImagePermitInvalid: "Giấy phép dùng một lần cho AI chính thức đã hết hiệu lực. Chưa tạo gì và cũng không tính phí. Vui lòng tạo lại.",
   officialImageConsentDeclined: "Bạn chưa đồng ý nên lần này không tạo gì và cũng không tính phí.",
 }

@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "Bu isteğin içeriği resmî AI’ya gönderilir; yalnızca bu sefer için geçerlidir",
   officialImageSwitchLabel: "Hesap değiştir",
   officialImageSwitchDesc: "Seçmeniz için Ayarlar’ı açar; şu anda hiçbir şey değiştirilmez",
-  officialImagePermitInvalid: "Bu tek seferlik resmî AI izni artık geçerli değil. Lütfen yeniden başlatın.",
+  officialImagePermitInvalid: "Bu tek seferlik resmî AI izni artık geçerli değil. Hiçbir şey oluşturulmadı ve ücret alınmadı. Lütfen yeniden başlatın.",
   officialImageConsentDeclined: "Onay vermediğiniz için bu kez hiçbir şey oluşturulmadı ve ücret alınmadı.",
 }

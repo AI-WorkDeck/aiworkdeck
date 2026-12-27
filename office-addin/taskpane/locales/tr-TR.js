@@ -571,6 +571,7 @@ export default {
   "modelConsentUseMainland": "Anakara modeli kullan",
   "modelConsentSwitched": "{name} modeline geçildi. İçerik Çin anakarasında kalır.",
   "consentCardOutdated": "Yapay zekâ hesabınız veya model listesi değişti, bu yüzden hiçbir işlem yapılmadı. Hâlâ gerekiyorsa lütfen tekrar deneyin.",
+  "consentCheckFailed": "Geçerli yapay zekâ hesabınız ve model listesi denetlenemedi, bu yüzden hiçbir işlem yapılmadı. Lütfen tekrar tıklayın.",
   "modelConsentOnce": "Yalnızca bir kez sorulur. Hesap menüsünden geri çekebilirsiniz.",
   "consentWithdraw": "Onayı geri çek"
 }

@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "Der Inhalt dieser Anfrage wird an die offizielle KI gesendet; gilt nur für dieses eine Mal",
   officialImageSwitchLabel: "Konto wechseln",
   officialImageSwitchDesc: "Öffnet die Einstellungen zur Auswahl; jetzt wird noch nichts geändert",
-  officialImagePermitInvalid: "Die einmalige Freigabe für die offizielle KI ist nicht mehr gültig. Bitte starten Sie die Erstellung erneut.",
+  officialImagePermitInvalid: "Die einmalige Freigabe für die offizielle KI ist nicht mehr gültig. Es wurde nichts erstellt und nichts berechnet. Bitte starten Sie die Erstellung erneut.",
   officialImageConsentDeclined: "Sie haben nicht zugestimmt, daher wurde diesmal nichts erstellt und nichts berechnet.",
 }

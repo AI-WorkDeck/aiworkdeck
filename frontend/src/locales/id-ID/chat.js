@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "Konten permintaan ini akan dikirim ke AI resmi; hanya berlaku untuk kali ini",
   officialImageSwitchLabel: "Ganti akun",
   officialImageSwitchDesc: "Membuka Pengaturan agar Anda memilih sendiri; belum ada yang diubah sekarang",
-  officialImagePermitInvalid: "Izin sekali pakai untuk AI resmi sudah tidak berlaku. Silakan mulai lagi.",
+  officialImagePermitInvalid: "Izin sekali pakai untuk AI resmi sudah tidak berlaku. Tidak ada yang dibuat dan tidak ada biaya. Silakan mulai lagi.",
   officialImageConsentDeclined: "Anda tidak menyetujui, jadi kali ini tidak ada yang dibuat dan tidak ada biaya.",
 }

@@ -571,6 +571,7 @@ export default {
   "modelConsentUseMainland": "Dùng mô hình đại lục",
   "modelConsentSwitched": "Đã chuyển sang {name}. Nội dung ở lại Trung Quốc đại lục.",
   "consentCardOutdated": "Tài khoản AI hoặc danh sách mô hình của bạn đã thay đổi nên chưa thực hiện gì. Vui lòng thử lại nếu bạn vẫn cần.",
+  "consentCheckFailed": "Không kiểm tra được tài khoản AI hiện tại và danh sách mô hình nên chưa thực hiện gì. Vui lòng nhấp lại.",
   "modelConsentOnce": "Chỉ hỏi một lần. Có thể rút lại trong menu tài khoản.",
   "consentWithdraw": "Rút lại sự đồng ý"
 }

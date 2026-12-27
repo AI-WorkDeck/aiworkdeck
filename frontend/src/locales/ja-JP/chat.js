@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "今回の内容が公式 AI に送信されます。今回 1 回のみ有効です",
   officialImageSwitchLabel: "アカウントを切り替える",
   officialImageSwitchDesc: "設定を開いて自分で選びます。今はまだ何も変更されません",
-  officialImagePermitInvalid: "今回の公式 AI 許可は無効になりました。もう一度生成を開始してください。",
+  officialImagePermitInvalid: "今回の公式 AI 許可は無効になりました。生成されず、料金もかかっていません。もう一度生成を開始してください。",
   officialImageConsentDeclined: "同意されなかったため、今回は生成されず、料金もかかっていません。",
 }

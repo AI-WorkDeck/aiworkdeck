@@ -571,6 +571,7 @@ export default {
   "modelConsentUseMainland": "Gunakan model daratan",
   "modelConsentSwitched": "Beralih ke {name}. Konten tetap di Tiongkok daratan.",
   "consentCardOutdated": "Akun AI atau daftar model Anda telah berubah, jadi tidak ada yang dijalankan. Silakan coba lagi jika masih diperlukan.",
+  "consentCheckFailed": "Akun AI Anda saat ini dan daftar model tidak dapat diperiksa, jadi tidak ada yang dijalankan. Silakan klik lagi.",
   "modelConsentOnce": "Hanya ditanyakan sekali. Dapat ditarik di menu akun.",
   "consentWithdraw": "Tarik persetujuan"
 }

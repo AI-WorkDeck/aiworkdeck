@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "Kandungan permintaan ini akan dihantar ke AI rasmi; sah untuk kali ini sahaja",
   officialImageSwitchLabel: "Tukar akaun",
   officialImageSwitchDesc: "Membuka Tetapan supaya anda pilih sendiri; tiada apa yang diubah sekarang",
-  officialImagePermitInvalid: "Kebenaran sekali guna untuk AI rasmi ini tidak lagi sah. Sila mulakan semula.",
+  officialImagePermitInvalid: "Kebenaran sekali guna untuk AI rasmi ini tidak lagi sah. Tiada apa-apa dijana dan tiada caj dikenakan. Sila mulakan semula.",
   officialImageConsentDeclined: "Anda tidak bersetuju, jadi kali ini tiada apa-apa dijana dan tiada caj dikenakan.",
 }

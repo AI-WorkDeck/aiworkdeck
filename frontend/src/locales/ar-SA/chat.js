@@ -696,6 +696,6 @@ export default {
   officialImageUseOnceDesc: "سيُرسل محتوى هذا الطلب إلى الذكاء الاصطناعي الرسمي؛ صالح لهذه المرة فقط",
   officialImageSwitchLabel: "تبديل الحساب",
   officialImageSwitchDesc: "يفتح الإعدادات لتختار بنفسك؛ لن يتغير شيء الآن",
-  officialImagePermitInvalid: "انتهت صلاحية إذن الذكاء الاصطناعي الرسمي لهذه المرة. يُرجى البدء من جديد.",
+  officialImagePermitInvalid: "انتهت صلاحية إذن الذكاء الاصطناعي الرسمي لهذه المرة. لم يُنشأ أي شيء ولم يُخصم أي مبلغ. يُرجى البدء من جديد.",
   officialImageConsentDeclined: "لم توافق، لذلك لم يُنشأ أي شيء هذه المرة ولم يُخصم أي مبلغ.",
 }

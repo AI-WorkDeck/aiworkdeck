@@ -643,19 +643,28 @@ watch(modelCatalog, () => {
 }, { flush: 'sync' })
 
 /**
- * 点卡片上的按钮时再核对一次：手上的清单可能是换账户之前拉的，所以重新拉；拉不到就用手上的。
- * modelId 是点了之后要换过去的模型，必须还在当前清单里。对不上就只收卡并说明，不换模型、不发话。
+ * 点卡片上的按钮时再核对一次：手上的清单可能是换账户之前拉的，必须拿到这一次拉回来的才放行。
+ * 没拉到、被后一次取代、等的时候连接变了，都不拿旧清单顶：卡片留着，请他再点一次。
+ * modelId 是点了之后要换过去的模型，必须还在新清单里。对不上就只收卡并说明，不换模型、不发话。
  */
+let consentCheck = 0
 async function consentStillValid(modelId) {
   const card = consentCard
   if (!card) return false
   const settings = { ...ctx.settings }
   const gen = generation
+  const check = ++consentCheck
   const fresh = await loadModels(settings)
-  if (movedOn(gen, settings)) return false
-  if (fresh) modelCatalog.value = fresh
+  // 换了会话，或又点了一次：结果由后一次来说
+  if (gen !== generation || check !== consentCheck) return false
+  if (!fresh || movedOn(gen, settings)) {
+    if (consentCard === card) notice.value = t('consentCheckFailed')
+    return false
+  }
+  if (notice.value === t('consentCheckFailed')) notice.value = ''
+  modelCatalog.value = fresh
   if (consentCard === card) {
-    if (!modelId || modelCatalog.value?.models.some((m) => m.id === modelId)) return true
+    if (!modelId || fresh.models.some((m) => m.id === modelId)) return true
     closeConsent()
   }
   // 等的时候换成了另一张卡：那张卡还等着他看，不说这句

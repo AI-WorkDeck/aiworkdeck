@@ -571,6 +571,7 @@ export default {
   "modelConsentUseMainland": "改用內地模型",
   "modelConsentSwitched": "已改用 {name}，內容留在中國內地。",
   "consentCardOutdated": "AI 帳戶或模型清單已經變了，這次沒有執行。需要的話請重新操作一次。",
+  "consentCheckFailed": "沒能核對目前的 AI 帳戶和模型清單，這次沒有執行。請再點一次。",
   "modelConsentOnce": "只問這一次，可在帳戶選單中撤回。",
   "consentWithdraw": "撤回同意"
 }
