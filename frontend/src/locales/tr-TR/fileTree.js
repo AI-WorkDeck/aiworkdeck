@@ -26,6 +26,7 @@ export default {
   "clientAccessRevoked": "Dosya artık dahili",
   "clientAccessFailed": "Dosya erişimi güncellenemedi. Lütfen tekrar deneyin.",
   "aiAccessRefusal": "Bu dosya yapay zekâya gösterilmeyecek şekilde ayarlandı. Sansürlenmiş kopyayı kullanın veya ayarı dosyadan değiştirin.",
+  "aiAccessChatNotice": "{name} yapay zekâya gösterilmeyecek şekilde ayarlandı ve ona verilmedi. Sansürlenmiş kopyayı kullanın veya ayarı dosyadan değiştirin.",
   "aiAccessHiddenName": "Yapay zekâya gösterilmeyen bir dosya ({id})",
   "hardDeleteTitle": "Kalıcı olarak sil",
   "softDeleteTitle": "Geri Dönüşüm Kutusuna taşı",

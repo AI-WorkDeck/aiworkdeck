@@ -26,6 +26,7 @@ export default {
   "clientAccessRevoked": "Il file è ora interno",
   "clientAccessFailed": "Impossibile aggiornare l'accesso al file. Riprova.",
   "aiAccessRefusal": "Questo file è impostato per non essere mostrato all'IA. Usa la copia oscurata o modifica l'impostazione sul file.",
+  "aiAccessChatNotice": "{name} è impostato per non essere mostrato all'IA e non le è stato fornito. Usa la copia oscurata o modifica l'impostazione sul file.",
   "aiAccessHiddenName": "Un file non mostrato all'IA ({id})",
   "hardDeleteTitle": "Elimina definitivamente",
   "softDeleteTitle": "Sposta nel Cestino",

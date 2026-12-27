@@ -126,12 +126,12 @@ test('插件看到的证据链接：不带来自它的引文、章节和位置',
 })
 
 test('20 个语种都有这几句，对话里的提示走自己的那一句', () => {
-  assert.match(read('components/ChatInterface.vue'), /case 'ai_blocked': return t\('chat\.contextNoticeAiBlocked', \{ name \}\)/)
+  assert.match(read('components/ChatInterface.vue'), /case 'ai_blocked': return t\('fileTree\.aiAccessChatNotice', \{ name \}\)/)
   const locales = readdirSync(new URL('../../src/locales/', import.meta.url)).filter(name => /^[a-z]{2}-[A-Z]{2}$/.test(name))
   assert.equal(locales.length, 20)
   for (const locale of locales) {
-    assert.match(read(`locales/${locale}/chat.js`), /contextNoticeAiBlocked"?: ".*\{name\}/, locale)
     assert.match(read(`locales/${locale}/fileTree.js`), /aiAccessRefusal"?: "/, locale)
+    assert.match(read(`locales/${locale}/fileTree.js`), /aiAccessChatNotice"?: ".*\{name\}/, locale)
     assert.match(read(`locales/${locale}/fileTree.js`), /aiAccessHiddenName"?: ".*\{id\}/, locale)
   }
 })

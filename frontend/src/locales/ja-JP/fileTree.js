@@ -26,6 +26,7 @@ export default {
   "clientAccessRevoked": "ファイルは内部に設定されました",
   "clientAccessFailed": "ファイルへのアクセス権を更新できませんでした。もう一度お試しください。",
   "aiAccessRefusal": "このファイルは「AIに見せない」設定です。マスキング済みのファイルを使うか、ファイルの設定を戻してください。",
+  "aiAccessChatNotice": "{name} は「AIに見せない」設定のため、AIには渡していません。マスキング済みのファイルを使うか、ファイルの設定を戻してください。",
   "aiAccessHiddenName": "AIに見せないファイル（{id}）",
   "hardDeleteTitle": "完全に削除",
   "softDeleteTitle": "ごみ箱へ移動",

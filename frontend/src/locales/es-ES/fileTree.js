@@ -26,6 +26,7 @@ export default {
   "clientAccessRevoked": "El archivo ahora es interno",
   "clientAccessFailed": "No se pudo actualizar el acceso al archivo. Inténtelo de nuevo.",
   "aiAccessRefusal": "Este archivo está configurado para no mostrarse a la IA. Use la copia anonimizada o cambie el ajuste en el archivo.",
+  "aiAccessChatNotice": "{name} está configurado para no mostrarse a la IA y no se le ha entregado. Use la copia anonimizada o cambie el ajuste en el archivo.",
   "aiAccessHiddenName": "Un archivo no visible para la IA ({id})",
   "hardDeleteTitle": "Eliminar permanentemente",
   "softDeleteTitle": "Mover a la papelera de reciclaje",

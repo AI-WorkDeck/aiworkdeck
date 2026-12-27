@@ -26,6 +26,7 @@ export default {
   "clientAccessRevoked": "File sekarang internal",
   "clientAccessFailed": "Tidak dapat memperbarui akses file. Silakan coba lagi.",
   "aiAccessRefusal": "File ini diatur agar tidak ditampilkan ke AI. Gunakan salinan yang tersensor, atau ubah pengaturannya pada file.",
+  "aiAccessChatNotice": "{name} diatur agar tidak ditampilkan ke AI dan tidak diberikan ke AI. Gunakan salinan yang tersensor, atau ubah pengaturannya pada file.",
   "aiAccessHiddenName": "File yang tidak ditampilkan ke AI ({id})",
   "hardDeleteTitle": "Hapus Permanen",
   "softDeleteTitle": "Pindahkan ke Recycle Bin",

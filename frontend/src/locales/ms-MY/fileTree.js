@@ -26,6 +26,7 @@ export default {
   "clientAccessRevoked": "Fail kini dalaman",
   "clientAccessFailed": "Tidak dapat mengemas kini akses fail. Sila cuba lagi.",
   "aiAccessRefusal": "Fail ini ditetapkan supaya tidak ditunjukkan kepada AI. Gunakan salinan yang disunting, atau ubah tetapan pada fail.",
+  "aiAccessChatNotice": "{name} ditetapkan supaya tidak ditunjukkan kepada AI dan tidak diberikan kepada AI. Gunakan salinan yang disunting, atau ubah tetapan pada fail.",
   "aiAccessHiddenName": "Fail yang tidak ditunjukkan kepada AI ({id})",
   "hardDeleteTitle": "Padam Secara Kekal",
   "softDeleteTitle": "Alih ke Tong Kitar Semula",

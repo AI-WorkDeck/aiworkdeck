@@ -434,7 +434,6 @@ export default {
   "contextNoticeImageLimit": "{name} tanınan metin (OCR) olarak işlendi: tur başına en fazla {max} görsel doğrudan gönderilir.",
   "contextNoticeImageTooLarge": "{name} tanınan metin (OCR) olarak işlendi: görsel boyut sınırını aşıyor.",
   "contextNoticeUnreadable": "{name} içinde çıkarılabilir metin yok; bu yüzden yapay zekâ içeriğini okuyamıyor.",
-  "contextNoticeAiBlocked": "{name} yapay zekâya gösterilmeyecek şekilde ayarlandı ve ona verilmedi. Sansürlenmiş kopyayı kullanın veya ayarı dosyadan değiştirin.",
   "contextNoticeSensitiveMappingNotApplied": "Projenin eşleme listesindeki özel terimler geri yükleme şifresi gerektirir, bu yüzden AI ile sansürleme bunları uygulamadı. Bunları kimliksizleştirme panelinde işleyin.",
   "contextNoticeBudgetExhausted": "{name} gövdesi bu tura giremedi: ek gövdeleri toplamda {max} karakterle sınırlıdır (yapay zekâ yine de talep üzerine açabilir).",
   "contextNoticeOverflow": "Bu tur modelin bağlam penceresini aşıyor ve daha fazla sıkıştırılamıyor. Bazı ekleri kaldırın veya yeni bir sohbet başlatıp yeniden deneyin.",

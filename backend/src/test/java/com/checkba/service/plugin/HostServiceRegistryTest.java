@@ -222,6 +222,35 @@ class HostServiceRegistryTest {
         }
     }
 
+    /** An original kept from the AI can be redacted, but not with a narrower choice, and its text does not come back (dev-board#2801). */
+    @Test
+    void redactingAnOriginalKeptFromTheAiCannotBeNarrowed() {
+        var controller = mock(com.checkba.controller.SensitiveController.class);
+        doReturn(org.springframework.http.ResponseEntity.ok(Map.of("counts", Map.of("PHONE", 1), "warnings", List.of(), "text", "青禾示例有限公司")))
+                .when(controller).executeAs(any(), eq(7L), any());
+        var reg = withSensitive(controller);
+        var access = mock(com.checkba.service.ProjectFileAccessService.class);
+        when(access.aiRefusal(3L)).thenReturn("kept");
+        reg.setFileAccess(access);
+        var captor = org.mockito.ArgumentCaptor.forClass(com.checkba.controller.SensitiveController.Request.class);
+        for (Map<String, Object> narrow : List.<Map<String, Object>>of(
+                Map.of("fileId", 3, "strategies", List.of("PHONE"), "excludedTerms", List.of("青禾示例有限公司")),
+                Map.of("fileId", 3, "customTerms", List.of("张三")))) {
+            for (String op : List.of("redact", "preview")) {
+                String out = reg.invoke("sensitive", op, 7L, null, narrow);
+                assertFalse(out.contains("青禾"), out);
+                assertTrue(out.contains("PHONE"), "the counts still come back");
+                verify(controller, org.mockito.Mockito.atLeastOnce()).executeAs(captor.capture(), eq(7L), any());
+                assertTrue(captor.getValue().strategies().containsAll(HostServiceRegistry.SENSITIVE_DEFAULT_STRATEGIES));
+                assertNull(captor.getValue().excludedTerms());
+            }
+        }
+        // any other file: the caller's choice stands
+        assertTrue(reg.invoke("sensitive", "preview", 7L, null, Map.of("fileId", 4, "strategies", List.of("PHONE"))).contains("青禾"));
+        verify(controller, org.mockito.Mockito.atLeastOnce()).executeAs(captor.capture(), eq(7L), any());
+        assertEquals(List.of("PHONE"), captor.getValue().strategies());
+    }
+
     @Test
     void sensitiveFailureIsMarkedNotRetryable() {
         var controller = mock(com.checkba.controller.SensitiveController.class);

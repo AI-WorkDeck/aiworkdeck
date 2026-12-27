@@ -121,6 +121,13 @@ public class HostServiceRegistry {
         this.worklog = worklog;
     }
 
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void setFileAccess(com.checkba.service.ProjectFileAccessService fileAccess) {
+        this.fileAccess = fileAccess;
+    }
+
     private com.checkba.service.assistant.AssistantChatPolicy assistantChatPolicy;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -298,8 +305,18 @@ public class HostServiceRegistry {
         if ((strategies == null || strategies.isEmpty()) && (customTerms == null || customTerms.isEmpty())) {
             strategies = SENSITIVE_DEFAULT_STRATEGIES; // 与脱敏面板默认勾选一致
         }
+        List<String> excludedTerms = strings(a.get("excludedTerms"));
+        // An original kept from the AI can still be redacted, but the caller cannot narrow what is hidden or read
+        // the text around it: "phone numbers only" would hand over the parties' names (dev-board#2801).
+        boolean kept = fileAccess != null && fileAccess.aiRefusal(fileId) != null;
+        if (kept) {
+            var all = new java.util.LinkedHashSet<>(SENSITIVE_DEFAULT_STRATEGIES);
+            if (strategies != null) all.addAll(strategies);
+            strategies = List.copyOf(all);
+            excludedTerms = null;
+        }
         var request = new SensitiveController.Request(fileId, strategies, "MASK",
-                customTerms, strings(a.get("excludedTerms")), null, null);
+                customTerms, excludedTerms, null, null);
         ResponseEntity<?> response = controller.executeAs(request, call.userId(), action);
         Object body = response.getBody();
         if (!response.getStatusCode().is2xxSuccessful()) {
@@ -313,6 +330,7 @@ public class HostServiceRegistry {
             Map<String, Object> preview = new LinkedHashMap<>();
             map.forEach((k, v) -> preview.put(String.valueOf(k), v));
             preview.remove("suspectItems"); // for the panel only
+            if (kept) preview.remove("text");
             if (termsSkipped) noteMappingTermsSkipped(preview);
             return preview;
         }

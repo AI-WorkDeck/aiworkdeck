@@ -434,7 +434,6 @@ export default {
   "contextNoticeImageLimit": "{name} diproses sebagai teks hasil pengenalan (OCR): maksimal {max} gambar dikirim langsung per giliran.",
   "contextNoticeImageTooLarge": "{name} diproses sebagai teks hasil pengenalan (OCR): gambar melebihi batas ukuran.",
   "contextNoticeUnreadable": "{name} tidak memiliki teks yang dapat diekstrak, sehingga AI tidak dapat membaca isinya.",
-  "contextNoticeAiBlocked": "{name} diatur agar tidak ditampilkan ke AI dan tidak diberikan ke AI. Gunakan salinan yang tersensor, atau ubah pengaturannya pada file.",
   "contextNoticeSensitiveMappingNotApplied": "Istilah kustom di daftar pemetaan proyek memerlukan kata sandi pemulihan, sehingga redaksi AI tidak menerapkannya. Tangani di panel de-identifikasi.",
   "contextNoticeBudgetExhausted": "Isi {name} tidak dimasukkan ke giliran ini: isi lampiran dibatasi total {max} karakter (AI masih dapat membukanya saat diperlukan).",
   "contextNoticeOverflow": "Giliran ini melebihi jendela konteks model dan tidak dapat dipadatkan lagi. Hapus beberapa lampiran, atau mulai percakapan baru, lalu coba lagi.",

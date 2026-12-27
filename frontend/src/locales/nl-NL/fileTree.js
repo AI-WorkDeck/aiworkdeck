@@ -26,6 +26,7 @@ export default {
   "clientAccessRevoked": "Het bestand is nu intern",
   "clientAccessFailed": "Kan de toegang tot het bestand niet bijwerken. Probeer het opnieuw.",
   "aiAccessRefusal": "Dit bestand is ingesteld als niet voor de AI. Gebruik de geanonimiseerde kopie of wijzig de instelling bij het bestand.",
+  "aiAccessChatNotice": "{name} is ingesteld als niet voor de AI en is niet aan de AI gegeven. Gebruik de geanonimiseerde kopie of wijzig de instelling bij het bestand.",
   "aiAccessHiddenName": "Een bestand dat niet voor de AI is ({id})",
   "hardDeleteTitle": "Permanent verwijderen",
   "softDeleteTitle": "Verplaatsen naar prullenbak",
