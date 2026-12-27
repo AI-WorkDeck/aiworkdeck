@@ -574,6 +574,7 @@ for (const [host, make] of [['Word', (n) => word(n, '付款。', 'yes')], ['WPS'
     const none = await told(0)
     assert.match(none, /no tracked changes are left in the main text/)
     assert.doesNotMatch(none, /still there|must stay as they are/)
+    assert.match(none, /edits made earlier in this conversation.*can still be accepted or rejected/, '前面自己改的那处，痕迹也没了')
     const unknown = await told('fails')
     assert.match(unknown, /could not read how many tracked changes/)
     assert.doesNotMatch(unknown, /still there|no tracked changes are left/)
