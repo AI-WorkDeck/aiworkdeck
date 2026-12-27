@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "Phá sản & Tái cấu trúc",
   "matterTypeOtherLegal": "Vụ việc pháp lý khác",
   "matterTypeNonLegal": "Vụ việc phi pháp lý",
+  quitErrors: {
+    saveFailedProfile: 'Không thể lưu thông tin vụ việc. Ứng dụng vẫn đang mở; hãy kiểm tra thông tin vụ việc trong Tổng quan Dự án và thử lại.',
+    saveFailedBoth: 'Không thể lưu một số tài liệu và thông tin vụ việc. Ứng dụng vẫn đang mở; hãy kiểm tra tài liệu và thông tin vụ việc rồi thử lại.',
+  },
   dailyDigest: {
     todayAndOverdue: 'Tất cả dự án · Đến hạn hôm nay: {count}, quá hạn: {overdue}',
     todayOnly: 'Tất cả dự án · Đến hạn hôm nay: {count}',

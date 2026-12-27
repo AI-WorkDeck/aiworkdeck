@@ -21,9 +21,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -41,13 +46,21 @@ import static org.mockito.Mockito.*;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:ai-assistant-files-exclusion;MODE=PostgreSQL;"
                 + "DATABASE_TO_LOWER=TRUE;NON_KEYWORDS=VALUE;DB_CLOSE_DELAY=-1",
-        // search_project_files skips any path containing /target/, so this storage root must live elsewhere
-        "storage.local.root-path=${java.io.tmpdir}/awd-test-storage-ai-assistant-files",
         "security.license.dir=target/test-license-ai-assistant-files",
         "security.local-mode=true"
 })
 @ActiveProfiles("desktop")
 class AiAssistantFilesExclusionTest {
+
+    /**
+     * search_project_files skips any path containing /target/, so this storage root must live elsewhere. A new folder
+     * each run: the database starts empty, so files left by an earlier run would hold the names used here.
+     */
+    @DynamicPropertySource
+    static void storageRoot(DynamicPropertyRegistry registry) throws IOException {
+        Path root = Files.createTempDirectory("awd-test-storage-ai-assistant-files");
+        registry.add("storage.local.root-path", root::toString);
+    }
 
     private static final String MARK = "zebrastrategy";
     private static final Long CLIENT = 4_202L;

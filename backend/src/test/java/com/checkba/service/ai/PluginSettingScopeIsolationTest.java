@@ -4,7 +4,6 @@ package com.checkba.service.ai;
 
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.SystemSettingService;
-import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,7 +34,7 @@ class PluginSettingScopeIsolationTest {
                 """);
         plugins = new PluginService(settings, root.toString()); plugins.init();
         assertEquals(4, plugins.getPlugin("qa-plugin").getSettings().size());
-        service = new PluginContributionService(plugins, settings, mock(ProjectFileService.class), mock(StorageServiceFactory.class));
+        service = new PluginContributionService(plugins, settings, mock(ProjectFileService.class));
     }
     private Object value(String key, Long user, Long project) {
         return service.settingsView("qa-plugin", user, project).stream().filter(row -> key.equals(row.get("key"))).findFirst().orElseThrow().get("value");

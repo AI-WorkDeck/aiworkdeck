@@ -27,14 +27,22 @@
  *                                       也可以是这类表的数组（加上 _drawioRefs）
  * @returns {Promise<{flushed: number, failed: number}>}
  */
-export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000 } = {}) {
+// final: the editors are about to go (leaving the workbench, logging out, quitting); a PPT text still being edited is
+// ended so its text is saved (LibreOfficeEditor.settleEngineInput).
+// A clean editor waiting to reload the file from disk (version restore, checkpoint) has nothing of its own to save;
+// its flushSave answers false by design. Same exemption as before #2657.
+export function reloadPendingClean(inst) {
+  return !!(inst && inst._pendingReload && !inst.dirty && !inst.saving)
+}
+
+export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 10000, final = false } = {}) {
   const textLike = () => [].concat(plainTextRefs || []).flatMap(refs => Object.values(refs || {}))
   let flushed = 0
   const failed = new Set()
 
   const attempt = async (inst) => {
     try {
-      const saved = await inst.flushSave({ timeoutMs })
+      const saved = await inst.flushSave({ timeoutMs, final })
       if (saved === false || inst.dirty || inst.saving) failed.add(inst)
       else flushed++
     } catch (e) {
@@ -43,9 +51,11 @@ export async function flushDirtyEditors(libreRefs, plainTextRefs, { timeoutMs = 
     }
   }
 
+  // Office editors are flushed even when they look clean: a change the engine has made but not yet reported here
+  // (a click that commits Excel or PPT typing just before quitting) is picked up by flushSave's round trip (#2657).
   for (const inst of Object.values(libreRefs || {})) {
-    if (inst && inst.ready && !inst.docLoadFailed && inst.file && (inst.dirty || inst.saving)
-        && typeof inst.flushSave === 'function') {
+    if (inst && inst.ready && !inst.docLoadFailed && inst.file && typeof inst.flushSave === 'function'
+        && !reloadPendingClean(inst)) {
       await attempt(inst)
     }
   }

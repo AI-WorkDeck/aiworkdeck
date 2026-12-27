@@ -143,5 +143,41 @@ test('drop 两个落点都经 commitTabDrop 把 copy 传给 moveTabTo', () => {
 test('跨窗格移动前先落盘：源侧编辑器实例会被卸掉，从 beforeUnmount 保存已经太晚', () => {
   assert.match(SRC, /flushTabBeforePaneMove/, '缺少移动前的落盘闸')
   assert.match(SRC, /await this\.flushTabBeforePaneMove\(payload\.fileId, payload\.fromPane\)/)
-  assert.match(SRC, /inst\.flushSave\(\{ timeoutMs: 10000 \}\)/, 'Libre 实例要按 closeFile 同一口径 flush')
+})
+
+function makeMoveVm(inst) {
+  const file = { id: 7 }
+  const vm = {
+    leftFiles: [file], rightFiles: [],
+    _libreRefs: { 'left:7': inst },
+    useLibreEditor: () => true,
+    isPlainTextFile: () => false,
+  }
+  vm.flushTabBeforePaneMove = methods.flushTabBeforePaneMove.bind(vm)
+  return vm
+}
+
+test('搬走看似干净的 Office 编辑器也先 final flush：PPT 文字编辑态、未排空的按键要先收起（dev-board#2657）', async () => {
+  const calls = []
+  const inst = { ready: true, docLoadFailed: false, file: { id: 7 }, dirty: false, saving: false,
+    flushSave: async (opts) => { calls.push(opts); return true } }
+  const vm = makeMoveVm(inst)
+  assert.equal(await vm.flushTabBeforePaneMove(7, 'left'), true)
+  assert.equal(calls.length, 1, '干净实例也要 flush')
+  assert.equal(calls[0].final, true)
+  assert.equal(calls[0].timeoutMs, 10000)
+})
+
+test('搬走时 final flush 失败就不搬', async () => {
+  const inst = { ready: true, docLoadFailed: false, file: { id: 7 }, dirty: false, saving: false,
+    flushSave: async () => false }
+  assert.equal(await makeMoveVm(inst).flushTabBeforePaneMove(7, 'left'), false)
+})
+
+test('等着从磁盘重载的干净实例没有自己的改动：不 flush，照常搬', async () => {
+  const calls = []
+  const inst = { ready: true, docLoadFailed: false, file: { id: 7 }, dirty: false, saving: false,
+    _pendingReload: true, flushSave: async (opts) => { calls.push(opts); return false } }
+  assert.equal(await makeMoveVm(inst).flushTabBeforePaneMove(7, 'left'), true)
+  assert.equal(calls.length, 0)
 })

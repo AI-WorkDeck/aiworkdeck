@@ -39,7 +39,7 @@ export default {
   "signInRequiredNotice": "เชื่อมต่อบัญชี AI WorkDeck เพื่อซื้อและซิงค์สิทธิ์ของคุณ",
   "extractSpendTitle": "ยืนยันค่าใช้จ่ายการดึงข้อมูลด้วย AI",
   "extractSpendBody": "{plugin} จะเรียกใช้ AI ประมาณ {calls} ครั้ง ค่าใช้จ่ายโดยประมาณราว {amount} ยอดจริงจะคำนวณเมื่อดำเนินการเสร็จ เริ่มดึงข้อมูลหรือไม่",
-  "extractSpendBodyNoAmount": "{plugin} จะเรียกใช้ AI ประมาณ {calls} ครั้ง ค่าใช้จ่ายจะคำนวณเมื่อดำเนินการเสร็จ เริ่มดึงข้อมูลหรือไม่",
+  "extractSpendBodyNoAmount": "{plugin} จะเรียกใช้ AI ประมาณ {calls} ครั้ง ขณะนี้ประเมินค่าใช้จ่ายไม่ได้ ค่าใช้จ่ายจะคำนวณเมื่อดำเนินการเสร็จ เริ่มดึงข้อมูลหรือไม่",
   "extractSpendOk": "เริ่มดึงข้อมูล",
   "downloadSavedTo": "บันทึกไว้ที่: {path}",
   "downloadFailed": "ไม่ได้บันทึกไฟล์ โปรดลองอีกครั้ง",

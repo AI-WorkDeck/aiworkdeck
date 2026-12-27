@@ -13,6 +13,13 @@
   color: var(--awd-text);
   font-size: var(--awd-font-size-body);
   line-height: var(--awd-line-height-ui);
+  transition: background-color var(--awd-motion-fast);
+
+  /* 拖着文件停在上面：整列亮起来。描边画在里侧，跟着可见范围走，不随内容滚动 */
+  &.is-dropping {
+    background: var(--awd-accent-wash);
+    box-shadow: inset 0 0 0 var(--awd-focus-width) var(--awd-accent);
+  }
 }
 
 .next-column {
@@ -144,6 +151,7 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
+  white-space: pre-line; /* 下一步里自己换的行照着显示，超过三行再省略 */
   overflow-wrap: anywhere;
 }
 
@@ -497,6 +505,7 @@
   .next-row.is-revealed > * { animation: none; }
   .next-undo-enter-active,
   .next-undo-leave-active,
+  .project-next-pane,
   .next-btn,
   .next-drop,
   .next-row::before,

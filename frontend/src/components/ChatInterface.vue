@@ -490,7 +490,7 @@
                @regenerate="openRegenerateDialog(index)"
                @retry-failed="retryFailedTurn(index)"
                @continue-answer="continueAnswer(msg)"
-               @consent-accepted="retryAfterConsent(index)"
+               @consent-accepted="retryAfterConsent(index)" @consent-use-mainland="m => { switchToMainland(m); retryAfterConsent(index) }"
                @stop-generation="handleAbort"
                @reading-interaction="followLatest = false"
              />
@@ -601,6 +601,7 @@
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
+          <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card centered-style" :class="{ 'is-drop-target': dragActive }">
                <!-- Image Thumbnails Preview (top-left) -->
                <view v-if="pastedImages.length > 0" class="input-images-preview">
@@ -867,6 +868,7 @@
             <text>{{ $t(modelsState === 'signin' ? 'chat.modelsUnavailableSignin' : 'chat.modelsUnavailableFailed') }}</text>
             <component :is="'button'" type="button" class="models-unavailable-action" @click="modelsState === 'signin' ? signInForModels() : refreshChangedAiState()">{{ modelsState === 'signin' ? $t('welcome.signIn') : $t('common.retry') }}</component>
           </view>
+          <CrossBorderConsentCard v-if="pendingModel" :key="pendingModel.id" class="composer-consent" can-switch :model-name="pendingModel.name" @accepted="usePendingModel" @use-mainland="switchToMainland" />
           <view class="input-card" :class="{ 'is-drop-target': dragActive }">
            <!-- Image Thumbnails Preview (top-left) -->
            <view v-if="pastedImages.length > 0" class="input-images-preview">
@@ -1098,6 +1100,7 @@ import AgentInbox from './AgentInbox.vue'
 import NowDoingStrip from './AgentMessage/NowDoingStrip.vue'
 import { useAgentStream } from '@/composables/useAgentStream.js'
 import { formatUndoFiles, isEmptyFailedTurn, needsServerRollback, shouldOfferRunUndo, undoResultView } from '@/utils/agentRunControl.js'
+import { announceAiChangesWithdrawn } from '@/utils/aiChangesWithdrawn.js'
 import { setGlobalOverlay } from '@/utils/overlayState.js'
 import { useBuiltinWorkflows, notifyBuiltinWorkflowsChanged } from '@/composables/useBuiltinWorkflows.js'
 import { ref, reactive, watch, onMounted, onBeforeUnmount, nextTick, getCurrentInstance, computed, inject } from 'vue'
@@ -1111,6 +1114,8 @@ import { captureDroppedFiles, importDroppedFile, isPreImportReadError, savedUnde
 import ChatSuggestionControl from './ChatSuggestionControl.vue'
 import { useChatSuggestions } from '@/composables/useChatSuggestions.js'
 import ChatMoreMenu from './chat/ChatMoreMenu.vue'
+import CrossBorderConsentCard from './account/CrossBorderConsentCard.vue'
+import { mayLeaveMainland, processingGroups } from '@/utils/modelProcessing.js'
 import ReviewTaskCard from './chat/ReviewTaskCard.vue'
 import ReviewResultCard from './chat/ReviewResultCard.vue'
 import BatchScopeCard from './chat/BatchScopeCard.vue'
@@ -1120,7 +1125,7 @@ import ReviewExportDialog from './chat/ReviewExportDialog.vue'
 import { parseDecisions, countEdits, formatDuration, adoptPrompt, clientText, exportNames } from '@/utils/reviewResult.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
 import { batchCopyFiles, renameFile, getFileText, cleanCopyFile } from '@/services/api.js'
-import { extractParties, guessOurParty, reviewOutputName, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
+import { extractParties, guessOurParty, reviewOutputName, renameToFreeVersion, isReviewableDoc, buildReviewPrompt, partyOptionLabel } from '@/utils/reviewTask.js'
 import { createDecisionAssistState, decisionAssistPreferenceKey, decisionAssistUser } from '@/utils/decisionAssistPreference.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
 import { applyPptResult } from '@/utils/pptGenerationResult.js'
@@ -1129,7 +1134,7 @@ import { ICONS } from '@/config/icons.js'
 import OcrRoutingCard from '@/components/OcrRoutingCard.vue'
 import OcrConsentCard from '@/components/OcrConsentCard.vue'
 import { createOcrRoutingHandler } from '@/composables/useOcrRouting.js'
-import { chooseOcrRouting, cancelOcrRouting, chooseOcrConsent } from '@/services/api.js'
+import { chooseOcrRouting, cancelOcrRouting, chooseOcrConsent, getCrossBorderConsent } from '@/services/api.js'
 import OptionalComponentCard from '@/components/OptionalComponentCard.vue'
 import { componentDownloads } from '@/services/componentDownloads.js'
 import { createComponentRequiredHandler, shouldAutoResend } from '@/composables/useComponentRequired.js'
@@ -1172,7 +1177,7 @@ import {
 
 export default {
   name: 'ChatInterface',
-  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
+  components: { OcrRoutingCard, OcrConsentCard, ChatSuggestionControl, ChatMoreMenu, CrossBorderConsentCard, ReviewTaskCard, ReviewResultCard, ReviewExportDialog, BatchScopeCard, FileCheckTable, RootBubble, ChatTurnRail, MentionPicker, BackgroundTaskIndicator, AgentInbox, NowDoingStrip, OptionalComponentCard },
   inject: { openSettingsTab: { default: null }, openFileCheckTab: { default: null } },
   methods: {
     goToMcpManagement() {
@@ -1974,6 +1979,8 @@ export default {
 
     // 按厂商分组；region=INTERNATIONAL 的组排在后面并标注「需国际网络」
     const modelGroups = computed(() => {
+      const byPlace = processingGroups(availableModels.value, t)
+      if (byPlace) return byPlace
       const groups = []
       const index = new Map()
       for (const m of availableModels.value) {
@@ -2041,7 +2048,37 @@ export default {
       uni.showToast({ title: t('chat.modelNoVisionToast'), icon: 'none', duration: 3000 })
     }
 
-    const selectModel = (m) => {
+    /** 选了可能离开内地的模型、又还没同意：先出同意卡，点了才换过去；输入框里写好的话不动 */
+    const pendingModel = ref(null)
+    const usePendingModel = () => {
+      const m = pendingModel.value
+      pendingModel.value = null
+      if (m) useModel(m)
+    }
+    const switchToMainland = (m) => {
+      pendingModel.value = null
+      if (!m) return
+      applyModelSelection(m.id)
+      persistModelId(m.id)
+      uni.showToast({ title: t('chat.modelConsentSwitched', { name: m.name }), icon: 'none', duration: 3000 })
+    }
+    let modelChoice = 0
+    const selectModel = async (m) => {
+      const choice = ++modelChoice
+      pendingModel.value = null
+      if (mayLeaveMainland(m, availableModels.value)) {
+        // 查不到状态就照样出卡：宁可多问一次，后端那道闸也会拦
+        const state = await getCrossBorderConsent().then(r => (r && (r.data || r)) || {}).catch(() => ({}))
+        if (choice !== modelChoice) return   // 等的时候又选了别的
+        if (!state.consentAt) {
+          pendingModel.value = m
+          return
+        }
+      }
+      useModel(m)
+    }
+
+    const useModel = (m) => {
       console.log('Switching model to:', m.name)
       applyModelSelection(m.id)
       persistModelId(m.id)
@@ -2221,7 +2258,12 @@ export default {
       })().finally(() => { aiRefreshPromise = null })
       return aiRefreshPromise
     }
-    const refreshChangedAiState = () => refreshAiState(true)
+    const refreshChangedAiState = () => {
+      // 上一个账户还没定下来的选择作废
+      modelChoice++
+      pendingModel.value = null
+      return refreshAiState(true)
+    }
 
     // All external AI requires an account, including legacy OPENROUTER settings.
     // Only explicit local Ollama can run without an account.
@@ -2589,7 +2631,6 @@ export default {
       const cancelled = () => run !== reviewRunSeq || !reviewTask.open
       reviewTask.busy = true
       reviewTask.error = ''
-      const outputName = reviewTask.outputName
       try {
         if (!(await ensureAiAccount()) || cancelled()) return
         // 树没读到（拿不到所在文件夹）就不复制：不然副本会落到项目根目录
@@ -2613,13 +2654,18 @@ export default {
           if (cancelled()) return
         }
         if (!copy.renamed) {
-          const renamed = await renameFile(props.projectId, copy.id, outputName)
-          copy.name = renamed?.data?.name || renamed?.name || outputName
+          copy.name = await renameToFreeVersion(
+            (name) => renameFile(props.projectId, copy.id, name),
+            reviewTask.outputName,
+            (refused) => reviewOutputName(file.name, [...reviewSiblingNames(file), ...refused], reviewSuffixFor(file.name)),
+            cancelled,
+          )
           copy.renamed = true
           emit('files-imported', { projectId: props.projectId })
           if (cancelled()) return
         }
         const finalName = copy.name
+        reviewTask.outputName = finalName
         emit('open-file', { name: finalName, fileId: copy.id })
         // 没切到副本就不发：否则 AI 会在对方稿上改
         const opened = await waitForActiveTab(copy.id)
@@ -2649,7 +2695,7 @@ export default {
         }
       } catch (e) {
         console.warn('[review-task] start failed', e)
-        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: outputName })
+        if (!cancelled()) reviewTask.error = t('chat.reviewStartFailed', { output: reviewTask.outputName })
       } finally {
         pendingTaskMessage.value = null
         if (run === reviewRunSeq) reviewTask.busy = false
@@ -2799,12 +2845,7 @@ export default {
           const res = await batchCopyFiles(props.projectId, [Number(run.copyId)], folder.id)
           const created = (res?.data?.files || res?.files || [])[0]
           if (!created || created.id == null) throw new Error('copy returned no file')
-          let name = created.name || reviewExport.names.redline
-          if (name !== reviewExport.names.redline) {
-            const renamed = await renameFile(props.projectId, created.id, reviewExport.names.redline)
-            name = renamed?.data?.name || renamed?.name || reviewExport.names.redline
-          }
-          out.push({ id: String(created.id), name })
+          out.push({ id: String(created.id), name: created.name || reviewExport.names.redline })
         }
         if (clean) {
           const res = await cleanCopyFile(props.projectId, run.copyId, folder.id, reviewExport.names.clean)
@@ -3909,6 +3950,7 @@ export default {
             let body = null
             try { body = await response.json() } catch (e) { /* 读不出来按状态码判 */ }
             view = undoResultView(response.status, body, t)
+            if (view.state === 'done' || body?.status === 'partial') announceAiChangesWithdrawn()
           } catch (e) {
             view = { state: 'idle', message: t('chat.undoRunFailed', { error: e.message || String(e) }) }
           }
@@ -4083,6 +4125,7 @@ export default {
               bubble.id = msg.id
               bubble.originClientRequestId = [...built].reverse().find(b => b.role === 'USER')?.clientRequestId || null
               bubble.timestamp = formatTime(msg.createdAt)
+              bubble.amountNote = msg.amountNote || ''
               const recoveredTodos = recoverPlanTodos(bubble.processes)
               if (recoveredTodos !== null) {
                   bubble.planTodos = recoveredTodos
@@ -5836,6 +5879,9 @@ export default {
        currentModelId,
        currentModelName,
        selectModel,
+       pendingModel,
+       usePendingModel,
+       switchToMainland,
        modelGroups,
        modelsState,
        refreshChangedAiState,
@@ -6645,6 +6691,11 @@ export default {
 .models-unavailable-action::after { border: 0; }
 .models-unavailable-action:focus-visible { outline: var(--awd-focus-width, 2px) solid var(--awd-accent-text); outline-offset: 1px; }
 
+.composer-consent {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 8px;
+}
 .input-card {
   background: var(--awd-surface);
   border: 1px solid var(--awd-border);

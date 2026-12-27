@@ -239,6 +239,16 @@ public class GlobalExceptionHandler {
         return ResponseEntity.ok().body(result);
     }
 
+    /** The account has no cloud space at all: same wording as before plus reason NO_CLOUD_SPACE, so clients can say so. */
+    @ExceptionHandler(com.checkba.service.mobile.CloudNoSpaceException.class)
+    public ResponseEntity<Map<String, Object>> handleCloudNoSpace(com.checkba.service.mobile.CloudNoSpaceException e) {
+        Map<String, Object> result = new HashMap<>();
+        result.put("code", 1);
+        result.put("reason", com.checkba.service.mobile.CloudNoSpaceException.REASON);
+        result.put("message", e.getMessage());
+        return ResponseEntity.ok().body(result);
+    }
+
     /** dev-board#1980: a task edit from a stale copy: the usual shape plus reason TASK_CHANGED, so the UI reloads. */
     @ExceptionHandler(com.checkba.service.task.TaskChangedException.class)
     public ResponseEntity<Map<String, Object>> handleTaskChanged(com.checkba.service.task.TaskChangedException e) {
@@ -300,6 +310,26 @@ public class GlobalExceptionHandler {
         return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes current
                 && current.getRequest().getRequestURI() != null
                 && UrlPathHelper.defaultInstance.getPathWithinApplication(current.getRequest()).startsWith("/api/mobile/");
+    }
+
+    /**
+     * Office 转 PDF 时本机没有可用的 LibreOffice（dev-board#2608）。信封与下面的
+     * IllegalArgumentException 完全一致（code=1 + message），只多一个机器可读的 reason，
+     * 前端据此直接改走内置引擎导出，而不是先弹「转 PDF 失败」。message 经 LangText
+     * 会随部署语言变化，前端不能拿它做分支。
+     * 只有「引擎根本起不来」的三种失败带 reason；超时、退出码非零、无产物这类可能是文档本身
+     * 的问题，仍然是普通错误。
+     */
+    @ExceptionHandler(com.checkba.service.LibreOfficePdfConverter.ConversionException.class)
+    public ResponseEntity<Map<String, Object>> handleLibreOfficeConversion(
+            com.checkba.service.LibreOfficePdfConverter.ConversionException e) {
+        ResponseEntity<Map<String, Object>> base = handleIllegalArgumentException(e);
+        Map<String, Object> body = new HashMap<>(base.getBody());
+        switch (e.failure) {
+            case NOT_INSTALLED, NOT_EXECUTABLE, START_FAILED -> body.put("reason", "libreoffice_unavailable");
+            default -> { }
+        }
+        return ResponseEntity.ok().body(body);
     }
 
     /** 日志用：请求方法与路径模板（/api/files/{fileId}）。原始路径与查询串可能带文件名，不写；没匹配到控制器就是 "-"。 */

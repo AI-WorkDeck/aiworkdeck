@@ -62,7 +62,7 @@ class TabularColumnAuthoringServiceTest {
         when(extractionRunService.aiStatus(10L)).thenReturn(Map.of("ready", true, "channel", "platform"));
         when(hostFactory.tryAcquireExtractionCall("tabular-review", 10L)).thenReturn(0L);
         when(chatModelFactory.getAuxChatModel(any(Duration.class))).thenReturn(model);
-        when(chatModelFactory.auxModelIdInEffect()).thenReturn("gemini-2.5-flash");
+        when(chatModelFactory.modelIdOf(any())).thenReturn("gemini-2.5-flash");
 
         service = new TabularColumnAuthoringService(
                 extractionRunService, chatModelFactory, tokenUsageService, hostFactory, projectFiles);

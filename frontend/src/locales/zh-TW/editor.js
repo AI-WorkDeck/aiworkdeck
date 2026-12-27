@@ -142,6 +142,9 @@ export default {
     "versionSaveBusy": "正在整理版本，改動尚未儲存，請稍後重試",
     "localVersionSaveBusy": "正在整理版本，儲存結果待確認，請稍後重試",
     "saveRetryScheduled": "儲存失敗，{seconds} 秒後自動重試",
+    "latestUnsaved": "剛改的內容還沒有儲存",
+    "saveUnconfirmed": "無法確認剛改的內容已經儲存",
+    "calcCellEditing": "儲存格仍在輸入，按 Enter 後再儲存",
     "contentSaveReloadRequired": "舊儲存已停止，請先另存目前改動，再重新載入檔案",
     "contentSaveConflict": "檔案已在別處更新，請先另存目前改動，再重新開啟",
     "desktopOnly": "僅桌面版可用"
@@ -1158,5 +1161,15 @@ export default {
     "PicturewithCaption": "含標題的圖片",
     "TitleandVerticalText": "標題及直排文字",
     "VerticalTitleandText": "直排標題及文字",
+  },
+  "noEditorTitle": "未找到網頁編輯器，現在只能預覽",
+  "noEditorNoPreviewTitle": "未找到網頁編輯器，這類檔案暫時不能在網頁中預覽",
+  "noEditorHow": "如果從未裝過瀏覽器編輯器，請依下方安裝說明安裝，或下載桌面版來編輯文件；如果已經裝過，請重新整理本頁再試。",
+  "noEditorDownload": "下載桌面版",
+  "noEditorGuide": "安裝說明",
+  formatReadOnly: {
+    embedded: "這個檔案裡嵌入的檔案在這裡儲存會遺失，所以只能閱讀。要修改，請用 Word 或 Excel 開啟。",
+    macros: "這個檔案帶有巨集，在這裡只能閱讀，不能儲存。要修改，請用 Word、Excel 或 PowerPoint 開啟。",
+    other: "這種格式在這裡只能閱讀，不能儲存。要修改，請先用 Office 或 WPS 另存為 .docx、.xlsx 或 .pptx。",
   },
 }

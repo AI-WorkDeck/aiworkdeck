@@ -128,6 +128,10 @@ export default {
   matterTypeNonLegal: '非法律事务',
 
   // 项目概览（overviewNext.js / ProjectNextPane.vue / ProjectHomePane.vue，dev-board#2641）
+  quitErrors: {
+    saveFailedProfile: '案件信息尚未保存成功。应用保持打开，请到项目概览检查案件信息后重试。',
+    saveFailedBoth: '部分文档和案件信息尚未保存成功。应用保持打开，请检查文档和案件信息后重试。',
+  },
   dailyDigest: {
     todayAndOverdue: '全部项目：今天有 {count} 件事项，{overdue} 件已逾期',
     todayOnly: '全部项目：今天有 {count} 件事项',

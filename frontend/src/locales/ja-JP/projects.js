@@ -112,6 +112,10 @@ export default {
   "matterTypeBankruptcy": "破産・再生",
   "matterTypeOtherLegal": "その他の法律案件",
   "matterTypeNonLegal": "法律案件以外",
+  quitErrors: {
+    saveFailedProfile: '案件情報を保存できませんでした。アプリは開いたままです。プロジェクト概要で案件情報を確認してもう一度お試しください。',
+    saveFailedBoth: '一部のドキュメントと案件情報を保存できませんでした。アプリは開いたままです。ドキュメントと案件情報を確認してもう一度お試しください。',
+  },
   dailyDigest: {
     todayAndOverdue: 'すべてのプロジェクト · 本日期限: {count}、期限切れ: {overdue}',
     todayOnly: 'すべてのプロジェクト · 本日期限: {count}',

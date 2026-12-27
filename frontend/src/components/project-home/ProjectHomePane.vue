@@ -34,8 +34,8 @@
       />
 
       <!-- 读不到就说读不到：画成「补充案件信息」会让律师以为没填过，填了就盖掉原来的 -->
-      <view v-if="profileError" class="home-template-line home-error-line">
-        <AwdInlineError :error="profileError" :message-text="loadErrorText(profileError, $t)" @action="retryProfile" />
+      <view v-if="rowError" class="home-template-line home-error-line">
+        <AwdInlineError :error="rowError" :message-text="loadErrorText(rowError, $t)" @action="retryProfile" />
       </view>
 
       <view v-if="templateLine" class="home-template-line">
@@ -68,6 +68,8 @@ import { taskStore, loadProjectTasks } from '@/utils/taskStore.js'
 import { onSessionChanged } from '@/utils/auth.js'
 import { loadOverview, loadOverviewPart, overviewPart, projectRefused } from '@/utils/projectOverviewStore.js'
 
+const IDENTITY_UNREAD = new Error('')
+
 export default {
   name: 'ProjectHomePane',
   components: { AwdInlineError, ProfileHeader, ActivityFeed },
@@ -79,11 +81,14 @@ export default {
     isClient: { type: Boolean, default: false },
     /** 宿主已经知道当前用户在这份案卷里的身份；确认之前只取案件信息 */
     accessReady: { type: Boolean, default: true },
+    /** 项目信息或当前用户没读到，而中间没有主列来说（正开着文档）：这里给「重试」 */
+    identityFailed: { type: Boolean, default: false },
     /** C16：共享案卷的参与人总数（案件库名单：律师 + 客户）；null = 用本机统计 */
     sharedMemberCount: { type: Number, default: null },
   },
   // access-refused：后端说我不能改这份案卷，请宿主重新认一次我是谁
-  emits: ['open-conversation', 'view-versions', 'access-refused'],
+  // retry：点了错误行的「重试」。项目信息与身份可能同一时刻也没读到，由宿主一起补
+  emits: ['open-conversation', 'view-versions', 'access-refused', 'retry'],
   data() {
     // 最近一次确认过的身份 { canEdit, isClient }；null = 还没确认。重查期间沿用，两边都不闪
     return { access: null, /** 没有写权限而没存成的字 */ unsaved: [] }
@@ -107,6 +112,9 @@ export default {
     profileError() {
       const part = this.isLawyer ? overviewPart(this.projectId, 'profile') : null
       return (part && part.error) || null
+    },
+    rowError() {
+      return this.profileError || (this.identityFailed ? IDENTITY_UNREAD : null)
     },
     profileFields() {
       return this.data('profile') || []
@@ -151,6 +159,15 @@ export default {
       if (!error || !document.activeElement?.classList.contains('profile-edit-btn') || !this.$el.contains(document.activeElement)) return
       await this.$nextTick()
       this.$el.querySelector('.awd-inline-error [tabindex="0"]')?.focus()
+    },
+    // 错误行撤掉时焦点还在它上面（键盘点的「重试」）：交给恢复出来的编辑入口
+    async rowError(error) {
+      const row = !error && this.$el.querySelector('.awd-inline-error')
+      if (!row || !row.contains(document.activeElement)) return
+      await this.$nextTick()
+      if (document.activeElement !== document.body) return
+      const next = this.$el.querySelector('.profile-edit-btn') || this.$el.querySelector('button, [tabindex="0"]')
+      if (next) next.focus()
     },
     // 工作台里换项目不会重建组件，换了 id 就整轮重取
     projectId() {
@@ -203,15 +220,9 @@ export default {
       return cached ? cached.data : null
     },
     loadErrorText,
-    async retryProfile() {
-      const row = this.$el.querySelector('.awd-inline-error')
-      const held = !!row && row.contains(document.activeElement)
-      await loadOverviewPart(this.projectId, 'profile', { force: true })
-      await this.$nextTick()
-      // 错误行撤掉了，键盘焦点交给恢复出来的编辑入口
-      if (!held || this.profileError || document.activeElement !== document.body) return
-      const next = this.$el.querySelector('.profile-edit-btn') || this.$el.querySelector('button, [tabindex="0"]')
-      if (next) next.focus()
+    retryProfile() {
+      this.$emit('retry')
+      return loadOverviewPart(this.projectId, 'profile', { force: true })
     },
     /** 宿主显式刷新（页面重新可见） */
     refresh() {

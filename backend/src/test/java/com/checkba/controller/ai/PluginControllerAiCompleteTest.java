@@ -74,7 +74,7 @@ class PluginControllerAiCompleteTest {
         chatModelFactory = mock(ChatModelFactory.class);
         tokenUsageService = mock(TokenUsageService.class);
         auxModel = mock(ChatLanguageModel.class);
-        when(chatModelFactory.auxModelIdInEffect()).thenReturn("qwen/qwen3.7-flash");
+        when(chatModelFactory.modelIdOf(any())).thenReturn("qwen/qwen3.7-flash");
         when(chatModelFactory.getAuxChatModel()).thenReturn(auxModel);
         when(auxModel.generate(any(List.class))).thenReturn(Response.from(AiMessage.from("答复")));
         controller = new PluginController(pluginService,

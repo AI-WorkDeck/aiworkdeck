@@ -26,19 +26,19 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 **提示词与上下文**
 
-- `prompt-context.md`：`ContextAssemblerService`、system_prompt 与能力片段、enforcement、提示缓存、首 token 准备链、耗时口径 `TurnTimings`。红线：每轮会变的内容一律放到 `SYSTEM_VOLATILE_SEPARATOR` 之后（放错不报错，只是缓存全废）；中英两版协议面逐条一致；基底提示与 enforcement 不点名挑客户端的工具；新的停机/输出形态必须同时改 enforcement；线程池里重放并清掉 ThreadLocal；读路径不同步写。
+- `prompt-context.md`：`ContextAssemblerService`、system_prompt 与能力片段、enforcement、提示缓存、首 token 准备链、耗时口径 `TurnTimings`。红线：每轮会变的内容一律放到 `SYSTEM_VOLATILE_SEPARATOR` 之后（放错不报错，只是缓存全废）；中英两版协议面逐条一致；基底提示与 enforcement 不点名挑客户端的工具；新的停机/输出形态必须同时改 enforcement；线程池里重放并清掉 ThreadLocal；读路径不同步写；只要求标出问题的合同审查不许动既有文件正文，判据 `MarkOnlyRequest` 用白名单剩余法，不许改成列举「改」的说法。
 - `attachments-and-images.md`：附件、当前文档 chip、跨轮携带、配额与截断、图片视觉直送与 OCR 降级、逐份读一批文件、采集预读。红线：同一张图不许既进视觉又进 OCR；降级必须明示；读字节过 `ToolFileGuard.rejectIfOutsideProject`；能不能看图只看后端目录下发的值；图片 token 不按 base64 长度算；不自动重放在途 OCR；`ProjectContextHolder` 必须在 `assemble` 最开头设置（否则可能拿到上一个项目的 id，不报错）。
 - `memory-and-knowledge.md`：`project_memory`、团队知识库自动检索、主动项目取材、Office 会话隐私。红线：`project_memory` 不是项目档案的落点；活跃文档禁令不能拦住列出其他参考；Office 会话保存前移除工具原始载荷，且不自动摘要成长期记忆。
 
 **模型与供应商**
 
-- `models-and-providers.md`：`ChatModelFactory`、平台通道、模型目录、区域判定、价格显示、Ollama、百炼、支出准入、模拟模型。红线：判定顺序不变；平台通道取不到 key 绝不回退 BYOK；两套费用分开标注；账户类失败不带 `code=4010`；前端不硬编码模型清单、不自取 `models[0]`；价格测试红了不放宽容差；不编造汇率，自备 Key 不乘平台汇率；账户指纹在入执行队列前写入 `RunGuard`；connect / disconnect 必须 `resetBaseline()`。
-- `smart-routing.md`：智能模式（Auto）、价格上限、Jev / 决策辅助、辅助模型与子 Agent 的模型和身份作用域。红线：预选不等于授权，不放回无权工具；不把整份 messages、工具参数或文档内容传给判断模型；`PlatformAiUserScope` 跨线程必须带过去；记账带模型 ID；国际平台通道的请求都带 `service_tier:"default"`，价目表里有的模型并带 `max_price`；平台累计差额与 Jev 的 cost 不叠加。
-- `provider-streaming-and-errors.md`：`OpenRouterStreamingChatModel`、思考强度、供应商路由与换家、零留存、看门狗、失败分类、故障转移、预算基数、代理端口。红线：不整体放宽 403；故障转移只换 modelId、通道不变、候选必须在白名单；零留存模型只转移到零留存模型，对用户不提零留存；有 token 流出就不重放；历史可用预算不低于 79000。
+- `models-and-providers.md`：`ChatModelFactory`、平台通道、模型目录、区域判定、价格显示、Ollama、百炼、支出准入、模拟模型。红线：判定顺序不变；平台通道取不到 key 绝不回退 BYOK；两套费用分开标注；账户类失败不带 `code=4010`；前端不硬编码模型清单、不自取 `models[0]`；价格测试红了不放宽容差；不编造汇率，自备 Key 不乘平台汇率；账户指纹在入执行队列前写入 `RunGuard`；connect / disconnect 必须 `resetBaseline()`；读 `inputPricePerMillion` 前先看 `priceKnown`；三张价目不混用。
+- `smart-routing.md`：智能模式（Auto）、价格上限、Jev / 决策辅助、辅助模型与子 Agent 的模型和身份作用域。红线：预选不等于授权，不放回无权工具；不把整份 messages、工具参数或文档内容传给判断模型；`PlatformAiUserScope` 跨线程必须带过去；记账带模型 ID；国际平台通道的请求都带 `service_tier:"default"`，价目表里有的模型并带 `max_price`；平台累计差额与 Jev 的 cost 不叠加；自己拼请求体的平台调用必须过 `withPlatformRouting`，新增取平台密钥或建模型请求的地方先登记进 `IntlPlatformCallSitesTest`。
+- `provider-streaming-and-errors.md`：`OpenRouterStreamingChatModel`、思考强度、供应商路由与换家、零留存、看门狗、失败分类、故障转移、预算基数、代理端口。红线：不整体放宽 403；故障转移只换 modelId、通道不变、候选必须在白名单；零留存模型只转移到零留存模型，对用户不提零留存；有 token 流出就不重放；历史可用预算不低于 79000；辅助调用记账一律用 `modelIdOf(模型对象)`。
 
 **工具**
 
-- `tool-registry.md`：`ToolRegistry` 执行与绑定、`tools/` 全表、权限与编号核对、破坏性确认、PLAN 只读、工具合并与旧名、XML 兜底、审计。红线：新工具必须在权限表登记一行；`LEGACY_DEFAULTS` 只给可选参数；可不传的参数显式 `@P(required = false)`；按路径读磁盘的工具必须过统一核对；模型自写的工具结果不放行；下发顺序不引入 HashMap 迭代；事项的项目由服务端核对用户原话；审计绝不记参数值与输出。
+- `tool-registry.md`：`ToolRegistry` 执行与绑定、`tools/` 全表、权限与编号核对、破坏性确认、PLAN 只读、工具合并与旧名、XML 兜底、审计。红线：新工具必须在权限表登记一行；`LEGACY_DEFAULTS` 只给可选参数；可不传的参数显式 `@P(required = false)`；按路径读磁盘的工具必须过统一核对；模型自写的工具结果不放行；下发顺序不引入 HashMap 迭代；事项的项目由服务端核对用户原话；审计绝不记参数值与输出；编辑器开不了修订的那张卡，答复后不重放原调用。
 - `tool-visibility.md`：会话能力（LOWA / Office / WEB / none）、`requiresHost`、活跃文档类型、skill 白名单、账户可用性、一轮内工具集。红线：新增内置工具必须在 `WebClientToolSurface` 归类；网页会话不许回落 LOWA；声明层只收窄不放宽；文档类型判不准倒向全集；任一 passthrough skill 生效就整轮不裁；一轮内工具只增不减；skill 白名单放不回 `offerToModel = false` 的工具。
 - `tool-disclosure.md`：渐进披露、核心集、类目裁剪、`list_tools` / `use_skill`、关键词放回、规格体量、提示点名即首轮下发。红线：常驻提示点名的工具必须首轮下发；中途生效只加不减；放回集不写进提示的稳定段；类目规则顺序是契约；声明式插件工具所需权限必须都在 manifest 里，`HostServiceRegistry` 每次重核成员权限。
 - `file-and-pdf-tools.md`：找文件、正文搜索、复制、写文件、PDF 合并/拆分/提页/页码/续读。红线：PDF 页级操作只产出新文件，原件一个字节不动、同名不覆盖；页码范围越界直接报错、不就近夹取；回执不承诺「已打开」「会自动刷新」。
@@ -46,17 +46,17 @@ description: AI 对话编排领域。任务涉及编排器 AgentOrchestrator、T
 
 **专题能力**
 
-- `document-output.md`：新建文件落点、`write_docx`、批量文书、`doc_start_stream`、等待组件、`EDITOR_BOOTING`、修订边界、法律意见书与收尾补检、AI 版本操作。红线：要用户下载组件的工具必须走 `sendComponentRequiredAction`；没写成绝不回成功；`file_change` 不按名字反查文件；失败提示不写「停止当前思路 / 换条路」；缺证时正文本身要限定。
-- `legal-sources.md`：法规与案例检索、法宝失败处置、法源不可用收口、企业数据、CourtListener、期限计算。红线：日历只放确定日期（`dateBasis` + `dateSource`，COMPUTED 必须真算过）；覆盖不全写下限或「无法确定」、不写 0%；法源失败不许说成已核实。
+- `document-output.md`：新建文件落点、`write_docx`、批量文书、`doc_start_stream`、等待组件、`EDITOR_BOOTING`、修订边界、法律意见书与收尾补检、AI 版本操作。红线：要用户下载组件的工具必须走 `sendComponentRequiredAction`；没写成绝不回成功；`file_change` 不按名字反查文件；失败提示不写「停止当前思路 / 换条路」；缺证时正文本身要限定；新建文件先查空间再写；撤销与清理只动本次写出的字节；新增「定名后写盘」的路径先 `claimPath`。
+- `legal-sources.md`：法规与案例检索、法宝失败处置、法源不可用收口、企业数据、CourtListener、期限计算。红线：日历只放确定日期（`dateBasis` + `dateSource`，COMPUTED 必须真算过）；覆盖不全写下限或「无法确定」、不写 0%；法源失败不许说成已核实；算式复核宁可漏报，不许把对的金额「更正」掉。
 - `reference-sources.md`：`ref_*` 参考来源、跨窗格下发、随手工作区跨项目只读调取。红线：参考材料正文一个字不进日志；OCR 失败不当正文；跨窗格写入必须带 origin；窗格心跳里的 `conversationId` 必须过 `canUseConversation`；只改用户要求的那一份。
 - `ppt.md`：AI PPT 生成流程、出图模型、失败与缺页提示。红线：只做结构回读不得声称已视觉验收。
-- `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`。
-- `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`。
+- `standing-instructions.md`：交办（文件夹触发、定时、草稿、额度与上限）。红线：读不到的文件要报告、不跳过；读正文先过闸；过程话绝不当草稿；测试构造器并存时给生产构造器标 `@Autowired`；违约金 / 利息的金额提醒绝不写进草稿正文或修订建议的改动；交办运行不读记忆文档。
+- `assistant-and-dates.md`：助理、手机个人助理、消息助手、`UserClock`、`DateFacts`。红线：云备份同意不等于 AI 处理同意；服务器不用 `ZoneId.systemDefault()` / `LocalDate.now()` 算用户的今天；日期事实由代码给，绝不改写模型回答、不推年份；普通对话绝不 `arm` `FileReadLedger`；跨项目读的工具过 `ToolFileGuard`；docx 渲染前先调 `DocxImagePolicy.apply`；助理不能自己存或删记忆；交办按确认卡上写的模型运行，本站没有就按 `MODEL_GONE` 暂停、不换模型。
 - `self-healing.md`：Harness² 自愈、证据挑战、自进化。红线：运行期噪音不写进用户记忆；`payloadJson` 不加 `@Lob`；隐藏的技能目录不被导入覆盖。
 
 **聊天界面**
 
-- `chat-ui-input.md`：第一屏与「⋯」菜单、输入框键位、`@` 引用、拖拽入上下文、待处理区、回到上次对话、下一句建议。红线：`.mode-chip` 不许删；引用选择走 `@mousedown.prevent`；整表覆写 inbox 一律走 `syncInboxSnapshot`；气泡字段在 `createUserBubble` 预声明；恢复旧会话不覆盖正在进行的会话。
+- `chat-ui-input.md`：第一屏与「⋯」菜单、输入框键位、`@` 引用、拖拽入上下文、待处理区、回到上次对话、下一句建议。红线：`.mode-chip` 不许删；引用选择走 `@mousedown.prevent`；整表覆写 inbox 一律走 `syncInboxSnapshot`；气泡字段在 `createUserBubble` 预声明；恢复旧会话不覆盖正在进行的会话；建议的通用词表不许加人名、公司、地名；新增「收回 AI 改动」的入口必须发 `awd:ai-changes-withdrawn`。
 - `chat-ui-rendering.md`：`useAgentStream`、`markdownRenderer`、时间线、`v-memo`、过程卡、复制、重新生成、计划审批卡、token 用量。红线：markdown-it 是模块级单例、不进 `data()`；SSE 热路径不加 `console.log`；`bubble.content` 只 append；不加 bubbles 全树 deep watcher；`markdownRenderer.js` 不 import `@/i18n`；协议标签中和三处同步。
 
 ## 后端日志只记长度（2026-12-23）
@@ -142,7 +142,12 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   护栏 `AgentOrchestratorInboxTest.finishingWithQueuedFollowUpKeepsTheStreamOpenForTheContinuedRun`。
 
 - **改 AgentOrchestrator 构造器必须同步 EvalHarness**（已踩三次；现构造器末三参是
-  TelemetryService/TelemetryTurnTracker/MatterClassifierService）。
+  TelemetryService/TelemetryTurnTracker/OfficePassStateStore）。
+- **事项类型只从 skill 来，没有 AI 兜底分类**（dev-board#2787，0.99.0）：`MatterClassifierService` 与
+  `telemetry.classifier-model` 已删。它曾在未命中 skill 的新会话把首句（≤500 字）发给模型猜类型，只为统计却记在
+  用户账上。现在 `matter.classified`（source=skill）只由 `SkillRouter.recordActivation` 在带 category 的 skill 生效时记；
+  未命中 skill 不打标签、不调模型。不要再加任何「为统计而调模型」的调用。护栏
+  `AgentOrchestratorNoMatterClassifierTest`、`SkillMatterCategoryTelemetryTest`。
 - **编排器里凡是「会话级」的写操作，一律走 `markRunState` / `sendRunEvent` / `closeSse(guard)`，不要直接调
   `agentRunStateService.mark` 或 `sseEmitterService.send(conversationId, …)`**（dev-board#533）。直接调等于
   绕过 `isCurrentRun` 判据，被新一轮取代的旧轮次会把新轮次的气泡与状态点一起终结掉——而这类 bug 只在
@@ -185,6 +190,9 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   后续任何一次正常保存（`upsertAssistantMessage` 不带提示）会清掉标记。
   **续写失败**存成「半段 + 提示 + `\n\n[生成出错，已中断]`」：仍可「继续」，模型读到半段 + 中断标记（`withoutNotice` 只去提示）；
   再次续写时 `prepareContinuation` 先去掉提示与标记再接着写。
+  **没配模型不是「请重试」（dev-board#2611）**：`ChatModelFactory.requireByokKey` 抛 `ChatModelFactory.ModelNotConfiguredException`（仍是 `IllegalStateException`），
+  `keyFor` 沿异常链先认它 → `modelNotConfigured`（「这台服务器还没有配置 AI 模型…设置 `OPENROUTER_API_KEY` 并重启后端」）；前端 `ACTION.modelNotConfigured = ''`，不给「重试」按钮。
+  自建服务器首次启动（默认 profile、`ai.activeProvider` 未写、静态供应商 open-router、没有 Key）就走这条。回归 `ChatModelFactoryTest.blankByokKeyFailsFastOnStreamingPath`、`AgentOrchestratorTerminalErrorPersistenceTest.noModelConfiguredSaysSoInsteadOfRetry`。
 - **XML 兜底路径的工具反馈不许谎报成功**：`<tool_code>` 分支回喂模型的
   「[System Tool Execution Log]」文案里，"The tool executed successfully." 曾是**无条件**拼进去的，
   与同一条消息里的 `Status: FAILURE` 直接打架，紧跟着还催「output `<final>` IMMEDIATELY」。
@@ -400,6 +408,7 @@ ChatInterface.handleSubmit（~:927）→ useAgentStream.sendMessage（确保 SSE
   （缓存键含模型名，但不含 baseUrl，只改地址时靠 clearCache 生效）。
 - **`project_ai_message` 的索引是 2026-08 随项目概览页 A 期才补上的**：`idx_ai_message_project_created (project_id, created_at)` 与 `idx_ai_message_conversation_created (conversation_id, created_at)`，定义在实体的 `@Table(indexes = {...})` 上，由 `ProjectAiMessageIndexTest` 读 INFORMATION_SCHEMA 钉住。在此之前这张表零 `@Index`、线上只有主键索引，项目级会话汇总是全表扫描套全表扫描。四个 profile 全是 `ddl-auto: update`、无 flyway/liquibase、无 schema.sql，**索引被谁顺手删掉不会报错、只会悄悄变慢**——所以才用测试守着。（配套的「删项目清 AI 数据」级联清理仍属后续批次。）
 - **会话列表有两条通道，改一条前先确认改的是哪条**：user-scoped 的 `/api/ai/conversations`（裸数组、内存态 runStatus、AI 面板历史下拉在用）与 project-scoped 的 `/api/projects/{id}/conversations`（信封、表态 runStatus、复合游标、项目概览页在用）。两者的 SQL、鉴权口径、返回形状全都不同，**共用的只有 `ProjectAiMessageService` 那三个 private 清洗方法**。改清洗逻辑会同时影响两条，改 SQL/鉴权只影响一条。`pinned`（dev-board#796）只加在 user-scoped 那条上（`findConversationSummaries` 的第 7 列 + `listConversations` 的稳定排序），project-scoped 那条一行没动。
+- **项目级会话列表第一页与游标页是两条查询（dev-board#2848）**：`ProjectAiMessageRepository.findProjectConversationSummaries`（第一页）/ `...Before`（游标页，`before` 非空）。不要合回「`:before IS NULL OR …`」——时间型空参在 PostgreSQL 上报 42P18，整页 500，H2 测不出来；`ProjectConversationSummaryQueryPostgresTest` 守着。
 - **会话置顶挂在首条消息上**（`ProjectAiMessage.conversationPinned`，`conversation_pinned` 列，ddl-auto 自动建列），与 `conversationTitle` 同一存储位、同一取值口径（「首条非空值」）。写入 `updateConversationPinned` / 单查 `isConversationPinned`，端点 `POST /api/ai/conversation/{id}/pin`（缺字段按取消置顶——这条只改排序，没有破坏性，为缺字段回 400 是无谓的摩擦）。**读取要过 `truthy()`**：JPQL 标量子查询的返回类型按方言而异（H2 回 Boolean，部分 MySQL 驱动把 BIT(1) 回成 Number），按 Boolean 强转会在某一端静默失败，表现是「置顶点了没反应」而没有任何地方报错。
 
 - **插件对话镜像与只读会话（dev-board#298，2026-08-30）**：`project_ai_message` 新增可空列

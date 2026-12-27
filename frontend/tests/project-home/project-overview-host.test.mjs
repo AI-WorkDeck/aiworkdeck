@@ -115,6 +115,39 @@ test('导入：逐个走 import-local 到根目录，完成后刷新文件；全
   assert.deepEqual(web.app.toasts, ['拖入导入仅桌面端支持'])
 })
 
+test('一次几份、只进来一部分：提示点名没进来的是哪几份、为什么；太多就列前三份加总数', async () => {
+  const { t } = await import('./_overview-mount.mjs')
+  const same = (path) => new Error('该文件夹下已存在同名文件: ' + path.split(/[\\/]/).pop())
+  const run = async (names, bad, how) => {
+    const paths = names.map((n) => (n.startsWith('C:') ? n : '/证据/' + n))
+    const { vm, app } = host({}, {
+      api: { getProjectFiles: async () => [], importLocalFile: async (pid, path) => { if (bad.some((b) => path.endsWith(b))) throw same(path); return {} } },
+      host: { fs: { showOpenDialog: async () => ({ canceled: false, filePaths: paths }), getPathForFile: (f) => '/证据/' + f.name } },
+      fake: { 'utils/errorToast.js': { errorText: (e) => e.message } },
+    })
+    if (how === '拖入') await vm.onOverviewImportFiles(names.map((n) => new window.File(['x'], n)))
+    else await vm.onOverviewChooseFiles()
+    assert.equal(app.toasts.length, 1)
+    return app.toasts[0].split('\n')
+  }
+  for (const how of ['拖入', '选择']) {
+    assert.deepEqual(await run(['a.pdf', '合同.docx', 'b.pdf'], ['合同.docx'], how), ['成功 2 个，失败 1 个', '合同.docx：该文件夹下已存在同名文件: 合同.docx'], how)
+    const many = await run(['a.pdf', '1.docx', '2.docx', '3.docx', '4.docx', '5.docx'], ['.docx'], how)
+    assert.deepEqual(many.map((l) => l.split('：')[0]), ['成功 1 个，失败 5 个', '1.docx', '2.docx', '3.docx', '等 5 个没有导入'], how)
+  }
+  assert.equal((await run(['a.pdf', 'C:\\证据\\合同.docx'], ['合同.docx'], '选择'))[1].split('：')[0], '合同.docx', 'Windows 路径只留文件名')
+  // 20 种语言占位符齐全
+  const { readdirSync } = await import('node:fs')
+  const dir = new URL('../../src/locales/', import.meta.url)
+  const locales = readdirSync(dir).filter((d) => /^[a-z]{2}-[A-Z]{2}$/.test(d))
+  assert.equal(locales.length, 20)
+  for (const loc of locales) {
+    const f = (await import(new URL(loc + '/fileTree.js', dir).href)).default
+    assert.ok(f.importFailedItem.includes('{name}') && f.importFailedItem.includes('{reason}') && f.importFailedMore.includes('{count}'), loc)
+  }
+  assert.ok(t('fileTree.importFailedMore', { count: 5 }).includes('5'))
+})
+
 test('拖进投放区的文件夹归投放区，不会同时弹「打开为项目」', () => {
   assert.ok(APP.includes("t.closest('.file-tree, [data-awd-file-drop]')"))
 })

@@ -33,7 +33,7 @@ Mac Excel 16.114.1 的隔离 QA 任务窗格已跑实际 `hostBridge.executeComm
 - PDF 使用 Office PdfFile 1.1 + 平台检查或 WPS ExportAsFixedFormat，经项目 create/upload
   完成后返回真实fileId。Office逐片读取前校验File.size并finally关闭File；WPS删除临时PDF。
   WPS二进制读取之后才校验50 MB，不得声称已经具备同等的预读内存限制。
-  上传失败保留 `partialResult`（含未完整上传的fileId）；hostBridge → chatSession data →
+  没有云端空间（`reason:NO_CLOUD_SPACE`）时提示 `projectSaveNoCloudSpace`；建记录时带 `uniqueName:true`（同名自动加序号），上传失败且回执有 `uniquePath:true` 才彻底删掉刚建的空记录（旧服务端没有这个标记就不删：可能与回收站里的同名文件共用存储），没删才保留 `partialResult`（含未完整上传的fileId）；hostBridge → chatSession data →
   OfficeBridgeService error-first JSON的partialResult全链保留，整体仍为失败。
 
 WPS 的 `Application.FileSystem` / `Application.Env` 属于加载项 JS 根对象（`wps` 是官方别名），
@@ -247,6 +247,13 @@ password/setup不展示控件。AppSource注册、条款、隐私入口及高级
 - **中西文分设字体属 WordApiDesktop 1.3**：`font.nameAscii`/`nameFarEast` 不是 WordApi 1.1 那一档，只有较新桌面版 Word 有（`farEastFontSupported()` 守卫）。不支持时 apply_standard_format 只能设单一 `font.name`（中文字体统管全篇），返回值 `fontSplit:false` 说明退化。
 - **改律所标准格式规范要改三处**：worker `HOUSE`（frontend/src/zetaoffice/public/office_thread.js）+ 后端 `DocxStyleHelper` + 插件端 `HOUSE`（officeExecutor.js）。三处数值必须逐字一致（正文 12 磅、主标题 16 磅、段后 18 磅、行距 16 磅、首行缩进 24 磅、表格 10 磅）。
 - 修改类命令必须恢复用户原有的修订开关状态（withTracking 的 finally 恢复），别改成常开。
+- **留不下修订痕迹的写入，律师没同意就不许落笔（dev-board#2839）**。判定与回答在 `lib/trackingChoice.js`（按「文档 + 原因」只记在内存里，新对话即收回），两族的 `withTracking` / 表格删行删列 / `set_page_setup` 落笔前调 `requireUntracked(reason)`，没同意就抛错、一个字不写。新增不进修订的 Word 写命令照此办理。
+  - 命令**当场回绝**，不挂着等律师：后端对一条命令只等 30 秒，超时后再落笔就是改两遍。律师点选后作为下一条消息发出（`ask_user_answer` 格式，编号 `track-` 开头），后端契约没有变化，新旧窗格与后端可以混用。
+  - 「只写批注」由 `hostBridge.executeCommand` 把 replace_text / replace_batch / 带锚点的 insert_text 直接变成批注，其余命令回绝。Word 的批注与修订同在 WordApi 1.4，旧 Word 两样都没有，所以那里的第二个选项是「只写在对话里」。
+  - 开了修订必须**读回来看**（接口在、文档受限时写了不生效）。步骤名的「（修订）」由 `commandDisplayName(command, tracked)` 按回执加，字典里的命令名不许再写死这两个字。
+  - **接受 / 拒绝修订**：律师最后一句话自己要求了就照做，否则每份文档问一次（`asksToResolve`，只认中英文）。**整条消息必须只有命令（外加「好的」「谢谢」）才算**，不许改成在句子里找「接受」，也不许放宽到「有一个分句是命令」：两种都试过，「对方已接受我方的修订」「对方律师来信说，接受全部修订」「接受全部修订，算了」都会漏过去。点名某一处的不放行「全部」。
+  - **律师的回答要带现状**（`answerStatus`，写在 `<ask_user_answer>` 里，气泡不显示）：上一轮的工具回执不会带进下一轮，只发「继续」时真实模型（Qwen）没去接受修订就说已全部接受。不要删这一行。**只说停下的那一步**，不许说「整份文档都没改」：同一个请求里前面的步骤可能已经写进去了，说错了模型会漏报或再改一遍；回绝用的几句（`NOT_CHANGED_*` 等）同理。
+  - 旧 Word 与受限 WPS 文档只在 `trackingChoice.test.js` 里模拟过，没有真机结论。
 - **PowerPoint 文本读写要 PowerPointApi 1.4**（TextFrame/TextRange；Microsoft 365 较新版本才有，2019/2021 永久版没有）——执行器 requirePptTextApi 前置报错，别绕开它直接调 API。Excel 查找是客户端扫已用区域（兼容旧宿主），别改成 ExcelApi 1.9 的 findAll。
 - **Excel 格式/结构面（批次 6）需求集分层**：单元格格式/边框/行列插删/选中区域都是 ExcelApi 1.1；合并/取消合并、区域排序、列宽/行高（`format.columnWidth`/`format.rowHeight`）是 ExcelApi 1.2；条件格式（`range.conditionalFormats`）是 **ExcelApi 1.6**；自动筛选（`worksheet.autoFilter`）是 **ExcelApi 1.9**；冻结窗格（`worksheet.freezePanes`）是 **ExcelApi 1.7**——后三者执行器各自 `excelApiSupported('1.6'|'1.9'|'1.7')` 前置守卫，不支持时报明确错误而不是死等 30 秒。
 - **条件格式每次 apply 是替换不是叠加**：`excel_conditional_format` 在套新规则前先对该区域 `conditionalFormats.clearAll()`，与桌面端 `sheet_conditional_format` 同口径（每次调用替换区域现有规则）——不要改成累加多条规则，否则重复调用会在同一区域堆规则。`ConditionalCellValueOperator` 归一后是纯小写 token（`greaterthan`/`lessthan`/`between`/`equalto`，`normalizeEnum` 统一小写化丢了原始驼峰，JS 侧 `EXCEL_CF_OPERATORS` 映射表按小写键取值）。
