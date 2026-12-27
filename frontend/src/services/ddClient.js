@@ -4,6 +4,7 @@ import { getApiBaseUrl, getCloudAccountGeneration } from './api.js'
 import { getAuthHeaders, getSessionId } from '@/utils/auth.js'
 import { isClientPortalBuild } from '@/utils/clientPortal.js'
 import { getAppLanguage } from '@/utils/appLanguage.js'
+import { host } from './host.js'
 import { t } from '@/i18n'
 import zhDdWorkflow from '@/locales/zh-CN/ddWorkflow.js'
 
@@ -186,7 +187,7 @@ export function pollDdClientNotifications({ onOpen, skip = [] } = {}) {
             notified.add(key)
             try {
               const notification = new window.Notification(t('ddWorkflow.client.notificationTitle'), { body: title, tag: `dd-${key}` })
-              notification.onclick = () => { window.focus(); onOpen?.({ ...row, connectionId: connection.id }); notification.close() }
+              notification.onclick = () => { window.focus(); host.app?.focusWindow?.(); onOpen?.({ ...row, connectionId: connection.id }); notification.close() }
             } catch { /* The unread inbox remains available when the OS blocks notifications. */ }
           }
         }

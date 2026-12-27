@@ -81,6 +81,7 @@ function harness({ rollback = false, allocationFails = false } = {}) {
       windows.push(window)
     },
     retireFirstLaunchSplash() {},
+    windowsAppId: { repairShortcutIds() {} }, shell: {},
     // dev-board#2420: start failures are recorded in desktop.log
     logDesktopEvent: (type, data) => events.push({ type, ...data }),
     // dev-board#2266: the once-a-minute check that restarts a service whose component was upgraded

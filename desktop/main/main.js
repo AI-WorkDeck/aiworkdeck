@@ -36,6 +36,10 @@ if (!singleInstanceLock) {
   return
 }
 
+// Windows 通知与任务栏分组认这个 ID，须早于任何窗口和通知（见 windows-app-id.js）。
+const windowsAppId = require('./windows-app-id')
+windowsAppId.applyAppUserModelId(app)
+
 // NSIS may still be replacing files after a very fast manual reopen.
 if (app.isPackaged && process.platform === 'win32' && require('./services/full-update').deferWindowsLaunch(require('./awd-home').dataDir(), undefined, () => {
   const { t: langT } = require('./app-language')
@@ -1960,6 +1964,8 @@ ipcMain.on('checkba:app-language', (_evt, lang) => {
 // （system 态下渲染层拿不准——见 applyNativeTheme 的注释）。
 ipcMain.handle('checkba:set-theme', (_evt, mode) => applyNativeTheme(String(mode || 'light')))
 
+ipcMain.handle('checkba:app-focus-window', () => showMainWindow())
+
 // 系统文件打开请求由主进程排队，直到工作台明确 ready；每条处理后 ack 再发下一条。
 // Windows 启动 argv / second-instance 与 macOS open-file 共用同一条交付链。
 const openPaths = require('./open-paths').installOpenPaths({
@@ -1971,17 +1977,22 @@ const openPaths = require('./open-paths').installOpenPaths({
     updateRestartRequested = true
   },
   getWindow: () => mainWindow,
-  focusWindow: () => {
-    if ((!mainWindow || mainWindow.isDestroyed()) && mainWindowStartupReady) createMainWindow()
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.show()
-      mainWindow.focus()
-    }
-  },
+  focusWindow: () => showMainWindow(),
 })
 
+// 打开文件、点系统通知共用：把主窗口叫到前面（最小化的要先 restore）。
+function showMainWindow() {
+  if (quitInProgress) return
+  if ((!mainWindow || mainWindow.isDestroyed()) && mainWindowStartupReady) createMainWindow()
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore()
+    mainWindow.show()
+    mainWindow.focus()
+  }
+}
+
 app.whenReady().then(() => {
+  windowsAppId.repairShortcutIds({ app, shell, log: logDesktopEvent })
   // 原生外观必须与应用主题一致（dev-board#218 → #223）。
   // 不显式设的话原生层跟随系统：系统开深色而应用是浅色时，窗口失焦后 macOS
   // 按深色规则绘制交通灯，落在浅色顶栏上等于隐形（实测失活态偏离背景像素数
@@ -2111,22 +2122,27 @@ app.whenReady().then(() => {
             try {
               const { Notification } = require('electron')
               const { t: tL } = require('./app-language')
+              const notify = (options) => {
+                const toast = new Notification(options)
+                toast.on('click', showMainWindow)
+                toast.show()
+              }
               if (evt.type === 'ready' && Notification.isSupported()) {
-                new Notification({
+                notify({
                   title: tL({ zh: 'AI WorkDeck 更新已就绪', en: 'AI WorkDeck Update Ready' }),
                   body: tL({
                     zh: `新版本 ${evt.version} 已下载完成，重启应用后生效。`,
                     en: `Version ${evt.version} has been downloaded. Restart the app to apply it.`,
                   })
-                }).show()
+                })
               } else if (evt.type === 'major-available' && Notification.isSupported()) {
-                new Notification({
+                notify({
                   title: tL({ zh: 'AI WorkDeck 新版本发布', en: 'New AI WorkDeck Release' }),
                   body: tL({
                     zh: `大版本 ${evt.major} 已发布，请前往官网下载完整安装包。`,
                     en: `Major version ${evt.major} is available. Download the full installer from the website.`,
                   })
-                }).show()
+                })
               }
             } catch (e) { /* ignore */ }
           }
