@@ -14,6 +14,7 @@ import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.model.output.Response;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.Tika;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.io.ByteArrayInputStream;
@@ -22,6 +23,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 「提交本次改动」弹窗里的 AI 按钮：把这次要提交的改动压成一份小摘要，交给辅助模型（便宜档）
@@ -40,6 +42,7 @@ public class SessionTitleSuggester {
     private final ProjectRepoService repoService;
     private final ChatModelFactory chatModelFactory;
     private final TokenUsageService tokenUsageService;
+    private ProjectTreeManifestService manifests;
 
     public SessionTitleSuggester(WorkSessionService sessionService, ProjectRepoService repoService,
                                  ChatModelFactory chatModelFactory,
@@ -49,6 +52,9 @@ public class SessionTitleSuggester {
         this.chatModelFactory = chatModelFactory;
         this.tokenUsageService = tokenUsageService;
     }
+
+    @Autowired(required = false)
+    void setManifests(ProjectTreeManifestService manifests) { this.manifests = manifests; }
 
     public String suggest(long projectId, Long userId) {
         String digest = digest(projectId);
@@ -78,7 +84,9 @@ public class SessionTitleSuggester {
     String digest(long projectId) {
         WorkSessionService.CommitPreview preview = sessionService.commitPreview(projectId);
         StringBuilder out = new StringBuilder();
+        Set<String> kept = manifests == null ? Set.of() : manifests.aiBlockedPaths(projectId, preview.base());
         for (FileChange change : preview.changes()) {
+            if (kept.contains(change.path())) continue; // 不给 AI 看的文件：名字和正文都不送（dev-board#2801）
             String before = textAt(projectId, preview.base(), change.path());
             String after = textInWorkTree(projectId, change.path());
             if (before == null && after == null) continue; // 本次新建又删掉，净改动为零

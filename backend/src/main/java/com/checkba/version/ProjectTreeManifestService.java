@@ -9,6 +9,7 @@ import com.checkba.model.entity.User;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserRepository;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectFileService;
 import com.checkba.service.quota.StageQuotaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -118,6 +119,34 @@ public class ProjectTreeManifestService {
         } catch (Exception e) {
             throw new VersionException("解析文件树清单失败: project=" + projectId + " ref=" + ref, e);
         }
+    }
+
+    /**
+     * Where the files kept from the AI (dev-board#2801) lie now and lay in the given versions, relative to the
+     * repository. A rename leaves the earlier name in history, so the current paths alone are not enough.
+     */
+    public Set<String> aiBlockedPaths(long projectId, String... refs) {
+        Map<String, ProjectFile> byUid = new HashMap<>();
+        Map<Long, ProjectFile> byId = new HashMap<>();
+        Set<String> paths = new HashSet<>();
+        for (ProjectFile f : projectFileRepository.findByProjectId(projectId)) {
+            byId.put(f.getId(), f);
+            if (f.getUid() != null) byUid.put(f.getUid(), f);
+            if (!ProjectFileAccessService.canAiRead(f)) paths.add(repoRelative(projectId, f.getFilePath()));
+        }
+        for (String ref : refs) {
+            TreeManifest manifest = readAtRef(projectId, ref);
+            if (manifest == null) continue;
+            for (TreeManifest.Node n : manifest.nodes()) {
+                ProjectFile f = n.uid() != null ? byUid.get(n.uid()) : byId.get(n.id());
+                // The row decides while there is one; a file deleted for good leaves only what the version noted
+                if (f == null ? Boolean.TRUE.equals(n.aiBlocked()) : !ProjectFileAccessService.canAiRead(f)) {
+                    paths.add(n.relPath() != null ? n.relPath() : repoRelative(projectId, n.filePath()));
+                }
+            }
+        }
+        paths.remove(null);
+        return paths;
     }
 
     public record SyncReport(int created, int updated, int softDeleted) {}

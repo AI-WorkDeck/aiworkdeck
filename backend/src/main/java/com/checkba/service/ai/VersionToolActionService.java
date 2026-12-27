@@ -5,16 +5,19 @@ package com.checkba.service.ai;
 import com.checkba.controller.CloudController;
 import com.checkba.repository.ProjectAiMessageRepository;
 import com.checkba.service.ProjectAiMessageService;
+import com.checkba.service.ProjectFileAccessService;
 import com.checkba.service.ProjectMemberService;
 import com.checkba.service.LangText;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.version.ProjectRepoService;
+import com.checkba.version.ProjectTreeManifestService;
 import com.checkba.version.VersionController;
 import com.checkba.version.VersionException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -37,7 +40,11 @@ public class VersionToolActionService {
     private final ProjectRepoService repos;
     private final ObjectMapper mapper;
     private final Map<String, Action> actions = new ConcurrentHashMap<>();
+    private ProjectTreeManifestService manifests;
     private static final long RETENTION_MS = 15 * 60_000L;
+
+    @Autowired(required = false)
+    void setManifests(ProjectTreeManifestService manifests) { this.manifests = manifests; }
 
     private static final class Action {
         final String id = UUID.randomUUID().toString();
@@ -79,10 +86,10 @@ public class VersionToolActionService {
     public Map<String, Object> read(String operation, Integer limit, String cursor, boolean includeAuto) {
         Long projectId = ProjectContextHolder.getProjectIdAsLong(), userId = ProjectContextHolder.getUserId();
         authorize(projectId, userId, ProjectContextHolder.getConversationId(), false);
-        return data("history".equals(operation)
+        return visible("history".equals(operation)
                 ? versions.historyForUser(projectId, limit == null ? 50 : Math.min(100, Math.max(1, limit)),
                     cursor, null, null, null, null, null, includeAuto, userId)
-                : versions.statusForUser(projectId, userId));
+                : versions.statusForUser(projectId, userId), projectId, "HEAD");
     }
 
     public Map<String, Object> request(String operation, Map<String, String> args) {
@@ -163,7 +170,26 @@ public class VersionToolActionService {
         if ((from != null && (to == null || !from.matches("[0-9a-fA-F]{40}")))
                 || (to != null && !to.matches("[0-9a-fA-F]{40}")))
             return failure("INVALID_VERSION", "请从版本历史选择完整版本编号；单个版本请填写to", false);
-        return data(versions.changesForUser(projectId, from, to, userId));
+        return visible(versions.changesForUser(projectId, from, to, userId), projectId,
+                to == null ? "HEAD" : to, from != null ? from : to == null ? "HEAD" : to + "^");
+    }
+
+    /** What the AI gets to see: the path of a file kept from it is not named, under its earlier names either. */
+    private Map<String, Object> visible(ResponseEntity<Map<String, Object>> response, long projectId, String... refs) {
+        Map<String, Object> data = data(response);
+        if (manifests == null || Boolean.FALSE.equals(data.get("enabled"))) return data;
+        Set<String> kept = manifests.aiBlockedPaths(projectId, refs);
+        return kept.isEmpty() ? data : mapper.convertValue(hidden(data, kept), new TypeReference<>() {});
+    }
+
+    private static Object hidden(Object value, Set<String> kept) {
+        if (value instanceof Map<?, ?> map) {
+            Map<Object, Object> out = new LinkedHashMap<>();
+            map.forEach((k, v) -> out.put(k, hidden(v, kept)));
+            return out;
+        }
+        if (value instanceof List<?> list) return list.stream().map(v -> hidden(v, kept)).toList();
+        return value instanceof String s && kept.contains(s) ? ProjectFileAccessService.aiBlockedName() : value;
     }
 
     private boolean merged(Action action, Map<?, ?> conflict) {

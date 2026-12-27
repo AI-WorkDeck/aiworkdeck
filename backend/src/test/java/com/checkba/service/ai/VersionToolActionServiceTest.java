@@ -104,6 +104,18 @@ class VersionToolActionServiceTest {
         assertThrows(IllegalArgumentException.class, () -> service.changes(null, null));
         assertTrue(sent.isEmpty(), "Read-only inspection never requests saves or mutations");
     }
+    @Test void pathsOfFilesKeptFromTheAiAreNotNamed() {
+        context();
+        String to = "b".repeat(40);
+        var manifests = mock(com.checkba.version.ProjectTreeManifestService.class);
+        when(manifests.aiBlockedPaths(1L, to, to + "^")).thenReturn(Set.of("青禾示例有限公司合同.docx"));
+        service.setManifests(manifests);
+        when(versions.changesForUser(1L, null, to, 7L)).thenReturn(ok(Map.of("enabled", true, "changes", List.of(
+                Map.of("path", "青禾示例有限公司合同.docx", "type", "DELETE"), Map.of("path", "备忘.docx", "type", "ADD")))));
+        String seen = service.changes(null, to).toString();
+        assertFalse(seen.contains("青禾"), seen);
+        assertTrue(seen.contains("备忘.docx") && seen.contains("DELETE"), seen);
+    }
     @Test void ticketBindsUserConversationAndArgumentsAndRechecksPermission() throws Exception {
         Future<?> tool = start("commit", Map.of("title", "Pinned title")); Map<String, Object> c = command();
         assertThrows(IllegalArgumentException.class, () -> service.execute(id(c), "conv", 8L, "s"));
