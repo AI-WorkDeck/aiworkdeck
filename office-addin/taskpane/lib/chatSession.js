@@ -26,7 +26,6 @@ import {
 } from './askUser.js'
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
-import { legalUrl, openExternal } from './site.js'
 import { answerStatus, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
@@ -2181,11 +2180,6 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
   }
   banner.value = text
   sendFailed.value = true
-}
-
-/** 同意告知里的「查看模型名单」：官网公开页，不登录也能看 */
-export function openModelList() {
-  openExternal(legalUrl(ctx.settings && ctx.settings.serverUrl, 'ai-models'))
 }
 
 /** 用户点了「同意并继续」：记下同意，再把留在输入框里的那句话发出去。没记上返回 false。 */

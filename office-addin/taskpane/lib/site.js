@@ -47,10 +47,10 @@ export function signUpUrl(serverUrl) {
  * 官网法律文件（服务条款 / 隐私政策），同站根 `/legal/terms`、`/legal/privacy`，
  * 路径按 locale 自动跳转。白名单同 rechargeUrl；kind 不认识或非官方后端回空串。
  *
- * @param kind 'terms' | 'privacy' | 'ai-models'（平台 AI 模型与接收方名单）
+ * @param kind 'terms' | 'privacy'
  */
 export function legalUrl(serverUrl, kind) {
-  if (!['terms', 'privacy', 'ai-models'].includes(kind)) return ''
+  if (kind !== 'terms' && kind !== 'privacy') return ''
   const account = rechargeUrl(serverUrl)
   if (!account) return ''
   return account.replace(/\/account$/, '/legal/' + kind)

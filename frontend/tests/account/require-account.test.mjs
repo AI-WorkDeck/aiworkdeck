@@ -204,8 +204,9 @@ test('接线：解锁页是登录卡组件的薄壳，协议同意不再夹带 s
   const comp = read('components/account/AccountLoginDialog.vue')
   assert.ok(!/submitWizard/.test(comp))
   assert.match(comp, /recordAccountConsents/)
-  // 协议不预勾选
+  // 两枚同意都不预勾选
   assert.match(comp, /agreementChecked: false/)
+  assert.match(comp, /crossBorderChecked: false/)
 })
 
 
