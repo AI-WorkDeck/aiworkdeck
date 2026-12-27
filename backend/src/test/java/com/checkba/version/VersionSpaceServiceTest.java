@@ -716,6 +716,25 @@ class VersionSpaceServiceTest {
         assertEquals(before, inodes());
     }
 
+    /** Rights taken away after the list was made and before the project's turn: its files are not read any more. */
+    @Test void whoIsRemovedDuringTheCheckHasTheNextProjectLeftOut() throws Exception {
+        TestCloner.off(store);
+        write(8, "庭审.mp4", bytes(12, 900_000));
+        save(8);
+        TestCloner.on(store, root);
+        var list = List.of(named(7, "甲案"), named(8, "乙案"));
+        when(projects.getUserProjects(USER)).thenReturn(list);
+        var asked = new java.util.concurrent.atomic.AtomicInteger();
+        when(members.hasWritePermission(8L, USER)).thenAnswer(call ->
+                !Thread.currentThread().getName().equals("version-space") || asked.incrementAndGet() == 1);
+        service.check(USER);
+        var checked = finished();
+        assertEquals(Phase.CHECKED, checked.phase());
+        assertEquals(List.of("甲案"), checked.projects().stream().map(VersionSpaceService.ProjectSpace::name).toList());
+        assertEquals(600_000, checked.bytes());
+        assertEquals(2, asked.get());
+    }
+
     /** Removed from both projects while the first one is being worked on: that one is finished, the other not begun. */
     @Test void whoIsRemovedMeanwhileLeavesNothingHalfDone() throws Exception {
         TestCloner.off(store);

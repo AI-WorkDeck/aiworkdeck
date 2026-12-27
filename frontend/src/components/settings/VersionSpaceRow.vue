@@ -55,10 +55,12 @@ export default {
   props: { sizeText: { type: Function, required: true } },
   emits: ['released'],
   data() {
-    return { space: null, open: false, busy: false, timer: null, gone: false }
+    return { space: null, open: false, busy: false, timer: null, turn: 0, gone: false }
   },
   computed: {
     running() { return this.space.phase === 'CHECKING' || this.space.phase === 'RELEASING' },
+    // After a full disk the backend goes on by itself, once a minute, also when the job is over
+    resuming() { return this.space.problems.some((problem) => problem.kind === 'DISK_FULL') },
     offered() { return this.space.phase === 'CHECKED' && this.space.bytes > 0 },
     message() {
       const { phase, stopping, position, total, bytes } = this.space
@@ -94,21 +96,20 @@ export default {
     async ask(request) {
       clearTimeout(this.timer)
       const before = this.space
+      const turn = ++this.turn
       try {
         const space = await request()
-        if (this.gone) return
+        if (this.gone || turn !== this.turn) return   // a button was pressed meanwhile; its answer counts
         this.space = space
       } catch (e) {
-        // Keep what is shown. A running job goes on without us, so keep asking about it.
-        if (this.gone) return
+        // Keep what is shown. The work goes on without us, so keep asking about it.
+        if (this.gone || turn !== this.turn) return
       }
       if (!this.space) return
-      if (this.running) {
-        clearTimeout(this.timer)
-        this.timer = setTimeout(() => this.ask(getVersionSpace), 1500)
-      } else if (before && before.phase === 'RELEASING') {
-        this.$emit('released')
+      if (this.running || this.resuming) {
+        this.timer = setTimeout(() => this.ask(getVersionSpace), this.running ? 1500 : 10000)
       }
+      if (!this.running && before && before.phase === 'RELEASING') this.$emit('released')
     },
     problemText(problem) {
       // A name can run in the other direction than the sentence around it

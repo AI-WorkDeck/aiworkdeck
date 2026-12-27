@@ -123,3 +123,60 @@ test('the row sits under the space used', () => {
   const usage = read('../../src/components/settings/VersionUsageRow.vue')
   assert.match(usage, /<VersionSpaceRow :size-text="sizeText" @released="load\(true\)" \/>/)
 })
+
+// The backend continues recovery after the foreground job is DONE.
+test('keep checking while DISK_FULL recovery remains pending', async () => {
+  const full = state({ phase: 'DONE', problems: [{ id: 7, name: '合成项目', kind: 'DISK_FULL', count: 0 }] })
+  const restored = state({ phase: 'DONE', problems: [{ id: 7, name: '合成项目', kind: 'RESTORED', count: 0 }] })
+  const { vm, calls, timers } = row([full, restored])
+  vm.space = state({ phase: 'RELEASING' })
+  await vm.act(vm.releaseVersionSpace)
+  assert.equal(vm.space.problems[0].kind, 'DISK_FULL')
+  assert.deepEqual(calls, ['release'])
+  assert.ok(timers.length > 0, 'DISK_FULL must schedule a status request even after phase DONE; otherwise RESTORED is never fetched')
+  await timers.at(-1)()
+  assert.equal(vm.space.problems[0].kind, 'RESTORED')
+})
+
+test('once the disk has room again and the rest is done, the questions stop', async () => {
+  const full = { id: 7, name: '甲项目', kind: 'DISK_FULL', count: 0 }
+  for (const phase of ['DONE', 'IDLE']) {
+    for (const problems of [[{ ...full, kind: 'RESTORED' }], []]) {
+      const { vm, calls, timers, events } = row([state({ phase, problems: [full] }), new Error('offline'), state({ phase, problems })])
+      vm.space = state({ phase: 'RELEASING' })
+      await vm.act(vm.releaseVersionSpace)
+      assert.deepEqual(events, ['released'], 'the space is counted again without waiting for the disk')
+      await timers.at(-1)()
+      assert.equal(vm.space.problems[0].kind, 'DISK_FULL')
+      assert.equal(timers.length, 2, 'a lost answer does not end the questions')
+      await timers.at(-1)()
+      assert.deepEqual(vm.space.problems, problems)
+      assert.deepEqual(calls, ['release', 'get', 'get'])
+      assert.equal(timers.length, 2)
+      assert.deepEqual(events, ['released'])
+    }
+  }
+})
+
+test('Settings closed while the disk is full ends the questions', async () => {
+  const full = state({ phase: 'DONE', problems: [{ id: 7, name: '甲项目', kind: 'DISK_FULL', count: 0 }] })
+  const { vm, timers, component } = row([full, full])
+  await vm.ask(vm.checkVersionSpace)
+  const pending = timers.at(-1)()
+  component.beforeUnmount.call(vm)
+  await pending
+  assert.equal(timers.length, 1)
+})
+
+test('an older answer does not take the place of the answer to a button', async () => {
+  const full = state({ phase: 'DONE', problems: [{ id: 7, name: '甲项目', kind: 'DISK_FULL', count: 0 }] })
+  const { vm, timers } = row([state({ phase: 'CHECKING' })])
+  vm.space = full
+  let late
+  const asked = vm.ask(() => new Promise((resolve) => { late = resolve }))
+  await vm.act(vm.checkVersionSpace)
+  late(full)
+  await asked
+  assert.equal(vm.space.phase, 'CHECKING')
+  assert.equal(timers.length, 1)
+})

@@ -215,6 +215,7 @@ public class VersionSpaceService {
             for (var project : list) {
                 if (stopped(job)) return;
                 synchronized (job) { job.position++; }
+                if (!mayChange(project.getId(), userId)) continue;   // taken away since the list was made
                 try {
                     var candidates = candidates(project.getId(), () -> stopped(job));
                     long bytes = candidates.stream().mapToLong(c -> c.object().size()).sum();
