@@ -4,6 +4,7 @@
 package com.checkba.controller;
 
 import com.checkba.service.AppLanguageService;
+import com.checkba.service.account.MachineAccountGuard;
 import com.checkba.util.AppLocale;
 import com.checkba.util.GeoIpLocaleResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -16,8 +17,9 @@ import java.util.Map;
 
 /**
  * 应用语言设置。鉴权口径同 TelemetryController：GET 无鉴权（启动链在登录前就要读），
- * POST 要求登录（桌面 local-mode 自动解析为本机用户，非 admin 也可改——语言是
- * 每个用户都该能改的设置，刻意不走 /api/admin/config 的 requireAdmin 通道）。
+ * POST 要求登录。桌面 local-mode 自动解析为本机用户，直接可改；server 模式下这里写的是
+ * 整台服务器的默认语言，只有管理员能改。每个用户自己的界面语言存在客户端，随请求用
+ * X-App-Language 头声明（AppLanguageRequestFilter），不经过这里。
  */
 @RestController
 @RequestMapping("/api/app")
@@ -25,6 +27,7 @@ import java.util.Map;
 public class AppLanguageController {
 
     private final AppLanguageService appLanguage;
+    private final MachineAccountGuard machineAccountGuard;
 
     @GetMapping("/language")
     public Map<String, Object> getLanguage(HttpServletRequest httpRequest) {
@@ -50,6 +53,7 @@ public class AppLanguageController {
             HttpServletRequest httpRequest) {
         Long userId = AuthController.getUserIdFromSession(sessionId);
         if (userId == null) throw new IllegalArgumentException("未登录");
+        machineAccountGuard.requireServerSettingScope(sessionId);
         appLanguage.setLanguage(request == null ? null : request.getLanguage());
         return getLanguage(httpRequest);
     }

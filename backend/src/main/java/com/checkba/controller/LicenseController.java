@@ -7,11 +7,13 @@ import com.checkba.service.LangText;
 import com.checkba.service.LicenseService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.account.AccountSwitchCleanup;
+import com.checkba.service.account.MachineAccountGuard;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -39,26 +41,36 @@ public class LicenseController {
     private final AccountSwitchCleanup accountSwitchCleanup;
     private final com.checkba.service.site.SiteProfileService siteProfileService;
     private final com.checkba.service.SystemSettingService systemSettingService;
+    private final MachineAccountGuard machineAccountGuard;
 
     public LicenseController(LicenseService licenseService,
                              AccountService accountService,
                              AccountSwitchCleanup accountSwitchCleanup,
                              com.checkba.service.site.SiteProfileService siteProfileService,
-                             com.checkba.service.SystemSettingService systemSettingService) {
+                             com.checkba.service.SystemSettingService systemSettingService,
+                             MachineAccountGuard machineAccountGuard) {
         this.licenseService = licenseService;
         this.accountService = accountService;
         this.accountSwitchCleanup = accountSwitchCleanup;
         this.siteProfileService = siteProfileService;
         this.systemSettingService = systemSettingService;
+        this.machineAccountGuard = machineAccountGuard;
     }
 
     /**
      * 记录《服务条款》《隐私政策》的同意版本（2026-08-27 起登录页展示两份文本并要求勾选）。
-     * 匿名端点：同意发生在解锁之前，与本控制器其余端点同由 LocalModeAccessFilter 兜底。
+     * 桌面端同意发生在登录账户之前，不要求会话，由 LocalModeAccessFilter 兜底。
+     * 记录是整台服务器一份：server 模式下只有管理员能写。
+     * 没有会话时回普通业务错误，不回 4010：调用方在登录账户之前记这一笔，前端见 4010 会清会话跳登录页。
      * 只写两个固定键、只记录不设闸——闸在前端勾选框；这里是留痕（何版本何时被同意）。
      */
     @PostMapping("/agreement")
-    public Map<String, Object> acceptAgreement(@RequestBody(required = false) Map<String, String> body) {
+    public Map<String, Object> acceptAgreement(@RequestBody(required = false) Map<String, String> body,
+                                               @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        if (!licenseService.isLocalMode() && AuthController.getUserIdFromSession(sessionId) == null) {
+            throw new IllegalArgumentException(LangText.of("仅管理员可操作", "Administrator permission required"));
+        }
+        machineAccountGuard.requireServerSettingScope(sessionId);
         String version = body == null ? null : body.get("version");
         if (version == null || version.isBlank()) version = "unversioned";
         version = version.trim();
