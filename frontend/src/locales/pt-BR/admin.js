@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "Espaço em disco ocupado por versões anteriores dos seus arquivos. Seus arquivos atuais não estão incluídos.",
   "versionUsageCounting": "Calculando…",
   "versionUsageUpTo": "Até {size}",
+  "versionUsageAbout": "Cerca de {size}",
+  "versionUsageUnknown": "Não foi possível calcular",
   "versionUsageUpToNote": "Um arquivo grande que não mudou compartilha o espaço em disco com a versão anterior; por isso, o uso real pode ser menor.",
   "versionUsageIncomplete": "Não foi possível ler alguns itens; por isso, o uso real pode ser maior.",
   "versionUsageShowProjects": "Mostrar por projeto",

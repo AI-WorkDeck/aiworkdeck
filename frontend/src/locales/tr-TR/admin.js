@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "Dosyalarınızın önceki sürümlerinin kapladığı disk alanı. Güncel dosyalarınız dahil değildir.",
   "versionUsageCounting": "Hesaplanıyor…",
   "versionUsageUpTo": "En fazla {size}",
+  "versionUsageAbout": "Yaklaşık {size}",
+  "versionUsageUnknown": "Hesaplanamadı",
   "versionUsageUpToNote": "Değişmemiş büyük bir dosya, disk alanını önceki sürümüyle paylaşır; bu nedenle gerçek kullanım daha düşük olabilir.",
   "versionUsageIncomplete": "Bazı öğeler okunamadı; bu nedenle gerçek kullanım daha yüksek olabilir.",
   "versionUsageShowProjects": "Projeye Göre Göster",

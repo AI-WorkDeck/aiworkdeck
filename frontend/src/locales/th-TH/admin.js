@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "พื้นที่ดิสก์ที่เวอร์ชันก่อนหน้าของไฟล์ของคุณใช้ ไม่รวมไฟล์ปัจจุบัน",
   "versionUsageCounting": "กำลังคำนวณ…",
   "versionUsageUpTo": "สูงสุด {size}",
+  "versionUsageAbout": "ประมาณ {size}",
+  "versionUsageUnknown": "ไม่สามารถคำนวณได้",
   "versionUsageUpToNote": "ไฟล์ขนาดใหญ่ที่ไม่มีการเปลี่ยนแปลงจะใช้พื้นที่ดิสก์ร่วมกับเวอร์ชันก่อนหน้า พื้นที่ที่ใช้จริงจึงอาจน้อยกว่านี้",
   "versionUsageIncomplete": "ไม่สามารถอ่านบางรายการได้ พื้นที่ที่ใช้จริงจึงอาจมากกว่านี้",
   "versionUsageShowProjects": "แสดงตามโปรเจกต์",

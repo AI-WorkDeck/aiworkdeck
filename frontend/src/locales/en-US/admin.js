@@ -246,6 +246,8 @@ export default {
   versionUsageHint: 'Disk space taken by earlier versions of your files. Your current files are not included.',
   versionUsageCounting: 'Counting…',
   versionUsageUpTo: 'Up to {size}',
+  versionUsageAbout: 'About {size}',
+  versionUsageUnknown: 'Could not be counted',
   versionUsageUpToNote: 'A large file that has not changed shares its disk space with its earlier version, so the real use can be lower.',
   versionUsageIncomplete: 'Some items could not be read, so the real use can be higher.',
   versionUsageShowProjects: 'Show by Project',

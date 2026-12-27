@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "مساحة القرص التي تشغلها الإصدارات السابقة من ملفاتك، ولا تشمل ملفاتك الحالية.",
   "versionUsageCounting": "جارٍ الحساب…",
   "versionUsageUpTo": "حتى {size}",
+  "versionUsageAbout": "حوالي {size}",
+  "versionUsageUnknown": "تعذر الحساب",
   "versionUsageUpToNote": "الملف الكبير الذي لم يتغير يتشارك مساحة القرص مع إصداره السابق، لذا قد يكون الاستخدام الفعلي أقل.",
   "versionUsageIncomplete": "تعذرت قراءة بعض العناصر، لذا قد يكون الاستخدام الفعلي أكبر.",
   "versionUsageShowProjects": "عرض حسب المشروع",

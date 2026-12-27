@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "Schijfruimte die eerdere versies van uw bestanden innemen. Uw huidige bestanden tellen niet mee.",
   "versionUsageCounting": "Berekenen…",
   "versionUsageUpTo": "Maximaal {size}",
+  "versionUsageAbout": "Ongeveer {size}",
+  "versionUsageUnknown": "Kan niet worden berekend",
   "versionUsageUpToNote": "Een groot bestand dat niet is gewijzigd, deelt de schijfruimte met de eerdere versie. Het werkelijke gebruik kan daarom lager zijn.",
   "versionUsageIncomplete": "Sommige items konden niet worden gelezen. Het werkelijke gebruik kan daarom hoger zijn.",
   "versionUsageShowProjects": "Per project tonen",

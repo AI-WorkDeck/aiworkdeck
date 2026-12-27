@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "ファイルの以前のバージョンが使用しているディスク容量です。現在のファイルは含まれません。",
   "versionUsageCounting": "計算しています…",
   "versionUsageUpTo": "最大 {size}",
+  "versionUsageAbout": "約 {size}",
+  "versionUsageUnknown": "計算できませんでした",
   "versionUsageUpToNote": "変更されていない大きなファイルは以前のバージョンとディスク容量を共有するため、実際の使用量はこれより少ない場合があります。",
   "versionUsageIncomplete": "一部の項目を読み取れなかったため、実際の使用量はこれより多い場合があります。",
   "versionUsageShowProjects": "プロジェクト別に表示",

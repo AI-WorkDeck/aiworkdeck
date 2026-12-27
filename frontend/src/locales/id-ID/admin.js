@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "Ruang disk yang dipakai versi lama file Anda. File Anda saat ini tidak termasuk.",
   "versionUsageCounting": "Menghitung…",
   "versionUsageUpTo": "Hingga {size}",
+  "versionUsageAbout": "Sekitar {size}",
+  "versionUsageUnknown": "Tidak dapat dihitung",
   "versionUsageUpToNote": "File besar yang tidak berubah berbagi ruang disk dengan versi lamanya, sehingga pemakaian sebenarnya bisa lebih kecil.",
   "versionUsageIncomplete": "Sebagian item tidak dapat dibaca, sehingga pemakaian sebenarnya bisa lebih besar.",
   "versionUsageShowProjects": "Tampilkan per Proyek",

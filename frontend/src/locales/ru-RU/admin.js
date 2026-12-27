@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "Место на диске, которое занимают прежние версии ваших файлов. Текущие файлы не учитываются.",
   "versionUsageCounting": "Идёт подсчёт…",
   "versionUsageUpTo": "До {size}",
+  "versionUsageAbout": "Около {size}",
+  "versionUsageUnknown": "Не удалось подсчитать",
   "versionUsageUpToNote": "Большой файл, который не менялся, использует общее место на диске со своей прежней версией, поэтому фактически может быть занято меньше.",
   "versionUsageIncomplete": "Некоторые элементы не удалось прочитать, поэтому фактически может быть занято больше.",
   "versionUsageShowProjects": "Показать по проектам",

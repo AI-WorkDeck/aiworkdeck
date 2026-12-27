@@ -114,6 +114,7 @@ public class ProjectRepoService {
 
     private final ProjectStorageResolver storageResolver;
     private final LocalVersionObjectStore objectStore;
+    private DiskUsage diskUsage = DiskUsage.SYSTEM;
     private ICloudFileMaterializer iCloudFileMaterializer = new ICloudFileMaterializer();
     public static final String OBJECT_FORMAT_TRAILER = "X-AWD-Object-Format: 1";
 
@@ -263,26 +264,19 @@ public class ProjectRepoService {
 
     /**
      * What this project's history takes on this disk: the repository and the stored large files (dev-board#2792).
-     * Unlike {@link #repoSizeBytes} it subtracts nothing and reports an error instead of a number that is too small.
+     * Unlike {@link #repoSizeBytes} it counts the space given to the files, not their length, subtracts nothing,
+     * and reports an error instead of a number that is too small.
      */
     public long diskUsageBytes(long projectId) throws IOException {
-        long[] total = {0};
-        Path dir = gitDir(projectId);
-        if (Files.isDirectory(dir)) {
-            Files.walkFileTree(dir, new java.nio.file.SimpleFileVisitor<>() {
-                @Override public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) {
-                    if (attrs.isRegularFile()) total[0] += attrs.size();
-                    return java.nio.file.FileVisitResult.CONTINUE;
-                }
-                @Override public java.nio.file.FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
-                    // A save in progress removes its own temporary files.
-                    if (e instanceof java.nio.file.NoSuchFileException) return java.nio.file.FileVisitResult.CONTINUE;
-                    throw e;
-                }
-            });
-        }
-        return Math.addExact(total[0], objectStore.usageBytes(projectId));
+        // Without this an unplugged disk would look like "no history".
+        Files.readAttributes(storageResolver.globalRoot(), java.nio.file.attribute.BasicFileAttributes.class);
+        return Math.addExact(diskUsage.bytes(gitDir(projectId)), diskUsage.bytes(objectStore.projectRoot(projectId)));
     }
+
+    /** True where the system cannot tell the space given to files, so {@link #diskUsageBytes} is an estimate. */
+    public boolean diskUsageIsEstimate() { return diskUsage.approximate(); }
+
+    void setDiskUsageForTest(DiskUsage diskUsage) { this.diskUsage = diskUsage; }
 
     /**
      * 删掉整个版本库目录（关闭版本记录用，dev-board#438）。

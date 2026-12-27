@@ -225,6 +225,8 @@ export default {
   "versionUsageHint": "Speicherplatz, den frühere Versionen Ihrer Dateien belegen. Ihre aktuellen Dateien sind nicht enthalten.",
   "versionUsageCounting": "Wird berechnet…",
   "versionUsageUpTo": "Bis zu {size}",
+  "versionUsageAbout": "Etwa {size}",
+  "versionUsageUnknown": "Konnte nicht berechnet werden",
   "versionUsageUpToNote": "Eine große, unveränderte Datei teilt sich den Speicherplatz mit ihrer früheren Version. Der tatsächliche Verbrauch kann daher geringer sein.",
   "versionUsageIncomplete": "Einige Elemente konnten nicht gelesen werden. Der tatsächliche Verbrauch kann daher höher sein.",
   "versionUsageShowProjects": "Nach Projekt anzeigen",
