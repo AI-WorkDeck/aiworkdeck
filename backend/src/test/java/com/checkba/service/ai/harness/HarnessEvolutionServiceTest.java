@@ -313,6 +313,38 @@ class HarnessEvolutionServiceTest {
         assertEquals("project", evolutionService.getEvolution(id).orElseThrow().scope());
     }
 
+    /** 旧版本在案件外学到、存在个人记忆的规则：点「改存本案」不能把它删掉（审查 F2）。 */
+    @Test
+    void switchingAnOldRuleLearnedOutsideAMatterToTheMatterDoesNotDeleteIt() {
+        MemorySpaceView userSpace = new MemorySpaceView("user:7", "user", "个人记忆", true, true, true, null);
+        when(memoryDocumentService.listSpaces(eq(7L), org.mockito.ArgumentMatchers.isNull())).thenReturn(List.of(userSpace));
+        when(memoryDocumentService.read(eq(7L), eq("user:7"), eq("topics/harness-evo-old.md")))
+                .thenReturn(new MemoryFileView("topics/harness-evo-old.md", "title", "# 用小四号", 3L, LocalDateTime.now(), true));
+        HarnessEvolutionService.HarnessEvolutionRecord old = new HarnessEvolutionService.HarnessEvolutionRecord(
+                "evo-old", "c-old", null, 7L, "ROLLBACK_CORRECTION", "DOMAIN", "user", "用小四号",
+                "前", "后", "正文用小四号", "user:7", "topics/harness-evo-old.md", 3L,
+                null, null, List.of(), null, null, "APPLIED_MEMORY", "2026-11-01T10:00:00", null);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, HarnessEvolutionService.HarnessEvolutionRecord> records =
+                (java.util.Map<String, HarnessEvolutionService.HarnessEvolutionRecord>)
+                        org.springframework.test.util.ReflectionTestUtils.getField(evolutionService, "evolutions");
+        records.put(old.id(), old);
+
+        RuntimeException refused = null;
+        try {
+            evolutionService.switchScope(7L, "evo-old", "project");
+        } catch (IllegalArgumentException e) {
+            refused = e;
+        }
+
+        verify(memoryDocumentService, never()).delete(anyLong(), anyString(), anyString(), anyLong());
+        verify(memoryDocumentService, never()).write(anyLong(), anyString(), anyString(), anyString(), anyLong());
+        assertNotNull(refused, "the user is told it cannot be moved into a matter");
+        HarnessEvolutionService.HarnessEvolutionRecord after = evolutionService.getEvolution("evo-old").orElseThrow();
+        assertEquals("user", after.scope());
+        assertEquals("user:7", after.memorySpaceId());
+    }
+
     /** 本案存不进去时不改存个人记忆，也不出「已记入」的卡片。 */
     @Test
     void nothingIsLearnedWhenTheMatterCannotBeWritten() {

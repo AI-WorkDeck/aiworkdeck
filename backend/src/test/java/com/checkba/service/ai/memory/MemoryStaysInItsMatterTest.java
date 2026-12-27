@@ -219,6 +219,49 @@ class MemoryStaysInItsMatterTest {
         assertTrue(card().toCoreContext().contains("办公地点: 五楼"));
     }
 
+    /** 同名的对话记忆把项目记忆的页面盖住了：用户什么都没删，更新后第一次启动不能把那条项目记忆删掉（审查 F1）。 */
+    @Test
+    void aProjectMemoryHiddenByAConversationMemoryOfTheSameNameSurvivesTheCleanup() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        ProjectContextHolder.setConversationId("conv-2816-f1");
+        tools.save_memory("fact", "对接人", "钱二", false, "conversation", null);
+        assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
+
+        cleanup(mock(SystemSettingService.class), documents).run(null);
+
+        assertTrue(entries.findAll().stream().anyMatch(e -> matter.getId().equals(e.getProjectId())
+                && "对接人".equals(e.getMemoryKey()) && "赵一".equals(e.getMemoryValue())), "the project memory is still there");
+        assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
+    }
+
+    /** 同样的情形，用户在记忆页删的是那条对话记忆：项目记忆不跟着删（审查 F1，交互删除）。 */
+    @Test
+    void deletingTheConversationMemoryDoesNotTakeTheProjectMemoryOfTheSameName() {
+        tools.save_memory("fact", "对接人", "赵一", false, "project", null);
+        ProjectContextHolder.setConversationId("conv-2816-f1b");
+        tools.save_memory("fact", "对接人", "钱二", false, "conversation", null);
+        delete("对接人");
+        assertTrue(entries.findAll().stream().anyMatch(e -> matter.getId().equals(e.getProjectId())
+                && "对接人".equals(e.getMemoryKey()) && "赵一".equals(e.getMemoryValue())), "the project memory is still there");
+        assertTrue(card().toCoreContext().contains("对接人: 赵一"), card().toCoreContext());
+    }
+
+    /** 对话抽取改卡时读整张卡：读时滤掉的行（来源可能还在保存中）不能被它写回时抹掉（审查 F3）。 */
+    @Test
+    void theExtractorDoesNotSaveTheFilteredCardOverTheWholeOne() {
+        ProjectMemory stored = ProjectMemory.builder().projectId(matter.getId())
+                .keyVariables(new java.util.LinkedHashMap<>(Map.of("对接人", "赵一"))).build();
+        cards.save(stored);
+        assertFalse(card().toCoreContext().contains("赵一"), "no source yet: hidden on reading");
+
+        new ProjectMemoryExtractor(manager).extractAndUpdateProjectMemory(matter.getId(), List.of(
+                dev.langchain4j.data.message.UserMessage.from("交货日期定于2026年12月24日。")));
+
+        ProjectMemory now = cards.findByProjectId(matter.getId()).orElseThrow();
+        assertEquals("赵一", now.getKeyVariables().get("对接人"), "the hidden line is still in the database");
+        assertTrue(now.getKeyDates().containsValue("2026年12月24日"));
+    }
+
     /** 两处同时保存同一版：只能有一处成功，另一处要看到冲突，不能悄悄盖掉。 */
     @Test
     void twoSavesOfTheSameVersionCannotOverwriteEachOther() throws Exception {
