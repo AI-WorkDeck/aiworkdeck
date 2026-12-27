@@ -2331,6 +2331,7 @@ public class WorkSessionService {
         copy.setFilePath("projects/" + projectId + "/" + copyRel);
         copy.setFileSize(size);
         copy.setSortOrder(origin.getSortOrder() == null ? 0 : origin.getSortOrder() + 1);
+        com.checkba.service.ProjectFileAccessService.inheritAiBlock(copy, origin);
         copy.setCreatedAt(LocalDateTime.now());
         fileRepository.save(copy);
     }

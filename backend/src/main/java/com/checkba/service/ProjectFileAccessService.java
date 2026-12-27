@@ -6,6 +6,7 @@ package com.checkba.service;
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.UserRepository;
+import com.checkba.service.sensitive.SensitiveRecoveryKit;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /** File visibility is always subordinate to current project membership. */
 @Service
@@ -89,6 +91,77 @@ public class ProjectFileAccessService {
             throw new IllegalArgumentException(AiAssistantFiles.refusal());
         }
         file.setClientVisible(visible);
+        return files.save(file);
+    }
+
+    // ---- dev-board#2801: files the AI may not read. This is the only place that decides. ----
+
+    /** Independent of who is asking: a marked file, a mapping list and recovery material are never for the AI. */
+    public static boolean canAiRead(ProjectFile file) {
+        return file != null && !Boolean.TRUE.equals(file.getAiBlocked()) && !isRecoveryMaterial(file);
+    }
+
+    private static boolean isRecoveryMaterial(ProjectFile file) {
+        return Boolean.TRUE.equals(file.getSensitiveMapping())
+                || SensitiveRecoveryKit.isRecoveryFile(file.getName()) || SensitiveRecoveryKit.isRecoveryFile(file.getFilePath());
+    }
+
+    /** What the AI gets instead of the content; never names the original. */
+    public static String aiBlockedNotice() {
+        return LangText.of("这份文件已设为不给 AI 看，请用脱敏后的那份，或在文件上改回来。",
+                "This file is set as not for the AI. Use the redacted copy, or change the setting on the file.");
+    }
+
+    /** Null when the AI may read the file; otherwise the notice plus the redacted copy, if there is one. */
+    public String aiRefusal(ProjectFile file) {
+        if (canAiRead(file)) return null;
+        ProjectFile copy = file == null || file.getAiRedactedFileId() == null ? null
+                : files.findById(file.getAiRedactedFileId()).orElse(null);
+        if (copy == null || Boolean.TRUE.equals(copy.getIsDeleted()) || !canAiRead(copy)
+                || !Objects.equals(copy.getProjectId(), file.getProjectId())) return aiBlockedNotice();
+        return aiBlockedNotice() + LangText.of("脱敏后的文件：" + copy.getName() + "（fileId=" + copy.getId() + "）",
+                " Redacted copy: " + copy.getName() + " (fileId=" + copy.getId() + ")");
+    }
+
+    /** Storage paths of this project's blocked files, recycle bin included, for code that walks the disk. */
+    public Set<String> aiBlockedPaths(Long projectId) {
+        return files.findAiBlockedCandidates(projectId).stream().filter(f -> !canAiRead(f))
+                .map(ProjectFile::getFilePath).filter(Objects::nonNull).collect(Collectors.toSet());
+    }
+
+    /** Copies, comparisons, conversions and archives carry the same words as their sources. */
+    public static void inheritAiBlock(ProjectFile derived, ProjectFile... sources) {
+        for (ProjectFile source : sources) {
+            if (source == null || canAiRead(source)) continue;
+            derived.setAiBlocked(true);
+            if (derived.getAiRedactedFileId() == null && Objects.equals(derived.getProjectId(), source.getProjectId())) {
+                derived.setAiRedactedFileId(source.getAiRedactedFileId());
+            }
+        }
+    }
+
+    /** Lawyers with write access only; no AI tool may call this. */
+    @Transactional
+    public ProjectFile setAiBlocked(ProjectFile file, Long userId, boolean blocked, Long redactedFileId) {
+        requireRead(file, userId);
+        if (isClient(file.getProjectId(), userId) || !members.hasWritePermission(file.getProjectId(), userId)) {
+            throw new FileAccessDeniedException();
+        }
+        if (Boolean.TRUE.equals(file.getIsFolder())) {
+            throw new IllegalArgumentException(LangText.of("请在具体文件上设置", "Set this on a file, not a folder"));
+        }
+        if (isRecoveryMaterial(file)) {
+            throw new IllegalArgumentException(LangText.of("恢复材料和脱敏映射表始终不给 AI 看", "Recovery material and mapping lists are never available to the AI"));
+        }
+        if (redactedFileId != null) {
+            ProjectFile copy = files.findById(redactedFileId).orElse(null);
+            if (Objects.equals(redactedFileId, file.getId()) || !canRead(copy, userId)
+                    || !Objects.equals(copy.getProjectId(), file.getProjectId()) || Boolean.TRUE.equals(copy.getIsFolder())) {
+                throw new IllegalArgumentException(LangText.of("脱敏后的文件不存在", "The redacted copy does not exist"));
+            }
+            file.setAiRedactedFileId(redactedFileId);
+        }
+        file.setAiBlocked(blocked);
         return files.save(file);
     }
 }

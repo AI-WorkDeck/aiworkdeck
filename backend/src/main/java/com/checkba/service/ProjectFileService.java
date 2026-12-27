@@ -593,6 +593,7 @@ public class ProjectFileService {
             Integer order = projectFileRepository.maxSortOrder(projectId, parentId);
             result.setSortOrder((order == null ? -1 : order) + 1);
             result.setUserId(userId);
+            ProjectFileAccessService.inheritAiBlock(result, base, revised);
             result.setCreatedAt(LocalDateTime.now());
             result.setUpdatedAt(LocalDateTime.now());
             ProjectFile saved = projectFileRepository.saveAndFlush(result);
@@ -1879,6 +1880,7 @@ public class ProjectFileService {
         newFile.setWpsFileId(generateWpsFileId(projectId));
         newFile.setSortOrder(0);
         newFile.setUserId(userId);
+        ProjectFileAccessService.inheritAiBlock(newFile, source);
         newFile.setCreatedAt(LocalDateTime.now());
         newFile.setUpdatedAt(LocalDateTime.now());
         ProjectFile saved = projectFileRepository.save(newFile);
@@ -2199,6 +2201,8 @@ public class ProjectFileService {
                 || !"awd-recovery".equals(recovery.getFileType())) {
             throw new IllegalArgumentException(LangText.of("恢复材料无法与该文件关联", "Recovery material cannot be associated with this file"));
         }
+        recovery.setAiBlocked(true); // holds after a rename as well (dev-board#2801)
+        projectFileRepository.save(recovery);
         document.setSensitiveRecoveryFileId(recovery.getId());
         projectFileRepository.saveAndFlush(document);
     }
@@ -2211,7 +2215,17 @@ public class ProjectFileService {
             throw new IllegalArgumentException(LangText.of("该文件不能作为脱敏映射表", "This file cannot be used as the mapping list"));
         }
         file.setSensitiveMapping(mapping ? Boolean.TRUE : null);
+        file.setAiBlocked(true); // a retired mapping still holds the originals
         projectFileRepository.saveAndFlush(file);
+    }
+
+    /** A restored document holds the originals again: marked in the transaction that creates it (dev-board#2801). */
+    @Transactional
+    public ProjectFile createAiBlockedFile(Long projectId, Long parentId, String name, String fileType,
+                                           Long fileSize, String filePath, String wpsFileId, Long userId) {
+        ProjectFile created = createFile(projectId, parentId, name, fileType, fileSize, filePath, wpsFileId, userId);
+        created.setAiBlocked(true);
+        return projectFileRepository.save(created);
     }
 
     /** 按 id 查行（含回收站里的）；不存在时回空，不抛错。 */
@@ -2760,6 +2774,7 @@ public class ProjectFileService {
             Integer order = projectFileRepository.maxSortOrder(projectId, parentId);
             created.setSortOrder((order == null ? -1 : order) + 1);
             created.setUserId(userId);
+            ProjectFileAccessService.inheritAiBlock(created, archive);
             created.setCreatedAt(LocalDateTime.now());
             created.setUpdatedAt(LocalDateTime.now());
             ProjectFile saved = projectFileRepository.saveAndFlush(created);
@@ -2877,6 +2892,10 @@ public class ProjectFileService {
                 if (ext.length() > 32) ext = ext.substring(0, 32);
                 ProjectFile rec = createFile(projectId, parentId, fileName, ext, (long) data.length,
                         null, generateWpsFileId(projectId), userId);
+                if (!ProjectFileAccessService.canAiRead(pf)) {
+                    ProjectFileAccessService.inheritAiBlock(rec, pf);
+                    projectFileRepository.save(rec);
+                }
                 storageServiceFactory.getStorageService().save(rec.getFilePath(), new java.io.ByteArrayInputStream(data));
                 totals[0]++;
             });
@@ -2946,16 +2965,21 @@ public class ProjectFileService {
         try {
             tmp = java.nio.file.Files.createTempFile("awd-zip-", ".zip");
             long[] totals = { 0L, 0L }; // entries, bytes
+            List<ProjectFile> blocked = new ArrayList<>(); // one blocked file makes the whole archive blocked (dev-board#2801)
             java.util.Set<String> used = new java.util.HashSet<>();
             try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(
                     java.nio.file.Files.newOutputStream(tmp), java.nio.charset.StandardCharsets.UTF_8)) {
                 for (ProjectFile root : roots) {
-                    zipRecursive(zos, root, "", used, totals, aiAssistant);
+                    zipRecursive(zos, root, "", used, totals, aiAssistant, blocked);
                 }
             }
             long size = java.nio.file.Files.size(tmp);
             ProjectFile created = createFile(projectId, first.getParentId(), zipName, "zip", size,
                     null, generateWpsFileId(projectId), userId, ConflictPolicy.RENAME);
+            if (!blocked.isEmpty()) {
+                ProjectFileAccessService.inheritAiBlock(created, blocked.toArray(ProjectFile[]::new));
+                projectFileRepository.save(created);
+            }
             try (java.io.InputStream in = java.nio.file.Files.newInputStream(tmp)) {
                 storageServiceFactory.getStorageService().save(created.getFilePath(), in);
             }
@@ -2974,7 +2998,7 @@ public class ProjectFileService {
     }
 
     private void zipRecursive(java.util.zip.ZipOutputStream zos, ProjectFile node, String prefix,
-                              java.util.Set<String> used, long[] totals, java.util.Set<Long> skip) throws Exception {
+                              java.util.Set<String> used, long[] totals, java.util.Set<Long> skip, List<ProjectFile> blocked) throws Exception {
         if (++totals[0] > MAX_ARCHIVE_ENTRIES) {
             throw new IllegalArgumentException(LangText.of("文件过多，无法压缩（上限 ", "Too many files to compress (limit ") + MAX_ARCHIVE_ENTRIES + LangText.of("）", ")"));
         }
@@ -2985,10 +3009,11 @@ public class ProjectFileService {
             zos.closeEntry();
             for (ProjectFile child : projectFileRepository.findByProjectIdAndParentIdAndIsDeletedFalseOrderBySortOrderAsc(node.getProjectId(), node.getId())) {
                 if (skip.contains(child.getId())) continue;
-                zipRecursive(zos, child, entryName, used, totals, skip);
+                zipRecursive(zos, child, entryName, used, totals, skip, blocked);
             }
             return;
         }
+        if (!ProjectFileAccessService.canAiRead(node)) blocked.add(node);
         zos.putNextEntry(new java.util.zip.ZipEntry(entryName));
         if (StringUtils.hasText(node.getFilePath())) {
             try (java.io.InputStream in = storageServiceFactory.getStorageService().load(node.getFilePath()).getInputStream()) {

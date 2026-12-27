@@ -32,6 +32,10 @@ public interface ProjectFileRepository extends JpaRepository<ProjectFile, Long> 
      */
     List<ProjectFile> findByProjectId(Long projectId);
 
+    /** Rows that carry an AI mark, recycle bin included; ProjectFileAccessService.canAiRead decides (dev-board#2801). */
+    @Query("SELECT f FROM ProjectFile f WHERE f.projectId = :projectId AND (f.aiBlocked = true OR f.sensitiveMapping = true)")
+    List<ProjectFile> findAiBlockedCandidates(@org.springframework.data.repository.query.Param("projectId") Long projectId);
+
     /**
      * 悲观行锁读取（SELECT ... FOR UPDATE）。用于把「查当前用量 + 判断放行」钉进调用方
      * 已经开着的那个事务里：行锁与事务同生命周期，提交/回滚前不释放——不像进程内锁那样

@@ -109,6 +109,26 @@ public class ProjectFile {
     public void setSensitiveMapping(Boolean value) { this.sensitiveMapping = value; }
 
     /**
+     * Not for the AI (dev-board#2801). Null: never set; FALSE: a lawyer switched it back, so an older
+     * project manifest may not set it again. Never decide on this field alone: ask
+     * {@link com.checkba.service.ProjectFileAccessService#canAiRead}.
+     */
+    @Column
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Boolean aiBlocked;
+
+    public Boolean getAiBlocked() { return aiBlocked; }
+    public void setAiBlocked(Boolean aiBlocked) { this.aiBlocked = aiBlocked; }
+
+    /** The redacted copy to offer when the AI is refused this file. */
+    @Column
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    private Long aiRedactedFileId;
+
+    public Long getAiRedactedFileId() { return aiRedactedFileId; }
+    public void setAiRedactedFileId(Long aiRedactedFileId) { this.aiRedactedFileId = aiRedactedFileId; }
+
+    /**
      * WPS 文件 ID（仅文件有效，用于 WPS 在线编辑）
      * 例如：project_1_doc_1_v1234567890
      */

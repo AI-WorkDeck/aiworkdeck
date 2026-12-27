@@ -225,7 +225,7 @@ public class SensitiveController {
         }
         ProjectFile saved;
         try {
-            saved = register(anchor, named, userId);
+            saved = register(anchor, named, userId, false);
         } catch (Exception e) {
             cleanup(e, () -> Files.deleteIfExists(named));
             throw e;
@@ -336,9 +336,9 @@ public class SensitiveController {
                     Files.writeString(kitPath, result.recoveryKit(), java.nio.charset.StandardCharsets.UTF_8,
                             StandardOpenOption.CREATE_NEW);
                     kitCreated = true;
-                    recoveryFile = register(source, kitPath, userId);
+                    recoveryFile = register(source, kitPath, userId, false);
                 }
-                saved = register(source, output, userId);
+                saved = register(source, output, userId, action.equals("restore"));
                 if (recoveryFile != null) projectFileService.linkSensitiveRecovery(saved, recoveryFile);
             } catch (Exception e) {
                 cleanup(e, () -> Files.deleteIfExists(output));
@@ -400,7 +400,7 @@ public class SensitiveController {
         return (parent == null ? Path.of(name) : parent.resolve(name)).toString().replace('\\', '/');
     }
 
-    private ProjectFile register(ProjectFile source, Path output, Long userId) throws Exception {
+    private ProjectFile register(ProjectFile source, Path output, Long userId, boolean aiBlocked) throws Exception {
         String name = output.getFileName().toString();
         String relative = relativePath(source, name);
         var storage = storageServiceFactory.getStorageService();
@@ -409,9 +409,11 @@ public class SensitiveController {
         if (alreadyStored && !Files.isSameFile(output, storage.load(relative).getFile().toPath())) {
             throw new IllegalArgumentException(LangText.of("生成文件已存在，请重试", "The generated file already exists; please retry"));
         }
-        ProjectFile saved = projectFileService.createFile(source.getProjectId(), source.getParentId(), name,
-                cn.hutool.core.io.FileUtil.extName(name), Files.size(output), relative,
-                "project_" + source.getProjectId() + "_doc_" + UUID.randomUUID().toString().replace("-", ""), userId);
+        String type = cn.hutool.core.io.FileUtil.extName(name);
+        String wpsFileId = "project_" + source.getProjectId() + "_doc_" + UUID.randomUUID().toString().replace("-", "");
+        ProjectFile saved = aiBlocked
+                ? projectFileService.createAiBlockedFile(source.getProjectId(), source.getParentId(), name, type, Files.size(output), relative, wpsFileId, userId)
+                : projectFileService.createFile(source.getProjectId(), source.getParentId(), name, type, Files.size(output), relative, wpsFileId, userId);
         try {
             if (!alreadyStored) {
                 try (var input = Files.newInputStream(output)) { storage.save(saved.getFilePath(), input); }

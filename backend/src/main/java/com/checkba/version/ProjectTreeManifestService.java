@@ -81,7 +81,8 @@ public class ProjectTreeManifestService {
                             f.getUid(),
                             f.getParentId() == null ? null : uidById.get(f.getParentId()),
                             repoRelative(projectId, f.getFilePath()),
-                            authorUsername(f.getUserId(), authorCache)))
+                            authorUsername(f.getUserId(), authorCache),
+                            Boolean.TRUE.equals(f.getAiBlocked()) ? Boolean.TRUE : null))
                     .toList();
             return new TreeManifest(TreeManifest.CURRENT_VERSION, nodes);
         } catch (Exception e) {
@@ -485,7 +486,7 @@ public class ProjectTreeManifestService {
                     n.name(), n.isFolder(), n.fileType(), n.sortOrder(),
                     n.relPath() == null ? null : "projects/" + projectId + "/" + n.relPath(),
                     n.isDeleted(), userId,
-                    n.uid(), n.parentUid(), n.relPath(), n.author()));
+                    n.uid(), n.parentUid(), n.relPath(), n.author(), n.aiBlocked()));
         }
         return out;
     }
@@ -506,6 +507,9 @@ public class ProjectTreeManifestService {
             if (!Objects.equals(f.getParentId(), parentId)) { f.setParentId(parentId); changed = true; }
             if (!Objects.equals(f.getName(), n.name())) { f.setName(n.name()); changed = true; }
         }
+        // dev-board#2801: the mark travels with the tree but only onto rows where nobody has decided yet,
+        // so going back to an older version neither removes a mark nor undoes a lawyer's switch.
+        if (Boolean.TRUE.equals(n.aiBlocked()) && f.getAiBlocked() == null) { f.setAiBlocked(true); changed = true; }
         if (f.getIsFolder() == null || f.getIsFolder() != n.isFolder()) {
             f.setIsFolder(n.isFolder()); changed = true;
         }

@@ -208,6 +208,32 @@ public class ProjectFileController {
                 "clientVisible", file.getClientVisible(), "canManageAccess", fileAccess.canManageAccess(file, userId))));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.UserActivityLogService activityLog;
+
+    void setActivityLogForTest(com.checkba.service.UserActivityLogService activityLog) { this.activityLog = activityLog; }
+
+    /** Set or undo 「不给 AI 看」 (dev-board#2801): body {aiBlocked: boolean, redactedFileId?: number}. */
+    @PutMapping("/{fileId}/ai-access")
+    public ResponseEntity<Map<String, Object>> updateAiAccess(@PathVariable Long projectId,
+            @PathVariable Long fileId, @RequestBody Map<String, Object> request,
+            @RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        Long userId = getUserIdFromSession(sessionId);
+        if (userId == null) throw new UnauthorizedException("请先登录");
+        if (!projectMemberService.hasReadPermission(projectId, userId)) throw new com.checkba.service.ProjectFileAccessService.FileAccessDeniedException();
+        checkFileInProject(fileId, projectId);
+        Object copy = request.get("redactedFileId");
+        if (!(request.get("aiBlocked") instanceof Boolean blocked) || (copy != null && !(copy instanceof Integer) && !(copy instanceof Long))) {
+            return ResponseEntity.badRequest().body(Map.of("code", 400, "message", com.checkba.service.LangText.of("aiBlocked 必须为布尔值", "aiBlocked must be a boolean")));
+        }
+        ProjectFile file = fileAccess.setAiBlocked(projectFileService.getFile(fileId), userId, blocked, copy == null ? null : ((Number) copy).longValue());
+        if (activityLog != null) {
+            activityLog.logActivity(userId, blocked ? "file_ai_block" : "file_ai_allow", fileId, file.getName(), null, null, projectId);
+        }
+        if (projectRagService != null) projectRagService.refreshProjectKnowledge(String.valueOf(projectId));
+        return ResponseEntity.ok(Map.of("code", 0, "data", Map.of("fileId", fileId, "aiBlocked", Boolean.TRUE.equals(file.getAiBlocked()))));
+    }
+
     private void checkFileTreeAccess(Long projectId, Long userId) {
          if (!projectMemberService.hasReadPermission(projectId, userId)) {
               throw new IllegalArgumentException(com.checkba.service.LangText.of("无权访问该项目", "You do not have access to this project"));
