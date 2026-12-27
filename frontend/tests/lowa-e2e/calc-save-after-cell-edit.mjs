@@ -8,7 +8,8 @@
 // xl/worksheets/sheet1.xml of the saved bytes. Typing in a cell without leaving it (dev-board#2825): Cmd+S, the retry
 // link, closing the tab and quitting ask the settle to commit the open cell (commitCell, as Enter would); autosave does
 // not, the worker reports the open cell ('cell-edit') so the bar shows the press-Enter hint instead of saved; while an
-// IME composition is open the host sends no commitCell, so no half-typed pinyin reaches the cell.
+// IME composition is open the host sends no commitCell, so no half-typed pinyin reaches the cell. A formula or a cell
+// with a validity rule is never committed for the user (Enter could raise a dialog that holds the engine).
 // Worker under test: PPT_SAVE_WORKER=<office_thread.js> (default: this tree's source), served in place of dist's.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -184,6 +185,35 @@ try {
       checkAt('range: Enter moves on inside the range', 'B5', '3')
       checkAt('range: Enter on the last cell wraps to the first (range kept)', 'B3', '4')
       checkAt('range: nothing went out of the range', 'B6', '')
+    },
+    // r2, review item 5: Enter on a broken formula or a value a validity rule refuses could raise a Calc dialog that
+    // holds the engine. The worker does not press Enter then: the settle answers CELL_EDIT_NOT_ENDED at once (the host
+    // gives the settle 5 s), the cell is left being edited, nothing new is saved and the engine keeps answering.
+    'invalid-in-cell': async () => {
+      const within = (ms, a, p = {}) => Promise.race([
+        page.evaluate((a, p) => window.__loExecutor.executeCommand(a, p), a, p),
+        pause(ms).then(() => ({ success: false, timedOut: true })),
+      ])
+      const leftOpen = async label => {
+        for (const final of [false, true]) { // Cmd+S / retry, then close / quit
+          const t0 = Date.now()
+          const r = await within(5000, 'get_doc_kind', { settle: true, commitCell: true, ...(final ? { endTextEdit: true } : {}) })
+          const what = label + (final ? ', close / quit' : ', Cmd+S')
+          results.push([what + ': the settle answers within the host\'s 5 s', !r.timedOut, r.timedOut ? 'timed out' : (Date.now() - t0) + ' ms', 'answer'])
+          results.push([what + ': not committed, CELL_EDIT_NOT_ENDED', r.settled === false && r.code === 'CELL_EDIT_NOT_ENDED' && r.committedCell === false,
+            JSON.stringify({ settled: r.settled, code: r.code, committedCell: r.committedCell }), 'not settled, CELL_EDIT_NOT_ENDED'])
+        }
+        const alive = await within(5000, 'sheet_get_active_cell', {})
+        results.push([label + ': the engine still answers (no dialog holding it)', alive.success === true && alive.address === 'B3', JSON.stringify(alive), 'B3'])
+        const still = await lastCellEdit(); results.push([label + ': the cell is left being edited (the bar keeps the hint)', still === true, still, true])
+        if (await dirty()) await save()
+        check(label + ': nothing new saved', '')
+      }
+      await fresh(); await type('=A1+'); await pause(300); await leftOpen('broken formula =A1+')
+      await fresh()
+      await exec('sheet_set_data_validation', { range: 'B3', type: 'wholeNumber', operator: 'between', value1: '1', value2: '10', errorMessage: '1-10' })
+      await page.mouse.click(...B3); await pause(300)
+      await type('99'); await pause(300); await leftOpen('value refused by a validity rule (1-10, typed 99)')
     },
     'close-quit-in-cell': async () => {
       await fresh(); await ime('ceshi', '测试'); await saveCommitting(true); check('Chinese typed in a cell, close the tab / quit without leaving it', '测试')

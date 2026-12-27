@@ -4934,17 +4934,94 @@ function calcCellEditState() {
 // editor is committed: an input-method phrase still being composed lives in the editor page's overlay, not in the
 // cell, and the host never asks for a commit while one is (half-typed pinyin is never written into a cell).
 // Returns true once the engine answers that the cell is no longer being edited.
+// No Enter is pressed when it could raise a Calc dialog (dev-board#2825 r2, review item 5): a formula (a broken one
+// asks about a correction), a cell with a validity rule (a refused value stops with a message box), or input this
+// worker did not see typed. Dialogs in this build often cannot be dismissed and would hold the engine; the cell is
+// left as it is and the settle answers CELL_EDIT_NOT_ENDED, so the bar says to press Enter.
 function commitCalcCellEdit() {
   let sel = null;
   try { sel = ctrl.getSelection(); } catch (e) { sel = null; }
   try {
+    const risk = calcCommitRisk(sel);
+    if (risk) { log('commitCalcCellEdit: not committed, ' + risk); return false; }
     postNativeKeys([{ key: 'RETURN' }]);
     if (nativeKeysPending) { log('commitCalcCellEdit: Enter was not applied'); return false; }
     if (calcCellEditState() !== false) { log('commitCalcCellEdit: the cell is still being edited'); return false; }
+    calcEditInput = null;
     if (sel) restoreCalcSelectionAfterEnter(sel);
     return true;
   } catch (e) { log('commitCalcCellEdit: ' + errStr(e)); return false; }
   finally { releaseUno(sel); }
+}
+// What has been typed into the cell being edited, followed from the keys posted to it (dev-board#2825 r2, item 5):
+// { model, text } while an edit seen from its first key is open; text null when it cannot be followed (the edit was
+// opened by a double-click or F2, the caret was moved inside it). null: no cell
+// being edited. Read only to decide whether the save may press Enter for the user.
+let calcEditInput = null;
+const CALC_EDIT_END_KEYS = new Set(['RETURN', 'TAB', 'ESCAPE']);
+// Called with the keys about to be posted, before they are applied.
+function trackCalcEditKeys(keys) {
+  if (!isCalcDoc()) return;
+  let text; // undefined: no cell being edited
+  if (calcEditInput && calcEditInput.model === xModel) text = calcEditInput.text;
+  else if (keys.some(function (k) { return !k.key || k.key === 'BACKSPACE'; })) text = calcCellEditState() === false ? undefined : null;
+  else return; // keys that do not open an edit, none followed: nothing to follow
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (!k.key) { if (text === undefined) text = ''; if (text !== null) text += k.ch || ''; }
+    // on a selected cell Backspace clears it and opens the edit; in an edit it removes the last character typed
+    else if (k.key === 'BACKSPACE') { if (text === undefined) text = ''; else if (text) text = Array.from(text).slice(0, -1).join(''); }
+    else if (k.key === 'DELETE') { /* at the end of what was typed it removes nothing; outside an edit opens none */ }
+    else if (CALC_EDIT_END_KEYS.has(k.key)) text = undefined;
+    else if (text !== undefined) text = null; // an arrow, Home, F2...: the caret moved, or the edit ended
+  }
+  calcEditInput = text === undefined ? null : { model: xModel, text: text };
+}
+// LibreOffice takes input starting with = as a formula, and + or - too unless it is a plain number.
+function calcFormulaLike(text) {
+  const s = String(text);
+  if (s.charAt(0) === '=') return true;
+  return /^[+-]/.test(s) && !/^[+-][0-9][0-9.,]*%?$/.test(s);
+}
+// true when a cell of the selection has a validity rule, or when that cannot be read.
+function calcSelectionValidated(sel) {
+  if (!sel) return true;
+  const any = unoEnumVal(css.sheet.ValidationType.ANY);
+  const ruled = function (r) {
+    const v = r.getPropertyValue('Validation');
+    try { return unoEnumVal(v.getPropertyValue('Type')) !== any; } finally { releaseUno(v); }
+  };
+  try {
+    let multi = false;
+    try { multi = !!sel.supportsService('com.sun.star.sheet.SheetCellRanges'); } catch (e) { multi = false; }
+    const ranges = [];
+    if (multi) { for (let i = 0, n = sel.getCount(); i < n; i++) ranges.push(sel.getByIndex(i)); }
+    else ranges.push(sel);
+    try {
+      for (let i = 0; i < ranges.length; i++) {
+        const r = ranges[i];
+        if (ruled(r)) return true;
+        // a range whose cells differ reads as "no rule" above; its parts with one format each are read one by one
+        let parts = null;
+        try { parts = r.getCellFormatRanges(); } catch (e) { parts = null; }
+        if (!parts) continue;
+        try {
+          const n = parts.getCount();
+          if (n > 64) return true;
+          for (let j = 0; j < n; j++) { const part = parts.getByIndex(j); try { if (ruled(part)) return true; } finally { releaseUno(part); } }
+        } finally { releaseUno(parts); }
+      }
+    } finally { if (multi) ranges.forEach(function (r) { releaseUno(r); }); }
+    return false;
+  } catch (e) { log('commitCalcCellEdit: validity rules not read: ' + errStr(e)); return true; }
+}
+// Why Enter must not be pressed for the user, or '' when it may.
+function calcCommitRisk(sel) {
+  const t = calcEditInput && calcEditInput.model === xModel ? calcEditInput : null;
+  if (!t || t.text === null) return 'what the cell holds was not seen typed';
+  if (calcFormulaLike(t.text)) return 'the cell holds a formula';
+  if (calcSelectionValidated(sel)) return 'the cell has a validity rule';
+  return '';
 }
 // Put the selection back the way the user had it before the commit's Enter (dev-board#2825 r2, fix 3).
 // One cell: Enter moved the cursor down; select() puts it back but marks the cell (a marked cell makes the next Enter
@@ -4977,6 +5054,7 @@ function reportCalcCellEdit() {
   if (calcCellEditModel !== xModel) { calcCellEditModel = xModel; calcCellEditReported = false; }
   if (!isCalcDoc()) return;
   const now = calcCellEditState() === true;
+  if (!now) calcEditInput = null;
   if (now === calcCellEditReported) return;
   calcCellEditReported = now;
   post('cell-edit', { editing: now, documentSeq: docSeq });
@@ -5162,6 +5240,7 @@ function scheduleNativeKeySelectionRefresh() {
 let impressQuietKeys = 0;
 function postNativeKeys(keys) {
   if (!keyRobot) keyRobot = css.awt.Toolkit.create(context);
+  if (isCalcDoc()) { try { trackCalcEditKeys(keys); } catch (e) { calcEditInput = null; } }
   let quiet = false;
   if (isImpressDoc() && !impressEditTyped && keys.every(function (k) { return k.key && NATIVE_TEXT_NEUTRAL_KEYS.has(k.key); })) {
     try { quiet = !xModel.isModified() && impressTextEditState() === true; } catch (e) { quiet = false; }
@@ -7380,7 +7459,8 @@ function installSelectionListener(controller) {
       // clicking outside the text being edited ends the edit; checked after the engine has finished the click
       if (impressEditSaved && typeof setTimeout === 'function') setTimeout(function () { try { impressEditEnded(); } catch (e) {} }, 0);
       // a click on another cell ends a cell edit even when it changed nothing (no 'modified' then, dev-board#2825)
-      if (calcCellEditReported && typeof setTimeout === 'function') setTimeout(function () { try { reportCalcCellEdit(); } catch (e) {} }, 0);
+      // (and the input followed for it is dropped once the edit has ended, dev-board#2825 r2)
+      if ((calcCellEditReported || calcEditInput) && typeof setTimeout === 'function') setTimeout(function () { try { reportCalcCellEdit(); } catch (e) {} }, 0);
       if (suppressSelectionEvent) return;
       try { post('sel_changed'); } catch (e) { /* ignore */ }
     },
