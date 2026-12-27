@@ -80,12 +80,12 @@ public class MemoryTools implements AgentToolComponent {
 
     private static String keptInMatter(String word) {
         return "\n" + com.checkba.service.LangText.of(
-                "内容里有本案的「" + word + "」，所以没有存进个人记忆，改存在本项目：只在本案有效，别的案件不会用到，项目其他成员都能看到。"
-                        + "回复用户时必须说明：这条已存在本项目，项目其他成员都能看到；不要说以后所有案件都这样。"
+                "内容里有本案的「" + word + "」，所以没有存进个人记忆，改存在本项目：只在本案有效，别的案件不会用到，项目里除客户外的其他成员都能看到。"
+                        + "回复用户时必须说明：这条已存在本项目，项目里除客户外的其他成员都能看到；不要说以后所有案件都这样。"
                         + "如果其中也有对所有案件都成立的写法，去掉本案的名称与编号后另存一条。",
                 "It mentions \"" + word + "\" from this matter, so it was not saved to personal memory but in this project: "
-                        + "it applies only to this matter, other matters will not use it, and the other members of the project can see it. "
-                        + "When you reply, tell the user it was saved in this project and the other project members can see it; "
+                        + "it applies only to this matter, other matters will not use it, and the other members of the project, except clients, can see it. "
+                        + "When you reply, tell the user it was saved in this project and that the other project members, except clients, can see it; "
                         + "do not say it now applies to all matters. If part of it holds for every matter, save that part again without the matter's names and numbers.");
     }
 
