@@ -877,7 +877,7 @@ test('2825 r3: Cmd+S while an autosave exports, no input during the wait: the ce
 test('2825 r3: input reported before the save request (the Cmd+S keydown itself) does not stop the commit', async () => {
   const guest = cellCommit()
   const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
-  vm.__emit({ type: 'interaction' })
+  vm.__emit({ type: 'user-input' })
   vm.__emit({ type: 'save-request' })
   for (let i = 0; i < 50 && guest.exports === 0; i++) await new Promise(r => setTimeout(r, 10))
   assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
@@ -906,6 +906,122 @@ test('2825 review: a new cell edit during upload stays marked after the flush', 
   assert.equal(vm.calcCellEditing, true)
   assert.notEqual(vm.saveStateText, 'editor.status.saved')
   assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('2825 merge fix: a new cell edit during a final upload blocks close and quit', async () => {
+  const { flushDirtyEditors } = await import('../../src/pages/project-overview/flushDirtyEditors.js')
+  const guest = cellCommit()
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const saving = vm.flushSave({ final: true })
+  const quitting = flushDirtyEditors({ 'left:7': vm }, [], { timeoutMs: 0, final: true })
+  await started
+  guest.typing = true
+  guest.emit({ type: 'cell-edit', editing: true })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm.dirty, false)
+  releaseUpload()
+  assert.equal(await saving, false)
+  assert.deepEqual(await quitting, { flushed: 0, failed: 1 })
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(vm.calcCellEditing, true)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+})
+
+test('2825 merge fix: user-input inside the sub-60ms report window is not saved by a final flush', async () => {
+  for (const final of [false, true]) {
+    const guest = cellCommit()
+    let uploadStarted
+    let releaseUpload
+    const started = new Promise(r => { uploadStarted = r })
+    const released = new Promise(r => { releaseUpload = r })
+    const vm = makeVm(guest, {
+      docKind: 'calc',
+      savedThisSession: true,
+      uploadBytes: async () => { uploadStarted(); await released },
+    })
+    const saving = final ? vm.flushSave({ final: true }) : vm.retrySave({ commitCell: true })
+    await started
+    vm.__emit({ type: 'user-input' })
+    await new Promise(r => setTimeout(r, 20))
+    assert.equal(vm.dirty, false)
+    assert.equal(!!vm._calcCellEditLive, false, 'no cell-edit or input-committed report has arrived yet')
+    releaseUpload()
+    assert.equal(await saving, !final, final ? 'close stays pending' : 'the completed upload keeps its ordinary return contract')
+    assert.equal(vm.calcCellEditing, true)
+    assert.notEqual(vm.saveStateText, 'editor.status.saved')
+    if (final) assert.equal(vm.latestUnsaved, true)
+  }
+})
+
+test('2825 merge fix: autosave does not show saved inside the sub-60ms report window', async () => {
+  const guest = cellCommit()
+  guest.typing = false
+  let uploadStarted
+  let releaseUpload
+  const started = new Promise(r => { uploadStarted = r })
+  const released = new Promise(r => { releaseUpload = r })
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    dirty: true,
+    _dirtySince: Date.now() - 20000,
+    savedThisSession: true,
+    uploadBytes: async () => { uploadStarted(); await released },
+  })
+  const saving = vm.autoSave()
+  await started
+  vm.__emit({ type: 'user-input' })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm.dirty, false)
+  assert.equal(!!vm._calcCellEditLive, false)
+  releaseUpload()
+  await saving
+  assert.equal(vm.calcCellEditing, true)
+  assert.notEqual(vm.saveStateText, 'editor.status.saved')
+})
+
+test('2825 merge fix: a dirty Calc close that cannot settle asks before discard and does not reschedule an empty save', async () => {
+  const guest = cellCommit({ commitFails: true })
+  const modals = []
+  const toasts = []
+  let uploads = 0
+  let scheduled = 0
+  const vm = makeVm(guest, {
+    docKind: 'calc',
+    savedThisSession: true,
+    uploadBytes: async () => { uploads++ },
+    scheduleAutoSave: () => { scheduled++ },
+  })
+  Object.defineProperty(vm, 'isError', { get: () => vm.statusKey.endsWith('Failed') })
+  vm.__emit({ type: 'cell-edit', editing: true })
+  vm.__emit({ type: 'input-committed' })
+  await new Promise(r => setTimeout(r, 20))
+  assert.equal(vm.dirty, true)
+  scheduled = 0
+  const src = readFileSync(new URL('../../src/pages/project-overview/fileOpenTabs.js', import.meta.url), 'utf8')
+    .replace(/^\s*import[\s\S]*?from\s*'[^']*'\s*$/gm, '').replace('export const fileOpenTabsMethods = {', 'return {')
+  const methods = new Function(...Object.keys(barriers), 'uni', 'activityTracker', src)(...Object.values(barriers),
+    { showModal: o => { modals.push(o); o.success({ confirm: false }) }, showToast: o => { toasts.push(o) } }, { stopActivity() {} })
+  const host = { leftFiles: [{ id: 7 }], rightFiles: [], activeFileIdLeft: 7, pdfKeepAliveKeys: [], _libreRefs: { 'left:7': vm },
+    useLibreEditor: () => true, isBrowserTab: () => false, $t: k => k, lastActiveIdsByMode: { left: {} }, saveActiveIdsByMode() {} }
+  host.evictPdfKeepAlive = methods.evictPdfKeepAlive.bind(host)
+  await methods.closeFile.call(host, 7, 'left')
+  assert.equal(host.leftFiles.length, 1)
+  assert.equal(modals.length, 1, 'keep editing / discard, not only the new-changes toast')
+  assert.equal(toasts.length, 0)
+  assert.equal(guest.exports, 1, 'changes already in the model are still exported')
+  assert.equal(uploads, 1, 'those changes are still uploaded')
+  assert.equal(scheduled, 0, 'the final unsettled flush does not schedule another unchanged upload')
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(vm.calcCellEditing, true)
+  assert.equal(vm.dirty, true)
 })
 
 test('2825 review: real editor-main throttling still counts a second input within 100 ms before committing', async () => {

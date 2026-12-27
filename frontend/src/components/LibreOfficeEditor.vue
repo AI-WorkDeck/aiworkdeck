@@ -3489,9 +3489,12 @@ export default {
         this._saveTimer = setTimeout(() => this.autoSave(), 2000)
         return
       }
+      const inputSeq = this._userInputSeq || 0
       this.dirty = false
       this._dirtySince = 0
       const ok = await this.saveDocument({ trackSnapshot: true })
+      // Calc 的 cell-edit / input-committed 尚未到达时，也不能把上传期间的新输入显示成已保存。
+      if (ok && this.docKind === 'calc' && (this._userInputSeq || 0) !== inputSeq) this.calcCellEditing = true
       if (!ok && !this._saveDiscarded && this._savePending) {
         // #2657: input still being typed in: stays dirty, saved again when the edit ends (that reports a change)
         this.dirty = true
@@ -3671,8 +3674,9 @@ export default {
           this._flushPromise = null
           this._flushFinal = false
           this._flushCommit = false
-          // flush 等待期间的新输入曾被闸挡住排程；保留标签后必须补排。
-          if (this.dirty) this.scheduleAutoSave()
+          // flush 等待期间的新输入曾被闸挡住排程；保留标签后必须补排。final 未 settle 要由用户决定继续编辑或放弃，
+          // 不在确认框后面反复导出仍含未提交单元格的旧字节；下一次实际编辑或显式重试会重新排程。
+          if (this.dirty && !(final && this.docKind === 'calc' && this.latestUnsaved)) this.scheduleAutoSave()
         })
         this._flushPromise = mine
         this._flushFinal = !!final
@@ -3707,7 +3711,15 @@ export default {
         this.dirty = false
         this._dirtySince = 0
         const ok = await this.saveDocument({ trackSnapshot: true })
-        if (!ok && !this._saveDiscarded && this._savePending) { this.dirty = true; return false }
+        if (!ok && !this._saveDiscarded && this._savePending) {
+          this.dirty = true
+          // 已落盘的其它改动保留；final 没等到的单元格输入仍按未保存处理，让关闭方弹出放弃确认。
+          if (final && !settled && this.docKind === 'calc') {
+            if (settleCode === 'CELL_EDIT_NOT_ENDED') this.calcCellEditing = true
+            this.markLatestUnsaved()
+          }
+          return false
+        }
         if (!ok && !this._saveDiscarded) { this.dirty = true; this._savePaused = true; this.armSaveRetry() }
         if (!ok || this.dirty) return false
       }
@@ -3723,7 +3735,17 @@ export default {
         if (final || wasDirty || settleCode === 'TEXT_EDIT_UNKNOWN') this.markLatestUnsaved()
         return false
       }
-      if (this.calcCellEditing && !this._calcCellEditLive) this.calcCellEditing = false
+      // 上传期间新开的单元格编辑可能尚未报 modified；60 ms 的 cell-edit 定时器之前则只有 user-input 的序号。
+      // 普通 flush 的 true 只表示已经发起的这笔上传完成，calcCellEditing 阻止界面误报「已保存」；final 必须留标签。
+      const typedSince = this.docKind === 'calc' && !!ime && typeof ime.input === 'number' && (this._userInputSeq || 0) !== ime.input
+      if (this.docKind === 'calc' && (this._calcCellEditLive || typedSince)) {
+        this.calcCellEditing = true
+        if (final) {
+          this.markLatestUnsaved()
+          return false
+        }
+      }
+      if (this.calcCellEditing && !this._calcCellEditLive && !typedSince) this.calcCellEditing = false
       if (this._saveDiscarded) return false
       // #2657 F5: a settled flush with nothing left unsaved clears an earlier "latest not saved" (a Cmd+S whose settle
       // timed out); otherwise the bar stays failed and checkpoint restore stays blocked though everything is saved
