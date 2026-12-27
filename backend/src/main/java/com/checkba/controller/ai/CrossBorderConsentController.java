@@ -51,6 +51,7 @@ public class CrossBorderConsentController {
                 "applies", crossBorderConsent.appliesToCurrentSite(),
                 "consentAt", ownRecord(userId) ? crossBorderConsent.userConsentAtForDisplay(userId)
                         : crossBorderConsent.consentAtForDisplay(),
+                "shared", !ownRecord(userId),
                 "site", crossBorderConsent.currentSite(),
                 "noticeVersion", CrossBorderConsentService.NOTICE_VERSION);
     }

@@ -306,7 +306,9 @@ class ProjectScopedRecordsTest {
         assertFalse(given.isBlank());
         assertNeedsAdmin("DELETE", path, null, user);
         assertEquals(given, settings.get(key, ""));
-        assertFalse(send("GET", path, null, user).path("consentAt").asText().isBlank());
+        JsonNode seen = send("GET", path, null, user);
+        assertFalse(seen.path("consentAt").asText().isBlank());
+        assertTrue(seen.path("shared").asBoolean());
         assertEquals("", send("DELETE", path, null, admin).path("consentAt").asText("x"));
         assertFalse(send("POST", path, null, admin).path("consentAt").asText().isBlank());
     }

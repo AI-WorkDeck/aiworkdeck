@@ -1259,6 +1259,7 @@ export default {
       activeNav: cachedIsAdmin() ? 'ai' : 'personal_settings',
       /** 服务端记录的同意时间戳；空 = 未同意或告知文本已改版需重新征求 */
       crossBorderConsentAt: '',
+      crossBorderConsentShared: false,
       crossBorderApplies: true,
       // 三组导航（个人 / 系统 / 我的工作）。group 只决定排版分组，可见性一律在 visibleNavItems 里判。
       navItems: [
@@ -1567,9 +1568,9 @@ export default {
       return !!p && p !== 'AWD_CLOUD'
     },
     // 已同意 = 本次刚勾选，或服务端有记录且本次没撤回
-    /** 已给的同意由管理员撤回；非管理员看到的勾选框是灰的。桌面端本机用户就是管理员。 */
+    /** 整台服务器共用的那份同意由管理员撤回，非管理员看到的勾选框是灰的；自己那份自己撤。桌面端本机用户就是管理员。 */
     consentLocked() {
-      return this.crossBorderConsented && !this.isAdminUser
+      return this.crossBorderConsented && this.crossBorderConsentShared && !this.isAdminUser
     },
     crossBorderConsented() {
       return !!this.crossBorderConsentAt
@@ -1782,9 +1783,10 @@ export default {
     // 登录弹层 / 退出登录之后（任何地方触发的）：账户分区、钱包、资料一起刷新（登录后置，dev-board#1046）
     this._onAccountChanged = () => this.onAccountChanged()
     uni.$on(ACCOUNT_CHANGED_EVENT, this._onAccountChanged)
-    this._onConsentChanged = (at) => {
+    this._onConsentChanged = (at, shared) => {
       this._consentSeq = (this._consentSeq || 0) + 1
       this.crossBorderConsentAt = at || ''
+      this.crossBorderConsentShared = shared === true
     }
     uni.$on('awd:consent-changed', this._onConsentChanged)
     if (this.isDesktop) {
@@ -2630,7 +2632,7 @@ export default {
     // 勾选与撤回都当场生效，不等「保存配置」（撤回要和给予一样容易，个保法第十五条）。没记上就保持原样并说明
     async toggleCrossBorderConsent() {
       if (this.consentBusy) return
-      // 同意记录整台服务器一份：谁都能给，撤回只有管理员能做，这时勾选框是灰的
+      // 整台服务器共用的那份：谁都能给，撤回只有管理员能做，这时勾选框是灰的
       if (this.consentLocked) return
       this.consentBusy = true
       try {
@@ -3204,7 +3206,10 @@ export default {
       const seq = this._consentSeq
       try {
         const res = await getCrossBorderConsent()
-        if (seq === this._consentSeq) this.crossBorderConsentAt = (res && (res.data || res).consentAt) || ''
+        if (seq !== this._consentSeq) return
+        const now = (res && (res.data || res)) || {}
+        this.crossBorderConsentAt = now.consentAt || ''
+        this.crossBorderConsentShared = now.shared === true
       } catch (e) { /* 保留上次的状态 */ }
     },
     async loadConfig() {
