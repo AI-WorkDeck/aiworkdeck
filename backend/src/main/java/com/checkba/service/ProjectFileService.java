@@ -2384,6 +2384,7 @@ public class ProjectFileService {
 
     /**
      * 列出项目内全部未删除的文件（不含文件夹）及其相对路径（dev-board#718，参考材料清单）。
+     * 清单都是给模型看的，设为不给 AI 看的文件不在里面（dev-board#2801）。
      *
      * @param keyword 文件名包含的关键字，忽略大小写；null 或空白表示不过滤
      * @param limit   按路径排序后截取的条数
@@ -2407,8 +2408,8 @@ public class ProjectFileService {
                     if (visited.add(c.getId())) {
                         pending.push(java.util.Map.entry(path, c.getId()));
                     }
-                } else if (kw.isEmpty() || (c.getName() != null
-                        && c.getName().toLowerCase(java.util.Locale.ROOT).contains(kw))) {
+                } else if (ProjectFileAccessService.canAiRead(c) && (kw.isEmpty() || (c.getName() != null
+                        && c.getName().toLowerCase(java.util.Locale.ROOT).contains(kw)))) {
                     out.add(java.util.Map.entry(path, c));
                 }
             }

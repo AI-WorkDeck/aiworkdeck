@@ -1776,4 +1776,30 @@ class ExtractionRunServiceTest {
             return "{\"answers\":[" + Script.one(id, found, value, found ? quote : null, reason) + "]}";
         }
     }
+
+    @Test
+    @DisplayName("读完、等确认时设为不给 AI 看：正文不再送模型，引文上下文也不给；文件组里不出现它的名字（dev-board#2801）")
+    void aFileMarkedAfterItWasReadIsNotSent() throws Exception {
+        String text = "第九条 本合同适用新加坡法律。";
+        ProjectFile original = file(90, "青禾示例有限公司合同.docx", text);
+        file(91, "另一份.docx", text);
+        file(92, "第三份.docx", text);
+        model.rule = req -> req.answer("law", true, "{\"text\":\"新加坡法律\"}", "本合同适用新加坡法律。", "第九条");
+        String table = table();
+        service.confirmThreshold = 2;
+        String runId = start(table, List.of(90L, 91L, 92L), List.of(col("law", "text", "适用法律？")));
+        assertEquals("awaiting_confirmation", awaitFinished(runId).get("status"));
+
+        ProjectFile marked = new ProjectFile();
+        org.springframework.beans.BeanUtils.copyProperties(original, marked);
+        marked.setAiBlocked(true);
+        files.put(90L, marked);
+        service.confirm(PLUGIN, PROJECT, USER, runId);
+        awaitFinished(runId);
+
+        assertTrue(model.windowsSeen.stream().anyMatch(w -> w.startsWith("另一份.docx#")), model.windowsSeen.toString());
+        assertTrue(model.windowsSeen.stream().noneMatch(w -> w.contains("青禾")), model.windowsSeen.toString());
+        assertThrows(PluginBridgeException.class, () -> service.passage(PLUGIN, PROJECT,
+                Map.of("tableId", table, "fileId", "90", "quote", "本合同适用新加坡法律。")));
+    }
 }

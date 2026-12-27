@@ -358,4 +358,15 @@ class PluginDevServiceTest {
                 .map(f -> new String(blobs.get(f.getFilePath()), StandardCharsets.UTF_8))
                 .findFirst().orElseThrow();
     }
+
+    @Test
+    void aFileKeptFromTheAiIsNotCopiedIntoAPlugin() {
+        Long folderId = seedSourcePlugin("demo-plugin", validManifest("demo-plugin"));
+        nodes.values().stream().filter(f -> "index.html".equals(f.getName())).forEach(f -> f.setAiBlocked(true));
+
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> service.install(PROJECT, folderId));
+
+        assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(), refused.getMessage());
+        assertFalse(pluginsDir.resolve("demo-plugin").toFile().exists());
+    }
 }

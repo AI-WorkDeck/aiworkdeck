@@ -149,4 +149,26 @@ class MeetingToolsRoutingTest {
         String out = tools.meeting_list(null, "tencent", null, null, null);
         assertTrue(out.startsWith("Error") && out.contains("请先打开一个项目"), out);
     }
+
+    @Test
+    @DisplayName("录音设为不给 AI 看：逐字稿也不给（dev-board#2801）")
+    void theTranscriptOfARecordingKeptFromTheAiIsRefused() {
+        var files = mock(com.checkba.repository.ProjectFileRepository.class);
+        var audio = new com.checkba.model.entity.ProjectFile();
+        audio.setId(42L);
+        audio.setAiBlocked(true);
+        when(files.findById(42L)).thenReturn(java.util.Optional.of(audio));
+        org.springframework.test.util.ReflectionTestUtils.setField(tools, "fileAccess",
+                new com.checkba.service.ProjectFileAccessService(null, null, files));
+        var meeting = new com.checkba.model.entity.MeetingRecording();
+        meeting.setId(5L);
+        meeting.setProjectId(7L);
+        meeting.setAudioFileId(42L);
+        meeting.setTitle("签约会");
+        meeting.setStatus(com.checkba.model.entity.MeetingRecording.STATUS_TRANSCRIBED);
+        when(recordings.get(5L)).thenReturn(meeting);
+
+        org.junit.jupiter.api.Assertions.assertEquals(com.checkba.service.ProjectFileAccessService.aiBlockedNotice(),
+                tools.meeting_get_transcript(7L, "5", "recording"));
+    }
 }

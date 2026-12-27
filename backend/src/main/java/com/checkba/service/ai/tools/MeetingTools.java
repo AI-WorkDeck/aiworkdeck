@@ -52,6 +52,10 @@ public class MeetingTools implements AgentToolComponent {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.checkba.service.UserClock userClock = new com.checkba.service.UserClock(false, "cn");
 
+    /** The transcript is the text of the recording file, so the mark on that file covers it. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.checkba.service.ProjectFileAccessService fileAccess;
+
     /** 插件 detail 是异步任务：在工具内最多等这么久，仍未完成就把 jobId 交回模型。 */
     long pollIntervalMs = 1500;
     long pollBudgetMs = 30_000;
@@ -152,6 +156,8 @@ public class MeetingTools implements AgentToolComponent {
             return LangText.of("该会议不属于当前项目。",
                     "That meeting does not belong to the current project.");
         }
+        String refusal = fileAccess == null ? null : fileAccess.aiRefusal(meeting.getAudioFileId());
+        if (refusal != null) return refusal;
         if (!MeetingRecording.STATUS_TRANSCRIBED.equals(meeting.getStatus())) {
             return LangText.of(
                     "该会议尚未完成转写（当前状态：" + statusLabel(meeting.getStatus())
