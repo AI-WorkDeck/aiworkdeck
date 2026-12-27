@@ -75,7 +75,7 @@ class OpenRouterTurnTagHeaderTest {
 
     private void run(String baseUrl, String apiKey, String tag) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
-        new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20))
+        new OpenRouterStreamingChatModel(apiKey, baseUrl, "deepseek/deepseek-v4-flash", Duration.ofSeconds(20)).withPlatformChannel()
                 .generate(List.of(UserMessage.from("你好")), (List<dev.langchain4j.agent.tool.ToolSpecification>) null,
                         new ReasoningStreamingHandler() {
                             @Override public void onNext(String token) { }

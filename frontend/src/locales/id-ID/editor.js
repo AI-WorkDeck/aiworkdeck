@@ -1162,4 +1162,14 @@ export default {
     "TitleandVerticalText": "Judul dan Teks Vertikal",
     "VerticalTitleandText": "Judul Vertikal dan Teks",
   },
+  "noEditorTitle": "Editor web tidak ditemukan. Untuk saat ini hanya bisa pratinjau.",
+  "noEditorNoPreviewTitle": "Editor web tidak ditemukan. Untuk saat ini jenis file ini tidak dapat dipratinjau di browser.",
+  "noEditorHow": "Jika Anda belum pernah memasang editor browser, pasang dengan panduan di bawah, atau unduh aplikasi desktop untuk mengedit dokumen. Jika sudah memasangnya, muat ulang halaman ini lalu coba lagi.",
+  "noEditorDownload": "Unduh aplikasi desktop",
+  "noEditorGuide": "Panduan pemasangan",
+  formatReadOnly: {
+    embedded: "File ini berisi file tertanam yang tidak dapat dipertahankan saat disimpan di sini. Anda dapat membacanya di sini dan mengeditnya di Word atau Excel.",
+    macros: "File ini berisi makro dan hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, buka di Word, Excel atau PowerPoint.",
+    other: "Format ini hanya dapat dibaca di sini, tidak dapat disimpan. Untuk mengeditnya, gunakan Office atau WPS terlebih dahulu untuk menyimpannya sebagai .docx, .xlsx atau .pptx.",
+  },
 }

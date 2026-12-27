@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 北京公富信息技术有限公司 and AI WorkDeck contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import { loadWorkerFunctions } from './_workerFns.mjs'
+const { officeFileExtension } = loadWorkerFunctions(['officeFileExtension'])
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -11,7 +13,7 @@ for (const saveSnapshotId of [1, undefined, 0, '1']) {
   test(`worker acknowledges only a host save snapshot immediately before synchronous export: ${saveSnapshotId}`, () => {
     const events = []
     const deps = {
-      IMPORT_FILTERS: {}, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (name, value) => ({ name, value }),
       xModel: { isModified: () => true, storeToURL(_url, props) {
         events.push('store')
@@ -33,7 +35,7 @@ test('a docx saved from the Final view is stored as it is, and the result says t
   const run = ({ name, showChanges, hidden = true }) => {
     let shown = 0
     const deps = {
-      IMPORT_FILTERS: {}, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
+      officeFileExtension, formatReadOnlyModel: null, IMPORT_FILTERS: { odt: 'writer8' }, drainNativeKeys: () => true, impressSaveStart: () => null, impressSaveDone() {}, lastEditedExpectation: () => null, zetajs: { unoObject: (_types, object) => object }, css: { io: { XOutputStream: {} } },
       mkProp: (key, value) => ({ name: key, value }), post() {},
       xModel: { isModified: () => true, storeToURL(_url, props) { props.find(p => p.name === 'OutputStream').value.writeBytes(new Uint8Array([1])) } },
       withInlineMarkupForExport: fn => { shown++; fn() }, withoutAiAnchors: fn => fn(), repairMoveRangeBookmarks() {}, log() {},

@@ -1162,4 +1162,14 @@ export default {
     "TitleandVerticalText": "Titel und vertikaler Text",
     "VerticalTitleandText": "Vertikaler Titel und Text",
   },
+  "noEditorTitle": "Kein Web-Editor gefunden. Vorerst nur Vorschau.",
+  "noEditorNoPreviewTitle": "Kein Web-Editor gefunden. Dieser Dateityp kann vorerst nicht im Browser angezeigt werden.",
+  "noEditorHow": "Wenn Sie den Browser-Editor noch nie installiert haben, installieren Sie ihn nach der Anleitung unten oder laden Sie zum Bearbeiten die Desktop-App herunter. Wenn Sie ihn installiert haben, laden Sie diese Seite neu und versuchen Sie es erneut.",
+  "noEditorDownload": "Desktop-App herunterladen",
+  "noEditorGuide": "Installationsanleitung",
+  formatReadOnly: {
+    embedded: "Diese Datei enthält eine eingebettete Datei, die beim Speichern hier nicht erhalten bleibt. Sie können sie hier lesen und in Word oder Excel bearbeiten.",
+    macros: "Diese Datei enthält Makros und kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten öffnen Sie sie in Word, Excel oder PowerPoint.",
+    other: "Dieses Format kann hier nur gelesen, nicht gespeichert werden. Zum Bearbeiten speichern Sie es zuerst mit Office oder WPS als .docx, .xlsx oder .pptx.",
+  },
 }

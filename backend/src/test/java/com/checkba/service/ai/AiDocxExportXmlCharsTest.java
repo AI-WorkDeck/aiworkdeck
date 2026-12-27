@@ -5,15 +5,12 @@ package com.checkba.service.ai;
 
 import com.checkba.model.entity.ProjectFile;
 import com.checkba.service.ProjectFileService;
-import com.checkba.storage.StorageService;
-import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.style.StyleProfiles;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
@@ -44,16 +41,12 @@ class AiDocxExportXmlCharsTest {
         pf.setId(11L);
         pf.setName("out.docx");
         pf.setFilePath("projects/3/out.docx");
-        when(files.createFile(eq(3L), any(), anyString(), anyString(), any(), any(), anyString(), anyLong(),
-                eq(ProjectFileService.ConflictPolicy.RENAME))).thenReturn(pf);
-        StorageService storage = mock(StorageService.class);
-        when(storage.save(anyString(), any(InputStream.class))).thenAnswer(inv -> {
-            saved.set(inv.getArgument(1, InputStream.class).readAllBytes());
-            return inv.getArgument(0, String.class);
+        when(files.createFileWithContent(eq(3L), any(), anyString(), anyString(), anyLong(),
+                eq(ProjectFileService.ConflictPolicy.RENAME), any(byte[].class), any(), anyString())).thenAnswer(inv -> {
+            saved.set(inv.getArgument(6, byte[].class));
+            return pf;
         });
-        StorageServiceFactory factory = mock(StorageServiceFactory.class);
-        when(factory.getStorageService()).thenReturn(storage);
-        return new AiDocxExportService(files, factory, mock(ProjectRagService.class),
+        return new AiDocxExportService(files, mock(ProjectRagService.class),
                 mock(StyleProfileResolver.class));
     }
 
@@ -99,7 +92,7 @@ class AiDocxExportXmlCharsTest {
             saved.set(inv.getArgument(2, byte[].class));
             return pf;
         });
-        AiDocxExportService svc = new AiDocxExportService(files, mock(StorageServiceFactory.class),
+        AiDocxExportService svc = new AiDocxExportService(files,
                 mock(ProjectRagService.class), mock(StyleProfileResolver.class));
 
         svc.overwriteMarkdownDocx(3L, 11L, 1L, "| 合同 | 违约金 |\n|---|---|\n| 华北 | 万分之五\u0002 |",

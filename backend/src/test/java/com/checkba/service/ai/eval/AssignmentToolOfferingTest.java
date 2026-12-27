@@ -192,8 +192,7 @@ class AssignmentToolOfferingTest {
     @DisplayName("交办运行：只多了只读的 task_list；task_create / task_update（含标记完成）等写入工具不下发，点名也不执行")
     void taskWriteToolsStayClosedInRunsOnlyTheReadToolOpens() {
         java.util.Set<String> allowed = com.checkba.service.ai.AgentOrchestratorAssignmentAccess.allowlist();
-        assertEquals(java.util.Set.of("extract_file_text", "list_attached_files", "review_files",
-                "memory_list", "memory_read", "memory_search", "task_list"), allowed);
+        assertEquals(java.util.Set.of("extract_file_text", "list_attached_files", "review_files", "task_list"), allowed);
         com.checkba.service.ai.ToolRegistry registry = new com.checkba.service.ai.ToolRegistry(
                 RealToolBeans.instantiateAll(), new com.checkba.service.ai.PluginService(),
                 new com.checkba.service.ai.ClientCapabilityService());

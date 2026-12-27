@@ -170,6 +170,8 @@ export default {
   "moveToRootSuccess": "تم النقل إلى الدليل الجذر",
   "importSuccessCount": "تم استيراد {count} عنصر/عناصر",
   "importPartialResult": "نجح {success} وفشل {fail}",
+  "importFailedItem": "{name}: {reason}",
+  "importFailedMore": "إجمالي الملفات التي لم تُستورد: {count}",
   "importFileFailedRetry": "فشل استيراد الملف، يرجى المحاولة مرة أخرى",
   "importFailed": "فشل الاستيراد",
   "importDropUnreadable": "لم يوفر المصدر ملفًا قابلاً للقراءة. احفظه على جهاز الكمبيوتر، ثم اسحبه من مجلده.",

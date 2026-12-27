@@ -283,7 +283,9 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   不比两台机器的时钟；该列上线前的旧令牌、`session_` 与 AI 密钥行按时间配对。本机老用户后来才关联官网账户时（`AwdkLoginService` 认领手机号 /
   邮箱用户、`MobileBillingService.saveBinding`），按 SystemSetting `account.sign-in-changes.linked-id`（已补过的关联行 id）为新关联的账户从头补一遍清单，每条关联只补一次。
   处理时经 `AwdkLoginService.exclusively` 与登录互斥，新增签发 `awdt_` 的桥接路径必须带上 Key 指纹并走同一把锁。
-  官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废。
+  官网注销账户（dev-board#2372）发一条 `deleted=true` 的变更：该账户在本机的全部 `awdt_`、会话、AI 密钥行与推送设备不分先后一律作废，
+  并删云端连接（及其项目绑定）与活动记录：这三类与 App 内注销共用 `AccountDeletionService.deleteKeysConnectionsAndActivity`。账号行与账户绑定不动。
+  `GET /api/admin/closed-accounts`（`ClosedAccountReport`，管理员只读，用法见 `deploy/cloud/README.md`）列出官网已注销、本机还留着的账号与各表行数，不提供删除。
   每次读清单带 `reader`（`account.sign-in-changes.reader`，cloud 默认 `cloud`，case profile 为 `case`），官网据此确认注销行已处理后删除。
   依赖 `MOBILE_BILLING_BASE_URL/SECRET`；**先发官网再发 server**。
 - `service/UserSessionService.java` + `model/entity/UserSession.java` — 浏览器登录会话 DB 落库（2026-08-07，
@@ -309,7 +311,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   **onComplete / onError 两个回调 run**、LLM 重试 scheduler wrap）、
   **`ToolRegistry.execute`（按 `ctx.userId()` call，2026-08 新增）**、`MemoryPipelineService`、
   `SubAgentService.dispatch`（优先按 `parentCtx.userId()` 显式重建，缺 userId 才回落 `current()`）、
-  `MatterClassifierService`、`AutoTaggingService`。**跨线程提交必须 `wrap`**。
+  `AutoTaggingService`。**跨线程提交必须 `wrap`**。
   （AiChatService 那一处随 v1 同步对话通道删除消失。）
   ToolRegistry 这一处是 2026-08 补的 P0：工具方法内部发起的 LLM 调用（sub-agent 派发、
   deep_search 的查询扩展）此前跑在没有作用域的线程上，平台通道取不到 per-user 密钥。
@@ -837,7 +839,25 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 `TokenUsage.costSource` 区分：`platform`（平台通道，cost 先留空、由 `PlatformUsageAccountant` 异步补真实扣费）
 与 `estimate`（BYOK，单价表本地估算，**不是账单**）。`GET /api/account/usage` 把 `local`（本机统计）
 与 `platform`（官网结算）分成两段返回，界面上分别标注，不做加总。
-cost 为 null 原样保留 —— 对账未完成时显示「待结算」，绝不顶成 0。
+
+**「最近用量」一行 = 一轮对话（dev-board#2632）**，由 `service/ai/RecentUsageService` 算，**不读平台行的 `cost`**：
+那是整把 key 的累计差分，用户别的设备的花费也在里面。每行一个 `state`：`charged`（官网 `turn-cost` 已结清的实扣额，
+存在 `platform_turn_charge`，重启后还在）→ `estimate`（本机调用 × 汇率 × 加价，界面写「平台估算」）→ `settling`
+（刚结束且估不出，只在 20 分钟内）→ `unavailable`。状态按时间算，不靠后台任务，所以没有永远待结算的行。
+- `TokenUsage.turnTag` 把行归到轮次；流式主循环记账跑在 HTTP 线程上，要靠 `AgentStreamHandler` 自己带标记。
+- 国际站：每次平台调用（流式、非流式、听写、决策辅助）都经 `TurnGenerations.platformCall`，由 `TurnCostService` 3 秒后上报
+  生成 id，不再依赖页脚在屏幕上。官网 PR #267 起两条扣费路都是「成本 × 加价」精确计、共用一个余数，所以报不报不影响扣多少钱。
+  轮次之外的调用各有自己的标记，用量行按 token 数认领（`TurnGenerations.claim`）。自带 Key 的调用绝不上报；换了账户也不上报给新账户。
+  新增直连平台通道的调用时必须接 `platformCall` + `finished`，否则那一行永远是估算。
+- 上报成功后后台自己去读金额（20 秒、1 分钟、3 分钟、10 分钟），打开设置页时通常已经是实扣额。
+- 扣了钱却没有用量行的（中途停止、出错的消息）也单列一行，模型写「未知模型」。
+- `knownCalls` 是本机知道的调用数，落库；官网账上不够这个数就不算结清，重启后也一样。
+- 能不能当实扣显示，唯一判据是 `RecentUsageService.covers`：已结清、查询晚于最后一次调用、调用数够、没有在跑或没有 id 的调用、
+  付款账户一致。官网说还没结清时把 `platform_turn_charge` 那条改成 `settled=false`，不要删：留着时间戳才能挡住迟到的旧回包。
+- `TokenUsage.billedTo`（站点 + 账户）在请求发出时取，不是记账时；不是当前账户的平台行不显示、不进合计；没有这一项的行只会是估算。
+- 一部分由订阅额度或点数付时，金额列只写钱包付的部分，其余写在来源旁边。
+- 合计 `local.platformTotals` 按币种分开，实扣与估算分两个数；界面目前不显示合计。
+- `PlatformUsageAccountant` 的基线只升不降。别把 `providerCost` 混进基线：累计值里可能已含还没轮到对账的调用，会重复计。
 
 ## 已知地雷
 

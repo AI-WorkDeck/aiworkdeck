@@ -21,11 +21,12 @@ import { isReadOnlyCommand, captureDocumentBytes, sha256Hex } from './docSnapsho
 import { t, getLang, getLangTag } from './i18n.js'
 import { errorText } from './errorText.js'
 import {
-  questionFromParsed, normalizeAskUserEvent, formatAskUserAnswer, parseAskUserAnswer,
+  ASK_USER_KIND, questionFromParsed, normalizeAskUserEvent, formatAskUserAnswer, parseAskUserAnswer,
   answerDisplayText, linkAskUserAnswers, isAskUserQuestion
 } from './askUser.js'
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
+import { answerStatus, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
  * 本窗格的宿主标签，用作会话 ID 存储键的一层作用域（settings.loadConversationId）。
@@ -52,6 +53,7 @@ let docScopeCache = null
 let documentChangedDuringTurn = false
 let forceDocumentRebind = false
 let pendingOfficeResults = 0
+// 本窗格与别的窗格发来的命令共用一条队：修订开关是整份文档的，交错执行会让其中一处落在关着的时候
 let localCommandQueue = Promise.resolve()
 
 function rejectChangedDocument() {
@@ -1147,7 +1149,7 @@ function handleStateRecovery(dataStr) {
  */
 function hasVisibleContent(msg) {
   if (!msg) return false
-  return Boolean((msg.text && msg.text.trim()) || msg.artifact || msg.question)
+  return Boolean((msg.text && msg.text.trim()) || msg.artifact || msg.question || msg.trackingAsk)
 }
 
 /**
@@ -1285,7 +1287,9 @@ function handleEvent(evt, dataStr) {
     // 只有正常收尾才标——error/cancelled/paused/awaiting_* 各有自己的可见反馈。
     if (finished && !finished.error && !stoppedEarly && !ballWithUser) {
       finished.durationMs = lastPerf.value ? lastPerf.value.totalMs : 0
-      if (hasVisibleContent(finished)) {
+      if (finished.trackingAsk) {
+        notice.value = t('awaitingAnswer')
+      } else if (hasVisibleContent(finished)) {
         finished.done = true
       } else {
         // 「已完成 · N 秒」配一个空气泡是本轮最伤人的一种失败（dev-board#287 实测）：
@@ -1328,7 +1332,7 @@ function handleEvent(evt, dataStr) {
     holdPendingSteers()
   } else if (evt === 'cancelled') {
     const requestedStop = stopping.value
-    if (currentAssistant && !currentAssistant.text) currentAssistant.text = t('stoppedPlaceholder')
+    markStopped()
     finishStreaming()
     holdPendingSteers()
     // 停止确认到了，才按原来的生命周期关连接（下一条消息由 preconnect 兜底重连）
@@ -1430,7 +1434,7 @@ async function handleClientAction(dataStr) {
   if (action.origin) {
     pendingOfficeResults++
     const run = () => handleCrossDocAction(action, scope)
-    crossDocQueue = crossDocQueue.then(run, run).finally(() => {
+    localCommandQueue = localCommandQueue.then(run, run).finally(() => {
       pendingOfficeResults--
       rebindAfterOfficeResults()
     })
@@ -1470,7 +1474,8 @@ async function handleLocalAction(action, scope) {
     if (rejectChangedDocument()) throw new Error(t('fileOperationStale'))
     const args = action.command.startsWith('file_')
       ? { ...action.args, expectedDocumentKey: scope.documentKey } : action.args
-    result = await executeCommand(action.command, args, scope)
+    const said = messages.value.filter((m) => m.role === 'user' && m.receipt !== 'failed').pop()
+    result = await executeCommand(action.command, args, { ...scope, lawyerText: said ? said.text : '' })
     if (scope.generation === generation && result.ok && result.data?.requiresSessionRebind) {
       if (action.command === 'file_create' || action.command === 'file_open') {
         // Office can open a separate window while this pane still targets the source file.
@@ -1483,8 +1488,18 @@ async function handleLocalAction(action, scope) {
   } catch (e) {
     result = { ok: false, error: (e && e.message) || String(e) }
   }
+  if (result.untracked) {
+    // 什么都没写（dev-board#2839）：撤下这一步；律师还没答过的，在窗格里问一次
+    assistant.tools.splice(assistant.tools.indexOf(chip), 1)
+    if (result.untracked !== 'comments' && scope.generation === generation && streaming.value && !stopping.value) {
+      askBeforeUntracked(assistant, result.untracked, scope.documentKey)
+    }
+  }
   chip.status = result.ok ? 'done' : 'failed'
   if (!result.ok) chip.error = result.error || ''
+  else if (result.data?.textChanged === false) chip.command = 'add_comment'
+  chip.tracked = result.data?.tracked === true && !wroteNothing(result.data)
+  if (result.wroteUntracked || (result.ok && result.data?.tracked === false && !wroteNothing(result.data))) assistant.untracked = true
   // 文档镜像触发条件（dev-board#299）：本轮有成功的写入类命令。读命令不算——
   // 不在只读名单里的一律按写处理（多拍无害：内容哈希不变时上传会被跳过）
   if (scope.generation === generation && result.ok && !documentChangedDuringTurn && !isReadOnlyCommand(action.command)) turnHadWrite = true
@@ -1502,13 +1517,51 @@ async function handleLocalAction(action, scope) {
   }
 }
 
+let trackingAskSeq = 0
+
+/** 问题卡（与 ask_user 同一个组件）。一条消息只问一次；不回答 = 不改。 */
+function askBeforeUntracked(assistant, reason, docKey) {
+  if (assistant.trackingAsk) return
+  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep', resolve: 'trackAskResolve' }[reason]
+  assistant.trackingAsk = {
+    kind: ASK_USER_KIND, id: `track-${paneId}-${++trackingAskSeq}`, text: t(text), header: '',
+    // 旧 Word 的批注接口与修订同一档（WordApi 1.4），写不了批注：选项如实说建议留在对话里
+    options: reason === 'resolve' ? [t('trackContinue'), t('trackLeave')]
+      : [t('trackDirect'), t(reason === 'version' ? 'trackChatOnly' : 'trackComments')],
+    descriptions: [], multiSelect: false, allowOther: false, answered: false, answer: null, reason, docKey
+  }
+  bumpScroll()
+}
+
+/** 律师答了「能不能不留痕直接改」：记下这份文档的选择，并作为下一条消息发出去接着做 */
+export async function answerTrackingAsk(answer) {
+  const last = messages.value[messages.value.length - 1]
+  const ask = last && last.trackingAsk
+  const picked = answer && answer.selected && answer.selected[0]
+  if (!ask || ask.answered || answer.id !== ask.id || streaming.value) return { needSettings: false }
+  const index = ask.options.indexOf(picked)
+  if (index < 0) return { needSettings: false }
+  if (documentIdentity().key !== ask.docKey) {
+    banner.value = t('fileOperationStale')
+    return { needSettings: false }
+  }
+  const choice = index === 0 ? 'direct' : 'comments'
+  const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
+  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice)}\n`), {
+    displayText: formatted.displayText,
+    onAccepted: () => {
+      setTrackingChoice(ask.docKey, ask.reason, choice)
+      ask.answered = true
+      ask.answer = { selected: [picked], other: '' }
+    }
+  })
+}
+
 /**
  * 跨文档命令逐条串行执行：「取改前值 → 执行 → 读回改后值」必须是一个整体，两条命令
  * 交错的话后一条记下的改前值会是前一条改到一半的状态，撤销就会写回错的东西。
- */
-let crossDocQueue = Promise.resolve()
-
-/**
+ * （队列就是 localCommandQueue。）
+ *
  * 执行别的窗格发来的命令（SSE client_action 带 origin）。与本会话自己的命令三点不同：
  *   - 这是**别的会话**的动作，不往本窗格当前会话的气泡里挂工具 chip；
  *   - 写入走 runCrossDocWrite：Word 强制修订（标不了就拒绝）、Excel/PPT 记改前值；
@@ -1785,6 +1838,9 @@ function beginSteeredSegment(userBubble) {
   if (parser) parser.flush()
   const prev = currentAssistant
   const list = messages.value
+  // 还没回答的「要不要直接改」跟到新的一段：只有最末一条上的卡片点得动
+  const openAsk = prev && prev.trackingAsk && !prev.trackingAsk.answered ? prev.trackingAsk : null
+  if (openAsk) prev.trackingAsk = null
   if (prev) {
     if (prev.text) prev.text = prev.text.replace(/\s+$/, '')
     prev.streaming = false
@@ -1804,6 +1860,7 @@ function beginSteeredSegment(userBubble) {
   streaming.value = true
   queuePaused = false
   notice.value = ''
+  if (openAsk) ensureAssistantBubble().trackingAsk = openAsk
   bumpScroll()
 }
 
@@ -1851,9 +1908,16 @@ function clearStopping() {
   if (stopConfirmTimer) { clearTimeout(stopConfirmTimer); stopConfirmTimer = null }
 }
 
+function markStopped() {
+  if (!currentAssistant) return
+  if (!currentAssistant.text) currentAssistant.text = t('stoppedPlaceholder')
+  // 用户叫停了：不再追问要不要直接改，下次要改时重新问
+  currentAssistant.trackingAsk = null
+}
+
 function finishStopLocally() {
   closeConnection()
-  if (currentAssistant && !currentAssistant.text) currentAssistant.text = t('stoppedPlaceholder')
+  markStopped()
   finishStreaming()
   holdPendingSteers()
 }
@@ -2092,6 +2156,7 @@ export function newConversation() {
   // 换会话 = 换会话身份：in-flight 的旧预连（连同它已经签发的 ID）就此作废，
   // 不能被下面这次 preconnect 复用，也不该再把结果写回来（dev-board#764）
   generation++
+  clearTrackingChoices(docScope())
   closeConnection()
   rememberConversation('')
   setConversationId(null)

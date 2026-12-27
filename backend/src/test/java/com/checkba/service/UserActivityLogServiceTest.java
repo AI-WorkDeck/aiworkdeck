@@ -136,13 +136,13 @@ class UserActivityLogServiceTest {
 
     @Test
     void purgeOldDeletesRowsOlderThanRetentionWindow() {
-        when(repository.deleteByTimestampBefore(any())).thenReturn(3);
+        when(repository.deleteExpiredExcept(any(), any())).thenReturn(3);
 
         service.purgeOld();
 
         org.mockito.ArgumentCaptor<java.time.LocalDateTime> captor =
                 org.mockito.ArgumentCaptor.forClass(java.time.LocalDateTime.class);
-        verify(repository).deleteByTimestampBefore(captor.capture());
+        verify(repository).deleteExpiredExcept(captor.capture(), eq("mobile_assistant_content"));
         long daysBeforeNow = java.time.Duration.between(captor.getValue(), java.time.LocalDateTime.now()).toDays();
         assertTrue(Math.abs(daysBeforeNow - UserActivityLogService.RETENTION_DAYS) <= 1,
                 "清理截止时间应约为「现在减保留天数」，实际相差 " + daysBeforeNow + " 天");

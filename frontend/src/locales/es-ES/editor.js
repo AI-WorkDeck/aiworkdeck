@@ -1162,4 +1162,14 @@ export default {
     "TitleandVerticalText": "Título y texto vertical",
     "VerticalTitleandText": "Título vertical y texto",
   },
+  "noEditorTitle": "No se encontró el editor web. Por ahora solo se puede previsualizar.",
+  "noEditorNoPreviewTitle": "No se encontró el editor web. Por ahora, este tipo de archivo no se puede previsualizar en el navegador.",
+  "noEditorHow": "Si nunca instaló el editor del navegador, instálelo con la guía de abajo o descargue la aplicación de escritorio para editar documentos. Si ya lo instaló, vuelva a cargar esta página e inténtelo de nuevo.",
+  "noEditorDownload": "Descargar aplicación de escritorio",
+  "noEditorGuide": "Guía de instalación",
+  formatReadOnly: {
+    embedded: "Este archivo contiene un archivo incrustado que no se puede conservar al guardarlo aquí. Puede leerlo aquí y editarlo en Word o Excel.",
+    macros: "Este archivo contiene macros y aquí solo se puede leer, no guardar. Para editarlo, ábralo en Word, Excel o PowerPoint.",
+    other: "Este formato aquí solo se puede leer, no guardar. Para editarlo, primero use Office o WPS para guardarlo como .docx, .xlsx o .pptx.",
+  },
 }

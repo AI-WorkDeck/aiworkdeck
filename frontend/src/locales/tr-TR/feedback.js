@@ -7,6 +7,8 @@ export default {
   "back": "Geri",
   "close": "Kapat",
   "kindBug": "Hata",
+  "priorityReview": "Öncelikli inceleme",
+  "reviewOverdue": "30 günü aştı",
   "kindIdea": "Fikir",
   "placeholderBug": "Ne ters gitti? Ne yapıyordunuz? (Doğrudan ekran görüntüsü yapıştırabilirsiniz.)",
   "placeholderIdea": "Nasıl olmasını isterdiniz? (Doğrudan ekran görüntüsü yapıştırabilirsiniz.)",

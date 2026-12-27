@@ -1826,6 +1826,61 @@ class AssignmentEngineTest {
         assertEquals("Read: 1 file (答辩状.docx). Calendar and to-dos were not read.", en, "a failed id with no file row is left out");
     }
 
+    /** 跑完一次、返回交给存稿的正文；text 是模型写在正文块里的字。 */
+    private String savedBody(String language, String key, String text) {
+        AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);
+        a.setAppLanguage(language);
+        a = assignments.save(a);
+        queued(a, key);
+        engine.dispatch();
+        AssistantAssignmentRun r = runsOf(a).get(0);
+        String tag = r.getEntryTag(), body = AssignmentPrompt.bodyTag(tag);
+        runner.polls.put(r.getId(), AssignmentRunner.Poll.finished("<" + body + ">\n" + text + "\n</" + body + ">\n<" + tag
+                + "><title>t</title><did>d</did></" + tag + ">"));
+        org.mockito.ArgumentCaptor<AssignmentPrompt.Entry> saved = org.mockito.ArgumentCaptor.forClass(AssignmentPrompt.Entry.class);
+        clearInvocations(outputs);
+        engine.dispatch();
+        verify(outputs).save(any(), any(), saved.capture(), any());
+        return saved.getValue().body();
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("存稿写到已发出、送达、提交或付款时，文末由程序加一句以回执或原件为准；只加一次，没写到就不加")
+    void aResultThatSaysSomethingWasSentEndsWithTheReceiptReminder() {
+        String zh = "文中写到已发出、送达、提交或付款，或据此计算期限的，请先以回执或原件为准。";
+        String en = "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+        String more = "\n承租方应当在收到后十五日内付清欠付的租金，逾期未付的，出租方可以解除租赁合同。";
+        String sentZh = "# 本周\n催告函已于2026-12-25发出。" + more, sentEn = "# This week\nThe demand letter (租金催告函.docx) Was sent on 25 December 2026.";
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-zh", sentZh));
+        assertEquals(sentEn + "\n\n" + en, savedBody("en-US", "k-en", sentEn));
+        assertEquals(sentEn + "\n\n" + en, savedBody("zh-CN", "k-en-in-zh", sentEn), "the result's language, not the run's");
+        assertEquals(sentZh + "\n\n" + zh, savedBody("en-US", "k-zh-in-en", sentZh), "the result's language, not the run's");
+        for (String live : List.of("2026年12月25日寄出《租金催告函》，同日 11:36 由承租方前台签收。", "催告函于 2026年12月25日送达。")) {
+            assertEquals(live + more + "\n\n" + zh, savedBody("zh-CN", "k-live", live + more), "a date and a bare verb, without 已");
+        }
+        String none = "本周没有登记的日程，文件里也没有需要处理的事项。";
+        assertEquals(none, savedBody("zh-CN", "k-none", none));
+        assertEquals(sentZh + "\n\n" + zh, savedBody("zh-CN", "k-again", sentZh + "\n\n" + zh), "never twice");
+        assertEquals("", AssignmentTexts.receiptReminder(sentZh + "\n\n" + zh + "\n"));
+        assertEquals("", AssignmentTexts.receiptReminder(sentEn + "\n\n" + en + "\n"));
+        assertEquals("", AssignmentTexts.receiptReminder(null));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("文末那一句跟正文的文字走：繁体正文用繁体，日文、韩文正文用英文；三种写法都不重复加")
+    void theReceiptReminderFollowsTheScriptOfTheResult() {
+        String tw = "文中寫到已發出、送達、提交或付款，或據此計算期限的，請先以回執或原件為準。";
+        String en = "Where this says something was sent, served, filed or paid, or counts a deadline from it, please check the receipt or original first.";
+        String sentTw = "# 本週\n催告函已於2026年12月25日送達，承租方應於收到後十五日內付清租金。（租赁合同.docx）";
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw", sentTw));
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-CN", "k-tw-in-cn", sentTw), "decided by the result, not the run");
+        assertEquals(tw, AssignmentTexts.receiptReminder("律師函已發出。"), "the same phrases in Traditional characters");
+        assertEquals(sentTw + "\n\n" + tw, savedBody("zh-TW", "k-tw-again", sentTw + "\n\n" + tw), "never twice");
+        String ja = "# 今週\n催告書は2026年12月25日に送達されました。支払期限は翌日から起算します。";
+        assertEquals(ja + "\n\n" + en, savedBody("ja-JP", "k-ja", ja));
+        assertEquals(en, AssignmentTexts.receiptReminder("최고서 送達 완료. 임대료 지급 기한은 다음 날부터 起算."));
+    }
+
     @Test
     void restartHarvestsARunWhoseConversationFinished() {
         AssistantAssignment a = assignment(AssistantAssignment.SCHEDULE);

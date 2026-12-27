@@ -259,6 +259,12 @@ public class FeedbackController {
         m.put("responsePublishedAt", fb.getResponsePublishedAt() == null ? null : fb.getResponsePublishedAt().toString());
         m.put("version", fb.getVersion());
         m.put("aiContentReport", FeedbackAiReportService.isAiContentReport(fb));
+        // 由「系统发起」直接推出，不另存；结案后不再提示
+        boolean openReview = fb.isSystemReview() && !UserFeedback.STATUS_RESOLVED.equals(fb.getStatus());
+        m.put("priorityReview", openReview);
+        // 与每日提醒同一条线（SafetyRecordRetention.remindOpenReviews）
+        m.put("reviewOverdue", openReview && fb.getCreatedAt() != null && fb.getCreatedAt().isBefore(
+                java.time.LocalDateTime.now().minusDays(com.checkba.service.SafetyRecordRetention.REMIND_AFTER_DAYS)));
         return m;
     }
 
@@ -268,6 +274,8 @@ public class FeedbackController {
         m.remove("lastError");
         m.remove("resolvedBy");
         m.remove("version");
+        m.remove("priorityReview");
+        m.remove("reviewOverdue");
         m.put("uploaded", fb.isUploaded());
         return m;
     }

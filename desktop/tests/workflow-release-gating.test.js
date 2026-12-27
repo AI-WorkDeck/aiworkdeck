@@ -111,12 +111,12 @@ for (const [jobId, dependency] of [['release', 'build']]) {
   test(`desktop-build.yml: ${jobId} survives skipped ancestors but requires its direct dependency to succeed`, () => {
     const condition = String(loadWorkflow('desktop-build.yml').jobs[jobId].if || '')
     assert.match(condition, /always\s*\(\s*\)/, 'A skipped PR-only ancestor must not implicitly skip tag delivery')
-    const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', `return (${condition})`)
+    const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', 'inputs', `return (${condition})`)
     for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
       for (const isCancelled of [false, true]) {
         for (const ref of ['refs/tags/v0.68.0', 'refs/heads/master', 'refs/pull/1176/merge']) {
           const actual = evaluate(() => true, () => isCancelled,
-            { [dependency]: { result } }, { ref }, (value, prefix) => value.startsWith(prefix))
+            { [dependency]: { result } }, { ref }, (value, prefix) => value.startsWith(prefix), {})
           assert.equal(actual, result === 'success' && !isCancelled && ref.startsWith('refs/tags/v'),
             `${jobId}: ${dependency}=${result}, cancelled=${isCancelled}, ref=${ref}`)
         }
@@ -124,6 +124,16 @@ for (const [jobId, dependency] of [['release', 'build']]) {
     }
   })
 }
+
+test('desktop-build.yml：洁净版手动构建（哪怕跑在 v* tag 上）不得进发布 job（dev-board#1941）', () => {
+  const condition = String(loadWorkflow('desktop-build.yml').jobs.release.if || '')
+  const evaluate = new Function('always', 'cancelled', 'needs', 'github', 'startsWith', 'inputs', `return (${condition})`)
+  const run = (inputs) => evaluate(() => true, () => false, { build: { result: 'success' } },
+    { ref: 'refs/tags/v0.98.0' }, (value, prefix) => value.startsWith(prefix), inputs)
+  assert.equal(run({ build_profile: 'clean' }), false, '洁净版在 tag 上发布会顶掉公开安装包')
+  assert.equal(run({ build_profile: 'standard' }), true)
+  assert.equal(run({}), true, 'tag push 没有 inputs，照常发布')
+})
 
 // 0.98.0 release flow: the tag build leaves a DRAFT Release; the lead verifies manifest.json.sig, version and
 // checksums, publishes it, then runs the mirror sync by hand (workflow_dispatch, mirror_sync_tag=<tag>). The sync
@@ -143,8 +153,11 @@ test('desktop-build.yml: sync-mirror runs only on a manual dispatch with mirror_
   const evaluate = new Function('github', 'inputs', `return (${sync.if})`)
   for (const event of ['push', 'workflow_dispatch', 'pull_request', 'schedule']) {
     for (const tag of ['', 'v0.98.0']) {
-      assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0' }, { mirror_sync_tag: tag })),
-        event === 'workflow_dispatch' && tag !== '', `${event} / '${tag}'`)
+      // dev-board#1941: a clean build never reaches the public mirror, same as the release job
+      for (const profile of [undefined, 'standard', 'clean']) {
+        assert.equal(Boolean(evaluate({ event_name: event, ref: 'refs/tags/v0.98.0' }, { mirror_sync_tag: tag, build_profile: profile })),
+          event === 'workflow_dispatch' && tag !== '' && profile !== 'clean', `${event} / '${tag}' / ${profile}`)
+      }
     }
   }
   const steps = JSON.stringify(sync.steps)

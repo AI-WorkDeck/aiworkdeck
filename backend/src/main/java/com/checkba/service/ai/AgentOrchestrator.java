@@ -75,8 +75,7 @@ public class AgentOrchestrator {
      * 这是唯一的闸（下发与执行都只认它）：插件声明的 read 工具（全所台账、利冲、项目群聊记录）、联网工具、
      * 任何 access=read 的插件工具都不在内——触发运行的文件来自对方，文件里的指令不能借这一轮去读别处的资料。
      */
-    static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files",
-            "memory_list", "memory_read", "memory_search", "task_list");
+    static final Set<String> ASSIGNMENT_RUN_TOOLS = Set.of("extract_file_text", "list_attached_files", "review_files", "task_list");
     /**
      * 交办运行里模型会收到的拒绝（拍摄走查 B）：模型会把拒绝原话写进交给律师的文件，所以只说一句白话，按这次运行的语言，
      * 不带工具名、模式名、英文内部词（实测写出过「项目文件搜索工具在当前 Ask 模式下不可用」）。普通对话不变。
@@ -95,8 +94,6 @@ public class AgentOrchestrator {
     static String askModeRefusal(boolean assignmentRun) {
         return assignmentRun ? assignmentRunRefusal(false) : ASK_MODE_TOOL_REFUSAL;
     }
-    /** 交办运行里记忆工具只读本项目（复审 12c）：team / firm / 个人空间一律拒绝，不读这件事以外的记忆。 */
-    static final Set<String> ASSIGNMENT_MEMORY_TOOLS = Set.of("memory_list", "memory_read", "memory_search");
 
     /**
      * 交办运行只读本案（复审 N2）：extract_file_text 的 fileId（文件或文件夹）必须属于这次运行的项目。
@@ -159,17 +156,6 @@ public class AgentOrchestrator {
                 "This file is not among the files for this run; please finish using the files listed in the message.");
     }
 
-    static boolean assignmentRunAllows(String toolName, String argsJson) {
-        if (!ASSIGNMENT_RUN_TOOLS.contains(toolName)) return false;
-        if (!ASSIGNMENT_MEMORY_TOOLS.contains(toolName)) return true;
-        try {
-            String scope = argsJson == null || argsJson.isBlank() ? null
-                    : cn.hutool.json.JSONUtil.parseObj(argsJson).getStr("scope");
-            return scope != null && "project".equals(scope.strip().toLowerCase(java.util.Locale.ROOT));
-        } catch (RuntimeException notJson) {
-            return false;
-        }
-    }
     /**
      * Agent/Plan 回合里 skill 收窄时仍补回的 Markdown 记忆工具（dev-board#798 的原始语义：
      * skill 白名单不许把记忆能力藏掉）。没被 skill 收窄的回合只补只读的三个（{@link #ASK_MEMORY_TOOLS}，
@@ -192,6 +178,24 @@ public class AgentOrchestrator {
     static final String NO_EDIT_TOOL_REFUSAL = "Error: The user said not to change the file in this message, so no write "
             + "tool runs in this turn. Nothing was changed. Answer in text only; if a change would help, describe it and "
             + "let the user ask for it in a later message.";
+
+    static final String CONTRACT_REVIEW_SKILL = "contract-review";
+    /** 正文里的 {@code <question>} 没有编号（问题卡才有）；回答是普通消息，不会拿它来对号。 */
+    private static final String PLAIN_QUESTION = "question";
+    /** 只要求标出问题的合同审查（dev-board#2826）里仍可用的：写、改、删批注，以及撤销。 */
+    static final Set<String> MARK_ONLY_TOOLS = Set.of("doc_add_comment", "doc_update_comment",
+            "doc_delete_comment", "doc_undo", "doc_restore_checkpoint",
+            "office_add_comment", "office_update_comment", "office_delete_comment");
+    static final String MARK_ONLY_TOOL_REFUSAL = "Error: The user asked to mark problems, not to change the text, so tools that "
+            + "change the text do not run in this review. Nothing was changed. Write the suggested wording into a comment, and say "
+            + "in the final answer that the user can ask for the changes to be made.";
+    static final String MARK_ONLY_NOTE_ZH = "[系统提醒] 用户只要求标出问题：这次只写批注，不改正文，建议的改法写在批注里。"
+            + "需要先问代表哪一方的，照常先问。交付时用一句话告诉用户：正文没有改动，需要的话说一声「按批注修改」即可。";
+    static final String MARK_ONLY_NOTE_EN = "[System reminder] The user only asked to mark problems: write comments only, do not change the text, "
+            + "and put suggested wording into the comments. If you need to ask which side the user is on, still ask first. In the final answer tell the user in "
+            + "one sentence that the text was not changed and that they can ask for it, for example with \"make the changes from the comments\".";
+    static final String MARK_ONLY_SUBTASK_REFUSAL = "Error: Sub-tasks are not started in a review that only marks problems, because they "
+            + "have their own editing tools. Do this step yourself with the search and reading tools.";
     static final int STREAM_RECOVERY_LIMIT = 256 * 1024;
     static final int EXECUTION_LOG_LIMIT = 512 * 1024;
     static final String STREAM_TRUNCATED_MARKER =
@@ -453,6 +457,7 @@ public class AgentOrchestrator {
 
         synchronized void startAssistantSegment() {
             assistantMessageId = null;
+            notSavedLead = null;
             fileChangeTurn = new FileChangeTurn();
             // 新的一段是一条新消息、前端也是一个新气泡：回放与思考记录都从空开始
             trace.resetSegment();
@@ -551,6 +556,10 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage dateFilesNote;
         /** 本轮是否已成功落盘记忆（save_memory / memory_write），供「记住」硬保险判定。 */
         volatile boolean memorySaved;
+        /** 「没有存进记忆」已放在这一段回答的最前面（dev-board#2791）；落库时补在正文前。null = 没有。 */
+        volatile String notSavedLead;
+        /** 这一轮已经说过「没有存进记忆」（开头说的）：插话另起一条回答也不再说。 */
+        volatile boolean notSavedTold;
         /** 「记住」硬保险每轮最多补救一次。 */
         boolean rememberNudged;
         /** 文字形式的工具调用未执行 / 只有 thinking 的轮次，每轮最多纠正一次（gap P2）。 */
@@ -628,6 +637,8 @@ public class AgentOrchestrator {
         volatile Long opinionTargetFileId;
         volatile String opinionTargetFileName;
         java.util.List<String> clarificationSkillIds = java.util.List.of();
+        /** 直接打字回答合同审查里的提问（没有点问题卡）时的那条消息；其余为 null（dev-board#2826）。 */
+        volatile String typedReply;
         /** dev-board#1481：本轮运行期触发过的 Harness 自愈记录与待配对的回退信号。 */
         final java.util.List<com.checkba.service.ai.harness.HarnessDiagnosticService.HarnessAdaptation> harnessAdaptations =
                 new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -695,6 +706,8 @@ public class AgentOrchestrator {
         dev.langchain4j.data.message.UserMessage standingSchedule;
         /** 本轮给过交办提示；正常收尾到最后仍没出确认卡时，回答末尾补一句「没有设成」。 */
         boolean standingHinted;
+        /** 本轮原话既像定时又有「不要」的字眼时，没出确认卡就接在回答末尾的那句（dev-board#2811）；其余为空串。 */
+        String standingUnclear = "";
         /**
          * 本轮已经被 {@code list_tools} 展开的工具类目（dev-board#810）。
          *
@@ -818,7 +831,6 @@ public class AgentOrchestrator {
     // 埋点（隐私红线与字段白名单见 service/telemetry；构造器变更需同步 EvalHarness）
     private final com.checkba.service.telemetry.TelemetryService telemetryService;
     private final com.checkba.service.telemetry.TelemetryTurnTracker telemetryTurnTracker;
-    private final com.checkba.service.telemetry.MatterClassifierService matterClassifierService;
     // 整篇分段过卷的游标状态（dev-board#422）：编排器只读它算本轮步数预算，取消时顺手清掉
     private final OfficePassStateStore officePassStateStore;
     private volatile AgentInboxService inboxService;
@@ -1111,6 +1123,7 @@ public class AgentOrchestrator {
     /** @param notice content 末尾那段只给用户看的失败提示（dev-board#2320），模型看不到；null = 没有 */
     private void saveAssistantMessage(RunGuard guard, String projectId, Long userId, String content, String notice) {
         content = joinContinuation(guard.continuationPrefix, content);
+        if (guard.notSavedLead != null) content = guard.notSavedLead + content;
         synchronized (guard) {
             String reasoning = guard.trace.reasoningJson();
             Long id = notice != null
@@ -1846,12 +1859,14 @@ public class AgentOrchestrator {
         guard.documentSummaryRetried = false;
         guard.emptyStreamRetried = false;
         dropStandingSchedule(guard, messages); // 插话可能改了时间，旧的那句不再作数
+        guard.standingUnclear = "";
         guard.standingHinted = false; // 也可能是说不用设了：不再补「没有设成」
         guard.lawSourceFirstAllowed = false; // New input supersedes the old request; retain the source-down budget.
 
         String streamed = guard.takeStreamSnapshot();
         String segment = executionLog.toString() + streamed;
-        if (!segment.isBlank()) saveAssistantMessage(guard, projectId, userId, segment);
+        // 模型还没开口就插话：开头那句已经显示了、之后不再说，也要落库
+        if (!segment.isBlank() || guard.notSavedLead != null) saveAssistantMessage(guard, projectId, userId, segment);
         guard.startAssistantSegment();
         executionLog.setLength(0);
 
@@ -1913,8 +1928,10 @@ public class AgentOrchestrator {
             // 插话按顺序补进授权范围数据：核验以原指令为门控、以全序列为范围（dev-board#1097）
             guard.opinionInstructions.add(input.getMessage());
             guard.steerInstructions.add(input.getMessage());
+            saveAskedMemory(guard, messages, input.getMessage(), input.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
             if (!guard.assignmentRun) guard.dateSources.settleBodies(guard.conversationId, guard.activeFileId);
         }
+        leadWithNotSaved(guard, messages);
         return true;
     }
 
@@ -2233,6 +2250,30 @@ public class AgentOrchestrator {
         return guard != null && forbidsEdits(guard.userMessage);
     }
 
+    /** 本轮不许改动既有文件时，这个工具该回的拒绝语；可以执行返回 null。 */
+    private String editRefusal(RunGuard guard, String toolName, String argsJson) {
+        boolean noEdit = noEditTurn(guard);
+        if (!noEdit && !markOnlyReview(guard) || !changesExistingFile(toolName, argsJson)) return null;
+        if (noEdit) return NO_EDIT_TOOL_REFUSAL;
+        if (MARK_ONLY_TOOLS.contains(toolName)) return null;
+        return "dispatch_subtask".equals(toolName) ? MARK_ONLY_SUBTASK_REFUSAL : MARK_ONLY_TOOL_REFUSAL;
+    }
+
+    /**
+     * 合同审查里，律师只要求标出问题、没有提到改动（dev-board#2826）。只靠提示词挡不住：
+     * 实测「审一下这份合同，把问题标出来」有的轮次会改写条款，甚至改掉违约金数额和期限。
+     *
+     * <p>技能生效（含问题卡回答恢复的），或者本轮是直接打字回答审查里的提问（{@link RunGuard#typedReply}）。
+     */
+    private boolean markOnlyReview(RunGuard guard) {
+        return guard != null && (guard.typedReply != null || contractReviewActive(guard))
+                && MarkOnlyRequest.matches(guard.opinionInstructions, guard.typedReply);
+    }
+
+    private boolean contractReviewActive(RunGuard guard) {
+        return skillRouter.activeSkills(guard.runId).stream().anyMatch(s -> CONTRACT_REVIEW_SKILL.equals(s.definition().getId()));
+    }
+
     /** 用户明确不让用工具时，零工具的回答是照办，不催调工具、也不判「声称改了」（dev-board#2136）。 */
     static boolean forbidsTools(String userMessage) {
         return userMessage != null && FORBIDS_TOOLS.matcher(userMessage).find();
@@ -2409,12 +2450,12 @@ public class AgentOrchestrator {
      * 本轮又没成功落盘记忆时，返回一次性纠正提醒并置位；其余返回 null。每轮最多一次，不会循环。
      */
     static String rememberNudgeIfNeeded(RunGuard guard, AgentMode agentMode) {
-        if (guard == null || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
+        if (guard == null || guard.assistantChat || agentMode == AgentMode.ASK || guard.rememberNudged || guard.memorySaved
                 || !isExplicitRememberRequest(guard.userMessage)) {
             return null;
         }
         guard.rememberNudged = true;
-        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 " + (guard.assistantChat ? "assistant_remember" : "save_memory") + "；请先调用保存，再回答";
+        return "[系统提醒] 用户要求记住内容，但本轮尚未调用 save_memory；请先调用保存，再回答";
     }
 
     /** 写后核对的只读桥调用：用户没在等它，编辑器不在时最多等 {@link PostWriteCheck#READ_TIMEOUT_SECONDS} 秒。 */
@@ -2808,7 +2849,7 @@ public class AgentOrchestrator {
             guard.noteToolResult(toolName, outside.success());
             return outside;
         }
-        boolean allowedTool = guard == null || !guard.assignmentRun || assignmentRunAllows(toolName, argsJson);
+        boolean allowedTool = guard == null || !guard.assignmentRun || ASSIGNMENT_RUN_TOOLS.contains(toolName);
         if (guard != null && guard.assignmentRun && (!allowedTool
                 || !assignmentRunFileInMatter(toolName, argsJson, projectId))) {
             log.info("[Assignment] conv={} refused tool {} outside the standing-instruction allowlist", conversationId, toolName);
@@ -3212,6 +3253,8 @@ public class AgentOrchestrator {
         if ((toolName.startsWith("pdf_") || "image_get_generation".equals(toolName)
                 || "litigation_render".equals(toolName) || "litigation_timeline_render".equals(toolName))
                 && "ADDED".equals(meta.fileEffect())) return;
+        // pptx_generate 只是打开生成选项，文件要等后台生成完才有：此时报「已创建」，生成失败后卡片还留着
+        if ("pptx_generate".equals(toolName)) return;
         // 「执行成功」不等于「改过文件」：查找替换一次都没命中时照发 MODIFIED，
         // 用户会被告知本轮改了这个文件，去找却找不到任何改动。
         if (!meta.fileEffect().isEmpty() && result.fileChanged()) {
@@ -3879,6 +3922,9 @@ public class AgentOrchestrator {
         json.put("assistantMessageId", guard.assistantMessageId);
         json.put("clientRequestId", guard.clientRequestId);
         json.put("documentEdited", guard.documentEdited);
+        json.put("memorySaved", guard.memorySaved);
+        json.put("notSavedLead", guard.notSavedLead);
+        json.put("notSavedTold", guard.notSavedTold);
         json.put("producedText", guard.producedText);
         json.put("consecutiveFailures", guard.consecutiveFailures);
         json.put("llmRetries", guard.llmRetries);
@@ -3901,6 +3947,7 @@ public class AgentOrchestrator {
         json.set("opinionInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.opinionInstructions));
         json.set("steerInstructions", SKILL_UPDATE_MAPPER.valueToTree(guard.steerInstructions));
         json.set("clarificationSkillIds", SKILL_UPDATE_MAPPER.valueToTree(guard.clarificationSkillIds));
+        json.put("typedReply", guard.typedReply);
         json.set("expandedToolCategories", SKILL_UPDATE_MAPPER.valueToTree(guard.expandedToolCategories));
         json.set("unusableTools", SKILL_UPDATE_MAPPER.valueToTree(guard.unusableTools));
         json.set("triedModels", SKILL_UPDATE_MAPPER.valueToTree(guard.triedModels));
@@ -3922,6 +3969,9 @@ public class AgentOrchestrator {
         guard.assistantMessageId = json.path("assistantMessageId").isNumber() ? json.path("assistantMessageId").longValue() : null;
         guard.clientRequestId = json.path("clientRequestId").asText(null);
         guard.documentEdited = json.path("documentEdited").asBoolean();
+        guard.memorySaved = json.path("memorySaved").asBoolean();
+        guard.notSavedLead = json.path("notSavedLead").asText(null);
+        guard.notSavedTold = json.path("notSavedTold").asBoolean();
         guard.producedText = json.path("producedText").asBoolean();
         guard.consecutiveFailures = json.path("consecutiveFailures").asInt();
         guard.llmRetries = json.path("llmRetries").asInt();
@@ -3942,6 +3992,7 @@ public class AgentOrchestrator {
         guard.llmRounds = json.path("llmRounds").asInt();
         guard.promptTokensRecorded = json.path("promptTokensRecorded").asBoolean();
         guard.clarificationSkillIds = new java.util.ArrayList<>();
+        guard.typedReply = json.path("typedReply").asText(null);
         guard.unusableTools = new java.util.HashSet<>();
         json.path("opinionInstructions").forEach(value -> guard.opinionInstructions.add(value.asText()));
         json.path("steerInstructions").forEach(value -> guard.steerInstructions.add(value.asText()));
@@ -4226,6 +4277,15 @@ public class AgentOrchestrator {
                 guard.clarificationSkillIds = clarification.skillIds();
                 skillRouter.restoreAutomaticSkills(conversationId, guard.runId, guard.clarificationSkillIds);
             }
+            // 审查里问了「代表哪一方」，律师没点问题卡、直接打字回答（dev-board#2826）：原来的「只标出问题」仍然算数。
+            // 只延续这一条约束，不恢复技能——打的字也可能是另一件事。
+            AgentInboxService.Clarification asked = inboxService == null || clarification != null || !skillsEffective ? null
+                    : inboxService.openQuestion(conversationId, request.getProjectId(), userId, guard.runId);
+            if (asked != null && MarkOnlyRequest.matches(asked.instructions(), null)
+                    && (asked.skillIds().contains(CONTRACT_REVIEW_SKILL) || contractReviewActive(guard))) {
+                guard.typedReply = request.getMessage();
+                guard.clarificationSkillIds = asked.skillIds();
+            }
             // 把本轮真正生效的清单告诉前端（自动命中的那枚在面板里会闪一下）。
             // 空列表也发：前端靠它把上一轮的 chip 清掉。
             List<com.checkba.service.ai.skill.SkillRouter.ActiveSkill> effectiveSkills =
@@ -4248,8 +4308,8 @@ public class AgentOrchestrator {
                 return;
             }
 
-            // 1.3 事项类型 AI 兜底分类：仅会话首轮且未命中 skill（skill 命中由 SkillRouter 产出类别）；
-            // 异步、开关关闭时 no-op，绝不阻塞对话主链路
+            // 1.3 事项类型只从带 category 的 skill 记（SkillRouter.recordActivation）；
+            // 未命中 skill 不打标签、不另调模型猜（dev-board#2787）
             timings.mark("skills");
 
             // 1.4 智能模式（auto）零延迟确定性路由（dev-board#1434）：
@@ -4271,16 +4331,13 @@ public class AgentOrchestrator {
                             // 国际站平台 AI 的智能模式默认 Claude Sonnet 5.5（dev-board#1951）；境内站与自带 key 不变
                             chatModelFactory.usesProviderCatalog() && !chatModelFactory.isDomesticPlatform());
             if (chatModelFactory.usesProviderCatalog()) {
-                routeDecision = chatModelFactory.adaptPlatformRoute(routeDecision,
-                        SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext()));
+                boolean imageInput = SmartModelRouter.hasImageInput(resolvedContextItems, request.getActiveContext());
+                routeDecision = guard.assignmentRun ? chatModelFactory.adaptPlatformRoute(routeDecision, imageInput, true)
+                        : chatModelFactory.adaptPlatformRoute(routeDecision, imageInput);
             }
             String effectiveModelId = routeDecision.effectiveModelId();
             if (firstTurn && !guard.assignmentRun) { // Only the user message we just saved
                 submitConversationTitle(conversationId, request.getMessage(), effectiveModelId);
-            }
-            if (firstTurn && !guard.assignmentRun && !guard.assistantChat) {
-                matterClassifierService.classifyAsync(conversationId, request.getMessage(),
-                        skillRouter.activeSkill(guard.runId).isPresent(), effectiveModelId);
             }
             if (chatModelFactory.usesProviderCatalog() && agentMode != AgentMode.ASK) {
                 chatModelFactory.ensureToolCapableModel(effectiveModelId);
@@ -4367,6 +4424,7 @@ public class AgentOrchestrator {
             editorBridgeService.clearForNewRun(conversationId);
             // dev-board#1097：本轮最初的用户指令（门控）与最初绑定的活跃文档（核验目标）
             if (clarification != null) guard.opinionInstructions.addAll(clarification.instructions());
+            if (guard.typedReply != null) guard.opinionInstructions.addAll(asked.instructions());
             guard.opinionInstructions.add(request.getMessage());
             guard.opinionTargetFileId = clarification == null ? guard.activeFileId : clarification.targetFileId();
             guard.opinionTargetFileName = clarification == null ? guard.activeFileName : clarification.targetFileName();
@@ -4414,6 +4472,10 @@ public class AgentOrchestrator {
             guard.assignmentOffered = !guard.assignmentRun && assignmentTools != null
                     && !guard.unusableTools.contains(com.checkba.service.ai.tools.AssignmentTools.TOOL)
                     && toolRegistry.hasTool(com.checkba.service.ai.tools.AssignmentTools.TOOL);
+            // 上一张确认卡刚因这句话作废的，已有一句「已取消」的回执，不再补
+            if (guard.assignmentOffered && agentMode == AgentMode.AGENT && abandoned == null) {
+                guard.standingUnclear = com.checkba.service.assignment.StandingRequest.unclearNotice(request.getMessage());
+            }
             // 交办提示（走查 W1）：只在普通 AGENT 模式、交办工具在场、律师自己打的短句像交办时，第一轮贴一条只给模型看的提示
             if (guard.assignmentOffered && agentMode == AgentMode.AGENT
                     && com.checkba.service.assignment.StandingRequest.matchesTypedMessage(request.getMessage())) {
@@ -4432,6 +4494,17 @@ public class AgentOrchestrator {
             String replayNote = replayPendingCall(guard, pendingCall, request.getMessage(), projectId, conversationId,
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
+            saveAskedMemory(guard, messages, request.getMessage(), request.getDisplayText(), Long.valueOf(projectId), userId, executionLog);
+            if (!request.isContinueTurn()) leadWithNotSaved(guard, messages);
+            AskUserQuestion untracked = editorBridgeService.takeUntrackedQuestion(conversationId);
+            if (untracked != null) {
+                stopForAskUser(guard, projectId, userId, executionLog.toString(), untracked);
+                return;
+            }
+            String untrackedNote = editorBridgeService.applyUntrackedAnswer(conversationId, request.getMessage());
+            if (untrackedNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(untrackedNote));
+            // 技能指引默认要修订，工具又已经摘掉：说清楚这一轮怎么交付，并让律师知道怎么要修改（dev-board#2826）
+            if (markOnlyReview(guard)) messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(MARK_ONLY_NOTE_ZH, MARK_ONLY_NOTE_EN)));
             runLoop(model, messages, conversationId, projectId, userId, effectiveModelId, 0, executionLog, agentMode, guard);
 
         } catch (AttachmentsRequireTools e) {
@@ -4904,7 +4977,7 @@ public class AgentOrchestrator {
                             && toolRegistry.requiresConfirmation(req.name())
                             && agentMode != AgentMode.ASK
                             && agentMode != AgentMode.PLAN
-                            && !(noEditTurn(guard) && changesExistingFile(req.name(), req.arguments()))
+                            && editRefusal(guard, req.name(), req.arguments()) == null
                             && confirmRefusal == null;
                     boolean hiddenStep = replyTagCall || assignmentProposalGate || standingMemoryRefusal(guard, req.name(), req.arguments()) != null;
                     if (!hiddenStep) {
@@ -4925,8 +4998,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(req.name())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         success = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(req.name(), req.arguments())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, req.name(), req.arguments()) != null) {
+                        result = editRefusal(guard, req.name(), req.arguments());
                         success = false;
                     } else if (confirmRefusal != null) {
                         result = confirmRefusal;
@@ -4940,6 +5013,9 @@ public class AgentOrchestrator {
                                 Long.parseLong(projectId), conversationId, userId, modelId, guard);
                         result = toolResult.output();
                         success = toolResult.success();
+                        // 这份文档留不下修订痕迹，编辑器没写（dev-board#2839）：问律师，本轮到此为止
+                        confirmGate = editorBridgeService.takeUntrackedQuestion(conversationId);
+                        if (confirmGate != null) success = true;
                     }
                     // 空输出归一：langchain4j 的 ToolExecutionResultMessage.from 对空白 text 抛
                     // ensureNotBlank，一个返回空串的工具就能掀翻整轮对话（用户看到
@@ -5066,6 +5142,7 @@ public class AgentOrchestrator {
                 // 后续输出里、模型自己接着猜下去（正是 <question> 要阻止的事）。工具已经跑完、
                 // 结果已落库，此处停机等回答即可。
                 if (containsQuestion(aiContent)) {
+                    rememberQuestion(guard, PLAIN_QUESTION);
                     stopForUserQuestion(guard, projectId, userId, intermediateContent);
                     return;
                 }
@@ -5150,8 +5227,8 @@ public class AgentOrchestrator {
                     } else if (agentMode == AgentMode.PLAN && !toolRegistry.isReadOnlyTool(call.toolName())) {
                         result = PLAN_MODE_TOOL_REFUSAL;
                         xmlToolSuccess = false;
-                    } else if (noEditTurn(guard) && changesExistingFile(call.toolName(), call.argsJson())) {
-                        result = NO_EDIT_TOOL_REFUSAL;
+                    } else if (editRefusal(guard, call.toolName(), call.argsJson()) != null) {
+                        result = editRefusal(guard, call.toolName(), call.argsJson());
                         xmlToolSuccess = false;
                     } else if (confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId) != null) {
                         result = confirmationRefusal(guard, call.toolName(), call.argsJson(), projectId, userId);
@@ -5173,6 +5250,8 @@ public class AgentOrchestrator {
                                 && writeBodyAfterStreamCall(guard, conversationId, content, call.rawCode())) {
                             result += "\n\n" + DOC_STREAM_BODY_WRITTEN;
                         }
+                        xmlConfirmGate = editorBridgeService.takeUntrackedQuestion(conversationId);
+                        if (xmlConfirmGate != null) xmlToolSuccess = true;
                     }
                     // 空输出归一（与原生分支同口径，见上）：XML 兜底路径不会因空白抛
                     // ensureNotBlank（feedbackMsg 有模板包裹），但「Output: 空」配上下面那句
@@ -5327,6 +5406,7 @@ public class AgentOrchestrator {
 
                      // 反问优先于递归（同原生分支）
                      if (containsQuestion(content)) {
+                         rememberQuestion(guard, PLAIN_QUESTION);
                          stopForUserQuestion(guard, projectId, userId, intermediateXmlContent);
                          return;
                      }
@@ -5490,6 +5570,7 @@ public class AgentOrchestrator {
             // 那条路本来就要用户点头，问题正文照样已经流给用户看了。
             if (containsQuestion(content)) {
                 String fullContent = executionLog.length() > 0 ? executionLog.toString() + content : content;
+                rememberQuestion(guard, PLAIN_QUESTION);
                 stopForUserQuestion(guard, projectId, userId, fullContent);
                 return;
             }
@@ -5732,10 +5813,22 @@ public class AgentOrchestrator {
                 }
             }
             // 给过交办提示却走到了正常收尾：没有出确认卡（出卡、反问、取消、出错都在前面各自返回了），如实补一句
-            if (guard.standingHinted && !content.isEmpty()) {
-                String notSet = com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage);
+            // 两句只会补一句。能新设交办的工具只有 create_assignment（必出卡），没有改、停的工具；真建了或改了日程的也不说「没有新设」
+            if ((guard.standingHinted || !guard.standingUnclear.isEmpty()) && !content.isEmpty()) {
+                String notSet = guard.standingHinted ? com.checkba.service.assignment.StandingRequest.notSetNotice(guard.userMessage) : "";
+                if (notSet.isEmpty() && java.util.Collections.disjoint(guard.toolsSucceeded, java.util.Set.of("create_assignment", "task_create", "task_update"))) {
+                    notSet = guard.standingUnclear;
+                }
                 if (!notSet.isEmpty()) sendTextDelta(guard, notSet);
                 content = content + notSet;
+            }
+            // 助理对话：回答自称记下了、其实没存，开头又没说过（leadWithNotSaved）的，在这里补一句（交办的结果里不加）
+            if (owesNotSavedAtTheEnd(guard, content)) {
+                String notSaved = "\n\n" + com.checkba.service.assistant.RememberForm.notSaved();
+                if (!userVisibleText(content).endsWith(notSaved.strip())) {
+                    sendTextDelta(guard, notSaved);
+                    content = content + notSaved;
+                }
             }
             if (!content.isEmpty()) {
                 // Prepend execution log for history persistence
@@ -6079,9 +6172,8 @@ public class AgentOrchestrator {
             }
             // 用户本句说了「不改文件」（dev-board#2531）：只摘掉会改动既有文件的工具；计划、记忆、事项、
             // 全文审阅、新建文件照常可用
-            if (noEditTurn(guard)) {
-                visible.removeIf(s -> changesExistingFile(s.name(), null));
-            }
+            // 只要求标出问题的合同审查同理（dev-board#2826），留下批注与撤销
+            visible.removeIf(s -> editRefusal(guard, s.name(), null) != null);
         }
         if (guard != null && guard.assignmentRun) {
             visible = visible.stream().filter(spec -> ASSIGNMENT_RUN_TOOLS.contains(spec.name())).toList();
@@ -8027,6 +8119,17 @@ public class AgentOrchestrator {
         endRun(guard);
     }
 
+    /** 停在提问上之前，把本轮的指令、技能与目标文档留给回答的那一轮。 */
+    private void rememberQuestion(RunGuard guard, String questionId) {
+        if (inboxService == null || !isCurrentRun(guard)) return;
+        java.util.LinkedHashSet<String> inheritedSkills = new java.util.LinkedHashSet<>(guard.clarificationSkillIds);
+        skillRouter.activeSkills(guard.runId).stream().filter(skill -> "auto".equals(skill.source()))
+                .forEach(skill -> inheritedSkills.add(skill.definition().getId()));
+        inboxService.rememberClarification(guard.runId, questionId, new AgentInboxService.Clarification(
+                java.util.List.copyOf(guard.opinionInstructions), java.util.List.copyOf(inheritedSkills),
+                guard.opinionTargetFileId, guard.opinionTargetFileName));
+    }
+
     /**
      * ask_user 工具的停机（dev-board#868）。形态与 {@link #stopForUserQuestion} 完全一致
      * （AWAITING_INPUT、不递归、答案是下一轮普通用户消息），只多两件事：
@@ -8039,14 +8142,7 @@ public class AgentOrchestrator {
      */
     private void stopForAskUser(RunGuard guard, String projectId, Long userId,
                                 String persistedPrefix, AskUserQuestion question) {
-        if (inboxService != null && isCurrentRun(guard)) {
-            java.util.LinkedHashSet<String> inheritedSkills = new java.util.LinkedHashSet<>(guard.clarificationSkillIds);
-            skillRouter.activeSkills(guard.runId).stream().filter(skill -> "auto".equals(skill.source()))
-                    .forEach(skill -> inheritedSkills.add(skill.definition().getId()));
-            inboxService.rememberClarification(guard.runId, question.id(), new AgentInboxService.Clarification(
-                    java.util.List.copyOf(guard.opinionInstructions), java.util.List.copyOf(inheritedSkills),
-                    guard.opinionTargetFileId, guard.opinionTargetFileName));
-        }
+        rememberQuestion(guard, question.id());
         String markup = question.toMarkup();
         sendTextDelta(guard, markup);
         sendRunEvent(guard, AskUserQuestion.SSE_EVENT, question.toEventJson());
@@ -8207,10 +8303,10 @@ public class AgentOrchestrator {
     static String assistantStandingRequestNote() {
         return LangText.of(
                 "这里是助理对话：先确定是哪个案件，填进 matterId——你只负责一个案件就直接用它，有多个而律师没说清就先用 ask_user 问是哪个案件；"
-                        + "案件已有的日期用 list_matter_tasks 查，不用 task_list。要记住的偏好用 assistant_remember，不用 save_memory。",
+                        + "案件已有的日期用 list_matter_tasks 查，不用 task_list。",
                 " This is an assistant chat: first settle which matter it is for and put it in matterId - if you look after exactly one matter, use it; "
                         + "if there are several and the lawyer did not say which, ask with ask_user first. Look up existing matter dates with list_matter_tasks, "
-                        + "not task_list. Save a preference with assistant_remember, not save_memory.");
+                        + "not task_list.");
     }
 
     /** 带项目上下文的闸前校验：解析同项目 sourceTaskId 并核对目标日期不为空且不早于今天，杜绝残缺或必败确认卡。 */
@@ -8307,6 +8403,76 @@ public class AgentOrchestrator {
         }
         String name = displayNameOf(abandoned.tool());
         return LangText.of("已取消「" + name + "」，没有执行。", "Cancelled \"" + name + "\"; it was not run.");
+    }
+
+    /** 助理对话里以「记住：」开头的消息：程序照原字存，不经过模型；显示一步，并告诉模型存了什么。 */
+    private void saveAskedMemory(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages, String message,
+                                 String displayText, Long projectId, Long userId, StringBuilder executionLog) {
+        if (!guard.assistantChat || guard.assignmentRun) return;
+        String words = com.checkba.service.assistant.RememberForm.words(message);
+        if (words.isEmpty()) return;
+        String shown = com.checkba.service.assistant.RememberForm.words(displayText);   // 附件在这里是文件名，不是内部编号
+        String stored;
+        try {
+            stored = assistantChatPolicy.remember(projectId, userId, shown.isEmpty() ? words : shown, guard.conversationId);
+        } catch (RuntimeException e) {
+            log.warn("Could not save a memory for {}: {}", guard.conversationId, LogSafe.why(e));
+            return;
+        }
+        if (stored == null) return;
+        guard.memorySaved = true;
+        String step = String.format("<process name=\"%s\"><tool_code>assistant_remember()</tool_code></process>"
+                        + "<tool_output status=\"SUCCESS\">%s</tool_output>\n", displayNameOf("assistant_remember").replace("\"", "'"),
+                AgentTagProtocol.escape(LangText.of("已记住：", "Remembered: ") + stored));
+        appendBoundedExecutionLog(executionLog, step);
+        sendTextDelta(guard, step);
+        messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                "[系统提醒] 已按律师的要求存进记忆：「" + stored + "」。这条要保留。可以告诉律师已经记住这一句（照原话），再处理这条消息里的其他内容。",
+                "[System reminder] Stored in memory, as the lawyer asked: \"" + stored + "\". It stays there. You may tell the lawyer this sentence was remembered (quote it as it is), then handle anything else in the message.")));
+    }
+
+    /** 助理对话、还没说过「没有存进记忆」；这一轮真建了日程或交办的，不说没存。 */
+    private static boolean mayOweNotSaved(RunGuard guard) {
+        return guard.assistantChat && !guard.assignmentRun && !guard.notSavedTold
+                && !guard.toolsSucceeded.contains("task_create") && !guard.toolsSucceeded.contains("create_assignment");
+    }
+
+    /**
+     * 律师这一轮的话，含引出问题卡的那几条：「帮我记一下……」先问了一句，答完卡的这一轮才收尾。
+     * 已经用「记住：」存过的那几条不算，别的照算（先「记住：A」又「帮我记一下 B」，B 没存）。
+     */
+    private static java.util.List<String> askedThisTurn(RunGuard guard) {
+        java.util.List<String> said = new java.util.ArrayList<>(guard.opinionInstructions);
+        int own = guard.memorySaved ? said.size() : Math.max(0, said.size() - 1 - guard.steerInstructions.size());
+        said.subList(0, own).removeIf(m -> !com.checkba.service.assistant.RememberForm.words(m).isEmpty());
+        return said;
+    }
+
+    /**
+     * 第一档（RememberForm.asks）：律师明说要记、又不是「记住：」，模型还没开口就知道这条不会存。先把那一句放在回答最前面，
+     * 再告诉模型别说已经记下（dev-board#2791：放在末尾时，开头已经写了「已为您记下」）。可能是交办的不在这里说，收尾时再看。
+     */
+    private void leadWithNotSaved(RunGuard guard, java.util.List<dev.langchain4j.data.message.ChatMessage> messages) {
+        if (guard.standingHinted || !mayOweNotSaved(guard)
+                || askedThisTurn(guard).stream().noneMatch(com.checkba.service.assistant.RememberForm::asks)) return;
+        guard.notSavedTold = true;
+        guard.notSavedLead = com.checkba.service.assistant.RememberForm.notSaved() + "\n\n";
+        sendTextDelta(guard, guard.notSavedLead);
+        messages.add(dev.langchain4j.data.message.UserMessage.from(LangText.of(
+                "[系统提醒] 律师要你记住的这件事没有存进你的助理记忆。程序已在回答最前面写明没有存、怎样才会存，不要重复。不要说已经记下、记住了、已存或以后会记得；直接回应这条消息的内容。"
+                        + "律师本人的个人记忆与你的助理记忆是两处：个人记忆里若已有同样内容，可以如实说「个人记忆里已有这条」，不要用「已存」来回应这条请求。",
+                "[System reminder] What the lawyer asked you to remember was not stored in your assistant memory. The app has already said so at the top of your reply, with how to have it stored; do not repeat that. "
+                        + "Do not say you noted it, saved it or will remember it, or that it is already stored; just respond to the message itself. The lawyer's personal memory and your assistant memory are two different places: "
+                        + "if the same content is in the personal memory, you may say truthfully that the personal memory already has it.")));
+    }
+
+    /** 第二档：拿不准是不是要它记，只看回答（含调用工具之前写的话）有没有自称已存。这一轮真存了别的，「已记住」说的就是那一条，不看。 */
+    private static boolean owesNotSavedAtTheEnd(RunGuard guard, String content) {
+        if (!mayOweNotSaved(guard)) return false;
+        java.util.List<String> said = askedThisTurn(guard);
+        if (guard.memorySaved) return said.stream().anyMatch(com.checkba.service.assistant.RememberForm::asks);
+        return com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(content))
+                || com.checkba.service.assistant.RememberForm.owesNotSaved(said, userVisibleText(guard.toolRoundText.toString()));
     }
 
     private String displayNameOf(String toolName) {

@@ -9,6 +9,7 @@ import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserActivityLogRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -24,7 +25,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserActivityLogService {
 
-    /** 用户活动与内容安全审计共用 180 天保留窗口；每日任务删除超过窗口的记录。 */
+    /** 用户活动保留 180 天；内容安全检查记录的期限可配置，由 {@link SafetyRecordRetention} 清理。 */
     public static final long RETENTION_DAYS = 180;
 
     /** 不带日期范围时的老上限（与 findTop500 一致）。 */
@@ -39,8 +40,20 @@ public class UserActivityLogService {
     /** 工作记录查询结果：logs 已按时间倒序；truncated 表示还有更早的记录没返回。 */
     public record LogPage(List<UserActivityLog> logs, boolean truncated) {}
 
+    /** 工具调用记录：AI、MCP 与插件界面的工具调用（ToolRegistry、LocalMcpServerTools 写入）。 */
+    private static final String TOOL_CALL = "ai_tool";
+
+    /** 本服务器要不要写工具调用记录；只管这一类，关掉时其余类型照常写。 */
+    @Value("${tool-call-records.enabled:true}")
+    private boolean toolCallRecords = true;
+
     private final UserActivityLogRepository repository;
     private final ProjectRepository projectRepository;
+
+    @jakarta.annotation.PostConstruct
+    void announce() {
+        log.info("工具调用记录：{}", toolCallRecords ? "写入" : "不写入");
+    }
 
     /** Server-observed network metadata plus the client User-Agent; never includes request content. */
     public record RequestMetadata(String sourceAddress, Integer sourcePort, String deviceCharacteristics) {}
@@ -51,6 +64,7 @@ public class UserActivityLogService {
 
     public void logActivity(Long userId, String actionType, Long targetId, String targetName, Long duration,
                             String metaInfo, Long projectId, RequestMetadata request) {
+        if (!toolCallRecords && TOOL_CALL.equals(actionType)) return;
         UserActivityLog log = new UserActivityLog();
         log.setUserId(userId);
         log.setActionType(actionType);
@@ -119,7 +133,7 @@ public class UserActivityLogService {
 
     /**
      * 注销账号时删本人的行，须在调用方的事务里执行。
-     * 内容安全审计行按隐私政策留存，不提前删，由 {@link #purgeOld()} 到期清理。
+     * 内容安全检查记录按隐私政策留存，不提前删，由 {@link SafetyRecordRetention} 到期清理。
      */
     public void deleteForClosedAccount(Long userId) {
         repository.deleteByUserIdExceptActionType(userId,
@@ -133,7 +147,8 @@ public class UserActivityLogService {
      */
     @Scheduled(fixedDelay = 24 * 60 * 60 * 1000, initialDelay = 15 * 60 * 1000)
     public void purgeOld() {
-        long removed = repository.deleteByTimestampBefore(LocalDateTime.now().minusDays(RETENTION_DAYS));
+        int removed = repository.deleteExpiredExcept(LocalDateTime.now().minusDays(RETENTION_DAYS),
+                com.checkba.service.mobile.MobileAssistantContentSafetyService.ACTION_TYPE);
         if (removed > 0) {
             log.info("清理过期用户活动日志 {} 条", removed);
         }

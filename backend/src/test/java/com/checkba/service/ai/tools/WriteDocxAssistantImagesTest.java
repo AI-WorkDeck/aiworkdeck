@@ -10,8 +10,6 @@ import com.checkba.service.ai.ProjectRagService;
 import com.checkba.service.ai.StyleProfileResolver;
 import com.checkba.service.ai.context.ProjectContextHolder;
 import com.checkba.storage.ProjectStorageResolver;
-import com.checkba.storage.StorageService;
-import com.checkba.storage.StorageServiceFactory;
 import com.checkba.util.SsrfGuard;
 import com.checkba.util.style.StyleProfiles;
 import com.sun.net.httpserver.HttpServer;
@@ -30,7 +28,6 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -149,13 +146,6 @@ class WriteDocxAssistantImagesTest {
         server.start();
         port = server.getAddress().getPort();
 
-        StorageService storage = mock(StorageService.class, withSettings().stubOnly());
-        when(storage.save(anyString(), any())).thenAnswer(i -> {
-            stored.put("out", ((InputStream) i.getArgument(1)).readAllBytes());
-            return i.getArgument(0);
-        });
-        StorageServiceFactory storages = mock(StorageServiceFactory.class);
-        when(storages.getStorageService()).thenReturn(storage);
         StyleProfileResolver styles = mock(StyleProfileResolver.class);
         when(styles.resolve(any(), any())).thenReturn(StyleProfiles.houseDefault());
         ProjectStorageResolver roots = mock(ProjectStorageResolver.class);
@@ -165,14 +155,16 @@ class WriteDocxAssistantImagesTest {
         row.setProjectId(88L);
         row.setName("稿.docx");
         row.setFilePath("projects/88/稿.docx");
-        when(files.createFile(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(row);
-        when(files.createOrUpdateFile(any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(row);
+        when(files.createFileWithContent(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(i -> {
+            stored.put("out", i.getArgument(6));
+            return row;
+        });
         when(files.findFile(9L)).thenReturn(Optional.of(row));
         when(files.overwriteBinaryContent(any(), eq(9L), any(), any())).thenAnswer(i -> {
             stored.put("out", i.getArgument(2));
             return row;
         });
-        AiDocxExportService export = new AiDocxExportService(files, storages, mock(ProjectRagService.class), styles);
+        AiDocxExportService export = new AiDocxExportService(files, mock(ProjectRagService.class), styles);
         tools = new FileTools(files, null, editor, null, roots, null, export, styles, null);
     }
 
@@ -188,8 +180,6 @@ class WriteDocxAssistantImagesTest {
         stored.clear();
         hits.set(0);
         publicHits.set(0);
-        Path rootFile = dir.resolve("projects/88/稿.docx");
-        Files.deleteIfExists(rootFile);
         when(editor.generatedEntry(any())).thenReturn(route == Route.REWRITE || route == Route.APPEND
                 ? new EditorBridgeService.Generated(9L, "开头。", null) : null);
         ProjectContextHolder.setProjectId("88");
@@ -206,7 +196,7 @@ class WriteDocxAssistantImagesTest {
         }
         boolean read = !times.readAttributes().lastAccessTime().equals(longAgo);
         assertFalse(out.startsWith("Error"), out);
-        byte[] docx = route == Route.ROOT ? Files.readAllBytes(rootFile) : stored.get("out");
+        byte[] docx = stored.get("out");
         Map<String, String> parts = new LinkedHashMap<>();
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(docx))) {
             for (ZipEntry e; (e = zip.getNextEntry()) != null; ) parts.put(e.getName(), new String(zip.readAllBytes(), StandardCharsets.UTF_8));
@@ -304,8 +294,9 @@ class WriteDocxAssistantImagesTest {
     /** 上面的「没读过」不是因为访问时间在这个文件系统上不更新。 */
     @Test
     void aReadOfTheEvidenceIsNoticed() throws Exception {
-        when(files.createFile(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(i -> {
+        when(files.createFileWithContent(any(), any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(i -> {
             ImageIO.read(evidence.toUri().toURL());
+            stored.put("out", i.getArgument(6));
             return files.findFile(9L).orElseThrow();
         });
         assertTrue(write(Route.FOLDER, false, "正文").fileRead());

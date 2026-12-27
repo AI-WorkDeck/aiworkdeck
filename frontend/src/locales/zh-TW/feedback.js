@@ -8,6 +8,8 @@ export default {
   "back": "返回",
   "close": "關閉",
   "kindBug": "報障",
+  "priorityReview": "需優先複核",
+  "reviewOverdue": "已超過 30 天",
   "kindIdea": "建議",
   "placeholderBug": "出了什麼問題？剛才在做什麼？（可直接貼上截圖）",
   "placeholderIdea": "你希望它變成什麼樣？（可直接貼上截圖）",
