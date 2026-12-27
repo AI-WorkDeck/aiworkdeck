@@ -655,6 +655,33 @@ test('2825: an IME composition still open: the cell is not committed (no half-ty
   assert.equal(guest.exports, 1)
 })
 
+// r3 fix 1: the mouse click on the tab close blurs the box first; the composition ends with the pinyin not picked, the
+// overlay forwards it as plain text, and the end reaches the host before the close. A composition that ended just
+// before the save (IME_END_COMMIT_GUARD_MS) is never committed by that save: the hint, the tab stays.
+test('2825 r3: a composition that ended just before the close (blur with pinyin not picked): the cell is not committed', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true })
+  const tick = () => new Promise(r => setTimeout(r, 10))
+  vm.__emit({ type: 'ime-composing', composing: true }); await tick()
+  vm.__emit({ type: 'ime-composing', composing: false }); await tick()
+  assert.equal(await vm.flushSave({ final: true }), false)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: true }], 'no commitCell right after a composition ended')
+  assert.equal(guest.exports, 0)
+  assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
+  assert.equal(vm.latestUnsaved, true)
+  assert.equal(await vm.retrySave({ commitCell: true }), false, 'Cmd+S within the window does not commit either')
+  // the window has passed (the user saw the cell and saves again): the cell is committed and saved
+  vm._imeEndedAt = Date.now() - 2000
+  assert.equal(await vm.flushSave({ final: true }), true)
+  assert.equal(guest.exports, 1)
+})
+
+test('2825 r3: a composition that ended long before the save does not stop the commit', async () => {
+  const guest = cellCommit()
+  const vm = makeVm(guest, { docKind: 'calc', savedThisSession: true, _imeEndedAt: Date.now() - 5000 })
+  assert.equal(await vm.retrySave({ commitCell: true }), true)
+  assert.deepEqual(settleParams(guest), [{ settle: true, endTextEdit: false, commitCell: true }])
+})
 test('2825: the engine reports a cell being typed into: the bar never says saved until it ends (autosave has nothing to save)', async () => {
   const guest = cellCommit()
   guest.typing = false
@@ -695,7 +722,8 @@ test('2825 r2: a composition open when the save starts ends during the wait: the
   assert.equal(guest.exports, 0)
   assert.equal(vm.calcCellEditing, true)
   assert.equal(vm.saveStateText, 'editor.status.calcCellEditing')
-  // the next Cmd+S (no composition) commits and saves
+  // the next Cmd+S (no composition, and not right after one ended: IME_END_COMMIT_GUARD_MS) commits and saves
+  vm._imeEndedAt = Date.now() - 2000
   assert.equal(await vm.retrySave({ commitCell: true }), true)
   assert.equal(guest.exports, 1)
 })

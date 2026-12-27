@@ -407,6 +407,12 @@ const POINTER_STUCK_MS = 30000
 // was lost (the guest reloaded, the box lost focus mid-composition), and it must not block settle and save for good.
 // A phrase committed later still reports a change and saves.
 const IME_LOST_END_MS = 15000
+// dev-board#2825 r3: a composition that ended this recently before a save never lets that save commit an Excel cell.
+// Clicking the tab close (or anything outside the editor) blurs the box first: the composition ends with the pinyin not
+// picked, the overlay forwards it as plain text, and that end reaches the host before the click. The host cannot tell
+// such an end from a phrase the user picked, so any end this close to the save is taken as not picked: the save answers
+// "cell still being edited, press Enter" and keeps the tab. A save a moment later commits as usual.
+const IME_END_COMMIT_GUARD_MS = 1500
 function pointerHoldsSave(downAt, upAt, now) {
   if (!downAt) return false
   if ((upAt || 0) < downAt) return now - downAt < POINTER_STUCK_MS
@@ -2070,8 +2076,10 @@ export default {
         } else if (msg.type === 'boot-log') {
           this.onBootLog(String(msg.msg || ''))
         } else if (msg.type === 'ime-composing') {
+          const wasComposing = this._imeComposing
           this._imeComposing = !!msg.composing
           this._lastInteractionAt = Date.now()
+          if (wasComposing && !this._imeComposing) this._imeEndedAt = this._lastInteractionAt // IME_END_COMMIT_GUARD_MS
           if (this._imeComposing) {
             this._imeComposingAt = this._lastInteractionAt
             this._imeCompositionSeq = (this._imeCompositionSeq || 0) + 1 // a save started before it never commits the cell
@@ -3567,7 +3575,9 @@ export default {
         return false
       }
       try {
-        const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq)
+        // a composition that ended just before the save (or since) may have left unpicked pinyin in the cell
+        const endedJustBefore = !!this._imeEndedAt && (Date.now() - this._imeEndedAt < IME_END_COMMIT_GUARD_MS || (!!ime && ime.at - this._imeEndedAt < IME_END_COMMIT_GUARD_MS))
+        const composedSince = !!ime && (ime.composing || (this._imeCompositionSeq || 0) !== ime.seq || endedJustBefore)
         const commit = !!commitCell && this.docKind === 'calc' && !composedSince
         const r = await this.executor.executeCommand('get_doc_kind', { settle: true, endTextEdit: !!final, ...(commit ? { commitCell: true } : {}) }, { background: true, timeoutMs: 5000 })
         if (r && r.success === true && r.settled === false && typeof r.code === 'string') this._settleCode = r.code
@@ -3632,7 +3642,7 @@ export default {
       const commit = this.docKind === 'calc' && !!(final || commitCell)
       if (!this._flushPromise || (final && !this._flushFinal) || (commit && !this._flushCommit)) {
         const prev = this._flushPromise
-        const ime = { composing: this.imeComposingNow(), seq: this._imeCompositionSeq || 0 }
+        const ime = { composing: this.imeComposingNow(), seq: this._imeCompositionSeq || 0, at: Date.now() }
         const mine = (async () => {
           if (prev) { try { await prev } catch (e) { /* its own caller reports it */ } }
           return this.runFlush(final, commit, ime)
