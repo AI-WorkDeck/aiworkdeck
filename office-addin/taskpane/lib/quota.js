@@ -27,6 +27,12 @@ function amounts(quota) {
   }
 }
 
+/** 本站货币符号，给别处的金额用；服务端没按本站货币回数字时不知道是哪种，返回空串，不猜 */
+export function currencySign(quota) {
+  const prefix = (amounts(quota) || {}).prefix
+  return prefix === '¥' || prefix === '$' ? prefix : ''
+}
+
 export function formatQuotaMoney(value, prefix) {
   return prefix + Number(value).toFixed(2)
 }

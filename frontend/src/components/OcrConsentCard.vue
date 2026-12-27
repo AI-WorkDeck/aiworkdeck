@@ -17,6 +17,7 @@
       <text v-if="hidden > 0" class="ocr-consent-more">{{ t('chat.ocrConsentMore', { count: hidden }) }}</text>
     </view>
     <text class="ocr-consent-notice">{{ state.notice }}</text>
+    <text v-if="price" class="ocr-consent-price">{{ price }}</text>
     <text v-if="state.error" class="ocr-consent-error" role="alert">{{ state.error }}</text>
     <view v-if="state.phase === 'choose'" class="ocr-consent-actions">
       <button class="primary" type="button" @click="$emit('choose', 'once')">{{ t('chat.ocrConsentAllowOnce') }}</button>
@@ -29,7 +30,7 @@
 <script setup>
 import { computed } from 'vue'
 import { t } from '@/i18n'
-const props = defineProps({ state: { type: Object, required: true } })
+const props = defineProps({ state: { type: Object, required: true }, price: { type: String, default: '' } })
 defineEmits(['choose', 'cancel'])
 const MAX_SHOWN = 8
 const files = computed(() => Array.isArray(props.state.files) ? props.state.files : [])
@@ -45,6 +46,7 @@ const hidden = computed(() => Math.max(0, files.value.length - MAX_SHOWN))
 .ocr-consent-files { display: flex; flex-direction: column; gap: 2px; padding-inline-start: 10px; border-inline-start: 2px solid var(--awd-border); }
 .ocr-consent-file { overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; text-align: start; }
 .ocr-consent-more, .ocr-consent-notice { color: var(--awd-text-2); }
+.ocr-consent-price { white-space: pre-line; }
 .ocr-consent-error { color: var(--awd-danger, #b33333); }
 .ocr-consent-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .ocr-consent-actions button { font-size: 13px; margin: 0; padding: 6px 12px; border: 1px solid var(--awd-border-strong); border-radius: 5px; background: var(--awd-surface); color: var(--awd-text); line-height: 1.5; cursor: pointer; }

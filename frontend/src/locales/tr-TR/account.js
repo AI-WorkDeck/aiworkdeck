@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Deneme başlatılmadı · {days} gün / {calls} AI turu",
-  "trialActive": "Deneme · {days} gün kaldı · {calls} AI turu kaldı",
-  "trialExhaustedCalls": "Deneme AI turları tükendi",
-  "trialExpiredDays": "Deneme süresi doldu",
-  "trialStale": "(çevrimdışı, bakiye eşitleme bekliyor)",
-  "trialTerms": "Sözleşmeye tabidir",
   "standardUserRole": "Standart Kullanıcı",
   "backToProjectList": "Projelere Dön",
   "confirmBtn": "Onayla",

@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "اتباع النظام",
   "skinSectionTitle": "سمة المظهر",
   "skinDefaultName": "صفاء الشرق (افتراضي)",
-  "walletChipTitle": "رصيد Credits ومستوى العضوية؛ انقر لفتح إعدادات الحساب",
+  "walletChipTitle": "رصيد الحساب ومستوى العضوية؛ انقر لفتح إعدادات الحساب",
   "walletMenuLabel": "الحساب والرصيد",
   "trialInfo": "حول الفترة التجريبية",
   "trialCountdown": "الفترة التجريبية - متبقٍ {n} يومًا",

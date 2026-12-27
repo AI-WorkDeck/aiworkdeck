@@ -106,6 +106,21 @@ class PlatformServiceControllerTest {
         }
     }
 
+    /** dev-board#2827：连着自己的法宝 / 企查查账号时不走平台，花钱之前不该报平台的单价。 */
+    @Test
+    @DisplayName("自己连接的服务在清单里标出来")
+    void listMarksServicesWithTheUsersOwnConnection() {
+        Fixture f = fixture(true, true);
+        var own = mock(com.checkba.service.ai.mcp.UserMcpConnectionService.class);
+        when(own.hasOverride("pkulaw")).thenReturn(true);
+        org.springframework.test.util.ReflectionTestUtils.setField(f.controller(), "userConnections", own);
+
+        Map<String, Object> res = f.controller().list(null);
+
+        assertEquals(true, serviceRow(res, "pkulaw").get("ownConnection"));
+        assertEquals(false, serviceRow(res, "qichacha").get("ownConnection"));
+    }
+
     @Test
     @DisplayName("网关不可达时远端那一段整体降级成「不知道」，而不是「未开放 / 余额为零」")
     void gatewayFailureDegradesTheRemoteSectionOnly() throws Exception {
@@ -373,5 +388,67 @@ class PlatformServiceControllerTest {
         Map<String, Object> res = f.controller().acknowledgeAsrNotice(null, Map.of());
         assertEquals(Boolean.FALSE, data(res).get("acknowledged"),
                 "「客户端忘了传就算确认」是预先勾选的服务端版本");
+    }
+
+    // ==================== 价格（dev-board#2827） ====================
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> priceRows(Map<String, Object> response) {
+        return (List<Map<String, Object>>) data(response).get("services");
+    }
+
+    @Test
+    @DisplayName("价格：只给开着的、大于 0 的行，有精确单价就用精确单价")
+    void pricesListsWhatIsOnSale() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                {"pricing":[
+                  {"service":"pkulaw","op":"*","unit":"call","creditsPerUnit":60,"enabled":true},
+                  {"service":"asr","op":"transcribe","unit":"minute","creditsPerUnit":1,"exactCentsPerUnit":0.8,"enabled":true},
+                  {"service":"qichacha","op":"*","unit":"call","creditsPerUnit":40,"enabled":false},
+                  {"service":"ocr","op":"recognize","unit":"page","creditsPerUnit":0,"enabled":true}],
+                 "balanceCents":5}"""));
+
+        List<Map<String, Object>> rows = priceRows(f.controller().prices(null));
+
+        assertEquals(2, rows.size(), rows.toString());
+        assertEquals("pkulaw", rows.get(0).get("service"));
+        assertEquals("*", rows.get(0).get("op"));
+        assertEquals("call", rows.get(0).get("unit"));
+        assertEquals(60.0, ((Number) rows.get(0).get("cents")).doubleValue());
+        assertEquals(0.8, ((Number) rows.get(1).get("cents")).doubleValue());
+    }
+
+    @Test
+    @DisplayName("价格：offers 逐项可选，0、负数、空、非整数都当没有给")
+    void pricesKeepsOnlyRealOffers() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                {"pricing":[],"offers":{"contractReviewCents":443,
+                 "pro":{"monthlyLimitCents":74500,"weeklyLimitCents":0,"cloudStorageBytes":3221225472}}}"""));
+        assertEquals(Map.of("contractReviewCents", 443L, "monthlyLimitCents", 74500L, "cloudStorageBytes", 3221225472L),
+                data(f.controller().prices(null)).get("offers"));
+
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("""
+                {"pricing":[],"offers":{"contractReviewCents":4.5,"pro":{"monthlyLimitCents":-1,"weeklyLimitCents":"x","cloudStorageBytes":null}}}"""));
+        assertEquals(Map.of(), data(f.controller().prices(null)).get("offers"));
+
+        // 今天的官网还不带 offers
+        when(f.gateway().getPricing(anyInt())).thenReturn(MAPPER.readTree("{\"pricing\":[]}"));
+        assertEquals(Map.of(), data(f.controller().prices(null)).get("offers"));
+    }
+
+    @Test
+    @DisplayName("价格：官网不答、没登录时回空清单，不报错")
+    void pricesAreEmptyWhenTheWebsiteDoesNotAnswer() throws Exception {
+        Fixture f = fixture(true, true);
+        when(f.gateway().getPricing(anyInt())).thenThrow(new RuntimeException("down"));
+        Map<String, Object> res = f.controller().prices(null);
+        assertEquals(0, res.get("code"));
+        assertEquals(List.of(), priceRows(res));
+
+        Fixture out = fixture(true, false);
+        assertEquals(List.of(), priceRows(out.controller().prices(null)));
+        verify(out.gateway(), never()).getPricing(anyInt());
     }
 }

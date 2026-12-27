@@ -42,6 +42,28 @@ public class PlatformGatewayClient {
     private final SiteProfileService siteProfileService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
+    /** 只剩送的额度时的拒绝（dev-board#2827），与前端 locales 的 prices.freeOnly 逐字一致；繁体由简体转换。 */
+    private static final Map<String, String> FREE_CREDIT_FOR_AI_ONLY = Map.ofEntries(
+            Map.entry("zh-CN", "送你的额度只能试 AI。买这一项，请充值 {amount}。"),
+            Map.entry("en-US", "Your free credit is only for trying the AI. To buy this item, top up {amount}."),
+            Map.entry("ar-SA", "رصيدك المجاني مخصص لتجربة AI فقط. لشراء هذا العنصر، اشحن {amount}."),
+            Map.entry("de-DE", "Ihr Gratisguthaben ist nur zum Testen der AI. Um diesen Artikel zu kaufen, laden Sie {amount} auf."),
+            Map.entry("el-GR", "Το δωρεάν υπόλοιπό σας είναι μόνο για να δοκιμάσετε το AI. Για να αγοράσετε αυτό το προϊόν, προσθέστε {amount}."),
+            Map.entry("es-ES", "Su saldo gratuito es solo para probar la AI. Para comprar este artículo, recargue {amount}."),
+            Map.entry("fr-FR", "Votre crédit offert sert uniquement à essayer l’AI. Pour acheter cet article, rechargez {amount}."),
+            Map.entry("hi-IN", "आपका मुफ़्त क्रेडिट केवल AI आज़माने के लिए है। यह आइटम खरीदने के लिए {amount} टॉप-अप करें।"),
+            Map.entry("id-ID", "Saldo gratis Anda hanya untuk mencoba AI. Untuk membeli item ini, isi ulang {amount}."),
+            Map.entry("it-IT", "Il credito gratuito serve solo per provare l’AI. Per acquistare questo articolo, ricarica {amount}."),
+            Map.entry("ja-JP", "無料クレジットは AI のお試し専用です。この商品を購入するには、{amount} をチャージしてください。"),
+            Map.entry("ko-KR", "무료 크레딧은 AI 체험에만 쓸 수 있습니다. 이 항목을 구매하려면 {amount}을(를) 충전하세요."),
+            Map.entry("ms-MY", "Kredit percuma anda hanya untuk mencuba AI. Untuk membeli item ini, tambah nilai {amount}."),
+            Map.entry("nl-NL", "Uw gratis tegoed is alleen om de AI te proberen. Waardeer {amount} op om dit item te kopen."),
+            Map.entry("pt-BR", "Seu crédito gratuito serve apenas para testar a AI. Para comprar este item, recarregue {amount}."),
+            Map.entry("ru-RU", "Бесплатные средства предназначены только для пробы AI. Чтобы купить этот товар, пополните баланс на {amount}."),
+            Map.entry("th-TH", "เครดิตฟรีของคุณใช้ทดลอง AI เท่านั้น หากต้องการซื้อรายการนี้ โปรดเติมเงิน {amount}"),
+            Map.entry("tr-TR", "Ücretsiz krediniz yalnızca AI denemek içindir. Bu öğeyi satın almak için {amount} yükleyin."),
+            Map.entry("vi-VN", "Số dư miễn phí chỉ để dùng thử AI. Để mua mục này, hãy nạp {amount}."));
+
     /** 一次网关调用的结果。{@code chargedCents} 是本次实际扣的 Credits，供 UI 显示。 */
     public record Result(JsonNode data, int chargedCents, double units, String unit) {}
 
@@ -187,8 +209,12 @@ public class PlatformGatewayClient {
     private GatewayException mapError(PlatformGatewayTransport.Reply reply) {
         String code = "";
         String serverMessage = "";
+        long freeCreditTopUpCents = 0;
         try {
             JsonNode body = objectMapper.readTree(reply.body() == null ? "{}" : reply.body());
+            if (body.path("freeCreditForAiOnly").asBoolean(false) && body.path("topUpCents").isIntegralNumber()) {
+                freeCreditTopUpCents = body.path("topUpCents").asLong();
+            }
             code = body.path("error").asText("");
             serverMessage = body.path("message").asText("");
         } catch (Exception ignored) {
@@ -203,10 +229,11 @@ public class PlatformGatewayClient {
                     com.checkba.service.account.BqtBilling.message(code), code);
         }
         return switch (code) {
-            case "no_credits" -> new GatewayException(GatewayException.Kind.NO_CREDITS,
-                    fallback(serverMessage, LangText.of(
-                            "Credits 余额不足，到官网充值后即可继续",
-                            "Your Credits balance is insufficient. Top up on the website to continue")));
+            case "no_credits" -> new GatewayException(GatewayException.Kind.NO_CREDITS, freeCreditTopUpCents > 0
+                    ? LangText.of(FREE_CREDIT_FOR_AI_ONLY).replace("{amount}", topUpAmount(freeCreditTopUpCents))
+                    // 不转述官网原话：它写的是 "Credits 余额不足"，应用里只说余额（dev-board#2827）
+                    : LangText.of("账户余额不足，到官网充值后即可继续",
+                            "Your balance is insufficient. Top up on the website to continue"));
             case "service_disabled", "not_configured" -> new GatewayException(
                     GatewayException.Kind.SERVICE_DISABLED,
                     fallback(serverMessage, LangText.of(
@@ -269,5 +296,12 @@ public class PlatformGatewayClient {
             throw new GatewayException(GatewayException.Kind.MALFORMED,
                     LangText.of("平台服务返回了无法解析的内容", "The platform service returned unparseable content"));
         }
+    }
+
+    /** 站点货币的金额；整数不带小数。 */
+    private String topUpAmount(long cents) {
+        java.math.BigDecimal yuan = java.math.BigDecimal.valueOf(cents, 2);
+        return siteProfileService.profile().currencySymbol()
+                + (cents % 100 == 0 ? yuan.setScale(0) : yuan).toPlainString();
     }
 }

@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Berkas asli Anda tetap di tempatnya dan tidak diubah. Hasilnya disimpan di basis pengetahuan tim.',
   obCostAbout: 'Perkiraan penggunaan AI: sekitar {amount}, dibebankan sesuai penggunaan sebenarnya.',
   obCostUnder: 'Perkiraan penggunaan AI: kurang dari {amount}, dibebankan sesuai penggunaan sebenarnya.',
-  obCostFree: 'Menggunakan model AI di komputer ini; tidak memakai kredit AI.',
+  obCostFree: 'Menggunakan model AI di komputer ini; tidak dikenai biaya.',
   obStart: 'Mulai menata',
   obChooseAnother: 'Pilih folder lain',
   obNothingTitle: 'Tidak ada yang dapat ditata di folder ini',

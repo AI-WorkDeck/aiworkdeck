@@ -5,7 +5,7 @@ description: 辅助小工具领域。任务涉及浏览器面板、截图/OCR、
 
 # 辅助小工具 领域地图
 
-职责边界：工作台各辅助面板与桌面能力（浏览器/截图/剪贴板/收藏/搜索/语音/预览插入/OCR）。不含编辑器（doc-editor）、不含左栏布局本身（sidebar-shell）。剪贴板与文件缓存区的**免费额度**在本文档里讲执行方式，权益判定、entitlement 命名与账户连接见 `.claude/agents/licensing-billing.md`。
+职责边界：工作台各辅助面板与桌面能力（浏览器/截图/剪贴板/收藏/搜索/语音/预览插入/OCR）。不含编辑器（doc-editor）、不含左栏布局本身（sidebar-shell）。剪贴板与文件缓存区对所有人不限量（dev-board#2827）；权益判定、entitlement 命名与账户连接见 `.claude/agents/licensing-billing.md`。
 
 **Electron 45 剪贴板（dev-board#1624）**：`clipboard.read()` / `readText()` 为异步 API，读取内容为 ClipboardItem/Blob；轮询器必须串行等待并在停用时取消旧代结果，首轮读取完成后才能解除 priming，防止迟到读操作在重启监听后发出旧内容。PNG Blob 经 nativeImage 解码，macOS 文件列表读取 `text/uri-list` 并仅接受本地 file URL；保留原有图片优先、去重与 Windows 不捕获文件的边界。单测在 `desktop/tests/clipboard-watch.test.js`；真实系统剪贴板验证 `test:clipboard-compat` 只允许 GitHub 托管临时 runner，不能在用户桌面绕过环境保护。
 
@@ -168,7 +168,7 @@ local-mode 下本机后端把每个请求都当本机用户，等于把本机管
   抢到这次复制的可能是页面栈里另一个实例。**同文本去重在后端 `ClipboardService.saveText`**：
   最近 `DEDUP_WINDOW` 条里有同文本的 TEXT 记录就只把它的 `createdAt` 顶到现在，不新增、不删除。
   回归用例 `frontend/tests/clipboard/`（`npm run test:clipboard`）、`ClipboardDedupTest`。
-  **免费额度（PR-C）**：未拥有 `clipboard.unlimited` 时 GET / 只返回「最近 20 条 且 3 天内」，两条同时生效取更严者。**实现是查询侧过滤，绝不删除记录**——超出的行留在库里，解锁后原样可见。GET / 返回体从裸数组改为 `{items, limited, hiddenCount, maxItems, retentionDays}`（`ClipboardListResult`），hiddenCount 只算「因额度看不见」的（= 总数 − min(3天内条数, 20)），不含被分页 limit 挡住的。常量在 `ClipboardService.FREE_MAX_ITEMS/FREE_RETENTION_DAYS`。**额度只在 local-mode（桌面单机版）执行**：`EntitlementService` 是按本机的（无 userId 维度），团队案件库服务器上权益恒为空集，照执行会把每个接入成员截到 20 条且永远无法解锁。
+  **没有数量或天数上限**（dev-board#2827，登录与否都一样），也不许再加「超额隐藏 / 清理」。
 
   **全部清空 / 暂停记录（dev-board#1713）**：剪贴板插件面板（`frontend/plugin-app/clipboard/Panel.vue`，改完 `node scripts/build-business-plugins.mjs clipboard` 并升 `official-plugins/clipboard/manifest.json` 版本）经宿主服务 `clipboard.clear` → `DELETE /api/clipboard`（`ClipboardService.deleteAll`，用户主动清空，连额度下看不见的一起删、文件对象一并删）、`clipboard.capture {paused?}` → 宿主动作 `clipboardCapture`（`clipboardBridge.js`）→ preload `clipboard.getPaused/setPaused` → IPC `checkba:clipboard-get-paused/set-paused`。暂停状态落 `~/.aiworkdeck/prefs.json` 的 `clipboardCapturePaused`，`startClipboardWatcher` 首次启动时读；**没存过选择 = 暂停**（dev-board#1979：系统级采集须用户点「开始记录」，按钮暂停时显示 `cpStartCapture`，`legal/PRIVACY.md` 有披露）；暂停时不起轮询、`emitClipboard`（应用内 copy/cut）也不推送。网页端没有系统级采集，`capture` 返回 `supported:false`，面板不显示开关与「会记录你在所有软件里复制的内容」说明。回归 `desktop/tests/clipboard-watch.test.js`、`frontend/tests/plugins/collections-services.test.mjs`、`ClipboardBlobCleanupTest`。
 
@@ -354,7 +354,7 @@ mtime+size 指纹没变，缓存里那句「请先转写」会永久生效且不
 经过真实业务桥进入打包语音 iframe，验证名称和所选输入；不使用用户麦克风或真实项目。
 **空录音与读不出的结果（BUG-57）**：静音结果的 AudioInfo 也可能嵌在 `Transcription.AudioInfo`
 （同层只允许空 `AudioSegments`），同样落 `EMPTY`。平台档网关已 `completed` 但本机读不出结果时，
-FAILED 文案按网关回的 `billing.chargedCents`：>0 写「已结算 N Credits、不会自动退还、重试可能再计费」；
+FAILED 文案按网关回的 `billing.chargedCents`：>0 写「已结算 ¥N / $N（按站点）、不会自动退还、重试可能再计费」；
 **0 或缺字段不许说「没扣费」**——网关对已 settled 的 hold 重复拉取（上次响应没送达本机）照样回
 `completed` + `chargedCents=0`，completed 响应里没有区分标记，只能写「以系统管理 - 账户与用量为准」。
 唯一的「预扣已退还」信号是 `status:"failed"` 且 `chargedCents=0`（网关回之前已 `releaseHold`）。
@@ -370,7 +370,7 @@ finish 是否带 `transcribe:false`，跳过时面板/胶囊 toast 说明，会�
 （`meetingRecorder.stopRecording`，与收尾上传并行问，取消则 finish 带 `transcribe:false`，
 `autoTranscribeSkipped='declined'`）——都经 `utils/paidTranscribeGate.js`（接线）→
 `utils/paidTranscribeConfirm.js`（零依赖纯逻辑）弹 AwdDialog。**每次都问，不做「不再提示」**
-（Credits 扣费必须显式）。只有确定不花 Credits 的档位才放行不问：`local` / `byok` /
+（扣费必须显式）。只有确定不花账户余额的档位才放行不问：`local` / `byok` /
 `platformAvailable=false`、会议列表 `configured=false`、这份音频已有记录且状态不在 RECORDED/FAILED/EMPTY（与 register-file 的提交条件逐字对齐）；
 档位读不到按可能扣费处理照样问。**档位优先读 `GET /api/meetings/projects/{id}` 的 `tier`**（项目成员可读；
 团队服务器的非管理员读不到机器级 `/api/platform-services`），没有才退回后者。框里是计费方式 + 时长（已知时）
@@ -429,9 +429,9 @@ AwdDialog 队列非空时持有 `overlayState` 的 `'awd-dialog'`（`utils/dialo
 **Whisper 说普通话时稳定输出繁体**（本机实测两分钟会见录音整篇繁体），社区常用的 `initial_prompt` 偏置一个字都没纠正过来——所以在 `app.py` 里用 OpenCC 做确定性的繁转简后处理（`ASR_OUTPUT_SCRIPT=original` 可关）。
 
 **文件缓存区（左下角「文件暂存区」）**：`FileStagingArea.vue`（纯展示，用量条读 `usage` prop）+ `pages/project-overview/stagingArea.js`（方法组）。`FileStagingArea.onDrop` 第 3 分支（真实 OS 文件 → `drop-files` → 宿主 `onStagingDropFiles` 借 `FileTree.importDroppedLocalFiles` 走 import-local 导入，dev-board#513 起不再有上传通道）读 `dataTransfer` 必须回落到 `window.event`——uni 重建的 `<view>` 事件没有它，详见 sidebar-shell.md「drag 系事件是重灾区」。**物理形态是项目内名为 `__staging_area__` 的文件夹**，「加入缓存区」= `batchMoveFiles` 把已有项目文件移进去，没有独立的缓存区目录。
-  **免费额度（PR-C）**：`service/quota/StageQuotaService.java`，未拥有 `stage.unlimited` 时上限 20 个文件 / 500MB。**实现是移入时拦截，已有文件一律不动**——`ProjectFileService.batchMove` 在循环前整体准入检查，超额抛 `StageQuotaExceededException` → GlobalExceptionHandler 转 `code=4003 + feature + usage`，前端 api.js 打 `err.quotaExceeded` 标记。移出方向永不拦截（否则用户无法自救）。跨项目 id 不参与计算（防越权探测文件大小）。**文件夹按它装的全部文件递归计数**（准入与用量同一口径）——文件树允许把整个文件夹拖进缓存区，只算 1 个条目 0 字节的话，套一层目录就能让两条额度同时失效。用量端点 `GET /api/projects/{id}/files/stage/usage?folderId=`，**folderId 是全局 id，必须 `checkFileInProject` 校验归属**（只验路径 projectId 的话能枚举他人项目任意目录的文件数与字节数）。与剪贴板同理，额度只在 local-mode 执行。
+  **没有数量或大小上限**（dev-board#2827 删掉了移入时的拦截）。用量端点 `GET /api/projects/{id}/files/stage/usage?folderId=` 只用于展示，**folderId 是全局 id，必须 `checkFileInProject` 校验归属**（只验路径 projectId 的话能枚举他人项目任意目录的文件数与字节数）。
 
-**文件存储位置（PR-C）**：`service/storage/StorageLocationService.java` + `GET /api/storage/location`、`POST /api/storage/location`（迁移，需 stage.unlimited）、`POST /api/storage/location/reset`（恢复默认，不需权益）。搬的是**全局存储根**（项目文件与缓存区文件的落盘位置），因为缓存区文件就是项目文件。迁移策略：**复制 → 校验文件数与字节数（含源侧复查）→ 落配置 → 换指针，原目录保留为备份绝不删**；任一步失败清掉本次复制的副本并保持原路径。目标必须是空目录或不存在，且与源不互相嵌套——**嵌套判断在 `toRealPath()` 之后做**，纯词法比较挡不住指向源内部的软链（会把源复制进它自己，在数据根里造出几百个垃圾目录）。**源侧要复查**：只比「复制前的源」与「复制后的目标」，迁移期间自动保存进已复制目录的文件两边数字仍相等，会被静默留在旧根。源目录不可访问时拒绝迁移（否则 copyTree 会把源建出来，「0 个文件迁移成功」）。配置落 `~/.aiworkdeck/storage-location.json`（不落 DB：存储根必须在 JPA 起来之前就确定）。`ProjectStorageResolver.globalRoot` 因此改为 volatile + `relocate()`；能热切是因为 DB 存的是逻辑路径、git 的 gitDir/workTree 每次现算。
+**文件存储位置（PR-C）**：`service/storage/StorageLocationService.java` + `GET /api/storage/location`、`POST /api/storage/location`（迁移，不需权益）、`POST /api/storage/location/reset`（恢复默认，不需权益）。搬的是**全局存储根**（项目文件与缓存区文件的落盘位置），因为缓存区文件就是项目文件。迁移策略：**复制 → 校验文件数与字节数（含源侧复查）→ 落配置 → 换指针，原目录保留为备份绝不删**；任一步失败清掉本次复制的副本并保持原路径。目标必须是空目录或不存在，且与源不互相嵌套——**嵌套判断在 `toRealPath()` 之后做**，纯词法比较挡不住指向源内部的软链（会把源复制进它自己，在数据根里造出几百个垃圾目录）。**源侧要复查**：只比「复制前的源」与「复制后的目标」，迁移期间自动保存进已复制目录的文件两边数字仍相等，会被静默留在旧根。源目录不可访问时拒绝迁移（否则 copyTree 会把源建出来，「0 个文件迁移成功」）。配置落 `~/.aiworkdeck/storage-location.json`（不落 DB：存储根必须在 JPA 起来之前就确定）。`ProjectStorageResolver.globalRoot` 因此改为 volatile + `relocate()`；能热切是因为 DB 存的是逻辑路径、git 的 gitDir/workTree 每次现算。
 
 **资源管理器 Office 转 PDF（dev-board#1385）**：`ProjectFilePdfService` 的 Office 路径只接受
 `LibreOfficePdfConverter` 的完整排版输出；原 POI/PDFBox 抽正文重画/过滤缺字的备用分支已删除。
@@ -694,9 +694,7 @@ FilePickerDialog :298 / EasyVoicePane :537 / DesensitizePane :543 / SearchPanel 
   `retrieverCache.remove(projectId)`，几乎零成本，而且内容变了让缓存失效正是对的，
   砍掉会让 AI 读到旧内容。往这条分支上加新副作用前，先问「一份文档存 60 次盘，
   这件事跑 60 次可以吗」。
-- **免费额度的红线**：剪贴板是「隐藏超出部分」、缓存区是「拒绝新增」，两者都**绝不删除或清理用户已有数据**。任何"顺手清理超额记录"的改动都是回归——用户付费后必须能看到之前被隐藏的全部内容。
-- **解锁后的即时刷新（dev-board#201）**：`limited/hiddenCount` 都是后端算的，购买成功后组件不重拉就会停在旧值。`UnlockHint` 购买成功广播 `awd:entitlements-changed`，`ClipboardPanel` 与 project-overview（暂存区用量）都订着它重拉——新加带额度横幅的面板必须同样订阅，别只依赖组件重建。
-- **权益失效不等于把人锁在外面**：`applyOnStartup` 无条件应用自选存储根（权益失效后数据照常读写），因此 `GET /api/storage/location` 与「恢复默认位置」都**不设权益闸**——否则 Key 被吊销 + 外置盘拔掉的用户既看不到自己数据在哪，也换不回默认位置。付费闸只加在「改到新的自选位置」这个动作上。
+- **权益失效不等于把人锁在外面**：`applyOnStartup` 无条件应用自选存储根（权益失效后数据照常读写），因此 `GET /api/storage/location` 与「恢复默认位置」与改位置都**不设权益闸**（dev-board#2827）——否则 Key 被吊销 + 外置盘拔掉的用户既看不到自己数据在哪，也换不回默认位置。
 - `StorageException` 默认落到通用异常处理器会被替换成「服务器内部错误」（防路径回显）。存储位置那几条用户语言文案是在 `StorageLocationController` 里转成 `IllegalArgumentException` 才送出去的，新增可回显文案要走同一条路且确保不含路径。
 
 ## 变量库（2026-08-27 已前端隐藏，dev-board#216）

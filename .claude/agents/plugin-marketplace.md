@@ -130,6 +130,8 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 - **契约**：registry 列表含 `priceCents`（分，0=免费）与 `pricingModel`（当前只有 `once`）；付费项的
   `bundle` / `file` 端点要求 `Authorization: Bearer awdk_` 且已购，否则 402
   `{code:"payment_required", priceCents, itemName}`。已购清单来自官网 `GET /api/account/entitlements`。
+- **币种跟站点**（dev-board#2827）：`priceCents` 是本站货币的分，国内 ¥、国际 $；前端 `marketPricing.js`、后端 `SiteProfile.currencySymbol()`，
+  固定两位小数，购买按钮旁必须写价格。
 - **单一判定出口**：`backend/src/main/java/com/checkba/service/market/MarketPurchaseGate.java`。
   Skill 与插件两条链路共用它做「免费判定 / 未连接账户拦截 / 402 翻译 / 分转元」四件事，
   不要在各自 service 里再写一套文案。

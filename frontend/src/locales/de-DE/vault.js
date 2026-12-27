@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Ihre Originaldateien bleiben unverändert an ihrem Platz. Das Ergebnis wird in der Team-Wissensdatenbank abgelegt.',
   obCostAbout: 'Geschätzte KI-Nutzung: etwa {amount}, abgerechnet nach tatsächlichem Verbrauch.',
   obCostUnder: 'Geschätzte KI-Nutzung: unter {amount}, abgerechnet nach tatsächlichem Verbrauch.',
-  obCostFree: 'Verwendet das KI-Modell auf diesem Computer; es werden keine KI-Guthaben verbraucht.',
+  obCostFree: 'Verwendet das KI-Modell auf diesem Computer; es wird nichts berechnet.',
   obStart: 'Ordnen starten',
   obChooseAnother: 'Anderen Ordner wählen',
   obNothingTitle: 'In diesem Ordner gibt es nichts zu ordnen',

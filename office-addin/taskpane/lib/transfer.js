@@ -106,7 +106,7 @@ function requireBase(serverUrl) {
 }
 
 /**
- * 价钱（分，可带小数）→ Credits 的显示，按界面语言写数字；没有价、不是数或超出 0、1e-10 到 1e11 分给 null。
+ * 价钱（分，可带小数）→ 金额数字（不带货币符号），按界面语言写数字；没有价、不是数或超出 0、1e-10 到 1e11 分给 null。
  * 与桌面端 frontend/src/utils/paidTranscribeConfirm.js 的 exactCentsToCreditsText 同一算法，两处一起改。
  */
 export function creditsText(cents, locale = getLangTag()) {

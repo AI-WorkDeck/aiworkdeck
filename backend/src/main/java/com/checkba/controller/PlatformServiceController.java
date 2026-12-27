@@ -4,6 +4,7 @@
 package com.checkba.controller;
 
 import com.checkba.service.LangText;
+import com.checkba.service.ai.mcp.UserMcpConnectionService;
 import com.checkba.service.SystemSettingService;
 import com.checkba.service.account.AccountService;
 import com.checkba.service.account.MachineAccountGuard;
@@ -13,6 +14,7 @@ import com.checkba.service.platform.ExternalServiceProvider;
 import com.checkba.service.platform.PlatformGatewayClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.ArrayList;
@@ -38,6 +40,9 @@ public class PlatformServiceController {
     private final AccountService accountService;
     private final MachineAccountGuard machineAccountGuard;
     private final PlatformGatewayClient platformGatewayClient;
+
+    @Autowired(required = false)
+    private UserMcpConnectionService userConnections;
 
     public PlatformServiceController(ExternalProviderResolver resolver,
                                      SystemSettingService systemSettingService,
@@ -73,6 +78,8 @@ public class PlatformServiceController {
             item.put("provider", resolver.resolve(d.service()).settingValue());
             item.put("hasLocal", d.hasLocal());
             item.put("hasByokCredentials", hasByokCredentials(d));
+            // 用户自己连着的法宝 / 企查查账号先于平台档，花的不是余额（dev-board#2827）
+            item.put("ownConnection", userConnections != null && userConnections.hasOverride(d.service()));
             services.add(item);
         }
 
@@ -124,7 +131,7 @@ public class PlatformServiceController {
         // 后者只会把同样的超时再等一遍（各自还会重试一次）。
         data.put("usage", pricing == null ? null : fetchUsageQuietly());
         // 平台档转写的单价（{unit, creditsPerUnit}，creditsPerUnit 与 balanceCents 同为「分」），
-        // 供付费转写确认框估算「约 N Credits」（dev-board#968）。只作展示，扣费以网关结算为准；
+        // 供付费转写确认框估算「约 ¥N」（dev-board#968）。只作展示，扣费以网关结算为准；
         // 取不到或没有 asr 行时为 null，前端就不显示估算。
         data.put("asrPrice", pricing == null ? null : pricing.asrPrice());
 
@@ -132,6 +139,42 @@ public class PlatformServiceController {
         result.put("code", 0);
         result.put("data", data);
         return result;
+    }
+
+    /**
+     * 界面上要写的价格（dev-board#2827），全部是官网当次的回答：各项服务的单价，和官网价格页的几个数（offers）。
+     * 金额单位是该站货币的分。官网没给、给了 0 或看不懂的一律不带，前端就不写那一行；取不到时两项都是空的，不报错。
+     */
+    @GetMapping("/api/platform-services/prices")
+    public Map<String, Object> prices(@RequestHeader(value = "X-Session-Id", required = false) String sessionId) {
+        machineAccountGuard.requireMachineScope(sessionId);
+        List<Map<String, Object>> services = new ArrayList<>();
+        Map<String, Object> offers = new HashMap<>();
+        if (resolver.platformAvailable() && accountService.currentKeyOrNull() != null) {
+            try {
+                JsonNode root = platformGatewayClient.getPricing(PRICING_TIMEOUT_SECONDS);
+                for (JsonNode row : root.path("pricing")) {
+                    JsonNode exact = row.path("exactCentsPerUnit");
+                    double cents = (exact.isNumber() ? exact : row.path("creditsPerUnit")).asDouble(0);
+                    if (!row.path("enabled").asBoolean(false) || !(cents > 0)) continue;
+                    services.add(Map.of("service", row.path("service").asText(""), "op", row.path("op").asText("*"),
+                            "unit", row.path("unit").asText(""), "cents", cents));
+                }
+                JsonNode given = root.path("offers");
+                putOffer(offers, given, "contractReviewCents");
+                for (String field : List.of("monthlyLimitCents", "weeklyLimitCents", "cloudStorageBytes")) {
+                    putOffer(offers, given.path("pro"), field);
+                }
+            } catch (Exception e) {
+                log.info("官网价格没有取到，界面不显示价格：{}", e.getMessage());
+            }
+        }
+        return Map.of("code", 0, "data", Map.of("services", services, "offers", offers));
+    }
+
+    private static void putOffer(Map<String, Object> offers, JsonNode from, String field) {
+        JsonNode value = from.path(field);
+        if (value.isIntegralNumber() && value.asLong() > 0) offers.put(field, value.asLong());
     }
 
     /**

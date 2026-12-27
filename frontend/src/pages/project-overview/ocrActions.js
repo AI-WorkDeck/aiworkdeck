@@ -10,6 +10,7 @@ import { ocrRecognize, createProjectFavorite, getProjectFiles, createFile, getAp
 import { getSessionId } from '@/utils/auth.js'
 import { host } from '@/services/host.js'
 import { errorText } from '@/utils/errorToast.js'
+import { tellPrice } from '@/utils/priceNoticeGate.js'
 
 export const ocrActionMethods = {
     async ensureOcrFrozenFrame() {
@@ -223,6 +224,7 @@ export const ocrActionMethods = {
       const imageData = this.ocrImageDataUrl // Cache data
       // Close overlay immediately
       this.closeOcrOverlay()
+      if (!await tellPrice(['ocr'], { ask: true })) return
 
       this.ocrLoading = true // Should I use global loading? closeOcrOverlay resets ocrLoading.
       // Resetting ocrLoading via closeOcrOverlay is correct?

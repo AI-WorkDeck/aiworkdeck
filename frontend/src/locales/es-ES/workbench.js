@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "Seguir el sistema",
   "skinSectionTitle": "Tema visual",
   "skinDefaultName": "Serenidad oriental (predeterminado)",
-  "walletChipTitle": "Saldo de créditos y nivel de membresía; haga clic para abrir la configuración de la cuenta",
+  "walletChipTitle": "Saldo de la cuenta y nivel de membresía; haga clic para abrir la configuración de la cuenta",
   "walletMenuLabel": "Cuenta y saldo",
   "trialInfo": "Acerca de la prueba",
   "trialCountdown": "Prueba - {n} días restantes",

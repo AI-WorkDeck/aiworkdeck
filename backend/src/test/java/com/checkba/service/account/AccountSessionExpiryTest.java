@@ -115,7 +115,7 @@ class AccountSessionExpiryTest {
     @Test void allCurrentAccountRequestShapesRecordRejection() {
         List<Consumer<AccountService>> requests = List.of(AccountService::fetchProfile, AccountService::fetchAiKey,
                 s -> s.updateDisplayName("New"), s -> s.uploadAvatar(new byte[]{1}, "test.png", "image/png"),
-                s -> s.uploadTeamUsage("{}"), s -> s.purchaseSku("clipboard.unlimited"),
+                s -> s.uploadTeamUsage("{}"),
                 s -> s.createRecharge(100, "synthetic-recharge"));
         for (Consumer<AccountService> request : requests) {
             Transport transport = new Transport();
@@ -228,7 +228,7 @@ class AccountSessionExpiryTest {
     @Test void accountRequestCannotPairOldCredentialSnapshotWithNewConnectionVersion() {
         List<Consumer<AccountService>> requests = List.of(AccountService::fetchLedger, AccountService::fetchAiKey,
                 s -> s.updateDisplayName("New"), s -> s.uploadAvatar(new byte[]{1}, "test.png", "image/png"),
-                s -> s.uploadTeamUsage("{}"), s -> s.purchaseSku("clipboard.unlimited"),
+                s -> s.uploadTeamUsage("{}"),
                 s -> s.createRecharge(100, "synthetic-recharge"));
         for (Consumer<AccountService> request : requests) {
             ReconnectingService service = new ReconnectingService();

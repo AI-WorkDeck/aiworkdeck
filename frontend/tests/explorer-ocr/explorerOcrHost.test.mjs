@@ -13,14 +13,14 @@ const source = readFileSync(new URL('../../src/pages/project-overview/explorerOc
 function fixture({ server, dialog = async () => ({ confirm: true }), host = { services: null } } = {}) {
   const calls = []
   const mixin = new Function('recognizeProjectFileText', 'cancelProjectFileOcr', 'promptFeatureNotConfigured', 'showDialog',
-    'runOcrBatch', 'summarizeOcrBatch', 'joinCopiedTexts', 'sideBySidePlan', 'openOcrSideBySide', 'ocrOutputName', 'uni', 'host', source)(
+    'runOcrBatch', 'summarizeOcrBatch', 'joinCopiedTexts', 'sideBySidePlan', 'openOcrSideBySide', 'ocrOutputName', 'uni', 'host', 'priceLines', source)(
     async (projectId, fileId, data) => { calls.push(['api', projectId, fileId, { ...data }]); return { code: 0, data: await server(fileId, data, calls) } },
     async (projectId, jobId) => calls.push(['cancelApi', projectId, jobId]),
     e => calls.push(['notConfigured', e.message]),
     async opts => { calls.push(['dialog', opts]); return dialog(opts) },
     utils.runOcrBatch, utils.summarizeOcrBatch, utils.joinCopiedTexts, utils.sideBySidePlan, utils.openOcrSideBySide, utils.ocrOutputName,
     { showToast: p => calls.push(['toast', p.title]) },
-    host,
+    host, async () => '',
   )
   const vm = {
     projectId: 12, leftFiles: [], rightFiles: [], splitMode: false, focusedPane: 'left',

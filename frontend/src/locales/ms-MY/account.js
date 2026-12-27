@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Percubaan belum bermula · {days} hari / {calls} giliran AI",
-  "trialActive": "Percubaan · {days} hari lagi · {calls} giliran AI lagi",
-  "trialExhaustedCalls": "Giliran AI percubaan telah habis digunakan",
-  "trialExpiredDays": "Percubaan telah tamat",
-  "trialStale": "(luar talian, baki menunggu penyegerakan)",
-  "trialTerms": "Tertakluk kepada perjanjian",
   "standardUserRole": "Pengguna Standard",
   "backToProjectList": "Kembali ke Projek",
   "confirmBtn": "Sahkan",

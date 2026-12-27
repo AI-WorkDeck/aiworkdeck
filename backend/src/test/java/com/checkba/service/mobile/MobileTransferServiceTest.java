@@ -211,7 +211,7 @@ class MobileTransferServiceTest {
         String requestId = newRequestId();
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> service.pull(
                 USER_A, "dev-a", "42", "file-1", "a.pdf", 100, requestId));
-        assertTrue(e.getMessage().contains("Credits"), "实际: " + e.getMessage());
+        assertEquals("账户余额不足，请前往官网充值后重试", e.getMessage());
         assertTrue(transferRepository.findByUserIdAndRequestId(USER_A, requestId).isEmpty());
     }
 

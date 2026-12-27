@@ -126,11 +126,9 @@ export default {
   stagingTitle: 'File Staging Area',
   clear: 'Clear',
   collapse: 'Collapse',
-  quotaTightHint: 'The staging area is almost full. Unlock the Unlimited edition to remove file and storage limits.',
   compareSelected: 'Compare Selected Files',
   dragHereToStage: 'Drag files here to stage them',
   dropToStage: 'Drop to stage files',
-  quotaText: '{count}/{max} files · {used}/{total}',
   // SearchPanel.vue
   searchPlaceholder: 'Search files or content...',
   filterByTag: 'Filter by Tag',

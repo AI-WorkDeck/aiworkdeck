@@ -6,6 +6,7 @@
 import { recognizeProjectFileText, cancelProjectFileOcr, promptFeatureNotConfigured } from '@/services/api.js'
 import { showDialog } from '@/utils/dialog.js'
 import { host } from '@/services/host.js'
+import { priceLines } from '@/utils/priceNoticeGate.js'
 import {
   runOcrBatch, summarizeOcrBatch, joinCopiedTexts, sideBySidePlan, openOcrSideBySide, ocrOutputName,
 } from '@/utils/explorerOcr.js'
@@ -67,18 +68,20 @@ export default {
           // Local engine failed: say why, and let the user opt into the cloud for this batch with the
           // same tick-to-confirm notice as any upload. Never retried in the cloud without this.
           requestCloudFallback: async ({ reason, notice }) => {
+            const price = await priceLines(['ocr'])
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrLocalFailedTitle'),
-              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
+              content: `${this.$t('workbenchOps.ocrLocalFailedReason', { reason: reason || '' })}\n\n${notice || ''}${price && '\n\n' + price}\n\n${this.$t('workbenchOps.ocrLocalFailedHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrLocalFailedConfirm'),
             })
             return !!result.confirm
           },
           requestConsent: async ({ notice }) => {
+            const price = await priceLines(['ocr'])
             const result = await showDialog({
               title: this.$t('workbenchOps.ocrConsentTitle'),
-              content: `${notice || ''}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
+              content: `${notice || ''}${price && '\n\n' + price}\n\n${this.$t('workbenchOps.ocrConsentHint')}`,
               checkLabel: this.$t('workbenchOps.ocrConsentCheck'),
               confirmText: this.$t('workbenchOps.ocrConsentConfirm'),
             })

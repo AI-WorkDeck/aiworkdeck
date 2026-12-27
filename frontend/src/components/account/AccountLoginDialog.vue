@@ -81,8 +81,6 @@
       <div v-show="mode === 'login'" class="unlock-main">
         <div class="unlock-title">{{ $t('onboarding.unlock.title') }}</div>
         <div class="unlock-desc">{{ $t(authFlow === 'setup' ? 'accountPassword.setupHint' : authFlow === 'reset' ? 'accountPassword.resetHint' : (isPhoneSite ? 'accountPassword.intro' : 'accountPassword.introEmail')) }}</div>
-        <div v-if="promoActive" class="unlock-promo">{{ $t('onboarding.unlock.promoLine', { amount: promoAmount }) }}</div>
-        <div v-else-if="siteStatus.current === 'cn' && mode === 'login' && (authFlow === 'register' || authFlow === 'password')" class="unlock-promo">{{ $t('onboarding.unlock.proIntroBanner') }}</div>
 
         <div class="unlock-form">
           <!-- 标识符按站点取：cn 是手机号，intl 是邮箱。两个字段各自保留输入。 -->
@@ -337,9 +335,6 @@ import LanguagePicker from '@/components/LanguagePicker.vue'
 // 与站点无关（GitHub README），不走 siteBaseUrl()
 const TRIAL_CODE_URL = 'https://github.com/AI-WorkDeck/aiworkdeck#readme'
 
-// 共创开发者计划注册赠金的窗口末端：北京时间 2026-10-01 00:00（= 2026-09-30 16:00 UTC）。
-const PROMO_END_TS = Date.parse('2026-09-30T16:00:00Z')
-
 // 首装按界面语言预选站点只做一次，落本机标记（与原解锁页同一个键）
 const SITE_PRESELECT_KEY = 'awd_site_preselected'
 
@@ -416,12 +411,6 @@ export default {
     },
     codeIdentifier() {
       return this.isPhoneSite ? (this.phone || '').trim() : (this.email || '').trim()
-    },
-    promoActive() {
-      return Date.now() < PROMO_END_TS
-    },
-    promoAmount() {
-      return this.isPhoneSite ? '¥99.99' : '$9.90'
     },
     isEn() {
       return this.uiLang === 'en-US' || !String(this.uiLang || 'zh-CN').startsWith('zh')
@@ -1324,13 +1313,6 @@ export default {
   line-height: 1.6;
   color: var(--awd-text-2);
   margin-bottom: 22px;
-}
-
-.unlock-promo {
-  margin: -12px 0 18px;
-  font-size: var(--awd-panel-fs);
-  line-height: 1.6;
-  color: var(--awd-gold-text);
 }
 
 .unlock-form {

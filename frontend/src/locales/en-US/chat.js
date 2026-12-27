@@ -28,7 +28,7 @@ export default {
   decisionAssistOffHint: 'While off, no tool preselection runs and no extra requests or charges occur. Enabling may save tokens and total cost, with slightly slower replies.',
   decisionAssistNextSend: 'Applies to your next send. Submitted tasks retain their original setting.',
   decisionAssistDetails: 'Data and cost details',
-  decisionAssistData: 'When enabled, your current input and available tool categories and names are sent to the third-party tool-preselection service TypeSafe Jev through your current OpenRouter channel, using platform credits or your own key.',
+  decisionAssistData: 'When enabled, your current input and available tool categories and names are sent to the third-party tool-preselection service TypeSafe Jev through your current OpenRouter channel, charged to your account balance or your own key.',
   decisionAssistMaterials: 'Attachments, chat history and document bodies are not separately included for tool preselection. Content you paste or write into the current input is still sent.',
   decisionAssistFallback: 'Only helps preselect tool categories; your chosen main model stays the same. Each decision waits at most 2.5 seconds. Low confidence, timeouts or unavailability keep the original workflow.',
   decisionAssistLocal: 'A local model is selected: no tool preselection runs, no content is sent out and no extra charges apply.',
@@ -287,8 +287,8 @@ export default {
   modelPriceSourceManual: 'manually set rate',
   modelPriceSourceDefault: 'default rate',
   modelPriceUpdatedOn: 'updated {date}',
-  modelPriceListPlatform: 'Vendor USD list price; actual charges are deducted in Credits (account billing rate unavailable)',
-  modelPriceListByok: 'Vendor USD list price: this machine still uses the legacy own-key setting, billed directly to your own OpenRouter account; switch back to the official AI WorkDeck channel to be charged in Credits',
+  modelPriceListPlatform: 'Vendor USD list price; actual charges are deducted from your account balance (account billing rate unavailable)',
+  modelPriceListByok: 'Vendor USD list price: this machine still uses the legacy own-key setting, billed directly to your own OpenRouter account; switch back to the official AI WorkDeck channel to be charged from your account balance',
   modelPriceListLocal: 'Vendor USD list price for reference; local models are free',
   modelPriceListUnknown: 'Vendor USD list price',
   modelPriceLevelLegend: 'Darker means pricier: Economy, Standard, Premium, Flagship (by blended price, 80% input + 20% output)',
@@ -528,7 +528,7 @@ export default {
   copyFailed: 'Copy failed',
   // ---- Status bar usage ----
   tokenUsageLine: '{n} tokens this turn',
-  viewUsage: 'View usage', turnCost: 'This turn {amount}', turnCostSubscription: 'This turn {amount} (subscription credit)', turnCostBqt: 'This turn {amount} (Baoqingtian points)', turnCostSettling: 'Settling…', turnCostPartial: 'This turn {amount} (excl. presentation generation)',
+  viewUsage: 'View usage', turnCost: 'This turn {amount}', turnCostSubscription: 'This turn {amount} (paid by the subscription)', turnCostBqt: 'This turn {amount} (Baoqingtian points)', turnCostSettling: 'Settling…', turnCostPartial: 'This turn {amount} (excl. presentation generation)',
   // ---- ProcessCard ----
   statusError: 'Error',
   statusSuccess: 'Success',

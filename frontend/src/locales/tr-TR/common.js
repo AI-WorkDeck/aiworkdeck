@@ -33,7 +33,6 @@ export default {
   "requestFailedWithStatus": "İstek başarısız oldu ({status})",
   "tooManyRequests": "Çok fazla istek. Lütfen biraz bekleyip tekrar deneyin",
   "smsVerificationRequired": "Bu işlem SMS doğrulaması gerektirir",
-  "freeQuotaExceeded": "Tüm ücretsiz kredilerinizi kullandınız",
   "serviceErrorRetryLater": "Hizmet hatası. Lütfen daha sonra tekrar deneyin",
   "loginExpired": "Oturum süresi doldu. Lütfen yeniden oturum açın",
   "uploadFailed": "Yükleme başarısız",

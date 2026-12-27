@@ -46,9 +46,6 @@ class ProjectFileServiceCreateConflictTest {
     private com.checkba.storage.StorageServiceFactory storageServiceFactory;
     @Mock
     private com.checkba.service.telemetry.TelemetryService telemetryService;
-    /** move 会先过缓存区额度闸，不给这个 mock 就是一个与本类无关的 NPE。 */
-    @Mock
-    private com.checkba.service.quota.StageQuotaService stageQuotaService;
 
     @Mock
     private com.checkba.storage.StorageService storageService;

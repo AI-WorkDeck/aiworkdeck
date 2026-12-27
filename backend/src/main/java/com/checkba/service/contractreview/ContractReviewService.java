@@ -151,7 +151,7 @@ public class ContractReviewService {
                 row.setStatus("FAILED");
                 row.setError(e instanceof TimeoutException ? LangText.of("审查超时，本次未完成，请稍后重试。", "The review timed out and is incomplete. Please try again.")
                         : e instanceof RejectedExecutionException ? LangText.of("当前审查任务较多，请稍后重试。", "Review capacity is busy. Please try again later.")
-                        : LangText.of("AI 审查未完成，请检查账户连接、额度或网络后重试。", "AI review is incomplete. Check your account, credits or connection before retrying."));
+                        : LangText.of("AI 审查未完成，请检查账户连接、余额或网络后重试。", "AI review is incomplete. Check your account, balance or connection before retrying."));
                 results = ContractReviewOutput.unreviewed(standard, row.getError());
             }
             row.setResultsJson(json(results)); row.setFinishedAt(LocalDateTime.now());

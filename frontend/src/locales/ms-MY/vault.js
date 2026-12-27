@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Fail asal anda kekal di tempatnya tanpa diubah. Hasilnya disimpan dalam pangkalan pengetahuan pasukan.',
   obCostAbout: 'Anggaran penggunaan AI: kira-kira {amount}, dicaj mengikut penggunaan sebenar.',
   obCostUnder: 'Anggaran penggunaan AI: kurang daripada {amount}, dicaj mengikut penggunaan sebenar.',
-  obCostFree: 'Menggunakan model AI pada komputer ini; tiada kredit AI digunakan.',
+  obCostFree: 'Menggunakan model AI pada komputer ini; tiada caj.',
   obStart: 'Mula menyusun',
   obChooseAnother: 'Pilih folder lain',
   obNothingTitle: 'Tiada apa yang perlu disusun dalam folder ini',

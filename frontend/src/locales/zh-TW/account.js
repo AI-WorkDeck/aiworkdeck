@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "試用未開始 · 剩餘 {days} 天 / {calls} 次",
-  "trialActive": "試用中 · 剩餘 {days} 天 · 剩餘 {calls} 次 AI 呼叫",
-  "trialExhaustedCalls": "試用 AI 呼叫次數已用完",
-  "trialExpiredDays": "試用已到期",
-  "trialStale": "（離線，餘額待同步）",
-  "trialTerms": "以協議為準",
   "standardUserRole": "標準使用者",
   "backToProjectList": "返回專案列表",
   "confirmBtn": "確認",

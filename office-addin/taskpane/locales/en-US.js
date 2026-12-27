@@ -99,7 +99,7 @@ export const EN = {
   quotaUsed: '{used} used',
   recharge: 'Top up',
   rechargeTitle: "Top up or subscribe to Personal Pro on the website (opens in browser, same account as this add-in)",
-  quotaExhaustedNotice: 'Your account is out of credit; this turn was stopped. Top up and resend this message to continue.',
+  quotaExhaustedNotice: 'Your account balance has run out; this turn was stopped. Top up and resend this message to continue.',
   dataPolicyUnavailableNotice: 'The model is temporarily unavailable. Try again in a moment, or pick another model.',
 
   // ---- App.vue：新建项目（dev-board#196）----
@@ -136,7 +136,7 @@ export const EN = {
   welcomeBenefit2: 'Work through every comment, and proofread long documents section by section.',
   welcomeBenefit3: 'Answers grounded in the files of your own matter, in Word, Excel and PowerPoint.',
   createFreeAccount: 'Create a free account',
-  welcomeFootnote: 'Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app.',
+  welcomeFootnote: 'Free to install. AI usage is charged to the balance of your AI WorkDeck account, the same account as the desktop app.',
 
   // ---- ChatView.vue：快捷入口 ----
   quickSummarizeLabel: 'Summarize this document',
@@ -550,7 +550,7 @@ export const EN = {
   transferNoFilesFound: 'No transferable files in this project',
   transferFileSizeTooLarge: 'Exceeds the 200MB limit; not supported yet',
   transferQuoteLoading: 'Calculating cost…',
-  transferQuoteLine: 'Estimated cost: {credits} Credits (based on file size) · Relayed through the website server; charged from your account balance',
+  transferQuoteLine: 'Estimated cost: {amount} (based on file size) · Relayed through the website server; charged from your account balance',
   transferConfirmPull: 'Confirm pull',
   transferConfirmPush: 'Confirm push',
   transferWaitingUpload: 'Waiting for the other device to upload, keep this panel open…',

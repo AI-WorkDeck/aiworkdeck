@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "Avaliação não iniciada · {days} dias / {calls} interações de IA",
-  "trialActive": "Avaliação · {days} dias restantes · {calls} interações de IA restantes",
-  "trialExhaustedCalls": "Interações de IA da avaliação esgotadas",
-  "trialExpiredDays": "Avaliação encerrada",
-  "trialStale": "(offline, saldo pendente de sincronização)",
-  "trialTerms": "Sujeito ao contrato",
   "standardUserRole": "Usuário padrão",
   "backToProjectList": "Voltar para os projetos",
   "confirmBtn": "Confirmar",

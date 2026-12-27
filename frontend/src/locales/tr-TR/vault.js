@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Özgün dosyalarınız olduğu yerde, değişmeden kalır. Sonuç ekip bilgi bankasına kaydedilir.',
   obCostAbout: 'Tahmini yapay zeka kullanımı: yaklaşık {amount}, gerçek kullanıma göre ücretlendirilir.',
   obCostUnder: 'Tahmini yapay zeka kullanımı: {amount} altında, gerçek kullanıma göre ücretlendirilir.',
-  obCostFree: 'Bu bilgisayardaki yapay zeka modeli kullanılır; yapay zeka kredisi harcanmaz.',
+  obCostFree: 'Bu bilgisayardaki yapay zeka modeli kullanılır; ücret alınmaz.',
   obStart: 'Düzenlemeyi başlat',
   obChooseAnother: 'Başka klasör seç',
   obNothingTitle: 'Bu klasörde düzenlenecek bir şey yok',

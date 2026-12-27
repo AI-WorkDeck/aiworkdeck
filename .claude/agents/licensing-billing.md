@@ -95,7 +95,7 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 这四个领域各自的文档里都有本领域的落点，跨领域任务两份都读。
 
 商业化改造（2026-08-05/06）由六个已合并 PR 落地：PR-A #247（去登录 + 解锁门）、PR-B #248
-（entitlement + 账户连接 + 平台 AI 通道）、PR-C #249（剪贴板/缓存区免费额度 + 自选存储位置）、
+（entitlement + 账户连接 + 平台 AI 通道）、PR-C #249（自选存储位置；当时的剪贴板/缓存区免费额度已由 dev-board#2827 删除）、
 #250（身份解析修正）、PR-D #251（广场付费项）、PR-E #252（协作 UX，本领域只涉术语）。
 总 Spec 见 `docs/superpowers/specs/2026-08-05-commercialization-redesign.md`，
 **Spec 与实现有偏差时以代码为准**，偏差逐条记在该文件末尾「实现与 Spec 的偏差记录」一节。
@@ -104,11 +104,28 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 
 官网仍是余额与权益权威源，149 元购买一次 30 天，不自动续费。订阅服务额度和充值 Credits 分账；2026-10-11 用户追加要求按 ¥149 对应 745 Credits 同步更新周/月限额，当前采用 745 Credits / 30 天、200 Credits / 7 天（周 200 沿用此前对应方案；尚未部署）。周/月窗口从订阅周期开始时刻计算。官网 `subscription` 快照由账户余额和平台用量接口透传，桌面 AdminPane 展示两层额度、重置时间及充值余额续用开关状态；开关在官网账户页修改。
 
-`EntitlementService` 缓存逐项到期时间与账户指纹，离线宽限不能延长订阅权益，单独购买的永久权益仍保留。Pro 派生 `plan.pro`、`clipboard.unlimited`、`stage.unlimited`、`cloud.storage.3gb`；旧缓存的 Pro 无到期时间时须刷新。
+`EntitlementService` 缓存逐项到期时间与账户指纹，离线宽限不能延长订阅权益，单独购买的永久权益仍保留（`clipboard.unlimited` / `stage.unlimited` 仍会从官网同步下来，但 dev-board#2827 起桌面端不再用它们限制任何功能）。Pro 派生 `plan.pro`、`clipboard.unlimited`、`stage.unlimited`、`cloud.storage.3gb`；旧缓存的 Pro 无到期时间时须刷新。
 
 `CloudStorageQuotaService` 通过当前云用户的 MobileBilling 绑定查询权益，不能借机器管理员账户。官方 cloud profile 开启普通项目写入配额校验；desktop/self-host 默认关闭。Pro 为 3GiB 持久空间，免费账户无持久空间；到期已有文件仍能读、删。云写入以所属用户行锁串行计量，复制、编辑、AI 产物和模板都计入；优先核算实际磁盘字节，回收站中仍在磁盘上的文件继续占用。所有账户临时中转池为 200MiB，同时包含手机上传及桌面取件暂存，ACK 后释放，不是每月流量。
 
 验证入口：`EntitlementServiceTest`、`HttpMobileBillingClientTest`、`CloudStorageQuotaServiceTest`、`ProjectFileServiceCloudQuotaTest`、`MobileRelayStoreServiceTest`、`MobileTransferServiceTest`；官网独立空目录脚本 `verify-subscription-allowance.mts`。跨仓细节及经营测算见 `docs/handoffs/2026-10-11-subscription-project-unification.md`。合并不等于部署。
+
+## 应用里的价格与文案（dev-board#2827，2026-12-26）
+
+业主口径：只卖「充值」和「Pro」；剪贴板、暂存区、自选存储位置对所有人免费不限量（含未登录）；不再发新试用，已有的用完为止。
+
+- **应用里不写死任何价格**。唯一算法在 `frontend/src/utils/prices.js`（与官网价格页同一套取整），数字来自 `GET /api/gateway/pricing`
+  的 `services[]` 与可选的 `offers`（`contractReviewCents`、`pro.monthlyLimitCents`、`pro.weeklyLimitCents`、`pro.cloudStorageBytes`），
+  Pro 价格来自 `subscription.introOffer`。官网没回答、字段缺失或 ≤0，就少一行，绝不显示旧数或 0。
+- **首次价与标准价永远一起出现**（「前 3 次 ¥9.9，之后 ¥149」）；首次价用完的人只看到标准价。
+- **金额按站点写 ¥ / $**，前端 `currencySymbol(site)`，后端 `SiteProfile.currencySymbol()`；站点未知时不写金额。
+  界面上不出现 Credits / 积分 / 额度（包晴天积分除外），护栏 `frontend/tests/account/money-words.test.mjs`。
+- **花钱前先告知单价**：`utils/priceNotice.js` + `priceNoticeGate.js`，法规检索 / 企业信息 / 扫描识别各在首次使用时说一次，
+  按站点记在本地 `awd:price-told:<site>:<law|company|ocr>`。界面入口可取消；对话里由 AI 发起的工具只告知、不拦
+  （`useAgentStream` 的 `tool_started` 动作）。读不到计费档位或价格时不说、也不记成已告知。
+- **送的额度只能试 AI（2027-01-05 起）**：网关回 `no_credits` 且带 `freeCreditForAiOnly: true` 与 `topUpCents` 时，
+  `PlatformGatewayClient` 改说「送你的额度只能试 AI。买这一项，请充值 X。」；没带就是普通的余额不足。
+  截至本条，官网只在 `POST /api/account/purchase` 的回包里给这两个字段，网关回包还没有。
 
 ## 试用缓存与回合归属（dev-board#1166，2026-10-10）
 
@@ -206,13 +223,10 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
   目前只用 HTTP/文件/已建好的 bean，改它们时若要碰设置或仓库，先挪到 ready。回归 `EntitlementStartupDeadlockTest`。
 - `service/entitlement/FeatureCatalog.java` — 中央功能目录，桌面端唯一的 feature 名字来源。
 - `backend/src/main/java/com/checkba/controller/EntitlementController.java` — `GET /api/entitlements`（`?refresh=true` 显式同步刷新），**要求登录**。
-- 前端：`frontend/src/composables/useEntitlement.js`（模块级单例 + 在途去重）、`components/UnlockHint.vue`（统一解锁引导）。
+- 前端：`frontend/src/composables/useEntitlement.js`（模块级单例 + 在途去重）。
 
-**本地 SKU 的额度执行（PR-C，实现细节见 utility-tools.md）**
-- `backend/src/main/java/com/checkba/service/ClipboardService.java` — 剪贴板查询侧过滤（`FREE_MAX_ITEMS=20` / `FREE_RETENTION_DAYS=3`）。
-- `backend/src/main/java/com/checkba/service/quota/StageQuotaService.java` — 缓存区移入时拦截（`FREE_MAX_FILES=20` / `FREE_MAX_BYTES=500MB`）。
-- `backend/src/main/java/com/checkba/exception/StageQuotaExceededException.java` + `GlobalExceptionHandler`（code=4003 + feature + usage）。
-- `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 自选存储位置（需 `stage.unlimited`；GET 与 reset 不设权益闸）。
+**自选存储位置（PR-C，实现细节见 utility-tools.md）**
+- `backend/src/main/java/com/checkba/service/storage/StorageLocationService.java` + `controller/StorageLocationController.java` — 仅 local-mode 可用，不看权益（dev-board#2827）。
 
 **平台 AI 通道与计费（PR-B，编排侧见 ai-chat.md）**
 - `backend/src/main/java/com/checkba/service/ai/PlatformAiChannel.java` — **取 key 的唯一路由出口**。
@@ -571,12 +585,6 @@ identitySync、平台Key申请或令牌签发。完成 setup 后再单独 exchan
 用户可见文案里只有「退出登录」一个词；「解除授权」保留为账户与安全里的高级动作
 （只清本机解锁票据），配了说明文案。别再新增自拼 disconnect/deactivate 的入口。
 
-**SKU 解锁的前端刷新契约（dev-board#201，2026-08-27）**：`UnlockHint` 购买成功
-（含 already_owned）后除 `awd:wallet-refresh` 外还广播 **`awd:entitlements-changed`**
-（payload `{skuId}`）。被额度挡内容的面板必须订它重拉列表——`hiddenCount`/`limited`
-都是后端算的，只刷权益单例不重拉列表，横幅会停在购买前的旧值（剪贴板与暂存区
-都踩过）。现有订阅方：`ClipboardPanel`（refresh）、project-overview（loadStagingUsage）。
-
 **登录后置（2026-09-29，dev-board#1046，设计 `docs/superpowers/specs/2026-09-29-defer-login-welcome-tab-design.md` §5.4）
 起「退出登录」只剩一个动作**，上面那张「两层分开判」的表作废：
 
@@ -892,9 +900,7 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
 2. **local-mode 与团队服务器模式行为差异是一整套，不是一个开关**。`EntitlementService` 是**按本机**的
    （数据源是 `~/.aiworkdeck` 的 license/account 状态，没有 userId 维度），团队服务器上权益恒为空集。
    因此这些地方必须「非 local-mode 一律不限制 / 恒为正式版」：`LicenseService.status/activate/deactivate`、
-   `ClipboardService`、`StageQuotaService.limited()`、`LocalIdentityController` 三个端点、
-   `StorageLocationController`（整块仅 local-mode 可用）。**照着执行的话，团队案件库的每个成员都会被截到
-   20 条剪贴板 / 20 个文件且永远无法解锁**。反过来，`AccountController` / `EntitlementController` /
+   `LocalIdentityController` 三个端点、`StorageLocationController`（整块仅 local-mode 可用）。反过来，`AccountController` / `EntitlementController` /
    两个 `market/list` 必须**要求登录**——`LocalModeAccessFilter` 在 server 模式整体短路，
    而 `deploy/web/nginx.conf.example` 把 `/api/` 整段反代出去，漏检等于把账户隐私与「断开连接」暴露给匿名请求。
 3. **免登消掉了事实上的 CSRF 防线，靠 `LocalModeAccessFilter` 补**。免登前「必须带自定义头 `X-Session-Id`」
@@ -923,14 +929,10 @@ security.license.trial-code.legacy-grace-until: "2026-09-30"
    真实账号一个都不许被误排。`displayName` 改名收窄到 `username=admin`——本机替用户改名会让他在选择页里认不出自己。
    注意口径（2026-09-10 改写）：真实账号的展示名**不被 `LocalIdentityService` 改名，但会随官网刷新**
    （`AccountIdentitySync`，官网是唯一权威源）。这条不是「一个字都不动」。
-5. **免费额度只隐藏、不删数据**。这是本领域最硬的一条红线：剪贴板是**查询侧过滤**（超出的行留在库里，
-   解锁后原样可见），缓存区是**移入时拒绝**（区内已有文件一个都不动，移出方向永不拦截）。
-   全 diff 里没有任何 delete/purge 路径被额度逻辑触发，任何「顺手清理超额记录」的改动都是回归。
-   同理，自选存储位置的迁移是**复制 → 校验 → 换指针，原目录完整保留为备份**，绝不先删后搬。
+5. **搬家不删原件**。自选存储位置的迁移是**复制 → 校验 → 换指针，原目录完整保留为备份**，绝不先删后搬。
 6. **权益失效不等于把人锁在外面**。`StorageLocationService.applyOnStartup` 是无条件的：Key 被吊销 /
-   断开账户 / 离线超宽限之后，数据仍在自选路径上照常读写。所以 `GET /api/storage/location` 与
-   `POST /api/storage/location/reset`（恢复默认，只换指针不搬不删）**不设权益闸**，付费闸只留在
-   「改到新的自选位置」这一个动作上。设置页整块也不按权益隐藏，未解锁时显示 `UnlockHint` 与只读路径。
+   断开账户 / 离线超宽限之后，数据仍在自选路径上照常读写。`/api/storage/location`
+   的读取、改位置、恢复默认都不看权益（dev-board#2827）。
 7. **付费闸门在官网侧，本地缓存只用于标注**。`entitlements.json` 未签名是**有意接受**的：
    两个本地 SKU 的判定本就完全在本地执行，签名只是抬高门槛；真要钱的两条路各有服务端闸门
    （付费 bundle 下载由官网 402 把关、平台 AI 额度由 OpenRouter 侧的 key limit 强制执行）。
@@ -1662,8 +1664,8 @@ return 404 兜底，云后端从 127.0.0.1 直连 Next。云侧唯一出口
   `service/account/AccountServiceTest`、`service/account/AccountEndpointTest`、
   `service/account/AccountIdentitySyncTest`、`controller/AccountControllerProfileTest`（身份展示那一组），
   `service/entitlement/EntitlementServiceTest`、`service/entitlement/FeatureCatalogTest`、
-  `service/quota/StageQuotaServiceTest`、`service/storage/StorageLocationServiceTest`、
-  `service/ClipboardQuotaTest`、`service/ai/PlatformUsageAccountantTest`、`service/ai/ChatModelFactoryTest`、
+  `service/StagingAreaNoLimitTest`、`controller/StorageLocationControllerTest`、`service/storage/StorageLocationServiceTest`、
+  `service/ClipboardHistoryTest`、`service/ai/PlatformUsageAccountantTest`、`service/ai/ChatModelFactoryTest`、
   `service/ai/{PluginMarketServiceTest, skill/SkillMarketServiceTest}`、
   `config/LocalModeAccessFilterTest`、`config/LocalModeLoopbackGuardTest`；
   server 模式加固：`service/AuthAbuseGuardTest`、`service/account/AwdkLoginServiceTest`、

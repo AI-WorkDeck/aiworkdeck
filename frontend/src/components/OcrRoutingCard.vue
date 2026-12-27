@@ -5,6 +5,7 @@
     <text class="ocr-title">{{ t('admin.ocrChoiceTitle') }}</text>
     <text>{{ state.reason }}</text>
     <text>{{ state.notice }}</text>
+    <text v-if="price" class="ocr-price">{{ price }}</text>
     <text>{{ t('admin.ocrChoiceLocalHint') }}</text>
     <text v-if="state.error" class="ocr-error" role="alert">{{ state.error }}</text>
     <view v-if="state.phase === 'choose'">
@@ -21,7 +22,7 @@
 <script setup>
 import { ref } from 'vue'
 import { t } from '@/i18n'
-defineProps({ state: { type: Object, required: true } })
+defineProps({ state: { type: Object, required: true }, price: { type: String, default: '' } })
 defineEmits(['choose', 'cancel'])
 const remember = ref(false)
 </script>
@@ -36,6 +37,7 @@ const remember = ref(false)
 .ocr-remember::after { border: none; }
 .ocr-check { width: 15px; height: 15px; border: 1px solid var(--awd-border-strong); border-radius: 3px; flex-shrink: 0; }
 .ocr-check.checked { background: var(--awd-accent); border-color: var(--awd-accent); }
+.ocr-price { white-space: pre-line; }
 .ocr-error { color: var(--awd-danger, #b33333); }
 .ocr-cancel { align-self: flex-start; }
 </style>

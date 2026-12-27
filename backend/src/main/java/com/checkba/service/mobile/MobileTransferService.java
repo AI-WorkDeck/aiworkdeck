@@ -870,21 +870,9 @@ public class MobileTransferService {
             case DISABLED -> new IllegalArgumentException(e.getMessage());
             case UNAVAILABLE -> new IllegalArgumentException(e.getMessage());
             case NO_CREDITS -> new IllegalArgumentException(LangText.of(
-                    "Credits 余额不足：本次传输预计需要 " + nz(e.getRequiredCredits())
-                            + " Credits，账户当前余额约 " + centsToYuan(e.getAvailableCents()) + " 元，请前往官网充值后重试",
-                    "Insufficient Credits: this transfer needs about " + nz(e.getRequiredCredits())
-                            + " Credits, current balance is about " + centsToYuan(e.getAvailableCents())
-                            + " CNY. Please top up on the website and try again."));
+                    "账户余额不足，请前往官网充值后重试",
+                    "Your balance is insufficient. Top up on the website and try again"));
         };
-    }
-
-    private static int nz(Integer v) {
-        return v == null ? 0 : v;
-    }
-
-    private static String centsToYuan(Long cents) {
-        if (cents == null) return "?";
-        return String.format("%.2f", cents / 100.0);
     }
 
     private static boolean isTerminal(String status) {

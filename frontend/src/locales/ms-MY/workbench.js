@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "Ikut sistem",
   "skinSectionTitle": "Tema Rupa",
   "skinDefaultName": "Oriental Serenity (Lalai)",
-  "walletChipTitle": "Baki kredit dan tahap keahlian; klik untuk buka tetapan akaun",
+  "walletChipTitle": "Baki akaun dan tahap keahlian; klik untuk buka tetapan akaun",
   "walletMenuLabel": "Akaun & baki",
   "trialInfo": "Tentang Percubaan",
   "trialCountdown": "Percubaan — {n} hari lagi",

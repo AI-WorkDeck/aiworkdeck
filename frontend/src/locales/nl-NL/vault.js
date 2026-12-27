@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Uw originele bestanden blijven ongewijzigd op hun plek staan. Het resultaat komt in de teamkennisbank.',
   obCostAbout: 'Geschatte AI-inzet: ongeveer {amount}, berekend op basis van het werkelijke gebruik.',
   obCostUnder: 'Geschatte AI-inzet: minder dan {amount}, berekend op basis van het werkelijke gebruik.',
-  obCostFree: 'Gebruikt het AI-model op deze computer; er worden geen AI-tegoeden verbruikt.',
+  obCostFree: 'Gebruikt het AI-model op deze computer; er wordt niets in rekening gebracht.',
   obStart: 'Beginnen met ordenen',
   obChooseAnother: 'Andere map kiezen',
   obNothingTitle: 'Er is niets te ordenen in deze map',

@@ -554,8 +554,8 @@ public class ChatModelFactory {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
                     com.checkba.service.LangText.of(
-                            "本次沟通助手未绑定可用的用户平台额度，请连接AI WorkDeck账户后重试",
-                            "No usable platform credits are linked to this assistant session. Connect your AI WorkDeck account and try again."));
+                            "本次沟通助手未连接可用的平台账户，请连接 AI  WorkDeck账户后重试",
+                            "No usable platform account is linked to this assistant session. Connect your AI WorkDeck account and try again."));
         }
         long started = System.nanoTime();
         String modelId = resolvePlatformModel("default", true);

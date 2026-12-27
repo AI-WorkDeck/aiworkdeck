@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "システムに従う",
   "skinSectionTitle": "テーマスキン",
   "skinDefaultName": "Oriental Serenity(デフォルト)",
-  "walletChipTitle": "クレジット残高とメンバーシップ階層。クリックしてアカウント設定を開く",
+  "walletChipTitle": "アカウント残高とメンバーシップ階層。クリックしてアカウント設定を開く",
   "walletMenuLabel": "アカウントと残高",
   "trialInfo": "トライアルについて",
   "trialCountdown": "トライアル — 残り{n}日",

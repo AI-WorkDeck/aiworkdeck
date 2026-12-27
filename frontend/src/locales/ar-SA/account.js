@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "لم يبدأ النسخة التجريبية · {days} أيام / {calls} جولات ذكاء اصطناعي",
-  "trialActive": "النسخة التجريبية · بقي {days} أيام · بقي {calls} جولات ذكاء اصطناعي",
-  "trialExhaustedCalls": "تم استنفاد جولات الذكاء الاصطناعي التجريبية",
-  "trialExpiredDays": "انتهت الفترة التجريبية",
-  "trialStale": "(غير متصل، الرصيد في انتظار المزامنة)",
-  "trialTerms": "وفقاً للاتفاقية",
   "standardUserRole": "مستخدم قياسي",
   "backToProjectList": "العودة إلى المشاريع",
   "confirmBtn": "تأكيد",

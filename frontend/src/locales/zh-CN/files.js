@@ -126,11 +126,9 @@ export default {
   stagingTitle: '文件暂存区',
   clear: '清空',
   collapse: '收起',
-  quotaTightHint: '缓存区快满了，解锁无限版可不限文件数与容量',
   compareSelected: '对比选中文件',
   dragHereToStage: '拖拽文件到此处暂存',
   dropToStage: '松手暂存文件',
-  quotaText: '{count}/{max} 个文件 · {used}/{total}',
   // SearchPanel.vue
   searchPlaceholder: '搜索文件或内容...',
   filterByTag: '按标签筛选',

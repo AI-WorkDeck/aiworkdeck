@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Your original files stay where they are, untouched. The result goes into the team vault.',
   obCostAbout: 'Estimated AI usage: about {amount}, charged by actual use.',
   obCostUnder: 'Estimated AI usage: under {amount}, charged by actual use.',
-  obCostFree: 'Uses the AI model on this computer; no AI credit is used.',
+  obCostFree: 'Uses the AI model on this computer; nothing is charged.',
   obStart: 'Start organising',
   obChooseAnother: 'Choose another folder',
   obNothingTitle: 'There is nothing to organise in this folder',

@@ -402,16 +402,6 @@ async function request(options) {
             err.featureNotConfigured = true;
             err.feature = res.data.feature || '';
             reject(err);
-          } else if (res.data.code === 4003) {
-            // 免费额度已满（PR-C）：功能本身是好的，只是到顶了，下一步是解锁而非去设置。
-            // 打上 quotaExceeded 标记让调用方能显示解锁引导而不是通用报错。
-            // 注意：这条路径**只拒绝新增**，用户已有的数据一条都没动。
-            const msg = res.data.message || t('common.freeQuotaExceeded');
-            const err = new Error(msg);
-            err.quotaExceeded = true;
-            err.feature = res.data.feature || '';
-            err.usage = res.data.usage || null;
-            reject(err);
           } else {
             // 业务失败：code=1 或其他非0值。包晴天积分通道的拒绝（reason=bqt_*）按界面语言换成
             // 「去包晴天 App 处理」的提示，后端文案只有中英两种。码表与词条名同 utils/bqtBilling.js；
@@ -464,9 +454,8 @@ async function request(options) {
             bizErr.code = res.data.code;
             // 拒绝时附带的内容（如 PROFILE_CHANGED 带回这一项现在的值）
             if (res.data.data != null) bizErr.data = res.data.data;
-            // 账户 SKU 购买失败的机器可读原因（already_owned / insufficient_credits /
-            // invalid_sku）：「余额不足」要多摆一个「去充值」按钮，双语 message 子串
-            // 判不住，reason 才是判据（后端 AccountController.handleSkuPurchaseException）。
+            // 机器可读的拒绝原因（insufficient_credits / cross_border_consent_required 等）：
+            // 双语 message 子串判不住，调用方认 reason。
             if (res.data.reason) {
               bizErr.reason = res.data.reason;
             }
@@ -1942,23 +1931,13 @@ export function getAccountUsage() {
 
 // ===================== 余额 / 会员 / 充值（dev-board#183/#184/#187）=====================
 
-// 顶栏 Credits chip 的轻端点（后端带 TTL 缓存，可随 onShow 高频调）：
+// 顶栏余额的轻端点（后端带 TTL 缓存，可随 onShow 高频调）：
 // { connected, balanceCents, plan, membership: { level, key, nameZh, nameEn } | null }
 // 未连接 { connected: false }；已连接但官网不可达 { connected: true, available: false }。
 export function getAccountBalance(opts = {}) {
   return request({
     // fresh：跳过后端 60 秒缓存（AI 轮次刚扣过费、钱包刚打开）
     url: '/api/account/balance' + (opts && opts.fresh ? '?fresh=1' : ''),
-    method: 'GET',
-  }).then(unwrapEnvelope);
-}
-
-// 试用余额（试用计量 v0.1.1）。权威在账户站，后端代理方式同 /api/account/balance：
-// 未连接 { connected:false }；官网不可达 { connected:true, available:false, stale:true, ...本地缓存 }；
-// 否则 { connected:true, available:true, authoritative:true, status, remainingDays, remainingCalls, ... }。
-export function getTrialBalance() {
-  return request({
-    url: '/api/trial/balance',
     method: 'GET',
   }).then(unwrapEnvelope);
 }
@@ -2012,20 +1991,6 @@ export function getRechargeStatus(outTradeNo) {
   }).then(unwrapEnvelope);
 }
 
-// 应用内购买本地 SKU（白名单只有 feature:clipboard.unlimited / feature:stage.unlimited）。
-// 成功 { ok, feature, balanceCents }，后端已同步刷新权益并作废余额缓存；
-// 失败 reject 的 Error 上带 reason（already_owned / insufficient_credits / invalid_sku）。
-export function purchaseFeatureSku(skuId) {
-  return request({
-    url: '/api/account/purchase-sku',
-    method: 'POST',
-    data: { skuId },
-    header: {
-      'Content-Type': 'application/json',
-    },
-  }).then(unwrapEnvelope);
-}
-
 // 功能权益：{ features: [...已拥有...], catalog: [...目录全集含 enabled...],
 //            accountConnected, syncedAt, stale }
 // features 只含已拥有项——「出现在 features 里 = 已拥有」，catalog 才是带 enabled 的全集。
@@ -2067,6 +2032,15 @@ export function getPlatformServices() {
 export function getPlatformServiceRemote() {
   return request({
     url: '/api/platform-services/remote',
+    method: 'GET',
+  }).then(unwrapEnvelope);
+}
+
+// 官网现在的价格：{ services: [{ service, op, unit, cents }], offers: { contractReviewCents, ... } }。
+// 取不到时两项都是空的，界面就不显示价格（算法见 utils/prices.js）。
+export function getPlatformPrices() {
+  return request({
+    url: '/api/platform-services/prices',
     method: 'GET',
   }).then(unwrapEnvelope);
 }
@@ -3065,18 +3039,7 @@ export function listClipboard(q, limit = 50) {
   })
 }
 
-// 文件缓存区用量：{ fileCount, totalBytes, limited, maxFiles, maxBytes }
-// 上限常量只在后端定义一处，前端不复制，避免改额度时两边不一致。
-export function getStageUsage(projectId, folderId) {
-  const qs = folderId ? `?folderId=${encodeURIComponent(folderId)}` : ''
-  return request({
-    url: `/api/projects/${projectId}/files/stage/usage${qs}`,
-    method: 'GET',
-  }).then(unwrapEnvelope)
-}
-
-// 本机文件存储位置：{ path, defaultPath, custom, available, movedAt, entitled }
-// 只读展示不要求权益——权益失效后用户仍须看得到自己的数据在哪（entitled 告诉前端能不能改）
+// 本机文件存储位置：{ path, defaultPath, custom, available, movedAt }
 export function getStorageLocation() {
   return request({
     url: '/api/storage/location',

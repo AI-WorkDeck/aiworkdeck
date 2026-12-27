@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "체험 미시작 · {days}일 / {calls}회 AI 턴",
-  "trialActive": "체험 중 · {days}일 남음 · {calls}회 AI 턴 남음",
-  "trialExhaustedCalls": "체험 AI 턴 소진",
-  "trialExpiredDays": "체험 종료",
-  "trialStale": "(오프라인, 잔액 동기화 대기 중)",
-  "trialTerms": "약관에 따름",
   "standardUserRole": "표준 사용자",
   "backToProjectList": "프로젝트로 돌아가기",
   "confirmBtn": "확인",

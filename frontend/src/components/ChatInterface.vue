@@ -825,7 +825,7 @@
 
            <!-- Right: Token Usage
                 本轮用量（dev-board#792 / 审查 F3①）。采集一直都在，此前整块被注释掉，
-                于是「这一轮花了多少」用户完全看不见——而 Credits 是站内唯一计价单位。
+                于是「这一轮花了多少」用户完全看不见——而账户余额就是这样花掉的。
                 低调一行、只在有数时出现：为 0 说明后端还没回 token_usage（Ollama 档不回），
                 挂一个 0 会像是「这一轮不要钱」。 -->
            <view v-if="showTurnUsage" class="status-bar-right">
@@ -1010,8 +1010,8 @@
     <!-- 可选组件缺失（设计 §4.2）：确认前把体积、解锁什么、不装则什么不可用都说全，
          确认后卡片就地跳进度，装完自动重发原消息。下载中可「后台下载」收起卡片继续用对话
          （dev-board#581），装完是否重发见 useComponentRequired.shouldAutoResend。 -->
-    <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
-    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
+    <OcrRoutingCard v-if="ocrRouteState" :key="ocrRouteState.decisionId" :state="ocrRouteState" :price="ocrPrice" @choose="chooseOcrRoute" @cancel="cancelOcrRoute" />
+    <OcrConsentCard v-if="ocrConsentState" :key="ocrConsentState.decisionId" :state="ocrConsentState" :price="ocrPrice" @choose="chooseOcrConsentChoice" @cancel="dismissOcrConsent" />
     <view v-if="componentReadyContinue" class="chat-component-ready">
       <text class="ccr-text">{{ $t('components.chatReadyContinue') }}</text>
       <view class="cg-btn primary" :class="{ disabled: isStreaming }" @tap="continueComponentPending">{{ $t('components.chatReadyContinueBtn') }}</view>
@@ -1127,6 +1127,8 @@ import { getAppLanguage } from '@/utils/appLanguage.js'
 import { applyPptResult } from '@/utils/pptGenerationResult.js'
 import { t } from '@/i18n'
 import { ICONS } from '@/config/icons.js'
+import { priceLines, tellPrice } from '@/utils/priceNoticeGate.js'
+import { paidServiceOfTool } from '@/utils/priceNotice.js'
 import OcrRoutingCard from '@/components/OcrRoutingCard.vue'
 import OcrConsentCard from '@/components/OcrConsentCard.vue'
 import { createOcrRoutingHandler } from '@/composables/useOcrRouting.js'
@@ -1476,8 +1478,21 @@ export default {
     watch(currentConversationId, () => ocrRouteHandler.cancel())
     onBeforeUnmount(() => ocrRouteHandler.cancel())
 
+    // 问「要不要送云端识别」的两张卡上写明单价（dev-board#2827）；取不到就不写
+    const ocrPrice = ref('')
+    watch(() => !!(ocrRouteState.value || ocrConsentState.value), async (asking) => {
+      if (!asking) return
+      ocrPrice.value = ''
+      ocrPrice.value = await priceLines(['ocr'])
+    })
+
     // Bridge Stream Events to Component Events
     onClientAction((action) => {
+        if (action.action === 'tool_started') {
+          const service = paidServiceOfTool(action.tool)
+          if (service) tellPrice([service])
+          return
+        }
         if (action.action === 'ppt_config_required') {
            // Show PPT config dialog
            pptConfigData.value = action
@@ -5740,7 +5755,7 @@ export default {
        continueAnswer,
       turnCost,
       showTurnUsage,
-       ocrRouteState, chooseOcrRoute, cancelOcrRoute,
+       ocrPrice, ocrRouteState, chooseOcrRoute, cancelOcrRoute,
        ocrConsentState, chooseOcrConsentChoice, dismissOcrConsent,
        bubbles,
        currentConversationId,

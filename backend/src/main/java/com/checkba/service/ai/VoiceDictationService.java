@@ -189,8 +189,8 @@ public class VoiceDictationService {
             }
             // 账户在、只是这一刻取不到密钥（未分配额度 / 官网抖动）：不是「要登录」
             throw new IllegalStateException(LangText.of(
-                    "语音听写暂时取不到平台通道（可能尚未分配 AI 额度，或官网暂时不可达），请稍后重试",
-                    "Dictation can't reach the platform channel right now (AI Credits may not be allocated yet, or the website is unreachable); please retry shortly"));
+                    "语音听写暂时取不到平台通道（可能账户尚未就绪，或官网暂时不可达），请稍后重试",
+                    "Dictation can't reach the platform channel right now (your account may not be ready yet, or the website is unreachable); please retry shortly"));
         }
 
         if (capture) usageAccountant.ensureBaselineAsync(userId);
@@ -285,8 +285,8 @@ public class VoiceDictationService {
         if (response.statusCode() == 402) {
             throw new com.checkba.service.account.AccountException(
                     com.checkba.service.account.AccountException.Kind.CONFLICT,
-                    LangText.of("账户 Credits 余额不足，充值后即可继续听写",
-                            "Your Credits balance is insufficient. Top up to continue dictation"), "no_credits");
+                    LangText.of("账户余额不足，充值后即可继续听写",
+                            "Your balance is insufficient. Top up to continue dictation"), "no_credits");
         }
         if (response.statusCode() == 429) {
             throw new IllegalStateException(LangText.of("听写请求过于频繁，请稍候几秒再试", "Too many dictation requests; wait a few seconds and retry"));

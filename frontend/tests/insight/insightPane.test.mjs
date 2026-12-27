@@ -21,10 +21,11 @@ function makeVm(overrides = {}) {
   const calls = { parse: [], latest: [], entity: [], refresh: [], exec: [], prepare: [] }
   const deps = {
     ContractReviewPane: {},
-    parseDocInsight: async (pid, did) => { calls.parse.push([pid, did]); return { code: 0, data: { runId: 1, status: 'RUNNING' } } },
+    tellPrice: async () => true,
+    parseDocInsight: async (pid, did) => { calls.parse.push([pid, did]); if (overrides.refuse) throw overrides.refuse; return { code: 0, data: { runId: 1, status: 'RUNNING' } } },
     getDocInsight: async (pid, did) => { calls.latest.push([pid, did]); return { code: 0, data: overrides.latest || { run: null, entities: [], findings: [] } } },
     getDocInsightEntity: async (pid, id) => { calls.entity.push([pid, id]); return { code: 0, data: { detail: { basic: { 企业名称: 'X' } } } } },
-    refreshDocInsightEntity: async (pid, id) => { calls.refresh.push([pid, id]); return { code: 0, data: { retrievalStatus: 'OK', hasDetail: true, detail: { basic: {} } } } },
+    refreshDocInsightEntity: async (pid, id) => { calls.refresh.push([pid, id]); if (overrides.refuse) throw overrides.refuse; return { code: 0, data: { retrievalStatus: 'OK', hasDetail: true, detail: { basic: {} } } } },
     matchEntityAt, fixSuggestions, fixBlockReason, findingLocateQuote,
     companyRows, companyShareholders, lawArticle, caseRecord, rawFallback,
     authoritative, caseRecognition, citationDetail, projectFile,
@@ -608,4 +609,17 @@ test('只读成员：配置类引导仍显示，重试仍然没有（权限与�
 test('open-settings 必须在 emits 里声明，否则宿主的 @open-settings 收不到', () => {
   const { component } = makeVm()
   assert.ok(component.emits.includes('open-settings'))
+})
+
+test('插件面板里由宿主问单价：客户取消不是失败，不报错', async () => {
+  const refuse = Object.assign(new Error('Request cancelled'), { code: 'cancelled' })
+  const { vm, calls } = makeVm({ refuse })
+  await vm.requestParse()
+  assert.equal(calls.parse.length, 1)
+  assert.equal(vm.error, '')
+  assert.equal(vm.parsing, false)
+  await vm.refreshEntity({ id: 3, kind: 'LAW' })
+  assert.equal(calls.refresh.length, 1)
+  assert.equal(vm.detailErr[3], '')
+  assert.equal(vm.detailLoading[3], false)
 })

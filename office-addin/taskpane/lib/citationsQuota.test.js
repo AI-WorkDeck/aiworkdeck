@@ -7,7 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanQuote, extractCitations } from './citations.js'
-import { quotaParts, isQuotaLow } from './quota.js'
+import { currencySign, quotaParts, isQuotaLow } from './quota.js'
 
 test('引文剥掉 ** 与反引号，不带 Markdown 标记', () => {
   assert.equal(cleanQuote('**乙方应于三十日内付款**'), '乙方应于三十日内付款')
@@ -45,4 +45,24 @@ test('低额度阈值按本币口径：美元 $1，人民币 ¥7；用折算后�
   assert.equal(isQuotaLow({ hasKey: true, remainingUsd: 0.8, currency: 'CNY', remainingAmount: 16.7, limitAmount: 20 }), false)
   assert.equal(isQuotaLow({ hasKey: true, remainingUsd: 0.5 }), true)
   assert.equal(isQuotaLow({ hasKey: true, remainingUsd: null }), false)
+})
+
+// dev-board#2827：传输报价写本站货币，不写 Credits。币种只认服务端给的，不猜。
+test('currencySign：人民币站 ¥、美元站 $，服务端没说本站货币就不写符号', () => {
+  assert.equal(currencySign({ hasKey: true, currency: 'CNY', remainingAmount: 1 }), '¥')
+  assert.equal(currencySign({ hasKey: true, currency: 'USD', remainingAmount: 1 }), '$')
+  // 拿不到汇率时后端回 USD 且只有美元原值：账户可能是人民币站的
+  assert.equal(currencySign({ hasKey: true, currency: 'USD', remainingUsd: 1 }), '')
+  for (const unknown of [null, undefined, {}]) assert.equal(currencySign(unknown), '')
+})
+
+test('20 种语言的传输报价都用 {amount}，不出现 Credits', async () => {
+  const { readdirSync } = await import('node:fs')
+  const files = readdirSync(new URL('../locales/', import.meta.url)).filter((f) => /^[a-z]{2}-[A-Z]{2}\.js$/.test(f))
+  assert.equal(files.length, 20)
+  for (const f of files) {
+    const line = (await import(`../locales/${f}`)).default.transferQuoteLine
+    assert.match(line, /\{amount\}/, f)
+    assert.doesNotMatch(line, /credits/i, f)
+  }
 })

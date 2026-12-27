@@ -3,38 +3,25 @@
 <template>
   <div v-if="visible && site" class="awd-mask" v-awd-modal="close" @click.self="close">
     <div class="awd-dialog pro-dialog">
-      <div class="awd-header pro-header">
-        <div class="pro-title-row">
-          <span class="awd-title">{{ $t('admin.proSubscribeTitle') }}</span>
-          <span v-if="isCnSite && !bqtOnly && isIntro" class="pro-intro-badge">{{ $t('admin.proSubscribeIntroBadge') }}</span>
-        </div>
-        <span class="pro-subtitle">{{ $t('admin.proSubscribeSubtitle') }}</span>
+      <div class="awd-header">
+        <span class="awd-title">{{ $t('admin.proSubscribeTitle') }}</span>
       </div>
       <div class="awd-body">
         <span v-if="bqtOnly" class="pro-hint">{{ $t('admin.bqtPayInApp') }}</span>
-        <div v-else-if="!isCnSite" class="pro-intl-wrap">
-          <span class="pro-hint">{{ $t('admin.proSubscribeIntlNote') }}</span>
-        </div>
-        <div v-else class="pro-cn-wrap">
-          <div class="pro-price-box">
-            <div class="pro-price-row">
-              <span class="pro-price-cur">¥</span>
-              <span class="pro-price-main">{{ priceText }}</span>
-              <span class="pro-price-unit">{{ $t('admin.proSubscribePer30Days') }}</span>
-              <span v-if="isIntro" class="pro-price-orig">¥149.00</span>
-            </div>
-            <span class="pro-price-note">
-              {{ isIntro ? $t('admin.proSubscribeIntroNote') : $t('admin.proSubscribeStandardNote') }}
-            </span>
+        <div v-else class="pro-wrap">
+          <div v-if="pro" class="pro-price-box">
+            <span class="pro-price-main">{{ $t('prices.proPrice', { price: pro.intro || pro.standard }) }}</span>
+            <span v-if="pro.intro" class="pro-price-note">{{ $t('prices.proTerms', pro) }}</span>
+            <span class="pro-price-note">{{ $t('prices.noRenewal') }}</span>
           </div>
 
-          <div class="pro-benefits">
-            <span class="pro-benefit-item">{{ $t('admin.proSubscribeBenefit1') }}</span>
-            <span class="pro-benefit-item">{{ $t('admin.proSubscribeBenefit2') }}</span>
-            <span class="pro-benefit-item">{{ $t('admin.proSubscribeBenefit3') }}</span>
+          <div v-if="includes.aiUse || includes.storage" class="pro-benefits">
+            <span v-if="includes.aiUse" class="pro-benefit-item">{{ $t('prices.aiUse', includes.aiUse) }}</span>
+            <span v-if="includes.storage" class="pro-benefit-item">{{ $t('prices.storage', { size: includes.storage }) }}</span>
           </div>
 
-          <div v-if="loading" class="pro-state-wrap">
+          <span v-if="!isCnSite" class="pro-hint">{{ $t('admin.proSubscribeIntlNote') }}</span>
+          <div v-else-if="loading" class="pro-state-wrap">
             <div class="pro-waiting-dot"></div>
             <span class="pro-waiting">{{ $t('admin.rechargeSubmitting') }}</span>
           </div>
@@ -79,10 +66,11 @@
 // Standalone dialog mounted on document.body via requireSubscription: use native HTML tags and @click.
 // Buttons are <component :is="'button'">: uni-h5 rewrites a literal button tag into the styled uni-button
 // (block, 18px, line-height 2.56, auto side margins), which split the footer apart.
-import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance } from '@/services/api.js'
+import { createAccountSubscriptionOrder, getRechargeStatus, getAccountBalance, getPlatformPrices } from '@/services/api.js'
 import { isBqtBillingLine } from '@/utils/bqtBilling.js'
 import { activeSite, loadSiteLinks, accountPageUrl } from '@/utils/siteLinks.js'
 import { openExternalUrl } from '@/utils/externalLink.js'
+import { amount, proPrices, proIncludes } from '@/utils/prices.js'
 import { refreshEntitlements } from '@/composables/useEntitlement.js'
 
 const POLL_INTERVAL_MS = 3000
@@ -99,8 +87,10 @@ export default {
       loading: false,
       bqtOnly: false,
       step: 'idle', // idle | qrcode | redirect
-      skuId: 'pro_monthly_intro',
-      amountCents: 990,
+      skuId: '',
+      amountCents: 0,
+      prices: null,
+      balance: null,
       qrDataUrl: '',
       outTradeNo: '',
       errorMsg: '',
@@ -115,15 +105,14 @@ export default {
     isCnSite() {
       return this.site === 'cn'
     },
-    isIntro() {
-      return this.skuId === 'pro_monthly_intro' || this.amountCents === 990
+    pro() {
+      return proPrices(this.balance, this.site)
     },
-    priceText() {
-      const fen = Number(this.amountCents) || 990
-      return (fen % 100 === 0 ? String(fen / 100) : (fen / 100).toFixed(2))
+    includes() {
+      return proIncludes(this.prices, this.site)
     },
     amountText() {
-      return '¥' + ((Number(this.amountCents) || 990) / 100).toFixed(2)
+      return amount(this.amountCents, this.site)
     },
     pollHint() {
       return this.pollTimedOut ? this.$t('admin.rechargeTimeout') : this.$t('admin.rechargeWaiting')
@@ -155,8 +144,10 @@ export default {
       this.loading = false
       this.bqtOnly = false
       this.step = 'idle'
-      this.skuId = 'pro_monthly_intro'
-      this.amountCents = 990
+      this.skuId = ''
+      this.amountCents = 0
+      this.prices = null
+      this.balance = null
       this.qrDataUrl = ''
       this.outTradeNo = ''
       this.errorMsg = ''
@@ -172,15 +163,26 @@ export default {
         return
       }
       this.lastSite = this.site
+      this.loadPrices()
       try {
         const balance = await getAccountBalance()
         if (!this.visible) return
+        this.balance = balance
         this.bqtOnly = isBqtBillingLine(balance)
       } catch (e) {
         // Proceed cleanly; server validates eligibility if reached.
       }
       if (!this.visible || this.bqtOnly || !this.isCnSite) return
       await this.startOrder()
+    },
+    async loadPrices() {
+      const { site } = this
+      try {
+        const prices = await getPlatformPrices()
+        if (this.visible && site === this.site) this.prices = prices
+      } catch (e) {
+        // 没有回答就不显示这些数字
+      }
     },
     async startOrder() {
       if (this.loading || this.bqtOnly || !this.isCnSite) return
@@ -194,6 +196,8 @@ export default {
       try {
         const res = await createAccountSubscriptionOrder()
         if (!this.visible || site !== this.site) return
+        // 下单时后端又问过一次官网（首次价可能刚好用完），以那一次的价格为准
+        if (res && res.introOffer) this.balance = { subscription: { introOffer: res.introOffer } }
         if (res && res.skuId) this.skuId = String(res.skuId)
         if (res && typeof res.amount === 'number' && Number.isFinite(res.amount)) {
           this.amountCents = res.amount
@@ -282,8 +286,6 @@ export default {
   box-shadow: var(--awd-shadow-lg);
 }
 .awd-header { padding: 20px 24px 14px; border-bottom: 1px solid var(--awd-border); }
-.pro-header { display: flex; flex-direction: column; gap: 6px; }
-.pro-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .awd-title {
   font-family: var(--awd-font-sans);
   font-size: var(--awd-font-size-title);
@@ -291,24 +293,8 @@ export default {
   line-height: 1.35;
   color: var(--awd-text);
 }
-.pro-intro-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: var(--awd-radius-md);
-  background: var(--awd-accent-soft);
-  color: var(--awd-accent-text);
-  font-family: var(--awd-font-sans);
-  font-size: var(--awd-panel-fs);
-  font-weight: 600;
-}
-.pro-subtitle {
-  font-family: var(--awd-font-sans);
-  font-size: var(--awd-font-size-body);
-  line-height: var(--awd-line-height-ui);
-  color: var(--awd-text-2);
-}
 .awd-body { padding: 18px 24px; overflow-y: auto; flex: 1; }
-.pro-intl-wrap, .pro-cn-wrap { display: flex; flex-direction: column; gap: 14px; }
+.pro-wrap { display: flex; flex-direction: column; gap: 14px; }
 .pro-price-box {
   padding: 12px 14px;
   border-radius: var(--awd-radius-md);
@@ -318,32 +304,12 @@ export default {
   flex-direction: column;
   gap: 4px;
 }
-.pro-price-row { display: flex; align-items: baseline; gap: 4px; }
-.pro-price-cur {
-  font-family: var(--awd-font-sans);
-  font-size: var(--awd-font-size-body);
-  font-weight: 600;
-  color: var(--awd-accent-text);
-}
 .pro-price-main {
   font-family: var(--awd-font-sans);
   font-size: 24px;
   font-weight: 700;
   line-height: 1.1;
   color: var(--awd-accent-text);
-  font-variant-numeric: tabular-nums;
-}
-.pro-price-unit {
-  font-family: var(--awd-font-sans);
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-2);
-}
-.pro-price-orig {
-  margin-left: 6px;
-  font-family: var(--awd-font-sans);
-  font-size: var(--awd-panel-fs);
-  color: var(--awd-text-2);
-  text-decoration: line-through;
   font-variant-numeric: tabular-nums;
 }
 .pro-price-note {

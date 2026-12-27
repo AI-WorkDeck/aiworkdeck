@@ -466,7 +466,6 @@ export default {
   "evImportedDocSuccess": "ドキュメントの内容を取り込みました",
   "evCannotGetDocContent": "ドキュメントの内容を取得できません",
   "evGenerateFailed": "生成に失敗しました",
-  "cpUnlockHint": "他に{count}件の履歴項目があります — Unlimited エディションをアンロックして表示してください",
   "cpLoading": "読み込み中…",
   "cpEmpty": "履歴はまだありません",
   "cpEmptyHint": "テキスト、画像、またはファイルをコピーすると、ここに表示されます",

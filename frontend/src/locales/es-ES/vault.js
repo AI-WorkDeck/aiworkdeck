@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Sus archivos originales se quedan donde están, sin cambios. El resultado se guarda en la base de conocimiento del equipo.',
   obCostAbout: 'Uso estimado de IA: unos {amount}, cobrado según el consumo real.',
   obCostUnder: 'Uso estimado de IA: menos de {amount}, cobrado según el consumo real.',
-  obCostFree: 'Usa el modelo de IA de este ordenador; no se consume crédito de IA.',
+  obCostFree: 'Usa el modelo de IA de este ordenador; no se cobra nada.',
   obStart: 'Empezar a organizar',
   obChooseAnother: 'Elegir otra carpeta',
   obNothingTitle: 'No hay nada que organizar en esta carpeta',

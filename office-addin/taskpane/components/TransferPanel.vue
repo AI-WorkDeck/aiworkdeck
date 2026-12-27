@@ -64,7 +64,7 @@
           <p v-if="pullQuoteLoading" class="hint">{{ t('transferQuoteLoading') }}</p>
           <p v-else-if="pullQuoteError" class="error-line">{{ pullQuoteError }}</p>
           <template v-else-if="pullQuote">
-            <p class="quote-line">{{ t('transferQuoteLine', { credits: pullQuote.creditsText }) }}</p>
+            <p class="quote-line">{{ t('transferQuoteLine', { amount: currency + pullQuote.creditsText }) }}</p>
             <button class="btn primary" @click="confirmPull">{{ t('transferConfirmPull') }}</button>
           </template>
         </template>
@@ -127,7 +127,7 @@
             <p v-if="pushQuoteLoading" class="hint">{{ t('transferQuoteLoading') }}</p>
             <p v-else-if="pushQuoteError" class="error-line">{{ pushQuoteError }}</p>
             <template v-else-if="pushQuote">
-              <p class="quote-line">{{ t('transferQuoteLine', { credits: pushQuote.creditsText }) }}</p>
+              <p class="quote-line">{{ t('transferQuoteLine', { amount: currency + pushQuote.creditsText }) }}</p>
               <button
                 class="btn primary"
                 :disabled="!pushDeviceId || !pushProjectKey || pushStage === 'submitting'"
@@ -163,7 +163,9 @@ import { toggleAttachedFile } from '../lib/chatSession.js'
 const props = defineProps({
   devices: { type: Array, default: () => [] },
   settings: { type: Object, required: true },
-  projectId: { type: String, default: '' }
+  projectId: { type: String, default: '' },
+  /** 本站货币符号；还不知道时为空，只显示数字 */
+  currency: { type: String, default: '' }
 })
 defineEmits(['close'])
 

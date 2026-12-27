@@ -172,12 +172,12 @@ public class WritingSuggestionService {
                                 synchronized(j) {j.inputTokens=empty.tokenUsage().inputTokenCount(); j.outputTokens=empty.tokenUsage().outputTokenCount(); j.usageStatus="reported";}
                             }); } catch(Exception ignored) { synchronized(j) {j.usageStatus="reporting_failed";} }
                         }
-                        fail(j,LangText.of("本次写作请求未完成，请检查模型设置或额度后重试", "Writing request could not be completed; please check model settings or quota and retry"));
+                        fail(j,LangText.of("本次写作请求未完成，请检查模型设置或余额后重试", "Writing request could not be completed; please check model settings or balance and retry"));
                     }
                 });
                 synchronized(j) { j.call=call; if(!j.status.equals("RUNNING")) call.cancel(); }
             });
-        } catch(Exception e) { fail(j,LangText.of("写作模型暂不可用，请检查辅助模型设置与额度；本地补全仍可使用", "Writing model is temporarily unavailable; please check auxiliary model settings and quota (local completion remains available)")); }
+        } catch(Exception e) { fail(j,LangText.of("写作模型暂不可用，请检查辅助模型设置与余额；本地补全仍可使用", "Writing model is temporarily unavailable; please check auxiliary model settings and balance (local completion remains available)")); }
         return j.view();
     }
     private void startAutomatic(Job j) {

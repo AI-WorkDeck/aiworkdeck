@@ -2,12 +2,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export default {
-  "trialNotStarted": "ट्रायल शुरू नहीं हुआ · {days} दिन / {calls} AI टर्न",
-  "trialActive": "ट्रायल · {days} दिन शेष · {calls} AI टर्न शेष",
-  "trialExhaustedCalls": "ट्रायल AI टर्न समाप्त हो गए",
-  "trialExpiredDays": "ट्रायल समाप्त",
-  "trialStale": "(ऑफ़लाइन, बैलेंस सिंक होना बाकी)",
-  "trialTerms": "समझौते के अधीन",
   "standardUserRole": "स्टैंडर्ड यूज़र",
   "backToProjectList": "प्रोजेक्ट्स पर वापस जाएँ",
   "confirmBtn": "पुष्टि करें",

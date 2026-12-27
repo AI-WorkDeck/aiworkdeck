@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "跟隨系統",
   "skinSectionTitle": "外觀皮膚",
   "skinDefaultName": "東方清雅（預設）",
-  "walletChipTitle": "Credits 餘額與會員等級，點選開啟帳戶設定",
+  "walletChipTitle": "帳戶餘額與會員等級，點選開啟帳戶設定",
   "walletMenuLabel": "帳戶與餘額",
   "trialInfo": "試用版說明",
   "trialCountdown": "試用版 · 剩 {n} 天",

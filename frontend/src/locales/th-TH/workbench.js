@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "ตามระบบ",
   "skinSectionTitle": "ธีมสี",
   "skinDefaultName": "Oriental Serenity (ค่าเริ่มต้น)",
-  "walletChipTitle": "ยอดเครดิตคงเหลือและระดับสมาชิก คลิกเพื่อเปิดการตั้งค่าบัญชี",
+  "walletChipTitle": "ยอดเงินในบัญชีและระดับสมาชิก คลิกเพื่อเปิดการตั้งค่าบัญชี",
   "walletMenuLabel": "บัญชีและยอดคงเหลือ",
   "trialInfo": "เกี่ยวกับช่วงทดลองใช้",
   "trialCountdown": "ช่วงทดลองใช้ — เหลืออีก {n} วัน",

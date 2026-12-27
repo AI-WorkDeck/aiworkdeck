@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "Ikuti sistem",
   "skinSectionTitle": "Tema Tampilan",
   "skinDefaultName": "Oriental Serenity (Bawaan)",
-  "walletChipTitle": "Saldo kredit dan tingkat keanggotaan; klik untuk membuka pengaturan akun",
+  "walletChipTitle": "Saldo akun dan tingkat keanggotaan; klik untuk membuka pengaturan akun",
   "walletMenuLabel": "Akun & saldo",
   "trialInfo": "Tentang Uji Coba",
   "trialCountdown": "Uji coba — tersisa {n} hari",

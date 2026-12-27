@@ -546,6 +546,9 @@ cd backend && mvn clean test                      # 全量（跨类常量内联�
 - `lookupSelection` 在参数与项目权限校验后、读取检索凭证前检查平台账户；非 DOC 的 `refreshEntity` 同样检查。显式查询遇到 NOT_CONNECTED / UNAUTHORIZED / NO_CREDITS 必须向 HTTP 层抛出，让前端显示登录或充值框，不能只落一条“未配置 Key”说明。批量解析的实体失败仍保留逐条结果。
 - `ExternalProviderResolver` 在官方桌面运行时把付费服务固定到平台网关，防止历史 BYOK 或非法 LOCAL 档绕过账户；仅本地 ASR 保留 LOCAL。TTS、本地审校、DOC 项目内文件匹配不产生平台费用，不受此限制。
 
+首次全文核验、单条刷新前先告知法规检索 / 企业信息的单价（`utils/priceNoticeGate.js`，dev-board#2827），用户可取消；
+价格取不到就直接继续。规则见 licensing-billing.md「应用里的价格与文案」。
+
 ## 法条选区查询与企查查模糊匹配提示（dev-board#1289/#1290，2026-10-15）
 
 - **北大法宝返回形状与选区拆分（#1289）**：`get_article`/`search_article` 将条号与条文正文合并在 `article` 字段（无独立 `content` 字段），`get_law_list` 返回挂在大写 `Data` 键下；前端 `insightDetail.js` 与 `completionDetails.js` 兼容 `article`/`Data`/`Title`/`TimelinessDic` 字段解析。后端 `DocInsightService` 拒绝把 `{"title":null,"article":""}` 空壳对象判为 `OK`，在 `get_article` 返回空壳时继续回退 `search_article`；支持无书名号法条、条号附带款/项后缀归一化及结合上下文自动关联最近法规名。选中整句话查询时，`splitLawName` 先取句中第一处「《法规》第X条」走 `get_article`（此前整句被当法规名打 `get_law_list`，关键词库只回法规标题清单，卡片只有法规名，dev-board#1713）。

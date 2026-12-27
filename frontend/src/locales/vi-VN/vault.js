@@ -138,7 +138,7 @@ export default {
   obOriginalsSafe: 'Tệp gốc của bạn vẫn ở nguyên vị trí, không bị thay đổi. Kết quả được lưu vào cơ sở tri thức nhóm.',
   obCostAbout: 'Mức dùng AI ước tính: khoảng {amount}, tính theo mức dùng thực tế.',
   obCostUnder: 'Mức dùng AI ước tính: dưới {amount}, tính theo mức dùng thực tế.',
-  obCostFree: 'Dùng mô hình AI trên máy tính này; không tốn tín dụng AI.',
+  obCostFree: 'Dùng mô hình AI trên máy tính này; không mất phí.',
   obStart: 'Bắt đầu sắp xếp',
   obChooseAnother: 'Chọn thư mục khác',
   obNothingTitle: 'Thư mục này không có gì để sắp xếp',

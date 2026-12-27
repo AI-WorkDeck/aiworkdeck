@@ -7,10 +7,11 @@
 // 官网旧格式没有这两个字段——后端已归一为 0 / 'once'，这里再兜一次底：
 // **字段缺失一律按免费**，绝不能因为跑在旧后端/旧 registry 上就把免费项锁住。
 
-import { siteBaseUrl } from '@/utils/siteLinks.js'
+import { activeSite, siteBaseUrl } from '@/utils/siteLinks.js'
+import { currencySymbol } from '@/utils/prices.js'
 import { t } from '@/i18n'
 
-// 售价上限（分）= ¥100,000，与后端 MarketPurchaseGate.MAX_PRICE_CENTS 同口径。
+// 售价上限（最小币种单位）= 100,000 元 / 美元，与后端 MarketPurchaseGate.MAX_PRICE_CENTS 同口径。
 // 超上限必是注册表畸形值（如 long 被截成 int），按未知处理——展示一个假价格比展示「免费」更糟。
 const MAX_PRICE_CENTS = 100000 * 100
 
@@ -24,12 +25,13 @@ export function isPaid(item) {
   return priceCentsOf(item) > 0
 }
 
-/** 分转元，两位小数。与官网 formatPriceYuan 同口径。 */
+/** 两位小数的金额，币种跟着站点（注册表的 priceCents 是本站币种的最小单位）。站点还没查到时没有币种，也就不写金额：''。 */
 export function formatPrice(cents) {
-  return '¥' + (Number(cents) / 100).toFixed(2)
+  const symbol = currencySymbol(activeSite())
+  return symbol && symbol + (Number(cents) / 100).toFixed(2)
 }
 
-/** 价格标签：免费项「免费」，已购项「已购买」，其余「¥xx.xx」。 */
+/** 价格标签：免费项「免费」，已购项「已购买」，其余是金额（站点未知时为 ''）。 */
 export function priceLabel(item) {
   const cents = priceCentsOf(item)
   if (!cents) return t('market.free')

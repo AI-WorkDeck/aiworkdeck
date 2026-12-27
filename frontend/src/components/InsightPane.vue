@@ -269,6 +269,7 @@ import {
   parseDocInsight, getDocInsight, getDocInsightEntity, refreshDocInsightEntity,
 } from '@/services/api.js'
 import { matchEntityAt, fixSuggestions, fixBlockReason, findingLocateQuote } from '@/utils/insightMatch.js'
+import { tellPrice } from '@/utils/priceNoticeGate.js'
 import {
   companyRows, companyShareholders, lawArticle, caseRecord, rawFallback,
   authoritative, caseRecognition, citationDetail, projectFile,
@@ -446,10 +447,11 @@ export default {
         if (!stillCurrent()) return
         if (!saved) { this.error = this.$t('insight.saveRequired'); return }
         if (!this.canWrite) return
+        if (!await tellPrice(['law', 'company'], { ask: true }) || !stillCurrent()) return
         await parseDocInsight(forProject, forDoc)
         if (stillCurrent()) await this.load()
       } catch (e) {
-        if (stillCurrent()) this.error = (e && e.message) || this.$t('insight.parseFailed')
+        if (stillCurrent() && e?.code !== 'cancelled') this.error = (e && e.message) || this.$t('insight.parseFailed')
       } finally {
         this.parsing = false
       }
@@ -516,6 +518,8 @@ export default {
     },
     async refreshEntity(e) {
       if (!this.pid || !e || !e.id || !this.canWrite) return
+      if (['COMPANY', 'LAW', 'CASE'].includes(e.kind)
+        && !await tellPrice([e.kind === 'COMPANY' ? 'company' : 'law'], { ask: true })) return
       this.detailLoading = { ...this.detailLoading, [e.id]: true }
       this.detailErr = { ...this.detailErr, [e.id]: '' }
       try {
@@ -527,7 +531,7 @@ export default {
         this.details = { ...this.details, [e.id]: v.detail || null }
         this.expandedId = e.id
       } catch (err) {
-        this.detailErr = { ...this.detailErr, [e.id]: (err && err.message) || this.$t('insight.refreshFailed') }
+        if (err?.code !== 'cancelled') this.detailErr = { ...this.detailErr, [e.id]: (err && err.message) || this.$t('insight.refreshFailed') }
       } finally {
         this.detailLoading = { ...this.detailLoading, [e.id]: false }
       }
