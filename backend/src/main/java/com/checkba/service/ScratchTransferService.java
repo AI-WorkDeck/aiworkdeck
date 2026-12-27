@@ -182,6 +182,7 @@ public class ScratchTransferService {
                 copied.setProjectId(target.getId()); copied.setUserId(user); copied.setConversationId(newId);
                 copied.setRole(message.getRole()); copied.setContent(remapReferences(message.getContent(), fileMap));
                 copied.setDisplayContent(remapReferences(message.getDisplayContent(), fileMap)); copied.setReasoning(message.getReasoning());
+                copied.setAmountNote(message.getAmountNote());
                 copied.setConversationTitle(message.getConversationTitle()); copied.setConversationScope(message.getConversationScope());
                 copied.setCreatedAt(message.getCreatedAt());
                 ProjectAiMessage saved = messages.save(copied);
