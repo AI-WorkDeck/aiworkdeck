@@ -369,7 +369,7 @@ class MemoryStaysInItsMatterTest {
         for (String rule : List.of("蓝橙文化的函都要有编号行", "编号写「蓝橙函〔 〕号」", "给远帆印务有限公司的信用贵公司")) {
             String answer = tools.save_memory("preference", "函件写法", rule, false, "user", null);
             assertTrue(answer.contains("作用域: project") && answer.contains("只在本案有效") && answer.contains("没有存进个人记忆"), answer);
-            assertTrue(answer.contains("存在本项目") && answer.contains("项目其他成员都能看到"), answer);
+            assertTrue(answer.contains("存在本项目") && answer.contains("项目里除客户外的其他成员都能看到"), answer);
         }
         assertTrue(entries.findByUserIdAndScopeIn(user, List.of("user", "global")).stream().allMatch(MemoryManager::isIndexDocumentEntry));
         Project other = project("青禾食品运输争议", "BLANK");
@@ -428,7 +428,7 @@ class MemoryStaysInItsMatterTest {
         tools.memory_write("project", "topics/style.md", "# 本案原有的", 0);
         String answer = tools.memory_write("user", "topics/style.md", "# 写法\n\n蓝橙文化的函都要有编号行", 0);
         assertTrue(answer.contains("只在本案有效"), answer);
-        assertTrue(answer.contains("存在本项目") && answer.contains("项目其他成员都能看到"), answer);
+        assertTrue(answer.contains("存在本项目") && answer.contains("项目里除客户外的其他成员都能看到"), answer);
         assertEquals("# 本案原有的", pages.read(user, space("project").id(), "topics/style.md").content());
         assertTrue(pages.read(user, space("project").id(), "topics/style-2.md").content().contains("编号行"));
         assertTrue(pages.listFiles(user, space("user").id()).stream().noneMatch(f -> f.path().startsWith("topics/")));
