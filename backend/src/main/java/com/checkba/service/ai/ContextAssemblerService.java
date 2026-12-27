@@ -602,9 +602,9 @@ public class ContextAssemblerService {
                 fanOut(relevantMemoryTask, projectId, conversationId, userId);
         java.util.function.Supplier<List<MemoryEntry>> userMemoryFuture =
                 fanOut(userMemoryTask, projectId, conversationId, userId);
-        // 交办运行也照做：这里只有律师自己点头记下的，模型写不进来
+        // 交办运行不读任何案件与个人记忆，律师点头记下的也不给
         java.util.function.Supplier<List<MemoryDocumentService.Kept>> keptFuture = fanOut(
-                memoryDocumentService != null && userId != null && !assistantWorkspace
+                memoryDocumentService != null && userId != null && !assistantWorkspace && !assignmentRun
                         ? () -> memoryDocumentService.kept(userId, projectIdForTasks) : null, projectId, conversationId, userId);
         java.util.function.Supplier<List<com.checkba.repository.ProjectAiMessageRepository.HistoryLine>> historyFuture =
                 fanOut(() -> messageService.listHistoryForAssembly(conversationId), projectId, conversationId, userId);
