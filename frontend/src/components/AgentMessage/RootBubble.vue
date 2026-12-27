@@ -296,12 +296,11 @@ const errorShown = computed(() => {
     : continueOffered.value ? 'streamInterruptedResumable' : 'streamInterrupted'
   return key === n.key ? n : { ...n, key }
 })
+// 卡片不在这里收：重发可能没开始（换了文档标签、回退出错），那时用户还要能再点。真重发时整条气泡会被换掉
 function onConsentAccepted() {
-  props.bubble.consentRequired = false
   emit('consent-accepted')
 }
 function onUseMainland(model) {
-  props.bubble.consentRequired = false
   emit('consent-use-mainland', model)
 }
 

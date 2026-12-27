@@ -461,7 +461,7 @@ class AgentOrchestratorTerminalErrorPersistenceTest {
                 .thenReturn(failingWith(new dev.ai4j.openai4j.OpenAiHttpException(402, "insufficient credits")));
         String notice = com.checkba.service.AppLanguageScope.call("zh-CN", () -> {
             runContinuation("conv-continue-credit");
-            return "AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试";
+            return "账户余额已用完，已在此停止。余额不够的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试";
         });
         assertHalfAnswerKept("conv-continue-credit", notice);
     }

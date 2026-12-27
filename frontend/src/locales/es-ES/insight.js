@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "No se pudo repetir la consulta",
   "retry": "Reintentar",
   "goConnectAccount": "Conectar cuenta",
-  "goRecharge": "Añadir créditos",
+  "goRecharge": "Recargar",
   "hint": {
     "NO_CREDENTIAL": "Este canal de consulta requiere credenciales configuradas en el servidor por el administrador."
   },

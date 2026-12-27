@@ -153,7 +153,7 @@ public final class AiFailureNotices {
 
     /**
      * 落库的一句提示（displayContent 去掉标记后）是不是额度类：与文案表任一语种的原文逐字相同才算。
-     * 平台通道的「AI 额度已用完…」由编排器另写，不在表里，靠 {@link AgentOrchestrator#takeAssignmentFailureKey} 认。
+     * 平台通道的「账户余额已用完…」由编排器另写，不在表里，靠 {@link AgentOrchestrator#takeAssignmentFailureKey} 认。
      */
     public static boolean isQuotaNotice(String notice) {
         if (notice == null || notice.isBlank()) return false;

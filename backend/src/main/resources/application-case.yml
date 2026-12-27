@@ -66,8 +66,7 @@ account:
 
 security:
   # server 模式（多租户）：local-mode 的免登/回环闸整套不生效。
-  # 顺带效果：EntitlementService 按本机权益的额度全部不执行（StageQuotaService /
-  # ClipboardService 的既有口径——本机权益对服务器成员没有意义）。
+  # 顺带效果：EntitlementService 只认本机权益，对服务器成员没有意义，服务器上恒为空集。
   local-mode: false
   # 关闭自助注册：账号只经 awdk_ 桥接（官网账户）建立。
   registration-mode: closed

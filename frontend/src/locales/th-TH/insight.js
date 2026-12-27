@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "ไม่สามารถค้นหาซ้ำได้",
   "retry": "ลองใหม่",
   "goConnectAccount": "เชื่อมต่อบัญชี",
-  "goRecharge": "เติมเครดิต",
+  "goRecharge": "เติมเงิน",
   "hint": {
     "NO_CREDENTIAL": "ช่องทางการค้นหานี้ต้องให้ผู้ดูแลระบบตั้งค่าข้อมูลรับรองบนเซิร์ฟเวอร์"
   },

@@ -131,6 +131,8 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 - **契约**：registry 列表含 `priceCents`（分，0=免费）与 `pricingModel`（当前只有 `once`）；付费项的
   `bundle` / `file` 端点要求 `Authorization: Bearer awdk_` 且已购，否则 402
   `{code:"payment_required", priceCents, itemName}`。已购清单来自官网 `GET /api/account/entitlements`。
+- **币种跟站点**（dev-board#2827）：`priceCents` 是本站货币的分，国内 ¥、国际 $；前端 `marketPricing.js`、后端 `SiteProfile.currencySymbol()`，
+  固定两位小数，购买按钮旁必须写价格。
 - **单一判定出口**：`backend/src/main/java/com/checkba/service/market/MarketPurchaseGate.java`。
   Skill 与插件两条链路共用它做「免费判定 / 未连接账户拦截 / 402 翻译 / 分转元」四件事，
   不要在各自 service 里再写一套文案。
@@ -157,8 +159,9 @@ description: 插件市场领域。任务涉及插件广场页、在线 Skill 广
 - **前端**：`frontend/src/utils/marketPricing.js` 是价格展示与状态判定的唯一出口
   （`priceLabel` / `paidState` / `canInstall` / `purchaseUrl`），MarketSidebarPanel、MarketDetailPane、
   MarketPane 三处共用。四态：免费 / 已购（直接装）/ 未购已连账户（「购买」外链）/ 未连账户（「需连接账户」跳设置）。
-- **购买外链地雷**：官网**没有** `/zh/plugins/{id}` 路由（只有 `/zh/plugins` 列表页带购买按钮），
-  registry 里插件 `homepage` 默认值指向的路径并不存在，拿它当购买入口会 404。
+- **购买外链地雷**：插件的购买按钮在官网列表页的卡片上。官网的 `/{语言}/plugins` 只给 zh、en 转到
+  `/{语言}/marketplace/plugins`，其他语言是 404，所以国际站直接写后者。国内站固定 `/zh/`，
+  国际站用用户的语言（`getLocaleMeta().slug`），没有就用英文。
   购买链接一律用 `purchaseUrl(kind, id)`，且走 `openExternalUrl`（系统浏览器）——
   支付要用用户已登录的浏览器会话，内嵌 tab 里付不了。
 - 广场列表响应额外带 `accountConnected`，省得前端为一个布尔再打一次 `/api/account/status`。

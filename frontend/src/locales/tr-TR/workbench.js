@@ -152,7 +152,7 @@ export default {
   "appearanceSystem": "Sistemi takip et",
   "skinSectionTitle": "Tema Görünümü",
   "skinDefaultName": "Doğu Huzuru (Varsayılan)",
-  "walletChipTitle": "Credits bakiyesi ve üyelik seviyesi; hesap ayarlarını açmak için tıklayın",
+  "walletChipTitle": "Hesap bakiyesi ve üyelik seviyesi; hesap ayarlarını açmak için tıklayın",
   "walletMenuLabel": "Hesap ve bakiye",
   "trialInfo": "Deneme Hakkında",
   "trialCountdown": "Deneme - {n} gün kaldı",

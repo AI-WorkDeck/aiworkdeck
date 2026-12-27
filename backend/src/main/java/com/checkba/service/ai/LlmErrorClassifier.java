@@ -168,8 +168,8 @@ public final class LlmErrorClassifier {
                         "is temporarily unavailable");
                 case REGION_BLOCKED -> com.checkba.service.LangText.of("在当前网络环境不可用（服务商按地域拒绝）",
                         "is unavailable on the current network (rejected by the provider for this region)");
-                case QUOTA_EXHAUSTED -> com.checkba.service.LangText.of("账户额度不足",
-                        "ran out of account credit");
+                case QUOTA_EXHAUSTED -> com.checkba.service.LangText.of("账户余额不足",
+                        "ran out of account balance");
                 case CONTEXT_OVERFLOW -> com.checkba.service.LangText.of("上下文超出模型窗口",
                         "exceeded the model's context window");
                 case NETWORK_UNREACHABLE -> com.checkba.service.LangText.of(

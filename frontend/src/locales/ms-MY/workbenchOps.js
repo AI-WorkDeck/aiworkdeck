@@ -53,9 +53,6 @@ export default {
   "captureH5Only": "OCR Tangkap Skrin hanya disokong pada web",
   "loadStagingFailed": "Gagal memuatkan fail kawasan transit",
   "addedToStaging": "Ditambah ke kawasan transit",
-  "stagingFullTitle": "Kawasan Transit Penuh",
-  "learnMore": "Ketahui Lebih Lanjut",
-  "okKnown": "Faham",
   "addToStagingFailed": "Gagal menambah ke kawasan transit",
   "movedToRootFallback": "Folder asal tidak lagi wujud; telah dialihkan ke direktori akar",
   "removeFromStagingFailed": "Gagal mengeluarkan dari kawasan transit",
@@ -88,7 +85,6 @@ export default {
   "ocrLocalFailedConfirm": "Guna pengecaman awan",
   "ocrAlreadySearchable": "\"{name}\" sudah mempunyai lapisan teks dan boleh dicari; tiada fail baharu dibuat",
   "ocrStopped": "Dihentikan; {count} fail tidak diproses",
-  "subscribeProBtn": "Pro ¥9.9",
   "tabMenu": {
     "aria": "Tindakan tab",
     "close": "Tutup",

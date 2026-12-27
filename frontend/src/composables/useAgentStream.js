@@ -373,6 +373,8 @@ export function useAgentStream() {
         // 「已送达」，否则每条普通消息下面都挂一行噪音）。
         inboxMessageId: null,
         clientRequestId: null,
+        // 原样重发时请求号可能换新，这里记第一次的那个（utils/askedTurn.js）
+        askedAs: null,
         receiptState: '',
         submissionMode: '',
         wasPendingInbox: false,
@@ -916,7 +918,7 @@ export function useAgentStream() {
     const sendMessage = async ({
         prompt, displayText = '', contentHtml = '', fileList = [], projectId,
         modelId = 'default', mode = 'AGENT', activeContext = null, assistantFileOpen = false, skillIds = [],
-        submissionMode = 'steer', clientRequestId = '', decisionAssistEnabled = false,
+        submissionMode = 'steer', clientRequestId = '', askedAs = null, decisionAssistEnabled = false,
         _userImages = [], _userContextFiles = [],
         // X39：接着写这个中途断开的气泡（不新建用户/助手气泡，续写追加进同一个气泡）
         continueBubble = null
@@ -979,6 +981,7 @@ export function useAgentStream() {
             if (!continueTurn && !userBubble) {
                 userBubble = createUserBubble(prompt, _userImages, _userContextFiles, contentHtml, displayText)
                 userBubble.clientRequestId = requestId
+                userBubble.askedAs = askedAs
                 userBubble.activeContext = activeContextSnapshot
                 bubbles.value.push(userBubble)
             }
@@ -2816,7 +2819,7 @@ export function useAgentStream() {
                 activeToolItem = null
             } else {
                 // Open Tag: Parse Status Attribute
-                const statusAttr = attributes['status'] // Expect "SUCCESS" or "FAILURE"
+                const statusAttr = attributes['status'] // "SUCCESS", "FAILURE" or "CANCELLED"
 
                 // FIFO 归属：一轮多工具时后端按调用顺序补发多个 tool_output，
                 // 目标是「文档序最早、仍在 loading」的 tool 条目；没有 loading 的
@@ -2837,7 +2840,8 @@ export function useAgentStream() {
                 if (toolItem) {
                     if (statusAttr === 'SUCCESS') {
                         toolItem.status = 'success'
-                    } else if (statusAttr === 'FAILURE') {
+                    } else if (statusAttr === 'FAILURE' || statusAttr === 'CANCELLED') {
+                        // CANCELLED = 这一步没执行。留在 loading 会按 FIFO 抢走下一个工具的结果
                         toolItem.status = 'error'
                     }
                     // If no status attribute, keep current status (loading) for heuristics/fallback

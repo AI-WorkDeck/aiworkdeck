@@ -327,11 +327,12 @@ public class AgentInboxService implements org.springframework.boot.ApplicationRu
      * 破坏性工具确认闸挂起的调用（随本轮请求快照落库，应用重启后仍能重放）。
      * modelId：交办确认卡上写的模型（dev-board#2817）；别的工具、升级前出的卡为 null。
      * ownAccount: set only on an "ask before official AI makes an image" card, the own AI account it was shown for (dev-board#2863).
-     * Both are text, so there is no three-argument form that could mix them up.
+     * payer：价格卡是给哪个账户看的（dev-board#2827）；别的工具、升级前出的卡、没有价格的卡为 null。
+     * Three texts of the same type: there is no three- or four-argument form that could mix them up.
      */
-    public record PendingCall(String tool, String argsJson, String modelId, String ownAccount) {
+    public record PendingCall(String tool, String argsJson, String modelId, String ownAccount, String payer) {
         public PendingCall(String tool, String argsJson) {
-            this(tool, argsJson, null, null);
+            this(tool, argsJson, null, null, null);
         }
 
         public String modelIdOr(String fallback) {

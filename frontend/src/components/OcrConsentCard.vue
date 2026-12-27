@@ -17,10 +17,15 @@
       <text v-if="hidden > 0" class="ocr-consent-more">{{ t('chat.ocrConsentMore', { count: hidden }) }}</text>
     </view>
     <text class="ocr-consent-notice">{{ state.notice }}</text>
+    <text v-if="price.text" class="ocr-consent-price">{{ price.text }}</text>
+    <template v-if="price.state === 'unknown'">
+      <text role="status">{{ t('prices.unavailable') }}</text>
+      <button class="ocr-consent-price-retry" type="button" @click="$emit('retry-price')">{{ t('prices.retry') }}</button>
+    </template>
     <text v-if="state.error" class="ocr-consent-error" role="alert">{{ state.error }}</text>
     <view v-if="state.phase === 'choose'" class="ocr-consent-actions">
-      <button class="primary" type="button" @click="$emit('choose', 'once')">{{ t('chat.ocrConsentAllowOnce') }}</button>
-      <button type="button" @click="$emit('choose', 'always')">{{ t('chat.ocrConsentAlways') }}</button>
+      <button class="primary" type="button" :disabled="price.state !== 'ready'" @click="$emit('choose', 'once')">{{ t('chat.ocrConsentAllowOnce') }}</button>
+      <button type="button" :disabled="price.state !== 'ready'" @click="$emit('choose', 'always')">{{ t('chat.ocrConsentAlways') }}</button>
       <button type="button" @click="$emit('choose', 'skip')">{{ t('chat.ocrConsentSkip') }}</button>
     </view>
     <text v-else role="status">{{ state.phase === 'saving' ? t('chat.ocrConsentSaving') : t('chat.ocrConsentContinuing') }}</text>
@@ -29,8 +34,8 @@
 <script setup>
 import { computed } from 'vue'
 import { t } from '@/i18n'
-const props = defineProps({ state: { type: Object, required: true } })
-defineEmits(['choose', 'cancel'])
+const props = defineProps({ state: { type: Object, required: true }, price: { type: Object, required: true } })
+defineEmits(['choose', 'cancel', 'retry-price'])
 const MAX_SHOWN = 8
 const files = computed(() => Array.isArray(props.state.files) ? props.state.files : [])
 const shown = computed(() => files.value.slice(0, MAX_SHOWN))
@@ -45,8 +50,11 @@ const hidden = computed(() => Math.max(0, files.value.length - MAX_SHOWN))
 .ocr-consent-files { display: flex; flex-direction: column; gap: 2px; padding-inline-start: 10px; border-inline-start: 2px solid var(--awd-border); }
 .ocr-consent-file { overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; text-align: start; }
 .ocr-consent-more, .ocr-consent-notice { color: var(--awd-text-2); }
+.ocr-consent-price { white-space: pre-line; }
 .ocr-consent-error { color: var(--awd-danger, #b33333); }
 .ocr-consent-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.ocr-consent-actions button { font-size: 13px; margin: 0; padding: 6px 12px; border: 1px solid var(--awd-border-strong); border-radius: 5px; background: var(--awd-surface); color: var(--awd-text); line-height: 1.5; cursor: pointer; }
+.ocr-consent-actions button, .ocr-consent-price-retry { font-size: 13px; margin: 0; padding: 6px 12px; border: 1px solid var(--awd-border-strong); border-radius: 5px; background: var(--awd-surface); color: var(--awd-text); line-height: 1.5; cursor: pointer; }
+.ocr-consent-price-retry { align-self: flex-start; }
+.ocr-consent-actions button:disabled { opacity: .5; cursor: not-allowed; }
 .ocr-consent-actions button.primary { background: var(--awd-accent); color: var(--awd-text-on-accent); }
 </style>

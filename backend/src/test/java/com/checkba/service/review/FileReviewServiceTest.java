@@ -152,7 +152,6 @@ class FileReviewServiceTest {
         com.checkba.version.WorkSessionService ws = mock(com.checkba.version.WorkSessionService.class);
         ProjectFileService real = new ProjectFileService(repo, mock(com.checkba.service.ai.ProjectRagService.class),
                 factory, ws, mock(com.checkba.service.UserService.class),
-                mock(com.checkba.service.quota.StageQuotaService.class),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.evidence.EvidenceLinkService.class));
         com.checkba.model.entity.ProjectFile f = new com.checkba.model.entity.ProjectFile();

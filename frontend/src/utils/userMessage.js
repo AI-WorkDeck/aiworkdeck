@@ -131,7 +131,7 @@ export function toUserMessage(err, ctx = {}) {
   if (code === 4010) return done('sessionExpired')
   // D39: the chat-start refusal carries the account envelope (reason=no_credits); match it before any text
   if (isCreditsRequired(err)) return done('balanceLow')
-  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|credit has run out|credits balance is insufficient|no credits balance|余额不足|余额为空|额度不足|额度已用完/i.test(text)) return done('balanceLow')
+  if (status === 402 || code === 4020 || /AI_QUOTA_EXHAUSTED|insufficient (balance|credit)|credit has run out|balance is insufficient|no credits balance|balance has run out|余额不足|余额为空|余额已用完|额度不足|额度已用完/i.test(text)) return done('balanceLow')
   if (status === 429 || code === 4290 || /rate.?limit|too many requests|限流/i.test(text)) return done('rateLimited')
   if (KEY_INVALID.test(text)) return done('modelKeyInvalid')
   if (MODEL_UNAVAILABLE.test(text)) return done('modelUnavailable')

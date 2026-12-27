@@ -20,7 +20,7 @@ export default {
   "refreshFailed": "Sorgu yeniden çalıştırılamadı",
   "retry": "Tekrar dene",
   "goConnectAccount": "Hesap bağla",
-  "goRecharge": "Kredi ekle",
+  "goRecharge": "Bakiye yükle",
   "hint": {
     "NO_CREDENTIAL": "Bu sorgu kanalı için yöneticiniz tarafından sunucuda kimlik bilgisi yapılandırılmalıdır."
   },

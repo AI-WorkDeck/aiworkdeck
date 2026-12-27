@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -499,6 +500,31 @@ class SubAgentServiceTest {
         assertTrue(result.success());
         verify(registry, never()).execute(eq("calendar_wipe"), any(), any());
         assertTrue(result.toolsUsed().isEmpty());
+    }
+
+    @Test
+    @DisplayName("用户还没看过价格的收费服务：子 Agent 不调用，交回主 Agent；看过以后照常调用（dev-board#2827）")
+    void paidToolWaitsForThePrice() {
+        when(registry.getAllSpecifications(any())).thenReturn(List.of(ToolSpecification.builder().name("law_search").description("law").build()));
+        var prices = mock(com.checkba.service.platform.PaidServicePrices.class);
+        when(prices.toAsk(any(), any())).thenReturn(Set.of("pkulaw"));
+        when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{}"), textTurn("最终结果"));
+        SubAgentService service = newService();
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "paidServicePrices", prices);
+
+        assertTrue(service.dispatch("任务", "结果", List.of("law_search"), PARENT_CTX).toolsUsed().isEmpty());
+        verify(registry, never()).execute(eq("law_search"), any(), any());
+
+        when(prices.toAsk(any(), any())).thenReturn(Set.of());
+        when(prices.payer()).thenReturn("cn:a#1");
+        var spentAs = new java.util.ArrayList<String>();
+        when(registry.execute(eq("law_search"), any(), any())).thenAnswer(inv -> {
+            spentAs.add(com.checkba.service.platform.PaidCallScope.payer());
+            return new ToolRegistry.ToolResult("条文", null, true);
+        });
+        when(model.generate(anyList(), anyList())).thenReturn(toolCallTurn("law_search", "{}"), textTurn("最终结果"));
+        service.dispatch("任务", "结果", List.of("law_search"), PARENT_CTX);
+        assertEquals(List.of("cn:a#1"), spentAs, "只花刚核对过的账户");
     }
 
     @Test

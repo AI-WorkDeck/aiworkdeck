@@ -5,7 +5,6 @@ package com.checkba.service;
 
 import com.checkba.model.entity.ClipboardItem;
 import com.checkba.repository.ClipboardItemRepository;
-import com.checkba.service.entitlement.EntitlementService;
 import com.checkba.storage.StorageServiceFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,7 +35,7 @@ class ClipboardDedupTest {
     @BeforeEach
     void setUp() {
         repository = mock(ClipboardItemRepository.class);
-        service = new ClipboardService(repository, mock(StorageServiceFactory.class), mock(EntitlementService.class), true);
+        service = new ClipboardService(repository, mock(StorageServiceFactory.class));
         when(repository.findByUserIdOrderByCreatedAtDesc(eq(USER), any(Pageable.class)))
                 .thenAnswer(inv -> rows.stream()
                         .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt())).toList());

@@ -306,6 +306,153 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertNull(askUserEvent());
     }
 
+    // ---------------------------------------------------------------- 第一次用到按次收费的服务（dev-board#2827）
+
+    private static final String LAW_ARGS = "{\"query\":\"违约金过高\"}";
+    private final java.util.Map<String, String> settings = new java.util.concurrent.ConcurrentHashMap<>();
+    private volatile String pricing = "{\"pricing\":[{\"service\":\"pkulaw\",\"op\":\"*\",\"unit\":\"call\",\"enabled\":true,\"creditsPerUnit\":60}]}";
+    private com.checkba.service.ai.mcp.UserMcpConnectionService ownConnections;
+
+    private com.checkba.service.account.AccountService reviewAccount;
+    private volatile String paidSite = "cn";
+    /** 每次真正调用法律检索时，允许花的是哪个账户（null = 不限）。 */
+    private final List<String> spentAs = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private void paidServices() {
+        com.checkba.service.SystemSettingService store = mock(com.checkba.service.SystemSettingService.class);
+        when(store.get(anyString(), any())).thenAnswer(inv -> settings.getOrDefault(inv.<String>getArgument(0), inv.getArgument(1)));
+        doAnswer(inv -> settings.put(inv.getArgument(0), inv.getArgument(1))).when(store).set(anyString(), any());
+        var account = mock(com.checkba.service.account.AccountService.class);
+        reviewAccount = account;
+        when(account.currentKeyOrNull()).thenReturn("awdk_test");
+        var gateway = mock(com.checkba.service.platform.PlatformGatewayClient.class);
+        when(gateway.getPricing(org.mockito.ArgumentMatchers.anyInt())).thenAnswer(inv -> {
+            if (pricing == null) throw new IllegalStateException("website does not answer");
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(pricing);
+        });
+        var site = mock(com.checkba.service.site.SiteProfileService.class);
+        when(site.currentSite()).thenAnswer(inv -> paidSite);
+        // Key 的写法「账户/第几次登录」
+        when(account.payer()).thenAnswer(inv -> {
+            String key = account.currentKeyOrNull();
+            return key == null ? "" : paidSite + ":" + key.split("/")[0] + "#" + key;
+        });
+        ownConnections = mock(com.checkba.service.ai.mcp.UserMcpConnectionService.class);
+        var prices = new com.checkba.service.platform.PaidServicePrices(
+                new com.checkba.service.platform.ExternalProviderResolver(store, true), store, account, gateway, site);
+        prices.setUserConnections(ownConnections);
+        orchestrator.setPaidServicePrices(prices);
+        when(toolRegistry.hasTool("law_search")).thenReturn(true);
+        when(toolRegistry.execute(eq("law_search"), any(), any())).thenAnswer(inv -> {
+            spentAs.add(String.valueOf(com.checkba.service.platform.PaidCallScope.payer()));
+            return new ToolRegistry.ToolResult("民法典第五百八十五条", null, true);
+        });
+    }
+
+    private static AiMessage lawCall() {
+        return AiMessage.from(List.of(ToolExecutionRequest.builder().id("l1").name("law_search").arguments(LAW_ARGS).build()));
+    }
+
+    private static List<String> labels(String card) {
+        return cn.hutool.json.JSONUtil.parseObj(card).getJSONArray("options").stream()
+                .map(o -> ((cn.hutool.json.JSONObject) o).getStr("label")).toList();
+    }
+
+    private void assertAskedPrice(ScriptModel model, String conv) {
+        assertEquals(1, model.calls.get(), "问了价格就停下");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertEquals(AgentRunStateService.RunStatus.AWAITING_INPUT, runState.get(conv).status());
+        String question = cn.hutool.json.JSONUtil.parseObj(askUserEvent()).getStr("question");
+        assertTrue(question.contains("法规、案例检索") && question.contains("¥0.6 / 次"), question);
+        assertEquals(List.of("继续", "先不用"), labels(askUserEvent()));
+    }
+
+    @Test
+    @DisplayName("第一次用收费的法律检索：先给价格并停下，一次也不调用；点「继续」按原参数调一次，之后不再问")
+    void firstPaidLookupShowsThePriceBeforeAnyCall() {
+        paidServices();
+        assertAskedPrice(run("conv-p1", "查一下违约金", lawCall(), AiMessage.from("不该被用到")), "conv-p1");
+
+        ScriptModel second = run("conv-p1", answer(askUserEvent(), "继续"), AiMessage.from("查到了"));
+        verify(toolRegistry, times(1)).execute(eq("law_search"), eq(LAW_ARGS), any());
+        assertTrue(lastUserText(second).contains("民法典第五百八十五条"), lastUserText(second));
+
+        sseEvents.clear(); sseData.clear();
+        run("conv-p2", "再查一次", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent(), "看过价格的服务不再停");
+        verify(toolRegistry, times(2)).execute(eq("law_search"), eq(LAW_ARGS), any());
+    }
+
+    @Test
+    @DisplayName("收费前的价格卡：XML 路径同口径")
+    void xmlPathShowsThePriceToo() {
+        paidServices();
+        when(parser.containsToolCall(org.mockito.ArgumentMatchers.<String>any())).thenAnswer(inv -> String.valueOf((Object) inv.getArgument(0)).contains("law_search"));
+        when(parser.parse(org.mockito.ArgumentMatchers.<String>any())).thenReturn(List.of(new XmlToolCallParser.ParsedCall(
+                "law_search", LAW_ARGS, "law_search(...)", null)));
+        assertAskedPrice(run("conv-p3", "查一下违约金", AiMessage.from("<tool_code>law_search(query='违约金过高')</tool_code>")), "conv-p3");
+    }
+
+    @Test
+    @DisplayName("点「先不用」或另写一句：不调用、不扣费，下次还问")
+    void notNowNeverCallsThePaidService() {
+        paidServices();
+        run("conv-p4", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        ScriptModel second = run("conv-p4", answer(card, "先不用"), AiMessage.from("好"));
+        assertTrue(lastUserText(second).contains("没有扣费"), lastUserText(second));
+        // 删除确认的「执行」不能当作同意价格
+        sseEvents.clear(); sseData.clear();
+        run("conv-p5", "查一下违约金", lawCall());
+        run("conv-p5", answer(askUserEvent(), "执行"), AiMessage.from("好"));
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        sseEvents.clear(); sseData.clear();
+        run("conv-p6", "查一下违约金", lawCall());
+        assertNotNull(askUserEvent());
+    }
+
+    @Test
+    @DisplayName("查不到价格：说没有扣费，给「重试」「先不用」，不调用；重试查到价格后仍先看价格再调用")
+    void unknownPriceNeverCallsThePaidService() {
+        paidServices();
+        String known = pricing;
+        pricing = null;
+        run("conv-p7", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        String question = cn.hutool.json.JSONUtil.parseObj(card).getStr("question");
+        assertTrue(question.contains("暂时查不到价格，没有扣费"), question);
+        assertFalse(question.contains("¥"), question);
+        assertEquals(List.of("重试", "先不用"), labels(card));
+
+        pricing = known;
+        sseEvents.clear(); sseData.clear();
+        ScriptModel retry = run("conv-p7", answer(card, "重试"), AiMessage.from("不该被用到"));
+        assertEquals(0, retry.calls.get(), "重试只是再问一次价格");
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+        assertEquals(List.of("继续", "先不用"), labels(askUserEvent()));
+        run("conv-p7", answer(askUserEvent(), "继续"), AiMessage.from("查到了"));
+        verify(toolRegistry, times(1)).execute(eq("law_search"), eq(LAW_ARGS), any());
+    }
+
+    @Test
+    @DisplayName("这个站点没有开放的服务：官网会拒绝、不扣费，不拿价格卡挡住")
+    void aServiceThatIsNotSoldIsNotAsked() {
+        paidServices();
+        pricing = "{\"pricing\":[{\"service\":\"pkulaw\",\"op\":\"*\",\"enabled\":false,\"creditsPerUnit\":60}]}";
+        run("conv-p9", "查一下违约金", lawCall(), AiMessage.from("没有开放"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
+    }
+
+    @Test
+    @DisplayName("用户自己接的账号不从余额扣，不问价格")
+    void ownConnectionIsNotAsked() {
+        paidServices();
+        when(ownConnections.hasOverride("pkulaw")).thenReturn(true);
+        run("conv-p8", "查一下违约金", lawCall(), AiMessage.from("查到了"));
+        assertNull(askUserEvent());
+        verify(toolRegistry, times(1)).execute(eq("law_search"), any(), any());
+    }
+
     // ---------------------------------------------------------------- 留不下修订痕迹（dev-board#2839）
 
     private static AskUserQuestion untrackedQuestion() {
@@ -1290,5 +1437,163 @@ class AgentOrchestratorDestructiveConfirmTest {
         assertEquals(1_000, kept.size());
         assertEquals("quotaExhausted", orchestrator.assistantFailureKey("c0"), "looked at recently");
         assertNull(orchestrator.assistantFailureKey("c1"));
+    }
+
+    @Test
+    @DisplayName("Review: answering account A price card after switching to B must not dispatch")
+    void reviewPendingCardAcrossAccounts() {
+        paidServices();
+        run("conv-review", "查一下违约金", lawCall());
+        String card = askUserEvent();
+        when(reviewAccount.currentKeyOrNull()).thenReturn("mock-account-B");
+        run("conv-review", answer(card, "继续"), AiMessage.from("done"));
+        verify(toolRegistry, never()).execute(eq("law_search"), any(), any());
+    }
+
+    /** 清掉已收的事件，回答这张卡，回来的是新出的卡（没有就是 null）。 */
+    private String answerCard(String conv, String card, String label) {
+        sseEvents.clear(); sseData.clear();
+        run(conv, answer(card, label), AiMessage.from("done"));
+        return askUserEvent();
+    }
+
+    private String askedCard(String conv) {
+        sseEvents.clear(); sseData.clear();
+        run(conv, "查一下违约金", lawCall(), AiMessage.from("done"));
+        return askUserEvent();
+    }
+
+    private void assertPriced(String card) {
+        assertNotNull(card);
+        assertTrue(cn.hutool.json.JSONUtil.parseObj(card).getStr("question").contains("¥0.6 / 次"), card);
+        assertEquals(List.of("继续", "先不用"), labels(card));
+    }
+
+    @Test
+    @DisplayName("A 的卡在换到 B 以后点「继续」：作废、不记、不调用，给 B 一张写着价格的新卡；点新卡才用 B 的余额")
+    void aCardOfAnotherAccountIsReplaced() {
+        paidServices();
+        String card = askedCard("conv-s1");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        String fresh = answerCard("conv-s1", card, "继续");
+        assertPriced(fresh);
+        assertTrue(spentAs.isEmpty());
+        assertFalse(settings.keySet().toString().contains("price.agreed"), settings.toString());
+
+        assertNull(answerCard("conv-s1", fresh, "继续"));
+        assertEquals(List.of("cn:b#b"), spentAs);
+    }
+
+    @Test
+    @DisplayName("B 以前同意过也一样：点的是 A 的卡，要再给 B 看一次")
+    void aCardOfAnotherAccountIsReplacedEvenIfTheNewOneAgreedBefore() {
+        paidServices();
+        settings.put("price.agreed.cn:b.pkulaw", "true");
+        String card = askedCard("conv-s2");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        assertPriced(answerCard("conv-s2", card, "继续"));
+        assertTrue(spentAs.isEmpty());
+    }
+
+    @Test
+    @DisplayName("换了网站、账户不同：旧卡同样作废")
+    void aCardOfAnotherSiteIsReplaced() {
+        paidServices();
+        String card = askedCard("conv-s3");
+        paidSite = "intl";
+        String fresh = answerCard("conv-s3", card, "继续");
+        assertTrue(cn.hutool.json.JSONUtil.parseObj(fresh).getStr("question").contains("$0.60"), fresh);
+        assertTrue(spentAs.isEmpty());
+    }
+
+    @Test
+    @DisplayName("两个窗口各有一张 A 的卡，换到 B 以后各点一次：一次也不调用，各得一张 B 的新卡")
+    void twoWindowsAfterASwitch() {
+        paidServices();
+        String one = askedCard("conv-w1");
+        String two = askedCard("conv-w2");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        assertPriced(answerCard("conv-w1", one, "继续"));
+        assertPriced(answerCard("conv-w2", two, "继续"));
+        assertTrue(spentAs.isEmpty());
+    }
+
+    @Test
+    @DisplayName("两个窗口显示同一张卡、先后各点一次「继续」：只调用一次")
+    void theSameCardClickedInTwoWindowsCallsOnce() {
+        paidServices();
+        String card = askedCard("conv-w4");
+        answerCard("conv-w4", card, "继续");
+        answerCard("conv-w4", card, "继续");
+        assertEquals(List.of("cn:awdk_test#awdk_test"), spentAs);
+    }
+
+    @Test
+    @DisplayName("同一张卡被同时点两次（绕过收件箱排队）：后一轮会取消前一轮，最多调用一次")
+    void theSameCardClickedAtTheSameTimeNeverCallsTwice() throws Exception {
+        paidServices();
+        String card = askedCard("conv-w3");
+        ScriptModel model = new ScriptModel(List.of(AiMessage.from("done"), AiMessage.from("done")));
+        when(chatModelFactory.getStreamingChatModel(MODEL)).thenReturn(model);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        List<Thread> windows = new ArrayList<>();
+        for (int i = 0; i < 2; i++) {
+            Thread window = new Thread(() -> {
+                AiAgentController.AgentChatRequest request = new AiAgentController.AgentChatRequest();
+                request.setProjectId(1L);
+                request.setConversationId("conv-w3");
+                request.setMessage(answer(card, "继续"));
+                request.setModel(MODEL);
+                try { start.await(); } catch (InterruptedException e) { return; }
+                orchestrator.handleUserMessage(request, 7L);
+            });
+            window.start();
+            windows.add(window);
+        }
+        start.countDown();
+        for (Thread window : windows) window.join(20_000);
+        assertTrue(spentAs.size() <= 1, spentAs.toString());
+    }
+
+    @Test
+    @DisplayName("换走再换回：B 要另外问，换回 A（重新登录）不再问")
+    void switchingBackDoesNotAskAgain() {
+        paidServices();
+        when(reviewAccount.currentKeyOrNull()).thenReturn("a/1");
+        assertNull(answerCard("conv-b1", askedCard("conv-b1"), "继续"));
+        when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+        assertPriced(askedCard("conv-b2"));
+        when(reviewAccount.currentKeyOrNull()).thenReturn("a/2");
+        assertNull(askedCard("conv-b3"));
+        assertEquals(List.of("cn:a#a/1", "cn:a#a/2"), spentAs);
+    }
+
+    @Test
+    @DisplayName("核对之后、调用之前换了账户：允许花的仍是核对过的那个（发出时对不上就不发，见 PlatformGatewayClientTest）")
+    void theCallKeepsTheCheckedAccount() {
+        paidServices();
+        String card = askedCard("conv-g1");
+        when(toolRegistry.resolve("law_search")).thenAnswer(inv -> {
+            when(reviewAccount.currentKeyOrNull()).thenReturn("b");
+            return java.util.Optional.empty();
+        });
+        answerCard("conv-g1", card, "继续");
+        assertEquals("b", reviewAccount.currentKeyOrNull(), "确实在核对之后换了");
+        assertEquals(List.of("cn:awdk_test#awdk_test"), spentAs);
+    }
+
+    @Test
+    @DisplayName("认不出现在的账户：点「继续」也不调用；只按站点记的旧同意不算")
+    void unknownAccountIsNotConsent() {
+        paidServices();
+        settings.put("price.agreed.cn.pkulaw", "true");
+        when(reviewAccount.currentKeyOrNull()).thenReturn("?");
+        String card = askedCard("conv-u1");
+        assertEquals(List.of("重试", "先不用"), labels(card));
+        answerCard("conv-u1", card, "继续");
+        assertNotNull(askUserEvent());
+        assertTrue(spentAs.isEmpty());
+        when(reviewAccount.currentKeyOrNull()).thenReturn("a");
+        assertPriced(askedCard("conv-u2"));
     }
 }

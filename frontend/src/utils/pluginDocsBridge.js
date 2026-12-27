@@ -340,7 +340,7 @@ export function createPluginDocsBridge({ pluginId, projectId, hasPermission, api
         if (!isCurrent()) return stale()
         return { ok: true, result: result || {} }
       } catch (err) {
-        const code = (err && typeof err.reason === 'string' && err.reason) || (err && err.quotaExceeded ? 'quota_exceeded' : 'invoke_failed')
+        const code = (err && typeof err.reason === 'string' && err.reason) || 'invoke_failed'
         return fail(code, (err && err.message) || L('调用失败', 'Invocation failed'))
       }
     },

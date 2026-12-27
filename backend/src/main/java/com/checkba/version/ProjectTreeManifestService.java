@@ -10,7 +10,6 @@ import com.checkba.repository.ProjectFileRepository;
 import com.checkba.repository.ProjectRepository;
 import com.checkba.repository.UserRepository;
 import com.checkba.service.ProjectFileService;
-import com.checkba.service.quota.StageQuotaService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -370,7 +369,7 @@ public class ProjectTreeManifestService {
 
     private static boolean isRootStagingNode(TreeManifest.Node node) {
         return node.isFolder() && node.parentId() == null
-                && StageQuotaService.STAGING_FOLDER_NAME.equals(node.name());
+                && ProjectFileService.STAGING_FOLDER_NAME.equals(node.name());
     }
 
     private Map<String, TreeManifest.Node> baseByUid(TreeManifest base) {

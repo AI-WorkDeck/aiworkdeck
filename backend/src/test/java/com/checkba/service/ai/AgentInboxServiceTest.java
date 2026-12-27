@@ -466,7 +466,7 @@ class AgentInboxServiceTest {
         var row = started("make a picture", "k1", "run-1");
         String conv = row.getConversationId();
         Long project = row.getProjectId();
-        var call = new AgentInboxService.PendingCall("image_generate_asset", "{}", null, "deepseek");
+        var call = new AgentInboxService.PendingCall("image_generate_asset", "{}", null, "deepseek", null);
         service.rememberPendingCall("run-1", "ask-1", call);
         assertEquals(call, service.takePendingCallByQuestionId(conv, project, 7L, "ask-1"));
 
@@ -483,7 +483,7 @@ class AgentInboxServiceTest {
         var row = started("delete it", "k1", "run-1");
         String conv = row.getConversationId();
         Long project = row.getProjectId();
-        var call = new AgentInboxService.PendingCall("move_to_trash", "{}");
+        var call = new AgentInboxService.PendingCall("law_search", "{}", null, null, "cn:a#1"); // 价格卡给哪个账户看的也要落库
         service.rememberPendingCall("run-1", "ask-1", call);
         String answer = "<ask_user_answer id=\"ask-1\">\nSelected:\n- Run\n</ask_user_answer>";
         started(answer, "k2", "run-2");

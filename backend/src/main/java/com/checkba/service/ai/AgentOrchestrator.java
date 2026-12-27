@@ -420,6 +420,8 @@ public class AgentOrchestrator {
         String amountNote;
         /** 本轮已流出的正文（断线重连恢复快照 / 取消与出错时保存半截内容）。 */
         private final StringBuilder streamContent = new StringBuilder();
+        /** 刚过价格闸的付费工具只能花哪个账户的余额；null = 不限（见 PaidCallScope，dev-board#2827）。 */
+        String checkedPayer;
         /** 选择器里选的模型（可为 auto）：交办确认卡按它定模型（dev-board#2817）。 */
         volatile String requestedModelId;
         /** X39：续写时被续上的那条回答的干净正文（去掉中断标记），作为本轮落库内容的前缀。 */
@@ -1875,6 +1877,16 @@ public class AgentOrchestrator {
         }
     }
 
+    /** 同一条回复既有原生调用又有写成文字的另一步（dev-board#2867）：文字那步不执行，也不能悄悄丢。 */
+    static final String TEXT_CALL_BESIDE_NATIVE = "Not executed: this call was written as text in a reply that also "
+            + "contained a structured tool call, and only the structured one was run. If this step is still needed, "
+            + "issue it again as a structured tool call.";
+
+    /** 同上，但那一步没写完或写坏了：不从半截参数猜。可能就是旁边那条原生调用的半截回声，所以先让模型自己对一下。 */
+    static final String TEXT_CALL_CUT_OFF = "Not executed: this call was written as text and was cut off or malformed, "
+            + "so nothing was run from it. If the structured call in the same reply already did this step, do not repeat it; "
+            + "otherwise issue it again in full as a structured tool call.";
+
     static final String WRITE_AFTER_READ_DEFERRED = "Not executed: this call was written in the same reply as "
             + "earlier read/compute calls, before their results existed. Nothing was changed. Check the results "
             + "above, then issue it again with arguments taken from them.";
@@ -2054,6 +2066,47 @@ public class AgentOrchestrator {
                 return;
             }
         }
+    }
+
+    /** 原生调用旁边写成文字的另一步：回声与代码示例不算，未知工具、写坏的、没写完的都算（dev-board#2867）。 */
+    private java.util.List<XmlToolCallParser.ParsedCall> textCallsBesideNative(String text,
+            java.util.List<dev.langchain4j.agent.tool.ToolExecutionRequest> nativeCalls) {
+        if (text == null || text.isBlank()) return java.util.List.of();
+        // 不经 OpenRouterStreamingChatModel 的通道没有归一过，这里再过一遍（幂等）
+        String content = QwenToolCalls.rewrite(XmlToolCallParser.normalizeLeakedClosers(
+                DsmlToolCalls.besideNative(text, nativeCalls)), nativeCalls);
+        java.util.List<XmlToolCallParser.ParsedCall> parsed = xmlToolCallParser.containsToolCall(content)
+                ? xmlToolCallParser.parse(content) : java.util.List.of();
+        String prose = XmlToolCallParser.withoutCodeExamples(content);
+        java.util.List<XmlToolCallParser.ParsedCall> out = new java.util.ArrayList<>();
+        for (XmlToolCallParser.ParsedCall c : parsed) {
+            boolean echo = !DsmlToolCalls.isCutOff(c.rawCode()) && QwenToolCalls.echoes(c.toolName(), c.argsJson(), nativeCalls);
+            if (!echo && (toolRegistry.hasTool(c.toolName()) || prose.contains(c.rawCode()))) out.add(c);
+        }
+        XmlToolCallParser.brokenCall(content, parsed).ifPresent(name ->
+                out.add(new XmlToolCallParser.ParsedCall(name, null, DsmlToolCalls.cutOffCode(name))));
+        return out;
+    }
+
+    /** 逐条告诉模型为什么没做；这一步在流里没显示过（没写完、下发过的 DSML）就先补上过程卡，免得只有结果没有卡。 */
+    private void reportTextCallsBesideNative(java.util.List<XmlToolCallParser.ParsedCall> calls,
+                                             java.util.List<dev.langchain4j.data.message.ChatMessage> notes,
+                                             StringBuilder executionLog, RunGuard guard) {
+        String shown = guard.streamSnapshot();
+        for (XmlToolCallParser.ParsedCall call : calls) {
+            if (!shown.contains(call.rawCode())) {
+                sendTextDelta(guard, String.format("<process name=\"%s\"><tool_code>%s</tool_code></process>",
+                        LangText.of("工具执行", "Tool execution"), AgentTagProtocol.escape(truncate(call.rawCode(), 200))));
+            }
+            cancelPendingXmlTools(java.util.List.of(call), 0, notes, executionLog, guard, textCallReason(call));
+        }
+    }
+
+    private String textCallReason(XmlToolCallParser.ParsedCall call) {
+        if (call.parseError() != null || DsmlToolCalls.isCutOff(call.rawCode())) return TEXT_CALL_CUT_OFF;
+        String name = ToolRegistry.TOOL_NAME_ALIASES.getOrDefault(call.toolName(), call.toolName());
+        if (toolRegistry.hasTool(name) || com.checkba.service.ai.tools.ToolShims.sameArgsTarget(name) != null) return TEXT_CALL_BESIDE_NATIVE;
+        return "Not executed: no tool named '" + call.toolName() + "' is available. " + ToolRegistry.unknownToolMessage(name);
     }
 
     private void cancelPendingXmlTools(java.util.List<XmlToolCallParser.ParsedCall> calls, int from,
@@ -3031,6 +3084,9 @@ public class AgentOrchestrator {
                     + "(" + AgentTagProtocol.escape(truncate(argsJson, 200)) + ")</tool_code></process>\n";
             result = boundedAttachmentRead(guard, () -> toolRegistry.execute(toolName, argsJson, readContext), attachmentReadTimeout);
             guard.pendingAttachmentRead = null;
+        } else if (guard != null && com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName) != null) {
+            result = com.checkba.service.platform.PaidCallScope.call(guard.checkedPayer,
+                    () -> toolRegistry.execute(toolName, argsJson, readContext));
         } else {
             result = toolRegistry.execute(toolName, argsJson, ctx);
         }
@@ -3684,6 +3740,14 @@ public class AgentOrchestrator {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAssignmentSpendGuard(AssignmentSpendGuard guard) {
         this.assignmentSpendGuard = guard;
+    }
+
+    /** 收费服务的价格与「看过没有」（dev-board#2827）；手工装配的测试里为 null，不问。 */
+    private volatile com.checkba.service.platform.PaidServicePrices paidServicePrices;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPaidServicePrices(com.checkba.service.platform.PaidServicePrices paidServicePrices) {
+        this.paidServicePrices = paidServicePrices;
     }
 
     /** 助理对话的判定（dev-board#2588）；没有时（测试）没有助理对话。 */
@@ -4630,6 +4694,11 @@ public class AgentOrchestrator {
                 log.info("[ToolVisibility] conv={} 本轮不下发 {} 个当前用不了的工具：{}",
                         conversationId, guard.unusableTools.size(), guard.unusableTools);
             }
+            AskUserQuestion priceAgain = priceAgain(guard, pendingCall, request.getMessage(), projectId, userId);
+            if (priceAgain != null) {
+                stopForAskUser(guard, projectId, userId, executionLog.toString(), priceAgain);
+                return;
+            }
             String replayNote = replayPendingCall(guard, pendingCall, request.getMessage(), projectId, conversationId,
                     userId, effectiveModelId, agentMode, executionLog);
             if (replayNote != null) messages.add(dev.langchain4j.data.message.UserMessage.from(replayNote));
@@ -5059,6 +5128,9 @@ public class AgentOrchestrator {
                             writeAfterRead(nativeRequests.stream().map(dev.langchain4j.agent.tool.ToolExecutionRequest::name).toList(),
                                     toolRegistry::isReadOnlyTool));
                 }
+                // 写成文字的另一步没有执行：过程卡先收掉（流里它排在原生调用前面），给模型的说明等原生结果配齐再入栈
+                java.util.List<dev.langchain4j.data.message.ChatMessage> textCallNotes = new java.util.ArrayList<>();
+                reportTextCallsBesideNative(textCallsBesideNative(aiContent, nativeRequests), textCallNotes, executionLog, guard);
                 boolean readInNativeBatch = false;
                 java.util.Set<String> writesInBatch = new java.util.HashSet<>();
                 // Execute Native Tools (统一分发，无需感知具体工具)
@@ -5068,6 +5140,7 @@ public class AgentOrchestrator {
                     AgentInboxService inbox = this.inboxService;
                     if (inbox != null && !restartAttempts.containsKey(userId) && inbox.hasPendingSteering(conversationId)) {
                         cancelPendingNativeTools(nativeRequests, nativeIndex, messages, executionLog, guard);
+                        messages.addAll(textCallNotes);
                         applyPendingSteering(guard, messages, projectId, userId, modelId, agentMode, executionLog);
                         continueRunLoop(model, messages, conversationId, projectId, userId, modelId,
                                 depth + 1, executionLog, agentMode, guard);
@@ -5239,6 +5312,7 @@ public class AgentOrchestrator {
                     }
                 }
 
+                messages.addAll(textCallNotes);
                 attachViewedPages(messages, conversationId);
 
                 // 防走神注入（Claude Code system-reminder 模式）：每次工具执行后带上任务清单状态，
@@ -6090,8 +6164,8 @@ public class AgentOrchestrator {
                 accountError = new com.checkba.service.account.AccountException(
                         com.checkba.service.account.AccountException.Kind.CONFLICT,
                         // N9 (rc-0.94.0): steps before the cut-off ran and were charged (the turn footer shows them)
-                        LangText.of("AI 额度已用完，已在此停止。触到额度的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
-                                "Your AI credit has run out, so the AI stopped here. The step that hit the limit wasn't charged; steps completed before it count toward this turn's cost. Top up and retry"),
+                        LangText.of("账户余额已用完，已在此停止。余额不够的这一步没有扣费，之前完成的步骤计入本轮费用。请充值后重试",
+                                "Your account balance has run out, so the AI stopped here. The step the balance could not cover wasn't charged; steps completed before it count toward this turn's cost. Top up and retry"),
                         "no_credits");
             }
             if (accountError != null) {
@@ -8329,13 +8403,13 @@ public class AgentOrchestrator {
             argsJson = officialImageArgs(guard, toolName, argsJson, projectId);
             String account = ownAiRouting.activeProviderId();
             AskUserQuestion card = OfficialImageConfirmation.question(toolName, argsJson, account, AskUserQuestion.newId());
-            keepPendingCall(guard, card, new AgentInboxService.PendingCall(toolName, argsJson, null, account));
+            keepPendingCall(guard, card, new AgentInboxService.PendingCall(toolName, argsJson, null, account, null));
             synchronized (guard) {
                 if (!guard.isCancelled()) officialImagePermits.registerCard(card.id(), userId, guard.conversationId, account);
             }
             return card;
         }
-        if (!toolRegistry.requiresConfirmation(toolName)) return null;
+        if (!toolRegistry.requiresConfirmation(toolName)) return priceGate(guard, toolName, argsJson, projectId, userId, false);
         boolean assignment = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(toolName);
         String name = toolRegistry.resolve(toolName).map(ToolRegistry.RegisteredTool::displayName).orElse(toolName);
         if (name == null || name.equals("工具执行") || name.equals("Tool execution")) name = toolName;
@@ -8363,7 +8437,7 @@ public class AgentOrchestrator {
                 ? com.checkba.service.assignment.AssignmentModels.forCard(guard.requestedModelId, chatModelFactory) : null;
         if (cardModel != null) question = question.withModel(cardModel);
         keepPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson,
-                cardModel == null ? null : cardModel.id(), null));
+                cardModel == null ? null : cardModel.id(), null, null));
         return question;
     }
 
@@ -8400,6 +8474,48 @@ public class AgentOrchestrator {
     /** Stop: the waiting card is over too. */
     private void endOfficialImage(String conversationId) {
         if (officialImagePermits != null) officialImagePermits.stopConversation(conversationId);
+    }
+
+    /**
+     * 第一次用到从余额扣钱的法律检索、企业信息（dev-board#2827）：调用之前给价格卡并存起原调用，否则 null。
+     * 没人在场的交办运行不问。always = 点的是给另一个账户看的卡：现在这个账户就算以前同意过也重新给一张。
+     * 放行时把核对过的账户记在 guard.checkedPayer，发出请求前还要对一次。
+     */
+    private AskUserQuestion priceGate(RunGuard guard, String toolName, String argsJson, String projectId, Long userId, boolean always) {
+        guard.checkedPayer = null;
+        com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
+        String service = com.checkba.service.platform.PaidServicePrices.serviceOfTool(toolName);
+        if (prices == null || service == null || guard.assignmentRun || !toolRegistry.hasTool(toolName)
+                || assistantChatRefusal(guard, toolName, Long.valueOf(projectId)) != null) return null;
+        guard.checkedPayer = prices.payer();
+        if (!prices.spendsBalance(service, userId) || !always && prices.agreed(guard.checkedPayer, service)) return null;
+        var quote = prices.lookUp();
+        guard.checkedPayer = quote.payer();
+        if (!quote.charges(service)) return null;
+        AskUserQuestion question = PriceCard.question(prices, quote, service);
+        keepPendingCall(guard, question, new AgentInboxService.PendingCall(toolName, argsJson, null, null,
+                prices.priceText(quote, service) == null ? null : quote.payer()));
+        return question;
+    }
+
+    /**
+     * 对价格卡的回答。「继续」而付款账户还是看卡时那个：记下来，null = 可以往下走。
+     * 账户或网站已经变了、认不出是谁：这张卡作废，不记也不调用，给现在的账户另出一张。
+     */
+    private AskUserQuestion priceAgain(RunGuard guard, AgentInboxService.PendingCall pending, String message,
+                                       String projectId, Long userId) {
+        String service = pending == null ? null : com.checkba.service.platform.PaidServicePrices.serviceOfTool(pending.tool());
+        PriceCard.Answer answer = service == null ? PriceCard.Answer.NOT_NOW : PriceCard.answer(message);
+        if (answer == PriceCard.Answer.NOT_NOW) return null;
+        com.checkba.service.platform.PaidServicePrices prices = this.paidServicePrices;
+        if (prices == null) return null;
+        String payer = pending.payer();
+        if (answer == PriceCard.Answer.CONTINUE && com.checkba.service.platform.PaidServicePrices.known(payer) && payer.equals(prices.payer())) {
+            prices.agree(payer, service);
+            guard.checkedPayer = payer;
+            return null;
+        }
+        return priceGate(guard, pending.tool(), pending.argsJson(), projectId, userId, answer == PriceCard.Answer.CONTINUE);
     }
 
     /**
@@ -8736,7 +8852,13 @@ public class AgentOrchestrator {
         if (officialImage) {
             String declined = officialImageDeclined(pending, message, agentMode);
             if (declined != null) return "[系统提醒] " + declined;
-        } else if (!DestructiveConfirmation.isApproval(message) || agentMode == AgentMode.ASK) {
+        }
+        boolean paid = com.checkba.service.platform.PaidServicePrices.serviceOfTool(pending.tool()) != null;
+        if (paid && PriceCard.answer(message) == PriceCard.Answer.NOT_NOW) {
+            return "[系统提醒] 用户看过「" + name + "」的价格，选择先不用：没有调用，也没有扣费。"
+                    + "这一轮不要再调用这项收费服务；用已有的材料继续，没法继续就如实说明。";
+        }
+        if (!officialImage && !paid && (!DestructiveConfirmation.isApproval(message) || agentMode == AgentMode.ASK)) {
             return "[系统提醒] " + DestructiveConfirmation.cancelledNote(name);
         }
         boolean assignmentCall = com.checkba.service.assignment.AssignmentConfirmation.TOOL.equals(pending.tool());
@@ -8775,6 +8897,10 @@ public class AgentOrchestrator {
                 "<process name=\"%s\"><tool_code>%s(%s)</tool_code><tool_output status=\"%s\">%s</tool_output></process>\n",
                 name.replace("\"", "'"), pending.tool(), AgentTagProtocol.escape(truncate(pending.argsJson(), limit)),
                 status, AgentTagProtocol.escape(truncate(out, limit))));
+        if (paid) {
+            return "[系统提醒] 用户看过价格并同意，已按原参数调用「" + name + "」（" + (r.success() ? "成功" : "失败")
+                    + "）。结果：\n" + out + "\n接着完成用户原来的要求；还需要时可以继续用这项服务，不必再问价格。";
+        }
         return "[系统提醒] 用户已确认，已按原参数执行「" + name + "」（" + (r.success() ? "成功" : "失败")
                 + "）。结果：\n" + truncate(out, 4000) + "\n据此向用户汇报，不要再次执行这个操作。";
     }

@@ -99,7 +99,7 @@ export const EN = {
   quotaUsed: '{used} used',
   recharge: 'Top up',
   rechargeTitle: "Top up or subscribe to Personal Pro on the website (opens in browser, same account as this add-in)",
-  quotaExhaustedNotice: 'Your account is out of credit; this turn was stopped. Top up and resend this message to continue.',
+  quotaExhaustedNotice: 'Your account balance is insufficient; this turn was stopped. Once your top-up arrives, resend this message to continue.',
   dataPolicyUnavailableNotice: 'The model is temporarily unavailable. Try again in a moment, or pick another model.',
 
   // ---- App.vue：新建项目（dev-board#196）----
@@ -136,9 +136,15 @@ export const EN = {
   welcomeBenefit2: 'Work through every comment, and proofread long documents section by section.',
   welcomeBenefit3: 'Answers grounded in the files of your own matter, in Word, Excel and PowerPoint.',
   createFreeAccount: 'Create a free account',
-  welcomeFootnote: 'Free to install. AI usage draws Credits from your AI WorkDeck account, the same account as the desktop app.',
+  welcomeFootnote: 'Free to install. AI usage is charged to the balance of your AI WorkDeck account, the same account as the desktop app.',
 
   // ---- ChatView.vue：快捷入口 ----
+  sampleContractLabel: 'Try it with a sample contract',
+  sampleContractNote: 'The sample goes into this blank document. Everything in it is invented. AI use and legal look-ups are charged as usual.',
+  sampleContractText: 'I act for the Buyer. Find the three points in this contract that hurt the Buyer most and fix them in the document as tracked changes. Give one sentence of reasons for each change and link the matching section of the UCC (law.cornell.edu/ucc/2). No other research is needed.',
+  reviewOpenLabel: 'Look at the file I have open',
+  reviewOpenText: 'Look at the file I have open. Say in two sentences what it is, then point out the three things that need attention most and quote the text for each. Do not change the file yet.',
+  sampleContractFailed: 'The sample contract could not be added. Please try again.',
   quickSummarizeLabel: 'Summarize this document',
   quickSummarizeText: 'Please read the current document and summarize the key points.',
   quickCommentsLabel: 'Resolve all comments',
@@ -532,6 +538,7 @@ export const EN = {
   // ---- lib/transfer.js（dev-board#251）----
   transferHttpFailed: 'Connection failed (HTTP {status})',
   transferBadResponse: 'Could not parse the server response',
+  transferPriceUnavailable: 'The price isn\'t available right now. You have not been charged.',
   transferBackendUnreachable: 'Could not reach the backend server; check your network',
   transferPollTimeout: 'Timed out waiting; please try again later',
 
@@ -551,7 +558,7 @@ export const EN = {
   transferNoFilesFound: 'No transferable files in this project',
   transferFileSizeTooLarge: 'Exceeds the 200MB limit; not supported yet',
   transferQuoteLoading: 'Calculating cost…',
-  transferQuoteLine: 'Estimated cost: {credits} Credits (based on file size) · Relayed through the website server; charged from your account balance',
+  transferQuoteLine: 'Estimated cost: {amount} (based on file size) · Relayed through the website server; charged from your account balance',
   transferConfirmPull: 'Confirm pull',
   transferConfirmPush: 'Confirm push',
   transferWaitingUpload: 'Waiting for the other device to upload, keep this panel open…',
