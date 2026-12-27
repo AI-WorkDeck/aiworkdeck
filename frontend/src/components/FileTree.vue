@@ -908,10 +908,10 @@ import { warmDragImage, applyDragImage } from '@/utils/dragImage.js'
 import { readArchiveEntryDrag, isArchiveEntryDrag } from '@/utils/archiveEntryDrag.js'
 import { importArchiveEntry } from '@/services/api.js'
 import { getCloudLocalOnly } from '@/services/api.js'
-import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile } from '@/utils/fileTreeExternalDrop.js'
+import { nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName } from '@/utils/fileTreeExternalDrop.js'
 import { prefetchLocalFilePath, startExternalFileDrag, clearLocalPathCache } from '@/utils/fileLocalDrag.js'
 import { isTranscribableMedia as isTranscribableMediaItem } from '@/utils/audioAttachment.js'
-import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle } from '@/utils/fileTreePdfActions.js'
+import { canConvertItemToPdf, canMergeItemsToPdf, pdfConversionRecoveryOptions, pdfDoneTitle, builtInPdfFallbackTarget } from '@/utils/fileTreePdfActions.js'
 import { canPrintItem, canExtractItem, canMoveItems, canCompressItems, printPdfBlob } from '@/utils/fileTreeExtraActions.js'
 import { isWithinSubmenuAim } from '@/utils/menuAim.js'
 import { copyToClipboard } from '@/utils/chatClipboard.js'
@@ -968,6 +968,8 @@ export default {
       required: true
     },
     enableTagView: { type: Boolean, default: false },
+    // 宿主监听了 file-export-pdf 才开：没有内置引擎可走的宿主（文件选择器）照旧弹失败说明（dev-board#2608）。
+    builtInPdfExport: { type: Boolean, default: false },
     // 仅已确认的本机文件夹项目订阅磁盘变化；托管项目和文件选择器默认不订阅。
     watchLocalFiles: {
       type: Boolean,
@@ -1690,6 +1692,8 @@ export default {
           // 过滤掉系统文件夹（在 allFiles 层面过滤，确保所有地方都不会显示）
           const hiddenNames = new Set(['.stagezone', '__staging_area__'])
           this.allFiles = (allFiles || []).filter(f => !hiddenNames.has(f.name))
+          // 整棵树确实写进来的是哪一次：概览借用 allFiles 之前凭它判断（卸载、被顶掉、失败时与 fileLoadRequest 对不上）
+          this._treeLoadedBy = requestId
 
           this.files = this.buildTreeView(this.allFiles, this.parentId)
           if (typeof this.saveSnapshotToCache === 'function') this.saveSnapshotToCache()
@@ -3201,6 +3205,12 @@ export default {
       } catch (e) {
         console.error('转 PDF 失败:', e)
         uni.hideLoading()
+        // 本机没有 LibreOffice（dev-board#2608）：直接走内置引擎，不先弹「转 PDF 失败」
+        const fallback = this.builtInPdfExport ? builtInPdfFallbackTarget(e, [item]) : null
+        if (fallback) {
+          if (this.projectId === projectId) this.$emit('file-export-pdf', fallback)
+          return
+        }
         uni.showModal(pdfConversionRecoveryOptions({
           error: e, items: [item], t: (key) => this.$t(key),
           openFile: (file) => this.$emit('file-open', file),
@@ -4233,10 +4243,12 @@ export default {
       let failCount = 0
       let lastError = ''
       let sourceFailCount = 0
+      const savedAs = []
       for (const file of items) {
         try {
-          await importDroppedFile(file, host.fs, path => importLocalFile(projectId, path, targetParentId))
+          const result = await importDroppedFile(file, host.fs, path => importLocalFile(projectId, path, targetParentId))
           successCount++
+          if (savedUnderAnotherName(file.name, result?.data?.name)) savedAs.push(result.data.name)
         } catch (e) {
           failCount++
           if (e && e.dropCode) sourceFailCount++
@@ -4248,7 +4260,13 @@ export default {
         return
       }
       await this.loadFiles()
-      if (failCount === 0) {
+      if (savedAs.length) {
+        // 与现有文件只差大小写时后端加序号另存：说清实际文件名
+        const summary = failCount
+          ? [this.$t('fileTree.importPartialResult', { success: successCount, fail: failCount })]
+          : items.length > 1 ? [this.$t('fileTree.importSuccessCount', { count: successCount })] : []
+        uni.showToast({ title: [...summary, this.$t('editor.copySavedPlain', { name: savedAs.join(', ') })].join('\n'), icon: 'none', duration: 4000 })
+      } else if (failCount === 0) {
         uni.showToast({ title: this.$t('fileTree.importSuccessCount', { count: successCount }), icon: 'success', duration: 2000 })
       } else if (successCount === 0) {
         this.showErrorModal(lastError || this.$t('fileTree.importFileFailedRetry'), this.$t('fileTree.importFailed'))

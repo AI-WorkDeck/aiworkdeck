@@ -240,7 +240,7 @@ test('runRevisionResolution：页边视图下撤销栈顶变了就记 inline und
       withViewOnlyChange, applyRevisionView, layoutHidesChanges, applyUserRevisionView, xModel, topUndoEntry, sameUndoEntry, rememberInlineUndo, tableFail } = h; let atCursorPending = null; ${src}; return runRevisionResolution`)({
       isWriterDoc: () => true, isReviewWritable: () => true, readShowChangesInMargin: () => true, readShowChanges: () => true,
       revisionViewState: () => ({ mode: 'margin' }), withViewOnlyChange: (f) => f(), applyRevisionView() {}, applyUserRevisionView() {}, layoutHidesChanges: () => false,
-      xModel: { refresh() {}, getUndoManager: () => ({}) },
+      formatReadOnlyModel: null, xModel: { refresh() {}, getUndoManager: () => ({}) },
       topUndoEntry: () => ({ depth: titles.length, title: titles[0] }),
       sameUndoEntry: (a, b) => a.depth === b.depth && a.title === b.title,
       rememberInlineUndo: () => { remembered++ }, tableFail: (m) => ({ success: false, message: m }),

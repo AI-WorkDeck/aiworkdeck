@@ -17,7 +17,7 @@
 
 import { host, isDesktopHost } from '@/services/host.js'
 import { hostPlatform } from '@/utils/windowChrome.js'
-import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled, labelOf } from '@/config/commands/index.js'
+import { COMMAND_BY_ID, COMMANDS, buildMenuPayload, commandLabel, isEnabled } from '@/config/commands/index.js'
 import { getAppLanguage, getAppLanguagePreference, setAppLanguage, APP_LANGUAGE_EVENT } from '@/utils/appLanguage.js'
 import { t, applyI18nLocale } from '@/i18n'
 import { runMenuUndoRedo } from '@/utils/undoRouting.js'

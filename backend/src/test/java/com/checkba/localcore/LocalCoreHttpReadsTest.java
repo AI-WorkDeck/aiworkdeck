@@ -200,6 +200,20 @@ class LocalCoreHttpReadsTest {
         assertEquals(403, get("/api/projects/101/files", "ids=").status());
     }
 
+    @Test void clientMembersGetTheSameAnswersAsOnTheOrdinaryRoutes() throws Exception {
+        execute("INSERT INTO project_profile_field VALUES(101,'nextStep','Call the court')");
+        execute("UPDATE app_users SET avatar_url='owner.png' WHERE id=11");
+        Map<?, ?> card = (Map<?, ?>) ((List<?>) get("/api/projects/my", null).jsonBody()).get(0);
+        assertEquals(Map.of("client", "Actual client", "nextStep", "Call the court"), card.get("profile"));
+        assertEquals("owner.png", card.get("managerAvatarUrl"));
+        store.selectIdentity(44);
+        card = (Map<?, ?>) ((List<?>) get("/api/projects/my", null).jsonBody()).get(0);
+        assertEquals("Case A", card.get("name")); assertEquals("CLIENT", card.get("myRole"));
+        assertEquals(Map.of("client", "Actual client"), card.get("profile"));
+        for (String field : List.of("managerId", "managerName", "managerAvatarUrl")) assertNull(card.get(field), field);
+        for (String path : List.of("/api/projects/101/members", "/api/projects/101/files", "/api/files/1001/download")) assertEquals(403, get(path, null).status(), path);
+    }
+
     @Test void malformedFiltersDoNotAccidentallyReturnTheEntireFileTree() throws Exception {
         for (String query : List.of("tree=maybe", "parentId=0", "ids=1001,", "ids=-1", "ids=not-a-number", "ids=1&ids=2", "ids=%ZZ")) {
             assertEquals(400, get("/api/projects/101/files", query).status(), query);

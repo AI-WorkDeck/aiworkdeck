@@ -6,7 +6,7 @@ import {
   fetchConversations, fetchModels, fetchSkills, fetchProjectFiles,
   createProjectFile, uploadFileBytes, ensureAddinDefaultProject,
   deleteConversation as apiDeleteConversation, renameConversation as apiRenameConversation,
-  uploadRelayDocument
+  uploadRelayDocument, CONSENT_REASON, crossBorderConsent
 } from './api.js'
 import { createSseConnection, createTagStreamParser, restoreLostTagOpener } from './sse.js'
 import {
@@ -21,11 +21,12 @@ import { isReadOnlyCommand, captureDocumentBytes, sha256Hex } from './docSnapsho
 import { t, getLang, getLangTag } from './i18n.js'
 import { errorText } from './errorText.js'
 import {
-  questionFromParsed, normalizeAskUserEvent, formatAskUserAnswer, parseAskUserAnswer,
+  ASK_USER_KIND, questionFromParsed, normalizeAskUserEvent, formatAskUserAnswer, parseAskUserAnswer,
   answerDisplayText, linkAskUserAnswers, isAskUserQuestion
 } from './askUser.js'
 import { runCrossDocWrite, mergeCrossDocBanner } from './crossDocWrite.js'
 import { record as recordRevision, bindDocument } from './revisionLog.js'
+import { answerStatus, setTrackingChoice, clearTrackingChoices, wroteNothing } from './trackingChoice.js'
 
 /**
  * 本窗格的宿主标签，用作会话 ID 存储键的一层作用域（settings.loadConversationId）。
@@ -52,6 +53,7 @@ let docScopeCache = null
 let documentChangedDuringTurn = false
 let forceDocumentRebind = false
 let pendingOfficeResults = 0
+// 本窗格与别的窗格发来的命令共用一条队：修订开关是整份文档的，交错执行会让其中一处落在关着的时候
 let localCommandQueue = Promise.resolve()
 
 function rejectChangedDocument() {
@@ -188,6 +190,26 @@ export const passProgress = ref(null)
 export const banner = ref('')
 /** 上一次发送失败（消息已放回输入框）：界面据此在横幅旁给「重试」按钮，下一次发送开始时清零 */
 export const sendFailed = ref(false)
+/** 平台 AI 要这个用户先给跨境单独同意：界面在输入框上方出同意卡 */
+export const consentRequired = ref(false)
+/** 同意之后接着做刚被拒绝的那件事（发那句话、转写那段录音）；没有就只收卡，用户没写完的草稿不替他发 */
+let afterConsent = null
+export function askConsent(then = null) {
+  // 只是又被拦了一次（比如原来那一轮的下一步）时，别把已经等着的那件事冲掉
+  if (then || !consentRequired.value) afterConsent = then
+  consentRequired.value = true
+}
+/**
+ * 发送前读文档、建连都要等；等的时候换了账户或会话，就不能再把前一个人的话发出去。
+ * settings 是 App 原地改的同一个对象，所以发送用开头拍下的那份，并在每次 POST 前核对。
+ */
+function movedOn(gen, settings) {
+  return gen !== generation || !ctx.settings || ctx.settings.token !== settings.token || ctx.settings.serverUrl !== settings.serverUrl
+}
+/** 被拒绝的那句话在输入框里：同意后把它发出去 */
+function resendInput() {
+  return input.value.trim() ? send() : null
+}
 /** 中性提示（灰），如「上一次的任务仍在进行中」 */
 export const notice = ref('')
 export const includeDocument = ref(true)
@@ -422,6 +444,8 @@ export async function activateSession({ settings, projectId }) {
   ctx.projectId = pid
   const gen = ++generation
 
+  consentRequired.value = false
+  afterConsent = null
   // 换了项目或账户：旧会话的连接与消息一律丢弃
   closeConnection()
   messages.value = []
@@ -1147,7 +1171,7 @@ function handleStateRecovery(dataStr) {
  */
 function hasVisibleContent(msg) {
   if (!msg) return false
-  return Boolean((msg.text && msg.text.trim()) || msg.artifact || msg.question)
+  return Boolean((msg.text && msg.text.trim()) || msg.artifact || msg.question || msg.trackingAsk)
 }
 
 /**
@@ -1285,7 +1309,9 @@ function handleEvent(evt, dataStr) {
     // 只有正常收尾才标——error/cancelled/paused/awaiting_* 各有自己的可见反馈。
     if (finished && !finished.error && !stoppedEarly && !ballWithUser) {
       finished.durationMs = lastPerf.value ? lastPerf.value.totalMs : 0
-      if (hasVisibleContent(finished)) {
+      if (finished.trackingAsk) {
+        notice.value = t('awaitingAnswer')
+      } else if (hasVisibleContent(finished)) {
         finished.done = true
       } else {
         // 「已完成 · N 秒」配一个空气泡是本轮最伤人的一种失败（dev-board#287 实测）：
@@ -1302,11 +1328,16 @@ function handleEvent(evt, dataStr) {
   } else if (evt === 'error') {
     let msg = t('executionError')
     let reason = ''
+    let refused = false
     try {
       const parsed = JSON.parse(dataStr)
       if (parsed && parsed.message) msg = parsed.message
       if (parsed && parsed.reason) reason = String(parsed.reason)
+      refused = parsed?.refused === true
     } catch (e) { /* ignore */ }
+    // 没被受理的那条消息以 POST 回包为准；这条事件是给不看回包的旧窗格的，当成本轮终态会误停别的回合
+    if (refused) return
+    if (reason === CONSENT_REASON) askConsent()
     if (currentAssistant) {
       // 配额耗尽（后端 LlmErrorClassifier.QUOTA_EXHAUSTED_MARKER 或网关 no_credits）：
       // 载荷若是上游英文原文则换成引导文案，并打 quota 标记让界面展示充值 / Pro 升级入口。
@@ -1316,6 +1347,9 @@ function handleEvent(evt, dataStr) {
       } else if (msg.includes('AI_DATA_POLICY_UNAVAILABLE')) {
         // 零留存拒绝（后端 DATA_POLICY_UNAVAILABLE_MARKER，#2274）：模型暂时没有零留存端点，标记不外漏
         currentAssistant.error = t('dataPolicyUnavailableNotice')
+      } else if (reason === CONSENT_REASON) {
+        // 后端那句是写给没有同意卡的旧窗格的；这里卡片就在下面
+        currentAssistant.error = t('consentCardTitle')
       } else if (reason === 'no_credits' || reason === 'insufficient_credits') {
         currentAssistant.error = msg || t('quotaExhaustedNotice')
         currentAssistant.errorKind = 'quota'
@@ -1328,7 +1362,7 @@ function handleEvent(evt, dataStr) {
     holdPendingSteers()
   } else if (evt === 'cancelled') {
     const requestedStop = stopping.value
-    if (currentAssistant && !currentAssistant.text) currentAssistant.text = t('stoppedPlaceholder')
+    markStopped()
     finishStreaming()
     holdPendingSteers()
     // 停止确认到了，才按原来的生命周期关连接（下一条消息由 preconnect 兜底重连）
@@ -1430,7 +1464,7 @@ async function handleClientAction(dataStr) {
   if (action.origin) {
     pendingOfficeResults++
     const run = () => handleCrossDocAction(action, scope)
-    crossDocQueue = crossDocQueue.then(run, run).finally(() => {
+    localCommandQueue = localCommandQueue.then(run, run).finally(() => {
       pendingOfficeResults--
       rebindAfterOfficeResults()
     })
@@ -1470,7 +1504,8 @@ async function handleLocalAction(action, scope) {
     if (rejectChangedDocument()) throw new Error(t('fileOperationStale'))
     const args = action.command.startsWith('file_')
       ? { ...action.args, expectedDocumentKey: scope.documentKey } : action.args
-    result = await executeCommand(action.command, args, scope)
+    const said = messages.value.filter((m) => m.role === 'user' && m.receipt !== 'failed').pop()
+    result = await executeCommand(action.command, args, { ...scope, lawyerText: said ? said.text : '' })
     if (scope.generation === generation && result.ok && result.data?.requiresSessionRebind) {
       if (action.command === 'file_create' || action.command === 'file_open') {
         // Office can open a separate window while this pane still targets the source file.
@@ -1483,8 +1518,18 @@ async function handleLocalAction(action, scope) {
   } catch (e) {
     result = { ok: false, error: (e && e.message) || String(e) }
   }
+  if (result.untracked) {
+    // 什么都没写（dev-board#2839）：撤下这一步；律师还没答过的，在窗格里问一次
+    assistant.tools.splice(assistant.tools.indexOf(chip), 1)
+    if (result.untracked !== 'comments' && scope.generation === generation && streaming.value && !stopping.value) {
+      askBeforeUntracked(assistant, result.untracked, scope.documentKey)
+    }
+  }
   chip.status = result.ok ? 'done' : 'failed'
   if (!result.ok) chip.error = result.error || ''
+  else if (result.data?.textChanged === false) chip.command = 'add_comment'
+  chip.tracked = result.data?.tracked === true && !wroteNothing(result.data)
+  if (result.wroteUntracked || (result.ok && result.data?.tracked === false && !wroteNothing(result.data))) assistant.untracked = true
   // 文档镜像触发条件（dev-board#299）：本轮有成功的写入类命令。读命令不算——
   // 不在只读名单里的一律按写处理（多拍无害：内容哈希不变时上传会被跳过）
   if (scope.generation === generation && result.ok && !documentChangedDuringTurn && !isReadOnlyCommand(action.command)) turnHadWrite = true
@@ -1502,13 +1547,51 @@ async function handleLocalAction(action, scope) {
   }
 }
 
+let trackingAskSeq = 0
+
+/** 问题卡（与 ask_user 同一个组件）。一条消息只问一次；不回答 = 不改。 */
+function askBeforeUntracked(assistant, reason, docKey) {
+  if (assistant.trackingAsk) return
+  const text = { version: 'trackAskVersion', document: 'trackAskDocument', step: 'trackAskStep', resolve: 'trackAskResolve' }[reason]
+  assistant.trackingAsk = {
+    kind: ASK_USER_KIND, id: `track-${paneId}-${++trackingAskSeq}`, text: t(text), header: '',
+    // 旧 Word 的批注接口与修订同一档（WordApi 1.4），写不了批注：选项如实说建议留在对话里
+    options: reason === 'resolve' ? [t('trackContinue'), t('trackLeave')]
+      : [t('trackDirect'), t(reason === 'version' ? 'trackChatOnly' : 'trackComments')],
+    descriptions: [], multiSelect: false, allowOther: false, answered: false, answer: null, reason, docKey
+  }
+  bumpScroll()
+}
+
+/** 律师答了「能不能不留痕直接改」：记下这份文档的选择，并作为下一条消息发出去接着做 */
+export async function answerTrackingAsk(answer) {
+  const last = messages.value[messages.value.length - 1]
+  const ask = last && last.trackingAsk
+  const picked = answer && answer.selected && answer.selected[0]
+  if (!ask || ask.answered || answer.id !== ask.id || streaming.value) return { needSettings: false }
+  const index = ask.options.indexOf(picked)
+  if (index < 0) return { needSettings: false }
+  if (documentIdentity().key !== ask.docKey) {
+    banner.value = t('fileOperationStale')
+    return { needSettings: false }
+  }
+  const choice = index === 0 ? 'direct' : 'comments'
+  const formatted = formatAskUserAnswer(answer, { english: getLang() === 'en' })
+  return send(formatted.prompt.replace(/\n(?=<\/[^\n]*$)/, `\n${answerStatus(ask.reason, choice)}\n`), {
+    displayText: formatted.displayText,
+    onAccepted: () => {
+      setTrackingChoice(ask.docKey, ask.reason, choice)
+      ask.answered = true
+      ask.answer = { selected: [picked], other: '' }
+    }
+  })
+}
+
 /**
  * 跨文档命令逐条串行执行：「取改前值 → 执行 → 读回改后值」必须是一个整体，两条命令
  * 交错的话后一条记下的改前值会是前一条改到一半的状态，撤销就会写回错的东西。
- */
-let crossDocQueue = Promise.resolve()
-
-/**
+ * （队列就是 localCommandQueue。）
+ *
  * 执行别的窗格发来的命令（SSE client_action 带 origin）。与本会话自己的命令三点不同：
  *   - 这是**别的会话**的动作，不往本窗格当前会话的气泡里挂工具 chip；
  *   - 写入走 runCrossDocWrite：Word 强制修订（标不了就拒绝）、Excel/PPT 记改前值；
@@ -1734,7 +1817,7 @@ async function steerRunningTurn(prompt, fromInput) {
     banner.value = t('fileOperationStale')
     return { needSettings: false }
   }
-  const settings = ctx.settings
+  const settings = { ...ctx.settings }
   const projectId = ctx.projectId
   const gen = generation
   if (fromInput) input.value = ''
@@ -1750,6 +1833,7 @@ async function steerRunningTurn(prompt, fromInput) {
       read = doc ? { doc, hash: await hashContent(doc.inlineContent) } : null
     }
     const context = read ? buildActiveContext(read.doc, read.hash) : readDocumentMeta()
+    if (movedOn(gen, settings)) return { needSettings: false }
     const fields = { clientRequestId, projectId, prompt, submissionMode: 'steer' }
     let receipt
     try {
@@ -1768,6 +1852,22 @@ async function steerRunningTurn(prompt, fromInput) {
     }
   } catch (e) {
     if (gen !== generation) return { needSettings: false }
+    if (e && e.reason === CONSENT_REASON) {
+      if (!input.value.trim()) {
+        messages.value.splice(messages.value.indexOf(bubble), 1)
+        input.value = prompt
+        askConsent(resendInput)
+      } else {
+        // 已经在写下一句：这句留在对话里，同意后从这里重发，不动草稿
+        bubble.receipt = 'failed'
+        askConsent(() => {
+          const at = messages.value.indexOf(bubble)
+          if (at >= 0) messages.value.splice(at, 1)
+          return send(prompt)
+        })
+      }
+      return { needSettings: false }
+    }
     bubble.receipt = 'failed'
     banner.value = sendErrorText(e)
   }
@@ -1785,6 +1885,9 @@ function beginSteeredSegment(userBubble) {
   if (parser) parser.flush()
   const prev = currentAssistant
   const list = messages.value
+  // 还没回答的「要不要直接改」跟到新的一段：只有最末一条上的卡片点得动
+  const openAsk = prev && prev.trackingAsk && !prev.trackingAsk.answered ? prev.trackingAsk : null
+  if (openAsk) prev.trackingAsk = null
   if (prev) {
     if (prev.text) prev.text = prev.text.replace(/\s+$/, '')
     prev.streaming = false
@@ -1804,6 +1907,7 @@ function beginSteeredSegment(userBubble) {
   streaming.value = true
   queuePaused = false
   notice.value = ''
+  if (openAsk) ensureAssistantBubble().trackingAsk = openAsk
   bumpScroll()
 }
 
@@ -1851,9 +1955,16 @@ function clearStopping() {
   if (stopConfirmTimer) { clearTimeout(stopConfirmTimer); stopConfirmTimer = null }
 }
 
+function markStopped() {
+  if (!currentAssistant) return
+  if (!currentAssistant.text) currentAssistant.text = t('stoppedPlaceholder')
+  // 用户叫停了：不再追问要不要直接改，下次要改时重新问
+  currentAssistant.trackingAsk = null
+}
+
 function finishStopLocally() {
   closeConnection()
-  if (currentAssistant && !currentAssistant.text) currentAssistant.text = t('stoppedPlaceholder')
+  markStopped()
   finishStreaming()
   holdPendingSteers()
 }
@@ -1892,8 +2003,9 @@ export async function send(overrideText, sendOpts) {
     if (documentChangedDuringTurn) { banner.value = t('fileOperationStale'); return { needSettings: false } }
   }
 
-  const settings = ctx.settings
+  const settings = { ...ctx.settings }
   const projectId = ctx.projectId
+  const gen = generation
   if (override === null) input.value = ''
   // 用户已经作答（不管是点选项还是自己打字）：所有反问的按钮就此封掉
   sealStaleQuestions(true)
@@ -1922,6 +2034,8 @@ export async function send(overrideText, sendOpts) {
       includeDocument.value ? readDocumentForSend() : Promise.resolve(null),
       preconnect()
     ])
+
+    if (movedOn(gen, settings)) return { needSettings: false }
 
     // 当前文档内容以内联形式随请求上送（activeContext.inlineContent / inlineContentHash）。
     // 不附带正文时也要上送壳（id/name/fileType，不带 inlineContent）：后端
@@ -1955,6 +2069,7 @@ export async function send(overrideText, sendOpts) {
         console.warn('[Addin] 会话已失效（chat HTTP ' + e.status + '），丢弃并重新签发后重发一次', conversationId)
         if (!(await renewConversation())) return { needSettings: false }
         await ensureConnection()
+        if (movedOn(gen, settings)) return { needSettings: false }
         // 新会话在后端没有正文缓存：重建 activeContext，让省传退回全文，
         // 否则重发的这条消息在模型眼里是一份「只有哈希、没有正文」的空上下文
         let retryContext = activeContext
@@ -1967,6 +2082,7 @@ export async function send(overrideText, sendOpts) {
     conversationPersisted = true
     if (perfRound) perfRound.chatAcceptedMs = perfSince()
   } catch (e) {
+    if (gen !== generation) return { needSettings: false }
     failSend(e, assistant, userBubble, prompt, displayText)
   }
   return { needSettings: false }
@@ -1981,8 +2097,17 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
   const text = sendErrorText(e)
   disableDocDedup()
   finishStreaming()
+  const refused = e && e.reason === CONSENT_REASON
   if (displayText) {
-    assistant.error = text
+    assistant.error = refused ? t('consentCardTitle') : text
+    // 问题卡已经记成作答：同意后原样再发一次，不让用户重选
+    if (refused) askConsent(() => {
+      for (const m of [assistant, userBubble]) {
+        const i = messages.value.indexOf(m)
+        if (i >= 0) messages.value.splice(i, 1)
+      }
+      return send(prompt, { displayText })
+    })
     return
   }
   const list = messages.value
@@ -1991,9 +2116,32 @@ function failSend(e, assistant, userBubble, prompt, displayText) {
     if (at >= 0) list.splice(at, 1)
   }
   if (currentAssistant === assistant) currentAssistant = null
-  if (!input.value.trim()) input.value = prompt
+  const mine = !input.value.trim()
+  if (mine) input.value = prompt
+  if (refused) {
+    askConsent(mine ? resendInput : () => send(prompt))
+    return
+  }
   banner.value = text
   sendFailed.value = true
+}
+
+/** 用户点了「同意并继续」：记下同意，再把留在输入框里的那句话发出去。没记上返回 false。 */
+export async function acceptConsent() {
+  const gen = generation
+  try {
+    await crossBorderConsent(ctx.settings, 'POST')
+  } catch (e) {
+    console.warn('[Addin] 同意没有记上', e)
+    return false
+  }
+  // 等回包时换了账户或会话：这份同意属于前一个人，不替后一个人发任何东西
+  if (gen !== generation) return true
+  consentRequired.value = false
+  const then = afterConsent
+  afterConsent = null
+  if (then) await then()
+  return true
 }
 
 /**
@@ -2092,6 +2240,7 @@ export function newConversation() {
   // 换会话 = 换会话身份：in-flight 的旧预连（连同它已经签发的 ID）就此作废，
   // 不能被下面这次 preconnect 复用，也不该再把结果写回来（dev-board#764）
   generation++
+  clearTrackingChoices(docScope())
   closeConnection()
   rememberConversation('')
   setConversationId(null)

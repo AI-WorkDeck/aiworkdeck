@@ -154,7 +154,6 @@ class AgentOrchestratorFileChangeTargetTest {
                 new RunLoopCompactor(contextProperties, new ContextCompressor(null, null, contextProperties)),
                 mock(com.checkba.service.telemetry.TelemetryService.class),
                 mock(com.checkba.service.telemetry.TelemetryTurnTracker.class),
-                mock(com.checkba.service.telemetry.MatterClassifierService.class),
                 new com.checkba.service.ai.OfficePassStateStore());
     }
 
@@ -599,6 +598,21 @@ class AgentOrchestratorFileChangeTargetTest {
         assertEquals(42L, last.path("fileId").asLong());
         assertEquals("reference.docx", last.path("fileName").asText());
         verify(checkpointService).ensureCheckpoint("conv-not-created-active", 42L, 7L);
+    }
+
+    @ToolMeta(displayName = "生成PPT演示文稿", category = "pptx", fileEffect = "ADDED", fileArg = "fileName")
+    public void fakePptxGenerate() {}
+
+    /** pptx_generate only opens the options dialog; no 「已创建」 card until the deck really exists. */
+    @Test
+    void pptOptionsDialogIsNotReportedAsACreatedFile() throws Exception {
+        when(toolRegistry.execute(any(), any(), any())).thenReturn(new ToolRegistry.ToolResult(
+                "已唤起 PPT 生成配置界面，请在界面上选择生成选项（可编辑版/纯图片版）并确认。等待用户操作...",
+                tool("fakePptxGenerate", "pptx_generate"), true));
+        run("conv-ppt-dialog", null, null, call("pptx_generate", "{\"topic\":\"x\",\"fileName\":\"汇报\"}"),
+                AiMessage.from("请在弹窗里确认"));
+        assertTrue(eventDataAll("file_change").isEmpty(), "the deck is made later, in the background");
+        org.mockito.Mockito.verifyNoInteractions(fileChangeService);
     }
 
     @ToolMeta(displayName = "Generate litigation diagram", category = "litigation-visual",

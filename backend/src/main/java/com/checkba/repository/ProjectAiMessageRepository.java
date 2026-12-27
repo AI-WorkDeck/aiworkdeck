@@ -31,6 +31,10 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
      */
     long countByConversationId(String conversationId);
 
+    /** 这个案件里所有对话最新一条消息的 id；没有消息为 null。 */
+    @org.springframework.data.jpa.repository.Query("SELECT MAX(m.id) FROM ProjectAiMessage m WHERE m.projectId = :projectId")
+    Long findLatestIdByProjectId(@org.springframework.data.repository.query.Param("projectId") Long projectId);
+
     /**
      * 上下文组装专用的历史投影（dev-board#811 K31，审查 C-12）。
      *
@@ -137,22 +141,8 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
     List<Object[]> findConversationTitleCandidates(
             @org.springframework.data.repository.query.Param("conversationIds") java.util.Collection<String> conversationIds);
 
-    /**
-     * 项目级会话汇总（概览页用）：与上面的 findConversationSummaries 唯一的差别是
-     * 去掉 userId 条件，改成「这个项目的全部会话」，并多回一列发起人 id。
-     * 上面那条服务 /api/ai/conversations，一行都不改。
-     *
-     * 分页是游标不是 offset，且游标是 (MAX(createdAt), conversationId) 两维：
-     * 只用时间一维时，两个会话最后活跃时间相同（同批导入 / 同毫秒落库 / MySQL 秒级截断）
-     * 会在翻下一页时永久丢掉其中一条。beforeId 传 null 则第三个分支恒不成立，
-     * 整条 HAVING 退化成严格小于（老行为，向后兼容）。
-     *
-     * limit 只能在 Java 层做 —— 这条 JPQL 有 4 个标量子查询 + GROUP BY + HAVING，
-     * 套 Pageable 会逼出手写 countQuery 或改两段式。
-     *
-     * Returns: [conversationId, updatedAt, lastContent, conversationTitle, firstUserMessage, ownerUserId, sourceChannel]
-     */
-    @org.springframework.data.jpa.repository.Query(
+    /** 两页共用的查询主体；游标条件只拼在游标页上。 */
+    String PROJECT_CONVERSATION_SUMMARY_SELECT =
         "SELECT m.conversationId, MAX(m.createdAt), " +
         "(SELECT m2.content FROM ProjectAiMessage m2 WHERE m2.conversationId = m.conversationId ORDER BY m2.createdAt DESC LIMIT 1), " +
         "(SELECT m3.conversationTitle FROM ProjectAiMessage m3 WHERE m3.conversationId = m.conversationId AND m3.conversationTitle IS NOT NULL ORDER BY m3.createdAt ASC LIMIT 1), " +
@@ -161,11 +151,38 @@ public interface ProjectAiMessageRepository extends JpaRepository<ProjectAiMessa
         "(SELECT m6.sourceChannel FROM ProjectAiMessage m6 WHERE m6.conversationId = m.conversationId ORDER BY m6.createdAt ASC LIMIT 1) " +
         "FROM ProjectAiMessage m WHERE m.projectId = :projectId " +
         "AND NOT EXISTS (SELECT s.id FROM ProjectAiMessage s WHERE s.conversationId = m.conversationId AND s.conversationScope IS NOT NULL) " +
-        "GROUP BY m.conversationId " +
-        "HAVING (:before IS NULL OR MAX(m.createdAt) < :before " +
-        "        OR (MAX(m.createdAt) = :before AND m.conversationId < :beforeId)) " +
-        "ORDER BY MAX(m.createdAt) DESC, m.conversationId DESC")
+        "GROUP BY m.conversationId ";
+
+    String PROJECT_CONVERSATION_SUMMARY_ORDER = "ORDER BY MAX(m.createdAt) DESC, m.conversationId DESC";
+
+    /**
+     * 项目级会话汇总（概览页用）：与上面的 findConversationSummaries 唯一的差别是
+     * 去掉 userId 条件，改成「这个项目的全部会话」，并多回一列发起人 id。
+     * 上面那条服务 /api/ai/conversations，一行都不改。
+     *
+     * 分页是游标不是 offset，且游标是 (MAX(createdAt), conversationId) 两维：
+     * 只用时间一维时，两个会话最后活跃时间相同（同批导入 / 同毫秒落库 / MySQL 秒级截断）
+     * 会在翻下一页时永久丢掉其中一条。beforeId 传 null 则第二个分支恒不成立，
+     * 整条 HAVING 退化成严格小于（老行为，向后兼容）。
+     *
+     * 第一页与游标页是两个方法（dev-board#2848）：「:before IS NULL OR …」的时间型空参在
+     * PostgreSQL 上推不出类型（SQLState 42P18），H2 / MySQL 暴露不出来。不要再合回一条。
+     *
+     * limit 只能在 Java 层做 —— 这条 JPQL 有 4 个标量子查询 + GROUP BY + HAVING，
+     * 套 Pageable 会逼出手写 countQuery 或改两段式。
+     *
+     * Returns: [conversationId, updatedAt, lastContent, conversationTitle, firstUserMessage, ownerUserId, sourceChannel]
+     */
+    @org.springframework.data.jpa.repository.Query(PROJECT_CONVERSATION_SUMMARY_SELECT + PROJECT_CONVERSATION_SUMMARY_ORDER)
     List<Object[]> findProjectConversationSummaries(
+            @org.springframework.data.repository.query.Param("projectId") Long projectId);
+
+    /** {@link #findProjectConversationSummaries} 的游标页，{@code before} 不许为 null。 */
+    @org.springframework.data.jpa.repository.Query(PROJECT_CONVERSATION_SUMMARY_SELECT +
+        "HAVING MAX(m.createdAt) < :before " +
+        "       OR (MAX(m.createdAt) = :before AND m.conversationId < :beforeId) " +
+        PROJECT_CONVERSATION_SUMMARY_ORDER)
+    List<Object[]> findProjectConversationSummariesBefore(
             @org.springframework.data.repository.query.Param("projectId") Long projectId,
             @org.springframework.data.repository.query.Param("before") java.time.LocalDateTime before,
             @org.springframework.data.repository.query.Param("beforeId") String beforeId);

@@ -9,13 +9,19 @@ This is the from-source path for contributors and self-hosters. If you only want
 
 ## Run the local demo / 本地一键演示
 
-You need **Docker with Compose v2 running**, **JDK 21**, **Maven 3**, **Node.js 20+** (npm), and installed **Chrome or Edge** (Chromium is also supported on Linux). No model key or manual sign-in is needed. Missing prerequisites stop the command before startup; installing them is not part of the measured run.
+You need **Docker with Compose v2 running**, **JDK 21**, **Maven 3**, **Node.js with npm** (22+ recommended), and installed **Chrome or Edge** (Chromium is also supported on Linux). No model key or manual sign-in is needed. A missing tool, a JDK other than 21, or a busy port stops the command before startup. An older Node.js only prints a warning and the command continues; it is not checked further. Installing prerequisites is not part of the measured run.
 
 ```bash
-git clone https://github.com/AI-WorkDeck/aiworkdeck.git
+git clone --depth 1 https://github.com/AI-WorkDeck/aiworkdeck.git
 cd aiworkdeck
 ./scripts/quickstart.sh
 ```
+
+**What this command shows, and what it cannot do.** It takes about 6 to 10 minutes (measured on one Apple-silicon Mac mini, on one mainland China network, with empty caches; slower networks or clone retries take longer) and opens the workbench with a demo project and **read-only previews** of its four documents. **You cannot edit documents in it, by hand or with AI**: the quickstart does not install the browser document editor. The file preview says that no web editor was found and that only a preview is available for now. To edit, [download the desktop app](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest).
+
+**这条命令能看到什么、做不了什么。**约 6 到 10 分钟（在一台 Apple 芯片 Mac mini、一条中国大陆网络、空缓存下实测；网速更慢或克隆重试会更久），打开后是工作台、一个演示项目和四份文档的**只读预览**。**这里不能编辑文档，手动和 AI 都不行**：一键演示不安装浏览器文档编辑器，预览页会提示「未找到网页编辑器，现在只能预览」。要编辑请[下载桌面版](https://github.com/AI-WorkDeck/aiworkdeck/releases/latest)。
+
+The shallow clone (`--depth 1`) downloads only the latest version, which is all the demo needs. **If the clone fails** (timeout, `502`, or `HTTP2 framing layer`, common on mainland China networks), run the same command again; several attempts may be needed. If it keeps failing with an HTTP/2 error, try `git -c http.version=HTTP/1.1 clone --depth 1 https://github.com/AI-WorkDeck/aiworkdeck.git`. 克隆失败时直接重跑同一条命令，可能要试几次。If `quickstart.sh` itself stops on a download error, run it again as well.
 
 One command does the rest:
 
@@ -24,18 +30,18 @@ One command does the rest:
 3. creates a demo project, 「演示案件：买卖合同纠纷」, with four fictional case documents ([`fixtures/evidence-demo-1076`](../fixtures/evidence-demo-1076));
 4. installs frontend dependencies, starts the H5 dev server on `http://localhost:5173`, creates or reuses an isolated account, and signs into the demo automatically in an owned browser profile through a private debugging pipe. Chromium sandbox and web security stay enabled.
 
-**Docker Hub unreachable (mainland China).** The command pulls `pgvector/pgvector:pg16` and fails if Docker Hub cannot be reached. Pull it from a mirror once and give it the original name; the command then finds the image locally and does not pull again. 国内网络连不上 Docker Hub 时，先从镜像站拉一次再改回原名：
+**Database image and Docker Hub unreachable (mainland China).** The database image is referenced **by a pinned digest** everywhere: when the command looks for a local copy, when it pulls, and when Compose starts the container. `docker-compose.dev.yml` hard-codes the digest (`${AWD_DB_REPO:-pgvector/pgvector}@sha256:…`): the `AWD_DB_REPO` variable can only change the repository (for example a mirror), never the image content. A local `pgvector/pgvector:pg16` with different content is not used. If no local copy matches and the Docker Hub pull fails, the command says so and pulls the same digest from the `m.daocloud.io` mirror, then starts Compose with that mirror repository. If the mirror cannot provide that exact digest, the command stops. Set `AWD_DB_MIRROR` to another mirror repository, or to an empty value to disable the fallback (then a failed Docker Hub pull stops the command). 数据库镜像从查找、拉取到启动都按固定 digest 引用；国内网络连不上 Docker Hub 时脚本会自动改从镜像站按同一 digest 拉取。To do the same by hand (for example for self-hosting):
 
 ```bash
-docker pull m.daocloud.io/docker.io/pgvector/pgvector:pg16
-docker tag  m.daocloud.io/docker.io/pgvector/pgvector:pg16 pgvector/pgvector:pg16
+docker pull m.daocloud.io/docker.io/pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+AWD_DB_REPO=m.daocloud.io/docker.io/pgvector/pgvector docker compose -f docker-compose.dev.yml up -d
 ```
 
-`m.daocloud.io` is a third-party public mirror (the one used in the 2026-12-22 test run); any mirror that serves `docker.io/pgvector/pgvector:pg16` works. The same applies to the database in [self-hosting](self-hosting.md) step 1.
+`m.daocloud.io` is a third-party public mirror (the one used in the 2026-12-22 test run); any mirror that serves the same digest works. The same applies to the database in [self-hosting](self-hosting.md) step 1.
 
-The account and ordinary session live only in protected files under `.quickstart/` (directory mode 0700, credential files 0600). Reruns reuse the account and demo; they never reset an existing password or transfer another user's projects. The browser uses `.quickstart/browser`, never your default profile. Other browsers opening the URL must authenticate normally. Closing the launched browser or pressing Ctrl-C stops this run's processes. The old anonymous Docker demo is retired; existing demo volumes are preserved (authenticated replacement planned for 0.95.1, maintainer backlog dev-board 2447).
+The account and ordinary session live only in protected files under `.quickstart/` (directory mode 0700, credential files 0600). Reruns reuse the account and demo; they never reset an existing password or transfer another user's projects. The browser uses `.quickstart/browser`, never your default profile. Other browsers opening the URL must authenticate normally. Closing the launched browser, pressing Ctrl-C, or any failed step makes the command try to stop this run's processes, including their child processes; see the limits below. The old anonymous Docker demo is retired; existing demo volumes are preserved (authenticated replacement planned for 0.95.1, maintainer backlog dev-board 2447).
 
-Stage timings are elapsed seconds since command start. The first run downloads Maven and npm dependencies, so it takes longer than later runs. A new checkout uses its own named database volume and a random database password; older developer/demo volumes are preserved. `Ctrl-C` stops the backend and frontend. The database keeps running; stop it with the exact `docker compose -p … -f docker-compose.dev.yml down` command printed at exit. Keep the named volume to preserve data. Logs, uploaded files, and the backend's isolated home directory are kept in `.quickstart/` (git-ignored), not in your desktop app's `~/.aiworkdeck`.
+Stage timings are elapsed seconds since command start. The first run downloads Maven and npm dependencies, so it takes longer than later runs. A new checkout uses its own named database volume and a random database password; older developer/demo volumes are preserved. When the command exits for any reason (Ctrl-C, a failed step, or the browser closing), it tries to stop the processes it started (whole process groups: TERM, then KILL after at most 5 seconds) and stops, by container ID, the database container it started in this run; the named volume and its data are kept. Cleanup aims to finish in about 25 seconds, but it can take longer, for example close to a minute if Docker answers slowly while the database is still starting. If Docker does not respond, cleanup gives up, says the container may still be running, and prints the command to stop it yourself. Child processes that move themselves out of the process group they were started in are not stopped. Cleanup only checks that a recorded process group number still exists, so if the system has reused that number for an unrelated process group, those processes can be stopped too. If your terminal has `tostop` set (`stty tostop`), Maven writing to the terminal from the background is suspended (SIGTTOU) and the command keeps waiting; run `stty -tostop` first. A database container that was already running before the command started is never changed: if it runs the pinned image it is reused and left running; otherwise the command stops and tells you how to stop that container yourself. If the command cannot read the container state from Docker, it stops without touching any container. Logs, uploaded files, and the backend's isolated home directory are kept in `.quickstart/` (git-ignored), not in your desktop app's `~/.aiworkdeck`.
 
 **Mock AI.** With the `dev` profile the chat uses a deterministic fake model (`MockChatModel`). In Agent mode it calls one read-only tool (`doc_list_project_files`), then answers with an excerpt of the result. In Ask mode it echoes your message. Each reply says it is a mock. This lets you work on the chat UI, tool calls, and SSE stream without a key. The mock only starts with the `dev` profile. If `ai.mock.enabled=true` is combined with `prod`, `cloud`, `case`, or `desktop`, the backend refuses to start. The mock cannot be selected in Settings.
 
@@ -46,6 +52,7 @@ Stage timings are elapsed seconds since command start. The first run downloads M
 | `AWD_NO_OPEN=1` | Developer diagnostics only: skip automatic browser entry (does not satisfy quickstart acceptance) |
 | `AWD_HEADLESS=1 AWD_ACCEPTANCE=1` | Run the same authenticated browser flow hidden, verify all four demo documents rendered, then stop the owned processes |
 | `AWD_DB_PORT=55432` | Host port for PostgreSQL |
+| `AWD_DB_MIRROR` | Mirror repository used when the Docker Hub pull fails; empty disables the fallback |
 
 The quickstart starts only the minimal stack. OCR (MinerU), PPT generation, speech, and other sidecars are not started, and features that depend on them report that the component is unavailable. To run the full contributor stack, use `restart-all.sh` below. For a server deployment, see [self-hosting](self-hosting.md).
 
@@ -60,7 +67,7 @@ The quickstart starts only the minimal stack. OCR (MinerU), PPT generation, spee
 | Docker Desktop | Latest (MinerU and PPTX sidecars; the rest of the stack starts without it) |
 | Java | JDK 21 (what CI builds with; the plugin SPI is compiled for 21). Newer JDKs such as 25 have crashed the Maven build on macOS. |
 | Maven | 3.x |
-| Node.js | 18+ (CI uses 20) |
+| Node.js | 22+ |
 | PostgreSQL | 14+ |
 | npm | Use npm, not pnpm |
 

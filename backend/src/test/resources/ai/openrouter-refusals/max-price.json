@@ -1,0 +1,1 @@
+{"error":{"message":"No endpoints found that satisfy the max price for this request","code":404,"metadata":{"routing_funnel":[{"step":"Initial Endpoints","endpoint_count":9},{"step":"Filter by Tier Endpoint Rows","endpoint_count":7,"reason":"Excluded tier endpoint rows the request did not opt into"}],"failed_routing_step":"Filter by Max Price"}}}

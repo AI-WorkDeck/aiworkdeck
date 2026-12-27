@@ -24,7 +24,7 @@ import {
   nativeDataTransfer,
   isExternalFileDrag,
   compatibleDropEffect,
-  claimExternalDrop, captureDroppedFiles, importDroppedFile,
+  claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName,
 } from '../../src/utils/fileTreeExternalDrop.js'
 import {
   prefetchLocalFilePath,
@@ -53,7 +53,7 @@ const IMPORT_NAMES = [
   'TagManager', 'ExplorerCreateMenu', 'AwdDatePicker', 'ICONS', 'getProjectTags', 'addTagToFile', 'removeTagFromFile',
   'createTag', 'createTask', 'importLocalFile', 'getProjectFileAccess', 'updateProjectFileAccess',
   'isArchiveEntryDrag', 'readArchiveEntryDrag', 'importArchiveEntry',
-  'nativeEvent', 'nativeDataTransfer', 'isExternalFileDrag', 'compatibleDropEffect', 'claimExternalDrop', 'captureDroppedFiles', 'importDroppedFile',
+  'nativeEvent', 'nativeDataTransfer', 'isExternalFileDrag', 'compatibleDropEffect', 'claimExternalDrop', 'captureDroppedFiles', 'importDroppedFile', 'savedUnderAnotherName',
   'prefetchLocalFilePath', 'startExternalFileDrag', 'clearLocalPathCache',
 ]
 
@@ -68,7 +68,7 @@ function loadOptions(stubs) {
 
 // desktopPaths: File 对象 → 本机绝对路径的映射（桌面壳 host.fs.getPathForFile 的桩）。
 // 不传 = 浏览器态，host.fs 整个缺席，一条都导不进去。
-function makeVm({ moveFile, batchMoveFiles, createFolder, desktopPaths, desktopFs, importLocalFails, getFileLocalPath } = {}) {
+function makeVm({ moveFile, batchMoveFiles, createFolder, desktopPaths, desktopFs, importLocalFails, importLocal, getFileLocalPath } = {}) {
   const calls = { moveFile: [], batchMoveFiles: [], importLocal: [], loadFiles: 0, emits: [], toasts: [] }
   const stubs = {
     errorText,
@@ -86,9 +86,9 @@ function makeVm({ moveFile, batchMoveFiles, createFolder, desktopPaths, desktopF
     importLocalFile: async (...a) => {
       calls.importLocal.push(a)
       if (importLocalFails) throw new Error('boom')
-      return { id: 100 + calls.importLocal.length }
+      return importLocal ? importLocal(a[1]) : { id: 100 + calls.importLocal.length }
     },
-    nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile,
+    nativeEvent, nativeDataTransfer, isExternalFileDrag, compatibleDropEffect, claimExternalDrop, captureDroppedFiles, importDroppedFile, savedUnderAnotherName,
     prefetchLocalFilePath, startExternalFileDrag,
   }
   if (moveFile) stubs.moveFile = moveFile
@@ -377,6 +377,21 @@ test('importDroppedLocalFiles 是暂存区能直接调的公开方法：吃 File
     await vm.importDroppedLocalFiles([a], 'stage-1')
     assert.deepEqual(vm.calls.importLocal, [[42, '/Users/me/a.pdf', 'stage-1']])
     assert.equal(vm.calls.loadFiles, 1)
+  } finally { restore() }
+})
+
+test('后端加序号另存时说清实际文件名；名字没变时只报数量', async () => {
+  const restore = installGlobals()
+  try {
+    const a = osFile('report.docx'), b = osFile('b.pdf')
+    const vm = makeVm({ desktopPaths: new Map([[a, '/Users/me/report.docx'], [b, '/Users/me/b.pdf']]),
+      importLocal: path => ({ data: { name: path.endsWith('report.docx') ? 'report (1).docx' : 'b.pdf' } }) })
+    vm.$t = (key, args) => args?.name ? `${key}:${args.name}` : key
+    await vm.importDroppedLocalFiles([a], null)
+    await vm.importDroppedLocalFiles([a, b], null)
+    await vm.importDroppedLocalFiles([b], null)
+    assert.deepEqual(vm.calls.toasts, ['editor.copySavedPlain:report (1).docx',
+      'fileTree.importSuccessCount\neditor.copySavedPlain:report (1).docx', 'fileTree.importSuccessCount'])
   } finally { restore() }
 })
 

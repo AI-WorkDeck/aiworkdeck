@@ -416,7 +416,7 @@ public class ClientAgentService {
                         history(a), q.getText(), "client-agent:" + agent.getId());
             } catch (RuntimeException failure) {
                 log.warn("client agent {} answer {} failed: {}", agent.getId(), answerId, LogSafe.why(failure));
-                result = ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, clip(failure.getClass().getSimpleName(), 100));
+                result = ClientAgentPolicy.Result.escalate(ClientAgentPolicy.Reason.UNAVAILABLE, clip(failure instanceof com.checkba.service.account.AccountException ? failure.getMessage() : failure.getClass().getSimpleName(), 300));
             }
         }
         ClientAgentPolicy.Result done = result;

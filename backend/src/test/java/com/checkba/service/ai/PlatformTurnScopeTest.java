@@ -14,7 +14,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Q24：轮次里的辅助平台调用也带本轮计费标记，包括跨线程提交；轮次外、BYOK 一律不带。 */
 class PlatformTurnScopeTest {
-    private static final String TAG = "0123456789abcdef0123456789abcdef";
+    /** Turn state is kept per tag for the whole process, so a tag must not be shared with another test class. */
+    private static final String TAG = java.util.UUID.randomUUID().toString().replace("-", "");
 
     @Test
     void auxiliaryPlatformCallsInsideATurnCarryTheTag() {
