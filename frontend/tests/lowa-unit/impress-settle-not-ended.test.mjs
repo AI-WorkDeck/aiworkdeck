@@ -22,7 +22,7 @@ const kindSrc = source.slice(kindStart, source.indexOf('  // housekeeping: drop 
 //   true / false (enabled), 'none' (no status), 'throw'. A true after an applied Esc reads false (escEnds).
 // drainFails: which drains (1-based, counted over the whole settle) throw.
 function worker(opts) {
-  const st = { calls: 0, keys: [], ended: 0, logs: [], drains: 0, escApplied: false }
+  const st = { input: !!opts.input, calls: 0, keys: [], ended: 0, logs: [], drains: 0, escApplied: false }
   const { status = [false], escEnds = true, drainFails = [], nativeDoc = true } = opts
   const answer = () => status[Math.min(st.calls++, status.length - 1)]
   const env = {
@@ -44,7 +44,7 @@ function worker(opts) {
     docKindOf: () => 'impress',
   }
   const exec = new Function(...Object.keys(env),
-    'let nativeKeysPending = false, impressEditSaved = false;\n' + drainSrc + '\n' + editingSrc +
+    'let nativeKeysPending = false, impressEditSaved = false, inputSinceExport = !!st.input;\n' + drainSrc + '\n' + editingSrc +
     '\nfunction postNativeKeys(keys) { st.keys.push(...keys.map(k => k.key)); nativeKeysPending = true; drainNativeKeys(); }\n' +
     settleSrc + '\nreturn {\n' + kindSrc + '\n};')(...Object.values(env))
   return { st, exec }
@@ -121,4 +121,11 @@ test('B2: the Esc itself is not applied (its drain throws): not settled', () => 
   assert.deepEqual(st.keys, ['ESCAPE'])
   assert.equal(res.settled, false)
   assert.equal(res.code, 'INPUT_NOT_APPLIED')
+})
+
+test('settle reports whether input arrived since the last save (changed)', () => {
+  const quiet = worker({ status: [false] })
+  assert.equal(quiet.exec.get_doc_kind({ settle: true }).changed, false)
+  const t2 = worker({ status: [false], input: true })
+  assert.equal(t2.exec.get_doc_kind({ settle: true }).changed, true)
 })

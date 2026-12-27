@@ -594,7 +594,7 @@ loadSystemFonts().then((systemFonts) => startEditorEndpoint({
       sendCommand: (action, params) => endpoint.executor.executeCommand(action, params),
       // 覆盖层每做完一个移动光标的动作就报一声，宿主据此刷新工具栏激活态
       onCursorMoved: (event) => { relaySelection(); writingAssistance?.cursorMoved(event); semanticWriting?.cursorMoved(event); inlineReview?.cursorMoved() },
-      onCommitted: (text) => { writingAssistance?.committed(text); semanticWriting?.committed(text); inlineReview?.committed(text) },
+      onCommitted: (text) => { if (text) hostTransport.send({ __lo: 'lo-relay', type: 'input-committed' }); writingAssistance?.committed(text); semanticWriting?.committed(text); inlineReview?.committed(text) },
       onAssistanceKey: (event) => writingAssistance?.keydown(event) || false,
       onCommentRequested: () => relayCommentRequest(),
       onSaveRequested: () => hostTransport.send({ __lo: 'lo-relay', type: 'save-request' }),
