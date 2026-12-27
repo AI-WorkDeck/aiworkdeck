@@ -153,6 +153,48 @@ class KeepAskServiceTest {
         assertEquals(0, stored());
     }
 
+    /** 小模型偶尔漏掉整句：律师明说了以后照办，就再问一次。 */
+    @Test
+    void anEmptyAnswerIsAskedOnceMore() {
+        answers("{\"items\":[]}", "{\"items\":[{\"text\":\"写函一律用“贵公司”\",\"names\":[],\"fact\":false}]}");
+        said("以后写函都用贵公司");
+        assertEquals(List.of("写函一律用“贵公司”"), service.question(user, "c").lines().stream().map(KeepAskService.Line::text).toList());
+        verify(model, times(2)).generate(any(ChatMessage[].class));
+        verify(usage, times(2)).recordUsage(eq(matter.getId()), eq(user), eq("ran"), any(), eq("c"));
+        assertEquals(0, stored());
+    }
+
+    /** 第二次还是空的（也包括律师这句其实不是规矩）、第二次出错：照样告诉他没有记下，不问第三次，什么都不存。 */
+    @Test
+    void afterTheSecondTryTheLawyerIsTold() {
+        for (String text : List.of("以后写函都用贵公司", "以后都照我改的来")) {
+            clearInvocations(model, usage);
+            answers("{\"items\":[]}", "{\"items\":[]}");
+            said(text);
+            assertTrue(service.question(user, "c").none(), text);
+            verify(model, times(2)).generate(any(ChatMessage[].class));
+            verify(usage, times(2)).recordUsage(any(), any(), any(), any(), any());
+        }
+        clearInvocations(model);
+        when(model.generate(any(ChatMessage[].class))).thenReturn(answer("{\"items\":[]}")).thenThrow(new RuntimeException("timeout"));
+        said("以后写函都用贵公司");
+        assertTrue(service.question(user, "c").none());
+        verify(model, times(2)).generate(any(ChatMessage[].class));
+        assertEquals(0, stored());
+    }
+
+    /** 标成本案的，律师能改；带着本案名称、金额的改不了，存的时候也守着。 */
+    @Test
+    void theLawyerCanWidenALineThatOnlyLookedLikeThisMatter() {
+        splits("{\"text\":\"我的函里写金额，前面都加上“人民币”\",\"names\":[],\"fact\":true}", "{\"text\":\"给青砚的函不写“违约”\",\"names\":[],\"fact\":false}");
+        said("以后所有案件都这样");
+        List<KeepAskService.Line> asked = service.question(user, "c").lines();
+        assertEquals(List.of(true, true), asked.stream().map(KeepAskService.Line::here).toList());
+        assertEquals(List.of(false, true), asked.stream().map(KeepAskService.Line::fixed).toList());
+        service.save(user, "c", lines("我的函里写金额，前面都加上“人民币”", "给青砚的函不写“违约”"), true);
+        assertEquals(List.of("我的函里写金额，前面都加上“人民币”"), here(other));
+    }
+
     @Test
     void aFactOfThisMatterStaysHereEvenWithoutAName() {
         splits("{\"text\":\"对方已经同意分期付款\",\"names\":[],\"fact\":true}");
@@ -363,6 +405,14 @@ class KeepAskServiceTest {
 
     private void splits(String... items) {
         when(model.generate(any(ChatMessage[].class))).thenReturn(Response.from(AiMessage.from("```json\n{\"items\":[" + String.join(",", items) + "]}\n```")));
+    }
+
+    private void answers(String first, String second) {
+        when(model.generate(any(ChatMessage[].class))).thenReturn(answer(first), answer(second));
+    }
+
+    private static Response<AiMessage> answer(String text) {
+        return Response.from(AiMessage.from(text), new dev.langchain4j.model.output.TokenUsage(10, 5));
     }
 
     private String sent() {

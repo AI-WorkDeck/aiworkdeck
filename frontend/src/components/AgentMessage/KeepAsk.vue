@@ -19,14 +19,18 @@
           <div class="keep-words">
             <component :is="'textarea'" class="keep-text" rows="1" maxlength="300" spellcheck="false" :value="line.text" :disabled="busy"
               :aria-label="line.text" @input="line.text = $event.target.value.replace(/\n/g, ' ')" @keydown.enter.prevent="$event.isComposing || $event.target.blur()" />
-            <span v-if="ask.all && line.here" class="keep-here">{{ $t('chat.keepOnlyHere') }}</span>
+            <span v-if="line.fixed && (ask.all || allFixed)" class="keep-here">{{ $t('chat.keepOnlyHere') }}</span>
+            <div v-else-if="ask.all && line.marked" class="keep-scope keep-scope-line" role="group" :aria-label="line.text">
+              <component :is="'button'" v-for="here in [true, false]" :key="String(here)" type="button" class="keep-btn keep-choice" :class="{ 'is-on': line.here === here }"
+                :aria-pressed="line.here === here ? 'true' : 'false'" :disabled="busy" @click="scope(line, here)">{{ $t(here ? 'chat.keepOnlyHere' : 'chat.keepAll') }}</component>
+            </div>
           </div>
         </li>
       </ul>
       <div class="keep-foot">
-        <div v-if="!allHere" class="keep-scope" role="group">
+        <div v-if="!allFixed" class="keep-scope" role="group">
           <component :is="'button'" v-for="all in [false, true]" :key="String(all)" type="button" class="keep-btn keep-choice" :class="{ 'is-on': ask.all === all }"
-            :aria-pressed="ask.all === all ? 'true' : 'false'" :disabled="busy" @click="ask.all = all">{{ $t(all ? 'chat.keepAll' : 'chat.keepHere') }}</component>
+            :aria-pressed="ask.all === all ? 'true' : 'false'" :disabled="busy" @click="pick(all)">{{ $t(all ? 'chat.keepAll' : 'chat.keepHere') }}</component>
         </div>
         <span v-if="ask.state === 'failed'" class="keep-error" role="alert">{{ $t('chat.keepFailed') }}</span>
         <div class="keep-answer">
@@ -49,7 +53,18 @@ defineEmits(['save', 'skip', 'undo', 'view'])
 
 const busy = computed(() => props.ask.state === 'saving')
 const anyOn = computed(() => props.ask.lines.some((l) => l.on && l.text.trim()))
-const allHere = computed(() => props.ask.lines.every((l) => l.here))
+/** 每一条都带着本案的名称、日期或金额：没有范围可选 */
+const allFixed = computed(() => props.ask.lines.every((l) => l.fixed))
+/** 标成「只用在本案」的这一条，律师自己改。范围是照着眼前的字定的，之后再改字才要重新核对。 */
+const scope = (line, here) => {
+  line.here = here
+  if (!here) line.asked = line.text.trim()
+}
+const pick = (all) => {
+  // 一条能用到别处的都没有，却选了「所有案件」：说的就是这几条
+  if (all && !props.ask.all && props.ask.lines.every((l) => l.here)) props.ask.lines.filter((l) => !l.fixed).forEach((l) => scope(l, false))
+  props.ask.all = all
+}
 </script>
 
 <style scoped>
@@ -136,6 +151,7 @@ const allHere = computed(() => props.ask.lines.every((l) => l.here))
 .keep-btn:disabled { cursor: default; opacity: 0.55; }
 .keep-btn:focus-visible, .keep-box:focus-visible { outline: 2px solid var(--awd-accent); outline-offset: 2px; }
 .keep-scope { display: inline-flex; padding: 2px; border-radius: var(--awd-radius-md); background: var(--awd-surface-3); }
+.keep-scope-line { margin: 2px 0 4px; font-size: var(--awd-panel-fs-meta); }
 .keep-choice {
   padding: 3px 10px;
   border: 0;

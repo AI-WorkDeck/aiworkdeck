@@ -37,7 +37,7 @@ function setup(answers, input) {
   const keep = useKeepAsk({ conversationId, projectId: () => project.value, streaming, hold: (add) => { held.push(1); add() }, input: Vue.shallowRef(input) })
   return { ...keep, conversationId, project, streaming, calls, held, answers }
 }
-const TWO = { lines: [{ text: '写函一律用“贵公司”', here: false }, { text: '给青砚的函不写“违约”', here: true }], allMatters: false, saved: [] }
+const TWO = { lines: [{ text: '写函一律用“贵公司”', here: false }, { text: '给青砚的函不写“违约”', here: true, fixed: true }], allMatters: false, saved: [] }
 const names = (calls) => calls.map((c) => c[0])
 
 test('every line is ticked, the scope is this matter, and nothing is saved by itself', async () => {
@@ -221,10 +221,42 @@ test('the lines can be changed and unticked; a line of this matter says so when 
   m.close()
 })
 
+const MARKED = { text: '我的函里写金额，前面都加上“人民币”', here: true, fixed: false }
+const pressed = (host) => [...host.querySelectorAll('[aria-pressed="true"]')].map((b) => b.textContent)
+
+test('a line taken for one of this matter: the card says so and one click changes it', async () => {
+  const k = setup({ requestKeepAsk: { lines: [TWO.lines[0], MARKED], allMatters: true }, saveKeepAsk: { saved: [{ space: 'user' }, { space: 'user' }] } })
+  await k.finished()
+  const m = mountKeep(k.ask.value); await tick()
+  assert.deepEqual(pressed(m.host), [zhChat.keepOnlyHere, zhChat.keepAll], 'as it was marked')
+  const own = m.host.querySelectorAll('.keep-scope-line button')
+  own[1].click(); await tick()
+  assert.deepEqual(pressed(m.host), [zhChat.keepAll, zhChat.keepAll])
+  own[0].click(); await tick()
+  assert.equal(m.state.lines[1].here, true, 'and back')
+  own[1].click(); await k.save()
+  assert.deepEqual(k.calls.at(-1)[2].lines[1], { text: MARKED.text, here: false, edited: false })
+  m.close()
+})
+
+test('the only line was marked: All matters means that line; words changed later are checked again', async () => {
+  const k = setup({ requestKeepAsk: { lines: [MARKED], allMatters: false }, saveKeepAsk: { saved: [{ space: 'user' }] } })
+  await k.finished()
+  const m = mountKeep(k.ask.value); await tick()
+  assert.deepEqual(pressed(m.host), [zhChat.keepHere])
+  m.host.querySelectorAll('[aria-pressed]')[1].click(); await tick()
+  assert.equal(m.state.lines[0].here, false)
+  m.state.lines[0].text = '写给胡敏的函前面加上“人民币”'
+  await k.save()
+  assert.deepEqual(k.calls.at(-1)[2], { lines: [{ text: '写给胡敏的函前面加上“人民币”', here: false, edited: true }], allMatters: true })
+  m.close()
+})
+
 test('only lines of this matter: no choice of scope; saved: one line with View and Undo', async () => {
   const ask = question(); ask.lines = [ask.lines[1]]
   const m = mountKeep(ask); await tick()
   assert.equal(m.host.querySelectorAll('[aria-pressed]').length, 0)
+  assert.ok(m.host.textContent.includes(zhChat.keepOnlyHere), 'it says where the line is used')
   Object.assign(m.state, { state: 'saved', count: 1, saved: [{}] }); await tick()
   assert.equal(m.host.textContent.replace(/\s+/g, ' ').trim(), '已记住 1 条查看撤销')
   const line = () => m.host.querySelector('span').textContent
