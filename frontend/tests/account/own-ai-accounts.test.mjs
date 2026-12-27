@@ -39,6 +39,7 @@ import { requiresAiAccount } from '../../src/utils/requireAccountCore.js'
 import { toUserMessage, ERROR_KEYS } from '../../src/utils/userMessage.js'
 import { showRegionNotice, announceSavedModelFallback } from '../../src/utils/modelRegion.js'
 import { modelsSignedOut } from '../../src/utils/modelsEmptyState.js'
+import { mayLeaveMainland } from '../../src/utils/modelProcessing.js'
 import { DEFAULT_CONTEXT_LIMITS, normalizeContextLimits } from '../../src/utils/chatContextLimits.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -905,7 +906,7 @@ test('Extra #1 & #2: non-active removal requires confirmation; active removal st
 test('Review #6 & Extra #4: own-account auto-model never overwrites official ai_selected_model, follows Settings changes, and loadAiProvider failure keeps previous state', async () => {
   const chat = readSrc('components/ChatInterface.vue')
   const persistSrc = chat.slice(chat.indexOf("    const MODEL_STORAGE_KEY = 'ai_selected_model'"), chat.indexOf('    // 按厂商分组'))
-  const selectSrc = chat.slice(chat.indexOf('    const selectModel ='), chat.indexOf('    let aiRefreshGeneration = 0'))
+  const selectSrc = chat.slice(chat.indexOf('    const pendingModel = ref(null)'), chat.indexOf('    let aiRefreshGeneration = 0'))
   const loadCatalogSrc = chat.slice(chat.indexOf('    const loadModelCatalog ='), chat.indexOf('    // Agent Mode Selection'))
   const loadProviderSrc = chat.slice(chat.indexOf('    const loadAiProvider ='), chat.indexOf('    // Persistent chats survive'))
 
@@ -947,7 +948,8 @@ test('Review #6 & Extra #4: own-account auto-model never overwrites official ai_
     'applyModelSelection', 'activeProvider', 'ownAccountProvider', 'ownAccountAskOnly',
     'decisionAssistAvailable', 'contextLimits', 'DEFAULT_CONTEXT_LIMITS', 'normalizeContextLimits',
     'isLocalOnlyProvider', 'currentModeId', 'selectMode', 'ALL_MODES',
-    `${persistSrc}\n${selectSrc}\n${loadCatalogSrc}\n${loadProviderSrc}\nreturn { loadModelCatalog, selectModel, loadAiProvider, readPersistedModelId, persistModelId, clearPersistedOwnModelId: typeof clearPersistedOwnModelId === 'function' ? clearPersistedOwnModelId : null }`
+    'ref', 'mayLeaveMainland', 'getCrossBorderConsent',
+    `${persistSrc}\n${selectSrc}\n${loadCatalogSrc}\n${loadProviderSrc}\nreturn { loadModelCatalog, selectModel, switchToMainland, pendingModel, loadAiProvider, readPersistedModelId, persistModelId, clearPersistedOwnModelId: typeof clearPersistedOwnModelId === 'function' ? clearPersistedOwnModelId : null }`
   )
 
   const h = harnessFn(
@@ -964,7 +966,8 @@ test('Review #6 & Extra #4: own-account auto-model never overwrites official ai_
     (id) => { currentModelId.value = id },
     activeProvider, ownAccountProvider, ownAccountAskOnly,
     decisionAssistAvailable, contextLimits, DEFAULT_CONTEXT_LIMITS, normalizeContextLimits,
-    isLocalOnlyProvider, currentModeId, (m) => { currentModeId.value = m.id }, ALL_MODES
+    isLocalOnlyProvider, currentModeId, (m) => { currentModeId.value = m.id }, ALL_MODES,
+    Vue.ref, mayLeaveMainland, async () => { throw new Error('an own account never asks for the official consent') }
   )
 
   // Trigger 1: Official 'auto' -> switch to OpenRouter (shares model id with Official) -> switch back to Official
@@ -993,10 +996,15 @@ test('Review #6 & Extra #4: own-account auto-model never overwrites official ai_
   assert.equal(currentModelId.value, 'qwen/qwen3.7-flash', 'changing Settings default model must take effect in open chats')
 
   // Manual pick on byok persists separately from official ai_selected_model
-  h.selectModel({ id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro' })
+  await h.selectModel({ id: 'deepseek/deepseek-v4-pro', name: 'DeepSeek V4 Pro' })
   assert.equal(storage.get('ai_selected_model'), 'auto', 'manual byok pick must NOT overwrite official ai_selected_model')
   await h.loadModelCatalog(0)
   assert.equal(currentModelId.value, 'deepseek/deepseek-v4-pro', 'manual byok pick survives passive catalog refresh')
+  assert.equal(h.pendingModel.value, null)
+  // An official consent card left open from before the switch must not put its model into the own account
+  h.switchToMainland({ id: 'official/mainland', name: 'Official' })
+  assert.equal(currentModelId.value, 'deepseek/deepseek-v4-pro')
+  assert.notEqual(storage.get('ai_selected_model'), 'official/mainland')
 
   // Switch back to Official AI (which also offers deepseek/deepseek-v4-pro) -> restores Official 'auto'!
   nextModelsResponse = {
